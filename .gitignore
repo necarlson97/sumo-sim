@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+runs/
+replays/
+godot_viewer/.godot/

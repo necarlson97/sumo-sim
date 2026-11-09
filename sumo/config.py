@@ -1,0 +1,151 @@
+"""Tunable physical constants: body proportions, strength tables, stamina, grip.
+
+Strength numbers are peak isometric joint torques (N*m) for a ~75 kg adult male,
+compiled from the usual biomechanics references (Anderson et al. 2007 for the
+lower limb, Haering et al. 2019 / Holzbaur et al. 2005 for the upper limb, trunk
+values from isokinetic dynamometry studies). They are scaled by
+`BodyConfig.strength_scale` for a heavier, stronger rikishi.
+
+Angles are radians. Every joint has two muscle groups (one per direction), each
+with its own peak torque and the joint angle where it is strongest. Strength
+falls off with a Gaussian of width `width` away from that angle, floored at
+`LENGTH_FLOOR`. This is the "leverage" effect: e.g. elbow flexors at full
+extension produce roughly half their peak torque.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class BodyConfig:
+    height: float = 1.80          # m; segment lengths scale linearly with this
+    mass: float = 130.0           # kg; total body mass
+    strength_scale: float = 1.5   # multiplier on reference (75 kg) torques
+    girth: float = 1.25           # multiplier on trunk/limb radii (sumo build)
+
+
+@dataclass(frozen=True)
+class JointSpec:
+    name: str
+    axis: tuple[float, float, float]   # local axis for the LEFT side (mirrored for right)
+    range: tuple[float, float]
+    pos_peak: float      # N*m, muscle group acting in +q direction
+    neg_peak: float      # N*m, muscle group acting in -q direction
+    pos_opt: float       # angle where +q group is strongest
+    neg_opt: float       # angle where -q group is strongest
+    width: float         # Gaussian width of the strength-angle curve
+    vmax: float          # rad/s, max unloaded shortening velocity
+    mirror: bool = False  # flip axis sign on the right side (abduction / rotation)
+    nominal: float = 0.0  # neutral standing angle (posture controller target)
+
+
+# Sign conventions (body faces +x, left is +y, z up):
+#   *_flex positive = flexion (limb forward / trunk bends forward / knee bends)
+#   *_abd  positive = abduction (limb away from midline)
+#   *_rot  positive = internal rotation
+#   ankle_flex positive = dorsiflexion (toes up)
+SPINE = [
+    JointSpec("lumbar_flex",   (0, 1, 0),  (-0.50, 0.90), 180, 250, 0.2, 0.3, 1.2, 6.0),
+    JointSpec("lumbar_lat",    (1, 0, 0),  (-0.40, 0.40), 150, 150, 0.0, 0.0, 0.8, 6.0),
+    JointSpec("lumbar_twist",  (0, 0, 1),  (-0.50, 0.50),  90,  90, 0.0, 0.0, 1.0, 8.0),
+    JointSpec("thoracic_flex", (0, 1, 0),  (-0.30, 0.50), 120, 150, 0.1, 0.1, 0.8, 6.0),
+    JointSpec("thoracic_lat",  (1, 0, 0),  (-0.30, 0.30), 100, 100, 0.0, 0.0, 0.8, 6.0),
+]
+NECK = [
+    JointSpec("neck_flex",  (0, 1, 0), (-0.80, 0.90), 40, 50, 0.2, 0.0, 1.0, 8.0),
+    JointSpec("neck_lat",   (1, 0, 0), (-0.60, 0.60), 35, 35, 0.0, 0.0, 1.0, 8.0),
+    JointSpec("neck_twist", (0, 0, 1), (-1.20, 1.20), 25, 25, 0.0, 0.0, 1.5, 8.0),
+]
+ARM = [
+    JointSpec("shoulder_flex", (0, -1, 0), (-1.00, 3.00),  80,  90, 0.3, 1.2, 1.8, 15.0),
+    JointSpec("shoulder_abd",  (1, 0, 0),  (-0.30, 2.80),  70, 100, 0.3, 1.2, 1.8, 15.0, mirror=True, nominal=0.2),
+    JointSpec("shoulder_rot",  (0, 0, -1), (-1.20, 1.20),  60,  40, 0.0, 0.0, 1.2, 15.0, mirror=True),
+    JointSpec("elbow",         (0, -1, 0), ( 0.00, 2.60),  75,  55, 1.6, 1.4, 2.0, 20.0, nominal=0.3),
+]
+LEG = [
+    JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 150, 250, 0.6, 0.9, 1.6, 12.0, nominal=0.15),
+    JointSpec("hip_abd",    (1, 0, 0),  (-0.50, 1.00), 140, 150, 0.0, 0.3, 1.0, 12.0, mirror=True),
+    JointSpec("hip_rot",    (0, 0, -1), (-0.70, 0.70),  60,  60, 0.0, 0.0, 1.2, 12.0, mirror=True),
+    JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 130, 260, 0.8, 1.1, 1.3, 14.0, nominal=0.3),
+    JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.50),  45, 170, 0.0, 0.1, 0.9, 10.0, nominal=0.15),
+    JointSpec("ankle_inv",  (1, 0, 0),  (-0.40, 0.40),  40,  40, 0.0, 0.0, 0.8, 10.0, mirror=True),
+]
+
+LENGTH_FLOOR = 0.25          # minimum fraction of peak torque at extreme angles
+ECCENTRIC_BOOST = 0.5        # extra torque fraction when muscle is lengthening fast
+ACTIVATION_TAU = 0.03        # s, muscle activation time constant (torque low-pass)
+HILL_K = 0.45                # force-velocity curvature at the joint level (fits isokinetic data
+                             # better than the single-fibre 0.25: ~50% torque at 1/4 vmax)
+
+
+@dataclass
+class StaminaConfig:
+    # --- joint (per muscle group) stamina: fast drain, fast recovery ---
+    joint_iso_drain: float = 0.08    # /s at 100% isometric effort
+    joint_power_drain: float = 0.30  # /s at 100% effort AND max velocity (bursty work)
+    joint_recover: float = 0.30      # /s * (1 - stamina) when relaxed
+    joint_floor: float = 0.35        # torque fraction left when joint stamina is 0
+    # --- whole body stamina: slow drain, very slow recovery ---
+    body_drain: float = 0.03         # /s at 100% average effort over all muscles
+    body_rest_level: float = 0.08    # average effort below which the body recovers
+    body_recover: float = 0.004      # /s (~4 minutes to refill from empty)
+    body_floor: float = 0.40         # torque fraction left when body stamina is 0
+
+
+@dataclass
+class GripConfig:
+    # Holding force per hand at grip=1, for a body with strength_scale 1.5 (scales with it).
+    # Mawashi: fingers wrapped around a thick cloth belt (a hook grip), limited by
+    #   finger-flexor strength rather than friction. Strong adults hang their body
+    #   weight (~800-900 N) from one hand on a bar, and a rikishi on a belt is a bit more.
+    max_force_mawashi: float = 1000.0
+    # Flesh: no wrap, so the hold is friction. Squeeze (~500 N for a strong grip)
+    #   times the friction of sweaty skin (mu ~0.3-0.4) gives ~150-200 N.
+    max_force_flesh: float = 180.0
+    # Box: fingers hooked over a rigid edge, between the two.
+    max_force_box: float = 400.0
+    stiffness: float = 15000.0       # N/m, hand<->anchor spring
+    damping: float = 300.0           # N*s/m
+    engage_threshold: float = 0.3    # grip value needed to latch onto something touched
+    release_threshold: float = 0.1   # grip value below which the hand lets go
+    break_distance: float = 0.12     # m; anchor torn away beyond this stretch
+    regrip_delay: float = 0.3        # s after a break before the hand can latch again
+
+
+@dataclass
+class HitConfig:
+    """Impacts from the opponent (or the box) drain body stamina.
+
+    An impact's size is the contact force *spike* on a body region: the force
+    above that region's slow running average. So a sudden blow counts, but a
+    steady chest-to-chest push doesn't keep draining. For each impact event,
+    the drained stamina is (peak - bruise_force) / (full_drain - bruise_force),
+    clipped to [0, 1]:
+
+      bruise_force  ~ the smallest blunt impact that leaves a bruise
+      full_drain    ~ the force that "flattens" a person when it lands there.
+                      Head: an elite boxer's punch averages ~3.4 kN (Walilko
+                      et al. 2005), so ~4 kN to the face is a knockout. The
+                      torso and limbs need much more.
+    These are judgement-call baselines, not measured thresholds.
+    """
+    bruise_force: float = 500.0
+    full_drain_head: float = 4000.0
+    full_drain_torso: float = 10000.0
+    full_drain_limb: float = 16000.0
+    baseline_tau: float = 0.2        # s, running average that separates pushes from blows
+
+
+@dataclass
+class SimConfig:
+    timestep: float = 0.005          # physics step
+    frame_skip: int = 4              # physics steps per policy step -> 50 Hz control
+    ring_radius: float = 2.275       # dohyo is 4.55 m across
+    body: BodyConfig = field(default_factory=BodyConfig)
+    stamina: StaminaConfig = field(default_factory=StaminaConfig)
+    grip: GripConfig = field(default_factory=GripConfig)
+    hits: HitConfig = field(default_factory=HitConfig)
+    # reward: penalty on head acceleration (m/s^2), encourages a steady head
+    head_jitter_weight: float = 0.1
+    head_jitter_scale: float = 5.0
