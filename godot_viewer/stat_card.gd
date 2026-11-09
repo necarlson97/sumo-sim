@@ -31,7 +31,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	var w := Roster.load_entry("wrestlers", id)
 	var stable := Roster.load_entry("stables", str(w.get("stable", "")))
 	var looks: Dictionary = data.get("looks", {}).get(prefix, {})
-	var hue := Style.pastel(looks["skin"], 0.86, 0.5) if looks.has("skin") else Style.pastel(_belt(data, prefix, stable))
+	var hue := Style.pastel(looks["skin"], 0.97, 0.22) if looks.has("skin") else Style.pastel(_belt(data, prefix, stable), 0.97, 0.22)
 
 	back = Panel.new()
 	back.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(hue, 32)))
@@ -40,7 +40,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(back)
 	var decor := Decor.new()
-	decor.rng_seed = hash(id + prefix)
+	decor.tags = _tag_ids(w)
 	decor.hue = hue
 	decor.size = Vector2(W, INFO_TOP - BACK_TOP)
 	decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,6 +76,21 @@ func _belt(data: Dictionary, prefix: String, stable: Dictionary) -> Color:
 		if g["name"] == prefix + "mawashi":
 			return Color(g["rgba"][0], g["rgba"][1], g["rgba"][2])
 	return Style.LILAC
+
+
+## Height and weight tags, then the special traits in a fixed order, so the same
+## tags always lay out the same shapes.
+func _tag_ids(w: Dictionary) -> Array:
+	var tags: Dictionary = w.get("tags", {})
+	var ids: Array = []
+	for k in ["height", "weight"]:
+		if str(tags.get(k, "")) != "":
+			ids.append(str(tags[k]))
+	var specials: Array = tags.get("special", []).duplicate()
+	specials.sort()
+	for t in specials:
+		ids.append(str(t))
+	return ids
 
 
 func _fit() -> void:
@@ -249,28 +264,54 @@ class TagChip extends PanelContainer:
 
 
 ## Memphis confetti for the coloured panel: a soft sun disc behind the
-## portrait, a ring, a squiggle and a few dots, laid out from `rng_seed`.
+## portrait, and one little shape per tag. Each tag always draws the same shape
+## in the same colour, and the tags fill the slots around the portrait in order,
+## so wrestlers with the same tags get the same panel.
 class Decor extends Control:
-	var rng_seed := 0
+	const SLOTS := [Vector2(0.13, 0.24), Vector2(0.87, 0.22), Vector2(0.11, 0.74),
+		Vector2(0.89, 0.72), Vector2(0.27, 0.10), Vector2(0.73, 0.08), Vector2(0.20, 0.50), Vector2(0.80, 0.48)]
+	const SHAPES := ["ring", "squiggle", "dots", "triangle", "half_disc", "plus", "zigzag", "square"]
+
+	var tags: Array = []
 	var hue := Color.WHITE
 
 	func _draw() -> void:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = rng_seed
 		var s := size
-		var light := hue.lightened(0.35)
-		var dark := hue.darkened(0.18)
-		draw_circle(Vector2(s.x * rng.randf_range(0.42, 0.58), s.y * 0.62), s.x * 0.33, light)
-		var ring_at := Vector2(s.x * rng.randf_range(0.08, 0.22), s.y * rng.randf_range(0.18, 0.4))
-		draw_arc(ring_at, 13.0, 0.0, TAU, 32, Style.PAPER, 4.0, true)
-		var squiggle := PackedVector2Array()
-		var sq := Vector2(s.x * rng.randf_range(0.70, 0.78), s.y * rng.randf_range(0.12, 0.3))
-		for i in 25:
-			squiggle.append(sq + Vector2(i * 2.4, sin(i * 0.65) * 5.0))
-		draw_polyline(squiggle, dark, 4.0, true)
-		var dots := Vector2(s.x * rng.randf_range(0.06, 0.16), s.y * rng.randf_range(0.66, 0.8))
-		for i in 3:
-			for j in 3:
-				draw_circle(dots + Vector2(i, j) * 11.0, 2.4, dark)
-		var tri := Vector2(s.x * rng.randf_range(0.82, 0.9), s.y * rng.randf_range(0.62, 0.8))
-		draw_colored_polygon(PackedVector2Array([tri + Vector2(0, -10), tri + Vector2(10, 8), tri + Vector2(-10, 8)]), Style.BUTTER)
+		draw_circle(Vector2(s.x * 0.5, s.y * 0.62), s.x * 0.33, hue.lightened(0.45))
+		var colours := [hue.darkened(0.28), Style.PAPER, Style.BUTTER, Style.CORAL]
+		for i in mini(tags.size(), SLOTS.size()):
+			var h: int = hash(str(tags[i]))
+			var shape: String = SHAPES[h % SHAPES.size()]
+			var c: Color = colours[(h / SHAPES.size()) % colours.size()]
+			var turn := float((h / 32) % 8) * TAU / 8.0
+			_shape(shape, Vector2(s.x * SLOTS[i].x, s.y * SLOTS[i].y), turn, c)
+
+	func _shape(shape: String, at: Vector2, turn: float, c: Color) -> void:
+		draw_set_transform(at, turn)
+		match shape:
+			"ring":
+				draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 32, c, 4.0, true)
+			"squiggle":
+				var pts := PackedVector2Array()
+				for i in 21:
+					pts.append(Vector2(i * 2.4 - 24.0, sin(i * 0.65) * 5.0))
+				draw_polyline(pts, c, 4.0, true)
+			"dots":
+				for i in 3:
+					for j in 3:
+						draw_circle(Vector2(i - 1, j - 1) * 10.0, 2.4, c)
+			"triangle":
+				draw_colored_polygon(PackedVector2Array([Vector2(0, -11), Vector2(11, 8), Vector2(-11, 8)]), c)
+			"half_disc":
+				var pts := PackedVector2Array()
+				for i in 17:
+					pts.append(Vector2.from_angle(PI * i / 16.0) * 12.0)
+				draw_colored_polygon(pts, c)
+			"plus":
+				draw_rect(Rect2(-11, -3, 22, 6), c)
+				draw_rect(Rect2(-3, -11, 6, 22), c)
+			"zigzag":
+				draw_polyline(PackedVector2Array([Vector2(-16, 4), Vector2(-8, -4), Vector2(0, 4), Vector2(8, -4), Vector2(16, 4)]), c, 4.0, true)
+			"square":
+				draw_rect(Rect2(-8, -8, 16, 16), c)
+		draw_set_transform(Vector2.ZERO)

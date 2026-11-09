@@ -16,3 +16,7 @@
 2026-11-09 12:49:29  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
 2026-11-09 13:10:23  shikiri_rise: after 21M steps eval {"success": 0.15, "height": 0.84, "com_off": 0.243}
 2026-11-09 13:10:23  shikiri_rise: gate not reached within 20M steps -- stopping for a human look
+2026-11-09 14:16:31  shikiri_rise: existing policy eval {"success": 0.35, "height": 0.89, "com_off": 0.2, "hands_released": 0.886}
+2026-11-09 14:16:31  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 14:38:22  shikiri_rise: after 3M steps eval {"success": 0.15, "height": 0.815, "com_off": 0.248, "hands_released": 0.849}
+2026-11-09 14:38:22  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
