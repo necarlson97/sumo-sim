@@ -1,0 +1,27 @@
+{
+  "id": "wandering_lantern",
+  "shikona": "Wandering Lantern",
+  "stable": "lost_spirits",
+  "height_cm": 183.0,
+  "weight_kg": 154.4,
+  "height_z": -0.186,
+  "weight_z": -0.265,
+  "skin_rgb": [
+    0.183,
+    0.158,
+    0.139
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_medium",
+    "special": [
+      "intimidating_glare",
+      "thick_skull"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "open",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

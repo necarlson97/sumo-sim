@@ -1,0 +1,25 @@
+{
+  "id": "calloused_feet",
+  "name": "Calloused Feet",
+  "kind": "special",
+  "description": "Rough soles: better traction on the clay.",
+  "effect": "foot_friction",
+  "bonus": 0.25,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Unmoving",
+    "Planted",
+    "Stubborn"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

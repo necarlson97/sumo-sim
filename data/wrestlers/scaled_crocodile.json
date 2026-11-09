@@ -1,0 +1,27 @@
+{
+  "id": "scaled_crocodile",
+  "shikona": "Scaled Crocodile",
+  "stable": "ancient_lizards",
+  "height_cm": 185.4,
+  "weight_kg": 200.7,
+  "height_z": 0.216,
+  "weight_z": 0.976,
+  "skin_rgb": [
+    0.182,
+    0.157,
+    0.138
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_heavy",
+    "special": [
+      "barrel_core",
+      "sweaty"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "grin",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

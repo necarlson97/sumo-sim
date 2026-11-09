@@ -1,0 +1,27 @@
+{
+  "id": "hollow_crow",
+  "shikona": "Hollow Crow",
+  "stable": "lost_spirits",
+  "height_cm": 179.2,
+  "weight_kg": 149.8,
+  "height_z": -0.906,
+  "weight_z": -0.487,
+  "skin_rgb": [
+    0.287,
+    0.217,
+    0.18
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_medium",
+    "special": [
+      "buff_arms",
+      "calloused_feet"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "frown",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

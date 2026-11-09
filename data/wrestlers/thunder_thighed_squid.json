@@ -1,0 +1,27 @@
+{
+  "id": "thunder_thighed_squid",
+  "shikona": "Thunder-Thighed Squid",
+  "stable": "oceaneers",
+  "height_cm": 187.9,
+  "weight_kg": 152.4,
+  "height_z": 0.583,
+  "weight_z": -0.363,
+  "skin_rgb": [
+    0.852,
+    0.755,
+    0.606
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_medium",
+    "special": [
+      "buff_legs",
+      "deep_lungs"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "wavy",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

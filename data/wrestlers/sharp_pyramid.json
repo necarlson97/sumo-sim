@@ -1,0 +1,27 @@
+{
+  "id": "sharp_pyramid",
+  "shikona": "Sharp Pyramid",
+  "stable": "angular_solids",
+  "height_cm": 182.1,
+  "weight_kg": 145.3,
+  "height_z": -0.365,
+  "weight_z": -0.702,
+  "skin_rgb": [
+    0.486,
+    0.342,
+    0.252
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "calloused_hands",
+      "deep_lungs"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "smirk",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

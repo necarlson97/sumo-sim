@@ -1,0 +1,657 @@
+extends Node3D
+## Icons that call out what is happening in a bout. The art is the gray
+## silhouettes in ../assets/icons (named for what they show; USES maps each use
+## to its art). Icons are tinted by whoever is *doing* the thing, so it is
+## always clear who grips / hits / lifts whom:
+##
+##   grip, grip_light  at a holding hand, for a hold on the mawashi / on flesh,
+##                     half size at no force up to full size at the hold's max;
+##                     gripper's colour
+##   slip              at a hand whose hold is sliding fast, or just tore away;
+##                     gripper's colour
+##   hit               pops out of the spot an impact landed and follows it;
+##                     attacker's colour, bigger and longer for harder hits
+##   clash             a star over the first big contact of the bout (tachiai)
+##   daze              spins over the head after a hard head impact; attacker's
+##   alert             "!" over a wrestler with a foot at the bales; opponent's
+##   drive             chevrons behind a wrestler driving the other back (moving
+##                     at them, pushing, while they give ground), pointing at
+##                     them; pusher's colour, bigger the faster
+##   trip              a corner flash where a leg hooks the opponent's leg, at the
+##                     tripper's nearest foot; tripper's colour
+##   back_turned       an anger mark beside the head of a wrestler who has turned
+##                     their back on a close opponent; opponent's colour
+##   morozashi         a sparkle between the hands while both holds are inside
+##                     the opponent's arms; gripper's colour
+##   lift              an arrow under a wrestler with both feet off the clay
+##                     (and hips up, so not a fall); opponent's colour
+##   sweat             droplets running down beside the head while the effort
+##                     is well above what stamina recovers from; water blue
+##   touch_mark, touch_arrow
+##                     where the touch that ended the bout landed: an X on the
+##                     clay and a bobbing arrow above it, drawn over everything;
+##                     the toucher's colour
+##   winner, referee   the gunbai: over the winner's head, and held high over
+##                     the ring tilted toward the winner's starting side, with
+##                     the guessed kimarite ("Yorikiri?") above it in the
+##                     winner's colour (the ? because the guess can be wrong)
+##
+## Grips, impacts, touchdowns and the result come from the replay's "events" and
+## "result" (older replays have none); alerts, lifts and sweat are worked out
+## here from the frames. Everything follows the replay clock, so pause / step /
+## restart all work. Art that isn't in ../assets/icons is skipped.
+
+const Style = preload("res://style.gd")
+
+enum { BOTTOM, CENTER, FLOOR, CORNER }    # CORNER: the art's bottom-left corner
+const USES := {
+	"grip": ["grip", BOTTOM], "grip_light": ["grip light", BOTTOM], "slip": ["whoosh", CENTER],
+	"hit": ["hit", BOTTOM], "clash": ["star", CENTER], "daze": ["spiral", CENTER],
+	"alert": ["exclamation", BOTTOM], "lift": ["arrow", BOTTOM], "drive": ["chevrons", CENTER],
+	"trip": ["corner_flash", CORNER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
+	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
+	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
+}
+
+const GRIP_SIZE := 0.40               # m, at full force; half that at none
+const SLIP_SPEED := 0.25              # m/s: a hold sliding faster than this shows "slip"
+const SLIP_SIZE := 0.32
+const BREAK_TIME := 0.4               # s "slip" shows after a hold is torn away
+const HIT_SIZE := Vector2(0.42, 0.85) # m, light .. hard (HARD_DRAIN) impact
+const HIT_TIME := Vector2(0.2, 0.5)   # s held after popping out, likewise
+const HIT_MIN_DRAIN := 0.01           # smaller bumps get no icon
+const HARD_DRAIN := 0.3
+const CLASH_FORCE := 1000.0           # N: the first opponent impact at least this hard
+const CLASH_SIZE := 1.0
+const CLASH_TIME := 0.3
+const DAZE_DRAIN := 0.08              # a head impact draining this much dazes
+const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_DRAIN .. a full drain
+const DAZE_SIZE := 0.5
+const DAZE_SPIN := -5.0               # rad/s
+const ALERT_SIZE := 0.5
+const EDGE := 0.3                     # m: a foot this close inside the bales
+const LIFT := 0.06                    # m: both feet this far above standing ...
+const LIFT_HIPS := 0.85               # ... with the pelvis at least this share of its start height
+const LIFT_SIZE := 0.5
+const DRIVE_SPEED := 0.25            # m/s toward the opponent ...
+const DRIVE_PUSH := 60.0              # ... while pushing them this hard (N) as they give ground
+const DRIVE_SIZE := 0.45
+const DRIVE_BEHIND := 0.5             # m behind the pusher's hips
+const TRIP_FORCE := 80.0              # N leg-on-leg (kimarite.LEG_FORCE)
+const TRIP_SIZE := 0.4
+const TRIP_HOLD := 0.25               # s shown after the hook lets go
+const BACK_FACING := -0.6             # facing the opponent below this (> ~127 deg away) = back turned;
+                                      # stricter than kimarite.BACK_TURNED, so half-turned doesn't count
+const BACK_UPRIGHT := 0.5             # ... counted only with the chest this upright (its forward this level)
+const BACK_NEAR := 1.3                # m between hips, so a wrestler alone isn't "back turned"
+const BACK_SIZE := 0.34
+const MOROZASHI_SIZE := 0.42
+const SWEAT_EFFORT := 0.16            # 2x StaminaConfig.body_rest_level: well past what recovers
+const SWEAT_SMOOTH := 0.3             # s of effort averaged
+const SWEAT_SIZE := 0.24
+const TOUCH_SIZE := 0.4
+const ARROW_SIZE := 0.45
+const WINNER_SIZE := 0.55
+const REFEREE_SIZE := 1.1
+const REFEREE_HEIGHT := 1.7           # m above the middle of the ring
+const KIMARITE_SIZE := 96             # font px; at KIMARITE_PIXEL m per px
+const KIMARITE_PIXEL := 0.004
+const REFEREE_TILT := 50.0            # degrees toward the winner's side
+const SPAN_MERGE := 0.25              # s: shorter gaps between alert / lift / sweat spans are bridged
+const SPAN_MIN := 0.2                 # s: shorter spans are dropped
+const POP_IN := 0.14
+const POP_OUT := 0.16
+
+static var _materials := {}
+static var _meshes := {}
+
+var dt := 0.02
+var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + per-use extras}
+var _bodies: Array = []
+var _index := {}
+var _geoms := {}
+var _frames: Array = []
+
+
+func setup(data: Dictionary, bodies: Array) -> void:
+	_bodies = bodies
+	_frames = data["frames"]
+	dt = data["dt"]
+	var names: Array = data["bodies"]
+	for i in names.size():
+		_index[names[i]] = i
+	for g in data["geoms"]:
+		_geoms[g["name"]] = g
+	var looks: Dictionary = data.get("looks", {})
+	var prefixes: Array = []
+	for n in names:
+		if str(n).ends_with("_pelvis"):
+			prefixes.append(str(n).trim_suffix("pelvis"))
+	var colour := func(p: String) -> Color:
+		return looks[p]["skin"] if looks.has(p) else Style.CORAL
+	var opponent := func(p: String) -> String:
+		for q in prefixes:
+			if q != p:
+				return q
+		return ""
+
+	var events: Array = data.get("events", [])
+	var stride: int = data.get("grip_fields", ["body", "force"]).size()
+	var clash := _add_clash(events)
+	for ev in events:
+		var p: String = ev["prefix"]
+		_add_grips(ev, p, colour.call(p), stride)
+		_add_impacts(ev, p, events, colour, clash)
+	_add_touchdowns(data, events, colour)
+	_add_drives(data, events, colour)
+	_add_trips(data, events, colour)
+	_add_morozashi(data, events, colour)
+	for p in prefixes:
+		var opp: String = opponent.call(p)
+		if opp != "":
+			_add_back_turned(p, opp, colour.call(opp))
+	for p in prefixes:
+		var opp: String = opponent.call(p)
+		var tint: Color = colour.call(opp) if opp != "" else Style.CORAL
+		_add_alerts(data, p, tint)
+		_add_lifts(p, tint)
+	_add_sweat(data)
+	_add_winner(data, prefixes, colour)
+
+
+## A new icon, or {} when its art isn't in ../assets/icons.
+func _add(use: String, t0: float, t1: float, body: Node3D, local: Vector3, lift: Vector3,
+		size: float, tint: Color, prefix: String) -> Dictionary:
+	var mat := _material(USES[use][0], USES[use][1] == FLOOR)
+	if mat == null:
+		return {}
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh(USES[use][1])
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_instance_shader_parameter("tint", tint)
+	mi.visible = false
+	add_child(mi)
+	var icon := {"mi": mi, "use": use, "t0": t0, "t1": t1, "body": body, "local": local, "lift": lift,
+		"size": size, "prefix": prefix}
+	icons.append(icon)
+	return icon
+
+
+func _geom_pos(name: String) -> Vector3:
+	var p: Array = _geoms[name]["pos"]
+	return Vector3(p[0], p[1], p[2])
+
+
+## A body's world transform at a given frame of the replay.
+func _body_at(body: int, frame: int) -> Transform3D:
+	var f: Dictionary = _frames[clampi(frame, 0, _frames.size() - 1)]
+	var q: Array = f["q"][body]
+	var p: Array = f["p"][body]
+	return Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
+
+
+## [first, end) frame ranges where `pred(frame)` holds; with `merge` / `least`
+## (s), shorter gaps are bridged and shorter spans dropped.
+func _spans(n: int, pred: Callable, merge := 0.0, least := 0.0) -> Array:
+	var out: Array = []
+	var start := -1
+	for f in n + 1:
+		var on: bool = f < n and pred.call(f)
+		if on and start < 0:
+			start = f
+		elif not on and start >= 0:
+			if not out.is_empty() and (start - out[-1][1]) * dt < merge:
+				out[-1][1] = f
+			else:
+				out.append([start, f])
+			start = -1
+	return out.filter(func(s): return (s[1] - s[0]) * dt >= least)
+
+
+## One icon per unbroken hold of each hand on one kind of thing (mawashi or
+## flesh), sized by that hand's force, and "slip" while the hold slides fast or
+## just after it was torn away. `stride`: numbers per hand in each frame's row
+## (body, force[, stamina, slip_mm]).
+func _add_grips(ev: Dictionary, p: String, tint: Color, stride: int) -> void:
+	var grips: Array = ev.get("grips", [])
+	var names: Array = _index.keys()
+	for h in 2:
+		var side: String = "lr"[h]
+		if grips.is_empty() or not _geoms.has(p + "hand_" + side):
+			continue
+		var forearm: Node3D = _bodies[_index[p + "forearm_" + side]]
+		var at := _geom_pos(p + "hand_" + side)
+		var lift := Vector3(0, float(_geoms[p + "hand_" + side]["size"][0]), 0)
+		var force := PackedFloat32Array()
+		var kind := PackedByteArray()        # 0 nothing, 1 flesh, 2 mawashi
+		var slipping := PackedByteArray()
+		for f in grips:
+			var body := int(f[stride * h])
+			force.append(f[stride * h + 1] if body >= 0 else -1.0)
+			kind.append(0 if body < 0 else 2 if str(names[body]).ends_with("pelvis") else 1)
+			slipping.append(1 if body >= 0 and stride >= 4 and f[stride * h + 3] / 1000.0 / dt > SLIP_SPEED else 0)
+		for k in [1, 2]:
+			for span in _spans(kind.size(), func(f): return kind[f] == k):
+				var icon := _add("grip" if k == 2 else "grip_light", span[0] * dt, span[1] * dt, forearm, at, lift,
+					GRIP_SIZE, tint, p)
+				if not icon.is_empty():
+					icon["force"] = force
+		for span in _spans(slipping.size(), func(f): return slipping[f] == 1, 0.0, 0.06):
+			_add("slip", span[0] * dt, span[1] * dt, forearm, at, Vector3.ZERO, SLIP_SIZE, tint, p)
+	for e in ev.get("grip_ends", []):
+		var side := str(e["hand"])
+		if e.get("why") == "break" and _geoms.has(p + "hand_" + side):
+			_add("slip", float(e["t"]), float(e["t"]) + BREAK_TIME, _bodies[_index[p + "forearm_" + side]],
+				_geom_pos(p + "hand_" + side), Vector3.ZERO, SLIP_SIZE * 1.3, tint, p)
+
+
+## The star at the first hard contact between the wrestlers, midway between
+## where each was struck. Returns its time (-1 if none), so that moment's
+## ordinary hit icons can make way for it.
+func _add_clash(events: Array) -> float:
+	var first: Array = []    # [t, world point]
+	for ev in events:
+		for imp in ev.get("impacts", []):
+			if imp.get("by") == null or float(imp.get("peak", 0.0)) < CLASH_FORCE:
+				continue
+			var t := float(imp["t"])
+			if not first.is_empty() and t > first[0][0] + 1e-4:
+				continue
+			if not first.is_empty() and t < first[0][0] - 1e-4:
+				first.clear()
+			var l: Array = imp["local"]
+			first.append([t, _body_at(int(imp["body"]), roundi(t / dt)) * Vector3(l[0], l[1], l[2])])
+	if first.is_empty():
+		return -1.0
+	var at := Vector3.ZERO
+	for f in first:
+		at += f[1]
+	at /= first.size()
+	var icon := _add("clash", first[0][0], first[0][0] + CLASH_TIME, self, at, Vector3.ZERO, CLASH_SIZE, Style.BUTTER, "")
+	if not icon.is_empty():
+		icon["spin_rate"] = 1.2
+	return first[0][0]
+
+
+func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, clash: float) -> void:
+	var daze := {}
+	for imp in ev.get("impacts", []):
+		if imp.get("by") == null or int(imp["by"]) >= events.size():
+			continue
+		var attacker: String = events[int(imp["by"])]["prefix"]
+		var drain := float(imp.get("drain", HIT_MIN_DRAIN))
+		var t := float(imp["t"])
+		if drain < HIT_MIN_DRAIN:
+			continue
+		var k := clampf(drain / HARD_DRAIN, 0.0, 1.0)
+		var l: Array = imp["local"]
+		if absf(t - clash) > 0.06:
+			_add("hit", t, t + lerpf(HIT_TIME.x, HIT_TIME.y, k), _bodies[int(imp["body"])],
+				Vector3(l[0], l[1], l[2]), Vector3.ZERO, lerpf(HIT_SIZE.x, HIT_SIZE.y, k), colour.call(attacker), p)
+		if imp.get("region") == "head" and drain >= DAZE_DRAIN:
+			var t1 := t + 0.15 + lerpf(DAZE_TIME.x, DAZE_TIME.y, clampf((drain - DAZE_DRAIN) / (1.0 - DAZE_DRAIN), 0.0, 1.0))
+			if not daze.is_empty() and t <= daze["t1"]:
+				daze["t1"] = maxf(daze["t1"], t1)      # dazed again before it wore off
+			else:
+				daze = _add("daze", t + 0.15, t1, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+					Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.16, 0), DAZE_SIZE, colour.call(attacker), p)
+				if not daze.is_empty():
+					daze["spin_rate"] = DAZE_SPIN
+
+
+## The touch(es) that ended the bout: an X on the clay where it landed, and an
+## arrow bobbing above it, until the end of the replay.
+func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
+	var result = data.get("result")
+	if not result is Dictionary:
+		return
+	var end := float(result["t"])
+	for ev in events:
+		var p: String = ev["prefix"]
+		for tc in ev.get("touches", []):
+			var t := float(tc["t"])
+			if t < end - 2.5 * dt:
+				continue
+			var a: Array = tc["at"]
+			var at := Vector3(a[0], 0.004, a[2])
+			_add("touch_mark", t, INF, self, at, Vector3.ZERO, TOUCH_SIZE, colour.call(p), p)
+			var arrow := _add("touch_arrow", t + 0.1, INF, self, at, Vector3(0, 0.05, 0), ARROW_SIZE, colour.call(p), p)
+			if not arrow.is_empty():
+				arrow["bob"] = 0.1
+			break      # only the first
+
+
+## "!" over the head while a foot is at the bales.
+func _add_alerts(data: Dictionary, p: String, tint: Color) -> void:
+	if not (_index.has(p + "foot_l") and _index.has(p + "foot_r") and _geoms.has(p + "head")):
+		return
+	var fl: int = _index[p + "foot_l"]
+	var fr: int = _index[p + "foot_r"]
+	var edge: float = float(data["ring_radius"]) - EDGE
+	var near := func(f: int) -> bool:
+		var a: Array = _frames[f]["p"][fl]
+		var b: Array = _frames[f]["p"][fr]
+		return Vector2(a[0], a[2]).length() > edge or Vector2(b[0], b[2]).length() > edge
+	for s in _spans(_frames.size(), near, SPAN_MERGE, SPAN_MIN):
+		_add("alert", s[0] * dt, s[1] * dt, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+			Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.06, 0), ALERT_SIZE, tint, p)
+
+
+## An arrow under a wrestler lifted off the clay: both feet up while the hips
+## stay up too (a fall also lifts the feet, but drops the hips).
+func _add_lifts(p: String, tint: Color) -> void:
+	if not (_index.has(p + "foot_l") and _index.has(p + "foot_r") and _index.has(p + "pelvis")):
+		return
+	var fl: int = _index[p + "foot_l"]
+	var fr: int = _index[p + "foot_r"]
+	var pel: int = _index[p + "pelvis"]
+	var feet := minf(float(_frames[0]["p"][fl][1]), float(_frames[0]["p"][fr][1]))
+	var hips := float(_frames[0]["p"][pel][1])
+	var lifted := func(f: int) -> bool:
+		var ps: Array = _frames[f]["p"]
+		return minf(float(ps[fl][1]), float(ps[fr][1])) > feet + LIFT and float(ps[pel][1]) > hips * LIFT_HIPS
+	for s in _spans(_frames.size(), lifted, SPAN_MERGE, SPAN_MIN):
+		var icon := _add("lift", s[0] * dt, s[1] * dt, _bodies[pel], Vector3.ZERO, Vector3.ZERO, LIFT_SIZE, tint, p)
+		if not icon.is_empty():
+			icon["ground"] = true
+			icon["bob"] = 0.08
+
+
+## Chevrons while one wrestler drives the other back, from the replay's
+## per-frame "motion" rows (see sumo/replay.py).
+func _add_drives(data: Dictionary, events: Array, colour: Callable) -> void:
+	var fields: Array = data.get("motion_fields", [])
+	if events.size() < 2 or not ("drive" in fields and "push" in fields):
+		return
+	var kd := fields.find("drive")
+	var kp := fields.find("push")
+	for i in 2:
+		var me: Array = events[i].get("motion", [])
+		var them: Array = events[1 - i].get("motion", [])
+		var p: String = events[i]["prefix"]
+		var q: String = events[1 - i]["prefix"]
+		if me.is_empty() or me.size() != them.size() or not _index.has(p + "pelvis"):
+			continue
+		var speed := PackedFloat32Array()
+		for row in me:
+			speed.append(row[kd])
+		var driving := func(f: int) -> bool:
+			return me[f][kd] > DRIVE_SPEED and me[f][kp] > DRIVE_PUSH and them[f][kd] < 0.0
+		for s in _spans(me.size(), driving, SPAN_MERGE, SPAN_MIN + 0.1):
+			var icon := _add("drive", s[0] * dt, s[1] * dt, _bodies[_index[p + "pelvis"]], Vector3.ZERO,
+				Vector3(0, 0.15, 0), DRIVE_SIZE, colour.call(p), p)
+			if not icon.is_empty():
+				icon["chase"] = _bodies[_index[q + "pelvis"]]
+				icon["speed"] = speed
+
+
+## A corner flash at the tripper's foot while their legs hook the opponent's.
+func _add_trips(data: Dictionary, events: Array, colour: Callable) -> void:
+	var fields: Array = data.get("motion_fields", [])
+	if events.size() < 2 or not "leg" in fields:
+		return
+	var k := fields.find("leg")
+	for i in 2:
+		var me: Array = events[i].get("motion", [])
+		var p: String = events[i]["prefix"]
+		var q: String = events[1 - i]["prefix"]
+		if not (_index.has(p + "foot_l") and _index.has(q + "foot_l")):
+			continue
+		for s in _spans(me.size(), func(f): return me[f][k] > TRIP_FORCE, 0.1, 0.04):
+			var icon := _add("trip", s[0] * dt, s[1] * dt + TRIP_HOLD, self, Vector3.ZERO, Vector3(0, 0.04, 0),
+				TRIP_SIZE, colour.call(p), p)
+			if not icon.is_empty():
+				icon["feet"] = [[_bodies[_index[p + "foot_l"]], _bodies[_index[p + "foot_r"]]],
+					[_bodies[_index[q + "foot_l"]], _bodies[_index[q + "foot_r"]]]]
+
+
+## A sparkle between the hands while both holds are inside the opponent's arms.
+func _add_morozashi(data: Dictionary, events: Array, colour: Callable) -> void:
+	var fields: Array = data.get("motion_fields", [])
+	if not ("inside_l" in fields and "inside_r" in fields):
+		return
+	var kl := fields.find("inside_l")
+	var kr := fields.find("inside_r")
+	for ev in events:
+		var me: Array = ev.get("motion", [])
+		var p: String = ev["prefix"]
+		if not _geoms.has(p + "hand_l"):
+			continue
+		for s in _spans(me.size(), func(f): return me[f][kl] == 1 and me[f][kr] == 1, SPAN_MERGE, SPAN_MIN):
+			var icon := _add("morozashi", s[0] * dt, s[1] * dt, self, Vector3.ZERO, Vector3.ZERO,
+				MOROZASHI_SIZE, colour.call(p), p)
+			if not icon.is_empty():
+				icon["between"] = [[_bodies[_index[p + "forearm_l"]], _geom_pos(p + "hand_l")],
+					[_bodies[_index[p + "forearm_r"]], _geom_pos(p + "hand_r")]]
+				icon["spin_rate"] = 1.5
+				icon["pulse"] = true
+
+
+## An anger mark beside the head of a wrestler whose back is to a close
+## opponent: chest forward (made level) pointing away from them.
+func _add_back_turned(p: String, q: String, tint: Color) -> void:
+	if not (_index.has(p + "chest") and _index.has(q + "pelvis") and _geoms.has(p + "head")):
+		return
+	var chest: int = _index[p + "chest"]
+	var mine: int = _index[p + "pelvis"]
+	var theirs: int = _index[q + "pelvis"]
+	var back := func(f: int) -> bool:
+		var fwd := _body_at(chest, f).basis.x
+		var level := Vector2(fwd.x, fwd.z)
+		var a := _body_at(mine, f).origin
+		var b := _body_at(theirs, f).origin
+		var to := Vector2(b.x - a.x, b.z - a.z)
+		return level.length() > BACK_UPRIGHT and to.length() < BACK_NEAR \
+			and level.normalized().dot(to.normalized()) < BACK_FACING
+	var r := float(_geoms[p + "head"]["size"][0])
+	for s in _spans(_frames.size(), back, SPAN_MERGE, SPAN_MIN + 0.05):
+		var icon := _add("back_turned", s[0] * dt, s[1] * dt, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+			Vector3(0, r * 0.4, 0), BACK_SIZE, tint, p)
+		if not icon.is_empty():
+			icon["beside"] = -r * 1.3      # the side away from the sweat
+
+
+## Droplets running down beside the head while effort (smoothed) is well above
+## the level stamina recovers from; bigger the harder they work.
+func _add_sweat(data: Dictionary) -> void:
+	var w := maxi(1, roundi(SWEAT_SMOOTH / dt))
+	for f in data.get("faces", []):
+		var p: String = f["prefix"]
+		var effort: Array = f.get("effort", [])
+		if effort.is_empty() or not _geoms.has(p + "head"):
+			continue
+		var smooth := PackedFloat32Array()
+		var sum := 0.0
+		for i in effort.size():
+			sum += float(effort[i]) - (float(effort[i - w]) if i >= w else 0.0)
+			smooth.append(sum / mini(i + 1, w))
+		var r := float(_geoms[p + "head"]["size"][0])
+		for s in _spans(smooth.size(), func(i): return smooth[i] > SWEAT_EFFORT, SPAN_MERGE, SPAN_MIN):
+			var icon := _add("sweat", s[0] * dt, s[1] * dt, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+				Vector3(0, r * 0.5, 0), SWEAT_SIZE, Style.SKY, p)
+			if not icon.is_empty():
+				icon["effort"] = smooth
+				icon["beside"] = r * 1.15
+
+
+## The gunbai: over the winner's head, and held high over the ring, tilted
+## toward the side the winner started from, under the guessed kimarite. The
+## winner is meta "winner" (a wrestler index, from bout.py) if given, else the
+## result, which is from wrestler A's point of view ("win" / "loss").
+func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
+	var result = data.get("result")
+	var meta: Dictionary = data.get("meta", {})
+	if not result is Dictionary or prefixes.size() < 2:
+		return
+	var p := ""
+	if meta.get("winner") is float and int(meta["winner"]) < prefixes.size():
+		p = prefixes[int(meta["winner"])]
+	elif result.get("win") != result.get("loss"):
+		p = prefixes[0] if result.get("win") else prefixes[1]
+	if p == "" or not _geoms.has(p + "head"):
+		return
+	var t := float(result["t"])
+	_add("winner", t, INF, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+		Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.1, 0), WINNER_SIZE, colour.call(p), p)
+	var ref := _add("referee", t + 0.2, INF, self, Vector3(0, REFEREE_HEIGHT, 0), Vector3.ZERO, REFEREE_SIZE,
+		colour.call(p), p)
+	if not ref.is_empty():
+		var start := _body_at(_index[p + "pelvis"], 0).origin
+		ref["point_to"] = Vector3(start.x, REFEREE_HEIGHT, start.z)
+	var kimarite = meta.get("kimarite")
+	if kimarite is String and kimarite != "":
+		var label := Label3D.new()
+		label.text = kimarite.capitalize() + "?"
+		label.font = Style.font(900)
+		label.font_size = KIMARITE_SIZE
+		label.pixel_size = KIMARITE_PIXEL
+		label.modulate = colour.call(p)
+		label.outline_modulate = Style.PAPER
+		label.outline_size = 28
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.render_priority = 12
+		label.outline_render_priority = 11
+		label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		label.visible = false
+		add_child(label)
+		# sits over the fan, whose top leans out by its tilt
+		var top := REFEREE_HEIGHT + REFEREE_SIZE * 0.86 * cos(deg_to_rad(REFEREE_TILT)) + 0.15
+		icons.append({"mi": label, "use": "kimarite", "t0": t + 0.35, "t1": INF, "body": self,
+			"local": Vector3(0, top, 0), "lift": Vector3.ZERO, "size": 1.0, "prefix": p})
+
+
+func update(t: float) -> void:
+	var dazed := {}
+	var won := {}
+	for icon in icons:
+		if icon["use"] in ["daze", "winner"] and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
+			(dazed if icon["use"] == "daze" else won)[icon["prefix"]] = true
+	var cam := get_viewport().get_camera_3d()
+	for icon in icons:
+		var mi: GeometryInstance3D = icon["mi"]
+		var use: String = icon["use"]
+		var e := _envelope(t, icon["t0"], icon["t1"])
+		if use == "alert" and won.has(icon["prefix"]):
+			e = 0.0       # the gunbai says it all
+		mi.visible = e > 0.001
+		if not mi.visible:
+			continue
+		var size: float = icon["size"]
+		var lift: Vector3 = icon["lift"]
+		var fade := 1.0
+		var spin := 0.0
+		if icon.has("force"):
+			size *= lerpf(0.5, 1.0, clampf(_sample(icon["force"], t, icon["t1"]), 0.0, 1.0))
+		if icon.has("bob"):
+			lift.y += icon["bob"] * (0.5 + 0.5 * sin(TAU * 1.4 * t))
+		if icon.has("spin_rate"):
+			spin = t * float(icon["spin_rate"])
+		if use == "alert" and dazed.has(icon["prefix"]):
+			lift.y += DAZE_SIZE * 0.6      # stack above the spiral
+		if icon.has("effort"):
+			# a drop runs down beside the head, on whichever side faces the camera
+			var k := clampf((_sample(icon["effort"], t, icon["t1"]) - SWEAT_EFFORT) / SWEAT_EFFORT, 0.0, 1.0)
+			size *= lerpf(0.8, 1.3, k)
+			var run := fmod((t - float(icon["t0"])) * 1.5, 1.0)
+			lift.y -= run * 0.2
+			fade = 1.0 - run * run
+		if icon.has("beside") and cam:
+			lift += cam.global_transform.basis.x * float(icon["beside"])
+		if icon.has("pulse"):
+			size *= 1.0 + 0.15 * sin(TAU * 2.5 * t)
+		var body: Node3D = icon["body"]
+		var pos := body.global_transform * (icon["local"] as Vector3)
+		if icon.has("between"):
+			pos = Vector3.ZERO
+			for pair in icon["between"]:
+				pos += (pair[0] as Node3D).global_transform * (pair[1] as Vector3)
+			pos /= (icon["between"] as Array).size()
+		if icon.has("feet"):
+			# the tripper's foot nearest one of the opponent's
+			var best := INF
+			for a in icon["feet"][0]:
+				for b in icon["feet"][1]:
+					var dd := (a as Node3D).global_position.distance_to((b as Node3D).global_position)
+					if dd < best:
+						best = dd
+						pos = (a as Node3D).global_position
+		if icon.has("chase"):
+			# behind the pusher, pointing (on screen) at the one being driven
+			var target: Vector3 = (icon["chase"] as Node3D).global_position
+			var away := Vector3(pos.x - target.x, 0, pos.z - target.z).normalized()
+			lift += away * DRIVE_BEHIND
+			size *= lerpf(0.8, 1.3, clampf((_sample(icon["speed"], t, icon["t1"]) - DRIVE_SPEED) / 0.75, 0.0, 1.0))
+			if cam:
+				var d := cam.unproject_position(target + Vector3(0, 0.15, 0)) - cam.unproject_position(pos + lift)
+				spin = atan2(-d.x, -d.y)
+		if icon.has("ground"):
+			pos.y = 0.02
+		mi.global_position = pos + lift
+		mi.scale = Vector3.ONE * size * e
+		if icon.has("point_to") and cam:
+			var d := cam.unproject_position(icon["point_to"]) - cam.unproject_position(mi.global_position)
+			spin = -deg_to_rad(REFEREE_TILT) * clampf(d.x / maxf(d.length(), 1.0) * 1.5, -1.0, 1.0)
+		if mi is MeshInstance3D:
+			mi.set_instance_shader_parameter("spin", spin)
+			mi.set_instance_shader_parameter("fade", fade)
+
+
+## A per-frame value at time t, held at its last value inside [.., t1).
+func _sample(values, t: float, t1: float) -> float:
+	var f := clampf(t, 0.0, t1 - dt) / dt
+	var i := clampi(int(f), 0, values.size() - 1)
+	var j := mini(i + 1, values.size() - 1)
+	var a: float = values[i]
+	var b: float = values[j] if values[j] >= 0.0 else a
+	return lerpf(a, b, f - i)
+
+
+## 0 -> 1 with a little overshoot from t0, hold, then 1 -> 0 after t1.
+func _envelope(t: float, t0: float, t1: float) -> float:
+	if t < t0 or t > t1 + POP_OUT:
+		return 0.0
+	var a := t - t0
+	var e := 1.0
+	if a < POP_IN:
+		var x := a / POP_IN - 1.0
+		e = 1.0 + 2.70158 * x * x * x + 1.70158 * x * x      # ease-out-back
+	if t > t1:
+		var x := (t - t1) / POP_OUT
+		e *= 1.0 - x * x
+	return e
+
+
+static func _mesh(anchor: int) -> PrimitiveMesh:
+	if not _meshes.has(anchor):
+		if anchor == FLOOR:
+			var plane := PlaneMesh.new()
+			plane.size = Vector2.ONE
+			_meshes[anchor] = plane
+		else:
+			var q := QuadMesh.new()
+			q.size = Vector2.ONE
+			# bottom / corner: the art's bottom (and left) edge, inside the shader's pad, sits ~11% in
+			q.center_offset = Vector3(0.39 if anchor == CORNER else 0.0, 0.39 if anchor in [BOTTOM, CORNER] else 0.0, 0)
+			_meshes[anchor] = q
+	return _meshes[anchor]
+
+
+## The material for a piece of art (billboard, or flat on the floor), or null
+## if that art isn't drawn yet.
+static func _material(art: String, floor := false) -> ShaderMaterial:
+	var key := art + ("/floor" if floor else "")
+	if not _materials.has(key):
+		var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/%s.png" % art).simplify_path()
+		if not FileAccess.file_exists(path):
+			return null       # not cached: picked up once the art exists
+		var img := Image.load_from_file(path)
+		img.generate_mipmaps()
+		var m := ShaderMaterial.new()
+		m.shader = load("res://icon_decal.gdshader" if floor else "res://icon.gdshader")
+		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
+		# states (daze, alert, gunbai...) draw over moments (grips, hits)
+		m.render_priority = 10 if art in ["grip", "grip light", "hit", "whoosh"] else 11
+		_materials[key] = m
+	return _materials[key]

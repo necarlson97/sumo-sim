@@ -1,0 +1,18 @@
+2026-11-09 10:25:25  train stand: --stage stand --run-name median_stand --steps 2000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/stand/best.zip --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 10:43:07  stand: after 2M steps eval {"success": 1.0, "height": 1.0, "com_off": 0.015}
+2026-11-09 10:43:07  stand: PASSED
+2026-11-09 10:43:07  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 11:04:23  shikiri_rise: after 3M steps eval {"success": 0.35, "height": 0.881, "com_off": 0.182}
+2026-11-09 11:04:23  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 11:24:48  shikiri_rise: after 6M steps eval {"success": 0.15, "height": 0.824, "com_off": 0.26}
+2026-11-09 11:24:48  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 11:46:22  shikiri_rise: after 9M steps eval {"success": 0.3, "height": 0.791, "com_off": 0.202}
+2026-11-09 11:46:22  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 12:07:21  shikiri_rise: after 12M steps eval {"success": 0.25, "height": 0.876, "com_off": 0.215}
+2026-11-09 12:07:21  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 12:28:06  shikiri_rise: after 15M steps eval {"success": 0.2, "height": 0.87, "com_off": 0.232}
+2026-11-09 12:28:06  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 12:49:29  shikiri_rise: after 18M steps eval {"success": 0.25, "height": 0.861, "com_off": 0.207}
+2026-11-09 12:49:29  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_shikiri_rise/latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 13:10:23  shikiri_rise: after 21M steps eval {"success": 0.15, "height": 0.84, "com_off": 0.243}
+2026-11-09 13:10:23  shikiri_rise: gate not reached within 20M steps -- stopping for a human look

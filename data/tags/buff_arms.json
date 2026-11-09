@@ -1,0 +1,25 @@
+{
+  "id": "buff_arms",
+  "name": "Buff Arms",
+  "kind": "special",
+  "description": "Shoulders and elbows are stronger.",
+  "effect": "strength_arms",
+  "bonus": 0.15,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Strong-Armed",
+    "Bulging",
+    "Iron-Armed"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

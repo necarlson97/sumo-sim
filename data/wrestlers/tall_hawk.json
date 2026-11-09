@@ -1,0 +1,27 @@
+{
+  "id": "tall_hawk",
+  "shikona": "Tall Hawk",
+  "stable": "wind_walkers",
+  "height_cm": 190.9,
+  "weight_kg": 151.3,
+  "height_z": 1.04,
+  "weight_z": -0.413,
+  "skin_rgb": [
+    0.385,
+    0.262,
+    0.208
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_medium",
+    "special": [
+      "buff_legs",
+      "sweaty"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "snarl",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

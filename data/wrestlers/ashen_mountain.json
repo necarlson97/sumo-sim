@@ -1,0 +1,27 @@
+{
+  "id": "ashen_mountain",
+  "shikona": "Ashen Mountain",
+  "stable": "volcanics",
+  "height_cm": 183.7,
+  "weight_kg": 139.8,
+  "height_z": -0.047,
+  "weight_z": -0.964,
+  "skin_rgb": [
+    0.403,
+    0.276,
+    0.216
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "calloused_hands",
+      "sweaty"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "gritted",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

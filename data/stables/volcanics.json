@@ -1,0 +1,34 @@
+{
+  "id": "volcanics",
+  "name": "Volcanics",
+  "description": "Smoke-blackened brawlers from the foot of the mountain.",
+  "belt_rgb": [
+    0.65,
+    0.15,
+    0.05
+  ],
+  "epithets": [
+    "Molten",
+    "Smouldering",
+    "Ashen",
+    "Erupting"
+  ],
+  "nouns": [
+    "Mountain",
+    "Ember",
+    "Magma",
+    "Cinder",
+    "Crater",
+    "Furnace",
+    "Obsidian",
+    "Flame"
+  ],
+  "members": [
+    "red_crater",
+    "ashen_mountain",
+    "smouldering_cinder",
+    "silent_ember",
+    "quick_magma",
+    "iron_furnace"
+  ]
+}

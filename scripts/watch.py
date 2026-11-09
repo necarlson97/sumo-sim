@@ -15,6 +15,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from sumo import roster  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
 from sumo.replay import export_replay  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
@@ -29,6 +30,8 @@ def main():
     ap.add_argument("--viewer", action="store_true", help="live MuJoCo viewer (needs a display)")
     ap.add_argument("--zero", action="store_true", help="ignore --model, send action 0")
     ap.add_argument("--opponent", default=None)
+    ap.add_argument("--wrestler", default=None, help="'median' or a wrestler id (default body otherwise)")
+    ap.add_argument("--opponent-wrestler", default=None, help="'median' or a wrestler id for wrestler B")
     ap.add_argument("--seed", type=int, default=123)
     args = ap.parse_args()
 
@@ -37,7 +40,8 @@ def main():
         from sumo.opponent import FrozenPolicy
         policy = FrozenPolicy(args.model)
     kw = {"opponent_path": os.path.abspath(args.opponent)} if args.opponent else {}
-    env = SumoEnv(args.stage, stage_kwargs=kw, record=bool(args.replay))
+    athletes = [roster.resolve_athlete(x) if x else None for x in (args.wrestler, args.opponent_wrestler)]
+    env = SumoEnv(args.stage, stage_kwargs=kw, record=bool(args.replay), athletes=athletes)
 
     viewer = None
     if args.viewer:

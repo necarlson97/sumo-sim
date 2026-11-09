@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .athlete import Athlete
 from .config import ARM, LEG, NECK, SPINE, BodyConfig, JointSpec, SimConfig
 
 # Mass fractions (de Leva 1996, trunk shifted slightly toward the belly).
@@ -33,6 +34,31 @@ _total = MASS_FRAC["pelvis"] + MASS_FRAC["abdomen"] + MASS_FRAC["chest"] + MASS_
     MASS_FRAC["upper_arm"] + MASS_FRAC["forearm"] + MASS_FRAC["hand"]
     + MASS_FRAC["thigh"] + MASS_FRAC["shin"] + MASS_FRAC["foot"])
 MASS_FRAC = {k: v / _total for k, v in MASS_FRAC.items()}
+
+# Per-segment radius multipliers (on the base dimensions below) for the leanest and
+# the most massive rikishi; a body with `build` in [0, 1] interpolates between them.
+# Heavy wrestlers carry their extra mass in the belly, hips and thighs, so those
+# grow most; forearms, shins and feet barely change. Spacing keys move the
+# shoulders / hips apart so thicker limbs don't start inside the trunk.
+# The default body (uniform girth 1.25) sits close to build ~0.3.
+BUILD_LEAN = {
+    "mawashi": 1.05, "abdomen": 1.00, "chest": 1.10, "upper_arm": 1.10, "forearm": 1.05,
+    "thigh": 1.05, "shin": 1.05, "foot": 1.10, "shoulder_spacing": 1.10, "hip_spacing": 1.05,
+}
+BUILD_MASSIVE = {
+    "mawashi": 1.80, "abdomen": 2.00, "chest": 1.65, "upper_arm": 1.55, "forearm": 1.30,
+    "thigh": 1.70, "shin": 1.35, "foot": 1.25, "shoulder_spacing": 1.65, "hip_spacing": 1.45,
+}
+BELLY_FORWARD = 0.8    # share of the abdomen's extra radius that pushes the belly forward
+
+
+def segment_girth(cfg: BodyConfig) -> dict[str, float]:
+    """Radius multiplier per segment (before the height scale)."""
+    if cfg.build is None:
+        return dict.fromkeys(BUILD_LEAN, cfg.girth)
+    t = float(np.clip(cfg.build, 0.0, 1.0))
+    return {key: (1 - t) * BUILD_LEAN[key] + t * BUILD_MASSIVE[key] for key in BUILD_LEAN}
+
 
 PELVIS_HEIGHT = 0.98   # m, waist root above ground in neutral stance (for 1.80 m)
 SIDES = (("l", 1.0), ("r", -1.0))
@@ -65,37 +91,43 @@ def _joint_xml(prefix: str, name: str, spec: JointSpec, sign: float) -> str:
 
 
 def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
-                 rgba=(0.85, 0.65, 0.5, 1)) -> str:
+                 rgba=(0.85, 0.65, 0.5, 1), belt_rgb=None, hand_friction: float = 1.0,
+                 foot_friction: float = 1.0) -> str:
     """XML for one wrestler's body tree (goes inside <worldbody>)."""
     k = cfg.height / 1.80          # length scale
-    g = cfg.girth * k              # radius scale
+    sg = {key: v * k for key, v in segment_girth(cfg).items()}   # radius scale per segment
+    belly_x = 0.03 * k + BELLY_FORWARD * 0.16 * (sg["abdomen"] - 1.25 * k)
     M = cfg.mass
     p = prefix
     col = _v(*rgba)
-    belt = _v(0.25, 0.15, 0.4, 1) if prefix == "a_" else _v(0.1, 0.3, 0.2, 1)
+    if belt_rgb is None:
+        belt_rgb = (0.25, 0.15, 0.4) if prefix == "a_" else (0.1, 0.3, 0.2)
+    belt = _v(*belt_rgb, 1)
+    hand_fr = f'friction="{_v(hand_friction, 0.02, 0.005)}"'
+    foot_fr = f'friction="{_v(foot_friction, 0.02, 0.005)}"'
 
     def m(part):
         return f'mass="{M * MASS_FRAC[part]:.4g}"'
 
     quat = _v(np.cos(yaw / 2), 0, 0, np.sin(yaw / 2))
     x, y, _ = pos
-    xml = [f'<body name="{p}pelvis" pos="{_v(x, y, PELVIS_HEIGHT * k)}" quat="{quat}">',
+    xml = [f'<body name="{p}pelvis" pos="{_v(x, y, PELVIS_HEIGHT * k)}" quat="{quat}" childclass="flesh">',
            f'<freejoint name="{p}root"/>',
            f'<site name="{p}waist" size="0.02"/>',
            # hips wrapped in the mawashi: this collider IS the belt, and hands that
            # grab it get the strong (wrapped-finger) grip; everything else is flesh
            f'<geom name="{p}mawashi" type="capsule" fromto="{_v(0, -0.10*k, -0.02*k, 0, 0.10*k, -0.02*k)}" '
-           f'size="{0.14*g:.4g}" {m("pelvis")} rgba="{belt}"/>']
+           f'size="{0.14*sg["mawashi"]:.4g}" {m("pelvis")} rgba="{belt}"/>']
 
     # ---- trunk -------------------------------------------------------------
     xml += [f'<body name="{p}abdomen" pos="{_v(0, 0, 0.08*k)}">',
             *[_joint_xml(p, j.name, j, 1) for j in SPINE[:3]],
-            f'<geom name="{p}abdomen" type="capsule" fromto="{_v(0.03*k, -0.07*k, 0.08*k, 0.03*k, 0.07*k, 0.08*k)}" '
-            f'size="{0.16*g:.4g}" {m("abdomen")} rgba="{col}"/>',
+            f'<geom name="{p}abdomen" type="capsule" fromto="{_v(belly_x, -0.07*k, 0.08*k, belly_x, 0.07*k, 0.08*k)}" '
+            f'size="{0.16*sg["abdomen"]:.4g}" {m("abdomen")} rgba="{col}"/>',
             f'<body name="{p}chest" pos="{_v(0, 0, 0.20*k)}">',
             *[_joint_xml(p, j.name, j, 1) for j in SPINE[3:]],
             f'<geom name="{p}chest" type="capsule" fromto="{_v(0, -0.09*k, 0.13*k, 0, 0.09*k, 0.13*k)}" '
-            f'size="{0.15*g:.4g}" {m("chest")} rgba="{col}"/>',
+            f'size="{0.15*sg["chest"]:.4g}" {m("chest")} rgba="{col}"/>',
             # head + neck
             f'<body name="{p}head" pos="{_v(0, 0, 0.30*k)}">',
             *[_joint_xml(p, j.name, j, 1) for j in NECK],
@@ -104,34 +136,34 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
             f'<site name="{p}face" pos="{_v(0.12*k, 0, 0.12*k)}" size="0.015"/>',
             '</body>']
     for side, s in SIDES:
-        xml += [f'<body name="{p}upper_arm_{side}" pos="{_v(0, s*0.24*g, 0.24*k)}">',
+        xml += [f'<body name="{p}upper_arm_{side}" pos="{_v(0, s*0.24*sg["shoulder_spacing"], 0.24*k)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s) for j in ARM[:3]],
                 f'<geom name="{p}upper_arm_{side}" type="capsule" fromto="{_v(0, 0, 0, 0, 0, -0.27*k)}" '
-                f'size="{0.06*g:.4g}" {m("upper_arm")} rgba="{col}"/>',
+                f'size="{0.06*sg["upper_arm"]:.4g}" {m("upper_arm")} rgba="{col}"/>',
                 f'<body name="{p}forearm_{side}" pos="{_v(0, 0, -0.30*k)}">',
                 _joint_xml(p, f"{ARM[3].name}_{side}", ARM[3], s),
                 f'<geom name="{p}forearm_{side}" type="capsule" fromto="{_v(0, 0, 0, 0, 0, -0.22*k)}" '
-                f'size="{0.05*g:.4g}" {m("forearm")} rgba="{col}"/>',
+                f'size="{0.05*sg["forearm"]:.4g}" {m("forearm")} rgba="{col}"/>',
                 f'<geom name="{p}hand_{side}" type="sphere" pos="{_v(0, 0, -0.29*k)}" size="{0.055*k:.4g}" '
-                f'{m("hand")} rgba="{col}"/>',
+                f'{m("hand")} {hand_fr} rgba="{col}"/>',
                 f'<site name="{p}hand_{side}" pos="{_v(0, 0, -0.29*k)}" size="0.02"/>',
                 '</body></body>']
     xml += ['</body>', '</body>']  # chest, abdomen
 
     # ---- legs --------------------------------------------------------------
     for side, s in SIDES:
-        xml += [f'<body name="{p}thigh_{side}" pos="{_v(0, s*0.12*g, -0.05*k)}">',
+        xml += [f'<body name="{p}thigh_{side}" pos="{_v(0, s*0.12*sg["hip_spacing"], -0.05*k)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s) for j in LEG[:3]],
                 f'<geom name="{p}thigh_{side}" type="capsule" fromto="{_v(0, 0, -0.02*k, 0, 0, -0.40*k)}" '
-                f'size="{0.09*g:.4g}" {m("thigh")} rgba="{col}"/>',
+                f'size="{0.09*sg["thigh"]:.4g}" {m("thigh")} rgba="{col}"/>',
                 f'<body name="{p}shin_{side}" pos="{_v(0, 0, -0.43*k)}">',
                 _joint_xml(p, f"{LEG[3].name}_{side}", LEG[3], s),
                 f'<geom name="{p}shin_{side}" type="capsule" fromto="{_v(0, 0, -0.02*k, 0, 0, -0.38*k)}" '
-                f'size="{0.06*g:.4g}" {m("shin")} rgba="{col}"/>',
+                f'size="{0.06*sg["shin"]:.4g}" {m("shin")} rgba="{col}"/>',
                 f'<body name="{p}foot_{side}" pos="{_v(0, 0, -0.42*k)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s) for j in LEG[4:]],
-                f'<geom name="{p}foot_{side}" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
-                f'size="{_v(0.13*k, 0.055*g, 0.035*k)}" {m("foot")} rgba="{col}"/>',
+                f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
+                f'size="{_v(0.13*k, 0.055*sg["foot"], 0.035*k)}" {m("foot")} {foot_fr} rgba="{col}"/>',
                 f'<site name="{p}foot_{side}" pos="{_v(0.05*k, 0, -0.08*k)}" size="0.02"/>',
                 '</body></body></body>']
     xml.append('</body>')  # pelvis
@@ -159,15 +191,22 @@ class SceneSpec:
     box_mass: float = 90.0
 
 
-def scene_xml(cfg: SimConfig, spec: SceneSpec) -> str:
+FLESH_TIMECONST = 0.05   # s, contact softness of wrestler bodies (soles stay at 0.01)
+
+
+def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = None) -> str:
+    """`athletes[i]` gives wrestler i its body, colours and frictions (default:
+    cfg.body, no modifiers)."""
     R = cfg.ring_radius
     wrestlers, acts, excl = [], [], []
     for i in range(spec.n_wrestlers):
         prefix = "ab"[i] + "_"
         x = -1.0 if i == 0 else 1.0
         yaw = 0.0 if i == 0 else np.pi
-        rgba = (0.85, 0.65, 0.5, 1) if i == 0 else (0.7, 0.55, 0.45, 1)
-        wrestlers.append(wrestler_xml(prefix, cfg.body, (x if spec.n_wrestlers > 1 else 0, 0, 0), yaw, rgba))
+        ath = athletes[i] if athletes else Athlete(body=cfg.body)
+        rgba = (*ath.skin, 1) if ath.skin else (0.85, 0.65, 0.5, 1) if i == 0 else (0.7, 0.55, 0.45, 1)
+        wrestlers.append(wrestler_xml(prefix, ath.body, (x if spec.n_wrestlers > 1 else 0, 0, 0), yaw, rgba,
+                                      ath.belt, ath.mods.hand_friction, ath.mods.foot_friction))
         acts.append(_actuators(prefix))
         excl.append(_excludes(prefix))
     box = ""
@@ -180,7 +219,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec) -> str:
         f'<geom type="capsule" contype="0" conaffinity="0" rgba="0.9 0.85 0.7 1" size="0.03" '
         f'fromto="{_v(R*np.cos(a0), R*np.sin(a0), 0.0, R*np.cos(a1), R*np.sin(a1), 0.0)}"/>'
         for a0, a1 in zip(np.linspace(0, 2*np.pi, 49)[:-1], np.linspace(0, 2*np.pi, 49)[1:]))
-    return f"""<mujoco model="sumo">
+    return (f"""<mujoco model="sumo">
   <compiler angle="radian" autolimits="true"/>
   <option timestep="{cfg.timestep}" integrator="implicitfast" iterations="20" ls_iterations="10"/>
   <size memory="8M"/>
@@ -188,6 +227,10 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec) -> str:
   <default>
     <joint damping="3" armature="0.05" solreflimit="0.02 1"/>
     <geom condim="3" friction="1.0 0.02 0.005" solref="0.01 1" solimp="0.9 0.95 0.001"/>
+    <!-- Bodies are soft: flesh compresses over tens of ms, which keeps collision
+         forces human-scale (MuJoCo mixes the two geoms' solref per contact). -->
+    <default class="flesh"><geom solref="FLESH 1"/></default>
+    <default class="sole"><geom solref="0.01 1"/></default>
     <motor ctrllimited="false"/>
   </default>
   <asset>
@@ -203,4 +246,4 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec) -> str:
   </worldbody>
   <actuator>{"".join(acts)}</actuator>
   <contact>{"".join(excl)}</contact>
-</mujoco>"""
+</mujoco>""").replace("FLESH 1", f"{FLESH_TIMECONST} 1")

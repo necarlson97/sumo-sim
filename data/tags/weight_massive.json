@@ -1,0 +1,29 @@
+{
+  "id": "weight_massive",
+  "name": "Massive",
+  "kind": "weight",
+  "description": "Weight bucket 5 of 5 (z +1.5 .. +99). The bonus scales the size of the body-stamina pool.",
+  "z_range": [
+    1.5,
+    99.0
+  ],
+  "effect": "stamina_capacity",
+  "bonus": 0.0,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Great",
+    "Massive",
+    "Mighty"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

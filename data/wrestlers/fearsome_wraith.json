@@ -1,0 +1,27 @@
+{
+  "id": "fearsome_wraith",
+  "shikona": "Fearsome Wraith",
+  "stable": "lost_spirits",
+  "height_cm": 186.2,
+  "weight_kg": 144.6,
+  "height_z": 0.337,
+  "weight_z": -0.735,
+  "skin_rgb": [
+    0.961,
+    0.921,
+    0.882
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "intimidating_glare",
+      "iron_grip"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "snarl",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -55,6 +55,12 @@ LOW_POSE = {
 }
 
 
+def blend_pose(w, pose: dict, alpha: float) -> dict:
+    """Joint angles alpha of the way from the neutral stance to `pose`."""
+    nominal = dict(zip(w.joint_names, w.q_nom))
+    return {n: (1 - alpha) * nominal[n] + alpha * v for n, v in pose.items()}
+
+
 def _yaw_of(w, d) -> float:
     return w.heading(d)[2]
 
@@ -169,22 +175,55 @@ class Stand(Stage):
 
 
 class ShikiriRise(Stage):
+    """Rise from shikiri and hold. Fists may rest on the clay only until they
+    lift off: once they've been clear for `release_time`, any hand touch is a
+    fall (no catching yourself after an over-eager rise). A hard cap
+    (`max_hands_down`) stops it from simply staying down. The rise should be
+    controlled: fast upward centre-of-mass speed and both feet leaving the
+    ground (a leap) are penalised."""
     name = "shikiri_rise"
     max_time = 20.0
-    hands_down_time = 2.0
+    release_time = 0.25        # s hands must stay off the clay before they count as lifted
+    max_hands_down = 3.0       # s, hands down after this is a fall regardless
+    rise_speed_ok = 1.0        # m/s of upward COM speed before the penalty starts
+    rise_speed_weight = 0.5    # per (m/s) above that
+    airborne_penalty = 0.5     # per step with neither sole on the clay
+
+    full_shikiri_prob = 0.5
 
     def reset(self, env, rng):
-        env.me.set_pose(env.data, SHIKIRI_POSE, xy=rng.uniform(-0.5, 0.5, 2),
-                        yaw=rng.uniform(-np.pi, np.pi), pitch=SHIKIRI_PITCH, noise=0.03, rng=rng)
+        # Reference-state init: half the episodes start in full shikiri, the rest
+        # part-way between standing and shikiri, so rising is learnable from
+        # shallow crouches first.
+        alpha = 1.0 if rng.random() < self.full_shikiri_prob else rng.uniform(0.0, 1.0)
+        pose = blend_pose(env.me, SHIKIRI_POSE, alpha)
+        env.me.set_pose(env.data, pose, xy=rng.uniform(-0.5, 0.5, 2),
+                        yaw=rng.uniform(-np.pi, np.pi), pitch=alpha * SHIKIRI_PITCH, noise=0.03, rng=rng)
         self.cmd_world = {}
+        self.hands_released = False
+        self._hands_off_for = 0.0
 
     def allowed_floor(self, env):
-        return env.me.arm_geoms if env.t < self.hands_down_time else None
+        if self.hands_released or env.t > self.max_hands_down:
+            self.hands_released = True
+            return None
+        arms = set(env.me.arm_geoms.tolist())
+        if arms & env.events["floor_geoms"][0]:
+            self._hands_off_for = 0.0
+        else:
+            self._hands_off_for += env.dt
+            if self._hands_off_for >= self.release_time:
+                self.hands_released = True
+        return env.me.arm_geoms     # this step's touch (if any) is still allowed
 
     def task_reward(self, env):
         r, info = balance_reward(env)
-        # don't reward height while still allowed to be down, just progress
-        return 0.5 + r, False, info
+        w = env.me
+        vz = float(env.data.subtree_linvel[w.b["pelvis"]][2])
+        leap = self.rise_speed_weight * max(0.0, vz - self.rise_speed_ok)
+        airborne = self.airborne_penalty if w.foot_contact.sum() == 0 else 0.0
+        info["hands_released"] = float(self.hands_released)
+        return 0.5 + r - leap - airborne, False, info
 
 
 class StandPerturbed(Stage):
@@ -308,6 +347,7 @@ class GotoFacing(Stage):
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.cmd_world["face_yaw"]) ** 2 / 0.2)
         bal, info = balance_reward(env, height_frac=0.85)
+        info["goal_dist"] = float(dist)
         return 0.2 + 0.3 * prog + 0.3 * np.exp(-dist / 0.3) + 0.2 * face + 0.2 * bal, False, info
 
 
@@ -331,6 +371,7 @@ class GotoGaze(GotoFacing):
         to /= np.linalg.norm(to)
         gaze = np.exp(-(1 - float(look @ to)) / 0.05)
         bal, info = balance_reward(env, height_frac=0.85)
+        info["goal_dist"] = float(dist)
         return 0.2 + 0.3 * prog + 0.3 * np.exp(-dist / 0.3) + 0.2 * gaze + 0.2 * bal, False, info
 
 

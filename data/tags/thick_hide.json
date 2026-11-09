@@ -1,0 +1,25 @@
+{
+  "id": "thick_hide",
+  "name": "Thick Hide",
+  "kind": "special",
+  "description": "Blows to the torso and limbs drain less stamina.",
+  "effect": "body_toughness",
+  "bonus": 0.4,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Armoured",
+    "Hide-Bound",
+    "Scarred"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

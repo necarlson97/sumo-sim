@@ -1,0 +1,27 @@
+{
+  "id": "silver_vertex",
+  "shikona": "Silver Vertex",
+  "stable": "angular_solids",
+  "height_cm": 191.1,
+  "weight_kg": 196.6,
+  "height_z": 1.071,
+  "weight_z": 0.879,
+  "skin_rgb": [
+    0.943,
+    0.886,
+    0.772
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_heavy",
+    "special": [
+      "thick_hide",
+      "thick_skull"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

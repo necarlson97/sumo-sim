@@ -1,0 +1,27 @@
+{
+  "id": "bursting_current",
+  "shikona": "Bursting Current",
+  "stable": "oceaneers",
+  "height_cm": 180.1,
+  "weight_kg": 145.8,
+  "height_z": -0.739,
+  "weight_z": -0.675,
+  "skin_rgb": [
+    0.637,
+    0.505,
+    0.349
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_light",
+    "special": [
+      "buff_arms",
+      "explosive"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "open",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

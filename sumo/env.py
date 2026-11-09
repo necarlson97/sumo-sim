@@ -14,7 +14,9 @@ import mujoco
 import numpy as np
 
 from .body import EFFECTORS, scene_xml
+from .athlete import Athlete
 from .config import SimConfig
+from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .wrestler import N_ACTIONS, Wrestler
 
 CMD_DIM = 16
@@ -29,19 +31,55 @@ class SumoEnv(gym.Env):
 
     def __init__(self, stage: str = "stand", sim_cfg: SimConfig | None = None,
                  stage_kwargs: dict | None = None, record: bool = False,
-                 render_mode: str | None = None):
+                 render_mode: str | None = None, athletes: list[Athlete | None] | None = None,
+                 opponent_athletes: list[Athlete] | None = None):
+        """`athletes[i]` sets wrestler i's body and trait modifiers (None = the
+        default body). With `opponent_athletes`, wrestler B is redrawn from that
+        list every episode."""
         from .stages import make_stage
         self.cfg = sim_cfg or SimConfig()
         self.stage = make_stage(stage, **(stage_kwargs or {}))
+        self.athletes = list(athletes or [])
+        self.opponent_athletes = list(opponent_athletes or [])
+        self._renderer = None
+        self._build()
+        self.dt = self.cfg.timestep * self.cfg.frame_skip
+        self.action_space = gym.spaces.Box(-1.0, 1.0, (N_ACTIONS,), np.float32)
+        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32)
+        self.render_mode = render_mode
+        self.record = record
+        self.frames: list[np.ndarray] = []
+        self.t = 0.0
+        self.rng = np.random.default_rng()
+        self.command = [np.zeros(CMD_DIM), np.zeros(CMD_DIM)]
+        self._vel = np.zeros(6)
+
+    def _resolve_athletes(self) -> list[Athlete]:
+        n = self.stage.scene.n_wrestlers
+        return [(self.athletes[i] if i < len(self.athletes) and self.athletes[i] is not None
+                 else Athlete(body=self.cfg.body)) for i in range(n)]
+
+    def set_athletes(self, athletes: list[Athlete | None]):
+        """Change who is wrestling; the model is rebuilt on the next reset()."""
+        self.athletes = list(athletes)
+
+    def _build(self):
+        """(Re)compile the MuJoCo model for the current athletes."""
         spec = self.stage.scene
-        self.model = mujoco.MjModel.from_xml_string(scene_xml(self.cfg, spec))
+        self._built_for = self._resolve_athletes()
+        if self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
+        self.model = mujoco.MjModel.from_xml_string(scene_xml(self.cfg, spec, self._built_for))
         self.data = mujoco.MjData(self.model)
         m = self.model
-        self.wrestlers = [Wrestler(m, "a_", self.cfg)]
+        self.wrestlers = [Wrestler(m, "a_", self.cfg, self._built_for[0])]
         if spec.n_wrestlers > 1:
-            self.wrestlers.append(Wrestler(m, "b_", self.cfg))
+            self.wrestlers.append(Wrestler(m, "b_", self.cfg, self._built_for[1]))
         self.me = self.wrestlers[0]
         self.opp = self.wrestlers[1] if len(self.wrestlers) > 1 else None
+        # the last moments of a bout, for naming the winning technique
+        self.finish = FinishTracker(self) if self.opp is not None else None
         self.floor = m.geom("floor").id
         self.box_body = m.body("box").id if spec.box else -1
         self.box_geom = m.geom("box").id if spec.box else -1
@@ -51,7 +89,8 @@ class SumoEnv(gym.Env):
         for i, w in enumerate(self.wrestlers):
             self.geom_owner[w.geoms] = i
         # what each wrestler's hands may grab, as geom -> (body, max hold force):
-        # the opponent's mawashi (wrapped-finger grip), the rest of them (flesh), the box
+        # the opponent's mawashi (wrapped-finger grip), the rest of them (flesh), the box.
+        # A slippery (high grip_resist) opponent is harder to hold.
         gc = self.cfg.grip
         self.grippable = []
         for i, w in enumerate(self.wrestlers):
@@ -60,34 +99,52 @@ class SumoEnv(gym.Env):
                 if j != i:
                     for x in o.geoms:
                         f = gc.max_force_mawashi if x == o.mawashi_geom else gc.max_force_flesh
-                        g[int(x)] = (int(m.geom_bodyid[x]), f)
+                        g[int(x)] = (int(m.geom_bodyid[x]), f / o.mods.grip_resist)
             if self.box_geom >= 0:
                 g[self.box_geom] = (self.box_body, gc.max_force_box)
             self.grippable.append(g)
         self._f6 = np.zeros(6)
-
-        self.dt = self.cfg.timestep * self.cfg.frame_skip
-        self.action_space = gym.spaces.Box(-1.0, 1.0, (N_ACTIONS,), np.float32)
-        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32)
-        self.render_mode = render_mode
-        self._renderer = None
-        self.record = record
-        self.frames: list[np.ndarray] = []
-        self.t = 0.0
-        self.rng = np.random.default_rng()
-        self.command = [np.zeros(CMD_DIM), np.zeros(CMD_DIM)]
-        self._vel = np.zeros(6)
 
     # ------------------------------------------------------------------ gym API
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = np.random.default_rng(seed)
+        if self.opponent_athletes and self.stage.scene.n_wrestlers > 1:
+            a = self._resolve_athletes()
+            a[1] = self.opponent_athletes[self.rng.integers(len(self.opponent_athletes))]
+            self.athletes = a
+        if self._resolve_athletes() != self._built_for:
+            self._build()
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
+        self.face_log = [{"stamina": [], "effort": [], "hits": [], "strikes": []} for _ in self.wrestlers]
+        self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
+        # for the replay's event icons: each hand's hold per frame, and every impact
+        # (where it landed, who delivered it, and once it ends, how hard it was)
+        self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "touches": [], "motion": []}
+                          for _ in self.wrestlers]
+        self._impact_new = [[] for _ in self.wrestlers]
+        self._impact_open = [{} for _ in self.wrestlers]     # region -> unfinished impact
+        self._hits_seen = [len(w.hits) for w in self.wrestlers]
+        self._slid_seen = [[g.slid for g in w.grips] for w in self.wrestlers]
+        self._grip_ends = [[None, None] for _ in self.wrestlers]
+        self._floor_seen = [set() for _ in self.wrestlers]     # geoms on the floor last step
+        self._floor_at = {}                                     # geom -> latest floor contact point
+        self.result = None
+        for w in self.wrestlers:
+            for g in w.grips:
+                g.ended = None
         self.events = self._empty_events()
+        if self.finish is not None:
+            self.finish.reset()
         self.stage.reset(self, self.rng)
+        # an intimidating wrestler's opponent comes to the tachiai already drained
+        for i, w in enumerate(self.wrestlers):
+            for j, o in enumerate(self.wrestlers):
+                if j != i:
+                    o.muscles.body_stamina = min(o.muscles.body_stamina, w.mods.opponent_start_stamina)
         mujoco.mj_forward(self.model, self.data)
         mujoco.mj_subtreeVel(self.model, self.data)
         self._scan_contacts()
@@ -105,12 +162,23 @@ class SumoEnv(gym.Env):
         for w in self.wrestlers:
             w.begin_step(d)
         self.events = self._empty_events()
+        if self.finish is not None:
+            self.finish.begin_step()
         h = self.cfg.timestep
         for _ in range(self.cfg.frame_skip):
             d.qfrc_applied[:] = 0.0
             touching = self._scan_contacts(h)
             for i, w in enumerate(self.wrestlers):
+                held = [g.body for g in w.grips] if self.record else None
                 w.update_grips(d, touching[i], self.grippable[i], h)
+                if held is not None:      # how any hold that just ended, ended
+                    for hand, g in enumerate(w.grips):
+                        if g.ended:
+                            self._grip_ends[i][hand], g.ended = g.ended, None
+                if held is not None and self.opp is not None:     # a fresh grip on the opponent
+                    o = self.wrestlers[1 - i]
+                    if any(g.body != b and g.body in o.body_ids for g, b in zip(w.grips, held)):
+                        self._face_pending[i]["strike"] = True
                 w.actuate(d, h)
             self.stage.perturb(self, h)
             mujoco.mj_step(m, d)
@@ -123,9 +191,14 @@ class SumoEnv(gym.Env):
             self.head_acc[i] = float(np.linalg.norm(v - self.head_vel[i])) / self.dt
             self.head_vel[i] = v
         self.t += self.dt
+        if self.finish is not None:
+            self.finish.end_step(self)
         reward, terminated, info = self.stage.evaluate(self)
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
         if self.record:
+            if (terminated or truncated) and self.result is None:
+                self.result = {"t": round(self.t, 3), "truncated": bool(truncated),
+                               **{k: (v.item() if hasattr(v, "item") else v) for k, v in info.items()}}
             self._record()
         return self.observe(0), float(reward), bool(terminated), bool(truncated), info
 
@@ -134,6 +207,7 @@ class SumoEnv(gym.Env):
         n = len(self.wrestlers)
         return {"floor_geoms": [set() for _ in range(n)],    # own geoms that touched the floor
                 "out_of_ring": [False] * n,                   # touched floor outside the dohyo
+                "floor_t": [{} for _ in range(n)],            # geom -> (sim time of first touch, outside)
                 "box_out": False}
 
     def _scan_contacts(self, dt: float | None = None):
@@ -143,6 +217,11 @@ class SumoEnv(gym.Env):
         d = self.data
         n = d.ncon
         touching = [[set(), set()] for _ in self.wrestlers]
+        rec = dt is not None and self.record
+        if rec:     # where each wrestler is being pushed, and how much of it by the opponent
+            nw = len(self.wrestlers)
+            self._cf, self._cp, self._cf_opp = np.zeros(nw), np.zeros((nw, 3)), np.zeros(nw)
+            self._cmax = [(0.0, -1, None, -1)] * nw   # strongest contact on each: (N, own geom, point, other geom)
         for w in self.wrestlers:
             w.foot_contact[:] = 0.0
         region_force = [np.zeros(3) for _ in self.wrestlers]
@@ -150,6 +229,8 @@ class SumoEnv(gym.Env):
             if dt is not None:
                 for w, rf in zip(self.wrestlers, region_force):
                     w.take_contact_forces(rf, dt)
+                if self.finish is not None:
+                    self.finish.add_time(dt)
             return touching
         g1 = d.contact.geom1[:n]
         g2 = d.contact.geom2[:n]
@@ -161,8 +242,11 @@ class SumoEnv(gym.Env):
                 other = b if a == self.floor else a
                 owner = self.geom_owner[other]
                 outside = p[0] * p[0] + p[1] * p[1] > R2
+                if self.record:
+                    self._floor_at[int(other)] = p.copy()
                 if owner >= 0:
                     ev["floor_geoms"][owner].add(int(other))
+                    ev["floor_t"][owner].setdefault(int(other), (float(d.time), bool(outside)))
                     fg = self.wrestlers[owner].foot_geoms
                     if other == fg[0]:
                         self.wrestlers[owner].foot_contact[0] = 1.0
@@ -183,6 +267,17 @@ class SumoEnv(gym.Env):
                     region_force[oa][self.wrestlers[oa].geom_region[int(a)]] += fn
                 if ob >= 0:
                     region_force[ob][self.wrestlers[ob].geom_region[int(b)]] += fn
+                if oa >= 0 and ob >= 0 and self.finish is not None:
+                    self.finish.add_contact(oa, int(a), int(b), fn, dt)
+                if rec:
+                    for me, other, own in ((oa, ob, a), (ob, oa, b)):
+                        if me >= 0:
+                            self._cf[me] += fn
+                            self._cp[me] += fn * p
+                            if other >= 0:
+                                self._cf_opp[me] += fn
+                            if fn > self._cmax[me][0]:
+                                self._cmax[me] = (fn, int(own), p.copy(), int(b if own == a else a))
             for i, w in enumerate(self.wrestlers):
                 for h in range(2):
                     hg = w.hand_geoms[h]
@@ -193,7 +288,39 @@ class SumoEnv(gym.Env):
         if dt is not None:
             for w, rf in zip(self.wrestlers, region_force):
                 w.take_contact_forces(rf, dt)
+            if self.finish is not None:
+                self.finish.add_time(dt)
+        if rec:
+            self._note_impacts()
         return touching
+
+    def _note_impacts(self):
+        """For the replay's faces: which side each new impact landed on, and
+        whether the opponent delivered it."""
+        d = self.data
+        for i, w in enumerate(self.wrestlers):
+            if not w.impact_onset or self._cf[i] <= 0.0:
+                continue
+            p = self._cp[i] / self._cf[i]
+            c = w.b["chest"]
+            left = d.xmat[c].reshape(3, 3)[:, 1]
+            self._face_pending[i]["hit"] = "l" if left @ (p - d.xpos[c]) >= 0.0 else "r"
+            by_opp = self._cf_opp[i] > 0.5 * self._cf[i]
+            if by_opp:
+                self._face_pending[1 - i]["strike"] = True
+            _, geom, cp, other = self._cmax[i]
+            if geom >= 0:
+                region = w.geom_region.get(geom, 1)
+                if region not in self._impact_open[i]:
+                    body = int(self.model.geom_bodyid[geom])
+                    local = d.xmat[body].reshape(3, 3).T @ (cp - d.xpos[body])
+                    by = (1 - i) if by_opp and len(self.wrestlers) > 1 else None
+                    imp = {"body": body - 1, "local": local, "region": ("head", "torso", "limb")[region], "by": by,
+                           # the attacker's part that landed it: hand_l / head / chest / ...
+                           "with": self.model.geom(other).name[len(self.wrestlers[by].p):]
+                           if by is not None and self.geom_owner[other] == by else None}
+                    self._impact_open[i][region] = imp
+                    self._impact_new[i].append(imp)
 
     def fell(self, i: int, allowed: np.ndarray | None = None) -> bool:
         """Did wrestler i touch the floor with anything but its feet (or `allowed`)?"""
@@ -295,6 +422,65 @@ class SumoEnv(gym.Env):
     def _record(self):
         d = self.data
         self.frames.append(np.concatenate([[self.t], d.xpos[1:].ravel(), d.xquat[1:].ravel()]))
+        t = round(self.t, 3)
+        for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
+            log["stamina"].append(round(float(w.muscles.body_stamina), 3))
+            log["effort"].append(round(float(w.muscles.avg_effort), 3))     # what drains it (sweat icons)
+            if ev["hit"]:
+                log["hits"].append([t, ev["hit"]])
+            if ev["strike"]:
+                log["strikes"].append(t)
+            ev["hit"], ev["strike"] = None, False
+        for i, (w, log) in enumerate(zip(self.wrestlers, self.event_log)):
+            row = []
+            for h, g in enumerate(w.grips):
+                held = g.active and g.max_force > 0
+                row.append((g.body - 1 if held else -1,
+                            round(min(1.0, float(np.linalg.norm(g.force)) / g.max_force), 3) if held else 0.0,
+                            round(g.stamina, 3), round(1000.0 * (g.slid - self._slid_seen[i][h]), 1)))
+                self._slid_seen[i][h] = g.slid
+                if self._grip_ends[i][h]:
+                    log["grip_ends"].append({"t": t, "hand": "lr"[h], "why": self._grip_ends[i][h]})
+                    self._grip_ends[i][h] = None
+            log["grips"].append(row)
+            # new floor contacts: anything but a foot (down), or a foot outside the ring (out)
+            now = self.events["floor_geoms"][i]
+            for geom in now - self._floor_seen[i]:
+                p = self._floor_at.get(geom)
+                foot = geom in w.foot_geoms
+                outside = p is not None and p[0] * p[0] + p[1] * p[1] > self.cfg.ring_radius ** 2
+                if p is not None and (not foot or outside):
+                    log["touches"].append({"t": t, "part": self.model.geom(geom).name[len(w.p):],
+                                           "at": p.copy(), "kind": "out" if foot else "down", "outside": bool(outside)})
+            self._floor_seen[i] = set(now)
+            log["motion"].append(self._motion_row(i))
+            for imp in self._impact_new[i]:
+                imp["t"] = t
+                log["impacts"].append(imp)
+            self._impact_new[i] = []
+            for region, peak, drain in w.hits[self._hits_seen[i]:]:      # impacts that just ended
+                imp = self._impact_open[i].pop(("head", "torso", "limb").index(region), None)
+                if imp is not None:
+                    imp["peak"], imp["drain"] = round(peak, 1), round(drain, 4)
+            self._hits_seen[i] = len(w.hits)
+
+    def _motion_row(self, i: int) -> list:
+        """MOTION_FIELDS (replay.py) for wrestler i, from the finish tracker's latest
+        frame: speed toward the opponent, pushing force from head / torso / arms
+        onto them, facing toward them (+1 .. -1 back turned), leg-on-leg force,
+        and whether each hand's hold on them is inside their arms (1 / 0, -1 none)."""
+        tr = self.finish
+        if tr is None or not tr.frames:
+            return [0.0, 0.0, 1.0, 0.0, -1, -1]
+        f, j = tr.frames[-1], 1 - i
+        d = f["com"][j, :2] - f["com"][i, :2]
+        d = d / max(float(np.linalg.norm(d)), 1e-6)
+        pair = f["pair"] if i == 0 else f["pair"].T          # rows: wrestler i's parts
+        push = pair[[HEAD, TORSO, ARM, HAND]][:, [HEAD, TORSO, MAWASHI, ARM]].sum()
+        leg = pair[[LEG, FOOT]][:, [LEG, FOOT]].sum()
+        inside = [(1 if g[1] else 0) if g[0] >= 0 else -1 for g in f["grips"][i]]
+        return [round(float(f["vel"][i, :2] @ d), 3), round(float(push), 1), round(float(f["fwd"][i] @ d), 3),
+                round(float(leg), 1), *inside]
 
     def render(self):
         if self._renderer is None:

@@ -1,0 +1,27 @@
+{
+  "id": "vice_breeze",
+  "shikona": "Vice Breeze",
+  "stable": "wind_walkers",
+  "height_cm": 183.3,
+  "weight_kg": 144.6,
+  "height_z": -0.137,
+  "weight_z": -0.732,
+  "skin_rgb": [
+    0.953,
+    0.898,
+    0.789
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "calloused_feet",
+      "iron_grip"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "gritted",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -1,0 +1,27 @@
+{
+  "id": "regal_duke",
+  "shikona": "Regal Duke",
+  "stable": "royal_bloods",
+  "height_cm": 191.2,
+  "weight_kg": 165.5,
+  "height_z": 1.085,
+  "weight_z": 0.132,
+  "skin_rgb": [
+    0.961,
+    0.912,
+    0.837
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_medium",
+    "special": [
+      "calloused_feet",
+      "calloused_hands"
+    ]
+  },
+  "eyes": "squint",
+  "mouth": "smirk",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

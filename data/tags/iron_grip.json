@@ -1,0 +1,25 @@
+{
+  "id": "iron_grip",
+  "name": "Iron Grip",
+  "kind": "special",
+  "description": "Holds on the mawashi, flesh or anything else are stronger.",
+  "effect": "grip_strength",
+  "bonus": 0.2,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Clutching",
+    "Iron",
+    "Vice"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

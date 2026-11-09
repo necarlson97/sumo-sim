@@ -1,0 +1,27 @@
+{
+  "id": "nimble_jewel",
+  "shikona": "Nimble Jewel",
+  "stable": "royal_bloods",
+  "height_cm": 175.1,
+  "weight_kg": 135.5,
+  "height_z": -1.671,
+  "weight_z": -1.167,
+  "skin_rgb": [
+    0.433,
+    0.3,
+    0.229
+  ],
+  "tags": {
+    "height": "height_stunted",
+    "weight": "weight_light",
+    "special": [
+      "iron_grip",
+      "thick_skull"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "smirk",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -1,0 +1,27 @@
+{
+  "id": "broad_shade",
+  "shikona": "Broad Shade",
+  "stable": "lost_spirits",
+  "height_cm": 196.4,
+  "weight_kg": 187.2,
+  "height_z": 1.861,
+  "weight_z": 0.653,
+  "skin_rgb": [
+    0.227,
+    0.192,
+    0.165
+  ],
+  "tags": {
+    "height": "height_towering",
+    "weight": "weight_heavy",
+    "special": [
+      "explosive",
+      "sweaty"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "grin",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

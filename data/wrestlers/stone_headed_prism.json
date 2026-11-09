@@ -1,0 +1,27 @@
+{
+  "id": "stone_headed_prism",
+  "shikona": "Stone-Headed Prism",
+  "stable": "angular_solids",
+  "height_cm": 182.8,
+  "weight_kg": 143.9,
+  "height_z": -0.227,
+  "weight_z": -0.767,
+  "skin_rgb": [
+    0.625,
+    0.491,
+    0.335
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "barrel_core",
+      "thick_skull"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

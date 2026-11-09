@@ -1,0 +1,25 @@
+{
+  "id": "height_medium",
+  "name": "Medium",
+  "kind": "height",
+  "description": "Height bucket 3 of 5 (z -0.5 .. +0.5). The bonus scales every joint's peak strength.",
+  "z_range": [
+    -0.5,
+    0.5
+  ],
+  "effect": "strength",
+  "bonus": 0.0,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

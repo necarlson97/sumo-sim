@@ -1,0 +1,27 @@
+{
+  "id": "bulging_iguana",
+  "shikona": "Bulging Iguana",
+  "stable": "ancient_lizards",
+  "height_cm": 180.0,
+  "weight_kg": 131.7,
+  "height_z": -0.743,
+  "weight_z": -1.35,
+  "skin_rgb": [
+    0.598,
+    0.46,
+    0.318
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_light",
+    "special": [
+      "buff_arms",
+      "buff_legs"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "tongue",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -1,0 +1,34 @@
+{
+  "id": "royal_bloods",
+  "name": "Royal Bloods",
+  "description": "An old house that has produced champions for centuries.",
+  "belt_rgb": [
+    0.45,
+    0.1,
+    0.45
+  ],
+  "epithets": [
+    "Noble",
+    "Gilded",
+    "Regal",
+    "Exalted"
+  ],
+  "nouns": [
+    "Crown",
+    "Throne",
+    "Prince",
+    "Scepter",
+    "Lion",
+    "Banner",
+    "Duke",
+    "Jewel"
+  ],
+  "members": [
+    "regal_duke",
+    "wild_banner",
+    "nimble_jewel",
+    "thundering_prince",
+    "gilded_throne",
+    "hide_bound_lion"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "hide_bound_lion",
+  "shikona": "Hide-Bound Lion",
+  "stable": "royal_bloods",
+  "height_cm": 187.8,
+  "weight_kg": 196.5,
+  "height_z": 0.566,
+  "weight_z": 0.876,
+  "skin_rgb": [
+    0.956,
+    0.902,
+    0.794
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_heavy",
+    "special": [
+      "iron_grip",
+      "thick_hide"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "snarl",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

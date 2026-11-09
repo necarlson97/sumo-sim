@@ -1,0 +1,27 @@
+{
+  "id": "rooted_willow",
+  "shikona": "Rooted Willow",
+  "stable": "lost_spirits",
+  "height_cm": 197.7,
+  "weight_kg": 194.4,
+  "height_z": 2.057,
+  "weight_z": 0.826,
+  "skin_rgb": [
+    0.947,
+    0.891,
+    0.779
+  ],
+  "tags": {
+    "height": "height_towering",
+    "weight": "weight_heavy",
+    "special": [
+      "buff_legs",
+      "thick_hide"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "frown",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

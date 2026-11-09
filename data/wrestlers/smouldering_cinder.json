@@ -1,0 +1,27 @@
+{
+  "id": "smouldering_cinder",
+  "shikona": "Smouldering Cinder",
+  "stable": "volcanics",
+  "height_cm": 174.4,
+  "weight_kg": 140.0,
+  "height_z": -1.806,
+  "weight_z": -0.954,
+  "skin_rgb": [
+    0.266,
+    0.208,
+    0.175
+  ],
+  "tags": {
+    "height": "height_stunted",
+    "weight": "weight_light",
+    "special": [
+      "calloused_feet",
+      "thick_hide"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "frown",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

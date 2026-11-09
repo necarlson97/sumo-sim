@@ -1,0 +1,292 @@
+"""Tournaments (honbasho) and the ranking (banzuke) they decide.
+
+The banzuke (data/banzuke.json) is an ordered list of wrestler ids plus who
+holds the titles Yokozuna / Ozeki and which Ozeki are kadoban. Ranks are read
+off that order: Yokozuna, then Ozeki, then two Sekiwake, two Komusubi, and the
+rest are Maegashira, alternating East / West (Y1E, Y1W, O1E, ..., M1E, M1W, ...).
+The first banzuke is a random order with no titles.
+
+A basho is 15 days; everyone fights once a day.
+  * Matchmaking: days 1-10 pair wrestlers close in rank, days 11-15 pair
+    similar records. Never a stablemate and never the same opponent twice
+    (relaxed only if no such pairing exists).
+  * A draw (time limit) is refought up to twice, then stands as a hikiwake.
+  * Yusho: most wins; ties go to a playoff.
+  * Next banzuke: each net win moves a wrestler SLOTS_PER_NET_WIN places.
+    Ozeki: promoted from Sekiwake / Komusubi with 33+ wins over the last three
+    basho and 10+ in this one. A losing record makes an Ozeki kadoban, and a
+    second one in a row demotes them to Sekiwake.
+    Yokozuna: two yusho in a row as Ozeki. Never demoted.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+from . import roster
+from .bout import BoutPool, BoutSpec
+
+DAYS = 15
+KACHI_KOSHI = 8
+SLOTS_PER_NET_WIN = 1.5
+REMATCHES = 2
+BANZUKE_PATH = os.path.join(roster.DATA_DIR, "banzuke.json")
+
+
+# ---------------------------------------------------------------------- banzuke
+def new_banzuke(rng, wrestler_ids: list[str]) -> dict:
+    order = list(wrestler_ids)
+    rng.shuffle(order)
+    return {"basho": 0, "order": order, "titles": {}, "kadoban": []}
+
+
+def load_banzuke() -> dict | None:
+    if not os.path.exists(BANZUKE_PATH):
+        return None
+    with open(BANZUKE_PATH) as fh:
+        return json.load(fh)
+
+
+def save_banzuke(b: dict):
+    with open(BANZUKE_PATH, "w") as fh:
+        json.dump(b, fh, indent=2)
+        fh.write("\n")
+
+
+def rank_groups(b: dict) -> dict[str, str]:
+    """id -> 'yokozuna' / 'ozeki' / 'sekiwake' / 'komusubi' / 'maegashira'."""
+    out, n_s, n_k = {}, 0, 0
+    for wid in b["order"]:
+        t = b["titles"].get(wid)
+        if t:
+            out[wid] = t
+        elif n_s < 2:
+            out[wid], n_s = "sekiwake", n_s + 1
+        elif n_k < 2:
+            out[wid], n_k = "komusubi", n_k + 1
+        else:
+            out[wid] = "maegashira"
+    return out
+
+
+def rank_labels(b: dict) -> dict[str, str]:
+    """id -> short rank label such as 'Y1E', 'S1W' or 'M7E'."""
+    groups = rank_groups(b)
+    count: dict[str, int] = {}
+    out = {}
+    for wid in b["order"]:
+        g = groups[wid]
+        j = count.get(g, 0)
+        count[g] = j + 1
+        out[wid] = f"{g[0].upper()}{j // 2 + 1}{'EW'[j % 2]}"
+    return out
+
+
+# ---------------------------------------------------------------------- matchmaking
+def pair_up(players: list[str], ok, budget: int = 20_000):
+    """Pair everyone so that `ok(a, b)` holds for every pair, preferring partners
+    close together in `players`. Depth-first, always pairing the player with the
+    fewest allowed partners left first, so dead ends show up early."""
+    pos = {p: i for i, p in enumerate(players)}
+    nodes = [0]
+
+    def dfs(rest: frozenset):
+        if not rest:
+            return []
+        nodes[0] += 1
+        if nodes[0] > budget:
+            return None
+        opts = {a: [b for b in rest if b != a and ok(a, b)] for a in rest}
+        a = min(rest, key=lambda x: (len(opts[x]), pos[x]))
+        for b in sorted(opts[a], key=lambda b: (abs(pos[b] - pos[a]), pos[b])):
+            tail = dfs(rest - {a, b})
+            if tail is not None:
+                return [(a, b)] + tail
+        return None
+
+    pairs = dfs(frozenset(players))
+    return None if pairs is None else sorted(pairs, key=lambda ab: min(pos[ab[0]], pos[ab[1]]))
+
+
+def schedule_day(day: int, order: list[str], records: dict, stable_of: dict) -> list[tuple[str, str]]:
+    rank = {w: i for i, w in enumerate(order)}
+    players = list(order) if day <= 10 else sorted(order, key=lambda w: (-records[w]["wins"], rank[w]))
+    rules = [lambda a, b: stable_of[a] != stable_of[b] and b not in records[a]["opponents"],
+             lambda a, b: b not in records[a]["opponents"],
+             lambda a, b: True]
+    for ok in rules:
+        pairs = pair_up(players, ok)
+        if pairs is not None:
+            # higher-ranked wrestler stands East
+            return [(a, b) if rank[a] < rank[b] else (b, a) for a, b in pairs]
+    raise RuntimeError("no pairing possible")
+
+
+# ---------------------------------------------------------------------- the tournament
+class Basho:
+    def __init__(self, pool: BoutPool, fallback_policy: str | None, rng, replay_dir: str | None = None,
+                 log=print):
+        self.pool, self.rng, self.replay_dir, self.log = pool, rng, replay_dir, log
+        self.fallback = os.path.abspath(fallback_policy) if fallback_policy else None
+        self.tags, self.stables = roster.load_tags(), roster.load_stables()
+        self.wrestlers = roster.load_wrestlers()
+        self.athletes = {wid: roster.athlete(w, self.tags, self.stables) for wid, w in self.wrestlers.items()}
+
+    def policy(self, wid: str) -> str:
+        p = self.wrestlers[wid].get("policy")
+        if p:      # stored relative to the repo root
+            p = os.path.join(os.path.dirname(roster.DATA_DIR), p)
+            if os.path.exists(p):
+                return p
+        if self.fallback is None:
+            raise SystemExit(f"{wid} has no trained policy; pass --policy as a fallback")
+        return self.fallback
+
+    def fight(self, pairs: list[tuple[str, str]], label: str, decisive: bool = False) -> list[dict]:
+        """Fight every pair, refighting draws. `decisive` (playoffs) refights until
+        someone wins, and after many draws decides by lot."""
+        bouts = [{"east": e, "west": w, "winner": None, "how": None, "kimarite": None, "seconds": 0.0, "refights": 0}
+                 for e, w in pairs]
+        todo = list(range(len(bouts)))
+        tries = 0
+        while todo:
+            specs = []
+            for i in todo:
+                b = bouts[i]
+                replay = None
+                if self.replay_dir:
+                    suffix = f"_r{b['refights']}" if b["refights"] else ""
+                    replay = os.path.join(self.replay_dir, f"{label}_{b['east']}_vs_{b['west']}{suffix}.json")
+                specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
+                                      self.policy(b["east"]), self.policy(b["west"]),
+                                      seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i}))
+            again = []
+            for res in self.pool.run_all(specs):
+                b = bouts[res.meta["i"]]
+                b["seconds"] += res.seconds
+                if res.winner is None:
+                    b["refights"] += 1
+                    if b["refights"] <= REMATCHES or decisive:
+                        again.append(res.meta["i"])
+                        continue
+                    b["how"] = "hikiwake"
+                else:
+                    b["winner"] = b["east"] if res.winner == 0 else b["west"]
+                    b["how"], b["kimarite"] = res.how, res.kimarite
+            tries += 1
+            todo = again
+            if decisive and tries > 5:
+                for i in todo:
+                    b = bouts[i]
+                    b["winner"], b["how"] = (b["east"], b["west"])[self.rng.integers(2)], "lot"
+                todo = []
+        return bouts
+
+    def run(self, banzuke: dict, days: int = DAYS) -> dict:
+        order = banzuke["order"]
+        labels = rank_labels(banzuke)
+        stable_of = {wid: self.wrestlers[wid]["stable"] for wid in order}
+        records = {wid: {"wins": 0, "losses": 0, "draws": 0, "opponents": set()} for wid in order}
+        days_out = []
+        for day in range(1, days + 1):
+            pairs = schedule_day(day, order, records, stable_of)
+            bouts = self.fight(pairs, f"day{day:02d}")
+            for b in bouts:
+                e, w = b["east"], b["west"]
+                records[e]["opponents"].add(w)
+                records[w]["opponents"].add(e)
+                if b["winner"] is None:
+                    records[e]["draws"] += 1
+                    records[w]["draws"] += 1
+                else:
+                    loser = w if b["winner"] == e else e
+                    records[b["winner"]]["wins"] += 1
+                    records[loser]["losses"] += 1
+            days_out.append(bouts)
+            leader = max(order, key=lambda x: records[x]["wins"])
+            self.log(f"day {day:2d}: {sum(b['how'] == 'hikiwake' for b in bouts)} hikiwake, "
+                     f"leader {self.wrestlers[leader]['shikona']} {records[leader]['wins']}-{records[leader]['losses']}")
+
+        best = max(r["wins"] for r in records.values())
+        tied = [wid for wid in order if records[wid]["wins"] == best]
+        playoff = []
+        while len(tied) > 1:
+            self.rng.shuffle(tied)
+            pairs = list(zip(tied[0::2], tied[1::2]))
+            bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", decisive=True)
+            playoff.append(bouts)
+            tied = [b["winner"] for b in bouts] + (tied[-1:] if len(tied) % 2 else [])
+        yusho = tied[0]
+        self.log(f"yusho: {self.wrestlers[yusho]['shikona']} ({labels[yusho]}) "
+                 f"{records[yusho]['wins']}-{records[yusho]['losses']}"
+                 + (f" after a {len(playoff)}-round playoff" if playoff else ""))
+        for r in records.values():
+            r["opponents"] = sorted(r["opponents"])
+        return {"basho": banzuke["basho"] + 1, "banzuke": {wid: labels[wid] for wid in order},
+                "days": days_out, "playoff": playoff, "yusho": yusho, "records": records}
+
+
+# ---------------------------------------------------------------------- promotion / demotion
+def next_banzuke(banzuke: dict, result: dict, wrestlers: dict, log=print) -> dict:
+    """The banzuke after `result`. Expects each wrestler's history to already
+    include this basho (see record_history)."""
+    recs = result["records"]
+    groups = rank_groups(banzuke)
+    titles = dict(banzuke["titles"])
+    kadoban = set(banzuke["kadoban"])
+    name = {wid: wrestlers[wid]["shikona"] for wid in banzuke["order"]}
+    demoted = set()
+    for wid in banzuke["order"]:
+        wins = recs[wid]["wins"]
+        hist = wrestlers[wid]["history"]
+        if titles.get(wid) == "ozeki":
+            if wins < KACHI_KOSHI:
+                if wid in kadoban:
+                    titles.pop(wid)
+                    kadoban.discard(wid)
+                    demoted.add(wid)
+                    log(f"{name[wid]} loses the rank of Ozeki")
+                else:
+                    kadoban.add(wid)
+                    log(f"{name[wid]} is kadoban")
+            else:
+                kadoban.discard(wid)
+                if len(hist) >= 2 and all(h["yusho"] and h["rank"].startswith("O") for h in hist[-2:]):
+                    titles[wid] = "yokozuna"
+                    log(f"{name[wid]} is promoted to Yokozuna")
+        elif groups[wid] in ("sekiwake", "komusubi"):
+            last3 = sum(h["wins"] for h in hist[-3:])
+            if wins >= 10 and last3 >= 33:
+                titles[wid] = "ozeki"
+                log(f"{name[wid]} is promoted to Ozeki ({last3} wins in three basho)")
+
+    old = {wid: i for i, wid in enumerate(banzuke["order"])}
+
+    def net(wid):
+        return recs[wid]["wins"] - recs[wid]["losses"]
+
+    titled = {t: sorted((w for w in banzuke["order"] if titles.get(w) == t), key=lambda w: (-net(w), old[w]))
+              for t in ("yokozuna", "ozeki")}
+    rest = [w for w in banzuke["order"] if w not in titles]
+    plain_index = {w: i for i, w in enumerate(rest)}
+    rest.sort(key=lambda w: (-1e9 if w in demoted else plain_index[w] - SLOTS_PER_NET_WIN * net(w), old[w]))
+    return {"basho": result["basho"], "order": titled["yokozuna"] + titled["ozeki"] + rest,
+            "titles": titles, "kadoban": sorted(kadoban)}
+
+
+def record_history(result: dict, wrestlers: dict):
+    for wid, label in result["banzuke"].items():
+        r = result["records"][wid]
+        wrestlers[wid]["history"].append({"basho": result["basho"], "rank": label, "wins": r["wins"],
+                                          "losses": r["losses"], "draws": r["draws"],
+                                          "yusho": wid == result["yusho"]})
+
+
+def save_result(result: dict) -> str:
+    d = os.path.join(roster.DATA_DIR, "honbasho")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"basho_{result['basho']:03d}.json")
+    with open(path, "w") as fh:
+        json.dump(result, fh, indent=1)
+        fh.write("\n")
+    return path

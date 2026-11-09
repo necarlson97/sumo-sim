@@ -1,0 +1,27 @@
+{
+  "id": "deep_wave",
+  "shikona": "Deep Wave",
+  "stable": "oceaneers",
+  "height_cm": 193.2,
+  "weight_kg": 218.5,
+  "height_z": 1.386,
+  "weight_z": 1.404,
+  "skin_rgb": [
+    0.958,
+    0.916,
+    0.874
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_heavy",
+    "special": [
+      "sweaty",
+      "thick_hide"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "wavy",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

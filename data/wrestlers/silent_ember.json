@@ -1,0 +1,27 @@
+{
+  "id": "silent_ember",
+  "shikona": "Silent Ember",
+  "stable": "volcanics",
+  "height_cm": 176.9,
+  "weight_kg": 159.6,
+  "height_z": -1.335,
+  "weight_z": -0.02,
+  "skin_rgb": [
+    0.309,
+    0.227,
+    0.186
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_medium",
+    "special": [
+      "buff_legs",
+      "explosive"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

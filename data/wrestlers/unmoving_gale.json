@@ -1,0 +1,27 @@
+{
+  "id": "unmoving_gale",
+  "shikona": "Unmoving Gale",
+  "stable": "wind_walkers",
+  "height_cm": 183.6,
+  "weight_kg": 157.4,
+  "height_z": -0.084,
+  "weight_z": -0.123,
+  "skin_rgb": [
+    0.781,
+    0.67,
+    0.516
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_medium",
+    "special": [
+      "buff_legs",
+      "calloused_feet"
+    ]
+  },
+  "eyes": "squint",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

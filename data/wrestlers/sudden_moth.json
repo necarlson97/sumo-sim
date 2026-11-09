@@ -1,0 +1,27 @@
+{
+  "id": "sudden_moth",
+  "shikona": "Sudden Moth",
+  "stable": "lost_spirits",
+  "height_cm": 181.5,
+  "weight_kg": 187.2,
+  "height_z": -0.475,
+  "weight_z": 0.653,
+  "skin_rgb": [
+    0.946,
+    0.89,
+    0.778
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_heavy",
+    "special": [
+      "explosive",
+      "intimidating_glare"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "open",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

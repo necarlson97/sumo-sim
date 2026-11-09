@@ -1,0 +1,27 @@
+{
+  "id": "iron_furnace",
+  "shikona": "Iron Furnace",
+  "stable": "volcanics",
+  "height_cm": 183.0,
+  "weight_kg": 171.6,
+  "height_z": -0.194,
+  "weight_z": 0.279,
+  "skin_rgb": [
+    0.918,
+    0.855,
+    0.73
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_medium",
+    "special": [
+      "barrel_core",
+      "iron_grip"
+    ]
+  },
+  "eyes": "squint",
+  "mouth": "gritted",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

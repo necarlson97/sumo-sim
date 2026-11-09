@@ -1,0 +1,27 @@
+{
+  "id": "wild_banner",
+  "shikona": "Wild Banner",
+  "stable": "royal_bloods",
+  "height_cm": 179.0,
+  "weight_kg": 169.7,
+  "height_z": -0.931,
+  "weight_z": 0.232,
+  "skin_rgb": [
+    0.479,
+    0.337,
+    0.249
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_medium",
+    "special": [
+      "barrel_core",
+      "calloused_feet"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "grin",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -46,6 +46,20 @@ gd-godot-engine-snapcraft --path godot_viewer -- --replay=$PWD/replays/stand.jso
 
 Each run writes `runs/<name>/{latest,best}.zip`, each with a matching `_vecnormalize.pkl`. A model must always be loaded with its pkl. `checkpoints/` holds periodic snapshots, and `pool/` holds self-play opponents.
 
+### Climbing the ladder (`scripts/ladder.py`)
+
+The ladder trains every stage in order, each starting from the previous stage's best policy. It runs in chunks until an evaluation gate passes, then moves on. A rung that never passes stops the ladder so a human can look.
+
+```bash
+.venv/bin/python scripts/ladder.py --wrestler median --seed-from default   # resume where it left off
+.venv/bin/python scripts/ladder.py --wrestler median --from walk_forward   # re-open a rung and everything above
+.venv/bin/python scripts/ladder.py --wrestler median --eval shikiri_rise   # just run a rung's gate
+```
+
+* **Output:** runs go to `runs/median_<stage>/`. Passing writes a `PASSED` file with the eval numbers. The progress summary is in `runs/ladder.log`.
+* **Gates:** 20 deterministic evaluation episodes per rung. Success means surviving to the time limit for the balance and locomotion stages, toppling or pushing out the box for the box stages, and winning for the opponent stage. Locomotion also requires velocity tracking ≥ 0.5, and the goto stages require a mean goal distance ≤ 0.3 m. `shikiri_rise` is judged only from a full shikiri start.
+* **Rehearsal:** 25% of workers keep replaying earlier stages (`--rehearse` in `train.py`), so new skills don't overwrite old ones. Every stage shares the same observation and action layout, so all workers can share one policy.
+
 ## Layout
 
 | file | what |
@@ -58,8 +72,23 @@ Each run writes `runs/<name>/{latest,best}.zip`, each with a matching `_vecnorma
 | `sumo/stages.py` | The curriculum: per-stage reset, command, reward, perturbations, and opponent. |
 | `sumo/opponent.py` | Loads a frozen policy to drive wrestler B. |
 | `sumo/replay.py` | Exports replay JSON for Godot (converts z-up to y-up). |
-| `scripts/` | `train.py`, `watch.py`, `strength_table.py` |
-| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, mouse orbits. |
+| `sumo/athlete.py` | One wrestler's body size and trait `Modifiers`, and how tag effects map onto them. |
+| `sumo/roster.py` | Loads and saves the league data in `data/`: population sampling, size buckets, skin tones, monikers, roster generation. |
+| `sumo/bout.py` | Runs a bout between two athletes with two frozen policies, in parallel worker processes. |
+| `sumo/kimarite.py` | Names the winning technique. `FinishTracker` keeps the last 1.5 s of every two-wrestler episode (motion, facing, grips with inside/outside, part-to-part contact forces); `classify` turns it into features and ordered rules pick a kimarite. Thresholds are at the top of the file. The name goes in each bout's `kimarite` in `data/honbasho/`, and the name plus features go in a replay's `meta`. |
+| `sumo/balance.py` | Tag balancing: buffs losing tags, nerfs winning ones. |
+| `sumo/honbasho.py` | Banzuke, daily matchmaking, playoffs, promotion and demotion. |
+| `godot_viewer/face.gd` | Cartoon faces in the viewer: resting eyes and mouth from the wrestler's data, plus blinks and reactions to hits, strikes, grabs and low stamina. |
+| `godot_viewer/breath.gd` | Breathing in the viewer only: belly and chest thin front-to-back on each exhale, from ~15 breaths/min when fresh up to ~50 when out of stamina. |
+| `assets/` | Face art (`eyes/`, `mouths/`), 720×720 PNGs on a shared face frame. Eye images hold only the image-left eye; the other eye is its mirror image. |
+| `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each), `banzuke.json`, `honbasho/` results. |
+| `scripts/` | `train.py`, `watch.py`, `strength_table.py`, `balance_tags.py`, `make_roster.py`, `finetune_roster.py`, `honbasho.py` |
+| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y]` saves one frame and quits. |
+| `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. |
+| `godot_viewer/stat_card.gd` | A card per wrestler on screen (left and right, or right alone): rank, shikona, stable, height / weight with their tags, career record and traits; hovering a tag explains it. Reads `data/` fresh on every replay load. |
+| `godot_viewer/portrait.gd` | The card's live portrait: the wrestler's body rebuilt as a joint tree, posed, and rendered by its own camera to a transparent texture; it keeps blinking, breathing and swaying. |
+| `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: grip / grip light (mawashi / flesh hold, sized by force), whoosh (hold slipping or torn away), hit, star (tachiai clash), spiral (dazed), `!` (foot at the bales), arrow (lifted), droplets (effort well above recovery), X + arrow on the clay (the touch that ended the bout), chevrons (driving the opponent back), corner flash (a trip, at the foot), anger mark (back turned to a close opponent), sparkle (morozashi: both holds inside), gunbai (over the winner and high over the ring, tilted to their side, under the guessed kimarite). Data comes from the replay's `events`, `faces` and `result` (see `sumo/replay.py`); I toggles them. |
+| `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `gd-godot-engine-snapcraft --path godot_viewer -s pose_gallery.gd`. |
 
 ## How a wrestler is controlled
 
@@ -67,7 +96,7 @@ Each run writes `runs/<name>/{latest,best}.zip`, each with a matching `_vecnorma
 
 | slice | meaning |
 |---|---|
-| 0-14 | Position targets for the left hand, right hand, left foot, right foot, and head. Each sits in a box centred on the neutral stance, so action 0 means "stand neutral". The y axis is mirrored so that + means outward on both sides. |
+| 0-14 | Position targets for the left hand, right hand, left foot, right foot, and head, centred on the neutral stance, so action 0 means "stand neutral". The ranges are asymmetric per axis (`TARGET_POS` / `TARGET_NEG` in `wrestler.py`) and sized for the full repertoire: fists on the clay, feet drawn 0.65 m up into a deep shikiri crouch, a wide shiko stance, and the head down at chest height. The y axis is mirrored so that + means outward on both sides. |
 | 15-19 | Effort per effector. This scales joint stiffness. |
 | 20-21 | Grip for each hand, from 0 (open) to 1 (max force). |
 | 22 | Torso twist |
@@ -75,7 +104,7 @@ Each run writes `runs/<name>/{latest,best}.zip`, each with a matching `_vecnorma
 | 25-30 | Foot yaw/pitch/roll for each foot, relative to the heading frame. "Flat on the floor" is 0. |
 | 31 | Pelvis pitch (forward lean) |
 
-Targets are slew-limited (hands 4 m/s, feet 2.5 m/s, head 1.5 m/s), so a sudden change in the action can't teleport a limb.
+Targets are slew-limited (hands 4 m/s, feet 2.5 m/s, head 1.5 m/s), so a sudden change in the action can't teleport a limb. Each IK iteration moves a joint at most 0.15 rad, which stops the solver flipping between solutions near singular poses such as the deep crouch. `Wrestler.hold_action()` returns the action that keeps every current target where it is, which is handy for tests.
 
 **Low-level pipeline**:
 1. Once per 50 Hz control step, damped-least-squares IK solves joint angles that put each effector at its target. It also aligns the head and feet with their commanded orientations. The IK assumes the pelvis is at its *commanded* tilt, so when the feet are planted, the legs hold the pelvis at that tilt.
@@ -98,8 +127,29 @@ peak × strength_scale × f_length(angle) × f_velocity(speed) × joint_stamina 
 * **Joint stamina** is tracked per muscle group (56 values). It drains with `effort²` (holding hard) plus `effort × shortening speed` (bursty work), and refills in about 3 s when that group relaxes. At 0, the group keeps 35% of its strength.
 * **Body stamina** is a single bar. It drains when average whole-body effort is above a resting level and refills very slowly (about 4 minutes from empty). It scales every joint's limit down to 40% as it empties.
 * Grip has its own fast stamina per hand.
+* Impacts drain body stamina directly (see below).
 
-**Grip**: when grip > 0.3 and a hand is touching something grippable (the other wrestler or the box), the hand latches on with a force-limited spring. The limit is grip × 700 N, scaled by strength and stamina. If the hand is pulled harder than that, the anchor slides. If it is stretched more than 12 cm, the grip breaks and the hand can't re-grip for 0.3 s.
+**Grip**: when grip > 0.3 and a hand is touching something grippable, the hand latches on with a force-limited spring. If the hand touches several things, it takes the strongest hold. The maximum hold depends on what it grabbed (scaled by grip × strength × stamina):
+
+| surface | max hold per hand | why |
+|---|---|---|
+| opponent's mawashi | 1000 N | Fingers wrap around the cloth (a hook grip). Strong adults can hang their body weight from one hand. |
+| opponent's flesh (anything else) | 180 N | Friction only: squeeze (~500 N) × sweaty-skin friction (~0.35). |
+| box edge | 400 N | Fingers hooked over a rigid edge. |
+
+The mawashi is the hip collider (`<prefix>mawashi`), covering the hips, groin and seat where the real belt sits. If the hand is pulled harder than its limit, the anchor slides. If it is stretched more than 12 cm, the grip breaks and the hand can't re-grip for 0.3 s.
+
+**Impacts** (`HitConfig`): contacts with the opponent or the box are summed per region (head / torso / limbs) every physics step. An *impact* is a spike above that region's 0.2 s running average, so a steady push barely counts: a push held at 3 kN for 2 s drains about 1%. When an impact ends, body stamina drops by `(peak − 500 N) / (full_drain − 500 N)`, clipped to [0, 1]:
+
+| region | full drain at | 4 kN blow drains |
+|---|---|---|
+| head | 4 kN (≈ an elite boxer's punch, a knockout) | ~100% |
+| torso | 10 kN | ~35% |
+| limbs | 16 kN | ~22% |
+
+Wrestler bodies use soft, flesh-like contact (50 ms time constant; soles stay firm). This keeps collision forces human-scale: with rigid contact, a 0.5 m/s bump read as 4–7 kN. Now a bump does nothing and a 3 m/s full-body charge (tachiai speed) costs about 20% stamina. All thresholds are judgement-call baselines; tune them in `config.py`.
+
+**Head steadiness**: every stage penalises head acceleration, `-0.1 × min((a / 5 m/s²)², 4)` per step. This discourages jitter and bobbing.
 
 **Observation (269 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage.
 * **Self:** pelvis height, tilt and velocity; joint angles and velocities; each effector's position, velocity and *target − actual*; centre of mass position and velocity; foot contacts and support centre; chest and face directions; body/joint/grip stamina; grip state; previous action; ring centre and distance to the edge.
@@ -114,7 +164,7 @@ Joint angles and velocities are included alongside the target-based quantities b
 | # | stage | start | goal |
 |---|---|---|---|
 | 1 | `stand` | upright | Stay up for 30 s with only the soles touching. |
-| 2 | `shikiri_rise` | shikiri crouch, fists down | Rise and hold. Fists may touch for the first 2 s. |
+| 2 | `shikiri_rise` | shikiri crouch, fists down (half the episodes start part-way up) | Rise in a controlled way and hold. Fists may rest on the clay until they have been lifted for 0.25 s (at most 3 s); after that a hand touch is a fall. Upward centre-of-mass speed above 1 m/s and having both feet off the ground are penalised, so leaping up doesn't pay. |
 | 3 | `stand_perturbed` | low crouch | Stand and survive random short shoves and long pushes on random bodies. |
 | 4 | `walk_forward` | upright | Track a forward speed with the chest facing forward. |
 | 5 | `walk_backward` | | Same, backward. |
@@ -131,6 +181,56 @@ You listed "push the box onto its back" twice, so it's a single stage here.
 
 Losing, in every stage: any non-sole body part touches the floor. From the box stages on, touching the floor outside the 4.55 m ring also loses.
 
+## Wrestlers, tags and the league
+
+Every rikishi has a **height** and a **weight**, drawn from a bell curve fitted to modern makuuchi (`PopulationConfig` in `config.py`: 168 / 184 / 204 cm and 97 / 160 / 285 kg as min / median / max, at ±3σ, height and weight correlated at 0.5). Body size changes the physics directly. Segment lengths follow height. Thickness follows weight: `build` runs linearly from 0 at the lightest rikishi to 1 at the heaviest, and each collider's radius is interpolated between a lean and a massive shape (`BUILD_LEAN` / `BUILD_MASSIVE` in `body.py`). Belly, hips and thighs grow most, the belly also pushes forward, the shoulders splay so the arms clear it, and forearms, shins and feet barely change. Mass shares per segment stay fixed. Strength scales with (mass × height)^0.85 relative to the 1.80 m / 130 kg default body, which keeps its old uniform shape.
+
+**Tags** live in `data/tags/<id>.json`. Each has one `effect` and a `bonus`; the Modifiers fields that effect names are multiplied by (1 + bonus), and a positive bonus always helps the owner.
+
+* **Height buckets** (Stunted, Short, Medium, Tall, Towering, split at z = ±0.5 and ±1.5) scale every joint's strength. **Weight buckets** (Lean, Light, Medium, Heavy, Massive) scale the body-stamina pool. All start at +0%.
+* **Special tags** (12): Sweaty, Buff Arms, Buff Legs, Calloused Hands, Calloused Feet, Intimidating Glare, Iron Grip, Thick Skull, Thick Hide, Deep Lungs, Barrel Core, Explosive. Their starting bonuses are guesses. With n special tags there are n(n−1)/2 distinct pairs, so 42 unique pairs need at least 10 tags (45 pairs). 12 tags gives 66, and the roster uses each tag exactly 7 times.
+
+Tags don't appear in the observation, so every policy stays loadable on any body.
+
+**Pipeline**
+
+```bash
+# 1. train the untagged median wrestler (184 cm, 160 kg) through the curriculum
+.venv/bin/python scripts/train.py --stage stand --wrestler median --run-name median_stand ...
+#    ... continue each stage with --wrestler median, ending at --stage sumo --self-play (say runs/median_sumo)
+
+# 2. balance the tags with bouts between random tagged wrestlers, all driven by that policy
+.venv/bin/python scripts/balance_tags.py --policy runs/median_sumo/best.zip
+.venv/bin/python scripts/balance_tags.py --status
+
+# 3. create the 42 makuuchi wrestlers (sizes, skin tone, unique special pairs, stables, monikers)
+.venv/bin/python scripts/make_roster.py --seed 7
+.venv/bin/python scripts/make_roster.py --show
+
+# 4. fine-tune each wrestler on their own body and tags (sets "policy" in their datafile)
+.venv/bin/python scripts/finetune_roster.py --init runs/median_sumo/best.zip --steps 3e6
+
+# 5. run honbasho; the banzuke carries over from one basho to the next
+.venv/bin/python scripts/honbasho.py --policy runs/median_sumo/best.zip --count 3 --replays replays/
+```
+
+**Balancing** (`balance.py`): each bout pairs a wrestler built around an unsettled *focus* tag with a fully random wrestler. For a height or weight tag, the focus wrestler's size is drawn from that bucket. Settled tags still appear as second tags and as opponents, so they keep being measured. A tag is judged once it has 60 decisive results since its bonus last changed:
+* Win rate inside 45–55%: the tag is settled.
+* Otherwise: bonus += 0.5 × (0.5 − win rate), and its record restarts.
+
+A settled tag keeps a rolling window of 120 results. It becomes unsettled again if its win rate leaves 40–60%. That band is wider than the settling band because a 60-bout win rate has a standard error of about 6.5%, so without the gap balanced tags would flip on noise. Draws count only in the lifetime totals.
+
+**Stables** (`data/stables/`) set the belt colour and the theme words for monikers, which combine an epithet (from the wrestler's own tags, their stable, or a general pool) with a stable noun: *Fearsome Wraith*, *Salty Ocean*, *Ashen Mountain*. The roster is split evenly across however many stable files exist. Seven stables give 7 × 6; delete one for 6 × 7.
+
+**Honbasho** (`honbasho.py`): the first banzuke is a random order. After that:
+* **Bouts:** 15 days. Days 1–10 pair wrestlers close in rank, and days 11–15 pair similar records. Nobody fights a stablemate or meets the same opponent twice. A time-out is refought twice and then stands as a hikiwake.
+* **Yusho:** most wins takes it, and ties go to a playoff.
+* **Movement:** each net win moves a wrestler 1.5 banzuke slots.
+* **Ozeki:** promoted from Sekiwake or Komusubi with 33 wins over three basho and 10 in the latest one. A losing record makes an Ozeki kadoban, and a second one in a row demotes them.
+* **Yokozuna:** two consecutive yusho as Ozeki. A Yokozuna is never demoted.
+
+Results go to `data/honbasho/basho_NNN.json` and each wrestler's `history`.
+
 ## Results so far
 
 **Stage 1 (`stand`) is trained.** The run used 12 workers for about 15 minutes, 2M steps.
@@ -141,7 +241,9 @@ Losing, in every stage: any non-sole body part touches the floor. From the box s
 | 1M | 911 |
 | 2M | 1467 |
 
-The deterministic policy stands for the full 30 s in 6/6 evaluation episodes. The policy is in `runs/stand/best.zip`, and a replay is in `replays/stand.json`. The next step is `--stage shikiri_rise --init runs/stand/best.zip`.
+The deterministic policy stands for the full 30 s in 6/6 evaluation episodes.
+
+**`stand_v2`** fine-tuned it for 2M more steps with the head-steadiness penalty. Median head acceleration fell from 5.0 to 0.12 m/s² (p95 from 10.4 to 0.7), still standing 5/5 × 30 s. That policy is `runs/stand_v2/best.zip`, and its replay is `replays/stand_v2.json`. The next step is `--stage shikiri_rise --init runs/stand_v2/best.zip`.
 
 ## Performance and scaling
 

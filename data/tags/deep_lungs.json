@@ -1,0 +1,25 @@
+{
+  "id": "deep_lungs",
+  "name": "Deep Lungs",
+  "kind": "special",
+  "description": "Joint, grip and body stamina recover faster.",
+  "effect": "recovery",
+  "bonus": 0.3,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Tireless",
+    "Breathing",
+    "Patient"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

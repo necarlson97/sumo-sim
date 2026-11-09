@@ -4,12 +4,35 @@ extends Node3D
 ## Which file: `godot --path godot_viewer -- --replay=/abs/path.json`, otherwise
 ## the newest *.json in ../replays/.
 ##
+## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
+## breathes (breath.gd) faster as their stamina runs down.
+##
+## Each wrestler on screen gets a stat card (stat_card.gd) with a live posed
+## portrait; the look throughout comes from style.gd.
+##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
-##           drag (left mouse) orbit | wheel zoom | F follow wrestler A on/off
+##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
+##           C stat cards on/off | I event icons on/off
+##
+## Skin tones are redrawn from a Memphis palette (style.gd recolor), mawashi in
+## the complementary hue; event icons (event_icons.gd) mark grips, hits, dazes
+## and wrestlers in trouble.
+##
+## Screenshots: `-- --shot=/abs/out.png [--at=SECONDS] [--hover=X,Y]` renders,
+## saves the frame (after hovering the mouse at X,Y if given) and quits.
+
+const Face = preload("res://face.gd")
+const Breath = preload("res://breath.gd")
+const Style = preload("res://style.gd")
+const StatCard = preload("res://stat_card.gd")
+const EventIcons = preload("res://event_icons.gd")
+const END_HOLD := 1.5     # s the last frame is held, for the icons
 
 var frames: Array = []
 var dt := 0.02
 var bodies: Array[Node3D] = []
+var faces: Array = []
+var breaths: Array = []
 var play_time := 0.0
 var speed := 1.0
 var paused := false
@@ -19,19 +42,34 @@ var file_index := 0
 
 var cam: Camera3D
 var cam_yaw := 0.6
-var cam_pitch := -0.35
+var cam_pitch := -0.45
 var cam_dist := 5.0
 var cam_target := Vector3(0, 0.9, 0)
 var hud: Label
+var hud_title: Label
+var progress: ProgressBar
+var ui: CanvasLayer
+var cards: Array = []
+var icons: Node3D
+var show_icons := true
+var shot := {}
 
 
 func _ready() -> void:
+	get_tree().root.theme = Style.theme()
 	_build_environment()
 	replay_files = _find_replays()
 	var path := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--replay="):
 			path = arg.substr(9)
+		elif arg.begins_with("--shot="):
+			shot["path"] = arg.substr(7)
+		elif arg.begins_with("--at="):
+			shot["at"] = float(arg.substr(5))
+		elif arg.begins_with("--hover="):
+			var xy := arg.substr(8).split(",")
+			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
 	if path == "" and replay_files.size() > 0:
 		path = replay_files[replay_files.size() - 1]
 		file_index = replay_files.size() - 1
@@ -59,61 +97,150 @@ func _find_replays() -> PackedStringArray:
 
 func _build_environment() -> void:
 	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.12, 0.13, 0.16)
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.5, 0.5, 0.55)
-	e.ambient_light_energy = 0.6
-	env.environment = e
+	env.environment = Style.environment()
 	add_child(env)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-55), deg_to_rad(35), 0)
-	sun.shadow_enabled = true
-	add_child(sun)
+	add_child(Style.sun())
 
 	cam = Camera3D.new()
+	cam.fov = 50.0
 	add_child(cam)
 
-	hud = Label.new()
-	hud.position = Vector2(12, 8)
-	var layer := CanvasLayer.new()
-	layer.add_child(hud)
-	add_child(layer)
+	var paper := CanvasLayer.new()
+	paper.layer = 0
+	var grain := ColorRect.new()
+	grain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gm := ShaderMaterial.new()
+	gm.shader = load("res://paper.gdshader")
+	grain.material = gm
+	paper.add_child(grain)
+	add_child(paper)
+
+	ui = CanvasLayer.new()
+	ui.layer = 1
+	add_child(ui)
+	var pill := PanelContainer.new()
+	pill.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 20, Vector2(18, 10)), Vector2(0, 4), 0.08))
+	pill.position = Vector2(22, 18)
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 0)
+	hud_title = Style.label("", 16, Style.INK, 800)
+	hud = Style.label("", 13, Style.INK_SOFT, 600)
+	lines.add_child(hud_title)
+	lines.add_child(hud)
+	pill.add_child(lines)
+	ui.add_child(pill)
+
+	var bottom := VBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 8)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	progress = ProgressBar.new()
+	progress.show_percentage = false
+	progress.custom_minimum_size = Vector2(440, 10)
+	progress.add_theme_stylebox_override("background", Style.box(Style.GRAY_2, 99, Vector2.ZERO))
+	progress.add_theme_stylebox_override("fill", Style.box(Style.CORAL, 99, Vector2.ZERO))
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(progress)
+	var hint := Style.label("SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons",
+		11, Style.INK_SOFT, 700)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(hint)
+	ui.add_child(bottom)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
+## The dohyo: a raised, light-gray clay square with sloped sides, the ring of
+## straw bales (tawara) and a square of bales along its top edge, on a pale
+## floor that fades into the background.
 func _build_ring(radius: float) -> void:
+	const TOP := 3.35        # half-width of the clay top
+	const BASE := 4.0        # ... and of its foot
+	const DEPTH := 0.5
+	const BALE := 0.08       # bale radius
+
 	var floor_mi := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(12, 12)
+	plane.size = Vector2(60, 60)
 	floor_mi.mesh = plane
-	floor_mi.material_override = _mat(Color(0.55, 0.47, 0.36))
+	floor_mi.position.y = -DEPTH
+	floor_mi.material_override = _dohyo_mat(radius, BALE, true)
 	add_child(floor_mi)
 
-	var dohyo := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = 0.01
-	dohyo.mesh = cyl
-	dohyo.position.y = 0.0
-	dohyo.material_override = _mat(Color(0.76, 0.63, 0.46))
-	add_child(dohyo)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := [Vector3(-TOP, 0, -TOP), Vector3(TOP, 0, -TOP), Vector3(TOP, 0, TOP), Vector3(-TOP, 0, TOP)]
+	var foot := [Vector3(-BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, BASE), Vector3(-BASE, -DEPTH, BASE)]
+	_quad(st, top[0], top[1], top[2], top[3])
+	for i in 4:
+		var j := (i + 1) % 4
+		_quad(st, foot[i], foot[j], top[j], top[i])
+	var mound := MeshInstance3D.new()
+	mound.mesh = st.commit()
+	mound.material_override = _dohyo_mat(radius, BALE, false)
+	add_child(mound)
 
+	# ring of bales, sunk to half their height; an even count puts a seam where
+	# the straw pattern wraps round
 	var rope := MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = radius - 0.04
-	torus.outer_radius = radius + 0.04
+	torus.inner_radius = radius
+	torus.outer_radius = radius + 2.0 * BALE
+	torus.rings = 128
+	torus.ring_segments = 16
 	rope.mesh = torus
-	rope.material_override = _mat(Color(0.92, 0.88, 0.72))
+	var count := 2 * roundi(TAU * (radius + BALE) / 0.62 / 2.0)
+	rope.material_override = _straw_mat(true, count)
 	add_child(rope)
 
+	var edge := TOP - 0.25
+	for i in 4:
+		var bale := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = BALE
+		cap.height = 2.0 * edge + 2.0 * BALE
+		cap.radial_segments = 16
+		bale.mesh = cap
+		bale.material_override = _straw_mat(false, 0)
+		var a := i * PI / 2.0
+		bale.transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3(0, 0, 1), PI / 2.0),
+			Vector3(sin(a), 0, cos(a)) * edge)
+		add_child(bale)
 
-func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.8
+
+## One flat-shaded quad of the mound, its normal facing up / away from the
+## middle (dohyo.gdshader draws both sides, so winding doesn't matter).
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	var n := (b - a).cross(d - a).normalized()
+	var mid := (a + c) * 0.5
+	if n.dot(Vector3(mid.x, 0.01, mid.z)) < 0.0:
+		n = -n
+	for v in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.add_vertex(v)
+
+
+func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://dohyo.gdshader")
+	m.set_shader_parameter("ring_radius", radius)
+	m.set_shader_parameter("bale", bale)
+	m.set_shader_parameter("is_floor", is_floor)
+	m.set_shader_parameter("fade_to", Style.HORIZON)
+	if is_floor:
+		m.set_shader_parameter("clay", Color(0.84, 0.81, 0.87))
+		m.set_shader_parameter("clay_dark", Color(0.81, 0.78, 0.85))
+	return m
+
+
+func _straw_mat(ring: bool, count: int) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://straw.gdshader")
+	m.set_shader_parameter("ring", ring)
+	if ring:
+		m.set_shader_parameter("count", float(count))
 	return m
 
 
@@ -134,9 +261,15 @@ func _load(path: String) -> void:
 	for c in get_children():
 		if c is Node3D and c.has_meta("replay"):
 			c.queue_free()
+	for c in cards:
+		c.queue_free()
+	cards.clear()
 	bodies.clear()
+	faces.clear()
+	breaths.clear()
 	frames = data["frames"]
 	dt = data["dt"]
+	Style.recolor(data)
 	if not has_meta("ring_built"):
 		_build_ring(data["ring_radius"])
 		set_meta("ring_built", true)
@@ -147,32 +280,82 @@ func _load(path: String) -> void:
 		n.set_meta("replay", true)
 		add_child(n)
 		bodies.append(n)
+	var breath_pivots := {}   # wrestler prefix -> [pivot, depth] for the parts that breathe
 	for g in data["geoms"]:
-		var mi := MeshInstance3D.new()
-		var size: Array = g["size"]
-		match g["type"]:
-			"sphere":
-				var s := SphereMesh.new()
-				s.radius = size[0]
-				s.height = 2.0 * size[0]
-				mi.mesh = s
-			"capsule":
-				var c := CapsuleMesh.new()
-				c.radius = size[0]
-				c.height = size[1]
-				mi.mesh = c
-			"box":
-				var b := BoxMesh.new()
-				b.size = Vector3(size[0], size[1], size[2])
-				mi.mesh = b
-		var rgba: Array = g["rgba"]
-		mi.material_override = _mat(Color(rgba[0], rgba[1], rgba[2], rgba[3]))
-		mi.transform = Transform3D(Basis(_q(g["quat"])), _v3(g["pos"]))
-		bodies[int(g["body"])].add_child(mi)
+		var mi := Style.geom_mesh(g)
+		var gname: String = g["name"]
+		var part := gname.substr(gname.find("_") + 1)
+		if Breath.DEPTH.has(part):
+			# scaled about the geom's centre along the body's forward axis
+			var pivot := Node3D.new()
+			pivot.position = mi.position
+			mi.position = Vector3.ZERO
+			pivot.add_child(mi)
+			bodies[int(g["body"])].add_child(pivot)
+			var prefix := gname.substr(0, gname.find("_") + 1)
+			if not breath_pivots.has(prefix):
+				breath_pivots[prefix] = []
+			breath_pivots[prefix].append([pivot, Breath.DEPTH[part]])
+		else:
+			bodies[int(g["body"])].add_child(mi)
+	_build_faces(data, breath_pivots)
+	icons = EventIcons.new()
+	icons.set_meta("replay", true)
+	icons.visible = show_icons
+	add_child(icons)
+	icons.setup(data, bodies)
 	play_time = 0.0
 	paused = false
 	var meta: Dictionary = data.get("meta", {})
-	set_meta("title", "%s  [%s]" % [path.get_file(), meta.get("stage", "?")])
+	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
+	_build_cards(data)
+
+
+## A stat card per wrestler: wrestler A on the left and B on the right, or a
+## lone wrestler on the right.
+func _build_cards(data: Dictionary) -> void:
+	var info := {}
+	for f in data.get("faces", []):
+		info[f["prefix"]] = f
+	var prefixes: Array = []
+	for b in data["bodies"]:
+		var n: String = b
+		if n.ends_with("_pelvis"):
+			prefixes.append(n.trim_suffix("pelvis"))
+	for i in prefixes.size():
+		var on_left: bool = prefixes.size() > 1 and i == 0
+		var card := StatCard.new()
+		ui.add_child(card)
+		card.setup(data, prefixes[i], info.get(prefixes[i], {}), on_left)
+		var margin := 28.0
+		card.anchor_left = 0.0 if on_left else 1.0
+		card.anchor_right = card.anchor_left
+		card.offset_left = margin if on_left else -StatCard.W - margin
+		card.offset_right = card.offset_left + StatCard.W
+		card.offset_top = 132.0
+		cards.append(card)
+
+
+## A face on every wrestler's head, and their breathing. Replays from before
+## faces were recorded get a resting default face and a fresh breathing rate.
+func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
+	var info := {}
+	for f in data.get("faces", []):
+		info[f["prefix"]] = f
+	var duration: float = (frames.size() - 1) * dt
+	for g in data["geoms"]:
+		var gname: String = g["name"]
+		if not gname.ends_with("head") or g["type"] != "sphere":
+			continue
+		var face := Face.new()
+		face.name = "Face"
+		face.setup(info.get(gname.trim_suffix("head"), {}), dt, duration, _v3(g["pos"]), g["size"][0])
+		bodies[int(g["body"])].add_child(face)
+		faces.append(face)
+	for prefix in breath_pivots:
+		var breath := Breath.new()
+		breath.setup(info.get(prefix, {}), dt, frames.size(), breath_pivots[prefix])
+		breaths.append(breath)
 
 
 func _process(delta: float) -> void:
@@ -182,8 +365,9 @@ func _process(delta: float) -> void:
 	if not paused:
 		play_time += delta * speed
 	var total := (frames.size() - 1) * dt
-	play_time = clamp(play_time, 0.0, total)
-	var f := play_time / dt
+	# run on past the last frame for a moment, so end-of-bout icons play out
+	play_time = clamp(play_time, 0.0, total + END_HOLD)
+	var f := minf(play_time, total) / dt
 	var i0 := int(floor(f))
 	var i1 := mini(i0 + 1, frames.size() - 1)
 	var a: float = f - i0
@@ -193,12 +377,48 @@ func _process(delta: float) -> void:
 		var p := _v3(fa["p"][k]).lerp(_v3(fb["p"][k]), a)
 		var q := _q(fa["q"][k]).slerp(_q(fb["q"][k]), a)
 		bodies[k].transform = Transform3D(Basis(q), p)
+	for face in faces:
+		face.update(play_time)
+	for breath in breaths:
+		breath.update(play_time)
+	if icons:
+		icons.update(play_time)
 	if follow and bodies.size() > 0:
-		var tgt := bodies[0].position
+		# midway between the wrestlers' pelvises
+		var tgt := Vector3.ZERO
+		var n := 0
+		for b in bodies:
+			if b.name.ends_with("pelvis"):
+				tgt += b.position
+				n += 1
+		tgt /= maxi(n, 1)
 		cam_target = cam_target.lerp(Vector3(tgt.x, 0.9, tgt.z), 0.1)
 	_update_camera()
-	hud.text = "%s\nt = %.2f / %.2f s   speed x%.2f %s\nSpace pause | <- -> step | R restart | +/- speed | O next file | F follow" % [
-		get_meta("title", ""), play_time, total, speed, "(paused)" if paused else ""]
+	hud_title.text = get_meta("title", "")
+	hud.text = "%.2f / %.2f s   ·   ×%.2f%s" % [minf(play_time, total), total, speed, "   ·   PAUSED" if paused else ""]
+	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
+	if not shot.is_empty():
+		_take_shot(delta)
+
+
+## For --shot: jump to --at, hover at --hover, let the portraits and any
+## tooltip settle, then save the frame and quit.
+func _take_shot(delta: float) -> void:
+	if not shot.has("wait"):
+		shot["wait"] = 1.2
+		play_time = shot.get("at", 0.0)
+		paused = true
+		if shot.has("hover"):
+			var ev := InputEventMouseMotion.new()
+			ev.position = shot["hover"]
+			ev.global_position = shot["hover"]
+			get_viewport().warp_mouse(shot["hover"])
+			get_viewport().push_input(ev)
+		return
+	shot["wait"] -= delta
+	if shot["wait"] <= 0.0:
+		get_viewport().get_texture().get_image().save_png(shot["path"])
+		get_tree().quit()
 
 
 func _update_camera() -> void:
@@ -234,6 +454,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				speed = max(0.05, speed / 1.5)
 			KEY_F:
 				follow = not follow
+			KEY_C:
+				for c in cards:
+					c.visible = not c.visible
+			KEY_I:
+				show_icons = not show_icons
+				if icons:
+					icons.visible = show_icons
 			KEY_O:
 				replay_files = _find_replays()
 				if replay_files.size() > 0:

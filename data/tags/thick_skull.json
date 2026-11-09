@@ -1,0 +1,25 @@
+{
+  "id": "thick_skull",
+  "name": "Thick Skull",
+  "kind": "special",
+  "description": "Blows to the head drain less stamina.",
+  "effect": "head_toughness",
+  "bonus": 0.5,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Stone-Headed",
+    "Hard",
+    "Thick"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "explosive",
+  "name": "Explosive",
+  "kind": "special",
+  "description": "Muscles contract faster (higher max shortening speed).",
+  "effect": "muscle_speed",
+  "bonus": 0.12,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Sudden",
+    "Bursting",
+    "Lightning"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

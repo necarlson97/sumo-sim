@@ -1,0 +1,25 @@
+{
+  "id": "calloused_hands",
+  "name": "Calloused Hands",
+  "kind": "special",
+  "description": "Rough palms: hands slip less when pushing.",
+  "effect": "hand_friction",
+  "bonus": 0.5,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Rough",
+    "Hard-Handed",
+    "Gnarled"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

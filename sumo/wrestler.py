@@ -17,9 +17,12 @@ straight arm or pushing from a deep squat is naturally weaker.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import mujoco
 import numpy as np
 
+from .athlete import Athlete
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .muscles import MuscleModel
@@ -33,12 +36,19 @@ A_GAZE = slice(23, 25)
 A_FOOT = (slice(25, 28), slice(28, 31))
 A_PELVIS = 31
 
-# Target boxes in the heading frame are centred on where each effector sits in
-# the neutral pose (so action 0 = "hold neutral stance"); half-range per axis for
-# a 1.80 m body, scaled by height.
-TARGET_HALF = {
-    "hand": np.array([0.65, 0.55, 0.85]), "foot": np.array([0.50, 0.30, 0.25]),
-    "head": np.array([0.45, 0.35, 0.25]),
+# Target ranges in the heading frame, centred on where each effector sits in the
+# neutral pose (so action 0 = "hold neutral stance"). Asymmetric per axis: how far
+# action +1 / -1 moves the target, for a 1.80 m body (scaled by height). Axes are
+# (forward, outward, up) -- y is mirrored so + means "away from the midline".
+# Sized to reach the whole sumo repertoire: fists on the clay, deep shikiri
+# crouch (feet 0.65 m up toward the hips), shiko stance, head down at chest level.
+TARGET_POS = {   # reach for action +1: forward, outward, up
+    "hand": np.array([0.75, 0.60, 0.90]), "foot": np.array([0.50, 0.45, 0.65]),
+    "head": np.array([0.75, 0.40, 0.10]),
+}
+TARGET_NEG = {   # reach for action -1: backward, inward, down
+    "hand": np.array([0.60, 0.60, 0.95]), "foot": np.array([0.50, 0.25, 0.10]),
+    "head": np.array([0.35, 0.40, 0.65]),
 }
 
 
@@ -53,6 +63,7 @@ TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
 ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch
 IK_ITERS = 4
 IK_DAMPING = 0.05
+IK_MAX_STEP = 0.15         # rad per joint per iteration: keeps DLS from jumping near singularities
 GAZE_RANGE = np.array([1.2, 0.8])         # yaw, pitch (rad)
 FOOT_RANGE = np.array([0.6, 0.5, 0.35])   # yaw, pitch, roll (rad)
 TWIST_RANGE = 0.5
@@ -100,6 +111,8 @@ class Grip:
         self.prev_stretch = None
         self.force = np.zeros(3)
         self.stamina = 1.0
+        self.slid = 0.0            # m the anchor has slipped, in total (for replays)
+        self.ended = None          # "release" / "break" when a hold just ended (a reader clears it)
 
     @property
     def active(self) -> bool:
@@ -107,11 +120,14 @@ class Grip:
 
 
 class Wrestler:
-    def __init__(self, model: mujoco.MjModel, prefix: str, cfg: SimConfig):
+    def __init__(self, model: mujoco.MjModel, prefix: str, cfg: SimConfig, athlete: Athlete | None = None):
         m = model
         self.m, self.p, self.cfg = m, prefix, cfg
-        self.k = cfg.body.height / 1.80
-        self.mass_scale = cfg.body.mass / 75.0
+        self.athlete = athlete or Athlete(body=cfg.body)
+        self.body, self.mods = self.athlete.body, self.athlete.mods
+        mods = self.mods
+        self.k = self.body.height / 1.80
+        self.mass_scale = self.body.mass / 75.0
 
         jl = joint_list()
         self.joint_names = [n for n, _, _ in jl]
@@ -175,11 +191,13 @@ class Wrestler:
         mujoco.mj_kinematics(m, tmp)
         pel = tmp.xpos[self.b["pelvis"]]
         self.t_center = np.array([tmp.site_xpos[self.site[e]] - pel for e in EFFECTORS])
-        self.t_half = np.array([TARGET_HALF[e.split("_")[0]] * self.k for e in EFFECTORS])
+        self.t_pos = np.array([TARGET_POS[e.split("_")[0]] * self.k for e in EFFECTORS])
+        self.t_neg = np.array([TARGET_NEG[e.split("_")[0]] * self.k for e in EFFECTORS])
         self.mirror_y = np.array([1.0, -1.0, 1.0, -1.0, 1.0])
 
         peak = np.maximum([s.pos_peak for s in self.specs], [s.neg_peak for s in self.specs])
-        self.kp_full = KP_PER_PEAK * peak * cfg.body.strength_scale
+        strength = np.array(mods.joint_strength(self.joint_names))
+        self.kp_full = KP_PER_PEAK * peak * self.body.strength_scale * strength
         self.q_lo = np.array([s.range[0] for s in self.specs])
         self.q_hi = np.array([s.range[1] for s in self.specs])
         # which effector's effort drives each joint
@@ -201,7 +219,15 @@ class Wrestler:
         self._jac_buf = [np.zeros((3, nv)) for _ in range(8)]
         self._eye_lam = IK_DAMPING ** 2 * np.eye(3)
 
-        self.muscles = MuscleModel(jl, cfg.body, cfg.stamina)
+        # trait modifiers: a bigger stamina pool drains slower, toughness raises the
+        # force an impact needs to drain it all
+        stamina = replace(cfg.stamina, body_drain=cfg.stamina.body_drain / mods.stamina_capacity,
+                          body_recover=cfg.stamina.body_recover * mods.recovery,
+                          joint_recover=cfg.stamina.joint_recover * mods.recovery)
+        self.hit_cfg = replace(cfg.hits, full_drain_head=cfg.hits.full_drain_head * mods.head_toughness,
+                               full_drain_torso=cfg.hits.full_drain_torso * mods.body_toughness,
+                               full_drain_limb=cfg.hits.full_drain_limb * mods.body_toughness)
+        self.muscles = MuscleModel(jl, self.body, stamina, strength, mods.muscle_speed)
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
@@ -222,18 +248,36 @@ class Wrestler:
         self.hit_baseline = np.zeros(3)
         self.hit_peak = np.zeros(3)
         self.hits: list[tuple[str, float, float]] = []   # (region, peak N, stamina drained)
+        self.impact_onset = False   # an impact event began this physics step
         self.muscles.reset()
         for g in self.grips:
             g.reset()
+
+    def hold_action(self) -> np.ndarray:
+        """The action that keeps every current target where it is (inverse of set_action)."""
+        a = np.zeros(N_ACTIONS)
+        off = self.targets_local - self.t_center
+        off[:, 1] *= self.mirror_y
+        a[A_TARGETS] = np.where(off >= 0, off / self.t_pos, off / self.t_neg).ravel()
+        a[A_EFFORT] = 2.0 * self.effort - 1.0
+        a[A_GRIP] = 2.0 * self.grip_cmd - 1.0
+        a[A_TWIST] = self.twist / TWIST_RANGE
+        a[A_GAZE] = self.gaze / GAZE_RANGE
+        for i, (side, s) in enumerate(SIDES):
+            y, p, r = self.foot_rot[i]
+            a[A_FOOT[i]] = np.array([s * y, p, s * r]) / FOOT_RANGE
+        a[A_PELVIS] = self.pelvis_pitch / PELVIS_PITCH_RANGE
+        return np.clip(a, -1.0, 1.0)
 
     def set_action(self, a: np.ndarray, dt: float | None = None):
         """Decode a policy action. With `dt`, targets slew toward the command at
         TARGET_SPEED / ANGLE_SPEED; without, they jump (used on reset)."""
         a = np.clip(np.asarray(a, dtype=float), -1.0, 1.0)
         self.action = a
-        t = a[A_TARGETS].reshape(5, 3).copy()
-        t[:, 1] *= self.mirror_y        # +y means "outward" for both sides
-        new_t = self.t_center + t * self.t_half
+        t = a[A_TARGETS].reshape(5, 3)
+        off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
+        off[:, 1] *= self.mirror_y      # +y means "outward" for both sides
+        new_t = self.t_center + off
         foot_rot = np.zeros((2, 3))
         for i, (side, s) in enumerate(SIDES):
             r = a[A_FOOT[i]] * FOOT_RANGE
@@ -301,7 +345,7 @@ class Wrestler:
             err[5:] = orientation_error(ik.xmat[bodies].reshape(3, 3, 3), R_des)
             JT = np.swapaxes(J, 1, 2)
             x = np.linalg.solve(J @ JT + self._eye_lam, err[..., None])
-            q[self._ik_loc] += (JT @ x)[..., 0]
+            q[self._ik_loc] += np.clip((JT @ x)[..., 0], -IK_MAX_STEP, IK_MAX_STEP)
             q[-1] = 0.0
             np.clip(q[:-1], self.q_lo, self.q_hi, out=q[:-1])
         self.q_des = q[:-1].copy()
@@ -358,6 +402,7 @@ class Wrestler:
             elif cmd < cfg.release_threshold:
                 g.body = -1
                 g.force[:] = 0.0
+                g.ended = "release"
             if g.active:
                 R = d.xmat[g.body].reshape(3, 3)
                 p_a = d.xpos[g.body] + R @ g.local
@@ -366,11 +411,12 @@ class Wrestler:
                 if dist > cfg.break_distance:
                     g.body, g.cooldown = -1, cfg.regrip_delay
                     g.force[:] = 0.0
+                    g.ended = "break"
                 else:
                     rate = np.zeros(3) if g.prev_stretch is None else (stretch - g.prev_stretch) / dt
                     g.prev_stretch = stretch.copy()
                     F = cfg.stiffness * stretch + cfg.damping * rate
-                    cap = cmd * g.max_force * self.cfg.body.strength_scale / 1.5 * \
+                    cap = cmd * g.max_force * self.body.strength_scale / 1.5 * self.mods.grip_strength * \
                         (0.35 + 0.65 * g.stamina) * body_f
                     fn = float(np.linalg.norm(F))
                     if fn > cap:
@@ -378,13 +424,14 @@ class Wrestler:
                         F *= cap / fn
                         if dist > 1e-6:
                             new_a = p_h + stretch * min(1.0, cap / max(cfg.stiffness * dist, 1e-6))
+                            g.slid += float(np.linalg.norm(new_a - p_a))
                             g.local = R.T @ (new_a - d.xpos[g.body])
                     g.force[:] = F
                     mujoco.mj_applyFT(self.m, d, F, np.zeros(3), p_h, hand_body, d.qfrc_applied)
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
             # grip stamina: same fast-fatigue law as joints
             e = min(1.0, float(np.linalg.norm(g.force)) / g.max_force) if g.active else 0.0
-            sc = self.cfg.stamina
+            sc = self.muscles.cfg
             g.stamina = float(np.clip(g.stamina + dt * (sc.joint_recover * (1 - g.stamina) * (1 - e)
                                                          - sc.joint_iso_drain * 1.5 * e * e), 0.0, 1.0))
 
@@ -393,15 +440,18 @@ class Wrestler:
         """Feed this physics step's external contact force per region (head, torso,
         limbs). Spikes above a slow running average are impacts. Each impact
         event drains body stamina once, by its peak, when it ends."""
-        hc = self.cfg.hits
+        hc = self.hit_cfg
         spike = region_force - self.hit_baseline
         self.hit_baseline += (region_force - self.hit_baseline) * min(1.0, dt / hc.baseline_tau)
+        self.impact_onset = False
         for r in range(3):
             if spike[r] > hc.bruise_force:
+                self.impact_onset |= self.hit_peak[r] == 0.0
                 self.hit_peak[r] = max(self.hit_peak[r], spike[r])
             elif self.hit_peak[r] > 0.0:      # event over: apply it
                 full = (hc.full_drain_head, hc.full_drain_torso, hc.full_drain_limb)[r]
-                drain = min(1.0, (self.hit_peak[r] - hc.bruise_force) / (full - hc.bruise_force))
+                drain = min(1.0, (self.hit_peak[r] - hc.bruise_force) / (full - hc.bruise_force)
+                            / self.mods.stamina_capacity)
                 self.muscles.body_stamina = max(0.0, self.muscles.body_stamina - drain)
                 self.hits.append((("head", "torso", "limb")[r], float(self.hit_peak[r]), float(drain)))
                 self.hit_peak[r] = 0.0
@@ -445,6 +495,13 @@ class Wrestler:
         self.q_des = d.qpos[self.qadr].copy()
         self.pelvis_pitch = float(pitch)
         self.twist = float(self.q_des[self.twist_i])
+        # orientations as yaw/pitch/roll in the heading frame (R = Rz(y) Ry(-p) Rx(r))
+        for i, (side, _) in enumerate(SIDES):
+            R = Rh.T @ d.xmat[self.b[f"foot_{side}"]].reshape(3, 3)
+            self.foot_rot[i] = (np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1)),
+                                np.arctan2(R[2, 1], R[2, 2]))
+        R = Rh.T @ d.xmat[self.b["head"]].reshape(3, 3)
+        self.gaze = np.array([np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1))])
 
 
 def geom_low(m, d, g) -> float:

@@ -1,0 +1,27 @@
+{
+  "id": "rising_cyclone",
+  "shikona": "Rising Cyclone",
+  "stable": "wind_walkers",
+  "height_cm": 175.3,
+  "weight_kg": 153.3,
+  "height_z": -1.639,
+  "weight_z": -0.317,
+  "skin_rgb": [
+    0.964,
+    0.929,
+    0.893
+  ],
+  "tags": {
+    "height": "height_stunted",
+    "weight": "weight_medium",
+    "special": [
+      "calloused_hands",
+      "thick_skull"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "puffed",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

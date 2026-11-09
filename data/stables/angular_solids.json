@@ -1,0 +1,34 @@
+{
+  "id": "angular_solids",
+  "name": "Angular Solids",
+  "description": "Geometers who believe sumo is a matter of angles.",
+  "belt_rgb": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "epithets": [
+    "Sharp",
+    "Faceted",
+    "Square",
+    "Perfect"
+  ],
+  "nouns": [
+    "Cube",
+    "Prism",
+    "Pyramid",
+    "Wedge",
+    "Obelisk",
+    "Vertex",
+    "Monolith",
+    "Tetrahedron"
+  ],
+  "members": [
+    "towering_wedge",
+    "solid_cube",
+    "stone_headed_prism",
+    "silver_vertex",
+    "sharp_pyramid",
+    "white_obelisk"
+  ]
+}

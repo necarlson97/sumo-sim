@@ -1,0 +1,27 @@
+{
+  "id": "hard_whale",
+  "shikona": "Hard Whale",
+  "stable": "oceaneers",
+  "height_cm": 184.3,
+  "weight_kg": 229.9,
+  "height_z": 0.05,
+  "weight_z": 1.677,
+  "skin_rgb": [
+    0.487,
+    0.343,
+    0.253
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_massive",
+    "special": [
+      "calloused_feet",
+      "thick_skull"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

@@ -1,0 +1,25 @@
+{
+  "id": "barrel_core",
+  "name": "Barrel Core",
+  "kind": "special",
+  "description": "Spine and neck are stronger.",
+  "effect": "strength_core",
+  "bonus": 0.15,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Barrel",
+    "Unbending",
+    "Solid"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

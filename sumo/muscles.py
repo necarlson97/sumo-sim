@@ -26,15 +26,17 @@ from .config import (ACTIVATION_TAU, ECCENTRIC_BOOST, HILL_K, LENGTH_FLOOR,
 
 class MuscleModel:
     def __init__(self, joints: list[tuple[str, JointSpec, float]], body: BodyConfig,
-                 stamina: StaminaConfig):
+                 stamina: StaminaConfig, strength_mult=1.0, speed_mult: float = 1.0):
+        """`strength_mult` (scalar or per joint) and `speed_mult` come from the
+        wrestler's trait modifiers."""
         specs = [s for _, s, _ in joints]
         self.n = len(specs)
-        scale = body.strength_scale
+        scale = body.strength_scale * np.asarray(strength_mult, float)
         # shape (2, n): row 0 = +q group, row 1 = -q group
         self.peak = scale * np.array([[s.pos_peak for s in specs], [s.neg_peak for s in specs]], float)
         self.opt = np.array([[s.pos_opt for s in specs], [s.neg_opt for s in specs]], float)
         self.width = np.array([s.width for s in specs], float)
-        self.vmax = np.array([s.vmax for s in specs], float)
+        self.vmax = speed_mult * np.array([s.vmax for s in specs], float)
         self.cfg = stamina
         # weights for averaging effort into body-stamina drain (big muscles dominate)
         self.effort_w = self.peak / self.peak.sum()

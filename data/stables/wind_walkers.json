@@ -1,0 +1,34 @@
+{
+  "id": "wind_walkers",
+  "name": "Wind Walkers",
+  "description": "Nomads of the high passes who fight like a gale.",
+  "belt_rgb": [
+    0.55,
+    0.75,
+    0.85
+  ],
+  "epithets": [
+    "Howling",
+    "Drifting",
+    "Rising",
+    "Restless"
+  ],
+  "nouns": [
+    "Gale",
+    "Hawk",
+    "Cloud",
+    "Kite",
+    "Storm",
+    "Breeze",
+    "Falcon",
+    "Cyclone"
+  ],
+  "members": [
+    "restless_falcon",
+    "drifting_cloud",
+    "tall_hawk",
+    "unmoving_gale",
+    "vice_breeze",
+    "rising_cyclone"
+  ]
+}

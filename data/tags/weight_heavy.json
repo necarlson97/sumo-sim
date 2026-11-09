@@ -1,0 +1,28 @@
+{
+  "id": "weight_heavy",
+  "name": "Heavy",
+  "kind": "weight",
+  "description": "Weight bucket 4 of 5 (z +0.5 .. +1.5). The bonus scales the size of the body-stamina pool.",
+  "z_range": [
+    0.5,
+    1.5
+  ],
+  "effect": "stamina_capacity",
+  "bonus": 0.0,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Heavy",
+    "Broad"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

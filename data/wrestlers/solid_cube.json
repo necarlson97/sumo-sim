@@ -1,0 +1,27 @@
+{
+  "id": "solid_cube",
+  "shikona": "Solid Cube",
+  "stable": "angular_solids",
+  "height_cm": 181.1,
+  "weight_kg": 139.3,
+  "height_z": -0.536,
+  "weight_z": -0.985,
+  "skin_rgb": [
+    0.588,
+    0.449,
+    0.312
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_light",
+    "special": [
+      "barrel_core",
+      "intimidating_glare"
+    ]
+  },
+  "eyes": "beady",
+  "mouth": "frown",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

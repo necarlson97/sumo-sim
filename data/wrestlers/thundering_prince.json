@@ -1,0 +1,27 @@
+{
+  "id": "thundering_prince",
+  "shikona": "Thundering Prince",
+  "stable": "royal_bloods",
+  "height_cm": 183.7,
+  "weight_kg": 190.9,
+  "height_z": -0.048,
+  "weight_z": 0.741,
+  "skin_rgb": [
+    0.824,
+    0.719,
+    0.566
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_heavy",
+    "special": [
+      "buff_arms",
+      "intimidating_glare"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "gritted",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

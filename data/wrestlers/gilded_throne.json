@@ -1,0 +1,27 @@
+{
+  "id": "gilded_throne",
+  "shikona": "Gilded Throne",
+  "stable": "royal_bloods",
+  "height_cm": 188.5,
+  "weight_kg": 235.6,
+  "height_z": 0.682,
+  "weight_z": 1.814,
+  "skin_rgb": [
+    0.956,
+    0.912,
+    0.867
+  ],
+  "tags": {
+    "height": "height_tall",
+    "weight": "weight_massive",
+    "special": [
+      "buff_arms",
+      "thick_hide"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "smirk",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

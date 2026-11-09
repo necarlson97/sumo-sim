@@ -1,0 +1,27 @@
+{
+  "id": "dead_newt",
+  "shikona": "Dead Newt",
+  "stable": "ancient_lizards",
+  "height_cm": 170.5,
+  "weight_kg": 140.3,
+  "height_z": -2.533,
+  "weight_z": -0.94,
+  "skin_rgb": [
+    0.167,
+    0.146,
+    0.129
+  ],
+  "tags": {
+    "height": "height_stunted",
+    "weight": "weight_light",
+    "special": [
+      "calloused_hands",
+      "explosive"
+    ]
+  },
+  "eyes": "hollow",
+  "mouth": "tongue",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

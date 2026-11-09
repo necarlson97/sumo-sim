@@ -1,0 +1,259 @@
+"""The league's data: tags, stables and wrestlers, each one JSON file under data/.
+
+  data/tags/<id>.json       a trait: kind (height / weight / special), effect,
+                            current bonus, and its balance record
+  data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members
+  data/wrestlers/<id>.json  a rikishi: size, skin, tags, face (eyes, mouth), stable,
+                            rank and history
+  data/banzuke.json         the current ranking (see honbasho.py)
+
+Wrestlers refer to tags by id, so when the balancer changes a tag's bonus every
+wrestler carrying it changes too. `athlete()` turns a wrestler into the
+`Athlete` the simulation uses.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+
+import numpy as np
+
+from .athlete import Athlete, Modifiers, apply_effect, body_for
+from .config import PopulationConfig
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+POP = PopulationConfig()
+
+
+# ---------------------------------------------------------------------- files
+def _dir(kind: str) -> str:
+    return os.path.join(DATA_DIR, kind)
+
+
+def load_all(kind: str) -> dict[str, dict]:
+    """Every JSON file in data/<kind>/, keyed by id, in file-name order."""
+    d = _dir(kind)
+    if not os.path.isdir(d):
+        return {}
+    out = {}
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".json"):
+            with open(os.path.join(d, f)) as fh:
+                item = json.load(fh)
+            out[item["id"]] = item
+    return out
+
+
+def save(kind: str, item: dict):
+    os.makedirs(_dir(kind), exist_ok=True)
+    path = os.path.join(_dir(kind), item["id"] + ".json")
+    with open(path + ".tmp", "w") as fh:
+        json.dump(item, fh, indent=2)
+        fh.write("\n")
+    os.replace(path + ".tmp", path)
+
+
+def load_tags():
+    return load_all("tags")
+
+
+def load_stables():
+    return load_all("stables")
+
+
+def load_wrestlers():
+    return load_all("wrestlers")
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+# ---------------------------------------------------------------------- body sizes
+def z_to_value(z: float, lo_med_hi: tuple[float, float, float], z_max: float = POP.z_max) -> float:
+    """Map a standard score onto the lopsided (min, median, max) scale."""
+    lo, med, hi = lo_med_hi
+    return med + z / z_max * ((hi - med) if z >= 0 else (med - lo))
+
+
+def value_to_z(v: float, lo_med_hi: tuple[float, float, float], z_max: float = POP.z_max) -> float:
+    lo, med, hi = lo_med_hi
+    return z_max * (v - med) / ((hi - med) if v >= med else (med - lo))
+
+
+def sample_size(rng, height_z=None, weight_z=None) -> tuple[float, float]:
+    """(height z, weight z) from a correlated, truncated bell curve. A (lo, hi)
+    range for either one restricts the draw to that bucket."""
+    rho = POP.correlation
+    for _ in range(10000):
+        hz = rng.standard_normal()
+        wz = rho * hz + np.sqrt(1 - rho ** 2) * rng.standard_normal()
+        if abs(hz) > POP.z_max or abs(wz) > POP.z_max:
+            continue
+        if height_z and not height_z[0] <= hz < height_z[1]:
+            continue
+        if weight_z and not weight_z[0] <= wz < weight_z[1]:
+            continue
+        return float(hz), float(wz)
+    raise RuntimeError(f"could not sample a size in {height_z} x {weight_z}")
+
+
+def median_size() -> tuple[float, float]:
+    """(height cm, weight kg) of the median wrestler."""
+    return POP.height_cm[1], POP.weight_kg[1]
+
+
+# ---------------------------------------------------------------------- tags
+def scalar_tag(tags: dict, kind: str, z: float) -> str:
+    """The height / weight bucket tag whose z range holds z."""
+    for t in tags.values():
+        if t["kind"] == kind and t["z_range"][0] <= z < t["z_range"][1]:
+            return t["id"]
+    raise ValueError(f"no {kind} tag covers z={z:.2f}")
+
+
+def special_tags(tags: dict) -> list[str]:
+    return [t["id"] for t in tags.values() if t["kind"] == "special"]
+
+
+def modifiers(tag_ids: list[str], tags: dict) -> Modifiers:
+    mods = Modifiers()
+    for tid in tag_ids:
+        t = tags[tid]
+        mods = apply_effect(mods, t["effect"], t["bonus"])
+    return mods
+
+
+def make_athlete(name: str, height_cm: float, weight_kg: float, tag_ids: list[str], tags: dict,
+                 skin=None, belt=None, face=None) -> Athlete:
+    return Athlete(name=name, body=body_for(height_cm / 100.0, weight_kg),
+                   mods=modifiers(tag_ids, tags),
+                   skin=tuple(skin) if skin else None, belt=tuple(belt) if belt else None,
+                   face=tuple(face) if face else None)
+
+
+def median_athlete() -> Athlete:
+    """The untagged median wrestler the base policy is trained as."""
+    h, w = median_size()
+    return Athlete(name="median", body=body_for(h / 100.0, w))
+
+
+def wrestler_tags(w: dict) -> list[str]:
+    t = w["tags"]
+    return [t["height"], t["weight"], *t["special"]]
+
+
+def athlete(w: dict, tags: dict, stables: dict | None = None) -> Athlete:
+    belt = stables[w["stable"]].get("belt_rgb") if stables and w.get("stable") in stables else None
+    face = (w["eyes"], w["mouth"]) if w.get("eyes") and w.get("mouth") else None
+    return make_athlete(w["id"], w["height_cm"], w["weight_kg"], wrestler_tags(w), tags, w.get("skin_rgb"), belt, face)
+
+
+def resolve_athlete(spec: str) -> Athlete:
+    """'median', or a wrestler id from data/wrestlers."""
+    if spec == "median":
+        return median_athlete()
+    wrestlers = load_wrestlers()
+    if spec not in wrestlers:
+        raise SystemExit(f"unknown wrestler '{spec}' (have: median, {', '.join(wrestlers)})")
+    return athlete(wrestlers[spec], load_tags(), load_stables())
+
+
+# ---------------------------------------------------------------------- looks
+# Monk Skin Tone scale (Google / Ellis Monk), light to dark.
+SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
+                 "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
+
+
+def skin_tone(t: float) -> list[float]:
+    """Colour at t in [0, 1] along the skin gradient, as rgb 0..1."""
+    cols = np.array([[int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)] for h in SKIN_GRADIENT])
+    x = np.clip(t, 0, 1) * (len(cols) - 1)
+    i = min(int(x), len(cols) - 2)
+    c = cols[i] + (x - i) * (cols[i + 1] - cols[i])
+    return [round(float(v), 3) for v in c]
+
+
+GENERIC_EPITHETS = ["Black", "White", "Red", "Golden", "Silver", "Sparkling", "Dead", "Silent",
+                    "Lonely", "Thundering", "Hidden", "Iron", "Proud", "Crimson", "Pale", "Wild"]
+
+
+def make_moniker(rng, w: dict, tags: dict, stable: dict, taken: set[str]) -> str:
+    """An english shikona: an epithet (from the wrestler's own tags, their
+    stable, or a general pool) and a noun from their stable's theme. Prefers
+    words nobody in `taken` uses yet."""
+    own = [e for tid in wrestler_tags(w) for e in tags[tid].get("epithets", [])]
+    pools = [own, stable.get("epithets", []), GENERIC_EPITHETS]
+    nouns = stable["nouns"]
+    used = {word for name in taken for word in name.rsplit(" ", 1)}
+    for attempt in range(2000):
+        r = rng.random()
+        pool = pools[0] if r < 0.5 and own else pools[1] if r < 0.8 else pools[2]
+        epithet, noun = pool[rng.integers(len(pool))], nouns[rng.integers(len(nouns))]
+        name = f"{epithet} {noun}"
+        if name in taken or (attempt < 1000 and (epithet in used or noun in used)):
+            continue
+        return name
+    raise RuntimeError("ran out of unique monikers; add nouns or epithets")
+
+
+# ---------------------------------------------------------------------- roster
+def unique_pairs(rng, ids: list[str], n: int) -> list[tuple[str, str]]:
+    """n distinct unordered pairs of ids, spreading usage as evenly as possible."""
+    all_pairs = list(itertools.combinations(ids, 2))
+    if n > len(all_pairs):
+        raise ValueError(f"{len(ids)} special tags give only {len(all_pairs)} pairs, need {n}")
+    cap = int(np.ceil(2 * n / len(ids)))
+    for _ in range(1000):
+        order = rng.permutation(len(all_pairs))
+        use = dict.fromkeys(ids, 0)
+        out = []
+        for k in order:
+            a, b = all_pairs[k]
+            if use[a] < cap and use[b] < cap:
+                out.append((a, b))
+                use[a] += 1
+                use[b] += 1
+                if len(out) == n:
+                    return out
+    raise RuntimeError("could not spread special-tag pairs evenly")
+
+
+def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
+    """New wrestlers, split evenly over every stable in data/stables. Returns
+    (wrestlers, stables with their member lists filled in)."""
+    tags, stables = load_tags(), load_stables()
+    if not stables:
+        raise SystemExit("no stables in data/stables")
+    if n % len(stables):
+        raise SystemExit(f"{n} wrestlers don't split evenly over {len(stables)} stables")
+    pairs = unique_pairs(rng, special_tags(tags), n)
+    stable_ids = list(stables)
+    slots = np.repeat(stable_ids, n // len(stables))
+    rng.shuffle(slots)
+    for s in stables.values():
+        s["members"] = []
+    wrestlers, taken = [], set()
+    for i in range(n):
+        hz, wz = sample_size(rng)
+        w = {
+            "id": None, "shikona": None, "stable": str(slots[i]),
+            "height_cm": round(z_to_value(hz, POP.height_cm), 1),
+            "weight_kg": round(z_to_value(wz, POP.weight_kg), 1),
+            "height_z": round(hz, 3), "weight_z": round(wz, 3),
+            "skin_rgb": skin_tone(rng.random()),
+            "tags": {"height": scalar_tag(tags, "height", hz), "weight": scalar_tag(tags, "weight", wz),
+                     "special": sorted(pairs[i])},
+            "eyes": None, "mouth": None,  # face art, assigned by hand
+            "policy": None,
+            "rank": None,
+            "history": [],
+        }
+        name = make_moniker(rng, w, tags, stables[w["stable"]], taken)
+        taken.add(name)
+        w["shikona"], w["id"] = name, slug(name)
+        stables[w["stable"]]["members"].append(w["id"])
+        wrestlers.append(w)
+    return wrestlers, stables

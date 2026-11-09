@@ -1,0 +1,122 @@
+"""Run sumo bouts between two given athletes, each driven by its own frozen policy.
+
+Bouts use the `sumo` stage (both start in shikiri; a non-sole floor touch or
+stepping out loses). A bout that reaches the time limit, or where both go down
+in the same step, is a draw.
+
+`BoutPool` runs many bouts in parallel worker processes. Each worker keeps one
+env (rebuilt per matchup) and caches loaded policies by path.
+"""
+from __future__ import annotations
+
+import multiprocessing as mp
+import os
+from dataclasses import dataclass, field
+
+from .athlete import Athlete
+from .kimarite import classify
+
+
+@dataclass
+class BoutSpec:
+    east: Athlete
+    west: Athlete
+    east_policy: str            # path to a .zip (with its _vecnormalize.pkl)
+    west_policy: str
+    seed: int = 0
+    replay: str | None = None   # write a Godot replay here
+    meta: dict = field(default_factory=dict)   # passed back untouched
+
+
+@dataclass
+class BoutResult:
+    winner: int | None          # 0 east, 1 west, None draw
+    seconds: float
+    how: str                    # "fell", "out", "both", "time"
+    meta: dict
+    kimarite: str | None = None  # the winning technique (see kimarite.py), None for a draw
+    finish: dict = field(default_factory=dict)   # the features it was named from
+
+
+def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
+    """`env` must be a two-wrestler SumoEnv on the sumo stage."""
+    env.set_athletes([spec.east, spec.west])
+    env.record = spec.replay is not None
+    obs, _ = env.reset(seed=spec.seed)
+    env.stage._policy = policies[1]           # the stage drives wrestler B
+    info, term = {}, False
+    while True:
+        obs, _, term, trunc, info = env.step(policies[0](obs))
+        if term or trunc:
+            break
+    if info.get("win"):
+        winner = 0
+    elif info.get("loss"):
+        winner = 1
+    else:
+        winner = None
+    loser = None if winner is None else 1 - winner
+    if not term:
+        how = "time"
+    elif winner is None:
+        how = "both"
+    else:
+        how = "out" if env.events["out_of_ring"][loser] else "fell"
+    kimarite, finish = classify(env, winner)
+    if spec.replay:
+        from .replay import export_replay
+        os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
+        export_replay(env, env.frames, spec.replay,
+                      {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
+                       "kimarite": kimarite, "finish": finish,
+                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))}})
+    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish)
+
+
+# ---------------------------------------------------------------------- workers
+_env = None
+_policies: dict = {}
+
+
+def _init_worker():
+    import torch
+    torch.set_num_threads(1)
+
+
+def _policy(path):
+    from .opponent import FrozenPolicy
+    if path not in _policies:
+        _policies[path] = FrozenPolicy(path)
+    return _policies[path]
+
+
+def _work(spec: BoutSpec) -> BoutResult:
+    global _env
+    if _env is None:
+        from .env import SumoEnv
+        _env = SumoEnv("sumo")
+    return run_bout(_env, (_policy(spec.east_policy), _policy(spec.west_policy)), spec)
+
+
+class BoutPool:
+    def __init__(self, workers: int = 8):
+        self.pool = mp.get_context("forkserver").Pool(workers, initializer=_init_worker)
+
+    def run(self, specs: list[BoutSpec]):
+        """Yield results in completion order."""
+        yield from self.pool.imap_unordered(_work, specs)
+
+    def run_all(self, specs: list[BoutSpec]) -> list[BoutResult]:
+        """Results in the same order as specs."""
+        return self.pool.map(_work, specs)
+
+    def close(self):
+        self.pool.close()
+        self.pool.join()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+

@@ -1,0 +1,254 @@
+extends RefCounted
+## The viewer's look in one place, shared by the arena, the portraits and the UI.
+##
+## Corporate-Memphis flat colour: warm grays and light pastel hues, big corner
+## radii, bold geometric sans-serif type. 3D shading is soft and illustrated
+## (toon.gdshader and friends): a gentle lit/shade split with light lilac
+## shadows, paper grain, faint hatching and a soft ink outline.
+
+const INK := Color("2e2f45")
+const INK_SOFT := Color("6b6c80")
+const PAPER := Color("fbf8f3")
+const GRAY_1 := Color("f1ede7")
+const GRAY_2 := Color("e2ddd5")
+const GRAY_3 := Color("bdb7ad")
+const CORAL := Color("ff8a6b")
+const PEACH := Color("ffc2ad")
+const BUTTER := Color("ffe08a")
+const MINT := Color("9fe0c4")
+const SKY := Color("a9c9ff")
+const LILAC := Color("cfb8ea")
+const SHADE := Color(0.74, 0.72, 0.86)     # what lit colours multiply toward in shade
+const AMBIENT := Color(0.86, 0.85, 0.95)
+const HORIZON := Color(0.94, 0.91, 0.87)
+const SKY_TOP := Color(0.80, 0.84, 0.95)
+
+const FONT_NAMES := ["Poppins", "Montserrat", "Nunito Sans", "Nunito", "Lato", "Inter", "Liberation Sans", "DejaVu Sans"]
+const TRAIT_HUES := [LILAC, MINT, PEACH, SKY, BUTTER]
+
+# Skin: each wrestler's tone from the roster (a point t along the Monk scale,
+# MONK below mirrors SKIN_GRADIENT in sumo/roster.py) is redrawn at the same t
+# along a Memphis gradient of hues; their mawashi is its complement.
+const MONK := ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
+	"#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
+const MEMPHIS_SKIN := ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
+	"#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]
+const MIN_HUE_GAP := 0.12     # hue turns kept between two wrestlers in a bout
+
+static var _fonts := {}
+static var _materials := {}
+static var _shaders := {}
+static var _theme: Theme
+
+
+## Bold sans-serif by default; the first family in FONT_NAMES that is installed.
+static func font(weight := 800) -> Font:
+	if not _fonts.has(weight):
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray(FONT_NAMES)
+		f.font_weight = weight
+		f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+		_fonts[weight] = f
+	return _fonts[weight]
+
+
+## A flat rounded box. `pad` is the content margin (x, y).
+static func box(bg: Color, radius := 18, pad := Vector2(12, 8)) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.corner_detail = 10
+	s.content_margin_left = pad.x
+	s.content_margin_right = pad.x
+	s.content_margin_top = pad.y
+	s.content_margin_bottom = pad.y
+	s.anti_aliasing = true
+	return s
+
+
+## A flat Memphis drop shadow: solid, offset straight down, no blur.
+static func with_shadow(s: StyleBoxFlat, offset := Vector2(0, 6), alpha := 0.10) -> StyleBoxFlat:
+	s.shadow_color = Color(INK, alpha)
+	s.shadow_offset = offset
+	s.shadow_size = 1
+	return s
+
+
+static func label(text: String, size := 14, color := INK, weight := 800) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", font(weight))
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+## A pastel hue for a colour from the data (stable belts, ...): same hue, light.
+static func pastel(c: Color, lightness := 0.82, saturation := 0.45) -> Color:
+	return Color.from_hsv(c.h, minf(c.s, saturation), lightness)
+
+
+static func theme() -> Theme:
+	if _theme == null:
+		_theme = Theme.new()
+		_theme.default_font = font(600)
+		_theme.default_font_size = 14
+		_theme.set_color("font_color", "Label", INK)
+		# tooltip popups don't inherit the root window's theme, so style them on
+		# the default theme too
+		for t in [_theme, ThemeDB.get_default_theme()]:
+			t.set_stylebox("panel", "TooltipPanel", with_shadow(box(INK, 16, Vector2(14, 12)), Vector2(0, 5), 0.18))
+			t.set_color("font_color", "TooltipLabel", PAPER)
+			t.set_font("font", "TooltipLabel", font(600))
+	return _theme
+
+
+# ---------------------------------------------------------------------- 3D
+
+static func shader(name: String) -> Shader:
+	if not _shaders.has(name):
+		_shaders[name] = load("res://%s.gdshader" % name)
+	return _shaders[name]
+
+
+## Toon material for a body part of colour `c`, with its ink outline.
+static func toon(c: Color, outline_width := 0.007) -> ShaderMaterial:
+	var key := "%s/%.4f" % [c.to_html(), outline_width]
+	if not _materials.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = shader("toon")
+		m.set_shader_parameter("albedo", c)
+		m.set_shader_parameter("shade", SHADE)
+		if outline_width > 0.0:
+			var o := ShaderMaterial.new()
+			o.shader = shader("outline")
+			o.set_shader_parameter("color", c.darkened(0.55).lerp(INK, 0.4))
+			o.set_shader_parameter("width", outline_width)
+			m.next_pass = o
+		_materials[key] = m
+	return _materials[key]
+
+
+## The arena's sky, ambient light and soft sun, for a world or a portrait.
+## `transparent`: clear to alpha (portraits) instead of drawing the sky.
+static func environment(transparent := false) -> Environment:
+	var e := Environment.new()
+	if transparent:
+		e.background_mode = Environment.BG_CLEAR_COLOR
+	else:
+		var sky_mat := ShaderMaterial.new()
+		sky_mat.shader = shader("sky")
+		sky_mat.set_shader_parameter("horizon", HORIZON)
+		sky_mat.set_shader_parameter("top", SKY_TOP)
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		e.background_mode = Environment.BG_SKY
+		e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = AMBIENT
+	e.ambient_light_energy = 0.30
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	return e
+
+
+static func sun(pitch_deg := -50.0, yaw_deg := 35.0) -> DirectionalLight3D:
+	var s := DirectionalLight3D.new()
+	s.rotation = Vector3(deg_to_rad(pitch_deg), deg_to_rad(yaw_deg), 0)
+	s.light_color = Color(1.0, 0.98, 0.95)
+	s.light_energy = 0.85
+	s.shadow_enabled = true
+	s.shadow_opacity = 0.7
+	s.shadow_blur = 2.0
+	s.directional_shadow_max_distance = 18.0
+	return s
+
+
+## A MeshInstance3D for one replay geom (sphere / capsule / box), toon-shaded in
+## its replay colour and placed in its body's frame.
+static func geom_mesh(g: Dictionary) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var size: Array = g["size"]
+	match g["type"]:
+		"sphere":
+			var s := SphereMesh.new()
+			s.radius = size[0]
+			s.height = 2.0 * size[0]
+			mi.mesh = s
+		"capsule":
+			var c := CapsuleMesh.new()
+			c.radius = size[0]
+			c.height = size[1]
+			c.radial_segments = 32
+			c.rings = 12
+			mi.mesh = c
+		"box":
+			var b := BoxMesh.new()
+			b.size = Vector3(size[0], size[1], size[2])
+			mi.mesh = b
+	var rgba: Array = g["rgba"]
+	mi.material_override = toon(Color(rgba[0], rgba[1], rgba[2]))
+	var q: Array = g["quat"]
+	var p: Array = g["pos"]
+	mi.transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
+	return mi
+
+
+# ---------------------------------------------------------------------- skin
+
+## Where along the Monk scale `c` lies, 0 (lightest) .. 1 (darkest).
+static func monk_t(c: Color) -> float:
+	var best := INF
+	var best_t := 0.5
+	for i in MONK.size() - 1:
+		var a := Color(MONK[i])
+		var b := Color(MONK[i + 1])
+		var ab := Vector3(b.r - a.r, b.g - a.g, b.b - a.b)
+		var ac := Vector3(c.r - a.r, c.g - a.g, c.b - a.b)
+		var u := clampf(ac.dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+		var d := (ac - ab * u).length_squared()
+		if d < best:
+			best = d
+			best_t = (i + u) / (MONK.size() - 1)
+	return best_t
+
+
+static func memphis_skin(t: float) -> Color:
+	var x := clampf(t, 0.0, 1.0) * (MEMPHIS_SKIN.size() - 1)
+	var i := mini(int(x), MEMPHIS_SKIN.size() - 2)
+	return Color(MEMPHIS_SKIN[i]).lerp(Color(MEMPHIS_SKIN[i + 1]), x - i)
+
+
+## The mawashi for a skin: the opposite hue, deeper and more saturated.
+static func complement(skin: Color) -> Color:
+	return Color.from_hsv(fposmod(skin.h + 0.5, 1.0), 0.62, 0.66)
+
+
+## Recolour a parsed replay in place: every wrestler's skin geoms get their
+## Memphis tone and the mawashi its complement. Fills data["looks"]:
+## prefix -> {"skin": Color, "belt": Color}, which cards and icons use.
+static func recolor(data: Dictionary) -> void:
+	var looks := {}
+	var order: Array = []
+	for g in data["geoms"]:
+		var gname: String = g["name"]
+		if not gname.ends_with("_head"):
+			continue
+		var prefix := gname.trim_suffix("head")
+		var rgba: Array = g["rgba"]
+		var skin := memphis_skin(monk_t(Color(rgba[0], rgba[1], rgba[2])))
+		# keep opponents apart so it's always clear whose hand / icon is whose
+		for other in order:
+			var o: Color = looks[other]["skin"]
+			var gap := fposmod(skin.h - o.h + 0.5, 1.0) - 0.5
+			if absf(gap) < MIN_HUE_GAP:
+				skin = Color.from_hsv(fposmod(o.h + (MIN_HUE_GAP if gap >= 0.0 else -MIN_HUE_GAP), 1.0), skin.s, skin.v)
+		looks[prefix] = {"skin": skin, "belt": complement(skin)}
+		order.append(prefix)
+	for g in data["geoms"]:
+		var gname: String = g["name"]
+		var prefix := gname.substr(0, gname.find("_") + 1)
+		if looks.has(prefix):
+			var c: Color = looks[prefix]["belt" if gname.ends_with("mawashi") else "skin"]
+			g["rgba"] = [c.r, c.g, c.b, 1.0]
+	data["looks"] = looks

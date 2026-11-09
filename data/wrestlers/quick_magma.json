@@ -1,0 +1,27 @@
+{
+  "id": "quick_magma",
+  "shikona": "Quick Magma",
+  "stable": "volcanics",
+  "height_cm": 184.0,
+  "weight_kg": 135.2,
+  "height_z": -0.004,
+  "weight_z": -1.182,
+  "skin_rgb": [
+    0.953,
+    0.898,
+    0.789
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "explosive",
+      "thick_skull"
+    ]
+  },
+  "eyes": "squint",
+  "mouth": "open",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

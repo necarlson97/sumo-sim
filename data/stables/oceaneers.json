@@ -1,0 +1,34 @@
+{
+  "id": "oceaneers",
+  "name": "Oceaneers",
+  "description": "Sailors and divers raised on the tides.",
+  "belt_rgb": [
+    0.1,
+    0.3,
+    0.55
+  ],
+  "epithets": [
+    "Deep",
+    "Salty",
+    "Rolling",
+    "Drowned"
+  ],
+  "nouns": [
+    "Otter",
+    "Ocean",
+    "Tide",
+    "Wave",
+    "Whale",
+    "Reef",
+    "Current",
+    "Squid"
+  ],
+  "members": [
+    "salty_ocean",
+    "thunder_thighed_squid",
+    "hard_whale",
+    "deep_wave",
+    "breathing_tide",
+    "bursting_current"
+  ]
+}

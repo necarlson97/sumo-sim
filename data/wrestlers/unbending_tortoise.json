@@ -1,0 +1,27 @@
+{
+  "id": "unbending_tortoise",
+  "shikona": "Unbending Tortoise",
+  "stable": "ancient_lizards",
+  "height_cm": 179.1,
+  "weight_kg": 156.5,
+  "height_z": -0.915,
+  "weight_z": -0.166,
+  "skin_rgb": [
+    0.795,
+    0.686,
+    0.532
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_medium",
+    "special": [
+      "barrel_core",
+      "deep_lungs"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "flat",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

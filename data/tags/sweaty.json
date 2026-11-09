@@ -1,0 +1,25 @@
+{
+  "id": "sweaty",
+  "name": "Sweaty",
+  "kind": "special",
+  "description": "Slick skin: every hold an opponent takes on this wrestler is weaker.",
+  "effect": "grip_resist",
+  "bonus": 0.25,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Slick",
+    "Dripping",
+    "Glistening"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

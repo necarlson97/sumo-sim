@@ -1,0 +1,27 @@
+{
+  "id": "primeval_basilisk",
+  "shikona": "Primeval Basilisk",
+  "stable": "ancient_lizards",
+  "height_cm": 183.7,
+  "weight_kg": 140.4,
+  "height_z": -0.059,
+  "weight_z": -0.933,
+  "skin_rgb": [
+    0.965,
+    0.915,
+    0.826
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_light",
+    "special": [
+      "calloused_hands",
+      "iron_grip"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "tongue",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

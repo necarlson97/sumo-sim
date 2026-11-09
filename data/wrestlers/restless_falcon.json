@@ -1,0 +1,27 @@
+{
+  "id": "restless_falcon",
+  "shikona": "Restless Falcon",
+  "stable": "wind_walkers",
+  "height_cm": 186.6,
+  "weight_kg": 157.3,
+  "height_z": 0.392,
+  "weight_z": -0.131,
+  "skin_rgb": [
+    0.466,
+    0.326,
+    0.244
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_medium",
+    "special": [
+      "deep_lungs",
+      "explosive"
+    ]
+  },
+  "eyes": "wide",
+  "mouth": "gritted",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

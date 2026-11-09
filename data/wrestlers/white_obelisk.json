@@ -1,0 +1,27 @@
+{
+  "id": "white_obelisk",
+  "shikona": "White Obelisk",
+  "stable": "angular_solids",
+  "height_cm": 179.4,
+  "weight_kg": 154.8,
+  "height_z": -0.854,
+  "weight_z": -0.25,
+  "skin_rgb": [
+    0.423,
+    0.292,
+    0.225
+  ],
+  "tags": {
+    "height": "height_short",
+    "weight": "weight_medium",
+    "special": [
+      "buff_legs",
+      "intimidating_glare"
+    ]
+  },
+  "eyes": "glare",
+  "mouth": "grin",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

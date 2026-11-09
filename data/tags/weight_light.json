@@ -1,0 +1,28 @@
+{
+  "id": "weight_light",
+  "name": "Light",
+  "kind": "weight",
+  "description": "Weight bucket 2 of 5 (z -1.5 .. -0.5). The bonus scales the size of the body-stamina pool.",
+  "z_range": [
+    -1.5,
+    -0.5
+  ],
+  "effect": "stamina_capacity",
+  "bonus": 0.0,
+  "bonus_range": [
+    -0.5,
+    1.0
+  ],
+  "epithets": [
+    "Quick",
+    "Nimble"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

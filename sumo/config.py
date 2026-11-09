@@ -23,6 +23,9 @@ class BodyConfig:
     mass: float = 130.0           # kg; total body mass
     strength_scale: float = 1.5   # multiplier on reference (75 kg) torques
     girth: float = 1.25           # multiplier on trunk/limb radii (sumo build)
+    build: float | None = None    # 0 = leanest .. 1 = most massive rikishi: per-segment radii
+                                  # interpolated between BUILD_LEAN and BUILD_MASSIVE (body.py)
+                                  # instead of the uniform `girth`
 
 
 @dataclass(frozen=True)
@@ -64,10 +67,10 @@ ARM = [
     JointSpec("elbow",         (0, -1, 0), ( 0.00, 2.60),  75,  55, 1.6, 1.4, 2.0, 20.0, nominal=0.3),
 ]
 LEG = [
-    JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 150, 250, 0.6, 0.9, 1.6, 12.0, nominal=0.15),
+    JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 150, 250, 0.6, 1.4, 1.8, 12.0, nominal=0.15),
     JointSpec("hip_abd",    (1, 0, 0),  (-0.50, 1.00), 140, 150, 0.0, 0.3, 1.0, 12.0, mirror=True),
     JointSpec("hip_rot",    (0, 0, -1), (-0.70, 0.70),  60,  60, 0.0, 0.0, 1.2, 12.0, mirror=True),
-    JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 130, 260, 0.8, 1.1, 1.3, 14.0, nominal=0.3),
+    JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 130, 260, 0.8, 1.2, 1.6, 14.0, nominal=0.3),
     JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.50),  45, 170, 0.0, 0.1, 0.9, 10.0, nominal=0.15),
     JointSpec("ankle_inv",  (1, 0, 0),  (-0.40, 0.40),  40,  40, 0.0, 0.0, 0.8, 10.0, mirror=True),
 ]
@@ -149,3 +152,27 @@ class SimConfig:
     # reward: penalty on head acceleration (m/s^2), encourages a steady head
     head_jitter_weight: float = 0.1
     head_jitter_scale: float = 5.0
+
+
+@dataclass(frozen=True)
+class PopulationConfig:
+    """Body sizes of modern-era (1990-) makuuchi rikishi, as (min, median, max).
+
+    Approximate public figures: shortest Enho (168 cm), tallest Akebono (204 cm),
+    lightest Mainoumi (~97 kg), heaviest Konishiki (~285 kg); medians from recent
+    banzuke (~184 cm, ~160 kg). Wrestlers are drawn from a bell curve truncated at
+    +/- z_max standard deviations, with z_max mapped onto min / max. Below the
+    median the curve is squeezed toward min and above it stretched toward max,
+    so the distribution is lopsided the way the real one is.
+    """
+    height_cm: tuple[float, float, float] = (168.0, 184.0, 204.0)
+    weight_kg: tuple[float, float, float] = (97.0, 160.0, 285.0)
+    correlation: float = 0.5      # tall rikishi tend to be heavy
+    z_max: float = 3.0
+
+
+# How a body's strength and girth follow its size, relative to the BodyConfig
+# defaults (1.80 m, 130 kg, strength 1.5, girth 1.25). Holding up a body takes
+# torque ~ mass * height; an exponent below 1 makes giants a little weaker for
+# their size and small men a little stronger for theirs.
+STRENGTH_SIZE_EXP = 0.85

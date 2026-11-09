@@ -1,5 +1,15 @@
 .venv/
 __pycache__/
-runs/
+# Training runs: keep only what's needed to resume or use a policy on another
+# machine (best/latest weights + their normalisation stats, ladder progress).
+# Periodic checkpoints, tensorboard logs, self-play pools and logs stay local.
+runs/**
+!runs/*/
+!runs/*/best.zip
+!runs/*/best_vecnormalize.pkl
+!runs/*/latest.zip
+!runs/*/latest_vecnormalize.pkl
+!runs/*/PASSED
+!runs/ladder.log
 replays/
 godot_viewer/.godot/

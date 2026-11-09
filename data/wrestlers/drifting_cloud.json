@@ -1,0 +1,27 @@
+{
+  "id": "drifting_cloud",
+  "shikona": "Drifting Cloud",
+  "stable": "wind_walkers",
+  "height_cm": 182.1,
+  "weight_kg": 202.8,
+  "height_z": -0.355,
+  "weight_z": 1.027,
+  "skin_rgb": [
+    0.891,
+    0.814,
+    0.679
+  ],
+  "tags": {
+    "height": "height_medium",
+    "weight": "weight_heavy",
+    "special": [
+      "deep_lungs",
+      "sweaty"
+    ]
+  },
+  "eyes": "half_lidded",
+  "mouth": "open",
+  "policy": null,
+  "rank": null,
+  "history": []
+}

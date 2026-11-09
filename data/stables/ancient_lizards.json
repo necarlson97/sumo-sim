@@ -1,0 +1,34 @@
+{
+  "id": "ancient_lizards",
+  "name": "Ancient Lizards",
+  "description": "Patient, cold-blooded and older than they look.",
+  "belt_rgb": [
+    0.25,
+    0.4,
+    0.15
+  ],
+  "epithets": [
+    "Scaled",
+    "Basking",
+    "Primeval",
+    "Cold"
+  ],
+  "nouns": [
+    "Iguana",
+    "Gecko",
+    "Monitor",
+    "Crocodile",
+    "Tortoise",
+    "Dragon",
+    "Basilisk",
+    "Newt"
+  ],
+  "members": [
+    "scaled_crocodile",
+    "bulging_iguana",
+    "primeval_basilisk",
+    "dead_newt",
+    "unbending_tortoise",
+    "basking_dragon"
+  ]
+}
