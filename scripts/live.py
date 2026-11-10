@@ -100,11 +100,13 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
+    from sumo.train_info import summarize
     import ladder
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     loaded = (None, None)          # (zip path, mtime)
     policy = env = None
+    training = {}
     env_key = None
     episode = 0
     while True:
@@ -123,6 +125,11 @@ def main():
                 time.sleep(5)
                 continue
             loaded = (zp, mtime)
+            try:
+                training = summarize(zp, parse_run(run)[1])
+            except Exception as e:          # the card is a nicety; never stop the replays for it
+                print(f"no training summary ({e.__class__.__name__}: {e})", flush=True)
+                training = {}
             print(f"{time.strftime('%H:%M:%S')}  loaded {os.path.relpath(zp, ROOT)} "
                   f"(saved {time.strftime('%H:%M:%S', time.localtime(mtime))})", flush=True)
 
@@ -143,8 +150,10 @@ def main():
 
         obs, _ = env.reset(seed=int(time.time()) % 100_000)
         ret = 0.0
+        values = [policy.value(obs)]
         while True:
             obs, r, term, trunc, info = env.step(policy(obs))
+            values.append(policy.value(obs))
             ret += r
             if term or trunc:
                 break
@@ -152,9 +161,9 @@ def main():
         meta = {"stage": stage, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
                 "policy_saved": time.strftime("%H:%M:%S", time.localtime(mtime)),
                 "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
-                "return": round(ret, 1)}
+                "return": round(ret, 1), "training": training}
         tmp = args.out + ".tmp"
-        export_replay(env, env.frames, tmp, meta)
+        export_replay(env, env.frames, tmp, meta, values=values)
         os.replace(tmp, args.out)               # atomic: the viewer never sees half a file
         print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {env.t:.1f}s {meta['result']}, "
               f"return {ret:.0f}", flush=True)

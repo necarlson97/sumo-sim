@@ -6,6 +6,8 @@ import pickle
 
 import numpy as np
 
+from .env import CLOCK_OBS, PRE_CLOCK_OBS_DIM
+
 
 class FrozenPolicy:
     """Loads `<name>.zip` (SB3 PPO) and, if present, `<name>_vecnormalize.pkl`."""
@@ -16,16 +18,34 @@ class FrozenPolicy:
         torch.set_num_threads(1)
         self.path = path
         self.model = PPO.load(path, device="cpu")
+        # saved before the gait clock was added: feed it the observation without it
+        self.drop_clock = self.model.observation_space.shape[0] == PRE_CLOCK_OBS_DIM
         stats = path[:-4] + "_vecnormalize.pkl" if path.endswith(".zip") else path + "_vecnormalize.pkl"
         self.obs_rms, self.clip, self.eps = None, 10.0, 1e-8
+        self.ret_scale = 1.0     # training divides rewards by this (VecNormalize norm_reward)
         if os.path.exists(stats):
             with open(stats, "rb") as f:
                 vn = pickle.load(f)
             self.obs_rms, self.clip, self.eps = vn.obs_rms, vn.clip_obs, vn.epsilon
+            if getattr(vn, "norm_reward", False):
+                self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
 
-    def __call__(self, obs: np.ndarray) -> np.ndarray:
+    def _norm(self, obs: np.ndarray) -> np.ndarray:
+        if self.drop_clock:
+            obs = np.delete(obs, CLOCK_OBS, axis=-1)
         if self.obs_rms is not None:
             obs = np.clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
                           -self.clip, self.clip)
-        action, _ = self.model.predict(obs.astype(np.float32), deterministic=True)
+        return obs.astype(np.float32)
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        action, _ = self.model.predict(self._norm(obs), deterministic=True)
         return action
+
+    def value(self, obs: np.ndarray) -> float:
+        """The critic's estimate V(obs) of the discounted return from here, in raw
+        reward units (comparable with the stage's rewards)."""
+        import torch
+        with torch.no_grad():
+            t = torch.as_tensor(self._norm(obs)[None])
+            return float(self.model.policy.predict_values(t)[0, 0]) * self.ret_scale

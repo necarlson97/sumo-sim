@@ -23,7 +23,21 @@ const TICK := 0.05
 const VIEW_YAW := 28.0      # degrees the camera stands off to one side
 const VIEW_PITCH := 6.0     # ... and above the chest, looking slightly down
 const SWAY := 2.0           # degrees of idle sway
+# The main camera's turns knock the upper body (abdomen and everything above it)
+# off its pose at the waist, and a spring pulls it back; the legs stay put.
+const NUDGE_GAIN := 0.35    # fraction of each main-camera turn passed on to the upper body
+const NUDGE_SIGN := 1.0     # +1: the figure turns as if the camera had orbited it; -1: it's dragged along with the camera
+const NUDGE_MAX := 0.35     # rad; soft limit on the stretch, approached but never reached (see nudge)
+const NUDGE_CUT := 0.5     # rad; a bigger turn in one frame is a camera cut, not a wiggle: ignore it
+const SPRING_HZ :=1.4      # natural frequency of the waist spring
+const SPRING_DAMP := 0.3    # damping ratio; under 1 overshoots a little before settling
 
+## Once framed: `offset` is where the requested area's top-left now sits in the
+## (possibly grown) texture, in display pixels (render pixels / res_scale).
+signal framed(offset: Vector2)
+
+var grow := true            # make room for the camera nudge (see _frame); set before setup
+var res_scale := 1.0        # render this many pixels per display pixel, for a crisper texture; set before setup
 var pose_name := ""
 var parts := {}             # part name -> Node3D
 var face
@@ -31,13 +45,15 @@ var breath
 var cam: Camera3D
 var t := 0.0
 var _phase := 0.0
+var _spring := Vector3.ZERO      # upper body's offset from its pose, as a world rotation vector (axis * angle)
+var _spring_vel := Vector3.ZERO
 
 
 ## `data`: the parsed replay; `prefix`: "a_" / "b_"; `info`: that wrestler's
 ## replay "faces" entry ({} if none). `faces_left`: turn toward screen left.
 func setup(data: Dictionary, prefix: String, info: Dictionary, pose: String, faces_left: bool, px: Vector2i) -> void:
 	pose_name = pose
-	size = px
+	size = Vector2i((Vector2(px) * res_scale).round())
 	transparent_bg = true
 	own_world_3d = true
 	msaa_3d = Viewport.MSAA_4X
@@ -54,6 +70,9 @@ func setup(data: Dictionary, prefix: String, info: Dictionary, pose: String, fac
 	var root := Node3D.new()
 	add_child(root)
 	_build_body(data, prefix, info, root)
+	# keep the screen-space hatching (see look.gdshaderinc) the same size on screen
+	for mi in _meshes(root):
+		mi.set_instance_shader_parameter("hatch_px", res_scale)
 	_phase = (absi(hash(prefix + str(info.get("name", "")))) % 100) / 100.0 * TAU
 
 	cam = Camera3D.new()
@@ -123,6 +142,9 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 
 ## Orthographic camera fitted to the posed body: from just above the head down
 ## to mid-thigh (the card covers the rest), wide enough for outflung arms.
+## With `grow`, the viewport then grows (at the same scale) by however much the
+## upper body can swing past that when the camera nudge tilts it, and `framed`
+## reports where the original area now sits inside it.
 func _frame(yaw: float) -> void:
 	var dir := (Vector3(cos(yaw), 0, -sin(yaw)) + Vector3(0, tan(deg_to_rad(VIEW_PITCH)), 0)).normalized()
 	var look := Transform3D.IDENTITY.looking_at(-dir, Vector3.UP)
@@ -131,32 +153,62 @@ func _frame(yaw: float) -> void:
 	var head: Node3D = parts.get("head")
 	var pelvis: Node3D = parts.get("pelvis")
 	var lo_y := pelvis.global_position.y - 0.42
-	var x0 := INF
-	var x1 := -INF
-	var y0 := INF
-	var y1 := -INF
+	# the upper body can be knocked up to NUDGE_MAX about the waist in any
+	# direction (see nudge), so fit it at every such tilt too
+	var abdomen: Node3D = parts.get("abdomen")
+	var waist := abdomen.global_position if abdomen else Vector3.ZERO
+	var tilts: Array = [Basis.IDENTITY]
+	for i in range(-1, 2):
+		for j in range(-1, 2):
+			for k in range(-1, 2):
+				if i != 0 or j != 0 or k != 0:
+					tilts.append(Basis(Vector3(i, j, k).normalized(), NUDGE_MAX))
+	# view-plane bounds [x0, x1, y0, y1]: at rest, and swept through every tilt
+	var b := [INF, -INF, INF, -INF]
+	var s := [INF, -INF, INF, -INF]
 	for mi in _meshes(parts["pelvis"]):
 		var aabb: AABB = mi.global_transform * mi.get_aabb()
+		var upper: bool = grow and abdomen != null and abdomen.is_ancestor_of(mi)
 		for k in 8:
-			var c := aabb.get_endpoint(k)
-			if c.y < lo_y:
-				c.y = lo_y
-			x0 = minf(x0, c.dot(right))
-			x1 = maxf(x1, c.dot(right))
-			y0 = minf(y0, c.dot(up))
-			y1 = maxf(y1, c.dot(up))
+			for tilt in (tilts if upper else [Basis.IDENTITY]):
+				var c: Vector3 = waist + (tilt as Basis) * (aabb.get_endpoint(k) - waist)
+				if c.y < lo_y:
+					c.y = lo_y
+				var p := Vector2(c.dot(right), c.dot(up))
+				for r in ([b, s] if tilt == Basis.IDENTITY else [s]):
+					r[0] = minf(r[0], p.x)
+					r[1] = maxf(r[1], p.x)
+					r[2] = minf(r[2], p.y)
+					r[3] = maxf(r[3], p.y)
 	var aspect := float(size.x) / size.y
 	var margin := 0.06
-	var h := maxf(y1 - y0, (x1 - x0) / aspect) + 2.0 * margin
+	var h := maxf(b[3] - b[2], (b[1] - b[0]) / aspect) + 2.0 * margin
 	# keep the head near the top; any extra height goes below, behind the card
-	var cy := y1 + margin - h * 0.5
-	var cx := (x0 + x1) * 0.5
+	var cy: float = b[3] + margin - h * 0.5
+	var cx: float = (b[0] + b[1]) * 0.5
+	# grow each side by whole pixels to take in the swept bounds, same scale
+	var ppm := size.y / h
+	var half := Vector2(h * aspect, h) * 0.5
+	var el := maxi(0, ceili((cx - half.x - (s[0] - margin)) * ppm))
+	var er := maxi(0, ceili((s[1] + margin - (cx + half.x)) * ppm))
+	var eb := maxi(0, ceili((cy - half.y - (s[2] - margin)) * ppm))
+	var et := maxi(0, ceili((s[3] + margin - (cy + half.y)) * ppm))
+	cx += (er - el) * 0.5 / ppm
+	cy += (et - eb) * 0.5 / ppm
+	size += Vector2i(el + er, et + eb)
+	h = size.y / ppm
 	var center := right * cx + up * cy
 	center += dir * (dir.dot(head.global_position - center))
 	cam.size = h
 	cam.transform = Transform3D(look.basis, center + dir * 6.0)
 	cam.near = 0.5
 	cam.far = 12.0
+	framed.emit(Vector2(el, et) / res_scale)
+
+
+## Size of the texture on screen, in display pixels.
+func display_size() -> Vector2:
+	return Vector2(size) / res_scale
 
 
 func _meshes(n: Node) -> Array:
@@ -175,7 +227,65 @@ func _process(delta: float) -> void:
 		face.update(t)
 	if breath:
 		breath.update(t)
+	_step_spring(delta)
 	var pelvis: Node3D = parts.get("pelvis")
 	if pelvis:
 		var sway := deg_to_rad(SWAY) * sin(TAU * t / 7.0 + _phase)
-		pelvis.basis = Basis(Vector3(0, 1, 0), sway * 0.6) * Basis(Vector3(1, 0, 0), sway * 0.4)
+		var rest := Basis(Vector3(0, 1, 0), sway * 0.6) * Basis(Vector3(1, 0, 0), sway * 0.4)
+		pelvis.basis = rest
+	var abdomen: Node3D = parts.get("abdomen")
+	if abdomen and pelvis:
+		var pose := Poses.basis(pose_name, "abdomen")
+		var ang := _spring.length()
+		if ang > 1e-5:
+			# turn about the waist joint by the world-space spring, written in the pelvis's frame
+			var turn := pelvis.basis.inverse() * Basis(_spring / ang, ang) * pelvis.basis
+			abdomen.basis = turn * pose
+		else:
+			abdomen.basis = pose
+
+
+## The main camera turned by `turn`, expressed in that camera's own axes (x
+## right, y up, z back). Knock the upper body by part of it, mapped onto this
+## portrait's camera so it reads the same way on screen.
+func nudge(turn: Quaternion) -> void:
+	if cam == null or not cam.is_inside_tree():
+		return
+	# q and -q are the same rotation; take the short way round, else a sign flip
+	# between frames reads as a near-full turn
+	if turn.w < 0.0:
+		turn = -turn
+	var ang := turn.get_angle()
+	if ang < 1e-6 or ang > NUDGE_CUT:
+		return
+	var axis := turn.get_axis().normalized()
+	# a camera turn R looks like the world turning by R⁻¹ about the target
+	var world_axis := cam.global_basis * axis
+	var knock := world_axis * (-ang * NUDGE_GAIN * NUDGE_SIGN)
+	# Soft limit: add the knock in "unsaturated" coordinates, u = MAX·atanh(|s|/MAX),
+	# and map back with tanh. Small knocks pass through as they are; the closer
+	# the body already is to NUDGE_MAX, the less each knock moves it, so it eases
+	# toward the limit without reaching it.
+	var r := minf(_spring.length() / NUDGE_MAX, 0.999)
+	var u := _spring.normalized() * NUDGE_MAX * 0.5 * log((1.0 + r) / (1.0 - r)) + knock
+	var ul := u.length()
+	_spring = u / ul * NUDGE_MAX * tanh(ul / NUDGE_MAX) if ul > 1e-9 else Vector3.ZERO
+
+
+## Damped spring back to the pose, in small fixed substeps so it stays stable
+## at any frame rate.
+func _step_spring(delta: float) -> void:
+	if _spring == Vector3.ZERO and _spring_vel == Vector3.ZERO:
+		return
+	var w := TAU * SPRING_HZ
+	var k := w * w
+	var c := 2.0 * SPRING_DAMP * w
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var h := minf(left, 1.0 / 240.0)
+		_spring_vel += (-k * _spring - c * _spring_vel) * h
+		_spring += _spring_vel * h
+		left -= h
+	if _spring.length() < 1e-4 and _spring_vel.length() < 1e-3:
+		_spring = Vector3.ZERO
+		_spring_vel = Vector3.ZERO

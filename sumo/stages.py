@@ -9,6 +9,7 @@ Stages, in curriculum order:
   walk_forward     walk forward, chest facing forward
   walk_backward    walk backward, chest facing forward
   strafe           side-step left / right, chest facing forward
+  walk_perturbed   walk forward / backward / sideways while being shoved
   goto_facing      walk to a point, keep chest pointed in a given direction
   goto_gaze        walk to a point, keep head pointed at a 3-D spot
   box_push_over    topple a heavy standing box onto its back (away from you)
@@ -36,6 +37,7 @@ C_FACE = slice(5, 8)      # cos, sin of desired yaw relative to current, valid
 C_GAZE = slice(8, 12)     # gaze point x, y, z, valid
 C_BOX = slice(12, 15)     # one-hot: push over / pull over / push out
 C_FIGHT = 15
+C_CLOCK = slice(16, 18)   # gait clock: sin, cos of the stride phase (0, 0 = no clock)
 
 # Deep crouch, wide knees, trunk forward, fists on the clay (found by a small
 # grid search so the fists are the only thing besides the soles touching down).
@@ -79,8 +81,13 @@ class Stage:
     fall_penalty = 10.0
     ring_out_loses = False
 
+    head_scale = 1.0          # multiplies the head-steadiness cost (curricula ramp it in)
+
     def __init__(self, **kw):
         self.kw = kw
+
+    def set_progress(self, steps: int):
+        """Training steps done so far on this ladder rung (hook for curricula)."""
 
     # --- setup ---------------------------------------------------------
     def reset(self, env, rng):
@@ -122,13 +129,23 @@ class Stage:
 
     # --- reward --------------------------------------------------------
     def evaluate(self, env):
-        """Return (reward, terminated, info)."""
+        """Return (reward, terminated, info). `self.terms` is left holding the
+        reward split into named parts (for replays): "task" plus any parts the
+        stage's task_reward names itself, and the posture costs."""
+        self.terms = {}
         fell = env.fell(0, self.allowed_floor(env))
         out = self.ring_out_loses and env.events["out_of_ring"][0]
         if fell or out:
+            self.terms = {"fall": -self.fall_penalty}
             return -self.fall_penalty, True, {"fell": fell, "out": out}
         r, done, info = self.task_reward(env)
+        self._task_term(r)
         return r + self.posture_terms(env), done, info
+
+    def _task_term(self, r: float):
+        """Book what task_reward returned as "task", minus the parts it already named."""
+        named = sum(self.terms.values())
+        self.terms = {"task": float(r) - named, **self.terms}
 
     def allowed_floor(self, env):
         return None
@@ -149,11 +166,16 @@ class Stage:
         head = min((env.head_acc[0] / cfg.head_jitter_scale) ** 2, 4.0)
         excess = np.maximum(np.abs(env.raw_action) - 1.0, 0.0)
         bound = ACTION_BOUND_WEIGHT * float(np.sum(excess ** 2))
-        return -0.2 * effort - 0.05 * jerk - cfg.head_jitter_weight * head - bound
+        t = self.terms
+        t["effort"], t["jerk"], t["bound"] = -0.2 * effort, -0.05 * jerk, -bound
+        t["head"] = -self.head_scale * cfg.head_jitter_weight * head
+        return t["effort"] + t["jerk"] + t["head"] + t["bound"]
 
 
-def balance_reward(env, w=None, height_frac=0.95) -> tuple[float, dict]:
-    """Upright, tall, centred over the feet, not drifting. ~[0, 1]."""
+def balance_reward(env, w=None, height_frac=0.95, moving=False) -> tuple[float, dict]:
+    """Upright, tall, centred over the feet, not drifting. ~[0, 1]. With
+    `moving` (the walk stages) only upright and tall count: being centred over
+    the feet and not drifting are exactly what a walking step gives up."""
     d = env.data
     w = w or env.me
     chest_up = d.xmat[w.b["chest"]].reshape(3, 3)[2, 2]
@@ -166,8 +188,11 @@ def balance_reward(env, w=None, height_frac=0.95) -> tuple[float, dict]:
     mid = 0.5 * (fl + fr)
     com_off = np.linalg.norm((com - mid)[:2])
     com_vel = np.linalg.norm(d.subtree_linvel[w.b["pelvis"]][:2])
-    r = (0.25 * max(chest_up, 0) + 0.15 * max(pelvis_up, 0) + 0.25 * height
-         + 0.2 * np.exp(-(com_off / 0.08) ** 2) + 0.15 * np.exp(-(com_vel / 0.3) ** 2))
+    r = 0.25 * max(chest_up, 0) + 0.15 * max(pelvis_up, 0) + 0.25 * height
+    if moving:
+        r /= 0.65
+    else:
+        r += 0.2 * np.exp(-(com_off / 0.08) ** 2) + 0.15 * np.exp(-(com_vel / 0.3) ** 2)
     return float(r), {"height": float(height), "com_off": float(com_off)}
 
 
@@ -229,17 +254,17 @@ class ShikiriRise(Stage):
         leap = self.rise_speed_weight * max(0.0, vz - self.rise_speed_ok)
         airborne = self.airborne_penalty if w.foot_contact.sum() == 0 else 0.0
         info["hands_released"] = float(self.hands_released)
+        self.terms["leap"], self.terms["airborne"] = -leap, -airborne
         return 0.5 + r - leap - airborne, False, info
 
 
-class StandPerturbed(Stage):
-    name = "stand_perturbed"
-    max_time = 30.0
+class Pushes:
+    """Random outside pushes on random bodies: short shoves and sustained
+    leans, one at a time. `push_scale` scales both force ranges (forces are
+    also scaled by the body's mass)."""
+    push_scale = 1.0
 
-    def reset(self, env, rng):
-        env.me.set_pose(env.data, LOW_POSE, xy=rng.uniform(-0.5, 0.5, 2),
-                        yaw=rng.uniform(-np.pi, np.pi), pitch=0.3, noise=0.05, rng=rng)
-        self.cmd_world = {}
+    def reset_pushes(self, rng):
         self.rng = rng
         self.push = None          # (body, force, remaining)
         self.next_push = rng.uniform(1.5, 3.0)
@@ -263,7 +288,7 @@ class StandPerturbed(Stage):
             body = int(rng.choice(w.body_ids))
             ang = rng.uniform(-np.pi, np.pi)
             direction = np.array([np.cos(ang), np.sin(ang), rng.uniform(-0.3, 0.3)])
-            ms = w.mass_scale
+            ms = w.mass_scale * self.push_scale
             if rng.random() < 0.5:   # short shove
                 force, dur = rng.uniform(150, 450) * ms, rng.uniform(0.1, 0.25)
             else:                    # sustained lean
@@ -271,27 +296,199 @@ class StandPerturbed(Stage):
             self.push = (body, direction * force, dur)
             self.next_push = rng.uniform(1.0, 3.0)
 
+
+class StandPerturbed(Pushes, Stage):
+    name = "stand_perturbed"
+    max_time = 30.0
+
+    def reset(self, env, rng):
+        env.me.set_pose(env.data, LOW_POSE, xy=rng.uniform(-0.5, 0.5, 2),
+                        yaw=rng.uniform(-np.pi, np.pi), pitch=0.3, noise=0.05, rng=rng)
+        self.cmd_world = {}
+        self.reset_pushes(rng)
+
     def task_reward(self, env):
         r, info = balance_reward(env)
         return 0.5 + r, False, info
 
 
 class Locomotion(Stage):
-    """Track a planar velocity command (heading frame) while chest faces a fixed yaw."""
+    """Track a planar velocity command (heading frame) while chest faces a fixed yaw.
+
+    Reward: a small alive bonus, velocity tracking (0 standing still, so standing
+    pays little), posture/facing terms scaled up by how well it's tracking, and a
+    touchdown bonus for each swing of one foot while the other stands (legged_gym's
+    "feet air time"), which pays for stepping before tracking does.
+
+    Tracking is half the body's velocity, half the feet's: the midpoint between
+    the feet, smoothed over `feet_tau`, has to move at the commanded velocity too.
+    Leaning or falling moves the body but not the feet, so it only earns half; and
+    the touchdown bonus only pays for a swing that carried the foot `step_min`
+    along the command (no kicking a leg back to push the body forward).
+
+    Gait clock: the command carries sin/cos of a stride phase (period drawn per
+    episode from `gait_period`). The left foot should swing while sin > 0, the
+    right while sin < 0, with double support around the crossings. Each step pays
+    `contact_weight` for feet matching that pattern (on the clay in stance, off it
+    in swing; standing on both feet averages 0) and `swing_weight` for a swinging
+    foot moving along the command (Siekmann et al.'s periodic reward composition,
+    roughly). The head-steadiness cost is ramped in over the rung (`head_ramp`
+    training steps), since early stepping is anything but smooth.
+
+    Starts (`start_mix`): standing still; "stagger" -- already moving with the
+    feet split front and back, the clock starting the rear foot's swing; and
+    "swing" -- mid-step, moving, standing on one foot with the other raised and
+    ahead (left or right at random), the clock at mid-swing for it and the swing
+    already counting for the touchdown bonus, so landing it pays straight away
+    (reference-state initialisation). Forward and backward walks only: strafing
+    falls back to a moving start with the neutral stance."""
     name = "walk_forward"
     max_time = 20.0
     speed = (0.2, 0.8)
     direction = (1.0, 0.0)       # in the initial heading frame
     random_sign = False
 
+    start_mix = (0.4, 0.2, 0.4)      # probabilities: standing, stagger, swing
+    moving_start_frac = (0.3, 0.8)   # of the commanded speed (stagger starts)
+    swing_start_frac = (0.5, 1.0)    # of the commanded speed (swing starts)
+    stagger = 0.25                   # rad of hip flexion split between the legs on a stagger start
+    # swing start, per unit of a random amplitude in swing_amp: swing hip / knee flexion
+    # (forward walk: foot ~0.36 m ahead and ~0.1 m up at 1), stance hip extension (ankle
+    # flexed back by the same so its sole sits flat)
+    swing_hip, swing_knee, stance_hip = 0.6, 0.6, 0.15
+    swing_hip_back = -0.15           # swing hip for a backward walk (the foot goes behind)
+    swing_amp = (0.6, 1.0)
+    swing_air = 0.3                  # s the raised foot counts as already airborne (landing it pays ~2)
+    alive_bonus = 0.1
+    track_weight = 0.8
+    air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
+    air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
+    gait_period = (0.8, 1.0)         # s per stride (two steps)
+    clock_band = 0.3                 # |sin(phase)| below this blends stance <-> swing (double support)
+    contact_weight = 0.3
+    swing_weight = 0.2
+    head_ramp = (2e6, 15e6)          # rung steps: no head cost before the first, full after the second
+    step_min = 0.05                  # m a swing must carry the foot along the command to be paid
+    feet_tau = 0.4                   # s, smoothing of the feet-midpoint velocity
+
     def reset(self, env, rng):
         yaw = rng.uniform(-np.pi, np.pi)
-        env.me.set_pose(env.data, xy=rng.uniform(-0.3, 0.3, 2), yaw=yaw, noise=0.04, rng=rng)
         v = rng.uniform(*self.speed)
         sgn = rng.choice([-1, 1]) if self.random_sign else 1
         self.v_cmd = np.array(self.direction) * v * sgn
+        c, s = np.cos(yaw), np.sin(yaw)
+        v_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
+        kind = rng.choice(["stand", "stagger", "swing"], p=np.array(self.start_mix) / sum(self.start_mix))
+        nominal = dict(zip(env.me.joint_names, env.me.q_nom))
+        sx = float(np.sign(self.v_cmd[0]))    # +1 forward walk, -1 backward, 0 strafe
+        pose, swing_foot = None, None
+        if kind == "stagger" and sx != 0.0:
+            # one leg ahead along the walking direction, the other behind
+            lead = rng.choice([-1, 1])   # +1: left foot ahead along the walk
+            k = self.stagger * sx * lead
+            pose = {"hip_flex_l": nominal["hip_flex_l"] + k, "hip_flex_r": nominal["hip_flex_r"] - k,
+                    # ankles the other way, so both soles land flat
+                    "ankle_flex_l": nominal["ankle_flex_l"] - k, "ankle_flex_r": nominal["ankle_flex_r"] + k}
+        elif kind == "swing" and sx != 0.0:
+            swing_foot = int(rng.integers(2))      # 0 left, 1 right
+            sw, st = ("l", "r") if swing_foot == 0 else ("r", "l")
+            amp = rng.uniform(*self.swing_amp)
+            hip = self.swing_hip if sx > 0 else self.swing_hip_back
+            pose = {f"hip_flex_{sw}": nominal[f"hip_flex_{sw}"] + amp * hip,
+                    f"knee_{sw}": nominal[f"knee_{sw}"] + amp * self.swing_knee,
+                    f"hip_flex_{st}": nominal[f"hip_flex_{st}"] - amp * sx * self.stance_hip,
+                    f"ankle_flex_{st}": nominal[f"ankle_flex_{st}"] + amp * sx * self.stance_hip}
+        env.me.set_pose(env.data, pose, xy=rng.uniform(-0.3, 0.3, 2), yaw=yaw, noise=0.04, rng=rng)
+        kick = np.zeros(2)
+        if kind != "stand":
+            rd = env.me.root_d
+            kick = v_world * rng.uniform(*(self.swing_start_frac if kind == "swing" else self.moving_start_frac))
+            env.data.qvel[rd:rd + 2] = kick
         self.face_yaw = yaw
         self.cmd_world = {"vel": self.v_cmd, "face_yaw": yaw}
+        self.period = rng.uniform(*self.gait_period)
+        # clock: left swings over phase (0, 0.5), right over (0.5, 1)
+        if swing_foot is not None:       # mid-swing for the raised foot
+            self.phase0 = 0.25 if swing_foot == 0 else 0.75
+        elif pose is not None:           # stagger: the rear foot swings first
+            self.phase0 = 0.5 if lead > 0 else 0.0
+        else:
+            self.phase0 = rng.uniform(0.0, 1.0)
+        self.air = np.zeros(2)       # s each foot has been off the clay
+        self.u_cmd = v_world / max(float(np.linalg.norm(v_world)), 1e-6)   # world unit command direction
+        feet = self._feet_xy(env)
+        self.lift_at = feet.copy()   # where each foot was when it last left the clay
+        if swing_foot is not None:   # as if it lifted off beside the stance foot swing_air ago
+            self.air[swing_foot] = self.swing_air
+            self.lift_at[swing_foot] = feet[1 - swing_foot]
+        self.start_kind = kind
+        self.feet_mid = feet.mean(axis=0)
+        self.feet_vel = np.zeros(2)  # smoothed velocity of the feet midpoint
+        self.feet_prev = feet.copy()
+        # for the replay's target marker: a spot that keeps a fixed lead ahead of
+        # the wrestler along the commanded world velocity; kick is the planar
+        # velocity a moving start gave the hips (zero for a standing start)
+        self.target = {"at": np.array(env.data.qpos[env.me.root_q:env.me.root_q + 2]), "vel": v_world,
+                       "follow": env.me.b["pelvis"], "kick": kick}
+
+    def set_progress(self, steps: int):
+        a, b = self.head_ramp
+        self.head_scale = float(np.clip((steps - a) / (b - a), 0.0, 1.0))
+
+    def _phase(self, env) -> float:
+        return (self.phase0 + env.t / self.period) % 1.0
+
+    def stance_weights(self, env) -> np.ndarray:
+        """Per foot (left, right): +1 should be on the clay, -1 should be swinging,
+        in between around the double-support crossings."""
+        s = np.sin(2 * np.pi * self._phase(env))
+        return np.clip(np.array([-s, s]) / self.clock_band, -1.0, 1.0)
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        if i == 0:
+            ph = 2 * np.pi * self._phase(env)
+            c[C_CLOCK] = (np.sin(ph), np.cos(ph))
+        return c
+
+    def gait_terms(self, env, speed: float) -> tuple[float, float]:
+        """(contact, swing), each ~[-1, 1]: feet matching the clock's stance/swing
+        pattern, and swinging feet moving along the command (at 2x body speed = 1)."""
+        cw = self.stance_weights(env)
+        fc = env.me.foot_contact > 0
+        contact = float(np.mean(cw * np.where(fc, 1.0, -1.0)))
+        feet = self._feet_xy(env)
+        v_feet = (feet - self.feet_prev) / env.dt
+        self.feet_prev = feet
+        fwd = np.clip(v_feet @ self.u_cmd / (2.0 * speed), -1.0, 1.0)
+        swing = float(np.mean(np.maximum(-cw, 0.0) * fwd))
+        return contact, swing
+
+    @staticmethod
+    def _feet_xy(env) -> np.ndarray:
+        w, d = env.me, env.data
+        return np.array([d.site_xpos[w.site["foot_l"]][:2], d.site_xpos[w.site["foot_r"]][:2]])
+
+    def step_reward(self, env) -> float:
+        """Touchdown bonus: on landing, air_weight * (swing time - air_min), the
+        swing capped at air_max, never negative (a short tap or contact flicker
+        isn't punished, so lifting a foot to try a step costs nothing). Only
+        swings with the other foot down count (no hops), and only a swing that
+        moved the foot `step_min` along the command."""
+        fc = env.me.foot_contact > 0
+        feet = self._feet_xy(env)
+        r = 0.0
+        for i in range(2):
+            if fc[i]:
+                if self.air[i] > 0.0 and (feet[i] - self.lift_at[i]) @ self.u_cmd >= self.step_min:
+                    r += self.air_weight * max(0.0, min(self.air[i], self.air_max) - self.air_min)
+                self.air[i] = 0.0
+                self.lift_at[i] = feet[i]   # stays at the last stance spot once the foot lifts
+            elif fc[1 - i]:
+                self.air[i] += env.dt
+            else:
+                self.air[i] = 0.0     # both feet up: a hop, not a step
+        return r
 
     def task_reward(self, env):
         d = env.data
@@ -300,12 +497,37 @@ class Locomotion(Stage):
         c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
         v_world = d.subtree_linvel[w.b["pelvis"]][:2]
         v_cmd_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
-        track = np.exp(-np.sum((v_world - v_cmd_world) ** 2) / 0.1)
+        # track: 1 at the commanded speed along the commanded direction, falling
+        # linearly to 0 at standing still (or at twice the speed), negative going
+        # the wrong way, minus sideways drift -- so standing earns nothing here
+        speed = max(float(np.linalg.norm(v_cmd_world)), 1e-3)
+        u = v_cmd_world / speed
+
+        def tracking(v):
+            along = float(v @ u)
+            side = float(np.linalg.norm(v - along * u))
+            return float(np.clip(1.0 - abs(along - speed) / speed - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
+
+        mid = self._feet_xy(env).mean(axis=0)
+        a = min(1.0, env.dt / self.feet_tau)
+        self.feet_vel = (1 - a) * self.feet_vel + a * (mid - self.feet_mid) / env.dt
+        self.feet_mid = mid
+        track_body, track_feet = tracking(v_world), tracking(self.feet_vel)
+        track = 0.5 * (track_body + track_feet)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
-        bal, info = balance_reward(env, height_frac=0.85)
-        info["track"] = float(track)
-        return 0.2 + 0.4 * track + 0.2 * face + 0.3 * bal, False, info
+        bal, info = balance_reward(env, height_frac=0.85, moving=True)
+        # posture only pays in full while tracking, so standing tall and still isn't a living
+        posture = (0.1 * face + 0.2 * bal) * (0.3 + 0.7 * max(track, 0.0))
+        steps = self.step_reward(env)
+        contact, swing = self.gait_terms(env, speed)
+        gait = self.contact_weight * contact + self.swing_weight * swing
+        info["track"], info["track_body"], info["track_feet"] = track, track_body, track_feet
+        info["gait_contact"] = contact
+        self.terms["track"] = self.track_weight * track      # own colours in the replay's reward chart
+        self.terms["steps"] = steps
+        self.terms["gait"] = gait
+        return self.alive_bonus + self.track_weight * track + posture + steps + gait, False, info
 
 
 class WalkForward(Locomotion):
@@ -325,6 +547,21 @@ class Strafe(Locomotion):
     random_sign = True
 
 
+class WalkPerturbed(Pushes, Locomotion):
+    """Walk forward, backward or sideways (picked per episode, with that
+    stage's speed range) while being shoved, like stand_perturbed but at
+    `push_scale` of its strength."""
+    name = "walk_perturbed"
+    push_scale = 0.6
+    modes = (WalkForward, WalkBackward, Strafe)
+
+    def reset(self, env, rng):
+        mode = self.modes[rng.integers(len(self.modes))]
+        self.direction, self.speed, self.random_sign = mode.direction, mode.speed, mode.random_sign
+        super().reset(env, rng)
+        self.reset_pushes(rng)
+
+
 class GotoFacing(Stage):
     name = "goto_facing"
     max_time = 20.0
@@ -336,6 +573,7 @@ class GotoFacing(Stage):
         a = rng.uniform(-np.pi, np.pi)
         self.goal = np.array([r * np.cos(a), r * np.sin(a)])
         self.cmd_world = {"goal": self.goal, "face_yaw": rng.uniform(-np.pi, np.pi)}
+        self.target = {"at": self.goal}
         self._prev_dist = None
 
     def _goal_terms(self, env):
@@ -505,11 +743,13 @@ class OpponentStage(Stage):
         return self._policy(env.observe(1))
 
     def evaluate(self, env):
+        self.terms = {}
         allowed_b = env.opp.arm_geoms if (self.opponent_fights and env.t < 1.5) else None
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0]
         opp_lost = env.fell(1, allowed_b) or env.events["out_of_ring"][1]
         if me_lost or opp_lost:
             r = (self.win_bonus if opp_lost else 0.0) - (self.win_bonus if me_lost else 0.0)
+            self.terms = {"outcome": r}
             return r, True, {"win": opp_lost and not me_lost, "loss": me_lost and not opp_lost}
         d = env.data
         me, op = env.me, env.opp
@@ -528,6 +768,7 @@ class OpponentStage(Stage):
         bal, info = balance_reward(env, height_frac=0.7)
         r = (0.3 * np.clip(prog, -1, 1) + 0.1 * np.tanh(my_edge) - 0.1 * (1 - facing)
              + 0.1 * (1 - op_up) + 0.1 * bal)
+        self._task_term(r)
         return r + self.posture_terms(env), False, info
 
 
@@ -542,7 +783,7 @@ class Sumo(OpponentStage):
 
 
 STAGES = {cls.name: cls for cls in [
-    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, GotoFacing, GotoGaze,
+    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, GotoFacing, GotoGaze,
     BoxPushOver, BoxPullOver, BoxMixed, StaticOpponent, Sumo]}
 CURRICULUM = list(STAGES)
 

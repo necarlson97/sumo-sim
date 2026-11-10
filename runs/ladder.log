@@ -50,3 +50,60 @@
 2026-11-09 21:15:15  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
 2026-11-09 21:32:10  shikiri_rise: after 21M steps eval {"success": 0.75, "height": 0.908, "com_off": 0.071, "hands_released": 0.945}
 2026-11-09 21:32:10  shikiri_rise: gate not reached within 20M steps -- stopping for a human look
+2026-11-09 23:57:33  stand: already passed, skipping
+2026-11-09 23:58:01  shikiri_rise: existing policy eval {"success": 0.8, "height": 0.907, "com_off": 0.073, "hands_released": 0.946}
+2026-11-09 23:58:01  shikiri_rise: PASSED
+2026-11-09 23:58:01  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_shikiri_rise\best.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 00:29:12  stand_perturbed: after 4M steps eval {"success": 0.0, "height": 0.879, "com_off": 0.092}
+2026-11-10 00:29:12  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 00:52:26  stand_perturbed: after 8M steps eval {"success": 0.0, "height": 0.947, "com_off": 0.086}
+2026-11-10 00:52:26  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 01:14:57  stand_perturbed: after 12M steps eval {"success": 0.0, "height": 0.938, "com_off": 0.088}
+2026-11-10 01:14:57  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 01:37:54  stand_perturbed: after 16M steps eval {"success": 0.0, "height": 0.939, "com_off": 0.082}
+2026-11-10 01:37:54  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 02:00:29  stand_perturbed: after 20M steps eval {"success": 0.05, "height": 0.947, "com_off": 0.085}
+2026-11-10 02:00:29  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 02:22:56  stand_perturbed: after 24M steps eval {"success": 0.0, "height": 0.931, "com_off": 0.081}
+2026-11-10 02:22:56  train stand_perturbed: --stage stand_perturbed --run-name median_stand_perturbed --steps 4000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\latest.zip --rehearse shikiri_rise,stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 02:45:12  stand_perturbed: after 28M steps eval {"success": 0.05, "height": 0.907, "com_off": 0.084}
+2026-11-10 02:45:12  stand_perturbed: gate not reached within 25M steps -- stopping for a human look
+2026-11-10 08:25:26  stand_perturbed: manually promoted at 0.05 success (gate 0.7) -- moving on to walk_forward
+2026-11-10 08:25:30  stand: already passed, skipping
+2026-11-10 08:25:30  shikiri_rise: already passed, skipping
+2026-11-10 08:25:30  stand_perturbed: already passed, skipping
+2026-11-10 08:25:30  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\best.zip --rehearse stand_perturbed,shikiri_rise --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 08:32:06  ladder restarted to add walk_perturbed after strafe
+2026-11-10 08:32:06  stand: already passed, skipping
+2026-11-10 08:32:06  shikiri_rise: already passed, skipping
+2026-11-10 08:32:06  stand_perturbed: already passed, skipping
+2026-11-10 08:32:35  walk_forward: existing policy eval {"success": 1.0, "height": 1.0, "com_off": 0.03, "track": 0.237}
+2026-11-10 08:32:35  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 08:50:35  walk_forward: reward reworked (track = speed along the command / commanded speed, 0 standing; balance without COM-centring / stillness on walk stages) -- restarting the rung from latest.zip
+2026-11-10 09:14:06  stand: already passed, skipping
+2026-11-10 09:14:06  shikiri_rise: already passed, skipping
+2026-11-10 09:14:06  stand_perturbed: already passed, skipping
+2026-11-10 09:14:34  walk_forward: existing policy eval {"success": 1.0, "height": 1.0, "com_off": 0.058, "track": -0.006}
+2026-11-10 09:14:34  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 09:41:58  walk_forward: after 5M steps eval {"success": 0.95, "height": 0.999, "com_off": 0.08, "track": 0.001}
+2026-11-10 09:41:58  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 09:55:38  walk_forward: reward v3 (alive 0.1, track 0.8, posture scaled by track, touchdown air-time bonus), 50% moving starts, log-std floor -0.9 + ent 0.002; old run archived as median_walk_forward_v1 -- restarting from median_stand_perturbed
+2026-11-10 09:55:38  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\best.zip --rehearse stand_perturbed,shikiri_rise --min-log-std -0.9 --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 10:23:47  walk_forward: after 5M steps eval {"success": 0.0, "height": 0.962, "com_off": 0.179, "track": 0.391}
+2026-11-10 10:23:47  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 10:51:43  walk_forward: after 10M steps eval {"success": 0.0, "height": 0.983, "com_off": 0.203, "track": 0.341}
+2026-11-10 10:51:43  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 11:18:40  walk_forward: v3 settled into lean-and-fall (track 0.34-0.39, 0% survive). reward v4: track = half body velocity, half smoothed feet-midpoint velocity; touchdown bonus only if the swing carried the foot >= 5 cm along the command. v3 run archived as median_walk_forward_v2 -- restarting from median_stand_perturbed
+2026-11-10 11:18:40  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\best.zip --rehearse stand_perturbed,shikiri_rise --min-log-std -0.9 --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 11:46:46  walk_forward: after 5M steps eval {"success": 0.1, "height": 0.983, "com_off": 0.143, "track": 0.091, "track_body": 0.184, "track_feet": -0.001}
+2026-11-10 11:46:46  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 12:15:10  walk_forward: after 10M steps eval {"success": 0.2, "height": 0.986, "com_off": 0.131, "track": 0.033, "track_body": 0.064, "track_feet": 0.003}
+2026-11-10 12:15:10  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 12:40:02  walk_forward: v4 hovered between standing and falling (track_feet ~0, 10-20% survive). reward v5: gait clock (sin/cos stride phase, 0.8-1.0 s) in the command, periodic contact (0.3) + forward-swing (0.2) rewards, touchdown bonus 8 -> 15, head cost ramped in from 0 over rung steps 2M-15M; stand_perturbed policy widened to 271 inputs. v4 run archived as median_walk_forward_v3 -- restarting from median_stand_perturbed
+2026-11-10 12:40:02  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_stand_perturbed\best.zip --rehearse stand_perturbed,shikiri_rise --min-log-std -0.9 --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 13:08:49  walk_forward: after 5M steps eval {"success": 0.55, "height": 0.874, "com_off": 0.124, "track": -0.035, "track_body": -0.035, "track_feet": -0.036, "gait_contact": 0.005}
+2026-11-10 13:08:49  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 13:37:37  walk_forward: after 10M steps eval {"success": 0.15, "height": 0.964, "com_off": 0.173, "track": 0.096, "track_body": 0.152, "track_feet": 0.04, "gait_contact": -0.013}
+2026-11-10 13:37:37  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-10 14:06:36  walk_forward: after 15M steps eval {"success": 0.05, "height": 0.964, "com_off": 0.189, "track": 0.222, "track_body": 0.267, "track_feet": 0.177, "gait_contact": -0.007}
+2026-11-10 14:06:36  train walk_forward: --stage walk_forward --run-name median_walk_forward --steps 5000000 --init F:\godot\sumo-sim\runs\median_walk_forward\latest.zip --rehearse stand_perturbed,shikiri_rise --ent-coef 0.002 --n-envs 12 --torch-threads 4 --wrestler median

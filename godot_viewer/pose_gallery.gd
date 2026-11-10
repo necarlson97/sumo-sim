@@ -45,6 +45,7 @@ func _initialize() -> void:
 		var cell := VBoxContainer.new()
 		grid.add_child(cell)
 		var p := Portrait.new()
+		p.grow = false
 		cell.add_child(p)
 		p.setup(data, prefix, entry, names[i], i % 2 == 0, CELL)
 		var tex := TextureRect.new()

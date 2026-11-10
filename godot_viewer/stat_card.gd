@@ -3,24 +3,33 @@ extends Control
 ## shapes, their live posed portrait standing in it (poking out over the top and
 ## the inner edge), and a paper info panel in front of the portrait's legs:
 ## rank, shikona, stable, height / weight with their tags, career record and
-## special traits. Hovering a tag explains what it does.
+## special traits. Hovering a tag explains what it does. To the right of the
+## portrait, a flat body figure shows body and per-joint stamina as the replay
+## plays (body_stamina.gd).
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
+const BodyStamina = preload("res://body_stamina.gd")
 
-const W := 300.0
+const PORTRAIT_W := 300.0      # the portrait's part of the card
+const COL := 44.0               # the stamina figure's column, right of the portrait
+const STAMINA_TUCK := 32.0      # how far the stamina figure reaches back over the portrait
+const STAMINA_DIP := 40.0       # ... and down over the info panel
+const W := PORTRAIT_W + COL
 const BACK_TOP := 72.0          # top of the coloured panel (the portrait rises above it)
 const INFO_TOP := 250.0         # top of the paper info panel
 const PORTRAIT_SIZE := Vector2i(300, 372)
 const PORTRAIT_TOP := -16.0
+const PORTRAIT_RES := 1.5        # portrait render pixels per display pixel, so it stays sharp when the window is scaled up
 const POKE := 42.0              # how far the portrait pokes past the card's inner edge
 const PAD := 14.0
 
 var back: Panel
 var info: PanelContainer
 var portrait: SubViewport
+var stamina: Control
 
 
 ## `entry`: the wrestler's replay "faces" entry ({} for old replays). The card
@@ -42,19 +51,27 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	var decor := Decor.new()
 	decor.tags = _tag_ids(w)
 	decor.hue = hue
-	decor.size = Vector2(W, INFO_TOP - BACK_TOP)
+	decor.size = Vector2(PORTRAIT_W, INFO_TOP - BACK_TOP)
 	decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.add_child(decor)
 
 	portrait = Portrait.new()
+	portrait.res_scale = PORTRAIT_RES
 	add_child(portrait)
 	portrait.setup(data, prefix, entry, Poses.for_wrestler(w, id + prefix), not on_left, PORTRAIT_SIZE)
 	var tex := TextureRect.new()
 	tex.texture = portrait.get_texture()
-	tex.position = Vector2(POKE if on_left else -POKE, PORTRAIT_TOP)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # drawn at display size, not its pixel size
+	var at := Vector2(POKE if on_left else -POKE, PORTRAIT_TOP)
+	tex.position = at
 	tex.size = Vector2(PORTRAIT_SIZE)
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tex)
+	# the portrait grows its texture to leave room for its upper body to swing;
+	# keep the wrestler where they were and let the extra spill around them
+	portrait.framed.connect(func(offset: Vector2) -> void:
+		tex.position = at - offset
+		tex.size = portrait.display_size())
 
 	info = PanelContainer.new()
 	info.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 24, Vector2(18, 16)), Vector2(0, 4), 0.08))
@@ -64,7 +81,19 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	add_child(info)
 	info.add_child(_info_body(w, stable, id, hue))
 	info.resized.connect(_fit)
+
+	# over the portrait and the top of the info panel, tucked in by the portrait
+	stamina = BodyStamina.new()
+	add_child(stamina)
+	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)))
+	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
 	_fit()
+
+
+## Replay time `t` (s): moves the stamina figure along.
+func update(t: float) -> void:
+	if stamina:
+		stamina.update(t)
 
 
 ## The stable's belt colour, else the mawashi as drawn in the replay.

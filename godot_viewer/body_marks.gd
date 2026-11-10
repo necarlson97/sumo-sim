@@ -1,9 +1,10 @@
 extends RefCounted
-## Nipples on the chest and a belly button on the abdomen, in a darker,
-## redder shade of the wrestler's skin.
+## Nipples on the chest and a belly button on the abdomen, in a darker shade
+## of the wrestler's skin (redder for the nipples).
 ##
 ## Nipples are small flattened bumps, toon-shaded like the body. The belly
-## button is art from ../assets/belly_buttons, bent onto the belly: outtie.png
+## button is art from ../assets/belly_buttons, bent onto the belly and lit with
+## the body's toon light (toon_mark.gdshader) so it shades with it: outtie.png
 ## for a wrestler whose roster entry says "outtie", else the art for their
 ## weight tag (lean / light / medium / heavy / massive).
 ##
@@ -21,13 +22,13 @@ const NIPPLE_SIDE := 0.7       # out from the middle, each side
 const NIPPLE_SIZE := 0.085     # radius
 const NIPPLE_FLAT := 0.3       # how far the bump stands out, in its own radii
 const BUTTON_UP := -0.25       # height on the belly
-const BUTTON_HALF := 0.34      # half-width of the art's square
+const BUTTON_HALF := 0.204     # half-width of the art's square
 const LIFT := 0.004            # m the art floats off the skin
 const GRID := 8
 
 const DARKEN := 0.05            # value lost
 const SATURATE := 0.05         # saturation gained
-const RED_SHIFT := 0.04        # hue turns moved toward red
+const RED_SHIFT := 0.04        # hue turns moved toward red (nipples only)
 
 
 ## Add the marks for replay geom `g` (only the chest and abdomen get any) to
@@ -37,20 +38,22 @@ static func add(g: Dictionary, pivot: Node3D, info: Dictionary) -> void:
 	if g["type"] != "capsule" or not (gname.ends_with("_chest") or gname.ends_with("_abdomen")):
 		return
 	var rgba: Array = g["rgba"]
-	var c := tone(Color(rgba[0], rgba[1], rgba[2]))
+	var skin := Color(rgba[0], rgba[1], rgba[2])
 	var r: float = g["size"][0]
 	var h: float = g["size"][1] / 2.0 - r     # half-length of the straight part
 	if gname.ends_with("_chest"):
+		var c := tone(skin, RED_SHIFT)
 		for s in [-1.0, 1.0]:
 			pivot.add_child(_nipple(r, h, s * NIPPLE_SIDE * r, c))
 	else:
-		pivot.add_child(_belly_button(r, h, _button_art(info), c))
+		pivot.add_child(_belly_button(r, h, _button_art(info), tone(skin, 0.0)))
 
 
-## Several shades darker than `skin`, a little more saturated and nudged toward red.
-static func tone(skin: Color) -> Color:
+## A shade darker than `skin`, a little more saturated, and its hue moved
+## `red_shift` turns toward red.
+static func tone(skin: Color, red_shift: float) -> Color:
 	var d := wrapf(skin.h, -0.5, 0.5)          # signed hue turns from red
-	var hue := d - signf(d) * minf(absf(d), RED_SHIFT)
+	var hue := d - signf(d) * minf(absf(d), red_shift)
 	return Color.from_hsv(fposmod(hue, 1.0), minf(skin.s + SATURATE, 1.0), skin.v * (1.0 - DARKEN))
 
 
@@ -108,13 +111,11 @@ static func _belly_button(r: float, h: float, art: String, c: Color) -> MeshInst
 				st.add_index(idx)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED   # flat ink, like the face
-	m.albedo_texture = Face._texture("belly_buttons", art)
-	m.albedo_color = c
+	var m := ShaderMaterial.new()
+	m.shader = Style.shader("toon_mark")   # lit like the skin, so it shades with the belly
+	m.set_shader_parameter("art", Face._texture("belly_buttons", art))
+	m.set_shader_parameter("albedo", c)
+	m.set_shader_parameter("shade", Style.SHADE)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi

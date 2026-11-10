@@ -26,6 +26,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
+# explore_log_std: when the rung starts from the previous rung's policy, raise its
+#       action noise to at least this log-std (a converged stand policy barely explores)
+# ent_coef: PPO entropy bonus for every chunk of the rung
 # gate: success = fraction of eval episodes counted as a success (see `success`)
 #       metric = optional (info key, minimum mean) on top of that
 LADDER = [
@@ -33,11 +36,13 @@ LADDER = [
     dict(stage="shikiri_rise", rehearse=["stand"], chunk=3e6, max_steps=20e6, gate=0.8),
     dict(stage="stand_perturbed", rehearse=["shikiri_rise", "stand"], chunk=4e6, max_steps=25e6, gate=0.7),
     dict(stage="walk_forward", rehearse=["stand_perturbed", "shikiri_rise"], chunk=5e6, max_steps=40e6,
-         gate=0.7, metric=("track", 0.5)),
+         gate=0.7, metric=("track", 0.5), explore_log_std=-0.9, ent_coef=0.002),
     dict(stage="walk_backward", rehearse=["walk_forward", "stand_perturbed"], chunk=4e6, max_steps=25e6,
          gate=0.7, metric=("track", 0.5)),
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=25e6, gate=0.7, metric=("track", 0.5)),
+    dict(stage="walk_perturbed", rehearse=["strafe", "walk_forward", "walk_backward", "stand_perturbed"],
+         chunk=5e6, max_steps=30e6, gate=0.6, metric=("track", 0.4)),
     dict(stage="goto_facing", rehearse=["strafe", "walk_forward", "stand_perturbed"], chunk=5e6,
          max_steps=30e6, gate=0.7, metric=("goal_dist", -0.3)),
     dict(stage="goto_gaze", rehearse=["goto_facing", "stand_perturbed"], chunk=5e6, max_steps=30e6,
@@ -99,6 +104,8 @@ def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = 
     env = SumoEnv(stage, stage_kwargs=kw, athletes=athletes)
     if hasattr(env.stage, "full_shikiri_prob"):
         env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
+    if hasattr(env.stage, "start_mix"):
+        env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
     wins, metrics = 0, {}
     for ep in range(episodes):
         obs, _ = env.reset(seed=10_000 + ep)
@@ -129,7 +136,7 @@ def gate_ok(rung, res) -> bool:
     return ok
 
 
-def train_chunk(rung, steps: float, init: str):
+def train_chunk(rung, steps: float, init: str, fresh: bool = False):
     st = rung["stage"]
     cmd = [PY, os.path.join(ROOT, "scripts", "train.py"), "--stage", st, "--run-name", run_name(st),
            "--steps", str(int(steps)), "--init", init]
@@ -142,6 +149,10 @@ def train_chunk(rung, steps: float, init: str):
             cmd += ["--opponent", opp]
     if rung.get("self_play"):
         cmd += ["--self-play"]
+    if fresh and rung.get("explore_log_std") is not None:
+        cmd += ["--min-log-std", str(rung["explore_log_std"])]
+    if rung.get("ent_coef"):
+        cmd += ["--ent-coef", str(rung["ent_coef"])]
     cmd += ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
@@ -166,10 +177,11 @@ def climb(rung, prev_best: str | None):
             return
     while used < rung["max_steps"]:
         latest = os.path.join(run_dir(st), "latest.zip")
-        init = latest if os.path.exists(latest) else prev_best
+        fresh = not os.path.exists(latest)
+        init = prev_best if fresh else latest
         if init is None:
             raise SystemExit(f"{st}: nothing to start from (train the previous rung first)")
-        train_chunk(rung, rung["chunk"], init)
+        train_chunk(rung, rung["chunk"], init, fresh)
         used += rung["chunk"]
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         res = evaluate(st, best_of(st) or latest, opponent=opp)

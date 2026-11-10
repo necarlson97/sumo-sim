@@ -34,6 +34,7 @@ const MONK := ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
 const MEMPHIS_SKIN := ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
 	"#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]
 const MIN_HUE_GAP := 0.12     # hue turns kept between two wrestlers in a bout
+const FOOT_ROUND := 0.8      # feet's edge radius, as a share of the sole's half-thickness
 
 static var _fonts := {}
 static var _materials := {}
@@ -130,6 +131,57 @@ static func toon(c: Color, outline_width := 0.007) -> ShaderMaterial:
 	return _materials[key]
 
 
+## A box of half-extents `half` with every edge and corner rounded to `radius`,
+## smooth-normalled so the ink outline wraps it without splitting. `steps`:
+## segments across each quarter-round.
+##
+## Each face of the plain box is gridded (a flat middle plus angle-even samples
+## across the bands within `radius` of its edges) and every grid point pushed
+## onto the rounded surface: clamp it into the inner box, then step `radius`
+## out along the way it was clamped.
+static func rounded_box(half: Vector3, radius: float, steps := 4) -> ArrayMesh:
+	var r := minf(radius, minf(half.x, minf(half.y, half.z)))
+	var inner := half - Vector3.ONE * r
+	var axes: Array[PackedFloat32Array] = []
+	for a in 3:
+		var vals := PackedFloat32Array()
+		for k in range(steps, -1, -1):
+			vals.append(-(inner[a] + r * tan(PI / 4.0 * k / steps)))
+		for k in range(0 if inner[a] > 0.0 else 1, steps + 1):
+			vals.append(inner[a] + r * tan(PI / 4.0 * k / steps))
+		axes.append(vals)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for a in 3:
+		var u := (a + 1) % 3
+		var v := (a + 2) % 3
+		var nu := axes[u].size()
+		var nv := axes[v].size()
+		for s in [-1.0, 1.0]:
+			for j in nv:
+				for i in nu:
+					var q := Vector3.ZERO
+					q[a] = s * half[a]
+					q[u] = axes[u][i]
+					q[v] = axes[v][j]
+					var c := q.clamp(-inner, inner)
+					var n := (q - c).normalized()
+					st.set_normal(n)
+					st.add_vertex(c + n * r)
+			# Godot's front faces wind clockwise seen from outside; (u, v, a) is
+			# right-handed, so the +a face takes its quads one way and -a the other
+			for j in nv - 1:
+				for i in nu - 1:
+					var p := base + j * nu + i
+					var quad := [p, p + nu, p + 1, p + 1, p + nu, p + nu + 1] if s > 0.0 \
+						else [p, p + 1, p + nu, p + 1, p + nu + 1, p + nu]
+					for idx in quad:
+						st.add_index(idx)
+			base += nu * nv
+	return st.commit()
+
+
 ## The arena's sky, ambient light and soft sun, for a world or a portrait.
 ## `transparent`: clear to alpha (portraits) instead of drawing the sky.
 static func environment(transparent := false) -> Environment:
@@ -183,9 +235,15 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 			c.rings = 12
 			mi.mesh = c
 		"box":
-			var b := BoxMesh.new()
-			b.size = Vector3(size[0], size[1], size[2])
-			mi.mesh = b
+			var full := Vector3(size[0], size[1], size[2])
+			var gname: String = g["name"]
+			if gname.ends_with("foot_l") or gname.ends_with("foot_r"):
+				# drawn soft-edged; the collider stays a plain box
+				mi.mesh = rounded_box(full / 2.0, FOOT_ROUND * minf(full.x, minf(full.y, full.z)) / 2.0)
+			else:
+				var b := BoxMesh.new()
+				b.size = full
+				mi.mesh = b
 	var rgba: Array = g["rgba"]
 	mi.material_override = toon(Color(rgba[0], rgba[1], rgba[2]))
 	var q: Array = g["quat"]

@@ -11,6 +11,7 @@ uniform float softness = 0.10;
 uniform float shadow_depth = 0.75;
 uniform float grain = 0.03;
 uniform float hatch = 0.06;
+instance uniform float hatch_px = 1.0;   // render pixels per screen pixel (portraits render supersampled)
 uniform float rim = 0.12;
 
 varying vec3 obj_pos;
@@ -30,6 +31,6 @@ void fragment() {
 
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
-	vec3 k = mix(vec3(1.0), shade, s) * (1.0 - hatch * s * look_hatch(FRAGCOORD.xy));
+	vec3 k = mix(vec3(1.0), shade, s) * (1.0 - hatch * s * look_hatch(FRAGCOORD.xy / hatch_px));
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * k;
 }

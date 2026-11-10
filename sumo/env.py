@@ -19,12 +19,17 @@ from .config import SimConfig
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .wrestler import N_ACTIONS, Wrestler
 
-CMD_DIM = 16
+CMD_DIM = 18
 SELF_DIM = 198
 OPP_DIM = 37
 BOX_DIM = 17
 ACTION_LIMIT = 4.0
 OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
+# The gait clock (last two command entries) was added after the first ladder
+# rungs were trained. Policies saved before it see OBS_DIM - 2 inputs: the
+# clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
+CLOCK_OBS = [SELF_DIM + OPP_DIM + BOX_DIM + 16, SELF_DIM + OPP_DIM + BOX_DIM + 17]
+PRE_CLOCK_OBS_DIM = OBS_DIM - 2
 
 
 class SumoEnv(gym.Env):
@@ -125,7 +130,15 @@ class SumoEnv(gym.Env):
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
-        self.face_log = [{"stamina": [], "effort": [], "hits": [], "strikes": []} for _ in self.wrestlers]
+        # for the replay's training panel: per frame, the reward of the step that
+        # led to it, split into the stage's named terms, and the raw policy action
+        self.step_log = {"reward": [], "terms": [], "action": []}
+        self._last_reward, self._last_terms = 0.0, {}
+        # outside pushes (a stage's xfrc_applied, e.g. stand_perturbed's shoves):
+        # {t0, t1, body, force (world N), at (the body's COM, in its own frame)}
+        self.push_log = []
+        self._push_open = {}      # body id -> its entry in push_log, while still pushing
+        self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": []} for _ in self.wrestlers]
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
@@ -159,6 +172,10 @@ class SumoEnv(gym.Env):
         if self.record:
             self._record()
         return self.observe(0), {}
+
+    def set_progress(self, steps: int):
+        """Training steps done so far on the current ladder rung (for stage curricula)."""
+        self.stage.set_progress(steps)
 
     def step(self, action):
         m, d = self.model, self.data
@@ -201,6 +218,7 @@ class SumoEnv(gym.Env):
         if self.finish is not None:
             self.finish.end_step(self)
         reward, terminated, info = self.stage.evaluate(self)
+        self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
         if self.record:
             if (terminated or truncated) and self.result is None:
@@ -426,13 +444,37 @@ class SumoEnv(gym.Env):
         self.data.qpos[r + 3:r + 7] = (np.cos(yaw / 2), 0, 0, np.sin(yaw / 2))
 
     # ------------------------------------------------------------------ recording / render
+    def _record_pushes(self):
+        """Open / extend / close a push_log entry per body under an outside force."""
+        t = round(self.t, 3)
+        f = self.data.xfrc_applied[:, :3]
+        now = {int(b) for b in np.flatnonzero(np.linalg.norm(f, axis=1) > 1e-6)}
+        for b in list(self._push_open):
+            e = self._push_open[b]
+            if b not in now or not np.allclose(f[b], e["force"]):
+                e["t1"] = t
+                del self._push_open[b]
+        for b in now:
+            if b not in self._push_open:
+                e = {"t0": t, "t1": None, "body": b - 1, "force": f[b].copy(),
+                     "at": self.model.body_ipos[b].copy()}
+                self.push_log.append(e)
+                self._push_open[b] = e
+
     def _record(self):
         d = self.data
         self.frames.append(np.concatenate([[self.t], d.xpos[1:].ravel(), d.xquat[1:].ravel()]))
+        sl = self.step_log
+        sl["reward"].append(self._last_reward)
+        sl["terms"].append(dict(self._last_terms))
+        sl["action"].append(self.raw_action.copy() if self.frames[1:] else np.zeros(N_ACTIONS))
+        self._record_pushes()
         t = round(self.t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
             log["stamina"].append(round(float(w.muscles.body_stamina), 3))
             log["effort"].append(round(float(w.muscles.avg_effort), 3))     # what drains it (sweat icons)
+            # per joint, its more tired muscle group, in % (the stat card's body figure)
+            log["joints"].append([int(round(100 * x)) for x in w.muscles.joint_stamina.min(axis=0)])
             if ev["hit"]:
                 log["hits"].append([t, ev["hit"]])
             if ev["strike"]:

@@ -42,6 +42,8 @@ def main():
     kw = {"opponent_path": os.path.abspath(args.opponent)} if args.opponent else {}
     athletes = [roster.resolve_athlete(x) if x else None for x in (args.wrestler, args.opponent_wrestler)]
     env = SumoEnv(args.stage, stage_kwargs=kw, record=bool(args.replay), athletes=athletes)
+    if hasattr(env.stage, "full_shikiri_prob"):
+        env.stage.full_shikiri_prob = 1.0      # show the real task, not the eased starts
 
     viewer = None
     if args.viewer:
@@ -51,9 +53,12 @@ def main():
     for ep in range(args.episodes):
         obs, _ = env.reset(seed=args.seed + ep)
         ret, steps, info = 0.0, 0, {}
+        values = [policy.value(obs)] if policy else None
         while True:
             a = policy(obs) if policy else np.zeros(env.action_space.shape)
             obs, r, term, trunc, info = env.step(a)
+            if values is not None:
+                values.append(policy.value(obs))
             ret += r
             steps += 1
             if viewer is not None:
@@ -69,7 +74,11 @@ def main():
             print("  hits taken (region, peak N, stamina drained):", [(r, round(f), round(s, 3)) for r, f, s in env.me.hits])
         if args.replay and ep == 0:
             os.makedirs(os.path.dirname(args.replay) or ".", exist_ok=True)
-            export_replay(env, env.frames, args.replay, {"stage": args.stage, "model": args.model})
+            meta = {"stage": args.stage, "model": args.model, "return": round(ret, 1)}
+            if policy:
+                from sumo.train_info import summarize
+                meta["training"] = summarize(args.model, args.stage)
+            export_replay(env, env.frames, args.replay, meta, values=values)
             print(f"wrote {args.replay} ({len(env.frames)} frames)")
 
 

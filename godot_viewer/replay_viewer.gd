@@ -12,12 +12,15 @@ extends Node3D
 ## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
 ## breathes (breath.gd) faster as their stamina runs down.
 ##
+## The training panel (train_panel.gd) shows the run's TensorBoard numbers and
+## gate evaluations, the raw actions, and the reward / value per step.
+##
 ## Each wrestler on screen gets a stat card (stat_card.gd) with a live posed
 ## portrait; the look throughout comes from style.gd.
 ##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
 ##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
-##           C stat cards on/off | I event icons on/off
+##           C stat cards on/off | I event icons on/off | T training panel on/off
 ##
 ## Skin tones are redrawn from a Memphis palette (style.gd recolor), mawashi in
 ## the complementary hue; event icons (event_icons.gd) mark grips, hits, dazes
@@ -32,6 +35,7 @@ const Breath = preload("res://breath.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
+const TrainPanel = preload("res://train_panel.gd")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
 
 var frames: Array = []
@@ -55,6 +59,7 @@ var cam_yaw := 0.6
 var cam_pitch := -0.45
 var cam_dist := 5.0
 var cam_target := Vector3(0, 0.9, 0)
+var _prev_cam_q = null          # last frame's camera rotation, to nudge the portraits by its turns
 var hud: Label
 var hud_title: Label
 var progress: ProgressBar
@@ -62,6 +67,8 @@ var ui: CanvasLayer
 var cards: Array = []
 var icons: Node3D
 var show_icons := true
+var train_panel: Control
+var show_train := true
 var shot := {}
 
 
@@ -80,6 +87,8 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
 			shot["at"] = float(arg.substr(5))
+		elif arg.begins_with("--pitch="):
+			cam_pitch = clampf(float(arg.substr(8)), -1.4, 0.3)     # radians, negative looks down
 		elif arg.begins_with("--hover="):
 			var xy := arg.substr(8).split(",")
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
@@ -161,7 +170,7 @@ func _build_environment() -> void:
 	progress.add_theme_stylebox_override("fill", Style.box(Style.CORAL, 99, Vector2.ZERO))
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
-	var hint := Style.label("SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons",
+	var hint := Style.label("SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training",
 		11, Style.INK_SOFT, 700)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(hint)
@@ -283,6 +292,9 @@ func _load(path: String) -> void:
 	for c in cards:
 		c.queue_free()
 	cards.clear()
+	if train_panel:
+		train_panel.queue_free()
+		train_panel = null
 	bodies.clear()
 	faces.clear()
 	breaths.clear()
@@ -333,6 +345,10 @@ func _load(path: String) -> void:
 	live_meta = meta
 	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
 	_build_cards(data)
+	train_panel = TrainPanel.new()
+	ui.add_child(train_panel)
+	train_panel.setup(data)
+	train_panel.visible = show_train
 
 
 ## A stat card per wrestler: wrestler A on the left and B on the right, or a
@@ -440,6 +456,10 @@ func _process(delta: float) -> void:
 		breath.update(play_time)
 	if icons:
 		icons.update(play_time)
+	for c in cards:
+		c.update(minf(play_time, total))
+	if train_panel and train_panel.visible:
+		train_panel.update(minf(play_time, total))
 	if follow and bodies.size() > 0:
 		# midway between the wrestlers' pelvises
 		var tgt := Vector3.ZERO
@@ -449,8 +469,11 @@ func _process(delta: float) -> void:
 				tgt += b.position
 				n += 1
 		tgt /= maxi(n, 1)
-		cam_target = cam_target.lerp(Vector3(tgt.x, 0.9, tgt.z), 0.1)
+		# aim lower with the training panel up, so the wrestlers sit above its charts
+		var aim_y := 0.45 if (train_panel and train_panel.visible) else 0.9
+		cam_target = cam_target.lerp(Vector3(tgt.x, aim_y, tgt.z), 0.1)
 	_update_camera()
+	_nudge_portraits()
 	hud_title.text = get_meta("title", "")
 	hud.text = "%.2f / %.2f s   ·   ×%.2f%s" % [minf(play_time, total), total, speed, "   ·   PAUSED" if paused else ""]
 	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
@@ -484,6 +507,19 @@ func _update_camera() -> void:
 	cam.look_at(cam_target, Vector3.UP)
 
 
+## Pass this frame's camera turn (orbiting, or follow swinging the aim) on to
+## the portraits, in the camera's own axes. Skipped for --shot so stills are
+## the same every time.
+func _nudge_portraits() -> void:
+	var q := cam.global_basis.get_rotation_quaternion()
+	if _prev_cam_q != null and shot.is_empty():
+		var turn: Quaternion = (_prev_cam_q as Quaternion).inverse() * q
+		for c in cards:
+			if c.portrait:
+				c.portrait.nudge(turn)
+	_prev_cam_q = q
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		cam_yaw -= event.relative.x * 0.01
@@ -514,6 +550,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_C:
 				for c in cards:
 					c.visible = not c.visible
+			KEY_T:
+				show_train = not show_train
+				if train_panel:
+					train_panel.visible = show_train
 			KEY_I:
 				show_icons = not show_icons
 				if icons:

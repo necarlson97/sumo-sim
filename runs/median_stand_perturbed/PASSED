@@ -1,0 +1,7 @@
+{
+ "steps": 28000000,
+ "success": 0.05,
+ "height": 0.907,
+ "com_off": 0.084,
+ "note": "manually promoted 2026-11-10: gate 0.7 not reached (pushes need stepping, which comes with walking); moved on to walk_forward"
+}

@@ -23,33 +23,54 @@ extends Node3D
 ##                     their back on a close opponent; opponent's colour
 ##   morozashi         a sparkle between the hands while both holds are inside
 ##                     the opponent's arms; gripper's colour
-##   lift              an arrow under a wrestler with both feet off the clay
-##                     (and hips up, so not a fall); opponent's colour
+##   lift              a flying bird under a wrestler with both feet off the
+##                     clay (and hips up, so not a fall), flying (on screen) the
+##                     way the hips are moving; the airborne one's colour
 ##   sweat             droplets running down beside the head while the effort
 ##                     is well above what stamina recovers from; water blue
 ##   touch_mark, touch_arrow
 ##                     where the touch that ended the bout landed: an X on the
 ##                     clay and a bobbing arrow above it, drawn over everything;
 ##                     the toucher's colour
+##   target_mark, target_arrow
+##                     a spot to reach (a goto stage's "target"): an O on the
+##                     clay and an arrow above it pointing down at it, drawn
+##                     over everything, the whole replay; the walker's colour
+##   pace              for the walk stages (a velocity command, no goal): an
+##                     arrow at hip height in front of the walker, pointing
+##                     along the commanded heading in the world (turned about
+##                     it to face the camera) and gliding off at that velocity; once it
+##                     gets too far ahead (or after PACE_CYCLE) it fades out and
+##                     starts again in front of the hips. Keeping up keeps it
+##                     close; the walker's colour
+##   kick              on a moving start, a pushing hand behind the hips at the
+##                     start, pointing the way they were shoved, bigger the
+##                     faster the shove; the walker's colour
+##   push              a 3D arrow into a body under an outside force (the
+##                     stand_perturbed shoves), pointing the way it pushes, its
+##                     length and thickness scaled by the force, labelled in N;
+##                     drawn over everything
 ##   winner, referee   the gunbai: over the winner's head, and held high over
 ##                     the ring tilted toward the winner's starting side, with
 ##                     the guessed kimarite ("Yorikiri?") above it in the
 ##                     winner's colour (the ? because the guess can be wrong)
 ##
 ## Grips, impacts, touchdowns and the result come from the replay's "events" and
-## "result" (older replays have none); alerts, lifts and sweat are worked out
+## "result", pushes from its "pushes" (older replays have none); alerts, lifts and sweat are worked out
 ## here from the frames. Everything follows the replay clock, so pause / step /
 ## restart all work. Art that isn't in ../assets/icons is skipped.
 
 const Style = preload("res://style.gd")
 
-enum { BOTTOM, CENTER, FLOOR, CORNER }    # CORNER: the art's bottom-left corner
+enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
 	"grip": ["grip", BOTTOM], "grip_light": ["grip light", BOTTOM], "slip": ["whoosh", CENTER],
 	"hit": ["hit", BOTTOM], "clash": ["star", CENTER], "daze": ["spiral", CENTER],
-	"alert": ["exclamation", BOTTOM], "lift": ["arrow", BOTTOM], "drive": ["chevrons", CENTER],
+	"alert": ["exclamation", BOTTOM], "lift": ["flying", BOTTOM], "drive": ["chevrons", CENTER],
 	"trip": ["corner_flash", CORNER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
 	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
+	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
+	"pace": ["arrow", FLOOR], "kick": ["push", CENTER],
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
 }
 
@@ -73,6 +94,8 @@ const EDGE := 0.3                     # m: a foot this close inside the bales
 const LIFT := 0.06                    # m: both feet this far above standing ...
 const LIFT_HIPS := 0.85               # ... with the pelvis at least this share of its start height
 const LIFT_SIZE := 0.5
+const LIFT_TILT := deg_to_rad(60.0)   # the bird climbs / dives at most this steeply on screen
+const LIFT_STILL := 0.15              # m/s: hips slower than this keep the bird level
 const DRIVE_SPEED := 0.25            # m/s toward the opponent ...
 const DRIVE_PUSH := 60.0              # ... while pushing them this hard (N) as they give ground
 const DRIVE_SIZE := 0.45
@@ -91,6 +114,16 @@ const SWEAT_SMOOTH := 0.3             # s of effort averaged
 const SWEAT_SIZE := 0.24
 const TOUCH_SIZE := 0.8
 const ARROW_SIZE := 0.45
+const TARGET_SIZE := 0.5
+const PACE_SIZE := 0.4
+const PACE_AHEAD := 0.45              # m in front of the hips each glide starts
+const PACE_FAR := 1.0                 # m further than that from the hips and it starts again
+const PACE_CYCLE := 2.5               # s: at most this long per glide, so it moves even when kept up with
+const PACE_FADE := Vector2(0.15, 0.35)  # s faded in at the start / out before the end of a glide
+const KICK_SIZE := Vector2(0.35, 0.75)  # at no / KICK_FULL shove
+const KICK_FULL := 0.6                # m/s
+const KICK_BEHIND := 0.6              # m behind the hips
+const KICK_TIME := 1.2                # s shown from the start
 const WINNER_SIZE := 0.55
 const REFEREE_SIZE := 1.1
 const REFEREE_HEIGHT := 1.7           # m above the middle of the ring
@@ -99,6 +132,11 @@ const KIMARITE_PIXEL := 0.004
 const REFEREE_TILT := 50.0            # degrees toward the winner's side
 const SPAN_MERGE := 0.25              # s: shorter gaps between alert / lift / sweat spans are bridged
 const SPAN_MIN := 0.2                 # s: shorter spans are dropped
+const PUSH_FULL := 500.0              # N: an arrow this strong or more is full length
+const PUSH_LEN := Vector2(0.3, 1.1)   # m, arrow length at no force .. PUSH_FULL
+const PUSH_RADIUS := Vector2(0.025, 0.05)  # m, shaft radius likewise
+const PUSH_GAP := 0.14                # m the tip stops short of the body's centre (about its surface)
+const PUSH_COLOR := Color("ff5f4a")
 const POP_IN := 0.14
 const POP_OUT := 0.16
 
@@ -107,6 +145,8 @@ static var _meshes := {}
 
 var dt := 0.02
 var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + per-use extras}
+var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
+var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
 var _bodies: Array = []
 var _index := {}
 var _geoms := {}
@@ -154,9 +194,95 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		var opp: String = opponent.call(p)
 		var tint: Color = colour.call(opp) if opp != "" else Style.CORAL
 		_add_alerts(data, p, tint)
-		_add_lifts(p, tint)
+		_add_lifts(p, colour.call(p))
 	_add_sweat(data)
 	_add_winner(data, prefixes, colour)
+	_add_pushes(data)
+	if not prefixes.is_empty():
+		_add_target(data, colour.call(prefixes[0]), prefixes[0])
+
+
+## An arrow per outside push: shaft and head along +Y from the tail at 0 to the
+## tip at `len`, plus a label with the force at the tail.
+func _add_pushes(data: Dictionary) -> void:
+	var end: float = (_frames.size() - 1) * dt
+	for p in data.get("pushes", []):
+		var f := Vector3(p["force"][0], p["force"][1], p["force"][2])
+		var n := f.length()
+		if n < 1e-3:
+			continue
+		var k := clampf(n / PUSH_FULL, 0.0, 1.0)
+		var length := lerpf(PUSH_LEN.x, PUSH_LEN.y, k)
+		var r := lerpf(PUSH_RADIUS.x, PUSH_RADIUS.y, k)
+		var head := minf(r * 5.0, length * 0.45)
+		var root := Node3D.new()
+		root.visible = false
+		# flat and drawn over everything, so a push into the far side still shows
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = PUSH_COLOR
+		mat.no_depth_test = true
+		mat.render_priority = 10
+		var shaft := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = r
+		cyl.bottom_radius = r
+		cyl.height = length - head
+		shaft.mesh = cyl
+		shaft.position.y = (length - head) / 2.0
+		shaft.material_override = mat
+		root.add_child(shaft)
+		var tip := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = r * 2.6
+		cone.height = head
+		tip.mesh = cone
+		tip.position.y = length - head / 2.0
+		tip.material_override = mat
+		root.add_child(tip)
+		for mi in [shaft, tip]:
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var label := Label3D.new()
+		label.text = "%d N" % roundi(n)
+		label.font = Style.font(800)
+		label.font_size = 30
+		label.pixel_size = 0.004
+		label.modulate = PUSH_COLOR.darkened(0.25)
+		label.outline_size = 12
+		label.outline_modulate = Style.PAPER
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.render_priority = 11
+		label.outline_render_priority = 10
+		label.position.y = -0.12
+		root.add_child(label)
+		add_child(root)
+		var t1 = p.get("t1")
+		pushes.append({"node": root, "t0": float(p["t0"]), "t1": float(t1) if t1 != null else end,
+			"body": _bodies[int(p["body"])], "at": Vector3(p["at"][0], p["at"][1], p["at"][2]),
+			"dir": f / n, "len": length})
+
+
+## Each live push arrow, its tip just short of the body's centre, popping in
+## and out with the replay clock.
+func _update_pushes(t: float) -> void:
+	for p in pushes:
+		var node: Node3D = p["node"]
+		var e := _envelope(t, p["t0"], p["t1"])
+		node.visible = e > 0.001
+		if not node.visible:
+			continue
+		var dir: Vector3 = p["dir"]
+		var target: Vector3 = (p["body"] as Node3D).global_transform * (p["at"] as Vector3)
+		var tail := target - dir * (PUSH_GAP + float(p["len"]) * e)
+		# basis with +Y along the push
+		var side := dir.cross(Vector3.UP)
+		if side.length() < 0.1:
+			side = dir.cross(Vector3.RIGHT)
+		side = side.normalized()
+		var b := Basis(side, dir, side.cross(dir)).orthonormalized()
+		node.global_transform = Transform3D(b.scaled(Vector3.ONE * maxf(e, 0.001)), tail)
 
 
 ## A new icon, or {} when its art isn't in ../assets/icons.
@@ -322,6 +448,108 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 			break      # only the first
 
 
+## The stage's target. A goal (goto) gets a spot marker; a walk command (vel,
+## follow) gets the gliding pace arrow, plus the kick icon on a moving start.
+func _add_target(data: Dictionary, tint: Color, p: String) -> void:
+	var tg = data.get("target")
+	if not tg is Dictionary:
+		return
+	if not tg.has("follow"):
+		var a: Array = tg["at"]
+		_add_spot_marker(Vector3(a[0], 0, a[2]), self, tint, p)
+		return
+	var v: Array = tg["vel"]
+	var vel := Vector3(v[0], 0, v[2])
+	var follow := int(tg["follow"])
+	if vel.length() > 1e-3:
+		_add_pace(vel, follow, tint)
+	var k: Array = tg.get("kick", [0, 0, 0])
+	var kick := Vector3(k[0], 0, k[2])
+	if kick.length() > 1e-3:
+		var icon := _add("kick", 0.0, KICK_TIME, _bodies[follow], Vector3.ZERO, Vector3.ZERO,
+			lerpf(KICK_SIZE.x, KICK_SIZE.y, clampf(kick.length() / KICK_FULL, 0.0, 1.0)), tint, p)
+		if not icon.is_empty():
+			icon["trail"] = kick.normalized()
+
+
+## An O on the clay at `at` and an arrow above it, flipped to point down at it,
+## for the whole replay. With `body` other than self, `at` is a world offset
+## from that body (not turned with it), kept on the clay.
+func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String) -> void:
+	at.y = 0.004
+	var mark := _add("target_mark", 0.0, INF, body, at, Vector3.ZERO, TARGET_SIZE, tint, p)
+	# anchored on the art's top edge (where the arrow points), turned upside
+	# down: the tip sits on the O's centre from any view, the arrow above it on
+	# screen, bobbing up the screen
+	var arrow := _add("target_arrow", 0.1, INF, body, at, Vector3.ZERO, ARROW_SIZE, tint, p)
+	for icon in [mark, arrow]:
+		if not icon.is_empty() and body != self:
+			icon["follow"] = true
+	if not arrow.is_empty():
+		arrow["screen_bob"] = 0.08
+		arrow["flip"] = true
+
+
+## The pace arrow: worked out here from the frames, so scrubbing works. Each
+## glide starts PACE_AHEAD in front of the hips along `vel` and moves at `vel`
+## until it's PACE_FAR further than that from the hips, or PACE_CYCLE is up.
+func _add_pace(vel: Vector3, follow: int, tint: Color) -> void:
+	var mat := _material(USES["pace"][0], true)
+	if mat == null or _frames.is_empty():
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh(FLOOR)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_instance_shader_parameter("tint", tint)
+	mi.visible = false
+	add_child(mi)
+	var dir := vel.normalized()
+	var starts: Array = []
+	var anchors: Array = []
+	for i in _frames.size():
+		var hips := _body_at(follow, i).origin
+		var t := i * dt
+		if not starts.is_empty():
+			var at: Vector3 = anchors[-1] + vel * (t - float(starts[-1]))
+			var off := Vector2(at.x - hips.x, at.z - hips.z).length()
+			if t - float(starts[-1]) < PACE_CYCLE and off < PACE_AHEAD + PACE_FAR:
+				continue
+		starts.append(t)
+		anchors.append(hips + dir * PACE_AHEAD)
+	pace = {"mi": mi, "vel": vel, "starts": starts, "anchors": anchors}
+
+
+func _update_pace(t: float) -> void:
+	if pace.is_empty():
+		return
+	var mi: MeshInstance3D = pace["mi"]
+	var starts: Array = pace["starts"]
+	var i := clampi(starts.bsearch(t, false) - 1, 0, starts.size() - 1)
+	var t0: float = starts[i]
+	var t1: float = starts[i + 1] if i + 1 < starts.size() else INF
+	var fade := clampf((t - t0) / PACE_FADE.x, 0.0, 1.0) * clampf((t1 - t) / PACE_FADE.y, 0.0, 1.0)
+	mi.visible = fade > 0.001
+	if not mi.visible:
+		return
+	var vel: Vector3 = pace["vel"]
+	var pos: Vector3 = pace["anchors"][i] + vel * (t - t0)
+	# the art's tip is the plane's -Z edge, laid along the heading; the plane
+	# turns about that axis to face the camera as well as it can (lying flat at
+	# hip height it would be edge-on to a low camera)
+	var dir := vel.normalized()
+	var normal := Vector3.UP
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var to_cam := cam.global_position - pos
+		var n := to_cam - dir * to_cam.dot(dir)
+		if n.length() > 1e-3:
+			normal = n.normalized()
+	var b := Basis(normal.cross(-dir), normal, -dir).scaled(Vector3.ONE * PACE_SIZE)
+	mi.global_transform = Transform3D(b, pos)
+	mi.set_instance_shader_parameter("fade", fade)
+
+
 ## "!" over the head while a foot is at the bales.
 func _add_alerts(data: Dictionary, p: String, tint: Color) -> void:
 	if not (_index.has(p + "foot_l") and _index.has(p + "foot_r") and _geoms.has(p + "head")):
@@ -338,7 +566,7 @@ func _add_alerts(data: Dictionary, p: String, tint: Color) -> void:
 			Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.06, 0), ALERT_SIZE, tint, p)
 
 
-## An arrow under a wrestler lifted off the clay: both feet up while the hips
+## A bird under a wrestler lifted off the clay: both feet up while the hips
 ## stay up too (a fall also lifts the feet, but drops the hips).
 func _add_lifts(p: String, tint: Color) -> void:
 	if not (_index.has(p + "foot_l") and _index.has(p + "foot_r") and _index.has(p + "pelvis")):
@@ -356,6 +584,7 @@ func _add_lifts(p: String, tint: Color) -> void:
 		if not icon.is_empty():
 			icon["ground"] = true
 			icon["bob"] = 0.08
+			icon["fly_with"] = pel
 
 
 ## Chevrons while one wrestler drives the other back, from the replay's
@@ -523,6 +752,8 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 
 
 func update(t: float) -> void:
+	_update_pushes(t)
+	_update_pace(t)
 	var dazed := {}
 	var won := {}
 	for icon in icons:
@@ -586,6 +817,31 @@ func update(t: float) -> void:
 			if cam:
 				var d := cam.unproject_position(target + Vector3(0, 0.15, 0)) - cam.unproject_position(pos + lift)
 				spin = atan2(-d.x, -d.y)
+		if icon.has("trail"):
+			# behind the body along a world direction, pointing (on screen) along it
+			var dir: Vector3 = icon["trail"]
+			pos -= dir * KICK_BEHIND
+			if cam:
+				var d := cam.unproject_position(pos + dir) - cam.unproject_position(pos)
+				spin = atan2(-d.y, d.x)       # the art points right
+		var mirror := 1.0
+		if icon.has("fly_with") and cam:
+			# the art flies left: mirror it for rightward motion, then tilt it up / down
+			var v := _velocity(int(icon["fly_with"]), t)
+			if v.length() > LIFT_STILL:
+				var d := cam.unproject_position(pos + v) - cam.unproject_position(pos)
+				var ang := atan2(-d.y, absf(d.x))       # climb angle on screen, up = +
+				if d.x > 0.0:
+					mirror = -1.0
+				spin = clampf(ang, -LIFT_TILT, LIFT_TILT) * (1.0 if d.x > 0.0 else -1.0)
+		if icon.has("follow"):
+			# a world offset from the body's position (not turned with it), on the clay
+			pos = (icon["body"] as Node3D).global_position + (icon["local"] as Vector3)
+			pos.y = 0.004
+		if icon.has("flip"):
+			spin += PI        # about its origin: a TOP-anchored icon then rises from it
+		if icon.has("screen_bob") and cam:
+			lift += cam.global_transform.basis.y * float(icon["screen_bob"]) * (0.5 + 0.5 * sin(TAU * 1.4 * t))
 		if icon.has("ground"):
 			pos.y = 0.02
 		mi.global_position = pos + lift
@@ -596,6 +852,18 @@ func update(t: float) -> void:
 		if mi is MeshInstance3D:
 			mi.set_instance_shader_parameter("spin", spin)
 			mi.set_instance_shader_parameter("fade", fade)
+			if icon.has("fly_with"):
+				mi.set_instance_shader_parameter("mirror", mirror)
+
+
+## A body's world velocity at time t, from the frames over about +-0.06 s.
+func _velocity(body: int, t: float) -> Vector3:
+	var f := int(round(t / dt))
+	var a := maxi(f - 3, 0)
+	var b := mini(f + 3, _frames.size() - 1)
+	if b <= a:
+		return Vector3.ZERO
+	return (_body_at(body, b).origin - _body_at(body, a).origin) / ((b - a) * dt)
 
 
 ## A per-frame value at time t, held at its last value inside [.., t1).
@@ -632,8 +900,9 @@ static func _mesh(anchor: int) -> PrimitiveMesh:
 		else:
 			var q := QuadMesh.new()
 			q.size = Vector2.ONE
-			# bottom / corner: the art's bottom (and left) edge, inside the shader's pad, sits ~11% in
-			q.center_offset = Vector3(0.39 if anchor == CORNER else 0.0, 0.39 if anchor in [BOTTOM, CORNER] else 0.0, 0)
+			# bottom / corner / top: the art's bottom (and left) / top edge, inside the shader's pad, sits ~11% in
+			var oy := 0.39 if anchor in [BOTTOM, CORNER] else -0.39 if anchor == TOP else 0.0
+			q.center_offset = Vector3(0.39 if anchor == CORNER else 0.0, oy, 0)
 			_meshes[anchor] = q
 	return _meshes[anchor]
 
@@ -652,6 +921,8 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		m.shader = load("res://icon_decal.gdshader" if floor else "res://icon.gdshader")
 		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
 		# states (daze, alert, gunbai...) draw over moments (grips, hits)
-		m.render_priority = 10 if art in ["grip", "grip light", "hit", "whoosh"] else 11
+		# states (daze, alert, gunbai...) draw over moments (grips, hits), and the
+		# arrows over the floor marks they point at (O / X)
+		m.render_priority = 10 if art in ["grip", "grip light", "hit", "whoosh"] else 12 if art == "arrow" else 11
 		_materials[key] = m
 	return _materials[key]

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import collections
 import os
+import pickle
 import shutil
 import sys
 import time
@@ -30,6 +31,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import roster  # noqa: E402
+from sumo.env import CLOCK_OBS, OBS_DIM, PRE_CLOCK_OBS_DIM  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
@@ -54,12 +56,23 @@ class SaveCallback(BaseCallback):
         self.last_pool = 0
         self.t0 = time.time()
         self.n0 = None          # timestep count at start (non-zero when resuming)
+        self.rung_start = None  # timestep count when this run dir was first trained (stage curricula)
+        self.last_progress = -np.inf
         os.makedirs(os.path.join(run_dir, "checkpoints"), exist_ok=True)
 
     def _on_step(self) -> bool:
         n = self.num_timesteps
         if self.n0 is None:
             self.n0 = n
+            mark = os.path.join(self.run_dir, "rung_start.txt")
+            if not os.path.exists(mark):
+                with open(mark, "w") as f:
+                    f.write(str(n))
+            with open(mark) as f:
+                self.rung_start = int(f.read().strip())
+        if n - self.last_progress >= 100_000:   # stage curricula (e.g. the walk's head-cost ramp)
+            self.last_progress = n
+            self.model.get_env().env_method("set_progress", n - self.rung_start)
         for i, info in enumerate(self.locals.get("infos", [])):
             ep = info.get("episode")
             if ep is not None:
@@ -92,6 +105,29 @@ class SaveCallback(BaseCallback):
         return True
 
 
+def load_init(path: str, venv, ppo_kwargs: dict) -> PPO:
+    """Load a policy to continue from. One saved before the gait clock was added
+    (two fewer inputs) is rebuilt at the new input size with zero weights on the
+    clock inputs, so it behaves exactly as before until training uses them."""
+    old = PPO.load(path, device="cpu")
+    n_old = old.observation_space.shape[0]
+    if n_old == OBS_DIM:
+        # custom action_space: older policies were saved with [-1, 1] bounds
+        return PPO.load(path, env=venv, custom_objects={"action_space": venv.action_space},
+                        **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
+    assert n_old == PRE_CLOCK_OBS_DIM, f"{path}: {n_old} inputs, expected {OBS_DIM} or {PRE_CLOCK_OBS_DIM}"
+    model = PPO("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
+    c = CLOCK_OBS[0]
+    state = old.policy.state_dict()
+    for k, w in state.items():
+        if w.ndim == 2 and w.shape[1] == n_old:      # first layer of the actor and critic
+            state[k] = torch.cat([w[:, :c], torch.zeros(w.shape[0], 2, dtype=w.dtype), w[:, c:]], dim=1)
+    model.policy.load_state_dict(state)
+    model.num_timesteps = old.num_timesteps
+    print(f"widened {path} from {n_old} to {OBS_DIM} inputs (gait clock)", flush=True)
+    return model
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="stand", choices=CURRICULUM)
@@ -114,6 +150,10 @@ def main():
     ap.add_argument("--save-every", type=float, default=500_000)
     ap.add_argument("--torch-threads", type=int, default=2)
     ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
+    ap.add_argument("--min-log-std", type=float, default=None,
+                    help="raise the --init policy's action noise to at least this log-std (fresh exploration "
+                         "when a new skill starts from a converged policy)")
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
@@ -164,18 +204,29 @@ def main():
     ppo_kwargs = dict(
         n_steps=n_steps, batch_size=n_steps * args.n_envs // 4, n_epochs=5,
         learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=0.2,
-        ent_coef=0.0, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
+        ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device="cpu", verbose=0,
     )
     if args.init:
         print(f"initialising from {args.init}")
-        # custom action_space: older policies were saved with [-1, 1] bounds
-        model = PPO.load(args.init, env=venv, custom_objects={"action_space": venv.action_space},
-                         **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
+        model = load_init(args.init, venv, ppo_kwargs)
         vn = args.init[:-4] + "_vecnormalize.pkl"
         if os.path.exists(vn):
-            old = VecNormalize.load(vn, venv.venv)
-            venv.obs_rms = old.obs_rms          # keep observation scaling consistent
+            with open(vn, "rb") as f:
+                obs_rms = pickle.load(f).obs_rms
+            if obs_rms.mean.shape[0] == PRE_CLOCK_OBS_DIM:     # saved before the gait clock
+                obs_rms.mean = np.insert(obs_rms.mean, CLOCK_OBS[0], [0.0, 0.0])
+                obs_rms.var = np.insert(obs_rms.var, CLOCK_OBS[0], [1.0, 1.0])
+            venv.obs_rms = obs_rms              # keep observation scaling consistent
+            # inputs that never varied in the earlier stages (e.g. a velocity command that was
+            # always 0) would be divided by ~0 and clip to +-10 once they do vary: give them
+            # unit scale instead, so they enter the network at their raw size
+            flat = (obs_rms.var < 1e-6) & (np.abs(obs_rms.mean) < 1e-6)
+            venv.obs_rms.mean[flat], venv.obs_rms.var[flat] = 0.0, 1.0
+        if args.min_log_std is not None:
+            with torch.no_grad():
+                model.policy.log_std.clamp_(min=args.min_log_std)
+            print(f"action noise raised to log-std >= {args.min_log_std}", flush=True)
     else:
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)

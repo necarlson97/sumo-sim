@@ -35,7 +35,39 @@ def _quat(q):   # -> Godot Quaternion(x, y, z, w)
     return [round(float(q[1]), 4), round(float(q[3]), 4), round(float(-q[2]), 4), round(float(q[0]), 4)]
 
 
-def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = None):
+TARGET_LEAD = 1.5   # s a moving target marker runs ahead of the ideal position
+GAMMA = 0.99     # training's discount, for the return-to-go the critic is trying to predict
+
+
+def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
+    """Per frame, for the viewer's training panel: the reward of the step that led
+    to the frame, split into the stage's named terms; the discounted return
+    actually collected from there on, next to the critic's estimate V(s) of it
+    (`values`, one per frame, if the caller had a policy); and the raw action."""
+    log = getattr(env, "step_log", None)
+    if not log or len(log["reward"]) != n_frames:
+        return None
+    names = []
+    for t in log["terms"]:
+        names += [k for k in t if k not in names]
+    rew = np.asarray(log["reward"])
+    ret = np.zeros(n_frames)       # return-to-go from frame i: rewards of steps i+1 ..
+    acc = 0.0
+    for i in range(n_frames - 1, -1, -1):
+        ret[i] = acc
+        acc = rew[i] + GAMMA * acc
+    r3 = lambda xs: [round(float(x), 3) for x in xs]   # noqa: E731
+    out = {"reward": r3(rew), "terms": {k: r3([t.get(k, 0.0) for t in log["terms"]]) for k in names},
+           "return_to_go": r3(ret), "gamma": GAMMA,
+           "action": [[round(float(x), 2) for x in a] for a in log["action"]],
+           "action_clip": 1.0}
+    if values is not None and len(values) == n_frames:
+        out["value"] = r3(values)
+    return out
+
+
+def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = None,
+                  values: list[float] | None = None):
     m = env.model
     nb = m.nbody - 1
     geoms = []
@@ -60,14 +92,16 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
         xpos = f[1:1 + 3 * nb].reshape(nb, 3)
         xquat = f[1 + 3 * nb:].reshape(nb, 4)
         out_frames.append({"t": round(t, 3), "p": [_pos(p) for p in xpos], "q": [_quat(q) for q in xquat]})
-    # per wrestler: resting face, body stamina per frame, and the moments it was
-    # hit ([t, "l"/"r" side of its body]) or struck / grabbed the opponent
+    # per wrestler: resting face, body stamina per frame, each joint's stamina
+    # per frame ("joints", % of its more tired muscle group, in "joint_names"
+    # order), and the moments it was hit ([t, "l"/"r" side of its body]) or
+    # struck / grabbed the opponent
     faces = []
     log = getattr(env, "face_log", None)
     if log and len(log[0]["stamina"]) == len(frames):
         for w, f in zip(env.wrestlers, log):
             face = w.athlete.face
-            faces.append({"prefix": w.p, "name": w.athlete.name,
+            faces.append({"prefix": w.p, "name": w.athlete.name, "joint_names": w.joint_names,
                           "eyes": face[0] if face else None, "mouth": face[1] if face else None, **f})
     # per wrestler, for the viewer's event icons:
     #   grips      per frame, GRIP_FIELDS for the left hand then the right: the
@@ -97,5 +131,30 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
             "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {}}
+    # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
+    # world), at (point in the body's frame)}; drawn as arrows by the viewer
+    pushes = getattr(env, "push_log", None)
+    if pushes:
+        data["pushes"] = [{"t0": e["t0"], "t1": e["t1"], "body": e["body"], "force": _pos(e["force"]),
+                           "at": _pos(e["at"])} for e in pushes]
+    # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow
+    # marker: {at (world, on the clay)} for a goal; for the velocity-tracking walk
+    # stages also vel (commanded world m/s), follow (the body index it tracks)
+    # and lead (s): the marker stays vel * lead ahead of that body on the clay;
+    # kick (world m/s) is the velocity a moving start gave that body, if any
+    target = getattr(env.stage, "target", None)
+    if target is not None:
+        at = target["at"]
+        data["target"] = {"at": _pos([at[0], at[1], 0.0])}
+        if "vel" in target:
+            vel = target["vel"]
+            data["target"].update(vel=_pos([vel[0], vel[1], 0.0]), lead=TARGET_LEAD,
+                                  follow=int(target["follow"]) - 1)
+            if "kick" in target:
+                kick = target["kick"]
+                data["target"]["kick"] = _pos([kick[0], kick[1], 0.0])
+    train = _train_log(env, len(frames), values)
+    if train:
+        data["train"] = train
     with open(path, "w") as fh:
         json.dump(data, fh, separators=(",", ":"))

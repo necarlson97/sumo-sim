@@ -45,7 +45,17 @@ flatpak run org.godotengine.Godot --path godot_viewer -- --replay=$PWD/replays/s
 # and have the viewer reload it whenever it changes
 .venv/bin/python scripts/live.py
 gd-godot-engine-snapcraft --path godot_viewer -- --live
+```
 
+On Windows (PowerShell) the Godot editor binary from Steam does the same; the
+viewer flags after `--` are unchanged:
+
+```powershell
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --live
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --replay=F:\godot\sumo-sim\replays\stand.json
+```
+
+```bash
 # print the strength-vs-angle tables
 .venv/bin/python scripts/strength_table.py
 ```
@@ -77,7 +87,8 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `sumo/env.py` | The Gymnasium env: observations, contacts, and win/loss events. |
 | `sumo/stages.py` | The curriculum: per-stage reset, command, reward, perturbations, and opponent. |
 | `sumo/opponent.py` | Loads a frozen policy to drive wrestler B. |
-| `sumo/replay.py` | Exports replay JSON for Godot (converts z-up to y-up). |
+| `sumo/replay.py` | Exports replay JSON for Godot (converts z-up to y-up). With a policy, it also writes a `train` block: each step's reward split into the stage's named terms (`Stage.terms`), the critic's V(s) next to the discounted return actually collected, and the raw action. |
+| `sumo/train_info.py` | Summarises how a policy was trained, for the viewer's training card: timesteps, the last TensorBoard scalars with their history, and the run's ladder gate evaluations. `watch.py` and `live.py` put it in the replay's meta. |
 | `sumo/athlete.py` | One wrestler's body size and trait `Modifiers`, and how tag effects map onto them. |
 | `sumo/roster.py` | Loads and saves the league data in `data/`: population sampling, size buckets, skin tones, monikers, roster generation. |
 | `sumo/bout.py` | Runs a bout between two athletes with two frozen policies, in parallel worker processes. |
@@ -85,16 +96,18 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `sumo/balance.py` | Tag balancing: buffs losing tags, nerfs winning ones. |
 | `sumo/honbasho.py` | Banzuke, daily matchmaking, playoffs, promotion and demotion. |
 | `godot_viewer/face.gd` | Cartoon faces in the viewer: resting eyes and mouth from the wrestler's data, plus blinks and reactions to hits, strikes, grabs and low stamina. |
-| `godot_viewer/body_marks.gd` | Nipples (small bumps in a darker, redder shade of the skin) and a belly button: `assets/belly_buttons/outtie.png` for a wrestler with `"outtie": true` in their roster entry (~10% of the roster, as in real people), else the art for their weight tag. |
+| `godot_viewer/body_marks.gd` | Nipples (small bumps in a darker, redder shade of the skin) and a belly button (a darker shade of the skin, lit by `toon_mark.gdshader` so it shades with the belly): `assets/belly_buttons/outtie.png` for a wrestler with `"outtie": true` in their roster entry (~10% of the roster, as in real people), else the art for their weight tag. |
 | `godot_viewer/breath.gd` | Breathing in the viewer only: belly and chest thin front-to-back on each exhale, from ~15 breaths/min when fresh up to ~50 when out of stamina. |
 | `assets/` | Face art (`eyes/`, `mouths/`), 720×720 PNGs on a shared face frame. Eye images hold only the image-left eye; the other eye is its mirror image. |
 | `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each), `banzuke.json`, `honbasho/` results. |
 | `scripts/` | `train.py`, `watch.py`, `strength_table.py`, `balance_tags.py`, `make_roster.py`, `finetune_roster.py`, `honbasho.py` |
-| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y]` saves one frame and quits. |
-| `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. |
+| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y] [--pitch=RAD]` saves one frame and quits. |
+| `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. Feet are drawn as rounded boxes (the colliders stay plain boxes). |
 | `godot_viewer/stat_card.gd` | A card per wrestler on screen (left and right, or right alone): rank, shikona, stable, height / weight with their tags, career record and traits; hovering a tag explains it. Reads `data/` fresh on every replay load. |
+| `godot_viewer/body_stamina.gd` | The stat card's stamina figure: a flat body whose parts are capsule gauges filling with each joint's stamina (its most tired muscle group), in front of a big capsule filling with body stamina. Hover a part for its number. |
 | `godot_viewer/portrait.gd` | The card's live portrait: the wrestler's body rebuilt as a joint tree, posed, and rendered by its own camera to a transparent texture; it keeps blinking, breathing and swaying. |
-| `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: grip / grip light (mawashi / flesh hold, sized by force), whoosh (hold slipping or torn away), hit, star (tachiai clash), spiral (dazed), `!` (foot at the bales), arrow (lifted), droplets (effort well above recovery), X + arrow on the clay (the touch that ended the bout), chevrons (driving the opponent back), corner flash (a trip, at the foot), anger mark (back turned to a close opponent), sparkle (morozashi: both holds inside), gunbai (over the winner and high over the ring, tilted to their side, under the guessed kimarite). Data comes from the replay's `events`, `faces` and `result` (see `sumo/replay.py`); I toggles them. |
+| `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: grip / grip light (mawashi / flesh hold, sized by force), whoosh (hold slipping or torn away), hit, star (tachiai clash), spiral (dazed), `!` (foot at the bales), flying bird (airborne, in their own colour), droplets (effort well above recovery), X + arrow on the clay (the touch that ended the bout), chevrons (driving the opponent back), corner flash (a trip, at the foot), anger mark (back turned to a close opponent), sparkle (morozashi: both holds inside), gunbai (over the winner and high over the ring, tilted to their side, under the guessed kimarite), and a 3D arrow for each outside push (the `stand_perturbed` shoves, recorded from `xfrc_applied`), pointing the way it pushes, sized by and labelled with its force. Data comes from the replay's `events`, `faces`, `result` and `pushes` (see `sumo/replay.py`); I toggles them. |
+| `godot_viewer/train_panel.gd` | The training panel (T toggles it): a card with the run's steps, gate evaluations and PPO numbers (each with a sparkline over the run), the 32 raw actions at the playhead with clipped ones in coral, effort per effector, and charts of the reward per step stacked by term and of V(s) against the return collected. Hover a heading or row for what it means. |
 | `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `flatpak run org.godotengine.Godot --path godot_viewer -s pose_gallery.gd`. |
 
 ## How a wrestler is controlled
@@ -178,13 +191,14 @@ Joint angles and velocities are included alongside the target-based quantities b
 | 4 | `walk_forward` | upright | Track a forward speed with the chest facing forward. |
 | 5 | `walk_backward` | | Same, backward. |
 | 6 | `strafe` | | Same, sideways (random direction). |
-| 7 | `goto_facing` | | Reach a goal point with the chest facing a given direction. |
-| 8 | `goto_gaze` | | Reach a goal point while looking at a 3-D point. |
-| 9 | `box_push_over` | 90 kg box in front | Topple it onto its back. |
-| 10 | `box_pull_over` | | Topple it onto its face. Needs grip. |
-| 11 | `box_mixed` | | Commanded per episode: push over, pull over, or push out of the ring. |
-| 12 | `static_opponent` | facing a frozen stage-3 policy | Make it lose (non-sole touch or ring-out). Small penalty for not facing them. |
-| 13 | `sumo` | both in shikiri | Self-play against a pool of past snapshots. |
+| 7 | `walk_perturbed` | | Forward, backward or sideways (picked per episode) while being shoved, at 60% of `stand_perturbed`'s push strength. |
+| 8 | `goto_facing` | | Reach a goal point with the chest facing a given direction. |
+| 9 | `goto_gaze` | | Reach a goal point while looking at a 3-D point. |
+| 10 | `box_push_over` | 90 kg box in front | Topple it onto its back. |
+| 11 | `box_pull_over` | | Topple it onto its face. Needs grip. |
+| 12 | `box_mixed` | | Commanded per episode: push over, pull over, or push out of the ring. |
+| 13 | `static_opponent` | facing a frozen `stand_perturbed` policy | Make it lose (non-sole touch or ring-out). Small penalty for not facing them. |
+| 14 | `sumo` | both in shikiri | Self-play against a pool of past snapshots. |
 
 You listed "push the box onto its back" twice, so it's a single stage here.
 
