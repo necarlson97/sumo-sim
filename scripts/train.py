@@ -31,7 +31,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import roster  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
-from sumo.training import make_env_fns  # noqa: E402
+from sumo.training import MP_START, make_env_fns  # noqa: E402
 
 
 def save_pair(model: PPO, venv: VecNormalize, base: str):
@@ -156,7 +156,7 @@ def main():
     for i, st in enumerate(env_stages):
         env_fns += make_env_fns(st, 1, args.seed + i, stage_kwargs if st == args.stage else None, env_kwargs)
     print("workers:", dict(collections.Counter(env_stages)), flush=True)
-    venv = SubprocVecEnv(env_fns, start_method="forkserver")
+    venv = SubprocVecEnv(env_fns, start_method=MP_START)
     venv = VecMonitor(venv)
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
 
