@@ -162,6 +162,8 @@ def resolve_athlete(spec: str) -> Athlete:
 
 
 # ---------------------------------------------------------------------- looks
+OUTTIE_SHARE = 0.10   # of people with an outie belly button (the rest are innies)
+
 # Monk Skin Tone scale (Google / Ellis Monk), light to dark.
 SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
                  "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
@@ -247,6 +249,7 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
             "tags": {"height": scalar_tag(tags, "height", hz), "weight": scalar_tag(tags, "weight", wz),
                      "special": sorted(pairs[i])},
             "eyes": None, "mouth": None,  # face art, assigned by hand
+            "outtie": False,
             "policy": None,
             "rank": None,
             "history": [],
@@ -256,4 +259,7 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
         w["shikona"], w["id"] = name, slug(name)
         stables[w["stable"]]["members"].append(w["id"])
         wrestlers.append(w)
+    # drawn last, so the rest of a seeded roster is unchanged
+    for i in rng.choice(n, round(n * OUTTIE_SHARE), replace=False):
+        wrestlers[i]["outtie"] = True
     return wrestlers, stables

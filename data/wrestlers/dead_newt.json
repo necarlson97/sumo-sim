@@ -21,6 +21,7 @@
   },
   "eyes": "hollow",
   "mouth": "tongue",
+  "outtie": false,
   "policy": null,
   "rank": null,
   "history": []

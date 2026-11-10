@@ -8,6 +8,7 @@ extends SubViewport
 
 const Face = preload("res://face.gd")
 const Breath = preload("res://breath.gd")
+const BodyMarks = preload("res://body_marks.gd")
 const Poses = preload("res://poses.gd")
 const Style = preload("res://style.gd")
 
@@ -105,6 +106,7 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			pivot.add_child(mi)
 			parts[part].add_child(pivot)
 			pivots.append([pivot, Breath.DEPTH[kind]])
+			BodyMarks.add(g, pivot, info)
 		else:
 			parts[part].add_child(mi)
 		if kind == "head" and g["type"] == "sphere":

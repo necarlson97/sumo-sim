@@ -76,8 +76,11 @@ class SaveCallback(BaseCallback):
                 sps = (n - self.n0) / (time.time() - self.t0)
                 extra = "".join(f"  | {st}: {np.mean([e[0] for e in b]):.0f}/{np.mean([e[1] for e in b]):.0f}"
                                 for st, b in list(self.episodes.items())[1:] if b)
-                print(f"[{n:>10d}] mean return {mean_r:8.2f}  mean len {mean_l:7.1f}  {sps:6.0f} steps/s{extra}",
-                      flush=True)
+                # share of sampled actions outside [-1, 1]: creeping up means the policy is
+                # drifting toward bang-bang control (the action-bound penalty should hold it low)
+                sat = float(np.mean(np.abs(self.model.rollout_buffer.actions) > 1.0))
+                print(f"[{n:>10d}] mean return {mean_r:8.2f}  mean len {mean_l:7.1f}  {sps:6.0f} steps/s"
+                      f"  sat {sat:.2f}{extra}", flush=True)
                 if mean_r > self.best:
                     self.best = mean_r
                     save_pair(self.model, venv, os.path.join(self.run_dir, "best"))
@@ -166,7 +169,9 @@ def main():
     )
     if args.init:
         print(f"initialising from {args.init}")
-        model = PPO.load(args.init, env=venv, **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
+        # custom action_space: older policies were saved with [-1, 1] bounds
+        model = PPO.load(args.init, env=venv, custom_objects={"action_space": venv.action_space},
+                         **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
         vn = args.init[:-4] + "_vecnormalize.pkl"
         if os.path.exists(vn):
             old = VecNormalize.load(vn, venv.venv)

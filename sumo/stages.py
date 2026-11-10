@@ -69,6 +69,9 @@ def _wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
+ACTION_BOUND_WEIGHT = 0.05   # per (unit beyond +-1)^2, summed over action dims
+
+
 class Stage:
     name = "base"
     scene = SceneSpec(1)
@@ -134,7 +137,8 @@ class Stage:
         return 0.0, False, {}
 
     def posture_terms(self, env) -> float:
-        """Small shared costs: muscle effort, action jerk, head jitter."""
+        """Small shared costs: muscle effort, action jerk, head jitter, and
+        actions beyond the [-1, 1] the body actually uses."""
         w = env.me
         effort = w.muscles.avg_effort
         prev = getattr(self, "_prev_action", w.action)
@@ -143,7 +147,9 @@ class Stage:
         # steady head: penalise head acceleration (jitter, bobbing, snapping)
         cfg = env.cfg
         head = min((env.head_acc[0] / cfg.head_jitter_scale) ** 2, 4.0)
-        return -0.2 * effort - 0.05 * jerk - cfg.head_jitter_weight * head
+        excess = np.maximum(np.abs(env.raw_action) - 1.0, 0.0)
+        bound = ACTION_BOUND_WEIGHT * float(np.sum(excess ** 2))
+        return -0.2 * effort - 0.05 * jerk - cfg.head_jitter_weight * head - bound
 
 
 def balance_reward(env, w=None, height_frac=0.95) -> tuple[float, dict]:

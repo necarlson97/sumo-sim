@@ -21,6 +21,7 @@
   },
   "eyes": "squint",
   "mouth": "frown",
+  "outtie": false,
   "policy": null,
   "rank": null,
   "history": []

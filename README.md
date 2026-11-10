@@ -4,7 +4,7 @@ Physically simulated sumo wrestlers trained with reinforcement learning.
 
 * **Physics:** MuJoCo. Each wrestler is a 15-body capsule/sphere/box humanoid with 28 hinge joints.
 * **Learning:** Stable-Baselines3 PPO. Runs headless across many processes, with checkpoints and tensorboard logs.
-* **Viewing:** a small Godot 4.3 project (`godot_viewer/`) replays recorded episodes. MuJoCo's own viewer works for live debugging.
+* **Viewing:** a small Godot 4 project (`godot_viewer/`, run with the Flathub `org.godotengine.Godot`) replays recorded episodes. MuJoCo's own viewer works for live debugging.
 
 ## Setup
 
@@ -37,8 +37,14 @@ python3 -m venv .venv
 .venv/bin/python scripts/watch.py --model runs/stand/best.zip --stage stand --viewer
 
 # open the newest replay in Godot (or open godot_viewer/ in the editor and press F5)
-gd-godot-engine-snapcraft --path godot_viewer
-gd-godot-engine-snapcraft --path godot_viewer -- --replay=$PWD/replays/stand.json
+flatpak run org.godotengine.Godot --path godot_viewer
+flatpak run org.godotengine.Godot --path godot_viewer -- --replay=$PWD/replays/stand.json
+
+# watch training as it happens: keep replays/live.json fresh from the newest policy
+# (the ladder's current rung by default; --run / --which best|latest to choose),
+# and have the viewer reload it whenever it changes
+.venv/bin/python scripts/live.py
+gd-godot-engine-snapcraft --path godot_viewer -- --live
 
 # print the strength-vs-angle tables
 .venv/bin/python scripts/strength_table.py
@@ -79,6 +85,7 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `sumo/balance.py` | Tag balancing: buffs losing tags, nerfs winning ones. |
 | `sumo/honbasho.py` | Banzuke, daily matchmaking, playoffs, promotion and demotion. |
 | `godot_viewer/face.gd` | Cartoon faces in the viewer: resting eyes and mouth from the wrestler's data, plus blinks and reactions to hits, strikes, grabs and low stamina. |
+| `godot_viewer/body_marks.gd` | Nipples (small bumps in a darker, redder shade of the skin) and a belly button: `assets/belly_buttons/outtie.png` for a wrestler with `"outtie": true` in their roster entry (~10% of the roster, as in real people), else the art for their weight tag. |
 | `godot_viewer/breath.gd` | Breathing in the viewer only: belly and chest thin front-to-back on each exhale, from ~15 breaths/min when fresh up to ~50 when out of stamina. |
 | `assets/` | Face art (`eyes/`, `mouths/`), 720×720 PNGs on a shared face frame. Eye images hold only the image-left eye; the other eye is its mirror image. |
 | `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each), `banzuke.json`, `honbasho/` results. |
@@ -88,7 +95,7 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `godot_viewer/stat_card.gd` | A card per wrestler on screen (left and right, or right alone): rank, shikona, stable, height / weight with their tags, career record and traits; hovering a tag explains it. Reads `data/` fresh on every replay load. |
 | `godot_viewer/portrait.gd` | The card's live portrait: the wrestler's body rebuilt as a joint tree, posed, and rendered by its own camera to a transparent texture; it keeps blinking, breathing and swaying. |
 | `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: grip / grip light (mawashi / flesh hold, sized by force), whoosh (hold slipping or torn away), hit, star (tachiai clash), spiral (dazed), `!` (foot at the bales), arrow (lifted), droplets (effort well above recovery), X + arrow on the clay (the touch that ended the bout), chevrons (driving the opponent back), corner flash (a trip, at the foot), anger mark (back turned to a close opponent), sparkle (morozashi: both holds inside), gunbai (over the winner and high over the ring, tilted to their side, under the guessed kimarite). Data comes from the replay's `events`, `faces` and `result` (see `sumo/replay.py`); I toggles them. |
-| `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `gd-godot-engine-snapcraft --path godot_viewer -s pose_gallery.gd`. |
+| `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `flatpak run org.godotengine.Godot --path godot_viewer -s pose_gallery.gd`. |
 
 ## How a wrestler is controlled
 
@@ -97,7 +104,7 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | slice | meaning |
 |---|---|
 | 0-14 | Position targets for the left hand, right hand, left foot, right foot, and head, centred on the neutral stance, so action 0 means "stand neutral". The ranges are asymmetric per axis (`TARGET_POS` / `TARGET_NEG` in `wrestler.py`) and sized for the full repertoire: fists on the clay, feet drawn 0.65 m up into a deep shikiri crouch, a wide shiko stance, and the head down at chest height. The y axis is mirrored so that + means outward on both sides. |
-| 15-19 | Effort per effector. This scales joint stiffness. |
+| 15-19 | Effort per effector: neural drive. It scales joint stiffness *and* caps force, from 15% of what the muscles can give at effort 0 to 100% at effort 1. Low effort therefore means a gentle movement even toward a far-away target. |
 | 20-21 | Grip for each hand, from 0 (open) to 1 (max force). |
 | 22 | Torso twist |
 | 23-24 | Gaze yaw and pitch |
@@ -108,7 +115,9 @@ Targets are slew-limited (hands 4 m/s, feet 2.5 m/s, head 1.5 m/s), so a sudden 
 
 **Low-level pipeline**:
 1. Once per 50 Hz control step, damped-least-squares IK solves joint angles that put each effector at its target. It also aligns the head and feet with their commanded orientations. The IK assumes the pelvis is at its *commanded* tilt, so when the feet are planted, the legs hold the pelvis at that tilt.
-2. On every 200 Hz physics step, a joint PD loop pulls toward those angles, with stiffness scaled by effort, plus gravity feed-forward. The muscle model then clips the result.
+2. On every 200 Hz physics step, a joint PD loop pulls toward those angles, with stiffness and maximum force scaled by effort, plus gravity feed-forward. The muscle model then clips the result.
+
+The policy may output actions up to ±4, but the body only uses [-1, 1]. Every stage charges `0.05 × Σ(excess beyond ±1)²` for the overshoot. Without that slack, PPO's Gaussian means drift past the clip, where they get no learning signal, and the policy freezes into bang-bang control. That's what stalled the first `shikiri_rise` runs: 74% of action means were pinned, with feet at full push and full effort, and the head thrown forward. Training logs a `sat` column (the share of sampled actions outside ±1) so a drift like that shows early.
 
 I first tried pure Jacobian-transpose "virtual springs". They can't support body weight near straight knees, because the Jacobian becomes singular there.
 

@@ -21,6 +21,7 @@
   },
   "eyes": "half_lidded",
   "mouth": "gritted",
+  "outtie": false,
   "policy": null,
   "rank": null,
   "history": []

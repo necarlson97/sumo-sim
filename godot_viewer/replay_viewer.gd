@@ -4,6 +4,11 @@ extends Node3D
 ## Which file: `godot --path godot_viewer -- --replay=/abs/path.json`, otherwise
 ## the newest *.json in ../replays/.
 ##
+## Live mode: `-- --live` (or `--live=/abs/path.json`) follows ../replays/live.json,
+## which scripts/live.py keeps rewriting from the newest policy during training.
+## Each replay loops until it finishes; if the file has changed by then, the new
+## episode loads, otherwise the same one plays again.
+##
 ## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
 ## breathes (breath.gd) faster as their stamina runs down.
 ##
@@ -22,6 +27,7 @@ extends Node3D
 ## saves the frame (after hovering the mouse at X,Y if given) and quits.
 
 const Face = preload("res://face.gd")
+const BodyMarks = preload("res://body_marks.gd")
 const Breath = preload("res://breath.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
@@ -39,6 +45,10 @@ var paused := false
 var follow := true
 var replay_files: PackedStringArray = []
 var file_index := 0
+var live_path := ""          # set by --live: reload this file whenever it changes
+var live_mtime := 0
+var live_poll := 0.0
+var live_meta := {}
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -63,6 +73,9 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--replay="):
 			path = arg.substr(9)
+		elif arg == "--live" or arg.begins_with("--live="):
+			live_path = arg.substr(7) if arg.begins_with("--live=") else \
+				ProjectSettings.globalize_path("res://").path_join("../replays/live.json").simplify_path()
 		elif arg.begins_with("--shot="):
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
@@ -70,6 +83,12 @@ func _ready() -> void:
 		elif arg.begins_with("--hover="):
 			var xy := arg.substr(8).split(",")
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
+	if live_path != "":
+		if FileAccess.file_exists(live_path):
+			_load_live()
+		else:
+			hud.text = "Waiting for %s  (run scripts/live.py)" % live_path
+		return
 	if path == "" and replay_files.size() > 0:
 		path = replay_files[replay_files.size() - 1]
 		file_index = replay_files.size() - 1
@@ -281,6 +300,9 @@ func _load(path: String) -> void:
 		add_child(n)
 		bodies.append(n)
 	var breath_pivots := {}   # wrestler prefix -> [pivot, depth] for the parts that breathe
+	var info := {}
+	for f in data.get("faces", []):
+		info[f["prefix"]] = f
 	for g in data["geoms"]:
 		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
@@ -293,6 +315,7 @@ func _load(path: String) -> void:
 			pivot.add_child(mi)
 			bodies[int(g["body"])].add_child(pivot)
 			var prefix := gname.substr(0, gname.find("_") + 1)
+			BodyMarks.add(g, pivot, info.get(prefix, {}))
 			if not breath_pivots.has(prefix):
 				breath_pivots[prefix] = []
 			breath_pivots[prefix].append([pivot, Breath.DEPTH[part]])
@@ -307,6 +330,7 @@ func _load(path: String) -> void:
 	play_time = 0.0
 	paused = false
 	var meta: Dictionary = data.get("meta", {})
+	live_meta = meta
 	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
 	_build_cards(data)
 
@@ -358,7 +382,40 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 		breaths.append(breath)
 
 
+func _load_live() -> void:
+	live_mtime = FileAccess.get_modified_time(live_path)
+	_load(live_path)
+	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s" % [
+		str(live_meta.get("stage", "?")).to_upper(), str(live_meta.get("model", "?")),
+		str(live_meta.get("policy_saved", "?")), str(live_meta.get("episode", "?")),
+		str(live_meta.get("result", ""))])
+
+
+## Live mode: once the current replay (plus its end hold) has played, load the
+## file again if it changed, else loop the one we have.
+func _update_live(delta: float) -> void:
+	live_poll -= delta
+	if live_poll > 0.0:
+		return
+	live_poll = 0.5
+	if not FileAccess.file_exists(live_path):
+		return
+	var changed := FileAccess.get_modified_time(live_path) != live_mtime
+	if frames.is_empty():
+		if changed:
+			_load_live()
+		return
+	var total := (frames.size() - 1) * dt
+	if play_time >= total + END_HOLD and not paused:
+		if changed:
+			_load_live()
+		else:
+			play_time = 0.0
+
+
 func _process(delta: float) -> void:
+	if live_path != "":
+		_update_live(delta)
 	if frames.is_empty():
 		_update_camera()
 		return

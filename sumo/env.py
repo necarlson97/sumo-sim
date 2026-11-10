@@ -23,6 +23,7 @@ CMD_DIM = 16
 SELF_DIM = 198
 OPP_DIM = 37
 BOX_DIM = 17
+ACTION_LIMIT = 4.0
 OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
 
 
@@ -44,7 +45,12 @@ class SumoEnv(gym.Env):
         self._renderer = None
         self._build()
         self.dt = self.cfg.timestep * self.cfg.frame_skip
-        self.action_space = gym.spaces.Box(-1.0, 1.0, (N_ACTIONS,), np.float32)
+        # The policy may output up to +-ACTION_LIMIT; the wrestler clips to [-1, 1]
+        # and stages charge a penalty for the excess (see Stage.posture_terms).
+        # Without that slack, Gaussian means drift past the clip where PPO gets no
+        # gradient, and the policy ends up stuck bang-bang.
+        self.action_space = gym.spaces.Box(-ACTION_LIMIT, ACTION_LIMIT, (N_ACTIONS,), np.float32)
+        self.raw_action = np.zeros(N_ACTIONS)
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32)
         self.render_mode = render_mode
         self.record = record
@@ -156,6 +162,7 @@ class SumoEnv(gym.Env):
 
     def step(self, action):
         m, d = self.model, self.data
+        self.raw_action = np.asarray(action, dtype=float)
         self.me.set_action(action, self.dt)
         if self.opp is not None:
             self.opp.set_action(self.stage.opponent_action(self), self.dt)

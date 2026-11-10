@@ -57,6 +57,12 @@ TARGET_NEG = {   # reach for action -1: backward, inward, down
 KP_PER_PEAK = 4.0
 KD_RATIO = 0.06            # kd = KD_RATIO * kp  (seconds)
 EFFORT_FLOOR = 0.2         # stiffness fraction at effort 0
+# Effort is neural drive: it also caps force, at this fraction of what the
+# muscles can give (at effort 0) rising linearly to all of it (at effort 1).
+# Without this, big target errors saturate every joint regardless of effort
+# and the policy can't ask for a gentle movement (rising from shikiri launched
+# the body into the air at any effort).
+DRIVE_FLOOR = 0.15
 # Max speed at which targets can move (the policy's commands are slew-limited so a
 # jump in the action doesn't teleport the IK solution). m/s for hands/feet/head.
 TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
@@ -351,14 +357,17 @@ class Wrestler:
         self.q_des = q[:-1].copy()
 
     def compute_torque(self, d: mujoco.MjData) -> np.ndarray:
-        """Desired joint torques (before muscle limits): joint PD + feed-forward."""
+        """Desired joint torques: joint PD + feed-forward, with stiffness and force
+        both scaled by effort (the muscle model then applies its own limits)."""
         q = d.qpos[self.qadr]
         qd = d.qvel[self.dadr]
-        eff = EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * self.effort[self.joint_effort_src]
-        kp = self.kp_full * eff
+        effort = self.effort[self.joint_effort_src]
+        kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
         tau = kp * (self.q_des - q) - KD_RATIO * kp * qd
         tau += d.qfrc_bias[self.dadr]            # gravity/coriolis internal model
-        return tau
+        drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
+        cap = self.muscles._cap
+        return np.minimum(np.maximum(tau, -cap[1] * drive), cap[0] * drive)
 
     def begin_step(self, d: mujoco.MjData):
         """Once per control step: IK for the new targets, refresh muscle limits."""
