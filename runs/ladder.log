@@ -32,3 +32,21 @@
 2026-11-09 19:23:59  stand: after 2M steps eval {"success": 1.0, "height": 1.0, "com_off": 0.027}
 2026-11-09 19:23:59  stand: PASSED
 2026-11-09 19:23:59  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init /home/zen/my-coding/godot/projects/sumo-sim/runs/median_stand/best.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 19:34:56  stand: already passed, skipping
+2026-11-09 19:34:56  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_stand\best.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 19:35:19  stand: already passed, skipping
+2026-11-09 19:35:19  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_stand\best.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 19:51:47  shikiri_rise: after 3M steps eval {"success": 0.4, "height": 0.9, "com_off": 0.155, "hands_released": 0.879}
+2026-11-09 19:51:47  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 20:08:26  shikiri_rise: after 6M steps eval {"success": 0.45, "height": 0.89, "com_off": 0.155, "hands_released": 0.895}
+2026-11-09 20:08:26  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 20:25:08  shikiri_rise: after 9M steps eval {"success": 0.65, "height": 0.898, "com_off": 0.131, "hands_released": 0.916}
+2026-11-09 20:25:08  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 20:41:53  shikiri_rise: after 12M steps eval {"success": 0.6, "height": 0.898, "com_off": 0.115, "hands_released": 0.93}
+2026-11-09 20:41:53  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 20:58:37  shikiri_rise: after 15M steps eval {"success": 0.65, "height": 0.926, "com_off": 0.09, "hands_released": 0.93}
+2026-11-09 20:58:37  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 21:15:15  shikiri_rise: after 18M steps eval {"success": 0.65, "height": 0.879, "com_off": 0.102, "hands_released": 0.919}
+2026-11-09 21:15:15  train shikiri_rise: --stage shikiri_rise --run-name median_shikiri_rise --steps 3000000 --init F:\godot\sumo-sim\.claude\worktrees\rl-ladder-progression-cb036c\runs\median_shikiri_rise\latest.zip --rehearse stand --n-envs 12 --torch-threads 4 --wrestler median
+2026-11-09 21:32:10  shikiri_rise: after 21M steps eval {"success": 0.75, "height": 0.908, "com_off": 0.071, "hands_released": 0.945}
+2026-11-09 21:32:10  shikiri_rise: gate not reached within 20M steps -- stopping for a human look

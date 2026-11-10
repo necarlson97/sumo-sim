@@ -2,7 +2,11 @@
 processes started with forkserver stay small)."""
 from __future__ import annotations
 
+import multiprocessing as mp
 from functools import partial
+
+# forkserver keeps workers lean on Linux/macOS; Windows only has spawn.
+MP_START = "forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn"
 
 
 def _make(stage: str, seed: int, stage_kwargs: dict | None, env_kwargs: dict | None):

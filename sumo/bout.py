@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from .athlete import Athlete
 from .kimarite import classify
+from .training import MP_START
 
 
 @dataclass
@@ -100,7 +101,7 @@ def _work(spec: BoutSpec) -> BoutResult:
 
 class BoutPool:
     def __init__(self, workers: int = 8):
-        self.pool = mp.get_context("forkserver").Pool(workers, initializer=_init_worker)
+        self.pool = mp.get_context(MP_START).Pool(workers, initializer=_init_worker)
 
     def run(self, specs: list[BoutSpec]):
         """Yield results in completion order."""
