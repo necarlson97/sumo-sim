@@ -127,7 +127,7 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
                            "impacts": [{**imp, "local": _pos(imp["local"])} for imp in e["impacts"]],
                            "touches": [{**tc, "at": _pos(tc["at"])} for tc in e["touches"]],
                            "motion": e["motion"]})
-    data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius,
+    data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius, "dohyo": bool(env.stage.scene.dohyo),
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
             "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {}}

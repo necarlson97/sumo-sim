@@ -92,6 +92,12 @@ class SumoEnv(gym.Env):
         # the last moments of a bout, for naming the winning technique
         self.finish = FinishTracker(self) if self.opp is not None else None
         self.floor = m.geom("floor").id
+        # the ground: the floor, and on the dohyo also its clay, slopes and bales.
+        # Touching a ring bale never counts as out (it is part of the ring).
+        names = [m.geom(g).name for g in range(m.ngeom)]
+        self.is_ground = [g == self.floor or n.startswith(("clay", "bale_", "edge_bale_"))
+                          for g, n in enumerate(names)]
+        self.is_ring_bale = [n.startswith("bale_") for n in names]
         self.box_body = m.body("box").id if spec.box else -1
         self.box_geom = m.geom("box").id if spec.box else -1
         self.box_root_q = m.jnt_qposadr[m.joint("box_root").id] if spec.box else -1
@@ -151,6 +157,7 @@ class SumoEnv(gym.Env):
         self._grip_ends = [[None, None] for _ in self.wrestlers]
         self._floor_seen = [set() for _ in self.wrestlers]     # geoms on the floor last step
         self._floor_at = {}                                     # geom -> latest floor contact point
+        self._floor_out = {}                                    # geom -> was that contact outside the ring
         self.result = None
         for w in self.wrestlers:
             for g in w.grips:
@@ -263,12 +270,13 @@ class SumoEnv(gym.Env):
         R2 = self.cfg.ring_radius ** 2
         ev = self.events
         for ci, (a, b, p) in enumerate(zip(g1, g2, pos)):
-            if a == self.floor or b == self.floor:
-                other = b if a == self.floor else a
+            if self.is_ground[a] or self.is_ground[b]:
+                ground, other = (a, b) if self.is_ground[a] else (b, a)
                 owner = self.geom_owner[other]
-                outside = p[0] * p[0] + p[1] * p[1] > R2
+                outside = p[0] * p[0] + p[1] * p[1] > R2 and not self.is_ring_bale[ground]
                 if self.record:
                     self._floor_at[int(other)] = p.copy()
+                    self._floor_out[int(other)] = outside
                 if owner >= 0:
                     ev["floor_geoms"][owner].add(int(other))
                     ev["floor_t"][owner].setdefault(int(other), (float(d.time), bool(outside)))
@@ -497,7 +505,7 @@ class SumoEnv(gym.Env):
             for geom in now - self._floor_seen[i]:
                 p = self._floor_at.get(geom)
                 foot = geom in w.foot_geoms
-                outside = p is not None and p[0] * p[0] + p[1] * p[1] > self.cfg.ring_radius ** 2
+                outside = p is not None and self._floor_out[geom]
                 if p is not None and (not foot or outside):
                     log["touches"].append({"t": t, "part": self.model.geom(geom).name[len(w.p):],
                                            "at": p.copy(), "kind": "out" if foot else "down", "outside": bool(outside)})

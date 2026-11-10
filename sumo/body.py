@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import dohyo
 from .athlete import Athlete
 from .config import ARM, LEG, NECK, SPINE, BodyConfig, JointSpec, SimConfig
 
@@ -189,6 +190,9 @@ class SceneSpec:
     box: bool = False
     box_size: tuple[float, float, float] = (0.30, 0.40, 0.80)   # half extents (m)
     box_mass: float = 90.0
+    # wrestle on the raised dohyo (clay mound and colliding bales, shaped by
+    # data/dohyo.json) instead of an endless flat floor
+    dohyo: bool = False
 
 
 FLESH_TIMECONST = 0.05   # s, contact softness of wrestler bodies (soles stay at 0.01)
@@ -215,10 +219,16 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
         box = (f'<body name="box" pos="1 0 {hz}"><freejoint name="box_root"/>'
                f'<geom name="box" type="box" size="{_v(hx, hy, hz)}" mass="{spec.box_mass}" '
                f'rgba="0.6 0.45 0.25 1" friction="0.6 0.01 0.001"/></body>')
-    ring = "\n".join(
-        f'<geom type="capsule" contype="0" conaffinity="0" rgba="0.9 0.85 0.7 1" size="0.03" '
-        f'fromto="{_v(R*np.cos(a0), R*np.sin(a0), 0.0, R*np.cos(a1), R*np.sin(a1), 0.0)}"/>'
-        for a0, a1 in zip(np.linspace(0, 2*np.pi, 49)[:-1], np.linspace(0, 2*np.pi, 49)[1:]))
+    if spec.dohyo:   # raised clay mound and colliding bales
+        meshes = "\n    " + dohyo.assets_xml()
+        ground = dohyo.worldbody_xml(R)
+    else:            # endless flat floor with the ring drawn on it (no collision)
+        meshes = ""
+        ground = ('<geom name="floor" type="plane" size="8 8 0.1" material="clay" friction="1.0 0.02 0.005"/>\n    '
+                  + "\n".join(
+                      f'<geom type="capsule" contype="0" conaffinity="0" rgba="0.9 0.85 0.7 1" size="0.03" '
+                      f'fromto="{_v(R*np.cos(a0), R*np.sin(a0), 0.0, R*np.cos(a1), R*np.sin(a1), 0.0)}"/>'
+                      for a0, a1 in zip(np.linspace(0, 2*np.pi, 49)[:-1], np.linspace(0, 2*np.pi, 49)[1:])))
     return (f"""<mujoco model="sumo">
   <compiler angle="radian" autolimits="true"/>
   <option timestep="{cfg.timestep}" integrator="implicitfast" iterations="20" ls_iterations="10"/>
@@ -235,12 +245,11 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
   </default>
   <asset>
     <texture name="clay" type="2d" builtin="flat" rgb1="0.75 0.62 0.45" width="16" height="16"/>
-    <material name="clay" texture="clay"/>
+    <material name="clay" texture="clay"/>{meshes}
   </asset>
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
-    <geom name="floor" type="plane" size="8 8 0.1" material="clay" friction="1.0 0.02 0.005"/>
-    {ring}
+    {ground}
     {box}
     {"".join(wrestlers)}
   </worldbody>

@@ -18,9 +18,16 @@ extends Node3D
 ## Each wrestler on screen gets a stat card (stat_card.gd) with a live posed
 ## portrait; the look throughout comes from style.gd.
 ##
+## A gyoji (gyoji.gd, a child node in main.tscn) referees from the edge of the
+## ring; it reads `replay` and `play_time` and can be removed freely. Child
+## nodes with a key_hints() method get their keys added to the hint bar.
+##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
 ##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
 ##           C stat cards on/off | I event icons on/off | T training panel on/off
+##
+## The ground is the raised dohyo (dohyo.tscn) for stages that wrestle on it,
+## otherwise a flat floor with the dohyo's markings (flat_ground.tscn).
 ##
 ## Skin tones are redrawn from a Memphis palette (style.gd recolor), mawashi in
 ## the complementary hue; event icons (event_icons.gd) mark grips, hits, dazes
@@ -36,8 +43,12 @@ const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
 const TrainPanel = preload("res://train_panel.gd")
+const DohyoShape = preload("res://dohyo_shape.gd")
+const DohyoScene = preload("res://dohyo.tscn")
+const FlatGroundScene = preload("res://flat_ground.tscn")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
 
+var replay := {}           # the loaded replay (recoloured), for optional add-ons like the gyoji
 var frames: Array = []
 var dt := 0.02
 var bodies: Array[Node3D] = []
@@ -70,6 +81,8 @@ var show_icons := true
 var train_panel: Control
 var show_train := true
 var shot := {}
+var ground: Node3D          # dohyo.tscn or flat_ground.tscn, see _build_ground
+var ground_key := []
 
 
 func _ready() -> void:
@@ -170,7 +183,12 @@ func _build_environment() -> void:
 	progress.add_theme_stylebox_override("fill", Style.box(Style.CORAL, 99, Vector2.ZERO))
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
-	var hint := Style.label("SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training",
+	# add-on children (the gyoji) that are present add their own keys
+	var keys := "SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training"
+	for c in get_children():
+		if c.has_method("key_hints"):
+			keys += " · " + str(c.key_hints())
+	var hint := Style.label(keys,
 		11, Style.INK_SOFT, 700)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(hint)
@@ -180,96 +198,21 @@ func _build_environment() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
-## The dohyo: a raised, light-gray clay square with sloped sides, the ring of
-## straw bales (tawara) and a square of bales along its top edge, on a pale
-## floor that fades into the background.
-func _build_ring(radius: float) -> void:
-	const TOP := 3.35        # half-width of the clay top
-	const BASE := 4.0        # ... and of its foot
-	const DEPTH := 0.5
-	const BALE := 0.08       # bale radius
-
-	var floor_mi := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(60, 60)
-	floor_mi.mesh = plane
-	floor_mi.position.y = -DEPTH
-	floor_mi.material_override = _dohyo_mat(radius, BALE, true)
-	add_child(floor_mi)
-
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := [Vector3(-TOP, 0, -TOP), Vector3(TOP, 0, -TOP), Vector3(TOP, 0, TOP), Vector3(-TOP, 0, TOP)]
-	var foot := [Vector3(-BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, BASE), Vector3(-BASE, -DEPTH, BASE)]
-	_quad(st, top[0], top[1], top[2], top[3])
-	for i in 4:
-		var j := (i + 1) % 4
-		_quad(st, foot[i], foot[j], top[j], top[i])
-	var mound := MeshInstance3D.new()
-	mound.mesh = st.commit()
-	mound.material_override = _dohyo_mat(radius, BALE, false)
-	add_child(mound)
-
-	# ring of bales, sunk to half their height; an even count puts a seam where
-	# the straw pattern wraps round
-	var rope := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = radius
-	torus.outer_radius = radius + 2.0 * BALE
-	torus.rings = 128
-	torus.ring_segments = 16
-	rope.mesh = torus
-	var count := 2 * roundi(TAU * (radius + BALE) / 0.62 / 2.0)
-	rope.material_override = _straw_mat(true, count)
-	add_child(rope)
-
-	var edge := TOP - 0.25
-	for i in 4:
-		var bale := MeshInstance3D.new()
-		var cap := CapsuleMesh.new()
-		cap.radius = BALE
-		cap.height = 2.0 * edge + 2.0 * BALE
-		cap.radial_segments = 16
-		bale.mesh = cap
-		bale.material_override = _straw_mat(false, 0)
-		var a := i * PI / 2.0
-		bale.transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3(0, 0, 1), PI / 2.0),
-			Vector3(sin(a), 0, cos(a)) * edge)
-		add_child(bale)
-
-
-## One flat-shaded quad of the mound, its normal facing up / away from the
-## middle (dohyo.gdshader draws both sides, so winding doesn't matter).
-func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	var n := (b - a).cross(d - a).normalized()
-	var mid := (a + c) * 0.5
-	if n.dot(Vector3(mid.x, 0.01, mid.z)) < 0.0:
-		n = -n
-	for v in [a, b, c, a, c, d]:
-		st.set_normal(n)
-		st.add_vertex(v)
-
-
-func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://dohyo.gdshader")
-	m.set_shader_parameter("ring_radius", radius)
-	m.set_shader_parameter("bale", bale)
-	m.set_shader_parameter("is_floor", is_floor)
-	m.set_shader_parameter("fade_to", Style.HORIZON)
-	if is_floor:
-		m.set_shader_parameter("clay", Color(0.84, 0.81, 0.87))
-		m.set_shader_parameter("clay_dark", Color(0.81, 0.78, 0.85))
-	return m
-
-
-func _straw_mat(ring: bool, count: int) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://straw.gdshader")
-	m.set_shader_parameter("ring", ring)
-	if ring:
-		m.set_shader_parameter("count", float(count))
-	return m
+## The ground under the replay: the raised dohyo (dohyo.tscn) for stages that
+## wrestle on it, else the flat floor with the dohyo's markings painted on
+## (flat_ground.tscn). Rebuilt only when that or the ring's radius changes, so
+## live mode can move on to a later stage.
+func _build_ground(data: Dictionary) -> void:
+	var radius := float(data["ring_radius"])
+	var key := [DohyoShape.in_replay(data), radius]
+	if ground and ground_key == key:
+		return
+	if ground:
+		ground.queue_free()
+	ground = (DohyoScene if key[0] else FlatGroundScene).instantiate()
+	add_child(ground)
+	ground.setup(radius)
+	ground_key = key
 
 
 func _v3(a: Array) -> Vector3:
@@ -301,9 +244,8 @@ func _load(path: String) -> void:
 	frames = data["frames"]
 	dt = data["dt"]
 	Style.recolor(data)
-	if not has_meta("ring_built"):
-		_build_ring(data["ring_radius"])
-		set_meta("ring_built", true)
+	replay = data
+	_build_ground(data)
 
 	for name in data["bodies"]:
 		var n := Node3D.new()

@@ -76,7 +76,7 @@ ACTION_BOUND_WEIGHT = 0.05   # per (unit beyond +-1)^2, summed over action dims
 
 class Stage:
     name = "base"
-    scene = SceneSpec(1)
+    scene = SceneSpec(1)            # flat floor; the box and bout stages use the dohyo
     max_time = 30.0
     fall_penalty = 10.0
     ring_out_loses = False
@@ -359,6 +359,11 @@ class Locomotion(Stage):
     swing_hip_back = -0.15           # swing hip for a backward walk (the foot goes behind)
     swing_amp = (0.6, 1.0)
     swing_air = 0.3                  # s the raised foot counts as already airborne (landing it pays ~2)
+    # still: a zero velocity command (stand where you are, chest to the heading). No
+    # clock (its inputs read 0), no gait or touchdown rewards, and tracking pays for
+    # keeping body and feet within `still_tol` m/s of motionless.
+    still = False
+    still_tol = 0.2
     alive_bonus = 0.1
     track_weight = 0.8
     air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
@@ -375,10 +380,10 @@ class Locomotion(Stage):
         yaw = rng.uniform(-np.pi, np.pi)
         v = rng.uniform(*self.speed)
         sgn = rng.choice([-1, 1]) if self.random_sign else 1
-        self.v_cmd = np.array(self.direction) * v * sgn
+        self.v_cmd = np.zeros(2) if self.still else np.array(self.direction) * v * sgn
         c, s = np.cos(yaw), np.sin(yaw)
         v_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
-        kind = rng.choice(["stand", "stagger", "swing"], p=np.array(self.start_mix) / sum(self.start_mix))
+        kind = "stand" if self.still else             rng.choice(["stand", "stagger", "swing"], p=np.array(self.start_mix) / sum(self.start_mix))
         nominal = dict(zip(env.me.joint_names, env.me.q_nom))
         sx = float(np.sign(self.v_cmd[0]))    # +1 forward walk, -1 backward, 0 strafe
         pose, swing_foot = None, None
@@ -446,7 +451,7 @@ class Locomotion(Stage):
 
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
-        if i == 0:
+        if i == 0 and not self.still:
             ph = 2 * np.pi * self._phase(env)
             c[C_CLOCK] = (np.sin(ph), np.cos(ph))
         return c
@@ -504,6 +509,8 @@ class Locomotion(Stage):
         u = v_cmd_world / speed
 
         def tracking(v):
+            if self.still:
+                return float(np.clip(1.0 - np.linalg.norm(v) / self.still_tol, -1.0, 1.0))
             along = float(v @ u)
             side = float(np.linalg.norm(v - along * u))
             return float(np.clip(1.0 - abs(along - speed) / speed - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
@@ -521,6 +528,8 @@ class Locomotion(Stage):
         posture = (0.1 * face + 0.2 * bal) * (0.3 + 0.7 * max(track, 0.0))
         steps = self.step_reward(env)
         contact, swing = self.gait_terms(env, speed)
+        if self.still:
+            steps, contact, swing = 0.0, 0.0, 0.0
         gait = self.contact_weight * contact + self.swing_weight * swing
         info["track"], info["track_body"], info["track_feet"] = track, track_body, track_feet
         info["gait_contact"] = contact
@@ -535,9 +544,23 @@ class WalkForward(Locomotion):
 
 
 class WalkBackward(Locomotion):
+    """Walk backward -- mixed, per episode, with walking forward (at
+    walk_forward's speeds) and standing still on a zero command, so the
+    shared stepping skill isn't bent toward one direction and the forward
+    walk isn't forgotten. The ladder judges the backward walk alone."""
     name = "walk_backward"
     direction = (-1.0, 0.0)
     speed = (0.1, 0.5)
+    mode_mix = {"backward": 0.5, "forward": 0.35, "still": 0.15}
+
+    def reset(self, env, rng):
+        names = list(self.mode_mix)
+        p = np.array([self.mode_mix[n] for n in names], dtype=float)
+        self.mode = names[rng.choice(len(names), p=p / p.sum())]
+        cls = WalkForward if self.mode == "forward" else WalkBackward
+        self.direction, self.speed = cls.direction, cls.speed
+        self.still = self.mode == "still"
+        super().reset(env, rng)
 
 
 class Strafe(Locomotion):
@@ -622,7 +645,7 @@ class GotoGaze(GotoFacing):
 # ---------------------------------------------------------------------- box
 class BoxStage(Stage):
     name = "box_push_over"
-    scene = SceneSpec(1, box=True)
+    scene = SceneSpec(1, box=True, dohyo=True)     # pushing out means over the bales
     max_time = 20.0
     ring_out_loses = True
     modes = (0,)        # 0 push over (onto back), 1 pull over (onto face), 2 push out
@@ -687,7 +710,7 @@ class BoxMixed(BoxStage):
 class OpponentStage(Stage):
     """Bout against wrestler B. B is driven by a frozen policy (or holds still)."""
     name = "static_opponent"
-    scene = SceneSpec(2)
+    scene = SceneSpec(2, dohyo=True)
     max_time = 30.0
     ring_out_loses = True
     win_bonus = 10.0

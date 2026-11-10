@@ -15,6 +15,8 @@ extends Node3D
 ##          struck / grabbed the opponent -> o_shout (0.3 s) / a tie shows o_shout first
 ##          stamina < 10% -> wavy
 ##          otherwise     -> resting
+## `mouth_spans` ([t0, t1, art], set after setup) override the mouth while they
+## last; the gyoji (gyoji.gd) talks and shouts with them.
 
 const HIT_TIME := 0.5
 const STRIKE_TIME := 0.3
@@ -44,6 +46,7 @@ var hit_t := PackedFloat32Array()
 var hit_side: Array = []
 var strike_t := PackedFloat32Array()
 var blink_t := PackedFloat32Array()
+var mouth_spans: Array = []
 
 var _eye_r: MeshInstance3D   # image as drawn
 var _eye_l: MeshInstance3D   # mirrored
@@ -107,6 +110,9 @@ func update(t: float) -> void:
 		mouth = "o_shout"
 	elif hit_on:
 		mouth = "gritted"
+	for span in mouth_spans:
+		if t >= span[0] and t < span[1]:
+			mouth = span[2]
 
 	_show(_eye_l, "eyes", eye_l)
 	_show(_eye_r, "eyes", eye_r)

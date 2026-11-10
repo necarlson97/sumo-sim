@@ -37,8 +37,8 @@ LADDER = [
     dict(stage="stand_perturbed", rehearse=["shikiri_rise", "stand"], chunk=4e6, max_steps=25e6, gate=0.7),
     dict(stage="walk_forward", rehearse=["stand_perturbed", "shikiri_rise"], chunk=5e6, max_steps=40e6,
          gate=0.7, metric=("track", 0.5), explore_log_std=-0.9, ent_coef=0.002),
-    dict(stage="walk_backward", rehearse=["walk_forward", "stand_perturbed"], chunk=4e6, max_steps=25e6,
-         gate=0.7, metric=("track", 0.5)),
+    dict(stage="walk_backward", rehearse=["stand_perturbed", "shikiri_rise"], chunk=4e6, max_steps=25e6,
+         gate=0.7, metric=("track", 0.5), ent_coef=0.002),   # forward walking is mixed into the stage itself
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=25e6, gate=0.7, metric=("track", 0.5)),
     dict(stage="walk_perturbed", rehearse=["strafe", "walk_forward", "walk_backward", "stand_perturbed"],
@@ -106,6 +106,8 @@ def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = 
         env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
     if hasattr(env.stage, "start_mix"):
         env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
+    if hasattr(env.stage, "mode_mix"):
+        env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
     wins, metrics = 0, {}
     for ep in range(episodes):
         obs, _ = env.reset(seed=10_000 + ep)

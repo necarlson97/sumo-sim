@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .dohyo import SHAPE as DOHYO
+
 
 @dataclass
 class BodyConfig:
@@ -144,7 +146,7 @@ class HitConfig:
 class SimConfig:
     timestep: float = 0.005          # physics step
     frame_skip: int = 4              # physics steps per policy step -> 50 Hz control
-    ring_radius: float = 2.275       # dohyo is 4.55 m across
+    ring_radius: float = DOHYO.ring_radius   # 2.275: the ring is 4.55 m across (data/dohyo.json)
     body: BodyConfig = field(default_factory=BodyConfig)
     stamina: StaminaConfig = field(default_factory=StaminaConfig)
     grip: GripConfig = field(default_factory=GripConfig)
