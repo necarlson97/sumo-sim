@@ -66,6 +66,23 @@ def parse_ok(run: str) -> bool:
         return False
 
 
+def lower_priority() -> None:
+    """Run below normal priority so training keeps the CPU (best effort, any OS)."""
+    try:
+        if hasattr(os, "nice"):
+            os.nice(10)
+        elif sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+    except (OSError, AttributeError):
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default=None, help="run folder to follow (default: ladder's current rung, else newest)")
@@ -75,10 +92,7 @@ def main():
                     help="seconds between episodes (default: the episode's own length, i.e. real time)")
     args = ap.parse_args()
 
-    try:
-        os.nice(10)
-    except OSError:
-        pass
+    lower_priority()
     import torch
     torch.set_num_threads(1)
     import numpy as np
