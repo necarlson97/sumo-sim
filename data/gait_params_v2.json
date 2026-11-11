@@ -1,0 +1,23 @@
+{
+ "score": 2.5888,
+ "grid": 3,
+ "seconds": 8.0,
+ "summary": "fell 0/90, track 0.81",
+ "params": {
+  "period": 0.88,
+  "swing": 0.4377,
+  "lift": 0.1182,
+  "crouch": 0.0585,
+  "sway": 0.0857,
+  "sway_lead": 0.022,
+  "min_width": 0.15,
+  "place_gain": 0.2826,
+  "place_gain_lat": 0.1728,
+  "stance_kv": 0.0781,
+  "stance_kp": 0.1687,
+  "torso_kp": 0.9033,
+  "torso_kd": 0.0908,
+  "upright_kp": 0.5689,
+  "feet_effort": 1.0
+ }
+}

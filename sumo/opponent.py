@@ -6,7 +6,7 @@ import pickle
 
 import numpy as np
 
-from .env import CLOCK_OBS, PRE_CLOCK_OBS_DIM
+from .env import OBS_DIM, obs_columns
 
 
 class FrozenPolicy:
@@ -18,8 +18,11 @@ class FrozenPolicy:
         torch.set_num_threads(1)
         self.path = path
         self.model = PPO.load(path, device="cpu")
-        # saved before the gait clock was added: feed it the observation without it
-        self.drop_clock = self.model.observation_space.shape[0] == PRE_CLOCK_OBS_DIM
+        # saved with an older observation layout (before the gait clock, or the walk
+        # command): feed it just the inputs it knows. Its shorter action is padded
+        # with zeros by Wrestler.set_action, so it never uses the walk command.
+        n_in = self.model.observation_space.shape[0]
+        self.columns = None if n_in == OBS_DIM else obs_columns(n_in)
         stats = path[:-4] + "_vecnormalize.pkl" if path.endswith(".zip") else path + "_vecnormalize.pkl"
         self.obs_rms, self.clip, self.eps = None, 10.0, 1e-8
         self.ret_scale = 1.0     # training divides rewards by this (VecNormalize norm_reward)
@@ -31,8 +34,8 @@ class FrozenPolicy:
                 self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
 
     def _norm(self, obs: np.ndarray) -> np.ndarray:
-        if self.drop_clock:
-            obs = np.delete(obs, CLOCK_OBS, axis=-1)
+        if self.columns is not None:
+            obs = obs[..., self.columns]
         if self.obs_rms is not None:
             obs = np.clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
                           -self.clip, self.clip)

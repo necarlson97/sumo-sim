@@ -48,6 +48,10 @@ class MuscleModel:
         self.body_stamina = float(body_stamina)
         self.effort = np.zeros((2, self.n))    # last effort per group, 0..1
         self.avg_effort = 0.0
+        # body stamina change from effort alone (impacts excluded): last control
+        # step's rate (/s, + recovering, - draining), and the total drained so far
+        self.d_body = 0.0
+        self.effort_drained = 0.0
 
     # ------------------------------------------------------------------
     def body_factor(self) -> float:
@@ -89,8 +93,10 @@ class MuscleModel:
         self._substeps += 1
         return self.tau
 
-    def end_step(self, dt: float):
-        """Update joint and body stamina from the effort over the last control step."""
+    def end_step(self, dt: float, grip_cmd=(0.0, 0.0)):
+        """Update joint and body stamina from the effort over the last control step.
+        `grip_cmd` (per hand, 0..1) is the hands' squeeze, isometric effort that
+        counts toward body stamina with weight cfg.grip_body_share."""
         n = max(self._substeps, 1)
         mean = np.stack([self._tau_abs_pos, self._tau_abs_neg]) / n
         e = np.minimum(mean / np.maximum(self._fresh, 1e-6), 1.0)
@@ -102,9 +108,13 @@ class MuscleModel:
         self.joint_stamina = np.minimum(np.maximum(self.joint_stamina + (recover - drain) * dt, 0.0), 1.0)
 
         avg = float(np.sum(self.effort_w * (0.5 * e ** 2 + 0.5 * e * conc)))
+        g = np.clip(np.asarray(grip_cmd, float), 0.0, 1.0)
+        avg = (1.0 - c.grip_body_share) * avg + c.grip_body_share * float(np.mean(0.5 * g ** 2))
         self.avg_effort = avg
         if avg < c.body_rest_level:
             d_body = c.body_recover * (1.0 - avg / c.body_rest_level)
         else:
             d_body = -c.body_drain * (avg - c.body_rest_level) / (1.0 - c.body_rest_level)
+        self.d_body = d_body
+        self.effort_drained += max(0.0, -d_body) * dt
         self.body_stamina = min(1.0, max(0.0, self.body_stamina + d_body * dt))

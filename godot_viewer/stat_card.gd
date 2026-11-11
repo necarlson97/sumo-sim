@@ -85,7 +85,15 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	# over the portrait and the top of the info panel, tucked in by the portrait
 	stamina = BodyStamina.new()
 	add_child(stamina)
-	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)))
+	# the training log's actions are the learner's: wrestler A, the first prefix
+	var learner: bool = data["bodies"].size() > 0 and str(data["bodies"][0]).begins_with(prefix)
+	var acts: Array = data.get("train", {}).get("action", []) if learner else []
+	var grips: Array = []
+	for ev in data.get("events", []):
+		if ev.get("prefix", "") == prefix:
+			grips = ev.get("grips", [])
+	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)), acts,
+		Decor.disc(hue), grips, data.get("grip_fields", []).size())
 	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
 	_fit()
 
@@ -141,7 +149,7 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color) -> Co
 		Style.PAPER if rank != "" else Style.INK_SOFT, 11))
 	col.add_child(row)
 	var shikona := str(w.get("shikona", id.capitalize() if id != "" else "Unknown rikishi"))
-	var name_label := Style.label(shikona, _fit_size(shikona, W - 2 * PAD - 36, 30, 18))
+	var name_label := Style.label(shikona, _fit_size(shikona, PORTRAIT_W - STAMINA_TUCK - 2 * PAD - 24, 30, 18))
 	name_label.add_theme_constant_override("line_spacing", -4)
 	col.add_child(name_label)
 
@@ -304,9 +312,13 @@ class Decor extends Control:
 	var tags: Array = []
 	var hue := Color.WHITE
 
+	## The soft sun disc's colour (also the stamina figure's low-effort outline).
+	static func disc(c: Color) -> Color:
+		return c.lightened(0.45)
+
 	func _draw() -> void:
 		var s := size
-		draw_circle(Vector2(s.x * 0.5, s.y * 0.62), s.x * 0.33, hue.lightened(0.45))
+		draw_circle(Vector2(s.x * 0.5, s.y * 0.62), s.x * 0.33, disc(hue))
 		var colours := [hue.darkened(0.28), Style.PAPER, Style.BUTTER, Style.CORAL]
 		for i in mini(tags.size(), SLOTS.size()):
 			var h: int = hash(str(tags[i]))

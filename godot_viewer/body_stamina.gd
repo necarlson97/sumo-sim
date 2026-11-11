@@ -8,8 +8,18 @@ extends Control
 ## in its tooltip). The wrestler faces us, so their left side is on our right.
 ## Hover a part for its number. A part that is draining faster than a slow
 ## rate pulses lighter, harder the faster it drains.
+##
+## With the policy's actions (the replay's "train" log, the learner's card
+## only): each limb's and the head's outline goes from a light shade of the
+## wrestler's card colour to white with that effector's effort; a hand icon at
+## the end of each arm (assets/hands, open 0 .. closed 4) shows its grip
+## command, its outline white while the hand actually holds something (the
+## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
+## forward, left / right = sideways, as if seen from above and behind the
+## wrestler, and the curved arrows the turn.
 
 const Style = preload("res://style.gd")
+const DirPad = preload("res://dir_pad.gd")
 
 const SIZE := Vector2(64, 168)
 const OUTLINE := 2.5            # the white silhouette's width, all round the figure
@@ -19,6 +29,18 @@ const JOINT_DRAIN := 0.03       # /s a joint must drain at to pulse (~60% effort
 const BODY_DRAIN := 0.005       # /s for body stamina (the torso), which drains far slower
 const PULSE_HZ := 2.0
 const PULSE_LIGHTEN := 0.25     # most a pulse lightens the fill toward white
+const A_EFFORT := 15            # sumo/wrestler.py: effort per effector, in EFFECTORS order
+const A_GRIP := 20              # grip per hand (left, right)
+const HAND := 22.0              # hand icon size, px
+const HAND_STATES := 5          # assets/hands/hand-0 (open) .. hand-4 (closed)
+## where each hand icon's centre sits: just past the end of its forearm
+const HAND_AT := {"l": Vector2(56, 109), "r": Vector2(8, 109)}
+const A_GAIT := 32              # walk command: forward, left, turn
+## the parts each effector's effort colours, in EFFECTORS order (hand_l, hand_r,
+## foot_l, foot_r, head): its whole chain, since effort stiffens all of it
+const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
+	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
+const PAD_GAP := 4.0            # between the feet and the walk pad
 const STEPS := 10               # arc points per capsule end
 
 ## part -> [label, joint-name prefixes, capsule end a, end b, radius]
@@ -48,11 +70,28 @@ var _shapes := {}                         # part -> PackedVector2Array outline
 var _halos := {}                          # part -> the same capsule grown by OUTLINE
 var skin := Style.CORAL                   # fill at full stamina
 var track := Style.PAPER                  # an empty gauge
+var actions: Array = []                   # raw policy action per frame, [] if none
+var halo_colour := {}                     # part -> its outline colour now
+var pad: Control                          # walk command, if the actions have one
+var low_effort := Color.WHITE             # outline at no effort (white at full)
+var hands := {}                           # "l" / "r" -> its hand icon
+var hand_tex: Array = []                  # hand-0 .. hand-4
+var grips: Array = []                     # held grips per frame, [] if not recorded
+var grip_stride := 4
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
 ## stamina). `skin_colour`: theirs, for full gauges; empty ones are a pale tint.
-func setup(info: Dictionary, frame_dt: float, skin_colour: Color) -> void:
+## `action_log`: the policy's raw action per frame, if this is the learner;
+## `light`: the card's light shade of the wrestler (outlines at no effort);
+## `grip_log`: the replay's held grips per frame ("events" grips: `stride`
+## fields per hand, left then right, the first the body held, -1 for none).
+func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Array = [],
+		light := Color.WHITE, grip_log: Array = [], stride := 4) -> void:
+	actions = action_log
+	grips = grip_log
+	grip_stride = maxi(stride, 1)
+	low_effort = light
 	dt = frame_dt
 	skin = skin_colour
 	track = skin_colour.lerp(Color.WHITE, 0.7)
@@ -87,6 +126,35 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color) -> void:
 		var d: Array = PARTS[p]
 		_shapes[p] = _capsule(d[2], d[3], d[4])
 		_halos[p] = _capsule(d[2], d[3], d[4] + OUTLINE)
+		halo_colour[p] = Color.WHITE
+	if not actions.is_empty() and actions[0].size() >= A_GAIT + 2:
+		pad = DirPad.new()
+		add_child(pad)
+		pad.setup(low_effort, Color.WHITE, low_effort)
+		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, SIZE.y + PAD_GAP)
+	if not actions.is_empty() and actions[0].size() >= A_GRIP + 2:
+		for k in HAND_STATES:
+			hand_tex.append(DirPad.icon("hand-%d" % k, "hands"))
+		if not hand_tex.has(null):
+			for side in HAND_AT:
+				var h := TextureRect.new()
+				h.texture = hand_tex[0]
+				h.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				h.size = Vector2(HAND, HAND) * 1.16      # the shader's pad, for the outline
+				h.pivot_offset = h.size / 2.0
+				h.position = HAND_AT[side] - h.size / 2.0
+				# the icons are a right hand, palm out, thumb on our left: as
+				# drawn for the wrestler's right (on our left), mirrored for the left
+				h.flip_h = side == "l"
+				h.flip_v = true       # fingers down, hanging from the forearm
+				h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				h.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				var m := ShaderMaterial.new()
+				m.shader = load("res://icon_tint.gdshader")
+				m.set_shader_parameter("tint", skin)
+				h.material = m
+				add_child(h)
+				hands[side] = h
 	update(0.0)
 
 
@@ -100,6 +168,25 @@ func update(t: float) -> void:
 		parts[p] = _at(part_series[p], i)
 		if p != "torso":
 			pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
+	if not actions.is_empty():
+		var a: Array = actions[clampi(i, 0, actions.size() - 1)]
+		for e in EFFORT_PARTS.size():
+			var effort := clampf((float(a[A_EFFORT + e]) + 1.0) / 2.0, 0.0, 1.0)
+			for p in EFFORT_PARTS[e]:
+				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
+		if pad:
+			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]))
+		for h in hands.size():
+			var side: String = ["l", "r"][h]
+			if hands.has(side):
+				var grip := clampf((float(a[A_GRIP + h]) + 1.0) / 2.0, 0.0, 1.0)
+				hands[side].texture = hand_tex[roundi(grip * (HAND_STATES - 1))]
+				var held := false
+				if not grips.is_empty():
+					var g: Array = grips[clampi(i, 0, grips.size() - 1)]
+					held = int(g[h * grip_stride]) >= 0
+				(hands[side].material as ShaderMaterial).set_shader_parameter(
+					"outline_color", Color.WHITE if held else low_effort)
 	queue_redraw()
 
 
@@ -122,12 +209,11 @@ func colour(v: float) -> Color:
 
 
 func _draw() -> void:
-	# one white silhouette behind everything, so outlines never cross a part
+	# one silhouette behind everything, so outlines never cross a part; the
+	# feathered line along each halo's rim smooths its edge
 	for p in PARTS:
-		draw_colored_polygon(_halos[p], Color.WHITE)
-		# a feathered line along each halo's rim smooths the silhouette's edge;
-		# the parts of it inside other halos are white on white
-		_rim(_halos[p], Color.WHITE)
+		draw_colored_polygon(_halos[p], halo_colour[p])
+		_rim(_halos[p], halo_colour[p])
 	for p in PARTS:
 		var v: float = body if p == "torso" else parts[p]
 		_gauge(_shapes[p], v, track, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
@@ -181,8 +267,7 @@ func _get_tooltip(at: Vector2) -> String:
 		if Geometry2D.is_point_in_polygon(at, _shapes[p]):
 			hit = p
 	if hit == "torso":
-		return "Body stamina  %d%%
-Spine  %d%%" % [roundi(100.0 * body), roundi(100.0 * parts[hit])]
+		return "Body stamina  %d%%\nSpine  %d%%" % [roundi(100.0 * body), roundi(100.0 * parts[hit])]
 	if hit != "":
 		return "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
 	return ""

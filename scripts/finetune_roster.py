@@ -2,7 +2,7 @@
 so each learns to use their own body and tags. Records the result as the
 wrestler's "policy" in data/wrestlers/<id>.json (used by honbasho.py).
 
-  python scripts/finetune_roster.py --init runs/median_sumo/best.zip --steps 3e6
+  python scripts/finetune_roster.py --init runs/median_economy/best.zip --steps 3e6
   python scripts/finetune_roster.py --init ... --only black_otter,dead_mountain
   python scripts/finetune_roster.py --init ... --skip-done      # resume after a stop
 
@@ -22,7 +22,7 @@ from sumo import roster  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--init", required=True, help="median wrestler's sumo policy")
+    ap.add_argument("--init", required=True, help="median wrestler's final policy (runs/median_economy/best.zip)")
     ap.add_argument("--steps", type=float, default=3e6)
     ap.add_argument("--n-envs", type=int, default=10)
     ap.add_argument("--only", default="", help="comma-separated wrestler ids")

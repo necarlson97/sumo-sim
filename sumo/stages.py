@@ -23,8 +23,10 @@ Rewards are roughly within [-1, 1] per step plus terminal bonuses.
 from __future__ import annotations
 
 import glob
+import json
 import os
 
+import mujoco
 import numpy as np
 
 from .body import SceneSpec
@@ -63,8 +65,31 @@ def blend_pose(w, pose: dict, alpha: float) -> dict:
     return {n: (1 - alpha) * nominal[n] + alpha * v for n, v in pose.items()}
 
 
+# everything a locomotion stage can ask for, in the order the live viewer numbers them
+GOALS = {"still": "stand still", "forward": "walk forward", "backward": "walk backward",
+         "strafe_left": "strafe left", "strafe_right": "strafe right"}
+
+
 def _yaw_of(w, d) -> float:
     return w.heading(d)[2]
+
+
+_GUIDE = {}
+
+
+def _walk_guide():
+    """(right foot per clock bin, its mean, the walk speed it came from) for a 1.80 m
+    body, from data/walk_guide.json; None if it hasn't been built."""
+    if "g" not in _GUIDE:
+        path = os.path.join(os.path.dirname(__file__), "..", "data", "walk_guide.json")
+        g = None
+        if os.path.exists(path):
+            with open(path) as f:
+                j = json.load(f)
+            foot = np.array(j["foot_r"], dtype=float)
+            g = (foot, foot.mean(axis=0), float(j["speed"]))
+        _GUIDE["g"] = g
+    return _GUIDE["g"]
 
 
 def _wrap(a):
@@ -97,6 +122,11 @@ class Stage:
 
     def perturb(self, env, dt):
         pass
+
+    def assist_level(self) -> float:
+        """How strongly a training assist is holding the wrestler up this episode
+        (0 none .. 1 full), for the replay's icons."""
+        return 0.0
 
     def opponent_action(self, env):
         return np.zeros(env.action_space.shape)
@@ -326,9 +356,11 @@ class Locomotion(Stage):
     the touchdown bonus only pays for a swing that carried the foot `step_min`
     along the command (no kicking a leg back to push the body forward).
 
-    Gait clock: the command carries sin/cos of a stride phase (period drawn per
-    episode from `gait_period`). The left foot should swing while sin > 0, the
-    right while sin < 0, with double support around the crossings. Each step pays
+    Gait clock: the command carries sin/cos of the stride phase of the wrestler's
+    own step generator (sumo/gait.py, started at the episode's `phase0`), which
+    the walk command (actions 32-34) drives. The left foot should swing while
+    sin > 0, the right while sin < 0, with double support around the crossings,
+    which is the generator's own rhythm. Each step pays
     `contact_weight` for feet matching that pattern (on the clay in stance, off it
     in swing; standing on both feet averages 0) and `swing_weight` for a swinging
     foot moving along the command (Siekmann et al.'s periodic reward composition,
@@ -341,14 +373,32 @@ class Locomotion(Stage):
     ahead (left or right at random), the clock at mid-swing for it and the swing
     already counting for the touchdown bonus, so landing it pays straight away
     (reference-state initialisation). Forward and backward walks only: strafing
-    falls back to a moving start with the neutral stance."""
+    falls back to a moving start with the neutral stance. Both moving starts give
+    the hips a velocity kick and are off now (start_mix): training's walking
+    starts (`walk_start`) do that job with a real walk."""
     name = "walk_forward"
     max_time = 20.0
     speed = (0.2, 0.8)
     direction = (1.0, 0.0)       # in the initial heading frame
     random_sign = False
 
-    start_mix = (0.4, 0.2, 0.4)      # probabilities: standing, stagger, swing
+    # probabilities: standing, stagger, swing. The kicked moving starts (stagger /
+    # swing) are off: walking starts (below) put the policy into moving states with
+    # a real walk instead of a frozen pose given a shove
+    start_mix = (1.0, 0.0, 0.0)
+    # walking starts (jump-start RL, Uchendu et al. 2023, played out inside reset):
+    # in this share of training episodes the step generator first walks the wrestler
+    # at the episode's commanded velocity for `walk_start_time` s, with the policy
+    # not yet acting (the posture actions held neutral), so the policy takes over
+    # mid-stride, moving, its last action the walk command. The share falls from
+    # walk_start[0] to walk_start[1] over walk_start_ramp rung steps. Only
+    # set_progress turns it on: training, and the live viewer (as of the policy's
+    # step); ladder evals always start from the stage's own starts.
+    walk_start = (0.7, 0.15)
+    walk_start_ramp = 20e6
+    walk_start_time = (0.6, 2.0)
+    walk_start_prob = 0.0
+    guide_effort = (0.3, 1.0, 0.6)    # hands, legs, head effort while the generator walks alone
     moving_start_frac = (0.3, 0.8)   # of the commanded speed (stagger starts)
     swing_start_frac = (0.5, 1.0)    # of the commanded speed (swing starts)
     stagger = 0.25                   # rad of hip flexion split between the legs on a stagger start
@@ -366,24 +416,103 @@ class Locomotion(Stage):
     still_tol = 0.2
     alive_bonus = 0.1
     track_weight = 0.8
+    face_ok, face_none = np.radians(20.0), np.radians(90.0)   # hip yaw error: full pay .. no pay
     air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
     air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
-    gait_period = (0.8, 1.0)         # s per stride (two steps)
+    gait_period = (0.8, 1.0)         # (unused: the clock is the step generator's, sumo/gait.py)
     clock_band = 0.3                 # |sin(phase)| below this blends stance <-> swing (double support)
     contact_weight = 0.3
     swing_weight = 0.2
     head_ramp = (2e6, 15e6)          # rung steps: no head cost before the first, full after the second
     step_min = 0.05                  # m a swing must carry the foot along the command to be paid
     feet_tau = 0.4                   # s, smoothing of the feet-midpoint velocity
+    # foot guide (a reference-motion reward on the feet only): in `guide_modes` episodes,
+    # pays for each foot being near where data/walk_guide.json puts it at this point of
+    # the gait clock (relative to the hips, heading frame; built by
+    # scripts/build_walk_guide.py from the forward walk, flipped front-to-back). The
+    # stride scales with the commanded speed. Full weight until guide_ramp[0] rung
+    # steps, gone by guide_ramp[1], so the policy can settle into its own gait.
+    guide_modes: tuple = ()
+    guide_weight = 0.6
+    guide_sigma = 0.08               # m of foot error at which the pay falls to exp(-1/2)
+    guide_ramp = (10e6, 30e6)
+    guide_scale = 1.0
+    guide_stride = (0.4, 1.2)        # clip of commanded speed / the guide's own speed
+    # training wheels (Yu, Turk & Liu 2018): in `assist_modes` episodes, a spring-damper
+    # on the pelvis holds it upright and props up its height (no push along the walk,
+    # so tracking is still earned by the legs). Full strength until assist_ramp[0]
+    # rung steps, gone by assist_ramp[1]. Only set_progress turns it on: training,
+    # and the live viewer (scripts/live.py, as of the policy's step); ladder evals
+    # always see the unassisted body.
+    assist_modes: tuple = ()
+    assist_ramp = (3e6, 15e6)
+    assist_scale = 0.0
+    # Both act only past a deadband, so a normal gait (the forward walk leans its
+    # pelvis ~15 deg) feels nothing and only a fall gets caught.
+    assist_band = 0.35               # rad of pelvis lean from vertical before the spring engages
+    assist_tilt = 3.0                # x M g, N m per rad of lean beyond the band
+    assist_tilt_damp = 0.04          # s (more goes unstable: the pelvis alone is light, ~0.55 kg m^2)
+    assist_sag = 0.06                # m below the start height before the lift engages
+    assist_drop = 0.08               # m beyond that at which the lift reaches M g
+    assist_lift_max = 0.9            # x M g (hips can sag, but not to the clay)
+    assist_lift_damp = 0.1           # s
+    # pull + light gravity (training aids): in `aid_modes` episodes, a horizontal pull
+    # at the body's centre of mass toward a point that runs along the command at the
+    # commanded speed. It grows as the body lags behind the point, so standing still
+    # stops being an option (step, or be pulled over), and it never holds the body
+    # back. Gravity can be scaled down too (gravity_min), so a fall takes longer and a
+    # step has time to land; that is off now. Both at full strength until aid_ramp[0] rung steps, gone by aid_ramp[1];
+    # like the assist, only set_progress (training) turns them on.
+    aid_modes: tuple = ()
+    aid_ramp = (2e6, 20e6)
+    aid_scale = 0.0
+    pull_max = 0.07                  # x M g (0.1+ pulls the walk_forward policy over in ~2 s)
+    pull_lag = 0.4                   # m behind the point at which the pull reaches pull_max
+    pull_leash = 0.5                 # m: the point never runs further ahead of the hips than this
+    # x g at full aid. 1.0 = off: the step generator (sumo/gait.py) is tuned at full
+    # gravity, and a lighter world would teach walk commands that only work there
+    gravity_min = 1.0
+    mode = "forward"                 # this stage's own mode
+    # other modes mixed in per episode ({mode: probability}; empty = only `mode`), each
+    # taking that mode's stage's direction and speeds; "still" is the zero command
+    mode_mix: dict = {}
+    # a goal to show instead of the training mix (the live viewer's number keys):
+    # a mode, or "strafe_left" / "strafe_right"
+    force_goal: str | None = None
+
+    def goals(self) -> list[tuple[str, str]]:
+        """(goal, label) for each thing this stage asks for, in a fixed order."""
+        modes = set(self.mode_mix) or {type(self).mode}
+        if "strafe" in modes:
+            modes |= {"strafe_left", "strafe_right"}
+        return [(g, lbl) for g, lbl in GOALS.items() if g in modes]
+
+    def _choose_mode(self, rng) -> int | None:
+        """Pick this episode's mode (forced or from mode_mix); returns the strafe side if forced."""
+        side = None
+        if self.force_goal:
+            mode, _, s = self.force_goal.partition("_")
+            side = {"left": 1, "right": -1}.get(s)
+        else:
+            names = list(self.mode_mix)
+            p = np.array([self.mode_mix[n] for n in names], dtype=float)
+            mode = names[rng.choice(len(names), p=p / p.sum())]
+        self.mode = mode
+        cls = {"forward": WalkForward, "backward": WalkBackward, "strafe": Strafe}.get(mode, type(self))
+        self.direction, self.speed, self.random_sign = cls.direction, cls.speed, cls.random_sign
+        self.still = mode == "still"
+        return side
 
     def reset(self, env, rng):
+        side = self._choose_mode(rng) if (self.mode_mix or self.force_goal) else None
         yaw = rng.uniform(-np.pi, np.pi)
         v = rng.uniform(*self.speed)
-        sgn = rng.choice([-1, 1]) if self.random_sign else 1
+        sgn = side if side else (rng.choice([-1, 1]) if self.random_sign else 1)
         self.v_cmd = np.zeros(2) if self.still else np.array(self.direction) * v * sgn
         c, s = np.cos(yaw), np.sin(yaw)
         v_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
-        kind = "stand" if self.still else             rng.choice(["stand", "stagger", "swing"], p=np.array(self.start_mix) / sum(self.start_mix))
+        walking = not self.still and rng.random() < self.walk_start_prob   # (from a plain standing pose)
+        kind = "stand" if self.still or walking else             rng.choice(["stand", "stagger", "swing"], p=np.array(self.start_mix) / sum(self.start_mix))
         nominal = dict(zip(env.me.joint_names, env.me.q_nom))
         sx = float(np.sign(self.v_cmd[0]))    # +1 forward walk, -1 backward, 0 strafe
         pose, swing_foot = None, None
@@ -404,6 +533,12 @@ class Locomotion(Stage):
                     f"hip_flex_{st}": nominal[f"hip_flex_{st}"] - amp * sx * self.stance_hip,
                     f"ankle_flex_{st}": nominal[f"ankle_flex_{st}"] + amp * sx * self.stance_hip}
         env.me.set_pose(env.data, pose, xy=rng.uniform(-0.3, 0.3, 2), yaw=yaw, noise=0.04, rng=rng)
+        self.assist_z0 = float(env.data.qpos[env.me.root_q + 2])
+        self.pull_at = env.data.qpos[env.me.root_q:env.me.root_q + 2].copy()
+        self.v_world = v_world
+        if not hasattr(self, "_g0"):
+            self._g0 = env.model.opt.gravity.copy()
+        env.model.opt.gravity[:] = self._g0 * (1.0 - (1.0 - self.gravity_min) * self.aid_level())
         kick = np.zeros(2)
         if kind != "stand":
             rd = env.me.root_d
@@ -411,14 +546,17 @@ class Locomotion(Stage):
             env.data.qvel[rd:rd + 2] = kick
         self.face_yaw = yaw
         self.cmd_world = {"vel": self.v_cmd, "face_yaw": yaw}
-        self.period = rng.uniform(*self.gait_period)
-        # clock: left swings over phase (0, 0.5), right over (0.5, 1)
+        # the clock is the step generator's (its period is the tuned one)
+        g = env.me.gait
+        self.period = g.p.period
+        # clock: left swings over phase (0, swing), right half a stride later
         if swing_foot is not None:       # mid-swing for the raised foot
-            self.phase0 = 0.25 if swing_foot == 0 else 0.75
+            self.phase0 = 0.5 * g.p.swing + (0.0 if swing_foot == 0 else 0.5)
         elif pose is not None:           # stagger: the rear foot swings first
             self.phase0 = 0.5 if lead > 0 else 0.0
         else:
             self.phase0 = rng.uniform(0.0, 1.0)
+        g.phase = self.phase0
         self.air = np.zeros(2)       # s each foot has been off the clay
         self.u_cmd = v_world / max(float(np.linalg.norm(v_world)), 1e-6)   # world unit command direction
         feet = self._feet_xy(env)
@@ -435,13 +573,153 @@ class Locomotion(Stage):
         # velocity a moving start gave the hips (zero for a standing start)
         self.target = {"at": np.array(env.data.qpos[env.me.root_q:env.me.root_q + 2]), "vel": v_world,
                        "follow": env.me.b["pelvis"], "kick": kick}
+        if walking:
+            self.walking_start(env, rng)
+
+    def walk_command(self, env) -> np.ndarray:
+        """The walk command (actions 32-34) that asks the step generator for this
+        episode's commanded velocity, in [-1, 1]."""
+        p, k = env.me.gait.p, env.me.k
+        vx, vy = self.v_cmd
+        return np.clip([vx / ((p.v_fwd if vx >= 0 else p.v_back) * k), vy / (p.v_lat * k), 0.0], -1.0, 1.0)
+
+    def walking_start(self, env, rng):
+        """Play the episode's start out as a walk: the generator alone (the walk
+        command for the commanded velocity, every other action neutral) for
+        walk_start_time s, then hand over. If the wrestler went down on the way,
+        start standing instead."""
+        from .wrestler import A_EFFORT, A_GAIT, N_ACTIONS
+        w, d = env.me, env.data
+        a = np.zeros(N_ACTIONS)
+        hands, legs, head = self.guide_effort
+        a[A_EFFORT] = 2.0 * np.array([hands, hands, legs, legs, head]) - 1.0
+        a[A_GAIT] = self.walk_command(env)
+        z0 = float(d.xpos[w.b["pelvis"]][2])
+        snap = (d.qpos.copy(), d.qvel.copy(), w.gait.phase)
+        for _ in range(int(rng.uniform(*self.walk_start_time) / env.dt)):
+            env.lead_in_step(a)
+        fell = env.fell(0) or d.xpos[w.b["pelvis"]][2] < 0.75 * z0
+        env.events = env._empty_events()
+        if fell:                         # back to the planned (standing) start
+            env.discard_lead_in()
+            d.qpos[:], d.qvel[:] = snap[0], snap[1]
+            mujoco.mj_forward(env.model, d)
+            w.reset_control()
+            w.set_pose(d, None, xy=d.qpos[w.root_q:w.root_q + 2].copy(), yaw=self.face_yaw)
+            w.gait.phase = snap[2]
+            return
+        # the stage's per-episode bookkeeping, from where the walk got to
+        feet = self._feet_xy(env)
+        self.lift_at = feet.copy()
+        self.air = np.zeros(2)
+        self.feet_mid = feet.mean(axis=0)
+        self.feet_prev = feet.copy()
+        self.feet_vel = np.zeros(2)
+        self.pull_at = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.assist_z0 = z0
+        self.start_kind = "walking"
+        self.target["at"] = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.target["kick"] = (d.subtree_linvel[w.b["pelvis"]][:2]).copy()
 
     def set_progress(self, steps: int):
         a, b = self.head_ramp
         self.head_scale = float(np.clip((steps - a) / (b - a), 0.0, 1.0))
+        a, b = self.assist_ramp
+        self.assist_scale = float(np.clip((b - steps) / (b - a), 0.0, 1.0))
+        a, b = self.guide_ramp
+        self.guide_scale = float(np.clip((b - steps) / (b - a), 0.0, 1.0))
+        a, b = self.aid_ramp
+        self.aid_scale = float(np.clip((b - steps) / (b - a), 0.0, 1.0))
+        hi, lo = self.walk_start
+        self.walk_start_prob = float(hi + (lo - hi) * np.clip(steps / self.walk_start_ramp, 0.0, 1.0))
+
+    def aid_level(self) -> float:
+        return self.aid_scale if self.mode in self.aid_modes and not self.still else 0.0
+
+    def guide_feet(self, env, speed: float) -> np.ndarray | None:
+        """Where the guide wants (left, right) foot now: heading frame, relative to the hips."""
+        g = _walk_guide()
+        if g is None:
+            return None
+        foot_r, mean, g_speed = g
+        nb = len(foot_r)
+
+        def at(ph):                  # linear interpolation round the clock
+            x = (ph % 1.0) * nb
+            i = int(x) % nb
+            f = x - int(x)
+            return (1 - f) * foot_r[i] + f * foot_r[(i + 1) % nb]
+
+        stride = float(np.clip(speed / g_speed, *self.guide_stride))
+        ph = self._phase(env)
+        right, left = at(ph), at(ph + 0.5) * (1.0, -1.0, 1.0)   # left: half a stride later, mirrored
+        feet = np.array([left, right])
+        feet[:, 0] = mean[0] + stride * (feet[:, 0] - mean[0])
+        return feet * env.me.k
+
+    def guide_reward(self, env, speed: float) -> float:
+        want = self.guide_feet(env, speed)
+        if want is None:
+            return 0.0
+        w, d = env.me, env.data
+        o, Rh, _ = w.heading(d)
+        have = np.array([(d.site_xpos[w.site[f]] - o) @ Rh for f in ("foot_l", "foot_r")])
+        err2 = np.sum((have - want) ** 2, axis=1)
+        return float(np.mean(np.exp(-err2 / (2 * self.guide_sigma ** 2))))
+
+    def assist_level(self) -> float:
+        return self.assist_scale if self.mode in self.assist_modes else 0.0
+
+    def perturb(self, env, dt):
+        self.pull(env, dt)
+        self.assist(env)
+
+    def pull(self, env, dt):
+        k = self.aid_level()
+        if k <= 0.0:
+            return
+        m, d, w = env.model, env.data, env.me
+        pelvis = w.b["pelvis"]
+        self.pull_at = self.pull_at + self.v_world * dt
+        lead = float((self.pull_at - d.xpos[pelvis][:2]) @ self.u_cmd)
+        if lead > self.pull_leash:
+            self.pull_at = self.pull_at - (lead - self.pull_leash) * self.u_cmd
+            lead = self.pull_leash
+        f = k * self.pull_max * w.body.mass * 9.81 * float(np.clip(lead / self.pull_lag, 0.0, 1.0))
+        if f > 0.0:
+            mujoco.mj_applyFT(m, d, np.array([*(f * self.u_cmd), 0.0]), np.zeros(3), d.subtree_com[pelvis],
+                              pelvis, d.qfrc_applied)
+
+    def assist(self, env):
+        k = self.assist_level()
+        if k <= 0.0:
+            return
+        m, d, w = env.model, env.data, env.me
+        pelvis = w.b["pelvis"]
+        mg = w.body.mass * 9.81
+        vel = np.zeros(6)                       # world frame: angular, linear
+        mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_BODY, pelvis, vel, 0)
+        up = d.xmat[pelvis].reshape(3, 3)[:, 2]
+        axis = np.cross(up, (0.0, 0.0, 1.0))    # horizontal, |axis| = sin(lean); torque along it rights the pelvis
+        s = float(np.linalg.norm(axis))
+        lean = float(np.arctan2(s, up[2]))
+        torque = np.zeros(3)
+        if lean > self.assist_band and s > 1e-9:
+            n = axis / s
+            kp = k * self.assist_tilt * mg
+            falling = -float(np.dot(vel[:3], n))    # rad/s the lean is growing
+            torque = kp * ((lean - self.assist_band) + self.assist_tilt_damp * max(falling, 0.0)) * n
+        drop = self.assist_z0 - self.assist_sag - d.xpos[pelvis][2]
+        lift = 0.0
+        if drop > 0.0:
+            lift = k * mg / self.assist_drop * (drop - self.assist_lift_damp * vel[5])
+            lift = float(np.clip(lift, 0.0, k * self.assist_lift_max * mg))
+        if lift > 0.0 or torque.any():
+            mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, lift]), torque, d.xipos[pelvis], pelvis,
+                              d.qfrc_applied)
 
     def _phase(self, env) -> float:
-        return (self.phase0 + env.t / self.period) % 1.0
+        return env.me.gait.phase
 
     def stance_weights(self, env) -> np.ndarray:
         """Per foot (left, right): +1 should be on the clay, -1 should be swinging,
@@ -521,25 +799,42 @@ class Locomotion(Stage):
         self.feet_mid = mid
         track_body, track_feet = tracking(v_world), tracking(self.feet_vel)
         track = 0.5 * (track_body + track_feet)
+        # hips must keep the commanded facing while moving: full pay within face_ok of it,
+        # none from face_none on -- so walking backward by turning round and walking
+        # forward (or strafing by turning sideways) earns no tracking, steps or gait.
+        # Only the positive part of track is scaled; going the wrong way still costs.
+        hip_err = abs(_wrap(_yaw_of(w, d) - self.face_yaw))
+        hips = float(np.clip((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
+        track = hips * max(track, 0.0) + min(track, 0.0)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
         bal, info = balance_reward(env, height_frac=0.85, moving=True)
         # posture only pays in full while tracking, so standing tall and still isn't a living
         posture = (0.1 * face + 0.2 * bal) * (0.3 + 0.7 * max(track, 0.0))
-        steps = self.step_reward(env)
+        steps = hips * self.step_reward(env)
         contact, swing = self.gait_terms(env, speed)
+        contact, swing = hips * contact, hips * swing
         if self.still:
             steps, contact, swing = 0.0, 0.0, 0.0
         gait = self.contact_weight * contact + self.swing_weight * swing
+        info["face_hips"] = hips
+        guide = 0.0
+        if self.mode in self.guide_modes and not self.still:
+            g = self.guide_reward(env, speed)
+            info["guide"] = g
+            guide = self.guide_weight * self.guide_scale * g
+            self.terms["guide"] = guide
         info["track"], info["track_body"], info["track_feet"] = track, track_body, track_feet
         info["gait_contact"] = contact
         self.terms["track"] = self.track_weight * track      # own colours in the replay's reward chart
         self.terms["steps"] = steps
         self.terms["gait"] = gait
-        return self.alive_bonus + self.track_weight * track + posture + steps + gait, False, info
+        return self.alive_bonus + self.track_weight * track + posture + steps + gait + guide, False, info
 
 
 class WalkForward(Locomotion):
+    """Walk forward. No pull: walking starts (Locomotion.walk_start) and the walk
+    command's imitation warm start (scripts/warm_start_walk.py) show it how."""
     name = "walk_forward"
 
 
@@ -550,24 +845,29 @@ class WalkBackward(Locomotion):
     walk isn't forgotten. The ladder judges the backward walk alone."""
     name = "walk_backward"
     direction = (-1.0, 0.0)
-    speed = (0.1, 0.5)
+    speed = (0.1, 0.35)
+    mode = "backward"
     mode_mix = {"backward": 0.5, "forward": 0.35, "still": 0.15}
-
-    def reset(self, env, rng):
-        names = list(self.mode_mix)
-        p = np.array([self.mode_mix[n] for n in names], dtype=float)
-        self.mode = names[rng.choice(len(names), p=p / p.sum())]
-        cls = WalkForward if self.mode == "forward" else WalkBackward
-        self.direction, self.speed = cls.direction, cls.speed
-        self.still = self.mode == "still"
-        super().reset(env, rng)
+    aid_modes = ("backward",)        # pulled backward while it learns to step back
+    contact_weight = 0.45            # gait clock terms up from 0.3 / 0.2: they pay for stepping
+    swing_weight = 0.4               # in rhythm and swinging the foot the commanded way
 
 
 class Strafe(Locomotion):
+    """Side-step left or right -- mixed, per episode, with walking forward,
+    walking backward and standing still (each at its own stage's speeds), as
+    walk_backward does, so neither earlier walk is forgotten. Strafe episodes
+    get walk_backward's training pull. The ladder judges
+    strafing alone."""
     name = "strafe"
     direction = (0.0, 1.0)
     speed = (0.1, 0.5)
     random_sign = True
+    mode = "strafe"
+    mode_mix = {"strafe": 0.5, "forward": 0.2, "backward": 0.2, "still": 0.1}
+    aid_modes = ("strafe",)
+    contact_weight = 0.45
+    swing_weight = 0.4
 
 
 class WalkPerturbed(Pushes, Locomotion):
@@ -576,11 +876,9 @@ class WalkPerturbed(Pushes, Locomotion):
     `push_scale` of its strength."""
     name = "walk_perturbed"
     push_scale = 0.6
-    modes = (WalkForward, WalkBackward, Strafe)
+    mode_mix = {"forward": 1.0, "backward": 1.0, "strafe": 1.0}
 
     def reset(self, env, rng):
-        mode = self.modes[rng.integers(len(self.modes))]
-        self.direction, self.speed, self.random_sign = mode.direction, mode.speed, mode.random_sign
         super().reset(env, rng)
         self.reset_pushes(rng)
 
@@ -768,12 +1066,13 @@ class OpponentStage(Stage):
     def evaluate(self, env):
         self.terms = {}
         allowed_b = env.opp.arm_geoms if (self.opponent_fights and env.t < 1.5) else None
-        me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0]
-        opp_lost = env.fell(1, allowed_b) or env.events["out_of_ring"][1]
+        foul = [env.fouled(0), env.fouled(1)]      # punch kinjite (sumo/strikes.py) loses too
+        me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or foul[0]
+        opp_lost = env.fell(1, allowed_b) or env.events["out_of_ring"][1] or foul[1]
         if me_lost or opp_lost:
             r = (self.win_bonus if opp_lost else 0.0) - (self.win_bonus if me_lost else 0.0)
             self.terms = {"outcome": r}
-            return r, True, {"win": opp_lost and not me_lost, "loss": me_lost and not opp_lost}
+            return r, True, {"win": opp_lost and not me_lost, "loss": me_lost and not opp_lost, "kinjite": foul}
         d = env.data
         me, op = env.me, env.opp
         # push the opponent toward the edge, stay central yourself
@@ -805,9 +1104,33 @@ class Sumo(OpponentStage):
     opponent_fights = True
 
 
+class Economy(Sumo):
+    """Sumo, plus a slight reward for keeping body stamina: no wasted effort
+    (a fist clenched on nothing, needless tension). Run after the sumo
+    generations against their champions; the ladder tunes `econ_weight` between
+    chunks, raising it while the bouts stay even with the champion and backing
+    it off when they don't (a Lagrangian-style constraint on win rate).
+
+    Per step: econ_weight * (effort-driven body stamina change / full drain rate),
+    so -econ_weight at all-out effort, slightly positive while resting.
+    Impacts taken don't count: that's the opponent's doing, not wasted effort."""
+    name = "economy"
+
+    def __init__(self, econ_weight: float = 0.002, **kw):
+        super().__init__(**kw)
+        self.econ_weight = econ_weight
+
+    def evaluate(self, env):
+        r, done, info = super().evaluate(env)
+        mus = env.me.muscles
+        e = self.econ_weight * mus.d_body / mus.cfg.body_drain
+        self.terms["stamina"] = e
+        return r + e, done, info
+
+
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, GotoFacing, GotoGaze,
-    BoxPushOver, BoxPullOver, BoxMixed, StaticOpponent, Sumo]}
+    BoxPushOver, BoxPullOver, BoxMixed, StaticOpponent, Sumo, Economy]}
 CURRICULUM = list(STAGES)
 
 

@@ -4,7 +4,7 @@
   python scripts/train.py --stage shikiri_rise --init runs/stand/best.zip
   python scripts/train.py --stage sumo --init runs/static_opponent/best.zip --self-play
   python scripts/train.py --stage stand --wrestler median          # the median rikishi's body
-  python scripts/train.py --stage sumo --wrestler black_otter --init runs/median_sumo/best.zip \
+  python scripts/train.py --stage sumo --wrestler black_otter --init runs/median_economy/best.zip \
       --self-play --opponent-wrestlers roster                        # fine-tune one rikishi
 
 Outputs under runs/<run-name>/:
@@ -31,7 +31,8 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import roster  # noqa: E402
-from sumo.env import CLOCK_OBS, OBS_DIM, PRE_CLOCK_OBS_DIM  # noqa: E402
+from sumo.env import OBS_DIM, obs_columns  # noqa: E402
+from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
@@ -46,9 +47,11 @@ class SaveCallback(BaseCallback):
     stage being trained (rehearsal envs are reported separately), and (for
     self-play) snapshots into the opponent pool."""
 
-    def __init__(self, run_dir: str, every: int, pool_every: int | None, env_stages: list[str]):
+    def __init__(self, run_dir: str, every: int, pool_every: int | None, env_stages: list[str],
+                 save_best: bool = True):
         super().__init__()
         self.run_dir, self.every, self.pool_every = run_dir, every, pool_every
+        self.save_best = save_best
         self.env_stages = env_stages
         self.episodes = {st: collections.deque(maxlen=100) for st in dict.fromkeys(env_stages)}
         self.best = -np.inf
@@ -94,7 +97,7 @@ class SaveCallback(BaseCallback):
                 sat = float(np.mean(np.abs(self.model.rollout_buffer.actions) > 1.0))
                 print(f"[{n:>10d}] mean return {mean_r:8.2f}  mean len {mean_l:7.1f}  {sps:6.0f} steps/s"
                       f"  sat {sat:.2f}{extra}", flush=True)
-                if mean_r > self.best:
+                if mean_r > self.best and self.save_best:
                     self.best = mean_r
                     save_pair(self.model, venv, os.path.join(self.run_dir, "best"))
         if self.pool_every and n - self.last_pool >= self.pool_every:
@@ -105,27 +108,56 @@ class SaveCallback(BaseCallback):
         return True
 
 
+NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
+                            # mostly inside the walk command's dead zone)
+
+
 def load_init(path: str, venv, ppo_kwargs: dict) -> PPO:
-    """Load a policy to continue from. One saved before the gait clock was added
-    (two fewer inputs) is rebuilt at the new input size with zero weights on the
-    clock inputs, so it behaves exactly as before until training uses them."""
+    """Load a policy to continue from. One saved with an older layout -- fewer
+    inputs (before the gait clock, or the walk command's observation) and/or
+    fewer actions (before the walk command) -- is rebuilt at today's sizes: old
+    weights copied, zero weights on the new inputs, and zero weights and bias on
+    the new outputs (a walk command of 0, so the gait generator stays off). It
+    behaves exactly as before until training starts using them."""
     old = PPO.load(path, device="cpu")
     n_old = old.observation_space.shape[0]
-    if n_old == OBS_DIM:
+    a_old = old.action_space.shape[0]
+    if n_old == OBS_DIM and a_old == N_ACTIONS:
         # custom action_space: older policies were saved with [-1, 1] bounds
         return PPO.load(path, env=venv, custom_objects={"action_space": venv.action_space},
                         **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
-    assert n_old == PRE_CLOCK_OBS_DIM, f"{path}: {n_old} inputs, expected {OBS_DIM} or {PRE_CLOCK_OBS_DIM}"
+    cols = torch.as_tensor(obs_columns(n_old))
     model = PPO("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
-    c = CLOCK_OBS[0]
     state = old.policy.state_dict()
+    new = model.policy.state_dict()
     for k, w in state.items():
-        if w.ndim == 2 and w.shape[1] == n_old:      # first layer of the actor and critic
-            state[k] = torch.cat([w[:, :c], torch.zeros(w.shape[0], 2, dtype=w.dtype), w[:, c:]], dim=1)
+        if w.ndim == 2 and w.shape[1] == n_old and new[k].shape[1] == OBS_DIM:   # first layers
+            wide = torch.zeros(w.shape[0], OBS_DIM, dtype=w.dtype)
+            wide[:, cols] = w
+            state[k] = wide
+        elif k.startswith("action_net") and w.shape[0] == a_old:                 # last actor layer
+            wide = torch.zeros(new[k].shape, dtype=w.dtype)
+            wide[:a_old] = w
+            state[k] = wide
+        elif k == "log_std" and w.shape[0] == a_old:
+            state[k] = torch.cat([w, torch.full((N_ACTIONS - a_old,), NEW_ACTION_LOG_STD, dtype=w.dtype)])
     model.policy.load_state_dict(state)
     model.num_timesteps = old.num_timesteps
-    print(f"widened {path} from {n_old} to {OBS_DIM} inputs (gait clock)", flush=True)
+    print(f"widened {path}: {n_old} -> {OBS_DIM} inputs, {a_old} -> {N_ACTIONS} actions", flush=True)
     return model
+
+
+def widen_obs_rms(obs_rms):
+    """VecNormalize stats saved with an older observation layout, padded to today's:
+    new inputs get mean 0 / variance 1 (their raw size)."""
+    n_old = obs_rms.mean.shape[0]
+    if n_old == OBS_DIM:
+        return obs_rms
+    cols = obs_columns(n_old)
+    mean, var = np.zeros(OBS_DIM), np.ones(OBS_DIM)
+    mean[cols], var[cols] = obs_rms.mean, obs_rms.var
+    obs_rms.mean, obs_rms.var = mean, var
+    return obs_rms
 
 
 def main():
@@ -137,6 +169,12 @@ def main():
     ap.add_argument("--init", default=None, help="zip to start from (previous stage or resume)")
     ap.add_argument("--opponent", default=None, help="frozen opponent zip (static_opponent stage)")
     ap.add_argument("--self-play", action="store_true", help="opponent sampled from runs/<run>/pool")
+    ap.add_argument("--opponent-pool", default=None,
+                    help="opponents sampled from this directory of frozen zips (e.g. sumo's champions); "
+                         "no snapshots of the learner are added to it")
+    ap.add_argument("--econ-weight", type=float, default=None, help="economy stage: stamina reward weight")
+    ap.add_argument("--no-best", action="store_true",
+                    help="don't write best.zip by mean return (bout stages: the ladder picks it by matches)")
     ap.add_argument("--rehearse", default="",
                     help="comma-separated earlier stages kept in training on some workers (anti-forgetting)")
     ap.add_argument("--rehearse-frac", type=float, default=0.25, help="share of workers that rehearse")
@@ -168,13 +206,19 @@ def main():
     if args.self_play:
         pool = os.path.abspath(os.path.join(run_dir, "pool"))
         os.makedirs(pool, exist_ok=True)
-        if args.init:   # seed the pool so the first opponent isn't a zero-action dummy
+        # seed the pool so the first opponent isn't a zero-action dummy (once: a resumed
+        # chunk's --init is its own latest.zip, which shouldn't replace the seed)
+        if args.init and not os.path.exists(os.path.join(pool, "opp_000000000000.zip")):
             shutil.copy(args.init, os.path.join(pool, "opp_000000000000.zip"))
             vn = args.init[:-4] + "_vecnormalize.pkl"
             if os.path.exists(vn):
                 shutil.copy(vn, os.path.join(pool, "opp_000000000000_vecnormalize.pkl"))
         stage_kwargs["opponent_pool"] = pool
         pool_every = 1_000_000
+    elif args.opponent_pool:
+        stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
+    if args.econ_weight is not None:
+        stage_kwargs["econ_weight"] = args.econ_weight
 
     env_kwargs = {}
     if args.wrestler:
@@ -214,10 +258,7 @@ def main():
         if os.path.exists(vn):
             with open(vn, "rb") as f:
                 obs_rms = pickle.load(f).obs_rms
-            if obs_rms.mean.shape[0] == PRE_CLOCK_OBS_DIM:     # saved before the gait clock
-                obs_rms.mean = np.insert(obs_rms.mean, CLOCK_OBS[0], [0.0, 0.0])
-                obs_rms.var = np.insert(obs_rms.var, CLOCK_OBS[0], [1.0, 1.0])
-            venv.obs_rms = obs_rms              # keep observation scaling consistent
+            venv.obs_rms = widen_obs_rms(obs_rms)   # (older layouts padded)              # keep observation scaling consistent
             # inputs that never varied in the earlier stages (e.g. a velocity command that was
             # always 0) would be divided by ~0 and clip to +-10 once they do vary: give them
             # unit scale instead, so they enter the network at their raw size
@@ -232,7 +273,7 @@ def main():
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = PPO("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
 
-    cb = SaveCallback(run_dir, int(args.save_every), pool_every, env_stages)
+    cb = SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:
         model.learn(total_timesteps=int(args.steps), callback=cb, tb_log_name=args.stage,

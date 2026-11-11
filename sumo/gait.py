@@ -1,0 +1,370 @@
+"""A programmatic step cycle the feet can follow, and a few balance helpers.
+
+The policy (or the walk lab, scripts/walk_lab.py) asks for a walk with two
+numbers in [-1, 1]: forward / backward and left / right. `Gait` turns them into
+an offset for each foot target (heading frame, relative to the hips), which
+`Wrestler.target_offset` adds on top of whatever the action asks for. It never
+replaces the action's own foot targets, so a policy can still correct, brace or
+override any step.
+
+Shape of one stride (period T, two steps; left foot's phase u = clock, right's
+half a stride later):
+
+    swing   u in [0, swing):   foot lifts (h sin), travels -S/2 -> +S/2 along a cycloid
+    stance  u in [swing, 1):   foot flat, slides +S/2 -> -S/2 under the hips at -v
+
+S = v * T * (1 - swing) is the stride *vector*, so the generator is linear in the
+commanded velocity: half forward plus half right is the true diagonal. Feet lift
+only while walking (h grows with |command|), so a zero command stands still.
+
+While walking the hips drop by `crouch` (straight legs lock the IK's knee) and
+sway over the standing foot. Lateral steps squeeze the stance every other step
+(the trailing foot closes in); both feet are pushed outward by just enough that
+they never come closer than `min_width`, nor than the thighs need, nor cross.
+
+Balance helpers (each switchable, so the lab can show how far the plain cycle
+gets on its own; see `GaitParams` and README "Walk lab"):
+
+  * support: each standing leg gets the hip/knee torque that carries its share
+    of body weight (-J^T F, into `Wrestler.tau_ff`);
+  * torso: a PD torque levelling the pelvis, through the standing hips;
+  * level_swing: swing feet aimed through the pelvis' actual tilt;
+  * place (Raibert): the swing foot lands further along by gain x (body velocity
+    - commanded velocity), latched at touchdown and unwound over the stance;
+  * stance: standing feet slide with the velocity error, pushing the hips back;
+  * upright: the head target leans against the chest's tilt.
+
+Sizes are for a 1.80 m body and scale with height (`Wrestler.k`). The tuned
+values live in data/gait_params.json (scripts/tune_gait.py); GaitParams.load()
+reads them.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, fields
+
+import mujoco
+import numpy as np
+
+PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
+
+LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
+FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
+
+
+@dataclass
+class GaitParams:
+    period: float = 0.8              # s per stride (two steps)
+    swing: float = 0.4               # fraction of the stride each foot spends in the air
+    v_fwd: float = 0.6               # m/s at command +1 forward (1.80 m body)
+    v_back: float = 0.4              # m/s at command -1 (backward)
+    v_lat: float = 0.35              # m/s at command +-1 sideways
+    v_turn: float = 1.0              # rad/s at command +-1 turn (+ = left)
+    dead_zone: float = 0.1           # |command| below this counts as zero (policy noise starts no walk)
+    lift: float = 0.08               # m swing height at full command
+    lift_gate: float = 0.25          # |command| at which the lift reaches full height
+    min_width: float = 0.20          # m between foot centres, never less (nor less than the thighs need)
+    crouch: float = 0.0              # m both feet drawn up (hips lowered) while walking
+    sway: float = 0.07               # m the hips shift over the stance foot (feet shifted the other way),
+                                     # for a 0.14 m half-stance; scaled by each body's own
+    sway_lead: float = 0.05          # stride fraction the sway runs ahead of mid-swing
+    cmd_rate: float = 2.0            # /s: how fast the command itself may change
+    touch_sync: bool = False         # a foot landing late in its swing ends the swing
+    touch_early: float = 0.6         # share of the swing after which a touchdown counts
+    # the balance helpers scale with how engaged the generator is: 0 on a zero
+    # command, so it changes nothing for a policy that doesn't use it. True keeps
+    # them on at a standstill too.
+    helpers_idle: bool = False
+    # balance helpers
+    place: bool = True
+    place_gain: float = 0.12         # s: touchdown shift per m/s of velocity error (forward)
+    place_gain_lat: float = 0.3      # s: the same sideways (~ 1/omega of the body as a pendulum)
+    place_max: float = 0.25          # m
+    # stance feedback: stance feet shift by gain x (body velocity error) and, while
+    # standing, by gain x (centre of mass ahead of the feet); with the foot planted
+    # that pushes the hips back toward balance (the ankle/hip strategy)
+    stance: bool = True
+    stance_kv: float = 0.10          # s
+    stance_kp: float = 0.8
+    stance_max: float = 0.12         # m
+    level_swing: bool = True         # aim swing feet through the pelvis' actual tilt
+    upright: bool = True
+    upright_kp: float = 1.0          # head shift per (head height x tilt), so 1 = undo the tilt
+    upright_kd: float = 0.15         # s
+    upright_max: float = 0.25        # m
+    # pelvis held level by the stance hips (SIMBICON's torso control): a PD torque
+    # on the pelvis toward upright, delivered through each stance hip by its share
+    torso: bool = True
+    torso_kp: float = 1.5            # x (body weight x hip height) N m per rad
+    torso_kd: float = 0.08           # s
+    support: bool = True
+    support_gain: float = 1.0        # x body weight carried by stance-leg feed-forward torque
+
+    def update(self, **kw):
+        names = {f.name: f.type for f in fields(self)}
+        for k, v in kw.items():
+            if k in names:
+                setattr(self, k, bool(v) if isinstance(getattr(self, k), bool) else float(v))
+
+    def as_dict(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    @classmethod
+    def load(cls, path: str = PARAMS_PATH) -> "GaitParams":
+        """Defaults, overridden by the tuned set in data/gait_params.json if there is one
+        (scripts/tune_gait.py writes it)."""
+        p = cls()
+        if os.path.exists(path):
+            with open(path) as fh:
+                p.update(**json.load(fh).get("params", {}))
+        return p
+
+
+def _cycloid(s: float) -> float:
+    """0 -> 1 with zero velocity at both ends."""
+    return s - np.sin(2 * np.pi * s) / (2 * np.pi)
+
+
+@dataclass
+class Gait:
+    p: GaitParams = field(default_factory=GaitParams)
+    phase: float = 0.0
+    cmd: np.ndarray = field(default_factory=lambda: np.zeros(3))     # rate-limited (forward, left, turn)
+    latch: np.ndarray = field(default_factory=lambda: np.zeros((2, 2)))  # per foot, landing shift (xy)
+    prev_tilt: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    info: dict = field(default_factory=dict)
+
+    def reset(self, phase: float = 0.0):
+        self.phase = phase
+        self.cmd = np.zeros(3)
+        self.latch = np.zeros((2, 2))
+        self.prev_tilt = np.zeros(2)
+        self.info = {}
+
+    def velocity(self, cmd: np.ndarray, k: float) -> np.ndarray:
+        """Planar velocity (heading frame, m/s) a (forward, left[, turn]) command asks for."""
+        p = self.p
+        return np.array([cmd[0] * (p.v_fwd if cmd[0] >= 0 else p.v_back), cmd[1] * p.v_lat]) * k
+
+    def turn_rate(self, cmd: np.ndarray) -> float:
+        """Yaw rate (rad/s, + = to the left) the command asks for."""
+        return float(cmd[2]) * self.p.v_turn if len(cmd) > 2 else 0.0
+
+    @staticmethod
+    def dead_zone(c: np.ndarray, dz: float) -> np.ndarray:
+        """Zero within +-dz, then rescaled so +-1 still means full."""
+        if dz <= 0.0:
+            return c
+        return np.sign(c) * np.clip((np.abs(c) - dz) / (1.0 - dz), 0.0, 1.0)
+
+    def step(self, w, d, dt: float, cmd) -> dict:
+        """Advance one control step: set w.target_offset, w.foot_yaw_offset and
+        w.tau_ff. `cmd` = (forward, left, turn) in [-1, 1] (turn optional)."""
+        p, k = self.p, w.k
+        want = np.zeros(3)
+        c_in = np.clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
+        want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
+        self.cmd = self.cmd + np.clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
+        v = self.velocity(self.cmd, k)
+        omega = self.turn_rate(self.cmd)
+        self.phase = (self.phase + dt / p.period) % 1.0
+        stance_t = p.period * (1.0 - p.swing)
+        S = v * stance_t                                   # stride vector (xy)
+        turn = omega * stance_t                            # stride angle (rad)
+        # how far the generator is engaged: 0 on a zero command (nothing at all is
+        # added then, so a policy that never uses it is untouched), 1 from lift_gate on
+        gate = float(np.clip(np.linalg.norm(self.cmd) / p.lift_gate, 0.0, 1.0))
+        eng = 1.0 if p.helpers_idle else gate              # helpers' strength
+        # a swing foot that lands late in its swing ends the swing there: the clock
+        # jumps to that foot's touchdown (both feet keep their half-stride offset)
+        if p.touch_sync and gate > 0.0:
+            for i in range(2):
+                u = (self.phase + 0.5 * i) % 1.0
+                if u < p.swing and u > p.touch_early * p.swing and w.foot_contact[i] > 0:
+                    self.phase = (self.phase + p.swing - u) % 1.0
+                    break
+        h = p.lift * k * gate
+
+        o, Rh, _ = w.heading(d)
+        pel = w.b["pelvis"]
+        v_body = (d.subtree_linvel[pel] @ Rh)[:2]
+        err = v_body - v
+        shift = np.zeros(2)
+        if p.place:
+            shift = eng * np.clip(np.array([p.place_gain, p.place_gain_lat]) * err, -p.place_max * k, p.place_max * k)
+        hold = np.zeros(2)
+        if p.stance:
+            com = ((d.subtree_com[pel] - o) @ Rh)[:2]
+            feet = np.array([((d.site_xpos[w.site[f]] - o) @ Rh)[:2] for f in ("foot_l", "foot_r")])
+            hold = p.stance_kv * err + p.stance_kp * (1.0 - gate) * (com - feet.mean(axis=0))
+            hold = eng * np.clip(hold, -p.stance_max * k, p.stance_max * k)
+
+        off = np.zeros((5, 3))
+        yaw = np.zeros(2)
+        swinging = [False, False]
+        for i, u in enumerate((self.phase, (self.phase + 0.5) % 1.0)):
+            if u < p.swing:
+                s = u / p.swing
+                c = _cycloid(s)
+                xy = -S / 2 + S * c
+                yaw[i] = -turn / 2 + turn * c
+                # the landing shift grows in over the swing; latched at touchdown
+                self.latch[i] = shift
+                xy = xy + c * shift
+                z = h * np.sin(np.pi * s)
+                swinging[i] = True
+            else:
+                s = (u - p.swing) / (1.0 - p.swing)
+                xy = S / 2 - S * s + (1.0 - s) * self.latch[i] + hold
+                yaw[i] = turn / 2 - turn * s
+                z = 0.0
+            off[FOOT_L + i, :2] = xy
+            off[FOOT_L + i, 2] = z + p.crouch * k * gate
+        # turning: each foot's spot swings round the hips by its stride angle, and
+        # the foot turns with it (a standing foot turns back as the hips turn on)
+        for i in range(2):
+            if yaw[i] != 0.0:
+                base = w.t_center[FOOT_L + i, :2] + off[FOOT_L + i, :2]
+                cy, sy = np.cos(yaw[i]), np.sin(yaw[i])
+                off[FOOT_L + i, :2] = np.array([cy * base[0] - sy * base[1], sy * base[0] + cy * base[1]]) \
+                    - w.t_center[FOOT_L + i, :2]
+        # weight shift: hips over the stance foot by mid-swing (left swings around
+        # u = swing / 2, so the feet move left = hips move right then)
+        # (scaled by this body's own half-stance, 0.14 m on the default body)
+        half = float(w.t_center[FOOT_L, 1])
+        sway = p.sway * (half / 0.14) * gate * np.cos(2 * np.pi * (self.phase + p.sway_lead - p.swing / 2))
+        off[FOOT_L, 1] += sway
+        off[FOOT_R, 1] += sway
+        # keep the feet apart (and uncrossed): widen both by what's missing
+        if gate > 0.0:
+            yl = w.t_center[FOOT_L, 1] + off[FOOT_L, 1]
+            yr = w.t_center[FOOT_R, 1] + off[FOOT_R, 1]
+            gap = max(p.min_width * k, self._thigh_gap(w)) - (yl - yr)
+            if gap > 0.0:
+                off[FOOT_L, 1] += gap / 2
+                off[FOOT_R, 1] -= gap / 2
+
+        # upright: lean the head target against the chest's tilt
+        tilt = np.zeros(2)
+        if p.upright:
+            up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh      # chest's up axis, heading frame
+            tilt = up[:2]                                          # + x: leaning forward
+            rate = (tilt - self.prev_tilt) / dt
+            hh = float(w.t_center[HEAD, 2])
+            off[HEAD, :2] = eng * np.clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
+                                          -p.upright_max * k, p.upright_max * k)
+        self.prev_tilt = tilt
+        # the IK places feet as if the hips were level (at the commanded pitch); a
+        # swinging foot is aimed through the hips' actual tilt instead, so it lands
+        # where it was sent even while the pelvis rolls
+        if p.level_swing and eng > 0.0:
+            c, s_ = np.cos(w.pelvis_pitch), np.sin(w.pelvis_pitch)
+            R_ik = np.array([[c, 0.0, s_], [0.0, 1.0, 0.0], [-s_, 0.0, c]])
+            R_tilt = Rh.T @ d.xmat[pel].reshape(3, 3) @ R_ik.T        # actual vs assumed, heading frame
+            for i in range(2):
+                if swinging[i]:
+                    aim = w.t_center[FOOT_L + i] + off[FOOT_L + i]
+                    off[FOOT_L + i] += eng * (R_tilt.T @ aim - aim)
+        w.target_offset = off
+        w.foot_yaw_offset = yaw
+        shares = self._shares(w, d, swinging)
+        tau = np.zeros_like(w.tau_ff)
+        if eng > 0.0:
+            if p.support:
+                tau += support_torque(w, d, shares, p.support_gain)
+            if p.torso:
+                tau += torso_torque(w, d, shares, p.torso_kp, p.torso_kd)
+            tau *= eng
+        w.tau_ff = tau
+        self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
+                     "swing": swinging, "lift": h, "shift": shift, "gate": gate}
+        return self.info
+
+    @staticmethod
+    def _thigh_gap(w) -> float:
+        """Foot spacing at which the thighs would just touch (heavy builds have thick
+        thighs), plus a little room."""
+        g = getattr(w, "_thigh_gap", None)
+        if g is None:
+            g = w._thigh_gap = 2.0 * float(w.m.geom_size[w.m.geom(w.p + "thigh_l").id][0]) + 0.03 * w.k
+        return g
+
+    def _shares(self, w, d, swinging) -> np.ndarray:
+        """Fraction of body weight each foot should carry: none on a swinging or
+        airborne foot; otherwise split by where the centre of mass sits between them."""
+        on = np.array([w.foot_contact[i] > 0 and not swinging[i] for i in range(2)], dtype=float)
+        if on.sum() == 0:
+            return np.zeros(2)
+        if on.sum() == 1:
+            return on
+        a = d.site_xpos[w.site["foot_l"]][:2]
+        b = d.site_xpos[w.site["foot_r"]][:2]
+        c = d.subtree_com[w.b["pelvis"]][:2]
+        ab = b - a
+        t = float(np.clip((c - a) @ ab / max(ab @ ab, 1e-9), 0.0, 1.0))   # 0 = over the left foot
+        return np.array([1.0 - t, t])
+
+
+def support_torque(w, d, shares: np.ndarray, gain: float = 1.0) -> np.ndarray:
+    """Joint torques (Wrestler.tau_ff) that make each stance foot push down with its
+    share of body weight: -J^T F, F the floor's upward push on that foot, acting
+    on the sole right under the centre of mass (clamped to the sole). The PD's
+    gravity term only holds the limbs up as if hanging in the air; this carries
+    the rest of the weight, so a stance leg needn't sag into its PD error first.
+    Hips and knees only: the ankles keep doing their own balancing."""
+    m = w.m
+    cache = getattr(w, "_support_cache", None)
+    if cache is None:
+        legs = []
+        for i, side in enumerate(("l", "r")):
+            loc = np.array([w.joint_names.index(f"{j}_{side}") for j in LEG_JOINTS])
+            g = int(w.foot_geoms[i])
+            legs.append((loc, w.dadr[loc], g, int(m.geom_bodyid[g]), m.geom_size[g].copy()))
+        cache = w._support_cache = (legs, np.zeros((3, m.nv)))
+    legs, jac = cache
+    weight = float(m.body_subtreemass[w.b["pelvis"]]) * -float(m.opt.gravity[2])
+    com = d.subtree_com[w.b["pelvis"]]
+    tau = np.zeros(len(w.specs))
+    for (loc, dofs, geom, body, half), share in zip(legs, shares):
+        if share <= 0.0:
+            continue
+        R = d.geom_xmat[geom].reshape(3, 3)
+        c = d.geom_xpos[geom]
+        local = R.T @ (com - c)
+        local[:2] = np.clip(local[:2], -half[:2], half[:2])
+        local[2] = -half[2]                                    # on the sole
+        mujoco.mj_jac(m, d, jac, None, c + R @ local, body)
+        F = np.array([0.0, 0.0, share * weight * gain])
+        tau[loc] = -(jac[:, dofs].T @ F)
+    return tau
+
+
+def torso_torque(w, d, shares: np.ndarray, kp: float, kd: float) -> np.ndarray:
+    """Stance-hip torques that turn the pelvis toward level (zero roll, the
+    commanded pitch): a PD torque on the pelvis, split between the stance legs by
+    their weight share and solved onto each hip's three joints."""
+    m = w.m
+    pel = w.b["pelvis"]
+    R = d.xmat[pel].reshape(3, 3)
+    _, Rh, _ = w.heading(d)
+    # desired pelvis frame: heading yaw, commanded pitch, no roll
+    c, s = np.cos(w.pelvis_pitch), np.sin(w.pelvis_pitch)
+    R_des = Rh @ np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+    err = 0.5 * (np.cross(R[:, 0], R_des[:, 0]) + np.cross(R[:, 1], R_des[:, 1]) + np.cross(R[:, 2], R_des[:, 2]))
+    err[2] = 0.0                                        # leave yaw alone
+    omega = d.cvel[pel][:3].copy()
+    omega[2] = 0.0
+    weight = float(m.body_subtreemass[pel]) * -float(m.opt.gravity[2])
+    K = kp * weight * float(d.xpos[pel][2])
+    t_pel = K * err - kd * K * omega                    # world torque wanted on the pelvis
+    tau = np.zeros(len(w.specs))
+    for (jids, dofs), share in zip((w.hip_l, w.hip_r), shares):
+        if share <= 0.0:
+            continue
+        A = d.xaxis[jids].T                             # columns: joint axes (world)
+        # a hip joint torque t_j pushes the pelvis by -t_j * axis
+        tj = np.linalg.lstsq(-A, share * t_pel, rcond=None)[0]
+        loc = [w.dof_to_local[int(x)] for x in dofs]
+        tau[loc] = tj
+    return tau

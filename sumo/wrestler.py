@@ -7,7 +7,9 @@ The policy never commands joints directly. Each control step it sets:
     rotated by the pelvis yaw),
   * an effort level per effector (how hard to pursue that target),
   * grip strength per hand,
-  * torso twist, gaze direction (yaw/pitch), foot orientation, pelvis pitch.
+  * torso twist, gaze direction (yaw/pitch), foot orientation, pelvis pitch,
+  * a walk command (forward, left, turn) for the step generator in sumo/gait.py,
+    whose foot motion is added on top of the foot targets.
 
 Once per control step, damped-least-squares IK turns those targets into desired
 joint angles (relative to the current pelvis tilt). Every physics step a joint
@@ -25,9 +27,11 @@ import numpy as np
 from .athlete import Athlete
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
+from .gait import Gait, GaitParams
 from .muscles import MuscleModel
 
-N_ACTIONS = 32
+N_ACTIONS = 35
+N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
 A_TARGETS = slice(0, 15)
 A_EFFORT = slice(15, 20)
 A_GRIP = slice(20, 22)
@@ -35,6 +39,17 @@ A_TWIST = 22
 A_GAZE = slice(23, 25)
 A_FOOT = (slice(25, 28), slice(28, 31))
 A_PELVIS = 31
+A_GAIT = slice(32, 35)      # walk command: forward, left, turn (sumo/gait.py)
+
+_GAIT_PARAMS: GaitParams | None = None
+
+
+def gait_params() -> GaitParams:
+    """The tuned step-cycle parameters (data/gait_params.json), read once per process."""
+    global _GAIT_PARAMS
+    if _GAIT_PARAMS is None:
+        _GAIT_PARAMS = GaitParams.load()
+    return _GAIT_PARAMS
 
 # Target ranges in the heading frame, centred on where each effector sits in the
 # neutral pose (so action 0 = "hold neutral stance"). Asymmetric per axis: how far
@@ -237,12 +252,23 @@ class Wrestler:
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
+        self.gait = Gait(gait_params())
         self.reset_control()
 
     # ------------------------------------------------------------------
     def reset_control(self):
         self.action = np.zeros(N_ACTIONS)
         self.targets_local = self.t_center.copy()
+        # added to the decoded effector targets before the slew limit (heading
+        # frame, m): how a gait generator (sumo/gait.py) moves the feet on top of
+        # whatever the policy asks for
+        self.target_offset = np.zeros((5, 3))
+        # extra joint torque added to the PD every physics step (before the muscle
+        # limits), e.g. sumo/gait.py's stance-leg weight support
+        self.tau_ff = np.zeros(len(self.specs))
+        self.foot_yaw_offset = np.zeros(2)      # rad, added to each foot's yaw target (turning)
+        self.gait_cmd = np.zeros(3)
+        self.gait.reset()
         self.effort = np.full(5, 0.6)
         self.grip_cmd = np.zeros(2)
         self.twist = 0.0
@@ -262,7 +288,7 @@ class Wrestler:
     def hold_action(self) -> np.ndarray:
         """The action that keeps every current target where it is (inverse of set_action)."""
         a = np.zeros(N_ACTIONS)
-        off = self.targets_local - self.t_center
+        off = self.targets_local - self.t_center - self.target_offset
         off[:, 1] *= self.mirror_y
         a[A_TARGETS] = np.where(off >= 0, off / self.t_pos, off / self.t_neg).ravel()
         a[A_EFFORT] = 2.0 * self.effort - 1.0
@@ -271,23 +297,33 @@ class Wrestler:
         a[A_GAZE] = self.gaze / GAZE_RANGE
         for i, (side, s) in enumerate(SIDES):
             y, p, r = self.foot_rot[i]
+            y -= self.foot_yaw_offset[i]
             a[A_FOOT[i]] = np.array([s * y, p, s * r]) / FOOT_RANGE
         a[A_PELVIS] = self.pelvis_pitch / PELVIS_PITCH_RANGE
+        a[A_GAIT] = self.gait_cmd
         return np.clip(a, -1.0, 1.0)
 
-    def set_action(self, a: np.ndarray, dt: float | None = None):
+    def set_action(self, a: np.ndarray, dt: float | None = None, d: mujoco.MjData | None = None):
         """Decode a policy action. With `dt`, targets slew toward the command at
-        TARGET_SPEED / ANGLE_SPEED; without, they jump (used on reset)."""
+        TARGET_SPEED / ANGLE_SPEED; without, they jump (used on reset). With `d`
+        too, the walk command first steps the gait generator, which sets
+        target_offset / foot_yaw_offset / tau_ff for this step. A short action
+        (from a policy saved before the walk command) is padded with zeros."""
         a = np.clip(np.asarray(a, dtype=float), -1.0, 1.0)
+        if a.shape[0] < N_ACTIONS:
+            a = np.concatenate([a, np.zeros(N_ACTIONS - a.shape[0])])
         self.action = a
+        self.gait_cmd = a[A_GAIT].copy()
+        if d is not None and dt is not None:
+            self.gait.step(self, d, dt, self.gait_cmd)
         t = a[A_TARGETS].reshape(5, 3)
         off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
         off[:, 1] *= self.mirror_y      # +y means "outward" for both sides
-        new_t = self.t_center + off
+        new_t = self.t_center + off + self.target_offset
         foot_rot = np.zeros((2, 3))
         for i, (side, s) in enumerate(SIDES):
             r = a[A_FOOT[i]] * FOOT_RANGE
-            foot_rot[i] = (s * r[0], r[1], s * r[2])   # yaw/roll mirrored: + = toes out
+            foot_rot[i] = (s * r[0] + self.foot_yaw_offset[i], r[1], s * r[2])   # yaw/roll mirrored: + = toes out
         twist, gaze, pitch = a[A_TWIST] * TWIST_RANGE, a[A_GAZE] * GAZE_RANGE, a[A_PELVIS] * PELVIS_PITCH_RANGE
         if dt is not None:
             step = new_t - self.targets_local
@@ -365,6 +401,7 @@ class Wrestler:
         kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
         tau = kp * (self.q_des - q) - KD_RATIO * kp * qd
         tau += d.qfrc_bias[self.dadr]            # gravity/coriolis internal model
+        tau += self.tau_ff
         drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
         cap = self.muscles._cap
         return np.minimum(np.maximum(tau, -cap[1] * drive), cap[0] * drive)
@@ -379,7 +416,7 @@ class Wrestler:
         d.ctrl[self.act] = self.muscles.torque(self.compute_torque(d), dt)
 
     def end_step(self, dt: float):
-        self.muscles.end_step(dt)
+        self.muscles.end_step(dt, self.grip_cmd)
 
     # ------------------------------------------------------------------
     def update_grips(self, d: mujoco.MjData, touching: list[set[int]],
@@ -389,9 +426,10 @@ class Wrestler:
 
         Applies forces into d.qfrc_applied (caller zeroes it each physics step).
         """
-        if not grippable and not (self.grips[0].active or self.grips[1].active):
-            return
         cfg = self.cfg.grip
+        if not grippable and not (self.grips[0].active or self.grips[1].active):
+            self._grip_fatigue(dt)      # nothing to hold, but a clenched fist still tires
+            return
         body_f = self.muscles.body_factor()
         for h, g in enumerate(self.grips):
             cmd = self.grip_cmd[h]
@@ -438,9 +476,15 @@ class Wrestler:
                     g.force[:] = F
                     mujoco.mj_applyFT(self.m, d, F, np.zeros(3), p_h, hand_body, d.qfrc_applied)
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
-            # grip stamina: same fast-fatigue law as joints
-            e = min(1.0, float(np.linalg.norm(g.force)) / g.max_force) if g.active else 0.0
-            sc = self.muscles.cfg
+        self._grip_fatigue(dt)
+
+    def _grip_fatigue(self, dt: float):
+        """Grip stamina: the joints' fast-fatigue law, on the held force's share of
+        the hold's max, or a fraction of the squeeze command if that is more."""
+        sc, empty = self.muscles.cfg, self.cfg.grip.empty_squeeze
+        for h, g in enumerate(self.grips):
+            held = min(1.0, float(np.linalg.norm(g.force)) / g.max_force) if g.active and g.max_force > 0 else 0.0
+            e = max(held, empty * float(np.clip(self.grip_cmd[h], 0.0, 1.0)))
             g.stamina = float(np.clip(g.stamina + dt * (sc.joint_recover * (1 - g.stamina) * (1 - e)
                                                          - sc.joint_iso_drain * 1.5 * e * e), 0.0, 1.0))
 

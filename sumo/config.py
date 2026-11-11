@@ -96,6 +96,10 @@ class StaminaConfig:
     body_rest_level: float = 0.08    # average effort below which the body recovers
     body_recover: float = 0.004      # /s (~4 minutes to refill from empty)
     body_floor: float = 0.40         # torque fraction left when body stamina is 0
+    # The hands' finger flexors, as a share of the whole-body effort average that
+    # drains body stamina. Charged by the squeeze *command* (neural drive), so a
+    # fist clenched on nothing costs as much as one clenched on a belt.
+    grip_body_share: float = 0.05
 
 
 @dataclass
@@ -116,6 +120,9 @@ class GripConfig:
     release_threshold: float = 0.1   # grip value below which the hand lets go
     break_distance: float = 0.12     # m; anchor torn away beyond this stretch
     regrip_delay: float = 0.3        # s after a break before the hand can latch again
+    # A hand's own fatigue effort is max(held force / max hold, empty_squeeze * grip),
+    # so squeezing an empty fist tires the hand too, just less than a hard hold.
+    empty_squeeze: float = 0.5
 
 
 @dataclass
@@ -140,6 +147,19 @@ class HitConfig:
     full_drain_torso: float = 10000.0
     full_drain_limb: float = 16000.0
     baseline_tau: float = 0.2        # s, running average that separates pushes from blows
+    # Hand strikes on the opponent (sumo/strikes.py), measured the same way: the
+    # hand's contact force on them above its own running average.
+    strike_min: float = 200.0        # N: smaller spikes aren't logged as strikes
+    fist_grip: float = 0.2           # grip command above which the hand is a closed fist
+    # Punch kinjite: a closed fist landing on the opponent's head harder than the
+    # midpoint of bruise_force and full_drain_head (the *base* values, not scaled
+    # by the victim's toughness) loses the bout, if the fist was driven in at
+    # least punch_min_speed (so walking face-first into a raised fist isn't a foul).
+    punch_min_speed: float = 1.0     # m/s, the hand's own speed toward the struck body
+
+    @property
+    def punch_foul(self) -> float:
+        return 0.5 * (self.bruise_force + self.full_drain_head)
 
 
 @dataclass

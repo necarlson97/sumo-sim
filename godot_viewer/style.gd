@@ -282,6 +282,34 @@ static func complement(skin: Color) -> Color:
 	return Color.from_hsv(fposmod(skin.h + 0.5, 1.0), 0.62, 0.66)
 
 
+## The gyoji's skin for wrestlers of these skin colours: "triadic" to them, on
+## the far side of the hue wheel from two (equally far from both), or 60 degrees
+## round from a lone one; their mean saturation and value.
+static func gyoji_skin(skins: Array) -> Color:
+	if skins.is_empty():
+		skins = [CORAL]
+	var s := 0.0
+	var v := 0.0
+	for c in skins:
+		s += (c as Color).s
+		v += (c as Color).v
+	s /= skins.size()
+	v /= skins.size()
+	var h: float = (skins[0] as Color).h + 1.0 / 6.0
+	if skins.size() >= 2:
+		var mean := Vector2.ZERO
+		for c in skins:
+			mean += Vector2(cos(TAU * (c as Color).h), sin(TAU * (c as Color).h))
+		h = (atan2(mean.y, mean.x) if mean.length() > 1e-4 else TAU * (skins[0] as Color).h + PI / 2.0) / TAU + 0.5
+	return Color.from_hsv(fposmod(h, 1.0), s, v)
+
+
+## The gyoji's robe for wrestlers of these skin colours (whether or not the
+## gyoji is shown): the complement of gyoji_skin.
+static func gyoji_robe(skins: Array) -> Color:
+	return complement(gyoji_skin(skins))
+
+
 ## Recolour a parsed replay in place: every wrestler's skin geoms get their
 ## Memphis tone and the mawashi its complement. Fills data["looks"]:
 ## prefix -> {"skin": Color, "belt": Color}, which cards and icons use.

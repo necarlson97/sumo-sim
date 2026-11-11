@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import time
 import zipfile
 
 HISTORY_TAGS = ["rollout/ep_rew_mean", "rollout/ep_len_mean", "train/loss", "train/value_loss",
@@ -70,6 +71,12 @@ def _ladder_evals(root: str, run: str, stage: str) -> list[dict]:
     if not os.path.exists(path):
         return []
     evals, current = [], None
+    # a run name can be reused after the old run is archived (renamed): only count
+    # evaluations logged since this run directory started (its rung_start.txt)
+    since = None
+    mark = os.path.join(root, "runs", run, "rung_start.txt")
+    if os.path.exists(mark):
+        since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(mark) - 60))
     pat = re.compile(r"^(\S+ \S+)\s+(\w+): (?:after (\d+)M steps|existing policy) eval (\{.*\})")
     for line in open(path, encoding="utf-8", errors="replace"):
         if "--run-name" in line:
@@ -77,6 +84,8 @@ def _ladder_evals(root: str, run: str, stage: str) -> list[dict]:
             continue
         m = pat.match(line)
         if not m or m.group(2) != stage or (current or stage) != run:
+            continue
+        if since is not None and m.group(1) < since:
             continue
         try:
             res = json.loads(m.group(4))

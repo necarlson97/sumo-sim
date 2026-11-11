@@ -5,7 +5,7 @@ extends Control
 ##            evaluations against the gate, and the last PPO / rollout numbers
 ##            from TensorBoard, each with a sparkline over the whole run (a dot
 ##            marks where this policy was saved). Hover a row for what it means.
-##   actions  (left)      the 32 raw policy outputs at the playhead, grouped as
+##   actions  (left)      the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
 ##            for: the "bound" reward term). Below them, effort per effector.
@@ -48,6 +48,7 @@ const SCALARS := [
 const ACTION_GROUPS := [
 	["hand L", 0, 3], ["hand R", 3, 3], ["foot L", 6, 3], ["foot R", 9, 3], ["head", 12, 3],
 	["effort", 15, 5], ["grip", 20, 2], ["twist", 22, 1], ["gaze", 23, 2], ["foot rot", 25, 6], ["pelvis", 31, 1],
+	["walk", 32, 3],     # forward, left, turn for the step generator (absent in older replays)
 ]
 const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 
@@ -552,7 +553,7 @@ class Lines extends Control:
 		draw_string(f, Vector2(2, size.y - 1), "%.0f" % lo, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
 
 
-## The 32 raw actions at `frame` as bars around zero (±4 full scale), dashed
+## The raw actions at `frame` as bars around zero (±4 full scale), dashed
 ## lines at the clip, grouped and labelled; then effort per effector.
 class ActionBars extends Control:
 	var data: Array = []
@@ -568,7 +569,7 @@ class ActionBars extends Control:
 		var f := Style.font(700)
 		var n := a.size()
 		var gap := 3.0           # extra space between groups
-		var groups: Array = ACTION_GROUPS
+		var groups: Array = ACTION_GROUPS.filter(func(g): return g[1] + g[2] <= n)
 		var bw := (size.x - gap * (groups.size() - 1)) / n
 		var mid := BARS_H / 2.0
 		var scale := (BARS_H / 2.0 - 2.0) / LIMIT

@@ -7,7 +7,10 @@ extends Node3D
 ## Live mode: `-- --live` (or `--live=/abs/path.json`) follows ../replays/live.json,
 ## which scripts/live.py keeps rewriting from the newest policy during training.
 ## Each replay loops until it finishes; if the file has changed by then, the new
-## episode loads, otherwise the same one plays again.
+## episode loads, otherwise the same one plays again. The number keys pick what
+## live.py records next from the goals its replays list (stand still, walk
+## forward, ... -- whatever the stage asks for), 0 back to its random mix; the
+## pick goes to live_goal.json beside live.json, and the next replay cuts in.
 ##
 ## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
 ## breathes (breath.gd) faster as their stamina runs down.
@@ -64,6 +67,9 @@ var live_path := ""          # set by --live: reload this file whenever it chang
 var live_mtime := 0
 var live_poll := 0.0
 var live_meta := {}
+var goal_hint: Label         # live mode: the stage's goals under the key hints
+var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("" none)
+var goal_asked := false
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -192,6 +198,10 @@ func _build_environment() -> void:
 		11, Style.INK_SOFT, 700)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(hint)
+	goal_hint = Style.label("", 11, Style.INK_SOFT, 700)
+	goal_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	goal_hint.visible = false
+	bottom.add_child(goal_hint)
 	ui.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -345,8 +355,51 @@ func _load_live() -> void:
 	_load(live_path)
 	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s" % [
 		str(live_meta.get("stage", "?")).to_upper(), str(live_meta.get("model", "?")),
-		str(live_meta.get("policy_saved", "?")), str(live_meta.get("episode", "?")),
+		str(live_meta.get("policy_saved", "?")), str(int(live_meta.get("episode", 0))),
 		str(live_meta.get("result", ""))])
+	if goal_asked and str(live_meta.get("goal", "")) == goal_pending:
+		goal_asked = false
+	_update_goal_hint()
+
+
+## "1 stand still · [2 walk forward] · ... · 0 mix": the goals the live replay's
+## stage offers (from its meta, so nothing here knows the ladder), the one being
+## shown in brackets and a requested one still being recorded marked with →.
+func _update_goal_hint() -> void:
+	var goals: Array = live_meta.get("goals", [])
+	goal_hint.visible = live_path != "" and goals.size() > 1
+	if not goal_hint.visible:
+		return
+	var shown := str(live_meta.get("goal_shown", ""))
+	var parts: Array[String] = []
+	for i in goals.size():
+		var item := "%d %s" % [i + 1, str(goals[i][1])]
+		if goal_asked and str(goals[i][0]) == goal_pending:
+			item = "→ " + item + " …"
+		elif str(goals[i][0]) == shown:
+			item = "[" + item + "]"
+		parts.append(item)
+	var mix := "0 random"
+	if str(live_meta.get("goal", "")) == "" and not goal_asked:
+		mix = "[0 random]"
+	elif goal_asked and goal_pending == "":
+		mix = "→ 0 random …"
+	parts.append(mix)
+	goal_hint.text = " · ".join(parts)
+
+
+## Number key n: ask live.py for goal n (0: the stage's random mix).
+func _ask_goal(n: int) -> void:
+	var goals: Array = live_meta.get("goals", [])
+	if live_path == "" or goals.size() < 2 or n > goals.size():
+		return
+	goal_pending = "" if n == 0 else str(goals[n - 1][0])
+	goal_asked = true
+	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"goal": goal_pending}))
+		f.close()
+	_update_goal_hint()
 
 
 ## Live mode: once the current replay (plus its end hold) has played, load the
@@ -362,6 +415,9 @@ func _update_live(delta: float) -> void:
 	if frames.is_empty():
 		if changed:
 			_load_live()
+		return
+	if changed and goal_asked:    # a replay of a new goal cuts in at once
+		_load_live()
 		return
 	var total := (frames.size() - 1) * dt
 	if play_time >= total + END_HOLD and not paused:
@@ -500,6 +556,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_icons = not show_icons
 				if icons:
 					icons.visible = show_icons
+			KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+				_ask_goal(event.keycode - KEY_0)
+			KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9:
+				_ask_goal(event.keycode - KEY_KP_0)
 			KEY_O:
 				replay_files = _find_replays()
 				if replay_files.size() > 0:

@@ -33,10 +33,12 @@ class BoutSpec:
 class BoutResult:
     winner: int | None          # 0 east, 1 west, None draw
     seconds: float
-    how: str                    # "fell", "out", "both", "time"
+    how: str                    # "fell", "out", "kinjite" (punch foul), "both", "time"
     meta: dict
     kimarite: str | None = None  # the winning technique (see kimarite.py), None for a draw
     finish: dict = field(default_factory=dict)   # the features it was named from
+    # body stamina each side drained by its own effort (impacts excluded), per second
+    drain_rate: tuple[float, float] = (0.0, 0.0)
 
 
 def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
@@ -61,9 +63,16 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
         how = "time"
     elif winner is None:
         how = "both"
+    elif env.fouled(loser):
+        how = "kinjite"
     else:
         how = "out" if env.events["out_of_ring"][loser] else "fell"
-    kimarite, finish = classify(env, winner)
+    if how == "kinjite":      # a foul loss is recorded as hansoku, not a technique
+        foul = env.strikes[loser].foul
+        kimarite, finish = "hansoku", {"foul": "punch", "peak": foul["peak"], "speed": foul["speed"],
+                                       "part": foul["part"], "hand": foul["hand"]}
+    else:
+        kimarite, finish = classify(env, winner)
     if spec.replay:
         from .replay import export_replay
         os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
@@ -71,7 +80,8 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
                       {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
                        "kimarite": kimarite, "finish": finish,
                        **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))}})
-    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish)
+    drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
+    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain)
 
 
 # ---------------------------------------------------------------------- workers

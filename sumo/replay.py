@@ -61,6 +61,9 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
            "return_to_go": r3(ret), "gamma": GAMMA,
            "action": [[round(float(x), 2) for x in a] for a in log["action"]],
            "action_clip": 1.0}
+    lead = sum(getattr(env, "control_log", []))
+    if values and lead and len(values) + lead == n_frames:
+        values = [values[0]] * lead + list(values)    # no policy ran during a recorded lead-in
     if values is not None and len(values) == n_frames:
         out["value"] = r3(values)
     return out
@@ -113,6 +116,9 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     #              attacker's part that landed it), and once over: peak N, drain}
     #   touches    {t, part, at (world point), kind "down" (not a foot) / "out" (a
     #              foot outside the ring), outside}
+    #   hand_strikes  every strike this wrestler's hands landed on the opponent
+    #              (sumo/strikes.py): {t0, t1, hand, fist, grip, held, speed, peak,
+    #              part, region, body, local, at, kinjite}
     #   motion     per frame, MOTION_FIELDS (two-wrestler bouts): m/s toward the
     #              opponent, N pushing them with head / torso / arms, facing them
     #              (+1 .. -1), N leg-on-leg, each hand's hold inside their arms
@@ -121,11 +127,14 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     events = []
     elog = getattr(env, "event_log", None)
     if elog and len(elog[0]["grips"]) == len(frames):
-        for w, e in zip(env.wrestlers, elog):
+        strikes = getattr(env, "strikes", [])
+        for i, (w, e) in enumerate(zip(env.wrestlers, elog)):
             events.append({"prefix": w.p, "grips": [[x for hand in f for x in hand] for f in e["grips"]],
                            "grip_ends": e["grip_ends"],
                            "impacts": [{**imp, "local": _pos(imp["local"])} for imp in e["impacts"]],
                            "touches": [{**tc, "at": _pos(tc["at"])} for tc in e["touches"]],
+                           "hand_strikes": [{**s, "local": _pos(s["local"]), "at": _pos(s["at"])}
+                                            for s in (strikes[i].events if strikes else [])],
                            "motion": e["motion"]})
     data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius, "dohyo": bool(env.stage.scene.dohyo),
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
@@ -137,6 +146,17 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     if pushes:
         data["pushes"] = [{"t0": e["t0"], "t1": e["t1"], "body": e["body"], "force": _pos(e["force"]),
                            "at": _pos(e["at"])} for e in pushes]
+    # a training assist holding the wrestler's hips up (Locomotion's training
+    # wheels): {body (the pelvis), level (per frame, 0..1)}; only if it was on
+    assist = getattr(env, "assist_log", None)
+    if assist and len(assist) == len(frames) and max(assist) > 0.0:
+        data["assist"] = {"body": int(env.me.b["pelvis"]) - 1, "level": assist}
+    # a stage's lead-in driving the wrestler (Locomotion's walking start: the step
+    # generator walks them before the policy takes over): {body (the head),
+    # level (per frame, 1 under control, else 0)}; only if there was one
+    control = getattr(env, "control_log", None)
+    if control and len(control) == len(frames) and max(control) > 0:
+        data["control"] = {"body": int(env.me.b["head"]) - 1, "level": control}
     # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow
     # marker: {at (world, on the clay)} for a goal; for the velocity-tracking walk
     # stages also vel (commanded world m/s), follow (the body index it tracks)
@@ -150,7 +170,8 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
             vel = target["vel"]
             data["target"].update(vel=_pos([vel[0], vel[1], 0.0]), lead=TARGET_LEAD,
                                   follow=int(target["follow"]) - 1)
-            if "kick" in target:
+            # (a recorded lead-in shows how the hips got moving: no kick icon then)
+            if "kick" in target and "control" not in data:
                 kick = target["kick"]
                 data["target"]["kick"] = _pos([kick[0], kick[1], 0.0])
     train = _train_log(env, len(frames), values)

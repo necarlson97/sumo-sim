@@ -35,21 +35,31 @@ extends Node3D
 ##   target_mark, target_arrow
 ##                     a spot to reach (a goto stage's "target"): an O on the
 ##                     clay and an arrow above it pointing down at it, drawn
-##                     over everything, the whole replay; the walker's colour
+##                     over everything, the whole replay; the gyoji's robe colour
 ##   pace              for the walk stages (a velocity command, no goal): an
 ##                     arrow at hip height in front of the walker, pointing
 ##                     along the commanded heading in the world (turned about
 ##                     it to face the camera) and gliding off at that velocity; once it
 ##                     gets too far ahead (or after PACE_CYCLE) it fades out and
 ##                     starts again in front of the hips. Keeping up keeps it
-##                     close; the walker's colour
+##                     close; the gyoji's robe colour (Style.gyoji_robe, whether
+##                     or not the gyoji is shown), so it reads as the referee's ask
 ##   kick              on a moving start, a pushing hand behind the hips at the
 ##                     start, pointing the way they were shoved, bigger the
-##                     faster the shove; the walker's colour
+##                     faster the shove; the gyoji's robe colour
 ##   push              a 3D arrow into a body under an outside force (the
 ##                     stand_perturbed shoves), pointing the way it pushes, its
 ##                     length and thickness scaled by the force, labelled in N;
 ##                     drawn over everything
+##   hold              a pair of hands either side (on screen) of the hips while
+##                     a training assist is holding them up (the replay's
+##                     "assist"), full size at full assist down to 0.4x as it
+##                     fades out; the wrestler's colour
+##   control           a pair of looming hands above the head, left and right (on
+##                     screen, the right one mirrored), while a stage's lead-in
+##                     drives the wrestler (the replay's "control": the walking
+##                     start, before the policy takes over), fading out at the
+##                     handover; the wrestler's colour
 ##   winner, referee   the gunbai: over the winner's head, and held high over
 ##                     the ring tilted toward the winner's starting side, with
 ##                     the guessed kimarite ("Yorikiri?") above it in the
@@ -70,7 +80,8 @@ const USES := {
 	"trip": ["corner_flash", CORNER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
 	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
 	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
-	"pace": ["arrow", FLOOR], "kick": ["push", CENTER],
+	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "hold": ["hold", CENTER],
+	"control": ["control hand", CENTER],
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
 }
 
@@ -124,6 +135,14 @@ const KICK_SIZE := Vector2(0.35, 0.75)  # at no / KICK_FULL shove
 const KICK_FULL := 0.6                # m/s
 const KICK_BEHIND := 0.6              # m behind the hips
 const KICK_TIME := 1.2                # s shown from the start
+const HOLD_SIZE := 0.4                # m at full assist
+const HOLD_MIN := 0.4                 # share of that at no assist
+const HOLD_BESIDE := 0.42             # m either side of the hips, along the screen
+const HOLD_TILT := deg_to_rad(15.0)   # fingers lean in toward the hips
+const CONTROL_SIZE := 0.42
+const CONTROL_BESIDE := 0.3           # m either side of the head, along the screen
+const CONTROL_ABOVE := 0.28           # m above the head's centre
+const CONTROL_FADE := 0.5             # s fading out after the handover
 const WINNER_SIZE := 0.55
 const REFEREE_SIZE := 1.1
 const REFEREE_HEIGHT := 1.7           # m above the middle of the ring
@@ -199,7 +218,11 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	_add_winner(data, prefixes, colour)
 	_add_pushes(data)
 	if not prefixes.is_empty():
-		_add_target(data, colour.call(prefixes[0]), prefixes[0])
+		_add_holds(data, colour.call(prefixes[0]), prefixes[0])
+		_add_control(data, colour.call(prefixes[0]), prefixes[0])
+	if not prefixes.is_empty():
+		var skins: Array = prefixes.map(func(q): return colour.call(q))
+		_add_target(data, Style.gyoji_robe(skins), prefixes[0])
 
 
 ## An arrow per outside push: shaft and head along +Y from the tail at 0 to the
@@ -448,26 +471,70 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 			break      # only the first
 
 
+## Hands either side of the hips while the training assist is on.
+func _add_holds(data: Dictionary, tint: Color, p: String) -> void:
+	var a = data.get("assist")
+	if not a is Dictionary:
+		return
+	var level: Array = a["level"]
+	var on := func(f: int) -> bool:
+		return f < level.size() and float(level[f]) > 0.0
+	for s in _spans(_frames.size(), on):
+		for side in [-1.0, 1.0]:
+			var icon := _add("hold", s[0] * dt, s[1] * dt, _bodies[int(a["body"])], Vector3.ZERO, Vector3.ZERO,
+				HOLD_SIZE, tint, p)
+			if icon.is_empty():
+				continue
+			icon["assist"] = level
+			icon["beside"] = side * HOLD_BESIDE
+			# the art is a right hand, thumb on the left: mirror the left one
+			icon["mirror"] = -1.0 if side < 0.0 else 1.0
+			icon["tilt"] = side * HOLD_TILT
+
+
+## Looming hands over the head while a lead-in drives the wrestler.
+func _add_control(data: Dictionary, tint: Color, p: String) -> void:
+	var c = data.get("control")
+	if not c is Dictionary:
+		return
+	var level: Array = c["level"]
+	var on := func(f: int) -> bool:
+		return f < level.size() and int(level[f]) > 0
+	for s in _spans(_frames.size(), on):
+		var off: float = s[1] * dt
+		for side in [-1.0, 1.0]:
+			# held until faded: the fade, not the pop, is the handover
+			var icon := _add("control", s[0] * dt, off + CONTROL_FADE, _bodies[int(c["body"])], Vector3.ZERO,
+				Vector3(0, CONTROL_ABOVE, 0), CONTROL_SIZE, tint, p)
+			if icon.is_empty():
+				continue
+			icon["beside"] = side * CONTROL_BESIDE
+			icon["mirror"] = 1.0 if side < 0.0 else -1.0     # the art's fingers lean right
+			icon["fade_from"] = off
+
+
 ## The stage's target. A goal (goto) gets a spot marker; a walk command (vel,
 ## follow) gets the gliding pace arrow, plus the kick icon on a moving start.
-func _add_target(data: Dictionary, tint: Color, p: String) -> void:
+## All in the gyoji's robe colour (Style.gyoji_robe, whether or not the gyoji
+## is shown): the stage's ask, as the referee's.
+func _add_target(data: Dictionary, robe: Color, p: String) -> void:
 	var tg = data.get("target")
 	if not tg is Dictionary:
 		return
 	if not tg.has("follow"):
 		var a: Array = tg["at"]
-		_add_spot_marker(Vector3(a[0], 0, a[2]), self, tint, p)
+		_add_spot_marker(Vector3(a[0], 0, a[2]), self, robe, p)
 		return
 	var v: Array = tg["vel"]
 	var vel := Vector3(v[0], 0, v[2])
 	var follow := int(tg["follow"])
 	if vel.length() > 1e-3:
-		_add_pace(vel, follow, tint)
+		_add_pace(vel, follow, robe)
 	var k: Array = tg.get("kick", [0, 0, 0])
 	var kick := Vector3(k[0], 0, k[2])
 	if kick.length() > 1e-3:
 		var icon := _add("kick", 0.0, KICK_TIME, _bodies[follow], Vector3.ZERO, Vector3.ZERO,
-			lerpf(KICK_SIZE.x, KICK_SIZE.y, clampf(kick.length() / KICK_FULL, 0.0, 1.0)), tint, p)
+			lerpf(KICK_SIZE.x, KICK_SIZE.y, clampf(kick.length() / KICK_FULL, 0.0, 1.0)), robe, p)
 		if not icon.is_empty():
 			icon["trail"] = kick.normalized()
 
@@ -773,6 +840,12 @@ func update(t: float) -> void:
 		var lift: Vector3 = icon["lift"]
 		var fade := 1.0
 		var spin := 0.0
+		if icon.has("assist"):
+			size *= lerpf(HOLD_MIN, 1.0, clampf(_sample(icon["assist"], t, icon["t1"]), 0.0, 1.0))
+		if icon.has("fade_from"):
+			fade = clampf(1.0 - (t - float(icon["fade_from"])) / CONTROL_FADE, 0.0, 1.0)
+		if icon.has("tilt"):
+			spin += float(icon["tilt"])
 		if icon.has("force"):
 			size *= lerpf(0.5, 1.0, clampf(_sample(icon["force"], t, icon["t1"]), 0.0, 1.0))
 		if icon.has("bob"):
@@ -824,7 +897,7 @@ func update(t: float) -> void:
 			if cam:
 				var d := cam.unproject_position(pos + dir) - cam.unproject_position(pos)
 				spin = atan2(-d.y, d.x)       # the art points right
-		var mirror := 1.0
+		var mirror: float = icon.get("mirror", 1.0)
 		if icon.has("fly_with") and cam:
 			# the art flies left: mirror it for rightward motion, then tilt it up / down
 			var v := _velocity(int(icon["fly_with"]), t)
@@ -852,7 +925,7 @@ func update(t: float) -> void:
 		if mi is MeshInstance3D:
 			mi.set_instance_shader_parameter("spin", spin)
 			mi.set_instance_shader_parameter("fade", fade)
-			if icon.has("fly_with"):
+			if icon.has("fly_with") or icon.has("mirror"):
 				mi.set_instance_shader_parameter("mirror", mirror)
 
 
@@ -916,6 +989,9 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		if not FileAccess.file_exists(path):
 			return null       # not cached: picked up once the art exists
 		var img := Image.load_from_file(path)
+		# clear pixels take their edge colour, so filtering never pulls in their
+		# (maybe black) rgb as a dark fringe
+		img.fix_alpha_edges()
 		img.generate_mipmaps()
 		var m := ShaderMaterial.new()
 		m.shader = load("res://icon_decal.gdshader" if floor else "res://icon.gdshader")

@@ -313,25 +313,12 @@ func _geom_capsule(g: Dictionary) -> Dictionary:
 	return {"body": int(g["body"]), "a": xf * (-half), "b": xf * half, "r": r}
 
 
-## The gyoji's skin: triadic to the wrestlers. Robe: its complement.
+## The gyoji's skin (Style.gyoji_skin): triadic to the wrestlers. Robe: its complement.
 func _skin(looks: Dictionary) -> Color:
-	var hues: Array = []
-	var s := 0.0
-	var v := 0.0
+	var skins: Array = []
 	for w in _wrestlers:
-		var c: Color = looks[w["prefix"]]["skin"] if looks.has(w["prefix"]) else Style.CORAL
-		hues.append(c.h)
-		s += c.s
-		v += c.v
-	s /= hues.size()
-	v /= hues.size()
-	var h: float = hues[0] + 1.0 / 6.0
-	if hues.size() >= 2:
-		var mean := Vector2.ZERO
-		for x in hues:
-			mean += Vector2(cos(TAU * x), sin(TAU * x))
-		h = (atan2(mean.y, mean.x) if mean.length() > 1e-4 else TAU * float(hues[0]) + PI / 2.0) / TAU + 0.5
-	return Color.from_hsv(fposmod(h, 1.0), s, v)
+		skins.append(looks[w["prefix"]]["skin"] if looks.has(w["prefix"]) else Style.CORAL)
+	return Style.gyoji_skin(skins)
 
 
 func _build_body(looks: Dictionary) -> void:
@@ -451,6 +438,9 @@ func _gunbai_material() -> ShaderMaterial:
 	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
 	if FileAccess.file_exists(path):
 		var img := Image.load_from_file(path)
+		# clear pixels take their edge colour, so filtering never pulls in their
+		# (maybe black) rgb as a dark fringe
+		img.fix_alpha_edges()
 		img.generate_mipmaps()
 		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
 	return m

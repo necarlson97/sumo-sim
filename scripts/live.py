@@ -12,13 +12,25 @@ Which policy: by default the rung the ladder is training right now (last
 The policy reloads whenever its zip changes on disk (latest.zip: every 250k
 training steps; best.zip: whenever training finds a better one).
 
+Episodes get the training curriculum as of the policy's step on its rung
+(Stage.set_progress: e.g. the walk's assisted / walking starts), so what you see
+is what training is seeing; --unassisted shows the stage's own starts instead,
+as the ladder's evals do.
+
 Runs niced on one thread, recording an episode and then sleeping, so it takes
 almost nothing away from training.
+
+Goals: the replay's meta lists what the stage can ask for ("goals", from
+Stage.goals(), e.g. stand still / walk forward / strafe left), and the viewer's
+number keys write the one to show into live_goal.json beside the replay
+({"goal": "backward"}, "" = the stage's own random mix). A new request cuts the
+wait (and any episode being recorded) short, so the next replay shows it.
 """
 from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 import sys
 import time
@@ -66,6 +78,24 @@ def parse_ok(run: str) -> bool:
         return False
 
 
+def read_goal(path: str) -> tuple[float, str]:
+    """(mtime, requested goal) from the viewer's request file; '' = random."""
+    try:
+        mtime = os.path.getmtime(path)
+        with open(path) as f:
+            return mtime, str(json.load(f).get("goal") or "")
+    except (OSError, ValueError, AttributeError):
+        return 0.0, ""
+
+
+def shown_goal(stage) -> str:
+    """Which goal an episode actually asks for (the mode, with the strafe side)."""
+    mode = getattr(stage, "mode", "")
+    if mode == "strafe":
+        return "strafe_left" if stage.v_cmd[1] > 0 else "strafe_right"
+    return mode
+
+
 def lower_priority() -> None:
     """Run below normal priority so training keeps the CPU (best effort, any OS)."""
     try:
@@ -90,6 +120,8 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "replays", "live.json"))
     ap.add_argument("--interval", type=float, default=None,
                     help="seconds between episodes (default: the episode's own length, i.e. real time)")
+    ap.add_argument("--unassisted", action="store_true",
+                    help="the stage's own starts, without the training curriculum (as ladder evals)")
     args = ap.parse_args()
 
     lower_priority()
@@ -100,11 +132,14 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
-    from sumo.train_info import summarize
+    from sumo.train_info import _num_timesteps, summarize
     import ladder
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    goal_path = os.path.join(os.path.dirname(args.out), "live_goal.json")
+    goal_seen = read_goal(goal_path)
     loaded = (None, None)          # (zip path, mtime)
+    rung_steps = None              # the loaded policy's steps on its rung (None: unknown)
     policy = env = None
     training = {}
     env_key = None
@@ -125,6 +160,14 @@ def main():
                 time.sleep(5)
                 continue
             loaded = (zp, mtime)
+            # steps this policy had trained on its rung, as train.py counts them
+            # for Stage.set_progress (run_dir/rung_start.txt: where the rung began)
+            rung_steps = None
+            try:
+                with open(os.path.join(os.path.dirname(zp), "rung_start.txt")) as f:
+                    rung_steps = max(0, _num_timesteps(zp) - int(f.read().strip()))
+            except (OSError, TypeError, ValueError):
+                pass
             try:
                 training = summarize(zp, parse_run(run)[1])
             except Exception as e:          # the card is a nicety; never stop the replays for it
@@ -148,26 +191,43 @@ def main():
                 env.stage.full_shikiri_prob = 1.0      # show the real task
             env_key = (wrestler, stage)
 
+        goal_seen = read_goal(goal_path)
+        goals = env.stage.goals() if hasattr(env.stage, "goals") else []
+        goal = goal_seen[1] if goal_seen[1] in dict(goals) else ""
+        if hasattr(env.stage, "force_goal"):
+            env.stage.force_goal = goal or None
+        if rung_steps is not None and not args.unassisted:
+            env.set_progress(rung_steps)
         obs, _ = env.reset(seed=int(time.time()) % 100_000)
         ret = 0.0
         values = [policy.value(obs)]
+        cut = False
         while True:
             obs, r, term, trunc, info = env.step(policy(obs))
             values.append(policy.value(obs))
             ret += r
             if term or trunc:
                 break
+            if len(values) % 25 == 0 and read_goal(goal_path) != goal_seen:
+                cut = True              # the viewer asked for something else: record that instead
+                break
+        if cut:
+            continue
         episode += 1
         meta = {"stage": stage, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
                 "policy_saved": time.strftime("%H:%M:%S", time.localtime(mtime)),
                 "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
-                "return": round(ret, 1), "training": training}
+                "return": round(ret, 1), "training": training,
+                "rung_steps": None if args.unassisted else rung_steps,
+                "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage)}
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         os.replace(tmp, args.out)               # atomic: the viewer never sees half a file
-        print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {env.t:.1f}s {meta['result']}, "
-              f"return {ret:.0f}", flush=True)
-        time.sleep(args.interval if args.interval is not None else max(env.t, 2.0))
+        print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']} {env.t:.1f}s "
+              f"{meta['result']}, return {ret:.0f}", flush=True)
+        wake = time.time() + (args.interval if args.interval is not None else max(env.t, 2.0))
+        while time.time() < wake and read_goal(goal_path) == goal_seen:
+            time.sleep(0.25)            # a new goal request ends the wait
 
 
 if __name__ == "__main__":

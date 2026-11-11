@@ -40,6 +40,17 @@ python3 -m venv .venv
 flatpak run org.godotengine.Godot --path godot_viewer
 flatpak run org.godotengine.Godot --path godot_viewer -- --replay=$PWD/replays/stand.json
 
+# the kimarite museum: every kimarite posed on the dohyo, with its description
+flatpak run org.godotengine.Godot --path godot_viewer res://kimarite_museum.tscn
+
+# the walk lab: the programmatic step cycle walking a grid of body sizes, no policy
+# (starts scripts/walk_lab.py --serve itself); WASD / gamepad steer, panel tunes
+flatpak run org.godotengine.Godot --path godot_viewer res://walk_lab.tscn
+
+# score the step cycle headless across body sizes and commands, or search its parameters
+.venv/bin/python scripts/walk_lab.py --eval --grid 3
+.venv/bin/python scripts/tune_gait.py --gens 30
+
 # watch training as it happens: keep replays/live.json fresh from the newest policy
 # (the ladder's current rung by default; --run / --which best|latest to choose),
 # and have the viewer reload it whenever it changes
@@ -105,16 +116,27 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y] [--pitch=RAD]` saves one frame and quits. |
 | `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. Feet are drawn as rounded boxes (the colliders stay plain boxes). |
 | `godot_viewer/stat_card.gd` | A card per wrestler on screen (left and right, or right alone): rank, shikona, stable, height / weight with their tags, career record and traits; hovering a tag explains it. Reads `data/` fresh on every replay load. |
-| `godot_viewer/body_stamina.gd` | The stat card's stamina figure: a flat body whose parts are capsule gauges filling with each joint's stamina (its most tired muscle group), in front of a big capsule filling with body stamina. Hover a part for its number. |
+| `godot_viewer/body_stamina.gd` | The stat card's stamina figure: a flat body whose parts are capsule gauges filling with each joint's stamina (its most tired muscle group), with the torso filling with body stamina; parts draining fast pulse. On the learner's card, limb and head outlines go from the card's light shade to white with that effector's effort, hand icons (`assets/hands`) show each grip command, and a walk pad under the feet shows the walk and turn command. Hover a part for its number. |
+| `godot_viewer/dir_pad.gd` | A directional pad of four arrow gauges (`arrow_gauge.gdshader`) showing an x, y input in [-1, 1], plus two curved turn arrows. |
 | `godot_viewer/portrait.gd` | The card's live portrait: the wrestler's body rebuilt as a joint tree, posed, and rendered by its own camera to a transparent texture; it keeps blinking, breathing and swaying. |
 | `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: grip / grip light (mawashi / flesh hold, sized by force), whoosh (hold slipping or torn away), hit, star (tachiai clash), spiral (dazed), `!` (foot at the bales), flying bird (airborne, in their own colour), droplets (effort well above recovery), X + arrow on the clay (the touch that ended the bout), chevrons (driving the opponent back), corner flash (a trip, at the foot), anger mark (back turned to a close opponent), sparkle (morozashi: both holds inside), gunbai (over the winner and high over the ring, tilted to their side, under the guessed kimarite), and a 3D arrow for each outside push (the `stand_perturbed` shoves, recorded from `xfrc_applied`), pointing the way it pushes, sized by and labelled with its force. Data comes from the replay's `events`, `faces`, `result` and `pushes` (see `sumo/replay.py`); I toggles them. |
-| `godot_viewer/train_panel.gd` | The training panel (T toggles it): a card with the run's steps, gate evaluations and PPO numbers (each with a sparkline over the run), the 32 raw actions at the playhead with clipped ones in coral, effort per effector, and charts of the reward per step stacked by term and of V(s) against the return collected. Hover a heading or row for what it means. |
+| `godot_viewer/train_panel.gd` | The training panel (T toggles it): a card with the run's steps, gate evaluations and PPO numbers (each with a sparkline over the run), the raw actions at the playhead with clipped ones in coral, effort per effector, and charts of the reward per step stacked by term and of V(s) against the return collected. Hover a heading or row for what it means. |
 | `godot_viewer/gyoji.gd` | The gyoji (referee), purely visual and optional: a child node in `main.tscn` that reads the viewer's `replay` and `play_time`; delete the node and nothing else changes. Thin build of the wrestlers' shapes in a robe the complement of their skin, which is triadic to the wrestlers. They circle just inside the bales, keeping to the spot equidistant from both wrestlers and switching to the far one when the near one gets crowded, then point the gunbai to the winner's starting side (or forward and down with one wrestler). The body is an active ragdoll: point masses pulled toward a few key poses with capped strength, simulated on the replay clock (so pause, scrub and `--shot` work). A hard hit knocks the gyoji over: they flail against the clay and the gunbai drops as its own body. G toggles them; P shoves their chest a random way to test the ragdoll (`-- --push-gyoji=S` does it at replay time S). |
+| `godot_viewer/kimarite_museum.gd` | The kimarite museum (`kimarite_museum.tscn`): two roster wrestlers on the dohyo, no physics, frozen in the finish of any of the 82 kimarite or 5 non-technique wins. Pick one from the grid on the left; the pair blend into its pose, its name and kanji go up over them in the winner's colour, and the right panel gives the English name, category, how it ends and a description, with a badge on the ones `sumo/kimarite.py` can name. Drag orbits, ↑/↓ steps, N draws a new pair; `-- --pair=ID,ID --kimarite=ID --shot=/abs/out.png` saves a still, `-- --sheet=/abs/dir [--only=ID,ID]` saves a front and side still of every pose. |
+| `godot_viewer/kimarite_poses.gd` | The museum's poses, one per kimarite, built from small helpers (stances, falls, belt grips, leg hooks). Each places both wrestlers and sets joint angles; hands and feet can be sent to a point on the opponent ("back-left of the mawashi", "behind the left calf") or the clay. |
+| `godot_viewer/posed_wrestler.gd` | A museum wrestler: the replay body as a joint tree, posed by joint angles, dropped onto the clay, then two-bone IK for any hand or foot with a target. |
+| `data/kimarite.json` | The 87 kimarite with kanji, category (grouped as on Wikipedia), English name, how the loser loses, a description, and whether our classifier can name it. |
+| `scripts/museum_bodies.py` | Exports every roster wrestler's body in the neutral pose to `data/museum_bodies.json` for the museum; re-run it after roster or body-model changes. |
+| `sumo/gait.py` | The programmatic step cycle (`Gait`, `GaitParams`): a forward/back + left/right command in [-1, 1] becomes an offset on each foot target (`Wrestler.target_offset`, added to whatever the action asks), plus balance helpers that each switch off: foot placement, stance feedback, pelvis levelling through the stance hips, stance-leg weight support (`Wrestler.tau_ff`), swing feet aimed through the pelvis tilt, and an upright chest. See "Walk lab" below. |
+| `scripts/walk_lab.py` | Walks the gait with no policy. `--eval` scores a grid of body sizes over a set of commands plus stress runs (changing commands, shoves); `--record PATH` saves one walk as a replay; `--serve` streams a live grid to `walk_lab.tscn`. |
+| `scripts/tune_gait.py` | Evolution-strategy search over `GaitParams` (and leg effort) for the walk that stays up and tracks best across the grid; writes the best set to `data/gait_params.json`, which `GaitParams.load()` reads. Log in `runs/tune_gait.log`. |
+| `scripts/warm_start_walk.py` | Teaches a policy's walk command by imitation (cloning + DAgger) before PPO: `--init` a policy, `--out` the run dir's `latest.zip` for the ladder to resume from. See "Showing the policy the walk command". |
+| `godot_viewer/walk_lab.gd` | The walk lab (`walk_lab.tscn`): the live grid of walkers from `scripts/walk_lab.py --serve` (started by the scene if nothing is listening). WASD / arrows / left stick steer all of them; Ctrl walks at half speed, C cruises, Space stops, Shift + direction shoves them, R resets, 1/3/5 switch the grid, H hides the panel. The panel edits the cycle and switches the helpers live. Ground arrows show commanded (coral) and actual (ink) velocity; labels give each body's speed as a share of the asked one, tilt and falls. `-- --shot=/abs/out.png [--at=S] [--cmd=F,L] [--grid=N]` saves a still. |
 | `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `flatpak run org.godotengine.Godot --path godot_viewer -s pose_gallery.gd`. |
 
 ## How a wrestler is controlled
 
-**Action (32 floats in [-1, 1])**. All positions are in the wrestler's *heading frame*: the origin is at the waist root, the frame is gravity-aligned, and it is rotated by the pelvis yaw.
+**Action (35 floats in [-1, 1])**. All positions are in the wrestler's *heading frame*: the origin is at the waist root, the frame is gravity-aligned, and it is rotated by the pelvis yaw.
 
 | slice | meaning |
 |---|---|
@@ -125,6 +147,7 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | 23-24 | Gaze yaw and pitch |
 | 25-30 | Foot yaw/pitch/roll for each foot, relative to the heading frame. "Flat on the floor" is 0. |
 | 31 | Pelvis pitch (forward lean) |
+| 32-34 | Walk command for the step generator (`sumo/gait.py`): forward/back, left/right, turn (+ = left). Its foot motion is *added* to the foot targets above, and it stays off within a dead zone of 0 (see "Walk lab"). |
 
 Targets are slew-limited (hands 4 m/s, feet 2.5 m/s, head 1.5 m/s), so a sudden change in the action can't teleport a limb. Each IK iteration moves a joint at most 0.15 rad, which stops the solver flipping between solutions near singular poses such as the deep crouch. `Wrestler.hold_action()` returns the action that keeps every current target where it is, which is handy for tests.
 
@@ -175,13 +198,130 @@ Wrestler bodies use soft, flesh-like contact (50 ms time constant; soles stay fi
 
 **Head steadiness**: every stage penalises head acceleration, `-0.1 × min((a / 5 m/s²)², 4)` per step. This discourages jitter and bobbing.
 
-**Observation (269 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage.
-* **Self:** pelvis height, tilt and velocity; joint angles and velocities; each effector's position, velocity and *target − actual*; centre of mass position and velocity; foot contacts and support centre; chest and face directions; body/joint/grip stamina; grip state; previous action; ring centre and distance to the edge.
+**Observation (277 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage.
+* **Self:** pelvis height, tilt and velocity; joint angles and velocities; each effector's position, velocity and *target − actual*; centre of mass position and velocity; foot contacts and support centre; chest and face directions; body/joint/grip stamina; grip state; previous action; ring centre and distance to the edge; and, last (added later), the walk command and the step generator's phase (sin, cos) and how engaged it is.
 * **Opponent:** waist position and velocity, facing, tilt, hand/foot/head positions, centre of mass, distance to the edge, whether they grip you, and their visible fatigue.
 * **Box:** position, velocity, orientation, spin, and distance to the edge.
 * **Command (16):** velocity, goal position, facing, gaze point, box mode, and a fight flag. Plus the fraction of time remaining.
 
 Joint angles and velocities are included alongside the target-based quantities because they make learning much easier. They're one block in `env.observe` if you want to try without them.
+
+## Walk lab (`sumo/gait.py`, `scripts/walk_lab.py`, `walk_lab.tscn`)
+
+Walking isn't what we're here to teach, so the plan is to hand the policy a
+programmatic step cycle it can lean on: three more action numbers, forward/back,
+left/right and turn, that *add* a walking motion to the foot targets instead of
+replacing them (the idea of Iscen et al. 2018, "Policies Modulating Trajectory
+Generators", and Lee et al. 2020's foot trajectory generator). Before the policy
+gets it, the cycle is made to walk on its own, with no policy, across the
+whole range of body sizes. That's what the walk lab is for.
+
+**The cycle** (`Gait.step`, every control step) moves each foot target relative
+to the hips, in the heading frame. The left foot swings over the first `swing`
+share of the stride and the right foot half a stride later. A swinging foot
+lifts by `lift` and travels from −S/2 to +S/2 along a cycloid; a standing foot
+slides back from +S/2 to −S/2. The stride vector S = v · period · (1 − swing)
+is linear in the commanded velocity, so commands mix: half forward plus half
+right is the true diagonal. Turning works the same way with an angle: each
+foot's spot swings round the hips by its share of the stride angle (yaw rate ×
+stance time), and the foot's yaw target turns with it. Feet lift only while
+walking, so a zero command stands still. The hips sway over the standing foot. Feet never come closer than
+`min_width`, nor than the thighs need on a heavy build (sideways steps squeeze
+the stance every other step). Sizes are for a 1.80 m body and scale with height.
+
+**Balance helpers**, each switchable in `GaitParams` and the lab's panel:
+
+| helper | what it does | why it was needed |
+|---|---|---|
+| `support` | Each standing leg gets the hip and knee torque (−Jᵀ F) that carries its share of body weight, the force acting on the sole under the centre of mass. It goes into `Wrestler.tau_ff`, added to the PD before the muscle limits. | The PD's gravity term only holds the limbs up as if hanging in the air. With one foot up, the standing leg sagged into its PD error and the pelvis rolled over. With this term, the feet hold their targets. |
+| `torso` | A PD torque turning the pelvis toward level (and the commanded pitch), delivered through each standing hip in proportion to its weight share. | SIMBICON's torso control. Without it, the pelvis slowly pitched forward even standing still. |
+| `level_swing` | A swinging foot is aimed through the pelvis' actual tilt. | The IK places feet as if the hips were level, so a 10° roll threw the swing foot ~15 cm off its target. |
+| `place` | The swing foot lands further along by gain × (body velocity − commanded velocity), latched at touchdown and unwound over the stance. | Raibert foot placement: this is what catches a body falling ahead or to the side. |
+| `stance` | Standing feet slide with the velocity error (and, standing still, the centre of mass's offset over the feet). | Ankle and hip strategy. With a foot planted, it pushes the hips back toward balance. |
+| `upright` | The head target leans against the chest's tilt. | Keeps the trunk over the hips while the legs move. |
+| `crouch` | The hips drop while walking. | With straight legs at the back of the stride, the knee locked at 0 and the IK couldn't bend it again for the swing. |
+| `touch_sync` (off) | A foot landing late in its swing ends the swing there. | Tried; roughly neutral, so it stays off. |
+
+All the helpers scale with how engaged the generator is: fully on from a command
+of `lift_gate` (0.25) up, and completely off at a zero command. A policy that
+never moves its walk command therefore runs on exactly the controller it was
+trained on.
+
+**In the policy's hands**: actions 32–34 are the walk command (forward, left,
+turn). `Wrestler.set_action` steps each wrestler's own `Gait` with them every
+control step. Inside a dead zone of ±0.1 the command counts as 0, so action
+noise doesn't start a walk. The observation ends with the command and the
+generator's phase (sin, cos) and engagement, and the locomotion stages' gait
+clock *is* the generator's phase. Policies saved before all this (32 actions,
+269 inputs) still load everywhere:
+* `FrozenPolicy` (watch, live, bouts, opponents) feeds an old policy just the
+  inputs it knows, and pads its action with a zero walk command.
+* `train.py --init` widens it: old weights copied, zero weights on the new
+  inputs, zero weights and bias on the new outputs, and action noise of
+  log-std −2 there. The VecNormalize stats are padded the same way. A widened
+  `stand`, `shikiri_rise` or `stand_perturbed` policy gives bit-identical
+  actions and the same gate scores as the original.
+
+**Showing the policy the walk command.** The first `walk_forward` run from the
+widened `stand_perturbed` policy stood still for 5M steps: noise on an action
+it had never used didn't add up to a walk. Then it explored and fell, and a
+training pull made that worse. Two aids replaced the pull:
+* **Imitation warm start** (`scripts/warm_start_walk.py`; kickstarting and
+  behaviour cloning, then DAgger). Before PPO, the actor is fitted to an expert:
+  - while walking, the walk lab's controller (neutral posture, the lab's
+    efforts, walk command = commanded velocity / max speed);
+  - otherwise, the original policy with a zero walk command.
+
+  Two pitfalls showed up and are handled:
+  - *Copycat*: the last walk command is in the observation, so plain cloning
+    learns "keep walking if I was walking" and never starts. Those inputs are
+    shuffled across the dataset, so the walk must be read off the velocity
+    command.
+  - *Drift*: cloned from the expert's states alone, the policy slid back into
+    its old stance within half a second. DAgger rounds (Ross et al. 2011) roll
+    out the fitted policy itself and label the states it reaches.
+
+  The `stand_perturbed` policy's own posture can't be kept while walking: it
+  stands by pressing both feet into the clay with stiff legs, which cancels the
+  generator's steps.
+* **Walking starts** in training (`Locomotion.walk_start`; jump-start RL,
+  Uchendu et al. 2023, played out inside `reset`). In a share of episodes the
+  generator alone walks the wrestler at the commanded velocity for 0.6–2 s,
+  then hands over mid-stride. None of those steps reach PPO. The share falls
+  from 70% to 15% over the rung's first 20M steps, and ladder evals and the live
+  viewer never use it.
+
+**Tools**:
+* `scripts/walk_lab.py --eval [--grid 3]` walks every body in the grid through
+  forward, half forward, back, left, right, two diagonals, turning on the spot
+  each way, forward while turning, and still, plus two stress runs: the command
+  changing every 1.5 s, and a forward walk shoved sideways and from behind.
+  It drives the generator through the action's walk slots, exactly as a policy
+  would. It prints, per body and run, the speed along the
+  command as a share of the asked speed, the sideways drift, or when it fell.
+* `scripts/tune_gait.py` searches the cycle and helper gains (and leg effort)
+  for the set that stays up and tracks best over that whole table. The best
+  set goes to `data/gait_params.json`, which everything loads by default.
+* `walk_lab.tscn` runs the same grid live. Steer with WASD or a gamepad, edit
+  the cycle and switch helpers from the panel, and shove everyone with
+  Shift + a direction. Q / E or the right stick turn. 5×5 runs in real time (the server splits the walkers over
+  `--procs` processes).
+
+**Where it stands** (tuned on the 3×3 grid with turning and the helpers gated
+off at zero command, 30 generations; `runs/tune_gait.log`, earlier rounds in
+`runs/tune_gait_v1.log` / `_v2.log`). On the 3×3 grid, 106 of 117 runs stay up,
+at 0.69 of the asked speed on average. On the 5×5 grid, which includes bodies
+the tuning never saw, 284 of 325 stay up. Turning on the spot gives 70–85% of
+the asked rate on light and medium bodies, about 40% on the heaviest. Weak
+spots:
+* full-speed forward: slow, and falls on the 285 kg bodies;
+* strafing right on 160 kg bodies;
+* heavy bodies walking backward, at about 15% of the asked speed;
+* standing with no policy at all, where the 285 kg bodies fall within about
+  3 s (the helpers are off at a zero command, so here the policy's own
+  balance has to do the work).
+
+The policy's job is to correct these on top of the cycle.
 
 ## Curriculum (`sumo/stages.py`)
 
