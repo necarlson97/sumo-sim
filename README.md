@@ -86,6 +86,7 @@ The ladder trains every stage in order, each starting from the previous stage's 
 * **Output:** runs go to `runs/median_<stage>/`. Passing writes a `PASSED` file with the eval numbers. The progress summary is in `runs/ladder.log`.
 * **Gates:** 20 deterministic evaluation episodes per rung. Success means surviving to the time limit for the balance and locomotion stages, toppling or pushing out the box for the box stages, and winning for the opponent stage. Locomotion also requires velocity tracking ≥ 0.5, and the goto stages require a mean goal distance ≤ 0.3 m. `shikiri_rise` is judged only from a full shikiri start.
 * **Rehearsal:** 25% of workers keep replaying earlier stages (`--rehearse` in `train.py`), so new skills don't overwrite old ones. Every stage shares the same observation and action layout, so all workers can share one policy.
+* **Body randomization** (`BODY_DR` in `ladder.py`, `train.py --body-dr`): each episode the learner is a made-up wrestler. It gets a size and two special tags, like a real one (`roster.random_athlete`), and is spread over a share of the league called the *level*. The policy sees its own height and weight z, its tags' modifiers, and the opponent's size (the last 17 observation inputs, all zero for the median wrestler). Small hidden errors in friction, strength and muscle speed come on top, and the policy is never shown them. A rung starts at level 0.5. Each time its gate holds on *every* eval body (median, giant, tiny, tall-light, short-heavy; 10 episodes each, in place of the usual 20), the level widens by 0.25. The rung passes only at level 1. The level lives in `runs/<run>/body_dr.json`, and `--from` resets it. Bout rungs train at level 1. Randomization is off when climbing as a specific roster wrestler, for a rung marked `body_dr=False`, and with `--no-body-dr`. This follows OpenAI's Automatic Domain Randomization. Because the body is shown in the observation, the policy can learn a style per body (as in Yu et al.'s "universal policies") instead of one cautious average.
 
 ## Layout
 
@@ -128,10 +129,11 @@ The ladder trains every stage in order, each starting from the previous stage's 
 | `data/kimarite.json` | The 87 kimarite with kanji, category (grouped as on Wikipedia), English name, how the loser loses, a description, and whether our classifier can name it. |
 | `scripts/museum_bodies.py` | Exports every roster wrestler's body in the neutral pose to `data/museum_bodies.json` for the museum; re-run it after roster or body-model changes. |
 | `sumo/gait.py` | The programmatic step cycle (`Gait`, `GaitParams`): a forward/back + left/right command in [-1, 1] becomes an offset on each foot target (`Wrestler.target_offset`, added to whatever the action asks), plus balance helpers that each switch off: foot placement, stance feedback, pelvis levelling through the stance hips, stance-leg weight support (`Wrestler.tau_ff`), swing feet aimed through the pelvis tilt, and an upright chest. See "Walk lab" below. |
-| `scripts/walk_lab.py` | Walks the gait with no policy. `--eval` scores a grid of body sizes over a set of commands plus stress runs (changing commands, shoves); `--record PATH` saves one walk as a replay; `--serve` streams a live grid to `walk_lab.tscn`. |
+| `scripts/walk_lab.py` | Walks the gait with no policy. `--eval` scores a grid of body sizes over a set of commands plus stress runs (changing commands, shoves); `--record PATH` saves one walk as a replay; `--serve` streams a live grid to `walk_lab.tscn`. `--height 0.9,0.8` does it all at other hip heights (see "Hip height" under "Walk lab"). |
+| `sumo/posture.py` | Static postures at a chosen hip height (x neutral standing): feet ahead, pelvis pitch, trunk lean and gaze that keep the centre of mass over the ankles, found by a grid search over the wrestler's own IK. The walk lab uses it to play the policy's part of holding a height. |
 | `scripts/tune_gait.py` | Evolution-strategy search over `GaitParams` (and leg effort) for the walk that stays up and tracks best across the grid; writes the best set to `data/gait_params.json`, which `GaitParams.load()` reads. Log in `runs/tune_gait.log`. |
 | `scripts/warm_start_walk.py` | Teaches a policy's walk command by imitation (cloning + DAgger) before PPO: `--init` a policy, `--out` the run dir's `latest.zip` for the ladder to resume from. See "Showing the policy the walk command". |
-| `godot_viewer/walk_lab.gd` | The walk lab (`walk_lab.tscn`): the live grid of walkers from `scripts/walk_lab.py --serve` (started by the scene if nothing is listening). WASD / arrows / left stick steer all of them; Ctrl walks at half speed, C cruises, Space stops, Shift + direction shoves them, R resets, 1/3/5 switch the grid, H hides the panel. The panel edits the cycle and switches the helpers live. Ground arrows show commanded (coral) and actual (ink) velocity; labels give each body's speed as a share of the asked one, tilt and falls. `-- --shot=/abs/out.png [--at=S] [--cmd=F,L] [--grid=N]` saves a still. |
+| `godot_viewer/walk_lab.gd` | The walk lab (`walk_lab.tscn`): the live grid of walkers from `scripts/walk_lab.py --serve` (started by the scene if nothing is listening). WASD / arrows / left stick steer all of them; Ctrl walks at half speed, C cruises, Space stops, Shift + direction shoves them, R resets, 1/3/5 switch the grid, H hides the panel. The panel edits the cycle and switches the helpers live. Ground arrows show commanded (coral) and actual (ink) velocity; labels give each body's speed as a share of the asked one, tilt and falls. `-- --shot=/abs/out.png [--at=S] [--cmd=F,L] [--grid=N] [--height=H] [--params=k=v,...]` saves a still. |
 | `godot_viewer/poses.gd` | The 8 portrait poses. A wrestler uses the `pose` field of their roster entry if set, else one picked from their id. Preview them all: `flatpak run org.godotengine.Godot --path godot_viewer -s pose_gallery.gd`. |
 
 ## How a wrestler is controlled
@@ -216,6 +218,10 @@ Generators", and Lee et al. 2020's foot trajectory generator). Before the policy
 gets it, the cycle is made to walk on its own, with no policy, across the
 whole range of body sizes. That's what the walk lab is for.
 
+We call it the **subconscious gait**: a routine the policy calls on, the way a
+person walks without thinking about each step, while it attends to the
+wrestling.
+
 **The cycle** (`Gait.step`, every control step) moves each foot target relative
 to the hips, in the heading frame. The left foot swings over the first `swing`
 share of the stride and the right foot half a stride later. A swinging foot
@@ -291,6 +297,14 @@ training pull made that worse. Two aids replaced the pull:
   from 70% to 15% over the rung's first 20M steps, and ladder evals and the live
   viewer never use it.
 
+The mapping from command to walk has to be kept up. Trained on forward walks
+alone, the `walk_forward` policy came to ask for a forward walk whatever it was
+told: told to walk backward, 96% of its steps still asked forward, and
+`walk_backward` started out leaning back on a forward walk. So `walk_forward` now
+mixes in still (15%) and backward (10%) episodes, and `walk_backward` was
+restarted from a refresher warm start (the same script, run on its own 8M-step
+policy).
+
 **Tools**:
 * `scripts/walk_lab.py --eval [--grid 3]` walks every body in the grid through
   forward, half forward, back, left, right, two diagonals, turning on the spot
@@ -302,6 +316,8 @@ training pull made that worse. Two aids replaced the pull:
 * `scripts/tune_gait.py` searches the cycle and helper gains (and leg effort)
   for the set that stays up and tracks best over that whole table. The best
   set goes to `data/gait_params.json`, which everything loads by default.
+  `--space back` searches only the backward walk's own parameters (below) and
+  merges them into that file, leaving the forward walk as it was.
 * `walk_lab.tscn` runs the same grid live. Steer with WASD or a gamepad, edit
   the cycle and switch helpers from the panel, and shove everyone with
   Shift + a direction. Q / E or the right stick turn. 5×5 runs in real time (the server splits the walkers over
@@ -316,12 +332,60 @@ the asked rate on light and medium bodies, about 40% on the heaviest. Weak
 spots:
 * full-speed forward: slow, and falls on the 285 kg bodies;
 * strafing right on 160 kg bodies;
-* heavy bodies walking backward, at about 15% of the asked speed;
 * standing with no policy at all, where the 285 kg bodies fall within about
   3 s (the helpers are off at a zero command, so here the policy's own
   balance has to do the work).
 
 The policy's job is to correct these on top of the cycle.
+
+**Walking backward** has its own cadence and step shape (`GaitParams.*_back`:
+period, swing share, lift, crouch, sway, placement and stance gains, plus a trunk
+lean). They're blended in by how far the command points backward, so forward,
+sideways and turning walks never read them. With the shared set, backward was
+slow and had a dead band: at half command most bodies barely moved, and the
+285 kg ones drifted forward. A wrestler gives ground quickly, so the backward
+walk was retuned alone (`tune_gait.py --space back`, `v_back` 0.7 m/s, 40
+generations). Full backward now reaches 0.82–0.90 of 0.7 m/s for 97–160 kg
+bodies (about 0.6 m/s) and 0.73 for 285 kg ones; half backward reaches
+0.57–0.67 for 97–160 kg bodies and 0.34–0.38 for 285 kg ones. The tuned
+backward walk takes slightly quicker strides (0.72 s against 0.76), holds the
+trunk leaned back about 10°, and leans harder on stance feedback. The
+`walk_backward` stage asks for 0.15–0.55 m/s, where it used to ask for 0.1–0.35.
+The previous set is in `data/gait_params_v3.json`.
+
+**Hip height** (`sumo/posture.py`; `walk_lab.py --height`, the panel's
+POSTURE slider). For a crouch-walking rung: how far does the cycle carry a
+wrestler whose hips are held lower (or higher) than the neutral stance? The lab
+plays the policy's part of holding the height: `posture(w, frac)` gives the
+foot, head and hand targets, pelvis pitch and gaze for hips at `frac` x
+standing height, and the walker sends them through the action like any policy
+would, ramping at 0.3 /s. Findings (median body unless said):
+* Just drawing the feet up fails past ~0.85: with the feet under the hips the
+  shins lean forward, the ankle hits its 0.5 rad dorsiflexion stop, and the
+  body sits back over its heels. A crouch needs the feet ahead of the hips and
+  the trunk leaning forward (56 deg of chest tilt at 0.8, 72 deg at 0.7), and
+  the centre of mass over the ankle joints, not mid-sole: the PD only makes
+  ankle torque by giving way, so a centre of mass held well forward of the
+  ankles creeps on and topples.
+* Standing crouched also needs the stance-leg weight support (the PD's gravity
+  term holds the legs up as if hanging, so loaded bent legs sag), which the
+  cycle switches off at a zero command. With `helpers_idle=1` (the panel's
+  "helpers while standing") the median body holds 0.95 down to 0.6 standing
+  still; without it, only 0.95.
+* Walking crouched mostly falls: at 0.9 and below nearly every command goes
+  down within 1-4 s on every body in the 3x3 grid. Each single-support phase
+  sags the stance leg (hips 0.87 -> 0.73 in one step for the median at 0.85,
+  the knee near its extension cap), the pelvis rolls backward and the body
+  falls back over its heels. No single cycle parameter fixes it; a
+  suriashi-like setting (low lift, short swing, quick cadence) stays up more
+  often but barely moves. A short search (`tune_gait.py --grid 1 --height
+  0.85,0.8 --fixed '{"helpers_idle": 1}'`, 8 generations of 8;
+  `data/gait_params_crouch.json`) found a quicker, shorter-swing cycle (period
+  0.58 s, swing 0.37, more sway, larger placement gains, upright helper nearly
+  off) that keeps 4 of the 8 walking runs up, at 0.28 of the asked speed.
+* Higher than neutral is out of reach: straight legs give ~1.01, and the soles
+  are rigid boxes, so going up on the toes means standing on the front edge
+  of the box with no ankle authority. A toe segment would be needed.
 
 ## Curriculum (`sumo/stages.py`)
 

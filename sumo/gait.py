@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 import mujoco
 import numpy as np
@@ -51,6 +51,7 @@ PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params
 
 LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
 FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
+BACK_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv")   # each has a *_back
 
 
 @dataclass
@@ -100,6 +101,18 @@ class GaitParams:
     torso_kd: float = 0.08           # s
     support: bool = True
     support_gain: float = 1.0        # x body weight carried by stance-leg feed-forward torque
+    # walking backward has its own cadence and step shape (BACK_PARAMS), blended in
+    # by how far the command points backward: 0 walking forward or sideways, 1 from
+    # -lift_gate on. NaN = the same as walking forward, so the forward walk never
+    # reads these.
+    period_back: float = float("nan")
+    swing_back: float = float("nan")
+    lift_back: float = float("nan")
+    crouch_back: float = float("nan")
+    sway_back: float = float("nan")
+    place_gain_back: float = float("nan")
+    stance_kv_back: float = float("nan")
+    lean_back: float = 0.0           # rad of extra trunk lean the upright helper holds walking back (+ = forward)
 
     def update(self, **kw):
         names = {f.name: f.type for f in fields(self)}
@@ -109,6 +122,18 @@ class GaitParams:
 
     def as_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    def backward(self, b: float) -> "GaitParams":
+        """These params with the backward walk's (`*_back`) blended in by b in [0, 1].
+        b = 0 returns self unchanged."""
+        if b <= 0.0:
+            return self
+        q = replace(self)
+        for name in BACK_PARAMS:
+            v = getattr(self, name + "_back")
+            if v == v:                   # not NaN
+                setattr(q, name, (1.0 - b) * getattr(self, name) + b * v)
+        return q
 
     @classmethod
     def load(cls, path: str = PARAMS_PATH) -> "GaitParams":
@@ -134,6 +159,9 @@ class Gait:
     latch: np.ndarray = field(default_factory=lambda: np.zeros((2, 2)))  # per foot, landing shift (xy)
     prev_tilt: np.ndarray = field(default_factory=lambda: np.zeros(2))
     info: dict = field(default_factory=dict)
+    # forward chest tilt (rad) the upright helper should hold instead of vertical:
+    # a crouch leans the trunk forward on purpose (sumo/posture.py). 0 = vertical.
+    lean_ref: float = 0.0
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
@@ -166,6 +194,8 @@ class Gait:
         c_in = np.clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
         want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
         self.cmd = self.cmd + np.clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
+        back = float(np.clip(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # how much this is a backward walk
+        p = self.p.backward(back)
         v = self.velocity(self.cmd, k)
         omega = self.turn_rate(self.cmd)
         self.phase = (self.phase + dt / p.period) % 1.0
@@ -203,8 +233,18 @@ class Gait:
         off = np.zeros((5, 3))
         yaw = np.zeros(2)
         swinging = [False, False]
+        # standing still with the helpers on (helpers_idle): both feet are stance
+        # feet, whatever the clock says (else the support torque would load each
+        # leg alone in turn and level_swing re-aim a planted foot); a landing shift
+        # left from the last step fades out
+        idle = gate == 0.0 and eng > 0.0
+        if idle:
+            self.latch *= max(0.0, 1.0 - dt / 0.2)
         for i, u in enumerate((self.phase, (self.phase + 0.5) % 1.0)):
-            if u < p.swing:
+            if idle:
+                xy = self.latch[i] + hold
+                z = 0.0
+            elif u < p.swing:
                 s = u / p.swing
                 c = _cycloid(s)
                 xy = -S / 2 + S * c
@@ -250,6 +290,9 @@ class Gait:
         if p.upright:
             up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh      # chest's up axis, heading frame
             tilt = up[:2]                                          # + x: leaning forward
+            lean = self.lean_ref + back * p.lean_back
+            if lean:
+                tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
             hh = float(w.t_center[HEAD, 2])
             off[HEAD, :2] = eng * np.clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
@@ -278,7 +321,7 @@ class Gait:
             tau *= eng
         w.tau_ff = tau
         self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
-                     "swing": swinging, "lift": h, "shift": shift, "gate": gate}
+                     "swing": swinging, "lift": h, "shift": shift, "gate": gate, "back": back}
         return self.info
 
     @staticmethod

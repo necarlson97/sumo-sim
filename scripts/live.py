@@ -222,12 +222,24 @@ def main():
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage)}
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
-        os.replace(tmp, args.out)               # atomic: the viewer never sees half a file
+        replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file
         print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']} {env.t:.1f}s "
               f"{meta['result']}, return {ret:.0f}", flush=True)
         wake = time.time() + (args.interval if args.interval is not None else max(env.t, 2.0))
         while time.time() < wake and read_goal(goal_path) == goal_seen:
             time.sleep(0.25)            # a new goal request ends the wait
+
+
+def replace_retrying(src: str, dst: str, tries: int = 40) -> None:
+    """os.replace, waiting out Windows' refusal while the viewer has dst open to read it."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.05)
 
 
 if __name__ == "__main__":

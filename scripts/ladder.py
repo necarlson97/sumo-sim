@@ -46,9 +46,12 @@ LADDER = [
     dict(stage="walk_forward", rehearse=["stand_perturbed", "shikiri_rise"], chunk=5e6, max_steps=40e6,
          gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], explore_log_std=-0.9, ent_coef=0.002),
     # forward walking is mixed into the stage itself (and rehearsed: it slipped without);
-    # backward episodes are pulled backward, fading over rung steps 2M-20M
+    # backward episodes are pulled backward, fading over rung steps 2M-20M.
+    # body_dr=False: this rung was mid-training on the median body when body
+    # randomization arrived; it finishes that way (strafe and later randomize)
     dict(stage="walk_backward", rehearse=["walk_forward", "stand_perturbed", "shikiri_rise"], chunk=4e6,
-         max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
+         max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002,
+         body_dr=False),
     # like walk_backward: forward / backward / still mixed into the stage, strafe episodes aided
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
@@ -86,6 +89,18 @@ LADDER = [
 ]
 BY_STAGE = {r["stage"]: r for r in LADDER}
 
+# Body randomization (domain randomization over the league's bodies, after
+# OpenAI's Automatic Domain Randomization): every episode the learner is a
+# made-up wrestler (roster.random_athlete), spread over `level` of the league.
+# A gated rung starts at level `start`; each time its gate holds on *every* one
+# of roster.eval_bodies(level) (median, giant, tiny, tall-light, short-heavy;
+# `episodes` each), the level widens by `step`, and the rung passes only once
+# the gate holds at level 1. Rehearsal workers are randomized too. Bout rungs
+# train at level 1. Off for a rung with body_dr=False, when climbing as a
+# specific roster wrestler, and with --no-body-dr. The level is kept in
+# runs/<run>/body_dr.json.
+BODY_DR = dict(start=0.5, step=0.25, episodes=10)
+
 
 def log(msg: str):
     line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}"
@@ -116,27 +131,33 @@ def success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
 
 
 WRESTLER: str | None = None     # body to climb with ('median' or a roster id); None = default body
+NO_BODY_DR = False              # --no-body-dr
 
 
-def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = None) -> dict:
-    from sumo.env import SumoEnv
-    from sumo.opponent import FrozenPolicy
-    pol = FrozenPolicy(model)
-    kw = {"opponent_path": opponent} if opponent else {}
-    athletes = None
-    if WRESTLER:
-        from sumo import roster
-        athletes = [roster.resolve_athlete(WRESTLER)]
-    env = SumoEnv(stage, stage_kwargs=kw, athletes=athletes)
-    if hasattr(env.stage, "full_shikiri_prob"):
-        env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
-    if hasattr(env.stage, "start_mix"):
-        env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
-    if getattr(env.stage, "mode_mix", None):     # (walk_forward has none: it is its own mode)
-        env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
+def body_dr_on(rung) -> bool:
+    return rung.get("body_dr", True) and WRESTLER in (None, "median") and not NO_BODY_DR
+
+
+def dr_state_path(stage: str) -> str:
+    return os.path.join(run_dir(stage), "body_dr.json")
+
+
+def dr_level(rung) -> float | None:
+    """The rung's current body randomization level (None = off)."""
+    if not body_dr_on(rung):
+        return None
+    if rung.get("generations") or rung.get("economy"):
+        return 1.0
+    return load_state(dr_state_path(rung["stage"]), {"level": BODY_DR["start"]})["level"]
+
+
+def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
+    """Run one episode per seed (`setup(seed)` first, if given); success share and mean info metrics."""
     wins, metrics = 0, {}
-    for ep in range(episodes):
-        obs, _ = env.reset(seed=10_000 + ep)
+    for seed in seeds:
+        if setup:
+            setup(seed)
+        obs, _ = env.reset(seed=seed)
         vals = {}
         while True:
             obs, r, term, trunc, info = env.step(pol(obs))
@@ -148,7 +169,69 @@ def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = 
         wins += success(stage, term, trunc, info)
         for k, v in vals.items():
             metrics.setdefault(k, []).append(float(np.mean(v)))
-    return {"success": wins / episodes, **{k: float(np.mean(v)) for k, v in metrics.items()}}
+    return {"success": wins / len(seeds), **{k: float(np.mean(v)) for k, v in metrics.items()}}
+
+
+def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = None,
+             level: float | None = None) -> dict:
+    """The gate's numbers for `model` on `stage`. With a body randomization
+    `level`: `BODY_DR['episodes']` per eval body (seeded random tags and nuisance
+    errors), the overall numbers plus each body's under 'bodies'."""
+    from sumo import roster
+    from sumo.env import SumoEnv
+    from sumo.opponent import FrozenPolicy
+    pol = FrozenPolicy(model)
+    kw = {"opponent_path": opponent} if opponent else {}
+    athletes = None
+    if WRESTLER:
+        athletes = [roster.resolve_athlete(WRESTLER)]
+    env = SumoEnv(stage, stage_kwargs=kw, athletes=athletes)
+    if hasattr(env.stage, "full_shikiri_prob"):
+        env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
+    if hasattr(env.stage, "start_mix"):
+        env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
+    if getattr(env.stage, "mode_mix", None):     # (the first mode is always the stage's own)
+        env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
+    if level is None:
+        return _episodes(env, pol, stage, [10_000 + ep for ep in range(episodes)])
+    tags = roster.load_tags()
+    rest = env.athletes[1:]
+    bodies = {}
+    for name, hz, wz in roster.eval_bodies(level):
+        def setup(seed, hz=hz, wz=wz):
+            real, shown = roster.random_mods(np.random.default_rng(seed), level, tags, hz, wz)
+            env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
+        bodies[name] = _episodes(env, pol, stage, [10_000 + ep for ep in range(BODY_DR["episodes"])], setup)
+    keys = dict.fromkeys(k for b in bodies.values() for k in b)
+    overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
+    return {**overall, "level": level, "bodies": bodies}
+
+
+def rounded(x):
+    if isinstance(x, dict):
+        return {k: rounded(v) for k, v in x.items()}
+    return round(x, 3) if isinstance(x, float) else x
+
+
+def passes(rung, res) -> bool:
+    """The gate, on every eval body when body-randomized."""
+    if "bodies" in res:
+        return all(gate_ok(rung, b) for b in res["bodies"].values())
+    return gate_ok(rung, res)
+
+
+def judged_done(rung, res) -> bool:
+    """Has the rung passed? Under body randomization, a pass below level 1
+    widens the level instead (logged, saved) and the rung trains on."""
+    if not passes(rung, res):
+        return False
+    level = res.get("level")
+    if level is None or level >= 1.0:
+        return True
+    new = min(1.0, round(level + BODY_DR["step"], 3))
+    save_state(dr_state_path(rung["stage"]), {"level": new})
+    log(f"{rung['stage']}: gate held on every body at level {level} -> body randomization widened to {new}")
+    return False
 
 
 def gate_ok(rung, res) -> bool:
@@ -183,6 +266,9 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--ent-coef", str(rung["ent_coef"])]
     if rung.get("generations") or rung.get("economy"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
+    level = dr_level(rung)
+    if level:
+        cmd += ["--body-dr", str(level)]
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
@@ -355,9 +441,9 @@ def climb(rung, prev_best: str | None):
     used = 0.0
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
     if best_of(st):      # already has a policy (earlier run): maybe it's good enough
-        res = evaluate(st, best_of(st), opponent=opp)
-        log(f"{st}: existing policy eval {json.dumps({k: round(v, 3) for k, v in res.items()})}")
-        if gate_ok(rung, res):
+        res = evaluate(st, best_of(st), opponent=opp, level=dr_level(rung))
+        log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
+        if judged_done(rung, res):
             with open(passed, "w") as f:
                 json.dump({"steps": "pre-existing", **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -371,9 +457,9 @@ def climb(rung, prev_best: str | None):
         train_chunk(rung, rung["chunk"], init, fresh)
         used += rung["chunk"]
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(st, best_of(st) or latest, opponent=opp)
-        log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps({k: round(v, 3) for k, v in res.items()})}")
-        if gate_ok(rung, res):
+        res = evaluate(st, best_of(st) or latest, opponent=opp, level=dr_level(rung))
+        log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
+        if judged_done(rung, res):
             with open(passed, "w") as f:
                 json.dump({"steps": used, **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -398,9 +484,11 @@ def main():
                          "this other body ('default' = the untagged default-body ladder)")
     ap.add_argument("--n-envs", default="12")
     ap.add_argument("--torch-threads", default="4")
+    ap.add_argument("--no-body-dr", action="store_true", help="no body randomization (see BODY_DR)")
     args = ap.parse_args()
-    global WRESTLER, N_WORKERS
+    global WRESTLER, N_WORKERS, NO_BODY_DR
     WRESTLER = args.wrestler
+    NO_BODY_DR = args.no_body_dr
     N_WORKERS = int(args.n_envs)
     ADDITIONAL_ARGS.extend(["--n-envs", args.n_envs, "--torch-threads", args.torch_threads])
     if WRESTLER:
@@ -418,8 +506,8 @@ def main():
             print(f"{best_of(args.eval)} vs {opp}:\n{json.dumps(match(best_of(args.eval), [opp], 200), indent=1)}")
             return
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(args.eval, best_of(args.eval), opponent=opp)
-        print(json.dumps(res, indent=1), "\ngate passed:", gate_ok(rung, res))
+        res = evaluate(args.eval, best_of(args.eval), opponent=opp, level=dr_level(rung))
+        print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 
     names = [r["stage"] for r in LADDER]
@@ -430,6 +518,8 @@ def main():
             p = os.path.join(run_dir(n), "PASSED")
             if os.path.exists(p):
                 os.remove(p)
+            if os.path.exists(dr_state_path(n)):      # body randomization starts narrow again
+                os.remove(dr_state_path(n))
             # bout rungs keep their champions / weight, but get a fresh step budget and patience
             for s in ("generations.json", "economy.json"):
                 sp = os.path.join(run_dir(n), s)

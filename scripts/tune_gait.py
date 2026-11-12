@@ -1,6 +1,13 @@
 """Search the gait generator's parameters for the most robust walk across body sizes.
 
     python scripts/tune_gait.py [--grid 3] [--gens 30] [--workers 14] [--seconds 8]
+    python scripts/tune_gait.py --height 0.85,0.8 --fixed '{"helpers_idle": 1}' --out data/gait_params_crouch.json
+
+--height runs every job at those hip heights too (walk_lab.Walker.height_cmd,
+sumo/posture.py), for a crouched walk; --only limits the commands, --fixed
+holds parameters outside the search, --out saves somewhere other than
+data/gait_params.json (the default only at height 1, so a crouch search can't
+overwrite the walk everything else uses).
 
 Each candidate walks every body in the walk lab's grid through every command
 (scripts/walk_lab.py COMMANDS) with no policy. Its score per run: 2 x the share
@@ -13,6 +20,14 @@ search is a plain evolution strategy (weighted recombination, cumulative
 step-size control) over the parameters' ranges scaled to [0, 1]. The best set so
 far goes to data/gait_params.json after every generation; GaitParams.load()
 reads it (the walk lab, and later the env).
+
+--space back searches only the backward walk's own parameters (GaitParams
+*_back, BACK_SPACE) on the backward commands, and merges the result into the
+existing file, so the forward walk (and any policy trained on it) is untouched:
+
+    python scripts/tune_gait.py --space back --fixed '{"v_back": 0.6}'
+
+(--fixed values are saved with the result in that mode.)
 """
 from __future__ import annotations
 
@@ -40,6 +55,13 @@ SPACE = [
     ("torso_kp", 0.0, 5.0), ("torso_kd", 0.0, 0.3), ("upright_kp", 0.0, 2.0),
     ("feet_effort", 0.4, 1.0),
 ]
+# the backward walk alone (--space back); starts from the forward values
+BACK_SPACE = [
+    ("period_back", 0.4, 1.1), ("swing_back", 0.25, 0.5), ("lift_back", 0.03, 0.14), ("crouch_back", 0.0, 0.16),
+    ("sway_back", 0.0, 0.12), ("place_gain_back", 0.0, 0.6), ("stance_kv_back", 0.0, 0.4),
+    ("lean_back", -0.25, 0.25),
+]
+BACK_COMMANDS = ["back", "half back", "back-left", "mixed"]
 
 
 def decode(x: np.ndarray) -> dict:
@@ -53,7 +75,7 @@ def encode(p: dict) -> np.ndarray:
 
 def score_run(r: dict) -> float:
     if r["fell"] is not None:
-        return 2.0 * max(0.0, r["fell"] - 1.0) / r["seconds"]
+        return 2.0 * max(0.0, r["fell"]) / r["seconds"]          # (fell: s after the command started)
     if r.get("stress"):
         return 3.0
     if r["track"] is None:                       # standing still: drift costs
@@ -61,13 +83,17 @@ def score_run(r: dict) -> float:
     return 2.0 + max(-1.0, 1.0 - abs(1.0 - r["track"])) - min(r["side"] / 0.3, 1.0)
 
 
-def evaluate_many(cands: list[dict], grid: int, seconds: float, ex, stress: bool = True) -> list[tuple[float, list]]:
+def evaluate_many(cands: list[dict], grid: int, seconds: float, ex, stress: bool = True,
+                  heights=(1.0,), only=None, fixed=None) -> list[tuple[float, list]]:
     jobs, owner = [], []
     for ci, p in enumerate(cands):
-        for lbl, h, m, _, _ in grid_sizes(grid):
-            for name, cmd in COMMANDS + (STRESS if stress else []):
-                jobs.append((lbl, h, m, name, cmd, p, seconds))
-                owner.append(ci)
+        p = {**p, **(fixed or {})}
+        for hgt in heights:
+            for lbl, h, m, _, _ in grid_sizes(grid):
+                for name, cmd in COMMANDS + (STRESS if stress else []):
+                    if not only or name in only:
+                        jobs.append((lbl, h, m, name, cmd, p, seconds, hgt))
+                        owner.append(ci)
     res = list(ex.map(run_one, jobs, chunksize=2))
     out = [[0.0, []] for _ in cands]
     for ci, r in zip(owner, res):
@@ -94,7 +120,24 @@ def main():
     ap.add_argument("--start", default="", help="json of starting params (on top of data/gait_params.json)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no-stress", action="store_true", help="skip walk_lab.STRESS (changing commands, shoves)")
+    ap.add_argument("--height", default="1", help="hip heights x standing, comma list")
+    ap.add_argument("--only", default="", help="comma-separated command names")
+    ap.add_argument("--fixed", default="", help="json of params held fixed (not searched)")
+    ap.add_argument("--out", default="", help="where the best set goes (default data/gait_params.json at height 1)")
+    ap.add_argument("--space", default="all", choices=("all", "back"), help="back: only the backward walk's params")
     args = ap.parse_args()
+    global SPACE
+    if args.space == "back":
+        SPACE = BACK_SPACE
+        if not args.only:
+            args.only = ",".join(BACK_COMMANDS)
+    heights = [float(x) for x in args.height.split(",")]
+    only = [s for s in args.only.split(",") if s] or None
+    fixed = json.loads(args.fixed) if args.fixed else {}
+    out_path = args.out or (PARAMS_PATH if heights == [1.0] else "")
+    if not out_path:
+        ap.error("--out is needed when --height isn't 1 (data/gait_params.json is the everyday walk)")
+    ev = dict(heights=heights, only=only, fixed=fixed)
 
     start = GaitParams.load().as_dict()
     start["feet_effort"] = 0.7
@@ -103,6 +146,13 @@ def main():
             start.update(json.load(fh).get("params", {}))
     if args.start:
         start.update(json.loads(args.start))
+    for name, _, _ in BACK_SPACE:            # unset backward params start at the forward walk's
+        if name.endswith("_back") and start.get(name, 0.0) != start.get(name, 0.0):
+            start[name] = start[name[:-5]]
+    keep = {}                                # --space back: everything else in the file stays
+    if args.space == "back" and os.path.exists(out_path):
+        with open(out_path) as fh:
+            keep = json.load(fh).get("params", {})
     n = len(SPACE)
     mean = encode(start)
     sigma = args.sigma
@@ -117,13 +167,16 @@ def main():
     rng = np.random.default_rng(args.seed)
 
     def save(best):
-        with open(PARAMS_PATH, "w") as fh:
+        with open(out_path, "w") as fh:
             json.dump({"score": round(best[0], 4), "grid": args.grid, "seconds": args.seconds,
+                       "heights": heights, "fixed": fixed,
                        "summary": summary(best[2]),
-                       "params": {k: round(v, 4) for k, v in best[1].items()}}, fh, indent=1)
+                       "params": {k: round(float(v), 4) for k, v in
+                                  ({**keep, **fixed, **best[1]} if args.space == "back" else best[1]).items()}},
+                      fh, indent=1)
 
     with ProcessPoolExecutor(args.workers) as ex:
-        s0, rs0 = evaluate_many([decode(mean)], args.grid, args.seconds, ex, not args.no_stress)[0]
+        s0, rs0 = evaluate_many([decode(mean)], args.grid, args.seconds, ex, not args.no_stress, **ev)[0]
         best = (s0, decode(mean), rs0)
         print(f"start  score {s0:.3f}  {summary(rs0)}", flush=True)
         for gen in range(args.gens):
@@ -131,7 +184,7 @@ def main():
             z = rng.standard_normal((lam, n))
             xs = np.clip(mean + sigma * z, 0.0, 1.0)
             cands = [decode(x) for x in xs]
-            scored = evaluate_many(cands, args.grid, args.seconds, ex, not args.no_stress)
+            scored = evaluate_many(cands, args.grid, args.seconds, ex, not args.no_stress, **ev)
             order = np.argsort([-s for s, _ in scored])
             zsel = (xs[order[:mu]] - mean) / sigma
             mean = mean + sigma * (w @ zsel)

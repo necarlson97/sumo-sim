@@ -31,5 +31,9 @@ The kimarite museum is a second scene in the same project: append
 The walk lab is a third scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if
 nothing is listening on port 8765, and stops on exit. For a still:
-`-- --shot=F:\abs\out.png --at=5 --cmd=1,0 [--grid=3]`. Headless checks of the
-gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`.
+`-- --shot=F:\abs\out.png --at=5 --cmd=1,0 [--grid=3]`; add
+`--height=0.8 --params=helpers_idle=1` for a crouch. Headless checks of the
+gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`
+(`--height 0.9,0.8 --set helpers_idle=1` for crouched).
+The backward walk has its own parameters (`GaitParams.*_back`); retune them alone,
+leaving the forward walk untouched, with `scripts\tune_gait.py --space back`.

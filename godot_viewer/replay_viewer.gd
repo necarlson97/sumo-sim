@@ -233,12 +233,13 @@ func _q(a: Array) -> Quaternion:
 	return Quaternion(a[0], a[1], a[2], a[3])
 
 
-func _load(path: String) -> void:
-	var text := FileAccess.get_file_as_string(path)
-	var data = JSON.parse_string(text)
-	if data == null:
+## False if the file couldn't be read or parsed (nothing changes then).
+func _load(path: String) -> bool:
+	var json := JSON.new()      # not JSON.parse_string: a live file caught mid-swap shouldn't log an error
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
 		hud.text = "Could not parse " + path
-		return
+		return false
+	var data: Dictionary = json.data
 	for c in get_children():
 		if c is Node3D and c.has_meta("replay"):
 			c.queue_free()
@@ -301,6 +302,7 @@ func _load(path: String) -> void:
 	ui.add_child(train_panel)
 	train_panel.setup(data)
 	train_panel.visible = show_train
+	return true
 
 
 ## A stat card per wrestler: wrestler A on the left and B on the right, or a
@@ -351,8 +353,9 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 
 
 func _load_live() -> void:
+	if not _load(live_path):
+		return                  # caught mid-swap (Windows): try again at the next poll
 	live_mtime = FileAccess.get_modified_time(live_path)
-	_load(live_path)
 	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s" % [
 		str(live_meta.get("stage", "?")).to_upper(), str(live_meta.get("model", "?")),
 		str(live_meta.get("policy_saved", "?")), str(int(live_meta.get("episode", 0))),

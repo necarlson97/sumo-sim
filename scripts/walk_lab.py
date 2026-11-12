@@ -39,6 +39,7 @@ from sumo.athlete import Athlete, body_for  # noqa: E402
 from sumo.config import PopulationConfig  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
 from sumo.gait import PARAMS_PATH, Gait, GaitParams  # noqa: E402
+from sumo.posture import PostureSolver, apply_to_action  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
 from sumo.wrestler import A_EFFORT, A_GAIT, N_ACTIONS  # noqa: E402
 
@@ -46,6 +47,7 @@ POP = PopulationConfig()
 SPACING = 2.2                 # m between grid cells
 SETTLE = 1.0                  # s standing before a command starts (eval)
 EFFORT = {"hands": 0.3, "feet": 0.7, "head": 0.6}
+HEIGHT_RATE = 0.3             # /s: how fast the hip height setting moves (x standing height)
 
 
 def tuned_effort() -> dict:
@@ -58,7 +60,8 @@ def tuned_effort() -> dict:
 
 
 # (forward, left, turn): + turn = to the left
-COMMANDS = [("forward", (1, 0, 0)), ("half fwd", (0.5, 0, 0)), ("back", (-1, 0, 0)), ("left", (0, 1, 0)),
+COMMANDS = [("forward", (1, 0, 0)), ("half fwd", (0.5, 0, 0)), ("back", (-1, 0, 0)), ("half back", (-0.5, 0, 0)),
+            ("left", (0, 1, 0)),
             ("right", (0, -1, 0)), ("fwd-right", (0.7, -0.7, 0)), ("back-left", (-0.7, 0.7, 0)),
             ("turn left", (0, 0, 1)), ("turn right", (0, 0, -1)), ("fwd+turn", (0.7, 0, 0.6)), ("still", (0, 0, 0))]
 # harder runs, judged on staying up only: the command changing every 1.5 s, and a
@@ -98,6 +101,11 @@ class Walker:
         self.effort = dict(EFFORT)
         self.falls = 0
         self.push = None           # (force xy world N, seconds left)
+        # hip height (x neutral standing height): the lab plays the policy's part of
+        # holding it, with sumo/posture.py's static postures; 1 = the neutral stance
+        self.height_cmd = 1.0
+        self.solver = None
+        self.posture = None
         self.reset(self.home)
 
     def reset(self, xy, yaw: float = 0.0):
@@ -106,6 +114,7 @@ class Walker:
         mujoco.mj_forward(env.model, env.data)
         mujoco.mj_subtreeVel(env.model, env.data)
         self.gait.reset()
+        self.height_now = 1.0      # every reset starts from the neutral stance and ramps
         self.t = 0.0
         self.z0 = float(env.data.xpos[w.b["pelvis"]][2])
         self.yaw0 = yaw
@@ -118,16 +127,27 @@ class Walker:
         a = np.zeros(N_ACTIONS)
         e = self.effort
         a[A_EFFORT] = 2.0 * np.array([e["hands"], e["hands"], e["feet"], e["feet"], e["head"]]) - 1.0
+        if self.height_now != 1.0:
+            if self.solver is None:
+                self.solver = PostureSolver(self.w)
+            self.posture = self.solver.at(self.height_now)
+            apply_to_action(self.w, self.posture, a)
+            self.gait.lean_ref = self.posture.chest
+        else:
+            self.posture = None
+            self.gait.lean_ref = 0.0
         return a
 
     def fallen(self) -> bool:
         d, w = self.env.data, self.w
-        return self.env.fell(0) or d.xpos[w.b["pelvis"]][2] < 0.6 * self.z0
+        return self.env.fell(0) or d.xpos[w.b["pelvis"]][2] < (min(1.0, self.height_now) - 0.4) * self.z0
 
     def step(self, cmd):
         """One control step with walk command `cmd` (forward, left[, turn]), sent the
         way a policy sends it: as the action's walk slots."""
         env, w, d = self.env, self.w, self.env.data
+        self.height_now += float(np.clip(self.height_cmd - self.height_now, -HEIGHT_RATE * env.dt,
+                                         HEIGHT_RATE * env.dt))
         a = self.action()
         if self.fallen_at is None:
             c = np.asarray(cmd, dtype=float).ravel()[:3]
@@ -162,6 +182,7 @@ class Walker:
         return {"v": [round(float(x), 3) for x in self.v_smooth],
                 "v_cmd": [round(float(x), 3) for x in g.get("v_cmd", np.zeros(2))],
                 "height": round(float(d.xpos[w.b["pelvis"]][2] / self.z0), 3),
+                "height_cmd": round(float(self.height_now), 3),
                 "tilt": round(float(np.degrees(np.arccos(np.clip(up[2], -1, 1)))), 1),
                 "yaw": round(float(np.degrees(_wrap(yaw - self.yaw0))), 1),
                 "turn": round(float(self.turn_smooth), 3), "turn_cmd": round(float(g.get("turn", 0.0)), 3),
@@ -204,37 +225,44 @@ def _wrap(a):
 
 # ---------------------------------------------------------------------- eval
 def run_one(job) -> dict:
-    label, h, m, cmd_name, cmd, params, seconds = job
+    label, h, m, cmd_name, cmd, params, seconds = job[:7]
+    height = job[7] if len(job) > 7 else 1.0
     p = GaitParams.load()
     p.update(**params)
     wk = Walker(label, h, m, params=p)
     wk.effort = tuned_effort()
     if "feet_effort" in params:
         wk.effort["feet"] = float(params["feet_effort"])
+    wk.height_cmd = height
+    settle = settle_time(height)
     k = wk.w.k
-    vs, ys, ts = [], [], []
-    n = int((SETTLE + seconds) / wk.env.dt)
+    vs, ys, ts, hs = [], [], [], []
+    n = int((settle + seconds) / wk.env.dt)
     plan = cmd if isinstance(cmd, dict) else None
     shoves = list(plan.get("shoves", [])) if plan else []
     for i in range(n):
         if plan:
             c = (0.0, 0.0)
             for t0, ci in plan["schedule"]:
-                if wk.t >= SETTLE + t0:
+                if wk.t >= settle + t0:
                     c = ci
-            if shoves and wk.t >= SETTLE + shoves[0][0]:
+            if shoves and wk.t >= settle + shoves[0][0]:
                 wk.shove(shoves.pop(0)[1])
         else:
-            c = cmd if wk.t >= SETTLE else (0.0, 0.0)
+            c = cmd if wk.t >= settle else (0.0, 0.0)
         info = wk.step(c)
         if wk.fallen_at is not None:
             break
-        if wk.t > SETTLE + seconds * 0.4:
+        if wk.t > settle + seconds * 0.4:
             vs.append(info["v_body"])
             ys.append(wk.metrics()["yaw"])
             ts.append(wk.turn_rate)
+            hs.append(wk.metrics()["height"])
     out = {"body": label, "cmd": cmd_name, "fell": wk.fallen_at, "seconds": seconds, "track": None, "side": None,
-           "yaw": None, "height": wk.metrics()["height"], "stress": plan is not None}
+           "yaw": None, "height": float(np.mean(hs)) if hs else wk.metrics()["height"], "height_cmd": height,
+           "stress": plan is not None}
+    if wk.fallen_at is not None:
+        out["fell"] = wk.fallen_at - settle      # from the command's start (< 0: while crouching)
     if plan:
         return out
     v_cmd = wk.gait.velocity(np.asarray(cmd, float), k)
@@ -257,8 +285,32 @@ def run_one(job) -> dict:
     return out
 
 
-def evaluate(grid: int, params: dict, seconds: float, workers: int, only: list[str] | None):
-    jobs = [(lbl, h, m, name, cmd, params, seconds) for lbl, h, m, _, _ in grid_sizes(grid)
+def settle_time(height: float) -> float:
+    """Seconds standing before the command starts: SETTLE, plus the time to reach `height`."""
+    return SETTLE + (abs(1.0 - height) / HEIGHT_RATE + 0.5 if height != 1.0 else 0.0)
+
+
+def evaluate(grid: int, params: dict, seconds: float, workers: int, only: list[str] | None,
+             heights=(1.0,)):
+    res = []
+    for hgt in heights:
+        if len(heights) > 1 or hgt != 1.0:
+            print(f"\n=== hip height {hgt:.2f} x standing ===")
+        res += _evaluate(grid, params, seconds, workers, only, hgt)
+    if len(heights) > 1:
+        print("\nby height:  survived   mean track   hip height held (x standing, surviving runs)")
+        for hgt in heights:
+            r = [x for x in res if x["height_cmd"] == hgt]
+            ok = [x for x in r if x["fell"] is None]
+            tr = [x["track"] for x in ok if x["track"] is not None]
+            hs = [x["height"] for x in ok]
+            print(f"  {hgt:5.2f}    {len(ok):3d}/{len(r):<3d}   {np.mean(tr) if tr else float('nan'):6.2f}"
+                  f"      {np.mean(hs) if hs else float('nan'):.3f}")
+    return res
+
+
+def _evaluate(grid: int, params: dict, seconds: float, workers: int, only: list[str] | None, height: float):
+    jobs = [(lbl, h, m, name, cmd, params, seconds, height) for lbl, h, m, _, _ in grid_sizes(grid)
             for name, cmd in COMMANDS + STRESS if not only or name in only]
     t0 = time.time()
     if workers > 1:
@@ -286,11 +338,12 @@ def evaluate(grid: int, params: dict, seconds: float, workers: int, only: list[s
     ok = [r for r in res if r["fell"] is None]
     tr = [r["track"] for r in ok if r["track"] is not None]
     print(f"\nsurvived {len(ok)}/{len(res)}   mean track {np.mean(tr) if tr else float('nan'):.2f}"
-          f"   (cells: speed along command / asked, then m/s sideways)   {time.time() - t0:.0f}s")
+          f"   (cells: speed along command / asked, then m/s sideways; FELL = s after the command"
+          f" started, < 0 = before)   {time.time() - t0:.0f}s")
     return res
 
 
-def record(cell: int, grid: int, params: dict, cmd, seconds: float, path: str):
+def record(cell: int, grid: int, params: dict, cmd, seconds: float, path: str, height: float = 1.0):
     """One walker, one command, saved as a replay for the main viewer (--replay=)."""
     lbl, h, m, _, _ = grid_sizes(grid)[cell]
     p = GaitParams.load()
@@ -299,11 +352,13 @@ def record(cell: int, grid: int, params: dict, cmd, seconds: float, path: str):
     wk.effort = tuned_effort()
     if "feet_effort" in params:
         wk.effort["feet"] = float(params["feet_effort"])
+    wk.height_cmd = height
+    settle = settle_time(height)
     wk.env.frames = []
     wk.env._record()
-    n = int((SETTLE + seconds) / wk.env.dt)
+    n = int((settle + seconds) / wk.env.dt)
     for _ in range(n):
-        wk.step(cmd if wk.t >= SETTLE else (0.0, 0.0))
+        wk.step(cmd if wk.t >= settle else (0.0, 0.0))
         if wk.fallen_at is not None and wk.t > wk.fallen_at + 1.0:
             break
     export_replay(wk.env, wk.env.frames, path, meta={"stage": "walk lab", "wrestler": lbl})
@@ -334,7 +389,7 @@ class Lab:
 
     def setup_msg(self) -> dict:
         return {"type": "setup", "dt": self.walkers[0].env.dt, "params": self.params.as_dict(),
-                "effort": self.walkers[0].effort,
+                "effort": self.walkers[0].effort, "height": self.walkers[0].height_cmd,
                 "walkers": [{"label": wk.label, "height": wk.height, "mass": wk.mass, "cell": wk.cell,
                              "home": _pos([*wk.home, 0.0]), **wk.geometry()} for wk in self.walkers]}
 
@@ -360,6 +415,9 @@ class Lab:
         if "effort" in msg:
             for wk in self.walkers:
                 wk.effort.update({k: float(v) for k, v in msg["effort"].items() if k in wk.effort})
+        if "height" in msg:
+            for wk in self.walkers:
+                wk.height_cmd = float(np.clip(msg["height"], 0.5, 1.1))
         if msg.get("reset"):
             self.reset(keep_place=msg.get("keep_place", False))
         if "push" in msg:
@@ -414,13 +472,14 @@ class ParallelLab:
             for i, w in zip(cells, c.recv()):
                 self.walkers_setup[i] = w
         self.cmd = np.zeros(3)
+        self.height = 1.0
         self.pending: list[dict] = []
         self.t = 0.0
         self.dt = None
 
     def setup_msg(self) -> dict:
         return {"type": "setup", "dt": 0.02, "params": self.params.as_dict(), "effort": tuned_effort(),
-                "walkers": self.walkers_setup}
+                "height": self.height, "walkers": self.walkers_setup}
 
     def handle(self, msg: dict):
         if "cmd" in msg:
@@ -429,6 +488,8 @@ class ParallelLab:
             self.cmd[:len(c)] = c
         if "params" in msg:
             self.params.update(**msg["params"])
+        if "height" in msg:
+            self.height = float(np.clip(msg["height"], 0.5, 1.1))
         self.pending.append(msg)
 
     def reset(self, which=None, keep_place=True):
@@ -496,10 +557,12 @@ def serve(grid: int, port: int, params: GaitParams, once: bool = False, procs: i
                             return
                         if "grid" in msg and int(msg["grid"]) != lab.grid:
                             cmd = lab.cmd
+                            hgt = lab.height if hasattr(lab, "height") else lab.walkers[0].height_cmd
                             if hasattr(lab, "close"):
                                 lab.close()
                             lab = make_lab(int(msg["grid"]), params, procs)
                             lab.cmd = cmd
+                            lab.handle({"height": hgt})
                             conn.setblocking(True)
                             conn.sendall((json.dumps(lab.setup_msg(), separators=(",", ":")) + "\n").encode())
                             conn.setblocking(False)
@@ -542,19 +605,23 @@ def main():
                     help="--serve: worker processes the walkers are split over")
     ap.add_argument("--once", action="store_true", help="--serve: exit when the viewer disconnects")
     ap.add_argument("--set", nargs="*", default=[], help="gait params, e.g. lift=0.06 place=0")
+    ap.add_argument("--height", default="1", help="hip height x standing: a comma list for --eval, else one value")
     args = ap.parse_args()
+    heights = [float(x) for x in args.height.split(",")]
     params = {}
     for kv in args.set:
         k, v = kv.split("=")
         params[k] = float(v)
     if args.record:
-        record(args.cell, args.grid, params, tuple(float(x) for x in args.cmd.split(",")), args.seconds, args.record)
+        record(args.cell, args.grid, params, tuple(float(x) for x in args.cmd.split(",")), args.seconds, args.record,
+               heights[0])
     elif args.serve:
         p = GaitParams.load()
         p.update(**params)
         serve(args.grid, args.port, p, args.once, args.procs)
     else:
-        evaluate(args.grid, params, args.seconds, args.workers, [s for s in args.only.split(",") if s] or None)
+        evaluate(args.grid, params, args.seconds, args.workers, [s for s in args.only.split(",") if s] or None,
+                 heights)
 
 
 if __name__ == "__main__":

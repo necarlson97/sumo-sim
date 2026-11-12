@@ -19,9 +19,11 @@ extends Node3D
 ## If nothing is listening on the port, the scene starts the server itself
 ## (the repo's .venv python) and stops it on exit.
 ##
-## Still: `-- --shot=/abs/out.png [--at=S] [--cmd=F,L[,T]] [--grid=N]` walks with
-## command F,L,T (T = turn, + left) from t = 1 s and saves the frame at sim time S
-## (default 5).
+## Still: `-- --shot=/abs/out.png [--at=S] [--cmd=F,L[,T]] [--grid=N] [--height=H]`
+## walks with command F,L,T (T = turn, + left) from t = 1 s and saves the frame at
+## sim time S (default 5). --height (or the panel's hip height) holds the hips at
+## H x standing height (sumo/posture.py), crouched below 1; --params=k=v,... sets
+## gait parameters (e.g. helpers_idle=1, which a crouch needs standing still).
 
 const Style = preload("res://style.gd")
 
@@ -71,6 +73,8 @@ var controls := {}             # param name -> Range / CheckBox
 var _quiet := false            # suppress sends while filling the panel from the server
 
 var shot := {}
+var start_height := -1.0       # --height=: sent once the server's set up
+var start_params := {}         # --params=k=v,...: gait parameters, likewise
 
 
 func _ready() -> void:
@@ -84,6 +88,13 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
 			shot["at"] = float(arg.substr(5))
+		elif arg.begins_with("--height="):
+			start_height = float(arg.substr(9))
+		elif arg.begins_with("--params="):
+			for kv in arg.substr(9).split(","):
+				var p := kv.split("=")
+				if p.size() == 2:
+					start_params[p[0]] = float(p[1])
 		elif arg.begins_with("--cmd="):
 			var fl := arg.substr(6).split(",")
 			shot["cmd"] = Vector3(float(fl[0]), float(fl[1]), float(fl[2]) if fl.size() > 2 else 0.0)
@@ -233,6 +244,24 @@ func _build_walkers(data: Dictionary) -> void:
 		walkers.append({"root": root, "bodies": bodies, "name": name, "info": info, "head": head,
 			"pelvis": pelvis, "skin": skin})
 	_fill_panel(data)
+	if not start_params.is_empty():
+		_send({"params": start_params})
+		_quiet = true
+		for k in start_params:
+			if controls.has(k):
+				if controls[k] is CheckBox:
+					controls[k].button_pressed = start_params[k] != 0.0
+				else:
+					controls[k].value = start_params[k]
+		_quiet = false
+		start_params = {}
+	if start_height > 0.0:
+		_send({"height": start_height})
+		if controls.has("height"):
+			_quiet = true
+			controls["height"].value = start_height
+			_quiet = false
+		start_height = -1.0
 	status_text = ""
 
 
@@ -420,13 +449,17 @@ func _update_hud() -> void:
 	var falls := 0
 	var ratio := 0.0
 	var nr := 0
+	var h_asked := 1.0
+	var h_held := 0.0
 	if frame.has("walkers"):
 		for f in frame["walkers"]:
 			var m: Dictionary = f["m"]
 			falls += int(m["falls"])
+			h_asked = float(m.get("height_cmd", 1.0))
 			if m["fallen"]:
 				continue
 			up += 1
+			h_held += float(m.get("height", 1.0))
 			var vc: Array = m["v_cmd"]
 			var a := Vector2(vc[0], vc[1])
 			if a.length() > 1e-3:
@@ -438,6 +471,8 @@ func _update_hud() -> void:
 	if nr > 0:
 		lines += "  ·  mean speed %d%% of asked" % roundi(100.0 * ratio / nr)
 	lines += "\ncommand  fwd %+.2f  left %+.2f  turn %+.2f%s" % [cmd.x, cmd.y, cmd.z, "  (cruise)" if cruise else ""]
+	if absf(h_asked - 1.0) > 1e-3 and up > 0:
+		lines += "\nhips  asked %.2f  held %.2f  × standing" % [h_asked, h_held / up]
 	if status_text != "":
 		lines += "\n" + status_text
 	hud.text = lines
@@ -627,6 +662,8 @@ const HELPERS := [
 		"Swing feet are aimed through the hips' actual tilt, so they land where sent."],
 	["upright", "upright chest", "upright_kp", "stiffness", 0.0, 2.0, 0.05,
 		"The head target leans against the chest's tilt, keeping the trunk over the hips."],
+	["helpers_idle", "helpers while standing", "", "", 0, 0, 0,
+		"Keep the helpers on at a zero command too (off: they fade out as the walk stops). A crouch needs the weight support even standing still."],
 ]
 
 
@@ -643,6 +680,12 @@ func _fill_panel(data: Dictionary) -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 2)
 	scroll.add_child(v)
+	v.add_child(Style.label("POSTURE", 12, Style.INK_SOFT, 800))
+	_slider(v, "height", "hip height", 0.5, 1.1, 0.01, float(data.get("height", 1.0)),
+		"Hips held at this × standing height (sumo/posture.py: feet ahead, trunk leaning, gaze down). Below ~0.9 turn on 'helpers while standing'.")
+	var gap0 := Control.new()
+	gap0.custom_minimum_size = Vector2(0, 8)
+	v.add_child(gap0)
 	v.add_child(Style.label("STEP CYCLE", 12, Style.INK_SOFT, 800))
 	for row in CYCLE:
 		_slider(v, row[0], row[1], row[2], row[3], row[4], float(params.get(row[0], 0.0)), row[5])
@@ -712,7 +755,9 @@ func _fmt(x: float) -> String:
 func _param(key: String, value) -> void:
 	if _quiet:
 		return
-	if key.begins_with("effort_"):
+	if key == "height":
+		_send({"height": value})
+	elif key.begins_with("effort_"):
 		_send({"effort": {key.substr(7): value}})
 	else:
 		_send({"params": {key: value}})

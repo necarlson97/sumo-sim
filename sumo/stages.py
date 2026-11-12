@@ -834,21 +834,31 @@ class Locomotion(Stage):
 
 class WalkForward(Locomotion):
     """Walk forward. No pull: walking starts (Locomotion.walk_start) and the walk
-    command's imitation warm start (scripts/warm_start_walk.py) show it how."""
+    command's imitation warm start (scripts/warm_start_walk.py) show it how.
+
+    A few still and backward episodes are mixed in. Trained on forward alone, the
+    policy learned to ask the step generator for a forward walk whatever the
+    command said (the warm start's command-to-walk mapping wore off), and
+    walk_backward had to unlearn it. The ladder judges the forward walk alone."""
     name = "walk_forward"
+    mode_mix = {"forward": 0.75, "still": 0.15, "backward": 0.1}
 
 
 class WalkBackward(Locomotion):
     """Walk backward -- mixed, per episode, with walking forward (at
     walk_forward's speeds) and standing still on a zero command, so the
     shared stepping skill isn't bent toward one direction and the forward
-    walk isn't forgotten. The ladder judges the backward walk alone."""
+    walk isn't forgotten. The ladder judges the backward walk alone.
+
+    Up to 0.55 m/s: a wrestler gives ground quickly, and the step generator's own
+    backward walk (GaitParams *_back) reaches ~0.6 m/s on a median body. No pull,
+    as for walk_forward: a pull backward paid for leaning back on a forward walk
+    instead of using the backward one."""
     name = "walk_backward"
     direction = (-1.0, 0.0)
-    speed = (0.1, 0.35)
+    speed = (0.15, 0.55)
     mode = "backward"
     mode_mix = {"backward": 0.5, "forward": 0.35, "still": 0.15}
-    aid_modes = ("backward",)        # pulled backward while it learns to step back
     contact_weight = 0.45            # gait clock terms up from 0.3 / 0.2: they pay for stepping
     swing_weight = 0.4               # in rhythm and swinging the foot the commanded way
 
@@ -857,7 +867,7 @@ class Strafe(Locomotion):
     """Side-step left or right -- mixed, per episode, with walking forward,
     walking backward and standing still (each at its own stage's speeds), as
     walk_backward does, so neither earlier walk is forgotten. Strafe episodes
-    get walk_backward's training pull. The ladder judges
+    get a training pull (as walk_backward once did). The ladder judges
     strafing alone."""
     name = "strafe"
     direction = (0.0, 1.0)

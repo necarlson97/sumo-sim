@@ -18,6 +18,23 @@
   "torso_kp": 0.9219,
   "torso_kd": 0.1119,
   "upright_kp": 0.502,
-  "feet_effort": 1.0
+  "feet_effort": 1.0,
+  "v_back": 0.7,
+  "period_back": 0.7195,
+  "swing_back": 0.4815,
+  "lift_back": 0.0958,
+  "crouch_back": 0.0409,
+  "sway_back": 0.0972,
+  "place_gain_back": 0.0992,
+  "stance_kv_back": 0.2076,
+  "lean_back": -0.1701
+ },
+ "back": {
+  "score": 2.7299,
+  "summary": "fell 0/36, track 0.69",
+  "fixed": {
+   "v_back": 0.7
+  },
+  "how": "tune_gait.py --space back --fixed '{\"v_back\": 0.7}' --gens 40"
  }
 }

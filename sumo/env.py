@@ -9,12 +9,15 @@ processes stay small. Frozen opponent policies are loaded lazily.
 """
 from __future__ import annotations
 
+from dataclasses import fields
+
 import gymnasium as gym
 import mujoco
 import numpy as np
 
+from . import roster
 from .body import EFFECTORS, scene_xml
-from .athlete import Athlete
+from .athlete import Athlete, Modifiers
 from .config import SimConfig
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
@@ -31,20 +34,29 @@ SELF_DIM = SELF_DIM_PRE_GAIT + GAIT_OBS
 OPP_DIM = 37
 BOX_DIM = 17
 ACTION_LIMIT = 4.0
-OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
+# Who is wrestling (added for body randomization, at the very end so every older
+# layout is a prefix-with-gaps of today's): own height and weight z, the log of
+# each of own Modifiers (as the tags declare them), the opponent's height and
+# weight z (0 without one). All zero for the untagged median wrestler alone.
+MOD_FIELDS = [f.name for f in fields(Modifiers)]
+BODY_OBS = 2 + len(MOD_FIELDS) + 2
+PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
+OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
 # The gait clock (last two command entries) was added after the first ladder
-# rungs were trained. Policies saved before it see OBS_DIM - 2 inputs: the
+# rungs were trained. Policies saved before it see two fewer inputs: the
 # clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
 CLOCK_OBS = [SELF_DIM + OPP_DIM + BOX_DIM + 16, SELF_DIM + OPP_DIM + BOX_DIM + 17]
-PRE_GAIT_OBS_DIM = OBS_DIM - GAIT_OBS
+PRE_GAIT_OBS_DIM = PRE_BODY_OBS_DIM - GAIT_OBS
 PRE_CLOCK_OBS_DIM = PRE_GAIT_OBS_DIM - 2
 
 
 def obs_columns(n_old: int) -> np.ndarray:
     """For a policy with `n_old` inputs (an older observation layout), the
     columns of today's observation it saw, in its own order."""
-    cols = np.arange(OBS_DIM)
     if n_old == OBS_DIM:
+        return np.arange(OBS_DIM)
+    cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
+    if n_old == PRE_BODY_OBS_DIM:
         return cols
     gait = np.arange(SELF_DIM_PRE_GAIT, SELF_DIM)
     keep = np.setdiff1d(cols, gait)
@@ -61,15 +73,20 @@ class SumoEnv(gym.Env):
     def __init__(self, stage: str = "stand", sim_cfg: SimConfig | None = None,
                  stage_kwargs: dict | None = None, record: bool = False,
                  render_mode: str | None = None, athletes: list[Athlete | None] | None = None,
-                 opponent_athletes: list[Athlete] | None = None):
+                 opponent_athletes: list[Athlete] | None = None, body_dr: float = 0.0):
         """`athletes[i]` sets wrestler i's body and trait modifiers (None = the
         default body). With `opponent_athletes`, wrestler B is redrawn from that
-        list every episode."""
+        list every episode. With `body_dr` > 0 (body randomization, see
+        roster.random_athlete) every wrestler not drawn from `opponent_athletes`
+        is a new made-up one each episode, spread over that share of the league."""
         from .stages import make_stage
         self.cfg = sim_cfg or SimConfig()
         self.stage = make_stage(stage, **(stage_kwargs or {}))
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
+        self.body_dr = float(body_dr)
+        self._tags = roster.load_tags() if self.body_dr > 0 else None
+        self._shown: dict[int, Modifiers] = {}    # wrestler -> modifiers its body block shows, if not its own
         self._renderer = None
         self._build()
         self.dt = self.cfg.timestep * self.cfg.frame_skip
@@ -93,9 +110,26 @@ class SumoEnv(gym.Env):
         return [(self.athletes[i] if i < len(self.athletes) and self.athletes[i] is not None
                  else Athlete(body=self.cfg.body)) for i in range(n)]
 
-    def set_athletes(self, athletes: list[Athlete | None]):
-        """Change who is wrestling; the model is rebuilt on the next reset()."""
+    def set_athletes(self, athletes: list[Athlete | None], shown: dict[int, Modifiers] | None = None):
+        """Change who is wrestling; the model is rebuilt on the next reset().
+        `shown[i]`: the modifiers wrestler i's observation reports, when they
+        differ from the real ones (hidden nuisance errors)."""
         self.athletes = list(athletes)
+        self._shown = dict(shown or {})
+
+    def set_body_dr(self, level: float):
+        """Body randomization level for the following episodes (0 = off)."""
+        self.body_dr = float(level)
+        if self.body_dr > 0 and self._tags is None:
+            self._tags = roster.load_tags()
+
+    def _body_block(self, i: int) -> np.ndarray:
+        a = self._built_for[i]
+        mods = self._shown.get(i, a.mods)
+        opp = np.zeros(2)
+        if len(self._built_for) > 1:
+            opp = np.array(roster.body_z(self._built_for[1 - i]))
+        return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp])
 
     def _build(self):
         """(Re)compile the MuJoCo model for the current athletes."""
@@ -154,12 +188,22 @@ class SumoEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = np.random.default_rng(seed)
-        if self.opponent_athletes and self.stage.scene.n_wrestlers > 1:
+        n = self.stage.scene.n_wrestlers
+        if self.body_dr > 0:
+            a = self._resolve_athletes()
+            for i in range(n):
+                if i == 1 and self.opponent_athletes:
+                    continue
+                a[i], self._shown[i] = roster.random_athlete(self.rng, self.body_dr, self._tags)
+            self.athletes = a
+        if self.opponent_athletes and n > 1:
             a = self._resolve_athletes()
             a[1] = self.opponent_athletes[self.rng.integers(len(self.opponent_athletes))]
             self.athletes = a
+            self._shown.pop(1, None)
         if self._resolve_athletes() != self._built_for:
             self._build()
+        self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
@@ -538,7 +582,7 @@ class SumoEnv(gym.Env):
 
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
-        obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left]).astype(np.float32)
+        obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i]]).astype(np.float32)
         return obs
 
     def _site_vel(self, site: int) -> np.ndarray:
