@@ -57,6 +57,7 @@ var replay := {}           # the loaded replay (recoloured), for optional add-on
 var frames: Array = []
 var dt := 0.02
 var bodies: Array[Node3D] = []
+var pelvises: Array = []     # the bodies follow keeps in view (by replay body name)
 var faces: Array = []
 var breaths: Array = []
 var play_time := 0.0
@@ -84,6 +85,7 @@ var hud_title: Label
 var progress: ProgressBar
 var ui: CanvasLayer
 var cards: Array = []
+var show_cards := true
 var icons: Node3D
 var show_icons := true
 var train_panel: Control
@@ -242,8 +244,11 @@ func _load(path: String) -> bool:
 		hud.text = "Could not parse " + path
 		return false
 	var data: Dictionary = json.data
+	# detach before freeing: a new body added while the old one of the same name
+	# is still in the tree gets renamed (@Node3D@123), which lost follow its pelvises
 	for c in get_children():
 		if c is Node3D and c.has_meta("replay"):
+			remove_child(c)
 			c.queue_free()
 	for c in cards:
 		c.queue_free()
@@ -252,6 +257,7 @@ func _load(path: String) -> bool:
 		train_panel.queue_free()
 		train_panel = null
 	bodies.clear()
+	pelvises.clear()
 	faces.clear()
 	breaths.clear()
 	frames = data["frames"]
@@ -266,6 +272,8 @@ func _load(path: String) -> bool:
 		n.set_meta("replay", true)
 		add_child(n)
 		bodies.append(n)
+		if str(name).ends_with("pelvis"):
+			pelvises.append(n)
 	var breath_pivots := {}   # wrestler prefix -> [pivot, depth] for the parts that breathe
 	var info := {}
 	for f in data.get("faces", []):
@@ -340,6 +348,7 @@ func _build_cards(data: Dictionary) -> void:
 		card.offset_left = margin if on_left else -StatCard.W - margin
 		card.offset_right = card.offset_left + StatCard.W
 		card.offset_top = 132.0
+		card.visible = show_cards
 		cards.append(card)
 
 
@@ -484,15 +493,12 @@ func _process(delta: float) -> void:
 		c.update(minf(play_time, total))
 	if train_panel and train_panel.visible:
 		train_panel.update(minf(play_time, total))
-	if follow and bodies.size() > 0:
+	if follow and pelvises.size() > 0:
 		# midway between the wrestlers' pelvises
 		var tgt := Vector3.ZERO
-		var n := 0
-		for b in bodies:
-			if b.name.ends_with("pelvis"):
-				tgt += b.position
-				n += 1
-		tgt /= maxi(n, 1)
+		for b in pelvises:
+			tgt += b.position
+		tgt /= pelvises.size()
 		# aim lower with the training panel up, so the wrestlers sit above its charts
 		var aim_y := 0.45 if (train_panel and train_panel.visible) else 0.9
 		cam_target = cam_target.lerp(Vector3(tgt.x, aim_y, tgt.z), 0.1)
@@ -573,8 +579,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F:
 				follow = not follow
 			KEY_C:
+				show_cards = not show_cards
 				for c in cards:
-					c.visible = not c.visible
+					c.visible = show_cards
 			KEY_T:
 				show_train = not show_train
 				if train_panel:

@@ -33,11 +33,20 @@ extends Node3D
 ##                 higher and feet closer, gunbai tip forward and face down;
 ##                 walked through 1->2->1 once per STRIDE travelled, so faster
 ##                 movement cycles faster
+##   start low,    the start / move poses crouched (_lowered): hips well
+##   move 1 / 2 low  down, knees forward, feet wider, leaning forward. The
+##                 gyoji crouches toward them while any wrestler's pelvis is
+##                 low (CROUCH_AT of their standing height), and in staff mode
+##                 to reach a low staff
 ##   point L / R   at the end of a bout, arm out to the side the winner started
 ##                 from; gunbai tip that way, face down. Points are upper-body
 ##                 only, so legs still on the move keep walking
 ##   point down    with one wrestler (training) or no winner: arm out toward
 ##                 the ring centre, gunbai tip toward it and down
+##   (looking)     the head alone turns (within LOOK_YAW / DOWN / UP of the
+##                 torso) toward a look target: some wrestler's head, chest or
+##                 pelvis, picked at random every LOOK_HOLD, or when it leaves
+##                 that range; straight ahead when none is in it
 ##   flail 1 / 2   knocked over: looped at FLAIL_PERIOD, weaker and weaker
 ##                 until they lie limp after FLAIL_FADE
 ##
@@ -54,6 +63,24 @@ extends Node3D
 ## and sweat flies off their head, slowing to nothing as they tire.
 ## Wrestlers' parts (from the replay's geoms, moved by its frames) push the
 ## gyoji's parts and gunbai.
+##
+## Staff mode: on a replay with outside pushes (stand_perturbed,
+## walk_perturbed), the gyoji is their source. They carry a quarterstaff (in
+## the push arrow's colour, event_icons.PUSH_COLOR) upright in the right hand
+## instead of the gunbai, and orbit a smoothed ground point under the pushed
+## wrestler's pelvis rather than the ring centre (at STAFF_ORBIT, kept inside
+## the bales). The pushes are known ahead in the replay, so once the last one
+## is over they head (round the orbit, changing its radius as needed) for where
+## the next one's staff will be: along the push, its tip at the arrow's tip.
+## They level the staff READY_LEAD before it, jab it home as the push starts,
+## hold it there while it lasts (both hands on it, arms reaching by IK, the
+## body crouching for a low staff), then pull back and return to carrying.
+## While the staff is home the push's arrow is hidden. The arrow shows instead
+## whenever the staff can't do it: the held end would be below STAFF_LOW or
+## above STAFF_HIGH, the spot is outside the bales, the gyoji hasn't got there
+## yet, they are knocked over (dropping the staff as a free body, like the
+## gunbai), or they are hidden (G). The walk cycle runs off how fast the
+## gyoji's root actually moves, so it walks whenever the orbit point moves.
 ##
 ## The simulation runs on the replay clock at a fixed step, so pause, speed,
 ## stepping and --shot all work; going back in time re-simulates from the start.
@@ -93,6 +120,22 @@ const SHOUT := 0.8                     # s of o_shout once it is over, then the 
 const KNOCK_SPEED := 0.5               # m/s a wrestler's part must be moving into the gyoji
 const KNOCK_PUSH := 0.3                # s of steady pushing also knocks them over
 const TURN_RATE := 5.0                 # 1/s, facing
+# looking (see the header)
+const LOOK_PARTS := ["head", "chest", "pelvis"]
+const LOOK_HOLD := Vector2(1.0, 4.0)   # s on one target before swapping
+const LOOK_YAW := 70.0                 # degrees the head turns left / right of the torso at most ...
+const LOOK_DOWN := 45.0                # ... down ...
+const LOOK_UP := 30.0                  # ... and up
+const LOOK_RETRY := 0.25               # s between looks round for a target while looking ahead
+const LOOK_RATE := 7.0                 # 1/s the head turns toward its target ...
+const LOOK_SPEED := 6.0                # ... at most this fast (rad/s)
+# the low poses (start_low, move1_low, move2_low)
+const LOW_DROP := 0.3                  # m the hips (and upper body) go down
+const LOW_KNEE := 0.12                 # m the knees go forward
+const LOW_FEET := 0.05                 # m each foot goes outward
+const LOW_LEAN := 14.0                 # degrees the upper body tips forward
+const CROUCH_AT := Vector2(0.9, 0.65)  # a wrestler's pelvis at this share of standing: no .. full crouch
+const CROUCH_TIME := 0.4               # s to go fully down or up
 # drives: stiffness (1/s^2), damping (1/s), max acceleration (m/s^2)
 const STAND := Vector3(140.0, 14.0, 0.0)
 const STAND_CAP := {"torso": 22.0, "limb": 30.0, "hand": 45.0}
@@ -103,6 +146,38 @@ const GUNBAI_SIZE := 0.6               # m, the art's quad
 const GUNBAI_GRIP := 0.31              # share of the quad from its centre down to the grip
 const GUNBAI_LEN := 0.5                # m grip to tip, as a free body
 const GUNBAI_TINT := Color("ffe08a")   # Style.BUTTER
+# staff mode (see the header)
+const STAFF_LEN := 2.1                 # m
+const STAFF_R := 0.022                 # m
+const STAFF_GRIP_END := 0.12           # m from the butt to the rear (right) hand
+const STAFF_HAND_GAP := 0.38           # m between the hands
+const STAFF_CARRY_GRIP := 0.82         # m from the butt to the right hand, carried upright
+const STAFF_CARRY_AXIS := Vector3(-0.12, 1.0, 0.18)  # carried staff, torso frame
+const STAFF_SIDE := 0.15               # m: the rear hand is this far to the right of the root ...
+const STAFF_FWD := 0.15                # ... and this far in front of it
+const STAFF_LOW := 0.3                 # m: a grip lower than this can't be held ...
+const STAFF_HIGH := 1.85               # ... nor higher than this (head + arm)
+const STAFF_CROUCH := Vector2(1.05, 0.45)  # m: rear grip heights from no crouch .. full crouch
+const STAFF_ORBIT := 1.8               # m from the orbit point, when not pushing
+const STAFF_ORBIT_MIN := 1.0
+const STAFF_ORBIT_MAX := 3.0
+const STAFF_TRAVEL := 1.4              # m: radius taken while more than STAFF_TRAVEL_ARC away round the orbit
+const STAFF_TRAVEL_ARC := 1.0
+const STAFF_SPEED := 2.4               # m/s round the orbit at most ...
+const STAFF_ACCEL := 6.0               # m/s^2 (round and in / out)
+const RADIAL_SPEED := 1.2              # m/s in / out at most
+const CENTER_TAU := 1.5                # s, smoothing of the orbit point
+const SPOT_TAU := 0.8                  # s, smoothing of the spot to stand at for a push ...
+const SPOT_SLACK := 0.15               # m: ... which, holding the staff, has to wander this far before the gyoji steps after it (the arms take up the rest)
+const READY_LEAD := 1.0                # s before a push the staff is levelled at it ...
+const RETRACT := 0.3                   # m short of the body, until ...
+const THRUST := 0.1                    # s before the push, when it is jabbed home
+const RELEASE_AIM := 0.3               # s after a push ends the staff stays levelled (pulling back over 2 THRUST)
+const RELEASE := 0.65                  # s after a push ends before the next one is planned for
+const STAFF_BLEND := 0.2               # s between carrying and levelled
+const ENGAGE_IN := 0.3                 # m: the root this close to its spot levels the staff ...
+const ENGAGE_OUT := 0.6                # ... and this far off gives up
+const PIN := 0.5                       # share of the gap from a hand to its grip closed per constraint pass
 # the dohyo, from data/dohyo.json (as drawn by dohyo.gd, and as the physics
 # builds it); flat-floor replays have just the ground at height 0
 static var CLAY_TOP := DohyoShape.value("clay_top_half")
@@ -112,14 +187,14 @@ static var BALE := DohyoShape.value("bale_radius")
 
 enum { HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R,
 	KNEE_L, ANKLE_L, TOE_L, KNEE_R, ANKLE_R, TOE_R, N_BODY }
-enum { GB_GRIP = N_BODY, GB_TIP, GB_SIDE, N_ALL }
+enum { GB_GRIP = N_BODY, GB_TIP, GB_SIDE, ST_TIP, ST_BUTT, N_ALL }
 const TORSO := [HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD]
 const UPPER := [SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R]
 const MIRROR := [HIP_R, HIP_L, SH_R, SH_L, CHEST, HEAD, ELB_R, HAND_R, ELB_L, HAND_L,
 	KNEE_R, ANKLE_R, TOE_R, KNEE_L, ANKLE_L, TOE_L]
-const MASS := [7.0, 7.0, 6.0, 6.0, 6.0, 5.0, 2.0, 1.2, 2.0, 1.2, 4.0, 2.0, 1.0, 4.0, 2.0, 1.0, 0.15, 0.1, 0.1]
+const MASS := [7.0, 7.0, 6.0, 6.0, 6.0, 5.0, 2.0, 1.2, 2.0, 1.2, 4.0, 2.0, 1.0, 4.0, 2.0, 1.0, 0.15, 0.1, 0.1, 0.6, 0.6]
 const RADIUS := [0.09, 0.09, 0.08, 0.08, 0.08, 0.105, 0.045, 0.05, 0.045, 0.05,
-	0.06, 0.045, 0.035, 0.06, 0.045, 0.035, 0.015, 0.015, 0.015]
+	0.06, 0.045, 0.035, 0.06, 0.045, 0.035, 0.015, 0.015, 0.015, STAFF_R, STAFF_R]
 # limb bones: [a, b, radius, skin?]; also the gyoji's colliders
 const LIMBS := [[SH_L, ELB_L, 0.055], [ELB_L, HAND_L, 0.045], [SH_R, ELB_R, 0.055], [ELB_R, HAND_R, 0.045],
 	[HIP_L, KNEE_L, 0.075], [KNEE_L, ANKLE_L, 0.055], [HIP_R, KNEE_R, 0.075], [KNEE_R, ANKLE_R, 0.055]]
@@ -167,6 +242,12 @@ var _knock_t := 0.0
 var _sweat: Array = []                 # [spawn time, position, velocity], flung while flailing
 var _sweat_acc := 0.0
 var _sweat_rng := RandomNumberGenerator.new()
+var _look_bodies: Array = []           # replay body indices that can be looked at
+var _look_target := -1                 # one of them, or -1: straight ahead
+var _look_next := 0.0                  # sim time to pick again
+var _look_rng := RandomNumberGenerator.new()
+var _look := Vector2.ZERO              # head (yaw, pitch down) off the torso, radians
+var _look_prev := Vector2.ZERO
 var _sweat_mi: Array = []
 var _push_time := 0.0
 var _gunbai_free := false
@@ -177,6 +258,21 @@ var _point_t := 0.0
 var _wcache: Array = []                # per wrestler geom: [a, b, r, vel] at the current step
 var _wprev: Array = []
 var _wcache_t := -1.0
+var _root_p := Vector3.ZERO            # where the gyoji stands (the pose's root)
+# staff mode
+var _staff_mode := false
+var _pushes: Array = []                # {t0, t1, body, at, dir}, by t0
+var _center_w := 0                     # the wrestler whose pelvis is orbited
+var _center := Vector3.ZERO            # the smoothed orbit point
+var _rad := STAFF_ORBIT
+var _rad_v := 0.0
+var _staff_w := 0.0                    # 0 carried .. 1 levelled at the push
+var _staff_free := false
+var _aim := {}                         # the push being planned for (see _staff_aim)
+var _spot := Vector3.ZERO              # its spot, smoothed
+var _spot_t0 := NAN                    # the push _spot is for
+var _stand_h: Array = []               # per wrestler, their standing pelvis height
+var _crouch := 0.0                     # 0 .. 1, toward the low poses, for low wrestlers
 
 # drawing
 var _limb_mi: Array = []
@@ -187,6 +283,7 @@ var _face: Node3D
 var _torso_mi: Array = []              # hips, lower belly, belly, chest
 var _gunbai_mi: MeshInstance3D
 var _gunbai_mat: ShaderMaterial
+var _staff_mi: MeshInstance3D
 
 
 func _ready() -> void:
@@ -215,6 +312,25 @@ func _process(_delta: float) -> void:
 	_draw(clampf((t - (_sim_t - H)) / H, 0.0, 1.0))
 	_draw_sweat(t)
 	_face.update(t)
+	_hide_staffed_arrow(host)
+
+
+## While the staff is home on a push, hide that push's arrow but keep its
+## force label (event_icons.gd shows the whole arrow node each frame, the
+## viewer, our parent, updating its icons before we run; it never touches the
+## node's parts, so every other push's are shown again here).
+func _hide_staffed_arrow(host: Node) -> void:
+	if not _staff_mode:
+		return
+	var icons = host.get("icons")
+	if icons == null or not "pushes" in icons:
+		return
+	var staffed := not _knocked and _staff_w >= 0.5 and not _aim.is_empty() and is_visible_in_tree()
+	for p in icons.pushes:
+		var hide := staffed and absf(float(p["t0"]) - float(_aim["t0"])) < 1e-6
+		for c in (p["node"] as Node3D).get_children():
+			if c is MeshInstance3D:
+				(c as MeshInstance3D).visible = not hide
 
 
 ## The viewer adds these to its hint bar when a gyoji is present.
@@ -258,6 +374,7 @@ func _setup(data: Dictionary) -> void:
 	for i in names.size():
 		index[str(names[i])] = i
 	_wrestlers.clear()
+	_look_bodies.clear()
 	for n in names:
 		var name := str(n)
 		if not name.ends_with("_pelvis"):
@@ -265,12 +382,41 @@ func _setup(data: Dictionary) -> void:
 		var prefix := name.trim_suffix("pelvis")
 		var w := {"prefix": prefix, "pelvis": index[name], "geoms": []}
 		w["start"] = _body_xf(index[name], 0, 0, 0.0).origin
+		for part in LOOK_PARTS:
+			if index.has(prefix + part):
+				_look_bodies.append(index[prefix + part])
 		for g in data["geoms"]:
 			if str(g["name"]).begins_with(prefix):
 				w["geoms"].append(_geom_capsule(g))
 		_wrestlers.append(w)
 	if _wrestlers.is_empty():
 		return
+	# outside pushes (as event_icons.gd draws them): staff mode
+	# each wrestler's standing pelvis height: high in the run of the replay
+	_stand_h.clear()
+	for w in _wrestlers:
+		var hs: Array = []
+		for i in range(0, _frames.size(), 5):
+			hs.append(float(_frames[i]["p"][w["pelvis"]][1]))
+		hs.sort()
+		_stand_h.append(maxf(float(hs[int(0.9 * (hs.size() - 1))]), 0.3))
+	_pushes.clear()
+	var end := (_frames.size() - 1) * _dt
+	for p in data.get("pushes", []):
+		var f := Vector3(p["force"][0], p["force"][1], p["force"][2])
+		if f.length() < 1e-3:
+			continue
+		var t1 = p.get("t1")
+		_pushes.append({"t0": float(p["t0"]), "t1": float(t1) if t1 != null else end + 1.0,
+			"body": int(p["body"]), "at": Vector3(p["at"][0], p["at"][1], p["at"][2]), "dir": f.normalized()})
+	_pushes.sort_custom(func(a, b): return a["t0"] < b["t0"])
+	_staff_mode = not _pushes.is_empty()
+	_center_w = 0
+	if _staff_mode:
+		var body := str(names[_pushes[0]["body"]])
+		for k in _wrestlers.size():
+			if body.begins_with(_wrestlers[k]["prefix"]):
+				_center_w = k
 	_result_t = INF
 	_winner = ""
 	var result = data.get("result")
@@ -400,6 +546,15 @@ func _build_body(looks: Dictionary) -> void:
 	_gunbai_mi.material_override = _gunbai_mat
 	_gunbai_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_gunbai_mi)
+	_staff_mi = MeshInstance3D.new()
+	var staff := CylinderMesh.new()
+	staff.top_radius = STAFF_R
+	staff.bottom_radius = STAFF_R
+	staff.height = STAFF_LEN
+	staff.radial_segments = 12
+	_staff_mi.mesh = staff
+	_staff_mi.material_override = Style.toon(EventIcons.PUSH_COLOR)
+	add_child(_staff_mi)
 	_winner_tint = GUNBAI_TINT
 	if _winner != "" and looks.has(_winner):
 		_winner_tint = looks[_winner]["skin"]
@@ -498,6 +653,11 @@ func _build_poses() -> void:
 		f2[MIRROR[i]] = _mirror(f1[i])
 	_poses["flail1"] = {"p": f1, "tip": Vector3.UP, "normal": Vector3.BACK}
 	_poses["flail2"] = {"p": f2, "tip": Vector3.UP, "normal": Vector3.BACK}
+	# the low ones: each with the hips well down, knees forward, feet wider
+	# and the upper body leaning forward
+	for k in ["start", "move1", "move2"]:
+		var src: Dictionary = _poses[k]
+		_poses[k + "_low"] = {"p": _lowered(src["p"]), "tip": src["tip"], "normal": src["normal"]}
 
 
 ## Which of the gyoji's own parts collide: every pair except neighbours,
@@ -505,7 +665,7 @@ func _build_poses() -> void:
 ## parts hung on the torso (upper arms, thighs) against the torso, which is
 ## rigid anyway. The dropped gunbai collides with everything.
 func _build_self_pairs() -> void:
-	var parts: Array = LIMBS + TORSO_COLLIDERS + [[GB_GRIP, GB_TIP, 0.02]]
+	var parts: Array = LIMBS + TORSO_COLLIDERS + [[GB_GRIP, GB_TIP, 0.02], [ST_TIP, ST_BUTT, STAFF_R]]
 	_self_pairs.clear()
 	for m in parts.size():
 		for n in range(m + 1, parts.size()):
@@ -573,6 +733,17 @@ func _variant(s: PackedVector3Array, dy: float, knee_dz: float, set: Dictionary,
 			pole = Vector3.BACK
 		p[leg[1]] = hip + dir * along + pole.normalized() * sqrt(maxf(l1 * l1 - along * along, 0.0))
 		p[leg[3]] = p[leg[2]] + foot.normalized() * float(_rest[Vector2i(leg[2], leg[3])])
+	return p
+
+
+## A pose crouched: LOW_DROP down, knees LOW_KNEE forward, feet LOW_FEET
+## wider, then the upper body tipped LOW_LEAN forward about the hips.
+func _lowered(src: PackedVector3Array) -> PackedVector3Array:
+	var p := _variant(src, -LOW_DROP, LOW_KNEE, {}, LOW_FEET)
+	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
+	var tip := Basis(Vector3.RIGHT, deg_to_rad(LOW_LEAN))
+	for i in UPPER:
+		p[i] = hips + tip * (p[i] - hips)
 	return p
 
 
@@ -683,6 +854,11 @@ func _reset() -> void:
 	_sweat.clear()
 	_sweat_acc = 0.0
 	_sweat_rng.seed = 4321
+	_look_rng.seed = 2468
+	_look_target = -1
+	_look_next = 0.0
+	_look = Vector2.ZERO
+	_look_prev = Vector2.ZERO
 	_gunbai_free = false
 	_push_time = 0.0
 	_point = ""
@@ -703,9 +879,33 @@ func _reset() -> void:
 	else:
 		start = _back * _orbit_r
 	_orbit_a = atan2(start.z, start.x)
-	_facing = _face_dir(_orbit_pos(_orbit_a), fr)
+	_root_p = _orbit_pos(_orbit_a)
+	_facing = _face_dir(_root_p, fr)
+	_staff_w = 0.0
+	_staff_free = false
+	_aim = {}
+	_rad_v = 0.0
+	_spot_t0 = NAN
+	_crouch = 0.0          # starting already crouched with a low wrestler
+	for k in _wrestlers.size():
+		var h := _body_xf(_wrestlers[k]["pelvis"], fr[0], fr[1], fr[2]).origin.y
+		_crouch = maxf(_crouch, smoothstep(CROUCH_AT.x, CROUCH_AT.y, h / float(_stand_h[k])))
+	if _staff_mode:
+		# round the pushed wrestler: at the first push's spot, else at the
+		# back (away from the camera)
+		_center = _pelvis_at(_wrestlers[_center_w], fr)
+		_rad = STAFF_ORBIT
+		_orbit_a = atan2(_back.z, _back.x)
+		var first := _staff_aim(0.0, fr)
+		if first.get("ok", false):
+			var to: Vector3 = first["spot"] - _center
+			_orbit_a = atan2(to.z, to.x)
+			_rad = clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX)
+		_root_p = _inside(_center + _orbit_u(_orbit_a) * _rad)
+		var d := _center - _root_p
+		_facing = d.normalized() if d.length() > 0.05 else -_back
 	var root := _root_xf()
-	var p: PackedVector3Array = _poses["start"]["p"]
+	var p: PackedVector3Array = _mix(_poses["start"], _poses["start_low"], _crouch)["p"]
 	_x.resize(N_ALL)
 	_v.resize(N_ALL)
 	_inv.resize(N_ALL)
@@ -717,17 +917,31 @@ func _reset() -> void:
 		_x[i] = root * p[i]
 		_target_prev[i] = _x[i]
 	_place_gunbai(_poses["start"])
+	_place_staff()
 	_prev = _x.duplicate()
 	_wcache_t = -1.0
 
 
+func _orbit_u(a: float) -> Vector3:
+	return Vector3(cos(a), 0, sin(a))
+
+
 func _orbit_pos(a: float) -> Vector3:
-	return Vector3(cos(a), 0, sin(a)) * _orbit_r
+	return _orbit_u(a) * _orbit_r
+
+
+## A ground point pulled in to the ring's orbit circle if beyond it (any point
+## on a flat floor).
+func _inside(p: Vector3) -> Vector3:
+	p.y = 0.0
+	if not _flat and p.length() > _orbit_r:
+		p = p.normalized() * _orbit_r
+	return p
 
 
 func _root_xf() -> Transform3D:
 	var left := Vector3.UP.cross(_facing).normalized()
-	return Transform3D(Basis(left, Vector3.UP, _facing), _orbit_pos(_orbit_a))
+	return Transform3D(Basis(left, Vector3.UP, _facing), _root_p)
 
 
 ## Facing: the ring centre, pulled a little toward the wrestlers.
@@ -831,20 +1045,40 @@ func _step() -> void:
 	# where to be, and the pose
 	var pose: Dictionary
 	if not _knocked:
-		var route := _route(_orbit_goal(hips), hips)
-		var want := route.x * minf(ORBIT_SPEED, sqrt(2.0 * ORBIT_ACCEL * route.y * _orbit_r)) / _orbit_r
-		if route.y * _orbit_r < 0.03:
-			want = 0.0
-		_orbit_v = move_toward(_orbit_v, want, ORBIT_ACCEL / _orbit_r * H)
-		_dir = int(signf(_orbit_v)) if absf(_orbit_v) > 0.02 else 0
-		_orbit_a += _orbit_v * H
-		var face := _face_dir(_orbit_pos(_orbit_a), fr)
+		var was := _root_p
+		var face: Vector3
+		if _staff_mode:
+			face = _staff_orbit(t, fr)
+		else:
+			var route := _route(_orbit_goal(hips), hips)
+			var want := route.x * minf(ORBIT_SPEED, sqrt(2.0 * ORBIT_ACCEL * route.y * _orbit_r)) / _orbit_r
+			if route.y * _orbit_r < 0.03:
+				want = 0.0
+			_orbit_v = move_toward(_orbit_v, want, ORBIT_ACCEL / _orbit_r * H)
+			_dir = int(signf(_orbit_v)) if absf(_orbit_v) > 0.02 else 0
+			_orbit_a += _orbit_v * H
+			_root_p = _orbit_pos(_orbit_a)
+			face = _face_dir(_root_p, fr)
 		_facing = _facing.slerp(face, minf(1.0, TURN_RATE * H)).normalized()
-		var speed := absf(_orbit_v) * _orbit_r
+		# walk at the speed the root actually moves (the orbit point's too)
+		var speed := was.distance_to(_root_p) / H
 		_phase = fmod(_phase + TAU * speed / STRIDE * H, TAU)
-		var moving := _mix(_poses["move1"], _poses["move2"], 0.5 - 0.5 * cos(_phase))
-		pose = _mix(_poses["start"], moving, smoothstep(MOVE_SPEED.x, MOVE_SPEED.y, speed))
-		if t >= _result_t + POINT_DELAY:
+		var mw := smoothstep(MOVE_SPEED.x, MOVE_SPEED.y, speed)
+		var stride := 0.5 - 0.5 * cos(_phase)
+		pose = _mix(_poses["start"], _mix(_poses["move1"], _poses["move2"], stride), mw)
+		# crouched along with a low wrestler, or to reach a low staff
+		var low_w := 0.0
+		for k in _wrestlers.size():
+			var h := _body_xf(_wrestlers[k]["pelvis"], fr[0], fr[1], fr[2]).origin.y
+			low_w = maxf(low_w, smoothstep(CROUCH_AT.x, CROUCH_AT.y, h / float(_stand_h[k])))
+		_crouch = move_toward(_crouch, low_w, H / CROUCH_TIME)
+		var crouch := maxf(_crouch, _staff_crouch())
+		if crouch > 0.0:
+			var low := _mix(_poses["start_low"], _mix(_poses["move1_low"], _poses["move2_low"], stride), mw)
+			pose = _mix(pose, low, crouch)
+		if _staff_mode:
+			pose = _staff_pose(pose)
+		elif t >= _result_t + POINT_DELAY:
 			if _point == "":
 				_point = _point_side()
 				_point_t = t
@@ -899,10 +1133,17 @@ func _step() -> void:
 
 	# integrate
 	_prev = _x.duplicate()
-	var n_sim := N_ALL if _gunbai_free else N_BODY
-	for i in n_sim:
+	var sim: Array = range(N_BODY)
+	if _gunbai_free:
+		sim += [GB_GRIP, GB_TIP, GB_SIDE]
+	if _staff_free:
+		sim += [ST_TIP, ST_BUTT]
+	for i in sim:
 		_v[i] = (_v[i] + acc[i] * H) * 0.999
 		_x[i] += _v[i] * H
+	var pin := 0.0
+	if not _knocked and not _aim.is_empty():
+		pin = PIN * smoothstep(0.0, 1.0, _staff_w)
 
 	# constraints and contacts
 	var near := false
@@ -913,8 +1154,14 @@ func _step() -> void:
 		_cache_wrestlers(fr, t)
 	var friction := FRICTION_DOWN if _knocked else FRICTION_STAND
 	for it in ITERATIONS:
+		# hands on the levelled staff: held there, the arms (and body) follow
+		if pin > 0.0:
+			_x[HAND_R] += ((_aim["rear"] as Vector3) - _x[HAND_R]) * pin
+			_x[HAND_L] += ((_aim["front"] as Vector3) - _x[HAND_L]) * pin
 		for l in _links:
 			_solve_link(l[0], l[1], l[2])
+		if _staff_free:
+			_solve_link(ST_TIP, ST_BUTT, STAFF_LEN)
 		if _gunbai_free:
 			_solve_link(GB_GRIP, GB_TIP, GUNBAI_LEN)
 			_solve_link(GB_GRIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.6, 0.15).length())
@@ -923,16 +1170,21 @@ func _step() -> void:
 			_collide_wrestlers(it == 0)
 		if _knocked and it % 2 == 1:
 			_collide_self()
-		for i in n_sim:
+		for i in sim:
 			_collide_ground(i, friction if i < N_BODY else 0.6)
-	for i in n_sim:
+	for i in sim:
 		_v[i] = (_x[i] - _prev[i]) / H
 	if not _gunbai_free:
 		_place_gunbai(pose)
-		for i in range(GB_GRIP, N_ALL):
+		for i in [GB_GRIP, GB_TIP, GB_SIDE]:
+			_v[i] = (_x[i] - _prev[i]) / H
+	if not _staff_free:
+		_place_staff()
+		for i in [ST_TIP, ST_BUTT]:
 			_v[i] = (_x[i] - _prev[i]) / H
 	if _knocked:
 		_fling_sweat(t)
+	_update_look(t, fr)
 	_sim_t = t
 
 
@@ -981,7 +1233,7 @@ func _collide_self() -> void:
 	for pair in _self_pairs:
 		var a: Array = pair[0]
 		var b: Array = pair[1]
-		if not _gunbai_free and (a[0] >= N_BODY or b[0] >= N_BODY):
+		if not (_is_free(a[0]) and _is_free(b[0])):
 			continue
 		var i: int = a[0]
 		var j: int = a[1]
@@ -1013,6 +1265,13 @@ func _collide_self() -> void:
 			_x[l] -= n * (lam * wl)
 
 
+## Whether point i is simulated: the body always, the gunbai / staff once dropped.
+func _is_free(i: int) -> bool:
+	if i < N_BODY:
+		return true
+	return _staff_free if i >= ST_TIP else _gunbai_free
+
+
 ## Where along segment i -> j a point lies, 0 .. 1 (0 for a sphere).
 func _along(i: int, j: int, p: Vector3) -> float:
 	var seg := _x[j] - _x[i]
@@ -1025,6 +1284,8 @@ func _collide_wrestlers(first: bool) -> void:
 	var colliders: Array = LIMBS + TORSO_COLLIDERS
 	if _gunbai_free:
 		colliders = colliders + [[GB_GRIP, GB_TIP, 0.02]]
+	if _staff_free:
+		colliders = colliders + [[ST_TIP, ST_BUTT, STAFF_R]]
 	var pushed := false
 	for c in colliders:
 		var i: int = c[0]
@@ -1064,7 +1325,11 @@ func _knock() -> void:
 		return
 	_knocked = true
 	_knock_t = _sim_t
-	_gunbai_free = true
+	if _staff_mode:
+		_staff_free = true      # the staff drops (and its arrow comes back)
+		_staff_w = 0.0
+	else:
+		_gunbai_free = true
 
 
 ## The held gunbai follows the hand, turned with the torso from the pose's
@@ -1080,6 +1345,213 @@ func _place_gunbai(pose: Dictionary) -> void:
 	_x[GB_GRIP] = grip
 	_x[GB_TIP] = grip + tip * GUNBAI_LEN
 	_x[GB_SIDE] = grip + tip * GUNBAI_LEN * 0.6 + side * 0.15
+
+
+# ------------------------------------------------------------------ looking
+
+## Where body k is from the gyoji's head, as (yaw, pitch down) off the torso.
+func _look_angles(k: int, fr: Array) -> Vector2:
+	var frame := _torso_frame(_x)
+	var d := frame.basis.inverse() * (_body_xf(k, fr[0], fr[1], fr[2]).origin - _x[HEAD])
+	return Vector2(atan2(d.x, d.z), atan2(-d.y, Vector2(d.x, d.z).length()))
+
+
+func _lookable(a: Vector2) -> bool:
+	return absf(a.x) <= deg_to_rad(LOOK_YAW) and a.y <= deg_to_rad(LOOK_DOWN) and a.y >= -deg_to_rad(LOOK_UP)
+
+
+## The head's look: a wrestler's head, chest or pelvis, swapped every
+## LOOK_HOLD (to another if there is one) or as soon as it gets past the
+## head's turn (LOOK_YAW / DOWN / UP); straight ahead with nothing in view
+## (looking round again every LOOK_RETRY) or while knocked over. The head turns
+## toward it smoothly.
+func _update_look(t: float, fr: Array) -> void:
+	_look_prev = _look
+	var goal := Vector2.ZERO
+	if _knocked:
+		_look_target = -1
+	else:
+		var cur := _look_angles(_look_target, fr) if _look_target >= 0 else Vector2.ZERO
+		if t >= _look_next or (_look_target >= 0 and not _lookable(cur)):
+			var options: Array = []
+			for k in _look_bodies:
+				if k != _look_target and _lookable(_look_angles(k, fr)):
+					options.append(k)
+			if options.is_empty() and _look_target >= 0 and _lookable(cur):
+				options.append(_look_target)
+			if options.is_empty():
+				_look_target = -1
+				_look_next = t + LOOK_RETRY
+			else:
+				_look_target = options[_look_rng.randi_range(0, options.size() - 1)]
+				_look_next = t + _look_rng.randf_range(LOOK_HOLD.x, LOOK_HOLD.y)
+				cur = _look_angles(_look_target, fr)
+		if _look_target >= 0:
+			goal = cur
+	var step := (goal - _look) * (1.0 - exp(-LOOK_RATE * H))
+	_look += step.limit_length(LOOK_SPEED * H)
+
+
+# ------------------------------------------------------------------ staff mode
+
+## The push to plan for at time t (the one on, or the next once the last is
+## RELEASE over) and where the staff goes for it, or {}:
+##   t0, t1     the push's span
+##   tip, butt  the levelled staff: along the push, tip at the arrow's tip,
+##              pulled back RETRACT except while jabbed home (see the header)
+##   rear, front  where the right / left hand hold it
+##   spot, fwd  where the gyoji's root should be to hold it, facing fwd (flat)
+##   ok         holdable: grips between STAFF_LOW and STAFF_HIGH, spot inside the bales
+##   level      time to have it levelled (READY_LEAD before to RELEASE_AIM after)
+func _staff_aim(t: float, fr: Array) -> Dictionary:
+	for p in _pushes:
+		var t0: float = p["t0"]
+		var t1: float = p["t1"]
+		if t >= t1 + RELEASE:
+			continue
+		var dir: Vector3 = p["dir"]
+		var back := RETRACT
+		if t >= t0 - THRUST and t <= t1:
+			back = RETRACT * (1.0 - smoothstep(t0 - THRUST, t0, t))
+		elif t > t1:
+			back = RETRACT * smoothstep(t1, t1 + 2.0 * THRUST, t)
+		var contact := _body_xf(p["body"], fr[0], fr[1], fr[2]) * (p["at"] as Vector3) - dir * EventIcons.PUSH_GAP
+		var tip := contact - dir * back
+		var rear := tip - dir * (STAFF_LEN - STAFF_GRIP_END)
+		var front := rear + dir * STAFF_HAND_GAP
+		var fwd := Vector3(dir.x, 0, dir.z)
+		var a := {"t0": t0, "t1": t1, "tip": tip, "butt": tip - dir * STAFF_LEN, "rear": rear, "front": front,
+			"level": t >= t0 - READY_LEAD and t < t1 + RELEASE_AIM, "ok": false}
+		if fwd.length() < 0.3:
+			return a
+		fwd = fwd.normalized()
+		# the spot, for the hands half way through the jab (so the jab is in the arms)
+		var g := contact - dir * (RETRACT * 0.5 + STAFF_LEN - STAFF_GRIP_END)
+		var left := Vector3.UP.cross(fwd)
+		var spot := Vector3(g.x, 0, g.z) + left * STAFF_SIDE - fwd * STAFF_FWD
+		a["spot"] = spot
+		a["fwd"] = fwd
+		a["ok"] = rear.y >= STAFF_LOW and rear.y <= STAFF_HIGH and front.y >= STAFF_LOW and front.y <= STAFF_HIGH \
+			and _inside(spot).distance_to(spot) < 0.05
+		return a
+	return {}
+
+
+## Staff mode's "where to be": round the smoothed orbit point, heading for
+## the next push's spot (changing the orbit's radius as needed), else staying
+## put at STAFF_ORBIT. Both the orbit point and the spot are smoothed, and a
+## gyoji holding the staff stays put in the world while the spot is within
+## SPOT_SLACK, so the arms (pinned to the staff) take up the wrestler's sway. Sets _root_p, _aim and _staff_w; returns the facing.
+func _staff_orbit(t: float, fr: Array) -> Vector3:
+	_center = _center.lerp(_pelvis_at(_wrestlers[_center_w], fr), 1.0 - exp(-H / CENTER_TAU))
+	_aim = _staff_aim(t, fr)
+	var goal_a := _orbit_a
+	var goal_r := STAFF_ORBIT
+	var has_spot: bool = _aim.get("ok", false)
+	if has_spot:
+		# the spot smoothed, and while holding the staff left alone until it has
+		# wandered SPOT_SLACK: the wrestler's sway is taken up by the arms
+		if _aim["t0"] != _spot_t0:
+			_spot_t0 = _aim["t0"]
+			_spot = _aim["spot"]
+		else:
+			_spot = _spot.lerp(_aim["spot"], 1.0 - exp(-H / SPOT_TAU))
+		var stand := _spot
+		if _staff_w > 0.5 and _root_p.distance_to(_spot) < SPOT_SLACK:
+			stand = _root_p
+		var to: Vector3 = stand - _center
+		goal_a = atan2(to.z, to.x)
+		goal_r = clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX)
+	elif not _flat and (_center + _orbit_u(_orbit_a) * STAFF_ORBIT).length() > _orbit_r:
+		goal_a = atan2(-_center.z, -_center.x)      # squeezed by the bales: round to the inside
+	# round the circle (the short way: it never crosses the wrestler), on a
+	# tighter one while far round ...
+	var da := wrapf(goal_a - _orbit_a, -PI, PI)
+	var arc := absf(da) * _rad
+	if arc > STAFF_TRAVEL_ARC:
+		goal_r = minf(goal_r, STAFF_TRAVEL)
+	var want := signf(da) * minf(STAFF_SPEED, sqrt(2.0 * STAFF_ACCEL * arc)) / _rad
+	if arc < 0.02:
+		want = 0.0
+	_orbit_v = move_toward(_orbit_v, want, STAFF_ACCEL / _rad * H)
+	_orbit_a += _orbit_v * H
+	# ... and in or out
+	var dr := goal_r - _rad
+	var want_r := signf(dr) * minf(RADIAL_SPEED, sqrt(2.0 * STAFF_ACCEL * absf(dr)))
+	if absf(dr) < 0.01:
+		want_r = 0.0
+	_rad_v = move_toward(_rad_v, want_r, STAFF_ACCEL * H)
+	_rad = clampf(_rad + _rad_v * H, STAFF_ORBIT_MIN, STAFF_ORBIT_MAX)
+	_root_p = _inside(_center + _orbit_u(_orbit_a) * _rad)
+	# level the staff once there; give up if left too far behind
+	var engage := false
+	if has_spot and _aim["level"]:
+		var off := _root_p.distance_to(_spot)
+		engage = off < (ENGAGE_OUT if _staff_w > 0.5 else ENGAGE_IN)
+	_staff_w = move_toward(_staff_w, 1.0 if engage else 0.0, H / STAFF_BLEND)
+	if has_spot and (_aim["level"] or _staff_w > 0.0):
+		return _aim["fwd"]
+	var d := _center - _root_p
+	return d.normalized() if d.length() > 0.05 else _facing
+
+
+## How far toward the low poses to reach a levelled staff's lower grip.
+func _staff_crouch() -> float:
+	if _aim.is_empty() or _staff_w <= 0.0:
+		return 0.0
+	var low := minf((_aim["rear"] as Vector3).y, (_aim["front"] as Vector3).y)
+	return smoothstep(0.0, 1.0, _staff_w) * clampf(inverse_lerp(STAFF_CROUCH.x, STAFF_CROUCH.y, low), 0.0, 1.0)
+
+
+## The (maybe crouched) walking / standing pose with the hands reaching (by
+## IK) for the staff's grips as it is levelled.
+func _staff_pose(pose: Dictionary) -> Dictionary:
+	var w := smoothstep(0.0, 1.0, _staff_w)
+	if w <= 0.0 or _aim.is_empty():
+		return pose
+	var inv := _root_xf().affine_inverse()
+	var rear: Vector3 = inv * (_aim["rear"] as Vector3)
+	var front: Vector3 = inv * (_aim["front"] as Vector3)
+	var p: PackedVector3Array = (pose["p"] as PackedVector3Array).duplicate()
+	for arm in [[SH_R, ELB_R, HAND_R, rear, Vector3(-1, -0.6, -0.3)], [SH_L, ELB_L, HAND_L, front, Vector3(1, -0.6, -0.3)]]:
+		var hand: Vector3 = p[arm[2]].lerp(arm[3], w)
+		var ik := _two_bone(p[arm[0]], hand, _rest[Vector2i(arm[0], arm[1])], _rest[Vector2i(arm[1], arm[2])], arm[4])
+		p[arm[1]] = ik[0]
+		p[arm[2]] = ik[1]
+	return {"p": p, "tip": pose["tip"], "normal": pose["normal"]}
+
+
+## Two-bone IK from `root` toward `goal` (moved in if out of reach), the joint
+## bent toward `pole`: [joint, end].
+static func _two_bone(root: Vector3, goal: Vector3, l1: float, l2: float, pole: Vector3) -> Array:
+	var d := goal - root
+	var reach := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.001)
+	var dir := d.normalized() if d.length() > 1e-5 else Vector3.DOWN
+	var end := root + dir * reach
+	var along := (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
+	var side := pole - dir * pole.dot(dir)
+	if side.length() < 1e-4:
+		side = Vector3.DOWN - dir * dir.y
+	return [root + dir * along + side.normalized() * sqrt(maxf(l1 * l1 - along * along, 0.0)), end]
+
+
+## The held staff: upright in the right hand (turned with the torso, like the
+## gunbai), blended toward the levelled one as _staff_w goes to 1.
+func _place_staff() -> void:
+	var rot := _torso_frame(_x).basis * _torso_frame(_poses["start"]["p"]).basis.inverse()
+	var axis := (rot * STAFF_CARRY_AXIS).normalized()
+	var butt := _x[HAND_R] - axis * STAFF_CARRY_GRIP
+	var tip := butt + axis * STAFF_LEN
+	var w := smoothstep(0.0, 1.0, _staff_w)
+	if w > 0.0 and not _aim.is_empty():
+		butt = butt.lerp(_aim["butt"], w)
+		tip = tip.lerp(_aim["tip"], w)
+		var mid := (butt + tip) * 0.5
+		var d := (tip - butt).normalized()
+		butt = mid - d * STAFF_LEN * 0.5
+		tip = mid + d * STAFF_LEN * 0.5
+	_x[ST_TIP] = tip
+	_x[ST_BUTT] = butt
 
 
 # ------------------------------------------------------------------ drawing
@@ -1139,7 +1611,8 @@ func _draw(alpha: float) -> void:
 		mi.global_transform = Transform3D(Basis(side, up, fwd), (a + b) * 0.5 + up * 0.0)
 	_hand_mi[0].global_position = p[HAND_L]
 	_hand_mi[1].global_position = p[HAND_R]
-	_head_mi.global_transform = Transform3D(frame.basis, p[HEAD])
+	var look := _look_prev.lerp(_look, alpha)
+	_head_mi.global_transform = Transform3D(frame.basis * Basis(Vector3.UP, look.x) * Basis(Vector3.RIGHT, look.y), p[HEAD])
 	var left := frame.basis.x
 	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
 	var chest := (p[SH_L] + p[SH_R]) * 0.5 - frame.basis.y * 0.06
@@ -1155,8 +1628,11 @@ func _draw(alpha: float) -> void:
 	_gunbai_mi.global_transform = Transform3D(Basis(x, tip, normal), p[GB_GRIP] + tip * GUNBAI_GRIP * GUNBAI_SIZE)
 	var tint := _winner_tint if _point in ["l", "r"] else GUNBAI_TINT
 	_gunbai_mi.set_instance_shader_parameter("tint", tint)
+	_place_along(_staff_mi, p[ST_BUTT], p[ST_TIP], Vector3.UP)
 	for c in get_children():
 		(c as Node3D).visible = true
+	_gunbai_mi.visible = not _staff_mode
+	_staff_mi.visible = _staff_mode
 
 
 ## A capsule (or anything along its Y) from a to b.

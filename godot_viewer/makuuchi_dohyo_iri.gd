@@ -38,9 +38,9 @@ const CameraCollide = preload("res://camera_collide.gd")
 const StatCard = preload("res://stat_card.gd")
 const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 
-const FADE := 1.4            # s each fade takes
+const FADE := 0.6            # s each fade takes
 const HOLD := 0.0            # s still before the camera moves
-const ORBIT := 21.0          # s for one revolution (a side: ~24 s with the fades)
+const ORBIT := 33.0          # s for one revolution (a side: ~34 s with the fades)
 const SPACING := 0.82        # m of ring per wrestler, at least
 const CAM_HEIGHT := 1.55
 const CAM_BACK := 3.4        # m outside the ring

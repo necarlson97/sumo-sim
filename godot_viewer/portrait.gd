@@ -40,6 +40,8 @@ signal framed(offset: Vector2)
 var grow := true            # make room for the camera nudge (see _frame); set before setup
 var res_scale := 1.0        # render this many pixels per display pixel, for a crisper texture; set before setup
 var pose_name := ""
+var still := false          # no idle sway (the pose library, while posing by hand)
+var geoms := {}             # geom kind ("hand_l", "mawashi", ...) -> [MeshInstance3D, replay geom]
 var parts := {}             # part name -> Node3D
 var face
 var breath
@@ -110,9 +112,10 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			node.basis = Poses.basis(pose_name, part)
 		else:
 			root.add_child(node)
+			node.position = Poses.offset(pose_name)
 
 	var pivots: Array = []
-	var kinds := {}           # geom kind -> [MeshInstance3D, geom], for the hair
+	var kinds := geoms        # geom kind -> [MeshInstance3D, geom], for the hair
 	for g in data["geoms"]:
 		if not index.has(int(g["body"])):
 			continue
@@ -212,6 +215,18 @@ func _frame(yaw: float) -> void:
 	framed.emit(Vector2(el, et) / res_scale)
 
 
+## Re-read every joint angle from poses.gd (after it was edited), or switch to
+## another pose. The framing stays as built.
+func repose(pose := "") -> void:
+	if pose != "":
+		pose_name = pose
+	for part in parts:
+		if PARENT.has(part) and part != "abdomen":   # the abdomen is posed every frame
+			parts[part].basis = Poses.basis(pose_name, part)
+	if parts.has("pelvis"):
+		parts["pelvis"].position = Poses.offset(pose_name)
+
+
 ## Size of the texture on screen, in display pixels.
 func display_size() -> Vector2:
 	return Vector2(size) / res_scale
@@ -236,7 +251,7 @@ func _process(delta: float) -> void:
 	_step_spring(delta)
 	var pelvis: Node3D = parts.get("pelvis")
 	if pelvis:
-		var sway := deg_to_rad(SWAY) * sin(TAU * t / 7.0 + _phase)
+		var sway := 0.0 if still else deg_to_rad(SWAY) * sin(TAU * t / 7.0 + _phase)
 		var rest := Basis(Vector3(0, 1, 0), sway * 0.6) * Basis(Vector3(1, 0, 0), sway * 0.4)
 		pelvis.basis = rest
 	var abdomen: Node3D = parts.get("abdomen")

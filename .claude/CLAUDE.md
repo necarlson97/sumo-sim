@@ -56,3 +56,9 @@ body hair (`body_hair.gd`: two patches on the upper back and one on each upper
 arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- --shot=F:\abs\out.png [--cam=back|high|three_quarter|side]
 [--wrestler=ID] [--hair=STYLE|none] [--amount=A]` (amount scales the patches). Each wrestler starts in their roster style (`"body_hair"` in their
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
+
+The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
+(`poses.gd`) on roster wrestlers. Dragging a hand, foot or the belt poses them by IK,
+and letting go (or Save) rewrites the `POSES` block of `poses.gd`: `-- --shot=F:\abs\out.png [--mode=pose|poses|roster]
+[--pose=NAME] [--wrestler=ID] [--flip]`. Card poses are picked per side (id + "a_"/"b_")
+unless the wrestler's roster file sets `"pose"`, so one wrestler can show two.
