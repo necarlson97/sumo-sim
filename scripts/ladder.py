@@ -33,6 +33,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
+from sumo import run_dirs  # noqa: E402
+
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
 #       action noise to at least this log-std (a converged stand policy barely explores)
 # ent_coef: PPO entropy bonus for every chunk of the rung
@@ -125,7 +127,8 @@ def run_name(stage):
 
 
 def run_dir(stage):
-    return os.path.join(ROOT, "runs", run_name(stage))
+    """runs/_live/<run> while the rung is being climbed, runs/<run> once passed (sumo/run_dirs.py)."""
+    return run_dirs.path(run_name(stage))
 
 
 def best_of(stage):
@@ -444,11 +447,23 @@ def climb_economy(rung, prev_best: str | None):
 
 
 def climb(rung, prev_best: str | None):
+    """Climb one rung. Its run directory sits in runs/_live (git-ignored) from the
+    moment the rung is worked on until it passes; a stopped or crashed rung stays
+    there, and is resumed from there."""
+    st = rung["stage"]
+    if os.path.exists(os.path.join(run_dir(st), "PASSED")):
+        log(f"{st}: already passed, skipping")
+    else:
+        run_dirs.begin(run_name(st))
+        _climb(rung, prev_best)      # returns only once PASSED is written
+    if run_dirs.is_live(run_name(st)):
+        run_dirs.finish(run_name(st))
+        log(f"{st}: runs/_live/{run_name(st)} -> runs/{run_name(st)}")
+
+
+def _climb(rung, prev_best: str | None):
     st = rung["stage"]
     passed = os.path.join(run_dir(st), "PASSED")
-    if os.path.exists(passed):
-        log(f"{st}: already passed, skipping")
-        return
     if rung.get("generations"):
         return climb_generations(rung, prev_best)
     if rung.get("economy"):
@@ -551,7 +566,7 @@ def main():
         if prev is None and args.seed_from:   # a new body can start from another body's ladder
             src = names[i - 1] if i > 0 else names[i]
             d = src if args.seed_from == "default" else f"{args.seed_from}_{src}"
-            p = os.path.join(ROOT, "runs", d, "best.zip")
+            p = os.path.join(run_dirs.path(d), "best.zip")
             prev = p if os.path.exists(p) else None
         climb(LADDER[i], prev)
 

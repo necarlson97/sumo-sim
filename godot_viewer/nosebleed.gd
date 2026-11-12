@@ -5,20 +5,23 @@ extends Node3D
 ## Each nostril is a source with a reservoir of droplets still to come; a hit
 ## tops it up in proportion to its strength, and the source lets droplets out at
 ## a rate that grows with what's left. A droplet swells at the nostril as a red
-## dot, then runs down a fixed sinusoidal path over the skin, laying a trail
-## behind it. It loses wetness (fresh red -> dried brick) with distance: fast
-## over dry skin, slowly where an earlier droplet has already been. When it's
-## dry it stops, a dried bead at the end of its trail. Every droplet from a
-## source follows the same path, so each new one runs over the old blood and
-## then a little further, and the stroke grows down the face, drips off the chin
-## onto the chest and on down the belly. Trails dry with time as well.
+## dot, then runs along the source's path, laying a trail behind it. It loses
+## wetness (fresh red -> dried brick) with distance: slowly along path already
+## laid (over earlier blood), fast past its end (over dry skin). When it's dry
+## it stops, a dried bead at the end of its trail. Trails dry with time as well.
 ##
-## The path is built once per source, when it first bleeds, by walking downhill
-## over the analytic colliders (head sphere, chest and abdomen capsules) with a
-## sideways sine wobble. Where the head sinks into the chest the walk steps
-## across; where the surface turns under (the chin) the drop falls straight
-## down onto whatever is below. Points are kept in the frame of the node that
-## carries each collider's mesh, so blood moves (and breathes) with the body.
+## Each source has one path, and every droplet follows it. Only a droplet that
+## runs past its end adds to it, a step at a time, downhill as gravity lies at
+## that moment (with a sideways sine wobble) over the analytic colliders (head
+## sphere, chest and abdomen capsules). So the stroke grows down the face, drips
+## off the chin onto the chest and on down the belly; tip the body and the
+## blood already laid keeps its course, while the next droplet past the end
+## turns to run the new way down. Where one collider sinks into another (the
+## head into the chest) the path steps across; where the surface faces down
+## enough (the chin) the drop falls straight down until it lands on another
+## collider, or with nothing below, falls away and is lost. The path is kept in
+## the frame of the node carrying each collider's mesh, so blood moves (and
+## breathes) with the body.
 ##
 ## Driven by step(dt) on a fixed clock and drawn by redraw(), so a lab or a
 ## replay can fast-forward it deterministically.
@@ -40,26 +43,30 @@ const RATE_MAX := 3.0
 const DROP_R := 0.0075           # a fresh droplet's radius, and its trail's half-width
 const SOURCE_R := 0.008          # the spot at the nostril
 const GROW := 0.35               # s a new droplet swells at the nostril before it runs
-const SPEED := 0.05              # m/s while fresh; slows as it dries
+const SPEED := 0.05              # m/s while fresh down a steep face; slows as it dries
 const FALL := 1.0                # m/s dropping through the air
 const DRY_SKIN := 1.0 / 0.05     # wetness lost per metre over dry skin
-const DRY_BLOOD := 1.0 / 0.6     # ... over blood an earlier droplet laid
-const DRY_TIME := 3.0                 # s for laid blood's wetness to fall to 1/e
-const JITTER := 0.25             # a droplet's sideways offset from the path, in droplet radii
+const DRY_BLOOD := 1.0 / 0.6     # ... along path already laid
+const DRY_STILL := 0.25          # ... per second while it sits on level skin, going nowhere
+const DRY_TIME := 3.0            # s for laid blood's wetness to fall to 1/e
+const JITTER := 0.25             # a droplet's sideways offset from its line, in droplet radii
 
-# path
-const STEP := 0.002
-const MAX_LEN := 0.9
+# running
+const STEP := 0.002              # m between path points
+const MAX_LEN := 0.9             # m a path may grow to
 const WAVE_AMP := 0.006
 const WAVE_LEN := 0.07
-const DRIP_NY := -0.6            # how far the surface faces down before a drop falls off it
+const DRIP_NY := 0.6             # how far the surface faces down before a drop falls off it
+const LEVEL := 0.05              # downhill slope (sin) below which a droplet sits still
 const LIFT := 0.002              # m strokes float off the skin
 const DISC_SEGS := 18
 
+var gravity := Vector3.DOWN
 var surfaces: Array = []   # {node, xf (collider in node frame), r, half, mesh: ArrayMesh}
 var sources: Array = []
 var t := 0.0
 var _mat: ShaderMaterial
+var _ws: Array = []        # colliders in world space, this step
 
 
 ## `w`: a posed_wrestler.gd (anything with `geoms`: kind -> [MeshInstance3D, replay geom]).
@@ -129,16 +136,23 @@ func _source(side: int) -> Dictionary:
 		if src["side"] == side:
 			return src
 	var head: Dictionary = surfaces[0]
-	var local: Vector3 = (head["xf"] as Transform3D) * (_face_dir(NOSE_UP, side * NOSTRIL_SIDE) * float(head["r"]))
-	var start: Vector3 = (head["node"] as Node3D).global_transform * local
-	var phase := 0.6 + 0.35 * side                  # nostrils wobble together, a little out of step
-	var src := {"side": side, "path": _build_path(start, phase), "reservoir": 0.0,
-		"accum": 0.0, "drops": [], "last_spawn": -INF}
+	var dir := _face_dir(NOSE_UP, side * NOSTRIL_SIDE)
+	var xf: Transform3D = head["xf"]
+	var src := {"side": side, "at": xf * (dir * float(head["r"])), "nrm": (xf.basis * dir).normalized(),
+		"phase": 0.6 + 0.35 * side,        # nostrils wobble together, a little out of step
+		"skin": 0.0, "reservoir": 0.0, "accum": 0.0, "drops": [], "last_spawn": -INF,
+		"path": {"pos": PackedVector3Array(), "nrm": PackedVector3Array(), "side": PackedVector3Array(),
+			"surf": PackedInt32Array(), "air": [], "s": PackedFloat32Array()}}
 	sources.append(src)
+	if _ws.is_empty():
+		for i in surfaces.size():
+			_ws.append(_world(i))
+	var node := _node(0)
+	_append(src, 0, node.global_transform * (src["at"] as Vector3), node.global_basis * (src["nrm"] as Vector3), gravity, false)
 	return src
 
 
-# ---------------------------------------------------------------------- path
+# ---------------------------------------------------------------------- colliders
 
 ## Collider `i` in world space, as a segment a-b swept by radius r (a == b: a sphere).
 func _world(i: int) -> Dictionary:
@@ -170,97 +184,25 @@ static func _project(ws: Dictionary, p: Vector3) -> Vector3:
 	return q + (p - q).normalized() * float(ws["r"])
 
 
-## Walk downhill from `start` (world, on the head) and return the path in each
-## point's collider-node frame: pos / nrm / side (unit, across the stroke) /
-## surf (collider index) / air (the step arriving here is a fall) / s (distance).
-func _build_path(start: Vector3, phase: float) -> Dictionary:
-	var ws: Array = []
-	for i in surfaces.size():
-		ws.append(_world(i))
-	var cur := 0
-	var p := _project(ws[0], start)
-	var pts: Array = [p]
-	var surf := PackedInt32Array([0])
-	var air: Array = [false]
-	var dist := PackedFloat32Array([0.0])
-	var k := TAU / WAVE_LEN
-	var skin := 0.0
-	var total := 0.0
-	while total < MAX_LEN and pts.size() < 4000:
-		var n := _normal(ws[cur], p)
-		var down := Vector3.DOWN - n * Vector3.DOWN.dot(n)
-		if n.y < DRIP_NY or down.length() < 1e-3:
-			var land := _drop(ws, cur, p)
-			if land.is_empty():
-				break
-			cur = land[0]
-			total += p.distance_to(land[1])
-			p = land[1]
-			pts.append(p)
-			surf.append(cur)
-			air.append(true)
-			dist.append(total)
-			continue
-		down = down.normalized()
-		var across := n.cross(down)
-		var heading := (down + across * WAVE_AMP * k * cos(k * skin + phase)).normalized()
-		var q := _project(ws[cur], p + heading * STEP)
-		# sinking into the next collider down (the head into the chest): step onto it
-		for j in range(cur + 1, ws.size()):
-			if _sdf(ws[j], q) < 0.0:
-				q = _project(ws[j], q)
-				cur = j
-				break
-		total += p.distance_to(q)
-		skin += STEP
-		p = q
-		pts.append(p)
-		surf.append(cur)
-		air.append(false)
-		dist.append(total)
-
-	var out_pos := PackedVector3Array()
-	var out_nrm := PackedVector3Array()
-	var out_side := PackedVector3Array()
-	var n_pts := pts.size()
-	for i in n_pts:
-		var ci := surf[i]
-		var n: Vector3 = _normal(ws[ci], pts[i])
-		# along the stroke, from neighbours on the same collider
-		var a: Vector3 = pts[i - 1] if i > 0 and surf[i - 1] == ci and not air[i] else pts[i]
-		var b: Vector3 = pts[i + 1] if i + 1 < n_pts and surf[i + 1] == ci and not air[i + 1] else pts[i]
-		var along := b - a
-		if along.length() < 1e-6:
-			along = Vector3.DOWN - n * Vector3.DOWN.dot(n)
-		var across := n.cross(along).normalized()
-		var inv := (surfaces[ci]["node"] as Node3D).global_transform.affine_inverse()
-		out_pos.append(inv * pts[i])
-		out_nrm.append((inv.basis * n).normalized())
-		out_side.append((inv.basis * across).normalized())
-	return {"pos": out_pos, "nrm": out_nrm, "side": out_side, "surf": surf, "air": air, "s": dist}
-
-
-## Fall straight down from `p` off collider `cur`: [collider index, landing point], or [].
-func _drop(ws: Array, cur: int, p: Vector3) -> Array:
-	var d := 0.003
-	while d < 0.6:
-		var q := p + Vector3.DOWN * d
-		for j in range(cur + 1, ws.size()):
-			if _sdf(ws[j], q) < 0.0:
-				return [j, _project(ws[j], q)]
-		d += 0.003
-	return []
+func _node(i: int) -> Node3D:
+	return surfaces[i]["node"]
 
 
 # ---------------------------------------------------------------------- sim
 
 func step(dt: float) -> void:
 	t += dt
+	_ws.clear()
+	for i in surfaces.size():
+		_ws.append(_world(i))
 	for src in sources:
 		_spawn(src, dt)
-		var drops: Array = src["drops"]
-		for i in drops.size():
-			_move(src, i, dt)
+		for dr in src["drops"]:
+			if dr["moving"] and t - dr["born"] >= GROW:
+				if dr.has("free"):
+					_fall_free(dr, dt)
+				else:
+					_move(src, dr, dt)
 
 
 func _spawn(src: Dictionary, dt: float) -> void:
@@ -272,34 +214,45 @@ func _spawn(src: Dictionary, dt: float) -> void:
 	src["accum"] -= 1.0
 	src["reservoir"] -= 1.0
 	src["last_spawn"] = t
-	var n: int = src["drops"].size()
 	# a steady per-droplet look: how far off the path's middle it runs, how big it is
-	var h := absi(hash(Vector2i(src["side"], n)))
+	var h := absi(hash(Vector2i(src["side"], src["drops"].size())))
 	src["drops"].append({"born": t, "d": 0.0, "k": 0, "w": 1.0, "moving": true, "stop_t": INF,
 		"pass_t": PackedFloat32Array([t + GROW]), "pass_w": PackedFloat32Array([1.0]),
 		"off": ((h % 1000) / 999.0 * 2.0 - 1.0) * JITTER * DROP_R,
 		"size": 0.85 + 0.3 * ((h / 1000) % 1000) / 999.0})
 
 
-func _move(src: Dictionary, i: int, dt: float) -> void:
-	var drops: Array = src["drops"]
-	var dr: Dictionary = drops[i]
-	if not dr["moving"] or t - dr["born"] < GROW:
-		return
+## Move a droplet along its source's path. Along path already laid (over blood)
+## it dries slowly; past the end it is on dry skin, and lays more path as it
+## goes, downhill as gravity lies now.
+func _move(src: Dictionary, dr: Dictionary, dt: float) -> void:
 	var path: Dictionary = src["path"]
 	var s: PackedFloat32Array = path["s"]
 	var last := s.size() - 1
 	var k: int = dr["k"]
 	var falling: bool = k < last and path["air"][k + 1]
-	var v: float = FALL if falling else SPEED * (0.3 + 0.7 * dr["w"])
-	var dd: float = v * dt
-	if not falling:
-		var on_blood := false
-		for j in drops.size():
-			if j != i and drops[j]["d"] > dr["d"]:
-				on_blood = true
+	var dd: float = (FALL if falling else SPEED * (0.3 + 0.7 * dr["w"])) * dt
+	var laid := s[last]                      # path already there before this step
+	if dr["d"] + dd > laid:
+		var why := OK
+		while s[last] < dr["d"] + dd:
+			why = _extend(src)
+			s = path["s"]
+			last = s.size() - 1
+			if why != OK:
 				break
-		dr["w"] -= (DRY_BLOOD if on_blood else DRY_SKIN) * dd
+		if s[last] < dr["d"] + dd:
+			dd = maxf(s[last] - dr["d"], 0.0)
+			if why == ERR_DOES_NOT_EXIST:
+				# the path runs off into the air with nothing below: it falls, and is lost
+				var node := _node(path["surf"][last])
+				dr["free"] = node.global_transform * (path["pos"][last] + path["nrm"][last] * LIFT)
+				dr["fell"] = 0.0
+			else:
+				dr["w"] -= DRY_STILL * dt       # sitting on level skin, or at the longest path
+	if not falling:
+		var on_skin := maxf(dr["d"] + dd - maxf(laid, dr["d"]), 0.0)
+		dr["w"] -= DRY_SKIN * on_skin + DRY_BLOOD * (dd - on_skin)
 	dr["d"] += dd
 	var pt: PackedFloat32Array = dr["pass_t"]
 	var pw: PackedFloat32Array = dr["pass_w"]
@@ -310,11 +263,91 @@ func _move(src: Dictionary, i: int, dt: float) -> void:
 	dr["pass_t"] = pt
 	dr["pass_w"] = pw
 	dr["k"] = k
-	if dr["w"] <= 0.0 or k >= last:
-		dr["w"] = maxf(dr["w"], 0.0)
-		dr["d"] = minf(dr["d"], s[last])
+	if dr["w"] <= 0.0:
+		dr["w"] = 0.0
 		dr["moving"] = false
 		dr["stop_t"] = t
+
+
+## A droplet dropped off the end of the path with nothing below.
+func _fall_free(dr: Dictionary, dt: float) -> void:
+	dr["free"] = dr["free"] + gravity * FALL * dt
+	dr["fell"] += FALL * dt
+	if dr["fell"] > 2.5:
+		dr["moving"] = false
+		dr["lost"] = true
+
+
+## Grow `src`'s path one step downhill from its end, as gravity lies now.
+## OK, or ERR_BUSY (level skin, or the path is as long as it gets: nowhere to
+## go), or ERR_DOES_NOT_EXIST (it would fall with nothing below to land on).
+func _extend(src: Dictionary) -> int:
+	var path: Dictionary = src["path"]
+	var last: int = path["s"].size() - 1
+	if path["s"][last] >= MAX_LEN:
+		return ERR_BUSY
+	var cur: int = path["surf"][last]
+	var p: Vector3 = _node(cur).global_transform * (path["pos"][last] as Vector3)
+	var n := _normal(_ws[cur], p)
+	if n.dot(gravity) > DRIP_NY:
+		# facing too far down to cling: a drop falls straight down until it meets a collider
+		var d := 0.003
+		while d < 0.6:
+			var q := p + gravity * d
+			for j in _ws.size():
+				if (j != cur or d > 0.03) and _sdf(_ws[j], q) < 0.0:
+					q = _project(_ws[j], q)
+					_append(src, j, q, _normal(_ws[j], q), gravity, true)
+					return OK
+			d += 0.003
+		return ERR_DOES_NOT_EXIST
+	var down := gravity - n * gravity.dot(n)
+	var slope := down.length()
+	if slope < LEVEL:
+		return ERR_BUSY
+	down /= slope
+	var k := TAU / WAVE_LEN
+	var heading := (down + n.cross(down) * WAVE_AMP * k * cos(k * src["skin"] + src["phase"])).normalized()
+	var q := _project(_ws[cur], p + heading * STEP)
+	# sinking into another collider (the head into the chest): step onto it
+	for j in _ws.size():
+		if j != cur and _sdf(_ws[j], q) < 0.0:
+			q = _project(_ws[j], q)
+			cur = j
+			break
+	src["skin"] += STEP
+	_append(src, cur, q, _normal(_ws[cur], q), heading, false)
+	return OK
+
+
+## Add world point `p` on collider `ci` (normal `n`, running along `along`) to
+## the path; `air`: the step arriving here is a fall.
+func _append(src: Dictionary, ci: int, p: Vector3, n: Vector3, along: Vector3, air: bool) -> void:
+	var path: Dictionary = src["path"]
+	var inv := _node(ci).global_transform.affine_inverse()
+	var side := n.cross(along)
+	if side.length() < 1e-6:
+		side = n.cross(Vector3.FORWARD if absf(n.z) < 0.9 else Vector3.RIGHT)
+	var pos: PackedVector3Array = path["pos"]
+	var nrm: PackedVector3Array = path["nrm"]
+	var sd: PackedVector3Array = path["side"]
+	var surf: PackedInt32Array = path["surf"]
+	var s: PackedFloat32Array = path["s"]
+	var dist := 0.0
+	if not pos.is_empty():
+		var prev: Vector3 = _node(surf[-1]).global_transform * pos[-1]
+		dist = s[-1] + prev.distance_to(p)
+	pos.append(inv * p)
+	nrm.append((inv.basis * n).normalized())
+	sd.append((inv.basis * side).normalized())
+	surf.append(ci)
+	s.append(dist)
+	path["pos"] = pos
+	path["nrm"] = nrm
+	path["side"] = sd
+	path["surf"] = surf
+	path["s"] = s
+	path["air"].append(air)
 
 
 # ---------------------------------------------------------------------- drawing
@@ -326,9 +359,8 @@ func redraw() -> void:
 	for src in sources:
 		if src["drops"].is_empty():
 			continue
-		var path: Dictionary = src["path"]
 		var wet := exp(-(t - src["last_spawn"]) / DRY_TIME) if src["reservoir"] < 1.0 else 1.0
-		_disc(bufs[path["surf"][0]], path["pos"][0] + path["nrm"][0] * LIFT, path["nrm"][0], SOURCE_R, wet)
+		_disc(bufs[0], src["at"] + src["nrm"] * LIFT, src["nrm"], SOURCE_R, wet)
 	for src in sources:
 		for dr in src["drops"]:
 			_draw_drop(bufs, src["path"], dr)
@@ -358,8 +390,8 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 	var off: float = dr["off"]
 	var k: int = dr["k"]
 	var hw: float = DROP_R * dr["size"]
-	# the trail, vertex to vertex
-	var last := pos.size() - 1
+	var freed: bool = dr.has("free")
+	# the trail, vertex to vertex, in runs broken by falls
 	for a in k:
 		var b := a + 1
 		if air[b] or surf[a] != surf[b]:
@@ -369,27 +401,31 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 		var ha := hw * _taper(pw[a])
 		var hb := hw * _taper(pw[b])
 		_quad(bufs[surf[a]], pa, side[a], nrm[a], ha, _dried(pw[a], pt[a]), pb, side[b], nrm[b], hb, _dried(pw[b], pt[b]))
-		# round off the stroke where it leaves or lands on a collider
+		# round off the stroke where it lands on a collider or leaves it
 		if a > 0 and (air[a] or surf[a - 1] != surf[a]):
 			_disc(bufs[surf[a]], pa, nrm[a], ha, _dried(pw[a], pt[a]))
-		if b < last and b < k and (air[b + 1] or surf[b + 1] != surf[b]):
+		if (b < k and (air[b + 1] or surf[b + 1] != surf[b])) or (b == k and freed):
 			_disc(bufs[surf[b]], pb, nrm[b], hb, _dried(pw[b], pt[b]))
+	if dr.get("lost", false):
+		return
 	# ... and on to the droplet itself
 	var w: float = dr["w"] * (1.0 if dr["moving"] else exp(-(t - dr["stop_t"]) / DRY_TIME))
 	var grow := clampf((t - dr["born"]) / GROW, 0.0, 1.0)
 	var r: float = hw * _taper(dr["w"]) * sqrt(grow)
+	var last := pos.size() - 1
+	if freed:
+		_air_disc(bufs, surf[k], dr["free"], r, w)
+		return
 	if k >= last:
 		_disc(bufs[surf[k]], pos[k] + side[k] * off + nrm[k] * LIFT, nrm[k], r, w)
 		return
 	var b := k + 1
 	var f := clampf((dr["d"] - s[k]) / maxf(s[b] - s[k], 1e-6), 0.0, 1.0)
 	if air[b] or surf[k] != surf[b]:
-		# dropping between colliders: place it in the landing collider's frame
-		var na: Node3D = surfaces[surf[k]]["node"]
-		var nb: Node3D = surfaces[surf[b]]["node"]
-		var wa: Vector3 = na.global_transform * (pos[k] + nrm[k] * LIFT)
-		var tip := nb.global_transform.affine_inverse() * wa.lerp(nb.global_transform * (pos[b] + nrm[b] * LIFT), f)
-		_disc(bufs[surf[b]], tip, nrm[b], r, w)
+		# dropping between colliders
+		var wa: Vector3 = _node(surf[k]).global_transform * (pos[k] + nrm[k] * LIFT)
+		var wb: Vector3 = _node(surf[b]).global_transform * (pos[b] + nrm[b] * LIFT)
+		_air_disc(bufs, surf[b], wa.lerp(wb, f), r, w)
 		return
 	var c := pos[k].lerp(pos[b], f)
 	var n := nrm[k].lerp(nrm[b], f).normalized()
@@ -399,6 +435,14 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 		pos[k] + side[k] * off + nrm[k] * LIFT, side[k], nrm[k], hw * _taper(pw[k]), _dried(pw[k], pt[k]),
 		tip, sd, n, hw * _taper(dr["w"]), dr["w"])
 	_disc(bufs[surf[k]], tip, n, r, w)
+
+
+## A droplet in the air at world `p`: a dot facing the camera, drawn in collider `ci`'s frame.
+func _air_disc(bufs: Array, ci: int, p: Vector3, r: float, w: float) -> void:
+	var inv := _node(ci).global_transform.affine_inverse()
+	var cam := get_viewport().get_camera_3d()
+	var face: Vector3 = (cam.global_position - p).normalized() if cam else -gravity
+	_disc(bufs[ci], inv * p, (inv.basis * face).normalized(), r, w)
 
 
 ## Wetness laid at `w0` at time `t0`, dried since.

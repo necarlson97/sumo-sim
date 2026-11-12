@@ -39,6 +39,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+from sumo import run_dirs  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 
 RUNS = os.path.join(ROOT, "runs")
@@ -65,7 +66,7 @@ def current_ladder_run() -> str | None:
 
 
 def newest_run(which: str) -> str | None:
-    zips = glob.glob(os.path.join(RUNS, "*", f"{which}.zip"))
+    zips = glob.glob(os.path.join(RUNS, "*", f"{which}.zip")) + glob.glob(os.path.join(run_dirs.LIVE, "*", f"{which}.zip"))
     zips = [z for z in zips if parse_ok(os.path.basename(os.path.dirname(z)))]
     return os.path.basename(os.path.dirname(max(zips, key=os.path.getmtime))) if zips else None
 
@@ -135,6 +136,7 @@ def main():
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
     from sumo.train_info import _num_timesteps, summarize
+    from sumo.wrestler import gait_params
     import ladder
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
@@ -148,7 +150,7 @@ def main():
     episode = 0
     while True:
         run = args.run or current_ladder_run() or newest_run(args.which)
-        zp = os.path.join(RUNS, run, f"{args.which}.zip") if run else None
+        zp = os.path.join(run_dirs.path(run), f"{args.which}.zip") if run else None
         if not zp or not os.path.exists(zp):
             print(f"waiting for {zp or 'a run'} ...", flush=True)
             time.sleep(10)
@@ -192,6 +194,12 @@ def main():
             if hasattr(env.stage, "full_shikiri_prob"):
                 env.stage.full_shikiri_prob = 1.0      # show the real task
             env_key = (wrestler, stage)
+
+        # the step generator's tuned settings, re-read if data/gait_params.json changed
+        # (this process runs for days; training picks changes up at its next chunk)
+        p = gait_params(reload=True)
+        for w in env.wrestlers:
+            w.gait.p = p
 
         # body randomization: a made-up wrestler from the range the rung trains on now
         # (runs/<run>/body_dr.json, written when the ladder trains a randomized chunk;

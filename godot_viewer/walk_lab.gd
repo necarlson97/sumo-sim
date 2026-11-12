@@ -26,6 +26,7 @@ extends Node3D
 ## gait parameters (e.g. helpers_idle=1, which a crouch needs standing still).
 
 const Style = preload("res://style.gd")
+const CameraCollide = preload("res://camera_collide.gd")
 
 const PAD_R := 56.0            # command pad radius, px
 const PANEL_W := 300.0
@@ -433,7 +434,8 @@ func _follow(delta: float) -> void:
 
 func _update_camera() -> void:
 	var off := Vector3(cos(cam_pitch) * sin(cam_yaw), -sin(cam_pitch), cos(cam_pitch) * cos(cam_yaw)) * cam_dist
-	cam.position = cam_target + off
+	# collide and slide: stop against the ground / dohyo and slide along it
+	cam.position = CameraCollide.place(cam.get_world_3d(), cam_target, cam_target + off)
 	cam.look_at(cam_target, Vector3.UP)
 	# keep the walkers clear of the panel on the right
 	cam.h_offset = cam_dist * 0.12 if panel and panel.visible else 0.0
@@ -556,6 +558,7 @@ func _build_environment() -> void:
 	gm.set_shader_parameter("fade_to", Style.HORIZON)
 	ground.material_override = gm
 	add_child(ground)
+	CameraCollide.add_collider(ground, CameraCollide.floor_shape(0.0))
 
 	arrows = MeshInstance3D.new()
 	arrows.mesh = arrow_mesh

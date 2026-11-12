@@ -25,6 +25,8 @@ import re
 import time
 import zipfile
 
+from sumo import run_dirs
+
 HISTORY_TAGS = ["rollout/ep_rew_mean", "rollout/ep_len_mean", "train/loss", "train/value_loss",
                 "train/entropy_loss", "train/explained_variance", "train/std", "train/approx_kl"]
 HISTORY_POINTS = 120
@@ -74,7 +76,7 @@ def _ladder_evals(root: str, run: str, stage: str) -> list[dict]:
     # a run name can be reused after the old run is archived (renamed): only count
     # evaluations logged since this run directory started (its rung_start.txt)
     since = None
-    mark = os.path.join(root, "runs", run, "rung_start.txt")
+    mark = os.path.join(run_dirs.path(run), "rung_start.txt")
     if os.path.exists(mark):
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(mark) - 60))
     pat = re.compile(r"^(\S+ \S+)\s+(\w+): (?:after (\d+)M steps|existing policy) eval (\{.*\})")

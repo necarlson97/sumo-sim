@@ -30,7 +30,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sumo import roster  # noqa: E402
+from sumo import roster, run_dirs  # noqa: E402
 from sumo.env import OBS_DIM, obs_columns  # noqa: E402
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
@@ -204,7 +204,7 @@ def main():
 
     torch.set_num_threads(args.torch_threads)
     run = args.run_name or args.stage
-    run_dir = os.path.join("runs", run)
+    run_dir = run_dirs.path(run)     # runs/_live/<run> while the ladder climbs it, else runs/<run>
     os.makedirs(run_dir, exist_ok=True)
 
     stage_kwargs = {}

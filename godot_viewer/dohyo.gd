@@ -8,6 +8,7 @@ extends Node3D
 
 const DohyoShape = preload("res://dohyo_shape.gd")
 const Style = preload("res://style.gd")
+const CameraCollide = preload("res://camera_collide.gd")
 
 
 ## `radius` is the replay's ring (the bales' inner edge).
@@ -37,6 +38,11 @@ func setup(radius: float) -> void:
 	mound.mesh = st.commit()
 	mound.material_override = _dohyo_mat(radius, BALE, false)
 	add_child(mound)
+
+	# for the camera to slide along (camera_collide.gd): the mound and the floor
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = PackedVector3Array(top + foot)
+	CameraCollide.add_collider(self, CameraCollide.floor_shape(-DEPTH) + [hull])
 
 	# ring of bales, sunk to half their height; an even count puts a seam where
 	# the straw pattern wraps round

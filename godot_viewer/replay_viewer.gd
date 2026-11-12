@@ -49,6 +49,7 @@ const TrainPanel = preload("res://train_panel.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
 const FlatGroundScene = preload("res://flat_ground.tscn")
+const CameraCollide = preload("res://camera_collide.gd")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
 
 var replay := {}           # the loaded replay (recoloured), for optional add-ons like the gyoji
@@ -514,7 +515,8 @@ func _take_shot(delta: float) -> void:
 
 func _update_camera() -> void:
 	var off := Vector3(cos(cam_pitch) * sin(cam_yaw), -sin(cam_pitch), cos(cam_pitch) * cos(cam_yaw)) * cam_dist
-	cam.position = cam_target + off
+	# collide and slide: stop against the ground / dohyo and slide along it
+	cam.position = CameraCollide.place(cam.get_world_3d(), cam_target, cam_target + off)
 	cam.look_at(cam_target, Vector3.UP)
 
 

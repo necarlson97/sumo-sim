@@ -9,12 +9,15 @@ extends Node3D
 
 const DohyoShape = preload("res://dohyo_shape.gd")
 const Style = preload("res://style.gd")
+const CameraCollide = preload("res://camera_collide.gd")
 
 @onready var _plane: MeshInstance3D = $Plane
 
 
 ## `radius` is the replay's ring (the bales' inner edge).
 func setup(radius: float) -> void:
+	if not has_node("CameraCollider"):
+		CameraCollide.add_collider(self, CameraCollide.floor_shape(0.0))
 	var m := _plane.material_override as ShaderMaterial
 	m.set_shader_parameter("ring_radius", radius)
 	m.set_shader_parameter("bale", DohyoShape.value("bale_radius"))

@@ -30,7 +30,8 @@ The kimarite museum is a second scene in the same project: append
 
 The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a
 scripted run of blows (`hit_lab.gd` SCRIPT), for checking hit effects
-(`hit_fx.gd`, `nosebleed.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`.
+(`hit_fx.gd`, `nosebleed.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
+add `--tilt=ROLL,PITCH [--tilt-at=S]` (degrees, about the head) to see blood follow gravity.
 
 The walk lab is a fourth scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if

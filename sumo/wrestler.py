@@ -19,6 +19,7 @@ straight arm or pushing from a deep squat is naturally weaker.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 
 import mujoco
@@ -27,7 +28,7 @@ import numpy as np
 from .athlete import TWITCH_FATIGUE_POW, TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
-from .gait import Gait, GaitParams
+from .gait import PARAMS_PATH, Gait, GaitParams
 from .muscles import MuscleModel
 
 N_ACTIONS = 35
@@ -42,13 +43,24 @@ A_PELVIS = 31
 A_GAIT = slice(32, 35)      # walk command: forward, left, turn (sumo/gait.py)
 
 _GAIT_PARAMS: GaitParams | None = None
+_GAIT_MTIME: float | None = None
 
 
-def gait_params() -> GaitParams:
-    """The tuned step-cycle parameters (data/gait_params.json), read once per process."""
-    global _GAIT_PARAMS
-    if _GAIT_PARAMS is None:
-        _GAIT_PARAMS = GaitParams.load()
+def gait_params(reload: bool = False) -> GaitParams:
+    """The tuned step-cycle parameters (data/gait_params.json), read once per process.
+    reload=True re-reads them if the file changed since (the live viewer, which runs
+    for days); a file caught mid-write keeps the previous set."""
+    global _GAIT_PARAMS, _GAIT_MTIME
+    try:
+        mtime = os.path.getmtime(PARAMS_PATH)
+    except OSError:
+        mtime = None
+    if _GAIT_PARAMS is None or (reload and mtime != _GAIT_MTIME):
+        try:
+            _GAIT_PARAMS, _GAIT_MTIME = GaitParams.load(), mtime
+        except (OSError, ValueError):
+            if _GAIT_PARAMS is None:
+                _GAIT_PARAMS = GaitParams()
     return _GAIT_PARAMS
 
 # Target ranges in the heading frame, centred on where each effector sits in the

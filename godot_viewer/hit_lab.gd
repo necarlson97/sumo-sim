@@ -6,15 +6,21 @@ extends Node3D
 ##
 ## Stills: `-- --shot=/abs/out.png [--at=S]` runs the script to S seconds
 ## (default 9) on the fixed clock, saves one frame and quits.
+## Tilt: `-- --tilt=ROLL,PITCH [--tilt-at=S]` tips the wrestler about the head
+## (degrees; roll + toward the wrestler's right, pitch + leaning back), easing
+## in over a second from S (default 0), to see blood follow gravity.
 ##
 ## Controls: click the head to hit it there (shift: hard) | right-drag orbit |
-## wheel zoom | R restart | space pause | 1 2 3 camera
+## wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level | R restart |
+## space pause | 1 2 3 camera
 
 const Style = preload("res://style.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const HitFx = preload("res://hit_fx.gd")
 
 const DT := 1.0 / 120.0
+const TILT_RATE := 60.0       # °/s while an arrow key is held
+const TILT_EASE := 1.0        # s a scripted tilt takes to come in
 ## The faux bout: [t, side, up, strength]. side / up: where on the face, in head
 ## radii (side + toward the wrestler's left); the blow comes straight at the face.
 const SCRIPT := [
@@ -44,6 +50,11 @@ var next_hit := 0
 var shot := ""
 var shot_at := 9.0
 var _acc := 0.0
+var tilt := Vector2.ZERO          # by hand: roll, pitch in degrees
+var script_tilt := Vector2.ZERO   # from --tilt, eased in from tilt_at
+var tilt_at := 0.0
+var _base := Transform3D.IDENTITY # the wrestler standing upright
+var _pivot := Vector3.ZERO        # the head's centre, upright
 var _shot_wait := 0.6
 
 
@@ -59,6 +70,11 @@ func _ready() -> void:
 			shot = arg.substr(7)
 		elif arg.begins_with("--at="):
 			shot_at = float(arg.substr(5))
+		elif arg.begins_with("--tilt="):
+			var v := arg.substr(7).split(",")
+			script_tilt = Vector2(float(v[0]), float(v[1]) if v.size() > 1 else 0.0)
+		elif arg.begins_with("--tilt-at="):
+			tilt_at = float(arg.substr(10))
 	_build_environment()
 	_build_wrestler(want)
 	_build_ui()
@@ -90,6 +106,8 @@ func _build_wrestler(id: String) -> void:
 	add_child(w)
 	w.set_process(false)          # the lab's clock drives the face and breath
 	w.place({})
+	_base = w.transform
+	_pivot = _head_center()
 	fx = HitFx.new()
 	add_child(fx)
 	fx.setup(w)
@@ -100,7 +118,16 @@ func _step() -> void:
 		var h: Array = SCRIPT[next_hit]
 		_hit_face(h[1], h[2], h[3])
 		next_hit += 1
+	_apply_tilt()
 	fx.step(DT)
+
+
+## Tip the wrestler about the head's centre: the hand tilt plus the scripted one.
+func _apply_tilt() -> void:
+	var k := clampf((fx.t - tilt_at) / TILT_EASE, 0.0, 1.0)
+	var a := tilt + script_tilt * (k * k * (3.0 - 2.0 * k))
+	var r := Basis(Vector3.RIGHT, deg_to_rad(a.x)) * Basis(Vector3.BACK, deg_to_rad(a.y))
+	w.transform = Transform3D(r, _pivot - r * _pivot) * _base
 
 
 ## A blow straight at the face, landing `side` / `up` head radii off its middle.
@@ -123,6 +150,10 @@ func _head_radius() -> float:
 
 
 func _process(delta: float) -> void:
+	var turn := Vector2(Input.get_axis("ui_right", "ui_left"), Input.get_axis("ui_down", "ui_up"))
+	if turn != Vector2.ZERO:
+		tilt += turn * TILT_RATE * delta
+		_apply_tilt()
 	if not paused:
 		_acc += delta
 		while _acc >= DT:
@@ -130,7 +161,8 @@ func _process(delta: float) -> void:
 			_step()
 	fx.redraw()
 	if caption.visible:
-		caption.text = "t %.1f s   blows %d   drops %d%s" % [fx.t, fx.events.size(), fx.nosebleed.drop_count(), "   (paused)" if paused else ""]
+		caption.text = "t %.1f s   blows %d   drops %d   roll %d°  pitch %d°%s" % [fx.t, fx.events.size(), fx.nosebleed.drop_count(),
+			roundi(tilt.x + script_tilt.x), roundi(tilt.y + script_tilt.y), "   (paused)" if paused else ""]
 	if shot != "":
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
@@ -191,7 +223,7 @@ func _build_ui() -> void:
 	caption = Style.label("", 16, Style.INK)
 	caption.position = Vector2(18, 14)
 	ui.add_child(caption)
-	var help := Style.label("click the head to hit (shift: hard)  ·  right-drag orbit  ·  wheel zoom  ·  R restart  ·  space pause  ·  1 2 3 camera", 13, Style.INK_SOFT, 600)
+	var help := Style.label("click the head to hit (shift: hard)  ·  right-drag orbit  ·  wheel zoom  ·  arrows tilt (0 level)  ·  R restart  ·  space pause  ·  1 2 3 camera", 13, Style.INK_SOFT, 600)
 	help.position = Vector2(18, 40)
 	ui.add_child(help)
 	add_child(ui)
@@ -227,5 +259,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_set_cam("front")
 			KEY_2:
 				_set_cam("face")
+			KEY_0:
+				tilt = Vector2.ZERO
+				_apply_tilt()
 			KEY_3:
 				_set_cam("three_quarter")
