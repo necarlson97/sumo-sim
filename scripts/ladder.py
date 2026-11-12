@@ -36,9 +36,14 @@ PY = sys.executable
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
 #       action noise to at least this log-std (a converged stand policy barely explores)
 # ent_coef: PPO entropy bonus for every chunk of the rung
+# mirror: weight of the mirror-symmetry loss (train.py --mirror, sumo/symmetric_ppo.py),
+#       ramped in over the rung's first `mirror_ramp` steps (default 2M); default MIRROR
+#       (MIRROR_BOUTS for the bout rungs), 0 = off
 # gate: success = fraction of eval episodes counted as a success (see `success`)
 #       metric = optional (info key, minimum mean) on top of that; also = more of them
 #       (face_hips: hips kept to the commanded facing, so no turning round to walk)
+# Every rung trains with the mirror loss (MIRROR below): the walk_forward champion
+# trained without it limped (right foot ~2x the steps of the left at half the length).
 LADDER = [
     dict(stage="stand", init=None, rehearse=[], chunk=2e6, max_steps=10e6, gate=0.9),
     dict(stage="shikiri_rise", rehearse=["stand"], chunk=3e6, max_steps=20e6, gate=0.8),
@@ -46,12 +51,9 @@ LADDER = [
     dict(stage="walk_forward", rehearse=["stand_perturbed", "shikiri_rise"], chunk=5e6, max_steps=40e6,
          gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], explore_log_std=-0.9, ent_coef=0.002),
     # forward walking is mixed into the stage itself (and rehearsed: it slipped without);
-    # backward episodes are pulled backward, fading over rung steps 2M-20M.
-    # body_dr=False: this rung was mid-training on the median body when body
-    # randomization arrived; it finishes that way (strafe and later randomize)
+    # backward episodes are pulled backward, fading over rung steps 2M-20M
     dict(stage="walk_backward", rehearse=["walk_forward", "stand_perturbed", "shikiri_rise"], chunk=4e6,
-         max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002,
-         body_dr=False),
+         max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
     # like walk_backward: forward / backward / still mixed into the stage, strafe episodes aided
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
@@ -87,6 +89,15 @@ LADDER = [
          economy=dict(w0=0.002, w_min=0.0005, w_max=0.03, up=1.5, down=0.5, bouts=400,
                       score_lb=0.45, drain_ratio=0.9)),
 ]
+# Mirror-symmetry loss weight per rung (a rung's own `mirror` key wins). Every
+# task is left-right symmetric, and rehearsal mixes earlier stages into every
+# chunk, so a rung without it would let one-sided habits creep back. The bout
+# rungs get a lighter touch: a real rikishi favours a side (migi- / hidari-yotsu),
+# which the policy can still learn keyed on the handedness input.
+MIRROR = 1.0
+MIRROR_BOUTS = 0.3
+for _r in LADDER:
+    _r.setdefault("mirror", MIRROR_BOUTS if (_r.get("generations") or _r.get("economy")) else MIRROR)
 BY_STAGE = {r["stage"]: r for r in LADDER}
 
 # Body randomization (domain randomization over the league's bodies, after
@@ -264,11 +275,15 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--min-log-std", str(rung["explore_log_std"])]
     if rung.get("ent_coef"):
         cmd += ["--ent-coef", str(rung["ent_coef"])]
+    if rung.get("mirror"):
+        cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
     if rung.get("generations") or rung.get("economy"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
     level = dr_level(rung)
     if level:
         cmd += ["--body-dr", str(level)]
+        os.makedirs(run_dir(st), exist_ok=True)
+        save_state(dr_state_path(st), {"level": level})   # also marks the run as randomized (live.py)
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:

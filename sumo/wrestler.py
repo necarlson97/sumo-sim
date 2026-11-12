@@ -207,7 +207,9 @@ class Wrestler:
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)
-        tmp.qpos[self.root_q + 3] = 1.0
+        # upright and unrotated: the full quaternion, since qpos0 holds the spawn
+        # yaw (wrestler B faces the other way; setting only w left it 90 deg off)
+        tmp.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
         tmp.qpos[self.qadr] = self.q_nom
         mujoco.mj_kinematics(m, tmp)
         pel = tmp.xpos[self.b["pelvis"]]

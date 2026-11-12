@@ -112,7 +112,7 @@ NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't 
                             # mostly inside the walk command's dead zone)
 
 
-def load_init(path: str, venv, ppo_kwargs: dict) -> PPO:
+def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     """Load a policy to continue from. One saved with an older layout -- fewer
     inputs (before the gait clock, or the walk command's observation) and/or
     fewer actions (before the walk command) -- is rebuilt at today's sizes: old
@@ -124,10 +124,10 @@ def load_init(path: str, venv, ppo_kwargs: dict) -> PPO:
     a_old = old.action_space.shape[0]
     if n_old == OBS_DIM and a_old == N_ACTIONS:
         # custom action_space: older policies were saved with [-1, 1] bounds
-        return PPO.load(path, env=venv, custom_objects={"action_space": venv.action_space},
+        return cls.load(path, env=venv, custom_objects={"action_space": venv.action_space},
                         **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
     cols = torch.as_tensor(obs_columns(n_old))
-    model = PPO("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
+    model = cls("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
     state = old.policy.state_dict()
     new = model.policy.state_dict()
     for k, w in state.items():
@@ -195,6 +195,11 @@ def main():
     ap.add_argument("--min-log-std", type=float, default=None,
                     help="raise the --init policy's action noise to at least this log-std (fresh exploration "
                          "when a new skill starts from a converged policy)")
+    ap.add_argument("--mirror", type=float, default=0.0,
+                    help="mirror-symmetry loss weight (sumo/symmetric_ppo.py; 0 = plain PPO)")
+    ap.add_argument("--mirror-ramp", type=float, default=2e6,
+                    help="timesteps from the rung's start over which the mirror weight ramps in")
+    ap.add_argument("--mirror-vf", type=float, default=0.5, help="critic's share of the mirror loss")
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
@@ -257,9 +262,13 @@ def main():
         ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device="cpu", verbose=0,
     )
+    algo = PPO
+    if args.mirror > 0:
+        from sumo.symmetric_ppo import SymmetricPPO
+        algo = SymmetricPPO
     if args.init:
         print(f"initialising from {args.init}")
-        model = load_init(args.init, venv, ppo_kwargs)
+        model = load_init(args.init, venv, ppo_kwargs, algo)
         vn = args.init[:-4] + "_vecnormalize.pkl"
         if os.path.exists(vn):
             with open(vn, "rb") as f:
@@ -277,7 +286,20 @@ def main():
     else:
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
-        model = PPO("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
+        model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
+    if args.mirror > 0:
+        from sumo.mirror import symmetrize_rms
+        symmetrize_rms(venv.obs_rms)
+        # the ramp counts from the first chunk of this run that used the mirror loss
+        mark = os.path.join(run_dir, "mirror_start.txt")
+        if not os.path.exists(mark):
+            with open(mark, "w") as f:
+                f.write(str(model.num_timesteps))
+        with open(mark) as f:
+            t0 = int(f.read().strip())
+        model.set_symmetry(args.mirror, args.mirror_vf, args.mirror_ramp, t0)
+        print(f"mirror-symmetry loss {args.mirror} (critic share {args.mirror_vf}), ramped in over "
+              f"{args.mirror_ramp:.0f} steps from step {t0} (now {model.num_timesteps})", flush=True)
 
     cb = SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)

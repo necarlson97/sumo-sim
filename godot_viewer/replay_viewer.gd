@@ -356,10 +356,20 @@ func _load_live() -> void:
 	if not _load(live_path):
 		return                  # caught mid-swap (Windows): try again at the next poll
 	live_mtime = FileAccess.get_modified_time(live_path)
-	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s" % [
+	# the body shown (live.py draws one from the rung's body randomization, if any)
+	var body: Dictionary = live_meta.get("body", {})
+	var who := ""
+	if body.has("height_cm"):
+		who = "  ·  %d cm %d kg" % [int(round(float(body["height_cm"]))), int(round(float(body["weight_kg"])))]
+		if body.get("level") != null:
+			who += " (random, range %d%%)" % int(round(100.0 * float(body["level"])))
+		var traits: Array = body.get("traits", [])
+		if traits.size() > 0:
+			who += " " + ", ".join(PackedStringArray(traits))
+	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s%s" % [
 		str(live_meta.get("stage", "?")).to_upper(), str(live_meta.get("model", "?")),
 		str(live_meta.get("policy_saved", "?")), str(int(live_meta.get("episode", 0))),
-		str(live_meta.get("result", ""))])
+		str(live_meta.get("result", "")), who])
 	if goal_asked and str(live_meta.get("goal", "")) == goal_pending:
 		goal_asked = false
 	_update_goal_hint()

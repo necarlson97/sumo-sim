@@ -128,11 +128,11 @@ def modifiers(tag_ids: list[str], tags: dict) -> Modifiers:
 
 
 def make_athlete(name: str, height_cm: float, weight_kg: float, tag_ids: list[str], tags: dict,
-                 skin=None, belt=None, face=None) -> Athlete:
+                 skin=None, belt=None, face=None, handedness: float = 0.0) -> Athlete:
     return Athlete(name=name, body=body_for(height_cm / 100.0, weight_kg),
                    mods=modifiers(tag_ids, tags),
                    skin=tuple(skin) if skin else None, belt=tuple(belt) if belt else None,
-                   face=tuple(face) if face else None)
+                   face=tuple(face) if face else None, handedness=float(handedness))
 
 
 def median_athlete() -> Athlete:
@@ -226,7 +226,8 @@ def wrestler_tags(w: dict) -> list[str]:
 def athlete(w: dict, tags: dict, stables: dict | None = None) -> Athlete:
     belt = stables[w["stable"]].get("belt_rgb") if stables and w.get("stable") in stables else None
     face = (w["eyes"], w["mouth"]) if w.get("eyes") and w.get("mouth") else None
-    return make_athlete(w["id"], w["height_cm"], w["weight_kg"], wrestler_tags(w), tags, w.get("skin_rgb"), belt, face)
+    return make_athlete(w["id"], w["height_cm"], w["weight_kg"], wrestler_tags(w), tags, w.get("skin_rgb"), belt, face,
+                        w.get("handedness", 0.0))
 
 
 def resolve_athlete(spec: str) -> Athlete:

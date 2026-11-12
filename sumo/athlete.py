@@ -89,3 +89,4 @@ class Athlete:
     skin: tuple[float, float, float] | None = None    # rgb 0..1, None = scene default
     belt: tuple[float, float, float] | None = None
     face: tuple[str, str] | None = None               # resting (eyes, mouth), art in assets/
+    handedness: float = 0.0     # +1 right-handed, -1 left-handed, 0 neither (an observation; see sumo/mirror.py)

@@ -122,6 +122,8 @@ def main():
                     help="seconds between episodes (default: the episode's own length, i.e. real time)")
     ap.add_argument("--unassisted", action="store_true",
                     help="the stage's own starts, without the training curriculum (as ladder evals)")
+    ap.add_argument("--median", action="store_true",
+                    help="always the run's own body, not a random one from the rung's body randomization")
     args = ap.parse_args()
 
     lower_priority()
@@ -191,6 +193,18 @@ def main():
                 env.stage.full_shikiri_prob = 1.0      # show the real task
             env_key = (wrestler, stage)
 
+        # body randomization: a made-up wrestler from the range the rung trains on now
+        # (runs/<run>/body_dr.json, written when the ladder trains a randomized chunk;
+        # without it the run trained on its own body alone)
+        ladder.WRESTLER = wrestler
+        rung = ladder.BY_STAGE.get(stage)
+        level = None
+        if rung and not args.median and os.path.exists(ladder.dr_state_path(stage)):
+            level = ladder.dr_level(rung)
+        if not level and env.body_dr:           # randomization just ended: back to the run's own body
+            env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
+        env.set_body_dr(level or 0.0)
+
         goal_seen = read_goal(goal_path)
         goals = env.stage.goals() if hasattr(env.stage, "goals") else []
         goal = goal_seen[1] if goal_seen[1] in dict(goals) else ""
@@ -219,15 +233,31 @@ def main():
                 "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
                 "return": round(ret, 1), "training": training,
                 "rung_steps": None if args.unassisted else rung_steps,
-                "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage)}
+                "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
+                "body": body_meta(env, level)}
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file
+        b = meta["body"]
         print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']} {env.t:.1f}s "
-              f"{meta['result']}, return {ret:.0f}", flush=True)
+              f"{meta['result']}, return {ret:.0f}  ({b['height_cm']:.0f} cm, {b['weight_kg']:.0f} kg"
+              + (f", {' '.join(b['traits'])}" if b["traits"] else "") + ")", flush=True)
         wake = time.time() + (args.interval if args.interval is not None else max(env.t, 2.0))
         while time.time() < wake and read_goal(goal_path) == goal_seen:
             time.sleep(0.25)            # a new goal request ends the wait
+
+
+def body_meta(env, level: float | None) -> dict:
+    """Who wrestler A was: size, the randomization level it was drawn at (None:
+    the run's own body) and its tag modifiers as shown to the policy, e.g.
+    'strength_arms x1.15' (hidden nuisance errors left out)."""
+    from dataclasses import fields
+    a = env.me.athlete
+    mods = env._shown.get(0, a.mods)
+    traits = [f"{f.name} x{getattr(mods, f.name):.2f}" for f in fields(mods)
+              if abs(getattr(mods, f.name) - 1.0) > 0.005]
+    return {"height_cm": round(100 * a.body.height, 1), "weight_kg": round(a.body.mass, 1),
+            "level": level, "traits": traits}
 
 
 def replace_retrying(src: str, dst: str, tries: int = 40) -> None:

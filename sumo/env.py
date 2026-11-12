@@ -41,7 +41,12 @@ ACTION_LIMIT = 4.0
 MOD_FIELDS = [f.name for f in fields(Modifiers)]
 BODY_OBS = 2 + len(MOD_FIELDS) + 2
 PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
-OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
+# Handedness (added for mirror-symmetry training, last again): own and the
+# opponent's, +1 right-handed, -1 left-handed, 0 neither (Athlete.handedness).
+# The mirror image of a right-hander is a left-hander (sumo/mirror.py).
+HAND_OBS = 2
+PRE_HAND_OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
+OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
 # The gait clock (last two command entries) was added after the first ladder
 # rungs were trained. Policies saved before it see two fewer inputs: the
 # clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
@@ -55,6 +60,8 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
+    if n_old == PRE_HAND_OBS_DIM:
+        return np.arange(PRE_HAND_OBS_DIM)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
     if n_old == PRE_BODY_OBS_DIM:
         return cols
@@ -126,10 +133,11 @@ class SumoEnv(gym.Env):
     def _body_block(self, i: int) -> np.ndarray:
         a = self._built_for[i]
         mods = self._shown.get(i, a.mods)
-        opp = np.zeros(2)
+        opp, hand = np.zeros(2), [a.handedness, 0.0]
         if len(self._built_for) > 1:
             opp = np.array(roster.body_z(self._built_for[1 - i]))
-        return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp])
+            hand[1] = self._built_for[1 - i].handedness
+        return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp, hand])
 
     def _build(self):
         """(Re)compile the MuJoCo model for the current athletes."""
