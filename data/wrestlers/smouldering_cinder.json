@@ -15,8 +15,8 @@
     "height": "height_stunted",
     "weight": "weight_light",
     "special": [
-      "calloused_feet",
-      "thick_hide"
+      "thick_hide",
+      "twitchy"
     ]
   },
   "eyes": "glare",

@@ -277,6 +277,13 @@ static func memphis_skin(t: float) -> Color:
 	return Color(MEMPHIS_SKIN[i]).lerp(Color(MEMPHIS_SKIN[i + 1]), x - i)
 
 
+## A skin for a body's place in the league (0 smallest .. 1 biggest): mostly by
+## weight, a quarter by height. The walk lab's grid and body-randomized
+## (made-up) wrestlers in replays use it, so size reads at a glance.
+static func size_skin(height_t: float, weight_t: float) -> Color:
+	return memphis_skin(0.1 + 0.8 * weight_t).lerp(memphis_skin(height_t), 0.25)
+
+
 ## The mawashi for a skin: the opposite hue, deeper and more saturated.
 static func complement(skin: Color) -> Color:
 	return Color.from_hsv(fposmod(skin.h + 0.5, 1.0), 0.62, 0.66)
@@ -316,6 +323,12 @@ static func gyoji_robe(skins: Array) -> Color:
 static func recolor(data: Dictionary) -> void:
 	var looks := {}
 	var order: Array = []
+	# a made-up wrestler from body randomization (live.py's meta.body) has no
+	# skin of its own: colour it by size instead
+	var sized := {}
+	var body: Dictionary = data.get("meta", {}).get("body", {})
+	if body.get("level") != null and body.has("size_t") and body.has("prefix"):
+		sized[str(body["prefix"])] = size_skin(float(body["size_t"][0]), float(body["size_t"][1]))
 	for g in data["geoms"]:
 		var gname: String = g["name"]
 		if not gname.ends_with("_head"):
@@ -323,6 +336,8 @@ static func recolor(data: Dictionary) -> void:
 		var prefix := gname.trim_suffix("head")
 		var rgba: Array = g["rgba"]
 		var skin := memphis_skin(monk_t(Color(rgba[0], rgba[1], rgba[2])))
+		if sized.has(prefix):
+			skin = sized[prefix]
 		# keep opponents apart so it's always clear whose hand / icon is whose
 		for other in order:
 			var o: Color = looks[other]["skin"]

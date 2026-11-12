@@ -1,0 +1,25 @@
+{
+  "id": "long_reach",
+  "name": "Long Reach",
+  "kind": "special",
+  "description": "Longer arms: reaches the belt and the chest from further out, but the same muscles turn a longer lever.",
+  "effect": "arm_length",
+  "bonus": 0.08,
+  "bonus_range": [
+    -0.1,
+    0.2
+  ],
+  "epithets": [
+    "Long-Armed",
+    "Reaching",
+    "Spidery"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

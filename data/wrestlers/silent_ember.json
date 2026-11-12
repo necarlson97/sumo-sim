@@ -15,8 +15,8 @@
     "height": "height_short",
     "weight": "weight_medium",
     "special": [
-      "buff_legs",
-      "explosive"
+      "explosive",
+      "low_centre"
     ]
   },
   "eyes": "glare",

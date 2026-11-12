@@ -4,7 +4,7 @@
 // and dotted lines along the middle of the ring of bales and of the square of
 // bales at the top's edge, each dot as wide as the starting lines.
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
+render_mode specular_disabled, cull_disabled, depth_draw_always;
 #include "res://look.gdshaderinc"
 
 uniform vec3 clay : source_color = vec3(0.84, 0.81, 0.87);
@@ -56,8 +56,11 @@ void fragment() {
 	line = max(line, ink(min(d1, d2), aa));
 	c = mix(c, line_color, line * (0.85 + 0.15 * speck));
 
-	c = mix(c, fade_to, smoothstep(fade.x, fade.y, r));
+	// far off, fade out to show the sky itself, so the floor's edge meets
+	// the background exactly from any angle
+	float f = smoothstep(fade.x, fade.y, r);
 	ALBEDO = c;
+	ALPHA = 1.0 - f;
 	ROUGHNESS = 1.0;
 }
 

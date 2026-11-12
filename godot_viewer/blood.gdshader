@@ -1,0 +1,44 @@
+// Nosebleed strokes (nosebleed.gd): flat vector ribbons and dots laid on the
+// skin. Vertex COLOR.r carries how wet the blood is (1 fresh .. 0 dried), shown
+// as a smooth blend from `fresh` to `dry` (or in `bands` flat steps, if set).
+// Lit with toon.gdshader's light so it shades with the skin beneath it.
+//
+// Drawn in the transparent pass with no depth writes: everything in one mesh
+// paints in submission order, so a newer droplet's trail lies over an older one.
+shader_type spatial;
+render_mode specular_disabled, cull_disabled, depth_draw_never, shadows_disabled;
+#include "res://look.gdshaderinc"
+
+uniform vec3 fresh : source_color = vec3(0.86, 0.13, 0.22);
+uniform vec3 dry : source_color = vec3(0.44, 0.12, 0.13);
+uniform float bands = 0.0;            // 0: smooth
+uniform vec3 shade : source_color = vec3(0.74, 0.72, 0.86);
+uniform float softness = 0.10;        // keep these three in step with toon.gdshader
+uniform float shadow_depth = 0.75;
+uniform float hatch = 0.06;
+instance uniform float hatch_px = 1.0;
+
+varying vec3 n_view;
+
+void vertex() {
+	n_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+}
+
+void fragment() {
+	// the skin's outward normal whichever way a triangle winds (double-sided
+	// drawing flips NORMAL on back faces, which shaded the dots darker)
+	NORMAL = normalize(n_view);
+	float wet = clamp(COLOR.r, 0.0, 1.0);
+	if (bands > 0.0) {
+		wet = ceil(wet * bands - 0.001) / bands;
+	}
+	ALBEDO = mix(dry, fresh, wet);
+	ALPHA = 1.0;
+	ROUGHNESS = 1.0;
+}
+
+void light() {
+	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
+	vec3 k = mix(vec3(1.0), shade, s) * (1.0 - hatch * s * look_hatch(FRAGCOORD.xy / hatch_px));
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * k;
+}

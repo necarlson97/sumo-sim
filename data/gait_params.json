@@ -27,7 +27,15 @@
   "sway_back": 0.0972,
   "place_gain_back": 0.0992,
   "stance_kv_back": 0.2076,
-  "lean_back": -0.1701
+  "lean_back": -0.1701,
+  "period_fwd": 0.7834,
+  "swing_fwd": 0.4944,
+  "lift_fwd": 0.1122,
+  "crouch_fwd": 0.0525,
+  "sway_fwd": 0.1028,
+  "place_gain_fwd": 0.2937,
+  "stance_kv_fwd": 0.0996,
+  "lean_fwd": -0.1796
  },
  "back": {
   "score": 2.7299,
@@ -36,5 +44,10 @@
    "v_back": 0.7
   },
   "how": "tune_gait.py --space back --fixed '{\"v_back\": 0.7}' --gens 40"
+ },
+ "fwd": {
+  "score": 2.7506,
+  "summary": "fell 0/54, track 0.78",
+  "how": "tune_gait.py --space fwd --gens 40"
  }
 }

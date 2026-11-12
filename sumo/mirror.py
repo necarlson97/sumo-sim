@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
 from .env import BOX_DIM, CMD_DIM, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM
 from .stages import C_BOX, C_CLOCK, C_FACE, C_FIGHT, C_GAZE, C_GOAL, C_VEL
@@ -245,6 +246,7 @@ def _obs_map() -> SignedPerm:
     b.same("time_left")
     b.same("body", 2 + len(MOD_FIELDS) + 2)       # sizes and trait modifiers (no sides yet)
     b.add("handedness", [0, 1], [-1, -1], ["own", "opp"])
+    b.same("traits", len(TRAIT_FIELDS))           # body-shape / muscle traits, no sides
     assert len(b.perm) == OBS_DIM, (len(b.perm), OBS_DIM)
     return b.build()
 

@@ -20,15 +20,18 @@ from __future__ import annotations
 
 import numpy as np
 
+from .athlete import diesel_factor
 from .config import (ACTIVATION_TAU, ECCENTRIC_BOOST, HILL_K, LENGTH_FLOOR,
                      BodyConfig, JointSpec, StaminaConfig)
 
 
 class MuscleModel:
     def __init__(self, joints: list[tuple[str, JointSpec, float]], body: BodyConfig,
-                 stamina: StaminaConfig, strength_mult=1.0, speed_mult: float = 1.0):
-        """`strength_mult` (scalar or per joint) and `speed_mult` come from the
-        wrestler's trait modifiers."""
+                 stamina: StaminaConfig, strength_mult=1.0, speed_mult: float = 1.0,
+                 activation_speed: float = 1.0, diesel: float = 1.0):
+        """`strength_mult` (scalar or per joint), `speed_mult`, `activation_speed`
+        (Twitchy) and `diesel` (strength that builds over the bout, see
+        athlete.diesel_factor) come from the wrestler's trait modifiers."""
         specs = [s for _, s, _ in joints]
         self.n = len(specs)
         scale = body.strength_scale * np.asarray(strength_mult, float)
@@ -37,6 +40,8 @@ class MuscleModel:
         self.opt = np.array([[s.pos_opt for s in specs], [s.neg_opt for s in specs]], float)
         self.width = np.array([s.width for s in specs], float)
         self.vmax = speed_mult * np.array([s.vmax for s in specs], float)
+        self.act_tau = ACTIVATION_TAU / activation_speed
+        self.diesel = float(diesel)
         self.cfg = stamina
         # weights for averaging effort into body-stamina drain (big muscles dominate)
         self.effort_w = self.peak / self.peak.sum()
@@ -52,6 +57,7 @@ class MuscleModel:
         # step's rate (/s, + recovering, - draining), and the total drained so far
         self.d_body = 0.0
         self.effort_drained = 0.0
+        self.t = 0.0                           # s since reset (the bout clock Diesel ramps on)
 
     # ------------------------------------------------------------------
     def body_factor(self) -> float:
@@ -67,7 +73,7 @@ class MuscleModel:
         f_conc = (1.0 - conc) / (1.0 + conc / HILL_K)
         f_ecc = 1.0 + ECCENTRIC_BOOST * np.tanh(3.0 * np.maximum(-v, 0.0))
         f_vel = np.where(v >= 0, f_conc, f_ecc)
-        return self.peak * f_len * f_vel, conc
+        return self.peak * f_len * f_vel * diesel_factor(self.diesel, self.t), conc
 
     def capacity(self, q, qd):
         fresh, conc = self.fresh_capacity(q, qd)
@@ -87,7 +93,7 @@ class MuscleModel:
         """Clip desired torque to the current limits and pass it through activation."""
         cap = self._cap
         target = np.minimum(np.maximum(tau_des, -cap[1]), cap[0])
-        self.tau += (target - self.tau) * min(1.0, dt / ACTIVATION_TAU)
+        self.tau += (target - self.tau) * min(1.0, dt / self.act_tau)
         self._tau_abs_pos += np.maximum(self.tau, 0.0)
         self._tau_abs_neg += np.maximum(-self.tau, 0.0)
         self._substeps += 1
@@ -118,3 +124,4 @@ class MuscleModel:
         self.d_body = d_body
         self.effort_drained += max(0.0, -d_body) * dt
         self.body_stamina = min(1.0, max(0.0, self.body_stamina + d_body * dt))
+        self.t += dt

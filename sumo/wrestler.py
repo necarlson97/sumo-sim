@@ -24,7 +24,7 @@ from dataclasses import replace
 import mujoco
 import numpy as np
 
-from .athlete import Athlete
+from .athlete import TWITCH_FATIGUE_POW, TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import Gait, GaitParams
@@ -214,15 +214,18 @@ class Wrestler:
         mujoco.mj_kinematics(m, tmp)
         pel = tmp.xpos[self.b["pelvis"]]
         self.t_center = np.array([tmp.site_xpos[self.site[e]] - pel for e in EFFECTORS])
-        self.t_pos = np.array([TARGET_POS[e.split("_")[0]] * self.k for e in EFFECTORS])
-        self.t_neg = np.array([TARGET_NEG[e.split("_")[0]] * self.k for e in EFFECTORS])
+        # target box sizes follow the limb they move (Long Reach / Leggy)
+        limb = {"hand": mods.arm_length, "foot": mods.leg_length, "head": 1.0}
+        self.t_pos = np.array([TARGET_POS[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
+        self.t_neg = np.array([TARGET_NEG[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
         self.mirror_y = np.array([1.0, -1.0, 1.0, -1.0, 1.0])
 
         peak = np.maximum([s.pos_peak for s in self.specs], [s.neg_peak for s in self.specs])
         strength = np.array(mods.joint_strength(self.joint_names))
         self.kp_full = KP_PER_PEAK * peak * self.body.strength_scale * strength
-        self.q_lo = np.array([s.range[0] for s in self.specs])
-        self.q_hi = np.array([s.range[1] for s in self.specs])
+        ranges = [joint_range(n, s.range, mods) for n, s in zip(self.joint_names, self.specs)]   # Supple
+        self.q_lo = np.array([r[0] for r in ranges])
+        self.q_hi = np.array([r[1] for r in ranges])
         # which effector's effort drives each joint
         self.joint_effort_src = np.zeros(len(self.specs), dtype=int)
         for e_i, e in enumerate(EFFECTORS):
@@ -243,14 +246,19 @@ class Wrestler:
         self._eye_lam = IK_DAMPING ** 2 * np.eye(3)
 
         # trait modifiers: a bigger stamina pool drains slower, toughness raises the
-        # force an impact needs to drain it all
+        # force an impact needs to drain it all, twitchy muscles tire faster
+        fatigue = mods.twitch ** TWITCH_FATIGUE_POW
         stamina = replace(cfg.stamina, body_drain=cfg.stamina.body_drain / mods.stamina_capacity,
                           body_recover=cfg.stamina.body_recover * mods.recovery,
-                          joint_recover=cfg.stamina.joint_recover * mods.recovery)
+                          joint_recover=cfg.stamina.joint_recover * mods.recovery,
+                          joint_iso_drain=cfg.stamina.joint_iso_drain * fatigue,
+                          joint_power_drain=cfg.stamina.joint_power_drain * fatigue)
         self.hit_cfg = replace(cfg.hits, full_drain_head=cfg.hits.full_drain_head * mods.head_toughness,
                                full_drain_torso=cfg.hits.full_drain_torso * mods.body_toughness,
                                full_drain_limb=cfg.hits.full_drain_limb * mods.body_toughness)
-        self.muscles = MuscleModel(jl, self.body, stamina, strength, mods.muscle_speed)
+        self.muscles = MuscleModel(jl, self.body, stamina, strength,
+                                   mods.muscle_speed * mods.twitch ** TWITCH_VMAX_POW,
+                                   activation_speed=mods.twitch, diesel=mods.diesel)
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
@@ -526,9 +534,7 @@ class Wrestler:
             q[self.joint_names.index(n)] = v
         if noise and rng is not None:
             q += rng.uniform(-noise, noise, size=q.shape)
-        lo = np.array([s.range[0] for s in self.specs])
-        hi = np.array([s.range[1] for s in self.specs])
-        d.qpos[self.qadr] = np.clip(q, lo, hi)
+        d.qpos[self.qadr] = np.clip(q, self.q_lo, self.q_hi)
         r = self.root_q
         d.qpos[r:r + 3] = (xy[0], xy[1], 2.0)
         qy = np.array([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])

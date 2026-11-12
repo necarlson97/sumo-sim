@@ -2,7 +2,7 @@
 // speckle; a band of brushed sand (janome) just outside the bales; the two white
 // starting lines (shikiri-sen). The floor mode fades out into the background.
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
+render_mode specular_disabled, cull_disabled, depth_draw_always;
 #include "res://look.gdshaderinc"
 
 uniform vec3 clay : source_color = vec3(0.80, 0.79, 0.77);
@@ -29,10 +29,13 @@ void fragment() {
 	float blot = look_noise(vec3(p * 1.1, 0.5));
 	// fine speckle, faded out where it would shimmer (far away / grazing)
 	float speck = mix(0.5, look_noise(vec3(p * 70.0, 2.0)), clamp(1.5 - length(fwidth(p * 70.0)), 0.0, 1.0));
+	float f = 0.0;
 	vec3 c = mix(clay, clay_dark, smoothstep(0.35, 0.8, blot) * 0.6);
 	c *= 0.965 + 0.07 * speck;
 	if (is_floor) {
-		c = mix(c, fade_to, smoothstep(fade.x, fade.y, r));
+		// far off, fade out to show the sky itself, so the floor's edge meets
+		// the background exactly from any angle
+		f = smoothstep(fade.x, fade.y, r);
 	} else {
 		// janome: smoother, lighter sand outside the bales
 		float j0 = ring_radius + 2.0 * bale;
@@ -46,6 +49,7 @@ void fragment() {
 		c *= mix(1.03, 0.96, smoothstep(0.0, ring_radius + 1.2, r));
 	}
 	ALBEDO = c;
+	ALPHA = 1.0 - f;
 	ROUGHNESS = 1.0;
 }
 

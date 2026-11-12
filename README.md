@@ -317,8 +317,9 @@ policy).
 * `scripts/tune_gait.py` searches the cycle and helper gains (and leg effort)
   for the set that stays up and tracks best over that whole table. The best
   set goes to `data/gait_params.json`, which everything loads by default.
-  `--space back` searches only the backward walk's own parameters (below) and
-  merges them into that file, leaving the forward walk as it was.
+  `--space back` / `--space fwd` search only the backward or forward walk's
+  own parameters (below) and merge them into that file, leaving every other
+  walk as it was.
 * `walk_lab.tscn` runs the same grid live. Steer with WASD or a gamepad, edit
   the cycle and switch helpers from the panel, and shove everyone with
   Shift + a direction. Q / E or the right stick turn. 5×5 runs in real time (the server splits the walkers over
@@ -331,7 +332,8 @@ at 0.69 of the asked speed on average. On the 5×5 grid, which includes bodies
 the tuning never saw, 284 of 325 stay up. Turning on the spot gives 70–85% of
 the asked rate on light and medium bodies, about 40% on the heaviest. Weak
 spots:
-* full-speed forward: slow, and falls on the 285 kg bodies;
+* full-speed forward: slow, and falls on the 285 kg bodies (since fixed by the
+  forward walk's own parameters, below);
 * strafing right on 160 kg bodies;
 * standing with no policy at all, where the 285 kg bodies fall within about
   3 s (the helpers are off at a zero command, so here the policy's own
@@ -339,10 +341,11 @@ spots:
 
 The policy's job is to correct these on top of the cycle.
 
-**Walking backward** has its own cadence and step shape (`GaitParams.*_back`:
-period, swing share, lift, crouch, sway, placement and stance gains, plus a trunk
-lean). They're blended in by how far the command points backward, so forward,
-sideways and turning walks never read them. With the shared set, backward was
+**Walking forward and backward** each have their own cadence and step shape
+(`GaitParams.*_fwd` / `*_back`: period, swing share, lift, crouch, sway,
+placement and stance gains, plus a trunk lean). Each is blended in by how far
+the command points that way; strafing and turning on the spot use the shared
+set. With the shared set, backward was
 slow and had a dead band: at half command most bodies barely moved, and the
 285 kg ones drifted forward. A wrestler gives ground quickly, so the backward
 walk was retuned alone (`tune_gait.py --space back`, `v_back` 0.7 m/s, 40
@@ -353,6 +356,19 @@ backward walk takes slightly quicker strides (0.72 s against 0.76), holds the
 trunk leaned back about 10°, and leans harder on stance feedback. The
 `walk_backward` stage asks for 0.15–0.55 m/s, where it used to ask for 0.1–0.35.
 The previous set is in `data/gait_params_v3.json`.
+
+The policy then used the backward walk for forward goals too: it was the better
+stepping engine at moderate speed, and the policy steered forward with its own
+foot targets. So the forward walk was retuned alone as well (`--space fwd`,
+40 generations, on forward, half forward, forward-right, forward while turning
+and the two stress runs). Full forward went from −0.16–0.59 of the asked speed,
+with all three 285 kg bodies falling, to 0.54–0.83 with none falling. Over the
+whole table, 118 of 126 runs stay up, where 116 did. The tuned forward walk also
+holds the trunk leaned back about 10° and places its feet with a stronger gain
+(0.29 against 0.21). Using the backward set for every direction instead was
+tried and rejected: half forward got better, but strafing, turning and the
+stress runs fell (80 of 126 runs up). The set before this is in
+`data/gait_params_v4.json`.
 
 **Hip height** (`sumo/posture.py`; `walk_lab.py --height`, the panel's
 POSTURE slider). For a crouch-walking rung: how far does the cycle carry a
@@ -418,7 +434,7 @@ Every rikishi has a **height** and a **weight**, drawn from a bell curve fitted 
 **Tags** live in `data/tags/<id>.json`. Each has one `effect` and a `bonus`; the Modifiers fields that effect names are multiplied by (1 + bonus), and a positive bonus always helps the owner.
 
 * **Height buckets** (Stunted, Short, Medium, Tall, Towering, split at z = ±0.5 and ±1.5) scale every joint's strength. **Weight buckets** (Lean, Light, Medium, Heavy, Massive) scale the body-stamina pool. All start at +0%.
-* **Special tags** (12): Sweaty, Buff Arms, Buff Legs, Calloused Hands, Calloused Feet, Intimidating Glare, Iron Grip, Thick Skull, Thick Hide, Deep Lungs, Barrel Core, Explosive. Their starting bonuses are guesses. With n special tags there are n(n−1)/2 distinct pairs, so 42 unique pairs need at least 10 tags (45 pairs). 12 tags gives 66, and the roster uses each tag exactly 7 times.
+* **Special tags** (18): Sweaty, Buff Arms, Buff Legs, Calloused Hands, Calloused Feet, Intimidating Glare, Iron Grip, Thick Skull, Thick Hide, Deep Lungs, Barrel Core, Explosive, plus six that reshape the body or the muscles: Low Centre (mass moved into the hips and thighs), Long Reach (longer arms), Leggy (longer thighs and shins), Supple (wider spine, neck and hip range), Twitchy (faster muscle activation and a bit faster contraction, but joints tire faster) and Diesel (weaker at the tachiai, strength builds over 4 s to above normal). Their starting bonuses are guesses. With n special tags there are n(n−1)/2 distinct pairs, so 42 unique pairs need at least 10 tags (45 pairs). The roster uses each of the first twelve 5 times and each of the newer six 4 times (84 slots don't split evenly over 18). The newer six were swapped in for a tag the wrestler's shikona doesn't come from, leaning toward bodies they suit (Long Reach and Leggy on taller wrestlers, Low Centre and Diesel on heavier ones, Supple and Twitchy on lighter ones). They enter the observation as their own block at the very end (env.TRAIT_OBS), so older policies still load.
 
 Tags don't appear in the observation, so every policy stays loadable on any body.
 

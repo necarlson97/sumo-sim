@@ -17,7 +17,7 @@ import numpy as np
 
 from . import roster
 from .body import EFFECTORS, scene_xml
-from .athlete import Athlete, Modifiers
+from .athlete import TRAIT_FIELDS, Athlete, Modifiers
 from .config import SimConfig
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
@@ -38,7 +38,7 @@ ACTION_LIMIT = 4.0
 # layout is a prefix-with-gaps of today's): own height and weight z, the log of
 # each of own Modifiers (as the tags declare them), the opponent's height and
 # weight z (0 without one). All zero for the untagged median wrestler alone.
-MOD_FIELDS = [f.name for f in fields(Modifiers)]
+MOD_FIELDS = [f.name for f in fields(Modifiers) if f.name not in TRAIT_FIELDS]
 BODY_OBS = 2 + len(MOD_FIELDS) + 2
 PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
 # Handedness (added for mirror-symmetry training, last again): own and the
@@ -46,7 +46,12 @@ PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
 # The mirror image of a right-hander is a left-hander (sumo/mirror.py).
 HAND_OBS = 2
 PRE_HAND_OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
-OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
+# Body-shape and muscle-character traits (Low Centre, Long Reach, Leggy, Supple,
+# Twitchy, Diesel; added after handedness, last again): the log of own
+# Modifiers in athlete.TRAIT_FIELDS.
+TRAIT_OBS = len(TRAIT_FIELDS)
+PRE_TRAIT_OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
+OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
 # The gait clock (last two command entries) was added after the first ladder
 # rungs were trained. Policies saved before it see two fewer inputs: the
 # clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
@@ -60,8 +65,8 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
-    if n_old == PRE_HAND_OBS_DIM:
-        return np.arange(PRE_HAND_OBS_DIM)
+    if n_old in (PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
+        return np.arange(n_old)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
     if n_old == PRE_BODY_OBS_DIM:
         return cols
@@ -137,7 +142,8 @@ class SumoEnv(gym.Env):
         if len(self._built_for) > 1:
             opp = np.array(roster.body_z(self._built_for[1 - i]))
             hand[1] = self._built_for[1 - i].handedness
-        return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp, hand])
+        return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp, hand,
+                               np.log([getattr(mods, f) for f in TRAIT_FIELDS])])
 
     def _build(self):
         """(Re)compile the MuJoCo model for the current athletes."""

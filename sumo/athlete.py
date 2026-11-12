@@ -31,6 +31,15 @@ class Modifiers:
     opponent_start_stamina: float = 1.0   # opponent's body stamina at the tachiai (clipped to 1)
     head_toughness: float = 1.0     # force for a full-drain head impact x this
     body_toughness: float = 1.0     # same for torso and limbs
+    # Body-shape and muscle-character traits (added after the fields above were in
+    # trained policies' observations, so they get their own block at the very end
+    # of the observation: TRAIT_FIELDS, see env.py).
+    low_centre: float = 1.0         # pelvis + thigh mass x this (rest scaled down to keep the total)
+    arm_length: float = 1.0         # upper arm, forearm and hand offset x this
+    leg_length: float = 1.0         # thigh and shin x this (the wrestler stands taller)
+    suppleness: float = 1.0         # range of motion of the spine, neck and hips x this
+    twitch: float = 1.0             # activation speed x this, vmax and joint fatigue x sqrt(this)
+    diesel: float = 1.0             # strength x diesel ** a(t), a ramping -1.5 -> 1 over DIESEL_RAMP s
 
     def joint_strength(self, joint_names: list[str]) -> list[float]:
         def group(n):
@@ -58,7 +67,39 @@ EFFECTS: dict[str, tuple[tuple[str, ...], float]] = {
     "opponent_start_stamina": (("opponent_start_stamina",), -1.0),
     "head_toughness": (("head_toughness",), 1.0),
     "body_toughness": (("body_toughness",), 1.0),
+    "low_centre": (("low_centre",), 1.0),
+    "arm_length": (("arm_length",), 1.0),
+    "leg_length": (("leg_length",), 1.0),
+    "suppleness": (("suppleness",), 1.0),
+    "twitch": (("twitch",), 1.0),
+    "diesel": (("diesel",), 1.0),
 }
+# The Modifiers in the observation's late trait block (env.py), in this order.
+TRAIT_FIELDS = ("low_centre", "arm_length", "leg_length", "suppleness", "twitch", "diesel")
+
+# Supple: which joints' ranges widen
+SUPPLE_JOINTS = ("lumbar", "thoracic", "neck", "hip")
+# Diesel: the strength exponent a(t) runs linearly from DIESEL_START to DIESEL_END
+# over the first DIESEL_RAMP seconds of the bout, then stays (diesel 1.1: x0.87
+# at the tachiai, x1.10 from 4 s on)
+DIESEL_START, DIESEL_END, DIESEL_RAMP = -1.5, 1.0, 4.0
+# Twitchy: muscle shortening speed and joint fatigue go with twitch ** this
+TWITCH_VMAX_POW, TWITCH_FATIGUE_POW = 0.5, 0.5
+
+
+def joint_range(name: str, lo_hi: tuple[float, float], mods: Modifiers) -> tuple[float, float]:
+    """A joint's range of motion for this wrestler (Supple widens some)."""
+    if mods.suppleness != 1.0 and name.startswith(SUPPLE_JOINTS):
+        return lo_hi[0] * mods.suppleness, lo_hi[1] * mods.suppleness
+    return lo_hi
+
+
+def diesel_factor(diesel: float, t: float) -> float:
+    """Strength multiplier t seconds into the bout."""
+    if diesel == 1.0:
+        return 1.0
+    a = DIESEL_START + (DIESEL_END - DIESEL_START) * min(max(t / DIESEL_RAMP, 0.0), 1.0)
+    return diesel ** a
 
 
 def apply_effect(mods: Modifiers, effect: str, bonus: float) -> Modifiers:

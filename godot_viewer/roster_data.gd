@@ -23,6 +23,12 @@ const EFFECTS := {
 	"opponent_start_stamina": ["opponent's starting stamina", -1.0],
 	"head_toughness": ["head toughness", 1.0],
 	"body_toughness": ["body toughness", 1.0],
+	"low_centre": ["hip and thigh mass", 1.0],
+	"arm_length": ["arm length", 1.0],
+	"leg_length": ["leg length", 1.0],
+	"suppleness": ["spine and hip range", 1.0],
+	"twitch": ["muscle activation speed", 1.0],
+	"diesel": ["late-bout strength", 1.0],
 }
 
 

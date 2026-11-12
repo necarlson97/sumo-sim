@@ -215,7 +215,7 @@ func _build_walkers(data: Dictionary) -> void:
 	for wi in list.size():
 		var w: Dictionary = list[wi]
 		var t := 0.5 if hi <= lo else (float(w["mass"]) - lo) / (hi - lo)
-		var skin := Style.memphis_skin(0.1 + 0.8 * t).lerp(Style.memphis_skin(float(w["cell"][0]) / 4.0), 0.25)
+		var skin := Style.size_skin(float(w["cell"][0]) / 4.0, t)
 		var belt := Style.complement(skin)
 		var root := Node3D.new()
 		add_child(root)
@@ -552,6 +552,7 @@ func _build_environment() -> void:
 	ground.mesh = pm
 	var gm := ShaderMaterial.new()
 	gm.shader = load("res://walk_lab_ground.gdshader")
+	gm.render_priority = -10   # it fades out (transparent): draw before the arrows
 	gm.set_shader_parameter("fade_to", Style.HORIZON)
 	ground.material_override = gm
 	add_child(ground)

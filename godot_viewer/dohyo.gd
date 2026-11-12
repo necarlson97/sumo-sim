@@ -81,6 +81,7 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> v
 func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://dohyo.gdshader")
+	m.render_priority = -10   # it fades out (transparent): draw before the icons
 	m.set_shader_parameter("ring_radius", radius)
 	m.set_shader_parameter("bale", bale)
 	m.set_shader_parameter("is_floor", is_floor)

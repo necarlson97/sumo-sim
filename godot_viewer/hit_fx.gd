@@ -1,0 +1,153 @@
+extends Node3D
+## Everything a blow sets off on one wrestler, in one place: hit(ev) hands the
+## blow to each effect, step(dt) advances them on a fixed clock and redraw()
+## shows them, so a lab can fast-forward and a replay can re-run from 0.
+##
+## A blow `ev`:
+##   part      the collider it landed on ("head", "chest", ...: posed_wrestler geom kinds)
+##   point     where, in world space
+##   dir       unit world direction the blow travels
+##   strength  0..1, about 1 for a full-power thrust
+##
+## Effects so far:
+##   wince      the face shuts the eye on the struck side and grits (face.gd)
+##   flinch     the head snaps away from the blow on a damped spring
+##   nosebleed  near the middle of the face (nosebleed.gd)
+##   impact     a quick starburst where it landed
+## Room for more: bruises / redness, sweat spray, a camera kick for big blows, ...
+
+const Nosebleed = preload("res://nosebleed.gd")
+const Style = preload("res://style.gd")
+
+const FLINCH_KICK := 4.0      # rad/s of head turn per unit strength
+const FLINCH_K := 260.0       # spring stiffness (1/s²)
+const FLINCH_DAMP := 0.45     # damping ratio
+const STAR_TIME := 0.16       # s the starburst shows
+const STAR_R := 0.07          # m, at full strength
+
+var w                         # posed_wrestler.gd
+var nosebleed
+var t := 0.0
+var events: Array = []        # blows taken, oldest first (each gets "t")
+
+var _head: Node3D
+var _rest_head := Basis.IDENTITY
+var _theta := Vector3.ZERO    # head flinch, axis * angle in the head's own frame
+var _omega := Vector3.ZERO
+var _star: MeshInstance3D
+
+
+func setup(wrestler) -> void:
+	w = wrestler
+	_head = w.parts["head"]
+	_rest_head = _head.basis
+	nosebleed = Nosebleed.new()
+	add_child(nosebleed)
+	nosebleed.setup(w)
+	_star = MeshInstance3D.new()
+	_star.mesh = _star_mesh()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	m.vertex_color_use_as_albedo = true
+	m.render_priority = 10
+	_star.material_override = m
+	_star.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_star.top_level = true
+	_star.visible = false
+	add_child(_star)
+
+
+func reset() -> void:
+	t = 0.0
+	events.clear()
+	_theta = Vector3.ZERO
+	_omega = Vector3.ZERO
+	if w.face:
+		w.face.hit_t = PackedFloat32Array()
+		w.face.hit_side = []
+	nosebleed.reset()
+
+
+func hit(ev: Dictionary) -> void:
+	ev["t"] = t
+	events.append(ev)
+	_wince(ev)
+	_flinch(ev)
+	nosebleed.on_hit(ev)
+
+
+func step(dt: float) -> void:
+	t += dt
+	# semi-implicit spring: the head's flinch settles back to rest
+	var c := 2.0 * FLINCH_DAMP * sqrt(FLINCH_K)
+	_omega += (-FLINCH_K * _theta - c * _omega) * dt
+	_theta += _omega * dt
+	nosebleed.step(dt)
+
+
+func redraw() -> void:
+	var ang := _theta.length()
+	_head.basis = _rest_head * (Basis(_theta / ang, ang) if ang > 1e-6 else Basis.IDENTITY)
+	if w.face:
+		w.face.update(t)
+	if w.breath:
+		w.breath.update(t)
+	nosebleed.redraw()
+	_draw_star()
+
+
+# ---------------------------------------------------------------------- effects
+
+func _wince(ev: Dictionary) -> void:
+	if not w.face or ev["part"] != "head":
+		return
+	var local: Vector3 = _head.global_transform.affine_inverse() * (ev["point"] as Vector3)
+	w.face.hit_t.append(t)
+	w.face.hit_side.append("l" if local.z < 0.0 else "r")
+
+
+func _flinch(ev: Dictionary) -> void:
+	if ev["part"] != "head":
+		return
+	var inv := _head.global_basis.inverse()
+	var d: Vector3 = (inv * (ev["dir"] as Vector3)).normalized()
+	var arm: Vector3 = _head.global_transform.affine_inverse() * (ev["point"] as Vector3)
+	# tip the way it's pushed, plus a turn from an off-centre blow
+	var axis := Vector3.UP.cross(d) + arm.cross(d) / maxf(arm.length(), 1e-3) * 0.6
+	_omega += axis * FLINCH_KICK * float(ev["strength"])
+
+
+func _draw_star() -> void:
+	if events.is_empty():
+		_star.visible = false
+		return
+	var ev: Dictionary = events[-1]
+	var age := t - float(ev["t"])
+	if age < 0.0 or age > STAR_TIME:
+		_star.visible = false
+		return
+	var k := age / STAR_TIME
+	_star.visible = true
+	_star.global_position = ev["point"]
+	_star.scale = Vector3.ONE * STAR_R * (0.5 + 0.5 * float(ev["strength"])) * sin(PI * sqrt(k))
+
+
+## A flat 8-point starburst, butter with an ink rim, radius 1 facing +z.
+static func _star_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for layer in 2:
+		var sc := 1.0 if layer == 0 else 0.8
+		var col := Style.INK if layer == 0 else Style.BUTTER
+		var z := 0.0 if layer == 0 else 0.001
+		for i in 16:
+			var a0 := TAU * i / 16.0
+			var a1 := TAU * (i + 1) / 16.0
+			var r0 := (1.0 if i % 2 == 0 else 0.45) * sc
+			var r1 := (1.0 if (i + 1) % 2 == 0 else 0.45) * sc
+			for p in [Vector3(0, 0, z), Vector3(cos(a0) * r0, sin(a0) * r0, z), Vector3(cos(a1) * r1, sin(a1) * r1, z)]:
+				st.set_color(col)
+				st.add_vertex(p)
+	return st.commit()

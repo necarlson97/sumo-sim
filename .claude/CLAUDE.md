@@ -28,12 +28,17 @@ The kimarite museum is a second scene in the same project: append
 `-- --kimarite=yorikiri --shot=F:\abs\out.png` for one still, or
 `-- --sheet=F:\abs\dir [--only=a,b]` for a front + side still of each pose.
 
-The walk lab is a third scene: `res://walk_lab.tscn`. It needs the Python side
+The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a
+scripted run of blows (`hit_lab.gd` SCRIPT), for checking hit effects
+(`hit_fx.gd`, `nosebleed.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`.
+
+The walk lab is a fourth scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if
 nothing is listening on port 8765, and stops on exit. For a still:
 `-- --shot=F:\abs\out.png --at=5 --cmd=1,0 [--grid=3]`; add
 `--height=0.8 --params=helpers_idle=1` for a crouch. Headless checks of the
 gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`
 (`--height 0.9,0.8 --set helpers_idle=1` for crouched).
-The backward walk has its own parameters (`GaitParams.*_back`); retune them alone,
-leaving the forward walk untouched, with `scripts\tune_gait.py --space back`.
+The forward and backward walks each have their own parameters (`GaitParams.*_fwd`
+/ `*_back`); retune one alone, leaving every other walk untouched, with
+`scripts\tune_gait.py --space fwd` (or `back`).

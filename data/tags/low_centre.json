@@ -1,0 +1,25 @@
+{
+  "id": "low_centre",
+  "name": "Low Centre",
+  "kind": "special",
+  "description": "Mass sits low in the hips and thighs (the rest of the body carries less): hard to lift or tip, slower to turn the hips.",
+  "effect": "low_centre",
+  "bonus": 0.25,
+  "bonus_range": [
+    -0.3,
+    0.8
+  ],
+  "epithets": [
+    "Low-Slung",
+    "Squat-Hipped",
+    "Anchored"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

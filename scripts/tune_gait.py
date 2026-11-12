@@ -23,9 +23,11 @@ reads it (the walk lab, and later the env).
 
 --space back searches only the backward walk's own parameters (GaitParams
 *_back, BACK_SPACE) on the backward commands, and merges the result into the
-existing file, so the forward walk (and any policy trained on it) is untouched:
+existing file, so every other walk is untouched; --space fwd does the same for
+the forward walk (*_fwd):
 
     python scripts/tune_gait.py --space back --fixed '{"v_back": 0.6}'
+    python scripts/tune_gait.py --space fwd
 
 (--fixed values are saved with the result in that mode.)
 """
@@ -62,6 +64,8 @@ BACK_SPACE = [
     ("lean_back", -0.25, 0.25),
 ]
 BACK_COMMANDS = ["back", "half back", "back-left", "mixed"]
+FWD_SPACE = [(n.replace("_back", "_fwd"), lo, hi) for n, lo, hi in BACK_SPACE]
+FWD_COMMANDS = ["forward", "half fwd", "fwd-right", "fwd+turn", "mixed", "shoved"]
 
 
 def decode(x: np.ndarray) -> dict:
@@ -124,13 +128,14 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated command names")
     ap.add_argument("--fixed", default="", help="json of params held fixed (not searched)")
     ap.add_argument("--out", default="", help="where the best set goes (default data/gait_params.json at height 1)")
-    ap.add_argument("--space", default="all", choices=("all", "back"), help="back: only the backward walk's params")
+    ap.add_argument("--space", default="all", choices=("all", "back", "fwd"),
+                    help="back / fwd: only that direction's own params")
     args = ap.parse_args()
     global SPACE
-    if args.space == "back":
-        SPACE = BACK_SPACE
+    if args.space != "all":
+        SPACE = BACK_SPACE if args.space == "back" else FWD_SPACE
         if not args.only:
-            args.only = ",".join(BACK_COMMANDS)
+            args.only = ",".join(BACK_COMMANDS if args.space == "back" else FWD_COMMANDS)
     heights = [float(x) for x in args.height.split(",")]
     only = [s for s in args.only.split(",") if s] or None
     fixed = json.loads(args.fixed) if args.fixed else {}
@@ -146,11 +151,12 @@ def main():
             start.update(json.load(fh).get("params", {}))
     if args.start:
         start.update(json.loads(args.start))
-    for name, _, _ in BACK_SPACE:            # unset backward params start at the forward walk's
-        if name.endswith("_back") and start.get(name, 0.0) != start.get(name, 0.0):
-            start[name] = start[name[:-5]]
-    keep = {}                                # --space back: everything else in the file stays
-    if args.space == "back" and os.path.exists(out_path):
+    for name, _, _ in BACK_SPACE + FWD_SPACE:    # unset directional params start at the shared ones
+        base, _, sfx = name.rpartition("_")
+        if sfx in ("back", "fwd") and base != "lean" and start.get(name, 0.0) != start.get(name, 0.0):
+            start[name] = start[base]
+    keep = {}                                # --space back / fwd: everything else in the file stays
+    if args.space != "all" and os.path.exists(out_path):
         with open(out_path) as fh:
             keep = json.load(fh).get("params", {})
     n = len(SPACE)
@@ -172,7 +178,7 @@ def main():
                        "heights": heights, "fixed": fixed,
                        "summary": summary(best[2]),
                        "params": {k: round(float(v), 4) for k, v in
-                                  ({**keep, **fixed, **best[1]} if args.space == "back" else best[1]).items()}},
+                                  ({**keep, **fixed, **best[1]} if args.space != "all" else best[1]).items()}},
                       fh, indent=1)
 
     with ProcessPoolExecutor(args.workers) as ex:

@@ -1,0 +1,25 @@
+{
+  "id": "supple",
+  "name": "Supple",
+  "kind": "special",
+  "description": "Spine, neck and hips bend further before they stop: survives at the edge and twists out of holds.",
+  "effect": "suppleness",
+  "bonus": 0.2,
+  "bonus_range": [
+    -0.3,
+    0.5
+  ],
+  "epithets": [
+    "Supple",
+    "Willowy",
+    "Rubber"
+  ],
+  "balance": {
+    "settled": false,
+    "wins": 0,
+    "losses": 0,
+    "draws": 0,
+    "recent": "",
+    "history": []
+  }
+}

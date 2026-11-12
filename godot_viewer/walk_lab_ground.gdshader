@@ -3,7 +3,7 @@
 // drift read at a glance. The plane follows the camera; the grid stays put in
 // the world, and fades out with distance from `centre`.
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
+render_mode specular_disabled, cull_disabled, depth_draw_always;
 #include "res://look.gdshaderinc"
 
 uniform vec3 clay : source_color = vec3(0.84, 0.81, 0.87);
@@ -35,8 +35,11 @@ void fragment() {
 	c *= 0.965 + 0.07 * speck;
 	float line = max(0.55 * grid(p, 1.0, 0.012), grid(p, 5.0, 0.03));
 	c = mix(c, line_color, line * (0.85 + 0.15 * speck));
-	c = mix(c, fade_to, smoothstep(fade.x, fade.y, length(p - centre)));
+	// far off, fade out to show the sky itself, so the floor's edge meets
+	// the background exactly from any angle
+	float f = smoothstep(fade.x, fade.y, length(p - centre));
 	ALBEDO = c;
+	ALPHA = 1.0 - f;
 	ROUGHNESS = 1.0;
 }
 
