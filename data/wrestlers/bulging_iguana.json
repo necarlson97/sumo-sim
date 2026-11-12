@@ -1,6 +1,7 @@
 {
   "id": "bulging_iguana",
   "shikona": "Bulging Iguana",
+  "shikona_kanji": "膨鬣蜥",
   "stable": "ancient_lizards",
   "height_cm": 180.0,
   "weight_kg": 131.7,
@@ -22,6 +23,7 @@
   "eyes": "wide",
   "mouth": "tongue",
   "outtie": false,
+  "body_hair": "straight",
   "policy": null,
   "rank": null,
   "history": []

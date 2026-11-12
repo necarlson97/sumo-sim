@@ -1,6 +1,7 @@
 {
   "id": "rooted_willow",
   "shikona": "Rooted Willow",
+  "shikona_kanji": "根柳",
   "stable": "lost_spirits",
   "height_cm": 197.7,
   "weight_kg": 194.4,
@@ -19,7 +20,7 @@
       "thick_hide"
     ]
   },
-  "eyes": "half_lidded",
+  "eyes": "tired squint",
   "mouth": "frown",
   "outtie": false,
   "policy": null,

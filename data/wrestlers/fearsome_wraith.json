@@ -1,6 +1,7 @@
 {
   "id": "fearsome_wraith",
   "shikona": "Fearsome Wraith",
+  "shikona_kanji": "猛霊",
   "stable": "lost_spirits",
   "height_cm": 186.2,
   "weight_kg": 144.6,
@@ -20,7 +21,7 @@
     ]
   },
   "eyes": "hollow",
-  "mouth": "snarl",
+  "mouth": "small smirk",
   "outtie": false,
   "policy": null,
   "rank": null,

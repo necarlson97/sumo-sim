@@ -1,6 +1,7 @@
 {
   "id": "stone_headed_prism",
   "shikona": "Stone-Headed Prism",
+  "shikona_kanji": "石頭晶",
   "stable": "angular_solids",
   "height_cm": 182.8,
   "weight_kg": 143.9,
@@ -19,9 +20,10 @@
       "twitchy"
     ]
   },
-  "eyes": "hollow",
+  "eyes": "small squint",
   "mouth": "flat",
   "outtie": false,
+  "body_hair": "wavy",
   "policy": null,
   "rank": null,
   "history": []

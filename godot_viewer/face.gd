@@ -158,6 +158,7 @@ static func _texture(kind: String, art: String) -> Texture2D:
 			push_warning("face art missing: " + path)
 			_textures[key] = null
 		else:
+			img.fix_alpha_edges()     # bleed colour into clear pixels, or filtering darkens the rim
 			img.generate_mipmaps()
 			_textures[key] = ImageTexture.create_from_image(img)
 	return _textures[key]

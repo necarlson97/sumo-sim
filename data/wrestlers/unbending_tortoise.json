@@ -1,6 +1,7 @@
 {
   "id": "unbending_tortoise",
   "shikona": "Unbending Tortoise",
+  "shikona_kanji": "不屈亀",
   "stable": "ancient_lizards",
   "height_cm": 179.1,
   "weight_kg": 156.5,
@@ -19,7 +20,7 @@
       "deep_lungs"
     ]
   },
-  "eyes": "half_lidded",
+  "eyes": "tired squint",
   "mouth": "flat",
   "outtie": false,
   "policy": null,

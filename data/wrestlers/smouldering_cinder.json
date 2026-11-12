@@ -1,6 +1,7 @@
 {
   "id": "smouldering_cinder",
   "shikona": "Smouldering Cinder",
+  "shikona_kanji": "燻燼",
   "stable": "volcanics",
   "height_cm": 174.4,
   "weight_kg": 140.0,
@@ -19,7 +20,7 @@
       "twitchy"
     ]
   },
-  "eyes": "glare",
+  "eyes": "less wide",
   "mouth": "frown",
   "outtie": false,
   "policy": null,

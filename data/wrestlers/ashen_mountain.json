@@ -1,6 +1,7 @@
 {
   "id": "ashen_mountain",
   "shikona": "Ashen Mountain",
+  "shikona_kanji": "灰山",
   "stable": "volcanics",
   "height_cm": 183.7,
   "weight_kg": 139.8,
@@ -19,8 +20,8 @@
       "sweaty"
     ]
   },
-  "eyes": "half_lidded",
-  "mouth": "gritted",
+  "eyes": "less wide",
+  "mouth": "chub frown",
   "outtie": false,
   "policy": null,
   "rank": null,

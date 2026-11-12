@@ -18,6 +18,7 @@ extends Node3D
 const Face = preload("res://face.gd")
 const Breath = preload("res://breath.gd")
 const BodyMarks = preload("res://body_marks.gd")
+const BodyHair = preload("res://body_hair.gd")
 const Poses = preload("res://poses.gd")
 const Style = preload("res://style.gd")
 
@@ -44,6 +45,7 @@ var geoms := {}           # geom kind ("mawashi", "hand_l", ...) -> [MeshInstanc
 var pelvis: Node3D
 var face
 var breath
+var hair                  # body_hair.gd, in the roster's style
 var spec := {}
 var _t := 0.0
 
@@ -99,6 +101,9 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup(info, TICK, int(LOOP / TICK) + 1, pivots)
+	hair = BodyHair.new()
+	add_child(hair)
+	hair.setup(geoms, BodyHair.style_of(info["name"]))
 	_t = (absi(hash(p + info["name"])) % 1000) / 1000.0 * LOOP
 
 

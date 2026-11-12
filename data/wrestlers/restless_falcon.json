@@ -1,6 +1,7 @@
 {
   "id": "restless_falcon",
   "shikona": "Restless Falcon",
+  "shikona_kanji": "騒隼",
   "stable": "wind_walkers",
   "height_cm": 186.6,
   "weight_kg": 157.3,
@@ -20,7 +21,7 @@
     ]
   },
   "eyes": "wide",
-  "mouth": "gritted",
+  "mouth": "flat frown",
   "outtie": true,
   "policy": null,
   "rank": null,

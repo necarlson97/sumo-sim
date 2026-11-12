@@ -1,6 +1,7 @@
 {
   "id": "silent_ember",
   "shikona": "Silent Ember",
+  "shikona_kanji": "静熾",
   "stable": "volcanics",
   "height_cm": 176.9,
   "weight_kg": 159.6,
@@ -19,7 +20,7 @@
       "low_centre"
     ]
   },
-  "eyes": "glare",
+  "eyes": "tired wide",
   "mouth": "flat",
   "outtie": false,
   "policy": null,

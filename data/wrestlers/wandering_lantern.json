@@ -1,6 +1,7 @@
 {
   "id": "wandering_lantern",
   "shikona": "Wandering Lantern",
+  "shikona_kanji": "迷灯",
   "stable": "lost_spirits",
   "height_cm": 183.0,
   "weight_kg": 154.4,
@@ -19,9 +20,10 @@
       "thick_skull"
     ]
   },
-  "eyes": "hollow",
+  "eyes": "tired wide",
   "mouth": "open",
   "outtie": false,
+  "body_hair": "wavy",
   "policy": null,
   "rank": null,
   "history": []

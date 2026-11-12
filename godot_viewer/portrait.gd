@@ -9,6 +9,7 @@ extends SubViewport
 const Face = preload("res://face.gd")
 const Breath = preload("res://breath.gd")
 const BodyMarks = preload("res://body_marks.gd")
+const BodyHair = preload("res://body_hair.gd")
 const Poses = preload("res://poses.gd")
 const Style = preload("res://style.gd")
 
@@ -111,6 +112,7 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			root.add_child(node)
 
 	var pivots: Array = []
+	var kinds := {}           # geom kind -> [MeshInstance3D, geom], for the hair
 	for g in data["geoms"]:
 		if not index.has(int(g["body"])):
 			continue
@@ -118,6 +120,7 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 		var part: String = index[int(g["body"])]
 		var mi := Style.geom_mesh(g)
 		var kind := gname.trim_prefix(prefix)
+		kinds[kind] = [mi, g]
 		if Breath.DEPTH.has(kind):
 			var pivot := Node3D.new()
 			pivot.position = mi.position
@@ -138,6 +141,9 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup({"name": info.get("name", prefix), "prefix": prefix}, TICK, int(LOOP / TICK) + 1, pivots)
+	var hair := BodyHair.new()
+	root.add_child(hair)
+	hair.setup(kinds, BodyHair.style_of(str(info.get("name", ""))))
 
 
 ## Orthographic camera fitted to the posed body: from just above the head down

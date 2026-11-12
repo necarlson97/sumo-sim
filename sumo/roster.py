@@ -3,7 +3,9 @@
   data/tags/<id>.json       a trait: kind (height / weight / special), effect,
                             current bonus, and its balance record
   data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members
-  data/wrestlers/<id>.json  a rikishi: size, skin, tags, face (eyes, mouth), stable,
+  data/kanji.json           kanji for every moniker word (shikona_kanji)
+  data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), size, skin, tags, face (eyes, mouth), stable,
+                            body hair (a style from assets/body_hair; no key: none),
                             rank and history
   data/banzuke.json         the current ranking (see honbasho.py)
 
@@ -41,7 +43,7 @@ def load_all(kind: str) -> dict[str, dict]:
     out = {}
     for f in sorted(os.listdir(d)):
         if f.endswith(".json"):
-            with open(os.path.join(d, f)) as fh:
+            with open(os.path.join(d, f), encoding="utf-8") as fh:
                 item = json.load(fh)
             out[item["id"]] = item
     return out
@@ -50,8 +52,8 @@ def load_all(kind: str) -> dict[str, dict]:
 def save(kind: str, item: dict):
     os.makedirs(_dir(kind), exist_ok=True)
     path = os.path.join(_dir(kind), item["id"] + ".json")
-    with open(path + ".tmp", "w") as fh:
-        json.dump(item, fh, indent=2)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(item, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     os.replace(path + ".tmp", path)
 
@@ -242,6 +244,8 @@ def resolve_athlete(spec: str) -> Athlete:
 
 # ---------------------------------------------------------------------- looks
 OUTTIE_SHARE = 0.10   # of people with an outie belly button (the rest are innies)
+BODY_HAIR_SHARE = 0.25   # of wrestlers with back hair, split evenly over the styles
+BODY_HAIR_DIR = os.path.join(os.path.dirname(DATA_DIR), "assets", "body_hair")
 
 # Monk Skin Tone scale (Google / Ellis Monk), light to dark.
 SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
@@ -259,6 +263,20 @@ def skin_tone(t: float) -> list[float]:
 
 GENERIC_EPITHETS = ["Black", "White", "Red", "Golden", "Silver", "Sparkling", "Dead", "Silent",
                     "Lonely", "Thundering", "Hidden", "Iron", "Proud", "Crimson", "Pale", "Wild"]
+
+
+def load_kanji() -> dict:
+    with open(os.path.join(DATA_DIR, "kanji.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def shikona_kanji(name: str, kanji: dict | None = None) -> str:
+    """The kanji form of an english shikona ("Ashen Mountain" -> 灰山): each
+    word's kanji from data/kanji.json, run together. Raises KeyError on a word
+    with none, so new epithets / nouns get one."""
+    kanji = kanji or load_kanji()
+    epithet, noun = name.rsplit(" ", 1)
+    return kanji["epithets"][epithet] + kanji["nouns"][noun]
 
 
 def make_moniker(rng, w: dict, tags: dict, stable: dict, taken: set[str]) -> str:
@@ -320,7 +338,7 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
     for i in range(n):
         hz, wz = sample_size(rng)
         w = {
-            "id": None, "shikona": None, "stable": str(slots[i]),
+            "id": None, "shikona": None, "shikona_kanji": None, "stable": str(slots[i]),
             "height_cm": round(z_to_value(hz, POP.height_cm), 1),
             "weight_kg": round(z_to_value(wz, POP.weight_kg), 1),
             "height_z": round(hz, 3), "weight_z": round(wz, 3),
@@ -336,9 +354,38 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
         name = make_moniker(rng, w, tags, stables[w["stable"]], taken)
         taken.add(name)
         w["shikona"], w["id"] = name, slug(name)
+        w["shikona_kanji"] = shikona_kanji(name)
         stables[w["stable"]]["members"].append(w["id"])
         wrestlers.append(w)
     # drawn last, so the rest of a seeded roster is unchanged
     for i in rng.choice(n, round(n * OUTTIE_SHARE), replace=False):
         wrestlers[i]["outtie"] = True
+    assign_body_hair(rng, wrestlers)
     return wrestlers, stables
+
+
+def body_hair_styles() -> list[str]:
+    """The body hair styles there's art for: assets/body_hair/<style>.png."""
+    if not os.path.isdir(BODY_HAIR_DIR):
+        return []
+    return sorted(f[:-4] for f in os.listdir(BODY_HAIR_DIR) if f.endswith(".png"))
+
+
+def assign_body_hair(rng, wrestlers: list[dict]):
+    """Give about BODY_HAIR_SHARE of `wrestlers` back hair, the same number in each
+    style; the rest have no "body_hair" key. Replaces any earlier assignment."""
+    styles = body_hair_styles()
+    for w in wrestlers:
+        w.pop("body_hair", None)
+    if not styles:
+        return
+    each = max(1, round(len(wrestlers) * BODY_HAIR_SHARE / len(styles)))
+    picks = rng.choice(len(wrestlers), min(each * len(styles), len(wrestlers)), replace=False)
+    for k, i in enumerate(picks):
+        w = wrestlers[i]
+        style = styles[k % len(styles)]
+        # keep it beside the other looks ("outtie"), not after the history
+        items = list(w.items())
+        at = next((j + 1 for j, (key, _) in enumerate(items) if key == "outtie"), len(items))
+        w.clear()
+        w.update(items[:at] + [("body_hair", style)] + items[at:])

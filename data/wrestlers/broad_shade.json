@@ -1,6 +1,7 @@
 {
   "id": "broad_shade",
   "shikona": "Broad Shade",
+  "shikona_kanji": "広影",
   "stable": "lost_spirits",
   "height_cm": 196.4,
   "weight_kg": 187.2,
@@ -19,9 +20,10 @@
       "sweaty"
     ]
   },
-  "eyes": "hollow",
-  "mouth": "grin",
+  "eyes": "tired beady",
+  "mouth": "small flat",
   "outtie": false,
+  "body_hair": "stubble",
   "policy": null,
   "rank": null,
   "history": []

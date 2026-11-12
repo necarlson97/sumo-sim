@@ -47,12 +47,17 @@ from dataclasses import dataclass, field, fields, replace
 import mujoco
 import numpy as np
 
+from .body import pelvis_height
+
 PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
 
 LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
 FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
 # params the forward and backward walks each have their own of (*_fwd, *_back)
 DIR_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv")
+# params the crouched walk has its own of (*_low), blended in by how far the hips
+# are below standing (Gait.height); lean_low is extra, on top of the rest
+LOW_PARAMS = ("period", "swing", "lift", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp")
 
 
 @dataclass
@@ -122,6 +127,22 @@ class GaitParams:
     place_gain_back: float = float("nan")
     stance_kv_back: float = float("nan")
     lean_back: float = 0.0           # rad of extra trunk lean the upright helper holds walking back (+ = forward)
+    # walking crouched has its own (LOW_PARAMS), blended in by Gait.height, the
+    # pelvis height x neutral standing (smoothed over height_tau): 0 from low_top
+    # up, all of it from low_at down. Measured, not commanded, so it follows
+    # whatever height the policy holds. NaN = the value above (no change).
+    low_top: float = 0.88            # under the everyday walk's own dip (~0.90-0.92 walking forward)
+    low_at: float = 0.7
+    height_tau: float = 0.3          # s
+    period_low: float = float("nan")
+    swing_low: float = float("nan")
+    lift_low: float = float("nan")
+    sway_low: float = float("nan")
+    place_gain_low: float = float("nan")
+    stance_kv_low: float = float("nan")
+    torso_kp_low: float = float("nan")
+    upright_kp_low: float = float("nan")
+    lean_low: float = 0.0            # rad of extra forward trunk lean at low_at and below (+ = forward)
 
     def update(self, **kw):
         names = {f.name: f.type for f in fields(self)}
@@ -135,10 +156,22 @@ class GaitParams:
     def directional(self, b: float, suffix: str) -> "GaitParams":
         """These params with one direction's own (`*_fwd` / `*_back`) blended in
         by b in [0, 1]. b = 0 returns self unchanged."""
+        return self._blend(DIR_PARAMS, b, suffix)
+
+    def lowered(self, c: float) -> "GaitParams":
+        """These params with the crouched walk's own (`*_low`) blended in by c in
+        [0, 1]. c = 0 returns self unchanged."""
+        return self._blend(LOW_PARAMS, c, "_low")
+
+    def low_share(self, height: float) -> float:
+        """How much of the crouched walk's params a hip height (x standing) gets."""
+        return float(np.clip((self.low_top - height) / (self.low_top - self.low_at), 0.0, 1.0))
+
+    def _blend(self, names, b: float, suffix: str) -> "GaitParams":
         if b <= 0.0:
             return self
         q = replace(self)
-        for name in DIR_PARAMS:
+        for name in names:
             v = getattr(self, name + suffix)
             if v == v:                   # not NaN
                 setattr(q, name, (1.0 - b) * getattr(self, name) + b * v)
@@ -171,12 +204,16 @@ class Gait:
     # forward chest tilt (rad) the upright helper should hold instead of vertical:
     # a crouch leans the trunk forward on purpose (sumo/posture.py). 0 = vertical.
     lean_ref: float = 0.0
+    # pelvis height x neutral standing, smoothed (GaitParams.height_tau); NaN until
+    # the first step. Picks how much of the crouched walk's params apply.
+    height: float = float("nan")
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
+        self.height = float("nan")
         self.info = {}
 
     def velocity(self, cmd: np.ndarray, k: float) -> np.ndarray:
@@ -205,7 +242,12 @@ class Gait:
         self.cmd = self.cmd + np.clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
         fwd = float(np.clip(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
         back = float(np.clip(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
-        p = self.p.directional(fwd, "_fwd").directional(back, "_back")
+        pel = w.b["pelvis"]
+        z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
+        a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
+        self.height = z if self.height != self.height else self.height + a_h * (z - self.height)
+        low = self.p.low_share(self.height)
+        p = self.p.directional(fwd, "_fwd").directional(back, "_back").lowered(low)
         v = self.velocity(self.cmd, k)
         omega = self.turn_rate(self.cmd)
         self.phase = (self.phase + dt / p.period) % 1.0
@@ -227,7 +269,6 @@ class Gait:
         h = p.lift * k * gate
 
         o, Rh, _ = w.heading(d)
-        pel = w.b["pelvis"]
         v_body = (d.subtree_linvel[pel] @ Rh)[:2]
         err = v_body - v
         shift = np.zeros(2)
@@ -300,7 +341,7 @@ class Gait:
         if p.upright:
             up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh      # chest's up axis, heading frame
             tilt = up[:2]                                          # + x: leaning forward
-            lean = self.lean_ref + back * p.lean_back + fwd * p.lean_fwd
+            lean = self.lean_ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low
             if lean:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
@@ -331,7 +372,8 @@ class Gait:
             tau *= eng
         w.tau_ff = tau
         self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
-                     "swing": swinging, "lift": h, "shift": shift, "gate": gate, "fwd": fwd, "back": back}
+                     "swing": swinging, "lift": h, "shift": shift, "gate": gate, "fwd": fwd, "back": back,
+                     "height": self.height, "low": low}
         return self.info
 
     @staticmethod

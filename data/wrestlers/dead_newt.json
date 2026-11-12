@@ -1,6 +1,7 @@
 {
   "id": "dead_newt",
   "shikona": "Dead Newt",
+  "shikona_kanji": "死井守",
   "stable": "ancient_lizards",
   "height_cm": 170.5,
   "weight_kg": 140.3,
@@ -19,8 +20,8 @@
       "explosive"
     ]
   },
-  "eyes": "hollow",
-  "mouth": "tongue",
+  "eyes": "tired squint",
+  "mouth": "small frown",
   "outtie": false,
   "policy": null,
   "rank": null,

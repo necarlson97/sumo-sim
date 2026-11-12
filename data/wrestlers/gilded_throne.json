@@ -1,6 +1,7 @@
 {
   "id": "gilded_throne",
   "shikona": "Gilded Throne",
+  "shikona_kanji": "金座",
   "stable": "royal_bloods",
   "height_cm": 188.5,
   "weight_kg": 235.6,
@@ -19,7 +20,7 @@
       "diesel"
     ]
   },
-  "eyes": "half_lidded",
+  "eyes": "less wide",
   "mouth": "smirk",
   "outtie": false,
   "policy": null,

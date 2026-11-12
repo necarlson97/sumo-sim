@@ -1,6 +1,7 @@
 {
   "id": "towering_wedge",
   "shikona": "Towering Wedge",
+  "shikona_kanji": "聳楔",
   "stable": "angular_solids",
   "height_cm": 200.9,
   "weight_kg": 206.5,
@@ -20,7 +21,7 @@
     ]
   },
   "eyes": "glare",
-  "mouth": "wavy",
+  "mouth": "small smirk",
   "outtie": false,
   "policy": null,
   "rank": null,

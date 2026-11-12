@@ -1,6 +1,7 @@
 {
   "id": "solid_cube",
   "shikona": "Solid Cube",
+  "shikona_kanji": "堅角",
   "stable": "angular_solids",
   "height_cm": 181.1,
   "weight_kg": 139.3,

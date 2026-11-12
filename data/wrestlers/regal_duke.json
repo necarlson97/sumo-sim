@@ -1,6 +1,7 @@
 {
   "id": "regal_duke",
   "shikona": "Regal Duke",
+  "shikona_kanji": "王公",
   "stable": "royal_bloods",
   "height_cm": 191.2,
   "weight_kg": 165.5,
@@ -22,6 +23,7 @@
   "eyes": "squint",
   "mouth": "smirk",
   "outtie": false,
+  "body_hair": "straight",
   "policy": null,
   "rank": null,
   "history": []

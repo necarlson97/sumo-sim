@@ -30,6 +30,15 @@ the forward walk (*_fwd):
     python scripts/tune_gait.py --space fwd
 
 (--fixed values are saved with the result in that mode.)
+
+--space low searches only the crouched walk's own parameters (GaitParams
+*_low, LOW_SPACE, lean_low among them), every command, at crouched hip heights
+(default 0.8,0.7), and merges them into data/gait_params.json as well: they only
+blend in below GaitParams.low_top, so the everyday walk is untouched. Here
+--fixed values are *not* saved (helpers_idle, say, is the lab standing in for a
+policy holding the crouch):
+
+    python scripts/tune_gait.py --space low --fixed '{"helpers_idle": 1}'
 """
 from __future__ import annotations
 
@@ -66,6 +75,14 @@ BACK_SPACE = [
 BACK_COMMANDS = ["back", "half back", "back-left", "mixed"]
 FWD_SPACE = [(n.replace("_back", "_fwd"), lo, hi) for n, lo, hi in BACK_SPACE]
 FWD_COMMANDS = ["forward", "half fwd", "fwd-right", "fwd+turn", "mixed", "shoved"]
+# the crouched walk alone (--space low): every command, at crouched heights
+LOW_SPACE = [
+    ("period_low", 0.5, 1.3), ("swing_low", 0.25, 0.5), ("lift_low", 0.03, 0.14), ("sway_low", 0.0, 0.12),
+    ("place_gain_low", 0.0, 0.6), ("stance_kv_low", 0.0, 0.4), ("torso_kp_low", 0.0, 5.0),
+    ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.6),
+]
+LOW_HEIGHTS = "0.8,0.7"
+SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE}
 
 
 def decode(x: np.ndarray) -> dict:
@@ -124,22 +141,22 @@ def main():
     ap.add_argument("--start", default="", help="json of starting params (on top of data/gait_params.json)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no-stress", action="store_true", help="skip walk_lab.STRESS (changing commands, shoves)")
-    ap.add_argument("--height", default="1", help="hip heights x standing, comma list")
+    ap.add_argument("--height", default="", help=f"hip heights x standing, comma list (default 1; {LOW_HEIGHTS} for --space low)")
     ap.add_argument("--only", default="", help="comma-separated command names")
     ap.add_argument("--fixed", default="", help="json of params held fixed (not searched)")
     ap.add_argument("--out", default="", help="where the best set goes (default data/gait_params.json at height 1)")
-    ap.add_argument("--space", default="all", choices=("all", "back", "fwd"),
-                    help="back / fwd: only that direction's own params")
+    ap.add_argument("--space", default="all", choices=("all", "back", "fwd", "low"),
+                    help="back / fwd / low: only that walk's own params")
     args = ap.parse_args()
     global SPACE
     if args.space != "all":
-        SPACE = BACK_SPACE if args.space == "back" else FWD_SPACE
-        if not args.only:
+        SPACE = SPACES[args.space]
+        if not args.only and args.space != "low":
             args.only = ",".join(BACK_COMMANDS if args.space == "back" else FWD_COMMANDS)
-    heights = [float(x) for x in args.height.split(",")]
+    heights = [float(x) for x in (args.height or (LOW_HEIGHTS if args.space == "low" else "1")).split(",")]
     only = [s for s in args.only.split(",") if s] or None
     fixed = json.loads(args.fixed) if args.fixed else {}
-    out_path = args.out or (PARAMS_PATH if heights == [1.0] else "")
+    out_path = args.out or (PARAMS_PATH if heights == [1.0] or args.space == "low" else "")
     if not out_path:
         ap.error("--out is needed when --height isn't 1 (data/gait_params.json is the everyday walk)")
     ev = dict(heights=heights, only=only, fixed=fixed)
@@ -151,14 +168,15 @@ def main():
             start.update(json.load(fh).get("params", {}))
     if args.start:
         start.update(json.loads(args.start))
-    for name, _, _ in BACK_SPACE + FWD_SPACE:    # unset directional params start at the shared ones
+    for name, _, _ in BACK_SPACE + FWD_SPACE + LOW_SPACE:    # unset own params start at the shared ones
         base, _, sfx = name.rpartition("_")
-        if sfx in ("back", "fwd") and base != "lean" and start.get(name, 0.0) != start.get(name, 0.0):
+        if sfx in ("back", "fwd", "low") and base != "lean" and start.get(name, 0.0) != start.get(name, 0.0):
             start[name] = start[base]
-    keep = {}                                # --space back / fwd: everything else in the file stays
+    keep, file_rest = {}, {}                 # --space back / fwd / low: everything else in the file stays
     if args.space != "all" and os.path.exists(out_path):
         with open(out_path) as fh:
-            keep = json.load(fh).get("params", {})
+            file_rest = json.load(fh)
+        keep = file_rest.get("params", {})
     n = len(SPACE)
     mean = encode(start)
     sigma = args.sigma
@@ -173,6 +191,13 @@ def main():
     rng = np.random.default_rng(args.seed)
 
     def save(best):
+        if args.space == "low":              # only the *_low params change; the rest of the file stays
+            out = {**file_rest, "params": {**keep, **{k: round(float(v), 4) for k, v in best[1].items()}},
+                   "low": {"score": round(best[0], 4), "summary": summary(best[2]), "heights": heights,
+                           "fixed": fixed, "how": "tune_gait.py " + " ".join(sys.argv[1:])}}
+            with open(out_path, "w") as fh:
+                json.dump(out, fh, indent=1)
+            return
         with open(out_path, "w") as fh:
             json.dump({"score": round(best[0], 4), "grid": args.grid, "seconds": args.seconds,
                        "heights": heights, "fixed": fixed,

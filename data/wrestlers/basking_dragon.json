@@ -1,6 +1,7 @@
 {
   "id": "basking_dragon",
   "shikona": "Basking Dragon",
+  "shikona_kanji": "陽龍",
   "stable": "ancient_lizards",
   "height_cm": 179.1,
   "weight_kg": 151.6,
@@ -19,8 +20,8 @@
       "iron_grip"
     ]
   },
-  "eyes": "half_lidded",
-  "mouth": "tongue",
+  "eyes": "small squint",
+  "mouth": "flat frown",
   "outtie": false,
   "policy": null,
   "rank": null,

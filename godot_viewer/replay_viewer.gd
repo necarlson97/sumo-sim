@@ -41,6 +41,7 @@ extends Node3D
 
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
+const BodyHair = preload("res://body_hair.gd")
 const Breath = preload("res://breath.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
@@ -269,10 +270,15 @@ func _load(path: String) -> bool:
 	var info := {}
 	for f in data.get("faces", []):
 		info[f["prefix"]] = f
+	var kinds := {}           # wrestler prefix -> {geom kind: [MeshInstance3D, geom]}, for the hair
 	for g in data["geoms"]:
 		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
 		var part := gname.substr(gname.find("_") + 1)
+		var pre := gname.substr(0, gname.find("_") + 1)
+		if not kinds.has(pre):
+			kinds[pre] = {}
+		kinds[pre][part] = [mi, g]
 		if Breath.DEPTH.has(part):
 			# scaled about the geom's centre along the body's forward axis
 			var pivot := Node3D.new()
@@ -288,6 +294,12 @@ func _load(path: String) -> bool:
 		else:
 			bodies[int(g["body"])].add_child(mi)
 	_build_faces(data, breath_pivots)
+	for pre in info:
+		if kinds.has(pre):
+			var hair := BodyHair.new()
+			hair.set_meta("replay", true)
+			add_child(hair)
+			hair.setup(kinds[pre], BodyHair.style_of(str(info[pre].get("name", ""))))
 	icons = EventIcons.new()
 	icons.set_meta("replay", true)
 	icons.visible = show_icons

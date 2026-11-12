@@ -33,7 +33,14 @@ scripted run of blows (`hit_lab.gd` SCRIPT), for checking hit effects
 (`hit_fx.gd`, `nosebleed.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
 add `--tilt=ROLL,PITCH [--tilt-at=S]` (degrees, about the head) to see blood follow gravity.
 
-The walk lab is a fourth scene: `res://walk_lab.tscn`. It needs the Python side
+The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
+then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round
+the dohyo while the camera circles once. It emits `finished` after both sides and
+loops when run on its own. For a still: `-- --shot=F:\abs\out.png [--at=S]
+[--side=east|west] [--view=DEG] [--back=M]`; `-- --orbit=2` runs it fast.
+Shikona kanji come from `data/kanji.json` (`shikona_kanji` in each wrestler file).
+
+The walk lab is another scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if
 nothing is listening on port 8765, and stops on exit. For a still:
 `-- --shot=F:\abs\out.png --at=5 --cmd=1,0 [--grid=3]`; add
@@ -43,3 +50,9 @@ gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`
 The forward and backward walks each have their own parameters (`GaitParams.*_fwd`
 / `*_back`); retune one alone, leaving every other walk untouched, with
 `scripts\tune_gait.py --space fwd` (or `back`).
+
+The hair lab, `res://hair_lab.tscn`, is one wrestler seen from behind wearing
+body hair (`body_hair.gd`: two patches on the upper back and one on each upper
+arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- --shot=F:\abs\out.png [--cam=back|high|three_quarter|side]
+[--wrestler=ID] [--hair=STYLE|none] [--amount=A]` (amount scales the patches). Each wrestler starts in their roster style (`"body_hair"` in their
+data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.

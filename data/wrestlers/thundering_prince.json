@@ -1,6 +1,7 @@
 {
   "id": "thundering_prince",
   "shikona": "Thundering Prince",
+  "shikona_kanji": "轟皇子",
   "stable": "royal_bloods",
   "height_cm": 183.7,
   "weight_kg": 190.9,
@@ -19,9 +20,10 @@
       "low_centre"
     ]
   },
-  "eyes": "glare",
-  "mouth": "gritted",
+  "eyes": "tired beady",
+  "mouth": "small smile",
   "outtie": false,
+  "body_hair": "straight",
   "policy": null,
   "rank": null,
   "history": []

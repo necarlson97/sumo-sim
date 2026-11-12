@@ -1,6 +1,7 @@
 {
   "id": "iron_furnace",
   "shikona": "Iron Furnace",
+  "shikona_kanji": "鉄炉",
   "stable": "volcanics",
   "height_cm": 183.0,
   "weight_kg": 171.6,
@@ -22,6 +23,7 @@
   "eyes": "squint",
   "mouth": "gritted",
   "outtie": false,
+  "body_hair": "curly",
   "policy": null,
   "rank": null,
   "history": []

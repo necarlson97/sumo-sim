@@ -1,0 +1,42 @@
+{
+  "_note": "Kanji for every word a shikona can be built from (sumo/roster.py: GENERIC_EPITHETS, the stables' epithets and nouns, the tags' epithets). A wrestler's shikona_kanji is their two words' kanji run together. Loose, evocative renderings, not translations.",
+  "epithets": {
+    "Anchored": "錨", "Armoured": "鎧", "Ashen": "灰", "Barrel": "樽", "Basking": "陽",
+    "Black": "黒", "Breathing": "息", "Broad": "広", "Bulging": "膨", "Bursting": "爆",
+    "Clutching": "掴", "Cold": "寒", "Crimson": "紅", "Dead": "死", "Deep": "深",
+    "Drifting": "漂", "Dripping": "滴", "Drowned": "溺", "Erupting": "噴", "Exalted": "尊",
+    "Faceted": "稜", "Fearsome": "猛", "Forgotten": "忘", "Ghostly": "幽", "Giant": "巨",
+    "Gilded": "金", "Glaring": "睨", "Glistening": "煌", "Gnarled": "節", "Golden": "黄金",
+    "Great": "大", "Grim": "厳", "Grinding": "磨", "Hard": "硬", "Hard-Handed": "硬手",
+    "Heavy": "重", "Hidden": "隠", "Hide-Bound": "頑", "High": "上", "Hollow": "虚",
+    "Howling": "吼", "Iron": "鉄", "Iron-Armed": "鉄腕", "Jumpy": "跳", "Lean": "痩",
+    "Leggy": "長脚", "Lightning": "閃", "Little": "小", "Lofty": "峻", "Lonely": "孤",
+    "Long-Armed": "長腕", "Low": "低", "Low-Slung": "低腰", "Massive": "魁", "Mighty": "剛",
+    "Molten": "熔", "Narrow": "細", "Nimble": "敏", "Noble": "貴", "Pale": "蒼",
+    "Patient": "忍", "Perfect": "完", "Planted": "踏", "Primeval": "太古", "Proud": "誇",
+    "Quick": "速", "Quick-Fired": "速火", "Reaching": "伸", "Red": "赤", "Regal": "王",
+    "Relentless": "不撓", "Restless": "騒", "Rising": "昇", "Rolling": "転", "Rooted": "根",
+    "Rough": "粗", "Rubber": "護謨", "Salty": "塩", "Scaled": "鱗", "Scarred": "傷",
+    "Sharp": "鋭", "Silent": "静", "Silver": "銀", "Slick": "滑", "Smouldering": "燻",
+    "Solid": "堅", "Sparkling": "輝", "Spidery": "蜘", "Square": "方", "Squat": "短",
+    "Squat-Hipped": "太腰", "Stilted": "高足", "Stone-Headed": "石頭", "Stout": "太", "Striding": "闊",
+    "Strong-Armed": "強腕", "Stubborn": "意地", "Sudden": "突", "Supple": "柔", "Swift": "迅",
+    "Tall": "高", "Thick": "厚", "Thunder-Thighed": "雷股", "Thundering": "轟", "Tireless": "健",
+    "Towering": "聳", "Twitchy": "震", "Unbending": "不屈", "Unmoving": "不動", "Vice": "万力",
+    "Wandering": "迷", "White": "白", "Wild": "野", "Willowy": "柳腰"
+  },
+  "nouns": {
+    "Banner": "旗", "Basilisk": "蛇王", "Breeze": "風", "Cinder": "燼", "Cloud": "雲",
+    "Crater": "火口", "Crocodile": "鰐", "Crow": "烏", "Crown": "冠", "Cube": "角",
+    "Current": "流", "Cyclone": "旋風", "Dragon": "龍", "Duke": "公", "Echo": "響",
+    "Ember": "熾", "Falcon": "隼", "Flame": "炎", "Furnace": "炉", "Gale": "疾風",
+    "Gecko": "守宮", "Hawk": "鷹", "Iguana": "鬣蜥", "Jewel": "珠", "Kite": "鳶",
+    "Lantern": "灯", "Lion": "獅子", "Magma": "溶岩", "Mist": "霧", "Monitor": "巨蜥",
+    "Monolith": "巌", "Moth": "蛾", "Mountain": "山", "Newt": "井守", "Obelisk": "碑",
+    "Obsidian": "黒曜", "Ocean": "海", "Otter": "獺", "Prince": "皇子", "Prism": "晶",
+    "Pyramid": "錐", "Reef": "礁", "Scepter": "笏", "Shade": "影", "Squid": "烏賊",
+    "Storm": "嵐", "Tetrahedron": "四面", "Throne": "座", "Tide": "潮", "Tortoise": "亀",
+    "Vertex": "頂", "Wave": "波", "Wedge": "楔", "Whale": "鯨", "Willow": "柳",
+    "Wraith": "霊"
+  }
+}

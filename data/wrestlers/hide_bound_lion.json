@@ -1,6 +1,7 @@
 {
   "id": "hide_bound_lion",
   "shikona": "Hide-Bound Lion",
+  "shikona_kanji": "頑獅子",
   "stable": "royal_bloods",
   "height_cm": 187.8,
   "weight_kg": 196.5,
@@ -19,9 +20,10 @@
       "thick_hide"
     ]
   },
-  "eyes": "glare",
+  "eyes": "small squint",
   "mouth": "snarl",
   "outtie": false,
+  "body_hair": "curly",
   "policy": null,
   "rank": null,
   "history": []

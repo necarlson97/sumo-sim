@@ -1,6 +1,7 @@
 {
   "id": "breathing_tide",
   "shikona": "Breathing Tide",
+  "shikona_kanji": "息潮",
   "stable": "oceaneers",
   "height_cm": 190.6,
   "weight_kg": 156.4,
@@ -19,7 +20,7 @@
       "leggy"
     ]
   },
-  "eyes": "half_lidded",
+  "eyes": "thin beady",
   "mouth": "puffed",
   "outtie": false,
   "policy": null,

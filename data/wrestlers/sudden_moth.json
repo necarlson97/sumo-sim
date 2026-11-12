@@ -1,6 +1,7 @@
 {
   "id": "sudden_moth",
   "shikona": "Sudden Moth",
+  "shikona_kanji": "突蛾",
   "stable": "lost_spirits",
   "height_cm": 181.5,
   "weight_kg": 187.2,
@@ -19,7 +20,7 @@
       "intimidating_glare"
     ]
   },
-  "eyes": "glare",
+  "eyes": "thin beady",
   "mouth": "open",
   "outtie": false,
   "policy": null,

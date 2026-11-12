@@ -1,6 +1,7 @@
 {
   "id": "silver_vertex",
   "shikona": "Silver Vertex",
+  "shikona_kanji": "銀頂",
   "stable": "angular_solids",
   "height_cm": 191.1,
   "weight_kg": 196.6,
@@ -22,6 +23,7 @@
   "eyes": "wide",
   "mouth": "flat",
   "outtie": false,
+  "body_hair": "curly",
   "policy": null,
   "rank": null,
   "history": []

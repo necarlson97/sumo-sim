@@ -1,6 +1,7 @@
 {
   "id": "hollow_crow",
   "shikona": "Hollow Crow",
+  "shikona_kanji": "虚烏",
   "stable": "lost_spirits",
   "height_cm": 179.2,
   "weight_kg": 149.8,
@@ -19,9 +20,10 @@
       "calloused_feet"
     ]
   },
-  "eyes": "hollow",
+  "eyes": "thin beady",
   "mouth": "frown",
   "outtie": false,
+  "body_hair": "stubble",
   "policy": null,
   "rank": null,
   "history": []

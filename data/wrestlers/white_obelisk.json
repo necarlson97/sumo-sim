@@ -1,6 +1,7 @@
 {
   "id": "white_obelisk",
   "shikona": "White Obelisk",
+  "shikona_kanji": "白碑",
   "stable": "angular_solids",
   "height_cm": 179.4,
   "weight_kg": 154.8,
@@ -19,9 +20,10 @@
       "intimidating_glare"
     ]
   },
-  "eyes": "glare",
-  "mouth": "grin",
+  "eyes": "less wide",
+  "mouth": "flat frown",
   "outtie": false,
+  "body_hair": "wavy",
   "policy": null,
   "rank": null,
   "history": []
