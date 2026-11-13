@@ -12,6 +12,10 @@
                        gate evaluation runs/ladder.log recorded for this run
   gate_metric          the rung's extra condition, [info key, threshold] (a
                        negative threshold means "at most"), if it has one
+  gate_also            more such conditions ([[key, threshold], ...]), if any
+  max_ep_len           the longest a training episode can run, in steps (the
+                       stage's and its rehearsals' time limits), to scale
+                       rollout/ep_len_mean
 
 Everything is optional: a run with no TensorBoard logs or ladder history just
 leaves those parts out.
@@ -107,6 +111,17 @@ def _rung(stage: str) -> dict:
         return {}
 
 
+def _max_ep_len(stages: list[str]) -> int | None:
+    try:
+        from sumo.config import SimConfig
+        from sumo.stages import STAGES
+        cfg = SimConfig()
+        dt = cfg.timestep * cfg.frame_skip
+        return int(round(max(STAGES[s].max_time for s in stages if s in STAGES) / dt))
+    except Exception:
+        return None
+
+
 def summarize(model_path: str, stage: str | None = None) -> dict:
     model_path = os.path.abspath(model_path)
     run_dir = os.path.dirname(model_path)
@@ -129,5 +144,10 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         info["gate"] = rung.get("gate")
         if "metric" in rung:       # [info key, threshold]; a negative threshold = "at most"
             info["gate_metric"] = list(rung["metric"])
+        if rung.get("also"):
+            info["gate_also"] = [list(m) for m in rung["also"]]
+        ml = _max_ep_len([stage] + list(rung.get("rehearse", [])))
+        if ml:
+            info["max_ep_len"] = ml
         info["evals"] = _ladder_evals(root, run, stage)
     return info

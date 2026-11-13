@@ -2,27 +2,30 @@ extends Control
 ## What training knows about the policy in this replay (T toggles it):
 ##
 ##   card     (top left)  the run, how many steps it has trained, its ladder gate
-##            evaluations against the gate, and the last PPO / rollout numbers
-##            from TensorBoard, each with a sparkline over the whole run (a dot
-##            marks where this policy was saved). Hover a row for what it means.
+##            evaluations against the gate, and the PPO / rollout numbers from
+##            TensorBoard over the whole run on one chart under plain names
+##            (lifespan, commitment, ...; TRENDS), a coral rule where this policy
+##            was saved. Hover a row or name for what it means and the real name.
 ##   actions  (left)      the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
 ##            for: the "bound" reward term). Below them, effort per effector.
 ##   reward   (bottom)    each step's reward stacked by term (gains up, costs
-##            down) with the total as a line; and the critic's value estimate
-##            V(s) against the discounted return actually collected from there.
+##            down) with the total as a line; over it, on a scale of its own, the
+##            critic's value estimate V(s) against the discounted return actually
+##            collected from there.
 ##
 ## Data: the replay's "train" block and meta "training" (sumo/replay.py,
 ## sumo/train_info.py). Replays without them show only what they have.
 
 const Style = preload("res://style.gd")
+const TrainPanel = preload("res://train_panel.gd")   # so the inner classes can reach its statics
 
 const LEFT := 22.0
 const CARD_TOP := 92.0
 const CARD_W := 320.0
-const CHART_W := 560.0
-const LEGEND_COLS := 4
+const CHART_MIN_W := 240.0  # the charts stretch to the strip's width; this is their floor
+const LEGEND_W := 134.0     # one legend cell; the grid fits as many columns as the width allows
 const LEGEND_SEP := 8
 
 const TERM_COLORS := {
@@ -31,24 +34,56 @@ const TERM_COLORS := {
 	"jerk": Color("6f9fe8"), "head": Color("a882d8"), "bound": Color("ff5f4a"),
 }
 const SPARE_COLORS := [Color("4fb3bf"), Color("c78b5a"), Color("8a8fa8"), Color("d26fb0")]
+const VALUE_COLOR := Color("8a5cd0")    # the critic's V(s), over the reward stack
+const RETURN_COLOR := Color("8f897f")   # the return collected (dashed), a shade under GRAY_3
+enum { SWATCH_BOX, SWATCH_LINE, SWATCH_DASH }
 
-# what each scalar means, for hover text
-const SCALARS := [
-	["rollout/ep_rew_mean", "episode return", "%.0f", "Mean undiscounted return of recent training episodes (all workers, including rehearsal stages)."],
-	["rollout/ep_len_mean", "episode length", "%.0f", "Mean steps per training episode (50 per second). Short = falling early."],
-	["train/loss", "loss", "%.4f", "PPO's total loss: policy-gradient + value + entropy terms. Mostly useful for spotting blow-ups."],
-	["train/value_loss", "value loss", "%.4f", "How far the critic's V(s) was from the returns, in normalised reward units. Rising = the task got harder to predict."],
-	["train/entropy_loss", "entropy loss", "%.3f", "Minus the policy's entropy. Heading more negative = the policy is still exploring broadly; toward zero/positive = it's getting more certain."],
-	["train/explained_variance", "explained var", "%.3f", "How much of the return variance the critic explains (1 = perfect, 0 = no better than a constant)."],
-	["train/std", "action std", "%.3f", "Mean standard deviation of the Gaussian action noise. Falling = the policy is committing to its actions."],
-	["train/approx_kl", "approx KL", "%.4f", "How far each update moved the policy. Much over ~0.02-0.05 means updates are large for PPO's clip range."],
-	["train/clip_fraction", "clip fraction", "%.3f", "Share of samples whose probability ratio hit PPO's clip. High = updates pressing against the trust region."],
+# The card's progress chart: TensorBoard scalars over the whole run under plain
+# names. Most have a known range and share one 0-100% scale; the rest
+# (`own` = true) get a scale each, dashed, with their first and last values
+# written at the ends. Fields: tag, name, colour, [lo, hi] for the shared
+# scale (hi < lo = flipped: 1 - x), own scale, hover text (the real name first).
+# lifespan's hi comes from the run's max_ep_len (without it, lifespan goes on
+# a scale of its own).
+const TRENDS := [
+	["rollout/ep_len_mean", "lifespan", Color("3fae7f"), [0.0, -1.0], false,
+		"rollout/ep_len_mean: mean steps per training episode (50 per second), as a share of the longest an\n" +
+		"episode can run. Low = falling early. Training episodes include the rehearsed earlier stages."],
+	["train/std", "commitment", Color("e0a92a"), [1.0, 0.0], false,
+		"train/std: the spread of the random noise added to every action while training, shown as 1 - std.\n" +
+		"Rising = the policy is settling on what to do instead of trying things out.\n" +
+		"(train/entropy_loss, minus the policy's entropy, tells the same story: it climbs as std falls.)"],
+	["train/explained_variance", "foresight", Color("8a5cd0"), [0.0, 1.0], false,
+		"train/explained_variance: how much of the variation in the reward still to come the critic predicts\n" +
+		"(1 = all of it, 0 = no better than guessing the average; below 0 is drawn at 0)."],
+	["train/approx_kl", "pace", Color("4f86d8"), [0.0, 0.05], false,
+		"train/approx_kl: how far each update moved the policy (KL divergence), drawn on 0 - 0.05.\n" +
+		"Steady and low is healthy; pinned at the top = updates larger than PPO's clip range likes."],
+	["rollout/ep_rew_mean", "score", Style.INK, [], true,
+		"rollout/ep_rew_mean: mean total reward of recent training episodes (all workers, rehearsals too).\n" +
+		"On a scale of its own: reward units differ from stage to stage."],
+	["train/value_loss", "surprise", Color("e8707a"), [], true,
+		"train/value_loss: how far the critic's predictions missed the rewards actually collected\n" +
+		"(normalised reward units, no fixed ceiling, so on a scale of its own). Rising = the task got harder\n" +
+		"to predict, often because the policy changed or the stage got harder.\n" +
+		"(train/loss, PPO's total loss, is mostly this plus small policy and entropy terms.)"],
 ]
+# the ladder's gate conditions under plain names: info key -> [name, hover text]
+const GATE_TERMS := {
+	"track": ["follows command", "track: how well the wrestler moves as commanded, averaged over each test\n" +
+		"episode: 1 = the right speed in the right direction, 0 = not moving, below 0 = the wrong way.\n" +
+		"Half from the body's velocity, half from the feet's; only counts with the hips facing as told."],
+	"face_hips": ["faces forward", "face_hips: how well the hips keep the commanded facing while moving\n" +
+		"(1 = within the allowed angle, 0 = turned away), so it can't walk backward by turning round."],
+	"height_hold": ["holds height", "height_hold: how closely the hips stay at the commanded height\n" +
+		"(1 = exactly, falling off within about 6 cm)."],
+	"goal_dist": ["reaches goal", "goal_dist: distance left to the goal at the end of the episode, in metres."],
+}
 
 const ACTION_GROUPS := [
 	["hand L", 0, 3], ["hand R", 3, 3], ["foot L", 6, 3], ["foot R", 9, 3], ["head", 12, 3],
 	["effort", 15, 5], ["grip", 20, 2], ["twist", 22, 1], ["gaze", 23, 2], ["foot rot", 25, 6], ["pelvis", 31, 1],
-	["walk", 32, 3],     # forward, left, turn for the step generator (absent in older replays)
+	["walk", 32, 3],     # forward, left, turn for the footstep generator (absent in older replays)
 ]
 const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 
@@ -59,9 +94,10 @@ var frame := 0
 var card: PanelContainer
 var actions: ActionBars
 var reward_box: PanelContainer
+var strip: HBoxContainer    # bottom, full width above the seek bar: actions | reward charts
+var legend: GridContainer
 var chart_cursors: Array = []
-var legend_labels := {}     # term (or "total") -> its Label in the legend
-var value_head: Label
+var legend_labels := {}     # term (or "total", "V(s)", "return", "error") -> its Label in the legend
 
 
 func setup(data: Dictionary) -> void:
@@ -79,15 +115,32 @@ func setup(data: Dictionary) -> void:
 	if not training.is_empty():
 		card = _card()
 		col.add_child(card)
+	# the bottom strip, the card margins wide; place_above() sets its bottom edge
+	strip = HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 10)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(strip)
+	strip.anchor_left = 0.0
+	strip.anchor_right = 1.0
+	strip.anchor_top = 1.0
+	strip.anchor_bottom = 1.0
+	strip.offset_left = LEFT
+	strip.offset_right = -LEFT
+	strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	place_above(get_viewport_rect().size.y - 58.0)
 	if train.has("action"):
-		col.add_child(_actions_panel())
+		strip.add_child(_actions_panel())
 	if train.has("reward"):
 		reward_box = _reward_panel()
-		add_child(reward_box)
-		# bottom centre, above the progress bar and key hints
-		reward_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 58)
-		reward_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		reward_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		reward_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		strip.add_child(reward_box)
+
+
+## Rest the bottom strip's lower edge at y (the seek bar's top, less a gap).
+func place_above(y: float) -> void:
+	if strip:
+		strip.offset_bottom = y - get_viewport_rect().size.y
+		strip.offset_top = strip.offset_bottom
 
 
 func update(t: float) -> void:
@@ -126,75 +179,145 @@ func _card() -> PanelContainer:
 	if not evals.is_empty():
 		col.add_child(_rule())
 		var last: Dictionary = evals[-1]
-		var metric: Array = training.get("gate_metric", [])
-		var ok: bool = _gate_ok(last, gate, metric)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_PASS
-		row.tooltip_text = "Ladder gate evaluations of this run (20 deterministic episodes each).\nLatest: %s" % \
-			JSON.stringify(last)
-		row.add_child(Style.label("gate success", 11, Style.INK_SOFT, 700))
-		var sp := Control.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(sp)
-		var txt := "%.2f" % float(last.get("success", 0.0))
-		if gate is float:
-			txt += " / %.2f" % gate
+		var conds := _gate_conds(training)
+		var head := Style.label("GATE TO THE NEXT STAGE", 10, Style.INK_SOFT, 800)
+		head.mouse_filter = Control.MOUSE_FILTER_PASS
+		head.tooltip_text = _gate_tip(gate, conds) + "\n\nLatest evaluation:" + _eval_text(last)
+		col.add_child(head)
 		var success_ok: bool = gate is float and float(last.get("success", 0.0)) >= gate
-		row.add_child(Style.label(txt, 12, Color("2f9e6f") if success_ok else Style.CORAL.darkened(0.15), 800))
-		col.add_child(row)
-		if metric.size() == 2:
-			# the rung's extra condition, e.g. mean track >= 0.5: the gate needs both
-			var key := str(metric[0])
-			var thr := float(metric[1])
-			var mrow := HBoxContainer.new()
-			mrow.mouse_filter = Control.MOUSE_FILTER_PASS
-			mrow.tooltip_text = "The gate also needs the eval's mean %s %s %.2f." % [key, ">=" if thr >= 0.0 else "<=", absf(thr)]
-			mrow.add_child(Style.label(key, 11, Style.INK_SOFT, 700))
-			var msp := Control.new()
-			msp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			msp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			mrow.add_child(msp)
-			var mtxt := "%.2f" % float(last[key]) if last.has(key) else "—"
-			mtxt += " / %s%.2f" % ["" if thr >= 0.0 else "≤ ", absf(thr)]
-			var m_ok := _metric_ok(last, metric)
-			mrow.add_child(Style.label(mtxt, 12, Color("2f9e6f") if m_ok else Style.CORAL.darkened(0.15), 800))
-			col.add_child(mrow)
+		col.add_child(_gate_row("passed tests", "%.2f" % float(last.get("success", 0.0)),
+			" / %.2f" % gate if gate is float else "", success_ok,
+			"success: the share of the test episodes that %s.\n" % _success_meaning() +
+			("The gate needs at least %.2f." % gate if gate is float else "") + \
+			"\n\nThe gate (the whole block) is the exam: every training chunk the ladder replays\n" +
+			"test episodes with the noise off and promotes the policy only when every row passes."))
+		for c in conds:
+			# the rung's extra conditions, e.g. mean track >= 0.5: the gate needs them all
+			var key := str(c[0])
+			var thr := float(c[1])
+			var names: Array = GATE_TERMS.get(key, [key, key])
+			col.add_child(_gate_row(names[0], "%.2f" % float(last[key]) if last.has(key) else "—",
+				" / %s%.2f" % ["" if thr >= 0.0 else "≤ ", absf(thr)], _conds_ok(last, [c]),
+				names[1] + "\n\nThis is the mean over the test episodes; the gate needs it %s %.2f." % \
+					["at least" if thr >= 0.0 else "at most", absf(thr)]))
 		var bars := EvalBars.new()
 		bars.evals = evals
 		bars.gate = gate if gate is float else -1.0
-		bars.metric = metric
+		bars.conds = conds
 		bars.custom_minimum_size = Vector2(0, 28)
-		bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bars.mouse_filter = Control.MOUSE_FILTER_PASS
+		bars.tooltip_text = "One bar per gate evaluation of this run, oldest first: its passed-tests share,\n" + \
+			"the dashed line at the gate. Green = every condition passed."
 		col.add_child(bars)
 
-	var scalars: Dictionary = training.get("scalars", {})
 	var history: Dictionary = training.get("history", {})
-	if not scalars.is_empty():
+	var scalars: Dictionary = training.get("scalars", {})
+	var shown := TRENDS.filter(func(t): return history.has(t[0]) or scalars.has(t[0]))
+	if not shown.is_empty():
 		col.add_child(_rule())
-	for s in SCALARS:
-		if not scalars.has(s[0]):
-			continue
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		row.mouse_filter = Control.MOUSE_FILTER_PASS
-		row.tooltip_text = s[3]
-		var name_l := Style.label(s[1], 11, Style.INK_SOFT, 700)
-		name_l.custom_minimum_size = Vector2(92, 0)
-		row.add_child(name_l)
-		var val := Style.label(s[2] % float(scalars[s[0]]), 12, Style.INK, 800)
-		val.custom_minimum_size = Vector2(64, 0)
-		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(val)
-		var spark := Spark.new()
-		spark.points = history.get(s[0], [])
-		spark.mark_step = float(steps) if (steps is float or steps is int) else -1.0
-		spark.custom_minimum_size = Vector2(0, 18)
-		spark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(spark)
-		col.add_child(row)
+		var head := Style.label("PROGRESS OVER THE RUN", 10, Style.INK_SOFT, 800)
+		head.mouse_filter = Control.MOUSE_FILTER_PASS
+		head.tooltip_text = "Training's own numbers (TensorBoard) over every step of this run, left to right.\n" + \
+			"Solid lines share one scale, 0 at the bottom to 100% at the top; dashed lines each have\n" + \
+			"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
+			"policy was saved; the legend gives the values there. Hover a name for the real quantity."
+		col.add_child(head)
+		var chart := Trends.new()
+		chart.mark_step = float(steps) if (steps is float or steps is int) else -1.0
+		var key := GridContainer.new()
+		key.columns = 2
+		key.add_theme_constant_override("h_separation", LEGEND_SEP)
+		key.add_theme_constant_override("v_separation", 0)
+		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for t in shown:
+			var rng: Array = t[3]
+			var own: bool = t[4]
+			if t[1] == "lifespan":
+				var ml = training.get("max_ep_len")
+				if ml is float or ml is int:
+					rng = [0.0, float(ml)]
+				else:
+					own = true
+			chart.series.append([history.get(t[0], []), t[2], rng, own])
+			var now = scalars.get(t[0])
+			var txt: String = t[1]
+			var real := ""
+			if now is float or now is int:
+				real = _fmt(float(now))
+				txt += "  " + (real if own else "%d%%" % roundi(100.0 * _norm(float(now), rng)))
+			var tip: String = t[5]
+			if real != "":
+				tip += "\n\nAt this policy: %s = %s" % [t[0], real]
+				if t[1] == "lifespan" and not own:
+					tip += " of %d possible" % int(rng[1])
+			key.add_child(_key_item(txt, t[2], SWATCH_DASH if own else SWATCH_LINE, tip))
+		chart.custom_minimum_size = Vector2(0, 100)
+		chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(chart)
+		col.add_child(key)
 	return p
+
+
+## One gate row: plain name, then the latest value against its threshold, green when it passes.
+func _gate_row(name: String, val: String, thr: String, ok: bool, tip: String) -> Control:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.tooltip_text = tip
+	row.add_child(Style.label(name, 11, Style.INK_SOFT, 700))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(sp)
+	row.add_child(Style.label(val + thr, 12, Color("2f9e6f") if ok else Style.CORAL.darkened(0.15), 800))
+	return row
+
+
+func _gate_tip(gate, conds: Array) -> String:
+	var t := "The gate is the exam that ends this stage of the ladder. After each training chunk the\n" + \
+		"policy plays test episodes with its action noise off; it moves on to the next stage only\n" + \
+		"when all of these pass:\n  passed tests: %s, at least %s" % [_success_meaning(), "%.2f" % gate if gate is float else "?"]
+	for c in conds:
+		var names: Array = GATE_TERMS.get(str(c[0]), [str(c[0])])
+		t += "\n  %s (%s): mean %s %.2f" % [names[0], c[0], "at least" if float(c[1]) >= 0.0 else "at most", absf(float(c[1]))]
+	return t
+
+
+## An evaluation's top-level numbers, a few per line (per-body breakdowns left out).
+func _eval_text(ev: Dictionary) -> String:
+	var parts := []
+	for k in ev:
+		if ev[k] is float or ev[k] is int:
+			var v := float(ev[k])
+			parts.append("%s %s" % [k, str(int(v)) if v == roundf(v) and absf(v) >= 1.0 else _fmt(v)])
+	var out := ""
+	for i in parts.size():
+		out += ("\n  " if i % 5 == 0 else ",  ") + parts[i]
+	return out
+
+
+## What counts as a successful test episode for this stage (scripts/ladder.py success()).
+func _success_meaning() -> String:
+	var st := str(training.get("stage", ""))
+	if st in ["static_opponent", "sumo", "economy"]:
+		return "won the bout"
+	if st.begins_with("box_"):
+		return "finished the task without falling or stepping out"
+	return "lasted to the time limit without falling"
+
+
+static func _norm(v: float, rng: Array) -> float:
+	if rng.size() != 2:
+		return v
+	return clampf((v - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
+
+
+static func _fmt(v: float) -> String:
+	var a := absf(v)
+	if a >= 100.0:
+		return "%.0f" % v
+	if a >= 1.0:
+		return "%.2f" % v
+	return "%.3f" % v if a >= 0.01 else "%.4f" % v
 
 
 func _steps_text(steps) -> String:
@@ -223,7 +346,7 @@ func _actions_panel() -> PanelContainer:
 	actions = ActionBars.new()
 	actions.data = train["action"]
 	actions.clip = float(train.get("action_clip", 1.0))
-	actions.custom_minimum_size = Vector2(CARD_W - 28, 156)
+	actions.custom_minimum_size = Vector2(CARD_W - 28, 136)
 	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(actions)
 	return p
@@ -239,55 +362,81 @@ func _reward_panel() -> PanelContainer:
 
 	var head := Style.label("REWARD PER STEP", 10, Style.INK_SOFT, 800)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	head.tooltip_text = "Each step's reward split into the stage's terms: gains stacked up, costs stacked down;\n" + \
-		"the line is the total. Legend: value at the playhead (sum over the episode)."
+	var tip := "Each step's reward split into the stage's terms: gains stacked up, costs stacked down;\n" + \
+		"the black line is the total. Legend: value at the playhead (sum over the episode)."
+	var has_value := train.has("value") and train.has("return_to_go")
+	if has_value:
+		tip += "\n\n" + _value_tip()
+	head.tooltip_text = tip
 	col.add_child(head)
 	var stack := Stack.new()
 	stack.terms = train.get("terms", {})
 	stack.total = train["reward"]
 	stack.colors = _term_colors(stack.terms.keys())
-	stack.custom_minimum_size = Vector2(CHART_W, 56)
+	if has_value:
+		# drawn over the stack on a scale of their own, labelled in their colours
+		stack.overlay = [[train["return_to_go"], RETURN_COLOR, true], [train["value"], VALUE_COLOR, false]]
+		stack.gap_color = Color(VALUE_COLOR, 0.14)
+	stack.custom_minimum_size = Vector2(CHART_MIN_W, 104 if has_value else 56)
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL   # take any spare height in the strip
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_with_cursor(stack))
 	# Fixed-width cells in a fixed column count, so the legend never reflows as the
 	# playhead values change length.
 	var grid := GridContainer.new()
-	grid.columns = LEGEND_COLS
+	legend = grid
+	grid.columns = 1
 	grid.add_theme_constant_override("h_separation", LEGEND_SEP)
 	grid.add_theme_constant_override("v_separation", 0)
-	grid.custom_minimum_size = Vector2(CHART_W, 0)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.resized.connect(_fit_legend)
 	col.add_child(grid)
 	grid.add_child(_legend_item("total", Style.INK))
 	for k in stack.terms:
 		grid.add_child(_legend_item(k, stack.colors[k]))
-
-	if train.has("value"):
-		var vh := Style.label("", 10, Style.INK_SOFT, 800)
-		value_head = vh
-		vh.mouse_filter = Control.MOUSE_FILTER_PASS
-		vh.tooltip_text = "Purple: the critic's V(s), its estimate of the discounted return (γ = %s) from here.\n" % \
-			str(train.get("gamma", 0.99)) + \
-			"Gray: the discounted return the episode actually collected from here.\n" + \
-			"They part at the end of a time-limited episode: the critic expects reward to keep coming."
-		col.add_child(vh)
-		var lines := Lines.new()
-		lines.series = [[train["return_to_go"], Style.GRAY_3, 2.0], [train["value"], Color("8a5cd0"), 2.0]]
-		lines.custom_minimum_size = Vector2(CHART_W, 34)
-		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(_with_cursor(lines))
+	if has_value:
+		# line swatches: these are the overlay, on its own scale
+		grid.add_child(_legend_item("V(s)", VALUE_COLOR, SWATCH_LINE, _value_tip()))
+		grid.add_child(_legend_item("return", RETURN_COLOR, SWATCH_DASH, _value_tip()))
+		grid.add_child(_legend_item("error", Color(VALUE_COLOR, 0.35), SWATCH_BOX, _value_tip()))
 	return p
 
 
+func _value_tip() -> String:
+	return "Over the stack, on their own scale (labels in their colour at each end):\n" + \
+		"purple: the critic's V(s), its estimate of the discounted return (γ = %s) from here;\n" % str(train.get("gamma", 0.99)) + \
+		"dashed gray: the discounted return the episode actually collected from here.\n" + \
+		"The shading between them is the critic's error. They part at the end of a time-limited\n" + \
+		"episode: the critic expects reward to keep coming."
+
+
+## As many legend columns as the strip's width holds (it changes with the window).
+func _fit_legend() -> void:
+	var cols := maxi(1, int((legend.size.x + LEGEND_SEP) / (LEGEND_W + LEGEND_SEP)))
+	if cols != legend.columns:
+		legend.columns = cols
+
+
 ## A colour swatch and a label the playhead keeps updated: "name +now (episode sum)".
-func _legend_item(term: String, c: Color) -> Control:
+func _legend_item(term: String, c: Color, kind := SWATCH_BOX, tip := "") -> Control:
+	var row := _key_item(term, c, kind, tip)
+	legend_labels[term] = row.get_child(1)
+	return row
+
+
+## A colour swatch and a fixed-width label, with hover text if `tip` is given.
+func _key_item(term: String, c: Color, kind := SWATCH_BOX, tip := "") -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.custom_minimum_size = Vector2((CHART_W - LEGEND_SEP * (LEGEND_COLS - 1)) / LEGEND_COLS, 0)
-	var sw := ColorRect.new()
-	sw.color = Color(c, 0.8)
-	sw.custom_minimum_size = Vector2(8, 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS if tip != "" else Control.MOUSE_FILTER_IGNORE
+	row.tooltip_text = tip
+	row.custom_minimum_size = Vector2(LEGEND_W, 0)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # spread spare width over the columns
+	var sw := Swatch.new()
+	sw.color = c
+	sw.kind = kind
+	sw.custom_minimum_size = Vector2(12 if kind != SWATCH_BOX else 8, 8)
 	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(sw)
@@ -297,7 +446,6 @@ func _legend_item(term: String, c: Color) -> Control:
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)
-	legend_labels[term] = l
 	return row
 
 
@@ -324,13 +472,22 @@ func _term_colors(names: Array) -> Dictionary:
 
 func _update_legends() -> void:
 	var terms: Dictionary = train.get("terms", {})
+	var v := 0.0
+	var g := 0.0
+	if train.has("value") and train.has("return_to_go"):
+		v = float(train["value"][frame])
+		g = float(train["return_to_go"][frame])
 	for k in legend_labels:
-		var arr: Array = train["reward"] if k == "total" else terms[k]
-		legend_labels[k].text = "%s %+.3f (%.1f)" % [k, float(arr[frame]), _sum(arr)]
-	if value_head:
-		var v := float(train["value"][frame])
-		var g := float(train["return_to_go"][frame])
-		value_head.text = "VALUE  V(s) %.1f   ·   RETURN COLLECTED %.1f   ·   ERROR %+.1f" % [v, g, v - g]
+		match k:
+			"V(s)":
+				legend_labels[k].text = "V(s) %.1f" % v
+			"return":
+				legend_labels[k].text = "return %.1f" % g
+			"error":
+				legend_labels[k].text = "error %+.1f" % (v - g)
+			_:
+				var arr: Array = train["reward"] if k == "total" else terms[k]
+				legend_labels[k].text = "%s %+.3f (%.1f)" % [k, float(arr[frame]), _sum(arr)]
 
 
 var _sums := {}
@@ -360,60 +517,36 @@ func _rule() -> Control:
 
 
 # ================================================================ drawing
-## A sparkline of [[step, value], ...], with a dot at `mark_step`.
-class Spark extends Control:
-	var points: Array = []
-	var mark_step := -1.0
-
-	func _draw() -> void:
-		if points.size() < 2:
-			return
-		var s0: float = points[0][0]
-		var s1: float = points[-1][0]
-		var lo := INF
-		var hi := -INF
-		for p in points:
-			lo = minf(lo, p[1])
-			hi = maxf(hi, p[1])
-		if hi - lo < 1e-9:
-			hi = lo + 1.0
-		var pts := PackedVector2Array()
-		for p in points:
-			pts.append(_xy(p[0], p[1], s0, s1, lo, hi))
-		draw_polyline(pts, Style.INK_SOFT, 1.5, true)
-		if mark_step >= 0.0:
-			var best: Array = points[0]
-			for p in points:
-				if p[0] <= mark_step:
-					best = p
-			draw_circle(_xy(best[0], best[1], s0, s1, lo, hi), 3.0, Style.CORAL)
-
-	func _xy(s: float, v: float, s0: float, s1: float, lo: float, hi: float) -> Vector2:
-		return Vector2((s - s0) / maxf(s1 - s0, 1.0) * size.x, size.y - 2.0 - (v - lo) / (hi - lo) * (size.y - 4.0))
+## The gate's extra conditions, [[info key, threshold], ...] (a negative threshold
+## = "at most"): the rung's metric, then any "also" ones.
+static func _gate_conds(tr: Dictionary) -> Array:
+	var out := []
+	var m: Array = tr.get("gate_metric", [])
+	if m.size() == 2:
+		out.append(m)
+	for c in tr.get("gate_also", []):
+		if c is Array and c.size() == 2:
+			out.append(c)
+	return out
 
 
-## The ladder's gate on one evaluation: success at least `gate`, and the extra
-## [key, threshold] condition if there is one (negative threshold = "at most").
-static func _gate_ok(ev: Dictionary, gate, metric: Array) -> bool:
-	return gate is float and float(ev.get("success", 0.0)) >= gate and _metric_ok(ev, metric)
-
-
-static func _metric_ok(ev: Dictionary, metric: Array) -> bool:
-	if metric.size() != 2:
-		return true
-	if not ev.has(metric[0]):
-		return false
-	var v := float(ev[metric[0]])
-	var thr := float(metric[1])
-	return v >= thr if thr >= 0.0 else v <= -thr
+static func _conds_ok(ev: Dictionary, conds: Array) -> bool:
+	for c in conds:
+		if not ev.has(c[0]):
+			return false
+		var v := float(ev[c[0]])
+		var thr := float(c[1])
+		if not (v >= thr if thr >= 0.0 else v <= -thr):
+			return false
+	return true
 
 
 ## One bar per ladder gate evaluation (success), with the gate as a dashed line;
-## green only when the whole gate passed (extra condition included).
+## green only when the whole gate passed (extra conditions included).
 class EvalBars extends Control:
 	var evals: Array = []
 	var gate := -1.0
-	var metric: Array = []
+	var conds: Array = []
 
 	func _draw() -> void:
 		var n := evals.size()
@@ -421,21 +554,11 @@ class EvalBars extends Control:
 		for i in n:
 			var s := float(evals[i].get("success", 0.0))
 			var h := s * (size.y - 2.0)
-			var ok := gate >= 0.0 and s >= gate and _metric_ok(evals[i])
+			var ok := gate >= 0.0 and s >= gate and TrainPanel._conds_ok(evals[i], conds)
 			draw_rect(Rect2(i * w + 2.0, size.y - h, w - 4.0, h), Color("5cc49a") if ok else Style.PEACH)
 		if gate >= 0.0:
 			var y := size.y - gate * (size.y - 2.0)
 			draw_dashed_line(Vector2(0, y), Vector2(size.x, y), Style.INK_SOFT, 1.0, 4.0)
-
-	# same as the outer _metric_ok (inner classes can't reach the outer script's statics)
-	func _metric_ok(ev: Dictionary) -> bool:
-		if metric.size() != 2:
-			return true
-		if not ev.has(metric[0]):
-			return false
-		var v := float(ev[metric[0]])
-		var thr := float(metric[1])
-		return v >= thr if thr >= 0.0 else v <= -thr
 
 
 ## Vertical lines that follow the playhead (redrawn every frame on their own,
@@ -453,6 +576,8 @@ class Stack extends Control:
 	var terms: Dictionary = {}
 	var total: Array = []
 	var colors: Dictionary = {}
+	var overlay: Array = []             # [[values, colour, dashed], ...], drawn on a scale of their own
+	var gap_color := Color(0, 0, 0, 0)  # shading between overlay[0] and overlay[1]
 
 	func _draw() -> void:
 		var n := total.size()
@@ -507,8 +632,109 @@ class Stack extends Control:
 			line.append(Vector2(float(i) / (n - 1) * size.x, _y(float(total[i]), lo, hi)))
 		draw_polyline(line, Style.INK, 1.5, true)
 		var f := Style.font(700)
-		draw_string(f, Vector2(2, 10), "%+.2f" % hi, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
-		draw_string(f, Vector2(2, size.y - 1), "%+.2f" % lo, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
+		if not overlay.is_empty():
+			_draw_overlay(f)
+		# the stack's scale, last so the overlay never covers it
+		for at in [[Vector2(2, 10), "%+.2f" % hi], [Vector2(2, size.y - 1), "%+.2f" % lo]]:
+			draw_string_outline(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 4, Style.PAPER)
+			draw_string(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
+
+	## The overlay lines on their own scale (inset a little so a 2 px line isn't
+	## cut at the edge): shading between the first two, each line on a paper
+	## halo so it reads over the bands, and its first and last values written
+	## at its ends in its own colour (that is the overlay's whole axis).
+	func _draw_overlay(f: Font) -> void:
+		var lo := INF
+		var hi := -INF
+		for s in overlay:
+			for v in s[0]:
+				lo = minf(lo, float(v))
+				hi = maxf(hi, float(v))
+		if hi - lo < 1e-6:
+			hi = lo + 1.0
+		var pad := 3.0
+		var paths := []
+		for s in overlay:
+			var vals: Array = s[0]
+			var pts := PackedVector2Array()
+			for i in vals.size():
+				pts.append(Vector2(float(i) / maxf(vals.size() - 1, 1) * size.x,
+					size.y - pad - (float(vals[i]) - lo) / (hi - lo) * (size.y - 2.0 * pad)))
+			paths.append(pts)
+		if paths.size() >= 2 and gap_color.a > 0.0 and paths[0].size() == paths[1].size():
+			_band(paths[1], paths[0], gap_color)
+		for i in overlay.size():
+			draw_polyline(paths[i], Color(Style.PAPER, 0.85), 4.0, true)
+		for i in overlay.size():
+			if overlay[i][2]:
+				_dashed(paths[i], overlay[i][1], 2.0, 5.0)
+			else:
+				draw_polyline(paths[i], overlay[i][1], 2.0, true)
+		# end labels: starts just right of the stack's own hi/lo labels, ends at the right edge
+		var starts := []
+		var ends := []
+		for i in overlay.size():
+			var vals: Array = overlay[i][0]
+			if vals.is_empty():
+				continue
+			var c: Color = overlay[i][1].darkened(0.15)
+			starts.append([paths[i][0].y, "%.1f" % float(vals[0]), c])
+			ends.append([paths[i][-1].y, "%.1f" % float(vals[-1]), c])
+		_labels(f, starts, 44.0, false)
+		_labels(f, ends, size.x - 3.0, true)
+
+	## Value labels beside their lines' ends, nudged apart so none overlap.
+	func _labels(f: Font, items: Array, x: float, right: bool) -> void:
+		const FS := 9
+		const GAP := 10.0
+		items.sort_custom(func(a, b): return a[0] < b[0])
+		var ys := []
+		for it in items:
+			# text sits just above its line where there's room, else below
+			var y: float = it[0] - 3.0 if it[0] > 12.0 else it[0] + 11.0
+			ys.append(clampf(y, 9.0, size.y - 1.0))
+		for i in range(1, ys.size()):
+			ys[i] = maxf(ys[i], ys[i - 1] + GAP)
+		if not ys.is_empty() and ys[-1] > size.y - 1.0:   # pushed off the bottom: back up
+			ys[-1] = size.y - 1.0
+			for i in range(ys.size() - 2, -1, -1):
+				ys[i] = minf(ys[i], ys[i + 1] - GAP)
+		for i in items.size():
+			var text: String = items[i][1]
+			var px := x - f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS).x if right else x
+			var pos := Vector2(px, ys[i])
+			draw_string_outline(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS, 4, Style.PAPER)
+			draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, FS, items[i][2])
+
+	## A dashed polyline whose dashes run on across its (often sub-pixel) segments.
+	func _dashed(pts: PackedVector2Array, c: Color, w: float, dash: float) -> void:
+		var run := PackedVector2Array()
+		var on := true
+		var left := dash
+		for i in pts.size() - 1:
+			var a := pts[i]
+			var b := pts[i + 1]
+			var seg := a.distance_to(b)
+			var t := 0.0
+			while seg - t > left:
+				t += left
+				var p := a.lerp(b, t / maxf(seg, 1e-6))
+				if on:
+					run.append(p)
+					if run.size() >= 2:
+						draw_polyline(run, c, w, true)
+					run = PackedVector2Array()
+				else:
+					run = PackedVector2Array([p])
+				on = not on
+				left = dash
+			left -= seg - t
+			if on:
+				if run.is_empty():
+					run.append(a)
+				run.append(b)
+		if on and run.size() >= 2:
+			draw_polyline(run, c, w, true)
 
 	## A band between two polylines, as triangle pairs. Quads can collapse to a
 	## triangle with a repeated vertex (term is zero at one end) or twist into a
@@ -528,29 +754,106 @@ class Stack extends Control:
 		return size.y - (v - lo) / (hi - lo) * size.y
 
 
-## Plain lines on a shared scale: series = [[values, colour, width], ...].
-class Lines extends Control:
+## TensorBoard scalars over the run on one chart: `series` = [[[[step, value], ...],
+## colour, [lo, hi], own scale?], ...]. Shared-scale lines map lo..hi to bottom..top
+## (clamped; hi < lo flips them), solid; own-scale lines fill the height, dashed,
+## with first and last values at their ends. A coral rule marks `mark_step`.
+class Trends extends Stack:
 	var series: Array = []
+	var mark_step := -1.0
 
 	func _draw() -> void:
-		var lo := INF
-		var hi := -INF
-		for s in series:
-			for v in s[0]:
-				lo = minf(lo, float(v))
-				hi = maxf(hi, float(v))
-		if hi - lo < 1e-6:
-			hi = lo + 1.0
-		for s in series:
-			var vals: Array = s[0]
-			var pts := PackedVector2Array()
-			for i in vals.size():
-				pts.append(Vector2(float(i) / maxf(vals.size() - 1, 1) * size.x,
-					size.y - (float(vals[i]) - lo) / (hi - lo) * size.y))
-			draw_polyline(pts, s[1], s[2], true)
+		var s0 := INF
+		var s1 := -INF
+		for sr in series:
+			if sr[0].size() >= 2:
+				s0 = minf(s0, float(sr[0][0][0]))
+				s1 = maxf(s1, float(sr[0][-1][0]))
+		if s0 >= s1:
+			return
+		var pad := 3.0
 		var f := Style.font(700)
-		draw_string(f, Vector2(2, 10), "%.0f" % hi, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
-		draw_string(f, Vector2(2, size.y - 1), "%.0f" % lo, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
+		for y in [pad, size.y * 0.5, size.y - pad]:
+			draw_line(Vector2(0, y), Vector2(size.x, y), Style.GRAY_1 if y == size.y * 0.5 else Style.GRAY_2, 1.0)
+		var starts := []
+		var ends := []
+		var paths := []
+		for sr in series:
+			var pts: Array = sr[0]
+			if pts.size() < 2:
+				paths.append(PackedVector2Array())
+				continue
+			var rng: Array = sr[2]
+			var own: bool = sr[3]
+			var lo := INF
+			var hi := -INF
+			if own:
+				for p in pts:
+					lo = minf(lo, float(p[1]))
+					hi = maxf(hi, float(p[1]))
+				if hi - lo < 1e-9:
+					hi = lo + 1.0
+			var vals := _smooth(pts)
+			var line := PackedVector2Array()
+			for j in pts.size():
+				var t := (vals[j] - lo) / (hi - lo) if own else clampf((vals[j] - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
+				line.append(Vector2((float(pts[j][0]) - s0) / (s1 - s0) * size.x, size.y - pad - t * (size.y - 2.0 * pad)))
+			paths.append(line)
+			if own:
+				var c: Color = sr[1].darkened(0.1)
+				starts.append([line[0].y, TrainPanel._fmt(float(pts[0][1])), c])
+				ends.append([line[-1].y, TrainPanel._fmt(float(pts[-1][1])), c])
+		for line in paths:
+			if line.size() >= 2:
+				draw_polyline(line, Color(Style.PAPER, 0.85), 4.0, true)
+		for i in series.size():
+			if paths[i].size() < 2:
+				continue
+			if series[i][3]:
+				_dashed(paths[i], series[i][1], 1.5, 4.0)
+			else:
+				draw_polyline(paths[i], series[i][1], 2.0, true)
+		if mark_step >= s0:
+			var x := clampf((mark_step - s0) / (s1 - s0), 0.0, 1.0) * size.x
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Style.CORAL, 1.5)
+		for at in [[Vector2(2, 10), "100%"], [Vector2(2, size.y - 1), "0"]]:
+			draw_string_outline(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 4, Style.PAPER)
+			draw_string(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
+		_labels(f, starts, 34.0, false)
+		_labels(f, ends, size.x - 3.0, true)
+
+	## A centred moving average over about 1/25 of the run, so the trend reads
+	## through PPO's update-to-update noise (the end labels keep the raw values).
+	func _smooth(pts: Array) -> PackedFloat32Array:
+		var n := pts.size()
+		var r := maxi(0, n / 50)
+		var out := PackedFloat32Array()
+		out.resize(n)
+		for i in n:
+			var a := maxi(0, i - r)
+			var b := mini(n - 1, i + r)
+			var sum := 0.0
+			for j in range(a, b + 1):
+				sum += float(pts[j][1])
+			out[i] = sum / (b - a + 1)
+		return out
+
+
+## A legend swatch: a box (a stacked term), or a short solid or dashed line (an overlay line).
+class Swatch extends Control:
+	var color := Color.BLACK
+	var kind := 0   # SWATCH_BOX, SWATCH_LINE or SWATCH_DASH
+
+	func _draw() -> void:
+		var y := size.y * 0.5
+		match kind:
+			1:
+				draw_line(Vector2(0, y), Vector2(size.x, y), color, 2.0, true)
+			2:
+				draw_line(Vector2(0, y), Vector2(4, y), color, 2.0, true)
+				draw_line(Vector2(8, y), Vector2(size.x, y), color, 2.0, true)
+			_:
+				draw_rect(Rect2(Vector2.ZERO, size), Color(color, 0.8 * color.a))
 
 
 ## The raw actions at `frame` as bars around zero (±4 full scale), dashed

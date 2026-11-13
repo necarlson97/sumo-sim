@@ -13,7 +13,7 @@ extends Control
 ##           "pose", else one picked from their id)
 ## Click a portrait in either grid to open it in the pose view.
 ##
-## Drag a hand, foot, elbow or knee hint (the see-through balls) or the belt
+## Drag a hand, foot, the head, elbow or knee hint (the see-through balls) or the belt
 ## (mawashi) in the big portrait: it lights up
 ## under the pointer, follows it across a plane facing the camera (two-bone IK
 ## bends the arm or leg; the belt shifts the pelvis while the feet stay
@@ -38,10 +38,10 @@ const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
 
-const PARTS := ["pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
+const PARTS := ["pelvis_shift", "pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
 	"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]
-const GROUPS := [["pelvis", "abdomen", "chest", "head"], ["upper_arm", "forearm"], ["thigh", "shin", "foot"]]
-const TORSO := ["pelvis", "abdomen", "chest", "head"]   # no sides
+const GROUPS := [["pelvis_shift", "pelvis", "abdomen", "chest", "head"], ["upper_arm", "forearm"], ["thigh", "shin", "foot"]]
+const TORSO := ["pelvis_shift", "pelvis", "abdomen", "chest", "head"]   # no sides
 const AXES := ["flex", "abduct", "twist"]
 const CARD_PX := Vector2i(300, 372)        # stat_card.gd PORTRAIT_SIZE
 const CARD_COVER := 266.0                  # stat_card.gd INFO_TOP - PORTRAIT_TOP: the info panel's top, in portrait px
@@ -267,13 +267,15 @@ func _grid(cells: Array, px: Vector2i) -> void:
 
 ## Grabbable things -> the two-part chain a drag bends ([] for the belt:
 ## dragging it shifts the pelvis, and the legs bend to keep the feet planted).
-## Hands and feet are geoms; elbows and knees are hint spheres at the joint:
+## Hands, feet and the head are geoms (the head bends the neck and chest);
+## elbows and knees are hint spheres at the joint:
 ## dragging one swings the joint round to face it, the hand or ankle held still.
 const GRABS := {
 	"hand_l": ["upper_arm_l", "forearm_l"], "hand_r": ["upper_arm_r", "forearm_r"],
 	"foot_l": ["thigh_l", "shin_l"], "foot_r": ["thigh_r", "shin_r"],
 	"elbow_l": ["upper_arm_l", "forearm_l"], "elbow_r": ["upper_arm_r", "forearm_r"],
 	"knee_l": ["thigh_l", "shin_l"], "knee_r": ["thigh_r", "shin_r"],
+	"head": ["chest", "head"],
 	"mawashi": [],
 }
 const HOVER_COLOR := Color("ffd23f")
@@ -490,7 +492,7 @@ func _drag_to(px: Vector2) -> void:
 	big.repose()
 	if kind == "mawashi":
 		# the portrait stands still and unturned, so a world shift is a body shift
-		p["pelvis"] = Poses.offset(pose) + delta
+		p["pelvis_shift"] = Poses.offset(pose) + delta
 		big.repose()
 		for s in ["_l", "_r"]:
 			_solve_leg(p, s, _drag["ankle" + s])
@@ -511,6 +513,10 @@ func _drag_to(px: Vector2) -> void:
 		for part in chain:
 			_set_part(p, part, _angles_of(big.parts[part], part))
 		_mirror(p, ["upper_arm", "forearm"], s)
+	elif kind == "head":
+		_bend_spine((_drag["held"] as Vector3) + delta)
+		for part in GRABS[kind]:
+			_set_part(p, part, _angles_of(big.parts[part], part))
 	else:
 		var s := kind.substr(4)
 		var chain: Array = GRABS[kind]
@@ -521,7 +527,7 @@ func _drag_to(px: Vector2) -> void:
 			_set_part(p, part, _angles_of(big.parts[part], part))
 		_mirror(p, ["upper_arm", "forearm"], s)
 	big.repose()
-	if not (kind.begins_with("hand") or kind.begins_with("elbow")):
+	if not (kind.begins_with("hand") or kind.begins_with("elbow") or kind == "head"):
 		for s in ["_l", "_r"]:
 			_floor(p, s)
 		big.repose()
@@ -538,6 +544,47 @@ func _solve_leg(p: Dictionary, s: String, ankle: Vector3, knee_at = null, foot_b
 	foot.global_basis = _drag["foot_basis" + s] if foot_basis == null else foot_basis
 	for part in ["thigh" + s, "shin" + s, "foot" + s]:
 		_set_part(p, part, _angles_of(big.parts[part], part))
+
+
+## Swing the head toward `tgt` about the base of the chest (the head's centre
+## is too close to the neck to aim by the neck alone): the turn that points
+## chest-base -> head at the target, at most SPINE_MAX, is shared between the
+## chest (CHEST_SHARE of it) and the neck (the rest, on top). The head keeps
+## its distance from the chest base, so it goes where that sphere meets the
+## line of sight through `tgt` (the hit nearer where the head is: a drag down
+## bows it toward or away from the camera, whichever way it already leans),
+## or as near that line as it reaches. The arms ride along on the chest.
+const SPINE_MAX := 80.0
+const CHEST_SHARE := 0.6
+
+func _bend_spine(tgt: Vector3) -> void:
+	var ball: Node3D = big.geoms["head"][0]
+	var chest: Node3D = big.parts["chest"]
+	var head: Node3D = big.parts["head"]
+	var c := chest.global_position
+	var r := (ball.global_position - c).length()
+	var z: Vector3 = big.cam.global_basis.z
+	var o := tgt - c
+	var b := o.dot(z)
+	var disc := b * b - o.length_squared() + r * r
+	var t := -b
+	if disc > 0.0:
+		var t1 := -b - sqrt(disc)
+		var t2 := -b + sqrt(disc)
+		t = t1 if (o + z * t1).distance_to(ball.global_position - c) < (o + z * t2).distance_to(ball.global_position - c) else t2
+	var aim := c + o + z * t
+	var q := _arc(ball.global_position - c, aim - c)
+	if q.get_angle() > deg_to_rad(SPINE_MAX):
+		q = Quaternion.IDENTITY.slerp(q, deg_to_rad(SPINE_MAX) / q.get_angle())
+	var want := q * (ball.global_position - c)
+	# turning the chest carries the neck off the line, so close in a few passes
+	for i in 8:
+		var step := _arc(ball.global_position - c, want)
+		if step.get_angle() < 1e-4:
+			break
+		var head_was := head.global_basis
+		chest.global_basis = Basis(Quaternion.IDENTITY.slerp(step, CHEST_SHARE)) * chest.global_basis
+		head.global_basis = Basis(step) * head_was
 
 
 ## A foot that has sunk into the clay is laid flat on it, still pointing the
@@ -574,7 +621,7 @@ func _drag_end() -> void:
 	var p: Dictionary = Poses.live[pose]
 	for k in p:
 		var v: Vector3 = p[k]
-		p[k] = (v * 1000.0).round() / 1000.0 if k == "pelvis" else v.round()
+		p[k] = (v * 1000.0).round() / 1000.0 if k == "pelvis_shift" else v.round()
 	big.repose()
 	_drag = {}
 	_load_editor()
@@ -674,7 +721,20 @@ func _on_spin(part: String, _v: float) -> void:
 		return
 	var p: Dictionary = Poses.live[pose]
 	var v := _spin_value(part)
+	var plant := big != null and part in ["pelvis", "pelvis_shift"]
+	var feet := {}
+	if plant:
+		for s in ["_l", "_r"]:
+			var foot: Node3D = big.parts["foot" + s]
+			feet[s] = [foot.global_position, foot.global_basis]
 	_set_part(p, part, v)
+	if plant:
+		# moving or turning the hips keeps the feet where they stood
+		big.repose()
+		for s in feet:
+			_solve_leg(p, s, feet[s][0], null, feet[s][1])
+		big.repose()
+		_load_editor(false)
 	if mirror and (part.ends_with("_l") or part.ends_with("_r")):
 		var other := part.trim_suffix("_l") + "_r" if part.ends_with("_l") else part.trim_suffix("_r") + "_l"
 		_loading = true
@@ -771,7 +831,7 @@ func _pose_text(n: String, p: Dictionary) -> String:
 			if base in TORSO:
 				var v := _angles(p, base)
 				if v != Vector3.ZERO:
-					lines[0].append("\"%s\": %s" % [base, _vec(v, 3 if base == "pelvis" else 1)])
+					lines[0].append("\"%s\": %s" % [base, _vec(v, 3 if base == "pelvis_shift" else 1)])
 				continue
 			var l := _angles(p, base + "_l")
 			var r := _angles(p, base + "_r")
@@ -895,7 +955,7 @@ wheel zoom  ·  Home reset view", 12, Style.INK_SOFT, 600))
 	ev.add_theme_constant_override("separation", 4)
 	editor.add_child(ev)
 	ev.add_child(Style.label("Joints  (degrees)", 18))
-	var drag_help := Style.label("Drag a hand, foot or the belt in the portrait, or a blue ball to turn an elbow / knee; letting go saves to poses.gd. Dragging the belt keeps the feet planted.", 12, Style.INK_SOFT, 600)
+	var drag_help := Style.label("Drag a hand, foot, the head or the belt in the portrait, or a blue ball to turn an elbow / knee; letting go saves to poses.gd. Dragging the belt keeps the feet planted.", 12, Style.INK_SOFT, 600)
 	drag_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	drag_help.custom_minimum_size.x = 330
 	ev.add_child(drag_help)
@@ -911,17 +971,26 @@ wheel zoom  ·  Home reset view", 12, Style.INK_SOFT, 600))
 	for a in AXES:
 		grid.add_child(Style.label(a, 12, Style.INK_SOFT, 700))
 	for part in PARTS:
-		var l := Style.label("pelvis (m)" if part == "pelvis" else part, 13, Style.INK, 600)
+		var l := Style.label("pelvis shift" if part == "pelvis_shift" else part, 13, Style.INK, 600)
+		if part == "pelvis_shift":
+			l.tooltip_text = "Moves the whole body, in metres: forward, up, to the wrestler's right.
+The feet stay planted."
+			l.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif part == "pelvis":
+			l.tooltip_text = "Turns the hips, in degrees. The feet stay planted."
+			l.mouse_filter = Control.MOUSE_FILTER_STOP
 		l.custom_minimum_size.x = 92
 		grid.add_child(l)
 		var row_spins: Array = []
 		for i in 3:
 			var s := SpinBox.new()
-			s.min_value = -1 if part == "pelvis" else -180
-			s.max_value = 1 if part == "pelvis" else 180
-			s.step = 0.001 if part == "pelvis" else 1
+			s.min_value = -1 if part == "pelvis_shift" else -180
+			s.max_value = 1 if part == "pelvis_shift" else 180
+			s.step = 0.001 if part == "pelvis_shift" else 1
 			s.custom_minimum_size.x = 82
 			s.select_all_on_focus = true
+			if part == "pelvis_shift":
+				s.tooltip_text = ["forward (m)", "up (m)", "to the wrestler's right (m)"][i]
 			var pn: String = part
 			s.value_changed.connect(func(v: float) -> void: _on_spin(pn, v))
 			grid.add_child(s)

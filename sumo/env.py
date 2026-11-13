@@ -51,7 +51,12 @@ PRE_HAND_OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
 # Modifiers in athlete.TRAIT_FIELDS.
 TRAIT_OBS = len(TRAIT_FIELDS)
 PRE_TRAIT_OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
-OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
+# Hip height command (added for the crouch_walk rung, last again): the pelvis
+# height asked for, x neutral standing, minus 1 (0 = stand normally), and 1 when
+# there is one (Stage.height_obs; 0, 0 in stages that don't ask).
+HEIGHT_OBS = 2
+PRE_HEIGHT_OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
+OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
 # The gait clock (last two command entries) was added after the first ladder
 # rungs were trained. Policies saved before it see two fewer inputs: the
 # clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
@@ -65,7 +70,7 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
-    if n_old in (PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
+    if n_old in (PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
         return np.arange(n_old)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
     if n_old == PRE_BODY_OBS_DIM:
@@ -85,10 +90,10 @@ class SumoEnv(gym.Env):
     def __init__(self, stage: str = "stand", sim_cfg: SimConfig | None = None,
                  stage_kwargs: dict | None = None, record: bool = False,
                  render_mode: str | None = None, athletes: list[Athlete | None] | None = None,
-                 opponent_athletes: list[Athlete] | None = None, body_dr: float = 0.0):
+                 opponent_athletes: list[Athlete] | None = None, body_difficulty: float = 0.0):
         """`athletes[i]` sets wrestler i's body and trait modifiers (None = the
         default body). With `opponent_athletes`, wrestler B is redrawn from that
-        list every episode. With `body_dr` > 0 (body randomization, see
+        list every episode. With `body_difficulty` > 0 (body randomization, see
         roster.random_athlete) every wrestler not drawn from `opponent_athletes`
         is a new made-up one each episode, spread over that share of the league."""
         from .stages import make_stage
@@ -96,8 +101,8 @@ class SumoEnv(gym.Env):
         self.stage = make_stage(stage, **(stage_kwargs or {}))
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
-        self.body_dr = float(body_dr)
-        self._tags = roster.load_tags() if self.body_dr > 0 else None
+        self.body_difficulty = float(body_difficulty)
+        self._tags = roster.load_tags() if self.body_difficulty > 0 else None
         self._shown: dict[int, Modifiers] = {}    # wrestler -> modifiers its body block shows, if not its own
         self._renderer = None
         self._build()
@@ -129,10 +134,10 @@ class SumoEnv(gym.Env):
         self.athletes = list(athletes)
         self._shown = dict(shown or {})
 
-    def set_body_dr(self, level: float):
-        """Body randomization level for the following episodes (0 = off)."""
-        self.body_dr = float(level)
-        if self.body_dr > 0 and self._tags is None:
+    def set_body_difficulty(self, difficulty: float):
+        """Body difficulty (share of the league randomized over) for the following episodes (0 = off)."""
+        self.body_difficulty = float(difficulty)
+        if self.body_difficulty > 0 and self._tags is None:
             self._tags = roster.load_tags()
 
     def _body_block(self, i: int) -> np.ndarray:
@@ -203,12 +208,12 @@ class SumoEnv(gym.Env):
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         n = self.stage.scene.n_wrestlers
-        if self.body_dr > 0:
+        if self.body_difficulty > 0:
             a = self._resolve_athletes()
             for i in range(n):
                 if i == 1 and self.opponent_athletes:
                     continue
-                a[i], self._shown[i] = roster.random_athlete(self.rng, self.body_dr, self._tags)
+                a[i], self._shown[i] = roster.random_athlete(self.rng, self.body_difficulty, self._tags)
             self.athletes = a
         if self.opponent_athletes and n > 1:
             a = self._resolve_athletes()
@@ -596,7 +601,8 @@ class SumoEnv(gym.Env):
 
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
-        obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i]]).astype(np.float32)
+        obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
+                              self.stage.height_obs(self, i)]).astype(np.float32)
         return obs
 
     def _site_vel(self, site: int) -> np.ndarray:

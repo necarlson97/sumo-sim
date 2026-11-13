@@ -1,5 +1,6 @@
 """Climb the curriculum: train each stage from the previous stage's best policy,
 rehearsing earlier stages, and only promote once an evaluation gate passes.
+One invocation of this script is a "ladder climb" (docs/glossary.md).
 
   python scripts/ladder.py                     # resume from the first unfinished rung
   python scripts/ladder.py --from walk_forward # start (or restart) at a given rung
@@ -45,7 +46,7 @@ from sumo import run_dirs  # noqa: E402
 #       metric = optional (info key, minimum mean) on top of that; also = more of them
 #       (face_hips: hips kept to the commanded facing, so no turning round to walk)
 # Every rung trains with the mirror loss (MIRROR below): the walk_forward champion
-# trained without it limped (right foot ~2x the steps of the left at half the length).
+# trained without it limped (right foot ~2x the footsteps of the left at half the length).
 LADDER = [
     dict(stage="stand", init=None, rehearse=[], chunk=2e6, max_steps=10e6, gate=0.9),
     dict(stage="shikiri_rise", rehearse=["stand"], chunk=3e6, max_steps=20e6, gate=0.8),
@@ -59,8 +60,16 @@ LADDER = [
     # like walk_backward: forward / backward / still mixed into the stage, strafe episodes aided
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
+    # push: strength curriculum (see PUSH below). Straight at 0.6 it stalled at ~0.3 success
+    # over 30M steps, nearly all falls under the long leans, while at 0.4 it kept ~90% up
     dict(stage="walk_perturbed", rehearse=["strafe", "walk_forward", "walk_backward", "stand_perturbed"],
-         chunk=5e6, max_steps=30e6, gate=0.6, metric=("track", 0.4)),
+         chunk=5e6, max_steps=50e6, gate=0.6, metric=("track", 0.4), push=dict(start=0.4, step=0.1, end=0.6)),
+    # walk_perturbed's mix at a commanded hip height (0.65 .. 1.03 x standing), judged on
+    # the whole mix; height_hold: mean exp(-(height error / 0.06)^2) over the episode
+    dict(stage="crouch_walk", rehearse=["walk_perturbed", "strafe", "walk_forward", "walk_backward",
+                                        "stand_perturbed"],
+         chunk=5e6, max_steps=40e6, gate=0.6, metric=("track", 0.35), also=[("height_hold", 0.5)],
+         ent_coef=0.002, push=dict(start=0.4, step=0.1, end=0.6)),
     dict(stage="goto_facing", rehearse=["strafe", "walk_forward", "stand_perturbed"], chunk=5e6,
          max_steps=30e6, gate=0.7, metric=("goal_dist", -0.3)),
     dict(stage="goto_gaze", rehearse=["goto_facing", "stand_perturbed"], chunk=5e6, max_steps=30e6,
@@ -102,17 +111,28 @@ for _r in LADDER:
     _r.setdefault("mirror", MIRROR_BOUTS if (_r.get("generations") or _r.get("economy")) else MIRROR)
 BY_STAGE = {r["stage"]: r for r in LADDER}
 
+# Difficulty: a dial a rung turns up while it trains, each time its gate holds
+# on every eval body; the rung passes only with every dial at the top. There
+# are two: body difficulty (below) and push difficulty (a rung's `push` key).
+# Push difficulty goes up first, then body difficulty. (docs/glossary.md)
+#
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
-# made-up wrestler (roster.random_athlete), spread over `level` of the league.
-# A gated rung starts at level `start`; each time its gate holds on *every* one
-# of roster.eval_bodies(level) (median, giant, tiny, tall-light, short-heavy;
-# `episodes` each), the level widens by `step`, and the rung passes only once
-# the gate holds at level 1. Rehearsal workers are randomized too. Bout rungs
-# train at level 1. Off for a rung with body_dr=False, when climbing as a
-# specific roster wrestler, and with --no-body-dr. The level is kept in
+# made-up wrestler (roster.random_athlete), spread over a share of the league:
+# the body difficulty. A gated rung starts at `start`; each time its gate holds
+# on *every* one of roster.eval_bodies(difficulty) (median, giant, tiny,
+# tall-light, short-heavy; `episodes` each), it goes up by `step`, and the rung
+# passes only once the gate holds at 1. Rehearsal workers are randomized too.
+# Bout rungs train at 1. Off for a rung with body_dr=False, when climbing as a
+# specific roster wrestler, and with --no-body-dr. Kept in
 # runs/<run>/body_dr.json.
 BODY_DR = dict(start=0.5, step=0.25, episodes=10)
+
+
+# Push difficulty (a rung's `push` key: start, step, end), like body difficulty:
+# the shoved stages train and are judged at this push strength (it sets the
+# stage's Pushes.push_scale), which starts at `start` and grows by `step` each time
+# the gate holds on every eval body, up to `end`. Kept in runs/<run>/push.json.
 
 
 def log(msg: str):
@@ -156,13 +176,30 @@ def dr_state_path(stage: str) -> str:
     return os.path.join(run_dir(stage), "body_dr.json")
 
 
-def dr_level(rung) -> float | None:
-    """The rung's current body randomization level (None = off)."""
+def push_state_path(stage: str) -> str:
+    return os.path.join(run_dir(stage), "push.json")
+
+
+def _difficulty(path: str, start: float) -> float:
+    """A difficulty kept in `path` (state files from before the rename say "scale" / "level")."""
+    s = load_state(path, {"difficulty": start})
+    return s.get("difficulty", s.get("scale", s.get("level", start)))
+
+
+def push_difficulty(rung) -> float | None:
+    """The rung's current push strength (None = the stage's own, no curriculum)."""
+    if not rung.get("push"):
+        return None
+    return _difficulty(push_state_path(rung["stage"]), rung["push"]["start"])
+
+
+def body_difficulty(rung) -> float | None:
+    """The rung's current body difficulty, the share of the league randomized over (None = off)."""
     if not body_dr_on(rung):
         return None
     if rung.get("generations") or rung.get("economy"):
         return 1.0
-    return load_state(dr_state_path(rung["stage"]), {"level": BODY_DR["start"]})["level"]
+    return _difficulty(dr_state_path(rung["stage"]), BODY_DR["start"])
 
 
 def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
@@ -187,15 +224,17 @@ def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
 
 
 def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = None,
-             level: float | None = None) -> dict:
+             body_difficulty: float | None = None, push_difficulty: float | None = None) -> dict:
     """The gate's numbers for `model` on `stage`. With a body randomization
-    `level`: `BODY_DR['episodes']` per eval body (seeded random tags and nuisance
+    `body_difficulty`: `BODY_DR['episodes']` per eval body (seeded random tags and nuisance
     errors), the overall numbers plus each body's under 'bodies'."""
     from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     pol = FrozenPolicy(model)
     kw = {"opponent_path": opponent} if opponent else {}
+    if push_difficulty is not None:
+        kw["push_scale"] = push_difficulty
     athletes = None
     if WRESTLER:
         athletes = [roster.resolve_athlete(WRESTLER)]
@@ -204,21 +243,24 @@ def evaluate(stage: str, model: str, episodes: int = 20, opponent: str | None = 
         env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
     if hasattr(env.stage, "start_mix"):
         env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
-    if getattr(env.stage, "mode_mix", None):     # (the first mode is always the stage's own)
+    if getattr(env.stage, "mode_mix", None) and not getattr(env.stage, "judge_mix", False):
+        # (the first mode is always the stage's own; crouch_walk is judged on its whole mix)
         env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
-    if level is None:
-        return _episodes(env, pol, stage, [10_000 + ep for ep in range(episodes)])
+    push = {"push_difficulty": push_difficulty} if push_difficulty is not None else {}
+    if body_difficulty is None:
+        res = _episodes(env, pol, stage, [10_000 + ep for ep in range(episodes)])
+        return {**res, **push}
     tags = roster.load_tags()
     rest = env.athletes[1:]
     bodies = {}
-    for name, hz, wz in roster.eval_bodies(level):
+    for name, hz, wz in roster.eval_bodies(body_difficulty):
         def setup(seed, hz=hz, wz=wz):
-            real, shown = roster.random_mods(np.random.default_rng(seed), level, tags, hz, wz)
+            real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
             env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
         bodies[name] = _episodes(env, pol, stage, [10_000 + ep for ep in range(BODY_DR["episodes"])], setup)
     keys = dict.fromkeys(k for b in bodies.values() for k in b)
     overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
-    return {**overall, "level": level, "bodies": bodies}
+    return {**overall, "body_difficulty": body_difficulty, "bodies": bodies, **push}
 
 
 def rounded(x):
@@ -235,16 +277,22 @@ def passes(rung, res) -> bool:
 
 
 def judged_done(rung, res) -> bool:
-    """Has the rung passed? Under body randomization, a pass below level 1
-    widens the level instead (logged, saved) and the rung trains on."""
+    """Has the rung passed? A pass with a difficulty below its top raises that
+    difficulty instead (logged, saved) and the rung trains on."""
     if not passes(rung, res):
         return False
-    level = res.get("level")
-    if level is None or level >= 1.0:
+    push = res.get("push_difficulty")
+    if push is not None and push < rung["push"]["end"] - 1e-9:
+        new = min(rung["push"]["end"], round(push + rung["push"]["step"], 3))
+        save_state(push_state_path(rung["stage"]), {"difficulty": new})
+        log(f"{rung['stage']}: gate held at push difficulty {push} -> raised to {new}")
+        return False
+    body = res.get("body_difficulty")
+    if body is None or body >= 1.0:
         return True
-    new = min(1.0, round(level + BODY_DR["step"], 3))
-    save_state(dr_state_path(rung["stage"]), {"level": new})
-    log(f"{rung['stage']}: gate held on every body at level {level} -> body randomization widened to {new}")
+    new = min(1.0, round(body + BODY_DR["step"], 3))
+    save_state(dr_state_path(rung["stage"]), {"difficulty": new})
+    log(f"{rung['stage']}: gate held on every body at body difficulty {body} -> raised to {new}")
     return False
 
 
@@ -282,11 +330,16 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
     if rung.get("generations") or rung.get("economy"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
-    level = dr_level(rung)
-    if level:
-        cmd += ["--body-dr", str(level)]
+    push = push_difficulty(rung)
+    if push is not None:
+        cmd += ["--push-difficulty", str(push)]
         os.makedirs(run_dir(st), exist_ok=True)
-        save_state(dr_state_path(st), {"level": level})   # also marks the run as randomized (live.py)
+        save_state(push_state_path(st), {"difficulty": push})
+    body = body_difficulty(rung)
+    if body:
+        cmd += ["--body-difficulty", str(body)]
+        os.makedirs(run_dir(st), exist_ok=True)
+        save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
@@ -471,7 +524,7 @@ def _climb(rung, prev_best: str | None):
     used = 0.0
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
     if best_of(st):      # already has a policy (earlier run): maybe it's good enough
-        res = evaluate(st, best_of(st), opponent=opp, level=dr_level(rung))
+        res = evaluate(st, best_of(st), opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
         log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
         if judged_done(rung, res):
             with open(passed, "w") as f:
@@ -487,7 +540,7 @@ def _climb(rung, prev_best: str | None):
         train_chunk(rung, rung["chunk"], init, fresh)
         used += rung["chunk"]
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(st, best_of(st) or latest, opponent=opp, level=dr_level(rung))
+        res = evaluate(st, best_of(st) or latest, opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
         if judged_done(rung, res):
             with open(passed, "w") as f:
@@ -536,7 +589,7 @@ def main():
             print(f"{best_of(args.eval)} vs {opp}:\n{json.dumps(match(best_of(args.eval), [opp], 200), indent=1)}")
             return
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(args.eval, best_of(args.eval), opponent=opp, level=dr_level(rung))
+        res = evaluate(args.eval, best_of(args.eval), opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
         print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 

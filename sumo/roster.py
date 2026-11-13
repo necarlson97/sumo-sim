@@ -146,8 +146,8 @@ def median_athlete() -> Athlete:
 # ---------------------------------------------------------------------- body randomization
 # Domain randomization for the ladder (see scripts/ladder.py, BODY_DR): each
 # episode the learner gets a made-up wrestler -- a size and a pair of special
-# tags, like a real one -- with everything scaled toward the median by `level`
-# (0 = the median wrestler, 1 = the whole league). The policy sees the size and
+# tags, like a real one -- with everything scaled toward the median by the
+# body difficulty (0 = the median wrestler, 1 = the whole league). The policy sees the size and
 # the tags' modifiers (env.observe's body block), so it can learn a style per
 # body. On top come small hidden "nuisance" errors (friction, strength, speed),
 # never shown to the policy, so it can't lean on exact physics values.
@@ -155,10 +155,10 @@ NUISANCE = {"foot_friction": 0.15, "hand_friction": 0.15, "strength_core": 0.08,
             "strength_arms": 0.08, "strength_legs": 0.08, "muscle_speed": 0.05}
 
 
-def random_size_z(rng, level: float) -> tuple[float, float]:
+def random_size_z(rng, difficulty: float) -> tuple[float, float]:
     """(height z, weight z) for a body-randomized episode. Half the draws come
     from the league's own bell curve, half spread evenly out to its edges (so
-    the rare giants and tiny men get practised too), all scaled by `level`."""
+    the rare giants and tiny men get practised too), all scaled by `difficulty`."""
     zm = POP.z_max
     if rng.random() < 0.5:
         hz, wz = sample_size(rng)
@@ -166,14 +166,14 @@ def random_size_z(rng, level: float) -> tuple[float, float]:
         rho = POP.correlation
         hz = rng.uniform(-zm, zm)
         wz = float(np.clip(rho * hz + np.sqrt(1 - rho ** 2) * rng.uniform(-zm, zm), -zm, zm))
-    return level * hz, level * wz
+    return difficulty * hz, difficulty * wz
 
 
-def scaled_modifiers(tag_ids: list[str], tags: dict, level: float) -> Modifiers:
+def scaled_modifiers(tag_ids: list[str], tags: dict, difficulty: float) -> Modifiers:
     mods = Modifiers()
     for tid in tag_ids:
         t = tags[tid]
-        mods = apply_effect(mods, t["effect"], level * t["bonus"])
+        mods = apply_effect(mods, t["effect"], difficulty * t["bonus"])
     return mods
 
 
@@ -182,15 +182,15 @@ def size_athlete(hz: float, wz: float, mods: Modifiers | None = None, name: str 
                    mods=mods or Modifiers())
 
 
-def random_mods(rng, level: float, tags: dict, hz: float, wz: float,
+def random_mods(rng, difficulty: float, tags: dict, hz: float, wz: float,
                 nuisance: bool = True) -> tuple[Modifiers, Modifiers]:
     """Modifiers for a made-up wrestler of size (hz, wz): their size tags and two
-    random special tags, bonuses scaled by `level`. Returns (real, shown): the
+    random special tags, bonuses scaled by `difficulty`. Returns (real, shown): the
     real ones carry the hidden nuisance errors as well."""
     specials = special_tags(tags)
     picks = list(rng.choice(specials, 2, replace=False)) if len(specials) >= 2 else specials
     ids = [scalar_tag(tags, "height", hz), scalar_tag(tags, "weight", wz), *picks]
-    shown = scaled_modifiers(ids, tags, level)
+    shown = scaled_modifiers(ids, tags, difficulty)
     real = shown
     if nuisance:
         real = replace(shown, **{f: getattr(shown, f) * float(np.exp(rng.uniform(-s, s)))
@@ -198,21 +198,22 @@ def random_mods(rng, level: float, tags: dict, hz: float, wz: float,
     return real, shown
 
 
-def random_athlete(rng, level: float, tags: dict, nuisance: bool = True) -> tuple[Athlete, Modifiers]:
-    """A made-up wrestler for body randomization at `level`: (the athlete the
+def random_athlete(rng, difficulty: float, tags: dict, nuisance: bool = True) -> tuple[Athlete, Modifiers]:
+    """A made-up wrestler for body randomization at `difficulty`: (the athlete the
     physics uses, the modifiers the policy is shown)."""
-    hz, wz = random_size_z(rng, level)
-    real, shown = random_mods(rng, level, tags, hz, wz, nuisance)
+    hz, wz = random_size_z(rng, difficulty)
+    real, shown = random_mods(rng, difficulty, tags, hz, wz, nuisance)
     return size_athlete(hz, wz, real), shown
 
 
-def eval_bodies(level: float) -> list[tuple[str, float, float]]:
-    """The bodies a body-randomized rung is judged on at `level`, as (name,
+def eval_bodies(difficulty: float) -> list[tuple[str, float, float]]:
+    """The bodies a body-randomized rung is judged on at `difficulty`, as (name,
     height z, weight z): the median, the biggest and smallest of the league,
     and a tall-light and a short-heavy build."""
     zm = POP.z_max
-    return [("median", 0.0, 0.0), ("giant", level * zm, level * zm), ("tiny", -level * zm, -level * zm),
-            ("tall_light", level * 2.0, -level * 1.0), ("short_heavy", -level * 2.0, level * 1.0)]
+    d = difficulty
+    return [("median", 0.0, 0.0), ("giant", d * zm, d * zm), ("tiny", -d * zm, -d * zm),
+            ("tall_light", d * 2.0, -d * 1.0), ("short_heavy", -d * 2.0, d * 1.0)]
 
 
 def body_z(a: Athlete) -> tuple[float, float]:

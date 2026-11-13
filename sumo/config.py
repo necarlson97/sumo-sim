@@ -73,7 +73,10 @@ LEG = [
     JointSpec("hip_abd",    (1, 0, 0),  (-0.50, 1.00), 140, 150, 0.0, 0.3, 1.0, 12.0, mirror=True),
     JointSpec("hip_rot",    (0, 0, -1), (-0.70, 0.70),  60,  60, 0.0, 0.0, 1.2, 12.0, mirror=True),
     JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 130, 260, 0.8, 1.2, 1.6, 14.0, nominal=0.3),
-    JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.50),  45, 170, 0.0, 0.1, 0.9, 10.0, nominal=0.15),
+    # dorsiflexion to 0.7 rad (40 deg): a knee-bent, weight-bearing ankle (lunge test
+    # ~35-45 deg in healthy adults), which a heels-down deep crouch needs; at 0.5 the
+    # centre of mass can't get over the feet in one, even at full hip flexion
+    JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.70),  45, 170, 0.0, 0.1, 0.9, 10.0, nominal=0.15),
     JointSpec("ankle_inv",  (1, 0, 0),  (-0.40, 0.40),  40,  40, 0.0, 0.0, 0.8, 10.0, mirror=True),
 ]
 

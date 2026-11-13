@@ -10,6 +10,7 @@ Stages, in curriculum order:
   walk_backward    walk backward, chest facing forward
   strafe           side-step left / right, chest facing forward
   walk_perturbed   walk forward / backward / sideways while being shoved
+  crouch_walk      all of the above at a commanded hip height (crouched .. a little tall)
   goto_facing      walk to a point, keep chest pointed in a given direction
   goto_gaze        walk to a point, keep head pointed at a 3-D spot
   box_push_over    topple a heavy standing box onto its back (away from you)
@@ -30,7 +31,9 @@ import mujoco
 import numpy as np
 
 from .body import SceneSpec
-from .env import CMD_DIM
+from .body import pelvis_height
+from .env import CMD_DIM, HEIGHT_OBS
+from .posture import apply_to_action, table_posture
 
 # command vector layout (see env.observe): all positional fields in heading frame
 C_VEL = slice(0, 2)       # desired planar velocity (forward, left)
@@ -110,6 +113,8 @@ class Stage:
 
     def __init__(self, **kw):
         self.kw = kw
+        if kw.get("push_scale") is not None:     # the ladder's push difficulty (train.py --push-difficulty)
+            self.push_scale = float(kw["push_scale"])
 
     def set_progress(self, steps: int):
         """Training steps done so far on this ladder rung (hook for curricula)."""
@@ -156,6 +161,10 @@ class Stage:
 
     def opponent_command(self, env, i):
         return np.zeros(CMD_DIM)
+
+    def height_obs(self, env, i) -> np.ndarray:
+        """The hip height command (env.HEIGHT_OBS): asked-for height x standing - 1, valid."""
+        return np.zeros(HEIGHT_OBS)
 
     # --- reward --------------------------------------------------------
     def evaluate(self, env):
@@ -353,11 +362,11 @@ class Locomotion(Stage):
     Tracking is half the body's velocity, half the feet's: the midpoint between
     the feet, smoothed over `feet_tau`, has to move at the commanded velocity too.
     Leaning or falling moves the body but not the feet, so it only earns half; and
-    the touchdown bonus only pays for a swing that carried the foot `step_min`
+    the touchdown bonus only pays for a swing that carried the foot `footstep_min`
     along the command (no kicking a leg back to push the body forward).
 
     Gait clock: the command carries sin/cos of the stride phase of the wrestler's
-    own step generator (sumo/gait.py, started at the episode's `phase0`), which
+    own footstep generator (sumo/gait.py, started at the episode's `phase0`), which
     the walk command (actions 32-34) drives. The left foot should swing while
     sin > 0, the right while sin < 0, with double support around the crossings,
     which is the generator's own rhythm. Each step pays
@@ -387,7 +396,7 @@ class Locomotion(Stage):
     # a real walk instead of a frozen pose given a shove
     start_mix = (1.0, 0.0, 0.0)
     # walking starts (jump-start RL, Uchendu et al. 2023, played out inside reset):
-    # in this share of training episodes the step generator first walks the wrestler
+    # in this share of training episodes the footstep generator first walks the wrestler
     # at the episode's commanded velocity for `walk_start_time` s, with the policy
     # not yet acting (the posture actions held neutral), so the policy takes over
     # mid-stride, moving, its last action the walk command. The share falls from
@@ -419,12 +428,12 @@ class Locomotion(Stage):
     face_ok, face_none = np.radians(20.0), np.radians(90.0)   # hip yaw error: full pay .. no pay
     air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
     air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
-    gait_period = (0.8, 1.0)         # (unused: the clock is the step generator's, sumo/gait.py)
+    gait_period = (0.8, 1.0)         # (unused: the clock is the footstep generator's, sumo/gait.py)
     clock_band = 0.3                 # |sin(phase)| below this blends stance <-> swing (double support)
     contact_weight = 0.3
     swing_weight = 0.2
     head_ramp = (2e6, 15e6)          # rung steps: no head cost before the first, full after the second
-    step_min = 0.05                  # m a swing must carry the foot along the command to be paid
+    footstep_min = 0.05              # m a swing must carry the foot along the command to be paid
     feet_tau = 0.4                   # s, smoothing of the feet-midpoint velocity
     # foot guide (a reference-motion reward on the feet only): in `guide_modes` episodes,
     # pays for each foot being near where data/walk_guide.json puts it at this point of
@@ -461,7 +470,7 @@ class Locomotion(Stage):
     # commanded speed. It grows as the body lags behind the point, so standing still
     # stops being an option (step, or be pulled over), and it never holds the body
     # back. Gravity can be scaled down too (gravity_min), so a fall takes longer and a
-    # step has time to land; that is off now. Both at full strength until aid_ramp[0] rung steps, gone by aid_ramp[1];
+    # footstep has time to land; that is off now. Both at full strength until aid_ramp[0] rung steps, gone by aid_ramp[1];
     # like the assist, only set_progress (training) turns them on.
     aid_modes: tuple = ()
     aid_ramp = (2e6, 20e6)
@@ -469,7 +478,7 @@ class Locomotion(Stage):
     pull_max = 0.07                  # x M g (0.1+ pulls the walk_forward policy over in ~2 s)
     pull_lag = 0.4                   # m behind the point at which the pull reaches pull_max
     pull_leash = 0.5                 # m: the point never runs further ahead of the hips than this
-    # x g at full aid. 1.0 = off: the step generator (sumo/gait.py) is tuned at full
+    # x g at full aid. 1.0 = off: the footstep generator (sumo/gait.py) is tuned at full
     # gravity, and a lighter world would teach walk commands that only work there
     gravity_min = 1.0
     mode = "forward"                 # this stage's own mode
@@ -506,7 +515,7 @@ class Locomotion(Stage):
     def reset(self, env, rng):
         side = self._choose_mode(rng) if (self.mode_mix or self.force_goal) else None
         yaw = rng.uniform(-np.pi, np.pi)
-        v = rng.uniform(*self.speed)
+        v = rng.uniform(*self.speed) * self.speed_scale()
         sgn = side if side else (rng.choice([-1, 1]) if self.random_sign else 1)
         self.v_cmd = np.zeros(2) if self.still else np.array(self.direction) * v * sgn
         c, s = np.cos(yaw), np.sin(yaw)
@@ -546,7 +555,7 @@ class Locomotion(Stage):
             env.data.qvel[rd:rd + 2] = kick
         self.face_yaw = yaw
         self.cmd_world = {"vel": self.v_cmd, "face_yaw": yaw}
-        # the clock is the step generator's (its period is the tuned one)
+        # the clock is the footstep generator's (its period is the tuned one)
         g = env.me.gait
         self.period = g.p.period
         # clock: left swings over phase (0, swing), right half a stride later
@@ -576,8 +585,31 @@ class Locomotion(Stage):
         if walking:
             self.walking_start(env, rng)
 
+    def speed_scale(self) -> float:
+        """Multiplies the episode's commanded speed (crouch_walk: slower when deep)."""
+        return 1.0
+
+    # walking-start hooks (crouch_walk lowers the hips before the walk starts)
+    def lead_in_pre(self) -> float:
+        """s of lead-in before the walk command starts."""
+        return 0.0
+
+    def lead_in_pose(self, env, a: np.ndarray, t: float):
+        """Write the lead-in's posture into action `a` at lead-in time t (in place)."""
+
+    def lead_in_walks(self) -> bool:
+        """Does the lead-in walk (or only settle into its posture)?"""
+        return True
+
+    def lead_in_floor(self) -> float:
+        """The lead-in failed if the hips ended below this x their starting height."""
+        return 0.75
+
+    def lead_in_done(self, env=None):
+        """Bookkeeping after a lead-in that went well."""
+
     def walk_command(self, env) -> np.ndarray:
-        """The walk command (actions 32-34) that asks the step generator for this
+        """The walk command (actions 32-34) that asks the footstep generator for this
         episode's commanded velocity, in [-1, 1]."""
         p, k = env.me.gait.p, env.me.k
         vx, vy = self.v_cmd
@@ -596,9 +628,15 @@ class Locomotion(Stage):
         a[A_GAIT] = self.walk_command(env)
         z0 = float(d.xpos[w.b["pelvis"]][2])
         snap = (d.qpos.copy(), d.qvel.copy(), w.gait.phase)
-        for _ in range(int(rng.uniform(*self.walk_start_time) / env.dt)):
+        walk = a[A_GAIT].copy() if self.lead_in_walks() else np.zeros(3)
+        pre = self.lead_in_pre()
+        n = int((pre + (rng.uniform(*self.walk_start_time) if self.lead_in_walks() else 0.3)) / env.dt)
+        for j in range(n):
+            t = j * env.dt
+            a[A_GAIT] = walk if t >= pre else 0.0
+            self.lead_in_pose(env, a, t)
             env.lead_in_step(a)
-        fell = env.fell(0) or d.xpos[w.b["pelvis"]][2] < 0.75 * z0
+        fell = env.fell(0) or d.xpos[w.b["pelvis"]][2] < self.lead_in_floor() * z0
         env.events = env._empty_events()
         if fell:                         # back to the planned (standing) start
             env.discard_lead_in()
@@ -617,9 +655,10 @@ class Locomotion(Stage):
         self.feet_vel = np.zeros(2)
         self.pull_at = d.qpos[w.root_q:w.root_q + 2].copy()
         self.assist_z0 = z0
-        self.start_kind = "walking"
+        self.start_kind = "walking" if self.lead_in_walks() else "crouched"
         self.target["at"] = d.qpos[w.root_q:w.root_q + 2].copy()
         self.target["kick"] = (d.subtree_linvel[w.b["pelvis"]][:2]).copy()
+        self.lead_in_done(env)
 
     def set_progress(self, steps: int):
         a, b = self.head_ramp
@@ -752,26 +791,29 @@ class Locomotion(Stage):
         w, d = env.me, env.data
         return np.array([d.site_xpos[w.site["foot_l"]][:2], d.site_xpos[w.site["foot_r"]][:2]])
 
-    def step_reward(self, env) -> float:
+    def footstep_reward(self, env) -> float:
         """Touchdown bonus: on landing, air_weight * (swing time - air_min), the
         swing capped at air_max, never negative (a short tap or contact flicker
-        isn't punished, so lifting a foot to try a step costs nothing). Only
+        isn't punished, so lifting a foot to try a footstep costs nothing). Only
         swings with the other foot down count (no hops), and only a swing that
-        moved the foot `step_min` along the command."""
+        moved the foot `footstep_min` along the command."""
         fc = env.me.foot_contact > 0
         feet = self._feet_xy(env)
         r = 0.0
         for i in range(2):
             if fc[i]:
-                if self.air[i] > 0.0 and (feet[i] - self.lift_at[i]) @ self.u_cmd >= self.step_min:
+                if self.air[i] > 0.0 and (feet[i] - self.lift_at[i]) @ self.u_cmd >= self.footstep_min:
                     r += self.air_weight * max(0.0, min(self.air[i], self.air_max) - self.air_min)
                 self.air[i] = 0.0
                 self.lift_at[i] = feet[i]   # stays at the last stance spot once the foot lifts
             elif fc[1 - i]:
                 self.air[i] += env.dt
             else:
-                self.air[i] = 0.0     # both feet up: a hop, not a step
+                self.air[i] = 0.0     # both feet up: a hop, not a footstep
         return r
+
+    def balance(self, env) -> tuple[float, dict]:
+        return balance_reward(env, height_frac=0.85, moving=True)
 
     def task_reward(self, env):
         d = env.data
@@ -801,21 +843,21 @@ class Locomotion(Stage):
         track = 0.5 * (track_body + track_feet)
         # hips must keep the commanded facing while moving: full pay within face_ok of it,
         # none from face_none on -- so walking backward by turning round and walking
-        # forward (or strafing by turning sideways) earns no tracking, steps or gait.
+        # forward (or strafing by turning sideways) earns no tracking, footsteps or gait.
         # Only the positive part of track is scaled; going the wrong way still costs.
         hip_err = abs(_wrap(_yaw_of(w, d) - self.face_yaw))
         hips = float(np.clip((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
         track = hips * max(track, 0.0) + min(track, 0.0)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
-        bal, info = balance_reward(env, height_frac=0.85, moving=True)
+        bal, info = self.balance(env)
         # posture only pays in full while tracking, so standing tall and still isn't a living
         posture = (0.1 * face + 0.2 * bal) * (0.3 + 0.7 * max(track, 0.0))
-        steps = hips * self.step_reward(env)
+        footsteps = hips * self.footstep_reward(env)
         contact, swing = self.gait_terms(env, speed)
         contact, swing = hips * contact, hips * swing
         if self.still:
-            steps, contact, swing = 0.0, 0.0, 0.0
+            footsteps, contact, swing = 0.0, 0.0, 0.0
         gait = self.contact_weight * contact + self.swing_weight * swing
         info["face_hips"] = hips
         guide = 0.0
@@ -827,9 +869,9 @@ class Locomotion(Stage):
         info["track"], info["track_body"], info["track_feet"] = track, track_body, track_feet
         info["gait_contact"] = contact
         self.terms["track"] = self.track_weight * track      # own colours in the replay's reward chart
-        self.terms["steps"] = steps
+        self.terms["footsteps"] = footsteps
         self.terms["gait"] = gait
-        return self.alive_bonus + self.track_weight * track + posture + steps + gait + guide, False, info
+        return self.alive_bonus + self.track_weight * track + posture + footsteps + gait + guide, False, info
 
 
 class WalkForward(Locomotion):
@@ -837,7 +879,7 @@ class WalkForward(Locomotion):
     command's imitation warm start (scripts/warm_start_walk.py) show it how.
 
     A few still and backward episodes are mixed in. Trained on forward alone, the
-    policy learned to ask the step generator for a forward walk whatever the
+    policy learned to ask the footstep generator for a forward walk whatever the
     command said (the warm start's command-to-walk mapping wore off), and
     walk_backward had to unlearn it. The ladder judges the forward walk alone."""
     name = "walk_forward"
@@ -850,7 +892,7 @@ class WalkBackward(Locomotion):
     shared stepping skill isn't bent toward one direction and the forward
     walk isn't forgotten. The ladder judges the backward walk alone.
 
-    Up to 0.55 m/s: a wrestler gives ground quickly, and the step generator's own
+    Up to 0.55 m/s: a wrestler gives ground quickly, and the footstep generator's own
     backward walk (GaitParams *_back) reaches ~0.6 m/s on a median body. No pull,
     as for walk_forward: a pull backward paid for leaning back on a forward walk
     instead of using the backward one."""
@@ -891,6 +933,146 @@ class WalkPerturbed(Pushes, Locomotion):
     def reset(self, env, rng):
         super().reset(env, rng)
         self.reset_pushes(rng)
+
+
+class CrouchWalk(Pushes, Locomotion):
+    """Everything walk_perturbed asks (walk forward, backward, sideways, stand still,
+    with shoves in `push_share` of episodes) at a commanded hip height: the pelvis
+    at h x its neutral standing height, from deep (`depth_min`) to a little taller
+    than standing (`h_max`). The command is the last two observation inputs
+    (env.HEIGHT_OBS); earlier stages leave them 0, 0, which means "your own height".
+
+    The asked-for height moves at `height_rate` /s toward a goal, so a reset (always
+    from the neutral stance) asks the policy to get down first, and in
+    `change_prob` of episodes the goal changes now and then (mid-step too). Reward
+    on top of the walk's: `height_weight` x exp(-(error / height_sigma)^2) on the
+    pelvis height. The walk's balance term pays for the head being centred over the
+    feet side to side and the chest not rolled sideways: dropping the hips, and
+    leaning forward or back, cost nothing (balance_reward's "upright and tall"
+    would punish exactly the crouch). Deeper is slower: the commanded speed
+    x (1 - depth_speed x (1 - h)), at least `speed_floor` of it.
+
+    Training widens the depth as the rung goes: the lowest goal falls from
+    depth_start to depth_min over `depth_ramp` rung steps; ladder evals (no
+    set_progress) use the whole range and judge the whole mix of modes
+    (`judge_mix`), shoves included. Walking starts (Locomotion.walk_start) first
+    lower the hips with the shared crouch postures (sumo/posture.py table_posture,
+    what the scripted crouched walk was tuned with), then walk."""
+    name = "crouch_walk"
+    push_scale = 0.6
+    push_share = 0.5
+    mode_mix = {"forward": 0.3, "backward": 0.25, "strafe": 0.3, "still": 0.15}
+    judge_mix = True
+    contact_weight = 0.45
+    swing_weight = 0.4
+    h_max = 1.03
+    depth_min = 0.65
+    depth_start = 0.9
+    depth_ramp = (1e6, 15e6)
+    stand_share = 0.15               # goals of exactly the standing height
+    height_rate = 0.3                # /s the asked-for height moves toward the goal
+    change_prob = 0.5
+    change_every = (3.0, 8.0)        # s between goal changes, when they change
+    height_weight = 0.4
+    height_sigma = 0.06              # x standing height
+    depth_speed = 1.5
+    speed_floor = 0.4
+    lead_rate = 0.4                  # /s the lead-in lowers the hips
+    # the scripted gait's crouched walk falls within a second or two below ~0.8 (its
+    # tune: data/gait_params.json "low"), so deeper lead-ins only crouch and hand over
+    # standing: the policy starts that walk itself
+    lead_walk_min = 0.82
+    training = False
+    depth_lo = depth_min
+
+    def set_progress(self, steps: int):
+        super().set_progress(steps)
+        self.training = True
+        a, b = self.depth_ramp
+        f = float(np.clip((steps - a) / (b - a), 0.0, 1.0))
+        self.depth_lo = self.depth_start + (self.depth_min - self.depth_start) * f
+
+    def _goal(self, rng) -> float:
+        if rng.random() < self.stand_share:
+            return 1.0
+        return float(rng.uniform(self.depth_lo if self.training else self.depth_min, self.h_max))
+
+    def speed_scale(self) -> float:
+        return float(max(self.speed_floor, 1.0 - self.depth_speed * max(0.0, 1.0 - self.h_goal)))
+
+    def reset(self, env, rng):
+        self.h_goal = self._goal(rng)
+        self.h_now = 1.0
+        self.next_change = rng.uniform(*self.change_every) if rng.random() < self.change_prob else np.inf
+        self.pushing = False
+        self.reset_pushes(rng)
+        Locomotion.reset(self, env, rng)
+        self.pushing = rng.random() < self.push_share
+        self.reset_pushes(rng)
+
+    def perturb(self, env, dt):
+        if self.pushing:
+            Pushes.perturb(self, env, dt)
+        Locomotion.perturb(self, env, dt)
+
+    # lead-in: lower the hips, then walk
+    def lead_in_pre(self) -> float:
+        return 0.0 if self.h_goal == 1.0 else abs(1.0 - self.h_goal) / self.lead_rate + 0.4
+
+    def lead_in_pose(self, env, a, t):
+        if self.h_goal == 1.0:
+            return
+        f = 1.0 + (self.h_goal - 1.0) * min(1.0, t * self.lead_rate / abs(1.0 - self.h_goal))
+        apply_to_action(env.me, table_posture(env.me, f), a)
+
+    def lead_in_walks(self) -> bool:
+        return self.h_goal >= self.lead_walk_min
+
+    def lead_in_floor(self) -> float:
+        return min(1.0, self.h_goal) - 0.25
+
+    def lead_in_done(self, env=None):
+        # ask for where the hips got to (the posture sags a few cm below its goal);
+        # the asked-for height then moves on to the goal at height_rate
+        w = env.me
+        self.h_now = float(env.data.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+
+    def height_obs(self, env, i):
+        return np.array([self.h_now - 1.0, 1.0]) if i == 0 else np.zeros(HEIGHT_OBS)
+
+    def _change_goal(self, env):
+        old = self.speed_scale()
+        self.h_goal = self._goal(self.rng)
+        k = self.speed_scale() / old
+        self.v_cmd = self.v_cmd * k
+        self.v_world = self.v_world * k
+        self.cmd_world["vel"] = self.v_cmd
+        self.target["vel"] = self.v_world
+        self.next_change = env.t + self.rng.uniform(*self.change_every)
+
+    def balance(self, env):
+        """~[0, 1]: head over the feet side to side, chest not rolled sideways."""
+        w, d = env.me, env.data
+        o, Rh, _ = w.heading(d)
+        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])
+        lat = float(((d.site_xpos[w.site["head"]] - mid) @ Rh)[1])
+        roll = float((d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh)[1])
+        r = 0.6 * np.exp(-(lat / 0.12) ** 2) + 0.4 * np.exp(-(roll / 0.25) ** 2)
+        return float(r), {"head_lat": abs(lat)}
+
+    def task_reward(self, env):
+        if env.t >= self.next_change:
+            self._change_goal(env)
+        step = self.height_rate * env.dt
+        self.h_now += float(np.clip(self.h_goal - self.h_now, -step, step))
+        r, done, info = super().task_reward(env)
+        w, d = env.me, env.data
+        z = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        err = z - self.h_now
+        hold = float(np.exp(-(err / self.height_sigma) ** 2))
+        self.terms["height"] = self.height_weight * hold
+        info["height"], info["height_cmd"], info["height_err"], info["height_hold"] = z, self.h_now, abs(err), hold
+        return r + self.height_weight * hold, done, info
 
 
 class GotoFacing(Stage):
@@ -1139,7 +1321,8 @@ class Economy(Sumo):
 
 
 STAGES = {cls.name: cls for cls in [
-    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, GotoFacing, GotoGaze,
+    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, GotoFacing,
+    GotoGaze,
     BoxPushOver, BoxPullOver, BoxMixed, StaticOpponent, Sumo, Economy]}
 CURRICULUM = list(STAGES)
 

@@ -247,6 +247,7 @@ def _obs_map() -> SignedPerm:
     b.same("body", 2 + len(MOD_FIELDS) + 2)       # sizes and trait modifiers (no sides yet)
     b.add("handedness", [0, 1], [-1, -1], ["own", "opp"])
     b.same("traits", len(TRAIT_FIELDS))           # body-shape / muscle traits, no sides
+    b.same("height_cmd", 2)                       # hip height asked for, valid
     assert len(b.perm) == OBS_DIM, (len(b.perm), OBS_DIM)
     return b.build()
 

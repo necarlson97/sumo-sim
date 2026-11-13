@@ -195,7 +195,7 @@ def main():
                 env.stage.full_shikiri_prob = 1.0      # show the real task
             env_key = (wrestler, stage)
 
-        # the step generator's tuned settings, re-read if data/gait_params.json changed
+        # the footstep generator's tuned settings, re-read if data/gait_params.json changed
         # (this process runs for days; training picks changes up at its next chunk)
         p = gait_params(reload=True)
         for w in env.wrestlers:
@@ -206,12 +206,12 @@ def main():
         # without it the run trained on its own body alone)
         ladder.WRESTLER = wrestler
         rung = ladder.BY_STAGE.get(stage)
-        level = None
+        difficulty = None
         if rung and not args.median and os.path.exists(ladder.dr_state_path(stage)):
-            level = ladder.dr_level(rung)
-        if not level and env.body_dr:           # randomization just ended: back to the run's own body
+            difficulty = ladder.body_difficulty(rung)
+        if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
-        env.set_body_dr(level or 0.0)
+        env.set_body_difficulty(difficulty or 0.0)
 
         goal_seen = read_goal(goal_path)
         goals = env.stage.goals() if hasattr(env.stage, "goals") else []
@@ -242,7 +242,7 @@ def main():
                 "return": round(ret, 1), "training": training,
                 "rung_steps": None if args.unassisted else rung_steps,
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
-                "body": body_meta(env, level)}
+                "body": body_meta(env, difficulty)}
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file
@@ -255,8 +255,8 @@ def main():
             time.sleep(0.25)            # a new goal request ends the wait
 
 
-def body_meta(env, level: float | None) -> dict:
-    """Who wrestler A was: size, the randomization level it was drawn at (None:
+def body_meta(env, difficulty: float | None) -> dict:
+    """Who wrestler A was: size, the body difficulty it was drawn at (None:
     the run's own body) and its tag modifiers as shown to the policy, e.g.
     'strength_arms x1.15' (hidden nuisance errors left out)."""
     from dataclasses import fields
@@ -271,7 +271,7 @@ def body_meta(env, level: float | None) -> dict:
     # colours a random wrestler by it, as the walk lab colours its grid
     size_t = [round(min(max(0.5 + 0.5 * z / zm, 0.0), 1.0), 3) for z in (hz, wz)]
     return {"height_cm": round(100 * a.body.height, 1), "weight_kg": round(a.body.mass, 1),
-            "level": level, "traits": traits, "prefix": env.me.p, "size_t": size_t}
+            "difficulty": difficulty, "traits": traits, "prefix": env.me.p, "size_t": size_t}
 
 
 def replace_retrying(src: str, dst: str, tries: int = 40) -> None:

@@ -227,7 +227,7 @@ def policy_asymmetry(stage: str, policy, episodes: int, seed: int):
     env.set_progress(10 ** 9)
     diffs, scale = [], []
     stance = np.zeros(2)
-    steps_len = [[], []]
+    footstep_len = [[], []]
     for ep in range(episodes):
         obs, _ = env.reset(seed=seed + ep)
         prev_c = env.me.foot_contact.copy()
@@ -247,7 +247,7 @@ def policy_asymmetry(stage: str, policy, episodes: int, seed: int):
                 if prev_c[i] > 0 and c[i] == 0:
                     lift_at[i] = p
                 elif prev_c[i] == 0 and c[i] > 0 and lift_at[i] is not None:
-                    steps_len[i].append(float(np.linalg.norm(p - lift_at[i])))
+                    footstep_len[i].append(float(np.linalg.norm(p - lift_at[i])))
                     lift_at[i] = None
             prev_c = c.copy()
     diffs, scale = np.array(diffs), np.array(scale)
@@ -258,8 +258,8 @@ def policy_asymmetry(stage: str, policy, episodes: int, seed: int):
     tot = stance.sum()
     print(f"  stance share  left {stance[0] / max(tot, 1):.3f}  right {stance[1] / max(tot, 1):.3f}")
     for i, f in enumerate(("left", "right")):
-        s = steps_len[i]
-        print(f"  {f:5s} steps: {len(s):4d}, mean length {np.mean(s) if s else 0:.3f} m")
+        s = footstep_len[i]
+        print(f"  {f:5s} footsteps: {len(s):4d}, mean length {np.mean(s) if s else 0:.3f} m")
 
 
 def main():

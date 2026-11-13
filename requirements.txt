@@ -4,3 +4,4 @@ gymnasium>=1.0 ; python_version >= "3.11"
 stable-baselines3>=2.4
 tensorboard
 numpy
+cma>=4

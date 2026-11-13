@@ -43,6 +43,17 @@ from sumo.posture import PostureSolver, apply_to_action  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
 from sumo.wrestler import A_EFFORT, A_GAIT, N_ACTIONS  # noqa: E402
 
+
+def _wire(x):
+    """`x` made safe for the viewer's JSON parser, which rejects NaN / inf: such
+    floats are dropped from dicts (a NaN gait param means "unset", and the
+    panel falls back to its own default) and become 0 in lists."""
+    if isinstance(x, dict):
+        return {k: _wire(v) for k, v in x.items() if not (isinstance(v, float) and not np.isfinite(v))}
+    if isinstance(x, (list, tuple)):
+        return [_wire(v) if not (isinstance(v, float) and not np.isfinite(v)) else 0.0 for v in x]
+    return x
+
 POP = PopulationConfig()
 SPACING = 2.2                 # m between grid cells
 SETTLE = 1.0                  # s standing before a command starts (eval)
@@ -535,7 +546,7 @@ def serve(grid: int, port: int, params: GaitParams, once: bool = False, procs: i
         lab.reset(keep_place=False)
         buf = b""
         try:
-            conn.sendall((json.dumps(lab.setup_msg(), separators=(",", ":")) + "\n").encode())
+            conn.sendall((json.dumps(_wire(lab.setup_msg()), separators=(",", ":"), allow_nan=False) + "\n").encode())
             dt = 0.02
             next_t = time.perf_counter()
             while True:
@@ -564,13 +575,13 @@ def serve(grid: int, port: int, params: GaitParams, once: bool = False, procs: i
                             lab.cmd = cmd
                             lab.handle({"height": hgt})
                             conn.setblocking(True)
-                            conn.sendall((json.dumps(lab.setup_msg(), separators=(",", ":")) + "\n").encode())
+                            conn.sendall((json.dumps(_wire(lab.setup_msg()), separators=(",", ":"), allow_nan=False) + "\n").encode())
                             conn.setblocking(False)
                             next_t = time.perf_counter()
                         lab.handle(msg)
                 frame = lab.tick()
                 conn.setblocking(True)
-                conn.sendall((json.dumps(frame, separators=(",", ":")) + "\n").encode())
+                conn.sendall((json.dumps(_wire(frame), separators=(",", ":"), allow_nan=False) + "\n").encode())
                 conn.setblocking(False)
                 next_t += dt
                 lag = next_t - time.perf_counter()

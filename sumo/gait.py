@@ -5,9 +5,9 @@ numbers in [-1, 1]: forward / backward and left / right. `Gait` turns them into
 an offset for each foot target (heading frame, relative to the hips), which
 `Wrestler.target_offset` adds on top of whatever the action asks for. It never
 replaces the action's own foot targets, so a policy can still correct, brace or
-override any step.
+override any footstep.
 
-Shape of one stride (period T, two steps; left foot's phase u = clock, right's
+Shape of one stride (period T, two footsteps; left foot's phase u = clock, right's
 half a stride later):
 
     swing   u in [0, swing):   foot lifts (h sin), travels -S/2 -> +S/2 along a cycloid
@@ -18,7 +18,7 @@ commanded velocity: half forward plus half right is the true diagonal. Feet lift
 only while walking (h grows with |command|), so a zero command stands still.
 
 While walking the hips drop by `crouch` (straight legs lock the IK's knee) and
-sway over the standing foot. Lateral steps squeeze the stance every other step
+sway over the standing foot. Lateral footsteps squeeze the stance every other footstep
 (the trailing foot closes in); both feet are pushed outward by just enough that
 they never come closer than `min_width`, nor than the thighs need, nor cross.
 
@@ -48,6 +48,7 @@ import mujoco
 import numpy as np
 
 from .body import pelvis_height
+from .posture import table_chest
 
 PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
 
@@ -57,12 +58,13 @@ FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
 DIR_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv")
 # params the crouched walk has its own of (*_low), blended in by how far the hips
 # are below standing (Gait.height); lean_low is extra, on top of the rest
-LOW_PARAMS = ("period", "swing", "lift", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp")
+LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp",
+              "ankle_kp", "ankle_bias", "heel_kp")
 
 
 @dataclass
 class GaitParams:
-    period: float = 0.8              # s per stride (two steps)
+    period: float = 0.8              # s per stride (two footsteps)
     swing: float = 0.4               # fraction of the stride each foot spends in the air
     v_fwd: float = 0.6               # m/s at command +1 forward (1.80 m body)
     v_back: float = 0.4              # m/s at command -1 (backward)
@@ -73,6 +75,8 @@ class GaitParams:
     lift_gate: float = 0.25          # |command| at which the lift reaches full height
     min_width: float = 0.20          # m between foot centres, never less (nor less than the thighs need)
     crouch: float = 0.0              # m both feet drawn up (hips lowered) while walking
+    foot_x: float = 0.0              # m both feet shifted along the heading (+ = forward), i.e. the
+                                     # hips the other way over them; 0 standing, see foot_x_low
     sway: float = 0.07               # m the hips shift over the stance foot (feet shifted the other way),
                                      # for a 0.14 m half-stance; scaled by each body's own
     sway_lead: float = 0.05          # stride fraction the sway runs ahead of mid-swing
@@ -100,6 +104,20 @@ class GaitParams:
     upright_kp: float = 1.0          # head shift per (head height x tilt), so 1 = undo the tilt
     upright_kd: float = 0.15         # s
     upright_max: float = 0.25        # m
+    # ankle: standing feet pitch (+ = toes up, so the ankle pulls the shin forward)
+    # by ankle_bias + ankle_kp x (feet ahead of the centre of mass, m), capped at
+    # ankle_max -- the ankle strategy. Off (0) by default.
+    ankle_kp: float = 0.0            # rad per m
+    ankle_bias: float = 0.0          # rad
+    ankle_max: float = 0.4           # rad
+    # heel lift: a standing foot whose ankle comes within heel_margin of its
+    # dorsiflexion limit pitches toes-down by heel_kp x (how far in), up to
+    # heel_max -- so late stance rolls onto the ball of the foot instead of
+    # asking the ankle for more dorsiflexion than it has (a crouch starts near
+    # that limit, and the weak dorsiflexors can't hold it). Off (0) by default.
+    heel_kp: float = 0.0             # rad of pitch per rad into the margin
+    heel_margin: float = 0.1         # rad
+    heel_max: float = 0.6            # rad
     # pelvis held level by the stance hips (SIMBICON's torso control): a PD torque
     # on the pelvis toward upright, delivered through each stance hip by its share
     torso: bool = True
@@ -137,11 +155,16 @@ class GaitParams:
     period_low: float = float("nan")
     swing_low: float = float("nan")
     lift_low: float = float("nan")
+    crouch_low: float = float("nan")  # the walk's own hip drop, stacked on a crouch (0 = none)
+    foot_x_low: float = float("nan")  # feet back (-) under the hips in a crouch, whose posture sets them ahead
     sway_low: float = float("nan")
     place_gain_low: float = float("nan")
     stance_kv_low: float = float("nan")
     torso_kp_low: float = float("nan")
     upright_kp_low: float = float("nan")
+    ankle_kp_low: float = float("nan")
+    ankle_bias_low: float = float("nan")
+    heel_kp_low: float = float("nan")
     lean_low: float = 0.0            # rad of extra forward trunk lean at low_at and below (+ = forward)
 
     def update(self, **kw):
@@ -203,7 +226,11 @@ class Gait:
     info: dict = field(default_factory=dict)
     # forward chest tilt (rad) the upright helper should hold instead of vertical:
     # a crouch leans the trunk forward on purpose (sumo/posture.py). 0 = vertical.
-    lean_ref: float = 0.0
+    # None: the shared posture table's lean (posture.table_chest) at the measured
+    # height, times the crouched walk's share (0 at low_top and above, so the
+    # everyday walk never sees it): what a policy's crouch gets. The walk lab sets
+    # it from the posture it plays.
+    lean_ref: float | None = None
     # pelvis height x neutral standing, smoothed (GaitParams.height_tau); NaN until
     # the first step. Picks how much of the crouched walk's params apply.
     height: float = float("nan")
@@ -335,13 +362,17 @@ class Gait:
             if gap > 0.0:
                 off[FOOT_L, 1] += gap / 2
                 off[FOOT_R, 1] -= gap / 2
+        if p.foot_x:
+            off[FOOT_L, 0] += eng * p.foot_x * k
+            off[FOOT_R, 0] += eng * p.foot_x * k
 
         # upright: lean the head target against the chest's tilt
         tilt = np.zeros(2)
         if p.upright:
             up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh      # chest's up axis, heading frame
             tilt = up[:2]                                          # + x: leaning forward
-            lean = self.lean_ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low
+            ref = self.lean_ref if self.lean_ref is not None else low * table_chest(self.height)
+            lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low
             if lean:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
@@ -360,8 +391,20 @@ class Gait:
                 if swinging[i]:
                     aim = w.t_center[FOOT_L + i] + off[FOOT_L + i]
                     off[FOOT_L + i] += eng * (R_tilt.T @ aim - aim)
+        pitch = np.zeros(2)
+        if (p.ankle_kp or p.ankle_bias or p.heel_kp) and eng > 0.0:
+            com_x = float(((d.subtree_com[pel] - o) @ Rh)[0])
+            for i, f in enumerate(("foot_l", "foot_r")):
+                if not swinging[i]:
+                    fx = float(((d.site_xpos[w.site[f]] - o) @ Rh)[0])
+                    a_ = float(np.clip(p.ankle_bias + p.ankle_kp * (fx - com_x), -p.ankle_max, p.ankle_max))
+                    j = w.ankle_flex_idx[i]
+                    into = float(d.qpos[w.qadr[j]]) - (float(w.q_hi[j]) - p.heel_margin)
+                    heel = min(p.heel_max, p.heel_kp * max(0.0, into))
+                    pitch[i] = eng * (a_ - heel)
         w.target_offset = off
         w.foot_yaw_offset = yaw
+        w.foot_pitch_offset = pitch
         shares = self._shares(w, d, swinging)
         tau = np.zeros_like(w.tau_ff)
         if eng > 0.0:

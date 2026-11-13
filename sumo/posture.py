@@ -3,12 +3,12 @@
 `posture(w, frac)` gives the effector offsets, pelvis pitch and foot pitch that
 hold wrestler `w`'s pelvis at `frac` x its neutral standing height with the
 centre of mass over the soles. The walk lab uses it to stand in for the part of
-a policy that picks the height, so the step generator (sumo/gait.py) can be
+a policy that picks the height, so the footstep generator (sumo/gait.py) can be
 tried at other heights than the neutral stance.
 
 Why this is more than "draw the feet up": with the feet kept under the hips
 the shins must lean forward as the knees bend, and the ankle runs out of
-dorsiflexion (0.5 rad) at about 0.85 x standing height. Past that the hips sink
+dorsiflexion (0.7 rad; 0.5 until 2026-11) at some point as the hips drop. Past that the hips sink
 behind the heels and the body falls over backward. A real crouch puts the feet
 ahead of the hips and leans the trunk forward (the shikiri pose is the extreme).
 Going up on the toes is the opposite: the legs straighten, the foot points
@@ -72,6 +72,12 @@ def _ry(a: float) -> np.ndarray:
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
 
 
+# solved postures per body (and joint limits), shared by every solver in this
+# process: the walk lab builds a new wrestler per run, and re-solving the same
+# crouch was ~90% of a crouched run's time
+_SOLVES: dict[tuple, dict[float, "Posture"]] = {}
+
+
 class PostureSolver:
     """Static posture search for one wrestler (its IK scratch data is borrowed and
     its controller state restored afterwards)."""
@@ -89,7 +95,8 @@ class PostureSolver:
         for g in self.sole:
             hx, hy, hz = m.geom_size[g]
             self.corners.append(np.array([[sx * hx, sy * hy, -hz] for sx in (-1, 1) for sy in (-1, 1)]))
-        self.cache: dict[float, Posture] = {}
+        key = (repr(w.body), repr(w.mods), tuple(np.round(w.q_lo, 6)), tuple(np.round(w.q_hi, 6)))
+        self.cache: dict[float, Posture] = _SOLVES.setdefault(key, {})
         self.ref = None
         self.ref = self._measure(np.zeros((5, 3)), 0.0, 0.0)["height"]
 
@@ -234,3 +241,46 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
     for i in range(2):
         a[A_FOOT[i].start + 1] = np.clip(p.foot_pitch / FOOT_RANGE[1], -1.0, 1.0)
     return a
+
+
+# ---------------------------------------------------------------- shared table
+# Solving takes ~1.3 s per height and body, too slow for training (a new body every
+# episode). data/crouch_postures.json (scripts/build_crouch_table.py) keeps a few
+# bodies' solves averaged, lengths divided by the body's scale k, so any body can
+# take one by scaling back: the training lead-in into a crouched walk (stages.py)
+# and the gait's own trunk lean when crouched (Gait.lean_ref unset) both use it.
+TABLE_PATH = __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
+_TABLE: dict = {}
+
+
+def _table():
+    if "t" not in _TABLE:
+        import json
+        import os
+        t = None
+        if os.path.exists(TABLE_PATH):
+            with open(TABLE_PATH) as fh:
+                rows = json.load(fh)["rows"]
+            t = {k: np.array([r[k] for r in rows], dtype=float) for k in rows[0]}
+        _TABLE["t"] = t
+    return _TABLE["t"]
+
+
+def table_chest(frac: float) -> float:
+    """The table's trunk lean (rad) for a hip height (x standing); 0 without a table."""
+    t = _table()
+    if t is None:
+        return 0.0
+    return float(np.interp(frac, t["frac"], t["chest"]))
+
+
+def table_posture(w, frac: float) -> Posture:
+    """Posture for wrestler `w` at hip height `frac` from the shared table (None-free:
+    the neutral stance without a table)."""
+    t = _table()
+    if t is None or frac == 1.0:
+        return Posture(frac, 1.0, np.zeros((5, 3)), 0.0, 0.0, 0.0, 0.0, float("nan"), float("nan"))
+    f = lambda k: float(np.interp(frac, t["frac"], t[k]))   # noqa: E731
+    off = np.array([[np.interp(frac, t["frac"], t["offset"][:, i, j]) for j in range(3)] for i in range(5)])
+    return Posture(frac=frac, got=f("got"), offset=off * w.k, pitch=f("pitch"), chest=f("chest"), gaze=f("gaze"),
+                   foot_pitch=f("foot_pitch"), com_at=float("nan"), ankle=float("nan"))

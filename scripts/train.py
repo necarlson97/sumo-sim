@@ -184,9 +184,11 @@ def main():
     ap.add_argument("--opponent-wrestlers", default=None,
                     help="opponent bodies, redrawn each episode: 'roster' (everyone but --wrestler), "
                          "'median', or comma-separated wrestler ids")
-    ap.add_argument("--body-dr", type=float, default=0.0,
+    ap.add_argument("--body-difficulty", "--body-dr", dest="body_difficulty", type=float, default=0.0,
                     help="body randomization: each episode a made-up wrestler spread over this share of the "
                          "league (0 = off, 1 = all of it); see roster.random_athlete")
+    ap.add_argument("--push-difficulty", "--push-scale", dest="push_difficulty", type=float, default=None,
+                    help="push strength for the shoved stages (the ladder's push difficulty); default: the stage's own")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
     ap.add_argument("--torch-threads", type=int, default=2)
@@ -227,6 +229,9 @@ def main():
         stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
     if args.econ_weight is not None:
         stage_kwargs["econ_weight"] = args.econ_weight
+    if args.push_difficulty is not None:
+        stage_kwargs["push_scale"] = args.push_difficulty
+        print(f"push difficulty {args.push_difficulty}", flush=True)
 
     env_kwargs = {}
     if args.wrestler:
@@ -238,9 +243,9 @@ def main():
             ids = args.opponent_wrestlers.split(",")
         env_kwargs["opponent_athletes"] = [roster.resolve_athlete(w) for w in ids]
         print(f"opponents: {len(ids)} wrestler bodies", flush=True)
-    if args.body_dr > 0:
-        env_kwargs["body_dr"] = args.body_dr
-        print(f"body randomization at level {args.body_dr}", flush=True)
+    if args.body_difficulty > 0:
+        env_kwargs["body_difficulty"] = args.body_difficulty
+        print(f"body difficulty {args.body_difficulty}", flush=True)
 
     rehearse = [r for r in args.rehearse.split(",") if r]
     for r in rehearse:

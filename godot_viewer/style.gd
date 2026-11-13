@@ -327,7 +327,7 @@ static func recolor(data: Dictionary) -> void:
 	# skin of its own: colour it by size instead
 	var sized := {}
 	var body: Dictionary = data.get("meta", {}).get("body", {})
-	if body.get("level") != null and body.has("size_t") and body.has("prefix"):
+	if body.get("difficulty", body.get("level")) != null and body.has("size_t") and body.has("prefix"):
 		sized[str(body["prefix"])] = size_skin(float(body["size_t"][0]), float(body["size_t"][1]))
 	for g in data["geoms"]:
 		var gname: String = g["name"]

@@ -113,6 +113,7 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 		else:
 			root.add_child(node)
 			node.position = Poses.offset(pose_name)
+			node.basis = Poses.basis(pose_name, part)
 
 	var pivots: Array = []
 	var kinds := geoms        # geom kind -> [MeshInstance3D, geom], for the hair
@@ -225,6 +226,7 @@ func repose(pose := "") -> void:
 			parts[part].basis = Poses.basis(pose_name, part)
 	if parts.has("pelvis"):
 		parts["pelvis"].position = Poses.offset(pose_name)
+		parts["pelvis"].basis = Poses.basis(pose_name, "pelvis")
 
 
 ## Size of the texture on screen, in display pixels.
@@ -253,7 +255,7 @@ func _process(delta: float) -> void:
 	if pelvis:
 		var sway := 0.0 if still else deg_to_rad(SWAY) * sin(TAU * t / 7.0 + _phase)
 		var rest := Basis(Vector3(0, 1, 0), sway * 0.6) * Basis(Vector3(1, 0, 0), sway * 0.4)
-		pelvis.basis = rest
+		pelvis.basis = rest * Poses.basis(pose_name, "pelvis")
 	var abdomen: Node3D = parts.get("abdomen")
 	if abdomen and pelvis:
 		var pose := Poses.basis(pose_name, "abdomen")

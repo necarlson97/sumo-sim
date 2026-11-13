@@ -8,7 +8,7 @@ The policy never commands joints directly. Each control step it sets:
   * an effort level per effector (how hard to pursue that target),
   * grip strength per hand,
   * torso twist, gaze direction (yaw/pitch), foot orientation, pelvis pitch,
-  * a walk command (forward, left, turn) for the step generator in sumo/gait.py,
+  * a walk command (forward, left, turn) for the footstep generator in sumo/gait.py,
     whose foot motion is added on top of the foot targets.
 
 Once per control step, damped-least-squares IK turns those targets into desired
@@ -165,6 +165,7 @@ class Wrestler:
         jl = joint_list()
         self.joint_names = [n for n, _, _ in jl]
         self.specs = [s for _, s, _ in jl]
+        self.ankle_flex_idx = [self.joint_names.index(f"ankle_flex_{s}") for s in ("l", "r")]
         jids = [m.joint(prefix + n).id for n in self.joint_names]
         self.qadr = np.array([m.jnt_qposadr[j] for j in jids])
         self.dadr = np.array([m.jnt_dofadr[j] for j in jids])
@@ -289,6 +290,7 @@ class Wrestler:
         # limits), e.g. sumo/gait.py's stance-leg weight support
         self.tau_ff = np.zeros(len(self.specs))
         self.foot_yaw_offset = np.zeros(2)      # rad, added to each foot's yaw target (turning)
+        self.foot_pitch_offset = np.zeros(2)    # rad, added to each foot's pitch target (gait's ankle helper)
         self.gait_cmd = np.zeros(3)
         self.gait.reset()
         self.effort = np.full(5, 0.6)
@@ -345,7 +347,7 @@ class Wrestler:
         foot_rot = np.zeros((2, 3))
         for i, (side, s) in enumerate(SIDES):
             r = a[A_FOOT[i]] * FOOT_RANGE
-            foot_rot[i] = (s * r[0] + self.foot_yaw_offset[i], r[1], s * r[2])   # yaw/roll mirrored: + = toes out
+            foot_rot[i] = (s * r[0] + self.foot_yaw_offset[i], r[1] + self.foot_pitch_offset[i], s * r[2])   # yaw/roll mirrored: + = toes out
         twist, gaze, pitch = a[A_TWIST] * TWIST_RANGE, a[A_GAZE] * GAZE_RANGE, a[A_PELVIS] * PELVIS_PITCH_RANGE
         if dt is not None:
             step = new_t - self.targets_local

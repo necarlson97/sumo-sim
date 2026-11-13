@@ -36,15 +36,18 @@
   "place_gain_fwd": 0.2937,
   "stance_kv_fwd": 0.0996,
   "lean_fwd": -0.1796,
-  "period_low": 0.5,
-  "swing_low": 0.317,
-  "lift_low": 0.0577,
-  "sway_low": 0.0911,
-  "place_gain_low": 0.0689,
-  "stance_kv_low": 0.0,
-  "torso_kp_low": 0.9799,
-  "upright_kp_low": 1.7479,
-  "lean_low": 0.1262
+  "period_low": 0.3547,
+  "swing_low": 0.2544,
+  "lift_low": 0.03,
+  "sway_low": 0.119,
+  "place_gain_low": 0.1906,
+  "stance_kv_low": 0.0021,
+  "torso_kp_low": 0.8381,
+  "upright_kp_low": 0.544,
+  "lean_low": 0.5935,
+  "crouch_low": 0.0067,
+  "foot_x_low": -0.0027,
+  "ankle_kp_low": 1.7092
  },
  "back": {
   "score": 2.7299,
@@ -60,14 +63,17 @@
   "how": "tune_gait.py --space fwd --gens 40"
  },
  "low": {
-  "score": 2.0735,
-  "summary": "fell 2/14, track 0.09",
+  "score": 1.6113,
+  "summary": "fell 104/252, track 0.03",
+  "grid": 3,
+  "seconds": 8.0,
   "heights": [
-   0.75
+   0.8,
+   0.7
   ],
   "fixed": {
    "helpers_idle": 1
   },
-  "how": "tune_gait.py --space low --fixed {\"helpers_idle\": 1} --grid 1 --height 0.75 --seconds 5 --workers 6 --gens 40"
+  "how": "tune_gait.py --space low --mode tune --fidelity full --track-weight 2 --workers 14 --fixed {\"helpers_idle\": 1} --start {\"period_low\": 0.4018, \"swing_low\": 0.252, \"lift_low\": 0.0309, \"sway_low\": 0.1197, \"place_gain_low\": 0.1891, \"stance_kv_low\": 0.0028, \"torso_kp_low\": 0.4453, \"upright_kp_low\": 0.339, \"lean_low\": 0.5899, \"crouch_low\": 0.0036, \"foot_x_low\": 0.0204, \"ankle_kp_low\": 2.0696} --sigma 0.15 --restarts 3 --minutes 300 --out runs/tune_low_full.json"
  }
 }

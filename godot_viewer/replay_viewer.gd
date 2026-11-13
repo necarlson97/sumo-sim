@@ -37,7 +37,9 @@ extends Node3D
 ## and wrestlers in trouble.
 ##
 ## Screenshots: `-- --shot=/abs/out.png [--at=SECONDS] [--hover=X,Y]` renders,
-## saves the frame (after hovering the mouse at X,Y if given) and quits.
+## saves the frame (after hovering the mouse at X,Y if given) and quits. The
+## camera can be placed with `--yaw=RAD --pitch=RAD --dist=M`, and
+## `--look=X,Y,Z` fixes its target (follow off).
 
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
@@ -80,7 +82,10 @@ var cam_pitch := -0.45
 var cam_dist := 5.0
 var cam_target := Vector3(0, 0.9, 0)
 var _prev_cam_q = null          # last frame's camera rotation, to nudge the portraits by its turns
-var hud: Label
+var hud: Label                # second row, first cell: the clock (or a status message)
+var hud_speed: Label          # second row: the timescale
+var hud_detail: Label         # second row: what the live rung is testing (body, traits)
+var hud_paused: Label
 var hud_title: Label
 var progress: ProgressBar
 var ui: CanvasLayer
@@ -112,6 +117,14 @@ func _ready() -> void:
 			shot["at"] = float(arg.substr(5))
 		elif arg.begins_with("--pitch="):
 			cam_pitch = clampf(float(arg.substr(8)), -1.4, 0.3)     # radians, negative looks down
+		elif arg.begins_with("--yaw="):
+			cam_yaw = float(arg.substr(6))                           # radians round the target
+		elif arg.begins_with("--dist="):
+			cam_dist = clampf(float(arg.substr(7)), 1.0, 20.0)       # m from the target
+		elif arg.begins_with("--look="):
+			var xyz := arg.substr(7).split(",")                    # a fixed target, follow off
+			cam_target = Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
+			follow = false
 		elif arg.begins_with("--hover="):
 			var xy := arg.substr(8).split(",")
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
@@ -177,9 +190,25 @@ func _build_environment() -> void:
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 0)
 	hud_title = Style.label("", 16, Style.INK, 800)
-	hud = Style.label("", 13, Style.INK_SOFT, 600)
 	lines.add_child(hud_title)
-	lines.add_child(hud)
+	# the second row is a grid of cells, each as wide as its widest value, so the
+	# clock ticking over doesn't shuffle what follows it
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	hud = Style.label("", 13, Style.INK_SOFT, 600)
+	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_speed = Style.label("", 13, Style.INK_SOFT, 600)
+	hud_detail = Style.label("", 13, Style.INK_SOFT, 600)
+	hud_paused = Style.label("PAUSED", 13, Style.INK_SOFT, 600)
+	for cell in [hud, hud_speed, hud_detail, hud_paused]:
+		if cell != hud:
+			var dot := Style.label("   ·   ", 13, Style.INK_SOFT, 600)
+			row.add_child(dot)
+			cell.set_meta("dot", dot)
+		row.add_child(cell)
+		if cell != hud:
+			_show_cell(cell, false)     # until a replay is playing
+	lines.add_child(row)
 	pill.add_child(lines)
 	ui.add_child(pill)
 
@@ -318,6 +347,7 @@ func _load(path: String) -> bool:
 	var meta: Dictionary = data.get("meta", {})
 	live_meta = meta
 	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
+	set_meta("subtitle", "")
 	_build_cards(data)
 	train_panel = TrainPanel.new()
 	ui.add_child(train_panel)
@@ -382,19 +412,59 @@ func _load_live() -> void:
 	var body: Dictionary = live_meta.get("body", {})
 	var who := ""
 	if body.has("height_cm"):
-		who = "  ·  %d cm %d kg" % [int(round(float(body["height_cm"]))), int(round(float(body["weight_kg"])))]
-		if body.get("level") != null:
-			who += " (random, range %d%%)" % int(round(100.0 * float(body["level"])))
-		var traits: Array = body.get("traits", [])
-		if traits.size() > 0:
-			who += " " + ", ".join(PackedStringArray(traits))
-	set_meta("title", "LIVE  ·  %s  ·  %s  ·  saved %s  ·  #%s %s%s" % [
-		str(live_meta.get("stage", "?")).to_upper(), str(live_meta.get("model", "?")),
-		str(live_meta.get("policy_saved", "?")), str(int(live_meta.get("episode", 0))),
-		str(live_meta.get("result", "")), who])
+		who = "%dcm %dkg" % [int(round(float(body["height_cm"]))), int(round(float(body["weight_kg"])))]
+		var difficulty = body.get("difficulty", body.get("level"))   # "level" in older replays
+		if difficulty != null:
+			who += ", %d%% of range" % int(round(100.0 * float(difficulty)))
+		else:
+			who += ", own body"
+		for t in body.get("traits", []):      # "strength_arms x1.15" -> "strength arms ×1.15"
+			who += ", " + str(t).replace("_", " ").replace(" x", " ×")
+		who += "."
+	set_meta("subtitle", who)
+	# "Live: Walk Perturbed - best run. Saved 8:22pm. Showcase #8 (time limit)."
+	var stage := str(live_meta.get("stage", "?")).replace("_", " ").capitalize()
+	var model := str(live_meta.get("model", "")).replace("\\", "/").get_file().get_basename()
+	var head := "Live: %s" % stage
+	if model != "":
+		head += " - %s run" % model.replace("_", " ")
+	head += ". Saved %s. Showcase #%d" % [_clock_12h(str(live_meta.get("policy_saved", "?"))),
+		int(live_meta.get("episode", 0))]
+	var result := str(live_meta.get("result", ""))
+	head += (" (%s)." % result) if result != "" else "."
+	set_meta("title", head)
 	if goal_asked and str(live_meta.get("goal", "")) == goal_pending:
 		goal_asked = false
 	_update_goal_hint()
+
+
+## How wide `label` would be showing `sample` with every digit its widest digit,
+## so a cell sized by it never has to grow as the numbers in it change.
+func _widest(label: Label, sample: String) -> float:
+	var font: Font = label.get_theme_font("font")
+	var size: int = label.get_theme_font_size("font_size")
+	var wide := "0"
+	for d in "0123456789":
+		if font.get_string_size(d, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > 				font.get_string_size(wide, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x:
+			wide = d
+	var widened := ""
+	for c in sample:
+		widened += wide if c.is_valid_int() else c
+	return ceilf(font.get_string_size(widened, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+
+
+func _show_cell(cell: Label, on: bool) -> void:
+	cell.visible = on
+	(cell.get_meta("dot") as Label).visible = on
+
+
+## "20:22:14" -> "8:22pm" (anything else comes back as is).
+func _clock_12h(hms: String) -> String:
+	var parts := hms.split(":")
+	if parts.size() < 2 or not parts[0].is_valid_int():
+		return hms
+	var h := int(parts[0])
+	return "%d:%s%s" % [(h + 11) % 12 + 1, parts[1], "pm" if h >= 12 else "am"]
 
 
 ## "1 stand still · [2 walk forward] · ... · 0 mix": the goals the live replay's
@@ -492,7 +562,9 @@ func _process(delta: float) -> void:
 	for c in cards:
 		c.update(minf(play_time, total))
 	if train_panel and train_panel.visible:
+		train_panel.place_above(progress.get_global_rect().position.y - 12.0)
 		train_panel.update(minf(play_time, total))
+	_lift_cards()
 	if follow and pelvises.size() > 0:
 		# midway between the wrestlers' pelvises
 		var tgt := Vector3.ZERO
@@ -505,7 +577,14 @@ func _process(delta: float) -> void:
 	_update_camera()
 	_nudge_portraits()
 	hud_title.text = get_meta("title", "")
-	hud.text = "%.2f / %.2f s   ·   ×%.2f%s" % [minf(play_time, total), total, speed, "   ·   PAUSED" if paused else ""]
+	hud.text = "%.2f / %.2f s" % [minf(play_time, total), total]
+	hud.custom_minimum_size.x = _widest(hud, "%.2f / %.2f s" % [total, total])
+	hud_speed.text = "×%.2f" % speed
+	hud_speed.custom_minimum_size.x = _widest(hud_speed, "×%.2f" % speed)
+	hud_detail.text = str(get_meta("subtitle", ""))
+	_show_cell(hud_speed, true)
+	_show_cell(hud_detail, hud_detail.text != "")
+	_show_cell(hud_paused, paused)
 	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
 	if not shot.is_empty():
 		_take_shot(delta)
@@ -536,6 +615,23 @@ func _update_camera() -> void:
 	# collide and slide: stop against the ground / dohyo and slide along it
 	cam.position = CameraCollide.place(cam.get_world_3d(), cam_target, cam_target + off)
 	cam.look_at(cam_target, Vector3.UP)
+
+
+## The stat cards sit at CARD_TOP, raised (at most to the header's height) when
+## the training panel's bottom strip would cover their foot.
+func _lift_cards() -> void:
+	const CARD_TOP := 132.0
+	const HIGHEST := 40.0
+	var top := CARD_TOP
+	if train_panel and train_panel.visible and train_panel.strip:
+		var room: float = train_panel.strip.get_global_rect().position.y - 10.0
+		for card in cards:
+			# its drawn height: the info block's foot (size.y can lag the layout)
+			var tall: float = card.info.get_global_rect().end.y + StatCard.PAD - card.global_position.y
+			top = minf(top, room - tall)
+	top = maxf(top, HIGHEST)
+	for card in cards:
+		card.offset_top = top
 
 
 ## Pass this frame's camera turn (orbiting, or follow swinging the aim) on to

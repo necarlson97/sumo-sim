@@ -6,7 +6,7 @@
 Kickstarting / behaviour cloning (Schmitt et al. 2018; Rajeswaran et al. 2018):
 a policy that has never used the walk command won't find it by noise alone (the
 first walk_forward runs stood still). So before training, the walk outputs are
-taught the obvious mapping -- "ask the step generator for the commanded
+taught the obvious mapping -- "ask the footstep generator for the commanded
 velocity", i.e. command / max speed on each axis, and 0 where there's nothing to
 walk to. While walking, the other outputs are taught the walk lab's controller:
 neutral targets and its efforts (the balance stages' posture tricks, like

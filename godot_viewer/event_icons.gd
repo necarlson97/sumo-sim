@@ -35,7 +35,10 @@ extends Node3D
 ##   target_mark, target_arrow
 ##                     a spot to reach (a goto stage's "target"): an O on the
 ##                     clay and an arrow above it pointing down at it, drawn
-##                     over everything, the whole replay; the gyoji's robe colour
+##                     over everything, the whole replay; the gyoji's robe colour.
+##                     The same pair marks how far a training wrestler got when the
+##                     episode ran out of time (result "truncated"): under their
+##                     hips at the last frame, from the end on, in their colour
 ##   pace              for the walk stages (a velocity command, no goal): an
 ##                     arrow at hip height in front of the walker, pointing
 ##                     along the commanded heading in the world (turned about
@@ -202,6 +205,8 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		_add_grips(ev, p, colour.call(p), stride)
 		_add_impacts(ev, p, events, colour, clash)
 	_add_touchdowns(data, events, colour)
+	if not prefixes.is_empty():
+		_add_timeout(data, prefixes[0], colour.call(prefixes[0]))
 	_add_drives(data, events, colour)
 	_add_trips(data, events, colour)
 	_add_morozashi(data, events, colour)
@@ -453,7 +458,9 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 ## arrow bobbing above it, until the end of the replay.
 func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 	var result = data.get("result")
-	if not result is Dictionary:
+	# a time-out wasn't ended by a touch: a foot stepping outside the ring on the
+	# last frame (the walk stages wander past the bales) isn't a fall
+	if not result is Dictionary or result.get("truncated", false):
 		return
 	var end := float(result["t"])
 	for ev in events:
@@ -469,6 +476,16 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 			if not arrow.is_empty():
 				arrow["bob"] = 0.1
 			break      # only the first
+
+
+## A time-out (the episode hit its time limit, no fall): an O under the hips
+## where the wrestler got to, with the arrow above it, from the end on.
+func _add_timeout(data: Dictionary, p: String, tint: Color) -> void:
+	var result = data.get("result")
+	if not result is Dictionary or not result.get("truncated", false) or not _index.has(p + "pelvis"):
+		return
+	var at := _body_at(_index[p + "pelvis"], _frames.size() - 1).origin
+	_add_spot_marker(Vector3(at.x, 0, at.z), self, tint, p, float(result["t"]))
 
 
 ## Hands either side of the hips while the training assist is on.
@@ -540,15 +557,15 @@ func _add_target(data: Dictionary, robe: Color, p: String) -> void:
 
 
 ## An O on the clay at `at` and an arrow above it, flipped to point down at it,
-## for the whole replay. With `body` other than self, `at` is a world offset
+## from `t0` (the whole replay by default). With `body` other than self, `at` is a world offset
 ## from that body (not turned with it), kept on the clay.
-func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String) -> void:
+func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String, t0 := 0.0) -> void:
 	at.y = 0.004
-	var mark := _add("target_mark", 0.0, INF, body, at, Vector3.ZERO, TARGET_SIZE, tint, p)
+	var mark := _add("target_mark", t0, INF, body, at, Vector3.ZERO, TARGET_SIZE, tint, p)
 	# anchored on the art's top edge (where the arrow points), turned upside
 	# down: the tip sits on the O's centre from any view, the arrow above it on
 	# screen, bobbing up the screen
-	var arrow := _add("target_arrow", 0.1, INF, body, at, Vector3.ZERO, ARROW_SIZE, tint, p)
+	var arrow := _add("target_arrow", t0 + 0.1, INF, body, at, Vector3.ZERO, ARROW_SIZE, tint, p)
 	for icon in [mark, arrow]:
 		if not icon.is_empty() and body != self:
 			icon["follow"] = true
