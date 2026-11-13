@@ -30,7 +30,9 @@ Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, or
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
 and `--look=X,Y,Z` fixes its target (follow off). The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as
-ropes with `--sagari=stiff|rope|mixed` (Z cycles). From Git Bash, the same path is
+ropes with `--sagari=auto|stiff|rope|mixed|none` (Z cycles). `auto`, the default, puts
+none on in training replays, and in bouts stiff ones on sanyaku and up (by roster rank)
+and ropes on everyone else. From Git Bash, the same path is
 `"/f/Program Files (x86)/SteamLibrary/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"`.
 
 The kimarite museum is a second scene in the same project: append
@@ -39,9 +41,13 @@ The kimarite museum is a second scene in the same project: append
 `-- --sheet=F:\abs\dir [--only=a,b]` for a front + side still of each pose.
 
 The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a
-scripted run of blows (`hit_lab.gd` SCRIPT), for checking hit effects
-(`hit_fx.gd`, `nosebleed.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
+scripted run of blows (`hit_lab.gd` SCRIPT, BODY_SCRIPT), for checking hit effects
+(`hit_fx.gd`, `nosebleed.gd`, `bruises.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
 add `--tilt=ROLL,PITCH [--tilt-at=S]` (degrees, about the head) to see blood follow gravity.
+Lasting marks (bruises, blood) live in a `wounds.gd` per wrestler, shared by the body and its
+stat-card portrait (top right in the lab); `--save-wounds=F:\abs\w.json` saves them with the
+still, `--wounds=F:\abs\w.json` starts from them with no blows (an after-bout look). In replays,
+bruises come from the "events" impacts (`bruise` size from `Wrestler.bruise_size`).
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
 then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round
@@ -78,3 +84,31 @@ The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 and letting go (or Save) rewrites the `POSES` block of `poses.gd`: `-- --shot=F:\abs\out.png [--mode=pose|poses|roster]
 [--pose=NAME] [--wrestler=ID] [--flip]`. Card poses are picked per side (id + "a_"/"b_")
 unless the wrestler's roster file sets `"pose"`, so one wrestler can show two.
+
+## The announcer (voice-over scenes)
+
+A script with bracket cues plus a recording becomes a timeline JSON (Python),
+which `res://announcer.tscn` (`announcer_director.gd`) plays: voice, word-timed
+subtitles, info/dyk popups, fades, the announcer (`announcer.gd`, the gyoji's
+body as a spring ragdoll over `announcer_poses.gd`) in scenes
+`godot_viewer/announcer_scenes/<name>.tscn` (markers `cam_*`, `announcer_*`,
+`look_*`; `announcer_stage.gd` explains them), with any replay on the scene's
+embedded `main.tscn` (`replay_viewer.gd` `embedded`). Cue list and timing
+rules: `announce/timeline.py` docstring; script syntax: `announce/script.py`.
+
+```powershell
+.venv-voice\Scripts\python.exe scripts\announce.py voiceover\demo\script.txt [--voice bebebese] [--watch]
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer res://announcer.tscn -- --timeline=F:\godot\sumo-sim\voiceover\demo\script.timeline.json
+```
+
+The recording sits beside the script with the same name (`script.wav`, `.mp3`,
+...), or per take with `[take: file.wav]`; without one the bebebese babble voice
+stands in. WhisperX lives in its own venv, `.venv-voice` (CPU torch, so it can't
+disturb the training `.venv`); Rhubarb is unpacked in `tools/`. Both cache in
+`voiceover/<name>/.cache`, so cue-only edits rebuild instantly; with `--watch`
+running and the viewer open, saving the script updates the viewer in place.
+Stills: `-- --timeline=... --shot=F:\abs\out.png --at=S`. Video: add
+`--write-movie F:\abs\out.avi --fixed-fps 30` before `res://announcer.tscn`
+(renders every frame with audio and quits at the end), then ffmpeg to WebM.
+Mouth art is `assets/mouths/rhubarb/` (Rhubarb A-H, X = mbp, tween, e, ai, o,
+wq, fv, l, x).

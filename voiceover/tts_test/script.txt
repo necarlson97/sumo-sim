@@ -1,0 +1,21 @@
+# Demo announcer script (bebebese voice until script.wav is recorded beside it)
+[scene: desktop sumo]
+[cam: close]
+[pose: hello] Welcome back everyone!
+[load: median_shikiri_rise] [speed: 0.5]
+Take a look at what I have here:
+[cam: wide] [pose: point_down] a training match between
+our newest fighters!
+Exciting huh?
+[hold: 2]
+[scene: ringside]
+[load: median_stand_perturbed]
+[info: While the wrestlers are machine-learning trained, the ref (gyoji) and the announcer are not.]
+[announcer: left] [look: cam] Here, we have: 'Broad Shade'
+[announcer: right] [pose: present_left] And over here, 'Dead Newt'!
+Take a bet, who do you think will win?
+[dyk: When training, sumo typically do not wear their sagari tassels, nor their colored mawashi.]
+[look: bout] [hold: bout]
+[scene: projector] [load: median_shikiri_rise] [speed: 0.25] [pose: explain]
+And here it is again, in slow motion. Look at that \[rise\]!
+[scene: overlay] [pose: thumbs_up] That's all for today!

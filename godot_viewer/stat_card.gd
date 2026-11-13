@@ -28,13 +28,14 @@ const PAD := 14.0
 
 var back: Panel
 var info: PanelContainer
-var portrait: SubViewport
+var portrait: Portrait
 var stamina: Control
 
 
 ## `entry`: the wrestler's replay "faces" entry ({} for old replays). The card
 ## sits on the screen's left (`on_left`) or right; the portrait faces inward.
-func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -> void:
+## `wounds`: the wrestler's wounds.gd, for the portrait to show too (or null).
+func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, wounds = null) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var id := str(entry.get("name", ""))
 	var w := Roster.load_entry("wrestlers", id)
@@ -57,6 +58,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 
 	portrait = Portrait.new()
 	portrait.res_scale = PORTRAIT_RES
+	portrait.wounds = wounds
 	add_child(portrait)
 	portrait.setup(data, prefix, entry, Poses.for_wrestler(w, id + prefix), not on_left, PORTRAIT_SIZE)
 	var tex := TextureRect.new()
@@ -98,10 +100,12 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool) -
 	_fit()
 
 
-## Replay time `t` (s): moves the stamina figure along.
+## Replay time `t` (s): moves the stamina figure along, and the portrait's bruises.
 func update(t: float) -> void:
 	if stamina:
 		stamina.update(t)
+	if portrait:
+		portrait.show_wounds(t)
 
 
 ## The stable's belt colour, else the mawashi as drawn in the replay.

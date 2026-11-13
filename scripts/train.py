@@ -30,8 +30,8 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sumo import roster, run_dirs  # noqa: E402
-from sumo.env import OBS_DIM, obs_columns  # noqa: E402
+from sumo import difficulty as diff_mod, roster, run_dirs  # noqa: E402
+from sumo.env import ACTOR_OBS_DIM, OBS_DIM, obs_columns  # noqa: E402
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
@@ -106,6 +106,84 @@ class SaveCallback(BaseCallback):
             os.makedirs(pool, exist_ok=True)
             save_pair(self.model, venv, os.path.join(pool, f"opp_{n:012d}"))
         return True
+
+
+class DifficultyCallback(BaseCallback):
+    """Adapts the rung's difficulty from its own stage's training episodes
+    (sumo/difficulty.py): sets the dials on the workers, keeps
+    runs/<run>/difficulty.json (with its history: [step, difficulty] pairs)."""
+
+    def __init__(self, run_dir: str, stage: str, env_stages: list[str], dials: dict,
+                 adapter: diff_mod.Adapter, state: dict):
+        super().__init__()
+        self.run_dir, self.stage, self.dials, self.adapter = run_dir, stage, dials, adapter
+        self.main = [i for i, st in enumerate(env_stages) if st == stage]
+        self.state = state
+        self.changed_at = 0             # timestep of the last change
+        self.began: dict[int, int] = {}  # worker -> timestep its current episode began
+        self.n_eps = 0
+
+    def _save(self):
+        self.state.update(difficulty=self.adapter.difficulty, high_water=self.adapter.high_water,
+                          dials={k: list(v) for k, v in self.dials.items()},
+                          values=diff_mod.dial_values(self.dials, self.adapter.difficulty))
+        diff_mod.save(self.run_dir, self.state)
+
+    def _on_training_start(self):
+        self.changed_at = self.num_timesteps
+        hist = self.state.setdefault("history", [])
+        if not hist or hist[-1][1] != self.adapter.difficulty:
+            hist.append([self.num_timesteps, self.adapter.difficulty])
+        self._save()
+
+    def _on_step(self) -> bool:
+        n = self.num_timesteps
+        infos, dones = self.locals.get("infos", []), self.locals.get("dones", [])
+        for i in self.main:
+            if i >= len(dones) or not dones[i]:
+                continue
+            began = self.began.get(i, -1)
+            self.began[i] = n
+            if began < self.changed_at:     # begun before the last change (or before we watched)
+                continue
+            info = infos[i]
+            trunc = bool(info.get("TimeLimit.truncated", False))
+            self.n_eps += 1
+            rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info))
+            if rate is None:
+                continue
+            d = self.adapter.difficulty
+            vals = diff_mod.dial_values(self.dials, d)
+            venv = self.model.get_env()
+            venv.env_method("set_dials", vals, indices=self.main)
+            others = [j for j in range(venv.num_envs) if j not in self.main]
+            if others:
+                venv.env_method("set_dials", vals, push=False, indices=others)
+            self.changed_at = n
+            self.state["history"].append([n, d])
+            self._save()
+            print(f"[{n:>10d}] difficulty -> {d:.2f} (success {rate:.2f} over the last "
+                  f"{self.adapter.window} episodes; high water {self.adapter.high_water:.2f})  "
+                  + "  ".join(f"{k} {v:g}" for k, v in vals.items()), flush=True)
+        return True
+
+    def _on_training_end(self):
+        self._save()
+
+
+def mask_privileged(model):
+    """Asymmetric actor-critic: the observation's last inputs (env.PRIV_OBS: the push
+    being applied, hidden body errors) are for the critic only. The actor's first
+    layer keeps zero weights on them (zeroed here, and their gradient masked, so
+    Adam never moves them), so the policy can't depend on what a bout won't show."""
+    lin = model.policy.mlp_extractor.policy_net[0]
+    assert lin.weight.shape[1] == OBS_DIM, lin.weight.shape
+    mask = torch.ones_like(lin.weight)
+    mask[:, ACTOR_OBS_DIM:] = 0.0
+    with torch.no_grad():
+        lin.weight.mul_(mask)
+    lin.weight.register_hook(lambda g: g * mask)
+    print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
 
 
 NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
@@ -189,6 +267,17 @@ def main():
                          "league (0 = off, 1 = all of it); see roster.random_athlete")
     ap.add_argument("--push-difficulty", "--push-scale", dest="push_difficulty", type=float, default=None,
                     help="push strength for the shoved stages (the ladder's push difficulty); default: the stage's own")
+    ap.add_argument("--dials", default=None,
+                    help="adaptive difficulty (sumo/difficulty.py): the dials and their ranges, e.g. "
+                         "'push=0.4:0.6,body=0.5:1'. Overrides --push-difficulty / --body-difficulty")
+    ap.add_argument("--difficulty", type=float, default=0.0,
+                    help="starting difficulty when the run has no difficulty.json yet")
+    ap.add_argument("--difficulty-up", type=float, default=0.6, help="raise at this success share or more")
+    ap.add_argument("--difficulty-down", type=float, default=0.3, help="lower below this success share")
+    ap.add_argument("--difficulty-step", type=float, default=0.02)
+    ap.add_argument("--difficulty-window", type=int, default=60, help="episodes per decision")
+    ap.add_argument("--backslide", type=float, default=0.2,
+                    help="the difficulty never falls more than this below its high-water mark")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
     ap.add_argument("--torch-threads", type=int, default=2)
@@ -229,6 +318,20 @@ def main():
         stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
     if args.econ_weight is not None:
         stage_kwargs["econ_weight"] = args.econ_weight
+    dials, adapter, diff_state = None, None, {}
+    if args.dials:
+        dials = diff_mod.parse_dials(args.dials)
+        diff_state = diff_mod.load(run_dir) or {}
+        adapter = diff_mod.Adapter(diff_state.get("difficulty", args.difficulty), diff_state.get("high_water"),
+                                   up=args.difficulty_up, down=args.difficulty_down, step=args.difficulty_step,
+                                   window=args.difficulty_window, backslide=args.backslide)
+        vals = diff_mod.dial_values(dials, adapter.difficulty)
+        print(f"difficulty {adapter.difficulty:.2f} (high water {adapter.high_water:.2f}): "
+              + "  ".join(f"{k} {v:g}" for k, v in vals.items()), flush=True)
+        if "push" in vals:
+            args.push_difficulty = vals["push"]
+        if "body" in vals:
+            args.body_difficulty = vals["body"]
     if args.push_difficulty is not None:
         stage_kwargs["push_scale"] = args.push_difficulty
         print(f"push difficulty {args.push_difficulty}", flush=True)
@@ -292,6 +395,7 @@ def main():
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
+    mask_privileged(model)
     if args.mirror > 0:
         from sumo.mirror import symmetrize_rms
         symmetrize_rms(venv.obs_rms)
@@ -307,6 +411,9 @@ def main():
               f"{args.mirror_ramp:.0f} steps from step {t0} (now {model.num_timesteps})", flush=True)
 
     cb = SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)
+    if adapter is not None:
+        from stable_baselines3.common.callbacks import CallbackList
+        cb = CallbackList([cb, DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state)])
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:
         model.learn(total_timesteps=int(args.steps), callback=cb, tb_log_name=args.stage,

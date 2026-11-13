@@ -533,6 +533,15 @@ class Wrestler:
                 self.hits.append((("head", "torso", "limb")[r], float(self.hit_peak[r]), float(drain)))
                 self.hit_peak[r] = 0.0
 
+    def bruise_size(self, region: str, peak: float) -> float:
+        """How big a bruise an impact of `peak` N on `region` leaves, 0..1: 0 at
+        bruise_force (the smallest that bruises), 1 at the region's full-drain
+        force (this wrestler's toughness included). The viewer draws it from
+        about a nipple to about a fist (godot_viewer/wounds.gd)."""
+        hc = self.hit_cfg
+        full = {"head": hc.full_drain_head, "torso": hc.full_drain_torso, "limb": hc.full_drain_limb}[region]
+        return float(np.clip((peak - hc.bruise_force) / (full - hc.bruise_force), 0.0, 1.0))
+
     def release_grips(self):
         for g in self.grips:
             g.body = -1

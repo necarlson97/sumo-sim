@@ -113,7 +113,8 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     #   grip_ends  {t, hand "l"/"r", why "release" (let go) / "break" (torn away)}
     #   impacts    {t, body, local (point in that body's frame), region, by (the
     #              attacking wrestler's index, None for anything else), with (the
-    #              attacker's part that landed it), and once over: peak N, drain}
+    #              attacker's part that landed it), and once over: peak N, drain,
+    #              bruise (its bruise's size, 0..1: Wrestler.bruise_size)}
     #   touches    {t, part, at (world point), kind "down" (not a foot) / "out" (a
     #              foot outside the ring), outside}
     #   hand_strikes  every strike this wrestler's hands landed on the opponent
@@ -141,11 +142,15 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
             "geoms": geoms, "frames": out_frames, "faces": faces,
             "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {}}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
-    # world), at (point in the body's frame)}; drawn as arrows by the viewer
+    # world), at (point in the body's frame)}; drawn as arrows by the viewer.
+    # One past bruise_force also has hit (where it meets the skin, body frame)
+    # and bruise (0..1, as for impacts), for a bruise there
     pushes = getattr(env, "push_log", None)
     if pushes:
         data["pushes"] = [{"t0": e["t0"], "t1": e["t1"], "body": e["body"], "force": _pos(e["force"]),
-                           "at": _pos(e["at"])} for e in pushes]
+                           "at": _pos(e["at"]),
+                           **({"hit": _pos(e["hit"]), "bruise": e["bruise"]} if "hit" in e else {})}
+                          for e in pushes]
     # a training assist holding the wrestler's hips up (Locomotion's training
     # wheels): {body (the pelvis), level (per frame, 0..1)}; only if it was on
     assist = getattr(env, "assist_log", None)

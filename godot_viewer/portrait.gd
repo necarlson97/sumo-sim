@@ -4,7 +4,9 @@ extends SubViewport
 ## poses.gd and rendered by its own camera into a transparent texture.
 ##
 ## It runs on its own looping clock (not the replay's), so the wrestler keeps
-## blinking, breathing and swaying gently even while the bout is paused.
+## blinking, breathing and swaying gently even while the bout is paused. Marks
+## from the bout (bruises, blood) are the exception: given `wounds`, it draws
+## the same wounds.gd as the wrestler in the ring, up to the time show_wounds sets.
 
 const Face = preload("res://face.gd")
 const Breath = preload("res://breath.gd")
@@ -12,6 +14,8 @@ const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
 const Poses = preload("res://poses.gd")
 const Style = preload("res://style.gd")
+const Bruises = preload("res://bruises.gd")
+const Nosebleed = preload("res://nosebleed.gd")
 
 const PARENT := {
 	"abdomen": "pelvis", "chest": "abdomen", "head": "chest",
@@ -41,6 +45,10 @@ var grow := true            # make room for the camera nudge (see _frame); set b
 var res_scale := 1.0        # render this many pixels per display pixel, for a crisper texture; set before setup
 var pose_name := ""
 var still := false          # no idle sway (the pose library, while posing by hand)
+var wounds                  # wounds.gd to draw, shared with the wrestler in the ring; set before setup
+var wounds_until := INF     # s: show the bruises laid by then (see show_wounds)
+var bruises                 # bruises.gd, if wounds
+var nosebleed               # nosebleed.gd drawing wounds' blood, if wounds
 var geoms := {}             # geom kind ("hand_l", "mawashi", ...) -> [MeshInstance3D, replay geom]
 var parts := {}             # part name -> Node3D
 var face
@@ -148,6 +156,18 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 	var hair := BodyHair.new()
 	root.add_child(hair)
 	hair.setup(kinds, BodyHair.style_of(str(info.get("name", ""))))
+	if wounds != null:
+		bruises = Bruises.new()
+		bruises.setup(geoms, wounds)
+		nosebleed = Nosebleed.new()
+		root.add_child(nosebleed)
+		nosebleed.setup(self, wounds)
+
+
+## Show the bruises laid by replay time `until` (s). Blood is drawn as wounds
+## has it now: its sim runs elsewhere.
+func show_wounds(until: float) -> void:
+	wounds_until = until
 
 
 ## Orthographic camera fitted to the posed body: from just above the head down
@@ -250,6 +270,10 @@ func _process(delta: float) -> void:
 		face.update(t)
 	if breath:
 		breath.update(t)
+	if bruises:
+		bruises.update(wounds_until)
+	if nosebleed:
+		nosebleed.redraw()
 	_step_spring(delta)
 	var pelvis: Node3D = parts.get("pelvis")
 	if pelvis:

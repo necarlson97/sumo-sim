@@ -32,7 +32,7 @@ import numpy as np
 
 from .body import SceneSpec
 from .body import pelvis_height
-from .env import CMD_DIM, HEIGHT_OBS
+from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV
 from .posture import apply_to_action, table_posture
 
 # command vector layout (see env.observe): all positional fields in heading frame
@@ -161,6 +161,10 @@ class Stage:
 
     def opponent_command(self, env, i):
         return np.zeros(CMD_DIM)
+
+    def privileged_obs(self, env, i) -> np.ndarray:
+        """The critic-only push block (env.PUSH_PRIV; zeros without pushes)."""
+        return np.zeros(PUSH_PRIV)
 
     def height_obs(self, env, i) -> np.ndarray:
         """The hip height command (env.HEIGHT_OBS): asked-for height x standing - 1, valid."""
@@ -300,8 +304,33 @@ class ShikiriRise(Stage):
 class Pushes:
     """Random outside pushes on random bodies: short shoves and sustained
     leans, one at a time. `push_scale` scales both force ranges (forces are
-    also scaled by the body's mass)."""
+    also scaled by the body's mass).
+
+    Pushes are sized by the tipping moment they make about the feet, not by raw
+    force: the drawn force is what a push at the hips (the standing pelvis height
+    h_ref) would get, and a push higher up, at height h, gets force x h_ref / h:
+    the same push strength is about equally hard on the head as on the hips.
+    Pushes below the hips keep the drawn force (`moment_floor` 1): a push on a
+    foot doesn't tip the body, it sweeps the leg, and sized by moment (1.67x the
+    force at a floor of 0.6) foot pushes went from 11% to 35% followed by a fall.
+    (scripts/push_falls.py: with raw force, upper-body leans caused ~45% of falls.)"""
     push_scale = 1.0
+    moment_floor = 1.0
+
+    def privileged_obs(self, env, i) -> np.ndarray:
+        """For the critic (env.PUSH_PRIV): the push on wrestler 0 now, in its heading
+        frame: force / body weight, point relative to the waist root, s left, on."""
+        out = np.zeros(PUSH_PRIV)
+        if i != 0 or getattr(self, "push", None) is None:
+            return out
+        body, force, left = self.push
+        w, d = env.me, env.data
+        o, Rh, _ = w.heading(d)
+        out[0:3] = (force @ Rh) / (w.body.mass * 9.81)
+        out[3:6] = (d.xipos[body] - o) @ Rh
+        out[6], out[7] = left, 1.0
+        return out
+    moment_sized = True               # False: raw force (as before; push_falls.py --raw-force)
 
     def reset_pushes(self, rng):
         self.rng = rng
@@ -328,12 +357,27 @@ class Pushes:
             ang = rng.uniform(-np.pi, np.pi)
             direction = np.array([np.cos(ang), np.sin(ang), rng.uniform(-0.3, 0.3)])
             ms = w.mass_scale * self.push_scale
-            if rng.random() < 0.5:   # short shove
+            shove = rng.random() < 0.5
+            if shove:                # short shove
                 force, dur = rng.uniform(150, 450) * ms, rng.uniform(0.1, 0.25)
             else:                    # sustained lean
                 force, dur = rng.uniform(40, 150) * ms, rng.uniform(1.0, 3.0)
+            ground = min(d.site_xpos[w.site["foot_l"]][2], d.site_xpos[w.site["foot_r"]][2])
+            h_ref = pelvis_height(w.k, w.mods)
+            h = float(d.xipos[body][2] - ground)
+            if self.moment_sized:
+                force *= h_ref / max(h, self.moment_floor * h_ref)   # same tipping moment as at the hips
             self.push = (body, direction * force, dur)
             self.next_push = rng.uniform(1.0, 3.0)
+            if getattr(self, "push_log", None) is not None:   # scripts/push_falls.py
+                _, Rh, _ = w.heading(d)
+                vec = direction * force
+                loc = vec @ Rh                                  # heading frame: x forward, y left
+                self.push_log.append(dict(
+                    t=float(env.t), body=env.model.body(body).name[len(w.p):], kind="shove" if shove else "lean",
+                    force=float(np.linalg.norm(vec)), dur=float(dur), impulse=float(np.linalg.norm(vec) * dur),
+                    fwd=float(loc[0]), left=float(loc[1]), up=float(loc[2]), height=h,
+                    moment=float(np.hypot(loc[0], loc[1]) * h)))
 
 
 class StandPerturbed(Pushes, Stage):

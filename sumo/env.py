@@ -56,7 +56,25 @@ PRE_TRAIT_OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
 # there is one (Stage.height_obs; 0, 0 in stages that don't ask).
 HEIGHT_OBS = 2
 PRE_HEIGHT_OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
-OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
+# Balance sensing (added for push recovery, last again; SumoEnv.foot_pressure),
+# all in the heading frame: each foot's ground force / body weight (l, r); each
+# foot's centre of pressure minus its foot site (x, y; l then r; 0 when the foot
+# carries nothing); the capture point (CoM + CoM velocity / omega, omega =
+# sqrt(g / CoM height): where a step would stop the body) relative to the waist
+# root (x, y); and the capture point minus the overall centre of pressure (x, y;
+# 0 with no foot loaded). What soles and an inner ear would tell a wrestler.
+FOOT_OBS = 10
+PRE_FOOT_OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
+ACTOR_OBS_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
+# Privileged inputs, for the critic only (asymmetric actor-critic): train.py
+# keeps the actor's weights on them at zero, so the policy never depends on them
+# and a bout needs nothing it can't sense. The push being applied
+# (Stage.privileged_obs: force / body weight, point relative to the waist root,
+# both in the heading frame; seconds left; 1 while on) and the hidden body errors
+# (log of real / shown, per MOD_FIELDS; 0 unless body randomization hides some).
+PUSH_PRIV = 8
+PRIV_OBS = PUSH_PRIV + len(MOD_FIELDS)
+OBS_DIM = ACTOR_OBS_DIM + PRIV_OBS
 # The gait clock (last two command entries) was added after the first ladder
 # rungs were trained. Policies saved before it see two fewer inputs: the
 # clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
@@ -70,7 +88,7 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
-    if n_old in (PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
+    if n_old in (ACTOR_OBS_DIM, PRE_FOOT_OBS_DIM, PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
         return np.arange(n_old)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
     if n_old == PRE_BODY_OBS_DIM:
@@ -139,6 +157,15 @@ class SumoEnv(gym.Env):
         self.body_difficulty = float(difficulty)
         if self.body_difficulty > 0 and self._tags is None:
             self._tags = roster.load_tags()
+
+    def set_dials(self, dials: dict, push: bool = True):
+        """A rung's difficulty dials (sumo/difficulty.py) for the following episodes:
+        'body' -> set_body_difficulty, 'push' -> the stage's push_scale (only when
+        `push`: rehearsal workers keep their own stage's shoves)."""
+        if "body" in dials:
+            self.set_body_difficulty(dials["body"])
+        if push and "push" in dials and hasattr(self.stage, "push_scale"):
+            self.stage.push_scale = float(dials["push"])
 
     def _body_block(self, i: int) -> np.ndarray:
         a = self._built_for[i]
@@ -231,7 +258,9 @@ class SumoEnv(gym.Env):
         self.step_log = {"reward": [], "terms": [], "action": []}
         self._last_reward, self._last_terms = 0.0, {}
         # outside pushes (a stage's xfrc_applied, e.g. stand_perturbed's shoves):
-        # {t0, t1, body, force (world N), at (the body's COM, in its own frame)}
+        # {t0, t1, body, force (world N), at (the body's COM, in its own frame)},
+        # and if it's past bruise_force, hit (where a pusher would meet the skin,
+        # in the body's frame) and bruise (its size, Wrestler.bruise_size)
         self.push_log = []
         self._push_open = {}      # body id -> its entry in push_log, while still pushing
         self.assist_log = []      # per frame, the stage's training assist level (0..1)
@@ -602,8 +631,60 @@ class SumoEnv(gym.Env):
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
         obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
-                              self.stage.height_obs(self, i)]).astype(np.float32)
+                              self.stage.height_obs(self, i), self._balance_obs(w, hp, hv),
+                              self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
+
+    def foot_pressure(self, w) -> tuple[np.ndarray, np.ndarray]:
+        """Each foot's ground force (N, vertical) and centre of pressure (world;
+        the foot site where the foot carries nothing)."""
+        d = self.data
+        force, cop = np.zeros(2), np.zeros((2, 3))
+        for ci in range(d.ncon):
+            a, b = d.contact.geom1[ci], d.contact.geom2[ci]
+            if not (self.is_ground[a] or self.is_ground[b]):
+                continue
+            other = b if self.is_ground[a] else a
+            for k in range(2):
+                if other == w.foot_geoms[k]:
+                    mujoco.mj_contactForce(self.model, d, ci, self._f6)
+                    fz = abs(float((d.contact.frame[ci].reshape(3, 3).T @ self._f6[:3])[2]))
+                    force[k] += fz
+                    cop[k] += fz * d.contact.pos[ci]
+        for k, s in enumerate(("foot_l", "foot_r")):
+            cop[k] = cop[k] / force[k] if force[k] > 1e-6 else d.site_xpos[w.site[s]]
+        return force, cop
+
+    def _balance_obs(self, w, hp, hv) -> np.ndarray:
+        """FOOT_OBS: foot loads, centres of pressure, capture point."""
+        d = self.data
+        force, cop = self.foot_pressure(w)
+        weight = w.body.mass * 9.81
+        feet = [d.site_xpos[w.site["foot_l"]], d.site_xpos[w.site["foot_r"]]]
+        cop_off = [(hp(cop[k]) - hp(feet[k]))[:2] for k in range(2)]
+        pel = w.b["pelvis"]
+        com, vel = d.subtree_com[pel], d.subtree_linvel[pel]
+        ground = min(feet[0][2], feet[1][2])
+        omega = np.sqrt(9.81 / max(0.3, com[2] - ground))
+        cp = com.copy()
+        cp[:2] += vel[:2] / omega
+        cp_h = hp(cp)[:2]
+        if force.sum() > 1e-6:
+            total = (force[:, None] * cop).sum(0) / force.sum()
+            cp_cop = cp_h - hp(total)[:2]
+        else:
+            cp_cop = np.zeros(2)
+        return np.concatenate([force / weight, cop_off[0], cop_off[1], cp_h, cp_cop])
+
+    def _hidden_errors(self, i: int) -> np.ndarray:
+        """Privileged: log(real / shown) of each MOD_FIELDS modifier (0 when shown = real)."""
+        if i >= len(self._built_for):
+            return np.zeros(len(MOD_FIELDS))
+        a = self._built_for[i]
+        shown = self._shown.get(i)
+        if shown is None:
+            return np.zeros(len(MOD_FIELDS))
+        return np.log([getattr(a.mods, f) / getattr(shown, f) for f in MOD_FIELDS])
 
     def _site_vel(self, site: int) -> np.ndarray:
         res = np.zeros(6)
@@ -641,8 +722,32 @@ class SumoEnv(gym.Env):
             if b not in self._push_open:
                 e = {"t0": t, "t1": None, "body": b - 1, "force": f[b].copy(),
                      "at": self.model.body_ipos[b].copy()}
+                e.update(self._push_bruise(b, f[b]))
                 self.push_log.append(e)
                 self._push_open[b] = e
+
+    def _push_bruise(self, b: int, force: np.ndarray) -> dict:
+        """A push's bruise, as an impact of its force would leave one (the push
+        comes on all at once, so its spike is its force): {hit, bruise}, or {}
+        if it's under bruise_force or not on a wrestler. `hit`: where a pusher
+        driving along the force through the body's COM first meets one of the
+        body's geoms, in the body's frame."""
+        w = next((w for w in self.wrestlers if b in w.body_ids), None)
+        n = float(np.linalg.norm(force))
+        if w is None or n <= w.hit_cfg.bruise_force:
+            return {}
+        m, d = self.model, self.data
+        u = force / n
+        com = d.xipos[b]
+        start = com - u * 2.0            # well outside the body, coming in along the push
+        best, region = np.inf, 1
+        for g in np.flatnonzero(m.geom_bodyid == b):
+            dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])
+            if 0.0 <= dist < best:
+                best, region = dist, w.geom_region.get(int(g), 1)
+        p = start + u * best if np.isfinite(best) else com
+        local = d.xmat[b].reshape(3, 3).T @ (p - d.xpos[b])
+        return {"hit": local, "bruise": round(w.bruise_size(("head", "torso", "limb")[region], n), 4)}
 
     def _record(self):
         d = self.data
@@ -699,6 +804,7 @@ class SumoEnv(gym.Env):
                 imp = self._impact_open[i].pop(("head", "torso", "limb").index(region), None)
                 if imp is not None:
                     imp["peak"], imp["drain"] = round(peak, 1), round(drain, 4)
+                    imp["bruise"] = round(w.bruise_size(region, peak), 4)
             self._hits_seen[i] = len(w.hits)
 
     def _motion_row(self, i: int) -> list:

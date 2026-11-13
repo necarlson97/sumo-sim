@@ -47,8 +47,14 @@ extends Node3D
 ##                 torso) toward a look target: some wrestler's head, chest or
 ##                 pelvis, picked at random every LOOK_HOLD, or when it leaves
 ##                 that range; straight ahead when none is in it
-##   flail 1 / 2   knocked over: looped at FLAIL_PERIOD, weaker and weaker
-##                 until they lie limp after FLAIL_FADE
+##   hurt          knocked over: the hand on the other side from where the
+##                 knocking blow landed clutches that spot (IK, following the
+##                 struck part; a blow on the back is clutched round the flank
+##                 by the same side's hand); the other arm braces out to the side, or is
+##                 drawn in front of the chest if it was the one hit; a hit leg
+##                 is drawn up, the others kick (flail 1 / 2's legs, looped at
+##                 FLAIL_PERIOD). Weaker and weaker until they lie limp after
+##                 FLAIL_FADE
 ##
 ## Active ragdoll: the body is point masses held at fixed distances (a rigid
 ## torso + head, and limb chains), and the pose is only a target each point is
@@ -71,13 +77,17 @@ extends Node3D
 ## wrestler's pelvis rather than the ring centre (at STAFF_ORBIT, kept inside
 ## the bales). The pushes are known ahead in the replay, so once the last one
 ## is over they head (round the orbit, changing its radius as needed) for where
-## the next one's staff will be: along the push, its tip at the arrow's tip.
-## They level the staff READY_LEAD before it, jab it home as the push starts,
+## the next one's staff will be: along the push, its tip at the arrow's tip,
+## tilted up or down about the tip (up to STAFF_TILT) if the grips would
+## otherwise be out of reach. A second gyoji (which = 1, main.tscn's Gyoji2)
+## joins in, starting opposite the first; each push goes to whichever was
+## nearer its spot (_assign_pushes), so one can get ready while the other
+## pushes. They don't avoid each other. They level the staff READY_LEAD before it, jab it home as the push starts,
 ## hold it there while it lasts (both hands on it, arms reaching by IK, the
 ## body crouching for a low staff), then pull back and return to carrying.
 ## While the staff is home the push's arrow is hidden. The arrow shows instead
-## whenever the staff can't do it: the held end would be below STAFF_LOW or
-## above STAFF_HIGH, the spot is outside the bales, the gyoji hasn't got there
+## whenever the staff can't do it: even tilted, a grip would be below
+## STAFF_LOW or above STAFF_HIGH, the spot is outside the bales, the gyoji hasn't got there
 ## yet, they are knocked over (dropping the staff as a free body, like the
 ## gunbai), or they are hidden (G). The walk cycle runs off how fast the
 ## gyoji's root actually moves, so it walks whenever the orbit point moves.
@@ -86,6 +96,10 @@ extends Node3D
 ## stepping and --shot all work; going back in time re-simulates from the start.
 
 const Style = preload("res://style.gd")
+
+## 0 for the gyoji; 1 for a second one (main.tscn's Gyoji2), who only comes
+## out in staff mode, starting opposite the first, to share the pushes.
+@export var which := 0
 const Face = preload("res://face.gd")
 const EventIcons = preload("res://event_icons.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
@@ -140,6 +154,8 @@ const CROUCH_TIME := 0.4               # s to go fully down or up
 const STAND := Vector3(140.0, 14.0, 0.0)
 const STAND_CAP := {"torso": 22.0, "limb": 30.0, "hand": 45.0}
 const FLAIL := Vector3(160.0, 12.0, 30.0)
+const CLUTCH_BACK := Vector3(0.05, 0.24, -0.04)  # torso frame: a spot behind z (m) is clutched on the flank instead, at least y out to the side and no further back than z
+const CLUTCH_POLE := Vector3(-1.0, -0.5, -0.3)  # the clutching right arm's elbow bends this way (torso frame, X left; mirrored for the left)
 const FRICTION_STAND := 0.05           # share of the sliding undone per step on the clay
 const FRICTION_DOWN := 0.35
 const GUNBAI_SIZE := 0.6               # m, the art's quad
@@ -157,6 +173,8 @@ const STAFF_SIDE := 0.15               # m: the rear hand is this far to the rig
 const STAFF_FWD := 0.15                # ... and this far in front of it
 const STAFF_LOW := 0.3                 # m: a grip lower than this can't be held ...
 const STAFF_HIGH := 1.85               # ... nor higher than this (head + arm)
+const STAFF_TILT := 55.0               # degrees the staff may be tilted up / down (about its tip) to bring its grips into reach
+const STAFF_MARGIN := 0.05             # m the tilt keeps the grips inside STAFF_LOW .. STAFF_HIGH
 const STAFF_CROUCH := Vector2(1.05, 0.45)  # m: rear grip heights from no crouch .. full crouch
 const STAFF_ORBIT := 1.8               # m from the orbit point, when not pushing
 const STAFF_ORBIT_MIN := 1.0
@@ -239,6 +257,9 @@ var _phase := 0.0
 var _flail_phase := 0.0
 var _knocked := false
 var _knock_t := 0.0
+var _hit := {}                         # where the knocking blow landed: {i, j, u (along i -> j), off (torso frame, axis to surface), side, hand (the clutching one): 1 left, -1 right}
+var _contact := {}                     # the latest wrestler contact, the same shape
+var _hurt := {}                        # arm / leg points for the hurt pose: {"brace"|"cradle"|"curl": {index: local point}}, left side
 var _sweat: Array = []                 # [spawn time, position, velocity], flung while flailing
 var _sweat_acc := 0.0
 var _sweat_rng := RandomNumberGenerator.new()
@@ -300,7 +321,9 @@ func _process(_delta: float) -> void:
 		return
 	if not is_same(data, _data):
 		_setup(data)
-	if not _ready_ok:
+	if not _ready_ok or not _active():
+		for c in get_children():
+			(c as Node3D).visible = false
 		return
 	var t: float = maxf(float(host.get("play_time")), 0.0)
 	if t < _sim_t - 1e-6:
@@ -327,15 +350,39 @@ func _hide_staffed_arrow(host: Node) -> void:
 		return
 	var staffed := not _knocked and _staff_w >= 0.5 and not _aim.is_empty() and is_visible_in_tree()
 	for p in icons.pushes:
+		if _owner_of(float(p["t0"])) != which:
+			continue            # the other gyoji's to show or hide
 		var hide := staffed and absf(float(p["t0"]) - float(_aim["t0"])) < 1e-6
 		for c in (p["node"] as Node3D).get_children():
 			if c is MeshInstance3D:
 				(c as MeshInstance3D).visible = not hide
 
 
-## The viewer adds these to its hint bar when a gyoji is present.
+## Which gyoji has the push starting at t0 (-1: none of ours).
+func _owner_of(t0: float) -> int:
+	for p in _pushes:
+		if absf(float(p["t0"]) - t0) < 1e-6:
+			return p["owner"]
+	return -1
+
+
+## The second gyoji only takes part in staff mode, alongside the first.
+func _active() -> bool:
+	return which == 0 or (_staff_mode and _gyoji_count() >= 2)
+
+
+## How many gyoji nodes (this script) share our parent.
+func _gyoji_count() -> int:
+	var n := 0
+	for c in get_parent().get_children():
+		if c.get_script() == get_script():
+			n += 1
+	return n
+
+
+## The viewer adds these to its hint bar when a gyoji is present (once, for both).
 func key_hints() -> String:
-	return "G gyoji · P push gyoji"
+	return "G gyoji · P push gyoji" if which == 0 else ""
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -358,7 +405,7 @@ func _add_shove(t: float) -> void:
 func _setup(data: Dictionary) -> void:
 	_data = data
 	_shoves.clear()
-	_shove_rng.seed = 1234
+	_shove_rng.seed = 1234 + 7 * which
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--push-gyoji="):
 			for x in arg.substr(13).split(","):
@@ -433,6 +480,7 @@ func _setup(data: Dictionary) -> void:
 		var look := -cam.global_basis.z if cam else Vector3.ZERO
 		look.y = 0.0
 		_back = look.normalized() if look.length() > 0.1 else Vector3(0, 0, -1)
+	_assign_pushes()
 	_build_body(data.get("looks", {}))
 	_ready_ok = true
 	_reset()
@@ -459,12 +507,15 @@ func _geom_capsule(g: Dictionary) -> Dictionary:
 	return {"body": int(g["body"]), "a": xf * (-half), "b": xf * half, "r": r}
 
 
-## The gyoji's skin (Style.gyoji_skin): triadic to the wrestlers. Robe: its complement.
+## The gyoji's skin (Style.gyoji_skin): triadic to the wrestlers; the second
+## gyoji's hue moved away from the first's (Style.hue_apart, as for two
+## wrestlers of one colour). Robe: its complement.
 func _skin(looks: Dictionary) -> Color:
 	var skins: Array = []
 	for w in _wrestlers:
 		skins.append(looks[w["prefix"]]["skin"] if looks.has(w["prefix"]) else Style.CORAL)
-	return Style.gyoji_skin(skins)
+	var skin := Style.gyoji_skin(skins)
+	return Style.hue_apart(skin, [skin]) if which == 1 else skin
 
 
 func _build_body(looks: Dictionary) -> void:
@@ -575,7 +626,7 @@ func _build_face() -> void:
 	pivot.add_child(_face)
 	_face.setup({"eyes": "gyoji", "mouth": "gyoji", "name": "gyoji"}, _dt, duration + 30.0, Vector3.ZERO, RADIUS[HEAD])
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("gyoji") + _frames.size()
+	rng.seed = hash("gyoji") + _frames.size() + 97 * which
 	var spans: Array = []
 	var t := rng.randf_range(0.2, TALK_GAP.x)
 	while t + TALK_OPEN < end:
@@ -653,6 +704,13 @@ func _build_poses() -> void:
 		f2[MIRROR[i]] = _mirror(f1[i])
 	_poses["flail1"] = {"p": f1, "tip": Vector3.UP, "normal": Vector3.BACK}
 	_poses["flail2"] = {"p": f2, "tip": Vector3.UP, "normal": Vector3.BACK}
+	# hurt (left side; mirrored for the right): the free arm braced out to the
+	# side, or a hit arm drawn in front of the chest, and a hit leg drawn up
+	var brace := _variant(s, 0.0, 0.0, {ELB_L: Vector3(0.36, 1.10, 0.06), HAND_L: Vector3(0.58, 0.92, 0.16)})
+	var cradle := _variant(s, 0.0, 0.0, {ELB_L: Vector3(0.30, 1.02, 0.14), HAND_L: Vector3(0.06, 1.10, 0.38)})
+	_hurt = {"brace": {ELB_L: brace[ELB_L], HAND_L: brace[HAND_L]},
+		"cradle": {ELB_L: cradle[ELB_L], HAND_L: cradle[HAND_L]},
+		"curl": {KNEE_L: f1[KNEE_L], ANKLE_L: f1[ANKLE_L], TOE_L: f1[TOE_L]}}
 	# the low ones: each with the hips well down, knees forward, feet wider
 	# and the upper body leaning forward
 	for k in ["start", "move1", "move2"]:
@@ -851,10 +909,12 @@ func _cache_wrestlers(fr: Array, t: float) -> void:
 func _reset() -> void:
 	_sim_t = 0.0
 	_knocked = false
+	_hit = {}
+	_contact = {}
 	_sweat.clear()
 	_sweat_acc = 0.0
-	_sweat_rng.seed = 4321
-	_look_rng.seed = 2468
+	_sweat_rng.seed = 4321 + which
+	_look_rng.seed = 2468 + 13 * which
 	_look_target = -1
 	_look_next = 0.0
 	_look = Vector2.ZERO
@@ -891,16 +951,12 @@ func _reset() -> void:
 		var h := _body_xf(_wrestlers[k]["pelvis"], fr[0], fr[1], fr[2]).origin.y
 		_crouch = maxf(_crouch, smoothstep(CROUCH_AT.x, CROUCH_AT.y, h / float(_stand_h[k])))
 	if _staff_mode:
-		# round the pushed wrestler: at the first push's spot, else at the
-		# back (away from the camera)
+		# round the pushed wrestler: the first gyoji at the first push's spot
+		# (else at the back, away from the camera), the second opposite
 		_center = _pelvis_at(_wrestlers[_center_w], fr)
-		_rad = STAFF_ORBIT
-		_orbit_a = atan2(_back.z, _back.x)
-		var first := _staff_aim(0.0, fr)
-		if first.get("ok", false):
-			var to: Vector3 = first["spot"] - _center
-			_orbit_a = atan2(to.z, to.x)
-			_rad = clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX)
+		var first := _staff_start(fr)
+		_orbit_a = first.x + PI * which
+		_rad = first.y if which == 0 else STAFF_ORBIT
 		_root_p = _inside(_center + _orbit_u(_orbit_a) * _rad)
 		var d := _center - _root_p
 		_facing = d.normalized() if d.length() > 0.05 else -_back
@@ -1085,14 +1141,14 @@ func _step() -> void:
 			pose = _mix_upper(pose, _poses["point_" + _point], smoothstep(0.0, POINT_BLEND, t - _point_t))
 	else:
 		_flail_phase = fmod(_flail_phase + TAU / FLAIL_PERIOD * H, TAU)
-		pose = _mix(_poses["flail1"], _poses["flail2"], 0.5 - 0.5 * cos(_flail_phase))
+		pose = _hurt_pose(_mix(_poses["flail1"], _poses["flail2"], 0.5 - 0.5 * cos(_flail_phase)))
 
 	# shoves due this step: the chest takes the blow, shoulders and head some of it
 	for sh in _shoves:
 		if sh[0] >= _sim_t - 1e-9 and sh[0] < t - 1e-9:
 			for i in [CHEST, SH_L, SH_R, HEAD]:
 				_v[i] += (sh[1] as Vector3) * (1.0 if i == CHEST else 0.7)
-			_knock()
+			_knock(_hit_at(CHEST, CHEST, _torso_frame(_x) * Vector3(0, 0.25, 0.04), sh[1], 0.12))
 
 	# drives
 	var acc := PackedVector3Array()
@@ -1312,19 +1368,22 @@ func _collide_wrestlers(first: bool) -> void:
 				_x[j] += n * (lam * wj)
 			if first and i < N_BODY:
 				pushed = true
+				if not _knocked:
+					_contact = _hit_at(i, j, cp[0], n, r)
 				if (w[3] as Vector3).dot(n) > KNOCK_SPEED:
-					_knock()
+					_knock(_contact)
 	if first:
 		_push_time = _push_time + H if pushed else 0.0
 		if _push_time > KNOCK_PUSH:
-			_knock()
+			_knock(_contact)
 
 
-func _knock() -> void:
+func _knock(hit := {}) -> void:
 	if _knocked:
 		return
 	_knocked = true
 	_knock_t = _sim_t
+	_hit = hit if not hit.is_empty() else _hit_at(CHEST, CHEST, _torso_frame(_x) * Vector3(0, 0.25, 0.04), _facing, 0.12)
 	if _staff_mode:
 		_staff_free = true      # the staff drops (and its arrow comes back)
 		_staff_w = 0.0
@@ -1394,47 +1453,101 @@ func _update_look(t: float, fr: Array) -> void:
 
 # ------------------------------------------------------------------ staff mode
 
-## The push to plan for at time t (the one on, or the next once the last is
-## RELEASE over) and where the staff goes for it, or {}:
-##   t0, t1     the push's span
-##   tip, butt  the levelled staff: along the push, tip at the arrow's tip,
-##              pulled back RETRACT except while jabbed home (see the header)
-##   rear, front  where the right / left hand hold it
-##   spot, fwd  where the gyoji's root should be to hold it, facing fwd (flat)
-##   ok         holdable: grips between STAFF_LOW and STAFF_HIGH, spot inside the bales
-##   level      time to have it levelled (READY_LEAD before to RELEASE_AIM after)
+## Where the first gyoji starts in staff mode, as (angle, radius) round the
+## orbit point: the first push's spot if it can be held, else the back of the
+## ring (away from the camera) at STAFF_ORBIT.
+func _staff_start(fr: Array) -> Vector2:
+	var c := _pelvis_at(_wrestlers[_center_w], fr)
+	if not _pushes.is_empty():
+		var first := _push_place(_pushes[0], 0.0, fr)
+		if first["ok"]:
+			var to: Vector3 = first["spot"] - c
+			return Vector2(atan2(to.z, to.x), clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX))
+	return Vector2(atan2(_back.z, _back.x), STAFF_ORBIT)
+
+
+## Shares the pushes out between the gyoji (both work this out the same way):
+## each goes to whichever is nearer its spot (round the orbit point, as the
+## push starts), counting each gyoji as where their last holdable push had
+## them stand. Pushes that can't be held go to the nearer one too, for its
+## arrow. With one gyoji, it has them all.
+func _assign_pushes() -> void:
+	for p in _pushes:
+		p["owner"] = 0
+	if not _staff_mode or _gyoji_count() < 2:
+		return
+	var a0 := _staff_start(_frame_at(0.0)).x
+	var at := [a0, a0 + PI]
+	for p in _pushes:
+		var fr := _frame_at(p["t0"])
+		var place := _push_place(p, p["t0"], fr)
+		var to: Vector3 = place["spot"] - _pelvis_at(_wrestlers[_center_w], fr)
+		var a := atan2(to.z, to.x)
+		var k := 0 if absf(wrapf(a - at[0], -PI, PI)) <= absf(wrapf(a - at[1], -PI, PI)) else 1
+		p["owner"] = k
+		if place["ok"]:
+			at[k] = a
+
+
+## The push to plan for at time t (this gyoji's own one that is on, or the
+## next once the last is RELEASE over) and where the staff goes for it, or {}
+## (see _push_place).
 func _staff_aim(t: float, fr: Array) -> Dictionary:
 	for p in _pushes:
-		var t0: float = p["t0"]
-		var t1: float = p["t1"]
-		if t >= t1 + RELEASE:
-			continue
-		var dir: Vector3 = p["dir"]
-		var back := RETRACT
-		if t >= t0 - THRUST and t <= t1:
-			back = RETRACT * (1.0 - smoothstep(t0 - THRUST, t0, t))
-		elif t > t1:
-			back = RETRACT * smoothstep(t1, t1 + 2.0 * THRUST, t)
-		var contact := _body_xf(p["body"], fr[0], fr[1], fr[2]) * (p["at"] as Vector3) - dir * EventIcons.PUSH_GAP
-		var tip := contact - dir * back
-		var rear := tip - dir * (STAFF_LEN - STAFF_GRIP_END)
-		var front := rear + dir * STAFF_HAND_GAP
-		var fwd := Vector3(dir.x, 0, dir.z)
-		var a := {"t0": t0, "t1": t1, "tip": tip, "butt": tip - dir * STAFF_LEN, "rear": rear, "front": front,
-			"level": t >= t0 - READY_LEAD and t < t1 + RELEASE_AIM, "ok": false}
-		if fwd.length() < 0.3:
-			return a
-		fwd = fwd.normalized()
-		# the spot, for the hands half way through the jab (so the jab is in the arms)
-		var g := contact - dir * (RETRACT * 0.5 + STAFF_LEN - STAFF_GRIP_END)
-		var left := Vector3.UP.cross(fwd)
-		var spot := Vector3(g.x, 0, g.z) + left * STAFF_SIDE - fwd * STAFF_FWD
-		a["spot"] = spot
-		a["fwd"] = fwd
-		a["ok"] = rear.y >= STAFF_LOW and rear.y <= STAFF_HIGH and front.y >= STAFF_LOW and front.y <= STAFF_HIGH \
-			and _inside(spot).distance_to(spot) < 0.05
-		return a
+		if p["owner"] == which and t < float(p["t1"]) + RELEASE:
+			return _push_place(p, t, fr)
 	return {}
+
+
+## Where the staff goes for push p at time t:
+##   t0, t1     the push's span
+##   tip, butt  the levelled staff: tip at the arrow's tip, along the push but
+##              tilted (about the tip) as little as will bring both grips
+##              between STAFF_LOW and STAFF_HIGH, at most STAFF_TILT; pulled
+##              back RETRACT except while jabbed home (see the header)
+##   rear, front  where the right / left hand hold it
+##   spot, fwd  where the gyoji's root should be to hold it, facing fwd (flat)
+##   ok         holdable: the tilt was enough, and the spot is inside the bales
+##   level      time to have it levelled (READY_LEAD before to RELEASE_AIM after)
+func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
+	var t0: float = p["t0"]
+	var t1: float = p["t1"]
+	var push: Vector3 = p["dir"]
+	var back := RETRACT
+	if t >= t0 - THRUST and t <= t1:
+		back = RETRACT * (1.0 - smoothstep(t0 - THRUST, t0, t))
+	elif t > t1:
+		back = RETRACT * smoothstep(t1, t1 + 2.0 * THRUST, t)
+	var contact := _body_xf(p["body"], fr[0], fr[1], fr[2]) * (p["at"] as Vector3) - push * EventIcons.PUSH_GAP
+	var fwd := Vector3(push.x, 0, push.z)
+	var dir := push
+	var ok := fwd.length() > 0.1
+	# grips half way through the jab (the spot is set for them, so the jab is in the arms)
+	var g_rear := RETRACT * 0.5 + STAFF_LEN - STAFF_GRIP_END
+	if ok:
+		fwd = fwd.normalized()
+		# the staff's rise dir.y allowed by both grips (height = contact.y - g * dir.y)
+		var lo := -sin(deg_to_rad(STAFF_TILT))
+		var hi := -lo
+		for g in [g_rear, g_rear - STAFF_HAND_GAP]:
+			lo = maxf(lo, (contact.y - STAFF_HIGH + STAFF_MARGIN) / g)
+			hi = minf(hi, (contact.y - STAFF_LOW - STAFF_MARGIN) / g)
+		if lo <= hi:
+			var dy := clampf(push.y, lo, hi)
+			dir = fwd * sqrt(1.0 - dy * dy) + Vector3.UP * dy
+		else:
+			ok = false
+	else:
+		fwd = Vector3.FORWARD
+	var tip := contact - dir * back
+	var rear := tip - dir * (STAFF_LEN - STAFF_GRIP_END)
+	var g := contact - dir * g_rear
+	var left := Vector3.UP.cross(fwd)
+	var spot := Vector3(g.x, 0, g.z) + left * STAFF_SIDE - fwd * STAFF_FWD
+	return {"t0": t0, "t1": t1, "tip": tip, "butt": tip - dir * STAFF_LEN, "rear": rear,
+		"front": rear + dir * STAFF_HAND_GAP, "spot": spot, "fwd": fwd,
+		"level": t >= t0 - READY_LEAD and t < t1 + RELEASE_AIM,
+		"ok": ok and _inside(spot).distance_to(spot) < 0.05}
 
 
 ## Staff mode's "where to be": round the smoothed orbit point, heading for
@@ -1519,6 +1632,70 @@ func _staff_pose(pose: Dictionary) -> Dictionary:
 		p[arm[1]] = ik[0]
 		p[arm[2]] = ik[1]
 	return {"p": p, "tip": pose["tip"], "normal": pose["normal"]}
+
+
+## A blow on collider i -> j (radius r) at `at` on its axis (or, for i == j,
+## anywhere: the torso's middle for a shove), pushed along `push` (into the
+## gyoji), as a _hit: kept relative to the part, so a hand
+## reaching for it follows the part as it moves. The side is the part's (a
+## limb, or a side of the torso), else which side of the spine it landed.
+func _hit_at(i: int, j: int, at: Vector3, push: Vector3, r: float) -> Dictionary:
+	var seg := _x[j] - _x[i]
+	var u := 0.0 if i == j or seg.length_squared() < 1e-9 else clampf((at - _x[i]).dot(seg) / seg.length_squared(), 0.0, 1.0)
+	var tf := _torso_frame(_x)
+	var off := tf.basis.inverse() * (at - push.normalized() * (r + RADIUS[HAND_L] * 0.8) - _x[i].lerp(_x[j], u))
+	var left := [HIP_L, SH_L, ELB_L, HAND_L, KNEE_L, ANKLE_L, TOE_L]
+	var right := [HIP_R, SH_R, ELB_R, HAND_R, KNEE_R, ANKLE_R, TOE_R]
+	var side := 0
+	if i in left and j in left:
+		side = 1
+	elif i in right and j in right:
+		side = -1
+	else:
+		side = 1 if (tf.affine_inverse() * (at - push.normalized() * r)).x >= 0.0 else -1
+	# the other side's hand clutches, but the back is reached round the flank by the same side's
+	var back: bool = i in TORSO and j in TORSO and (tf.affine_inverse() * (at - push.normalized() * r)).z < CLUTCH_BACK.x
+	return {"i": i, "j": j, "u": u, "off": off, "side": side, "hand": side if back else -side}
+
+
+## The knocked-over pose (see "hurt" in the header): `base` (flail 1 / 2,
+## for the legs) with the arms and a hit leg set, and the other side's hand
+## reaching by IK for where the blow landed.
+func _hurt_pose(base: Dictionary) -> Dictionary:
+	var p: PackedVector3Array = (base["p"] as PackedVector3Array).duplicate()
+	var side: int = _hit["side"]
+	var hand: int = _hit["hand"]
+	var hi: int = _hit["i"]
+	var hj: int = _hit["j"]
+	# the free arm: drawn in if it was hit, else braced; a hit leg drawn up
+	var arm := [ELB_L, HAND_L] if hand < 0 else [ELB_R, HAND_R]
+	var leg := [KNEE_L, ANKLE_L, TOE_L] if side > 0 else [KNEE_R, ANKLE_R, TOE_R]
+	var sets: Array = [["cradle" if (hi in arm or hj in arm) else "brace", -hand]]
+	if hi in leg or hj in leg:
+		sets.append(["curl", side])
+	for k in sets:
+		var part: Dictionary = _hurt[k[0]]
+		for i in part:
+			if k[1] > 0:
+				p[i] = part[i]
+			else:
+				p[MIRROR[i]] = _mirror(part[i])
+	# the spot, from the struck part as it is now, into the pose's frame
+	var tf := _torso_frame(_x)
+	var at := _x[hi].lerp(_x[hj], float(_hit["u"])) + tf.basis * (_hit["off"] as Vector3)
+	if hi in TORSO and hj in TORSO:
+		# no reaching through the body for the back: the hand goes round to the flank
+		var l := tf.affine_inverse() * at
+		if hand == side and l.z < CLUTCH_BACK.x:
+			l = Vector3(side * maxf(absf(l.x), CLUTCH_BACK.y), l.y, maxf(l.z, CLUTCH_BACK.z))
+			at = tf * l
+	var goal := (tf * _torso_frame(p).affine_inverse()).affine_inverse() * at
+	var c := [SH_R, ELB_R, HAND_R] if hand < 0 else [SH_L, ELB_L, HAND_L]
+	var pole := CLUTCH_POLE if hand < 0 else _mirror(CLUTCH_POLE)
+	var ik := _two_bone(p[c[0]], goal, _rest[Vector2i(c[0], c[1])], _rest[Vector2i(c[1], c[2])], pole)
+	p[c[1]] = ik[0]
+	p[c[2]] = ik[1]
+	return {"p": p, "tip": base["tip"], "normal": base["normal"]}
 
 
 ## Two-bone IK from `root` toward `goal` (moved in if out of reach), the joint

@@ -52,18 +52,28 @@ episodes. It is not a completion rate.
 **Rehearsal**: a share of the parallel envs (`train.py --rehearse-frac`, 25%)
 run earlier stages while a rung trains, so the policy doesn't forget them.
 
-**Difficulty**: a dial a rung turns up as it trains. Each time the gate holds on
-every eval body, one dial goes up a notch. The rung passes only with every dial at
-its top. There are two, and push goes up before body:
-- **Body difficulty** (`BODY_DR`, `runs/<run>/body_dr.json`, `train.py
-  --body-difficulty`): the share of the league that body randomization draws from.
-  0 = the median wrestler, 1 = everyone. Goes 0.5 -> 1 in steps of 0.25.
-- **Push difficulty** (a rung's `push`, `runs/<run>/push.json`, `train.py
-  --push-difficulty`): the strength of the shoves, which sets the stage's
-  `Pushes.push_scale`. Goes e.g. 0.4 -> 0.6 in steps of 0.1.
+**Difficulty**: one number per rung, 0 to 1, that training adapts by itself
+(`sumo/difficulty.py`, `train.py --dials`, `runs/<run>/difficulty.json`). Every
+`window` (60) of the rung's own training episodes that began at the current
+difficulty, their success share decides: at least the gate, +0.02; below half
+the gate, -0.02, but never more than the **backslide** limit (0.2) under its
+**high-water mark**; in between, hold. The gate is always judged with the
+difficulty at 1, so the rung passes only there. (This follows OpenAI's Automatic
+Domain Randomization and the terrain curricula of legged-robot training.)
 
-(State files and replays from before this rename say `level` / `scale`. The
-code still reads both.)
+**Dial**: one thing the difficulty turns, moved linearly through its range as
+the difficulty goes 0 -> 1:
+- **body** (every body-randomized rung, `BODY_DR`): the share of the league that
+  body randomization draws from (0 = the median wrestler, 1 = everyone),
+  0.5 -> 1. "Body difficulty" in `--body-difficulty` / `set_body_difficulty` is
+  this dial's value.
+- **push** (a rung's `difficulty=dict(push=(lo, hi))`): the strongest shove, the
+  stage's `Pushes.push_scale` (each shove is still drawn anywhere below it),
+  e.g. 0.4 -> 0.6. Push dials apply only to the rung's own stage, not rehearsals.
+
+(Before adaptive difficulty, each dial was raised a notch per gate pass and kept
+in `body_dr.json` / `push.json`, saying `level` / `scale` in older files. A run
+with those files starts its difficulty from them.)
 
 **Assist / aid**: training wheels that *fade out* over a rung's steps on a
 fixed schedule, not a gate (`assist_level`, `aid_level`, `guide_scale` in

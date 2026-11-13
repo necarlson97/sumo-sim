@@ -32,11 +32,16 @@ extends Control
 ## Right-drag on the big portrait turns the camera round it, middle-drag
 ## slides it, the wheel zooms about the pointer; Home puts the card's view back.
 ## Stills: `-- --shot=/abs/out.png` saves one frame and quits.
+##
+## The Announcer button (or `--mode=announcer` / `--mode=announcer_sheet`)
+## opens the announcer's poses (announcer_poses.gd) in their own tab,
+## announcer_editor.gd, which has its own flags (--pose, --view, --only) and keys.
 
 const Style = preload("res://style.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
+const AnnouncerEditor = preload("res://announcer_editor.gd")
 
 const PARTS := ["pelvis_shift", "pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
 	"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]
@@ -77,6 +82,8 @@ var _loading := false
 var _reframe_in := -1.0
 var shot := ""
 var _shot_wait := 1.2
+var _row: Control             # the wrestlers' tabs
+var announcer: Control        # the announcer tab (announcer_editor.gd)
 
 
 func _ready() -> void:
@@ -106,6 +113,13 @@ func _ready() -> void:
 	if not Poses.live.has(pose):
 		pose = Poses.names()[0]
 	_build_ui()
+	announcer = AnnouncerEditor.new()
+	announcer.theme = theme
+	announcer.visible = false
+	add_child(announcer)
+	announcer.back.connect(func() -> void:
+		mode = "pose"
+		_show())
 	_fill_pose_list()
 	_show()
 
@@ -155,6 +169,12 @@ func _clear_stage() -> void:
 
 func _show() -> void:
 	_clear_stage()
+	if mode.begins_with("announcer"):
+		_row.visible = false
+		announcer.open("sheet" if mode == "announcer_sheet" else "pose", shot)
+		return
+	_row.visible = true
+	announcer.visible = false
 	editor.visible = mode == "pose"
 	match mode:
 		"poses":
@@ -877,6 +897,7 @@ func _build_ui() -> void:
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	row.add_theme_constant_override("separation", 0)
 	add_child(row)
+	_row = row
 
 	# left: views, wrestler, poses
 	var left := _panel(row, 250)
@@ -886,7 +907,7 @@ func _build_ui() -> void:
 	lv.add_child(Style.label("Pose library", 22))
 	var views := HBoxContainer.new()
 	lv.add_child(views)
-	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"]]:
+	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"], ["announcer", "Announcer"]]:
 		var b := Button.new()
 		b.text = v[1]
 		var m: String = v[0]
@@ -1109,7 +1130,7 @@ func _process(delta: float) -> void:
 			_show()
 		elif _reframe_in <= 0.0:
 			_reframe_in = 0.1
-	if shot != "":
+	if shot != "" and not announcer.visible:   # the announcer tab saves its own stills
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
 			get_viewport().get_texture().get_image().save_png(shot)
@@ -1117,7 +1138,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	if not (event is InputEventKey and event.pressed and not event.echo) or announcer.visible:
 		return
 	var names := Poses.names()
 	match event.keycode:

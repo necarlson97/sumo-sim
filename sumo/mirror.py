@@ -30,7 +30,7 @@ import numpy as np
 
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
-from .env import BOX_DIM, CMD_DIM, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM
+from .env import ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM
 from .stages import C_BOX, C_CLOCK, C_FACE, C_FIGHT, C_GAZE, C_GOAL, C_VEL
 from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_PELVIS, A_TARGETS, A_TWIST,
                        N_ACTIONS)
@@ -248,6 +248,16 @@ def _obs_map() -> SignedPerm:
     b.add("handedness", [0, 1], [-1, -1], ["own", "opp"])
     b.same("traits", len(TRAIT_FIELDS))           # body-shape / muscle traits, no sides
     b.same("height_cmd", 2)                       # hip height asked for, valid
+    b.pair("foot_load")                           # balance sensing (env FOOT_OBS)
+    b.add("foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
+    b.vec("capture_point", 2)
+    b.vec("capture_minus_cop", 2)
+    assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
+    b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
+    b.vec("priv.push_point")
+    b.same("priv.push_left")
+    b.same("priv.push_on")
+    b.same("priv.hidden_errors", len(MOD_FIELDS))
     assert len(b.perm) == OBS_DIM, (len(b.perm), OBS_DIM)
     return b.build()
 

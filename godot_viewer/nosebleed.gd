@@ -25,8 +25,18 @@ extends Node3D
 ##
 ## Driven by step(dt) on a fixed clock and drawn by redraw(), so a lab or a
 ## replay can fast-forward it deterministically.
+##
+## The state (sources, paths, droplets, the clock) lives in a wounds.gd, so it
+## can be saved and loaded, and so other nosebleed.gd nodes set up on the same
+## wounds can draw it on another copy of the body (a stat-card portrait): those
+## only redraw(); the one that takes the hits and steps is the sim. Paths are
+## kept per collider in the frame of the node carrying its mesh (KINDS order),
+## which every copy of the body builds alike.
 
 const Style = preload("res://style.gd")
+const Wounds = preload("res://wounds.gd")
+
+const KINDS := ["head", "chest", "abdomen"]   # the colliders blood runs over; a path's "surf" indexes these
 
 # where blood comes from: face frame in head radii (up, toward the wrestler's left)
 const NOSE_UP := -0.13
@@ -63,21 +73,32 @@ const DISC_SEGS := 18
 
 var gravity := Vector3.DOWN
 var surfaces: Array = []   # {node, xf (collider in node frame), r, half, mesh: ArrayMesh}
-var sources: Array = []
-var t := 0.0
+var wounds                 # wounds.gd: the state, shared with any other view of it
+var sources: Array:
+	get:
+		return wounds.blood
+var t: float:
+	get:
+		return wounds.t
+	set(v):
+		wounds.t = v
 var _mat: ShaderMaterial
 var _ws: Array = []        # colliders in world space, this step
 
 
 ## `w`: a posed_wrestler.gd (anything with `geoms`: kind -> [MeshInstance3D, replay geom]).
-func setup(w) -> void:
+## `wounds_`: the wounds.gd to run or draw (a fresh one if none).
+func setup(w, wounds_ = null) -> void:
+	wounds = wounds_ if wounds_ != null else Wounds.new()
 	_mat = ShaderMaterial.new()
 	_mat.shader = Style.shader("blood")
 	_mat.set_shader_parameter("shade", Style.SHADE)
 	_mat.render_priority = 2           # over the face art: blood runs over the lip
-	for kind in ["head", "chest", "abdomen"]:
+	for kind in KINDS:
 		if not w.geoms.has(kind):
-			continue
+			push_warning("nosebleed: no %s collider" % kind)
+			surfaces.clear()
+			return
 		var mi: MeshInstance3D = w.geoms[kind][0]
 		var g: Dictionary = w.geoms[kind][1]
 		var r := float(g["size"][0])
@@ -140,7 +161,7 @@ func _source(side: int) -> Dictionary:
 	var xf: Transform3D = head["xf"]
 	var src := {"side": side, "at": xf * (dir * float(head["r"])), "nrm": (xf.basis * dir).normalized(),
 		"phase": 0.6 + 0.35 * side,        # nostrils wobble together, a little out of step
-		"skin": 0.0, "reservoir": 0.0, "accum": 0.0, "drops": [], "last_spawn": -INF,
+		"skin": 0.0, "reservoir": 0.0, "accum": 0.0, "drops": [], "last_spawn": -1e9,
 		"path": {"pos": PackedVector3Array(), "nrm": PackedVector3Array(), "side": PackedVector3Array(),
 			"surf": PackedInt32Array(), "air": [], "s": PackedFloat32Array()}}
 	sources.append(src)
@@ -216,7 +237,7 @@ func _spawn(src: Dictionary, dt: float) -> void:
 	src["last_spawn"] = t
 	# a steady per-droplet look: how far off the path's middle it runs, how big it is
 	var h := absi(hash(Vector2i(src["side"], src["drops"].size())))
-	src["drops"].append({"born": t, "d": 0.0, "k": 0, "w": 1.0, "moving": true, "stop_t": INF,
+	src["drops"].append({"born": t, "d": 0.0, "k": 0, "w": 1.0, "moving": true, "stop_t": 1e9,
 		"pass_t": PackedFloat32Array([t + GROW]), "pass_w": PackedFloat32Array([1.0]),
 		"off": ((h % 1000) / 999.0 * 2.0 - 1.0) * JITTER * DROP_R,
 		"size": 0.85 + 0.3 * ((h / 1000) % 1000) / 999.0})
@@ -353,6 +374,8 @@ func _append(src: Dictionary, ci: int, p: Vector3, n: Vector3, along: Vector3, a
 # ---------------------------------------------------------------------- drawing
 
 func redraw() -> void:
+	if surfaces.is_empty():
+		return
 	var bufs: Array = []
 	for s in surfaces:
 		bufs.append({"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray()})

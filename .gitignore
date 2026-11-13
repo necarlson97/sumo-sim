@@ -15,3 +15,9 @@ replays/
 godot_viewer/.godot/
 # the run the ladder is climbing right now (sumo/run_dirs.py); moves to runs/<run> once passed
 runs/_live/
+.venv-voice/
+tools/
+announce/out/
+voiceover/*/.cache/
+voiceover/**/*.avi
+voiceover/**/*.webm

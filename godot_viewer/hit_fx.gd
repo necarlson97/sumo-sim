@@ -13,10 +13,17 @@ extends Node3D
 ##   wince      the face shuts the eye on the struck side and grits (face.gd)
 ##   flinch     the head snaps away from the blow on a damped spring
 ##   nosebleed  near the middle of the face (nosebleed.gd)
+##   bruise     where it landed, anywhere but the pelvis / mawashi (bruises.gd),
+##              sized by `strength`, or by ev["bruise"] (0..1) if given
 ##   impact     a quick starburst where it landed
-## Room for more: bruises / redness, sweat spray, a camera kick for big blows, ...
+## Room for more: sweat spray, a camera kick for big blows, ...
+##
+## The marks that last (bruises, blood) are kept in `wounds` (wounds.gd), which
+## other views can draw (a portrait) and which saves and loads.
 
 const Nosebleed = preload("res://nosebleed.gd")
+const Bruises = preload("res://bruises.gd")
+const Wounds = preload("res://wounds.gd")
 const Style = preload("res://style.gd")
 
 const FLINCH_KICK := 4.0      # rad/s of head turn per unit strength
@@ -27,6 +34,8 @@ const STAR_R := 0.07          # m, at full strength
 
 var w                         # posed_wrestler.gd
 var nosebleed
+var bruises                   # bruises.gd, on w's skin
+var wounds                    # wounds.gd: the bruises and blood
 var t := 0.0
 var events: Array = []        # blows taken, oldest first (each gets "t")
 
@@ -37,13 +46,17 @@ var _omega := Vector3.ZERO
 var _star: MeshInstance3D
 
 
-func setup(wrestler) -> void:
+## `wounds_`: marks to start from (a loaded wounds.gd), else none.
+func setup(wrestler, wounds_ = null) -> void:
 	w = wrestler
+	wounds = wounds_ if wounds_ != null else Wounds.new()
 	_head = w.parts["head"]
 	_rest_head = _head.basis
 	nosebleed = Nosebleed.new()
 	add_child(nosebleed)
-	nosebleed.setup(w)
+	nosebleed.setup(w, wounds)
+	bruises = Bruises.new()
+	bruises.setup(w.geoms, wounds)
 	_star = MeshInstance3D.new()
 	_star.mesh = _star_mesh()
 	var m := StandardMaterial3D.new()
@@ -67,7 +80,9 @@ func reset() -> void:
 	if w.face:
 		w.face.hit_t = PackedFloat32Array()
 		w.face.hit_side = []
-	nosebleed.reset()
+	wounds.clear()
+	nosebleed.redraw()
+	bruises.update()
 
 
 func hit(ev: Dictionary) -> void:
@@ -76,6 +91,7 @@ func hit(ev: Dictionary) -> void:
 	_wince(ev)
 	_flinch(ev)
 	nosebleed.on_hit(ev)
+	_bruise(ev)
 
 
 func step(dt: float) -> void:
@@ -95,6 +111,7 @@ func redraw() -> void:
 	if w.breath:
 		w.breath.update(t)
 	nosebleed.redraw()
+	bruises.update()
 	_draw_star()
 
 
@@ -106,6 +123,15 @@ func _wince(ev: Dictionary) -> void:
 	var local: Vector3 = _head.global_transform.affine_inverse() * (ev["point"] as Vector3)
 	w.face.hit_t.append(t)
 	w.face.hit_side.append("l" if local.z < 0.0 else "r")
+
+
+func _bruise(ev: Dictionary) -> void:
+	var k := float(ev.get("bruise", ev["strength"]))
+	var part := Wounds.part_of(str(ev["part"]))
+	if k <= 0.0 or not w.parts.has(part):
+		return
+	var at: Vector3 = (w.parts[part] as Node3D).global_transform.affine_inverse() * (ev["point"] as Vector3)
+	wounds.bruise(part, at, k, wounds.t)
 
 
 func _flinch(ev: Dictionary) -> void:

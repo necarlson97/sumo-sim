@@ -40,11 +40,20 @@ extends Node3D
 ## saves the frame (after hovering the mouse at X,Y if given) and quits. The
 ## camera can be placed with `--yaw=RAD --pitch=RAD --dist=M`, and
 ## `--look=X,Y,Z` fixes its target (follow off).
+##
+## Embedded (`embedded = true`, set before it enters the tree): a replay stage
+## for other scenes, e.g. the announcer's (announcer_director.gd). No camera,
+## HUD, cards, panel, keys or command line; nothing loads until
+## load_replay(path), and the host sets `play_time` each frame (the clock
+## doesn't run by itself). `embedded_environment = false` also leaves out the
+## sky and sun, for hosts that light their own world.
 
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
 const Breath = preload("res://breath.gd")
+const Wounds = preload("res://wounds.gd")
+const Bruises = preload("res://bruises.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
@@ -55,6 +64,9 @@ const FlatGroundScene = preload("res://flat_ground.tscn")
 const CameraCollide = preload("res://camera_collide.gd")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
 
+@export var embedded := false
+@export var embedded_environment := true
+var loaded_path := ""
 var replay := {}           # the loaded replay (recoloured), for optional add-ons like the gyoji
 var frames: Array = []
 var dt := 0.02
@@ -62,6 +74,8 @@ var bodies: Array[Node3D] = []
 var pelvises: Array = []     # the bodies follow keeps in view (by replay body name)
 var faces: Array = []
 var breaths: Array = []
+var wounds := {}            # wrestler prefix -> wounds.gd (bruises from the replay's impacts), shared with their card
+var bruise_views: Array = []
 var play_time := 0.0
 var speed := 1.0
 var paused := false
@@ -101,6 +115,13 @@ var ground_key := []
 
 
 func _ready() -> void:
+	if embedded:
+		if embedded_environment:
+			var env := WorldEnvironment.new()
+			env.environment = Style.environment()
+			add_child(env)
+			add_child(Style.sun())
+		return
 	get_tree().root.theme = Style.theme()
 	_build_environment()
 	replay_files = _find_replays()
@@ -225,7 +246,7 @@ func _build_environment() -> void:
 	# add-on children (the gyoji) that are present add their own keys
 	var keys := "SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training"
 	for c in get_children():
-		if c.has_method("key_hints"):
+		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
 	var hint := Style.label(keys,
 		11, Style.INK_SOFT, 700)
@@ -267,11 +288,20 @@ func _q(a: Array) -> Quaternion:
 
 
 ## False if the file couldn't be read or parsed (nothing changes then).
+## Embedded hosts: load (or reload) the replay at `path`; true if it parsed.
+func load_replay(path: String) -> bool:
+	return _load(path)
+
+
 func _load(path: String) -> bool:
 	var json := JSON.new()      # not JSON.parse_string: a live file caught mid-swap shouldn't log an error
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
-		hud.text = "Could not parse " + path
+		if hud:
+			hud.text = "Could not parse " + path
+		else:
+			push_warning("could not parse replay " + path)
 		return false
+	loaded_path = path
 	var data: Dictionary = json.data
 	# detach before freeing: a new body added while the old one of the same name
 	# is still in the tree gets renamed (@Node3D@123), which lost follow its pelvises
@@ -289,6 +319,8 @@ func _load(path: String) -> bool:
 	pelvises.clear()
 	faces.clear()
 	breaths.clear()
+	wounds.clear()
+	bruise_views.clear()
 	frames = data["frames"]
 	dt = data["dt"]
 	Style.recolor(data)
@@ -337,6 +369,18 @@ func _load(path: String) -> bool:
 			hair.set_meta("replay", true)
 			add_child(hair)
 			hair.setup(kinds[pre], BodyHair.style_of(str(info[pre].get("name", ""))))
+	# bruises where the impacts landed, each showing from its impact on
+	for ev in data.get("events", []):
+		var pre: String = ev.get("prefix", "")
+		if not kinds.has(pre):
+			continue
+		var wd := Wounds.new()
+		wd.bruise_from_impacts(ev.get("impacts", []), data["bodies"], pre)
+		wd.bruise_from_pushes(data.get("pushes", []), data["bodies"], pre)
+		wounds[pre] = wd
+		var view := Bruises.new()
+		view.setup(kinds[pre], wd)
+		bruise_views.append(view)
 	icons = EventIcons.new()
 	icons.set_meta("replay", true)
 	icons.visible = show_icons
@@ -344,6 +388,8 @@ func _load(path: String) -> bool:
 	icons.setup(data, bodies)
 	play_time = 0.0
 	paused = false
+	if embedded:
+		return true
 	var meta: Dictionary = data.get("meta", {})
 	live_meta = meta
 	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
@@ -371,7 +417,7 @@ func _build_cards(data: Dictionary) -> void:
 		var on_left: bool = prefixes.size() > 1 and i == 0
 		var card := StatCard.new()
 		ui.add_child(card)
-		card.setup(data, prefixes[i], info.get(prefixes[i], {}), on_left)
+		card.setup(data, prefixes[i], info.get(prefixes[i], {}), on_left, wounds.get(prefixes[i]))
 		var margin := 28.0
 		card.anchor_left = 0.0 if on_left else 1.0
 		card.anchor_right = card.anchor_left
@@ -533,6 +579,11 @@ func _update_live(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if embedded:
+		if not frames.is_empty():
+			play_time = clamp(play_time, 0.0, (frames.size() - 1) * dt + END_HOLD)
+			_pose_bodies()
+		return
 	if live_path != "":
 		_update_live(delta)
 	if frames.is_empty():
@@ -543,22 +594,7 @@ func _process(delta: float) -> void:
 	var total := (frames.size() - 1) * dt
 	# run on past the last frame for a moment, so end-of-bout icons play out
 	play_time = clamp(play_time, 0.0, total + END_HOLD)
-	var f := minf(play_time, total) / dt
-	var i0 := int(floor(f))
-	var i1 := mini(i0 + 1, frames.size() - 1)
-	var a: float = f - i0
-	var fa: Dictionary = frames[i0]
-	var fb: Dictionary = frames[i1]
-	for k in bodies.size():
-		var p := _v3(fa["p"][k]).lerp(_v3(fb["p"][k]), a)
-		var q := _q(fa["q"][k]).slerp(_q(fb["q"][k]), a)
-		bodies[k].transform = Transform3D(Basis(q), p)
-	for face in faces:
-		face.update(play_time)
-	for breath in breaths:
-		breath.update(play_time)
-	if icons:
-		icons.update(play_time)
+	_pose_bodies()
 	for c in cards:
 		c.update(minf(play_time, total))
 	if train_panel and train_panel.visible:
@@ -567,10 +603,7 @@ func _process(delta: float) -> void:
 	_lift_cards()
 	if follow and pelvises.size() > 0:
 		# midway between the wrestlers' pelvises
-		var tgt := Vector3.ZERO
-		for b in pelvises:
-			tgt += b.position
-		tgt /= pelvises.size()
+		var tgt := follow_point()
 		# aim lower with the training panel up, so the wrestlers sit above its charts
 		var aim_y := 0.45 if (train_panel and train_panel.visible) else 0.9
 		cam_target = cam_target.lerp(Vector3(tgt.x, aim_y, tgt.z), 0.1)
@@ -588,6 +621,37 @@ func _process(delta: float) -> void:
 	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
 	if not shot.is_empty():
 		_take_shot(delta)
+
+
+## Midway between the wrestlers' pelvises (the origin with none).
+func follow_point() -> Vector3:
+	var tgt := Vector3.ZERO
+	for b in pelvises:
+		tgt += b.position
+	return tgt / maxf(pelvises.size(), 1)
+
+
+## Every body, face, breath, bruise and icon at `play_time`.
+func _pose_bodies() -> void:
+	var total := (frames.size() - 1) * dt
+	var f := minf(play_time, total) / dt
+	var i0 := int(floor(f))
+	var i1 := mini(i0 + 1, frames.size() - 1)
+	var a: float = f - i0
+	var fa: Dictionary = frames[i0]
+	var fb: Dictionary = frames[i1]
+	for k in bodies.size():
+		var p := _v3(fa["p"][k]).lerp(_v3(fb["p"][k]), a)
+		var q := _q(fa["q"][k]).slerp(_q(fb["q"][k]), a)
+		bodies[k].transform = Transform3D(Basis(q), p)
+	for face in faces:
+		face.update(play_time)
+	for breath in breaths:
+		breath.update(play_time)
+	for view in bruise_views:
+		view.update(play_time)
+	if icons:
+		icons.update(play_time)
 
 
 ## For --shot: jump to --at, hover at --hover, let the portraits and any
@@ -648,6 +712,8 @@ func _nudge_portraits() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if embedded:
+		return
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		cam_yaw -= event.relative.x * 0.01
 		cam_pitch = clamp(cam_pitch - event.relative.y * 0.01, -1.4, 0.3)

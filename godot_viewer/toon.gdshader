@@ -1,6 +1,9 @@
 // Wrestler bodies: flat colour with a soft lit / shaded split, shadows tinted a
 // light cool lilac instead of darkened, fine paper grain stuck to the surface,
 // faint hatching in the shade and a pale rim that lifts the silhouette.
+// Bruises (bruises.gd): spheres in the mesh's own frame; wherever the surface
+// lies inside any of them it takes the flat bruise colour, so overlapping
+// bruises merge into one patch with no seam.
 shader_type spatial;
 render_mode specular_disabled;
 #include "res://look.gdshaderinc"
@@ -13,6 +16,9 @@ uniform float grain = 0.03;
 uniform float hatch = 0.06;
 instance uniform float hatch_px = 1.0;   // render pixels per screen pixel (portraits render supersampled)
 uniform float rim = 0.12;
+uniform int bruise_count = 0;
+uniform vec4 bruises[32];                // xyz centre (mesh frame), w radius; keep the size in step with bruises.gd MAX
+uniform vec3 bruise_color : source_color = vec3(0.5, 0.3, 0.4);
 
 varying vec3 obj_pos;
 
@@ -21,8 +27,17 @@ void vertex() {
 }
 
 void fragment() {
+	vec3 base = albedo;
+	if (bruise_count > 0) {
+		float d = 1e3;     // signed distance into the nearest bruise's edge (< 0 inside)
+		for (int i = 0; i < bruise_count; i++) {
+			d = min(d, distance(obj_pos, bruises[i].xyz) - bruises[i].w);
+		}
+		float aa = max(fwidth(d), 1e-5);
+		base = mix(bruise_color, albedo, smoothstep(-aa, aa, d));
+	}
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
-	vec3 c = albedo * (1.0 + grain * (n - 0.5) * 2.0);
+	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

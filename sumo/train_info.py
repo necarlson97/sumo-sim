@@ -16,6 +16,12 @@
   max_ep_len           the longest a training episode can run, in steps (the
                        stage's and its rehearsals' time limits), to scale
                        rollout/ep_len_mean
+  difficulty           the ladder's dials over the run, as staircases on the
+                       TensorBoard step axis: {"push": [[step, value], ...],
+                       "body": [...], "difficulty": [...]} (push strength, body
+                       randomization, and the adaptive difficulty driving them;
+                       see scripts/ladder.py, sumo/difficulty.py). Each eval
+                       also gets its "step" when TensorBoard's clock can place it.
 
 Everything is optional: a run with no TensorBoard logs or ladder history just
 leaves those parts out.
@@ -44,8 +50,12 @@ def _num_timesteps(zip_path: str) -> int | None:
         return None
 
 
-def _tb_scalars(run_dir: str) -> dict[str, list[tuple[int, float]]]:
-    """Every scalar in run_dir/tb/*, merged across resumed runs, sorted by step."""
+CLOCK_TAG = "time/fps"     # logged every rollout: its wall times map clock time to steps
+
+
+def _tb_scalars(run_dir: str, clock: list | None = None) -> dict[str, list[tuple[int, float]]]:
+    """Every scalar in run_dir/tb/*, merged across resumed runs, sorted by step.
+    `clock`, if given, gets (wall time, step) pairs from CLOCK_TAG."""
     try:
         from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
     except ImportError:
@@ -60,6 +70,10 @@ def _tb_scalars(run_dir: str) -> dict[str, list[tuple[int, float]]]:
             series = out.setdefault(tag, {})
             for e in acc.Scalars(tag):
                 series[int(e.step)] = float(e.value)      # a later file wins a repeated step
+                if clock is not None and tag == CLOCK_TAG:
+                    clock.append((float(e.wall_time), int(e.step)))
+    if clock is not None:
+        clock.sort()
     return {tag: sorted(s.items()) for tag, s in out.items()}
 
 
@@ -70,13 +84,14 @@ def _downsample(series: list[tuple[int, float]], n: int) -> list[list[float]]:
     return [[s, round(v, 5)] for s, v in series]
 
 
-def _ladder_evals(root: str, run: str, stage: str) -> list[dict]:
+def _ladder_evals(root: str, run: str, stage: str) -> tuple[list[dict], list[tuple[str, str, float]]]:
     """Gate evaluations runs/ladder.log recorded for `run` (the run being trained
-    is the last `--run-name` seen; before any, a run is named after its stage)."""
+    is the last `--run-name` seen; before any, a run is named after its stage),
+    and its difficulty raises as (time, "push" | "body", new value)."""
     path = os.path.join(root, "runs", "ladder.log")
     if not os.path.exists(path):
-        return []
-    evals, current = [], None
+        return [], []
+    evals, raises, current = [], [], None
     # a run name can be reused after the old run is archived (renamed): only count
     # evaluations logged since this run directory started (its rung_start.txt)
     since = None
@@ -84,21 +99,98 @@ def _ladder_evals(root: str, run: str, stage: str) -> list[dict]:
     if os.path.exists(mark):
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(mark) - 60))
     pat = re.compile(r"^(\S+ \S+)\s+(\w+): (?:after (\d+)M steps|existing policy) eval (\{.*\})")
+    # "gate held at push strength 0.4 -> raised to 0.5", "... on every body at level 0.5 ->
+    # body randomization widened to 0.75" (older wordings), "... at body difficulty 0.5 -> raised to 0.75"
+    raise_pat = re.compile(r"^(\S+ \S+)\s+(\w+): gate held (?:on every body )?at "
+                           r"(push strength|push difficulty|level|body difficulty) [\d.]+ -> \D*([\d.]+)\s*$")
     for line in open(path, encoding="utf-8", errors="replace"):
         if "--run-name" in line:
             current = line.split("--run-name", 1)[1].split()[0]
             continue
-        m = pat.match(line)
+        m = pat.match(line) or raise_pat.match(line)
         if not m or m.group(2) != stage or (current or stage) != run:
             continue
         if since is not None and m.group(1) < since:
+            continue
+        if m.re is raise_pat:
+            raises.append((m.group(1), "push" if m.group(3).startswith("push") else "body", float(m.group(4))))
             continue
         try:
             res = json.loads(m.group(4))
         except json.JSONDecodeError:
             continue
         evals.append({"time": m.group(1), "steps_m": int(m.group(3)) if m.group(3) else None, **res})
-    return evals
+    return evals, raises
+
+
+def _difficulty(evals: list[dict], raises: list, clock: list) -> dict:
+    """The dials as staircases on the step axis: each eval holds the level it was
+    judged (and trained) at; each raise starts the next level. Steps come from the
+    TensorBoard clock (local log times -> wall time -> nearest logged step)."""
+    if not clock:
+        return {}
+    walls = [w for w, _ in clock]
+
+    def step_at(t: str) -> int | None:
+        try:
+            w = time.mktime(time.strptime(t, "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            return None
+        i = min(range(len(walls)), key=lambda j: abs(walls[j] - w))
+        return clock[i][1] if abs(walls[i] - w) < 3600 else None   # an hour off = not this run's
+
+    points: dict[str, list] = {"push": [], "body": []}
+    for ev in evals:
+        s = step_at(ev.get("time", ""))
+        if s is None:
+            continue
+        ev["step"] = s
+        for dial, keys in (("push", ("push_difficulty", "push")), ("body", ("body_difficulty", "level"))):
+            v = next((ev[k] for k in keys if isinstance(ev.get(k), (int, float))), None)
+            if v is not None:
+                points[dial].append((s, 0, float(v)))
+    for t, dial, v in raises:
+        s = step_at(t)
+        if s is not None:
+            points[dial].append((s, 1, v))       # after an eval at the same moment
+    out = {}
+    for dial, pts in points.items():
+        pts.sort()
+        stairs = []
+        for s, _, v in pts:
+            if stairs and stairs[-1][0] == s:     # raised at once: the later value holds
+                stairs[-1][1] = v
+                if len(stairs) >= 2 and stairs[-2][1] == v:
+                    stairs.pop()
+            elif not stairs or stairs[-1][1] != v:
+                stairs.append([s, v])
+        if len(stairs) >= 2:
+            out[dial] = stairs
+    return out
+
+
+def _adaptive(run_dir: str, diff: dict) -> dict:
+    """Add the adaptive difficulty's own history (runs/<run>/difficulty.json, written
+    by train.py: [step, difficulty] pairs) as the "difficulty" staircase, and its
+    dials' values with it. Older staircases (from ladder.log) keep their steps
+    before it."""
+    from sumo import difficulty
+    try:
+        st = difficulty.load(run_dir)
+    except (OSError, ValueError):
+        return diff
+    if not st or not st.get("history"):
+        return diff
+    hist = [[int(s), float(d)] for s, d in st["history"]]
+    s0 = hist[0][0]
+    out = dict(diff)
+    out["difficulty"] = hist if len(hist) >= 2 else hist + [[hist[0][0] + 1, hist[0][1]]]
+    for name, (lo, hi) in st.get("dials", {}).items():
+        stairs = [p for p in diff.get(name, []) if p[0] < s0] + \
+                 [[s, round(lo + (hi - lo) * d, 4)] for s, d in hist]
+        if len(stairs) >= 2:
+            out[name] = stairs
+    return out
 
 
 def _rung(stage: str) -> dict:
@@ -130,7 +222,8 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
     steps = _num_timesteps(model_path)
     info: dict = {"run": run, "file": os.path.basename(model_path), "steps": steps,
                   "saved": os.path.getmtime(model_path) if os.path.exists(model_path) else None}
-    tb = _tb_scalars(run_dir)
+    clock: list = []
+    tb = _tb_scalars(run_dir, clock)
     if tb:
         last = {}
         for tag, series in tb.items():
@@ -149,5 +242,10 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         ml = _max_ep_len([stage] + list(rung.get("rehearse", [])))
         if ml:
             info["max_ep_len"] = ml
-        info["evals"] = _ladder_evals(root, run, stage)
+        evals, raises = _ladder_evals(root, run, stage)
+        diff = _difficulty(evals, raises, clock)
+        diff = _adaptive(run_dir, diff)
+        info["evals"] = evals
+        if diff:
+            info["difficulty"] = diff
     return info

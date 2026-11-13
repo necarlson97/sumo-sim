@@ -207,7 +207,9 @@ def main():
         ladder.WRESTLER = wrestler
         rung = ladder.BY_STAGE.get(stage)
         difficulty = None
-        if rung and not args.median and os.path.exists(ladder.dr_state_path(stage)):
+        randomized = os.path.exists(ladder.dr_state_path(stage)) or \
+            os.path.exists(os.path.join(ladder.run_dir(stage), "difficulty.json"))
+        if rung and not args.median and randomized:
             difficulty = ladder.body_difficulty(rung)
         if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])

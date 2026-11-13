@@ -68,6 +68,19 @@ const TRENDS := [
 		"to predict, often because the policy changed or the stage got harder.\n" +
 		"(train/loss, PPO's total loss, is mostly this plus small policy and entropy terms.)"],
 ]
+# The ladder's difficulty dials (meta training "difficulty", sumo/train_info.py),
+# drawn as shaded staircases behind the progress lines: dial -> [name, colour, hover].
+const DIALS := {
+	"difficulty": ["difficulty", Color("c9b458"), "difficulty: the rung's one 0-100% dial that drives the others. Training\n" +
+		"raises it while its episodes succeed at the gate's rate, holds it above half that, and\n" +
+		"lowers it below (never more than 20 points under its best). The gate is always judged at 100%."],
+	"push": ["shove strength", Color("f08a4b"), "push dial: the strongest training shove, as a share of the stage's full\n" +
+		"strength (each shove is drawn anywhere below it). Follows the difficulty."],
+	"body": ["body variety", Color("3aa6b4"), "body dial: how much of the league's range of bodies the learner is dealt\n" +
+		"(a made-up wrestler every episode: heights, weights, limb sizes). Follows the difficulty;\n" +
+		"the gate judges every test body at 100%."],
+}
+
 # the ladder's gate conditions under plain names: info key -> [name, hover text]
 const GATE_TERMS := {
 	"track": ["follows command", "track: how well the wrestler moves as commanded, averaged over each test\n" +
@@ -220,7 +233,9 @@ func _card() -> PanelContainer:
 		head.tooltip_text = "Training's own numbers (TensorBoard) over every step of this run, left to right.\n" + \
 			"Solid lines share one scale, 0 at the bottom to 100% at the top; dashed lines each have\n" + \
 			"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
-			"policy was saved; the legend gives the values there. Hover a name for the real quantity."
+			"policy was saved; the legend gives the values there. Hover a name for the real quantity.\n" + \
+			"Shaded steps behind the lines: the rung's difficulty and the dials it drives, adapted as training goes.\n" + \
+			"Ticks along the bottom: gate evaluations (green = passed)."
 		col.add_child(head)
 		var chart := Trends.new()
 		chart.mark_step = float(steps) if (steps is float or steps is int) else -1.0
@@ -251,6 +266,25 @@ func _card() -> PanelContainer:
 				if t[1] == "lifespan" and not own:
 					tip += " of %d possible" % int(rng[1])
 			key.add_child(_key_item(txt, t[2], SWATCH_DASH if own else SWATCH_LINE, tip))
+		var diff: Dictionary = training.get("difficulty", {})
+		for d in DIALS:
+			var stairs: Array = diff.get(d, [])
+			if stairs.size() < 2:
+				continue
+			var spec: Array = DIALS[d]
+			chart.dials.append([stairs, spec[1]])
+			var now := float(stairs[0][1])
+			for st in stairs:
+				if chart.mark_step < 0.0 or float(st[0]) <= chart.mark_step:
+					now = float(st[1])
+			var steps_txt := ""
+			for st in stairs:
+				steps_txt += "\n  %.1fM steps: %d%%" % [float(st[0]) / 1e6, roundi(100.0 * float(st[1]))]
+			key.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * now)], spec[1], SWATCH_BOX,
+				spec[2] + "\n\nOver this run:" + steps_txt))
+		for ev in training.get("evals", []):
+			if ev.has("step"):
+				chart.evals.append([float(ev["step"]), _gate_ok(ev, training.get("gate"), _gate_conds(training))])
 		chart.custom_minimum_size = Vector2(0, 100)
 		chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(chart)
@@ -530,6 +564,10 @@ static func _gate_conds(tr: Dictionary) -> Array:
 	return out
 
 
+static func _gate_ok(ev: Dictionary, gate, conds: Array) -> bool:
+	return gate is float and float(ev.get("success", 0.0)) >= gate and _conds_ok(ev, conds)
+
+
 static func _conds_ok(ev: Dictionary, conds: Array) -> bool:
 	for c in conds:
 		if not ev.has(c[0]):
@@ -761,6 +799,8 @@ class Stack extends Control:
 class Trends extends Stack:
 	var series: Array = []
 	var mark_step := -1.0
+	var dials: Array = []    # [[[[step, 0..1], ...] (a staircase), colour], ...], shaded behind the lines
+	var evals: Array = []    # [[step, passed?], ...], ticks along the bottom
 
 	func _draw() -> void:
 		var s0 := INF
@@ -775,6 +815,8 @@ class Trends extends Stack:
 		var f := Style.font(700)
 		for y in [pad, size.y * 0.5, size.y - pad]:
 			draw_line(Vector2(0, y), Vector2(size.x, y), Style.GRAY_1 if y == size.y * 0.5 else Style.GRAY_2, 1.0)
+		for d in dials:
+			_stairs(d[0], d[1], s0, s1, pad)
 		var starts := []
 		var ends := []
 		var paths := []
@@ -813,6 +855,10 @@ class Trends extends Stack:
 				_dashed(paths[i], series[i][1], 1.5, 4.0)
 			else:
 				draw_polyline(paths[i], series[i][1], 2.0, true)
+		for ev in evals:
+			if ev[0] >= s0 and ev[0] <= s1:
+				var ex: float = (ev[0] - s0) / (s1 - s0) * size.x
+				draw_line(Vector2(ex, size.y - 5.0), Vector2(ex, size.y), Color("2f9e6f") if ev[1] else Style.CORAL.darkened(0.1), 2.0)
 		if mark_step >= s0:
 			var x := clampf((mark_step - s0) / (s1 - s0), 0.0, 1.0) * size.x
 			draw_line(Vector2(x, 0), Vector2(x, size.y), Style.CORAL, 1.5)
@@ -821,6 +867,20 @@ class Trends extends Stack:
 			draw_string(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
 		_labels(f, starts, 34.0, false)
 		_labels(f, ends, size.x - 3.0, true)
+
+	## A difficulty dial: a staircase from its first known step to the chart's right
+	## edge, filled pale down to zero, with its edge drawn in.
+	func _stairs(stairs: Array, c: Color, s0: float, s1: float, pad: float) -> void:
+		var edge := PackedVector2Array()
+		for i in stairs.size():
+			var a := clampf((float(stairs[i][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
+			var b := size.x if i == stairs.size() - 1 else clampf((float(stairs[i + 1][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
+			var y := size.y - pad - clampf(float(stairs[i][1]), 0.0, 1.0) * (size.y - 2.0 * pad)
+			if b - a >= 0.5:
+				draw_rect(Rect2(a, y, b - a, size.y - pad - y), Color(c, 0.13))
+			edge.append(Vector2(a, y))
+			edge.append(Vector2(b, y))
+		draw_polyline(edge, Color(c, 0.7), 1.5)
 
 	## A centred moving average over about 1/25 of the run, so the trend reads
 	## through PPO's update-to-update noise (the end labels keep the raw values).

@@ -12,9 +12,13 @@ extends Node3D
 ##          fixed distances, and every other one eased (ROPE_BEND) toward a
 ##          straight line between them, so the rope is limp but not shapeless.
 ## Either way each link is drawn as a capsule (no outline, the band in the same
-## colour) and collides as a capsule of COLLIDE_R. Z cycles the styles: all
-## stiff, all rope, mixed (the first wrestler stiff, the second rope); start
-## with `-- --sagari=stiff|rope|mixed`.
+## colour) and collides as a capsule of COLLIDE_R. Which is worn ("auto", the
+## default): none in a training replay; in a bout (meta "east" / "west"), stiff
+## for a Yokozuna, Ozeki, Sekiwake or Komusubi (by their roster rank) and rope
+## for everyone else (really all makuuchi wear stiff ones, but this way the
+## sagari vary). Z cycles: auto, all stiff, all rope, mixed (the first wrestler
+## stiff, the second rope), none; start with
+## `-- --sagari=auto|stiff|rope|mixed|none`.
 ##
 ## Attached: the tops are pinned to anchors on an arc across the front of the
 ## mawashi (its capsule from the replay, low down: ANCHOR_DROP), just inside
@@ -53,6 +57,7 @@ extends Node3D
 
 const Style = preload("res://style.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
+const Roster = preload("res://roster_data.gd")
 
 const H := 1.0 / 120.0                 # s per simulation step
 const ITERATIONS := 6                  # constraint passes per step with a sagari off ...
@@ -61,7 +66,8 @@ const ITERATIONS_ON := 2               # ... and with only stiff ones on (a pinn
 const GRAVITY := Vector3(0, -9.81, 0)
 const MAX_STEPS := 2400                # per rendered frame, when catching up
 const SNAP_EVERY := 1.0                # s of replay time between snapshots
-const STYLES := ["stiff", "rope", "mixed"]
+const STYLES := ["auto", "stiff", "rope", "mixed", "none"]
+const STIFF_RANKS := "YOSK"            # auto: roster rank letters (roster_data.gd RANKS) that wear stiff sagari
 
 const N := 7                           # tassels per sagari
 const ROPE_POINTS := 6                 # points per rope tassel (a stiff one has 2)
@@ -185,7 +191,7 @@ func _setup(data: Dictionary) -> void:
 		elif arg.begins_with("--sagari=") and _style == "" and STYLES.has(arg.substr(9)):
 			_style = arg.substr(9)
 	if _style == "":
-		_style = "stiff"
+		_style = "auto"
 	_frames = data["frames"]
 	_dt = float(data["dt"])
 	_ring = float(data.get("ring_radius", DohyoShape.value("ring_radius")))
@@ -206,6 +212,9 @@ func _build() -> void:
 	var geoms := {}
 	for g in data["geoms"]:
 		geoms[str(g["name"])] = g
+	var ids := {}                     # prefix -> roster id
+	for f in data.get("faces", []):
+		ids[str(f.get("prefix", ""))] = str(f.get("name", ""))
 	var base := 0
 	for i in names.size():
 		var name := str(names[i])
@@ -214,7 +223,10 @@ func _build() -> void:
 		var prefix := name.trim_suffix("pelvis")
 		if not (geoms.has(prefix + "mawashi") and geoms.has(prefix + "thigh_l")):
 			continue
-		var rope := _style == "rope" or (_style == "mixed" and _sets.size() % 2 == 1)
+		var kind := _kind_for(data, ids.get(prefix, ""), _sets.size())
+		if kind == "none":
+			continue
+		var rope := kind == "rope"
 		var s := _build_set(prefix, i, geoms[prefix + "mawashi"], geoms[prefix + "thigh_l"], ROPE_POINTS if rope else 2)
 		s["base"] = base
 		base += N * int(s["k"])
@@ -237,6 +249,21 @@ func _build() -> void:
 	_snaps.clear()
 	_reset()
 	_snaps.append(_snapshot())
+
+
+## "stiff", "rope" or "none" for wrestler `id`, the n-th to get a sagari, in
+## the current style.
+func _kind_for(data: Dictionary, id: String, n: int) -> String:
+	match _style:
+		"stiff", "rope", "none":
+			return _style
+		"mixed":
+			return "rope" if n % 2 == 1 else "stiff"
+	var meta: Dictionary = data.get("meta", {})
+	if not (meta.has("east") or meta.has("west")):
+		return "none"                 # training (or anything that isn't a bout)
+	var rank := str(Roster.load_entry("wrestlers", id).get("rank", ""))
+	return "stiff" if rank != "" and STIFF_RANKS.contains(rank[0]) else "rope"
 
 
 ## One wrestler's sagari of k points per tassel, in their pelvis frame (+X

@@ -34,7 +34,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
-from sumo import run_dirs  # noqa: E402
+from sumo import difficulty, run_dirs  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
 #       action noise to at least this log-std (a converged stand policy barely explores)
@@ -60,16 +60,16 @@ LADDER = [
     # like walk_backward: forward / backward / still mixed into the stage, strafe episodes aided
     dict(stage="strafe", rehearse=["walk_forward", "walk_backward", "stand_perturbed"], chunk=4e6,
          max_steps=40e6, gate=0.7, metric=("track", 0.5), also=[("face_hips", 0.8)], ent_coef=0.002),
-    # push: strength curriculum (see PUSH below). Straight at 0.6 it stalled at ~0.3 success
-    # over 30M steps, nearly all falls under the long leans, while at 0.4 it kept ~90% up
+    # difficulty: pushes 0.4 -> 0.6 (see DIFFICULTY). Straight at 0.6 it stalled at ~0.3
+    # success over 30M steps, nearly all falls under the long leans; at 0.4 it kept ~90% up
     dict(stage="walk_perturbed", rehearse=["strafe", "walk_forward", "walk_backward", "stand_perturbed"],
-         chunk=5e6, max_steps=50e6, gate=0.6, metric=("track", 0.4), push=dict(start=0.4, step=0.1, end=0.6)),
+         chunk=5e6, max_steps=50e6, gate=0.6, metric=("track", 0.4), difficulty=dict(push=(0.4, 0.6))),
     # walk_perturbed's mix at a commanded hip height (0.65 .. 1.03 x standing), judged on
     # the whole mix; height_hold: mean exp(-(height error / 0.06)^2) over the episode
     dict(stage="crouch_walk", rehearse=["walk_perturbed", "strafe", "walk_forward", "walk_backward",
                                         "stand_perturbed"],
          chunk=5e6, max_steps=40e6, gate=0.6, metric=("track", 0.35), also=[("height_hold", 0.5)],
-         ent_coef=0.002, push=dict(start=0.4, step=0.1, end=0.6)),
+         ent_coef=0.002, difficulty=dict(push=(0.4, 0.6))),
     dict(stage="goto_facing", rehearse=["strafe", "walk_forward", "stand_perturbed"], chunk=5e6,
          max_steps=30e6, gate=0.7, metric=("goal_dist", -0.3)),
     dict(stage="goto_gaze", rehearse=["goto_facing", "stand_perturbed"], chunk=5e6, max_steps=30e6,
@@ -111,28 +111,27 @@ for _r in LADDER:
     _r.setdefault("mirror", MIRROR_BOUTS if (_r.get("generations") or _r.get("economy")) else MIRROR)
 BY_STAGE = {r["stage"]: r for r in LADDER}
 
-# Difficulty: a dial a rung turns up while it trains, each time its gate holds
-# on every eval body; the rung passes only with every dial at the top. There
-# are two: body difficulty (below) and push difficulty (a rung's `push` key).
-# Push difficulty goes up first, then body difficulty. (docs/glossary.md)
+# DIFFICULTY: one number per rung, 0..1, that training adapts by itself
+# (sumo/difficulty.py, train.py --dials): it rises while the rung's own training
+# episodes succeed at the gate's rate, holds above half of it, falls below that
+# (never more than BACKSLIDE under its high-water mark). It drives the rung's
+# dials, each moved linearly through its range: `body` (body randomization, below:
+# BODY_DR start .. 1, on every body-randomized rung) and those in the rung's
+# `difficulty` key (`push`: Pushes.push_scale, the strongest shove). The gate is
+# always judged with every dial at its top, so it passes only there. Kept in
+# runs/<run>/difficulty.json. (docs/glossary.md)
+BACKSLIDE = 0.2
 #
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
 # made-up wrestler (roster.random_athlete), spread over a share of the league:
-# the body difficulty. A gated rung starts at `start`; each time its gate holds
-# on *every* one of roster.eval_bodies(difficulty) (median, giant, tiny,
-# tall-light, short-heavy; `episodes` each), it goes up by `step`, and the rung
-# passes only once the gate holds at 1. Rehearsal workers are randomized too.
+# the body difficulty, the `body` dial, from `start` to 1. The gate must hold on
+# *every* one of roster.eval_bodies(1) (median, giant, tiny, tall-light,
+# short-heavy; `episodes` each). Rehearsal workers are randomized too.
 # Bout rungs train at 1. Off for a rung with body_dr=False, when climbing as a
 # specific roster wrestler, and with --no-body-dr. Kept in
-# runs/<run>/body_dr.json.
-BODY_DR = dict(start=0.5, step=0.25, episodes=10)
-
-
-# Push difficulty (a rung's `push` key: start, step, end), like body difficulty:
-# the shoved stages train and are judged at this push strength (it sets the
-# stage's Pushes.push_scale), which starts at `start` and grows by `step` each time
-# the gate holds on every eval body, up to `end`. Kept in runs/<run>/push.json.
+# runs/<run>/difficulty.json (older runs: body_dr.json).
+BODY_DR = dict(start=0.5, episodes=10)
 
 
 def log(msg: str):
@@ -156,12 +155,7 @@ def best_of(stage):
     return p if os.path.exists(p) else None
 
 
-def success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
-    if stage in ("static_opponent", "sumo", "economy"):
-        return bool(info.get("win"))
-    if stage.startswith("box_"):
-        return term and not info.get("fell") and not info.get("out")
-    return trunc and not term          # survived to the time limit
+success = difficulty.episode_success
 
 
 WRESTLER: str | None = None     # body to climb with ('median' or a roster id); None = default body
@@ -186,20 +180,60 @@ def _difficulty(path: str, start: float) -> float:
     return s.get("difficulty", s.get("scale", s.get("level", start)))
 
 
-def push_difficulty(rung) -> float | None:
-    """The rung's current push strength (None = the stage's own, no curriculum)."""
-    if not rung.get("push"):
-        return None
-    return _difficulty(push_state_path(rung["stage"]), rung["push"]["start"])
+def dials(rung) -> dict:
+    """The rung's difficulty dials, {name: (bottom, top)} (empty: no difficulty)."""
+    if rung.get("generations") or rung.get("economy"):
+        return {}                  # bouts: bodies at 1 throughout, no adapting
+    out = dict(rung.get("difficulty", {}))
+    if body_dr_on(rung):
+        out["body"] = (BODY_DR["start"], 1.0)
+    return out
+
+
+def rung_difficulty(rung) -> float:
+    """The rung's difficulty now. A run from before adaptive difficulty starts
+    from its old push / body state files (the lowest of the dials' places)."""
+    st = difficulty.load(run_dir(rung["stage"]))
+    if st:
+        return st["difficulty"]
+    places = []
+    for name, path in (("push", push_state_path(rung["stage"])), ("body", dr_state_path(rung["stage"]))):
+        lo_hi = dials(rung).get(name)
+        if lo_hi and os.path.exists(path):
+            lo, hi = lo_hi
+            places.append(float(np.clip((_difficulty(path, lo) - lo) / (hi - lo), 0.0, 1.0)))
+    return min(places) if places else 0.0
+
+
+def dial_now(rung, name: str) -> float | None:
+    d = dials(rung)
+    return difficulty.dial_values(d, rung_difficulty(rung))[name] if name in d else None
 
 
 def body_difficulty(rung) -> float | None:
-    """The rung's current body difficulty, the share of the league randomized over (None = off)."""
+    """The body difficulty the rung trains at now (None = off)."""
     if not body_dr_on(rung):
         return None
     if rung.get("generations") or rung.get("economy"):
         return 1.0
-    return _difficulty(dr_state_path(rung["stage"]), BODY_DR["start"])
+    return dial_now(rung, "body")
+
+
+def judged_at(rung) -> dict:
+    """evaluate()'s difficulty arguments: every dial at its top."""
+    d = dials(rung)
+    return dict(body_difficulty=1.0 if "body" in d else body_difficulty(rung),
+                push_difficulty=d["push"][1] if "push" in d else None)
+
+
+def judged_model(rung) -> str | None:
+    """The policy the gate judges. With a difficulty, the newest: best.zip (by training
+    return) would favour the easy stretches."""
+    st = rung["stage"]
+    latest = os.path.join(run_dir(st), "latest.zip")
+    if dials(rung) and os.path.exists(latest):
+        return latest
+    return best_of(st) or (latest if os.path.exists(latest) else None)
 
 
 def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
@@ -277,23 +311,14 @@ def passes(rung, res) -> bool:
 
 
 def judged_done(rung, res) -> bool:
-    """Has the rung passed? A pass with a difficulty below its top raises that
-    difficulty instead (logged, saved) and the rung trains on."""
+    """Has the rung passed? (Judged with every dial at its top: judged_at.) A passed
+    rung with a difficulty keeps the judged policy as its best.zip."""
     if not passes(rung, res):
         return False
-    push = res.get("push_difficulty")
-    if push is not None and push < rung["push"]["end"] - 1e-9:
-        new = min(rung["push"]["end"], round(push + rung["push"]["step"], 3))
-        save_state(push_state_path(rung["stage"]), {"difficulty": new})
-        log(f"{rung['stage']}: gate held at push difficulty {push} -> raised to {new}")
-        return False
-    body = res.get("body_difficulty")
-    if body is None or body >= 1.0:
-        return True
-    new = min(1.0, round(body + BODY_DR["step"], 3))
-    save_state(dr_state_path(rung["stage"]), {"difficulty": new})
-    log(f"{rung['stage']}: gate held on every body at body difficulty {body} -> raised to {new}")
-    return False
+    latest = os.path.join(run_dir(rung["stage"]), "latest.zip")
+    if dials(rung) and os.path.exists(latest):
+        copy_pair(latest, os.path.join(run_dir(rung["stage"]), "best.zip"))
+    return True
 
 
 def gate_ok(rung, res) -> bool:
@@ -330,16 +355,18 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
     if rung.get("generations") or rung.get("economy"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
-    push = push_difficulty(rung)
-    if push is not None:
-        cmd += ["--push-difficulty", str(push)]
-        os.makedirs(run_dir(st), exist_ok=True)
-        save_state(push_state_path(st), {"difficulty": push})
-    body = body_difficulty(rung)
-    if body:
-        cmd += ["--body-difficulty", str(body)]
-        os.makedirs(run_dir(st), exist_ok=True)
-        save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
+    d = dials(rung)
+    if d:
+        gate = rung.get("gate") or 0.5
+        cmd += ["--dials", difficulty.format_dials(d), "--difficulty", str(rung_difficulty(rung)),
+                "--difficulty-up", str(gate), "--difficulty-down", str(gate / 2), "--backslide", str(BACKSLIDE),
+                "--no-best"]       # best.zip: the judged policy, written when the rung passes
+    else:
+        body = body_difficulty(rung)
+        if body:
+            cmd += ["--body-difficulty", str(body)]
+            os.makedirs(run_dir(st), exist_ok=True)
+            save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
@@ -523,8 +550,8 @@ def _climb(rung, prev_best: str | None):
         return climb_economy(rung, prev_best)
     used = 0.0
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-    if best_of(st):      # already has a policy (earlier run): maybe it's good enough
-        res = evaluate(st, best_of(st), opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
+    if judged_model(rung):      # already has a policy (earlier run): maybe it's good enough
+        res = evaluate(st, judged_model(rung), opponent=opp, **judged_at(rung))
         log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
         if judged_done(rung, res):
             with open(passed, "w") as f:
@@ -540,7 +567,9 @@ def _climb(rung, prev_best: str | None):
         train_chunk(rung, rung["chunk"], init, fresh)
         used += rung["chunk"]
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(st, best_of(st) or latest, opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
+        res = evaluate(st, judged_model(rung) or latest, opponent=opp, **judged_at(rung))
+        if dials(rung):
+            res["difficulty"] = rung_difficulty(rung)    # where training has got to
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
         if judged_done(rung, res):
             with open(passed, "w") as f:
@@ -589,7 +618,7 @@ def main():
             print(f"{best_of(args.eval)} vs {opp}:\n{json.dumps(match(best_of(args.eval), [opp], 200), indent=1)}")
             return
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-        res = evaluate(args.eval, best_of(args.eval), opponent=opp, body_difficulty=body_difficulty(rung), push_difficulty=push_difficulty(rung))
+        res = evaluate(args.eval, judged_model(rung), opponent=opp, **judged_at(rung))
         print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 
@@ -601,8 +630,9 @@ def main():
             p = os.path.join(run_dir(n), "PASSED")
             if os.path.exists(p):
                 os.remove(p)
-            if os.path.exists(dr_state_path(n)):      # body randomization starts narrow again
-                os.remove(dr_state_path(n))
+            for sp in (dr_state_path(n), push_state_path(n), os.path.join(run_dir(n), difficulty.STATE_FILE)):
+                if os.path.exists(sp):                 # difficulty starts at 0 again
+                    os.remove(sp)
             # bout rungs keep their champions / weight, but get a fresh step budget and patience
             for s in ("generations.json", "economy.json"):
                 sp = os.path.join(run_dir(n), s)

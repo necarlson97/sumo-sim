@@ -317,6 +317,17 @@ static func gyoji_robe(skins: Array) -> Color:
 	return complement(gyoji_skin(skins))
 
 
+## `c` with its hue moved, in turn, at least MIN_HUE_GAP away from each of
+## `others` that is closer (away from the side it is on; a match goes up the
+## wheel): how two wrestlers of the same colour, or the two gyoji, are told apart.
+static func hue_apart(c: Color, others: Array) -> Color:
+	for o in others:
+		var gap := fposmod(c.h - (o as Color).h + 0.5, 1.0) - 0.5
+		if absf(gap) < MIN_HUE_GAP:
+			c = Color.from_hsv(fposmod((o as Color).h + (MIN_HUE_GAP if gap >= 0.0 else -MIN_HUE_GAP), 1.0), c.s, c.v)
+	return c
+
+
 ## Recolour a parsed replay in place: every wrestler's skin geoms get their
 ## Memphis tone and the mawashi its complement. Fills data["looks"]:
 ## prefix -> {"skin": Color, "belt": Color}, which cards and icons use.
@@ -339,11 +350,7 @@ static func recolor(data: Dictionary) -> void:
 		if sized.has(prefix):
 			skin = sized[prefix]
 		# keep opponents apart so it's always clear whose hand / icon is whose
-		for other in order:
-			var o: Color = looks[other]["skin"]
-			var gap := fposmod(skin.h - o.h + 0.5, 1.0) - 0.5
-			if absf(gap) < MIN_HUE_GAP:
-				skin = Color.from_hsv(fposmod(o.h + (MIN_HUE_GAP if gap >= 0.0 else -MIN_HUE_GAP), 1.0), skin.s, skin.v)
+		skin = hue_apart(skin, order.map(func(o): return looks[o]["skin"]))
 		looks[prefix] = {"skin": skin, "belt": complement(skin)}
 		order.append(prefix)
 	for g in data["geoms"]:

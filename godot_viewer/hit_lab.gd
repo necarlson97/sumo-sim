@@ -1,6 +1,7 @@
 extends Node3D
 ## The hit lab: one wrestler face on, taking a scripted run of blows, to look at
-## what a hit sets off (hit_fx.gd): the wince, the head's flinch, nosebleeds.
+## what a hit sets off (hit_fx.gd): the wince, the head's flinch, nosebleeds,
+## bruises. Their stat-card portrait (top right) draws the same wounds.
 ##
 ##   godot --path godot_viewer res://hit_lab.tscn -- [--wrestler=ID] [--cam=front|face|three_quarter]
 ##
@@ -10,13 +11,23 @@ extends Node3D
 ## (degrees; roll + toward the wrestler's right, pitch + leaning back), easing
 ## in over a second from S (default 0), to see blood follow gravity.
 ##
-## Controls: click the head to hit it there (shift: hard) | right-drag orbit |
+## Wounds: `-- --wounds=/abs/in.json` starts from saved bruises and blood (an
+## after-bout look: no scripted blows); `-- --save-wounds=/abs/out.json` saves
+## them when a still is taken, or on S. `--bruise-tone=K` draws bruises K of
+## the way from the skin to their colour (default 1), for trying shades.
+##
+## Controls: click the body to hit it there (shift: hard) | right-drag orbit |
 ## wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level | R restart |
-## space pause | 1 2 3 camera
+## space pause | 1 2 3 camera | P portrait | S save wounds
 
 const Style = preload("res://style.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const HitFx = preload("res://hit_fx.gd")
+const Wounds = preload("res://wounds.gd")
+const Bruises = preload("res://bruises.gd")
+const Portrait = preload("res://portrait.gd")
+const Poses = preload("res://poses.gd")
+const Roster = preload("res://roster_data.gd")
 
 const DT := 1.0 / 120.0
 const TILT_RATE := 60.0       # °/s while an arrow key is held
@@ -30,6 +41,17 @@ const SCRIPT := [
 	[4.2, 0.00, -0.15, 1.0],    # a full thrust: both nostrils, hard
 	[6.0, 0.55, 0.30, 0.6],     # the left brow: no more blood
 ]
+## Blows to the body: [t, geom kind, angle° round it from the front (+ toward
+## the wrestler's left), height -1..1, strength] (posed_wrestler.surface).
+const BODY_SCRIPT := [
+	[1.0, "chest", 30.0, 0.3, 0.3],        # small bruises ...
+	[2.3, "abdomen", -35.0, -0.1, 0.9],    # ... a big one
+	[3.0, "chest", 18.0, 0.0, 0.6],        # overlapping the first
+	[3.6, "upper_arm_r", -60.0, -0.2, 0.5],
+	[5.0, "chest", -40.0, 0.5, 1.0],       # fist-sized
+	[5.4, "forearm_l", 70.0, 0.3, 0.2],
+]
+const PORTRAIT_PX := Vector2i(220, 300)
 const CAMS := {
 	"front": [Vector3(0, -0.28, 0), 1.7, 0.0, 30.0],     # aim offset from the head, distance, yaw°, fov
 	"face": [Vector3(0, -0.04, 0), 0.75, 0.0, 30.0],
@@ -47,6 +69,11 @@ var cam_dist := 1.7
 var caption: Label
 var paused := false
 var next_hit := 0
+var next_body := 0
+var portrait
+var portrait_tex: TextureRect
+var save_path := ""
+var wounds_path := ""
 var shot := ""
 var shot_at := 9.0
 var _acc := 0.0
@@ -75,6 +102,12 @@ func _ready() -> void:
 			script_tilt = Vector2(float(v[0]), float(v[1]) if v.size() > 1 else 0.0)
 		elif arg.begins_with("--tilt-at="):
 			tilt_at = float(arg.substr(10))
+		elif arg.begins_with("--wounds="):
+			wounds_path = arg.substr(9)
+		elif arg.begins_with("--save-wounds="):
+			save_path = arg.substr(14)
+		elif arg.begins_with("--bruise-tone="):
+			Bruises.strength = float(arg.substr(14))
 	_build_environment()
 	_build_wrestler(want)
 	_build_ui()
@@ -108,9 +141,30 @@ func _build_wrestler(id: String) -> void:
 	w.place({})
 	_base = w.transform
 	_pivot = _head_center()
+	var wounds := Wounds.new()
+	if wounds_path != "":
+		if wounds.load_file(wounds_path) == OK:
+			next_hit = SCRIPT.size()          # after the bout: no more blows
+			next_body = BODY_SCRIPT.size()
+		else:
+			push_warning("couldn't read wounds from %s" % wounds_path)
 	fx = HitFx.new()
 	add_child(fx)
-	fx.setup(w)
+	fx.setup(w, wounds)
+	_build_portrait(id, bodies[id], geoms, wounds)
+
+
+## The wrestler's stat-card portrait, drawing the same wounds as the body.
+func _build_portrait(id: String, entry: Dictionary, geoms: Array, wounds) -> void:
+	var data := {"bodies": entry["bodies"], "frames": [{"q": entry["q"], "p": entry["p"]}], "geoms": geoms}
+	var f: Dictionary = entry["face"]
+	portrait = Portrait.new()
+	portrait.grow = false
+	portrait.res_scale = 2.0
+	portrait.wounds = wounds
+	add_child(portrait)
+	portrait.setup(data, "a_", {"name": f["name"], "eyes": f["eyes"], "mouth": f["mouth"]},
+		Poses.for_wrestler(Roster.load_entry("wrestlers", id), id + "a_"), true, PORTRAIT_PX)
 
 
 func _step() -> void:
@@ -118,6 +172,10 @@ func _step() -> void:
 		var h: Array = SCRIPT[next_hit]
 		_hit_face(h[1], h[2], h[3])
 		next_hit += 1
+	while next_body < BODY_SCRIPT.size() and BODY_SCRIPT[next_body][0] <= fx.t + 1e-6:
+		var b: Array = BODY_SCRIPT[next_body]
+		_hit_body(b[1], b[2], b[3], b[4])
+		next_body += 1
 	_apply_tilt()
 	fx.step(DT)
 
@@ -138,6 +196,43 @@ func _hit_face(side: float, up: float, strength: float) -> void:
 	var local := Vector3(sqrt(maxf(1.0 - side * side - up * up, 0.0)), up, -side)
 	var p: Vector3 = c + head.global_basis * local * r
 	fx.hit({"part": "head", "point": p, "dir": -(head.global_basis * Vector3.RIGHT).normalized(), "strength": strength})
+
+
+## A blow on geom `kind`'s surface (posed_wrestler.surface), driven in toward its middle.
+func _hit_body(kind: String, angle: float, height: float, strength: float) -> void:
+	var p: Vector3 = w.surface(kind, angle, height, 0.0)
+	var c: Vector3 = (w.geoms[kind][0] as MeshInstance3D).global_position
+	fx.hit({"part": kind, "point": p, "dir": (c - p).normalized(), "strength": strength})
+
+
+## The geom (sphere or capsule) a ray from `o` along unit `d` first meets, and
+## where: [kind, point], or [] for none. Sphere-traced over the geoms' shapes.
+func _pick(o: Vector3, d: Vector3) -> Array:
+	var shapes := {}
+	for kind in w.geoms:
+		var g: Dictionary = w.geoms[kind][1]
+		if g["type"] == "box":
+			continue
+		var xf: Transform3D = (w.geoms[kind][0] as MeshInstance3D).global_transform
+		var r := float(g["size"][0])
+		var half := float(g["size"][1]) / 2.0 - r if g["type"] == "capsule" else 0.0
+		var axis := xf.basis.y.normalized() * half
+		shapes[kind] = [xf.origin - axis, xf.origin + axis, r]
+	var s := 0.0
+	while s < 10.0:
+		var p := o + d * s
+		var best := INF
+		var hit := ""
+		for kind in shapes:
+			var sh: Array = shapes[kind]
+			var dist := p.distance_to(Geometry3D.get_closest_point_to_segment(p, sh[0], sh[1])) - float(sh[2])
+			if dist < best:
+				best = dist
+				hit = kind
+		if best < 1e-4:
+			return [hit, p]
+		s += best
+	return []
 
 
 func _head_center() -> Vector3:
@@ -167,12 +262,23 @@ func _process(delta: float) -> void:
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
 			get_viewport().get_texture().get_image().save_png(shot)
+			_save_wounds()
 			get_tree().quit()
+
+
+func _save_wounds() -> void:
+	if save_path == "":
+		return
+	if fx.wounds.save(save_path) == OK:
+		print("wounds saved to ", save_path)
+	else:
+		push_warning("couldn't save wounds to %s" % save_path)
 
 
 func _restart() -> void:
 	fx.reset()
 	next_hit = 0
+	next_body = 0
 	_acc = 0.0
 
 
@@ -223,9 +329,20 @@ func _build_ui() -> void:
 	caption = Style.label("", 16, Style.INK)
 	caption.position = Vector2(18, 14)
 	ui.add_child(caption)
-	var help := Style.label("click the head to hit (shift: hard)  ·  right-drag orbit  ·  wheel zoom  ·  arrows tilt (0 level)  ·  R restart  ·  space pause  ·  1 2 3 camera", 13, Style.INK_SOFT, 600)
+	var help := Style.label("click the body to hit (shift: hard)  ·  right-drag orbit  ·  wheel zoom  ·  arrows tilt (0 level)  ·  R restart  ·  space pause  ·  1 2 3 camera  ·  P portrait  ·  S save wounds", 13, Style.INK_SOFT, 600)
 	help.position = Vector2(18, 40)
 	ui.add_child(help)
+	portrait_tex = TextureRect.new()
+	portrait_tex.texture = portrait.get_texture()
+	portrait_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait_tex.anchor_left = 1.0
+	portrait_tex.anchor_right = 1.0
+	portrait_tex.offset_left = -PORTRAIT_PX.x - 18.0
+	portrait_tex.offset_right = -18.0
+	portrait_tex.offset_top = 18.0
+	portrait_tex.offset_bottom = 18.0 + PORTRAIT_PX.y
+	portrait_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(portrait_tex)
 	add_child(ui)
 	if shot != "":
 		help.visible = false
@@ -240,15 +357,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam_dist = clampf(cam_dist * (0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1), 0.3, 6.0)
 		_update_camera()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var o := cam.project_ray_origin(event.position)
 		var d := cam.project_ray_normal(event.position)
-		var c := _head_center()
-		var r := _head_radius()
-		var b := d.dot(o - c)
-		var disc := b * b - ((o - c).length_squared() - r * r)
-		if disc >= 0.0:
-			var p := o + d * (-b - sqrt(disc))
-			fx.hit({"part": "head", "point": p, "dir": d, "strength": 1.0 if event.shift_pressed else 0.6})
+		var at := _pick(cam.project_ray_origin(event.position), d)
+		if not at.is_empty():
+			fx.hit({"part": at[0], "point": at[1], "dir": d, "strength": 1.0 if event.shift_pressed else 0.6})
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_R:
@@ -264,3 +376,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_tilt()
 			KEY_3:
 				_set_cam("three_quarter")
+			KEY_P:
+				portrait_tex.visible = not portrait_tex.visible
+			KEY_S:
+				_save_wounds()

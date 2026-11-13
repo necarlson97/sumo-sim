@@ -17,6 +17,9 @@ extends Node3D
 ##          otherwise     -> resting
 ## `mouth_spans` ([t0, t1, art], set after setup) override the mouth while they
 ## last; the gyoji (gyoji.gd) talks and shouts with them.
+## `mouth_override` / `eyes_override` (art names, "" for none) win over all of
+## that; the announcer (announcer.gd) lip-syncs with the first. Blinks still
+## close overridden eyes.
 
 const HIT_TIME := 0.5
 const STRIKE_TIME := 0.3
@@ -47,6 +50,8 @@ var hit_side: Array = []
 var strike_t := PackedFloat32Array()
 var blink_t := PackedFloat32Array()
 var mouth_spans: Array = []
+var mouth_override := ""
+var eyes_override := ""
 
 var _eye_r: MeshInstance3D   # image as drawn
 var _eye_l: MeshInstance3D   # mirrored
@@ -92,8 +97,8 @@ func update(t: float) -> void:
 	var bi := _last(blink_t, t)
 	var blinking := bi >= 0 and t - blink_t[bi] < BLINK_TIME
 
-	var eye_l := eyes_rest
-	var eye_r := eyes_rest
+	var eye_l := eyes_override if eyes_override != "" else eyes_rest
+	var eye_r := eye_l
 	if st < CLOSED_BELOW or blinking:
 		eye_l = "closed"
 		eye_r = "closed"
@@ -114,6 +119,8 @@ func update(t: float) -> void:
 		if t >= span[0] and t < span[1]:
 			mouth = span[2]
 
+	if mouth_override != "":
+		mouth = mouth_override
 	_show(_eye_l, "eyes", eye_l)
 	_show(_eye_r, "eyes", eye_r)
 	_show(_mouth, "mouths", mouth)
