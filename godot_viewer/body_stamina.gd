@@ -241,8 +241,16 @@ func _hip_tick(x: float, c: Color) -> void:
 	var hip: Vector2 = d[2]
 	var knee: Vector2 = d[3]
 	var at := knee.lerp(hip, (x + 1.0) / 2.0)
-	var across := (hip - knee).normalized().orthogonal() * (float(d[4]) - 1.0)
-	draw_line(at - across, at + across, c, HIP_TICK, true)
+	var along := Vector2(0, HIP_TICK / 2.0)
+	var across := Vector2(float(d[4]) + 2.0, 0)
+	# a level band wider than the thigh (level, so its edges stay crisp), cut
+	# to the thigh's outline: edge to edge, no rim
+	var band := PackedVector2Array([at - across - along, at + across - along,
+		at + across + along, at - across + along])
+	# cut to the thigh grown by its feathered rim, so the band meets the outline
+	var edge := _capsule(hip, knee, float(d[4]) + 0.75)
+	for poly in Geometry2D.intersect_polygons(band, edge):
+		draw_colored_polygon(poly, c)
 
 
 ## One gauge: `track` behind, `fill` up from the bottom to `v` of the shape's
