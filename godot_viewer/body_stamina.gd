@@ -16,7 +16,10 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn.
+## wrestler, and the curved arrows the turn. A white tick moves along the left
+## thigh with the hip height asked for (A_HEIGHT): at the knee end at -1 (deepest
+## crouch), the hip end at +1; a line in the low-effort shade marks 0 (neutral
+## standing), halfway.
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
@@ -40,6 +43,12 @@ const A_GAIT := 32              # walk command: forward, left, turn
 ## foot_l, foot_r, head): its whole chain, since effort stiffens all of it
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
+const A_HEIGHT := 35            # hip height: 1 + HEIGHT_RANGE x this (x neutral standing)
+const HEIGHT_RANGE := 0.4       # sumo/wrestler.py, as are the clamps below
+const HEIGHT_MIN := 0.6
+const HEIGHT_MAX := 1.05
+const HIP_PART := "thigh_l"     # the part the hip-height tick runs along
+const HIP_TICK := 2.0           # its width (and the neutral line's), px
 const PAD_GAP := 4.0            # between the feet and the walk pad
 const STEPS := 10               # arc points per capsule end
 
@@ -78,6 +87,7 @@ var hands := {}                           # "l" / "r" -> its hand icon
 var hand_tex: Array = []                  # hand-0 .. hand-4
 var grips: Array = []                     # held grips per frame, [] if not recorded
 var grip_stride := 4
+var hip_action := NAN                     # A_HEIGHT now, NAN if the actions have none
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -176,6 +186,8 @@ func update(t: float) -> void:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
 			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]))
+		if a.size() > A_HEIGHT:
+			hip_action = clampf(float(a[A_HEIGHT]), -1.0, 1.0)
 		for h in hands.size():
 			var side: String = ["l", "r"][h]
 			if hands.has(side):
@@ -217,6 +229,20 @@ func _draw() -> void:
 	for p in PARTS:
 		var v: float = body if p == "torso" else parts[p]
 		_gauge(_shapes[p], v, track, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
+	if not is_nan(hip_action):
+		_hip_tick(0.0, low_effort)
+		_hip_tick(hip_action, Color.WHITE)
+
+
+## A line across HIP_PART where hip-height action `x` puts it: -1 at its knee
+## end, +1 at its hip end.
+func _hip_tick(x: float, c: Color) -> void:
+	var d: Array = PARTS[HIP_PART]
+	var hip: Vector2 = d[2]
+	var knee: Vector2 = d[3]
+	var at := knee.lerp(hip, (x + 1.0) / 2.0)
+	var across := (hip - knee).normalized().orthogonal() * (float(d[4]) - 1.0)
+	draw_line(at - across, at + across, c, HIP_TICK, true)
 
 
 ## One gauge: `track` behind, `fill` up from the bottom to `v` of the shape's
@@ -268,6 +294,10 @@ func _get_tooltip(at: Vector2) -> String:
 			hit = p
 	if hit == "torso":
 		return "Body stamina  %d%%\nSpine  %d%%" % [roundi(100.0 * body), roundi(100.0 * parts[hit])]
+	if hit == HIP_PART and not is_nan(hip_action):
+		var h := clampf(1.0 + HEIGHT_RANGE * hip_action, HEIGHT_MIN, HEIGHT_MAX)
+		return "%s  %d%%\nHip height asked  %d%% of standing (action %+.2f)" % [
+			PARTS[hit][0], roundi(100.0 * parts[hit]), roundi(100.0 * h), hip_action]
 	if hit != "":
 		return "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
 	return ""

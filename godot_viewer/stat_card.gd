@@ -6,6 +6,9 @@ extends Control
 ## special traits. Hovering a tag explains what it does. To the right of the
 ## portrait, a flat body figure shows body and per-joint stamina as the replay
 ## plays (body_stamina.gd).
+##
+## With `body_only`, the card is just that figure (and its walk pad) on a tall
+## coloured panel, scaled to fill whatever height `fit_height` gives it.
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
@@ -25,6 +28,10 @@ const PORTRAIT_TOP := -16.0
 const PORTRAIT_RES := 1.5        # portrait render pixels per display pixel, so it stays sharp when the window is scaled up
 const POKE := 42.0              # how far the portrait pokes past the card's inner edge
 const PAD := 14.0
+const BODY_PAD := 18.0          # body-only: round the figure
+const BODY_MAX_SCALE := 3.0     # body-only: most the figure is scaled up
+
+var body_only := false
 
 var back: Panel
 var info: PanelContainer
@@ -49,6 +56,12 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 	back.size = Vector2(W, INFO_TOP - BACK_TOP + 200)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(back)
+	if body_only:
+		back.position = Vector2.ZERO
+		back.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Color.WHITE, 32)))
+		_add_stamina(data, prefix, entry, looks, stable, hue)
+		fit_height(INFO_TOP + 200)
+		return
 	var decor := Decor.new()
 	decor.tags = _tag_ids(w)
 	decor.hue = hue
@@ -85,6 +98,12 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 	info.resized.connect(_fit)
 
 	# over the portrait and the top of the info panel, tucked in by the portrait
+	_add_stamina(data, prefix, entry, looks, stable, hue)
+	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
+	_fit()
+
+
+func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Dictionary, stable: Dictionary, hue: Color) -> void:
 	stamina = BodyStamina.new()
 	add_child(stamina)
 	# the training log's actions are the learner's: wrestler A, the first prefix
@@ -96,8 +115,20 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 			grips = ev.get("grips", [])
 	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)), acts,
 		Decor.disc(hue), grips, data.get("grip_fields", []).size())
-	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
-	_fit()
+
+
+## Body-only: make the card `h` tall, the figure (and its walk pad) scaled to
+## fill it and centred; the card's width follows.
+func fit_height(h: float) -> void:
+	var fig := BodyStamina.SIZE
+	if stamina.pad:
+		fig.y = stamina.pad.position.y + stamina.pad.size.y
+	var s := clampf((h - 2 * BODY_PAD) / fig.y, 0.5, BODY_MAX_SCALE)
+	var w := fig.x * s + 2 * BODY_PAD
+	stamina.scale = Vector2(s, s)
+	stamina.position = Vector2(BODY_PAD, (h - fig.y * s) / 2.0)
+	back.size = Vector2(w, h)
+	size = Vector2(w, h)
 
 
 ## Replay time `t` (s): moves the stamina figure along, and the portrait's bruises.
@@ -135,6 +166,8 @@ func _tag_ids(w: Dictionary) -> Array:
 
 
 func _fit() -> void:
+	if body_only:
+		return
 	var bottom := INFO_TOP + info.size.y + PAD
 	back.size.y = bottom - BACK_TOP
 	size = Vector2(W, bottom)

@@ -84,10 +84,11 @@ A *ladder climb* (one `ladder.py` invocation, which may take days) trains every 
 ```
 
 * **Output:** runs go to `runs/median_<stage>/`. Passing writes a `PASSED` file with the eval numbers. The progress summary is in `runs/ladder.log`.
-* **Gates:** 20 deterministic evaluation episodes per rung. Success means surviving to the time limit for the balance and locomotion stages, toppling or pushing out the box for the box stages, and winning for the opponent stage. Locomotion also requires velocity tracking ≥ 0.5, and the goto stages require a mean goal distance ≤ 0.3 m. `shikiri_rise` is judged only from a full shikiri start.
+* **Gates:** 20 deterministic evaluation episodes per rung. Success means surviving to the time limit for the balance and locomotion stages, toppling or pushing out the mannequin the commanded way for the mannequin stages, and winning for the opponent stage. Locomotion also requires velocity tracking ≥ 0.5, and the goto stages require a mean goal distance ≤ 0.3 m. `shikiri_rise` is judged only from a full shikiri start.
 * **Rehearsal:** 25% of workers keep replaying earlier stages (`--rehearse` in `train.py`), so new skills don't overwrite old ones. Every stage shares the same observation and action layout, so all workers can share one policy.
 * **Body randomization** (`BODY_DR` in `ladder.py`, `train.py --body-difficulty`): each episode the learner is a made-up wrestler. It gets a size and two special tags, like a real one (`roster.random_athlete`), and is spread over a share of the league called the *body difficulty*. The policy sees its own height and weight z, its tags' modifiers, and the opponent's size (the last 17 observation inputs, all zero for the median wrestler). Small hidden errors in friction, strength and muscle speed come on top, and the policy is never shown them. The share is the rung's *body dial*, driven by its adaptive **difficulty** (below): 0.5 at difficulty 0, 1 at difficulty 1. The gate is judged at 1, and must hold on *every* eval body (median, giant, tiny, tall-light, short-heavy; 10 episodes each, in place of the usual 20). Bout rungs train at difficulty 1. Randomization is off when climbing as a specific roster wrestler, for a rung marked `body_dr=False`, and with `--no-body-dr`. This follows OpenAI's Automatic Domain Randomization. Because the body is shown in the observation, the policy can learn a style per body (as in Yu et al.'s "universal policies") instead of one cautious average.
 * **Adaptive difficulty** (`sumo/difficulty.py`, `DIFFICULTY` in `ladder.py`, `train.py --dials`): each rung has one difficulty, 0 to 1, that drives its *dials* (the body dial above; a rung's `difficulty` key adds others, e.g. `push=(0.4, 0.6)`, the strongest shove). Training adapts it from the rung's own episodes, 60 at a time. If their success share is at least the gate, it goes up 0.02. Below half the gate, it goes down 0.02, but never more than 0.2 under its high-water mark. In between, it holds. The gate is always judged with the difficulty at 1. State lives in `runs/<run>/difficulty.json` (its history is drawn in the training panel), and `--from` resets it. Gated rungs with a difficulty judge and keep `latest.zip`, not the best-return `best.zip`, since return falls as the difficulty rises. Bout rungs train with bodies at 1 and don't adapt.
+* **Hand-holds** (`Stage.hand_hold`, `HAND_HOLD` in `ladder.py`): a difficulty dial, 1 at difficulty 0 and gone by 0.5, for help that fades: crouch_walk's posture blend and training wheels, a velocity hint toward the goal (goto rungs) or the mannequin (mannequin rungs, which also start nearer it; their `resist` dial separately sets how hard it is to topple and to slide), and static_opponent's start near the edge. See docs/glossary.md.
 * **Balance sensing** (`FOOT_OBS` in `sumo/env.py`, `SumoEnv.foot_pressure`): ten inputs for push recovery, all available in a bout. They are each foot's ground force as a share of body weight, each foot's centre of pressure relative to the foot, the capture point (CoM + velocity / ω, ω = √(g / CoM height): where a footstep would stop the body; Pratt et al. 2006), and the capture point minus the overall centre of pressure.
 * **Privileged critic** (`PRIV_OBS`, `train.py mask_privileged`): the last observation inputs are for the critic only (asymmetric actor-critic; Pinto et al. 2018). They hold the push being applied (force, point, time left; `Stage.privileged_obs`) and the hidden body-randomization errors. The actor's first layer keeps zero weights on them, zeroed and with their gradient masked, so the trained policy never depends on them, and a bout needs nothing it can't sense. The critic can then tell "that went badly because of a push" from "that went badly because of my action". In bout rungs the same block could carry the opponent's hidden state (centralized training, decentralized execution).
 * **Mirror symmetry** (`MIRROR` in `ladder.py`: 1.0 on every rung, 0.3 on the bout rungs, a rung's `mirror` key overrides; `train.py --mirror W`; `sumo/symmetric_ppo.py`): an extra loss that asks the policy to answer the left-right mirror image of a state with the mirror image of its action, and the critic to value both the same (Yu, Turk & Liu 2018). It discourages limping and other one-sided habits without per-gait reward terms. The maps live in `sumo/mirror.py`. They swap left and right, flip the sideways components, and shift the gait clock by half a stride. The weight ramps in over `mirror_ramp` steps, counted from the run's first chunk that used it (`mirror_start.txt`). `scripts/check_mirror.py` tests the maps against the simulation: a mirrored copy of an episode steps bit-for-bit as the mirror image of the original, rewards included. With `--model`, it also measures how one-sided a policy is (`--asym-only --stage walk_forward --model runs/median_walk_forward/best.zip`). **Handedness** (`Athlete.handedness`, a wrestler file's `"handedness"`; +1 right, −1 left, 0 neither) is the last pair of observation inputs, own and opponent's. The mirror flips it, so a lefty is exactly a mirrored righty, and a symmetric policy can still favour a side, keyed on it.
@@ -209,7 +210,8 @@ Wrestler bodies use soft, flesh-like contact (50 ms time constant; soles stay fi
 **Observation (277 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage.
 * **Self:** pelvis height, tilt and velocity; joint angles and velocities; each effector's position, velocity and *target − actual*; centre of mass position and velocity; foot contacts and support centre; chest and face directions; body/joint/grip stamina; grip state; previous action; ring centre and distance to the edge; and, last (added later), the walk command and the footstep generator's phase (sin, cos) and how engaged it is.
 * **Opponent:** waist position and velocity, facing, tilt, hand/foot/head positions, centre of mass, distance to the edge, whether they grip you, and their visible fatigue.
-* **Box:** position, velocity, orientation, spin, and distance to the edge.
+* **Box:** position, velocity, orientation, spin, and distance to the edge (the retired box stages; zero now).
+* **Touch (52, with `SUMO_TOUCH_OBS=1`; `env.TOUCH_OBS`):** the opponent's balance (foot loads, centres of pressure, capture point), their rates (pelvis spin, hand/foot/head velocities), what each of your hands holds (them? their mawashi? where, in their pelvis frame), where their hands hold you, and the force you feel from them on your trunk and on your limbs. Before the privileged inputs; older policies load into it with zero weights on it.
 * **Command (16):** velocity, goal position, facing, gaze point, box mode, and a fight flag. Plus the fraction of time remaining.
 
 Joint angles and velocities are included alongside the target-based quantities because they make learning much easier. They're one block in `env.observe` if you want to try without them.
@@ -377,11 +379,17 @@ stress runs fell (80 of 126 runs up). The set before this is in
 
 **Hip height** (`sumo/posture.py`; `walk_lab.py --height`, the panel's
 POSTURE slider). For a crouch-walking rung: how far does the cycle carry a
-wrestler whose hips are held lower (or higher) than the neutral stance? The lab
-plays the policy's part of holding the height: `posture(w, frac)` gives the
-foot, head and hand targets, pelvis pitch and gaze for hips at `frac` x
-standing height, and the walker sends them through the action like any policy
-would, ramping at 0.3 /s. Findings (median body unless said):
+wrestler whose hips are held lower (or higher) than the neutral stance? The hip
+height is the gait's fourth input, next to forward, left and turn: the action's
+`A_HEIGHT` (1 + 0.4 x it, x standing), which the slider sets exactly as a policy
+does. The gait ramps to it at 0.3 /s (`gait.HEIGHT_RATE`) and adds the crouch
+posture for that height (foot, head and hand targets, pelvis pitch, foot pitch,
+gaze; `posture.table_posture`) on top of the action, and its upright helper holds
+the posture's trunk lean. The postures come from `data/crouch_postures.json`
+`per_body` (`build_crouch_table.py --grid 5`): each of the 5x5 lab bodies' own
+solve, any other body taking the nearest one's. (An average of three bodies'
+solves, used before, was nobody's posture: the lab's crouched walk survived 4 of
+350 runs at 0.85 on it against 145 on each body's own.) Findings (median body unless said):
 * Just drawing the feet up fails past ~0.85: with the feet under the hips the
   shins lean forward, the ankle hits its 0.5 rad dorsiflexion stop, and the
   body sits back over its heels. A crouch needs the feet ahead of the hips and
@@ -430,17 +438,18 @@ would, ramping at 0.3 /s. Findings (median body unless said):
 | 6 | `strafe` | | Same, sideways (random direction). |
 | 7 | `walk_perturbed` | | Forward, backward or sideways (picked per episode) while being shoved, at 60% of `stand_perturbed`'s push strength. Its *push dial* runs 40% -> 60% with the rung's adaptive difficulty. |
 | 8 | `crouch_walk` | upright | The same mix (forward, backward, sideways, standing still, shoves in half the episodes) at a commanded hip height, 0.65 to 1.03 x standing (`HEIGHT_OBS`, two observation inputs). Pays for holding the height and for the head staying centred over the feet side to side; deeper is slower. Training widens the depth from 0.9 to 0.65 over the rung's first 15M steps. |
-| 9 | `goto_facing` | | Reach a goal point with the chest facing a given direction. |
-| 10 | `goto_gaze` | | Reach a goal point while looking at a 3-D point. |
-| 11 | `box_push_over` | 90 kg box in front | Topple it onto its back. |
-| 12 | `box_pull_over` | | Topple it onto its face. Needs grip. |
-| 13 | `box_mixed` | | Commanded per episode: push over, pull over, or push out of the ring. |
-| 14 | `static_opponent` | facing a frozen `stand_perturbed` policy | Make it lose (non-sole touch or ring-out). Small penalty for not facing them. |
-| 15 | `sumo` | both in shikiri | Self-play against a pool of past snapshots. |
+| 9 | `harder_perturbed` | upright | `crouch_walk` with stronger shoves (push dial 60% -> 80%) in 85% of the episodes, and a higher gate (0.75 kept up on every eval body, 20 episodes each). |
+| 10 | `goto_facing` | | Reach a goal point with the chest facing a given direction. |
+| 11 | `goto_gaze` | | Reach a goal point while looking at a 3-D point. |
+| 12 | `mannequin_push_over` | a mannequin in front: wrestler B holding a stiff standing pose, kept up by a capped righting force (`MannequinStage`) | Topple it onto its back. |
+| 13 | `mannequin_pull_over` | | Topple it onto its face. Needs grip. |
+| 14 | `mannequin_mixed` | | Commanded per episode: push over, pull over, or push out of the ring (in push-out episodes its soles are slippery and it is harder to topple). |
+| 15 | `static_opponent` | facing a frozen `stand_perturbed` policy | Make it lose (non-sole touch or ring-out). Small penalty for not facing them. |
+| 16 | `sumo` | both in shikiri | Self-play against a pool of past snapshots. |
 
-You listed "push the box onto its back" twice, so it's a single stage here.
+The mannequin rungs replaced a 90 kg box (`box_*`, still in `stages.py`): a box only ever lit its own observation inputs, which no bout uses, so nothing it taught reached the opponent inputs. A mannequin is a wrestler body, seen through the opponent block like a real opponent.
 
-Losing, in every stage: any non-sole body part touches the floor. From the box stages on, touching the floor outside the 4.55 m ring also loses.
+Losing, in every stage: any non-sole body part touches the floor. From the mannequin stages on, touching the floor outside the 4.55 m ring also loses.
 
 ## Wrestlers, tags and the league
 
@@ -515,6 +524,6 @@ The deterministic policy stands for the full 30 s in 6/6 evaluation episodes.
 ## Known limitations / next steps
 
 * Action 0 holds the neutral stance, but it's an unstable "statue": with no balance feedback it tips over after a few seconds. Balancing is the policy's job.
-* The box and opponent stages are implemented but have not been trained yet. Their reward weights are first guesses.
+* The mannequin and opponent stages are implemented but have not been trained yet. Their reward weights are first guesses.
 * Self-play uses a snapshot pool sampled with a bias toward recent snapshots. There's no Elo tracking yet.
 * The ankle dorsiflexion limit is 0.5 rad, which is realistic. Deep crouches therefore need a forward trunk lean, or the wrestler tips backward.

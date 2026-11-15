@@ -9,7 +9,14 @@ The policy never commands joints directly. Each control step it sets:
   * grip strength per hand,
   * torso twist, gaze direction (yaw/pitch), foot orientation, pelvis pitch,
   * a walk command (forward, left, turn) for the footstep generator in sumo/gait.py,
-    whose foot motion is added on top of the foot targets.
+    whose foot motion is added on top of the foot targets,
+  * a hip height (A_HEIGHT), the walk lab's height slider: the gait generator's
+    fourth input. It adds the shared crouch posture for that height on top of the
+    targets, pelvis, foot and gaze pitch, and leans the trunk to match. It is
+    relative to `height_base`, the height a stage asks for (crouch_walk's; 1 = the
+    neutral stance everywhere else): 0 = "as asked", so a policy that leaves it at
+    0 crouches to the asked-for height with the shared posture, and one that never
+    gets asked is untouched.
 
 Once per control step, damped-least-squares IK turns those targets into desired
 joint angles (relative to the current pelvis tilt). Every physics step a joint
@@ -29,10 +36,12 @@ from .athlete import TWITCH_FATIGUE_POW, TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
+from .mathutil import clamp, clip
 from .muscles import MuscleModel
 
-N_ACTIONS = 35
+N_ACTIONS = 36
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
+N_ACTIONS_PRE_HEIGHT = 35   # ... and before the hip height
 A_TARGETS = slice(0, 15)
 A_EFFORT = slice(15, 20)
 A_GRIP = slice(20, 22)
@@ -41,6 +50,23 @@ A_GAZE = slice(23, 25)
 A_FOOT = (slice(25, 28), slice(28, 31))
 A_PELVIS = 31
 A_GAIT = slice(32, 35)      # walk command: forward, left, turn (sumo/gait.py)
+A_HEIGHT = 35               # hip height: base + HEIGHT_RANGE x this (x neutral standing), 0 = as asked
+HEIGHT_RANGE = 0.4
+HEIGHT_MIN, HEIGHT_MAX = 0.6, 1.05     # the posture table's span (data/crouch_postures.json)
+# (Until 2026-11-15 the base was always 1: crouch_walk's policy then sat at +0.35, past
+# the 1.05 clamp, whatever height was asked, and never moved the gait's posture; it
+# crouched with the foot targets instead. Relative to the asked-for height, 0 crouches.)
+
+
+def height_of(x: float, base: float = 1.0) -> float:
+    """The hip height (x neutral standing) an A_HEIGHT action value asks for, on top of
+    `base` (the stage's asked-for height, Wrestler.height_base)."""
+    return float(min(HEIGHT_MAX, max(HEIGHT_MIN, float(base) + HEIGHT_RANGE * float(x))))
+
+
+def height_action(h: float, base: float = 1.0) -> float:
+    """The A_HEIGHT action value that asks for hip height `h` over `base` (inverse of height_of)."""
+    return float(min(1.0, max(-1.0, (float(h) - float(base)) / HEIGHT_RANGE)))
 
 _GAIT_PARAMS: GaitParams | None = None
 _GAIT_MTIME: float | None = None
@@ -118,7 +144,7 @@ def rotx(a: float) -> np.ndarray:
     return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
 
 
-_I1, _I2 = [1, 2, 0], [2, 0, 1]
+_I1, _I2 = np.array([1, 2, 0]), np.array([2, 0, 1])   # (arrays: a list index is converted on every call)
 
 
 def orientation_error(R_cur: np.ndarray, R_des: np.ndarray) -> np.ndarray:
@@ -255,7 +281,15 @@ class Wrestler:
         self._ik_dofs = np.array([np.pad(c, (0, 4 - len(c)), constant_values=nv) for c in chains])
         self._ik_loc = np.array([np.pad(c, (0, 4 - len(c)), constant_values=nj) for c in locs])
         self._ik_rot_bodies = [self.b["head"], self.b["foot_l"], self.b["foot_r"]]
-        self._jac_buf = [np.zeros((3, nv)) for _ in range(8)]
+        # Jacobians are written straight into one flat buffer (a (3, nv) view per
+        # task) whose extra last element stays 0, and each task's (3, 4) block is
+        # gathered with one precomputed index: the padded slots (dof nv) read that 0.
+        size = 8 * 3 * nv
+        self._jac_flat = np.zeros(size + 1)
+        self._jac_buf = [self._jac_flat[k * 3 * nv:(k + 1) * 3 * nv].reshape(3, nv) for k in range(8)]
+        task, row = np.arange(8)[:, None, None], np.arange(3)[None, :, None]
+        dof = self._ik_dofs[:, None, :]
+        self._ik_take = np.where(dof < nv, task * 3 * nv + row * nv + dof, size)    # (8, 3, 4)
         self._eye_lam = IK_DAMPING ** 2 * np.eye(3)
 
         # trait modifiers: a bigger stamina pool drains slower, toughness raises the
@@ -292,6 +326,10 @@ class Wrestler:
         self.foot_yaw_offset = np.zeros(2)      # rad, added to each foot's yaw target (turning)
         self.foot_pitch_offset = np.zeros(2)    # rad, added to each foot's pitch target (gait's ankle helper)
         self.gait_cmd = np.zeros(3)
+        self.height_cmd = 1.0                   # hip height asked for (A_HEIGHT), x neutral standing
+        self.height_base = 1.0                  # what A_HEIGHT = 0 means (a stage's asked-for height)
+        self.pelvis_pitch_offset = 0.0          # rad, from the gait (the hip height's posture)
+        self.gaze_pitch_offset = 0.0            # rad, likewise
         self.gait.reset()
         self.effort = np.full(5, 0.6)
         self.grip_cmd = np.zeros(2)
@@ -323,8 +361,10 @@ class Wrestler:
             y, p, r = self.foot_rot[i]
             y -= self.foot_yaw_offset[i]
             a[A_FOOT[i]] = np.array([s * y, p, s * r]) / FOOT_RANGE
-        a[A_PELVIS] = self.pelvis_pitch / PELVIS_PITCH_RANGE
+        a[A_PELVIS] = (self.pelvis_pitch - self.pelvis_pitch_offset) / PELVIS_PITCH_RANGE
+        a[A_GAZE.start + 1] -= self.gaze_pitch_offset / GAZE_RANGE[1]
         a[A_GAIT] = self.gait_cmd
+        a[A_HEIGHT] = height_action(self.height_cmd, self.height_base)
         return np.clip(a, -1.0, 1.0)
 
     def set_action(self, a: np.ndarray, dt: float | None = None, d: mujoco.MjData | None = None):
@@ -333,13 +373,14 @@ class Wrestler:
         too, the walk command first steps the gait generator, which sets
         target_offset / foot_yaw_offset / tau_ff for this step. A short action
         (from a policy saved before the walk command) is padded with zeros."""
-        a = np.clip(np.asarray(a, dtype=float), -1.0, 1.0)
+        a = clip(np.asarray(a, dtype=float), -1.0, 1.0)
         if a.shape[0] < N_ACTIONS:
             a = np.concatenate([a, np.zeros(N_ACTIONS - a.shape[0])])
         self.action = a
         self.gait_cmd = a[A_GAIT].copy()
-        if d is not None and dt is not None:
-            self.gait.step(self, d, dt, self.gait_cmd)
+        self.height_cmd = height_of(a[A_HEIGHT], self.height_base)
+        if d is not None and dt is not None:     # the gait's inputs: the walk command and the hip height
+            self.gait.step(self, d, dt, np.append(self.gait_cmd, self.height_cmd))
         t = a[A_TARGETS].reshape(5, 3)
         off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
         off[:, 1] *= self.mirror_y      # +y means "outward" for both sides
@@ -349,16 +390,18 @@ class Wrestler:
             r = a[A_FOOT[i]] * FOOT_RANGE
             foot_rot[i] = (s * r[0] + self.foot_yaw_offset[i], r[1] + self.foot_pitch_offset[i], s * r[2])   # yaw/roll mirrored: + = toes out
         twist, gaze, pitch = a[A_TWIST] * TWIST_RANGE, a[A_GAZE] * GAZE_RANGE, a[A_PELVIS] * PELVIS_PITCH_RANGE
+        gaze = gaze + np.array([0.0, self.gaze_pitch_offset])
+        pitch = pitch + self.pelvis_pitch_offset
         if dt is not None:
             step = new_t - self.targets_local
             n = np.linalg.norm(step, axis=1, keepdims=True)
             lim = (TARGET_SPEED * dt)[:, None]
             new_t = self.targets_local + step * np.minimum(1.0, lim / np.maximum(n, 1e-9))
             da = ANGLE_SPEED * dt
-            foot_rot = self.foot_rot + np.clip(foot_rot - self.foot_rot, -da, da)
-            twist = self.twist + np.clip(twist - self.twist, -da, da)
-            gaze = self.gaze + np.clip(gaze - self.gaze, -da, da)
-            pitch = self.pelvis_pitch + np.clip(pitch - self.pelvis_pitch, -da, da)
+            foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -da, da)
+            twist = self.twist + clamp(twist - self.twist, -da, da)
+            gaze = self.gaze + clip(gaze - self.gaze, -da, da)
+            pitch = self.pelvis_pitch + clamp(pitch - self.pelvis_pitch, -da, da)
         self.targets_local, self.foot_rot = new_t, foot_rot
         self.twist, self.gaze, self.pelvis_pitch = float(twist), gaze, float(pitch)
         self.effort = 0.5 * (a[A_EFFORT] + 1.0)
@@ -394,8 +437,6 @@ class Wrestler:
                          [rotz(fy) @ roty(-fp) @ rotx(fr) for fy, fp, fr in self.foot_rot])
         sites = [self.site[e] for e in EFFECTORS]
         bodies = self._ik_rot_bodies
-        rows = np.arange(8)[:, None, None]
-        cols = np.arange(3)[None, :, None]
         for _ in range(IK_ITERS):
             ik.qpos[self.qadr] = q[:-1]
             mujoco.mj_kinematics(m, ik)
@@ -404,36 +445,42 @@ class Wrestler:
                 mujoco.mj_jacSite(m, ik, self._jac_buf[k], None, sid)
             for k, bid in enumerate(bodies):
                 mujoco.mj_jacBody(m, ik, None, self._jac_buf[5 + k], bid)
-            Jfull = np.concatenate([np.stack(self._jac_buf), np.zeros((8, 3, 1))], axis=2)
-            J = Jfull[rows, cols, self._ik_dofs[:, None, :]]                 # (8, 3, 4)
+            J = self._jac_flat[self._ik_take]                                # (8, 3, 4)
             err = np.empty((8, 3))
             err[:5] = self.targets_local - ik.site_xpos[sites]
             err[5:] = orientation_error(ik.xmat[bodies].reshape(3, 3, 3), R_des)
             JT = np.swapaxes(J, 1, 2)
             x = np.linalg.solve(J @ JT + self._eye_lam, err[..., None])
-            q[self._ik_loc] += np.clip((JT @ x)[..., 0], -IK_MAX_STEP, IK_MAX_STEP)
+            # (np.minimum / np.maximum: what np.clip computes, without its dispatch cost)
+            q[self._ik_loc] += np.minimum(np.maximum((JT @ x)[..., 0], -IK_MAX_STEP), IK_MAX_STEP)
             q[-1] = 0.0
-            np.clip(q[:-1], self.q_lo, self.q_hi, out=q[:-1])
+            qj = q[:-1]
+            np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
         self.q_des = q[:-1].copy()
 
     def compute_torque(self, d: mujoco.MjData) -> np.ndarray:
         """Desired joint torques: joint PD + feed-forward, with stiffness and force
-        both scaled by effort (the muscle model then applies its own limits)."""
+        both scaled by effort (the muscle model then applies its own limits).
+        Gains and limits come from begin_step (they hold for the control step)."""
         q = d.qpos[self.qadr]
         qd = d.qvel[self.dadr]
-        effort = self.effort[self.joint_effort_src]
-        kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
-        tau = kp * (self.q_des - q) - KD_RATIO * kp * qd
+        tau = self._kp * (self.q_des - q) - self._kd * qd
         tau += d.qfrc_bias[self.dadr]            # gravity/coriolis internal model
         tau += self.tau_ff
-        drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
-        cap = self.muscles._cap
-        return np.minimum(np.maximum(tau, -cap[1] * drive), cap[0] * drive)
+        return np.minimum(np.maximum(tau, self._tau_lo), self._tau_hi)
 
     def begin_step(self, d: mujoco.MjData):
-        """Once per control step: IK for the new targets, refresh muscle limits."""
+        """Once per control step: IK for the new targets, refresh muscle limits,
+        and the PD gains and force limits compute_torque uses on every physics
+        step until the next one (effort and muscle capacity are per control step)."""
         self.plan(d)
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
+        effort = self.effort[self.joint_effort_src]
+        self._kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
+        self._kd = KD_RATIO * self._kp
+        drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
+        cap = self.muscles._cap
+        self._tau_lo, self._tau_hi = -cap[1] * drive, cap[0] * drive
 
     def actuate(self, d: mujoco.MjData, dt: float):
         """Every physics step: PD toward q_des, limited by the muscles."""
@@ -508,8 +555,8 @@ class Wrestler:
         sc, empty = self.muscles.cfg, self.cfg.grip.empty_squeeze
         for h, g in enumerate(self.grips):
             held = min(1.0, float(np.linalg.norm(g.force)) / g.max_force) if g.active and g.max_force > 0 else 0.0
-            e = max(held, empty * float(np.clip(self.grip_cmd[h], 0.0, 1.0)))
-            g.stamina = float(np.clip(g.stamina + dt * (sc.joint_recover * (1 - g.stamina) * (1 - e)
+            e = max(held, empty * float(clamp(self.grip_cmd[h], 0.0, 1.0)))
+            g.stamina = float(clamp(g.stamina + dt * (sc.joint_recover * (1 - g.stamina) * (1 - e)
                                                          - sc.joint_iso_drain * 1.5 * e * e), 0.0, 1.0))
 
     # ------------------------------------------------------------------ impacts
@@ -540,7 +587,7 @@ class Wrestler:
         about a nipple to about a fist (godot_viewer/wounds.gd)."""
         hc = self.hit_cfg
         full = {"head": hc.full_drain_head, "torso": hc.full_drain_torso, "limb": hc.full_drain_limb}[region]
-        return float(np.clip((peak - hc.bruise_force) / (full - hc.bruise_force), 0.0, 1.0))
+        return float(clamp((peak - hc.bruise_force) / (full - hc.bruise_force), 0.0, 1.0))
 
     def release_grips(self):
         for g in self.grips:

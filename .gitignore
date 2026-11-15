@@ -21,3 +21,5 @@ announce/out/
 voiceover/*/.cache/
 voiceover/**/*.avi
 voiceover/**/*.webm
+# Google service-account keys
+my-claude-*.json

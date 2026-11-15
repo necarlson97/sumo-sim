@@ -39,9 +39,9 @@ from sumo.athlete import Athlete, body_for  # noqa: E402
 from sumo.config import PopulationConfig  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
 from sumo.gait import PARAMS_PATH, Gait, GaitParams  # noqa: E402
-from sumo.posture import PostureSolver, apply_to_action  # noqa: E402
+from sumo.gait import HEIGHT_RATE  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
-from sumo.wrestler import A_EFFORT, A_GAIT, N_ACTIONS  # noqa: E402
+from sumo.wrestler import A_EFFORT, A_GAIT, A_HEIGHT, N_ACTIONS, height_action  # noqa: E402
 
 
 def _wire(x):
@@ -58,7 +58,6 @@ POP = PopulationConfig()
 SPACING = 2.2                 # m between grid cells
 SETTLE = 1.0                  # s standing before a command starts (eval)
 EFFORT = {"hands": 0.3, "feet": 0.7, "head": 0.6}
-HEIGHT_RATE = 0.3             # /s: how fast the hip height setting moves (x standing height)
 
 
 def tuned_effort() -> dict:
@@ -112,11 +111,11 @@ class Walker:
         self.effort = dict(EFFORT)
         self.falls = 0
         self.push = None           # (force xy world N, seconds left)
-        # hip height (x neutral standing height): the lab plays the policy's part of
-        # holding it, with sumo/posture.py's static postures; 1 = the neutral stance
+        # hip height (x neutral standing height): the slider, sent as the action's hip
+        # height (A_HEIGHT), the gait's fourth input, exactly as a policy sends it.
+        # The gait ramps to it (gait.HEIGHT_RATE) and adds the shared crouch posture
+        # (sumo/posture.py table_posture); 1 = the neutral stance
         self.height_cmd = 1.0
-        self.solver = None
-        self.posture = None
         self.reset(self.home)
 
     def reset(self, xy, yaw: float = 0.0):
@@ -124,8 +123,7 @@ class Walker:
         w.set_pose(env.data, xy=tuple(xy), yaw=yaw)
         mujoco.mj_forward(env.model, env.data)
         mujoco.mj_subtreeVel(env.model, env.data)
-        self.gait.reset()
-        self.height_now = 1.0      # every reset starts from the neutral stance and ramps
+        self.gait.reset()          # every reset starts from the neutral stance and ramps
         self.t = 0.0
         self.z0 = float(env.data.xpos[w.b["pelvis"]][2])
         self.yaw0 = yaw
@@ -138,16 +136,17 @@ class Walker:
         a = np.zeros(N_ACTIONS)
         e = self.effort
         a[A_EFFORT] = 2.0 * np.array([e["hands"], e["hands"], e["feet"], e["feet"], e["head"]]) - 1.0
-        if self.height_now != 1.0:
-            if self.solver is None:
-                self.solver = PostureSolver(self.w)
-            self.posture = self.solver.at(self.height_now)
-            apply_to_action(self.w, self.posture, a)
-            self.gait.lean_ref = self.posture.chest
-        else:
-            self.posture = None
-            self.gait.lean_ref = 0.0
+        a[A_HEIGHT] = height_action(self.height_cmd)
         return a
+
+    @property
+    def height_now(self) -> float:
+        """The hip height the gait has ramped to so far (x standing)."""
+        return self.gait.h_cmd
+
+    @property
+    def posture(self):
+        return self.gait.posture
 
     def fallen(self) -> bool:
         d, w = self.env.data, self.w
@@ -157,8 +156,6 @@ class Walker:
         """One control step with walk command `cmd` (forward, left[, turn]), sent the
         way a policy sends it: as the action's walk slots."""
         env, w, d = self.env, self.w, self.env.data
-        self.height_now += float(np.clip(self.height_cmd - self.height_now, -HEIGHT_RATE * env.dt,
-                                         HEIGHT_RATE * env.dt))
         a = self.action()
         if self.fallen_at is None:
             c = np.asarray(cmd, dtype=float).ravel()[:3]

@@ -16,6 +16,8 @@ import json
 import mujoco
 import numpy as np
 
+from .body import pelvis_height
+
 _GEOM_TYPES = {
     mujoco.mjtGeom.mjGEOM_SPHERE: "sphere",
     mujoco.mjtGeom.mjGEOM_CAPSULE: "capsule",
@@ -156,12 +158,38 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     assist = getattr(env, "assist_log", None)
     if assist and len(assist) == len(frames) and max(assist) > 0.0:
         data["assist"] = {"body": int(env.me.b["pelvis"]) - 1, "level": assist}
-    # a stage's lead-in driving the wrestler (Locomotion's walking start: the step
-    # generator walks them before the policy takes over): {body (the head),
-    # level (per frame, 1 under control, else 0)}; only if there was one
-    control = getattr(env, "control_log", None)
+    # the stage driving the wrestler: a lead-in (Locomotion's walking start: the
+    # step generator walks them before the policy takes over) or a hand-hold that
+    # takes over part of the policy's action (Stage.shape_action, e.g. crouch_walk's
+    # posture): {body (the head), level (per frame, 1 under a lead-in, else the
+    # share the hand-hold took over, 0..1)}; only if there was any
+    control = list(getattr(env, "control_log", None) or [])
+    steer = getattr(env, "steer_log", None) or []
+    if control and len(steer) == len(control):
+        control = [max(float(c), float(s)) for c, s in zip(control, steer)]
     if control and len(control) == len(frames) and max(control) > 0:
         data["control"] = {"body": int(env.me.b["head"]) - 1, "level": control}
+    # a stage asking for a hip height (crouch_walk), for the viewer's hoop
+    # (godot_viewer/height_hoop.gd): {body (the pelvis), y (per frame, the asked-for
+    # pelvis height in m, -1 = none), sigma (m, the reward's error scale), and if the
+    # stage cuts episodes off for it: gap (m off the asked-for height) and grace (s
+    # spent past it, in one go, that ends the episode)
+    hlog = getattr(env, "height_log", None)
+    if hlog and len(hlog) == len(frames) and any(h is not None for h in hlog):
+        w = env.me
+        ph = pelvis_height(w.k, w.mods)
+        sigma = getattr(env.stage, "height_sigma", 0.06) * ph
+        data["height_goal"] = {"body": int(w.b["pelvis"]) - 1, "y": [-1 if h is None else h for h in hlog],
+                               "sigma": round(float(sigma), 4)}
+        if getattr(env.stage, "off_gap", None) is not None:
+            data["height_goal"].update(gap=round(float(env.stage.off_gap * ph), 4),
+                                       grace=float(env.stage.off_grace))
+    # a stage pressing the hips straight down (crouch_walk's press_down), for the
+    # viewer's overhead push icon: {body (the head, where the icon sits), force (per
+    # frame, N)}; only if it pressed at all
+    plog = getattr(env, "press_log", None)
+    if plog and len(plog) == len(frames) and max(plog) > 0.0:
+        data["press"] = {"body": int(env.me.b["head"]) - 1, "force": plog}
     # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow
     # marker: {at (world, on the clay)} for a goal; for the velocity-tracking walk
     # stages also vel (commanded world m/s), follow (the body index it tracks)

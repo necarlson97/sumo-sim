@@ -249,7 +249,9 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
 # bodies' solves averaged, lengths divided by the body's scale k, so any body can
 # take one by scaling back: the training lead-in into a crouched walk (stages.py)
 # and the gait's own trunk lean when crouched (Gait.lean_ref unset) both use it.
-TABLE_PATH = __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
+# (SUMO_CROUCH_TABLE: another table file, for trying one out)
+TABLE_PATH = __import__("os").environ.get("SUMO_CROUCH_TABLE") or \
+    __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
 _TABLE: dict = {}
 
 
@@ -266,6 +268,25 @@ def _table():
     return _TABLE["t"]
 
 
+def _per_body():
+    """The table's "per_body" solves (build_crouch_table.py --grid N), as
+    (log heights, log masses, their spreads, [per-body arrays]); None without."""
+    if "pb" not in _TABLE:
+        import json
+        import os
+        pb = None
+        if os.path.exists(TABLE_PATH):
+            with open(TABLE_PATH) as fh:
+                bodies = json.load(fh).get("per_body")
+            if bodies:
+                lh = np.log([b["height"] for b in bodies])
+                lm = np.log([b["mass"] for b in bodies])
+                arrs = [{k: np.array([r[k] for r in b["rows"]], dtype=float) for k in b["rows"][0]} for b in bodies]
+                pb = (lh, lm, max(float(np.ptp(lh)), 1e-6), max(float(np.ptp(lm)), 1e-6), arrs)
+        _TABLE["pb"] = pb
+    return _TABLE["pb"]
+
+
 def table_chest(frac: float) -> float:
     """The table's trunk lean (rad) for a hip height (x standing); 0 without a table."""
     t = _table()
@@ -276,11 +297,20 @@ def table_chest(frac: float) -> float:
 
 def table_posture(w, frac: float) -> Posture:
     """Posture for wrestler `w` at hip height `frac` from the shared table (None-free:
-    the neutral stance without a table)."""
+    the neutral stance without a table): the nearest grid body's own solves when the
+    table has them ("per_body"), else the bodies' average."""
     t = _table()
     if t is None or frac == 1.0:
         return Posture(frac, 1.0, np.zeros((5, 3)), 0.0, 0.0, 0.0, 0.0, float("nan"), float("nan"))
-    f = lambda k: float(np.interp(frac, t["frac"], t[k]))   # noqa: E731
-    off = np.array([[np.interp(frac, t["frac"], t["offset"][:, i, j]) for j in range(3)] for i in range(5)])
+    pb = _per_body()
+    if pb is not None:     # the nearest grid body's own solves (log height and mass, each over its spread)
+        lh, lm, sh, sm, arrs = pb
+        d2 = ((lh - np.log(w.body.height)) / sh) ** 2 + ((lm - np.log(w.body.mass)) / sm) ** 2
+        t = arrs[int(np.argmin(d2))]
+    fr = t["frac"]
+    i = int(np.clip(np.searchsorted(fr, frac) - 1, 0, len(fr) - 2))
+    u = float(np.clip((frac - fr[i]) / (fr[i + 1] - fr[i]), 0.0, 1.0))
+    f = lambda k: float((1.0 - u) * t[k][i] + u * t[k][i + 1])   # noqa: E731
+    off = (1.0 - u) * t["offset"][i] + u * t["offset"][i + 1]
     return Posture(frac=frac, got=f("got"), offset=off * w.k, pitch=f("pitch"), chest=f("chest"), gaze=f("gaze"),
                    foot_pitch=f("foot_pitch"), com_at=float("nan"), ankle=float("nan"))

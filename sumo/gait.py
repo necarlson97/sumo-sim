@@ -1,11 +1,17 @@
 """A programmatic step cycle the feet can follow, and a few balance helpers.
 
-The policy (or the walk lab, scripts/walk_lab.py) asks for a walk with two
-numbers in [-1, 1]: forward / backward and left / right. `Gait` turns them into
+The policy (or the walk lab, scripts/walk_lab.py) asks for a walk with numbers in
+[-1, 1]: forward / backward, left / right and turn, and for a hip height (x neutral
+standing; the lab's height slider, the action's A_HEIGHT). `Gait` turns them into
 an offset for each foot target (heading frame, relative to the hips), which
 `Wrestler.target_offset` adds on top of whatever the action asks for. It never
 replaces the action's own foot targets, so a policy can still correct, brace or
 override any footstep.
+
+The hip height moves toward the asked-for one at HEIGHT_RATE; the shared crouch
+posture for it (sumo/posture.py table_posture) goes into the offsets (effector
+targets, foot pitch) and into Wrestler.pelvis_pitch_offset / gaze_pitch_offset,
+and its trunk lean is what the upright helper holds. Lab and policy share it.
 
 Shape of one stride (period T, two footsteps; left foot's phase u = clock, right's
 half a stride later):
@@ -40,16 +46,19 @@ reads them.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields
 
 import mujoco
 import numpy as np
 
 from .body import pelvis_height
-from .posture import table_chest
+from .mathutil import clamp, clip
+from .posture import table_chest, table_posture
 
+HEIGHT_RATE = 0.3       # /s (x standing height): how fast the hip height follows the one asked for
 PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
 
 LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
@@ -58,7 +67,7 @@ FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
 DIR_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv")
 # params the crouched walk has its own of (*_low), blended in by how far the hips
 # are below standing (Gait.height); lean_low is extra, on top of the rest
-LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp",
+LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "width", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp",
               "ankle_kp", "ankle_bias", "heel_kp")
 
 
@@ -77,6 +86,8 @@ class GaitParams:
     crouch: float = 0.0              # m both feet drawn up (hips lowered) while walking
     foot_x: float = 0.0              # m both feet shifted along the heading (+ = forward), i.e. the
                                      # hips the other way over them; 0 standing, see foot_x_low
+    width: float = 0.0               # m each foot set out sideways beyond the neutral stance (1.80 m
+                                     # body); 0 standing, see width_low (a crouch on a wider base)
     sway: float = 0.07               # m the hips shift over the stance foot (feet shifted the other way),
                                      # for a 0.14 m half-stance; scaled by each body's own
     sway_lead: float = 0.05          # stride fraction the sway runs ahead of mid-swing
@@ -157,6 +168,7 @@ class GaitParams:
     lift_low: float = float("nan")
     crouch_low: float = float("nan")  # the walk's own hip drop, stacked on a crouch (0 = none)
     foot_x_low: float = float("nan")  # feet back (-) under the hips in a crouch, whose posture sets them ahead
+    width_low: float = float("nan")   # each foot out (+) in a crouch: a wider base, hips lowered by the splay
     sway_low: float = float("nan")
     place_gain_low: float = float("nan")
     stance_kv_low: float = float("nan")
@@ -188,12 +200,12 @@ class GaitParams:
 
     def low_share(self, height: float) -> float:
         """How much of the crouched walk's params a hip height (x standing) gets."""
-        return float(np.clip((self.low_top - height) / (self.low_top - self.low_at), 0.0, 1.0))
+        return float(clamp((self.low_top - height) / (self.low_top - self.low_at), 0.0, 1.0))
 
     def _blend(self, names, b: float, suffix: str) -> "GaitParams":
         if b <= 0.0:
             return self
-        q = replace(self)
+        q = copy.copy(self)      # (dataclasses.replace re-runs __init__ over every field: ~5x slower)
         for name in names:
             v = getattr(self, name + suffix)
             if v == v:                   # not NaN
@@ -234,10 +246,15 @@ class Gait:
     # pelvis height x neutral standing, smoothed (GaitParams.height_tau); NaN until
     # the first step. Picks how much of the crouched walk's params apply.
     height: float = float("nan")
+    # the hip height asked for, rate-limited (HEIGHT_RATE), and its posture (None at 1)
+    h_cmd: float = 1.0
+    posture: object = None
+    _posture_h: float = 1.0
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
+        self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
         self.height = float("nan")
@@ -257,18 +274,27 @@ class Gait:
         """Zero within +-dz, then rescaled so +-1 still means full."""
         if dz <= 0.0:
             return c
-        return np.sign(c) * np.clip((np.abs(c) - dz) / (1.0 - dz), 0.0, 1.0)
+        return np.sign(c) * clip((np.abs(c) - dz) / (1.0 - dz), 0.0, 1.0)
 
     def step(self, w, d, dt: float, cmd) -> dict:
-        """Advance one control step: set w.target_offset, w.foot_yaw_offset and
-        w.tau_ff. `cmd` = (forward, left, turn) in [-1, 1] (turn optional)."""
+        """Advance one control step: set w.target_offset, w.foot_yaw_offset,
+        w.foot_pitch_offset, w.pelvis_pitch_offset, w.gaze_pitch_offset and w.tau_ff.
+        `cmd` = (forward, left, turn) in [-1, 1] (turn optional), then optionally the
+        hip height (x neutral standing; 1 when absent)."""
         p, k = self.p, w.k
+        c_all = np.asarray(cmd, dtype=float).ravel()
+        h_want = float(c_all[3]) if len(c_all) > 3 else 1.0
+        self.h_cmd += float(clamp(h_want - self.h_cmd, -HEIGHT_RATE * dt, HEIGHT_RATE * dt))
+        hq = round(self.h_cmd * 200.0) / 200.0          # the posture, cached per 0.005
+        if hq != self._posture_h:
+            self._posture_h, self.posture = hq, (None if hq == 1.0 else table_posture(w, hq))
+        post = self.posture
         want = np.zeros(3)
-        c_in = np.clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
+        c_in = clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
         want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
-        self.cmd = self.cmd + np.clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
-        fwd = float(np.clip(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
-        back = float(np.clip(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
+        self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
+        fwd = float(clamp(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
+        back = float(clamp(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
         pel = w.b["pelvis"]
         z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
         a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
@@ -283,7 +309,7 @@ class Gait:
         turn = omega * stance_t                            # stride angle (rad)
         # how far the generator is engaged: 0 on a zero command (nothing at all is
         # added then, so a policy that never uses it is untouched), 1 from lift_gate on
-        gate = float(np.clip(np.linalg.norm(self.cmd) / p.lift_gate, 0.0, 1.0))
+        gate = float(clamp(np.linalg.norm(self.cmd) / p.lift_gate, 0.0, 1.0))
         eng = 1.0 if p.helpers_idle else gate              # helpers' strength
         # a swing foot that lands late in its swing ends the swing there: the clock
         # jumps to that foot's touchdown (both feet keep their half-stride offset)
@@ -300,13 +326,13 @@ class Gait:
         err = v_body - v
         shift = np.zeros(2)
         if p.place:
-            shift = eng * np.clip(np.array([p.place_gain, p.place_gain_lat]) * err, -p.place_max * k, p.place_max * k)
+            shift = eng * clip(np.array([p.place_gain, p.place_gain_lat]) * err, -p.place_max * k, p.place_max * k)
         hold = np.zeros(2)
         if p.stance:
             com = ((d.subtree_com[pel] - o) @ Rh)[:2]
             feet = np.array([((d.site_xpos[w.site[f]] - o) @ Rh)[:2] for f in ("foot_l", "foot_r")])
             hold = p.stance_kv * err + p.stance_kp * (1.0 - gate) * (com - feet.mean(axis=0))
-            hold = eng * np.clip(hold, -p.stance_max * k, p.stance_max * k)
+            hold = eng * clip(hold, -p.stance_max * k, p.stance_max * k)
 
         off = np.zeros((5, 3))
         yaw = np.zeros(2)
@@ -339,6 +365,9 @@ class Gait:
                 z = 0.0
             off[FOOT_L + i, :2] = xy
             off[FOOT_L + i, 2] = z + p.crouch * k * gate
+        if p.width:                                        # a wider stance (crouched: width_low)
+            off[FOOT_L, 1] += eng * p.width * k
+            off[FOOT_R, 1] -= eng * p.width * k
         # turning: each foot's spot swings round the hips by its stride angle, and
         # the foot turns with it (a standing foot turns back as the hips turn on)
         for i in range(2):
@@ -371,13 +400,18 @@ class Gait:
         if p.upright:
             up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh      # chest's up axis, heading frame
             tilt = up[:2]                                          # + x: leaning forward
-            ref = self.lean_ref if self.lean_ref is not None else low * table_chest(self.height)
+            if self.lean_ref is not None:
+                ref = self.lean_ref
+            elif post is not None:            # the asked-for crouch's own lean
+                ref = post.chest
+            else:                             # a crouch the policy made itself
+                ref = low * table_chest(self.height)
             lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low
             if lean:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
             hh = float(w.t_center[HEAD, 2])
-            off[HEAD, :2] = eng * np.clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
+            off[HEAD, :2] = eng * clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
                                           -p.upright_max * k, p.upright_max * k)
         self.prev_tilt = tilt
         # the IK places feet as if the hips were level (at the commanded pitch); a
@@ -397,14 +431,19 @@ class Gait:
             for i, f in enumerate(("foot_l", "foot_r")):
                 if not swinging[i]:
                     fx = float(((d.site_xpos[w.site[f]] - o) @ Rh)[0])
-                    a_ = float(np.clip(p.ankle_bias + p.ankle_kp * (fx - com_x), -p.ankle_max, p.ankle_max))
+                    a_ = float(clamp(p.ankle_bias + p.ankle_kp * (fx - com_x), -p.ankle_max, p.ankle_max))
                     j = w.ankle_flex_idx[i]
                     into = float(d.qpos[w.qadr[j]]) - (float(w.q_hi[j]) - p.heel_margin)
                     heel = min(p.heel_max, p.heel_kp * max(0.0, into))
                     pitch[i] = eng * (a_ - heel)
+        if post is not None:               # the hip height's posture, whatever the walk
+            off = off + post.offset
+            pitch = pitch + post.foot_pitch
         w.target_offset = off
         w.foot_yaw_offset = yaw
         w.foot_pitch_offset = pitch
+        w.pelvis_pitch_offset = post.pitch if post is not None else 0.0
+        w.gaze_pitch_offset = post.gaze if post is not None else 0.0
         shares = self._shares(w, d, swinging)
         tau = np.zeros_like(w.tau_ff)
         if eng > 0.0:
@@ -416,7 +455,7 @@ class Gait:
         w.tau_ff = tau
         self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
                      "swing": swinging, "lift": h, "shift": shift, "gate": gate, "fwd": fwd, "back": back,
-                     "height": self.height, "low": low}
+                     "height": self.height, "low": low, "h_cmd": self.h_cmd}
         return self.info
 
     @staticmethod
@@ -440,7 +479,7 @@ class Gait:
         b = d.site_xpos[w.site["foot_r"]][:2]
         c = d.subtree_com[w.b["pelvis"]][:2]
         ab = b - a
-        t = float(np.clip((c - a) @ ab / max(ab @ ab, 1e-9), 0.0, 1.0))   # 0 = over the left foot
+        t = float(clamp((c - a) @ ab / max(ab @ ab, 1e-9), 0.0, 1.0))   # 0 = over the left foot
         return np.array([1.0 - t, t])
 
 
@@ -470,12 +509,25 @@ def support_torque(w, d, shares: np.ndarray, gain: float = 1.0) -> np.ndarray:
         R = d.geom_xmat[geom].reshape(3, 3)
         c = d.geom_xpos[geom]
         local = R.T @ (com - c)
-        local[:2] = np.clip(local[:2], -half[:2], half[:2])
+        local[:2] = clip(local[:2], -half[:2], half[:2])
         local[2] = -half[2]                                    # on the sole
         mujoco.mj_jac(m, d, jac, None, c + R @ local, body)
         F = np.array([0.0, 0.0, share * weight * gain])
         tau[loc] = -(jac[:, dofs].T @ F)
     return tau
+
+
+def _rot_error(R: np.ndarray, R_des: np.ndarray) -> np.ndarray:
+    """0.5 * sum over columns k of R[:, k] x R_des[:, k]: the small-angle rotation
+    taking R toward R_des. Written out (np.cross costs ~15 us a call; this is
+    the same arithmetic, term for term)."""
+    a, b = R.tolist(), R_des.tolist()
+    out = [0.0, 0.0, 0.0]
+    for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        out[i] = (((a[j][0] * b[k][0] - a[k][0] * b[j][0])
+                   + (a[j][1] * b[k][1] - a[k][1] * b[j][1]))
+                  + (a[j][2] * b[k][2] - a[k][2] * b[j][2]))
+    return 0.5 * np.array(out)
 
 
 def torso_torque(w, d, shares: np.ndarray, kp: float, kd: float) -> np.ndarray:
@@ -489,7 +541,7 @@ def torso_torque(w, d, shares: np.ndarray, kp: float, kd: float) -> np.ndarray:
     # desired pelvis frame: heading yaw, commanded pitch, no roll
     c, s = np.cos(w.pelvis_pitch), np.sin(w.pelvis_pitch)
     R_des = Rh @ np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
-    err = 0.5 * (np.cross(R[:, 0], R_des[:, 0]) + np.cross(R[:, 1], R_des[:, 1]) + np.cross(R[:, 2], R_des[:, 2]))
+    err = _rot_error(R, R_des)
     err[2] = 0.0                                        # leave yaw alone
     omega = d.cvel[pel][:3].copy()
     omega[2] = 0.0

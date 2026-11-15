@@ -21,6 +21,7 @@ from __future__ import annotations
 import numpy as np
 
 from .athlete import diesel_factor
+from .mathutil import clip
 from .config import (ACTIVATION_TAU, ECCENTRIC_BOOST, HILL_K, LENGTH_FLOOR,
                      BodyConfig, JointSpec, StaminaConfig)
 
@@ -69,7 +70,7 @@ class MuscleModel:
         f_len = np.maximum(LENGTH_FLOOR, np.exp(-((q[None, :] - self.opt) / self.width) ** 2))
         # + group shortens when qd > 0, - group shortens when qd < 0
         v = np.stack([qd, -qd]) / self.vmax                      # >0 concentric, <0 eccentric
-        conc = np.clip(v, 0.0, 1.0)
+        conc = clip(v, 0.0, 1.0)
         f_conc = (1.0 - conc) / (1.0 + conc / HILL_K)
         f_ecc = 1.0 + ECCENTRIC_BOOST * np.tanh(3.0 * np.maximum(-v, 0.0))
         f_vel = np.where(v >= 0, f_conc, f_ecc)
@@ -114,7 +115,7 @@ class MuscleModel:
         self.joint_stamina = np.minimum(np.maximum(self.joint_stamina + (recover - drain) * dt, 0.0), 1.0)
 
         avg = float(np.sum(self.effort_w * (0.5 * e ** 2 + 0.5 * e * conc)))
-        g = np.clip(np.asarray(grip_cmd, float), 0.0, 1.0)
+        g = clip(np.asarray(grip_cmd, float), 0.0, 1.0)
         avg = (1.0 - c.grip_body_share) * avg + c.grip_body_share * float(np.mean(0.5 * g ** 2))
         self.avg_effort = avg
         if avg < c.body_rest_level:

@@ -96,10 +96,10 @@ FWD_SPACE = [(n.replace("_back", "_fwd"), lo, hi) for n, lo, hi in BACK_SPACE]
 FWD_COMMANDS = ["forward", "half fwd", "fwd-right", "fwd+turn", "mixed", "shoved"]
 # the crouched walk alone (--space low): every command, at crouched heights
 LOW_SPACE = [
-    ("period_low", 0.35, 1.3), ("swing_low", 0.25, 0.5), ("lift_low", 0.03, 0.14), ("crouch_low", 0.0, 0.16),
-    ("foot_x_low", -0.12, 0.06),
-    ("sway_low", 0.0, 0.12), ("place_gain_low", 0.0, 0.6), ("stance_kv_low", 0.0, 0.4),
-    ("torso_kp_low", 0.0, 5.0), ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.6), ("ankle_kp_low", 0.0, 10.0),
+    ("period_low", 0.25, 1.3), ("swing_low", 0.2, 0.5), ("lift_low", 0.015, 0.14), ("crouch_low", 0.0, 0.16),
+    ("foot_x_low", -0.12, 0.06), ("width_low", 0.0, 0.2),
+    ("sway_low", 0.0, 0.18), ("place_gain_low", 0.0, 0.6), ("stance_kv_low", 0.0, 0.4),
+    ("torso_kp_low", 0.0, 5.0), ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.9), ("ankle_kp_low", 0.0, 10.0),
 ]
 LOW_HEIGHTS = "0.8,0.7"
 SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE}

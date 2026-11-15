@@ -47,6 +47,14 @@ extends Node3D
 ##                     starts again in front of the hips. Keeping up keeps it
 ##                     close; the gyoji's robe colour (Style.gyoji_robe, whether
 ##                     or not the gyoji is shown), so it reads as the referee's ask
+##   (hip height)      a hoop at the asked-for hip height with arrows tilting
+##                     the way the hips should go (height_hoop.gd, crouch_walk)
+##   press             a pushing hand at head height over the hips (where the force
+##                     acts), turned to push straight down,
+##                     while the stage presses the hips down (crouch_walk's
+##                     press_down: the replay's "press"), bigger and pressing in
+##                     further the harder, with the force in N beside it; the
+##                     gyoji's robe colour
 ##   kick              on a moving start, a pushing hand behind the hips at the
 ##                     start, pointing the way they were shoved, bigger the
 ##                     faster the shove; the gyoji's robe colour
@@ -59,10 +67,12 @@ extends Node3D
 ##                     "assist"), full size at full assist down to 0.4x as it
 ##                     fades out; the wrestler's colour
 ##   control           a pair of looming hands above the head, left and right (on
-##                     screen, the right one mirrored), while a stage's lead-in
-##                     drives the wrestler (the replay's "control": the walking
-##                     start, before the policy takes over), fading out at the
-##                     handover; the wrestler's colour
+##                     screen, the right one mirrored), while the stage drives the
+##                     wrestler (the replay's "control": a lead-in such as the
+##                     walking start, before the policy takes over, or a hand-hold
+##                     taking over part of the policy's action, e.g. crouch_walk's
+##                     posture), full size under a lead-in down to 0.4x at a faint
+##                     hand-hold, fading out at the handover; the wrestler's colour
 ##   winner, referee   the gunbai: over the winner's head, and held high over
 ##                     the ring tilted toward the winner's starting side, with
 ##                     the guessed kimarite ("Yorikiri?") above it in the
@@ -74,6 +84,7 @@ extends Node3D
 ## restart all work. Art that isn't in ../assets/icons is skipped.
 
 const Style = preload("res://style.gd")
+const HeightHoop = preload("res://height_hoop.gd")
 
 enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
@@ -83,7 +94,7 @@ const USES := {
 	"trip": ["corner_flash", CORNER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
 	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
 	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
-	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "hold": ["hold", CENTER],
+	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "press": ["push", CENTER], "hold": ["hold", CENTER],
 	"control": ["control hand", CENTER],
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
 }
@@ -138,6 +149,11 @@ const KICK_SIZE := Vector2(0.35, 0.75)  # at no / KICK_FULL shove
 const KICK_FULL := 0.6                # m/s
 const KICK_BEHIND := 0.6              # m behind the hips
 const KICK_TIME := 1.2                # s shown from the start
+const PRESS_SIZE := Vector2(0.4, 0.75)  # m, at no / PRESS_FULL press
+const PRESS_FULL := 1500.0            # N (about a median wrestler's weight)
+const PRESS_ABOVE := 0.02             # m between the top of the head and the palm, at no press ...
+const PRESS_IN := 0.07                # ... and this much less at PRESS_FULL
+const PRESS_MIN := 5.0                # N: lighter presses get no icon
 const HOLD_SIZE := 0.4                # m at full assist
 const HOLD_MIN := 0.4                 # share of that at no assist
 const HOLD_BESIDE := 0.42             # m either side of the hips, along the screen
@@ -146,6 +162,7 @@ const CONTROL_SIZE := 0.42
 const CONTROL_BESIDE := 0.3           # m either side of the head, along the screen
 const CONTROL_ABOVE := 0.28           # m above the head's centre
 const CONTROL_FADE := 0.5             # s fading out after the handover
+const CONTROL_MIN := 0.4              # share of CONTROL_SIZE at a faint hand-hold
 const WINNER_SIZE := 0.55
 const REFEREE_SIZE := 1.1
 const REFEREE_HEIGHT := 1.7           # m above the middle of the ring
@@ -169,6 +186,8 @@ var dt := 0.02
 var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + per-use extras}
 var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
 var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
+var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
+var press_label: Label3D  # the overhead press's "N" label, beside its hand
 var _bodies: Array = []
 var _index := {}
 var _geoms := {}
@@ -225,9 +244,17 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	if not prefixes.is_empty():
 		_add_holds(data, colour.call(prefixes[0]), prefixes[0])
 		_add_control(data, colour.call(prefixes[0]), prefixes[0])
+		var skins0: Array = prefixes.map(func(q): return colour.call(q))
+		_add_press(data, Style.gyoji_robe(skins0), prefixes[0])
 	if not prefixes.is_empty():
 		var skins: Array = prefixes.map(func(q): return colour.call(q))
 		_add_target(data, Style.gyoji_robe(skins), prefixes[0])
+		var h := HeightHoop.new()
+		if h.setup(data, bodies, Style.gyoji_robe(skins)):
+			add_child(h)
+			hoop = h
+		else:
+			h.free()
 
 
 ## An arrow per outside push: shaft and head along +Y from the tail at 0 to the
@@ -509,14 +536,66 @@ func _add_holds(data: Dictionary, tint: Color, p: String) -> void:
 			icon["tilt"] = side * HOLD_TILT
 
 
-## Looming hands over the head while a lead-in drives the wrestler.
+## A hand over the head pushing straight down while the stage presses the hips
+## down, with the force beside it (_update_press).
+func _add_press(data: Dictionary, tint: Color, p: String) -> void:
+	var pr = data.get("press")
+	if not pr is Dictionary or not _geoms.has(p + "head") or not _index.has(p + "pelvis"):
+		return
+	var force: Array = pr["force"]
+	var on := func(f: int) -> bool:
+		return f < force.size() and float(force[f]) > PRESS_MIN
+	var top := float(_geoms[p + "head"]["size"][0])
+	for s in _spans(_frames.size(), on, 0.15, 0.06):
+		var icon := _add("press", s[0] * dt, s[1] * dt, _bodies[int(pr["body"])], _geom_pos(p + "head"),
+			Vector3(0, top, 0), 1.0, tint, p)
+		if icon.is_empty():
+			continue
+		icon["press"] = force
+		icon["over"] = _bodies[_index[p + "pelvis"]]   # over the hips (where it pushes), at head height
+		icon["tilt"] = -PI / 2.0       # the art pushes right: turned, it pushes down, palm under
+	if press_label == null:
+		press_label = Label3D.new()
+		press_label.font = Style.font(800)
+		press_label.font_size = 30
+		press_label.pixel_size = 0.004
+		press_label.modulate = tint.darkened(0.3)
+		press_label.outline_size = 12
+		press_label.outline_modulate = Style.PAPER
+		press_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		press_label.no_depth_test = true
+		press_label.render_priority = 13
+		press_label.outline_render_priority = 12
+		press_label.visible = false
+		add_child(press_label)
+
+
+## The press label: beside (on screen) whichever press hand is showing.
+func _update_press(t: float, cam: Camera3D) -> void:
+	if press_label == null:
+		return
+	press_label.visible = false
+	for icon in icons:
+		if icon["use"] != "press" or not (icon["mi"] as Node3D).visible:
+			continue
+		var n := _sample(icon["press"], t, icon["t1"])
+		var mi: Node3D = icon["mi"]
+		var right := cam.global_transform.basis.x if cam else Vector3.RIGHT
+		press_label.text = "%d N" % (roundi(n / 10.0) * 10)   # to the 10 N: steadier to read
+		press_label.global_position = mi.global_position + right * (0.5 * mi.scale.x + 0.12)
+		press_label.scale = Vector3.ONE * clampf(mi.scale.x / PRESS_SIZE.x, 0.0, 1.0)
+		press_label.visible = true
+
+
+## Looming hands over the head while the stage drives the wrestler (a lead-in:
+## level 1; a hand-hold: the share of the action it takes over).
 func _add_control(data: Dictionary, tint: Color, p: String) -> void:
 	var c = data.get("control")
 	if not c is Dictionary:
 		return
 	var level: Array = c["level"]
 	var on := func(f: int) -> bool:
-		return f < level.size() and int(level[f]) > 0
+		return f < level.size() and float(level[f]) > 0.0
 	for s in _spans(_frames.size(), on):
 		var off: float = s[1] * dt
 		for side in [-1.0, 1.0]:
@@ -528,6 +607,7 @@ func _add_control(data: Dictionary, tint: Color, p: String) -> void:
 			icon["beside"] = side * CONTROL_BESIDE
 			icon["mirror"] = 1.0 if side < 0.0 else -1.0     # the art's fingers lean right
 			icon["fade_from"] = off
+			icon["level"] = level
 
 
 ## The stage's target. A goal (goto) gets a spot marker; a walk command (vel,
@@ -838,11 +918,16 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 func update(t: float) -> void:
 	_update_pushes(t)
 	_update_pace(t)
+	if hoop:
+		hoop.update(t)
 	var dazed := {}
 	var won := {}
+	var pressed := {}
 	for icon in icons:
 		if icon["use"] in ["daze", "winner"] and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
 			(dazed if icon["use"] == "daze" else won)[icon["prefix"]] = true
+		if icon["use"] == "press" and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
+			pressed[icon["prefix"]] = true
 	var cam := get_viewport().get_camera_3d()
 	for icon in icons:
 		var mi: GeometryInstance3D = icon["mi"]
@@ -859,8 +944,16 @@ func update(t: float) -> void:
 		var spin := 0.0
 		if icon.has("assist"):
 			size *= lerpf(HOLD_MIN, 1.0, clampf(_sample(icon["assist"], t, icon["t1"]), 0.0, 1.0))
+		if icon.has("press"):
+			# bigger, and the palm further down onto the head, the harder it presses
+			var k := clampf(_sample(icon["press"], t, icon["t1"]) / PRESS_FULL, 0.0, 1.0)
+			size = lerpf(PRESS_SIZE.x, PRESS_SIZE.y, k)
+			# the turned art's fingers reach ~0.18 x size under its centre
+			lift.y += PRESS_ABOVE - PRESS_IN * k + 0.18 * size
 		if icon.has("fade_from"):
 			fade = clampf(1.0 - (t - float(icon["fade_from"])) / CONTROL_FADE, 0.0, 1.0)
+		if icon.has("level"):     # sampled up to the handover, so it fades at its last size
+			size *= lerpf(CONTROL_MIN, 1.0, clampf(_sample(icon["level"], t, float(icon["fade_from"])), 0.0, 1.0))
 		if icon.has("tilt"):
 			spin += float(icon["tilt"])
 		if icon.has("force"):
@@ -871,6 +964,8 @@ func update(t: float) -> void:
 			spin = t * float(icon["spin_rate"])
 		if use == "alert" and dazed.has(icon["prefix"]):
 			lift.y += DAZE_SIZE * 0.6      # stack above the spiral
+		if use == "alert" and pressed.has(icon["prefix"]):
+			lift.y += PRESS_SIZE.y * 0.9   # ... and above the pressing hand
 		if icon.has("effort"):
 			# a drop runs down beside the head, on whichever side faces the camera
 			var k := clampf((_sample(icon["effort"], t, icon["t1"]) - SWEAT_EFFORT) / SWEAT_EFFORT, 0.0, 1.0)
@@ -884,6 +979,9 @@ func update(t: float) -> void:
 			size *= 1.0 + 0.15 * sin(TAU * 2.5 * t)
 		var body: Node3D = icon["body"]
 		var pos := body.global_transform * (icon["local"] as Vector3)
+		if icon.has("over"):
+			var under: Vector3 = (icon["over"] as Node3D).global_position
+			pos = Vector3(under.x, pos.y, under.z)
 		if icon.has("between"):
 			pos = Vector3.ZERO
 			for pair in icon["between"]:
@@ -944,6 +1042,8 @@ func update(t: float) -> void:
 			mi.set_instance_shader_parameter("fade", fade)
 			if icon.has("fly_with") or icon.has("mirror"):
 				mi.set_instance_shader_parameter("mirror", mirror)
+
+	_update_press(t, cam)
 
 
 ## A body's world velocity at time t, from the frames over about +-0.06 s.

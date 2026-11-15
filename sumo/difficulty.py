@@ -6,6 +6,10 @@ A rung's difficulty drives its *dials*, each a range it moves through linearly:
          drawn anywhere below it), e.g. (0.4, 0.6)
   body   body randomization's share of the league (SumoEnv.set_body_difficulty),
          e.g. (0.5, 1.0)
+  hand_hold  the stage's hand-hold (Stage.hand_hold: help that fades), 1 -> -1 on
+         the ladder, so gone by difficulty 0.5
+  ...    any other dial the stage takes (Stage.DIALS: crouch_walk's depth and
+         low_start); a range may run downwards
 At difficulty 0 each dial sits at the low end of its range, at 1 at the top.
 
 Adapting (`Adapter`, run by train.py's DifficultyCallback), in the spirit of
@@ -29,10 +33,15 @@ STATE_FILE = "difficulty.json"
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
     """What one episode counts as for the gate (docs/glossary.md "Success")."""
-    if stage in ("static_opponent", "sumo", "economy"):
+    if stage in ("static_opponent", "sumo", "economy") or stage.startswith("mannequin_"):
         return bool(info.get("win"))
     if stage.startswith("box_"):
         return term and not info.get("fell") and not info.get("out")
+    if "task_ok" in info:              # the stage's own test of the task (goto: got there)
+        return bool(trunc and not term and info["task_ok"])
+    if "height_err_mean" in info:      # crouch_walk: and held the asked-for height
+        from .stages import CrouchWalk
+        return bool(trunc and not term and info["height_err_mean"] <= CrouchWalk.success_err)
     return trunc and not term          # survived to the time limit
 
 

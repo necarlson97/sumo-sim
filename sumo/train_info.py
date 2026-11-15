@@ -169,6 +169,11 @@ def _difficulty(evals: list[dict], raises: list, clock: list) -> dict:
     return out
 
 
+def _shown(dial: str, v: float) -> float:
+    """A dial's value as it acts: the hand-hold's runs below 0 (gone) on the ladder."""
+    return round(max(0.0, v) if dial in ("hand_hold", "hold") else v, 4)
+
+
 def _adaptive(run_dir: str, diff: dict) -> dict:
     """Add the adaptive difficulty's own history (runs/<run>/difficulty.json, written
     by train.py: [step, difficulty] pairs) as the "difficulty" staircase, and its
@@ -187,7 +192,7 @@ def _adaptive(run_dir: str, diff: dict) -> dict:
     out["difficulty"] = hist if len(hist) >= 2 else hist + [[hist[0][0] + 1, hist[0][1]]]
     for name, (lo, hi) in st.get("dials", {}).items():
         stairs = [p for p in diff.get(name, []) if p[0] < s0] + \
-                 [[s, round(lo + (hi - lo) * d, 4)] for s, d in hist]
+                 [[s, _shown(name, lo + (hi - lo) * d)] for s, d in hist]
         if len(stairs) >= 2:
             out[name] = stairs
     return out

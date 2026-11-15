@@ -29,7 +29,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo.body import EFFECTORS  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
-from sumo.mirror import ACT, EFF_PERM, JOINTS, M3, OBS  # noqa: E402
+from sumo.mirror import ACT, EFF_PERM, JOINTS, M3, OBS, partner  # noqa: E402
 
 M = M3
 ENV_KW: dict = {}      # SumoEnv kwargs (--wrestler)
@@ -113,7 +113,7 @@ def mirror_stage(st):
     for k in ("v_cmd", "v_world", "u_cmd", "pull_at", "goal"):
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
-    for k in ("feet_mid", "feet_vel"):              # world xy
+    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev"):     # world xy (mannequin: its lean)
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
     for k in ("feet_prev", "lift_at"):              # per foot, world xy
@@ -142,6 +142,14 @@ def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
     d = m.data
     for w in m.wrestlers:
         mirror_wrestler(w, d)
+        for g in w.grips:            # a hold: the partner body, its local point reflected
+            if g.active:
+                name = m.model.body(g.body).name
+                g.body = m.model.body(name[:2] + partner(name[2:])).id if name[:2] in ("a_", "b_") else g.body
+                g.local, g.force = _yflip(g.local), _yflip(g.force)
+                if g.prev_stretch is not None:
+                    g.prev_stretch = _yflip(g.prev_stretch)
+    m._feel = _yflip(m._feel)        # touch: world force vectors
     if m.box_body >= 0:
         jid = m.model.body_jntadr[m.box_body]
         mirror_root(d.qpos, d.qvel, m.model.jnt_qposadr[jid], m.model.jnt_dofadr[jid])

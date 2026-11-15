@@ -10,7 +10,8 @@ training runs. Pair it with the Godot viewer's live mode:
 Which policy: by default the rung the ladder is training right now (last
 "train ..." line in runs/ladder.log), otherwise the most recently updated run.
 The policy reloads whenever its zip changes on disk (latest.zip: every 250k
-training steps; best.zip: whenever training finds a better one).
+training steps; best.zip: whenever training, or on a rung with a difficulty the
+ladder's gate eval, finds a better one). With no best.zip yet it shows latest.zip.
 
 Episodes get the training curriculum as of the policy's step on its rung
 (Stage.set_progress: e.g. the walk's assisted / walking starts), so what you see
@@ -39,6 +40,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+from sumo import difficulty as difficulty_mod  # noqa: E402
 from sumo import run_dirs  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 
@@ -151,6 +153,12 @@ def main():
     while True:
         run = args.run or current_ladder_run() or newest_run(args.which)
         zp = os.path.join(run_dirs.path(run), f"{args.which}.zip") if run else None
+        if zp and not os.path.exists(zp) and args.which == "best":
+            # no best.zip yet (a rung with a difficulty picks one only after its first
+            # chunk's gate eval): show the newest weights meanwhile
+            alt = os.path.join(os.path.dirname(zp), "latest.zip")
+            if os.path.exists(alt):
+                zp = alt
         if not zp or not os.path.exists(zp):
             print(f"waiting for {zp or 'a run'} ...", flush=True)
             time.sleep(10)
@@ -214,6 +222,14 @@ def main():
         if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
         env.set_body_difficulty(difficulty or 0.0)
+        # the rung's other difficulty dials (hand-hold, shoves, depth, ...) where the
+        # ladder has them now, as training sets them (train.py set_dials); without
+        # this the stage kept its class defaults, the tops: no hand-hold at all.
+        # --unassisted keeps those tops (what the gate judges at)
+        if rung and not args.unassisted:
+            d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
+            if d:
+                env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
 
         goal_seen = read_goal(goal_path)
         goals = env.stage.goals() if hasattr(env.stage, "goals") else []

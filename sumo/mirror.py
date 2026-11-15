@@ -30,9 +30,10 @@ import numpy as np
 
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
-from .env import ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM
+from .env import (ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM,
+                  TOUCH_ON)
 from .stages import C_BOX, C_CLOCK, C_FACE, C_FIGHT, C_GAZE, C_GOAL, C_VEL
-from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_PELVIS, A_TARGETS, A_TWIST,
+from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
                        N_ACTIONS)
 
 M3 = np.diag([1.0, -1.0, 1.0])                 # the reflection itself (y -> -y)
@@ -167,6 +168,7 @@ def _action_map() -> SignedPerm:
     labels[A_PELVIS] = "pelvis_pitch"
     sign[A_GAIT.start + 1] = sign[A_GAIT.start + 2] = -1.0          # left, turn
     labels[A_GAIT] = ["walk.fwd", "walk.left", "walk.turn"]
+    labels[A_HEIGHT] = "walk.height"                               # (no side: kept, sign +)
     return SignedPerm(perm, sign, labels)
 
 
@@ -252,6 +254,20 @@ def _obs_map() -> SignedPerm:
     b.add("foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
     b.vec("capture_point", 2)
     b.vec("capture_minus_cop", 2)
+    if TOUCH_ON:                                  # touch (env TOUCH_OBS)
+        b.pair("opp.foot_load")
+        b.add("opp.foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
+        b.vec("opp.capture_point", 2)
+        b.vec("opp.capture_minus_cop", 2)
+        b.pseudo("opp.angvel")
+        b.effectors("opp.eff_vel")
+        # per hand: on them / on a mawashi, then a point in a pelvis frame (y negates)
+        b.add("grip", [GRIP_OBS + k for k in range(GRIP_OBS)] + list(range(GRIP_OBS)),
+              [1, 1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("on", "mawashi", "x", "y", "z")])
+        b.add("held", [HELD_OBS + k for k in range(HELD_OBS)] + list(range(HELD_OBS)),
+              [1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("mawashi", "x", "y", "z")])
+        b.vec("feel.trunk")
+        b.vec("feel.limbs")
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
     b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
     b.vec("priv.push_point")

@@ -41,7 +41,8 @@ A passed rung writes `runs/<run>/PASSED`.
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
-- `box_*`: finished the task without falling or going out;
+- `mannequin_*`: felled or pushed out the mannequin as commanded (`win`), without falling or going out;
+- `box_*` (retired): finished the task without falling or going out;
 - bout stages (`static_opponent`, `sumo`, `economy`): won.
 
 **Track**: a *velocity-tracking score* for the walking stages, from -1 to 1 per
@@ -50,7 +51,10 @@ below 0 = the wrong way. The gate averages it over each episode, then over
 episodes. It is not a completion rate.
 
 **Rehearsal**: a share of the parallel envs (`train.py --rehearse-frac`, 25%)
-run earlier stages while a rung trains, so the policy doesn't forget them.
+run earlier stages while a rung trains, so the policy doesn't forget them. Each
+rehearsal env draws one stage from the rung's list every episode, and runs it as at
+the end of its own rung (training aids off, its curriculum finished). Which stages:
+see the comment above `LADDER` in `scripts/ladder.py`.
 
 **Difficulty**: one number per rung, 0 to 1, that training adapts by itself
 (`sumo/difficulty.py`, `train.py --dials`, `runs/<run>/difficulty.json`). Every
@@ -70,6 +74,25 @@ the difficulty goes 0 -> 1:
 - **push** (a rung's `difficulty=dict(push=(lo, hi))`): the strongest shove, the
   stage's `Pushes.push_scale` (each shove is still drawn anywhere below it),
   e.g. 0.4 -> 0.6. Push dials apply only to the rung's own stage, not rehearsals.
+- **hand_hold** (`HAND_HOLD` in `ladder.py`, 1 -> -1): the rung's hand-hold (below).
+- any other a stage takes (`Stage.DIALS`), e.g. crouch_walk's **depth** (the
+  lowest height goal) and **low_start** (share of starts already at the goal
+  height). A range may run downwards. Stage dials apply only to the rung's own stage.
+
+**Hand-hold**: help that makes a rung's task easier early and fades as the
+difficulty rises (`Stage.hand_hold`, a dial run 1 -> -1, so 1 = full help, and it
+is gone by difficulty 0.5; the gate never has it). Each stage has its own kind:
+crouch_walk blends the feet heights and pelvis pitch toward a crouch posture and
+holds the hips near the asked height (training wheels plus a press), only as an
+opening help (full for the first 1 s of an episode, gone by 2 s: `Stage.hh_time`,
+`hh_fade`; other stages help all episode); goto_facing
+and goto_gaze get a velocity hint (the velocity-command inputs ask for a walk at
+the spot, scaled by the hand-hold), goto_gaze also has its gaze blended toward the
+point; the mannequin rungs start nearer the mannequin, with a velocity hint at it (their
+`resist` dial, apart from the hand-hold, sets how hard it is to topple and slide);
+static_opponent starts with the opponent's back near the bales. Action help goes
+through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
+action stays `env.raw_action`).
 
 (Before adaptive difficulty, each dial was raised a notch per gate pass and kept
 in `body_dr.json` / `push.json`, saying `level` / `scale` in older files. A run
@@ -77,7 +100,8 @@ with those files starts its difficulty from them.)
 
 **Assist / aid**: training wheels that *fade out* over a rung's steps on a
 fixed schedule, not a gate (`assist_level`, `aid_level`, `guide_scale` in
-`Locomotion`). They are off in gate evaluations. Not a difficulty.
+`Locomotion`; the walking rungs). They are off in gate evaluations. Not a
+difficulty. (crouch_walk's training wheels follow its hand-hold instead.)
 
 **Eval bodies**: the five fixed bodies the gate is judged on at a given body
 difficulty (`roster.eval_bodies`): median, giant, tiny, tall_light, short_heavy.
@@ -110,6 +134,13 @@ champion. If it scores well enough, it becomes the next champion,
 
 **best.zip / latest.zip**: `latest` is the newest weights (where a chunk resumes
 from). `best` is the highest mean *training return* on the rung's own stage (in
-bout rungs, the current champion). It is not picked by the gate.
+bout rungs, the current champion). On a rung with a difficulty it is picked by
+the gate instead: after each chunk, the policy whose gate eval (every dial at its
+top) came nearest passing (`gate_score`: the worst value / threshold over the gate's
+numbers and every eval body), kept in `best.json`; training return would favour
+the stretches where the difficulty had slid back.
+
+**regression.json**: after a rung passes, its `best.zip` is run through every
+earlier rung's gate, log-only (`ladder.py --regress STAGE` runs it by hand).
 
 **PASSED**: the gate's numbers once the rung has passed.

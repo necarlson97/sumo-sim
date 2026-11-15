@@ -36,18 +36,20 @@
   "place_gain_fwd": 0.2937,
   "stance_kv_fwd": 0.0996,
   "lean_fwd": -0.1796,
-  "period_low": 0.3547,
-  "swing_low": 0.2544,
-  "lift_low": 0.03,
-  "sway_low": 0.119,
-  "place_gain_low": 0.1906,
-  "stance_kv_low": 0.0021,
-  "torso_kp_low": 0.8381,
-  "upright_kp_low": 0.544,
-  "lean_low": 0.5935,
-  "crouch_low": 0.0067,
-  "foot_x_low": -0.0027,
-  "ankle_kp_low": 1.7092
+  "period_low": 0.6122,
+  "swing_low": 0.2372,
+  "lift_low": 0.1351,
+  "sway_low": 0.08,
+  "place_gain_low": 0.0996,
+  "stance_kv_low": 0.3668,
+  "torso_kp_low": 0.4529,
+  "upright_kp_low": 0.685,
+  "lean_low": 0.8999,
+  "crouch_low": 0.0004,
+  "foot_x_low": -0.0696,
+  "ankle_kp_low": 4.7026,
+  "width_low": 0.1645,
+  "low_top": 0.9476
  },
  "back": {
   "score": 2.7299,
@@ -63,17 +65,18 @@
   "how": "tune_gait.py --space fwd --gens 40"
  },
  "low": {
-  "score": 1.6113,
-  "summary": "fell 104/252, track 0.03",
+  "score": 2.3097,
+  "summary": "fell 95/378, track 0.54",
   "grid": 3,
   "seconds": 8.0,
   "heights": [
-   0.8,
-   0.7
+   0.9,
+   0.85,
+   0.8
   ],
   "fixed": {
    "helpers_idle": 1
   },
-  "how": "tune_gait.py --space low --mode tune --fidelity full --track-weight 2 --workers 14 --fixed {\"helpers_idle\": 1} --start {\"period_low\": 0.4018, \"swing_low\": 0.252, \"lift_low\": 0.0309, \"sway_low\": 0.1197, \"place_gain_low\": 0.1891, \"stance_kv_low\": 0.0028, \"torso_kp_low\": 0.4453, \"upright_kp_low\": 0.339, \"lean_low\": 0.5899, \"crouch_low\": 0.0036, \"foot_x_low\": 0.0204, \"ankle_kp_low\": 2.0696} --sigma 0.15 --restarts 3 --minutes 300 --out runs/tune_low_full.json"
+  "how": "tune_gait.py --space low --mode tune --fidelity full --height 0.9,0.85,0.8 --track-weight 2 --workers 8 --fixed {\"helpers_idle\": 1} --add low_top:0.85:0.98 --start {\"period_low\": 0.2519, \"swing_low\": 0.2113, \"lift_low\": 0.0216, \"sway_low\": 0.1395, \"place_gain_low\": 0.0517, \"stance_kv_low\": 0.0085, \"torso_kp_low\": 0.9735, \"upright_kp_low\": 1.3435, \"lean_low\": 0.8992, \"crouch_low\": 0.0069, \"foot_x_low\": 0.0095, \"ankle_kp_low\": 5.3771, \"low_top\": 0.9548, \"width_low\": 0.12} --sigma 0.15 --restarts 3 --minutes 240 --out runs/tune_low_v3.json"
  }
 }

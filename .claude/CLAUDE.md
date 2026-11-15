@@ -112,3 +112,10 @@ Stills: `-- --timeline=... --shot=F:\abs\out.png --at=S`. Video: add
 (renders every frame with audio and quits at the end), then ffmpeg to WebM.
 Mouth art is `assets/mouths/rhubarb/` (Rhubarb A-H, X = mbp, tween, e, ai, o,
 wq, fv, l, x).
+
+Scripts usually live in Google Drive (`sumo-sim/scripts`, Google Docs, plus any
+recording named like the doc). `scripts\voiceover.py` (run with `.venv-voice`)
+lists them, mirrors the picked one to `voiceover/<name>/`, builds it, opens the
+viewer and rebuilds whenever the doc or audio changes on Drive; `--render`
+makes `voiceover/<name>/<name>.webm` instead, `--pick N` skips the menu. The
+service-account key is `voiceover/my-claude-*.json` (gitignored).

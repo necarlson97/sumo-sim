@@ -11,12 +11,16 @@ Stages, in curriculum order:
   strafe           side-step left / right, chest facing forward
   walk_perturbed   walk forward / backward / sideways while being shoved
   crouch_walk      all of the above at a commanded hip height (crouched .. a little tall)
+  harder_perturbed crouch_walk with stronger shoves, in most episodes
   goto_facing      walk to a point, keep chest pointed in a given direction
   goto_gaze        walk to a point, keep head pointed at a 3-D spot
-  box_push_over    topple a heavy standing box onto its back (away from you)
-  box_pull_over    topple it onto its face (toward you; needs grip)
-  box_mixed        commanded: push over / pull over / push out of the ring
+  mannequin_push_over  topple a mannequin (wrestler B, held up) onto its back
+  mannequin_pull_over  topple it onto its face (toward you; needs grip)
+  mannequin_mixed      commanded: push over / pull over / push out of the ring
   static_opponent  beat a frozen "just stand there" wrestler
+
+  (box_push_over / box_pull_over / box_mixed: the same tasks on a box, the
+  mannequin's predecessor; kept for older runs, no longer on the ladder)
   sumo             full self-play bout
 
 Rewards are roughly within [-1, 1] per step plus terminal bonuses.
@@ -33,7 +37,8 @@ import numpy as np
 from .body import SceneSpec
 from .body import pelvis_height
 from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV
-from .posture import apply_to_action, table_posture
+from .mathutil import clamp
+from .wrestler import A_HEIGHT, height_action
 
 # command vector layout (see env.observe): all positional fields in heading frame
 C_VEL = slice(0, 2)       # desired planar velocity (forward, left)
@@ -119,6 +124,57 @@ class Stage:
     def set_progress(self, steps: int):
         """Training steps done so far on this ladder rung (hook for curricula)."""
 
+    # difficulty dials this stage takes (sumo/difficulty.py), {dial: attribute}; each
+    # attribute's class default is the dial's top, what ladder evals judge at
+    DIALS = {"push": "push_scale", "hand_hold": "hand_hold"}
+    # The hand-hold (docs/glossary.md): help that makes the rung's task easier early
+    # and fades with difficulty, each stage its own kind (hand_hold_prior, and any
+    # stage that reads hand_hold_level). 1 = full help, 0 or below = none; the ladder
+    # runs the dial 1 -> -1, so it is gone by difficulty 0.5 and the gate (judged at
+    # the top) never sees it. Within an episode it can also be only an opening help,
+    # like the walking starts: full for `hh_time` s of the episode, then fading out
+    # over `hh_fade` s (the default: the whole episode).
+    hand_hold = 0.0
+    hh_time = float("inf")
+    hh_fade = 0.0
+    steering = 0.0     # how much of the last action shape_action took over (0..1)
+
+    def hand_hold_level(self, t: float = 0.0) -> float:
+        """The hand-hold's strength (0..1) at t s into the episode."""
+        k = float(clamp(self.hand_hold, 0.0, 1.0))
+        if k <= 0.0 or t <= self.hh_time:
+            return k
+        if self.hh_fade <= 0.0:
+            return 0.0
+        return k * float(clamp(1.0 - (t - self.hh_time) / self.hh_fade, 0.0, 1.0))
+
+    def hand_hold_prior(self, env, a: np.ndarray) -> np.ndarray | None:
+        """The action a scripted helper would take now, NaN in the slots it leaves to
+        the policy (None: no help through the action). shape_action blends the
+        policy's action toward it, hand_hold_level of the way."""
+        return None
+
+    def set_dial(self, name: str, value: float):
+        """Set one difficulty dial (SumoEnv.set_dials)."""
+        if name not in self.DIALS:
+            raise KeyError(f"stage {self.name} has no dial {name!r} (it has {', '.join(self.DIALS)})")
+        setattr(self, self.DIALS[name], float(value))
+
+    def shape_action(self, env, a: np.ndarray) -> np.ndarray:
+        """The action wrestler 0 actually gets, from the policy's (SumoEnv.step): the
+        policy's, blended toward hand_hold_prior. The policy's own is env.raw_action.
+        Sets `steering` to the share it took over (0 when it left the action alone),
+        for the replay's control icon (SumoEnv.steer_log)."""
+        self.steering = 0.0
+        k = self.hand_hold_level(env.t)
+        if k <= 0.0:
+            return a
+        prior = self.hand_hold_prior(env, a)
+        if prior is None:
+            return a
+        self.steering = k
+        return np.where(np.isnan(prior), a, (1.0 - k) * a + k * np.nan_to_num(prior))
+
     # --- setup ---------------------------------------------------------
     def reset(self, env, rng):
         env.me.set_pose(env.data, xy=rng.uniform(-0.5, 0.5, 2), yaw=rng.uniform(-np.pi, np.pi),
@@ -169,6 +225,16 @@ class Stage:
     def height_obs(self, env, i) -> np.ndarray:
         """The hip height command (env.HEIGHT_OBS): asked-for height x standing - 1, valid."""
         return np.zeros(HEIGHT_OBS)
+
+    def down_press(self) -> float:
+        """N the stage is pressing the hips straight down with right now (crouch_walk's
+        press_down), for the replay's overhead push icon."""
+        return 0.0
+
+    def height_goal(self, env) -> float | None:
+        """The pelvis height (m, world) the stage is asking for right now, for the
+        replay's hip-height hoop; None when it asks for none."""
+        return None
 
     # --- reward --------------------------------------------------------
     def evaluate(self, env):
@@ -225,7 +291,7 @@ def balance_reward(env, w=None, height_frac=0.95, moving=False) -> tuple[float, 
     pelvis_up = d.xmat[w.b["pelvis"]].reshape(3, 3)[2, 2]
     head_z = d.site_xpos[w.site["head"]][2]
     head_nom = w.t_center[4][2] + w.t_center[2][2] * -1   # neutral head height above floor
-    height = np.clip(head_z / (height_frac * head_nom), 0.0, 1.0)
+    height = clamp(head_z / (height_frac * head_nom), 0.0, 1.0)
     com = d.subtree_com[w.b["pelvis"]]
     fl, fr = d.site_xpos[w.site["foot_l"]], d.site_xpos[w.site["foot_r"]]
     mid = 0.5 * (fl + fr)
@@ -642,8 +708,10 @@ class Locomotion(Stage):
         """Write the lead-in's posture into action `a` at lead-in time t (in place)."""
 
     def lead_in_walks(self) -> bool:
-        """Does the lead-in walk (or only settle into its posture)?"""
+        """Does the lead-in walk (or only settle into its posture, for `lead_settle` s)?"""
         return True
+
+    lead_settle = 0.3    # s a lead-in that doesn't walk holds its posture after lead_in_pre
 
     def lead_in_floor(self) -> float:
         """The lead-in failed if the hips ended below this x their starting height."""
@@ -674,7 +742,7 @@ class Locomotion(Stage):
         snap = (d.qpos.copy(), d.qvel.copy(), w.gait.phase)
         walk = a[A_GAIT].copy() if self.lead_in_walks() else np.zeros(3)
         pre = self.lead_in_pre()
-        n = int((pre + (rng.uniform(*self.walk_start_time) if self.lead_in_walks() else 0.3)) / env.dt)
+        n = int((pre + (rng.uniform(*self.walk_start_time) if self.lead_in_walks() else self.lead_settle)) / env.dt)
         for j in range(n):
             t = j * env.dt
             a[A_GAIT] = walk if t >= pre else 0.0
@@ -768,7 +836,7 @@ class Locomotion(Stage):
         if lead > self.pull_leash:
             self.pull_at = self.pull_at - (lead - self.pull_leash) * self.u_cmd
             lead = self.pull_leash
-        f = k * self.pull_max * w.body.mass * 9.81 * float(np.clip(lead / self.pull_lag, 0.0, 1.0))
+        f = k * self.pull_max * w.body.mass * 9.81 * float(clamp(lead / self.pull_lag, 0.0, 1.0))
         if f > 0.0:
             mujoco.mj_applyFT(m, d, np.array([*(f * self.u_cmd), 0.0]), np.zeros(3), d.subtree_com[pelvis],
                               pelvis, d.qfrc_applied)
@@ -796,7 +864,7 @@ class Locomotion(Stage):
         lift = 0.0
         if drop > 0.0:
             lift = k * mg / self.assist_drop * (drop - self.assist_lift_damp * vel[5])
-            lift = float(np.clip(lift, 0.0, k * self.assist_lift_max * mg))
+            lift = float(clamp(lift, 0.0, k * self.assist_lift_max * mg))
         if lift > 0.0 or torque.any():
             mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, lift]), torque, d.xipos[pelvis], pelvis,
                               d.qfrc_applied)
@@ -874,10 +942,10 @@ class Locomotion(Stage):
 
         def tracking(v):
             if self.still:
-                return float(np.clip(1.0 - np.linalg.norm(v) / self.still_tol, -1.0, 1.0))
+                return float(clamp(1.0 - np.linalg.norm(v) / self.still_tol, -1.0, 1.0))
             along = float(v @ u)
             side = float(np.linalg.norm(v - along * u))
-            return float(np.clip(1.0 - abs(along - speed) / speed - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
+            return float(clamp(1.0 - abs(along - speed) / speed - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
 
         mid = self._feet_xy(env).mean(axis=0)
         a = min(1.0, env.dt / self.feet_tau)
@@ -890,7 +958,7 @@ class Locomotion(Stage):
         # forward (or strafing by turning sideways) earns no tracking, footsteps or gait.
         # Only the positive part of track is scaled; going the wrong way still costs.
         hip_err = abs(_wrap(_yaw_of(w, d) - self.face_yaw))
-        hips = float(np.clip((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
+        hips = float(clamp((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
         track = hips * max(track, 0.0) + min(track, 0.0)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
@@ -985,6 +1053,9 @@ class CrouchWalk(Pushes, Locomotion):
     at h x its neutral standing height, from deep (`depth_min`) to a little taller
     than standing (`h_max`). The command is the last two observation inputs
     (env.HEIGHT_OBS); earlier stages leave them 0, 0, which means "your own height".
+    The policy's hip-height action (wrestler.A_HEIGHT) is relative to the asked-for
+    height (shape_action sets Wrestler.height_base): left at 0, the gait crouches
+    to it with the shared posture, and the policy only corrects.
 
     The asked-for height moves at `height_rate` /s toward a goal, so a reset (always
     from the neutral stance) asks the policy to get down first, and in
@@ -996,12 +1067,42 @@ class CrouchWalk(Pushes, Locomotion):
     would punish exactly the crouch). Deeper is slower: the commanded speed
     x (1 - depth_speed x (1 - h)), at least `speed_floor` of it.
 
-    Training widens the depth as the rung goes: the lowest goal falls from
-    depth_start to depth_min over `depth_ramp` rung steps; ladder evals (no
-    set_progress) use the whole range and judge the whole mix of modes
-    (`judge_mix`), shoves included. Walking starts (Locomotion.walk_start) first
-    lower the hips with the shared crouch postures (sumo/posture.py table_posture,
-    what the scripted crouched walk was tuned with), then walk."""
+    The height reward is two kernels: a wide one (`height_sigma_wide`), so that
+    standing tall feels a partial crouch pay off, and the narrow one for holding the
+    height closely; info "height_hold" is the narrow one alone (the gate's). An
+    episode only counts as a success (difficulty.episode_success) if, besides not
+    falling, its mean height error ("height_err_mean") stays under `success_err`; and
+    one ends early ("off_height") once the hips stay `off_gap` off the asked-for height
+    for `off_grace` s, so standing tall is no longer a safe choice.
+
+    Difficulty dials (Stage.DIALS; the class defaults are the tops, what evals judge):
+      depth      the lowest goal (the ladder runs it 0.9 -> depth_min)
+      hand_hold  the posture hand-hold: the action's hip height (wrestler.A_HEIGHT,
+                 which puts the shared crouch posture, sumo/posture.py table_posture,
+                 on top of the policy's targets) is blended toward the asked-for
+                 height plus hold_kp x the hips' shortfall below it (a fixed
+                 posture sags ~0.1 under it), that share of the way (clipped to 0..1).
+                 (Before the hip height was an action it blended the feet targets'
+                 heights and the pelvis pitch toward that posture: blending every
+                 slot the posture sets took the feet's placement and the hands away
+                 from balancing.) The
+                 training wheels come with it, at its strength: Locomotion.assist's
+                 pelvis tilt spring and lift (from assist_sag under the asked-for
+                 height), and a press from press_band over it, so the hips are held
+                 near the height either way. (The posture alone sags ~0.1 below:
+                 the footstep generator holds the stance leg at the measured height.)
+                 Only at the start of an episode (hh_time, hh_fade: full for 1 s,
+                 gone by 2 s), as the walking starts help only the opening: held
+                 all episode, the wrestler hung off the lift. The ladder runs it 1 -> -1, so both are gone by
+                 difficulty 0.5
+      press      the downward press's strength (press_down, below; 0 at the top)
+      low_start  the share of episodes that start already at the goal height (the
+                 lead-in below), the rest starting standing (0 at the top: evals
+                 start standing and the policy crouches itself)
+    Walking starts (Locomotion.walk_start) and low starts first lower the hips with
+    the shared crouch postures, through the gait's hip height as the walk lab tunes
+    the crouched walk and the policy crouches, then walk. Ladder evals judge the whole mix of modes (`judge_mix`), shoves
+    included."""
     name = "crouch_walk"
     push_scale = 0.6
     push_share = 0.5
@@ -1011,14 +1112,47 @@ class CrouchWalk(Pushes, Locomotion):
     swing_weight = 0.4
     h_max = 1.03
     depth_min = 0.65
-    depth_start = 0.9
-    depth_ramp = (1e6, 15e6)
     stand_share = 0.15               # goals of exactly the standing height
     height_rate = 0.3                # /s the asked-for height moves toward the goal
     change_prob = 0.5
     change_every = (3.0, 8.0)        # s between goal changes, when they change
-    height_weight = 0.4
+    # 0.4 paid only ~+0.17/step for dropping from standing (~0.97) to a 0.9 goal, out of
+    # ~1.27/step: the walk's terms outweighed it and 60M+ steps stood tall whatever was asked
+    height_weight = 1.0
     height_sigma = 0.06              # x standing height
+    height_sigma_wide = 0.2          # the wide kernel's
+    height_wide_share = 0.5          # of height_weight
+    # the off-height cutoff: an episode ends (no penalty beyond the reward it forgoes) once the
+    # hips have stayed more than off_gap (x standing) from the asked-for height for off_grace s
+    # in a row. The weight alone (0.4, then 1.0) never got it off ~0.97: standing tall was a safe,
+    # well-paid choice whatever was asked. A fixed gap: one wide at first (a dial) would let
+    # standing tall pass the shallow goals the climb starts on, where it stalled before.
+    # The grace was 1.5 s: with the cutoff off, the
+    # policy of 2026-11-15 (crouch as a gait input) had 24 excursions past 1.5 s in 30
+    # episodes, all too high and 22 of them came back inside the gap (most within 3.5 s),
+    # still lagging down after a lowered goal; at 3 s, 11 of those 24 were cut
+    off_gap = 0.07
+    off_grace = 3.0
+    # the downward press (dial "press", 0 at the top): all episode, a push straight down on
+    # the pelvis while the hips are more than pd_band over the asked-for height, growing
+    # to press_down x pd_max x M g at pd_full over the band. It never lifts, so it can't
+    # hold up a wrestler who should fall, and it eases off as the hips drop. Each step
+    # costs press_cost x the mean press (x M g), so it is cheaper to crouch than to be
+    # pushed: the press puts the body in the low stances it never visits by itself
+    # (98% of steps at >= 0.95 after the opening), the cost makes it want them unaided
+    press_down = 0.0
+    pd_band = 0.02                   # m
+    pd_full = 0.08                   # m over the band at which the press is at its most
+    pd_max = 1.0                     # x M g: at 0.6 straight legs carried it (hips 0.93-0.97 against
+                                     # a 0.83 goal); at 1.0 within ~0.05, the policy of the time falling
+                                     # 2-3 s later; at 2.5 down to it, but over in ~2 s
+    pd_damp = 0.1                    # s: rising hips are pressed harder, falling ones less
+    press_cost = 1.0                 # reward per step per M g of press
+    _press_imp = 0.0
+    press_now = 0.0                  # N, the press at the last physics step (down_press)
+    success_err = 0.04               # mean height error (x standing) a success may have: at 0.08
+                                     # standing tall (~0.97) passed the shallow 0.9 goals, so the
+                                     # climb paid for not crouching until it hit a wall near 0.45
     depth_speed = 1.5
     speed_floor = 0.4
     lead_rate = 0.4                  # /s the lead-in lowers the hips
@@ -1026,20 +1160,39 @@ class CrouchWalk(Pushes, Locomotion):
     # tune: data/gait_params.json "low"), so deeper lead-ins only crouch and hand over
     # standing: the policy starts that walk itself
     lead_walk_min = 0.82
-    training = False
+    lead_pause = 0.4                 # s a walking lead-in holds the crouch before it walks
+    # s a low start (crouch, no walk) holds the posture once at the goal before the policy
+    # takes over; the policy can't act meanwhile, and the posture alone starts to topple.
+    # It was 0.7 (0.4 + 0.3). Latest policy of 2026-11-15, 40 low starts each, no shoves,
+    # fell in the first 5 s after handover / lead-ins that fell first: 0.7 s 17 of 34 / 6,
+    # 0.4 s 19/40 / 0, 0.2 s 15/40, 0.1 s 13/40, 0 s 8/40 / 0: hand over on arrival
+    lead_settle = 0.0
+    # ("hold": its first name, for a ladder started before the rename)
+    DIALS = {**Stage.DIALS, "depth": "depth_lo", "hold": "hand_hold", "low_start": "low_start",
+             "press": "press_down"}
     depth_lo = depth_min
-
-    def set_progress(self, steps: int):
-        super().set_progress(steps)
-        self.training = True
-        a, b = self.depth_ramp
-        f = float(np.clip((steps - a) / (b - a), 0.0, 1.0))
-        self.depth_lo = self.depth_start + (self.depth_min - self.depth_start) * f
+    low_start = 0.0
+    # (unused since the hip height became an action) the slots the hand-hold blended: each foot
+    # target's height (A_TARGETS rows 2, 3, z), which sets the hip height, and the
+    # pelvis pitch; the policy keeps the rest (foot placement, hands, head) to balance
+    hold_slots = (2 * 3 + 2, 3 * 3 + 2, 31)
+    assist_band = 0.5                # rad: the crouch pitches the pelvis forward (Locomotion.assist)
+    # the hand-hold is an opening help (Stage.hh_time): full for the first second, gone a
+    # second later. Held all episode, the wrestler learned to hang off the pelvis lift
+    hh_time = 1.0
+    hh_fade = 1.0
+    _ep_t = 0.0
+    assist_sag = 0.02                # m under the asked-for height before the lift engages
+    press_band = 0.02                # m over it before the press does
+    press_max = 0.5                  # x M g
+    hold_kp = 1.0                    # the hand-hold asks the table for the asked-for height plus
+                                     # this x how far the hips are below it (a fixed posture sags)
+    _crouch_only = False
 
     def _goal(self, rng) -> float:
         if rng.random() < self.stand_share:
             return 1.0
-        return float(rng.uniform(self.depth_lo if self.training else self.depth_min, self.h_max))
+        return float(rng.uniform(self.depth_lo, self.h_max))
 
     def speed_scale(self) -> float:
         return float(max(self.speed_floor, 1.0 - self.depth_speed * max(0.0, 1.0 - self.h_goal)))
@@ -1051,26 +1204,91 @@ class CrouchWalk(Pushes, Locomotion):
         self.pushing = False
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
+        if (self.h_goal != 1.0 and self.start_kind not in ("walking", "crouched")
+                and rng.random() < self.low_start):
+            self._crouch_only = True         # a low start: crouch to the goal, no walk
+            self.walking_start(env, rng)
+            self._crouch_only = False
         self.pushing = rng.random() < self.push_share
         self.reset_pushes(rng)
+        self.err_sum, self.err_n = 0.0, 0
+        self.off_t = 0.0
+        self._press_imp = 0.0
+        self.press_now = 0.0
+        self._ep_t = 0.0
+
+    def hand_hold_prior(self, env, a):
+        if self.h_now >= 1.0:
+            return None
+        w = env.me
+        z = float(env.data.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        f = self.h_now + self.hold_kp * (self.h_now - z)    # feedback: taller while the hips sit low
+        h = float(clamp(f, self.depth_min - 0.1, 1.0))
+        prior = np.full_like(a, np.nan)        # NaN: the policy's own
+        prior[A_HEIGHT] = height_action(h, w.height_base)    # (the action is relative to h_now)
+        return prior
+
+    def shape_action(self, env, a):
+        # the hip-height action is relative to the asked-for height (Wrestler.height_base):
+        # 0 asks the gait for exactly the height the observation asks for
+        env.me.height_base = self.h_now
+        return super().shape_action(env, a)
+
+    def assist_level(self) -> float:
+        # the training wheels come with the hand-hold, at its strength (and fade with it)
+        return self.hand_hold_level(self._ep_t)
 
     def perturb(self, env, dt):
+        self._ep_t = env.t
         if self.pushing:
             Pushes.perturb(self, env, dt)
+        w, d = env.me, env.data
+        want = self.h_now * pelvis_height(w.k, w.mods)
+        self.assist_z0 = want      # the wheels' lift props the hips up from assist_sag under the asked-for height
         Locomotion.perturb(self, env, dt)
+        k = self.assist_level()
+        pel = w.b["pelvis"]
+        over = float(d.xpos[pel][2]) - want - self.press_band
+        if k > 0.0 and over > 0.0:  # ... and a press holds them down to it
+            vz = float(d.subtree_linvel[pel][2])
+            mg = w.body.mass * 9.81
+            press = k * mg / self.assist_drop * (over + self.assist_lift_damp * vz)
+            press = float(clamp(press, 0.0, k * self.press_max * mg))
+            mujoco.mj_applyFT(env.model, d, np.array([0.0, 0.0, -press]), np.zeros(3), d.xipos[pel], pel,
+                              d.qfrc_applied)
+        kd = float(np.clip(self.press_down, 0.0, 1.0))
+        self.press_now = 0.0
+        if kd > 0.0:                # the downward press (never a lift)
+            vz = float(d.subtree_linvel[pel][2])
+            over = float(d.xpos[pel][2]) - want - self.pd_band
+            mg = w.body.mass * 9.81
+            f = kd * self.pd_max * mg * float(np.clip((over + self.pd_damp * vz) / self.pd_full, 0.0, 1.0))
+            if f > 0.0:
+                mujoco.mj_applyFT(env.model, d, np.array([0.0, 0.0, -f]), np.zeros(3), d.xipos[pel], pel,
+                                  d.qfrc_applied)
+                self._press_imp += f / mg * dt
+                self.press_now = f
 
     # lead-in: lower the hips, then walk
     def lead_in_pre(self) -> float:
-        return 0.0 if self.h_goal == 1.0 else abs(1.0 - self.h_goal) / self.lead_rate + 0.4
+        if self.h_goal == 1.0:
+            return 0.0
+        return abs(1.0 - self.h_goal) / self.lead_rate + (self.lead_pause if self.lead_in_walks() else 0.0)
 
     def lead_in_pose(self, env, a, t):
         if self.h_goal == 1.0:
             return
         f = 1.0 + (self.h_goal - 1.0) * min(1.0, t * self.lead_rate / abs(1.0 - self.h_goal))
-        apply_to_action(env.me, table_posture(env.me, f), a)
+        # through the gait's hip height, as the policy (A_HEIGHT 0) and the walk lab crouch:
+        # the hand-over then leaves the posture where it is. The gait's own ramp
+        # (HEIGHT_RATE) is slower than lead_rate, so it is set straight
+        w = env.me
+        w.height_base = f
+        w.gait.h_cmd = f
+        a[A_HEIGHT] = 0.0
 
     def lead_in_walks(self) -> bool:
-        return self.h_goal >= self.lead_walk_min
+        return self.h_goal >= self.lead_walk_min and not self._crouch_only
 
     def lead_in_floor(self) -> float:
         return min(1.0, self.h_goal) - 0.25
@@ -1080,9 +1298,17 @@ class CrouchWalk(Pushes, Locomotion):
         # the asked-for height then moves on to the goal at height_rate
         w = env.me
         self.h_now = float(env.data.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        w.height_base = self.h_now
 
     def height_obs(self, env, i):
         return np.array([self.h_now - 1.0, 1.0]) if i == 0 else np.zeros(HEIGHT_OBS)
+
+    def down_press(self) -> float:
+        return self.press_now
+
+    def height_goal(self, env):
+        w = env.me
+        return self.h_now * pelvis_height(w.k, w.mods)
 
     def _change_goal(self, env):
         old = self.speed_scale()
@@ -1108,20 +1334,67 @@ class CrouchWalk(Pushes, Locomotion):
         if env.t >= self.next_change:
             self._change_goal(env)
         step = self.height_rate * env.dt
-        self.h_now += float(np.clip(self.h_goal - self.h_now, -step, step))
+        self.h_now += float(clamp(self.h_goal - self.h_now, -step, step))
         r, done, info = super().task_reward(env)
         w, d = env.me, env.data
         z = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
         err = z - self.h_now
         hold = float(np.exp(-(err / self.height_sigma) ** 2))
-        self.terms["height"] = self.height_weight * hold
+        wide = float(np.exp(-(err / self.height_sigma_wide) ** 2))
+        pay = self.height_weight * (self.height_wide_share * wide + (1.0 - self.height_wide_share) * hold)
+        self.terms["height"] = pay
+        self.err_sum += abs(err)
+        self.err_n += 1
         info["height"], info["height_cmd"], info["height_err"], info["height_hold"] = z, self.h_now, abs(err), hold
-        return r + self.height_weight * hold, done, info
+        info["height_err_mean"] = self.err_sum / self.err_n
+        if self.press_down > 0.0:
+            press = self._press_imp / env.dt          # mean press over the step, x M g
+            self._press_imp = 0.0
+            self.terms["press"] = -self.press_cost * press
+            pay -= self.press_cost * press
+            info["press"] = press
+        self.off_t = self.off_t + env.dt if abs(err) > self.off_gap else 0.0
+        if self.off_t >= self.off_grace:
+            done, info["off_height"] = True, True
+        return r + pay, done, info
+
+
+class HarderPerturbed(CrouchWalk):
+    """crouch_walk with harder shoves: stronger (`push_scale` up to 0.8, the ladder's
+    push dial runs 0.6 -> 0.8) and in most episodes (`push_share`), at the whole depth
+    range from the start (crouch_walk has already widened it). Dropping the hips is
+    there to be used against them; the gate asks for more episodes kept up."""
+    name = "harder_perturbed"
+    push_scale = 0.8
+    push_share = 0.85
 
 
 class GotoFacing(Stage):
+    """Walk to a spot and face a given way. An episode is a success (task_ok) if it
+    stays up and the hips' mean distance to the spot is at most `ok_dist`.
+
+    Hand-hold: a velocity hint. The velocity-command inputs (C_VEL, which the walking
+    rungs followed and goto otherwise leaves 0) ask for a walk at the spot
+    (`hh_speed`, slowing within `hh_slow` of it), x hand_hold_level, so the policy
+    gets there with the walk it knows and, as the hint fades, has to read the goal
+    inputs itself. (Driving the footstep generator from a scripted walk command
+    instead, legs held neutral as in walking starts, fell over: the generator alone
+    doesn't balance, the walking policies do.)"""
     name = "goto_facing"
     max_time = 20.0
+    ok_dist = 0.3                    # m, as the gate's goal_dist
+    hh_speed = 0.35                  # m/s
+    hh_slow = 0.5                    # m
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        k = self.hand_hold_level()
+        if i == 0 and k > 0.0:
+            g = env.heading_xy(0, [*self.goal, 0.0])[:2]
+            dist = float(np.linalg.norm(g))
+            if dist > 0.05:
+                c[C_VEL] = k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
+        return c
 
     def reset(self, env, rng):
         env.me.set_pose(env.data, xy=rng.uniform(-0.5, 0.5, 2), yaw=rng.uniform(-np.pi, np.pi),
@@ -1132,6 +1405,7 @@ class GotoFacing(Stage):
         self.cmd_world = {"goal": self.goal, "face_yaw": rng.uniform(-np.pi, np.pi)}
         self.target = {"at": self.goal}
         self._prev_dist = None
+        self._dist_sum, self._dist_n = 0.0, 0
 
     def _goal_terms(self, env):
         d = env.data
@@ -1139,7 +1413,14 @@ class GotoFacing(Stage):
         dist = np.linalg.norm(d.xpos[w.b["pelvis"]][:2] - self.goal)
         prog = 0.0 if self._prev_dist is None else (self._prev_dist - dist) / env.dt
         self._prev_dist = dist
+        self._dist_sum += float(dist)
+        self._dist_n += 1
         return dist, np.clip(prog, -1, 1)
+
+    def _goal_info(self, info, dist):
+        info["goal_dist"] = float(dist)
+        info["goal_dist_mean"] = self._dist_sum / self._dist_n
+        info["task_ok"] = info["goal_dist_mean"] <= self.ok_dist
 
     def task_reward(self, env):
         d = env.data
@@ -1148,12 +1429,24 @@ class GotoFacing(Stage):
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.cmd_world["face_yaw"]) ** 2 / 0.2)
         bal, info = balance_reward(env, height_frac=0.85)
-        info["goal_dist"] = float(dist)
+        self._goal_info(info, dist)
         return 0.2 + 0.3 * prog + 0.3 * np.exp(-dist / 0.3) + 0.2 * face + 0.2 * bal, False, info
 
 
 class GotoGaze(GotoFacing):
+    """Walk to a spot looking at a point. Hand-hold: goto_facing's velocity hint,
+    and the gaze actions blended toward the point."""
     name = "goto_gaze"
+
+    def hand_hold_prior(self, env, a):
+        from .wrestler import A_GAZE, GAZE_RANGE
+        prior = np.full_like(a, np.nan)
+        w, d = env.me, env.data
+        _, Rh, _ = w.heading(d)
+        to = (self.cmd_world["gaze"] - d.site_xpos[w.site["head"]]) @ Rh
+        look = np.array([np.arctan2(to[1], to[0]), np.arctan2(to[2], np.hypot(to[0], to[1]))])
+        prior[A_GAZE] = np.clip(look / GAZE_RANGE, -1.0, 1.0)
+        return prior
 
     def reset(self, env, rng):
         super().reset(env, rng)
@@ -1172,23 +1465,55 @@ class GotoGaze(GotoFacing):
         to /= np.linalg.norm(to)
         gaze = np.exp(-(1 - float(look @ to)) / 0.05)
         bal, info = balance_reward(env, height_frac=0.85)
-        info["goal_dist"] = float(dist)
+        self._goal_info(info, dist)
         return 0.2 + 0.3 * prog + 0.3 * np.exp(-dist / 0.3) + 0.2 * gaze + 0.2 * bal, False, info
 
 
 # ---------------------------------------------------------------------- box
 class BoxStage(Stage):
+    """Hand-hold: the box starts nearer (`hh_dist` m away, against 0.7-1.0) and is
+    lighter (mass x (1 - `hh_light`)), both at full hand-hold, and goto_facing's
+    velocity hint asks for a walk at the box (`hh_speed`; pulling over, only up to
+    `hh_reach`, then a walk backward once a hand grips it)."""
     name = "box_push_over"
     scene = SceneSpec(1, box=True, dohyo=True)     # pushing out means over the bales
     max_time = 20.0
     ring_out_loses = True
     modes = (0,)        # 0 push over (onto back), 1 pull over (onto face), 2 push out
+    hh_speed = 0.3                   # m/s of the velocity hint (as goto_facing's)
+    hh_reach = 0.75                  # m: pull over's hint stops walking in here (back off once gripped)
+    hh_dist = (0.62, 0.7)            # m, wrestler to box centre (box half-depth 0.3; at 0.5-0.56
+                                     # a median belly already overlaps it at reset)
+    hh_light = 0.7
+
+    def command_obs(self, env, i):
+        # velocity hint: walk at the box (push over, push out: on through it), x hand-hold
+        c = super().command_obs(env, i)
+        k = self.hand_hold_level()
+        if i == 0 and k > 0.0:
+            g = env.heading_xy(0, env.data.xpos[env.box_body])[:2]
+            dist = max(float(np.linalg.norm(g)), 1e-6)
+            sign = 1.0
+            if self.mode == 1 and dist < self.hh_reach:      # pull over: once there, back off holding it
+                held = any(gr.active and gr.body == env.box_body for gr in env.me.grips)
+                sign = -1.0 if held else 0.0
+            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        return c
+
+    def _box_mass(self, env, f: float):
+        m, b = env.model, env.box_body
+        if getattr(self, "_box_m0", None) is None or self._box_m0[2] is not m:
+            self._box_m0 = (float(m.body_mass[b]), m.body_inertia[b].copy(), m)
+        m.body_mass[b] = self._box_m0[0] * f
+        m.body_inertia[b] = self._box_m0[1] * f
 
     def reset(self, env, rng):
         yaw = rng.uniform(-np.pi, np.pi)
         pos = rng.uniform(-0.3, 0.3, 2)
         env.me.set_pose(env.data, xy=pos, yaw=yaw, noise=0.04, rng=rng)
-        dist = rng.uniform(0.7, 1.0)
+        k = self.hand_hold_level()
+        dist = (1.0 - k) * rng.uniform(0.7, 1.0) + k * rng.uniform(*self.hh_dist)
+        self._box_mass(env, 1.0 - self.hh_light * k)
         bxy = pos + dist * np.array([np.cos(yaw), np.sin(yaw)])
         # box local +x ("face") points back at the wrestler
         env.set_box(bxy, yaw + np.pi + rng.uniform(-0.2, 0.2))
@@ -1240,15 +1565,197 @@ class BoxMixed(BoxStage):
     modes = (0, 1, 2)
 
 
+class MannequinStage(Stage):
+    """The box's tasks on a mannequin: wrestler B, a whole body holding a standing
+    pose (full effort, never tiring, never gripping), so the policy goes after
+    someone through the same inputs a bout fills (the opponent block, its body
+    sizes, the touch block). A box only ever lit its own 17 inputs, which no bout
+    uses, and the opponent's never learned anything (an input that is always zero
+    gets no gradient).
+
+    On its own the stiff body tips over at ~100 N on the chest, long before its feet
+    would slide. What makes it a target worth pushing, scaled by the `resist` dial
+    (0..1):
+      * a righting couple keeping its centre of mass over its feet: a spring and
+        damper force at the chest, capped at `topple_range` x its weight (a push at
+        the chest past that topples it), and the opposite force on its feet. No net
+        force, so it holds it up without holding it in place. It lets go past
+        `give_tilt` of lean, so a fall is a fall;
+      * pushing out (mode 2) only: soles of friction `slide_range`, and the cap at
+        `out_topple` x weight, so a shove slides it rather than felling it.
+    Modes as the box's (C_BOX one-hot): 0 push over (onto its back), 1 pull over
+    (onto its face), 2 push out of the ring. Felled the wrong way (or, pushing out,
+    at all) ends the episode with no bonus.
+
+    Hand-hold as BoxStage's: a closer start (`hh_dist` m between the pelvises, against
+    `far_dist`) and a velocity hint at the mannequin (pull over: up to `hh_reach`,
+    then backward once a hand holds it)."""
+    name = "mannequin_push_over"
+    scene = SceneSpec(2, dohyo=True)
+    max_time = 20.0
+    ring_out_loses = True
+    modes = (0,)
+    DIALS = {**Stage.DIALS, "resist": "resist"}
+    resist = 1.0
+    topple_range = (0.10, 0.35)      # x body weight, the righting torque's cap (as a force at the chest)
+    out_topple = 0.6                 # x body weight, the cap when pushing out
+    slide_range = (0.15, 0.35)       # sole friction when pushing out
+    give_tilt = 0.6                  # rad of chest lean past which the righting force lets go
+    stiffness = 3.0                  # x weight per m of centre-of-mass offset over the feet
+    damping = 0.3                    # s (x stiffness)
+    win_bonus = 10.0
+    hh_speed = 0.3
+    hh_reach = 0.95                  # m, pelvis to pelvis
+    hh_dist = (0.85, 0.95)           # m, pelvis to pelvis (bellies meet at ~0.65 on median bodies)
+    far_dist = (1.1, 1.6)
+
+    def resist_level(self) -> float:
+        return float(np.clip(self.resist, 0.0, 1.0))
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        k = self.hand_hold_level()
+        if i == 0 and k > 0.0:
+            g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+            dist = max(float(np.linalg.norm(g)), 1e-6)
+            sign = 1.0
+            if self.mode == 1 and dist < self.hh_reach:
+                held = any(gr.active and gr.body in env.opp.body_ids for gr in env.me.grips)
+                sign = -1.0 if held else 0.0
+            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        return c
+
+    def reset(self, env, rng):
+        d = env.data
+        yaw = rng.uniform(-np.pi, np.pi)
+        pos = rng.uniform(-0.3, 0.3, 2)
+        k = self.hand_hold_level()
+        dist = (1.0 - k) * rng.uniform(*self.far_dist) + k * rng.uniform(*self.hh_dist)
+        env.me.set_pose(d, xy=pos, yaw=yaw, noise=0.04, rng=rng)
+        bxy = pos + dist * np.array([np.cos(yaw), np.sin(yaw)])
+        env.opp.set_pose(d, xy=bxy, yaw=yaw + np.pi + rng.uniform(-0.3, 0.3), noise=0.02, rng=rng)
+        r = self.resist_level()
+        B = env.opp
+        weight = B.body.mass * 9.81
+        self.mode = int(rng.choice(self.modes))
+        if self.mode == 2:
+            self._cap = weight * self.out_topple
+            env.model.geom_friction[B.foot_geoms, 0] = self.slide_range[0] + r * (self.slide_range[1] - self.slide_range[0])
+            env.model.geom_priority[B.foot_geoms] = 1     # else the clay's (higher) friction wins
+        else:
+            self._cap = weight * (self.topple_range[0] + r * (self.topple_range[1] - self.topple_range[0]))
+        self._k = self.stiffness * weight
+        self._off0 = None
+        self._off_prev = None
+        self._let_go = False
+        self.cmd_world = {"box_mode": self.mode}
+        self._prev = None
+
+    def opponent_action(self, env):
+        from .wrestler import A_EFFORT, A_GRIP
+        a = np.zeros(env.action_space.shape)
+        a[A_EFFORT] = 1.0
+        a[A_GRIP] = -1.0
+        m = env.opp.muscles             # a mannequin doesn't tire
+        m.body_stamina = 1.0
+        m.joint_stamina[:] = 1.0
+        return a
+
+    def _offset(self, env) -> np.ndarray:
+        """B's centre of mass over the middle of its feet (xy, world)."""
+        d, B = env.data, env.opp
+        mid = 0.5 * (d.site_xpos[B.site["foot_l"]] + d.site_xpos[B.site["foot_r"]])
+        return d.subtree_com[B.b["pelvis"]][:2] - mid[:2]
+
+    def perturb(self, env, dt):
+        d, B = env.data, env.opp
+        c = B.b["chest"]
+        for b in (c, B.b["foot_l"], B.b["foot_r"]):
+            d.xfrc_applied[b, :2] = 0.0
+        if self._let_go:
+            return
+        if d.xmat[c].reshape(3, 3)[2, 2] < np.cos(self.give_tilt) or env.fell(1):
+            self._let_go = True
+            return
+        off = self._offset(env)               # (as of the last physics step: fine at 2 ms)
+        if self._off0 is None:
+            self._off0 = off.copy()           # its own stance is the rest point
+        off = off - self._off0
+        vel = np.zeros(2) if self._off_prev is None else (off - self._off_prev) / dt
+        self._off_prev = off
+        F = -self._k * (off + self.damping * vel)
+        n = float(np.linalg.norm(F))
+        if n > self._cap:
+            F *= self._cap / n
+        # a couple: F at the chest, -F shared by the feet (a torque on the chest
+        # alone just bends the spine)
+        d.xfrc_applied[c, :2] = F
+        d.xfrc_applied[B.b["foot_l"], :2] = -0.5 * F
+        d.xfrc_applied[B.b["foot_r"], :2] = -0.5 * F
+
+    def assist_level(self) -> float:
+        return 0.0 if getattr(self, "_let_go", True) else self.resist_level()
+
+    def _score(self, env) -> float:
+        d = env.data
+        fwd_z = float(d.xmat[env.opp.b["chest"]].reshape(3, 3)[2, 0])   # > 0: tipping onto its back
+        if self.mode == 0:
+            return fwd_z
+        if self.mode == 1:
+            return -fwd_z
+        return float(np.hypot(*d.xpos[env.opp.b["pelvis"]][:2])) / env.cfg.ring_radius
+
+    def task_reward(self, env):
+        d = env.data
+        B = env.opp
+        if env.fouled(0):                     # a punch (kinjite): over, nothing won
+            return -self.win_bonus, True, {"win": False, "foul": True}
+        score = self._score(env)
+        prog = 0.0 if self._prev is None else (score - self._prev) / env.dt
+        self._prev = score
+        down = env.fell(1) or d.xmat[B.b["chest"]].reshape(3, 3)[2, 2] < 0.5
+        out = bool(env.events["out_of_ring"][1])
+        win = out if self.mode == 2 else (down and score > 0.3)
+        target = 0.5 * (d.xpos[B.b["pelvis"]] + d.xpos[B.b["chest"]])
+        hand_mid = 0.5 * (d.site_xpos[env.me.site["hand_l"]] + d.site_xpos[env.me.site["hand_r"]])
+        reach = np.exp(-np.linalg.norm(hand_mid - target) / 0.5)
+        bal, info = balance_reward(env, height_frac=0.8)
+        r = 0.1 + 0.5 * np.clip(prog, -1, 1) + 0.2 * reach + 0.2 * bal
+        if win:
+            r += self.win_bonus
+        info.update(win=bool(win), mannequin_score=float(score))
+        return r, bool(win or down or out), info
+
+
+class MannequinPushOver(MannequinStage):
+    name = "mannequin_push_over"
+    modes = (0,)
+
+
+class MannequinPullOver(MannequinStage):
+    name = "mannequin_pull_over"
+    modes = (1,)
+
+
+class MannequinMixed(MannequinStage):
+    name = "mannequin_mixed"
+    modes = (0, 1, 2)
+
+
 # ---------------------------------------------------------------------- opponents
 class OpponentStage(Stage):
-    """Bout against wrestler B. B is driven by a frozen policy (or holds still)."""
+    """Bout against wrestler B. B is driven by a frozen policy (or holds still).
+
+    Hand-hold (static_opponent): the pair starts shifted along the line between them,
+    B's back to the bales, B's hips `hh_edge` m inside the ring's edge at full
+    hand-hold (a start-state curriculum: out first from close, then from further)."""
     name = "static_opponent"
     scene = SceneSpec(2, dohyo=True)
     max_time = 30.0
     ring_out_loses = True
     win_bonus = 10.0
     opponent_fights = False
+    hh_edge = 0.5                    # m
 
     def __init__(self, opponent_path: str | None = None, opponent_pool: str | None = None,
                  pool_refresh: int = 20, **kw):
@@ -1278,11 +1785,13 @@ class OpponentStage(Stage):
         self._episodes += 1
         sep = rng.uniform(0.8, 1.0)
         a = rng.uniform(-np.pi, np.pi)
-        off = sep * np.array([np.cos(a), np.sin(a)])
+        u = np.array([np.cos(a), np.sin(a)])
+        off = sep * u
+        shift = self.hand_hold_level() * max(0.0, env.cfg.ring_radius - self.hh_edge - sep) * u
         pose = SHIKIRI_POSE if self.opponent_fights else None
         pitch = SHIKIRI_PITCH if self.opponent_fights else 0.0
-        env.me.set_pose(env.data, pose, xy=-off, yaw=a, pitch=pitch, noise=0.04, rng=rng)
-        env.opp.set_pose(env.data, pose, xy=off, yaw=a + np.pi, pitch=pitch, noise=0.04, rng=rng)
+        env.me.set_pose(env.data, pose, xy=shift - off, yaw=a, pitch=pitch, noise=0.04, rng=rng)
+        env.opp.set_pose(env.data, pose, xy=shift + off, yaw=a + np.pi, pitch=pitch, noise=0.04, rng=rng)
         self.cmd_world = {"fight": True}
         self._prev_edge = None
 
@@ -1365,9 +1874,11 @@ class Economy(Sumo):
 
 
 STAGES = {cls.name: cls for cls in [
-    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, GotoFacing,
+    Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
+    GotoFacing,
     GotoGaze,
-    BoxPushOver, BoxPullOver, BoxMixed, StaticOpponent, Sumo, Economy]}
+    BoxPushOver, BoxPullOver, BoxMixed, MannequinPushOver, MannequinPullOver, MannequinMixed,
+    StaticOpponent, Sumo, Economy]}
 CURRICULUM = list(STAGES)
 
 

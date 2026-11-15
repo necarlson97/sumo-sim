@@ -27,7 +27,7 @@ extends Node3D
 ##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
 ##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
-##           C stat cards on/off | I event icons on/off | T training panel on/off
+##           Esc quit | C cards: portrait / body only / none | I event icons on/off | T training panel on/off
 ##
 ## The ground is the raised dohyo (dohyo.tscn) for stages that wrestle on it,
 ## otherwise a flat floor with the dohyo's markings (flat_ground.tscn).
@@ -101,10 +101,15 @@ var hud_speed: Label          # second row: the timescale
 var hud_detail: Label         # second row: what the live rung is testing (body, traits)
 var hud_paused: Label
 var hud_title: Label
+var hud_pill: Control         # the header, which the left body-only card sits under
 var progress: ProgressBar
 var ui: CanvasLayer
 var cards: Array = []
-var show_cards := true
+## C cycles the cards: the portrait stat card, the body figure alone on a tall
+## card, or none. Training replays start on "body", bouts on "portrait".
+const CARD_MODES := ["portrait", "body", "none"]
+var card_mode := "portrait"
+var cards_toggled := false  # once C is pressed, its choice sticks across file loads
 var icons: Node3D
 var show_icons := true
 var train_panel: Control
@@ -205,6 +210,7 @@ func _build_environment() -> void:
 	ui.layer = 1
 	add_child(ui)
 	var pill := PanelContainer.new()
+	hud_pill = pill
 	pill.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 20, Vector2(18, 10)), Vector2(0, 4), 0.08))
 	pill.position = Vector2(22, 18)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -244,7 +250,7 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
@@ -394,6 +400,8 @@ func _load(path: String) -> bool:
 	live_meta = meta
 	set_meta("title", "%s  ·  %s" % [path.get_file().get_basename(), str(meta.get("stage", "?")).to_upper()])
 	set_meta("subtitle", "")
+	if not cards_toggled:
+		card_mode = "portrait" if (meta.has("east") or meta.has("west")) else "body"
 	_build_cards(data)
 	train_panel = TrainPanel.new()
 	ui.add_child(train_panel)
@@ -415,17 +423,32 @@ func _build_cards(data: Dictionary) -> void:
 			prefixes.append(n.trim_suffix("pelvis"))
 	for i in prefixes.size():
 		var on_left: bool = prefixes.size() > 1 and i == 0
-		var card := StatCard.new()
-		ui.add_child(card)
-		card.setup(data, prefixes[i], info.get(prefixes[i], {}), on_left, wounds.get(prefixes[i]))
-		var margin := 28.0
-		card.anchor_left = 0.0 if on_left else 1.0
-		card.anchor_right = card.anchor_left
-		card.offset_left = margin if on_left else -StatCard.W - margin
-		card.offset_right = card.offset_left + StatCard.W
-		card.offset_top = 132.0
-		card.visible = show_cards
-		cards.append(card)
+		for body_only in [false, true]:
+			var card := StatCard.new()
+			card.body_only = body_only
+			card.set_meta("on_left", on_left)
+			ui.add_child(card)
+			card.setup(data, prefixes[i], info.get(prefixes[i], {}), on_left, wounds.get(prefixes[i]))
+			card.anchor_left = 0.0 if on_left else 1.0
+			card.anchor_right = card.anchor_left
+			_place_card_x(card, StatCard.W)
+			card.offset_top = 132.0
+			cards.append(card)
+	_show_cards()
+
+
+const CARD_MARGIN := 28.0
+
+
+func _place_card_x(card: Control, w: float) -> void:
+	var on_left: bool = card.get_meta("on_left")
+	card.offset_left = CARD_MARGIN if on_left else -w - CARD_MARGIN
+	card.offset_right = card.offset_left + w
+
+
+func _show_cards() -> void:
+	for c in cards:
+		c.visible = card_mode != "none" and c.body_only == (card_mode == "body")
 
 
 ## A face on every wrestler's head, and their breathing. Replays from before
@@ -596,7 +619,8 @@ func _process(delta: float) -> void:
 	play_time = clamp(play_time, 0.0, total + END_HOLD)
 	_pose_bodies()
 	for c in cards:
-		c.update(minf(play_time, total))
+		if c.visible:
+			c.update(minf(play_time, total))
 	if train_panel and train_panel.visible:
 		train_panel.place_above(progress.get_global_rect().position.y - 12.0)
 		train_panel.update(minf(play_time, total))
@@ -690,12 +714,34 @@ func _lift_cards() -> void:
 	if train_panel and train_panel.visible and train_panel.strip:
 		var room: float = train_panel.strip.get_global_rect().position.y - 10.0
 		for card in cards:
+			if card.body_only:
+				continue
 			# its drawn height: the info block's foot (size.y can lag the layout)
 			var tall: float = card.info.get_global_rect().end.y + StatCard.PAD - card.global_position.y
 			top = minf(top, room - tall)
 	top = maxf(top, HIGHEST)
 	for card in cards:
+		if not card.body_only:
+			card.offset_top = top
+	_fit_body_cards()
+
+
+## Body-only cards run from the top of the screen (the left one from under the
+## header) down to just above the training panel's strip, or the progress bar.
+func _fit_body_cards() -> void:
+	var bottom := progress.get_global_rect().position.y - 16.0
+	if train_panel and train_panel.visible and train_panel.strip:
+		bottom = train_panel.strip.get_global_rect().position.y - 10.0
+	for card in cards:
+		if not (card.body_only and card.visible):
+			continue
+		var top := CARD_MARGIN
+		if card.get_meta("on_left"):
+			top = hud_pill.get_global_rect().end.y + 12.0
 		card.offset_top = top
+		card.fit_height(bottom - top)
+		_place_card_x(card, card.size.x)
+		card.offset_bottom = top + card.size.y
 
 
 ## Pass this frame's camera turn (orbiting, or follow swinging the aim) on to
@@ -724,6 +770,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_dist = min(20.0, cam_dist * 1.1)
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
+			KEY_ESCAPE:
+				get_tree().quit()
 			KEY_SPACE:
 				paused = not paused
 			KEY_RIGHT:
@@ -741,9 +789,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F:
 				follow = not follow
 			KEY_C:
-				show_cards = not show_cards
-				for c in cards:
-					c.visible = show_cards
+				card_mode = CARD_MODES[(CARD_MODES.find(card_mode) + 1) % CARD_MODES.size()]
+				cards_toggled = true
+				_show_cards()
 			KEY_T:
 				show_train = not show_train
 				if train_panel:

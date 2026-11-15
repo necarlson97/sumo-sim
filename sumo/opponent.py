@@ -6,7 +6,7 @@ import pickle
 
 import numpy as np
 
-from .env import OBS_DIM, obs_columns
+from .env import OBS_DIM, OPP_PRESENT, OPPONENT_COLUMNS, obs_columns
 
 
 class FrozenPolicy:
@@ -33,7 +33,21 @@ class FrozenPolicy:
             if getattr(vn, "norm_reward", False):
                 self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
 
+        # Trained without an opponent (env.OPPONENT_COLUMNS were constant zeros to it):
+        # its normalizer squashed their variance to ~0, so a real opponent there
+        # would come in clipped at +-clip, onto first-layer weights that never
+        # trained. It is fed the zeros it knows (a stand_perturbed policy as
+        # static_opponent's wrestler B stands as it learned to, blind to A).
+        self.blind = False
+        if self.obs_rms is not None:
+            own = np.arange(n_in) if self.columns is None else self.columns
+            at = np.flatnonzero(own == OPP_PRESENT)
+            self.blind = bool(len(at)) and float(self.obs_rms.mean[at[0]]) == 0.0
+
     def _norm(self, obs: np.ndarray) -> np.ndarray:
+        if self.blind:
+            obs = obs.copy()
+            obs[..., OPPONENT_COLUMNS] = 0.0
         if self.columns is not None:
             obs = obs[..., self.columns]
         if self.obs_rms is not None:

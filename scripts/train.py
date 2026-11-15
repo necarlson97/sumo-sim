@@ -31,7 +31,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs  # noqa: E402
-from sumo.env import ACTOR_OBS_DIM, OBS_DIM, obs_columns  # noqa: E402
+from sumo.env import ACTOR_OBS_DIM, OBS_DIM, OPP_PRESENT, OPPONENT_COLUMNS, obs_columns  # noqa: E402
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
@@ -78,8 +78,9 @@ class SaveCallback(BaseCallback):
             self.model.get_env().env_method("set_progress", n - self.rung_start)
         for i, info in enumerate(self.locals.get("infos", [])):
             ep = info.get("episode")
-            if ep is not None:
-                self.episodes[self.env_stages[i]].append((ep["r"], ep["l"]))
+            if ep is not None:          # a rehearsal worker's info names the episode's stage
+                st = info.get("stage", self.env_stages[i])
+                self.episodes.setdefault(st, collections.deque(maxlen=100)).append((ep["r"], ep["l"]))
         venv = self.model.get_env()
         if n - self.last_save >= self.every:
             self.last_save = n
@@ -129,7 +130,15 @@ class DifficultyCallback(BaseCallback):
                           values=diff_mod.dial_values(self.dials, self.adapter.difficulty))
         diff_mod.save(self.run_dir, self.state)
 
+    def _set_all(self, vals: dict):
+        venv = self.model.get_env()
+        venv.env_method("set_dials", vals, indices=self.main)
+        others = [j for j in range(venv.num_envs) if j not in self.main]
+        if others:
+            venv.env_method("set_dials", vals, own=False, indices=others)
+
     def _on_training_start(self):
+        self._set_all(diff_mod.dial_values(self.dials, self.adapter.difficulty))
         self.changed_at = self.num_timesteps
         hist = self.state.setdefault("history", [])
         if not hist or hist[-1][1] != self.adapter.difficulty:
@@ -154,11 +163,7 @@ class DifficultyCallback(BaseCallback):
                 continue
             d = self.adapter.difficulty
             vals = diff_mod.dial_values(self.dials, d)
-            venv = self.model.get_env()
-            venv.env_method("set_dials", vals, indices=self.main)
-            others = [j for j in range(venv.num_envs) if j not in self.main]
-            if others:
-                venv.env_method("set_dials", vals, push=False, indices=others)
+            self._set_all(vals)
             self.changed_at = n
             self.state["history"].append([n, d])
             self._save()
@@ -193,9 +198,10 @@ NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't 
 def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     """Load a policy to continue from. One saved with an older layout -- fewer
     inputs (before the gait clock, or the walk command's observation) and/or
-    fewer actions (before the walk command) -- is rebuilt at today's sizes: old
-    weights copied, zero weights on the new inputs, and zero weights and bias on
-    the new outputs (a walk command of 0, so the gait generator stays off). It
+    fewer actions (before the walk command, or the hip height) -- is rebuilt at
+    today's sizes: old weights copied, zero weights on the new inputs, and zero
+    weights and bias on the new outputs (a walk command of 0, so the gait generator
+    stays off; a hip height of 0, the neutral stance). It
     behaves exactly as before until training starts using them."""
     old = PPO.load(path, device="cpu")
     n_old = old.observation_space.shape[0]
@@ -223,6 +229,22 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     model.num_timesteps = old.num_timesteps
     print(f"widened {path}: {n_old} -> {OBS_DIM} inputs, {a_old} -> {N_ACTIONS} actions", flush=True)
     return model
+
+
+def silence_unseen_opponent(model, obs_rms):
+    """A policy that has never had an opponent (its normalizer never saw the
+    opponent block's present flag set) has random, never-trained first-layer
+    weights on every input only an opponent fills (env.OPPONENT_COLUMNS: an input
+    that is always zero gets no gradient). Zero them, actor and critic, so those
+    inputs start silent, as new inputs do (load_init), and are learned from there
+    on. A no-op on the rungs without an opponent, where the inputs are zero anyway."""
+    if float(obs_rms.mean[OPP_PRESENT]) != 0.0:
+        return
+    cols = torch.as_tensor(OPPONENT_COLUMNS)
+    with torch.no_grad():
+        for net in (model.policy.mlp_extractor.policy_net, model.policy.mlp_extractor.value_net):
+            net[0].weight[:, cols] = 0.0
+    print(f"no opponent seen yet: first-layer weights on its {len(cols)} inputs zeroed", flush=True)
 
 
 def widen_obs_rms(obs_rms):
@@ -353,12 +375,19 @@ def main():
     rehearse = [r for r in args.rehearse.split(",") if r]
     for r in rehearse:
         assert r in CURRICULUM, f"unknown stage {r}"
+    # rehearsal workers each draw a stage from the whole list every episode (SumoEnv
+    # with several stages), run as at the end of its rung (SumoEnv rehearsal): with
+    # one fixed stage per worker, a list longer than the workers lost its tail
     n_reh = round(args.n_envs * args.rehearse_frac) if rehearse else 0
-    env_stages = [args.stage] * (args.n_envs - n_reh) + [rehearse[i % len(rehearse)] for i in range(n_reh)]
+    reh = ",".join(rehearse)
+    env_stages = [args.stage] * (args.n_envs - n_reh) + [reh] * n_reh
     env_fns = []
     for i, st in enumerate(env_stages):
-        env_fns += make_env_fns(st, 1, args.seed + i, stage_kwargs if st == args.stage else None, env_kwargs)
-    print("workers:", dict(collections.Counter(env_stages)), flush=True)
+        main = i < args.n_envs - n_reh
+        env_fns += make_env_fns(st, 1, args.seed + i, stage_kwargs if main else None,
+                                env_kwargs if main else {**env_kwargs, "rehearsal": True})
+    print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
+          if n_reh else "", flush=True)
     venv = SubprocVecEnv(env_fns, start_method=MP_START)
     venv = VecMonitor(venv)
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
@@ -387,6 +416,7 @@ def main():
             # unit scale instead, so they enter the network at their raw size
             flat = (obs_rms.var < 1e-6) & (np.abs(obs_rms.mean) < 1e-6)
             venv.obs_rms.mean[flat], venv.obs_rms.var[flat] = 0.0, 1.0
+            silence_unseen_opponent(model, venv.obs_rms)
         if args.min_log_std is not None:
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)

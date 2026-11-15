@@ -79,6 +79,14 @@ const DIALS := {
 	"body": ["body variety", Color("3aa6b4"), "body dial: how much of the league's range of bodies the learner is dealt\n" +
 		"(a made-up wrestler every episode: heights, weights, limb sizes). Follows the difficulty;\n" +
 		"the gate judges every test body at 100%."],
+	"hand_hold": ["hand-hold", Color("8fb35a"), "hand-hold: how much the rung's helper still does (a scripted push on the
+" +
+		"actions, a nearer or lighter task, training wheels: each rung its own). Full at difficulty 0,
+" +
+		"gone by 50%; the gate never has it."],
+	"hold": ["hand-hold", Color("8fb35a"), "hand-hold (its first name): how much the rung's helper still does.
+" +
+		"Full at difficulty 0, gone by 50%; the gate never has it."],
 }
 
 # the ladder's gate conditions under plain names: info key -> [name, hover text]

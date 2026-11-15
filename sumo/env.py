@@ -9,6 +9,7 @@ processes stay small. Frozen opponent policies are loaded lazily.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import fields
 
 import gymnasium as gym
@@ -65,7 +66,25 @@ PRE_HEIGHT_OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
 # 0 with no foot loaded). What soles and an inner ear would tell a wrestler.
 FOOT_OBS = 10
 PRE_FOOT_OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
-ACTOR_OBS_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
+# Touch (added for the mannequin and bout rungs, last of the actor's inputs, before
+# the privileged block; SumoEnv._touch_obs), all zero without an opponent:
+#   the opponent's balance, as FOOT_OBS (foot loads / their weight, centres of
+#     pressure, capture point -- relative to their waist root -- and capture point
+#     minus centre of pressure), in my heading frame;
+#   their rates: pelvis angular velocity, and 0.3 x the velocity of each effector;
+#   each of my hands: holding them, holding their mawashi, the point held (in their
+#     pelvis frame: front / side / back of the belt reads the same however we stand);
+#   each of their hands holding me: on my mawashi, the point held (my pelvis frame);
+#   what I feel of them: their force on my head and trunk, and on my limbs (contacts
+#     and grips, over the control step, / my weight), in my heading frame.
+# Off (today's layout, without it) unless SUMO_TOUCH_OBS=1, so a ladder climb on the
+# older layout carries on undisturbed; obs_columns maps the older layout into it.
+TOUCH_ON = os.environ.get("SUMO_TOUCH_OBS", "0") == "1"
+GRIP_OBS = 5                       # per hand of mine
+HELD_OBS = 4                       # per hand of theirs
+TOUCH_OBS = (FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6) if TOUCH_ON else 0
+PRE_TOUCH_ACTOR_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
+ACTOR_OBS_DIM = PRE_TOUCH_ACTOR_DIM + TOUCH_OBS
 # Privileged inputs, for the critic only (asymmetric actor-critic): train.py
 # keeps the actor's weights on them at zero, so the policy never depends on them
 # and a bout needs nothing it can't sense. The push being applied
@@ -81,6 +100,19 @@ OBS_DIM = ACTOR_OBS_DIM + PRIV_OBS
 CLOCK_OBS = [SELF_DIM + OPP_DIM + BOX_DIM + 16, SELF_DIM + OPP_DIM + BOX_DIM + 17]
 PRE_GAIT_OBS_DIM = PRE_BODY_OBS_DIM - GAIT_OBS
 PRE_CLOCK_OBS_DIM = PRE_GAIT_OBS_DIM - 2
+PRE_TOUCH_OBS_DIM = PRE_TOUCH_ACTOR_DIM + PRIV_OBS    # the layout before the touch block
+
+# Inputs that only an opponent fills (the opponent block, their sizes and
+# handedness in the body block, the touch block), today's columns; OPP_PRESENT is
+# the opponent block's "present" flag. A policy whose normalizer never saw that
+# flag set never had an opponent: those inputs were constant zeros to it, their
+# first-layer weights never trained (see opponent.FrozenPolicy, train.py
+# silence_unseen_opponent).
+_BODY_OPP = PRE_BODY_OBS_DIM + 2 + len(MOD_FIELDS)                 # body block: opponent's height, weight z
+OPP_PRESENT = SELF_DIM
+OPPONENT_COLUMNS = np.concatenate([np.arange(SELF_DIM, SELF_DIM + OPP_DIM), [_BODY_OPP, _BODY_OPP + 1],
+                                   [PRE_HAND_OBS_DIM + 1],                # their handedness
+                                   np.arange(PRE_TOUCH_ACTOR_DIM, ACTOR_OBS_DIM)]).astype(int)
 
 
 def obs_columns(n_old: int) -> np.ndarray:
@@ -88,7 +120,9 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
-    if n_old in (ACTOR_OBS_DIM, PRE_FOOT_OBS_DIM, PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
+    if TOUCH_ON and n_old == PRE_TOUCH_OBS_DIM:
+        return np.concatenate([np.arange(PRE_TOUCH_ACTOR_DIM), np.arange(ACTOR_OBS_DIM, OBS_DIM)])
+    if n_old in (PRE_TOUCH_ACTOR_DIM, PRE_FOOT_OBS_DIM, PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
         return np.arange(n_old)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
     if n_old == PRE_BODY_OBS_DIM:
@@ -102,21 +136,37 @@ def obs_columns(n_old: int) -> np.ndarray:
     raise ValueError(f"no known observation layout with {n_old} inputs (now {OBS_DIM})")
 
 
+REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
+
+
 class SumoEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 50}
 
     def __init__(self, stage: str = "stand", sim_cfg: SimConfig | None = None,
                  stage_kwargs: dict | None = None, record: bool = False,
                  render_mode: str | None = None, athletes: list[Athlete | None] | None = None,
-                 opponent_athletes: list[Athlete] | None = None, body_difficulty: float = 0.0):
+                 opponent_athletes: list[Athlete] | None = None, body_difficulty: float = 0.0,
+                 rehearsal: bool = False):
         """`athletes[i]` sets wrestler i's body and trait modifiers (None = the
         default body). With `opponent_athletes`, wrestler B is redrawn from that
         list every episode. With `body_difficulty` > 0 (body randomization, see
         roster.random_athlete) every wrestler not drawn from `opponent_athletes`
-        is a new made-up one each episode, spread over that share of the league."""
+        is a new made-up one each episode, spread over that share of the league.
+
+        `stage` may name several stages, comma-separated: each episode draws one
+        (info "stage" names it). A `rehearsal` worker (train.py --rehearse) runs its
+        stages as at the end of their own rungs: their curricula (Stage.set_progress:
+        training aids, head cost, walking starts) are set to finished once, and the
+        set_progress calls that follow, which count the *current* rung's steps, pass
+        it by; without that every rung's start switched the old aids back on."""
         from .stages import make_stage
         self.cfg = sim_cfg or SimConfig()
-        self.stage = make_stage(stage, **(stage_kwargs or {}))
+        self.stages = [make_stage(s, **(stage_kwargs or {})) for s in stage.split(",")]
+        self.stage = self.stages[0]
+        self.rehearsal = rehearsal
+        if rehearsal:
+            for s in self.stages:
+                s.set_progress(REHEARSAL_DONE)
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
         self.body_difficulty = float(body_difficulty)
@@ -158,14 +208,17 @@ class SumoEnv(gym.Env):
         if self.body_difficulty > 0 and self._tags is None:
             self._tags = roster.load_tags()
 
-    def set_dials(self, dials: dict, push: bool = True):
+    def set_dials(self, dials: dict, own: bool = True):
         """A rung's difficulty dials (sumo/difficulty.py) for the following episodes:
-        'body' -> set_body_difficulty, 'push' -> the stage's push_scale (only when
-        `push`: rehearsal workers keep their own stage's shoves)."""
+        'body' -> set_body_difficulty, the rest -> the stage's (Stage.set_dial; only
+        when `own`: rehearsal workers keep their own stage's)."""
         if "body" in dials:
             self.set_body_difficulty(dials["body"])
-        if push and "push" in dials and hasattr(self.stage, "push_scale"):
-            self.stage.push_scale = float(dials["push"])
+        if own:
+            for k, v in dials.items():
+                if k != "body":
+                    for s in self.stages:
+                        s.set_dial(k, v)
 
     def _body_block(self, i: int) -> np.ndarray:
         a = self._built_for[i]
@@ -208,6 +261,9 @@ class SumoEnv(gym.Env):
         self.geom_owner = np.full(m.ngeom, -1)
         for i, w in enumerate(self.wrestlers):
             self.geom_owner[w.geoms] = i
+        # the same as Python lists, for _scan_contacts' per-contact loop
+        self._geom_owner_list = self.geom_owner.tolist()
+        self._foot_geoms_list = [w.foot_geoms.tolist() for w in self.wrestlers]
         # hand geom -> (wrestler, hand), for strikes on the opponent
         self.hand_of = {int(g): (i, h) for i, w in enumerate(self.wrestlers) for h, g in enumerate(w.hand_geoms)}
         self.strikes = [StrikeTracker(self, i) for i in range(len(self.wrestlers))] \
@@ -228,12 +284,27 @@ class SumoEnv(gym.Env):
                 g[self.box_geom] = (self.box_body, gc.max_force_box)
             self.grippable.append(g)
         self._f6 = np.zeros(6)
+        # stages may change model constants for an episode (the mannequin's sole
+        # friction); every reset starts from the built model's
+        self._geom_friction0 = m.geom_friction.copy()
+        self._geom_priority0 = m.geom_priority.copy()
+        # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
+        # summed over the control step's physics steps; geom / body -> which of the two
+        self._feel = np.zeros((len(self.wrestlers), 2, 3))
+        self._limb_of = {g: int(r == 2) for w in self.wrestlers for g, r in w.geom_region.items()}
+        self._limb_of_body = {int(m.geom_bodyid[g]): v for g, v in self._limb_of.items()}
 
     # ------------------------------------------------------------------ gym API
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = np.random.default_rng(seed)
+        if len(self.stages) > 1:           # several stages: draw this episode's
+            new = self.stages[int(self.rng.integers(len(self.stages)))]
+            rebuild = new.scene != self.stage.scene
+            self.stage = new
+            if rebuild:
+                self._build()
         n = self.stage.scene.n_wrestlers
         if self.body_difficulty > 0:
             a = self._resolve_athletes()
@@ -250,6 +321,8 @@ class SumoEnv(gym.Env):
         if self._resolve_athletes() != self._built_for:
             self._build()
         self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]
+        self.model.geom_friction[:] = self._geom_friction0
+        self.model.geom_priority[:] = self._geom_priority0
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
@@ -268,6 +341,11 @@ class SumoEnv(gym.Env):
         # recording, its frames go in the replay too, flagged in control_log, and
         # the replay's clock (rec_t) runs lead_t ahead of self.t from then on
         self.control_log = []     # per frame, 1 while the lead-in drives the wrestler, else 0
+        # per frame, how much of the policy's action the stage's hand-hold took over
+        # (Stage.shape_action's steering, 0..1: e.g. crouch_walk's posture)
+        self.steer_log = []
+        self.height_log = []      # per frame, the stage's asked-for pelvis height (m, None = none)
+        self.press_log = []       # per frame, N the stage presses the hips down with (Stage.down_press)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": []} for _ in self.wrestlers]
@@ -289,10 +367,12 @@ class SumoEnv(gym.Env):
             for g in w.grips:
                 g.ended = None
         self.events = self._empty_events()
+        self._feel[:] = 0.0
         if self.finish is not None:
             self.finish.reset()
         for s in self.strikes:
             s.reset()
+        self.stage.steering = 0.0         # no action shaped yet this episode
         self.stage.reset(self, self.rng)
         # an intimidating wrestler's opponent comes to the tachiai already drained
         for i, w in enumerate(self.wrestlers):
@@ -309,18 +389,25 @@ class SumoEnv(gym.Env):
         return self.observe(0), {}
 
     def set_progress(self, steps: int):
-        """Training steps done so far on the current ladder rung (for stage curricula)."""
-        self.stage.set_progress(steps)
+        """Training steps done so far on the current ladder rung (for stage curricula;
+        a rehearsal worker's stages stay finished)."""
+        if self.rehearsal:
+            return
+        for s in self.stages:
+            s.set_progress(steps)
 
     def step(self, action):
         m, d = self.model, self.data
         self.raw_action = np.asarray(action, dtype=float)
-        self.me.set_action(action, self.dt, d)
+        if self.raw_action.shape[0] < N_ACTIONS:      # an older policy's shorter action: 0 = untouched
+            self.raw_action = np.concatenate([self.raw_action, np.zeros(N_ACTIONS - self.raw_action.shape[0])])
+        self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
         if self.opp is not None:
             self.opp.set_action(self.stage.opponent_action(self), self.dt, d)
         for w in self.wrestlers:
             w.begin_step(d)
         self.events = self._empty_events()
+        self._feel[:] = 0.0
         if self.finish is not None:
             self.finish.begin_step()
         h = self.cfg.timestep
@@ -338,6 +425,8 @@ class SumoEnv(gym.Env):
                     o = self.wrestlers[1 - i]
                     if any(g.body != b and g.body in o.body_ids for g, b in zip(w.grips, held)):
                         self._face_pending[i]["strike"] = True
+                if TOUCH_ON and self.opp is not None:
+                    self._feel_grips(i)
                 w.actuate(d, h)
             self.stage.perturb(self, h)
             mujoco.mj_step(m, d)
@@ -353,6 +442,8 @@ class SumoEnv(gym.Env):
         if self.finish is not None:
             self.finish.end_step(self)
         reward, terminated, info = self.stage.evaluate(self)
+        if len(self.stages) > 1:
+            info["stage"] = self.stage.name
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
         if terminated or truncated:
@@ -390,6 +481,9 @@ class SumoEnv(gym.Env):
         self._push_open.clear()
         self.assist_log.clear()
         self.control_log.clear()
+        self.steer_log.clear()
+        self.height_log.clear()
+        self.press_log.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -403,6 +497,7 @@ class SumoEnv(gym.Env):
             self.opp.set_action(np.zeros(N_ACTIONS), self.dt, d)
         for w in self.wrestlers:
             w.begin_step(d)
+        self._feel[:] = 0.0
         h = self.cfg.timestep
         for _ in range(self.cfg.frame_skip):
             d.qfrc_applied[:] = 0.0
@@ -450,23 +545,29 @@ class SumoEnv(gym.Env):
                 if self.finish is not None:
                     self.finish.add_time(dt)
             return touching
-        g1 = d.contact.geom1[:n]
-        g2 = d.contact.geom2[:n]
+        # This loop runs every physics step over every contact, so it works on plain
+        # Python ints / bools (tolist) instead of numpy scalars, which cost ~10x more
+        # per index and comparison. The ring test is done for all contacts at once.
+        g1 = d.contact.geom1[:n].tolist()
+        g2 = d.contact.geom2[:n].tolist()
         pos = d.contact.pos[:n]
         R2 = self.cfg.ring_radius ** 2
+        past_ring = (pos[:, 0] * pos[:, 0] + pos[:, 1] * pos[:, 1] > R2).tolist()
         ev = self.events
-        for ci, (a, b, p) in enumerate(zip(g1, g2, pos)):
-            if self.is_ground[a] or self.is_ground[b]:
-                ground, other = (a, b) if self.is_ground[a] else (b, a)
-                owner = self.geom_owner[other]
-                outside = p[0] * p[0] + p[1] * p[1] > R2 and not self.is_ring_bale[ground]
+        is_ground, owner_of, hand_of = self.is_ground, self._geom_owner_list, self.hand_of
+        for ci in range(n):
+            a, b = g1[ci], g2[ci]
+            if is_ground[a] or is_ground[b]:
+                ground, other = (a, b) if is_ground[a] else (b, a)
+                owner = owner_of[other]
+                outside = past_ring[ci] and not self.is_ring_bale[ground]
                 if self.record:
-                    self._floor_at[int(other)] = p.copy()
+                    self._floor_at[int(other)] = pos[ci].copy()
                     self._floor_out[int(other)] = outside
                 if owner >= 0:
                     ev["floor_geoms"][owner].add(int(other))
                     ev["floor_t"][owner].setdefault(int(other), (float(d.time), bool(outside)))
-                    fg = self.wrestlers[owner].foot_geoms
+                    fg = self._foot_geoms_list[owner]
                     if other == fg[0]:
                         self.wrestlers[owner].foot_contact[0] = 1.0
                     elif other == fg[1]:
@@ -476,12 +577,17 @@ class SumoEnv(gym.Env):
                 elif other == self.box_geom and outside:
                     ev["box_out"] = True
                 continue
-            oa, ob = self.geom_owner[a], self.geom_owner[b]
+            oa, ob = owner_of[a], owner_of[b]
             if oa < 0 and ob < 0:
                 continue
             if dt is not None and oa != ob:      # opponent or box contact: possible impact
+                p = pos[ci]
                 mujoco.mj_contactForce(self.model, d, ci, self._f6)
                 fn = abs(self._f6[0])
+                if TOUCH_ON and oa >= 0 and ob >= 0:     # felt: +f on geom2, -f on geom1
+                    f = d.contact.frame[ci].reshape(3, 3).T @ self._f6[:3]
+                    self._feel[ob][self._limb_of[int(b)]] += f
+                    self._feel[oa][self._limb_of[int(a)]] -= f
                 if oa >= 0:
                     region_force[oa][self.wrestlers[oa].geom_region[int(a)]] += fn
                 if ob >= 0:
@@ -505,13 +611,12 @@ class SumoEnv(gym.Env):
                                 self._cf_opp[me] += fn
                             if fn > self._cmax[me][0]:
                                 self._cmax[me] = (fn, int(own), p.copy(), int(b if own == a else a))
-            for i, w in enumerate(self.wrestlers):
-                for h in range(2):
-                    hg = w.hand_geoms[h]
-                    if a == hg:
-                        touching[i][h].add(int(b))
-                    elif b == hg:
-                        touching[i][h].add(int(a))
+            if a in hand_of:                     # a hand touching something
+                i, h = hand_of[a]
+                touching[i][h].add(b)
+            if b in hand_of:
+                i, h = hand_of[b]
+                touching[i][h].add(a)
         if dt is not None:
             for w, rf in zip(self.wrestlers, region_force):
                 w.take_contact_forces(rf, dt)
@@ -630,23 +735,74 @@ class SumoEnv(gym.Env):
 
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
+        touch = self._touch_obs(i, hp, hv) if TOUCH_ON else []
         obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
-                              self.stage.height_obs(self, i), self._balance_obs(w, hp, hv),
+                              self.stage.height_obs(self, i), self._balance_obs(w, hp, hv), touch,
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
+
+    def _touch_obs(self, i: int, hp, hv) -> np.ndarray:
+        """TOUCH_OBS for wrestler i (see the layout note at the top)."""
+        out = np.zeros(TOUCH_OBS)
+        if len(self.wrestlers) < 2:
+            return out
+        d = self.data
+        w, u = self.wrestlers[i], self.wrestlers[1 - i]
+        up = u.b["pelvis"]
+        ou = d.xpos[up]
+        Ru = d.xmat[up].reshape(3, 3)
+        hu = hp(ou)
+
+        def hp_u(p):         # world point -> my heading axes, from their waist root
+            return hp(p) - hu
+
+        rates = [hv(Ru @ d.qvel[u.root_d + 3:u.root_d + 6])] + \
+                [0.3 * hv(self._site_vel(u.site[e])) for e in EFFECTORS]
+        grips = []
+        for g in w.grips:                                   # my hands on them
+            if g.active and g.body in u.body_ids:
+                grips += [1.0, float(g.body == up), *(Ru.T @ (self._grip_point(g) - ou))]
+            else:
+                grips += [0.0] * GRIP_OBS
+        pel = w.b["pelvis"]
+        Rw = d.xmat[pel].reshape(3, 3)
+        for g in u.grips:                                   # their hands on me
+            if g.active and g.body in w.body_ids:
+                grips += [float(g.body == pel), *(Rw.T @ (self._grip_point(g) - d.xpos[pel]))]
+            else:
+                grips += [0.0] * HELD_OBS
+        feel = self._feel[i] / (self.cfg.frame_skip * w.body.mass * 9.81)
+        return np.concatenate([self._balance_obs(u, hp_u, hv), *rates, grips, hv(feel[0]), hv(feel[1])])
+
+    def _feel_grips(self, i: int):
+        """Touch: wrestler i's holds on the opponent, felt by both (the grip spring
+        pulls i's hand by its force, and the held body by minus it)."""
+        o = self.wrestlers[1 - i]
+        for g in self.wrestlers[i].grips:
+            if g.active and g.body in o.body_ids:
+                self._feel[i][1] += g.force
+                self._feel[1 - i][self._limb_of_body[g.body]] -= g.force
+
+    def _grip_point(self, g) -> np.ndarray:
+        """Where a grip holds (world): its anchor on the held body."""
+        d = self.data
+        return d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
 
     def foot_pressure(self, w) -> tuple[np.ndarray, np.ndarray]:
         """Each foot's ground force (N, vertical) and centre of pressure (world;
         the foot site where the foot carries nothing)."""
         d = self.data
         force, cop = np.zeros(2), np.zeros((2, 3))
-        for ci in range(d.ncon):
-            a, b = d.contact.geom1[ci], d.contact.geom2[ci]
+        n = d.ncon
+        g1, g2 = d.contact.geom1[:n].tolist(), d.contact.geom2[:n].tolist()   # plain ints: see _scan_contacts
+        feet = w.foot_geoms.tolist()
+        for ci in range(n):
+            a, b = g1[ci], g2[ci]
             if not (self.is_ground[a] or self.is_ground[b]):
                 continue
             other = b if self.is_ground[a] else a
             for k in range(2):
-                if other == w.foot_geoms[k]:
+                if other == feet[k]:
                     mujoco.mj_contactForce(self.model, d, ci, self._f6)
                     fz = abs(float((d.contact.frame[ci].reshape(3, 3).T @ self._f6[:3])[2]))
                     force[k] += fz
@@ -762,6 +918,11 @@ class SumoEnv(gym.Env):
         self._record_pushes()
         self.assist_log.append(round(float(self.stage.assist_level()), 3))
         self.control_log.append(0 if self._controlled is None else 1)
+        self.steer_log.append(0.0 if self._controlled is not None else round(float(self.stage.steering), 3))
+        # the asked-for pelvis height (m); none while a lead-in drives (it isn't asking yet)
+        h = self.stage.height_goal(self) if self._controlled is None else None
+        self.height_log.append(None if h is None else round(float(h), 4))
+        self.press_log.append(0.0 if self._controlled is not None else round(float(self.stage.down_press()), 1))
         t = round(self.rec_t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
             log["stamina"].append(round(float(w.muscles.body_stamina), 3))
