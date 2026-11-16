@@ -3,6 +3,8 @@
   "shikona": "Fearsome Wraith",
   "shikona_kanji": "猛霊",
   "stable": "lost_spirits",
+  "starting_age": 21,
+  "sim_years": 0.0,
   "height_cm": 186.2,
   "weight_kg": 144.6,
   "height_z": 0.337,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

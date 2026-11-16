@@ -3,6 +3,8 @@
   "shikona": "Ashen Mountain",
   "shikona_kanji": "灰山",
   "stable": "volcanics",
+  "starting_age": 28,
+  "sim_years": 0.0,
   "height_cm": 183.7,
   "weight_kg": 139.8,
   "height_z": -0.047,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

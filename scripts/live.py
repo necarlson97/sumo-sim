@@ -22,10 +22,15 @@ Runs niced on one thread, recording an episode and then sleeping, so it takes
 almost nothing away from training.
 
 Goals: the replay's meta lists what the stage can ask for ("goals", from
-Stage.goals(), e.g. stand still / walk forward / strafe left), and the viewer's
+Stage.goals(): the stage's episode types, e.g. stand still / walk forward / strafe
+left / shikiri rise), and the viewer's
 number keys write the one to show into live_goal.json beside the replay
 ({"goal": "backward"}, "" = the stage's own random mix). A new request cuts the
 wait (and any episode being recorded) short, so the next replay shows it.
+
+live_status.json beside the replay says which run a ladder process is climbing
+right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
+second of it starting, moving on or stopping; the viewer's header icon shows it.
 """
 from __future__ import annotations
 
@@ -81,6 +86,40 @@ def parse_ok(run: str) -> bool:
         return False
 
 
+def watch_ladder(path: str, every: float = 0.5) -> None:
+    """In a thread: keep `path` (live_status.json beside live.json) saying which run
+    a live ladder process is climbing ({"ladder_run": run}, null with no ladder
+    running; sumo/ladder_pid.py), rewritten the moment that changes. The viewer
+    compares it with the run its replay came from for the header icon."""
+    import atexit
+    import threading
+    from sumo import ladder_pid
+
+    def loop():
+        last = ...
+        while True:
+            now = ladder_pid.running()
+            if now != last:
+                tmp = path + ".tmp"
+                try:
+                    with open(tmp, "w") as f:
+                        json.dump({"ladder_run": now}, f)
+                    replace_retrying(tmp, path)
+                    last = now
+                except OSError:
+                    pass
+            time.sleep(every)
+
+    def stop():              # without live.py nobody keeps it true
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+    threading.Thread(target=loop, daemon=True).start()
+    atexit.register(stop)
+
+
 def read_goal(path: str) -> tuple[float, str]:
     """(mtime, requested goal) from the viewer's request file; '' = random."""
     try:
@@ -92,8 +131,12 @@ def read_goal(path: str) -> tuple[float, str]:
 
 
 def shown_goal(stage) -> str:
-    """Which goal an episode actually asks for (the mode, with the strafe side)."""
+    """Which goal an episode actually asks for (the mode, with the strafe side, or
+    an episode type that isn't a mode, like shikiri)."""
     mode = getattr(stage, "mode", "")
+    kind = getattr(stage, "ep_type", None)
+    if kind and kind != mode and kind in dict(stage.goals()):
+        return kind
     if mode == "strafe":
         return "strafe_left" if stage.v_cmd[1] > 0 else "strafe_right"
     return mode
@@ -144,6 +187,7 @@ def main():
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     goal_path = os.path.join(os.path.dirname(args.out), "live_goal.json")
     goal_seen = read_goal(goal_path)
+    watch_ladder(os.path.join(os.path.dirname(args.out), "live_status.json"))
     loaded = (None, None)          # (zip path, mtime)
     rung_steps = None              # the loaded policy's steps on its rung (None: unknown)
     policy = env = None
@@ -232,10 +276,9 @@ def main():
                 env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
 
         goal_seen = read_goal(goal_path)
-        goals = env.stage.goals() if hasattr(env.stage, "goals") else []
+        goals = env.stage.goals()
         goal = goal_seen[1] if goal_seen[1] in dict(goals) else ""
-        if hasattr(env.stage, "force_goal"):
-            env.stage.force_goal = goal or None
+        env.stage.set_goal(goal or None)
         if rung_steps is not None and not args.unassisted:
             env.set_progress(rung_steps)
         obs, _ = env.reset(seed=int(time.time()) % 100_000)

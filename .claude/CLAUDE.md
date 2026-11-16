@@ -48,6 +48,9 @@ Lasting marks (bruises, blood) live in a `wounds.gd` per wrestler, shared by the
 stat-card portrait (top right in the lab); `--save-wounds=F:\abs\w.json` saves them with the
 still, `--wounds=F:\abs\w.json` starts from them with no blows (an after-bout look). In replays,
 bruises come from the "events" impacts (`bruise` size from `Wrestler.bruise_size`).
+Joint injuries (`sumo/injuries.py`: energy taken past a joint's end of range, recorded
+per bout into the wrestler file's `injuries`) show as bandage wraps either side of the joint
+(`wraps.gd`): in bout replays from meta `"wraps"`, on cards and posed wrestlers from the file.
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
 then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round
@@ -72,6 +75,38 @@ convergence/`--patience`, `--restarts N` for BIPOP restarts, `--minutes`/`--max-
 `tune --starts`), `rescore` (does the cheap ranking hold at full fidelity?) and `probe
 --param NAME` (one-parameter sweep). `--fidelity cheap` (middle body, 5 s) is for quick
 probes and never writes `data/gait_params.json` by default.
+
+The shikiri lab (`scripts/shikiri_lab.py`, `sumo/shikiri.py`; no Godot scene) finds
+each body's shikiri crouch that balances on flat soles with the fists just off the
+clay: a static CMA-ES solve in task space through the wrestler's own IK, then a
+refine with physics in the loop (posed, joint targets frozen at `HOLD_EFFORT`, a few
+noisy starts). `--build [--grid 5] [--depths 0.55,0.6,0.65]` writes
+`data/shikiri_postures.json`; `--check [--roster] [--old]` holds the table's (or the
+old fixed `SHIKIRI_POSE`'s) starts on the eval bodies / roster. Every shikiri start
+(`shikiri_rise`, harder_perturbed's shikiri share, the `sumo` stage) goes through
+`stages.shikiri_for`: the nearest grid body's joint angles and pitch (elbows bent
+further for long arms), or the old pose without a table (`SUMO_SHIKIRI_TABLE=none`
+forces that; `=path` tries another table).
+To watch it: `res://shikiri_lab.tscn` plays every roster wrestler (`--eval`: the eval
+bodies) held in their pose side by side, O swapping in the old pose, from
+`runs/shikiri_lab.json` (`shikiri_lab.py --record`, which the scene runs itself if
+the file is missing; `--rerecord` after a new table). Still: `-- --shot=F:\abs\out.png
+[--at=S] [--old]`.
+
+The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
+user's control (keys, gamepad, on-screen stick / turn bar / panel). Like the walk lab
+it starts its server, `scripts/showcase.py --serve` (port 8766), from `.venv` and
+stops it on exit; `-- --run=median_crouch_walk --which=best|latest --stage=NAME`
+pick the policy (default: the ladder's current rung) and the stage it runs in (its
+own or one it rehearsed); the panel switches both live. What it can be asked for
+comes from the stage, not the policy: `sumo/controls.py` has an adapter per stage
+family (none / walk + turn / + hip height) that sends a control schema and writes
+the inputs into the stage's command; a new stage family needs a new adapter there,
+not viewer changes. Turning is steered (the policies never trained on it; see
+`WalkControls`). The scene embeds main.tscn's replay viewer in streaming mode
+(`load_replay_data`, `stream_pose`). Still: `-- --shot=F:\abs\out.png [--at=S]
+[--inputs=move=1,0;height=0.8;turn=0.5]`. Headless drive of a policy through every
+control: `.venv\Scripts\python.exe scripts\showcase.py --check [--run ...]`.
 
 The hair lab, `res://hair_lab.tscn`, is one wrestler seen from behind wearing
 body hair (`body_hair.gd`: two patches on the upper back and one on each upper

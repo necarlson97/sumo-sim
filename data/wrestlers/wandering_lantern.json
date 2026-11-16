@@ -3,6 +3,8 @@
   "shikona": "Wandering Lantern",
   "shikona_kanji": "迷灯",
   "stable": "lost_spirits",
+  "starting_age": 29,
+  "sim_years": 0.0,
   "height_cm": 183.0,
   "weight_kg": 154.4,
   "height_z": -0.186,
@@ -26,5 +28,6 @@
   "body_hair": "wavy",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

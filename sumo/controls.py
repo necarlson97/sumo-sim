@@ -1,0 +1,261 @@
+"""Live control of a stage's command: what a person at the policy showcase
+(scripts/showcase.py, godot_viewer/policy_showcase.tscn) can ask a policy for.
+
+A policy only understands the commands its training asked for: a stand policy
+none, a walk policy a walking velocity and a facing, a crouch_walk policy a hip
+height as well. Each stage family gets an adapter (`controls_for`) that
+
+  - says what it offers as a schema (`schema()`), which the viewer turns into
+    keys, gamepad axes and on-screen widgets without knowing the stage;
+  - takes the stage's command over (`prepare` before env.reset, `begin` after):
+    no random goals, goal changes or shoves, no time limit, no off-height cutoff;
+  - writes the person's inputs into the stage's command state before every step
+    (`apply`), so the observation carries them exactly where training put them.
+
+Schema entries ({"id", "kind", "label", ...}):
+  stick   two axes in [-1, 1], "axes": [forward, left]; "range": per axis
+          [lowest, highest] in "unit" (what -1 and +1 ask for)
+  axis    one axis in [-1, 1]; "range" likewise
+  slider  a value sent as itself, in "range" [lo, hi], starting at "default"
+  toggle  on / off, starting at "default"
+The viewer sends {"inputs": {id: value}}; anything missing keeps its last value.
+Shoves and resets are the server's, for every stage.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .wrestler import A_GAIT
+from .stages import CrouchWalk, Locomotion, Pushes, ShikiriRise, Strafe, WalkBackward, WalkForward, _wrap, _yaw_of
+
+DEAD = 0.05            # stick deflection below this is zero
+
+
+class Controls:
+    """A stage with nothing to ask for (stand, shikiri_rise, stand_perturbed): the
+    policy keeps its balance, shoves are all a person can do."""
+
+    def __init__(self, stage):
+        self.stage = stage
+        self.inputs = {c["id"]: c.get("default", [0.0, 0.0] if c["kind"] == "stick" else 0.0)
+                       for c in self.schema()}
+
+    def schema(self) -> list[dict]:
+        out = []
+        if isinstance(self.stage, Pushes):
+            out.append({"id": "random_shoves", "kind": "toggle", "label": "random shoves", "default": False,
+                        "tip": "The stage's own shoves and leans, as in training (at its top strength)."})
+        return out
+
+    def prepare(self, env):
+        """Before env.reset: the starts a person wants to see."""
+        if isinstance(self.stage, ShikiriRise):
+            self.stage.full_shikiri_prob = 1.0
+
+    def begin(self, env):
+        """After env.reset: the stage's own command, schedule and limits handed over."""
+        st = self.stage
+        st.max_time = float("inf")          # no time limit (t_left reads 1, as at an episode's start)
+        self._shoves(env)
+
+    def _shoves(self, env):
+        st = self.stage
+        if not isinstance(st, Pushes):
+            return
+        on = bool(self.inputs.get("random_shoves"))
+        if hasattr(st, "pushing"):          # crouch_walk: shoves in some episodes only
+            st.pushing = on
+        if on:
+            if not np.isfinite(getattr(st, "next_push", np.inf)):
+                st.next_push = st.rng.uniform(1.0, 3.0)
+        else:
+            st.next_push = np.inf
+            if getattr(st, "push", None) is not None:
+                env.data.xfrc_applied[st.push[0], :3] = 0.0
+                st.push = None
+
+    def set_inputs(self, inputs: dict):
+        known = {c["id"]: c for c in self.schema()}
+        for k, v in inputs.items():
+            if k not in known:
+                continue
+            kind = known[k]["kind"]
+            if kind == "stick":
+                v = [float(np.clip(x, -1, 1)) for x in list(v)[:2]] + [0.0] * max(0, 2 - len(v))
+            elif kind == "axis":
+                v = float(np.clip(v, -1, 1))
+            elif kind == "slider":
+                lo, hi = known[k]["range"]
+                v = float(np.clip(v, lo, hi))
+            else:
+                v = bool(v)
+            self.inputs[k] = v
+
+    def apply(self, env):
+        """Before each env.step: the inputs into the stage's command."""
+        self._shoves(env)
+
+    def shape_action(self, env, a: np.ndarray) -> np.ndarray:
+        """The policy's action, before env.step: for controls that steer the body
+        directly rather than through the observation ("steered" in the schema)."""
+        return a
+
+    def status(self, env) -> dict:
+        """What is being asked right now, for the viewer's readout."""
+        return {}
+
+
+class WalkControls(Controls):
+    """Locomotion stages: a walking velocity in the facing frame (forward / back /
+    sideways, each only if the policy trained on it, at its stage's speeds) and a
+    turn.
+
+    Training never turned the facing within an episode (it is set at the start),
+    so turning takes three things at once: the asked-for facing held `face_lead`
+    ahead of the hips, `turn_gait` x the input added to the turn slot of the
+    policy's walk command (wrestler.A_GAIT, steering the footstep generator), and,
+    with no walk asked for, the stage's "still" off so the gait clock runs.
+    crouch_walk best of 2026-11-15, 3 s at full turn: standing still, any lead
+    and gait turn ~0 deg/s (feet stay planted); clock running, lead 0.6 + gait 1:
+    46 deg/s, drifting 0.16 m; walking 0.8 m/s: lead 0.6 alone 23, + gait 1: 36
+    deg/s. No falls in any."""
+    turn_gait = 1.0        # walk-command turn at full input (x GaitParams.v_turn rad/s)
+    face_lead = 0.6        # rad the asked-for facing leads the hips while turning
+
+    def modes(self) -> set[str]:
+        return set(self.stage.mode_mix) or {type(self.stage).mode}
+
+    def speeds(self) -> dict[str, tuple[float, float]]:
+        m = self.modes()
+        out = {}
+        if "forward" in m:
+            out["forward"] = tuple(WalkForward.speed)
+        if "backward" in m:
+            out["backward"] = tuple(WalkBackward.speed)
+        if "strafe" in m:
+            out["strafe"] = tuple(Strafe.speed)
+        return out
+
+    def schema(self) -> list[dict]:
+        sp = self.speeds()
+        rng = [[-sp["backward"][1] if "backward" in sp else 0.0, sp["forward"][1] if "forward" in sp else 0.0],
+               [-sp["strafe"][1], sp["strafe"][1]] if "strafe" in sp else [0.0, 0.0]]
+        return [{"id": "move", "kind": "stick", "label": "walk", "axes": ["forward", "left"], "range": rng,
+                 "unit": "m/s", "tip": "Walking velocity in the wrestler's facing frame, within the speeds it "
+                                       "trained on."},
+                {"id": "turn", "kind": "axis", "label": "turn", "range": [-self.turn_gait, self.turn_gait],
+                 "unit": "× max turn", "steered": True,
+                 "tip": "+ = left. Leads the facing and steers the footstep generator directly: the policy "
+                        "never trained on turning, it keeps its balance through it."}] + super().schema()
+
+    def prepare(self, env):
+        super().prepare(env)
+        self.stage.force_goal = "still"     # a standing start, nothing asked yet
+
+    def begin(self, env):
+        super().begin(env)
+        st = self.stage
+        st.walk_start_prob = 0.0
+        self._set_velocity(np.zeros(2))
+
+    def _speed(self, x: float, rng: tuple[float, float] | None) -> float:
+        """Stick deflection x (signed) -> m/s along that axis: the trained range
+        from its slowest (just past the dead zone) to its fastest (full)."""
+        if rng is None or abs(x) < DEAD:
+            return 0.0
+        lo, hi = rng
+        return float(np.sign(x) * (lo + (hi - lo) * (abs(x) - DEAD) / (1.0 - DEAD)))
+
+    def velocity(self) -> np.ndarray:
+        sp = self.speeds()
+        f, l = self.inputs.get("move", [0.0, 0.0])
+        v = np.array([self._speed(f, sp.get("forward") if f > 0 else sp.get("backward")),
+                      self._speed(l, sp.get("strafe"))])
+        return v * self.speed_scale()
+
+    def speed_scale(self) -> float:
+        return 1.0
+
+    def _set_velocity(self, v: np.ndarray):
+        st = self.stage
+        st.still = not v.any()
+        if st.still:
+            st.mode = "still"
+        else:
+            st.mode = "strafe" if abs(v[1]) > abs(v[0]) else ("forward" if v[0] > 0 else "backward")
+        st.v_cmd = v
+        st.cmd_world["vel"] = v
+        c, s = np.cos(st.face_yaw), np.sin(st.face_yaw)
+        vw = np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
+        st.v_world = vw
+        n = float(np.linalg.norm(vw))
+        if n > 1e-6:
+            st.u_cmd = vw / n
+        if hasattr(st, "target"):
+            st.target["vel"] = vw
+
+    def apply(self, env):
+        super().apply(env)
+        st = self.stage
+        turn = float(self.inputs.get("turn", 0.0))
+        if abs(turn) > DEAD:
+            st.face_yaw = float(_wrap(_yaw_of(env.me, env.data) + self.face_lead * turn))
+            st.cmd_world["face_yaw"] = st.face_yaw
+        self._set_velocity(self.velocity())
+        if abs(turn) > DEAD:
+            st.still = False                # the clock runs: the gait steps round
+
+    def shape_action(self, env, a: np.ndarray) -> np.ndarray:
+        turn = float(self.inputs.get("turn", 0.0))
+        if abs(turn) <= DEAD:
+            return a
+        a = np.array(a, dtype=float)
+        a[A_GAIT.start + 2] += self.turn_gait * turn
+        return a
+
+    def status(self, env) -> dict:
+        st = self.stage
+        return {"v_cmd": [round(float(x), 3) for x in st.v_cmd],
+                "face_err": round(float(np.degrees(_wrap(st.face_yaw - _yaw_of(env.me, env.data)))), 1),
+                "mode": st.mode}
+
+
+class CrouchControls(WalkControls):
+    """crouch_walk and after: the walk's controls plus the hip height (x standing),
+    which the stage's own ramp (height_rate) carries the asked-for height to. Deeper
+    is slower, as in training (CrouchWalk.speed_scale)."""
+
+    def schema(self) -> list[dict]:
+        st = self.stage
+        out = super().schema()
+        out.insert(2, {"id": "height", "kind": "slider", "label": "hip height", "unit": "× standing",
+                       "range": [float(st.depth_min), float(st.h_max)], "default": 1.0, "step": 0.01,
+                       "rate": float(st.height_rate),
+                       "tip": "Pelvis height asked for, × the wrestler's standing height."})
+        return out
+
+    def begin(self, env):
+        st = self.stage
+        st.off_grace = float("inf")       # no cutoff for standing tall against a low goal
+        st.next_change = float("inf")     # the person picks the goal
+        super().begin(env)
+        st.h_goal = float(self.inputs.get("height", 1.0))
+
+    def speed_scale(self) -> float:
+        return self.stage.speed_scale()
+
+    def apply(self, env):
+        self.stage.h_goal = float(self.inputs.get("height", 1.0))
+        super().apply(env)
+
+    def status(self, env) -> dict:
+        return {**super().status(env), "h_goal": round(float(self.stage.h_goal), 3),
+                "h_now": round(float(self.stage.h_now), 3)}
+
+
+def controls_for(stage) -> Controls:
+    if isinstance(stage, CrouchWalk):
+        return CrouchControls(stage)
+    if isinstance(stage, Locomotion):
+        return WalkControls(stage)
+    return Controls(stage)

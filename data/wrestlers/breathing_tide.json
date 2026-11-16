@@ -3,6 +3,8 @@
   "shikona": "Breathing Tide",
   "shikona_kanji": "息潮",
   "stable": "oceaneers",
+  "starting_age": 21,
+  "sim_years": 0.0,
   "height_cm": 190.6,
   "weight_kg": 156.4,
   "height_z": 0.995,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

@@ -3,6 +3,8 @@
   "shikona": "Salty Ocean",
   "shikona_kanji": "塩海",
   "stable": "oceaneers",
+  "starting_age": 27,
+  "sim_years": 0.0,
   "height_cm": 188.0,
   "weight_kg": 220.9,
   "height_z": 0.598,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

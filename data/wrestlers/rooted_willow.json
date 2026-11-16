@@ -3,6 +3,8 @@
   "shikona": "Rooted Willow",
   "shikona_kanji": "根柳",
   "stable": "lost_spirits",
+  "starting_age": 19,
+  "sim_years": 0.0,
   "height_cm": 197.7,
   "weight_kg": 194.4,
   "height_z": 2.057,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

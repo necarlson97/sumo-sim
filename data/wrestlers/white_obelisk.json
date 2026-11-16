@@ -3,6 +3,8 @@
   "shikona": "White Obelisk",
   "shikona_kanji": "白碑",
   "stable": "angular_solids",
+  "starting_age": 21,
+  "sim_years": 0.0,
   "height_cm": 179.4,
   "weight_kg": 154.8,
   "height_z": -0.854,
@@ -26,5 +28,6 @@
   "body_hair": "wavy",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

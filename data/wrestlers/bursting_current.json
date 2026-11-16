@@ -3,6 +3,8 @@
   "shikona": "Bursting Current",
   "shikona_kanji": "爆流",
   "stable": "oceaneers",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 180.1,
   "weight_kg": 145.8,
   "height_z": -0.739,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

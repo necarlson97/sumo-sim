@@ -3,6 +3,8 @@
   "shikona": "Silver Vertex",
   "shikona_kanji": "銀頂",
   "stable": "angular_solids",
+  "starting_age": 18,
+  "sim_years": 0.0,
   "height_cm": 191.1,
   "weight_kg": 196.6,
   "height_z": 1.071,
@@ -26,5 +28,6 @@
   "body_hair": "curly",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

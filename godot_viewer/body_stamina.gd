@@ -16,10 +16,11 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn. A white tick moves along the left
+## wrestler, and the curved arrows the turn. A tick moves along the left
 ## thigh with the hip height asked for (A_HEIGHT): at the knee end at -1 (deepest
-## crouch), the hip end at +1; a line in the low-effort shade marks 0 (neutral
-## standing), halfway.
+## crouch), the hip end at +1, in a shade between the capsule under it and the
+## thigh's outline; a line in the low-effort outline shade marks 0 (neutral standing),
+## halfway.
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
@@ -49,6 +50,7 @@ const HEIGHT_MIN := 0.6
 const HEIGHT_MAX := 1.05
 const HIP_PART := "thigh_l"     # the part the hip-height tick runs along
 const HIP_TICK := 2.0           # its width (and the neutral line's), px
+const HIP_SHADE := 0.55         # the tick: this far from the capsule under it to the outline
 const PAD_GAP := 4.0            # between the feet and the walk pad
 const STEPS := 10               # arc points per capsule end
 
@@ -226,12 +228,33 @@ func _draw() -> void:
 	for p in PARTS:
 		draw_colored_polygon(_halos[p], halo_colour[p])
 		_rim(_halos[p], halo_colour[p])
+	# every empty track before any fill, so a full part covers its neighbours'
+	# tracks where they overlap (a shin's rounded top over the thigh's fill)
+	for p in PARTS:
+		draw_colored_polygon(_shapes[p], track)
+		_rim(_shapes[p], track)
 	for p in PARTS:
 		var v: float = body if p == "torso" else parts[p]
-		_gauge(_shapes[p], v, track, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
+		_fill(_shapes[p], v, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
 	if not is_nan(hip_action):
 		_hip_tick(0.0, low_effort)
-		_hip_tick(hip_action, Color.WHITE)
+		_hip_tick(hip_action, _under_tick(hip_action).lerp(halo_colour[HIP_PART], HIP_SHADE))
+
+
+## The capsule's colour where the tick for action `x` sits: the gauge's fill
+## below its level, the empty track above.
+func _under_tick(x: float) -> Color:
+	var d: Array = PARTS[HIP_PART]
+	var y: float = (d[3] as Vector2).lerp(d[2], (x + 1.0) / 2.0).y
+	var top := INF
+	var bottom := -INF
+	for q in _shapes[HIP_PART]:
+		top = minf(top, q.y)
+		bottom = maxf(bottom, q.y)
+	var v: float = parts[HIP_PART]
+	if y < lerpf(bottom, top, clampf(v, 0.0, 1.0)):
+		return track
+	return colour(v).lerp(Color.WHITE, pulse.get(HIP_PART, 0.0))
 
 
 ## A line across HIP_PART where hip-height action `x` puts it: -1 at its knee
@@ -253,11 +276,8 @@ func _hip_tick(x: float, c: Color) -> void:
 		draw_colored_polygon(poly, c)
 
 
-## One gauge: `track` behind, `fill` up from the bottom to `v` of the shape's
-## height.
-func _gauge(shape: PackedVector2Array, v: float, track: Color, fill: Color) -> void:
-	draw_colored_polygon(shape, track)
-	_rim(shape, track)
+## A gauge's fill: `fill` up from the bottom of `shape` to `v` of its height.
+func _fill(shape: PackedVector2Array, v: float, fill: Color) -> void:
 	var top := INF
 	var bottom := -INF
 	for q in shape:

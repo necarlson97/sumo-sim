@@ -3,6 +3,8 @@
   "shikona": "Stone-Headed Prism",
   "shikona_kanji": "石頭晶",
   "stable": "angular_solids",
+  "starting_age": 30,
+  "sim_years": 0.0,
   "height_cm": 182.8,
   "weight_kg": 143.9,
   "height_z": -0.227,
@@ -26,5 +28,6 @@
   "body_hair": "wavy",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

@@ -3,6 +3,8 @@
   "shikona": "Broad Shade",
   "shikona_kanji": "広影",
   "stable": "lost_spirits",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 196.4,
   "weight_kg": 187.2,
   "height_z": 1.861,
@@ -26,5 +28,6 @@
   "body_hair": "stubble",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

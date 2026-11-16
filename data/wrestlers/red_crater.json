@@ -3,6 +3,8 @@
   "shikona": "Red Crater",
   "shikona_kanji": "赤火口",
   "stable": "volcanics",
+  "starting_age": 22,
+  "sim_years": 0.0,
   "height_cm": 182.2,
   "weight_kg": 132.8,
   "height_z": -0.339,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

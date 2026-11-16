@@ -30,7 +30,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sumo import difficulty as diff_mod, roster, run_dirs  # noqa: E402
+from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
 from sumo.env import ACTOR_OBS_DIM, OBS_DIM, OPP_PRESENT, OPPONENT_COLUMNS, obs_columns  # noqa: E402
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
@@ -158,7 +158,8 @@ class DifficultyCallback(BaseCallback):
             info = infos[i]
             trunc = bool(info.get("TimeLimit.truncated", False))
             self.n_eps += 1
-            rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info))
+            rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info),
+                                    info.get("ep_type"))
             if rate is None:
                 continue
             d = self.adapter.difficulty
@@ -174,6 +175,65 @@ class DifficultyCallback(BaseCallback):
 
     def _on_training_end(self):
         self._save()
+
+
+class TeacherCallback(BaseCallback):
+    """Per-episode-type training stats for a stage of several types (Stage.episode_types),
+    printed every `every` steps: success share, share of episodes and share of steps.
+    With `adapt`, the teacher (sumo/teacher.py) also sets the types' shares on the
+    workers training the rung's stage, kept in runs/<run>/teacher.json."""
+
+    def __init__(self, run_dir: str, stage: str, env_stages: list[str], types: dict, adapt: bool,
+                 every: int):
+        super().__init__()
+        self.run_dir, self.stage, self.adapt, self.every = run_dir, stage, adapt, every
+        self.main = [i for i, st in enumerate(env_stages) if st == stage]
+        self.teacher = teacher_mod.Teacher(types, teacher_mod.load(run_dir) if adapt else None)
+        self.recent = collections.deque(maxlen=400)    # (type, success, length)
+        self.last_print = 0
+
+    def _set(self, weights):
+        self.model.get_env().env_method("set_type_weights", weights, indices=self.main)
+
+    def _on_training_start(self):
+        if self.adapt:
+            self._set(self.teacher.weights)
+            print("teacher: episode-type shares " + "  ".join(
+                f"{t} {w:.2f} (nominal {self.teacher.nominal[t]:.2f})" for t, w in self.teacher.weights.items()),
+                flush=True)
+
+    def _on_step(self) -> bool:
+        n = self.num_timesteps
+        infos, dones = self.locals.get("infos", []), self.locals.get("dones", [])
+        for i in self.main:
+            if i >= len(dones) or not dones[i]:
+                continue
+            info = infos[i]
+            kind, ep = info.get("ep_type"), info.get("episode")
+            trunc = bool(info.get("TimeLimit.truncated", False))
+            ok = diff_mod.episode_success(self.stage, not trunc, trunc, info)
+            self.recent.append((kind, ok, ep["l"] if ep else 0))
+            if self.teacher.add(kind, ok) and self.adapt:
+                w = self.teacher.update(n)
+                self._set(w)
+                teacher_mod.save(self.run_dir, self.teacher.state())
+        if n - self.last_print >= self.every and len(self.recent) >= 40:
+            self.last_print = n
+            tot_n, tot_l = len(self.recent), sum(r[2] for r in self.recent) or 1
+            parts = []
+            for t in self.teacher.nominal:
+                rs = [r for r in self.recent if r[0] == t]
+                if rs:
+                    parts.append(f"{t} {np.mean([r[1] for r in rs]):.2f} ({len(rs) / tot_n:.2f} eps, "
+                                 f"{sum(r[2] for r in rs) / tot_l:.2f} steps)")
+            print(f"[{n:>10d}] by type (success, share of episodes / steps): " + "  ".join(parts)
+                  + (("  | teacher " + " ".join(f"{t} {w:.2f}" for t, w in self.teacher.weights.items()))
+                     if self.adapt else ""), flush=True)
+        return True
+
+    def _on_training_end(self):
+        if self.adapt:
+            teacher_mod.save(self.run_dir, self.teacher.state())
 
 
 def mask_privileged(model):
@@ -207,9 +267,11 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     n_old = old.observation_space.shape[0]
     a_old = old.action_space.shape[0]
     if n_old == OBS_DIM and a_old == N_ACTIONS:
-        # custom action_space: older policies were saved with [-1, 1] bounds
+        # custom action_space: older policies were saved with [-1, 1] bounds. ppo_kwargs
+        # includes this run's seed: without it load re-seeds from the checkpoint's own
+        # seed, and every --seed resumed from one checkpoint trains identically
         return cls.load(path, env=venv, custom_objects={"action_space": venv.action_space},
-                        **{k: v for k, v in ppo_kwargs.items() if k != "seed"})
+                        **ppo_kwargs)
     cols = torch.as_tensor(obs_columns(n_old))
     model = cls("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
     state = old.policy.state_dict()
@@ -300,9 +362,14 @@ def main():
     ap.add_argument("--difficulty-window", type=int, default=60, help="episodes per decision")
     ap.add_argument("--backslide", type=float, default=0.2,
                     help="the difficulty never falls more than this below its high-water mark")
+    ap.add_argument("--teacher", action="store_true",
+                    help="lean training toward the episode types it is behind on (sumo/teacher.py)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
     ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--device", default="cuda",
+                    help="where PPO's networks train and act (cuda: the update is ~15x faster than "
+                         "on the CPU; falls back to cpu when there is no GPU)")
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
     ap.add_argument("--min-log-std", type=float, default=None,
@@ -316,6 +383,9 @@ def main():
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
+    if args.device.startswith("cuda") and not torch.cuda.is_available():
+        print(f"--device {args.device}: no CUDA GPU here, training on the CPU", flush=True)
+        args.device = "cpu"
     run = args.run_name or args.stage
     run_dir = run_dirs.path(run)     # runs/_live/<run> while the ladder climbs it, else runs/<run>
     os.makedirs(run_dir, exist_ok=True)
@@ -389,6 +459,9 @@ def main():
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
     venv = SubprocVecEnv(env_fns, start_method=MP_START)
+    types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
+    if adapter is not None:
+        adapter.types = types
     venv = VecMonitor(venv)
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
 
@@ -397,7 +470,7 @@ def main():
         n_steps=n_steps, batch_size=n_steps * args.n_envs // 4, n_epochs=5,
         learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=0.2,
         ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
-        tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device="cpu", verbose=0,
+        tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
     if args.mirror > 0:
@@ -440,10 +513,13 @@ def main():
         print(f"mirror-symmetry loss {args.mirror} (critic share {args.mirror_vf}), ramped in over "
               f"{args.mirror_ramp:.0f} steps from step {t0} (now {model.num_timesteps})", flush=True)
 
-    cb = SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)
+    from stable_baselines3.common.callbacks import CallbackList
+    cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]
     if adapter is not None:
-        from stable_baselines3.common.callbacks import CallbackList
-        cb = CallbackList([cb, DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state)])
+        cbs.append(DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state))
+    if types:
+        cbs.append(TeacherCallback(run_dir, args.stage, env_stages, types, args.teacher, int(args.save_every)))
+    cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:
         model.learn(total_timesteps=int(args.steps), callback=cb, tb_log_name=args.stage,

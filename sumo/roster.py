@@ -4,9 +4,10 @@
                             current bonus, and its balance record
   data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members
   data/kanji.json           kanji for every moniker word (shikona_kanji)
-  data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), size, skin, tags, face (eyes, mouth), stable,
+  data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, age (starting_age + sim_years),
+                            size, skin, tags, face (eyes, mouth),
                             body hair (a style from assets/body_hair; no key: none),
-                            rank and history
+                            rank, history and joint injuries (injuries.py)
   data/banzuke.json         the current ranking (see honbasho.py)
 
 Wrestlers refer to tags by id, so when the balancer changes a tag's bonus every
@@ -247,6 +248,39 @@ def resolve_athlete(spec: str) -> Athlete:
 OUTTIE_SHARE = 0.10   # of people with an outie belly button (the rest are innies)
 BODY_HAIR_SHARE = 0.25   # of wrestlers with back hair, split evenly over the styles
 BODY_HAIR_DIR = os.path.join(os.path.dirname(DATA_DIR), "assets", "body_hair")
+# age at the first basho: normal, median 24, kept to 17..30 (makuuchi debuts run
+# early 20s, the odd teenager, a few late starters out of university / amateur ranks)
+START_AGE = {"median": 24.0, "sd": 3.0, "min": 17, "max": 30}
+BASHO_PER_YEAR = 6
+
+
+def draw_starting_age(rng) -> int:
+    while True:
+        a = round(float(rng.normal(START_AGE["median"], START_AGE["sd"])))
+        if START_AGE["min"] <= a <= START_AGE["max"]:
+            return a
+
+
+def age(w: dict) -> float:
+    """Wrestler file `w`'s age now, in years."""
+    return w.get("starting_age", START_AGE["median"]) + w.get("sim_years", 0.0)
+
+
+def add_sim_years(w: dict, years: float = 1.0 / BASHO_PER_YEAR):
+    """Time passes for `w`: one basho's worth by default."""
+    w["sim_years"] = round(w.get("sim_years", 0.0) + years, 4)
+
+
+def assign_ages(rng, wrestlers: list[dict]):
+    """Give every wrestler without one a starting_age (and sim_years 0), placed
+    after "stable"."""
+    for w in wrestlers:
+        if "starting_age" in w:
+            continue
+        items = [(k, v) for k, v in w.items() if k != "sim_years"]
+        at = next((j + 1 for j, (key, _) in enumerate(items) if key == "stable"), len(items))
+        w.clear()
+        w.update(items[:at] + [("starting_age", draw_starting_age(rng)), ("sim_years", 0.0)] + items[at:])
 
 # Monk Skin Tone scale (Google / Ellis Monk), light to dark.
 SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
@@ -351,6 +385,7 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
             "policy": None,
             "rank": None,
             "history": [],
+            "injuries": [],
         }
         name = make_moniker(rng, w, tags, stables[w["stable"]], taken)
         taken.add(name)
@@ -362,6 +397,7 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
     for i in rng.choice(n, round(n * OUTTIE_SHARE), replace=False):
         wrestlers[i]["outtie"] = True
     assign_body_hair(rng, wrestlers)
+    assign_ages(rng, wrestlers)
     return wrestlers, stables
 
 

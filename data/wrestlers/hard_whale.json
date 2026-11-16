@@ -3,6 +3,8 @@
   "shikona": "Hard Whale",
   "shikona_kanji": "硬鯨",
   "stable": "oceaneers",
+  "starting_age": 27,
+  "sim_years": 0.0,
   "height_cm": 184.3,
   "weight_kg": 229.9,
   "height_z": 0.05,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

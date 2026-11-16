@@ -22,6 +22,11 @@
                        randomization, and the adaptive difficulty driving them;
                        see scripts/ladder.py, sumo/difficulty.py). Each eval
                        also gets its "step" when TensorBoard's clock can place it.
+  teacher              the teacher's episode-type shares over the run (sumo/teacher.py):
+                       {"nominal": {type: share}, "labels": {type: name},
+                       "history": [[step, {type: share}], ...]}
+  ladder, ladder_at    the ladder's rungs (stage names, in order) and the one the
+                       ladder is climbing now (last "--run-name" in runs/ladder.log)
 
 Everything is optional: a run with no TensorBoard logs or ladder history just
 leaves those parts out.
@@ -198,6 +203,26 @@ def _adaptive(run_dir: str, diff: dict) -> dict:
     return out
 
 
+def _teacher(run_dir: str) -> dict | None:
+    """The teacher's episode-type shares over the run (runs/<run>/teacher.json, written
+    by train.py --teacher): {"nominal": {type: share}, "labels": {type: plain name},
+    "history": [[step, {type: share}], ...]}, None without one."""
+    from sumo import teacher
+    from sumo.stages import type_label
+    try:
+        st = teacher.load(run_dir)
+    except (OSError, ValueError):
+        return None
+    if not st or not st.get("nominal"):
+        return None
+    hist = [[int(s), w] for s, w in st.get("history", [])]
+    if len(hist) > HISTORY_POINTS:
+        k = len(hist) / HISTORY_POINTS
+        hist = [hist[int(i * k)] for i in range(HISTORY_POINTS - 1)] + [hist[-1]]
+    return {"nominal": st["nominal"], "labels": {t: type_label(t) for t in st["nominal"]},
+            "history": hist}
+
+
 def _rung(stage: str) -> dict:
     try:
         import sys
@@ -206,6 +231,32 @@ def _rung(stage: str) -> dict:
         return BY_STAGE.get(stage, {})
     except Exception:
         return {}
+
+
+def _ladder(root: str) -> tuple[list[str], str | None]:
+    """The ladder's rungs (stage names, in order) and the one it is climbing now
+    (the stage of the last "--run-name" in runs/ladder.log; None if unknown)."""
+    try:
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+        from ladder import LADDER
+        rungs = [r["stage"] for r in LADDER]
+    except Exception:
+        return [], None
+    at = None
+    path = os.path.join(root, "runs", "ladder.log")
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+        for line in reversed(lines):
+            if "--run-name" in line:
+                run = line.split("--run-name", 1)[1].split()[0]
+                at = next((s for s in sorted(rungs, key=len, reverse=True)
+                           if run == s or run.endswith("_" + s)), None)
+                break
+    except (OSError, IndexError):
+        pass
+    return rungs, at
 
 
 def _max_ep_len(stages: list[str]) -> int | None:
@@ -253,4 +304,12 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         info["evals"] = evals
         if diff:
             info["difficulty"] = diff
+    tm = _teacher(run_dir)
+    if tm:
+        info["teacher"] = tm
+    rungs, at = _ladder(root)
+    if rungs:
+        info["ladder"] = rungs
+        if at:
+            info["ladder_at"] = at
     return info

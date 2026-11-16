@@ -11,6 +11,10 @@ extends Node3D
 ## live.py records next from the goals its replays list (stand still, walk
 ## forward, ... -- whatever the stage asks for), 0 back to its random mix; the
 ## pick goes to live_goal.json beside live.json, and the next replay cuts in.
+## The icon before the title (status_icon.gd): a pulsing ring while a ladder process
+## is climbing the rung the live replay came from (live_status.json beside live.json,
+## which live.py keeps current from the ladder's pid), a skull when not (live.py just
+## keeps replaying the last saved weights), a star for a replay file.
 ##
 ## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
 ## breathes (breath.gd) faster as their stamina runs down.
@@ -47,10 +51,17 @@ extends Node3D
 ## load_replay(path), and the host sets `play_time` each frame (the clock
 ## doesn't run by itself). `embedded_environment = false` also leaves out the
 ## sky and sun, for hosts that light their own world.
+##
+## Streaming (embedded, for a live sim: policy_showcase.gd): load_replay_data(data,
+## true) builds the bodies, faces and ground from a replay dict already in memory
+## (a one-frame setup), and the host then poses them each frame with
+## stream_pose(frame, t); `frames` and `play_time` are left alone.
 
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
+const Wraps = preload("res://wraps.gd")
+const Swelling = preload("res://swelling.gd")
 const Breath = preload("res://breath.gd")
 const Wounds = preload("res://wounds.gd")
 const Bruises = preload("res://bruises.gd")
@@ -66,6 +77,8 @@ const END_HOLD := 1.5     # s the last frame is held, for the icons
 
 @export var embedded := false
 @export var embedded_environment := true
+var streaming := false     # stream_pose() drives the bodies, see the header
+const STREAM_SPAN := 600.0  # s of blinks and breaths laid out ahead when streaming (then repeated)
 var loaded_path := ""
 var replay := {}           # the loaded replay (recoloured), for optional add-ons like the gyoji
 var frames: Array = []
@@ -86,6 +99,8 @@ var live_path := ""          # set by --live: reload this file whenever it chang
 var live_mtime := 0
 var live_poll := 0.0
 var live_meta := {}
+var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
+var status_mtime := -1
 var goal_hint: Label         # live mode: the stage's goals under the key hints
 var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("" none)
 var goal_asked := false
@@ -101,6 +116,7 @@ var hud_speed: Label          # second row: the timescale
 var hud_detail: Label         # second row: what the live rung is testing (body, traits)
 var hud_paused: Label
 var hud_title: Label
+var hud_icon: Control         # before the title: live + training / live, idle / replay (status_icon.gd)
 var hud_pill: Control         # the header, which the left body-only card sits under
 var progress: ProgressBar
 var ui: CanvasLayer
@@ -217,7 +233,12 @@ func _build_environment() -> void:
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 0)
 	hud_title = Style.label("", 16, Style.INK, 800)
-	lines.add_child(hud_title)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	hud_icon = preload("res://status_icon.gd").new()
+	title_row.add_child(hud_icon)
+	title_row.add_child(hud_title)
+	lines.add_child(title_row)
 	# the second row is a grid of cells, each as wide as its widest value, so the
 	# clock ticking over doesn't shuffle what follows it
 	var row := HBoxContainer.new()
@@ -299,6 +320,26 @@ func load_replay(path: String) -> bool:
 	return _load(path)
 
 
+## Build from a replay dict in memory; `stream`: posed by stream_pose from then on.
+func load_replay_data(data: Dictionary, stream := false) -> bool:
+	streaming = stream
+	return _build(data, "")
+
+
+## Every body at one frame ({"p", "q"}, the replay's frame format) and the faces
+## and breathing at `t` s (streaming).
+func stream_pose(f: Dictionary, t: float) -> void:
+	var ps: Array = f["p"]
+	var qs: Array = f["q"]
+	for k in mini(bodies.size(), ps.size()):
+		bodies[k].transform = Transform3D(Basis(_q(qs[k])), _v3(ps[k]))
+	var tt := fmod(maxf(t, 0.0), STREAM_SPAN)
+	for face in faces:
+		face.update(tt)
+	for breath in breaths:
+		breath.update(tt)
+
+
 func _load(path: String) -> bool:
 	var json := JSON.new()      # not JSON.parse_string: a live file caught mid-swap shouldn't log an error
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
@@ -307,8 +348,11 @@ func _load(path: String) -> bool:
 		else:
 			push_warning("could not parse replay " + path)
 		return false
+	return _build(json.data, path)
+
+
+func _build(data: Dictionary, path: String) -> bool:
 	loaded_path = path
-	var data: Dictionary = json.data
 	# detach before freeing: a new body added while the old one of the same name
 	# is still in the tree gets renamed (@Node3D@123), which lost follow its pelvises
 	for c in get_children():
@@ -375,6 +419,10 @@ func _load(path: String) -> bool:
 			hair.set_meta("replay", true)
 			add_child(hair)
 			hair.setup(kinds[pre], BodyHair.style_of(str(info[pre].get("name", ""))))
+			var wraps := Wraps.new()
+			wraps.set_meta("replay", true)
+			add_child(wraps)
+			wraps.setup(kinds[pre], Wraps.areas_in_replay(data.get("meta", {}), str(info[pre].get("name", ""))))
 	# bruises where the impacts landed, each showing from its impact on
 	for ev in data.get("events", []):
 		var pre: String = ev.get("prefix", "")
@@ -387,11 +435,21 @@ func _load(path: String) -> bool:
 		var view := Bruises.new()
 		view.setup(kinds[pre], wd)
 		bruise_views.append(view)
-	icons = EventIcons.new()
-	icons.set_meta("replay", true)
-	icons.visible = show_icons
-	add_child(icons)
-	icons.setup(data, bodies)
+	# joints hurt in this bout flush red from the moment of injury (after the
+	# bruises, which swap in their own copies of the materials)
+	for pre in info:
+		var hurt := Swelling.injuries_in_replay(data.get("meta", {}), str(info[pre].get("name", "")))
+		if kinds.has(pre) and not hurt.is_empty():
+			var sw := Swelling.new()
+			sw.setup(kinds[pre], hurt)
+			bruise_views.append(sw)     # (anything with update(play_time))
+	icons = null
+	if not streaming:          # (the icons play logged events back; a stream has none)
+		icons = EventIcons.new()
+		icons.set_meta("replay", true)
+		icons.visible = show_icons
+		add_child(icons)
+		icons.setup(data, bodies)
 	play_time = 0.0
 	paused = false
 	if embedded:
@@ -457,7 +515,7 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 	var info := {}
 	for f in data.get("faces", []):
 		info[f["prefix"]] = f
-	var duration: float = (frames.size() - 1) * dt
+	var duration: float = STREAM_SPAN if streaming else (frames.size() - 1) * dt
 	for g in data["geoms"]:
 		var gname: String = g["name"]
 		if not gname.ends_with("head") or g["type"] != "sphere":
@@ -469,7 +527,8 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 		faces.append(face)
 	for prefix in breath_pivots:
 		var breath := Breath.new()
-		breath.setup(info.get(prefix, {}), dt, frames.size(), breath_pivots[prefix])
+		breath.setup(info.get(prefix, {}), dt, int(STREAM_SPAN / dt) if streaming else frames.size(),
+			breath_pivots[prefix])
 		breaths.append(breath)
 
 
@@ -576,6 +635,25 @@ func _ask_goal(n: int) -> void:
 	_update_goal_hint()
 
 
+## live_status.json (written by live.py) -> ladder_run, re-read when it changes.
+## No file: no live.py running, so nothing says a ladder is.
+func _read_live_status() -> void:
+	var path := live_path.get_base_dir().path_join("live_status.json")
+	var mtime := FileAccess.get_modified_time(path) if FileAccess.file_exists(path) else 0
+	if mtime == status_mtime:
+		return
+	status_mtime = mtime
+	ladder_run = null
+	if mtime == 0:
+		return
+	var json := JSON.new()
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f and json.parse(f.get_as_text()) == OK and json.data is Dictionary:
+		ladder_run = json.data.get("ladder_run")
+	else:
+		status_mtime = -1          # caught mid-swap: read it again next poll
+
+
 ## Live mode: once the current replay (plus its end hold) has played, load the
 ## file again if it changed, else loop the one we have.
 func _update_live(delta: float) -> void:
@@ -583,6 +661,7 @@ func _update_live(delta: float) -> void:
 	if live_poll > 0.0:
 		return
 	live_poll = 0.5
+	_read_live_status()
 	if not FileAccess.file_exists(live_path):
 		return
 	var changed := FileAccess.get_modified_time(live_path) != live_mtime
@@ -603,7 +682,7 @@ func _update_live(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if embedded:
-		if not frames.is_empty():
+		if not frames.is_empty() and not streaming:
 			play_time = clamp(play_time, 0.0, (frames.size() - 1) * dt + END_HOLD)
 			_pose_bodies()
 		return
@@ -634,6 +713,14 @@ func _process(delta: float) -> void:
 	_update_camera()
 	_nudge_portraits()
 	hud_title.text = get_meta("title", "")
+	# the replay's run: runs/[_live/]<run>/best.zip
+	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
+	if live_path == "":
+		hud_icon.state = hud_icon.REPLAY
+	elif ladder_run != null and str(ladder_run) == shown_run:
+		hud_icon.state = hud_icon.LIVE_TRAINING
+	else:
+		hud_icon.state = hud_icon.LIVE_IDLE
 	hud.text = "%.2f / %.2f s" % [minf(play_time, total), total]
 	hud.custom_minimum_size.x = _widest(hud, "%.2f / %.2f s" % [total, total])
 	hud_speed.text = "×%.2f" % speed

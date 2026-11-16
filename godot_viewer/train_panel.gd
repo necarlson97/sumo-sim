@@ -6,6 +6,9 @@ extends Control
 ##            TensorBoard over the whole run on one chart under plain names
 ##            (lifespan, commitment, ...; TRENDS), a coral rule where this policy
 ##            was saved. Hover a row or name for what it means and the real name.
+##   mix      (bottom)    on a stage of several episode types, the teacher's share of
+##            each in training over the run, stacked (sumo/teacher.py), the nominal
+##            shares dashed across it; hover the chart for the shares at a step.
 ##   actions  (left)      the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
@@ -27,6 +30,9 @@ const CARD_W := 320.0
 const CHART_MIN_W := 240.0  # the charts stretch to the strip's width; this is their floor
 const LEGEND_W := 134.0     # one legend cell; the grid fits as many columns as the width allows
 const LEGEND_SEP := 8
+const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: half its old two-column width
+const LADDER_W := 168.0     # the ladder climb card
+const HIGHLIGHT := Color("e0a92a")   # the ladder's current rung
 
 const TERM_COLORS := {
 	"task": Color("5cc49a"), "outcome": Color("5cc49a"), "fall": Color("2e2f45"),
@@ -34,6 +40,11 @@ const TERM_COLORS := {
 	"jerk": Color("6f9fe8"), "head": Color("a882d8"), "bound": Color("ff5f4a"),
 }
 const SPARE_COLORS := [Color("4fb3bf"), Color("c78b5a"), Color("8a8fa8"), Color("d26fb0")]
+# episode types (meta training "teacher", docs/glossary.md "Episode type"); others get SPARE_COLORS
+const TYPE_COLORS := {
+	"shikiri": Color("d26fb0"), "still": Color("8a8fa8"), "forward": Color("3fae7f"),
+	"backward": Color("4f86d8"), "strafe": Color("e0a92a"),
+}
 const VALUE_COLOR := Color("8a5cd0")    # the critic's V(s), over the reward stack
 const RETURN_COLOR := Color("8f897f")   # the return collected (dashed), a shade under GRAY_3
 enum { SWATCH_BOX, SWATCH_LINE, SWATCH_DASH }
@@ -151,6 +162,10 @@ func setup(data: Dictionary) -> void:
 	place_above(get_viewport_rect().size.y - 58.0)
 	if train.has("action"):
 		strip.add_child(_actions_panel())
+	if (training.get("teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
+		strip.add_child(_mix_card())
+	if not (training.get("ladder", []) as Array).is_empty():
+		strip.add_child(_ladder_card())
 	if train.has("reward"):
 		reward_box = _reward_panel()
 		reward_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -297,6 +312,129 @@ func _card() -> PanelContainer:
 		chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(chart)
 		col.add_child(key)
+	return p
+
+
+# ---------------------------------------------------------------- the episode mix
+## The teacher's episode-type shares over the run as a stacked chart, a legend with
+## each type's share where this policy was saved (its nominal one on hover).
+func _mix_card() -> PanelContainer:
+	var tm: Dictionary = training["teacher"]
+	var nominal: Dictionary = tm["nominal"]
+	var labels: Dictionary = tm.get("labels", {})
+	var types: Array = nominal.keys()
+	var colors := {}
+	var spare := 0
+	for t in types:
+		if TYPE_COLORS.has(t):
+			colors[t] = TYPE_COLORS[t]
+		else:
+			colors[t] = SPARE_COLORS[spare % SPARE_COLORS.size()]
+			spare += 1
+	# the shares were nominal until the teacher's first update
+	var pts: Array = []
+	var hist: Array = tm.get("history", [])
+	if hist.is_empty() or float(hist[0][0]) > 0.0:
+		pts.append([0.0, nominal])
+	for h in hist:
+		pts.append([float(h[0]), h[1]])
+	var steps = training.get("steps")
+	var mark := float(steps) if (steps is float or steps is int) else -1.0
+
+	var p := _panel()
+	p.custom_minimum_size = Vector2(MIX_W, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(col)
+	var head := Style.label("EPISODE MIX", 10, Style.INK_SOFT, 800)
+	head.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.tooltip_text = "The kinds of episode this stage mixes (its episode types) and how much of training
+" + 		"each got over the run, oldest left. Each starts at its nominal share (dashed lines); every 100
+" + 		"training episodes the teacher leans the mix toward the types whose success trails the rest
+" + 		"(within half to twice the nominal share), and leaves out types failing with no progress.
+" + 		"Only training's sampling moves: the difficulty, the gate and the pundit score always judge
+" + 		"every type at its nominal share. The coral line marks where this policy was saved."
+	col.add_child(head)
+	var sub := Style.label("teacher's share", 11, Style.INK_SOFT, 700)
+	sub.clip_text = true
+	col.add_child(sub)
+	var chart := MixChart.new()
+	chart.pts = pts
+	chart.types = types
+	chart.colors = colors
+	chart.labels = labels
+	chart.nominal = nominal
+	chart.mark_step = mark
+	chart.s1 = maxf(float(pts[-1][0]), mark)
+	chart.custom_minimum_size = Vector2(0, 64)
+	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chart.mouse_filter = Control.MOUSE_FILTER_PASS
+	col.add_child(chart)
+	var now: Dictionary = pts[0][1]
+	for q in pts:
+		if mark < 0.0 or float(q[0]) <= mark:
+			now = q[1]
+	var key := VBoxContainer.new()
+	key.add_theme_constant_override("separation", 0)
+	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for t in types:
+		var name := str(labels.get(t, t))
+		var share := float(now.get(t, nominal[t]))
+		var nom := float(nominal[t])
+		var tip := "%s (episode type \"%s\"): %d%% of training episodes where this policy was saved,
+" % 			[name, t, roundi(100.0 * share)] + 			"nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom)
+		var item := _key_item("%s  %d%%" % [name, roundi(100.0 * share)], colors[t], SWATCH_BOX, tip)
+		item.custom_minimum_size.x = 0.0   # one column, the card's narrow width
+		key.add_child(item)
+	col.add_child(key)
+	return p
+
+
+# ---------------------------------------------------------------- the ladder climb
+## The ladder's rungs in order, the one it is climbing now highlighted (meta training
+## "ladder", "ladder_at"; without "ladder_at", this replay's own stage).
+func _ladder_card() -> PanelContainer:
+	var rungs: Array = training["ladder"]
+	var at := str(training.get("ladder_at", training.get("stage", "")))
+	var here := rungs.find(at)
+	var p := _panel()
+	p.custom_minimum_size = Vector2(LADDER_W, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(col)
+	var head := Style.label("LADDER CLIMB", 10, Style.INK_SOFT, 800)
+	head.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.tooltip_text = "The ladder's rungs (scripts/ladder.py), first at the top. The highlighted one is\n" + \
+		"the rung the ladder is climbing now (the last run started in runs/ladder.log)." + \
+		("\nThis replay is from \"%s\"." % training["stage"] if training.has("stage") else "")
+	col.add_child(head)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 3)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	for i in rungs.size():
+		var cur := i == here
+		var done := here >= 0 and i < here
+		var txt := "%d  %s" % [i + 1, str(rungs[i])]
+		var l := Style.label(txt, 10, Style.INK if cur else (Style.INK_SOFT if done else Style.GRAY_3), 800 if cur else 700)
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		l.tooltip_text = "%s%s" % [rungs[i], "  (climbing now)" if cur else ("  (passed)" if done else "")]
+		if cur:
+			var box := PanelContainer.new()
+			box.add_theme_stylebox_override("panel", Style.box(Color(TrainPanel.HIGHLIGHT, 0.22), 5, Vector2(4, 0)))
+			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			box.add_child(l)
+			col.add_child(box)
+		else:
+			var m := MarginContainer.new()
+			m.add_theme_constant_override("margin_left", 4)
+			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			m.add_child(l)
+			col.add_child(m)
 	return p
 
 
@@ -905,6 +1043,62 @@ class Trends extends Stack:
 				sum += float(pts[j][1])
 			out[i] = sum / (b - a + 1)
 		return out
+
+
+## Episode-type shares over the run, stacked bottom up in `types` order: `pts` =
+## [[step, {type: share}], ...], each held until the next (the last to `s1`); the
+## nominal shares' boundaries dashed across, a coral rule at `mark_step`. Hover: the
+## shares at that step.
+class MixChart extends Control:
+	var pts: Array = []
+	var types: Array = []
+	var colors: Dictionary = {}
+	var labels: Dictionary = {}
+	var nominal: Dictionary = {}
+	var mark_step := -1.0
+	var s1 := 1.0
+
+	func _x(step: float) -> float:
+		return clampf(step / maxf(s1, 1.0), 0.0, 1.0) * size.x
+
+	func _draw() -> void:
+		for i in pts.size():
+			var a := _x(float(pts[i][0]))
+			var b := size.x if i == pts.size() - 1 else _x(float(pts[i + 1][0]))
+			if b - a < 0.25:
+				continue
+			var y := size.y
+			for t in types:
+				var h := float(pts[i][1].get(t, 0.0)) * size.y
+				draw_rect(Rect2(a, y - h, b - a + 0.5, h), (colors[t] as Color).lerp(Style.PAPER, 0.2))
+				y -= h
+		var y0 := size.y
+		for j in types.size() - 1:
+			y0 -= float(nominal[types[j]]) * size.y
+			draw_dashed_line(Vector2(0, y0), Vector2(size.x, y0), Color(Style.PAPER, 0.9), 1.5, 4.0)
+		if mark_step >= 0.0:
+			var x := _x(mark_step)
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Style.CORAL, 2.0)
+		var f := Style.font(700)
+		var end := "%.1fM steps" % (s1 / 1e6)
+		var w := f.get_string_size(end, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		draw_string_outline(f, Vector2(size.x - w - 2.0, size.y - 3.0), end, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 4, Style.PAPER)
+		draw_string(f, Vector2(size.x - w - 2.0, size.y - 3.0), end, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
+
+	func _get_tooltip(at: Vector2) -> String:
+		if pts.is_empty():
+			return ""
+		var step := at.x / maxf(size.x, 1.0) * s1
+		var q: Array = pts[0]
+		for p in pts:
+			if float(p[0]) <= step:
+				q = p
+		var lines: Array[String] = ["%.2fM steps (teacher's shares from %.2fM):" % [step / 1e6, float(q[0]) / 1e6]]
+		for t in types:
+			lines.append("  %s  %d%%  (nominal %d%%)" % [str(labels.get(t, t)), roundi(100.0 * float(q[1].get(t, 0.0))),
+				roundi(100.0 * float(nominal[t]))])
+		return "
+".join(lines)
 
 
 ## A legend swatch: a box (a stacked term), or a short solid or dashed line (an overlay line).

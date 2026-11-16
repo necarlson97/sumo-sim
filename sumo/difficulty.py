@@ -20,6 +20,10 @@ change (episodes begun before it don't count), their success share decides:
   >= up          difficulty + step
   < down         difficulty - step, but never below high_water - backslide
   in between     hold
+A stage with several episode types (Stage.episode_types) is judged on their
+nominal mix: the window's success share per type, weighted by its nominal share
+(over the types the window has), so the teacher (sumo/teacher.py) sampling a hard
+type more doesn't read as the rung getting harder.
 The ladder sets up = the rung's gate and down = half of it. The state, with its
 history for the training panel, is kept in runs/<run>/difficulty.json.
 """
@@ -84,23 +88,36 @@ class Adapter:
     """The difficulty and its rule (module docstring)."""
 
     def __init__(self, difficulty: float, high_water: float | None = None, up: float = 0.6,
-                 down: float = 0.3, step: float = 0.02, window: int = 60, backslide: float = 0.2):
+                 down: float = 0.3, step: float = 0.02, window: int = 60, backslide: float = 0.2,
+                 types: dict[str, float] | None = None):
+        self.types = types or {}      # {episode type: nominal share}; {} = plain success share
         self.difficulty = float(difficulty)
         self.high_water = max(self.difficulty, float(high_water if high_water is not None else difficulty))
         self.up, self.down, self.step, self.window, self.backslide = up, down, step, window, backslide
-        self.results: list[bool] = []
+        self.results: list[tuple[bool, str | None]] = []
 
     @property
     def floor(self) -> float:
         return max(0.0, self.high_water - self.backslide)
 
-    def add(self, ok: bool) -> float | None:
-        """One finished episode (begun at the current difficulty). Returns the
-        success share that decided a change, when the difficulty changed."""
-        self.results.append(bool(ok))
+    def rate(self) -> float:
+        """The window's success share, nominal-weighted over episode types if any."""
+        by: dict = {}
+        for ok, kind in self.results:
+            by.setdefault(kind if kind in self.types else None, []).append(ok)
+        if not self.types or None in by:
+            return sum(ok for ok, _ in self.results) / len(self.results)
+        w = sum(self.types[k] for k in by)
+        return sum(self.types[k] * sum(v) / len(v) for k, v in by.items()) / w
+
+    def add(self, ok: bool, kind: str | None = None) -> float | None:
+        """One finished episode (begun at the current difficulty) of episode type
+        `kind`. Returns the success share that decided a change, when the
+        difficulty changed."""
+        self.results.append((bool(ok), kind))
         if len(self.results) < self.window:
             return None
-        rate = sum(self.results) / len(self.results)
+        rate = self.rate()
         self.results = []
         if rate >= self.up and self.difficulty < 1.0:
             new = min(1.0, self.difficulty + self.step)

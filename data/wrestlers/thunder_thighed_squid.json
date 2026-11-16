@@ -3,6 +3,8 @@
   "shikona": "Thunder-Thighed Squid",
   "shikona_kanji": "雷股烏賊",
   "stable": "oceaneers",
+  "starting_age": 21,
+  "sim_years": 0.0,
   "height_cm": 187.9,
   "weight_kg": 152.4,
   "height_z": 0.583,
@@ -26,5 +28,6 @@
   "body_hair": "stubble",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

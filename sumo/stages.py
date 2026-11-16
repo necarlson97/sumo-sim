@@ -38,7 +38,7 @@ from .body import SceneSpec
 from .body import pelvis_height
 from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV
 from .mathutil import clamp
-from .wrestler import A_HEIGHT, height_action
+from .wrestler import A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
 
 # command vector layout (see env.observe): all positional fields in heading frame
 C_VEL = slice(0, 2)       # desired planar velocity (forward, left)
@@ -67,6 +67,17 @@ LOW_POSE = {
 }
 
 
+def shikiri_for(w) -> tuple[dict, float]:
+    """(joint angles, pelvis pitch) of wrestler w's shikiri: its body's balanced one
+    from data/shikiri_postures.json (sumo/shikiri.py, scripts/shikiri_lab.py: soles
+    flat, fists just off the clay), else the old fixed SHIKIRI_POSE (on its toes and
+    fists, it rolls back onto the mawashi within ~1 s). SUMO_SHIKIRI_TABLE=none for
+    the old one."""
+    from .shikiri import shikiri_pose
+    got = shikiri_pose(w)
+    return got if got is not None else (SHIKIRI_POSE, SHIKIRI_PITCH)
+
+
 def blend_pose(w, pose: dict, alpha: float) -> dict:
     """Joint angles alpha of the way from the neutral stance to `pose`."""
     nominal = dict(zip(w.joint_names, w.q_nom))
@@ -76,6 +87,12 @@ def blend_pose(w, pose: dict, alpha: float) -> dict:
 # everything a locomotion stage can ask for, in the order the live viewer numbers them
 GOALS = {"still": "stand still", "forward": "walk forward", "backward": "walk backward",
          "strafe_left": "strafe left", "strafe_right": "strafe right"}
+# plain names for episode types that aren't a goal of their own (docs/glossary.md "Episode type")
+TYPE_LABELS = {**GOALS, "strafe": "strafe", "shikiri": "shikiri rise"}
+
+
+def type_label(t: str) -> str:
+    return TYPE_LABELS.get(t, t.replace("_", " "))
 
 
 def _yaw_of(w, d) -> float:
@@ -153,6 +170,44 @@ class Stage:
         the policy (None: no help through the action). shape_action blends the
         policy's action toward it, hand_hold_level of the way."""
         return None
+
+    # Episode types (docs/glossary.md): the kinds of episode a stage mixes, each with
+    # its nominal share (`episode_types`; {} = one kind). The teacher (train.py
+    # TeacherCallback) may lean training toward some (`type_weights`, from
+    # set_type_weights); the gate and the pundit always use the nominal shares, and
+    # ladder evals ask for each kind in turn (`force_type`). `ep_type` is this
+    # episode's kind (SumoEnv puts it in the last step's info as "ep_type").
+    type_weights: dict | None = None
+    force_type: str | None = None
+    ep_type: str | None = None
+
+    def episode_types(self) -> dict[str, float]:
+        """{episode type: nominal share} (shares sum to 1; {} = a stage of one kind)."""
+        return {}
+
+    def set_type_weights(self, weights: dict | None):
+        """The teacher's shares for the following episodes (None: back to nominal)."""
+        self.type_weights = dict(weights) if weights else None
+
+    def goals(self) -> list[tuple[str, str]]:
+        """(goal, label) for each thing the live viewer's number keys can ask for: here
+        the episode types (none on a stage of one kind)."""
+        return [(t, type_label(t)) for t in self.episode_types()]
+
+    def set_goal(self, goal: str | None):
+        """Show only `goal` (one of goals()) from now on; None: back to the mix."""
+        self.force_type = goal if goal in self.episode_types() else None
+
+    def draw_type(self, rng) -> str | None:
+        """This episode's type: forced, or drawn from the teacher's shares or the nominal ones."""
+        if self.force_type:
+            return self.force_type
+        w = self.type_weights or self.episode_types()
+        if len(w) < 2:
+            return next(iter(w), None)
+        names = list(w)
+        p = np.array([w[n] for n in names], dtype=float)
+        return names[rng.choice(len(names), p=p / p.sum())]
 
     def set_dial(self, name: str, value: float):
         """Set one difficulty dial (SumoEnv.set_dials)."""
@@ -336,9 +391,10 @@ class ShikiriRise(Stage):
         # part-way between standing and shikiri, so rising is learnable from
         # shallow crouches first.
         alpha = 1.0 if rng.random() < self.full_shikiri_prob else rng.uniform(0.0, 1.0)
-        pose = blend_pose(env.me, SHIKIRI_POSE, alpha)
+        q, pitch = shikiri_for(env.me)
+        pose = blend_pose(env.me, q, alpha)
         env.me.set_pose(env.data, pose, xy=rng.uniform(-0.5, 0.5, 2),
-                        yaw=rng.uniform(-np.pi, np.pi), pitch=alpha * SHIKIRI_PITCH, noise=0.03, rng=rng)
+                        yaw=rng.uniform(-np.pi, np.pi), pitch=alpha * pitch, noise=0.03, rng=rng)
         self.cmd_world = {}
         self.hands_released = False
         self._hands_off_for = 0.0
@@ -604,7 +660,26 @@ class Locomotion(Stage):
         modes = set(self.mode_mix) or {type(self).mode}
         if "strafe" in modes:
             modes |= {"strafe_left", "strafe_right"}
-        return [(g, lbl) for g, lbl in GOALS.items() if g in modes]
+        out = [(g, lbl) for g, lbl in GOALS.items() if g in modes]
+        # episode types that aren't a mode (harder_perturbed's shikiri starts) come first
+        extra = [(t, type_label(t)) for t in self.episode_types() if t not in self.mode_mix]
+        return extra + out
+
+    def set_goal(self, goal: str | None):
+        """A mode (strafe with its side), or another episode type; None: the mix. The
+        type is forced too, so a stage that draws its types first (HarderPerturbed)
+        doesn't draw a different one."""
+        types = self.episode_types()
+        mode = goal.partition("_")[0] if goal else None
+        self.force_goal = goal if goal in GOALS else None
+        self.force_type = goal if goal in types else (mode if mode in types else None)
+
+    _next_mode: str | None = None     # a mode already drawn as this episode's type (CrouchWalk)
+
+    def episode_types(self) -> dict[str, float]:
+        """The modes of mode_mix, at its shares."""
+        tot = sum(self.mode_mix.values())
+        return {m: w / tot for m, w in self.mode_mix.items()} if len(self.mode_mix) > 1 else {}
 
     def _choose_mode(self, rng) -> int | None:
         """Pick this episode's mode (forced or from mode_mix); returns the strafe side if forced."""
@@ -613,10 +688,9 @@ class Locomotion(Stage):
             mode, _, s = self.force_goal.partition("_")
             side = {"left": 1, "right": -1}.get(s)
         else:
-            names = list(self.mode_mix)
-            p = np.array([self.mode_mix[n] for n in names], dtype=float)
-            mode = names[rng.choice(len(names), p=p / p.sum())]
-        self.mode = mode
+            mode = self._next_mode or self.draw_type(rng)
+        self._next_mode = None
+        self.mode = self.ep_type = mode
         cls = {"forward": WalkForward, "backward": WalkBackward, "strafe": Strafe}.get(mode, type(self))
         self.direction, self.speed, self.random_sign = cls.direction, cls.speed, cls.random_sign
         self.still = mode == "still"
@@ -1099,6 +1173,14 @@ class CrouchWalk(Pushes, Locomotion):
       low_start  the share of episodes that start already at the goal height (the
                  lead-in below), the rest starting standing (0 at the top: evals
                  start standing and the policy crouches itself)
+      shikiri    the share of episodes that start in shikiri (`shikiri_share`; 0 here,
+                 harder_perturbed has its own): fists on the clay as in shikiri_rise,
+                 the asked-for height starting at the hips' own and rising to the goal
+                 at `shikiri_rate`, then held standing still. The fists may rest down
+                 only until they lift (ShikiriRise's rule), the off-height cutoff and the
+                 success's mean height error only count from `shikiri_settle` s after the
+                 asked-for height reaches the goal, shoves wait until the fists are up,
+                 and ShikiriRise's leap / airborne costs apply
     Walking starts (Locomotion.walk_start) and low starts first lower the hips with
     the shared crouch postures, through the gait's hip height as the walk lab tunes
     the crouched walk and the policy crouches, then walk. Ladder evals judge the whole mix of modes (`judge_mix`), shoves
@@ -1169,7 +1251,7 @@ class CrouchWalk(Pushes, Locomotion):
     lead_settle = 0.0
     # ("hold": its first name, for a ladder started before the rename)
     DIALS = {**Stage.DIALS, "depth": "depth_lo", "hold": "hand_hold", "low_start": "low_start",
-             "press": "press_down"}
+             "press": "press_down", "shikiri": "shikiri_share"}
     depth_lo = depth_min
     low_start = 0.0
     # (unused since the hip height became an action) the slots the hand-hold blended: each foot
@@ -1188,6 +1270,57 @@ class CrouchWalk(Pushes, Locomotion):
     hold_kp = 1.0                    # the hand-hold asks the table for the asked-for height plus
                                      # this x how far the hips are below it (a fixed posture sags)
     _crouch_only = False
+    # shikiri starts (dial "shikiri"): see the class docstring
+    shikiri_share = 0.0
+    full_shikiri_prob = 0.5          # of them in full shikiri (ladder evals: all), the rest alpha in shikiri_alpha of the way
+    shikiri_alpha = (0.5, 1.0)
+    shikiri_rate = 0.6               # /s the asked-for height rises from the hips' own to the goal
+    shikiri_settle = 1.0             # s after it gets there before the cutoff and the mean error count
+    release_time = ShikiriRise.release_time
+    max_hands_down = ShikiriRise.max_hands_down
+    rise_speed_ok = ShikiriRise.rise_speed_ok
+    rise_speed_weight = ShikiriRise.rise_speed_weight
+    airborne_penalty = ShikiriRise.airborne_penalty
+    _shikiri = False
+
+    def _choose_mode(self, rng):
+        if self._shikiri:               # rise, then stand still
+            self.mode, self.still, self.ep_type = "still", True, "shikiri"
+            return None
+        return super()._choose_mode(rng)
+
+    def episode_types(self) -> dict[str, float]:
+        """The modes, and shikiri starts at shikiri_share (the rest share 1 - it)."""
+        modes = super().episode_types() or {type(self).mode: 1.0}
+        s = float(self.shikiri_share)
+        if s <= 0.0:
+            return modes if len(modes) > 1 else {}
+        return {"shikiri": s, **{m: (1.0 - s) * w for m, w in modes.items()}}
+
+    def _shikiri_start(self, env, rng):
+        """Re-pose the (still, standing) start into shikiri, facing the same way, and
+        ask for the hips' own height to start with."""
+        w, d = env.me, env.data
+        alpha = 1.0 if rng.random() < self.full_shikiri_prob else rng.uniform(*self.shikiri_alpha)
+        xy = d.qpos[w.root_q:w.root_q + 2].copy()
+        q, pitch = shikiri_for(w)
+        w.set_pose(d, blend_pose(w, q, alpha), xy=xy, yaw=self.face_yaw,
+                   pitch=alpha * pitch, noise=0.03, rng=rng)
+        mujoco.mj_forward(env.model, d)
+        self.h_now = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        w.height_base = self.h_now
+        w.gait.h_cmd = float(clamp(self.h_now, HEIGHT_MIN, HEIGHT_MAX))
+        self.assist_z0 = float(d.qpos[w.root_q + 2])
+        self.start_kind = "shikiri"
+        self.hands_released = False
+        self._hands_off_for = 0.0
+        self._rising = True
+        self._settle_at = np.inf
+
+    def allowed_floor(self, env):
+        if not self._shikiri:
+            return None
+        return ShikiriRise.allowed_floor(self, env)
 
     def _goal(self, rng) -> float:
         if rng.random() < self.stand_share:
@@ -1200,11 +1333,17 @@ class CrouchWalk(Pushes, Locomotion):
     def reset(self, env, rng):
         self.h_goal = self._goal(rng)
         self.h_now = 1.0
+        kind = self.draw_type(rng)                  # shikiri or a mode
+        self._shikiri = kind == "shikiri"
+        self._next_mode = None if self._shikiri else kind
+        self._rising, self._settle_at = False, 0.0
         self.next_change = rng.uniform(*self.change_every) if rng.random() < self.change_prob else np.inf
         self.pushing = False
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
-        if (self.h_goal != 1.0 and self.start_kind not in ("walking", "crouched")
+        if self._shikiri:
+            self._shikiri_start(env, rng)
+        elif (self.h_goal != 1.0 and self.start_kind not in ("walking", "crouched")
                 and rng.random() < self.low_start):
             self._crouch_only = True         # a low start: crouch to the goal, no walk
             self.walking_start(env, rng)
@@ -1240,7 +1379,7 @@ class CrouchWalk(Pushes, Locomotion):
 
     def perturb(self, env, dt):
         self._ep_t = env.t
-        if self.pushing:
+        if self.pushing and not (self._shikiri and not self.hands_released):   # shoves wait for the rise
             Pushes.perturb(self, env, dt)
         w, d = env.me, env.data
         want = self.h_now * pelvis_height(w.k, w.mods)
@@ -1333,8 +1472,11 @@ class CrouchWalk(Pushes, Locomotion):
     def task_reward(self, env):
         if env.t >= self.next_change:
             self._change_goal(env)
-        step = self.height_rate * env.dt
+        step = (self.shikiri_rate if self._rising else self.height_rate) * env.dt
         self.h_now += float(clamp(self.h_goal - self.h_now, -step, step))
+        if self._rising and abs(self.h_now - self.h_goal) < 1e-9:
+            self._rising, self._settle_at = False, env.t + self.shikiri_settle
+        settled = env.t >= self._settle_at
         r, done, info = super().task_reward(env)
         w, d = env.me, env.data
         z = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
@@ -1343,17 +1485,25 @@ class CrouchWalk(Pushes, Locomotion):
         wide = float(np.exp(-(err / self.height_sigma_wide) ** 2))
         pay = self.height_weight * (self.height_wide_share * wide + (1.0 - self.height_wide_share) * hold)
         self.terms["height"] = pay
-        self.err_sum += abs(err)
-        self.err_n += 1
+        if settled:
+            self.err_sum += abs(err)
+            self.err_n += 1
         info["height"], info["height_cmd"], info["height_err"], info["height_hold"] = z, self.h_now, abs(err), hold
-        info["height_err_mean"] = self.err_sum / self.err_n
+        info["height_err_mean"] = self.err_sum / max(1, self.err_n)
+        if self._shikiri:                 # ShikiriRise's costs: no leaping up, no leaving the clay
+            vz = float(d.subtree_linvel[w.b["pelvis"]][2])
+            leap = self.rise_speed_weight * max(0.0, vz - self.rise_speed_ok)
+            airborne = self.airborne_penalty if w.foot_contact.sum() == 0 else 0.0
+            self.terms["leap"], self.terms["airborne"] = -leap, -airborne
+            pay -= leap + airborne
+            info["hands_released"] = float(self.hands_released)
         if self.press_down > 0.0:
             press = self._press_imp / env.dt          # mean press over the step, x M g
             self._press_imp = 0.0
             self.terms["press"] = -self.press_cost * press
             pay -= self.press_cost * press
             info["press"] = press
-        self.off_t = self.off_t + env.dt if abs(err) > self.off_gap else 0.0
+        self.off_t = self.off_t + env.dt if (settled and abs(err) > self.off_gap) else 0.0
         if self.off_t >= self.off_grace:
             done, info["off_height"] = True, True
         return r + pay, done, info
@@ -1367,6 +1517,7 @@ class HarderPerturbed(CrouchWalk):
     name = "harder_perturbed"
     push_scale = 0.8
     push_share = 0.85
+    shikiri_share = 0.25
 
 
 class GotoFacing(Stage):
@@ -1788,10 +1939,9 @@ class OpponentStage(Stage):
         u = np.array([np.cos(a), np.sin(a)])
         off = sep * u
         shift = self.hand_hold_level() * max(0.0, env.cfg.ring_radius - self.hh_edge - sep) * u
-        pose = SHIKIRI_POSE if self.opponent_fights else None
-        pitch = SHIKIRI_PITCH if self.opponent_fights else 0.0
-        env.me.set_pose(env.data, pose, xy=shift - off, yaw=a, pitch=pitch, noise=0.04, rng=rng)
-        env.opp.set_pose(env.data, pose, xy=shift + off, yaw=a + np.pi, pitch=pitch, noise=0.04, rng=rng)
+        for w, xy, yaw in ((env.me, shift - off, a), (env.opp, shift + off, a + np.pi)):
+            pose, pitch = shikiri_for(w) if self.opponent_fights else (None, 0.0)
+            w.set_pose(env.data, pose, xy=xy, yaw=yaw, pitch=pitch, noise=0.04, rng=rng)
         self.cmd_world = {"fight": True}
         self._prev_edge = None
 

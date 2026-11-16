@@ -3,6 +3,8 @@
   "shikona": "Silent Ember",
   "shikona_kanji": "静熾",
   "stable": "volcanics",
+  "starting_age": 22,
+  "sim_years": 0.0,
   "height_cm": 176.9,
   "weight_kg": 159.6,
   "height_z": -1.335,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

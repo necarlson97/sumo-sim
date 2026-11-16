@@ -3,6 +3,8 @@
   "shikona": "Rising Cyclone",
   "shikona_kanji": "昇旋風",
   "stable": "wind_walkers",
+  "starting_age": 25,
+  "sim_years": 0.0,
   "height_cm": 175.3,
   "weight_kg": 153.3,
   "height_z": -1.639,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

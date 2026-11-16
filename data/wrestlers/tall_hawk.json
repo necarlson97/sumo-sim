@@ -3,6 +3,8 @@
   "shikona": "Tall Hawk",
   "shikona_kanji": "高鷹",
   "stable": "wind_walkers",
+  "starting_age": 28,
+  "sim_years": 0.0,
   "height_cm": 190.9,
   "weight_kg": 151.3,
   "height_z": 1.04,
@@ -25,5 +27,6 @@
   "outtie": true,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

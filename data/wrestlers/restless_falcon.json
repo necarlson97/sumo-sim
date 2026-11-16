@@ -3,6 +3,8 @@
   "shikona": "Restless Falcon",
   "shikona_kanji": "騒隼",
   "stable": "wind_walkers",
+  "starting_age": 20,
+  "sim_years": 0.0,
   "height_cm": 186.6,
   "weight_kg": 157.3,
   "height_z": 0.392,
@@ -25,5 +27,6 @@
   "outtie": true,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

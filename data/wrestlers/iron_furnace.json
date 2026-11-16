@@ -3,6 +3,8 @@
   "shikona": "Iron Furnace",
   "shikona_kanji": "鉄炉",
   "stable": "volcanics",
+  "starting_age": 29,
+  "sim_years": 0.0,
   "height_cm": 183.0,
   "weight_kg": 171.6,
   "height_z": -0.194,
@@ -26,5 +28,6 @@
   "body_hair": "curly",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

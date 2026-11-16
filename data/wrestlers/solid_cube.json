@@ -3,6 +3,8 @@
   "shikona": "Solid Cube",
   "shikona_kanji": "堅角",
   "stable": "angular_solids",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 181.1,
   "weight_kg": 139.3,
   "height_z": -0.536,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

@@ -3,6 +3,8 @@
   "shikona": "Wild Banner",
   "shikona_kanji": "野旗",
   "stable": "royal_bloods",
+  "starting_age": 24,
+  "sim_years": 0.0,
   "height_cm": 179.0,
   "weight_kg": 169.7,
   "height_z": -0.931,
@@ -25,5 +27,6 @@
   "outtie": true,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

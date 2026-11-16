@@ -3,6 +3,8 @@
   "shikona": "Dead Newt",
   "shikona_kanji": "死井守",
   "stable": "ancient_lizards",
+  "starting_age": 26,
+  "sim_years": 0.0,
   "height_cm": 170.5,
   "weight_kg": 140.3,
   "height_z": -2.533,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

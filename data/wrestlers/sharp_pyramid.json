@@ -3,6 +3,8 @@
   "shikona": "Sharp Pyramid",
   "shikona_kanji": "鋭錐",
   "stable": "angular_solids",
+  "starting_age": 28,
+  "sim_years": 0.0,
   "height_cm": 182.1,
   "weight_kg": 145.3,
   "height_z": -0.365,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

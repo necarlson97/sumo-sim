@@ -65,6 +65,33 @@ the gate, -0.02, but never more than the **backslide** limit (0.2) under its
 difficulty at 1, so the rung passes only there. (This follows OpenAI's Automatic
 Domain Randomization and the terrain curricula of legged-robot training.)
 
+**Episode type**: one of the kinds of episode a stage mixes, each at a
+*nominal share* (`Stage.episode_types`): the modes of a walking stage's
+`mode_mix` (forward, backward, strafe, still) and, in `harder_perturbed`, shikiri
+starts (`shikiri_share`, 0.25; the modes share the rest). A stage of one kind has
+none. The last step's info names the episode's type (`ep_type`). Training's
+difficulty is decided on the types' success at their nominal shares, whatever the
+teacher samples.
+
+**Teacher**: leans a rung's training toward the episode types it is behind on
+(`sumo/teacher.py`, `train.py --teacher`, on for every ladder rung unless it sets
+`teacher=False`; `runs/<run>/teacher.json`). Every 100 of the rung's own training
+episodes, each type's share becomes its nominal share x (1 + 2 x how far its
+success trails the nominal-weighted mean), kept within half to twice the nominal
+share, moved halfway there. A type that is failing and not improving (success under
+0.05, no learning progress) gets no boost. Only sampling changes: rehearsal
+workers, the difficulty, the gate and the pundit score all see the nominal shares.
+The viewer's training panel charts the shares over the run (EPISODE MIX), and
+live mode's number keys pick one episode type to watch (`Stage.goals()`).
+
+**Pundit score**: how good a policy is on its rung, unmoved by the difficulty or
+the teacher: its gate eval's success (every dial at its top, each episode type
+stratified at its nominal share, the same seeded episodes for every policy, mean
+over the eval bodies), scaled down by the worst gate metric short of its
+threshold (`ladder.pundit_score`), 0..1, logged after every chunk with its
+standard error (`success_se`). On a rung with a difficulty, `best.zip` is the
+policy with the highest pundit score.
+
 **Dial**: one thing the difficulty turns, moved linearly through its range as
 the difficulty goes 0 -> 1:
 - **body** (every body-randomized rung, `BODY_DR`): the share of the league that
@@ -135,10 +162,10 @@ champion. If it scores well enough, it becomes the next champion,
 **best.zip / latest.zip**: `latest` is the newest weights (where a chunk resumes
 from). `best` is the highest mean *training return* on the rung's own stage (in
 bout rungs, the current champion). On a rung with a difficulty it is picked by
-the gate instead: after each chunk, the policy whose gate eval (every dial at its
-top) came nearest passing (`gate_score`: the worst value / threshold over the gate's
-numbers and every eval body), kept in `best.json`; training return would favour
-the stretches where the difficulty had slid back.
+the pundit score instead (ties to the nearer gate: `gate_score`, the worst value /
+threshold over the gate's numbers and every eval body), after each chunk, kept in
+`best.json`; training return would favour the stretches where the difficulty had
+slid back.
 
 **regression.json**: after a rung passes, its `best.zip` is run through every
 earlier rung's gate, log-only (`ladder.py --regress STAGE` runs it by hand).

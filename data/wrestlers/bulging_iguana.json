@@ -3,6 +3,8 @@
   "shikona": "Bulging Iguana",
   "shikona_kanji": "膨鬣蜥",
   "stable": "ancient_lizards",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 180.0,
   "weight_kg": 131.7,
   "height_z": -0.743,
@@ -26,5 +28,6 @@
   "body_hair": "straight",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

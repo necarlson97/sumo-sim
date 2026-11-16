@@ -3,6 +3,8 @@
   "shikona": "Nimble Jewel",
   "shikona_kanji": "敏珠",
   "stable": "royal_bloods",
+  "starting_age": 25,
+  "sim_years": 0.0,
   "height_cm": 175.1,
   "weight_kg": 135.5,
   "height_z": -1.671,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

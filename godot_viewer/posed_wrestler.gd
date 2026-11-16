@@ -19,6 +19,7 @@ const Face = preload("res://face.gd")
 const Breath = preload("res://breath.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
+const Wraps = preload("res://wraps.gd")
 const Poses = preload("res://poses.gd")
 const Style = preload("res://style.gd")
 
@@ -104,6 +105,9 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 	hair = BodyHair.new()
 	add_child(hair)
 	hair.setup(geoms, BodyHair.style_of(info["name"]))
+	var wraps := Wraps.new()
+	add_child(wraps)
+	wraps.setup(geoms, Wraps.areas_now(info["name"]))
 	_t = (absi(hash(p + info["name"])) % 1000) / 1000.0 * LOOP
 
 

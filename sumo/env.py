@@ -77,9 +77,9 @@ PRE_FOOT_OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
 #   each of their hands holding me: on my mawashi, the point held (my pelvis frame);
 #   what I feel of them: their force on my head and trunk, and on my limbs (contacts
 #     and grips, over the control step, / my weight), in my heading frame.
-# Off (today's layout, without it) unless SUMO_TOUCH_OBS=1, so a ladder climb on the
-# older layout carries on undisturbed; obs_columns maps the older layout into it.
-TOUCH_ON = os.environ.get("SUMO_TOUCH_OBS", "0") == "1"
+# On unless SUMO_TOUCH_OBS=0 (the older layout, without it; on since harder_perturbed);
+# obs_columns maps the older layout into it.
+TOUCH_ON = os.environ.get("SUMO_TOUCH_OBS", "1") == "1"
 GRIP_OBS = 5                       # per hand of mine
 HELD_OBS = 4                       # per hand of theirs
 TOUCH_OBS = (FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6) if TOUCH_ON else 0
@@ -185,6 +185,9 @@ class SumoEnv(gym.Env):
         self.render_mode = render_mode
         self.record = record
         self.frames: list[np.ndarray] = []
+        # joint loads past the end of range (injuries.py), for bouts; off in training
+        self.track_joints = False
+        self.joint_loads = None
         self.t = 0.0
         self.rng = np.random.default_rng()
         self.command = [np.zeros(CMD_DIM), np.zeros(CMD_DIM)]
@@ -219,6 +222,16 @@ class SumoEnv(gym.Env):
                 if k != "body":
                     for s in self.stages:
                         s.set_dial(k, v)
+
+    def episode_types(self) -> dict[str, float]:
+        """This worker's (first) stage's episode types at their nominal shares."""
+        return self.stage.episode_types()
+
+    def set_type_weights(self, weights: dict | None):
+        """The teacher's episode-type shares (Stage.set_type_weights) for the following
+        episodes of this worker's stage (not used on rehearsal workers)."""
+        for s in self.stages:
+            s.set_type_weights(weights)
 
     def _body_block(self, i: int) -> np.ndarray:
         a = self._built_for[i]
@@ -368,6 +381,13 @@ class SumoEnv(gym.Env):
                 g.ended = None
         self.events = self._empty_events()
         self._feel[:] = 0.0
+        if self.track_joints:
+            from .injuries import JointLoads
+            if self.joint_loads is None or self.joint_loads.model is not self.model:
+                self.joint_loads = JointLoads(self.model, self.wrestlers)
+            self.joint_loads.reset()
+        else:
+            self.joint_loads = None
         if self.finish is not None:
             self.finish.reset()
         for s in self.strikes:
@@ -430,6 +450,8 @@ class SumoEnv(gym.Env):
                 w.actuate(d, h)
             self.stage.perturb(self, h)
             mujoco.mj_step(m, d)
+            if self.joint_loads is not None:
+                self.joint_loads.substep(d, h)
         self._scan_contacts()
         for w in self.wrestlers:
             w.end_step(self.dt)
@@ -439,6 +461,8 @@ class SumoEnv(gym.Env):
             self.head_acc[i] = float(np.linalg.norm(v - self.head_vel[i])) / self.dt
             self.head_vel[i] = v
         self.t += self.dt
+        if self.joint_loads is not None:
+            self.joint_loads.end_step(self.t)
         if self.finish is not None:
             self.finish.end_step(self)
         reward, terminated, info = self.stage.evaluate(self)
@@ -446,6 +470,8 @@ class SumoEnv(gym.Env):
             info["stage"] = self.stage.name
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
+        if (terminated or truncated) and self.stage.ep_type is not None:
+            info["ep_type"] = self.stage.ep_type      # the episode's type (Stage.episode_types)
         if terminated or truncated:
             for s in self.strikes:
                 s.close_all()

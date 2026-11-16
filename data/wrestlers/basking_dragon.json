@@ -3,6 +3,8 @@
   "shikona": "Basking Dragon",
   "shikona_kanji": "陽龍",
   "stable": "ancient_lizards",
+  "starting_age": 25,
+  "sim_years": 0.0,
   "height_cm": 179.1,
   "weight_kg": 151.6,
   "height_z": -0.923,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

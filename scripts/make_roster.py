@@ -4,6 +4,8 @@ stables and monikers, written to data/wrestlers/ and data/stables/.
   python scripts/make_roster.py --seed 7          # refuses if wrestlers already exist
   python scripts/make_roster.py --seed 7 --force  # replace the whole roster
   python scripts/make_roster.py --show            # print the current roster
+  python scripts/make_roster.py --fill --seed 7   # give existing wrestlers any fields added since
+                                                  # (starting_age, sim_years, injuries)
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ def show(wrestlers: dict, tags: dict, stables: dict):
         print(f"\n{stables[sid]['name'] if sid in stables else sid}")
         for w in members:
             t = w["tags"]
-            print(f"  {w['shikona']:<26} {w['height_cm']:5.1f} cm {w['weight_kg']:5.1f} kg  "
+            print(f"  {w['shikona']:<26} {roster.age(w):4.1f} y {w['height_cm']:5.1f} cm {w['weight_kg']:5.1f} kg  "
                   f"{tags[t['height']]['name']:<8} {tags[t['weight']]['name']:<8} "
                   f"{' + '.join(tags[s]['name'] for s in t['special']):<36} rank {w.get('rank') or '-'}")
 
@@ -36,10 +38,21 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--show", action="store_true")
+    ap.add_argument("--fill", action="store_true")
     args = ap.parse_args()
 
     existing = roster.load_wrestlers()
     if args.show:
+        show(existing, roster.load_tags(), roster.load_stables())
+        return
+    if args.fill:
+        ws = list(existing.values())
+        roster.assign_ages(np.random.default_rng(args.seed), ws)
+        for w in ws:
+            w.setdefault("injuries", [])
+            if not w.get("sim_years"):      # basho already fought count too
+                w["sim_years"] = round(len(w.get("history", [])) / roster.BASHO_PER_YEAR, 4)
+            roster.save("wrestlers", w)
         show(existing, roster.load_tags(), roster.load_stables())
         return
     if existing and not args.force:

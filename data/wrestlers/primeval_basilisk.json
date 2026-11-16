@@ -3,6 +3,8 @@
   "shikona": "Primeval Basilisk",
   "shikona_kanji": "太古蛇王",
   "stable": "ancient_lizards",
+  "starting_age": 21,
+  "sim_years": 0.0,
   "height_cm": 183.7,
   "weight_kg": 140.4,
   "height_z": -0.059,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

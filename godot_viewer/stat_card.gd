@@ -8,7 +8,7 @@ extends Control
 ## plays (body_stamina.gd).
 ##
 ## With `body_only`, the card is just that figure (and its walk pad) on a tall
-## coloured panel, scaled to fill whatever height `fit_height` gives it.
+## coloured panel, the figure as big as `fit_height` allows, the panel fitted round it.
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
@@ -117,16 +117,21 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 		Decor.disc(hue), grips, data.get("grip_fields", []).size())
 
 
-## Body-only: make the card `h` tall, the figure (and its walk pad) scaled to
-## fill it and centred; the card's width follows.
+## Body-only: scale the figure (and its walk pad) to fill at most `h` of
+## height; the card fits round it, BODY_PAD clear of it on every side.
 func fit_height(h: float) -> void:
 	var fig := BodyStamina.SIZE
 	if stamina.pad:
 		fig.y = stamina.pad.position.y + stamina.pad.size.y
+	# the figure's box has a sliver of nothing above the head's outline
+	var head: Array = BodyStamina.PARTS["head"]
+	var above: float = head[2].y - head[4] - BodyStamina.OUTLINE
+	fig.y -= above
 	var s := clampf((h - 2 * BODY_PAD) / fig.y, 0.5, BODY_MAX_SCALE)
 	var w := fig.x * s + 2 * BODY_PAD
+	h = fig.y * s + 2 * BODY_PAD
 	stamina.scale = Vector2(s, s)
-	stamina.position = Vector2(BODY_PAD, (h - fig.y * s) / 2.0)
+	stamina.position = Vector2(BODY_PAD, BODY_PAD - above * s)
 	back.size = Vector2(w, h)
 	size = Vector2(w, h)
 

@@ -3,6 +3,8 @@
   "shikona": "Quick Magma",
   "shikona_kanji": "速溶岩",
   "stable": "volcanics",
+  "starting_age": 24,
+  "sim_years": 0.0,
   "height_cm": 184.0,
   "weight_kg": 135.2,
   "height_z": -0.004,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

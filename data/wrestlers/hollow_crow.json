@@ -3,6 +3,8 @@
   "shikona": "Hollow Crow",
   "shikona_kanji": "虚烏",
   "stable": "lost_spirits",
+  "starting_age": 22,
+  "sim_years": 0.0,
   "height_cm": 179.2,
   "weight_kg": 149.8,
   "height_z": -0.906,
@@ -26,5 +28,6 @@
   "body_hair": "stubble",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

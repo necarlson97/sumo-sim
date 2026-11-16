@@ -1,0 +1,134 @@
+"""The teacher: leans a rung's training toward the episode types it is behind on
+(docs/glossary.md "Teacher"), within limits, so the rest don't slide back.
+
+A stage with several episode types (Stage.episode_types: crouch_walk's modes,
+harder_perturbed's shikiri starts and modes) draws them at nominal shares. The
+teacher watches the rung's own training episodes and, every `EVERY` of them,
+sets new shares (Stage.set_type_weights) on the workers training the rung's
+stage (rehearsal workers are left alone):
+
+  gap_t    = (nominal-weighted mean success over the types) - success_t, if > 0
+  target_t = nominal_t x (1 + GAIN x gap_t), renormalized, each kept within
+             [FLOOR, CAP] x nominal_t
+  shares  <- shares moved EASE of the way to the target
+
+success_t is an EMA over ~FAST of the type's episodes. A type that is failing
+and not getting anywhere (success under HOPELESS, and the fast EMA less than
+PROGRESS over the slow one, ~SLOW episodes) gets no boost: more of a task with no
+gradient yet only takes samples from the others (Teacher-Student Curriculum
+Learning, Matiisen et al. 2017; ALP-GMM, Portelas et al. 2019: sample by
+learning progress, not by failure).
+
+Only training's sampling changes. The difficulty adapts on nominal-weighted
+success (difficulty.Adapter), and the gate and pundit score judge every type at
+its nominal share, so a type sampled more doesn't move either by itself.
+State (shares, EMAs, history) persists across chunks in runs/<run>/teacher.json.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+STATE_FILE = "teacher.json"
+FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
+CAP = 2.0           # x nominal: and none rises over twice it (harder_perturbed's shikiri: 0.25 -> 0.5)
+GAIN = 2.0          # boost per unit of success gap (a gap of 0.5 reaches the cap)
+FAST = 50           # episodes (of that type) the fast success EMA averages over
+SLOW = 250          # and the slow one (fast - slow: the type's learning progress)
+HOPELESS = 0.05     # success under this with no progress: no boost
+PROGRESS = 0.02     # "progress": the fast EMA this far over the slow one (not just noise)
+EVERY = 100         # rung-stage training episodes between updates
+EASE = 0.5          # each update moves the shares this far toward the target
+HISTORY_MAX = 1000  # shares kept for the viewer's episode-mix chart (sumo/train_info.py)
+
+
+def _clip_shares(nominal: dict, raw: dict) -> dict:
+    """nominal x raw, normalized, each within [FLOOR, CAP] x nominal (renormalizing
+    the rest after each clip)."""
+    s = {t: nominal[t] * raw[t] for t in nominal}
+    for _ in range(50):
+        tot = sum(s.values())
+        s = {t: v / tot for t, v in s.items()}
+        c = {t: min(max(v, FLOOR * nominal[t]), CAP * nominal[t]) for t, v in s.items()}
+        if all(abs(c[t] - s[t]) < 1e-9 for t in s):
+            break
+        s = c
+    tot = sum(s.values())
+    return {t: v / tot for t, v in s.items()}
+
+
+class Teacher:
+    """Episode-type shares from training success (module docstring)."""
+
+    def __init__(self, nominal: dict[str, float], state: dict | None = None):
+        tot = sum(nominal.values())
+        self.nominal = {t: w / tot for t, w in nominal.items()}
+        st = state if state and set(state.get("nominal", {})) == set(self.nominal) else {}
+        self.fast: dict[str, float | None] = {t: st.get("fast", {}).get(t) for t in self.nominal}
+        self.slow: dict[str, float | None] = {t: st.get("slow", {}).get(t) for t in self.nominal}
+        self.weights = dict(st.get("weights") or self.nominal)
+        self.history: list = list(st.get("history", []))
+        self.n = 0
+
+    def add(self, kind: str | None, ok: bool) -> bool:
+        """One finished rung-stage episode. True when it is time to update()."""
+        if kind not in self.nominal:
+            return False
+        x = float(ok)
+        for ema, n in ((self.fast, FAST), (self.slow, SLOW)):
+            ema[kind] = x if ema[kind] is None else ema[kind] + (x - ema[kind]) / n
+        self.n += 1
+        return self.n % EVERY == 0
+
+    def progress(self, kind: str) -> float:
+        f, s = self.fast[kind], self.slow[kind]
+        return 0.0 if f is None or s is None else f - s
+
+    def mean_success(self) -> float | None:
+        known = [t for t in self.nominal if self.fast[t] is not None]
+        if not known:
+            return None
+        return sum(self.nominal[t] * self.fast[t] for t in known) / sum(self.nominal[t] for t in known)
+
+    def target(self) -> dict[str, float]:
+        mean = self.mean_success()
+        if mean is None:
+            return dict(self.nominal)
+        raw = {}
+        for t in self.nominal:
+            f = self.fast[t]
+            learnable = f is not None and (f >= HOPELESS or self.progress(t) > PROGRESS)
+            raw[t] = 1.0 + GAIN * max(0.0, mean - f) if learnable else 1.0
+        return _clip_shares(self.nominal, raw)
+
+    def update(self, step: int | None = None) -> dict[str, float]:
+        tgt = self.target()
+        w = {t: (1 - EASE) * self.weights.get(t, self.nominal[t]) + EASE * tgt[t] for t in self.nominal}
+        tot = sum(w.values())
+        self.weights = {t: round(v / tot, 4) for t, v in w.items()}
+        if step is not None:
+            self.history.append([int(step), self.weights])
+            if len(self.history) > HISTORY_MAX:     # thin the older half, so it still spans the run
+                half = len(self.history) // 2
+                self.history[:half] = self.history[:half:2]
+        return self.weights
+
+    def state(self) -> dict:
+        r = lambda d: {t: (None if v is None else round(v, 4)) for t, v in d.items()}  # noqa: E731
+        return {"nominal": r(self.nominal), "weights": self.weights, "fast": r(self.fast),
+                "slow": r(self.slow), "history": self.history}
+
+
+def load(run_dir: str) -> dict | None:
+    p = os.path.join(run_dir, STATE_FILE)
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        return json.load(f)
+
+
+def save(run_dir: str, state: dict):
+    p = os.path.join(run_dir, STATE_FILE)
+    with open(p + ".tmp", "w") as f:
+        json.dump(state, f, indent=1)
+    os.replace(p + ".tmp", p)

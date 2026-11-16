@@ -20,6 +20,7 @@ stamina weight (economy.json). Specific wrestlers fine-tune from economy.
 from __future__ import annotations
 
 import argparse
+import atexit
 import glob
 import json
 import os
@@ -34,7 +35,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
-from sumo import difficulty, run_dirs  # noqa: E402
+from sumo import difficulty, ladder_pid, run_dirs  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
 #       action noise to at least this log-std (a converged stand policy barely explores)
@@ -55,6 +56,9 @@ from sumo import difficulty, run_dirs  # noqa: E402
 #       height, unshoved; until goto_facing and goto_gaze, whose walks to a point hold it)
 #       and shikiri_rise (the fists-down start, which bouts begin from). A longer list
 #       spreads the same quarter of the workers thinner. (crouch_walk keeps its older list.)
+# teacher: lean training toward the stage's episode types it is behind on (train.py
+#       --teacher, sumo/teacher.py; default True, a no-op on a stage of one type).
+#       The gate and the pundit score judge every type at its nominal share.
 # Every rung trains with the mirror loss (MIRROR below): the walk_forward champion
 # trained without it limped (right foot ~2x the footsteps of the left at half the length).
 # the hand-hold dial (stages.Stage.hand_hold): full help at difficulty 0, gone by 0.5
@@ -92,7 +96,8 @@ LADDER = [
          ent_coef=0.002, difficulty=dict(push=(0.4, 0.6), depth=(0.9, 0.65), hand_hold=HAND_HOLD,
                                          low_start=(1.0, 0.0), press=(1.0, -0.5))),
     # crouch_walk with stronger shoves (0.6 -> 0.8) in 85% of episodes, and a higher
-    # gate: 0.75 kept up on every body. 20 eval episodes per body: at 10, one body's
+    # gate: 0.75 kept up on every body (a quarter of the episodes start in shikiri:
+    # rise to the asked-for height and hold it, stages.CrouchWalk shikiri_share). 20 eval episodes per body: at 10, one body's
     # success has a standard error of ~0.13 around a 0.8 policy, so a good one would
     # fail on luck.
     dict(stage="harder_perturbed", rehearse=["crouch_walk", "strafe", "stand_perturbed", "shikiri_rise"],
@@ -281,12 +286,34 @@ def judged_model(rung) -> str | None:
     return best_of(st) or (latest if os.path.exists(latest) else None)
 
 
-def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
-    """Run one episode per seed (`setup(seed)` first, if given); success share and mean info metrics."""
-    wins, metrics = 0, {}
-    for seed in seeds:
+def type_schedule(types: dict[str, float], n: int) -> list[str | None]:
+    """The episode type of each of `n` eval episodes: stratified, each type's count
+    its nominal share of n (largest remainder, at least one each), in a fixed order
+    so every policy meets the same episodes (seeds 10_000 + i)."""
+    if len(types) < 2:
+        return [None] * n
+    n = max(n, len(types))
+    exact = {t: w * n for t, w in types.items()}
+    counts = {t: max(1, int(x)) for t, x in exact.items()}
+    for t in sorted(types, key=lambda t: exact[t] - int(exact[t]), reverse=True):
+        if sum(counts.values()) >= n:
+            break
+        counts[t] += 1
+    return [t for t in types for _ in range(counts[t])]
+
+
+def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
+    """Run one episode per seed (`setup(seed)` first, if given; of episode type
+    kinds[i], if given). Success share and mean info metrics; with types, each is
+    the types' own figures weighted by their nominal shares (the stage's), with the
+    per-type successes under "types". "success_se": the success's standard error."""
+    kinds = kinds or [None] * len(seeds)
+    nominal = env.stage.episode_types() if any(kinds) else {}
+    recs = []
+    for seed, kind in zip(seeds, kinds):
         if setup:
             setup(seed)
+        env.stage.force_type = kind
         obs, _ = env.reset(seed=seed)
         vals = {}
         while True:
@@ -296,10 +323,32 @@ def _episodes(env, pol, stage: str, seeds, setup=None) -> dict:
                     vals.setdefault(k, []).append(v)
             if term or trunc:
                 break
-        wins += success(stage, term, trunc, info)
-        for k, v in vals.items():
-            metrics.setdefault(k, []).append(float(np.mean(v)))
-    return {"success": wins / len(seeds), **{k: float(np.mean(v)) for k, v in metrics.items()}}
+        recs.append((kind, float(success(stage, term, trunc, info)),
+                     {k: float(np.mean(v)) for k, v in vals.items()}))
+    env.stage.force_type = None
+    groups: dict = {}
+    for kind, ok, m in recs:
+        groups.setdefault(kind, []).append((ok, m))
+    w = {k: (nominal.get(k, 0.0) if nominal else 1.0) for k in groups}
+    if sum(w.values()) <= 0:
+        w = {k: 1.0 for k in groups}
+    tot = sum(w.values())
+    w = {k: v / tot for k, v in w.items()}
+    rate = {k: float(np.mean([ok for ok, _ in g])) for k, g in groups.items()}
+    out = {"success": float(sum(w[k] * rate[k] for k in groups))}
+    for key in dict.fromkeys(key for _, _, m in recs for key in m):
+        per = {k: [m[key] for _, m in g if key in m] for k, g in groups.items()}
+        ws = sum(w[k] for k, v in per.items() if v)
+        out[key] = float(sum(w[k] * np.mean(v) for k, v in per.items() if v) / ws)
+    if nominal:
+        out["types"] = rate
+    # standard error of the (stratified) success estimate, binomial with each type's
+    # rate Laplace-smoothed ((wins + 1) / (n + 2)), so a type of all wins or all losses
+    # over a few episodes isn't counted as certain
+    sm = {k: (rate[k] * len(g) + 1) / (len(g) + 2) for k, g in groups.items()}
+    out["success_se"] = float(np.sqrt(sum(w[k] ** 2 * sm[k] * (1 - sm[k]) / len(g)
+                                          for k, g in groups.items())))
+    return out
 
 
 def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
@@ -327,10 +376,13 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
         # (the first mode is always the stage's own; crouch_walk is judged on its whole mix)
         env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
     push = {"push_difficulty": push_difficulty} if push_difficulty is not None else {}
+    types = env.stage.episode_types()     # stratified by episode type, at the nominal shares
     if body_difficulty is None:
-        res = _episodes(env, pol, stage, [10_000 + ep for ep in range(episodes or 20)])
+        kinds = type_schedule(types, episodes or 20)
+        res = _episodes(env, pol, stage, [10_000 + ep for ep in range(len(kinds))], kinds=kinds)
         return {**res, **push}
     per_body = episodes or BODY_DR["episodes"]
+    kinds = type_schedule(types, per_body)
     tags = roster.load_tags()
     rest = env.athletes[1:]
     bodies = {}
@@ -338,9 +390,14 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
         def setup(seed, hz=hz, wz=wz):
             real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
             env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
-        bodies[name] = _episodes(env, pol, stage, [10_000 + ep for ep in range(per_body)], setup)
-    keys = dict.fromkeys(k for b in bodies.values() for k in b)
+        bodies[name] = _episodes(env, pol, stage, [10_000 + ep for ep in range(len(kinds))], setup, kinds)
+    keys = dict.fromkeys(k for b in bodies.values() for k in b if k not in ("types", "success_se"))
     overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
+    overall["success_se"] = float(np.sqrt(sum(b["success_se"] ** 2 for b in bodies.values())) / len(bodies))
+    if any("types" in b for b in bodies.values()):
+        tk = dict.fromkeys(t for b in bodies.values() for t in b.get("types", {}))
+        overall["types"] = {t: float(np.mean([b["types"][t] for b in bodies.values() if t in b.get("types", {})]))
+                            for t in tk}
     return {**overall, "body_difficulty": body_difficulty, "bodies": bodies, **push}
 
 
@@ -401,14 +458,31 @@ def gate_score(rung, res) -> float:
     return _gate_ratio(rung, res)
 
 
+def pundit_score(rung, res) -> float:
+    """The pundit's view of a policy (docs/glossary.md "Pundit score"): its gate eval's
+    success (every dial at its top, every episode type at its nominal share, mean over
+    the eval bodies), scaled down by how far the worst gate metric (track,
+    height_hold, ...) falls short of its threshold. 0..1, comparable across chunks
+    whatever training's difficulty or the teacher's shares were; best.zip goes by it."""
+    ratios = [1.0]
+    for key, thr in ([rung["metric"]] if "metric" in rung else []) + rung.get("also", []):
+        val = res.get(key)
+        if val is None or thr == 0:
+            continue
+        ratios.append(val / thr if thr > 0 else -thr / max(val, 1e-6))
+    return float(res["success"]) * float(np.clip(min(ratios), 0.0, 1.0))
+
+
 BEST_FILE = "best.json"
 
 
 def keep_best(rung, res, used) -> None:
-    """On a rung with a difficulty, best.zip is the policy whose gate eval (every dial at
-    its top) came nearest the gate (gate_score, ties to the higher mean success), checked
-    after each chunk. Not best by training return, as train.py keeps it: with the
-    difficulty moving, return is highest on the easy stretches. Kept in best.json."""
+    """On a rung with a difficulty, best.zip is the policy with the highest pundit score
+    (ties to the nearer gate: gate_score), checked after each chunk. Not best by
+    training return, as train.py keeps it: with the difficulty moving (and the teacher
+    leaning on some episode types), return is highest on the easy stretches. Kept in
+    best.json. (Until 2026-11-16 it went by gate_score alone: the worst eval body, a
+    min over five ~20-episode estimates, so largely the unluckiest body's draw.)"""
     if not dials(rung):
         return
     d = run_dir(rung["stage"])
@@ -417,15 +491,17 @@ def keep_best(rung, res, used) -> None:
         return
     path = os.path.join(d, BEST_FILE)
     old = load_state(path, None)
-    new = (round(gate_score(rung, res), 4), round(res["success"], 4))
+    new = (round(pundit_score(rung, res), 4), round(gate_score(rung, res), 4))
+    if old and "pundit_score" not in old and "eval" in old:    # a best.json from before the pundit
+        old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
     if old and os.path.exists(os.path.join(d, "best.zip")) and \
-            (old["gate_score"], old["success"]) >= new:
+            (old.get("pundit_score", -1.0), old["gate_score"]) >= new:
         return
     copy_pair(latest, os.path.join(d, "best.zip"))
-    save_state(path, {"gate_score": new[0], "success": new[1], "steps": used,
-                      "difficulty": res.get("difficulty"), "eval": rounded(res)})
-    log(f"{rung['stage']}: best.zip <- latest.zip (gate score {new[0]:.3f}"
-        + (f", was {old['gate_score']:.3f})" if old else ")"))
+    save_state(path, {"pundit_score": new[0], "gate_score": new[1], "success": round(res["success"], 4),
+                      "steps": used, "difficulty": res.get("difficulty"), "eval": rounded(res)})
+    log(f"{rung['stage']}: best.zip <- latest.zip (pundit score {new[0]:.3f} +- {res.get('success_se', 0):.3f}"
+        + (f", was {old['pundit_score']:.3f}" if old else "") + f"; gate score {new[1]:.3f})")
 
 
 REGRESSION_FILE = "regression.json"
@@ -521,6 +597,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             cmd += ["--opponent", opp]
     if rung.get("self_play"):
         cmd += ["--self-play"]
+    if rung.get("teacher", True):
+        cmd += ["--teacher"]       # (does nothing on a stage of one episode type)
     if fresh and rung.get("explore_log_std") is not None:
         cmd += ["--min-log-std", str(rung["explore_log_std"])]
     if rung.get("ent_coef"):
@@ -710,6 +788,7 @@ def climb(rung, prev_best: str | None):
         log(f"{st}: already passed, skipping")
     else:
         run_dirs.begin(run_name(st))
+        ladder_pid.write(run_name(st))
         _climb(rung, prev_best)      # returns only once PASSED is written
         climbed = True
     if run_dirs.is_live(run_name(st)):
@@ -733,6 +812,7 @@ def _climb(rung, prev_best: str | None):
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
     if judged_model(rung):      # already has a policy (earlier run): maybe it's good enough
         res = evaluate(st, judged_model(rung), opponent=opp, **judged_at(rung))
+        res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
         keep_best(rung, res, "pre-existing")
         if judged_done(rung, res):
@@ -752,6 +832,7 @@ def _climb(rung, prev_best: str | None):
         res = evaluate(st, judged_model(rung) or latest, opponent=opp, **judged_at(rung))
         if dials(rung):
             res["difficulty"] = rung_difficulty(rung)    # where training has got to
+        res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
         keep_best(rung, res, used)
         if judged_done(rung, res):
@@ -813,6 +894,8 @@ def main():
         print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 
+    ladder_pid.write(None)          # live.py / the viewer: a ladder is running (sumo/ladder_pid.py)
+    atexit.register(ladder_pid.remove)
     names = [r["stage"] for r in LADDER]
     first = names.index(args.only or args.start) if (args.only or args.start) else 0
     last = first + 1 if args.only else len(names)

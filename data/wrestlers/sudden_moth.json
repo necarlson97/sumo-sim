@@ -3,6 +3,8 @@
   "shikona": "Sudden Moth",
   "shikona_kanji": "突蛾",
   "stable": "lost_spirits",
+  "starting_age": 26,
+  "sim_years": 0.0,
   "height_cm": 181.5,
   "weight_kg": 187.2,
   "height_z": -0.475,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import os
 
-from . import roster
+from . import injuries, roster
 from .bout import BoutPool, BoutSpec
 
 DAYS = 15
@@ -142,11 +142,14 @@ class Basho:
             raise SystemExit(f"{wid} has no trained policy; pass --policy as a fallback")
         return self.fallback
 
-    def fight(self, pairs: list[tuple[str, str]], label: str, decisive: bool = False) -> list[dict]:
+    def fight(self, pairs: list[tuple[str, str]], label: str, basho: int, day: int,
+              decisive: bool = False) -> list[dict]:
         """Fight every pair, refighting draws. `decisive` (playoffs) refights until
-        someone wins, and after many draws decides by lot."""
-        bouts = [{"east": e, "west": w, "winner": None, "how": None, "kimarite": None, "seconds": 0.0, "refights": 0}
-                 for e, w in pairs]
+        someone wins, and after many draws decides by lot. Joint injuries go into
+        the wrestlers' files (`injuries`), dated `basho` / `day`, and the bout
+        records who got hurt where."""
+        bouts = [{"east": e, "west": w, "winner": None, "how": None, "kimarite": None, "seconds": 0.0, "refights": 0,
+                  "injuries": {}} for e, w in pairs]
         todo = list(range(len(bouts)))
         tries = 0
         while todo:
@@ -159,11 +162,19 @@ class Basho:
                     replay = os.path.join(self.replay_dir, f"{label}_{b['east']}_vs_{b['west']}{suffix}.json")
                 specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
                                       self.policy(b["east"]), self.policy(b["west"]),
-                                      seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i}))
+                                      seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i},
+                                      wraps=tuple(injuries.wrapped(self.wrestlers[x], basho, day)
+                                                  for x in (b["east"], b["west"]))))
             again = []
             for res in self.pool.run_all(specs):
                 b = bouts[res.meta["i"]]
                 b["seconds"] += res.seconds
+                for wid, opp, found in ((b["east"], b["west"], res.injuries[0]), (b["west"], b["east"], res.injuries[1])):
+                    if found:
+                        injuries.record(self.wrestlers[wid], found, basho, day, opp)
+                        b["injuries"].setdefault(wid, []).extend(f["area"] for f in found)
+                        self.log(f"  {self.wrestlers[wid]['shikona']} hurt: "
+                                 + ", ".join(f"{f['area']} ({f['energy']:.0f} J)" for f in found))
                 if res.winner is None:
                     b["refights"] += 1
                     if b["refights"] <= REMATCHES or decisive:
@@ -190,7 +201,7 @@ class Basho:
         days_out = []
         for day in range(1, days + 1):
             pairs = schedule_day(day, order, records, stable_of)
-            bouts = self.fight(pairs, f"day{day:02d}")
+            bouts = self.fight(pairs, f"day{day:02d}", banzuke["basho"] + 1, day)
             for b in bouts:
                 e, w = b["east"], b["west"]
                 records[e]["opponents"].add(w)
@@ -213,7 +224,7 @@ class Basho:
         while len(tied) > 1:
             self.rng.shuffle(tied)
             pairs = list(zip(tied[0::2], tied[1::2]))
-            bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", decisive=True)
+            bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", banzuke["basho"] + 1, days + 1, decisive=True)
             playoff.append(bouts)
             tied = [b["winner"] for b in bouts] + (tied[-1:] if len(tied) % 2 else [])
         yusho = tied[0]
@@ -275,7 +286,9 @@ def next_banzuke(banzuke: dict, result: dict, wrestlers: dict, log=print) -> dic
 
 
 def record_history(result: dict, wrestlers: dict):
+    """Add the basho to each wrestler's history; a basho's worth of sim_years passes."""
     for wid, label in result["banzuke"].items():
+        roster.add_sim_years(wrestlers[wid])
         r = result["records"][wid]
         wrestlers[wid]["history"].append({"basho": result["basho"], "rank": label, "wins": r["wins"],
                                           "losses": r["losses"], "draws": r["draws"],

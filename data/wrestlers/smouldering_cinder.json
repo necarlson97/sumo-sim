@@ -3,6 +3,8 @@
   "shikona": "Smouldering Cinder",
   "shikona_kanji": "燻燼",
   "stable": "volcanics",
+  "starting_age": 20,
+  "sim_years": 0.0,
   "height_cm": 174.4,
   "weight_kg": 140.0,
   "height_z": -1.806,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

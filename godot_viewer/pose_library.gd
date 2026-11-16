@@ -31,7 +31,7 @@ extends Control
 ## Keys: ↑ ↓ pose | ← → wrestler | 1-3 view | F face the other way | Ctrl+S save
 ## Right-drag on the big portrait turns the camera round it, middle-drag
 ## slides it, the wheel zooms about the pointer; Home puts the card's view back.
-## Stills: `-- --shot=/abs/out.png` saves one frame and quits.
+## Stills: `-- --shot=/abs/out.png` saves one frame and quits (`--no-hints` hides the balls).
 ##
 ## The Announcer button (or `--mode=announcer` / `--mode=announcer_sheet`)
 ## opens the announcer's poses (announcer_poses.gd) in their own tab,
@@ -394,6 +394,7 @@ func _add_hints() -> void:
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		big.parts[lower].add_child(mi)
+		mi.visible = not OS.get_cmdline_user_args().has("--no-hints")    # (stills of what's under them)
 		_hints[kind] = [mi, mat, r]
 
 

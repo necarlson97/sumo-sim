@@ -3,6 +3,8 @@
   "shikona": "Thundering Prince",
   "shikona_kanji": "轟皇子",
   "stable": "royal_bloods",
+  "starting_age": 22,
+  "sim_years": 0.0,
   "height_cm": 183.7,
   "weight_kg": 190.9,
   "height_z": -0.048,
@@ -26,5 +28,6 @@
   "body_hair": "straight",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

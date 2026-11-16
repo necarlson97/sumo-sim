@@ -3,6 +3,8 @@
   "shikona": "Gilded Throne",
   "shikona_kanji": "金座",
   "stable": "royal_bloods",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 188.5,
   "weight_kg": 235.6,
   "height_z": 0.682,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

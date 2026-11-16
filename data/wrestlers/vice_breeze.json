@@ -3,6 +3,8 @@
   "shikona": "Vice Breeze",
   "shikona_kanji": "万力風",
   "stable": "wind_walkers",
+  "starting_age": 23,
+  "sim_years": 0.0,
   "height_cm": 183.3,
   "weight_kg": 144.6,
   "height_z": -0.137,
@@ -25,5 +27,6 @@
   "outtie": false,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

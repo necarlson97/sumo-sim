@@ -3,6 +3,8 @@
   "shikona": "Deep Wave",
   "shikona_kanji": "深波",
   "stable": "oceaneers",
+  "starting_age": 20,
+  "sim_years": 0.0,
   "height_cm": 193.2,
   "weight_kg": 218.5,
   "height_z": 1.386,
@@ -25,5 +27,6 @@
   "outtie": true,
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }

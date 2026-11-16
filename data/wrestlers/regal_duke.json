@@ -3,6 +3,8 @@
   "shikona": "Regal Duke",
   "shikona_kanji": "王公",
   "stable": "royal_bloods",
+  "starting_age": 25,
+  "sim_years": 0.0,
   "height_cm": 191.2,
   "weight_kg": 165.5,
   "height_z": 1.085,
@@ -26,5 +28,6 @@
   "body_hair": "straight",
   "policy": null,
   "rank": null,
-  "history": []
+  "history": [],
+  "injuries": []
 }
