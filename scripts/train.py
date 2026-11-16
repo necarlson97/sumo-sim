@@ -303,6 +303,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
     ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--device", default="cuda",
+                    help="where PPO's networks train and act (cuda: the update is ~15x faster than "
+                         "on the CPU; falls back to cpu when there is no GPU)")
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
     ap.add_argument("--min-log-std", type=float, default=None,
@@ -316,6 +319,9 @@ def main():
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
+    if args.device.startswith("cuda") and not torch.cuda.is_available():
+        print(f"--device {args.device}: no CUDA GPU here, training on the CPU", flush=True)
+        args.device = "cpu"
     run = args.run_name or args.stage
     run_dir = run_dirs.path(run)     # runs/_live/<run> while the ladder climbs it, else runs/<run>
     os.makedirs(run_dir, exist_ok=True)
@@ -397,7 +403,7 @@ def main():
         n_steps=n_steps, batch_size=n_steps * args.n_envs // 4, n_epochs=5,
         learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=0.2,
         ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
-        tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device="cpu", verbose=0,
+        tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
     if args.mirror > 0:

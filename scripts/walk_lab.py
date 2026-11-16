@@ -38,7 +38,7 @@ from sumo import roster  # noqa: E402
 from sumo.athlete import Athlete, body_for  # noqa: E402
 from sumo.config import PopulationConfig  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
-from sumo.gait import PARAMS_PATH, Gait, GaitParams  # noqa: E402
+from sumo.gait import MARCH, PARAMS_PATH, Gait, GaitParams  # noqa: E402
 from sumo.gait import HEIGHT_RATE  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
 from sumo.wrestler import A_EFFORT, A_GAIT, A_HEIGHT, N_ACTIONS, height_action  # noqa: E402
@@ -79,6 +79,19 @@ COMMANDS = [("forward", (1, 0, 0)), ("half fwd", (0.5, 0, 0)), ("back", (-1, 0, 
 STRESS = [("mixed", {"schedule": [(0.0, (1, 0, 0)), (1.5, (0, 1, 0.5)), (3.0, (-0.7, -0.7, 0)),
                                    (4.5, (0.5, 0.5, -0.7)), (6.0, (0, 0, 0)), (7.0, (-1, 0, 0))]}),
           ("shoved", {"schedule": [(0.0, (0.7, 0, 0))], "shoves": [(3.0, (0.0, 0.2)), (5.5, (0.2, 0.0))]})]
+# EXPERIMENT (march-gait branch, SUMO_GAIT=march): the march has no directions, so
+# every run is a step-effort schedule judged on staying up only (drift is fine):
+# steady efforts, a ramp through them, and shoves (x body weight, 0.15 s) at full
+# and half effort. Effort 0 is standing with the helpers on (helpers_idle).
+MARCH_RUNS = [("effort 1", {"efforts": [(0.0, 1.0)]}), ("effort .5", {"efforts": [(0.0, 0.5)]}),
+              ("effort .2", {"efforts": [(0.0, 0.2)]}), ("effort 0", {"efforts": [(0.0, 0.0)]}),
+              ("ramp", {"efforts": [(0.0, 0.3), (1.5, 1.0), (3.0, 0.6), (4.5, 0.0), (5.5, 1.0), (7.0, 0.1)]}),
+              ("shove fwd", {"efforts": [(0.0, 1.0)], "shoves": [(2.0, (0.2, 0.0)), (5.0, (0.3, 0.0))]}),
+              ("shove back", {"efforts": [(0.0, 1.0)], "shoves": [(2.0, (-0.2, 0.0)), (5.0, (-0.3, 0.0))]}),
+              ("shove side", {"efforts": [(0.0, 1.0)], "shoves": [(2.0, (0.0, 0.2)), (5.0, (0.0, -0.3))]}),
+              ("shove half", {"efforts": [(0.0, 0.5)], "shoves": [(2.0, (0.15, 0.15)), (5.0, (-0.2, -0.1))]})]
+if MARCH:
+    COMMANDS, STRESS = [], MARCH_RUNS
 
 
 def grid_sizes(n: int) -> list[tuple[str, float, float, int, int]]:
@@ -251,9 +264,12 @@ def run_one(job) -> dict:
     for i in range(n):
         if plan:
             c = (0.0, 0.0)
-            for t0, ci in plan["schedule"]:
+            for t0, ci in plan.get("schedule", []):
                 if wk.t >= settle + t0:
                     c = ci
+            for t0, e in plan.get("efforts", []):
+                if wk.t >= settle + t0:
+                    c = (wk.gait.effort_command(e), 0.0, 0.0)
             if shoves and wk.t >= settle + shoves[0][0]:
                 wk.shove(shoves.pop(0)[1])
         else:

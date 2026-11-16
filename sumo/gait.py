@@ -59,7 +59,12 @@ from .mathutil import clamp, clip
 from .posture import table_chest, table_posture
 
 HEIGHT_RATE = 0.3       # /s (x standing height): how fast the hip height follows the one asked for
-PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
+# EXPERIMENT (march-gait branch, temporary): SUMO_GAIT=march turns the gait into a
+# march in place driven by one step effort (GaitParams.march), with its own tuned
+# set in data/march_params.json. Whichever of the two loses gets deleted.
+MARCH = os.environ.get("SUMO_GAIT", "walk") == "march"
+PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data",
+                           "march_params.json" if MARCH else "gait_params.json")
 
 LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
 FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
@@ -73,6 +78,13 @@ LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "width", "sway", "p
 
 @dataclass
 class GaitParams:
+    # march in place (EXPERIMENT, see MARCH): the walk command's size is only a step
+    # effort (the same gate as below: 0 off, 1 from lift_gate on), its direction is
+    # ignored. The stride follows the body's own velocity, smoothed over v_tau, and
+    # place / stance correct against that instead of a commanded velocity: steady
+    # travel goes unopposed, a sudden change (a shove, a stumble) is stepped into.
+    march: bool = MARCH
+    v_tau: float = 1.0               # s
     period: float = 0.8              # s per stride (two footsteps)
     swing: float = 0.4               # fraction of the stride each foot spends in the air
     v_fwd: float = 0.6               # m/s at command +1 forward (1.80 m body)
@@ -233,6 +245,7 @@ class Gait:
     p: GaitParams = field(default_factory=GaitParams)
     phase: float = 0.0
     cmd: np.ndarray = field(default_factory=lambda: np.zeros(3))     # rate-limited (forward, left, turn)
+    v_ref: np.ndarray = field(default_factory=lambda: np.zeros(2))   # march: smoothed body velocity
     latch: np.ndarray = field(default_factory=lambda: np.zeros((2, 2)))  # per foot, landing shift (xy)
     prev_tilt: np.ndarray = field(default_factory=lambda: np.zeros(2))
     info: dict = field(default_factory=dict)
@@ -254,6 +267,7 @@ class Gait:
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
+        self.v_ref = np.zeros(2)
         self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
@@ -268,6 +282,14 @@ class Gait:
     def turn_rate(self, cmd: np.ndarray) -> float:
         """Yaw rate (rad/s, + = to the left) the command asks for."""
         return float(cmd[2]) * self.p.v_turn if len(cmd) > 2 else 0.0
+
+    def effort_command(self, e: float) -> float:
+        """March: the walk command size that asks for step effort e in [0, 1]
+        (inverse of the dead zone and lift_gate)."""
+        if e <= 0.0:
+            return 0.0
+        dz = self.p.dead_zone
+        return float(min(1.0, dz + min(1.0, e) * self.p.lift_gate * (1.0 - dz)))
 
     @staticmethod
     def dead_zone(c: np.ndarray, dz: float) -> np.ndarray:
@@ -295,14 +317,23 @@ class Gait:
         self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
         fwd = float(clamp(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
         back = float(clamp(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
+        if p.march:                                                     # no directions
+            fwd = back = 0.0
         pel = w.b["pelvis"]
         z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
         a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
         self.height = z if self.height != self.height else self.height + a_h * (z - self.height)
         low = self.p.low_share(self.height)
         p = self.p.directional(fwd, "_fwd").directional(back, "_back").lowered(low)
-        v = self.velocity(self.cmd, k)
-        omega = self.turn_rate(self.cmd)
+        o, Rh, _ = w.heading(d)
+        v_body = (d.subtree_linvel[pel] @ Rh)[:2]
+        if p.march:
+            a_v = min(1.0, dt / p.v_tau) if p.v_tau > 0.0 else 1.0
+            self.v_ref = self.v_ref + a_v * (v_body - self.v_ref)
+            v, omega = self.v_ref.copy(), 0.0
+        else:
+            v = self.velocity(self.cmd, k)
+            omega = self.turn_rate(self.cmd)
         self.phase = (self.phase + dt / p.period) % 1.0
         stance_t = p.period * (1.0 - p.swing)
         S = v * stance_t                                   # stride vector (xy)
@@ -321,8 +352,6 @@ class Gait:
                     break
         h = p.lift * k * gate
 
-        o, Rh, _ = w.heading(d)
-        v_body = (d.subtree_linvel[pel] @ Rh)[:2]
         err = v_body - v
         shift = np.zeros(2)
         if p.place:

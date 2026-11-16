@@ -51,6 +51,10 @@ at crouched hip heights (default 0.8,0.7), and its --fixed values are *not* save
     python scripts/tune_gait.py --space back --fixed '{"v_back": 0.6}'
     python scripts/tune_gait.py --space low --fixed '{"helpers_idle": 1}'
 
+EXPERIMENT (march-gait branch): --space march, run with SUMO_GAIT=march, tunes the
+march in place (data/march_params.json) on walk_lab.MARCH_RUNS at hip heights
+1, 0.9, 0.8 (scored on staying up only).
+
 --fixed parameters are left out of the search. --add NAME:LO:HI[,...] adds
 parameters to it (a new GaitParams field must exist first: unknown names are
 ignored by the gait, so they are refused here).
@@ -71,7 +75,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from sumo.gait import PARAMS_PATH, GaitParams  # noqa: E402
+from sumo.gait import MARCH, PARAMS_PATH, GaitParams  # noqa: E402
 from walk_lab import COMMANDS, STRESS, grid_sizes, run_one  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -102,7 +106,24 @@ LOW_SPACE = [
     ("torso_kp_low", 0.0, 5.0), ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.9), ("ankle_kp_low", 0.0, 10.0),
 ]
 LOW_HEIGHTS = "0.8,0.7"
-SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE}
+# EXPERIMENT (march-gait branch): the march in place (SUMO_GAIT=march), standing
+# and crouched together, scored on staying up through walk_lab.MARCH_RUNS. The
+# stride period is held to human cadences (~100-190 footsteps a minute) and the
+# full-effort lift to a real step (>= 8 cm on a 1.80 m body), so the search can't
+# settle on a fast shuffle.
+MARCH_SPACE = [
+    ("period", 0.63, 1.2), ("swing", 0.25, 0.5), ("lift", 0.08, 0.16), ("crouch", 0.0, 0.1),
+    ("sway", 0.0, 0.12), ("sway_lead", -0.1, 0.2), ("min_width", 0.15, 0.32),
+    ("place_gain", 0.0, 0.6), ("place_gain_lat", 0.0, 0.6), ("stance_kv", 0.0, 0.4), ("stance_kp", 0.0, 2.0),
+    ("torso_kp", 0.0, 5.0), ("torso_kd", 0.0, 0.3), ("upright_kp", 0.0, 2.0), ("feet_effort", 0.4, 1.0),
+    ("v_tau", 0.1, 3.0),
+    ("period_low", 0.63, 1.2), ("swing_low", 0.2, 0.5), ("lift_low", 0.08, 0.16),
+    ("foot_x_low", -0.12, 0.06), ("width_low", 0.0, 0.2), ("sway_low", 0.0, 0.18),
+    ("place_gain_low", 0.0, 0.6), ("stance_kv_low", 0.0, 0.4), ("torso_kp_low", 0.0, 5.0),
+    ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.9), ("ankle_kp_low", 0.0, 10.0),
+]
+MARCH_HEIGHTS = "1,0.9,0.8"
+SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE, "march": MARCH_SPACE}
 FIDELITY = {"cheap": {"grid": 1, "seconds": 5.0}, "full": {"grid": 3, "seconds": 8.0}}
 GAIT_NAMES = {f.name for f in fields(GaitParams)} | {"feet_effort"}   # feet_effort: walk_lab.run_one
 
@@ -379,7 +400,7 @@ def probe(S: Search):
     if a.range:
         lo, hi = (float(v) for v in a.range.split(","))
     else:
-        found = [s for s in SPACE + BACK_SPACE + FWD_SPACE + LOW_SPACE if s[0] == a.param]
+        found = [s for s in SPACE + BACK_SPACE + FWD_SPACE + LOW_SPACE + MARCH_SPACE if s[0] == a.param]
         if not found:
             sys.exit(f"{a.param} has no range in the search spaces: give --range LO,HI")
         _, lo, hi = found[0]
@@ -417,8 +438,8 @@ def main():
     ap.add_argument("--fixed", default="", help="json of params held fixed (left out of the search)")
     ap.add_argument("--add", default="", help="NAME:LO:HI[,...] extra params to search")
     ap.add_argument("--out", default="", help="where the best set goes")
-    ap.add_argument("--space", default="all", choices=("all", "back", "fwd", "low"),
-                    help="back / fwd / low: only that walk's own params")
+    ap.add_argument("--space", default="all", choices=("all", "back", "fwd", "low", "march"),
+                    help="back / fwd / low: only that walk's own params; march: the march (SUMO_GAIT=march)")
     ap.add_argument("--track-weight", type=float, default=1.0,
                     help="x the tracking part of a walking run's score (2+: moving matters more than standing up)")
     ap.add_argument("--minutes", type=float, default=0, help="wall-clock limit for the whole search (0: none)")
@@ -447,9 +468,11 @@ def main():
             setattr(a, k, v)
     global SPACE, TRACK_WEIGHT
     TRACK_WEIGHT = a.track_weight
+    if (a.space == "march") != MARCH:
+        ap.error("--space march goes with SUMO_GAIT=march (and only it)")
     if a.space != "all":
         SPACE = SPACES[a.space]
-        if not a.only and a.space != "low":
+        if not a.only and a.space not in ("low", "march"):
             a.only = ",".join(BACK_COMMANDS if a.space == "back" else FWD_COMMANDS)
     a.fixed = json.loads(a.fixed) if a.fixed else {}
     for spec in filter(None, a.add.split(",")):
@@ -460,7 +483,7 @@ def main():
     if unknown:
         ap.error(f"not GaitParams fields (the gait would ignore them): {unknown}")
     SPACE = [s for s in SPACE if s[0] not in a.fixed]
-    a.heights = [float(x) for x in (a.height or (LOW_HEIGHTS if a.space == "low" else "1")).split(",")]
+    a.heights = [float(x) for x in (a.height or {"low": LOW_HEIGHTS, "march": MARCH_HEIGHTS}.get(a.space, "1")).split(",")]
     a.only = [s for s in a.only.split(",") if s] or None
     if a.mode == "probe" and not a.param:
         ap.error("--mode probe needs --param")
@@ -471,7 +494,7 @@ def main():
     if not out_path and a.mode == "tune":
         if a.fidelity == "cheap":
             out_path = os.path.join(ROOT, "runs", f"tune_{a.space}_cheap.json")
-        elif a.heights == [1.0] or a.space == "low":
+        elif a.heights == [1.0] or a.space in ("low", "march"):
             out_path = PARAMS_PATH
         else:
             ap.error("--out is needed when --height isn't 1 (data/gait_params.json is the everyday walk)")
@@ -483,7 +506,7 @@ def main():
             start.update(json.load(fh).get("params", {}))
     if a.start:
         start.update(json.loads(a.start))
-    for name, _, _ in BACK_SPACE + FWD_SPACE + LOW_SPACE:    # unset own params start at the shared ones
+    for name, _, _ in BACK_SPACE + FWD_SPACE + LOW_SPACE + MARCH_SPACE:    # unset own params start at the shared ones
         base, _, sfx = name.rpartition("_")
         if sfx in ("back", "fwd", "low") and base != "lean" and start.get(name, 0.0) != start.get(name, 0.0):
             start[name] = start[base]
