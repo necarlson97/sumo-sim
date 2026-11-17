@@ -107,7 +107,9 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     # per wrestler: resting face, body stamina per frame, each joint's stamina
     # per frame ("joints", % of its more tired muscle group, in "joint_names"
     # order), and the moments it was hit ([t, "l"/"r" side of its body]) or
-    # struck / grabbed the opponent
+    # struck / grabbed the opponent, and per frame "feet": each foot's load and
+    # centre of pressure on its sole (SumoEnv._sole_pressure); "balance" and "ring"
+    # for the radar dials (SumoEnv._radar_rows)
     faces = []
     log = getattr(env, "face_log", None)
     if log and len(log[0]["stamina"]) == len(frames):

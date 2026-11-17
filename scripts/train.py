@@ -465,6 +465,7 @@ def main():
     env_kwargs = {}
     if args.wrestler:
         env_kwargs["athletes"] = [roster.resolve_athlete(args.wrestler)]
+        os.environ["SUMO_WRESTLER"] = args.wrestler     # (workers inherit it) stages.find_policy
     if args.opponent_wrestlers:
         if args.opponent_wrestlers == "roster":
             ids = [w for w in roster.load_wrestlers() if w != args.wrestler]

@@ -130,6 +130,9 @@ body as a spring ragdoll over `announcer_poses.gd`) in scenes
 `look_*`; `announcer_stage.gd` explains them), with any replay on the scene's
 embedded `main.tscn` (`replay_viewer.gd` `embedded`). Cue list and timing
 rules: `announce/timeline.py` docstring; script syntax: `announce/script.py`.
+`docs/announcer_cheatsheet.md` is the user's writing reference (every cue,
+scene + markers, pose, eye art): update it whenever a cue, scene, marker or pose
+is added or changed.
 
 ```powershell
 .venv-voice\Scripts\python.exe scripts\announce.py voiceover\demo\script.txt [--voice bebebese] [--watch]

@@ -84,7 +84,13 @@ GRIP_OBS = 5                       # per hand of mine
 HELD_OBS = 4                       # per hand of theirs
 TOUCH_OBS = (FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6) if TOUCH_ON else 0
 PRE_TOUCH_ACTOR_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
-ACTOR_OBS_DIM = PRE_TOUCH_ACTOR_DIM + TOUCH_OBS
+# Strategy code `z` (added for the drill rungs, last of the actor's inputs; docs/
+# strategies.md, sumo/strategies.py): a one-hot over STRAT_K slots, constant for the
+# episode (Stage.strategy_obs). All zero = "your call", as in every stage before
+# the drills and in a share of drill and bout episodes.
+STRAT_K = 8
+PRE_STRAT_ACTOR_DIM = PRE_TOUCH_ACTOR_DIM + TOUCH_OBS
+ACTOR_OBS_DIM = PRE_STRAT_ACTOR_DIM + STRAT_K
 # Privileged inputs, for the critic only (asymmetric actor-critic): train.py
 # keeps the actor's weights on them at zero, so the policy never depends on them
 # and a bout needs nothing it can't sense. The push being applied
@@ -101,6 +107,7 @@ CLOCK_OBS = [SELF_DIM + OPP_DIM + BOX_DIM + 16, SELF_DIM + OPP_DIM + BOX_DIM + 1
 PRE_GAIT_OBS_DIM = PRE_BODY_OBS_DIM - GAIT_OBS
 PRE_CLOCK_OBS_DIM = PRE_GAIT_OBS_DIM - 2
 PRE_TOUCH_OBS_DIM = PRE_TOUCH_ACTOR_DIM + PRIV_OBS    # the layout before the touch block
+PRE_STRAT_OBS_DIM = PRE_STRAT_ACTOR_DIM + PRIV_OBS    # the layout before the strategy code
 
 # Inputs that only an opponent fills (the opponent block, their sizes and
 # handedness in the body block, the touch block), today's columns; OPP_PRESENT is
@@ -112,7 +119,7 @@ _BODY_OPP = PRE_BODY_OBS_DIM + 2 + len(MOD_FIELDS)                 # body block:
 OPP_PRESENT = SELF_DIM
 OPPONENT_COLUMNS = np.concatenate([np.arange(SELF_DIM, SELF_DIM + OPP_DIM), [_BODY_OPP, _BODY_OPP + 1],
                                    [PRE_HAND_OBS_DIM + 1],                # their handedness
-                                   np.arange(PRE_TOUCH_ACTOR_DIM, ACTOR_OBS_DIM)]).astype(int)
+                                   np.arange(PRE_TOUCH_ACTOR_DIM, PRE_STRAT_ACTOR_DIM)]).astype(int)
 
 
 def obs_columns(n_old: int) -> np.ndarray:
@@ -120,8 +127,11 @@ def obs_columns(n_old: int) -> np.ndarray:
     columns of today's observation it saw, in its own order."""
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
+    priv = np.arange(ACTOR_OBS_DIM, OBS_DIM)
+    if n_old == PRE_STRAT_OBS_DIM:
+        return np.concatenate([np.arange(PRE_STRAT_ACTOR_DIM), priv])
     if TOUCH_ON and n_old == PRE_TOUCH_OBS_DIM:
-        return np.concatenate([np.arange(PRE_TOUCH_ACTOR_DIM), np.arange(ACTOR_OBS_DIM, OBS_DIM)])
+        return np.concatenate([np.arange(PRE_TOUCH_ACTOR_DIM), priv])
     if n_old in (PRE_TOUCH_ACTOR_DIM, PRE_FOOT_OBS_DIM, PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
         return np.arange(n_old)
     cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
@@ -373,7 +383,9 @@ class SumoEnv(gym.Env):
         self.press_log = []       # per frame, N the stage presses the hips down with (Stage.down_press)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
-        self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": []} for _ in self.wrestlers]
+        self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
+                          "balance": [], "ring": []}
+                         for _ in self.wrestlers]
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
@@ -777,6 +789,7 @@ class SumoEnv(gym.Env):
         touch = self._touch_obs(i, hp, hv) if TOUCH_ON else []
         obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
                               self.stage.height_obs(self, i), self._balance_obs(w, hp, hv), touch,
+                              self.stage.strategy_obs(self, i),
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
 
@@ -850,26 +863,79 @@ class SumoEnv(gym.Env):
             cop[k] = cop[k] / force[k] if force[k] > 1e-6 else d.site_xpos[w.site[s]]
         return force, cop
 
-    def _balance_obs(self, w, hp, hv) -> np.ndarray:
-        """FOOT_OBS: foot loads, centres of pressure, capture point."""
-        d = self.data
+    def _sole_pressure(self, w) -> list[float]:
+        """Per foot, l then r: its load (x body weight) and its centre of pressure
+        on the sole box, in the box's frame over its half sizes (u: -1 heel ..
+        +1 toes, v: -1 .. +1 toward the wrestler's left; 0, 0 when unloaded).
+        For the viewer's footprints (the stat card's body figure)."""
+        d, m = self.data, self.model
         force, cop = self.foot_pressure(w)
         weight = w.body.mass * 9.81
-        feet = [d.site_xpos[w.site["foot_l"]], d.site_xpos[w.site["foot_r"]]]
-        cop_off = [(hp(cop[k]) - hp(feet[k]))[:2] for k in range(2)]
+        row = []
+        for k in range(2):
+            g = int(w.foot_geoms[k])
+            u = v = 0.0
+            if force[k] > 1e-6:
+                local = d.geom_xmat[g].reshape(3, 3).T @ (cop[k] - d.geom_xpos[g])
+                u, v = (float(np.clip(local[i] / m.geom_size[g][i], -1.0, 1.0)) for i in range(2))
+            row += [round(float(force[k] / weight), 3), round(u, 3), round(v, 3)]
+        return row
+
+    def _balance_points(self, w):
+        """(foot forces, each foot's centre of pressure, CoM, capture point, the
+        overall centre of pressure or None with no foot loaded), world. The
+        capture point is CoM + CoM velocity / omega (omega = sqrt(g / CoM height
+        over the lower foot)): where a step would stop the body."""
+        d = self.data
+        force, cop = self.foot_pressure(w)
         pel = w.b["pelvis"]
         com, vel = d.subtree_com[pel], d.subtree_linvel[pel]
-        ground = min(feet[0][2], feet[1][2])
+        ground = min(d.site_xpos[w.site["foot_l"]][2], d.site_xpos[w.site["foot_r"]][2])
         omega = np.sqrt(9.81 / max(0.3, com[2] - ground))
         cp = com.copy()
         cp[:2] += vel[:2] / omega
+        total = (force[:, None] * cop).sum(0) / force.sum() if force.sum() > 1e-6 else None
+        return force, cop, com, cp, total
+
+    def _balance_obs(self, w, hp, hv) -> np.ndarray:
+        """FOOT_OBS: foot loads, centres of pressure, capture point."""
+        d = self.data
+        force, cop, com, cp, total = self._balance_points(w)
+        weight = w.body.mass * 9.81
+        feet = [d.site_xpos[w.site["foot_l"]], d.site_xpos[w.site["foot_r"]]]
+        cop_off = [(hp(cop[k]) - hp(feet[k]))[:2] for k in range(2)]
         cp_h = hp(cp)[:2]
-        if force.sum() > 1e-6:
-            total = (force[:, None] * cop).sum(0) / force.sum()
-            cp_cop = cp_h - hp(total)[:2]
-        else:
-            cp_cop = np.zeros(2)
+        cp_cop = cp_h - hp(total)[:2] if total is not None else np.zeros(2)
         return np.concatenate([force / weight, cop_off[0], cop_off[1], cp_h, cp_cop])
+
+    def _radar_rows(self, i: int) -> tuple[list[float], list[float]]:
+        """For the viewer's radar dials (the stat card's body figure), all in
+        wrestler i's heading frame (x forward, y left; m from the waist root),
+        as the policy senses them:
+          balance  CoM x, y; capture point x, y; overall centre of pressure x, y;
+                   1 if a foot carries weight (else 0, and the CoP is 0, 0)
+          ring     the ring's centre x, y; the opponent's waist root x, y and
+                   facing x, y (unit); 1 if there is an opponent (else zeros)"""
+        d = self.data
+        w = self.wrestlers[i]
+        o, Rh, _ = w.heading(d)
+
+        def hp(p):
+            return ((p - o) @ Rh)[:2]
+
+        _, _, com, cp, total = self._balance_points(w)
+        r3 = lambda xs: [round(float(x), 3) for x in xs]   # noqa: E731
+        cop = hp(total) if total is not None else np.zeros(2)
+        balance = r3([*hp(com), *hp(cp), *cop, total is not None])
+        ring = [*hp(np.array([0.0, 0.0, o[2]]))]
+        if len(self.wrestlers) > 1:
+            u = self.wrestlers[1 - i]
+            up = u.b["pelvis"]
+            fwd = (d.xmat[up].reshape(3, 3)[:, 0] @ Rh)[:2]
+            ring += [*hp(d.xpos[up]), *(fwd / max(np.linalg.norm(fwd), 1e-6)), 1.0]
+        else:
+            ring += [0.0] * 5
+        return balance, r3(ring)
 
     def _hidden_errors(self, i: int) -> np.ndarray:
         """Privileged: log(real / shown) of each MOD_FIELDS modifier (0 when shown = real)."""
@@ -969,6 +1035,10 @@ class SumoEnv(gym.Env):
             log["effort"].append(round(float(w.muscles.avg_effort), 3))     # what drains it (sweat icons)
             # per joint, its more tired muscle group, in % (the stat card's body figure)
             log["joints"].append([int(round(100 * x)) for x in w.muscles.joint_stamina.min(axis=0)])
+            log["feet"].append(self._sole_pressure(w))
+            bal, ring = self._radar_rows(self.wrestlers.index(w))
+            log["balance"].append(bal)
+            log["ring"].append(ring)
             if ev["hit"]:
                 log["hits"].append([t, ev["hit"]])
             if ev["strike"]:

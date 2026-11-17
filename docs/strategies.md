@@ -1,4 +1,9 @@
-# Strategies: plan (not built yet)
+# Strategies: plan (partly built)
+
+Built: the strategy block (`env.STRAT_K` = 8: 5 named + 3 free), the named slots'
+shaping, finishes and descriptors (`sumo/strategies.py`), and the **drill rungs**
+that first fill `z` (`drills_push`, `drills`; `stages.Drills`, below). Not built
+yet: the discriminator and free slots, `sumo_styles`, the bandit, set-backs.
 
 One shared policy for every wrestler. It can be asked for a **strategy** (oshi,
 yotsu, henka, ...). A small per-wrestler **tactics bandit** picks the strategy for
@@ -6,10 +11,10 @@ each bout, from the wrestler's personality and what it knows about the opponent.
 Background: AlphaStar's strategy statistic `z` and league, DIAYN for the free
 slots, and PSRO's meta-game for the bandit's payoff table.
 
-Words: `z` is the **strategy code** a bout's policy is given. A **slot** is one
-value of it. **Named slots** have a meaning and a shaping reward. **Free slots**
-only have to look different from the other slots. `z = 0` (all zeros) means
-"your call" and is what every non-bout stage sees.
+Words: `z` is the **strategy code** a drill's or bout's policy is given. A **slot**
+is one value of it. **Named slots** have a meaning and a shaping reward. **Free
+slots** only have to look different from the other slots. `z = 0` (all zeros)
+means "your call" and is what every stage before the drills sees.
 
 ## When the inputs go in
 
@@ -26,11 +31,24 @@ Two cautions:
 
 ## 1. Named and free slots
 
-**Strategy block** (actor; appended after the touch block, before `PRIV_OBS`):
-a one-hot `z` over K slots, constant for the bout and set at `reset`. All zeros in
-every non-bout stage, in rehearsals, and in a share of bouts (`z_free_frac`, ~20%),
-so "your call" stays a strong default. Mirror map: `same`. A strategy has no side:
-which way a henka goes is up to the policy (handedness, ring position).
+**Strategy block** (actor; appended after the touch block, before `PRIV_OBS`;
+built): a one-hot `z` over K slots, constant for the episode and set at `reset`
+(`Stage.strategy_obs`). All zeros in every stage before the drills, in the drills'
+"own" episodes (20%), and in a share of bouts (`z_free_frac`, ~20%), so "your call"
+stays a strong default. Mirror map: `same`. A strategy has no side: which way a
+henka goes is up to the policy (handedness, ring position).
+
+**Drill rungs** (built; after goto_opponent, before `sumo`): the slots on a
+standing opponent (the stand_perturbed policy, blind to A, at a `strength` dial
+0.8 -> 1; below ~0.8 it falls on its own). Each episode type is a slot or "own".
+Only a win by the slot's play counts: a finish in its group (`strategies.FINISHES`,
+from `kimarite.classify`; tsuppari also needs `TSUPPARI_DRAIN` of their stamina
+taken by open-hand blows); any other finish ends the episode with nothing won, and
+a fall they took on their own (fumidashi, koshikudake, tsukite) counts for no one.
+`drills_push` has oshi and hiki (no grips needed), `drills` adds yotsu and
+tsuppari. henka has no drill: it needs a charging opponent, so it waits for
+`sumo_styles`. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
+the task, so what the drills teach is asked for in a bout through the same inputs.
 
 **Named slots** (first draft; the per-bout descriptors are computed from things the
 touch block and `kimarite.FinishTracker` already measure):
@@ -185,12 +203,16 @@ Where each wrestler crouches is an env setting, as start positions already are
 
 ## Order of work
 
-1. On the `sumo` rung, before any new inputs: log the per-bout descriptors and
-   the kimarite histogram at each generation. This shows what strategies emerge
-   without help, and which named slots are needed.
+0. Done: strategy block, named slots' shaping / finishes / descriptors, the style
+   dial, the drill rungs (`drills_push`, `drills`).
+1. On the `sumo` rung (which sees `z = 0`, "your call"): log the per-bout
+   descriptors (`SlotTracker.descriptors`) and the kimarite histogram at each
+   generation. This shows what strategies emerge without help, and whether the
+   drilled slots survive self-play.
 2. Opponent body block (with `sumo` or `sumo_styles`), and the per-side set-back
    dial on `sumo`.
-3. Strategy block, named slots and the style dial; rung `sumo_styles`.
+3. Rung `sumo_styles` (the drills' slots, plus henka, in bouts), the opponent's
+   `z` in the privileged block.
 4. Discriminator and free slots.
 5. `style_matrix.py` and `tactics.py`, wired into `honbasho`.
 6. `z` in replay meta, the viewer and the announcer.

@@ -12,6 +12,11 @@ extends Node3D
 ## or jumping far ahead, restarts the simulation SETTLE before t from the pose
 ## held then (the springs settle well inside that).
 ##
+## Poses: each script line (the timeline's "line" events) changes to another
+## pose tagged "idle" (seeded, never the same twice running), unless the line
+## names one with [pose:]; [pose: NAME, S] holds NAME for S s and then picks
+## an idle one again (if nothing else changed the pose meanwhile).
+##
 ## On top: blinks (face.gd, seeded), breathing (the belly and chest swell),
 ## a slow weight shift, the head turning toward `look_at_world` (null: with
 ## the torso), and the mouth shape the host sets in `mouth` (an art name in
@@ -41,7 +46,8 @@ const LOOK_PITCH := 40.0
 const JUMP := 0.5                      # s: a clock step bigger than this snaps the head
 
 var poses := {}                        # name -> Rig.load_all entry
-var pose_track: Array = []             # [t, name, until (or INF)], sorted
+var pose_track: Array = []             # [t, name], sorted
+var idle: Array = []                   # pose names tagged "idle"
 var look_at_world = null               # Vector3 (world) or null: ahead
 var mouth := "x"
 var eyes := ""                         # eyes art override ("" the gyoji's own)
@@ -57,6 +63,11 @@ var _last_t := 0.0
 
 func _ready() -> void:
 	poses = Rig.load_all(PosesData.POSES)
+	for n in poses:
+		if "idle" in poses[n]["tags"]:
+			idle.append(n)
+	if idle.is_empty():
+		idle = ["stand"]
 	figure = Figure.new()
 	add_child(figure)
 	_cap.resize(Rig.N)
@@ -69,33 +80,82 @@ func _ready() -> void:
 ## pose ones become the pose track. `duration`: the show's length (blinks).
 func setup(events: Array, duration: float) -> void:
 	pose_track.clear()
+	# actions [t, priority, kind, pose, id]: at one moment a named pose beats a
+	# line's idle pick, which beats a timed pose running out
+	var acts: Array = []
 	for e in events:
+		var t := float(e["t"])
 		if e.get("type") == "pose":
-			var until := INF
-			if e.has("for"):
-				until = float(e["t"]) + float(e["for"])
 			var n := str(e["pose"])
 			if not poses.has(n):
 				push_warning("announcer: no pose %s (line %s)" % [n, e.get("line", "?")])
 				n = "stand"
-			pose_track.append([float(e["t"]), n, until])
-	figure.face.blink_t.clear()
+			acts.append([t, 0, "pose", n, acts.size()])
+			if e.has("for"):
+				acts.append([t + float(e["for"]), 2, "expire", n, acts.size() - 1])
+		elif e.get("type") == "line" and not e.get("posed", false):
+			acts.append([t, 1, "idle", "", -1])
+	acts.sort_custom(func(a, b): return a[0] < b[0] - 1e-4 or (absf(a[0] - b[0]) <= 1e-4 and a[1] < b[1]))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 8642
-	var t := rng.randf_range(0.5, 3.0)
-	while t < duration + 10.0:
-		figure.face.blink_t.append(t)
-		t += rng.randf_range(2.0, 6.0)
+	rng.seed = 1357
+	var cur := "stand"
+	var cur_id := -2
+	var last_t := -INF
+	var named_now := false      # a named pose already set at this moment
+	for a in acts:
+		if a[0] > last_t + 1e-4:
+			named_now = false
+		last_t = a[0]
+		match a[2]:
+			"pose":
+				cur = a[3]
+				cur_id = a[4]
+				named_now = true
+			"idle":
+				if named_now:
+					continue
+				cur = _pick_idle(rng, cur)
+				cur_id = -1
+			"expire":
+				if cur_id != a[4]:
+					continue
+				cur = _pick_idle(rng, cur)
+				cur_id = -1
+		if not pose_track.is_empty() and absf(pose_track[-1][0] - a[0]) <= 1e-4:
+			pose_track[-1][1] = cur
+		else:
+			pose_track.append([float(a[0]), cur])
+	figure.face.blink_t.clear()
+	var blink_rng := RandomNumberGenerator.new()
+	blink_rng.seed = 8642
+	var bt := blink_rng.randf_range(0.5, 3.0)
+	while bt < duration + 10.0:
+		figure.face.blink_t.append(bt)
+		bt += blink_rng.randf_range(2.0, 6.0)
 	_sim_t = -1.0
 
 
-func pose_at(t: float) -> String:
-	var n := "stand"
-	for e in pose_track:
-		if e[0] > t:
-			break
-		n = e[1] if t < e[2] else "stand"
+func _pick_idle(rng: RandomNumberGenerator, cur: String) -> String:
+	if idle.size() == 1:
+		return idle[0]
+	var n: String = cur
+	while n == cur:
+		n = idle[rng.randi_range(0, idle.size() - 1)]
 	return n
+
+
+func pose_at(t: float) -> String:
+	var lo := 0
+	var hi := pose_track.size() - 1
+	if hi < 0 or pose_track[0][0] > t:
+		return "stand"
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		if pose_track[mid][0] <= t:
+			lo = mid
+		else:
+			hi = mid - 1
+	return pose_track[lo][1]
 
 
 ## Run the body to show time `t` and draw it.

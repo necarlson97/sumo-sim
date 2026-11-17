@@ -12,7 +12,13 @@ Rules:
   * Outside cues, `\\[` and `\\]` are literal brackets and `\\\\` a backslash.
   * Lines starting with `#` are comments.
   * Each script line's spoken text is one subtitle card (long lines are split
-    later, see timeline.py); blank lines just separate.
+    later, see timeline.py).
+  * A blank line is a breath: a `[breath]` cue (a pause, see timeline.py).
+    A run of blank lines is one breath; blank lines before the first words
+    are ignored.
+  * Every line (blank ones too) starts with a `[line]` cue, put there by the
+    parser: the announcer changes to another idle pose on each one unless the
+    line names a `[pose:]` (posed = "posed" then).
   * Cue names are lowercased; the scene name `desktop sumo` becomes
     `desktop_sumo` (see `norm_id`).
 
@@ -32,6 +38,7 @@ class Cue:
     name: str
     arg: str
     line: int                       # 1-based script line, for messages
+    row: int = 0                    # index among the script's non-comment lines (popup chains)
 
     def opts(self) -> list[str]:
         """The argument split on commas, trimmed (for cues that take options)."""
@@ -76,9 +83,19 @@ def norm_id(s: str) -> str:
 
 def parse(text: str) -> Script:
     out = Script()
+    row = -1
+    prev_blank = False
     for ln, raw in enumerate(text.splitlines(), start=1):
         if raw.lstrip().startswith("#"):
             continue
+        row += 1
+        if not raw.strip():
+            if not prev_blank and out.words:
+                out.items.append(Cue("line", "", ln, row))
+                out.items.append(Cue("breath", "", ln, row))
+            prev_blank = True
+            continue
+        prev_blank = False
         spoken: list[str] = []          # this line's display text, cues removed
         pending: list = []              # items for this line, words with spans to fill
         i = 0
@@ -119,7 +136,7 @@ def parse(text: str) -> Script:
                 name = name.strip().lower()
                 if not name:
                     raise ScriptError(f"line {ln}: empty cue name")
-                pending.append(Cue(name, arg.strip(), ln))
+                pending.append(Cue(name, arg.strip(), ln, row))
                 i = j + 1
             else:
                 buf += c
@@ -131,6 +148,8 @@ def parse(text: str) -> Script:
         card_text, remap = _squash(display)
         card_idx = len(out.cards)
         has_word = False
+        posed = any(isinstance(it, Cue) and it.name == "pose" for it in pending)
+        out.items.append(Cue("line", "posed" if posed else "", ln, row))
         for it in pending:
             if isinstance(it, Cue):
                 out.items.append(it)

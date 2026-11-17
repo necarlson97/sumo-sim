@@ -1,0 +1,215 @@
+# Announcer script cheatsheet
+
+Everything a voice-over script can say, on one page. **Living doc:** when a cue,
+scene, marker or pose is added, add it here too (the code's own reference is
+the docstring of `announce/timeline.py`; syntax in `announce/script.py`).
+
+```text
+[scene: desktop sumo]
+[cam: close]
+[pose: hello] Welcome back everyone!
+[load: median_shikiri_rise] [speed: 0.5]
+Take a look at what I have here:
+[cam: wide] [pose: point_down] a training match between our newest fighters!
+[look: bout] [hold: bout]
+[scene: ringside] [announcer: left] [cam: left, cut] Here we have...
+```
+
+## Writing rules
+
+| Write | Means |
+|---|---|
+| `[name]` / `[name: argument]` | a cue. Its argument runs to the first `]`, so it can contain anything |
+| `\]` inside a cue | a literal `]` (and `\\` for a backslash) |
+| `\[` `\]` in spoken text | literal brackets, shown in the subtitle |
+| `# ...` at the start of a line | a comment (ignored) |
+| one script line | one subtitle card (split near the middle past ~90 characters) |
+| a blank line | a **breath**: about 1 s of silence (see `[breath:]`). Several blank lines in a row are still one breath |
+| every line, blank ones too | the announcer **changes pose** (see Poses) |
+
+**When a cue fires:** at the start of the **next spoken word**. Cues after the
+last word (of the script, or of a take) fire as that word ends. A run of cues
+fires all at once, in order. Names are case-insensitive, and spaces in names
+become `_` (`desktop sumo` = `desktop_sumo`).
+
+## Cues
+
+### Scenes and placement
+
+| Cue | Does | Notes |
+|---|---|---|
+| `[scene: NAME]` | fades to black and back (0.4 s each way), switching to `announcer_scenes/NAME.tscn` | each visit starts at the scene's `cam_default` and `announcer_default` |
+| `[announcer: MARKER]` | teleports the announcer to the scene's `announcer_MARKER` | lasts until the next one or the scene changes |
+| `[cam: MARKER]` | eases the camera to `cam_MARKER` over 1 s | the camera cuts if this lands at the same moment as `[scene:]` |
+| `[cam: MARKER, 2.5]` | ... over 2.5 s | |
+| `[cam: MARKER, cut]` | ... instantly | |
+
+### The announcer
+
+| Cue | Does | Notes |
+|---|---|---|
+| `[pose: NAME]` | springs into a pose (list below) for this line | the next line picks an idle pose again |
+| `[pose: NAME, 2]` | ... for 2 s, then an idle pose | unless the next line came first |
+| `[look: TARGET]` | turns the head toward a target (below) | holds across scenes; `[look: none]` looks ahead |
+| `[eyes: ART]` | swaps the eyes for `assets/eyes/ART.png` | `[eyes]` goes back to the gyoji's own; blinks still happen |
+
+Mouth shapes need no cues: they come from the audio (Rhubarb) or the babble voice.
+
+**Poses change by themselves:** at the start of every script line (blank lines
+too), the announcer moves to a random **idle** pose, never the same one twice
+in a row. The pick is seeded, so it comes out the same every run. A line with a
+`[pose:]` uses that pose instead. Several lines starting at the same moment
+(cue-only lines before a spoken one) settle on one pose, and a named pose among
+them wins.
+
+**Look targets:**
+- `cam` (or `camera`): the camera.
+- `bout` (or `wrestlers`, `ring`): between the wrestlers.
+- `gyoji`: the gyoji's head (falls back to `bout`).
+- `none` (or `ahead`): straight ahead.
+- Any scene marker `look_NAME`.
+- In `projector`, `bout`, `wrestlers`, `gyoji` and `screen` all look at the screen.
+
+### Popups
+
+| Cue | Does |
+|---|---|
+| `[info: TEXT]` | the info-icon popup (`assets/icons/info.png`), top right, with TEXT |
+| `[dyk: TEXT]` | the "did you know" star popup (`assets/icons/star.png`), top right |
+| `[title: TEXT]` | a large card that fades in at the centre, sized to fit TEXT, which types out |
+
+**Lengths on screen:**
+- Side popup (info / dyk): 0.35 s slide in, 0.4 s grow, TEXT typed at 25
+  characters a second, 1 s hold, 0.4 s shrink, 0.35 s slide out. That's about
+  **2.5 s plus characters ÷ 25**, so 100 characters is about 6.5 s.
+- Title: 0.45 s fade in, typed at 25 characters a second, 1.5 s hold, 0.45 s
+  fade out.
+
+**Chaining:** popups of the **same kind on consecutive lines** share one box.
+
+```text
+[dyk: Sumo wrestlers train in stables called heya.]
+[dyk: Most stables are in Tokyo.] Isn't that something?
+[dyk: Each one has its own dohyo.]
+```
+
+- **One box:** the box comes in once. After each text it stays up.
+- **Next text:** when the next line's time comes (but no sooner than the
+  previous text has finished typing and held 1 s, or 1.5 s for a title), the box
+  resizes to fit (0.3 s) and the new text types.
+- **Exit:** only the last text animates out.
+- **What breaks a chain:** a different kind, a blank line, or a line without
+  one.
+- **Timing:** chains keep their own pace, so they may run past the speech. The
+  show lengthens to let the last one finish.
+- **Overlaps:** side popups of different kinds share the top-right spot, so the
+  newest wins. Space those out.
+
+### The voice clock (all optional)
+
+| Cue | Does |
+|---|---|
+| `[hold: 2.5]` | pauses the voice for 2.5 s while the show goes on |
+| `[hold: bout]` | pauses until the playing replay's bout ends, plus 0.5 s, at its current speed |
+| `[hold: bout+1]` | ... and 1 s more |
+| `[breath]` | a breath: 1 s of silence (what a blank line does) |
+| `[breath: 2.5]` | ... 2.5 s of silence (`[breath: 0.5]` for a short one) |
+| `[take: file.wav]` | the words after this are in their own recording (path relative to the script), so one take can be re-recorded alone |
+| `[take: bebebese]` | the words after this are babbled |
+
+A breath counts silence that's already there: with a recording, a 1 s
+breath after a word you already paused 0.6 s on adds only 0.4 s. So a breath is
+"at least this much quiet", while a hold always adds its full time.
+
+A hold (or breath) starts in the silence after the previous word. Cues before it in the
+same run fire as it starts, cues after it as it ends:
+`[info: ...] [hold: bout] [scene: ringside]` shows the popup during the bout,
+then changes scene.
+
+Without any `[take:]`, the recording is the file beside the script with the
+same name (`script.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.aac`; from Drive,
+the audio named like the doc). With no recording, everything is babbled.
+
+### The replay clock
+
+| Cue | Does |
+|---|---|
+| `[load: NAME]` | loads `replays/NAME.json` (or a path), playing from 0 at ×1 |
+| `[play]` / `[pause]` | resumes / freezes the replay |
+| `[speed: 0.25]` | replay speed (slow motion < 1) |
+| `[seek: 3.2]` | jumps to 3.2 s into the replay |
+| `[loop: on]` / `[loop: off]` | loops the replay (no `[hold: bout]` while looping) |
+| `[unload]` | hides the replay |
+
+The replay keeps playing across scene changes and shows on whichever replay
+stage the scene has (in the ring, or on the projector screen). To start paused,
+write `[load: x] [pause]`.
+
+## Scenes and their markers
+
+| Scene | Looks like | `announcer_` | `cam_` | `look_` |
+|---|---|---|---|---|
+| `overlay` | the announcer bottom-left on a transparent background | `default` | `default`, `close` | |
+| `projector` | a standing desk, with the replay on a screen behind | `default` | `default` (wide), `close`, `screen` | `screen` |
+| `desktop_sumo` | a giant announcer behind an action-figure dohyo on their desk | `default` | `default`, `wide`, `close` (wrestlers' level), `announcer` (face) | |
+| `ringside` | beside the ring | `left`, `right` | `default` (wide), `left`, `right`, `bout` | |
+
+Markers are `Marker3D` nodes in `godot_viewer/announcer_scenes/NAME.tscn`.
+Move them in the editor, or add new ones (`cam_high`, `announcer_back`, ...)
+and they're usable straight away. `announcer_stage.gd` explains their metadata
+(`target`, `fov`, `face`, `on_floor`).
+
+## Poses
+
+| Group | Poses |
+|---|---|
+| base | `stand` |
+| everyday | `hello`, `hello_wave`, `hands_on_hips`, `arms_crossed`, `hand_on_chin`, `thinking`, `present_left`, `present_right`, `hands_clasped`, `hands_behind`, `shrug`, `thumbs_up`, `listen`, `explain`, `open_arms`, `bow`, `attention`, `hand_on_heart`, `check_watch`, `raise_hand`, `weight_shift`, `facepalm` |
+| at a desk (top at 1.05 m) | `hands_on_desk`, `lean_desk` |
+| pointing | `point_left`, `point_left_high`, `point_left_low`, `point_right`, `point_right_high`, `point_right_low`, `point_forward`, `point_forward_high`, `point_forward_low`, `point_up`, `point_down`, `point_down_feet`, `point_behind`, `point_behind_high`, `point_behind_low` |
+| joy | `joy_arms_up`, `joy_fist_pump`, `clap` |
+| surprise | `surprise_hands_up`, `surprise_cheeks`, `surprise_gasp` |
+| anger | `anger_fists`, `anger_shake_fist`, `anger_stomp` |
+| sadness | `sad_slump`, `sad_face_in_hands`, `sad_scuff` |
+| fear | `fear_cower`, `fear_back_away`, `fear_tremble` |
+| disgust | `disgust_turn_away`, `disgust_hold_nose` |
+| excitement | `excite_jump`, `excite_fists`, `excite_star` |
+
+Poses tagged **`idle`** are the ones picked automatically on each line:
+`hands_on_hips`, `arms_crossed`, `hand_on_chin`, `thinking`, `present_left`,
+`present_right`, `hands_clasped`, `hands_behind`, `shrug`, `listen`,
+`explain`, `open_arms`, `attention`, `weight_shift`. To change the set, add or
+remove `"idle"` in a pose's tags in `announcer_poses.gd`. The pose library's
+Save keeps tags.
+
+"Left" and "right" are the **announcer's own**: facing the camera,
+`point_left` points to screen right. Edit or add poses in the pose library's
+Announcer tab (`res://pose_library.tscn`). The source is
+`godot_viewer/announcer_poses.gd`.
+
+## Eye art
+
+For `[eyes:]`: `beady`, `closed`, `glare`, `gyoji`, `half_lidded`, `hollow`,
+`less wide`, `small squint`, `squint`, `thin beady`, `tired beady`,
+`tired squint`, `tired wide`, `wide` (any `assets/eyes/*.png`).
+
+## Running it
+
+```powershell
+.venv-voice\Scripts\python.exe scripts\voiceover.py                 # Drive scripts: pick, watch, auto-rebuild
+.venv-voice\Scripts\python.exe scripts\voiceover.py --pick 1 --render --size 1920x1080
+.venv-voice\Scripts\python.exe scripts\announce.py voiceover\demo\script.txt --watch   # a local script
+```
+
+**Viewer keys:**
+- Space: pause / play.
+- ← / →: back / forward 2 s.
+- `,` / `.`: back / forward one frame.
+- Home: restart.
+
+The viewer reloads the timeline when it's rebuilt, keeping its place.
+
+**The build report** lists anything it couldn't follow: words not heard in the
+recording, unknown cues (passed through and ignored), `[hold: bout]` with no
+replay playing, and replays that weren't found. A missing pose or marker shows
+as a warning in the Godot console instead.

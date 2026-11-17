@@ -1258,9 +1258,23 @@
  "events": [
   {
    "t": 0.3,
+   "type": "line",
+   "line": 2,
+   "posed": false,
+   "row": 0
+  },
+  {
+   "t": 0.3,
    "type": "scene",
    "line": 2,
    "scene": "desktop_sumo"
+  },
+  {
+   "t": 0.3,
+   "type": "line",
+   "line": 3,
+   "posed": false,
+   "row": 1
   },
   {
    "t": 0.3,
@@ -1272,9 +1286,37 @@
   },
   {
    "t": 0.3,
+   "type": "line",
+   "line": 4,
+   "posed": true,
+   "row": 2
+  },
+  {
+   "t": 0.3,
    "type": "pose",
    "line": 4,
    "pose": "hello"
+  },
+  {
+   "t": 1.71,
+   "type": "line",
+   "line": 5,
+   "posed": false,
+   "row": 3
+  },
+  {
+   "t": 1.71,
+   "type": "line",
+   "line": 6,
+   "posed": false,
+   "row": 4
+  },
+  {
+   "t": 3.48,
+   "type": "line",
+   "line": 7,
+   "posed": true,
+   "row": 5
   },
   {
    "t": 3.48,
@@ -1291,9 +1333,38 @@
    "pose": "point_down"
   },
   {
+   "t": 4.5,
+   "type": "line",
+   "line": 8,
+   "posed": false,
+   "row": 6
+  },
+  {
+   "t": 5.78,
+   "type": "line",
+   "line": 9,
+   "posed": false,
+   "row": 7
+  },
+  {
+   "t": 6.615,
+   "type": "line",
+   "line": 10,
+   "posed": false,
+   "row": 8
+  },
+  {
    "t": 6.615,
    "type": "hold",
+   "kind": "hold",
    "len": 2.0
+  },
+  {
+   "t": 8.615,
+   "type": "line",
+   "line": 11,
+   "posed": false,
+   "row": 9
   },
   {
    "t": 8.615,
@@ -1303,9 +1374,31 @@
   },
   {
    "t": 8.615,
+   "type": "line",
+   "line": 12,
+   "posed": false,
+   "row": 10
+  },
+  {
+   "t": 8.615,
+   "type": "line",
+   "line": 13,
+   "posed": false,
+   "row": 11
+  },
+  {
+   "t": 8.615,
    "type": "info",
    "line": 13,
-   "text": "While the wrestlers are machine-learning trained, the ref (gyoji) and the announcer are not."
+   "text": "While the wrestlers are machine-learning trained, the ref (gyoji) and the announcer are not.",
+   "row": 11
+  },
+  {
+   "t": 8.615,
+   "type": "line",
+   "line": 14,
+   "posed": false,
+   "row": 12
   },
   {
    "t": 8.615,
@@ -1329,6 +1422,13 @@
   },
   {
    "t": 10.32,
+   "type": "line",
+   "line": 15,
+   "posed": true,
+   "row": 13
+  },
+  {
+   "t": 10.32,
    "type": "announcer",
    "line": 15,
    "at": "right"
@@ -1348,10 +1448,32 @@
    "pose": "present_left"
   },
   {
+   "t": 12.1,
+   "type": "line",
+   "line": 16,
+   "posed": false,
+   "row": 14
+  },
+  {
+   "t": 14.255,
+   "type": "line",
+   "line": 17,
+   "posed": false,
+   "row": 15
+  },
+  {
    "t": 14.255,
    "type": "dyk",
    "line": 17,
-   "text": "When training, sumo typically do not wear their sagari tassels, nor their colored mawashi."
+   "text": "When training, sumo typically do not wear their sagari tassels, nor their colored mawashi.",
+   "row": 15
+  },
+  {
+   "t": 14.255,
+   "type": "line",
+   "line": 18,
+   "posed": false,
+   "row": 16
   },
   {
    "t": 14.255,
@@ -1370,7 +1492,15 @@
   {
    "t": 14.255,
    "type": "hold",
+   "kind": "hold",
    "len": 14.54
+  },
+  {
+   "t": 28.795,
+   "type": "line",
+   "line": 19,
+   "posed": true,
+   "row": 17
   },
   {
    "t": 28.795,
@@ -1383,6 +1513,20 @@
    "type": "pose",
    "line": 19,
    "pose": "explain"
+  },
+  {
+   "t": 28.795,
+   "type": "line",
+   "line": 20,
+   "posed": false,
+   "row": 18
+  },
+  {
+   "t": 32.74,
+   "type": "line",
+   "line": 21,
+   "posed": true,
+   "row": 19
   },
   {
    "t": 32.74,

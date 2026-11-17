@@ -47,15 +47,24 @@ from sumo import difficulty, ladder_pid, run_dirs  # noqa: E402
 #       metric = optional (info key, minimum mean) on top of that; also = more of them
 #       (face_hips: hips kept to the commanded facing, so no turning round to walk)
 # rehearse: earlier stages mixed into training (train.py --rehearse: a quarter of the
-#       workers, each drawing one of them per episode, run as at the end of its own rung).
+#       workers, each drawing one of them per episode, run as at the end of its own rung:
+#       every dial at its top, no hand-hold). Opponent stages find their own B
+#       (stages.find_policy), so they can be rehearsed too.
 #       The rule: every earlier stage not contained in a later one or in the rung's own
-#       stage. stand is in stand_perturbed; walk_forward / walk_backward in strafe's mix;
-#       walk_perturbed in crouch_walk, which is in harder_perturbed; mannequin_push_over /
-#       mannequin_pull_over in mannequin_mixed. Not contained anywhere: stand_perturbed (the
-#       strongest shoves, 1.0, from a low start), strafe (full-speed walking at standing
-#       height, unshoved; until goto_facing and goto_gaze, whose walks to a point hold it)
-#       and shikiri_rise (the fists-down start, which bouts begin from). A longer list
-#       spreads the same quarter of the workers thinner. (crouch_walk keeps its older list.)
+#       stage. Contained: stand in stand_perturbed; walk_forward / walk_backward in
+#       strafe's mix; walk_perturbed in crouch_walk, which is in harder_perturbed;
+#       shikiri_rise in harder_perturbed's shikiri starts (and goto_opponent's and the
+#       drills' own); drills_push in drills (its slots are drills' too). Not contained
+#       anywhere: stand_perturbed (the strongest shoves, 1.0, from a low start),
+#       harder_perturbed (walking to a velocity command at a commanded hip height,
+#       shoved: no bout fills those inputs, but the showcase does), goto_facing (the
+#       only rung that fills C_GOAL), goto_opponent (a long walk to a target that moves
+#       on its own), drills (the meaning of each strategy slot: sumo only ever asks
+#       z = 0 until sumo_styles, so without them the slots would fade), and strafe
+#       (full-speed walking at standing height, unshoved; kept through the goto rungs,
+#       whose hand-hold walks on it, and left to harder_perturbed's strafe mode after).
+#       A longer list spreads the same quarter of the workers thinner. (crouch_walk and
+#       harder_perturbed keep their older lists, written before the shikiri starts.)
 # teacher: lean training toward the stage's episode types it is behind on (train.py
 #       --teacher, sumo/teacher.py; default True, a no-op on a stage of one type).
 #       The gate and the pundit score judge every type at its nominal share.
@@ -103,35 +112,36 @@ LADDER = [
     dict(stage="harder_perturbed", rehearse=["crouch_walk", "strafe", "stand_perturbed", "shikiri_rise"],
          chunk=5e6, max_steps=40e6, gate=0.75, metric=("track", 0.35), also=[("height_hold", 0.5)],
          eval_episodes=20, ent_coef=0.002, difficulty=dict(push=(0.6, 0.8))),
-    # goto / mannequin / static_opponent: hand-holds (stages.GotoFacing, MannequinStage, OpponentStage)
-    dict(stage="goto_facing", rehearse=["harder_perturbed", "strafe", "stand_perturbed", "shikiri_rise"], chunk=5e6,
+    # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
+    # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
+    # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
+    # inputs alone, as a bout gives them. Hand-holds: stages.GotoFacing, GotoOpponent
+    dict(stage="goto_facing", rehearse=["harder_perturbed", "strafe", "stand_perturbed"], chunk=5e6,
          max_steps=30e6, gate=0.7, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD)),
-    dict(stage="goto_gaze", rehearse=["goto_facing", "harder_perturbed", "strafe", "stand_perturbed",
-                                     "shikiri_rise"], chunk=5e6, max_steps=30e6,
-         gate=0.7, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD)),
-    # mannequin_*: the box's tasks (push over, pull over, push out) on wrestler B held
-    # up as a mannequin (stages.MannequinStage), so the policy learns to go after
-    # someone through the opponent inputs a bout uses. Dials: the hand-hold (a closer
-    # start, a walk-at-it hint) and `resist` (how hard it is to topple and to slide)
-    dict(stage="mannequin_push_over", rehearse=["goto_gaze", "goto_facing", "harder_perturbed", "stand_perturbed",
-                                               "shikiri_rise"], chunk=5e6, max_steps=30e6,
-         gate=0.6, difficulty=dict(hand_hold=HAND_HOLD, resist=(0.0, 1.0))),
-    dict(stage="mannequin_pull_over", rehearse=["mannequin_push_over", "goto_gaze", "goto_facing",
-                                               "harder_perturbed", "stand_perturbed", "shikiri_rise"],
-         chunk=5e6, max_steps=30e6, gate=0.5, difficulty=dict(hand_hold=HAND_HOLD, resist=(0.0, 1.0))),
-    dict(stage="mannequin_mixed", rehearse=["goto_gaze", "goto_facing", "harder_perturbed", "stand_perturbed",
-                                           "shikiri_rise"], chunk=5e6,
-         max_steps=40e6, gate=0.5, difficulty=dict(hand_hold=HAND_HOLD, resist=(0.0, 1.0))),
-    dict(stage="static_opponent", rehearse=["mannequin_mixed", "goto_gaze", "goto_facing", "harder_perturbed",
-                                           "stand_perturbed", "shikiri_rise"], chunk=5e6, max_steps=40e6,
-         gate=0.5, opponent="stand_perturbed", difficulty=dict(hand_hold=HAND_HOLD)),
+    dict(stage="goto_opponent", rehearse=["goto_facing", "harder_perturbed", "strafe", "stand_perturbed"],
+         chunk=5e6, max_steps=30e6,
+         gate=0.6, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
+    # strategy drills (stages.Drills, sumo/strategies.py, docs/strategies.md): B is the
+    # stand_perturbed policy; the strategy code z asks for a slot, and only a win by that
+    # slot's play counts ("own" episodes: z = 0, any win). Episode types are the slots, so
+    # each gets its own difficulty. Dials: the hand-hold (closer start, nearer B's edge,
+    # a walk-at-them hint), B's `strength` (below ~0.8 it falls on its own), `style` (the
+    # slot shaping, high -> a floor it keeps), `shikiri` (the share of episodes A starts
+    # in shikiri at a bout's spacing, 0 -> 0.4; stages.ShikiriStart). goto_opponent starts
+    # a fixed quarter of its episodes in shikiri.
+    dict(stage="drills_push", rehearse=["goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"],
+         chunk=5e6, max_steps=40e6, gate=0.5,
+         difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4))),
+    dict(stage="drills", rehearse=["goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"],
+         chunk=5e6, max_steps=60e6, gate=0.45,
+         difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
     # the older champions (a check on rock-paper-scissors cycling). The rung is
     # done once `patience` chunks in a row crown nobody, or after `max_gens`
     # champions / max_steps. best.zip is always the current champion.
-    dict(stage="sumo", rehearse=["static_opponent", "stand_perturbed"], chunk=10e6, max_steps=300e6,
+    dict(stage="sumo", rehearse=["drills", "goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
          self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20)),
     # less useless movement: sumo plus a slight stamina reward (stages.Economy), against
     # sumo's champions. The weight adapts between chunks (a Lagrange-multiplier-style
@@ -139,7 +149,8 @@ LADDER = [
     # champion (score's lower 95% bound >= `score_lb`), x `down` when it doesn't.
     # Passes once it holds even AND drains <= `drain_ratio` of the champion's
     # effort stamina per second, measured in the same bouts.
-    dict(stage="economy", rehearse=["stand_perturbed"], chunk=5e6, max_steps=60e6,
+    dict(stage="economy", rehearse=["drills", "goto_opponent", "goto_facing", "harder_perturbed",
+                                   "stand_perturbed"], chunk=5e6, max_steps=60e6,
          economy=dict(w0=0.002, w_min=0.0005, w_max=0.03, up=1.5, down=0.5, bouts=400,
                       score_lb=0.45, drain_ratio=0.9)),
 ]
@@ -546,6 +557,8 @@ def _regress_one(job):
     """One earlier rung's gate on `model` (a worker process: the ladder's globals passed in)."""
     global WRESTLER, NO_BODY_DR, EVAL_EPISODES
     stage, model, WRESTLER, NO_BODY_DR, EVAL_EPISODES = job
+    if WRESTLER:
+        os.environ["SUMO_WRESTLER"] = WRESTLER
     import torch
     torch.set_num_threads(1)
     prev = BY_STAGE[stage]
@@ -902,6 +915,8 @@ def main():
     args = ap.parse_args()
     global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES
     WRESTLER = args.wrestler
+    if WRESTLER:      # stages.find_policy: the opponent policies a stage looks up (B's)
+        os.environ["SUMO_WRESTLER"] = WRESTLER
     NO_BODY_DR = args.no_body_dr
     EVAL_EPISODES = args.episodes
     N_WORKERS = int(args.n_envs)

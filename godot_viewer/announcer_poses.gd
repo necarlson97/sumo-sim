@@ -9,7 +9,8 @@ extends RefCounted
 ## when they face the camera).
 ##
 ## Each pose: "tags" (what it is: "normal" / "exotic", "point", "dir:left",
-## "emotion:joy", ...), "p" (the points that differ from "stand"; any point
+## "emotion:joy", ...; "idle" ones are what the announcer changes between on
+## each script line, announcer.gd), "p" (the points that differ from "stand"; any point
 ## not listed is stand's), and optionally "upper_only": true (only the torso
 ## lean and arms: the hips and legs are stand's, so a walking body can keep
 ## walking) and "look": a direction (announcer's frame) the head faces.
@@ -41,46 +42,46 @@ const POSES := {
 		"p": {
 			"ELB_R": Vector3(-0.536, 1.306, 0.060), "HAND_R": Vector3(-0.600, 1.600, 0.100),
 		}},
-	"hands_on_hips": {"tags": ["normal", "confident"], "upper_only": true,
+	"hands_on_hips": {"tags": ["normal", "idle", "confident"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.411, 1.054, -0.068), "HAND_L": Vector3(0.190, 0.930, 0.030), "ELB_R": Vector3(-0.432, 1.077, -0.079),
 			"HAND_R": Vector3(-0.190, 0.930, 0.030),
 		}},
-	"arms_crossed": {"tags": ["normal", "confident", "wait"], "upper_only": true,
+	"arms_crossed": {"tags": ["normal", "idle", "confident", "wait"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.105, 1.033, 0.217), "HAND_L": Vector3(-0.140, 1.140, 0.170), "ELB_R": Vector3(-0.157, 1.051, 0.247),
 			"HAND_R": Vector3(0.140, 1.110, 0.220),
 		}},
-	"hand_on_chin": {"tags": ["normal", "thinking"], "upper_only": true, "look": Vector3(0.00, -0.05, 1.00),
+	"hand_on_chin": {"tags": ["normal", "idle", "thinking"], "upper_only": true, "look": Vector3(0.00, -0.05, 1.00),
 		"p": {
 			"SH_L": Vector3(0.170, 1.326, 0.043), "SH_R": Vector3(-0.170, 1.326, 0.043), "CHEST": Vector3(0.000, 1.164, 0.103),
 			"HEAD": Vector3(0.000, 1.539, 0.095), "ELB_L": Vector3(0.149, 0.983, 0.183), "HAND_L": Vector3(-0.100, 1.090, 0.190),
 			"ELB_R": Vector3(-0.069, 1.219, 0.384), "HAND_R": Vector3(-0.030, 1.450, 0.190),
 		}},
-	"thinking": {"tags": ["normal", "thinking"], "upper_only": true, "look": Vector3(0.34, 0.34, 0.88),
+	"thinking": {"tags": ["normal", "idle", "thinking"], "upper_only": true, "look": Vector3(0.34, 0.34, 0.88),
 		"p": {
 			"ELB_L": Vector3(0.411, 1.054, -0.068), "HAND_L": Vector3(0.190, 0.930, 0.030), "ELB_R": Vector3(-0.443, 1.528, 0.151),
 			"HAND_R": Vector3(-0.155, 1.600, 0.090),
 		}},
-	"present_left": {"tags": ["normal", "present", "dir:left"], "upper_only": true, "look": Vector3(0.60, -0.10, 0.80),
+	"present_left": {"tags": ["normal", "idle", "present", "dir:left"], "upper_only": true, "look": Vector3(0.60, -0.10, 0.80),
 		"p": {
 			"ELB_L": Vector3(0.379, 1.072, 0.169), "HAND_L": Vector3(0.500, 1.150, 0.400),
 		}},
-	"present_right": {"tags": ["normal", "present", "dir:right"], "upper_only": true, "look": Vector3(-0.60, -0.10, 0.80),
+	"present_right": {"tags": ["normal", "idle", "present", "dir:right"], "upper_only": true, "look": Vector3(-0.60, -0.10, 0.80),
 		"p": {
 			"ELB_R": Vector3(-0.371, 1.051, 0.144), "HAND_R": Vector3(-0.500, 1.150, 0.400),
 		}},
-	"hands_clasped": {"tags": ["normal", "wait", "polite"], "upper_only": true,
+	"hands_clasped": {"tags": ["normal", "idle", "wait", "polite"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.245, 0.966, 0.033), "HAND_L": Vector3(0.030, 1.020, 0.190), "ELB_R": Vector3(-0.271, 0.971, 0.012),
 			"HAND_R": Vector3(-0.030, 1.020, 0.190),
 		}},
-	"hands_behind": {"tags": ["normal", "wait", "formal"], "upper_only": true,
+	"hands_behind": {"tags": ["normal", "idle", "wait", "formal"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.299, 1.021, -0.164), "HAND_L": Vector3(0.030, 0.980, -0.160), "ELB_R": Vector3(-0.329, 1.033, -0.161),
 			"HAND_R": Vector3(-0.030, 0.980, -0.160),
 		}},
-	"shrug": {"tags": ["normal", "unsure"], "upper_only": true, "look": Vector3(0.15, 0.05, 0.99),
+	"shrug": {"tags": ["normal", "idle", "unsure"], "upper_only": true, "look": Vector3(0.15, 0.05, 0.99),
 		"p": {
 			"SH_L": Vector3(0.170, 1.326, -0.034), "SH_R": Vector3(-0.170, 1.326, -0.034), "CHEST": Vector3(0.000, 1.176, 0.051),
 			"HEAD": Vector3(0.000, 1.545, -0.016), "ELB_L": Vector3(0.290, 0.976, -0.014), "HAND_L": Vector3(0.380, 1.080, 0.220),
@@ -103,16 +104,16 @@ const POSES := {
 			"HAND_R": Vector3(-0.240, 1.100, 0.500), "KNEE_L": Vector3(0.122, 0.452, 0.047), "TOE_L": Vector3(0.145, 0.042, 0.126),
 			"KNEE_R": Vector3(-0.122, 0.452, 0.047), "TOE_R": Vector3(-0.145, 0.042, 0.126),
 		}},
-	"listen": {"tags": ["normal", "listen"], "upper_only": true, "look": Vector3(-0.24, 0.00, 0.97),
+	"listen": {"tags": ["normal", "idle", "listen"], "upper_only": true, "look": Vector3(-0.24, 0.00, 0.97),
 		"p": {
 			"ELB_R": Vector3(-0.476, 1.537, 0.013), "HAND_R": Vector3(-0.175, 1.570, 0.030),
 		}},
-	"explain": {"tags": ["normal", "talk"], "upper_only": true,
+	"explain": {"tags": ["normal", "idle", "talk"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.269, 1.002, 0.148), "HAND_L": Vector3(0.160, 1.160, 0.340), "ELB_R": Vector3(-0.280, 0.993, 0.117),
 			"HAND_R": Vector3(-0.160, 1.160, 0.340),
 		}},
-	"open_arms": {"tags": ["normal", "welcome", "greet"], "upper_only": true, "look": Vector3(0.00, 0.10, 1.00),
+	"open_arms": {"tags": ["normal", "idle", "welcome", "greet"], "upper_only": true, "look": Vector3(0.00, 0.10, 1.00),
 		"p": {
 			"SH_L": Vector3(0.170, 1.327, -0.026), "SH_R": Vector3(-0.170, 1.327, -0.026), "CHEST": Vector3(0.000, 1.175, 0.057),
 			"HEAD": Vector3(0.000, 1.545, -0.003), "ELB_L": Vector3(0.503, 1.165, 0.004), "HAND_L": Vector3(0.580, 1.250, 0.250),
@@ -126,7 +127,7 @@ const POSES := {
 			"HAND_R": Vector3(-0.130, 0.670, 0.110), "KNEE_L": Vector3(0.123, 0.449, 0.059), "TOE_L": Vector3(0.145, 0.037, 0.125),
 			"KNEE_R": Vector3(-0.123, 0.449, 0.059), "TOE_R": Vector3(-0.145, 0.037, 0.125),
 		}},
-	"attention": {"tags": ["normal", "formal"], "upper_only": true,
+	"attention": {"tags": ["normal", "idle", "formal"], "upper_only": true,
 		"p": {
 			"ELB_L": Vector3(0.320, 0.993, -0.057), "HAND_L": Vector3(0.240, 0.740, 0.000), "ELB_R": Vector3(-0.352, 1.012, -0.074),
 			"HAND_R": Vector3(-0.240, 0.740, 0.000),
@@ -145,7 +146,7 @@ const POSES := {
 		"p": {
 			"ELB_R": Vector3(-0.320, 1.667, 0.016), "HAND_R": Vector3(-0.220, 1.950, 0.060),
 		}},
-	"weight_shift": {"tags": ["normal", "relaxed", "wait"],
+	"weight_shift": {"tags": ["normal", "idle", "relaxed", "wait"],
 		"p": {
 			"HIP_L": Vector3(0.150, 0.837, 0.000), "HIP_R": Vector3(-0.050, 0.823, 0.000), "SH_L": Vector3(0.186, 1.328, 0.000),
 			"SH_R": Vector3(-0.154, 1.305, 0.000), "CHEST": Vector3(0.027, 1.161, 0.074), "HEAD": Vector3(0.001, 1.533, 0.033),

@@ -115,18 +115,17 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 		if ev.get("prefix", "") == prefix:
 			grips = ev.get("grips", [])
 	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)), acts,
-		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases)
+		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases,
+		float(data.get("ring_radius", 2.275)))
 
 
 ## Body-only: scale the figure (and its walk pad) to fill at most `h` of
 ## height; the card fits round it, BODY_PAD clear of it on every side.
 func fit_height(h: float) -> void:
-	var fig := BodyStamina.SIZE
-	if stamina.pad:
-		fig.y = stamina.pad.position.y + stamina.pad.size.y
-	# the crouch figure sticks out left of the body figure
-	var left := maxf(-stamina.crouch.position.x, 0.0) if stamina.crouch else 0.0
-	fig.x += left
+	# the figure with the crouch figure, footprints and walk pad round it
+	var box: Rect2 = stamina.extent()
+	var fig := Vector2(box.size.x, box.end.y)
+	var left := -box.position.x
 	# the figure's box has a sliver of nothing above the head's outline
 	var head: Array = BodyStamina.PARTS["head"]
 	var above: float = head[2].y - head[4] - BodyStamina.OUTLINE
@@ -136,6 +135,8 @@ func fit_height(h: float) -> void:
 	h = fig.y * s + 2 * BODY_PAD
 	stamina.scale = Vector2(s, s)
 	stamina.position = Vector2(BODY_PAD + left * s, BODY_PAD - above * s)
+	# the dials midway between the leg and the card's edge (in the figure's px)
+	stamina.centre_dials(box.end.x + BODY_PAD / s)
 	back.size = Vector2(w, h)
 	size = Vector2(w, h)
 

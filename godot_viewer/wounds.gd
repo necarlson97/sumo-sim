@@ -9,16 +9,16 @@ extends RefCounted
 ## skin) that merge where they overlap. Each is a sphere in its body part's
 ## frame (part names as in replay bodies, prefix dropped: "chest", "head",
 ## "forearm_l", ...); the skin shows the bruise wherever the sphere cuts it.
-## Its radius runs from about a nipple (the lightest blow that bruises at all)
-## to about a fist (a blow at the region's full-drain force), the same scale
+## Its radius runs from 1.5x a nipple (the lightest blow that bruises at all)
+## to 1.5x a fist (a blow at the region's full-drain force), the same scale
 ## sumo/config.py HitConfig uses for stamina: bruise_force .. full_drain_*.
 ## None on the pelvis (the mawashi).
 ##
 ## Nosebleeds: nosebleed.gd's sources (paths and droplets), kept here so a view
 ## can draw them; only the nosebleed.gd that runs the sim changes them.
 
-const R_MIN := 0.017          # m: about a nipple (body_marks.gd NIPPLE_SIZE on a chest)
-const R_MAX := 0.05           # m: about a fist
+const R_MIN := 0.0255         # m: 1.5x a nipple (body_marks.gd NIPPLE_SIZE on a chest)
+const R_MAX := 0.075          # m: 1.5x a fist
 const NO_BRUISE := ["pelvis"] # parts that never bruise
 # sumo/config.py HitConfig defaults, for replays recorded before impacts carried
 # their own "bruise" size

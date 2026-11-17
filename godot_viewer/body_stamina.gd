@@ -19,10 +19,19 @@ extends Control
 ## wrestler, and the curved arrows the turn. A small side-on figure left of the
 ## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
 ## the replay's "height_base" if it has one).
+##
+## Right of the left knee, two radar dials (radar_dial.gd): the dohyo and, below
+## it, balance (centre of mass and capture point over the centre of pressure),
+## if the replay has "ring" / "balance".
+##
+## Under the feet, above the walk pad, the soles seen from above with their
+## centres of pressure (foot_prints.gd), if the replay has "feet".
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
 const CrouchFigure = preload("res://crouch_figure.gd")
+const FootPrints = preload("res://foot_prints.gd")
+const RadarDial = preload("res://radar_dial.gd")
 
 const SIZE := Vector2(64, 168)
 const OUTLINE := 2.5            # the white silhouette's width, all round the figure
@@ -46,7 +55,19 @@ const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)
+## the radar dials' centres: right of the left shin with a few px clear, the pair
+## level with the crouch figure, the dohyo on top. They overhang the figure's box
+## on the right no further than the left hand's icon does. A body-only card moves
+## them across to midway between the leg and its edge (centre_dials).
+const DIALS_AT := {"ring": Vector2(60.5, 130), "balance": Vector2(60.5, 148)}
+const LEG_EDGE := 49.0          # x of the left shin's outline, beside the dials
 const PAD_GAP := 4.0            # between the feet and the walk pad
+## the footprints' box: this far below the figure's box (its art starts ~2 px in, so
+## the soles sit a few px under the feet) ..
+const FEET_DIP := -4.0
+## .. and the walk pad's box this far below theirs: the up arrow's tip rises a
+## little between the heels
+const PAD_TUCK := -1.5
 const STEPS := 10               # arc points per capsule end
 
 ## part -> [label, joint-name prefixes, capsule end a, end b, radius]
@@ -85,6 +106,8 @@ var hand_tex: Array = []                  # hand-0 .. hand-4
 var grips: Array = []                     # held grips per frame, [] if not recorded
 var grip_stride := 4
 var crouch: Control                       # hip height asked, if the actions have it
+var feet: Control                         # sole pressure, if the replay has it
+var dials: Array = []                     # the radar dials the replay has data for
 var height_base := PackedFloat32Array()   # what A_HEIGHT is relative to, per frame ([]: 1)
 
 
@@ -96,7 +119,8 @@ var height_base := PackedFloat32Array()   # what A_HEIGHT is relative to, per fr
 ## fields per hand, left then right, the first the body held, -1 for none).
 ## `base_log`: the "train" log's height_base per frame ([] for always 1).
 func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Array = [],
-		light := Color.WHITE, grip_log: Array = [], stride := 4, base_log: Array = []) -> void:
+		light := Color.WHITE, grip_log: Array = [], stride := 4, base_log: Array = [],
+		ring_radius := 2.275) -> void:
 	actions = action_log
 	grips = grip_log
 	grip_stride = maxi(stride, 1)
@@ -136,11 +160,27 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 		_shapes[p] = _capsule(d[2], d[3], d[4])
 		_halos[p] = _capsule(d[2], d[3], d[4] + OUTLINE)
 		halo_colour[p] = Color.WHITE
+	for kind in DIALS_AT:
+		var dial_log: Array = info.get(kind, [])
+		if RadarDial.has_data(dial_log):
+			var dial := RadarDial.new()
+			add_child(dial)
+			dial.setup(kind, dial_log, skin, low_effort, ring_radius)
+			dial.position = DIALS_AT[kind] - dial.size / 2.0
+			dials.append(dial)
+	var below := SIZE.y + PAD_GAP           # where the next thing under the feet goes
+	var feet_log: Array = info.get("feet", [])
+	if FootPrints.has_data(feet_log):
+		feet = FootPrints.new()
+		add_child(feet)
+		feet.setup(feet_log, skin, low_effort)
+		feet.position = Vector2((SIZE.x - feet.size.x) / 2.0, SIZE.y + FEET_DIP)
+		below = feet.position.y + feet.size.y + PAD_TUCK
 	if not actions.is_empty() and actions[0].size() >= A_GAIT + 2:
 		pad = DirPad.new()
 		add_child(pad)
 		pad.setup(low_effort, Color.WHITE, low_effort)
-		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, SIZE.y + PAD_GAP)
+		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, below)
 	if not actions.is_empty() and actions[0].size() > A_HEIGHT:
 		for b in base_log:
 			height_base.append(float(b))
@@ -174,6 +214,24 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	update(0.0)
 
 
+## Centres the radar dials across, midway between the left leg's outline and
+## `right_edge` (x, in this figure's px: the card's edge).
+func centre_dials(right_edge: float) -> void:
+	for dial in dials:
+		dial.position.x = (LEG_EDGE + right_edge) / 2.0 - dial.size.x / 2.0
+
+
+## The figure's box with everything hung round it (the crouch figure, footprints,
+## walk pad), in its own coordinates. Not the hand icons or the radar dials,
+## which only reach into the card's padding.
+func extent() -> Rect2:
+	var r := Rect2(Vector2.ZERO, SIZE)
+	for c in [crouch, feet, pad]:
+		if c:
+			r = r.merge(Rect2(c.position, c.size))
+	return r
+
+
 func update(t: float) -> void:
 	var i := int(round(t / dt))
 	var back := i - int(round(DRAIN_WINDOW / dt))
@@ -184,6 +242,10 @@ func update(t: float) -> void:
 		parts[p] = _at(part_series[p], i)
 		if p != "torso":
 			pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
+	if feet:
+		feet.set_frame(i)
+	for dial in dials:
+		dial.set_frame(i)
 	if not actions.is_empty():
 		var a: Array = actions[clampi(i, 0, actions.size() - 1)]
 		for e in EFFORT_PARTS.size():

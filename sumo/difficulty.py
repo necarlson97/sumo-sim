@@ -44,7 +44,7 @@ STATE_FILE = "difficulty.json"
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
     """What one episode counts as for the gate (docs/glossary.md "Success")."""
-    if stage in ("static_opponent", "sumo", "economy") or stage.startswith("mannequin_"):
+    if stage in ("static_opponent", "sumo", "economy") or stage.startswith(("mannequin_", "drills")):
         return bool(info.get("win"))
     if stage.startswith("box_"):
         return term and not info.get("fell") and not info.get("out")

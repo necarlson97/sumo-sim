@@ -1,0 +1,12 @@
+[scene: overlay] [title: The Announcer]
+[title: Episode one: breathing, poses and popups]
+Every line I speak, I change my pose.
+Here is another line.
+
+That blank line was a breath.
+[breath: 2.5] And that was a longer one.
+[dyk: Popups of one kind on consecutive lines share a box.]
+[dyk: The box resizes to fit the next text, then types it.] Like this.
+[dyk: Only the last one slides away.] Neat, huh?
+[pose: joy_arms_up] A named pose wins over the idle pick.
+Back to idle poses.

@@ -13,15 +13,17 @@ Stages, in curriculum order:
   crouch_walk      all of the above at a commanded hip height (crouched .. a little tall)
   harder_perturbed crouch_walk with stronger shoves, in most episodes
   goto_facing      walk to a point, keep chest pointed in a given direction
-  goto_gaze        walk to a point, keep head pointed at a 3-D spot
-  mannequin_push_over  topple a mannequin (wrestler B, held up) onto its back
-  mannequin_pull_over  topple it onto its face (toward you; needs grip)
-  mannequin_mixed      commanded: push over / pull over / push out of the ring
-  static_opponent  beat a frozen "just stand there" wrestler
-
-  (box_push_over / box_pull_over / box_mixed: the same tasks on a box, the
-  mannequin's predecessor; kept for older runs, no longer on the ladder)
+  goto_opponent    close in on wrestler B (standing or walking about): stand-off
+                   range, chest square, eyes on them; from the opponent inputs alone
+  drills_push      strategy drills on a standing B: win by the asked-for slot's play
+                   (oshi, hiki, or "own": z = 0), sumo/strategies.py
+  drills           the same with yotsu and tsuppari too
   sumo             full self-play bout
+
+  (no longer on the ladder, kept for older runs: goto_gaze (walk to a point
+  looking at a 3-D spot), mannequin_push_over / _pull_over / _mixed (the drills'
+  tasks on a held-up statue of B), static_opponent (beat a frozen standing B, now
+  the drills' "own" episodes), and box_*, the mannequin's predecessor)
 
 Rewards are roughly within [-1, 1] per step plus terminal bonuses.
 """
@@ -36,7 +38,7 @@ import numpy as np
 
 from .body import SceneSpec
 from .body import pelvis_height
-from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV
+from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K
 from .mathutil import clamp
 from .wrestler import A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
 
@@ -285,6 +287,11 @@ class Stage:
     def height_obs(self, env, i) -> np.ndarray:
         """The hip height command (env.HEIGHT_OBS): asked-for height x standing - 1, valid."""
         return np.zeros(HEIGHT_OBS)
+
+    def strategy_obs(self, env, i) -> np.ndarray:
+        """The strategy code `z` wrestler i is playing (env.STRAT_K one-hot; all zero =
+        "your call", which is every stage's default)."""
+        return np.zeros(STRAT_K)
 
     def down_press(self) -> float:
         """N the stage is pressing the hips straight down with right now (crouch_walk's
@@ -1908,6 +1915,28 @@ class MannequinMixed(MannequinStage):
 
 
 # ---------------------------------------------------------------------- opponents
+_FOUND: dict = {}
+
+
+def find_policy(stage: str) -> str | None:
+    """best.zip of `stage`'s run for the wrestler being trained (env SUMO_WRESTLER,
+    set by train.py / ladder.py: runs/<wrestler>_<stage>), else of runs/<stage>;
+    None if neither exists (B then stands with a zero action)."""
+    from . import run_dirs
+    w = os.environ.get("SUMO_WRESTLER")
+    key = (w, stage)
+    if key not in _FOUND:
+        _FOUND[key] = None
+        for run in ([f"{w}_{stage}"] if w else []) + [stage]:
+            p = os.path.join(run_dirs.path(run), "best.zip")
+            if os.path.exists(p):
+                _FOUND[key] = p
+                break
+        if _FOUND[key] is None:
+            print(f"find_policy: no best.zip for {stage!r} (wrestler {w}); B gets a zero action", flush=True)
+    return _FOUND[key]
+
+
 class OpponentStage(Stage):
     """Bout against wrestler B. B is driven by a frozen policy (or holds still).
 
@@ -1921,6 +1950,9 @@ class OpponentStage(Stage):
     win_bonus = 10.0
     opponent_fights = False
     hh_edge = 0.5                    # m
+    # the rung whose best policy drives B when none is given (--opponent): so a
+    # rehearsal worker, which gets no --opponent, still has one (find_policy)
+    opponent_stage: str | None = None
 
     def __init__(self, opponent_path: str | None = None, opponent_pool: str | None = None,
                  pool_refresh: int = 20, **kw):
@@ -1933,7 +1965,7 @@ class OpponentStage(Stage):
 
     def _maybe_load_opponent(self, rng):
         from .opponent import FrozenPolicy
-        path = self.opponent_path
+        path = self.opponent_path or (find_policy(self.opponent_stage) if self.opponent_stage else None)
         if self.opponent_pool:
             if self._policy is not None and self._episodes % self.pool_refresh:
                 return
@@ -2005,6 +2037,363 @@ class OpponentStage(Stage):
 
 class StaticOpponent(OpponentStage):
     name = "static_opponent"
+    opponent_stage = "stand_perturbed"     # (when rehearsed: no --opponent there)
+
+
+def _toward(env, i: int, p_world) -> np.ndarray:
+    """Unit xy vector (world) from wrestler i's pelvis to a world point."""
+    v = np.asarray(p_world, float)[:2] - env.data.xpos[env.wrestlers[i].b["pelvis"]][:2]
+    return v / max(float(np.linalg.norm(v)), 1e-6)
+
+
+def _face_and_gaze(env, i: int = 0) -> tuple[float, float]:
+    """How squarely wrestler i's chest faces the other's pelvis, and how well their
+    head looks at the other's head: each 1 on target, falling off."""
+    d = env.data
+    me, them = env.wrestlers[i], env.wrestlers[1 - i]
+    u = _toward(env, i, d.xpos[them.b["pelvis"]])
+    chest = d.xmat[me.b["chest"]].reshape(3, 3)[:2, 0]
+    ang = np.arctan2(chest[0] * u[1] - chest[1] * u[0], chest @ u)
+    face = float(np.exp(-ang ** 2 / 0.2))
+    to = d.site_xpos[them.site["head"]] - d.site_xpos[me.site["head"]]
+    to /= max(float(np.linalg.norm(to)), 1e-6)
+    look = d.xmat[me.b["head"]].reshape(3, 3)[:, 0]
+    gaze = float(np.exp(-(1.0 - float(look @ to)) / 0.05))
+    return face, gaze
+
+
+def _gaze_prior(env, a, i: int = 0):
+    """The gaze actions that look wrestler i at the other's head (NaN elsewhere)."""
+    from .wrestler import A_GAZE, GAZE_RANGE
+    prior = np.full_like(a, np.nan)
+    w, d = env.wrestlers[i], env.data
+    _, Rh, _ = w.heading(d)
+    to = (d.site_xpos[env.wrestlers[1 - i].site["head"]] - d.site_xpos[w.site["head"]]) @ Rh
+    look = np.array([np.arctan2(to[1], to[0]), np.arctan2(to[2], np.hypot(to[0], to[1]))])
+    prior[A_GAZE] = np.clip(look / GAZE_RANGE, -1.0, 1.0)
+    return prior
+
+
+class ShikiriStart:
+    """A share of episodes (`shikiri_share`) where A starts in its shikiri crouch
+    (stages.shikiri_for: fists just off the clay), `full_shikiri_prob` of them in the
+    full pose and the rest `shikiri_alpha` of the way from standing. B always starts
+    standing (its policy never learned the fists-down start). As in shikiri_rise, the
+    arms may touch the clay until the fists have stayed up for `release_time` s, or
+    for `max_hands_down` s at most; after that a hand down is a fall."""
+    shikiri_share = 0.0
+    full_shikiri_prob = 0.5
+    shikiri_alpha = (0.5, 1.0)
+    release_time = ShikiriRise.release_time
+    max_hands_down = 1.5
+    _shikiri = False
+
+    def _draw_shikiri(self, rng) -> bool:
+        return bool(rng.random() < float(self.shikiri_share))
+
+    def _start_pose(self, env, rng, xy, yaw, shikiri: bool):
+        """Pose A at `xy`, `yaw`: in shikiri (see _draw_shikiri), else standing."""
+        w, d = env.me, env.data
+        self._shikiri = bool(shikiri)
+        self.hands_released = not self._shikiri
+        self._hands_off_for = 0.0
+        if not self._shikiri:
+            w.set_pose(d, xy=xy, yaw=yaw, noise=0.04, rng=rng)
+            return
+        alpha = 1.0 if rng.random() < self.full_shikiri_prob else rng.uniform(*self.shikiri_alpha)
+        q, pitch = shikiri_for(w)
+        w.set_pose(d, blend_pose(w, q, alpha), xy=xy, yaw=yaw, pitch=alpha * pitch, noise=0.03, rng=rng)
+
+    def allowed_floor(self, env):
+        if not self._shikiri:
+            return None
+        return ShikiriRise.allowed_floor(self, env)
+
+    def _shikiri_info(self, info: dict):
+        info["shikiri_start"] = float(self._shikiri)
+        if self._shikiri:
+            info["hands_released"] = float(self.hands_released)
+
+
+class GotoOpponent(ShikiriStart, OpponentStage):
+    """Close in on wrestler B: get to `stand_off` m between the pelvises (the hands
+    reach their trunk, the bellies nearly meet), chest square to them, eyes on their
+    head. B is the harder_perturbed policy (blind to A), standing at a crouch it is
+    told or, in "moving" episodes, walking about at up to `move_speed` x the `move`
+    dial m/s, so the target sidesteps and backs off. There is no goal input: where
+    to go comes from the opponent block alone, as in a bout, so what this rung learns
+    carries over (goto_facing taught the walk to a point through C_GOAL, which no
+    bout fills). For the same reason there is no hip-height or gaze command.
+
+    An episode is a success (task_ok) if A stays up for the whole episode and, over
+    its last `judge_time` s, the mean stand-off error is at most `ok_err` with the
+    chest mostly square to them (mean face >= `ok_face`). Knocking B over ends it.
+
+    A quarter of the episodes start in shikiri (ShikiriStart), facing them: rise,
+    then close in.
+
+    Hand-hold: a closer start, the velocity hint at the stand-off point (as
+    goto_facing's) with its facing command turned to them, and the gaze actions
+    blended toward their head (as goto_gaze's)."""
+    name = "goto_opponent"
+    scene = SceneSpec(2, dohyo=True)
+    max_time = 15.0
+    ring_out_loses = False
+    opponent_stage = "harder_perturbed"
+    DIALS = {**Stage.DIALS, "move": "move"}
+    move = 1.0
+    move_speed = 0.3                 # m/s at move = 1
+    stand_off = 0.85                 # m, pelvis to pelvis
+    ok_err = 0.2                     # m
+    ok_face = 0.6
+    judge_time = 3.0                 # s
+    start_dist = (1.4, 3.0)          # m, pelvis to pelvis
+    hh_dist = (1.0, 1.4)
+    hh_speed = 0.35
+    hh_slow = 0.5
+    b_height = (0.8, 1.0)            # B's asked-for hip height, x standing
+    shikiri_share = 0.25
+
+    def episode_types(self):
+        return {"still": 0.5, "moving": 0.5}
+
+    def command_obs(self, env, i):
+        if i != 0:
+            return self.opponent_command(env, i)
+        c = np.zeros(CMD_DIM)
+        k = self.hand_hold_level()
+        if k > 0.0:
+            d = env.data
+            bp = d.xpos[env.opp.b["pelvis"]]
+            spot = bp[:2] + self.stand_off * _toward(env, 1, d.xpos[env.me.b["pelvis"]])
+            g = env.heading_xy(0, [*spot, 0.0])[:2]
+            dist = float(np.linalg.norm(g))
+            if dist > 0.05:
+                c[C_VEL] = k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
+            # and turn to them with goto_facing's facing command (valid flag = k)
+            to = env.heading_xy(0, bp)[:2]
+            c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), k)
+        return c
+
+    def hand_hold_prior(self, env, a):
+        return _gaze_prior(env, a)
+
+    def opponent_command(self, env, i):
+        c = np.zeros(CMD_DIM)
+        if self._b_vel is not None and np.linalg.norm(self._b_vel) > 1e-6:
+            yaw = _yaw_of(env.opp, env.data)
+            cy, sy = np.cos(yaw), np.sin(yaw)
+            v = self._b_vel
+            c[C_VEL] = (cy * v[0] + sy * v[1], -sy * v[0] + cy * v[1])     # world -> B's heading
+            ph = 2 * np.pi * env.opp.gait.phase
+            c[C_CLOCK] = (np.sin(ph), np.cos(ph))
+        return c
+
+    def height_obs(self, env, i):
+        return np.array([self._b_h - 1.0, 1.0]) if i == 1 else np.zeros(HEIGHT_OBS)
+
+    def opponent_action(self, env):
+        env.opp.height_base = self._b_h
+        if self.ep_type == "moving" and env.t >= self._next_turn:
+            self._new_b_vel(env)
+        return super().opponent_action(env)
+
+    def _new_b_vel(self, env):
+        rng = self.rng
+        self._next_turn = env.t + rng.uniform(1.5, 3.0)
+        if rng.uniform() < 0.25:
+            self._b_vel = np.zeros(2)
+            return
+        bp = env.data.xpos[env.opp.b["pelvis"]][:2]
+        a = rng.uniform(-np.pi, np.pi)
+        u = np.array([np.cos(a), np.sin(a)])
+        if np.linalg.norm(bp) > env.cfg.ring_radius - 0.8 and u @ bp > 0:
+            u = -u                                        # not out over the bales
+        self._b_vel = u * rng.uniform(0.4, 1.0) * self.move_speed * float(clamp(self.move, 0.0, 1.0))
+
+    def reset(self, env, rng):
+        self._maybe_load_opponent(rng)
+        self.rng = rng
+        self.ep_type = self.draw_type(rng)
+        k = self.hand_hold_level()
+        r = (1.0 - k) * rng.uniform(*self.start_dist) + k * rng.uniform(*self.hh_dist)
+        a = rng.uniform(-np.pi, np.pi)
+        u = np.array([np.cos(a), np.sin(a)])
+        c = rng.uniform(-0.3, 0.3, 2)
+        shikiri = self._draw_shikiri(rng)
+        yaw = a + rng.uniform(-0.5, 0.5) if shikiri else rng.uniform(-np.pi, np.pi)   # shikiri faces them, roughly
+        self._start_pose(env, rng, c - 0.5 * r * u, yaw, shikiri)
+        b_yaw = a + np.pi + rng.uniform(-1.0, 1.0) if rng.uniform() < 0.5 else rng.uniform(-np.pi, np.pi)
+        env.opp.set_pose(env.data, xy=c + 0.5 * r * u, yaw=b_yaw, noise=0.02, rng=rng)
+        self._b_h = float(rng.uniform(*self.b_height))
+        self._b_vel = None
+        self._next_turn = 0.0 if self.ep_type == "moving" else float("inf")
+        self.cmd_world = {}
+        self._prev_err = None
+        self._hist: list[tuple[float, float, float]] = []      # (t, err, face)
+
+    def evaluate(self, env):
+        return Stage.evaluate(self, env)
+
+    def task_reward(self, env):
+        d = env.data
+        dist = float(np.linalg.norm(d.xpos[env.me.b["pelvis"]][:2] - d.xpos[env.opp.b["pelvis"]][:2]))
+        err = abs(dist - self.stand_off)
+        prog = 0.0 if self._prev_err is None else float(np.clip((self._prev_err - err) / env.dt, -1, 1))
+        self._prev_err = err
+        face, gaze = _face_and_gaze(env)
+        bal, info = balance_reward(env, height_frac=0.8)
+        fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
+        bump = float(np.tanh(fr["pair"].sum() / (env.me.body.mass * 9.81))) if fr is not None else 0.0
+        self._hist.append((env.t, err, face))
+        while self._hist[0][0] <= env.t - self.judge_time:
+            self._hist.pop(0)
+        err_m = float(np.mean([e for _, e, _ in self._hist]))
+        face_m = float(np.mean([f for _, _, f in self._hist]))
+        info.update(goal_dist=err, goal_dist_mean=err_m, face=face_m, gaze=gaze,
+                    task_ok=bool(err_m <= self.ok_err and face_m >= self.ok_face))
+        self._shikiri_info(info)
+        r = (0.2 + 0.3 * prog + 0.3 * np.exp(-err / 0.3) + 0.15 * face + 0.15 * gaze + 0.2 * bal
+             - 0.2 * bump)
+        done = bool(env.fell(1))          # knocked them over: over, nothing more to earn
+        return float(r), done, info
+
+
+class Drills(ShikiriStart, OpponentStage):
+    """Strategy drills (docs/strategies.md): the episode's strategy slot is the
+    strategy code `z` (Stage.strategy_obs; all zero in "own" episodes: "your call"),
+    and the win has to come from that slot's play: a finish (kimarite.classify) in
+    its group (strategies.FINISHES; tsuppari: also enough of their stamina taken by
+    open-hand blows). Any other finish of theirs ends the episode with nothing won;
+    falling, stepping out or a punch foul loses `win_bonus`. Per step: the slot's
+    shaping (strategies.SlotTracker) x the `style` dial, plus progress (them toward
+    the edge; for hiki, them tipping toward me), reaching them, balance, facing.
+
+    B is the stand_perturbed policy (blind to A: it stands, keeps its balance and
+    steps to save itself, as it learned against shoves), at `strength` x its muscles.
+    Starts face to face, `far_dist` apart (pelvis to pelvis), or in `shikiri_share`
+    of episodes (a dial) with A in shikiri at a bout's spacing (`shikiri_dist`, as
+    OpponentStage places a bout's pair), B standing (ShikiriStart).
+
+    Dials: `strength` (B's muscles, weak -> full), `style` (the shaping, high -> its
+    floor, never 0: with it gone, slots collapse back to one answer), the hand-hold
+    (a closer start, the pair shifted toward the bales behind B, a walk-at-them hint;
+    hiki: backward once touching). Episode types are the slots (and "own"), so the
+    teacher and the per-type difficulty follow each slot on its own."""
+    name = "drills_push"
+    max_time = 20.0
+    opponent_stage = "stand_perturbed"
+    slots = ("oshi", "hiki")
+    own_share = 0.2
+    DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share"}
+    strength = 1.0
+    style = 0.3
+    shikiri_share = 0.4
+    far_dist = (1.1, 1.6)
+    shikiri_dist = (1.6, 2.0)
+    hh_shikiri_dist = (1.3, 1.5)
+    hh_dist = (0.85, 0.95)
+    hh_speed = 0.3
+    hh_reach = 0.95
+    slot: str | None = None
+
+    def episode_types(self):
+        share = (1.0 - self.own_share) / len(self.slots)
+        return {**{s: share for s in self.slots}, "own": self.own_share}
+
+    def strategy_obs(self, env, i):
+        from .strategies import one_hot
+        return one_hot(self.slot) if i == 0 else np.zeros(STRAT_K)
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        k = self.hand_hold_level()
+        if i == 0 and k > 0.0:
+            d = env.data
+            g = env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[:2]
+            dist = max(float(np.linalg.norm(g)), 1e-6)
+            sign = 1.0
+            if dist < self.hh_reach:
+                sign = -1.0 if (self.slot == "hiki" and self.tracker.t_contact > 0.0) else 0.0
+            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        return c
+
+    def reset(self, env, rng):
+        from .strategies import SlotTracker
+        self._maybe_load_opponent(rng)
+        self._episodes += 1
+        kind = self.draw_type(rng)
+        self.ep_type = kind
+        self.slot = None if kind == "own" else kind
+        d = env.data
+        k = self.hand_hold_level()
+        shikiri = self._draw_shikiri(rng)
+        far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
+        sep = (1.0 - k) * rng.uniform(*far) + k * rng.uniform(*near)
+        a = rng.uniform(-np.pi, np.pi)
+        u = np.array([np.cos(a), np.sin(a)])
+        shift = k * max(0.0, env.cfg.ring_radius - self.hh_edge - 0.5 * sep) * u
+        c = shift + rng.uniform(-0.2, 0.2, 2)
+        self._start_pose(env, rng, c - 0.5 * sep * u, a, shikiri)
+        env.opp.set_pose(d, xy=c + 0.5 * sep * u, yaw=a + np.pi + rng.uniform(-0.3, 0.3), noise=0.02, rng=rng)
+        m = env.opp.muscles
+        if getattr(m, "_peak_full", None) is None:
+            m._peak_full = m.peak.copy()
+        m.peak = m._peak_full * float(clamp(self.strength, 0.05, 1.0))
+        self.tracker = SlotTracker(env, self.slot or "own")
+        self.cmd_world = {"fight": True}
+        self._prev = None
+
+    def _progress_score(self, env) -> float:
+        d, B = env.data, env.opp
+        if self.slot == "hiki":       # tipping toward me (their chest's forward axis going down)
+            return -float(d.xmat[B.b["chest"]].reshape(3, 3)[2, 0])
+        return float(np.hypot(*d.xpos[B.b["pelvis"]][:2])) / env.cfg.ring_radius
+
+    def evaluate(self, env):
+        from . import kimarite
+        self.terms = {}
+        d = env.data
+        me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
+        b_lost = env.fell(1) or env.events["out_of_ring"][1]
+        info = {"slot": self.ep_type}
+        self._shikiri_info(info)
+        if me_lost or b_lost:
+            info.update(self.tracker.descriptors(env.t))
+            if me_lost:
+                r = -self.win_bonus
+                info.update(win=False, loss=True, foul=bool(env.fouled(0)))
+            else:
+                kim, _ = kimarite.classify(env, 0)
+                win = self.tracker.fits(kim)
+                r = self.win_bonus if win else 0.0
+                info.update(win=bool(win), loss=False, kimarite=kim)
+            self.terms = {"outcome": r}
+            return r, True, info
+        bal, binfo = balance_reward(env, height_frac=0.7)
+        shape = self.tracker.step(env, bal)
+        score = self._progress_score(env)
+        prog = 0.0 if self._prev is None else float(np.clip((score - self._prev) / env.dt, -1, 1))
+        self._prev = score
+        target = 0.5 * (d.xpos[env.opp.b["pelvis"]] + d.xpos[env.opp.b["chest"]])
+        hand_mid = 0.5 * (d.site_xpos[env.me.site["hand_l"]] + d.site_xpos[env.me.site["hand_r"]])
+        reach = float(np.exp(-np.linalg.norm(hand_mid - target) / 0.5))
+        face, _ = _face_and_gaze(env)
+        style = float(clamp(self.style, 0.0, 2.0)) * shape
+        r = 0.1 + 0.4 * prog + 0.2 * reach + 0.2 * bal + 0.1 * face + style
+        self.terms = {"style": style, "progress": 0.4 * prog}
+        self._task_term(r)
+        info.update(binfo)
+        if env.t >= self.max_time - 1e-6:
+            info.update(win=False, loss=False, **self.tracker.descriptors(env.t))
+        return r + self.posture_terms(env), False, info
+
+
+class DrillsAll(Drills):
+    """drills_push's slots plus yotsu (a belt grip, then out) and tsuppari (open-hand
+    blows that drain them). henka waits for the bouts: it needs a charging opponent."""
+    name = "drills"
+    slots = ("oshi", "hiki", "yotsu", "tsuppari")
 
 
 class Sumo(OpponentStage):
@@ -2039,7 +2428,7 @@ class Economy(Sumo):
 
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
-    GotoFacing,
+    GotoFacing, GotoOpponent, Drills, DrillsAll,
     GotoGaze,
     BoxPushOver, BoxPullOver, BoxMixed, MannequinPushOver, MannequinPullOver, MannequinMixed,
     StaticOpponent, Sumo, Economy]}

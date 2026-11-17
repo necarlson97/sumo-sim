@@ -146,6 +146,9 @@ func _load_timeline() -> bool:
 	_mouth = tl.get("mouth", [])
 	announcer.setup(tl.get("events", []), duration)
 	ui.setup(tl)
+	# popups run on their own clock: let the show outlast the last one
+	for c in ui.chains:
+		duration = maxf(duration, float(c["end"]) + FADE + 0.3)
 	_clip = null
 	_warned.clear()
 	for r in tl.get("report", []):

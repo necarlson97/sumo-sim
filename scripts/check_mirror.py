@@ -113,7 +113,7 @@ def mirror_stage(st):
     for k in ("v_cmd", "v_world", "u_cmd", "pull_at", "goal"):
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
-    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev"):     # world xy (mannequin: its lean)
+    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev", "_b_vel"):  # world xy (mannequin: its lean; goto_opponent: B's walk)
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
     for k in ("feet_prev", "lift_at"):              # per foot, world xy

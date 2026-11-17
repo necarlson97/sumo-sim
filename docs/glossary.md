@@ -43,7 +43,10 @@ depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
 - `crouch_walk`: survived and held the asked-for hip height (mean height error at
   most `success_err`); `harder_perturbed` drops that and only asks it to survive;
-- `mannequin_*`: felled or pushed out the mannequin as commanded (`win`), without falling or going out;
+- `goto_opponent`: survived, and over the last 3 s held the stand-off range, chest square to them (`task_ok`);
+- `drills_push`, `drills`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
+  they didn't lose on their own), without falling or going out;
+- `mannequin_*` (retired): felled or pushed out the mannequin as commanded (`win`), without falling or going out;
 - `box_*` (retired): finished the task without falling or going out;
 - bout stages (`static_opponent`, `sumo`, `economy`): won.
 
@@ -83,6 +86,14 @@ The rung's difficulty is then the types' nominal-weighted mean (what the ladder
 logs; rehearsal workers run at it). The gate still judges every type at 1.
 `train.py --shared-difficulty` goes back to one difficulty, decided on the types'
 success at their nominal shares, whatever the teacher samples.
+
+**Strategy code** (`z`), **slot**: what a drill or bout asks the policy to play, a
+one-hot over `env.STRAT_K` (8) slots at the end of the actor's inputs; all zero =
+"your call", which every stage before the drills sees. **Named slots** (oshi,
+tsuppari, yotsu, henka, hiki) have a meaning, a shaping reward and a group of
+finishes (`sumo/strategies.py`); the rest are free slots, unused until the
+discriminator (`docs/strategies.md`). In the drills each slot (and "own", z = 0) is
+an episode type.
 
 **Teacher**: leans a rung's training toward the episode types it is behind on
 (`sumo/teacher.py`, `train.py --teacher`, on for every ladder rung unless it sets
@@ -124,11 +135,13 @@ crouch_walk blends the feet heights and pelvis pitch toward a crouch posture and
 holds the hips near the asked height (training wheels plus a press), only as an
 opening help (full for the first 1 s of an episode, gone by 2 s: `Stage.hh_time`,
 `hh_fade`; other stages help all episode); goto_facing
-and goto_gaze get a velocity hint (the velocity-command inputs ask for a walk at
-the spot, scaled by the hand-hold), goto_gaze also has its gaze blended toward the
-point; the mannequin rungs start nearer the mannequin, with a velocity hint at it (their
-`resist` dial, apart from the hand-hold, sets how hard it is to topple and slide);
-static_opponent starts with the opponent's back near the bales. Action help goes
+gets a velocity hint (the velocity-command inputs ask for a walk at the spot, scaled
+by the hand-hold); goto_opponent starts nearer the opponent, with the same hint at
+the stand-off point, goto_facing's facing command turned to them, and its gaze
+blended toward their head; the drills start nearer, with the pair shifted toward
+the bales behind the opponent and a velocity hint at them (backward, for hiki, once
+touching); their `strength` dial, apart from the hand-hold, sets the opponent's
+muscles, and `style` the strategy shaping. Action help goes
 through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).
 

@@ -12,6 +12,13 @@ Cue timing:
         [hold: bout]     ... until the playing replay's bout is over (its
                          result time, plus HOLD_TAIL), at its current speed
         [hold: bout+1]   ... and 1 s more
+        [hold: popup]    ... until every popup showing (or still to type in a
+        [hold: popup+1]  chain) has gone, (and 1 s more); popups after it
+                         start a new box rather than joining a chain
+        [breath]         a pause of BREATH s of silence (a blank script line
+        [breath: 2.5]    is one): the voice waits until that much silence has
+                         passed since the last word, so a recording's own
+                         pause counts toward it
     A hold sits in the silence after the previous word (at most HOLD_INSET
     in). Cues before it in the same group fire as it starts, cues after it
     as it ends.
@@ -25,7 +32,18 @@ Cue timing:
 
 Other cues pass through as events for the director:
     [scene: NAME] [cam: NAME(, SECONDS | , cut)] [pose: NAME(, SECONDS)]
-    [look: TARGET] [announcer: MARKER] [info: TEXT] [dyk: TEXT] [eyes: ART]
+    [look: TARGET] [announcer: MARKER] [info: TEXT] [dyk: TEXT] [title: TEXT]
+    [eyes: ART]
+plus a "line" event per script line (the parser's [line] cue; the announcer
+picks a new idle pose on each).
+
+Popups ([info:] [dyk:] [title:]) are also timed here, into "popups" (see
+PopupChains): same-kind popups on consecutive script lines chain into one
+box, each text waiting for the last to type and hold. The UI only measures
+and animates them, with the phase lengths in "popup_timing" (POPUP).
+
+docs/announcer_cheatsheet.md is the writer's reference to all of this (plus
+scenes, markers and poses); keep it in step when cues change.
 """
 
 from __future__ import annotations
@@ -39,13 +57,24 @@ from .voices import REST, ROOT, BebebeseVoice, RecordedVoice, Take, Voice
 
 HOLD_INSET = 0.3          # s after a word's end, at most, that a hold starts
 HOLD_TAIL = 0.5           # s past a bout's result before [hold: bout] lets go
+BREATH = 1.0              # s of silence a [breath] (blank line) makes, by default
+POPUP = {                 # popup timing (s; cps characters a second), shared with announcer_ui.gd
+    "slide": 0.35,        # side popups: the disc slides in / out
+    "grow": 0.4,          # ... the box grows out of it / shrinks back
+    "resize": 0.3,        # a chained box fitting its next text
+    "cps": 25.0,          # typing speed
+    "hold": 1.0,          # side popups: held after typing
+    "title_fade": 0.45,   # title card fade in / out
+    "title_hold": 1.5,    # ... held after typing
+}
 CARD_LINGER = 2.0         # s a subtitle card stays after its last word, at most
 CARD_MAX = 90             # chars; longer cards are split near the middle
 END_TAIL = 1.5            # s after everything before the show ends
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac")
 
 REPLAY_CUES = {"load", "play", "pause", "speed", "seek", "loop", "unload"}
-EVENT_CUES = {"scene", "cam", "pose", "look", "announcer", "info", "dyk", "eyes"}
+EVENT_CUES = {"scene", "cam", "pose", "look", "announcer", "info", "dyk", "title", "eyes", "line"}
+POPUP_CUES = {"info", "dyk", "title"}
 
 
 @dataclass
@@ -86,6 +115,49 @@ class ReplayClock:
         return self._ends[path]
 
 
+class PopupChains:
+    """When each popup types, and when each box comes and goes.
+
+    chains: [{kind, start, out (last text's hold over), end (gone), segs:
+    [{text, resize (box starts fitting this text; the first: start), type0,
+    type1 (typing span)}]}]. A popup joins the open chain of its kind when it
+    is on the same or the next script row; close() ends every chain."""
+
+    def __init__(self):
+        self.chains: list[dict] = []
+        self._open: dict[str, dict] = {}
+
+    def add(self, kind: str, text: str, t: float, row: int) -> None:
+        title = kind == "title"
+        hold = POPUP["title_hold"] if title else POPUP["hold"]
+        c = self._open.get(kind)
+        if c is not None and row <= c["row"] + 1:
+            resize = max(t, c["segs"][-1]["type1"] + hold)
+            type0 = resize + POPUP["resize"]
+        else:
+            c = {"kind": kind, "start": t, "segs": []}
+            self._open[kind] = c
+            self.chains.append(c)
+            resize = t
+            type0 = t + (POPUP["title_fade"] if title else POPUP["slide"] + POPUP["grow"])
+        type1 = type0 + len(text) / POPUP["cps"]
+        c["segs"].append({"text": text, "resize": round(resize, 4), "type0": round(type0, 4),
+                          "type1": round(type1, 4)})
+        c["row"] = row
+        c["out"] = round(type1 + hold, 4)
+        c["end"] = round(c["out"] + (POPUP["title_fade"] if title else POPUP["grow"] + POPUP["slide"]), 4)
+
+    def gone_by(self, t: float) -> float:
+        """When the last popup up (or due) at t has gone."""
+        return max([c["end"] for c in self.chains if c["end"] > t], default=t)
+
+    def close(self) -> None:
+        self._open.clear()
+
+    def out(self) -> list[dict]:
+        return [{k: v for k, v in c.items() if k != "row"} for c in self.chains]
+
+
 class Builder:
     def __init__(self, script: Script, script_path: Path, default_voice: Voice | None):
         self.script = script
@@ -98,6 +170,7 @@ class Builder:
         self.mouth: list[tuple[float, str]] = []
         self.word_times: dict[int, tuple[float, float]] = {}   # id(word) -> show times
         self.replays: dict[str, ReplayClock] = {}
+        self.popups = PopupChains()
 
     # -- takes ---------------------------------------------------------
     def _own_audio(self, script_path: Path) -> Voice:
@@ -151,7 +224,7 @@ class Builder:
                 nonlocal show, clip_from, clip_show
                 if not group:
                     return
-                holds = [c for c in group if c.name == "hold"]
+                holds = [c for c in group if c.name in ("hold", "breath")]
                 if not holds:
                     at = show + (next_start if next_start is not None else (prev_end or 0.0))
                     for c in group:
@@ -165,19 +238,26 @@ class Builder:
                     p = min(prev_end + HOLD_INSET, dur)
                 else:
                     p = prev_end + min(HOLD_INSET, (next_start - prev_end) / 2)
+                gap = 0.0 if prev_end is None or next_start is None else next_start - prev_end
                 for c in group:
                     at = show + p
-                    if c.name != "hold":
+                    if c.name not in ("hold", "breath"):
                         self._cue(c, at)
                         continue
-                    d = self._hold_len(c, at)
+                    if c.name == "breath":
+                        d = max(0.0, self._breath_len(c) - gap)
+                        gap += d      # a second breath in a row adds its whole length
+                    else:
+                        d = self._hold_len(c, at)
+                    if d <= 1e-4:
+                        continue
                     if take and p > clip_from:
                         self.clips.append(self._clip(take, clip_show, clip_from, p))
                     self.mouth.append((at, REST))
                     show += d
                     clip_from = p
                     clip_show = show + p
-                    self.events.append({"t": round(at, 4), "type": "hold", "len": round(d, 4)})
+                    self.events.append({"t": round(at, 4), "type": "hold", "kind": c.name, "len": round(d, 4)})
                 group.clear()
 
             for it in items:
@@ -209,8 +289,24 @@ class Builder:
         return {"file": str(take.audio.resolve()).replace("\\", "/"),
                 "start": round(at, 4), "from": round(a, 4), "to": round(b, 4)}
 
+    def _breath_len(self, c: Cue) -> float:
+        if not c.arg.strip():
+            return BREATH
+        try:
+            return max(0.0, float(c.arg))
+        except ValueError:
+            self.report.append(f"line {c.line}: bad breath {c.arg!r}")
+            return BREATH
+
     def _hold_len(self, c: Cue, at: float) -> float:
         arg = c.arg.strip().lower().replace(" ", "")
+        if arg.startswith("popup"):
+            extra = float(arg[6:]) if arg.startswith("popup+") else 0.0
+            gone = self.popups.gone_by(at)
+            self.popups.close()
+            if gone <= at:
+                self.report.append(f"line {c.line}: [hold: popup] with no popup up: no hold")
+            return gone - at + extra
         if arg.startswith("bout"):
             extra = float(arg[5:]) if arg.startswith("bout+") else 0.0
             clock = self.replays.get("main")
@@ -255,8 +351,13 @@ class Builder:
             ev["look"] = norm_id(c.arg)
         elif c.name == "announcer":
             ev["at"] = norm_id(c.arg)
-        elif c.name in ("info", "dyk"):
+        elif c.name in POPUP_CUES:
             ev["text"] = c.arg
+            ev["row"] = c.row
+            self.popups.add(c.name, c.arg, t, c.row)
+        elif c.name == "line":
+            ev["posed"] = c.arg == "posed"
+            ev["row"] = c.row
         elif c.name == "eyes":
             ev["eyes"] = c.arg.strip()
         else:
@@ -295,7 +396,8 @@ class Builder:
     # -- output --------------------------------------------------------
     def _result(self, end: float) -> dict:
         cards = self._cards()
-        last = max([end] + [e["t"] for e in self.events] + [c["t1"] for c in cards])
+        last = max([end] + [e["t"] for e in self.events] + [c["t1"] for c in cards]
+                   + [c["end"] for c in self.popups.chains])
         duration = last + END_TAIL
         mouth = sorted(self.mouth, key=lambda m: m[0])
         dedup: list = []
@@ -312,6 +414,8 @@ class Builder:
             "mouth": dedup,
             "events": sorted(self.events, key=lambda e: e["t"]),
             "replays": {k: v.segs for k, v in self.replays.items()},
+            "popups": self.popups.out(),
+            "popup_timing": POPUP,
             "report": self.report,
         }
 
