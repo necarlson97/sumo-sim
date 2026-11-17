@@ -22,7 +22,8 @@ learning progress, not by failure).
 Only training's sampling changes. The difficulty adapts on nominal-weighted
 success (difficulty.Adapter), and the gate and pundit score judge every type at
 its nominal share, so a type sampled more doesn't move either by itself.
-State (shares, EMAs, history) persists across chunks in runs/<run>/teacher.json.
+State (shares, EMAs, history: [step, shares, {type: fast success}]) persists across
+chunks in runs/<run>/teacher.json.
 """
 from __future__ import annotations
 
@@ -107,7 +108,9 @@ class Teacher:
         tot = sum(w.values())
         self.weights = {t: round(v / tot, 4) for t, v in w.items()}
         if step is not None:
-            self.history.append([int(step), self.weights])
+            # with each type's success (the fast EMA) then, for the viewer's episode mix
+            self.history.append([int(step), self.weights,
+                                 {t: round(v, 3) for t, v in self.fast.items() if v is not None}])
             if len(self.history) > HISTORY_MAX:     # thin the older half, so it still spans the run
                 half = len(self.history) // 2
                 self.history[:half] = self.history[:half:2]

@@ -41,6 +41,8 @@ A passed rung writes `runs/<run>/PASSED`.
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
+- `crouch_walk`: survived and held the asked-for hip height (mean height error at
+  most `success_err`); `harder_perturbed` drops that and only asks it to survive;
 - `mannequin_*`: felled or pushed out the mannequin as commanded (`win`), without falling or going out;
 - `box_*` (retired): finished the task without falling or going out;
 - bout stages (`static_opponent`, `sumo`, `economy`): won.
@@ -69,9 +71,15 @@ Domain Randomization and the terrain curricula of legged-robot training.)
 *nominal share* (`Stage.episode_types`): the modes of a walking stage's
 `mode_mix` (forward, backward, strafe, still) and, in `harder_perturbed`, shikiri
 starts (`shikiri_share`, 0.25; the modes share the rest). A stage of one kind has
-none. The last step's info names the episode's type (`ep_type`). Training's
-difficulty is decided on the types' success at their nominal shares, whatever the
-teacher samples.
+none. The last step's info names the episode's type (`ep_type`). On a stage with
+episode types, each type has a **difficulty of its own** (`difficulty.TypedAdapter`):
+its own episodes, `window` at a time, move it by the rule above, and each episode
+runs at its type's dials (SumoEnv draws the type before the body), so a type the
+policy has mastered keeps getting harder while one it struggles with stays easier.
+The rung's difficulty is then the types' nominal-weighted mean (what the ladder
+logs; rehearsal workers run at it). The gate still judges every type at 1.
+`train.py --shared-difficulty` goes back to one difficulty, decided on the types'
+success at their nominal shares, whatever the teacher samples.
 
 **Teacher**: leans a rung's training toward the episode types it is behind on
 (`sumo/teacher.py`, `train.py --teacher`, on for every ladder rung unless it sets
@@ -132,6 +140,10 @@ difficulty. (crouch_walk's training wheels follow its hand-hold instead.)
 
 **Eval bodies**: the five fixed bodies the gate is judged on at a given body
 difficulty (`roster.eval_bodies`): median, giant, tiny, tall_light, short_heavy.
+Each has its own fixed seeds (`ladder.eval_seeds`), so the bodies meet different
+shoves; with shared seeds (before 2026-11-17) an episode type was a few scenarios
+repeated on every body. `best.json` notes the seeding (`EVAL_SEEDS`), and a best
+scored on another is re-scored before it is compared.
 
 ## Time
 

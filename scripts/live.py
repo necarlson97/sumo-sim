@@ -180,7 +180,7 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
-    from sumo.train_info import _num_timesteps, summarize
+    from sumo.train_info import _num_timesteps, chunk_eta, summarize
     from sumo.wrestler import gait_params
     import ladder
 
@@ -274,6 +274,13 @@ def main():
             d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
             if d:
                 env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
+        # a difficulty per episode type (sumo/difficulty.py TypedAdapter): each episode
+        # at its own type's dials, as training runs it (the body's only if randomized)
+        per = None
+        if rung and not args.unassisted:
+            per = (difficulty_mod.load(ladder.run_dir(stage)) or {}).get("types")
+        env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
+                            for t, e in per.items()} if per else None)
 
         goal_seen = read_goal(goal_path)
         goals = env.stage.goals()
@@ -304,6 +311,12 @@ def main():
                 "rung_steps": None if args.unassisted else rung_steps,
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
                 "body": body_meta(env, difficulty)}
+        try:            # when the ladder's chunk underway should end (the training card shows it)
+            ch = chunk_eta(run, stage)
+        except Exception:
+            ch = None
+        if ch:
+            meta["chunk"] = ch
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file

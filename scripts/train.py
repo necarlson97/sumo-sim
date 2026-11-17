@@ -112,37 +112,62 @@ class SaveCallback(BaseCallback):
 class DifficultyCallback(BaseCallback):
     """Adapts the rung's difficulty from its own stage's training episodes
     (sumo/difficulty.py): sets the dials on the workers, keeps
-    runs/<run>/difficulty.json (with its history: [step, difficulty] pairs)."""
+    runs/<run>/difficulty.json (with its history: [step, difficulty] pairs). With a
+    TypedAdapter, each episode type its own difficulty: the rung's workers get every
+    type's dials (SumoEnv.set_type_dials), rehearsal workers the mean's."""
 
     def __init__(self, run_dir: str, stage: str, env_stages: list[str], dials: dict,
-                 adapter: diff_mod.Adapter, state: dict):
+                 adapter, state: dict):
         super().__init__()
         self.run_dir, self.stage, self.dials, self.adapter = run_dir, stage, dials, adapter
+        self.typed = isinstance(adapter, diff_mod.TypedAdapter)
         self.main = [i for i, st in enumerate(env_stages) if st == stage]
         self.state = state
-        self.changed_at = 0             # timestep of the last change
+        self.changed_at: dict = {}      # type (None: untyped) -> timestep of its last change
         self.began: dict[int, int] = {}  # worker -> timestep its current episode began
         self.n_eps = 0
 
     def _save(self):
-        self.state.update(difficulty=self.adapter.difficulty, high_water=self.adapter.high_water,
+        a = self.adapter
+        self.state.update(difficulty=a.difficulty, high_water=a.high_water,
                           dials={k: list(v) for k, v in self.dials.items()},
-                          values=diff_mod.dial_values(self.dials, self.adapter.difficulty))
+                          values=diff_mod.dial_values(self.dials, a.difficulty))
+        if self.typed:
+            per = self.state.setdefault("types", {})
+            for t, sub in a.by.items():
+                e = per.setdefault(t, {})
+                e.update(difficulty=sub.difficulty, high_water=sub.high_water, share=a.types[t],
+                         values=diff_mod.dial_values(self.dials, sub.difficulty))
         diff_mod.save(self.run_dir, self.state)
 
-    def _set_all(self, vals: dict):
-        venv = self.model.get_env()
-        venv.env_method("set_dials", vals, indices=self.main)
-        others = [j for j in range(venv.num_envs) if j not in self.main]
-        if others:
-            venv.env_method("set_dials", vals, own=False, indices=others)
-
-    def _on_training_start(self):
-        self._set_all(diff_mod.dial_values(self.dials, self.adapter.difficulty))
-        self.changed_at = self.num_timesteps
+    def _note(self, n: int):
+        """Append the current difficulties to the histories (where they changed)."""
         hist = self.state.setdefault("history", [])
         if not hist or hist[-1][1] != self.adapter.difficulty:
-            hist.append([self.num_timesteps, self.adapter.difficulty])
+            hist.append([n, self.adapter.difficulty])
+        if self.typed:
+            for t, sub in self.adapter.by.items():
+                h = self.state.setdefault("types", {}).setdefault(t, {}).setdefault("history", [])
+                if not h or h[-1][1] != sub.difficulty:
+                    h.append([n, sub.difficulty])
+
+    def _set_all(self):
+        venv = self.model.get_env()
+        mean = diff_mod.dial_values(self.dials, self.adapter.difficulty)
+        if self.typed:
+            per = {t: diff_mod.dial_values(self.dials, sub.difficulty) for t, sub in self.adapter.by.items()}
+            venv.env_method("set_type_dials", per, indices=self.main)
+        else:
+            venv.env_method("set_dials", mean, indices=self.main)
+        others = [j for j in range(venv.num_envs) if j not in self.main]
+        if others:
+            venv.env_method("set_dials", mean, own=False, indices=others)
+
+    def _on_training_start(self):
+        self._set_all()
+        for t in (self.adapter.by if self.typed else [None]):
+            self.changed_at[t] = self.num_timesteps
+        self._note(self.num_timesteps)
         self._save()
 
     def _on_step(self) -> bool:
@@ -153,24 +178,28 @@ class DifficultyCallback(BaseCallback):
                 continue
             began = self.began.get(i, -1)
             self.began[i] = n
-            if began < self.changed_at:     # begun before the last change (or before we watched)
-                continue
             info = infos[i]
+            kind = info.get("ep_type")
+            key = kind if self.typed else None
+            if key not in self.changed_at or began < self.changed_at[key]:
+                continue                    # begun before its difficulty last changed (or unknown type)
             trunc = bool(info.get("TimeLimit.truncated", False))
             self.n_eps += 1
-            rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info),
-                                    info.get("ep_type"))
+            rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info), kind)
             if rate is None:
                 continue
-            d = self.adapter.difficulty
-            vals = diff_mod.dial_values(self.dials, d)
-            self._set_all(vals)
-            self.changed_at = n
-            self.state["history"].append([n, d])
+            self._set_all()
+            self.changed_at[key] = n
+            self._note(n)
             self._save()
-            print(f"[{n:>10d}] difficulty -> {d:.2f} (success {rate:.2f} over the last "
-                  f"{self.adapter.window} episodes; high water {self.adapter.high_water:.2f})  "
-                  + "  ".join(f"{k} {v:g}" for k, v in vals.items()), flush=True)
+            a = self.adapter
+            sub = a.by[kind] if self.typed else a
+            what = f"{kind} difficulty" if self.typed else "difficulty"
+            print(f"[{n:>10d}] {what} -> {sub.difficulty:.2f} (success {rate:.2f} over its last "
+                  f"{sub.window} episodes; high water {sub.high_water:.2f})  "
+                  + "  ".join(f"{k} {v:g}" for k, v in diff_mod.dial_values(self.dials, sub.difficulty).items())
+                  + (f"  | rung {a.difficulty:.2f}: " + " ".join(f"{t} {s.difficulty:.2f}" for t, s in a.by.items())
+                     if self.typed else ""), flush=True)
         return True
 
     def _on_training_end(self):
@@ -362,6 +391,9 @@ def main():
     ap.add_argument("--difficulty-window", type=int, default=60, help="episodes per decision")
     ap.add_argument("--backslide", type=float, default=0.2,
                     help="the difficulty never falls more than this below its high-water mark")
+    ap.add_argument("--shared-difficulty", action="store_true",
+                    help="one difficulty for all of a stage's episode types (default: one each, "
+                         "sumo/difficulty.py TypedAdapter)")
     ap.add_argument("--teacher", action="store_true",
                     help="lean training toward the episode types it is behind on (sumo/teacher.py)")
     ap.add_argument("--seed", type=int, default=0)
@@ -370,6 +402,8 @@ def main():
     ap.add_argument("--device", default="cuda",
                     help="where PPO's networks train and act (cuda: the update is ~15x faster than "
                          "on the CPU; falls back to cpu when there is no GPU)")
+    ap.add_argument("--act-on-device", action="store_true",
+                    help="run rollouts' policy on --device too (default: a CPU copy, sumo/cpu_rollouts.py)")
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
     ap.add_argument("--min-log-std", type=float, default=None,
@@ -462,6 +496,12 @@ def main():
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
     if adapter is not None:
         adapter.types = types
+        if len(types) > 1 and not args.shared_difficulty:
+            adapter = diff_mod.TypedAdapter.from_state(
+                types, diff_state, args.difficulty, up=args.difficulty_up, down=args.difficulty_down,
+                step=args.difficulty_step, window=args.difficulty_window, backslide=args.backslide)
+            print("difficulty per episode type: " + "  ".join(f"{t} {s.difficulty:.2f}"
+                                                              for t, s in adapter.by.items()), flush=True)
     venv = VecMonitor(venv)
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
 
@@ -476,6 +516,9 @@ def main():
     if args.mirror > 0:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
+    if not args.act_on_device:
+        from sumo.cpu_rollouts import with_cpu_rollouts
+        algo = with_cpu_rollouts(algo)
     if args.init:
         print(f"initialising from {args.init}")
         model = load_init(args.init, venv, ppo_kwargs, algo)

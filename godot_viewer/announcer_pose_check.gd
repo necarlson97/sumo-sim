@@ -83,6 +83,9 @@ func _check_gyoji(fails: Array, warns: Array) -> void:
 		fails.append("gyoji.gd has %d links, the rig %d" % [theirs.size(), Rig.links().size()])
 	for l in theirs:
 		var r := Rig.rest(l[0], l[1])
-		if absf(r - float(l[2])) > 1e-4:
+		if l.size() == 4:   # a range (gyoji's knee-toe: the ankle bends)
+			if r < float(l[2]) - 1e-4 or r > float(l[3]) + 1e-4:
+				fails.append("rest length %s-%s: rig %.4f outside gyoji's %.4f-%.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], r, l[2], l[3]])
+		elif absf(r - float(l[2])) > 1e-4:
 			fails.append("rest length %s-%s: gyoji %.4f, rig %.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], l[2], r])
 	g.free()

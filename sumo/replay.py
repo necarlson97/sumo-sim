@@ -181,7 +181,7 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
         sigma = getattr(env.stage, "height_sigma", 0.06) * ph
         data["height_goal"] = {"body": int(w.b["pelvis"]) - 1, "y": [-1 if h is None else h for h in hlog],
                                "sigma": round(float(sigma), 4)}
-        if getattr(env.stage, "off_gap", None) is not None:
+        if getattr(env.stage, "off_gap", None) is not None and np.isfinite(env.stage.off_grace):
             data["height_goal"].update(gap=round(float(env.stage.off_gap * ph), 4),
                                        grace=float(env.stage.off_grace))
     # a stage pressing the hips straight down (crouch_walk's press_down), for the

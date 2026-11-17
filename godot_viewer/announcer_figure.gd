@@ -16,12 +16,15 @@ const ROBE := Color("f3eee2")
 const LIMB_R := [0.055, 0.045, 0.055, 0.045, 0.075, 0.055, 0.075, 0.055]
 const HAND_R := 0.05
 const HEAD_R := 0.105
-const FOOT_SIZE := Vector3(0.11, 0.06, 0.24)
+const FOOT_SIZE := Vector3(0.11, 0.06, 0.26)
+const HEEL := 0.065                 # m the foot reaches behind the ankle
+const TOE_R := 0.035                # the toe point's radius (its ball touches the ground)
 const TORSO_CAPS := [[0.1, 0.3], [0.095, 0.27], [0.095, 0.28], [0.1, 0.36]]   # hips, lower belly, belly, chest
 const DESK_TOP := 1.05
 
 var limbs: Array = []          # MeshInstance3D per Rig.LIMBS
 var feet: Array = []
+var foot_local: Array = []      # each foot's box in its ankle-toe frame (gyoji.gd's)
 var hands: Array = []
 var head: MeshInstance3D
 var torso: Array = []
@@ -40,6 +43,14 @@ func _ready() -> void:
 		cap.radial_segments = 24
 		cap.rings = 8
 		limbs.append(_mesh(cap, ROBE))
+	for k in 2:
+		# as standing: sole flat on the ground, heel HEEL behind the ankle
+		var a: Vector3 = start[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
+		var b: Vector3 = start[[Rig.TOE_L, Rig.TOE_R][k]]
+		var flat := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
+		var want := Transform3D(Basis(Vector3.UP.cross(flat).normalized(), Vector3.UP, flat),
+			Vector3(a.x, b.y - TOE_R, a.z) + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
+		foot_local.append(_foot_frame(a, b).affine_inverse() * want)
 	for i in 2:
 		feet.append(_mesh(Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0), SKIN))
 		var sp := SphereMesh.new()
@@ -90,10 +101,7 @@ func set_pose(p: PackedVector3Array, look = null, show_desk := false) -> void:
 	for k in 2:
 		var a: Vector3 = p[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
 		var b: Vector3 = p[[Rig.TOE_L, Rig.TOE_R][k]]
-		var fwd := (b - a).normalized()
-		var side := Vector3.UP.cross(fwd).normalized()
-		var up := fwd.cross(side).normalized()
-		(feet[k] as MeshInstance3D).transform = Transform3D(Basis(side, up, fwd), (a + b) * 0.5)
+		(feet[k] as MeshInstance3D).transform = _foot_frame(a, b) * foot_local[k]
 	(hands[0] as Node3D).position = p[Rig.HAND_L]
 	(hands[1] as Node3D).position = p[Rig.HAND_R]
 	var hb := frame.basis
@@ -128,3 +136,10 @@ static func _basis_along(y: Vector3, hint: Vector3) -> Basis:
 		x = Vector3.RIGHT.cross(y)
 	x = x.normalized()
 	return Basis(x, y, x.cross(y))
+
+
+## The ankle-toe bone's frame: at the ankle, Z toward the toe, Y as near up as it goes.
+static func _foot_frame(a: Vector3, b: Vector3) -> Transform3D:
+	var fwd := (b - a).normalized()
+	var side := Vector3.UP.cross(fwd).normalized()
+	return Transform3D(Basis(side, fwd.cross(side).normalized(), fwd), a)

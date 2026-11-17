@@ -20,12 +20,19 @@ change (episodes begun before it don't count), their success share decides:
   >= up          difficulty + step
   < down         difficulty - step, but never below high_water - backslide
   in between     hold
-A stage with several episode types (Stage.episode_types) is judged on their
-nominal mix: the window's success share per type, weighted by its nominal share
-(over the types the window has), so the teacher (sumo/teacher.py) sampling a hard
-type more doesn't read as the rung getting harder.
+A stage with several episode types (Stage.episode_types) has a difficulty per type
+(`TypedAdapter`): each type's own episodes, `window` at a time, move its own
+difficulty by the rule above, and each episode runs at the dials of the type it is
+(SumoEnv draws the type before the body: SumoEnv.set_type_dials). So a type the
+policy has mastered keeps getting harder while one it still struggles with stays
+easier. The rung's difficulty is then the types' nominal-weighted mean: what the
+ladder logs and the training panel's staircase shows; rehearsal workers run at it.
+(`train.py --shared-difficulty`: one difficulty for all types, judged on their
+nominal mix, so the teacher sampling a hard type more doesn't read as harder.)
 The ladder sets up = the rung's gate and down = half of it. The state, with its
-history for the training panel, is kept in runs/<run>/difficulty.json.
+history for the training panel, is kept in runs/<run>/difficulty.json: "difficulty",
+"high_water", "history" are the rung's (mean); "types" holds each type's
+{"difficulty", "high_water", "history"}.
 """
 from __future__ import annotations
 
@@ -43,9 +50,10 @@ def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
         return term and not info.get("fell") and not info.get("out")
     if "task_ok" in info:              # the stage's own test of the task (goto: got there)
         return bool(trunc and not term and info["task_ok"])
-    if "height_err_mean" in info:      # crouch_walk: and held the asked-for height
-        from .stages import CrouchWalk
-        return bool(trunc and not term and info["height_err_mean"] <= CrouchWalk.success_err)
+    if "height_err_mean" in info:      # crouch_walk: and held the asked-for height (not harder_perturbed)
+        from .stages import STAGES, CrouchWalk
+        err = getattr(STAGES.get(stage), "success_err", CrouchWalk.success_err)
+        return bool(trunc and not term and info["height_err_mean"] <= err)
     return trunc and not term          # survived to the time limit
 
 
@@ -98,7 +106,7 @@ class Adapter:
 
     @property
     def floor(self) -> float:
-        return max(0.0, self.high_water - self.backslide)
+        return round(max(0.0, self.high_water - self.backslide), 4)
 
     def rate(self) -> float:
         """The window's success share, nominal-weighted over episode types if any."""
@@ -128,3 +136,47 @@ class Adapter:
         self.difficulty = round(new, 4)
         self.high_water = max(self.high_water, self.difficulty)
         return rate
+
+
+class TypedAdapter:
+    """One Adapter per episode type (module docstring): `add` routes each finished
+    episode to its type's. `difficulty` / `high_water` are the nominal-weighted means."""
+
+    def __init__(self, types: dict[str, float], start: dict[str, tuple[float, float | None]],
+                 **rule):
+        tot = sum(types.values())
+        self.types = {t: w / tot for t, w in types.items()}
+        self.by = {t: Adapter(*start.get(t, (0.0, None)), **rule) for t in self.types}
+        any_ = next(iter(self.by.values()))
+        self.up, self.down, self.window = any_.up, any_.down, any_.window
+
+    @classmethod
+    def from_state(cls, types: dict[str, float], state: dict, default: float, **rule) -> "TypedAdapter":
+        """From a difficulty.json: each type's own if it has one, else the rung's
+        (a run from before per-type difficulty: every type starts where it was)."""
+        per = state.get("types", {})
+        d0, hw0 = state.get("difficulty", default), state.get("high_water")
+        return cls(types, {t: (per[t]["difficulty"], per[t].get("high_water")) if t in per else (d0, hw0)
+                           for t in types}, **rule)
+
+    def _mean(self, attr: str) -> float:
+        return round(sum(w * getattr(self.by[t], attr) for t, w in self.types.items()), 4)
+
+    @property
+    def difficulty(self) -> float:
+        return self._mean("difficulty")
+
+    @property
+    def high_water(self) -> float:
+        return self._mean("high_water")
+
+    def of(self, kind: str) -> float:
+        return self.by[kind].difficulty
+
+    def add(self, ok: bool, kind: str | None = None) -> float | None:
+        """One finished episode of type `kind` (begun at that type's current
+        difficulty). Returns the success share that decided a change of that type's
+        difficulty, when it changed; episodes of no known type are ignored."""
+        if kind not in self.by:
+            return None
+        return self.by[kind].add(ok)

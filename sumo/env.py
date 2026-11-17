@@ -170,6 +170,7 @@ class SumoEnv(gym.Env):
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
         self.body_difficulty = float(body_difficulty)
+        self.type_dials: dict[str, dict] | None = None   # set_type_dials
         self._tags = roster.load_tags() if self.body_difficulty > 0 else None
         self._shown: dict[int, Modifiers] = {}    # wrestler -> modifiers its body block shows, if not its own
         self._renderer = None
@@ -222,6 +223,12 @@ class SumoEnv(gym.Env):
                 if k != "body":
                     for s in self.stages:
                         s.set_dial(k, v)
+
+    def set_type_dials(self, per_type: dict[str, dict] | None):
+        """Dials per episode type (sumo/difficulty.py TypedAdapter): each following
+        episode draws its type first and runs at that type's dials (set_dials, body
+        included). None: back to whatever set_dials last set."""
+        self.type_dials = {t: dict(v) for t, v in per_type.items()} if per_type else None
 
     def episode_types(self) -> dict[str, float]:
         """This worker's (first) stage's episode types at their nominal shares."""
@@ -318,6 +325,11 @@ class SumoEnv(gym.Env):
             self.stage = new
             if rebuild:
                 self._build()
+        if self.type_dials:                # its type first: the body and dials follow it
+            kind = self.stage.draw_type(self.rng)
+            self.stage.pending_type = kind
+            if kind in self.type_dials:
+                self.set_dials(self.type_dials[kind])
         n = self.stage.scene.n_wrestlers
         if self.body_difficulty > 0:
             a = self._resolve_athletes()
@@ -394,6 +406,7 @@ class SumoEnv(gym.Env):
             s.reset()
         self.stage.steering = 0.0         # no action shaped yet this episode
         self.stage.reset(self, self.rng)
+        self.stage.pending_type = None    # (a stage that didn't draw one, e.g. a forced goal)
         # an intimidating wrestler's opponent comes to the tachiai already drained
         for i, w in enumerate(self.wrestlers):
             for j, o in enumerate(self.wrestlers):

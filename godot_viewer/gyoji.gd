@@ -219,7 +219,9 @@ const LIMBS := [[SH_L, ELB_L, 0.055], [ELB_L, HAND_L, 0.045], [SH_R, ELB_R, 0.05
 const FEET := [[ANKLE_L, TOE_L], [ANKLE_R, TOE_R]]
 const TORSO_COLLIDERS := [[HIP_L, SH_L, 0.1], [HIP_R, SH_R, 0.1], [HIP_L, HIP_R, 0.1], [SH_L, SH_R, 0.1],
 	[HEAD, HEAD, 0.105], [HAND_L, HAND_L, 0.05], [HAND_R, HAND_R, 0.05], [ANKLE_L, TOE_L, 0.04], [ANKLE_R, TOE_R, 0.04]]
-const FOOT_SIZE := Vector3(0.11, 0.06, 0.24)   # width, height, length
+const FOOT_SIZE := Vector3(0.11, 0.06, 0.26)   # width, height, length
+const HEEL := 0.065                    # m the foot reaches behind the ankle
+const ANKLE_FLEX := Vector2(45.0, 105.0)  # degrees between shin and foot (82 standing)
 
 static var _back := Vector3.ZERO       # "the back of the ring", fixed the first time a camera is seen
 
@@ -238,7 +240,8 @@ var _wrestlers: Array = []             # {prefix, pelvis (body index), start (Ve
 # poses: {p: PackedVector3Array (N_BODY, local), tip, normal}
 var _poses := {}
 var _rest := {}                        # Vector2i(a, b) -> length
-var _links: Array = []                 # [a, b, rest]
+var _links: Array = []                 # [a, b, rest] or [a, b, min, max]
+var _foot_local: Array = []            # each foot's box in its ankle-toe frame
 var _self_pairs: Array = []            # collider pairs that may touch each other, [[a, b, r], [c, d, r]]
 
 # state
@@ -678,8 +681,24 @@ func _build_poses() -> void:
 		_link(s, l[0], l[1])
 	for f in FEET:
 		_link(s, f[0], f[1])
-	_link(s, KNEE_L, TOE_L)
-	_link(s, KNEE_R, TOE_R)
+	# knee to toe holds the ankle's angle, within ANKLE_FLEX (a crouch bends it)
+	for leg in [[KNEE_L, ANKLE_L, TOE_L], [KNEE_R, ANKLE_R, TOE_R]]:
+		var shin := s[leg[0]].distance_to(s[leg[1]])
+		var foot := s[leg[1]].distance_to(s[leg[2]])
+		var reach := func(deg: float) -> float:
+			return sqrt(shin * shin + foot * foot - 2.0 * shin * foot * cos(deg_to_rad(deg)))
+		_links.append([leg[0], leg[2], reach.call(ANKLE_FLEX.x), reach.call(ANKLE_FLEX.y)])
+	# the foot box in its ankle-toe frame: as standing, sole flat on the ground
+	# (under the toe's ball) and the heel HEEL behind the ankle
+	_foot_local.clear()
+	for f in FEET:
+		var a: Vector3 = s[f[0]]
+		var b: Vector3 = s[f[1]]
+		var flat := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
+		var sole := Vector3(a.x, b.y - RADIUS[f[1]], a.z)
+		var want := Transform3D(Basis(Vector3.UP.cross(flat).normalized(), Vector3.UP, flat),
+			sole + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
+		_foot_local.append(_foot_frame(a, b, Vector3.UP).affine_inverse() * want)
 
 	# gunbai tip up, tilted forward 30 degrees to clear the shoulder, face forward
 	_poses["start"] = {"p": s, "tip": Vector3(0, 0.866, 0.5), "normal": Vector3(0, -0.5, 0.866)}
@@ -1215,7 +1234,12 @@ func _step() -> void:
 			_x[HAND_R] += ((_aim["rear"] as Vector3) - _x[HAND_R]) * pin
 			_x[HAND_L] += ((_aim["front"] as Vector3) - _x[HAND_L]) * pin
 		for l in _links:
-			_solve_link(l[0], l[1], l[2])
+			if l.size() == 3:
+				_solve_link(l[0], l[1], l[2])
+			else:
+				var len := _x[l[0]].distance_to(_x[l[1]])
+				if len < l[2] or len > l[3]:
+					_solve_link(l[0], l[1], clampf(len, l[2], l[3]))
 		if _staff_free:
 			_solve_link(ST_TIP, ST_BUTT, STAFF_LEN)
 		if _gunbai_free:
@@ -1778,14 +1802,9 @@ func _draw(alpha: float) -> void:
 		_place_along(_limb_mi[k], p[l[0]], p[l[1]], Vector3.UP)
 	var frame := _torso_frame(p)
 	for k in FEET.size():
-		var a: Vector3 = p[FEET[k][0]]
-		var b: Vector3 = p[FEET[k][1]]
-		var fwd := (b - a).normalized()
 		var up := frame.basis.y if _knocked else Vector3.UP
-		var side := up.cross(fwd).normalized()
-		up = fwd.cross(side).normalized()
 		var mi: MeshInstance3D = _foot_mi[k]
-		mi.global_transform = Transform3D(Basis(side, up, fwd), (a + b) * 0.5 + up * 0.0)
+		mi.global_transform = _foot_frame(p[FEET[k][0]], p[FEET[k][1]], up) * _foot_local[k]
 	_hand_mi[0].global_position = p[HAND_L]
 	_hand_mi[1].global_position = p[HAND_R]
 	var look := _look_prev.lerp(_look, alpha)
@@ -1810,6 +1829,13 @@ func _draw(alpha: float) -> void:
 		(c as Node3D).visible = true
 	_gunbai_mi.visible = not _staff_mode
 	_staff_mi.visible = _staff_mode
+
+
+## The ankle-toe bone's frame: at the ankle, Z toward the toe, Y as near `up` as it goes.
+static func _foot_frame(a: Vector3, b: Vector3, up: Vector3) -> Transform3D:
+	var fwd := (b - a).normalized()
+	var side := up.cross(fwd).normalized()
+	return Transform3D(Basis(side, fwd.cross(side).normalized(), fwd), a)
 
 
 ## A capsule (or anything along its Y) from a to b.

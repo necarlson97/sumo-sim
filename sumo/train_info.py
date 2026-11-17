@@ -195,6 +195,10 @@ def _adaptive(run_dir: str, diff: dict) -> dict:
     s0 = hist[0][0]
     out = dict(diff)
     out["difficulty"] = hist if len(hist) >= 2 else hist + [[hist[0][0] + 1, hist[0][1]]]
+    by_type = {t: [[int(a), float(b)] for a, b in e.get("history", [])]
+               for t, e in st.get("types", {}).items() if e.get("history")}
+    if by_type:      # a difficulty per episode type (TypedAdapter): drawn as lines of their own
+        out["by_type"] = by_type
     for name, (lo, hi) in st.get("dials", {}).items():
         stairs = [p for p in diff.get(name, []) if p[0] < s0] + \
                  [[s, _shown(name, lo + (hi - lo) * d)] for s, d in hist]
@@ -203,10 +207,28 @@ def _adaptive(run_dir: str, diff: dict) -> dict:
     return out
 
 
-def _teacher(run_dir: str) -> dict | None:
+def _type_success_log(path: str) -> list:
+    """[[step, {type: success}], ...] from a training log's "by type (success, ...)"
+    lines (train.py TeacherCallback: each type's success over its recent episodes)."""
+    import re
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"\[\s*(\d+)\] by type \(success[^:]*\):([^|]*)", line)
+                if m:
+                    out.append([int(m.group(1)), {t: float(v) for t, v in re.findall(r"(\w+) ([\d.]+) \(", m.group(2))}])
+    except OSError:
+        pass
+    return out
+
+
+def _teacher(run_dir: str, log_path: str | None = None) -> dict | None:
     """The teacher's episode-type shares over the run (runs/<run>/teacher.json, written
     by train.py --teacher): {"nominal": {type: share}, "labels": {type: plain name},
-    "history": [[step, {type: share}], ...]}, None without one."""
+    "history": [[step, {type: share}, {type: success}], ...]}, None without one. Each
+    type's training success comes from the teacher's history; entries from before it
+    kept one take the latest in the run's training log (`log_path`), if any."""
     from sumo import teacher
     from sumo.stages import type_label
     try:
@@ -215,7 +237,15 @@ def _teacher(run_dir: str) -> dict | None:
         return None
     if not st or not st.get("nominal"):
         return None
-    hist = [[int(s), w] for s, w in st.get("history", [])]
+    logged = _type_success_log(log_path) if log_path else []
+    hist, j, last = [], 0, {}
+    for h in st.get("history", []):
+        step = int(h[0])
+        while j < len(logged) and logged[j][0] <= step:
+            last = logged[j][1]
+            j += 1
+        ok = h[2] if len(h) > 2 and h[2] else last
+        hist.append([step, h[1], ok])
     if len(hist) > HISTORY_POINTS:
         k = len(hist) / HISTORY_POINTS
         hist = [hist[int(i * k)] for i in range(HISTORY_POINTS - 1)] + [hist[-1]]
@@ -304,7 +334,7 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         info["evals"] = evals
         if diff:
             info["difficulty"] = diff
-    tm = _teacher(run_dir)
+    tm = _teacher(run_dir, os.path.join(root, "runs", run + ".log"))
     if tm:
         info["teacher"] = tm
     rungs, at = _ladder(root)
@@ -313,3 +343,76 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         if at:
             info["ladder_at"] = at
     return info
+
+
+_TRAIN_LINE = re.compile(r"^(\S+ \S+)\s+train (\w+):.*--run-name (\S+).*--steps (\d+)")
+_EVAL_LINE = re.compile(r"^(\S+ \S+)\s+(\w+): after ")
+RATE_CHECKPOINTS = 5        # the training rate: the slope over the last few checkpoints
+
+
+def _epoch(t: str) -> float:
+    return time.mktime(time.strptime(t, "%Y-%m-%d %H:%M:%S"))
+
+
+def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
+    """When the chunk the ladder is training now for `run` should end, for the live
+    viewer. Cheap enough to call every episode: no TensorBoard, just runs/ladder.log
+    (the chunk's "train" line: its start and length) and the run's checkpoints
+    (train.py saves step_N.zip every --save-every steps, the first right as a chunk
+    starts, so their steps and file times give where it began and how fast it goes).
+
+      started     the chunk's start (epoch seconds, ladder.log's clock)
+      steps       its length; done: steps trained so far (to the last checkpoint)
+      train_end   when training should reach the end (from the recent rate)
+      gate_end    when the gate eval after it should be logged: train_end plus the
+                  previous chunk's gap between its last checkpoint and its eval line
+                  (absent before a rung's second chunk)
+      rate        steps per second over the last few checkpoints
+
+    None when no chunk of `run` is underway: its last chunk's eval is logged, there
+    are no checkpoints since it began yet, or none for 20 minutes (a stopped ladder)."""
+    root = root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    try:
+        lines = open(os.path.join(root, "runs", "ladder.log"), encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return None
+    chunks = []          # [start, steps, eval time or None] for each of this run's chunks
+    for line in lines:
+        m = _TRAIN_LINE.match(line)
+        if m:
+            if m.group(2) == stage and m.group(3) == run:
+                chunks.append([_epoch(m.group(1)), int(m.group(4)), None])
+            continue
+        m = _EVAL_LINE.match(line)
+        if m and m.group(2) == stage and chunks and chunks[-1][2] is None:
+            chunks[-1][2] = _epoch(m.group(1))
+    if not chunks or chunks[-1][2] is not None:
+        return None
+    start, steps, _ = chunks[-1]
+    cps = []             # (file time, step)
+    try:
+        for e in os.scandir(os.path.join(run_dirs.path(run), "checkpoints")):
+            m = re.fullmatch(r"step_(\d+)\.zip", e.name)
+            if m:
+                cps.append((e.stat().st_mtime, int(m.group(1))))
+    except OSError:
+        return None
+    cps.sort()
+    now = [c for c in cps if c[0] >= start]
+    if not now or time.time() - now[-1][0] > 20 * 60:
+        return None
+    n0 = now[0][1]
+    t_last, n_last = now[-1]
+    out = {"started": start, "steps": steps, "done": min(steps, n_last - n0)}
+    recent = now[-RATE_CHECKPOINTS:]
+    if len(recent) < 2 or recent[-1][0] <= recent[0][0]:
+        return out
+    rate = (recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0])
+    out["rate"] = round(rate, 1)
+    out["train_end"] = t_last + max(0, n0 + steps - n_last) / rate
+    if len(chunks) >= 2 and chunks[-2][2] is not None:
+        p_start, _, p_eval = chunks[-2]
+        before = [c[0] for c in cps if p_start <= c[0] <= p_eval]
+        if before:
+            out["gate_end"] = out["train_end"] + (p_eval - before[-1])
+    return out

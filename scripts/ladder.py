@@ -289,7 +289,7 @@ def judged_model(rung) -> str | None:
 def type_schedule(types: dict[str, float], n: int) -> list[str | None]:
     """The episode type of each of `n` eval episodes: stratified, each type's count
     its nominal share of n (largest remainder, at least one each), in a fixed order
-    so every policy meets the same episodes (seeds 10_000 + i)."""
+    so every policy meets the same episodes (eval_seeds)."""
     if len(types) < 2:
         return [None] * n
     n = max(n, len(types))
@@ -351,6 +351,19 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
     return out
 
 
+# how eval episodes are seeded; kept in best.json and the regression baselines, which are
+# re-measured when it changes. 1: seeds 10_000 + i on every eval body, so the bodies met
+# the same shoves (scaled by mass) and each episode type was a few scenarios five times
+# over: harder_perturbed's "still" was two long leans every body fell to, 0.0 in every
+# eval, though ~0.6-0.7 on other seeds (2026-11-17). 2: each eval body its own seeds.
+EVAL_SEEDS = 2
+
+
+def eval_seeds(n: int, body: int = 0) -> list[int]:
+    """The seeds of n eval episodes on eval body number `body` (the same for every policy)."""
+    return [10_000 + 1_000 * body + i for i in range(n)]
+
+
 def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
              body_difficulty: float | None = None, push_difficulty: float | None = None) -> dict:
     """The gate's numbers for `model` on `stage`: `episodes` (default 20). With a body
@@ -379,18 +392,18 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
     types = env.stage.episode_types()     # stratified by episode type, at the nominal shares
     if body_difficulty is None:
         kinds = type_schedule(types, episodes or 20)
-        res = _episodes(env, pol, stage, [10_000 + ep for ep in range(len(kinds))], kinds=kinds)
+        res = _episodes(env, pol, stage, eval_seeds(len(kinds)), kinds=kinds)
         return {**res, **push}
     per_body = episodes or BODY_DR["episodes"]
     kinds = type_schedule(types, per_body)
     tags = roster.load_tags()
     rest = env.athletes[1:]
     bodies = {}
-    for name, hz, wz in roster.eval_bodies(body_difficulty):
+    for b, (name, hz, wz) in enumerate(roster.eval_bodies(body_difficulty)):
         def setup(seed, hz=hz, wz=wz):
             real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
             env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
-        bodies[name] = _episodes(env, pol, stage, [10_000 + ep for ep in range(len(kinds))], setup, kinds)
+        bodies[name] = _episodes(env, pol, stage, eval_seeds(len(kinds), b), setup, kinds)
     keys = dict.fromkeys(k for b in bodies.values() for k in b if k not in ("types", "success_se"))
     overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
     overall["success_se"] = float(np.sqrt(sum(b["success_se"] ** 2 for b in bodies.values())) / len(bodies))
@@ -494,11 +507,22 @@ def keep_best(rung, res, used) -> None:
     new = (round(pundit_score(rung, res), 4), round(gate_score(rung, res), 4))
     if old and "pundit_score" not in old and "eval" in old:    # a best.json from before the pundit
         old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
+    best = os.path.join(d, "best.zip")
+    if old and old.get("seeds") != EVAL_SEEDS and os.path.exists(best):
+        # scored on other episodes: not comparable, so score best.zip again on these
+        opp = best_of(rung["opponent"]) if rung.get("opponent") else None
+        ev = evaluate(rung["stage"], best, opponent=opp, **judged_at(rung))
+        was = old.get("pundit_score")
+        old.update(pundit_score=round(pundit_score(rung, ev), 4), gate_score=round(gate_score(rung, ev), 4),
+                   success=round(ev["success"], 4), eval=rounded(ev), seeds=EVAL_SEEDS)
+        save_state(path, old)
+        log(f"{rung['stage']}: best.zip re-scored on eval seeds v{EVAL_SEEDS}: pundit score "
+            f"{old['pundit_score']:.3f} +- {ev.get('success_se', 0):.3f} (was {was}) {json.dumps(rounded(ev))}")
     if old and os.path.exists(os.path.join(d, "best.zip")) and \
             (old.get("pundit_score", -1.0), old["gate_score"]) >= new:
         return
     copy_pair(latest, os.path.join(d, "best.zip"))
-    save_state(path, {"pundit_score": new[0], "gate_score": new[1], "success": round(res["success"], 4),
+    save_state(path, {"pundit_score": new[0], "gate_score": new[1], "success": round(res["success"], 4), "seeds": EVAL_SEEDS,
                       "steps": used, "difficulty": res.get("difficulty"), "eval": rounded(res)})
     log(f"{rung['stage']}: best.zip <- latest.zip (pundit score {new[0]:.3f} +- {res.get('success_se', 0):.3f}"
         + (f", was {old['pundit_score']:.3f}" if old else "") + f"; gate score {new[1]:.3f})")
@@ -524,7 +548,7 @@ def _regress_one(job):
 def _baseline_key(stage: str) -> dict:
     """What a cached baseline was measured with (re-measured when any of it changes)."""
     own = best_of(stage)
-    return {"model_mtime": os.path.getmtime(own), **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
+    return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
 
 
 def regression(rung) -> dict:

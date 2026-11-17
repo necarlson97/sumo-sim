@@ -180,6 +180,7 @@ class Stage:
     type_weights: dict | None = None
     force_type: str | None = None
     ep_type: str | None = None
+    pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
 
     def episode_types(self) -> dict[str, float]:
         """{episode type: nominal share} (shares sum to 1; {} = a stage of one kind)."""
@@ -199,7 +200,11 @@ class Stage:
         self.force_type = goal if goal in self.episode_types() else None
 
     def draw_type(self, rng) -> str | None:
-        """This episode's type: forced, or drawn from the teacher's shares or the nominal ones."""
+        """This episode's type: forced, or drawn from the teacher's shares or the nominal
+        ones (or the one SumoEnv.reset already drew, so its dials match)."""
+        if self.pending_type:
+            kind, self.pending_type = self.pending_type, None
+            return kind
         if self.force_type:
             return self.force_type
         w = self.type_weights or self.episode_types()
@@ -1513,11 +1518,20 @@ class HarderPerturbed(CrouchWalk):
     """crouch_walk with harder shoves: stronger (`push_scale` up to 0.8, the ladder's
     push dial runs 0.6 -> 0.8) and in most episodes (`push_share`), at the whole depth
     range from the start (crouch_walk has already widened it). Dropping the hips is
-    there to be used against them; the gate asks for more episodes kept up."""
+    there to be used against them; the gate asks for more episodes kept up.
+
+    The rung is about staying up: an episode is a success if it survives, whatever its
+    mean height error (`success_err` off), and there is no off-height cutoff (`off_grace`
+    off). crouch_walk already taught it to go to the asked-for heights; the height
+    reward still pays for holding them. With both on (2026-11-17), 18 of 23 failures at
+    difficulty 0 were upright episodes a few cm off the height, so no episode type got
+    near the difficulty's 0.75 and it never left 0."""
     name = "harder_perturbed"
     push_scale = 0.8
     push_share = 0.85
     shikiri_share = 0.25
+    success_err = float("inf")
+    off_grace = float("inf")
 
 
 class GotoFacing(Stage):

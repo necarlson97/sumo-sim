@@ -9,6 +9,8 @@ extends Control
 ##   mix      (bottom)    on a stage of several episode types, the teacher's share of
 ##            each in training over the run, stacked (sumo/teacher.py), the nominal
 ##            shares dashed across it; hover the chart for the shares at a step.
+##   ladder   (bottom)    the ladder's rungs in order, the one it is climbing now
+##            highlighted (meta training "ladder", "ladder_at").
 ##   actions  (left)      the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
@@ -27,11 +29,14 @@ const TrainPanel = preload("res://train_panel.gd")   # so the inner classes can 
 const LEFT := 22.0
 const CARD_TOP := 92.0
 const CARD_W := 320.0
+const CHART_H := 40.0       # the least a card chart shrinks to in a short window
+const CHART_MAX_H := 230.0  # ... and the most it grows to in a tall one
 const CHART_MIN_W := 240.0  # the charts stretch to the strip's width; this is their floor
 const LEGEND_W := 134.0     # one legend cell; the grid fits as many columns as the width allows
 const LEGEND_SEP := 8
 const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: half its old two-column width
-const LADDER_W := 168.0     # the ladder climb card
+const LADDER_COL_W := 120.0  # one column of the ladder climb card (two columns)
+const LADDER_W := 2 * LADDER_COL_W + LEGEND_SEP + 28
 const HIGHLIGHT := Color("e0a92a")   # the ladder's current rung
 
 const TERM_COLORS := {
@@ -121,6 +126,7 @@ const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 
 var train: Dictionary = {}
 var training: Dictionary = {}
+var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
 var dt := 0.02
 var frame := 0
 var card: PanelContainer
@@ -129,6 +135,10 @@ var reward_box: PanelContainer
 var strip: HBoxContainer    # bottom, full width above the seek bar: actions | reward charts
 var legend: GridContainer
 var chart_cursors: Array = []
+var charts: Array = []      # the card's Trends charts, sharing its spare height (_fit_card)
+var split := {}             # how the card folds its two charts into one (_set_compact)
+var compact := false
+var rest_wide := -1.0       # the card's height less its charts, last seen with two
 var legend_labels := {}     # term (or "total", "V(s)", "return", "error") -> its Label in the legend
 
 
@@ -137,6 +147,7 @@ func setup(data: Dictionary) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	train = data.get("train", {})
 	training = data.get("meta", {}).get("training", {})
+	chunk = data.get("meta", {}).get("chunk", {})
 	dt = data.get("dt", 0.02)
 	var col := VBoxContainer.new()
 	col.position = Vector2(LEFT, CARD_TOP)
@@ -177,6 +188,7 @@ func place_above(y: float) -> void:
 	if strip:
 		strip.offset_bottom = y - get_viewport_rect().size.y
 		strip.offset_top = strip.offset_bottom
+	_fit_card(y)
 
 
 func update(t: float) -> void:
@@ -209,6 +221,8 @@ func _card() -> PanelContainer:
 	if saved is float:
 		sub += "  ·  saved %s" % Time.get_datetime_string_from_unix_time(int(saved) + _tz_offset(), true).substr(11, 5)
 	col.add_child(Style.label(sub, 11, Style.INK_SOFT, 700))
+	if not chunk.is_empty():
+		col.add_child(_chunk_label())
 
 	var evals: Array = training.get("evals", [])
 	var gate = training.get("gate")
@@ -249,70 +263,221 @@ func _card() -> PanelContainer:
 	var history: Dictionary = training.get("history", {})
 	var scalars: Dictionary = training.get("scalars", {})
 	var shown := TRENDS.filter(func(t): return history.has(t[0]) or scalars.has(t[0]))
-	if not shown.is_empty():
-		col.add_child(_rule())
-		var head := Style.label("PROGRESS OVER THE RUN", 10, Style.INK_SOFT, 800)
-		head.mouse_filter = Control.MOUSE_FILTER_PASS
-		head.tooltip_text = "Training's own numbers (TensorBoard) over every step of this run, left to right.\n" + \
-			"Solid lines share one scale, 0 at the bottom to 100% at the top; dashed lines each have\n" + \
-			"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
-			"policy was saved; the legend gives the values there. Hover a name for the real quantity.\n" + \
-			"Shaded steps behind the lines: the rung's difficulty and the dials it drives, adapted as training goes.\n" + \
-			"Ticks along the bottom: gate evaluations (green = passed)."
-		col.add_child(head)
-		var chart := Trends.new()
-		chart.mark_step = float(steps) if (steps is float or steps is int) else -1.0
-		var key := GridContainer.new()
-		key.columns = 2
-		key.add_theme_constant_override("h_separation", LEGEND_SEP)
-		key.add_theme_constant_override("v_separation", 0)
-		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for t in shown:
-			var rng: Array = t[3]
-			var own: bool = t[4]
-			if t[1] == "lifespan":
-				var ml = training.get("max_ep_len")
-				if ml is float or ml is int:
-					rng = [0.0, float(ml)]
-				else:
-					own = true
-			chart.series.append([history.get(t[0], []), t[2], rng, own])
-			var now = scalars.get(t[0])
-			var txt: String = t[1]
-			var real := ""
-			if now is float or now is int:
-				real = _fmt(float(now))
-				txt += "  " + (real if own else "%d%%" % roundi(100.0 * _norm(float(now), rng)))
-			var tip: String = t[5]
-			if real != "":
-				tip += "\n\nAt this policy: %s = %s" % [t[0], real]
-				if t[1] == "lifespan" and not own:
-					tip += " of %d possible" % int(rng[1])
-			key.add_child(_key_item(txt, t[2], SWATCH_DASH if own else SWATCH_LINE, tip))
-		var diff: Dictionary = training.get("difficulty", {})
-		for d in DIALS:
-			var stairs: Array = diff.get(d, [])
-			if stairs.size() < 2:
-				continue
-			var spec: Array = DIALS[d]
-			chart.dials.append([stairs, spec[1]])
-			var now := float(stairs[0][1])
-			for st in stairs:
-				if chart.mark_step < 0.0 or float(st[0]) <= chart.mark_step:
-					now = float(st[1])
-			var steps_txt := ""
-			for st in stairs:
-				steps_txt += "\n  %.1fM steps: %d%%" % [float(st[0]) / 1e6, roundi(100.0 * float(st[1]))]
-			key.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * now)], spec[1], SWATCH_BOX,
-				spec[2] + "\n\nOver this run:" + steps_txt))
-		for ev in training.get("evals", []):
-			if ev.has("step"):
-				chart.evals.append([float(ev["step"]), _gate_ok(ev, training.get("gate"), _gate_conds(training))])
-		chart.custom_minimum_size = Vector2(0, 100)
-		chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(chart)
-		col.add_child(key)
+	if shown.is_empty():
+		return p
+	var mark := float(steps) if (steps is float or steps is int) else -1.0
+	# both charts on one step axis: the whole run's
+	var s0 := INF
+	var s1 := -INF
+	for t in shown:
+		var pts: Array = history.get(t[0], [])
+		if pts.size() >= 2:
+			s0 = minf(s0, float(pts[0][0]))
+			s1 = maxf(s1, float(pts[-1][0]))
+	var eval_ticks := []
+	for ev in training.get("evals", []):
+		if ev.has("step"):
+			eval_ticks.append([float(ev["step"]), _gate_ok(ev, training.get("gate"), _gate_conds(training))])
+
+	# 1. how training itself is going: everything but the score
+	col.add_child(_rule())
+	var head := Style.label("PROGRESS OVER THE RUN", 10, Style.INK_SOFT, 800)
+	head.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.tooltip_text = "Training's own numbers (TensorBoard) over every step of this run, left to right.\n" + \
+		"Solid lines share one scale, 0 at the bottom to 100% at the top; dashed lines each have\n" + \
+		"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
+		"policy was saved; the legend gives the values there. Hover a name for the real quantity.\n" + \
+		"Ticks along the bottom: gate evaluations (green = passed)."
+	col.add_child(head)
+	var chart := _trends(s0, s1, mark, eval_ticks)
+	var key := _trend_key()
+	for t in shown:
+		if t[1] != "score":
+			_add_trend(chart, key, t, history, scalars)
+	col.add_child(chart)
+	col.add_child(key)
+
+	# 2. the score against the difficulties that make it harder to earn
+	var diff: Dictionary = training.get("difficulty", {})
+	var score := shown.filter(func(t): return t[1] == "score")
+	var has_dials := DIALS.keys().any(func(d): return (diff.get(d, []) as Array).size() >= 2) \
+		or not (diff.get("by_type", {}) as Dictionary).is_empty()
+	if score.is_empty() and not has_dials:
+		return p
+	var head2 := Style.label("SCORE AND DIFFICULTY", 10, Style.INK_SOFT, 800)
+	head2.mouse_filter = Control.MOUSE_FILTER_PASS
+	head2.tooltip_text = "The training score (dashed, on its own scale) over the run, with what makes it harder\n" + \
+		"to earn: shaded steps are the rung's difficulty and the dials it drives (0 - 100%), and\n" + \
+		"on a stage of several episode types each type's own difficulty is a line in its colour\n" + \
+		"(the rung's difficulty is then their mean at the nominal shares). A score that holds\n" + \
+		"while the difficulties climb is a policy getting better."
+	col.add_child(head2)
+	var chart2 := _trends(s0, s1, mark, eval_ticks)
+	var key2 := _trend_key()
+	for t in score:
+		_add_trend(chart2, key2, t, history, scalars)
+	for d in DIALS:
+		var stairs: Array = diff.get(d, [])
+		if stairs.size() < 2:
+			continue
+		var spec: Array = DIALS[d]
+		chart2.dials.append([stairs, spec[1]])
+		key2.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * _stairs_at(stairs, mark))], spec[1],
+			SWATCH_BOX, spec[2] + "\n\nOver this run:" + _stairs_text(stairs)))
+	# a difficulty per episode type (sumo/difficulty.py TypedAdapter)
+	var by_type: Dictionary = diff.get("by_type", {})
+	var spare_t := 0
+	for t in by_type:
+		var stairs: Array = by_type[t]
+		if stairs.is_empty():
+			continue
+		var c: Color = TYPE_COLORS.get(t, SPARE_COLORS[spare_t % SPARE_COLORS.size()])
+		if not TYPE_COLORS.has(t):
+			spare_t += 1
+		chart2.type_dials.append([stairs, c])
+		key2.add_child(_key_item("%s  %d%%" % [_type_name(str(t)), roundi(100.0 * _stairs_at(stairs, mark))], c,
+			SWATCH_LINE, ("%s difficulty: this episode type's own difficulty. Each type's episodes move\n" % str(t)) +
+			"its own (same rule as the rung's) and run at its dials, so a type the policy has\n" +
+			"mastered gets harder while one it struggles with stays easier. The rung's\n" +
+			"difficulty is their mean at the nominal shares.\n\nOver this run:" + _stairs_text(stairs)))
+	col.add_child(chart2)
+	col.add_child(key2)
+	# a short window has no room for two charts: then the first takes the score and the
+	# difficulties too (lines and shading, legend items for the score and dials only;
+	# the per-type values are in the difficulty item's hover), and the second hides
+	var extra_items := []
+	var spare_chart := Trends.new()     # (a throwaway: _add_trend wants a chart)
+	for t in score:
+		_add_trend(spare_chart, key, t, history, scalars)
+		extra_items.append(key.get_child(-1))
+	spare_chart.free()
+	var type_tip := ""
+	for t in by_type:
+		if not (by_type[t] as Array).is_empty():
+			type_tip += "\n  %s: %d%%" % [str(t), roundi(100.0 * _stairs_at(by_type[t], mark))]
+	for d in DIALS:
+		var stairs: Array = diff.get(d, [])
+		if stairs.size() < 2:
+			continue
+		var spec: Array = DIALS[d]
+		var tip: String = spec[2] + "\n\nOver this run:" + _stairs_text(stairs)
+		if d == "difficulty" and type_tip != "":
+			tip += "\n\nEach episode type's own (the thin lines):" + type_tip
+		key.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * _stairs_at(stairs, mark))], spec[1],
+			SWATCH_BOX, tip))
+		extra_items.append(key.get_child(-1))
+	split = {"chart": chart, "base": chart.series.duplicate(), "into": chart2,
+		"wide": [head2, chart2, key2], "compact": extra_items}
+	_set_compact(false)
 	return p
+
+
+## Two charts (score and difficulties on their own) or, compact, one with them all.
+func _set_compact(on: bool) -> void:
+	compact = on
+	var c1: Trends = split["chart"]
+	var c2: Trends = split["into"]
+	c1.series = (split["base"] + c2.series) if on else split["base"].duplicate()
+	c1.dials = c2.dials if on else []
+	c1.type_dials = c2.type_dials if on else []
+	c1.queue_redraw()
+	for n in split["wide"]:
+		n.visible = not on
+	for n in split["compact"]:
+		n.visible = on
+
+
+## An episode type's short name in the difficulty legend.
+static func _type_name(t: String) -> String:
+	return {"forward": "walk fwd", "backward": "walk back", "still": "stand still"}.get(t, t)
+
+
+func _trends(s0: float, s1: float, mark: float, ticks: Array) -> Trends:
+	var chart := Trends.new()
+	chart.s_lo = s0
+	chart.s_hi = s1
+	chart.mark_step = mark
+	chart.evals = ticks
+	chart.custom_minimum_size = Vector2(0, CHART_H)
+	chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charts.append(chart)
+	return chart
+
+
+func _trend_key() -> GridContainer:
+	var key := GridContainer.new()
+	key.columns = 2
+	key.add_theme_constant_override("h_separation", LEGEND_SEP)
+	key.add_theme_constant_override("v_separation", 0)
+	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return key
+
+
+## One TRENDS line on `chart`, its legend item in `key`.
+func _add_trend(chart: Trends, key: GridContainer, t: Array, history: Dictionary, scalars: Dictionary) -> void:
+	var rng: Array = t[3]
+	var own: bool = t[4]
+	if t[1] == "lifespan":
+		var ml = training.get("max_ep_len")
+		if ml is float or ml is int:
+			rng = [0.0, float(ml)]
+		else:
+			own = true
+	chart.series.append([history.get(t[0], []), t[2], rng, own])
+	var now = scalars.get(t[0])
+	var txt: String = t[1]
+	var real := ""
+	if now is float or now is int:
+		real = _fmt(float(now))
+		txt += "  " + (real if own else "%d%%" % roundi(100.0 * _norm(float(now), rng)))
+	var tip: String = t[5]
+	if real != "":
+		tip += "\n\nAt this policy: %s = %s" % [t[0], real]
+		if t[1] == "lifespan" and not own:
+			tip += " of %d possible" % int(rng[1])
+	key.add_child(_key_item(txt, t[2], SWATCH_DASH if own else SWATCH_LINE, tip))
+
+
+## A staircase's value at `step` (its last before it; < 0: its latest).
+static func _stairs_at(stairs: Array, step: float) -> float:
+	var now := float(stairs[0][1])
+	for st in stairs:
+		if step < 0.0 or float(st[0]) <= step:
+			now = float(st[1])
+	return now
+
+
+static func _stairs_text(stairs: Array) -> String:
+	var out := ""
+	for st in stairs:
+		out += "\n  %.1fM steps: %d%%" % [float(st[0]) / 1e6, roundi(100.0 * float(st[1]))]
+	return out
+
+
+## Share the room between the card's top and the bottom strip's (whose lower edge is
+## at y) among the card's charts, CHART_H to CHART_MAX_H each: a taller window, taller charts.
+## Too little room for two at CHART_H: one chart (_set_compact); back to two once they fit.
+func _fit_card(y: float) -> void:
+	if card == null or charts.is_empty():
+		return
+	var room := y - (strip.get_combined_minimum_size().y if strip else 0.0) - 12.0 - CARD_TOP
+	var shown := charts.filter(func(c): return c.visible)
+	var rest := card.get_combined_minimum_size().y
+	for c in shown:
+		rest -= c.custom_minimum_size.y
+	if not split.is_empty():
+		if not compact:
+			rest_wide = rest
+			if (room - rest) / 2.0 < CHART_H:
+				_set_compact(true)
+				return            # (measured again next frame, laid out compact)
+		elif rest_wide > 0.0 and (room - rest_wide) / 2.0 >= CHART_H + 6.0:
+			_set_compact(false)
+			return
+	var each := clampf((room - rest) / maxf(shown.size(), 1), CHART_H, CHART_MAX_H)
+	for c in shown:
+		if absf(c.custom_minimum_size.y - each) > 0.5:
+			c.custom_minimum_size.y = each
 
 
 # ---------------------------------------------------------------- the episode mix
@@ -332,12 +497,21 @@ func _mix_card() -> PanelContainer:
 			colors[t] = SPARE_COLORS[spare % SPARE_COLORS.size()]
 			spare += 1
 	# the shares were nominal until the teacher's first update
+	# from where the run's progress charts start (a run's steps count on from the
+	# rungs before it, so not from 0)
+	var s0 := INF
+	for tag in training.get("history", {}):
+		var series: Array = training["history"][tag]
+		if not series.is_empty():
+			s0 = minf(s0, float(series[0][0]))
 	var pts: Array = []
 	var hist: Array = tm.get("history", [])
-	if hist.is_empty() or float(hist[0][0]) > 0.0:
-		pts.append([0.0, nominal])
+	if s0 == INF:
+		s0 = float(hist[0][0]) if not hist.is_empty() else 0.0
+	if hist.is_empty() or float(hist[0][0]) > s0:
+		pts.append([s0, nominal, {}])
 	for h in hist:
-		pts.append([float(h[0]), h[1]])
+		pts.append([float(h[0]), h[1], h[2] if h.size() > 2 else {}])
 	var steps = training.get("steps")
 	var mark := float(steps) if (steps is float or steps is int) else -1.0
 
@@ -356,8 +530,14 @@ func _mix_card() -> PanelContainer:
 " + 		"Only training's sampling moves: the difficulty, the gate and the pundit score always judge
 " + 		"every type at its nominal share. The coral line marks where this policy was saved."
 	col.add_child(head)
-	var sub := Style.label("teacher's share", 11, Style.INK_SOFT, 700)
+	var sub := Style.label("share · dark = passed", 11, Style.INK_SOFT, 700)
 	sub.clip_text = true
+	sub.mouse_filter = Control.MOUSE_FILTER_PASS
+	sub.tooltip_text = "Each band is an episode type's share of training (the teacher's). Its darker part,
+" + 		"at the bottom of the band, is the share of that type's training episodes that passed
+" + 		"(succeeded as the gate counts it, at training's difficulty), the paler part those that
+" + 		"failed: each type's success over its last ~50 episodes (the teacher's own average; before
+" + 		"the teacher kept it, the training log's). Hover the chart for the numbers."
 	col.add_child(sub)
 	var chart := MixChart.new()
 	chart.pts = pts
@@ -366,15 +546,19 @@ func _mix_card() -> PanelContainer:
 	chart.labels = labels
 	chart.nominal = nominal
 	chart.mark_step = mark
+	chart.s0 = s0
 	chart.s1 = maxf(float(pts[-1][0]), mark)
 	chart.custom_minimum_size = Vector2(0, 64)
 	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.mouse_filter = Control.MOUSE_FILTER_PASS
 	col.add_child(chart)
 	var now: Dictionary = pts[0][1]
+	var ok_now: Dictionary = {}
 	for q in pts:
 		if mark < 0.0 or float(q[0]) <= mark:
 			now = q[1]
+			if not (q[2] as Dictionary).is_empty():
+				ok_now = q[2]
 	var key := VBoxContainer.new()
 	key.add_theme_constant_override("separation", 0)
 	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -384,6 +568,9 @@ func _mix_card() -> PanelContainer:
 		var nom := float(nominal[t])
 		var tip := "%s (episode type \"%s\"): %d%% of training episodes where this policy was saved,
 " % 			[name, t, roundi(100.0 * share)] + 			"nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom)
+		if ok_now.has(t):
+			tip += "
+%d%% of its training episodes pass, %d%% fail (its last ~50)." % 				[roundi(100.0 * float(ok_now[t])), 100 - roundi(100.0 * float(ok_now[t]))]
 		var item := _key_item("%s  %d%%" % [name, roundi(100.0 * share)], colors[t], SWATCH_BOX, tip)
 		item.custom_minimum_size.x = 0.0   # one column, the card's narrow width
 		key.add_child(item)
@@ -414,7 +601,20 @@ func _ladder_card() -> PanelContainer:
 	gap.custom_minimum_size = Vector2(0, 3)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
+	# two columns, read down the first then the second, so the strip stays low
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", LEGEND_SEP)
+	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(cols)
+	var per := ceili(rungs.size() / 2.0)
 	for i in rungs.size():
+		if i % per == 0:
+			var c := VBoxContainer.new()
+			c.add_theme_constant_override("separation", 0)
+			c.custom_minimum_size = Vector2(LADDER_COL_W, 0)
+			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cols.add_child(c)
+		var into: VBoxContainer = cols.get_child(-1)
 		var cur := i == here
 		var done := here >= 0 and i < here
 		var txt := "%d  %s" % [i + 1, str(rungs[i])]
@@ -428,13 +628,13 @@ func _ladder_card() -> PanelContainer:
 			box.add_theme_stylebox_override("panel", Style.box(Color(TrainPanel.HIGHLIGHT, 0.22), 5, Vector2(4, 0)))
 			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			box.add_child(l)
-			col.add_child(box)
+			into.add_child(box)
 		else:
 			var m := MarginContainer.new()
 			m.add_theme_constant_override("margin_left", 4)
 			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			m.add_child(l)
-			col.add_child(m)
+			into.add_child(m)
 	return p
 
 
@@ -504,6 +704,42 @@ func _steps_text(steps) -> String:
 	if steps is float or steps is int:
 		return "%.1fM steps" % (float(steps) / 1e6)
 	return "? steps"
+
+
+## Live: how far the ladder's chunk underway has got and when its gate eval should
+## be logged ("chunk 30% · gate ~01:09, in 19 min").
+func _chunk_label() -> Label:
+	var steps := float(chunk.get("steps", 0.0))
+	var done := float(chunk.get("done", 0.0))
+	var text := "chunk %d%%" % int(100.0 * done / steps) if steps > 0.0 else "chunk"
+	var now := Time.get_unix_time_from_system()
+	var end = chunk.get("gate_end", chunk.get("train_end"))
+	if end is float:
+		var mins := int(round((float(end) - now) / 60.0))
+		text += "  ·  %s ~%s" % ["gate" if chunk.has("gate_end") else "trained", _clock(float(end))]
+		text += ", in %d min" % mins if mins > 0 else ", any moment"
+	else:
+		text += "  ·  timing it"
+	var l := Style.label(text, 11, Style.INK_SOFT, 700)
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	var tip := "The ladder trains a rung in chunks, then runs the gate eval on the result.
+" + 		"This chunk: %.1fM of %.1fM steps (to its last checkpoint), started %s." % [
+			done / 1e6, steps / 1e6, _clock(float(chunk.get("started", 0.0)))]
+	if chunk.has("rate"):
+		tip += "
+Training at %d steps/s (last few checkpoints): done ~%s." % [
+			int(chunk["rate"]), _clock(float(chunk["train_end"]))]
+	if chunk.has("gate_end"):
+		tip += "
+Gate eval result ~%s (the eval took as long last chunk)." % _clock(float(chunk["gate_end"]))
+	tip += "
+An estimate: the rate changes with whatever else the machine is running."
+	l.tooltip_text = tip
+	return l
+
+
+func _clock(epoch: float) -> String:
+	return Time.get_datetime_string_from_unix_time(int(epoch) + _tz_offset(), true).substr(11, 5)
 
 
 func _tz_offset() -> int:
@@ -946,15 +1182,19 @@ class Trends extends Stack:
 	var series: Array = []
 	var mark_step := -1.0
 	var dials: Array = []    # [[[[step, 0..1], ...] (a staircase), colour], ...], shaded behind the lines
+	var type_dials: Array = []   # the same per episode type: edges only, no shading
+	var s_lo := INF          # the step axis (shared with the card's other chart); unset: this chart's series'
+	var s_hi := -INF
 	var evals: Array = []    # [[step, passed?], ...], ticks along the bottom
 
 	func _draw() -> void:
-		var s0 := INF
-		var s1 := -INF
-		for sr in series:
-			if sr[0].size() >= 2:
-				s0 = minf(s0, float(sr[0][0][0]))
-				s1 = maxf(s1, float(sr[0][-1][0]))
+		var s0 := s_lo
+		var s1 := s_hi
+		if s0 >= s1:
+			for sr in series:
+				if sr[0].size() >= 2:
+					s0 = minf(s0, float(sr[0][0][0]))
+					s1 = maxf(s1, float(sr[0][-1][0]))
 		if s0 >= s1:
 			return
 		var pad := 3.0
@@ -963,6 +1203,8 @@ class Trends extends Stack:
 			draw_line(Vector2(0, y), Vector2(size.x, y), Style.GRAY_1 if y == size.y * 0.5 else Style.GRAY_2, 1.0)
 		for d in dials:
 			_stairs(d[0], d[1], s0, s1, pad)
+		for d in type_dials:
+			_stairs(d[0], d[1], s0, s1, pad, false)
 		var starts := []
 		var ends := []
 		var paths := []
@@ -1016,13 +1258,13 @@ class Trends extends Stack:
 
 	## A difficulty dial: a staircase from its first known step to the chart's right
 	## edge, filled pale down to zero, with its edge drawn in.
-	func _stairs(stairs: Array, c: Color, s0: float, s1: float, pad: float) -> void:
+	func _stairs(stairs: Array, c: Color, s0: float, s1: float, pad: float, fill := true) -> void:
 		var edge := PackedVector2Array()
 		for i in stairs.size():
 			var a := clampf((float(stairs[i][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
 			var b := size.x if i == stairs.size() - 1 else clampf((float(stairs[i + 1][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
 			var y := size.y - pad - clampf(float(stairs[i][1]), 0.0, 1.0) * (size.y - 2.0 * pad)
-			if b - a >= 0.5:
+			if fill and b - a >= 0.5:
 				draw_rect(Rect2(a, y, b - a, size.y - pad - y), Color(c, 0.13))
 			edge.append(Vector2(a, y))
 			edge.append(Vector2(b, y))
@@ -1056,10 +1298,11 @@ class MixChart extends Control:
 	var labels: Dictionary = {}
 	var nominal: Dictionary = {}
 	var mark_step := -1.0
+	var s0 := 0.0
 	var s1 := 1.0
 
 	func _x(step: float) -> float:
-		return clampf(step / maxf(s1, 1.0), 0.0, 1.0) * size.x
+		return clampf((step - s0) / maxf(s1 - s0, 1.0), 0.0, 1.0) * size.x
 
 	func _draw() -> void:
 		for i in pts.size():
@@ -1068,9 +1311,16 @@ class MixChart extends Control:
 			if b - a < 0.25:
 				continue
 			var y := size.y
+			var ok: Dictionary = pts[i][2]
 			for t in types:
 				var h := float(pts[i][1].get(t, 0.0)) * size.y
-				draw_rect(Rect2(a, y - h, b - a + 0.5, h), (colors[t] as Color).lerp(Style.PAPER, 0.2))
+				var c: Color = colors[t]
+				if ok.has(t):       # two tones: passed (dark, below), failed (pale, above)
+					var hp := clampf(float(ok[t]), 0.0, 1.0) * h
+					draw_rect(Rect2(a, y - hp, b - a + 0.5, hp), c.darkened(0.12))
+					draw_rect(Rect2(a, y - h, b - a + 0.5, h - hp), c.lerp(Style.PAPER, 0.55))
+				else:
+					draw_rect(Rect2(a, y - h, b - a + 0.5, h), c.lerp(Style.PAPER, 0.2))
 				y -= h
 		var y0 := size.y
 		for j in types.size() - 1:
@@ -1088,15 +1338,19 @@ class MixChart extends Control:
 	func _get_tooltip(at: Vector2) -> String:
 		if pts.is_empty():
 			return ""
-		var step := at.x / maxf(size.x, 1.0) * s1
+		var step := s0 + at.x / maxf(size.x, 1.0) * (s1 - s0)
 		var q: Array = pts[0]
 		for p in pts:
 			if float(p[0]) <= step:
 				q = p
 		var lines: Array[String] = ["%.2fM steps (teacher's shares from %.2fM):" % [step / 1e6, float(q[0]) / 1e6]]
+		var ok: Dictionary = q[2]
 		for t in types:
-			lines.append("  %s  %d%%  (nominal %d%%)" % [str(labels.get(t, t)), roundi(100.0 * float(q[1].get(t, 0.0))),
-				roundi(100.0 * float(nominal[t]))])
+			var line := "  %s  %d%%  (nominal %d%%)" % [str(labels.get(t, t)), roundi(100.0 * float(q[1].get(t, 0.0))),
+				roundi(100.0 * float(nominal[t]))]
+			if ok.has(t):
+				line += "  ·  %d%% pass" % roundi(100.0 * float(ok[t]))
+			lines.append(line)
 		return "
 ".join(lines)
 
