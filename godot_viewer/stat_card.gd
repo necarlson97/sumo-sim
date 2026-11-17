@@ -109,12 +109,13 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 	# the training log's actions are the learner's: wrestler A, the first prefix
 	var learner: bool = data["bodies"].size() > 0 and str(data["bodies"][0]).begins_with(prefix)
 	var acts: Array = data.get("train", {}).get("action", []) if learner else []
+	var bases: Array = data.get("train", {}).get("height_base", []) if learner else []
 	var grips: Array = []
 	for ev in data.get("events", []):
 		if ev.get("prefix", "") == prefix:
 			grips = ev.get("grips", [])
 	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)), acts,
-		Decor.disc(hue), grips, data.get("grip_fields", []).size())
+		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases)
 
 
 ## Body-only: scale the figure (and its walk pad) to fill at most `h` of
@@ -123,6 +124,9 @@ func fit_height(h: float) -> void:
 	var fig := BodyStamina.SIZE
 	if stamina.pad:
 		fig.y = stamina.pad.position.y + stamina.pad.size.y
+	# the crouch figure sticks out left of the body figure
+	var left := maxf(-stamina.crouch.position.x, 0.0) if stamina.crouch else 0.0
+	fig.x += left
 	# the figure's box has a sliver of nothing above the head's outline
 	var head: Array = BodyStamina.PARTS["head"]
 	var above: float = head[2].y - head[4] - BodyStamina.OUTLINE
@@ -131,7 +135,7 @@ func fit_height(h: float) -> void:
 	var w := fig.x * s + 2 * BODY_PAD
 	h = fig.y * s + 2 * BODY_PAD
 	stamina.scale = Vector2(s, s)
-	stamina.position = Vector2(BODY_PAD, BODY_PAD - above * s)
+	stamina.position = Vector2(BODY_PAD + left * s, BODY_PAD - above * s)
 	back.size = Vector2(w, h)
 	size = Vector2(w, h)
 

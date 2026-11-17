@@ -156,14 +156,23 @@ BY_STAGE = {r["stage"]: r for r in LADDER}
 
 # DIFFICULTY: one number per rung, 0..1, that training adapts by itself
 # (sumo/difficulty.py, train.py --dials): it rises while the rung's own training
-# episodes succeed at the gate's rate, holds above half of it, falls below that
-# (never more than BACKSLIDE under its high-water mark). It drives the rung's
+# episodes succeed at DIFFICULTY_UP or more, holds above DIFFICULTY_DOWN, falls below
+# that (never more than BACKSLIDE under its high-water mark). It drives the rung's
 # dials, each moved linearly through its range: `body` (body randomization, below:
 # BODY_DR start .. 1, on every body-randomized rung) and those in the rung's
 # `difficulty` key (`push`: Pushes.push_scale, the strongest shove; others: Stage.DIALS). The gate is
 # always judged with every dial at its top, so it passes only there. Kept in
 # runs/<run>/difficulty.json. (docs/glossary.md)
 BACKSLIDE = 0.2
+# The rise and fall thresholds, apart from the gate. Until 2026-11-17 they were the
+# gate and half of it (0.75 / 0.375 on harder_perturbed), and no episode type of
+# harder_perturbed got there in 80M steps, though the deterministic gate eval at full
+# difficulty scored about what training (sampled actions) did at 0: mastery at
+# each difficulty is a higher bar than the gate, and learning signal (success x
+# failure) is greatest near 0.5, where terrain curricula (Rudin et al. 2021) and
+# goal curricula move on. The gate still asks for its rate at difficulty 1.
+DIFFICULTY_UP = 0.5
+DIFFICULTY_DOWN = 0.25
 #
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
@@ -633,9 +642,10 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
     d = dials(rung)
     if d:
-        gate = rung.get("gate") or 0.5
+        up = min(DIFFICULTY_UP, rung.get("gate") or DIFFICULTY_UP)
         cmd += ["--dials", difficulty.format_dials(d), "--difficulty", str(rung_difficulty(rung)),
-                "--difficulty-up", str(gate), "--difficulty-down", str(gate / 2), "--backslide", str(BACKSLIDE),
+                "--difficulty-up", str(up), "--difficulty-down", str(min(DIFFICULTY_DOWN, up / 2)),
+                "--backslide", str(BACKSLIDE),
                 "--no-best"]       # best.zip: the judged policy, written when the rung passes
     else:
         body = body_difficulty(rung)

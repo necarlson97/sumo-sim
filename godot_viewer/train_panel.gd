@@ -88,8 +88,8 @@ const TRENDS := [
 # drawn as shaded staircases behind the progress lines: dial -> [name, colour, hover].
 const DIALS := {
 	"difficulty": ["difficulty", Color("c9b458"), "difficulty: the rung's one 0-100% dial that drives the others. Training\n" +
-		"raises it while its episodes succeed at the gate's rate, holds it above half that, and\n" +
-		"lowers it below (never more than 20 points under its best). The gate is always judged at 100%."],
+		"raises it while 50% or more of its episodes succeed, holds it above 25%, and lowers it\n" +
+		"below (never more than 20 points under its best). The gate is always judged at 100%."],
 	"push": ["shove strength", Color("f08a4b"), "push dial: the strongest training shove, as a share of the stage's full\n" +
 		"strength (each shove is drawn anywhere below it). Follows the difficulty."],
 	"body": ["body variety", Color("3aa6b4"), "body dial: how much of the league's range of bodies the learner is dealt\n" +

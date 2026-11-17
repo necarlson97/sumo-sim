@@ -61,10 +61,13 @@ see the comment above `LADDER` in `scripts/ladder.py`.
 **Difficulty**: one number per rung, 0 to 1, that training adapts by itself
 (`sumo/difficulty.py`, `train.py --dials`, `runs/<run>/difficulty.json`). Every
 `window` (60) of the rung's own training episodes that began at the current
-difficulty, their success share decides: at least the gate, +0.02; below half
-the gate, -0.02, but never more than the **backslide** limit (0.2) under its
-**high-water mark**; in between, hold. The gate is always judged with the
-difficulty at 1, so the rung passes only there. (This follows OpenAI's Automatic
+difficulty, their success share decides: at least 0.5 (`DIFFICULTY_UP` in
+`ladder.py`, or the gate if lower), +0.02; below 0.25 (`DIFFICULTY_DOWN`), -0.02, but never more than the **backslide** limit (0.2) under its
+**high-water mark**; in between, hold. These are training episodes (sampled
+actions, at the difficulty they ran at), not the gate eval or the pundit score.
+The gate is always judged with the difficulty at 1, so the rung passes only there.
+(Until 2026-11-17 the thresholds were the gate and half of it: 0.75 on
+harder_perturbed, a mastery bar no episode type reached in 80M steps.) (This follows OpenAI's Automatic
 Domain Randomization and the terrain curricula of legged-robot training.)
 
 **Episode type**: one of the kinds of episode a stage mixes, each at a

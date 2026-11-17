@@ -353,7 +353,7 @@ class SumoEnv(gym.Env):
         self.frames = []
         # for the replay's training panel: per frame, the reward of the step that
         # led to it, split into the stage's named terms, and the raw policy action
-        self.step_log = {"reward": [], "terms": [], "action": []}
+        self.step_log = {"reward": [], "terms": [], "action": [], "height_base": []}
         self._last_reward, self._last_terms = 0.0, {}
         # outside pushes (a stage's xfrc_applied, e.g. stand_perturbed's shoves):
         # {t0, t1, body, force (world N), at (the body's COM, in its own frame)},
@@ -954,6 +954,7 @@ class SumoEnv(gym.Env):
             sl["action"].append(self._controlled.copy())
         else:
             sl["action"].append(self.raw_action.copy() if self.frames[1:] else np.zeros(N_ACTIONS))
+        sl["height_base"].append(float(self.me.height_base))   # what the hip-height action is relative to
         self._record_pushes()
         self.assist_log.append(round(float(self.stage.assist_level()), 3))
         self.control_log.append(0 if self._controlled is None else 1)

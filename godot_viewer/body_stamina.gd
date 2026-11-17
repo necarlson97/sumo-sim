@@ -16,14 +16,13 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn. A tick moves along the left
-## thigh with the hip height asked for (A_HEIGHT): at the knee end at -1 (deepest
-## crouch), the hip end at +1, in a shade between the capsule under it and the
-## thigh's outline; a line in the low-effort outline shade marks 0 (neutral standing),
-## halfway.
+## wrestler, and the curved arrows the turn. A small side-on figure left of the
+## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
+## the replay's "height_base" if it has one).
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
+const CrouchFigure = preload("res://crouch_figure.gd")
 
 const SIZE := Vector2(64, 168)
 const OUTLINE := 2.5            # the white silhouette's width, all round the figure
@@ -44,13 +43,9 @@ const A_GAIT := 32              # walk command: forward, left, turn
 ## foot_l, foot_r, head): its whole chain, since effort stiffens all of it
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
-const A_HEIGHT := 35            # hip height: 1 + HEIGHT_RANGE x this (x neutral standing)
-const HEIGHT_RANGE := 0.4       # sumo/wrestler.py, as are the clamps below
-const HEIGHT_MIN := 0.6
-const HEIGHT_MAX := 1.05
-const HIP_PART := "thigh_l"     # the part the hip-height tick runs along
-const HIP_TICK := 2.0           # its width (and the neutral line's), px
-const HIP_SHADE := 0.55         # the tick: this far from the capsule under it to the outline
+const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
+## where the crouch figure's hip sits: under the right hand, by the shin
+const CROUCH_HIP := Vector2(7, 142)
 const PAD_GAP := 4.0            # between the feet and the walk pad
 const STEPS := 10               # arc points per capsule end
 
@@ -89,7 +84,8 @@ var hands := {}                           # "l" / "r" -> its hand icon
 var hand_tex: Array = []                  # hand-0 .. hand-4
 var grips: Array = []                     # held grips per frame, [] if not recorded
 var grip_stride := 4
-var hip_action := NAN                     # A_HEIGHT now, NAN if the actions have none
+var crouch: Control                       # hip height asked, if the actions have it
+var height_base := PackedFloat32Array()   # what A_HEIGHT is relative to, per frame ([]: 1)
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -98,8 +94,9 @@ var hip_action := NAN                     # A_HEIGHT now, NAN if the actions hav
 ## `light`: the card's light shade of the wrestler (outlines at no effort);
 ## `grip_log`: the replay's held grips per frame ("events" grips: `stride`
 ## fields per hand, left then right, the first the body held, -1 for none).
+## `base_log`: the "train" log's height_base per frame ([] for always 1).
 func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Array = [],
-		light := Color.WHITE, grip_log: Array = [], stride := 4) -> void:
+		light := Color.WHITE, grip_log: Array = [], stride := 4, base_log: Array = []) -> void:
 	actions = action_log
 	grips = grip_log
 	grip_stride = maxi(stride, 1)
@@ -144,6 +141,13 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 		add_child(pad)
 		pad.setup(low_effort, Color.WHITE, low_effort)
 		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, SIZE.y + PAD_GAP)
+	if not actions.is_empty() and actions[0].size() > A_HEIGHT:
+		for b in base_log:
+			height_base.append(float(b))
+		crouch = CrouchFigure.new()
+		add_child(crouch)
+		crouch.setup(skin, low_effort)
+		crouch.position = CROUCH_HIP - CrouchFigure.HIP
 	if not actions.is_empty() and actions[0].size() >= A_GRIP + 2:
 		for k in HAND_STATES:
 			hand_tex.append(DirPad.icon("hand-%d" % k, "hands"))
@@ -188,8 +192,9 @@ func update(t: float) -> void:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
 			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]))
-		if a.size() > A_HEIGHT:
-			hip_action = clampf(float(a[A_HEIGHT]), -1.0, 1.0)
+		if crouch and a.size() > A_HEIGHT:
+			var b := 1.0 if height_base.is_empty() else height_base[clampi(i, 0, height_base.size() - 1)]
+			crouch.set_value(float(a[A_HEIGHT]), b)
 		for h in hands.size():
 			var side: String = ["l", "r"][h]
 			if hands.has(side):
@@ -236,44 +241,6 @@ func _draw() -> void:
 	for p in PARTS:
 		var v: float = body if p == "torso" else parts[p]
 		_fill(_shapes[p], v, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
-	if not is_nan(hip_action):
-		_hip_tick(0.0, low_effort)
-		_hip_tick(hip_action, _under_tick(hip_action).lerp(halo_colour[HIP_PART], HIP_SHADE))
-
-
-## The capsule's colour where the tick for action `x` sits: the gauge's fill
-## below its level, the empty track above.
-func _under_tick(x: float) -> Color:
-	var d: Array = PARTS[HIP_PART]
-	var y: float = (d[3] as Vector2).lerp(d[2], (x + 1.0) / 2.0).y
-	var top := INF
-	var bottom := -INF
-	for q in _shapes[HIP_PART]:
-		top = minf(top, q.y)
-		bottom = maxf(bottom, q.y)
-	var v: float = parts[HIP_PART]
-	if y < lerpf(bottom, top, clampf(v, 0.0, 1.0)):
-		return track
-	return colour(v).lerp(Color.WHITE, pulse.get(HIP_PART, 0.0))
-
-
-## A line across HIP_PART where hip-height action `x` puts it: -1 at its knee
-## end, +1 at its hip end.
-func _hip_tick(x: float, c: Color) -> void:
-	var d: Array = PARTS[HIP_PART]
-	var hip: Vector2 = d[2]
-	var knee: Vector2 = d[3]
-	var at := knee.lerp(hip, (x + 1.0) / 2.0)
-	var along := Vector2(0, HIP_TICK / 2.0)
-	var across := Vector2(float(d[4]) + 2.0, 0)
-	# a level band wider than the thigh (level, so its edges stay crisp), cut
-	# to the thigh's outline: edge to edge, no rim
-	var band := PackedVector2Array([at - across - along, at + across - along,
-		at + across + along, at - across + along])
-	# cut to the thigh grown by its feathered rim, so the band meets the outline
-	var edge := _capsule(hip, knee, float(d[4]) + 0.75)
-	for poly in Geometry2D.intersect_polygons(band, edge):
-		draw_colored_polygon(poly, c)
 
 
 ## A gauge's fill: `fill` up from the bottom of `shape` to `v` of its height.
@@ -322,10 +289,6 @@ func _get_tooltip(at: Vector2) -> String:
 			hit = p
 	if hit == "torso":
 		return "Body stamina  %d%%\nSpine  %d%%" % [roundi(100.0 * body), roundi(100.0 * parts[hit])]
-	if hit == HIP_PART and not is_nan(hip_action):
-		var h := clampf(1.0 + HEIGHT_RANGE * hip_action, HEIGHT_MIN, HEIGHT_MAX)
-		return "%s  %d%%\nHip height asked  %d%% of standing (action %+.2f)" % [
-			PARTS[hit][0], roundi(100.0 * parts[hit]), roundi(100.0 * h), hip_action]
 	if hit != "":
 		return "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
 	return ""

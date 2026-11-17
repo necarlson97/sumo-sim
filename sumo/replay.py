@@ -45,7 +45,8 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
     """Per frame, for the viewer's training panel: the reward of the step that led
     to the frame, split into the stage's named terms; the discounted return
     actually collected from there on, next to the critic's estimate V(s) of it
-    (`values`, one per frame, if the caller had a policy); and the raw action."""
+    (`values`, one per frame, if the caller had a policy); the raw action; and the
+    hip-height action's base."""
     log = getattr(env, "step_log", None)
     if not log or len(log["reward"]) != n_frames:
         return None
@@ -63,6 +64,12 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
            "return_to_go": r3(ret), "gamma": GAMMA,
            "action": [[round(float(x), 2) for x in a] for a in log["action"]],
            "action_clip": 1.0}
+    # what the hip-height action (A_HEIGHT) is relative to, per frame (the stage's
+    # asked-for height, Wrestler.height_base; x neutral standing): the asked-for hip
+    # height is height_of(action, base). Absent: always 1.
+    base = log.get("height_base", [])
+    if len(base) == n_frames and any(abs(b - 1.0) > 1e-6 for b in base):
+        out["height_base"] = r3(base)
     lead = sum(getattr(env, "control_log", []))
     if values and lead and len(values) + lead == n_frames:
         values = [values[0]] * lead + list(values)    # no policy ran during a recorded lead-in
