@@ -20,7 +20,10 @@ extends Node3D
 ## builds the aprons.
 ##
 ## The stat card (stat_card.gd) of whichever wrestler stands nearest the camera
-## shows on the right, swapping as the camera goes round.
+## shows on the right, swapping as the camera goes round. On the left, the
+## banzuke card: the English text banzuke (text_banzuke.gd, embedded), a little
+## darkened but for a lit box that slides and resizes onto the same wrestler's
+## column (banzuke_focus.gdshader), and their tegata (tegata.gd) above it.
 ##
 ## Still: `-- --shot=/abs/out.png [--at=S] [--side=east|west]` saves the frame
 ## at S seconds into that side (default 5) and quits; --view=DEG
@@ -36,6 +39,8 @@ const Posed = preload("res://posed_wrestler.gd")
 const Kesho = preload("res://kesho_mawashi.gd")
 const CameraCollide = preload("res://camera_collide.gd")
 const StatCard = preload("res://stat_card.gd")
+const TextBanzuke = preload("res://text_banzuke.gd")
+const Tegata = preload("res://tegata.gd")
 const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 
 const FADE := 0.6            # s each fade takes
@@ -53,6 +58,13 @@ const HANDS_BEHIND := {
 const RANK_ORDER := "YOSKM"  # yokozuna .. maegashira
 const CARD_FADE := 0.3       # s to swap one card for the next
 const CARD_MARGIN := 28.0
+const LEFT_W := StatCard.W   # the banzuke card's width, as the stat card's
+const LEFT_TOP := 24.0
+const LEFT_PAD := 8.0        # paper round the sheet
+const LEFT_GAP := 14.0       # between the banzuke and the tegata
+const BANZUKE_PAGE := Vector2i(1500, 2000)   # the sheet's drawn size (shown mipmapped down)
+const FOCUS_PAD := 5.0       # page px the lit box reaches round a column
+const FOCUS_RATE := 6.0      # how fast (1/s) the lit box catches up
 
 var bodies := {}             # id -> museum_bodies.json entry
 var roster := {}             # id -> data/wrestlers entry
@@ -67,6 +79,15 @@ var card: Control            # the stat card of the wrestler nearest the camera
 var card_id := ""
 var _old_cards: Array = []   # cards fading out
 var cards_ui: CanvasLayer
+var banzuke: Control         # text_banzuke.gd, drawing the sheet off screen
+var banzuke_view: TextureRect
+var focus_mat: ShaderMaterial
+var focus_now := Rect2()     # the lit box, in UV of the sheet ...
+var focus_goal := Rect2()    # ... and where it's heading
+var focus_id := ""
+var tegata: Control          # the tegata of the wrestler in focus
+var tegata_scale := 1.0
+var tegata_pos := Vector2.ZERO
 var ring_r := 2.7
 var cam: Camera3D
 var cam_yaw0 := 0.0
@@ -292,8 +313,10 @@ func _update_card(yaw: float, delta: float) -> void:
 			best_data = s[2]
 	if best != card_id:
 		_set_card(best, best_data)
-	if card and card.modulate.a < 1.0:
-		card.modulate.a = minf(1.0, card.modulate.a + delta / CARD_FADE)
+	for c in [card, tegata]:
+		if c and c.modulate.a < 1.0:
+			c.modulate.a = minf(1.0, c.modulate.a + delta / CARD_FADE)
+	_update_focus(delta)
 	for c in _old_cards.duplicate():
 		c.modulate.a -= delta / CARD_FADE
 		if c.modulate.a <= 0.0:
@@ -306,8 +329,10 @@ func _set_card(id: String, data := {}) -> void:
 		_old_cards.append(card)
 		card = null
 	card_id = id
+	_set_tegata(id)
 	if id == "":
 		return
+	_set_focus(id)
 	card = StatCard.new()
 	cards_ui.add_child(card)
 	card.setup(data, "a_", bodies[id]["face"], false)
@@ -318,6 +343,89 @@ func _set_card(id: String, data := {}) -> void:
 	card.offset_right = -CARD_MARGIN
 	card.offset_top = 132.0
 	card.modulate.a = 0.0
+
+
+# ---------------------------------------------------------------------- the banzuke card
+
+func _build_banzuke_card() -> void:
+	var sheet_w := LEFT_W - 2.0 * LEFT_PAD
+	var sheet_h := sheet_w * BANZUKE_PAGE.y / BANZUKE_PAGE.x
+	var panel := Panel.new()
+	var box := Style.with_shadow(Style.box(Style.PAPER, 14), Vector2(0, 8), 0.16)
+	box.set_border_width_all(3)
+	box.border_color = Style.INK
+	panel.add_theme_stylebox_override("panel", box)
+	panel.size = Vector2(LEFT_W, sheet_h + 2.0 * LEFT_PAD)
+	var screen_h := get_viewport().get_visible_rect().size.y
+	panel.position = Vector2(CARD_MARGIN, screen_h - LEFT_TOP - panel.size.y)   # at the foot
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cards_ui.add_child(panel)
+	banzuke_view = TextureRect.new()
+	banzuke_view.position = Vector2.ONE * LEFT_PAD
+	banzuke_view.size = Vector2(sheet_w, sheet_h)
+	banzuke_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banzuke_view.stretch_mode = TextureRect.STRETCH_SCALE
+	banzuke_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	banzuke_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_mat = ShaderMaterial.new()
+	focus_mat.shader = load("res://banzuke_focus.gdshader")
+	focus_mat.set_shader_parameter("aspect", float(BANZUKE_PAGE.x) / BANZUKE_PAGE.y)
+	focus_mat.set_shader_parameter("focus", Vector4(0, 0, 1, 1))
+	banzuke_view.material = focus_mat
+	panel.add_child(banzuke_view)
+
+	banzuke = TextBanzuke.new()
+	banzuke.english = true
+	banzuke.embedded = true
+	banzuke.page_size = BANZUKE_PAGE
+	banzuke.drawn.connect(func():
+		banzuke_view.texture = banzuke.texture
+		if card_id != "":
+			_set_focus(card_id))
+	cards_ui.add_child(banzuke)
+
+	# the tegata fills what's left of the screen's height over the sheet
+	var room := panel.position.y - LEFT_GAP - LEFT_TOP
+	tegata_scale = clampf(minf(LEFT_W / Tegata.CARD.x, room / Tegata.CARD.y), 0.3, 1.0)
+	var teg_h := Tegata.CARD.y * tegata_scale
+	tegata_pos = Vector2(CARD_MARGIN + (LEFT_W - Tegata.CARD.x * tegata_scale) / 2.0, panel.position.y - LEFT_GAP - teg_h)
+
+
+## Head the lit box for `id`'s column; the first time, put it straight there.
+func _set_focus(id: String) -> void:
+	focus_id = id
+	if banzuke == null or not banzuke.columns.has(id):
+		return
+	var page := Vector2(BANZUKE_PAGE)
+	var col: Rect2 = banzuke.columns[id].grow(FOCUS_PAD)
+	focus_goal = Rect2(col.position / page, col.size / page)
+	focus_mat.set_shader_parameter("ring", Tegata.hue_for(roster.get(id, {})))
+	if focus_now.size == Vector2.ZERO:
+		focus_now = focus_goal
+
+
+func _update_focus(delta: float) -> void:
+	if focus_goal.size == Vector2.ZERO:
+		return
+	var k := 1.0 - exp(-FOCUS_RATE * delta)
+	focus_now.position = focus_now.position.lerp(focus_goal.position, k)
+	focus_now.size = focus_now.size.lerp(focus_goal.size, k)
+	focus_mat.set_shader_parameter("focus", Vector4(focus_now.position.x, focus_now.position.y, focus_now.size.x, focus_now.size.y))
+
+
+## Swap the tegata under the banzuke for `id`'s, crossfading like the card.
+func _set_tegata(id: String) -> void:
+	if tegata:
+		_old_cards.append(tegata)
+		tegata = null
+	if id == "":
+		return
+	tegata = Tegata.new()
+	cards_ui.add_child(tegata)
+	tegata.setup(id)
+	tegata.scale = Vector2.ONE * tegata_scale
+	tegata.position = tegata_pos
+	tegata.modulate.a = 0.0
 
 
 func _next_side() -> void:
@@ -357,6 +465,7 @@ func _build_overlay() -> void:
 	cards_ui = CanvasLayer.new()
 	cards_ui.layer = 1         # under the fade
 	add_child(cards_ui)
+	_build_banzuke_card()
 	var ui := CanvasLayer.new()
 	ui.layer = 2
 	add_child(ui)

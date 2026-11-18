@@ -2,7 +2,8 @@ extends Control
 ## Tegata lab: wrestlers' tegata cards (tegata.gd) laid out on a table.
 ##
 ##   -- [--wrestler=ID] | [--sheet [--only=a,b,...] [--cols=N]]
-##      [--titles=Y,O] [--zoom=Z] [--shot=F:\abs\out.png]
+##      [--titles=Y,O] [--name-font=sans|brush] [--zoom=Z]
+##      [--shot=F:\abs\out.png]
 ##
 ## One card (the first roster wrestler by default), or `--sheet` for a grid of
 ## every roster wrestler (or `--only`). Prints come from data/tegata/ (run
@@ -44,6 +45,8 @@ func _ready() -> void:
 		elif arg.begins_with("--titles="):
 			var t := arg.substr(9).split(",")
 			Tegata.demo_titles = [int(t[0]), int(t[1]) if t.size() > 1 else 0]
+		elif arg.begins_with("--name-font="):
+			Tegata.name_face = arg.substr(12)
 		elif arg.begins_with("--zoom="):
 			_zoom = float(arg.substr(7))
 		elif arg.begins_with("--cols="):

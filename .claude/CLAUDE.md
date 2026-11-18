@@ -58,6 +58,10 @@ the dohyo while the camera circles once. It emits `finished` after both sides an
 loops when run on its own. For a still: `-- --shot=F:\abs\out.png [--at=S]
 [--side=east|west] [--view=DEG] [--back=M]`; `-- --orbit=2` runs it fast.
 Shikona kanji come from `data/kanji.json` (`shikona_kanji` in each wrestler file).
+The stat card of the wrestler nearest the camera is on the right; on the left, the
+English text banzuke (`text_banzuke.gd` with `embedded`: drawn once off screen, column
+rects in `columns`) dimmed but for a box sliding onto that wrestler's column
+(`banzuke_focus.gdshader`, ringed in their tegata hue), and their tegata above it.
 
 Two banzuke posters, each drawn at a fixed page size in its own viewport
 (`--size=1800x2400`) and fitted to the window; `-- --shot=F:\abs\out.png` saves the
@@ -66,7 +70,16 @@ left, top ranks at the outer edges, three tiers, column width, size and stroke w
 (`banzuke_ink.gd`, FontVariation embolden) by rank; stable kanji (`kanji.json`
 "stables") stand where a real one has the birthplace; the ink is textured by
 `banzuke_ink.gdshader` (patchy thinning, specks, rough edges; tune its uniforms), rules
-wobble and a few spatters (`SPATTERS`, seeded) land on it. `res://picture_banzuke.tscn`
+wobble and a few spatters (`SPATTERS`, seeded) land on it. `res://text_banzuke_en.tscn`
+is the same script in English (`english = true`): capitals in Yuji Syuku's Latin
+(`--font=PATH` for another face; a "wght" axis is used if it has one), letters
+stacked (`--layout=rotated` turns them like a book spine), a much wider stroke range
+by rank (`_strength`), and each stable's icon in place of its name:
+`assets/stables/<stable_id>.png` drawn as an ink silhouette (alpha only), else the
+placeholder `assets/icons/spiral.png`. Both centres list the elders (each stable's
+`master` / `master_kanji`) and close with the basho at its host's `arena` and "written on
+an auspicious day" (吉日); stables (which also carry a `hue`) host in turn by id
+(`banzuke_data.host`). `res://picture_banzuke.tscn`
 is the same order as a poster of posed wrestlers in kesho-mawashi (ortho camera),
 names by the heads, and four gyoji (`announcer_figure.gd`, `skin` / `robe` set) in
 the top four wrestlers' kesho colours down the middle. Ranks come from

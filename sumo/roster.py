@@ -2,7 +2,9 @@
 
   data/tags/<id>.json       a trait: kind (height / weight / special), effect,
                             current bonus, and its balance record
-  data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members
+  data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members,
+                            hue (0..1), master (the stablemaster's english name, + _kanji),
+                            arena (its hall, + _kanji; the hosts rotate, banzuke_data.gd host)
   data/kanji.json           kanji for every moniker word (shikona_kanji)
   data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, age (starting_age + sim_years),
                             size, skin, tags, face (eyes, mouth),

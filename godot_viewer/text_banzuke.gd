@@ -17,7 +17,10 @@ extends Control
 ##     the first maegashira of a tier 前頭, the rest 同, "the same"), and the
 ##     shikona filling the rest, stretched or squashed to fit.
 ##   * The centre column: 蒙御免 above; the four gyoji (banzuke_data.gyoji_names)
-##     in the top tier, 番付 and the basho in the middle, 千穐万歳大々叶 at the foot.
+##     in the top tier; the elders (年寄: each stable's master, data/stables
+##     "master_kanji") in the middle, the hosting stable's first; at the foot
+##     千穐万歳大々叶 between the basho with its host's hall (第N場所於...,
+##     banzuke_data.host) and 吉日, "an auspicious day", the date a real one gives.
 ##   * Printed by hand: lettering and rules go through banzuke_ink.gdshader (ink
 ##     thinning in broad patches, paper specks, rough edges), the rules wobble a
 ##     little, and a few ink spatters land on the sheet (seeded by --seed).
@@ -30,7 +33,11 @@ extends Control
 ## else its emboldening from EN_THIN to EN_HEAVY. --layout=stacked (letters
 ## upright one under another, as kanji are) or rotated (turned a quarter, read
 ## top to bottom like a book's spine). The maegashira after the first in a tier
-## have a ditto mark for their rank.
+## have a ditto mark (〃, two brush strokes filling the rank's slot) for their rank. The head reads BY YOUR LEAVE over BANZUKE;
+## the elders have their stable's icon over their names, and the host's icon
+## heads BASHO N AT THE ... HALL. Above the rank, in place of the stable's
+## name, its icon: assets/stables/<stable id>.png, drawn as an ink silhouette
+## (only its alpha counts), else banzuke_ink.gd's STABLE_ICON.
 ##
 ## The ranks come from banzuke_data.gd (data/banzuke.json, else the wrestler
 ## files, else a seeded order).
@@ -41,6 +48,14 @@ extends Control
 ## --titles gives the top of a made-up order (no basho run yet) Y yokozuna and
 ## O ozeki. The sheet is drawn at --size in its own viewport and shown fitted to
 ## the window; --shot saves it at that size and quits.
+##
+## Embedded (`embedded`, set before adding it; makuuchi_dohyo_iri.gd's banzuke
+## card): no command line, nothing shown; the sheet is drawn once at
+## `page_size`, then `texture` (mipmapped, the viewport freed) and `columns`
+## (each wrestler's column on the page, by id, in page pixels) are filled in
+## and `drawn` is emitted.
+
+signal drawn
 
 const Data = preload("res://banzuke_data.gd")
 const Ink = preload("res://banzuke_ink.gd")
@@ -54,10 +69,14 @@ const RANK_H := 0.17           # ... the rank, and the name below
 ## maegashira loses MAE_STEP per place down.
 const WEIGHT := {"yokozuna": 1.5, "ozeki": 1.38, "sekiwake": 1.24, "komusubi": 1.16, "maegashira": 1.0}
 const MAE_STEP := 0.012
+const EN_ICON_H := 0.085       # of an English column's height: the stable's icon ...
+const EN_RANK_H := 0.22        # ... the rank ...
+const EN_GAP := 0.02           # ... a gap, and the shikona below
 const EN_FONT := "res://fonts/YujiSyuku-Regular.ttf"
 const EN_THIN := -0.3          # emboldening of the weakest rank (faces with no weight axis) ...
 const EN_HEAVY := 1.6          # ... and the strongest
 const EN_WEIGHT := Vector2(100, 900)   # the weight axis's range used, within the face's own
+const DITTO := "〃"            # an English maegashira's rank after the first in a tier (drawn by Ink.ditto)
 const SPATTERS := 9            # ink spatters over the sheet (banzuke_ink.spatter)
 
 var page_size := Vector2i(1800, 2400)
@@ -71,6 +90,9 @@ var _frames := 0
 var seed := 1
 @export var english := false
 var layout := "stacked"
+var embedded := false
+var columns := {}              # id -> Rect2 of their column on the page
+var texture: Texture2D         # embedded: the finished sheet
 var en_font: Font
 var _wght := Vector2.ZERO      # the face's weight axis (min, max), or zero
 var _faces := {}
@@ -79,7 +101,8 @@ var _faces := {}
 func _ready() -> void:
 	var titles := [0, 0]
 	var font_path := EN_FONT
-	for arg in OS.get_cmdline_user_args():
+	var args: PackedStringArray = PackedStringArray() if embedded else OS.get_cmdline_user_args()
+	for arg in args:
 		if arg.begins_with("--shot="):
 			shot = arg.substr(7)
 		elif arg.begins_with("--size="):
@@ -103,10 +126,11 @@ func _ready() -> void:
 	var b = Data._json(Data.data_dir().path_join("banzuke.json"))
 	basho = int(b.get("basho", 0)) if b is Dictionary else 0
 
-	var bg := ColorRect.new()
-	bg.color = Color("3b3637")
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	if not embedded:
+		var bg := ColorRect.new()
+		bg.color = Color("3b3637")
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(bg)
 	vp = SubViewport.new()
 	vp.size = page_size
 	vp.disable_3d = true
@@ -132,6 +156,8 @@ func _ready() -> void:
 	ink.set_shader_parameter("scale", page_size.x / 1800.0)
 	page.material = ink
 	vp.add_child(page)
+	if embedded:
+		return
 	var show := TextureRect.new()
 	show.texture = vp.get_texture()
 	show.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -146,6 +172,15 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_frames += 1
+	if embedded and _frames == 4:
+		var img := vp.get_texture().get_image()
+		img.generate_mipmaps()
+		texture = ImageTexture.create_from_image(img)
+		vp.queue_free()
+		vp = null
+		set_process(false)
+		drawn.emit()
+		return
 	if shot != "" and _frames == 4:
 		vp.get_texture().get_image().save_png(shot)
 		get_tree().quit()
@@ -177,9 +212,12 @@ func _draw_page() -> void:
 	if english:
 		var big := _face(1.0)
 		var hpx := int(head_h * 0.62 / Ink.cap_height(big))
-		Ink.across(page, "EAST", Vector2(east.end.x - east.size.x * 0.22, inner.position.y + head_h * 0.5), hpx, Ink.INK, 0.0, big, east.size.x * 0.4)
-		Ink.across(page, "WEST", Vector2(west.position.x + west.size.x * 0.22, inner.position.y + head_h * 0.5), hpx, Ink.INK, 0.0, big, west.size.x * 0.4)
-		Ink.across(page, "BY YOUR LEAVE", Vector2(center.get_center().x, inner.position.y + head_h * 0.5), int(hpx * 0.45), Ink.INK, 0.0, _face(0.6), east.size.x * 0.7)
+		# EAST / WEST as big as the head allows, filling their halves up to BANZUKE
+		var side_px := int(head_h * 0.8 / Ink.cap_height(big))
+		Ink.across(page, "EAST", Vector2(east.end.x - east.size.x * 0.36, inner.position.y + head_h * 0.52), side_px, Ink.INK, 0.0, big, east.size.x * 0.66)
+		Ink.across(page, "WEST", Vector2(west.position.x + west.size.x * 0.36, inner.position.y + head_h * 0.52), side_px, Ink.INK, 0.0, big, west.size.x * 0.66)
+		Ink.across(page, "BY YOUR LEAVE", Vector2(center.get_center().x, inner.position.y + head_h * 0.24), int(hpx * 0.3), Ink.INK, 0.0, _face(0.4), east.size.x * 0.7)
+		Ink.across(page, "BANZUKE", Vector2(center.get_center().x, inner.position.y + head_h * 0.62), int(hpx * 0.62), Ink.INK, 0.0, big, east.size.x * 0.9)
 	else:
 		_head_ja(east, west, center, inner, head_h, hp)
 	_body(inner, body, center, east, west, frame, m, u)
@@ -228,13 +266,14 @@ func _columns(list: Array, r: Rect2, from_right: bool) -> void:
 		var e: Dictionary = list[i]
 		var w: float = r.size.x * weights[i] / total
 		var col := Rect2(x - w if from_right else x, r.position.y, w, r.size.y)
+		columns[e["id"]] = col
 		x += -w if from_right else w
 		var rank := Data.rank_kanji(e, false)
 		if english:
 			rank = str(e["group"]).to_upper()
 		if e["group"] == "maegashira":
 			if mae_seen:
-				rank = '"' if english else "同"
+				rank = DITTO if english else "同"
 			mae_seen = true
 		if english:
 			_column_en(e, col, rank)
@@ -285,13 +324,8 @@ func _center(c: Rect2, ys: Array, u: float) -> void:
 		var shrink := 1.0 - i * 0.06
 		var r := Rect2(x + gw * (1.0 - shrink) / 2.0, top.position.y + head_h * 1.25, gw * shrink, (top.size.y - head_h * 1.25) * shrink)
 		Ink.vertical(page, names[i], r, Ink.INK, heavy, 0.86, 1.25, 0.0, 0.08, false)
-	var mid: Rect2 = rows[1]
-	var bw := mid.size.x * 0.62
-	Ink.vertical(page, "番付", Rect2(mid.get_center().x - bw / 2.0, mid.position.y, bw, mid.size.y * 0.55), Ink.INK, 1.2, 0.95, 1.3)
-	var basho_txt := "第%s場所" % Data.kanji_number(basho + 1)
-	Ink.vertical(page, basho_txt, Rect2(mid.get_center().x - bw * 0.22, mid.position.y + mid.size.y * 0.6, bw * 0.44, mid.size.y * 0.4), Ink.INK, 0.2, 0.9, 1.0, 0.5, 0.1, false)
-	var low: Rect2 = rows[2]
-	Ink.vertical(page, "千穐万歳大々叶", Rect2(low.get_center().x - bw * 0.33, low.position.y, bw * 0.66, low.size.y), Ink.INK, 0.8, 0.9, 1.1, 0.5, 0.0, false)
+	_elders(rows[1])
+	_closing(rows[2])
 
 
 # ---------------------------------------------------------------------- English
@@ -354,27 +388,106 @@ func _column_en(e: Dictionary, col: Rect2, rank: String) -> void:
 	var t := _strength(e)
 	var h := col.size.y
 	var y := col.position.y
-	_en(str(e["stable_name"]).to_upper(), Rect2(col.position.x + col.size.x * 0.3, y, col.size.x * 0.4, h * STABLE_H), _face(0.1), 1.0, 0.5)
-	y += h * STABLE_H
-	_en(rank, Rect2(col.position.x + col.size.x * 0.2, y, col.size.x * 0.6, h * RANK_H), _face(t * 0.8), 1.0, 0.5)
-	y += h * RANK_H
-	_en(str(e["shikona"]).to_upper(), Rect2(col.position.x, y + h * 0.01, col.size.x, col.end.y - y - h * 0.01), _face(t), 0.92, 0.0)
+	# the stable's icon, square, as wide as it may be
+	var side := minf(col.size.x * 0.72, h * EN_ICON_H)
+	var icon := _stable_icon(str(e["stable_id"]))
+	if icon:
+		page.draw_texture_rect(icon, Rect2(col.get_center().x - side / 2.0, y + (h * EN_ICON_H - side) / 2.0, side, side), false, Ink.INK)
+	y += h * EN_ICON_H
+	var rank_r := Rect2(col.position.x + col.size.x * 0.18, y, col.size.x * 0.64, h * EN_RANK_H)
+	if rank == DITTO:
+		# the ditto mark fills the whole slot, a little in from its ends
+		Ink.ditto(page, rank_r.grow_individual(col.size.x * 0.06, -h * EN_RANK_H * 0.06, col.size.x * 0.06, -h * EN_RANK_H * 0.04), Ink.INK, t)
+	else:
+		_en(rank, rank_r, _face(t * 0.8), 1.0, 0.5)
+	y += h * (EN_RANK_H + EN_GAP)
+	_en(str(e["shikona"]).to_upper(), Rect2(col.position.x, y, col.size.x, col.end.y - y), _face(t), 0.92, 0.0)
+
+
+## A stable's icon as an ink-stamp silhouette (banzuke_ink.gd stable_icon).
+func _stable_icon(id: String) -> Texture2D:
+	return Ink.stable_icon(id)
 
 
 func _center_en(rows: Array) -> void:
 	var top: Rect2 = rows[0]
-	var head_h := top.size.y * 0.12
-	_en("GYOJI", Rect2(top.get_center().x - top.size.x * 0.17, top.position.y, top.size.x * 0.34, head_h), _face(0.6), 1.0, 0.5)
+	# GYOJI written across, as wide as the column, then the four names filling
+	# what's left, the senior one on the right
+	var head_face := _face(0.6)
+	var head_px := int(top.size.y * 0.05 / Ink.cap_height(head_face))
+	var head_h := head_px * Ink.cap_height(head_face) * 1.9
+	Ink.across(page, "GYOJI", Vector2(top.get_center().x, top.position.y + head_h * 0.4), head_px, Ink.INK, 0.0, head_face, top.size.x)
 	var names := Data.gyoji_names_en(entries.slice(0, 4))
 	var gw := top.size.x / maxi(names.size(), 1)
 	for i in names.size():
-		var x := top.end.x - (i + 1) * gw
-		var shrink := 1.0 - i * 0.06
-		var r := Rect2(x + gw * (1.0 - shrink) / 2.0, top.position.y + head_h * 1.2, gw * shrink, (top.size.y - head_h * 1.2) * shrink)
-		_en(names[i], r, _face(0.8 - i * 0.2), 0.9, 0.0)
-	var mid: Rect2 = rows[1]
-	var bw := mid.size.x * 0.6
-	_en("BANZUKE", Rect2(mid.get_center().x - bw / 2.0, mid.position.y, bw, mid.size.y * 0.62), _face(1.0), 1.0, 0.5)
-	_en("BASHO %d" % (basho + 1), Rect2(mid.get_center().x - bw * 0.2, mid.position.y + mid.size.y * 0.66, bw * 0.4, mid.size.y * 0.34), _face(0.2), 1.0, 0.5)
-	var low: Rect2 = rows[2]
-	_en("FULL HOUSES FOREVER", Rect2(low.get_center().x - bw * 0.3, low.position.y, bw * 0.6, low.size.y), _face(0.7), 1.0, 0.5)
+		var r := Rect2(top.end.x - (i + 1) * gw, top.position.y + head_h, gw, top.size.y - head_h)
+		Ink.vertical(page, names[i], r, Ink.INK, 0.0, 1.0, 3.0, 0.0, -0.18, true, _face(0.8 - i * 0.2))
+	_elders(rows[1])
+	_closing(rows[2])
+
+
+# ---------------------------------------------------------------------- the elders, the closing
+
+## The stablemasters (data/stables "master"), under 年寄 / ELDERS: one column
+## each, the host stable's first (on the right) and heaviest; in English each
+## topped by its stable's icon.
+func _elders(r: Rect2) -> void:
+	var list := Data.load_stables()
+	var host := Data.host(list, basho + 1)
+	list.erase(host)
+	list.push_front(host)
+	var head_h: float
+	if english:
+		var hf := _face(0.6)
+		var hpx := int(r.size.y * 0.05 / Ink.cap_height(hf))
+		head_h = hpx * Ink.cap_height(hf) * 1.9
+		Ink.across(page, "ELDERS", Vector2(r.get_center().x, r.position.y + head_h * 0.4), hpx, Ink.INK, 0.0, hf, r.size.x)
+	else:
+		head_h = r.size.y * 0.12
+		Ink.vertical(page, "年寄", Rect2(r.get_center().x - r.size.x * 0.17, r.position.y, r.size.x * 0.34, head_h), Ink.INK, 0.6, 0.9, 1.0)
+		head_h *= 1.15
+	# English: one row of columns; kanji names are short, so two rows of wider ones
+	var per_row := list.size() if english else ceili(list.size() / 2.0)
+	var n_rows := ceili(list.size() / float(per_row))
+	var cw := r.size.x / maxi(per_row, 1)
+	var rh := (r.size.y - head_h) / n_rows
+	for i in list.size():
+		var st: Dictionary = list[i]
+		var col := Rect2(r.end.x - (i % per_row + 1) * cw, r.position.y + head_h + (i / per_row) * rh, cw, rh)
+		var heavy := 0.7 if i == 0 else 0.25
+		if english:
+			var icon := _stable_icon(str(st["id"]))
+			var side := cw * 0.86
+			if icon:
+				page.draw_texture_rect(icon, Rect2(col.get_center().x - side / 2.0, col.position.y, side, side), false, Ink.INK)
+			col = Rect2(col.position.x, col.position.y + side * 1.15, col.size.x, col.size.y - side * 1.15)
+			Ink.vertical(page, str(st.get("master", "")).to_upper(), col, Ink.INK, 0.0, 0.86, 3.0, 0.0, -0.18, true, _face(heavy))
+		else:
+			Ink.vertical(page, str(st.get("master_kanji", "")), col.grow_individual(-cw * 0.08, -rh * 0.04, -cw * 0.08, -rh * 0.04), Ink.INK, heavy, 0.9, 1.8, 0.5, 0.1, true)
+
+
+## The foot of the centre: the closing words (千穐万歳大々叶 / FULL HOUSES
+## FOREVER) heavy in the middle, the basho and its host's hall on the right, and
+## "written on an auspicious day" (吉日) on the left.
+func _closing(r: Rect2) -> void:
+	var host := Data.host(Data.load_stables(), basho + 1)
+	var side_w := r.size.x * 0.26
+	var mid_w := r.size.x - 2.0 * side_w
+	var right := Rect2(r.end.x - side_w, r.position.y, side_w, r.size.y)
+	var mid := Rect2(r.position.x + side_w, r.position.y, mid_w, r.size.y)
+	var left := Rect2(r.position.x, r.position.y, side_w, r.size.y)
+	if english:
+		var icon := _stable_icon(str(host.get("id", "")))
+		var s := side_w * 0.9
+		if icon:
+			page.draw_texture_rect(icon, Rect2(right.get_center().x - s / 2.0, right.position.y, s, s), false, Ink.INK)
+		right = Rect2(right.position.x, right.position.y + s * 1.15, right.size.x, right.size.y - s * 1.15)
+		var where := "BASHO %d  AT THE %s" % [basho + 1, str(host.get("arena", "")).to_upper()]
+		Ink.vertical(page, where, right, Ink.INK, 0.0, 1.0, 1.6, 0.0, -0.18, true, _face(0.25))
+		Ink.vertical(page, "FULL HOUSES FOREVER", mid.grow_individual(-mid_w * 0.1, 0, -mid_w * 0.1, 0), Ink.INK, 0.0, 1.0, 1.6, 0.5, -0.18, true, _face(0.75))
+		Ink.vertical(page, "WRITTEN ON AN AUSPICIOUS DAY", left, Ink.INK, 0.0, 1.0, 1.6, 0.0, -0.18, true, _face(0.1))
+	else:
+		var where := "第%s場所於%s" % [Data.kanji_number(basho + 1), str(host.get("arena_kanji", ""))]
+		Ink.vertical(page, where, right.grow_individual(-side_w * 0.1, 0, -side_w * 0.1, 0), Ink.INK, 0.15, 0.9, 1.2, 0.0, 0.1, false)
+		Ink.vertical(page, "千穐万歳大々叶", mid.grow_individual(-mid_w * 0.12, 0, -mid_w * 0.12, 0), Ink.INK, 0.8, 0.9, 1.1, 0.5, 0.0, false)
+		Ink.vertical(page, "吉日", left.grow_individual(-side_w * 0.1, 0, -side_w * 0.1, 0), Ink.INK, 0.15, 0.9, 1.0, 1.0, 0.1, false)

@@ -69,6 +69,10 @@ difficulty, their success share decides: at least 0.5 (`DIFFICULTY_UP` in
 **high-water mark**; in between, hold. These are training episodes (sampled
 actions, at the difficulty they ran at), not the gate eval or the pundit score.
 The gate is always judged with the difficulty at 1, so the rung passes only there.
+Training may go past 1, to `DIFFICULTY_MAX` (1.5, `train.py --difficulty-max`):
+a type that keeps passing at 1 trains harder than it is judged. Only the push
+dial follows past 1 (`difficulty.OVERSHOOT`, along its line: harder_perturbed's
+0.6 -> 0.8 reaches 0.9 at 1.5); the other dials stay at their top.
 (Until 2026-11-17 the thresholds were the gate and half of it: 0.75 on
 harder_perturbed, a mastery bar no episode type reached in 80M steps.) (This follows OpenAI's Automatic
 Domain Randomization and the terrain curricula of legged-robot training.)

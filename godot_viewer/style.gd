@@ -36,6 +36,8 @@ const MEMPHIS_SKIN := ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
 const MIN_HUE_GAP := 0.12     # hue turns kept between two wrestlers in a bout
 const FOOT_ROUND := 0.8      # feet's edge radius, as a share of the sole's half-thickness
 
+const MSDF_PX_RANGE := 16       # distance-field fonts' range (px in their atlas)
+
 static var _fonts := {}
 static var _materials := {}
 static var _shaders := {}
@@ -43,14 +45,21 @@ static var _theme: Theme
 
 
 ## Bold sans-serif by default; the first family in FONT_NAMES that is installed.
-static func font(weight := 800) -> Font:
-	if not _fonts.has(weight):
+## `msdf`: rendered from a multichannel signed distance field instead, sharp at
+## any scale, and letting a shader read each glyph's edge distance (the ink
+## shaders roughen edges with it; see banzuke_ink.gdshader `msdf_px_range`).
+static func font(weight := 800, msdf := false) -> Font:
+	var key := "%d%s" % [weight, "m" if msdf else ""]
+	if not _fonts.has(key):
 		var f := SystemFont.new()
 		f.font_names = PackedStringArray(FONT_NAMES)
 		f.font_weight = weight
 		f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-		_fonts[weight] = f
-	return _fonts[weight]
+		if msdf:
+			f.multichannel_signed_distance_field = true
+			f.msdf_pixel_range = MSDF_PX_RANGE
+		_fonts[key] = f
+	return _fonts[key]
 
 
 ## A flat rounded box. `pad` is the content margin (x, y).

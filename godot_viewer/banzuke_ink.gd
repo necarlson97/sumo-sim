@@ -4,22 +4,40 @@ extends RefCounted
 ## FontVariation.variation_embolden, as a real banzuke thickens the strokes of
 ## the higher ranks.
 
+const Style = preload("res://style.gd")
 const FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 const INK := Color("1e1a1b")
 const PAPER := Color("f4ecdc")
 
+const STABLE_ICON := "assets/icons/spiral.png"   # placeholder for a stable with no assets/stables/<id>.png
+
 static var _fonts := {}
+static var _icons := {}
+static var _msdf: FontFile
 
 
 ## The brush face at stroke weight `weight` (0 as drawn, ~1 heavy, <0 thin).
-static func font(weight: float) -> Font:
-	var k := snappedf(weight, 0.05)
+## `msdf`: from a distance-field copy of it (Style.font's `msdf`); keep
+## `weight` >= 0 then, thinning in the shader (banzuke_ink `msdf_thin`).
+## Beware: brush kanji are drawn as overlapping strokes, and Godot's MSDF
+## generator leaves bad patches on many of them (深, 関, 脇, ...), which the
+## shader's edge noise turns into speckled clouds. The tegata uses the plain face.
+static func font(weight: float, msdf := false) -> Font:
+	var k := "%.2f%s" % [snappedf(weight, 0.05), "m" if msdf else ""]
 	if not _fonts.has(k):
 		var f := FontVariation.new()
-		f.base_font = FONT
-		f.variation_embolden = k
+		f.base_font = _msdf_base() if msdf else FONT
+		f.variation_embolden = snappedf(weight, 0.05)
 		_fonts[k] = f
 	return _fonts[k]
+
+
+static func _msdf_base() -> Font:
+	if _msdf == null:
+		_msdf = FONT.duplicate()
+		_msdf.multichannel_signed_distance_field = true
+		_msdf.msdf_pixel_range = Style.MSDF_PX_RANGE
+	return _msdf
 
 
 ## Write `text` down `rect`, one character per cell. Each character is
@@ -116,6 +134,35 @@ static func _tracked_width(face: Font, text: String, px: int, tracking: float) -
 	return w - tracking * px
 
 
+## A ditto mark (〃) filling `rect`: two brush strokes side by side, each
+## leaning a little and bowed, landing heavy at the top and drawn out to a point
+## at the foot. `weight` 0 .. 1 thickens them (as the rank it stands for).
+static func ditto(ci: CanvasItem, rect: Rect2, color := INK, weight := 0.5) -> void:
+	var w := rect.size.x
+	var head := w * lerpf(0.09, 0.17, clampf(weight, 0.0, 1.0))   # half-width at the top
+	for k in 2:
+		var cx := rect.position.x + w * (0.3 + 0.4 * k)
+		var lean := w * 0.16
+		var n := 24
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		for i in n + 1:
+			var t := float(i) / n
+			var y := rect.position.y + head + t * (rect.size.y - head)
+			# from upper right to lower left, bowed outward a touch
+			var x := cx + lean * (0.5 - t) + w * 0.04 * sin(t * PI)
+			var hw := head * pow(1.0 - t, 0.7) + 0.6
+			left.append(Vector2(x - hw, y))
+			right.append(Vector2(x + hw, y))
+		right.reverse()
+		# one outline: down the left, up the right, and round over the head
+		var poly := left + right
+		var top := Vector2(cx + lean * 0.5, rect.position.y + head)
+		for j in range(1, 12):
+			poly.append(top + Vector2.from_angle(-PI * j / 12.0) * (head + 0.6))
+		ci.draw_colored_polygon(poly, color)
+
+
 ## A ruled line with a little hand wobble: it drifts up to `wobble` px either
 ## side of straight, smoothly, the same way each time for the same `seed`.
 static func rule(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float, wobble := 1.0, seed := 0) -> void:
@@ -163,3 +210,29 @@ static func spatter(ci: CanvasItem, area: Rect2, count: int, u: float, seed := 0
 	for i in count * 3:
 		var at := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
 		ci.draw_circle(at, rng.randf_range(0.4, 1.1) * u, Color(color, rng.randf_range(0.3, 0.6)))
+
+
+## A stable's icon (assets/stables/<id>.png, else the placeholder STABLE_ICON)
+## as a white silhouette (its alpha), so drawing it modulated by a colour makes
+## it a stamp in that colour. Null if neither is there.
+static func stable_icon(id: String) -> Texture2D:
+	if _icons.has(id):
+		return _icons[id]
+	var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+	var path := root.path_join("assets/stables/%s.png" % id)
+	if not FileAccess.file_exists(path):
+		path = root.path_join(STABLE_ICON)
+	var tex: Texture2D = null
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		img.convert(Image.FORMAT_RGBA8)
+		var data := img.get_data()
+		for i in range(0, data.size(), 4):
+			data[i] = 255
+			data[i + 1] = 255
+			data[i + 2] = 255
+		img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
+		img.generate_mipmaps()
+		tex = ImageTexture.create_from_image(img)
+	_icons[id] = tex
+	return tex

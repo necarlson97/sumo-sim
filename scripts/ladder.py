@@ -184,6 +184,11 @@ BACKSLIDE = 0.2
 # goal curricula move on. The gate still asks for its rate at difficulty 1.
 DIFFICULTY_UP = 0.5
 DIFFICULTY_DOWN = 0.25
+# A type that keeps passing at difficulty 1 goes on to this, training harder than it
+# is judged: only the push dial follows past 1 (difficulty.OVERSHOOT), e.g. harder_perturbed's
+# (0.6, 0.8) to 0.9. From 2026-11-17, when every harder_perturbed type had reached 1 and
+# the gate (0.75 on each body) was still short on three bodies.
+DIFFICULTY_MAX = 1.5
 # Each rung's learning rate adapts to keep PPO's updates near this approx KL
 # (sumo/adaptive_lr.py, train.py --kl-lr; None: a fixed 3e-4). From 2026-11-17: at the
 # fixed rate harder_perturbed ran at KL ~0.02, ~23% clipped, and its gate score was flat.
@@ -664,7 +669,7 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         up = min(DIFFICULTY_UP, rung.get("gate") or DIFFICULTY_UP)
         cmd += ["--dials", difficulty.format_dials(d), "--difficulty", str(rung_difficulty(rung)),
                 "--difficulty-up", str(up), "--difficulty-down", str(min(DIFFICULTY_DOWN, up / 2)),
-                "--backslide", str(BACKSLIDE),
+                "--backslide", str(BACKSLIDE), "--difficulty-max", str(DIFFICULTY_MAX),
                 "--no-best"]       # best.zip: the judged policy, written when the rung passes
     else:
         body = body_difficulty(rung)

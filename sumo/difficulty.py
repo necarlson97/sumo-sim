@@ -12,6 +12,12 @@ A rung's difficulty drives its *dials*, each a range it moves through linearly:
          low_start); a range may run downwards
 At difficulty 0 each dial sits at the low end of its range, at 1 at the top.
 
+Past 1 (`top`, train.py --difficulty-max; the ladder's DIFFICULTY_MAX): a type
+that keeps passing at 1 goes on, training harder than it is judged. Only the
+OVERSHOOT dials follow it, carried on along their line (push: (0.6, 0.8) at 1.5 is
+0.9); the rest stay at their top (body randomization can't draw more than the whole
+league, a hand-hold more than gone). The gate is still judged at 1.
+
 Adapting (`Adapter`, run by train.py's DifficultyCallback), in the spirit of
 OpenAI's Automatic Domain Randomization and legged_gym's terrain curriculum:
 training episodes of the rung's own stage are judged as the ladder judges eval
@@ -29,7 +35,7 @@ easier. The rung's difficulty is then the types' nominal-weighted mean: what the
 ladder logs and the training panel's staircase shows; rehearsal workers run at it.
 (`train.py --shared-difficulty`: one difficulty for all types, judged on their
 nominal mix, so the teacher sampling a hard type more doesn't read as harder.)
-The ladder sets up = the rung's gate and down = half of it. The state, with its
+The ladder sets up and down (DIFFICULTY_UP / _DOWN in ladder.py). The state, with its
 history for the training panel, is kept in runs/<run>/difficulty.json: "difficulty",
 "high_water", "history" are the rung's (mean); "types" holds each type's
 {"difficulty", "high_water", "history"}.
@@ -40,6 +46,7 @@ import json
 import os
 
 STATE_FILE = "difficulty.json"
+OVERSHOOT = {"push"}          # dials carried on past difficulty 1 (module docstring)
 
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
@@ -58,8 +65,10 @@ def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
 
 
 def dial_values(dials: dict, difficulty: float) -> dict[str, float]:
-    """Each dial's value at this difficulty: {name: lo + (hi - lo) x difficulty}."""
-    return {k: round(lo + (hi - lo) * difficulty, 4) for k, (lo, hi) in dials.items()}
+    """Each dial's value at this difficulty: {name: lo + (hi - lo) x difficulty}, past 1
+    for the OVERSHOOT dials only (the rest hold at hi)."""
+    return {k: round(lo + (hi - lo) * (difficulty if k in OVERSHOOT else min(difficulty, 1.0)), 4)
+            for k, (lo, hi) in dials.items()}
 
 
 def parse_dials(text: str) -> dict:
@@ -97,11 +106,12 @@ class Adapter:
 
     def __init__(self, difficulty: float, high_water: float | None = None, up: float = 0.6,
                  down: float = 0.3, step: float = 0.02, window: int = 60, backslide: float = 0.2,
-                 types: dict[str, float] | None = None):
+                 types: dict[str, float] | None = None, top: float = 1.0):
         self.types = types or {}      # {episode type: nominal share}; {} = plain success share
         self.difficulty = float(difficulty)
         self.high_water = max(self.difficulty, float(high_water if high_water is not None else difficulty))
         self.up, self.down, self.step, self.window, self.backslide = up, down, step, window, backslide
+        self.top = top                # the most it rises to (past 1: training harder than the gate)
         self.results: list[tuple[bool, str | None]] = []
 
     @property
@@ -127,8 +137,8 @@ class Adapter:
             return None
         rate = self.rate()
         self.results = []
-        if rate >= self.up and self.difficulty < 1.0:
-            new = min(1.0, self.difficulty + self.step)
+        if rate >= self.up and self.difficulty < self.top:
+            new = min(self.top, self.difficulty + self.step)
         elif rate < self.down and self.difficulty > self.floor:
             new = max(self.floor, self.difficulty - self.step)
         else:

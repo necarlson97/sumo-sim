@@ -385,6 +385,9 @@ def main():
                          "'push=0.4:0.6,body=0.5:1'. Overrides --push-difficulty / --body-difficulty")
     ap.add_argument("--difficulty", type=float, default=0.0,
                     help="starting difficulty when the run has no difficulty.json yet")
+    ap.add_argument("--difficulty-max", type=float, default=1.0,
+                    help="the most the difficulty rises to; past 1 only the push dial goes on "
+                         "(sumo/difficulty.py OVERSHOOT), training harder than the gate judges")
     ap.add_argument("--difficulty-up", type=float, default=0.6, help="raise at this success share or more")
     ap.add_argument("--difficulty-down", type=float, default=0.3, help="lower below this success share")
     ap.add_argument("--difficulty-step", type=float, default=0.02)
@@ -453,7 +456,7 @@ def main():
         diff_state = diff_mod.load(run_dir) or {}
         adapter = diff_mod.Adapter(diff_state.get("difficulty", args.difficulty), diff_state.get("high_water"),
                                    up=args.difficulty_up, down=args.difficulty_down, step=args.difficulty_step,
-                                   window=args.difficulty_window, backslide=args.backslide)
+                                   window=args.difficulty_window, backslide=args.backslide, top=args.difficulty_max)
         vals = diff_mod.dial_values(dials, adapter.difficulty)
         print(f"difficulty {adapter.difficulty:.2f} (high water {adapter.high_water:.2f}): "
               + "  ".join(f"{k} {v:g}" for k, v in vals.items()), flush=True)
@@ -503,7 +506,7 @@ def main():
         if len(types) > 1 and not args.shared_difficulty:
             adapter = diff_mod.TypedAdapter.from_state(
                 types, diff_state, args.difficulty, up=args.difficulty_up, down=args.difficulty_down,
-                step=args.difficulty_step, window=args.difficulty_window, backslide=args.backslide)
+                step=args.difficulty_step, window=args.difficulty_window, backslide=args.backslide, top=args.difficulty_max)
             print("difficulty per episode type: " + "  ".join(f"{t} {s.difficulty:.2f}"
                                                               for t, s in adapter.by.items()), flush=True)
     venv = VecMonitor(venv)

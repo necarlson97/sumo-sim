@@ -22,9 +22,9 @@ Lab sheets (--out, default runs/tegata/):
   noise.png   one print at rising warp amplitudes
   bodies.png  the roster's shortest / tallest / leanest / ... wrestlers' prints
 
-Each wrestler's hand follows their body (`Body.of`): its length with height,
-its width and finger / pad thickness with BMI, and how deep it presses (the
-band depths) with weight. Left-handers' prints are mirrored.
+Each wrestler's hand follows their body (`Body.of`): its size and length with
+height, its width and finger / pad thickness with BMI, and how deep it presses
+(the band depths) with weight, all exaggerated so prints read apart. Left-handers' prints are mirrored.
 
     .venv\\Scripts\\python.exe scripts\\tegata_lab.py [--out DIR] [--res MM] [--seed S] [--warp MM]
 
@@ -136,10 +136,13 @@ def _box(b: RBox):
 
 @dataclass
 class Body:
-    """How a wrestler's size shapes their hand and print:
-    length  stretches the hand along the fingers (taller: longer hands)
+    """How a wrestler's size shapes their hand and print, exaggerated past real
+    hands so the roster's prints read apart at a glance:
+    size    scales the whole hand (taller: bigger hands)
+    length  stretches it further along the fingers (taller: longer, narrower)
     fat     widens everything across and thickens fingers and pads (higher BMI)
     press   scales the band depths (heavier: presses deeper, prints fuller)"""
+    size: float = 1.0
     length: float = 1.0
     fat: float = 1.0
     press: float = 1.0
@@ -152,15 +155,18 @@ class Body:
     def of(cls, w: dict) -> "Body":
         h, kg = float(w["height_cm"]), float(w["weight_kg"])
         bmi = kg / (h / 100.0) ** 2
-        return cls(length=(h / cls.REF_HEIGHT_CM) ** 1.5,
-                   fat=(bmi / cls.REF_BMI) ** 0.5,
-                   press=kg / cls.REF_WEIGHT_KG)
+        t = h / cls.REF_HEIGHT_CM
+        return cls(size=t, length=t ** 2.0,
+                   fat=bmi / cls.REF_BMI,
+                   press=(kg / cls.REF_WEIGHT_KG) ** 1.5)
 
 
 def parts(body: Body = Body()):
     """Yield (name, fn(px,py,pz) -> distance, (x0, x1, y0, y1, underside z))
     for the hand of `body`."""
-    L, F = body.length, body.fat
+    S = body.size
+    L, F = body.length * S, body.fat * S      # along the fingers, across the hand
+    R = body.fat * S                          # finger / pad thickness
 
     def pt(x, y, z):
         return (x * F, y * L, z)
@@ -169,18 +175,18 @@ def parts(body: Body = Body()):
         dx, dy = math.sin(math.radians(ang)), math.cos(math.radians(ang))
         pts, d = [], 0.0
         for i in range(4):
-            pts.append(pt(bx + dx * d, by + dy * d, radii[i] * F + floats[i]))
+            pts.append(pt(bx + dx * d, by + dy * d, radii[i] * R + floats[i]))
             if i < 3:
                 d += lens[i]
         for i in range(3):
-            yield (f"{name}{i}", *_cap(pts[i], pts[i + 1], radii[i] * F, radii[i + 1] * F))
+            yield (f"{name}{i}", *_cap(pts[i], pts[i + 1], radii[i] * R, radii[i + 1] * R))
     (p0, p1, p2), radii, floats = THUMB
-    tp = [pt(p[0], p[1], r * F + f) for p, r, f in zip((p0, p1, p2), radii, floats)]
+    tp = [pt(p[0], p[1], r * R + f) for p, r, f in zip((p0, p1, p2), radii, floats)]
     for i in range(2):
-        yield (f"thumb{i}", *_cap(tp[i], tp[i + 1], radii[i] * F, radii[i + 1] * F))
+        yield (f"thumb{i}", *_cap(tp[i], tp[i + 1], radii[i] * R, radii[i + 1] * R))
 
     def scaled(b: RBox) -> RBox:
-        return RBox(b.cx * F, b.cy * L, b.ang, b.hx * F, b.hy * L, b.hz * F, b.rr * F, b.floor)
+        return RBox(b.cx * F, b.cy * L, b.ang, b.hx * F, b.hy * L, b.hz * R, b.rr * R, b.floor)
 
     for i, b in enumerate(PADS):
         yield (f"pad{i}", *_box(scaled(b)))
@@ -266,7 +272,9 @@ def hand_sdf(x, y, z, body: Body = Body()):
 
 # --- sampling -----------------------------------------------------------------
 
-X0, X1, Y0, Y1 = -122.0, 74.0, -100.0, 130.0   # room for the longest, fattest hands
+# room for the biggest, longest, fattest hands, centred on (-24, 15) mm (the
+# viewer centres the print image there, so keep that centre if this changes)
+X0, X1, Y0, Y1 = -144.0, 96.0, -118.0, 148.0
 
 
 def grid(res):
@@ -500,7 +508,7 @@ def main():
         body = Body.of(w)
         b = underside(gx, gy, Noise(seed_for(w["id"]), args.warp), body=body)
         panels.append(band_sheet(b, size, opx, f"{what}: {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg "
-                                 f"L{body.length:.2f} F{body.fat:.2f} P{body.press:.2f}", press=body.press))
+                                 f"S{body.size:.2f} L{body.length:.2f} F{body.fat:.2f} P{body.press:.2f}", press=body.press))
     sheet(panels, 6).save(out / "bodies.png")
     print("wrote", *(out / n for n in ("slices.png", "prints.png", "bands.png", "noise.png", "bodies.png")))
 

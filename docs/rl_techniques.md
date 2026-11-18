@@ -1,0 +1,566 @@
+# RL techniques used in training
+
+A tour of every technique the training uses, as of 2026-11-17: what each one is,
+how it is built here, why it was added, and where the code lives. Words such as
+*rung*, *chunk*, *gate*, *difficulty* and *episode type* are used as
+`docs/glossary.md` defines them. `docs/experiments.md` lists ideas that were
+tried and dropped.
+
+Contents:
+
+1. [The base learner: PPO](#1-the-base-learner-ppo)
+2. [The ladder (curriculum of rungs)](#2-the-ladder)
+3. [Adaptive difficulty, per episode type](#3-adaptive-difficulty)
+4. [The teacher (episode-type sampling)](#4-the-teacher)
+5. [Hand-holds and training aids](#5-hand-holds-and-training-aids)
+6. [Mirror-symmetry loss](#6-mirror-symmetry-loss)
+7. [KL-adaptive learning rate](#7-kl-adaptive-learning-rate)
+8. [Asymmetric actor-critic (privileged critic)](#8-asymmetric-actor-critic)
+9. [Body randomization and a universal policy](#9-body-randomization)
+10. [The subconscious walk](#10-the-subconscious-walk)
+11. [Reward design](#11-reward-design)
+12. [Network surgery between rungs](#12-network-surgery-between-rungs)
+13. [Judging policies: gates, pundit score, regression](#13-judging-policies)
+14. [Strategy codes and drills](#14-strategy-codes-and-drills)
+15. [Self-play in generations, and the economy rung](#15-self-play-and-economy)
+16. [References](#16-references)
+
+---
+
+## 1. The base learner: PPO
+
+Stable-Baselines3 PPO (`scripts/train.py`), with a few mixins layered on it:
+
+| setting | value |
+|---|---|
+| networks | separate actor and critic MLPs, 512-256-128, ELU |
+| action noise | state-independent Gaussian, `log_std_init` -1.0 |
+| rollout | 512 steps x 12 envs per update, 4 minibatches, 5 epochs |
+| discount | γ 0.99, GAE λ 0.95 |
+| clipping | ratio 0.2, gradient norm 0.5, `target_kl` 0.03 (early stop of an update) |
+| learning rate | KL-adaptive on the ladder (§7); 3e-4 fixed outside it |
+| entropy bonus | 0.002 on the walking rungs, else 0 |
+| normalization | `VecNormalize` on observations (clip ±10) and rewards |
+
+The algorithm class is put together per run: `PPO`, plus `SymmetricPPO` when a
+mirror weight is set (§6), plus `CpuRollouts` (`sumo/cpu_rollouts.py`: rollouts use
+a CPU copy of the policy, since for one observation per worker the GPU round trip
+costs more than the math; the update stays on the GPU), plus `AdaptiveLR` (§7).
+
+Rehearsal workers, rung-specific dials and callbacks all live around this core;
+nothing replaces PPO itself.
+
+## 2. The ladder
+
+`scripts/ladder.py`. A **curriculum** of stages, each trained as a **rung**: a
+stage plus a recipe (rehearsal list, chunk size, step budget, mirror weight,
+difficulty dials) and a **gate**. Today's rungs:
+
+stand → shikiri_rise → stand_perturbed → walk_forward → walk_backward → strafe →
+walk_perturbed → crouch_walk → harder_perturbed → goto_facing → goto_opponent →
+drills_push → drills → sumo (self-play) → economy.
+
+How a rung is climbed:
+
+- **Warm start from the rung below.** A rung's first chunk starts from the
+  previous rung's `best.zip`; later chunks continue from the rung's own
+  `latest.zip`. Every stage shares one observation and action layout, so a single
+  network carries through the whole ladder (layout changes are handled by network
+  surgery, §12).
+- **Chunks and gates.** Training runs in chunks (2–10M steps); after each, the
+  gate is evaluated on deterministic episodes at full difficulty. Pass → `PASSED`,
+  move up. Out of `max_steps` → the climb stops "for a human look" rather than
+  climbing on a weak policy.
+- **Rehearsal** (against catastrophic forgetting). A quarter of the parallel
+  envs (`--rehearse-frac` 0.25) run earlier stages, each drawing one stage from the
+  rung's list per episode, run as at the end of its own rung (dials at the top,
+  no hand-hold). The list follows a rule: every earlier stage that isn't contained
+  in a later one or in the rung's own stage (the long comment above `LADDER`).
+  Rehearsal earned its place twice: forward walking slipped while learning
+  backward, and the strategy slots would fade during plain sumo without drills
+  rehearsed.
+- **Fresh exploration on a new skill.** A converged policy barely explores, so a
+  rung can raise the action noise to a floor when it starts
+  (`explore_log_std`, `train.py --min-log-std`; walk_forward uses -0.9) and add an
+  entropy bonus.
+- **Run bookkeeping.** A rung's run lives in `runs/_live/<run>` while being
+  climbed, then moves to `runs/<run>`; `runs/ladder.log` records every chunk,
+  eval and the human NOTEs explaining each change.
+
+The design follows the usual staged curricula of legged robotics: skills that
+each make the next one learnable (stand, rise, recover, walk, crouch, approach,
+engage), rather than throwing the policy straight into bouts.
+
+## 3. Adaptive difficulty
+
+`sumo/difficulty.py`, `train.py --dials`, `runs/<run>/difficulty.json`. After
+OpenAI's Automatic Domain Randomization and the terrain curriculum of legged_gym
+(Rudin et al. 2021).
+
+Each rung has one number, the **difficulty**, 0 to 1. It drives the rung's
+**dials**, each moved linearly through a range as the difficulty goes 0 → 1:
+
+| dial | what it turns | example |
+|---|---|---|
+| `body` | share of the league body randomization draws from (§9) | 0.5 → 1 |
+| `push` | the strongest shove (`Pushes.push_scale`) | walk_perturbed 0.4 → 0.6 |
+| `hand_hold` | fading help (§5), 1 → -1, gone by 0.5 | crouch_walk, goto, drills |
+| stage dials | anything a stage declares in `Stage.DIALS` | crouch_walk `depth` 0.9 → 0.65, `low_start`, `press`; drills `strength`, `style`, `shikiri` |
+
+**The rule** (`Adapter`). Training episodes of the rung's own stage are judged as
+the gate judges eval episodes (`episode_success`). Every `window` (60) episodes
+that *began at the current difficulty*:
+
+- success ≥ 0.5 (`DIFFICULTY_UP`) → +0.02
+- success < 0.25 (`DIFFICULTY_DOWN`) → -0.02, but never more than 0.2 (the
+  **backslide**) under its high-water mark
+- in between → hold
+
+The gate is always judged with every dial at its top, so a rung passes only at
+difficulty 1.
+
+**Per-episode-type difficulty** (`TypedAdapter`). A stage that mixes episode
+types (forward / backward / strafe / still walks, shikiri starts, strategy
+slots) gives **each type its own difficulty**, moved by its own episodes. The env
+draws the type *before* the body and dials (`SumoEnv.set_type_dials`), so each
+episode runs at its own type's settings. A mastered type keeps getting harder
+while a struggling one stays easier. The rung's difficulty is the types'
+nominal-weighted mean (what the ladder logs and rehearsal runs at).
+
+Lessons that shaped it (from `runs/ladder.log`):
+
+- *Fixed-difficulty steps stall.* walk_perturbed straight at push 0.6 stalled at
+  ~0.3 success for 30M steps, nearly all falls under the long leans, while at 0.4
+  it kept ~90% up. So the push became a dial, ramped 0.4 → 0.6.
+- *One shared difficulty starved the mix.* On harder_perturbed every type crept
+  up but the mean never crossed the threshold, so the difficulty never left 0 in
+  40M steps. Per-type difficulty fixed that.
+- *Thresholds are not the gate.* Until 2026-11-17 the rise threshold was the
+  gate (0.75) and the fall threshold half of it. No type reached 0.75 in 80M
+  steps: mastery at *every* difficulty is a higher bar than the gate's at one.
+  Learning signal (success x failure) peaks near 0.5, where terrain curricula
+  move on, so the thresholds became 0.5 / 0.25.
+
+## 4. The teacher
+
+`sumo/teacher.py`, `train.py --teacher` (on for every ladder rung),
+`runs/<run>/teacher.json`. After Teacher-Student Curriculum Learning (Matiisen et
+al. 2017) and ALP-GMM (Portelas et al. 2019).
+
+Difficulty decides *how hard* each episode type is; the teacher decides *how
+often* each is drawn. Every 100 of the rung's training episodes:
+
+```
+gap_t    = max(0, nominal-weighted mean success - success_t)
+target_t = nominal_t x (1 + 2 x gap_t), kept within [0.5, 2] x nominal_t
+share_t <- halfway from share_t to target_t
+```
+
+`success_t` is a fast EMA (~50 episodes) of that type's success. **Learning
+progress guard:** a type under 5% success whose fast EMA isn't at least 0.02
+over its slow EMA (~250 episodes) gets *no* boost. More samples of a task with
+no gradient yet only take samples away from the rest. That is the
+"sample by learning progress, not by failure" lesson of ALP-GMM.
+
+Only sampling changes. The difficulty, the gate, the pundit score and rehearsal
+all use the nominal shares, so oversampling a type can't move any of them by
+itself. The viewer's training panel charts the shares (EPISODE MIX).
+
+## 5. Hand-holds and training aids
+
+Help that makes a task learnable early and is gone before the gate. There are
+two kinds, distinguished by what turns them down.
+
+### Hand-holds (faded by the difficulty)
+
+`Stage.hand_hold`, a dial run 1 → -1, so full help at difficulty 0 and none from
+0.5 on. Each stage has its own kind:
+
+- **Action prior blending** (`Stage.hand_hold_prior`, `shape_action`): a
+  scripted helper proposes an action (NaN in the slots it leaves alone), and the
+  executed action is `(1-k)·policy + k·prior`. PPO still trains on the policy's
+  own output (`env.raw_action`). crouch_walk steers the hip-height action toward
+  the asked-for height; goto rungs add a velocity hint toward the goal; drills
+  add a walk-at-them hint (backward for hiki once touching).
+- **Easier setups**: goto_opponent and the drills start nearer the opponent,
+  the drills with the pair shifted toward the bales behind the opponent.
+- **Opening help only** (`hh_time`, `hh_fade`): crouch_walk's help is full for
+  the first 1 s of an episode and gone by 2 s. Held all episode, the wrestler
+  learned to hang off the lift.
+
+### Training aids (faded by rung steps)
+
+Set by `Stage.set_progress` from the steps trained on the rung. Never present
+in ladder evals.
+
+- **Training wheels** (`assist_*`, Yu, Turk & Liu 2018): a spring-damper on the
+  pelvis that only engages past a 0.35 rad lean, so a normal gait feels nothing
+  and only a fall gets caught. No push along the walk: tracking is still earned
+  by the legs.
+- **Pull + light gravity** (`aid_*`): a capped horizontal leash toward a point
+  moving at the commanded velocity, used for strafing.
+- **Downward press** (crouch_walk, dial `press`): a push straight down on the
+  pelvis while it is over the asked-for height, never a lift, with a per-step
+  cost. Without it the policy stood at ~0.97 of its height whatever was asked
+  (98% of steps), so it never visited the low stances it needed to learn. The
+  cost makes crouching on its own cheaper than being pushed.
+- **Walking starts** (`Locomotion.walk_start`; jump-start RL, Uchendu et al.
+  2023). In a share of episodes the gait generator alone walks the wrestler at the
+  commanded velocity for 0.6–2 s inside `reset`, then hands over mid-stride. None
+  of those steps reach PPO. The share falls 70% → 15% over the rung's first 20M
+  steps. (They replaced kicked "stagger"/"swing" reference-state starts: a
+  frozen pose plus a shove isn't a real walk.)
+- **Foot guide** (`guide_*`): a reference-motion reward on the feet only, from
+  `data/walk_guide.json`, faded out between 10M and 30M rung steps so the policy
+  settles into its own gait.
+- **Head-steadiness ramp** (`head_ramp`): the head-jitter cost ramps in from 2M
+  to 15M rung steps, since early stepping is anything but smooth.
+
+### Early termination as shaping
+
+crouch_walk's **off-height cutoff** ends an episode once the hips stay 0.07 off
+the asked-for height for 3 s. The height reward alone (raised 0.4 → 1.0) never
+got the policy off standing tall, because standing tall was safe and well paid.
+The cutoff removed that option. (harder_perturbed later dropped it again to let
+its per-type difficulties climb; it keeps the height reward and the gate's
+height_hold test.)
+
+## 6. Mirror-symmetry loss
+
+`sumo/symmetric_ppo.py`, maps in `sumo/mirror.py`, test in
+`scripts/check_mirror.py`. After Yu, Turk & Liu 2018, "Learning Symmetric and
+Low-Energy Locomotion".
+
+**Why.** The walk_forward champion trained without it limped: the right foot
+took ~2x the footsteps of the left at half the length. Every task is left-right
+symmetric, so rather than adding per-gait reward terms, the policy is asked to be
+symmetric directly.
+
+**The loss**, added to PPO's on every minibatch:
+
+```
+L_sym = w · ( mean |μ(M_o s) − M_a μ(s)|²  +  0.5 · mean (V(M_o s) − V(s))² )
+```
+
+`μ` is the actor's mean action, `V` the critic. `M_o` and `M_a` are the
+observation and action mirror maps: **signed permutations**, each its own
+inverse. They swap left and right parts, negate lateral components (heading-frame
+y, and x/z of angular velocities, which are pseudovectors), negate centre joints
+about x or z, negate the walk command's left and turn, and shift the gait clock
+by half a stride ((sin, cos) → (−sin, −cos)). Gradients flow through both halves.
+
+Details that make it exact:
+
+- **Symmetric normalization.** The loss works on normalized observations, which
+  is only correct if `VecNormalize`'s statistics are mirror-symmetric.
+  `symmetrize_rms` replaces them with the mixture of the stats and their mirror
+  image before every update, so `norm(M_o x) = M_o norm(x)`.
+- **Symmetric noise.** The state-independent `log_std` is projected onto its
+  mirror-symmetric part after every optimizer step.
+- **Ramp-in.** The weight ramps in linearly over 2M steps from the run's first
+  chunk that used it (`mirror_start.txt`), so a policy warm-started from an
+  asymmetric one isn't yanked into symmetry at once.
+- **Verified against the physics.** `check_mirror.py` runs a mirrored copy of an
+  episode and checks it steps bit-for-bit as the mirror image of the original,
+  rewards included. With `--model` it measures how one-sided a policy is.
+
+**Weights.** 1.0 on every rung (rehearsal mixes earlier stages into every chunk,
+so a rung without it would let one-sided habits creep back), 0.3 on the bout
+rungs. A real rikishi favours a side (migi- / hidari-yotsu), so the last
+observation pair is **handedness** (own, opponent's), which the mirror negates. A
+lefty is exactly a mirrored righty, and a symmetric policy can still favour a
+side, keyed on that input.
+
+## 7. KL-adaptive learning rate
+
+`sumo/adaptive_lr.py`, `train.py --kl-lr 0.01` (`KL_TARGET` in `ladder.py`),
+`runs/<run>/lr.json`. This is rsl_rl's "adaptive" schedule (legged_gym and the ETH
+locomotion work built on it), applied per update rather than per minibatch.
+
+After each PPO update, using the update's mean approximate KL between old and
+new policy:
+
+- KL > 2 × target → lr ÷ 1.5
+- KL < ½ × target → lr × 1.5
+- clamped to [1e-5, 1e-3]; carried between chunks in `lr.json`
+
+**Why.** At a fixed 3e-4, harder_perturbed's updates ran at KL ~0.02 with ~23% of
+samples clipped, and its full-difficulty gate score sat at ~0.49 for 45M steps
+while the difficulty climbed to 0.52. Updates that coarse keep a policy at
+good-enough without letting it make the small corrections that holding off a
+shove needs. A smoke run settled near 6e-5. In the chunks after the switch, the
+pundit score rose from 0.65 to 0.72 (`runs/ladder.log`, 2026-11-17). That is a
+before/after observation, not a controlled comparison.
+
+It sits beside SB3's own `target_kl` (0.03), which stops an update's epochs early
+when one minibatch overshoots. The adaptive rate keeps updates from getting there
+in the first place.
+
+## 8. Asymmetric actor-critic
+
+`train.py mask_privileged`, `env.PRIV_OBS`, `Stage.privileged_obs`. After Pinto et
+al. 2018.
+
+The last observation inputs are for the critic only:
+
+- the push being applied right now (force / body weight, point, time left, on);
+- the hidden body-randomization errors (friction, strength, muscle speed, §9).
+
+The actor's first layer has zero weights on those columns and a gradient hook
+that masks them, so Adam never moves them. The deployed policy can never depend
+on anything a bout won't show it. The critic, meanwhile, can tell "that went badly
+because I was shoved" from "that went badly because of my action", which gives
+lower-variance advantages on the push rungs. In bout rungs the same block could
+carry the opponent's hidden state (centralized training, decentralized
+execution).
+
+## 9. Body randomization
+
+`BODY_DR` in `ladder.py`, `roster.random_athlete`, `train.py --body-difficulty`.
+Domain randomization over the league, in the spirit of Automatic Domain
+Randomization, with the body shown to the policy as in Yu et al.'s "universal
+policies".
+
+Each episode the learner is a made-up wrestler: a height and weight from the
+league's distribution plus two special tags, spread over a share of the league
+(the `body` dial, 0.5 → 1 with the difficulty). The policy **sees** its own height
+and weight z, its tags' modifiers and the opponent's size, so it can learn a style
+per body rather than one cautious average. On top come small **hidden** errors in
+friction, strength and muscle speed that it never sees (the critic does, §8): true
+domain randomization for robustness.
+
+The gate must hold on **every** one of five fixed eval bodies (median, giant,
+tiny, tall_light, short_heavy), each with its own seeds. Shared seeds made every
+body meet the same shoves, so one unlucky pair of long leans zeroed a whole
+episode type.
+
+Per-body precomputed starts follow the same idea. The shikiri crouch
+(`sumo/shikiri.py`, `data/shikiri_postures.json`) and the crouch postures
+(`sumo/posture.py`, `data/crouch_postures.json`) are solved per grid body, and
+each episode takes the nearest body's. One averaged pose was "nobody's posture":
+the old fixed shikiri pose rolled back onto the mawashi within a second on every
+eval body.
+
+## 10. The subconscious walk
+
+`sumo/gait.py`, `scripts/walk_lab.py`, `scripts/tune_gait.py`,
+`scripts/warm_start_walk.py`. The idea is Policies Modulating Trajectory
+Generators (Iscen et al. 2018) and Lee et al. 2020's foot trajectory generator.
+Walking isn't what we're here to teach, so the policy gets a walking routine it
+can *call on*, the way a person walks without thinking about each step, while it
+attends to the wrestling.
+
+### The generator
+
+Four action numbers (forward/back, left/right, turn, hip height) drive a
+programmatic **step cycle** whose foot motion is *added* to the policy's own foot
+targets, never replacing them. Swing feet follow a cycloid; the stride is linear
+in the commanded velocity, so commands mix (half forward + half right is the true
+diagonal); turning swings each foot's spot round the hips. A dead zone of ±0.1
+keeps action noise from starting a walk.
+
+Balance helpers make the cycle walk on its own across body sizes: stance-leg
+weight support (−JᵀF feed-forward torque), SIMBICON-style torso PD through the
+stance hips, Raibert foot placement, stance-foot feedback (ankle/hip strategy),
+swing feet aimed through the actual pelvis tilt, and an upright chest. **All of
+them scale with the walk command's size and are fully off at zero**, so a policy
+that never moves its walk command runs on exactly the controller it was trained
+on.
+
+Forward and backward walks each have their own parameter set (`*_fwd`,
+`*_back`), blended by command direction, and a crouched set (`*_low`) blends in
+by the measured hip height.
+
+### Tuning it without RL
+
+The cycle is an optimization problem of its own, solved before any policy uses
+it. `tune_gait.py` scores a parameter set by walking a grid of bodies (no policy)
+through a table of commands plus stress runs (command changes, shoves): 2 × share
+of the run upright, plus tracking if it never fell. Modes: **CMA-ES** (pycma, with
+BIPOP restarts), a **Latin-hypercube screen** with a parameter-importance report
+that seeds CMA-ES starts, **rescore** (does the cheap fidelity's ranking hold at
+full fidelity?) and one-parameter **probes**. Directional sub-spaces
+(`--space fwd` / `back`) retune one walk while leaving every other walk as it was.
+
+The walk lab (`walk_lab.tscn`) shows the same grid live, steerable and shovable,
+with every helper switchable.
+
+### Handing it to the policy
+
+The first walk_forward run, starting from a widened stand_perturbed policy, stood
+still for 5M steps: noise on an action it had never used didn't add up to a walk.
+Three things fixed that:
+
+1. **Imitation warm start** (kickstarting / behaviour cloning, then DAgger;
+   Schmitt et al. 2018, Ross et al. 2011). Before PPO, the actor is fitted to an
+   expert: while walking, the walk lab controller with walk command = commanded
+   velocity / max speed; otherwise the original policy with a zero walk command.
+   Two pitfalls:
+   - *Copycat*: the last walk command is in the observation, so plain cloning
+     learns "keep walking if I was walking" and never starts. Those inputs are
+     shuffled across the dataset, which forces the walk to be read off the
+     velocity command.
+   - *Drift*: cloned on the expert's states alone, the policy slid back into its
+     old stance within half a second. DAgger rounds roll out the fitted policy
+     itself and have the expert label the states it reaches.
+2. **Walking starts** (§5): the generator walks for the first 0.6–2 s, then
+   hands over mid-stride.
+3. **Mixed commands keep the mapping honest.** Trained on forward walks alone,
+   the policy asked for a forward walk whatever it was told (96% of steps when
+   told to walk backward). walk_forward now mixes in still and backward episodes,
+   and walk_backward restarted from a refresher warm start.
+
+The same pattern carried the **hip height**: first a crouch from the policy's
+own foot targets (which it never managed), then a hip-height action, then hip
+height moved *into* the generator with per-body crouch postures added on top,
+and finally made relative to the asked-for height so a neutral action means
+"crouch as asked" and the policy only corrects.
+
+### What was rejected
+
+A **march-in-place** generator (one step-effort number, direction taken from the
+body's own velocity) was A/B-tested against the directional walker on
+walk_perturbed and crouch_walk. It tied on the plateaued rung and lost on the
+one still learning, and it wasn't faster in wall-clock time either. The
+directional walker stays (`docs/experiments.md`).
+
+## 11. Reward design
+
+Shared by every stage (`Stage.posture_terms`):
+
+- small costs for muscle effort, action jerk and head acceleration;
+- **action-bound slack**: the policy may output ±4 while the body uses ±1, and
+  every stage charges `0.05 · Σ(excess)²`. Without that slack PPO's Gaussian
+  means drift past the clip, where they get no gradient, and the policy freezes
+  into bang-bang control. That is what stalled the first shikiri_rise runs (74%
+  of action means pinned). Training logs a `sat` column so drift shows early.
+- falling (any non-sole touch) or, from the opponent stages on, ring-out ends
+  the episode with a fixed penalty.
+
+Locomotion (`Locomotion`):
+
+- **velocity tracking split between body and feet**: half the body's velocity,
+  half the smoothed midpoint of the feet. Leaning or falling moves the body but
+  not the feet, so it only earns half;
+- **footstep (air-time) bonus** at touchdown (legged_gym's "feet air time"),
+  paid only for a swing that carried the foot ≥ 5 cm along the command (no kicking
+  a leg back to push the body forward);
+- **periodic gait rewards** (Siekmann et al.): feet on the clay in stance and off
+  it in swing, by the generator's own clock;
+- posture and facing terms scaled by how well it's tracking, so standing still
+  can't farm them.
+
+Others: crouch_walk's height reward is two Gaussian kernels (a wide one so
+standing tall feels a partial crouch pay off, a narrow one for holding it);
+**pushes are sized by tipping moment**, not raw force, so a shove is equally hard
+on the head as on the hips (`Pushes`; with raw force, upper-body leans caused
+~45% of falls); drills pay small per-slot **strategy shaping** scaled by the
+`style` dial (§14).
+
+## 12. Network surgery between rungs
+
+One network climbs the whole ladder, but the observation and action layouts grew
+along the way (gait clock, walk command, hip height, touch block, strategy code).
+`train.py load_init` rebuilds an older policy at today's sizes **without changing
+its behaviour** (function-preserving growth, in the spirit of Net2Net):
+
+- new inputs: zero first-layer weights (`obs_columns` maps old to new);
+- new outputs: zero weights and bias (a walk command of 0 keeps the generator
+  off), with a small log-std of -2 so their noise stays mostly inside the dead zone;
+- `VecNormalize` stats padded (`widen_obs_rms`); inputs that never varied before
+  get unit scale instead of a divide-by-zero that would clip them to ±10;
+- **silencing unseen inputs** (`silence_unseen_opponent`): a policy that has
+  never had an opponent has random, never-trained first-layer weights on every
+  opponent input (a constant zero input gets no gradient). They are zeroed, actor
+  and critic, so the inputs start silent and are learned from there.
+
+A widened `stand`, `shikiri_rise` or `stand_perturbed` policy gives bit-identical
+actions and the same gate scores as the original. Occasionally one output is
+reset by hand when it has drifted somewhere useless: the hip-height output sat
+past its clamp with no signal, and was re-initialized with a bias picked from a
+quick sweep (`runs/ladder.log`, 2026-11-15).
+
+## 13. Judging policies
+
+- **Gate**: the eval episodes' success share at full difficulty, plus any metric
+  conditions (`track`, `height_hold`, `face_hips`, `goal_dist`), on every eval
+  body. Episode types are **stratified** at their nominal shares
+  (`type_schedule`), with fixed seeds per body, so every policy meets the same
+  episodes.
+- **Pundit score** (`ladder.pundit_score`): the gate eval's success scaled down by
+  the worst metric short of its threshold, 0..1, logged with its standard error.
+  On a rung with a difficulty, `best.zip` is the policy with the highest pundit
+  score, not the highest training return: with the difficulty moving and the
+  teacher reweighting, return is highest on the easy stretches. (It used to be
+  the worst body's gate ratio, which was mostly the unluckiest body's draw.) A
+  best scored on other seeds is re-scored before it is compared.
+- **Eval size from the noise**: harder_perturbed evaluates 20 episodes per body,
+  because at 10 one body's success has a standard error of ~0.13 around a 0.8
+  policy, and a good one would fail on luck.
+- **Regression check** (`regression.json`): after a rung passes, its `best.zip`
+  is run through every earlier rung's gate, log-only, to catch forgetting that
+  rehearsal missed.
+
+## 14. Strategy codes and drills
+
+`sumo/strategies.py`, `stages.Drills`, `docs/strategies.md` (the full plan).
+After AlphaStar's strategy statistic `z`; DIAYN and PSRO are planned for later.
+
+The actor gets a one-hot **strategy code** `z` over 8 slots: 5 named (oshi,
+tsuppari, yotsu, henka, hiki) and 3 free; all zeros means "your call". The drill
+rungs ask for a slot each episode against a standing opponent, and only a win **by
+that slot's play** counts. The finish is named by the kimarite classifier
+(`sumo/kimarite.py`) and must fall in the slot's group. Each slot has a small
+shaping reward (steady hand force for oshi, stamina-draining strikes for
+tsuppari, belt grips for yotsu, ...), paid only for the slot being played so the
+slots are pushed apart, and scaled by the `style` dial down to a floor it keeps
+(at 0, the slots collapse back to one answer). Each slot is an episode type, so
+the teacher and per-type difficulty follow each one on its own. The mirror maps
+leave `z` unchanged: a strategy has no side.
+
+Not built yet: a discriminator to give the free slots distinct styles, `sumo`
+with styles, and a per-wrestler tactics bandit.
+
+## 15. Self-play and economy
+
+**sumo** (`climb_generations`): self-play in **generations**, as in AlphaGo
+Zero's evaluator. The learner trains against a pool of its own past snapshots,
+sampled with an exponential bias toward recent ones but keeping old ones for
+robustness (`OpponentStage`). After each chunk it plays 400 bouts against the
+current champion and is crowned the next generation if it scores ≥ 0.55 (draws
+half), **and** doesn't score under 0.5 against the older champions. That second
+test guards against rock-paper-scissors cycling. The rung ends after 3 chunks in
+a row crown nobody, or 20 generations.
+
+**economy** (`climb_economy`, `stages.Economy`): sumo plus a small stamina
+reward, trained against sumo's champions. Its weight adapts between chunks like a
+**Lagrange multiplier** on a win-rate constraint: × 1.5 while the learner holds
+even with the final champion (lower 95% bound of its score ≥ 0.45), × 0.5 when it
+doesn't. It passes once the learner holds even **and** drains at most 0.9 of the
+champion's stamina per second. That buys less wasted movement without losing
+ground.
+
+Neither has been climbed yet; the ladder is at harder_perturbed.
+
+## 16. References
+
+| technique | source |
+|---|---|
+| PPO | Schulman et al. 2017 |
+| Mirror-symmetry loss, training wheels | Yu, Turk & Liu 2018, "Learning Symmetric and Low-Energy Locomotion" |
+| Adaptive difficulty | OpenAI et al. 2019 (Automatic Domain Randomization); Rudin et al. 2021 (legged_gym terrain curriculum) |
+| KL-adaptive learning rate | rsl_rl / legged_gym (Rudin et al. 2021) |
+| Teacher by learning progress | Matiisen et al. 2017 (TSCL); Portelas et al. 2019 (ALP-GMM) |
+| Asymmetric actor-critic | Pinto et al. 2018 |
+| Universal policy over body parameters | Yu, Tan, Liu & Turk 2017 |
+| Trajectory generator under the policy | Iscen et al. 2018 (PMTG); Lee et al. 2020 |
+| Raibert foot placement, SIMBICON torso control | Raibert 1986; Yin, Loken & van de Panne 2007 |
+| Capture point (balance inputs) | Pratt et al. 2006 |
+| Kickstarting / behaviour cloning | Schmitt et al. 2018; Rajeswaran et al. 2018 |
+| DAgger | Ross, Gordon & Bagnell 2011 |
+| Jump-start RL (walking starts) | Uchendu et al. 2023 |
+| Periodic reward composition | Siekmann et al. 2021 |
+| Function-preserving network growth | Chen, Goodfellow & Shlens 2016 (Net2Net) |
+| Strategy statistic `z`, league | Vinyals et al. 2019 (AlphaStar) |
+| Generational champions | Silver et al. 2017 (AlphaGo Zero) |
+| CMA-ES (gait tuning) | Hansen 2016; pycma |

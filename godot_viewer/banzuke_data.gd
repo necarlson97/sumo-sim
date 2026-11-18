@@ -11,7 +11,7 @@ extends RefCounted
 ##      as honbasho.new_banzuke makes. `demo_titles` [yokozuna, ozeki] hands the
 ##      top of that order titles, to see the whole ladder of ranks.
 ##
-## An entry: {id, shikona, kanji, stable (kanji), stable_name, label ("M7E"), group ("maegashira"),
+## An entry: {id, shikona, kanji, stable (kanji), stable_name, stable_id, label ("M7E"), group ("maegashira"),
 ## tier (0 yokozuna .. 4 maegashira), num (7), side ("east"), place (0 = top
 ## of the whole banzuke)}.
 
@@ -82,6 +82,7 @@ static func entries(seed := 1, demo_titles := [0, 0], only := []) -> Array:
 			"id": id, "shikona": w.get("shikona", id), "kanji": str(w.get("shikona_kanji", "")),
 			"stable": str(stable_kanji.get(w.get("stable", ""), "")),
 			"stable_name": str(_stable_name(w.get("stable", ""))),
+			"stable_id": str(w.get("stable", "")),
 			"label": label, "group": GROUPS[maxi(tier, 0)], "tier": maxi(tier, 0),
 			"num": int(label.substr(1, label.length() - 2)),
 			"side": "west" if label.ends_with("W") else "east",
@@ -172,3 +173,24 @@ static func gyoji_names_en(top: Array) -> Array:
 		var word: String = str(top[i]["shikona"]).split(" ")[0].to_upper()
 		out.append("%s %s-%s" % [houses[i % 2], word, ends[mini(i, 3)]])
 	return out
+
+
+## Every stable (data/stables), sorted by id.
+static func load_stables() -> Array:
+	var out := []
+	var dir := data_dir().path_join("stables")
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".json"):
+			var st = _json(dir.path_join(f))
+			if st is Dictionary:
+				out.append(st)
+	out.sort_custom(func(a, b): return str(a["id"]) < str(b["id"]))
+	return out
+
+
+## The stable whose arena hosts basho `n` (1 = the first): they take turns,
+## in order of id, like the real calendar's fixed round of venues. ({} if none.)
+static func host(stables: Array, n: int) -> Dictionary:
+	if stables.is_empty():
+		return {}
+	return stables[posmod(n - 1, stables.size())]

@@ -24,9 +24,9 @@ const CARD := Vector2(360, 440)
 const RADIUS := 28
 const BORDER := 4
 const FRAME_INSET := 13.0       # the hue-coloured inner rule, like a shikishi's gilt edge
-const PRINT_H := 408.0          # the print image's height: all prints share one mm scale
-const PRINT_AT := Vector2(-25, -16)   # keeps the print centred where it was at 340 px
-const PRINT_JITTER := Vector2(12, 10)   # how far (px) the print may sit off PRINT_AT
+const PRINT_PX_PER_MM := 1.774  # every print at one scale, so bigger hands print bigger
+const PRINT_CENTRE := Vector2(149, 188)  # where the print image's centre sits on the card
+const PRINT_JITTER := Vector2(12, 10)   # how far (px) the print may sit off PRINT_CENTRE
 const MAX_TILT := deg_to_rad(25.0)      # and how far off straight
 const KANJI_RECT := Rect2(186, 20, 154, 334)   # the shikona's column, over the print
 const KANJI_GAP := -0.24        # space between kanji, a share of their size (<0: overlap)
@@ -41,6 +41,9 @@ const SEAL_RED := Color("e0533f")
 ## Yokozuna and ozeki for the made-up order used before any basho is run
 ## (banzuke_data.entries demo_titles); the lab sets it with --titles=Y,O.
 static var demo_titles := [0, 0]
+## The English name's face: "sans" (Style.font) or "brush" (the banzuke's brush
+## face), both distance-field so the ink shader can rough their edges.
+static var name_face := "sans"
 static var _ranks := {}
 
 var wrestler_id := ""
@@ -160,10 +163,21 @@ func setup(id: String) -> void:
 	lm.set_shader_parameter("thin", 0.2)
 	lm.set_shader_parameter("skip", 0.22)
 	lm.set_shader_parameter("rough", 0.55)
-	lm.set_shader_parameter("thin_ink", hue.lightened(0.35))
+	lm.set_shader_parameter("thin_ink", hue.lightened(0.35))   # fades lighten, toward the pill / paper
+	lm.set_shader_parameter("msdf_px_range", float(Style.MSDF_PX_RANGE))
+	lm.set_shader_parameter("msdf_rough", 1.6)
 	letters.material = lm
 	ink_mats.append(lm)
 	add_child(letters)
+	var stamp := IconStamp.new()
+	stamp.card = self
+	stamp.size = CARD
+	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var im := lm.duplicate() as ShaderMaterial
+	im.set_shader_parameter("msdf_px_range", 0.0)
+	stamp.material = im
+	ink_mats.append(im)
+	add_child(stamp)
 	var cols := seal_columns(rank)
 	if not cols.is_empty():
 		var seal := Seal.new()
@@ -196,8 +210,8 @@ func _print(rng: RandomNumberGenerator) -> Control:
 	var px: Array = m["size_px"]
 	var mm_per_px := float(m["mm_per_px"])
 	var r := ColorRect.new()
-	r.size = Vector2(PRINT_H * float(px[0]) / float(px[1]), PRINT_H)
-	r.position = PRINT_AT + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * PRINT_JITTER
+	r.size = Vector2(float(px[0]), float(px[1])) * mm_per_px * PRINT_PX_PER_MM
+	r.position = PRINT_CENTRE - r.size * 0.5 + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * PRINT_JITTER
 	r.pivot_offset = r.size * 0.5
 	r.rotation = rng.randf_range(-MAX_TILT, MAX_TILT)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -220,6 +234,33 @@ func _print(rng: RandomNumberGenerator) -> Control:
 	r.material = mat
 	ink_mats.append(mat)
 	return r
+
+
+## Where the stable pill and its parts go: {pill, icon, icon_rect, text, font,
+## size, text_at}, or {} for no stable.
+func stable_pill() -> Dictionary:
+	var stable := str(_stable.get("name", "")).to_upper()
+	if stable == "":
+		return {}
+	var sf := Style.font(700, true)
+	var fs := 11
+	var ss := sf.get_string_size(stable, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var h := ss.y + 8.0
+	var icon: Texture2D = BanzukeInk.stable_icon(str(_stable.get("id", "")))
+	var icon_side := h - 4.0
+	var pad := 9.0
+	var text_x := pad + (icon_side + 4.0 if icon else 0.0)
+	var at := Vector2(FRAME_INSET + 16.0, 396)
+	return {
+		"pill": Rect2(at, Vector2(text_x + ss.x + pad, h)),
+		"icon": icon, "icon_rect": Rect2(at + Vector2(pad - 2.0, 2.0), Vector2.ONE * icon_side),
+		"text": stable, "font": sf, "size": fs, "text_at": at + Vector2(text_x, 4 + sf.get_ascent(fs)),
+	}
+
+
+## The stable pill's colour: deep enough for paper-coloured lettering on it.
+static func pill_colour(h: Color) -> Color:
+	return Color.from_hsv(h.h, minf(h.s * 1.1, 0.75), minf(h.v, 0.8) * 0.82)
 
 
 ## Band fills (light, middle, deep) and the line colour for a skin hue.
@@ -264,6 +305,8 @@ class Brush extends Control:
 		var kanji := str(card._w.get("shikona_kanji", ""))
 		var kr: Rect2 = card.KANJI_RECT
 		if kanji != "":
+			# the plain brush face, not a distance-field one: its overlapping strokes
+			# give Godot's MSDF generator bad patches (see banzuke_ink.font)
 			BanzukeInk.vertical(self, kanji, kr, card.KANJI_INK, card.KANJI_WEIGHT, 1.0, 1.0, 0.0, card.KANJI_GAP, false)
 			BanzukeInk.spatter(self, kr.grow(-10), card.SPATTERS, 0.45, card.ink_seed, card.KANJI_INK)
 
@@ -293,21 +336,38 @@ class Seal extends Control:
 class Lettering extends Control:
 	var card
 
+	func _name_font() -> Font:
+		match card.name_face:
+			"brush":
+				return BanzukeInk.font(0.4, true)
+		return Style.font(800, true)
+
 	func _draw() -> void:
 		var w: Dictionary = card._w
 		var hue: Color = card.hue
 		var shikona := str(w.get("shikona", card.wrestler_id)).to_upper()
-		var nf := Style.font(800)
+		var nf := _name_font()
 		var left: float = card.FRAME_INSET + 16.0
-		var width: float = card.CARD.x - left * 2.0
-		var ns := 20
+		var width: float = card.SEAL.position.x - card.SEAL_JITTER.x - left - 6.0   # clear of the seal
+		var ns := 20 if card.name_face == "sans" else 24
 		while ns > 12 and nf.get_string_size(shikona, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x > width:
 			ns -= 1
 		draw_string(nf, Vector2(left, 386), shikona, HORIZONTAL_ALIGNMENT_LEFT, width, ns, Style.INK)
-		var stable := str(card._stable.get("name", "")).to_upper()
-		if stable != "":
-			var sf := Style.font(700)
-			var ss := sf.get_string_size(stable, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			var pill := Rect2(Vector2(left, 396), ss + Vector2(18, 8))
-			draw_style_box(Style.box(hue.lightened(0.35), 99), pill)
-			draw_string(sf, pill.position + Vector2(9, 4 + sf.get_ascent(11)), stable, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Style.INK)
+		# the stable's pill, deep in their hue, its icon and name cut out in paper
+		# (the icon is drawn by IconStamp: this control's shader reads every big
+		# texture as a distance-field font atlas)
+		var g: Dictionary = card.stable_pill()
+		if g.is_empty():
+			return
+		draw_style_box(Style.box(card.pill_colour(hue), 99), g["pill"])
+		draw_string(g["font"], g["text_at"], g["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, g["size"], Style.PAPER)
+
+
+## The stable pill's icon, through a plain (not distance-field) ink material.
+class IconStamp extends Control:
+	var card
+
+	func _draw() -> void:
+		var g: Dictionary = card.stable_pill()
+		if not g.is_empty() and g["icon"]:
+			draw_texture_rect(g["icon"], g["icon_rect"], false, Style.PAPER)

@@ -89,7 +89,9 @@ const TRENDS := [
 const DIALS := {
 	"difficulty": ["difficulty", Color("c9b458"), "difficulty: the rung's one 0-100% dial that drives the others. Training\n" +
 		"raises it while 50% or more of its episodes succeed, holds it above 25%, and lowers it\n" +
-		"below (never more than 20 points under its best). The gate is always judged at 100%."],
+		"below (never more than 20 points under its best). The gate is always judged at 100%.\n" +
+		"It may go on to 150%, training harder than the gate (only the shoves grow past 100%);\n" +
+		"the chart stops at 100%, the legend gives the value."],
 	"push": ["shove strength", Color("f08a4b"), "push dial: the strongest training shove, as a share of the stage's full\n" +
 		"strength (each shove is drawn anywhere below it). Follows the difficulty."],
 	"body": ["body variety", Color("3aa6b4"), "body dial: how much of the league's range of bodies the learner is dealt\n" +
@@ -339,7 +341,8 @@ func _card() -> PanelContainer:
 			SWATCH_LINE, ("%s difficulty: this episode type's own difficulty. Each type's episodes move\n" % str(t)) +
 			"its own (same rule as the rung's) and run at its dials, so a type the policy has\n" +
 			"mastered gets harder while one it struggles with stays easier. The rung's\n" +
-			"difficulty is their mean at the nominal shares.\n\nOver this run:" + _stairs_text(stairs)))
+			"difficulty is their mean at the nominal shares. Past 100% it trains harder than the\n" +
+			"gate judges (stronger shoves); the line stays at the top.\n\nOver this run:" + _stairs_text(stairs)))
 	col.add_child(chart2)
 	col.add_child(key2)
 	# a short window has no room for two charts: then the first takes the score and the
