@@ -7,6 +7,7 @@
   data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, age (starting_age + sim_years),
                             size, skin, tags, face (eyes, mouth),
                             body hair (a style from assets/body_hair; no key: none),
+                            handedness ("right" / "left", for their tegata print),
                             rank, history and joint injuries (injuries.py)
   data/banzuke.json         the current ranking (see honbasho.py)
 
@@ -246,6 +247,7 @@ def resolve_athlete(spec: str) -> Athlete:
 
 # ---------------------------------------------------------------------- looks
 OUTTIE_SHARE = 0.10   # of people with an outie belly button (the rest are innies)
+LEFT_SHARE = 0.10     # of people who are left-handed
 BODY_HAIR_SHARE = 0.25   # of wrestlers with back hair, split evenly over the styles
 BODY_HAIR_DIR = os.path.join(os.path.dirname(DATA_DIR), "assets", "body_hair")
 # age at the first basho: normal, median 24, kept to 17..30 (makuuchi debuts run
@@ -398,7 +400,27 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
         wrestlers[i]["outtie"] = True
     assign_body_hair(rng, wrestlers)
     assign_ages(rng, wrestlers)
+    assign_handedness(rng, wrestlers)
     return wrestlers, stables
+
+
+def assign_handedness(rng, wrestlers: list[dict]):
+    """Give every wrestler without one a "handedness": about LEFT_SHARE of them
+    "left" (at least one in any group of 5+), the rest "right". Placed after the
+    other looks ("body_hair" / "outtie")."""
+    todo = [w for w in wrestlers if "handedness" not in w]
+    if not todo:
+        return
+    n_left = round(len(todo) * LEFT_SHARE)
+    if n_left == 0 and len(todo) >= 5:
+        n_left = 1
+    lefties = set(rng.choice(len(todo), n_left, replace=False).tolist()) if n_left else set()
+    for i, w in enumerate(todo):
+        items = list(w.items())
+        at = next((j + 1 for j, (key, _) in reversed(list(enumerate(items)))
+                   if key in ("body_hair", "outtie")), len(items))
+        w.clear()
+        w.update(items[:at] + [("handedness", "left" if i in lefties else "right")] + items[at:])
 
 
 def body_hair_styles() -> list[str]:

@@ -11,6 +11,8 @@ extends Node3D
 ## live.py records next from the goals its replays list (stand still, walk
 ## forward, ... -- whatever the stage asks for), 0 back to its random mix; the
 ## pick goes to live_goal.json beside live.json, and the next replay cuts in.
+## L toggles fails only: live.py throws away episodes the gate would pass and sends
+## only failures (of the picked goal, or the mix), with how many passes it skipped.
 ## The icon before the title (status_icon.gd): a pulsing ring while a ladder process
 ## is climbing the rung the live replay came from (live_status.json beside live.json,
 ## which live.py keeps current from the ladder's pid), a skull when not (live.py just
@@ -104,6 +106,8 @@ var status_mtime := -1
 var goal_hint: Label         # live mode: the stage's goals under the key hints
 var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("" none)
 var goal_asked := false
+var fails_only := false      # live mode: L, show only failed episodes (synced from meta)
+var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -559,10 +563,17 @@ func _load_live() -> void:
 	head += ". Saved %s. Showcase #%d" % [_clock_12h(str(live_meta.get("policy_saved", "?"))),
 		int(live_meta.get("episode", 0))]
 	var result := str(live_meta.get("result", ""))
+	if live_meta.has("success") and result != "":
+		result += ", passed" if bool(live_meta["success"]) else ", failed"
 	head += (" (%s)." % result) if result != "" else "."
 	set_meta("title", head)
 	if goal_asked and str(live_meta.get("goal", "")) == goal_pending:
 		goal_asked = false
+	var meta_fails: bool = live_meta.get("fails_only") is Dictionary
+	if not fails_asked:
+		fails_only = meta_fails          # e.g. a viewer opened while live.py is in the mode
+	elif meta_fails == fails_only:
+		fails_asked = false
 	_update_goal_hint()
 
 
@@ -600,12 +611,12 @@ func _clock_12h(hms: String) -> String:
 ## shown in brackets and a requested one still being recorded marked with →.
 func _update_goal_hint() -> void:
 	var goals: Array = live_meta.get("goals", [])
-	goal_hint.visible = live_path != "" and goals.size() > 1
+	goal_hint.visible = live_path != "" and not live_meta.is_empty()
 	if not goal_hint.visible:
 		return
 	var shown := str(live_meta.get("goal_shown", ""))
 	var parts: Array[String] = []
-	for i in goals.size():
+	for i in (goals.size() if goals.size() > 1 else 0):
 		var item := "%d %s" % [i + 1, str(goals[i][1])]
 		if goal_asked and str(goals[i][0]) == goal_pending:
 			item = "→ " + item + " …"
@@ -617,8 +628,24 @@ func _update_goal_hint() -> void:
 		mix = "[0 random]"
 	elif goal_asked and goal_pending == "":
 		mix = "→ 0 random …"
-	parts.append(mix)
+	if goals.size() > 1:
+		parts.append(mix)
+	parts.append(_fails_hint())
 	goal_hint.text = " · ".join(parts)
+
+
+## "L fails only", "[L fails only: 12 passes skipped]", "→ L fails only …".
+func _fails_hint() -> String:
+	if fails_asked:
+		return "→ L fails only …" if fails_only else "→ L all episodes …"
+	var info = live_meta.get("fails_only")
+	if not fails_only or not info is Dictionary:
+		return "L fails only"
+	var n := int(info.get("skipped", 0))
+	var note := "%d pass%s skipped" % [n, "" if n == 1 else "es"]
+	if info.get("found") == false:
+		note = "no failure in %d, showing a pass" % (n + 1)
+	return "[L fails only: %s]" % note
 
 
 ## Number key n: ask live.py for goal n (0: the stage's random mix).
@@ -628,9 +655,26 @@ func _ask_goal(n: int) -> void:
 		return
 	goal_pending = "" if n == 0 else str(goals[n - 1][0])
 	goal_asked = true
+	_write_goal_request()
+
+
+## L: ask live.py for failed episodes only (of the goal showing or asked for), or back to all.
+func _toggle_fails_only() -> void:
+	if live_path == "" or live_meta.is_empty():
+		return
+	fails_only = not fails_only
+	fails_asked = true
+	if not goal_asked:
+		goal_pending = str(live_meta.get("goal", ""))
+	goal_asked = true                 # so the next replay cuts in at once
+	_write_goal_request()
+
+
+## live_goal.json: what live.py should record next ({"goal", "fails_only"}).
+func _write_goal_request() -> void:
 	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"goal": goal_pending}))
+		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only}))
 		f.close()
 	_update_goal_hint()
 
@@ -883,6 +927,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_train = not show_train
 				if train_panel:
 					train_panel.visible = show_train
+			KEY_L:
+				_toggle_fails_only()
 			KEY_I:
 				show_icons = not show_icons
 				if icons:

@@ -28,6 +28,14 @@ number keys write the one to show into live_goal.json beside the replay
 ({"goal": "backward"}, "" = the stage's own random mix). A new request cuts the
 wait (and any episode being recorded) short, so the next replay shows it.
 
+Fails only: the viewer's L key adds "fails_only": true to live_goal.json. Each
+finished episode is then judged as the gate judges it (difficulty.episode_success);
+a pass is thrown away and the next episode starts at once, without the real-time
+sleep, until one fails. Only failures reach the viewer, with how many passes were
+skipped on the way (meta "fails_only"). A search that finds none within
+--fail-search seconds sends its last episode anyway, marked found: false, so the
+viewer never waits forever on a policy that hardly fails.
+
 live_status.json beside the replay says which run a ladder process is climbing
 right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
 second of it starting, moving on or stopping; the viewer's header icon shows it.
@@ -120,14 +128,15 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     atexit.register(stop)
 
 
-def read_goal(path: str) -> tuple[float, str]:
-    """(mtime, requested goal) from the viewer's request file; '' = random."""
+def read_goal(path: str) -> tuple[float, str, bool]:
+    """(mtime, requested goal, fails only) from the viewer's request file; '' = random."""
     try:
         mtime = os.path.getmtime(path)
         with open(path) as f:
-            return mtime, str(json.load(f).get("goal") or "")
+            req = json.load(f)
+        return mtime, str(req.get("goal") or ""), bool(req.get("fails_only"))
     except (OSError, ValueError, AttributeError):
-        return 0.0, ""
+        return 0.0, "", False
 
 
 def shown_goal(stage) -> str:
@@ -170,12 +179,14 @@ def main():
                     help="the stage's own starts, without the training curriculum (as ladder evals)")
     ap.add_argument("--median", action="store_true",
                     help="always the run's own body, not a random one from the rung's body randomization")
+    ap.add_argument("--fail-search", type=float, default=90.0,
+                    help="fails-only mode: seconds to look for a failure before sending a pass anyway")
     args = ap.parse_args()
 
     lower_priority()
     import torch
     torch.set_num_threads(1)
-    import numpy as np
+    import random
     from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
@@ -194,6 +205,8 @@ def main():
     training = {}
     env_key = None
     episode = 0
+    search = None                  # fails only: {"t0": start, "skipped": passes thrown away}
+    seeds = random.Random()
     while True:
         run = args.run or current_ladder_run() or newest_run(args.which)
         zp = os.path.join(run_dirs.path(run), f"{args.which}.zip") if run else None
@@ -229,6 +242,7 @@ def main():
             except Exception as e:          # the card is a nicety; never stop the replays for it
                 print(f"no training summary ({e.__class__.__name__}: {e})", flush=True)
                 training = {}
+            search = None           # a new policy: count its passes afresh
             print(f"{time.strftime('%H:%M:%S')}  loaded {os.path.relpath(zp, ROOT)} "
                   f"(saved {time.strftime('%H:%M:%S', time.localtime(mtime))})", flush=True)
 
@@ -288,7 +302,13 @@ def main():
         env.stage.set_goal(goal or None)
         if rung_steps is not None and not args.unassisted:
             env.set_progress(rung_steps)
-        obs, _ = env.reset(seed=int(time.time()) % 100_000)
+        fails_only = goal_seen[2]
+        if not fails_only:
+            search = None
+        elif search is None:
+            search = {"t0": time.time(), "skipped": 0}
+        # a fresh seed each episode: a fails-only search can start several a second
+        obs, _ = env.reset(seed=seeds.randrange(2**31))
         ret = 0.0
         values = [policy.value(obs)]
         cut = False
@@ -302,11 +322,26 @@ def main():
                 cut = True              # the viewer asked for something else: record that instead
                 break
         if cut:
+            search = None
             continue
+        success = difficulty_mod.episode_success(stage, term, trunc, info)
+        found = None
+        if search is not None:
+            if success and time.time() - search["t0"] < args.fail_search:
+                search["skipped"] += 1
+                if search["skipped"] % 10 == 0:
+                    print(f"{time.strftime('%H:%M:%S')}  fails only: {search['skipped']} passes skipped, "
+                          f"still looking", flush=True)
+                continue
+            found = not success
         episode += 1
         meta = {"stage": stage, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
                 "policy_saved": time.strftime("%H:%M:%S", time.localtime(mtime)),
                 "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
+                "success": bool(success),
+                "fails_only": None if search is None else
+                {"skipped": search["skipped"], "found": found,
+                 "seconds": round(time.time() - search["t0"], 1)},
                 "return": round(ret, 1), "training": training,
                 "rung_steps": None if args.unassisted else rung_steps,
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
@@ -320,13 +355,18 @@ def main():
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file
+        search = None if search is None else {"t0": None, "skipped": 0}
         b = meta["body"]
         print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']} {env.t:.1f}s "
               f"{meta['result']}, return {ret:.0f}  ({b['height_cm']:.0f} cm, {b['weight_kg']:.0f} kg"
-              + (f", {' '.join(b['traits'])}" if b["traits"] else "") + ")", flush=True)
+              + (f", {' '.join(b['traits'])}" if b["traits"] else "") + ")"
+              + ("" if found is None else f"  [fails only: {meta['fails_only']['skipped']} pass(es) skipped"
+                 + ("" if found else ", no failure found") + "]"), flush=True)
         wake = time.time() + (args.interval if args.interval is not None else max(env.t, 2.0))
         while time.time() < wake and read_goal(goal_path) == goal_seen:
             time.sleep(0.25)            # a new goal request ends the wait
+        if search is not None:
+            search["t0"] = time.time()  # the next failure search starts after the wait
 
 
 def body_meta(env, difficulty: float | None) -> dict:

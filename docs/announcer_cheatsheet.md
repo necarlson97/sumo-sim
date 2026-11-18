@@ -40,6 +40,7 @@ become `_` (`desktop sumo` = `desktop_sumo`).
 |---|---|---|
 | `[scene: NAME]` | fades to black and back (0.4 s each way), switching to `announcer_scenes/NAME.tscn` | each visit starts at the scene's `cam_default` and `announcer_default` |
 | `[announcer: MARKER]` | teleports the announcer to the scene's `announcer_MARKER` | lasts until the next one or the scene changes |
+| `[announcer: off]` | takes the announcer off screen (hidden) in any scene; `[announcer: default]` or any marker brings them back | a scene with its own `announcer_off` marker uses that instead; a new scene brings them back at `announcer_default` |
 | `[cam: MARKER]` | eases the camera to `cam_MARKER` over 1 s | the camera cuts if this lands at the same moment as `[scene:]` |
 | `[cam: MARKER, 2.5]` | ... over 2.5 s | |
 | `[cam: MARKER, cut]` | ... instantly | |
@@ -67,6 +68,13 @@ them wins.
 - `bout` (or `wrestlers`, `ring`): between the wrestlers.
 - `gyoji`: the gyoji's head (falls back to `bout`).
 - `none` (or `ahead`): straight ahead.
+- Glances that ride with the announcer, for any scene: `up`, `down`, `left`,
+  `right`, `up_left`, `up_right`, `down_left`, `down_right`. Left and right are
+  the announcer's own, as in pose names: `[look: left]` turns toward screen
+  right when they face the camera. Up and down tilt as far as the head goes
+  (40°), left and right about 45°, the diagonals about 35° each way. They're
+  Marker3D children of the announcer (`LOOK_MARKERS` in `announcer.gd`), and
+  they win over a scene marker of the same name.
 - Any scene marker `look_NAME`.
 - In `projector`, `bout`, `wrestlers`, `gyoji` and `screen` all look at the screen.
 
@@ -101,7 +109,11 @@ them wins.
 - **What breaks a chain:** a different kind, a blank line, or a line without
   one.
 - **Timing:** chains keep their own pace, so they may run past the speech. The
-  show lengthens to let the last one finish.
+  show lengthens to let the last one finish. To have the voice wait for them,
+  put `[hold: popup]` after the last one (see the voice clock), e.g.
+  `[dyk: Each one has its own dohyo.] [hold: popup]`.
+- **`[hold: popup]` ends chains:** a popup after it starts a fresh box, even on
+  the next line.
 - **Overlaps:** side popups of different kinds share the top-right spot, so the
   newest wins. Space those out.
 
@@ -112,6 +124,8 @@ them wins.
 | `[hold: 2.5]` | pauses the voice for 2.5 s while the show goes on |
 | `[hold: bout]` | pauses until the playing replay's bout ends, plus 0.5 s, at its current speed |
 | `[hold: bout+1]` | ... and 1 s more |
+| `[hold: popup]` | pauses until every popup on screen (and the rest of its chain) has gone |
+| `[hold: popup+0.5]` | ... and 0.5 s more |
 | `[breath]` | a breath: 1 s of silence (what a blank line does) |
 | `[breath: 2.5]` | ... 2.5 s of silence (`[breath: 0.5]` for a short one) |
 | `[take: file.wav]` | the words after this are in their own recording (path relative to the script), so one take can be re-recorded alone |
@@ -149,15 +163,40 @@ write `[load: x] [pause]`.
 
 | Scene | Looks like | `announcer_` | `cam_` | `look_` |
 |---|---|---|---|---|
-| `overlay` | the announcer bottom-left on a transparent background | `default` | `default`, `close` | |
+| `overlay` | the announcer bottom-left on a transparent background | `default` (= `left`), `middle_left`, `middle`, `middle_right`, `right` (screen left to right) | `default`, `close` | |
 | `projector` | a standing desk, with the replay on a screen behind | `default` | `default` (wide), `close`, `screen` | `screen` |
 | `desktop_sumo` | a giant announcer behind an action-figure dohyo on their desk | `default` | `default`, `wide`, `close` (wrestlers' level), `announcer` (face) | |
-| `ringside` | beside the ring | `left`, `right` | `default` (wide), `left`, `right`, `bout` | |
+| `ringside` | beside the ring | `left`, `right` | `default` (wide), `left`, `right`, `bout`; low from the corners `low_front_left`, `low_front_right`, `low_back_left`, `low_back_right`; seated mid-side `judge_front`, `judge_back`, `judge_left`, `judge_right`; `high` (quarter view from above), `overhead` (straight down); plus the wrestler cameras below | |
 
 Markers are `Marker3D` nodes in `godot_viewer/announcer_scenes/NAME.tscn`.
 Move them in the editor, or add new ones (`cam_high`, `announcer_back`, ...)
 and they're usable straight away. `announcer_stage.gd` explains their metadata
 (`target`, `fov`, `face`, `on_floor`).
+In cues, `-` and `_` in a marker name are the same: `[announcer: middle-left]`.
+
+### Wrestler cameras
+
+In scenes with the replay on the set itself (`ringside`, `desktop_sumo`; not the
+projector's screen) these cameras follow the wrestlers of whatever replay is
+loaded. Use them with `[cam:]` like any marker; easing between them works too.
+The `_a` / `_b` ones are about wrestler A (east, the left card) or B (west).
+In the corner and judge names above, "front" is the side the scene's default
+camera looks from; the equilateral ones go by the wrestlers instead. With no two-wrestler
+replay loaded, they wait at the scene's default camera.
+
+| Camera | Shot |
+|---|---|
+| `equilateral_front` | level with the pair, square on to the line between them, A on the left |
+| `equilateral_back` | the same from the other side, B on the left |
+| `first_person_a` / `_b` | from that wrestler's eyes, looking at the other (very close in a clinch) |
+| `third_person_a` / `_b` | behind and above that wrestler |
+| `over_shoulder_a` / `_b` | behind that wrestler's right shoulder, at the other's face |
+| `eye_level_a` / `_b` | facing that wrestler at their eye height, from beside the other |
+| `hip_level_a` / `_b` | out from that wrestler's right hip, looking at the other |
+| `ground_level_a` / `_b` | by that wrestler's right foot, looking up at the other |
+
+They're smoothed over a fraction of a second so they don't shake with every
+hit, and scrubbing or rendering gives the same shot every time.
 
 ## Poses
 
@@ -207,7 +246,11 @@ For `[eyes:]`: `beady`, `closed`, `glare`, `gyoji`, `half_lidded`, `hollow`,
 - `,` / `.`: back / forward one frame.
 - Home: restart.
 
-The viewer reloads the timeline when it's rebuilt, keeping its place.
+The viewer reloads the timeline when it's rebuilt, keeping its place. With
+`voiceover.py` watching, saving a change to the viewer's own code or art
+(`godot_viewer/` scripts, scenes, shaders, or `assets/`) restarts the viewer. It
+comes back at the same moment, paused or playing as before, in the same window
+spot. `--no-restart` turns that off.
 
 **The build report** lists anything it couldn't follow: words not heard in the
 recording, unknown cues (passed through and ignored), `[hold: bout]` with no

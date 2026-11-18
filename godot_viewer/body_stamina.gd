@@ -3,9 +3,12 @@ extends Control
 ## stamina gauges. Every body part is a capsule (the head a disc) that fills
 ## from the bottom with the stamina of the joint that moves it: neck -> head,
 ## shoulder -> upper arm, elbow -> forearm, hip -> thigh, knee -> shin,
-## ankle -> foot. A part shows its most tired muscle group, the one that limits
-## it. The torso fills with body stamina instead (its spine joints' stamina is
-## in its tooltip). The wrestler faces us, so their left side is on our right.
+## ankle -> foot, and the trunk's three capsules as on the body: lumbar ->
+## abdomen, thoracic -> chest. A part shows its most tired muscle group, the one
+## that limits it. The mawashi (the pelvis, which no joint moves) fills with
+## body stamina instead, in the belt's colour, since it is the whole wrestler's
+## slow pool rather than one part's. The wrestler faces us, so their left side
+## is on our right.
 ## Hover a part for its number. A part that is draining faster than a slow
 ## rate pulses lighter, harder the faster it drains.
 ##
@@ -38,7 +41,7 @@ const OUTLINE := 2.5            # the white silhouette's width, all round the fi
 const SPENT := Color("e5484d")  # what a gauge's fill reddens toward as it empties
 const DRAIN_WINDOW := 0.5       # s over which a part's drain rate is measured
 const JOINT_DRAIN := 0.03       # /s a joint must drain at to pulse (~60% effort held)
-const BODY_DRAIN := 0.005       # /s for body stamina (the torso), which drains far slower
+const BODY_DRAIN := 0.005       # /s for body stamina (the mawashi), which drains far slower
 const PULSE_HZ := 2.0
 const PULSE_LIGHTEN := 0.25     # most a pulse lightens the fill toward white
 const A_EFFORT := 15            # sumo/wrestler.py: effort per effector, in EFFECTORS order
@@ -71,9 +74,14 @@ const PAD_TUCK := -1.5
 const STEPS := 10               # arc points per capsule end
 
 ## part -> [label, joint-name prefixes, capsule end a, end b, radius]
-## (end b == end a draws a disc). Sides use the wrestler's left / right.
+## (end b == end a draws a disc). Sides use the wrestler's left / right. The
+## trunk is the body's three side-to-side capsules (sumo/body.py): chest,
+## abdomen (the widest, the belly) and mawashi, which takes no joints (body
+## stamina, see BODY_PART).
 const PARTS := {
-	"torso":     ["Spine", ["lumbar_", "thoracic_"], Vector2(32, 40), Vector2(32, 78), 14.0],
+	"chest":     ["Chest (thoracic)", ["thoracic_"], Vector2(26, 41), Vector2(38, 41), 10.0],
+	"abdomen":   ["Abdomen (lumbar)", ["lumbar_"], Vector2(27, 63), Vector2(37, 63), 12.0],
+	"mawashi":   ["Body stamina", [], Vector2(25, 84), Vector2(39, 84), 8.0],
 	"head":      ["Head", ["neck_"], Vector2(32, 15), Vector2(32, 15), 11.0],
 	"uarm_l":    ["Left upper arm", ["shoulder_flex_l", "shoulder_abd_l", "shoulder_rot_l"], Vector2(51, 36), Vector2(53, 62), 5.0],
 	"farm_l":    ["Left forearm", ["elbow_l"], Vector2(53, 72), Vector2(54, 96), 4.5],
@@ -87,6 +95,9 @@ const PARTS := {
 	"foot_r":    ["Right foot", ["ankle_flex_r", "ankle_inv_r"], Vector2(23, 160), Vector2(18, 160), 3.5],
 }
 
+const BODY_PART := "mawashi"      # the part body stamina fills
+const TRUNK := ["chest", "abdomen", "mawashi"]
+
 var body_series := PackedFloat32Array()   # body stamina per frame, 0..1
 var part_series := {}                     # part -> PackedFloat32Array per frame, 0..1
 var dt := 0.02
@@ -97,6 +108,8 @@ var _shapes := {}                         # part -> PackedVector2Array outline
 var _halos := {}                          # part -> the same capsule grown by OUTLINE
 var skin := Style.CORAL                   # fill at full stamina
 var track := Style.PAPER                  # an empty gauge
+var belt := Style.LILAC                   # the mawashi's fill at full body stamina
+var belt_track := Style.PAPER             # .. and its empty gauge
 var actions: Array = []                   # raw policy action per frame, [] if none
 var halo_colour := {}                     # part -> its outline colour now
 var pad: Control                          # walk command, if the actions have one
@@ -118,9 +131,10 @@ var height_base := PackedFloat32Array()   # what A_HEIGHT is relative to, per fr
 ## `grip_log`: the replay's held grips per frame ("events" grips: `stride`
 ## fields per hand, left then right, the first the body held, -1 for none).
 ## `base_log`: the "train" log's height_base per frame ([] for always 1).
+## `belt_colour`: their mawashi's, for the body stamina gauge.
 func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Array = [],
 		light := Color.WHITE, grip_log: Array = [], stride := 4, base_log: Array = [],
-		ring_radius := 2.275) -> void:
+		ring_radius := 2.275, belt_colour := Style.LILAC) -> void:
 	actions = action_log
 	grips = grip_log
 	grip_stride = maxi(stride, 1)
@@ -128,6 +142,8 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	dt = frame_dt
 	skin = skin_colour
 	track = skin_colour.lerp(Color.WHITE, 0.7)
+	belt = belt_colour
+	belt_track = belt_colour.lerp(Color.WHITE, 0.7)
 	custom_minimum_size = SIZE
 	size = SIZE
 	mouse_filter = Control.MOUSE_FILTER_PASS
@@ -159,7 +175,8 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 		var d: Array = PARTS[p]
 		_shapes[p] = _capsule(d[2], d[3], d[4])
 		_halos[p] = _capsule(d[2], d[3], d[4] + OUTLINE)
-		halo_colour[p] = Color.WHITE
+		# the trunk has no effector effort of its own: it keeps the no-effort shade
+		halo_colour[p] = low_effort if p in TRUNK else Color.WHITE
 	for kind in DIALS_AT:
 		var dial_log: Array = info.get(kind, [])
 		if RadarDial.has_data(dial_log):
@@ -237,11 +254,11 @@ func update(t: float) -> void:
 	var back := i - int(round(DRAIN_WINDOW / dt))
 	body = _at(body_series, i)
 	var wave := 0.5 - 0.5 * cos(TAU * PULSE_HZ * t)
-	pulse["torso"] = _pulse(body_series, back, i, BODY_DRAIN) * wave
+	parts[BODY_PART] = body
+	pulse[BODY_PART] = _pulse(body_series, back, i, BODY_DRAIN) * wave
 	for p in part_series:
 		parts[p] = _at(part_series[p], i)
-		if p != "torso":
-			pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
+		pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
 	if feet:
 		feet.set_frame(i)
 	for dial in dials:
@@ -284,9 +301,10 @@ func _at(series: PackedFloat32Array, i: int) -> float:
 	return 1.0 if series.is_empty() else series[clampi(i, 0, series.size() - 1)]
 
 
-## The wrestler's colour when fresh, redder as `v` runs down.
-func colour(v: float) -> Color:
-	return skin.lerp(SPENT, 1.0 - clampf(v, 0.0, 1.0))
+## The wrestler's colour when fresh (the belt's for the mawashi), redder as
+## `v` runs down.
+func colour(v: float, p := "") -> Color:
+	return (belt if p == BODY_PART else skin).lerp(SPENT, 1.0 - clampf(v, 0.0, 1.0))
 
 
 func _draw() -> void:
@@ -298,11 +316,12 @@ func _draw() -> void:
 	# every empty track before any fill, so a full part covers its neighbours'
 	# tracks where they overlap (a shin's rounded top over the thigh's fill)
 	for p in PARTS:
-		draw_colored_polygon(_shapes[p], track)
-		_rim(_shapes[p], track)
+		var empty := belt_track if p == BODY_PART else track
+		draw_colored_polygon(_shapes[p], empty)
+		_rim(_shapes[p], empty)
 	for p in PARTS:
-		var v: float = body if p == "torso" else parts[p]
-		_fill(_shapes[p], v, colour(v).lerp(Color.WHITE, pulse.get(p, 0.0)))
+		var v: float = parts[p]
+		_fill(_shapes[p], v, colour(v, p).lerp(Color.WHITE, pulse.get(p, 0.0)))
 
 
 ## A gauge's fill: `fill` up from the bottom of `shape` to `v` of its height.
@@ -349,8 +368,6 @@ func _get_tooltip(at: Vector2) -> String:
 	for p in PARTS:
 		if Geometry2D.is_point_in_polygon(at, _shapes[p]):
 			hit = p
-	if hit == "torso":
-		return "Body stamina  %d%%\nSpine  %d%%" % [roundi(100.0 * body), roundi(100.0 * parts[hit])]
 	if hit != "":
 		return "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
 	return ""

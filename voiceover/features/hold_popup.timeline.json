@@ -1,0 +1,523 @@
+{
+ "version": 1,
+ "duration": 18.13,
+ "audio": [
+  {
+   "file": "F:/godot/sumo-sim/voiceover/features/.cache/bebebese_1da294a699b0e850.wav",
+   "start": 0.0,
+   "from": 0.0,
+   "to": 1.065
+  },
+  {
+   "file": "F:/godot/sumo-sim/voiceover/features/.cache/bebebese_1da294a699b0e850.wav",
+   "start": 9.025,
+   "from": 1.065,
+   "to": 3.105
+  },
+  {
+   "file": "F:/godot/sumo-sim/voiceover/features/.cache/bebebese_1da294a699b0e850.wav",
+   "start": 14.545,
+   "from": 3.105,
+   "to": 5.19
+  }
+ ],
+ "cards": [
+  {
+   "t0": 0.3,
+   "t1": 0.81,
+   "text": "Watch the box.",
+   "words": [
+    [
+     0.3,
+     0.43,
+     0,
+     5
+    ],
+    [
+     0.49,
+     0.62,
+     6,
+     9
+    ],
+    [
+     0.68,
+     0.81,
+     10,
+     14
+    ]
+   ],
+   "until": 2.81
+  },
+  {
+   "t0": 9.28,
+   "t1": 10.81,
+   "text": "I waited until the box was gone.",
+   "words": [
+    [
+     9.28,
+     9.41,
+     0,
+     1
+    ],
+    [
+     9.47,
+     9.73,
+     2,
+     8
+    ],
+    [
+     9.79,
+     10.05,
+     9,
+     14
+    ],
+    [
+     10.11,
+     10.24,
+     15,
+     18
+    ],
+    [
+     10.3,
+     10.43,
+     19,
+     22
+    ],
+    [
+     10.49,
+     10.62,
+     23,
+     26
+    ],
+    [
+     10.68,
+     10.81,
+     27,
+     32
+    ]
+   ],
+   "until": 12.81
+  },
+  {
+   "t0": 14.8,
+   "t1": 15.82,
+   "text": "And half a second more.",
+   "words": [
+    [
+     14.8,
+     14.93,
+     0,
+     3
+    ],
+    [
+     14.99,
+     15.12,
+     4,
+     8
+    ],
+    [
+     15.18,
+     15.31,
+     9,
+     10
+    ],
+    [
+     15.37,
+     15.63,
+     11,
+     17
+    ],
+    [
+     15.69,
+     15.82,
+     18,
+     23
+    ]
+   ],
+   "until": 17.82
+  }
+ ],
+ "mouth": [
+  [
+   0.0,
+   "x"
+  ],
+  [
+   0.3,
+   "mbp"
+  ],
+  [
+   0.33,
+   "ai"
+  ],
+  [
+   0.4105,
+   "x"
+  ],
+  [
+   0.49,
+   "mbp"
+  ],
+  [
+   0.52,
+   "e"
+  ],
+  [
+   0.6005,
+   "x"
+  ],
+  [
+   0.68,
+   "mbp"
+  ],
+  [
+   0.71,
+   "o"
+  ],
+  [
+   0.7905,
+   "x"
+  ],
+  [
+   9.28,
+   "mbp"
+  ],
+  [
+   9.31,
+   "e"
+  ],
+  [
+   9.3905,
+   "x"
+  ],
+  [
+   9.47,
+   "mbp"
+  ],
+  [
+   9.5,
+   "ai"
+  ],
+  [
+   9.5805,
+   "x"
+  ],
+  [
+   9.6,
+   "mbp"
+  ],
+  [
+   9.63,
+   "e"
+  ],
+  [
+   9.7105,
+   "x"
+  ],
+  [
+   9.79,
+   "mbp"
+  ],
+  [
+   9.82,
+   "wq"
+  ],
+  [
+   9.9005,
+   "x"
+  ],
+  [
+   9.92,
+   "mbp"
+  ],
+  [
+   9.95,
+   "e"
+  ],
+  [
+   10.0305,
+   "x"
+  ],
+  [
+   10.11,
+   "mbp"
+  ],
+  [
+   10.14,
+   "e"
+  ],
+  [
+   10.2205,
+   "x"
+  ],
+  [
+   10.3,
+   "mbp"
+  ],
+  [
+   10.33,
+   "o"
+  ],
+  [
+   10.4105,
+   "x"
+  ],
+  [
+   10.49,
+   "mbp"
+  ],
+  [
+   10.52,
+   "ai"
+  ],
+  [
+   10.6005,
+   "x"
+  ],
+  [
+   10.68,
+   "mbp"
+  ],
+  [
+   10.71,
+   "o"
+  ],
+  [
+   10.7905,
+   "x"
+  ],
+  [
+   14.8,
+   "mbp"
+  ],
+  [
+   14.83,
+   "ai"
+  ],
+  [
+   14.9105,
+   "x"
+  ],
+  [
+   14.99,
+   "mbp"
+  ],
+  [
+   15.02,
+   "ai"
+  ],
+  [
+   15.1005,
+   "x"
+  ],
+  [
+   15.18,
+   "mbp"
+  ],
+  [
+   15.21,
+   "ai"
+  ],
+  [
+   15.2905,
+   "x"
+  ],
+  [
+   15.37,
+   "mbp"
+  ],
+  [
+   15.4,
+   "e"
+  ],
+  [
+   15.4805,
+   "x"
+  ],
+  [
+   15.5,
+   "mbp"
+  ],
+  [
+   15.53,
+   "o"
+  ],
+  [
+   15.6105,
+   "x"
+  ],
+  [
+   15.69,
+   "mbp"
+  ],
+  [
+   15.72,
+   "o"
+  ],
+  [
+   15.8005,
+   "x"
+  ]
+ ],
+ "events": [
+  {
+   "t": 0.3,
+   "type": "line",
+   "line": 1,
+   "posed": false,
+   "row": 0
+  },
+  {
+   "t": 0.3,
+   "type": "scene",
+   "line": 1,
+   "scene": "overlay"
+  },
+  {
+   "t": 0.3,
+   "type": "title",
+   "line": 1,
+   "text": "Hold for popups",
+   "row": 0
+  },
+  {
+   "t": 0.3,
+   "type": "line",
+   "line": 2,
+   "posed": false,
+   "row": 1
+  },
+  {
+   "t": 1.065,
+   "type": "line",
+   "line": 3,
+   "posed": false,
+   "row": 2
+  },
+  {
+   "t": 1.065,
+   "type": "dyk",
+   "line": 3,
+   "text": "This popup has quite a lot of text, so it takes a few seconds to type out.",
+   "row": 2
+  },
+  {
+   "t": 1.065,
+   "type": "line",
+   "line": 4,
+   "posed": false,
+   "row": 3
+  },
+  {
+   "t": 1.065,
+   "type": "dyk",
+   "line": 4,
+   "text": "And it chains to this one too.",
+   "row": 3
+  },
+  {
+   "t": 1.065,
+   "type": "hold",
+   "kind": "hold",
+   "len": 7.96
+  },
+  {
+   "t": 9.025,
+   "type": "line",
+   "line": 5,
+   "posed": false,
+   "row": 4
+  },
+  {
+   "t": 11.065,
+   "type": "line",
+   "line": 6,
+   "posed": false,
+   "row": 5
+  },
+  {
+   "t": 11.065,
+   "type": "info",
+   "line": 6,
+   "text": "A short one.",
+   "row": 5
+  },
+  {
+   "t": 11.065,
+   "type": "hold",
+   "kind": "hold",
+   "len": 3.48
+  },
+  {
+   "t": 14.545,
+   "type": "line",
+   "line": 7,
+   "posed": false,
+   "row": 6
+  }
+ ],
+ "replays": {},
+ "popups": [
+  {
+   "kind": "title",
+   "start": 0.3,
+   "segs": [
+    {
+     "text": "Hold for popups",
+     "resize": 0.3,
+     "type0": 0.75,
+     "type1": 1.35
+    }
+   ],
+   "out": 2.85,
+   "end": 3.3
+  },
+  {
+   "kind": "dyk",
+   "start": 1.065,
+   "segs": [
+    {
+     "text": "This popup has quite a lot of text, so it takes a few seconds to type out.",
+     "resize": 1.065,
+     "type0": 1.815,
+     "type1": 4.775
+    },
+    {
+     "text": "And it chains to this one too.",
+     "resize": 5.775,
+     "type0": 6.075,
+     "type1": 7.275
+    }
+   ],
+   "out": 8.275,
+   "end": 9.025
+  },
+  {
+   "kind": "info",
+   "start": 11.065,
+   "segs": [
+    {
+     "text": "A short one.",
+     "resize": 11.065,
+     "type0": 11.815,
+     "type1": 12.295
+    }
+   ],
+   "out": 13.295,
+   "end": 14.045
+  }
+ ],
+ "popup_timing": {
+  "slide": 0.35,
+  "grow": 0.4,
+  "resize": 0.3,
+  "cps": 25.0,
+  "hold": 1.0,
+  "title_fade": 0.45,
+  "title_hold": 1.5
+ },
+ "report": [
+  "no audio beside hold_popup.txt: using bebebese babble"
+ ],
+ "script": "F:/godot/sumo-sim/voiceover/features/hold_popup.txt"
+}

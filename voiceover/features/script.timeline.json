@@ -1,6 +1,6 @@
 {
  "version": 1,
- "duration": 17.58,
+ "duration": 22.0,
  "audio": [
   {
    "file": "F:/godot/sumo-sim/voiceover/features/.cache/bebebese_2de20987967fd965.wav",
@@ -1079,6 +1079,63 @@
   }
  ],
  "replays": {},
+ "popups": [
+  {
+   "kind": "title",
+   "start": 0.3,
+   "segs": [
+    {
+     "text": "The Announcer",
+     "resize": 0.3,
+     "type0": 0.75,
+     "type1": 1.27
+    },
+    {
+     "text": "Episode one: breathing, poses and popups",
+     "resize": 2.77,
+     "type0": 3.07,
+     "type1": 4.67
+    }
+   ],
+   "out": 6.17,
+   "end": 6.62
+  },
+  {
+   "kind": "dyk",
+   "start": 10.04,
+   "segs": [
+    {
+     "text": "Popups of one kind on consecutive lines share a box.",
+     "resize": 10.04,
+     "type0": 10.79,
+     "type1": 12.87
+    },
+    {
+     "text": "The box resizes to fit the next text, then types it.",
+     "resize": 13.87,
+     "type0": 14.17,
+     "type1": 16.25
+    },
+    {
+     "text": "Only the last one slides away.",
+     "resize": 17.25,
+     "type0": 17.55,
+     "type1": 18.75
+    }
+   ],
+   "out": 19.75,
+   "end": 20.5
+  }
+ ],
+ "popup_timing": {
+  "slide": 0.35,
+  "grow": 0.4,
+  "resize": 0.3,
+  "cps": 25.0,
+  "hold": 1.0,
+  "title_fade": 0.45,
+  "title_hold": 1.5
+ },
  "report": [
   "no audio beside script.txt: using bebebese babble"
  ],

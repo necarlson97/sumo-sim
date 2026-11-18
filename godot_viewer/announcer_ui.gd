@@ -8,17 +8,20 @@ extends CanvasLayer
 ##
 ## Side popups ([info: ...] with info.png, [dyk: ...] "did you know" with
 ## star.png): the icon on a white disc slides in from the right, spins as a
-## white rounded box grows out of it to the left, the text types at TYPE_CPS,
-## holds HOLD, then the box shrinks back into the spinning icon and it slides
+## white rounded box grows out of it to the left, the text types out,
+## holds, then the box shrinks back into the spinning icon and it slides
 ## away.
 ##
 ## Title ([title: ...]): a large card fades in at the centre, sized to fit its
-## text, which types out; it holds TITLE_HOLD, then fades away.
+## text, which types out; it holds, then fades away.
 ##
-## Chains: popups of one kind on consecutive script lines (the events' "row")
-## share one box. It stays up after each text; when the next one's time comes
-## (but never before the last finished typing and held HOLD), the box resizes
-## to fit it over RESIZE and the new text types. Only the last one animates out.
+## Chains: popups of one kind on consecutive script lines share one box. It
+## stays up after each text; when the next one's time comes (but never before
+## the last finished typing and held), the box resizes to fit it and the new
+## text types. Only the last one animates out. All of that timing is worked
+## out by announce/timeline.py (PopupChains, so [hold: popup] can wait for it)
+## and read from the timeline's "popups" and "popup_timing"; this only sizes
+## the boxes and animates them.
 
 const Style = preload("res://style.gd")
 
@@ -31,20 +34,19 @@ const POP_TOP := 92.0
 const POP_RIGHT := 34.0
 const POP_SIZE := 19
 const DISC := 64.0                     # icon disc diameter
-const SLIDE := 0.35                    # s in / out
-const GROW := 0.4                      # s the box grows / shrinks (and the icon spins)
-const RESIZE := 0.3                    # s a chained box takes to fit its next text
-const TYPE_CPS := 25.0
-const HOLD := 1.0
 const TITLE_SIZE := 44
 const TITLE_MAX_W := 900.0             # text width before it wraps
 const TITLE_PAD := Vector2(44, 28)
-const TITLE_FADE := 0.45
-const TITLE_HOLD := 1.5
 const SIDE_KINDS := ["info", "dyk"]
 
+# phase lengths (s), from the timeline's "popup_timing"
+var SLIDE := 0.35                      # side popups: the disc slides in / out
+var GROW := 0.4                        # ... the box grows / shrinks (and the icon spins)
+var RESIZE := 0.3                      # a chained box fitting its next text
+var TITLE_FADE := 0.45
+
 var cards: Array = []
-var chains: Array = []                 # see _build_chains
+var chains: Array = []                 # the timeline's "popups", each seg with its box "size"
 
 var _sub_box: PanelContainer
 var _sub: Label
@@ -122,7 +124,7 @@ func _text_label(size: int, weight: int) -> Label:
 
 func setup(timeline: Dictionary) -> void:
 	cards = timeline.get("cards", [])
-	_build_chains(timeline.get("events", []))
+	_build_chains(timeline)
 
 
 ## `fade`: 0 clear .. 1 black.
@@ -173,48 +175,16 @@ func _update_sub(t: float) -> void:
 
 # ------------------------------------------------------------------ popups
 
-## chains: [{kind, row, start, end, out (when the last text's hold ends),
-## segs: [{text, resize (when the box starts fitting this text), type0, type1
-## (the typing span), size (the box, px)}]}], in start order.
-func _build_chains(events: Array) -> void:
-	chains.clear()
-	var open := {}                     # kind -> its latest chain
-	for e in events:
-		var kind := str(e.get("type"))
-		if not (kind in SIDE_KINDS or kind == "title"):
-			continue
-		var row := int(e.get("row", -10))
-		var c = open.get(kind)
-		if c != null and row <= int(c["row"]) + 1:
-			c["events"].append(e)
-			c["row"] = row
-		else:
-			c = {"kind": kind, "events": [e], "row": row}
-			open[kind] = c
-			chains.append(c)
+func _build_chains(timeline: Dictionary) -> void:
+	var tm: Dictionary = timeline.get("popup_timing", {})
+	SLIDE = float(tm.get("slide", SLIDE))
+	GROW = float(tm.get("grow", GROW))
+	RESIZE = float(tm.get("resize", RESIZE))
+	TITLE_FADE = float(tm.get("title_fade", TITLE_FADE))
+	chains = timeline.get("popups", [])
 	for c in chains:
-		_schedule(c)
-
-
-func _schedule(c: Dictionary) -> void:
-	var title: bool = c["kind"] == "title"
-	var hold := TITLE_HOLD if title else HOLD
-	var evs: Array = c["events"]
-	c["start"] = float(evs[0]["t"])
-	var segs: Array = []
-	var t: float = c["start"] + (TITLE_FADE if title else SLIDE + GROW)
-	for i in evs.size():
-		var text := str(evs[i]["text"])
-		var resize: float = c["start"]
-		if i > 0:
-			resize = maxf(float(evs[i]["t"]), float(segs[i - 1]["type1"]) + hold)
-			t = resize + RESIZE
-		segs.append({"text": text, "resize": resize, "type0": t, "type1": t + text.length() / TYPE_CPS,
-			"size": _box_size(text, title)})
-	c["segs"] = segs
-	c["out"] = float(segs[-1]["type1"]) + hold
-	c["end"] = c["out"] + (TITLE_FADE if title else GROW + SLIDE)
-	c.erase("events")
+		for seg in c["segs"]:
+			seg["size"] = _box_size(str(seg["text"]), c["kind"] == "title")
 
 
 ## The box that fits `text`, padding included.

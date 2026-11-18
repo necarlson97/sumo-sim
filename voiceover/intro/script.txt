@@ -1,17 +1,42 @@
+[scene: ringside] [cam: bout]
+[load: injury_demo\bout_0]
+[speed: .05]
+[announcer: off]
+[cam: equilateral_front]
 [title: "... Pink giants, as unique as the frescoes from a famous cathedral.]
 [title: …They come together in equilibrium, their legs intertwined, their fingers grasping each other's sash.]
-[title: The fringe standing erect. Their muscles flexing. Legs rooted to the earth. Blood coursing though their veins."]
-[title: ~Jean Cocteau]
+[cam: hip_level_a]
+[title: The fringe standing erect. Their muscles flexing.]
+[cam: leg_level_b]
+[title: Legs rooted to the earth. Blood coursing though their veins." ~Jean Cocteau][hold: popup+0.5]
 
 
-You remember being a kid and staring at murmuring birds,
-Or wishing you could scoop a school of minnows into your cupped hands?
+[scene: overlay] [announcer: middle_left] [unload]
+[look: up] You remember being a kid and staring at murmuring birds,
+[look: down right] Or wishing you could scoop a school of minnows into your cupped hands?
 
 
-I feel like most of my projects have been about that,
-in one way or another.
-This is just another one of those.
+[look: cam] I feel like most of my projects have been about that,
+[look: down] in one way or another.
+[look: cam] [pose: explain] This is just another one of those.
 
 
-Hello!
+[scene: desktop_sumo]
+[look: cam] [pose: hello] Hello!
 Uh - I am the announcer!
+[load: median_shikiri_rise]
+I'm gonna tell you a bit about how I trained up these wrestlers from flailing babies
+[load: injury_demo\bout_2]
+to sumo pros!
+Or something approximating it.
+
+
+[unload] [scene: ringside]
+[look: cam] Note that sumo is a beautiful millennial old cultural heritage,
+[pose: surprise_cheeks] and a blood sport.
+It's a million-page story, one that I just started to skim,
+and this is just a toy computer program.
+[look: down] I'm going to try to represent some fun details here and there,
+[look: cam] but don't take any of this as an accurate representation of the tradition.
+[look: down_left] [pose: sad_slump] I'm just a little pink bobble-head,
+[look: cam] [pose: shrug_high] I don't know anything!

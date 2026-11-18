@@ -1,0 +1,6 @@
+[scene: overlay] [cam: close] [pose: hand_on_chin] [look: up] Hmm, let me think.
+[pose: hand_on_chin] [look: down] Down here?
+[pose: hand_on_chin] [look: left] My left.
+[pose: hand_on_chin] [look: right] My right.
+[pose: hand_on_chin] [look: up_right] Up and right.
+[pose: hand_on_chin] [look: cam] And back to you.

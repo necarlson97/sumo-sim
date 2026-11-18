@@ -59,6 +59,21 @@ loops when run on its own. For a still: `-- --shot=F:\abs\out.png [--at=S]
 [--side=east|west] [--view=DEG] [--back=M]`; `-- --orbit=2` runs it fast.
 Shikona kanji come from `data/kanji.json` (`shikona_kanji` in each wrestler file).
 
+Two banzuke posters, each drawn at a fixed page size in its own viewport
+(`--size=1800x2400`) and fitted to the window; `-- --shot=F:\abs\out.png` saves the
+page. `res://text_banzuke.tscn` is the printed sheet: kanji only, East right / West
+left, top ranks at the outer edges, three tiers, column width, size and stroke weight
+(`banzuke_ink.gd`, FontVariation embolden) by rank; stable kanji (`kanji.json`
+"stables") stand where a real one has the birthplace; the ink is textured by
+`banzuke_ink.gdshader` (patchy thinning, specks, rough edges; tune its uniforms), rules
+wobble and a few spatters (`SPATTERS`, seeded) land on it. `res://picture_banzuke.tscn`
+is the same order as a poster of posed wrestlers in kesho-mawashi (ortho camera),
+names by the heads, and four gyoji (`announcer_figure.gd`, `skin` / `robe` set) in
+the top four wrestlers' kesho colours down the middle. Ranks come from
+`banzuke_data.gd`: `data/banzuke.json`, else the wrestler files' `rank`, else a
+seeded order (`--seed=N`) with no titles; `--titles=Y,O` hands its top Y yokozuna
+and O ozeki for a preview.
+
 The walk lab is another scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if
 nothing is listening on port 8765, and stops on exit. For a still:
@@ -114,6 +129,12 @@ arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- 
 [--wrestler=ID] [--hair=STYLE|none] [--amount=A]` (amount scales the patches). Each wrestler starts in their roster style (`"body_hair"` in their
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
 
+The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,
+print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]]
+[--zoom=Z] [--shot=F:\abs\out.png]`. The prints are per-band 2D signed distance PNGs in
+`data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
+wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
+
 The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 (`poses.gd`) on roster wrestlers. Dragging a hand, foot or the belt poses them by IK,
 and letting go (or Save) rewrites the `POSES` block of `poses.gd`: `-- --shot=F:\abs\out.png [--mode=pose|poses|roster]
@@ -154,6 +175,8 @@ wq, fv, l, x).
 Scripts usually live in Google Drive (`sumo-sim/scripts`, Google Docs, plus any
 recording named like the doc). `scripts\voiceover.py` (run with `.venv-voice`)
 lists them, mirrors the picked one to `voiceover/<name>/`, builds it, opens the
-viewer and rebuilds whenever the doc or audio changes on Drive; `--render`
+viewer and rebuilds whenever the doc or audio changes on Drive, and restarts
+the viewer (same time, paused state and window spot, via `--state`) when
+`godot_viewer/` or `assets/` files change (`--no-restart` to stop that); `--render`
 makes `voiceover/<name>/<name>.webm` instead, `--pick N` skips the menu. The
 service-account key is `voiceover/my-claude-*.json` (gitignored).

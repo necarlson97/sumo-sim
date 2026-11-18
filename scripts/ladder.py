@@ -184,6 +184,10 @@ BACKSLIDE = 0.2
 # goal curricula move on. The gate still asks for its rate at difficulty 1.
 DIFFICULTY_UP = 0.5
 DIFFICULTY_DOWN = 0.25
+# Each rung's learning rate adapts to keep PPO's updates near this approx KL
+# (sumo/adaptive_lr.py, train.py --kl-lr; None: a fixed 3e-4). From 2026-11-17: at the
+# fixed rate harder_perturbed ran at KL ~0.02, ~23% clipped, and its gate score was flat.
+KL_TARGET = 0.01
 #
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
@@ -649,6 +653,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--min-log-std", str(rung["explore_log_std"])]
     if rung.get("ent_coef"):
         cmd += ["--ent-coef", str(rung["ent_coef"])]
+    if KL_TARGET:
+        cmd += ["--kl-lr", str(KL_TARGET)]
     if rung.get("mirror"):
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
     if rung.get("generations") or rung.get("economy"):

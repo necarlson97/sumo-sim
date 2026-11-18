@@ -19,7 +19,8 @@ extends Node3D
 ##
 ## On top: blinks (face.gd, seeded), breathing (the belly and chest swell),
 ## a slow weight shift, the head turning toward `look_at_world` (null: with
-## the torso), and the mouth shape the host sets in `mouth` (an art name in
+## the torso; `look_point` turns the announcer's own look_* markers into such
+## points), and the mouth shape the host sets in `mouth` (an art name in
 ## assets/mouths/rhubarb/).
 ##
 ## This node's transform places the announcer; a scaled node makes a giant
@@ -44,6 +45,21 @@ const LOOK_RATE := 6.0                 # 1/s the head turns toward its target
 const LOOK_YAW := 75.0                 # degrees the head turns from the torso at most
 const LOOK_PITCH := 40.0
 const JUMP := 0.5                      # s: a clock step bigger than this snaps the head
+## Look markers riding with the announcer (its frame: +X its left, +Z forward),
+## for [look: up] and so on: small glances that need no scene marker. Left and
+## right are the announcer's own, as in the pose names. Angles from the head
+## (at about 1.55 m): up / down go as far as the head tilts (LOOK_PITCH), left /
+## right about 45 degrees, the diagonals about 35 each way.
+const LOOK_MARKERS := {
+	"up": Vector3(0.0, 2.6, 0.6),
+	"down": Vector3(0.0, 0.5, 0.9),
+	"left": Vector3(0.9, 1.55, 0.9),
+	"right": Vector3(-0.9, 1.55, 0.9),
+	"up_left": Vector3(0.6, 2.25, 0.85),
+	"up_right": Vector3(-0.6, 2.25, 0.85),
+	"down_left": Vector3(0.6, 0.85, 0.85),
+	"down_right": Vector3(-0.6, 0.85, 0.85),
+}
 
 var poses := {}                        # name -> Rig.load_all entry
 var pose_track: Array = []             # [t, name], sorted
@@ -70,6 +86,11 @@ func _ready() -> void:
 		idle = ["stand"]
 	figure = Figure.new()
 	add_child(figure)
+	for n in LOOK_MARKERS:
+		var m := Marker3D.new()
+		m.name = "look_" + n
+		m.position = LOOK_MARKERS[n]
+		add_child(m)
 	_cap.resize(Rig.N)
 	for i in Rig.N:
 		_cap[i] = CAP["torso"] if i in Rig.TORSO else CAP["hand"] if i in [Rig.HAND_L, Rig.HAND_R] else CAP["limb"]
@@ -142,6 +163,12 @@ func _pick_idle(rng: RandomNumberGenerator, cur: String) -> String:
 	while n == cur:
 		n = idle[rng.randi_range(0, idle.size() - 1)]
 	return n
+
+
+## The world point of the announcer's own marker look_<name>, or null when it has none.
+func look_point(name: String):
+	var m := get_node_or_null("look_" + name) as Node3D
+	return m.global_position if m else null
 
 
 func pose_at(t: float) -> String:

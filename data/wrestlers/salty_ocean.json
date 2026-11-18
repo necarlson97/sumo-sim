@@ -25,6 +25,7 @@
   "eyes": "squint",
   "mouth": "frown",
   "outtie": false,
+  "handedness": "right",
   "policy": null,
   "rank": null,
   "history": [],

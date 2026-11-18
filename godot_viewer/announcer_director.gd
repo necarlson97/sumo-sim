@@ -17,6 +17,11 @@ extends Node3D
 ##       (then e.g. ffmpeg -i out.avi -c:v libvpx-vp9 -b:v 0 -crf 30 -c:a libopus out.webm).
 ##
 ## Without --timeline, the newest voiceover/*/*.timeline.json plays.
+##
+## `--state=F:/abs/x.json` keeps the viewer's place across restarts
+## (scripts/voiceover.py restarts it when the viewer's code changes): if the
+## file exists it starts from there (time, paused, window position and size),
+## and it rewrites the file as that changes.
 
 const Announcer = preload("res://announcer.gd")
 const UI = preload("res://announcer_ui.gd")
@@ -56,6 +61,9 @@ var _streams := {}
 var _clip = null
 var _warned := {}
 var _poll := 0.0
+var state_path := ""
+var _state_poll := 0.0
+var _state_last := ""
 
 
 func _ready() -> void:
@@ -68,6 +76,8 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
 			shot["at"] = float(arg.substr(5))
+		elif arg.begins_with("--state="):
+			state_path = arg.substr(8)
 	if tl_path == "":
 		tl_path = _newest_timeline()
 	cam = Camera3D.new()
@@ -97,6 +107,40 @@ func _ready() -> void:
 		t = shot.get("at", 0.0)
 		paused = true
 		shot["frames"] = 0
+	elif state_path != "" and not movie:
+		_restore_state()
+
+
+## Pick up where a previous viewer left off (--state).
+func _restore_state() -> void:
+	if not FileAccess.file_exists(state_path):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(state_path))
+	if not d is Dictionary:
+		return
+	t = clampf(float(d.get("t", 0.0)), 0.0, duration)
+	paused = bool(d.get("paused", false))
+	var win := get_window()
+	if d.has("size"):
+		win.size = Vector2i(int(d["size"][0]), int(d["size"][1]))
+	if d.has("pos"):
+		win.position = Vector2i(int(d["pos"][0]), int(d["pos"][1]))
+
+
+func _save_state(delta: float) -> void:
+	_state_poll -= delta
+	if _state_poll > 0.0:
+		return
+	_state_poll = 0.25
+	var win := get_window()
+	var text := JSON.stringify({"t": snappedf(t, 0.01), "paused": paused,
+		"pos": [win.position.x, win.position.y], "size": [win.size.x, win.size.y]})
+	if text == _state_last:
+		return
+	_state_last = text
+	var f := FileAccess.open(state_path, FileAccess.WRITE)
+	if f:
+		f.store_string(text)
 
 
 func _newest_timeline() -> String:
@@ -174,6 +218,8 @@ func _process(delta: float) -> void:
 		paused = true
 	t = maxf(t, 0.0)
 	_apply(t)
+	if state_path != "" and not movie and not shot.has("path"):
+		_save_state(delta)
 	if shot.has("path"):
 		_take_shot()
 
@@ -193,24 +239,30 @@ func _apply(at: float) -> void:
 	_clock_replay(at)
 	# the announcer's spot
 	var m := stage.default_marker("announcer")
+	var off := false            # [announcer: off] with no announcer_off marker: hidden
 	for e in _ann_ev:
 		if float(e["t"]) > at:
 			break
 		if float(e["t"]) >= since - 1e-4:
-			var mm := stage.marker("announcer", str(e["at"]))
+			var mm := stage.default_marker("announcer") if str(e["at"]) == "default" else stage.marker("announcer", str(e["at"]))
+			off = mm == null and str(e["at"]) == "off"
 			if mm:
 				m = mm
-			else:
+			elif not off:
 				_warn("no marker announcer_%s in %s" % [e["at"], sid])
+	announcer.visible = not off
 	if m:
 		announcer.global_transform = stage.announcer_xf(m)
+	stage.update_cams()
 	_place_camera(at, since)
 	var look := ""
 	for e in _look_ev:
 		if float(e["t"]) > at:
 			break
 		look = str(e["look"])
-	announcer.look_at_world = stage.look_point(look, cam) if look != "" else null
+	# the announcer's own markers (up, down, left, right, ...) first, then the scene's
+	var lp = announcer.look_point(look) if look != "" else null
+	announcer.look_at_world = lp if lp != null else (stage.look_point(look, cam) if look != "" else null)
 	var eyes := ""
 	for e in _eyes_ev:
 		if float(e["t"]) > at:

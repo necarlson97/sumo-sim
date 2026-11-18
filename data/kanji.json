@@ -1,5 +1,5 @@
 {
-  "_note": "Kanji for every word a shikona can be built from (sumo/roster.py: GENERIC_EPITHETS, the stables' epithets and nouns, the tags' epithets). A wrestler's shikona_kanji is their two words' kanji run together. Loose, evocative renderings, not translations.",
+  "_note": "Kanji for every word a shikona can be built from (sumo/roster.py: GENERIC_EPITHETS, the stables' epithets and nouns, the tags' epithets). A wrestler's shikona_kanji is their two words' kanji run together. Loose, evocative renderings, not translations. \"stables\": each stable's name as the banzuke writes it where a real one has the birthplace (banzuke_data.gd).",
   "epithets": {
     "Anchored": "錨", "Armoured": "鎧", "Ashen": "灰", "Barrel": "樽", "Basking": "陽",
     "Black": "黒", "Breathing": "息", "Broad": "広", "Bulging": "膨", "Bursting": "爆",
@@ -38,5 +38,9 @@
     "Storm": "嵐", "Tetrahedron": "四面", "Throne": "座", "Tide": "潮", "Tortoise": "亀",
     "Vertex": "頂", "Wave": "波", "Wedge": "楔", "Whale": "鯨", "Willow": "柳",
     "Wraith": "霊"
+  },
+  "stables": {
+    "ancient_lizards": "古蜥", "angular_solids": "稜石", "lost_spirits": "迷霊",
+    "oceaneers": "海人", "royal_bloods": "王血", "volcanics": "火山", "wind_walkers": "風歩"
   }
 }

@@ -1,0 +1,7 @@
+[scene: overlay] [title: Hold for popups]
+Watch the box.
+[dyk: This popup has quite a lot of text, so it takes a few seconds to type out.]
+[dyk: And it chains to this one too.] [hold: popup]
+I waited until the box was gone.
+[info: A short one.] [hold: popup+0.5]
+And half a second more.

@@ -405,6 +405,9 @@ def main():
     ap.add_argument("--act-on-device", action="store_true",
                     help="run rollouts' policy on --device too (default: a CPU copy, sumo/cpu_rollouts.py)")
     ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--kl-lr", type=float, default=None, metavar="KL",
+                    help="adapt the learning rate to keep each update's approx KL near KL (sumo/adaptive_lr.py; "
+                         "--lr is then the first chunk's start, later chunks resume from runs/<run>/lr.json)")
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
     ap.add_argument("--min-log-std", type=float, default=None,
                     help="raise the --init policy's action noise to at least this log-std (fresh exploration "
@@ -520,6 +523,9 @@ def main():
     if not args.act_on_device:
         from sumo.cpu_rollouts import with_cpu_rollouts
         algo = with_cpu_rollouts(algo)
+    if args.kl_lr:
+        from sumo.adaptive_lr import with_adaptive_lr
+        algo = with_adaptive_lr(algo)
     if args.init:
         print(f"initialising from {args.init}")
         model = load_init(args.init, venv, ppo_kwargs, algo)
@@ -543,6 +549,9 @@ def main():
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
     mask_privileged(model)
+    if args.kl_lr:
+        lr0 = model.setup_adaptive_lr(args.kl_lr, args.lr, os.path.join(run_dir, "lr.json"))
+        print(f"KL-adaptive learning rate: target KL {args.kl_lr}, starting at {lr0:.2e}", flush=True)
     if args.mirror > 0:
         from sumo.mirror import symmetrize_rms
         symmetrize_rms(venv.obs_rms)
@@ -569,6 +578,8 @@ def main():
         model.learn(total_timesteps=int(args.steps), callback=cb, tb_log_name=args.stage,
                     reset_num_timesteps=not bool(args.init))
     finally:
+        if args.kl_lr:
+            model.save_lr_state()
         save_pair(model, venv, os.path.join(run_dir, "latest"))
         venv.close()
 

@@ -19,15 +19,23 @@ extends Node3D
 ##                     director loads and clocks from the [load:] / [play] /
 ##                     [speed:] cues. It may sit in a SubViewport (projector).
 ##
+## Scenes whose Replay is in their own world (not behind a SubViewport) also get
+## the wrestler-following cameras of announcer_cams.gd (cam_first_person_a,
+## cam_equilateral_front, ...), moved every frame by update_cams(); a scene's
+## own marker of the same name wins.
+##
 ## [look:] also knows cam, bout / wrestlers (between the wrestlers' pelvises),
 ## gyoji, and none / ahead. Scenes override look_point() to redirect them
 ## (the projector looks at its screen for the bout).
 
 const DohyoShape = preload("res://dohyo_shape.gd")
 const Style = preload("res://style.gd")
+const Cams = preload("res://announcer_cams.gd")
 
 @export var transparent := false       # draw on a transparent background (overlays)
 @export var lighting := true           # add the house sky (or clear colour, when transparent) and sun
+
+var _dyn_cams := {}                    # name -> Marker3D moved by update_cams()
 
 
 func _ready() -> void:
@@ -42,6 +50,46 @@ func _ready() -> void:
 			_aim(n, n.get_meta("target"), false)
 		elif n.name.begins_with("announcer_") and n.has_meta("face"):
 			_aim(n, n.get_meta("face"), true)
+	var host := replay_host()
+	if host and _same_world(host):
+		for n in Cams.names():
+			if marker("cam", n) == null:
+				var m := Marker3D.new()
+				m.name = "cam_" + n
+				add_child(m)
+				_dyn_cams[n] = m
+
+
+func _same_world(host: Node) -> bool:
+	var n := host.get_parent()
+	while n and n != self:
+		if n is SubViewport:
+			return false
+		n = n.get_parent()
+	return true
+
+
+## Move the wrestler-following cameras to the replay's current time (the
+## director calls this after setting the replay's clock). With no two
+## wrestlers on show they wait at the default camera.
+func update_cams() -> void:
+	if _dyn_cams.is_empty():
+		return
+	var host := replay_host() as Node3D
+	var sol: Dictionary = Cams.solve(host) if host.visible else {}
+	var fallback := default_marker("cam")
+	for n in _dyn_cams:
+		var m: Marker3D = _dyn_cams[n]
+		if sol.has(n):
+			var c: Array = sol[n]
+			var o: Vector3 = host.to_global(c[0])
+			var tg: Vector3 = host.to_global(c[1])
+			if o.distance_to(tg) > 1e-4:
+				m.global_transform = Transform3D(Basis(), o).looking_at(tg, Vector3.UP)
+			m.set_meta("fov", c[2])
+		elif fallback and fallback != m:
+			m.global_transform = fallback.global_transform
+			m.set_meta("fov", camera_fov(fallback))
 
 
 func _aim(n: Node3D, target: Vector3, model_front: bool) -> void:
@@ -68,9 +116,9 @@ func _markers() -> Array:
 	return out
 
 
-## The marker `<kind>_<name>`, or null.
+## The marker `<kind>_<name>`, or null. A "-" in `name` reads as "_" (middle-left).
 func marker(kind: String, name: String) -> Node3D:
-	return find_child("%s_%s" % [kind, name], true, false) as Node3D
+	return find_child("%s_%s" % [kind, name.replace("-", "_")], true, false) as Node3D
 
 
 ## `<kind>_default`, else the first `<kind>_*` marker, else null.

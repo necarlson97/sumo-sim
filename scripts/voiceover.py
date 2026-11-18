@@ -15,7 +15,11 @@ name. Without a recording the bebebese babble voice stands in.
 Watching: builds the timeline (scripts/announce.py's work), opens the Godot
 announcer viewer on it, then polls Drive every --poll seconds. When the doc
 or its audio changes it re-downloads and rebuilds, and the open viewer reloads
-the timeline by itself, keeping its place. Closing the viewer ends it.
+the timeline by itself, keeping its place. When the viewer's own code or art
+changes (godot_viewer/ scripts, scenes, shaders; assets/), it restarts the
+viewer, which comes back at the same time, paused or playing as it was, in
+the same window spot (a state file, voiceover/<name>/.viewer_state.json).
+--no-restart turns that off. Closing the viewer ends it.
 
 Rendering: builds, runs Godot's Movie Maker (every frame, with the audio) to
 voiceover/<name>/<name>.avi, then ffmpeg to <name>.webm (VP9 + Opus).
@@ -213,9 +217,30 @@ def godot() -> str:
     return exe
 
 
-def view(tl: Path) -> subprocess.Popen:
-    return subprocess.Popen([godot(), "--path", str(ROOT / "godot_viewer"), "res://announcer.tscn",
-                             "--", f"--timeline={tl}"])
+VIEWER_EXTS = {".gd", ".tscn", ".tres", ".gdshader", ".gdshaderinc", ".png", ".json", ".ttf"}
+
+
+def viewer_files() -> dict[str, float]:
+    """mtime of everything the viewer loads: its project (not the .godot cache) and assets/."""
+    out = {}
+    for base in (ROOT / "godot_viewer", ROOT / "assets"):
+        for dirpath, dirs, files in os.walk(base):
+            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            for f in files:
+                if Path(f).suffix.lower() in VIEWER_EXTS:
+                    p = os.path.join(dirpath, f)
+                    try:
+                        out[p] = os.path.getmtime(p)
+                    except OSError:
+                        pass
+    return out
+
+
+def view(tl: Path, state: Path | None = None) -> subprocess.Popen:
+    cmd = [godot(), "--path", str(ROOT / "godot_viewer"), "res://announcer.tscn", "--", f"--timeline={tl}"]
+    if state:
+        cmd.append(f"--state={state}")
+    return subprocess.Popen(cmd)
 
 
 def render(tl: Path, name: str, out_dir: Path, fps: int, size: str | None) -> Path:
@@ -267,6 +292,7 @@ def main() -> None:
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--size", help="render size, e.g. 1920x1080 (default: the project's 1280x720)")
     ap.add_argument("--poll", type=float, default=3.0, help="seconds between Drive checks while watching")
+    ap.add_argument("--no-restart", action="store_true", help="don't restart the viewer when its code changes")
     args = ap.parse_args()
 
     d = drive()
@@ -289,17 +315,36 @@ def main() -> None:
         print(f"done: {out}")
         return
 
-    proc = view(tl)
-    print(f"watching Drive every {args.poll:g} s; close the viewer (or Ctrl+C) to stop")
+    state = m.dir / ".viewer_state.json"
+    state.unlink(missing_ok=True)       # a fresh run starts from the top
+    proc = view(tl, state)
+    seen = viewer_files()
+    changed_at = None                   # when viewer files were last seen changing
+    next_drive = time.time() + args.poll
+    print(f"watching Drive every {args.poll:g} s" + ("" if args.no_restart else ", and the viewer's code")
+          + "; close the viewer (or Ctrl+C) to stop")
     try:
         while proc.poll() is None:
-            time.sleep(args.poll)
-            try:
-                if m.sync():
-                    print(time.strftime("%H:%M:%S") + f" {doc['name']} changed:", flush=True)
-                    m.build()
-            except Exception as e:      # network blips: try again next poll
-                print(f"  drive check failed: {e}")
+            time.sleep(0.5)
+            if not args.no_restart:
+                now = viewer_files()
+                if now != seen:
+                    seen = now
+                    changed_at = time.time()
+                elif changed_at and time.time() - changed_at > 1.0:   # settled: editors save in bursts
+                    changed_at = None
+                    print(time.strftime("%H:%M:%S") + " viewer code changed: restarting the viewer", flush=True)
+                    proc.terminate()
+                    proc.wait()
+                    proc = view(tl, state)
+            if time.time() >= next_drive:
+                next_drive = time.time() + args.poll
+                try:
+                    if m.sync():
+                        print(time.strftime("%H:%M:%S") + f" {doc['name']} changed:", flush=True)
+                        m.build()
+                except Exception as e:      # network blips: try again next poll
+                    print(f"  drive check failed: {e}")
     except KeyboardInterrupt:
         proc.terminate()
 

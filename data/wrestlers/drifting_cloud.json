@@ -25,6 +25,7 @@
   "eyes": "half_lidded",
   "mouth": "open",
   "outtie": false,
+  "handedness": "right",
   "policy": null,
   "rank": null,
   "history": [],

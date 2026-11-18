@@ -5,7 +5,7 @@ stables and monikers, written to data/wrestlers/ and data/stables/.
   python scripts/make_roster.py --seed 7 --force  # replace the whole roster
   python scripts/make_roster.py --show            # print the current roster
   python scripts/make_roster.py --fill --seed 7   # give existing wrestlers any fields added since
-                                                  # (starting_age, sim_years, injuries)
+                                                  # (starting_age, sim_years, injuries, handedness)
 """
 from __future__ import annotations
 
@@ -47,7 +47,9 @@ def main():
         return
     if args.fill:
         ws = list(existing.values())
-        roster.assign_ages(np.random.default_rng(args.seed), ws)
+        rng = np.random.default_rng(args.seed)
+        roster.assign_ages(rng, ws)
+        roster.assign_handedness(rng, ws)
         for w in ws:
             w.setdefault("injuries", [])
             if not w.get("sim_years"):      # basho already fought count too

@@ -114,9 +114,10 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 	for ev in data.get("events", []):
 		if ev.get("prefix", "") == prefix:
 			grips = ev.get("grips", [])
-	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", _belt(data, prefix, stable)), acts,
+	var belt := _belt(data, prefix, stable)
+	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", belt), acts,
 		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases,
-		float(data.get("ring_radius", 2.275)))
+		float(data.get("ring_radius", 2.275)), looks.get("belt", belt))
 
 
 ## Body-only: scale the figure (and its walk pad) to fill at most `h` of

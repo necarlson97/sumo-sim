@@ -106,6 +106,12 @@ workers, the difficulty, the gate and the pundit score all see the nominal share
 The viewer's training panel charts the shares over the run (EPISODE MIX), and
 live mode's number keys pick one episode type to watch (`Stage.goals()`).
 
+**Learning rate**: on ladder rungs it adapts (`sumo/adaptive_lr.py`, `train.py
+--kl-lr`, `KL_TARGET` 0.01 in `ladder.py`): after each PPO update, divided by 1.5
+if the update's approximate KL was over twice the target, times 1.5 if under half,
+within 1e-5 .. 1e-3, carried between chunks in `runs/<run>/lr.json`. Outside the
+ladder, a fixed `--lr` (3e-4).
+
 **Pundit score**: how good a policy is on its rung, unmoved by the difficulty or
 the teacher: its gate eval's success (every dial at its top, each episode type
 stratified at its nominal share, the same seeded episodes for every policy, mean

@@ -31,6 +31,8 @@ var torso: Array = []
 var face: Node3D
 var desk: MeshInstance3D
 var hatch_px := 1.0
+var skin := SKIN                # set before adding to the tree to dress another gyoji (picture_banzuke.gd)
+var robe := ROBE
 
 
 func _ready() -> void:
@@ -42,7 +44,7 @@ func _ready() -> void:
 		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * LIMB_R[k]
 		cap.radial_segments = 24
 		cap.rings = 8
-		limbs.append(_mesh(cap, ROBE))
+		limbs.append(_mesh(cap, robe))
 	for k in 2:
 		# as standing: sole flat on the ground, heel HEEL behind the ankle
 		var a: Vector3 = start[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
@@ -52,22 +54,22 @@ func _ready() -> void:
 			Vector3(a.x, b.y - TOE_R, a.z) + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
 		foot_local.append(_foot_frame(a, b).affine_inverse() * want)
 	for i in 2:
-		feet.append(_mesh(Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0), SKIN))
+		feet.append(_mesh(Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0), skin))
 		var sp := SphereMesh.new()
 		sp.radius = HAND_R
 		sp.height = 2.0 * HAND_R
-		hands.append(_mesh(sp, SKIN))
+		hands.append(_mesh(sp, skin))
 	var hs := SphereMesh.new()
 	hs.radius = HEAD_R
 	hs.height = 2.0 * HEAD_R
-	head = _mesh(hs, SKIN)
+	head = _mesh(hs, skin)
 	for spec in TORSO_CAPS:
 		var cap := CapsuleMesh.new()
 		cap.radius = spec[0]
 		cap.height = spec[1]
 		cap.radial_segments = 24
 		cap.rings = 8
-		torso.append(_mesh(cap, ROBE))
+		torso.append(_mesh(cap, robe))
 	# face.gd's patch faces +x with the wearer's left at -z; the head's frame has +x left and +z forward
 	var pivot := Node3D.new()
 	pivot.basis = Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0))

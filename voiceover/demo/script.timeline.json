@@ -1569,6 +1569,45 @@
    }
   ]
  },
+ "popups": [
+  {
+   "kind": "info",
+   "start": 8.615,
+   "segs": [
+    {
+     "text": "While the wrestlers are machine-learning trained, the ref (gyoji) and the announcer are not.",
+     "resize": 8.615,
+     "type0": 9.365,
+     "type1": 13.045
+    }
+   ],
+   "out": 14.045,
+   "end": 14.795
+  },
+  {
+   "kind": "dyk",
+   "start": 14.255,
+   "segs": [
+    {
+     "text": "When training, sumo typically do not wear their sagari tassels, nor their colored mawashi.",
+     "resize": 14.255,
+     "type0": 15.005,
+     "type1": 18.605
+    }
+   ],
+   "out": 19.605,
+   "end": 20.355
+  }
+ ],
+ "popup_timing": {
+  "slide": 0.35,
+  "grow": 0.4,
+  "resize": 0.3,
+  "cps": 25.0,
+  "hold": 1.0,
+  "title_fade": 0.45,
+  "title_hold": 1.5
+ },
  "report": [
   "no audio beside script.txt: using bebebese babble"
  ],
