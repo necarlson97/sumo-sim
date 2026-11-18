@@ -1,10 +1,14 @@
 """Tournaments (honbasho) and the ranking (banzuke) they decide.
 
-The banzuke (data/banzuke.json) is an ordered list of wrestler ids plus who
-holds the titles Yokozuna / Ozeki and which Ozeki are kadoban. Ranks are read
+The ranking lives in one place: each wrestler file's "rank" label (and
+"kadoban": true for an Ozeki one losing record from demotion). The banzuke
+(an ordered list of wrestler ids, who holds the titles Yokozuna / Ozeki, which
+Ozeki are kadoban, and the last basho's number) is rebuilt from them
+(banzuke_from_roster) and written back to them (write_ranks). Ranks are read
 off that order: Yokozuna, then Ozeki, then two Sekiwake, two Komusubi, and the
 rest are Maegashira, alternating East / West (Y1E, Y1W, O1E, ..., M1E, M1W, ...).
-The first banzuke is a random order with no titles.
+Wrestlers with no rank yet go to the foot in alphabetical order (by id), so a
+new roster starts out ranked alphabetically with no titles (seed_ranks).
 
 A basho is 15 days; everyone fights once a day.
   * Matchmaking: days 1-10 pair wrestlers close in rank, days 11-15 pair
@@ -30,27 +34,46 @@ DAYS = 15
 KACHI_KOSHI = 8
 SLOTS_PER_NET_WIN = 1.5
 REMATCHES = 2
-BANZUKE_PATH = os.path.join(roster.DATA_DIR, "banzuke.json")
+TITLE_OF = {"Y": "yokozuna", "O": "ozeki"}
 
 
 # ---------------------------------------------------------------------- banzuke
-def new_banzuke(rng, wrestler_ids: list[str]) -> dict:
-    order = list(wrestler_ids)
-    rng.shuffle(order)
-    return {"basho": 0, "order": order, "titles": {}, "kadoban": []}
+def rank_key(label: str) -> tuple:
+    """Sorts labels top first: Y1E < Y1W < O1E < ... < M17W."""
+    return ("YOSKM".index(label[0]), int(label[1:-1]), label[-1] == "W")
 
 
-def load_banzuke() -> dict | None:
-    if not os.path.exists(BANZUKE_PATH):
-        return None
-    with open(BANZUKE_PATH) as fh:
-        return json.load(fh)
+def banzuke_from_roster(wrestlers: dict) -> dict:
+    """The banzuke the wrestler files' ranks describe; unranked ones last, by id."""
+    ranked = sorted((w for w in wrestlers if wrestlers[w].get("rank")),
+                    key=lambda w: (rank_key(wrestlers[w]["rank"]), w))
+    order = ranked + sorted(w for w in wrestlers if not wrestlers[w].get("rank"))
+    titles = {w: TITLE_OF[wrestlers[w]["rank"][0]] for w in ranked if wrestlers[w]["rank"][0] in TITLE_OF}
+    kadoban = sorted(w for w in order if wrestlers[w].get("kadoban"))
+    basho = max((h["basho"] for w in wrestlers.values() for h in w.get("history", [])), default=0)
+    return {"basho": basho, "order": order, "titles": titles, "kadoban": kadoban}
 
 
-def save_banzuke(b: dict):
-    with open(BANZUKE_PATH, "w") as fh:
-        json.dump(b, fh, indent=2)
-        fh.write("\n")
+def write_ranks(b: dict, wrestlers: dict):
+    """Write the banzuke into the wrestler dicts and save their files."""
+    labels = rank_labels(b)
+    kadoban = set(b["kadoban"])
+    for wid, w in wrestlers.items():
+        w["rank"] = labels[wid]
+        if wid in kadoban:
+            w["kadoban"] = True
+        else:
+            w.pop("kadoban", None)
+        roster.save("wrestlers", w)
+
+
+def seed_ranks(wrestlers: dict) -> bool:
+    """Give any unranked wrestlers a rank (at the foot, alphabetically). True if
+    anything was written."""
+    if all(w.get("rank") for w in wrestlers.values()):
+        return False
+    write_ranks(banzuke_from_roster(wrestlers), wrestlers)
+    return True
 
 
 def rank_groups(b: dict) -> dict[str, str]:

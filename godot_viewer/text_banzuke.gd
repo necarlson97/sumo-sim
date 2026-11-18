@@ -16,7 +16,7 @@ extends Control
 ##     birthplace; data/kanji.json "stables"), the rank (横綱, 大関, 関脇, 小結;
 ##     the first maegashira of a tier 前頭, the rest 同, "the same"), and the
 ##     shikona filling the rest, stretched or squashed to fit.
-##   * The centre column: 蒙御免 above; the four gyoji (banzuke_data.gyoji_names)
+##   * The centre column: 蒙御免 above; the four gyoji (data/gyoji.json, banzuke_data.gyoji)
 ##     in the top tier; the elders (年寄: each stable's master, data/stables
 ##     "master_kanji") in the middle, the hosting stable's first; at the foot
 ##     千穐万歳大々叶 between the basho with its host's hall (第N場所於...,
@@ -39,14 +39,12 @@ extends Control
 ## name, its icon: assets/stables/<stable id>.png, drawn as an ink silhouette
 ## (only its alpha counts), else banzuke_ink.gd's STABLE_ICON.
 ##
-## The ranks come from banzuke_data.gd (data/banzuke.json, else the wrestler
-## files, else a seeded order).
+## The ranks come from banzuke_data.gd (the wrestler files' "rank").
 ##
 ##   godot --path godot_viewer res://text_banzuke.tscn -- [--shot=/abs/out.png]
 ##       [--size=1800x2400] [--seed=N] [--titles=Y,O] [--font=/abs/face.ttf] [--layout=stacked|rotated]
 ##
-## --titles gives the top of a made-up order (no basho run yet) Y yokozuna and
-## O ozeki. The sheet is drawn at --size in its own viewport and shown fitted to
+## --titles gives the top of the order Y yokozuna and O ozeki, as a preview. The sheet is drawn at --size in its own viewport and shown fitted to
 ## the window; --shot saves it at that size and quits.
 ##
 ## Embedded (`embedded`, set before adding it; makuuchi_dohyo_iri.gd's banzuke
@@ -121,10 +119,9 @@ func _ready() -> void:
 			english = true
 	if english:
 		_load_font(font_path)
-	entries = Data.entries(seed, titles)
+	entries = Data.entries(titles)
 	sides = Data.sides(entries)
-	var b = Data._json(Data.data_dir().path_join("banzuke.json"))
-	basho = int(b.get("basho", 0)) if b is Dictionary else 0
+	basho = Data.last_basho()
 
 	if not embedded:
 		var bg := ColorRect.new()
@@ -315,7 +312,7 @@ func _center(c: Rect2, ys: Array, u: float) -> void:
 	var top: Rect2 = rows[0]
 	var head_h := top.size.y * 0.1
 	Ink.vertical(page, "行司", Rect2(top.get_center().x - top.size.x * 0.2, top.position.y, top.size.x * 0.4, head_h), Ink.INK, 0.6, 0.9, 1.0)
-	var names := Data.gyoji_names(entries.slice(0, 4))
+	var names: Array = Data.gyoji().map(func(g): return str(g["kanji"]))
 	var gw := top.size.x / maxi(names.size(), 1)
 	for i in names.size():
 		# the senior gyoji on the right, as East is
@@ -360,18 +357,9 @@ func _face(t: float) -> Font:
 	return _faces[k]
 
 
-## 1 yokozuna .. down to 0 for the last maegashira.
+## 1 yokozuna .. down to 0 for the last maegashira (banzuke_data.strength).
 func _strength(e: Dictionary) -> float:
-	match e["group"]:
-		"yokozuna":
-			return 1.0
-		"ozeki":
-			return 0.86
-		"sekiwake":
-			return 0.74
-		"komusubi":
-			return 0.65
-	return clampf(0.52 - 0.031 * (int(e["num"]) - 1), 0.0, 1.0)
+	return Data.strength(e)
 
 
 ## Write Latin `text` down `r` in the chosen layout.
@@ -417,7 +405,7 @@ func _center_en(rows: Array) -> void:
 	var head_px := int(top.size.y * 0.05 / Ink.cap_height(head_face))
 	var head_h := head_px * Ink.cap_height(head_face) * 1.9
 	Ink.across(page, "GYOJI", Vector2(top.get_center().x, top.position.y + head_h * 0.4), head_px, Ink.INK, 0.0, head_face, top.size.x)
-	var names := Data.gyoji_names_en(entries.slice(0, 4))
+	var names: Array = Data.gyoji().map(func(g): return str(g["name"]).to_upper())
 	var gw := top.size.x / maxi(names.size(), 1)
 	for i in names.size():
 		var r := Rect2(top.end.x - (i + 1) * gw, top.position.y + head_h, gw, top.size.y - head_h)

@@ -16,7 +16,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sumo import roster  # noqa: E402
+from sumo import honbasho, roster  # noqa: E402
 
 
 def show(wrestlers: dict, tags: dict, stables: dict):
@@ -62,11 +62,9 @@ def main():
     wrestlers, stables = roster.generate_roster(np.random.default_rng(args.seed), args.n)
     for w in existing:
         os.remove(os.path.join(roster.DATA_DIR, "wrestlers", w + ".json"))
-    banzuke = os.path.join(roster.DATA_DIR, "banzuke.json")
-    if os.path.exists(banzuke):
-        os.remove(banzuke)
     for w in wrestlers:
         roster.save("wrestlers", w)
+    honbasho.seed_ranks({w["id"]: w for w in wrestlers})    # alphabetical until the first basho
     for s in stables.values():
         roster.save("stables", s)
     show({w["id"]: w for w in wrestlers}, roster.load_tags(), stables)

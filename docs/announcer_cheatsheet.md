@@ -22,8 +22,9 @@ Take a look at what I have here:
 | `[name]` / `[name: argument]` | a cue. Its argument runs to the first `]`, so it can contain anything |
 | `\]` inside a cue | a literal `]` (and `\\` for a backslash) |
 | `\[` `\]` in spoken text | literal brackets, shown in the subtitle |
+| `\n` | a **line break**: in spoken text, in that subtitle card; in `[info:]` `[dyk:]` `[title:]`, in the popup. Other cues keep it as typed (paths like `runs\new` are safe) |
 | `# ...` at the start of a line | a comment (ignored) |
-| one script line | one subtitle card (split near the middle past ~90 characters) |
+| one script line | one subtitle card (split near the middle past ~90 characters, at a `\n` first if it has one) |
 | a blank line | a **breath**: about 1 s of silence (see `[breath:]`). Several blank lines in a row are still one breath |
 | every line, blank ones too | the announcer **changes pose** (see Poses) |
 

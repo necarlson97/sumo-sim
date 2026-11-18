@@ -5,10 +5,10 @@ extends Node3D
 ##
 ##   godot --path godot_viewer res://makuuchi_dohyo_iri.tscn -- [--first=east|west] [--orbit=S] [--seed=N]
 ##
-## The sides come from each wrestler's rank in data/wrestlers (its last letter,
-## E / W; yokozuna have their own ceremony and stay out). With no ranks yet the
-## roster is split at random, half and half. Within a side the lowest rank comes
-## first, the highest last.
+## The sides come from each wrestler's rank in data/wrestlers, as
+## banzuke_data.gd reads it (its last letter, E / W; yokozuna have their own
+## ceremony and stay out). Within a side the lowest rank comes first, the
+## highest last.
 ##
 ## A side: fade in, one camera revolution (easing in and out), fade out.
 ## After both sides the scene emits `finished`. Played on its own (it is the
@@ -41,6 +41,7 @@ const CameraCollide = preload("res://camera_collide.gd")
 const StatCard = preload("res://stat_card.gd")
 const TextBanzuke = preload("res://text_banzuke.gd")
 const Tegata = preload("res://tegata.gd")
+const BanzukeData = preload("res://banzuke_data.gd")
 const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 
 const FADE := 0.6            # s each fade takes
@@ -55,7 +56,6 @@ const HANDS_BEHIND := {
 	"hand_l": ["self", "mawashi", 142.0, -0.45, 0.07],
 	"hand_r": ["self", "mawashi", -142.0, -0.45, 0.07],
 }
-const RANK_ORDER := "YOSKM"  # yokozuna .. maegashira
 const CARD_FADE := 0.3       # s to swap one card for the next
 const CARD_MARGIN := 28.0
 const LEFT_W := StatCard.W   # the banzuke card's width, as the stat card's
@@ -167,41 +167,14 @@ func _load_roster() -> Dictionary:
 
 # ---------------------------------------------------------------------- sides
 
-## East and west, each lowest rank first. Ranks are labels like "M7E" (see
-## sumo/honbasho.py); a wrestler with none goes to a random side.
+## East and west, each lowest rank first, as banzuke_data.gd reads the
+## wrestler files' ranks (the same order the banzuke card shows).
 func _split_sides() -> Dictionary:
 	var out := {"east": [], "west": []}
-	var ranked := []
-	var unranked := []
-	for id in bodies:
-		var rank = roster.get(id, {}).get("rank")
-		if rank is String and rank.length() >= 3:
-			if rank.begins_with("Y"):
-				continue
-			ranked.append(id)
-		else:
-			unranked.append(id)
-	ranked.sort_custom(func(a, b): return _rank_key(roster[a]["rank"]) > _rank_key(roster[b]["rank"]))
-	for id in ranked:
-		out["east" if str(roster[id]["rank"]).ends_with("E") else "west"].append(id)
-	# no rank: shuffle, then deal out to even the sides up
-	unranked.sort()
-	for i in range(unranked.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp = unranked[i]
-		unranked[i] = unranked[j]
-		unranked[j] = tmp
-	for id in unranked:
-		out["east" if out["east"].size() <= out["west"].size() else "west"].append(id)
+	for e in BanzukeData.entries([0, 0], bodies.keys()):
+		if e["group"] != "yokozuna":
+			out[e["side"]].push_front(e["id"])
 	return out
-
-
-## Higher is better: Y1E > Y1W > O1E > ... > M17W.
-static func _rank_key(rank: String) -> float:
-	var tier := RANK_ORDER.find(rank[0])
-	var num := int(rank.substr(1, rank.length() - 2))
-	var west := 1 if rank.ends_with("W") else 0
-	return -(tier * 10000 + num * 2 + west)
 
 
 # ---------------------------------------------------------------------- a side
@@ -249,7 +222,7 @@ func _add_wrestler(id: String, at: Vector2, angle: float) -> void:
 	var skin: Color = look["skin"]
 	var kanji := str(roster.get(id, {}).get("shikona_kanji", ""))
 	var k = Kesho.new()
-	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), kanji)
+	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), kanji, str(roster.get(id, {}).get("stable", "")))
 
 
 func _process(delta: float) -> void:

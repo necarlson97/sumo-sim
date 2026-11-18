@@ -9,14 +9,20 @@ extends Node3D
 ## thighs) as it falls, never back in. It's a thin slab so the ink outline wraps it.
 ##
 ## Colours (kesho.gdshader): the belt, the part above it and the hem band in the
-## wrestler's mawashi colour, the middle in `robe`, and the shikona's kanji in
-## `ink`, written top to bottom in a brush face (fonts/YujiSyuku-Regular.ttf).
+## wrestler's mawashi colour, the middle in `robe`. On the top section, their
+## stable's icon (banzuke_ink.gd stable_icon: assets/stables/<id>.png as a
+## silhouette) in a near-white tint of `ink`'s hue; on the middle, in white, the
+## shikona's kanji top to bottom in a heavy, blocky gothic face
+## (fonts/DelaGothicOne-Regular.ttf), as big as the column's width allows and
+## stacked by their inked outlines KANJI_GAP apart (close, never touching),
+## the block centred in what's left.
 ##
 ## Call fit() once the wrestler is posed and in the tree: it measures the body
 ## where it stands and parents itself to the pelvis.
 
 const Style = preload("res://style.gd")
-const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
+const BanzukeInk = preload("res://banzuke_ink.gd")
+const KANJI_FONT := preload("res://fonts/DelaGothicOne-Regular.ttf")
 
 const NU := 17               # vertices across
 const NV := 44               # ... and down
@@ -25,6 +31,15 @@ const THICK := 0.016         # m, front face to back face
 const BOW := 0.9             # 1/m: the front sits BOW * z^2 further back at the sides
 const HEM_CLEAR := 0.16      # hem height above the clay, as a share of the belt's height
 const TEXT_PX := 256         # text image width
+const INK_SAT := 0.13        # the lettering: ink's hue at this saturation ...
+const INK_VAL := 0.98        # ... and value
+const ICON_H := 0.72         # stable icon's height, as a share of the top section's
+const ICON_W := 0.6          # ... and at most this share of the apron's width there
+const KANJI_INK := Color.WHITE
+const TEXT_U_HALF := 0.4     # kanji column's half-width, as a share of the apron's at the waist
+const KANJI_GAP := 0.07      # space between kanji's inked boxes, as a share of their size (em)
+const INK_REF := 100         # px size the glyph outlines are measured at
+const KANJI_W := 0.96        # kanji size at most this share of the column's width
 
 ## Geoms the apron rests on or hangs past.
 const SOLID := ["mawashi", "abdomen", "thigh_l", "thigh_r", "shin_l", "shin_r"]
@@ -34,9 +49,11 @@ var material: ShaderMaterial
 var _text_vp: SubViewport
 
 
-## `w`: a placed posed_wrestler; `belt`, `robe`, `ink`: the colours; `kanji`: the
-## shikona to write down the middle.
-func fit(w, belt: Color, robe: Color, ink: Color, kanji: String) -> void:
+## `w`: a placed posed_wrestler; `belt`, `robe`, `ink`: the colours (the
+## lettering takes only ink's hue); `kanji`: the shikona to write down the
+## middle; `stable`: the stable id whose icon goes on the top section ("" for none).
+func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -> void:
+	ink = Color.from_hsv(ink.h, INK_SAT, INK_VAL)
 	var pelvis: Node3D = w.pelvis
 	pelvis.add_child(self)
 	transform = Transform3D.IDENTITY
@@ -139,14 +156,23 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String) -> void:
 	var fringe_start := 1.0 - 0.45 * hem_band / length
 
 	# the kanji: one column down the middle section
-	var mid_top := belt_end + 0.05
+	var mid_top := belt_end + 0.035
 	var mid_bot := hem_start - 0.04
 	var waist := _half_width(0.5) * half_w * 2.0
-	var u_half := 0.36            # text column's half-width, as a share of the apron's
+	var u_half := TEXT_U_HALF
 	var col_w := waist * u_half * 2.0
 	var col_h := (mid_bot - mid_top) * length
 	var aspect := col_h / maxf(col_w, 1e-3)
-	_text_vp = _text_image(kanji, ink, Vector2i(TEXT_PX, int(TEXT_PX * aspect)))
+	_text_vp = _text_image(kanji, KANJI_INK, Vector2i(TEXT_PX, int(TEXT_PX * aspect)))
+
+	# the stable's icon, square in metres, centred on the top section
+	var icon: Texture2D = BanzukeInk.stable_icon(stable) if stable != "" else null
+	var band_h := belt_end * length
+	var band_w := _half_width(belt_end * 0.5) * half_w * 2.0
+	var ih := minf(band_h * ICON_H, band_w * ICON_W)
+	var iw := ih * (icon.get_width() / float(icon.get_height()) if icon else 1.0)
+	var icon_rect := Vector4(0.5 - iw / band_w / 2.0, (band_h - ih) / 2.0 / length,
+		0.5 + iw / band_w / 2.0, (band_h + ih) / 2.0 / length)
 	add_child(_text_vp)
 
 	material = ShaderMaterial.new()
@@ -160,6 +186,10 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String) -> void:
 	material.set_shader_parameter("fringe_start", fringe_start)
 	material.set_shader_parameter("text", _text_vp.get_texture())
 	material.set_shader_parameter("text_rect", Vector4(0.5 - u_half, mid_top, 0.5 + u_half, mid_bot))
+	if icon:
+		material.set_shader_parameter("icon", icon)
+		material.set_shader_parameter("icon_rect", icon_rect)
+		material.set_shader_parameter("icon_ink", ink)
 	var o := ShaderMaterial.new()
 	o.shader = Style.shader("outline")
 	o.set_shader_parameter("color", belt.darkened(0.55).lerp(Style.INK, 0.4))
@@ -240,14 +270,47 @@ static func _text_image(kanji: String, color: Color, size: Vector2i) -> SubViewp
 	var canvas := Control.new()
 	canvas.size = Vector2(size)
 	vp.add_child(canvas)
+	var W := float(size.x)
+	var top := 0.0
+	# kanji as big as fits, stacked by their inked boxes (not their ems) with
+	# KANJI_GAP between, the block centred
+	var inks: Array = []
+	var ink_h := 0.0
+	var ink_w := 1.0
+	for i in kanji.length():
+		var r := _ink_rect(kanji.unicode_at(i))
+		inks.append(r)
+		ink_h += r.size.y
+		ink_w = maxf(ink_w, r.size.x)
 	var n := maxi(kanji.length(), 1)
-	var cell := float(size.y) / n
-	var px := int(minf(size.x * 0.9, cell * 0.9))
+	var room := float(size.y) - top
+	var k := minf(W * KANJI_W / ink_w, room / maxf(ink_h + (n - 1) * KANJI_GAP * INK_REF, 1.0))
+	var px := int(INK_REF * k)
+	k = px / float(INK_REF)
+	var y0 := top + (room - k * (ink_h + (n - 1) * KANJI_GAP * INK_REF)) / 2.0
 	canvas.draw.connect(func():
-		var asc := KANJI_FONT.get_ascent(px)
-		var desc := KANJI_FONT.get_descent(px)
+		var y := y0
 		for i in kanji.length():
-			var cw := KANJI_FONT.get_char_size(kanji.unicode_at(i), px).x
-			var base := Vector2((size.x - cw) / 2.0, (i + 0.5) * cell + (asc - desc) / 2.0)
-			canvas.draw_char(KANJI_FONT, base, kanji[i], px, color))
+			var r: Rect2 = inks[i]
+			# the ink's top at y, centred across
+			var base := Vector2((W - k * r.size.x) / 2.0 - k * r.position.x, y - k * r.position.y)
+			canvas.draw_char(KANJI_FONT, base, kanji[i], px, color)
+			y += k * (r.size.y + KANJI_GAP * INK_REF))
 	return vp
+
+
+## A glyph's inked box at INK_REF px, from its outline, relative to the pen
+## (baseline) position, y down.
+static func _ink_rect(code: int) -> Rect2:
+	var ts := TextServerManager.get_primary_interface()
+	var rid: RID = KANJI_FONT.get_rids()[0]
+	var gi := ts.font_get_glyph_index(rid, INK_REF, code, 0)
+	var pts: PackedVector3Array = ts.font_get_glyph_contours(rid, INK_REF, gi).get("points", PackedVector3Array())
+	if pts.is_empty():
+		return Rect2(0, -0.8 * INK_REF, INK_REF, 0.8 * INK_REF)
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for p in pts:
+		lo = lo.min(Vector2(p.x, p.y))
+		hi = hi.max(Vector2(p.x, p.y))
+	return Rect2(lo, hi - lo)

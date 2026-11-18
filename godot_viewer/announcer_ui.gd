@@ -166,8 +166,7 @@ func _update_sub(t: float) -> void:
 	_sub.visible_characters = shown
 	# laid out for the whole card, so typing doesn't reflow it
 	var vp := _sub_box.get_viewport_rect().size
-	var w_full := minf(_sub.get_theme_font("font").get_string_size(_sub.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		SUB_SIZE).x + 4.0, SUB_MAX_W)
+	var w_full := minf(_widest(_sub.get_theme_font("font"), _sub.text, SUB_SIZE) + 4.0, SUB_MAX_W)
 	_sub.custom_minimum_size.x = w_full
 	_sub_box.reset_size()
 	_sub_box.position = Vector2((vp.x - _sub_box.size.x) * 0.5, vp.y - SUB_BOTTOM - _sub_box.size.y)
@@ -194,11 +193,19 @@ func _box_size(text: String, title: bool) -> Vector2:
 	var pad := TITLE_PAD if title else POP_PAD
 	var w := POP_W - 2.0 * pad.x - DISC * 0.55
 	if title:
-		w = minf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 2.0, TITLE_MAX_W)
+		w = minf(_widest(font, text, fs) + 2.0, TITLE_MAX_W)
 	var h := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w, fs).y
 	if title:
 		return Vector2(w + 2.0 * pad.x, h + 2.0 * pad.y)
 	return Vector2(POP_W, maxf(h + 2.0 * pad.y, DISC))
+
+
+## The width of `text`'s longest line (line breaks split it), unwrapped.
+static func _widest(font: Font, text: String, fs: int) -> float:
+	var w := 0.0
+	for line in text.split("\n"):
+		w = maxf(w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	return w
 
 
 ## The latest-started chain of one of `kinds` showing at t, or null.

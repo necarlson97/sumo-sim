@@ -1,7 +1,8 @@
 // The kesho-mawashi's apron (kesho_mawashi.gd): toon.gdshader's look, with the
 // apron's colours painted by UV. UV.y runs 0 (top edge) .. 1 (hem). From the top
-// down: the part above and including the belt and the hem band in the mawashi's
-// colour, the middle in the robe colour with the shikona in ink, and a fringe
+// down: the part above and including the belt (with the stable's icon) and the
+// hem band in the mawashi's colour, the middle in the robe colour with the
+// shikona in ink, and a fringe
 // along the hem. Vertex COLOR.r is 1 on the front face, 0 on the back / edges.
 shader_type spatial;
 render_mode specular_disabled, cull_disabled;
@@ -17,6 +18,9 @@ uniform float fringe_start = 0.94;   // UV.y where the fringe begins
 uniform float fringe_count = 40.0;   // strands across the hem
 uniform sampler2D text : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 text_rect = vec4(0.1, 0.3, 0.9, 0.8);   // u0, v0, u1, v1 of the text image
+uniform sampler2D icon : source_color, filter_linear_mipmap, repeat_disable;   // the stable's (white + alpha)
+uniform vec4 icon_rect = vec4(0.0);  // u0, v0, u1, v1 on the top section; zero size: none
+uniform vec3 icon_ink : source_color = vec3(1.0);
 uniform float softness = 0.10;
 uniform float shadow_depth = 0.75;
 uniform float grain = 0.03;
@@ -36,6 +40,11 @@ void fragment() {
 	vec3 c = belt;
 	if (front > 0.5) {
 		float edge = 0.006;
+		if (uv.y < belt_end && icon_rect.z > icon_rect.x) {
+			vec2 t = (uv - icon_rect.xy) / (icon_rect.zw - icon_rect.xy);
+			if (t.x >= 0.0 && t.x <= 1.0 && t.y >= 0.0 && t.y <= 1.0)
+				c = mix(c, icon_ink, texture(icon, t).a);
+		}
 		if (uv.y > belt_end && uv.y < hem_start) {
 			c = robe;
 			vec2 t = (uv - text_rect.xy) / (text_rect.zw - text_rect.xy);

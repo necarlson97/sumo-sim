@@ -57,7 +57,9 @@ then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing roun
 the dohyo while the camera circles once. It emits `finished` after both sides and
 loops when run on its own. For a still: `-- --shot=F:\abs\out.png [--at=S]
 [--side=east|west] [--view=DEG] [--back=M]`; `-- --orbit=2` runs it fast.
-Shikona kanji come from `data/kanji.json` (`shikona_kanji` in each wrestler file).
+Shikona kanji come from `data/kanji.json` (`shikona_kanji` in each wrestler file);
+on the aprons they are white Dela Gothic One packed by glyph outline, with the stable
+icon on the top section in a near-white tint of the wrestler's hue.
 The stat card of the wrestler nearest the camera is on the right; on the left, the
 English text banzuke (`text_banzuke.gd` with `embedded`: drawn once off screen, column
 rects in `columns`) dimmed but for a box sliding onto that wrestler's column
@@ -81,11 +83,19 @@ placeholder `assets/icons/spiral.png`. Both centres list the elders (each stable
 an auspicious day" (吉日); stables (which also carry a `hue`) host in turn by id
 (`banzuke_data.host`). `res://picture_banzuke.tscn`
 is the same order as a poster of posed wrestlers in kesho-mawashi (ortho camera),
-names by the heads, and four gyoji (`announcer_figure.gd`, `skin` / `robe` set) in
-the top four wrestlers' kesho colours down the middle. Ranks come from
-`banzuke_data.gd`: `data/banzuke.json`, else the wrestler files' `rank`, else a
-seeded order (`--seed=N`) with no titles; `--titles=Y,O` hands its top Y yokozuna
-and O ozeki for a preview.
+names by the heads, and four gyoji (`announcer_figure.gd`) down the middle. The gyoji
+(names, kanji, rank, skin / robe / gunbai colours) are `data/gyoji.json`, most senior
+first (`banzuke_data.gyoji`); both banzukes show the first four. `res://picture_banzuke_en.tscn`
+(`english` + `inked`) is the English one and where its print look is being tuned: figures
+rendered in their own transparent viewport with every toon material flattened to hard
+two-tone (`_flatten`, `PRINT_SHADE`), laid on the paper through `banzuke_print.gdshader`
+(thinning, specks, rough edges), lettering through `banzuke_ink.gdshader` with spatters, no
+foot or cast shadows (they banded the bodies; the shade comes from the side light,
+`PRINT_SUN_YAW`), the host's icon and arena over the gyoji; gyoji sized to `GYOJI_HEIGHT` of a wrestler's head height. Ranks come from
+`banzuke_data.gd`, which reads only the wrestler files' `rank` (the single source:
+`sumo/honbasho.py` rebuilds its banzuke from them and writes them back; a new roster
+is ranked alphabetically, `honbasho.seed_ranks`); `--titles=Y,O` hands the top Y
+yokozuna and O ozeki for a preview.
 
 The walk lab is another scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if

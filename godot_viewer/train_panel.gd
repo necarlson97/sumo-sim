@@ -91,7 +91,7 @@ const DIALS := {
 		"raises it while 50% or more of its episodes succeed, holds it above 25%, and lowers it\n" +
 		"below (never more than 20 points under its best). The gate is always judged at 100%.\n" +
 		"It may go on to 150%, training harder than the gate (only the shoves grow past 100%);\n" +
-		"the chart stops at 100%, the legend gives the value."],
+		"the chart then grows to fit, with a line at 100%."],
 	"push": ["shove strength", Color("f08a4b"), "push dial: the strongest training shove, as a share of the stage's full\n" +
 		"strength (each shove is drawn anywhere below it). Follows the difficulty."],
 	"body": ["body variety", Color("3aa6b4"), "body dial: how much of the league's range of bodies the learner is dealt\n" +
@@ -286,7 +286,8 @@ func _card() -> PanelContainer:
 	var head := Style.label("PROGRESS OVER THE RUN", 10, Style.INK_SOFT, 800)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
 	head.tooltip_text = "Training's own numbers (TensorBoard) over every step of this run, left to right.\n" + \
-		"Solid lines share one scale, 0 at the bottom to 100% at the top; dashed lines each have\n" + \
+		"Solid lines share one scale, 0 at the bottom to 100% at the top (more, with a line at 100%,\n" + \
+		"when the difficulties are drawn here and one went past it); dashed lines each have\n" + \
 		"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
 		"policy was saved; the legend gives the values there. Hover a name for the real quantity.\n" + \
 		"Ticks along the bottom: gate evaluations (green = passed)."
@@ -309,10 +310,12 @@ func _card() -> PanelContainer:
 	var head2 := Style.label("SCORE AND DIFFICULTY", 10, Style.INK_SOFT, 800)
 	head2.mouse_filter = Control.MOUSE_FILTER_PASS
 	head2.tooltip_text = "The training score (dashed, on its own scale) over the run, with what makes it harder\n" + \
-		"to earn: shaded steps are the rung's difficulty and the dials it drives (0 - 100%), and\n" + \
+		"to earn: shaded steps are the rung's difficulty and the dials it drives (0 - 100%, or\n" + \
+		"higher once a difficulty trains past 100%: the chart grows to fit, with a line at 100%), and\n" + \
 		"on a stage of several episode types each type's own difficulty is a line in its colour\n" + \
 		"(the rung's difficulty is then their mean at the nominal shares). A score that holds\n" + \
-		"while the difficulties climb is a policy getting better."
+		"while the difficulties climb is a policy getting better. The legend gives each value at the\n" + \
+		"coral line (the policy shown); \"100 → 123%\" means it has moved on to 123% since."
 	col.add_child(head2)
 	var chart2 := _trends(s0, s1, mark, eval_ticks)
 	var key2 := _trend_key()
@@ -324,7 +327,7 @@ func _card() -> PanelContainer:
 			continue
 		var spec: Array = DIALS[d]
 		chart2.dials.append([stairs, spec[1]])
-		key2.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * _stairs_at(stairs, mark))], spec[1],
+		key2.add_child(_key_item("%s  %s" % [spec[0], _dial_pct(stairs, mark)], spec[1],
 			SWATCH_BOX, spec[2] + "\n\nOver this run:" + _stairs_text(stairs)))
 	# a difficulty per episode type (sumo/difficulty.py TypedAdapter)
 	var by_type: Dictionary = diff.get("by_type", {})
@@ -337,12 +340,12 @@ func _card() -> PanelContainer:
 		if not TYPE_COLORS.has(t):
 			spare_t += 1
 		chart2.type_dials.append([stairs, c])
-		key2.add_child(_key_item("%s  %d%%" % [_type_name(str(t)), roundi(100.0 * _stairs_at(stairs, mark))], c,
+		key2.add_child(_key_item("%s  %s" % [_type_name(str(t)), _dial_pct(stairs, mark)], c,
 			SWATCH_LINE, ("%s difficulty: this episode type's own difficulty. Each type's episodes move\n" % str(t)) +
 			"its own (same rule as the rung's) and run at its dials, so a type the policy has\n" +
 			"mastered gets harder while one it struggles with stays easier. The rung's\n" +
 			"difficulty is their mean at the nominal shares. Past 100% it trains harder than the\n" +
-			"gate judges (stronger shoves); the line stays at the top.\n\nOver this run:" + _stairs_text(stairs)))
+			"gate judges (stronger shoves), and the chart grows to fit.\n\nOver this run:" + _stairs_text(stairs)))
 	col.add_child(chart2)
 	col.add_child(key2)
 	# a short window has no room for two charts: then the first takes the score and the
@@ -357,7 +360,7 @@ func _card() -> PanelContainer:
 	var type_tip := ""
 	for t in by_type:
 		if not (by_type[t] as Array).is_empty():
-			type_tip += "\n  %s: %d%%" % [str(t), roundi(100.0 * _stairs_at(by_type[t], mark))]
+			type_tip += "\n  %s: %s" % [str(t), _dial_pct(by_type[t], mark)]
 	for d in DIALS:
 		var stairs: Array = diff.get(d, [])
 		if stairs.size() < 2:
@@ -366,7 +369,7 @@ func _card() -> PanelContainer:
 		var tip: String = spec[2] + "\n\nOver this run:" + _stairs_text(stairs)
 		if d == "difficulty" and type_tip != "":
 			tip += "\n\nEach episode type's own (the thin lines):" + type_tip
-		key.add_child(_key_item("%s  %d%%" % [spec[0], roundi(100.0 * _stairs_at(stairs, mark))], spec[1],
+		key.add_child(_key_item("%s  %s" % [spec[0], _dial_pct(stairs, mark)], spec[1],
 			SWATCH_BOX, tip))
 		extra_items.append(key.get_child(-1))
 	split = {"chart": chart, "base": chart.series.duplicate(), "into": chart2,
@@ -448,6 +451,14 @@ static func _stairs_at(stairs: Array, step: float) -> float:
 		if step < 0.0 or float(st[0]) <= step:
 			now = float(st[1])
 	return now
+
+
+## A dial's value at the saved policy (the coral line), and where it is now if it
+## has moved since (the policy shown is often best.zip, from earlier in the run).
+static func _dial_pct(stairs: Array, mark: float) -> String:
+	var at := roundi(100.0 * _stairs_at(stairs, mark))
+	var now := roundi(100.0 * float(stairs[-1][1]))
+	return "%d%%" % at if now == at else "%d → %d%%" % [at, now]
 
 
 static func _stairs_text(stairs: Array) -> String:
@@ -1189,6 +1200,7 @@ class Trends extends Stack:
 	var s_lo := INF          # the step axis (shared with the card's other chart); unset: this chart's series'
 	var s_hi := -INF
 	var evals: Array = []    # [[step, passed?], ...], ticks along the bottom
+	var top := 1.0           # the shared scale's top (_top: past 100% when a difficulty went there)
 
 	func _draw() -> void:
 		var s0 := s_lo
@@ -1202,8 +1214,13 @@ class Trends extends Stack:
 			return
 		var pad := 3.0
 		var f := Style.font(700)
-		for y in [pad, size.y * 0.5, size.y - pad]:
-			draw_line(Vector2(0, y), Vector2(size.x, y), Style.GRAY_1 if y == size.y * 0.5 else Style.GRAY_2, 1.0)
+		top = _top()
+		var grid := [[0.0, Style.GRAY_2], [0.5, Style.GRAY_1], [1.0, Style.GRAY_2]]
+		if top > 1.0:
+			grid.append([top, Style.GRAY_2])
+		for g in grid:
+			var gy := _vy(g[0], pad)
+			draw_line(Vector2(0, gy), Vector2(size.x, gy), g[1], 1.0)
 		for d in dials:
 			_stairs(d[0], d[1], s0, s1, pad)
 		for d in type_dials:
@@ -1230,6 +1247,8 @@ class Trends extends Stack:
 			var line := PackedVector2Array()
 			for j in pts.size():
 				var t := (vals[j] - lo) / (hi - lo) if own else clampf((vals[j] - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
+				if not own:
+					t /= top
 				line.append(Vector2((float(pts[j][0]) - s0) / (s1 - s0) * size.x, size.y - pad - t * (size.y - 2.0 * pad)))
 			paths.append(line)
 			if own:
@@ -1253,11 +1272,27 @@ class Trends extends Stack:
 		if mark_step >= s0:
 			var x := clampf((mark_step - s0) / (s1 - s0), 0.0, 1.0) * size.x
 			draw_line(Vector2(x, 0), Vector2(x, size.y), Style.CORAL, 1.5)
-		for at in [[Vector2(2, 10), "100%"], [Vector2(2, size.y - 1), "0"]]:
+		var marks := [[Vector2(2, 10), "%d%%" % roundi(100.0 * top)], [Vector2(2, size.y - 1), "0"]]
+		if top > 1.0:
+			marks.append([Vector2(2, _vy(1.0, pad) + 10.0), "100%"])
+		for at in marks:
 			draw_string_outline(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 4, Style.PAPER)
 			draw_string(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
 		_labels(f, starts, 34.0, false)
 		_labels(f, ends, size.x - 3.0, true)
+
+	## The value at the top of the chart: 100%, or more when a difficulty went past it
+	## (sumo/difficulty.py DIFFICULTY_MAX), rounded up to the next 10%.
+	func _top() -> float:
+		var hi := 1.0
+		for d in dials + type_dials:
+			for p in d[0]:
+				hi = maxf(hi, float(p[1]))
+		return ceilf(hi * 10.0 - 1e-6) / 10.0
+
+	## A 0..top value's height on the chart.
+	func _vy(v: float, pad: float) -> float:
+		return size.y - pad - v / top * (size.y - 2.0 * pad)
 
 	## A difficulty dial: a staircase from its first known step to the chart's right
 	## edge, filled pale down to zero, with its edge drawn in.
@@ -1266,7 +1301,7 @@ class Trends extends Stack:
 		for i in stairs.size():
 			var a := clampf((float(stairs[i][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
 			var b := size.x if i == stairs.size() - 1 else clampf((float(stairs[i + 1][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
-			var y := size.y - pad - clampf(float(stairs[i][1]), 0.0, 1.0) * (size.y - 2.0 * pad)
+			var y := _vy(clampf(float(stairs[i][1]), 0.0, top), pad)
 			if fill and b - a >= 0.5:
 				draw_rect(Rect2(a, y, b - a, size.y - pad - y), Color(c, 0.13))
 			edge.append(Vector2(a, y))

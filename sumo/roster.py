@@ -10,8 +10,8 @@
                             size, skin, tags, face (eyes, mouth),
                             body hair (a style from assets/body_hair; no key: none),
                             handedness ("right" / "left", for their tegata print),
-                            rank, history and joint injuries (injuries.py)
-  data/banzuke.json         the current ranking (see honbasho.py)
+                            rank (the banzuke lives only here; "kadoban": true while one),
+                            history and joint injuries (injuries.py)
 
 Wrestlers refer to tags by id, so when the balancer changes a tag's bonus every
 wrestler carrying it changes too. `athlete()` turns a wrestler into the

@@ -1537,6 +1537,10 @@ class HarderPerturbed(CrouchWalk):
     push_scale = 0.8
     push_share = 0.85
     shikiri_share = 0.25
+    # no walking starts (Locomotion.walk_start, a 15% floor on the walk rungs): the
+    # policy has walked from a standing start since walk_forward, so a generator lead-in
+    # only hands it states it can reach itself, and episodes it didn't start (2026-11-17)
+    walk_start = (0.0, 0.0)
     success_err = float("inf")
     off_grace = float("inf")
 

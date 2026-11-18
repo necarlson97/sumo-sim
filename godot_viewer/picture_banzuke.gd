@@ -8,20 +8,39 @@ extends Control
 ## shikona written down beside the head on the side away from the centre with the
 ## rank below it in small.
 ##
-## The centre column: four gyoji facing straight out, top to bottom, each dressed
-## in the colours of one of the top four wrestlers' kesho (their skin and robe
-## are that wrestler's kesho ink and apron: Style.gyoji_skin / gyoji_robe of the
-## wrestler's skin) and named after them (banzuke_data.gyoji_names), gunbai in hand.
+## The centre column: at its head the hosting stable's icon over its arena's
+## name (banzuke_data.host for the coming basho; English only for now), then the
+## first four gyoji of data/gyoji.json (banzuke_data.gyoji) facing straight out,
+## top to bottom, each in their own skin and robe colours, gunbai in hand.
 ##
 ## It is drawn with an orthographic camera into its own viewport at --size; the
 ## rows stand at different depths (lower rows nearer) only so one row's shadows
 ## fall behind the next instead of on it. The bodies are the roster's
 ## (data/museum_bodies.json), posed as in the dohyo-iri (makuuchi_dohyo_iri.gd).
 ##
-##   godot --path godot_viewer res://picture_banzuke.tscn -- [--shot=/abs/out.png]
-##       [--size=1800x2400] [--seed=N] [--titles=Y,O]
+## English (picture_banzuke_en.tscn sets `english` and `inked`): shikona in
+## heavy capitals written down beside the heads (letters stacked, as
+## text_banzuke.gd's English sheet), all the same weight, in a column that may
+## run down to the feet; the rank across under the feet, as wide as the
+## wrestler, heavier the higher it is (banzuke_data.strength); the gyoji's
+## names in a plain weight. Over the top EAST and WEST fill the head's height,
+## BY YOUR LEAVE over BANZUKE N (the coming basho) between them.
 ##
-## --seed / --titles as text_banzuke.gd (a made-up order while no basho has run).
+## Inked (`inked`, --inked / --no-inked): printed, not rendered. The figures are
+## drawn in a viewport of their own on a transparent background, every toon
+## material flattened to a hard two-tone split (no hatching, grain or rim, hard
+## shadows: _flatten), and that render laid on the paper through
+## banzuke_print.gdshader (patchy thinning, specks, rough edges); the lettering
+## and rules go through banzuke_ink.gdshader with wobbling rules and a few
+## spatters, as on the text banzuke. No soft shadows under the feet.
+##
+## The gyoji are sized against the wrestlers: their heads stand GYOJI_HEIGHT of
+## an unscaled wrestler's (the roster's mean), whatever the figure's own size.
+##
+##   godot --path godot_viewer res://picture_banzuke.tscn -- [--shot=/abs/out.png]
+##       [--size=1800x2400] [--titles=Y,O] [--english] [--inked|--no-inked] [--seed=N]
+##
+## --titles as text_banzuke.gd (a preview of the top of the order with titles).
 
 const Data = preload("res://banzuke_data.gd")
 const Ink = preload("res://banzuke_ink.gd")
@@ -46,7 +65,8 @@ const FIRST_ROW := 4           # at least this many in the first row
 const MAE_STEP := 0.008        # a maegashira is this much smaller per place down
 const NAME_W := 0.17           # m, the shikona's column width at scale 1 ...
 const NAME_OUT := 0.34         # ... its middle this far out from the head
-const GYOJI_SCALE := 1.15
+const OUTER_PAD := 0.22       # m each row keeps clear at its outer end, for the outermost name
+const GYOJI_HEIGHT := 0.9     # a gyoji's head height, of an unscaled wrestler's (~1.68 m against ~1.85)
 const GUNBAI_SIZE := 0.5       # m
 const GUNBAI_GRIP := 0.31      # share of the art from its centre down to the grip (gyoji.gd)
 ## Hands low on the back of the belt (makuuchi_dohyo_iri.gd).
@@ -55,21 +75,40 @@ const HANDS_BEHIND := {
 	"hand_r": ["self", "mawashi", -142.0, -0.45, 0.07],
 }
 
+## Inked: the shade the toon materials take in their darker tone (multiplies the lit colour).
+const PRINT_SHADE := Color(0.62, 0.60, 0.74)
+const PRINT_OUTLINE := 0.75    # outlines pulled this far from their hue toward the ink
+const SPATTERS := 7
+const PRINT_SUN_YAW := 62.0    # degrees: inked, the light comes well round to the side, so each body shows a shaded side
+const EN_NAME_BOLD := 2.2      # the Latin face's emboldening: every shikona ...
+const EN_RANK_BOLD := Vector2(0.7, 2.8)   # ... the ranks, last maegashira .. yokozuna ...
+const EN_GYOJI_BOLD := 0.35    # ... the gyoji's names
+const EN_HEAD_BOLD := 1.6      # ... the heading
+
+@export var english := false
+@export var inked := false
+
 var page_size := Vector2i(1800, 2400)
-var vp: SubViewport
+var vp: SubViewport            # the page (2D)
+var fig_vp: SubViewport        # the figures (3D), laid on the page
 var cam: Camera3D
 var overlay: Control
 var shadows: Control
-var labels: Array = []         # [world point at the head, name, rank, scale, side (+1 east / -1 west / 0)]
+var labels: Array = []         # [world point at the head, name, rank, scale, side (+1 east / -1 west / 0), strength, feet, slot width (m)]
 var feet: Array = []           # [world point, scale]
 var top_y := 0.0
 var side_x := {}               # "east" / "west" -> middle of that side (m)
 var shot := ""
+var seed := 1
 var _frames := 0
+var _head_heights: Array = []  # each wrestler's head height (m) before their rank's scale
+var _faces := {}
+var basho := 1                 # the coming basho (the one this banzuke is for)
+var host := {}                 # its hosting stable
+var gyoji_top := -INF           # m, the top of the highest gyoji's head
 
 
 func _ready() -> void:
-	var seed := 1
 	var titles := [0, 0]
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot="):
@@ -77,28 +116,42 @@ func _ready() -> void:
 		elif arg.begins_with("--size="):
 			var p := arg.substr(7).split("x")
 			page_size = Vector2i(int(p[0]), int(p[1]))
-		elif arg.begins_with("--seed="):
-			seed = int(arg.substr(7))
 		elif arg.begins_with("--titles="):
 			var p := arg.substr(9).split(",")
 			titles = [int(p[0]), int(p[1]) if p.size() > 1 else 0]
+		elif arg == "--english":
+			english = true
+		elif arg == "--inked":
+			inked = true
+		elif arg == "--no-inked":
+			inked = false
+		elif arg.begins_with("--seed="):
+			seed = int(arg.substr(7))
 	var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
 	var bodies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"]
-	var entries := Data.entries(seed, titles, bodies.keys())
+	var entries := Data.entries(titles, bodies.keys())
+	basho = Data.last_basho() + 1
+	host = Data.host(Data.load_stables(), basho)
 
 	var bg := ColorRect.new()
 	bg.color = Color("3b3637")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	fig_vp = SubViewport.new()
+	fig_vp.size = page_size
+	fig_vp.own_world_3d = true
+	fig_vp.transparent_bg = true
+	fig_vp.msaa_3d = Viewport.MSAA_4X
+	fig_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(fig_vp)
 	vp = SubViewport.new()
 	vp.size = page_size
-	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	_build_page()
 	var world := Node3D.new()
-	vp.add_child(world)
+	fig_vp.add_child(world)
 
 	# the two sides, row by row
 	var sides := Data.sides(entries)
@@ -108,14 +161,16 @@ func _ready() -> void:
 	for side in ["east", "west"]:
 		rows_h[side] = _lay_side(world, sides[side], side, bodies, split[side], n_rows)
 	var height := maxf(rows_h["east"], rows_h["west"])
-	# the gyoji down the middle, spread over the same height
-	var top4 := entries.slice(0, 4)
-	var names := Data.gyoji_names(top4)
-	var step := height / maxi(top4.size(), 1)
-	for i in top4.size():
-		var e: Dictionary = top4[i]
-		var y := -step * (i + 1) + (step - ROW_H) * 0.5
-		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), bodies[e["id"]], names[i], i)
+	# the gyoji down the middle, the last level with the bottom row, ROW_H
+	# apart as the rows are; the arena fills the column above them
+	var gyoji := Data.gyoji(4)
+	for i in gyoji.size():
+		var g: Dictionary = gyoji[i]
+		var y := -height + (gyoji.size() - 1 - i) * ROW_H
+		var name := str(g["name"]).to_upper() if english else str(g["kanji"])
+		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name)
+	if inked:
+		_flatten(world)
 
 	# camera: fit the poster to the page
 	var w := 2.0 * (SIDE_W + CENTER_W / 2.0 + MARGIN)
@@ -128,7 +183,7 @@ func _ready() -> void:
 	cam.far = 200.0
 	cam.position = Vector3(0.0, HEAD_H - h / 2.0, 80.0)
 	top_y = HEAD_H * 0.15
-	vp.add_child(cam)
+	fig_vp.add_child(cam)
 	cam.current = true
 
 	var show := TextureRect.new()
@@ -146,7 +201,8 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	_frames += 1
 	overlay.queue_redraw()
-	shadows.queue_redraw()
+	if shadows:
+		shadows.queue_redraw()
 	if shot != "" and _frames == 8:
 		vp.get_texture().get_image().save_png(shot)
 		get_tree().quit()
@@ -187,12 +243,12 @@ func _lay_side(world: Node3D, list: Array, side: String, bodies: Dictionary, fir
 		var big: float = row.map(func(e): return _scale(e)).max()
 		y -= ROW_H * big
 		var total: float = row.map(func(e): return SLOT * _scale(e)).reduce(func(a, b): return a + b, 0.0)
-		var gap := (SIDE_W - total) / row.size()
-		var x := outer
+		var gap := (SIDE_W - OUTER_PAD - total) / row.size()
+		var x := outer - sign * OUTER_PAD
 		for e in row:
 			var wslot := SLOT * _scale(e) + gap
 			x -= sign * wslot / 2.0
-			_add_wrestler(world, e, bodies[e["id"]], Vector3(x, y, k * ROW_DEPTH), sign)
+			_add_wrestler(world, e, bodies[e["id"]], Vector3(x, y, k * ROW_DEPTH), sign, wslot)
 			x -= sign * wslot / 2.0
 	return -y
 
@@ -204,7 +260,8 @@ func _scale(e: Dictionary) -> float:
 	return s
 
 
-func _add_wrestler(world: Node3D, e: Dictionary, entry: Dictionary, at: Vector3, sign: float) -> void:
+## `slot`: the width of row (m) they stand in.
+func _add_wrestler(world: Node3D, e: Dictionary, entry: Dictionary, at: Vector3, sign: float, slot: float) -> void:
 	var geoms: Array = []
 	for g in entry["geoms"]:
 		geoms.append((g as Dictionary).duplicate(true))
@@ -223,89 +280,147 @@ func _add_wrestler(world: Node3D, e: Dictionary, entry: Dictionary, at: Vector3,
 	var skin: Color = look["skin"]
 	var k = Kesho.new()
 	# fitted standing on y = 0 (it measures the hem from there), then moved
-	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), e["kanji"])
+	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), e["kanji"], str(e["stable_id"]))
 	var s := _scale(e)
 	holder.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), at)
 	var head: Node3D = w.parts["head"]
-	labels.append([head.global_position, e["kanji"], Data.rank_kanji(e), s, sign])
+	_head_heights.append((head.global_position.y - at.y) / s)
+	if english:
+		labels.append([head.global_position, str(e["shikona"]).to_upper(), _rank_en(e), s, sign, Data.strength(e), at, slot])
+	else:
+		labels.append([head.global_position, e["kanji"], Data.rank_kanji(e), s, sign, 0.0, at, slot])
 	feet.append([at, s])
 
 
-func _add_gyoji(world: Node3D, at: Vector3, entry: Dictionary, name: String, i: int) -> void:
-	var geoms: Array = []
-	for g in entry["geoms"]:
-		geoms.append((g as Dictionary).duplicate(true))
-	var data := {"geoms": geoms}
-	Style.recolor(data)
-	var look: Dictionary = data["looks"]["a_"]
-	var skin: Color = look["skin"]
+## One gyoji (a data/gyoji.json entry) standing at `at`.
+func _add_gyoji(world: Node3D, at: Vector3, gy: Dictionary, name: String) -> void:
 	var holder := Node3D.new()
 	world.add_child(holder)
 	var f = Figure.new()
-	f.skin = Style.gyoji_skin([skin])
-	f.robe = Style.gyoji_robe([skin])
+	f.skin = Color(str(gy.get("skin", "#ffab8a")))
+	f.robe = Color(str(gy.get("robe", "#3d4f7a")))
 	holder.add_child(f)
 	var poses := Rig.load_all(GyojiPoses.POSES)
 	var p: PackedVector3Array = poses["stand"]["p"]
 	f.set_pose(p)
-	# the gunbai upright in the right hand, in the wrestler's mawashi colour
+	# the gunbai upright in the right hand
 	var g := Sprite3D.new()
 	var tex_path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
 	var img := Image.load_from_file(tex_path)
 	img.fix_alpha_edges()
 	g.texture = ImageTexture.create_from_image(img)
 	g.pixel_size = GUNBAI_SIZE / img.get_width()
-	g.modulate = (look["belt"] as Color).lightened(0.15)
+	g.modulate = Color(str(gy.get("gunbai", "#2e2f45")))
 	g.shaded = false
 	g.double_sided = true
 	g.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	g.position = p[Rig.HAND_R] + Vector3(-0.02, GUNBAI_SIZE * GUNBAI_GRIP, 0.05)
 	f.add_child(g)
-	holder.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * GYOJI_SCALE), at)
+	# sized against the wrestlers (their mean head height at scale 1)
+	var mean := 1.6
+	if not _head_heights.is_empty():
+		mean = _head_heights.reduce(func(a, b): return a + b, 0.0) / _head_heights.size()
+	var gs := GYOJI_HEIGHT * mean / maxf(p[Rig.HEAD].y, 0.1)
+	holder.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * gs), at)
 	var head: Vector3 = holder.transform * p[Rig.HEAD]
+	gyoji_top = maxf(gyoji_top, head.y + 0.16 * gs)
 	# the name on the side away from the gunbai (in the right hand: screen left)
-	labels.append([head, name, "", GYOJI_SCALE * 0.85, 1.0])
-	feet.append([at, GYOJI_SCALE * 0.7])
+	labels.append([head, name, "", gs, 1.0, 0.0, at, CENTER_W])
+	feet.append([at, gs * 0.7])
 
 
 # ---------------------------------------------------------------------- the page
 
 func _build_page() -> void:
-	var paper_layer := CanvasLayer.new()
-	paper_layer.layer = -1
-	vp.add_child(paper_layer)
+	# the figures' light, in their own world
+	var env := WorldEnvironment.new()
+	env.environment = Style.environment(true)
+	fig_vp.add_child(env)
+	var sun := Style.sun(-40.0, PRINT_SUN_YAW if inked else 25.0)
+	sun.directional_shadow_max_distance = 200.0
+	if inked:
+		# no cast shadows: the two tones come from the light's angle alone. Hard
+		# cast shadows banded the bodies in rings where their overlapping parts
+		# (chest, belly rolls) meet, however the map was biased.
+		sun.shadow_enabled = false
+	fig_vp.add_child(sun)
+
+	# the page: paper, (shadows,) the figures, grain, lettering
 	var paper := ColorRect.new()
 	paper.color = Ink.PAPER
 	paper.size = Vector2(page_size)
-	paper_layer.add_child(paper)
-	shadows = Control.new()
-	shadows.size = Vector2(page_size)
-	shadows.draw.connect(_draw_shadows)
-	paper_layer.add_child(shadows)
-	var env := WorldEnvironment.new()
-	env.environment = Style.environment(true)
-	env.environment.background_mode = Environment.BG_CANVAS
-	env.environment.background_canvas_max_layer = -1
-	vp.add_child(env)
-	var sun := Style.sun(-40.0, 25.0)
-	sun.directional_shadow_max_distance = 200.0
-	vp.add_child(sun)
-	var top := CanvasLayer.new()
-	top.layer = 1
-	vp.add_child(top)
+	vp.add_child(paper)
+	if not inked:
+		shadows = Control.new()
+		shadows.size = Vector2(page_size)
+		shadows.draw.connect(_draw_shadows)
+		vp.add_child(shadows)
+	var figures := TextureRect.new()
+	figures.texture = fig_vp.get_texture()
+	figures.size = Vector2(page_size)
+	if inked:
+		var pm := ShaderMaterial.new()
+		pm.shader = load("res://banzuke_print.gdshader")
+		pm.set_shader_parameter("scale", page_size.x / 1800.0)
+		figures.material = pm
+	vp.add_child(figures)
 	var grain := ColorRect.new()
 	grain.size = Vector2(page_size)
 	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var gm := ShaderMaterial.new()
 	gm.shader = load("res://paper.gdshader")
-	gm.set_shader_parameter("grain", 0.04)
+	gm.set_shader_parameter("grain", 0.05 if inked else 0.04)
 	gm.set_shader_parameter("vignette", 0.0)
 	grain.material = gm
-	top.add_child(grain)
+	vp.add_child(grain)
 	overlay = Control.new()
 	overlay.size = Vector2(page_size)
 	overlay.draw.connect(_draw_overlay)
-	top.add_child(overlay)
+	if inked:
+		var ink := ShaderMaterial.new()
+		ink.shader = load("res://banzuke_ink.gdshader")
+		ink.set_shader_parameter("scale", page_size.x / 1800.0)
+		overlay.material = ink
+	vp.add_child(overlay)
+
+
+## Inked: every toon-family material under `root` made hard two-tone (no soft
+## ramp, hatching, grain or rim; shade PRINT_SHADE), outlines pulled toward the
+## ink. They are Style's shared materials; nothing else in this scene uses them.
+func _flatten(root: Node) -> void:
+	var seen := {}
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if not n is GeometryInstance3D:
+			continue
+		var mats: Array = [n.material_override, n.material_overlay]
+		if n is MeshInstance3D and n.mesh:
+			for i in n.mesh.get_surface_count():
+				mats.append(n.get_surface_override_material(i))
+				mats.append(n.mesh.surface_get_material(i))
+		for m in mats:
+			while m is ShaderMaterial and not seen.has(m):
+				seen[m] = true
+				_flatten_material(m)
+				m = m.next_pass
+
+
+func _flatten_material(m: ShaderMaterial) -> void:
+	if m.shader == null:
+		return
+	if m.shader.resource_path.ends_with("outline.gdshader"):
+		var c: Color = m.get_shader_parameter("color")
+		m.set_shader_parameter("color", c.lerp(Ink.INK, PRINT_OUTLINE))
+		return
+	var names := {}
+	for u in m.shader.get_shader_uniform_list():
+		names[u["name"]] = true
+	var flat := {"softness": 0.004, "hatch": 0.0, "grain": 0.0, "rim": 0.0, "shadow_depth": 1.0, "shade": PRINT_SHADE}
+	for key in flat:
+		if names.has(key):
+			m.set_shader_parameter(key, flat[key])
 
 
 func _px_per_m() -> float:
@@ -334,8 +449,21 @@ func _draw_overlay() -> void:
 	var H := float(page_size.y)
 	var u := W / 1800.0
 	var m := W * 0.025
-	overlay.draw_rect(Rect2(m, m, W - 2.0 * m, H - 2.0 * m), Ink.INK, false, 6.0 * u)
-	overlay.draw_rect(Rect2(m, m, W - 2.0 * m, H - 2.0 * m).grow(-12.0 * u), Ink.INK, false, 2.0 * u)
+	var frame := Rect2(m, m, W - 2.0 * m, H - 2.0 * m)
+	var line_y := cam.unproject_position(Vector3(0, top_y - HEAD_H * 0.08, 0)).y
+	if inked:
+		Ink.box(overlay, frame, Ink.INK, 7.0 * u, 1.2 * u, 1)
+		Ink.box(overlay, frame.grow(-14.0 * u), Ink.INK, 2.0 * u, 1.0 * u, 2)
+		Ink.rule(overlay, Vector2(m + 14.0 * u, line_y), Vector2(W - m - 14.0 * u, line_y), Ink.INK, 3.0 * u, u, 11)
+		if not english:
+			Ink.spatter(overlay, frame.grow(m * 0.5), SPATTERS, u, seed)
+	else:
+		overlay.draw_rect(frame, Ink.INK, false, 6.0 * u)
+		overlay.draw_rect(frame.grow(-12.0 * u), Ink.INK, false, 2.0 * u)
+		overlay.draw_line(Vector2(m + 12.0 * u, line_y), Vector2(W - m - 12.0 * u, line_y), Ink.INK, 3.0 * u)
+	if english:
+		_overlay_en(k, m + 14.0 * u, line_y)
+		return
 	# headings: 東 / 西 over their sides, 番付 over the gyoji
 	var hy := cam.unproject_position(Vector3(0, top_y + HEAD_H * 0.4, 0)).y
 	var hs := int(HEAD_H * 0.62 * k)
@@ -343,8 +471,6 @@ func _draw_overlay() -> void:
 		var at := cam.unproject_position(Vector3(side_x[side], 0, 0))
 		Ink.across(overlay, Data.SIDE_KANJI[side], Vector2(at.x, hy), hs, Ink.INK, 1.3)
 	Ink.across(overlay, "番付", Vector2(W / 2.0, hy), int(hs * 0.7), Ink.INK, 1.0)
-	var line_y := cam.unproject_position(Vector3(0, top_y - HEAD_H * 0.08, 0)).y
-	overlay.draw_line(Vector2(m + 12.0 * u, line_y), Vector2(W - m - 12.0 * u, line_y), Ink.INK, 3.0 * u)
 	for l in labels:
 		var s: float = l[3]
 		var head := cam.unproject_position(l[0])
@@ -361,3 +487,188 @@ func _draw_overlay() -> void:
 			var rank: String = l[2]
 			Ink.vertical(overlay, rank, Rect2(x - rw / 2.0, top + name_h + cw * 0.15, rw, rw * 1.02 * rank.length()),
 				Color(Ink.INK, 0.75), 0.0, 0.95, 1.0)
+
+
+# ---------------------------------------------------------------------- English
+
+const EN_NAME_W := 0.15        # m (at scale 1), the shikona's column width: the size most names are written at
+const EN_NAME_OUT := 0.40      # m, its middle out from the head
+const EN_RANK_CAP := 0.13      # m, the rank's capitals under the feet (smaller if wider than the wrestler)
+const EN_ICON := 0.42          # m, the host stable's icon (at most)
+const EN_ARENA_W := 0.75       # m, the arena's stacked letters' column (at most)
+const HEAD_MID := 0.3          # share of the heading's width kept for BY YOUR LEAVE / BANZUKE N at least
+const HEAD_GAP := 5.0          # px (at 1800 across) between the heading's words and the frame / each other
+
+
+## The heading, between the frame's sides and `head_top` / `head_bot` (page
+## px), every word HEAD_GAP from what's around it by the ink it actually lays
+## down: WEST and EAST as tall as the head, at its outer ends; BANZUKE N
+## filling the room between them, on the bottom; BY YOUR LEAVE filling what's
+## left above it. Then each shikona written down beside its head (letters
+## stacked), the rank across under the feet, and the arena over the gyoji.
+func _overlay_en(k: float, head_top: float, head_bot: float) -> void:
+	var W := float(page_size.x)
+	var u := W / 1800.0
+	var gap := HEAD_GAP * u
+	var m := W * 0.025 + 14.0 * u           # the inner frame line
+	var box := Rect2(m + gap, head_top + gap, W - 2.0 * (m + gap), head_bot - head_top - 2.0 * gap)
+	var big := _bold(EN_HEAD_BOLD)
+	var west := _fit_ink(big, "WEST", Vector2(INF, box.size.y))
+	var east := _fit_ink(big, "EAST", Vector2(INF, box.size.y))
+	# full height, condensed if need be so BANZUKE N keeps HEAD_MID of the width
+	var side_w := box.size.x * (1.0 - HEAD_MID) / 2.0 - gap
+	var wr := _place_ink(west, Vector2(box.position.x, box.position.y), Vector2(0, 0), side_w)
+	var er := _place_ink(east, Vector2(box.end.x, box.position.y), Vector2(1, 0), side_w)
+	var mid := Rect2(wr.end.x + gap, box.position.y, er.position.x - wr.end.x - 2.0 * gap, box.size.y)
+	var l2 := _fit_ink(big, "BANZUKE %d" % basho, Vector2(mid.size.x, mid.size.y * 0.75))
+	var r2 := _place_ink(l2, Vector2(mid.get_center().x, mid.end.y), Vector2(0.5, 1))
+	var l1 := _fit_ink(_bold(EN_HEAD_BOLD * 0.4), "BY YOUR LEAVE", Vector2(mid.size.x, r2.position.y - gap - mid.position.y))
+	_place_ink(l1, Vector2(mid.get_center().x, mid.position.y), Vector2(0.5, 0))
+	_arena_en(k, head_bot)
+	_arena_en(k, head_bot)
+	var written: Array = []        # each wrestler's shikona: the ink's rect on the page
+	for l in labels:
+		var s: float = l[3]
+		var head := cam.unproject_position(l[0])
+		var foot := cam.unproject_position(l[6])
+		var cw := EN_NAME_W * s * k
+		var x: float = head.x + float(l[4]) * EN_NAME_OUT * s * k
+		var top := head.y - 0.12 * s * k
+		var gyoji: bool = l[2] == ""
+		if not gyoji:
+			# as Ink.vertical lays it: cells 0.82 of a letter 1.05 x the column, squashed to fit
+			var used := minf(str(l[1]).length() * cw * 1.05 * 0.82, foot.y - top)
+			written.append(Rect2(x - cw / 2.0, top, cw, used))
+		Ink.vertical(overlay, l[1], Rect2(x - cw / 2.0, top, cw, foot.y - top), Ink.INK, 0.0, 1.05, 1.0, 0.0,
+			-0.18, false, _bold(EN_GYOJI_BOLD if gyoji else EN_NAME_BOLD))
+		if not gyoji:
+			var f := _bold(lerpf(EN_RANK_BOLD.x, EN_RANK_BOLD.y, l[5]))
+			var px := _fit_px(f, l[2], EN_RANK_CAP * s * k, float(l[7]) * k * 0.9)
+			Ink.across(overlay, l[2], foot + Vector2(0, 0.17 * s * k + _cap_drop(f, px)), px, Ink.INK, 0.0, f)
+	if inked:
+		_name_spatters(written)
+
+
+## Inked: the spatters flicked off the brush as names were written: SPATTERS
+## names (seeded), each with one spatter landing on or just beside a letter.
+func _name_spatters(written: Array) -> void:
+	if written.is_empty():
+		return
+	var u := page_size.x / 1800.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var order := range(written.size())
+	for i in range(order.size() - 1, 0, -1):     # seeded shuffle: no name twice
+		var j := rng.randi_range(0, i)
+		var t = order[i]
+		order[i] = order[j]
+		order[j] = t
+	for i in mini(SPATTERS, order.size()):
+		var r: Rect2 = written[order[i]]
+		var at := Vector2(r.get_center().x + rng.randf_range(-0.7, 0.7) * r.size.x, r.position.y + rng.randf() * r.size.y)
+		var area := Rect2(at - Vector2(r.size.x, r.size.x) * 0.25, Vector2(r.size.x, r.size.x) * 0.5)
+		Ink.spatter(overlay, area, 1, u, seed * 1000 + i)
+
+
+## The hosting stable's icon over its arena's name, the letters stacked, filling
+## the centre column from the heading's rule at `y0` (page px) down to the gyoji.
+func _arena_en(k: float, y0: float) -> void:
+	var W := float(page_size.x)
+	var gap := 12.0 * W / 1800.0
+	var bottom := cam.unproject_position(Vector3(0, gyoji_top, 0)).y - gap
+	var icon := Ink.stable_icon(str(host.get("id", "")))
+	var y := y0 + gap
+	if icon:
+		var side := EN_ICON * k
+		overlay.draw_texture_rect(icon, Rect2(W / 2.0 - side / 2.0, y, side, side), false, Ink.INK)
+		y += side + gap
+	var text := str(host.get("arena", "")).to_upper()
+	var n := maxi(text.length(), 1)
+	# letters as big as fill the height (Ink.vertical: a cell is 0.82 of a
+	# letter's 1.05 x the column), no wider than EN_ARENA_W; spread if capped
+	var h := bottom - y
+	var cw := minf(h / (n * 0.82 * 1.05), EN_ARENA_W * k)
+	Ink.vertical(overlay, text, Rect2(W / 2.0 - cw / 2.0, y, cw, h), Ink.INK, 0.0, 1.05, 1.0, 0.0, -0.18, true,
+		_bold(EN_HEAD_BOLD * 0.75))
+
+
+## `text` in `face` sized so the ink it lays down fills `fit` (px; INF: no
+## limit that way) as far as it may: [face, text, px, ink rect at that px
+## relative to the drawing origin (left end of the baseline)].
+func _fit_ink(face: Font, text: String, fit: Vector2) -> Array:
+	var ref := 200
+	var r := _ink_rect(face, text, ref)
+	var k := minf(fit.x / r.size.x if fit.x < INF else INF, fit.y / r.size.y)
+	var px := maxi(int(ref * k), 6)
+	return [face, text, px, _ink_rect(face, text, px)]
+
+
+## Draw a _fit_ink result with its ink's `anchor` (0..1 across its rect) at
+## `at`, condensed across if its ink would be wider than `max_w`; returns the
+## ink's rect on the page.
+func _place_ink(f: Array, at: Vector2, anchor: Vector2, max_w := INF) -> Rect2:
+	var r: Rect2 = f[3]
+	var sx := minf(1.0, max_w / r.size.x)
+	var ink := Rect2(at - Vector2(r.size.x * sx, r.size.y) * anchor, Vector2(r.size.x * sx, r.size.y))
+	var origin := ink.position - Vector2(r.position.x * sx, r.position.y)
+	overlay.draw_set_transform(origin, 0.0, Vector2(sx, 1.0))
+	overlay.draw_string(f[0], Vector2.ZERO, f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, f[2], Ink.INK)
+	overlay.draw_set_transform(Vector2.ZERO)
+	return ink
+
+
+## The rect of ink `text` lays down in `face` at `px`, relative to the left end
+## of its baseline (from the rasterised glyphs' own bounds).
+func _ink_rect(face: Font, text: String, px: int) -> Rect2:
+	var ts := TextServerManager.get_primary_interface()
+	var rid: RID = face.get_rids()[0]
+	var size := Vector2i(px, 0)
+	var x := 0.0
+	var out := Rect2()
+	var first := true
+	for i in text.length():
+		var c := text.unicode_at(i)
+		var adv := face.get_char_size(c, px).x       # also rasterises the glyph
+		var g := ts.font_get_glyph_index(rid, px, c, 0)
+		ts.font_render_glyph(rid, size, g)
+		var gs := ts.font_get_glyph_size(rid, size, g)
+		if gs.x > 0.0 and gs.y > 0.0:
+			var gr := Rect2(Vector2(x, 0) + ts.font_get_glyph_offset(rid, size, g), gs)
+			out = gr if first else out.merge(gr)
+			first = false
+		x += adv
+	if first:
+		return Rect2(0, -px * 0.7, maxf(x, 1.0), px * 0.7)
+	return out
+
+
+## The size `face` writes `text` at for capitals `cap` px tall, made smaller if
+## it would run wider than `max_w`.
+func _fit_px(face: Font, text: String, cap: float, max_w: float) -> int:
+	var px := maxi(int(cap / Ink.cap_height(face)), 6)
+	var w := face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if w > max_w:
+		px = maxi(int(px * max_w / w), 6)
+	return px
+
+
+## Ink.across centres a line's em box; this moves the capitals' middle onto the point.
+func _cap_drop(face: Font, px: int) -> float:
+	var em_mid := (face.get_ascent(px) - face.get_descent(px)) / 2.0
+	return Ink.cap_height(face) * px / 2.0 - em_mid
+
+
+func _rank_en(e: Dictionary) -> String:
+	var g := str(e["group"]).to_upper()
+	return "%s %d" % [g, int(e["num"])] if e["group"] == "maegashira" else g
+
+
+## The Latin face (the brush face's capitals) emboldened by `b`.
+func _bold(b: float) -> Font:
+	var key := snappedf(b, 0.05)
+	if not _faces.has(key):
+		var fv := FontVariation.new()
+		fv.base_font = Ink.FONT
+		fv.variation_embolden = key
+		_faces[key] = fv
+	return _faces[key]

@@ -71,6 +71,83 @@ viewer flags after `--` are unchanged:
 .venv/bin/python scripts/strength_table.py
 ```
 
+### Scenes and labs (quick reference)
+
+Every scene lives in `godot_viewer/`. Name it after `--path`; viewer flags go after
+`--`. Most take `--shot=ABS_PATH.png [--at=S]` to save one still and quit. The
+commands below are PowerShell. On Linux use `flatpak run org.godotengine.Godot
+--path godot_viewer` in place of `& $godot --path $viewer`, with the same scene and
+flags, and `.venv/bin/python` in place of `.venv\Scripts\python.exe`.
+
+`scripts\env.ps1` sets `$godot`, `$viewer`, `$py` (`.venv`) and `$pyv` (`.venv-voice`).
+To load it in every terminal opened inside the repo, add this line to your
+PowerShell profile (`notepad $PROFILE`):
+`if ((Get-Location).Path -like "F:\godot\sumo-sim*") { . "F:\godot\sumo-sim\scripts\env.ps1" }`
+
+```powershell
+. scripts\env.ps1      # if your profile doesn't already load it
+
+# replay viewer (main.tscn): live training, or one replay
+#   --sagari=auto|stiff|rope|mixed|none, --yaw/--pitch/--dist/--look=X,Y,Z place the camera
+& $godot --path $viewer -- --live
+& $godot --path $viewer -- --replay=F:\godot\sumo-sim\replays\stand.json
+powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept alive + viewer
+
+# policy showcase: drive a trained policy (starts scripts\showcase.py --serve itself)
+& $godot --path $viewer res://policy_showcase.tscn -- --run=median_crouch_walk --which=best
+.venv\Scripts\python.exe scripts\showcase.py --check          # headless: every control
+.venv\Scripts\python.exe scripts\showcase.py --list
+
+# walk lab: the step cycle on a grid of bodies (starts scripts\walk_lab.py --serve itself)
+& $godot --path $viewer res://walk_lab.tscn
+.venv\Scripts\python.exe scripts\walk_lab.py --eval                       # headless score
+.venv\Scripts\python.exe scripts\walk_lab.py --eval --height 0.9,0.8 --set helpers_idle=1
+.venv\Scripts\python.exe scripts\tune_gait.py --space fwd                 # or back; --mode screen|rescore|probe
+
+# shikiri lab: each body's crouch held in place (O swaps in the old pose)
+& $godot --path $viewer res://shikiri_lab.tscn
+.venv\Scripts\python.exe scripts\shikiri_lab.py --build       # data\shikiri_postures.json
+.venv\Scripts\python.exe scripts\shikiri_lab.py --check --roster
+
+# kimarite museum: every kimarite posed on the dohyo
+& $godot --path $viewer res://kimarite_museum.tscn
+& $godot --path $viewer res://kimarite_museum.tscn -- --sheet=F:\abs\dir --only=yorikiri,oshidashi
+.venv\Scripts\python.exe scripts\museum_bodies.py             # after roster / body changes
+
+# makuuchi dohyo-iri: east then west in kesho-mawashi, camera circling
+& $godot --path $viewer res://makuuchi_dohyo_iri.tscn
+& $godot --path $viewer res://makuuchi_dohyo_iri.tscn -- --side=west --view=30 --shot=F:\abs\out.png
+
+# banzuke posters: kanji, English, and posed wrestlers (--seed=N, --titles=Y,O)
+& $godot --path $viewer res://text_banzuke.tscn
+& $godot --path $viewer res://text_banzuke_en.tscn -- --layout=rotated
+& $godot --path $viewer res://picture_banzuke.tscn
+& $godot --path $viewer res://picture_banzuke_en.tscn                     # English, inked print look
+# save a timestamped still of any scene and open it in the photo viewer (a new name
+# each run: the viewer keeps the last one open, so Godot can't write over it)
+$out = "$env:TEMP\picture_banzuke_en_$(Get-Date -Format yyyyMMdd_HHmmss).png"; Start-Process -Wait $godot -ArgumentList "--path $viewer res://picture_banzuke_en.tscn -- --shot=$out"; if (Test-Path $out) { Invoke-Item $out }
+
+# pose library: drag hands / feet / belt to pose the card portraits (saves poses.gd)
+& $godot --path $viewer res://pose_library.tscn
+& $godot --path $viewer res://pose_library.tscn -- --mode=roster --shot=F:\abs\out.png
+
+# hit lab (blows, bruises, nosebleed), hair lab (H cycles styles), tegata lab
+& $godot --path $viewer res://hit_lab.tscn -- --cam=three_quarter --at=9
+& $godot --path $viewer res://hair_lab.tscn -- --cam=back --hair=curly
+& $godot --path $viewer res://tegata_lab.tscn -- --sheet --cols=7
+.venv\Scripts\python.exe scripts\tegata_lab.py --export       # data\tegata\<id>.png
+
+# voiceover: pick a Google Doc script on Drive, build it, watch and rebuild on changes
+.venv-voice\Scripts\python.exe scripts\voiceover.py
+.venv-voice\Scripts\python.exe scripts\voiceover.py --pick 1 --render     # voiceover\<name>\<name>.webm
+# or a local script: build the timeline, then play it in the announcer scene
+.venv-voice\Scripts\python.exe scripts\announce.py voiceover\demo\script.txt --watch
+& $godot --path $viewer res://announcer.tscn -- --timeline=F:\godot\sumo-sim\voiceover\demo\script.timeline.json
+```
+
+`docs/announcer_cheatsheet.md` lists every voiceover cue, scene, marker and pose, and
+`docs/glossary.md` defines the training words.
+
 Each run writes `runs/<name>/{latest,best}.zip`, each with a matching `_vecnormalize.pkl`. A model must always be loaded with its pkl. `checkpoints/` holds periodic snapshots, and `pool/` holds self-play opponents.
 
 ### Climbing the ladder (`scripts/ladder.py`)
@@ -117,7 +194,7 @@ A *ladder climb* (one `ladder.py` invocation, which may take days) trains every 
 | `godot_viewer/body_marks.gd` | Nipples (small bumps in a darker, redder shade of the skin) and a belly button (a darker shade of the skin, lit by `toon_mark.gdshader` so it shades with the belly): `assets/belly_buttons/outtie.png` for a wrestler with `"outtie": true` in their roster entry (~10% of the roster, as in real people), else the art for their weight tag. |
 | `godot_viewer/breath.gd` | Breathing in the viewer only: belly and chest thin front-to-back on each exhale, from ~15 breaths/min when fresh up to ~50 when out of stamina. |
 | `assets/` | Face art (`eyes/`, `mouths/`), 720×720 PNGs on a shared face frame. Eye images hold only the image-left eye; the other eye is its mirror image. |
-| `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each), `banzuke.json`, `honbasho/` results, and `dohyo.json` (the dohyo's shape, shared by physics and viewer). |
+| `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each, each holding its `rank`: the banzuke), `honbasho/` results, and `dohyo.json` (the dohyo's shape, shared by physics and viewer). |
 | `scripts/` | `train.py`, `watch.py`, `strength_table.py`, `balance_tags.py`, `make_roster.py`, `finetune_roster.py`, `honbasho.py` |
 | `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y] [--pitch=RAD] [--yaw=RAD] [--dist=M] [--look=X,Y,Z]` saves one frame and quits (`--look` fixes the camera's target, follow off). |
 | `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. Feet are drawn as rounded boxes (the colliders stay plain boxes). |
@@ -492,7 +569,7 @@ A settled tag keeps a rolling window of 120 results. It becomes unsettled again 
 
 **Stables** (`data/stables/`) set the belt colour and the theme words for monikers, which combine an epithet (from the wrestler's own tags, their stable, or a general pool) with a stable noun: *Fearsome Wraith*, *Salty Ocean*, *Ashen Mountain*. The roster is split evenly across however many stable files exist. Seven stables give 7 × 6; delete one for 6 × 7.
 
-**Honbasho** (`honbasho.py`): the first banzuke is a random order. After that:
+**Honbasho** (`honbasho.py`): the first banzuke is alphabetical (each wrestler file's `rank`, which is the only record of the banzuke). After that:
 * **Bouts:** 15 days. Days 1–10 pair wrestlers close in rank, and days 11–15 pair similar records. Nobody fights a stablemate or meets the same opponent twice. A time-out is refought twice and then stands as a hikiwake.
 * **Yusho:** most wins takes it, and ties go to a playoff.
 * **Movement:** each net win moves a wrestler 1.5 banzuke slots.

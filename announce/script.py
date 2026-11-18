@@ -10,6 +10,10 @@ Rules:
     unescaped `]` belongs to the cue, so its text may hold any characters;
     write `\\]` for a literal `]` and `\\\\` for a backslash. Cues don't nest.
   * Outside cues, `\\[` and `\\]` are literal brackets and `\\\\` a backslash.
+  * `\\n` is a line break. In spoken text it breaks the subtitle card there
+    (a long card is split at it first). In the popup cues' text timeline.py
+    makes it a break too; other cues keep it as typed, so a Windows path's
+    `\\new` survives.
   * Lines starting with `#` are comments.
   * Each script line's spoken text is one subtitle card (long lines are split
     later, see timeline.py).
@@ -119,6 +123,9 @@ def parse(text: str) -> Script:
             if c == "\\" and i + 1 < n and raw[i + 1] in "[]\\":
                 buf += raw[i + 1]
                 i += 2
+            elif c == "\\" and i + 1 < n and raw[i + 1] == "n":
+                buf += "\n"
+                i += 2
             elif c == "[":
                 flush_words()
                 j = i + 1
@@ -166,7 +173,8 @@ def parse(text: str) -> Script:
 
 
 def _squash(s: str) -> tuple[str, list[int]]:
-    """Trim and collapse runs of whitespace; remap[i] = index in the result of s[i]."""
+    """Trim and collapse runs of whitespace (to a line break if the run holds
+    one, else a space); remap[i] = index in the result of s[i]."""
     out: list[str] = []
     remap: list[int] = []
     prev_space = True
@@ -174,12 +182,14 @@ def _squash(s: str) -> tuple[str, list[int]]:
         if ch.isspace():
             if not prev_space:
                 out.append(" ")
+            if ch == "\n" and out:
+                out[-1] = "\n"
             remap.append(max(len(out) - 1, 0))
             prev_space = True
         else:
             remap.append(len(out))
             out.append(ch)
             prev_space = False
-    while out and out[-1] == " ":
+    while out and out[-1] in " \n":
         out.pop()
     return "".join(out), remap

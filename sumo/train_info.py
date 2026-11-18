@@ -201,7 +201,8 @@ def _adaptive(run_dir: str, diff: dict) -> dict:
         out["by_type"] = by_type
     for name, (lo, hi) in st.get("dials", {}).items():
         stairs = [p for p in diff.get(name, []) if p[0] < s0] + \
-                 [[s, _shown(name, lo + (hi - lo) * d)] for s, d in hist]
+                 [[s, _shown(name, lo + (hi - lo) * (d if name in difficulty.OVERSHOOT else min(d, 1.0)))]
+                  for s, d in hist]     # past 1 only OVERSHOOT dials go on (dial_values)
         if len(stairs) >= 2:
             out[name] = stairs
     return out

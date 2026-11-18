@@ -1,0 +1,77 @@
+{
+  "_doc": "The gyoji (referees), most senior first. name / kanji: house (Kimura or Shikimori) and given name, as written on the banzuke. rank: tate (the two senior), sanyaku, makuuchi. skin / robe: their colours (the figure's body and robe); gunbai: the war fan's. The banzukes show the first four.",
+  "gyoji": [
+    {
+      "id": "kimura_lantern",
+      "name": "Kimura Lantern-nosuke",
+      "kanji": "木村灯之助",
+      "rank": "tate",
+      "skin": "#b896ea",
+      "robe": "#6b4a9e",
+      "gunbai": "#2e2f45"
+    },
+    {
+      "id": "shikimori_pine",
+      "name": "Shikimori Pine-nosuke",
+      "kanji": "式守松之助",
+      "rank": "tate",
+      "skin": "#ffc98b",
+      "robe": "#3f6e8a",
+      "gunbai": "#8a3d4a"
+    },
+    {
+      "id": "kimura_kite",
+      "name": "Kimura Kite-taro",
+      "kanji": "木村鳶太郎",
+      "rank": "sanyaku",
+      "skin": "#6fc79a",
+      "robe": "#c8553d",
+      "gunbai": "#3b3a52"
+    },
+    {
+      "id": "shikimori_moss",
+      "name": "Shikimori Moss-taro",
+      "kanji": "式守苔太郎",
+      "rank": "sanyaku",
+      "skin": "#f78f9b",
+      "robe": "#5a7a3a",
+      "gunbai": "#c99a3b"
+    },
+    {
+      "id": "kimura_cedar",
+      "name": "Kimura Cedar-jiro",
+      "kanji": "木村杉次郎",
+      "rank": "makuuchi",
+      "skin": "#6fb6e6",
+      "robe": "#b5813a",
+      "gunbai": "#4a2f3a"
+    },
+    {
+      "id": "shikimori_reed",
+      "name": "Shikimori Reed-jiro",
+      "kanji": "式守葦次郎",
+      "rank": "makuuchi",
+      "skin": "#ffab8a",
+      "robe": "#2f5f5a",
+      "gunbai": "#d8c9a3"
+    },
+    {
+      "id": "kimura_heron",
+      "name": "Kimura Heron-zo",
+      "kanji": "木村鷺蔵",
+      "rank": "makuuchi",
+      "skin": "#e48dc6",
+      "robe": "#3d4f7a",
+      "gunbai": "#b84a3a"
+    },
+    {
+      "id": "shikimori_pebble",
+      "name": "Shikimori Pebble-zo",
+      "kanji": "式守礫蔵",
+      "rank": "makuuchi",
+      "skin": "#5fc4c0",
+      "robe": "#7a3d5a",
+      "gunbai": "#e0b84a"
+    }
+  ]
+}

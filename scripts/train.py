@@ -38,8 +38,12 @@ from sumo.training import MP_START, make_env_fns  # noqa: E402
 
 
 def save_pair(model: PPO, venv: VecNormalize, base: str):
-    model.save(base + ".zip")
-    venv.save(base + "_vecnormalize.pkl")
+    # written beside and swapped in, so a run stopped mid-save keeps its last whole
+    # latest.zip (2026-11-17: a kill mid-save left an empty one the ladder couldn't load)
+    model.save(base + "_tmp.zip")
+    venv.save(base + "_tmp_vecnormalize.pkl")
+    os.replace(base + "_tmp.zip", base + ".zip")
+    os.replace(base + "_tmp_vecnormalize.pkl", base + "_vecnormalize.pkl")
 
 
 class SaveCallback(BaseCallback):

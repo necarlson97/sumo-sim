@@ -49,6 +49,7 @@ scenes, markers and poses); keep it in step when cues change.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -352,9 +353,10 @@ class Builder:
         elif c.name == "announcer":
             ev["at"] = norm_id(c.arg)
         elif c.name in POPUP_CUES:
-            ev["text"] = c.arg
+            text = _breaks(c.arg)
+            ev["text"] = text
             ev["row"] = c.row
-            self.popups.add(c.name, c.arg, t, c.row)
+            self.popups.add(c.name, text, t, c.row)
         elif c.name == "line":
             ev["posed"] = c.arg == "posed"
             ev["row"] = c.row
@@ -443,6 +445,11 @@ class Builder:
         return out
 
 
+def _breaks(text: str) -> str:
+    r"""A popup's text with each `\n` as a line break (spaces round it dropped)."""
+    return re.sub(r"[ \t]*\\n[ \t]*", "\n", text)
+
+
 def _split_card(text: str, ws: list[Word]) -> list[list[Word]]:
     if len(ws) < 2 or ws[-1].span[1] - ws[0].span[0] <= CARD_MAX:
         return [ws]
@@ -452,7 +459,8 @@ def _split_card(text: str, ws: list[Word]) -> list[list[Word]]:
     best, score = 1, -1e9
     for k in range(1, len(ws)):
         end = ws[k - 1].text[-1:]
-        pri = 3 if end in ".!?" else 2 if end in ",;:" else 0
+        brk = "\n" in text[ws[k - 1].span[1]:ws[k].span[0]]     # the writer's own break
+        pri = 6 if brk else 3 if end in ".!?" else 2 if end in ",;:" else 0
         s = pri * 20 - abs(ws[k - 1].span[1] - mid)
         if s > score:
             best, score = k, s

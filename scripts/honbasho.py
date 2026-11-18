@@ -48,10 +48,9 @@ def main():
     if not wrestlers:
         sys.exit("no wrestlers; run scripts/make_roster.py first")
     rng = np.random.default_rng(args.seed)
-    banzuke = hb.load_banzuke()
-    if banzuke is None or set(banzuke["order"]) != set(wrestlers):
-        banzuke = hb.new_banzuke(rng, list(wrestlers))
-        print("no banzuke for this roster yet: starting from a random order")
+    if hb.seed_ranks(wrestlers):
+        print("some wrestlers had no rank: ranked them at the foot, alphabetically")
+    banzuke = hb.banzuke_from_roster(wrestlers)
     if args.show:
         show(banzuke, wrestlers, stables)
         return
@@ -66,11 +65,7 @@ def main():
             wrestlers = basho.wrestlers
             hb.record_history(result, wrestlers)
             banzuke = hb.next_banzuke(banzuke, result, wrestlers)
-            labels = hb.rank_labels(banzuke)
-            for wid, w in wrestlers.items():
-                w["rank"] = labels[wid]
-                roster.save("wrestlers", w)
-            hb.save_banzuke(banzuke)
+            hb.write_ranks(banzuke, wrestlers)
             print(f"wrote {hb.save_result(result)}")
             show(banzuke, wrestlers, stables)
 

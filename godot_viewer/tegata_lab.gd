@@ -9,9 +9,9 @@ extends Control
 ## every roster wrestler (or `--only`). Prints come from data/tegata/ (run
 ## `scripts/tegata_lab.py --export` after changing the hand). Left/right arrows
 ## step through wrestlers in single-card mode. The window fits the cards;
-## `--zoom` scales it (default 2 for one card, 1 for a sheet). Before any basho
-## the ranks are banzuke_data's made-up order; `--titles` makes its top Y
-## yokozuna and next O ozeki, to see their seals.
+## `--zoom` scales it (default 2 for one card, 1 for a sheet). Ranks are the
+## wrestler files' (banzuke_data.gd); `--titles` makes the top Y yokozuna and
+## next O ozeki, to see their seals.
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")

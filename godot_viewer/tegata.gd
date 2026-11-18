@@ -38,8 +38,8 @@ const SEAL_JITTER := Vector2(8, 8)
 const SEAL_MAX_TURN := 0.3
 const SEAL_RED := Color("e0533f")
 
-## Yokozuna and ozeki for the made-up order used before any basho is run
-## (banzuke_data.entries demo_titles); the lab sets it with --titles=Y,O.
+## Yokozuna and ozeki to preview at the top of the order (banzuke_data.entries
+## demo_titles); the lab sets it with --titles=Y,O.
 static var demo_titles := [0, 0]
 ## The English name's face: "sans" (Style.font) or "brush" (the banzuke's brush
 ## face), both distance-field so the ink shader can rough their edges.
@@ -70,7 +70,7 @@ static func ranks() -> Dictionary:
 	var key := "%d,%d" % demo_titles
 	if not _ranks.has(key):
 		var by_id := {}
-		for e in BanzukeData.entries(1, demo_titles):
+		for e in BanzukeData.entries(demo_titles):
 			by_id[e["id"]] = e
 		_ranks[key] = by_id
 	return _ranks[key]

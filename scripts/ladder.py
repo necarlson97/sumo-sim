@@ -110,7 +110,8 @@ LADDER = [
     # success has a standard error of ~0.13 around a 0.8 policy, so a good one would
     # fail on luck.
     dict(stage="harder_perturbed", rehearse=["crouch_walk", "strafe", "stand_perturbed", "shikiri_rise"],
-         chunk=5e6, max_steps=40e6, gate=0.75, metric=("track", 0.35), also=[("height_hold", 0.5)],
+         # max_steps 60M (was 40M; 2026-11-17: a ~9 h unattended ladder climb at ~43 min per chunk)
+         chunk=5e6, max_steps=60e6, gate=0.75, metric=("track", 0.35), also=[("height_hold", 0.5)],
          eval_episodes=20, ent_coef=0.002, difficulty=dict(push=(0.6, 0.8))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed

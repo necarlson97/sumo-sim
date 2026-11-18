@@ -1,15 +1,14 @@
 extends RefCounted
-## The banzuke as both banzuke scenes (text_banzuke.gd, picture_banzuke.gd) read
-## it: every wrestler's rank, side and the kanji written for them.
+## The banzuke as every banzuke scene (text_banzuke.gd, picture_banzuke.gd,
+## the dohyo-iri, tegata seals) reads it: every wrestler's rank, side and the
+## kanji written for them.
 ##
-## Where the order comes from, first found:
-##   1. data/banzuke.json (sumo/honbasho.py): the order plus the titles, ranks
-##      read off it as honbasho.rank_labels does (Yokozuna, Ozeki, two
-##      Sekiwake, two Komusubi, then Maegashira, alternating East / West);
-##   2. each wrestler file's "rank" label (e.g. "M7E");
-##   3. neither (no basho run yet): a seeded shuffle of the roster with no titles,
-##      as honbasho.new_banzuke makes. `demo_titles` [yokozuna, ozeki] hands the
-##      top of that order titles, to see the whole ladder of ranks.
+## The one source is each wrestler file's "rank" label (e.g. "M7E"), written by
+## sumo/honbasho.py (write_ranks; a new roster is ranked alphabetically until
+## its first basho). A wrestler without one goes at the foot, by id, as
+## honbasho.banzuke_from_roster puts them. `demo_titles` [yokozuna, ozeki]
+## re-labels the top of that order with titles, to preview the whole ladder of
+## ranks (the scenes' --titles=Y,O); it changes nothing on disk.
 ##
 ## An entry: {id, shikona, kanji, stable (kanji), stable_name, stable_id, label ("M7E"), group ("maegashira"),
 ## tier (0 yokozuna .. 4 maegashira), num (7), side ("east"), place (0 = top
@@ -19,6 +18,16 @@ const GROUPS := ["yokozuna", "ozeki", "sekiwake", "komusubi", "maegashira"]
 const GROUP_KANJI := {"yokozuna": "横綱", "ozeki": "大関", "sekiwake": "関脇", "komusubi": "小結", "maegashira": "前頭"}
 const SIDE_KANJI := {"east": "東", "west": "西"}
 const DIGITS := ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
+
+
+## The last basho fought (the highest in any wrestler's history), 0 before any.
+static func last_basho() -> int:
+	var n := 0
+	var roster := load_roster()
+	for id in roster:
+		for h in roster[id].get("history", []):
+			n = maxi(n, int(h.get("basho", 0)))
+	return n
 
 
 static func data_dir() -> String:
@@ -44,33 +53,34 @@ static func load_roster() -> Dictionary:
 
 ## Every wrestler, top of the banzuke first. `only`: ids to keep (e.g. those
 ## with a body in museum_bodies.json); empty keeps all.
-static func entries(seed := 1, demo_titles := [0, 0], only := []) -> Array:
+static func entries(demo_titles := [0, 0], only := []) -> Array:
 	var roster := load_roster()
 	var kanji = _json(data_dir().path_join("kanji.json"))
 	var stable_kanji: Dictionary = kanji.get("stables", {}) if kanji is Dictionary else {}
-	var labels := {}
-	var b = _json(data_dir().path_join("banzuke.json"))
-	if b is Dictionary and b.has("order"):
-		labels = rank_labels(b["order"], b.get("titles", {}))
+	var ranked := []
+	var unranked := []
+	for id in roster:
+		var r = roster[id].get("rank")
+		if r is String and r.length() >= 3:
+			ranked.append(id)
+		else:
+			unranked.append(id)
+	ranked.sort_custom(func(x, y):
+		var kx := sort_key(roster[x]["rank"])
+		var ky := sort_key(roster[y]["rank"])
+		return kx < ky if kx != ky else str(x) < str(y))
+	unranked.sort()
+	var order: Array = ranked + unranked
+	var titles := {}
+	if int(demo_titles[0]) + int(demo_titles[1]) > 0:
+		for i in mini(int(demo_titles[0]) + int(demo_titles[1]), order.size()):
+			titles[order[i]] = "yokozuna" if i < int(demo_titles[0]) else "ozeki"
 	else:
-		for id in roster:
-			var r = roster[id].get("rank")
-			if r is String and r.length() >= 3:
-				labels[id] = r
-		if labels.is_empty():
-			var order: Array = roster.keys()
-			order.sort()
-			var rng := RandomNumberGenerator.new()
-			rng.seed = seed
-			for i in range(order.size() - 1, 0, -1):
-				var j := rng.randi_range(0, i)
-				var t = order[i]
-				order[i] = order[j]
-				order[j] = t
-			var titles := {}
-			for i in mini(int(demo_titles[0]) + int(demo_titles[1]), order.size()):
-				titles[order[i]] = "yokozuna" if i < int(demo_titles[0]) else "ozeki"
-			labels = rank_labels(order, titles)
+		for id in ranked:
+			var t: String = {"Y": "yokozuna", "O": "ozeki"}.get(str(roster[id]["rank"])[0], "")
+			if t != "":
+				titles[id] = t
+	var labels := rank_labels(order, titles)
 	var out := []
 	for id in labels:
 		if not roster.has(id) or (not only.is_empty() and not only.has(id)):
@@ -94,6 +104,7 @@ static func entries(seed := 1, demo_titles := [0, 0], only := []) -> Array:
 
 
 ## As honbasho.rank_labels: id -> "Y1E", "S1W", "M7E", ...
+## (For files written by honbasho these are the files' own labels back.)
 static func rank_labels(order: Array, titles: Dictionary) -> Dictionary:
 	var count := {}
 	var n_s := 0
@@ -150,29 +161,29 @@ static func rank_kanji(e: Dictionary, with_number := true) -> String:
 	return s
 
 
-## The four gyoji the banzuke names, one for each of the top four wrestlers
-## (their colours dress them in picture_banzuke.gd): the two houses, Kimura and
-## Shikimori, alternating, each given the first kanji of their wrestler's shikona.
-static func gyoji_names(top: Array) -> Array:
-	var houses := ["木村", "式守"]
-	var ends := ["之助", "之助", "太郎", "太郎"]
-	var out := []
-	for i in top.size():
-		var k: String = str(top[i]["kanji"])
-		out.append(houses[i % 2] + (k[0] if k != "" else "") + ends[mini(i, 3)])
-	return out
+## The first `n` gyoji (data/gyoji.json, most senior first): each a dictionary
+## with "name" (English, "Kimura Lantern-nosuke"), "kanji", "rank" (tate,
+## sanyaku, makuuchi) and the colours "skin", "robe", "gunbai" (hex).
+static func gyoji(n := 4) -> Array:
+	var d = _json(data_dir().path_join("gyoji.json"))
+	if not d is Dictionary:
+		return []
+	return (d.get("gyoji", []) as Array).slice(0, n)
 
 
-## gyoji_names in English: "KIMURA LOFTY-NOSUKE", the first word of the
-## wrestler's shikona standing in for its first kanji.
-static func gyoji_names_en(top: Array) -> Array:
-	var houses := ["KIMURA", "SHIKIMORI"]
-	var ends := ["NOSUKE", "NOSUKE", "TARO", "TARO"]
-	var out := []
-	for i in top.size():
-		var word: String = str(top[i]["shikona"]).split(" ")[0].to_upper()
-		out.append("%s %s-%s" % [houses[i % 2], word, ends[mini(i, 3)]])
-	return out
+## How strongly a rank is lettered in the English banzukes: 1 yokozuna, down
+## to 0 for the last maegashira.
+static func strength(e: Dictionary) -> float:
+	match e["group"]:
+		"yokozuna":
+			return 1.0
+		"ozeki":
+			return 0.86
+		"sekiwake":
+			return 0.74
+		"komusubi":
+			return 0.65
+	return clampf(0.52 - 0.031 * (int(e["num"]) - 1), 0.0, 1.0)
 
 
 ## Every stable (data/stables), sorted by id.
