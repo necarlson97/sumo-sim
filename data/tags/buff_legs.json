@@ -3,23 +3,28 @@
   "name": "Buff Legs",
   "kind": "special",
   "description": "Hips, knees and ankles are stronger.",
-  "effect": "strength_legs",
-  "bonus": 0.12,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "independent": {
+    "effect": "strength_legs",
+    "value": 0.12
+  },
+  "dependent": {
+    "effect": "strength_arms",
+    "value": 0.0,
+    "range": [
+      -0.3,
+      0.3
+    ]
+  },
+  "dependent_note": "all legs",
   "epithets": [
     "Thunder-Thighed",
     "Rooted",
     "Mighty"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

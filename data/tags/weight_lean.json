@@ -2,16 +2,20 @@
   "id": "weight_lean",
   "name": "Lean",
   "kind": "weight",
-  "description": "Weight bucket 1 of 5 (z -99 .. -1.5). The bonus scales the size of the body-stamina pool.",
+  "description": "Weight bucket 1 of 5 (z -99 .. -1.5). Its dependent effect scales the size of the body-stamina pool.",
+  "independent": null,
+  "dependent": {
+    "effect": "stamina_capacity",
+    "value": 0.0,
+    "range": [
+      -0.5,
+      1.0
+    ]
+  },
+  "dependent_note": "size makes up for itself",
   "z_range": [
     -99.0,
     -1.5
-  ],
-  "effect": "stamina_capacity",
-  "bonus": 0.0,
-  "bonus_range": [
-    -0.5,
-    1.0
   ],
   "epithets": [
     "Lean",
@@ -19,11 +23,9 @@
     "Narrow"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

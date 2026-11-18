@@ -29,6 +29,7 @@ Rewards are roughly within [-1, 1] per step plus terminal bonuses.
 """
 from __future__ import annotations
 
+import collections
 import glob
 import json
 import os
@@ -298,9 +299,30 @@ class Stage:
         press_down), for the replay's overhead push icon."""
         return 0.0
 
+    # the velocity hint's full speed (m/s): its arrow in the replay is solid at this
+    hh_speed = 0.35
+
+    def hint_local(self, env) -> np.ndarray | None:
+        """The velocity hint wrestler A's C_VEL input gets right now (the goto rungs'
+        hand-hold: heading frame, m/s, already x hand_hold_level), None for none."""
+        return None
+
+    def vel_hint(self, env) -> np.ndarray | None:
+        """hint_local in world xy (m/s), for the replay's ground arrow."""
+        v = self.hint_local(env)
+        if v is None:
+            return None
+        _, Rh, _ = env.me.heading(env.data)
+        return (Rh @ np.array([v[0], v[1], 0.0]))[:2]
+
     def height_goal(self, env) -> float | None:
         """The pelvis height (m, world) the stage is asking for right now, for the
         replay's hip-height hoop; None when it asks for none."""
+        return None
+
+    def stall_level(self, env) -> float | None:
+        """How near a no-progress ending is (0..1, 1 = it ends now), for the replay's
+        floor ring; None for a stage without one. Only called when recording."""
         return None
 
     # --- reward --------------------------------------------------------
@@ -370,6 +392,33 @@ def balance_reward(env, w=None, height_frac=0.95, moving=False) -> tuple[float, 
     else:
         r += 0.2 * np.exp(-(com_off / 0.08) ** 2) + 0.15 * np.exp(-(com_vel / 0.3) ** 2)
     return float(r), {"height": float(height), "com_off": float(com_off)}
+
+
+class HeadCentre:
+    """~[0, 1]: the head over the feet side to side (as CrouchWalk.balance measures it:
+    head minus the feet's midpoint, heading frame), averaged over ~`tau` s so a walk's
+    sway is free and only a held lean costs. exp(-(lat / sigma)^2): a 10 cm lean pays
+    ~0.5. The goto rungs pay it lightly (2026-11-18: their balance_reward has no head
+    term; goto_facing's policy held its head 6 cm off on average, 15 cm at p90)."""
+
+    tau = 1.0       # s
+    sigma = 0.12    # m
+
+    def __init__(self):
+        self.lat = None
+
+    def reset(self):
+        self.lat = None
+
+    def step(self, env, w=None) -> tuple[float, float]:
+        """(pay, smoothed lateral offset in m)."""
+        w, d = w or env.me, env.data
+        _, Rh, _ = w.heading(d)
+        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])
+        lat = float(((d.site_xpos[w.site["head"]] - mid) @ Rh)[1])
+        a = min(1.0, env.dt / self.tau)
+        self.lat = lat if self.lat is None else (1.0 - a) * self.lat + a * lat
+        return float(np.exp(-(self.lat / self.sigma) ** 2)), abs(self.lat)
 
 
 # ======================================================================
@@ -1546,8 +1595,24 @@ class HarderPerturbed(CrouchWalk):
 
 
 class GotoFacing(Stage):
-    """Walk to a spot and face a given way. An episode is a success (task_ok) if it
-    stays up and the hips' mean distance to the spot is at most `ok_dist`.
+    """Walk to a spot and face a given way, getting there and settled soon: a sidestep
+    for a near spot, a turn and a walk for a far one, a turning step on the way in.
+
+    Reward (2026-11-18, a minimum-time objective): the main pay is for being settled,
+    the hips within ~`settle_sigma` of the spot and the chest facing the asked way, so
+    every step not settled is pay missed and arriving sooner is worth more, however it
+    gets there. Nothing pays for speed itself (a lurch gains nothing over a brisk walk).
+    The spot's pay is beyond gamma 0.99's ~2 s reach from a far start, so a
+    potential-based shaping term (Ng, Harada & Russell 1999: gamma Phi(s') - Phi(s),
+    which leaves the best policy unchanged) says each step which way is better: Phi
+    rises toward the spot and toward the facing. Its potential is bounded
+    (exp(-d / `phi_scale`)), so with the small upright pay every step stays positive
+    and ending an episode (fall, stall) always costs.
+
+    An episode is a success (task_ok) if it stays up and is settled in the gate's
+    sense (within `ok_dist`, chest within `ok_face`) by its deadline, `deadline_base` s
+    + start distance / `deadline_speed`, and for at least `hold_share` of the steps from
+    then to the end (info "settled_by_deadline", "held").
 
     Hand-hold: a velocity hint. The velocity-command inputs (C_VEL, which the walking
     rungs followed and goto otherwise leaves 0) ask for a walk at the spot
@@ -1559,17 +1624,53 @@ class GotoFacing(Stage):
     name = "goto_facing"
     max_time = 20.0
     ok_dist = 0.3                    # m, as the gate's goal_dist
-    hh_speed = 0.35                  # m/s
+    hh_speed = 0.5                   # m/s (0.35 until 2026-11-18: slower than the success deadline's 0.5)
     hh_slow = 0.5                    # m
+    # No progress, no episode: further than ok_dist from the spot and not `stall_gain`
+    # m nearer than `stall_window` s ago (after `stall_grace` s) ends it as a failure
+    # ("stalled"). The latest policy at 10M steps (2026-11-18) stepped in place: 1.5 m
+    # of hip travel over 20 s for no net gain, which a stillness test would miss.
+    # Every step pays more than 0 (alive), so the ending costs what the rest would have.
+    stall_window = 3.0               # s (2 s with 1 s grace ended 3 in 4 of the 40%-hint episodes at 3 s)
+    stall_gain = 0.1                 # m
+    stall_grace = 2.0                # s
+    # reward: settled (main), shaping, a small upright pay (see the docstring)
+    settle_weight = 1.0
+    settle_sigma = 0.15              # m: exp(-(d / this)^2)
+    face_sigma2 = 0.2                # rad^2: exp(-err^2 / this), ~25 deg to half pay
+    # potential: phi_dist x exp(-d / phi_scale) + phi_face x facing. Standing still it
+    # costs (1 - gamma) x Phi a step, at most 0.35, under the upright pay (alive + bal +
+    # head, 0.4 upright): standing anywhere stays above 0 (at 50 / 10 and alive 0.1, on
+    # the spot facing the wrong way paid -0.2 a step, and ending an episode would pay)
+    phi_dist = 30.0
+    phi_scale = 1.0                  # m
+    phi_face = 5.0
+    gamma = 0.99                     # the shaping's discount: train.py's PPO gamma
+    alive = 0.2
+    bal_weight = 0.1
+    head_weight = 0.1                # head over the feet side to side (HeadCentre)
+    # success: settled (ok_dist, ok_face) by the deadline and held from then on
+    ok_face = np.radians(25.0)
+    deadline_base = 1.5              # s
+    deadline_speed = 0.5             # m/s: a brisk walk
+    hold_share = 0.9
+
+    def hint_local(self, env):
+        k = self.hand_hold_level()
+        if k <= 0.0:
+            return None
+        g = env.heading_xy(0, [*self.goal, 0.0])[:2]
+        dist = float(np.linalg.norm(g))
+        if dist <= 0.05:
+            return None
+        return k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
 
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
-        k = self.hand_hold_level()
-        if i == 0 and k > 0.0:
-            g = env.heading_xy(0, [*self.goal, 0.0])[:2]
-            dist = float(np.linalg.norm(g))
-            if dist > 0.05:
-                c[C_VEL] = k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
+        if i == 0:
+            v = self.hint_local(env)
+            if v is not None:
+                c[C_VEL] = v
         return c
 
     def reset(self, env, rng):
@@ -1579,9 +1680,44 @@ class GotoFacing(Stage):
         a = rng.uniform(-np.pi, np.pi)
         self.goal = np.array([r * np.cos(a), r * np.sin(a)])
         self.cmd_world = {"goal": self.goal, "face_yaw": rng.uniform(-np.pi, np.pi)}
-        self.target = {"at": self.goal}
+        self.target = {"at": self.goal, "face_yaw": self.cmd_world["face_yaw"]}
         self._prev_dist = None
         self._dist_sum, self._dist_n = 0.0, 0
+        self._dist_hist = collections.deque()
+        self.head = HeadCentre()
+        self._stalled_now = False
+        self._phi = None
+        self._d0 = None
+        self._settled_by = False
+        self._after, self._held = 0, 0
+
+    def stall_level(self, env):
+        """_stalled as a clock: the time since the hips were last `stall_gain` m
+        further from the spot than now (within the window kept), held back during the
+        grace, over `stall_window`. Full when it ends the episode."""
+        h = self._dist_hist
+        if self._stalled_now:
+            return 1.0
+        if not h or h[-1] <= self.ok_dist:
+            return 0.0
+        dist = h[-1]
+        k = len(h) - 2
+        while k >= 0 and h[k] - dist < self.stall_gain:
+            k -= 1
+        clock = (len(h) - 2 - k) * env.dt
+        clock = min(clock, self._dist_n * env.dt - self.stall_grace)
+        return float(np.clip(clock / self.stall_window, 0.0, 1.0))
+
+    def _stalled(self, env, dist: float) -> bool:
+        """No `stall_gain` m nearer the spot over the last `stall_window` s while away from it."""
+        n = int(round(self.stall_window / env.dt))
+        h = self._dist_hist
+        h.append(dist)
+        if len(h) > n + 1:
+            h.popleft()
+        if dist <= self.ok_dist or len(h) <= n or self._dist_n * env.dt < self.stall_grace + self.stall_window:
+            return False
+        return h[0] - dist < self.stall_gain
 
     def _goal_terms(self, env):
         d = env.data
@@ -1602,11 +1738,45 @@ class GotoFacing(Stage):
         d = env.data
         w = env.me
         dist, prog = self._goal_terms(env)
+        dist = float(dist)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
-        face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.cmd_world["face_yaw"]) ** 2 / 0.2)
+        err = abs(float(_wrap(np.arctan2(chest[1], chest[0]) - self.cmd_world["face_yaw"])))
+        face = float(np.exp(-err ** 2 / self.face_sigma2))
         bal, info = balance_reward(env, height_frac=0.85)
         self._goal_info(info, dist)
-        return 0.2 + 0.3 * prog + 0.3 * np.exp(-dist / 0.3) + 0.2 * face + 0.2 * bal, False, info
+        head, info["head_lat"] = self.head.step(env)
+        settled = float(np.exp(-(dist / self.settle_sigma) ** 2)) * face
+        phi = self.phi_dist * float(np.exp(-dist / self.phi_scale)) + self.phi_face * face
+        shaping = 0.0 if self._phi is None else self.gamma * phi - self._phi
+        self._phi = phi
+        self.terms["settled"] = self.settle_weight * settled
+        self.terms["shaping"] = shaping
+        self.terms["head_centre"] = self.head_weight * head
+        r = (self.alive + self.bal_weight * bal + self.head_weight * head
+             + self.settle_weight * settled + shaping)
+        # success: settled by the deadline, and held from then on
+        if self._d0 is None:
+            self._d0 = dist
+        t = self._dist_n * env.dt
+        deadline = self.deadline_base + self._d0 / self.deadline_speed
+        ok_now = dist <= self.ok_dist and err <= self.ok_face
+        if t <= deadline and ok_now:
+            self._settled_by = True
+        if t >= deadline:
+            self._after += 1
+            self._held += ok_now
+        held = self._held / max(1, self._after)
+        if self._after:
+            # only from the deadline on: the ladder averages an info value over the
+            # steps that report it, and a 0 before the deadline would weigh it down
+            info["settled_by_deadline"] = float(self._settled_by)
+            info["held"] = held
+        info["task_ok"] = bool(self._settled_by and held >= self.hold_share)
+        stalled = self._stalled(env, float(dist))
+        self._stalled_now = stalled
+        if stalled:
+            info["stalled"] = True
+        return r, stalled, info
 
 
 class GotoGaze(GotoFacing):
@@ -1627,6 +1797,7 @@ class GotoGaze(GotoFacing):
     def reset(self, env, rng):
         super().reset(env, rng)
         del self.cmd_world["face_yaw"]
+        del self.target["face_yaw"]
         r = rng.uniform(1.5, 4.0)
         a = rng.uniform(-np.pi, np.pi)
         self.cmd_world["gaze"] = np.array([r * np.cos(a), r * np.sin(a), rng.uniform(0.3, 2.5)])
@@ -1662,18 +1833,25 @@ class BoxStage(Stage):
                                      # a median belly already overlaps it at reset)
     hh_light = 0.7
 
-    def command_obs(self, env, i):
+    def hint_local(self, env):
         # velocity hint: walk at the box (push over, push out: on through it), x hand-hold
-        c = super().command_obs(env, i)
         k = self.hand_hold_level()
-        if i == 0 and k > 0.0:
-            g = env.heading_xy(0, env.data.xpos[env.box_body])[:2]
-            dist = max(float(np.linalg.norm(g)), 1e-6)
-            sign = 1.0
-            if self.mode == 1 and dist < self.hh_reach:      # pull over: once there, back off holding it
-                held = any(gr.active and gr.body == env.box_body for gr in env.me.grips)
-                sign = -1.0 if held else 0.0
-            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        if k <= 0.0:
+            return None
+        g = env.heading_xy(0, env.data.xpos[env.box_body])[:2]
+        dist = max(float(np.linalg.norm(g)), 1e-6)
+        sign = 1.0
+        if self.mode == 1 and dist < self.hh_reach:      # pull over: once there, back off holding it
+            held = any(gr.active and gr.body == env.box_body for gr in env.me.grips)
+            sign = -1.0 if held else 0.0
+        return sign * k * self.hh_speed * g / dist
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        if i == 0:
+            v = self.hint_local(env)
+            if v is not None:
+                c[C_VEL] = v
         return c
 
     def _box_mass(self, env, f: float):
@@ -1788,17 +1966,24 @@ class MannequinStage(Stage):
     def resist_level(self) -> float:
         return float(np.clip(self.resist, 0.0, 1.0))
 
+    def hint_local(self, env):
+        k = self.hand_hold_level()
+        if k <= 0.0:
+            return None
+        g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+        dist = max(float(np.linalg.norm(g)), 1e-6)
+        sign = 1.0
+        if self.mode == 1 and dist < self.hh_reach:
+            held = any(gr.active and gr.body in env.opp.body_ids for gr in env.me.grips)
+            sign = -1.0 if held else 0.0
+        return sign * k * self.hh_speed * g / dist
+
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
-        k = self.hand_hold_level()
-        if i == 0 and k > 0.0:
-            g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-            dist = max(float(np.linalg.norm(g)), 1e-6)
-            sign = 1.0
-            if self.mode == 1 and dist < self.hh_reach:
-                held = any(gr.active and gr.body in env.opp.body_ids for gr in env.me.grips)
-                sign = -1.0 if held else 0.0
-            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        if i == 0:
+            v = self.hint_local(env)
+            if v is not None:
+                c[C_VEL] = v
         return c
 
     def reset(self, env, rng):
@@ -2149,6 +2334,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     move_speed = 0.3                 # m/s at move = 1
     stand_off = 0.85                 # m, pelvis to pelvis
     ok_err = 0.2                     # m
+    head_weight = 0.1                # head over the feet side to side (HeadCentre)
     ok_face = 0.6
     judge_time = 3.0                 # s
     start_dist = (1.4, 3.0)          # m, pelvis to pelvis
@@ -2167,17 +2353,25 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         c = np.zeros(CMD_DIM)
         k = self.hand_hold_level()
         if k > 0.0:
-            d = env.data
-            bp = d.xpos[env.opp.b["pelvis"]]
-            spot = bp[:2] + self.stand_off * _toward(env, 1, d.xpos[env.me.b["pelvis"]])
-            g = env.heading_xy(0, [*spot, 0.0])[:2]
-            dist = float(np.linalg.norm(g))
-            if dist > 0.05:
-                c[C_VEL] = k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
+            v = self.hint_local(env)
+            if v is not None:
+                c[C_VEL] = v
             # and turn to them with goto_facing's facing command (valid flag = k)
-            to = env.heading_xy(0, bp)[:2]
+            to = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
             c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), k)
         return c
+
+    def hint_local(self, env):
+        k = self.hand_hold_level()
+        if k <= 0.0:
+            return None
+        d = env.data
+        spot = d.xpos[env.opp.b["pelvis"]][:2] + self.stand_off * _toward(env, 1, d.xpos[env.me.b["pelvis"]])
+        g = env.heading_xy(0, [*spot, 0.0])[:2]
+        dist = float(np.linalg.norm(g))
+        if dist <= 0.05:
+            return None
+        return k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
 
     def hand_hold_prior(self, env, a):
         return _gaze_prior(env, a)
@@ -2234,6 +2428,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         self._next_turn = 0.0 if self.ep_type == "moving" else float("inf")
         self.cmd_world = {}
         self._prev_err = None
+        self.head = HeadCentre()
         self._hist: list[tuple[float, float, float]] = []      # (t, err, face)
 
     def evaluate(self, env):
@@ -2257,8 +2452,10 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         info.update(goal_dist=err, goal_dist_mean=err_m, face=face_m, gaze=gaze,
                     task_ok=bool(err_m <= self.ok_err and face_m >= self.ok_face))
         self._shikiri_info(info)
+        head, info["head_lat"] = self.head.step(env)      # as goto_facing (HeadCentre)
+        self.terms["head_centre"] = self.head_weight * head
         r = (0.2 + 0.3 * prog + 0.3 * np.exp(-err / 0.3) + 0.15 * face + 0.15 * gaze + 0.2 * bal
-             - 0.2 * bump)
+             + self.head_weight * head - 0.2 * bump)
         done = bool(env.fell(1))          # knocked them over: over, nothing more to earn
         return float(r), done, info
 
@@ -2309,17 +2506,23 @@ class Drills(ShikiriStart, OpponentStage):
         from .strategies import one_hot
         return one_hot(self.slot) if i == 0 else np.zeros(STRAT_K)
 
+    def hint_local(self, env):
+        k = self.hand_hold_level()
+        if k <= 0.0:
+            return None
+        g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+        dist = max(float(np.linalg.norm(g)), 1e-6)
+        sign = 1.0
+        if dist < self.hh_reach:
+            sign = -1.0 if (self.slot == "hiki" and self.tracker.t_contact > 0.0) else 0.0
+        return sign * k * self.hh_speed * g / dist
+
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
-        k = self.hand_hold_level()
-        if i == 0 and k > 0.0:
-            d = env.data
-            g = env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[:2]
-            dist = max(float(np.linalg.norm(g)), 1e-6)
-            sign = 1.0
-            if dist < self.hh_reach:
-                sign = -1.0 if (self.slot == "hiki" and self.tracker.t_contact > 0.0) else 0.0
-            c[C_VEL] = sign * k * self.hh_speed * g / dist
+        if i == 0:
+            v = self.hint_local(env)
+            if v is not None:
+                c[C_VEL] = v
         return c
 
     def reset(self, env, rng):

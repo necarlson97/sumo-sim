@@ -13,6 +13,8 @@ Tests:
   3. dynamics: both copies then step on, one with actions a, the other with
      ACT(a); their observations should stay mirror images (they drift apart
      slowly: contact solving is not exactly mirror-symmetric).
+With --handed, wrestler A is right-handed (data/tags/handedness.json: a stronger
+right arm); its mirror image is then a lefty with the stronger left arm.
 With --model, also the policy's asymmetry over its own episodes:
   |pi(OBS(s)) - ACT(pi(s))| per action, and per-foot step stats.
 """
@@ -22,6 +24,7 @@ import argparse
 import copy
 import os
 import sys
+from dataclasses import replace
 
 import mujoco
 import numpy as np
@@ -87,6 +90,11 @@ def mirror_wrestler(w, d):
     w.foot_contact = _swap_rows(w.foot_contact)
     w.grips = w.grips[::-1]
     mus = w.muscles
+    if w.athlete.handedness != 0:      # a righty's mirror image is a lefty: the arm strengths swap
+        mus.peak = joints2(mus.peak)
+        mus.effort_w = joints2(mus.effort_w)
+        w.kp_full = w.kp_full[JOINTS.perm].copy()
+        w.athlete = replace(w.athlete, handedness=-w.athlete.handedness)
     mus.tau = JOINTS(mus.tau)
     mus.joint_stamina = joints2(mus.joint_stamina)
     mus.effort = joints2(mus.effort)
@@ -150,6 +158,9 @@ def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
                 if g.prev_stretch is not None:
                     g.prev_stretch = _yflip(g.prev_stretch)
     m._feel = _yflip(m._feel)        # touch: world force vectors
+    m._built_for = [w.athlete for w in m.wrestlers]     # (handedness negated above)
+    m.athletes = list(m._built_for)
+    m._body_obs = [m._body_block(i) for i in range(len(m.wrestlers))]
     if m.box_body >= 0:
         jid = m.model.body_jntadr[m.box_body]
         mirror_root(d.qpos, d.qvel, m.model.jnt_qposadr[jid], m.model.jnt_dofadr[jid])
@@ -280,10 +291,17 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--asym-only", action="store_true")
     ap.add_argument("--wrestler", default="median", help="body: 'median', a wrestler id, or 'default'")
+    ap.add_argument("--handed", action="store_true", help="make wrestler A right-handed (arm strength split)")
     args = ap.parse_args()
     if args.wrestler != "default":
         from sumo.roster import resolve_athlete
         ENV_KW["athletes"] = [resolve_athlete(args.wrestler)]
+    if args.handed:
+        from sumo import roster
+        from sumo.athlete import Athlete
+        a = (ENV_KW.get("athletes") or [Athlete()])[0]
+        h = roster.load_tags()[roster.HANDEDNESS_TAG]
+        ENV_KW["athletes"] = [replace(a, handedness=1.0, mods=roster.apply_tag(a.mods, h))]
     policy = None
     if args.model:
         from sumo.opponent import FrozenPolicy

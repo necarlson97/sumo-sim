@@ -3,23 +3,28 @@
   "name": "Leggy",
   "kind": "special",
   "description": "Longer thighs and shins: stands taller and strides further, but carries the hips higher.",
-  "effect": "leg_length",
-  "bonus": 0.06,
-  "bonus_range": [
-    -0.1,
-    0.15
-  ],
+  "independent": {
+    "effect": "leg_length",
+    "value": 0.06
+  },
+  "dependent": {
+    "effect": "strength_legs",
+    "value": 0.0,
+    "range": [
+      -0.3,
+      0.3
+    ]
+  },
+  "dependent_note": "lanky",
   "epithets": [
     "Leggy",
     "Stilted",
     "Striding"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

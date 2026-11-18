@@ -38,7 +38,13 @@ extends Node3D
 ##                     over everything, the whole replay; the gyoji's robe colour.
 ##                     The same pair marks how far a training wrestler got when the
 ##                     episode ran out of time (result "truncated"): under their
-##                     hips at the last frame, from the end on, in their colour
+##                     hips at the last frame, from the end on, in their colour;
+##                     on a failed one (result task_ok false) an X and the arrow
+##                     instead, in red (FAIL_COLOR)
+##   (facing star)     goto_facing's facing target: a star at the gyoji's head
+##                     height over the replay's target "look", turned to face the
+##                     wrestler's head; the gyoji's robe colour (the gyoji stands
+##                     there: gyoji.gd post mode)
 ##   pace              for the walk stages (a velocity command, no goal): an
 ##                     arrow at hip height in front of the walker, pointing
 ##                     along the commanded heading in the world (turned about
@@ -49,6 +55,13 @@ extends Node3D
 ##                     or not the gyoji is shown), so it reads as the referee's ask
 ##   (hip height)      a hoop at the asked-for hip height with arrows tilting
 ##                     the way the hips should go (height_hoop.gd, crouch_walk)
+##   (stall ring)      a no-progress ending (goto_facing's stall): an ink ring on
+##                     the clay round the feet that red fills clockwise as the
+##                     stall clock runs, full when it ends the episode (stall_ring.gd)
+##   (velocity hint)   an arrow flat on the clay just outside the ankles, pointing
+##                     the way the hand-hold's walk hint asks (hint_arrow.gd: the goto
+##                     rungs, box, mannequin, drills), fading with the hint; the
+##                     gyoji's robe colour
 ##   press             a pushing hand at head height over the hips (where the force
 ##                     acts), turned to push straight down,
 ##                     while the stage presses the hips down (crouch_walk's
@@ -85,6 +98,8 @@ extends Node3D
 
 const Style = preload("res://style.gd")
 const HeightHoop = preload("res://height_hoop.gd")
+const HintArrow = preload("res://hint_arrow.gd")
+const StallRing = preload("res://stall_ring.gd")
 
 enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
@@ -141,6 +156,8 @@ const TOUCH_SIZE := 0.8
 const ARROW_SIZE := 0.45
 const TARGET_SIZE := 0.5
 const PACE_SIZE := 0.4
+const FACE_STAR_SIZE := 0.42          # m: twice the gyoji's head
+const FACE_STAR_OUT := 0.16           # m in front of the gyoji's head centre (head radius 0.105)
 const PACE_AHEAD := 0.45              # m in front of the hips each glide starts
 const PACE_FAR := 1.0                 # m further than that from the hips and it starts again
 const PACE_CYCLE := 2.5               # s: at most this long per glide, so it moves even when kept up with
@@ -176,6 +193,7 @@ const PUSH_LEN := Vector2(0.3, 1.1)   # m, arrow length at no force .. PUSH_FULL
 const PUSH_RADIUS := Vector2(0.025, 0.05)  # m, shaft radius likewise
 const PUSH_GAP := 0.14                # m the tip stops short of the body's centre (about its surface)
 const PUSH_COLOR := Color("ff5f4a")
+const FAIL_COLOR := Color("ff5f4a")   # a failed episode's end marker (as height_hoop.gd's BAD)
 const POP_IN := 0.14
 const POP_OUT := 0.16
 
@@ -185,8 +203,11 @@ static var _meshes := {}
 var dt := 0.02
 var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + per-use extras}
 var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
+var face_star := {}     # {mi, at (world), head (the wrestler's head node)}: goto_facing's facing target
 var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
 var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
+var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
+var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
 var press_label: Label3D  # the overhead press's "N" label, beside its hand
 var _bodies: Array = []
 var _index := {}
@@ -255,6 +276,18 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			hoop = h
 		else:
 			h.free()
+		var ha := HintArrow.new()
+		if ha.setup(data, bodies, Style.gyoji_robe(skins)):
+			add_child(ha)
+			hint = ha
+		else:
+			ha.free()
+		var sr := StallRing.new()
+		if sr.setup(data, bodies):
+			add_child(sr)
+			stall = sr
+		else:
+			sr.free()
 
 
 ## An arrow per outside push: shaft and head along +Y from the tail at 0 to the
@@ -487,7 +520,7 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 	var result = data.get("result")
 	# a time-out wasn't ended by a touch: a foot stepping outside the ring on the
 	# last frame (the walk stages wander past the bales) isn't a fall
-	if not result is Dictionary or result.get("truncated", false):
+	if not result is Dictionary or result.get("truncated", false) or result.get("stalled", false):
 		return
 	var end := float(result["t"])
 	for ev in events:
@@ -505,14 +538,22 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 			break      # only the first
 
 
-## A time-out (the episode hit its time limit, no fall): an O under the hips
-## where the wrestler got to, with the arrow above it, from the end on.
+## A time-out (the episode hit its time limit, no fall) or a no-progress ending
+## (goto_facing's "stalled"): an O under the hips where the wrestler got to, with
+## the arrow above it, from the end on. A failed one (the stage's task_ok false:
+## e.g. goto_facing ending too far from the spot; every stall) gets an X instead,
+## both in FAIL_COLOR.
 func _add_timeout(data: Dictionary, p: String, tint: Color) -> void:
 	var result = data.get("result")
-	if not result is Dictionary or not result.get("truncated", false) or not _index.has(p + "pelvis"):
+	if not result is Dictionary or not _index.has(p + "pelvis"):
 		return
+	var stalled: bool = result.get("stalled", false)
+	if not (result.get("truncated", false) or stalled):
+		return
+	var failed: bool = stalled or (result.has("task_ok") and not bool(result["task_ok"]))
 	var at := _body_at(_index[p + "pelvis"], _frames.size() - 1).origin
-	_add_spot_marker(Vector3(at.x, 0, at.z), self, tint, p, float(result["t"]))
+	_add_spot_marker(Vector3(at.x, 0, at.z), self, FAIL_COLOR if failed else tint, p, float(result["t"]),
+		"touch_mark" if failed else "target_mark")
 
 
 ## Hands either side of the hips while the training assist is on.
@@ -621,6 +662,8 @@ func _add_target(data: Dictionary, robe: Color, p: String) -> void:
 	if not tg.has("follow"):
 		var a: Array = tg["at"]
 		_add_spot_marker(Vector3(a[0], 0, a[2]), self, robe, p)
+		if tg.has("look"):
+			_add_face_star(Vector3(a[0], 0, a[2]), Vector3(tg["look"][0], 0, tg["look"][2]), robe, p)
 		return
 	var v: Array = tg["vel"]
 	var vel := Vector3(v[0], 0, v[2])
@@ -639,9 +682,10 @@ func _add_target(data: Dictionary, robe: Color, p: String) -> void:
 ## An O on the clay at `at` and an arrow above it, flipped to point down at it,
 ## from `t0` (the whole replay by default). With `body` other than self, `at` is a world offset
 ## from that body (not turned with it), kept on the clay.
-func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String, t0 := 0.0) -> void:
+func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String, t0 := 0.0,
+		mark_use := "target_mark") -> void:
 	at.y = 0.004
-	var mark := _add("target_mark", t0, INF, body, at, Vector3.ZERO, TARGET_SIZE, tint, p)
+	var mark := _add(mark_use, t0, INF, body, at, Vector3.ZERO, TARGET_SIZE, tint, p)
 	# anchored on the art's top edge (where the arrow points), turned upside
 	# down: the tip sits on the O's centre from any view, the arrow above it on
 	# screen, bobbing up the screen
@@ -652,6 +696,41 @@ func _add_spot_marker(at: Vector3, body: Node3D, tint: Color, p: String, t0 := 0
 	if not arrow.is_empty():
 		arrow["screen_bob"] = 0.08
 		arrow["flip"] = true
+
+
+## The facing target (goto_facing): a star where the gyoji's head goes when they
+## stand on `look` facing the spot `at` (gyoji.gd post mode), FACE_STAR_OUT in
+## front of it so it isn't inside the head, turned to face the wrestler's head
+## (not the camera); depth tested, so the gyoji and wrestler can hide it.
+func _add_face_star(at: Vector3, look: Vector3, tint: Color, p: String) -> void:
+	var mat := _material("star", true)     # the floor shader: no camera-facing, depth tested
+	var d := at - look
+	if mat == null or d.length() < 0.05 or not _index.has(p + "head"):
+		return
+	var fwd := d.normalized()
+	var head := look + Vector3(0, Style.GYOJI_HEAD.y, 0) + fwd * FACE_STAR_OUT
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * FACE_STAR_SIZE
+	mi.mesh = q
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_instance_shader_parameter("tint", tint)
+	add_child(mi)
+	face_star = {"mi": mi, "at": head, "head": _bodies[_index[p + "head"]]}
+
+
+func _update_face_star() -> void:
+	if face_star.is_empty():
+		return
+	var mi: MeshInstance3D = face_star["mi"]
+	var at: Vector3 = face_star["at"]
+	var to := (face_star["head"] as Node3D).global_position - at
+	if to.length() < 1e-3:
+		return
+	# the quad's front (+Z) at their head, kept upright
+	var up := Vector3.UP if absf(to.normalized().y) < 0.99 else Vector3.FORWARD
+	mi.global_transform = Transform3D(Basis.looking_at(-to, up), at)
 
 
 ## The pace arrow: worked out here from the frames, so scrubbing works. Each
@@ -918,8 +997,13 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 func update(t: float) -> void:
 	_update_pushes(t)
 	_update_pace(t)
+	_update_face_star()
 	if hoop:
 		hoop.update(t)
+	if hint:
+		hint.update(t)
+	if stall:
+		stall.update(t)
 	var dazed := {}
 	var won := {}
 	var pressed := {}

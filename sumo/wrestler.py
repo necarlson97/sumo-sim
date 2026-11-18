@@ -32,7 +32,7 @@ from dataclasses import replace
 import mujoco
 import numpy as np
 
-from .athlete import TWITCH_FATIGUE_POW, TWITCH_VMAX_POW, Athlete, joint_range
+from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
@@ -260,7 +260,7 @@ class Wrestler:
         self.mirror_y = np.array([1.0, -1.0, 1.0, -1.0, 1.0])
 
         peak = np.maximum([s.pos_peak for s in self.specs], [s.neg_peak for s in self.specs])
-        strength = np.array(mods.joint_strength(self.joint_names))
+        strength = np.array(mods.joint_strength(self.joint_names, self.athlete.handedness))
         self.kp_full = KP_PER_PEAK * peak * self.body.strength_scale * strength
         ranges = [joint_range(n, s.range, mods) for n, s in zip(self.joint_names, self.specs)]   # Supple
         self.q_lo = np.array([r[0] for r in ranges])
@@ -293,8 +293,8 @@ class Wrestler:
         self._eye_lam = IK_DAMPING ** 2 * np.eye(3)
 
         # trait modifiers: a bigger stamina pool drains slower, toughness raises the
-        # force an impact needs to drain it all, twitchy muscles tire faster
-        fatigue = mods.twitch ** TWITCH_FATIGUE_POW
+        # force an impact needs to drain it all, joint endurance slows joint fatigue
+        fatigue = 1.0 / mods.joint_endurance
         stamina = replace(cfg.stamina, body_drain=cfg.stamina.body_drain / mods.stamina_capacity,
                           body_recover=cfg.stamina.body_recover * mods.recovery,
                           joint_recover=cfg.stamina.joint_recover * mods.recovery,
@@ -305,7 +305,8 @@ class Wrestler:
                                full_drain_limb=cfg.hits.full_drain_limb * mods.body_toughness)
         self.muscles = MuscleModel(jl, self.body, stamina, strength,
                                    mods.muscle_speed * mods.twitch ** TWITCH_VMAX_POW,
-                                   activation_speed=mods.twitch, diesel=mods.diesel)
+                                   activation_speed=mods.twitch, diesel=mods.diesel,
+                                   tachiai=mods.tachiai_strength)
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
@@ -575,7 +576,7 @@ class Wrestler:
             elif self.hit_peak[r] > 0.0:      # event over: apply it
                 full = (hc.full_drain_head, hc.full_drain_torso, hc.full_drain_limb)[r]
                 drain = min(1.0, (self.hit_peak[r] - hc.bruise_force) / (full - hc.bruise_force)
-                            / self.mods.stamina_capacity)
+                            / (self.mods.stamina_capacity * self.mods.pain_tolerance))
                 self.muscles.body_stamina = max(0.0, self.muscles.body_stamina - drain)
                 self.hits.append((("head", "torso", "limb")[r], float(self.hit_peak[r]), float(drain)))
                 self.hit_peak[r] = 0.0

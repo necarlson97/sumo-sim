@@ -3,23 +3,28 @@
   "name": "Iron Grip",
   "kind": "special",
   "description": "Holds on the mawashi, flesh or anything else are stronger.",
-  "effect": "grip_strength",
-  "bonus": 0.2,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "independent": {
+    "effect": "grip_strength",
+    "value": 0.2
+  },
+  "dependent": {
+    "effect": "foot_friction",
+    "value": 0.0,
+    "range": [
+      -0.4,
+      0.4
+    ]
+  },
+  "dependent_note": "focused on fingers, not toes",
   "epithets": [
     "Clutching",
     "Iron",
     "Vice"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

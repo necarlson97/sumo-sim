@@ -320,6 +320,12 @@ static func gyoji_skin(skins: Array) -> Color:
 	return Color.from_hsv(fposmod(h, 1.0), s, v)
 
 
+## The gyoji's head in their standing pose (gyoji.gd "start"), from the point
+## they stand on: +Y up, +Z the way they face. Where a goto stage's facing
+## target puts it (gyoji.gd post mode, event_icons.gd's star).
+const GYOJI_HEAD := Vector3(0.0, 1.47, 0.22)
+
+
 ## The gyoji's robe for wrestlers of these skin colours (whether or not the
 ## gyoji is shown): the complement of gyoji_skin.
 static func gyoji_robe(skins: Array) -> Color:

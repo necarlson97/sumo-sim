@@ -118,7 +118,10 @@ LADDER = [
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
     # inputs alone, as a bout gives them. Hand-holds: stages.GotoFacing, GotoOpponent
     dict(stage="goto_facing", rehearse=["harder_perturbed", "strafe", "stand_perturbed"], chunk=5e6,
-         max_steps=30e6, gate=0.7, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD)),
+         # metric: the share of steps on the spot (ok_dist, ok_face) after the deadline. Was
+         # the episode's mean distance to the spot (<= 0.3 m), which counted the walk there
+         # against it; success (stages.GotoFacing) now asks for settled by a deadline (2026-11-18)
+         max_steps=30e6, gate=0.7, metric=("held", 0.8), difficulty=dict(hand_hold=HAND_HOLD)),
     dict(stage="goto_opponent", rehearse=["goto_facing", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=30e6,
          gate=0.6, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
@@ -142,8 +145,13 @@ LADDER = [
     # the older champions (a check on rock-paper-scissors cycling). The rung is
     # done once `patience` chunks in a row crown nobody, or after `max_gens`
     # champions / max_steps. best.zip is always the current champion.
+    # tinker: after each chunk the Tag Tinkerer (sumo/tinkerer.py; TinkerConfig fields)
+    # plays a round of bouts between random tagged wrestlers with the learner's latest
+    # policy and moves each tag's dependent effect towards even. It is frozen when
+    # the rung passes (scripts/tinker.py --unfreeze to go on).
     dict(stage="sumo", rehearse=["drills", "goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
-         self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20)),
+         self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20),
+         tinker=dict(bouts=600)),
     # less useless movement: sumo plus a slight stamina reward (stages.Economy), against
     # sumo's champions. The weight adapts between chunks (a Lagrange-multiplier-style
     # constraint on win rate): x `up` while the learner holds even with the final
@@ -792,9 +800,27 @@ def climb_generations(rung, prev_best: str | None):
         save_state(state_path, state)
         log(f"{st}: after {state['used'] / 1e6:.0f}M steps vs champion: {fmt(res)} -> "
             + (f"generation {gen} crowned" if ok else f"no new champion ({state['stale']}/{g['patience']})"))
+        tinker_round(rung, latest)
     with open(os.path.join(d, "PASSED"), "w") as f:
         json.dump({"steps": state["used"], "generations": len(champions(st)) - 1, "why": why}, f, indent=1)
     log(f"{st}: done ({why}), champion generation {len(champions(st)) - 1} -> PASSED")
+    if rung.get("tinker") is not None and WRESTLER in (None, "median"):
+        from sumo import tinkerer
+        log(tinkerer.set_frozen(True, f"{st} passed"))
+
+
+def tinker_round(rung, policy: str):
+    """A Tag Tinkerer round with `policy` (sumo/tinkerer.py), if the rung has one
+    and the Tinkerer isn't frozen. Only the median ladder tinkers: a specific
+    wrestler's fine-tune takes the traits as they are."""
+    if rung.get("tinker") is None or WRESTLER not in (None, "median"):
+        return
+    from sumo import tinkerer
+    if tinkerer.frozen():
+        return
+    lines = tinkerer.run_round(policy, tinkerer.TinkerConfig(**rung["tinker"]), workers=N_WORKERS)
+    for line in "\n".join(lines).split("\n"):
+        log(line)
 
 
 def climb_economy(rung, prev_best: str | None):

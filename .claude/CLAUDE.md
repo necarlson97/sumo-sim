@@ -91,7 +91,7 @@ rendered in their own transparent viewport with every toon material flattened to
 two-tone (`_flatten`, `PRINT_SHADE`), laid on the paper through `banzuke_print.gdshader`
 (thinning, specks, rough edges), lettering through `banzuke_ink.gdshader` with spatters, no
 foot or cast shadows (they banded the bodies; the shade comes from the side light,
-`PRINT_SUN_YAW`), the host's icon and arena over the gyoji; gyoji sized to `GYOJI_HEIGHT` of a wrestler's head height. Ranks come from
+`PRINT_SUN_YAW`), the host's icon and arena (stacked, boxed from the heading's rule) over the gyoji, which are packed low (`EN_GYOJI_STEP`), every stable's icon between BY YOUR LEAVE and BANZUKE N; gyoji sized to `GYOJI_HEIGHT` of a wrestler's head height. Ranks come from
 `banzuke_data.gd`, which reads only the wrestler files' `rank` (the single source:
 `sumo/honbasho.py` rebuilds its banzuke from them and writes them back; a new roster
 is ranked alphabetically, `honbasho.seed_ranks`); `--titles=Y,O` hands the top Y
@@ -163,6 +163,18 @@ The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 and letting go (or Save) rewrites the `POSES` block of `poses.gd`: `-- --shot=F:\abs\out.png [--mode=pose|poses|roster]
 [--pose=NAME] [--wrestler=ID] [--flip]`. Card poses are picked per side (id + "a_"/"b_")
 unless the wrestler's roster file sets `"pose"`, so one wrestler can show two.
+
+The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
+seeded archipelago with each stable's dot and the subway, seen tilted: land
+`world_terrain.gdshader`, sea `world_ocean.gdshader`, everything drawn over it
+(lines, rides, rings, dots, smoke, clouds) `world_map_overlay.gd`. One showing per host:
+pause, rings on the host, each visitor's ride filling in its stable's hue, zoom in, fade
+(`finished`); alone it loops through the hosts (left/right steps, space restarts):
+`-- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=]`.
+It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
+(`sumo/worldgen.py` terrain, `sumo/worldnet.py` stables + subway):
+`.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),
+`--seed S [--host ID]` (flat preview), `--export S [--canon]`.
 
 ## The announcer (voice-over scenes)
 

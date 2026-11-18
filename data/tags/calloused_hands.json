@@ -3,23 +3,28 @@
   "name": "Calloused Hands",
   "kind": "special",
   "description": "Rough palms: hands slip less when pushing.",
-  "effect": "hand_friction",
-  "bonus": 0.5,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "independent": {
+    "effect": "hand_friction",
+    "value": 0.5
+  },
+  "dependent": {
+    "effect": "pain_tolerance",
+    "value": 0.0,
+    "range": [
+      -0.5,
+      0.5
+    ]
+  },
+  "dependent_note": "rough palms, but cracked and aching",
   "epithets": [
     "Rough",
     "Hard-Handed",
     "Gnarled"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

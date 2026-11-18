@@ -29,6 +29,14 @@ const EFFECTS := {
 	"suppleness": ["spine and hip range", 1.0],
 	"twitch": ["muscle activation speed", 1.0],
 	"diesel": ["late-bout strength", 1.0],
+	"start_stamina": ["stamina at the tachiai", 1.0],
+	"pain_tolerance": ["pain tolerance", 1.0],
+	"foot_feel": ["feel through the soles", 1.0],
+	"touch_feel": ["sense of touch", 1.0],
+	"joint_endurance": ["joint endurance", 1.0],
+	"tachiai_strength": ["strength at the tachiai", 1.0],
+	"dominant_arm": ["dominant arm strength", 1.0],
+	"off_arm": ["off arm strength", 1.0],
 }
 
 
@@ -68,10 +76,21 @@ static func record(w: Dictionary) -> Dictionary:
 	return r
 
 
-## What a tag's current bonus does, e.g. "+20% grip strength", and whether that
-## helps its owner (every effect is phrased so a positive bonus does).
-static func effect_text(tag: Dictionary) -> Array:
-	var e: Array = EFFECTS.get(tag.get("effect", ""), [str(tag.get("effect", "?")).replace("_", " "), 1.0])
-	var bonus := float(tag.get("bonus", 0.0))
-	var pct := (pow(maxf(1.0 + bonus, 0.05), e[1]) - 1.0) * 100.0
-	return ["%+d%% %s" % [roundi(pct), e[0]], bonus >= 0.0]
+## What a tag's effects do now, e.g. ["+20% grip strength", true]: each one's text
+## and whether it helps its owner (every effect is phrased so a positive value
+## does). The independent effect (what the tag means) first, then the dependent
+## one the Tag Tinkerer tunes (sumo/tinkerer.py), left out while it is 0.
+static func effect_texts(tag: Dictionary) -> Array:
+	var out := []
+	for part in ["independent", "dependent"]:
+		var p = tag.get(part)
+		if not p is Dictionary or str(p.get("effect", "")) == "":
+			continue
+		var value := float(p.get("value", 0.0))
+		if part == "dependent" and absf(value) < 0.005:
+			continue
+		var effect := str(p["effect"])
+		var e: Array = EFFECTS.get(effect, [effect.replace("_", " "), 1.0])
+		var pct := (pow(maxf(1.0 + value, 0.05), e[1]) - 1.0) * 100.0
+		out.append(["%+d%% %s" % [roundi(pct), e[0]], value >= 0.0])
+	return out

@@ -38,6 +38,7 @@ def _quat(q):   # -> Godot Quaternion(x, y, z, w)
 
 
 TARGET_LEAD = 1.5   # s a moving target marker runs ahead of the ideal position
+FACE_POST = 1.5     # m past a goto spot along its facing command: where the gyoji stands to be faced
 GAMMA = 0.99     # training's discount, for the return-to-go the critic is trying to predict
 
 
@@ -199,6 +200,25 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     plog = getattr(env, "press_log", None)
     if plog and len(plog) == len(frames) and max(plog) > 0.0:
         data["press"] = {"body": int(env.me.b["head"]) - 1, "force": plog}
+    # the stage's velocity hint (the goto rungs' hand-hold: what it writes into A's
+    # velocity command), for the viewer's ground arrow (godot_viewer/hint_arrow.gd):
+    # {body (the pelvis), full (m/s: the hint at full hand-hold, drawn solid), vel (per frame, world m/s in Godot axes [x, z],
+    # null = none)}; only if there was any
+    hint = getattr(env, "hint_log", None)
+    if hint and len(hint) == len(frames) and any(v is not None for v in hint):
+        w = env.me
+        data["hint"] = {"body": int(w.b["pelvis"]) - 1,
+                        "full": float(getattr(env.stage, "hh_speed", 0.35)),
+                        "vel": [None if v is None else [v[0], round(-v[1], 4)] for v in hint]}
+    # a no-progress ending (goto_facing's stall), for the viewer's floor ring
+    # (godot_viewer/stall_ring.gd): {body (the pelvis), level (per frame, 0..1, 1 =
+    # the episode ends; null = none), ok_dist (m: hips this near the target's "at"
+    # are close enough, the ring turns green)}; only if the stage has one
+    slog = getattr(env, "stall_log", None)
+    if slog and len(slog) == len(frames) and any(s is not None for s in slog):
+        w = env.me
+        data["stall"] = {"body": int(w.b["pelvis"]) - 1, "level": slog,
+                         "ok_dist": float(getattr(env.stage, "ok_dist", 0.0))}
     # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow
     # marker: {at (world, on the clay)} for a goal; for the velocity-tracking walk
     # stages also vel (commanded world m/s), follow (the body index it tracks)
@@ -208,6 +228,12 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     if target is not None:
         at = target["at"]
         data["target"] = {"at": _pos([at[0], at[1], 0.0])}
+        # a facing command (goto_facing's face_yaw) as a point to look at: look,
+        # FACE_POST m past the spot that way, on the clay (the viewer stands the
+        # gyoji with their head over it, and a star there)
+        if "face_yaw" in target:
+            yaw = float(target["face_yaw"])
+            data["target"]["look"] = _pos([at[0] + FACE_POST * np.cos(yaw), at[1] + FACE_POST * np.sin(yaw), 0.0])
         if "vel" in target:
             vel = target["vel"]
             data["target"].update(vel=_pos([vel[0], vel[1], 0.0]), lead=TARGET_LEAD,

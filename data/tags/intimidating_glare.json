@@ -2,24 +2,29 @@
   "id": "intimidating_glare",
   "name": "Intimidating Glare",
   "kind": "special",
-  "description": "The opponent comes to the tachiai with less body stamina (1 / (1 + bonus)).",
-  "effect": "opponent_start_stamina",
-  "bonus": 0.12,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "description": "The opponent comes to the tachiai with less body stamina.",
+  "independent": {
+    "effect": "opponent_start_stamina",
+    "value": 0.12
+  },
+  "dependent": {
+    "effect": "start_stamina",
+    "value": 0.0,
+    "range": [
+      -0.4,
+      0.0
+    ]
+  },
+  "dependent_note": "spends himself on the stare-down",
   "epithets": [
     "Glaring",
     "Grim",
     "Fearsome"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

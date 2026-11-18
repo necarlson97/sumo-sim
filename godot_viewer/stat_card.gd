@@ -339,12 +339,12 @@ class TagChip extends PanelContainer:
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		d.custom_minimum_size.x = 250
 		v.add_child(d)
-		var e := Roster.effect_text(tag)
-		var eff := PanelContainer.new()
-		eff.add_theme_stylebox_override("panel", Style.box(Style.MINT if e[1] else Style.CORAL, 99, Vector2(9, 3)))
-		eff.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		eff.add_child(Style.label(e[0], 12, Style.INK, 800))
-		v.add_child(eff)
+		for e in Roster.effect_texts(tag):
+			var eff := PanelContainer.new()
+			eff.add_theme_stylebox_override("panel", Style.box(Style.MINT if e[1] else Style.CORAL, 99, Vector2(9, 3)))
+			eff.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			eff.add_child(Style.label(e[0], 12, Style.INK, 800))
+			v.add_child(eff)
 		return v
 
 

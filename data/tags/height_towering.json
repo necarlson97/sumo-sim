@@ -2,16 +2,20 @@
   "id": "height_towering",
   "name": "Towering",
   "kind": "height",
-  "description": "Height bucket 5 of 5 (z +1.5 .. +99). The bonus scales every joint's peak strength.",
+  "description": "Height bucket 5 of 5 (z +1.5 .. +99). Its dependent effect scales every joint's peak strength.",
+  "independent": null,
+  "dependent": {
+    "effect": "strength",
+    "value": 0.0,
+    "range": [
+      -0.5,
+      1.0
+    ]
+  },
+  "dependent_note": "size makes up for itself",
   "z_range": [
     1.5,
     99.0
-  ],
-  "effect": "strength",
-  "bonus": 0.0,
-  "bonus_range": [
-    -0.5,
-    1.0
   ],
   "epithets": [
     "Towering",
@@ -19,11 +23,9 @@
     "Lofty"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

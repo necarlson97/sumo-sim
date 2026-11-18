@@ -162,11 +162,14 @@ func _ready() -> void:
 		rows_h[side] = _lay_side(world, sides[side], side, bodies, split[side], n_rows)
 	var height := maxf(rows_h["east"], rows_h["west"])
 	# the gyoji down the middle, the last level with the bottom row, ROW_H
-	# apart as the rows are; the arena fills the column above them
+	# apart as the rows are; the arena fills the column above them. English:
+	# packed tighter (EN_GYOJI_STEP) and lower (EN_GYOJI_DROP) for a bigger arena
 	var gyoji := Data.gyoji(4)
+	var g_step := ROW_H * (EN_GYOJI_STEP if english else 1.0)
+	var g_low := -height - (EN_GYOJI_DROP if english else 0.0)
 	for i in gyoji.size():
 		var g: Dictionary = gyoji[i]
-		var y := -height + (gyoji.size() - 1 - i) * ROW_H
+		var y := g_low + (gyoji.size() - 1 - i) * g_step
 		var name := str(g["name"]).to_upper() if english else str(g["kanji"])
 		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name)
 	if inked:
@@ -494,8 +497,14 @@ func _draw_overlay() -> void:
 const EN_NAME_W := 0.15        # m (at scale 1), the shikona's column width: the size most names are written at
 const EN_NAME_OUT := 0.40      # m, its middle out from the head
 const EN_RANK_CAP := 0.13      # m, the rank's capitals under the feet (smaller if wider than the wrestler)
-const EN_ICON := 0.42          # m, the host stable's icon (at most)
-const EN_ARENA_W := 0.75       # m, the arena's stacked letters' column (at most)
+const EN_ICON := 0.95          # m, the host stable's icon (at most)
+const EN_ARENA_W := 1.0        # m, the arena's stacked letters' column (at most)
+const EN_GYOJI_STEP := 0.7     # the gyoji's spacing, of ROW_H
+const EN_GYOJI_DROP := 0.1     # m the lowest gyoji stands below the bottom row's feet
+const HEAD_BANZUKE := 0.5      # share of the heading's height BANZUKE N may take
+const HEAD_ICONS := 0.2        # ... the row of every stable's icon over it
+const HEAD_LEAVE := 0.17       # ... and BY YOUR LEAVE over that
+const EN_ARENA_PAD := 14.0     # px (at 1800 across) inside the arena's box
 const HEAD_MID := 0.3          # share of the heading's width kept for BY YOUR LEAVE / BANZUKE N at least
 const HEAD_GAP := 5.0          # px (at 1800 across) between the heading's words and the frame / each other
 
@@ -520,11 +529,19 @@ func _overlay_en(k: float, head_top: float, head_bot: float) -> void:
 	var wr := _place_ink(west, Vector2(box.position.x, box.position.y), Vector2(0, 0), side_w)
 	var er := _place_ink(east, Vector2(box.end.x, box.position.y), Vector2(1, 0), side_w)
 	var mid := Rect2(wr.end.x + gap, box.position.y, er.position.x - wr.end.x - 2.0 * gap, box.size.y)
-	var l2 := _fit_ink(big, "BANZUKE %d" % basho, Vector2(mid.size.x, mid.size.y * 0.75))
-	var r2 := _place_ink(l2, Vector2(mid.get_center().x, mid.end.y), Vector2(0.5, 1))
-	var l1 := _fit_ink(_bold(EN_HEAD_BOLD * 0.4), "BY YOUR LEAVE", Vector2(mid.size.x, r2.position.y - gap - mid.position.y))
-	_place_ink(l1, Vector2(mid.get_center().x, mid.position.y), Vector2(0.5, 0))
-	_arena_en(k, head_bot)
+	# BY YOUR LEAVE / every stable's icon / BANZUKE N, as a block centred in the middle
+	var l1 := _fit_ink(_bold(EN_HEAD_BOLD * 0.4), "BY YOUR LEAVE", Vector2(mid.size.x, mid.size.y * HEAD_LEAVE))
+	var side := _stable_side(Vector2(mid.size.x, mid.size.y * HEAD_ICONS))
+	var l2 := _fit_ink(big, "BANZUKE %d" % basho, Vector2(mid.size.x, mid.size.y * HEAD_BANZUKE))
+	var h1: float = (l1[3] as Rect2).size.y
+	var h2: float = (l2[3] as Rect2).size.y
+	var space := minf(gap * 2.0, (mid.size.y - h1 - side - h2) / 2.0)
+	var y := mid.get_center().y - (h1 + side + h2 + 2.0 * space) / 2.0
+	_place_ink(l1, Vector2(mid.get_center().x, y), Vector2(0.5, 0))
+	y += h1 + space
+	_stable_row(Vector2(mid.get_center().x, y), side)
+	y += side + space
+	_place_ink(l2, Vector2(mid.get_center().x, y), Vector2(0.5, 0))
 	_arena_en(k, head_bot)
 	var written: Array = []        # each wrestler's shikona: the ink's rect on the page
 	for l in labels:
@@ -539,7 +556,8 @@ func _overlay_en(k: float, head_top: float, head_bot: float) -> void:
 			# as Ink.vertical lays it: cells 0.82 of a letter 1.05 x the column, squashed to fit
 			var used := minf(str(l[1]).length() * cw * 1.05 * 0.82, foot.y - top)
 			written.append(Rect2(x - cw / 2.0, top, cw, used))
-		Ink.vertical(overlay, l[1], Rect2(x - cw / 2.0, top, cw, foot.y - top), Ink.INK, 0.0, 1.05, 1.0, 0.0,
+		var bot: float = foot.y - (0.15 * s * k if gyoji else 0.0)   # gyoji: clear of the next one's name
+		Ink.vertical(overlay, l[1], Rect2(x - cw / 2.0, top, cw, bot - top), Ink.INK, 0.0, 1.05, 1.0, 0.0,
 			-0.18, false, _bold(EN_GYOJI_BOLD if gyoji else EN_NAME_BOLD))
 		if not gyoji:
 			var f := _bold(lerpf(EN_RANK_BOLD.x, EN_RANK_BOLD.y, l[5]))
@@ -570,14 +588,38 @@ func _name_spatters(written: Array) -> void:
 		Ink.spatter(overlay, area, 1, u, seed * 1000 + i)
 
 
+## The side of each icon in a row of every stable's (by id) fitting `fit` (px).
+func _stable_side(fit: Vector2) -> float:
+	var n := maxi(Data.load_stables().size(), 1)
+	return minf(fit.y, fit.x / (n + (n - 1) * 0.4))
+
+
+## That row, `side` px icons 0.4 of one apart, its top centred on `at`.
+func _stable_row(at: Vector2, side: float) -> void:
+	var stables := Data.load_stables()
+	var g := side * 0.4
+	var x := at.x - (side * stables.size() + g * (stables.size() - 1)) / 2.0
+	for st in stables:
+		var icon := Ink.stable_icon(str(st.get("id", "")))
+		if icon:
+			overlay.draw_texture_rect(icon, Rect2(x, at.y, side, side), false, Ink.INK)
+		x += side + g
+
+
 ## The hosting stable's icon over its arena's name, the letters stacked, filling
-## the centre column from the heading's rule at `y0` (page px) down to the gyoji.
+## the centre column from the heading's rule at `y0` (page px) down to the gyoji,
+## in a ruled box hanging from that rule.
 func _arena_en(k: float, y0: float) -> void:
 	var W := float(page_size.x)
-	var gap := 12.0 * W / 1800.0
+	var u := W / 1800.0
+	var gap := 12.0 * u
+	var pad := EN_ARENA_PAD * u
 	var bottom := cam.unproject_position(Vector3(0, gyoji_top, 0)).y - gap
+	var bw := maxf(EN_ICON, EN_ARENA_W) * k + 2.0 * pad
+	Ink.box(overlay, Rect2(W / 2.0 - bw / 2.0, y0, bw, bottom - y0), Ink.INK, 3.0 * u, u, 17)
+	bottom -= pad
 	var icon := Ink.stable_icon(str(host.get("id", "")))
-	var y := y0 + gap
+	var y := y0 + pad
 	if icon:
 		var side := EN_ICON * k
 		overlay.draw_texture_rect(icon, Rect2(W / 2.0 - side / 2.0, y, side, side), false, Ink.INK)

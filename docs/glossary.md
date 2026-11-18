@@ -43,6 +43,10 @@ depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
 - `crouch_walk`: survived and held the asked-for hip height (mean height error at
   most `success_err`); `harder_perturbed` drops that and only asks it to survive;
+- `goto_facing`: survived, never stalled (further than 0.3 m and not 0.1 m nearer over 3 s
+  ends the episode), and settled on the spot (within 0.3 m, chest within 25° of the asked
+  facing) by its deadline, 1.5 s + start distance / 0.5 m/s, then held there for at least
+  90% of the rest (`task_ok`; until 2026-11-18: the hips' mean distance at most 0.3 m);
 - `goto_opponent`: survived, and over the last 3 s held the stand-off range, chest square to them (`task_ok`);
 - `drills_push`, `drills`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
   they didn't lose on their own), without falling or going out;
@@ -194,6 +198,19 @@ training.
 **Generation / champion**: in `sumo`, each chunk the learner plays the current
 champion. If it scores well enough, it becomes the next champion,
 `champions/gen_NNN.zip`. **Pool**: past policy snapshots used as opponents.
+
+## Traits
+
+**Tag**: a trait in `data/tags/` (a height or weight bucket, a special tag like
+Sweaty, or handedness). **Independent effect**: what a tag means, set by hand.
+**Dependent effect**: its secondary effect on another stat, which the Tinkerer tunes
+within its range (`docs/tag_effects.md`).
+
+**Tag Tinkerer**: `sumo/tinkerer.py`, which keeps tags close to even during the
+`sumo` rung. A **tinker round** (after each chunk) is a batch of bouts between random
+tagged test wrestlers and one regression that moves each dependent value. A **WALL**
+is a dependent pinned at an end of its range for several rounds. **Frozen**: no more
+rounds (from when the sumo rung passes; `scripts/tinker.py --unfreeze`).
 
 ## Files in a run
 

@@ -18,7 +18,7 @@ import numpy as np
 
 from . import roster
 from .body import EFFECTORS, scene_xml
-from .athlete import TRAIT_FIELDS, Athlete, Modifiers
+from .athlete import FEEL_NOISE, LATE_FIELDS, TRAIT_FIELDS, Athlete, Modifiers, feel_noise
 from .config import SimConfig
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
@@ -39,7 +39,7 @@ ACTION_LIMIT = 4.0
 # layout is a prefix-with-gaps of today's): own height and weight z, the log of
 # each of own Modifiers (as the tags declare them), the opponent's height and
 # weight z (0 without one). All zero for the untagged median wrestler alone.
-MOD_FIELDS = [f.name for f in fields(Modifiers) if f.name not in TRAIT_FIELDS]
+MOD_FIELDS = [f.name for f in fields(Modifiers) if f.name not in TRAIT_FIELDS + LATE_FIELDS]
 BODY_OBS = 2 + len(MOD_FIELDS) + 2
 PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
 # Handedness (added for mirror-symmetry training, last again): own and the
@@ -90,7 +90,14 @@ PRE_TOUCH_ACTOR_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
 # the drills and in a share of drill and bout episodes.
 STRAT_K = 8
 PRE_STRAT_ACTOR_DIM = PRE_TOUCH_ACTOR_DIM + TOUCH_OBS
-ACTOR_OBS_DIM = PRE_STRAT_ACTOR_DIM + STRAT_K
+# The Tag Tinkerer's dependent effects and handedness strength (added for the
+# sumo rung's trait balancing, last of the actor's inputs again): the log of own
+# Modifiers in athlete.LATE_FIELDS (start stamina, pain tolerance, foot and touch
+# feel, joint endurance, tachiai strength, dominant and off arm). None has a side:
+# the arms are "dominant" / "off", and handedness says which is which.
+LATE_OBS = len(LATE_FIELDS)
+PRE_LATE_ACTOR_DIM = PRE_STRAT_ACTOR_DIM + STRAT_K
+ACTOR_OBS_DIM = PRE_LATE_ACTOR_DIM + LATE_OBS
 # Privileged inputs, for the critic only (asymmetric actor-critic): train.py
 # keeps the actor's weights on them at zero, so the policy never depends on them
 # and a bout needs nothing it can't sense. The push being applied
@@ -108,6 +115,7 @@ PRE_GAIT_OBS_DIM = PRE_BODY_OBS_DIM - GAIT_OBS
 PRE_CLOCK_OBS_DIM = PRE_GAIT_OBS_DIM - 2
 PRE_TOUCH_OBS_DIM = PRE_TOUCH_ACTOR_DIM + PRIV_OBS    # the layout before the touch block
 PRE_STRAT_OBS_DIM = PRE_STRAT_ACTOR_DIM + PRIV_OBS    # the layout before the strategy code
+PRE_LATE_OBS_DIM = PRE_LATE_ACTOR_DIM + PRIV_OBS      # the layout before the late trait block
 
 # Inputs that only an opponent fills (the opponent block, their sizes and
 # handedness in the body block, the touch block), today's columns; OPP_PRESENT is
@@ -128,6 +136,8 @@ def obs_columns(n_old: int) -> np.ndarray:
     if n_old == OBS_DIM:
         return np.arange(OBS_DIM)
     priv = np.arange(ACTOR_OBS_DIM, OBS_DIM)
+    if n_old == PRE_LATE_OBS_DIM:
+        return np.concatenate([np.arange(PRE_LATE_ACTOR_DIM), priv])
     if n_old == PRE_STRAT_OBS_DIM:
         return np.concatenate([np.arange(PRE_STRAT_ACTOR_DIM), priv])
     if TOUCH_ON and n_old == PRE_TOUCH_OBS_DIM:
@@ -260,6 +270,17 @@ class SumoEnv(gym.Env):
         return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp, hand,
                                np.log([getattr(mods, f) for f in TRAIT_FIELDS])])
 
+    def _late_block(self, i: int) -> np.ndarray:
+        """LATE_OBS for wrestler i: the log of its LATE_FIELDS modifiers (as shown)."""
+        mods = self._shown.get(i, self._built_for[i].mods)
+        return np.log([getattr(mods, f) for f in LATE_FIELDS])
+
+    def _numb(self, obs: np.ndarray, sl: slice, feel: float, scale: float):
+        """Add foot_feel / touch_feel noise to obs[sl] in place (nothing drawn at full feel)."""
+        k = feel_noise(feel)
+        if k > 0.0:
+            obs[sl] += self.rng.normal(0.0, scale * k, obs[sl].shape)
+
     def _build(self):
         """(Re)compile the MuJoCo model for the current athletes."""
         spec = self.stage.scene
@@ -356,6 +377,7 @@ class SumoEnv(gym.Env):
         if self._resolve_athletes() != self._built_for:
             self._build()
         self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]
+        self._late_obs = [self._late_block(i) for i in range(len(self.wrestlers))]
         self.model.geom_friction[:] = self._geom_friction0
         self.model.geom_priority[:] = self._geom_priority0
         mujoco.mj_resetData(self.model, self.data)
@@ -381,6 +403,8 @@ class SumoEnv(gym.Env):
         self.steer_log = []
         self.height_log = []      # per frame, the stage's asked-for pelvis height (m, None = none)
         self.press_log = []       # per frame, N the stage presses the hips down with (Stage.down_press)
+        self.hint_log = []        # per frame, the stage's velocity hint (world xy m/s, None = none; Stage.vel_hint)
+        self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
@@ -424,6 +448,8 @@ class SumoEnv(gym.Env):
             for j, o in enumerate(self.wrestlers):
                 if j != i:
                     o.muscles.body_stamina = min(o.muscles.body_stamina, w.mods.opponent_start_stamina)
+        for w in self.wrestlers:          # and a wrestler with poor start stamina comes to it short
+            w.muscles.body_stamina = min(w.muscles.body_stamina, w.mods.start_stamina)
         mujoco.mj_forward(self.model, self.data)
         mujoco.mj_subtreeVel(self.model, self.data)
         self._scan_contacts()
@@ -535,6 +561,8 @@ class SumoEnv(gym.Env):
         self.steer_log.clear()
         self.height_log.clear()
         self.press_log.clear()
+        self.hint_log.clear()
+        self.stall_log.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -787,9 +815,15 @@ class SumoEnv(gym.Env):
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
         touch = self._touch_obs(i, hp, hv) if TOUCH_ON else []
+        feet = self._balance_obs(w, hp, hv)
+        if w.mods.foot_feel < 1.0:        # thick soles: noisy foot loads and centres of pressure
+            self._numb(feet, slice(0, 2), w.mods.foot_feel, FEEL_NOISE["foot_load"])
+            self._numb(feet, slice(2, 6), w.mods.foot_feel, FEEL_NOISE["foot_cop"])
+        if TOUCH_ON and self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
+            self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
         obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
-                              self.stage.height_obs(self, i), self._balance_obs(w, hp, hv), touch,
-                              self.stage.strategy_obs(self, i),
+                              self.stage.height_obs(self, i), feet, touch,
+                              self.stage.strategy_obs(self, i), self._late_obs[i],
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
 
@@ -1029,6 +1063,10 @@ class SumoEnv(gym.Env):
         h = self.stage.height_goal(self) if self._controlled is None else None
         self.height_log.append(None if h is None else round(float(h), 4))
         self.press_log.append(0.0 if self._controlled is not None else round(float(self.stage.down_press()), 1))
+        v = self.stage.vel_hint(self) if self._controlled is None else None
+        self.hint_log.append(None if v is None else [round(float(v[0]), 4), round(float(v[1]), 4)])
+        s = self.stage.stall_level(self) if self._controlled is None else None
+        self.stall_log.append(None if s is None else round(float(s), 3))
         t = round(self.rec_t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
             log["stamina"].append(round(float(w.muscles.body_stamina), 3))

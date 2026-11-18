@@ -4,10 +4,12 @@ An `Athlete` is everything that differs between two wrestlers in the physics:
 body size (height, mass, and the strength/girth that follow from them), the
 `Modifiers` produced by their tags, and their skin / belt colours.
 
-Tags (see roster.py) each carry one *effect* and a *bonus*. The effect names a
-group of Modifiers fields, and the bonus b multiplies them by (1 + b) ** power.
-Every effect is phrased so that a positive bonus helps the tag's owner, which
-lets the balancer treat all tags alike: winners' bonuses go down, losers' up.
+Tags (see roster.py) each carry two effects: an *independent* one (what the tag
+means; set by hand) and a *dependent* one (a secondary cost or perk the Tag
+Tinkerer, sumo/tinkerer.py, tunes for balance). Each names a group of Modifiers
+fields, and its value b multiplies them by (1 + b) ** power. Every effect is
+phrased so that a positive value helps the tag's owner, which lets the Tinkerer
+treat all tags alike: winners' dependents go down, losers' up.
 """
 from __future__ import annotations
 
@@ -38,13 +40,31 @@ class Modifiers:
     arm_length: float = 1.0         # upper arm, forearm and hand offset x this
     leg_length: float = 1.0         # thigh and shin x this (the wrestler stands taller)
     suppleness: float = 1.0         # range of motion of the spine, neck and hips x this
-    twitch: float = 1.0             # activation speed x this, vmax and joint fatigue x sqrt(this)
-    diesel: float = 1.0             # strength x diesel ** a(t), a ramping -1.5 -> 1 over DIESEL_RAMP s
+    twitch: float = 1.0             # activation speed x this, vmax x sqrt(this)
+    diesel: float = 1.0             # strength from DIESEL_RAMP s on x this (ramping from tachiai_strength)
+    # Added with the Tag Tinkerer's dependent effects (after every field above was in
+    # trained policies' observations, so again a block of their own, last of the
+    # actor's inputs: LATE_FIELDS, see env.py).
+    start_stamina: float = 1.0      # own body stamina at the tachiai (clipped to 1)
+    pain_tolerance: float = 1.0     # body stamina an impact drains / this
+    foot_feel: float = 1.0          # < 1: noise on own foot-pressure inputs (FEEL_NOISE)
+    touch_feel: float = 1.0         # < 1: noise on what the body feels of the opponent (numbness)
+    joint_endurance: float = 1.0    # joint stamina drain / this
+    tachiai_strength: float = 1.0   # strength at the tachiai, ramping to `diesel` over DIESEL_RAMP s
+    dominant_arm: float = 1.0       # shoulder + elbow on the handed side x this (Athlete.handedness)
+    off_arm: float = 1.0            # the other arm x this
 
-    def joint_strength(self, joint_names: list[str]) -> list[float]:
+    def joint_strength(self, joint_names: list[str], handedness: float = 0.0) -> list[float]:
+        """Per joint strength multipliers. A handed wrestler's arms differ:
+        dominant_arm on their side (right for handedness > 0), off_arm on the
+        other. Derived from handedness, so a lefty is exactly a mirrored righty."""
+        dom = "_r" if handedness > 0 else "_l"
+
         def group(n):
             if n.startswith(("shoulder", "elbow")):
-                return self.strength_arms
+                if handedness == 0:
+                    return self.strength_arms
+                return self.strength_arms * (self.dominant_arm if n.endswith(dom) else self.off_arm)
             if n.startswith(("hip", "knee", "ankle")):
                 return self.strength_legs
             return self.strength_core
@@ -73,18 +93,33 @@ EFFECTS: dict[str, tuple[tuple[str, ...], float]] = {
     "suppleness": (("suppleness",), 1.0),
     "twitch": (("twitch",), 1.0),
     "diesel": (("diesel",), 1.0),
+    "start_stamina": (("start_stamina",), 1.0),
+    "pain_tolerance": (("pain_tolerance",), 1.0),
+    "foot_feel": (("foot_feel",), 1.0),
+    "touch_feel": (("touch_feel",), 1.0),
+    "joint_endurance": (("joint_endurance",), 1.0),
+    "tachiai_strength": (("tachiai_strength",), 1.0),
+    "dominant_arm": (("dominant_arm",), 1.0),
+    "off_arm": (("off_arm",), 1.0),
 }
-# The Modifiers in the observation's late trait block (env.py), in this order.
+# The Modifiers in the observation's trait block (env.py), in this order.
 TRAIT_FIELDS = ("low_centre", "arm_length", "leg_length", "suppleness", "twitch", "diesel")
+# The Modifiers in the observation's last actor block (env.py LATE_OBS), in this order.
+LATE_FIELDS = ("start_stamina", "pain_tolerance", "foot_feel", "touch_feel", "joint_endurance",
+               "tachiai_strength", "dominant_arm", "off_arm")
 
 # Supple: which joints' ranges widen
 SUPPLE_JOINTS = ("lumbar", "thoracic", "neck", "hip")
-# Diesel: the strength exponent a(t) runs linearly from DIESEL_START to DIESEL_END
-# over the first DIESEL_RAMP seconds of the bout, then stays (diesel 1.1: x0.87
-# at the tachiai, x1.10 from 4 s on)
-DIESEL_START, DIESEL_END, DIESEL_RAMP = -1.5, 1.0, 4.0
-# Twitchy: muscle shortening speed and joint fatigue go with twitch ** this
-TWITCH_VMAX_POW, TWITCH_FATIGUE_POW = 0.5, 0.5
+# Diesel: the log of the strength multiplier runs linearly from log(tachiai_strength)
+# at the tachiai to log(diesel) at DIESEL_RAMP seconds, then stays. (Before the
+# split one dial did both, diesel ** a(t) with a from -1.5 to 1; Diesel's dependent
+# started at that tachiai value.)
+DIESEL_RAMP = 4.0
+# Twitchy: muscle shortening speed goes with twitch ** this (the faster joint
+# fatigue it used to bring is now its dependent effect, joint_endurance)
+TWITCH_VMAX_POW = 0.5
+# foot_feel / touch_feel f < 1: Gaussian noise on those inputs, std = scale x feel_noise(f)
+FEEL_NOISE = {"foot_load": 0.3, "foot_cop": 0.05, "touch": 0.3}
 
 
 def joint_range(name: str, lo_hi: tuple[float, float], mods: Modifiers) -> tuple[float, float]:
@@ -94,12 +129,17 @@ def joint_range(name: str, lo_hi: tuple[float, float], mods: Modifiers) -> tuple
     return lo_hi
 
 
-def diesel_factor(diesel: float, t: float) -> float:
-    """Strength multiplier t seconds into the bout."""
-    if diesel == 1.0:
+def diesel_factor(diesel: float, tachiai: float, t: float) -> float:
+    """Strength multiplier t seconds into the bout: `tachiai` at 0, `diesel` from DIESEL_RAMP s."""
+    if diesel == 1.0 and tachiai == 1.0:
         return 1.0
-    a = DIESEL_START + (DIESEL_END - DIESEL_START) * min(max(t / DIESEL_RAMP, 0.0), 1.0)
-    return diesel ** a
+    x = min(max(t / DIESEL_RAMP, 0.0), 1.0)
+    return tachiai ** (1.0 - x) * diesel ** x
+
+
+def feel_noise(feel: float) -> float:
+    """How much noise (x FEEL_NOISE) a foot_feel / touch_feel value puts on its inputs: 0 at 1 or more."""
+    return max(0.0, 1.0 / max(feel, 0.05) - 1.0)
 
 
 def apply_effect(mods: Modifiers, effect: str, bonus: float) -> Modifiers:

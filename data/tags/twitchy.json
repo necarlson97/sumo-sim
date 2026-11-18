@@ -2,24 +2,29 @@
   "id": "twitchy",
   "name": "Twitchy",
   "kind": "special",
-  "description": "Fast-twitch muscle: switches on faster and contracts a bit quicker, but each joint tires faster too.",
-  "effect": "twitch",
-  "bonus": 0.4,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "description": "Fast-twitch muscle: switches on faster and contracts a bit quicker.",
+  "independent": {
+    "effect": "twitch",
+    "value": 0.4
+  },
+  "dependent": {
+    "effect": "joint_endurance",
+    "value": -0.1548,
+    "range": [
+      -0.5,
+      0.5
+    ]
+  },
+  "dependent_note": "quick, but tires quickly",
   "epithets": [
     "Twitchy",
     "Jumpy",
     "Quick-Fired"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

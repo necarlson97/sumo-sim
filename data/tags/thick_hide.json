@@ -3,23 +3,28 @@
   "name": "Thick Hide",
   "kind": "special",
   "description": "Blows to the torso and limbs drain less stamina.",
-  "effect": "body_toughness",
-  "bonus": 0.4,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "independent": {
+    "effect": "body_toughness",
+    "value": 0.4
+  },
+  "dependent": {
+    "effect": "touch_feel",
+    "value": 0.0,
+    "range": [
+      -0.6,
+      0.0
+    ]
+  },
+  "dependent_note": "doesn't feel much at all",
   "epithets": [
     "Armoured",
     "Hide-Bound",
     "Scarred"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

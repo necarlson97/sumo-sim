@@ -1,0 +1,197 @@
+Welcome sumo-sim fans,
+to this inaugural honbasho!
+
+
+These fourty-two mounds of muscle
+have grappled for eons in the dark
+- it is time to bring them to light.
+
+
+Please help me welcome our wrestlers to the stadium!
+Titans of the sport, their bodies
+are towers and temples of flesh.
+
+
+Today's bout is being hosted by the Angular Solids,
+so we meet today in their 'Prism Hall',
+and thank them for their sharp hospitality.
+
+
+Here we are going to be viewing the highlights
+from the first day of our first tournament,
+watching as the wrestlers find their first footing.
+
+
+As we tour the lower ranked wrestlers here,
+take note of their traits,
+their hometown stables, and stats.
+This initial rankings mean little
+- having been worked out amongst themselves,
+so don't be afraid to choose your favorites
+from among any of these levels.
+Each and every one
+is subject to rise and fall
+by the end of this video.
+
+
+Here, while they get set up,
+I'm going to do my best to give you a little tour
+And explain to you what I know
+- but I'm really learning much of this myself still,
+so don't hesitate to correct me in the comments!
+
+
+That being said, not all the rules in sumo-sim
+are the same as that of your real-world sumo,
+so we have to keep that in mind.
+
+
+Take this poster of the current standings,
+the 'banzuke' on the left here.
+In your world, it would be japanese of course,
+And a much denser, beautiful thing, showing
+the much larger pool of wrestlers and staff
+involved in your real-world honbasho.
+Here, however, it is a little sparser
+- but still does the job of showing us a wrestler's
+rankings, their stable:
+thats the group of other wrestlers,
+other rikishi that they train with,
+and the stable-master they train under,
+when they are not here competing.
+You may start to notice certain styles
+preferred by the different stables
+- keep your eye out.
+
+
+There's more to say on the banzuke, but I'll leave it for now:
+our first wrestlers are mounting the clay!
+This is the dohyo, here, this ring in which only
+one sumo will walk away the victor.
+
+
+See how they draw up their legs,
+demonstrating their subtle dexterity,
+their supple flexibility,
+before driving it down through raw weight and power.
+This is called 'shiko', the sumo stomp,
+and they will have honed it over grueling hours
+training together in their stables,
+strengthening their core and balance.
+The shiko drives spirits out of the dohyo clay,
+In the alchemy of their training, they convert themselves
+not only into athletes, but a kind of priest as well.
+
+
+The sumo commands a purifying power:
+see now, as they throw salt into the ring,
+they pray for their own strength,
+and for the other's safety.
+
+
+NAME_A taking his time here,
+enjoying his first day in the spotlight.
+NAME_B looking perhaps a bit nervous
+- he has home-team advantage here,
+at the Prism Hall. But perhaps
+that pressure is setting him on edge.
+
+The referee in back, the gyoji,
+he will let these rikishi know when the rung is ready
+- but it is the sumo, not the gyoji, who starts the bout.
+They will square up, lock eyes, and lower themselves to the mat.
+They will decide together when they are ready,
+pressing their fists to the ground, and then launching.
+
+
+Watch closely now…
+
+
+And they're off!
+NAME_A getting a low position,
+trying to get underneath NAME_B,
+keeping stable, pushing, pushing
+- and he's out! NAME_A has won the first bout
+of sumo-sim!
+His countless hours of training shine upon him.
+
+
+NAME_B not looking pleased
+with his performance,
+with his inability to keep his weight forward.
+Maybe the nerves did get to him.
+But bowing graciously nevertheless.
+
+
+NAME_A collects his winnings
+- there, in the gyoji's hand,
+In those envelopes is real cash.
+(Well, simulated).
+One of the few sports where
+you can see and feel your winnings
+right there in the ring.
+
+
+And we welcome our next set of
+rikishi to the dohyo.
+Don't worry - we're not going to show you
+every match fought.
+These basho are 15 days,
+21 bouts per day - so 315 total bouts.
+Here, in these videos - we will just show the highlights!
+Each one of our 42 rikishi competes every day.
+It is tough on the body.
+And yet they perform magnificent feats.
+
+
+Here we have NAME_A,
+a bit notorious among the other wrestlers,
+supposedly, his sweaty body
+letting him slip out of iron grasps.
+NAME_B, clearly made a name for himself
+in the pre-basho days,
+claiming the honorific initial rank of 'RANK'.
+
+
+TODO one or more descriptions, get the video to a good length, then:
+
+
+Well, there you have it!
+Some of the first bouts of this
+burgeoning sumo-sim league.
+Let's take you to the rankings:
+
+
+Like I said, lots of upsets, lots of shuffling,
+as the wrestlers move out of the dark days,
+and start to settle into their new hierarchy.
+
+
+There will be more sumo-sim, if you like.
+But I want to hear from you!
+Did you like this format?
+What would you rather see?
+Highlights from the entirety of the honasho,
+rather than every day?
+Videos that follow a single, or perhaps pair of
+rikishi as they battle their way through the
+grueling 15 days of the honbasho?
+Videos that showcase individual sumo-sim strategies?
+Are you just interested in the behind-the-scenes
+machine learning stuff?
+Or perhaps raw, un-commentated full-footage
+of all 315 matches?
+
+Please let me know in the comments.
+
+
+If you'd like to know more about
+where these rikishi came from,
+how I trained a league of simulated wrestlers
+- check the description for the first video in this series.
+
+
+Thank you for watching,
+may you bring balance into the coming week.
+This is your announcer, 
+signing off.

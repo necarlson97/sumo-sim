@@ -30,7 +30,7 @@ import numpy as np
 
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
-from .env import (STRAT_K, ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM,
+from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM,
                   TOUCH_ON)
 from .stages import C_BOX, C_CLOCK, C_FACE, C_FIGHT, C_GAZE, C_GOAL, C_VEL
 from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
@@ -269,6 +269,7 @@ def _obs_map() -> SignedPerm:
         b.vec("feel.trunk")
         b.vec("feel.limbs")
     b.same("strategy", STRAT_K)                   # z: a strategy has no side (docs/strategies.md)
+    b.same("late_traits", LATE_OBS)               # dependent-effect modifiers; arms are dominant / off, no sides
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
     b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
     b.vec("priv.push_point")

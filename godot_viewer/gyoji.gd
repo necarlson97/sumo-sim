@@ -17,7 +17,12 @@ extends Node3D
 ## S (e.g. with --shot). Shoves are kept with the replay's time, so scrubbing
 ## back and forth replays them; loading another replay clears them.
 ##
-## Where: on a circle just inside the bales. Each bout starts at the same spot,
+## Post mode: a replay with a facing target (goto_facing: its target's "look",
+## a point past the spot the wrestler should face from it) stands the gyoji
+## still with their head over that point (Style.GYOJI_HEAD), facing the spot,
+## so the wrestler faces the gyoji. Knocked over, they stay down.
+##
+## Where (otherwise): on a circle just inside the bales. Each bout starts at the same spot,
 ## equidistant from the wrestlers at the back of the ring (away from the
 ## camera). Then, of the two points on the circle equidistant from both
 ## wrestlers, the gyoji heads for the one nearer them, unless that one is too
@@ -285,6 +290,9 @@ var _wcache_t := -1.0
 var _root_p := Vector3.ZERO            # where the gyoji stands (the pose's root)
 # staff mode
 var _staff_mode := false
+var _post_mode := false                # standing still at a facing target (header)
+var _post := Vector3.ZERO              # where they stand then
+var _post_face := Vector3.FORWARD      # and the way they face (the spot)
 var _pushes: Array = []                # {t0, t1, body, at, dir}, by t0
 var _center_w := 0                     # the wrestler whose pelvis is orbited
 var _center := Vector3.ZERO            # the smoothed orbit point
@@ -461,6 +469,16 @@ func _setup(data: Dictionary) -> void:
 			"body": int(p["body"]), "at": Vector3(p["at"][0], p["at"][1], p["at"][2]), "dir": f.normalized()})
 	_pushes.sort_custom(func(a, b): return a["t0"] < b["t0"])
 	_staff_mode = not _pushes.is_empty()
+	_post_mode = false
+	var tg = data.get("target")
+	if not _staff_mode and tg is Dictionary and tg.has("look") and tg.has("at"):
+		var at := Vector3(tg["at"][0], 0, tg["at"][2])
+		var look := Vector3(tg["look"][0], 0, tg["look"][2])
+		var d := at - look
+		if d.length() > 0.05:
+			_post_mode = true
+			_post_face = d.normalized()
+			_post = look - _post_face * Style.GYOJI_HEAD.z     # the head, forward of the root, over `look`
 	_center_w = 0
 	if _staff_mode:
 		var body := str(names[_pushes[0]["body"]])
@@ -663,7 +681,7 @@ func _build_poses() -> void:
 	s[HIP_L] = Vector3(0.10, 0.80, 0.0)
 	s[SH_L] = Vector3(0.17, 1.27, 0.13)
 	s[CHEST] = Vector3(0.0, 1.10, 0.16)
-	s[HEAD] = Vector3(0.0, 1.47, 0.22)
+	s[HEAD] = Style.GYOJI_HEAD
 	s[ELB_L] = Vector3(0.36, 1.03, -0.08)
 	s[HAND_L] = Vector3(0.17, 0.87, 0.03)
 	s[KNEE_L] = Vector3(0.18, 0.45, 0.16)
@@ -979,6 +997,9 @@ func _reset() -> void:
 		_root_p = _inside(_center + _orbit_u(_orbit_a) * _rad)
 		var d := _center - _root_p
 		_facing = d.normalized() if d.length() > 0.05 else -_back
+	elif _post_mode:
+		_root_p = _post
+		_facing = _post_face
 	var root := _root_xf()
 	var p: PackedVector3Array = _mix(_poses["start"], _poses["start_low"], _crouch)["p"]
 	_x.resize(N_ALL)
@@ -1124,6 +1145,8 @@ func _step() -> void:
 		var face: Vector3
 		if _staff_mode:
 			face = _staff_orbit(t, fr)
+		elif _post_mode:
+			face = _post_face
 		else:
 			var route := _route(_orbit_goal(hips), hips)
 			var want := route.x * minf(ORBIT_SPEED, sqrt(2.0 * ORBIT_ACCEL * route.y * _orbit_r)) / _orbit_r

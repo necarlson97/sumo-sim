@@ -29,9 +29,9 @@ from .config import (ACTIVATION_TAU, ECCENTRIC_BOOST, HILL_K, LENGTH_FLOOR,
 class MuscleModel:
     def __init__(self, joints: list[tuple[str, JointSpec, float]], body: BodyConfig,
                  stamina: StaminaConfig, strength_mult=1.0, speed_mult: float = 1.0,
-                 activation_speed: float = 1.0, diesel: float = 1.0):
+                 activation_speed: float = 1.0, diesel: float = 1.0, tachiai: float = 1.0):
         """`strength_mult` (scalar or per joint), `speed_mult`, `activation_speed`
-        (Twitchy) and `diesel` (strength that builds over the bout, see
+        (Twitchy), `diesel` and `tachiai` (strength that changes over the bout, see
         athlete.diesel_factor) come from the wrestler's trait modifiers."""
         specs = [s for _, s, _ in joints]
         self.n = len(specs)
@@ -43,6 +43,7 @@ class MuscleModel:
         self.vmax = speed_mult * np.array([s.vmax for s in specs], float)
         self.act_tau = ACTIVATION_TAU / activation_speed
         self.diesel = float(diesel)
+        self.tachiai = float(tachiai)
         self.cfg = stamina
         # weights for averaging effort into body-stamina drain (big muscles dominate)
         self.effort_w = self.peak / self.peak.sum()
@@ -74,7 +75,7 @@ class MuscleModel:
         f_conc = (1.0 - conc) / (1.0 + conc / HILL_K)
         f_ecc = 1.0 + ECCENTRIC_BOOST * np.tanh(3.0 * np.maximum(-v, 0.0))
         f_vel = np.where(v >= 0, f_conc, f_ecc)
-        return self.peak * f_len * f_vel * diesel_factor(self.diesel, self.t), conc
+        return self.peak * f_len * f_vel * diesel_factor(self.diesel, self.tachiai, self.t), conc
 
     def capacity(self, q, qd):
         fresh, conc = self.fresh_capacity(q, qd)

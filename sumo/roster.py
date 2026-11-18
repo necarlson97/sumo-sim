@@ -1,7 +1,9 @@
 """The league's data: tags, stables and wrestlers, each one JSON file under data/.
 
-  data/tags/<id>.json       a trait: kind (height / weight / special), effect,
-                            current bonus, and its balance record
+  data/tags/<id>.json       a trait: kind (height / weight / special / handedness), its
+                            independent effect (what it means, set by hand), its dependent
+                            effect (value and range, tuned by the Tag Tinkerer,
+                            sumo/tinkerer.py) and its balance record
   data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members,
                             hue (0..1), master (the stablemaster's english name, + _kanji),
                             arena (its hall, + _kanji; the hosts rotate, banzuke_data.gd host)
@@ -13,9 +15,11 @@
                             rank (the banzuke lives only here; "kadoban": true while one),
                             history and joint injuries (injuries.py)
 
-Wrestlers refer to tags by id, so when the balancer changes a tag's bonus every
-wrestler carrying it changes too. `athlete()` turns a wrestler into the
-`Athlete` the simulation uses.
+Wrestlers refer to tags by id, so when the Tinkerer changes a tag's dependent
+value every wrestler carrying it changes too. `athlete()` turns a wrestler into
+the `Athlete` the simulation uses. Handedness works like a tag every handed
+wrestler carries (data/tags/handedness.json: a stronger dominant arm, and an off
+arm the Tinkerer tunes).
 """
 from __future__ import annotations
 
@@ -125,20 +129,51 @@ def special_tags(tags: dict) -> list[str]:
     return [t["id"] for t in tags.values() if t["kind"] == "special"]
 
 
-def modifiers(tag_ids: list[str], tags: dict) -> Modifiers:
+HANDEDNESS_TAG = "handedness"
+
+
+def hand_value(h) -> float:
+    """A wrestler file's "handedness" ("right" / "left", or a number) as Athlete.handedness."""
+    if isinstance(h, str):
+        return {"right": 1.0, "left": -1.0}.get(h, 0.0)
+    return float(h or 0.0)
+
+
+def tag_effects(t: dict) -> list[tuple[str, float]]:
+    """A tag's (effect, value) pairs: its independent effect (none for the size
+    tags, whose size is the trait) and its dependent one."""
+    out = []
+    for part in ("independent", "dependent"):
+        e = t.get(part)
+        if e and e.get("effect"):
+            out.append((e["effect"], float(e["value"])))
+    return out
+
+
+def apply_tag(mods: Modifiers, t: dict, scale: float = 1.0) -> Modifiers:
+    for effect, value in tag_effects(t):
+        mods = apply_effect(mods, effect, scale * value)
+    return mods
+
+
+def modifiers(tag_ids: list[str], tags: dict, handedness: float = 0.0, scale: float = 1.0) -> Modifiers:
+    """The Modifiers of a wrestler with these tags (and this handedness), every
+    effect scaled by `scale` (body randomization's difficulty)."""
     mods = Modifiers()
     for tid in tag_ids:
-        t = tags[tid]
-        mods = apply_effect(mods, t["effect"], t["bonus"])
+        mods = apply_tag(mods, tags[tid], scale)
+    if handedness != 0 and HANDEDNESS_TAG in tags:
+        mods = apply_tag(mods, tags[HANDEDNESS_TAG], scale)
     return mods
 
 
 def make_athlete(name: str, height_cm: float, weight_kg: float, tag_ids: list[str], tags: dict,
-                 skin=None, belt=None, face=None, handedness: float = 0.0) -> Athlete:
+                 skin=None, belt=None, face=None, handedness=0.0) -> Athlete:
+    h = hand_value(handedness)
     return Athlete(name=name, body=body_for(height_cm / 100.0, weight_kg),
-                   mods=modifiers(tag_ids, tags),
+                   mods=modifiers(tag_ids, tags, h),
                    skin=tuple(skin) if skin else None, belt=tuple(belt) if belt else None,
-                   face=tuple(face) if face else None, handedness=float(handedness))
+                   face=tuple(face) if face else None, handedness=h)
 
 
 def median_athlete() -> Athlete:
@@ -173,28 +208,35 @@ def random_size_z(rng, difficulty: float) -> tuple[float, float]:
     return difficulty * hz, difficulty * wz
 
 
-def scaled_modifiers(tag_ids: list[str], tags: dict, difficulty: float) -> Modifiers:
-    mods = Modifiers()
-    for tid in tag_ids:
-        t = tags[tid]
-        mods = apply_effect(mods, t["effect"], difficulty * t["bonus"])
-    return mods
+def scaled_modifiers(tag_ids: list[str], tags: dict, difficulty: float, handedness: float = 0.0) -> Modifiers:
+    return modifiers(tag_ids, tags, handedness, difficulty)
 
 
-def size_athlete(hz: float, wz: float, mods: Modifiers | None = None, name: str = "random") -> Athlete:
+def size_athlete(hz: float, wz: float, mods: Modifiers | None = None, name: str = "random",
+                 handedness: float = 0.0) -> Athlete:
     return Athlete(name=name, body=body_for(z_to_value(hz, POP.height_cm) / 100.0, z_to_value(wz, POP.weight_kg)),
-                   mods=mods or Modifiers())
+                   mods=mods or Modifiers(), handedness=handedness)
+
+
+# Body randomization's handedness draw: lefties as often as righties (the mirror
+# loss makes them each other's mirror image anyway), and some with no dominant
+# side, the Tinkerer's baseline for handedness.
+HANDED_SHARES = {-1.0: 0.4, 0.0: 0.2, 1.0: 0.4}
+
+
+def random_handedness(rng) -> float:
+    return float(rng.choice(list(HANDED_SHARES), p=list(HANDED_SHARES.values())))
 
 
 def random_mods(rng, difficulty: float, tags: dict, hz: float, wz: float,
-                nuisance: bool = True) -> tuple[Modifiers, Modifiers]:
+                nuisance: bool = True, handedness: float = 0.0) -> tuple[Modifiers, Modifiers]:
     """Modifiers for a made-up wrestler of size (hz, wz): their size tags and two
-    random special tags, bonuses scaled by `difficulty`. Returns (real, shown): the
-    real ones carry the hidden nuisance errors as well."""
+    random special tags (and handedness), effects scaled by `difficulty`. Returns
+    (real, shown): the real ones carry the hidden nuisance errors as well."""
     specials = special_tags(tags)
     picks = list(rng.choice(specials, 2, replace=False)) if len(specials) >= 2 else specials
     ids = [scalar_tag(tags, "height", hz), scalar_tag(tags, "weight", wz), *picks]
-    shown = scaled_modifiers(ids, tags, difficulty)
+    shown = scaled_modifiers(ids, tags, difficulty, handedness)
     real = shown
     if nuisance:
         real = replace(shown, **{f: getattr(shown, f) * float(np.exp(rng.uniform(-s, s)))
@@ -206,8 +248,9 @@ def random_athlete(rng, difficulty: float, tags: dict, nuisance: bool = True) ->
     """A made-up wrestler for body randomization at `difficulty`: (the athlete the
     physics uses, the modifiers the policy is shown)."""
     hz, wz = random_size_z(rng, difficulty)
-    real, shown = random_mods(rng, difficulty, tags, hz, wz, nuisance)
-    return size_athlete(hz, wz, real), shown
+    hand = random_handedness(rng)
+    real, shown = random_mods(rng, difficulty, tags, hz, wz, nuisance, hand)
+    return size_athlete(hz, wz, real, handedness=hand), shown
 
 
 def eval_bodies(difficulty: float) -> list[tuple[str, float, float]]:

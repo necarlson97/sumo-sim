@@ -3,23 +3,28 @@
   "name": "Explosive",
   "kind": "special",
   "description": "Muscles contract faster (higher max shortening speed).",
-  "effect": "muscle_speed",
-  "bonus": 0.12,
-  "bonus_range": [
-    -0.5,
-    1.0
-  ],
+  "independent": {
+    "effect": "muscle_speed",
+    "value": 0.12
+  },
+  "dependent": {
+    "effect": "stamina_capacity",
+    "value": 0.0,
+    "range": [
+      -0.4,
+      0.4
+    ]
+  },
+  "dependent_note": "burns hot",
   "epithets": [
     "Sudden",
     "Bursting",
     "Lightning"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

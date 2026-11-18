@@ -2,24 +2,29 @@
   "id": "diesel",
   "name": "Diesel",
   "kind": "special",
-  "description": "Slow to warm up: weaker at the tachiai, strength builds over the first four seconds to above normal.",
-  "effect": "diesel",
-  "bonus": 0.1,
-  "bonus_range": [
-    -0.3,
-    0.5
-  ],
+  "description": "Slow to warm up: strength builds over the first four seconds to above normal.",
+  "independent": {
+    "effect": "diesel",
+    "value": 0.1
+  },
+  "dependent": {
+    "effect": "tachiai_strength",
+    "value": -0.1332,
+    "range": [
+      -0.4,
+      0.2
+    ]
+  },
+  "dependent_note": "slow to warm up",
   "epithets": [
     "Grinding",
     "Smouldering",
     "Relentless"
   ],
   "balance": {
-    "settled": false,
-    "wins": 0,
-    "losses": 0,
-    "draws": 0,
-    "recent": "",
+    "estimate": null,
+    "se": null,
+    "walled": 0,
     "history": []
   }
 }

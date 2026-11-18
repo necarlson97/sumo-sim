@@ -117,6 +117,9 @@ const GATE_TERMS := {
 	"height_hold": ["holds height", "height_hold: how closely the hips stay at the commanded height\n" +
 		"(1 = exactly, falling off within about 6 cm)."],
 	"goal_dist": ["reaches goal", "goal_dist: distance left to the goal at the end of the episode, in metres."],
+	"held": ["holds the spot", "held: once its deadline has passed (1.5 s + start distance / 0.5 m/s), the share\n" +
+		"of the episode the wrestler stays on the spot (within 0.3 m, chest within 25° of the asked\n" +
+		"facing). Success also needs it settled there by the deadline."],
 }
 
 const ACTION_GROUPS := [
