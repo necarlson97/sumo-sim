@@ -33,6 +33,11 @@ extends Node3D
 ## spot they chose until the new one is GOAL_SLACK away round the circle (or
 ## the chosen one gets too close to a wrestler), so small drifts of the
 ## wrestlers don't set them shuffling.
+## When getting round seems unlikely (a wrestler's hips within RETREAT of
+## them, or within DANGER for CHASED on end, or both ways round blocked) they step back out past the bales, to a
+## circle WIDE_OUT outside them, and go on from there by the same rules; once
+## the inner circle has been DANGER clear of both for WIDE_HOLD they step back
+## in. Wrestlers driven out over the bales can still run them down.
 ##
 ## Poses (local frame: +X the gyoji's left, +Y up, +Z forward):
 ##   start         low stance, hands on hips, leaning forward; gunbai tip up
@@ -120,6 +125,10 @@ const ORBIT_IN := 0.3                  # m inside the bales' inner edge
 const ORBIT_SPEED := 1.6               # m/s along the circle at most
 const ORBIT_ACCEL := 5.0               # m/s^2
 const DANGER := 1.5                    # m from a wrestler's hips: a spot this close is too close
+const RETREAT := 1.0                   # m from a wrestler's hips (or no way round): step out past the bales ...
+const CHASED := 1.2                    # ... as after this long (s) with one closer than DANGER
+const WIDE_OUT := 0.35                 # m outside the bales' outer edge, the wide circle
+const WIDE_HOLD := 1.5                 # s the inner circle must stay clear before stepping back in
 const SWAP_MARGIN := 0.2               # m: the other spot must be at least this much clearer
 const PATH_CLEAR := 0.95               # m: a way round passing closer than this is avoided ...
 const PATH_BLOCKED := 0.7              # ... and with both ways closer than this, the gyoji holds still
@@ -241,7 +250,12 @@ var _frames: Array = []
 var _dt := 0.02
 var _ring := 2.275
 var _flat := false           # flat-floor stage: no mound, no bales
-var _orbit_r := 1.975
+var _orbit_r := 1.975                  # the circle walked now: _orbit_in, or out past the bales
+var _orbit_in := 1.975
+var _wide := false                     # stepping out to / walking the wide circle
+var _chased := 0.0                     # s a wrestler's hips have been within DANGER, on the inner circle
+var _wide_clear := 0.0                 # s the inner circle has been clear while wide
+var _orbit_rv := 0.0                   # m/s in / out
 var _result_t := INF
 var _winner := ""
 var _winner_tint := GUNBAI_TINT
@@ -432,7 +446,12 @@ func _setup(data: Dictionary) -> void:
 	_frames = data["frames"]
 	_dt = float(data["dt"])
 	_ring = float(data.get("ring_radius", DohyoShape.value("ring_radius")))
-	_orbit_r = _ring - ORBIT_IN
+	_orbit_in = _ring - ORBIT_IN
+	_orbit_r = _orbit_in
+	_wide = false
+	_chased = 0.0
+	_wide_clear = 0.0
+	_orbit_rv = 0.0
 	_flat = not DohyoShape.in_replay(data)
 	var names: Array = data["bodies"]
 	var index := {}
@@ -1114,6 +1133,32 @@ func _orbit_goal(hips: Array) -> float:
 	return atan2(goal.z, goal.x)
 
 
+## Out to the wide circle past the bales when getting round seems unlikely,
+## back in once the inner one has stayed clear (header); then in / out toward it.
+func _widen(hips: Array, route: Vector2) -> void:
+	if _flat:
+		return
+	var stuck := route.y == 0.0 and absf(wrapf(_goal_a - _orbit_a, -PI, PI)) * _orbit_r > 0.03
+	var c := _clearance(_orbit_pos(_orbit_a), hips)
+	_chased = _chased + H if c < DANGER else 0.0
+	if not _wide and (stuck or c < RETREAT or _chased >= CHASED):
+		_wide = true
+		_wide_clear = 0.0
+	elif _wide:
+		var inner := _orbit_u(_orbit_a) * _orbit_in
+		_wide_clear = _wide_clear + H if _clearance(inner, hips) > DANGER and not stuck else 0.0
+		if _wide_clear >= WIDE_HOLD:
+			_wide = false
+	var goal_r := _ring + 2.0 * BALE + WIDE_OUT if _wide else _orbit_in
+	var dr := goal_r - _orbit_r
+	var want := signf(dr) * minf(RADIAL_SPEED, sqrt(2.0 * ORBIT_ACCEL * absf(dr)))
+	_orbit_rv = move_toward(_orbit_rv, want, ORBIT_ACCEL * H)
+	_orbit_r += _orbit_rv * H
+	if (goal_r - _orbit_r) * dr <= 0.0:
+		_orbit_r = goal_r
+		_orbit_rv = 0.0
+
+
 ## The way round (+1 / -1) to an angle, and how far that way: the short way,
 ## unless it passes too close to a wrestler and the long way is clearer; no
 ## distance at all if both ways are blocked.
@@ -1169,6 +1214,7 @@ func _step() -> void:
 			_orbit_v = move_toward(_orbit_v, want, ORBIT_ACCEL / _orbit_r * H)
 			_dir = int(signf(_orbit_v)) if absf(_orbit_v) > 0.02 else 0
 			_orbit_a += _orbit_v * H
+			_widen(hips, route)
 			_root_p = _orbit_pos(_orbit_a)
 			face = _face_dir(_root_p, fr)
 		_facing = _facing.slerp(face, minf(1.0, TURN_RATE * H)).normalized()

@@ -14,15 +14,21 @@ extends Node3D
 ## Wounds: `-- --wounds=/abs/in.json` starts from saved bruises and blood (an
 ## after-bout look: no scripted blows); `-- --save-wounds=/abs/out.json` saves
 ## them when a still is taken, or on S. `--bruise-tone=K` draws bruises K of
-## the way from the skin to their colour (default 1), for trying shades.
+## the way from the skin to their colour (default 1), for trying shades;
+## `--bruise-tint=HEX[,K]` mixes a colour in, `--bruise-shift=DE[,DARK,GREY,HUE]` sets
+## an equal-contrast OKLab bruise (bruises.gd tone_ok), `--bruise-blur=M` softens the
+## edge, `--bruise-wobble=AMP[,FREQ]` moves it with low-detail noise.
 ##
 ## Skin (skin.gd): every blow dents the skin and sends a ring across it; TAPS
 ## are blows too light to bruise (fast slaps vs slow shoves), GRABS hands that
 ## pull the skin and let go, JOLTS lunge the wrestler and stop dead for the
 ## jiggle. `--slow=K` runs the clock at K (also [ ]), `--skin=K` scales it all
-## (0 off). `--grab-break=M` is the pull (m) at which a hold tears away (the
-## last GRABS row pulls until it does; the mouse too), `--grip-max=M` the most a
-## grip pulls the skin (skin.gd grip_max).
+## (0 off). Holds act as the physics' (sumo/wrestler.py update_grips, at full
+## strength): past its reach (GripConfig.reach_flesh / reach_mawashi) a hold
+## slides along the skin toward the hand, and one pulled straight out tears once
+## the hand is its reach + OFF_MARGIN off the skin (the last GRABS row pulls until
+## it does). `--reach=FLESH[,MAWASHI]` (m) tries other reaches, `--grip-max=M` the
+## most a grip pulls the skin (skin.gd grip_max).
 ##
 ## Profiling: `--profile` runs the whole script once with vsync off, one DT
 ## step per frame, and prints per-frame costs (skin update / record, all of
@@ -31,7 +37,7 @@ extends Node3D
 ## blows first (a long bout's worth) for the per-hit cost.
 ##
 ## Controls: click the body to hit it there (shift: hard) | G + drag on the
-## body to grab and pull (let go, or pull past grab_break) | J jolt |
+## body to grab and pull (let go, slide past the reach, or tear) | J jolt |
 ## right-drag orbit | wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level |
 ## R restart | space pause | [ ] slower / faster | 1 2 3 4 camera | P portrait |
 ## S save wounds
@@ -78,7 +84,7 @@ const TAPS := [
 ]
 ## Hands pulling the skin: [t grab, t let go, geom kind, angle°, height, upward
 ## tilt of the pull, pull (m) reached at let go]; a hold tears away early once
-## its pull passes grab_break.
+## its pull passes the reach + OFF_MARGIN.
 const GRABS := [
 	[8.2, 9.2, "abdomen", -30.0, 0.25, 0.4, 0.016],
 	[8.5, 9.6, "upper_arm_r", -80.0, -0.1, 0.0, 0.012],
@@ -130,7 +136,9 @@ const PROFILE_WARM := 30      # frames left out at the start (shader compiles)
 var _prof := {"frame": [], "redraw": [], "gpu": [], "cpu": [], "prims": []}
 var _prof_frames := 0
 var _prof0 := {}
-var grab_break := 0.06        # m of pull at which a hold tears away (--grab-break; GripConfig.reach_flesh)
+var reach_flesh := 0.06       # m: GripConfig.reach_flesh (--reach)
+var reach_mawashi := 0.085    # m: GripConfig.reach_mawashi
+const OFF_MARGIN := 0.01      # m: GripConfig.off_margin
 var _grab_tracks: Array = []  # skin grip track per GRABS row, then one for the mouse
 var _hands: Array = []        # a drawn hand per track
 var _drag := {}               # the mouse's hold: part, local anchor, hand (world)
@@ -161,6 +169,22 @@ func _ready() -> void:
 			save_path = arg.substr(14)
 		elif arg.begins_with("--bruise-tone="):
 			Bruises.strength = float(arg.substr(14))
+		elif arg.begins_with("--bruise-blur="):    # m, the soft edge's half-width
+			Bruises.blur = float(arg.substr(14))
+		elif arg.begins_with("--bruise-tint="):    # HEX[,K]: a colour mixed K of the way into bruises
+			var bt := arg.substr(14).split(",")
+			Bruises.tint = Color(bt[0])
+			Bruises.tint_mix = float(bt[1]) if bt.size() > 1 else 0.2
+		elif arg.begins_with("--bruise-shift="):   # CONTRAST[,DARK,GREY,HUE]: equal-contrast OKLab bruises (bruises.gd tone_ok)
+			var bs := arg.substr(15).split(",")
+			Bruises.contrast = float(bs[0])
+			if bs.size() > 3:
+				Bruises.mix = Vector3(float(bs[1]), float(bs[2]), float(bs[3]))
+		elif arg.begins_with("--bruise-wobble="):  # AMP[,FREQ]: m the edge moves, 1/m the noise's scale
+			var w := arg.substr(16).split(",")
+			Bruises.wobble = float(w[0])
+			if w.size() > 1:
+				Bruises.wobble_freq = float(w[1])
 		elif arg.begins_with("--blood="):          # FRESH,DRY hex: the nosebleed's wet and dried colours
 			var c := arg.substr(8).split(",")
 			Nosebleed.fresh_color = Color(c[0])
@@ -170,8 +194,11 @@ func _ready() -> void:
 			time_scale = float(arg.substr(7))
 		elif arg.begins_with("--skin="):
 			SkinFx.strength = float(arg.substr(7))
-		elif arg.begins_with("--grab-break="):
-			grab_break = float(arg.substr(13))
+		elif arg.begins_with("--reach="):
+			var r := arg.substr(8).split(",")
+			reach_flesh = float(r[0])
+			if r.size() > 1:
+				reach_mawashi = float(r[1])
 		elif arg.begins_with("--grip-max="):
 			SkinFx.grip_max = float(arg.substr(11))
 		elif arg == "--profile":
@@ -314,7 +341,7 @@ func _grab_step() -> void:
 		var k: int = _grab_tracks[i]
 		var k_in: float = (fx.t - float(gr[0])) / (float(gr[1]) - float(gr[0]))
 		var on: bool = fx.t >= float(gr[0]) - 1e-6 and fx.t < float(gr[1]) - 1e-6 and wounds_path == "" \
-			and float(gr[6]) * k_in <= grab_break
+			and float(gr[6]) * k_in <= _reach(str(gr[2])) + OFF_MARGIN
 		var hand_mi: MeshInstance3D = _hands[i]
 		if not on:
 			fx.skin.push_grip(k, "")
@@ -338,15 +365,27 @@ func _grab_step() -> void:
 	var part: String = _drag["part"]
 	var anchor_w: Vector3 = (w.parts[part] as Node3D).global_transform * (_drag["local"] as Vector3)
 	var hand_w: Vector3 = _drag["hand"]
-	if anchor_w.distance_to(hand_w) > grab_break:
+	var reach := _reach(_drag["kind"])
+	var at_hand: Array = fx.skin._surface(part, hand_w)
+	if (hand_w - (at_hand[0] as Vector3)).dot(at_hand[1]) > reach + OFF_MARGIN:
 		_drag = {}                # torn away: it snaps back
 		fx.skin.push_grip(km, "")
 		mouse_hand.visible = false
 		return
+	if anchor_w.distance_to(hand_w) > reach:
+		# slipping: the anchor slides along the skin until it is the reach from the hand
+		var slid: Vector3 = hand_w + (anchor_w - hand_w).normalized() * reach
+		anchor_w = fx.skin._surface(part, slid)[0]
+		_drag["local"] = (w.parts[part] as Node3D).global_transform.affine_inverse() * anchor_w
 	fx.skin.push_grip(km, part, anchor_w, hand_w)
 	mouse_hand.visible = true
 	var off := hand_w - anchor_w
 	mouse_hand.global_position = hand_w + (off.normalized() * HAND_R if off.length() > 1e-4 else Vector3.ZERO)
+
+
+## The pull at which a hold on geom `kind` starts to slip.
+func _reach(kind: String) -> float:
+	return reach_mawashi if kind == "mawashi" else reach_flesh
 
 
 ## A blow straight at the face, landing `side` / `up` head radii off its middle.
@@ -582,7 +621,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var at := _pick(cam.project_ray_origin(event.position), d)
 		if not at.is_empty() and Input.is_key_pressed(KEY_G):
 			var part := Wounds.part_of(str(at[0]))
-			_drag = {"part": part, "local": (w.parts[part] as Node3D).global_transform.affine_inverse() * (at[1] as Vector3),
+			_drag = {"part": part, "kind": str(at[0]), "local": (w.parts[part] as Node3D).global_transform.affine_inverse() * (at[1] as Vector3),
 				"hand": at[1]}
 			_drag_plane_d = (at[1] as Vector3).dot(-cam.global_basis.z)
 		elif not at.is_empty():

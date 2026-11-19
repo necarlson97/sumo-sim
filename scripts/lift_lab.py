@@ -1,0 +1,331 @@
+"""Lift lab: the best scripted belt lift (tsuri) for each pair of bodies, found by
+CMA-ES, recorded as replays for the viewer (`res://lift_lab.tscn`).
+
+A scripted lifter (A) starts chest to chest with the drill dummy (B: the
+stand_perturbed policy, as in the `drills_advanced` rung) and runs a fixed plan shaped by
+the knobs below: reach for the belt at (grip_y, grip_wrap, grip_z), sink by `sink`
+while taking it, then over `lift_time` raise the hands by `rise` and pull them in
+by `pull`, drive the hips to `height_end`, tilt the pelvis by `pitch` and lean the
+head back by `lean_back` (the belly under them, the spine taking the load).
+
+Score: how much of B's weight A carries (`strategies.SlotTracker` `carried`:
+Newton on B's whole body, so B's own fall reads 0), the mean over the best 1 s,
+plus the time B spends off the clay held up (capped at 1 s), less 0.3 if A falls.
+
+    .venv\\Scripts\\python.exe scripts\\lift_lab.py --search [--set core] [--pairs core|diag|all|A:B,..] [--gens 20] [--procs 6]
+    .venv\\Scripts\\python.exe scripts\\lift_lab.py --record          # replays of the best found
+    .venv\\Scripts\\python.exe scripts\\lift_lab.py --show A:B        # print one pair's run, step by step
+
+Bodies: the eval bodies by name (median, giant, tiny, tall_light, short_heavy), or
+`pNN`: height and weight both at the league's NNth percentile (p0 is tiny, p100 giant,
+p50 median). Pair lists: `core` (the default) lifts with p10 and p90 against p0 and
+p75, lifts that should work for most wrestlers without chasing the 3-sigma extremes;
+`diag` / `all` use the eval bodies.
+
+Each `--set NAME` (default core) is its own folder, runs/lift_lab/<NAME>/ (the eval-body
+search is the `extremes` set). Writes `runs/lift_lab/<set>/best.json` (per pair: knobs, score, carried peak and air
+time; merged, so searches of different pairs add up) and, with --record,
+`<lifter>__<lifted>.json` replays (meta "lift_lab": the knobs and
+the per-frame carried share) plus `index.json` there, for the viewer.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+OUT = os.path.join(ROOT, "runs", "lift_lab", "core")
+BEST = os.path.join(OUT, "best.json")
+
+
+def use_set(name: str):
+    global OUT, BEST
+    OUT = os.path.join(ROOT, "runs", "lift_lab", name)
+    BEST = os.path.join(OUT, "best.json")
+SECONDS = 4.0
+
+# name: (lo, hi, start)
+KNOBS = {
+    "gap": (0.0, 0.2, 0.08),        # m between bellies at the start (pelvis gap past both belts' radii)
+    "grip_y": (0.0, 1.0, 0.8),      # along the belt's front, centre (0) to the side (1)
+    "grip_wrap": (0.0, 2.2, 0.6),   # rad round the belt's side toward its back
+    "grip_z": (-0.08, 0.08, 0.0),   # m up the belt
+    "sink": (-1.0, 0.3, -0.5),      # hip height action while taking the belt
+    "t_gather": (0.4, 1.5, 0.9),    # s before the lift starts
+    "rise": (0.0, 0.6, 0.35),       # m the hands rise over the lift
+    "pull": (-0.1, 0.35, 0.1),      # m the hands come in toward my chest
+    "lift_time": (0.3, 2.0, 1.0),   # s the lift takes
+    "pitch": (-1.0, 1.0, -0.6),     # pelvis pitch action at the top (< 0 tilts back)
+    "height_end": (-0.5, 1.0, 0.8), # hip height action at the top
+    "lean_back": (0.0, 0.4, 0.15),  # m the head target goes back at the top
+}
+NAMES = list(KNOBS)
+LO = np.array([KNOBS[k][0] for k in NAMES])
+HI = np.array([KNOBS[k][1] for k in NAMES])
+START = np.array([KNOBS[k][2] for k in NAMES])
+
+
+def to_knobs(u) -> dict:
+    """CMA's unit cube (0..1 per knob) -> knob values."""
+    return {k: float(v) for k, v in zip(NAMES, LO + np.clip(u, 0.0, 1.0) * (HI - LO))}
+
+
+def to_unit(knobs: dict) -> np.ndarray:
+    return (np.array([knobs[k] for k in NAMES]) - LO) / (HI - LO)
+
+
+def bodies() -> dict:
+    from sumo import roster as R
+    return {n: R.size_athlete(hz, wz, name=n) for n, hz, wz in R.eval_bodies(1.0)}
+
+
+def body(name: str):
+    """An eval body by name, or `pNN`: both height and weight at the NNth percentile."""
+    from statistics import NormalDist
+    from sumo import roster as R
+    if name in bodies():
+        return bodies()[name]
+    if not (name.startswith("p") and name[1:].isdigit()):
+        raise SystemExit(f"unknown body {name!r}: an eval body or pNN")
+    p, zm = int(name[1:]) / 100.0, R.POP.z_max
+    z = -zm if p <= 0 else zm if p >= 1 else max(-zm, min(zm, NormalDist().inv_cdf(p)))
+    return R.size_athlete(z, z, name=name)
+
+
+def pairs_for(spec: str) -> list[tuple[str, str]]:
+    names = [n for n in bodies()]
+    if spec == "core":
+        return [(a, b) for a in ("p10", "p90") for b in ("p0", "p75")]
+    if spec == "all":
+        return [(a, b) for a in names for b in names]
+    if spec == "diag":
+        return ([(n, n) for n in names] + [("tiny", "median"), ("median", "giant"), ("tiny", "giant"),
+                                           ("median", "tiny"), ("giant", "median")])
+    return [tuple(p.split(":")) for p in spec.split(",")]
+
+
+class Lift:
+    """One pair in one env: run a plan, score it, optionally record it."""
+
+    def __init__(self, lifter: str, lifted: str, record: bool = False):
+        from sumo.env import SumoEnv
+        from sumo.stages import Drills
+        self.names = (lifter, lifted)
+        self.env = SumoEnv("drills_advanced", athletes=[body(lifter), body(lifted)], record=record)
+        lab = self
+
+        class LiftStage(Drills):
+            name = "lift_lab"
+            slots = ("tsuri",)
+            own_share = 0.0
+            shikiri_share = advance_share = hand_hold = 0.0
+            strength = 1.0
+
+            def draw_type(self, rng):
+                return "tsuri"
+
+            def reset(self, env, rng):
+                super().reset(env, rng)
+                lab._place(env)
+
+        st = LiftStage()
+        self.env.stages, self.env.stage = [st], st
+        self.knobs = dict(zip(NAMES, START))
+
+    def _place(self, env):
+        A, B, d, m = env.me, env.opp, env.data, env.model
+        ra = float(m.geom_size[m.geom(A.p + "mawashi").id][0])
+        rb = float(m.geom_size[m.geom(B.p + "mawashi").id][0])
+        sep = ra + rb + self.knobs["gap"]
+        A.set_pose(d, xy=(-0.5 * sep, 0.0), yaw=0.0)
+        B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi)
+
+    def action(self, t: float) -> np.ndarray:
+        from sumo.wrestler import A_EFFORT, A_GRIP, A_HEIGHT, A_PELVIS
+        k, env = self.knobs, self.env
+        d, A, B, m = env.data, env.me, env.opp, env.model
+        o, Rh, _ = A.heading(d)
+        gid = m.geom(B.p + "mawashi").id
+        rad, half = float(m.geom_size[gid][0]), float(m.geom_size[gid][1])
+        Rb = d.xmat[B.b["pelvis"]].reshape(3, 3)
+        pb = d.xpos[B.b["pelvis"]]
+        lift = float(np.clip((t - k["t_gather"]) / k["lift_time"], 0.0, 1.0))
+        toward = o - pb
+        toward[2] = 0.0
+        toward /= max(np.linalg.norm(toward), 1e-6)
+        tg = A.targets_local.copy()
+        w = k["grip_wrap"]
+        for h, s in ((0, 1.0), (1, -1.0)):      # my left hand to their right side (they face me)
+            if self.latched is not None:
+                p = self.latched[h]
+            else:
+                local = np.array([0.85 * rad * np.cos(w), -s * (k["grip_y"] * half + 0.85 * rad * np.sin(w)),
+                                  -0.02 + k["grip_z"]])
+                p = pb + Rb @ local
+            p = p + lift * (np.array([0.0, 0.0, k["rise"]]) + k["pull"] * toward)
+            tg[h] = (p - o) @ Rh
+        if self.head0 is None:
+            self.head0 = A.targets_local[4].copy()
+        tg[4] = self.head0 + lift * np.array([-k["lean_back"], 0.0, 0.0])
+        saved = A.targets_local
+        A.targets_local = tg
+        a = A.hold_action()
+        A.targets_local = saved
+        a[A_EFFORT] = 1.0
+        a[A_GRIP] = 1.0 if t > 0.2 else -1.0
+        a[A_HEIGHT] = k["sink"] + lift * (k["height_end"] - k["sink"])
+        a[A_PELVIS] = k["pitch"] * lift
+        return a
+
+    def run(self, knobs: dict, seconds: float = SECONDS, verbose: bool = False) -> dict:
+        self.knobs = dict(knobs)
+        env = self.env
+        env.reset(seed=0)
+        self.latched, self.head0 = None, None
+        A, tr = env.me, env.stage.tracker
+        carried, air, a_fell, b_fell, kim = [], [], False, False, None
+        for _ in range(int(seconds / env.dt)):
+            if self.latched is None and all(g.active for g in A.grips):
+                self.latched = np.array([env.data.site_xpos[A.site[s]].copy() for s in ("hand_l", "hand_r")])
+            t_air = tr.t_air
+            _, _, term, trunc, info = env.step(self.action(env.t))
+            carried.append(tr.carried)
+            air.append(tr.t_air > t_air)
+            if verbose and len(carried) % 10 == 0:
+                print(f"  t={env.t:4.2f} carried={tr.carried:5.2f} grips={sum(g.active for g in A.grips)} "
+                      f"air={tr.t_air:.2f}")
+            if term or trunc:
+                a_fell, b_fell = bool(info.get("loss")), info.get("win") is not None and not info.get("loss")
+                kim = info.get("kimarite")
+                break
+        c = np.array(carried)
+        n1 = int(round(1.0 / env.dt))
+        best1 = float(np.convolve(c, np.ones(n1) / n1, "valid").max()) if len(c) >= n1 else float(c.mean())
+        air_s = float(tr.t_air)
+        score = best1 + min(air_s, 1.0) - (0.3 if a_fell else 0.0)
+        return {"score": round(score, 4), "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
+                "air_s": round(air_s, 3), "a_fell": a_fell, "b_fell": b_fell, "kimarite": kim,
+                "carried": [round(float(x), 3) for x in c], "air": air, "t_end": round(env.t, 3)}
+
+
+# ---------------------------------------------------------------------- search
+def _search_pair(args):
+    lifter, lifted, gens, pop, seed, x0 = args
+    import cma
+    lab = Lift(lifter, lifted)
+    best = {"score": -9.0}
+    t0 = time.time()
+    es = cma.CMAEvolutionStrategy(np.clip(x0, 0.02, 0.98), 0.25,
+                                  {"bounds": [0.0, 1.0], "popsize": pop, "seed": seed, "verbose": -9})
+    for g in range(gens):
+        xs = es.ask()
+        fs = []
+        for x in xs:
+            k = to_knobs(x)
+            r = lab.run(k)
+            fs.append(-r["score"])
+            if r["score"] > best["score"]:
+                best = {**{kk: v for kk, v in r.items() if kk not in ("carried", "air")}, "knobs": k}
+        es.tell(xs, fs)
+        if es.stop():
+            break
+    best["evals"] = es.countevals
+    best["minutes"] = round((time.time() - t0) / 60, 1)
+    return lifter, lifted, best
+
+
+def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None):
+    """`warm`: another set whose best plan (top score) starts every pair's search,
+    else the hand-written START."""
+    from multiprocessing import Pool
+    os.makedirs(OUT, exist_ok=True)
+    table = json.load(open(BEST)) if os.path.exists(BEST) else {}
+    x0 = to_unit(dict(zip(NAMES, START)))
+    if warm:
+        other = json.load(open(os.path.join(ROOT, "runs", "lift_lab", warm, "best.json")))
+        key = max(other, key=lambda k: other[k]["score"])
+        x0 = to_unit(other[key]["knobs"])
+        print(f"warm start: {warm} {key} (score {other[key]['score']:.2f})", flush=True)
+    jobs = [(a, b, gens, pop, 1 + i, x0) for i, (a, b) in enumerate(pairs)]
+    print(f"searching {len(jobs)} pairs, {gens} generations x {pop}, {procs} processes", flush=True)
+    with Pool(procs) as pool:
+        for a, b, best in pool.imap_unordered(_search_pair, jobs):
+            key = f"{a}:{b}"
+            old = table.get(key)
+            if old is None or best["score"] >= old["score"]:
+                table[key] = best
+            print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  carried 1s {best['carried_1s']:4.2f}  "
+                  f"peak {best['carried_peak']:4.2f}  air {best['air_s']:4.2f}s  "
+                  f"{'A fell ' if best['a_fell'] else ''}{best['kimarite'] or ''}  ({best['minutes']} min)", flush=True)
+            with open(BEST + ".tmp", "w") as fh:
+                json.dump(table, fh, indent=1)
+            os.replace(BEST + ".tmp", BEST)
+
+
+# ---------------------------------------------------------------------- record
+def record(pairs=None):
+    from sumo.replay import export_replay
+    table = json.load(open(BEST))
+    keys = [f"{a}:{b}" for a, b in pairs] if pairs else list(table)
+    index = []
+    for key in keys:
+        if key not in table:
+            continue
+        a, b = key.split(":")
+        best = table[key]
+        lab = Lift(a, b, record=True)
+        r = lab.run(best["knobs"])
+        env = lab.env
+        # the replay's frames: one at reset, then one per step
+        carried = [0.0] + r["carried"]
+        air = [False] + r["air"]
+        name = f"{a}__{b}.json"
+        meta = {"stage": "lift lab", "lift_lab": {"lifter": a, "lifted": b, "knobs": best["knobs"],
+                                                   "score": r["score"], "carried": carried, "air": air,
+                                                   "carried_1s": r["carried_1s"], "air_s": r["air_s"],
+                                                   "masses": [env.me.body.mass, env.opp.body.mass]}}
+        export_replay(env, env.frames, os.path.join(OUT, name), meta=meta)
+        index.append({"file": name, "lifter": a, "lifted": b, "score": r["score"], "carried_1s": r["carried_1s"],
+                      "carried_peak": r["carried_peak"], "air_s": r["air_s"], "a_fell": r["a_fell"],
+                      "kimarite": r["kimarite"], "masses": [round(env.me.body.mass), round(env.opp.body.mass)]})
+        print(f"recorded {name}: score {r['score']:.2f} (search said {best['score']:.2f})", flush=True)
+    index.sort(key=lambda e: (e["lifter"], e["lifted"]))
+    with open(os.path.join(OUT, "index.json"), "w") as fh:
+        json.dump({"type": "lift_lab", "pairs": index}, fh, indent=1)
+    print("wrote", os.path.join(OUT, "index.json"))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--search", action="store_true")
+    ap.add_argument("--record", action="store_true")
+    ap.add_argument("--show", help="A:B: run the best (or starting) plan for one pair, step by step")
+    ap.add_argument("--set", default="core", help="results folder under runs/lift_lab (extremes: the eval bodies)")
+    ap.add_argument("--pairs", default=None, help="core, diag, all, or lifter:lifted,... (default: core)")
+    ap.add_argument("--warm", help="start from the best plan of this set (e.g. extremes)")
+    ap.add_argument("--gens", type=int, default=20)
+    ap.add_argument("--pop", type=int, default=12)
+    ap.add_argument("--procs", type=int, default=6)
+    a = ap.parse_args()
+    use_set(a.set)
+    if a.search:
+        search(pairs_for(a.pairs or "core"), a.gens, a.pop, a.procs, a.warm)
+    if a.record:
+        record(pairs_for(a.pairs) if a.pairs else None)
+    if a.show:
+        l, b = a.show.split(":")
+        table = json.load(open(BEST)) if os.path.exists(BEST) else {}
+        knobs = table.get(a.show, {}).get("knobs", dict(zip(NAMES, START)))
+        r = Lift(l, b).run(knobs, verbose=True)
+        print({k: v for k, v in r.items() if k not in ("carried", "air")})
+
+
+if __name__ == "__main__":
+    main()

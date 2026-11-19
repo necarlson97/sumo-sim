@@ -9,7 +9,12 @@ extends Node3D
 ## Expressions follow the replay clock, so pause / step / restart all work:
 ##   eyes   stamina < 5%  -> both closed
 ##          blinking      -> both closed (every 2-6 s, like a person)
-##          just hit      -> the eye on the hit side of the body closed (0.5 s)
+##          wincing       -> each eye on its own: shut while its side of the body is
+##                           pressed or struck hard (the replay's "winces", from
+##                           SumoEnv's WINCE_FORCE) and WINCE_HOLD s after, so force
+##                           on both sides shuts both. Replays recorded before
+##                           winces (and the hit lab) shut the hit side's eye 0.5 s
+##                           per hit instead.
 ##          otherwise     -> resting
 ##   mouth  just hit      -> gritted (0.5 s)   \ whichever happened last;
 ##          struck / grabbed the opponent -> o_shout (0.3 s) / a tie shows o_shout first
@@ -22,6 +27,7 @@ extends Node3D
 ## close overridden eyes.
 
 const HIT_TIME := 0.5
+const WINCE_HOLD := 0.25     # s an eye stays shut past the end of its wince span
 const STRIKE_TIME := 0.3
 const BLINK_TIME := 0.15
 const BLINK_GAP := Vector2(2.0, 6.0)     # s between blinks (~15 a minute)
@@ -48,6 +54,11 @@ var dt := 0.02
 var stamina := PackedFloat32Array()
 var hit_t := PackedFloat32Array()
 var hit_side: Array = []
+var has_winces := false                  # the replay has "winces": they shut the eyes, not hits
+var wince_l0 := PackedFloat32Array()     # left eye's wince spans: starts
+var wince_l1 := PackedFloat32Array()     # and ends
+var wince_r0 := PackedFloat32Array()     # right eye's
+var wince_r1 := PackedFloat32Array()
 var strike_t := PackedFloat32Array()
 var blink_t := PackedFloat32Array()
 var mouth_spans: Array = []
@@ -70,6 +81,14 @@ func setup(info: Dictionary, replay_dt: float, duration: float, center: Vector3,
 	for h in info.get("hits", []):
 		hit_t.append(h[0])
 		hit_side.append(h[1])
+	has_winces = info.has("winces")
+	for w in info.get("winces", []):     # in t0 order per side
+		if w[2] == "l":
+			wince_l0.append(w[0])
+			wince_l1.append(w[1])
+		else:
+			wince_r0.append(w[0])
+			wince_r1.append(w[1])
 	for s in info.get("strikes", []):
 		strike_t.append(s)
 	var rng := RandomNumberGenerator.new()
@@ -103,6 +122,11 @@ func update(t: float) -> void:
 	if st < CLOSED_BELOW or blinking:
 		eye_l = "closed"
 		eye_r = "closed"
+	elif has_winces:
+		if _wincing(wince_l0, wince_l1, t):
+			eye_l = "closed"
+		if _wincing(wince_r0, wince_r1, t):
+			eye_r = "closed"
 	elif hit_on:
 		if hit_side[hi] == "l":
 			eye_l = "closed"
@@ -125,6 +149,13 @@ func update(t: float) -> void:
 	_show(_eye_l, "eyes", eye_l)
 	_show(_eye_r, "eyes", eye_r)
 	_show(_mouth, "mouths", mouth)
+
+
+## Is an eye with wince spans t0..t1 shut at t? (One side's spans don't
+## overlap, so only the latest one started matters.)
+func _wincing(t0: PackedFloat32Array, t1: PackedFloat32Array, t: float) -> bool:
+	var i := _last(t0, t)
+	return i >= 0 and t <= t1[i] + WINCE_HOLD
 
 
 ## Index of the last time <= t in a sorted array, or -1.

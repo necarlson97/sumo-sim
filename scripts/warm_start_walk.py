@@ -84,7 +84,7 @@ def main():
     model = load_init(args.init, venv, dict(n_steps=64, batch_size=64, device="cpu", verbose=0))
     with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
         vn = pickle.load(f)
-    rms = widen_obs_rms(vn.obs_rms)
+    rms = widen_obs_rms(vn)
     flat = (rms.var < 1e-6) & (np.abs(rms.mean) < 1e-6)       # as train.py: never-varied inputs at raw size
     rms.mean[flat], rms.var[flat] = 0.0, 1.0
     venv.obs_rms, venv.ret_rms = rms, vn.ret_rms
@@ -196,6 +196,8 @@ def main():
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     model.save(args.out)
+    from sumo.env import OBS_LAYOUT
+    venv.obs_layout = OBS_LAYOUT
     venv.save(args.out[:-4] + "_vecnormalize.pkl")
     print(f"saved {args.out}")
 

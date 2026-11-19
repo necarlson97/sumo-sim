@@ -51,7 +51,7 @@ depends on the stage:
   (touching) by its deadline, 1.5 s + starting gap / 0.5 m/s (`task_ok`; earlier on 2026-11-18:
   leaning on them, push >= 5% of its weight, for 80% of the rest; before that, over the last 3 s
   held a 0.85 m stand-off from them);
-- `drills_push`, `drills`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
+- `drills_simple`, `drills_advanced`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
   they didn't lose on their own), without falling or going out;
 - `mannequin_*` (retired): felled or pushed out the mannequin as commanded (`win`), without falling or going out;
 - `box_*` (retired): finished the task without falling or going out;

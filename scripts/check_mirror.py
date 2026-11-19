@@ -125,7 +125,7 @@ def mirror_stage(st):
     for k in ("v_cmd", "v_world", "u_cmd", "pull_at", "goal"):
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
-    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev", "_b_vel"):  # world xy (mannequin: its lean; goto_opponent: B's walk)
+    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev", "_b_vel"):  # world xy (goto_opponent: B's walk)
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
     for k in ("feet_prev", "lift_at"):              # per foot, world xy
@@ -165,9 +165,6 @@ def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
     m._built_for = [w.athlete for w in m.wrestlers]     # (handedness negated above)
     m.athletes = list(m._built_for)
     m._body_obs = [m._body_block(i) for i in range(len(m.wrestlers))]
-    if m.box_body >= 0:
-        jid = m.model.body_jntadr[m.box_body]
-        mirror_root(d.qpos, d.qvel, m.model.jnt_qposadr[jid], m.model.jnt_dofadr[jid])
     m.head_vel = [M @ v for v in m.head_vel]
     mirror_stage(m.stage)
     mujoco.mj_forward(m.model, d)

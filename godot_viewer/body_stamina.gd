@@ -29,6 +29,23 @@ extends Control
 ##
 ## Under the feet, above the walk pad, the soles seen from above with their
 ## centres of pressure (foot_prints.gd), if the replay has "feet".
+##
+## Right of the head, the strategy slot the wrestler was asked to play (the
+## faces entry's "strategy": assets/icons/strategy/<slot>.png, "own-N" ->
+## meditate-N, "own" ("your call") -> meditate-4), in the card's light shade
+## (the walk pad's): a little figure whose reaching edge (the art's left)
+## meets the head's outline (STRAT_TUCK px inside it), as if pushing, pulling
+## or punching it; the ones that reach for nothing (henka's dodge, the free
+## slots' meditating) just clear of the head. All stand the same height, their
+## bottom STRAT_LIFT px above the shoulder. None in stages that ask no strategy, or
+## older replays.
+##
+## Left of the head, mirrored, the stance asked for: assets/icons/strategy/crouch-0
+## (lowest) .. crouch-5 (standing), picked each frame from the replay's
+## "height_base" (the asked-for hip height, HEIGHT_MIN .. 1 x standing), its
+## reaching edge (the art's left, the right once mirrored) on the head's outline and
+## its bottom on the shoulder, as the strategy icon's. Only in replays that ask for a
+## height (crouch_walk on, the drills' low stance).
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
@@ -71,6 +88,13 @@ const FEET_DIP := -4.0
 ## .. and the walk pad's box this far below theirs: the up arrow's tip rises a
 ## little between the heels
 const PAD_TUCK := -1.5
+const STRAT_ICON := 27.0        # strategy icon size (the art's square), px
+const STRAT_TUCK := 0.0         # how far its left edge goes in behind the head's outline
+const STRAT_REACH := ["oshi", "tsuppari", "yotsu", "hiki"]   # icons that touch the head; the rest sit by it
+const STRAT_GAP := 1.0          # px between a sitting icon and the head's outline
+const STRAT_LIFT := 0.0         # px between every icon's bottom and the shoulder's top
+const STANCES := 6              # assets/icons/strategy/crouch-0 (lowest) .. crouch-5 (standing)
+const STANCE_LOW := 0.6         # asked-for hip height (x standing) crouch-0 shows (wrestler.py HEIGHT_MIN)
 const STEPS := 10               # arc points per capsule end
 
 ## part -> [label, joint-name prefixes, capsule end a, end b, radius]
@@ -122,6 +146,11 @@ var crouch: Control                       # hip height asked, if the actions hav
 var feet: Control                         # sole pressure, if the replay has it
 var dials: Array = []                     # the radar dials the replay has data for
 var height_base := PackedFloat32Array()   # what A_HEIGHT is relative to, per frame ([]: 1)
+var strategy: TextureRect                 # the asked-for strategy slot's icon, if any
+var stance: TextureRect                   # the asked-for hip height's icon, if the replay asks one
+var stance_tex: Array = []                # crouch-0 .. crouch-5
+var stance_at: Array = []                 # each one's position (Vector2)
+var stance_k := -1                        # the one showing
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -228,7 +257,113 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 				h.material = m
 				add_child(h)
 				hands[side] = h
+	_add_strategy(str(info.get("strategy", "")) if info.get("strategy") != null else "")
+	_add_stance()
 	update(0.0)
+
+
+## The strategy icon right of the head (see the top), for slot `slot` ("" = none).
+func _add_strategy(slot: String) -> void:
+	if slot == "":
+		return
+	var art_name := "meditate-4" if slot == "own" else slot.replace("own-", "meditate-")
+	var tex := DirPad.icon(art_name, "icons/strategy")
+	if tex == null:
+		return
+	strategy = _head_icon(tex)
+	strategy.position = _head_icon_at(tex, slot in STRAT_REACH, false)
+	add_child(strategy)
+
+
+## The stance icon left of the head (see the top), if the replay asks for a height.
+func _add_stance() -> void:
+	if height_base.is_empty():
+		return
+	for k in STANCES:
+		var tex := DirPad.icon("crouch-%d" % k, "icons/strategy")
+		if tex == null:
+			return
+		stance_tex.append(tex)
+		stance_at.append(_head_icon_at(tex, true, true))
+	stance = _head_icon(stance_tex[0])
+	stance.flip_h = true                    # pushing at the head from our left
+	add_child(stance)
+
+
+## Which stance icon the asked-for hip height `b` (x standing) shows.
+static func stance_index(b: float) -> int:
+	return clampi(roundi((b - STANCE_LOW) / (1.0 - STANCE_LOW) * (STANCES - 1)), 0, STANCES - 1)
+
+
+const ICON_MARGIN := 0.08       # icon_tint.gdshader's pad, for the outline
+
+## A head-side icon showing `tex`, in the card's light shade, behind the head disc.
+func _head_icon(tex: Texture2D) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = tex
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.size = Vector2.ONE * STRAT_ICON * (1.0 + 2.0 * ICON_MARGIN)
+	r.show_behind_parent = true      # the head disc over its hands
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var m := ShaderMaterial.new()
+	m.shader = load("res://icon_tint.gdshader")
+	m.set_shader_parameter("tint", low_effort)      # the walk pad's shade, quieter than the skin
+	m.set_shader_parameter("pad", ICON_MARGIN)
+	m.set_shader_parameter("outline", 0.0)          # flat, no paper outline
+	r.material = m
+	return r
+
+
+## Where a head-side icon of `tex` goes: right of the head (`mirrored`: left of it,
+## drawn flipped), its art's bottom STRAT_LIFT px above that side's shoulder, and
+## either its reaching point on the head's outline (`reach`) or its box just clear.
+func _head_icon_at(tex: Texture2D, reach: bool, mirrored: bool) -> Vector2:
+	var art := _art(tex)          # [the art's leftmost point, its bounding box] in its UV
+	var head: Array = PARTS["head"]
+	var w := STRAT_ICON * (1.0 + 2.0 * ICON_MARGIN)
+	var art_px := func(uv: Vector2) -> Vector2: return (Vector2.ONE * ICON_MARGIN + uv) * STRAT_ICON
+	# the upper arm on that side of the card (the wrestler's left is on our right)
+	var arm: Array = PARTS["uarm_r" if mirrored else "uarm_l"]
+	var y: float = arm[2].y - arm[4] - OUTLINE - STRAT_LIFT - art_px.call(art[1].end).y
+	var x: float
+	if reach:
+		# its reaching point on the head's outline (STRAT_TUCK inside), at that point's height
+		var dy: float = y + art_px.call(art[0]).y - head[2].y
+		var r: float = head[4] + OUTLINE - STRAT_TUCK
+		x = head[2].x + sqrt(maxf(r * r - dy * dy, 0.0)) - art_px.call(art[0]).x
+	else:
+		# its bounding box's left just clear of the head
+		x = head[2].x + head[4] + OUTLINE + STRAT_GAP - art_px.call(art[1].position).x
+	if mirrored:                  # reflected about the head's centre line
+		x = 2.0 * head[2].x - x - w
+	return Vector2(x, y)
+
+
+## `tex`'s art, in its UV: [where it reaches furthest left (the middle of the
+## leftmost opaque column), its bounding box].
+static func _art(tex: Texture2D) -> Array:
+	var img := tex.get_image()
+	img.clear_mipmaps()
+	var n := 108
+	img.resize(n, n, Image.INTERPOLATE_BILINEAR)
+	var reach := Vector2(-1, -1)
+	var lo := Vector2(n, n)
+	var hi := Vector2(-1, -1)
+	for x in n:
+		var ys: Array = []
+		for y in n:
+			if img.get_pixel(x, y).a > 0.5:
+				ys.append(y)
+		if ys.is_empty():
+			continue
+		if reach.x < 0:
+			reach = Vector2(x + 0.5, (ys[0] + ys[-1] + 1) / 2.0)
+		lo = Vector2(minf(lo.x, x), minf(lo.y, ys[0]))
+		hi = Vector2(maxf(hi.x, x + 1), maxf(hi.y, ys[-1] + 1))
+	if reach.x < 0:
+		return [Vector2(0.0, 0.5), Rect2(0, 0, 1, 1)]
+	return [reach / n, Rect2(lo / n, (hi - lo) / n)]
 
 
 ## Centres the radar dials across, midway between the left leg's outline and
@@ -259,6 +394,12 @@ func update(t: float) -> void:
 	for p in part_series:
 		parts[p] = _at(part_series[p], i)
 		pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
+	if stance:
+		var k := stance_index(height_base[clampi(i, 0, height_base.size() - 1)])
+		if k != stance_k:
+			stance_k = k
+			stance.texture = stance_tex[k]
+			stance.position = stance_at[k]
 	if feet:
 		feet.set_frame(i)
 	for dial in dials:

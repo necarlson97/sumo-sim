@@ -51,10 +51,8 @@ OVERSHOOT = {"push"}          # dials carried on past difficulty 1 (module docst
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
     """What one episode counts as for the gate (docs/glossary.md "Success")."""
-    if stage in ("static_opponent", "sumo", "economy") or stage.startswith(("mannequin_", "drills")):
+    if stage in ("static_opponent", "sumo", "economy") or stage.startswith("drills"):
         return bool(info.get("win"))
-    if stage.startswith("box_"):
-        return term and not info.get("fell") and not info.get("out")
     if "task_ok" in info:              # the stage's own test of the task (goto: got there)
         # (goto_opponent: putting B down or out ends it early, and is a success too)
         return bool(info["task_ok"] and ((trunc and not term) or info.get("win")))

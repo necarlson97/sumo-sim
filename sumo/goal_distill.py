@@ -32,9 +32,7 @@ from __future__ import annotations
 
 import torch as th
 
-from .env import BOX_DIM, OPP_DIM, OPP_PRESENT, SELF_DIM
-
-CMD0 = SELF_DIM + OPP_DIM + BOX_DIM          # the command block's first column
+from .env import CMD0, OPP_PRESENT, SELF_DIM          # CMD0: the command block's first column
 GOAL = slice(CMD0 + 2, CMD0 + 5)             # stages.C_GOAL: x, y, valid
 FACE = slice(CMD0 + 5, CMD0 + 8)             # stages.C_FACE: cos, sin, valid
 OPP_XY = slice(SELF_DIM + 1, SELF_DIM + 3)   # their pelvis, my heading frame (env.observe)

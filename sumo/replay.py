@@ -139,7 +139,10 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     # order), and the moments it was hit ([t, "l"/"r" side of its body]) or
     # struck / grabbed the opponent, and per frame "feet": each foot's load and
     # centre of pressure on its sole (SumoEnv._sole_pressure); "balance" and "ring"
-    # for the radar dials (SumoEnv._radar_rows)
+    # for the radar dials (SumoEnv._radar_rows); "winces" [t0, t1, "l"/"r"]: while
+    # that side of its body took more than env.WINCE_FORCE N, its eye on that side shuts; "strategy": the
+    # strategy slot it was asked to play (SumoEnv._strategy_name: "oshi", ..., "own-1", ...,
+    # "own" for "your call", None where nothing asks one), drawn as an icon by its stat card's head
     faces = []
     log = getattr(env, "face_log", None)
     if log and len(log[0]["stamina"]) == len(frames):
@@ -192,10 +195,17 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
                            "hand_strikes": [{**s, "local": _pos(s["local"]), "at": _pos(s["at"])}
                                             for s in (strikes[i].events if strikes else [])],
                            "motion": e["motion"]})
+    # the result's "success": the episode judged as the gate judges it
+    # (difficulty.episode_success), for the viewer's pass / fail marks
+    result = getattr(env, "result", None)
+    if isinstance(result, dict) and "success" not in result and getattr(env.stage, "name", None):
+        from .difficulty import episode_success
+        trunc = bool(result.get("truncated"))
+        result = {**result, "success": bool(episode_success(env.stage.name, not trunc, trunc, result))}
     data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius, "dohyo": bool(env.stage.scene.dohyo),
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
-            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {},
+            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": result, "meta": meta or {},
             "props": [env.wrestlers[i].p for i in (range(1, len(env.wrestlers)) if props is None else props)]}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
     # world), at (point in the body's frame)}; drawn as arrows by the viewer.

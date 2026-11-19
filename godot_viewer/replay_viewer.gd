@@ -64,7 +64,7 @@ const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
 const Wraps = preload("res://wraps.gd")
 const Swelling = preload("res://swelling.gd")
-const GripFlush = preload("res://grip_flush.gd")
+const GripGlow = preload("res://grip_glow.gd")
 const Breath = preload("res://breath.gd")
 const Wounds = preload("res://wounds.gd")
 const Bruises = preload("res://bruises.gd")
@@ -73,6 +73,7 @@ const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
 const Dust = preload("res://dust.gd")
+const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is that touch's (dust win ring)
 const TrainPanel = preload("res://train_panel.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -461,13 +462,19 @@ func _build(data: Dictionary, path: String) -> bool:
 			var sw := Swelling.new()
 			sw.setup(kinds[pre], hurt)
 			bruise_views.append(sw)     # (anything with update(play_time))
-	# holding hands flush pink, the firmer the hold the deeper
+	# holding hands' outlines glow white, the firmer the hold the whiter (pulsing to
+	# the held part's negative in morozashi)
 	var stride: int = data.get("grip_fields", ["body", "force"]).size()
+	var body_colours := {}
+	for g in data["geoms"]:
+		if not body_colours.has(int(g["body"])):
+			var rgba: Array = g["rgba"]
+			body_colours[int(g["body"])] = Color(rgba[0], rgba[1], rgba[2])
 	for ev in data.get("events", []):
 		var gp := str(ev.get("prefix", ""))
 		if kinds.has(gp):
-			var gf := GripFlush.new()
-			gf.setup(kinds[gp], ev, stride, dt)
+			var gf := GripGlow.new()
+			gf.setup(kinds[gp], ev, stride, dt, data.get("motion_fields", []), body_colours)
 			bruise_views.append(gf)
 	# the skin's dents, ripples, grip pulls and jiggle (after the bruises: it
 	# shares their per-mesh materials)
@@ -497,13 +504,22 @@ func _build(data: Dictionary, path: String) -> bool:
 		icons.visible = show_icons
 		add_child(icons)
 		icons.setup(data, bodies)
-	# clay dust: the feet's slides (worked out by the icons) and the logged
-	# ground thuds (events "thuds": stomps, hands and bodies slapping down)
+	# clay dust: the feet's slides and blows' pellets (worked out by the icons), the logged ground
+	# thuds (events "thuds": stomps, hands and bodies slapping down) and the
+	# bout-ending touch's win ring in the winner's colour, with that touch's own
+	# thud (the loser's, same part, within WIN_THUD_DT) as its force, if logged
 	dust = null
+	var win: Dictionary = icons.win_touch if icons else {}
 	var thuds: Array = []
+	var win_thud = null
 	for ev in data.get("events", []):
-		thuds.append_array(ev.get("thuds", []))
-	if (icons and not icons.slides.is_empty()) or not thuds.is_empty():
+		for th in ev.get("thuds", []):
+			thuds.append(th)
+			if (not win.is_empty() and ev["prefix"] == win["prefix"] and th["part"] == win["part"]
+					and absf(float(th["t"]) - float(win["t"])) <= WIN_THUD_DT
+					and (win_thud == null or float(th["smack"]) > float(win_thud["smack"]))):
+				win_thud = th
+	if (icons and not (icons.slides.is_empty() and icons.hits.is_empty())) or not thuds.is_empty() or not win.is_empty():
 		dust = Dust.new()
 		dust.set_meta("replay", true)
 		var sun := Style.sun()       # (the one in the scene is the default too)
@@ -513,9 +529,18 @@ func _build(data: Dictionary, path: String) -> bool:
 		if icons:
 			for sl in icons.slides:
 				dust.slide(sl)
+			for h in icons.hits:     # the blows' pellets, in the hit wrestler's colour
+				dust.hit(h[0], h[1], h[2], h[3], h[4])
 		for th in thuds:
-			var a: Array = th["at"]
-			dust.impact(float(th["t"]), Vector3(a[0], a[1], a[2]), float(th["smack"]))
+			if th != win_thud:
+				var a: Array = th["at"]
+				dust.impact(float(th["t"]), Vector3(a[0], a[1], a[2]), float(th["smack"]))
+		if not win.is_empty():
+			if win_thud != null:
+				var a: Array = win_thud["at"]
+				dust.win(float(win_thud["t"]), Vector3(a[0], a[1], a[2]), win["colour"], float(win_thud["smack"]))
+			else:
+				dust.win(float(win["t"]), win["at"], win["colour"])
 	play_time = 0.0
 	paused = false
 	if embedded:

@@ -284,12 +284,11 @@ Wrestler bodies use soft, flesh-like contact (50 ms time constant; soles stay fi
 
 **Head steadiness**: every stage penalises head acceleration, `-0.1 × min((a / 5 m/s²)², 4)` per step. This discourages jitter and bobbing.
 
-**Observation (277 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage.
+**Observation (382 floats, the same layout in every stage)**. Absent things are zero-filled with a "present" flag, so a policy can be carried from stage to stage. The layout is a list of named blocks (`env.OBS_BLOCKS`, `env.OBS_LAYOUTS`: every layout a saved policy may have); policies are saved with their layout's name and moved to today's by block name (`env.layout_map`), so adding or retiring inputs is one new layout entry. `scripts/check_layouts.py` checks every saved layout round-trips.
 * **Self:** pelvis height, tilt and velocity; joint angles and velocities; each effector's position, velocity and *target − actual*; centre of mass position and velocity; foot contacts and support centre; chest and face directions; body/joint/grip stamina; grip state; previous action; ring centre and distance to the edge; and, last (added later), the walk command and the footstep generator's phase (sin, cos) and how engaged it is.
 * **Opponent:** waist position and velocity, facing, tilt, hand/foot/head positions, centre of mass, distance to the edge, whether they grip you, and their visible fatigue.
-* **Box:** position, velocity, orientation, spin, and distance to the edge (the retired box stages; zero now).
-* **Touch (52, with `SUMO_TOUCH_OBS=1`; `env.TOUCH_OBS`):** the opponent's balance (foot loads, centres of pressure, capture point), their rates (pelvis spin, hand/foot/head velocities), what each of your hands holds (them? their mawashi? where, in their pelvis frame), where their hands hold you, and the force you feel from them on your trunk and on your limbs. Before the privileged inputs; older policies load into it with zero weights on it.
-* **Command (16):** velocity, goal position, facing, gaze point, box mode, and a fight flag. Plus the fraction of time remaining.
+* **Touch (52; `env.TOUCH_OBS`):** the opponent's balance (foot loads, centres of pressure, capture point), their rates (pelvis spin, hand/foot/head velocities), what each of your hands holds (them? their mawashi? where, in their pelvis frame), where their hands hold you, and the force you feel from them on your trunk and on your limbs. Before the privileged inputs; older policies load into it with zero weights on it.
+* **Command (14):** velocity, goal position, facing, gaze point, and the gait clock. Plus the fraction of time remaining. (The box block, the box-mode one-hot and a "fight" flag were retired 2026-11-19 with the box and mannequin stages.)
 
 Joint angles and velocities are included alongside the target-based quantities because they make learning much easier. They're one block in `env.observe` if you want to try without them.
 
@@ -524,7 +523,7 @@ solves, used before, was nobody's posture: the lab's crouched walk survived 4 of
 | 15 | `static_opponent` | facing a frozen `stand_perturbed` policy | Make it lose (non-sole touch or ring-out). Small penalty for not facing them. |
 | 16 | `sumo` | both in shikiri | Self-play against a pool of past snapshots. |
 
-The mannequin rungs replaced a 90 kg box (`box_*`, still in `stages.py`): a box only ever lit its own observation inputs, which no bout uses, so nothing it taught reached the opponent inputs. A mannequin is a wrestler body, seen through the opponent block like a real opponent.
+The mannequin rungs (retired 2026-11-19, with the box, and removed from `stages.py`) replaced a 90 kg box (`box_*`): a box only ever lit its own observation inputs, which no bout uses, so nothing it taught reached the opponent inputs. A mannequin is a wrestler body, seen through the opponent block like a real opponent.
 
 Losing, in every stage: any non-sole body part touches the floor. From the mannequin stages on, touching the floor outside the 4.55 m ring also loses.
 

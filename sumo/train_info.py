@@ -28,6 +28,8 @@
   body_teacher         the same for the body teacher's region shares (body-randomized
                        rungs: runs/<run>/body_teacher.json; plain region names as labels;
                        without one, the natural region shares and "fixed": true)
+  bodies               on body-randomized runs, the gate's test bodies (= the body regions):
+                       name -> {glyph, size_t, height_cm, weight_kg} (sumo/glyph.py)
   ladder, ladder_at    the ladder's rungs (stage names, in order) and the one the
                        ladder is climbing now (last "--run-name" in runs/ladder.log)
 
@@ -361,6 +363,12 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
     bm = _teacher(run_dir, body=True) or _natural_bodies(run_dir)
     if bm:
         info["body_teacher"] = bm
+    if bm or any(e.get("bodies") for e in info.get("evals", [])):
+        try:
+            from sumo import glyph
+            info["bodies"] = glyph.eval_body_glyphs()
+        except Exception:
+            pass
     rungs, at = _ladder(root)
     if rungs:
         info["ladder"] = rungs

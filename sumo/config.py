@@ -115,17 +115,14 @@ class GripConfig:
     # Flesh: no wrap, so the hold is friction. Squeeze (~500 N for a strong grip)
     #   times the friction of sweaty skin (mu ~0.3-0.4) gives ~150-200 N.
     max_force_flesh: float = 180.0
-    # Box: fingers hooked over a rigid edge, between the two.
-    max_force_box: float = 400.0
     # Reach: the hand<->anchor stretch at which a full-strength hold (grip 1, fresh,
     # this hand's own max force, before the opponent's grip_resist) slips. Each
     # hold's spring is that force / reach, so every body pulls skin and belt as far
     # at its hardest, and weaker holds (a lighter squeeze, a tired hand, a sweaty
     # opponent) slip short of it. Skin and fat slide a long way over the muscle;
-    # the belt's cloth gives less for the force it carries; the box barely.
+    # the belt's cloth gives less for the force it carries.
     reach_flesh: float = 0.06        # m
     reach_mawashi: float = 0.085     # m
-    reach_box: float = 0.027         # m (the old 15000 N/m spring at strength 1.5)
     # N*s/m per sqrt(N/m) of the hold's spring (300 N*s/m on a 15000 N/m one), so
     # every hold is damped alike whatever its stiffness
     damping_per_sqrt_k: float = 2.45
@@ -159,9 +156,17 @@ class HitConfig:
                       et al. 2005), so ~4 kN to the face is a knockout. The
                       torso and limbs need much more.
     These are judgement-call baselines, not measured thresholds.
+
+    Calibration (body.TISSUE, probed with a free fist / impactor on a passive body):
+    Walilko's elite punch (2.9 kg effective at 9.14 m/s, 3.4 kN measured) reads
+    2.7 kN in the sim, so the head's thresholds are the real-world ones x 0.8
+    (4 kN -> 3.2 kN). A passive whole-body charge at 2-3 m/s closing puts
+    1.6-2.5 kN on the torso and a fist kick-like blow 2 kN on a thigh, at or under
+    real-world figures, so torso and limb stay in real units. A head-on head clash
+    at 2 m/s closing reads ~1.4 kN, about a third of body stamina.
     """
     bruise_force: float = 500.0
-    full_drain_head: float = 4000.0
+    full_drain_head: float = 3200.0
     full_drain_torso: float = 10000.0
     full_drain_limb: float = 16000.0
     baseline_tau: float = 0.2        # s, running average that separates pushes from blows

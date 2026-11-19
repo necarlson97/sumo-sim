@@ -384,12 +384,10 @@ def body_meta(env, difficulty: float | None) -> dict:
     mods = env._shown.get(0, a.mods)
     traits = [f"{f.name} x{getattr(mods, f.name):.2f}" for f in fields(mods)
               if abs(getattr(mods, f.name) - 1.0) > 0.005]
-    from sumo import roster
-    hz, wz = roster.body_z(a)
-    zm = roster.POP.z_max
+    from sumo import glyph, roster
     # where the body sits in the league, 0 (smallest) .. 1 (biggest): the viewer
     # colours a random wrestler by it, as the walk lab colours its grid
-    size_t = [round(min(max(0.5 + 0.5 * z / zm, 0.0), 1.0), 3) for z in (hz, wz)]
+    size_t = glyph.size_t(*roster.body_z(a))
     return {"height_cm": round(100 * a.body.height, 1), "weight_kg": round(a.body.mass, 1),
             "difficulty": difficulty, "traits": traits, "prefix": env.me.p, "size_t": size_t}
 

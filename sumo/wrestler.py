@@ -245,6 +245,7 @@ class Wrestler:
         self.geom_region = {int(g): 0 if g == m.geom(prefix + "head").id else 1 if g in torso else 2
                             for g in self.geoms}
         self.mawashi_geom = m.geom(prefix + "mawashi").id
+        self.chest_geom = m.geom(prefix + "chest").id
         self.arm_geoms = np.array([m.geom(prefix + n).id for n in
                                    ("hand_l", "hand_r", "forearm_l", "forearm_r")])
 

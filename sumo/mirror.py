@@ -30,9 +30,9 @@ import numpy as np
 
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
-from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, BOX_DIM, CMD_DIM, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM, SELF_DIM,
-                  TOUCH_ON)
-from .stages import C_BOX, C_CLOCK, C_FACE, C_FIGHT, C_GAZE, C_GOAL, C_VEL
+from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, CMD_DIM, CMD_MAIN, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM,
+                  SELF_DIM, block_slices)
+from .stages import C_CLOCK, C_FACE, C_GAZE, C_GOAL, C_VEL
 from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
                        N_ACTIONS)
 
@@ -183,10 +183,9 @@ def _cmd_map() -> SignedPerm:
     b.add("cmd.goal", [0, 1, 2], [1, -1, 1], ["x", "y", "valid"])
     b.add("cmd.face", [0, 1, 2], [1, -1, 1], ["cos", "sin", "valid"])
     b.add("cmd.gaze", [0, 1, 2, 3], [1, -1, 1, 1], ["x", "y", "z", "valid"])
-    b.same("cmd.box", 3)
-    b.same("cmd.fight")
+    assert len(b.perm) == CMD_MAIN == C_CLOCK.start
     b.add("cmd.clock", [0, 1], [-1, -1], ["sin", "cos"])           # half a stride on
-    assert len(b.perm) == CMD_DIM == C_CLOCK.stop and C_BOX.stop == C_FIGHT == C_CLOCK.start - 1
+    assert len(b.perm) == CMD_DIM == C_CLOCK.stop
     return b.build()
 
 
@@ -235,15 +234,7 @@ def _obs_map() -> SignedPerm:
     b.pair("opp.holding_me")
     b.same("opp.body_stamina")
     assert len(b.perm) == SELF_DIM + OPP_DIM
-    # --- box
-    b.same("box.present")
-    b.vec("box.pos")
-    b.vec("box.vel")
-    b.vec("box.z_axis")
-    b.vec("box.x_axis")
-    b.pseudo("box.angvel")
-    b.same("box.edge_dist")
-    assert len(b.perm) == SELF_DIM + OPP_DIM + BOX_DIM
+    assert len(b.perm) == block_slices()["cmd"].start
     b.signed("", CMD)
     b.same("time_left")
     b.same("body", 2 + len(MOD_FIELDS) + 2)       # sizes and trait modifiers (no sides yet)
@@ -254,20 +245,20 @@ def _obs_map() -> SignedPerm:
     b.add("foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
     b.vec("capture_point", 2)
     b.vec("capture_minus_cop", 2)
-    if TOUCH_ON:                                  # touch (env TOUCH_OBS)
-        b.pair("opp.foot_load")
-        b.add("opp.foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
-        b.vec("opp.capture_point", 2)
-        b.vec("opp.capture_minus_cop", 2)
-        b.pseudo("opp.angvel")
-        b.effectors("opp.eff_vel")
-        # per hand: on them / on a mawashi, then a point in a pelvis frame (y negates)
-        b.add("grip", [GRIP_OBS + k for k in range(GRIP_OBS)] + list(range(GRIP_OBS)),
-              [1, 1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("on", "mawashi", "x", "y", "z")])
-        b.add("held", [HELD_OBS + k for k in range(HELD_OBS)] + list(range(HELD_OBS)),
-              [1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("mawashi", "x", "y", "z")])
-        b.vec("feel.trunk")
-        b.vec("feel.limbs")
+    # --- touch (env TOUCH_OBS)
+    b.pair("opp.foot_load")
+    b.add("opp.foot_cop", [2, 3, 0, 1], [1, -1, 1, -1], ["l.x", "l.y", "r.x", "r.y"])
+    b.vec("opp.capture_point", 2)
+    b.vec("opp.capture_minus_cop", 2)
+    b.pseudo("opp.angvel")
+    b.effectors("opp.eff_vel")
+    # per hand: on them / on a mawashi, then a point in a pelvis frame (y negates)
+    b.add("grip", [GRIP_OBS + k for k in range(GRIP_OBS)] + list(range(GRIP_OBS)),
+          [1, 1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("on", "mawashi", "x", "y", "z")])
+    b.add("held", [HELD_OBS + k for k in range(HELD_OBS)] + list(range(HELD_OBS)),
+          [1, 1, -1, 1] * 2, [f"{h}.{n}" for h in "lr" for n in ("mawashi", "x", "y", "z")])
+    b.vec("feel.trunk")
+    b.vec("feel.limbs")
     b.same("strategy", STRAT_K)                   # z: a strategy has no side (docs/strategies.md)
     b.same("late_traits", LATE_OBS)               # dependent-effect modifiers; arms are dominant / off, no sides
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)

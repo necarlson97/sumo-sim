@@ -4,12 +4,13 @@ extends Node3D
 ## to its art). Icons are tinted by whoever is *doing* the thing, so it is
 ## always clear who grips / hits / lifts whom:
 ##
-##   (grip)            no icon: the holding hand flushes pink, the deeper the
-##                     firmer the hold (grip_flush.gd)
+##   (grip)            no icon: the holding hand's outline glows white, the
+##                     whiter the firmer the hold (grip_glow.gd)
 ##   pop               a thin ring popping out from a hand whose hold just tore
 ##                     away, growing and fading in POP_TIME; depth tested; gripper's colour
-##   hit               pops out of the spot an impact landed and follows it;
-##                     attacker's colour, bigger and longer for harder hits
+##   (hit)             no icon: 1-3 pellets in the hit wrestler's colour fly off
+##                     the spot an impact landed (`hits`, for dust.gd hit()),
+##                     more and faster for harder hits
 ##   clash             a star behind the first big contact of the bout (tachiai),
 ##                     past it from the camera, the wrestlers in front of it
 ##   daze              spins over the head after a hard head impact; attacker's
@@ -26,17 +27,16 @@ extends Node3D
 ##   back_turned       an anger mark on the left temple of a wrestler who has
 ##                     turned their back on a close opponent, fading as that
 ##                     temple turns from the camera; their own colour
-##   morozashi         a sparkle between the hands while both holds are inside
-##                     the opponent's arms; gripper's colour
+##   (morozashi)       no icon: while both holds are inside the opponent's arms
+##                     the hands' grip glow pulses between white and the negative
+##                     of the part held (grip_glow.gd)
 ##   lift              a flying bird under a wrestler with both feet off the
 ##                     clay (and hips up, so not a fall), flying (on screen) the
 ##                     way the hips are moving; the airborne one's colour
 ##   sweat             droplets running down beside the head while the effort
 ##                     is well above what stamina recovers from; water blue
-##   touch_mark, touch_arrow
-##                     where the touch that ended the bout landed: an X on the
-##                     clay and a bobbing arrow above it, drawn over everything;
-##                     the toucher's colour
+##   touch_mark        where the touch that ended the bout landed: an X on the
+##                     clay, drawn over everything; the toucher's colour
 ##   target_mark, target_arrow
 ##                     a spot to reach (a goto stage's "target", or a moving one,
 ##                     the replay's "goal": goto_opponent's hand-hold goal,
@@ -93,6 +93,12 @@ extends Node3D
 ##                     taking over part of the policy's action, e.g. crouch_walk's
 ##                     posture), full size under a lead-in down to 0.4x at a faint
 ##                     hand-hold, fading out at the handover; the wrestler's colour
+##   drill_pass, drill_fail
+##                     a strategy drill's verdict (the episode judged as the gate
+##                     judges it: _verdict), from its end on: a green O over the
+##                     dummy's head (the first prop) if the drill was passed, a red
+##                     X if not (B down or out by the wrong finish, a time-out, A
+##                     falling), so a felled dummy can still read "failed"
 ##   winner            the gunbai over the winner's head, with the guessed
 ##                     kimarite ("Yorikiri?") above it in the winner's colour
 ##                     (the ? because the guess can be wrong)
@@ -112,12 +118,13 @@ enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left c
 const USES := {
 	"hit": ["hit", BOTTOM], "clash": ["star", CENTER], "daze": ["spiral", CENTER],
 	"alert": ["exclamation", BOTTOM], "lift": ["flying", BOTTOM], "drive": ["chevrons", FLOOR],
-	"trip": ["hook", CENTER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
-	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
+	"trip": ["hook", CENTER], "back_turned": ["angry", CENTER], "sweat": ["droplet", CENTER],
+	"touch_mark": ["x", FLOOR],
 	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
 	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "press": ["push", CENTER], "hold": ["hold", CENTER],
 	"control": ["control hand", CENTER],
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
+	"drill_pass": ["o", CENTER], "drill_fail": ["x", CENTER],
 }
 
 const FOOT_SLIDE_SPEED := 0.3         # m/s: a grounded sole sliding faster than this kicks up dust
@@ -126,9 +133,7 @@ const POP_TIME := 0.15                # s a torn-away hold's pop ring shows, fad
 const POP_GROW_TIME := 0.22           # ... while it grows at the pace of reaching POP_GROW in this long
 const POP_GROW := 2.5                 # x the hand's radius (it is gone a little short of this)
 const POP_LINE := 0.005               # m, the ring line's half width
-const HIT_SIZE := Vector2(0.42, 0.85) # m, light .. hard (HARD_DRAIN) impact
-const HIT_TIME := Vector2(0.2, 0.5)   # s held after popping out, likewise
-const HIT_MIN_DRAIN := 0.01           # smaller bumps get no icon
+const HIT_MIN_DRAIN := 0.01           # smaller bumps throw no pellets
 const HARD_DRAIN := 0.3
 const CLASH_FORCE := 1000.0           # N: the first opponent impact at least this hard
 const CLASH_SIZE := 1.0
@@ -136,7 +141,7 @@ const CLASH_TIME := 0.3
 const CLASH_BEHIND := 0.8             # m past the clash point, away from the camera (level)
 const DAZE_DRAIN := 0.08              # a head impact draining this much dazes
 const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_DRAIN .. a full drain
-const DAZE_SIZE := 0.5
+const DAZE_SIZE := 0.3                # was 0.5
 const DAZE_SPIN := -5.0               # rad/s
 const ALERT_SIZE := 0.5
 const EDGE := 0.3                     # m: a foot this close inside the bales
@@ -164,7 +169,7 @@ const MOROZASHI_SIZE := 0.42
 const SWEAT_EFFORT := 0.16            # 2x StaminaConfig.body_rest_level: well past what recovers
 const SWEAT_SMOOTH := 0.3             # s of effort averaged
 const SWEAT_SIZE := 0.24
-const TOUCH_SIZE := 0.8
+const TOUCH_SIZE := 0.4
 const ARROW_SIZE := 0.45
 const TARGET_SIZE := 0.5
 const PACE_SIZE := 0.4
@@ -207,6 +212,9 @@ const PUSH_RADIUS := Vector2(0.025, 0.05)  # m, shaft radius likewise
 const PUSH_GAP := 0.14                # m the tip stops short of the body's centre (about its surface)
 const PUSH_COLOR := Color("ff5f4a")
 const FAIL_COLOR := Color("ff5f4a")   # a failed episode's end marker (as height_hoop.gd's BAD)
+const PASS_COLOR := Color("4fc46a")   # a passed drill's O (as height_hoop.gd's GOOD)
+const VERDICT_SIZE := 0.45            # m, the drill's O / X over the dummy's head
+const VERDICT_ABOVE := 0.12           # m between the top of the head and the icon's bottom
 const POP_IN := 0.14
 const POP_OUT := 0.16
 
@@ -217,6 +225,10 @@ static var _pop_material: ShaderMaterial
 var dt := 0.02
 var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + per-use extras}
 var slides: Array = []  # foot slides for the clay dust (dust.gd slide()): per slide, [t, at, vel, load] samples
+var hits: Array = []    # impacts for the clay dust's hit pellets (dust.gd hit()): [t, at (world), out
+                        # (away from the hit body), colour (the hit wrestler's), k (0..1, HARD_DRAIN)]
+var win_touch := {}     # the bout-ending touch, for the clay dust's win ring (dust.gd win()): {t, at (world,
+                        # on the clay), part (the geom), prefix (the loser's), colour (the winner's)}; {} none
 var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
 var face_star := {}     # {mi, at (world), head (the wrestler's head node)}: goto_facing's facing target
 var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
@@ -264,6 +276,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		_add_grips(ev, p, colour.call(p))
 		_add_impacts(ev, p, events, colour, clash)
 	_add_touchdowns(data, events, colour)
+	_find_win_touch(data, events, prefixes, colour)
 	if not prefixes.is_empty():
 		_add_timeout(data, prefixes[0], colour.call(prefixes[0]))
 	_add_drives(data, events, colour)
@@ -273,7 +286,6 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	for p in prefixes:
 		_add_foot_slides(p, feet.get(p, []))
 	_add_trips(data, events, colour)
-	_add_morozashi(data, events, colour)
 	for p in prefixes:
 		var opp: String = opponent.call(p)
 		if opp != "":
@@ -285,6 +297,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		_add_lifts(p, colour.call(p))
 	_add_sweat(data)
 	_add_winner(data, prefixes, colour)
+	_add_verdict(data)
 	_add_pushes(data)
 	if not prefixes.is_empty():
 		_add_holds(data, colour.call(prefixes[0]), prefixes[0])
@@ -450,7 +463,7 @@ func _spans(n: int, pred: Callable, merge := 0.0, least := 0.0) -> Array:
 ## round the hand, growing quickly from the hand's size and fading out before it
 ## reaches POP_GROW times it, like a bubble bursting; in the scene, so bodies in
 ## front hide it. (The holds themselves show as the
-## hand flushing pink: grip_flush.gd.)
+## hand's outline glowing white: grip_glow.gd.)
 func _add_grips(ev: Dictionary, p: String, tint: Color) -> void:
 	for e in ev.get("grip_ends", []):
 		var side := str(e["hand"])
@@ -586,8 +599,9 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 		var k := clampf(drain / HARD_DRAIN, 0.0, 1.0)
 		var l: Array = imp["local"]
 		if absf(t - clash) > 0.06:
-			_add("hit", t, t + lerpf(HIT_TIME.x, HIT_TIME.y, k), _bodies[int(imp["body"])],
-				Vector3(l[0], l[1], l[2]), Vector3.ZERO, lerpf(HIT_SIZE.x, HIT_SIZE.y, k), colour.call(attacker), p)
+			var xf := _body_at(int(imp["body"]), roundi(t / dt))
+			var off := xf.basis * Vector3(l[0], l[1], l[2])
+			hits.append([t, xf.origin + off, off, colour.call(p), k])
 		if imp.get("region") == "head" and drain >= DAZE_DRAIN:
 			var t1 := t + 0.15 + lerpf(DAZE_TIME.x, DAZE_TIME.y, clampf((drain - DAZE_DRAIN) / (1.0 - DAZE_DRAIN), 0.0, 1.0))
 			if not daze.is_empty() and t <= daze["t1"]:
@@ -599,8 +613,8 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 					daze["spin_rate"] = DAZE_SPIN
 
 
-## The touch(es) that ended the bout: an X on the clay where it landed, and an
-## arrow bobbing above it, until the end of the replay.
+## The touch that ended the bout: an X on the clay where it landed, until the end
+## of the replay.
 func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 	var result = data.get("result")
 	# a time-out wasn't ended by a touch: a foot stepping outside the ring on the
@@ -617,9 +631,6 @@ func _add_touchdowns(data: Dictionary, events: Array, colour: Callable) -> void:
 			var a: Array = tc["at"]
 			var at := Vector3(a[0], 0.004, a[2])
 			_add("touch_mark", t, INF, self, at, Vector3.ZERO, TOUCH_SIZE, colour.call(p), p)
-			var arrow := _add("touch_arrow", t + 0.1, INF, self, at, Vector3(0, 0.05, 0), ARROW_SIZE, colour.call(p), p)
-			if not arrow.is_empty():
-				arrow["bob"] = 0.1
 			break      # only the first
 
 
@@ -635,10 +646,44 @@ func _add_timeout(data: Dictionary, p: String, tint: Color) -> void:
 	var stalled: bool = result.get("stalled", false)
 	if not (result.get("truncated", false) or stalled):
 		return
-	var failed: bool = stalled or (result.has("task_ok") and not bool(result["task_ok"]))
+	var failed: bool = stalled or (result.has("task_ok") and not bool(result["task_ok"])) or _verdict(data) == 0
 	var at := _body_at(_index[p + "pelvis"], _frames.size() - 1).origin
 	_add_spot_marker(Vector3(at.x, 0, at.z), self, FAIL_COLOR if failed else tint, p, float(result["t"]),
 		"touch_mark" if failed else "target_mark")
+
+
+## The episode judged as the gate judges it: 1 passed, 0 failed, -1 unknown. Live
+## replays say it in meta "success"; others in the result's "success" (replay.py);
+## older drill replays only by the result's "win".
+func _verdict(data: Dictionary) -> int:
+	var meta: Dictionary = data.get("meta", {})
+	var result = data.get("result")
+	if meta.has("success"):
+		return 1 if bool(meta["success"]) else 0
+	if not result is Dictionary:
+		return -1
+	if result.has("success"):
+		return 1 if bool(result["success"]) else 0
+	if result.has("slot"):
+		return 1 if bool(result.get("win", false)) else 0
+	return -1
+
+
+## A strategy drill's verdict (its result has a "slot"): an O or X over the
+## dummy's head (the first prop) from the episode's end on.
+func _add_verdict(data: Dictionary) -> void:
+	var result = data.get("result")
+	var props: Array = data.get("props", [])
+	if not result is Dictionary or not result.has("slot") or props.is_empty():
+		return
+	var v := _verdict(data)
+	var p := str(props[0])
+	if v < 0 or not _geoms.has(p + "head"):
+		return
+	var r := float(_geoms[p + "head"]["size"][0])
+	_add("drill_pass" if v == 1 else "drill_fail", float(result["t"]), INF, _bodies[_index[p + "head"]],
+		_geom_pos(p + "head"), Vector3(0, r + VERDICT_ABOVE + 0.5 * VERDICT_SIZE, 0), VERDICT_SIZE,
+		PASS_COLOR if v == 1 else FAIL_COLOR, p)
 
 
 ## Hands either side of the hips while the training assist is on.
@@ -1050,27 +1095,6 @@ func _add_trips(data: Dictionary, events: Array, colour: Callable) -> void:
 				icon["spot_frames"] = [s[0], s[1] - 1]       # held at the last spot while it pops out
 
 
-## A sparkle between the hands while both holds are inside the opponent's arms.
-func _add_morozashi(data: Dictionary, events: Array, colour: Callable) -> void:
-	var fields: Array = data.get("motion_fields", [])
-	if not ("inside_l" in fields and "inside_r" in fields):
-		return
-	var kl := fields.find("inside_l")
-	var kr := fields.find("inside_r")
-	for ev in events:
-		var me: Array = ev.get("motion", [])
-		var p: String = ev["prefix"]
-		if not _geoms.has(p + "hand_l"):
-			continue
-		for s in _spans(me.size(), func(f): return me[f][kl] == 1 and me[f][kr] == 1, SPAN_MERGE, SPAN_MIN):
-			var icon := _add("morozashi", s[0] * dt, s[1] * dt, self, Vector3.ZERO, Vector3.ZERO,
-				MOROZASHI_SIZE, colour.call(p), p)
-			if not icon.is_empty():
-				icon["between"] = [[_bodies[_index[p + "forearm_l"]], _geom_pos(p + "hand_l")],
-					[_bodies[_index[p + "forearm_r"]], _geom_pos(p + "hand_r")]]
-				icon["spin_rate"] = 1.5
-				icon["pulse"] = true
-
 
 ## An anger mark on the left temple of a wrestler whose back is to a close
 ## opponent (chest forward, made level, pointing away from them), in the head's
@@ -1124,23 +1148,53 @@ func _add_sweat(data: Dictionary) -> void:
 				icon["beside"] = r * 1.15
 
 
-## The gunbai: over the winner's head, and held high over the ring, tilted
-## toward the side the winner started from, under the guessed kimarite. The
-## winner is meta "winner" (a wrestler index, from bout.py) if given, else the
-## result, which is from wrestler A's point of view ("win" / "loss").
-func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
+## The winner's prefix ("" none: a one-wrestler replay, a draw, no result):
+## meta "winner" (a wrestler index, from bout.py) if given, else the result,
+## which is from wrestler A's point of view ("win" / "loss").
+func _winner(data: Dictionary, prefixes: Array) -> String:
 	var result = data.get("result")
 	var meta: Dictionary = data.get("meta", {})
 	if not result is Dictionary or prefixes.size() < 2:
-		return
-	var p := ""
+		return ""
 	if meta.get("winner") is float and int(meta["winner"]) < prefixes.size():
-		p = prefixes[int(meta["winner"])]
-	elif result.get("win") != result.get("loss"):
-		p = prefixes[0] if result.get("win") else prefixes[1]
+		return prefixes[int(meta["winner"])]
+	if result.get("win") != result.get("loss"):
+		return prefixes[0] if result.get("win") else prefixes[1]
+	return ""
+
+
+## The touch that ended the bout (the loser's first one in the last frames, as
+## _add_touchdowns marks), for the dust's win ring in the winner's colour.
+func _find_win_touch(data: Dictionary, events: Array, prefixes: Array, colour: Callable) -> void:
+	win_touch = {}
+	var result = data.get("result")
+	var w := _winner(data, prefixes)
+	if w == "" or result.get("truncated", false) or result.get("stalled", false):
+		return
+	var end := float(result["t"])
+	for ev in events:
+		var p: String = ev["prefix"]
+		if p == w:
+			continue
+		for tc in ev.get("touches", []):
+			var t := float(tc["t"])
+			if t < end - 2.5 * dt:
+				continue
+			var a: Array = tc["at"]
+			win_touch = {"t": t, "at": Vector3(a[0], 0.0, a[2]), "part": str(tc.get("part", "")),
+				"prefix": p, "colour": colour.call(w)}
+			return
+
+
+## The gunbai: over the winner's head, and held high over the ring, tilted
+## toward the side the winner started from, under the guessed kimarite
+## (the winner: _winner).
+func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
+	var p := _winner(data, prefixes)
 	if p == "" or not _geoms.has(p + "head"):
 		return
-	var t := float(result["t"])
+	var t := float(data["result"]["t"])
+	var meta: Dictionary = data.get("meta", {})
 	_add("winner", t, INF, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
 		Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.1, 0), WINNER_SIZE, colour.call(p), p)
 	var kimarite = meta.get("kimarite")
@@ -1406,9 +1460,11 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://icon_decal.gdshader" if floor else "res://icon.gdshader")
 		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
-		# states (daze, alert, gunbai...) draw over moments (grips, hits)
-		# states (daze, alert, gunbai...) draw over moments (grips, hits), and the
-		# arrows over the floor marks they point at (O / X)
-		m.render_priority = 10 if art in ["hit", "hook"] else 12 if art == "arrow" else 11
+		# states (daze, alert, gunbai...) draw over moments (grips, hits), the
+		# arrows over the floor marks they point at (O / X), and a drill's verdict
+		# (an O / X standing up) over everything, the gunbai and kimarite included:
+		# with no depth test, equal priorities swap order with camera distance
+		m.render_priority = 10 if art in ["hit", "hook"] else 12 if art == "arrow" else \
+			13 if art in ["o", "x"] and not floor else 11
 		_materials[key] = m
 	return _materials[key]

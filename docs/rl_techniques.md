@@ -58,7 +58,7 @@ difficulty dials) and a **gate**. Today's rungs:
 
 stand → shikiri_rise → stand_perturbed → walk_forward → walk_backward → strafe →
 walk_perturbed → crouch_walk → harder_perturbed → goto_facing → goto_opponent →
-drills_push → drills → sumo (self-play) → economy.
+drills_simple → drills_advanced → sumo (self-play) → economy.
 
 How a rung is climbed:
 
@@ -192,9 +192,15 @@ two kinds, distinguished by what turns them down.
   executed action is `(1-k)·policy + k·prior`. PPO still trains on the policy's
   own output (`env.raw_action`). crouch_walk steers the hip-height action toward
   the asked-for height; goto rungs add a velocity hint toward the goal; drills
-  add a walk-at-them hint (backward for hiki once touching).
+  blend the hand targets part-way (0.6 at full hand-hold) toward a spot on the
+  opponent once within 1.2 m (chest for oshi, mawashi for hiki), and
+  hint only hiki's step back once touching (no walk-at-them hint since
+  2026-11-19: goto_opponent taught finding the opponent from its inputs alone,
+  and a hand-hold that tells episodes apart by an input splits the policy).
 - **Easier setups**: goto_opponent and the drills start nearer the opponent,
-  the drills with the pair shifted toward the bales behind the opponent.
+  the drills with the pair shifted toward the bales behind the opponent, and
+  hiki drills with the opponent advancing (goto_opponent's policy) in at least
+  the hand-hold's share of episodes.
 - **Opening help only** (`hh_time`, `hh_fade`): crouch_walk's help is full for
   the first 1 s of an episode and gone by 2 s. Held all episode, the wrestler
   learned to hang off the lift.
@@ -479,6 +485,15 @@ standing tall feels a partial crouch pay off, a narrow one for holding it);
 on the head as on the hips (`Pushes`; with raw force, upper-body leans caused
 ~45% of falls); drills pay small per-slot **strategy shaping** scaled by the
 `style` dial (§14).
+
+**A win must out-earn staying.** Any stage that pays per step and ends on a win
+must pay the win at least what the rest of the episode would have earned, or the
+policy learns not to finish: at 50 Hz and gamma 0.99 a 0.4-a-step stream is worth
+~35 against a win bonus of 10. goto_opponent and the drills end a win with
+`win_bonus` plus the top per-step pay for the remaining steps, discounted
+(`GotoOpponent._full_pay`, `Drills._full_pay`). The first drills_simple run (then called drills_push), without
+that, went from 0.28 to 0.06 success over 25M steps, standing on the opponent with
+its hands on until time ran out.
 
 ## 12. Network surgery between rungs
 

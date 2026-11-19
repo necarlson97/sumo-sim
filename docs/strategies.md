@@ -1,8 +1,8 @@
 # Strategies: plan (partly built)
 
-Built: the strategy block (`env.STRAT_K` = 8: 5 named + 3 free), the named slots'
+Built: the strategy block (`env.STRAT_K` = 8: 6 named + 2 free; tsuri took a free slot), the named slots'
 shaping, finishes and descriptors (`sumo/strategies.py`), and the **drill rungs**
-that first fill `z` (`drills_push`, `drills`; `stages.Drills`, below). Not built
+that first fill `z` (`drills_simple`, `drills_advanced`; `stages.Drills`, below). Not built
 yet: the discriminator and free slots, `sumo_styles`, the bandit, set-backs.
 
 One shared policy for every wrestler. It can be asked for a **strategy** (oshi,
@@ -40,26 +40,87 @@ henka goes is up to the policy (handedness, ring position).
 
 **Drill rungs** (built; after goto_opponent, before `sumo`): the slots on a
 standing opponent (the stand_perturbed policy, blind to A, at a `strength` dial
-0.8 -> 1; below ~0.8 it falls on its own). Each episode type is a slot or "own".
+0.8 -> 1; below ~0.8 it falls on its own), or, in an `advance` share of episodes
+(0.3 -> 0.5; hiki at least the hand-hold's share), an advancing one
+(goto_opponent's policy: it walks in and leans, giving hiki the forward weight to
+pull and oshi a push to meet). Each episode type is a slot or "own".
+hiki episodes have B advancing in at least a `hiki_advance` share (and the
+hand-hold's). In `drills_simple` that share is 1: hiki only pulls someone who comes on.
+In `drills_advanced` a dial takes it from 1 to 0.5, so hiki also learns to pull down a
+standing B: reach, grip, yank them toward me. There the hiki shaping is
+max(pull, `hiki_yank` (0.6) x the yank) + 0.5 x off feet. The yank
+(`SlotTracker._yank`) is the horizontal force my active grips (belt or flesh) pull
+them toward me with, tanh(F / (`YANK_FORCE` 0.3 x my weight)). It pays as soon as
+I grip and pull, before they move. pull and off feet only pay once they come
+forward, which a standing B never does on its own. The max keeps a step's hiki
+shaping <= `shape_max` (1.5), so `_full_pay` stays an upper bound. Probe
+(2026-11-19, median body, scripted A):
+- A reaching for the mawashi, then walking back or dragged back, held B with the
+  yank at 0.4-0.98 (x 0.6 = up to ~0.6 a step).
+- A standing B pulled at the chest toward A (0.3-0.6 x its weight for 1.5 s, no
+  grip) fell in 13 of 16 episodes, 12 of them classified as a hiki finish
+  (tsukiotoshi, hikiotoshi, once kotenage; the other was okuritaoshi). It
+  stepped 0.1-0.8 m toward A but didn't catch itself. Hiki wins were more common
+  at `strength` 0.8 (7/8) than at 1.0 (5/8).
+- goto_opponent's policy as A never grips (hands stay 30+ cm from B). It knocks
+  the standing B down chest-first (oshitaoshi) in ~3 s, which doesn't fit hiki.
 Only a win by the slot's play counts: a finish in its group (`strategies.FINISHES`,
 from `kimarite.classify`; tsuppari also needs `TSUPPARI_DRAIN` of their stamina
-taken by open-hand blows); any other finish ends the episode with nothing won, and
+taken by open-hand blows; oshi also needs the hands to have done the pushing,
+`OSHI_HAND` (0.15) x my weight of force from my hands and forearms on their head,
+trunk or arms, on average over the `OSHI_WINDOW` (1 s) up to the last moment they
+touched me (not the finish, so a backward fall's airtime isn't averaged in; until
+2026-11-19 hands alone, on trunk/head alone, up to the finish): classify calls a chest-first push-out oshidashi too,
+and the first drills_simple run (then drills_push) won oshi 45% with `hands_body_share` 0), paid `win_bonus` plus the rest of the episode's top
+per-step pay (so finishing never earns less than leaning on them until time runs
+out, which the first run learned instead); any other finish ends the episode with
+the rest paid at the stand-on-them rate, neither prize nor loss, and
 a fall they took on their own (fumidashi, koshikudake, tsukite) counts for no one.
-`drills_push` has oshi and hiki (no grips needed), `drills` adds yotsu and
-tsuppari. henka has no drill: it needs a charging opponent, so it waits for
-`sumo_styles`. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
-the task, so what the drills teach is asked for in a bout through the same inputs.
+`drills_simple` has oshi and hiki (no grips needed), `drills_advanced` adds yotsu and
+tsuppari and henka. In henka episodes B charges: a walking rung's policy
+(`charge_stage`, harder_perturbed) told to walk a fixed world direction, toward A
+at the start and never re-aimed (goto_opponent's policy would follow the dodge),
+at `charge_speed` (0.5-0.8 m/s), from `charge_dist` (2.2-2.8 m) apart so it is up
+to speed when it arrives. Any finish of B's once it has passed A counts, its own
+step-out or fall included (the `SELF_INFLICTED` ones that void other slots' wins);
+touching B is not penalized (a nudge as it goes by helps). Progress is B carrying
+on along its line once past A. tsuri (lifting, below) is in `drills_advanced` too. Hand-hold: the pair shifted toward the bales behind
+A, B slower. In bouts (`sumo_styles`) henka meets a real charge. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
+the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (oshi / own: their chest, hiki: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets part-way there; what the hands then do (push, pull, grip, strike) is the slot's.
 
 **Named slots** (first draft; the per-bout descriptors are computed from things the
 touch block and `kimarite.FinishTracker` already measure):
 
 | slot  | per-step shaping | per-bout descriptor (diagnostics, gate) |
 |-------|------------------|------------------------------------------|
-| oshi  | steady hand force on the opponent's trunk/head (the strike baseline, not spikes); small cost for holding the mawashi | share of contact time hands-on-body vs. on the belt |
+| oshi  | steady push from hands / forearms on the opponent's head, trunk or arms (the strike baseline, not spikes); small cost for holding the mawashi | share of contact time hands-on-body vs. on the belt; `hand_push`, mean hand + forearm push on head / trunk / arms over the second before they last touched me (x own weight) |
 | tsuppari | each open-hand strike that drains their stamina, paid when it ends (see below) | open-hand strikes landed per second that drained, tsukidashi/tsukitaoshi share |
 | yotsu | at least one hand holding their mawashi (more for both, inside grip) | share of time with a belt grip |
-| henka | at the tachiai (first ~0.6 s): lateral offset from the line between the pair, while they come forward | \|lateral offset\| at first contact |
-| hiki  | moving backward while they move forward and their capture point leaves their feet | backward distance in the last second, hatakikomi/hikiotoshi share |
+| henka | lateral offset off their line of travel while they are still coming at me (each step until they pass, so early pays most) | `henka_side`: \|lateral offset\| at first contact (or as they pass) |
+| hiki  | moving backward while they move forward and their capture point leaves their feet; in `drills_advanced`, the larger of that and the yank (my grips pulling them toward me) | backward distance in the last second, hatakikomi/hikiotoshi share |
+| tsuri | per belt grip a little; with a belt grip, the share of their weight I carry (past a 0.1 floor); a bonus while they are off the clay, carried, not dropping | `carried_peak`, `lift_s` (s held off the clay) |
+
+- **tsuri (lifting by the belt)**. The signal is the share of their weight I carry,
+  by Newton on their whole body: `carried = (m g + m a_z - F_ground) / (m g)`,
+  smoothed ~0.1 s (`SlotTracker._carry`). Only I can hold them up besides the
+  ground, so this is exactly my upward force on them, from grips, belly or anything.
+  Their foot loads alone would mislead: a fall unloads the soles too (in the probe,
+  ground 0.16 of their weight while carrying 0.40 as they toppled), but reads 0 here.
+  Partial lifts pay from the start: taking weight off their soles takes away their
+  grip on the clay, which helps any belt finish. A win: tsuridashi / tsuriotoshi
+  (`kimarite.LIFT`: 0.25 s off the floor on the belt), or a yorikiri / yoritaoshi
+  made while carrying 0.3 of their weight over the last second.
+  `scripts/lift_probe.py` checked it is in reach: a scripted two-hand belt lift,
+  wherever both grips latched, carried 0.3-0.65 of their weight for 0.5 s and the
+  grips alone pulled up to ~2x it, but never got them cleanly airborne. The lift lab
+  (`scripts/lift_lab.py`, CMA-ES over the plan) then found real lifts: median lifts tiny
+  91% over 1 s and holds them off the clay 0.52 s (tsuriotoshi), tiny lifts tiny 71%
+  (0.12 s off), equal bodies 63-73%, tiny lifts median 61%. The giant and short_heavy
+  as lifters found nothing (8-26%): the plan's hands don't get round their own bellies.
+  The best plans sink deep, take the belt at its sides, then tilt the pelvis and lean
+  the head right back while driving the hips up (the belly under them). The carried
+  share stays the main pay; the airborne bonus rewards the rare full lift. Lighter opponents carry far more (tiny: 0.5-0.65); if the rung stalls on
+  tsuri, an opponent-mass dial (light first) is the next lever.
 
 - **tsuppari (open-hand strikes)**, kept apart from oshi: oshi is a steady push,
   tsuppari is a run of separate blows. `strikes.StrikeTracker` already tells the
@@ -88,6 +149,24 @@ touch block and `kimarite.FinishTracker` already measure):
   its strategy pseudo-reward on throughout; with it gone, slots collapse back to one
   answer.
 - Shaping counts only for the slot being played, so the slots are pushed apart.
+
+**Low stance** (built 2026-11-19, in rung `drills_advanced`): staying low (*koshi wo otosu*;
+getting under them, *moguru*) is a modifier on any slot, not a slot, since oshi
+from below and a sunk tsuri lift are both better for it. No new input: A's hip-height
+command (`height_obs`, the one crouch_walk taught; `Wrestler.height_base` follows it,
+so the height action stays relative to it) asks for `low_height` (0.78-0.9) x
+standing in `low_share` (0.3) of episodes, any slot or own; 0 everywhere else, which
+means "your own height". Paid `low_pay` (0.3) x style a step: half for the pelvis at
+or under the asked-for height (`low_band` 0.05 above it fades out), half while
+touching them for being under them (my pelvis / standing `low_under_margin` 0.05
+below theirs / their standing). Added to `_full_pay`, so a win still pays at least
+staying in contact. Wins count by the slot's own finishes. Descriptors: `low_hip`,
+`low_under` (share of touching steps under them) in low episodes, `under` in the
+others. Probe (drills_simple best at 10M, drills, 5 + 5 episodes): asked 0.81-0.87 it
+already holds 0.82-0.88 and is under them 0.49-0.80 of touching steps, against
+0-0.21 (once 0.59) unasked. A drills opponent never punishes a low stance; in bouts
+the counter is the slap-down (hiki), so in `sumo_styles` the bandit picks (slot,
+height) and the opponent's height command goes in the privileged block.
 
 **Free slots**: a discriminator `q(z | features)` over all K slots. Free-slot
 bouts earn `w_disc * (log q(z|s) - log 1/K)` per step. Training it on the named
@@ -204,7 +283,7 @@ Where each wrestler crouches is an env setting, as start positions already are
 ## Order of work
 
 0. Done: strategy block, named slots' shaping / finishes / descriptors, the style
-   dial, the drill rungs (`drills_push`, `drills`).
+   dial, the drill rungs (`drills_simple`, `drills_advanced`).
 1. On the `sumo` rung (which sees `z = 0`, "your call"): log the per-bout
    descriptors (`SlotTracker.descriptors`) and the kimarite histogram at each
    generation. This shows what strategies emerge without help, and whether the

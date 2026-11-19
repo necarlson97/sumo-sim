@@ -3,12 +3,11 @@
 // faint hatching in the shade and a pale rim that lifts the silhouette.
 // Bruises (bruises.gd): spheres in the mesh's own frame; wherever the surface
 // lies inside any of them it takes the flat bruise colour, so overlapping
-// bruises merge into one patch with no seam.
+// bruises merge into one patch with no seam. Large, low-detail noise wobbles
+// the edge (bruise_wobble); bruise_blur softens it but is kept off (crisp style).
 // Swelling (swelling.gd): a hurt joint's flush, set per mesh with instance
 // uniforms (so the cached shared materials stay shared): full swell_color at
 // and past the joint end, fading along the segment over swell_dir.w metres.
-// Grip flush (grip_flush.gd): a holding hand's whole mesh mixed toward
-// flush.rgb by flush.a, the firmer the hold the more.
 // Skin (skin.gdshaderinc): dents, rings, grip pulls and jiggle move the
 // vertices; obj_pos stays where it was, so bruises ride the skin.
 shader_type spatial;
@@ -27,10 +26,12 @@ uniform float rim = 0.12;
 uniform int bruise_count = 0;
 uniform vec4 bruises[32];                // xyz centre (mesh frame), w radius; keep the size in step with bruises.gd MAX
 uniform vec3 bruise_color : source_color = vec3(0.5, 0.3, 0.4);
+uniform float bruise_blur = 0.0;         // m: half-width of the soft edge (0: crisp, antialiased only)
+uniform float bruise_wobble = 0.0;       // m: how far low-detail noise pushes the edge in / out
+uniform float bruise_wobble_freq = 25.0; // 1/m: that noise's scale (25: blobs ~4 cm across)
 instance uniform vec4 swell_at = vec4(0.0);                    // xyz the joint end (mesh frame), w strength 0..1
 instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from the joint along the segment, w fade length (m)
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
-instance uniform vec4 flush = vec4(0.0);                       // rgb colour, a strength 0..1 (grip_flush.gd)
 
 varying vec3 obj_pos;
 varying float skin_press;     // m the skin moved out (< 0 in): skin.gdshaderinc
@@ -47,15 +48,20 @@ void fragment() {
 		for (int i = 0; i < bruise_count; i++) {
 			d = min(d, distance(obj_pos, bruises[i].xyz) - bruises[i].w);
 		}
+		if (bruise_wobble > 0.0) {
+			vec3 q = obj_pos * bruise_wobble_freq;
+			float w = look_noise(q) * 0.7 + look_noise(q * 2.03 + 17.0) * 0.3;
+			d += bruise_wobble * (w - 0.5) * 2.0;
+		}
 		float aa = max(fwidth(d), 1e-5);
-		base = mix(bruise_color, albedo, smoothstep(-aa, aa, d));
+		float e = max(aa, bruise_blur);
+		base = mix(bruise_color, albedo, smoothstep(-e, e, d));
 	}
 	if (swell_at.w > 0.0) {
 		float along = dot(obj_pos - swell_at.xyz, swell_dir.xyz);    // < 0 past the joint end
 		float k = 1.0 - smoothstep(0.15 * swell_dir.w, swell_dir.w, along);
 		base = mix(base, swell_color.rgb, k * swell_at.w);
 	}
-	base = mix(base, flush.rgb, flush.a);
 	base = skin_tint(base, shade, skin_press);
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);

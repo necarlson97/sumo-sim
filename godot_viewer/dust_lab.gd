@@ -2,9 +2,10 @@ extends Node3D
 ## The dust lab: the dohyo's clay dust (dust.gd) on its own, for tuning the look.
 ## A scripted run of ground impacts (a ball dropping onto the clay, weakest to
 ## hardest) and foot slides (a sole dragged over it, a light shuffle to a hard
-## plow), looping.
+## plow) and two bout-ending touches (the win ring in the winner's colour: a
+## soft one, no dust; a hard one with it), looping.
 ##
-##   godot --path godot_viewer res://dust_lab.tscn -- [--only=impact|slide]
+##   godot --path godot_viewer res://dust_lab.tscn -- [--only=impact|slide|win]
 ##
 ## Stills: `-- --shot=/abs/out.png [--at=S]` saves the frame at S seconds and
 ## quits. Camera: `--yaw=RAD --pitch=RAD --dist=M --look=X,Y,Z`.
@@ -12,7 +13,7 @@ extends Node3D
 ## of the way toward the dohyo's clay (dust.gd clay_mix).
 ##
 ## Controls: click the clay for an impact there (1-5 pick its force, shift:
-## hardest) | right-drag orbit | wheel zoom | R restart | space pause |
+## hardest; W makes clicks win touches) | right-drag orbit | wheel zoom | R restart | space pause |
 ## [ ] slower / faster | , . step back / on (paused)
 
 const Style = preload("res://style.gd")
@@ -31,7 +32,12 @@ const SLIDES := [
 	[4.6, 5.1, Vector2(-0.3, 0.6), Vector2(0.15, 0.6), 0.7],
 	[5.4, 5.9, Vector2(0.4, 0.6), Vector2(1.1, 0.6), 1.1],      # a hard plow
 ]
-const LOOP := 7.5
+## Win touches: [t, x, z, smacking force N, the winner's colour]
+const WINS := [
+	[6.6, -0.5, 0.0, 600.0, Color("4f86e0")],      # a soft step out: the ring alone
+	[7.6, 0.5, 0.0, 9000.0, Color("e8604a")],      # thrown down hard: dust too
+]
+const LOOP := 9.0
 const CLICK_FORCES := [2500.0, 4500.0, 6500.0, 8500.0, 12000.0]
 const BALL_R := 0.08
 const SOLE_HALF := Vector3(0.13, 0.03, 0.055)
@@ -51,6 +57,7 @@ var only := ""
 var shot := ""
 var shot_at := 3.1
 var click_force := 6500.0
+var click_win := false
 var _shot_wait := 0.6
 var _balls: Array = []       # [t, at, mesh]
 var _feet: Array = []        # [slide row, mesh]
@@ -111,16 +118,23 @@ func _restart() -> void:
 		(f[1] as Node).queue_free()
 	_balls.clear()
 	_feet.clear()
-	if only != "slide":
+	if only in ["", "impact"]:
 		for row in IMPACTS:
 			_impact(row[0], Vector3(row[1], 0.0, row[2]), row[3])
-	if only != "impact":
+	if only in ["", "slide"]:
 		for row in SLIDES:
 			_slide(row)
+	if only in ["", "win"]:
+		for row in WINS:
+			_impact(row[0], Vector3(row[1], 0.0, row[2]), row[3], row[4])
 
 
-func _impact(at_t: float, at: Vector3, smack: float) -> void:
-	dust.impact(at_t, at, smack)
+## A ball dropping onto the clay; with `win` (the winner's colour), a bout-ending touch.
+func _impact(at_t: float, at: Vector3, smack: float, win = null) -> void:
+	if win is Color:
+		dust.win(at_t, at, win, smack)
+	else:
+		dust.impact(at_t, at, smack)
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = BALL_R
@@ -180,7 +194,7 @@ func _process(delta: float) -> void:
 			_restart()
 	_show()
 	if caption.visible:
-		caption.text = "t %.2f s  ×%.2f   click force %d N%s" % [t, time_scale, roundi(click_force), "   (paused)" if paused else ""]
+		caption.text = "t %.2f s  ×%.2f   click %s %d N%s" % [t, time_scale, "win" if click_win else "force", roundi(click_force), "   (paused)" if paused else ""]
 	if shot != "":
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
@@ -194,7 +208,7 @@ func _build_ui() -> void:
 	caption = Style.label("", 16, Style.INK)
 	caption.position = Vector2(18, 14)
 	ui.add_child(caption)
-	var help := Style.label("click the clay for an impact (1-5 force, shift: hardest)  ·  right-drag orbit  ·  wheel zoom  ·  R restart  ·  space pause  ·  [ ] speed  ·  , . step", 13, Style.INK_SOFT, 600)
+	var help := Style.label("click the clay for an impact (1-5 force, shift: hardest, W: win touch)  ·  right-drag orbit  ·  wheel zoom  ·  R restart  ·  space pause  ·  [ ] speed  ·  , . step", 13, Style.INK_SOFT, 600)
 	help.position = Vector2(18, 40)
 	ui.add_child(help)
 	add_child(ui)
@@ -216,7 +230,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			var d := cam.project_ray_normal(event.position)
 			if d.y < -1e-4:
 				var at := o + d * (-o.y / d.y)
-				_impact(t + 0.35, at, CLICK_FORCES[-1] if event.shift_pressed else click_force)
+				_impact(t + 0.35, at, CLICK_FORCES[-1] if event.shift_pressed else click_force,
+					WINS[1][4] if click_win else null)
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_R:
@@ -231,6 +246,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				t = maxf(t - 1.0 / 60.0, 0.0)
 			KEY_PERIOD:
 				t += 1.0 / 60.0
+			KEY_W:
+				click_win = not click_win
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 				click_force = CLICK_FORCES[event.keycode - KEY_1]
 

@@ -1,4 +1,4 @@
-"""Gymnasium environment: one learning wrestler (A), optional box or opponent (B).
+"""Gymnasium environment: one learning wrestler (A), optionally an opponent (B).
 
 Observation and action layouts are identical for every curriculum stage, so a
 policy trained on one stage can be loaded straight into the next (absent
@@ -24,56 +24,69 @@ from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
 
-CMD_DIM = 18
-# The self block ends with the walk command's three actions and the gait
-# generator's state (sin, cos of its phase, how engaged it is): 6 inputs added
-# after the first ladder rungs were trained, at the end of the self block so
-# older policies' inputs are a prefix of it (see obs_columns).
+# The observation, block by block (SumoEnv.observe concatenates them in this order).
+# Each block's size and meaning is below; OBS_LAYOUTS lists every layout a saved
+# policy may have, by block name, and layout_map moves weights and inputs between
+# any two of them (train.py load_init, opponent.FrozenPolicy).
+#
+# self: own body. It ends with the walk command's three actions and the gait
+# generator's state (sin, cos of its phase, how engaged it is): the "gait" block,
+# 6 inputs added after the first ladder rungs were trained.
 SELF_DIM_PRE_GAIT = 198
 GAIT_OBS = 6
 SELF_DIM = SELF_DIM_PRE_GAIT + GAIT_OBS
 OPP_DIM = 37
-BOX_DIM = 17
+# The command (Stage.command_obs; stages.C_*): walk velocity, goal, facing, gaze
+# (CMD_MAIN), then the gait clock (sin, cos of the stride phase, added later).
+# Until 2026-11-19 a box-mode one-hot (3) and a "fight" flag (1) sat between
+# them, and a box block (17) before the command: retired with the box and
+# mannequin stages (the fight flag said nothing the opponent block's present
+# flag doesn't).
+CMD_MAIN = 12
+CLOCK_DIM = 2
+CMD_DIM = CMD_MAIN + CLOCK_DIM
 ACTION_LIMIT = 4.0
-# N: lighter opponent / box contacts don't have their closing speed measured (impacts
+# N: lighter opponent contacts don't have their closing speed measured (impacts
 # need far more than this, so it only saves the work)
 SPEED_MIN_FORCE = 20.0
 # s after the episode starts in which no ground thud opens: the bodies settle
 # onto the clay from where they were placed (spikes of several kN at ~2 m/s)
 THUD_SETTLE = 0.15
-# Who is wrestling (added for body randomization, at the very end so every older
-# layout is a prefix-with-gaps of today's): own height and weight z, the log of
-# each of own Modifiers (as the tags declare them), the opponent's height and
-# weight z (0 without one). All zero for the untagged median wrestler alone.
+# The replay's winces (recording only; godot_viewer/face.gd): each eye shuts while
+# the contact force on its side of the body (raw N from anything but the ground,
+# summed over the contacts left / right of the chest's midline) is past
+# WINCE_FORCE, so a hard press shuts it as well as a blow, and each eye goes by
+# its own side. Contacts within WINCE_MID of the midline count on both sides.
+# Spans of one side less than WINCE_MERGE apart are joined (the viewer holds an
+# eye shut a little past each span's end too).
+WINCE_FORCE = 800.0
+WINCE_MID = 0.04      # m
+WINCE_MERGE = 0.1     # s
+# Who is wrestling (added for body randomization): own height and weight z, the
+# log of each of own Modifiers (as the tags declare them), the opponent's height
+# and weight z (0 without one). All zero for the untagged median wrestler alone.
 MOD_FIELDS = [f.name for f in fields(Modifiers) if f.name not in TRAIT_FIELDS + LATE_FIELDS]
 BODY_OBS = 2 + len(MOD_FIELDS) + 2
-PRE_BODY_OBS_DIM = SELF_DIM + OPP_DIM + BOX_DIM + CMD_DIM + 1
-# Handedness (added for mirror-symmetry training, last again): own and the
-# opponent's, +1 right-handed, -1 left-handed, 0 neither (Athlete.handedness).
-# The mirror image of a right-hander is a left-hander (sumo/mirror.py).
+# Handedness (added for mirror-symmetry training): own and the opponent's, +1
+# right-handed, -1 left-handed, 0 neither (Athlete.handedness). The mirror image
+# of a right-hander is a left-hander (sumo/mirror.py).
 HAND_OBS = 2
-PRE_HAND_OBS_DIM = PRE_BODY_OBS_DIM + BODY_OBS
 # Body-shape and muscle-character traits (Low Centre, Long Reach, Leggy, Supple,
-# Twitchy, Diesel; added after handedness, last again): the log of own
-# Modifiers in athlete.TRAIT_FIELDS.
+# Twitchy, Diesel): the log of own Modifiers in athlete.TRAIT_FIELDS.
 TRAIT_OBS = len(TRAIT_FIELDS)
-PRE_TRAIT_OBS_DIM = PRE_HAND_OBS_DIM + HAND_OBS
-# Hip height command (added for the crouch_walk rung, last again): the pelvis
-# height asked for, x neutral standing, minus 1 (0 = stand normally), and 1 when
-# there is one (Stage.height_obs; 0, 0 in stages that don't ask).
+# Hip height command (added for the crouch_walk rung): the pelvis height asked
+# for, x neutral standing, minus 1 (0 = stand normally), and 1 when there is one
+# (Stage.height_obs; 0, 0 in stages that don't ask).
 HEIGHT_OBS = 2
-PRE_HEIGHT_OBS_DIM = PRE_TRAIT_OBS_DIM + TRAIT_OBS
-# Balance sensing (added for push recovery, last again; SumoEnv.foot_pressure),
-# all in the heading frame: each foot's ground force / body weight (l, r); each
-# foot's centre of pressure minus its foot site (x, y; l then r; 0 when the foot
+# Balance sensing (added for push recovery; SumoEnv.foot_pressure), all in the
+# heading frame: each foot's ground force / body weight (l, r); each foot's
+# centre of pressure minus its foot site (x, y; l then r; 0 when the foot
 # carries nothing); the capture point (CoM + CoM velocity / omega, omega =
 # sqrt(g / CoM height): where a step would stop the body) relative to the waist
 # root (x, y); and the capture point minus the overall centre of pressure (x, y;
 # 0 with no foot loaded). What soles and an inner ear would tell a wrestler.
 FOOT_OBS = 10
-PRE_FOOT_OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
-# Touch (added for the mannequin and bout rungs, last of the actor's inputs, before
-# the privileged block; SumoEnv._touch_obs), all zero without an opponent:
+# Touch (added for the bout rungs; SumoEnv._touch_obs), all zero without an opponent:
 #   the opponent's balance, as FOOT_OBS (foot loads / their weight, centres of
 #     pressure, capture point -- relative to their waist root -- and capture point
 #     minus centre of pressure), in my heading frame;
@@ -83,27 +96,20 @@ PRE_FOOT_OBS_DIM = PRE_HEIGHT_OBS_DIM + HEIGHT_OBS
 #   each of their hands holding me: on my mawashi, the point held (my pelvis frame);
 #   what I feel of them: their force on my head and trunk, and on my limbs (contacts
 #     and grips, over the control step, / my weight), in my heading frame.
-# On unless SUMO_TOUCH_OBS=0 (the older layout, without it; on since harder_perturbed);
-# obs_columns maps the older layout into it.
-TOUCH_ON = os.environ.get("SUMO_TOUCH_OBS", "1") == "1"
 GRIP_OBS = 5                       # per hand of mine
 HELD_OBS = 4                       # per hand of theirs
-TOUCH_OBS = (FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6) if TOUCH_ON else 0
-PRE_TOUCH_ACTOR_DIM = PRE_FOOT_OBS_DIM + FOOT_OBS
-# Strategy code `z` (added for the drill rungs, last of the actor's inputs; docs/
-# strategies.md, sumo/strategies.py): a one-hot over STRAT_K slots, constant for the
-# episode (Stage.strategy_obs). All zero = "your call", as in every stage before
-# the drills and in a share of drill and bout episodes.
+TOUCH_OBS = FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6
+# Strategy code `z` (added for the drill rungs; docs/strategies.md,
+# sumo/strategies.py): a one-hot over STRAT_K slots, constant for the episode
+# (Stage.strategy_obs). All zero = "your call", as in every stage before the
+# drills and in a share of drill and bout episodes.
 STRAT_K = 8
-PRE_STRAT_ACTOR_DIM = PRE_TOUCH_ACTOR_DIM + TOUCH_OBS
 # The Tag Tinkerer's dependent effects and handedness strength (added for the
-# sumo rung's trait balancing, last of the actor's inputs again): the log of own
-# Modifiers in athlete.LATE_FIELDS (start stamina, pain tolerance, foot and touch
-# feel, joint endurance, tachiai strength, dominant and off arm). None has a side:
-# the arms are "dominant" / "off", and handedness says which is which.
+# sumo rung's trait balancing): the log of own Modifiers in athlete.LATE_FIELDS
+# (start stamina, pain tolerance, foot and touch feel, joint endurance, tachiai
+# strength, dominant and off arm). None has a side: the arms are "dominant" /
+# "off", and handedness says which is which.
 LATE_OBS = len(LATE_FIELDS)
-PRE_LATE_ACTOR_DIM = PRE_STRAT_ACTOR_DIM + STRAT_K
-ACTOR_OBS_DIM = PRE_LATE_ACTOR_DIM + LATE_OBS
 # Privileged inputs, for the critic only (asymmetric actor-critic): train.py
 # keeps the actor's weights on them at zero, so the policy never depends on them
 # and a bout needs nothing it can't sense. The push being applied
@@ -112,16 +118,100 @@ ACTOR_OBS_DIM = PRE_LATE_ACTOR_DIM + LATE_OBS
 # (log of real / shown, per MOD_FIELDS; 0 unless body randomization hides some).
 PUSH_PRIV = 8
 PRIV_OBS = PUSH_PRIV + len(MOD_FIELDS)
-OBS_DIM = ACTOR_OBS_DIM + PRIV_OBS
-# The gait clock (last two command entries) was added after the first ladder
-# rungs were trained. Policies saved before it see two fewer inputs: the
-# clock entries are simply absent (see opponent.FrozenPolicy, train.py --init).
-CLOCK_OBS = [SELF_DIM + OPP_DIM + BOX_DIM + 16, SELF_DIM + OPP_DIM + BOX_DIM + 17]
-PRE_GAIT_OBS_DIM = PRE_BODY_OBS_DIM - GAIT_OBS
-PRE_CLOCK_OBS_DIM = PRE_GAIT_OBS_DIM - 2
-PRE_TOUCH_OBS_DIM = PRE_TOUCH_ACTOR_DIM + PRIV_OBS    # the layout before the touch block
-PRE_STRAT_OBS_DIM = PRE_STRAT_ACTOR_DIM + PRIV_OBS    # the layout before the strategy code
-PRE_LATE_OBS_DIM = PRE_LATE_ACTOR_DIM + PRIV_OBS      # the layout before the late trait block
+
+OBS_BLOCKS = {
+    "self": SELF_DIM_PRE_GAIT, "gait": GAIT_OBS, "opp": OPP_DIM,
+    "box": 17,                                       # retired 2026-11-19
+    "cmd": CMD_MAIN,
+    "cmd_box": 3, "cmd_fight": 1,                    # retired 2026-11-19
+    "clock": CLOCK_DIM, "time_left": 1, "body": BODY_OBS, "hand": HAND_OBS, "trait": TRAIT_OBS,
+    "height": HEIGHT_OBS, "foot": FOOT_OBS, "touch": TOUCH_OBS, "strat": STRAT_K, "late": LATE_OBS,
+    "priv": PRIV_OBS,
+}
+# Every observation layout a saved policy may have, oldest first; the last is
+# today's. To add or remove inputs: a new block in OBS_BLOCKS (if any), a new
+# layout here, the observation code (SumoEnv.observe) and the mirror map
+# (sumo/mirror.py). Loading, widening / narrowing, opponents and the normalizer
+# follow from the block names (layout_map), and scripts/check_layouts.py checks
+# every layout round-trips. Policies are saved with their layout's name (the
+# VecNormalize pickle's `obs_layout`, train.py); ones saved before that (every
+# layout up to v11_late) are known by their input count, unique among them.
+OBS_LAYOUTS = {
+    "v0": ["self", "opp", "box", "cmd", "cmd_box", "cmd_fight", "time_left"],
+    "v1_clock": ["self", "opp", "box", "cmd", "cmd_box", "cmd_fight", "clock", "time_left"],
+    "v2_gait": ["self", "gait", "opp", "box", "cmd", "cmd_box", "cmd_fight", "clock", "time_left"],
+}
+_prev = OBS_LAYOUTS["v2_gait"]
+for _name, _add in (("v3_body", "body"), ("v4_hand", "hand"), ("v5_trait", "trait"),
+                    ("v6_height", "height"), ("v7_foot", "foot"), ("v8_priv", "priv")):
+    _prev = OBS_LAYOUTS[_name] = _prev + [_add]
+for _name, _add in (("v9_touch", "touch"), ("v10_strat", "strat"), ("v11_late", "late")):
+    _prev = OBS_LAYOUTS[_name] = _prev[:-1] + [_add, "priv"]           # the actor's last, before priv
+UNTAGGED_LAYOUTS = list(OBS_LAYOUTS)        # saved before layouts were named: known by input count
+OBS_LAYOUTS["v12_no_box"] = [b for b in _prev if b not in ("box", "cmd_box", "cmd_fight")]
+OBS_LAYOUT = "v12_no_box"                   # today's
+
+
+def layout_dim(name: str) -> int:
+    return sum(OBS_BLOCKS[b] for b in OBS_LAYOUTS[name])
+
+
+def block_slices(name: str | None = None) -> dict[str, slice]:
+    """Each block's columns in layout `name` (default today's)."""
+    out, at = {}, 0
+    for b in OBS_LAYOUTS[name or OBS_LAYOUT]:
+        out[b] = slice(at, at + OBS_BLOCKS[b])
+        at += OBS_BLOCKS[b]
+    return out
+
+
+_BY_DIM: dict[int, str] = {}
+for _name in UNTAGGED_LAYOUTS:
+    assert layout_dim(_name) not in _BY_DIM, f"layouts {_BY_DIM[layout_dim(_name)]} and {_name} share a size"
+    _BY_DIM[layout_dim(_name)] = _name
+
+
+def layout_of(n_in: int, tag: str | None = None) -> str:
+    """The layout of a saved policy with `n_in` inputs: its saved name if it has one
+    (`tag`), else the untagged layout of that size."""
+    if tag is not None:
+        assert tag in OBS_LAYOUTS and layout_dim(tag) == n_in, (tag, n_in)
+        return tag
+    if n_in in _BY_DIM:
+        return _BY_DIM[n_in]
+    if n_in == layout_dim(OBS_LAYOUT):      # today's, saved without its normalizer
+        return OBS_LAYOUT
+    raise ValueError(f"no known observation layout with {n_in} inputs (now {layout_dim(OBS_LAYOUT)})")
+
+
+def saved_layout(zip_path: str, n_in: int) -> str:
+    """layout_of for a policy file: the name saved in its _vecnormalize.pkl, if any."""
+    import pickle
+    vn = zip_path[:-4] + "_vecnormalize.pkl"
+    tag = None
+    if os.path.exists(vn):
+        with open(vn, "rb") as f:
+            tag = pickle.load(f).__dict__.get("obs_layout")  # (an unpickled VecNormalize recurses on a missing getattr)
+    return layout_of(n_in, tag)
+
+
+def layout_map(old: str, new: str | None = None) -> np.ndarray:
+    """For each column of layout `old`, its column in layout `new` (default today's),
+    or -1 where `new` has no such input (a retired block). Blocks only `new` has are
+    simply never hit (new inputs)."""
+    ns = block_slices(new)
+    out = []
+    for b, s in block_slices(old).items():
+        out += list(range(ns[b].start, ns[b].stop)) if b in ns else [-1] * (s.stop - s.start)
+    return np.asarray(out, dtype=int)
+
+
+_S = block_slices()
+OBS_DIM = layout_dim(OBS_LAYOUT)
+ACTOR_OBS_DIM = _S["priv"].start
+CMD0 = _S["cmd"].start                      # the command block's first column (stages.C_* index it)
+assert _S["clock"].start == CMD0 + CMD_MAIN  # the command block is contiguous
+assert _S["opp"].start == SELF_DIM
 
 # Inputs that only an opponent fills (the opponent block, their sizes and
 # handedness in the body block, the touch block), today's columns; OPP_PRESENT is
@@ -129,37 +219,11 @@ PRE_LATE_OBS_DIM = PRE_LATE_ACTOR_DIM + PRIV_OBS      # the layout before the la
 # flag set never had an opponent: those inputs were constant zeros to it, their
 # first-layer weights never trained (see opponent.FrozenPolicy, train.py
 # silence_unseen_opponent).
-_BODY_OPP = PRE_BODY_OBS_DIM + 2 + len(MOD_FIELDS)                 # body block: opponent's height, weight z
-OPP_PRESENT = SELF_DIM
-OPPONENT_COLUMNS = np.concatenate([np.arange(SELF_DIM, SELF_DIM + OPP_DIM), [_BODY_OPP, _BODY_OPP + 1],
-                                   [PRE_HAND_OBS_DIM + 1],                # their handedness
-                                   np.arange(PRE_TOUCH_ACTOR_DIM, PRE_STRAT_ACTOR_DIM)]).astype(int)
-
-
-def obs_columns(n_old: int) -> np.ndarray:
-    """For a policy with `n_old` inputs (an older observation layout), the
-    columns of today's observation it saw, in its own order."""
-    if n_old == OBS_DIM:
-        return np.arange(OBS_DIM)
-    priv = np.arange(ACTOR_OBS_DIM, OBS_DIM)
-    if n_old == PRE_LATE_OBS_DIM:
-        return np.concatenate([np.arange(PRE_LATE_ACTOR_DIM), priv])
-    if n_old == PRE_STRAT_OBS_DIM:
-        return np.concatenate([np.arange(PRE_STRAT_ACTOR_DIM), priv])
-    if TOUCH_ON and n_old == PRE_TOUCH_OBS_DIM:
-        return np.concatenate([np.arange(PRE_TOUCH_ACTOR_DIM), priv])
-    if n_old in (PRE_TOUCH_ACTOR_DIM, PRE_FOOT_OBS_DIM, PRE_HEIGHT_OBS_DIM, PRE_TRAIT_OBS_DIM, PRE_HAND_OBS_DIM):
-        return np.arange(n_old)
-    cols = np.arange(PRE_BODY_OBS_DIM)       # every older layout predates the body block
-    if n_old == PRE_BODY_OBS_DIM:
-        return cols
-    gait = np.arange(SELF_DIM_PRE_GAIT, SELF_DIM)
-    keep = np.setdiff1d(cols, gait)
-    if n_old == PRE_GAIT_OBS_DIM:
-        return keep
-    if n_old == PRE_CLOCK_OBS_DIM:
-        return np.setdiff1d(keep, CLOCK_OBS)
-    raise ValueError(f"no known observation layout with {n_old} inputs (now {OBS_DIM})")
+_BODY_OPP = _S["body"].start + 2 + len(MOD_FIELDS)                  # body block: opponent's height, weight z
+OPP_PRESENT = _S["opp"].start
+OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [_BODY_OPP, _BODY_OPP + 1],
+                                   [_S["hand"].start + 1],                # their handedness
+                                   np.arange(_S["touch"].start, _S["touch"].stop)]).astype(int)
 
 
 REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
@@ -323,10 +387,7 @@ class SumoEnv(gym.Env):
         self.is_ground = [g == self.floor or n.startswith(("clay", "bale_", "edge_bale_"))
                           for g, n in enumerate(names)]
         self.is_ring_bale = [n.startswith("bale_") for n in names]
-        self.box_body = m.body("box").id if spec.box else -1
-        self.box_geom = m.geom("box").id if spec.box else -1
-        self.box_root_q = m.jnt_qposadr[m.joint("box_root").id] if spec.box else -1
-        # geom -> owning wrestler index (-1 = world / box)
+        # geom -> owning wrestler index (-1 = world)
         self.geom_owner = np.full(m.ngeom, -1)
         for i, w in enumerate(self.wrestlers):
             self.geom_owner[w.geoms] = i
@@ -339,7 +400,7 @@ class SumoEnv(gym.Env):
             if len(self.wrestlers) > 1 else []
         # what each wrestler's hands may grab, as geom -> (body, max hold force, that
         # force before grip_resist, reach): the opponent's mawashi (wrapped-finger
-        # grip), the rest of them (flesh), the box. A slippery (high grip_resist)
+        # grip) and the rest of them (flesh). A slippery (high grip_resist)
         # opponent is harder to hold, and slips short of the reach.
         gc = self.cfg.grip
         self.grippable = []
@@ -350,12 +411,10 @@ class SumoEnv(gym.Env):
                     for x in o.geoms:
                         f, r = (gc.max_force_mawashi, gc.reach_mawashi) if x == o.mawashi_geom                             else (gc.max_force_flesh, gc.reach_flesh)
                         g[int(x)] = (int(m.geom_bodyid[x]), f / o.mods.grip_resist, f, r)
-            if self.box_geom >= 0:
-                g[self.box_geom] = (self.box_body, gc.max_force_box, gc.max_force_box, gc.reach_box)
             self.grippable.append(g)
         self._f6 = np.zeros(6)
-        # stages may change model constants for an episode (the mannequin's sole
-        # friction); every reset starts from the built model's
+        # stages may change model constants for an episode (until 2026-11-19 the
+        # mannequin's sole friction); every reset starts from the built model's
         self._geom_friction0 = m.geom_friction.copy()
         self._geom_priority0 = m.geom_priority.copy()
         # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
@@ -439,9 +498,13 @@ class SumoEnv(gym.Env):
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
-                          "balance": [], "ring": []}
+                          "balance": [], "ring": [], "winces": []}
                          for _ in self.wrestlers]
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
+        # per wrestler, the most force on its left / right side in any physics step
+        # since the last frame, and each side's latest wince span ([t0, t1, side])
+        self._side_max = np.zeros((len(self.wrestlers), 2))
+        self._wince_last = [[None, None] for _ in self.wrestlers]
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
         self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "ripples": [], "touches": [], "motion": [],
@@ -531,7 +594,7 @@ class SumoEnv(gym.Env):
                     o = self.wrestlers[1 - i]
                     if any(g.body != b and g.body in o.body_ids for g, b in zip(w.grips, held)):
                         self._face_pending[i]["strike"] = True
-                if TOUCH_ON and self.opp is not None:
+                if self.opp is not None:
                     self._feel_grips(i)
                 w.actuate(d, h)
             self.stage.perturb(self, h)
@@ -591,6 +654,7 @@ class SumoEnv(gym.Env):
         for log in [self.step_log] + self.face_log + self.event_log:
             for v in log.values():
                 v.clear()
+        self._wince_last = [[None, None] for _ in self.wrestlers]
         self.push_log.clear()
         self._push_open.clear()
         self.assist_log.clear()
@@ -632,8 +696,7 @@ class SumoEnv(gym.Env):
         n = len(self.wrestlers)
         return {"floor_geoms": [set() for _ in range(n)],    # own geoms that touched the floor
                 "out_of_ring": [False] * n,                   # touched floor outside the dohyo
-                "floor_t": [{} for _ in range(n)],            # geom -> (sim time of first touch, outside)
-                "box_out": False}
+                "floor_t": [{} for _ in range(n)]}            # geom -> (sim time of first touch, outside)
 
     def _scan_contacts(self, dt: float | None = None):
         """Accumulate floor-touch events, refresh each wrestler's foot-contact flags,
@@ -647,6 +710,8 @@ class SumoEnv(gym.Env):
             nw = len(self.wrestlers)
             self._cf, self._cp, self._cf_opp = np.zeros(nw), np.zeros((nw, 3)), np.zeros(nw)
             self._cmax = [(0.0, -1, None, -1)] * nw   # strongest contact on each: (N, own geom, point, other geom)
+            side_f = np.zeros((nw, 2))                 # N on each one's left / right side (winces)
+            chest = [(d.xpos[w.b["chest"]], d.xmat[w.b["chest"]].reshape(3, 3)[:, 1]) for w in self.wrestlers]
         for w in self.wrestlers:
             w.foot_contact[:] = 0.0
         region_force = [np.zeros(3) for _ in self.wrestlers]
@@ -710,17 +775,15 @@ class SumoEnv(gym.Env):
                                 acc[0] += fn
                                 acc[1] = max(acc[1], v)
                                 acc[2] = acc[2] + pos[ci] * fn
-                elif other == self.box_geom and outside:
-                    ev["box_out"] = True
                 continue
             oa, ob = owner_of[a], owner_of[b]
             if oa < 0 and ob < 0:
                 continue
-            if dt is not None and oa != ob:      # opponent or box contact: possible impact
+            if dt is not None and oa != ob:      # opponent contact: possible impact
                 p = pos[ci]
                 mujoco.mj_contactForce(self.model, d, ci, self._f6)
                 fn = abs(self._f6[0])
-                if TOUCH_ON and oa >= 0 and ob >= 0:     # felt: +f on geom2, -f on geom1
+                if oa >= 0 and ob >= 0:     # felt: +f on geom2, -f on geom1
                     f = d.contact.frame[ci].reshape(3, 3).T @ self._f6[:3]
                     self._feel[ob][self._limb_of[int(b)]] += f
                     self._feel[oa][self._limb_of[int(a)]] -= f
@@ -752,6 +815,11 @@ class SumoEnv(gym.Env):
                                 self._cf_opp[me] += fn
                             if fn > self._cmax[me][0]:
                                 self._cmax[me] = (fn, int(own), p.copy(), int(b if own == a else a))
+                            lat = chest[me][1] @ (p - chest[me][0])     # + = toward its left
+                            if lat > -WINCE_MID:
+                                side_f[me, 0] += fn
+                            if lat < WINCE_MID:
+                                side_f[me, 1] += fn
             if a in hand_of:                     # a hand touching something
                 i, h = hand_of[a]
                 touching[i][h].add(b)
@@ -766,6 +834,7 @@ class SumoEnv(gym.Env):
             if self.finish is not None:
                 self.finish.add_time(dt)
         if rec:
+            np.maximum(self._side_max, side_f, out=self._side_max)
             self._note_impacts()
             self._note_thuds(ground_acc, dt)
         return touching
@@ -941,24 +1010,16 @@ class SumoEnv(gym.Env):
             ]
             opp_obs = np.concatenate([np.asarray(p, dtype=float).ravel() for p in parts])
 
-        box_obs = np.zeros(BOX_DIM)
-        if self.box_body >= 0:
-            b = self.box_body
-            Rb = d.xmat[b].reshape(3, 3)
-            vel = self._body_vel(b)
-            box_obs = np.concatenate([[1.0], hp(d.xpos[b]), hv(vel[3:]), hv(Rb[:, 2]), hv(Rb[:, 0]),
-                                      hv(vel[:3]), [R - np.hypot(*d.xpos[b][:2])]])
-
         cmd = self.stage.command_obs(self, i)
         t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
-        touch = self._touch_obs(i, hp, hv) if TOUCH_ON else []
+        touch = self._touch_obs(i, hp, hv)
         feet = self._balance_obs(w, hp, hv)
         if w.mods.foot_feel < 1.0:        # thick soles: noisy foot loads and centres of pressure
             self._numb(feet, slice(0, 2), w.mods.foot_feel, FEEL_NOISE["foot_load"])
             self._numb(feet, slice(2, 6), w.mods.foot_feel, FEEL_NOISE["foot_cop"])
-        if TOUCH_ON and self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
+        if self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
             self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
-        obs = np.concatenate([self_obs, opp_obs, box_obs, cmd, t_left, self._body_obs[i],
+        obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
                               self.stage.height_obs(self, i), feet, touch,
                               self.stage.strategy_obs(self, i), self._late_obs[i],
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
@@ -1108,6 +1169,18 @@ class SumoEnv(gym.Env):
             ring += [0.0] * 5
         return balance, r3(ring)
 
+    def _strategy_name(self, i: int) -> str | None:
+        """The strategy slot wrestler i is asked to play (Stage.strategy_obs), by name:
+        a named slot (strategies.SLOTS), "own-N" for the Nth free slot, "own" for
+        "your call" (all zero) where the stage asks one (Stage.asks_strategy), else
+        None. For the replay's stat card icon."""
+        from .strategies import OWN, SLOTS
+        z = np.asarray(self.stage.strategy_obs(self, i))
+        if not z.any():
+            return OWN if self.stage.asks_strategy(self, i) else None
+        k = int(np.argmax(z))
+        return SLOTS[k] if k < len(SLOTS) else f"own-{k - len(SLOTS) + 1}"
+
     def _hidden_errors(self, i: int) -> np.ndarray:
         """Privileged: log(real / shown) of each MOD_FIELDS modifier (0 when shown = real)."""
         if i >= len(self._built_for):
@@ -1123,21 +1196,10 @@ class SumoEnv(gym.Env):
         mujoco.mj_objectVelocity(self.model, self.data, mujoco.mjtObj.mjOBJ_SITE, site, res, 0)
         return res[3:]
 
-    def _body_vel(self, body: int) -> np.ndarray:
-        res = np.zeros(6)
-        mujoco.mj_objectVelocity(self.model, self.data, mujoco.mjtObj.mjOBJ_BODY, body, res, 0)
-        return res   # [angular(3), linear(3)] world frame
-
     # ------------------------------------------------------------------ helpers for stages
     def heading_xy(self, i: int, p_world: np.ndarray) -> np.ndarray:
         o, Rh, _ = self.wrestlers[i].heading(self.data)
         return ((np.asarray(p_world, float) - o) @ Rh)
-
-    def set_box(self, xy, yaw: float):
-        hz = self.model.geom_size[self.box_geom][2]
-        r = self.box_root_q
-        self.data.qpos[r:r + 3] = (xy[0], xy[1], hz + 0.001)
-        self.data.qpos[r + 3:r + 7] = (np.cos(yaw / 2), 0, 0, np.sin(yaw / 2))
 
     # ------------------------------------------------------------------ recording / render
     def _record_pushes(self):
@@ -1208,6 +1270,8 @@ class SumoEnv(gym.Env):
         self.stall_log.append(None if s is None else round(float(s), 3))
         t = round(self.rec_t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
+            if not log["stamina"]:      # the episode's first frame: its strategy slot (constant)
+                log["strategy"] = self._strategy_name(self.wrestlers.index(w))
             log["stamina"].append(round(float(w.muscles.body_stamina), 3))
             log["effort"].append(round(float(w.muscles.avg_effort), 3))     # what drains it (sweat icons)
             # per joint, its more tired muscle group, in % (the stat card's body figure)
@@ -1221,6 +1285,18 @@ class SumoEnv(gym.Env):
             if ev["strike"]:
                 log["strikes"].append(t)
             ev["hit"], ev["strike"] = None, False
+        for i, log in enumerate(self.face_log):
+            for k, side in enumerate("lr"):
+                if self._side_max[i, k] <= WINCE_FORCE:
+                    continue
+                span = self._wince_last[i][k]
+                if span is not None and t - span[1] <= WINCE_MERGE + 1e-6:
+                    span[1] = t
+                else:
+                    span = [t, t, side]
+                    log["winces"].append(span)
+                    self._wince_last[i][k] = span
+        self._side_max[:] = 0.0
         for i, (w, log) in enumerate(zip(self.wrestlers, self.event_log)):
             row = []
             for h, g in enumerate(w.grips):

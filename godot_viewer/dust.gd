@@ -7,6 +7,11 @@ extends Node3D
 ##           pellet's own width (a slight taper), so it reads as one thick
 ##           arcing stroke; it shortens into a bead as it lands, then sinks
 ##   heavy   a ring on the clay spreading from a big impact
+##   hit     a blow landing on a wrestler: 1-3 pellets in their colour flung off
+##           the spot it landed, falling to the clay
+##   win     the bout-ending touch: a ring in the winner's colour, whatever the
+##           force (with the impact's dust too if it was hard enough), and a
+##           thinner echo ring just after it
 ##
 ## All of it is worked out from the time since it was thrown (update(t)), so
 ## slowmo and scrubbing work as for the skin. Every source is one cluster,
@@ -17,6 +22,10 @@ extends Node3D
 ##   impact(t, at, smack, dir)  a blow to the ground at `at` (on the clay) with
 ##          smacking force `smack` (N, as HitConfig's), thrown out round it or
 ##          mostly along `dir` (horizontal) if given
+##   win(t, at, colour, smack)  the bout-ending touch: as impact() (no dust under
+##          IMPACT_MIN) but always ringing, in `colour`
+##   hit(t, at, out, colour, k)  a blow landing at `at` (on the body, in the air),
+##          its pellets thrown round `out` (away from the body), `k` 0..1 how hard
 ##   slide(samples)  a foot sliding: [t, at, vel, load] per sample (the sole's
 ##          leading edge, its level velocity in m/s, its load in body weights);
 ##          dust comes off with load × speed (the work friction grinds in)
@@ -45,6 +54,16 @@ const SLUG_TAPER := 0.35      # the tail's radius is this much less than the hea
 const SLUG_LINGER := 0.18     # s a landed bead sits on the clay ...
 const SLUG_SINK := 0.14       # ... then sinks over
 const RING_TIME := 0.45       # s
+const HIT_PELLETS := Vector2(1.0, 3.0)    # pellets a blow flings, light .. hard
+const HIT_SPEED := Vector2(1.1, 2.2)      # m/s they leave at, likewise
+const HIT_SPREAD := 40.0                  # degrees off `out` they scatter
+const HIT_RADIUS := Vector2(0.012, 0.019) # m, light .. hard
+const HIT_CLAY_MIX := 0.1                 # their colour toward the clay (less than the dust's)
+const RING_FADE := 0.15       # s at the end of a ring's life it fades out over
+const WIN_RING := Vector2(0.4, 0.75)      # m: a win ring's radius, softest .. full-dust touch
+const WIN_WIDTH := Vector2(0.045, 0.08)   # m: its band
+const WIN_TIME := 0.9         # s it lasts
+const WIN_ECHO := 0.14        # s after it the echo ring starts (0.6 its width, 1.25 its radius)
 
 static var clay_mix := 0.35   # how far every colour is mixed toward the dohyo's clay
 
@@ -74,10 +93,71 @@ func clear() -> void:
 
 ## A smacking-force blow to the clay (see the header).
 func impact(t: float, at: Vector3, smack: float, dir := Vector3.ZERO) -> void:
-	var a := clampf(log(smack / IMPACT_MIN) / log(IMPACT_FULL / IMPACT_MIN), 0.0, 1.0)
 	if smack < IMPACT_MIN:
 		return
 	var src := _new_source()
+	_throw(src, t, at, smack, dir)
+	if smack >= RING_FORCE:
+		var a := _impact_amount(smack)
+		_add_ring(src, t, at, 0.2 + 0.45 * a, 0.02 + 0.035 * a, RING_TIME)
+
+
+## The bout-ending touch (see the header): the impact's dust, if it had any,
+## under a ring (and its echo) in the winner's `colour` instead of the dust's.
+func win(t: float, at: Vector3, colour: Color, smack := 0.0, dir := Vector3.ZERO) -> void:
+	var src := _new_source()
+	if smack >= IMPACT_MIN:
+		_throw(src, t, at, smack, dir)
+	var a := _impact_amount(smack)
+	var r := lerpf(WIN_RING.x, WIN_RING.y, a)
+	var w := lerpf(WIN_WIDTH.x, WIN_WIDTH.y, a)
+	_add_ring(src, t, at, r, w, WIN_TIME, colour)
+	_add_ring(src, t + WIN_ECHO, at, r * 1.25, w * 0.6, WIN_TIME, colour)
+
+
+## A blow landing on a wrestler (see the header): pellets in `colour`.
+func hit(t: float, at: Vector3, out: Vector3, colour: Color, k: float) -> void:
+	k = clampf(k, 0.0, 1.0)
+	var src := _new_source()
+	var m: ShaderMaterial = src["mat"]
+	var shade := Color(colour.r * 0.74, colour.g * 0.72, colour.b * 0.86)    # Style.SHADE
+	m.set_shader_parameter("slug_lit", colour)
+	m.set_shader_parameter("slug_shade", shade)
+	m.set_shader_parameter("ink", Color(colour.r * 0.3, colour.g * 0.3, colour.b * 0.38).lerp(Color("2e2f45"), 0.5))
+	m.set_shader_parameter("clay_mix", HIT_CLAY_MIX)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_sources.size(), t, at])
+	out = out.normalized() if out.length() > 1e-6 else Vector3.UP
+	# a little up, so they arc before falling
+	out = (out + Vector3.UP * 0.5).normalized()
+	var side := out.cross(Vector3.UP if absf(out.y) < 0.95 else Vector3.RIGHT).normalized()
+	for i in roundi(lerpf(HIT_PELLETS.x, HIT_PELLETS.y, k) + rng.randf_range(-0.3, 0.3)):
+		var off := deg_to_rad(rng.randf_range(0.0, HIT_SPREAD))
+		var d := out.rotated(side, off).rotated(out, rng.randf_range(0.0, TAU))
+		_add_slug(src, t + rng.randf_range(0.0, 0.02), at + d * 0.02,
+			d * rng.randf_range(HIT_SPEED.x, HIT_SPEED.y) * (0.8 + 0.4 * k),
+			rng.randf_range(HIT_RADIUS.x, HIT_RADIUS.y) * (0.85 + 0.3 * k), true)
+
+
+func _impact_amount(smack: float) -> float:
+	return clampf(log(maxf(smack, 1.0) / IMPACT_MIN) / log(IMPACT_FULL / IMPACT_MIN), 0.0, 1.0)
+
+
+func _add_ring(src: Dictionary, t: float, at: Vector3, r: float, w: float, life: float, tint := Color(0, 0, 0, 0)) -> void:
+	var ring := MeshInstance3D.new()
+	ring.mesh = _ring_mesh
+	ring.material_override = _ring_mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.visible = false
+	add_child(ring)
+	ring.set_instance_shader_parameter("tint", tint)
+	src["rings"].append({"mi": ring, "t0": t, "at": Vector3(at.x, ground + 0.003, at.z),
+		"r": r, "w": w, "life": life})
+
+
+## An impact's puffs and pellets into `src`.
+func _throw(src: Dictionary, t: float, at: Vector3, smack: float, dir: Vector3) -> void:
+	var a := _impact_amount(smack)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_sources.size(), t, at])
 	dir = Vector3(dir.x, 0.0, dir.z).normalized() if dir.length() > 1e-6 else Vector3.ZERO
@@ -95,15 +175,6 @@ func impact(t: float, at: Vector3, smack: float, dir := Vector3.ZERO) -> void:
 		var speed := rng.randf_range(1.0, 2.4) * (0.5 + 0.8 * a)
 		_add_slug(src, t + rng.randf_range(0.0, 0.02), g + out * 0.03,
 			(out * cos(up) + Vector3.UP * sin(up)) * speed, rng.randf_range(0.009, 0.016) * (0.8 + 0.5 * a))
-	if smack >= RING_FORCE:
-		var ring := MeshInstance3D.new()
-		ring.mesh = _ring_mesh
-		ring.material_override = _ring_mat
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.visible = false
-		add_child(ring)
-		src["rings"].append({"mi": ring, "t0": t, "at": g + Vector3.UP * 0.003,
-			"r": 0.2 + 0.45 * a, "w": 0.02 + 0.035 * a})
 
 
 ## A sliding foot, sample by sample (see the header).
@@ -179,8 +250,9 @@ func _azimuth(rng: RandomNumberGenerator, dir: Vector3) -> Vector3:
 
 
 ## A pellet from p0 at velocity v, radius r; finds where it lands.
-func _add_slug(src: Dictionary, t0: float, p0: Vector3, v: Vector3, r: float) -> void:
-	p0.y = ground + r
+## A pellet thrown from p0 (on the clay, unless `airborne`) at v.
+func _add_slug(src: Dictionary, t0: float, p0: Vector3, v: Vector3, r: float, airborne := false) -> void:
+	p0.y = maxf(p0.y, ground + r) if airborne else ground + r
 	var lo := 0.0
 	var hi := 0.02
 	while hi < 3.0 and _ballistic(p0, v, SLUG_DRAG, hi).y > ground + r:
@@ -263,12 +335,14 @@ func _update_source(src: Dictionary, t: float) -> void:
 	for ring in src["rings"]:
 		var u: float = t - float(ring["t0"])
 		var rmi: MeshInstance3D = ring["mi"]
-		rmi.visible = u >= 0.0 and u < RING_TIME
+		var life: float = ring["life"]
+		rmi.visible = u >= 0.0 and u < life
 		if not rmi.visible:
 			continue
 		var big: float = ring["r"]
-		var r := big * (1.0 - exp(-u / 0.07))
-		var w := minf(float(ring["w"]) * (1.0 - u / RING_TIME), r)
+		var r := big * (1.0 - exp(-u / (0.07 * life / RING_TIME)))
+		var w := minf(float(ring["w"]) * (1.0 - u / life), r)
 		rmi.transform = Transform3D(Basis.from_scale(Vector3.ONE * (big + 0.02)), ring["at"])
 		rmi.set_instance_shader_parameter("radius", r)
 		rmi.set_instance_shader_parameter("width", w)
+		rmi.set_instance_shader_parameter("fade", clampf((life - u) / RING_FADE, 0.0, 1.0))

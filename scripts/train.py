@@ -31,7 +31,8 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
-from sumo.env import ACTOR_OBS_DIM, OBS_DIM, OPP_PRESENT, OPPONENT_COLUMNS, obs_columns  # noqa: E402
+from sumo.env import (ACTOR_OBS_DIM, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
+                      saved_layout)
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
@@ -297,30 +298,34 @@ NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't 
 
 
 def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
-    """Load a policy to continue from. One saved with an older layout -- fewer
-    inputs (before the gait clock, or the walk command's observation) and/or
-    fewer actions (before the walk command, or the hip height) -- is rebuilt at
-    today's sizes: old weights copied, zero weights on the new inputs, and zero
-    weights and bias on the new outputs (a walk command of 0, so the gait generator
-    stays off; a hip height of 0, the neutral stance). It
-    behaves exactly as before until training starts using them."""
+    """Load a policy to continue from. One saved with another observation layout
+    (env.OBS_LAYOUTS) and/or fewer actions (before the walk command, or the hip
+    height) is rebuilt at today's sizes: first-layer weights moved to each input's
+    column today (env.layout_map), zero weights on new inputs, retired inputs'
+    weights dropped (they were always 0 to it), and zero weights and bias on the
+    new outputs (a walk command of 0, so the gait generator stays off; a hip height
+    of 0, the neutral stance). It behaves exactly as before until training starts
+    using the new ones."""
     old = PPO.load(path, device="cpu")
     n_old = old.observation_space.shape[0]
     a_old = old.action_space.shape[0]
-    if n_old == OBS_DIM and a_old == N_ACTIONS:
+    layout = saved_layout(path, n_old)
+    if layout == OBS_LAYOUT and a_old == N_ACTIONS:
         # custom action_space: older policies were saved with [-1, 1] bounds. ppo_kwargs
         # includes this run's seed: without it load re-seeds from the checkpoint's own
         # seed, and every --seed resumed from one checkpoint trains identically
         return cls.load(path, env=venv, custom_objects={"action_space": venv.action_space},
                         **ppo_kwargs)
-    cols = torch.as_tensor(obs_columns(n_old))
+    m = layout_map(layout)
+    have = torch.as_tensor(np.flatnonzero(m >= 0))
+    cols = torch.as_tensor(m[m >= 0])
     model = cls("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
     state = old.policy.state_dict()
     new = model.policy.state_dict()
     for k, w in state.items():
         if w.ndim == 2 and w.shape[1] == n_old and new[k].shape[1] == OBS_DIM:   # first layers
             wide = torch.zeros(w.shape[0], OBS_DIM, dtype=w.dtype)
-            wide[:, cols] = w
+            wide[:, cols] = w[:, have]
             state[k] = wide
         elif k.startswith("action_net") and w.shape[0] == a_old:                 # last actor layer
             wide = torch.zeros(new[k].shape, dtype=w.dtype)
@@ -330,7 +335,8 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
             state[k] = torch.cat([w, torch.full((N_ACTIONS - a_old,), NEW_ACTION_LOG_STD, dtype=w.dtype)])
     model.policy.load_state_dict(state)
     model.num_timesteps = old.num_timesteps
-    print(f"widened {path}: {n_old} -> {OBS_DIM} inputs, {a_old} -> {N_ACTIONS} actions", flush=True)
+    print(f"rebuilt {path}: layout {layout} -> {OBS_LAYOUT} ({n_old} -> {OBS_DIM} inputs, "
+          f"{int((m < 0).sum())} retired), {a_old} -> {N_ACTIONS} actions", flush=True)
     return model
 
 
@@ -350,15 +356,20 @@ def silence_unseen_opponent(model, obs_rms):
     print(f"no opponent seen yet: first-layer weights on its {len(cols)} inputs zeroed", flush=True)
 
 
-def widen_obs_rms(obs_rms):
-    """VecNormalize stats saved with an older observation layout, padded to today's:
-    new inputs get mean 0 / variance 1 (their raw size)."""
+def widen_obs_rms(vn):
+    """The running observation stats of a saved VecNormalize (`vn`), moved to today's
+    layout (env.layout_map): new inputs get mean 0 / variance 1 (their raw size),
+    retired ones are dropped."""
+    obs_rms = vn.obs_rms
     n_old = obs_rms.mean.shape[0]
-    if n_old == OBS_DIM:
+    layout = vn.__dict__.get("obs_layout")
+    from sumo.env import layout_of
+    layout = layout_of(n_old, layout)
+    if layout == OBS_LAYOUT:
         return obs_rms
-    cols = obs_columns(n_old)
+    m = layout_map(layout)
     mean, var = np.zeros(OBS_DIM), np.ones(OBS_DIM)
-    mean[cols], var[cols] = obs_rms.mean, obs_rms.var
+    mean[m[m >= 0]], var[m[m >= 0]] = obs_rms.mean[m >= 0], obs_rms.var[m >= 0]
     obs_rms.mean, obs_rms.var = mean, var
     return obs_rms
 
@@ -528,6 +539,7 @@ def main():
                                                               for t, s in adapter.by.items()), flush=True)
     venv = VecMonitor(venv)
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
+    venv.obs_layout = OBS_LAYOUT     # saved with it (pickled): which inputs the policy has (env.OBS_LAYOUTS)
 
     n_steps = 512
     ppo_kwargs = dict(
@@ -552,8 +564,8 @@ def main():
         vn = args.init[:-4] + "_vecnormalize.pkl"
         if os.path.exists(vn):
             with open(vn, "rb") as f:
-                obs_rms = pickle.load(f).obs_rms
-            venv.obs_rms = widen_obs_rms(obs_rms)   # (older layouts padded)              # keep observation scaling consistent
+                obs_rms = widen_obs_rms(pickle.load(f))   # (other layouts moved to today's)
+            venv.obs_rms = obs_rms                         # keep observation scaling consistent
             # inputs that never varied in the earlier stages (e.g. a velocity command that was
             # always 0) would be divided by ~0 and clip to +-10 once they do vary: give them
             # unit scale instead, so they enter the network at their raw size
@@ -604,9 +616,10 @@ def main():
             t0 = int(f.read().strip())
         with open(teacher_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             t_vn = pickle.load(f)
-        teacher = PPO.load(teacher_zip, device=model.device).policy
+        # (a teacher saved with another observation layout is moved to today's, as --init is)
+        teacher = load_init(teacher_zip, venv, dict(device=model.device), PPO).policy
         model.set_distill(args.distill, args.distill_fade, t0, teacher=teacher,
-                          teacher_rms=t_vn.obs_rms, teacher_eps=t_vn.epsilon)
+                          teacher_rms=widen_obs_rms(t_vn), teacher_eps=t_vn.epsilon)
         print(f"goal self-distillation {args.distill} toward the frozen {teacher_zip}, fading over "
               f"{args.distill_fade:.0f} steps from step {t0} (now {model.num_timesteps}: "
               f"{model.current_distill_coef():.3f})", flush=True)

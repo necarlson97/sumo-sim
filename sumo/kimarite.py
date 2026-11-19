@@ -60,6 +60,16 @@ class FinishTracker:
                 self.geom_part[g] = _part(m.geom(g).name[len(w.p):])
             for b in w.body_ids:
                 self.body_part[b] = _part(m.body(b).name[len(w.p):])
+        # oshi's pushers (strategies.SlotTracker): my hand / forearm (0 / 1) on their
+        # head, trunk or arms (ARM: upper arm, forearm); finer than PARTS, whose ARM
+        # lumps the forearm with the upper arm (a shoulder charge is no hand push)
+        self.pusher = np.full(m.ngeom, -1)
+        for w in self.ws:
+            for g in w.geoms:
+                n = m.geom(g).name[len(w.p):]
+                base = n.rsplit("_", 1)[0] if n.endswith(("_l", "_r")) else n
+                self.pusher[g] = {"hand": 0, "forearm": 1}.get(base, -1)
+        self._push = np.zeros((2, 2))       # [pushing wrestler, hand / forearm], N x s this step
         self.shins = [[m.body(w.p + "shin_" + s).id for s in "lr"] for w in self.ws]   # knees: Wrestler.b has none
         self.frames = deque(maxlen=int(round(window / (env.cfg.timestep * env.cfg.frame_skip))) + 1)
         self._pair = np.zeros((len(PARTS), len(PARTS)))
@@ -71,6 +81,7 @@ class FinishTracker:
 
     def begin_step(self):
         self._pair[:] = 0.0
+        self._push[:] = 0.0
         self._acc_t = 0.0
 
     def add_contact(self, owner_a: int, geom_a: int, geom_b: int, fn: float, h: float):
@@ -82,6 +93,10 @@ class FinishTracker:
             self._pair[pa, pb] += fn * h
         else:
             self._pair[pb, pa] += fn * h
+        for g, o, part in ((geom_a, owner_a, pb), (geom_b, 1 - owner_a, pa)):
+            k = self.pusher[g]
+            if k >= 0 and part in (HEAD, TORSO, ARM):
+                self._push[o, k] += fn * h
 
     def add_time(self, h: float):
         self._acc_t += h
@@ -89,7 +104,7 @@ class FinishTracker:
     def end_step(self, env):
         d = env.data
         R = env.cfg.ring_radius
-        f = {"t": env.t, "pair": self._pair / max(self._acc_t, 1e-9)}
+        f = {"t": env.t, "pair": self._pair / max(self._acc_t, 1e-9), "push": self._push / max(self._acc_t, 1e-9)}
         com, vel, fwd, up, yaw, feet, edge, grips, legs = [], [], [], [], [], [], [], [], []
         for i, w in enumerate(self.ws):
             pel = w.b["pelvis"]

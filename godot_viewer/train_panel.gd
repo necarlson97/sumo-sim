@@ -27,6 +27,7 @@ extends Control
 
 const Style = preload("res://style.gd")
 const TrainPanel = preload("res://train_panel.gd")   # so the inner classes can reach its statics
+const BodyGlyph = preload("res://body_glyph.gd")
 
 const LEFT := 22.0
 const CARD_TOP := 92.0
@@ -40,6 +41,7 @@ const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: 
 const LADDER_W := 150.0 + 28   # the ladder climb card: one column of rungs, clipped top and bottom
 const SHOW_ACTIONS := false      # the actions card (_actions_panel), shelved for now
 const HIGHLIGHT := Color("e0a92a")   # the ladder's current rung
+const GLYPH_PX := 24.0               # px per metre of the gate's body icons (body_glyph.gd)
 
 const TERM_COLORS := {
 	"task": Color("5cc49a"), "outcome": Color("5cc49a"), "fall": Color("2e2f45"),
@@ -524,8 +526,13 @@ func _mix_card(body := false) -> PanelContainer:
 	var types: Array = nominal.keys()
 	var colors := {}
 	var spare := 0
+	var looks: Dictionary = training.get("bodies", {}) if body else {}
 	for t in types:
-		if TYPE_COLORS.has(t):
+		if looks.has(t):
+			# the colour a made-up wrestler of that size wears (Style.size_skin)
+			var st: Array = looks[t].get("size_t", [0.5, 0.5])
+			colors[t] = Style.size_skin(float(st[0]), float(st[1]))
+		elif TYPE_COLORS.has(t):
 			colors[t] = TYPE_COLORS[t]
 		else:
 			colors[t] = SPARE_COLORS[spare % SPARE_COLORS.size()]
@@ -720,16 +727,42 @@ func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
 	var tip := "Each test body's own passed-tests share. The gate is judged on every body\n" + \
 		"separately (its other conditions too): the stage passes only when every one\n" + \
 		"of these is green. Each is ~10-20 episodes, so one body can swing by 0.1-0.2\n" + \
-		"between evaluations on luck alone."
+		"between evaluations on luck alone. Each icon is that body, drawn to scale and in the\n" + \
+		"colour a made-up wrestler of its size wears, filled up to its share over the gate's\n" + \
+		"(full = at or past the gate)."
 	flow.tooltip_text = tip
+	var looks: Dictionary = training.get("bodies", {})
 	for name in bodies:
 		var b: Dictionary = bodies[name]
 		var ok: bool = gate is float and _body_ok(b, gate, conds)
-		var l := Style.label("%s %.2f" % [str(name), float(b.get("success", 0.0))], 11,
-			Color("2f9e6f") if ok else Style.CORAL.darkened(0.15), 700 if ok else 800)
+		var success := float(b.get("success", 0.0))
+		var ink := Color("2f9e6f") if ok else Style.CORAL.darkened(0.15)
+		var l := Style.label(("%.2f" if looks.has(name) else str(name) + " %.2f") % success, 11, ink, 700 if ok else 800)
 		l.mouse_filter = Control.MOUSE_FILTER_PASS
 		l.tooltip_text = tip
-		flow.add_child(l)
+		if not looks.has(name):
+			flow.add_child(l)
+			continue
+		# the body's icon, filled toward the gate (full = passing it), its number beside it
+		var look: Dictionary = looks[name]
+		var st: Array = look.get("size_t", [0.5, 0.5])
+		var icon := BodyGlyph.make(look["glyph"], GLYPH_PX, Style.size_skin(float(st[0]), float(st[1])))
+		icon.fill = success / float(gate) if gate is float and float(gate) > 0.0 else success
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cell := HBoxContainer.new()
+		cell.size_flags_vertical = Control.SIZE_SHRINK_END
+		cell.add_theme_constant_override("separation", 3)
+		cell.alignment = BoxContainer.ALIGNMENT_BEGIN
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		cell.tooltip_text = "%s: %.0f cm, %.0f kg. Passed %.2f of its tests%s.\n\n%s" % [
+			str(name).replace("_", " "), float(look.get("height_cm", 0.0)), float(look.get("weight_kg", 0.0)),
+			success, " (gate %.2f)" % gate if gate is float else "", tip]
+		l.tooltip_text = cell.tooltip_text
+		l.size_flags_vertical = Control.SIZE_SHRINK_END
+		icon.size_flags_vertical = Control.SIZE_SHRINK_END
+		cell.add_child(icon)
+		cell.add_child(l)
+		flow.add_child(cell)
 	return flow
 
 

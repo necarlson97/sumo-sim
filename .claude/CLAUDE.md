@@ -46,6 +46,10 @@ scripted run of blows (`hit_lab.gd` SCRIPT, BODY_SCRIPT), for checking hit effec
 (`hit_fx.gd`, `nosebleed.gd`, `bruises.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
 add `--tilt=ROLL,PITCH [--tilt-at=S]` (degrees, about the head) to see blood follow gravity.
 `--blood=FRESH,DRY` (hex) tries other wet / dried nosebleed colours (`runs/nosebleed_palette.png` compares eight).
+Bruises are one flat colour a fixed OKLab step (`Bruises.contrast`, ΔE 0.04) from the skin, darker,
+greyer and turned toward purple, so they read equally subtle on every skin, with a crisp edge wobbled by
+low-detail noise (15 mm); try others with `--bruise-shift=DE[,DARK,GREY,HUE]`, `--bruise-wobble=AMP[,FREQ]`,
+`--bruise-tint=HEX[,K]`, `--bruise-blur=M` (`runs/bruise_*.png` compare them).
 Lasting marks (bruises, blood) live in a `wounds.gd` per wrestler, shared by the body and its
 stat-card portrait (top right in the lab); `--save-wounds=F:\abs\w.json` saves them with the
 still, `--wounds=F:\abs\w.json` starts from them with no blows (an after-bout look). In replays,
@@ -63,9 +67,9 @@ pulled toward a gripping hand and snapping back (grip rows carry the anchor and 
 soft parts jiggling from the body's acceleration. All closed-form in the replay clock, so
 slowmo and scrubbing work; spreads through joints (`MAX_HOPS`, `HOP_FADE`). In the hit lab:
 `TAPS` / `GRABS` / `JOLTS`, G + drag grabs, J jolts, `[ ]` or `--slow=K` slow the clock,
-`--skin=K` scales it (0 off), `--cam=side` shows it in profile, `--grab-break=M` / `--grip-max=M`
-set where a hold tears and the most a grip pulls the skin (physics: `GripConfig.reach_*`, the
-stretch where a full-strength hold slips: 6 cm flesh, 8.5 cm mawashi). `--profile` runs the lab's script once,
+`--skin=K` scales it (0 off), `--cam=side` shows it in profile, holds slide and tear as the
+physics' do at full strength (`GripConfig.reach_*`, the stretch where a hold slips: 6 cm flesh,
+8.5 cm mawashi; `--reach=FLESH[,MAWASHI]` to try others), `--grip-max=M` the most a grip pulls the skin. `--profile` runs the lab's script once,
 vsync off, one step a frame, and prints per-frame costs (skin update / record and jiggle vs
 sources, each part of the hit effects' redraw, CPU / GPU render time); `--skin=0` for a
 baseline, `--profile-hits=N` adds N spent blows first.
@@ -83,8 +87,13 @@ In replays the feet's slides feed it (`event_icons.gd` works them out from the f
 `slides`, with the per-frame foot loads; `replay_viewer.gd` builds the dust), and so do ground
 impacts: the events' "thuds" (`SumoEnv._note_thuds`, recording only: each own geom's ground
 force spike, measured like the impacts, from `ripple_force` up; none in the first `THUD_SETTLE`
-s while the bodies settle), so stomps, falls and hands slapping down raise dust.
-`-- [--only=impact|slide] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`;
+s while the bodies settle), so stomps, falls and hands slapping down raise dust. The bout-ending touch (`event_icons.gd`
+`win_touch`, the loser's first touch at the end) gets a ring and echo in the winner's colour
+whatever its force (`dust.win`, `WIN_*`), with dust too if its thud (same part, within
+`WIN_THUD_DT`) reached `IMPACT_MIN`. Blows landing on a wrestler (the impacts that used to
+get the "hit" icon) fling 1-3 pellets in the hit wrestler's colour off the spot (`dust.hit`,
+`HIT_*`; `event_icons.gd` `hits`); the lab plays two (`--only=win`, W makes clicks win touches).
+`-- [--only=impact|slide|win] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`;
 click the clay for an impact (1-5 force, shift hardest), `, .` step while paused.
 Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); every colour is
 mixed 35% toward the dohyo's clay (`clay_mix`, `--clay-mix=K`; `runs/dust_clay_mix.png` compares).
@@ -167,6 +176,21 @@ bodies) held in their pose side by side, O swapping in the old pose, from
 `runs/shikiri_lab.json` (`shikiri_lab.py --record`, which the scene runs itself if
 the file is missing; `--rerecord` after a new table). Still: `-- --shot=F:\abs\out.png
 [--at=S] [--old]`.
+
+The lift lab (`scripts/lift_lab.py`, `res://lift_lab.tscn`) finds the best scripted
+belt lift (tsuri) per pair of eval bodies against the drill dummy: CMA-ES over a plan's
+knobs (grip spot, sink, rise, pull in, lean back, hips, timing), scored on the share of
+the lifted one's weight carried (`strategies.SlotTracker` `carried`, Newton on their whole
+body) plus time held off the clay. Bodies are eval bodies by name or `pNN` (height and
+weight at the league's NNth percentile). Each `--set NAME` is a folder `runs/lift_lab/<NAME>/`:
+`core` (default) lifts with p10 / p90 against p0 / p75 (what most wrestlers face),
+`extremes` is the eval bodies (`--pairs diag`). `--search [--set S] [--pairs core|diag|all|A:B,..]
+[--warm extremes] [--gens 20] [--procs 6]` merges into the set's `best.json` (`--warm`
+starts from another set's top plan); `--record` writes the replays and `index.json`
+(the scene records them itself if only best.json exists); `--show A:B` prints one run.
+The scene plays each pair's replay (main.tscn embedded) with a carried-share graph
+(coral bands: off the clay). `-- [--set=core|extremes] [--pair=p10:p75] [--shot=F:\abs\out.png --at=S]`;
+arrows switch pairs, `[ ]` speed. `scripts/lift_probe.py` is the earlier one-plan probe.
 
 The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
 user's control (keys, gamepad, on-screen stick / turn bar / panel). Like the walk lab

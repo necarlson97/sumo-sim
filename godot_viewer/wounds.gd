@@ -5,8 +5,9 @@ extends RefCounted
 ## stat-card portrait show the same marks. It saves to JSON and loads back, so
 ## the marks can outlast the bout (after-bout scenes).
 ##
-## Bruises: perfect circles of one flat colour (a darker, purpler shade of the
-## skin) that merge where they overlap. Each is a sphere in its body part's
+## Bruises: patches of one flat colour (bruises.gd tone: the skin a fixed
+## perceptual step darker, greyer and toward purple), their edges wobbled by
+## low-detail noise (toon.gdshader), that merge where they overlap. Each is a sphere in its body part's
 ## frame (part names as in replay bodies, prefix dropped: "chest", "head",
 ## "forearm_l", ...); the skin shows the bruise wherever the sphere cuts it.
 ## Its radius runs from 1.5x a nipple (the lightest blow that bruises at all)

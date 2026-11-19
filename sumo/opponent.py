@@ -6,7 +6,7 @@ import pickle
 
 import numpy as np
 
-from .env import OBS_DIM, OPP_PRESENT, OPPONENT_COLUMNS, obs_columns
+from .env import OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map, layout_of
 
 
 class FrozenPolicy:
@@ -18,20 +18,25 @@ class FrozenPolicy:
         torch.set_num_threads(1)
         self.path = path
         self.model = PPO.load(path, device="cpu")
-        # saved with an older observation layout (before the gait clock, or the walk
-        # command): feed it just the inputs it knows. Its shorter action is padded
-        # with zeros by Wrestler.set_action, so it never uses the walk command.
         n_in = self.model.observation_space.shape[0]
-        self.columns = None if n_in == OBS_DIM else obs_columns(n_in)
         stats = path[:-4] + "_vecnormalize.pkl" if path.endswith(".zip") else path + "_vecnormalize.pkl"
         self.obs_rms, self.clip, self.eps = None, 10.0, 1e-8
         self.ret_scale = 1.0     # training divides rewards by this (VecNormalize norm_reward)
+        tag = None
         if os.path.exists(stats):
             with open(stats, "rb") as f:
                 vn = pickle.load(f)
             self.obs_rms, self.clip, self.eps = vn.obs_rms, vn.clip_obs, vn.epsilon
             if getattr(vn, "norm_reward", False):
                 self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
+            tag = vn.__dict__.get("obs_layout")
+        # saved with another observation layout (env.OBS_LAYOUTS): each of its inputs
+        # is taken from today's observation where today's has it (`columns`), and is 0
+        # where it doesn't (a retired block, always 0 to it while it trained). A
+        # shorter action is padded with zeros by Wrestler.set_action, so an old policy
+        # never uses the walk command.
+        self.layout = layout_of(n_in, tag)
+        self.columns = None if self.layout == OBS_LAYOUT else layout_map(self.layout)
 
         # Trained without an opponent (env.OPPONENT_COLUMNS were constant zeros to it):
         # its normalizer squashed their variance to ~0, so a real opponent there
@@ -49,7 +54,10 @@ class FrozenPolicy:
             obs = obs.copy()
             obs[..., OPPONENT_COLUMNS] = 0.0
         if self.columns is not None:
-            obs = obs[..., self.columns]
+            have = self.columns >= 0
+            old = np.zeros(obs.shape[:-1] + (len(self.columns),), dtype=obs.dtype)
+            old[..., have] = obs[..., self.columns[have]]
+            obs = old
         if self.obs_rms is not None:
             obs = np.clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
                           -self.clip, self.clip)
