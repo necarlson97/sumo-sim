@@ -163,6 +163,9 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     #   ripples    every contact spike from HitConfig.ripple_force up, for the skin's
     #              dents and rings (godot_viewer/skin.gd): {t, body, local, smack (its
     #              smacking force, N), raw_peak, speed (closing m/s)}
+    #   thuds      every ground impact from HitConfig.ripple_force up, for the clay
+    #              dust (godot_viewer/dust.gd): {t, part (own geom), at (world),
+    #              smack (N, as impacts'), raw_peak, speed}; SumoEnv._note_thuds
     #   touches    {t, part, at (world point), kind "down" (not a foot) / "out" (a
     #              foot outside the ring), outside}
     #   hand_strikes  every strike this wrestler's hands landed on the opponent
@@ -182,6 +185,9 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
                            "grip_ends": e["grip_ends"],
                            "impacts": [{**imp, "local": _pos(imp["local"])} for imp in e["impacts"]],
                            "ripples": _ripples(w, e.get("ripples", [])),
+                           "thuds": [{**th, "at": _pos(th["at"]), "smack": round(th["smack"], 1),
+                                      "raw_peak": round(th["raw_peak"], 1), "speed": round(th["speed"], 3)}
+                                     for th in e.get("thuds", []) if th["smack"] >= w.hit_cfg.ripple_min],
                            "touches": [{**tc, "at": _pos(tc["at"])} for tc in e["touches"]],
                            "hand_strikes": [{**s, "local": _pos(s["local"]), "at": _pos(s["at"])}
                                             for s in (strikes[i].events if strikes else [])],

@@ -132,7 +132,8 @@ LADDER = [
          # sumo/goal_distill.py pulls the no-goal action toward the policy's own with the
          # goal filled in, fading out over 15M steps
          # scored: the rules' tag; best.json from other rules is re-scored (keep_best)
-         gate=0.6, distill=1.0, distill_fade=15e6, scored="reach-2026-11-18",
+         # eval_episodes 20 per body (was 10: the giant read 0.5 then 0.2, +-0.14 on luck alone)
+         gate=0.6, distill=1.0, distill_fade=15e6, scored="reach-2026-11-18", eval_episodes=20,
          difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
     # strategy drills (stages.Drills, sumo/strategies.py, docs/strategies.md): B is the
     # stand_perturbed policy; the strategy code z asks for a slot, and only a win by that

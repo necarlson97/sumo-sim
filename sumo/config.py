@@ -117,16 +117,26 @@ class GripConfig:
     max_force_flesh: float = 180.0
     # Box: fingers hooked over a rigid edge, between the two.
     max_force_box: float = 400.0
-    stiffness: float = 15000.0       # N/m, hand<->anchor spring
-    damping: float = 300.0           # N*s/m
+    # Reach: the hand<->anchor stretch at which a full-strength hold (grip 1, fresh,
+    # this hand's own max force, before the opponent's grip_resist) slips. Each
+    # hold's spring is that force / reach, so every body pulls skin and belt as far
+    # at its hardest, and weaker holds (a lighter squeeze, a tired hand, a sweaty
+    # opponent) slip short of it. Skin and fat slide a long way over the muscle;
+    # the belt's cloth gives less for the force it carries; the box barely.
+    reach_flesh: float = 0.06        # m
+    reach_mawashi: float = 0.085     # m
+    reach_box: float = 0.027         # m (the old 15000 N/m spring at strength 1.5)
+    # N*s/m per sqrt(N/m) of the hold's spring (300 N*s/m on a 15000 N/m one), so
+    # every hold is damped alike whatever its stiffness
+    damping_per_sqrt_k: float = 2.45
     engage_threshold: float = 0.3    # grip value needed to latch onto something touched
     release_threshold: float = 0.1   # grip value below which the hand lets go
     break_distance: float = 0.12     # m; anchor torn away beyond this stretch
-    # m; a hold also ends (as a break) once the hand is this far off the held body's
-    # skin: slipping moves the anchor toward the hand, which could leave it held
-    # from mid-air, 5-10 cm off. (A 2 cm stretch limit instead would tear a mawashi
-    # hold at stiffness x 2 cm = 300 N, well under its max_force.)
-    off_distance: float = 0.02
+    # m; a hold also ends (as a break) once the hand is further than its reach plus
+    # this off the held body's skin. Slipping keeps the anchor at the height it was
+    # latched at above the skin (wrestler._keep_lift), so that only happens if the
+    # anchor lands somewhere odd: a safety, not the usual way a hold ends.
+    off_margin: float = 0.01
     regrip_delay: float = 0.3        # s after a break before the hand can latch again
     # A hand's own fatigue effort is max(held force / max hold, empty_squeeze * grip),
     # so squeezing an empty fist tires the hand too, just less than a hard hold.

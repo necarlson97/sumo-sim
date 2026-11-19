@@ -38,6 +38,9 @@ ACTION_LIMIT = 4.0
 # N: lighter opponent / box contacts don't have their closing speed measured (impacts
 # need far more than this, so it only saves the work)
 SPEED_MIN_FORCE = 20.0
+# s after the episode starts in which no ground thud opens: the bodies settle
+# onto the clay from where they were placed (spikes of several kN at ~2 m/s)
+THUD_SETTLE = 0.15
 # Who is wrestling (added for body randomization, at the very end so every older
 # layout is a prefix-with-gaps of today's): own height and weight z, the log of
 # each of own Modifiers (as the tags declare them), the opponent's height and
@@ -193,6 +196,8 @@ class SumoEnv(gym.Env):
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
         self.body_difficulty = float(body_difficulty)
+        self.body_weights: dict | None = None     # the body teacher's region shares (set_body_weights)
+        self.body_region: str | None = None       # this episode's A body region (body-randomized only)
         self.type_dials: dict[str, dict] | None = None   # set_type_dials
         self._tags = roster.load_tags() if self.body_difficulty > 0 else None
         self._shown: dict[int, Modifiers] = {}    # wrestler -> modifiers its body block shows, if not its own
@@ -263,6 +268,16 @@ class SumoEnv(gym.Env):
         for s in self.stages:
             s.set_type_weights(weights)
 
+    def body_regions(self) -> dict[str, float]:
+        """The body regions (roster.body_region) at their nominal shares, for the body
+        teacher; {} without body randomization."""
+        return roster.region_shares() if self.body_difficulty > 0 else {}
+
+    def set_body_weights(self, weights: dict | None):
+        """The body teacher's region shares for the following episodes' wrestler A
+        (None: sizes drawn as random_size_z draws them)."""
+        self.body_weights = dict(weights) if weights else None
+
     def _body_block(self, i: int) -> np.ndarray:
         a = self._built_for[i]
         mods = self._shown.get(i, a.mods)
@@ -322,9 +337,10 @@ class SumoEnv(gym.Env):
         self.hand_of = {int(g): (i, h) for i, w in enumerate(self.wrestlers) for h, g in enumerate(w.hand_geoms)}
         self.strikes = [StrikeTracker(self, i) for i in range(len(self.wrestlers))] \
             if len(self.wrestlers) > 1 else []
-        # what each wrestler's hands may grab, as geom -> (body, max hold force):
-        # the opponent's mawashi (wrapped-finger grip), the rest of them (flesh), the box.
-        # A slippery (high grip_resist) opponent is harder to hold.
+        # what each wrestler's hands may grab, as geom -> (body, max hold force, that
+        # force before grip_resist, reach): the opponent's mawashi (wrapped-finger
+        # grip), the rest of them (flesh), the box. A slippery (high grip_resist)
+        # opponent is harder to hold, and slips short of the reach.
         gc = self.cfg.grip
         self.grippable = []
         for i, w in enumerate(self.wrestlers):
@@ -332,10 +348,10 @@ class SumoEnv(gym.Env):
             for j, o in enumerate(self.wrestlers):
                 if j != i:
                     for x in o.geoms:
-                        f = gc.max_force_mawashi if x == o.mawashi_geom else gc.max_force_flesh
-                        g[int(x)] = (int(m.geom_bodyid[x]), f / o.mods.grip_resist)
+                        f, r = (gc.max_force_mawashi, gc.reach_mawashi) if x == o.mawashi_geom                             else (gc.max_force_flesh, gc.reach_flesh)
+                        g[int(x)] = (int(m.geom_bodyid[x]), f / o.mods.grip_resist, f, r)
             if self.box_geom >= 0:
-                g[self.box_geom] = (self.box_body, gc.max_force_box)
+                g[self.box_geom] = (self.box_body, gc.max_force_box, gc.max_force_box, gc.reach_box)
             self.grippable.append(g)
         self._f6 = np.zeros(6)
         # stages may change model constants for an episode (the mannequin's sole
@@ -365,12 +381,23 @@ class SumoEnv(gym.Env):
             if kind in self.type_dials:
                 self.set_dials(self.type_dials[kind])
         n = self.stage.scene.n_wrestlers
+        self.body_region = None
         if self.body_difficulty > 0:
             a = self._resolve_athletes()
             for i in range(n):
                 if i == 1 and self.opponent_athletes:
                     continue
-                a[i], self._shown[i] = roster.random_athlete(self.rng, self.body_difficulty, self._tags)
+                region = None
+                if i == 0 and self.body_weights:       # the body teacher's pick for the learner
+                    names = list(self.body_weights)
+                    p = np.array([self.body_weights[k] for k in names], float)
+                    region = names[int(self.rng.choice(len(names), p=p / p.sum()))]
+                a[i], self._shown[i] = roster.random_athlete(self.rng, self.body_difficulty, self._tags,
+                                                             region=region)
+                if i == 0:
+                    hz, wz = roster.body_z(a[0])
+                    d = max(self.body_difficulty, 1e-6)
+                    self.body_region = roster.body_region(hz / d, wz / d)
             self.athletes = a
         if self.opponent_athletes and n > 1:
             a = self._resolve_athletes()
@@ -417,8 +444,9 @@ class SumoEnv(gym.Env):
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
-        self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "ripples": [], "touches": [], "motion": []}
-                          for _ in self.wrestlers]
+        self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "ripples": [], "touches": [], "motion": [],
+                           "thuds": []} for _ in self.wrestlers]
+        self._thuds = [{} for _ in self.wrestlers]              # own geom -> ground spike state (_note_thuds)
         self._impact_new = [[] for _ in self.wrestlers]
         self._impact_open = [{} for _ in self.wrestlers]     # region -> unfinished impact
         self._hits_seen = [len(w.hits) for w in self.wrestlers]
@@ -530,6 +558,8 @@ class SumoEnv(gym.Env):
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
         if (terminated or truncated) and self.stage.ep_type is not None:
             info["ep_type"] = self.stage.ep_type      # the episode's type (Stage.episode_types)
+        if (terminated or truncated) and self.body_region is not None:
+            info["body_region"] = self.body_region    # A's body region (roster.body_region)
         if terminated or truncated:
             for s in self.strikes:
                 s.close_all()
@@ -626,7 +656,11 @@ class SumoEnv(gym.Env):
         # per wrestler, each hand's force on the opponent and its strongest contact
         hand_force = [np.zeros(2) for _ in self.wrestlers]
         hand_best = [[None, None] for _ in self.wrestlers]
+        # recording: per wrestler, own geom -> [ground force N, closing m/s, force-weighted point]
+        ground_acc = [{} for _ in self.wrestlers] if rec else None
         if n == 0:
+            if rec:
+                self._note_thuds(ground_acc, dt)
             if dt is not None:
                 for w, rf, rs in zip(self.wrestlers, region_force, region_speed):
                     w.take_contact_forces(rf, dt, rs)
@@ -664,6 +698,18 @@ class SumoEnv(gym.Env):
                         self.wrestlers[owner].foot_contact[1] = 1.0
                     if outside:
                         ev["out_of_ring"][owner] = True
+                    if rec:       # how hard it meets the ground, for the replay's dust
+                        mujoco.mj_contactForce(self.model, d, ci, self._f6)
+                        fn = abs(self._f6[0])
+                        if fn > 0.0:
+                            v = self._closing_speed(ci, int(a), int(b), body_vel) if fn > SPEED_MIN_FORCE else 0.0
+                            acc = ground_acc[owner].get(int(other))
+                            if acc is None:
+                                ground_acc[owner][int(other)] = [fn, v, pos[ci] * fn]
+                            else:
+                                acc[0] += fn
+                                acc[1] = max(acc[1], v)
+                                acc[2] = acc[2] + pos[ci] * fn
                 elif other == self.box_geom and outside:
                     ev["box_out"] = True
                 continue
@@ -721,6 +767,7 @@ class SumoEnv(gym.Env):
                 self.finish.add_time(dt)
         if rec:
             self._note_impacts()
+            self._note_thuds(ground_acc, dt)
         return touching
 
     def _closing_speed(self, ci: int, a: int, b: int, cache: dict) -> float:
@@ -740,6 +787,50 @@ class SumoEnv(gym.Env):
             vel.append(v6[3:] + np.cross(v6[:3], p - d.xpos[body]))
         n = d.contact.frame[ci][:3]          # from geom1 (a) toward geom2 (b)
         return max(0.0, float((vel[0] - vel[1]) @ n))
+
+    def _note_thuds(self, acc: list, dt: float):
+        """Ground impacts, for the replay's clay dust: per own geom on the ground,
+        its contact force's spike above a running average (HitConfig.baseline_tau),
+        measured as the impacts are. A spike past ripple_force opens a thud, logged
+        at once into event_log "thuds" and grown in place while it lasts (so one
+        still going when the episode stops, often the fall that ended it, keeps
+        where it got to): {t, part (own geom, unprefixed), at (world, the contact
+        point at the peak), raw_peak (N), speed (closing m/s, held over smack_hold
+        as for impacts), smack (raw_peak x min(1, speed / smack_speed))}. Standing
+        weight never spikes; a stomp, a fall, a knee or hand slapping down does.
+        Ones that end under ripple_min are dropped, and none open in the first
+        THUD_SETTLE s (the bodies settling from where they were placed)."""
+        t = round(float(self.data.time), 4)
+        for i, w in enumerate(self.wrestlers):
+            hc = w.hit_cfg
+            state = self._thuds[i]
+            k = min(1.0, dt / hc.baseline_tau)
+            hold = np.exp(-dt / hc.smack_hold)
+            log = self.event_log[i]["thuds"]
+            for g in set(state) | set(acc[i]):
+                f, v, fp = acc[i].get(g, (0.0, 0.0, None))
+                st = state.get(g)
+                if st is None:
+                    st = state[g] = {"base": 0.0, "v": 0.0, "open": None}
+                spike = f - st["base"]
+                st["base"] += (f - st["base"]) * k
+                st["v"] = max(v, st["v"] * hold)
+                th = st["open"]
+                if spike > hc.ripple_force and (th is not None or t >= THUD_SETTLE):
+                    if th is None:
+                        th = st["open"] = {"t": t, "part": self.model.geom(g).name[len(w.p):], "at": fp / f,
+                                           "raw_peak": 0.0, "speed": 0.0, "smack": 0.0}
+                        log.append(th)
+                    th["speed"] = max(th["speed"], st["v"])
+                    if spike > th["raw_peak"]:
+                        th["raw_peak"], th["at"] = spike, fp / f
+                    th["smack"] = th["raw_peak"] * min(1.0, th["speed"] / hc.smack_speed)
+                elif th is not None:
+                    st["open"] = None
+                    if th["smack"] < hc.ripple_min:
+                        log.remove(th)
+                if f == 0.0 and st["open"] is None and st["base"] < 1.0:
+                    del state[g]
 
     def _note_impacts(self):
         """For the replay's faces: which side each new impact landed on, and

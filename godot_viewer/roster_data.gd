@@ -208,3 +208,89 @@ static func effect_texts(tag: Dictionary) -> Array:
 		var pct := (pow(maxf(1.0 + value, 0.05), e[1]) - 1.0) * 100.0
 		out.append(["%+d%% %s" % [roundi(pct), e[0]], value >= 0.0])
 	return out
+
+
+# ---------------------------------------------------------------- for the verbose card
+
+const RANK_BASE := {"Y": 0, "O": 10, "S": 20, "K": 24, "M": 28}
+
+
+## A rank label as a number, 0 at the top ("Y1E"), for plotting a rank history:
+## roughly its place in the banzuke. -1 for no rank.
+static func rank_ordinal(label) -> float:
+	if not label is String or label.length() < 3 or not RANK_BASE.has(label[0]):
+		return -1.0
+	return RANK_BASE[label[0]] + (int(label.substr(1, label.length() - 2)) - 1) * 2 + (1 if label.ends_with("W") else 0)
+
+
+## Every basho result file (data/honbasho/basho_NNN.json, sumo/honbasho.py
+## save_result), oldest first.
+static func basho_results() -> Array:
+	var d := dir().path_join("honbasho")
+	var out := []
+	if not DirAccess.dir_exists_absolute(d):
+		return out
+	var files := Array(DirAccess.get_files_at(d)).filter(func(f): return f.begins_with("basho_") and f.ends_with(".json"))
+	files.sort()
+	for f in files:
+		var r = JSON.parse_string(FileAccess.get_file_as_string(d.path_join(f)))
+		if r is Dictionary:
+			out.append(r)
+	return out
+
+
+## `id`'s bouts against `opp` over every basho result (playoffs included):
+## {"wins", "losses", "draws", "last": the latest bout dict + "basho", "day"} ({} if never met).
+static func head_to_head(id: String, opp: String) -> Dictionary:
+	var h := {"wins": 0, "losses": 0, "draws": 0, "last": {}}
+	for r in basho_results():
+		var days: Array = r.get("days", [])
+		var all := []
+		for i in days.size():
+			for b in days[i]:
+				all.append([b, i + 1])
+		for p in r.get("playoff", []):
+			for b in p:
+				all.append([b, days.size() + 1])
+		for e in all:
+			var b: Dictionary = e[0]
+			if not ((b.get("east") == id and b.get("west") == opp) or (b.get("east") == opp and b.get("west") == id)):
+				continue
+			if b.get("winner") == null:
+				h["draws"] += 1
+			elif b["winner"] == id:
+				h["wins"] += 1
+			else:
+				h["losses"] += 1
+			h["last"] = b.merged({"basho": r.get("basho", 0), "day": e[1]})
+	return h
+
+
+## Each wrestler's value of `stat` (a Callable on a wrestler dict, returning a
+## float, or NAN for "not rated"), and where `id`'s sits: {"value", "share": the
+## share of the others it beats, 0..1, "n": how many were rated}; value NAN if
+## `id` isn't rated.
+static func roster_rank(wrestlers: Dictionary, id: String, stat: Callable) -> Dictionary:
+	var vals := {}
+	for k in wrestlers:
+		var v: float = stat.call(wrestlers[k])
+		if not is_nan(v):
+			vals[k] = v
+	if not vals.has(id):
+		return {"value": NAN, "share": 0.0, "n": vals.size()}
+	var below := 0
+	for k in vals:
+		if k != id and vals[k] < vals[id]:
+			below += 1
+	return {"value": vals[id], "share": float(below) / maxf(1.0, vals.size() - 1), "n": vals.size()}
+
+
+## "knee_l" -> "Left knee", "lower_back" -> "Lower back".
+static func area_name(area: String) -> String:
+	var side := ""
+	if area.ends_with("_l"):
+		side = "Left "
+	elif area.ends_with("_r"):
+		side = "Right "
+	var base := area.trim_suffix("_l").trim_suffix("_r").replace("_", " ")
+	return side + base if side != "" else base.left(1).to_upper() + base.substr(1)

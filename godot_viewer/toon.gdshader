@@ -7,6 +7,8 @@
 // Swelling (swelling.gd): a hurt joint's flush, set per mesh with instance
 // uniforms (so the cached shared materials stay shared): full swell_color at
 // and past the joint end, fading along the segment over swell_dir.w metres.
+// Grip flush (grip_flush.gd): a holding hand's whole mesh mixed toward
+// flush.rgb by flush.a, the firmer the hold the more.
 // Skin (skin.gdshaderinc): dents, rings, grip pulls and jiggle move the
 // vertices; obj_pos stays where it was, so bruises ride the skin.
 shader_type spatial;
@@ -28,6 +30,7 @@ uniform vec3 bruise_color : source_color = vec3(0.5, 0.3, 0.4);
 instance uniform vec4 swell_at = vec4(0.0);                    // xyz the joint end (mesh frame), w strength 0..1
 instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from the joint along the segment, w fade length (m)
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
+instance uniform vec4 flush = vec4(0.0);                       // rgb colour, a strength 0..1 (grip_flush.gd)
 
 varying vec3 obj_pos;
 varying float skin_press;     // m the skin moved out (< 0 in): skin.gdshaderinc
@@ -52,6 +55,7 @@ void fragment() {
 		float k = 1.0 - smoothstep(0.15 * swell_dir.w, swell_dir.w, along);
 		base = mix(base, swell_color.rgb, k * swell_at.w);
 	}
+	base = mix(base, flush.rgb, flush.a);
 	base = skin_tint(base, shade, skin_press);
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);

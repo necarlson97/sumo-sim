@@ -20,7 +20,7 @@ extends RefCounted
 ##   grips   tracks, one per hand, a sample per `dt` from t = 0: [part or "" (not
 ##           held), the anchor in that part's frame, hand minus anchor (world)].
 ##           While held the skin round the anchor is pulled toward the hand by
-##           the stretch plus GRIP_INTO (at most GRIP_MAX); when it lets go it
+##           the stretch plus GRIP_INTO (at most grip_max); when it lets go it
 ##           springs back with an overshoot and a ring.
 ##   jiggle  each soft geom's centre per `dt` (track_frames from a replay up
 ##           front, or record(t) as it plays): the soft mass is a damped spring
@@ -64,8 +64,9 @@ const HIT_LIFE := 0.9          # s a blow moves the skin for
 
 ## Grips.
 const GRIP_INTO := 0.01        # m past the stretch the skin goes into the hand
-const GRIP_MAX := 0.03         # m, the most it's pulled
-const GRIP_R := 0.07           # m, the pulled patch's radius
+const GRIP_R := 0.07           # m, the pulled patch's radius ...
+const GRIP_SPREAD := 1.0       # ... plus this much per m of pull past GRIP_SPREAD_FROM,
+const GRIP_SPREAD_FROM := 0.02 #     so a long pull draws up a broad tent, not a spike
 const GRIP_EASE := 0.08        # s a new hold takes to pull in
 const SNAP_W := 38.0           # rad/s it springs back at once let go
 const SNAP_ZETA := 0.28
@@ -88,6 +89,8 @@ const KICK := 0.5              # m/s the soft mass is knocked at SMACK_FULL
 
 ## Scales everything (hit lab --skin=K; 0 turns it off).
 static var strength := 1.0
+static var grip_max := 0.07    # m, the most a grip pulls the skin: past GripConfig.reach_flesh, under
+                               # most of reach_mawashi (hit lab --grip-max)
 ## Time spent (µs) and calls, summed over every Skin, for profiling (hit lab --profile).
 static var prof := {"update_us": 0, "update_n": 0, "record_us": 0, "record_n": 0, "sources": 0,
 	"jig_us": 0, "src_us": 0}
@@ -431,7 +434,7 @@ func _grip_sources(t: float, sources: Array) -> void:
 				held += dt
 				j -= 1
 			var pull := _pull(s[i], smoothstep(0.0, GRIP_EASE, held))
-			sources.append([pull[1].length(), s[i][0], pull[0], pull[1], GRIP_R, 0.0, 0.0, 0.0, RING_DECAY])
+			sources.append([pull[1].length(), s[i][0], pull[0], pull[1], _grip_r(pull[1].length()), 0.0, 0.0, 0.0, RING_DECAY])
 			continue
 		# just let go? spring back from the last held sample
 		var back := int(ceil(SNAP_LIFE / dt))
@@ -444,8 +447,13 @@ func _grip_sources(t: float, sources: Array) -> void:
 			var dent: Vector3 = pull[1] * (exp(-SNAP_ZETA * SNAP_W * age) * cos(wd * age))
 			var amp: float = SNAP_RING * (pull[1] as Vector3).length() * exp(-age / 0.15)
 			var k := TAU / SNAP_LAMBDA
-			sources.append([maxf(dent.length(), amp), s[j][0], pull[0], dent, GRIP_R, amp, k, k * SNAP_SPEED * age, RING_DECAY])
+			sources.append([maxf(dent.length(), amp), s[j][0], pull[0], dent, _grip_r(pull[1].length()), amp, k, k * SNAP_SPEED * age, RING_DECAY])
 			break
+
+
+## The pulled patch's radius for a pull of `mag` m.
+func _grip_r(mag: float) -> float:
+	return GRIP_R + GRIP_SPREAD * maxf(mag - GRIP_SPREAD_FROM, 0.0)
 
 
 ## A held grip sample's [skin point (world), pull (world)], eased in by `ease`.
@@ -457,7 +465,7 @@ func _pull(sample: Array, ease: float) -> Array:
 	var dir: Vector3 = hand - (surf[0] as Vector3)
 	if dir.dot(surf[1]) < 0.002:
 		dir = surf[1]
-	var mag := minf((sample[2] as Vector3).length() + GRIP_INTO, GRIP_MAX) * ease * strength
+	var mag := minf((sample[2] as Vector3).length() + GRIP_INTO, grip_max) * ease * strength
 	return [surf[0], dir.normalized() * mag]
 
 

@@ -5,7 +5,12 @@ extends Control
 ## rank, shikona, stable (its icon on its colour) and age; height / weight
 ## tags with the numbers under them, and handedness; special traits; then the
 ## fighting style beside the record going into this bout in a basho (replay
-## meta "records") over the career record. Hovering a tag explains what it does. To the right of the
+## meta "records") over the career record.
+##
+## Verbose (set_verbose): the same card with more under it (stat_card_verbose.gd):
+## kanji and stablemaster, top-3 kimarite won and lost, rank history, per-bout
+## numbers against the roster, head-to-head with this bout's opponent, injuries.
+## Every part is built once; set_verbose only shows or hides them. Hovering a tag explains what it does. To the right of the
 ## portrait, a flat body figure shows body and per-joint stamina as the replay
 ## plays (body_stamina.gd).
 ##
@@ -17,6 +22,7 @@ const Roster = preload("res://roster_data.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
+const Verbose = preload("res://stat_card_verbose.gd")
 const BodyStamina = preload("res://body_stamina.gd")
 
 const PORTRAIT_W := 300.0      # the portrait's part of the card
@@ -50,13 +56,18 @@ const RIGHT_HAND_BG := Style.PEACH
 const LEFT_HAND_BG := Style.SKY
 const TROPHY_ICON := "assets/icons/trophy icon.png"
 const RIBBON_ICON := "assets/icons/won ribbon.png"
-const TROPHY_DIGIT_AT := Vector2(0.5, 0.35)   # the count's centre on each icon (the cup's bowl, the rosette), as a share of its size
-const RIBBON_DIGIT_AT := Vector2(0.5, 0.27)
+const TROPHY_DIGIT_AT := Vector2(0.5, 0.5)    # the count's centre on each icon, as a share of its size (the middle of its outline)
+const RIBBON_DIGIT_AT := Vector2(0.5, 0.5)
+const BADGE_DIGIT := 0.55        # the count's font size, as a share of the badge's height
 const BADGE := 34.0
+const VERBOSE_KIMARITE := 3     # kimarite listed under STRENGTHS / WEAKNESSES when verbose
 
 static var _icons := {}
 
 var body_only := false
+var verbose := false
+var _verbose_only: Array = []   # shown only when verbose
+var _compact_only: Array = []   # shown only when not
 
 var back: Panel
 var info: PanelContainer
@@ -121,6 +132,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 	add_child(info)
 	info.add_child(_info_body(w, stable, id, hue, data.get("meta", {})))
 	info.resized.connect(_fit)
+	set_verbose(verbose)
 
 	# over the portrait and the top of the info panel, tucked in by the portrait
 	_add_stamina(data, prefix, entry, looks, stable, hue)
@@ -201,6 +213,18 @@ func _tag_ids(w: Dictionary) -> Array:
 	return ids
 
 
+## Show the verbose card's extra parts, or the compact card.
+func set_verbose(v: bool) -> void:
+	verbose = v
+	for n in _verbose_only:
+		n.visible = v
+	for n in _compact_only:
+		n.visible = not v
+	if info:
+		info.reset_size()     # let it shrink back too
+		_fit()
+
+
 func _fit() -> void:
 	if body_only:
 		return
@@ -240,6 +264,8 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 		var age := Style.label("%d yrs" % floori(Roster.age(w)), 14, Style.INK_SOFT, 700)
 		st.add_child(age)
 	col.add_child(st)
+	if not w.is_empty():
+		col.add_child(_verbose_part(Verbose.stable_line(w, stable)))
 	col.add_child(_rule())
 
 	if w.is_empty():
@@ -272,7 +298,19 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 
 	col.add_child(_rule())
 	col.add_child(_style_row(w, id, meta, hue))
+	for s in Verbose.sections(self, w, id, meta, Color.from_hsv(hue.h, 0.5, 0.88)):
+		col.add_child(_verbose_part(s))
 	return col
+
+
+func _verbose_part(n: Control) -> Control:
+	_verbose_only.append(n)
+	return n
+
+
+func _compact_part(n: Control) -> Control:
+	_compact_only.append(n)
+	return n
 
 
 ## On the left the fighting style, yusho and kachi-koshi badges, and under them
@@ -302,12 +340,14 @@ func _style_row(w: Dictionary, id: String, meta: Dictionary, hue: Color) -> Cont
 		"%d yusho (tournament wins)" % c["yusho"]), true))
 	top.add_child(_captioned("KACHI-KOSHI", _badge(RIBBON_ICON, RIBBON_DIGIT_AT, c["kachi_koshi"], badge_hue,
 		"%d winning records (%d+ wins in a basho)" % [c["kachi_koshi"], Roster.KACHI_KOSHI]), true))
-	var kw := HBoxContainer.new()
-	kw.add_theme_constant_override("separation", 10)
-	kw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kw.add_child(_captioned("STRENGTH", _kimarite_chip(Roster.top_kimarite(w, 1), "Wins by this most")))
-	kw.add_child(_captioned("WEAKNESS", _kimarite_chip(Roster.top_kimarite(w, 1, true), "Loses to this most")))
-	left.add_child(kw)
+	# compact: the one kimarite won and lost by most; verbose: the top three of each
+	for n in [1, VERBOSE_KIMARITE]:
+		var kw := HBoxContainer.new()
+		kw.add_theme_constant_override("separation", 10)
+		kw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		kw.add_child(_captioned("STRENGTH" if n == 1 else "STRENGTHS", _kimarite_list(Roster.top_kimarite(w, n), "Wins by")))
+		kw.add_child(_captioned("WEAKNESS" if n == 1 else "WEAKNESSES", _kimarite_list(Roster.top_kimarite(w, n, true), "Loses to")))
+		left.add_child(_compact_part(kw) if n == 1 else _verbose_part(kw))
 	var kd := Roster.kimarite_data()
 	var styles := {}
 	for st in kd.get("styles", []):
@@ -394,26 +434,37 @@ func _badge(icon_path: String, digit_at: Vector2, count: int, c: Color, tip: Str
 	return b
 
 
-## The most-used kimarite `top` ([[id, count]] from Roster.top_kimarite) as a
-## pill in its style's colour with the count after it in white; "—" if none.
-func _kimarite_chip(top: Array, tip: String) -> Control:
+## Kimarite `top` ([[id, count]], Roster.top_kimarite) as pills one under
+## another; "—" if none.
+func _kimarite_list(top: Array, tip: String) -> Control:
 	if top.is_empty():
 		return _pill("—", Style.GRAY_1, Style.INK_SOFT, 12)
-	var kid: String = top[0][0]
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for e in top:
+		v.add_child(_kimarite_chip(e, tip))
+	return v
+
+
+## Kimarite `e` ([id, count]) as a pill in its style's colour with the count
+## after it in white.
+func _kimarite_chip(e: Array, tip: String) -> Control:
+	var kid: String = e[0]
 	var k := {}
-	for e in Roster.kimarite_data().get("kimarite", []):
-		if e["id"] == kid:
-			k = e
+	for entry in Roster.kimarite_data().get("kimarite", []):
+		if entry["id"] == kid:
+			k = entry
 	var chip := PanelContainer.new()
 	chip.add_theme_stylebox_override("panel", Style.box(STYLE_HUES.get(str(k.get("style", "")), Style.GRAY_2), 99, Vector2(9, 3)))
 	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	chip.mouse_filter = Control.MOUSE_FILTER_PASS
-	chip.tooltip_text = "%s: %s (%s)" % [tip, str(k.get("english", kid)), str(k.get("kanji", ""))] if not k.is_empty() else tip
+	chip.tooltip_text = "%s %s %d× · %s (%s)" % [tip, kid, e[1], str(k.get("english", kid)), str(k.get("kanji", ""))] 		if not k.is_empty() else "%s %s %d×" % [tip, kid, e[1]]
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 5)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(Style.label(kid.capitalize(), 12, Style.INK, 800))
-	h.add_child(Style.label(str(top[0][1]), 12, Color.WHITE, 900))
+	h.add_child(Style.label(str(e[1]), 12, Color.WHITE, 900))
 	chip.add_child(h)
 	return chip
 
@@ -632,7 +683,7 @@ class Badge extends Control:
 		if count <= 0:
 			return
 		var f := Style.font(900)
-		var fs := int(size.y * 0.42)
+		var fs := int(size.y * BADGE_DIGIT)
 		var text := str(count)
 		var ts := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		# digits stand CAP_HEIGHT of the font size above the baseline

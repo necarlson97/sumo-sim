@@ -166,6 +166,17 @@ Only sampling changes. The difficulty, the gate, the pundit score and rehearsal
 all use the nominal shares, so oversampling a type can't move any of them by
 itself. The viewer's training panel charts the shares (EPISODE MIX).
 
+**The body teacher** (2026-11-19) is a second `Teacher` on body-randomized rungs,
+same rule and limits, whose "types" are body regions: the (unscaled) height x
+weight plane split by the nearest eval body (`roster.body_region`), nominal shares
+the regions' natural shares of `random_size_z`'s draws. Its shares go to the rung's
+workers (`SumoEnv.set_body_weights`), which draw A's region first, then a size by
+`random_size_z` until one lands in it, so the spread inside a region is unchanged.
+Each episode's region comes back as info `body_region`. The gate still judges the
+five eval bodies alike. Why: the gate needs every eval body, and on goto_opponent the
+giant (the far corner of the size plane, rarely drawn) was the one holding it back.
+State in `runs/<run>/body_teacher.json`, charted as BODY MIX.
+
 ## 5. Hand-holds and training aids
 
 Help that makes a task learnable early and is gone before the gate. There are

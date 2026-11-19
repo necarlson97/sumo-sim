@@ -166,6 +166,10 @@ class Grip:
     def reset(self):
         self.body = -1
         self.max_force = 0.0       # N at grip=1, depends on what was grabbed (mawashi/flesh/box)
+        self.k = 0.0               # N/m, this hold's spring (GripConfig reach)
+        self.c = 0.0               # N*s/m, its damping
+        self.reach = 0.0           # m, the stretch at which a full-strength hold slips
+        self.lift = 0.0            # m, the anchor's height above the held body's skin at the latch
         self.local = np.zeros(3)
         self.cooldown = 0.0
         self.prev_stretch = None
@@ -519,9 +523,10 @@ class Wrestler:
 
     # ------------------------------------------------------------------
     def update_grips(self, d: mujoco.MjData, touching: list[set[int]],
-                     grippable: dict[int, tuple[int, float]], dt: float):
+                     grippable: dict[int, tuple[int, float, float, float]], dt: float):
         """Latch / hold / slip / release each hand. `touching[h]` = geoms hand h touches,
-        `grippable` maps geom -> (body, max holding force at grip=1).
+        `grippable` maps geom -> (body, max holding force at grip=1, that material's
+        force before the holder's grip_resist, reach: GripConfig.reach_*).
 
         Applies forces into d.qfrc_applied (caller zeroes it each physics step).
         """
@@ -541,9 +546,12 @@ class Wrestler:
                     # prefer the strongest hold among the things this hand touches
                     options = [grippable[x] for x in touching[h] if x in grippable]
                     if options:
-                        g.body, g.max_force = max(options, key=lambda o: o[1])
+                        g.body, g.max_force, base, g.reach = max(options, key=lambda o: o[1])
+                        g.k = base * self.body.strength_scale / 1.5 / g.reach
+                        g.c = cfg.damping_per_sqrt_k * float(np.sqrt(g.k))
                         R = d.xmat[g.body].reshape(3, 3)
                         g.local = R.T @ (p_h - d.xpos[g.body])
+                        g.lift = self._skin(d, g.body, p_h)[0]
                         g.prev_stretch = None
             elif cmd < cfg.release_threshold:
                 g.body = -1
@@ -554,14 +562,14 @@ class Wrestler:
                 p_a = d.xpos[g.body] + R @ g.local
                 stretch = p_a - p_h
                 dist = float(np.linalg.norm(stretch))
-                if dist > cfg.break_distance or self._hand_off(d, h, g.body) > cfg.off_distance:
+                if dist > cfg.break_distance or self._hand_off(d, h, g.body, g.reach + cfg.off_margin) > g.reach + cfg.off_margin:
                     g.body, g.cooldown = -1, cfg.regrip_delay
                     g.force[:] = 0.0
                     g.ended = "break"
                 else:
                     rate = np.zeros(3) if g.prev_stretch is None else (stretch - g.prev_stretch) / dt
                     g.prev_stretch = stretch.copy()
-                    F = cfg.stiffness * stretch + cfg.damping * rate
+                    F = g.k * stretch + g.c * rate
                     cap = cmd * g.max_force * self.body.strength_scale / 1.5 * self.mods.grip_strength * \
                         (0.35 + 0.65 * g.stamina) * body_f
                     fn = float(np.linalg.norm(F))
@@ -569,7 +577,7 @@ class Wrestler:
                         # slip: anchor slides toward the hand so the spring sits at the cap
                         F *= cap / fn
                         if dist > 1e-6:
-                            new_a = p_h + stretch * min(1.0, cap / max(cfg.stiffness * dist, 1e-6))
+                            new_a = self._keep_lift(d, g, p_h + stretch * min(1.0, cap / max(g.k * dist, 1e-6)))
                             g.slid += float(np.linalg.norm(new_a - p_a))
                             g.local = R.T @ (new_a - d.xpos[g.body])
                     g.force[:] = F
@@ -578,15 +586,59 @@ class Wrestler:
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
         self._grip_fatigue(dt)
 
-    def _hand_off(self, d: mujoco.MjData, h: int, body: int) -> float:
-        """How far (m) hand h's collider is from the nearest collider of `body`
-        (0 or less while touching; capped just past off_distance)."""
-        cache = self.__dict__.setdefault("_body_geoms", {})
+    def _body_geoms(self, body: int) -> np.ndarray:
+        cache = self.__dict__.setdefault("_body_geom_cache", {})
         if body not in cache:
             cache[body] = np.flatnonzero(self.m.geom_bodyid == body)
-        cap = self.cfg.grip.off_distance + 0.01
+        return cache[body]
+
+    def _hand_off(self, d: mujoco.MjData, h: int, body: int, limit: float) -> float:
+        """How far (m) hand h's collider is from the nearest collider of `body`
+        (0 or less while touching; capped just past `limit`)."""
+        cap = limit + 0.01
         hand = int(self.hand_geoms[h])
-        return min((mujoco.mj_geomDistance(self.m, d, hand, int(g), cap, None) for g in cache[body]), default=cap)
+        return min((mujoco.mj_geomDistance(self.m, d, hand, int(g), cap, None) for g in self._body_geoms(body)),
+                   default=cap)
+
+    def _skin(self, d: mujoco.MjData, body: int, p: np.ndarray) -> tuple[float, np.ndarray]:
+        """Signed distance (m, + outside) from point `p` to the nearest collider
+        surface of `body`, and the outward normal there. Spheres, capsules and
+        boxes (all a wrestler's grippable colliders are)."""
+        best, n_best = np.inf, np.array([0.0, 0.0, 1.0])
+        for gi in self._body_geoms(body):
+            t, size = self.m.geom_type[gi], self.m.geom_size[gi]
+            c, R = d.geom_xpos[gi], d.geom_xmat[gi].reshape(3, 3)
+            if t == mujoco.mjtGeom.mjGEOM_BOX:
+                q = R.T @ (p - c)
+                out = np.abs(q) - size
+                if np.any(out > 0):
+                    e = np.maximum(out, 0.0) * np.sign(q)
+                    sd = float(np.linalg.norm(e))
+                    n = R @ (e / max(sd, 1e-9))
+                else:
+                    a = int(np.argmax(out))
+                    sd = float(out[a])
+                    n = R[:, a] * (1.0 if q[a] >= 0 else -1.0)
+            else:
+                if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
+                    ax = R[:, 2]
+                    c = c + ax * float(np.clip((p - c) @ ax, -size[1], size[1]))
+                elif t != mujoco.mjtGeom.mjGEOM_SPHERE:
+                    continue
+                v = p - c
+                r = float(np.linalg.norm(v))
+                sd = r - float(size[0])
+                n = v / r if r > 1e-9 else np.array([0.0, 0.0, 1.0])
+            if sd < best:
+                best, n_best = sd, n
+        return best, n_best
+
+    def _keep_lift(self, d: mujoco.MjData, g: Grip, a: np.ndarray) -> np.ndarray:
+        """A slipped anchor `a` put back at the height above the held body's skin
+        it was latched at: slipping slides it along the skin toward the hand, and
+        never lifts it off into the air (or sinks it in)."""
+        sd, n = self._skin(d, g.body, a)
+        return a if not np.isfinite(sd) else a - n * (sd - g.lift)
 
     def _grip_fatigue(self, dt: float):
         """Grip stamina: the joints' fast-fatigue law, on the held force's share of

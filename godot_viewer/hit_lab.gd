@@ -20,7 +20,9 @@ extends Node3D
 ## are blows too light to bruise (fast slaps vs slow shoves), GRABS hands that
 ## pull the skin and let go, JOLTS lunge the wrestler and stop dead for the
 ## jiggle. `--slow=K` runs the clock at K (also [ ]), `--skin=K` scales it all
-## (0 off).
+## (0 off). `--grab-break=M` is the pull (m) at which a hold tears away (the
+## last GRABS row pulls until it does; the mouse too), `--grip-max=M` the most a
+## grip pulls the skin (skin.gd grip_max).
 ##
 ## Profiling: `--profile` runs the whole script once with vsync off, one DT
 ## step per frame, and prints per-frame costs (skin update / record, all of
@@ -29,7 +31,7 @@ extends Node3D
 ## blows first (a long bout's worth) for the per-hit cost.
 ##
 ## Controls: click the body to hit it there (shift: hard) | G + drag on the
-## body to grab and pull (let go, or pull past GRAB_BREAK) | J jolt |
+## body to grab and pull (let go, or pull past grab_break) | J jolt |
 ## right-drag orbit | wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level |
 ## R restart | space pause | [ ] slower / faster | 1 2 3 4 camera | P portrait |
 ## S save wounds
@@ -75,16 +77,17 @@ const TAPS := [
 	[7.9, "upper_arm_l", 70.0, 0.1, 200.0, 1.5],  # spreads past the shoulder onto the chest
 ]
 ## Hands pulling the skin: [t grab, t let go, geom kind, angle°, height, upward
-## tilt of the pull, pull (m) reached at let go].
+## tilt of the pull, pull (m) reached at let go]; a hold tears away early once
+## its pull passes grab_break.
 const GRABS := [
 	[8.2, 9.2, "abdomen", -30.0, 0.25, 0.4, 0.016],
 	[8.5, 9.6, "upper_arm_r", -80.0, -0.1, 0.0, 0.012],
+	[10.6, 11.4, "abdomen", 25.0, 0.0, 0.3, 0.08],     # pulled until it tears (3 cm at 10.9 s, 4 at 11.0, 6 at 11.2)
 ]
 ## Lunges for the jiggle: [t, metres forward]; it speeds up and stops dead.
 const JOLTS := [[4.6, 0.12], [10.2, -0.1]]
 const JOLT_TIME := 0.14       # s the lunge takes
 const JOLT_BACK := 1.4        # s it eases back over, after a pause
-const GRAB_BREAK := 0.03      # m of pull at which a dragged hold tears away
 const HAND_R := 0.045         # m, the drawn hand
 const PORTRAIT_PX := Vector2i(220, 300)
 const CAMS := {
@@ -127,6 +130,7 @@ const PROFILE_WARM := 30      # frames left out at the start (shader compiles)
 var _prof := {"frame": [], "redraw": [], "gpu": [], "cpu": [], "prims": []}
 var _prof_frames := 0
 var _prof0 := {}
+var grab_break := 0.06        # m of pull at which a hold tears away (--grab-break; GripConfig.reach_flesh)
 var _grab_tracks: Array = []  # skin grip track per GRABS row, then one for the mouse
 var _hands: Array = []        # a drawn hand per track
 var _drag := {}               # the mouse's hold: part, local anchor, hand (world)
@@ -166,6 +170,10 @@ func _ready() -> void:
 			time_scale = float(arg.substr(7))
 		elif arg.begins_with("--skin="):
 			SkinFx.strength = float(arg.substr(7))
+		elif arg.begins_with("--grab-break="):
+			grab_break = float(arg.substr(13))
+		elif arg.begins_with("--grip-max="):
+			SkinFx.grip_max = float(arg.substr(11))
 		elif arg == "--profile":
 			profile = true
 		elif arg.begins_with("--profile-hits="):
@@ -304,7 +312,9 @@ func _grab_step() -> void:
 	for i in GRABS.size():
 		var gr: Array = GRABS[i]
 		var k: int = _grab_tracks[i]
-		var on: bool = fx.t >= float(gr[0]) - 1e-6 and fx.t < float(gr[1]) - 1e-6 and wounds_path == ""
+		var k_in: float = (fx.t - float(gr[0])) / (float(gr[1]) - float(gr[0]))
+		var on: bool = fx.t >= float(gr[0]) - 1e-6 and fx.t < float(gr[1]) - 1e-6 and wounds_path == "" \
+			and float(gr[6]) * k_in <= grab_break
 		var hand_mi: MeshInstance3D = _hands[i]
 		if not on:
 			fx.skin.push_grip(k, "")
@@ -315,7 +325,6 @@ func _grab_step() -> void:
 		var c: Vector3 = (w.geoms[kind][0] as MeshInstance3D).global_position
 		var out := (anchor - c).normalized()
 		var dir := (out + Vector3.UP * float(gr[5])).normalized()
-		var k_in: float = (fx.t - float(gr[0])) / (float(gr[1]) - float(gr[0]))
 		var hand: Vector3 = anchor + dir * float(gr[6]) * k_in
 		fx.skin.push_grip(k, Wounds.part_of(kind), anchor, hand)
 		hand_mi.visible = true
@@ -329,7 +338,7 @@ func _grab_step() -> void:
 	var part: String = _drag["part"]
 	var anchor_w: Vector3 = (w.parts[part] as Node3D).global_transform * (_drag["local"] as Vector3)
 	var hand_w: Vector3 = _drag["hand"]
-	if anchor_w.distance_to(hand_w) > GRAB_BREAK:
+	if anchor_w.distance_to(hand_w) > grab_break:
 		_drag = {}                # torn away: it snaps back
 		fx.skin.push_grip(km, "")
 		mouse_hand.visible = false

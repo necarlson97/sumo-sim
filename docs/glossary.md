@@ -116,6 +116,12 @@ share, moved halfway there. A type that is failing and not improving (success un
 workers, the difficulty, the gate and the pundit score all see the nominal shares.
 The viewer's training panel charts the shares over the run (EPISODE MIX), and
 live mode's number keys pick one episode type to watch (`Stage.goals()`).
+On body-randomized rungs a second one, the **body teacher**, does the same for
+wrestler A's size: the height x weight plane is split into **body regions**, one
+per eval body (each size goes to the nearest: `roster.body_region`), at their
+natural shares of the size draws (`roster.region_shares`: median ~56%, the other
+four ~10-12% each), and its shares pick each training episode's region
+(`runs/<run>/body_teacher.json`, the panel's BODY MIX).
 
 **Learning rate**: on ladder rungs it adapts (`sumo/adaptive_lr.py`, `train.py
 --kl-lr`, `KL_TARGET` 0.01 in `ladder.py`): after each PPO update, divided by 1.5

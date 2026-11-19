@@ -9,9 +9,11 @@ extends Control
 ##   mix      (bottom)    on a stage of several episode types, the teacher's share of
 ##            each in training over the run, stacked (sumo/teacher.py), the nominal
 ##            shares dashed across it; hover the chart for the shares at a step.
-##   ladder   (bottom)    the ladder's rungs in order, the one it is climbing now
-##            highlighted (meta training "ladder", "ladder_at").
-##   actions  (left)      the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
+##   body mix (bottom)    the same for a body-randomized run's body regions (the body
+##            teacher's shares, or the natural ones, flat, without it).
+##   ladder   (bottom)    the ladder's rungs in order, one column, the one it is climbing
+##            now highlighted and in view (meta training "ladder", "ladder_at").
+##   actions  (left)      (shelved: SHOW_ACTIONS) the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
 ##            for: the "bound" reward term). Below them, effort per effector.
@@ -35,8 +37,8 @@ const CHART_MIN_W := 240.0  # the charts stretch to the strip's width; this is t
 const LEGEND_W := 134.0     # one legend cell; the grid fits as many columns as the width allows
 const LEGEND_SEP := 8
 const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: half its old two-column width
-const LADDER_COL_W := 120.0  # one column of the ladder climb card (two columns)
-const LADDER_W := 2 * LADDER_COL_W + LEGEND_SEP + 28
+const LADDER_W := 150.0 + 28   # the ladder climb card: one column of rungs, clipped top and bottom
+const SHOW_ACTIONS := false      # the actions card (_actions_panel), shelved for now
 const HIGHLIGHT := Color("e0a92a")   # the ladder's current rung
 
 const TERM_COLORS := {
@@ -49,6 +51,9 @@ const SPARE_COLORS := [Color("4fb3bf"), Color("c78b5a"), Color("8a8fa8"), Color(
 const TYPE_COLORS := {
 	"shikiri": Color("d26fb0"), "still": Color("8a8fa8"), "forward": Color("3fae7f"),
 	"backward": Color("4f86d8"), "strafe": Color("e0a92a"),
+	# body regions (meta training "body_teacher": the gate's test bodies)
+	"median": Color("4fb3bf"), "giant": Color("e8705a"), "tiny": Color("e0a92a"),
+	"tall_light": Color("d26fb0"), "short_heavy": Color("8a6a4a"),
 }
 const VALUE_COLOR := Color("8a5cd0")    # the critic's V(s), over the reward stack
 const RETURN_COLOR := Color("8f897f")   # the return collected (dashed), a shade under GRAY_3
@@ -179,10 +184,12 @@ func setup(data: Dictionary) -> void:
 	strip.offset_right = -LEFT
 	strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	place_above(get_viewport_rect().size.y - 58.0)
-	if train.has("action"):
+	if SHOW_ACTIONS and train.has("action"):
 		strip.add_child(_actions_panel())
 	if (training.get("teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
 		strip.add_child(_mix_card())
+	if (training.get("body_teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
+		strip.add_child(_mix_card(true))
 	if not (training.get("ladder", []) as Array).is_empty():
 		strip.add_child(_ladder_card())
 	if train.has("reward"):
@@ -242,13 +249,18 @@ func _card() -> PanelContainer:
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
 		head.tooltip_text = _gate_tip(gate, conds) + "\n\nLatest evaluation:" + _eval_text(last)
 		col.add_child(head)
+		var bodies: Dictionary = last.get("bodies", {})
 		var success_ok: bool = gate is float and float(last.get("success", 0.0)) >= gate
-		col.add_child(_gate_row("passed tests", "%.2f" % float(last.get("success", 0.0)),
-			" / %.2f" % gate if gate is float else "", success_ok,
+		col.add_child(_gate_row("passed tests" + (" (mean)" if not bodies.is_empty() else ""),
+			"%.2f" % float(last.get("success", 0.0)),
+			" / %.2f" % gate if gate is float else "", success_ok and _bodies_ok(last, gate, []),
 			"success: the share of the test episodes that %s.\n" % _success_meaning() +
-			("The gate needs at least %.2f." % gate if gate is float else "") + \
+			("The gate needs at least %.2f" % gate if gate is float else "") + \
+			(" on every test body (the row below), not just on average." if not bodies.is_empty() else ".") + \
 			"\n\nThe gate (the whole block) is the exam: every training chunk the ladder replays\n" +
 			"test episodes with the noise off and promotes the policy only when every row passes."))
+		if not bodies.is_empty():
+			col.add_child(_bodies_row(bodies, gate, _gate_conds(training)))
 		for c in conds:
 			# the rung's extra conditions, e.g. mean track >= 0.5: the gate needs them all
 			var key := str(c[0])
@@ -265,7 +277,8 @@ func _card() -> PanelContainer:
 		bars.custom_minimum_size = Vector2(0, 28)
 		bars.mouse_filter = Control.MOUSE_FILTER_PASS
 		bars.tooltip_text = "One bar per gate evaluation of this run, oldest first: its passed-tests share,\n" + \
-			"the dashed line at the gate. Green = every condition passed."
+			"the dashed line at the gate, the dark tick its weakest test body's share.\n" + \
+			"Green = every condition passed on every body."
 		col.add_child(bars)
 
 	var history: Dictionary = training.get("history", {})
@@ -502,9 +515,10 @@ func _fit_card(y: float) -> void:
 
 # ---------------------------------------------------------------- the episode mix
 ## The teacher's episode-type shares over the run as a stacked chart, a legend with
-## each type's share where this policy was saved (its nominal one on hover).
-func _mix_card() -> PanelContainer:
-	var tm: Dictionary = training["teacher"]
+## each type's share where this policy was saved (its nominal one on hover). `body`:
+## the body teacher's region shares instead (meta training "body_teacher").
+func _mix_card(body := false) -> PanelContainer:
+	var tm: Dictionary = training["body_teacher" if body else "teacher"]
 	var nominal: Dictionary = tm["nominal"]
 	var labels: Dictionary = tm.get("labels", {})
 	var types: Array = nominal.keys()
@@ -541,23 +555,33 @@ func _mix_card() -> PanelContainer:
 	col.add_theme_constant_override("separation", 3)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(col)
-	var head := Style.label("EPISODE MIX", 10, Style.INK_SOFT, 800)
+	var head := Style.label("BODY MIX" if body else "EPISODE MIX", 10, Style.INK_SOFT, 800)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	head.tooltip_text = "The kinds of episode this stage mixes (its episode types) and how much of training
-" + 		"each got over the run, oldest left. Each starts at its nominal share (dashed lines); every 100
-" + 		"training episodes the teacher leans the mix toward the types whose success trails the rest
-" + 		"(within half to twice the nominal share), and leaves out types failing with no progress.
-" + 		"Only training's sampling moves: the difficulty, the gate and the pundit score always judge
-" + 		"every type at its nominal share. The coral line marks where this policy was saved."
+	if body:
+		head.tooltip_text = "Which sizes of wrestler training practised over the run, oldest left. The height x weight\n" + \
+			"plane is split into regions, one per gate test body (each size goes to the nearest test\n" + \
+			"body); each starts at its natural share of the random sizes (dashed lines). Every 100\n" + \
+			"training episodes the body teacher leans toward the regions whose success trails the rest\n" + \
+			"(within half to twice the natural share), and leaves out regions failing with no progress.\n" + \
+			"Only training's sampling moves: the gate still tests every body alike.\n" + \
+			"The coral line marks where this policy was saved." + \
+			("\n\nThis run had no body teacher: every region stayed at its natural share." if tm.get("fixed") else "")
+	else:
+		head.tooltip_text = "The kinds of episode this stage mixes (its episode types) and how much of training
+	" + 		"each got over the run, oldest left. Each starts at its nominal share (dashed lines); every 100
+	" + 		"training episodes the teacher leans the mix toward the types whose success trails the rest
+	" + 		"(within half to twice the nominal share), and leaves out types failing with no progress.
+	" + 		"Only training's sampling moves: the difficulty, the gate and the pundit score always judge
+	" + 		"every type at its nominal share. The coral line marks where this policy was saved."
 	col.add_child(head)
-	var sub := Style.label("share · dark = passed", 11, Style.INK_SOFT, 700)
+	var sub := Style.label("natural · no teacher" if tm.get("fixed") else "share · dark = passed", 11, Style.INK_SOFT, 700)
 	sub.clip_text = true
 	sub.mouse_filter = Control.MOUSE_FILTER_PASS
-	sub.tooltip_text = "Each band is an episode type's share of training (the teacher's). Its darker part,
-" + 		"at the bottom of the band, is the share of that type's training episodes that passed
-" + 		"(succeeded as the gate counts it, at training's difficulty), the paler part those that
-" + 		"failed: each type's success over its last ~50 episodes (the teacher's own average; before
-" + 		"the teacher kept it, the training log's). Hover the chart for the numbers."
+	sub.tooltip_text = ("Each band is a body region's" if body else "Each band is an episode type's") + 		" share of training (the teacher's). Its darker part,
+	" + 		"at the bottom of the band, is the share of that type's training episodes that passed
+	" + 		"(succeeded as the gate counts it, at training's difficulty), the paler part those that
+	" + 		"failed: each type's success over its last ~50 episodes (the teacher's own average; before
+	" + 		"the teacher kept it, the training log's). Hover the chart for the numbers."
 	col.add_child(sub)
 	var chart := MixChart.new()
 	chart.pts = pts
@@ -586,8 +610,8 @@ func _mix_card() -> PanelContainer:
 		var name := str(labels.get(t, t))
 		var share := float(now.get(t, nominal[t]))
 		var nom := float(nominal[t])
-		var tip := "%s (episode type \"%s\"): %d%% of training episodes where this policy was saved,
-" % 			[name, t, roundi(100.0 * share)] + 			"nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom)
+		var tip := "%s (%s \"%s\"): %d%% of training episodes where this policy was saved,
+" % 			[name, "body region" if body else "episode type", t, roundi(100.0 * share)] + 			"nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom)
 		if ok_now.has(t):
 			tip += "
 %d%% of its training episodes pass, %d%% fail (its last ~50)." % 				[roundi(100.0 * float(ok_now[t])), 100 - roundi(100.0 * float(ok_now[t]))]
@@ -621,20 +645,21 @@ func _ladder_card() -> PanelContainer:
 	gap.custom_minimum_size = Vector2(0, 3)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
-	# two columns, read down the first then the second, so the strip stays low
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", LEGEND_SEP)
-	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(cols)
-	var per := ceili(rungs.size() / 2.0)
+	# one column in a clipped window as tall as the strip lets it be (it never sets the
+	# strip's height), slid so the current rung sits in the middle; the rungs far
+	# before or after it fall out of view
+	var window := Control.new()
+	window.clip_contents = true
+	window.custom_minimum_size = Vector2(0, 30)
+	window.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	window.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(window)
+	var into := VBoxContainer.new()
+	into.add_theme_constant_override("separation", 0)
+	into.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window.add_child(into)
+	window.resized.connect(_slide_ladder.bind(window, into, here))
 	for i in rungs.size():
-		if i % per == 0:
-			var c := VBoxContainer.new()
-			c.add_theme_constant_override("separation", 0)
-			c.custom_minimum_size = Vector2(LADDER_COL_W, 0)
-			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cols.add_child(c)
-		var into: VBoxContainer = cols.get_child(-1)
 		var cur := i == here
 		var done := here >= 0 and i < here
 		var txt := "%d  %s" % [i + 1, str(rungs[i])]
@@ -658,6 +683,20 @@ func _ladder_card() -> PanelContainer:
 	return p
 
 
+## Fit the ladder's rung list to its window's width and slide it so rung `here` sits
+## mid-window (held at the ends rather than leaving a gap above the first or below the last).
+func _slide_ladder(window: Control, list: VBoxContainer, here: int) -> void:
+	var h := list.get_combined_minimum_size().y
+	list.size = Vector2(window.size.x, h)
+	if here < 0 or here >= list.get_child_count():
+		list.position.y = 0.0
+		return
+	var row := 0.0
+	for i in here:
+		row += (list.get_child(i) as Control).get_combined_minimum_size().y
+	var mid := row + (list.get_child(here) as Control).get_combined_minimum_size().y * 0.5
+	list.position.y = clampf(window.size.y * 0.5 - mid, minf(window.size.y - h, 0.0), 0.0)
+
 ## One gate row: plain name, then the latest value against its threshold, green when it passes.
 func _gate_row(name: String, val: String, thr: String, ok: bool, tip: String) -> Control:
 	var row := HBoxContainer.new()
@@ -670,6 +709,54 @@ func _gate_row(name: String, val: String, thr: String, ok: bool, tip: String) ->
 	row.add_child(sp)
 	row.add_child(Style.label(val + thr, 12, Color("2f9e6f") if ok else Style.CORAL.darkened(0.15), 800))
 	return row
+
+
+## The gate per test body (body-randomized rungs judge each one: ladder.py passes):
+## every body's passed-tests share, red where that body fails its gate.
+func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
+	var flow := HFlowContainer.new()
+	flow.mouse_filter = Control.MOUSE_FILTER_PASS
+	flow.add_theme_constant_override("h_separation", 8)
+	var tip := "Each test body's own passed-tests share. The gate is judged on every body\n" + \
+		"separately (its other conditions too): the stage passes only when every one\n" + \
+		"of these is green. Each is ~10-20 episodes, so one body can swing by 0.1-0.2\n" + \
+		"between evaluations on luck alone."
+	flow.tooltip_text = tip
+	for name in bodies:
+		var b: Dictionary = bodies[name]
+		var ok: bool = gate is float and _body_ok(b, gate, conds)
+		var l := Style.label("%s %.2f" % [str(name), float(b.get("success", 0.0))], 11,
+			Color("2f9e6f") if ok else Style.CORAL.darkened(0.15), 700 if ok else 800)
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		l.tooltip_text = tip
+		flow.add_child(l)
+	return flow
+
+
+static func _body_ok(b: Dictionary, gate: float, conds: Array) -> bool:
+	return float(b.get("success", 0.0)) >= gate and _conds_ok(b, conds)
+
+
+## Every test body passes (true when the evaluation has no per-body breakdown).
+static func _bodies_ok(ev: Dictionary, gate, conds: Array) -> bool:
+	if not gate is float:
+		return false
+	var bodies: Dictionary = ev.get("bodies", {})
+	for name in bodies:
+		if not _body_ok(bodies[name], gate, conds):
+			return false
+	return true
+
+
+## The weakest test body's passed-tests share (the mean when there is no breakdown).
+static func _worst_success(ev: Dictionary) -> float:
+	var bodies: Dictionary = ev.get("bodies", {})
+	if bodies.is_empty():
+		return float(ev.get("success", 0.0))
+	var w := INF
+	for name in bodies:
+		w = minf(w, float(bodies[name].get("success", 0.0)))
+	return w
 
 
 func _gate_tip(gate, conds: Array) -> String:
@@ -702,6 +789,8 @@ func _success_meaning() -> String:
 		return "won the bout"
 	if st.begins_with("box_"):
 		return "finished the task without falling or stepping out"
+	if st == "goto_opponent":
+		return "stayed up and reached the opponent by the deadline (or put them down or out)"
 	return "lasted to the time limit without falling"
 
 
@@ -967,7 +1056,9 @@ static func _gate_conds(tr: Dictionary) -> Array:
 
 
 static func _gate_ok(ev: Dictionary, gate, conds: Array) -> bool:
-	return gate is float and float(ev.get("success", 0.0)) >= gate and _conds_ok(ev, conds)
+	if ev.get("bodies", {}).is_empty():
+		return gate is float and float(ev.get("success", 0.0)) >= gate and _conds_ok(ev, conds)
+	return _bodies_ok(ev, gate, conds)     # judged on every body, as ladder.py passes()
 
 
 static func _conds_ok(ev: Dictionary, conds: Array) -> bool:
@@ -994,8 +1085,11 @@ class EvalBars extends Control:
 		for i in n:
 			var s := float(evals[i].get("success", 0.0))
 			var h := s * (size.y - 2.0)
-			var ok := gate >= 0.0 and s >= gate and TrainPanel._conds_ok(evals[i], conds)
+			var ok := gate >= 0.0 and TrainPanel._gate_ok(evals[i], gate, conds)
 			draw_rect(Rect2(i * w + 2.0, size.y - h, w - 4.0, h), Color("5cc49a") if ok else Style.PEACH)
+			if not evals[i].get("bodies", {}).is_empty():     # the weakest body's success
+				var y := size.y - TrainPanel._worst_success(evals[i]) * (size.y - 2.0)
+				draw_line(Vector2(i * w + 2.0, y), Vector2(i * w + w - 2.0, y), Style.INK, 2.0)
 		if gate >= 0.0:
 			var y := size.y - gate * (size.y - 2.0)
 			draw_dashed_line(Vector2(0, y), Vector2(size.x, y), Style.INK_SOFT, 1.0, 4.0)

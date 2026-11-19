@@ -28,7 +28,8 @@ The Godot builds in `F:\godot\Godot_v4.7.2_release\` are export templates and re
 Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, or
 `-- --replay=... --shot=F:\abs\out.png [--at=S]` to save one frame and quit (handy
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
-and `--look=X,Y,Z` fixes its target (follow off). The sagari (`sagari.gd`) can be
+and `--look=X,Y,Z` fixes its target (follow off). `--cards=portrait|verbose|body|none`
+starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`). The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as
 ropes with `--sagari=auto|stiff|rope|mixed|none` (Z cycles). `auto`, the default, puts
 none on in training replays, and in bouts stiff ones on sanyaku and up (by roster rank)
@@ -62,10 +63,31 @@ pulled toward a gripping hand and snapping back (grip rows carry the anchor and 
 soft parts jiggling from the body's acceleration. All closed-form in the replay clock, so
 slowmo and scrubbing work; spreads through joints (`MAX_HOPS`, `HOP_FADE`). In the hit lab:
 `TAPS` / `GRABS` / `JOLTS`, G + drag grabs, J jolts, `[ ]` or `--slow=K` slow the clock,
-`--skin=K` scales it (0 off), `--cam=side` shows it in profile. `--profile` runs the lab's script once,
+`--skin=K` scales it (0 off), `--cam=side` shows it in profile, `--grab-break=M` / `--grip-max=M`
+set where a hold tears and the most a grip pulls the skin (physics: `GripConfig.reach_*`, the
+stretch where a full-strength hold slips: 6 cm flesh, 8.5 cm mawashi). `--profile` runs the lab's script once,
 vsync off, one step a frame, and prints per-frame costs (skin update / record and jiggle vs
 sources, each part of the hit effects' redraw, CPU / GPU render time); `--skin=0` for a
 baseline, `--profile-hits=N` adds N spent blows first.
+
+The dust lab, `res://dust_lab.tscn`, is the dohyo's clay dust (`dust.gd`) on its own:
+a looping script of ground impacts (a ball dropped on the clay, 2.5 kN to 12 kN smacking
+force) and foot slides (a sole dragged over it, light shuffle to hard plow). Light dust is
+puffs merged into one metaball cloud, medium is slugs (pellets whose trail is the pellet's
+own width, slightly tapered), heavy adds a ring on the clay (`dust_ring.gdshader`). Each
+source is one cluster raymarched by `dust.gdshader` in a box round it: smooth union for the
+puffs, round cones for the slugs, flat two-tone light, a fixed-pixel ink line (inner ones
+too), depth written. Closed form in time like the skin. Sources take physical units
+(`impact(t, at, smack N)`, `slide([t, at, vel, load])`) so replays can feed them directly.
+In replays the feet's slides feed it (`event_icons.gd` works them out from the frames into
+`slides`, with the per-frame foot loads; `replay_viewer.gd` builds the dust), and so do ground
+impacts: the events' "thuds" (`SumoEnv._note_thuds`, recording only: each own geom's ground
+force spike, measured like the impacts, from `ripple_force` up; none in the first `THUD_SETTLE`
+s while the bodies settle), so stomps, falls and hands slapping down raise dust.
+`-- [--only=impact|slide] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`;
+click the clay for an impact (1-5 force, shift hardest), `, .` step while paused.
+Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); every colour is
+mixed 35% toward the dohyo's clay (`clay_mix`, `--clay-mix=K`; `runs/dust_clay_mix.png` compares).
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
 then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round

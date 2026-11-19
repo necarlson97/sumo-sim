@@ -25,6 +25,9 @@
   teacher              the teacher's episode-type shares over the run (sumo/teacher.py):
                        {"nominal": {type: share}, "labels": {type: name},
                        "history": [[step, {type: share}], ...]}
+  body_teacher         the same for the body teacher's region shares (body-randomized
+                       rungs: runs/<run>/body_teacher.json; plain region names as labels;
+                       without one, the natural region shares and "fixed": true)
   ladder, ladder_at    the ladder's rungs (stage names, in order) and the one the
                        ladder is climbing now (last "--run-name" in runs/ladder.log)
 
@@ -224,21 +227,22 @@ def _type_success_log(path: str) -> list:
     return out
 
 
-def _teacher(run_dir: str, log_path: str | None = None) -> dict | None:
+def _teacher(run_dir: str, log_path: str | None = None, body: bool = False) -> dict | None:
     """The teacher's episode-type shares over the run (runs/<run>/teacher.json, written
     by train.py --teacher): {"nominal": {type: share}, "labels": {type: plain name},
     "history": [[step, {type: share}, {type: success}], ...]}, None without one. Each
     type's training success comes from the teacher's history; entries from before it
-    kept one take the latest in the run's training log (`log_path`), if any."""
+    kept one take the latest in the run's training log (`log_path`), if any. `body`:
+    the body teacher's region shares instead (runs/<run>/body_teacher.json)."""
     from sumo import teacher
     from sumo.stages import type_label
     try:
-        st = teacher.load(run_dir)
+        st = teacher.load(run_dir, teacher.BODY_FILE if body else teacher.STATE_FILE)
     except (OSError, ValueError):
         return None
     if not st or not st.get("nominal"):
         return None
-    logged = _type_success_log(log_path) if log_path else []
+    logged = _type_success_log(log_path) if log_path and not body else []
     hist, j, last = [], 0, {}
     for h in st.get("history", []):
         step = int(h[0])
@@ -250,8 +254,24 @@ def _teacher(run_dir: str, log_path: str | None = None) -> dict | None:
     if len(hist) > HISTORY_POINTS:
         k = len(hist) / HISTORY_POINTS
         hist = [hist[int(i * k)] for i in range(HISTORY_POINTS - 1)] + [hist[-1]]
-    return {"nominal": st["nominal"], "labels": {t: type_label(t) for t in st["nominal"]},
-            "history": hist}
+    labels = {t: t.replace("_", " ") for t in st["nominal"]} if body else         {t: type_label(t) for t in st["nominal"]}
+    return {"nominal": st["nominal"], "labels": labels, "history": hist}
+
+
+def _natural_bodies(run_dir: str) -> dict | None:
+    """A body-randomized run with no body teacher (runs/<run>/difficulty.json has a
+    "body" dial, no body_teacher.json): its regions at their natural shares all run
+    long, the shape _teacher returns plus "fixed": true. None otherwise."""
+    try:
+        with open(os.path.join(run_dir, "difficulty.json")) as f:
+            if "body" not in json.load(f).get("dials", {}):
+                return None
+        from sumo import roster
+        shares = roster.region_shares()
+    except Exception:
+        return None
+    return {"nominal": shares, "labels": {t: t.replace("_", " ") for t in shares},
+            "history": [], "fixed": True}
 
 
 def _rung(stage: str) -> dict:
@@ -338,6 +358,9 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
     tm = _teacher(run_dir, os.path.join(root, "runs", run + ".log"))
     if tm:
         info["teacher"] = tm
+    bm = _teacher(run_dir, body=True) or _natural_bodies(run_dir)
+    if bm:
+        info["body_teacher"] = bm
     rungs, at = _ladder(root)
     if rungs:
         info["ladder"] = rungs

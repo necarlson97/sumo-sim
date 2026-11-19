@@ -24,6 +24,13 @@ success (difficulty.Adapter), and the gate and pundit score judge every type at
 its nominal share, so a type sampled more doesn't move either by itself.
 State (shares, EMAs, history: [step, shares, {type: fast success}]) persists across
 chunks in runs/<run>/teacher.json.
+
+The body teacher is a second Teacher, on body-randomized rungs: its "types" are
+body regions (roster.body_region: the size plane split by the nearest eval body),
+at their natural shares of the size draws (roster.region_shares), and its shares
+pick the region of each training episode's wrestler A (SumoEnv.set_body_weights),
+within the same limits. The gate still judges every eval body alike. State in
+runs/<run>/body_teacher.json (BODY_FILE).
 """
 from __future__ import annotations
 
@@ -31,6 +38,7 @@ import json
 import os
 
 STATE_FILE = "teacher.json"
+BODY_FILE = "body_teacher.json"
 FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
 CAP = 2.0           # x nominal: and none rises over twice it (harder_perturbed's shikiri: 0.25 -> 0.5)
 GAIN = 2.0          # boost per unit of success gap (a gap of 0.5 reaches the cap)
@@ -122,16 +130,16 @@ class Teacher:
                 "slow": r(self.slow), "history": self.history}
 
 
-def load(run_dir: str) -> dict | None:
-    p = os.path.join(run_dir, STATE_FILE)
+def load(run_dir: str, name: str = STATE_FILE) -> dict | None:
+    p = os.path.join(run_dir, name)
     if not os.path.exists(p):
         return None
     with open(p) as f:
         return json.load(f)
 
 
-def save(run_dir: str, state: dict):
-    p = os.path.join(run_dir, STATE_FILE)
+def save(run_dir: str, state: dict, name: str = STATE_FILE):
+    p = os.path.join(run_dir, name)
     with open(p + ".tmp", "w") as f:
         json.dump(state, f, indent=1)
     os.replace(p + ".tmp", p)

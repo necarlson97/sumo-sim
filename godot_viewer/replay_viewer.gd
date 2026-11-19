@@ -33,7 +33,7 @@ extends Node3D
 ##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
 ##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
-##           Esc quit | C cards: portrait / body only / none | I event icons on/off | T training panel on/off
+##           Esc quit | C cards: compact / verbose / body only / none | I event icons on/off | T training panel on/off
 ##
 ## The ground is the raised dohyo (dohyo.tscn) for stages that wrestle on it,
 ## otherwise a flat floor with the dohyo's markings (flat_ground.tscn).
@@ -64,6 +64,7 @@ const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
 const Wraps = preload("res://wraps.gd")
 const Swelling = preload("res://swelling.gd")
+const GripFlush = preload("res://grip_flush.gd")
 const Breath = preload("res://breath.gd")
 const Wounds = preload("res://wounds.gd")
 const Bruises = preload("res://bruises.gd")
@@ -71,6 +72,7 @@ const SkinFx = preload("res://skin.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
+const Dust = preload("res://dust.gd")
 const TrainPanel = preload("res://train_panel.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -127,12 +129,14 @@ var hud_pill: Control         # the header, which the left body-only card sits u
 var progress: ProgressBar
 var ui: CanvasLayer
 var cards: Array = []
-## C cycles the cards: the portrait stat card, the body figure alone on a tall
-## card, or none. Training replays start on "body", bouts on "portrait".
-const CARD_MODES := ["portrait", "body", "none"]
+## C cycles the cards: the portrait stat card (compact), the same card verbose
+## (stat_card_verbose.gd), the body figure alone on a tall card, or none.
+## Training replays start on "body", bouts on "portrait".
+const CARD_MODES := ["portrait", "verbose", "body", "none"]
 var card_mode := "portrait"
 var cards_toggled := false  # once C is pressed, its choice sticks across file loads
 var icons: Node3D
+var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground thuds
 var show_icons := true
 var train_panel: Control
 var show_train := true
@@ -176,6 +180,10 @@ func _ready() -> void:
 		elif arg.begins_with("--hover="):
 			var xy := arg.substr(8).split(",")
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
+		elif arg.begins_with("--cards="):                        # portrait / verbose / body / none, as C picks
+			if arg.substr(8) in CARD_MODES:
+				card_mode = arg.substr(8)
+				cards_toggled = true
 	if live_path != "":
 		if FileAccess.file_exists(live_path):
 			_load_live()
@@ -453,6 +461,14 @@ func _build(data: Dictionary, path: String) -> bool:
 			var sw := Swelling.new()
 			sw.setup(kinds[pre], hurt)
 			bruise_views.append(sw)     # (anything with update(play_time))
+	# holding hands flush pink, the firmer the hold the deeper
+	var stride: int = data.get("grip_fields", ["body", "force"]).size()
+	for ev in data.get("events", []):
+		var gp := str(ev.get("prefix", ""))
+		if kinds.has(gp):
+			var gf := GripFlush.new()
+			gf.setup(kinds[gp], ev, stride, dt)
+			bruise_views.append(gf)
 	# the skin's dents, ripples, grip pulls and jiggle (after the bruises: it
 	# shares their per-mesh materials)
 	var by_prefix := {}
@@ -481,6 +497,25 @@ func _build(data: Dictionary, path: String) -> bool:
 		icons.visible = show_icons
 		add_child(icons)
 		icons.setup(data, bodies)
+	# clay dust: the feet's slides (worked out by the icons) and the logged
+	# ground thuds (events "thuds": stomps, hands and bodies slapping down)
+	dust = null
+	var thuds: Array = []
+	for ev in data.get("events", []):
+		thuds.append_array(ev.get("thuds", []))
+	if (icons and not icons.slides.is_empty()) or not thuds.is_empty():
+		dust = Dust.new()
+		dust.set_meta("replay", true)
+		var sun := Style.sun()       # (the one in the scene is the default too)
+		dust.sun_dir = sun.transform.basis.z
+		sun.free()
+		add_child(dust)
+		if icons:
+			for sl in icons.slides:
+				dust.slide(sl)
+		for th in thuds:
+			var a: Array = th["at"]
+			dust.impact(float(th["t"]), Vector3(a[0], a[1], a[2]), float(th["smack"]))
 	play_time = 0.0
 	paused = false
 	if embedded:
@@ -538,6 +573,10 @@ func _place_card_x(card: Control, w: float) -> void:
 func _show_cards() -> void:
 	for c in cards:
 		c.visible = card_mode != "none" and c.body_only == (card_mode == "body")
+		if not c.body_only:
+			c.set_verbose(card_mode == "verbose")
+	if ui and progress:
+		_lift_cards()
 
 
 ## A face on every wrestler's head, and their breathing. Replays from before
@@ -834,6 +873,8 @@ func _pose_bodies() -> void:
 		view.update(play_time)
 	if icons:
 		icons.update(play_time)
+	if dust:
+		dust.update(play_time)
 
 
 ## For --shot: jump to --at, hover at --hover, let the portraits and any
@@ -863,24 +904,31 @@ func _update_camera() -> void:
 	cam.look_at(cam_target, Vector3.UP)
 
 
-## The stat cards sit at CARD_TOP, raised (at most to the header's height) when
-## the training panel's bottom strip would cover their foot.
+## The stat cards sit at CARD_TOP, raised (at most to HIGHEST) when the training
+## panel's bottom strip (or the progress bar) would cover their foot, and scaled
+## down, both alike, if even that isn't enough (a verbose card on a short window).
 func _lift_cards() -> void:
 	const CARD_TOP := 132.0
 	const HIGHEST := 40.0
-	var top := CARD_TOP
+	var room := progress.get_global_rect().position.y - 16.0
 	if train_panel and train_panel.visible and train_panel.strip:
-		var room: float = train_panel.strip.get_global_rect().position.y - 10.0
-		for card in cards:
-			if card.body_only:
-				continue
-			# its drawn height: the info block's foot (size.y can lag the layout)
-			var tall: float = card.info.get_global_rect().end.y + StatCard.PAD - card.global_position.y
-			top = minf(top, room - tall)
+		room = train_panel.strip.get_global_rect().position.y - 10.0
+	var top := CARD_TOP
+	var tallest := 0.0
+	for card in cards:
+		if card.body_only or not card.visible:
+			continue
+		# its height unscaled: the info block's foot (size.y can lag the layout)
+		var tall: float = card.info.position.y + card.info.size.y + StatCard.PAD
+		tallest = maxf(tallest, tall)
+		top = minf(top, room - tall)
 	top = maxf(top, HIGHEST)
+	var s := 1.0 if tallest <= 0.0 else clampf((room - top) / tallest, 0.4, 1.0)
 	for card in cards:
 		if not card.body_only:
 			card.offset_top = top
+			card.pivot_offset = Vector2(0.0 if card.get_meta("on_left") else StatCard.W, 0.0)
+			card.scale = Vector2(s, s)
 	_fit_body_cards()
 
 

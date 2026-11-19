@@ -214,24 +214,32 @@ class TeacherCallback(BaseCallback):
     """Per-episode-type training stats for a stage of several types (Stage.episode_types),
     printed every `every` steps: success share, share of episodes and share of steps.
     With `adapt`, the teacher (sumo/teacher.py) also sets the types' shares on the
-    workers training the rung's stage, kept in runs/<run>/teacher.json."""
+    workers training the rung's stage, kept in runs/<run>/teacher.json.
+
+    The same for the body teacher (`body=True`): the "types" are body regions
+    (roster.body_region; each episode's from info "body_region"), the shares go to
+    SumoEnv.set_body_weights, the state to runs/<run>/body_teacher.json."""
 
     def __init__(self, run_dir: str, stage: str, env_stages: list[str], types: dict, adapt: bool,
-                 every: int):
+                 every: int, body: bool = False):
         super().__init__()
         self.run_dir, self.stage, self.adapt, self.every = run_dir, stage, adapt, every
+        self.key, self.setter = ("body_region", "set_body_weights") if body else ("ep_type", "set_type_weights")
+        self.file = teacher_mod.BODY_FILE if body else teacher_mod.STATE_FILE
+        self.what = "body region" if body else "episode-type"
+        self.tag = "by body" if body else "by type"
         self.main = [i for i, st in enumerate(env_stages) if st == stage]
-        self.teacher = teacher_mod.Teacher(types, teacher_mod.load(run_dir) if adapt else None)
+        self.teacher = teacher_mod.Teacher(types, teacher_mod.load(run_dir, self.file) if adapt else None)
         self.recent = collections.deque(maxlen=400)    # (type, success, length)
         self.last_print = 0
 
     def _set(self, weights):
-        self.model.get_env().env_method("set_type_weights", weights, indices=self.main)
+        self.model.get_env().env_method(self.setter, weights, indices=self.main)
 
     def _on_training_start(self):
         if self.adapt:
             self._set(self.teacher.weights)
-            print("teacher: episode-type shares " + "  ".join(
+            print(f"teacher: {self.what} shares " + "  ".join(
                 f"{t} {w:.2f} (nominal {self.teacher.nominal[t]:.2f})" for t, w in self.teacher.weights.items()),
                 flush=True)
 
@@ -242,14 +250,14 @@ class TeacherCallback(BaseCallback):
             if i >= len(dones) or not dones[i]:
                 continue
             info = infos[i]
-            kind, ep = info.get("ep_type"), info.get("episode")
+            kind, ep = info.get(self.key), info.get("episode")
             trunc = bool(info.get("TimeLimit.truncated", False))
             ok = diff_mod.episode_success(self.stage, not trunc, trunc, info)
             self.recent.append((kind, ok, ep["l"] if ep else 0))
             if self.teacher.add(kind, ok) and self.adapt:
                 w = self.teacher.update(n)
                 self._set(w)
-                teacher_mod.save(self.run_dir, self.teacher.state())
+                teacher_mod.save(self.run_dir, self.teacher.state(), self.file)
         if n - self.last_print >= self.every and len(self.recent) >= 40:
             self.last_print = n
             tot_n, tot_l = len(self.recent), sum(r[2] for r in self.recent) or 1
@@ -259,14 +267,14 @@ class TeacherCallback(BaseCallback):
                 if rs:
                     parts.append(f"{t} {np.mean([r[1] for r in rs]):.2f} ({len(rs) / tot_n:.2f} eps, "
                                  f"{sum(r[2] for r in rs) / tot_l:.2f} steps)")
-            print(f"[{n:>10d}] by type (success, share of episodes / steps): " + "  ".join(parts)
+            print(f"[{n:>10d}] {self.tag} (success, share of episodes / steps): " + "  ".join(parts)
                   + (("  | teacher " + " ".join(f"{t} {w:.2f}" for t, w in self.teacher.weights.items()))
                      if self.adapt else ""), flush=True)
         return True
 
     def _on_training_end(self):
         if self.adapt:
-            teacher_mod.save(self.run_dir, self.teacher.state())
+            teacher_mod.save(self.run_dir, self.teacher.state(), self.file)
 
 
 def mask_privileged(model):
@@ -609,6 +617,11 @@ def main():
         cbs.append(DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state))
     if types:
         cbs.append(TeacherCallback(run_dir, args.stage, env_stages, types, args.teacher, int(args.save_every)))
+    if args.body_difficulty > 0 and args.stage in env_stages:
+        regions = venv.env_method("body_regions", indices=[env_stages.index(args.stage)])[0]
+        if regions:
+            cbs.append(TeacherCallback(run_dir, args.stage, env_stages, regions, args.teacher,
+                                       int(args.save_every), body=True))
     cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:

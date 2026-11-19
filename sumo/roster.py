@@ -194,18 +194,54 @@ NUISANCE = {"foot_friction": 0.15, "hand_friction": 0.15, "strength_core": 0.08,
             "strength_arms": 0.08, "strength_legs": 0.08, "muscle_speed": 0.05}
 
 
-def random_size_z(rng, difficulty: float) -> tuple[float, float]:
+def random_size_z(rng, difficulty: float, region: str | None = None) -> tuple[float, float]:
     """(height z, weight z) for a body-randomized episode. Half the draws come
     from the league's own bell curve, half spread evenly out to its edges (so
-    the rare giants and tiny men get practised too), all scaled by `difficulty`."""
+    the rare giants and tiny men get practised too), all scaled by `difficulty`.
+    With a `region` (body_region's names: the body teacher's pick), draws are
+    repeated until one lands in it, so within a region the spread is unchanged."""
     zm = POP.z_max
-    if rng.random() < 0.5:
-        hz, wz = sample_size(rng)
-    else:
-        rho = POP.correlation
-        hz = rng.uniform(-zm, zm)
-        wz = float(np.clip(rho * hz + np.sqrt(1 - rho ** 2) * rng.uniform(-zm, zm), -zm, zm))
+    for _ in range(1000):
+        if rng.random() < 0.5:
+            hz, wz = sample_size(rng)
+        else:
+            rho = POP.correlation
+            hz = rng.uniform(-zm, zm)
+            wz = float(np.clip(rho * hz + np.sqrt(1 - rho ** 2) * rng.uniform(-zm, zm), -zm, zm))
+        if region is None or body_region(hz, wz) == region:
+            break
     return difficulty * hz, difficulty * wz
+
+
+# Body regions (the body teacher's "types", sumo/teacher.py, train.py): the size
+# plane (unscaled z, as random_size_z draws it before the difficulty) split by which
+# eval body (eval_bodies at difficulty 1) a size is nearest, so a region that fails
+# its gate eval can be practised more in training. Scaling by the difficulty
+# doesn't move a size between regions.
+def body_regions() -> list[tuple[str, float, float]]:
+    return eval_bodies(1.0)
+
+
+def body_region(hz: float, wz: float) -> str:
+    """The region of an unscaled size: the nearest eval body's name."""
+    return min(body_regions(), key=lambda b: (hz - b[1]) ** 2 + (wz - b[2]) ** 2)[0]
+
+
+_REGION_SHARES: dict | None = None
+
+
+def region_shares() -> dict[str, float]:
+    """Each region's share of random_size_z's draws (its nominal share; a fixed-seed
+    count, the same on every call)."""
+    global _REGION_SHARES
+    if _REGION_SHARES is None:
+        rng = np.random.default_rng(12345)
+        n = 20000
+        counts = {b[0]: 0 for b in body_regions()}
+        for _ in range(n):
+            counts[body_region(*random_size_z(rng, 1.0))] += 1
+        _REGION_SHARES = {k: round(v / n, 4) for k, v in counts.items()}
+    return dict(_REGION_SHARES)
 
 
 def scaled_modifiers(tag_ids: list[str], tags: dict, difficulty: float, handedness: float = 0.0) -> Modifiers:
@@ -244,10 +280,12 @@ def random_mods(rng, difficulty: float, tags: dict, hz: float, wz: float,
     return real, shown
 
 
-def random_athlete(rng, difficulty: float, tags: dict, nuisance: bool = True) -> tuple[Athlete, Modifiers]:
+def random_athlete(rng, difficulty: float, tags: dict, nuisance: bool = True,
+                   region: str | None = None) -> tuple[Athlete, Modifiers]:
     """A made-up wrestler for body randomization at `difficulty`: (the athlete the
-    physics uses, the modifiers the policy is shown)."""
-    hz, wz = random_size_z(rng, difficulty)
+    physics uses, the modifiers the policy is shown); its size from `region`, if
+    given (body_region)."""
+    hz, wz = random_size_z(rng, difficulty, region)
     hand = random_handedness(rng)
     real, shown = random_mods(rng, difficulty, tags, hz, wz, nuisance, hand)
     return size_athlete(hz, wz, real, handedness=hand), shown
