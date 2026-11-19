@@ -49,6 +49,8 @@ var breath
 var hair                  # body_hair.gd, in the roster's style
 var spec := {}
 var _t := 0.0
+var _t0 := 0.0               # this wrestler's offset into the breathing / blinking loop
+var _clocked := false         # set_time() drives _t (shows), not _process
 
 
 ## `entry`: a wrestler from data/museum_bodies.json, `p`: "a_" / "b_" (the
@@ -108,11 +110,19 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 	var wraps := Wraps.new()
 	add_child(wraps)
 	wraps.setup(geoms, Wraps.areas_now(info["name"]))
-	_t = (absi(hash(p + info["name"])) % 1000) / 1000.0 * LOOP
+	_t0 = (absi(hash(p + info["name"])) % 1000) / 1000.0 * LOOP
+	_t = _t0
+
+
+## Breathe and blink at `t` s on (from then on, only set_time moves them).
+func set_time(t: float) -> void:
+	_clocked = true
+	_t = fposmod(_t0 + t, LOOP)
 
 
 func _process(delta: float) -> void:
-	_t = fmod(_t + delta, LOOP)
+	if not _clocked:
+		_t = fmod(_t + delta, LOOP)
 	if face:
 		face.update(_t)
 	if breath:

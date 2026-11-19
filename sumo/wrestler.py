@@ -191,6 +191,9 @@ class Wrestler:
         self.athlete = athlete or Athlete(body=cfg.body)
         self.body, self.mods = self.athlete.body, self.athlete.mods
         mods = self.mods
+        # a training dial on this wrestler's holding force (x the cap; SumoEnv.reset
+        # puts it back to 1 each episode, a stage may lower it): a weaker hold slips sooner
+        self.grip_scale = 1.0
         self.k = self.body.height / 1.80
         self.mass_scale = self.body.mass / 75.0
 
@@ -572,7 +575,7 @@ class Wrestler:
                     g.prev_stretch = stretch.copy()
                     F = g.k * stretch + g.c * rate
                     cap = cmd * g.max_force * self.body.strength_scale / 1.5 * self.mods.grip_strength * \
-                        (0.35 + 0.65 * g.stamina) * body_f
+                        self.grip_scale * (0.35 + 0.65 * g.stamina) * body_f
                     fn = float(np.linalg.norm(F))
                     if fn > cap:
                         # slip: anchor slides toward the hand so the spring sits at the cap

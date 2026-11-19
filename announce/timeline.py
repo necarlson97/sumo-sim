@@ -24,7 +24,13 @@ Cue timing:
     as it ends.
   * Replay clock cues (per slot, default "main"):
         [load: name]     replays/<name>.json (or a path), playing from 0 at x1
+        [load: name.tscn, k=v, flag]   a Godot scene instead (a "show":
+                         godot_viewer/<name>.tscn or a res:// path; plain
+                         [load: world_map] finds it too when no replay has
+                         that name), with "--k=v" / "--flag" args for it
         [play] [pause] [speed: 0.25] [seek: 3.2] [loop: on|off] [unload]
+    A show takes the same clock cues; the director hands it the time
+    (announcer_stage.gd, "Shows"). [hold: bout] doesn't wait for shows.
   * [take: file.wav] starts a new take: the words after it are in that audio
     file (relative to the script), so one take can be re-recorded alone.
     [take: bebebese] babbles them instead. Before any [take:], the script's
@@ -32,6 +38,8 @@ Cue timing:
 
 Other cues pass through as events for the director:
     [scene: NAME] [cam: NAME(, SECONDS | , cut)] [pose: NAME(, SECONDS)]
+    ([cam:] on a move marker, one with a "from", cuts to the start and travels
+    over the marker's own "time" unless SECONDS is given; see the director)
     [look: TARGET] [announcer: MARKER] [info: TEXT] [dyk: TEXT] [title: TEXT]
     [eyes: ART]
 plus a "line" event per script line (the parser's [line] cue; the announcer
@@ -95,7 +103,7 @@ class ReplayClock:
         return rt
 
     def push(self, t: float, **change) -> None:
-        cur = dict(self.state() or {"file": "", "at": 0.0, "speed": 1.0, "playing": False, "loop": False})
+        cur = dict(self.state() or {"file": "", "args": [], "at": 0.0, "speed": 1.0, "playing": False, "loop": False})
         if cur.get("file"):
             cur["at"] = self.time_at(t)
         cur.update(change)
@@ -315,6 +323,9 @@ class Builder:
             if not st or not st["file"]:
                 self.report.append(f"line {c.line}: [hold: bout] with no replay loaded: no hold")
                 return extra
+            if st["file"].endswith(".tscn"):
+                self.report.append(f"line {c.line}: [hold: bout] on a show (a scene, not a replay): no hold")
+                return extra
             if not st["playing"] or st["speed"] <= 0 or st["loop"]:
                 self.report.append(f"line {c.line}: [hold: bout] on a paused / looping replay: no hold")
                 return extra
@@ -337,8 +348,7 @@ class Builder:
             ev["scene"] = norm_id(c.arg)
         elif c.name == "cam":
             ev["cam"] = norm_id(o[0]) if o else ""
-            ev["time"] = 1.0
-            ev["cut"] = False
+            ev["cut"] = False       # "time" only when given: a move keeps its own
             for x in o[1:]:
                 if x.lower() == "cut":
                     ev["cut"] = True
@@ -372,6 +382,13 @@ class Builder:
         clock = self.replays.setdefault(slot, ReplayClock())
         a = c.arg.strip()
         if c.name == "load":
+            o = c.opts()
+            show = self._show_path(o[0] if o else "")
+            if show:
+                args = [f"--{x}" for x in o[1:] if x]
+                clock.push(t, file=show, args=args, speed=1.0, playing=True)
+                clock.segs[-1]["at"] = 0.0
+                return
             p = Path(a)
             if not p.suffix:
                 p = p.with_suffix(".json")
@@ -379,7 +396,7 @@ class Builder:
                 p = (ROOT / "replays" / p) if not (self.dir / p).exists() else self.dir / p
             if not p.exists():
                 self.report.append(f"line {c.line}: replay not found: {p}")
-            clock.push(t, file=str(p.resolve()).replace("\\", "/"), speed=1.0, playing=True)
+            clock.push(t, file=str(p.resolve()).replace("\\", "/"), args=[], speed=1.0, playing=True)
             clock.segs[-1]["at"] = 0.0
         elif c.name == "unload":
             clock.push(t, file="", playing=False)
@@ -394,6 +411,24 @@ class Builder:
             clock.segs[-1]["at"] = float(a)
         elif c.name == "loop":
             clock.push(t, loop=a.lower() not in ("off", "no", "false", "0"))
+
+    def _show_path(self, a: str) -> str:
+        """[load:]'s argument as a show's res:// path, or "" if it's a replay."""
+        p = Path(a)
+        if a.startswith("res://"):
+            if not (ROOT / "godot_viewer" / a[6:]).exists():
+                self.report.append(f"show not found: {a}")
+            return a
+        if p.suffix == ".tscn":
+            if not (ROOT / "godot_viewer" / p).exists():
+                self.report.append(f"show not found: godot_viewer/{p}")
+            return "res://" + p.as_posix()
+        if p.suffix or p.is_absolute():
+            return ""
+        replay = (self.dir / p.with_suffix(".json")).exists() or (ROOT / "replays" / p.with_suffix(".json")).exists()
+        if not replay and (ROOT / "godot_viewer" / p.with_suffix(".tscn")).exists():
+            return "res://" + p.with_suffix(".tscn").as_posix()
+        return ""
 
     # -- output --------------------------------------------------------
     def _result(self, end: float) -> dict:

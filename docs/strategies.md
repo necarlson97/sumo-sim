@@ -47,13 +47,18 @@ pull and oshi a push to meet). Each episode type is a slot or "own".
 hiki episodes have B advancing in at least a `hiki_advance` share (and the
 hand-hold's). In `drills_simple` that share is 1: hiki only pulls someone who comes on.
 In `drills_advanced` a dial takes it from 1 to 0.5, so hiki also learns to pull down a
-standing B: reach, grip, yank them toward me. There the hiki shaping is
-max(pull, `hiki_yank` (0.6) x the yank) + 0.5 x off feet. The yank
-(`SlotTracker._yank`) is the horizontal force my active grips (belt or flesh) pull
-them toward me with, tanh(F / (`YANK_FORCE` 0.3 x my weight)). It pays as soon as
-I grip and pull, before they move. pull and off feet only pay once they come
-forward, which a standing B never does on its own. The max keeps a step's hiki
-shaping <= `shape_max` (1.5), so `_full_pay` stays an upper bound. Probe
+standing B: reach, grip, yank them toward me. There the hiki shaping is the lean
+potential + `hiki_yank` (0.6) x the yank. The lean potential (both rungs; since
+2026-11-19) is gamma Phi' - Phi with Phi = `HIKI_PHI` (5) x their capture point's
+distance past the middle of their feet toward me, full at `HIKI_REACH` (0.4 m): it
+pays the forward lean brought about and takes it back if lost, so it cannot be farmed.
+It replaced pull (my speed back x theirs on, paid per step) + 0.5 x off feet: in
+drills_simple A fell in 14 of 15 hiki episodes, half the episode's style earned in the
+last second, by running backward into the fall. The yank (`SlotTracker._yank`) is the
+horizontal force my active grips (belt or flesh) pull them toward me with,
+tanh(F / (`YANK_FORCE` 0.3 x my weight)). It pays as soon as I grip and pull, before
+they move; the lean potential only pays once they come forward, which a standing B
+never does on its own. Probe
 (2026-11-19, median body, scripted A):
 - A reaching for the mawashi, then walking back or dragged back, held B with the
   yank at 0.4-0.98 (x 0.6 = up to ~0.6 a step).
@@ -70,7 +75,12 @@ taken by open-hand blows; oshi also needs the hands to have done the pushing,
 `OSHI_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `OSHI_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until
-2026-11-19 hands alone, on trunk/head alone, up to the finish): classify calls a chest-first push-out oshidashi too,
+2026-11-19 hands alone, on trunk/head alone, up to the finish), or a shove that tipped
+them: that push, averaged over `OSHI_SHOVE_DT` (0.1 s), peaking at `OSHI_SHOVE` (0.12) x
+my weight in the 1 s before their capture point went `OSHI_TIP` (0.15 m) past the
+middle of their feet away from me (since 2026-11-19: drills_simple's B tipped ~1 s into
+contact from one shove of 13-37% of my weight and took 1-1.5 s more to land, so the
+1 s mean read 3-8% and no oshi won). classify calls a chest-first push-out oshidashi too,
 and the first drills_simple run (then drills_push) won oshi 45% with `hands_body_share` 0), paid `win_bonus` plus the rest of the episode's top
 per-step pay (so finishing never earns less than leaning on them until time runs
 out, which the first run learned instead); any other finish ends the episode with

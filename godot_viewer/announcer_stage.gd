@@ -8,6 +8,12 @@ extends Node3D
 ##                     its own rotation counts. "fov" metadata sets the field of
 ##                     view (default 45). cam_default (or the first cam_*) is
 ##                     where each visit to the scene starts.
+##                     A "from" String names another cam_ marker and makes this
+##                     one a move: `[cam: name]` cuts to that start and travels
+##                     here over "time" s (default 8; `[cam: name, S]` overrides,
+##                     `, cut` lands here at once), at a steady speed with eased
+##                     ends, turning like a pan-tilt head. An "orbit" Vector3
+##                     swings it round that point instead of straight across.
 ##   announcer_<name>  Marker3D: where `[announcer: name]` teleports the
 ##                     announcer (feet at its origin, facing its +Z, scaled by
 ##                     its scale). A "face" Vector3 in the metadata turns it to
@@ -18,6 +24,25 @@ extends Node3D
 ##   Replay            optional: main.tscn's replay viewer, embedded, which the
 ##                     director loads and clocks from the [load:] / [play] /
 ##                     [speed:] cues. It may sit in a SubViewport (projector).
+##   Show              optional: where a show goes (below). A SubViewport with
+##                     its own world (the projector's screen, the backdrop)
+##                     or a Node3D in the scene itself (dohyo_iri).
+##
+## Shows: `[load: world_map]` (any godot_viewer .tscn) puts a whole Godot scene
+## in the replay's slot, instanced under the stage's Show, and the slot's clock
+## cues drive it. Before it enters the tree the director sets, where the show
+## has them:
+##   embedded := true        don't read the command line (show_args instead),
+##                           never quit, don't loop or emit `finished`, no input
+##   shared_world := true    it's in the stage's own world (a Node3D Show): leave
+##                           out its sky, sun and camera, and its full-screen UI
+##   show_args               PackedStringArray, "--k=v" from [load: x, k=v]
+## A show with `set_show_time(t)` is clocked: the director calls it every frame
+## with the show's time, so pause, speed, seek, scrubbing and renders work
+## (it should then not advance itself). `show_length()` lets [loop: on] wrap.
+## Anything else runs free: paused with process_mode, restarted from 0 when
+## the clock goes back, deaf to speed and forward seeks.
+## In a shared world, `cam_show` follows the show's first Camera3D.
 ##
 ## Scenes whose Replay is in their own world (not behind a SubViewport) also get
 ## the wrestler-following cameras of announcer_cams.gd (cam_first_person_a,
@@ -34,8 +59,11 @@ const Cams = preload("res://announcer_cams.gd")
 
 @export var transparent := false       # draw on a transparent background (overlays)
 @export var lighting := true           # add the house sky (or clear colour, when transparent) and sun
+@export var paper_grain := true        # the director's paper grain over everything (unless transparent)
 
 var _dyn_cams := {}                    # name -> Marker3D moved by update_cams()
+var show_node: Node = null             # the show on this stage, if any
+var _show_cam: Marker3D = null         # cam_show, following its camera (shared world)
 
 
 func _ready() -> void:
@@ -73,6 +101,7 @@ func _same_world(host: Node) -> bool:
 ## director calls this after setting the replay's clock). With no two
 ## wrestlers on show they wait at the default camera.
 func update_cams() -> void:
+	_update_show_cam()
 	if _dyn_cams.is_empty():
 		return
 	var host := replay_host() as Node3D
@@ -134,6 +163,54 @@ func default_marker(kind: String) -> Node3D:
 
 func replay_host() -> Node:
 	return find_child("Replay", true, false)
+
+
+func show_host() -> Node:
+	return find_child("Show", true, false)
+
+
+## Does a show here get its own world (a SubViewport), or share the stage's?
+func show_own_world() -> bool:
+	var h := show_host()
+	return h is SubViewport or (h != null and not _same_world(h))
+
+
+## The director instanced `s` under show_host() (and calls show_detached()
+## before freeing it). Stages showing it somewhere (the projector's screen)
+## override these, calling super.
+func show_attached(s: Node) -> void:
+	show_node = s
+	if show_own_world():
+		return
+	_show_cam = marker("cam", "show") as Marker3D
+	if _show_cam == null:
+		_show_cam = Marker3D.new()
+		_show_cam.name = "cam_show"
+		add_child(_show_cam)
+	_update_show_cam()
+
+
+func show_detached() -> void:
+	show_node = null
+
+
+func _update_show_cam() -> void:
+	if _show_cam == null or show_node == null or not show_node.is_inside_tree():
+		return
+	var c := _first_camera(show_node)
+	if c:
+		_show_cam.global_transform = c.global_transform
+		_show_cam.set_meta("fov", c.fov)
+
+
+static func _first_camera(n: Node) -> Camera3D:
+	for c in n.get_children():
+		if c is Camera3D:
+			return c
+		var d := _first_camera(c)
+		if d:
+			return d
+	return null
 
 
 ## Where the announcer stands at marker `m` (global).

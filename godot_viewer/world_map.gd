@@ -26,6 +26,11 @@ extends Node3D
 ## Run on its own it loops, the host moving on to the next stable (by id) each
 ## time unless --host fixes it. --basho=N picks the host as the banzukes do
 ## (banzuke_data.host).
+##
+## As an announcer show (`[load: world_map, host=ID, paper]`, announcer_stage.gd
+## "Shows") it's clocked: set_show_time() places one showing at t, holding
+## the end; [loop: on] wraps at show_length(). It wants its own world (the
+## projector's screen, the backdrop).
 
 signal finished
 
@@ -63,6 +68,9 @@ var shot := ""
 var shot_at := -1.0
 var _shot_frames := 0
 var params := {}
+var embedded := false             # an announcer show (set before _ready)
+var shared_world := false
+var show_args := PackedStringArray()
 
 var cam: Camera3D
 var overlay: Overlay
@@ -92,7 +100,7 @@ var zoom_yaw := deg_to_rad(14.0)
 
 func _ready() -> void:
 	var basho := -1
-	for arg in OS.get_cmdline_user_args():
+	for arg in (show_args if embedded else OS.get_cmdline_user_args()):
 		if arg.begins_with("--seed="):
 			world_seed = int(arg.substr(7))
 		elif arg.begins_with("--host="):
@@ -100,9 +108,9 @@ func _ready() -> void:
 			fixed_host = true
 		elif arg.begins_with("--basho="):
 			basho = int(arg.substr(8))
-		elif arg.begins_with("--shot="):
+		elif arg.begins_with("--shot=") and not embedded:
 			shot = arg.substr(7)
-		elif arg.begins_with("--at="):
+		elif arg.begins_with("--at=") and not embedded:
 			shot_at = float(arg.substr(5))
 		elif arg.begins_with("--yaw="):
 			view_yaw = deg_to_rad(float(arg.substr(6)))
@@ -126,7 +134,8 @@ func _ready() -> void:
 		host_id = str(BanzukeData.host(stables, basho).get("id", ""))
 		fixed_host = true
 	if not _load():
-		get_tree().quit(1)
+		if not embedded:
+			get_tree().quit(1)
 		return
 	if host_id == "" or not stable_by_id.has(host_id):
 		host_id = str(stables[0]["id"]) if not stables.is_empty() else ""
@@ -217,7 +226,8 @@ func _build() -> void:
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color(0.514, 0.588, 0.878)
-	add_child(env)
+	if not shared_world:
+		add_child(env)
 
 	land = MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -253,7 +263,7 @@ func _build() -> void:
 	cam.near = 1.0
 	cam.far = 2000.0
 	add_child(cam)
-	cam.current = true
+	cam.current = not shared_world
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -333,12 +343,24 @@ func _place_camera() -> void:
 	cam_target = target
 
 
+## One showing's length (s).
+func show_length() -> float:
+	return zoom_at() + ZOOM_TIME - FADE_TIME * 0.6 + FADE_TIME + END_HOLD
+
+
+func set_show_time(at: float) -> void:
+	if overlay == null:
+		return
+	t = minf(at, show_length())
+	_apply()
+
+
 func _process(delta: float) -> void:
+	if embedded:
+		return
 	if shot_at < 0.0:
 		t += delta * speed
-	var fade_at := zoom_at() + ZOOM_TIME - FADE_TIME * 0.6
-	var end := fade_at + FADE_TIME + END_HOLD
-	if t >= end and shot_at < 0.0:
+	if t >= show_length() and shot_at < 0.0:
 		finished.emit()
 		if not fixed_host and not stables.is_empty():
 			var i := 0
@@ -348,12 +370,7 @@ func _process(delta: float) -> void:
 			host_id = str(stables[(i + 1) % stables.size()]["id"])
 		overlay.start(host_id)
 		t = 0.0
-	terrain_mat.set_shader_parameter("t", t)
-	ocean_mat.set_shader_parameter("t", t)
-	_place_camera()
-	fade.color.a = clampf((t - fade_at) / FADE_TIME, 0.0, 1.0)
-	overlay.t = t
-	overlay.queue_redraw()
+	_apply()
 	if shot != "":
 		_shot_frames += 1
 		if _shot_frames == 8:
@@ -361,7 +378,20 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 
 
+## Everything at time t.
+func _apply() -> void:
+	var fade_at := zoom_at() + ZOOM_TIME - FADE_TIME * 0.6
+	terrain_mat.set_shader_parameter("t", t)
+	ocean_mat.set_shader_parameter("t", t)
+	_place_camera()
+	fade.color.a = clampf((t - fade_at) / FADE_TIME, 0.0, 1.0)
+	overlay.t = t
+	overlay.queue_redraw()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if embedded:
+		return
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_SPACE:
 			t = 0.0

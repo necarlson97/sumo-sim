@@ -1,0 +1,17 @@
+# Test of shows: whole Godot scenes in the replay slot
+[take: bebebese]
+[scene: projector] [load: world_map]
+Here is the map of our islands, on the screen behind me.
+[speed: 0.5] Slower now, so you can see the rides fill in.
+[hold: 3]
+[scene: backdrop] [load: world_map, paper] [seek: 4]
+And here it is as a print, filling the whole picture.
+[hold: 3]
+[scene: dohyo_iri] [load: makuuchi_dohyo_iri]
+Now the top division enters the ring.
+[cam: show, 2] [hold: 4]
+[cam: wide, 1] [pause] Frozen in place for a moment.
+[play] [cam: default, 1] And off they go again.
+[scene: projector] [load: makuuchi_dohyo_iri, first=west]
+On the screen, it brings its own cards.
+[hold: 3]

@@ -3,6 +3,8 @@ extends "res://announcer_stage.gd"
 ## behind them showing the replay: the replay stage lives in its own world in
 ## the Screen SubViewport, filmed by ScreenCam, which follows the wrestlers.
 ## Looking at the bout (or wrestlers, gyoji) looks at the screen instead.
+## A show ([load: world_map]) plays in the Show SubViewport, its own world
+## with its own camera, and takes the screen while it's loaded.
 ## A video file could play on the same screen later (a VideoStreamPlayer
 ## drawing into Screen).
 
@@ -12,6 +14,7 @@ const DESK_TOP := 1.05
 
 @onready var _vp: SubViewport = $Screen
 @onready var _screen_cam: Camera3D = $Screen/ScreenCam
+var _pic_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -32,6 +35,7 @@ func _ready() -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = _vp.get_texture()
 	pic.material_override = m
+	_pic_mat = m
 	add_child(pic)
 	# stand legs under the screen
 	for x in [-1.2, 1.2]:
@@ -46,6 +50,16 @@ func _ready() -> void:
 	post.basis = a.basis.orthonormalized()
 	var foot := add_box(Vector3(0.6, 0.04, 0.4), a.position + fwd * 0.5 + Vector3(0, 0.02, 0), Style.INK)
 	foot.basis = a.basis.orthonormalized()
+
+
+func show_attached(s: Node) -> void:
+	super.show_attached(s)
+	_pic_mat.albedo_texture = ($Show as SubViewport).get_texture()
+
+
+func show_detached() -> void:
+	super.show_detached()
+	_pic_mat.albedo_texture = _vp.get_texture()
 
 
 func look_point(name: String, cam: Camera3D):

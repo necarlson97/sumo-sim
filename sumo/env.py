@@ -539,6 +539,8 @@ class SumoEnv(gym.Env):
         for s in self.strikes:
             s.reset()
         self.stage.steering = 0.0         # no action shaped yet this episode
+        for w in self.wrestlers:
+            w.grip_scale = 1.0            # (a stage's reset may lower it: Drills.grip)
         self.stage.reset(self, self.rng)
         self.stage.pending_type = None    # (a stage that didn't draw one, e.g. a forced goal)
         # an intimidating wrestler's opponent comes to the tachiai already drained

@@ -17,7 +17,13 @@ only for the slot being played, so the slots are pushed apart.
               the `OSHI_WINDOW` s before they last touched me (a chest-first
               push-out is still oshidashi to kimarite.classify, so the finish
               alone can't tell; ending the window at the last touch, not the
-              finish, keeps a backward fall's airtime out of it)
+              finish, keeps a backward fall's airtime out of it), or a shove that
+              tipped them: the push (smoothed over `OSHI_SHOVE_DT` s) peaking at
+              `OSHI_SHOVE` x my weight in the `OSHI_WINDOW` s before they tipped
+              (their capture point `OSHI_TIP` m past the middle of their feet, away
+              from me). drills_simple 2026-11-19: B tipped ~1 s into contact from one
+              shove of 13-37% of my weight, then took 1-1.5 s to land, so the mean
+              read 3-8% and no oshi won
     tsuppari  each open-hand strike that drained their stamina, paid when the
               impact ends (draining nothing, e.g. light taps, pays nothing); only
               while I keep my balance; capped per second
@@ -28,10 +34,14 @@ only for the slot being played, so the slots are pushed apart.
               finish once they have passed me (`passed`: their pelvis beyond mine
               along their line), their own falls and step-outs included; the
               drill's charging B walks a fixed world direction (stages.Drills)
-    hiki      moving back while they come forward, more with their capture point
-              out past their feet; where the stage gives it a `yank` weight (rung
-              `drills_advanced`, against a standing opponent too), the larger of that and
-              the yank: the force my grips pull them toward me with (YANK_FORCE x
+    hiki      drawing them forward off their feet: potential-based (gamma Phi' - Phi,
+              Phi = `HIKI_PHI` x their capture point's distance past the middle of
+              their feet toward me, full at `HIKI_REACH`), so it pays the forward
+              lean I bring about and takes it back if it is lost, and nothing pays
+              moving fast (until 2026-11-19: my speed back x theirs on, per step,
+              which a backward run into a fall farmed). Where the stage gives it a
+              `yank` weight (rung `drills_advanced`, against a standing opponent too),
+              plus the yank: the force my grips pull them toward me with (YANK_FORCE x
               my weight, tanh), so reaching, gripping and pulling pay before they move
     tsuri     lifting them by the belt: the share of their weight I carry
               (`carried`, Newton on their whole body, so their own fall reads 0),
@@ -73,6 +83,12 @@ OSHI_FORCE = 0.6        # x my weight: push that pays in full
 OSHI_HAND = 0.15        # x my weight: mean push over OSHI_WINDOW for an oshi win
 OSHI_WINDOW = 1.0       # s up to their last touch of me (until 2026-11-19: up to the finish)
 OSHI_KEEP = 4.0         # s of push history kept (the last touch can be a while before the finish)
+OSHI_SHOVE = 0.12       # x my weight: the smoothed push peak before they tipped, for an oshi win
+OSHI_SHOVE_DT = 0.1     # s the shove's push is averaged over (one contact spike is not a shove)
+OSHI_TIP = 0.15         # m their capture point past the middle of their feet, away from me: tipped
+OSHI_TIP_RESET = 0.05   # m: back under this, they caught themselves (the tip is forgotten) ...
+OSHI_UP = 0.8           # ... if their pelvis is still this share of its start height (once down, a
+                        # capture point back over the feet is the landing, not a recovery)
 HENKA_SIDE = 0.6        # m off their line (pelvis): the henka shaping pays in full (median pair meets at ~0.6)
 YOTSU_INSIDE = 0.25     # extra per inside (shitate) belt grip
 TSUPPARI_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
@@ -96,6 +112,9 @@ TSURI_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s a
 # hiki's yank (SlotTracker `yank` weight, 0 = off: stages.Drills 0, DrillsAll > 0): the
 # horizontal force my grips pull them toward me with, tanh(F / (YANK_FORCE x my weight))
 YANK_FORCE = 0.3
+# hiki's potential: their capture point past the middle of their feet toward me
+HIKI_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean off their feet)
+HIKI_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
 
 
 def ground_force(env, geoms: set[int]) -> float:
@@ -133,8 +152,11 @@ class SlotTracker:
     """Per-episode bookkeeping for wrestler `i` playing `slot` against 1 - i: the
     shaping each step (`step`), the descriptors, and whether a finish fits the slot."""
 
-    def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0):
+    def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99):
         self.slot = slot
+        self._dt = float(env.dt)
+        self.gamma = float(gamma)         # the potential-based terms' discount (hiki): PPO's gamma
+        self._phi: float | None = None    # hiki's last potential
         self.i = i
         self.yank = float(yank)           # hiki: weight on the yank term (0: off, as in drills_simple)
         self.yank_now = 0.0               # this step's yank, 0..1 (before the weight)
@@ -153,6 +175,8 @@ class SlotTracker:
         self.back_dist = 0.0              # m moved away from them while they came on
         self._hand_window: deque = deque()  # (t, push / my weight), last OSHI_KEEP s
         self.t_last_touch: float | None = None   # when they last touched me (> 20 N)
+        self.t_tip: float | None = None   # oshi: when they tipped away from me (OSHI_TIP), None if they recovered
+        self._z0: float | None = None     # their pelvis height at the first step
         # henka: their line of travel (world xy unit vector; the stage sets it, else
         # their velocity's direction each step), whether they have passed me, and my
         # offset off their line when we first met (touched or they passed)
@@ -205,6 +229,15 @@ class SlotTracker:
             self.back_dist += my_back * dt
 
         self._hand_window.append((env.t, push / weight))
+        if self.slot == "oshi":
+            back = self._lean(env, toward_me=False)
+            z = float(d.xpos[self.them.b["pelvis"]][2])
+            if self._z0 is None:
+                self._z0 = z
+            if back < OSHI_TIP_RESET and z > OSHI_UP * self._z0:   # caught themselves (not: landed)
+                self.t_tip = None
+            elif back > OSHI_TIP and self.t_tip is None:
+                self.t_tip = env.t
         while self._hand_window and env.t - self._hand_window[0][0] > OSHI_KEEP:
             self._hand_window.popleft()
         side = self._henka(d, me_c, th_c, touching > 20.0)
@@ -219,10 +252,12 @@ class SlotTracker:
         if s == "yotsu":
             return 0.5 * sum(belt) + YOTSU_INSIDE * sum(inside)
         if s == "hiki":
-            pull = float(np.clip(my_back, 0, 0.6) * np.clip(their_on, 0, 0.6)) / 0.36
-            if self.yank > 0.0:           # the larger of the two: <= 1, so shape_max (1.5) holds
-                pull = max(pull, min(self.yank, 1.0) * self._yank(env, u, weight))
-            return pull + 0.5 * self._off_feet(env)
+            phi = HIKI_PHI * self._lean_toward_me(env)
+            pull = 0.0 if self._phi is None else self.gamma * phi - self._phi
+            self._phi = phi
+            if self.yank > 0.0:
+                pull += min(self.yank, 1.0) * self._yank(env, u, weight)
+            return pull
         if s == "henka":
             return side
         if s == "tsuri":
@@ -239,6 +274,19 @@ class SlotTracker:
         t1 = self.t_last_touch
         f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW < t <= t1 + 1e-9]
         return float(np.mean(f)) if f else 0.0
+
+    def shove(self) -> float:
+        """The highest push (as hand_push's, averaged over OSHI_SHOVE_DT s) in the
+        OSHI_WINDOW s up to when they tipped away from me, x my weight (0 if they
+        haven't tipped)."""
+        if self.t_tip is None or not self._hand_window:
+            return 0.0
+        t1 = self.t_tip
+        f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + 1e-9]
+        if not f:
+            return 0.0
+        k = max(1, min(len(f), int(round(OSHI_SHOVE_DT / max(self._dt, 1e-6)))))
+        return float(np.max(np.convolve(f, np.ones(k) / k, mode="valid")))
 
     def _henka(self, d, me_c, th_c, touching: bool) -> float:
         """Track their line of travel and whether they have passed me; the henka
@@ -299,7 +347,7 @@ class SlotTracker:
         me with (along `u`, me -> them), tanh(F / (YANK_FORCE x my weight)). A grip's
         spring pulls the held body by minus its force on my hand, so this is my
         hands' force along u. Pays reaching, gripping and pulling before they move
-        (pull and _off_feet only pay once they come forward); hand contact without a
+        (the lean potential only pays once they come forward); hand contact without a
         grip is left out (a contact force only pushes). Sets `yank_now`, `t_yank`."""
         body_ids = self.them.body_ids
         f = sum(float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in body_ids)
@@ -309,8 +357,14 @@ class SlotTracker:
             self.t_yank += env.dt
         return y
 
-    def _off_feet(self, env) -> float:
-        """0..1: how far their capture point is past their feet, toward me."""
+    def _lean_toward_me(self, env) -> float:
+        """0..1: how far their capture point is past the middle of their feet, toward
+        me (full at HIKI_REACH m)."""
+        return float(np.clip(self._lean(env) / HIKI_REACH, 0.0, 1.0))
+
+    def _lean(self, env, toward_me: bool = True) -> float:
+        """m their capture point is past the middle of their feet, toward me (or,
+        with toward_me False, away from me)."""
         d, w = env.data, self.them
         com = d.subtree_com[w.b["pelvis"]]
         vel = d.subtree_linvel[w.b["pelvis"]]
@@ -319,8 +373,8 @@ class SlotTracker:
         mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
         to_me = d.subtree_com[self.me.b["pelvis"]][:2] - mid
         to_me /= max(np.linalg.norm(to_me), 1e-6)
-        past = float((cp - mid) @ to_me) - 0.15      # ~ half a foot past the middle of the feet
-        return float(np.clip(past / 0.25, 0.0, 1.0))
+        x = float((cp - mid) @ to_me)
+        return x if toward_me else -x
 
     def _tsuppari(self, env, balance: float) -> float:
         """Count my finished strikes and their impacts that drained; the reward for
@@ -360,7 +414,7 @@ class SlotTracker:
         if self.slot in (None, OWN):
             return True
         if self.slot == "oshi":
-            return kimarite in FINISHES["oshi"] and self.hand_push() >= OSHI_HAND
+            return kimarite in FINISHES["oshi"] and (self.hand_push() >= OSHI_HAND or self.shove() >= OSHI_SHOVE)
         if self.slot == "tsuppari":
             return kimarite in FINISHES["tsuppari"] and self.drained >= TSUPPARI_DRAIN
         if self.slot == "tsuri":
@@ -377,6 +431,7 @@ class SlotTracker:
                 "drained": round(self.drained, 3),
                 "back_dist": round(self.back_dist, 3),
                 "hand_push": round(self.hand_push(), 3),
+                "shove": round(self.shove(), 3),
                 "henka_side": round(self.side_at_meet if self.side_at_meet is not None else 0.0, 3),
                 "carried_peak": round(self.carried_peak, 3),
                 "lift_s": round(self.t_air, 3)}

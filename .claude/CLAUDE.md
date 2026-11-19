@@ -25,6 +25,9 @@ The Godot builds in `F:\godot\Godot_v4.7.2_release\` are export templates and re
 & "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --live
 ```
 
+In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
+a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
+O and `--replay=` then find.
 Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, or
 `-- --replay=... --shot=F:\abs\out.png [--at=S]` to save one frame and quit (handy
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
@@ -192,6 +195,24 @@ The scene plays each pair's replay (main.tscn embedded) with a carried-share gra
 (coral bands: off the clay). `-- [--set=core|extremes] [--pair=p10:p75] [--shot=F:\abs\out.png --at=S]`;
 arrows switch pairs, `[ ]` speed. `scripts/lift_probe.py` is the earlier one-plan probe.
 
+The replay grid, `res://replay_grid.tscn` (`replay_grid.gd`), plays several replays side
+by side on one shared clock, for comparing matched episodes (same seed, different variant):
+each cell is main.tscn's viewer embedded in its own SubViewport (own world), labelled with
+the file name and meta "note", and once its episode ends it holds the last frame with a frame
+and tag in the verdict's colour (A WON / A LOST / TIME UP, kimarite, PASS / FAIL, return R);
+until then a counter bottom left sums its "train" "reward" up to the clock.
+`-- --replays=F:\abs\a.json,F:\abs\b.json` or `-- --dir=F:\abs\dir [--match=*_hiki_*.json]`
+(comma-separated globs, sorted by name), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
+(cells at 1/K resolution), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
+`all`, which is ~11 fps at 24 cells against a steady 60), one camera for all with the usual
+`--yaw= --pitch= --dist= --look=`. Space pause, arrows step, R restart, `[ ]` speed, F follow,
+the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag orbit, wheel zoom.
+`-- --shot=F:\abs\out.png [--at=S]` saves the whole grid. For example:
+
+```powershell
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer res://replay_grid.tscn -- --dir=F:\godot\sumo-sim\runs\hand_probe --match=*_advancing.json
+```
+
 The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
 user's control (keys, gamepad, on-screen stick / turn bar / panel). Like the walk lab
 it starts its server, `scripts/showcase.py --serve` (port 8766), from `.venv` and
@@ -254,7 +275,13 @@ subtitles, info/dyk popups, fades, the announcer (`announcer.gd`, the gyoji's
 body as a spring ragdoll over `announcer_poses.gd`) in scenes
 `godot_viewer/announcer_scenes/<name>.tscn` (markers `cam_*`, `announcer_*`,
 `look_*`; `announcer_stage.gd` explains them), with any replay on the scene's
-embedded `main.tscn` (`replay_viewer.gd` `embedded`). Cue list and timing
+embedded `main.tscn` (`replay_viewer.gd` `embedded`), or a whole scene, a
+"show" (`[load: world_map]`, `makuuchi_dohyo_iri`), on the scene's `Show`
+node (a SubViewport: `projector` screen, `backdrop`; or in-world: `dohyo_iri`).
+Shows clock exactly when they have `set_show_time`, `embedded` and
+`shared_world` (`announcer_stage.gd` "Shows" has the contract; an embedded show
+must not read the command line, where the director's `--shot` would make it
+quit). `voiceover/show_test/script.txt` exercises them. Cue list and timing
 rules: `announce/timeline.py` docstring; script syntax: `announce/script.py`.
 `docs/announcer_cheatsheet.md` is the user's writing reference (every cue,
 scene + markers, pose, eye art): update it whenever a cue, scene, marker or pose

@@ -1,0 +1,51 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://announcer_scenes/dohyo_iri.gd" id="1"]
+
+[node name="DohyoIri" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Show" type="Node3D" parent="."]
+
+[node name="announcer_default" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 0, 5.6)
+metadata/face = Vector3(0.6, 0, 12)
+metadata/on_floor = true
+
+[node name="announcer_left" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, 0, 3)
+metadata/face = Vector3(-2.5, 0, 10)
+metadata/on_floor = true
+
+[node name="announcer_right" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, 0, 3)
+metadata/face = Vector3(2.5, 0, 10)
+metadata/on_floor = true
+
+[node name="cam_default" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 1.6, 10.5)
+metadata/target = Vector3(0.4, 0.6, 0)
+metadata/fov = 45.0
+
+[node name="cam_close" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0, 1.2, 8.3)
+metadata/target = Vector3(1.6, 0.9, 5.6)
+metadata/fov = 40.0
+
+[node name="cam_wide" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.5, 13)
+metadata/target = Vector3(0, 0.3, 0)
+metadata/fov = 45.0
+
+[node name="cam_left" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.4, 1.0, 7.5)
+metadata/target = Vector3(-5.5, 0.6, 3)
+metadata/fov = 40.0
+
+[node name="cam_right" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.4, 1.0, 7.5)
+metadata/target = Vector3(5.5, 0.6, 3)
+metadata/fov = 40.0
+
+[node name="look_ring" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)

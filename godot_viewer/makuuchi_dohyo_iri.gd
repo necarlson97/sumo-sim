@@ -29,6 +29,14 @@ extends Node3D
 ## at S seconds into that side (default 5) and quits; --view=DEG
 ## turns the camera that far round the ring first (e.g. 8 to see the nearest
 ## wrestler from the side).
+##
+## As an announcer show (`[load: makuuchi_dohyo_iri, first=west, cards]`,
+## announcer_stage.gd "Shows") it's clocked: set_show_time() puts it at t
+## (east then west, then round again; the same each time for a seed). On a
+## stage of its own world (the projector) it brings its whole look; in the
+## stage's world (dohyo_iri) it leaves out its sky, sun, camera, title and
+## fades, and the cards too unless `cards` is given. Its orbiting camera is
+## the stage's cam_show.
 
 signal finished
 
@@ -98,6 +106,13 @@ var _t := 0.0
 var _done_side := false
 
 var shot := {}
+var embedded := false        # an announcer show (set before _ready)
+var shared_world := false
+var show_args := PackedStringArray()
+var show_cards := true       # the stat card and banzuke card
+var _clocked := false        # set_show_time drives it, not _process
+var _side_k := -1            # which side set_show_time last built (counting every pass)
+var _seed := 7
 var cam_back := CAM_BACK     # --back: camera's distance outside the ring (stills)
 var view_offset := 0.0       # --view: turn the camera this far round (stills)
 var rng := RandomNumberGenerator.new()
@@ -106,18 +121,26 @@ var rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	get_tree().root.theme = Style.theme()
 	rng.randomize()
+	if embedded:
+		rng.seed = _seed
+		show_cards = not shared_world
 	var first := ""
 	var only := ""
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--first="):
+	for arg in (show_args if embedded else OS.get_cmdline_user_args()):
+		if arg == "--cards" or arg == "--cards=on":
+			show_cards = true
+		elif arg == "--cards=off":
+			show_cards = false
+		elif arg.begins_with("--first="):
 			first = arg.substr(8)
 		elif arg.begins_with("--orbit="):
 			orbit_time = maxf(2.0, float(arg.substr(8)))
 		elif arg.begins_with("--seed="):
 			rng.seed = int(arg.substr(7))
-		elif arg.begins_with("--shot="):
+			_seed = int(arg.substr(7))
+		elif arg.begins_with("--shot=") and not embedded:
 			shot["path"] = arg.substr(7)
-		elif arg.begins_with("--at="):
+		elif arg.begins_with("--at=") and not embedded:
 			shot["at"] = float(arg.substr(5))
 		elif arg.begins_with("--side="):
 			only = arg.substr(7)
@@ -139,7 +162,8 @@ func _ready() -> void:
 	add_child(ground)
 	ground.setup(DohyoShape.value("ring_radius"))
 	_build_overlay()
-	_start_side()
+	if not embedded:
+		_start_side()
 
 
 static func arg_has(prefix: String) -> bool:
@@ -193,6 +217,8 @@ func _start_side() -> void:
 	ring_r = maxf(bale + 0.42, n * SPACING / TAU)
 	# the first (lowest-ranked) wrestler stands nearest the camera's start; the
 	# rest follow round the way the camera goes
+	if embedded:
+		rng.seed = _seed + 7919 * _side_k
 	cam_yaw0 = rng.randf() * TAU
 	for i in ids.size():
 		var a := cam_yaw0 + TAU * i / n
@@ -225,8 +251,52 @@ func _add_wrestler(id: String, at: Vector2, angle: float) -> void:
 	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), kanji, str(roster.get(id, {}).get("stable", "")))
 
 
+## A side's length (s): fade in, the orbit, fade out.
+func side_length() -> float:
+	return 2.0 * FADE + HOLD + orbit_time
+
+
+func show_length() -> float:
+	return side_length() * order.size()
+
+
+## Everything at `t` s into the show: side after side, round again.
+func set_show_time(t: float) -> void:
+	_clocked = true
+	var k := floori(maxf(t, 0.0) / side_length())
+	if k != _side_k:
+		_side_k = k
+		side_i = posmod(k, order.size())
+		_start_side()
+	var local := t - k * side_length()
+	var dt := local - _t
+	_t = local
+	# a jump (scrub, seek, a still): the cards and lit box go straight to
+	# where they'd have settled
+	_advance(dt if dt >= 0.0 and dt < 0.25 else 1e3)
+	for w in group.get_children():
+		if w.has_method("set_time"):
+			w.set_time(t)
+
+
 func _process(delta: float) -> void:
+	if _clocked or embedded:
+		return
 	_t += delta
+	_advance(delta)
+	var end := FADE + HOLD + orbit_time
+	if not shot.is_empty():
+		if _t >= float(shot.get("at", 5.0)):
+			get_viewport().get_texture().get_image().save_png(shot["path"])
+			get_tree().quit()
+		return
+	if _t > end + FADE and not _done_side:
+		_done_side = true
+		_next_side()
+
+
+## The camera, card, fades and title at _t into the side, `delta` s on.
+func _advance(delta: float) -> void:
 	var hold := HOLD
 	var t_orbit := clampf((_t - FADE - hold) / orbit_time, 0.0, 1.0)
 	var e := t_orbit * t_orbit * (3.0 - 2.0 * t_orbit)        # ease in and out of the turn
@@ -248,15 +318,6 @@ func _process(delta: float) -> void:
 	var ta := clampf((_t - FADE * 0.5) / FADE, 0.0, 1.0) * clampf((FADE + hold + 3.0 - _t) / 1.5, 0.0, 1.0)
 	title.modulate.a = ta
 	title_kanji.modulate.a = ta
-
-	if not shot.is_empty():
-		if _t >= float(shot.get("at", 5.0)):
-			get_viewport().get_texture().get_image().save_png(shot["path"])
-			get_tree().quit()
-		return
-	if _t > end + FADE and not _done_side:
-		_done_side = true
-		_next_side()
 
 
 # ---------------------------------------------------------------------- the card
@@ -415,13 +476,15 @@ func _next_side() -> void:
 # ---------------------------------------------------------------------- scene
 
 func _build_environment() -> void:
+	cam = Camera3D.new()
+	cam.fov = 50.0
+	add_child(cam)
+	if shared_world:
+		return
 	var env := WorldEnvironment.new()
 	env.environment = Style.environment()
 	add_child(env)
 	add_child(Style.sun())
-	cam = Camera3D.new()
-	cam.fov = 50.0
-	add_child(cam)
 	var paper := CanvasLayer.new()
 	paper.layer = 0
 	var grain := ColorRect.new()
@@ -437,10 +500,12 @@ func _build_environment() -> void:
 func _build_overlay() -> void:
 	cards_ui = CanvasLayer.new()
 	cards_ui.layer = 1         # under the fade
+	cards_ui.visible = show_cards
 	add_child(cards_ui)
 	_build_banzuke_card()
 	var ui := CanvasLayer.new()
 	ui.layer = 2
+	ui.visible = not shared_world
 	add_child(ui)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER_TOP)

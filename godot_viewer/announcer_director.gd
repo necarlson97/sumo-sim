@@ -3,7 +3,8 @@ extends Node3D
 ## scripts/announce.py: the voice, subtitles, popups and fades (announcer_ui.gd),
 ## the announcer (announcer.gd) in the scenes the script names
 ## (announcer_scenes/<name>.tscn, see announcer_stage.gd), the camera between
-## the scenes' markers, and any replay on the scene's replay stage.
+## the scenes' markers, and any replay on the scene's replay stage, or any
+## show (a whole Godot scene, [load: world_map]) on its Show (announcer_stage.gd).
 ##
 ## Everything is looked up from one show clock `t`, so it can be paused,
 ## scrubbed and rendered frame by frame:
@@ -32,6 +33,7 @@ const FADE := 0.4                      # s each way round a scene change, and at
 const SCENE_DIR := "res://announcer_scenes/"
 const DEFAULT_SCENE := "overlay"
 const FRAME := 1.0 / 30.0
+const MOVE_RAMP := 0.25                # a camera move's ease in / out, share of its time each way
 
 var tl := {}
 var tl_path := ""
@@ -51,6 +53,10 @@ var stage: Stage
 var stage_id := ""
 
 var _scenes := {}                      # id -> stage instance (kept while out of the tree)
+var _show: Node = null                 # the show playing, on _show_stage
+var _show_stage: Stage = null
+var _show_key := ""                    # its file and args
+var _show_rt := 0.0                    # its clock last frame (free-running shows)
 var _scene_ev: Array = []
 var _cam_ev: Array = []
 var _ann_ev: Array = []
@@ -291,41 +297,113 @@ func _enter(sid: String) -> void:
 	announcer.reparent(stage, false)
 	var clear: bool = stage.get("transparent")
 	get_viewport().transparent_bg = clear
-	paper.visible = not clear
+	paper.visible = not clear and stage.paper_grain
 
 
 ## The replay slot's clock at `at` (timeline "replays"), onto the scene's replay stage.
+## A .tscn in the slot is a show instead (_clock_show).
 func _clock_replay(at: float) -> void:
-	var host: Node = stage.replay_host()
-	if host == null:
-		return
 	var seg = null
 	for s in tl.get("replays", {}).get("main", []):
 		if float(s["t"]) <= at:
 			seg = s
 	var file: String = seg["file"] if seg else ""
-	(host as Node3D).visible = file != ""
-	if file == "":
+	var is_show := file.ends_with(".tscn")
+	_clock_show(at, seg if is_show else null)
+	var host: Node = stage.replay_host()
+	if host == null:
+		return
+	(host as Node3D).visible = file != "" and not is_show
+	if file == "" or is_show:
 		return
 	if host.loaded_path != file:
 		host.load_replay(file)
-	var rt := float(seg["at"])
-	if seg["playing"]:
-		rt += (at - float(seg["t"])) * float(seg["speed"])
+	var rt := _slot_time(seg, at)
 	var total: float = (host.frames.size() - 1) * host.dt
 	if seg.get("loop", false) and total > 0.0:
 		rt = fposmod(rt, total)
 	host.play_time = maxf(rt, 0.0)
 
 
+static func _slot_time(seg: Dictionary, at: float) -> float:
+	var rt := float(seg["at"])
+	if seg["playing"]:
+		rt += (at - float(seg["t"])) * float(seg["speed"])
+	return rt
+
+
+## The show in the slot (seg, or null for none) on the current stage, at its time.
+func _clock_show(at: float, seg) -> void:
+	var key := ""
+	if seg:
+		key = str(seg["file"]) + " " + " ".join(seg.get("args", []))
+	if key != _show_key or _show_stage != stage:
+		_drop_show()
+		if seg:
+			_make_show(seg)
+		_show_key = key
+	if _show == null:
+		return
+	var rt := _slot_time(seg, at)
+	if seg.get("loop", false) and _show.has_method("show_length"):
+		var total: float = _show.show_length()
+		if total > 0.0:
+			rt = fposmod(rt, total)
+	rt = maxf(rt, 0.0)
+	if _show.has_method("set_show_time"):
+		_show.set_show_time(rt)
+	else:
+		if rt < _show_rt - 0.05:          # went back: start it again
+			_drop_show()
+			_make_show(seg)
+			if _show == null:
+				return
+		var running: bool = seg["playing"] and not paused and float(seg["speed"]) > 0.0
+		_show.process_mode = Node.PROCESS_MODE_INHERIT if running else Node.PROCESS_MODE_DISABLED
+	_show_rt = rt
+
+
+func _make_show(seg: Dictionary) -> void:
+	_show_stage = stage
+	_show_rt = 0.0
+	var host := stage.show_host()
+	var path := str(seg["file"])
+	if host == null:
+		_warn("scene %s has no Show for %s" % [stage_id, path])
+		return
+	if not ResourceLoader.exists(path):
+		_warn("no show %s" % path)
+		return
+	_show = (load(path) as PackedScene).instantiate()
+	if "embedded" in _show:
+		_show.embedded = true
+	if "shared_world" in _show:
+		_show.shared_world = not stage.show_own_world()
+	if "show_args" in _show:
+		_show.show_args = PackedStringArray(seg.get("args", []))
+	host.add_child(_show)
+	stage.show_attached(_show)
+
+
+func _drop_show() -> void:
+	if _show:
+		if _show_stage:
+			_show_stage.show_detached()
+		_show.get_parent().remove_child(_show)
+		_show.queue_free()
+	_show = null
+	_show_stage = null
+
+
 func _place_camera(at: float, since: float) -> void:
 	var m0 := stage.default_marker("cam")
 	if m0 == null:
 		return
-	var from := [m0.global_transform, stage.camera_fov(m0)]
+	var from := _cam_state(m0)
 	var to := from
 	var start := since
 	var dur := 0.0
+	var ramp := -1.0       # < 0: smoothstep (an ease between shots), else a move's ramp
 	for e in _cam_ev:
 		var et := float(e["t"])
 		if et > at:
@@ -336,13 +414,53 @@ func _place_camera(at: float, since: float) -> void:
 		if m == null:
 			_warn("no marker cam_%s in %s" % [e["cam"], stage_id])
 			continue
-		from = _cam_blend(from, to, _k(et, start, dur))
-		to = [m.global_transform, stage.camera_fov(m)]
+		var cut: bool = e.get("cut", false)
+		var mv: Node3D = null
+		if m.has_meta("from"):
+			mv = stage.marker("cam", str(m.get_meta("from")))
+			if mv == null:
+				_warn("no marker cam_%s (the start of cam_%s) in %s" % [m.get_meta("from"), e["cam"], stage_id])
+		if mv != null and not cut:
+			# a move: cut to its start, then travel to the marker
+			from = _cam_state(mv)
+			dur = float(e.get("time", m.get_meta("time", 8.0)))
+			ramp = MOVE_RAMP
+		else:
+			from = _cam_blend(from, to, _move_k(et, start, dur, ramp), ramp >= 0.0)
+			dur = 0.0 if (cut or et <= since + 1e-4) else float(e.get("time", 1.0))
+			ramp = -1.0
+		to = _cam_state(m)
 		start = et
-		dur = 0.0 if (e.get("cut", false) or et <= since + 1e-4) else float(e.get("time", 1.0))
-	var now := _cam_blend(from, to, _k(at, start, dur))
+	var now := _cam_blend(from, to, _move_k(at, start, dur, ramp), ramp >= 0.0)
 	cam.global_transform = now[0]
 	cam.fov = now[1]
+
+
+## A marker as a camera state: [transform, fov, orbit centre or null]. With an
+## "orbit" Vector3 in its metadata (scene frame), moves onto it swing round that
+## point instead of cutting straight across.
+func _cam_state(m: Node3D) -> Array:
+	var pivot = null
+	if m.has_meta("orbit"):
+		pivot = stage.to_global(m.get_meta("orbit"))
+	return [m.global_transform, stage.camera_fov(m), pivot]
+
+
+static func _move_k(at: float, start: float, dur: float, ramp: float) -> float:
+	if ramp < 0.0:
+		return _k(at, start, dur)
+	if dur <= 0.0:
+		return 1.0
+	var k := clampf((at - start) / dur, 0.0, 1.0)
+	# constant speed with eased ends (a trapezoid of speed, `ramp` of the time
+	# each way), as a dolly or a pan head would move
+	var r := clampf(ramp, 1e-3, 0.5)
+	var v := 1.0 / (1.0 - r)
+	if k < r:
+		return 0.5 * v * k * k / r
+	if k > 1.0 - r:
+		return 1.0 - 0.5 * v * (1.0 - k) * (1.0 - k) / r
+	return v * (k - 0.5 * r)
 
 
 static func _k(at: float, start: float, dur: float) -> float:
@@ -352,11 +470,32 @@ static func _k(at: float, start: float, dur: float) -> float:
 	return k * k * (3.0 - 2.0 * k)
 
 
-static func _cam_blend(a: Array, b: Array, k: float) -> Array:
+## Camera state `k` of the way from a to b. `head`: turn like a pan-tilt head
+## (yaw, pitch and roll each eased, so a pan keeps the horizon level), as moves
+## do; else the shortest turn.
+static func _cam_blend(a: Array, b: Array, k: float, head := false) -> Array:
 	var xa: Transform3D = a[0]
 	var xb: Transform3D = b[0]
 	var q := xa.basis.get_rotation_quaternion().slerp(xb.basis.get_rotation_quaternion(), k)
-	return [Transform3D(Basis(q), xa.origin.lerp(xb.origin, k)), lerpf(a[1], b[1], k)]
+	if head and k < 1.0:
+		var ea := xa.basis.get_euler()
+		var eb := xb.basis.get_euler()
+		q = Quaternion.from_euler(Vector3(lerpf(ea.x, eb.x, k),
+			ea.y + wrapf(eb.y - ea.y, -PI, PI) * k, lerp_angle(ea.z, eb.z, k)))
+	var pos := xa.origin.lerp(xb.origin, k)
+	var pivot = b[2] if b.size() > 2 else null
+	if pivot != null and k < 1.0:
+		# round the pivot: angle, distance and height each eased across
+		var p: Vector3 = pivot
+		var da := xa.origin - p
+		var db := xb.origin - p
+		var ra := Vector2(da.x, da.z).length()
+		var rb := Vector2(db.x, db.z).length()
+		var aa := atan2(da.x, da.z)
+		var ang := aa + wrapf(atan2(db.x, db.z) - aa, -PI, PI) * k
+		var r := lerpf(ra, rb, k)
+		pos = p + Vector3(sin(ang) * r, lerpf(da.y, db.y, k), cos(ang) * r)
+	return [Transform3D(Basis(q), pos), lerpf(a[1], b[1], k), b[2] if b.size() > 2 else null]
 
 
 func _mouth_at(at: float) -> String:
@@ -450,6 +589,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _exit_tree() -> void:
+	_drop_show()
 	# scenes cached out of the tree aren't freed with it
 	for sid in _scenes:
 		if _scenes[sid] != stage:

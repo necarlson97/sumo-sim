@@ -13,6 +13,9 @@ extends Node3D
 ## pick goes to live_goal.json beside live.json, and the next replay cuts in.
 ## L toggles fails only: live.py throws away episodes the gate would pass and sends
 ## only failures (of the picked goal, or the mix), with how many passes it skipped.
+## S (or the Save button under the progress bar) keeps the replay on screen:
+## the exact file as loaded, copied to ../replays/saved_<stage>_<date>_<time>.json
+## (O and `--replay=` find it there), before live.py overwrites it.
 ## The icon before the title (status_icon.gd): a pulsing ring while a ladder process
 ## is climbing the rung the live replay came from (live_status.json beside live.json,
 ## which live.py keeps current from the ladder's pid), a skull when not (live.py just
@@ -113,6 +116,8 @@ var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("
 var goal_asked := false
 var fails_only := false      # live mode: L, show only failed episodes (synced from meta)
 var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
+var live_text := ""          # live mode: the replay on screen as loaded, for S to save
+var save_button: Button      # live mode: saves live_text (S)
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -298,6 +303,22 @@ func _build_environment() -> void:
 	goal_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	goal_hint.visible = false
 	bottom.add_child(goal_hint)
+	save_button = Button.new()
+	save_button.focus_mode = Control.FOCUS_NONE
+	save_button.tooltip_text = "Copy this replay into replays/ so it outlasts the next live one"
+	save_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	save_button.add_theme_font_override("font", Style.font(700))
+	save_button.add_theme_font_size_override("font_size", 12)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		save_button.add_theme_color_override(c, Style.INK)
+	save_button.add_theme_stylebox_override("normal", Style.box(Style.GRAY_2, 10, Vector2(12, 5)))
+	save_button.add_theme_stylebox_override("hover", Style.box(Style.BUTTER, 10, Vector2(12, 5)))
+	save_button.add_theme_stylebox_override("pressed", Style.box(Style.PEACH, 10, Vector2(12, 5)))
+	save_button.add_theme_stylebox_override("disabled", Style.box(Style.PAPER, 10, Vector2(12, 5)))
+	save_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	save_button.pressed.connect(_save_live)
+	save_button.visible = false
+	bottom.add_child(save_button)
 	ui.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -360,12 +381,18 @@ func stream_pose(f: Dictionary, t: float) -> void:
 
 func _load(path: String) -> bool:
 	var json := JSON.new()      # not JSON.parse_string: a live file caught mid-swap shouldn't log an error
-	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary:
+	var text := FileAccess.get_file_as_string(path)
+	if json.parse(text) != OK or not json.data is Dictionary:
 		if hud:
 			hud.text = "Could not parse " + path
 		else:
 			push_warning("could not parse replay " + path)
 		return false
+	live_text = text if path == live_path else ""
+	if save_button:
+		save_button.visible = live_text != ""
+		save_button.disabled = false
+		save_button.text = "S  save this replay"
 	return _build(json.data, path)
 
 
@@ -770,6 +797,34 @@ func _write_goal_request() -> void:
 	_update_goal_hint()
 
 
+## S / the Save button: write the live replay on screen (as loaded, not
+## whatever live.py has put in live.json since) to
+## ../replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json.
+func _save_live() -> void:
+	if live_text == "" or save_button.disabled:
+		return
+	var name := "saved_" + str(live_meta.get("stage", "live"))
+	var goal := str(live_meta.get("goal_shown", ""))
+	if goal != "":
+		name += "_" + goal
+	if live_meta.has("success"):
+		name += "_pass" if bool(live_meta["success"]) else "_fail"
+	var d := Time.get_datetime_dict_from_system()
+	name += "_%04d%02d%02d_%02d%02d%02d" % [d.year, d.month, d.day, d.hour, d.minute, d.second]
+	name = name.validate_filename().replace(" ", "_")
+	var path := live_path.get_base_dir().path_join(name + ".json")
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		save_button.text = "Could not write %s" % path.get_file()
+		return
+	f.store_string(live_text)
+	f.close()
+	save_button.text = "Saved replays/%s" % path.get_file()
+	save_button.disabled = true      # until the next replay loads
+	replay_files = _find_replays()
+	print("saved live replay: ", path)
+
+
 ## live_status.json (written by live.py) -> ladder_run, re-read when it changes.
 ## No file: no live.py running, so nothing says a ladder is.
 func _read_live_status() -> void:
@@ -1029,6 +1084,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					train_panel.visible = show_train
 			KEY_L:
 				_toggle_fails_only()
+			KEY_S:
+				_save_live()
 			KEY_I:
 				show_icons = not show_icons
 				if icons:

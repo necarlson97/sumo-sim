@@ -134,6 +134,13 @@ class Stage:
     ring_out_loses = False
 
     head_scale = 1.0          # multiplies the head-steadiness cost (curricula ramp it in)
+    # the head cost as a background goal (0: per step, every jolt paid as it happens).
+    # Over 0: a running average of the per-step cost over about `head_window` s, and only
+    # its excess over `head_allow` is paid, so the odd jolt (hands landing, a shove)
+    # averages away and only sustained bobbing or jitter costs
+    head_window = 0.0         # s
+    head_allow = 0.0          # of the per-step cost, (head acc / head_jitter_scale)^2 capped at 4
+    _head_avg = 0.0
 
     def __init__(self, **kw):
         self.kw = kw
@@ -368,6 +375,11 @@ class Stage:
         # steady head: penalise head acceleration (jitter, bobbing, snapping)
         cfg = env.cfg
         head = min((env.head_acc[0] / cfg.head_jitter_scale) ** 2, 4.0)
+        if self.head_window > 0.0:
+            if env.t <= env.dt + 1e-9:        # a new episode
+                self._head_avg = 0.0
+            self._head_avg += min(env.dt / self.head_window, 1.0) * (head - self._head_avg)
+            head = max(0.0, self._head_avg - self.head_allow)
         excess = np.maximum(np.abs(env.raw_action) - 1.0, 0.0)
         bound = ACTION_BOUND_WEIGHT * float(np.sum(excess ** 2))
         t = self.terms
@@ -2285,9 +2297,11 @@ class Drills(ShikiriStart, OpponentStage):
     and the win has to come from that slot's play: a finish (kimarite.classify) in
     its group (strategies.FINISHES; tsuppari: also enough of their stamina taken by
     open-hand blows; oshi: also the hands doing the pushing, `OSHI_HAND` x my weight
-    on their trunk / head over the last `OSHI_WINDOW` s; henka: any finish of theirs,
+    on their trunk / head over the last `OSHI_WINDOW` s, or a shove of `OSHI_SHOVE` x my
+    weight before they tipped (strategies.SlotTracker.shove); henka: any finish of theirs,
     their own step-out or fall included, once they have passed me). Any other finish of theirs ends the episode with nothing won;
-    falling, stepping out or a punch foul loses `win_bonus`. Per step: the slot's
+    falling, stepping out or a punch foul loses `win_bonus` and the rest of the episode's
+    stay pay (`_stay_pay`, discounted: what standing on them would have earned). Per step: the slot's
     shaping (strategies.SlotTracker) x the `style` dial, plus progress (them toward
     the edge; for hiki, them tipping toward me), hands on them (`hand_*`: each hand
     shaped toward its spot on them, paid a step per hand on them), facing. Nothing
@@ -2329,8 +2343,17 @@ class Drills(ShikiriStart, OpponentStage):
     slots = ("oshi", "hiki")
     own_share = 0.2
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
-             "advance": "advance_share", "hiki_advance": "hiki_advance"}
+             "advance": "advance_share", "hiki_advance": "hiki_advance", "grip": "grip"}
     strength = 1.0
+    # A's holding force (Wrestler.grip_scale): holds slip at this share of their cap, so the
+    # pull of holding on (which the full arm help brings: probe 2026-11-19) comes in by dial
+    grip = 1.0
+    # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
+    # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
+    # best then jittered all through (per-step cost averaging 1.0-1.3, standing or falling,
+    # 90th percentile 2.3-4); the allowance is a calm head's (~0.5), so that still costs
+    head_window = 1.5
+    head_allow = 0.5
     style = 0.3
     shikiri_share = 0.4
     advance_stage = "goto_opponent"  # B's policy in advancing episodes (find_policy)
@@ -2362,11 +2385,35 @@ class Drills(ShikiriStart, OpponentStage):
     hand_yield = 0.0                 # s (off: probe 2026-11-19, 0.5 / 1.0 changed nothing; the falls
                                      # with B advancing are A backing off, not B loading the arms)
     hand_yield_max = (-0.1, 0.3)     # m (lead, give)
+    # the arm help pushes, in `press_slots`: while a hand is on them its spots sink into B
+    # by `_press` m, which climbs (`press_rate` m/s at full shortfall, up to `press_max`)
+    # until my hands + forearms push `push_goal` x my weight (the kimarite tracker's
+    # "push", what oshi's win and shaping read), and eases off as my own capture point goes
+    # behind the middle of my feet (away from B: the push sending me back), from
+    # `press_back` (0, 1) m: none at the first, the goal gone at the second; the arms'
+    # effort rises with it (a deep target on a slack arm barely pushes). Touching alone
+    # pushed ~2% of my weight, short of `OSHI_HAND` (15%) for an oshi win
+    # the arms' effort while the arm help guides them (every slot). Probe 2026-11-19
+    # (drills_simple best, oshi): the policy's own ~0.1 left the hands 23-37 cm under
+    # their chest spots, on B's hands, forearm and mawashi; full effort, 2-15 cm
+    hand_effort = 0.6
+    press_slots = ("oshi",)
+    # and the legs follow (hint_local): pushing alone, B gave way after the first shove
+    # (18% of my weight) and contact broke with my arms at full reach
+    oshi_walk = 0.4                  # m/s at full hand-hold and balance
+    oshi_walk_keep = 1.0             # s after they last touched me
+    push_goal = 0.6                  # x my weight (strategies.OSHI_FORCE: oshi's shaping pays in full)
+    press_rate = 0.5                 # m/s
+    press_max = 0.2                  # m into B
+    press_back = (0.0, 0.1)          # m, my capture point behind the middle of my feet
+    _press = 0.0
+    press_level = 1.0                # this step's balance share of push_goal (1: pushing in full)
     # hiki's yank (strategies.SlotTracker._yank: my grips pulling them toward me),
     # weight <= 1. 0 here: drills_simple's hiki shaping is pull + off feet alone
     hiki_yank = 0.0
     gamma = 0.99                   # train.py's PPO gamma (the win's pay for the rest)
-    shape_max = 1.5                  # the most a slot's shaping pays a step (hiki: max(pull, yank) 1 + off feet 0.5)
+    shape_max = 1.5                  # the most a slot's shaping pays a step (oshi 1; hiki's potential pays its
+                                     # changes, not a rate, plus the yank's <= 1)
     _advancing = False
     _adv_policy = None
     far_dist = (1.1, 1.6)
@@ -2414,14 +2461,23 @@ class Drills(ShikiriStart, OpponentStage):
         return i == 0
 
     def hint_local(self, env):
-        """hiki, once touching: step back from them (C_VEL), x the hand-hold. No hint
-        walks A at them: goto_opponent taught it to find them from the opponent
-        inputs alone (until 2026-11-19 a walk-at-them hint out to 0.95 m)."""
+        """hiki, once touching: step back from them (C_VEL), x the hand-hold. oshi,
+        within `oshi_walk_keep` s of touching them: walk into them at `oshi_walk`, x the
+        hand-hold x the press's balance share (`press_level`), so the push follows B as
+        they give way. No hint walks A at them before that: goto_opponent taught it to
+        find them from the opponent inputs alone (until 2026-11-19 a walk-at-them hint
+        out to 0.95 m)."""
         k = self.hand_hold_level()
-        if k <= 0.0 or self.slot != "hiki" or self.tracker.t_contact <= 0.0:
+        tr = self.tracker
+        if k <= 0.0 or self.slot not in ("hiki", "oshi") or tr.t_contact <= 0.0:
             return None
         g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-        return -k * self.hh_speed * g / max(float(np.linalg.norm(g)), 1e-6)
+        g = g / max(float(np.linalg.norm(g)), 1e-6)
+        if self.slot == "hiki":
+            return -k * self.hh_speed * g
+        if tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
+            return None
+        return k * self.oshi_walk * self.press_level * g
 
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
@@ -2512,10 +2568,13 @@ class Drills(ShikiriStart, OpponentStage):
         if getattr(m, "_peak_full", None) is None:
             m._peak_full = m.peak.copy()
         m.peak = m._peak_full * float(clamp(self.strength, 0.05, 1.0))
-        self.tracker = SlotTracker(env, self.slot or "own", yank=self.hiki_yank)
+        env.me.grip_scale = float(clamp(self.grip, 0.0, 1.0))
+        self.tracker = SlotTracker(env, self.slot or "own", yank=self.hiki_yank, gamma=self.gamma)
         self.cmd_world = {}
         self._prev = None
         self._hand_phi = None
+        self._head_avg = 0.0
+        self._press, self.press_level = 0.0, 1.0
         self._hands_on_steps, self._steps = 0, 0
         self._low = bool(self.low_share > 0.0 and rng.random() < self.low_share)
         self._a_h = float(rng.uniform(*self.low_height)) if self._low else 1.0
@@ -2606,13 +2665,46 @@ class Drills(ShikiriStart, OpponentStage):
         u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
         vb = d.subtree_linvel[env.opp.b["pelvis"]][:2]          # B's own motion, not A's walk in
         give = float(np.clip(-self.hand_yield * float(vb @ u), *self.hand_yield_max))
+        give -= self._update_press(env, u)
         for h, p in enumerate(self._hand_spots(env) - give * np.array([u[0], u[1], 0.0])):
             off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
             off[1] *= w.mirror_y[h]
             spot = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -self.hand_reach, self.hand_reach)
             own = a[t0 + 3 * h:t0 + 3 * h + 3]
             prior[t0 + 3 * h:t0 + 3 * h + 3] = own + self.hand_help * (spot - own)   # (x the hand-hold, in shape_action)
+        # the arms' effort (A_EFFORT hand_l, hand_r; effort = (a + 1) / 2): at least
+        # `hand_effort`, so the arms hold the spots up against gravity, and toward full by
+        # the press's share of its top x the balance share (a deep target on a slack arm
+        # barely pushes)
+        from .wrestler import A_EFFORT
+        k = min(self._press / self.press_max, 1.0) * self.press_level
+        goal = 2.0 * (self.hand_effort + (1.0 - self.hand_effort) * k) - 1.0
+        e = a[A_EFFORT.start:A_EFFORT.start + 2]
+        prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, goal)
         return prior
+
+    def _update_press(self, env, u) -> float:
+        """Step the arm help's press (m into B; see `push_goal`) and return it. 0 outside
+        `press_slots`; eases back to 0 while no hand is on them."""
+        if self.slot not in self.press_slots:
+            self._press = 0.0
+            return 0.0
+        d, w, dt = env.data, env.me, env.dt
+        com = d.subtree_com[w.b["pelvis"]]
+        cp = com[:2] + d.subtree_linvel[w.b["pelvis"]][:2] / np.sqrt(9.81 / max(float(com[2]), 0.3))
+        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
+        back = -float((cp - mid) @ u)                          # > 0: behind my feet, away from B
+        lo, hi = self.press_back
+        self.press_level = float(np.clip((hi - back) / max(hi - lo, 1e-6), 0.0, 1.0))
+        if not self._hands_touching(env).any():
+            self._press = max(0.0, self._press - self.press_rate * dt)
+            return self._press
+        fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
+        push = 0.0 if fr is None else float(fr["push"][0].sum()) / (w.body.mass * 9.81)
+        goal = self.push_goal * self.press_level
+        err = float(np.clip((goal - push) / self.push_goal, -1.0, 1.0))
+        self._press = float(np.clip(self._press + self.press_rate * dt * err, 0.0, self.press_max))
+        return self._press
 
     def _full_pay(self) -> float:
         """The most one step pays (every term at its top: alive, progress, hands on, face, style)."""
@@ -2650,7 +2742,10 @@ class Drills(ShikiriStart, OpponentStage):
             info.update(self.tracker.descriptors(env.t))
             info["hands_on"] = self._hands_on_steps / max(self._steps, 1)
             if me_lost:
-                r = -self.win_bonus
+                # and the rest of the episode's stay pay, as a win collects the rest at
+                # full pay (until 2026-11-19 win_bonus alone: under a second of the shaping
+                # A earned while alive, so falling episodes paid as well as standing ones)
+                r = -(self.win_bonus + self._rest(env, self._stay_pay()))
                 info.update(win=False, loss=True, foul=bool(env.fouled(0)))
             else:
                 kim, _ = kimarite.classify(env, 0)

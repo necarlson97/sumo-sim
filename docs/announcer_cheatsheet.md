@@ -45,6 +45,8 @@ become `_` (`desktop sumo` = `desktop_sumo`).
 | `[cam: MARKER]` | eases the camera to `cam_MARKER` over 1 s | the camera cuts if this lands at the same moment as `[scene:]` |
 | `[cam: MARKER, 2.5]` | ... over 2.5 s | |
 | `[cam: MARKER, cut]` | ... instantly | |
+| `[cam: MOVE]` | a camera move (`high_pan`, `low_dolly`, ...; see **Camera moves**): cuts to its start and travels to its end over its own time | steady speed with eased ends; the next `[cam:]` takes over from wherever it got to |
+| `[cam: MOVE, 20]` | ... over 20 s instead | `[cam: MOVE, cut]` jumps straight to the end; `[cam: MOVE_start]` holds the start |
 
 ### The announcer
 
@@ -160,6 +162,35 @@ The replay keeps playing across scene changes and shows on whichever replay
 stage the scene has (in the ring, or on the projector screen). To start paused,
 write `[load: x] [pause]`.
 
+### Shows: whole Godot scenes
+
+`[load:]` also takes any Godot scene from `godot_viewer/` (a "show"): the same
+clock cues pause, slow, seek and loop it.
+
+| Cue | Does |
+|---|---|
+| `[load: world_map]` | the scene `godot_viewer/world_map.tscn` (when no replay has that name; `world_map.tscn` or `res://...` to be explicit) |
+| `[load: world_map, host=ID, paper]` | ... with options, which the scene reads like its own `--host=ID --paper` |
+
+Where it shows depends on the scene you're in:
+
+| Scene | The show |
+|---|---|
+| `projector` | on the screen, in its own world with its own camera and on-screen cards |
+| `backdrop` | fills the window behind the announcer (the overlay's markers) |
+| `dohyo_iri` | built into the set itself, the announcer standing beside it; `[cam: show]` is the show's own camera |
+
+Shows so far:
+
+| Show | Options | Notes |
+|---|---|---|
+| `world_map` | `host=ID`, `basho=N`, `seed=S`, `paper`, `yaw=` `pitch=` `dist=` | one showing for the host, then holds the end (it fades to paper); `[loop: on]` repeats it. Use it on `projector` or `backdrop` |
+| `makuuchi_dohyo_iri` | `first=west`, `seed=N`, `orbit=S` (s per side), `cards` / `cards=off` | east, then west, then round again. On `dohyo_iri` the cards are off unless `cards` |
+
+Other scenes load too, but only these two follow the clock exactly; any other
+just runs, pausing with `[pause]` and restarting when sent back, ignoring
+`[speed:]` and forward seeks. `[hold: bout]` doesn't wait for shows.
+
 ## Scenes and their markers
 
 | Scene | Looks like | `announcer_` | `cam_` | `look_` |
@@ -167,13 +198,53 @@ write `[load: x] [pause]`.
 | `overlay` | the announcer bottom-left on a transparent background | `default` (= `left`), `middle_left`, `middle`, `middle_right`, `right` (screen left to right) | `default`, `close` | |
 | `projector` | a standing desk, with the replay on a screen behind | `default` | `default` (wide), `close`, `screen` | `screen` |
 | `desktop_sumo` | a giant announcer behind an action-figure dohyo on their desk | `default` | `default`, `wide`, `close` (wrestlers' level), `announcer` (face) | |
-| `ringside` | beside the ring | `left`, `right` | `default` (wide), `left`, `right`, `bout`; low from the corners `low_front_left`, `low_front_right`, `low_back_left`, `low_back_right`; seated mid-side `judge_front`, `judge_back`, `judge_left`, `judge_right`; `high` (quarter view from above), `overhead` (straight down); plus the wrestler cameras below | |
+| `backdrop` | the overlay's announcer in front of a show filling the window (sky without one) | as `overlay` | `default`, `close` | |
+| `dohyo_iri` | the dohyo-iri's dohyo, the announcer on the floor beside it (load `makuuchi_dohyo_iri`) | `default` (front right), `left`, `right` | `default`, `close` (announcer), `wide` (high), `left`, `right`, `show` (the ceremony's orbit) | `ring` |
+| `ringside` | beside the ring (the bare dohyo until a replay is loaded) | `left`, `right` | `default` (wide), `left`, `right`, `bout`; low from the corners `low_front_left`, `low_front_right`, `low_back_left`, `low_back_right`; seated mid-side `judge_front`, `judge_back`, `judge_left`, `judge_right`; `high` (quarter view from above), `overhead` (straight down); b-roll stills, camera moves and wrestler cameras below | |
 
 Markers are `Marker3D` nodes in `godot_viewer/announcer_scenes/NAME.tscn`.
 Move them in the editor, or add new ones (`cam_high`, `announcer_back`, ...)
 and they're usable straight away. `announcer_stage.gd` explains their metadata
 (`target`, `fov`, `face`, `on_floor`).
 In cues, `-` and `_` in a marker name are the same: `[announcer: middle-left]`.
+
+### B-roll (ringside)
+
+Shots for while the ring is empty or being set up. `ringside` shows the bare
+dohyo until a `[load:]` brings a replay (and again after `[unload]`).
+`[announcer: off]` clears the announcer out of the shot.
+
+| Still | Shot |
+|---|---|
+| `stands_high` | high in the stands, a quarter view down on the whole dohyo |
+| `stands_far` | the far back of the hall, long lens, establishing |
+| `tawara` | down on the clay, along the curve of the ring's bales |
+| `corner` | crouched on a top corner of the mound, across the ring |
+| `floor_up` | from the floor at the mound's foot, up at its edge |
+| `clay` | just above the clay, the starting lines ahead |
+
+### Camera moves
+
+A move cuts to its start (`cam_NAME_start`, usable on its own as a still) and
+travels to `cam_NAME` over the time given, turning like a pan head (the horizon
+stays level). Pair one with a `[hold:]` as long as the move to see it through.
+
+| Move | Time | Shot |
+|---|---|---|
+| `high_pan` | 12 s | high in the stands, panning from the hall on one side across the ring to the hall beyond |
+| `low_dolly` | 14 s | low across the front of the ring, the bales sliding past close, looking over the clay |
+| `orbit` | 16 s | a quarter circle round the ring at stand height, from front left to front right |
+| `crane_up` | 9 s | from just above the clay up and back to a high view of the whole dohyo |
+| `push_in` | 10 s | from the back of the hall slowly in to the ring's front edge |
+
+```
+[scene: ringside] [announcer: off] [cam: high_pan] [hold: 12]
+[cam: low_dolly, 10] [hold: 10]
+```
+
+To make another: add `cam_NAME_start` and `cam_NAME` markers, and give `cam_NAME`
+the metadata `from` = `"NAME_start"` and `time` (s); `orbit` = a `Vector3`
+swings it round that point instead of straight across. Any scene can have moves.
 
 ### Wrestler cameras
 
