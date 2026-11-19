@@ -29,12 +29,20 @@ const Figure = preload("res://announcer_figure.gd")
 const HINT := Color(0.66, 0.79, 1.0, 0.55)
 const LOOK_HINT := Color(0.62, 0.92, 0.72, 0.7)
 const HOVER := Color("ffd23f")
-const TARGET := Vector3(0, 0.92, 0)             # what the camera turns about
+const TARGET := Vector3(0, 0.92, 0)             # what the camera turns about (the announcer's)
 const VIEWS := {"front": Vector2(0, 0.08), "three_quarter": Vector2(0.65, 0.12), "side": Vector2(PI / 2, 0.08),
 	"back": Vector2(PI, 0.08)}
 const SHEET_PX := Vector2i(150, 210)
 const LOOK_LEN := 0.32                          # m from the head to the look ball
 const LOWER := ["hips", "knee_l", "knee_r", "foot_l", "foot_r", "toe_l", "toe_r"]
+
+## Which poses: the announcer's by default; the spectators' tab (pose_library.gd)
+## sets these before adding it (spectator_poses.gd on spectator.gd, lower down).
+var poses_path := "res://announcer_poses.gd"
+var title_text := "Announcer poses"
+var figure_script: Script = Figure
+var target := TARGET
+var dist0 := 4.8
 
 var all := {}              # name -> {"tags", "upper_only", "look", "p"}, the live edits
 var saved_text := ""
@@ -87,13 +95,14 @@ func _ready() -> void:
 				sheet_view = v
 		elif arg.begins_with("--only="):
 			only = Array(arg.substr(7).split(","))
+	_dist = dist0
 	_reload()
 	_orbit = VIEWS[cam_view]
 	_build_ui()
 
 
 func _reload() -> void:
-	all = Rig.load_all(Rig.read_file())
+	all = Rig.load_all(Rig.read_file(poses_path))
 	if all.is_empty():
 		all = {"stand": {"tags": ["base"], "upper_only": false, "look": null, "p": Rig.start()}}
 	saved_text = Rig.poses_text(all)
@@ -125,7 +134,7 @@ func _build_ui() -> void:
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 8)
 	left.add_child(lv)
-	lv.add_child(Style.label("Announcer poses", 22))
+	lv.add_child(Style.label(title_text, 22))
 	var views := HBoxContainer.new()
 	lv.add_child(views)
 	_button(views, "Pose", func() -> void:
@@ -343,7 +352,7 @@ func _world(vp: SubViewport, hatch := 1.0) -> Node3D:
 	disc.position = Vector3(0, -0.01, 0)
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	vp.add_child(disc)
-	var fig := Figure.new()
+	var fig: Node3D = figure_script.new()
 	fig.hatch_px = hatch
 	vp.add_child(fig)
 	return fig
@@ -389,7 +398,7 @@ func _apply_cam() -> void:
 	if _cam == null:
 		return
 	var b := Basis(Vector3.UP, _orbit.x) * Basis(Vector3.RIGHT, -_orbit.y)
-	_cam.transform = Transform3D(b, TARGET + b * Vector3(0, 0, _dist))
+	_cam.transform = Transform3D(b, target + b * Vector3(0, 0, _dist))
 
 
 ## Put the figure and the handles where the pose says.
@@ -793,7 +802,7 @@ func _delete() -> void:
 
 
 func _revert() -> void:
-	var src := Rig.load_all(Rig.read_file())
+	var src := Rig.load_all(Rig.read_file(poses_path))
 	if src.has(pose):
 		_push_undo()
 		all[pose] = src[pose]
@@ -812,13 +821,13 @@ func _save() -> void:
 	if not bad.is_empty():
 		_say("not saved: links off in " + ", ".join(bad))
 		return
-	var err := Rig.save(all)
+	var err := Rig.save(all, poses_path)
 	if err != "":
 		_say(err)
 		return
 	saved_text = Rig.poses_text(all)
 	_titles()
-	_say("saved %d poses to announcer_poses.gd" % all.size())
+	_say("saved %d poses to %s" % [all.size(), poses_path.get_file()])
 
 
 # ---------------------------------------------------------------------- loop
@@ -865,7 +874,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_mirror()
 		KEY_HOME:
 			_orbit = VIEWS[cam_view]
-			_dist = 4.8
+			_dist = dist0
 			_apply_cam()
 		_:
 			return

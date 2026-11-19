@@ -96,7 +96,7 @@ step-out or fall included (the `SELF_INFLICTED` ones that void other slots' wins
 touching B is not penalized (a nudge as it goes by helps). Progress is B carrying
 on along its line once past A. tsuri (lifting, below) is in `drills_advanced` too. Hand-hold: the pair shifted toward the bales behind
 A, B slower. In bouts (`sumo_styles`) henka meets a real charge. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
-the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (oshi / own: their chest, hiki: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets part-way there; what the hands then do (push, pull, grip, strike) is the slot's.
+the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (oshi / own: their chest, hiki: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets all the way there in a hand-hold share of episodes (part way left them short); what the hands then do (push, pull, grip, strike) is the slot's.
 
 **Named slots** (first draft; the per-bout descriptors are computed from things the
 touch block and `kimarite.FinishTracker` already measure):

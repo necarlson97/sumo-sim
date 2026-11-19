@@ -1,4 +1,4 @@
-mujoco>=3.3
+mujoco>=4.0.1        # 4.0.0: sparse Cholesky bug (mujoco#3767) blew up two-wrestler contacts
 gymnasium>=1.0,<1.4 ; python_version < "3.11"   # 1.4 fails to import on 3.10.6
 gymnasium>=1.0 ; python_version >= "3.11"
 stable-baselines3>=2.4

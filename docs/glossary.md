@@ -163,7 +163,8 @@ by the hand-hold); goto_opponent starts nearer the opponent, with its gaze blend
 toward their head, and in a share of episodes equal to the hand-hold a spot inside
 them as goto_facing's goal, with its facing command turned to them; the drills start nearer, with the pair shifted toward
 the bales behind the opponent and a velocity hint at them (backward, for hiki, once
-touching); their `strength` dial, apart from the hand-hold, sets the opponent's
+touching), and in a share of episodes equal to the hand-hold the hands put all the way
+onto their spots on the opponent (a part-way blend left them short); their `strength` dial, apart from the hand-hold, sets the opponent's
 muscles, and `style` the strategy shaping. Action help goes
 through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).

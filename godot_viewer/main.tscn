@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://replay_viewer.gd" id="1"]
 [ext_resource type="Script" path="res://gyoji.gd" id="2"]
 [ext_resource type="Script" path="res://sagari.gd" id="3"]
+[ext_resource type="Script" path="res://crowd.gd" id="4"]
 
 [node name="ReplayViewer" type="Node3D"]
 script = ExtResource("1")
@@ -16,3 +17,6 @@ which = 1
 
 [node name="Sagari" type="Node3D" parent="."]
 script = ExtResource("3")
+
+[node name="Crowd" type="Node3D" parent="."]
+script = ExtResource("4")

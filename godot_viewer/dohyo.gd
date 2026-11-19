@@ -24,6 +24,7 @@ func setup(radius: float) -> void:
 	floor_mi.mesh = plane
 	floor_mi.position.y = -DEPTH
 	floor_mi.material_override = _dohyo_mat(radius, BALE, true)
+	floor_mi.material_override.set_shader_parameter("base_half", BASE)   # clay spilled round the foot
 	add_child(floor_mi)
 
 	var st := SurfaceTool.new()

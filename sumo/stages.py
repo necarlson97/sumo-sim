@@ -2332,8 +2332,8 @@ class Drills(ShikiriStart, OpponentStage):
     Dials: `strength` (B's muscles, weak -> full), `style` (the shaping, high -> its
     floor, never 0: with it gone, slots collapse back to one answer), the hand-hold
     (a closer start, the pair shifted toward the bales behind B; hiki: a velocity hint
-    backward once touching, `hh_speed` x the hand-hold; every slot: the hand targets
-    `hand_help` x the hand-hold of the way to their spots once near; and B advancing in at least
+    backward once touching, `hh_speed` x the hand-hold; every slot: in a hand-hold share of
+    episodes, the hand targets `hand_help` of the way to their spots once near (`_arm_help`); and B advancing in at least
     that share of hiki episodes, and always while `hiki_advance` is 1; henka: the pair shifted toward the bales behind A,
     and B slower, by `hh_charge_slow` at full hand-hold). Episode types are the slots (and "own"), so the
     teacher and the per-type difficulty follow each slot on its own."""
@@ -2377,6 +2377,11 @@ class Drills(ShikiriStart, OpponentStage):
                                      # hands on 0.49 of steps but A fell in 8 of 12; 0.5, 0.28 and 1 fall;
                                      # none, 0.15. Short of 1 the hands fall back as B nears (the blend
                                      # stops a share of the gap short), so the spots are now on B's surface
+    # The arm help is all or nothing per episode: on (at `hand_help`, the press, effort and
+    # oshi's walk-in with it) in a hand-hold share of episodes (drawn at reset), off in the
+    # rest. Probe 2026-11-19, oshi at the ladder's hand-hold 0.72 blended part way: hands
+    # 0.53 m from their spots, touching 4% of near steps, 0 wins in 12; all the way, 46%, 12 of 12
+    _arm_help = False
     hand_press = 0.02                # m, the spots this far into B's surface (a light touch)
     hand_reach = 1.0                 # the spots held within this share of each hand target's range
     # the arm help gives way as B closes in: its spots stepped back toward A by `hand_yield`
@@ -2462,8 +2467,8 @@ class Drills(ShikiriStart, OpponentStage):
 
     def hint_local(self, env):
         """hiki, once touching: step back from them (C_VEL), x the hand-hold. oshi,
-        within `oshi_walk_keep` s of touching them: walk into them at `oshi_walk`, x the
-        hand-hold x the press's balance share (`press_level`), so the push follows B as
+        within `oshi_walk_keep` s of touching them: walk into them at `oshi_walk` x the
+        press's balance share, in arm-help episodes (`_arm_help`) (`press_level`), so the push follows B as
         they give way. No hint walks A at them before that: goto_opponent taught it to
         find them from the opponent inputs alone (until 2026-11-19 a walk-at-them hint
         out to 0.95 m)."""
@@ -2475,9 +2480,9 @@ class Drills(ShikiriStart, OpponentStage):
         g = g / max(float(np.linalg.norm(g)), 1e-6)
         if self.slot == "hiki":
             return -k * self.hh_speed * g
-        if tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
+        if not self._arm_help or tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
             return None
-        return k * self.oshi_walk * self.press_level * g
+        return self.oshi_walk * self.press_level * g
 
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
@@ -2488,11 +2493,17 @@ class Drills(ShikiriStart, OpponentStage):
         return c
 
     def shape_action(self, env, a):
-        """As Stage's (the hands' blend toward their spots), but the replay's control
-        icon (`steering`) also shows while hiki's step-back hint is on, near or not.
+        """The arm help (`_arm_help` episodes): the hand target and effort actions
+        replaced by hand_hold_prior's, all the way (not Stage's hand_hold_level blend).
+        The replay's control icon (`steering`) also shows while a hint is on.
         The hip-height action is relative to the asked-for height (as crouch_walk's)."""
         env.me.height_base = self._a_h
-        out = super().shape_action(env, a)
+        self.steering = 0.0
+        prior = self.hand_hold_prior(env, a) if self._arm_help else None
+        out = a
+        if prior is not None:            # all the way: a part-way blend leaves the hands short of them
+            self.steering = 1.0
+            out = np.where(np.isnan(prior), a, np.nan_to_num(prior))
         if self.hint_local(env) is not None:
             self.steering = max(self.steering, self.hand_hold_level())
         return out
@@ -2550,6 +2561,7 @@ class Drills(ShikiriStart, OpponentStage):
         self.slot = None if kind == "own" else kind
         d = env.data
         k = self.hand_hold_level()
+        self._arm_help = bool(k > 0.0 and rng.random() < k)
         shikiri = self._draw_shikiri(rng)
         far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
         sep = (1.0 - k) * rng.uniform(*far) + k * rng.uniform(*near)

@@ -24,7 +24,6 @@ const DESK_TOP := 1.05
 
 var limbs: Array = []          # MeshInstance3D per Rig.LIMBS
 var feet: Array = []
-var foot_local: Array = []      # each foot's box in its ankle-toe frame (gyoji.gd's)
 var hands: Array = []
 var head: MeshInstance3D
 var torso: Array = []
@@ -33,6 +32,9 @@ var desk: MeshInstance3D
 var hatch_px := 1.0
 var skin := SKIN                # set before adding to the tree to dress another gyoji (picture_banzuke.gd)
 var robe := ROBE
+var with_face := true           # false: no face at all (spectator.gd's default)
+var face_info := {"eyes": "gyoji", "mouth": "gyoji", "name": "announcer"}
+var with_desk := true
 
 
 func _ready() -> void:
@@ -45,14 +47,6 @@ func _ready() -> void:
 		cap.radial_segments = 24
 		cap.rings = 8
 		limbs.append(_mesh(cap, robe))
-	for k in 2:
-		# as standing: sole flat on the ground, heel HEEL behind the ankle
-		var a: Vector3 = start[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
-		var b: Vector3 = start[[Rig.TOE_L, Rig.TOE_R][k]]
-		var flat := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
-		var want := Transform3D(Basis(Vector3.UP.cross(flat).normalized(), Vector3.UP, flat),
-			Vector3(a.x, b.y - TOE_R, a.z) + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
-		foot_local.append(_foot_frame(a, b).affine_inverse() * want)
 	for i in 2:
 		feet.append(_mesh(Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0), skin))
 		var sp := SphereMesh.new()
@@ -70,18 +64,20 @@ func _ready() -> void:
 		cap.radial_segments = 24
 		cap.rings = 8
 		torso.append(_mesh(cap, robe))
-	# face.gd's patch faces +x with the wearer's left at -z; the head's frame has +x left and +z forward
-	var pivot := Node3D.new()
-	pivot.basis = Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0))
-	head.add_child(pivot)
-	face = Face.new()
-	pivot.add_child(face)
-	face.setup({"eyes": "gyoji", "mouth": "gyoji", "name": "announcer"}, 0.02, 0.0, Vector3.ZERO, HEAD_R)
-	var box := BoxMesh.new()
-	box.size = Vector3(1.1, 0.05, 0.5)
-	desk = _mesh(box, Color("c9a27a"))
-	desk.position = Vector3(0, DESK_TOP - 0.025, 0.55)
-	desk.visible = false
+	if with_face:
+		# face.gd's patch faces +x with the wearer's left at -z; the head's frame has +x left and +z forward
+		var pivot := Node3D.new()
+		pivot.basis = Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0))
+		head.add_child(pivot)
+		face = Face.new()
+		pivot.add_child(face)
+		face.setup(face_info, 0.02, 0.0, Vector3.ZERO, HEAD_R)
+	if with_desk:
+		var box := BoxMesh.new()
+		box.size = Vector3(1.1, 0.05, 0.5)
+		desk = _mesh(box, Color("c9a27a"))
+		desk.position = Vector3(0, DESK_TOP - 0.025, 0.55)
+		desk.visible = false
 
 
 func _mesh(m: Mesh, c: Color) -> MeshInstance3D:
@@ -96,16 +92,43 @@ func _mesh(m: Mesh, c: Color) -> MeshInstance3D:
 
 ## Place every part for pose points `p`; `look`: the way the head faces (null: with the torso).
 func set_pose(p: PackedVector3Array, look = null, show_desk := false) -> void:
+	var xfs := part_xforms(p, look)
+	var parts: Array = limbs + [feet[0], hands[0], feet[1], hands[1], head] + torso
+	for k in parts.size():
+		(parts[k] as Node3D).transform = xfs[k]
+	if desk:
+		desk.visible = show_desk
+
+
+static var _foot_local: Array = []   # each foot's box in its ankle-toe frame (gyoji.gd's): as standing, sole flat on the ground, heel HEEL behind the ankle
+const PARTS := 17                    # part_xforms()'s count ...
+const HEAD_PART := 12                # ... and the head's place in it
+
+
+## Every part's transform for pose points `p` (and `look`), in the order the
+## parts are made (and children): the limbs (Rig.LIMBS), left foot, left hand,
+## right foot, right hand, head, the torso's four. No nodes needed: spectators
+## (spectator.gd) pose a skeleton with these.
+static func part_xforms(p: PackedVector3Array, look = null) -> Array:
+	if _foot_local.is_empty():
+		var start := Rig.start()
+		for k in 2:
+			var a: Vector3 = start[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
+			var b: Vector3 = start[[Rig.TOE_L, Rig.TOE_R][k]]
+			var flat := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
+			var want := Transform3D(Basis(Vector3.UP.cross(flat).normalized(), Vector3.UP, flat),
+				Vector3(a.x, b.y - TOE_R, a.z) + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
+			_foot_local.append(_foot_frame(a, b).affine_inverse() * want)
+	var out: Array = []
 	for k in Rig.LIMBS.size():
 		var l: Array = Rig.LIMBS[k]
-		_along(limbs[k], p[l[0]], p[l[1]])
+		out.append(_along_xf(p[l[0]], p[l[1]]))
 	var frame := Rig.torso_frame(p)
 	for k in 2:
 		var a: Vector3 = p[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
 		var b: Vector3 = p[[Rig.TOE_L, Rig.TOE_R][k]]
-		(feet[k] as MeshInstance3D).transform = _foot_frame(a, b) * foot_local[k]
-	(hands[0] as Node3D).position = p[Rig.HAND_L]
-	(hands[1] as Node3D).position = p[Rig.HAND_R]
+		out.append(_foot_frame(a, b) * _foot_local[k])
+		out.append(Transform3D(Basis(), p[[Rig.HAND_L, Rig.HAND_R][k]]))
 	var hb := frame.basis
 	if look != null and (look as Vector3).length() > 1e-3:
 		var z := (look as Vector3).normalized()
@@ -114,22 +137,22 @@ func set_pose(p: PackedVector3Array, look = null, show_desk := false) -> void:
 			x = frame.basis.x
 		x = x.normalized()
 		hb = Basis(x, z.cross(x), z)
-	head.transform = Transform3D(hb, p[Rig.HEAD])
+	out.append(Transform3D(hb, p[Rig.HEAD]))
 	var left := frame.basis.x
 	var hips := frame.origin
 	var chest := (p[Rig.SH_L] + p[Rig.SH_R]) * 0.5 - frame.basis.y * 0.06
 	var belly := hips.lerp(chest, 0.5).lerp(p[Rig.CHEST], 0.35)
 	for k in 4:
 		var at: Vector3 = [hips, hips.lerp(belly, 0.5), belly, chest][k]
-		(torso[k] as MeshInstance3D).transform = Transform3D(_basis_along(left, frame.basis.z), at)
-	desk.visible = show_desk
+		out.append(Transform3D(_basis_along(left, frame.basis.z), at))
+	return out
 
 
-func _along(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+static func _along_xf(a: Vector3, b: Vector3) -> Transform3D:
 	var d := b - a
 	if d.length() < 1e-5:
-		return
-	mi.transform = Transform3D(_basis_along(d.normalized(), Vector3.UP), (a + b) * 0.5)
+		return Transform3D(Basis(), a)
+	return Transform3D(_basis_along(d.normalized(), Vector3.UP), (a + b) * 0.5)
 
 
 static func _basis_along(y: Vector3, hint: Vector3) -> Basis:

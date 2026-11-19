@@ -6,7 +6,8 @@
 //           recent path joined by round cones (as wide as the pellet, a slight
 //           taper), so each is one thick arcing stroke: medium dust
 // Flat two-tone light from `sun_dir` (a hard step, the shade a cool lilac),
-// a fixed-pixel ink outline round every silhouette (inner ones too), and the
+// an ink outline `outline_w` m wide round every silhouette (inner ones too: world
+// space like the wrestlers', outline.gdshader), and the
 // hit's depth written so bodies in front hide it.
 shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_always, shadows_disabled, fog_disabled;
@@ -29,7 +30,7 @@ uniform vec3 puff_shade : source_color = vec3(0.78, 0.76, 0.88);
 uniform vec3 slug_lit : source_color = vec3(0.80, 0.77, 0.73);
 uniform vec3 slug_shade : source_color = vec3(0.60, 0.58, 0.74);
 uniform vec3 ink : source_color = vec3(0.36, 0.35, 0.46);
-uniform float outline_px = 2.0;
+uniform float outline_w = 0.005;      // m (the wrestlers' are 0.007)
 uniform float grain = 0.03;
 uniform vec3 clay : source_color = vec3(0.80, 0.79, 0.77);    // the dohyo's (dohyo.gdshader)
 uniform float clay_mix = 0.35;                                // every colour this far toward it
@@ -111,15 +112,12 @@ void fragment() {
 	vec3 tn = min(t0, t1);
 	float t = max(max(max(tn.x, tn.y), tn.z), 0.0);
 	float t_end = length(wpos - ro);
-	// world metres per pixel at distance 1: how much the ray turns pixel to pixel
-	float px = 0.7071 * length(fwidth(rd));
 	// march the field grown by the outline's width: the first touch is ink unless
 	// the true surface lies just behind it
 	bool shell = false;
 	for (int i = 0; i < 96; i++) {
 		vec3 p = ro + rd * t;
-		float w = outline_px * px * t;
-		float d = map(p) - w;
+		float d = map(p) - outline_w;
 		if (d < 0.0005 * t) {
 			shell = true;
 			break;
@@ -133,7 +131,7 @@ void fragment() {
 		discard;
 	}
 	float t_ink = t;
-	float w = outline_px * px * t;
+	float w = outline_w;
 	bool hit = false;
 	// (far enough to see past a crease where the grown field closes a gap,
 	// short enough that a shape well in front of another still gets its line)

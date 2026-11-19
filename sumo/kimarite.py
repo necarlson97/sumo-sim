@@ -44,6 +44,20 @@ EDGE_NEAR = 0.35        # m: "at the bales"
 PRESSING = 0.2          # m/s: loser driving toward the winner (utchari)
 
 
+def _yaw_robust(R: np.ndarray) -> float:
+    """A body's heading (rad) that holds while it tips: the yaw of its forward axis
+    and of its left axis (less 90 deg), each weighted by how level it lies. The
+    forward axis alone (Wrestler.heading) points near straight up in a backward fall,
+    and its yaw then swings: until 2026-11-19 that read as a spin (a 2.6 rad "spin"
+    of the pelvis while the chest turned 0.1), so straight backward falls were
+    called twist-downs and throws (tsukiotoshi, sukuinage)."""
+    fx, fy = R[:2, 0], R[:2, 1]
+    wx, wy = float(fx @ fx), float(fy @ fy)
+    ax = np.arctan2(fx[1], fx[0])
+    ay = np.arctan2(fy[1], fy[0]) - 0.5 * np.pi
+    return float(np.arctan2(wx * np.sin(ax) + wy * np.sin(ay), wx * np.cos(ax) + wy * np.cos(ay)))
+
+
 def _part(name: str) -> int:
     base = name.rsplit("_", 1)[0] if name.endswith(("_l", "_r")) else name
     return _PART_OF.get(base, -1)
@@ -112,10 +126,10 @@ class FinishTracker:
             com.append(c)
             vel.append(d.subtree_linvel[pel].copy())
             Rc = d.xmat[w.b["chest"]].reshape(3, 3)
-            fx = Rc[:2, 0]
-            fwd.append(fx / max(np.linalg.norm(fx), 1e-6))
+            yc = _yaw_robust(Rc)        # (the chest's forward axis alone flips past vertical in a backward fall)
+            fwd.append(np.array([np.cos(yc), np.sin(yc)]))
             up.append(Rc[:, 2].copy())
-            yaw.append(w.heading(d)[2])
+            yaw.append(_yaw_robust(d.xmat[pel].reshape(3, 3)))
             feet.append(w.foot_contact.copy())
             edge.append(R - np.hypot(c[0], c[1]))
             grips.append([self._grip(env, i, h) for h in range(2)])

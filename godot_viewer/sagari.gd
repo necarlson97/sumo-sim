@@ -832,10 +832,7 @@ func _push_segment(i: int, j: int, ri: float, c: Array, pinned: bool, tuck: floa
 
 
 static func _ground(x: float, z: float) -> float:
-	var m := maxf(absf(x), absf(z))
-	if m <= CLAY_TOP:
-		return 0.0
-	return -CLAY_DEPTH * clampf((m - CLAY_TOP) / (CLAY_BASE - CLAY_TOP), 0.0, 1.0)
+	return DohyoShape.ground_y(x, z)
 
 
 ## The clay (and its slopes) and the ring of bales, with some friction (once a

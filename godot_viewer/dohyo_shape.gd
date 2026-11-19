@@ -36,3 +36,13 @@ static func in_replay(data: Dictionary) -> bool:
 		return bool(data["dohyo"])
 	var bodies: Array = data["bodies"]
 	return bodies.has("box") or bodies.filter(func(b): return str(b).ends_with("_pelvis")).size() > 1
+
+
+## The ground's height at (x, z): the clay top (0), its sloping sides, and the
+## floor round the mound's foot (-clay_height).
+static func ground_y(x: float, z: float) -> float:
+	var top := value("clay_top_half")
+	var m := maxf(absf(x), absf(z))
+	if m <= top:
+		return 0.0
+	return -value("clay_height") * clampf((m - top) / (value("clay_base_half") - top), 0.0, 1.0)

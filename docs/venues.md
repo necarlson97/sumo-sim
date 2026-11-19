@@ -1,0 +1,227 @@
+# Venues: one arena per stable (ideas, nothing built yet)
+
+Each stable hosts a basho in its own hall (`arena` in `data/stables/<id>.json`).
+The idea: a replay arena scene per stable, built round the same dohyo.
+
+## Ground rules
+
+- **The physics geometry never changes.** The mound, the bales, the floor
+  height and the camera colliders all stay in `dohyo.tscn` / `dohyo.gd`, as now.
+  A venue only adds things outside a keep-out zone: the mound's footprint plus a
+  margin a fallen wrestler can roll into (about 1.5 m past the mound's foot),
+  and nothing above the ring under the lowest camera's line of sight.
+- **Memphis, as everywhere else** (`style.gd`, no blur): flat two-tone
+  toon shading, ink outlines, big simple silhouettes, low-detail noise wobble,
+  squiggles / dots / zigzags only as sparse accents.
+- **Quiet during a bout.** The background should vanish from the eye once
+  the wrestlers move, and give the eye something to look at only when nothing is
+  happening. In practice:
+  - *Value*: the background sits in a narrow band of mid-light values with
+    low contrast, the wrestlers stay the highest-contrast thing on screen.
+    Saturation falls with distance from the ring.
+  - *Detail*: no high-frequency patterns behind the wrestlers' heads (where the
+    camera usually puts them). Pattern lives low (floor, apron edges) or high
+    (roof).
+  - *Motion*: ambient motion (flags, water, smoke) is slow and small. A shared
+    `calm` dial in the replay clock turns it down from the tachi-ai to the
+    bout's end and back up after: the venue "holds its breath" during the bout.
+  - *Count*: one hero prop, and the reactive element (below), per venue. If it
+    needs explaining, cut it.
+- **Colour from the stable's hue.** Each venue is painted from a palette
+  worked out from the stable's `hue` (ground, walls, spectators' robes, most
+  props): a few near-white tints and mid shades of the hue, one dark shade
+  for ink-adjacent parts, plus one accent (the hue's complement, or gold) used
+  sparingly. Props' materials take a *role* (base / shade / tint / accent)
+  rather than a colour, so a venue recolours itself from the hue alone. A
+  side effect: any venue can be shown in another stable's colours for testing.
+  - Lost Spirits' belt is off-white but its hue is 0.13 (warm yellow): use
+    `hue`, not `belt_rgb`.
+  - Wrestlers of the host stable wear mawashi near the venue's hue, so the
+    venue stays paler and greyer than any belt to keep them readable.
+- **Closed form in the replay clock.** Like the dust, skin and crowd: every
+  reaction is planned once from the replay (tachi-ai time, the `win_touch`,
+  thuds, who won and from which side) and evaluated as a function of `t`, so
+  scrubbing, slowmo and the replay grid all just work.
+
+## Structure (proposal)
+
+```
+godot_viewer/venues/
+  venue.gd              base script: palette from hue, calm(t), cue planning API
+  venue_base.tscn       the dohyo instance, WorldEnvironment/sun slots, Crowd,
+                        and a Cams node holding every cam_* marker
+  royal_bloods.tscn     inherits venue_base.tscn, adds its own props, may move
+  ...                   some cam_* markers
+  neutral.tscn          today's look, for training replays
+```
+
+- **Cameras through scene inheritance.** The cam_* markers move from
+  `announcer_scenes/ringside.tscn` into `venue_base.tscn`. An inherited venue
+  stores only the markers it moves (Godot writes just the overridden
+  properties), so a marker changed in the base updates every venue that left it
+  alone. A venue can also add markers only it has (`cam_volcano`, say). Ringside
+  then instances whichever venue the replay's host needs, and keeps the
+  announcer markers.
+  - Weak spot: renaming a marker in the base leaves broken overrides in the
+    venues (Godot warns, it doesn't fail). So treat marker names as an API,
+    and the check below catches the rest.
+  - Alternative if inheritance gets annoying: a `cam_overrides` dictionary
+    exported on each venue's root. It's less visual, but survives renames
+    loudly. I'd start with inheritance.
+- **An obstruction check, so testing isn't onerous.** `venue_check.tscn`
+  (headless-ish, like the museum's `--sheet`):
+  1. For every venue × every cam_* marker, sweep rays from the camera to a
+     handful of points (ring centre, both shikiri lines at head height, the
+     tawara edge) against the venue's props (each prop adds a camera-layer
+     collider, as `dohyo.gd` already does). It prints any blocked pair.
+  2. The same for the wrestler-following cams (`announcer_cams.gd`) over a
+     few reference replays (a ring-out at each compass point, a long
+     yotsu bout), frame by frame.
+  3. A contact sheet per venue: one still per marker, for the eye.
+- **Selecting a venue.** The replay meta's host (or `--venue=ID`,
+  `--venue-hue=H` to try another stable's colours) picks the scene. Training
+  replays keep the neutral one.
+- **Venue hooks.** `venue.gd` gets `plan(replay_data)` once (it receives
+  tachi-ai time, win touch, winner side and direction, big thuds, bout end) and
+  `pose(t)` each frame. That's all a reactive element needs.
+
+## Kinds of ring
+
+Covering the spread you listed, with one stable per slot:
+
+| Kind | Stable | Hall |
+|---|---|---|
+| Close, traditional (pillars, tsuriyane) | Royal Bloods | Throne Hall |
+| Wide open, natural, hermits | Wind Walkers | Cyclone Hall |
+| Stadium, a full crowd | Volcanics | Caldera Hall |
+| On the water | Oceaneers | Tide Hall |
+| Ruins, outdoors by day | Ancient Lizards | Sunstone Hall |
+| Night, outdoors | Lost Spirits | Lantern Hall |
+| Modern / architectural | Angular Solids | Prism Hall |
+
+## The seven venues
+
+### Royal Bloods: Throne Hall (purple, 0.77): close and traditional
+- **Kind**: intimate indoor hall, the old style with four great pillars at the
+  corners instead of hanging tassels only, and a tsuriyane roof above.
+- **Look**: fat Memphis pillars wrapped in cloth of four tints of the purple
+  (a nod to the four seasonal colours, kept within one hue), a deep shrine
+  roof with a gold ridge, big purple fusa tassels. Tatami-lit walls close in
+  behind a single row of cushions: the nobility. Few spectators (shimpan and
+  a 10% crowd), all formal. The hero prop: an empty throne on a dais at the
+  north side, under a canopy.
+- **Calm**: dark wood and deep purple soak up behind the wrestlers; the gold
+  is only on the roof ridge and the throne.
+- **Reacts**: the fusa tassels swing as one on the win touch (a damped pendulum
+  in the replay clock, heavier for harder thuds). Maybe: the throne's canopy
+  curtain twitches on a ring-out toward it.
+- **Cameras**: the pillars are the risk. They likely override
+  `cam_low_*`, `cam_corner` and `cam_stands_far`.
+
+### Wind Walkers: Cyclone Hall (teal, 0.47): wide open, hermits
+- **Kind**: a dohyo built by a handful of hermits on a high mountain saddle,
+  above the cloud line.
+- **Look**: a flat ledge of grass, the dohyo's clay rammed by hand, a
+  low drystone wall on one side. Strings of prayer-flag pennants in teal tints
+  between two poles, well behind the ring. A sea of clouds below, two or
+  three distant peaks as flat cut-out layers. A few hermit spectators
+  sit on rocks (the crowd's shimpan setting, robed in teal).
+- **Calm**: almost empty, lots of sky. The clouds drift very slowly.
+- **Reacts**: a hawk or two perched on the poles take off at the tachi-ai
+  and circle out of frame. The pennants snap toward the loser's side on the
+  win touch. Optional: a kite on a long string that dips when the bout ends.
+- **Cameras**: open, few overrides. `cam_stands_*` have no stands: point them
+  over the wall into the valley.
+
+### Volcanics: Caldera Hall (red, 0.03): the stadium
+- **Kind**: the big one. Stepped terraces carved round the inside of a
+  dead caldera, a full crowd (100%), a smouldering cone outside the rim.
+- **Look**: dark basalt terraces (warm grey with a red cast), spectators in
+  red-to-rust robes, a big cone behind the north side with a lazy smoke plume
+  (puffs in the dust style, solid). Red strictly for accents: lava cracks in
+  the rim, the cushions.
+- **Calm**: the crowd is the "busy" part, so it stays low-contrast; nothing
+  bright at head height. The smoke slows to almost nothing during the bout.
+- **Reacts**: the stands' cheer wave already exists (`crowd.gd`); the venue
+  adds a puff of smoke from the cone on the win touch, and on big thuds a
+  few pebbles hop on the terraces. Optional: the plume tilts toward the
+  winner's side.
+- **Cameras**: a big bowl, so `cam_stands_*` and `cam_high_pan` get the
+  best shots here; overrides go up and back to show the crater.
+
+### Oceaneers: Tide Hall (blue, 0.6): on the water
+- **Kind**: a dohyo on a wooden platform on stilts over a calm lagoon at low
+  tide, spectators in moored boats round it.
+- **Look**: plank deck in blue-greys, a few rope bollards at the deck edge,
+  flat stylised water (the world map's ocean shader, slowed), a ring of small
+  boats with one or two spectators each, a lighthouse or a far reef as the
+  hero prop.
+- **Calm**: the water is the noisy risk: keep the ripples big and slow, and
+  low contrast.
+- **Reacts**: gulls on the bollards lift at the tachi-ai. A whale (the world
+  map's spout) blows once, far off, on the win touch. A ring-out might send a
+  splash ring out from the deck edge on that side.
+- **Cameras**: `cam_low_*` along the deck are fine, `cam_floor_up` and
+  `cam_clay` stay as they are; boats must stay out of the low cams' views.
+
+### Ancient Lizards: Sunstone Hall (yellow-green, 0.28): ruins by day
+- **Kind**: an open-air courtyard in old, mossy ruins, hot sun.
+- **Look**: a stepped stone platform with mossed edges, a ring of broken
+  standing stones (the sunstones) at a respectful distance, ferns and cycads
+  as big flat Memphis leaves, a low sun disc. Spectators sit on the steps.
+- **Calm**: warm yellow-greens with little contrast; strong flat shadows
+  from the stones (they're the shape interest).
+- **Reacts**: lizards basking on the warm stones scuttle off at the tachi-ai
+  (and creep back after the bout). One tortoise doesn't care: it crosses
+  the background once over the whole replay, in the replay clock (a running
+  joke when scrubbing). Optional: a stone's shadow as a sundial hand that
+  turns with replay time.
+- **Cameras**: the standing stones; space them so they fall between the
+  marker views, or override the few that clip.
+
+### Lost Spirits: Lantern Hall (warm yellow, 0.13): night
+- **Kind**: a forest clearing at night, an abandoned shrine at its edge, a
+  great willow overhanging (not over the ring).
+- **Look**: deep blue-violet night (the one venue whose ground isn't in its
+  hue: the hue is the lantern light), paper lanterns on poles round the ring
+  lighting it warm, the willow's hanging strands as long flat ribbons, faint
+  mist as flat layered bands. Spectators are pale, flat, half-there figures
+  (the spectator rig in a near-white, no face); there are never quite as many
+  as there seem.
+- **Calm**: the dark makes the lit ring pop. The willow sways very slowly.
+- **Reacts**: moths round the lanterns scatter at the tachi-ai. A crow on the
+  shrine roof leaves on the win touch. One lantern lifts off and floats up
+  after each bout (the bout's "spirit").
+- **Cameras**: the willow and lantern poles. Lighting must keep the
+  wrestlers' toon shading readable: test against the follow cams early.
+
+### Angular Solids: Prism Hall (magenta-pink, 0.91): architectural
+- **Kind**: a modern pavilion, all facets: a geodesic or folded-plate roof,
+  stepped pyramidal stands.
+- **Look**: flat-shaded faceted surfaces in pink-greys, crisp light/shade
+  pairs on each facet (Memphis does this well), primitive solids as
+  sculptures (a cube balanced on its corner as the hero prop). A medium crowd
+  sits in the stepped stands.
+- **Calm**: the facets are the risk of noise: keep them big, and the
+  value steps between them small.
+- **Reacts**: a hanging mobile of solids over the stands turns slowly to face
+  the winner after the win touch. Or: a band of light from a skylight prism
+  sweeps the floor over the replay as a clock.
+- **Cameras**: mostly open; the mobile and its strings are what to check.
+
+## Open questions
+
+1. Which venue a replay shows: the basho host (`banzuke_data.host`), or the
+   east wrestler's stable, or a choice per replay?
+2. Do venues replace the current crowd layout, or reuse `spectator_pillows.gd`
+   with per-venue layouts (one row, boats, terraces)? I'd suggest the seater
+   stays and each venue gives its own list of seat transforms.
+3. Should the makuuchi dohyo-iri and the announcer's ringside scene take the
+   host's venue too? (Ringside would then come for free with the inherited
+   markers.)
+4. Day/night: allow per-venue sky and sun (Lost Spirits needs it), or keep one
+   light rig and fake night with the backdrop?
+5. Order to build: I'd do the base (`venue_base.tscn`, palette, cam markers,
+   the obstruction check) with the neutral venue first, then one indoor
+   (Royal Bloods) and one outdoor (Wind Walkers) to prove the structure, then
+   the rest.

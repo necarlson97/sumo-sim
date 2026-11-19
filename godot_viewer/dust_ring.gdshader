@@ -8,7 +8,7 @@ render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_
 
 uniform vec3 color : source_color = vec3(0.72, 0.70, 0.84);
 uniform vec3 ink : source_color = vec3(0.36, 0.35, 0.46);
-uniform float ink_px = 1.6;
+uniform float ink_m = 0.006;      // m, the rim (world space, like the wrestlers' outline)
 uniform vec3 clay : source_color = vec3(0.80, 0.79, 0.77);    // the dohyo's (dohyo.gdshader)
 uniform float clay_mix = 0.35;                                // both colours this far toward it
 instance uniform float radius = 0.3;     // m, the ring's outer edge
@@ -27,10 +27,9 @@ void fragment() {
 	// world metres from the centre: the quad's scale is in MODEL_MATRIX
 	float s = length(MODEL_MATRIX[0].xyz);
 	float r = length(local) * s;
-	float aa = max(fwidth(r), 1e-5);
 	// the rim thins with the band once that's under a few rims wide, so a ring
 	// shrinking to nothing takes its outline with it
-	float ink_w = ink_px * aa * clamp(width / (3.0 * ink_px * aa), 0.0, 1.0);
+	float ink_w = ink_m * clamp(width / (3.0 * ink_m), 0.0, 1.0);
 	float d_out = r - radius;                   // > 0 outside the band
 	float d_in = (radius - width) - r;          // > 0 inside the hole
 	float band = max(d_out, d_in);

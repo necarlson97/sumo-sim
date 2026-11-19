@@ -36,6 +36,8 @@ extends Control
 ## The Announcer button (or `--mode=announcer` / `--mode=announcer_sheet`)
 ## opens the announcer's poses (announcer_poses.gd) in their own tab,
 ## announcer_editor.gd, which has its own flags (--pose, --view, --only) and keys.
+## The Spectators button (`--mode=spectators` / `--mode=spectators_sheet`) is the
+## same editor on the spectators' poses (spectator_poses.gd, on spectator.gd).
 
 const Style = preload("res://style.gd")
 const Portrait = preload("res://portrait.gd")
@@ -84,6 +86,7 @@ var shot := ""
 var _shot_wait := 1.2
 var _row: Control             # the wrestlers' tabs
 var announcer: Control        # the announcer tab (announcer_editor.gd)
+var spectators: Control       # the spectators tab (the same editor on spectator_poses.gd)
 
 
 func _ready() -> void:
@@ -118,6 +121,20 @@ func _ready() -> void:
 	announcer.visible = false
 	add_child(announcer)
 	announcer.back.connect(func() -> void:
+		mode = "pose"
+		_show())
+	spectators = AnnouncerEditor.new()
+	spectators.poses_path = "res://spectator_poses.gd"
+	spectators.title_text = "Spectator poses"
+	spectators.figure_script = preload("res://spectator.gd")
+	spectators.target = Vector3(0, 0.45, 0)
+	spectators.dist0 = 3.2
+	if not mode.begins_with("spectators"):
+		spectators.set("pose", "kneel")
+	spectators.theme = theme
+	spectators.visible = false
+	add_child(spectators)
+	spectators.back.connect(func() -> void:
 		mode = "pose"
 		_show())
 	_fill_pose_list()
@@ -171,10 +188,17 @@ func _show() -> void:
 	_clear_stage()
 	if mode.begins_with("announcer"):
 		_row.visible = false
+		spectators.visible = false
 		announcer.open("sheet" if mode == "announcer_sheet" else "pose", shot)
+		return
+	if mode.begins_with("spectators"):
+		_row.visible = false
+		announcer.visible = false
+		spectators.open("sheet" if mode == "spectators_sheet" else "pose", shot)
 		return
 	_row.visible = true
 	announcer.visible = false
+	spectators.visible = false
 	editor.visible = mode == "pose"
 	match mode:
 		"poses":
@@ -908,7 +932,7 @@ func _build_ui() -> void:
 	lv.add_child(Style.label("Pose library", 22))
 	var views := HBoxContainer.new()
 	lv.add_child(views)
-	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"], ["announcer", "Announcer"]]:
+	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"], ["announcer", "Announcer"], ["spectators", "Spectators"]]:
 		var b := Button.new()
 		b.text = v[1]
 		var m: String = v[0]
@@ -1131,7 +1155,7 @@ func _process(delta: float) -> void:
 			_show()
 		elif _reframe_in <= 0.0:
 			_reframe_in = 0.1
-	if shot != "" and not announcer.visible:   # the announcer tab saves its own stills
+	if shot != "" and not announcer.visible and not spectators.visible:   # the announcer tab saves its own stills
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
 			get_viewport().get_texture().get_image().save_png(shot)
@@ -1139,7 +1163,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo) or announcer.visible:
+	if not (event is InputEventKey and event.pressed and not event.echo) or announcer.visible or spectators.visible:
 		return
 	var names := Poses.names()
 	match event.keycode:

@@ -8,8 +8,8 @@ extends SceneTree
 ## Rig.TOLERANCE of its rest length; an "upper_only" pose may list only upper
 ## points (torso above the hips and arms); "stand", "hello" and "point_down"
 ## must be there; names are snake_case and every pose has tags. It also checks
-## the rig's rest lengths against gyoji.gd's own while gyoji.gd still builds
-## them. Exits 1 on any failure.
+## the rig's links against the ragdoll's own (point_body.gd, which the gyoji,
+## falling spectators and the spectator clips run on). Exits 1 on any failure.
 
 const Rig = preload("res://announcer_rig.gd")
 
@@ -65,27 +65,15 @@ func _init() -> void:
 	quit(0 if fails.is_empty() else 1)
 
 
-## The rig's links against gyoji.gd's (built from its start pose), if gyoji.gd
-## still has _build_poses / _links; otherwise a warning only.
-func _check_gyoji(fails: Array, warns: Array) -> void:
-	var script = load("res://gyoji.gd")
-	if script == null:
-		warns.append("gyoji.gd not loadable; rest lengths not cross-checked")
-		return
-	var g = script.new()
-	if not g.has_method("_build_poses") or not "_links" in g:
-		warns.append("gyoji.gd has no _build_poses/_links any more; rest lengths not cross-checked")
-		g.free()
-		return
-	g._build_poses()
-	var theirs: Array = g._links
+## The rig's links against the ragdoll's (point_body.gd, built from the same start pose).
+func _check_gyoji(fails: Array, _warns: Array) -> void:
+	var theirs: Array = load("res://point_body.gd").new().links
 	if theirs.size() != Rig.links().size():
-		fails.append("gyoji.gd has %d links, the rig %d" % [theirs.size(), Rig.links().size()])
+		fails.append("point_body.gd has %d links, the rig %d" % [theirs.size(), Rig.links().size()])
 	for l in theirs:
 		var r := Rig.rest(l[0], l[1])
-		if l.size() == 4:   # a range (gyoji's knee-toe: the ankle bends)
+		if l.size() == 4:   # a range (knee-toe: the ankle bends)
 			if r < float(l[2]) - 1e-4 or r > float(l[3]) + 1e-4:
-				fails.append("rest length %s-%s: rig %.4f outside gyoji's %.4f-%.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], r, l[2], l[3]])
+				fails.append("rest length %s-%s: rig %.4f outside the ragdoll's %.4f-%.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], r, l[2], l[3]])
 		elif absf(r - float(l[2])) > 1e-4:
-			fails.append("rest length %s-%s: gyoji %.4f, rig %.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], l[2], r])
-	g.free()
+			fails.append("rest length %s-%s: ragdoll %.4f, rig %.4f" % [Rig.NAMES[l[0]], Rig.NAMES[l[1]], l[2], r])

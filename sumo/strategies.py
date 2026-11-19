@@ -85,7 +85,9 @@ OSHI_WINDOW = 1.0       # s up to their last touch of me (until 2026-11-19: up t
 OSHI_KEEP = 4.0         # s of push history kept (the last touch can be a while before the finish)
 OSHI_SHOVE = 0.12       # x my weight: the smoothed push peak before they tipped, for an oshi win
 OSHI_SHOVE_DT = 0.1     # s the shove's push is averaged over (one contact spike is not a shove)
-OSHI_TIP = 0.15         # m their capture point past the middle of their feet, away from me: tipped
+OSHI_TIP = 0.25         # m their capture point past the middle of their feet, away from me: tipped
+                        # (0.15 at first: a B drifting back on its own sat at 0.15-0.22 before any shove)
+OSHI_TIP_LATE = 0.2     # s past the tip the shove may still land (the capture point leads the push's effect)
 OSHI_TIP_RESET = 0.05   # m: back under this, they caught themselves (the tip is forgotten) ...
 OSHI_UP = 0.8           # ... if their pelvis is still this share of its start height (once down, a
                         # capture point back over the feet is the landing, not a recovery)
@@ -277,12 +279,12 @@ class SlotTracker:
 
     def shove(self) -> float:
         """The highest push (as hand_push's, averaged over OSHI_SHOVE_DT s) in the
-        OSHI_WINDOW s up to when they tipped away from me, x my weight (0 if they
+        OSHI_WINDOW s up to OSHI_TIP_LATE s past when they tipped away from me, x my weight (0 if they
         haven't tipped)."""
         if self.t_tip is None or not self._hand_window:
             return 0.0
         t1 = self.t_tip
-        f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + 1e-9]
+        f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + OSHI_TIP_LATE + 1e-9]
         if not f:
             return 0.0
         k = max(1, min(len(f), int(round(OSHI_SHOVE_DT / max(self._dt, 1e-6)))))

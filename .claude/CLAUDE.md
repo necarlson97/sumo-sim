@@ -39,6 +39,35 @@ none on in training replays, and in bouts stiff ones on sanyaku and up (by roste
 and ropes on everyone else. From Git Bash, the same path is
 `"/f/Program Files (x86)/SteamLibrary/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"`.
 
+The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles off / shimpan only /
+10% / 50% / 100% of the cushions, `-- --crowd=off|shimpan|N%|N` (N: a head count) starts
+on one, `--crowd-faces` gives them faces. Cushions are `spectator_pillows.gd` (venue
+layout; dohyo: three single rows then a ring of masu boxes, hanamichi gaps east and west,
+compass north -Z), `spectator_seater.gd` fills them nearest the ring first with noise
+(seeded: denser settings keep sparser ones' heads) and picks colours: opts `robe`, `skin`,
+`pillow`, each a Color (a barely perceptible hue shift) or a `[from, to]` range; defaults
+robe d6cfde (the ground plane's), skin e3dbde, pillows the robe's a shade darker, so the
+crowd almost blends in. `spectator.gd` is the figure (the announcer's rig and shapes, no
+face; each pose baked once into one shared skin + robe mesh; `rig_mesh` the same parts
+skinned, one rigid bone each, posed by `announcer_figure.gd` `part_xforms`), poses in
+`spectator_poses.gd` (pose library "Spectators" tab, the announcer editor on that file).
+Moves are clips (`spectator_clips.gd`): each seat into overhead / pray / point and back,
+3 variants, recorded from the spring body into `spectator_clips.json` by
+`res://spectator_bake.tscn` (`-- --rebake` after changing a pose or the clips' VARIANTS;
+`--from=pray` plays them from another arm pose; `--shot= --at=`), which plays them all
+through the crowd's own path: the seat's skinned mesh + an AnimationPlayer (manual,
+`seek`ed). Shimpan are kneeling spectators in grey robes. The replay cues reactions
+(`crowd.gd` `_plan_reactions`): at the bout-ending touch (event_icons `win_touch`, else a
+decided result's t) a cheer wave goes out from the bales (`WAVE_SPEED`), each non-shimpan
+playing an "overhead" clip. Knocks: `LEAD` before a wrestler part first touches a
+spectator (found once per replay) the still one is swapped for a simulated one, the
+gyoji's active ragdoll (`point_body.gd`, shared with `gyoji.gd`: springs to a pose, knocked
+over flailing, clutching the hit, going limp), which the wrestler then really hits; falling
+ones push each other and swap in any still one they touch (dominoes). Simulated on the
+replay clock from the first swap (going back re-simulates). `replay_geoms.gd` is the
+replay's wrestler parts as capsules for both. `--crowd-bench=S` prints frame times for
+every setting; `--crowd-bake=0` draws live parts, `--crowd-shadows=0` drops their shadows.
+
 The kimarite museum is a second scene in the same project: append
 `res://kimarite_museum.tscn` after `--path ...`, e.g.
 `-- --kimarite=yorikiri --shot=F:\abs\out.png` for one still, or
@@ -83,7 +112,7 @@ force) and foot slides (a sole dragged over it, light shuffle to hard plow). Lig
 puffs merged into one metaball cloud, medium is slugs (pellets whose trail is the pellet's
 own width, slightly tapered), heavy adds a ring on the clay (`dust_ring.gdshader`). Each
 source is one cluster raymarched by `dust.gdshader` in a box round it: smooth union for the
-puffs, round cones for the slugs, flat two-tone light, a fixed-pixel ink line (inner ones
+puffs, round cones for the slugs, flat two-tone light, a world-space ink line (`outline_w`, inner ones
 too), depth written. Closed form in time like the skin. Sources take physical units
 (`impact(t, at, smack N)`, `slide([t, at, vel, load])`) so replays can feed them directly.
 In replays the feet's slides feed it (`event_icons.gd` works them out from the frames into

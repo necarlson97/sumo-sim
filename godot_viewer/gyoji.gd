@@ -69,7 +69,8 @@ extends Node3D
 ##                 FLAIL_PERIOD). Weaker and weaker until they lie limp after
 ##                 FLAIL_FADE
 ##
-## Active ragdoll: the body is point masses held at fixed distances (a rigid
+## Active ragdoll (point_body.gd, shared with falling spectators, crowd.gd):
+## the body is point masses held at fixed distances (a rigid
 ## torso + head, and limb chains), and the pose is only a target each point is
 ## pulled toward with a spring capped at a maximum acceleration, so it lags,
 ## overshoots and can fail to get there. Standing, the targets are in the
@@ -109,6 +110,8 @@ extends Node3D
 ## stepping and --shot all work; going back in time re-simulates from the start.
 
 const Style = preload("res://style.gd")
+const PointBody = preload("res://point_body.gd")
+const ReplayGeoms = preload("res://replay_geoms.gd")
 
 ## 0 for the gyoji; 1 for a second one (main.tscn's Gyoji2), who only comes
 ## out in staff mode, starting opposite the first, to share the pushes.
@@ -117,9 +120,9 @@ const Face = preload("res://face.gd")
 const EventIcons = preload("res://event_icons.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 
-const H := 1.0 / 120.0                 # s per simulation step
-const ITERATIONS := 6                  # constraint passes per step
-const GRAVITY := Vector3(0, -9.81, 0)
+const H := PointBody.H
+const ITERATIONS := PointBody.ITERATIONS
+const GRAVITY := PointBody.GRAVITY
 const MAX_STEPS := 2400                # per rendered frame, when catching up
 const ORBIT_IN := 0.3                  # m inside the bales' inner edge
 const ORBIT_SPEED := 1.6               # m/s along the circle at most
@@ -136,8 +139,7 @@ const GOAL_SLACK := 0.4                # m round the circle the spot must move b
 const STRIDE := 0.45                   # m travelled per move 1 -> 2 -> 1
 const MOVE_SPEED := Vector2(0.05, 0.35)  # m/s: from standing to fully moving
 const MOVE_BLEND_TIME := 0.25          # s to go fully from standing to moving or back, so short shuffles don't snap the pose (and the gunbai)
-const FLAIL_PERIOD := 0.55             # s per flail 1 -> 2 -> 1
-const FLAIL_FADE := 5.0                # s after being knocked over until they lie limp
+const FLAIL_FADE := PointBody.FLAIL_FADE
 const SWEAT_RATE := 16.0               # droplets/s flung off the head when just knocked over, fading with the flailing
 const SWEAT_LIFE := 0.7                # s each droplet flies
 const SWEAT_SIZE := 0.1                # m
@@ -150,8 +152,6 @@ const TALK_OPEN := 0.3                 # s the mouth is open each time, while th
 const TALK_GAP := Vector2(1.0, 2.0)    # ... starting this often (s)
 const PUSH_SPEED := Vector2(3.0, 5.5)  # m/s the chest is shoved to, by P
 const SHOUT := 0.8                     # s of o_shout once it is over, then the resting mouth for good
-const KNOCK_SPEED := 0.5               # m/s a wrestler's part must be moving into the gyoji
-const KNOCK_PUSH := 0.3                # s of steady pushing also knocks them over
 const TURN_RATE := 5.0                 # 1/s, facing
 # looking (see the header)
 const LOOK_PARTS := ["head", "chest", "pelvis"]
@@ -170,13 +170,6 @@ const LOW_LEAN := 14.0                 # degrees the upper body tips forward
 const CROUCH_AT := Vector2(0.9, 0.65)  # a wrestler's pelvis at this share of standing: no .. full crouch
 const CROUCH_TIME := 0.4               # s to go fully down or up
 # drives: stiffness (1/s^2), damping (1/s), max acceleration (m/s^2)
-const STAND := Vector3(140.0, 14.0, 0.0)
-const STAND_CAP := {"torso": 22.0, "limb": 30.0, "hand": 45.0}
-const FLAIL := Vector3(160.0, 12.0, 30.0)
-const CLUTCH_BACK := Vector3(0.05, 0.24, -0.04)  # torso frame: a spot behind z (m) is clutched on the flank instead, at least y out to the side and no further back than z
-const CLUTCH_POLE := Vector3(-1.0, -0.5, -0.3)  # the clutching right arm's elbow bends this way (torso frame, X left; mirrored for the left)
-const FRICTION_STAND := 0.05           # share of the sliding undone per step on the clay
-const FRICTION_DOWN := 0.35
 const GUNBAI_SIZE := 0.6               # m, the art's quad
 const GUNBAI_GRIP := 0.31              # share of the quad from its centre down to the grip
 const GUNBAI_LEN := 0.5                # m grip to tip, as a free body
@@ -225,22 +218,19 @@ static var BALE := DohyoShape.value("bale_radius")
 enum { HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R,
 	KNEE_L, ANKLE_L, TOE_L, KNEE_R, ANKLE_R, TOE_R, N_BODY }
 enum { GB_GRIP = N_BODY, GB_TIP, GB_SIDE, ST_TIP, ST_BUTT, N_ALL }
-const TORSO := [HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD]
-const UPPER := [SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R]
-const MIRROR := [HIP_R, HIP_L, SH_R, SH_L, CHEST, HEAD, ELB_R, HAND_R, ELB_L, HAND_L,
-	KNEE_R, ANKLE_R, TOE_R, KNEE_L, ANKLE_L, TOE_L]
-const MASS := [7.0, 7.0, 6.0, 6.0, 6.0, 5.0, 2.0, 1.2, 2.0, 1.2, 4.0, 2.0, 1.0, 4.0, 2.0, 1.0, 0.15, 0.1, 0.1, 0.6, 0.6]
-const RADIUS := [0.09, 0.09, 0.08, 0.08, 0.08, 0.105, 0.045, 0.05, 0.045, 0.05,
-	0.06, 0.045, 0.035, 0.06, 0.045, 0.035, 0.015, 0.015, 0.015, STAFF_R, STAFF_R]
+const TORSO := PointBody.TORSO
+const UPPER := PointBody.UPPER
+const MIRROR := PointBody.MIRROR
 # limb bones: [a, b, radius, skin?]; also the gyoji's colliders
-const LIMBS := [[SH_L, ELB_L, 0.055], [ELB_L, HAND_L, 0.045], [SH_R, ELB_R, 0.055], [ELB_R, HAND_R, 0.045],
-	[HIP_L, KNEE_L, 0.075], [KNEE_L, ANKLE_L, 0.055], [HIP_R, KNEE_R, 0.075], [KNEE_R, ANKLE_R, 0.055]]
+const LIMBS := PointBody.LIMBS
 const FEET := [[ANKLE_L, TOE_L], [ANKLE_R, TOE_R]]
-const TORSO_COLLIDERS := [[HIP_L, SH_L, 0.1], [HIP_R, SH_R, 0.1], [HIP_L, HIP_R, 0.1], [SH_L, SH_R, 0.1],
-	[HEAD, HEAD, 0.105], [HAND_L, HAND_L, 0.05], [HAND_R, HAND_R, 0.05], [ANKLE_L, TOE_L, 0.04], [ANKLE_R, TOE_R, 0.04]]
+const TORSO_COLLIDERS := PointBody.TORSO_COLLIDERS
+const RADIUS := PointBody.RADIUS
+# the extra points (gunbai, staff): their masses and radii
+const EXTRA_MASS := [0.15, 0.1, 0.1, 0.6, 0.6]
+const EXTRA_RADIUS := [0.015, 0.015, 0.015, STAFF_R, STAFF_R]
 const FOOT_SIZE := Vector3(0.11, 0.06, 0.26)   # width, height, length
 const HEEL := 0.065                    # m the foot reaches behind the ankle
-const ANKLE_FLEX := Vector2(45.0, 105.0)  # degrees between shin and foot (82 standing)
 
 static var _back := Vector3.ZERO       # "the back of the ring", fixed the first time a camera is seen
 
@@ -263,30 +253,17 @@ var _wrestlers: Array = []             # {prefix, pelvis (body index), start (Ve
 
 # poses: {p: PackedVector3Array (N_BODY, local), tip, normal}
 var _poses := {}
-var _rest := {}                        # Vector2i(a, b) -> length
-var _links: Array = []                 # [a, b, rest] or [a, b, min, max]
 var _foot_local: Array = []            # each foot's box in its ankle-toe frame
-var _self_pairs: Array = []            # collider pairs that may touch each other, [[a, b, r], [c, d, r]]
 
 # state
 var _sim_t := 0.0
-var _x := PackedVector3Array()
-var _prev := PackedVector3Array()
-var _v := PackedVector3Array()
-var _target_prev := PackedVector3Array()
-var _inv := PackedFloat32Array()
+var _b: PointBody = PointBody.new(EXTRA_MASS, EXTRA_RADIUS)   # the body (point_body.gd)
 var _orbit_a := 0.0
 var _orbit_v := 0.0                    # rad/s
 var _swap_to := NAN                    # angle of a spot switched to, or NAN
 var _dir := 0                          # way round the circle, while moving
 var _facing := Vector3.FORWARD
 var _phase := 0.0
-var _flail_phase := 0.0
-var _knocked := false
-var _knock_t := 0.0
-var _hit := {}                         # where the knocking blow landed: {i, j, u (along i -> j), off (torso frame, axis to surface), side, hand (the clutching one): 1 left, -1 right}
-var _contact := {}                     # the latest wrestler contact, the same shape
-var _hurt := {}                        # arm / leg points for the hurt pose: {"brace"|"cradle"|"curl": {index: local point}}, left side
 var _sweat: Array = []                 # [spawn time, position, velocity], flung while flailing
 var _sweat_acc := 0.0
 var _sweat_rng := RandomNumberGenerator.new()
@@ -297,7 +274,6 @@ var _look_rng := RandomNumberGenerator.new()
 var _look := Vector2.ZERO              # head (yaw, pitch down) off the torso, radians
 var _look_prev := Vector2.ZERO
 var _sweat_mi: Array = []
-var _push_time := 0.0
 var _gunbai_free := false
 var _shoves: Array = []                # [replay time, velocity change], from P / --push-gyoji
 var _shove_rng := RandomNumberGenerator.new()
@@ -340,8 +316,10 @@ var _staff_mi: MeshInstance3D
 
 
 func _ready() -> void:
+	_b.on_knock = _on_knock
 	_build_poses()
-	_build_self_pairs()
+	# the dropped gunbai and staff collide with everything
+	_b.build_self_pairs([[GB_GRIP, GB_TIP, 0.02], [ST_TIP, ST_BUTT, STAFF_R]])
 
 
 func _process(_delta: float) -> void:
@@ -380,7 +358,7 @@ func _hide_staffed_arrow(host: Node) -> void:
 	var icons = host.get("icons")
 	if icons == null or not "pushes" in icons:
 		return
-	var staffed := not _knocked and _staff_w >= 0.5 and not _aim.is_empty() and is_visible_in_tree()
+	var staffed := not _b.knocked and _staff_w >= 0.5 and not _aim.is_empty() and is_visible_in_tree()
 	for p in icons.pushes:
 		if _owner_of(float(p["t0"])) != which:
 			continue            # the other gyoji's to show or hide
@@ -453,6 +431,9 @@ func _setup(data: Dictionary) -> void:
 	_wide_clear = 0.0
 	_orbit_rv = 0.0
 	_flat = not DohyoShape.in_replay(data)
+	_b.ground = (func(_x: float, _z: float) -> float: return 0.0) if _flat else _ground
+	_b.ring = 0.0 if _flat else _ring
+	_b.bale = BALE
 	var names: Array = data["bodies"]
 	var index := {}
 	for i in names.size():
@@ -536,22 +517,7 @@ func _setup(data: Dictionary) -> void:
 ## A wrestler geom as a capsule in its body's frame: {body, a, b, r}. Spheres
 ## are zero-length; boxes (feet) become a capsule along their long axis.
 func _geom_capsule(g: Dictionary) -> Dictionary:
-	var size: Array = g["size"]
-	var q: Array = g["quat"]
-	var p: Array = g["pos"]
-	var xf := Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
-	var r: float
-	var half := Vector3.ZERO
-	match str(g["type"]):
-		"capsule":
-			r = size[0]
-			half = Vector3(0, maxf(float(size[1]) * 0.5 - r, 0.0), 0)
-		"box":
-			r = minf(size[1], size[2]) * 0.5
-			half = Vector3(maxf(float(size[0]) * 0.5 - r, 0.0), 0, 0)
-		_:
-			r = size[0]
-	return {"body": int(g["body"]), "a": xf * (-half), "b": xf * half, "r": r}
+	return ReplayGeoms.capsule(g)
 
 
 ## The gyoji's skin (Style.gyoji_skin): triadic to the wrestlers; the second
@@ -702,37 +668,10 @@ func _gunbai_material() -> ShaderMaterial:
 
 # ------------------------------------------------------------------ poses
 
+## The gyoji's poses, from the body's start pose (point_body.gd builds the
+## links, flail 1 / 2 and the hurt pose's parts from it too).
 func _build_poses() -> void:
-	var s := PackedVector3Array()
-	s.resize(N_BODY)
-	s[HIP_L] = Vector3(0.10, 0.80, 0.0)
-	s[SH_L] = Vector3(0.17, 1.27, 0.13)
-	s[CHEST] = Vector3(0.0, 1.10, 0.16)
-	s[HEAD] = Style.GYOJI_HEAD
-	s[ELB_L] = Vector3(0.36, 1.03, -0.08)
-	s[HAND_L] = Vector3(0.17, 0.87, 0.03)
-	s[KNEE_L] = Vector3(0.18, 0.45, 0.16)
-	s[ANKLE_L] = Vector3(0.21, 0.08, 0.0)
-	s[TOE_L] = Vector3(0.23, 0.035, 0.17)
-	for i in [HIP_L, SH_L, ELB_L, HAND_L, KNEE_L, ANKLE_L, TOE_L]:
-		s[MIRROR[i]] = _mirror(s[i])
-	s[HAND_R] = Vector3(-0.20, 0.88, 0.13)      # gunbai hand: in front of the hip, so the fan shows
-	# rest lengths, from the start pose
-	_links.clear()
-	for a in TORSO.size():
-		for b in range(a + 1, TORSO.size()):
-			_link(s, TORSO[a], TORSO[b])
-	for l in LIMBS:
-		_link(s, l[0], l[1])
-	for f in FEET:
-		_link(s, f[0], f[1])
-	# knee to toe holds the ankle's angle, within ANKLE_FLEX (a crouch bends it)
-	for leg in [[KNEE_L, ANKLE_L, TOE_L], [KNEE_R, ANKLE_R, TOE_R]]:
-		var shin := s[leg[0]].distance_to(s[leg[1]])
-		var foot := s[leg[1]].distance_to(s[leg[2]])
-		var reach := func(deg: float) -> float:
-			return sqrt(shin * shin + foot * foot - 2.0 * shin * foot * cos(deg_to_rad(deg)))
-		_links.append([leg[0], leg[2], reach.call(ANKLE_FLEX.x), reach.call(ANKLE_FLEX.y)])
+	var s: PackedVector3Array = _b.start
 	# the foot box in its ankle-toe frame: as standing, sole flat on the ground
 	# (under the toe's ball) and the heel HEEL behind the ankle
 	_foot_local.clear()
@@ -749,32 +688,14 @@ func _build_poses() -> void:
 	_poses["start"] = {"p": s, "tip": Vector3(0, 0.866, 0.5), "normal": Vector3(0, -0.5, 0.866)}
 	var right_fwd := {ELB_R: Vector3(-0.27, 1.00, 0.12), HAND_R: Vector3(-0.15, 0.93, 0.36)}
 	# hips low with the feet wider, hips high with them closer
-	_poses["move1"] = {"p": _variant(s, -0.035, 0.03, right_fwd, 0.05), "tip": Vector3.BACK, "normal": Vector3.DOWN}
-	_poses["move2"] = {"p": _variant(s, 0.035, -0.02, right_fwd, -0.04), "tip": Vector3.BACK, "normal": Vector3.DOWN}
-	_poses["point_l"] = {"p": _variant(s, 0.04, -0.03, {ELB_R: Vector3(0.0, 1.30, 0.42), HAND_R: Vector3(0.40, 1.32, 0.52)}),
+	_poses["move1"] = {"p": _b.variant(s, -0.035, 0.03, right_fwd, 0.05), "tip": Vector3.BACK, "normal": Vector3.DOWN}
+	_poses["move2"] = {"p": _b.variant(s, 0.035, -0.02, right_fwd, -0.04), "tip": Vector3.BACK, "normal": Vector3.DOWN}
+	_poses["point_l"] = {"p": _b.variant(s, 0.04, -0.03, {ELB_R: Vector3(0.0, 1.30, 0.42), HAND_R: Vector3(0.40, 1.32, 0.52)}),
 		"tip": Vector3(1, 0, 0), "normal": Vector3.DOWN}
-	_poses["point_r"] = {"p": _variant(s, 0.04, -0.03, {ELB_R: Vector3(-0.52, 1.30, 0.18), HAND_R: Vector3(-0.82, 1.32, 0.24)}),
+	_poses["point_r"] = {"p": _b.variant(s, 0.04, -0.03, {ELB_R: Vector3(-0.52, 1.30, 0.18), HAND_R: Vector3(-0.82, 1.32, 0.24)}),
 		"tip": Vector3(-1, 0, 0), "normal": Vector3.DOWN}
-	_poses["point_down"] = {"p": _variant(s, 0.0, 0.0, {ELB_R: Vector3(-0.16, 1.05, 0.42), HAND_R: Vector3(-0.10, 0.86, 0.66)}),
+	_poses["point_down"] = {"p": _b.variant(s, 0.0, 0.0, {ELB_R: Vector3(-0.16, 1.05, 0.42), HAND_R: Vector3(-0.10, 0.86, 0.66)}),
 		"tip": Vector3(0, -0.5, 0.866), "normal": Vector3(0, -0.866, -0.5)}
-	var f1 := _variant(s, 0.0, 0.0, {
-		ELB_L: Vector3(0.38, 1.55, 0.10), HAND_L: Vector3(0.42, 1.88, 0.18),
-		ELB_R: Vector3(-0.30, 1.05, 0.30), HAND_R: Vector3(-0.20, 0.95, 0.58),
-		KNEE_L: Vector3(0.18, 0.62, 0.38), ANKLE_L: Vector3(0.20, 0.30, 0.48), TOE_L: Vector3(0.21, 0.27, 0.65),
-		KNEE_R: Vector3(-0.22, 0.42, 0.10), ANKLE_R: Vector3(-0.30, 0.05, 0.06), TOE_R: Vector3(-0.32, 0.02, 0.23)})
-	var f2 := PackedVector3Array()
-	f2.resize(N_BODY)
-	for i in N_BODY:
-		f2[MIRROR[i]] = _mirror(f1[i])
-	_poses["flail1"] = {"p": f1, "tip": Vector3.UP, "normal": Vector3.BACK}
-	_poses["flail2"] = {"p": f2, "tip": Vector3.UP, "normal": Vector3.BACK}
-	# hurt (left side; mirrored for the right): the free arm braced out to the
-	# side, or a hit arm drawn in front of the chest, and a hit leg drawn up
-	var brace := _variant(s, 0.0, 0.0, {ELB_L: Vector3(0.36, 1.10, 0.06), HAND_L: Vector3(0.58, 0.92, 0.16)})
-	var cradle := _variant(s, 0.0, 0.0, {ELB_L: Vector3(0.30, 1.02, 0.14), HAND_L: Vector3(0.06, 1.10, 0.38)})
-	_hurt = {"brace": {ELB_L: brace[ELB_L], HAND_L: brace[HAND_L]},
-		"cradle": {ELB_L: cradle[ELB_L], HAND_L: cradle[HAND_L]},
-		"curl": {KNEE_L: f1[KNEE_L], ANKLE_L: f1[ANKLE_L], TOE_L: f1[TOE_L]}}
 	# the low ones: each with the hips well down, knees forward, feet wider
 	# and the upper body leaning forward
 	for k in ["start", "move1", "move2"]:
@@ -782,100 +703,15 @@ func _build_poses() -> void:
 		_poses[k + "_low"] = {"p": _lowered(src["p"]), "tip": src["tip"], "normal": src["normal"]}
 
 
-## Which of the gyoji's own parts collide: every pair except neighbours,
-## i.e. parts sharing a point (upper arm / forearm, forearm / hand, ...) and
-## parts hung on the torso (upper arms, thighs) against the torso, which is
-## rigid anyway. The dropped gunbai collides with everything.
-func _build_self_pairs() -> void:
-	var parts: Array = LIMBS + TORSO_COLLIDERS + [[GB_GRIP, GB_TIP, 0.02], [ST_TIP, ST_BUTT, STAFF_R]]
-	_self_pairs.clear()
-	for m in parts.size():
-		for n in range(m + 1, parts.size()):
-			var a: Array = parts[m]
-			var b: Array = parts[n]
-			var a_pts := [a[0], a[1]]
-			var b_pts := [b[0], b[1]]
-			var shared := false
-			for i in a_pts:
-				if i in b_pts:
-					shared = true
-			var a_torso: bool = a[0] in TORSO and a[1] in TORSO
-			var b_torso: bool = b[0] in TORSO and b[1] in TORSO
-			if shared or (a_torso and (b[0] in TORSO or b[1] in TORSO)) or (b_torso and (a[0] in TORSO or a[1] in TORSO)):
-				continue
-			_self_pairs.append([a, b])
-
-
-func _link(p: PackedVector3Array, a: int, b: int) -> void:
-	var d := p[a].distance_to(p[b])
-	_rest[Vector2i(a, b)] = d
-	_links.append([a, b, d])
-
-
-static func _mirror(v: Vector3) -> Vector3:
-	return Vector3(-v.x, v.y, v.z)
-
-
-## The start pose with the upper body (torso, head, arms) raised by `dy`, the
-## knees moved forward by `knee_dz`, each foot moved `feet_dx` outward, then
-## the points in `set`. Arms are brought back to their rest lengths keeping
-## each bone's direction; legs reach from the hip to the ankle (moved in if out
-## of reach) with the knee bent toward where it was put.
-func _variant(s: PackedVector3Array, dy: float, knee_dz: float, set: Dictionary, feet_dx := 0.0) -> PackedVector3Array:
-	var p := s.duplicate()
-	for i in TORSO + [ELB_L, HAND_L, ELB_R, HAND_R]:
-		p[i] += Vector3(0, dy, 0)
-	p[KNEE_L] += Vector3(feet_dx * 0.5, 0, knee_dz)
-	p[KNEE_R] += Vector3(-feet_dx * 0.5, 0, knee_dz)
-	for i in [ANKLE_L, TOE_L]:
-		p[i] += Vector3(feet_dx, 0, 0)
-	for i in [ANKLE_R, TOE_R]:
-		p[i] -= Vector3(feet_dx, 0, 0)
-	for i in set:
-		p[i] = set[i]
-	for chain in [[SH_L, ELB_L, HAND_L], [SH_R, ELB_R, HAND_R]]:
-		for k in range(1, chain.size()):
-			var a: int = chain[k - 1]
-			var b: int = chain[k]
-			var d := p[b] - p[a]
-			p[b] = p[a] + d.normalized() * float(_rest[Vector2i(a, b)])
-	for leg in [[HIP_L, KNEE_L, ANKLE_L, TOE_L], [HIP_R, KNEE_R, ANKLE_R, TOE_R]]:
-		var hip: Vector3 = p[leg[0]]
-		var l1: float = _rest[Vector2i(leg[0], leg[1])]
-		var l2: float = _rest[Vector2i(leg[1], leg[2])]
-		var d: Vector3 = p[leg[2]] - hip
-		var reach := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.001)
-		var dir := d.normalized()
-		var foot: Vector3 = p[leg[3]] - p[leg[2]]
-		p[leg[2]] = hip + dir * reach
-		var along := (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
-		var pole: Vector3 = p[leg[1]] - hip
-		pole = pole - dir * pole.dot(dir)
-		if pole.length() < 1e-4:
-			pole = Vector3.BACK
-		p[leg[1]] = hip + dir * along + pole.normalized() * sqrt(maxf(l1 * l1 - along * along, 0.0))
-		p[leg[3]] = p[leg[2]] + foot.normalized() * float(_rest[Vector2i(leg[2], leg[3])])
-	return p
-
-
 ## A pose crouched: LOW_DROP down, knees LOW_KNEE forward, feet LOW_FEET
 ## wider, then the upper body tipped LOW_LEAN forward about the hips.
 func _lowered(src: PackedVector3Array) -> PackedVector3Array:
-	var p := _variant(src, -LOW_DROP, LOW_KNEE, {}, LOW_FEET)
+	var p := _b.variant(src, -LOW_DROP, LOW_KNEE, {}, LOW_FEET)
 	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
 	var tip := Basis(Vector3.RIGHT, deg_to_rad(LOW_LEAN))
 	for i in UPPER:
 		p[i] = hips + tip * (p[i] - hips)
 	return p
-
-
-## A pose's torso frame (origin mid-hips, X left, Y up the spine, Z forward).
-static func _torso_frame(p: PackedVector3Array) -> Transform3D:
-	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
-	var up := ((p[SH_L] + p[SH_R]) * 0.5 - hips).normalized()
-	var left := (p[HIP_L] - p[HIP_R] + p[SH_L] - p[SH_R])
-	left = (left - up * left.dot(up)).normalized()
-	return Transform3D(Basis(left, up, left.cross(up)), hips)
 
 
 ## Two poses mixed: points and gunbai direction.
@@ -924,20 +760,11 @@ func _mix_gunbai(a: Dictionary, b: Dictionary, w: float, p: PackedVector3Array) 
 # ------------------------------------------------------------------ replay
 
 func _body_xf(k: int, i0: int, i1: int, a: float) -> Transform3D:
-	var fa: Dictionary = _frames[i0]
-	var fb: Dictionary = _frames[i1]
-	var pa: Array = fa["p"][k]
-	var pb: Array = fb["p"][k]
-	var qa: Array = fa["q"][k]
-	var qb: Array = fb["q"][k]
-	var q := Quaternion(qa[0], qa[1], qa[2], qa[3]).slerp(Quaternion(qb[0], qb[1], qb[2], qb[3]), a)
-	return Transform3D(Basis(q), Vector3(pa[0], pa[1], pa[2]).lerp(Vector3(pb[0], pb[1], pb[2]), a))
+	return ReplayGeoms.body_xf(_frames, k, i0, i1, a)
 
 
 func _frame_at(t: float) -> Array:
-	var f := clampf(t / _dt, 0.0, float(_frames.size() - 1))
-	var i0 := int(floor(f))
-	return [i0, mini(i0 + 1, _frames.size() - 1), f - i0]
+	return ReplayGeoms.frame_at(_frames, _dt, t)
 
 
 func _pelvis_at(w: Dictionary, fr: Array) -> Vector3:
@@ -972,9 +799,9 @@ func _cache_wrestlers(fr: Array, t: float) -> void:
 
 func _reset() -> void:
 	_sim_t = 0.0
-	_knocked = false
-	_hit = {}
-	_contact = {}
+	_b.knocked = false
+	_b.hit = {}
+	_b.contact = {}
 	_sweat.clear()
 	_sweat_acc = 0.0
 	_sweat_rng.seed = 4321 + which
@@ -984,10 +811,10 @@ func _reset() -> void:
 	_look = Vector2.ZERO
 	_look_prev = Vector2.ZERO
 	_gunbai_free = false
-	_push_time = 0.0
+	_b.push_time = 0.0
 	_point = ""
 	_phase = 0.0
-	_flail_phase = 0.0
+	_b.flail_phase = 0.0
 	_swap_to = NAN
 	_dir = 0
 	_orbit_v = 0.0
@@ -1031,19 +858,14 @@ func _reset() -> void:
 		_facing = _post_face
 	var root := _root_xf()
 	var p: PackedVector3Array = _mix(_poses["start"], _poses["start_low"], _crouch)["p"]
-	_x.resize(N_ALL)
-	_v.resize(N_ALL)
-	_inv.resize(N_ALL)
-	_target_prev.resize(N_BODY)
-	for i in N_ALL:
-		_inv[i] = 1.0 / float(MASS[i])
-		_v[i] = Vector3.ZERO
+	var world := PackedVector3Array()
+	world.resize(N_BODY)
 	for i in N_BODY:
-		_x[i] = root * p[i]
-		_target_prev[i] = _x[i]
+		world[i] = root * p[i]
+	_b.reset(world)
 	_place_gunbai(_poses["start"])
 	_place_staff()
-	_prev = _x.duplicate()
+	_b.prev = _b.x.duplicate()
 	_wcache_t = -1.0
 
 
@@ -1195,7 +1017,7 @@ func _step() -> void:
 
 	# where to be, and the pose
 	var pose: Dictionary
-	if not _knocked:
+	if not _b.knocked:
 		var was := _root_p
 		var face: Vector3
 		if _staff_mode:
@@ -1243,260 +1065,110 @@ func _step() -> void:
 				_point_t = t
 			pose = _mix_upper(pose, _poses["point_" + _point], smoothstep(0.0, POINT_BLEND, t - _point_t))
 	else:
-		_flail_phase = fmod(_flail_phase + TAU / FLAIL_PERIOD * H, TAU)
-		pose = _hurt_pose(_mix(_poses["flail1"], _poses["flail2"], 0.5 - 0.5 * cos(_flail_phase)))
+		pose = {"p": _b.flail_target(), "tip": Vector3.UP, "normal": Vector3.BACK}
 
 	# shoves due this step: the chest takes the blow, shoulders and head some of it
 	for sh in _shoves:
 		if sh[0] >= _sim_t - 1e-9 and sh[0] < t - 1e-9:
 			for i in [CHEST, SH_L, SH_R, HEAD]:
-				_v[i] += (sh[1] as Vector3) * (1.0 if i == CHEST else 0.7)
-			_knock(_hit_at(CHEST, CHEST, _torso_frame(_x) * Vector3(0, 0.25, 0.04), sh[1], 0.12))
+				_b.v[i] += (sh[1] as Vector3) * (1.0 if i == CHEST else 0.7)
+			_knock(_b.hit_at(CHEST, CHEST, PointBody.torso_frame(_b.x) * Vector3(0, 0.25, 0.04), sh[1], 0.12))
 
 	# drives
-	var acc := PackedVector3Array()
-	acc.resize(N_ALL)
-	for i in N_ALL:
-		acc[i] = GRAVITY
+	var acc := _b.gravity_acc()
 	var p: PackedVector3Array = pose["p"]
-	if not _knocked:
+	if not _b.knocked:
 		var root := _root_xf()
+		var tgt := PackedVector3Array()
+		tgt.resize(N_BODY)
 		for i in N_BODY:
-			var tgt := root * p[i]
-			var tv := (tgt - _target_prev[i]) / H
-			_target_prev[i] = tgt
-			var a := -GRAVITY + (tgt - _x[i]) * STAND.x + (tv - _v[i]) * STAND.y
-			var cap: float = STAND_CAP["torso"] if i in TORSO else STAND_CAP["hand"] if i in [HAND_L, HAND_R] else STAND_CAP["limb"]
-			acc[i] += a.limit_length(cap)
+			tgt[i] = root * p[i]
+		_b.drive_stand(tgt, acc)
 	else:
-		# limbs pull toward the pose relative to the torso; the torso pays for it.
-		# The pull's cap tires away to nothing over FLAIL_FADE, so they go limp
-		var strength := _flail_strength(t)
-		var frame := _torso_frame(_x) * _torso_frame(p).affine_inverse()
-		var tv := Vector3.ZERO
-		var tm := 0.0
-		for i in TORSO:
-			tv += _v[i] * MASS[i]
-			tm += MASS[i]
-		tv /= tm
-		var total := Vector3.ZERO
-		for i in N_BODY:
-			if i in TORSO:
-				continue
-			var a := ((frame * p[i]) - _x[i]) * FLAIL.x + (tv - _v[i]) * FLAIL.y
-			a = a.limit_length(FLAIL.z * strength)
-			acc[i] += a
-			total += a * MASS[i]
-		for i in TORSO:
-			acc[i] -= total / tm
+		_b.drive_flail(p, t, acc)
 
 	# integrate
-	_prev = _x.duplicate()
 	var sim: Array = range(N_BODY)
 	if _gunbai_free:
 		sim += [GB_GRIP, GB_TIP, GB_SIDE]
 	if _staff_free:
 		sim += [ST_TIP, ST_BUTT]
-	for i in sim:
-		_v[i] = (_v[i] + acc[i] * H) * 0.999
-		_x[i] += _v[i] * H
+	_b.integrate(acc, sim)
 	var pin := 0.0
-	if not _knocked and not _aim.is_empty():
+	if not _b.knocked and not _aim.is_empty():
 		pin = PIN * smoothstep(0.0, 1.0, _staff_w)
 
 	# constraints and contacts
 	var near := false
 	for h in hips:
-		if (h as Vector3).distance_to(Vector3(_x[HIP_L].x, 0, _x[HIP_L].z)) < 2.4:
+		if (h as Vector3).distance_to(Vector3(_b.x[HIP_L].x, 0, _b.x[HIP_L].z)) < 2.4:
 			near = true
 	if near:
 		_cache_wrestlers(fr, t)
-	var friction := FRICTION_DOWN if _knocked else FRICTION_STAND
+	var friction := PointBody.FRICTION_DOWN if _b.knocked else PointBody.FRICTION_STAND
 	for it in ITERATIONS:
 		# hands on the levelled staff: held there, the arms (and body) follow
 		if pin > 0.0:
-			_x[HAND_R] += ((_aim["rear"] as Vector3) - _x[HAND_R]) * pin
-			_x[HAND_L] += ((_aim["front"] as Vector3) - _x[HAND_L]) * pin
-		for l in _links:
-			if l.size() == 3:
-				_solve_link(l[0], l[1], l[2])
-			else:
-				var len := _x[l[0]].distance_to(_x[l[1]])
-				if len < l[2] or len > l[3]:
-					_solve_link(l[0], l[1], clampf(len, l[2], l[3]))
+			_b.x[HAND_R] += ((_aim["rear"] as Vector3) - _b.x[HAND_R]) * pin
+			_b.x[HAND_L] += ((_aim["front"] as Vector3) - _b.x[HAND_L]) * pin
+		_b.solve_links()
 		if _staff_free:
-			_solve_link(ST_TIP, ST_BUTT, STAFF_LEN)
+			_b.solve_link(ST_TIP, ST_BUTT, STAFF_LEN)
 		if _gunbai_free:
-			_solve_link(GB_GRIP, GB_TIP, GUNBAI_LEN)
-			_solve_link(GB_GRIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.6, 0.15).length())
-			_solve_link(GB_TIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.4, 0.15).length())
+			_b.solve_link(GB_GRIP, GB_TIP, GUNBAI_LEN)
+			_b.solve_link(GB_GRIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.6, 0.15).length())
+			_b.solve_link(GB_TIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.4, 0.15).length())
 		if near and (it == 0 or it == ITERATIONS - 1):
 			_collide_wrestlers(it == 0)
-		if _knocked and it % 2 == 1:
-			_collide_self()
+		if _b.knocked and it % 2 == 1:
+			_b.collide_self()
 		for i in sim:
-			_collide_ground(i, friction if i < N_BODY else 0.6)
-	for i in sim:
-		_v[i] = (_x[i] - _prev[i]) / H
+			_b.collide_ground(i, friction if i < N_BODY else 0.6)
+	_b.finish(sim)
 	if not _gunbai_free:
 		_place_gunbai(pose)
 		for i in [GB_GRIP, GB_TIP, GB_SIDE]:
-			_v[i] = (_x[i] - _prev[i]) / H
+			_b.v[i] = (_b.x[i] - _b.prev[i]) / H
 	if not _staff_free:
 		_place_staff()
 		for i in [ST_TIP, ST_BUTT]:
-			_v[i] = (_x[i] - _prev[i]) / H
-	if _knocked:
+			_b.v[i] = (_b.x[i] - _b.prev[i]) / H
+	if _b.knocked:
 		_fling_sweat(t)
 	_update_look(t, fr)
 	_sim_t = t
 
 
-func _solve_link(a: int, b: int, rest: float) -> void:
-	var d := _x[b] - _x[a]
-	var len := d.length()
-	if len < 1e-6:
-		return
-	var w := _inv[a] + _inv[b]
-	var c := (len - rest) / (len * w)
-	_x[a] += d * (c * _inv[a])
-	_x[b] -= d * (c * _inv[b])
-
-
 static func _ground(x: float, z: float) -> float:
-	var m := maxf(absf(x), absf(z))
-	if m <= CLAY_TOP:
-		return 0.0
-	return -CLAY_DEPTH * clampf((m - CLAY_TOP) / (CLAY_BASE - CLAY_TOP), 0.0, 1.0)
+	return DohyoShape.ground_y(x, z)
 
 
-## The clay (and its slopes) and the ring of bales, with some friction; on a
-## flat-floor replay just the floor.
-func _collide_ground(i: int, friction: float) -> void:
-	var r: float = RADIUS[i]
-	var p := _x[i]
-	var g := (0.0 if _flat else _ground(p.x, p.z)) + r
-	if p.y < g:
-		p.y = g
-		p.x = lerpf(p.x, _prev[i].x, friction)
-		p.z = lerpf(p.z, _prev[i].z, friction)
-	var flat := Vector2(p.x, p.z)
-	var dist := flat.length()
-	if dist > 1e-4 and not _flat:
-		var c := flat / dist * (_ring + BALE)
-		var off := p - Vector3(c.x, 0.0, c.y)
-		var ol := off.length()
-		if ol < r + BALE and ol > 1e-6:
-			p += off / ol * (r + BALE - ol)
-	_x[i] = p
-
-
-## Wrestler parts push the gyoji's parts (and the dropped gunbai) out of them.
-## A fast or lasting push knocks the gyoji over.
-func _collide_self() -> void:
-	for pair in _self_pairs:
-		var a: Array = pair[0]
-		var b: Array = pair[1]
-		if not (_is_free(a[0]) and _is_free(b[0])):
-			continue
-		var i: int = a[0]
-		var j: int = a[1]
-		var k: int = b[0]
-		var l: int = b[1]
-		var cp := Geometry3D.get_closest_points_between_segments(_x[i], _x[j], _x[k], _x[l])
-		var d := cp[0] - cp[1]
-		var dist := d.length()
-		var reach: float = float(a[2]) + float(b[2])
-		if dist >= reach:
-			continue
-		var n := d / dist if dist > 1e-6 else Vector3.UP
-		var u := _along(i, j, cp[0])
-		var v := _along(k, l, cp[1])
-		# each end moves by its share of the contact point and its lightness
-		var wi := _inv[i] * (1.0 - u)
-		var wj := _inv[j] * u if j != i else 0.0
-		var wk := _inv[k] * (1.0 - v)
-		var wl := _inv[l] * v if l != k else 0.0
-		var denom := wi * (1.0 - u) + wj * u + wk * (1.0 - v) + wl * v
-		if denom < 1e-9:
-			continue
-		var lam := (reach - dist) / denom
-		_x[i] += n * (lam * wi)
-		if j != i:
-			_x[j] += n * (lam * wj)
-		_x[k] -= n * (lam * wk)
-		if l != k:
-			_x[l] -= n * (lam * wl)
-
-
-## Whether point i is simulated: the body always, the gunbai / staff once dropped.
-func _is_free(i: int) -> bool:
-	if i < N_BODY:
-		return true
-	return _staff_free if i >= ST_TIP else _gunbai_free
-
-
-## Where along segment i -> j a point lies, 0 .. 1 (0 for a sphere).
-func _along(i: int, j: int, p: Vector3) -> float:
-	var seg := _x[j] - _x[i]
-	if i == j or seg.length_squared() < 1e-9:
-		return 0.0
-	return clampf((p - _x[i]).dot(seg) / seg.length_squared(), 0.0, 1.0)
-
-
+## Wrestler parts push the gyoji's parts (and the dropped gunbai / staff) out
+## of them; a fast or lasting push knocks the gyoji over.
 func _collide_wrestlers(first: bool) -> void:
-	var colliders: Array = LIMBS + TORSO_COLLIDERS
+	var colliders: Array = PointBody.COLLIDERS
 	if _gunbai_free:
 		colliders = colliders + [[GB_GRIP, GB_TIP, 0.02]]
 	if _staff_free:
 		colliders = colliders + [[ST_TIP, ST_BUTT, STAFF_R]]
-	var pushed := false
-	for c in colliders:
-		var i: int = c[0]
-		var j: int = c[1]
-		var r: float = c[2]
-		for w in _wcache:
-			var cp := Geometry3D.get_closest_points_between_segments(_x[i], _x[j], w[0], w[1])
-			var d := cp[0] - cp[1]
-			var dist := d.length()
-			var reach: float = r + float(w[2])
-			if dist >= reach:
-				continue
-			var n := d / dist if dist > 1e-6 else Vector3.UP
-			var seg := _x[j] - _x[i]
-			var u := 0.0 if seg.length_squared() < 1e-9 else clampf((cp[0] - _x[i]).dot(seg) / seg.length_squared(), 0.0, 1.0)
-			var wi := _inv[i] * (1.0 - u)
-			var wj := _inv[j] * u if j != i else 0.0
-			var denom := wi * (1.0 - u) + wj * u
-			if denom < 1e-9:
-				continue
-			var lam := (reach - dist) / denom
-			_x[i] += n * (lam * wi)
-			if j != i:
-				_x[j] += n * (lam * wj)
-			if first and i < N_BODY:
-				pushed = true
-				if not _knocked:
-					_contact = _hit_at(i, j, cp[0], n, r)
-				if (w[3] as Vector3).dot(n) > KNOCK_SPEED:
-					_knock(_contact)
-	if first:
-		_push_time = _push_time + H if pushed else 0.0
-		if _push_time > KNOCK_PUSH:
-			_knock(_contact)
+	_b.collide_capsules(_wcache, colliders, first, _sim_t)
 
 
 func _knock(hit := {}) -> void:
-	if _knocked:
-		return
-	_knocked = true
-	_knock_t = _sim_t
-	_hit = hit if not hit.is_empty() else _hit_at(CHEST, CHEST, _torso_frame(_x) * Vector3(0, 0.25, 0.04), _facing, 0.12)
+	_b.knock(_sim_t, hit if not hit.is_empty() else _b.hit_at(CHEST, CHEST, PointBody.torso_frame(_b.x) * Vector3(0, 0.25, 0.04), _facing, 0.12))
+
+
+## As the body is knocked over (point_body.gd on_knock): the gunbai or staff drops.
+func _on_knock() -> void:
 	if _staff_mode:
 		_staff_free = true      # the staff drops (and its arrow comes back)
 		_staff_w = 0.0
+		for i in [ST_TIP, ST_BUTT]:
+			_b.free[i] = 1
 	else:
 		_gunbai_free = true
+		for i in [GB_GRIP, GB_TIP, GB_SIDE]:
+			_b.free[i] = 1
 
 
 ## The held gunbai follows the hand, turned with the torso from the pose's
@@ -1504,22 +1176,22 @@ func _knock(hit := {}) -> void:
 func _place_gunbai(pose: Dictionary) -> void:
 	# pose directions are in the root frame; through the pose's torso frame
 	# into the body's actual one (= the root's turn when the pose is reached)
-	var rot := _torso_frame(_x).basis * _torso_frame(pose["p"]).basis.inverse()
+	var rot := PointBody.torso_frame(_b.x).basis * PointBody.torso_frame(pose["p"]).basis.inverse()
 	var tip: Vector3 = (rot * (pose["tip"] as Vector3)).normalized()
 	var normal: Vector3 = rot * (pose["normal"] as Vector3)
 	var side := tip.cross(normal).normalized()
-	var grip := _x[HAND_R]
-	_x[GB_GRIP] = grip
-	_x[GB_TIP] = grip + tip * GUNBAI_LEN
-	_x[GB_SIDE] = grip + tip * GUNBAI_LEN * 0.6 + side * 0.15
+	var grip := _b.x[HAND_R]
+	_b.x[GB_GRIP] = grip
+	_b.x[GB_TIP] = grip + tip * GUNBAI_LEN
+	_b.x[GB_SIDE] = grip + tip * GUNBAI_LEN * 0.6 + side * 0.15
 
 
 # ------------------------------------------------------------------ looking
 
 ## Where body k is from the gyoji's head, as (yaw, pitch down) off the torso.
 func _look_angles(k: int, fr: Array) -> Vector2:
-	var frame := _torso_frame(_x)
-	var d := frame.basis.inverse() * (_body_xf(k, fr[0], fr[1], fr[2]).origin - _x[HEAD])
+	var frame := PointBody.torso_frame(_b.x)
+	var d := frame.basis.inverse() * (_body_xf(k, fr[0], fr[1], fr[2]).origin - _b.x[HEAD])
 	return Vector2(atan2(d.x, d.z), atan2(-d.y, Vector2(d.x, d.z).length()))
 
 
@@ -1535,7 +1207,7 @@ func _lookable(a: Vector2) -> bool:
 func _update_look(t: float, fr: Array) -> void:
 	_look_prev = _look
 	var goal := Vector2.ZERO
-	if _knocked:
+	if _b.knocked:
 		_look_target = -1
 	else:
 		var cur := _look_angles(_look_target, fr) if _look_target >= 0 else Vector2.ZERO
@@ -1736,96 +1408,18 @@ func _staff_pose(pose: Dictionary) -> Dictionary:
 	var p: PackedVector3Array = (pose["p"] as PackedVector3Array).duplicate()
 	for arm in [[SH_R, ELB_R, HAND_R, rear, Vector3(-1, -0.6, -0.3)], [SH_L, ELB_L, HAND_L, front, Vector3(1, -0.6, -0.3)]]:
 		var hand: Vector3 = p[arm[2]].lerp(arm[3], w)
-		var ik := _two_bone(p[arm[0]], hand, _rest[Vector2i(arm[0], arm[1])], _rest[Vector2i(arm[1], arm[2])], arm[4])
+		var ik := PointBody.two_bone(p[arm[0]], hand, _b.rest[Vector2i(arm[0], arm[1])], _b.rest[Vector2i(arm[1], arm[2])], arm[4])
 		p[arm[1]] = ik[0]
 		p[arm[2]] = ik[1]
 	return {"p": p, "tip": pose["tip"], "normal": pose["normal"]}
 
 
-## A blow on collider i -> j (radius r) at `at` on its axis (or, for i == j,
-## anywhere: the torso's middle for a shove), pushed along `push` (into the
-## gyoji), as a _hit: kept relative to the part, so a hand
-## reaching for it follows the part as it moves. The side is the part's (a
-## limb, or a side of the torso), else which side of the spine it landed.
-func _hit_at(i: int, j: int, at: Vector3, push: Vector3, r: float) -> Dictionary:
-	var seg := _x[j] - _x[i]
-	var u := 0.0 if i == j or seg.length_squared() < 1e-9 else clampf((at - _x[i]).dot(seg) / seg.length_squared(), 0.0, 1.0)
-	var tf := _torso_frame(_x)
-	var off := tf.basis.inverse() * (at - push.normalized() * (r + RADIUS[HAND_L] * 0.8) - _x[i].lerp(_x[j], u))
-	var left := [HIP_L, SH_L, ELB_L, HAND_L, KNEE_L, ANKLE_L, TOE_L]
-	var right := [HIP_R, SH_R, ELB_R, HAND_R, KNEE_R, ANKLE_R, TOE_R]
-	var side := 0
-	if i in left and j in left:
-		side = 1
-	elif i in right and j in right:
-		side = -1
-	else:
-		side = 1 if (tf.affine_inverse() * (at - push.normalized() * r)).x >= 0.0 else -1
-	# the other side's hand clutches, but the back is reached round the flank by the same side's
-	var back: bool = i in TORSO and j in TORSO and (tf.affine_inverse() * (at - push.normalized() * r)).z < CLUTCH_BACK.x
-	return {"i": i, "j": j, "u": u, "off": off, "side": side, "hand": side if back else -side}
-
-
-## The knocked-over pose (see "hurt" in the header): `base` (flail 1 / 2,
-## for the legs) with the arms and a hit leg set, and the other side's hand
-## reaching by IK for where the blow landed.
-func _hurt_pose(base: Dictionary) -> Dictionary:
-	var p: PackedVector3Array = (base["p"] as PackedVector3Array).duplicate()
-	var side: int = _hit["side"]
-	var hand: int = _hit["hand"]
-	var hi: int = _hit["i"]
-	var hj: int = _hit["j"]
-	# the free arm: drawn in if it was hit, else braced; a hit leg drawn up
-	var arm := [ELB_L, HAND_L] if hand < 0 else [ELB_R, HAND_R]
-	var leg := [KNEE_L, ANKLE_L, TOE_L] if side > 0 else [KNEE_R, ANKLE_R, TOE_R]
-	var sets: Array = [["cradle" if (hi in arm or hj in arm) else "brace", -hand]]
-	if hi in leg or hj in leg:
-		sets.append(["curl", side])
-	for k in sets:
-		var part: Dictionary = _hurt[k[0]]
-		for i in part:
-			if k[1] > 0:
-				p[i] = part[i]
-			else:
-				p[MIRROR[i]] = _mirror(part[i])
-	# the spot, from the struck part as it is now, into the pose's frame
-	var tf := _torso_frame(_x)
-	var at := _x[hi].lerp(_x[hj], float(_hit["u"])) + tf.basis * (_hit["off"] as Vector3)
-	if hi in TORSO and hj in TORSO:
-		# no reaching through the body for the back: the hand goes round to the flank
-		var l := tf.affine_inverse() * at
-		if hand == side and l.z < CLUTCH_BACK.x:
-			l = Vector3(side * maxf(absf(l.x), CLUTCH_BACK.y), l.y, maxf(l.z, CLUTCH_BACK.z))
-			at = tf * l
-	var goal := (tf * _torso_frame(p).affine_inverse()).affine_inverse() * at
-	var c := [SH_R, ELB_R, HAND_R] if hand < 0 else [SH_L, ELB_L, HAND_L]
-	var pole := CLUTCH_POLE if hand < 0 else _mirror(CLUTCH_POLE)
-	var ik := _two_bone(p[c[0]], goal, _rest[Vector2i(c[0], c[1])], _rest[Vector2i(c[1], c[2])], pole)
-	p[c[1]] = ik[0]
-	p[c[2]] = ik[1]
-	return {"p": p, "tip": base["tip"], "normal": base["normal"]}
-
-
-## Two-bone IK from `root` toward `goal` (moved in if out of reach), the joint
-## bent toward `pole`: [joint, end].
-static func _two_bone(root: Vector3, goal: Vector3, l1: float, l2: float, pole: Vector3) -> Array:
-	var d := goal - root
-	var reach := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.001)
-	var dir := d.normalized() if d.length() > 1e-5 else Vector3.DOWN
-	var end := root + dir * reach
-	var along := (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
-	var side := pole - dir * pole.dot(dir)
-	if side.length() < 1e-4:
-		side = Vector3.DOWN - dir * dir.y
-	return [root + dir * along + side.normalized() * sqrt(maxf(l1 * l1 - along * along, 0.0)), end]
-
-
 ## The held staff: upright in the right hand (turned with the torso, like the
 ## gunbai), blended toward the levelled one as _staff_w goes to 1.
 func _place_staff() -> void:
-	var rot := _torso_frame(_x).basis * _torso_frame(_poses["start"]["p"]).basis.inverse()
+	var rot := PointBody.torso_frame(_b.x).basis * PointBody.torso_frame(_poses["start"]["p"]).basis.inverse()
 	var axis := (rot * STAFF_CARRY_AXIS).normalized()
-	var butt := _x[HAND_R] - axis * STAFF_CARRY_GRIP
+	var butt := _b.x[HAND_R] - axis * STAFF_CARRY_GRIP
 	var tip := butt + axis * STAFF_LEN
 	var w := smoothstep(0.0, 1.0, _staff_w)
 	if w > 0.0 and not _aim.is_empty():
@@ -1835,28 +1429,23 @@ func _place_staff() -> void:
 		var d := (tip - butt).normalized()
 		butt = mid - d * STAFF_LEN * 0.5
 		tip = mid + d * STAFF_LEN * 0.5
-	_x[ST_TIP] = tip
-	_x[ST_BUTT] = butt
+	_b.x[ST_TIP] = tip
+	_b.x[ST_BUTT] = butt
 
 
 # ------------------------------------------------------------------ drawing
-
-## How much fight a knocked-over gyoji has left: 1 when knocked, 0 after FLAIL_FADE.
-func _flail_strength(t: float) -> float:
-	return 1.0 - smoothstep(0.0, FLAIL_FADE, t - _knock_t)
-
 
 ## Sweat flies off the head while flailing, less and less as they tire. Each
 ## droplet starts on the head's surface and flies ballistically; spawned on
 ## the simulation clock (seeded), so scrubbing shows the same droplets.
 func _fling_sweat(t: float) -> void:
-	_sweat_acc += SWEAT_RATE * _flail_strength(t) * H
+	_sweat_acc += SWEAT_RATE * _b.flail_strength(t) * H
 	while _sweat_acc >= 1.0:
 		_sweat_acc -= 1.0
 		var a := _sweat_rng.randf_range(0.0, TAU)
 		var out := Vector3(cos(a), 0.0, sin(a))
-		var vel := out * _sweat_rng.randf_range(SWEAT_SPEED.x, SWEAT_SPEED.y) 			+ Vector3.UP * _sweat_rng.randf_range(SWEAT_UP.x, SWEAT_UP.y) + _v[HEAD]
-		_sweat.append([t, _x[HEAD] + (out + Vector3.UP * 0.5).normalized() * RADIUS[HEAD], vel])
+		var vel := out * _sweat_rng.randf_range(SWEAT_SPEED.x, SWEAT_SPEED.y) 			+ Vector3.UP * _sweat_rng.randf_range(SWEAT_UP.x, SWEAT_UP.y) + _b.v[HEAD]
+		_sweat.append([t, _b.x[HEAD] + (out + Vector3.UP * 0.5).normalized() * RADIUS[HEAD], vel])
 	while not _sweat.is_empty() and t - float(_sweat[0][0]) > SWEAT_LIFE + H:
 		_sweat.pop_front()
 
@@ -1880,13 +1469,13 @@ func _draw(alpha: float) -> void:
 	var p := PackedVector3Array()
 	p.resize(N_ALL)
 	for i in N_ALL:
-		p[i] = _prev[i].lerp(_x[i], alpha)
+		p[i] = _b.prev[i].lerp(_b.x[i], alpha)
 	for k in LIMBS.size():
 		var l: Array = LIMBS[k]
 		_place_along(_limb_mi[k], p[l[0]], p[l[1]], Vector3.UP)
-	var frame := _torso_frame(p)
+	var frame := PointBody.torso_frame(p)
 	for k in FEET.size():
-		var up := frame.basis.y if _knocked else Vector3.UP
+		var up := frame.basis.y if _b.knocked else Vector3.UP
 		var mi: MeshInstance3D = _foot_mi[k]
 		mi.global_transform = _foot_frame(p[FEET[k][0]], p[FEET[k][1]], up) * _foot_local[k]
 	_hand_mi[0].global_position = p[HAND_L]
