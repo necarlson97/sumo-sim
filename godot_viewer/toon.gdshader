@@ -7,9 +7,12 @@
 // Swelling (swelling.gd): a hurt joint's flush, set per mesh with instance
 // uniforms (so the cached shared materials stay shared): full swell_color at
 // and past the joint end, fading along the segment over swell_dir.w metres.
+// Skin (skin.gdshaderinc): dents, rings, grip pulls and jiggle move the
+// vertices; obj_pos stays where it was, so bruises ride the skin.
 shader_type spatial;
 render_mode specular_disabled;
 #include "res://look.gdshaderinc"
+#include "res://skin.gdshaderinc"
 
 uniform vec3 albedo : source_color = vec3(0.8);
 uniform vec3 shade : source_color = vec3(0.74, 0.72, 0.86);
@@ -27,9 +30,11 @@ instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from 
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
 
 varying vec3 obj_pos;
+varying float skin_press;     // m the skin moved out (< 0 in): skin.gdshaderinc
 
 void vertex() {
 	obj_pos = VERTEX;
+	skin_press = skin_displace(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {
@@ -47,6 +52,7 @@ void fragment() {
 		float k = 1.0 - smoothstep(0.15 * swell_dir.w, swell_dir.w, along);
 		base = mix(base, swell_color.rgb, k * swell_at.w);
 	}
+	base = skin_tint(base, shade, skin_press);
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);
 	ALBEDO = c;

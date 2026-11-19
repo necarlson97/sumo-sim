@@ -140,6 +140,24 @@ static func toon(c: Color, outline_width := 0.007) -> ShaderMaterial:
 	return _materials[key]
 
 
+## `mi`'s material made its own: a copy (with its own copy of any next pass, the
+## ink outline), so per-mesh uniforms (bruises.gd, skin.gd) don't reach the other
+## meshes sharing the cached one. A mesh already given its own keeps it. Null for
+## anything but a ShaderMaterial override.
+static func own_material(mi: MeshInstance3D) -> ShaderMaterial:
+	var m = mi.material_override
+	if not m is ShaderMaterial:
+		return null
+	if m.has_meta("own"):
+		return m
+	var mine: ShaderMaterial = m.duplicate()
+	if m.next_pass:
+		mine.next_pass = m.next_pass.duplicate()
+	mine.set_meta("own", true)
+	mi.material_override = mine
+	return mine
+
+
 ## A box of half-extents `half` with every edge and corner rounded to `radius`,
 ## smooth-normalled so the ink outline wraps it without splitting. `steps`:
 ## segments across each quarter-round.
@@ -240,8 +258,8 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 			var c := CapsuleMesh.new()
 			c.radius = size[0]
 			c.height = size[1]
-			c.radial_segments = 32
-			c.rings = 12
+			c.radial_segments = 48     # fine enough for the skin's dents (skin.gd)
+			c.rings = 24
 			mi.mesh = c
 		"box":
 			var full := Vector3(size[0], size[1], size[2])
@@ -343,8 +361,15 @@ static func hue_apart(c: Color, others: Array) -> Color:
 	return c
 
 
+## Whether the replay marks wrestler `prefix` as a prop (replay.py "props": not
+## the one being trained, nor a bout's wrestler): drawn in greys, with no card.
+static func is_prop(data: Dictionary, prefix: String) -> bool:
+	return prefix in data.get("props", [])
+
+
 ## Recolour a parsed replay in place: every wrestler's skin geoms get their
-## Memphis tone and the mawashi its complement. Fills data["looks"]:
+## Memphis tone and the mawashi its complement (a prop: a grey of the skin's
+## lightness and a darker one, and "prop": true). Fills data["looks"]:
 ## prefix -> {"skin": Color, "belt": Color}, which cards and icons use.
 static func recolor(data: Dictionary) -> void:
 	var looks := {}
@@ -364,6 +389,11 @@ static func recolor(data: Dictionary) -> void:
 		var skin := memphis_skin(monk_t(Color(rgba[0], rgba[1], rgba[2])))
 		if sized.has(prefix):
 			skin = sized[prefix]
+		if is_prop(data, prefix):
+			# a prop (never trained: a frozen policy or the stage holds it) in greys
+			var l := skin.get_luminance()
+			looks[prefix] = {"skin": Color(l, l, l), "belt": Color(l, l, l).darkened(0.55), "prop": true}
+			continue
 		# keep opponents apart so it's always clear whose hand / icon is whose
 		skin = hue_apart(skin, order.map(func(o): return looks[o]["skin"]))
 		looks[prefix] = {"skin": skin, "belt": complement(skin)}

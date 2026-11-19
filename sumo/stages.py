@@ -13,8 +13,8 @@ Stages, in curriculum order:
   crouch_walk      all of the above at a commanded hip height (crouched .. a little tall)
   harder_perturbed crouch_walk with stronger shoves, in most episodes
   goto_facing      walk to a point, keep chest pointed in a given direction
-  goto_opponent    close in on wrestler B (standing or walking about): stand-off
-                   range, chest square, eyes on them; from the opponent inputs alone
+  goto_opponent    get to wrestler B (standing or walking about): reach them, push them,
+                   step into them; B down or out is a win; opponent inputs alone
   drills_push      strategy drills on a standing B: win by the asked-for slot's play
                    (oshi, hiki, or "own": z = 0), sumo/strategies.py
   drills           the same with yotsu and tsuppari too
@@ -314,6 +314,12 @@ class Stage:
             return None
         _, Rh, _ = env.me.heading(env.data)
         return (Rh @ np.array([v[0], v[1], 0.0]))[:2]
+
+    def goal_spot(self, env) -> np.ndarray | None:
+        """The spot (world xy, m) the stage wants wrestler A to reach right now, for
+        the replay's moving ground target (whether or not A is told it: that is the
+        control icon's job); None for none. A fixed goal stays in `target`."""
+        return None
 
     def height_goal(self, env) -> float | None:
         """The pelvis height (m, world) the stage is asking for right now, for the
@@ -2121,6 +2127,15 @@ def find_policy(stage: str) -> str | None:
             if os.path.exists(p):
                 _FOUND[key] = p
                 break
+        if _FOUND[key] is None and not w:
+            # a tool that didn't say whose climb it is (watch.py, showcase.py, ...):
+            # the newest wrestler's run of that stage, rather than a zero action
+            # (B collapses at once without a policy)
+            runs = glob.glob(os.path.join(run_dirs.RUNS, f"*_{stage}", "best.zip")) + \
+                glob.glob(os.path.join(run_dirs.LIVE, f"*_{stage}", "best.zip"))
+            if runs:
+                _FOUND[key] = max(runs, key=os.path.getmtime)
+                print(f"find_policy: no wrestler set (SUMO_WRESTLER); B uses {_FOUND[key]}", flush=True)
         if _FOUND[key] is None:
             print(f"find_policy: no best.zip for {stage!r} (wrestler {w}); B gets a zero action", flush=True)
     return _FOUND[key]
@@ -2305,25 +2320,57 @@ class ShikiriStart:
 
 
 class GotoOpponent(ShikiriStart, OpponentStage):
-    """Close in on wrestler B: get to `stand_off` m between the pelvises (the hands
-    reach their trunk, the bellies nearly meet), chest square to them, eyes on their
-    head. B is the harder_perturbed policy (blind to A), standing at a crouch it is
-    told or, in "moving" episodes, walking about at up to `move_speed` x the `move`
-    dial m/s, so the target sidesteps and backs off. There is no goal input: where
-    to go comes from the opponent block alone, as in a bout, so what this rung learns
-    carries over (goto_facing taught the walk to a point through C_GOAL, which no
-    bout fills). For the same reason there is no hip-height or gaze command.
+    """Go and get wrestler B: close in and reach them (any contact: chest, hands, a
+    step into them); pressing and driving them back pay a little, down or out is a win. B is the harder_perturbed
+    policy (blind to A: it braces and steps to save itself, as it learned against
+    shoves), standing at a crouch it is told or, in "moving" episodes, walking about
+    at up to `move_speed` x the `move` dial m/s, so the target sidesteps and backs
+    off. There is no goal input outside the hand-hold: where to go comes from the
+    opponent block alone, as in a bout, so what this rung learns carries over. No
+    hip-height or gaze command either. (Until 2026-11-18: stand `stand_off` 0.85 m
+    off them, with contact force a small cost; this rung is now the clash that
+    drills and bouts start from, and the lean on another body they need.)
 
-    An episode is a success (task_ok) if A stays up for the whole episode and, over
-    its last `judge_time` s, the mean stand-off error is at most `ok_err` with the
-    chest mostly square to them (mean face >= `ok_face`). Knocking B over ends it.
+    Reward per step, all of it >= 0 so falling (fall_penalty) always costs:
+    - upright: alive + bal (upright and tall only, balance_reward moving=True: a lean
+      puts the centre of mass ahead of the feet) + the centred head (HeadCentre);
+    - facing: chest square to them, eyes on their head;
+    - contact (`contact_weight`): touching them at all (pair force > `touch_force`)
+      x facing; press (`press_weight`): tanh(push / `press_scale` x A's weight) x
+      facing, push = A's head/torso/arms/hands on B's head/torso/belt/arms (the
+      env's opponent push); drive (`drive_weight`): B's speed away from A along
+      the line between them, while touching, up to `drive_speed`;
+    - approach: potential-based shaping gamma Phi' - Phi (as goto_facing), Phi =
+      `phi_dist` exp(-gap / `phi_scale`), gap = pelvis distance past `touch_dist`.
+    B down or out of the ring while A is up is a win: the episode ends with
+    `win_bonus` plus the full per-step pay for the rest of it, discounted (what
+    staying pressed would have earned), so toppling them is never worse than
+    leaning on them. Nothing pays speed or impact itself (no lunging).
+
+    Success (task_ok): A stays up, and either wins or reaches them (touching:
+    pair force > `touch_force`) by the deadline (`deadline_base` + starting gap /
+    `deadline_speed`). How it meets them (chest, hands, a step onto them) and what
+    it does after are not judged: this rung is getting to them; the later ones
+    are what to do there. ("pressed", the share of steps after the deadline
+    leaning on them with push >= `ok_push` x weight, is still reported.) Until
+    2026-11-18 evening success also asked for that leaning in 80% of the steps
+    after the deadline with the chest square, and the gate judged "pressed".
 
     A quarter of the episodes start in shikiri (ShikiriStart), facing them: rise,
     then close in.
 
-    Hand-hold: a closer start, the velocity hint at the stand-off point (as
-    goto_facing's) with its facing command turned to them, and the gaze actions
-    blended toward their head (as goto_gaze's)."""
+    Hand-hold: a closer start, the gaze actions blended toward their head (as
+    goto_gaze's), and in a share of episodes equal to the hand-hold level a spot
+    `stand_off` m from their pelvis (inside their body: walking to it walks into
+    them) in goto_facing's goal input (C_GOAL, following them) with its facing
+    command turned to them: the walk to a point it already has, so it closes in
+    from the first step. The other episodes get no goal and must find them from the
+    opponent block (whose weights start silent: train.py silence_unseen_opponent),
+    and as the dial falls those become all of them. Whole episodes with or without,
+    never a faded goal, so the policy only sees inputs it knows.
+
+    In replays that spot is the ground target in every episode (goal_spot) and the
+    control icon over the head marks the goal episodes (shape_action)."""
     name = "goto_opponent"
     scene = SceneSpec(2, dohyo=True)
     max_time = 15.0
@@ -2332,15 +2379,28 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     DIALS = {**Stage.DIALS, "move": "move"}
     move = 1.0
     move_speed = 0.3                 # m/s at move = 1
-    stand_off = 0.85                 # m, pelvis to pelvis
-    ok_err = 0.2                     # m
+    stand_off = 0.3                  # m, pelvis to pelvis: the hand-hold goal, inside them
+    touch_dist = 0.6                 # m, pelvis to pelvis where median bodies meet (probe 2026-11-18: 0.6-0.77)
+    touch_force = 20.0               # N, any part on any part: touching (kimarite.NO_CONTACT)
+    alive = 0.2
+    bal_weight = 0.1
     head_weight = 0.1                # head over the feet side to side (HeadCentre)
-    ok_face = 0.6
-    judge_time = 3.0                 # s
+    face_weight = 0.15
+    gaze_weight = 0.15
+    contact_weight = 0.3
+    press_weight = 0.3               # (1.0 while success asked for leaning)
+    press_scale = 0.15               # x A's weight: press pays tanh(1) there
+    drive_weight = 0.3
+    drive_speed = 0.3                # m/s of B backing away that pays drive in full
+    phi_dist = 30.0
+    phi_scale = 1.0                  # m
+    gamma = 0.99                     # train.py's PPO gamma
+    ok_push = 0.05                   # x A's weight: leaning on them, not brushing ("pressed", reported only)
+    deadline_base = 1.5              # s
+    deadline_speed = 0.5             # m/s
     start_dist = (1.4, 3.0)          # m, pelvis to pelvis
     hh_dist = (1.0, 1.4)
-    hh_speed = 0.35
-    hh_slow = 0.5
+    _goal_ep = False                 # this episode gets the goal spot (hand-hold)
     b_height = (0.8, 1.0)            # B's asked-for hip height, x standing
     shikiri_share = 0.25
 
@@ -2351,27 +2411,29 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         if i != 0:
             return self.opponent_command(env, i)
         c = np.zeros(CMD_DIM)
-        k = self.hand_hold_level()
-        if k > 0.0:
-            v = self.hint_local(env)
-            if v is not None:
-                c[C_VEL] = v
-            # and turn to them with goto_facing's facing command (valid flag = k)
+        if self._goal_ep:
+            # goto_facing's goal and facing commands: the spot in them, them
+            c[C_GOAL] = (*env.heading_xy(0, [*self._spot(env), 0.0])[:2], 1.0)
             to = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-            c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), k)
+            c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), 1.0)
         return c
 
-    def hint_local(self, env):
-        k = self.hand_hold_level()
-        if k <= 0.0:
-            return None
+    def _spot(self, env):
+        """The hand-hold goal: `stand_off` m from their pelvis, on my side (inside them)."""
         d = env.data
-        spot = d.xpos[env.opp.b["pelvis"]][:2] + self.stand_off * _toward(env, 1, d.xpos[env.me.b["pelvis"]])
-        g = env.heading_xy(0, [*spot, 0.0])[:2]
-        dist = float(np.linalg.norm(g))
-        if dist <= 0.05:
-            return None
-        return k * g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
+        return d.xpos[env.opp.b["pelvis"]][:2] + self.stand_off * _toward(env, 1, d.xpos[env.me.b["pelvis"]])
+
+    def goal_spot(self, env):
+        """The hand-hold goal spot, in every episode (the replay's ground target); only
+        goal episodes are told it, which the control icon shows (shape_action)."""
+        return self._spot(env)
+
+    def shape_action(self, env, a):
+        """As Stage's (the gaze blend), but the replay's control icon (`steering`)
+        says whether this episode gets the goal input: 1 in goal episodes, else 0."""
+        a = super().shape_action(env, a)
+        self.steering = 1.0 if self._goal_ep else 0.0
+        return a
 
     def hand_hold_prior(self, env, a):
         return _gaze_prior(env, a)
@@ -2420,6 +2482,8 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         c = rng.uniform(-0.3, 0.3, 2)
         shikiri = self._draw_shikiri(rng)
         yaw = a + rng.uniform(-0.5, 0.5) if shikiri else rng.uniform(-np.pi, np.pi)   # shikiri faces them, roughly
+        self._goal_ep = bool(rng.uniform() < k)        # hand-hold: a goal episode
+        self.steering = 1.0 if self._goal_ep else 0.0  # (the reset frame's control icon)
         self._start_pose(env, rng, c - 0.5 * r * u, yaw, shikiri)
         b_yaw = a + np.pi + rng.uniform(-1.0, 1.0) if rng.uniform() < 0.5 else rng.uniform(-np.pi, np.pi)
         env.opp.set_pose(env.data, xy=c + 0.5 * r * u, yaw=b_yaw, noise=0.02, rng=rng)
@@ -2427,37 +2491,79 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         self._b_vel = None
         self._next_turn = 0.0 if self.ep_type == "moving" else float("inf")
         self.cmd_world = {}
-        self._prev_err = None
         self.head = HeadCentre()
-        self._hist: list[tuple[float, float, float]] = []      # (t, err, face)
+        self._phi = None
+        self._gap0 = None
+        self._touched_by = False
+        self._after, self._pressed = 0, 0
 
     def evaluate(self, env):
         return Stage.evaluate(self, env)
 
+    def _full_pay(self) -> float:
+        """The most one step can pay (every term at 1, no shaping)."""
+        return (self.alive + self.bal_weight + self.head_weight + self.face_weight + self.gaze_weight
+                + self.contact_weight + self.press_weight + self.drive_weight)
+
     def task_reward(self, env):
+        from .kimarite import ARM, HAND, HEAD, MAWASHI, TORSO
         d = env.data
-        dist = float(np.linalg.norm(d.xpos[env.me.b["pelvis"]][:2] - d.xpos[env.opp.b["pelvis"]][:2]))
-        err = abs(dist - self.stand_off)
-        prog = 0.0 if self._prev_err is None else float(np.clip((self._prev_err - err) / env.dt, -1, 1))
-        self._prev_err = err
+        me, op = env.me, env.opp
+        rel = d.xpos[op.b["pelvis"]][:2] - d.xpos[me.b["pelvis"]][:2]
+        dist = float(np.linalg.norm(rel))
+        u = rel / max(dist, 1e-6)
+        gap = max(0.0, dist - self.touch_dist)
         face, gaze = _face_and_gaze(env)
-        bal, info = balance_reward(env, height_frac=0.8)
-        fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
-        bump = float(np.tanh(fr["pair"].sum() / (env.me.body.mass * 9.81))) if fr is not None else 0.0
-        self._hist.append((env.t, err, face))
-        while self._hist[0][0] <= env.t - self.judge_time:
-            self._hist.pop(0)
-        err_m = float(np.mean([e for _, e, _ in self._hist]))
-        face_m = float(np.mean([f for _, _, f in self._hist]))
-        info.update(goal_dist=err, goal_dist_mean=err_m, face=face_m, gaze=gaze,
-                    task_ok=bool(err_m <= self.ok_err and face_m >= self.ok_face))
-        self._shikiri_info(info)
+        bal, info = balance_reward(env, height_frac=0.8, moving=True)
         head, info["head_lat"] = self.head.step(env)      # as goto_facing (HeadCentre)
-        self.terms["head_centre"] = self.head_weight * head
-        r = (0.2 + 0.3 * prog + 0.3 * np.exp(-err / 0.3) + 0.15 * face + 0.15 * gaze + 0.2 * bal
-             + self.head_weight * head - 0.2 * bump)
-        done = bool(env.fell(1))          # knocked them over: over, nothing more to earn
-        return float(r), done, info
+        fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
+        weight = me.body.mass * 9.81
+        total = push = 0.0
+        if fr is not None:
+            pair = fr["pair"]                            # rows: A's parts
+            total = float(pair.sum())
+            push = float(pair[[HEAD, TORSO, ARM, HAND]][:, [HEAD, TORSO, MAWASHI, ARM]].sum())
+        touching = total > self.touch_force
+        contact = float(touching) * face
+        press = float(np.tanh(push / (self.press_scale * weight))) * face
+        back = float(d.subtree_linvel[op.b["pelvis"]][:2] @ u)     # B moving away from A
+        drive = float(touching) * float(np.clip(back / self.drive_speed, 0.0, 1.0))
+        phi = self.phi_dist * float(np.exp(-gap / self.phi_scale))
+        shaping = 0.0 if self._phi is None else self.gamma * phi - self._phi
+        self._phi = phi
+        t = self.terms
+        t["contact"] = self.contact_weight * contact
+        t["press"] = self.press_weight * press
+        t["drive"] = self.drive_weight * drive
+        t["head_centre"], t["shaping"] = self.head_weight * head, shaping
+        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.face_weight * face
+             + self.gaze_weight * gaze + t["contact"] + t["press"] + t["drive"] + shaping)
+
+        # success: touching them by the deadline; or a win
+        if self._gap0 is None:
+            self._gap0 = gap
+        deadline = self.deadline_base + self._gap0 / self.deadline_speed
+        leaning = push >= self.ok_push * weight
+        if env.t <= deadline and touching:
+            self._touched_by = True
+        if env.t >= deadline:
+            self._after += 1
+            self._pressed += leaning
+        info.update(gap=gap, push=push / weight, face=face, gaze=gaze)
+        if self._after:
+            info["touched_by_deadline"] = float(self._touched_by)
+            info["pressed"] = self._pressed / self._after
+        info["task_ok"] = bool(self._touched_by)
+        self._shikiri_info(info)
+
+        # B down or out (A is up: Stage.evaluate checked first): a win, paid as staying pressed
+        if env.fell(1) or env.events["out_of_ring"][1]:
+            n = max(0, int(round((self.max_time - env.t) / env.dt)))
+            bonus = self.win_bonus + self._full_pay() * (1.0 - self.gamma ** n) / (1.0 - self.gamma)
+            t["win"] = bonus
+            info.update(win=True, task_ok=True)
+            return float(r + bonus), True, info
+        return float(r), False, info
 
 
 class Drills(ShikiriStart, OpponentStage):

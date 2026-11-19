@@ -6,6 +6,7 @@
 shader_type spatial;
 render_mode specular_disabled;
 #include "res://look.gdshaderinc"
+#include "res://skin.gdshaderinc"   // rides the skin beneath it
 
 uniform vec3 albedo : source_color = vec3(0.95, 0.93, 0.87);
 uniform vec3 line : source_color = vec3(0.895, 0.865, 0.79);   // light beige, a shade under the cloth
@@ -22,6 +23,7 @@ varying vec3 obj_pos;
 
 void vertex() {
 	obj_pos = VERTEX;
+	skin_displace(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {

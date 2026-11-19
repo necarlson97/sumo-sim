@@ -2,7 +2,7 @@
 // from the exported fields: banded bathymetry (posterized, soft band edges),
 // lagoons, reef crests with breathing foam, echo lines rippling out from each
 // coast, a faint seigaiha (wave-scale) pattern drifting in deep water, glints,
-// the land's flat drop shadow and the soft ink coastline. Past the map's edge
+// and the land's flat drop shadow. Past the map's edge
 // it is open deep sea.
 shader_type spatial;
 render_mode unshaded, cull_back;
@@ -15,8 +15,6 @@ uniform float map_size = 100.0;
 uniform float t = 0.0;
 uniform float paper = 0.0;
 uniform float texel = 0.0026;
-uniform float ink_slope = 15.0;  // see world_terrain.gdshader
-uniform float ink_alpha = 0.75;
 uniform float shadow_alpha = 0.35;  // the land's drop shadow on the sea
 uniform float seigaiha_scale = 70.0;     // scales across the map
 uniform float seigaiha_alpha = 0.07;
@@ -125,16 +123,5 @@ void fragment() {
 
 	float g = look_noise(vec3(FRAGCOORD.xy * 0.9, 0.0));
 	col *= 1.0 + (g - 0.5) * 0.04;
-	// the coast's ink, only where land really is within a texel (a steep
-	// seabed near zero would otherwise read as a coastline, as would a flat
-	// seabed); none where the shore shelves gently (see world_terrain)
-	float hr = sample_fields(uv + vec2(texel, 0.0)).r;
-	float hl = sample_fields(uv - vec2(texel, 0.0)).r;
-	float hd = sample_fields(uv + vec2(0.0, texel)).r;
-	float hu = sample_fields(uv - vec2(0.0, texel)).r;
-	float hmax = max(max(hr, hl), max(hd, hu));
-	float steep = coast_ink_on(e.a, ink_slope);
-	float ink = 1.0 - smoothstep(0.4, 1.4, abs(h) / max(fwidth(h), 1e-6));
-	col = mix(col, c_ink, ink_alpha * ink * float(inside) * step(0.0, hmax) * steep);
 	ALBEDO = col;
 }

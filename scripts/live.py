@@ -249,6 +249,12 @@ def main():
         wrestler, stage = parse_run(run)
         if env_key != (wrestler, stage):
             kw = {}
+            # stages.find_policy reads this to pick wrestler B's policy (an opponent
+            # stage's opponent_stage, e.g. goto_opponent's harder_perturbed) from
+            # runs/<wrestler>_<stage>, as train.py / ladder.py set it; without it B
+            # found none and got a zero action, collapsing at once
+            if wrestler:
+                os.environ["SUMO_WRESTLER"] = wrestler
             rung = ladder.BY_STAGE.get(stage, {})
             if rung.get("opponent"):
                 ladder.WRESTLER = wrestler

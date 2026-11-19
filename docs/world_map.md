@@ -36,10 +36,53 @@ are at most 4 legs (a long trunk splits at an interchange), and a loop line
 is allowed.
 
 The live view is `godot_viewer/world_map.tscn`, reading `--export`ed data
-(seed 22 is canon for now). Paper finish, labels and scatter sprites are still to do.
-The coast is cut per pixel on a smooth (B-spline) height, and its ink is drawn
-only where the exported coast steepness (averaged along the coast) passes
-`ink_slope`, so gentle beaches have none and the rest get long unbroken runs.
+(seed 22 is canon for now). Names and labels: `sumo/worldlabels.py` names each main island (and any
+smaller one with a stable) as a modifier and a noun + 島 (jima), each word
+(reading, kanji, English): 火亀島 Hikamejima, "Fire Turtle". The youngest
+island takes a fire modifier, the oldest a sea creature. The sea is a word +
+灘 (nada) with its own English ("Gale Sea"). Each island's English name arches over it and its kanji smile
+under it, along a smooth envelope round the island's silhouette, PAD (0.085
+map units) out to sea, each stretch centred at whichever 10-degree angle on its
+side keeps it clearest of land, stables, the subway, the edge and earlier
+labels (steep runs penalised), ordered west to east so letters stand upright. The sea's names are shallow arcs inside the map's
+square (MARGIN, more at the bottom where the tilted live camera stops seeing),
+the English in the top half and the kanji in the bottom, each where its nearest
+point to land or an island name is furthest. The
+overlay sets each letter at its place on the path, turned to the chord across
+its own width, on a layer behind everything else it draws. Glyphs are always
+rasterized at LABEL_FS and scaled, so they don't pop between pixel sizes as the
+camera moves. Island names are a shade or two darker than the sea's blue in
+both views (on the print, darker than the blue ink on paper: LABEL_PAPER_ISLAND); the sea's are off-white on both, with a faint
+key-ink shadow on the print. The live view sets English in the bold sans and
+kanji in Dela Gothic One, the sea's lighter (sans 500, Dela Gothic thinned);
+the print sets both in the ink banzuke's Yuji Syuku brush (BanzukeInk.font),
+the sea's lighter too. In the live view they
+ripple as if under the water (`world_label_water.gdshader`: the glyph sampled
+a pixel or so off by ripples running in the glyph atlas's pixels, so they move
+with the letters, plus a slight shimmer).
+
+Flourishes on the live view: `sumo/worldprops.py` scatters props into
+world.json at export (trees by biome on a jittered grid: lollipops in jungle and
+grass, pines in the highlands, palms on beaches and mangrove, bushes in scrub;
+5-8 houses round each stable, placed before the trees, which keep clear of them;
+a torii on each main island's shore facing the sea; boats with a run across open
+water; whale spots in the deep). `godot_viewer/world_props.gd` builds them as
+toon-flat MultiMeshes (`world_prop.gdshader`, trees swaying), sails the boats to
+and fro (slowing and swinging round at each end), and the overlay adds the
+boats' V wakes and the whales (a back breaking the water, a ripple, a spout,
+every 11 s). None of it shows on the print.
+The coast is cut per pixel on a smooth (B-spline) height, with no ink outline
+for now (the steepness-gated outline is in git history, commit a920e7d).
+
+The print (`--paper`, P in the viewer) is `world_paper.gdshader`: five riso
+spot inks overprinted (multiplied) on cream paper, each plate sampling the
+fields at its own small offset (misregistration) and a fine noise wobble
+(ragged edges), then thinned in broad patches and starved in specks. Blue
+prints the sea by depth band (coast echo lines and reefs knocked out, seigaiha
+in the deep), rivers and a screen over the land's shade side; yellow, green and
+coral mix the biomes (tints per biome in YELLOW / GREEN / CORAL / BLUE); the
+navy key plate draws every other terrace's contour, hatching on steep shade and
+a double-rule frame. No clouds or cloud shadows on the print.
 `--param=NAME=V,...` sets shader uniforms for checks like this.
 
     .venv\Scripts\python.exe scripts\world_map.py --export 22 --canon

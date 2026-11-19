@@ -124,7 +124,15 @@ LADDER = [
          max_steps=30e6, gate=0.7, metric=("held", 0.8), difficulty=dict(hand_hold=HAND_HOLD)),
     dict(stage="goto_opponent", rehearse=["goto_facing", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=30e6,
-         gate=0.6, metric=("goal_dist", -0.3), difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
+         # success: reach them (touching) by the deadline, or put them down or out, and stay up
+         # (stages.GotoOpponent). Until 2026-11-18 evening: leaning (push >= 5% weight) for 80%
+         # after the deadline, metric pressed >= 0.7; before that a 0.85 m stand-off.
+         # distill: the hand-hold's goal episodes taught a walk the no-goal ones never used
+         # (the goal flag tells them apart: ~90% wins with it, standing still without);
+         # sumo/goal_distill.py pulls the no-goal action toward the policy's own with the
+         # goal filled in, fading out over 15M steps
+         gate=0.6, distill=1.0, distill_fade=15e6,
+         difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
     # strategy drills (stages.Drills, sumo/strategies.py, docs/strategies.md): B is the
     # stand_perturbed policy; the strategy code z asks for a slot, and only a win by that
     # slot's play counts ("own" episodes: z = 0, any win). Episode types are the slots, so
@@ -671,6 +679,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--kl-lr", str(KL_TARGET)]
     if rung.get("mirror"):
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
+    if rung.get("distill"):
+        cmd += ["--distill", str(rung["distill"]), "--distill-fade", str(int(rung.get("distill_fade", 0)))]
     if rung.get("generations") or rung.get("economy"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
     d = dials(rung)

@@ -65,6 +65,10 @@ def mirror_wrestler(w, d):
     mirror_root(d.qpos, d.qvel, w.root_q, w.root_d)
     d.qpos[w.qadr] = JOINTS(d.qpos[w.qadr].copy())
     d.qvel[w.dadr] = JOINTS(d.qvel[w.dadr].copy())
+    # the torques and forces in force: mj_forward (contact forces, so foot loads) uses them
+    d.ctrl[w.act] = JOINTS(np.asarray(d.ctrl[w.act]).copy())
+    mirror_root(np.zeros(d.qpos.shape), d.qfrc_applied, 0, w.root_d)    # (a generalized force mirrors as a velocity)
+    d.qfrc_applied[w.dadr] = JOINTS(np.asarray(d.qfrc_applied[w.dadr]).copy())
     neg = JOINTS.sign < 0
 
     def joints2(a):        # (2, n) per +q / -q muscle group: a negated joint swaps groups

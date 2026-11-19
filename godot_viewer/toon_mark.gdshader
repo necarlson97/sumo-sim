@@ -4,6 +4,7 @@
 shader_type spatial;
 render_mode specular_disabled, cull_disabled, shadows_disabled;
 #include "res://look.gdshaderinc"
+#include "res://skin.gdshaderinc"   // rides the skin beneath it
 
 uniform sampler2D art : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 albedo : source_color = vec3(0.8);
@@ -12,6 +13,10 @@ uniform float softness = 0.10;        // keep these three in step with toon.gdsh
 uniform float shadow_depth = 0.75;
 uniform float hatch = 0.06;
 instance uniform float hatch_px = 1.0;   // render pixels per screen pixel (portraits render supersampled)
+
+void vertex() {
+	skin_displace(VERTEX, NORMAL, MODEL_MATRIX);
+}
 
 void fragment() {
 	vec4 t = texture(art, UV);

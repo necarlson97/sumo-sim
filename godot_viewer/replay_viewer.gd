@@ -67,6 +67,7 @@ const Swelling = preload("res://swelling.gd")
 const Breath = preload("res://breath.gd")
 const Wounds = preload("res://wounds.gd")
 const Bruises = preload("res://bruises.gd")
+const SkinFx = preload("res://skin.gd")
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
@@ -91,6 +92,7 @@ var faces: Array = []
 var breaths: Array = []
 var wounds := {}            # wrestler prefix -> wounds.gd (bruises from the replay's impacts), shared with their card
 var bruise_views: Array = []
+var skins: Array = []       # skin.gd per wrestler (dents, ripples, grip pulls, jiggle)
 var play_time := 0.0
 var speed := 1.0
 var paused := false
@@ -342,6 +344,9 @@ func stream_pose(f: Dictionary, t: float) -> void:
 		face.update(tt)
 	for breath in breaths:
 		breath.update(tt)
+	for sk in skins:            # (a stream logs no hits or holds: just the jiggle)
+		sk.record(t)
+		sk.update(t)
 
 
 func _load(path: String) -> bool:
@@ -375,6 +380,7 @@ func _build(data: Dictionary, path: String) -> bool:
 	breaths.clear()
 	wounds.clear()
 	bruise_views.clear()
+	skins.clear()
 	frames = data["frames"]
 	dt = data["dt"]
 	Style.recolor(data)
@@ -447,6 +453,27 @@ func _build(data: Dictionary, path: String) -> bool:
 			var sw := Swelling.new()
 			sw.setup(kinds[pre], hurt)
 			bruise_views.append(sw)     # (anything with update(play_time))
+	# the skin's dents, ripples, grip pulls and jiggle (after the bruises: it
+	# shares their per-mesh materials)
+	var by_prefix := {}
+	for pre in info:
+		if not kinds.has(pre):
+			continue
+		var parts := {}
+		for k in bodies.size():
+			var bname := str(data["bodies"][k])
+			if bname.begins_with(pre):
+				parts[bname.trim_prefix(pre)] = bodies[k]
+		var sk := SkinFx.new()
+		sk.setup(kinds[pre], parts)
+		by_prefix[pre] = sk
+		skins.append(sk)
+		bruise_views.append(sk)
+	if streaming:
+		for sk in skins:
+			sk.track_dt = dt
+	else:
+		SkinFx.from_replay(by_prefix, data)
 	icons = null
 	if not streaming:          # (the icons play logged events back; a stream has none)
 		icons = EventIcons.new()
@@ -472,8 +499,8 @@ func _build(data: Dictionary, path: String) -> bool:
 	return true
 
 
-## A stat card per wrestler: wrestler A on the left and B on the right, or a
-## lone wrestler on the right.
+## A stat card per wrestler but props: wrestler A on the left and B on the
+## right, or a lone wrestler (or one beside a prop) on the right.
 func _build_cards(data: Dictionary) -> void:
 	var info := {}
 	for f in data.get("faces", []):
@@ -481,8 +508,8 @@ func _build_cards(data: Dictionary) -> void:
 	var prefixes: Array = []
 	for b in data["bodies"]:
 		var n: String = b
-		if n.ends_with("_pelvis"):
-			prefixes.append(n.trim_suffix("pelvis"))
+		if n.ends_with("_pelvis") and not Style.is_prop(data, n.trim_suffix("pelvis")):
+			prefixes.append(n.trim_suffix("pelvis"))     # (a prop gets no card)
 	for i in prefixes.size():
 		var on_left: bool = prefixes.size() > 1 and i == 0
 		for body_only in [false, true]:

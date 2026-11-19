@@ -29,7 +29,10 @@ extends Node3D
 ## close to a wrestler, in which case they switch to the other (and keep it
 ## until it is the nearer one, or gets worse), taking whichever way round the
 ## circle keeps clear of the wrestlers. With one wrestler they stay put until
-## the wrestler comes close, then go to the far side.
+## the wrestler comes close, then go to the far side. They keep heading for the
+## spot they chose until the new one is GOAL_SLACK away round the circle (or
+## the chosen one gets too close to a wrestler), so small drifts of the
+## wrestlers don't set them shuffling.
 ##
 ## Poses (local frame: +X the gyoji's left, +Y up, +Z forward):
 ##   start         low stance, hands on hips, leaning forward; gunbai tip up
@@ -120,8 +123,10 @@ const DANGER := 1.5                    # m from a wrestler's hips: a spot this c
 const SWAP_MARGIN := 0.2               # m: the other spot must be at least this much clearer
 const PATH_CLEAR := 0.95               # m: a way round passing closer than this is avoided ...
 const PATH_BLOCKED := 0.7              # ... and with both ways closer than this, the gyoji holds still
+const GOAL_SLACK := 0.4                # m round the circle the spot must move before the gyoji follows it
 const STRIDE := 0.45                   # m travelled per move 1 -> 2 -> 1
 const MOVE_SPEED := Vector2(0.05, 0.35)  # m/s: from standing to fully moving
+const MOVE_BLEND_TIME := 0.25          # s to go fully from standing to moving or back, so short shuffles don't snap the pose (and the gunbai)
 const FLAIL_PERIOD := 0.55             # s per flail 1 -> 2 -> 1
 const FLAIL_FADE := 5.0                # s after being knocked over until they lie limp
 const SWEAT_RATE := 16.0               # droplets/s flung off the head when just knocked over, fading with the flailing
@@ -303,8 +308,10 @@ var _staff_free := false
 var _aim := {}                         # the push being planned for (see _staff_aim)
 var _spot := Vector3.ZERO              # its spot, smoothed
 var _spot_t0 := NAN                    # the push _spot is for
+var _goal_a := NAN                     # the orbit angle headed for, held until the spot moves GOAL_SLACK
 var _stand_h: Array = []               # per wrestler, their standing pelvis height
 var _crouch := 0.0                     # 0 .. 1, toward the low poses, for low wrestlers
+var _move_w := 0.0                     # 0 .. 1, standing to moving pose, eased toward the speed's share
 
 # drawing
 var _limb_mi: Array = []
@@ -534,7 +541,8 @@ func _geom_capsule(g: Dictionary) -> Dictionary:
 func _skin(looks: Dictionary) -> Color:
 	var skins: Array = []
 	for w in _wrestlers:
-		skins.append(looks[w["prefix"]]["skin"] if looks.has(w["prefix"]) else Style.CORAL)
+		if not looks.get(w["prefix"], {}).get("prop", false):    # (a prop's greys have no hue)
+			skins.append(looks[w["prefix"]]["skin"] if looks.has(w["prefix"]) else Style.CORAL)
 	var skin := Style.gyoji_skin(skins)
 	return Style.hue_apart(skin, [skin]) if which == 1 else skin
 
@@ -983,6 +991,8 @@ func _reset() -> void:
 	_aim = {}
 	_rad_v = 0.0
 	_spot_t0 = NAN
+	_goal_a = NAN
+	_move_w = 0.0
 	_crouch = 0.0          # starting already crouched with a low wrestler
 	for k in _wrestlers.size():
 		var h := _body_xf(_wrestlers[k]["pelvis"], fr[0], fr[1], fr[2]).origin.y
@@ -1148,7 +1158,11 @@ func _step() -> void:
 		elif _post_mode:
 			face = _post_face
 		else:
-			var route := _route(_orbit_goal(hips), hips)
+			var goal := _orbit_goal(hips)
+			if is_nan(_goal_a) or absf(wrapf(goal - _goal_a, -PI, PI)) * _orbit_r > GOAL_SLACK \
+					or _clearance(_orbit_pos(_goal_a), hips) < DANGER:
+				_goal_a = goal
+			var route := _route(_goal_a, hips)
 			var want := route.x * minf(ORBIT_SPEED, sqrt(2.0 * ORBIT_ACCEL * route.y * _orbit_r)) / _orbit_r
 			if route.y * _orbit_r < 0.03:
 				want = 0.0
@@ -1161,7 +1175,8 @@ func _step() -> void:
 		# walk at the speed the root actually moves (the orbit point's too)
 		var speed := was.distance_to(_root_p) / H
 		_phase = fmod(_phase + TAU * speed / STRIDE * H, TAU)
-		var mw := smoothstep(MOVE_SPEED.x, MOVE_SPEED.y, speed)
+		_move_w = move_toward(_move_w, smoothstep(MOVE_SPEED.x, MOVE_SPEED.y, speed), H / MOVE_BLEND_TIME)
+		var mw := _move_w
 		var stride := 0.5 - 0.5 * cos(_phase)
 		pose = _mix(_poses["start"], _mix(_poses["move1"], _poses["move2"], stride), mw)
 		# crouched along with a low wrestler, or to reach a low staff

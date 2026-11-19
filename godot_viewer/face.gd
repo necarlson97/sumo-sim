@@ -40,6 +40,7 @@ const GRID := 12
 
 static var _textures := {}
 static var _meshes := {}
+static var _art_shader: Shader = load("res://face_art.gdshader")
 
 var eyes_rest: String
 var mouth_rest: String
@@ -138,17 +139,14 @@ func _show(mi: MeshInstance3D, kind: String, art: String) -> void:
 	var tex := _texture(kind, art)
 	if tex == null:
 		tex = _texture(kind, FALLBACK[kind])
-	(mi.material_override as StandardMaterial3D).albedo_texture = tex
+	(mi.material_override as ShaderMaterial).set_shader_parameter("art", tex)
 
 
 func _layer(depth: int, mirrored: bool) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh(depth, mirrored)
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED   # flat ink, like the UI
+	var m := ShaderMaterial.new()
+	m.shader = _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
 	m.render_priority = depth
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -122,6 +122,11 @@ class GripConfig:
     engage_threshold: float = 0.3    # grip value needed to latch onto something touched
     release_threshold: float = 0.1   # grip value below which the hand lets go
     break_distance: float = 0.12     # m; anchor torn away beyond this stretch
+    # m; a hold also ends (as a break) once the hand is this far off the held body's
+    # skin: slipping moves the anchor toward the hand, which could leave it held
+    # from mid-air, 5-10 cm off. (A 2 cm stretch limit instead would tear a mawashi
+    # hold at stiffness x 2 cm = 300 N, well under its max_force.)
+    off_distance: float = 0.02
     regrip_delay: float = 0.3        # s after a break before the hand can latch again
     # A hand's own fatigue effort is max(held force / max hold, empty_squeeze * grip),
     # so squeezing an empty fist tires the hand too, just less than a hard hold.
@@ -135,8 +140,8 @@ class HitConfig:
     An impact's size is the contact force *spike* on a body region: the force
     above that region's slow running average. So a sudden blow counts, but a
     steady chest-to-chest push doesn't keep draining. For each impact event,
-    the drained stamina is (peak - bruise_force) / (full_drain - bruise_force),
-    clipped to [0, 1]:
+    the drained stamina is (smack - bruise_force) / (full_drain - bruise_force),
+    clipped to [0, 1], smack the spike's smacking force (smack_speed, below):
 
       bruise_force  ~ the smallest blunt impact that leaves a bruise
       full_drain    ~ the force that "flattens" a person when it lands there.
@@ -150,19 +155,35 @@ class HitConfig:
     full_drain_torso: float = 10000.0
     full_drain_limb: float = 16000.0
     baseline_tau: float = 0.2        # s, running average that separates pushes from blows
+    # An impact's size is its smacking force: the spike's peak x min(1, v / smack_speed),
+    # v the fastest closing speed (along the normal, at the contact) of a contact on that
+    # region during it. Flesh is a spring: its peak force grows linearly with the speed it
+    # is met at, where the rigid colliders spike for any touch. smack_speed: a committed
+    # tachiai (each ~1 m/s), at and above which the spike counts in full.
+    smack_speed: float = 2.0         # m/s
+    smack_hold: float = 0.02         # s: closing speed is held (decaying) this long, as the
+                                     # contact slows them while the force builds
+    # Ripples: the same events measured from a lower floor, only for the replay's skin
+    # (godot_viewer/skin.gd); they drain nothing and never reach Wrestler.hits.
+    ripple_force: float = 150.0      # N: a spike above this opens one
+    ripple_min: float = 40.0         # N: smacking force below which it isn't logged
     # Hand strikes on the opponent (sumo/strikes.py), measured the same way: the
     # hand's contact force on them above its own running average.
     strike_min: float = 200.0        # N: smaller spikes aren't logged as strikes
     fist_grip: float = 0.2           # grip command above which the hand is a closed fist
-    # Punch kinjite: a closed fist landing on the opponent's head harder than the
-    # midpoint of bruise_force and full_drain_head (the *base* values, not scaled
-    # by the victim's toughness) loses the bout, if the fist was driven in at
-    # least punch_min_speed (so walking face-first into a raised fist isn't a foul).
-    punch_min_speed: float = 1.0     # m/s, the hand's own speed toward the struck body
+    # Punch kinjite: a closed fist landing on the opponent's head with a smacking
+    # force past the midpoint of bruise_force and full_drain_head (the *base*
+    # values, not scaled by the victim's toughness) loses the bout. Its speed is the
+    # fist's own toward the head, so walking face-first into a raised fist isn't one.
 
     @property
     def punch_foul(self) -> float:
         return 0.5 * (self.bruise_force + self.full_drain_head)
+
+    def smack(self, peak: float, speed: float) -> float:
+        """Smacking force (N): a contact force spike's `peak` scaled by the speed
+        (m/s) it was met at, min(1, speed / smack_speed); see smack_speed."""
+        return peak * min(1.0, max(0.0, speed) / self.smack_speed)
 
 
 @dataclass

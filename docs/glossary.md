@@ -47,7 +47,10 @@ depends on the stage:
   ends the episode), and settled on the spot (within 0.3 m, chest within 25° of the asked
   facing) by its deadline, 1.5 s + start distance / 0.5 m/s, then held there for at least
   90% of the rest (`task_ok`; until 2026-11-18: the hips' mean distance at most 0.3 m);
-- `goto_opponent`: survived, and over the last 3 s held the stand-off range, chest square to them (`task_ok`);
+- `goto_opponent`: survived, and either put the opponent down or out (`win`), or reached them
+  (touching) by its deadline, 1.5 s + starting gap / 0.5 m/s (`task_ok`; earlier on 2026-11-18:
+  leaning on them, push >= 5% of its weight, for 80% of the rest; before that, over the last 3 s
+  held a 0.85 m stand-off from them);
 - `drills_push`, `drills`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
   they didn't lose on their own), without falling or going out;
 - `mannequin_*` (retired): felled or pushed out the mannequin as commanded (`win`), without falling or going out;
@@ -150,9 +153,9 @@ holds the hips near the asked height (training wheels plus a press), only as an
 opening help (full for the first 1 s of an episode, gone by 2 s: `Stage.hh_time`,
 `hh_fade`; other stages help all episode); goto_facing
 gets a velocity hint (the velocity-command inputs ask for a walk at the spot, scaled
-by the hand-hold); goto_opponent starts nearer the opponent, with the same hint at
-the stand-off point, goto_facing's facing command turned to them, and its gaze
-blended toward their head; the drills start nearer, with the pair shifted toward
+by the hand-hold); goto_opponent starts nearer the opponent, with its gaze blended
+toward their head, and in a share of episodes equal to the hand-hold a spot inside
+them as goto_facing's goal, with its facing command turned to them; the drills start nearer, with the pair shifted toward
 the bales behind the opponent and a velocity hint at them (backward, for hiki, once
 touching); their `strength` dial, apart from the hand-hold, sets the opponent's
 muscles, and `style` the strategy shaping. Action help goes

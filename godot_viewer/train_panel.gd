@@ -120,6 +120,9 @@ const GATE_TERMS := {
 	"held": ["holds the spot", "held: once its deadline has passed (1.5 s + start distance / 0.5 m/s), the share\n" +
 		"of the episode the wrestler stays on the spot (within 0.3 m, chest within 25° of the asked\n" +
 		"facing). Success also needs it settled there by the deadline."],
+	"pressed": ["leans on them", "pressed: once its deadline has passed (1.5 s + starting gap / 0.5 m/s), the share\n" +
+		"of the episode the wrestler is leaning on the opponent (pushing with at least 5% of its\n" +
+		"weight). Success also needs contact by the deadline; putting them down or out is a win."],
 }
 
 const ACTION_GROUPS := [

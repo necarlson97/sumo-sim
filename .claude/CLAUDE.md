@@ -51,6 +51,17 @@ bruises come from the "events" impacts (`bruise` size from `Wrestler.bruise_size
 Joint injuries (`sumo/injuries.py`: energy taken past a joint's end of range, recorded
 per bout into the wrestler file's `injuries`) show as bandage wraps either side of the joint
 (`wraps.gd`): in bout replays from meta `"wraps"`, on cards and posed wrestlers from the file.
+The skin moves without the physics knowing (`skin.gd`, `skin.gdshaderinc`, included by
+toon / outline / toon_mark / wraps / face_art / blood, world space, uniforms per body part so
+marks, hair, wraps, face art and nosebleeds ride it; anything new drawn on the skin rides too
+if its shader includes it, calls `skin_displace` in `vertex()` and its mesh hangs under its
+part node, where `skin.gd` finds it): a dent and ring per blow (size from the smacking force, sharpness from the
+closing speed; replays log every one from `HitConfig.ripple_force` up as "ripples"), the skin
+pulled toward a gripping hand and snapping back (grip rows carry the anchor and pull), and
+soft parts jiggling from the body's acceleration. All closed-form in the replay clock, so
+slowmo and scrubbing work; spreads through joints (`MAX_HOPS`, `HOP_FADE`). In the hit lab:
+`TAPS` / `GRABS` / `JOLTS`, G + drag grabs, J jolts, `[ ]` or `--slow=K` slow the clock,
+`--skin=K` scales it (0 off), `--cam=side` shows it in profile.
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
 then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round
@@ -167,10 +178,19 @@ unless the wrestler's roster file sets `"pose"`, so one wrestler can show two.
 The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
 seeded archipelago with each stable's dot and the subway, seen tilted: land
 `world_terrain.gdshader`, sea `world_ocean.gdshader`, everything drawn over it
-(lines, rides, rings, dots, smoke, clouds) `world_map_overlay.gd`. One showing per host:
+(lines, rides, rings, dots, smoke, clouds, boat wakes, whale spouts, island and sea names curved
+along paths from `sumo/worldlabels.py` (English names like "Fire Turtle" over each island, kanji under
+it; the sea's English up top, kanji below, off-white; sans live, Yuji Syuku on the print), islands in a shade of the sea's blue, rippled as if under the
+water by `world_label_water.gdshader` on their own layer, fading as it zooms) `world_map_overlay.gd`, and
+the props (`world_props.gd`, `world_prop.gdshader`: swaying trees by biome, houses round each
+stable, a torii per main island, sailing boats; placed by `sumo/worldprops.py` into world.json). One showing per host:
 pause, rings on the host, each visitor's ride filling in its stable's hue, zoom in, fade
 (`finished`); alone it loops through the hosts (left/right steps, space restarts):
-`-- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=]`.
+`-- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=] [--paper]`.
+`--paper` (P toggles) is the print: straight down (ortho), the map drawn by `world_paper.gdshader`
+as riso spot inks overprinted on paper (blue sea and shade, yellow / green / coral land, a
+navy key plate for contours, hatching and the frame), each off register, wobbled, thinned
+and starved as `banzuke_ink` / `tegata`, and the overlay through `banzuke_ink.gdshader`.
 It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 (`sumo/worldgen.py` terrain, `sumo/worldnet.py` stables + subway):
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),

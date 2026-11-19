@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from sumo import worldgen as wg  # noqa: E402
 from sumo import worldnet as wn  # noqa: E402
+from sumo import worldprops as wp  # noqa: E402
+from sumo import worldlabels as wl  # noqa: E402
 
 
 def _hex(s: str) -> np.ndarray:
@@ -373,7 +375,9 @@ def export(seed: int, size: int = 384, canon: bool = False, river_px: int = 1024
     rivers.png  river_px square, white rivers on black
     world.json  seed, n, wind, stations [{id, x, y}], edges [{a, b, cost,
                 path: filleted octilinear [[x, y], ...] from a to b}], lines
-                [{name, colour, stations}], volcanoes [{x, y, age, active}]
+                [{name, colour, stations}], volcanoes [{x, y, age, active}],
+                props (sumo/worldprops.py: trees, houses, torii, boats, whales),
+                labels (sumo/worldlabels.py: island and sea names, curved paths)
     and data/world/canon.json {"seed": S} with --canon (or if there is none).
     """
     stables = load_stables()
@@ -407,6 +411,8 @@ def export(seed: int, size: int = 384, canon: bool = False, river_px: int = 1024
         "volcanoes": [{"x": r6(v.x), "y": r6(v.y), "age": r6(v.age), "active": bool(v.age < 0.3 and v.island >= 0)}
                       for v in w.volcanoes],
         "main_islands": w.main_islands,
+        "props": wp.scatter(w, net),
+        "labels": wl.place_labels(w, net),
     }
     (out / "world.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     cp = ROOT / "data" / "world" / "canon.json"

@@ -35,6 +35,9 @@ SELF_DIM = SELF_DIM_PRE_GAIT + GAIT_OBS
 OPP_DIM = 37
 BOX_DIM = 17
 ACTION_LIMIT = 4.0
+# N: lighter opponent / box contacts don't have their closing speed measured (impacts
+# need far more than this, so it only saves the work)
+SPEED_MIN_FORCE = 20.0
 # Who is wrestling (added for body randomization, at the very end so every older
 # layout is a prefix-with-gaps of today's): own height and weight z, the log of
 # each of own Modifiers (as the tags declare them), the opponent's height and
@@ -404,6 +407,7 @@ class SumoEnv(gym.Env):
         self.height_log = []      # per frame, the stage's asked-for pelvis height (m, None = none)
         self.press_log = []       # per frame, N the stage presses the hips down with (Stage.down_press)
         self.hint_log = []        # per frame, the stage's velocity hint (world xy m/s, None = none; Stage.vel_hint)
+        self.goal_log = []        # per frame, the spot the stage wants reached (world xy m, None = none; Stage.goal_spot)
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
@@ -413,11 +417,14 @@ class SumoEnv(gym.Env):
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
-        self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "touches": [], "motion": []}
+        self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "ripples": [], "touches": [], "motion": []}
                           for _ in self.wrestlers]
         self._impact_new = [[] for _ in self.wrestlers]
         self._impact_open = [{} for _ in self.wrestlers]     # region -> unfinished impact
         self._hits_seen = [len(w.hits) for w in self.wrestlers]
+        self._ripple_new = [[] for _ in self.wrestlers]
+        self._ripple_open = [{} for _ in self.wrestlers]     # region -> unfinished ripple
+        self._ripples_seen = [len(w.ripples) for w in self.wrestlers]
         self._slid_seen = [[g.slid for g in w.grips] for w in self.wrestlers]
         self._grip_ends = [[None, None] for _ in self.wrestlers]
         self._floor_seen = [set() for _ in self.wrestlers]     # geoms on the floor last step
@@ -562,6 +569,7 @@ class SumoEnv(gym.Env):
         self.height_log.clear()
         self.press_log.clear()
         self.hint_log.clear()
+        self.goal_log.clear()
         self.stall_log.clear()
         self.lead_t = 0.0
 
@@ -612,13 +620,16 @@ class SumoEnv(gym.Env):
         for w in self.wrestlers:
             w.foot_contact[:] = 0.0
         region_force = [np.zeros(3) for _ in self.wrestlers]
+        # per wrestler and region, the fastest closing speed (m/s) of a contact on it
+        region_speed = [np.zeros(3) for _ in self.wrestlers]
+        body_vel = {}       # body -> its 6D velocity this step (computed once, for contacts that matter)
         # per wrestler, each hand's force on the opponent and its strongest contact
         hand_force = [np.zeros(2) for _ in self.wrestlers]
         hand_best = [[None, None] for _ in self.wrestlers]
         if n == 0:
             if dt is not None:
-                for w, rf in zip(self.wrestlers, region_force):
-                    w.take_contact_forces(rf, dt)
+                for w, rf, rs in zip(self.wrestlers, region_force, region_speed):
+                    w.take_contact_forces(rf, dt, rs)
                 for s in self.strikes:
                     s.step(hand_force[s.i], hand_best[s.i], dt)
                 if self.finish is not None:
@@ -667,10 +678,15 @@ class SumoEnv(gym.Env):
                     f = d.contact.frame[ci].reshape(3, 3).T @ self._f6[:3]
                     self._feel[ob][self._limb_of[int(b)]] += f
                     self._feel[oa][self._limb_of[int(a)]] -= f
+                v = self._closing_speed(ci, int(a), int(b), body_vel) if fn > SPEED_MIN_FORCE else 0.0
                 if oa >= 0:
-                    region_force[oa][self.wrestlers[oa].geom_region[int(a)]] += fn
+                    r = self.wrestlers[oa].geom_region[int(a)]
+                    region_force[oa][r] += fn
+                    region_speed[oa][r] = max(region_speed[oa][r], v)
                 if ob >= 0:
-                    region_force[ob][self.wrestlers[ob].geom_region[int(b)]] += fn
+                    r = self.wrestlers[ob].geom_region[int(b)]
+                    region_force[ob][r] += fn
+                    region_speed[ob][r] = max(region_speed[ob][r], v)
                 if oa >= 0 and ob >= 0:
                     if self.finish is not None:
                         self.finish.add_contact(oa, int(a), int(b), fn, dt)
@@ -697,8 +713,8 @@ class SumoEnv(gym.Env):
                 i, h = hand_of[b]
                 touching[i][h].add(a)
         if dt is not None:
-            for w, rf in zip(self.wrestlers, region_force):
-                w.take_contact_forces(rf, dt)
+            for w, rf, rs in zip(self.wrestlers, region_force, region_speed):
+                w.take_contact_forces(rf, dt, rs)
             for s in self.strikes:
                 s.step(hand_force[s.i], hand_best[s.i], dt)
             if self.finish is not None:
@@ -707,11 +723,41 @@ class SumoEnv(gym.Env):
             self._note_impacts()
         return touching
 
+    def _closing_speed(self, ci: int, a: int, b: int, cache: dict) -> float:
+        """How fast (m/s) contact ci's two geoms are coming together along its
+        normal, at the contact point (0 if separating). Body velocities are
+        cached for the physics step in `cache`."""
+        m, d = self.model, self.data
+        p = d.contact.pos[ci]
+        vel = []
+        for g in (a, b):
+            body = int(m.geom_bodyid[g])
+            if body not in cache:
+                v6 = np.zeros(6)
+                mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_BODY, body, v6, 0)
+                cache[body] = v6
+            v6 = cache[body]
+            vel.append(v6[3:] + np.cross(v6[:3], p - d.xpos[body]))
+        n = d.contact.frame[ci][:3]          # from geom1 (a) toward geom2 (b)
+        return max(0.0, float((vel[0] - vel[1]) @ n))
+
     def _note_impacts(self):
         """For the replay's faces: which side each new impact landed on, and
         whether the opponent delivered it."""
         d = self.data
         for i, w in enumerate(self.wrestlers):
+            # (any step a region's ripple is under way unplaced, not only its first:
+            # the strongest contact may have been elsewhere then)
+            if w.rip_peak.any() and self._cf[i] > 0.0:
+                _, geom, cp, _ = self._cmax[i]
+                if geom >= 0:
+                    region = w.geom_region.get(geom, 1)
+                    if w.rip_peak[region] > 0.0 and region not in self._ripple_open[i]:
+                        body = int(self.model.geom_bodyid[geom])
+                        rip = {"body": body - 1, "local": d.xmat[body].reshape(3, 3).T @ (cp - d.xpos[body]),
+                               "region": region}
+                        self._ripple_open[i][region] = rip
+                        self._ripple_new[i].append(rip)
             if not w.impact_onset or self._cf[i] <= 0.0:
                 continue
             p = self._cp[i] / self._cf[i]
@@ -1065,6 +1111,8 @@ class SumoEnv(gym.Env):
         self.press_log.append(0.0 if self._controlled is not None else round(float(self.stage.down_press()), 1))
         v = self.stage.vel_hint(self) if self._controlled is None else None
         self.hint_log.append(None if v is None else [round(float(v[0]), 4), round(float(v[1]), 4)])
+        g = self.stage.goal_spot(self) if self._controlled is None else None
+        self.goal_log.append(None if g is None else [round(float(g[0]), 4), round(float(g[1]), 4)])
         s = self.stage.stall_level(self) if self._controlled is None else None
         self.stall_log.append(None if s is None else round(float(s), 3))
         t = round(self.rec_t, 3)
@@ -1088,7 +1136,10 @@ class SumoEnv(gym.Env):
                 held = g.active and g.max_force > 0
                 row.append((g.body - 1 if held else -1,
                             round(min(1.0, float(np.linalg.norm(g.force)) / g.max_force), 3) if held else 0.0,
-                            round(g.stamina, 3), round(1000.0 * (g.slid - self._slid_seen[i][h]), 1)))
+                            round(g.stamina, 3), round(1000.0 * (g.slid - self._slid_seen[i][h]), 1),
+                            # where it holds (the held body's frame) and hand minus anchor (world)
+                            *(np.round(g.local, 4).tolist() if held else [0.0] * 3),
+                            *(np.round(g.pull, 4).tolist() if held else [0.0] * 3)))
                 self._slid_seen[i][h] = g.slid
                 if self._grip_ends[i][h]:
                     log["grip_ends"].append({"t": t, "hand": "lr"[h], "why": self._grip_ends[i][h]})
@@ -1109,12 +1160,31 @@ class SumoEnv(gym.Env):
                 imp["t"] = t
                 log["impacts"].append(imp)
             self._impact_new[i] = []
-            for region, peak, drain in w.hits[self._hits_seen[i]:]:      # impacts that just ended
+            for k, (region, peak, drain) in enumerate(w.hits[self._hits_seen[i]:], self._hits_seen[i]):  # impacts that just ended
                 imp = self._impact_open[i].pop(("head", "torso", "limb").index(region), None)
                 if imp is not None:
+                    raw, speed = w.hit_detail[k]
+                    if peak < w.hit_cfg.bruise_force and imp in log["impacts"]:
+                        log["impacts"].remove(imp)       # too slow to be a blow: a lean, a brush
+                        continue
                     imp["peak"], imp["drain"] = round(peak, 1), round(drain, 4)
+                    imp["raw_peak"], imp["speed"] = round(raw, 1), round(speed, 3)
                     imp["bruise"] = round(w.bruise_size(region, peak), 4)
             self._hits_seen[i] = len(w.hits)
+            # ripples (for the replay's skin): logged at onset, sized once over
+            for rip in self._ripple_new[i]:
+                rip["t"] = t
+                log["ripples"].append(rip)
+            self._ripple_new[i] = []
+            for region, smack, raw, speed in w.ripples[self._ripples_seen[i]:]:
+                rip = self._ripple_open[i].pop(("head", "torso", "limb").index(region), None)
+                if rip is None or rip not in log["ripples"]:
+                    continue
+                if smack < w.hit_cfg.ripple_min:
+                    log["ripples"].remove(rip)
+                    continue
+                rip["smack"], rip["raw_peak"], rip["speed"] = round(smack, 1), round(raw, 1), round(speed, 3)
+            self._ripples_seen[i] = len(w.ripples)
 
     def _motion_row(self, i: int) -> list:
         """MOTION_FIELDS (replay.py) for wrestler i, from the finish tracker's latest

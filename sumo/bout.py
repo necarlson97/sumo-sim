@@ -74,7 +74,7 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
         how = "out" if env.events["out_of_ring"][loser] else "fell"
     if how == "kinjite":      # a foul loss is recorded as hansoku, not a technique
         foul = env.strikes[loser].foul
-        kimarite, finish = "hansoku", {"foul": "punch", "peak": foul["peak"], "speed": foul["speed"],
+        kimarite, finish = "hansoku", {"foul": "punch", "peak": foul["peak"], "smack": foul["smack"], "speed": foul["speed"],
                                        "part": foul["part"], "hand": foul["hand"]}
     else:
         kimarite, finish = classify(env, winner)
@@ -87,7 +87,8 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
                        "kimarite": kimarite, "finish": finish,
                        "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
                        "injuries": {"east": injuries[0], "west": injuries[1]},
-                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))}})
+                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))}},
+                      props=())          # a real bout: both wrestlers are themselves
     drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
     return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries)
 

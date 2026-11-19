@@ -19,8 +19,9 @@ extends Node3D
 ##                     them; pusher's colour, bigger the faster
 ##   trip              a corner flash where a leg hooks the opponent's leg, at the
 ##                     tripper's nearest foot; tripper's colour
-##   back_turned       an anger mark beside the head of a wrestler who has turned
-##                     their back on a close opponent; opponent's colour
+##   back_turned       an anger mark on the left temple of a wrestler who has
+##                     turned their back on a close opponent, fading as that
+##                     temple turns from the camera; their own colour
 ##   morozashi         a sparkle between the hands while both holds are inside
 ##                     the opponent's arms; gripper's colour
 ##   lift              a flying bird under a wrestler with both feet off the
@@ -33,7 +34,9 @@ extends Node3D
 ##                     clay and a bobbing arrow above it, drawn over everything;
 ##                     the toucher's colour
 ##   target_mark, target_arrow
-##                     a spot to reach (a goto stage's "target"): an O on the
+##                     a spot to reach (a goto stage's "target", or a moving one,
+##                     the replay's "goal": goto_opponent's hand-hold goal,
+##                     following it frame by frame): an O on the
 ##                     clay and an arrow above it pointing down at it, drawn
 ##                     over everything, the whole replay; the gyoji's robe colour.
 ##                     The same pair marks how far a training wrestler got when the
@@ -147,7 +150,8 @@ const BACK_FACING := -0.6             # facing the opponent below this (> ~127 d
                                       # stricter than kimarite.BACK_TURNED, so half-turned doesn't count
 const BACK_UPRIGHT := 0.5             # ... counted only with the chest this upright (its forward this level)
 const BACK_NEAR := 1.3                # m between hips, so a wrestler alone isn't "back turned"
-const BACK_SIZE := 0.34
+const BACK_SIZE := 0.17
+const BACK_TEMPLE := Vector3(0.35, 0.45, -0.82)   # head frame (fwd +x, up +y, left -z): the left temple
 const MOROZASHI_SIZE := 0.42
 const SWEAT_EFFORT := 0.16            # 2x StaminaConfig.body_rest_level: well past what recovers
 const SWEAT_SMOOTH := 0.3             # s of effort averaged
@@ -208,6 +212,8 @@ var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stage
 var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
+var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
+var _goal_at: Array = []    # per frame, world [x, z] or null
 var press_label: Label3D  # the overhead press's "N" label, beside its hand
 var _bodies: Array = []
 var _index := {}
@@ -231,6 +237,9 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			prefixes.append(str(n).trim_suffix("pelvis"))
 	var colour := func(p: String) -> Color:
 		return looks[p]["skin"] if looks.has(p) else Style.CORAL
+	# the gyoji's robe (the stage's asks are in it) is worked out from the wrestlers
+	# but props, as gyoji.gd does: a prop's greys have no hue
+	var robe_skins: Array = prefixes.filter(func(q): return not Style.is_prop(data, q)) 		.map(func(q): return colour.call(q))
 	var opponent := func(p: String) -> String:
 		for q in prefixes:
 			if q != p:
@@ -253,7 +262,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	for p in prefixes:
 		var opp: String = opponent.call(p)
 		if opp != "":
-			_add_back_turned(p, opp, colour.call(opp))
+			_add_back_turned(p, opp, colour.call(p))
 	for p in prefixes:
 		var opp: String = opponent.call(p)
 		var tint: Color = colour.call(opp) if opp != "" else Style.CORAL
@@ -265,10 +274,9 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	if not prefixes.is_empty():
 		_add_holds(data, colour.call(prefixes[0]), prefixes[0])
 		_add_control(data, colour.call(prefixes[0]), prefixes[0])
-		var skins0: Array = prefixes.map(func(q): return colour.call(q))
-		_add_press(data, Style.gyoji_robe(skins0), prefixes[0])
+		_add_press(data, Style.gyoji_robe(robe_skins), prefixes[0])
 	if not prefixes.is_empty():
-		var skins: Array = prefixes.map(func(q): return colour.call(q))
+		var skins: Array = robe_skins
 		_add_target(data, Style.gyoji_robe(skins), prefixes[0])
 		var h := HeightHoop.new()
 		if h.setup(data, bodies, Style.gyoji_robe(skins)):
@@ -651,11 +659,20 @@ func _add_control(data: Dictionary, tint: Color, p: String) -> void:
 			icon["level"] = level
 
 
-## The stage's target. A goal (goto) gets a spot marker; a walk command (vel,
+## The stage's target. A goal (goto) gets a spot marker (a moving one, "goal", too); a walk command (vel,
 ## follow) gets the gliding pace arrow, plus the kick icon on a moving start.
 ## All in the gyoji's robe colour (Style.gyoji_robe, whether or not the gyoji
 ## is shown): the stage's ask, as the referee's.
 func _add_target(data: Dictionary, robe: Color, p: String) -> void:
+	var gl = data.get("goal")
+	if gl is Dictionary:
+		# a spot that moves (goto_opponent's hand-hold goal): the marker rides a
+		# node moved to it each frame (_update_goal)
+		_goal_at = gl["at"]
+		goal_spot = Node3D.new()
+		add_child(goal_spot)
+		_add_spot_marker(Vector3.ZERO, goal_spot, robe, p)
+		_update_goal(0.0)
 	var tg = data.get("target")
 	if not tg is Dictionary:
 		return
@@ -718,6 +735,25 @@ func _add_face_star(at: Vector3, look: Vector3, tint: Color, p: String) -> void:
 	mi.set_instance_shader_parameter("tint", tint)
 	add_child(mi)
 	face_star = {"mi": mi, "at": head, "head": _bodies[_index[p + "head"]]}
+
+
+## Move the moving target's node to the replay's "goal" at t (between frames
+## blended; where it has none, it stays where it last was).
+func _update_goal(t: float) -> void:
+	if goal_spot == null or _goal_at.is_empty():
+		return
+	var f := maxf(t, 0.0) / dt
+	var i := clampi(int(f), 0, _goal_at.size() - 1)
+	var j := mini(i + 1, _goal_at.size() - 1)
+	var a = _goal_at[i]
+	var b = _goal_at[j]
+	if a == null and b == null:
+		return
+	if a == null or b == null:
+		var c = b if a == null else a
+		goal_spot.position = Vector3(c[0], 0, c[1])
+		return
+	goal_spot.position = Vector3(a[0], 0, a[1]).lerp(Vector3(b[0], 0, b[1]), f - i)
 
 
 func _update_face_star() -> void:
@@ -900,8 +936,9 @@ func _add_morozashi(data: Dictionary, events: Array, colour: Callable) -> void:
 				icon["pulse"] = true
 
 
-## An anger mark beside the head of a wrestler whose back is to a close
-## opponent: chest forward (made level) pointing away from them.
+## An anger mark on the left temple of a wrestler whose back is to a close
+## opponent (chest forward, made level, pointing away from them), in the head's
+## frame so it turns with the head.
 func _add_back_turned(p: String, q: String, tint: Color) -> void:
 	if not (_index.has(p + "chest") and _index.has(q + "pelvis") and _geoms.has(p + "head")):
 		return
@@ -916,12 +953,16 @@ func _add_back_turned(p: String, q: String, tint: Color) -> void:
 		var to := Vector2(b.x - a.x, b.z - a.z)
 		return level.length() > BACK_UPRIGHT and to.length() < BACK_NEAR \
 			and level.normalized().dot(to.normalized()) < BACK_FACING
-	var r := float(_geoms[p + "head"]["size"][0])
+	var g: Dictionary = _geoms[p + "head"]
+	var hq: Array = g["quat"]
+	var xf := Transform3D(Basis(Quaternion(hq[0], hq[1], hq[2], hq[3])), _geom_pos(p + "head"))
+	var dir := BACK_TEMPLE.normalized()
+	var at := xf * (dir * float(g["size"][0]) * 1.1)     # just off the skin
 	for s in _spans(_frames.size(), back, SPAN_MERGE, SPAN_MIN + 0.05):
-		var icon := _add("back_turned", s[0] * dt, s[1] * dt, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
-			Vector3(0, r * 0.4, 0), BACK_SIZE, tint, p)
+		var icon := _add("back_turned", s[0] * dt, s[1] * dt, _bodies[_index[p + "head"]], at,
+			Vector3.ZERO, BACK_SIZE, tint, p)
 		if not icon.is_empty():
-			icon["beside"] = -r * 1.3      # the side away from the sweat
+			icon["facing"] = xf.basis * dir      # body frame: faded out as this turns from the camera
 
 
 ## Droplets running down beside the head while effort (smoothed) is well above
@@ -997,6 +1038,7 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 func update(t: float) -> void:
 	_update_pushes(t)
 	_update_pace(t)
+	_update_goal(t)
 	_update_face_star()
 	if hoop:
 		hoop.update(t)
@@ -1059,6 +1101,11 @@ func update(t: float) -> void:
 			fade = 1.0 - run * run
 		if icon.has("beside") and cam:
 			lift += cam.global_transform.basis.x * float(icon["beside"])
+		if icon.has("facing") and cam:
+			# drawn over everything: gone while its spot faces away, so it never sits on the face
+			var b: Node3D = icon["body"]
+			var to_cam := (cam.global_position - b.global_transform * (icon["local"] as Vector3)).normalized()
+			fade *= smoothstep(-0.25, 0.2, (b.global_transform.basis * (icon["facing"] as Vector3)).normalized().dot(to_cam))
 		if icon.has("pulse"):
 			size *= 1.0 + 0.15 * sin(TAU * 2.5 * t)
 		var body: Node3D = icon["body"]

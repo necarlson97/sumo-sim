@@ -25,12 +25,38 @@ _GEOM_TYPES = {
 }
 
 
-GRIP_FIELDS = ["body", "force", "stamina", "slip_mm"]
+GRIP_FIELDS = ["body", "force", "stamina", "slip_mm", "ax", "ay", "az", "px", "py", "pz"]
 MOTION_FIELDS = ["drive", "push", "facing", "leg", "inside_l", "inside_r"]
 
 
 def _pos(p):
     return [round(float(p[0]), 4), round(float(p[2]), 4), round(float(-p[1]), 4)]
+
+
+def _ripples(w, rips):
+    """A wrestler's logged ripples for the replay; one still under way when the
+    episode stopped (often the blow that ended it) is sized from where it got to."""
+    out = []
+    for r in rips:
+        r = dict(r)
+        k = r.pop("region", None)
+        if "smack" not in r:
+            if k is None or w.rip_peak[k] <= 0.0:
+                continue
+            raw, speed = float(w.rip_peak[k]), float(w.rip_speed[k])
+            r["smack"] = round(raw * min(1.0, speed / w.hit_cfg.smack_speed), 1)
+            if r["smack"] < w.hit_cfg.ripple_min:
+                continue
+            r["raw_peak"], r["speed"] = round(raw, 1), round(speed, 3)
+        r["local"] = _pos(r["local"])
+        out.append(r)
+    return out
+
+
+def _grip_row(hand):
+    """One hand's GRIP_FIELDS, its vectors turned into the viewer's axes."""
+    hand = list(hand)
+    return hand[:4] + _pos(hand[4:7]) + _pos(hand[7:10]) if len(hand) >= 10 else hand
 
 
 def _quat(q):   # -> Godot Quaternion(x, y, z, w)
@@ -80,7 +106,10 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
 
 
 def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = None,
-                  values: list[float] | None = None):
+                  values: list[float] | None = None, props=None):
+    """`props`: indices of the wrestlers that are props (driven by a frozen policy or
+    held by the stage, never trained: the viewer draws them monochrome, with no
+    card). None: everyone but wrestler A, as in any training stage; a bout passes ()."""
     m = env.model
     nb = m.nbody - 1
     geoms = []
@@ -121,12 +150,19 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     # per wrestler, for the viewer's event icons:
     #   grips      per frame, GRIP_FIELDS for the left hand then the right: the
     #              body held (index, -1 = none), force / that hold's max, grip
-    #              stamina, and mm the hold slipped during the frame
+    #              stamina, mm the hold slipped during the frame, where it holds
+    #              (a: in the held body's frame) and hand minus that anchor (p: m, world)
     #   grip_ends  {t, hand "l"/"r", why "release" (let go) / "break" (torn away)}
     #   impacts    {t, body, local (point in that body's frame), region, by (the
     #              attacking wrestler's index, None for anything else), with (the
-    #              attacker's part that landed it), and once over: peak N, drain,
-    #              bruise (its bruise's size, 0..1: Wrestler.bruise_size)}
+    #              attacker's part that landed it), and once over: peak (its smacking
+    #              force, N: raw_peak x min(1, speed / HitConfig.smack_speed)), raw_peak
+    #              (N), speed (closing m/s), drain, bruise (its bruise's size, 0..1:
+    #              Wrestler.bruise_size)}. Ones whose smacking force came under
+    #              bruise_force (leans, brushes) are dropped once over
+    #   ripples    every contact spike from HitConfig.ripple_force up, for the skin's
+    #              dents and rings (godot_viewer/skin.gd): {t, body, local, smack (its
+    #              smacking force, N), raw_peak, speed (closing m/s)}
     #   touches    {t, part, at (world point), kind "down" (not a foot) / "out" (a
     #              foot outside the ring), outside}
     #   hand_strikes  every strike this wrestler's hands landed on the opponent
@@ -142,9 +178,10 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     if elog and len(elog[0]["grips"]) == len(frames):
         strikes = getattr(env, "strikes", [])
         for i, (w, e) in enumerate(zip(env.wrestlers, elog)):
-            events.append({"prefix": w.p, "grips": [[x for hand in f for x in hand] for f in e["grips"]],
+            events.append({"prefix": w.p, "grips": [[x for hand in f for x in _grip_row(hand)] for f in e["grips"]],
                            "grip_ends": e["grip_ends"],
                            "impacts": [{**imp, "local": _pos(imp["local"])} for imp in e["impacts"]],
+                           "ripples": _ripples(w, e.get("ripples", [])),
                            "touches": [{**tc, "at": _pos(tc["at"])} for tc in e["touches"]],
                            "hand_strikes": [{**s, "local": _pos(s["local"]), "at": _pos(s["at"])}
                                             for s in (strikes[i].events if strikes else [])],
@@ -152,7 +189,8 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius, "dohyo": bool(env.stage.scene.dohyo),
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
-            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {}}
+            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": getattr(env, "result", None), "meta": meta or {},
+            "props": [env.wrestlers[i].p for i in (range(1, len(env.wrestlers)) if props is None else props)]}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
     # world), at (point in the body's frame)}; drawn as arrows by the viewer.
     # One past bruise_force also has hit (where it meets the skin, body frame)
@@ -210,6 +248,12 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
         data["hint"] = {"body": int(w.b["pelvis"]) - 1,
                         "full": float(getattr(env.stage, "hh_speed", 0.35)),
                         "vel": [None if v is None else [v[0], round(-v[1], 4)] for v in hint]}
+    # a spot to reach that moves (goto_opponent's hand-hold goal, following them),
+    # for the viewer's O-and-arrow ground target: {at (per frame, world [x, z] in
+    # Godot axes, null = none)}; only if there was any. (A fixed one is "target".)
+    glog = getattr(env, "goal_log", None)
+    if glog and len(glog) == len(frames) and any(g is not None for g in glog):
+        data["goal"] = {"at": [None if g is None else [g[0], round(-g[1], 4)] for g in glog]}
     # a no-progress ending (goto_facing's stall), for the viewer's floor ring
     # (godot_viewer/stall_ring.gd): {body (the pelvis), level (per frame, 0..1, 1 =
     # the episode ends; null = none), ok_dist (m: hips this near the target's "at"

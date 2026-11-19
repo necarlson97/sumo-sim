@@ -16,6 +16,7 @@ Each finished strike is a dict (times are sim seconds):
     speed       m/s, the hand's own speed toward the struck body at onset (or
                 the step before, whichever is more: contact slows it at once)
     peak        N, highest force spike
+    smack       N, its smacking force (HitConfig.smack: peak scaled by speed)
     part        the opponent's geom that took the peak (prefix stripped: "head", ...)
     region      "head" / "torso" / "limb"
     body        that geom's body index - 1 (as in replay frames)
@@ -23,9 +24,10 @@ Each finished strike is a dict (times are sim seconds):
     at          the same point in world coordinates
     kinjite     this strike was a punch foul
 
-A punch foul is a fist on the head with spike >= HitConfig.punch_foul while
-driven at >= punch_min_speed. It is flagged the moment the spike crosses the
-line (not when the event ends) and stays in `foul`; the stage ends the bout.
+A punch foul is a fist on the head with smacking force >= HitConfig.punch_foul
+(the hand's own speed, so a face walking into a still fist isn't one). It is
+flagged the moment it crosses the line (not when the event ends) and stays in
+`foul`; the stage ends the bout.
 """
 from __future__ import annotations
 
@@ -74,16 +76,16 @@ class StrikeTracker:
                     u /= max(float(np.linalg.norm(u)), 1e-6)
                     speed = max(float(vel @ u), float(self.prev_vel[h] @ u))
                     ev = self.open[h] = {"t0": round(float(d.time), 4), "hand": "lr"[h],
-                                         "speed": round(speed, 2), "peak": 0.0, "kinjite": False}
+                                         "speed": round(speed, 2), "peak": 0.0, "smack": 0.0, "kinjite": False}
                 if spike[h] > ev["peak"]:
                     cmd = float(self.w.grip_cmd[h])
                     region = REGIONS[opp.geom_region.get(int(geom), 1)]
-                    ev.update(peak=round(float(spike[h]), 1), part=env.model.geom(geom).name[len(opp.p):],
+                    ev.update(peak=round(float(spike[h]), 1), smack=round(c.smack(float(spike[h]), ev["speed"]), 1), part=env.model.geom(geom).name[len(opp.p):],
                               region=region, body=body - 1, grip=round(cmd, 3),
                               fist=cmd > c.fist_grip, held=bool(self.w.grips[h].active),
                               local=d.xmat[body].reshape(3, 3).T @ (p - d.xpos[body]), at=p.copy())
                     if (self.foul is None and ev["fist"] and region == "head"
-                            and spike[h] >= c.punch_foul and ev["speed"] >= c.punch_min_speed):
+                            and ev["smack"] >= c.punch_foul):
                         ev["kinjite"] = True
                         self.foul = ev
             elif ev is not None:

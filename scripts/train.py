@@ -424,6 +424,11 @@ def main():
     ap.add_argument("--mirror-ramp", type=float, default=2e6,
                     help="timesteps from the rung's start over which the mirror weight ramps in")
     ap.add_argument("--mirror-vf", type=float, default=0.5, help="critic's share of the mirror loss")
+    ap.add_argument("--distill", type=float, default=0.0,
+                    help="goal self-distillation weight (sumo/goal_distill.py: no-goal opponent samples pulled "
+                         "toward the policy's own action with the goal filled in from the opponent; 0 = off)")
+    ap.add_argument("--distill-fade", type=float, default=0.0,
+                    help="timesteps from the run's first distilled step over which the weight fades to 0 (0 = never)")
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
@@ -524,7 +529,7 @@ def main():
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
-    if args.mirror > 0:
+    if args.mirror > 0 or args.distill > 0:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
     if not args.act_on_device:
@@ -572,6 +577,20 @@ def main():
         model.set_symmetry(args.mirror, args.mirror_vf, args.mirror_ramp, t0)
         print(f"mirror-symmetry loss {args.mirror} (critic share {args.mirror_vf}), ramped in over "
               f"{args.mirror_ramp:.0f} steps from step {t0} (now {model.num_timesteps})", flush=True)
+
+    if args.distill > 0:
+        if args.mirror <= 0:
+            model.set_symmetry(0.0)
+        # the fade counts from the first chunk of this run that distilled
+        mark = os.path.join(run_dir, "distill_start.txt")
+        if not os.path.exists(mark):
+            with open(mark, "w") as f:
+                f.write(str(model.num_timesteps))
+        with open(mark) as f:
+            t0 = int(f.read().strip())
+        model.set_distill(args.distill, args.distill_fade, t0)
+        print(f"goal self-distillation {args.distill}, fading over {args.distill_fade:.0f} steps from step {t0} "
+              f"(now {model.num_timesteps}: {model.current_distill_coef():.3f})", flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

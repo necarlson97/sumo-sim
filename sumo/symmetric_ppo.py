@@ -17,8 +17,12 @@ the run's first step with the loss, kept in mirror_start.txt so a chunked run
 doesn't restart the ramp every chunk): a policy warm-started from an asymmetric
 one shouldn't be yanked into symmetry at once.
 
-train() is SB3 2.9.2's PPO.train with the extra term (marked "# sym"); keep it
-in step with the installed version.
+Optionally (set_distill, train.py --distill) a second extra term, the goal
+self-distillation of sumo/goal_distill.py (marked "# distill"), its weight fading
+linearly to 0 over `distill_fade` timesteps from `distill_t0`.
+
+train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill");
+keep it in step with the installed version.
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.utils import explained_variance
 from torch.nn import functional as F
 
+from . import goal_distill
 from .mirror import ACT, OBS, symmetrize_rms
 
 
@@ -37,6 +42,7 @@ class SymmetricPPO(PPO):
                  sym_ramp: float = 2e6, sym_t0: int = 0, **kwargs):
         super().__init__(*args, **kwargs)
         self.set_symmetry(sym_coef, sym_vf_share, sym_ramp, sym_t0)
+        self.set_distill(0.0)
 
     def set_symmetry(self, coef: float, vf_share: float = 0.5, ramp: float = 2e6, t0: int = 0):
         self.sym_coef, self.sym_vf_share, self.sym_ramp, self.sym_t0 = coef, vf_share, ramp, t0
@@ -46,6 +52,32 @@ class SymmetricPPO(PPO):
         if self.sym_ramp <= 0:
             return self.sym_coef
         return self.sym_coef * float(np.clip((self.num_timesteps - self.sym_t0) / self.sym_ramp, 0.0, 1.0))
+
+    def set_distill(self, coef: float, fade: float = 0.0, t0: int = 0, stand_off: float = 0.3):
+        """Goal self-distillation (sumo/goal_distill.py) at `coef`, fading to 0 over
+        `fade` timesteps from t0 (fade <= 0: no fade)."""
+        self.distill_coef, self.distill_fade, self.distill_t0 = coef, fade, t0
+        self.distill_stand_off = stand_off
+
+    def current_distill_coef(self) -> float:
+        c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
+        if c <= 0 or self.distill_fade <= 0:
+            return max(c, 0.0)
+        return c * float(np.clip(1.0 - (self.num_timesteps - self.distill_t0) / self.distill_fade, 0.0, 1.0))
+
+    def _distill_loss(self, obs: th.Tensor, vn) -> tuple[th.Tensor, float]:
+        """(the mean squared gap between student and teacher mean actions over the
+        samples it applies to, their share of the minibatch)."""
+        rms = vn.obs_rms
+        mean = th.as_tensor(rms.mean, dtype=obs.dtype, device=obs.device)
+        std = th.sqrt(th.as_tensor(rms.var, dtype=obs.dtype, device=obs.device) + vn.epsilon)
+        t_obs, mask = goal_distill.teacher_obs(obs, mean, std, vn.clip_obs, self.distill_stand_off)
+        if not bool(mask.any()):
+            return obs.new_zeros(()), 0.0
+        with th.no_grad():
+            target = self.policy.get_distribution(t_obs[mask]).distribution.mean
+        mu = self.policy.get_distribution(obs[mask]).distribution.mean
+        return th.mean((mu - target) ** 2), float(mask.float().mean())
 
     def _project_log_std(self):
         ls = getattr(getattr(self, "policy", None), "log_std", None)   # (none yet inside load())
@@ -68,6 +100,8 @@ class SymmetricPPO(PPO):
             symmetrize_rms(vn.obs_rms)                                             # sym
         coef = self.current_sym_coef()                                             # sym
         sym_pi_losses, sym_v_losses = [], []                                       # sym
+        dcoef = self.current_distill_coef() if vn is not None and vn.norm_obs else 0.0   # distill
+        distill_losses, distill_shares = [], []                                    # distill
 
         self.policy.set_training_mode(True)
         self._update_learning_rate(self.policy.optimizer)
@@ -124,6 +158,11 @@ class SymmetricPPO(PPO):
                 sym_v_losses.append(sym_v.item())                                  # sym
                 if coef > 0:                                                       # sym
                     loss = loss + coef * (sym_pi + self.sym_vf_share * sym_v)      # sym
+                if dcoef > 0:                                                      # distill
+                    dl, share = self._distill_loss(rollout_data.observations, vn)  # distill
+                    distill_losses.append(dl.item())                               # distill
+                    distill_shares.append(share)                                   # distill
+                    loss = loss + dcoef * dl                                       # distill
 
                 with th.no_grad():
                     log_ratio = log_prob - rollout_data.old_log_prob
@@ -159,6 +198,10 @@ class SymmetricPPO(PPO):
         self.logger.record("train/sym_pi", np.mean(sym_pi_losses))                 # sym
         self.logger.record("train/sym_v", np.mean(sym_v_losses))                   # sym
         self.logger.record("train/sym_coef", coef)                                 # sym
+        if dcoef > 0:                                                              # distill
+            self.logger.record("train/distill", np.mean(distill_losses))           # distill
+            self.logger.record("train/distill_share", np.mean(distill_shares))     # distill
+            self.logger.record("train/distill_coef", dcoef)                        # distill
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
 

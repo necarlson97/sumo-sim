@@ -16,6 +16,10 @@ extends Node3D
 ##   bruise     where it landed, anywhere but the pelvis / mawashi (bruises.gd),
 ##              sized by `strength`, or by ev["bruise"] (0..1) if given
 ##   impact     a quick starburst where it landed
+##   skin       a dent and a ring where it landed, and a kick to soft parts
+##              (skin.gd), sized by ev["smack"] (N) and sharpened by ev["speed"]
+##              (m/s) if given, else from `strength`; skin.gd's grips and jiggle
+##              run on the same clock (record() each step)
 ## Room for more: sweat spray, a camera kick for big blows, ...
 ##
 ## The marks that last (bruises, blood) are kept in `wounds` (wounds.gd), which
@@ -24,6 +28,7 @@ extends Node3D
 const Nosebleed = preload("res://nosebleed.gd")
 const Bruises = preload("res://bruises.gd")
 const Wounds = preload("res://wounds.gd")
+const SkinFx = preload("res://skin.gd")
 const Style = preload("res://style.gd")
 
 const FLINCH_KICK := 4.0      # rad/s of head turn per unit strength
@@ -35,6 +40,7 @@ const STAR_R := 0.07          # m, at full strength
 var w                         # posed_wrestler.gd
 var nosebleed
 var bruises                   # bruises.gd, on w's skin
+var skin                      # skin.gd: dents, ripples, grip pulls, jiggle
 var wounds                    # wounds.gd: the bruises and blood
 var t := 0.0
 var events: Array = []        # blows taken, oldest first (each gets "t")
@@ -57,6 +63,9 @@ func setup(wrestler, wounds_ = null) -> void:
 	nosebleed.setup(w, wounds)
 	bruises = Bruises.new()
 	bruises.setup(w.geoms, wounds)
+	skin = SkinFx.new()
+	skin.track_dt = 1.0 / 120.0
+	skin.setup(w.geoms, w.parts)
 	_star = MeshInstance3D.new()
 	_star.mesh = _star_mesh()
 	var m := StandardMaterial3D.new()
@@ -83,6 +92,7 @@ func reset() -> void:
 	wounds.clear()
 	nosebleed.redraw()
 	bruises.update()
+	skin.reset()
 
 
 func hit(ev: Dictionary) -> void:
@@ -92,9 +102,13 @@ func hit(ev: Dictionary) -> void:
 	_flinch(ev)
 	nosebleed.on_hit(ev)
 	_bruise(ev)
+	var k := float(ev["strength"])
+	skin.add_hit_world(t, Wounds.part_of(str(ev["part"])), ev["point"], float(ev.get("smack", k * SkinFx.SMACK_FULL)),
+		float(ev.get("speed", 0.4 + 1.6 * k)))
 
 
 func step(dt: float) -> void:
+	skin.record(t)
 	t += dt
 	# semi-implicit spring: the head's flinch settles back to rest
 	var c := 2.0 * FLINCH_DAMP * sqrt(FLINCH_K)
@@ -112,6 +126,7 @@ func redraw() -> void:
 		w.breath.update(t)
 	nosebleed.redraw()
 	bruises.update()
+	skin.update(t)
 	_draw_star()
 
 

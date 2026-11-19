@@ -26,6 +26,7 @@ straight arm or pushing from a deep squat is naturally weaker.
 """
 from __future__ import annotations
 
+import copy
 import os
 from dataclasses import replace
 
@@ -171,6 +172,7 @@ class Grip:
         self.force = np.zeros(3)
         self.stamina = 1.0
         self.slid = 0.0            # m the anchor has slipped, in total (for replays)
+        self.pull = np.zeros(3)    # m, world: hand minus anchor while held (for the replay's skin)
         self.ended = None          # "release" / "break" when a hold just ended (a reader clears it)
 
     @property
@@ -286,7 +288,7 @@ class Wrestler:
         # gathered with one precomputed index: the padded slots (dof nv) read that 0.
         size = 8 * 3 * nv
         self._jac_flat = np.zeros(size + 1)
-        self._jac_buf = [self._jac_flat[k * 3 * nv:(k + 1) * 3 * nv].reshape(3, nv) for k in range(8)]
+        self._link_jac_views()
         task, row = np.arange(8)[:, None, None], np.arange(3)[None, :, None]
         dof = self._ik_dofs[:, None, :]
         self._ik_take = np.where(dof < nv, task * 3 * nv + row * nv + dof, size)    # (8, 3, 4)
@@ -312,6 +314,21 @@ class Wrestler:
         self._jacr = np.zeros((3, m.nv))
         self.gait = Gait(gait_params())
         self.reset_control()
+
+    def _link_jac_views(self):
+        """_jac_buf: one (3, nv) view into _jac_flat per IK task (mj_jac* write there)."""
+        nv = self.m.nv
+        self._jac_buf = [self._jac_flat[k * 3 * nv:(k + 1) * 3 * nv].reshape(3, nv) for k in range(8)]
+
+    def __deepcopy__(self, memo):
+        """A plain deep copy, then the Jacobian views re-made: deepcopy turns views into
+        separate arrays, and the copy's IK would read a _jac_flat nothing writes to."""
+        new = self.__class__.__new__(self.__class__)
+        memo[id(self)] = new
+        for k, v in self.__dict__.items():
+            setattr(new, k, copy.deepcopy(v, memo))
+        new._link_jac_views()
+        return new
 
     # ------------------------------------------------------------------
     def reset_control(self):
@@ -342,8 +359,18 @@ class Wrestler:
         self.q_des = self.q_nom.copy()
         self.hit_baseline = np.zeros(3)
         self.hit_peak = np.zeros(3)
-        self.hits: list[tuple[str, float, float]] = []   # (region, peak N, stamina drained)
+        self.hit_speed = np.zeros(3)     # m/s, each open impact's closing speed so far
+        self.hit_approach = np.zeros(3)  # m/s, recent closing speed per region (decaying max)
+        # (region, smacking force N, stamina drained); smacking force under bruise_force
+        # drains nothing (a lean or a brush, not a blow)
+        self.hits: list[tuple[str, float, float]] = []
+        self.hit_detail: list[tuple[float, float]] = []   # per hit: (raw peak N, closing speed m/s)
         self.impact_onset = False   # an impact event began this physics step
+        # ripples (HitConfig.ripple_force): the same, from a lower floor, for the replay's skin
+        self.rip_peak = np.zeros(3)
+        self.rip_speed = np.zeros(3)
+        self.ripples: list[tuple[str, float, float, float]] = []   # (region, smacking force, raw peak, speed)
+        self.ripple_onset = False
         self.muscles.reset()
         for g in self.grips:
             g.reset()
@@ -527,7 +554,7 @@ class Wrestler:
                 p_a = d.xpos[g.body] + R @ g.local
                 stretch = p_a - p_h
                 dist = float(np.linalg.norm(stretch))
-                if dist > cfg.break_distance:
+                if dist > cfg.break_distance or self._hand_off(d, h, g.body) > cfg.off_distance:
                     g.body, g.cooldown = -1, cfg.regrip_delay
                     g.force[:] = 0.0
                     g.ended = "break"
@@ -546,9 +573,20 @@ class Wrestler:
                             g.slid += float(np.linalg.norm(new_a - p_a))
                             g.local = R.T @ (new_a - d.xpos[g.body])
                     g.force[:] = F
+                    g.pull[:] = p_h - (d.xpos[g.body] + R @ g.local)
                     mujoco.mj_applyFT(self.m, d, F, np.zeros(3), p_h, hand_body, d.qfrc_applied)
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
         self._grip_fatigue(dt)
+
+    def _hand_off(self, d: mujoco.MjData, h: int, body: int) -> float:
+        """How far (m) hand h's collider is from the nearest collider of `body`
+        (0 or less while touching; capped just past off_distance)."""
+        cache = self.__dict__.setdefault("_body_geoms", {})
+        if body not in cache:
+            cache[body] = np.flatnonzero(self.m.geom_bodyid == body)
+        cap = self.cfg.grip.off_distance + 0.01
+        hand = int(self.hand_geoms[h])
+        return min((mujoco.mj_geomDistance(self.m, d, hand, int(g), cap, None) for g in cache[body]), default=cap)
 
     def _grip_fatigue(self, dt: float):
         """Grip stamina: the joints' fast-fatigue law, on the held force's share of
@@ -561,28 +599,53 @@ class Wrestler:
                                                          - sc.joint_iso_drain * 1.5 * e * e), 0.0, 1.0))
 
     # ------------------------------------------------------------------ impacts
-    def take_contact_forces(self, region_force: np.ndarray, dt: float):
+    def take_contact_forces(self, region_force: np.ndarray, dt: float, region_speed: np.ndarray | None = None):
         """Feed this physics step's external contact force per region (head, torso,
-        limbs). Spikes above a slow running average are impacts. Each impact
-        event drains body stamina once, by its peak, when it ends."""
+        limbs), and the fastest closing speed of a contact on each. Spikes above a
+        slow running average are impact events. Each one's size is its smacking
+        force (HitConfig.smack: peak x min(1, closing speed / smack_speed)): the rigid
+        colliders give big force spikes for any touch, where flesh's peak grows with
+        the speed it meets at, so leans and brushes come to little. It drains body
+        stamina once, when it ends."""
         hc = self.hit_cfg
         spike = region_force - self.hit_baseline
         self.hit_baseline += (region_force - self.hit_baseline) * min(1.0, dt / hc.baseline_tau)
+        # closing speed, held briefly: the contact slows them as the force builds
+        self.hit_approach *= np.exp(-dt / hc.smack_hold)
+        if region_speed is not None:
+            np.maximum(self.hit_approach, region_speed, out=self.hit_approach)
         self.impact_onset = False
         for r in range(3):
             if spike[r] > hc.bruise_force:
                 self.impact_onset |= self.hit_peak[r] == 0.0
                 self.hit_peak[r] = max(self.hit_peak[r], spike[r])
+                self.hit_speed[r] = max(self.hit_speed[r], self.hit_approach[r])
             elif self.hit_peak[r] > 0.0:      # event over: apply it
+                region = ("head", "torso", "limb")[r]
+                smack = hc.smack(self.hit_peak[r], self.hit_speed[r])
                 full = (hc.full_drain_head, hc.full_drain_torso, hc.full_drain_limb)[r]
-                drain = min(1.0, (self.hit_peak[r] - hc.bruise_force) / (full - hc.bruise_force)
+                drain = min(1.0, max(0.0, smack - hc.bruise_force) / (full - hc.bruise_force)
                             / (self.mods.stamina_capacity * self.mods.pain_tolerance))
                 self.muscles.body_stamina = max(0.0, self.muscles.body_stamina - drain)
-                self.hits.append((("head", "torso", "limb")[r], float(self.hit_peak[r]), float(drain)))
+                self.hits.append((region, float(smack), float(drain)))
+                self.hit_detail.append((float(self.hit_peak[r]), float(self.hit_speed[r])))
                 self.hit_peak[r] = 0.0
+                self.hit_speed[r] = 0.0
+        self.ripple_onset = False
+        for r in range(3):
+            if spike[r] > hc.ripple_force:
+                self.ripple_onset |= self.rip_peak[r] == 0.0
+                self.rip_peak[r] = max(self.rip_peak[r], spike[r])
+                self.rip_speed[r] = max(self.rip_speed[r], self.hit_approach[r])
+            elif self.rip_peak[r] > 0.0:
+                smack = self.rip_peak[r] * min(1.0, self.rip_speed[r] / hc.smack_speed)
+                self.ripples.append((("head", "torso", "limb")[r], float(smack),
+                                     float(self.rip_peak[r]), float(self.rip_speed[r])))
+                self.rip_peak[r] = 0.0
+                self.rip_speed[r] = 0.0
 
     def bruise_size(self, region: str, peak: float) -> float:
-        """How big a bruise an impact of `peak` N on `region` leaves, 0..1: 0 at
+        """How big a bruise an impact of `peak` N (smacking force) on `region` leaves, 0..1: 0 at
         bruise_force (the smallest that bruises), 1 at the region's full-drain
         force (this wrestler's toughness included). The viewer draws it from
         about a nipple to about a fist (godot_viewer/wounds.gd)."""

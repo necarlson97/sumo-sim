@@ -2,10 +2,14 @@ extends Node3D
 ## The world map: the archipelago and its stables (docs/world_map.md).
 ##
 ##   -- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png [--at=S]]
-##      [--yaw=DEG] [--pitch=DEG] [--dist=M] [--speed=X] [--param=NAME=V,...]
+##      [--yaw=DEG] [--pitch=DEG] [--dist=M] [--speed=X] [--param=NAME=V,...] [--paper]
+##
+## --paper (P toggles) shows the print instead of the live view: the map seen
+## straight down as a riso sheet in spot inks (world_paper.gdshader), the
+## overlay through banzuke_ink.gdshader.
 ##
 ## --param sets shader uniforms on the land and the sea (where they have one),
-## e.g. --param=ink_alpha=0,shadow_alpha=0,shade_alpha=0 to see what draws what.
+## e.g. --param=shadow_alpha=0,shade_alpha=0 to see what draws what.
 ##
 ## Reads data/world/<seed>/ (default: data/world/canon.json's seed), written by
 ## `scripts/world_map.py --export SEED [--canon]`. The land is a grid mesh lifted
@@ -28,6 +32,7 @@ signal finished
 const Style = preload("res://style.gd")
 const BanzukeData = preload("res://banzuke_data.gd")
 const Overlay = preload("res://world_map_overlay.gd")
+const Props = preload("res://world_props.gd")
 
 const MAP_SIZE := 100.0
 const HEIGHT := 7.0
@@ -64,6 +69,18 @@ var overlay: Overlay
 var fade: ColorRect
 var terrain_mat: ShaderMaterial
 var ocean_mat: ShaderMaterial
+var paper_mat: ShaderMaterial
+var land: MeshInstance3D
+var sea: MeshInstance3D
+var sheet: MeshInstance3D
+var props: Props
+var env: WorldEnvironment
+var paper := false
+var _ink_mat: ShaderMaterial
+
+const PAPER_SIZE := MAP_SIZE * 1.12      # the ortho camera's view height on the print
+const PAPER_COLOUR := Color(0.965, 0.937, 0.886)   # world_paper.gdshader `paper`
+const PAPER_ZOOM_SIZE := MAP_SIZE * 0.36
 
 var view_yaw := 0.0
 var view_pitch := deg_to_rad(56.0)
@@ -95,6 +112,8 @@ func _ready() -> void:
 			view_dist = float(arg.substr(7))
 		elif arg.begins_with("--speed="):
 			speed = float(arg.substr(8))
+		elif arg == "--paper":
+			paper = true
 		elif arg.begins_with("--param="):
 			for kv in arg.substr(8).split(","):
 				var p := kv.split("=")
@@ -152,16 +171,21 @@ func _load() -> bool:
 	terrain_mat.shader = load("res://world_terrain.gdshader")
 	ocean_mat = ShaderMaterial.new()
 	ocean_mat.shader = load("res://world_ocean.gdshader")
-	for m in [terrain_mat, ocean_mat]:
+	paper_mat = ShaderMaterial.new()
+	paper_mat.shader = load("res://world_paper.gdshader")
+	for m in [terrain_mat, ocean_mat, paper_mat]:
 		m.set_shader_parameter("fields", ftex)
 		m.set_shader_parameter("extra", etex)
+		m.set_shader_parameter("texel", 1.0 / n)
+		m.set_shader_parameter("map_size", MAP_SIZE)
 	terrain_mat.set_shader_parameter("rivers", rtex)
+	paper_mat.set_shader_parameter("rivers", rtex)
 	terrain_mat.set_shader_parameter("height_scale", HEIGHT)
 	terrain_mat.set_shader_parameter("texel", 1.0 / n)
 	ocean_mat.set_shader_parameter("map_size", MAP_SIZE)
 	ocean_mat.set_shader_parameter("texel", 1.0 / n)
 	for k in params:
-		for m in [terrain_mat, ocean_mat]:
+		for m in [terrain_mat, ocean_mat, paper_mat]:
 			m.set_shader_parameter(k, params[k])
 	return true
 
@@ -189,13 +213,13 @@ func _build() -> void:
 	# colours change in hard steps (biomes, terraces, toon shade): SMAA smooths
 	# those edges in the 3D image; the overlay is drawn after it, untouched
 	get_viewport().screen_space_aa = int(params.get("smaa", 1.0)) * Viewport.SCREEN_SPACE_AA_SMAA
-	var env := WorldEnvironment.new()
+	env = WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color(0.514, 0.588, 0.878)
 	add_child(env)
 
-	var land := MeshInstance3D.new()
+	land = MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(MAP_SIZE, MAP_SIZE)
 	pm.subdivide_width = n - 1
@@ -205,13 +229,24 @@ func _build() -> void:
 	land.extra_cull_margin = HEIGHT * 2.0
 	add_child(land)
 
-	var sea := MeshInstance3D.new()
+	sea = MeshInstance3D.new()
 	var sm := PlaneMesh.new()
 	sm.size = Vector2(MAP_SIZE * 6.0, MAP_SIZE * 6.0)
 	sea.mesh = sm
 	sea.material_override = ocean_mat
 	sea.position.y = 0.0
 	add_child(sea)
+
+	sheet = MeshInstance3D.new()
+	var pp := PlaneMesh.new()
+	pp.size = Vector2(MAP_SIZE * 4.0, MAP_SIZE * 4.0)
+	sheet.mesh = pp
+	sheet.material_override = paper_mat
+	add_child(sheet)
+
+	props = Props.new()
+	add_child(props)
+	props.build(self)
 
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -239,11 +274,39 @@ func _build() -> void:
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fade.color = Color(Style.PAPER, 0.0)
 	layer.add_child(fade)
+	_ink_mat = ShaderMaterial.new()
+	_ink_mat.shader = load("res://banzuke_ink.gdshader")
+	set_paper(paper)
+
+
+## The print (true) or the live view.
+func set_paper(on: bool) -> void:
+	paper = on
+	land.visible = not on
+	sea.visible = not on
+	sheet.visible = on
+	props.visible = not on
+	env.environment.background_color = PAPER_COLOUR if on else Color(0.514, 0.588, 0.878)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL if on else Camera3D.PROJECTION_PERSPECTIVE
+	overlay.material = _ink_mat if on else null
+	overlay.paper = on
+
+
+## How much nearer than the overview the camera is (1 there), for line widths.
+func zoom_scale() -> float:
+	if paper:
+		return PAPER_SIZE / maxf(cam.size, 1e-3)
+	return view_dist / maxf(cam.position.distance_to(cam_target), 1.0)
 
 
 func _ease(x: float) -> float:
 	x = clampf(x, 0.0, 1.0)
 	return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+
+## 0 on the overview .. 1 zoomed in on the host.
+func zoom_amount() -> float:
+	return _ease((t - zoom_at()) / ZOOM_TIME)
 
 
 func zoom_at() -> float:
@@ -253,6 +316,14 @@ func zoom_at() -> float:
 func _place_camera() -> void:
 	var z := _ease((t - zoom_at()) / ZOOM_TIME)
 	var target := Vector3.ZERO.lerp(overlay.host_point(), z)
+	if paper:
+		target.y = 0.0
+		var yaw_p := lerpf(view_yaw, view_yaw + zoom_yaw * 0.5, z)
+		cam.size = lerpf(PAPER_SIZE, PAPER_ZOOM_SIZE, z)
+		cam.position = target + Vector3.UP * 300.0
+		cam.look_at(target, Vector3(sin(yaw_p), 0.0, -cos(yaw_p)))
+		cam_target = target
+		return
 	var dist := lerpf(view_dist, zoom_dist, z)
 	var pitch := lerpf(view_pitch, zoom_pitch, z)
 	var yaw := lerpf(view_yaw, view_yaw + zoom_yaw, z)
@@ -294,6 +365,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_SPACE:
 			t = 0.0
+		elif event.keycode == KEY_P:
+			set_paper(not paper)
 		elif event.keycode == KEY_RIGHT or event.keycode == KEY_LEFT:
 			var i := 0
 			for k in stables.size():

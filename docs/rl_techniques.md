@@ -271,6 +271,18 @@ observation pair is **handedness** (own, opponent's), which the mirror negates. 
 lefty is exactly a mirrored righty, and a symmetric policy can still favour a
 side, keyed on that input.
 
+**Goal self-distillation** rides in the same `train()` (`sumo/goal_distill.py`,
+`train.py --distill W --distill-fade N`, the ladder's `distill=` on goto_opponent).
+That rung's hand-hold gives the goal command in whole episodes, which the goal's
+valid flag tells apart: the policy walked in and won ~90% with it and stood still
+without (2026-11-18). So on every sample with an opponent and no goal, the mean
+action is pulled toward the same network's mean action on that sample with the goal
+filled in from the opponent block (the hand-hold's spot, facing them), teacher side
+without gradient: `L = w · mean (μ(s) − sg[μ(s + goal)])²`, `w` fading to 0 over N
+steps from `distill_start.txt`. A privileged-teacher distillation (Chen et al. 2019,
+Lee et al. 2020; Haarnoja et al. 2024's KL to its skill teachers) where the teacher
+costs nothing: it is the policy itself, given the hand-hold's input.
+
 ## 7. KL-adaptive learning rate
 
 `sumo/adaptive_lr.py`, `train.py --kl-lr 0.01` (`KL_TARGET` in `ladder.py`),

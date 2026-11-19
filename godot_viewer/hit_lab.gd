@@ -3,7 +3,7 @@ extends Node3D
 ## what a hit sets off (hit_fx.gd): the wince, the head's flinch, nosebleeds,
 ## bruises. Their stat-card portrait (top right) draws the same wounds.
 ##
-##   godot --path godot_viewer res://hit_lab.tscn -- [--wrestler=ID] [--cam=front|face|three_quarter]
+##   godot --path godot_viewer res://hit_lab.tscn -- [--wrestler=ID] [--cam=front|face|three_quarter|side]
 ##
 ## Stills: `-- --shot=/abs/out.png [--at=S]` runs the script to S seconds
 ## (default 9) on the fixed clock, saves one frame and quits.
@@ -16,9 +16,17 @@ extends Node3D
 ## them when a still is taken, or on S. `--bruise-tone=K` draws bruises K of
 ## the way from the skin to their colour (default 1), for trying shades.
 ##
-## Controls: click the body to hit it there (shift: hard) | right-drag orbit |
-## wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level | R restart |
-## space pause | 1 2 3 camera | P portrait | S save wounds
+## Skin (skin.gd): every blow dents the skin and sends a ring across it; TAPS
+## are blows too light to bruise (fast slaps vs slow shoves), GRABS hands that
+## pull the skin and let go, JOLTS lunge the wrestler and stop dead for the
+## jiggle. `--slow=K` runs the clock at K (also [ ]), `--skin=K` scales it all
+## (0 off).
+##
+## Controls: click the body to hit it there (shift: hard) | G + drag on the
+## body to grab and pull (let go, or pull past GRAB_BREAK) | J jolt |
+## right-drag orbit | wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level |
+## R restart | space pause | [ ] slower / faster | 1 2 3 4 camera | P portrait |
+## S save wounds
 
 const Style = preload("res://style.gd")
 const Posed = preload("res://posed_wrestler.gd")
@@ -28,6 +36,7 @@ const Bruises = preload("res://bruises.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
+const SkinFx = preload("res://skin.gd")
 
 const DT := 1.0 / 120.0
 const TILT_RATE := 60.0       # °/s while an arrow key is held
@@ -51,11 +60,31 @@ const BODY_SCRIPT := [
 	[5.0, "chest", -40.0, 0.5, 1.0],       # fist-sized
 	[5.4, "forearm_l", 70.0, 0.3, 0.2],
 ]
+## Blows too light to bruise, for the skin: [t, geom kind, angle°, height,
+## smacking force N, closing speed m/s].
+const TAPS := [
+	[6.5, "abdomen", 10.0, 0.1, 300.0, 1.9],      # a fast slap: tight, quick
+	[7.3, "abdomen", -25.0, -0.2, 300.0, 0.3],    # the same force, slow: broad and soft
+	[7.9, "upper_arm_l", 70.0, 0.1, 200.0, 1.5],  # spreads past the shoulder onto the chest
+]
+## Hands pulling the skin: [t grab, t let go, geom kind, angle°, height, upward
+## tilt of the pull, pull (m) reached at let go].
+const GRABS := [
+	[8.2, 9.2, "abdomen", -30.0, 0.25, 0.4, 0.016],
+	[8.5, 9.6, "upper_arm_r", -80.0, -0.1, 0.0, 0.012],
+]
+## Lunges for the jiggle: [t, metres forward]; it speeds up and stops dead.
+const JOLTS := [[4.6, 0.12], [10.2, -0.1]]
+const JOLT_TIME := 0.14       # s the lunge takes
+const JOLT_BACK := 1.4        # s it eases back over, after a pause
+const GRAB_BREAK := 0.03      # m of pull at which a dragged hold tears away
+const HAND_R := 0.045         # m, the drawn hand
 const PORTRAIT_PX := Vector2i(220, 300)
 const CAMS := {
 	"front": [Vector3(0, -0.28, 0), 1.7, 0.0, 30.0],     # aim offset from the head, distance, yaw°, fov
 	"face": [Vector3(0, -0.04, 0), 0.75, 0.0, 30.0],
 	"three_quarter": [Vector3(0, -0.25, 0), 1.7, 40.0, 30.0],
+	"side": [Vector3(0, -0.45, 0), 1.5, -75.0, 30.0],     # from the wrestler's right: the skin in profile
 }
 
 var w: Node3D
@@ -83,6 +112,12 @@ var tilt_at := 0.0
 var _base := Transform3D.IDENTITY # the wrestler standing upright
 var _pivot := Vector3.ZERO        # the head's centre, upright
 var _shot_wait := 0.6
+var time_scale := 1.0
+var _grab_tracks: Array = []  # skin grip track per GRABS row, then one for the mouse
+var _hands: Array = []        # a drawn hand per track
+var _drag := {}               # the mouse's hold: part, local anchor, hand (world)
+var _jolts: Array = []        # [t, metres] (scripted + J)
+var _drag_plane_d := 0.0
 
 
 func _ready() -> void:
@@ -108,6 +143,10 @@ func _ready() -> void:
 			save_path = arg.substr(14)
 		elif arg.begins_with("--bruise-tone="):
 			Bruises.strength = float(arg.substr(14))
+		elif arg.begins_with("--slow="):
+			time_scale = float(arg.substr(7))
+		elif arg.begins_with("--skin="):
+			SkinFx.strength = float(arg.substr(7))
 	_build_environment()
 	_build_wrestler(want)
 	_build_ui()
@@ -151,6 +190,21 @@ func _build_wrestler(id: String) -> void:
 	fx = HitFx.new()
 	add_child(fx)
 	fx.setup(w, wounds)
+	for i in GRABS.size() + 1:
+		_grab_tracks.append(fx.skin.add_grip_track(DT))
+		var hand := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = HAND_R
+		sm.height = 2.0 * HAND_R
+		hand.mesh = sm
+		var g: Dictionary = w.geoms["hand_r"][1] if w.geoms.has("hand_r") else w.geoms["head"][1]
+		var rgba: Array = g["rgba"]
+		hand.material_override = Style.toon(Color(rgba[0], rgba[1], rgba[2]))
+		hand.top_level = true
+		hand.visible = false
+		add_child(hand)
+		_hands.append(hand)
+	_jolts = JOLTS.duplicate(true)
 	_build_portrait(id, bodies[id], geoms, wounds)
 
 
@@ -176,7 +230,11 @@ func _step() -> void:
 		var b: Array = BODY_SCRIPT[next_body]
 		_hit_body(b[1], b[2], b[3], b[4])
 		next_body += 1
+	for tp in TAPS:
+		if absf(float(tp[0]) - fx.t) < DT / 2.0 and wounds_path == "":
+			_tap(tp[1], tp[2], tp[3], tp[4], tp[5])
 	_apply_tilt()
+	_grab_step()
 	fx.step(DT)
 
 
@@ -185,7 +243,71 @@ func _apply_tilt() -> void:
 	var k := clampf((fx.t - tilt_at) / TILT_EASE, 0.0, 1.0)
 	var a := tilt + script_tilt * (k * k * (3.0 - 2.0 * k))
 	var r := Basis(Vector3.RIGHT, deg_to_rad(a.x)) * Basis(Vector3.BACK, deg_to_rad(a.y))
-	w.transform = Transform3D(r, _pivot - r * _pivot) * _base
+	w.transform = Transform3D(r, _pivot - r * _pivot + Vector3(_lunge(), 0.0, 0.0)) * _base
+
+
+## How far forward (+x, the way the wrestler faces) the jolts have the wrestler
+## now: each speeds up over JOLT_TIME and stops dead, then eases back.
+func _lunge() -> float:
+	var x := 0.0
+	for j in _jolts:
+		var age: float = fx.t - float(j[0])
+		if age < 0.0:
+			continue
+		var k := minf(age / JOLT_TIME, 1.0)
+		var back := smoothstep(JOLT_TIME + 0.5, JOLT_TIME + 0.5 + JOLT_BACK, age)
+		x += float(j[1]) * k * k * (1.0 - back)
+	return x
+
+
+## A blow too light to bruise, on geom `kind`'s surface.
+func _tap(kind: String, angle: float, height: float, smack: float, speed: float) -> void:
+	var p: Vector3 = w.surface(kind, angle, height, 0.0)
+	var c: Vector3 = (w.geoms[kind][0] as MeshInstance3D).global_position
+	fx.hit({"part": kind, "point": p, "dir": (c - p).normalized(), "strength": 0.0, "bruise": 0.0,
+		"smack": smack, "speed": speed})
+
+
+## This step's sample of every hand's hold (GRABS, then the mouse), and the
+## hands drawn where they are.
+func _grab_step() -> void:
+	for i in GRABS.size():
+		var gr: Array = GRABS[i]
+		var k: int = _grab_tracks[i]
+		var on: bool = fx.t >= float(gr[0]) - 1e-6 and fx.t < float(gr[1]) - 1e-6 and wounds_path == ""
+		var hand_mi: MeshInstance3D = _hands[i]
+		if not on:
+			fx.skin.push_grip(k, "")
+			hand_mi.visible = false
+			continue
+		var kind: String = gr[2]
+		var anchor: Vector3 = w.surface(kind, gr[3], gr[4], 0.0)
+		var c: Vector3 = (w.geoms[kind][0] as MeshInstance3D).global_position
+		var out := (anchor - c).normalized()
+		var dir := (out + Vector3.UP * float(gr[5])).normalized()
+		var k_in: float = (fx.t - float(gr[0])) / (float(gr[1]) - float(gr[0]))
+		var hand: Vector3 = anchor + dir * float(gr[6]) * k_in
+		fx.skin.push_grip(k, Wounds.part_of(kind), anchor, hand)
+		hand_mi.visible = true
+		hand_mi.global_position = hand + out * HAND_R
+	var km: int = _grab_tracks[-1]
+	var mouse_hand: MeshInstance3D = _hands[-1]
+	if _drag.is_empty():
+		fx.skin.push_grip(km, "")
+		mouse_hand.visible = false
+		return
+	var part: String = _drag["part"]
+	var anchor_w: Vector3 = (w.parts[part] as Node3D).global_transform * (_drag["local"] as Vector3)
+	var hand_w: Vector3 = _drag["hand"]
+	if anchor_w.distance_to(hand_w) > GRAB_BREAK:
+		_drag = {}                # torn away: it snaps back
+		fx.skin.push_grip(km, "")
+		mouse_hand.visible = false
+		return
+	fx.skin.push_grip(km, part, anchor_w, hand_w)
+	mouse_hand.visible = true
+	var off := hand_w - anchor_w
+	mouse_hand.global_position = hand_w + (off.normalized() * HAND_R if off.length() > 1e-4 else Vector3.ZERO)
 
 
 ## A blow straight at the face, landing `side` / `up` head radii off its middle.
@@ -250,13 +372,13 @@ func _process(delta: float) -> void:
 		tilt += turn * TILT_RATE * delta
 		_apply_tilt()
 	if not paused:
-		_acc += delta
+		_acc += delta * time_scale
 		while _acc >= DT:
 			_acc -= DT
 			_step()
 	fx.redraw()
 	if caption.visible:
-		caption.text = "t %.1f s   blows %d   drops %d   roll %d°  pitch %d°%s" % [fx.t, fx.events.size(), fx.nosebleed.drop_count(),
+		caption.text = "t %.2f s  ×%.2f   blows %d   drops %d   roll %d°  pitch %d°%s" % [fx.t, time_scale, fx.events.size(), fx.nosebleed.drop_count(),
 			roundi(tilt.x + script_tilt.x), roundi(tilt.y + script_tilt.y), "   (paused)" if paused else ""]
 	if shot != "":
 		_shot_wait -= delta
@@ -280,6 +402,8 @@ func _restart() -> void:
 	next_hit = 0
 	next_body = 0
 	_acc = 0.0
+	_drag = {}
+	_jolts = JOLTS.duplicate(true)
 
 
 # ---------------------------------------------------------------------- scene
@@ -329,7 +453,7 @@ func _build_ui() -> void:
 	caption = Style.label("", 16, Style.INK)
 	caption.position = Vector2(18, 14)
 	ui.add_child(caption)
-	var help := Style.label("click the body to hit (shift: hard)  ·  right-drag orbit  ·  wheel zoom  ·  arrows tilt (0 level)  ·  R restart  ·  space pause  ·  1 2 3 camera  ·  P portrait  ·  S save wounds", 13, Style.INK_SOFT, 600)
+	var help := Style.label("click the body to hit (shift: hard)  ·  G + drag to grab  ·  J jolt  ·  right-drag orbit  ·  wheel zoom  ·  arrows tilt (0 level)  ·  R restart  ·  space pause  ·  [ ] speed  ·  1 2 3 4 camera  ·  P portrait  ·  S save wounds", 13, Style.INK_SOFT, 600)
 	help.position = Vector2(18, 40)
 	ui.add_child(help)
 	portrait_tex = TextureRect.new()
@@ -356,10 +480,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		cam_dist = clampf(cam_dist * (0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1), 0.3, 6.0)
 		_update_camera()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_drag = {}                # let go: it springs back
+	elif event is InputEventMouseMotion and not _drag.is_empty():
+		# the hand follows the mouse in the plane through the grab facing the camera
+		var o := cam.project_ray_origin(event.position)
+		var dm := cam.project_ray_normal(event.position)
+		var n := -cam.global_basis.z
+		var den := dm.dot(n)
+		if absf(den) > 1e-4:
+			_drag["hand"] = o + dm * ((_drag_plane_d - o.dot(n)) / den)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var d := cam.project_ray_normal(event.position)
 		var at := _pick(cam.project_ray_origin(event.position), d)
-		if not at.is_empty():
+		if not at.is_empty() and Input.is_key_pressed(KEY_G):
+			var part := Wounds.part_of(str(at[0]))
+			_drag = {"part": part, "local": (w.parts[part] as Node3D).global_transform.affine_inverse() * (at[1] as Vector3),
+				"hand": at[1]}
+			_drag_plane_d = (at[1] as Vector3).dot(-cam.global_basis.z)
+		elif not at.is_empty():
 			fx.hit({"part": at[0], "point": at[1], "dir": d, "strength": 1.0 if event.shift_pressed else 0.6})
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
@@ -376,7 +515,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_tilt()
 			KEY_3:
 				_set_cam("three_quarter")
+			KEY_4:
+				_set_cam("side")
 			KEY_P:
 				portrait_tex.visible = not portrait_tex.visible
 			KEY_S:
 				_save_wounds()
+			KEY_J:
+				_jolts.append([fx.t + DT, 0.12 * (1.0 if randf() < 0.5 else -1.0)])
+			KEY_BRACKETLEFT:
+				time_scale = maxf(time_scale / 2.0, 1.0 / 32.0)
+			KEY_BRACKETRIGHT:
+				time_scale = minf(time_scale * 2.0, 4.0)

@@ -11,6 +11,7 @@ const Style = preload("res://style.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 
 const LINE_TINT := 0.72        # how far toward white a line's own colour is drawn
+const LINE_TINT_PAPER := 0.42  # ... on the print (paper is no lighter than the lines)
 const CLOUDS := 6
 const CLOUD_HEIGHT := 16.0
 
@@ -26,10 +27,35 @@ var _smoke := []      # summit points of active cones
 var _clouds := []     # {x, y, size, speed}
 var _wind := Vector2.RIGHT
 var _built := false
+var paper := false              # the print: no cloud shadows, flat ink
+var _label_layer: Control       # the names, behind everything else here, under the water
+var _wave_mat: ShaderMaterial
+var _label_ink: ShaderMaterial
+
+# the names' colours: a shade or two off the sea, as if under the water
+const LABEL_ISLAND := Color(0.4, 0.47, 0.79)
+const LABEL_SEA := Color(0.95, 0.94, 0.9)        # off-white, live and print
+const LABEL_FS := 64                                # the size labels' glyphs are rasterized at
+const KANJI_FONT := preload("res://fonts/DelaGothicOne-Regular.ttf")     # the live view's kanji
+const ISLAND_WEIGHT := 800          # the live view's sans (Style.font) ...
+const SEA_WEIGHT := 500             # ... lighter for the sea, widely spaced
+const SEA_KANJI_THIN := -0.5        # Dela Gothic One thinned (FontVariation embolden) for the sea
+const PRINT_ISLAND_WEIGHT := 0.6    # the print's Yuji Syuku brush (BanzukeInk.font embolden)
+const PRINT_SEA_WEIGHT := 0.35
+const LABEL_PAPER := Color(0.24, 0.33, 0.53)        # key ink: the print's sea-name shadow
+const LABEL_PAPER_ISLAND := Color(0.46, 0.57, 0.69)  # the print's sea (blue ink on paper), a shade or two darker
 
 
 func _build() -> void:
 	_built = true
+	_label_layer = Control.new()
+	_label_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_label_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_layer.show_behind_parent = true
+	_wave_mat = ShaderMaterial.new()
+	_wave_mat.shader = load("res://world_label_water.gdshader")
+	add_child(_label_layer)
+	_label_layer.draw.connect(func(): _draw_labels(_label_layer))
 	var d: Dictionary = world.data
 	for s in d["stations"]:
 		var st: Dictionary = world.stable_by_id.get(s["id"], {})
@@ -57,7 +83,7 @@ func _build() -> void:
 			var ei := _edge_between(int(st[k]), int(st[k + 1]))
 			if ei >= 0:
 				legs.append([ei, _edges[ei]["a"] != int(st[k])])
-		_lines.append({"colour": Color(str(ln["colour"])).lerp(Color.WHITE, LINE_TINT), "legs": legs})
+		_lines.append({"colour": Color(str(ln["colour"])), "legs": legs})
 	for v in d["volcanoes"]:
 		if v["active"]:
 			_smoke.append(world.ground(v["x"], v["y"], 0.0))
@@ -183,9 +209,7 @@ func host_point() -> Vector3:
 # --- drawing -------------------------------------------------------------------
 
 func _unit() -> float:
-	var cam: Camera3D = world.cam
-	var k: float = world.view_dist / maxf(cam.position.distance_to(world.cam_target), 1.0)
-	return size.y * 0.0085 * pow(k, 0.8)
+	return size.y * 0.0085 * pow(world.zoom_scale(), 0.8)
 
 
 func _screen(pts: PackedVector3Array) -> PackedVector2Array:
@@ -238,7 +262,10 @@ func _draw() -> void:
 		return
 	var u := _unit()
 	var ink := Style.INK
-	_draw_clouds(u, true)
+	if not paper:
+		_draw_clouds(u, true)
+		_draw_wakes(u)
+		_draw_whales(u)
 
 	# the subway
 	var sh := Vector2(u, u) * 0.4
@@ -248,9 +275,11 @@ func _draw() -> void:
 			for i in s.size():
 				s[i] += sh
 			_poly(s, Color(ink, 0.2), u)
+	var tint := LINE_TINT_PAPER if paper else LINE_TINT
 	for ln in _lines:
+		var lc: Color = ln["colour"].lerp(Color.WHITE, tint)
 		for leg in ln["legs"]:
-			_poly(_leg_screen(leg[0], false, 0.0), ln["colour"], u)
+			_poly(_leg_screen(leg[0], false, 0.0), lc, u)
 
 	# the rides
 	var tw := u * 0.62
@@ -295,7 +324,8 @@ func _draw() -> void:
 			draw_circle(head, tw * 0.7, r["colour"], true, -1.0, true)
 
 	_draw_smoke(u)
-	_draw_clouds(u, false)
+	if not paper:
+		_draw_clouds(u, false)
 
 	# the host's rings
 	var h := _station_index(host)
@@ -388,3 +418,191 @@ func _draw_clouds(u: float, shadows: bool) -> void:
 				under[i] += Vector2(0, reach * 0.16)
 			draw_colored_polygon(under, Color(Style.SHADE.lerp(Color.WHITE, 0.3), alpha))
 			draw_colored_polygon(shape, Color(Style.PAPER, alpha))
+
+
+## A ring on the water (y = 0) round `c`, radii rx (along yaw) and rz, on screen.
+func _water_ring(c: Vector3, rx: float, rz: float, yaw := 0.0, seg := 28) -> PackedVector2Array:
+	var cam: Camera3D = world.cam
+	var out := PackedVector2Array()
+	var along := Vector3(sin(yaw), 0.0, cos(yaw))
+	var across := Vector3(along.z, 0.0, -along.x)
+	for i in seg:
+		var a := TAU * i / seg
+		out.append(cam.unproject_position(Vector3(c.x, 0.03, c.z) + along * cos(a) * rx + across * sin(a) * rz))
+	return out
+
+
+## White V wakes spreading behind each sailing boat (world_props.gd), fading
+## as the boat slows at the ends of its run.
+func _draw_wakes(u: float) -> void:
+	var cam: Camera3D = world.cam
+	if world.props == null:
+		return
+	for bt in world.props.boats:
+		var pace: float = bt["pace"]
+		if pace < 0.1:
+			continue
+		var dir: Vector3 = bt["dir"]
+		var stern: Vector3 = bt["pos"] - dir * 0.5 * world.props.BOAT_SCALE
+		stern.y = 0.03
+		for side in [-1.0, 1.0]:
+			var arm := (-dir).rotated(Vector3.UP, side * 0.32)
+			var steps := 7
+			for k in steps:
+				var p0: Vector3 = stern + arm * (2.7 * world.props.BOAT_SCALE * pace * k / steps)
+				var p1: Vector3 = stern + arm * (2.7 * world.props.BOAT_SCALE * pace * (k + 1) / steps)
+				var a := pace * 0.75 * (1.0 - float(k) / steps)
+				draw_line(cam.unproject_position(p0), cam.unproject_position(p1), Color(1, 1, 1, a), u * 0.12, true)
+
+
+## Now and then a whale surfaces at each spot in world.json props "whales": a
+## dark back breaks the water, a ripple spreads, and it blows a spout.
+func _draw_whales(u: float) -> void:
+	var cam: Camera3D = world.cam
+	var period := 11.0
+	var list: Array = world.data.get("props", {}).get("whales", [])
+	for k in list.size():
+		var local := fmod(t + k * 5.3, period)
+		if local > 3.2:
+			continue
+		var c: Vector3 = world.ground(list[k][0], list[k][1])
+		c.y = 0.0
+		var yaw := float(k) * 2.1 + 0.6
+		# ripple
+		var rr := 0.7 + local * 1.1
+		var ring := _water_ring(c, rr, rr)
+		ring.append(ring[0])
+		draw_polyline(ring, Color(1, 1, 1, 0.55 * (1.0 - local / 3.2)), u * 0.22, true)
+		# the back: up, then down again
+		var up := smoothstep(0.0, 0.4, local) * (1.0 - smoothstep(2.2, 3.0, local))
+		if up > 0.02:
+			var back := _water_ring(c, 1.0 * up, 0.38 * up, yaw)
+			draw_colored_polygon(back, Color(0.33, 0.42, 0.7, 0.95))
+			var fin := cam.unproject_position(c + Vector3(sin(yaw), 0.0, cos(yaw)) * -0.9 * up)
+			draw_circle(fin, u * 0.35 * up, Color(0.33, 0.42, 0.7, 0.95), true, -1.0, true)
+		# the spout
+		for j in 4:
+			var ph := clampf((local - 0.3 - j * 0.12) / 1.4, 0.0, 1.0)
+			if ph <= 0.0 or ph >= 1.0:
+				continue
+			var p := cam.unproject_position(c + Vector3.UP * (0.3 + ph * 2.4) + Vector3(0.3 * j - 0.45, 0, 0) * ph)
+			draw_circle(p, u * (0.3 + ph * 0.55), Color(Style.PAPER, 0.9 * (1.0 - ph)), true, -1.0, true)
+
+
+func _process(_delta: float) -> void:
+	if _label_layer == null:
+		return
+	if paper and _label_ink == null:
+		_label_ink = ShaderMaterial.new()
+		_label_ink.shader = load("res://banzuke_ink.gdshader")
+		_label_ink.set_shader_parameter("thin_ink", Color(0.86, 0.87, 0.9))   # thin ink goes pale, not brown
+	_label_layer.material = _label_ink if paper else _wave_mat
+	_wave_mat.set_shader_parameter("t", t)
+	_label_layer.queue_redraw()
+
+
+## The names from world.json "labels" (sumo/worldlabels.py), drawn on the label
+## layer `ci` (under the water: world_label_water.gdshader): each island's
+## English name ("Fire Turtle") along its curve over the island and its kanji
+## under it, a shade or two darker than the sea's own blue (on the print too); the sea's
+## lighter, widely spaced, in off-white, English in the top half, kanji in the
+## bottom. Sans (and Dela Gothic One) live, Yuji Syuku on the print. They
+## fade as the camera zooms in on the host.
+func _draw_labels(ci: CanvasItem) -> void:
+	var labels: Dictionary = world.data.get("labels", {})
+	if labels.is_empty():
+		return
+	var fade: float = 1.0 - world.zoom_amount()
+	if fade <= 0.0:
+		return
+	# the live view in the bold sans (kanji in Dela Gothic One), the print in the
+	# ink banzuke's brush, Yuji Syuku, for both; the sea lighter than the islands
+	var island_en: Font = BanzukeInk.font(PRINT_ISLAND_WEIGHT) if paper else Style.font(ISLAND_WEIGHT)
+	var island_kj: Font = BanzukeInk.font(PRINT_ISLAND_WEIGHT) if paper else KANJI_FONT
+	var sea_en: Font = BanzukeInk.font(PRINT_SEA_WEIGHT) if paper else Style.font(SEA_WEIGHT)
+	var sea_kj: Font = BanzukeInk.font(PRINT_SEA_WEIGHT) if paper else _sea_kanji_font()
+	for il in labels.get("islands", []):
+		var c := Color(LABEL_PAPER_ISLAND, fade) if paper else Color(LABEL_ISLAND, fade)
+		_text_on_path(ci, str(il["name"]).to_upper(), il["path"], float(il["size"]), island_en, 0.14, c, 0.7)
+		if il.has("kanji_path"):
+			_text_on_path(ci, str(il["kanji"]), il["kanji_path"], float(il["kanji_size"]), island_kj, 0.18, c, 0.92)
+	var sea: Dictionary = labels.get("sea", {})
+	if not sea.is_empty():
+		var c := Color(LABEL_SEA, (1.0 if paper else 0.9) * fade)
+		# on the print, off-white on pale blue needs a faint key-ink shadow to read
+		var shadow := Color(LABEL_PAPER, 0.55 * fade) if paper else Color(0, 0, 0, 0)
+		_text_on_path(ci, str(sea["name"]).to_upper(), sea["path"], float(sea["size"]), sea_en, 0.6, c, 0.7, shadow)
+		if sea.has("kanji_path"):
+			_text_on_path(ci, str(sea["kanji"]), sea["kanji_path"], float(sea["kanji_size"]), sea_kj, 0.9, c, 0.92, shadow)
+
+
+var _sea_kanji: FontVariation
+
+
+func _sea_kanji_font() -> Font:
+	if _sea_kanji == null:
+		_sea_kanji = FontVariation.new()
+		_sea_kanji.base_font = KANJI_FONT
+		_sea_kanji.variation_embolden = SEA_KANJI_THIN
+	return _sea_kanji
+
+
+## `text` centred along `path` (map units, on the water), letters upright on it,
+## `size` map units tall (a capital's height, or a kanji's: `ink_share` is that
+## height as a share of the font size), `spacing` em between letters.
+## The glyphs are always rasterized at LABEL_FS and scaled to size, so they
+## don't pop from one pixel size to the next as the camera moves (and the
+## ripple shader, working in the glyph atlas's pixels, moves with them).
+func _text_on_path(ci: CanvasItem, text: String, path: Array, size_map: float, font: Font, spacing: float,
+		colour: Color, ink_share: float, shadow := Color(0, 0, 0, 0)) -> void:
+	var cam: Camera3D = world.cam
+	var pts := PackedVector2Array()
+	for q in path:
+		pts.append(cam.unproject_position(Vector3((q[0] - 0.5) * world.MAP_SIZE, 0.05, (q[1] - 0.5) * world.MAP_SIZE)))
+	if pts.size() < 2:
+		return
+	var cum := PackedFloat32Array([0.0])
+	for i in range(1, pts.size()):
+		cum.append(cum[i - 1] + pts[i].distance_to(pts[i - 1]))
+	var total: float = cum[cum.size() - 1]
+	var mid := Vector3((path[path.size() / 2][0] - 0.5) * world.MAP_SIZE, 0.05, (path[path.size() / 2][1] - 0.5) * world.MAP_SIZE)
+	var px_per_unit := cam.unproject_position(mid).distance_to(cam.unproject_position(mid + cam.global_transform.basis.x))
+	var tall: float = size_map * world.MAP_SIZE * px_per_unit       # on screen
+	var k: float = tall / (ink_share * LABEL_FS)                     # screen px per font px
+	var widths := []
+	var width := 0.0
+	for i in text.length():
+		var w := (font.get_string_size(text.substr(i, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FS).x + spacing * LABEL_FS) * k
+		widths.append(w)
+		width += w
+	width -= spacing * LABEL_FS * k
+	var s := (total - width) * 0.5
+	for i in text.length():
+		var w: float = widths[i]
+		var gw := w - spacing * LABEL_FS * k
+		var at := s + gw * 0.5
+		s += w
+		# placed at its middle, turned to the chord across its own width (a
+		# kink in the path can't twist one letter against its neighbours)
+		var p := _point_along(pts, cum, at)
+		var ang := (_point_along(pts, cum, at + gw * 0.5) - _point_along(pts, cum, at - gw * 0.5)).angle()
+		ci.draw_set_transform(p, ang, Vector2(k, k))
+		var at_px := Vector2(-gw * 0.5 / k, ink_share * LABEL_FS * 0.5)
+		if shadow.a > 0.0:
+			ci.draw_char(font, at_px + Vector2(1, 1) * LABEL_FS * 0.045, text.substr(i, 1), LABEL_FS, shadow)
+		ci.draw_char(font, at_px, text.substr(i, 1), LABEL_FS, colour)
+	ci.draw_set_transform(Vector2.ZERO, 0.0)
+
+
+static func _point_along(pts: PackedVector2Array, cum: PackedFloat32Array, at: float) -> Vector2:
+	var n := pts.size()
+	if at <= 0.0:
+		return pts[0] + (pts[1] - pts[0]).normalized() * at
+	if at >= cum[n - 1]:
+		return pts[n - 1] + (pts[n - 1] - pts[n - 2]).normalized() * (at - cum[n - 1])
+	var seg := 1
+	while seg < n - 1 and cum[seg] < at:
+		seg += 1
+	var k := (at - cum[seg - 1]) / maxf(cum[seg] - cum[seg - 1], 1e-6)
+	return pts[seg - 1].lerp(pts[seg], k)
+

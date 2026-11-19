@@ -1,0 +1,103 @@
+// Skin that moves without the physics knowing (skin.gd): dents and rings where
+// blows land, the pull toward a gripping hand (and its snap back), and soft parts
+// jiggling. Included by everything drawn on a wrestler's skin (toon, its outline,
+// toon_mark, wraps), which all get the same uniforms per body part, so the marks,
+// hair and bandages ride the skin beneath them. Everything is in world space.
+//
+// Each source i:
+//   skin_a  xyz where its distance is counted from: the source itself on its own
+//           part, else the last joint on the way to this part; w the path length
+//           (m) already travelled to get there
+//   skin_b  xyz the dent at its middle (m, world), w the dent's radius (m)
+//   skin_c  x ring amplitude (m, along the surface normal), y wavenumber (rad/m),
+//           z phase (rad: the front is where y * r = z), w ring decay length (m)
+//   skin_d  x how much is left past this part's joint (1 on its own part), y over
+//           how far (m) it fades to that
+// Keep MAX in step with skin.gd.
+
+uniform int skin_count = 0;
+uniform vec4 skin_a[8];
+uniform vec4 skin_b[8];
+uniform vec4 skin_c[8];
+uniform vec4 skin_d[8];
+// Jiggle (soft parts): the soft mass's lag behind the bone, weighted over the part.
+uniform vec4 jiggle = vec4(0.0);      // xyz offset (m, world), w mode: 0 none, 1 limb, 2 torso
+uniform vec4 jiggle_c = vec4(0.0);    // xyz the soft geom's centre, w its half length along its axis
+uniform vec4 jiggle_ax = vec4(0.0, 1.0, 0.0, 0.0);   // xyz the geom's axis
+uniform vec4 jiggle_f = vec4(1.0, 0.0, 0.0, 0.0);    // xyz the body's front (torso)
+
+// Dents, rings and pulls at world point p with surface normal n.
+vec3 skin_sources(vec3 p, vec3 n) {
+	vec3 o = vec3(0.0);
+	for (int i = 0; i < skin_count; i++) {
+		float rj = distance(p, skin_a[i].xyz);
+		float r = rj + skin_a[i].w;
+		float k = mix(1.0, skin_d[i].x, smoothstep(0.0, skin_d[i].y, rj));
+		float R = skin_b[i].w;
+		if (r < R) {
+			float q = 1.0 - r * r / (R * R);
+			o += skin_b[i].xyz * (q * q * k);
+		}
+		if (skin_c[i].x != 0.0) {
+			float s = skin_c[i].y * r - skin_c[i].z;           // > 0 ahead of the front
+			float front = 1.0 - smoothstep(-3.14159, 0.0, s);   // the leading half-wave ramps in
+			o += n * (skin_c[i].x * sin(s) * front * exp(-r / skin_c[i].w) * k);
+		}
+	}
+	return o;
+}
+
+// The jiggle at world point p.
+vec3 skin_jiggle(vec3 p) {
+	vec3 o = vec3(0.0);
+	if (jiggle.w > 0.5) {
+		vec3 v = p - jiggle_c.xyz;
+		float along = dot(v, jiggle_ax.xyz) / max(jiggle_c.w, 1e-3);
+		float wgt;
+		if (jiggle.w < 1.5) {
+			wgt = clamp(1.0 - along * along, 0.0, 1.0);        // limb: still at both joints
+		} else {
+			vec3 across = v - jiggle_ax.xyz * dot(v, jiggle_ax.xyz);
+			float fr = dot(across, jiggle_f.xyz) / max(length(across), 1e-4);
+			wgt = smoothstep(-0.3, 0.9, fr) * (1.0 - smoothstep(0.5, 1.1, abs(along)));   // torso: front moves, back and flanks hold
+		}
+		o += jiggle.xyz * wgt;
+	}
+	return o;
+}
+
+vec3 skin_offset(vec3 p, vec3 n) {
+	return skin_sources(p, n) + skin_jiggle(p);
+}
+
+// Move VERTEX (and bend NORMAL with it) in the mesh's own frame. Returns how
+// far (m) the skin moved out along its normal (< 0 pressed in), for shading.
+float skin_displace(inout vec3 vertex, inout vec3 normal, mat4 model) {
+	if (skin_count == 0 && jiggle.w < 0.5) {
+		return 0.0;
+	}
+	mat3 B = mat3(model);
+	mat3 Bi = inverse(B);
+	vec3 p = (model * vec4(vertex, 1.0)).xyz;
+	vec3 n = normalize(normal * Bi);                           // normals: inverse transpose
+	vec3 t1 = normalize(cross(n, abs(n.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 t2 = cross(n, t1);
+	const float SKIN_EPS = 0.004;
+	vec3 dent = skin_sources(p, n);
+	vec3 p0 = p + dent + skin_jiggle(p);
+	vec3 p1 = p + SKIN_EPS * t1 + skin_offset(p + SKIN_EPS * t1, n);
+	vec3 p2 = p + SKIN_EPS * t2 + skin_offset(p + SKIN_EPS * t2, n);
+	vec3 nn = normalize(cross(p1 - p0, p2 - p0));
+	if (dot(nn, n) < 0.0) {
+		nn = -nn;
+	}
+	vertex += Bi * (p0 - p);
+	normal = normalize(nn * B);
+	return dot(dent, n);
+}
+
+// Toon shading hides shallow dents: shade pressed-in skin toward `shade_col`,
+// lift pulled-out skin a touch.
+vec3 skin_tint(vec3 base, vec3 shade_col, float press) {
+	return mix(base, base * shade_col, smoothstep(0.0, 0.02, -press) * 0.85) * (1.0 + 0.12 * smoothstep(0.0, 0.03, press));
+}

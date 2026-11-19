@@ -35,12 +35,11 @@ func setup(geoms: Dictionary, wounds_) -> void:
 			continue
 		var mi: MeshInstance3D = geoms[kind][0]
 		var g: Dictionary = geoms[kind][1]
-		if not mi.material_override is ShaderMaterial:
+		var m := Style.own_material(mi)   # its own bruises
+		if m == null:
 			continue
-		var m: ShaderMaterial = mi.material_override.duplicate()   # its own bruises; the outline pass stays shared
 		var rgba: Array = g["rgba"]
 		m.set_shader_parameter("bruise_color", tone(Color(rgba[0], rgba[1], rgba[2])))
-		mi.material_override = m
 		var q: Array = g["quat"]
 		var p: Array = g["pos"]
 		var xf := Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))

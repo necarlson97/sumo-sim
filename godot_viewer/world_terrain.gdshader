@@ -3,7 +3,7 @@
 // look: a pastel biome per pixel (the same table as sumo/worldgen.py
 // classify), paler terraces as it climbs with a soft gradient and a fine rule
 // in each, a two-tone hillshade whose shade multiplies toward lilac, rivers,
-// glowing lava in active calderas, paper grain and a soft ink coastline.
+// glowing lava in active calderas and paper grain.
 shader_type spatial;
 render_mode unshaded, cull_back;
 #include "res://look.gdshaderinc"
@@ -16,8 +16,6 @@ uniform float height_scale = 7.0;
 uniform float texel = 0.0026;
 uniform float t = 0.0;
 uniform float paper = 0.0;      // 0 live .. 1 the print finish (flatter, fewer tones)
-uniform float ink_slope = 15.0; // coast steepness (extra.a) under which there is no ink
-uniform float ink_alpha = 0.75;
 uniform float shade_alpha = 0.6;  // the hillshade's shade side
 uniform float lift = 0.03;      // the mesh floats this far over the sea plane; the coast is cut per pixel
 
@@ -48,14 +46,15 @@ void vertex() {
 }
 
 vec3 biome(float h, float m, float tp, float cd, float slope, float lava) {
-	if (lava > 0.3) return c_lava;
-	if (tp < 0.2) return c_snow;
-	if (h > 0.78 || slope > 1.6 || (h > 0.55 && m < 0.3)) return c_rock;
-	if (h < 0.012) return c_beach;
-	if (h < 0.05 && m > 0.45 && cd < 0.025 && tp > 0.6) return c_mangrove;
-	if (h > 0.28 && m > 0.4) return c_highland;
-	if (m > 0.55) return c_jungle;
-	if (m > 0.28) return c_grass;
+	int b = biome_id(h, m, tp, cd, slope, lava);
+	if (b == B_LAVA) return c_lava;
+	if (b == B_SNOW) return c_snow;
+	if (b == B_ROCK) return c_rock;
+	if (b == B_BEACH) return c_beach;
+	if (b == B_MANGROVE) return c_mangrove;
+	if (b == B_HIGHLAND) return c_highland;
+	if (b == B_JUNGLE) return c_jungle;
+	if (b == B_GRASS) return c_grass;
 	return c_scrub;
 }
 
@@ -97,14 +96,8 @@ void fragment() {
 	float flick = look_noise(vec3(map_uv * 900.0, t * 2.0));
 	col = mix(col, mix(c_lava, vec3(1.0, 0.86, 0.55), 0.35 * pulse + 0.25 * flick), glow);
 
-	// grain and the coastline's ink
+	// grain
 	float g = look_noise(vec3(FRAGCOORD.xy * 0.9, 0.0));
 	col *= 1.0 + (g - 0.5) * 0.05;
-	// the coast's ink, on the land side of the smooth zero contour
-	float ink = 1.0 - smoothstep(0.4, 1.4, h / max(fwidth(h), 1e-6));
-	// and none at all where the shore shelves gently (a hard slope threshold:
-	// a faded, broken line there flickers as the camera moves)
-	float steep = coast_ink_on(e.a, ink_slope);
-	col = mix(col, c_ink, ink_alpha * ink * steep);
 	ALBEDO = col;
 }

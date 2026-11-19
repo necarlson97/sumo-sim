@@ -1,8 +1,8 @@
 // Smooth reads of the world map's exported fields (world_terrain / world_ocean).
 // A cubic B-spline (four bilinear taps) instead of plain bilinear: bilinear's
 // zero contour bends at every grid cell, which reads as stair-steps where a
-// shore shelves gently. The B-spline's contour is smooth (C2), so the coast,
-// its ink and the land's drop shadow all follow one smooth curve.
+// shore shelves gently. The B-spline's contour is smooth (C2), so the coast
+// and the land's drop shadow follow one smooth curve.
 
 vec4 _bspline_w(float v) {
 	vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
@@ -33,9 +33,25 @@ vec4 texture_bicubic(sampler2D tex, vec2 uv) {
 	return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
 }
 
-// The coast ink's on/off from the exported coast steepness (extra.a, height
-// per map unit, already averaged along the coast: scripts/world_map.py
-// coast_steepness): a hard threshold, softened only enough not to alias.
-float coast_ink_on(float steepness, float threshold) {
-	return smoothstep(threshold * 0.95, threshold * 1.05, steepness);
+// Biome ids, the same table as sumo/worldgen.py classify (land only).
+const int B_LAVA = 0;
+const int B_SNOW = 1;
+const int B_ROCK = 2;
+const int B_BEACH = 3;
+const int B_MANGROVE = 4;
+const int B_HIGHLAND = 5;
+const int B_JUNGLE = 6;
+const int B_GRASS = 7;
+const int B_SCRUB = 8;
+
+int biome_id(float h, float m, float tp, float cd, float slope, float lava) {
+	if (lava > 0.3) return B_LAVA;
+	if (tp < 0.2) return B_SNOW;
+	if (h > 0.78 || slope > 1.6 || (h > 0.55 && m < 0.3)) return B_ROCK;
+	if (h < 0.012) return B_BEACH;
+	if (h < 0.05 && m > 0.45 && cd < 0.025 && tp > 0.6) return B_MANGROVE;
+	if (h > 0.28 && m > 0.4) return B_HIGHLAND;
+	if (m > 0.55) return B_JUNGLE;
+	if (m > 0.28) return B_GRASS;
+	return B_SCRUB;
 }

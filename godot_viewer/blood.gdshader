@@ -1,13 +1,16 @@
 // Nosebleed strokes (nosebleed.gd): flat vector ribbons and dots laid on the
 // skin. Vertex COLOR.r carries how wet the blood is (1 fresh .. 0 dried), shown
 // as a smooth blend from `fresh` to `dry` (or in `bands` flat steps, if set).
-// Lit with toon.gdshader's light so it shades with the skin beneath it.
+// Lit with toon.gdshader's light so it shades with the skin beneath it, and
+// moved with it (skin.gdshaderinc: dents, rings, pulls, jiggle) on the fly, so
+// nothing rippled is ever laid into the path itself.
 //
 // Drawn in the transparent pass with no depth writes: everything in one mesh
 // paints in submission order, so a newer droplet's trail lies over an older one.
 shader_type spatial;
 render_mode specular_disabled, cull_disabled, depth_draw_never, shadows_disabled;
 #include "res://look.gdshaderinc"
+#include "res://skin.gdshaderinc"
 
 uniform vec3 fresh : source_color = vec3(0.86, 0.13, 0.22);
 uniform vec3 dry : source_color = vec3(0.44, 0.12, 0.13);
@@ -21,6 +24,7 @@ instance uniform float hatch_px = 1.0;
 varying vec3 n_view;
 
 void vertex() {
+	skin_displace(VERTEX, NORMAL, MODEL_MATRIX);
 	n_view = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
 

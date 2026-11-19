@@ -56,7 +56,8 @@ def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
     if stage.startswith("box_"):
         return term and not info.get("fell") and not info.get("out")
     if "task_ok" in info:              # the stage's own test of the task (goto: got there)
-        return bool(trunc and not term and info["task_ok"])
+        # (goto_opponent: putting B down or out ends it early, and is a success too)
+        return bool(info["task_ok"] and ((trunc and not term) or info.get("win")))
     if "height_err_mean" in info:      # crouch_walk: and held the asked-for height (not harder_perturbed)
         from .stages import STAGES, CrouchWalk
         err = getattr(STAGES.get(stage), "success_err", CrouchWalk.success_err)
