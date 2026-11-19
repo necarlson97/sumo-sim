@@ -44,6 +44,7 @@ The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a
 scripted run of blows (`hit_lab.gd` SCRIPT, BODY_SCRIPT), for checking hit effects
 (`hit_fx.gd`, `nosebleed.gd`, `bruises.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;
 add `--tilt=ROLL,PITCH [--tilt-at=S]` (degrees, about the head) to see blood follow gravity.
+`--blood=FRESH,DRY` (hex) tries other wet / dried nosebleed colours (`runs/nosebleed_palette.png` compares eight).
 Lasting marks (bruises, blood) live in a `wounds.gd` per wrestler, shared by the body and its
 stat-card portrait (top right in the lab); `--save-wounds=F:\abs\w.json` saves them with the
 still, `--wounds=F:\abs\w.json` starts from them with no blows (an after-bout look). In replays,
@@ -61,7 +62,10 @@ pulled toward a gripping hand and snapping back (grip rows carry the anchor and 
 soft parts jiggling from the body's acceleration. All closed-form in the replay clock, so
 slowmo and scrubbing work; spreads through joints (`MAX_HOPS`, `HOP_FADE`). In the hit lab:
 `TAPS` / `GRABS` / `JOLTS`, G + drag grabs, J jolts, `[ ]` or `--slow=K` slow the clock,
-`--skin=K` scales it (0 off), `--cam=side` shows it in profile.
+`--skin=K` scales it (0 off), `--cam=side` shows it in profile. `--profile` runs the lab's script once,
+vsync off, one step a frame, and prints per-frame costs (skin update / record and jiggle vs
+sources, each part of the hit effects' redraw, CPU / GPU render time); `--skin=0` for a
+baseline, `--profile-hits=N` adds N spent blows first.
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
 then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round

@@ -4,21 +4,31 @@ extends Node3D
 ## to its art). Icons are tinted by whoever is *doing* the thing, so it is
 ## always clear who grips / hits / lifts whom:
 ##
-##   grip, grip_light  at a holding hand, for a hold on the mawashi / on flesh,
-##                     half size at no force up to full size at the hold's max;
-##                     gripper's colour
-##   slip              at a hand whose hold is sliding fast, or just tore away;
-##                     gripper's colour
+##   grip              a radial progress ring (radial_progress.gd) round a holding
+##                     hand, its gap toward the elbow, filling out from the top
+##                     with how firmly the hold is attached (white as it is about
+##                     to tear away); fades in and out quickly; gripper's colour
+##   slip              at a hand whose hold just tore away, in line with the
+##                     forearm; gripper's colour
+##   foot_slip         flat on the clay beside a grounded foot sliding over it,
+##                     on the trailing side and pointing away from the foot
+##                     (sliding back: past the toes; forward: past the heel),
+##                     turning as the slide does, a bit bigger the faster;
+##                     depth tested, so bodies hide it; the slider's colour
 ##   hit               pops out of the spot an impact landed and follows it;
 ##                     attacker's colour, bigger and longer for harder hits
-##   clash             a star over the first big contact of the bout (tachiai)
+##   clash             a star behind the first big contact of the bout (tachiai),
+##                     past it from the camera, the wrestlers in front of it
 ##   daze              spins over the head after a hard head impact; attacker's
 ##   alert             "!" over a wrestler with a foot at the bales; opponent's
 ##   drive             chevrons behind a wrestler driving the other back (moving
 ##                     at them, pushing, while they give ground), pointing at
 ##                     them; pusher's colour, bigger the faster
-##   trip              a corner flash where a leg hooks the opponent's leg, at the
-##                     tripper's nearest foot; tripper's colour
+##   trip              a hook between the legs where one has wrapped behind the
+##                     other's (held HOOK_MIN), one per hook, its handle toward the
+##                     hooker (on screen); the hooker's colour (the one whose
+##                     touching foot is off the clay, or sweeping; legs just
+##                     bumping get none)
 ##   back_turned       an anger mark on the left temple of a wrestler who has
 ##                     turned their back on a close opponent, fading as that
 ##                     temple turns from the camera; their own colour
@@ -89,10 +99,9 @@ extends Node3D
 ##                     taking over part of the policy's action, e.g. crouch_walk's
 ##                     posture), full size under a lead-in down to 0.4x at a faint
 ##                     hand-hold, fading out at the handover; the wrestler's colour
-##   winner, referee   the gunbai: over the winner's head, and held high over
-##                     the ring tilted toward the winner's starting side, with
-##                     the guessed kimarite ("Yorikiri?") above it in the
-##                     winner's colour (the ? because the guess can be wrong)
+##   winner            the gunbai over the winner's head, with the guessed
+##                     kimarite ("Yorikiri?") above it in the winner's colour
+##                     (the ? because the guess can be wrong)
 ##
 ## Grips, impacts, touchdowns and the result come from the replay's "events" and
 ## "result", pushes from its "pushes" (older replays have none); alerts, lifts and sweat are worked out
@@ -103,13 +112,15 @@ const Style = preload("res://style.gd")
 const HeightHoop = preload("res://height_hoop.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
+const RadialProgress = preload("res://radial_progress.gd")
 
 enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
-	"grip": ["grip", BOTTOM], "grip_light": ["grip light", BOTTOM], "slip": ["whoosh", CENTER],
+	"slip": ["whoosh", CENTER],
+	"foot_slip": ["whoosh", FLOOR],
 	"hit": ["hit", BOTTOM], "clash": ["star", CENTER], "daze": ["spiral", CENTER],
 	"alert": ["exclamation", BOTTOM], "lift": ["flying", BOTTOM], "drive": ["chevrons", CENTER],
-	"trip": ["corner_flash", CORNER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
+	"trip": ["hook", CENTER], "back_turned": ["angry", CENTER], "morozashi": ["sparkle", CENTER], "sweat": ["droplet", CENTER],
 	"touch_mark": ["x", FLOOR], "touch_arrow": ["touch_ground", BOTTOM],
 	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
 	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "press": ["push", CENTER], "hold": ["hold", CENTER],
@@ -117,9 +128,17 @@ const USES := {
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
 }
 
-const GRIP_SIZE := 0.40               # m, at full force; half that at none
-const SLIP_SPEED := 0.25              # m/s: a hold sliding faster than this shows "slip"
+const GRIP_RING_SIZE := 0.3           # m: the grip ring's quad (its outer edge 0.46 of that from the hand)
+const GRIP_BREAK := 0.12              # m of stretch at which a hold tears away (GripConfig.break_distance)
+const RING_FADE := Vector2(0.08, 0.12)  # s: the grip ring fades in / out over this
 const SLIP_SIZE := 0.32
+const ARM_ON_SCREEN := 20.0           # px: a forearm shorter than this on screen eases its grip / slip upright
+const FOOT_SLIP_SPEED := 0.3          # m/s: a grounded sole sliding faster than this shows "foot_slip"
+const FOOT_SLIP_SIZE := 0.16          # m (half the hand's slip), at FOOT_SLIP_SPEED ...
+const FOOT_SLIP_GROW := 1.5           # ... this many times that at FOOT_SLIP_FULL
+const FOOT_SLIP_FULL := 1.2           # m/s
+const FOOT_GROUND := 0.015            # m: a sole's lowest corner within this of the clay counts as grounded
+const FOOT_SLIP_GAP := 0.02           # m between the sole's edge and the art
 const BREAK_TIME := 0.4               # s "slip" shows after a hold is torn away
 const HIT_SIZE := Vector2(0.42, 0.85) # m, light .. hard (HARD_DRAIN) impact
 const HIT_TIME := Vector2(0.2, 0.5)   # s held after popping out, likewise
@@ -128,6 +147,7 @@ const HARD_DRAIN := 0.3
 const CLASH_FORCE := 1000.0           # N: the first opponent impact at least this hard
 const CLASH_SIZE := 1.0
 const CLASH_TIME := 0.3
+const CLASH_BEHIND := 0.8             # m past the clash point, away from the camera (level)
 const DAZE_DRAIN := 0.08              # a head impact draining this much dazes
 const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_DRAIN .. a full drain
 const DAZE_SIZE := 0.5
@@ -146,6 +166,8 @@ const DRIVE_BEHIND := 0.5             # m behind the pusher's hips
 const TRIP_FORCE := 80.0              # N leg-on-leg (kimarite.LEG_FORCE)
 const TRIP_SIZE := 0.4
 const TRIP_HOLD := 0.25               # s shown after the hook lets go
+const HOOK_PAST := 0.05               # m an ankle wraps past the other's leg to hook it (kimarite.HOOK_PAST)
+const HOOK_MIN := 0.15                # s a hook holds to count (kimarite.HOOK_MIN)
 const BACK_FACING := -0.6             # facing the opponent below this (> ~127 deg away) = back turned;
                                       # stricter than kimarite.BACK_TURNED, so half-turned doesn't count
 const BACK_UPRIGHT := 0.5             # ... counted only with the chest this upright (its forward this level)
@@ -185,6 +207,7 @@ const CONTROL_ABOVE := 0.28           # m above the head's centre
 const CONTROL_FADE := 0.5             # s fading out after the handover
 const CONTROL_MIN := 0.4              # share of CONTROL_SIZE at a faint hand-hold
 const WINNER_SIZE := 0.55
+# the gunbai held high over the ring, tilted toward the winner ("referee"): off for now (_add_winner no longer adds it)
 const REFEREE_SIZE := 1.1
 const REFEREE_HEIGHT := 1.7           # m above the middle of the ring
 const KIMARITE_SIZE := 96             # font px; at KIMARITE_PIXEL m per px
@@ -257,6 +280,8 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	if not prefixes.is_empty():
 		_add_timeout(data, prefixes[0], colour.call(prefixes[0]))
 	_add_drives(data, events, colour)
+	for p in prefixes:
+		_add_foot_slips(p, colour.call(p))
 	_add_trips(data, events, colour)
 	_add_morozashi(data, events, colour)
 	for p in prefixes:
@@ -431,41 +456,111 @@ func _spans(n: int, pred: Callable, merge := 0.0, least := 0.0) -> Array:
 	return out.filter(func(s): return (s[1] - s[0]) * dt >= least)
 
 
-## One icon per unbroken hold of each hand on one kind of thing (mawashi or
-## flesh), sized by that hand's force, and "slip" while the hold slides fast or
-## just after it was torn away. `stride`: numbers per hand in each frame's row
-## (body, force[, stamina, slip_mm]).
+## A radial progress ring (radial_progress.gd) round each holding hand, one per
+## unbroken hold, filling out both ways from the top in the gripper's colour with
+## how firmly it is still attached: full at no stretch, paper white as the hand's
+## pull on its anchor nears GripConfig.break_distance, where the hold tears away
+## (older replays without the anchor's stretch show the force share instead). Its
+## gap faces the elbow. When a hold is torn away, "slip" shows as the ring goes.
+## `stride`: numbers per hand in each frame's row (replay.GRIP_FIELDS).
 func _add_grips(ev: Dictionary, p: String, tint: Color, stride: int) -> void:
 	var grips: Array = ev.get("grips", [])
-	var names: Array = _index.keys()
 	for h in 2:
 		var side: String = "lr"[h]
 		if grips.is_empty() or not _geoms.has(p + "hand_" + side):
 			continue
 		var forearm: Node3D = _bodies[_index[p + "forearm_" + side]]
 		var at := _geom_pos(p + "hand_" + side)
-		var lift := Vector3(0, float(_geoms[p + "hand_" + side]["size"][0]), 0)
-		var force := PackedFloat32Array()
-		var kind := PackedByteArray()        # 0 nothing, 1 flesh, 2 mawashi
-		var slipping := PackedByteArray()
+		var hold := PackedFloat32Array()      # per frame: attachment 0..1, -1 not holding
+		var body_of := PackedInt32Array()
 		for f in grips:
 			var body := int(f[stride * h])
-			force.append(f[stride * h + 1] if body >= 0 else -1.0)
-			kind.append(0 if body < 0 else 2 if str(names[body]).ends_with("pelvis") else 1)
-			slipping.append(1 if body >= 0 and stride >= 4 and f[stride * h + 3] / 1000.0 / dt > SLIP_SPEED else 0)
-		for k in [1, 2]:
-			for span in _spans(kind.size(), func(f): return kind[f] == k):
-				var icon := _add("grip" if k == 2 else "grip_light", span[0] * dt, span[1] * dt, forearm, at, lift,
-					GRIP_SIZE, tint, p)
-				if not icon.is_empty():
-					icon["force"] = force
-		for span in _spans(slipping.size(), func(f): return slipping[f] == 1, 0.0, 0.06):
-			_add("slip", span[0] * dt, span[1] * dt, forearm, at, Vector3.ZERO, SLIP_SIZE, tint, p)
+			body_of.append(body)
+			if body < 0:
+				hold.append(-1.0)
+			elif stride >= 10:
+				var pull := Vector3(f[stride * h + 7], f[stride * h + 8], f[stride * h + 9]).length()
+				hold.append(clampf(1.0 - pull / GRIP_BREAK, 0.0, 1.0))
+			else:
+				hold.append(clampf(float(f[stride * h + 1]), 0.0, 1.0))
+		# one ring per unbroken hold on one body
+		for span in _spans(hold.size(), func(f): return hold[f] >= 0.0):
+			var s0: int = span[0]
+			for f in range(span[0] + 1, span[1] + 1):
+				if f == span[1] or body_of[f] != body_of[s0]:
+					_add_grip_ring(s0 * dt, f * dt, forearm, at, hold, tint, p)
+					s0 = f
 	for e in ev.get("grip_ends", []):
 		var side := str(e["hand"])
 		if e.get("why") == "break" and _geoms.has(p + "hand_" + side):
-			_add("slip", float(e["t"]), float(e["t"]) + BREAK_TIME, _bodies[_index[p + "forearm_" + side]],
+			var icon := _add("slip", float(e["t"]), float(e["t"]) + BREAK_TIME, _bodies[_index[p + "forearm_" + side]],
 				_geom_pos(p + "hand_" + side), Vector3.ZERO, SLIP_SIZE * 1.3, tint, p)
+			if not icon.is_empty():
+				icon["along_arm"] = true
+
+
+func _add_grip_ring(t0: float, t1: float, forearm: Node3D, at: Vector3, hold: PackedFloat32Array,
+		tint: Color, p: String) -> void:
+	var ring := RadialProgress.new()
+	ring.tint = tint
+	ring.grow = RadialProgress.MIDDLE
+	ring.visible = false
+	add_child(ring)
+	icons.append({"mi": ring, "use": "grip", "t0": t0, "t1": t1, "body": forearm, "local": at,
+		"lift": Vector3.ZERO, "size": GRIP_RING_SIZE, "prefix": p, "ring": hold, "along_arm": true})
+
+
+## "foot_slip" while a foot's sole is on the clay and sliding over it, worked out
+## from the frames: the sole box's centre velocity (over +-2 frames, level), and
+## grounded = its lowest corner within FOOT_GROUND of the lowest any sole gets.
+func _add_foot_slips(p: String, tint: Color) -> void:
+	var n := _frames.size()
+	if n < 5:
+		return
+	for side in ["l", "r"]:
+		var name: String = p + "foot_" + side
+		if not _geoms.has(name) or not _index.has(name):
+			continue
+		var body := int(_index[name])
+		var at := _geom_pos(name)
+		var sole := _sole_track(name)
+		var centre: PackedVector3Array = sole["centre"]
+		var low: PackedFloat32Array = sole["low"]
+		var ground: float = sole["ground"]
+		var half: Vector3 = sole["half"]
+		var vel := PackedVector2Array()
+		for f in n:
+			var a := maxi(f - 2, 0)
+			var z := mini(f + 2, n - 1)
+			var d := (centre[z] - centre[a]) / ((z - a) * dt)
+			vel.append(Vector2(d.x, d.z) if low[f] - ground < FOOT_GROUND else Vector2.ZERO)
+		for span in _spans(n, func(f): return vel[f].length() > FOOT_SLIP_SPEED, 0.1, 0.08):
+			var icon := _add("foot_slip", span[0] * dt, span[1] * dt, _bodies[body], at, Vector3.ZERO,
+				FOOT_SLIP_SIZE, tint, p)
+			if not icon.is_empty():
+				icon["skid"] = vel
+				icon["half"] = half
+
+
+## A sole box through the replay: per frame its centre and its lowest corner's
+## height (world), the lowest that corner ever gets ("ground": the clay, which
+## soles sink into a few mm) and its half sizes (the replay's sizes are full extents).
+func _sole_track(name: String) -> Dictionary:
+	var body := int(_index[name])
+	var g: Dictionary = _geoms[name]
+	var at := _geom_pos(name)
+	var half := Vector3(float(g["size"][0]), float(g["size"][1]), float(g["size"][2])) * 0.5
+	var centre := PackedVector3Array()
+	var low := PackedFloat32Array()
+	var ground := INF
+	for f in _frames.size():
+		var xf := _body_at(body, f)
+		var c := xf * at
+		var b := xf.basis
+		centre.append(c)
+		low.append(c.y - absf(b.x.y) * half.x - absf(b.y.y) * half.y - absf(b.z.y) * half.z)
+		ground = minf(ground, low[-1])
+	return {"centre": centre, "low": low, "ground": ground, "half": half}
 
 
 ## The star at the first hard contact between the wrestlers, midway between
@@ -493,6 +588,11 @@ func _add_clash(events: Array) -> float:
 	var icon := _add("clash", first[0][0], first[0][0] + CLASH_TIME, self, at, Vector3.ZERO, CLASH_SIZE, Style.BUTTER, "")
 	if not icon.is_empty():
 		icon["spin_rate"] = 1.2
+		icon["behind"] = CLASH_BEHIND
+		# in the scene, not over it: the wrestlers stand in front of it
+		var mat := (icon["mi"] as MeshInstance3D).material_override.duplicate() as ShaderMaterial
+		mat.shader = load("res://icon_depth.gdshader")
+		(icon["mi"] as MeshInstance3D).material_override = mat
 	return first[0][0]
 
 
@@ -894,24 +994,83 @@ func _add_drives(data: Dictionary, events: Array, colour: Callable) -> void:
 				icon["speed"] = speed
 
 
-## A corner flash at the tripper's foot while their legs hook the opponent's.
+## One hook icon per hook, between the two legs touching, in the hooker's colour.
+## The replay's leg-on-leg force is one number for both wrestlers (every leg / foot
+## contact between them, summed), so who hooks whom is worked out from the legs
+## (as kimarite.hookers, which names the trips): of the two legs nearest each other
+## (knee to ankle), the hooker's has wrapped behind the other's, its ankle at least
+## HOOK_PAST further along (from their hips toward the other's) than the point the
+## legs touch, and HOOK_PAST further than the other ankle is past it (both past =
+## legs crossed). Shin against shin, walking in, has neither. A hook must hold
+## HOOK_MIN, gaps shorter than that bridged, so footsteps and a stuttering force
+## can't flick it from one wrestler to the other.
 func _add_trips(data: Dictionary, events: Array, colour: Callable) -> void:
 	var fields: Array = data.get("motion_fields", [])
 	if events.size() < 2 or not "leg" in fields:
 		return
 	var k := fields.find("leg")
+	var force: Array = events[0].get("motion", [])
+	var pre := [str(events[0]["prefix"]), str(events[1]["prefix"])]
+	var knees := [[], []]     # per wrestler, per side: body index
+	var ankles := [[], []]
+	var hips := []
 	for i in 2:
-		var me: Array = events[i].get("motion", [])
-		var p: String = events[i]["prefix"]
-		var q: String = events[1 - i]["prefix"]
-		if not (_index.has(p + "foot_l") and _index.has(q + "foot_l")):
+		if not _index.has(pre[i] + "pelvis"):
+			return
+		hips.append(int(_index[pre[i] + "pelvis"]))
+		for side in ["l", "r"]:
+			if not (_index.has(pre[i] + "shin_" + side) and _index.has(pre[i] + "foot_" + side)):
+				return
+			knees[i].append(int(_index[pre[i] + "shin_" + side]))
+			ankles[i].append(int(_index[pre[i] + "foot_" + side]))
+	var n := mini(force.size(), _frames.size())
+	var who := PackedInt32Array()          # per frame: the hooker (0 / 1), or -1
+	var spot := PackedVector3Array()       # per frame: between the touching legs
+	for f in n:
+		who.append(-1)
+		spot.append(Vector3.ZERO)
+		var best := INF
+		var pair := [0, 0]
+		var touch := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])     # on 0's leg, on 1's
+		for a in 2:
+			for b in 2:
+				var pts := Geometry3D.get_closest_points_between_segments(
+					_body_at(knees[0][a], f).origin, _body_at(ankles[0][a], f).origin,
+					_body_at(knees[1][b], f).origin, _body_at(ankles[1][b], f).origin)
+				var dd := pts[0].distance_to(pts[1])
+				if dd < best:
+					best = dd
+					pair = [a, b]
+					touch = pts
+		spot[f] = (touch[0] + touch[1]) * 0.5      # every frame: a hook's bridged gaps show here too
+		if float(force[f][k]) <= TRIP_FORCE:
 			continue
-		for s in _spans(me.size(), func(f): return me[f][k] > TRIP_FORCE, 0.1, 0.04):
+		var u := _body_at(hips[1], f).origin - _body_at(hips[0], f).origin
+		u = Vector3(u.x, 0.0, u.z).normalized()
+		# how far each ankle is past the other's leg, going from its own hips toward theirs
+		var past0 := (_body_at(ankles[0][pair[0]], f).origin - touch[1]).dot(u)
+		var past1 := (_body_at(ankles[1][pair[1]], f).origin - touch[0]).dot(-u)
+		if past0 > HOOK_PAST and past0 - past1 > HOOK_PAST:
+			who[f] = 0
+		elif past1 > HOOK_PAST and past1 - past0 > HOOK_PAST:
+			who[f] = 1
+	for i in 2:
+		# hooks shorter than HOOK_MIN are dropped and gaps shorter bridged (as the
+		# kimarite count them); then, so one doesn't overlap the next as it fades,
+		# hooks closer than TRIP_HOLD show as one
+		var hooks: Array = []
+		for s in _spans(n, func(f): return who[f] == i, HOOK_MIN, HOOK_MIN):
+			if not hooks.is_empty() and (s[0] - hooks[-1][1]) * dt < TRIP_HOLD:
+				hooks[-1][1] = s[1]
+			else:
+				hooks.append(s)
+		for s in hooks:
 			var icon := _add("trip", s[0] * dt, s[1] * dt + TRIP_HOLD, self, Vector3.ZERO, Vector3(0, 0.04, 0),
-				TRIP_SIZE, colour.call(p), p)
+				TRIP_SIZE, colour.call(pre[i]), pre[i])
 			if not icon.is_empty():
-				icon["feet"] = [[_bodies[_index[p + "foot_l"]], _bodies[_index[p + "foot_r"]]],
-					[_bodies[_index[q + "foot_l"]], _bodies[_index[q + "foot_r"]]]]
+				icon["handle_to"] = _bodies[hips[i]]
+				icon["spot"] = spot
+				icon["spot_frames"] = [s[0], s[1] - 1]       # held at the last spot while it pops out
 
 
 ## A sparkle between the hands while both holds are inside the opponent's arms.
@@ -1007,11 +1166,6 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 	var t := float(result["t"])
 	_add("winner", t, INF, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
 		Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.1, 0), WINNER_SIZE, colour.call(p), p)
-	var ref := _add("referee", t + 0.2, INF, self, Vector3(0, REFEREE_HEIGHT, 0), Vector3.ZERO, REFEREE_SIZE,
-		colour.call(p), p)
-	if not ref.is_empty():
-		var start := _body_at(_index[p + "pelvis"], 0).origin
-		ref["point_to"] = Vector3(start.x, REFEREE_HEIGHT, start.z)
 	var kimarite = meta.get("kimarite")
 	if kimarite is String and kimarite != "":
 		var label := Label3D.new()
@@ -1029,10 +1183,10 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 		label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		label.visible = false
 		add_child(label)
-		# sits over the fan, whose top leans out by its tilt
-		var top := REFEREE_HEIGHT + REFEREE_SIZE * 0.86 * cos(deg_to_rad(REFEREE_TILT)) + 0.15
-		icons.append({"mi": label, "use": "kimarite", "t0": t + 0.35, "t1": INF, "body": self,
-			"local": Vector3(0, top, 0), "lift": Vector3.ZERO, "size": 1.0, "prefix": p})
+		# over the winner's gunbai (BOTTOM-anchored: its art's top ~0.89 x size up)
+		var top := float(_geoms[p + "head"]["size"][0]) + 0.1 + WINNER_SIZE * 0.89 + 0.06
+		icons.append({"mi": label, "use": "kimarite", "t0": t + 0.35, "t1": INF, "body": _bodies[_index[p + "head"]],
+			"local": _geom_pos(p + "head"), "lift": Vector3(0, top, 0), "size": 1.0, "prefix": p})
 
 
 func update(t: float) -> void:
@@ -1059,6 +1213,9 @@ func update(t: float) -> void:
 		var mi: GeometryInstance3D = icon["mi"]
 		var use: String = icon["use"]
 		var e := _envelope(t, icon["t0"], icon["t1"])
+		if icon.has("ring"):
+			# no pop: a quick fade in and out
+			e = clampf((t - float(icon["t0"])) / RING_FADE.x, 0.0, 1.0) 				* clampf(1.0 - (t - float(icon["t1"])) / RING_FADE.y, 0.0, 1.0)
 		if use == "alert" and won.has(icon["prefix"]):
 			e = 0.0       # the gunbai says it all
 		mi.visible = e > 0.001
@@ -1118,15 +1275,9 @@ func update(t: float) -> void:
 			for pair in icon["between"]:
 				pos += (pair[0] as Node3D).global_transform * (pair[1] as Vector3)
 			pos /= (icon["between"] as Array).size()
-		if icon.has("feet"):
-			# the tripper's foot nearest one of the opponent's
-			var best := INF
-			for a in icon["feet"][0]:
-				for b in icon["feet"][1]:
-					var dd := (a as Node3D).global_position.distance_to((b as Node3D).global_position)
-					if dd < best:
-						best = dd
-						pos = (a as Node3D).global_position
+		if icon.has("spot"):
+			var fr: Array = icon["spot_frames"]
+			pos = (icon["spot"] as PackedVector3Array)[clampi(int(round(t / dt)), fr[0], fr[1])]
 		if icon.has("chase"):
 			# behind the pusher, pointing (on screen) at the one being driven
 			var target: Vector3 = (icon["chase"] as Node3D).global_position
@@ -1144,6 +1295,10 @@ func update(t: float) -> void:
 				var d := cam.unproject_position(pos + dir) - cam.unproject_position(pos)
 				spin = atan2(-d.y, d.x)       # the art points right
 		var mirror: float = icon.get("mirror", 1.0)
+		if icon.has("handle_to") and cam:
+			# the art's handle is bottom left: mirror it when the hooker is right of the hook on screen
+			var hx := cam.unproject_position((icon["handle_to"] as Node3D).global_position).x
+			mirror = -1.0 if hx > cam.unproject_position(pos + lift).x else 1.0
 		if icon.has("fly_with") and cam:
 			# the art flies left: mirror it for rightward motion, then tilt it up / down
 			var v := _velocity(int(icon["fly_with"]), t)
@@ -1161,8 +1316,26 @@ func update(t: float) -> void:
 			spin += PI        # about its origin: a TOP-anchored icon then rises from it
 		if icon.has("screen_bob") and cam:
 			lift += cam.global_transform.basis.y * float(icon["screen_bob"]) * (0.5 + 0.5 * sin(TAU * 1.4 * t))
+		if icon.has("skid"):
+			_place_skid(icon, mi, t, size * e, fade)
+			continue
 		if icon.has("ground"):
 			pos.y = 0.02
+		if icon.has("behind") and cam:
+			var away := pos - cam.global_position
+			away.y = 0.0
+			if away.length() > 1e-3:
+				pos += away.normalized() * float(icon["behind"])
+		if icon.has("along_arm") and cam:
+			# in line with the forearm: the art's up runs elbow -> hand on screen, and
+			# a lifted icon (grip) sits that far on past the hand rather than above it
+			var elbow := body.global_position
+			var arm := pos - elbow
+			if arm.length() > 0.001:
+				lift = arm.normalized() * lift.length()
+			var d := cam.unproject_position(pos) - cam.unproject_position(elbow)
+			# a forearm pointing at the camera has no screen direction: ease back upright
+			spin = lerp_angle(0.0, atan2(-d.x, -d.y), clampf(d.length() / ARM_ON_SCREEN, 0.0, 1.0))
 		mi.global_position = pos + lift
 		mi.scale = Vector3.ONE * size * e
 		if icon.has("point_to") and cam:
@@ -1171,10 +1344,43 @@ func update(t: float) -> void:
 		if mi is MeshInstance3D:
 			mi.set_instance_shader_parameter("spin", spin)
 			mi.set_instance_shader_parameter("fade", fade)
-			if icon.has("fly_with") or icon.has("mirror"):
+			if icon.has("ring"):
+				mi.set_instance_shader_parameter("fade", fade * e)
+				mi.scale = Vector3.ONE * size
+				mi.set("value", _sample(icon["ring"], t, icon["t1"]))
+			if icon.has("fly_with") or icon.has("mirror") or icon.has("handle_to"):
 				mi.set_instance_shader_parameter("mirror", mirror)
 
 	_update_press(t, cam)
+
+
+## A foot_slip icon flat on the clay: the art's up (the plane's -Z) points the
+## opposite way to the slide, its base just past the sole's edge on that side.
+## The direction holds the last slide seen once the foot stops (popping out).
+func _place_skid(icon: Dictionary, mi: GeometryInstance3D, t: float, size: float, fade: float) -> void:
+	var vel: PackedVector2Array = icon["skid"]
+	var f1 := clampi(int(float(icon["t1"]) / dt) - 1, 0, vel.size() - 1)
+	var f := clampi(int(round(t / dt)), int(float(icon["t0"]) / dt), f1)
+	var v := vel[f]
+	while v.length() < 1e-4 and f > 0 and f > int(float(icon["t0"]) / dt):
+		f -= 1
+		v = vel[f]
+	if v.length() < 1e-4:
+		mi.visible = false
+		return
+	size *= lerpf(1.0, FOOT_SLIP_GROW, clampf((v.length() - FOOT_SLIP_SPEED) / (FOOT_SLIP_FULL - FOOT_SLIP_SPEED), 0.0, 1.0))
+	var away := Vector3(-v.x, 0.0, -v.y).normalized()
+	var body: Node3D = icon["body"]
+	var b := body.global_transform.basis
+	var half: Vector3 = icon["half"]
+	# how far the sole box reaches along `away` from its centre, level
+	var reach := absf(b.x.normalized().dot(away)) * half.x + absf(b.z.normalized().dot(away)) * half.z
+	var centre := body.global_transform * (icon["local"] as Vector3)
+	var pos := centre + away * (reach + FOOT_SLIP_GAP + 0.5 * size)
+	pos.y = 0.004      # on the clay, as the other floor marks (soles sink in a few mm)
+	var basis := Basis(Vector3.UP.cross(-away), Vector3.UP, -away).scaled(Vector3.ONE * size)
+	mi.global_transform = Transform3D(basis, pos)
+	mi.set_instance_shader_parameter("fade", fade)
 
 
 ## A body's world velocity at time t, from the frames over about +-0.06 s.
@@ -1247,6 +1453,6 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		# states (daze, alert, gunbai...) draw over moments (grips, hits)
 		# states (daze, alert, gunbai...) draw over moments (grips, hits), and the
 		# arrows over the floor marks they point at (O / X)
-		m.render_priority = 10 if art in ["grip", "grip light", "hit", "whoosh"] else 12 if art == "arrow" else 11
+		m.render_priority = 10 if art in ["hit", "whoosh", "hook"] else 12 if art == "arrow" else 11
 		_materials[key] = m
 	return _materials[key]

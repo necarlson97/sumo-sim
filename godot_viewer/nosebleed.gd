@@ -70,6 +70,11 @@ const DRIP_NY := 0.6             # how far the surface faces down before a drop 
 const LEVEL := 0.05              # downhill slope (sin) below which a droplet sits still
 const LIFT := 0.002              # m strokes float off the skin
 const DISC_SEGS := 18
+const NEVER := 1e9               # "time laid" for blood still fresh: it hasn't started drying
+
+# blood colours, wet and dried (blood.gdshader `fresh` / `dry`); hit lab --blood=FRESH,DRY
+static var fresh_color := Color("f0566a")     # watermelon
+static var dry_color := Color("9a4a62")       # dries to rose
 
 var gravity := Vector3.DOWN
 var surfaces: Array = []   # {node, xf (collider in node frame), r, half, mesh: ArrayMesh}
@@ -83,6 +88,7 @@ var t: float:
 	set(v):
 		wounds.t = v
 var _mat: ShaderMaterial
+var _baked := {}           # "source:drop" -> [the drop, its strokes per collider]: drops that have stopped
 var _ws: Array = []        # colliders in world space, this step
 
 
@@ -93,6 +99,9 @@ func setup(w, wounds_ = null) -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = Style.shader("blood")
 	_mat.set_shader_parameter("shade", Style.SHADE)
+	_mat.set_shader_parameter("dry_time", DRY_TIME)
+	_mat.set_shader_parameter("fresh", fresh_color)
+	_mat.set_shader_parameter("dry", dry_color)
 	_mat.render_priority = 2           # over the face art: blood runs over the lip
 	for kind in KINDS:
 		if not w.geoms.has(kind):
@@ -110,6 +119,7 @@ func setup(w, wounds_ = null) -> void:
 		inst.material_override = _mat
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(s["node"] as Node3D).add_child(inst)
+		s["inst"] = inst
 		surfaces.append(s)
 
 
@@ -376,19 +386,54 @@ func _append(src: Dictionary, ci: int, p: Vector3, n: Vector3, along: Vector3, a
 func redraw() -> void:
 	if surfaces.is_empty():
 		return
-	var bufs: Array = []
-	for s in surfaces:
-		bufs.append({"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray()})
+	var bufs := _bufs()
 	for src in sources:
 		if src["drops"].is_empty():
 			continue
-		var wet := exp(-(t - src["last_spawn"]) / DRY_TIME) if src["reservoir"] < 1.0 else 1.0
+		var wet := Vector2(1.0, src["last_spawn"] if src["reservoir"] < 1.0 else NEVER)
 		_disc(bufs[0], src["at"] + src["nrm"] * LIFT, src["nrm"], SOURCE_R, wet)
-	for src in sources:
-		for dr in src["drops"]:
-			_draw_drop(bufs, src["path"], dr)
+	# Strokes never change shape once laid (drying is the shader's, from when
+	# each bit was laid), so each drop's are built once and copied after: its
+	# trail as far as the segment it is on, or all of it, droplet too, once it
+	# has stopped. Only the newest segment and a running droplet are drawn anew.
+	var live := {}
+	for si in sources.size():
+		var src: Dictionary = sources[si]
+		var drops: Array = src["drops"]
+		for di in drops.size():
+			var dr: Dictionary = drops[di]
+			var still: bool = not dr["moving"] and (dr.get("lost", false) or not dr.has("free"))
+			var key := "%d:%d" % [si, di]
+			live[key] = true
+			var bk: Array = _baked.get(key, [])
+			if bk.is_empty() or not is_same(bk[0], dr):
+				bk = [dr, _bufs(), 0, false]       # drop, strokes, trail segments in them, all of it?
+				_baked[key] = bk
+			var k: int = dr["k"]
+			if still and not bk[3]:
+				_draw_drop(bk[1], src["path"], dr, bk[2])
+				bk[2] = k
+				bk[3] = true
+			elif not still and bk[2] < k - 1:
+				_draw_drop(bk[1], src["path"], dr, bk[2], k - 1, false)
+				bk[2] = k - 1
+			if not still:
+				_draw_drop(bufs, src["path"], dr, bk[2])
+			for i in surfaces.size():
+				var b: Dictionary = bufs[i]
+				var o: Dictionary = bk[1][i]
+				for f in ["v", "n", "w"]:
+					var xs = b[f]
+					b[f] = null            # (so the append doesn't copy it: see _quad)
+					xs.append_array(o[f])
+					b[f] = xs
+	if _baked.size() > live.size():
+		for key in _baked.keys():
+			if not live.has(key):
+				_baked.erase(key)
 	for i in surfaces.size():
 		var mesh: ArrayMesh = surfaces[i]["mesh"]
+		(surfaces[i]["inst"] as MeshInstance3D).set_instance_shader_parameter("now", t)
 		mesh.clear_surfaces()
 		var b: Dictionary = bufs[i]
 		if b["v"].is_empty():
@@ -397,11 +442,22 @@ func redraw() -> void:
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = b["v"]
 		arrays[Mesh.ARRAY_NORMAL] = b["n"]
-		arrays[Mesh.ARRAY_COLOR] = b["c"]
+		arrays[Mesh.ARRAY_TEX_UV] = b["w"]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
-func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
+## An empty stroke buffer per collider: vertices, normals, and wetness as
+## (wetness when laid, time laid) for blood.gdshader to dry.
+func _bufs() -> Array:
+	var out := []
+	for s in surfaces:
+		out.append({"v": PackedVector3Array(), "n": PackedVector3Array(), "w": PackedVector2Array()})
+	return out
+
+
+## Drop `dr`'s strokes into `bufs`: its trail's segments `from` up to `to`
+## (-1: all it has laid), then, with `head`, the droplet itself.
+func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary, from := 0, to := -1, head := true) -> void:
 	var pos: PackedVector3Array = path["pos"]
 	var nrm: PackedVector3Array = path["nrm"]
 	var side: PackedVector3Array = path["side"]
@@ -415,7 +471,7 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 	var hw: float = DROP_R * dr["size"]
 	var freed: bool = dr.has("free")
 	# the trail, vertex to vertex, in runs broken by falls
-	for a in k:
+	for a in range(from, k if to < 0 else to):
 		var b := a + 1
 		if air[b] or surf[a] != surf[b]:
 			continue
@@ -423,16 +479,16 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 		var pb := pos[b] + side[b] * off + nrm[b] * LIFT
 		var ha := hw * _taper(pw[a])
 		var hb := hw * _taper(pw[b])
-		_quad(bufs[surf[a]], pa, side[a], nrm[a], ha, _dried(pw[a], pt[a]), pb, side[b], nrm[b], hb, _dried(pw[b], pt[b]))
+		_quad(bufs[surf[a]], pa, side[a], nrm[a], ha, Vector2(pw[a], pt[a]), pb, side[b], nrm[b], hb, Vector2(pw[b], pt[b]))
 		# round off the stroke where it lands on a collider or leaves it
 		if a > 0 and (air[a] or surf[a - 1] != surf[a]):
-			_disc(bufs[surf[a]], pa, nrm[a], ha, _dried(pw[a], pt[a]))
+			_disc(bufs[surf[a]], pa, nrm[a], ha, Vector2(pw[a], pt[a]))
 		if (b < k and (air[b + 1] or surf[b + 1] != surf[b])) or (b == k and freed):
-			_disc(bufs[surf[b]], pb, nrm[b], hb, _dried(pw[b], pt[b]))
-	if dr.get("lost", false):
+			_disc(bufs[surf[b]], pb, nrm[b], hb, Vector2(pw[b], pt[b]))
+	if not head or dr.get("lost", false):
 		return
 	# ... and on to the droplet itself
-	var w: float = dr["w"] * (1.0 if dr["moving"] else exp(-(t - dr["stop_t"]) / DRY_TIME))
+	var w := Vector2(dr["w"], NEVER if dr["moving"] else dr["stop_t"])
 	var grow := clampf((t - dr["born"]) / GROW, 0.0, 1.0)
 	var r: float = hw * _taper(dr["w"]) * sqrt(grow)
 	var last := pos.size() - 1
@@ -455,57 +511,65 @@ func _draw_drop(bufs: Array, path: Dictionary, dr: Dictionary) -> void:
 	var sd := side[k].lerp(side[b], f).normalized()
 	var tip := c + sd * off + n * LIFT
 	_quad(bufs[surf[k]],
-		pos[k] + side[k] * off + nrm[k] * LIFT, side[k], nrm[k], hw * _taper(pw[k]), _dried(pw[k], pt[k]),
-		tip, sd, n, hw * _taper(dr["w"]), dr["w"])
+		pos[k] + side[k] * off + nrm[k] * LIFT, side[k], nrm[k], hw * _taper(pw[k]), Vector2(pw[k], pt[k]),
+		tip, sd, n, hw * _taper(dr["w"]), Vector2(dr["w"], NEVER))
 	_disc(bufs[surf[k]], tip, n, r, w)
 
 
 ## A droplet in the air at world `p`: a dot facing the camera, drawn in collider `ci`'s frame.
-func _air_disc(bufs: Array, ci: int, p: Vector3, r: float, w: float) -> void:
+func _air_disc(bufs: Array, ci: int, p: Vector3, r: float, w: Vector2) -> void:
 	var inv := _node(ci).global_transform.affine_inverse()
 	var cam := get_viewport().get_camera_3d()
 	var face: Vector3 = (cam.global_position - p).normalized() if cam else -gravity
 	_disc(bufs[ci], inv * p, (inv.basis * face).normalized(), r, w)
 
 
-## Wetness laid at `w0` at time `t0`, dried since.
-func _dried(w0: float, t0: float) -> float:
-	return w0 * exp(-maxf(t - t0, 0.0) / DRY_TIME)
-
-
-static func _quad(b: Dictionary, p0: Vector3, s0: Vector3, n0: Vector3, h0: float, w0: float,
-		p1: Vector3, s1: Vector3, n1: Vector3, h1: float, w1: float) -> void:
-	var c0 := Color(w0, 0, 0)
-	var c1 := Color(w1, 0, 0)
+static func _quad(b: Dictionary, p0: Vector3, s0: Vector3, n0: Vector3, h0: float, c0: Vector2,
+		p1: Vector3, s1: Vector3, n1: Vector3, h1: float, c1: Vector2) -> void:
+	# take the buffers out of the dict while appending: packed arrays copy on
+	# write, so with the dict still holding them every append copied it all
 	var v: PackedVector3Array = b["v"]
 	var n: PackedVector3Array = b["n"]
-	var c: PackedColorArray = b["c"]
-	v.append_array([p0 - s0 * h0, p0 + s0 * h0, p1 - s1 * h1, p0 + s0 * h0, p1 + s1 * h1, p1 - s1 * h1])
-	n.append_array([n0, n0, n1, n0, n1, n1])
-	c.append_array([c0, c0, c1, c0, c1, c1])
+	var c: PackedVector2Array = b["w"]
+	b["v"] = PackedVector3Array()
+	b["n"] = PackedVector3Array()
+	b["w"] = PackedVector2Array()
+	var a0 := p0 - s0 * h0
+	var a1 := p0 + s0 * h0
+	var b0 := p1 - s1 * h1
+	var b1 := p1 + s1 * h1
+	v.append(a0); v.append(a1); v.append(b0); v.append(a1); v.append(b1); v.append(b0)
+	n.append(n0); n.append(n0); n.append(n1); n.append(n0); n.append(n1); n.append(n1)
+	c.append(c0); c.append(c0); c.append(c1); c.append(c0); c.append(c1); c.append(c1)
 	b["v"] = v
 	b["n"] = n
-	b["c"] = c
+	b["w"] = c
 
 
-static func _disc(b: Dictionary, center: Vector3, normal: Vector3, r: float, w: float) -> void:
+static func _disc(b: Dictionary, center: Vector3, normal: Vector3, r: float, col: Vector2) -> void:
 	if r <= 1e-5:
 		return
 	var u := normal.cross(Vector3.UP if absf(normal.y) < 0.9 else Vector3.RIGHT).normalized()
 	var vv := normal.cross(u)
-	var col := Color(w, 0, 0)
+	# take the buffers out of the dict while appending: packed arrays copy on
+	# write, so with the dict still holding them every append copied it all
 	var v: PackedVector3Array = b["v"]
 	var n: PackedVector3Array = b["n"]
-	var c: PackedColorArray = b["c"]
+	var c: PackedVector2Array = b["w"]
+	b["v"] = PackedVector3Array()
+	b["n"] = PackedVector3Array()
+	b["w"] = PackedVector2Array()
+	var prev := center + u * r
 	for i in DISC_SEGS:
-		var a0 := TAU * i / DISC_SEGS
 		var a1 := TAU * (i + 1) / DISC_SEGS
-		v.append_array([center, center + (u * cos(a0) + vv * sin(a0)) * r, center + (u * cos(a1) + vv * sin(a1)) * r])
-		n.append_array([normal, normal, normal])
-		c.append_array([col, col, col])
+		var next := center + (u * cos(a1) + vv * sin(a1)) * r
+		v.append(center); v.append(prev); v.append(next)
+		n.append(normal); n.append(normal); n.append(normal)
+		c.append(col); c.append(col); c.append(col)
+		prev = next
 	b["v"] = v
 	b["n"] = n
-	b["c"] = c
+	b["w"] = c
 
 
 ## How much a droplet (and the trail it lays) has shrunk at wetness `w`.

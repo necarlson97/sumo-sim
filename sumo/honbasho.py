@@ -35,6 +35,8 @@ KACHI_KOSHI = 8
 SLOTS_PER_NET_WIN = 1.5
 REMATCHES = 2
 TITLE_OF = {"Y": "yokozuna", "O": "ozeki"}
+# what a history entry keeps of a basho's record (new_record) beside W / L / D
+HISTORY_TALLIES = ("kimarite_won", "kimarite_lost", "strikes", "smack_dealt", "smack_taken", "seconds")
 
 
 # ---------------------------------------------------------------------- banzuke
@@ -146,6 +148,35 @@ def schedule_day(day: int, order: list[str], records: dict, stable_of: dict) -> 
 
 
 # ---------------------------------------------------------------------- the tournament
+def new_record() -> dict:
+    """One wrestler's basho so far. Beside the record: the kimarite they won and
+    lost by (id -> count; "hansoku" for a foul), their strikes landed and the
+    smacking force of those (sumo/strikes.py) and of the ones they took, and their
+    time on the dohyo (draws and refights included)."""
+    return {"wins": 0, "losses": 0, "draws": 0, "opponents": set(), "kimarite_won": {}, "kimarite_lost": {},
+            "strikes": 0, "smack_dealt": 0.0, "smack_taken": 0.0, "seconds": 0.0}
+
+
+def tally(records: dict, b: dict):
+    """Add one bout (Basho.fight) to both sides' records."""
+    e, w = b["east"], b["west"]
+    for me, opp in ((e, w), (w, e)):
+        r = records[me]
+        r["opponents"].add(opp)
+        r["strikes"] += b["strikes"][me]["n"]
+        r["smack_dealt"] = round(r["smack_dealt"] + b["strikes"][me]["smack"], 1)
+        r["smack_taken"] = round(r["smack_taken"] + b["strikes"][opp]["smack"], 1)
+        r["seconds"] = round(r["seconds"] + b["seconds"], 2)
+        if b["winner"] is None:
+            r["draws"] += 1
+            continue
+        won = b["winner"] == me
+        r["wins" if won else "losses"] += 1
+        if b["kimarite"]:
+            k = r["kimarite_won" if won else "kimarite_lost"]
+            k[b["kimarite"]] = k.get(b["kimarite"], 0) + 1
+
+
 class Basho:
     def __init__(self, pool: BoutPool, fallback_policy: str | None, rng, replay_dir: str | None = None,
                  log=print):
@@ -166,13 +197,20 @@ class Basho:
         return self.fallback
 
     def fight(self, pairs: list[tuple[str, str]], label: str, basho: int, day: int,
-              decisive: bool = False) -> list[dict]:
+              decisive: bool = False, records: dict | None = None) -> list[dict]:
         """Fight every pair, refighting draws. `decisive` (playoffs) refights until
         someone wins, and after many draws decides by lot. Joint injuries go into
         the wrestlers' files (`injuries`), dated `basho` / `day`, and the bout
-        records who got hurt where."""
+        records who got hurt where, and each side's strikes (`strikes`: id ->
+        {n, smack}, summed over refights). Replays carry `basho`, `day`, `bout`
+        (the label) and, given `records`, each side's [wins, losses, draws] going
+        into the bout (`records`: {"east": [...], "west": [...]})."""
         bouts = [{"east": e, "west": w, "winner": None, "how": None, "kimarite": None, "seconds": 0.0, "refights": 0,
-                  "injuries": {}} for e, w in pairs]
+                  "injuries": {}, "strikes": {e: {"n": 0, "smack": 0.0}, w: {"n": 0, "smack": 0.0}}} for e, w in pairs]
+
+        def so_far(wid):
+            r = records[wid]
+            return [r["wins"], r["losses"], r["draws"]]
         todo = list(range(len(bouts)))
         tries = 0
         while todo:
@@ -183,15 +221,22 @@ class Basho:
                 if self.replay_dir:
                     suffix = f"_r{b['refights']}" if b["refights"] else ""
                     replay = os.path.join(self.replay_dir, f"{label}_{b['east']}_vs_{b['west']}{suffix}.json")
+                rmeta = {"basho": basho, "day": day, "bout": label}
+                if records is not None:
+                    rmeta["records"] = {"east": so_far(b["east"]), "west": so_far(b["west"])}
                 specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
                                       self.policy(b["east"]), self.policy(b["west"]),
                                       seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i},
+                                      replay_meta=rmeta,
                                       wraps=tuple(injuries.wrapped(self.wrestlers[x], basho, day)
                                                   for x in (b["east"], b["west"]))))
             again = []
             for res in self.pool.run_all(specs):
                 b = bouts[res.meta["i"]]
                 b["seconds"] += res.seconds
+                for wid, st in ((b["east"], res.strikes[0]), (b["west"], res.strikes[1])):
+                    b["strikes"][wid]["n"] += st["n"]
+                    b["strikes"][wid]["smack"] = round(b["strikes"][wid]["smack"] + st["smack"], 1)
                 for wid, opp, found in ((b["east"], b["west"], res.injuries[0]), (b["west"], b["east"], res.injuries[1])):
                     if found:
                         injuries.record(self.wrestlers[wid], found, basho, day, opp)
@@ -220,22 +265,13 @@ class Basho:
         order = banzuke["order"]
         labels = rank_labels(banzuke)
         stable_of = {wid: self.wrestlers[wid]["stable"] for wid in order}
-        records = {wid: {"wins": 0, "losses": 0, "draws": 0, "opponents": set()} for wid in order}
+        records = {wid: new_record() for wid in order}
         days_out = []
         for day in range(1, days + 1):
             pairs = schedule_day(day, order, records, stable_of)
-            bouts = self.fight(pairs, f"day{day:02d}", banzuke["basho"] + 1, day)
+            bouts = self.fight(pairs, f"day{day:02d}", banzuke["basho"] + 1, day, records=records)
             for b in bouts:
-                e, w = b["east"], b["west"]
-                records[e]["opponents"].add(w)
-                records[w]["opponents"].add(e)
-                if b["winner"] is None:
-                    records[e]["draws"] += 1
-                    records[w]["draws"] += 1
-                else:
-                    loser = w if b["winner"] == e else e
-                    records[b["winner"]]["wins"] += 1
-                    records[loser]["losses"] += 1
+                tally(records, b)
             days_out.append(bouts)
             leader = max(order, key=lambda x: records[x]["wins"])
             self.log(f"day {day:2d}: {sum(b['how'] == 'hikiwake' for b in bouts)} hikiwake, "
@@ -247,7 +283,8 @@ class Basho:
         while len(tied) > 1:
             self.rng.shuffle(tied)
             pairs = list(zip(tied[0::2], tied[1::2]))
-            bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", banzuke["basho"] + 1, days + 1, decisive=True)
+            bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", banzuke["basho"] + 1, days + 1, decisive=True,
+                               records=records)
             playoff.append(bouts)
             tied = [b["winner"] for b in bouts] + (tied[-1:] if len(tied) % 2 else [])
         yusho = tied[0]
@@ -315,7 +352,8 @@ def record_history(result: dict, wrestlers: dict):
         r = result["records"][wid]
         wrestlers[wid]["history"].append({"basho": result["basho"], "rank": label, "wins": r["wins"],
                                           "losses": r["losses"], "draws": r["draws"],
-                                          "yusho": wid == result["yusho"]})
+                                          "yusho": wid == result["yusho"],
+                                          **{k: r[k] for k in HISTORY_TALLIES if k in r}})
 
 
 def save_result(result: dict) -> str:

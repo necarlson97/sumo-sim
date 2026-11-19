@@ -2,8 +2,10 @@ extends Control
 ## One wrestler's stat card: a pastel panel in their stable's colour with Memphis
 ## shapes, their live posed portrait standing in it (poking out over the top and
 ## the inner edge), and a paper info panel in front of the portrait's legs:
-## rank, shikona, stable, height / weight with their tags, career record and
-## special traits. Hovering a tag explains what it does. To the right of the
+## rank, shikona, stable (its icon on its colour) and age; height / weight
+## tags with the numbers under them, and handedness; special traits; then the
+## fighting style beside the record going into this bout in a basho (replay
+## meta "records") over the career record. Hovering a tag explains what it does. To the right of the
 ## portrait, a flat body figure shows body and per-joint stamina as the replay
 ## plays (body_stamina.gd).
 ##
@@ -14,11 +16,13 @@ const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
+const BanzukeInk = preload("res://banzuke_ink.gd")
 const BodyStamina = preload("res://body_stamina.gd")
 
 const PORTRAIT_W := 300.0      # the portrait's part of the card
-const COL := 44.0               # the stamina figure's column, right of the portrait
+const COL := 74.0               # the stamina figure's column, right of the portrait (wide enough for the info panel's style row)
 const STAMINA_TUCK := 32.0      # how far the stamina figure reaches back over the portrait
+const STAMINA_SHIFT := 15.0     # ... less this, keeping it near the middle of the widened column
 const STAMINA_DIP := 40.0       # ... and down over the info panel
 const W := PORTRAIT_W + COL
 const BACK_TOP := 72.0          # top of the coloured panel (the portrait rises above it)
@@ -30,6 +34,27 @@ const POKE := 42.0              # how far the portrait pokes past the card's inn
 const PAD := 14.0
 const BODY_PAD := 18.0          # body-only: round the figure
 const BODY_MAX_SCALE := 3.0     # body-only: most the figure is scaled up
+
+# pastel fill per fighting style (data/kimarite.json "styles")
+const STYLE_HUES := {"tsuki": Style.CORAL, "oshi": Style.PEACH, "yotsu": Style.SKY, "nage": Style.LILAC,
+	"ashi": Style.MINT, "hiki": Style.BUTTER, "okuri": Color("a4d4e1")}   # mint and sky, halfway
+const MIXED_HUE := Style.GRAY_2
+const SIZE_TAG_FONT := 14        # height / weight / handedness chips
+const TRAIT_FONT := 15
+# W / L / D: the basho record's letters, and the career digits (deepened, to read small)
+const RESULT_HUES := [Style.MINT, Style.CORAL, Style.GRAY_3]
+const STABLE_DOT := 22.0
+const STABLE_DOT_WHITE := 0.7    # the stable's disc: its colour this far toward white
+const HOLD_ICON := "assets/icons/hold.png"   # a right hand, palm out; mirrored for left
+const RIGHT_HAND_BG := Style.PEACH
+const LEFT_HAND_BG := Style.SKY
+const TROPHY_ICON := "assets/icons/trophy icon.png"
+const RIBBON_ICON := "assets/icons/won ribbon.png"
+const TROPHY_DIGIT_AT := Vector2(0.5, 0.35)   # the count's centre on each icon (the cup's bowl, the rosette), as a share of its size
+const RIBBON_DIGIT_AT := Vector2(0.5, 0.27)
+const BADGE := 34.0
+
+static var _icons := {}
 
 var body_only := false
 
@@ -89,17 +114,17 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 		tex.size = portrait.display_size())
 
 	info = PanelContainer.new()
-	info.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 24, Vector2(18, 16)), Vector2(0, 4), 0.08))
+	info.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 24, Vector2(13, 16)), Vector2(0, 4), 0.08))
 	info.position = Vector2(PAD, INFO_TOP)
 	info.custom_minimum_size = Vector2(W - 2 * PAD, 0)
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(info)
-	info.add_child(_info_body(w, stable, id, hue))
+	info.add_child(_info_body(w, stable, id, hue, data.get("meta", {})))
 	info.resized.connect(_fit)
 
 	# over the portrait and the top of the info panel, tucked in by the portrait
 	_add_stamina(data, prefix, entry, looks, stable, hue)
-	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
+	stamina.position = Vector2(PORTRAIT_W - STAMINA_TUCK + STAMINA_SHIFT, INFO_TOP + STAMINA_DIP - BodyStamina.SIZE.y)
 	_fit()
 
 
@@ -184,7 +209,7 @@ func _fit() -> void:
 	size = Vector2(W, bottom)
 
 
-func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color) -> Control:
+func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta: Dictionary) -> Control:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -206,54 +231,293 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color) -> Co
 	st.add_theme_constant_override("separation", 7)
 	st.mouse_filter = Control.MOUSE_FILTER_PASS
 	st.tooltip_text = str(stable.get("description", ""))
-	var dot := Panel.new()
 	var belt: Array = stable.get("belt_rgb", [])
 	var stable_col := Color(belt[0], belt[1], belt[2]) if belt.size() == 3 else hue.darkened(0.25)
-	dot.add_theme_stylebox_override("panel", Style.box(stable_col, 99, Vector2.ZERO))
-	dot.custom_minimum_size = Vector2(10, 10)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	st.add_child(dot)
+	st.add_child(_stable_dot(str(w.get("stable", "")), stable_col))
 	st.add_child(Style.label(str(stable.get("name", "No stable")), 14, Style.INK_SOFT, 700))
+	if w.has("starting_age"):
+		st.add_child(Style.label("·", 14, Style.GRAY_3, 800))
+		var age := Style.label("%d yrs" % floori(Roster.age(w)), 14, Style.INK_SOFT, 700)
+		st.add_child(age)
 	col.add_child(st)
 	col.add_child(_rule())
 
 	if w.is_empty():
 		return col
 
-	# height, weight, record
-	var stats := HBoxContainer.new()
-	stats.add_theme_constant_override("separation", 6)
-	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tags: Dictionary = w.get("tags", {})
-	stats.add_child(_stat(_num(w.get("height_cm")), "cm", _tag_chip(str(tags.get("height", "")), Style.SKY, 11)))
-	stats.add_child(_stat(_num(w.get("weight_kg")), "kg", _tag_chip(str(tags.get("weight", "")), Style.BUTTER, 11)))
-	var r := Roster.record(w)
-	var bouts: int = r["wins"] + r["losses"] + r["draws"]
-	if bouts > 0:
-		var wl := "%d–%d" % [r["wins"], r["losses"]] + ("–%d" % r["draws"] if r["draws"] > 0 else "")
-		var cap := _pill("W–L–D" if r["draws"] > 0 else "W–L", Style.GRAY_1, Style.INK_SOFT, 11)
-		var stat := _stat(wl, "", cap)
-		stat.mouse_filter = Control.MOUSE_FILTER_PASS
-		stat.tooltip_text = "%d basho · %d yusho" % [r["basho"], r["yusho"]]
-		stats.add_child(stat)
-	else:
-		stats.add_child(_stat("—", "", _pill("DEBUT", Style.MINT, Style.INK, 11)))
-	col.add_child(stats)
-
 	# special traits
+	var tags: Dictionary = w.get("tags", {})
 	var specials: Array = tags.get("special", [])
 	if not specials.is_empty():
-		col.add_child(_rule())
 		col.add_child(Style.label("TRAITS", 11, Style.GRAY_3, 800))
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", 6)
 		flow.add_theme_constant_override("v_separation", 6)
 		flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for i in specials.size():
-			flow.add_child(_tag_chip(str(specials[i]), Style.TRAIT_HUES[i % Style.TRAIT_HUES.size()], 13))
+			flow.add_child(_tag_chip(str(specials[i]), Style.TRAIT_HUES[i % Style.TRAIT_HUES.size()], TRAIT_FONT))
 		col.add_child(flow)
+		col.add_child(_rule())
+
+	# height / weight tags with their numbers under them, and handedness
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 6)
+	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats.add_child(_stat(_num(w.get("height_cm")), "cm", _tag_chip(str(tags.get("height", "")), Style.SKY, SIZE_TAG_FONT)))
+	stats.add_child(_stat(_num(w.get("weight_kg")), "kg", _tag_chip(str(tags.get("weight", "")), Style.BUTTER, SIZE_TAG_FONT)))
+	var hand := str(w.get("handedness", ""))
+	if hand in ["right", "left"]:
+		stats.add_child(_stat("", "", _hand_chip(hand)))
+	col.add_child(stats)
+
+	col.add_child(_rule())
+	col.add_child(_style_row(w, id, meta, hue))
 	return col
+
+
+## On the left the fighting style, yusho and kachi-koshi badges, and under them
+## the kimarite they win and lose by most; on the right, in a basho replay, the
+## record going into the bout, over the career record.
+func _style_row(w: Dictionary, id: String, meta: Dictionary, hue: Color) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(top)
+	var pills := HFlowContainer.new()
+	pills.add_theme_constant_override("h_separation", 5)
+	pills.add_theme_constant_override("v_separation", 5)
+	pills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_captioned("STYLE", pills))
+	var c := Roster.record(w)
+	var badge_hue := Color.from_hsv(hue.h, 0.5, 0.88)
+	top.add_child(_captioned("YUSHO", _badge(TROPHY_ICON, TROPHY_DIGIT_AT, c["yusho"], badge_hue,
+		"%d yusho (tournament wins)" % c["yusho"]), true))
+	top.add_child(_captioned("KACHI-KOSHI", _badge(RIBBON_ICON, RIBBON_DIGIT_AT, c["kachi_koshi"], badge_hue,
+		"%d winning records (%d+ wins in a basho)" % [c["kachi_koshi"], Roster.KACHI_KOSHI]), true))
+	var kw := HBoxContainer.new()
+	kw.add_theme_constant_override("separation", 10)
+	kw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kw.add_child(_captioned("STRENGTH", _kimarite_chip(Roster.top_kimarite(w, 1), "Wins by this most")))
+	kw.add_child(_captioned("WEAKNESS", _kimarite_chip(Roster.top_kimarite(w, 1, true), "Loses to this most")))
+	left.add_child(kw)
+	var kd := Roster.kimarite_data()
+	var styles := {}
+	for st in kd.get("styles", []):
+		styles[st["id"]] = st
+	# one pill: STRIKER outranks the rest; two close styles are MIXED
+	var mine := Roster.fighting_style(w, kd)
+	if id in Roster.strikers():
+		pills.add_child(_tip(_pill("STRIKER", Style.INK, Style.PAPER, 12),
+			"In the top %d%% of the roster for smacking force landed per bout" % roundi(Roster.STRIKER_SHARE * 100)))
+	elif mine.size() > 1:
+		var names := []
+		for sid in mine:
+			names.append(str(styles.get(sid, {}).get("name", sid)).to_lower())
+		pills.add_child(_tip(_pill("MIXED", MIXED_HUE, Style.INK, 12), "Wins about as often as a %s" % " and as a ".join(names)))
+	elif mine.size() == 1:
+		var st: Dictionary = styles.get(mine[0], {})
+		pills.add_child(_tip(_pill(str(st.get("name", mine[0])).to_upper(), STYLE_HUES.get(mine[0], Style.GRAY_2), Style.INK, 12),
+			str(st.get("description", ""))))
+	else:
+		pills.add_child(_tip(_pill("UNPROVEN", Style.GRAY_1, Style.INK_SOFT, 12),
+			"Fewer than %d wins by a technique so far" % Roster.STYLE_MIN_WINS))
+	row.add_child(left)
+
+	# the basho record going into this bout (basho replays), over the career record
+	var right := VBoxContainer.new()     # everything centred on one another
+	right.add_theme_constant_override("separation", 0)
+	right.mouse_filter = Control.MOUSE_FILTER_PASS
+	var side := ""
+	for s in ["east", "west"]:
+		if str(meta.get(s, "")) == id and id != "":
+			side = s
+	var recs = meta.get("records", {})
+	var career_tip := "Career: %d basho · %d yusho" % [c["basho"], c["yusho"]]
+	if side != "" and recs is Dictionary and recs.get(side) is Array and recs[side].size() == 3:
+		var day := int(meta.get("day", 0))
+		var bout := str(meta.get("bout", ""))
+		right.add_child(_caption("PLAYOFF" if bout.begins_with("playoff") else ("DAY %d" % day if day > 0 else "BASHO")))
+		var r: Array = recs[side]
+		var rec := BashoRecord.new()
+		rec.wins = int(r[0])
+		rec.losses = int(r[1])
+		rec.draws = int(r[2])
+		rec.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		right.add_child(rec)
+		right.tooltip_text = "%d–%d%s going into this bout\n%s" % [r[0], r[1], ("–%d" % r[2]) if int(r[2]) > 0 else "", career_tip]
+	else:
+		right.add_child(_caption("CAREER"))
+		right.tooltip_text = career_tip
+	if c["wins"] + c["losses"] + c["draws"] > 0:
+		right.add_child(_career_digits(c))
+	else:
+		var debut := _pill("DEBUT", Style.MINT, Style.INK, 12)
+		debut.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		right.add_child(debut)
+	row.add_child(right)
+	return row
+
+
+## `content` under a small grey `title`, centred under it if `centred`.
+func _captioned(title: String, content: Control, centred := false) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Style.label(title, 10, Style.GRAY_3, 800)
+	if centred:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		content.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(l)
+	v.add_child(content)
+	return v
+
+
+## An icon badge: grey with no number at 0, else in `c` with `count` on it at
+## `digit_at` (a share of the icon's size).
+func _badge(icon_path: String, digit_at: Vector2, count: int, c: Color, tip: String) -> Control:
+	var b := Badge.new()
+	b.texture = _silhouette(icon_path)
+	b.count = count
+	b.colour = c if count > 0 else Style.GRAY_2
+	b.digit_at = digit_at
+	b.custom_minimum_size = Vector2.ONE * BADGE
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.tooltip_text = tip
+	return b
+
+
+## The most-used kimarite `top` ([[id, count]] from Roster.top_kimarite) as a
+## pill in its style's colour with the count after it in white; "—" if none.
+func _kimarite_chip(top: Array, tip: String) -> Control:
+	if top.is_empty():
+		return _pill("—", Style.GRAY_1, Style.INK_SOFT, 12)
+	var kid: String = top[0][0]
+	var k := {}
+	for e in Roster.kimarite_data().get("kimarite", []):
+		if e["id"] == kid:
+			k = e
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", Style.box(STYLE_HUES.get(str(k.get("style", "")), Style.GRAY_2), 99, Vector2(9, 3)))
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chip.mouse_filter = Control.MOUSE_FILTER_PASS
+	chip.tooltip_text = "%s: %s (%s)" % [tip, str(k.get("english", kid)), str(k.get("kanji", ""))] if not k.is_empty() else tip
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 5)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(Style.label(kid.capitalize(), 12, Style.INK, 800))
+	h.add_child(Style.label(str(top[0][1]), 12, Color.WHITE, 900))
+	chip.add_child(h)
+	return chip
+
+
+func _caption(text: String) -> Label:
+	var l := Style.label(text, 11, Style.GRAY_3, 800)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+## Career W – L (– D) as bold digits in the record letters' colours, deepened.
+func _career_digits(c: Dictionary) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 3)
+	h.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vals := [c["wins"], c["losses"]] + ([c["draws"]] if c["draws"] > 0 else [])
+	for i in vals.size():
+		if i > 0:
+			h.add_child(Style.label("–", 14, Style.GRAY_3, 800))
+		h.add_child(Style.label(str(vals[i]), 15, RESULT_HUES[i].darkened(0.3), 900))
+	return h
+
+
+## A light shade of the stable's colour as a disc, its icon (assets/stables)
+## on it in the stable name's ink.
+func _stable_dot(stable_id: String, c: Color) -> Control:
+	var dot := Panel.new()
+	dot.add_theme_stylebox_override("panel", Style.box(c.lerp(Color.WHITE, STABLE_DOT_WHITE), 99, Vector2.ZERO))
+	dot.custom_minimum_size = Vector2(STABLE_DOT, STABLE_DOT)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex: Texture2D = BanzukeInk.stable_icon(stable_id) if stable_id != "" else null
+	if tex:
+		var icon := TextureRect.new()
+		icon.texture = tex
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var inset := STABLE_DOT * 0.18
+		icon.position = Vector2(inset, inset)
+		icon.size = Vector2.ONE * (STABLE_DOT - 2 * inset)
+		icon.modulate = Style.INK_SOFT
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.add_child(icon)
+	return dot
+
+
+## A chip with "Right" / "Left" and a hand on that side of it (HOLD_ICON,
+## mirrored for left, on a blue chip); its tooltip is the handedness tag's.
+func _hand_chip(hand: String) -> Control:
+	var chip := TagChip.new()
+	chip.tag = Roster.load_entry("tags", "handedness")
+	chip.tooltip_text = hand.capitalize() + "-handed"
+	chip.mouse_filter = Control.MOUSE_FILTER_PASS
+	chip.mouse_default_cursor_shape = Control.CURSOR_HELP
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chip.add_theme_stylebox_override("panel", Style.box(LEFT_HAND_BG if hand == "left" else RIGHT_HAND_BG, 99, Vector2(10, 4)))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon := TextureRect.new()
+	icon.texture = _silhouette(HOLD_ICON, hand == "left")
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2.ONE * (SIZE_TAG_FONT + 2)
+	icon.modulate = Style.INK
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(Style.label(hand.capitalize(), SIZE_TAG_FONT, Style.INK, 800))
+	h.add_child(icon)
+	if hand == "left":
+		h.move_child(icon, 0)
+	chip.add_child(h)
+	return chip
+
+
+## An icon from the repo (`rel_path`) as a white silhouette (its alpha), so
+## `modulate` colours it; mirrored if `flip`. Cached.
+static func _silhouette(rel_path: String, flip := false) -> Texture2D:
+	var key := rel_path + ("|flip" if flip else "")
+	if _icons.has(key):
+		return _icons[key]
+	var path := ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(rel_path)
+	var tex: Texture2D = null
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		img.convert(Image.FORMAT_RGBA8)
+		var data := img.get_data()
+		for i in range(0, data.size(), 4):
+			data[i] = 255
+			data[i + 1] = 255
+			data[i + 2] = 255
+		img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
+		if flip:
+			img.flip_x()
+		img.generate_mipmaps()
+		tex = ImageTexture.create_from_image(img)
+	_icons[key] = tex
+	return tex
+
+
+func _tip(c: Control, text: String) -> Control:
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.tooltip_text = text
+	return c
 
 
 func _num(v) -> String:
@@ -288,23 +552,29 @@ func _pill(text: String, bg: Color, fg: Color, font_size := 12) -> PanelContaine
 	return p
 
 
-## A big number with a small unit, and a caption pill under it.
-func _stat(value: String, unit: String, caption: Control) -> VBoxContainer:
+## A tag chip with its number (and unit) under it, small and soft; with no
+## value, the chip alone.
+func _stat(value: String, unit: String, chip: Control) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
+	v.add_theme_constant_override("separation", 3)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 2)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(Style.label(value, 24, Style.INK, 800))
-	if unit != "":
-		var u := Style.label(unit, 13, Style.INK_SOFT, 700)
-		u.size_flags_vertical = Control.SIZE_SHRINK_END
-		u.custom_minimum_size.y = 26
-		line.add_child(u)
-	v.add_child(line)
-	v.add_child(caption)
+	v.add_child(chip)
+	if value != "":
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 2)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var num := Style.label(value, 17, Style.INK_SOFT, 800)
+		var nudge := Control.new()      # in a little, under the chip's rounded end
+		nudge.custom_minimum_size.x = 4
+		line.add_child(nudge)
+		line.add_child(num)
+		if unit != "":
+			var u := Style.label(unit, 11, Style.GRAY_3, 700)
+			u.size_flags_vertical = Control.SIZE_SHRINK_END
+			u.custom_minimum_size.y = 20
+			line.add_child(u)
+		v.add_child(line)
 	return v
 
 
@@ -346,6 +616,73 @@ class TagChip extends PanelContainer:
 			eff.add_child(Style.label(e[0], 12, Style.INK, 800))
 			v.add_child(eff)
 		return v
+
+
+## An icon in one colour with a number on it (none at 0); see _badge.
+class Badge extends Control:
+	const CAP_HEIGHT := 0.7
+	var texture: Texture2D
+	var count := 0
+	var colour := Color.WHITE
+	var digit_at := Vector2(0.5, 0.5)
+
+	func _draw() -> void:
+		if texture:
+			draw_texture_rect(texture, Rect2(Vector2.ZERO, size), false, colour)
+		if count <= 0:
+			return
+		var f := Style.font(900)
+		var fs := int(size.y * 0.42)
+		var text := str(count)
+		var ts := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		# digits stand CAP_HEIGHT of the font size above the baseline
+		var at := size * digit_at + Vector2(-ts.x / 2, fs * CAP_HEIGHT / 2)
+		draw_string_outline(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Style.PAPER)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Style.INK)
+
+
+## A basho record as big pale W / L (/ D) letters, each with its count in bold
+## ink over it, nudged down and right.
+class BashoRecord extends Control:
+	const LETTER := 30
+	const DIGIT := 20
+	const NUDGE := Vector2(10, 6)
+	const GAP := 3.0
+	var wins := 0
+	var losses := 0
+	var draws := 0
+
+	func _entries() -> Array:
+		var e := [["W", wins, RESULT_HUES[0].darkened(0.12)], ["L", losses, RESULT_HUES[1]]]
+		if draws > 0:
+			e.append(["D", draws, RESULT_HUES[2]])
+		return e
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var big := Style.font(900)
+		var small := Style.font(900)
+		var w := 0.0
+		for e in _entries():
+			var lw := big.get_string_size(e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, LETTER).x
+			var dw := small.get_string_size(str(e[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, DIGIT).x
+			w += maxf(lw, NUDGE.x + dw) + GAP
+		custom_minimum_size = Vector2(w - GAP, big.get_height(LETTER) * 0.8 + NUDGE.y * 0.5)
+
+	func _draw() -> void:
+		var big := Style.font(900)
+		var small := Style.font(900)
+		var x := 0.0
+		var base := big.get_ascent(LETTER) * 0.85
+		for e in _entries():
+			var lw := big.get_string_size(e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, LETTER).x
+			var digits := str(e[1])
+			var dw := small.get_string_size(digits, HORIZONTAL_ALIGNMENT_LEFT, -1, DIGIT).x
+			draw_string(big, Vector2(x, base), e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, LETTER, e[2])
+			var at := Vector2(x + NUDGE.x, base + NUDGE.y * 0.5)
+			draw_string_outline(small, at, digits, HORIZONTAL_ALIGNMENT_LEFT, -1, DIGIT, 5, Style.PAPER)
+			draw_string(small, at, digits, HORIZONTAL_ALIGNMENT_LEFT, -1, DIGIT, Style.INK)
+			x += maxf(lw, NUDGE.x + dw) + GAP
 
 
 ## Memphis confetti for the coloured panel: a soft sun disc behind the

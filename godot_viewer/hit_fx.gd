@@ -41,6 +41,7 @@ var w                         # posed_wrestler.gd
 var nosebleed
 var bruises                   # bruises.gd, on w's skin
 var skin                      # skin.gd: dents, ripples, grip pulls, jiggle
+var prof := {}                # redraw's parts: name -> µs summed (hit lab --profile)
 var wounds                    # wounds.gd: the bruises and blood
 var t := 0.0
 var events: Array = []        # blows taken, oldest first (each gets "t")
@@ -120,14 +121,22 @@ func step(dt: float) -> void:
 func redraw() -> void:
 	var ang := _theta.length()
 	_head.basis = _rest_head * (Basis(_theta / ang, ang) if ang > 1e-6 else Basis.IDENTITY)
+	var t0 := Time.get_ticks_usec()
 	if w.face:
 		w.face.update(t)
 	if w.breath:
 		w.breath.update(t)
+	var t1 := Time.get_ticks_usec()
 	nosebleed.redraw()
+	var t2 := Time.get_ticks_usec()
 	bruises.update()
+	var t3 := Time.get_ticks_usec()
 	skin.update(t)
+	var t4 := Time.get_ticks_usec()
 	_draw_star()
+	var t5 := Time.get_ticks_usec()
+	for kv in [["face+breath", t1 - t0], ["nosebleed", t2 - t1], ["bruises", t3 - t2], ["skin", t4 - t3], ["star", t5 - t4]]:
+		prof[kv[0]] = prof.get(kv[0], 0) + kv[1]
 
 
 # ---------------------------------------------------------------------- effects

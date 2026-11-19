@@ -82,10 +82,15 @@ const JIGGLE := {
 	"thigh_l": [5.0, 0.35, 0.45, 0.012, 1], "thigh_r": [5.0, 0.35, 0.45, 0.012, 1],
 }
 const JIGGLE_WINDOW := 1.2     # s of history the spring is summed over
+const JIGGLE_FADED := 4.6      # decay lengths (1/(zeta w)) summed over: the kernel is down to 1%
+const JIGGLE_REST := 1e-4      # m below which a part's jiggle is drawn as none
 const KICK := 0.5              # m/s the soft mass is knocked at SMACK_FULL
 
 ## Scales everything (hit lab --skin=K; 0 turns it off).
 static var strength := 1.0
+## Time spent (µs) and calls, summed over every Skin, for profiling (hit lab --profile).
+static var prof := {"update_us": 0, "update_n": 0, "record_us": 0, "record_n": 0, "sources": 0,
+	"jig_us": 0, "src_us": 0}
 
 var parts := {}                # part -> Node3D (its joint at the origin)
 var hits: Array = []           # [t, part, local point, smacking force, speed], by t
@@ -241,6 +246,13 @@ func track_frames(frames: Array, dt: float) -> void:
 func record(t: float) -> void:
 	if _soft.is_empty():
 		return
+	var t_us := Time.get_ticks_usec()
+	_record(t)
+	prof["record_us"] += Time.get_ticks_usec() - t_us
+	prof["record_n"] += 1
+
+
+func _record(t: float) -> void:
 	var n: int = (_soft[0][3] as PackedVector3Array).size()
 	if n > 0 and t < _t0 + (n - 1) * track_dt - 1e-6:
 		for s in _soft:
@@ -260,14 +272,26 @@ func record(t: float) -> void:
 
 ## Pose the skin at time `t` (s); the bodies must already be posed there.
 func update(t: float) -> void:
+	var t_us := Time.get_ticks_usec()
+	prof["sources"] += _update(t)
+	prof["update_us"] += Time.get_ticks_usec() - t_us
+	prof["update_n"] += 1
+
+
+## update(); returns how many sources it drew.
+func _update(t: float) -> int:
+	var ts := Time.get_ticks_usec()
 	var sources: Array = []    # [weight, part, centre (world), dent (world), dent radius, ring amp, k, phase, ring decay]
 	if strength > 0.0:
 		_hit_sources(t, sources)
 		_grip_sources(t, sources)
+	prof["src_us"] = prof.get("src_us", 0) + Time.get_ticks_usec() - ts
 	if sources.size() > MAX:
 		sources.sort_custom(func(a, b): return a[0] > b[0])
 		sources.resize(MAX)
+	var tj := Time.get_ticks_usec()
 	var jig := _jiggle(t) if strength > 0.0 else {}
+	prof["jig_us"] = prof.get("jig_us", 0) + Time.get_ticks_usec() - tj
 	for part in _parts_mats:
 		var mats: Array = _parts_mats[part]
 		if mats.is_empty():
@@ -319,6 +343,7 @@ func update(t: float) -> void:
 				sm.set_shader_parameter("jiggle_c", jg[1])
 				sm.set_shader_parameter("jiggle_ax", jg[2])
 				sm.set_shader_parameter("jiggle_f", jg[3])
+	return sources.size()
 
 
 ## Where parts `a` and `b` (next to each other) meet: the child's origin.
@@ -344,8 +369,22 @@ func _surface(part: String, x: Vector3) -> Array:
 	return out
 
 
+## Index of the first hit at or after time `t` (hits are kept by time).
+func _first_hit(t: float) -> int:
+	var lo := 0
+	var hi := hits.size()
+	while lo < hi:
+		var mid := (lo + hi) >> 1
+		if float(hits[mid][0]) < t:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
+
+
 func _hit_sources(t: float, sources: Array) -> void:
-	for h in hits:
+	for i in range(_first_hit(t - HIT_LIFE), hits.size()):
+		var h: Array = hits[i]
 		var age := t - float(h[0])
 		if age > HIT_LIFE:
 			continue
@@ -435,20 +474,35 @@ func _jiggle(t: float) -> Dictionary:
 		var wd := w * sqrt(1.0 - zeta * zeta)
 		var x := Vector3.ZERO
 		var n := xs.size()
+		var window := minf(JIGGLE_WINDOW, JIGGLE_FADED / (zeta * w))   # past it the spring has forgotten
 		if n >= 3:
 			var last := mini(int(floor((t - _t0) / track_dt)), n - 2)
-			var first := maxi(1, last - int(JIGGLE_WINDOW / track_dt))
-			for j in range(last, first - 1, -1):
-				var age := t - (_t0 + j * track_dt)
-				if age < 0.0:
-					continue
-				var acc := (xs[j + 1] - 2.0 * xs[j] + xs[j - 1]) / (track_dt * track_dt)
-				x -= acc * (exp(-zeta * w * age) * sin(wd * age) / wd * track_dt)
-		for h in hits:
+			var first := maxi(1, last - int(window / track_dt))
+			while last >= first and t - (_t0 + last * track_dt) < 0.0:
+				last -= 1
+			if last >= first:
+				# the kernel exp(-zeta w age) sin(wd age) by a complex rotation per
+				# sample back (age grows by track_dt), not exp and sin each time
+				var age0 := t - (_t0 + last * track_dt)
+				var mag := exp(-zeta * w * age0)
+				var cr := mag * cos(wd * age0)
+				var ci := mag * sin(wd * age0)
+				var zm := exp(-zeta * w * track_dt)
+				var zr := zm * cos(wd * track_dt)
+				var zi := zm * sin(wd * track_dt)
+				var acc := Vector3.ZERO
+				for j in range(last, first - 1, -1):
+					acc += (xs[j + 1] - 2.0 * xs[j] + xs[j - 1]) * ci
+					var nr := cr * zr - ci * zi
+					ci = cr * zi + ci * zr
+					cr = nr
+				x -= acc / (wd * track_dt)        # (Δ² x / dt²) · kernel / wd · dt
+		for i in range(_first_hit(t - window), hits.size()):
+			var h: Array = hits[i]
 			var age := t - float(h[0])
 			if age < 0.0:
 				break
-			if age > JIGGLE_WINDOW or h[1] != part:
+			if h[1] != part:
 				continue
 			var at: Vector3 = (parts[part] as Node3D).global_transform * (h[2] as Vector3)
 			var surf := _surface(part, at)
@@ -457,6 +511,8 @@ func _jiggle(t: float) -> Dictionary:
 		x *= float(spec[2]) * strength
 		var most := float(spec[3])
 		var size := x.length()
+		if size < JIGGLE_REST:
+			continue               # at rest: leave the part's uniforms alone
 		if size > 1e-6:
 			x *= most * tanh(size / most) / size   # soft limit
 		var xf := mi.global_transform

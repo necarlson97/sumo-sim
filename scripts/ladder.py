@@ -131,7 +131,8 @@ LADDER = [
          # (the goal flag tells them apart: ~90% wins with it, standing still without);
          # sumo/goal_distill.py pulls the no-goal action toward the policy's own with the
          # goal filled in, fading out over 15M steps
-         gate=0.6, distill=1.0, distill_fade=15e6,
+         # scored: the rules' tag; best.json from other rules is re-scored (keep_best)
+         gate=0.6, distill=1.0, distill_fade=15e6, scored="reach-2026-11-18",
          difficulty=dict(hand_hold=HAND_HOLD, move=(0.3, 1.0))),
     # strategy drills (stages.Drills, sumo/strategies.py, docs/strategies.md): B is the
     # stand_perturbed policy; the strategy code z asks for a slot, and only a win by that
@@ -554,21 +555,24 @@ def keep_best(rung, res, used) -> None:
     if old and "pundit_score" not in old and "eval" in old:    # a best.json from before the pundit
         old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
     best = os.path.join(d, "best.zip")
-    if old and old.get("seeds") != EVAL_SEEDS and os.path.exists(best):
-        # scored on other episodes: not comparable, so score best.zip again on these
+    if old and (old.get("seeds") != EVAL_SEEDS or old.get("scored") != rung.get("scored"))             and os.path.exists(best):
+        # scored on other episodes, or by other rules (the rung's `scored` tag, bumped when
+        # its success or metrics change): not comparable, so score best.zip again now
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         ev = evaluate(rung["stage"], best, opponent=opp, **judged_at(rung))
         was = old.get("pundit_score")
         old.update(pundit_score=round(pundit_score(rung, ev), 4), gate_score=round(gate_score(rung, ev), 4),
-                   success=round(ev["success"], 4), eval=rounded(ev), seeds=EVAL_SEEDS)
+                   success=round(ev["success"], 4), eval=rounded(ev), seeds=EVAL_SEEDS,
+                   scored=rung.get("scored"))
         save_state(path, old)
-        log(f"{rung['stage']}: best.zip re-scored on eval seeds v{EVAL_SEEDS}: pundit score "
+        log(f"{rung['stage']}: best.zip re-scored (eval seeds v{EVAL_SEEDS}, rules {rung.get('scored')}): pundit score "
             f"{old['pundit_score']:.3f} +- {ev.get('success_se', 0):.3f} (was {was}) {json.dumps(rounded(ev))}")
     if old and os.path.exists(os.path.join(d, "best.zip")) and \
             (old.get("pundit_score", -1.0), old["gate_score"]) >= new:
         return
     copy_pair(latest, os.path.join(d, "best.zip"))
     save_state(path, {"pundit_score": new[0], "gate_score": new[1], "success": round(res["success"], 4), "seeds": EVAL_SEEDS,
+                      "scored": rung.get("scored"),
                       "steps": used, "difficulty": res.get("difficulty"), "eval": rounded(res)})
     log(f"{rung['stage']}: best.zip <- latest.zip (pundit score {new[0]:.3f} +- {res.get('success_se', 0):.3f}"
         + (f", was {old['pundit_score']:.3f}" if old else "") + f"; gate score {new[1]:.3f})")

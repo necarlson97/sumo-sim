@@ -581,16 +581,27 @@ def main():
     if args.distill > 0:
         if args.mirror <= 0:
             model.set_symmetry(0.0)
-        # the fade counts from the first chunk of this run that distilled
+        # the fade counts from the first chunk of this run that distilled, and the
+        # teacher is the policy as it was then (a frozen copy: sumo/goal_distill.py)
         mark = os.path.join(run_dir, "distill_start.txt")
-        if not os.path.exists(mark):
+        teacher_zip = os.path.join(run_dir, "distill_teacher.zip")
+        if not os.path.exists(teacher_zip):
+            if not args.init:
+                raise SystemExit("--distill needs a teacher: --init (the first chunk's) is copied as it")
+            shutil.copyfile(args.init, teacher_zip)
+            shutil.copyfile(args.init[:-4] + "_vecnormalize.pkl", teacher_zip[:-4] + "_vecnormalize.pkl")
             with open(mark, "w") as f:
                 f.write(str(model.num_timesteps))
         with open(mark) as f:
             t0 = int(f.read().strip())
-        model.set_distill(args.distill, args.distill_fade, t0)
-        print(f"goal self-distillation {args.distill}, fading over {args.distill_fade:.0f} steps from step {t0} "
-              f"(now {model.num_timesteps}: {model.current_distill_coef():.3f})", flush=True)
+        with open(teacher_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
+            t_vn = pickle.load(f)
+        teacher = PPO.load(teacher_zip, device=model.device).policy
+        model.set_distill(args.distill, args.distill_fade, t0, teacher=teacher,
+                          teacher_rms=t_vn.obs_rms, teacher_eps=t_vn.epsilon)
+        print(f"goal self-distillation {args.distill} toward the frozen {teacher_zip}, fading over "
+              f"{args.distill_fade:.0f} steps from step {t0} (now {model.num_timesteps}: "
+              f"{model.current_distill_coef():.3f})", flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

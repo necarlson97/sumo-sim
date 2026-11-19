@@ -22,6 +22,12 @@ extends Node3D
 ## jiggle. `--slow=K` runs the clock at K (also [ ]), `--skin=K` scales it all
 ## (0 off).
 ##
+## Profiling: `--profile` runs the whole script once with vsync off, one DT
+## step per frame, and prints per-frame costs (skin update / record, all of
+## the hit effects' redraw, CPU and GPU render time) before quitting. Compare
+## with `--skin=0` for what the skin costs; `--profile-hits=N` adds N spent
+## blows first (a long bout's worth) for the per-hit cost.
+##
 ## Controls: click the body to hit it there (shift: hard) | G + drag on the
 ## body to grab and pull (let go, or pull past GRAB_BREAK) | J jolt |
 ## right-drag orbit | wheel zoom | ← → roll, ↑ ↓ lean back / forward, 0 level |
@@ -37,6 +43,7 @@ const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
 const SkinFx = preload("res://skin.gd")
+const Nosebleed = preload("res://nosebleed.gd")
 
 const DT := 1.0 / 120.0
 const TILT_RATE := 60.0       # °/s while an arrow key is held
@@ -113,6 +120,13 @@ var _base := Transform3D.IDENTITY # the wrestler standing upright
 var _pivot := Vector3.ZERO        # the head's centre, upright
 var _shot_wait := 0.6
 var time_scale := 1.0
+var profile := false
+var profile_hits := 0
+const PROFILE_END := 11.5     # s: past the last scripted blow, grab and jolt
+const PROFILE_WARM := 30      # frames left out at the start (shader compiles)
+var _prof := {"frame": [], "redraw": [], "gpu": [], "cpu": [], "prims": []}
+var _prof_frames := 0
+var _prof0 := {}
 var _grab_tracks: Array = []  # skin grip track per GRABS row, then one for the mouse
 var _hands: Array = []        # a drawn hand per track
 var _drag := {}               # the mouse's hold: part, local anchor, hand (world)
@@ -143,14 +157,30 @@ func _ready() -> void:
 			save_path = arg.substr(14)
 		elif arg.begins_with("--bruise-tone="):
 			Bruises.strength = float(arg.substr(14))
+		elif arg.begins_with("--blood="):          # FRESH,DRY hex: the nosebleed's wet and dried colours
+			var c := arg.substr(8).split(",")
+			Nosebleed.fresh_color = Color(c[0])
+			if c.size() > 1:
+				Nosebleed.dry_color = Color(c[1])
 		elif arg.begins_with("--slow="):
 			time_scale = float(arg.substr(7))
 		elif arg.begins_with("--skin="):
 			SkinFx.strength = float(arg.substr(7))
+		elif arg == "--profile":
+			profile = true
+		elif arg.begins_with("--profile-hits="):
+			profile = true
+			profile_hits = int(arg.substr(15))
 	_build_environment()
 	_build_wrestler(want)
 	_build_ui()
 	_set_cam(cam_name)
+	if profile:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+		caption.visible = false
+		for i in profile_hits:     # spent blows well before the script starts
+			fx.skin.add_hit(-10.0 + i * 1e-3, "chest", Vector3(0.1, 0.0, 0.0), 500.0, 1.0)
 	if shot != "":
 		paused = true
 		caption.visible = false
@@ -371,6 +401,9 @@ func _process(delta: float) -> void:
 	if turn != Vector2.ZERO:
 		tilt += turn * TILT_RATE * delta
 		_apply_tilt()
+	if profile:
+		_profile_frame(delta)
+		return
 	if not paused:
 		_acc += delta * time_scale
 		while _acc >= DT:
@@ -386,6 +419,51 @@ func _process(delta: float) -> void:
 			get_viewport().get_texture().get_image().save_png(shot)
 			_save_wounds()
 			get_tree().quit()
+
+
+## One --profile frame: a DT step, the redraw timed, last frame's render times.
+func _profile_frame(delta: float) -> void:
+	_step()
+	var t_us := Time.get_ticks_usec()
+	fx.redraw()
+	var redraw_us := Time.get_ticks_usec() - t_us
+	_prof_frames += 1
+	if _prof_frames == PROFILE_WARM:
+		_prof0 = SkinFx.prof.duplicate()
+		fx.prof.clear()
+	if _prof_frames <= PROFILE_WARM:
+		return
+	var vp := get_viewport().get_viewport_rid()
+	_prof["frame"].append(delta * 1000.0)
+	_prof["redraw"].append(redraw_us / 1000.0)
+	_prof["gpu"].append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	_prof["cpu"].append(RenderingServer.viewport_get_measured_render_time_cpu(vp))
+	_prof["prims"].append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	if fx.t < PROFILE_END:
+		return
+	var p: Dictionary = SkinFx.prof
+	var nu: int = p["update_n"] - _prof0["update_n"]
+	var nr: int = p["record_n"] - _prof0["record_n"]
+	print("profile: skin x%.2f, %d frames, %d spent hits, GPU %s" % [SkinFx.strength, _prof["frame"].size(), profile_hits,
+		RenderingServer.get_video_adapter_name()])
+	print("  skin update   mean %.3f ms  (%d calls, %.1f sources on average)" % [
+		(p["update_us"] - _prof0["update_us"]) / 1000.0 / maxi(nu, 1), nu, float(p["sources"] - _prof0["sources"]) / maxi(nu, 1)])
+	print("  skin split: jiggle %.3f, sources %.3f ms" % [(p["jig_us"] - _prof0.get("jig_us", 0)) / 1000.0 / nu, (p["src_us"] - _prof0.get("src_us", 0)) / 1000.0 / nu])
+	print("  skin record   mean %.3f ms  (%d calls)" % [(p["record_us"] - _prof0["record_us"]) / 1000.0 / maxi(nr, 1), nr])
+	var parts := []
+	for k in fx.prof:
+		parts.append("%s %.3f" % [k, fx.prof[k] / 1000.0 / _prof["frame"].size()])
+	print("  redraw parts  " + ", ".join(parts) + " ms (mean)")
+	for k in ["redraw", "cpu", "gpu", "frame", "prims"]:
+		var xs: Array = _prof[k].duplicate()
+		xs.sort()
+		var mean := 0.0
+		for x in xs:
+			mean += float(x)
+		mean /= xs.size()
+		print("  %-12s  mean %9.3f   p50 %9.3f   p95 %9.3f   max %9.3f%s" % [k, mean, float(xs[xs.size() / 2]),
+			float(xs[int(xs.size() * 0.95)]), float(xs[-1]), "" if k == "prims" else " ms"])
+	get_tree().quit()
 
 
 func _save_wounds() -> void:

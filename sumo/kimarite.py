@@ -37,7 +37,9 @@ SPIN = 1.2              # rad: loser yaw change over SPIN_T that makes it a thro
 SPIN_T = 0.8
 BACK_TURNED = -0.3      # loser facing . (toward winner) below this = back turned
 LIFT = 0.25             # s: loser feet-off-floor while held on the belt
-LEG_FORCE = 80.0        # N: winner leg/foot on loser's leg = a trip
+LEG_FORCE = 80.0        # N: winner leg/foot on loser's leg = a trip ...
+HOOK_PAST = 0.05        # m: ... while the winner hooks (hookers): their ankle wrapped this far past the loser's leg
+HOOK_MIN = 0.15         # s: a hook holds this long to count; shorter gaps are bridged
 EDGE_NEAR = 0.35        # m: "at the bales"
 PRESSING = 0.2          # m/s: loser driving toward the winner (utchari)
 
@@ -58,6 +60,7 @@ class FinishTracker:
                 self.geom_part[g] = _part(m.geom(g).name[len(w.p):])
             for b in w.body_ids:
                 self.body_part[b] = _part(m.body(b).name[len(w.p):])
+        self.shins = [[m.body(w.p + "shin_" + s).id for s in "lr"] for w in self.ws]   # knees: Wrestler.b has none
         self.frames = deque(maxlen=int(round(window / (env.cfg.timestep * env.cfg.frame_skip))) + 1)
         self._pair = np.zeros((len(PARTS), len(PARTS)))
         self._acc_t = 0.0
@@ -87,7 +90,7 @@ class FinishTracker:
         d = env.data
         R = env.cfg.ring_radius
         f = {"t": env.t, "pair": self._pair / max(self._acc_t, 1e-9)}
-        com, vel, fwd, up, yaw, feet, edge, grips = [], [], [], [], [], [], [], []
+        com, vel, fwd, up, yaw, feet, edge, grips, legs = [], [], [], [], [], [], [], [], []
         for i, w in enumerate(self.ws):
             pel = w.b["pelvis"]
             c = d.subtree_com[pel].copy()
@@ -101,8 +104,10 @@ class FinishTracker:
             feet.append(w.foot_contact.copy())
             edge.append(R - np.hypot(c[0], c[1]))
             grips.append([self._grip(env, i, h) for h in range(2)])
+            legs.append([[d.xpos[self.shins[i][k]].copy(), d.xpos[w.b["foot_" + s]].copy()] for k, s in enumerate("lr")])
         f.update(com=np.array(com), vel=np.array(vel), fwd=np.array(fwd), up=np.array(up),
-                 yaw=np.array(yaw), feet=np.array(feet), edge=np.array(edge), grips=grips)
+                 yaw=np.array(yaw), feet=np.array(feet), edge=np.array(edge), grips=grips,
+                 legs=np.array(legs))       # [wrestler, side l/r, knee / ankle, xyz]
         self.frames.append(f)
 
     def _grip(self, env, i: int, h: int):
@@ -158,6 +163,69 @@ def _trip_side(env, winner: int, loser: int) -> str:
     return "outside" if best and best[1] else "inside"
 
 
+def _closest(p1, p2, q1, q2):
+    """The closest points of segments p1-p2 and q1-q2: (on p, on q)."""
+    u, v, r = p2 - p1, q2 - q1, p1 - q1
+    a, b, c, e, f = u @ u, u @ v, v @ v, u @ r, v @ r
+    den = a * c - b * b
+    s = np.clip((b * f - c * e) / den, 0.0, 1.0) if den > 1e-12 else 0.0
+    t = np.clip((b * s + f) / c, 0.0, 1.0) if c > 1e-12 else 0.0
+    s = np.clip((b * t - e) / a, 0.0, 1.0) if a > 1e-12 else 0.0
+    return p1 + u * s, q1 + v * t
+
+
+def _spans(on: np.ndarray, merge: int, least: int) -> list:
+    """[first, end) runs where `on` holds, gaps under `merge` frames bridged, runs
+    under `least` frames dropped (as event_icons.gd _spans)."""
+    out, start = [], -1
+    for k in range(len(on) + 1):
+        o = k < len(on) and on[k]
+        if o and start < 0:
+            start = k
+        elif not o and start >= 0:
+            if out and start - out[-1][1] < merge:
+                out[-1][1] = k
+            else:
+                out.append([start, k])
+            start = -1
+    return [s for s in out if s[1] - s[0] >= least]
+
+
+def hookers(F: list) -> np.ndarray:
+    """Per frame, which wrestler is hooking the other's leg (0 / 1) or -1. The
+    leg-on-leg force is one number for both, so it is told from the legs: of the
+    two nearest each other (knee to ankle), the hooker's has wrapped behind the
+    other's: its ankle at least HOOK_PAST further along (from its own side toward
+    the other's) than where the legs touch, and HOOK_PAST further than the other
+    ankle is past it (both past = legs crossed). Shin against shin, walking in, has
+    neither. A hook must hold HOOK_MIN, shorter gaps bridged, so footsteps and a
+    stuttering force can't flick it from one to the other. The viewer's trip icon
+    (event_icons.gd _add_trips) draws the same."""
+    raw = np.full(len(F), -1)
+    for k, f in enumerate(F):
+        if "legs" not in f or f["pair"][[LEG, FOOT]][:, [LEG, FOOT]].sum() <= LEG_FORCE:
+            continue
+        L = f["legs"]
+        P, Q, a, b = min(((*_closest(L[0, a, 0], L[0, a, 1], L[1, b, 0], L[1, b, 1]), a, b)
+                          for a in range(2) for b in range(2)),
+                         key=lambda x: np.linalg.norm(x[0] - x[1]))
+        u = (f["com"][1] - f["com"][0])[:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        past0 = float((L[0, a, 1] - Q)[:2] @ u)
+        past1 = float((L[1, b, 1] - P)[:2] @ -u)
+        if past0 > HOOK_PAST and past0 - past1 > HOOK_PAST:
+            raw[k] = 0
+        elif past1 > HOOK_PAST and past1 - past0 > HOOK_PAST:
+            raw[k] = 1
+    out = np.full(len(F), -1)
+    if len(F) > 1:
+        n = max(1, int(round(HOOK_MIN / max(F[1]["t"] - F[0]["t"], 1e-6))))
+        for i in range(2):
+            for s, e in _spans(raw == i, n, n):
+                out[s:e] = i
+    return out
+
+
 def features(tracker: FinishTracker, env, winner: int) -> dict:
     F = list(tracker.frames)
     w, l = winner, 1 - winner
@@ -211,7 +279,10 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
     push = float(pair[last(0.5)][:, attackers][:, :, [HEAD, TORSO, MAWASHI, ARM]].sum(axis=(1, 2)).mean())
     contact = float(pair[last(1.0)].sum(axis=(1, 2)).mean())
     hand_on_upper = float(pair[last(0.5)][:, [HAND, ARM]][:, :, [HEAD, TORSO]].sum(axis=(1, 2)).mean())
-    leg_force = float(pair[last(0.6)][:, [LEG, FOOT]][:, :, [LEG, FOOT]].sum(axis=(1, 2)).mean())
+    # leg-on-leg force, counted only while the winner is the one hooking
+    hooked = hookers(F) == w
+    legs_on = pair[:, [LEG, FOOT]][:, :, [LEG, FOOT]].sum(axis=(1, 2))
+    leg_force = float((legs_on * hooked)[last(0.6)].mean())
 
     # lift: loser off the floor, held on the belt, not just falling
     lift, run = 0.0, 0.0

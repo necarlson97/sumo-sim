@@ -53,16 +53,32 @@ class SymmetricPPO(PPO):
             return self.sym_coef
         return self.sym_coef * float(np.clip((self.num_timesteps - self.sym_t0) / self.sym_ramp, 0.0, 1.0))
 
-    def set_distill(self, coef: float, fade: float = 0.0, t0: int = 0, stand_off: float = 0.3):
+    def set_distill(self, coef: float, fade: float = 0.0, t0: int = 0, stand_off: float = 0.3,
+                    teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
         """Goal self-distillation (sumo/goal_distill.py) at `coef`, fading to 0 over
-        `fade` timesteps from t0 (fade <= 0: no fade)."""
+        `fade` timesteps from t0 (fade <= 0: no fade), toward the frozen `teacher`
+        policy (an SB3 ActorCriticPolicy) and its observation normalizer."""
         self.distill_coef, self.distill_fade, self.distill_t0 = coef, fade, t0
         self.distill_stand_off = stand_off
+        self.distill_teacher = teacher
+        if teacher is not None:
+            teacher.set_training_mode(False)
+            for p in teacher.parameters():
+                p.requires_grad_(False)
+            dev = self.device
+            self._t_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
+            self._t_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
+
+    def _excluded_save_params(self) -> list[str]:
+        # the frozen teacher lives in the run (distill_teacher.zip), not in every save
+        return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std"]
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
-        if c <= 0 or self.distill_fade <= 0:
-            return max(c, 0.0)
+        if c <= 0 or getattr(self, "distill_teacher", None) is None:
+            return 0.0
+        if self.distill_fade <= 0:
+            return c
         return c * float(np.clip(1.0 - (self.num_timesteps - self.distill_t0) / self.distill_fade, 0.0, 1.0))
 
     def _distill_loss(self, obs: th.Tensor, vn) -> tuple[th.Tensor, float]:
@@ -71,11 +87,12 @@ class SymmetricPPO(PPO):
         rms = vn.obs_rms
         mean = th.as_tensor(rms.mean, dtype=obs.dtype, device=obs.device)
         std = th.sqrt(th.as_tensor(rms.var, dtype=obs.dtype, device=obs.device) + vn.epsilon)
-        t_obs, mask = goal_distill.teacher_obs(obs, mean, std, vn.clip_obs, self.distill_stand_off)
+        raw, mask = goal_distill.with_goal(obs * std + mean, self.distill_stand_off)
         if not bool(mask.any()):
             return obs.new_zeros(()), 0.0
+        t_obs = ((raw[mask] - self._t_mean) / self._t_std).clamp(-vn.clip_obs, vn.clip_obs)
         with th.no_grad():
-            target = self.policy.get_distribution(t_obs[mask]).distribution.mean
+            target = self.distill_teacher.get_distribution(t_obs).distribution.mean
         mu = self.policy.get_distribution(obs[mask]).distribution.mean
         return th.mean((mu - target) ** 2), float(mask.float().mean())
 

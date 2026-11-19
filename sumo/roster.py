@@ -334,6 +334,84 @@ SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
                  "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
 
 
+# ---------------------------------------------------------------------- career stats
+# Read from the history entries' tallies (honbasho.HISTORY_TALLIES); entries
+# from before those were kept count toward W / L / D only.
+KACHI_KOSHI = 8           # wins in a basho for a winning record (as honbasho.KACHI_KOSHI)
+STYLE_MIN_WINS = 8        # technique wins before a fighting style is named
+STYLE_SECOND = 0.6        # a second style is named too if it has this share of the first's wins
+STRIKER_SHARE = 0.2       # the top this share of the roster by smack per bout are strikers
+STRIKER_MIN_BOUTS = 10    # bouts with strike tallies needed to be ranked for it
+
+
+def career(w: dict) -> dict:
+    """Wrestler file `w`'s career totals: wins, losses, draws, basho, yusho,
+    kachi_koshi (basho with KACHI_KOSHI+ wins), the
+    kimarite won and lost by (id -> count), and over the bouts with strike tallies
+    (`tallied`): strikes, smack_dealt, smack_taken, seconds."""
+    c = {"wins": 0, "losses": 0, "draws": 0, "basho": 0, "yusho": 0, "kachi_koshi": 0, "kimarite_won": {}, "kimarite_lost": {},
+         "tallied": 0, "strikes": 0, "smack_dealt": 0.0, "smack_taken": 0.0, "seconds": 0.0}
+    for h in w.get("history", []):
+        for k in ("wins", "losses", "draws"):
+            c[k] += h.get(k, 0)
+        c["basho"] += 1
+        c["yusho"] += bool(h.get("yusho"))
+        c["kachi_koshi"] += h.get("wins", 0) >= KACHI_KOSHI
+        for k in ("kimarite_won", "kimarite_lost"):
+            for kim, n in h.get(k, {}).items():
+                c[k][kim] = c[k].get(kim, 0) + n
+        if "smack_dealt" in h:
+            c["tallied"] += h.get("wins", 0) + h.get("losses", 0) + h.get("draws", 0)
+            for k in ("strikes", "smack_dealt", "smack_taken", "seconds"):
+                c[k] += h.get(k, 0)
+    return c
+
+
+def load_kimarite() -> dict:
+    """data/kimarite.json: {"categories", "styles", "kimarite"}."""
+    with open(os.path.join(DATA_DIR, "kimarite.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def top_kimarite(w: dict, n: int = 3, lost: bool = False) -> list[tuple[str, int]]:
+    """The `n` kimarite `w` won by most (or `lost` to most), [(id, count)], most first."""
+    k = career(w)["kimarite_lost" if lost else "kimarite_won"]
+    return sorted(k.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+
+def fighting_style(w: dict, kimarite: dict | None = None) -> list[str]:
+    """`w`'s fighting style: the style ids (data/kimarite.json "styles") of the
+    kimarite they win by most, one or two (the second if close, STYLE_SECOND);
+    [] until they have STYLE_MIN_WINS technique wins. Fouls and non-techniques
+    count toward none."""
+    style_of = {k["id"]: k["style"] for k in (kimarite or load_kimarite())["kimarite"]}
+    count: dict[str, int] = {}
+    for kim, n in career(w)["kimarite_won"].items():
+        st = style_of.get(kim, "none")
+        if st != "none":
+            count[st] = count.get(st, 0) + n
+    if sum(count.values()) < STYLE_MIN_WINS:
+        return []
+    ranked = sorted(count, key=lambda st: -count[st])
+    return ranked[:1] + [st for st in ranked[1:2] if count[st] >= STYLE_SECOND * count[ranked[0]]]
+
+
+def smack_per_bout(w: dict) -> float | None:
+    """Mean smacking force `w` lands per bout, or None with too few tallied bouts."""
+    c = career(w)
+    return c["smack_dealt"] / c["tallied"] if c["tallied"] >= STRIKER_MIN_BOUTS else None
+
+
+def strikers(wrestlers: dict) -> set[str]:
+    """Ids of the top STRIKER_SHARE (at least one) of the wrestlers rated for smack
+    per bout (smack_per_bout), hardest hitters first."""
+    rates = {wid: r for wid, w in wrestlers.items() if (r := smack_per_bout(w)) is not None and r > 0}
+    if not rates:
+        return set()
+    n = max(1, round(STRIKER_SHARE * len(rates)))
+    return set(sorted(rates, key=lambda wid: -rates[wid])[:n])
+
+
 def skin_tone(t: float) -> list[float]:
     """Colour at t in [0, 1] along the skin gradient, as rgb 0..1."""
     cols = np.array([[int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)] for h in SKIN_GRADIENT])

@@ -27,6 +27,7 @@ class BoutSpec:
     seed: int = 0
     replay: str | None = None   # write a Godot replay here
     meta: dict = field(default_factory=dict)   # passed back untouched
+    replay_meta: dict = field(default_factory=dict)   # extra meta for the replay (any JSON)
     # joint areas each side has wrapped from earlier injuries (injuries.wrapped), for the replay
     wraps: tuple[list, list] = ([], [])
 
@@ -43,6 +44,13 @@ class BoutResult:
     drain_rate: tuple[float, float] = (0.0, 0.0)
     # each side's joint injuries in this bout (injuries.JointLoads.injuries)
     injuries: tuple[list, list] = ([], [])
+    # each side's strikes landed (sumo/strikes.py): {"n": count, "smack": summed smacking force, N}
+    strikes: tuple[dict, dict] = ({"n": 0, "smack": 0.0}, {"n": 0, "smack": 0.0})
+
+
+def strike_totals(env, i: int) -> dict:
+    ev = env.strikes[i].events if env.strikes else []
+    return {"n": len(ev), "smack": round(sum(e["smack"] for e in ev), 1)}
 
 
 def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
@@ -87,10 +95,12 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
                        "kimarite": kimarite, "finish": finish,
                        "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
                        "injuries": {"east": injuries[0], "west": injuries[1]},
-                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))}},
+                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
+                       **spec.replay_meta},
                       props=())          # a real bout: both wrestlers are themselves
     drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
-    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries)
+    strikes = tuple(strike_totals(env, i) for i in range(2))
+    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes)
 
 
 # ---------------------------------------------------------------------- workers
