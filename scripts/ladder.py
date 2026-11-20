@@ -455,6 +455,8 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
     env = SumoEnv(stage, stage_kwargs=kw, athletes=athletes)
     if hasattr(env.stage, "full_shikiri_prob"):
         env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
+    for s in env.stages:
+        s.judging = True                       # (Recover: the same evenly spread starts on every body)
     if hasattr(env.stage, "start_mix"):
         env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
     if getattr(env.stage, "mode_mix", None) and not getattr(env.stage, "judge_mix", False):

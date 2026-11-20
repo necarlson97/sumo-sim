@@ -278,8 +278,13 @@ Built so far (Throne Hall first, to learn from):
     turns in eddies rather than only sliding).
   - Wrestler parts in it clear a spot that refills (`refill`) and drag the
     bank along; thuds and the bout-ending touch send a ring across it.
-  - One see-through layer, drawn as a halftone (a screen of dots, `dot_px`
-    cells, `fill` covered, one colour), like a riso tint: no soft mush. A
+  - One see-through layer: a flat tint (`tint` opacity, one colour, crisp
+    edges), no soft mush. `halftone` swaps in dots instead (one colour,
+    `fill` of each cell covered), sitting on the fog where each ray comes
+    in, a `dot_m` (2 cm) grid over the ground drifting with the wind, so
+    they hold still as the camera moves (a screen-fixed grid swam); cells
+    under `dot_min_px` fade to the flat tint they average to. The user
+    preferred the flat tint. `--fog-tint=A` / `--fog-halftone` try others. A
     pixel shows it where its ray runs through at least `min_run` of fog
     before the scene: bodies from the depth texture (so they stand in it),
     the ground worked out in the shader (the dohyo's clay and floor are

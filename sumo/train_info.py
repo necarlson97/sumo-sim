@@ -32,6 +32,17 @@
                        name -> {glyph, size_t, height_cm, weight_kg} (sumo/glyph.py)
   ladder, ladder_at    the ladder's rungs (stage names, in order) and the one the
                        ladder is climbing now (last "--run-name" in runs/ladder.log)
+  ladder_status        each rung as the climb stands (scripts/ladder.py's lineage,
+                       docs/glossary.md "Worked on"): {stage: {"state": "passed" | "now"
+                       | "regate" (passed, above a detour: re-gated on the way back up)
+                       | "worked" (above a detour, worked on, not passed: it adopts the
+                       detour's policy) | "ahead", "difficulty", "regate": {ok, gate_score,
+                       own_gate_score} once re-gated with this climb's policy}}
+  forward              on a detour rung (runs/<run>/forward.json): the stages above it its
+                       gate also asks not to be forgotten: {"forgot": FORGOT, "stages":
+                       {stage: {"baseline": gate score, "baseline_success"}}, "history":
+                       [{"t", "stages": {stage: {success, gate_score, baseline_gate_score,
+                       forgotten}}}]}; each eval gets "forward_ok" from the check after it
 
 Everything is optional: a run with no TensorBoard logs or ladder history just
 leaves those parts out.
@@ -180,8 +191,9 @@ def _difficulty(evals: list[dict], raises: list, clock: list) -> dict:
 
 
 def _shown(dial: str, v: float) -> float:
-    """A dial's value as it acts: the hand-hold's runs below 0 (gone) on the ladder."""
-    return round(max(0.0, v) if dial in ("hand_hold", "hold") else v, 4)
+    """A dial's value as it acts: the hand-hold's runs below 0 (gone) on the ladder; recover's
+    tip below 0 (the XCoM still inside the soles) is drawn at 0 (the viewer's 0..1 shading)."""
+    return round(max(0.0, v) if dial in ("hand_hold", "hold", "tip") else v, 4)
 
 
 def _adaptive(run_dir: str, diff: dict) -> dict:
@@ -286,17 +298,24 @@ def _rung(stage: str) -> dict:
         return {}
 
 
-def _ladder(root: str) -> tuple[list[str], str | None]:
-    """The ladder's rungs (stage names, in order) and the one it is climbing now
-    (the stage of the last "--run-name" in runs/ladder.log; None if unknown)."""
+def _ladder_module():
     try:
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-        from ladder import LADDER
-        rungs = [r["stage"] for r in LADDER]
+        import ladder
+        return ladder
     except Exception:
-        return [], None
-    at = None
+        return None
+
+
+def _ladder(root: str) -> tuple[list[str], str | None, str | None]:
+    """The ladder's rungs (stage names, in order), the one it is climbing now (the
+    stage of the last "--run-name" in runs/ladder.log; None if unknown) and that run."""
+    lad = _ladder_module()
+    if lad is None:
+        return [], None, None
+    rungs = [r["stage"] for r in lad.LADDER]
+    at = run = None
     path = os.path.join(root, "runs", "ladder.log")
     try:
         with open(path) as f:
@@ -309,7 +328,74 @@ def _ladder(root: str) -> tuple[list[str], str | None]:
                 break
     except (OSError, IndexError):
         pass
-    return rungs, at
+    return rungs, at, run if at else None
+
+
+def _read_json(path: str):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _ladder_status(rungs: list[str], at: str | None, run: str | None) -> dict:
+    """Each rung's state in the climb (see the module docstring's ladder_status). Rungs
+    above the one being climbed that its policy has worked on (worked_on.json) are a
+    detour's forward stages: passed ones get re-gated, unpassed ones adopt its policy."""
+    if at is None or run is None or at not in rungs:
+        return {}
+    prefix = run[: len(run) - len(at)]           # "median_" (or "" without a wrestler)
+    rec = _read_json(os.path.join(run_dirs.path(run), "worked_on.json")) or {}
+    worked = rec.get("worked_on", {})
+    here = rungs.index(at)
+    out = {}
+    for i, st in enumerate(rungs):
+        d = run_dirs.path(prefix + st)
+        passed = os.path.exists(os.path.join(d, "PASSED"))
+        e: dict = {}
+        if i < here:
+            e["state"] = "passed" if passed else "ahead"
+        elif i == here:
+            e["state"] = "now"
+        elif st in worked:
+            w = worked[st]
+            e["state"] = "regate" if passed or w.get("passed") else "worked"
+            if w.get("difficulty") is not None:
+                e["difficulty"] = w["difficulty"]
+            rg = _read_json(os.path.join(d, "regate.json"))
+            if rg and rg.get("src") == run:          # re-gated with this climb's policy
+                e["regate"] = {k: rg.get(k) for k in ("ok", "gate_score", "own_gate_score")}
+        else:
+            e["state"] = "passed" if passed else "ahead"
+        out[st] = e
+    return out
+
+
+def _forward(run_dir: str, evals: list[dict]) -> dict | None:
+    """runs/<run>/forward.json for the viewer (module docstring "forward"), and each
+    eval's "forward_ok": the forward check ladder.py ran right after it."""
+    state = _read_json(os.path.join(run_dir, "forward.json"))
+    lad = _ladder_module()
+    if not state or lad is None:
+        return None
+    stages = {}
+    for s, res in state.get("baseline", {}).items():
+        rung = lad.BY_STAGE.get(s)
+        if rung is None:
+            continue
+        try:
+            score = round(float(lad.gate_score(rung, res)), 3)
+        except Exception:
+            score = None
+        stages[s] = {"baseline": score, "baseline_success": res.get("success")}
+    hist = [{"t": h.get("t"), "stages": h.get("stages", {})} for h in state.get("history", [])]
+    for i, ev in enumerate(evals):         # the check logged after this eval, before the next
+        t0, t1 = ev.get("time", ""), evals[i + 1].get("time", "~") if i + 1 < len(evals) else "~"
+        h = next((h for h in hist if h["t"] and t0 <= h["t"] < t1), None)
+        if h is not None:
+            ev["forward_ok"] = not any(v.get("forgotten") for v in h["stages"].values())
+    return {"forgot": getattr(lad, "FORGOT", 0.1), "stages": stages, "history": hist}
 
 
 def _max_ep_len(stages: list[str]) -> int | None:
@@ -355,6 +441,9 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         diff = _difficulty(evals, raises, clock)
         diff = _adaptive(run_dir, diff)
         info["evals"] = evals
+        fwd = _forward(run_dir, evals)
+        if fwd:
+            info["forward"] = fwd
         if diff:
             info["difficulty"] = diff
     tm = _teacher(run_dir, os.path.join(root, "runs", run + ".log"))
@@ -369,11 +458,14 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
             info["bodies"] = glyph.eval_body_glyphs()
         except Exception:
             pass
-    rungs, at = _ladder(root)
+    rungs, at, climbing = _ladder(root)
     if rungs:
         info["ladder"] = rungs
         if at:
             info["ladder_at"] = at
+            status = _ladder_status(rungs, at, climbing)
+            if status:
+                info["ladder_status"] = status
     return info
 
 

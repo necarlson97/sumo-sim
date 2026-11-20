@@ -442,6 +442,7 @@ class SumoEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = np.random.default_rng(seed)
+        self.episode_seed = seed           # (None: the stream goes on; ladder evals seed each one)
         if len(self.stages) > 1:           # several stages: draw this episode's
             if self.stage_weights:         # (the rehearsal teacher's shares, else even)
                 p = np.array([self.stage_weights.get(s.name, 0.0) for s in self.stages], float)

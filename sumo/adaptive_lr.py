@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import os
 
+from . import run_dirs
+
 LR_MIN = 1e-5
 LR_MAX = 1e-3
 FACTOR = 1.5
@@ -84,7 +86,7 @@ class AdaptiveLR:
         tmp = self._lr_path + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"lr": lr, "target": self.kl_target, "history": self._lr_hist}, f)
-        os.replace(tmp, self._lr_path)
+        run_dirs.replace(tmp, self._lr_path)
 
     def _excluded_save_params(self):
         # rebuilt from learning_rate (the current rate) on load

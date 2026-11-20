@@ -44,6 +44,20 @@ def _move(src: str, dst: str, tries: int = 10):
             time.sleep(3)
 
 
+def replace(src: str, dst: str, tries: int = 20, wait: float = 0.5):
+    """os.replace, retried: on Windows a reader holding `dst` open (the viewer's live
+    mode, tensorboard) makes it fail for a moment (2026-11-20: a climb died on
+    body_teacher.json)."""
+    for k in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if k == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 def begin(run: str) -> str:
     """Mark a run as being trained: move runs/<run> into _live (or create it there)."""
     live = os.path.join(LIVE, run)

@@ -59,7 +59,9 @@ one came within S s of the end). latest.zip changes while the ladder trains: com
 on a copied snapshot (`--model`, with its `_vecnormalize.pkl` and `rung_start.txt` beside it)
 and the same seeds, then `scripts\probe_stats.py BASE VARIANT...` (globs merge folders) pairs
 them by seed: win rates with Wilson intervals, flips each way, paired difference and McNemar
-p, and how many seeds a given difference needs. After
+p, and how many seeds a given difference needs. `scripts\gate_replays.py --stage S [--model Z] [--bodies a,b]` records a rung's gate episodes
+exactly as the ladder judges them into `runs/gate_replays/<stage>/<body>/`, each meta "note" saying
+what the start was, for the replay grid (`--dir=` one body's folder). After
 diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) so they
 can confirm the reading:
 
@@ -124,7 +126,7 @@ sheet in `runs/venues/value/`; palette roles sit in venue.gd's `band`. `--venue-
 ground fog (`venues/parts/ground_fog.gd`: a translucent raymarched bank over the floor and
 the mound, carried by wind and curl noise, cleared and dragged by wrestler parts and rippled
 by thuds, closed form in the replay clock; `--ground-fog=0` leaves it out, `--ground-fog=1`
-lays one on the bare dohyo; one see-through layer drawn as a halftone). A venue (or the bare dohyo, `--smoke=1`) can
+lays one on the bare dohyo; one see-through flat tint, `--fog-tint=A` its opacity, `--fog-halftone` dots instead). A venue (or the bare dohyo, `--smoke=1`) can
 have ground-hugging smoke (`venues/parts/smoke_trails.gd`): GPU particles (`smoke_trails.glsl`,
 a compute shader stepped on the replay clock, restarted and caught up on a scrub back) carried
 by wind and curl noise, pushed by wrestlers, gyoji and spectators (`capsules_at()`) and nudged
@@ -206,6 +208,24 @@ The stat card of the wrestler nearest the camera is on the right; on the left, t
 English text banzuke (`text_banzuke.gd` with `embedded`: drawn once off screen, column
 rects in `columns`) dimmed but for a box sliding onto that wrestler's column
 (`banzuke_focus.gdshader`, ringed in their tegata hue), and their tegata above it.
+
+The kenshō parade, `res://sponsor_flag.tscn` (`sponsor_flag.gd`): one yobidashi per
+sponsor string, evenly round a circle just outside the bales, facing out and
+sidestepping once round with a banner (a `Style.TRAIT_HUES` pastel; on the face, out
+to the crowd, the English in stacked capitals down the left, a word a column up to 3,
+and the kanji down the right edge, Yuji Syuku emboldened, ink; the rear plain cream
+backing inside a 6 cm border of the banner's colour). Sponsors are `ENGLISH=漢字` (or
+just English); none given, `--count=N` (6) made-up ones from `sponsors.gd` `PRODUCTS`,
+picked by the seed. Fade in,
+hold, the lap (eased; its speed comes from `--length`, default 40 s), hold, fade out,
+`finished` (loops alone). Closed form in time (`set_time`, `set_show_time` for shows).
+Ground as the replay viewer's: bare dohyo, or `--venue=ID` with its light and crowd
+(the scene hands crowd.gd an empty `replay`). `-- [--flags="KUMO SAKE=雲酒|CARP RICE"]
+[--count=N] [--length=S] [--venue=ID] [--seed=N] [--start=DEG] [--shot=F:\abs\out.png --at=S]
+[--yaw= --pitch= --dist= --look=X,Y,Z]`. The yobidashi (`yobidashi.gd`) is the gyoji's
+figure and rig (`announcer_figure.gd`), kinematic: skin a random point on the wrestlers'
+gradient (`Style.memphis_skin`), cream robe, poses stand / move 1 / move 2 with the pole
+held to their right, `walk_pose(dist, dir, stride)` planting each foot as the other steps.
 
 Two banzuke posters, each drawn at a fixed page size in its own viewport
 (`--size=1800x2400`) and fitted to the window; `-- --shot=F:\abs\out.png` saves the

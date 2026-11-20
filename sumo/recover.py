@@ -93,3 +93,17 @@ def tip(env, u: np.ndarray, k: float, w=None) -> float:
     mujoco.mj_forward(m, d)
     return speed
 
+
+# irrational steps (Kronecker / golden-ratio sequences): episode i's u_j = frac(0.5 + i x STEPS[j])
+# spreads every draw evenly over 0..1 for any run of episodes, and differently for each draw
+STEPS = (0.6180339887, 0.7548776662, 0.5698402910, 0.4142135624, 0.7320508076)
+
+
+def quantiles(i: int | None, rng) -> np.ndarray:
+    """The five 0..1 draws of a start (direction, its spread, k or the lean force, the lean's
+    duration, the lean's sway): random in training (i None), else episode i's evenly spread
+    ones, the same on every eval body."""
+    if i is None:
+        return rng.random(len(STEPS))
+    return np.array([(0.5 + i * s) % 1.0 for s in STEPS])
+

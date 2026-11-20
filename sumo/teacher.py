@@ -37,6 +37,8 @@ from __future__ import annotations
 import json
 import os
 
+from . import run_dirs
+
 STATE_FILE = "teacher.json"
 BODY_FILE = "body_teacher.json"
 FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
@@ -142,7 +144,7 @@ def save(run_dir: str, state: dict, name: str = STATE_FILE):
     p = os.path.join(run_dir, name)
     with open(p + ".tmp", "w") as f:
         json.dump(state, f, indent=1)
-    os.replace(p + ".tmp", p)
+    run_dirs.replace(p + ".tmp", p)
 
 
 # ---------------------------------------------------------------------- rehearsal

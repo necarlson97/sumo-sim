@@ -45,6 +45,8 @@ from __future__ import annotations
 import json
 import os
 
+from . import run_dirs
+
 STATE_FILE = "difficulty.json"
 OVERSHOOT = {"push"}          # dials carried on past difficulty 1 (module docstring)
 
@@ -97,7 +99,7 @@ def save(run_dir: str, state: dict):
     tmp = p + ".tmp"
     with open(tmp, "w") as f:
         json.dump(state, f, indent=1)
-    os.replace(tmp, p)
+    run_dirs.replace(tmp, p)
 
 
 class Adapter:

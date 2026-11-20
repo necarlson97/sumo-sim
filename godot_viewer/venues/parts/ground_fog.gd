@@ -18,8 +18,9 @@ extends "res://venues/venue_part.gd"
 ## stirs (a float texture) and ripples once, update(t) sets the time. The
 ## field shader (ground_fog_field.gdshader) draws the bank's depth over the
 ## area into a `resolution`² float viewport each frame, and ground_fog.gdshader
-## raymarches it in a box: one see-through layer drawn as a halftone (a screen
-## of dots, `dot_px` / `fill`), like a riso tint.
+## raymarches it in a box: one see-through layer, a flat tint (`tint`), or with
+## `halftone` dots on the fog itself (`dot_m` / `fill`, drifting with the wind).
+## `-- --fog-tint=A` / `--fog-halftone` try others.
 ## Colours are venue roles; in the editor it drifts on the wall clock.
 ## `-- --ground-fog=0` leaves every venue's out (to compare).
 
@@ -81,7 +82,10 @@ const STIR_MOVE := 0.12         # ... or sooner, once it has moved this far (m)
 @export var ripple_life := 1.2
 @export_group("Look")
 @export var min_run := 0.03                        # m of fog a ray must cross to show it
-@export var dot_px := 6.0                          # halftone cell (pixels)
+@export var tint := 0.2                            # opacity of the flat tint ...
+@export var halftone := false                      # ... or dots instead (dot_m, fill, opacity)
+@export var dot_m := 0.02                          # halftone cell on the ground (m)
+@export var dot_min_px := 2.5                      # cells smaller than this on screen fade to a flat tint
 @export var fill := 0.3                            # share of each cell a dot covers
 @export var opacity := 0.8                         # the dots'
 @export var color_role := "paper"
@@ -151,7 +155,12 @@ func _apply() -> void:
 	_fog_mat.set_shader_parameter("mound_depth", mound_depth)
 	_fog_mat.set_shader_parameter("mound", Vector3(DohyoShape.value("clay_top_half"), DohyoShape.value("clay_base_half"),
 		DohyoShape.value("clay_height")) if on_mound else Vector3.ZERO)
-	for k in ["min_run", "dot_px", "fill", "opacity"]:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fog-tint="):
+			tint = float(arg.substr(11))
+		elif arg == "--fog-halftone":
+			halftone = true
+	for k in ["min_run", "tint", "halftone", "dot_m", "dot_min_px", "fill", "opacity", "wind"]:
 		_fog_mat.set_shader_parameter(k, get(k))
 	var ko := keep_out if keep_out >= 0.0 else DohyoShape.value("clay_top_half") + 0.1
 	_field_mat.set_shader_parameter("keep_out", Vector2.ONE * ko)
@@ -251,6 +260,7 @@ func update(t: float) -> void:
 		return
 	_apply()
 	_field_mat.set_shader_parameter("now", t)
+	_fog_mat.set_shader_parameter("now", t)
 	# only stirs from the last few refills can still show, and none from the future
 	var window := 4.0 * maxf(refill, drag_time)
 	_field_mat.set_shader_parameter("stir_from", _stir_t.bsearch(t - window))

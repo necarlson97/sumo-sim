@@ -188,6 +188,9 @@ class Stage:
     # episode's kind (SumoEnv puts it in the last step's info as "ep_type").
     type_weights: dict | None = None
     force_type: str | None = None
+    # set by the ladder's evals (ladder.evaluate): a stage may then draw its starts so every
+    # eval body meets the same, evenly spread set (Recover), not luck of the draw
+    judging = False
     ep_type: str | None = None
     pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
 
@@ -2486,6 +2489,15 @@ class Drills(ShikiriStart, OpponentStage):
     pull_hold_only = True            # strafe / turn only while holding them
     pull_back_time = float("inf")    # s after the pull starts that A keeps stepping back (shorter: worse,
                                      # probe 2026-11-20: 0.6 s 17% wins, 0.3 s 9%, against 34%)
+    # helped hiki's B (`hiki_charge_speed` > 0): the charging walker (`charge_stage`) told to
+    # walk at me at that speed, re-aimed each step, in place of goto_opponent's advance (which
+    # came on at ~0.3 m/s with its weight back: A had to retreat the ring's radius)
+    hiki_charge_speed = 0.0          # m/s (0: off)
+    hiki_overcommit = 0.0            # helped hiki: B's muscles drop by this once over its toes (_overcommit)
+    overcommit_cp = 0.1              # m, B's capture point past the middle of its feet toward me
+    _overcommitted = False
+    hiki_charge_height = 1.0
+    _charge_track = False
     pull_height = 1.0                # hip height (x standing) asked of A in a helped pull. Probe 2026-11-20
                                      # (snapshot 1120_0001, seeds 2000-2127): 1.0 38% wins / 64 falls in 128,
                                      # 0.85 50% / 49 (+12%, McNemar p 0.048), 0.8 28% / 78, 0.85 with a
@@ -2626,6 +2638,29 @@ class Drills(ShikiriStart, OpponentStage):
             return None
         return self.oshi_walk * self.press_level * g
 
+    def _overcommit(self, env):
+        """Helped hiki (`hiki_overcommit` > 0): once the pull is on and their capture point is
+        `overcommit_cp` m past the middle of their feet toward me (their weight going over
+        their toes), their muscles drop to (1 - hiki_overcommit) of the drill's strength:
+        an early opponent who has committed forward and can't catch himself. Back to the
+        drill's strength otherwise (never weakened on contact alone)."""
+        if self.hiki_overcommit <= 0.0 or not self._helped or self.slot != "hiki":
+            return
+        d, B = env.data, env.opp
+        m = B.muscles
+        base = m._peak_full * float(clamp(self.strength, 0.05, 1.0))
+        k = 1.0
+        if self._pull_t0 is not None:
+            com = d.subtree_com[B.b["pelvis"]]
+            cp = com[:2] + d.subtree_linvel[B.b["pelvis"]][:2] / np.sqrt(9.81 / max(float(com[2]), 0.3))
+            mid = 0.5 * (d.site_xpos[B.site["foot_l"]] + d.site_xpos[B.site["foot_r"]])[:2]
+            to_me = d.xpos[env.me.b["pelvis"]][:2] - mid
+            to_me = to_me / max(float(np.linalg.norm(to_me)), 1e-6)
+            if float((cp - mid) @ to_me) > self.overcommit_cp:
+                k = 1.0 - self.hiki_overcommit
+                self._overcommitted = True
+        m.peak = base * k
+
     def _choose_pull_side(self, env):
         """Once an episode: `_pull_side`, +1 with B's pelvis to my left (I step right and
         pull them down on my left), at random within `pull_centre` m of straight ahead."""
@@ -2723,6 +2758,7 @@ class Drills(ShikiriStart, OpponentStage):
         env.me.height_base = self._a_h
         self.steering = 0.0
         prior = self.hand_hold_prior(env, a) if self._helped else None
+        self._overcommit(env)
         out = a
         if self._helped and self._update_recover(env):
             env.me.grip_allow = set()    # recovering: let go, arms and legs the policy's own
@@ -2750,6 +2786,9 @@ class Drills(ShikiriStart, OpponentStage):
             yaw = _yaw_of(env.opp, env.data)
             cy, sy = np.cos(yaw), np.sin(yaw)
             v = self._charge_vel
+            if self._charge_track:       # helped hiki: re-aimed at me each step, so they keep coming on
+                to = env.data.xpos[env.me.b["pelvis"]][:2] - env.data.xpos[env.opp.b["pelvis"]][:2]
+                v = to / max(float(np.linalg.norm(to)), 1e-6) * self.hiki_charge_speed
             c[C_VEL] = (cy * v[0] + sy * v[1], -sy * v[0] + cy * v[1])     # world -> B's heading
             ph = 2 * np.pi * env.opp.gait.phase
             c[C_CLOCK] = (np.sin(ph), np.cos(ph))
@@ -2799,6 +2838,7 @@ class Drills(ShikiriStart, OpponentStage):
         self._lift_t0 = None
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._recovering, self._steady_t, self._recover_n = False, None, 0
+        self._overcommitted = False
         self._pull_rng = rng
         shikiri = self._draw_shikiri(rng)
         far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
@@ -2855,6 +2895,16 @@ class Drills(ShikiriStart, OpponentStage):
             self._charge_vel = -u * speed             # B's start toward A's, kept all episode
             self._b_h = float(rng.uniform(*self.charge_height))
             self.tracker.line = -u
+        self._charge_track = False
+        if (self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self.hiki_charge_speed > 0.0):
+            if self._charge_policy is None:
+                from .opponent import FrozenPolicy
+                path = find_policy(self.charge_stage)
+                self._charge_policy = FrozenPolicy(path) if path else None
+            if self._charge_policy is not None:
+                self._charging, self._advancing, self._charge_track = True, False, True
+                self._charge_vel = -u * self.hiki_charge_speed
+                self._b_h = self.hiki_charge_height
 
     def opponent_action(self, env):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
@@ -3182,25 +3232,34 @@ class Recover(HarderPerturbed):
         super().reset(env, rng)                     # still, at a goal height, crouched there
         self.ep_type = kind
         w, d = env.me, env.data
+        # judged (ladder evals, which seed every episode): the start's draws come from the
+        # episode's number alone, k / force / direction as evenly spread quantiles, so every
+        # eval body meets the same set and none is dealt a run of the hardest tips by luck
+        i = None if not self.judging or env.episode_seed is None else env.episode_seed % 1000
+        q = _recover.quantiles(i, rng)
         shares = np.array([s for s, _, _ in _recover.DIRS])
-        _, centre, spread = _recover.DIRS[int(rng.choice(len(_recover.DIRS), p=shares / shares.sum()))]
-        ang = centre + rng.uniform(-spread, spread)
+        cum = np.cumsum(shares / shares.sum())
+        _, centre, spread = _recover.DIRS[min(int(np.searchsorted(cum, q[0], side="right")), len(cum) - 1)]
+        ang = centre + (2.0 * q[1] - 1.0) * spread
         _, Rh, _ = w.heading(d)
         u = Rh[:2, :2] @ np.array([np.cos(ang), np.sin(ang)])
         u /= np.linalg.norm(u)
         self.tip_dir, self.tip_ang = u, float(ang)
         self.next_push = np.inf                     # no random shoves after
         if kind == "pressed":
-            f = rng.uniform(_recover.LEAN_LO, max(_recover.LEAN_LO, self.lean_force)) * w.body.mass * _recover.G
+            lo = _recover.LEAN_LO
+            self.lean_w = lo + q[2] * max(0.0, self.lean_force - lo)     # x body weight
+            f = self.lean_w * w.body.mass * _recover.G
             vec = np.array([u[0], u[1], -_recover.LEAN_DOWN])
             vec *= f / np.linalg.norm(vec[:2])
-            self.push = (w.b["chest"], vec, float(rng.uniform(*_recover.LEAN_DUR)))
+            self.push = (w.b["chest"], vec, float(_recover.LEAN_DUR[0] + q[3] * (_recover.LEAN_DUR[1] - _recover.LEAN_DUR[0])))
             self.pushing = True
-            self.tip_drawn = float(rng.uniform(*_recover.LEAN_TIP))   # a little sway, XCoM inside the feet
+            self.tip_drawn = float(_recover.LEAN_TIP[0] + q[4] * (_recover.LEAN_TIP[1] - _recover.LEAN_TIP[0]))  # sway, XCoM inside
         else:
             self.push = None
             self.pushing = False
-            self.tip_drawn = float(rng.uniform(_recover.TIP_LO, max(_recover.TIP_LO, self.tip_k)))
+            self.lean_w = 0.0
+            self.tip_drawn = float(_recover.TIP_LO + q[2] * max(0.0, self.tip_k - _recover.TIP_LO))
         self.tip_speed = _recover.tip(env, u, self.tip_drawn)
 
     def task_reward(self, env):

@@ -12,7 +12,10 @@ extends Control
 ##   body mix (bottom)    the same for a body-randomized run's body regions (the body
 ##            teacher's shares, or the natural ones, flat, without it).
 ##   ladder   (bottom)    the ladder's rungs in order, one column, the one it is climbing
-##            now highlighted and in view (meta training "ladder", "ladder_at").
+##            now highlighted and in view (meta training "ladder", "ladder_at"). On a
+##            detour ("ladder_status"), rungs above it already worked on are marked:
+##            ↺ passed (re-gated on the way back up), ◐ N% worked on (adopts its policy);
+##            the card's gate then adds NOT FORGOTTEN rows (meta training "forward").
 ##   actions  (left)      (shelved: SHOW_ACTIONS) the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
 ##            [-1, 1], so a bar past the dashed lines is clipped (and charged
@@ -56,6 +59,8 @@ const TYPE_COLORS := {
 	# body regions (meta training "body_teacher": the gate's test bodies)
 	"median": Color("4fb3bf"), "giant": Color("e8705a"), "tiny": Color("e0a92a"),
 	"tall_light": Color("d26fb0"), "short_heavy": Color("8a6a4a"),
+	# recover's starts (sumo/recover.py)
+	"tipped": Color("d9675a"), "pressed": Color("9a6fc4"),
 }
 const VALUE_COLOR := Color("8a5cd0")    # the critic's V(s), over the reward stack
 const RETURN_COLOR := Color("8f897f")   # the return collected (dashed), a shade under GRAY_3
@@ -112,6 +117,14 @@ const DIALS := {
 	"hold": ["hand-hold", Color("8fb35a"), "hand-hold (its first name): how much the rung's helper still does.
 " +
 		"Full at difficulty 0, gone by 50%; the gate never has it."],
+	# recover (stages.Recover, sumo/recover.py)
+	"tip": ["tip", Color("d9675a"), "tip dial (recover): how far past the soles' edge a \"tipped\" start sets the body falling,\n" +
+		"as its extrapolated centre of mass (where the body is headed) beyond the support, in leg lengths\n" +
+		"(35% = 0.35 x the standing hip height, about the most a step or two catches). Each tipped\n" +
+		"start is drawn below it; below 0 (still inside the feet) is drawn at 0. Follows the difficulty."],
+	"lean": ["lean", Color("9a6fc4"), "lean dial (recover): the strongest sustained lean on the chest a \"pressed\" start\n" +
+		"gets, as a share of the body's weight (an opponent leaning in; each one drawn below it,\n" +
+		"for 0.6 - 2 s). Follows the difficulty."],
 }
 
 # the ladder's gate conditions under plain names: info key -> [name, hover text]
@@ -272,6 +285,7 @@ func _card() -> PanelContainer:
 				" / %s%.2f" % ["" if thr >= 0.0 else "≤ ", absf(thr)], _conds_ok(last, [c]),
 				names[1] + "\n\nThis is the mean over the test episodes; the gate needs it %s %.2f." % \
 					["at least" if thr >= 0.0 else "at most", absf(thr)]))
+		_forward_rows(col)
 		var bars := EvalBars.new()
 		bars.evals = evals
 		bars.gate = gate if gate is float else -1.0
@@ -280,8 +294,19 @@ func _card() -> PanelContainer:
 		bars.mouse_filter = Control.MOUSE_FILTER_PASS
 		bars.tooltip_text = "One bar per gate evaluation of this run, oldest first: its passed-tests share,\n" + \
 			"the dashed line at the gate, the dark tick its weakest test body's share.\n" + \
-			"Green = every condition passed on every body."
+			"Green = every condition passed on every body" + \
+			(", and nothing forgotten above the detour." if training.has("forward") else ".")
 		col.add_child(bars)
+	elif training.has("forward"):
+		# a detour rung before its first gate eval: its baseline is already measured
+		col.add_child(_rule())
+		var head := Style.label("GATE TO THE NEXT STAGE", 10, Style.INK_SOFT, 800)
+		head.mouse_filter = Control.MOUSE_FILTER_PASS
+		head.tooltip_text = _gate_tip(gate, _gate_conds(training)) + "\n\nNo gate evaluation yet (one after each training chunk)."
+		col.add_child(head)
+		col.add_child(_gate_row("passed tests", "—", " / %.2f" % gate if gate is float else "", false,
+			"success: the share of the test episodes that %s.\nNo gate evaluation yet." % _success_meaning()))
+		_forward_rows(col)
 
 	var history: Dictionary = training.get("history", {})
 	var scalars: Dictionary = training.get("scalars", {})
@@ -666,15 +691,43 @@ func _ladder_card() -> PanelContainer:
 	into.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	window.add_child(into)
 	window.resized.connect(_slide_ladder.bind(window, into, here))
+	# each rung's state (meta training "ladder_status"; older replays: passed below the
+	# current rung, ahead above it). Above a detour, rungs already worked on are marked:
+	# "↺" passed (re-gated on the way back up), "◐ N%" worked on (adopts the detour's policy)
+	var status: Dictionary = training.get("ladder_status", {})
+	var detour := status.values().any(func(e): return str(e.get("state", "")) in ["regate", "worked"])
+	if detour:
+		head.text = "LADDER CLIMB · DETOUR"
+		head.tooltip_text += "\n\nA detour: the rung being climbed was added below rungs its policy had already\n" + \
+			"worked on (docs/glossary.md \"Worked on\"). It rehearses them forward and must not forget\n" + \
+			"them; climbing back up, ↺ rungs (passed) are re-gated with the newer policy and ◐ rungs\n" + \
+			"(worked on, not passed; at the difficulty shown) adopt it."
 	for i in rungs.size():
 		var cur := i == here
-		var done := here >= 0 and i < here
+		var e: Dictionary = status.get(str(rungs[i]), {})
+		var state := str(e.get("state", "now" if cur else ("passed" if here >= 0 and i < here else "ahead")))
 		var txt := "%d  %s" % [i + 1, str(rungs[i])]
-		var l := Style.label(txt, 10, Style.INK if cur else (Style.INK_SOFT if done else Style.GRAY_3), 800 if cur else 700)
+		var tip := "  (climbing now)" if cur else ("  (passed)" if state == "passed" else "")
+		var ink: Color = Style.INK if cur else (Style.INK_SOFT if state == "passed" else Style.GRAY_3)
+		if state == "regate":
+			var rg: Dictionary = e.get("regate", {})
+			txt += "  ↺"
+			ink = Style.INK_SOFT
+			tip = "  (passed before this detour; re-gated with its policy on the way back up%s)" % (
+				"" if rg.is_empty() else ": %s, gate score %.2f" % ["holds" if rg.get("ok") else "LOST",
+					float(rg.get("gate_score", 0.0))])
+		elif state == "worked":
+			var dv = e.get("difficulty")
+			txt += "  ◐" + (" %d%%" % roundi(100.0 * float(dv)) if dv != null else "")
+			ink = Style.INK_SOFT
+			tip = "  (worked on before this detour, not passed%s: rehearsed forward now, and it adopts\n" % (
+				"" if dv == null else ", difficulty %d%%" % roundi(100.0 * float(dv))) + \
+				"   the detour's policy when the climb gets back to it)"
+		var l := Style.label(txt, 10, ink, 800 if cur else 700)
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		l.mouse_filter = Control.MOUSE_FILTER_PASS
-		l.tooltip_text = "%s%s" % [rungs[i], "  (climbing now)" if cur else ("  (passed)" if done else "")]
+		l.tooltip_text = "%s%s" % [rungs[i], tip]
 		if cur:
 			var box := PanelContainer.new()
 			box.add_theme_stylebox_override("panel", Style.box(Color(TrainPanel.HIGHLIGHT, 0.22), 5, Vector2(4, 0)))
@@ -799,7 +852,54 @@ func _gate_tip(gate, conds: Array) -> String:
 	for c in conds:
 		var names: Array = GATE_TERMS.get(str(c[0]), [str(c[0])])
 		t += "\n  %s (%s): mean %s %.2f" % [names[0], c[0], "at least" if float(c[1]) >= 0.0 else "at most", absf(float(c[1]))]
+	var fwd: Dictionary = training.get("forward", {})
+	if not fwd.is_empty():
+		t += "\n  not forgotten: each stage above this detour keeps its gate score within %.2f of\n" % \
+			float(fwd.get("forgot", 0.1)) + "  the starting policy's"
 	return t
+
+
+## A detour's forward stages (meta training "forward", scripts/ladder.py forward_check):
+## each one's gate score at the latest check against the most it may fall to (the
+## starting policy's less FORGOT), green while it holds.
+func _forward_rows(col: VBoxContainer) -> void:
+	var fwd: Dictionary = training.get("forward", {})
+	var stages: Dictionary = fwd.get("stages", {})
+	if stages.is_empty():
+		return
+	var forgot := float(fwd.get("forgot", 0.1))
+	var hist: Array = fwd.get("history", [])
+	var last: Dictionary = hist[-1].get("stages", {}) if not hist.is_empty() else {}
+	var tip := "This rung is a detour: it was added below rungs its policy had already trained on\n" + \
+		"(docs/glossary.md \"Worked on\"). It rehearses them as it trains, and its gate also asks that\n" + \
+		"none is forgotten: after each chunk every one is tested, and its gate score (how near its\n" + \
+		"own gate it comes, 1 = passing; the worst ratio over its conditions and test bodies) may\n" + \
+		"fall at most %.2f under the score of the policy this detour started from.\n" % forgot + \
+		"Climbing back up afterwards, the passed ones are re-gated and the rest adopt this policy."
+	var head := Style.label("NOT FORGOTTEN (DETOUR)", 9, Style.INK_SOFT, 800)
+	head.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.tooltip_text = tip
+	col.add_child(head)
+	for s in stages:
+		var b = stages[s].get("baseline")
+		var floor_v := maxf(0.0, float(b) - forgot) if b != null else 0.0
+		var now: Dictionary = last.get(s, {})
+		var val := "%.2f" % float(now["gate_score"]) if now.has("gate_score") else "—"
+		var ok: bool = not now.is_empty() and not now.get("forgotten", false)
+		var row_tip := "%s: gate score %s at the latest check (success %s), against %s at the start\n" % [
+			s, val, "%.2f" % float(now["success"]) if now.has("success") else "—",
+			"%.2f" % float(b) if b != null else "?"] + \
+			"(success %s); forgotten below %.2f.%s\n\n%s" % [
+			"%.2f" % float(stages[s]["baseline_success"]) if stages[s].get("baseline_success") != null else "?",
+			floor_v, "" if not now.is_empty() else " Not checked yet (after the first chunk).", tip]
+		if hist.size() >= 2:
+			row_tip += "\n\nEvery check:"
+			for h in hist:
+				var e: Dictionary = h.get("stages", {}).get(s, {})
+				if e.has("gate_score"):
+					row_tip += "\n  %s  %.2f%s" % [str(h.get("t", "")).substr(5, 11), float(e["gate_score"]),
+						"  FORGOTTEN" if e.get("forgotten", false) else ""]
+		col.add_child(_gate_row("  " + str(s).replace("_", " "), val, " / ≥ %.2f" % floor_v, ok, row_tip))
 
 
 ## An evaluation's top-level numbers, a few per line (per-body breakdowns left out).
@@ -824,6 +924,8 @@ func _success_meaning() -> String:
 		return "finished the task without falling or stepping out"
 	if st == "goto_opponent":
 		return "stayed up and reached the opponent by the deadline (or put them down or out)"
+	if st == "recover":
+		return "stayed up to the time limit from a start already off balance (tipped or pressed)"
 	return "lasted to the time limit without falling"
 
 
@@ -1089,6 +1191,8 @@ static func _gate_conds(tr: Dictionary) -> Array:
 
 
 static func _gate_ok(ev: Dictionary, gate, conds: Array) -> bool:
+	if not ev.get("forward_ok", true):     # a detour's forward check after it found one forgotten
+		return false
 	if ev.get("bodies", {}).is_empty():
 		return gate is float and float(ev.get("success", 0.0)) >= gate and _conds_ok(ev, conds)
 	return _bodies_ok(ev, gate, conds)     # judged on every body, as ladder.py passes()

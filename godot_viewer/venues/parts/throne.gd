@@ -45,10 +45,15 @@ func _make(v: Node) -> void:
 	for sx in [-0.62, 0.62]:
 		put_box(v, Vector3(0.16, 0.12, depth), "gold", Transform3D(Basis(), Vector3(sx, seat_y + 0.42, 0.05)), 0.05, 0.012)
 		put_box(v, Vector3(0.1, 0.36, 0.1), "gold_deep", Transform3D(Basis(), Vector3(sx, seat_y + 0.2, depth * 0.5 - 0.02)), 0.03, 0.01)
-	# the back: a crown silhouette, gold, with a purple panel inset
+	# the back: a crown silhouette, gold, with a plain panel inset
 	var crown := _crown(1.3, back_height)
 	put_mesh(VenueMesh.prism(crown, 0.14), _toon(v, "gold", 0.0), Transform3D(Basis(), Vector3(0, seat_y - 0.05, -depth * 0.5 + 0.02)), 0.014, v)
-	var inner := _crown(1.0, back_height - 0.3)
+	# (a plain panel arched on top, under the crown's dips: the points stay all gold)
+	var ih := back_height * 0.7 - 0.1
+	var inner := PackedVector2Array([Vector2(-0.5, 0), Vector2(0.5, 0)])
+	for k in 13:    # a gentle arch over the top, right to left
+		var x := lerpf(0.5, -0.5, k / 12.0)
+		inner.append(Vector2(x, ih - 0.12 + 0.12 * sqrt(1.0 - 4.0 * x * x)))
 	put_mesh(VenueMesh.prism(inner, 0.06), _toon(v, "strong", 0.0), Transform3D(Basis(), Vector3(0, seat_y + 0.1, -depth * 0.5 + 0.1)), 0.0, v)
 	for tip in _tips(1.3, back_height):
 		put_lathe(v, _ball(0.07), "gold", Transform3D(Basis(), Vector3(tip.x, seat_y - 0.05 + tip.y + 0.05, -depth * 0.5 + 0.02)), 0.01, 16)

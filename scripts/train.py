@@ -44,8 +44,8 @@ def save_pair(model: PPO, venv: VecNormalize, base: str):
     # latest.zip (2026-11-17: a kill mid-save left an empty one the ladder couldn't load)
     model.save(base + "_tmp.zip")
     venv.save(base + "_tmp_vecnormalize.pkl")
-    os.replace(base + "_tmp.zip", base + ".zip")
-    os.replace(base + "_tmp_vecnormalize.pkl", base + "_vecnormalize.pkl")
+    run_dirs.replace(base + "_tmp.zip", base + ".zip")
+    run_dirs.replace(base + "_tmp_vecnormalize.pkl", base + "_vecnormalize.pkl")
 
 
 class SaveCallback(BaseCallback):
