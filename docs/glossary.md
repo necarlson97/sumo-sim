@@ -66,7 +66,27 @@ episodes. It is not a completion rate.
 run earlier stages while a rung trains, so the policy doesn't forget them. Each
 rehearsal env draws one stage from the rung's list every episode, and runs it as at
 the end of its own rung (training aids off, its curriculum finished). Which stages:
-see the comment above `LADDER` in `scripts/ladder.py`.
+see the comment above `LADDER` in `scripts/ladder.py`. The **rehearsal teacher**
+(`teacher.SlipTeacher`, `train.py --rehearse-teacher`, on for every rung;
+`runs/<run>/rehearse_teacher.json`) shares the episodes out by how much each stage is
+slipping: its success below its own high-water mark, plus the size of its learning
+progress (Matiisen et al. 2017), within half to three times an even share.
+
+**Worked on**, **lineage**: each run records which rungs its policy has trained on
+(`runs/<run>/worked_on.json`: each one's difficulty then, 1.0 for a passed rung
+without one, and its dials), where it came from, and a `seq` saying how new the policy
+is. That lets a rung be added below rungs already trained (a **detour**):
+- it starts from the newest policy on the ladder, not the rung below's, and inherits
+  its worked-on list;
+- it **rehearses forward**: every worked-on stage above it is rehearsed too, the
+  unpassed ones at the difficulty they had got to, on 40% of the workers;
+- its gate also asks that none of those is **forgotten** (gate score more than
+  `FORGOT` under the starting policy's; `runs/<run>/forward.json` has the curve).
+
+Climbing back up, a passed rung is **re-gated** with the newer policy
+(`runs/<run>/regate.json`). If that fails it is reopened and trained from the newer
+policy, and an unpassed rung **adopts** it (its own kept as `latest_before_<stage>_N.zip`).
+From scratch none of this happens: the newest policy is always the rung below's.
 
 **Difficulty**: one number per rung, 0 to 1, that training adapts by itself
 (`sumo/difficulty.py`, `train.py --dials`, `runs/<run>/difficulty.json`). Every

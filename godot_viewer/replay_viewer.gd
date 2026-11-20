@@ -15,6 +15,7 @@ extends Node3D
 ## pick goes to live_goal.json beside live.json, and the next replay cuts in.
 ## L toggles fails only: live.py throws away episodes the gate would pass and sends
 ## only failures (of the picked goal, or the mix), with how many passes it skipped.
+## K cycles a drill's arm help (live.py `--helped`): forced on, forced off, as drawn.
 ## S (or the Save button under the progress bar) keeps the replay on screen:
 ## the exact file as loaded, copied to ../replays/saved_<stage>_<date>_<time>.json
 ## (O and `--replay=` find it there), before live.py overwrites it.
@@ -53,8 +54,9 @@ extends Node3D
 ## `--look=X,Y,Z` fixes its target (follow off).
 ##
 ## Diagnosis stills (shot_plan.gd has the moments and views):
-##   --clean              starts with no HUD, cards, panel, gyoji or crowd; the event
-##                        icons in the scene stay (hand-hold arrows, holds, verdicts, ...)
+##   --clean              starts with no HUD, cards, panel or gyoji (a venue keeps its
+##                        crowd); the event icons in the scene stay (hand-hold arrows,
+##                        holds, verdicts, ...)
 ##   --extra-clean        --clean without the event icons too: the wrestlers alone
 ##                        (only the starting state: H HUD, C cards, T panel, G gyoji,
 ##                        A crowd, I icons bring each back)
@@ -140,6 +142,8 @@ var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("
 var goal_asked := false
 var fails_only := false      # live mode: L, show only failed episodes (synced from meta)
 var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
+var helped_req := ""         # live mode: K, a drill's arm help forced "on" / "off", "" as drawn (synced from meta)
+var helped_asked := false    # a help request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
 
@@ -175,7 +179,7 @@ var hud_bottom: Control       # the progress bar, key hints and save button (H h
 var clean := false           # --clean / --extra-clean (see the header)
 var stamp: Label             # --stamp: what each still shows, top left
 var ground: Node3D          # dohyo.tscn, flat_ground.tscn or a venue, see _build_ground
-var bare_fog: Node3D = null # venues/parts/ground_fog.gd on the bare dohyo (`--ground-fog=1`)
+var bare_parts: Array = []  # venue parts laid on the bare dohyo: ground_fog.gd (`--ground-fog=1`), smoke_trails.gd (`--smoke=1`)
 var ground_key := []
 var venue := ""             # --venue=ID: this venue (venues/<ID>.tscn) whatever the replay names; "none": the bare dohyo
 var world_env: WorldEnvironment   # the default sky and sun, swapped out while a venue lights its own world
@@ -195,14 +199,12 @@ func _ready() -> void:
 	var user_args := OS.get_cmdline_user_args()
 	clean = "--clean" in user_args or "--extra-clean" in user_args
 	if clean:
-		# the referees hidden and the crowd off, both still there for G / A to bring
-		# back (sagari keep their own --sagari)
+		# the referees hidden, still there for G to bring back (sagari keep their own
+		# --sagari); the crowd is left as it is: off on the bare dohyo, a venue's
+		# own in a venue, where it cheers (A still cycles it)
 		for c in get_children():
 			if c.name.begins_with("Gyoji"):
 				c.visible = false
-			elif c.name == "Crowd" and not Array(user_args).any(func(a): return str(a).begins_with("--crowd=")):
-				c.set_mode("off")
-				c.set("_chosen", true)
 	if "--empty" in user_args:
 		for c in get_children():
 			if c.name.begins_with("Gyoji") or c.name == "Sagari":
@@ -486,15 +488,23 @@ func _build_ground(data: Dictionary) -> void:
 	add_child(ground)
 	ground.setup(radius)
 	ground_key = key
-	bare_fog = null
-	if on_dohyo and vid == "" and "--ground-fog=1" in OS.get_cmdline_user_args():
-		# the venues' reactive ground fog, on the bare dohyo (freed with the ground)
-		bare_fog = preload("res://venues/parts/ground_fog.gd").new()
-		bare_fog.name = "GroundFog"
-		bare_fog.half_size = Vector2(8.0, 8.0)
-		bare_fog.position.y = -DohyoShape.value("clay_height")
-		ground.add_child(bare_fog)
-		bare_fog.build(null)
+	bare_parts = []
+	if on_dohyo and vid == "":
+		var args := OS.get_cmdline_user_args()
+		# the venues' reactive ground fog and smoke, on the bare dohyo (freed with the ground)
+		if "--ground-fog=1" in args:
+			var fog = preload("res://venues/parts/ground_fog.gd").new()
+			fog.name = "GroundFog"
+			fog.half_size = Vector2(8.0, 8.0)
+			bare_parts.append(fog)
+		if "--smoke=1" in args:
+			var smoke = preload("res://venues/parts/smoke_trails.gd").new()
+			smoke.name = "Smoke"
+			bare_parts.append(smoke)
+		for part in bare_parts:
+			part.position.y = -DohyoShape.value("clay_height")
+			ground.add_child(part)
+			part.build(null)
 	_light_world()
 
 
@@ -752,8 +762,8 @@ func _build(data: Dictionary, path: String) -> bool:
 				dust.win(float(win["t"]), win["at"], win["colour"])
 	if ground and ground.has_method("plan"):
 		ground.plan(data, win, thuds)
-	if bare_fog:
-		bare_fog.plan(data, win, thuds)
+	for part in bare_parts:
+		part.plan(data, win, thuds)
 	if "--empty" in OS.get_cmdline_user_args() and not embedded:
 		for c in get_children():
 			if c is Node3D and c.has_meta("replay"):
@@ -882,6 +892,11 @@ func _load_live() -> void:
 		fails_only = meta_fails          # e.g. a viewer opened while live.py is in the mode
 	elif meta_fails == fails_only:
 		fails_asked = false
+	var meta_helped := str(live_meta.get("helped_req", ""))
+	if not helped_asked:
+		helped_req = meta_helped
+	elif meta_helped == helped_req:
+		helped_asked = false
 	_update_goal_hint()
 
 
@@ -939,6 +954,8 @@ func _update_goal_hint() -> void:
 	if goals.size() > 1:
 		parts.append(mix)
 	parts.append(_fails_hint())
+	if live_meta.get("helped") != null or helped_asked:
+		parts.append(_helped_hint())
 	goal_hint.text = " · ".join(parts)
 
 
@@ -954,6 +971,16 @@ func _fails_hint() -> String:
 	if info.get("found") == false:
 		note = "no failure in %d, showing a pass" % (n + 1)
 	return "[L fails only: %s]" % note
+
+
+## "[K help: on]", "[K help: as drawn (off)]", "→ K help: off …".
+func _helped_hint() -> String:
+	var name := "as drawn" if helped_req == "" else helped_req
+	if helped_asked:
+		return "→ K help: %s …" % name
+	if helped_req == "":
+		name += " (%s)" % ("on" if live_meta.get("helped") else "off")
+	return "[K help: %s]" % name
 
 
 ## Number key n: ask live.py for goal n (0: the stage's random mix).
@@ -978,11 +1005,23 @@ func _toggle_fails_only() -> void:
 	_write_goal_request()
 
 
-## live_goal.json: what live.py should record next ({"goal", "fails_only"}).
+## K: cycle a drill's arm help, forced on -> forced off -> as drawn (the dial's share).
+func _cycle_helped() -> void:
+	if live_path == "" or live_meta.is_empty() or live_meta.get("helped") == null:
+		return
+	helped_req = {"": "on", "on": "off", "off": ""}[helped_req]
+	helped_asked = true
+	if not goal_asked:
+		goal_pending = str(live_meta.get("goal", ""))
+	goal_asked = true                 # so the next replay cuts in at once
+	_write_goal_request()
+
+
+## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped"}).
 func _write_goal_request() -> void:
 	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only}))
+		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only, "helped": helped_req}))
 		f.close()
 	_update_goal_hint()
 
@@ -1147,8 +1186,8 @@ func _pose_bodies() -> void:
 		dust.update(play_time)
 	if ground and ground.has_method("update"):
 		ground.update(play_time)
-	if bare_fog:
-		bare_fog.update(play_time)
+	for part in bare_parts:
+		part.update(play_time)
 
 
 ## For --shot: work out the stills (shot_plan.gd), then for each jump to its
@@ -1372,6 +1411,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					train_panel.visible = show_train
 			KEY_L:
 				_toggle_fails_only()
+			KEY_K:
+				_cycle_helped()
 			KEY_S:
 				_save_live()
 			KEY_H:

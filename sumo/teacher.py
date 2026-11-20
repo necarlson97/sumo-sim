@@ -143,3 +143,89 @@ def save(run_dir: str, state: dict, name: str = STATE_FILE):
     with open(p + ".tmp", "w") as f:
         json.dump(state, f, indent=1)
     os.replace(p + ".tmp", p)
+
+
+# ---------------------------------------------------------------------- rehearsal
+REHEARSE_FILE = "rehearse_teacher.json"
+SLIP_GAIN = 4.0     # boost per unit of (slip + |progress|): a 0.25 slip doubles a stage's share
+SLIP_CAP = 3.0      # x nominal
+SLIP_FLOOR = 0.5    # x nominal
+SLIP_WARMUP = FAST  # episodes of a stage before its high-water mark counts
+
+
+class SlipTeacher:
+    """Shares of the rehearsed stages on the rehearsal workers (SumoEnv.set_stage_weights),
+    leaning toward the ones slipping (Teacher-Student Curriculum Learning, Matiisen et al.
+    2017: sample a task by the absolute value of its learning progress, so one being
+    forgotten, progress < 0, is revisited). Per stage, from its rehearsal episodes'
+    success: a fast and a slow EMA (FAST, SLOW episodes), progress = fast - slow, and the
+    slow EMA's high-water mark (after SLIP_WARMUP episodes); slip = high water - fast.
+
+      target_s = nominal_s x (1 + SLIP_GAIN x (slip_s + |progress_s|)), within
+                 [SLIP_FLOOR, SLIP_CAP] x nominal_s;  shares <- EASE of the way there
+
+    Nominal shares are even. State in runs/<run>/rehearse_teacher.json (REHEARSE_FILE),
+    kept across chunks; a stage new to the list starts fresh."""
+
+    def __init__(self, stages: list[str], state: dict | None = None):
+        self.nominal = {s: 1.0 / len(stages) for s in stages}
+        st = state or {}
+        g = lambda k: st.get(k, {})   # noqa: E731
+        self.fast = {s: g("fast").get(s) for s in stages}
+        self.slow = {s: g("slow").get(s) for s in stages}
+        self.high = {s: g("high").get(s) for s in stages}
+        self.count = {s: int(g("count").get(s, 0)) for s in stages}
+        old = g("weights")
+        self.weights = _clip_shares(self.nominal, {s: (old.get(s, self.nominal[s]) / self.nominal[s])
+                                                   for s in stages}) if old else dict(self.nominal)
+        self.history: list = list(st.get("history", []))
+        self.n = 0
+
+    def add(self, stage: str, ok: bool) -> bool:
+        """One finished rehearsal episode. True when it is time to update()."""
+        if stage not in self.nominal:
+            return False
+        x = float(ok)
+        for ema, n in ((self.fast, FAST), (self.slow, SLOW)):
+            ema[stage] = x if ema[stage] is None else ema[stage] + (x - ema[stage]) / n
+        self.count[stage] += 1
+        if self.count[stage] >= SLIP_WARMUP:
+            h = self.high[stage]
+            self.high[stage] = self.slow[stage] if h is None else max(h, self.slow[stage])
+        self.n += 1
+        return self.n % EVERY == 0
+
+    def slip(self, s: str) -> float:
+        h, f = self.high[s], self.fast[s]
+        return 0.0 if h is None or f is None else max(0.0, h - f)
+
+    def progress(self, s: str) -> float:
+        f, sl = self.fast[s], self.slow[s]
+        return 0.0 if f is None or sl is None else f - sl
+
+    def update(self, step: int | None = None) -> dict[str, float]:
+        raw = {s: 1.0 + SLIP_GAIN * (self.slip(s) + abs(self.progress(s))) for s in self.nominal}
+        s = {t: self.nominal[t] * raw[t] for t in raw}
+        for _ in range(50):          # normalize, clip to [FLOOR, CAP] x nominal, repeat
+            tot = sum(s.values())
+            s = {t: v / tot for t, v in s.items()}
+            c = {t: min(max(v, SLIP_FLOOR * self.nominal[t]), SLIP_CAP * self.nominal[t]) for t, v in s.items()}
+            if all(abs(c[t] - s[t]) < 1e-9 for t in s):
+                break
+            s = c
+        tot = sum(s.values())
+        w = {t: (1 - EASE) * self.weights.get(t, self.nominal[t]) + EASE * s[t] / tot for t in self.nominal}
+        tot = sum(w.values())
+        self.weights = {t: round(v / tot, 4) for t, v in w.items()}
+        if step is not None:
+            self.history.append([int(step), self.weights,
+                                 {t: round(v, 3) for t, v in self.fast.items() if v is not None}])
+            if len(self.history) > HISTORY_MAX:
+                half = len(self.history) // 2
+                self.history[:half] = self.history[:half:2]
+        return self.weights
+
+    def state(self) -> dict:
+        r = lambda d: {t: (None if v is None else round(v, 4)) for t, v in d.items()}  # noqa: E731
+        return {"weights": self.weights, "fast": r(self.fast), "slow": r(self.slow), "high": r(self.high),
+                "count": self.count, "history": self.history}

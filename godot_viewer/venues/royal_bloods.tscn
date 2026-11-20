@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
 [ext_resource type="Script" path="res://venues/parts/pillar.gd" id="pillar"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://venues/parts/block.gd" id="block"]
 [ext_resource type="Script" path="res://venues/parts/seat_row.gd" id="seat_row"]
 [ext_resource type="Script" path="res://venues/parts/ground_fog.gd" id="ground_fog"]
+[ext_resource type="Script" path="res://venues/parts/smoke_trails.gd" id="smoke_trails"]
 
 [node name="Venue" instance=ExtResource("base")]
 stable_id = "royal_bloods"
@@ -138,3 +139,7 @@ gap = 0.8
 [node name="GroundFog" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("ground_fog")
+
+[node name="Smoke" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("smoke_trails")

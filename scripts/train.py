@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import os
 import pickle
 import shutil
@@ -211,6 +212,48 @@ class DifficultyCallback(BaseCallback):
         self._save()
 
 
+class RehearseTeacherCallback(BaseCallback):
+    """The rehearsal teacher (sumo/teacher.py SlipTeacher): from the rehearsal workers'
+    episodes (info "stage" names each one's stage), sets their stage shares, leaning
+    toward the stages slipping. State in runs/<run>/rehearse_teacher.json; prints each
+    stage's success (fast EMA), slip and share every `every` steps."""
+
+    def __init__(self, run_dir: str, stages: list[str], workers: list[int], every: int):
+        super().__init__()
+        self.run_dir, self.workers, self.every = run_dir, workers, every
+        self.teacher = teacher_mod.SlipTeacher(stages, teacher_mod.load(run_dir, teacher_mod.REHEARSE_FILE))
+        self.last_print = 0
+
+    def _set(self):
+        self.model.get_env().env_method("set_stage_weights", self.teacher.weights, indices=self.workers)
+
+    def _on_training_start(self):
+        self._set()
+
+    def _on_step(self) -> bool:
+        n = self.num_timesteps
+        infos, dones = self.locals.get("infos", []), self.locals.get("dones", [])
+        for i in self.workers:
+            if i >= len(dones) or not dones[i]:
+                continue
+            info = infos[i]
+            st = info.get("stage")
+            if st is None:
+                continue
+            trunc = bool(info.get("TimeLimit.truncated", False))
+            if self.teacher.add(st, diff_mod.episode_success(st, not trunc, trunc, info)):
+                self.teacher.update(n)
+                self._set()
+                teacher_mod.save(self.run_dir, self.teacher.state(), teacher_mod.REHEARSE_FILE)
+        if n - self.last_print >= self.every and self.teacher.n:
+            self.last_print = n
+            t = self.teacher
+            print(f"[{n:>10d}] rehearsal (success, slip, share): " + "  ".join(
+                f"{s} {t.fast[s]:.2f} {t.slip(s):.2f} {t.weights[s]:.2f}" for s in t.nominal if t.fast[s] is not None),
+                flush=True)
+        return True
+
+
 class TeacherCallback(BaseCallback):
     """Per-episode-type training stats for a stage of several types (Stage.episode_types),
     printed every `every` steps: success share, share of episodes and share of steps.
@@ -392,6 +435,11 @@ def main():
     ap.add_argument("--rehearse", default="",
                     help="comma-separated earlier stages kept in training on some workers (anti-forgetting)")
     ap.add_argument("--rehearse-frac", type=float, default=0.25, help="share of workers that rehearse")
+    ap.add_argument("--rehearse-dials", default=None, metavar="JSON",
+                    help="a file of {stage: {values: {dial: v}, types: {type: {dial: v}}}}: those rehearsed "
+                         "stages run at these dials, not as finished rungs (ladder.py: rehearsing forward)")
+    ap.add_argument("--rehearse-teacher", action="store_true",
+                    help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--wrestler", default=None,
                     help="train as this body: 'median' or a wrestler id from data/wrestlers "
                          "(default: the BodyConfig defaults, untagged)")
@@ -528,6 +576,13 @@ def main():
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
     venv = SubprocVecEnv(env_fns, start_method=MP_START)
+    reh_idx = list(range(args.n_envs - n_reh, args.n_envs))
+    if n_reh and args.rehearse_dials:
+        with open(args.rehearse_dials) as f:
+            sd = {k: v for k, v in json.load(f).items() if k in rehearse}
+        if sd:
+            venv.env_method("set_stage_dials", sd, indices=reh_idx)
+            print("rehearsing at their own difficulty: " + ", ".join(sd), flush=True)
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
     if adapter is not None:
         adapter.types = types
@@ -630,6 +685,8 @@ def main():
         cbs.append(DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state))
     if types:
         cbs.append(TeacherCallback(run_dir, args.stage, env_stages, types, args.teacher, int(args.save_every)))
+    if n_reh and args.rehearse_teacher and len(rehearse) > 1:
+        cbs.append(RehearseTeacherCallback(run_dir, rehearse, reh_idx, int(args.save_every)))
     if args.body_difficulty > 0 and args.stage in env_stages:
         regions = venv.env_method("body_regions", indices=[env_stages.index(args.stage)])[0]
         if regions:

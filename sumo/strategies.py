@@ -61,9 +61,9 @@ pushes, and one finish can be both). A finish can fit several slots:
     push      they go down or out moving away from me (`loser_away` > kimarite.AWAY)
     pull      they go down or out still coming forward (their own facing,
               `loser_fwd` > kimarite.CARRY_ON) or onto me (`loser_away` < -AWAY),
-              with me not driving into their front (`winner_into` < AWAY: my speed
-              against their facing; following them past is fine): backing off,
-              turning, stepping aside
+              with me not driving into their front (`winner_into`, my speed against
+              their facing, under their forward speed; onto me: under AWAY): backing
+              off, turning, stepping aside, pivoting them round
     belt      a hand of mine held their mawashi into the finish (`belt_hands`)
 
     oshi      push, and my hands / forearms did it (`OSHI_HAND`, `OSHI_SHOVE` above)
@@ -91,8 +91,11 @@ def elements(f: dict) -> dict[str, bool]:
     docstring): push, pull, belt. Missing features read as not."""
     away = float(f.get("loser_away", 0.0))
     adv = float(f.get("winner_into", f.get("winner_adv", 0.0)))
+    fwd = float(f.get("loser_fwd", 0.0))
+    # still coming forward faster than I move into their front (a pushed B goes backward: a
+    # pivot swinging them round moves my hips their way too), or coming onto me while I don't
     return {"push": away > AWAY,
-            "pull": (float(f.get("loser_fwd", 0.0)) > CARRY_ON or away < -AWAY) and adv < AWAY,
+            "pull": (fwd > CARRY_ON and adv < fwd) or (away < -AWAY and adv < AWAY),
             "belt": int(f.get("belt_hands", 0)) > 0}
 
 

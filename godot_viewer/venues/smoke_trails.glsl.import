@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bwoj0ym12hex1"
+path="res://.godot/imported/smoke_trails.glsl-54d4ebce9a2b4a3daa816755422ca7a0.res"
+
+[deps]
+
+source_file="res://venues/smoke_trails.glsl"
+dest_files=["res://.godot/imported/smoke_trails.glsl-54d4ebce9a2b4a3daa816755422ca7a0.res"]
+
+[params]
+

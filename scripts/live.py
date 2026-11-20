@@ -36,6 +36,12 @@ skipped on the way (meta "fails_only"). A search that finds none within
 --fail-search seconds sends its last episode anyway, marked found: false, so the
 viewer never waits forever on a policy that hardly fails.
 
+Help: drills with an all-or-nothing arm help per episode (Drills._helped, drawn at
+reset from the hand-hold dial) can have it forced: --helped on|off, or the viewer's
+K key, which cycles live_goal.json's "helped" through on / off / "" (as drawn, or
+--helped if given). The replay's meta "helped" says what the episode had (null: the
+stage has no such help), "helped_forced" whether it was forced.
+
 live_status.json beside the replay says which run a ladder process is climbing
 right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
 second of it starting, moving on or stopping; the viewer's header icon shows it.
@@ -128,15 +134,18 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     atexit.register(stop)
 
 
-def read_goal(path: str) -> tuple[float, str, bool]:
-    """(mtime, requested goal, fails only) from the viewer's request file; '' = random."""
+def read_goal(path: str) -> tuple[float, str, bool, str]:
+    """(mtime, requested goal, fails only, helped) from the viewer's request file;
+    goal '' = random, helped "on" / "off" / '' = as drawn."""
     try:
         mtime = os.path.getmtime(path)
         with open(path) as f:
             req = json.load(f)
-        return mtime, str(req.get("goal") or ""), bool(req.get("fails_only"))
+        helped = str(req.get("helped") or "")
+        return (mtime, str(req.get("goal") or ""), bool(req.get("fails_only")),
+                helped if helped in ("on", "off") else "")
     except (OSError, ValueError, AttributeError):
-        return 0.0, "", False
+        return 0.0, "", False, ""
 
 
 def shown_goal(stage) -> str:
@@ -179,6 +188,9 @@ def main():
                     help="the stage's own starts, without the training curriculum (as ladder evals)")
     ap.add_argument("--median", action="store_true",
                     help="always the run's own body, not a random one from the rung's body randomization")
+    ap.add_argument("--helped", choices=["on", "off"], default=None,
+                    help="force a drill's arm help (Drills._helped) whatever the hand-hold dial drew; "
+                         "the viewer's K overrides it")
     ap.add_argument("--fail-search", type=float, default=90.0,
                     help="fails-only mode: seconds to look for a failure before sending a pass anyway")
     args = ap.parse_args()
@@ -315,6 +327,12 @@ def main():
             search = {"t0": time.time(), "skipped": 0}
         # a fresh seed each episode: a fails-only search can start several a second
         obs, _ = env.reset(seed=seeds.randrange(2**31))
+        # forced arm help: the viewer's request, else --helped (drawn at reset; set
+        # before the first step, as probe.py does)
+        helped_req = goal_seen[3] or args.helped or ""
+        has_help = hasattr(env.stage, "_helped")
+        if helped_req and has_help:
+            env.stage._helped = helped_req == "on"
         ret = 0.0
         values = [policy.value(obs)]
         cut = False
@@ -351,6 +369,8 @@ def main():
                 "return": round(ret, 1), "training": training,
                 "rung_steps": None if args.unassisted else rung_steps,
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
+                "helped": bool(env.stage._helped) if has_help else None,
+                "helped_forced": bool(helped_req) and has_help, "helped_req": goal_seen[3],
                 "body": body_meta(env, difficulty)}
         try:            # when the ladder's chunk underway should end (the training card shows it)
             ch = chunk_eta(run, stage)
@@ -363,7 +383,10 @@ def main():
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file
         search = None if search is None else {"t0": None, "skipped": 0}
         b = meta["body"]
-        print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']} {env.t:.1f}s "
+        print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']}"
+              + ("" if meta["helped"] is None else (" helped" if meta["helped"] else " unhelped")
+                 + (" (forced)" if meta["helped_forced"] else ""))
+              + f" {env.t:.1f}s "
               f"{meta['result']}, return {ret:.0f}  ({b['height_cm']:.0f} cm, {b['weight_kg']:.0f} kg"
               + (f", {' '.join(b['traits'])}" if b["traits"] else "") + ")"
               + ("" if found is None else f"  [fails only: {meta['fails_only']['skipped']} pass(es) skipped"

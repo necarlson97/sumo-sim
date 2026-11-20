@@ -2482,7 +2482,32 @@ class Drills(ShikiriStart, OpponentStage):
     pull_across = 0.35               # m
     pull_come = 0.2                  # m/s
     pull_centred = True              # hand-hold starts in the middle (not shifted toward B's bales)
-    pull_wait = 1.0                  # s
+    pull_give = 0.5                  # s
+    pull_hold_only = True            # strafe / turn only while holding them
+    pull_back_time = float("inf")    # s after the pull starts that A keeps stepping back (shorter: worse,
+                                     # probe 2026-11-20: 0.6 s 17% wins, 0.3 s 9%, against 34%)
+    pull_height = 1.0                # hip height (x standing) asked of A in a helped pull
+    # the sidestep as they come in (before contact, within `pull_near` m, them closing at
+    # `pull_come` or more): `pull_pre_side` m/s off their line; `pull_give_side` m/s sideways
+    # while giving ground after contact too (both away from the side they're on)
+    pull_near = 1.2                  # m, pelvis to pelvis
+    pull_pre_side = 0.0
+    pull_give_side = 0.0
+    pull_lean = 0.3                  # x my weight on my upper body from theirs: no strafe / turn
+    # balance first (`_update_recover`): the help stands aside while my capture point is off
+    # my feet, until it has been back for `recover_hold` s. Off: probe 2026-11-19 (latest.zip,
+    # 16 seeds, help on): hiki off 9 wins / 6 A falls, on at recover_cp 0.05 7 / 4 (+5 push
+    # finishes: the policy's own arms push), 0.15 or 0.3 6 / 7; oshi off 12 / 2, on 9-11 / 1-2
+    # (more wins lost to no hand push). At 0.05 it fired in every episode (walking and pushing
+    # put the capture point ahead of the feet); looser, it fires once A is already going
+    recover = False
+    recover_cp = 0.05                # m outside the feet
+    recover_foot = 0.12              # m: the feet's half width / length round the segment between them
+    recover_hold = 0.25              # s
+    _recovering = False
+    _steady_t = None
+    _recover_n = 0
+    pull_edge = 0.7                  # m: this near the bales the hint walks no further out
     _pull_t0 = None
     _hold_t0 = None
     _pull_side = 0.0                 # +1: B on my left (pulled down on my left, me stepping right)
@@ -2555,7 +2580,7 @@ class Drills(ShikiriStart, OpponentStage):
         at `oshi_walk` x my balance (`press_level`), so the push follows B as they give
         way. No hint walks A at them before contact: goto_opponent taught it to find them
         from the opponent inputs alone (until 2026-11-19 a walk-at-them hint out to 0.95 m)."""
-        if not self._helped or self.slot is None:
+        if not self._helped or self.slot is None or self._recovering:
             return None
         tr = self.tracker
         g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
@@ -2566,13 +2591,26 @@ class Drills(ShikiriStart, OpponentStage):
             coming = tr.line is not None and not tr.passed and dist < self.henka_near
             return self.side_speed * side if coming else None
         if tr.t_contact <= 0.0:
+            # hiki's pull: step off their line as they come in, before their weight arrives
+            if (self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_pre_side > 0.0
+                    and dist < self.pull_near
+                    and float(env.data.subtree_linvel[env.opp.b["pelvis"]][:2] @ -_toward(env, 0, env.data.xpos[env.opp.b["pelvis"]]))
+                    >= self.pull_come):
+                self._choose_pull_side(env)
+                return self._off_edge(env, -self._pull_side * self.pull_pre_side * side)
             return None
         if self.slot == "hiki":
             if self.hiki_mode != "pull":
                 return -self.hh_speed * g
-            if self._pull_t0 is None:      # in contact, waiting for them to come on: give ground (a zero
-                return -self.pull_back * g # hint while touching them didn't stop the oshi charge)
-            return -self.pull_back * g - self._pull_side * self.pull_strafe * side
+            if self._pull_t0 is None or not self._pull_strafing(env):
+                v = -self.pull_back * g    # give ground (a zero hint while touching them didn't stop the
+                if self._pull_side != 0.0:  # oshi charge); the strafe only on a hold, them not on me
+                    v = v - self._pull_side * self.pull_give_side * side
+            else:
+                v = -self.pull_back * g - self._pull_side * self.pull_strafe * side
+            if self._pull_t0 is not None and env.t - self._pull_t0 > self.pull_back_time:
+                v = v + self.pull_back * g     # the step back is a step, not a retreat: past it, the strafe only
+            return self._off_edge(env, v)
         if self.slot not in self.walk_slots:
             return None
         if self.spot_parts.get(self.slot) == "mawashi" and not self._on_belt(env):
@@ -2582,6 +2620,69 @@ class Drills(ShikiriStart, OpponentStage):
         if tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
             return None
         return self.oshi_walk * self.press_level * g
+
+    def _choose_pull_side(self, env):
+        """Once an episode: `_pull_side`, +1 with B's pelvis to my left (I step right and
+        pull them down on my left), at random within `pull_centre` m of straight ahead."""
+        if self._pull_side == 0.0:
+            y = float(env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[1])
+            self._pull_side = float(np.sign(y)) if abs(y) > self.pull_centre else                 float(self._pull_rng.choice([-1.0, 1.0]))
+
+    def _pull_strafing(self, env) -> bool:
+        """The pull's strafe and turn go only while a hand of mine holds them (pulling on a
+        touch dragged nothing and A wandered off) and they aren't leaning on me: their
+        contact on my trunk, head and arms (kimarite.FinishTracker "pair", legs left out)
+        under `pull_lean` x my weight (strafing under it tangled our legs and they bore me
+        down). `pull_hold_only` / `pull_lean` <= 0 switch either off."""
+        if self.pull_hold_only and not any(g.active for g in env.me.grips):
+            return False
+        if self.pull_lean > 0.0:
+            from .kimarite import ARM, HAND, HEAD, MAWASHI, TORSO
+            fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
+            if fr is not None:
+                upper = [HEAD, TORSO, MAWASHI, ARM, HAND]
+                load = float(np.asarray(fr["pair"])[np.ix_(upper, upper)].sum())
+                if load > self.pull_lean * env.me.body.mass * 9.81:
+                    return False
+        return True
+
+    def _update_recover(self, env) -> bool:
+        """`recover` (a switch): while my capture point is more than `recover_cp` m outside
+        my feet (the segment between them, widened by `recover_foot` m), the help stands
+        aside: no arm help, no grip, no walk hint, no turn, so the policy's own balance can
+        catch me; it comes back once the capture point has been back inside for
+        `recover_hold` s. Updated once a step (shape_action); returns whether recovering."""
+        if not self.recover:
+            self._recovering = False
+            return False
+        d, w = env.data, env.me
+        com = d.subtree_com[w.b["pelvis"]]
+        cp = com[:2] + d.subtree_linvel[w.b["pelvis"]][:2] / np.sqrt(9.81 / max(float(com[2]), 0.3))
+        fl, fr = d.site_xpos[w.site["foot_l"]][:2], d.site_xpos[w.site["foot_r"]][:2]
+        seg = fr - fl
+        k = float(np.clip((cp - fl) @ seg / max(float(seg @ seg), 1e-9), 0.0, 1.0))
+        out = float(np.linalg.norm(cp - (fl + k * seg))) - self.recover_foot
+        if out > self.recover_cp:
+            if not self._recovering:
+                self._recover_n += 1
+            self._recovering, self._steady_t = True, None
+        elif self._recovering:
+            self._steady_t = env.t if self._steady_t is None else self._steady_t
+            if env.t - self._steady_t >= self.recover_hold:
+                self._recovering = False
+        return self._recovering
+
+    def _off_edge(self, env, v):
+        """A heading-frame walk hint with its part toward the bales taken out while my
+        pelvis is within `pull_edge` m of them (backing away walked A out over the edge)."""
+        d = env.data
+        p = d.xpos[env.me.b["pelvis"]][:2]
+        r = float(np.linalg.norm(p))
+        if env.cfg.ring_radius - r > self.pull_edge or r < 1e-6:
+            return v
+        out = env.heading_xy(0, np.array([*(p * (1.0 + 1.0 / r)), d.xpos[env.me.b["pelvis"]][2]]))[:2]
+        out = out / max(float(np.linalg.norm(out)), 1e-6)          # outward, in my heading frame
+        return v - max(0.0, float(v @ out)) * out
 
     def _on_belt(self, env) -> bool:
         """A hand of mine holds their mawashi."""
@@ -2594,7 +2695,8 @@ class Drills(ShikiriStart, OpponentStage):
             v = self.hint_local(env)
             if v is not None:
                 c[C_VEL] = v
-            if self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None:
+            if (self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None
+                    and not self._recovering and self._pull_strafing(env)):
                 # turn toward B's side, relative to facing B now (so it keeps turning with them)
                 g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
                 dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.pull_turn
@@ -2617,6 +2719,9 @@ class Drills(ShikiriStart, OpponentStage):
         self.steering = 0.0
         prior = self.hand_hold_prior(env, a) if self._helped else None
         out = a
+        if self._helped and self._update_recover(env):
+            env.me.grip_allow = set()    # recovering: let go, arms and legs the policy's own
+            return out
         if prior is None:
             env.me.grip_allow = None
         else:
@@ -2648,7 +2753,7 @@ class Drills(ShikiriStart, OpponentStage):
     def height_obs(self, env, i):
         if i == 1 and self._charging:
             return np.array([self._b_h - 1.0, 1.0])
-        if i == 0 and self._low:
+        if i == 0 and (self._low or self._a_h < 1.0):
             return np.array([self._a_h - 1.0, 1.0])
         return super().height_obs(env, i)
 
@@ -2688,6 +2793,7 @@ class Drills(ShikiriStart, OpponentStage):
         self._helped = bool(k > 0.0 and rng.random() < k)
         self._lift_t0 = None
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
+        self._recovering, self._steady_t, self._recover_n = False, None, 0
         self._pull_rng = rng
         shikiri = self._draw_shikiri(rng)
         far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
@@ -2719,6 +2825,8 @@ class Drills(ShikiriStart, OpponentStage):
         self._hands_on_steps, self._steps = 0, 0
         self._low = bool(self.low_share > 0.0 and rng.random() < self.low_share)
         self._a_h = float(rng.uniform(*self.low_height)) if self._low else 1.0
+        if self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_height < 1.0:
+            self._a_h = self.pull_height     # the pull's hips asked low all episode (height_obs, as low stance)
         env.me.height_base = self._a_h
         self._touch_steps, self._under_steps = 0, 0
         share = float(clamp(self.advance_share, 0.0, 1.0))
@@ -2837,17 +2945,17 @@ class Drills(ShikiriStart, OpponentStage):
         pull = 0.0
         if self.slot == "hiki" and self.hiki_mode == "pull":   # closed hands; once holding, the pull
             prior[A_GRIP] = 1.0
-            # the pull waits for them to come on (B's speed toward me at least `pull_come`
-            # m/s), or `pull_wait` s of holding
-            if any(gr.active for gr in w.grips):
-                self._hold_t0 = env.t if self._hold_t0 is None else self._hold_t0
+            # the pull starts from a hand on them (touching or holding) once they come on (B's
+            # speed toward me at least `pull_come` m/s), or `pull_give` s after that first touch
+            # (until 2026-11-19 from the first grip, waiting up to 1 s: A gave ground for 3 s
+            # and walked itself out over the bales)
+            if self._hold_t0 is None and (any(gr.active for gr in w.grips) or self._hands_touching(env).any()):
+                self._hold_t0 = env.t
             coming = float(d.subtree_linvel[env.opp.b["pelvis"]][:2] @ -u) >= self.pull_come
             if self._pull_t0 is None and self._hold_t0 is not None and (
-                    coming or env.t - self._hold_t0 >= self.pull_wait):
+                    coming or env.t - self._hold_t0 >= self.pull_give):
                 self._pull_t0 = env.t
-                y = float(env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[1])
-                self._pull_side = float(np.sign(y)) if abs(y) > self.pull_centre else \
-                    float(self._pull_rng.choice([-1.0, 1.0]))
+                self._choose_pull_side(env)
             if self._pull_t0 is not None:
                 pull = float(np.clip((env.t - self._pull_t0) / self.pull_time, 0.0, 1.0))
                 left3 = np.array([-u[1], u[0], 0.0])

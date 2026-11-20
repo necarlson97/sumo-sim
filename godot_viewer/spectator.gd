@@ -64,8 +64,20 @@ static func blended(n: String) -> Dictionary:
 	return {"p": p, "look": poses()[b if k >= 0.5 else a]["look"]}
 
 
+## How much a vertex of part b (crowd_mesh's order) at height y rises with a
+## breath (crowd.gdshaderinc crowd_idle): arms, hands and head all of it, the
+## legs and feet none, the torso more the higher it is between hips and shoulders.
+static func _breath_weight(b: int, y: float, hip_y: float, sh_y: float) -> float:
+	if b < 4 or b == 9 or b == 11 or b == HEAD_PART:
+		return 1.0
+	if b < HEAD_PART:
+		return 0.0
+	return clampf((y - hip_y) / maxf(sh_y - hip_y, 0.01), 0.0, 1.0)
+
+
 ## The parts in pose `n` (a name) as one mesh, each vertex's part (bone,
-## announcer_figure.gd part_xforms() order) in UV2.x: surface 0 skin, 1 robe,
+## announcer_figure.gd part_xforms() order) in UV2.x, its
+## breath weight (_breath_weight) in UV2.y: surface 0 skin, 1 robe,
 ## low poly. The crowd's shader poses the parts (crowd.gdshaderinc). Built by
 ## a throwaway figure, a new mesh each call.
 static func crowd_mesh(n: String, host: Node) -> ArrayMesh:
@@ -76,6 +88,9 @@ static func crowd_mesh(n: String, host: Node) -> ArrayMesh:
 	fig.set_pose(e["p"], e["look"])
 	var skin_parts: Array = fig.feet + fig.hands + [fig.head]
 	var parts: Array = fig.limbs + [fig.feet[0], fig.hands[0], fig.feet[1], fig.hands[1], fig.head] + fig.torso
+	var pts: PackedVector3Array = e["p"]
+	var hip_y := (pts[Rig.HIP_L].y + pts[Rig.HIP_R].y) * 0.5
+	var sh_y := (pts[Rig.SH_L].y + pts[Rig.SH_R].y) * 0.5
 	var mesh := ArrayMesh.new()
 	for k in 2:
 		var verts := PackedVector3Array()
@@ -93,9 +108,10 @@ static func crowd_mesh(n: String, host: Node) -> ArrayMesh:
 				var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 				var off := verts.size()
 				for q in vs.size():
-					verts.append(xf * vs[q])
+					var at := xf * vs[q]
+					verts.append(at)
 					norms.append((xf.basis * ns[q]).normalized())
-					uv2.append(Vector2(b, 0))
+					uv2.append(Vector2(b, _breath_weight(b, at.y, hip_y, sh_y)))
 				var idx = arr[Mesh.ARRAY_INDEX]
 				if idx == null or (idx as PackedInt32Array).is_empty():
 					for q in vs.size():

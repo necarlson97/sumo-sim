@@ -379,6 +379,23 @@ func _snap() -> Dictionary:
 		"staffed": float(_aim["t0"]) if staffed else NAN}
 
 
+## Its body as capsules at replay time t ([a, b, r], world: its parts' and
+## feet's colliders), for things it pushes about (venues/parts/smoke_trails.gd);
+## [] while it isn't out.
+func capsules_at(t: float) -> Array:
+	if not _ready_ok or not _active() or _rec.frames.is_empty():
+		return []
+	var pr := _rec.pair(t)
+	if pr[0] == null:
+		return []
+	var xa: PackedVector3Array = pr[0]["x"]
+	var xb: PackedVector3Array = pr[1]["x"]
+	var out: Array = []
+	for c in PointBody.COLLIDERS:
+		out.append([xa[c[0]].lerp(xb[c[0]], pr[2]), xa[c[1]].lerp(xb[c[1]], pr[2]), float(c[2])])
+	return out
+
+
 ## The crowd (crowd.gd) beside us, if any: its still spectators are colliders.
 func _crowd() -> Node:
 	for c in get_parent().get_children():

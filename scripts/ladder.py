@@ -65,6 +65,8 @@ from sumo import difficulty, ladder_pid, run_dirs  # noqa: E402
 #       whose hand-hold walks on it, and left to harder_perturbed's strafe mode after).
 #       A longer list spreads the same quarter of the workers thinner. (crouch_walk and
 #       harder_perturbed keep their older lists, written before the shikiri starts.)
+#       A rung also rehearses its policy's worked-on stages above it ("Lineage" below),
+#       and the shares follow how much each is slipping (rehearse_teacher, default on).
 # teacher: lean training toward the stage's episode types it is behind on (train.py
 #       --teacher, sumo/teacher.py; default True, a no-op on a stage of one type).
 #       The gate and the pundit score judge every type at its nominal share.
@@ -673,13 +675,271 @@ def regression(rung) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------- lineage
+# A rung's policy remembers which rungs it has worked on (runs/<run>/worked_on.json:
+# WORKED_FILE), so a rung can be added below rungs already trained (a "detour": it
+# starts from the most advanced policy, not the rung below's) and the ladder then
+# climbs back up over them with that policy instead of their stale own:
+#   seq        when the run's policy last changed, ladder-wide (the largest is the newest
+#              policy; runs from before this record get their rung's index)
+#   from       the run it was started from (or adopted)
+#   worked_on  {stage: {passed, difficulty (0..1.5; 1.0 for a passed rung without one),
+#              values / types: its dials then, overall and per episode type}}
+# - A fresh rung starts from the newest policy anywhere on the ladder (the rung below's,
+#   unless a detour was added below trained rungs), inheriting its worked_on.
+# - A passed rung that a newer policy from below climbs back over is re-gated with that
+#   policy (`regate`): kept if it still passes or has not lost more than FORGOT of its
+#   gate score against its own policy (regression's measure); else reopened and trained
+#   from the newer policy. An unpassed rung whose own policy is older adopts the newer.
+# - Rehearse forward: a rung trains its rehearse list plus every worked-on stage above
+#   it (its policy's future), those not yet passed at the difficulty they had got to
+#   (train.py --rehearse-dials), on FORWARD_REHEARSE_FRAC of the workers. Its gate also
+#   asks that none of them be forgotten (`forward_check`, against the starting policy).
+# - Every rung's rehearsal leans toward the stages slipping (train.py --rehearse-teacher,
+#   teacher.SlipTeacher).
+WORKED_FILE = "worked_on.json"
+REGATE_FILE = "regate.json"
+FORWARD_FILE = "forward.json"
+FORWARD_REHEARSE_FRAC = 0.4
+
+
+def _names() -> list[str]:
+    return [r["stage"] for r in LADDER]
+
+
+def has_policy(stage: str) -> bool:
+    return judged_model(BY_STAGE[stage]) is not None
+
+
+def stage_status(stage: str) -> dict:
+    """What worked_on records about one stage now."""
+    passed = os.path.exists(os.path.join(run_dir(stage), "PASSED"))
+    st = difficulty.load(run_dir(stage)) or {}
+    out = {"passed": passed}
+    if st:
+        out["difficulty"] = round(float(st["difficulty"]), 4)
+        if st.get("values"):
+            out["values"] = st["values"]
+        if st.get("types"):
+            out["types"] = {t: e.get("values") for t, e in st["types"].items() if e.get("values")}
+    else:
+        out["difficulty"] = 1.0 if passed else None
+    return out
+
+
+def worked_record(stage: str) -> dict | None:
+    """runs/<run>/worked_on.json; for a run with a policy from before these records, one
+    made up from the ladder (worked on every rung up to its own, seq its index)."""
+    rec = load_state(os.path.join(run_dir(stage), WORKED_FILE), None)
+    if rec or not has_policy(stage):
+        return rec
+    i = _names().index(stage)
+    return {"seq": i, "from": None,
+            "worked_on": {n: stage_status(n) for n in _names()[:i + 1] if has_policy(n)}}
+
+
+def seq_of(stage: str) -> int:
+    rec = worked_record(stage)
+    return -1 if rec is None else int(rec["seq"])
+
+
+def ensure_records():
+    """Write the made-up records of runs from before lineage, once (their seqs then hold
+    whatever rungs are added to the ladder later)."""
+    for n in _names():
+        if not os.path.exists(os.path.join(run_dir(n), WORKED_FILE)):
+            rec = worked_record(n)
+            if rec:
+                save_state(os.path.join(run_dir(n), WORKED_FILE), rec)
+
+
+def _next_seq() -> int:
+    return max([seq_of(n) for n in _names()] + [-1]) + 1
+
+
+def head() -> str | None:
+    """The stage whose policy is the newest on the ladder."""
+    have = [n for n in _names() if has_policy(n)]
+    return max(have, key=seq_of) if have else None
+
+
+def carried(rung) -> str | None:
+    """The newest policy below `rung`: what a climb brings up to it."""
+    below = [n for n in _names()[:_names().index(rung["stage"])] if has_policy(n)]
+    return max(below, key=seq_of) if below else None
+
+
+def note_worked(rung, src: str | None = None):
+    """The rung's policy is about to change (a chunk of training, or adopting `src`'s):
+    a new seq, its own status, and (when starting from another run) that run's worked_on."""
+    st = rung["stage"]
+    path = os.path.join(run_dir(st), WORKED_FILE)
+    rec = load_state(path, None) or {"from": None, "worked_on": {}}
+    if src and src != st:
+        rec = {"from": run_name(src), "worked_on": dict((worked_record(src) or {}).get("worked_on", {}))}
+    rec["seq"] = _next_seq() if seq_of(st) < 0 or seq_of(st) < max(seq_of(n) for n in _names()) else seq_of(st)
+    rec["worked_on"][st] = stage_status(st)
+    os.makedirs(run_dir(st), exist_ok=True)
+    save_state(path, rec)
+
+
+def refresh_worked(rung):
+    """Update the rung's own entry (difficulty, passed) without a new seq."""
+    st = rung["stage"]
+    path = os.path.join(run_dir(st), WORKED_FILE)
+    rec = load_state(path, None)
+    if rec:
+        rec["worked_on"][st] = stage_status(st)
+        save_state(path, rec)
+
+
+def forward_stages(rung) -> list[str]:
+    """Worked-on stages above this rung (its policy's future), not already rehearsed."""
+    names = _names()
+    i = names.index(rung["stage"])
+    rec = load_state(os.path.join(run_dir(rung["stage"]), WORKED_FILE), None) or {}
+    return [s for s in rec.get("worked_on", {}) if s in BY_STAGE and names.index(s) > i
+            and s not in rung.get("rehearse", [])
+            and not (BY_STAGE[s].get("generations") or BY_STAGE[s].get("economy"))]
+
+
+def forward_dials(rung) -> dict:
+    """{stage: {values, types}} for the forward stages not yet passed (as worked_on has them)."""
+    rec = load_state(os.path.join(run_dir(rung["stage"]), WORKED_FILE), None) or {}
+    out = {}
+    for s in forward_stages(rung):
+        e = rec["worked_on"][s]
+        if not e.get("passed") and (e.get("values") or e.get("types")):
+            out[s] = {k: e[k] for k in ("values", "types") if e.get(k)}
+    return out
+
+
+def adopt(rung, src: str):
+    """The rung goes on from `src`'s policy (newer than its own): its latest.zip and
+    best.zip become that policy (the old ones kept as <name>_before_<src>_N.zip, so the
+    gate judges the new one whichever it looks at), best.json is dropped (re-picked)."""
+    st = rung["stage"]
+    model = judged_model(BY_STAGE[src])
+    d = run_dir(st)
+    k = 1
+    while os.path.exists(os.path.join(d, f"latest_before_{src}_{k}.zip")) or             os.path.exists(os.path.join(d, f"best_before_{src}_{k}.zip")):
+        k += 1
+    for name in ("latest", "best"):
+        if os.path.exists(os.path.join(d, f"{name}.zip")):
+            copy_pair(os.path.join(d, f"{name}.zip"), os.path.join(d, f"{name}_before_{src}_{k}.zip"))
+    copy_pair(model, os.path.join(d, "latest.zip"))
+    if os.path.exists(os.path.join(d, "best.zip")):
+        copy_pair(model, os.path.join(d, "best.zip"))
+    bj = os.path.join(run_dir(st), BEST_FILE)
+    if os.path.exists(bj):
+        os.remove(bj)
+    note_worked(rung, src)
+    log(f"{st}: adopts {model} (newer than its own policy; worked on "
+        f"{', '.join(worked_record(st)['worked_on'])})")
+
+
+def _eval_many(stage_models: list[tuple[str, str]]) -> list[dict]:
+    """Gate evals of (stage, model) pairs, each in its own process (as regression)."""
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), N_WORKERS))) as ex:
+        return list(ex.map(_regress_one, [(s, m, WRESTLER, NO_BODY_DR, EVAL_EPISODES) for s, m in stage_models]))
+
+
+def _own_baseline(stage: str) -> dict:
+    """The rung's own best.zip on its gate (cached, as regression's baselines)."""
+    path = os.path.join(run_dir(stage), BASELINE_FILE)
+    cached = load_state(path, {})
+    if cached.get("key") == _baseline_key(stage):
+        return cached["res"]
+    res = _eval_many([(stage, best_of(stage))])[0]
+    save_state(path, {"key": _baseline_key(stage), "res": rounded(res)})
+    return res
+
+
+def regate(rung, src: str) -> bool:
+    """A passed rung, climbed back over by `src`'s newer policy: does that still hold it?
+    Yes if it passes the gate, or its gate score is within FORGOT of the rung's own
+    policy's (some old rungs passed on easier terms: regression). Kept in regate.json."""
+    st = rung["stage"]
+    model = judged_model(BY_STAGE[src])
+    res = _eval_many([(st, model)])[0]
+    own = _own_baseline(st) if best_of(st) else None
+    score = gate_score(rung, res)
+    own_score = gate_score(rung, own) if own else None
+    ok = passes(rung, res) or (own_score is not None and score >= own_score - FORGOT)
+    save_state(os.path.join(run_dir(st), REGATE_FILE),
+               {"src": run_name(src), "src_seq": seq_of(src), "model": model, "ok": ok,
+                "gate_score": round(score, 3), "own_gate_score": None if own_score is None else round(own_score, 3),
+                "eval": rounded(res)})
+    log(f"{st}: re-gate with {model}: {'holds' if ok else 'LOST'} (success {res['success']:.2f}, gate score "
+        f"{score:.2f}" + (f" vs its own policy's {own_score:.2f}" if own_score is not None else "") + ")")
+    return ok
+
+
+def forward_check(rung, model: str) -> tuple[bool, dict]:
+    """The forward stages' gates on `model`, against the rung's starting policy's (measured
+    once, before its first chunk: forward.json "baseline"). Forgotten: gate score more than
+    FORGOT under the baseline's. Each check is appended to forward.json "history" (the
+    forgetting curve). True when nothing is forgotten (or there is nothing to check)."""
+    fwd = forward_stages(rung)
+    if not fwd:
+        return True, {}
+    path = os.path.join(run_dir(rung["stage"]), FORWARD_FILE)
+    state = load_state(path, {})
+    base = state.get("baseline", {})
+    res = dict(zip(fwd, _eval_many([(s, model) for s in fwd])))
+    out, ok = {}, True
+    for s in fwd:
+        r = BY_STAGE[s]
+        score = gate_score(r, res[s])
+        b = gate_score(r, base[s]) if s in base else None
+        lost = b is not None and score < b - FORGOT
+        ok &= not lost
+        out[s] = {"success": round(res[s]["success"], 3), "gate_score": round(score, 3),
+                  "baseline_gate_score": None if b is None else round(b, 3), "forgotten": lost}
+    state.setdefault("history", []).append({"model": model, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                            "stages": out})
+    save_state(path, state)
+    log(f"{rung['stage']}: forward check: " + "; ".join(
+        f"{s} {'FORGOTTEN' if v['forgotten'] else 'ok'} (gate score {v['gate_score']:.2f}"
+        + (f" vs {v['baseline_gate_score']:.2f} at the start" if v['baseline_gate_score'] is not None else "") + ")"
+        for s, v in out.items()))
+    return ok, out
+
+
+def forward_baseline(rung, model: str):
+    """Before a rung's first chunk: its starting policy on each forward stage's gate."""
+    fwd = forward_stages(rung)
+    path = os.path.join(run_dir(rung["stage"]), FORWARD_FILE)
+    state = load_state(path, {})
+    todo = [s for s in fwd if s not in state.get("baseline", {})]
+    if not todo:
+        return
+    res = dict(zip(todo, _eval_many([(s, model) for s in todo])))
+    state.setdefault("baseline", {}).update({s: rounded(v) for s, v in res.items()})
+    state["baseline_model"] = model
+    save_state(path, state)
+    log(f"{rung['stage']}: forward baseline of {model}: " + ", ".join(
+        f"{s} success {v['success']:.2f} (gate score {gate_score(BY_STAGE[s], v):.2f})" for s, v in res.items()))
+
+
 def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[str] | None = None):
     st = rung["stage"]
     cmd = [PY, os.path.join(ROOT, "scripts", "train.py"), "--stage", st, "--run-name", run_name(st),
            "--steps", str(int(steps)), "--init", init]
     reh = [r for r in rung.get("rehearse", []) if best_of(r)]
-    if reh:
-        cmd += ["--rehearse", ",".join(reh)]
+    fwd = [r for r in forward_stages(rung) if r not in reh]
+    if reh or fwd:
+        cmd += ["--rehearse", ",".join(reh + fwd)]
+        if rung.get("rehearse_teacher", True):
+            cmd += ["--rehearse-teacher"]
+    if fwd:
+        cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC))]
+        fd = forward_dials(rung)
+        if fd:
+            path = os.path.join(run_dir(st), "rehearse_dials.json")
+            save_state(path, fd)
+            cmd += ["--rehearse-dials", path]
     if rung.get("opponent"):
         opp = best_of(rung["opponent"])
         if opp:
@@ -896,12 +1156,30 @@ def climb(rung, prev_best: str | None):
     there, and is resumed from there."""
     st = rung["stage"]
     climbed = False
-    if os.path.exists(os.path.join(run_dir(st), "PASSED")):
+    passed = os.path.exists(os.path.join(run_dir(st), "PASSED"))
+    src = carried(rung)              # the newest policy below: is it newer than this rung's own?
+    newer = src is not None and has_policy(st) and seq_of(src) > seq_of(st)
+    if passed and newer and not (rung.get("generations") or rung.get("economy")):
+        done = load_state(os.path.join(run_dir(st), REGATE_FILE), {})
+        if done.get("src_seq") == seq_of(src) and done.get("src") == run_name(src):
+            log(f"{st}: already passed, re-gated with {done['model']}: {'holds' if done['ok'] else 'lost'}")
+            passed = done["ok"]
+        else:
+            passed = regate(rung, src)
+        if not passed:              # reopen it, from the newer policy
+            run_dirs.begin(run_name(st))
+            os.remove(os.path.join(run_dir(st), "PASSED"))
+            adopt(rung, src)
+            newer = False
+    elif passed:
         log(f"{st}: already passed, skipping")
-    else:
+    if not passed:
         run_dirs.begin(run_name(st))
         ladder_pid.write(run_name(st))
+        if newer and os.path.exists(os.path.join(run_dir(st), "latest.zip")):
+            adopt(rung, src)         # an unpassed rung with an older policy of its own
         _climb(rung, prev_best)      # returns only once PASSED is written
+        refresh_worked(rung)
         climbed = True
     if run_dirs.is_live(run_name(st)):
         run_dirs.finish(run_name(st))
@@ -927,7 +1205,7 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
         keep_best(rung, res, "pre-existing")
-        if judged_done(rung, res):
+        if passes(rung, res) and forward_check(rung, judged_model(rung))[0] and judged_done(rung, res):
             with open(passed, "w") as f:
                 json.dump({"steps": "pre-existing", **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -935,10 +1213,20 @@ def _climb(rung, prev_best: str | None):
     while used < rung["max_steps"]:
         latest = os.path.join(run_dir(st), "latest.zip")
         fresh = not os.path.exists(latest)
-        init = prev_best if fresh else latest
+        init, src = (latest, None) if not fresh else (prev_best, None)
+        if fresh:
+            h = head()                     # the newest policy anywhere (a detour: one above this rung)
+            if h is not None and h != st:
+                init, src = judged_model(BY_STAGE[h]), h
+                if init != prev_best:
+                    log(f"{st}: starts from {init}, the newest policy on the ladder (not the rung below's)")
         if init is None:
             raise SystemExit(f"{st}: nothing to start from (train the previous rung first)")
+        note_worked(rung, src)
+        if forward_stages(rung):
+            forward_baseline(rung, init)
         train_chunk(rung, rung["chunk"], init, fresh)
+        refresh_worked(rung)
         used += rung["chunk"]
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         res = evaluate(st, judged_model(rung) or latest, opponent=opp, **judged_at(rung))
@@ -947,7 +1235,10 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
         keep_best(rung, res, used)
-        if judged_done(rung, res):
+        kept, _ = forward_check(rung, judged_model(rung) or latest)
+        if not kept and passes(rung, res):
+            log(f"{st}: gate met, but a forward stage is forgotten: training on")
+        if kept and judged_done(rung, res):
             with open(passed, "w") as f:
                 json.dump({"steps": used, **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -1008,6 +1299,7 @@ def main():
         print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 
+    ensure_records()                # lineage: runs from before worked_on.json get theirs
     ladder_pid.write(None)          # live.py / the viewer: a ladder is running (sumo/ladder_pid.py)
     atexit.register(ladder_pid.remove)
     names = [r["stage"] for r in LADDER]

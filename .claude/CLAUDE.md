@@ -42,7 +42,7 @@ and ropes on everyone else. From Git Bash, the same path is
 
 Diagnosis stills (`shot_plan.gd`; use these to check what a reward, hand-hold or
 fix actually does, rather than reading logs alone): `--clean` drops the HUD, cards,
-panel, gyoji and crowd but keeps the event icons in the scene (hand-hold arrows, holds,
+panel and gyoji (a venue keeps its crowd, cheering) but keeps the event icons in the scene (hand-hold arrows, holds,
 verdicts); `--extra-clean` drops those too. Both only set how it starts: H brings
 the HUD back, C cards, T the training panel, G gyoji, A crowd, I icons; `--at=` takes seconds,
 moments (`start end result contact grip a_grip b_grip a_tilt b_tilt a_fall b_fall a_down
@@ -51,8 +51,15 @@ b_down a_out b_out win`, offsets `contact+0.3`) and ranges (`a_tilt..end:4`); `-
 left); `--stamp` labels them, `--sheet` adds `<out>_sheet.png` (rows times, columns views),
 `--events` prints the moments and quits, `--size=WxH`. More than one still saves
 `<out>_NN_<moment>_<view>.png`. Batches to feed it: `scripts\probe.py --goal G --n N
-[--unassisted] [--helped on|off] [--set dial=v] [--which best]` records episodes as
-training (or the gate) runs them into `runs/probe/<goal>/`, one verdict line each. After
+[--unassisted] [--helped on|off] [--set dial=v] [--stage-set attr=v] [--which best | --model
+F:\snapshot\latest.zip] [--seed S] [--features] [--trips S]` records episodes as training (or
+the gate) runs them into `runs/probe/<goal>/`, one verdict line each, at below-normal priority so
+it can run beside the ladder (`--trips S` adds A-leg / B-leg contacts and, per A loss, whether
+one came within S s of the end). latest.zip changes while the ladder trains: compare variants
+on a copied snapshot (`--model`, with its `_vecnormalize.pkl` and `rung_start.txt` beside it)
+and the same seeds, then `scripts\probe_stats.py BASE VARIANT...` (globs merge folders) pairs
+them by seed: win rates with Wilson intervals, flips each way, paired difference and McNemar
+p, and how many seeds a given difference needs. After
 diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) so they
 can confirm the reading:
 
@@ -73,7 +80,7 @@ face), poses in `spectator_poses.gd` (pose library "Spectators" tab, the announc
 on that file). Moves are clips (`spectator_clips.gd`): each seat into overhead / pray /
 point and back, 3 variants, recorded from the spring body into `spectator_clips.json` by
 `res://spectator_bake.tscn` (`-- --rebake` after changing a pose or the clips' VARIANTS;
-`--from=pray` plays them from another arm pose; `--shot= --at=`). The crowd is drawn by
+`--from=pray` plays them from another arm pose; `--shot= --at= --yaw= --pitch= --dist=`). The crowd is drawn by
 `spectator_instances.gd`: a MultiMesh per seat (`Spectator.crowd_mesh`, low poly, each
 vertex's part in UV2.x), every spectator an instance posed in the vertex shader
 (`crowd.gdshaderinc`, `crowd_toon` / `crowd_outline.gdshader`) from a bone texture (per
@@ -81,6 +88,11 @@ row, a clip played from a still pose: every frame's part matrices, `announcer_fi
 `part_xforms`), with its own row, start time and colours in INSTANCE_CUSTOM, so the CPU
 sets one uniform a frame; the bake scene draws through it too. Shimpan are kneeling
 spectators in grey robes; everyone sits in a seat's neutral pose for now (seater `ARMS`).
+On top of any clip each one idles in the shader: breathes (a per-vertex breath weight in the
+mesh's UV2.y: shoulders, arms and head rise, the chest swells) and bobs their head, rate and
+phase per instance (`crowd.gdshaderinc` `crowd_idle_offset`; numbers in `spectator_instances.gd`
+`IDLE`, whose `head_offset` is the CPU copy that keeps faces on the heads: change both together;
+`--crowd-idle=K` scales it, 0 still).
 The replay cues reactions (`crowd.gd` `_plan_reactions`, one clip at a time each: a cue
 landing mid-clip is dropped, but the win cheer waits for it): `TACHIAI_SHARE` cheer at the
 clash (event_icons `clash_t`); a wrestler's pelvis coming within `EDGE_IN` of the bales has
@@ -112,7 +124,12 @@ sheet in `runs/venues/value/`; palette roles sit in venue.gd's `band`. `--venue-
 ground fog (`venues/parts/ground_fog.gd`: a translucent raymarched bank over the floor and
 the mound, carried by wind and curl noise, cleared and dragged by wrestler parts and rippled
 by thuds, closed form in the replay clock; `--ground-fog=0` leaves it out, `--ground-fog=1`
-lays one on the bare dohyo, `--fog-style=bands|contours|halftone` picks its stepped look). Throne Hall (`royal_bloods`) is
+lays one on the bare dohyo, `--fog-style=bands|contours|halftone` picks its stepped look). A venue (or the bare dohyo, `--smoke=1`) can
+have ground-hugging smoke (`venues/parts/smoke_trails.gd`): GPU particles (`smoke_trails.glsl`,
+a compute shader stepped on the replay clock, restarted and caught up on a scrub back) carried
+by wind and curl noise, pushed by wrestlers, gyoji and spectators (`capsules_at()`) and nudged
+by a fast wave from each thud, each leaving an even, flat, merged trail that tapers at its end; `--smoke-set=key=value;...` tries settings,
+`--smoke-halftone`. A new or changed `.glsl` needs an editor import (`--headless --import`). Throne Hall (`royal_bloods`) is
 the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne.
 
 The kimarite museum is a second scene in the same project: append

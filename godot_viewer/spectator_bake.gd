@@ -7,7 +7,7 @@ extends Node3D
 ##
 ## Records only when the file is missing, or with --rebake (after changing a
 ## pose in the pose library's Spectators tab, or the clips' VARIANTS):
-##   -- [--rebake] [--from=arms] [--shot=F:\abs\out.png --at=S]
+##   -- [--rebake] [--from=arms] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=]
 ## `--from=pray` plays every clip from that arm pose of its seat instead of the
 ## neutral one (the blend the crowd does for a spectator sitting that way).
 ## Space pause, R restart, drag orbit, wheel zoom.
@@ -47,6 +47,12 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
 			shot["at"] = float(arg.substr(5))
+		elif arg.begins_with("--yaw="):
+			cam_yaw = float(arg.substr(6))
+		elif arg.begins_with("--pitch="):
+			cam_pitch = float(arg.substr(8))
+		elif arg.begins_with("--dist="):
+			cam_dist = float(arg.substr(7))
 	if rebake or Clips.load_all().is_empty():
 		var t0 := Time.get_ticks_msec()
 		var clips := Clips.record_all()

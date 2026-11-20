@@ -1,0 +1,271 @@
+#[compute]
+#version 450
+// Ground-hugging smoke (venues/parts/smoke_trails.gd): one step of every
+// particle, on the GPU. Each particle lives in a world-space square (`area`),
+// wrapping round it (out downwind, back in upwind at a seeded height, its trail
+// restarted), and is:
+//   carried     toward the flow: the steady wind plus curl noise (the curl of
+//               a drifting noise potential, two sizes), a pure function of
+//               time, so only the particles carry state
+//   held low    sprung toward its own height above the local ground (the floor
+//               and the dohyo's mound), bobbing a little; never under 1 cm
+//   pushed      out of every collider capsule it enters, taking the
+//               capsule's velocity, and dragged along in its wake: the
+//               wrestlers' parts (every replay frame, uploaded once), plus
+//               "live" capsules the host sends each frame (gyoji, spectators)
+//   pushed      by each thud's wave as it passes (out, and up by `lift`)
+// Every `stride` steps its position goes into the trail (a ring of K rows);
+// the row K holds its live position every step. Each sample's w is the
+// particle's wrap count, so the ribbon can skip the jump across a wrap. mode 1 starts every particle
+// from its seed instead.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) restrict buffer Particles { vec4 p[]; } parts;   // [pos.xyz, home height], [vel.xyz, wraps] per particle
+layout(set = 0, binding = 1, rgba32f) uniform restrict writeonly image2D trail;     // (N, K + 1)
+layout(set = 0, binding = 2, std430) restrict readonly buffer Caps { vec4 c[]; } caps;    // frames x C x [a.xyz r, b.xyz 0]
+layout(set = 0, binding = 3, std430) restrict readonly buffer Params {
+	vec4 area;     // centre x, z, half size, floor y
+	vec4 mound;    // top half, foot half, height, on (> 0.5)
+	vec4 flow;     // wind x, z, curl scale (cells / m), curl strength (m/s)
+	vec4 flow2;    // curl speed, relax (s), home max (m), bob (m)
+	vec4 counts;   // particles N, capsules per frame C, frames F, frame dt
+	vec4 counts2;  // thuds, live capsules, trail rows K, seed
+	vec4 ring;     // thud ring speed (m/s), width (m), life (s), push (m/s per unit)
+	vec4 ring2;    // lift (m/s per unit), force for unit strength (N), wake reach (m), wake drag (1/s)
+	vec4 vert;     // spring (1/s^2), damping (1/s), ceiling over home (m), collider pad (m)
+} prm;
+layout(set = 0, binding = 4, std430) restrict readonly buffer Thuds { vec4 t[]; } thuds;  // t, x, z, smack (N)
+layout(set = 0, binding = 5, std430) restrict readonly buffer Live { vec4 c[]; } live;    // [a.xyz r, b.xyz 0] now, then the same a step ago
+
+layout(push_constant, std430) uniform Push {
+	float t;        // the step's time (s)
+	float dt;
+	int mode;       // 0 step, 1 start
+	int slot;       // trail row to write this step (-1: none)
+} pc;
+
+// ---------------------------------------------------------------- noise
+// (look.gdshaderinc's value noise)
+float hash3(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x),
+	               mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+	           mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x),
+	               mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// the curl of the noise potential at p (its own cells): a swirling flow with
+// no sources or sinks, so the smoke turns in eddies instead of bunching up
+vec2 curl(vec2 p, float t) {
+	const float e = 0.07;
+	float n1 = noise3(vec3(p + vec2(0.0, e), t));
+	float n2 = noise3(vec3(p - vec2(0.0, e), t));
+	float n3 = noise3(vec3(p + vec2(e, 0.0), t));
+	float n4 = noise3(vec3(p - vec2(e, 0.0), t));
+	return vec2(n1 - n2, n4 - n3) / (2.0 * e);
+}
+
+float rand(float seed, float k) {
+	return hash3(vec3(seed * 0.7311, k * 1.913, prm.counts2.w + 17.0));
+}
+
+// ---------------------------------------------------------------- ground
+
+float ground(vec2 xz) {
+	float g = prm.area.w;
+	if (prm.mound.w > 0.5) {
+		vec2 q = abs(xz - prm.area.xy);
+		float m = max(q.x, q.y);
+		g += prm.mound.z * (1.0 - clamp((m - prm.mound.x) / (prm.mound.y - prm.mound.x), 0.0, 1.0));
+	}
+	return g;
+}
+
+// ------------------------------------------------------------- colliders
+
+vec3 closest(vec3 a, vec3 b, vec3 p) {
+	vec3 ab = b - a;
+	float l = dot(ab, ab);
+	float k = l > 1e-9 ? clamp(dot(p - a, ab) / l, 0.0, 1.0) : 0.0;
+	return a + ab * k;
+}
+
+// a capsule of the wrestlers' at time t: [a, b, r]
+void cap_at(int i, float t, out vec3 a, out vec3 b, out float r) {
+	int C = int(prm.counts.y);
+	int F = int(prm.counts.z);
+	float f = clamp(t / prm.counts.w, 0.0, float(F - 1));
+	int f0 = int(floor(f));
+	int f1 = min(f0 + 1, F - 1);
+	float k = f - float(f0);
+	vec4 a0 = caps.c[(f0 * C + i) * 2];
+	vec4 b0 = caps.c[(f0 * C + i) * 2 + 1];
+	vec4 a1 = caps.c[(f1 * C + i) * 2];
+	vec4 b1 = caps.c[(f1 * C + i) * 2 + 1];
+	a = mix(a0.xyz, a1.xyz, k);
+	b = mix(b0.xyz, b1.xyz, k);
+	r = a0.w;
+}
+
+// push p out of a capsule (now a, b; a step ago pa, pb) and drag v with it
+void collide(inout vec3 p, inout vec3 v, vec3 a, vec3 b, vec3 pa, vec3 pb, float r, float dt) {
+	float pad = prm.vert.w;
+	float reach = prm.ring2.z;
+	vec3 c = closest(a, b, p);
+	vec3 d = p - c;
+	float dist = length(d);
+	if (dist > r + pad + reach) {
+		return;
+	}
+	// the capsule's velocity at that point (from where it was a step ago)
+	vec3 ab = b - a;
+	float l = dot(ab, ab);
+	float k = l > 1e-9 ? clamp(dot(c - a, ab) / l, 0.0, 1.0) : 0.0;
+	vec3 cv = (c - mix(pa, pb, k)) / max(dt, 1e-4);
+	vec3 n = dist > 1e-5 ? d / dist : vec3(0.0, 1.0, 0.0);
+	if (dist < r + pad) {
+		p = c + n * (r + pad);
+		float into = dot(v - cv, n);
+		v = v - n * min(into, 0.0);
+		v = mix(v, cv, 0.6);
+	} else {
+		float w = 1.0 - (dist - r - pad) / reach;
+		v += (cv - v) * min(1.0, prm.ring2.w * w * dt);
+	}
+}
+
+// ------------------------------------------------------------------ main
+
+void start(uint i, float seed) {
+	float h = prm.area.z;
+	vec2 xz = prm.area.xy + (vec2(rand(seed, 1.0), rand(seed, 2.0)) * 2.0 - 1.0) * h;
+	float home = 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 3.0), 1.6);
+	vec3 pos = vec3(xz.x, ground(xz) + home, xz.y);
+	parts.p[i * 2] = vec4(pos, home);
+	parts.p[i * 2 + 1] = vec4(prm.flow.x, 0.0, prm.flow.y, 0.0);
+	int K = int(prm.counts2.z);
+	for (int k = 0; k <= K; k++) {
+		imageStore(trail, ivec2(int(i), k), vec4(pos, 0.0));
+	}
+}
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	int N = int(prm.counts.x);
+	if (i >= uint(N)) {
+		return;
+	}
+	float seed = float(i) + 0.5;
+	if (pc.mode == 1) {
+		start(i, seed);
+		return;
+	}
+	vec4 s0 = parts.p[i * 2];
+	vec4 s1 = parts.p[i * 2 + 1];
+	vec3 p = s0.xyz;
+	float home = s0.w;
+	vec3 v = s1.xyz;
+	float wraps = s1.w;
+	float t = pc.t;
+	float dt = pc.dt;
+
+	// the flow: wind, and the swirls drifting with it
+	vec2 wind = prm.flow.xy;
+	vec2 q = (p.xz - wind * t) * prm.flow.z;
+	vec2 u = wind + (curl(q, t * prm.flow2.x) + 0.5 * curl(q * 2.3 + 7.0, t * prm.flow2.x * 1.7 + 3.0)) * prm.flow.w / 3.0;
+	float relax = 1.0 - exp(-dt / max(prm.flow2.y, 1e-3));
+	v.xz += (u - v.xz) * relax;
+
+	// height: sprung toward home over the ground, with a slow bob
+	float g = ground(p.xz);
+	float bob = prm.flow2.w * (noise3(vec3(p.xz * 0.8, t * 0.35 + seed * 0.01)) * 2.0 - 1.0);
+	float want = g + max(home + bob, 0.01);
+	v.y += ((want - p.y) * prm.vert.x - v.y * prm.vert.y) * dt;
+
+	// thud waves: each pushes a particle out (and up, by `lift`) once, as its
+	// front passes: the share of the front (a ramp `width` wide) that crossed
+	// the particle during this step, so the whole push arrives however fast
+	// the wave runs (it may cross a metre a step)
+	int nt = int(prm.counts2.x);
+	for (int k = 0; k < nt; k++) {
+		vec4 th = thuds.t[k];
+		float age = t - th.x;
+		if (age < 0.0 || age > 4.0 * prm.ring.z + dt) {
+			continue;
+		}
+		vec2 d = p.xz - th.yz;
+		float dist = length(d);
+		float hw = 0.5 * prm.ring.y;
+		float crossed = smoothstep(-hw, hw, prm.ring.x * age - dist) - smoothstep(-hw, hw, prm.ring.x * max(age - dt, 0.0) - dist);
+		if (crossed <= 0.0) {
+			continue;
+		}
+		float k2 = crossed * exp(-dist / max(prm.ring.x, 0.1) / prm.ring.z) * th.w / prm.ring2.y;
+		vec2 out_dir = dist > 1e-4 ? d / dist : vec2(1.0, 0.0);
+		v.xz += out_dir * prm.ring.w * k2;
+		v.y += prm.ring2.x * k2;
+	}
+
+	// colliders: the wrestlers' parts, then the live ones
+	int C = int(prm.counts.y);
+	for (int c = 0; c < C; c++) {
+		vec3 a, b, pa, pb;
+		float r;
+		cap_at(c, t, a, b, r);
+		cap_at(c, t - dt, pa, pb, r);
+		if (r > 0.0) {
+			collide(p, v, a, b, pa, pb, r, dt);
+		}
+	}
+	int nl = int(prm.counts2.y);
+	for (int c = 0; c < nl; c++) {
+		vec4 a = live.c[c * 2];
+		vec4 b = live.c[c * 2 + 1];
+		vec4 pa = live.c[(nl + c) * 2];
+		vec4 pb = live.c[(nl + c) * 2 + 1];
+		collide(p, v, a.xyz, b.xyz, pa.xyz, pb.xyz, a.w, dt);
+	}
+
+	p += v * dt;
+	// the ground, and a ceiling over home
+	g = ground(p.xz);
+	if (p.y < g + 0.01) {
+		p.y = g + 0.01;
+		v.y = max(v.y, 0.0);
+	}
+	float ceiling = g + home + prm.vert.z;
+	if (p.y > ceiling) {
+		p.y = ceiling;
+		v.y = min(v.y, 0.0);
+	}
+
+	// wrap round the square: back in on the far side at a new height; its
+	// trail goes on in the same ring, each sample marked with the wrap count,
+	// so the ribbon skips the jump and the old trail ages out where it was
+	vec2 rel = p.xz - prm.area.xy;
+	float h = prm.area.z;
+	if (abs(rel.x) > h || abs(rel.y) > h) {
+		rel = mod(rel + h, 2.0 * h) - h;
+		wraps += 1.0;
+		home = 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 10.0 + wraps), 1.6);
+		vec2 xz = prm.area.xy + rel;
+		p = vec3(xz.x, ground(xz) + home, xz.y);
+		v = vec3(wind.x, 0.0, wind.y);
+	}
+	parts.p[i * 2] = vec4(p, home);
+	parts.p[i * 2 + 1] = vec4(v, wraps);
+	int K = int(prm.counts2.z);
+	imageStore(trail, ivec2(int(i), K), vec4(p, wraps));
+	if (pc.slot >= 0) {
+		imageStore(trail, ivec2(int(i), pc.slot), vec4(p, wraps));
+	}
+}

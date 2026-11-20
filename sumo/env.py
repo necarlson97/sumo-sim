@@ -263,6 +263,8 @@ class SumoEnv(gym.Env):
         self.body_weights: dict | None = None     # the body teacher's region shares (set_body_weights)
         self.body_region: str | None = None       # this episode's A body region (body-randomized only)
         self.type_dials: dict[str, dict] | None = None   # set_type_dials
+        self.stage_weights: dict | None = None           # set_stage_weights
+        self.stage_dials: dict | None = None             # set_stage_dials
         self._tags = roster.load_tags() if self.body_difficulty > 0 else None
         self._shown: dict[int, Modifiers] = {}    # wrestler -> modifiers its body block shows, if not its own
         self._renderer = None
@@ -321,6 +323,18 @@ class SumoEnv(gym.Env):
         episode draws its type first and runs at that type's dials (set_dials, body
         included). None: back to whatever set_dials last set."""
         self.type_dials = {t: dict(v) for t, v in per_type.items()} if per_type else None
+
+    def set_stage_weights(self, weights: dict | None):
+        """Shares of this worker's stages, by name (the rehearsal teacher's,
+        teacher.SlipTeacher); None: even."""
+        self.stage_weights = dict(weights) if weights else None
+
+    def set_stage_dials(self, per_stage: dict | None):
+        """Dials for some of a rehearsal worker's stages, {stage: {"values": {dial: v},
+        "types": {type: {dial: v}}}}: a stage rehearsed ahead of its own rung (ladder.py
+        "rehearse forward") runs where its own training had got to, each episode type at
+        its own dials, not as a finished rung. Others run as before."""
+        self.stage_dials = {k: dict(v) for k, v in per_stage.items()} if per_stage else None
 
     def episode_types(self) -> dict[str, float]:
         """This worker's (first) stage's episode types at their nominal shares."""
@@ -429,12 +443,26 @@ class SumoEnv(gym.Env):
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         if len(self.stages) > 1:           # several stages: draw this episode's
-            new = self.stages[int(self.rng.integers(len(self.stages)))]
+            if self.stage_weights:         # (the rehearsal teacher's shares, else even)
+                p = np.array([self.stage_weights.get(s.name, 0.0) for s in self.stages], float)
+                k = int(self.rng.choice(len(self.stages), p=p / p.sum())) if p.sum() > 0                     else int(self.rng.integers(len(self.stages)))
+            else:
+                k = int(self.rng.integers(len(self.stages)))
+            new = self.stages[k]
             rebuild = new.scene != self.stage.scene
             self.stage = new
             if rebuild:
                 self._build()
-        if self.type_dials:                # its type first: the body and dials follow it
+        own = (self.stage_dials or {}).get(self.stage.name)
+        if own:                            # a stage rehearsed at its own difficulty (set_stage_dials)
+            per = own.get("types") or {}
+            kind = self.stage.draw_type(self.rng) if per else None
+            if kind is not None:
+                self.stage.pending_type = kind
+            for k, v in (per.get(kind) or own.get("values") or {}).items():
+                if k != "body" and k in self.stage.DIALS:
+                    self.stage.set_dial(k, v)
+        elif self.type_dials:              # its type first: the body and dials follow it
             kind = self.stage.draw_type(self.rng)
             self.stage.pending_type = kind
             if kind in self.type_dials:

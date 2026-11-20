@@ -12,7 +12,7 @@ uniform float width = 0.007;
 varying vec3 tint;
 
 void vertex() {
-	crowd_pose(VERTEX, NORMAL, INSTANCE_CUSTOM, UV2.x);
+	crowd_pose(VERTEX, NORMAL, INSTANCE_CUSTOM, UV2, INSTANCE_ID);
 	VERTEX += NORMAL * width;
 	tint = crowd_unpack(part == 0 ? INSTANCE_CUSTOM.w : INSTANCE_CUSTOM.z);
 }

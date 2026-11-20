@@ -290,6 +290,41 @@ Built so far (Throne Hall first, to learn from):
     `--ground-fog=0` leaves every venue's out. On the bare dohyo it moves the
     value by dL +0.003..+0.006. `keep_out` can still clear a square (< 0: the
     clay's top); keep `depth` under raised floors (it lies on the floor).
+- Ground fog is parked (committed as it stood): flat layers weren't the look.
+- Ground-hugging smoke, `venues/parts/smoke_trails.gd` (reusable like the
+  fog; on the bare dohyo `--smoke=1`; Throne Hall has one at its defaults, value unchanged: mean dL +0.001). `count` particles (1300 by default, over a square 10 m either side: `half_size`)
+  low over the ground (1 cm to `home_max`, 0.4 m, over the floor and the
+  mound), each leaving an even-width trail (`width`, `trail_time`) in one flat
+  translucent colour (creamy lavender at 30%), no shading or outline; the trails
+  merge where they cross (the stencil lets each pixel be tinted once), or
+  `halftone` draws them as a dot screen. A trail's end slides smoothly
+  between its last two samples (no jitter as it ages) and tapers over
+  `tail_share`: `tail` shrink (to a point, the default) or fade (can seam
+  where it crosses another trail, through the stencil).
+  - Carried by a steady `wind` and curl-noise swirls (a pure function of
+    time), sprung toward their own height with a little bob; nudged by each
+    thud's (and the bout-ending touch's) unseen wave, which runs out quickly
+    (`ring_speed` 60 m/s, fading over `ring_life` 1.8 s of travel: about 90%
+    left 10 m out; each particle gets its whole push as the front passes,
+    however many metres it crosses a step) and pushes them out (`push` 0.8 m/s at 3 kN, no `lift`); pushed out of and dragged along by
+    the wrestlers' parts (the whole replay uploaded at plan()) and, live each
+    frame, the gyoji's and the spectators' (`capsules_at()` on `gyoji.gd` and
+    `crowd.gd`); wrapped round a world-space square (out downwind, back in
+    upwind), so every camera sees the same smoke. Each trail sample carries
+    its particle's wrap count and the ribbon skips the jump, so an old trail
+    ages out (shrinks away from its tail) where it was while the new one grows.
+  - Steps on the GPU: `smoke_trails.glsl`, a compute shader on the main
+    RenderingDevice (Forward+ / Mobile only), at a fixed 1/60 s on the replay
+    clock; scrubbing back starts over from the seeds (with a pre-roll of
+    `trail_time` + 1 s, so trails are full length from the first frame) and
+    catches up in one frame. The trail ring lives in a float texture that
+    `smoke_trails.gdshader` reads to draw one MultiMesh of camera-facing
+    ribbons. Within frame-time noise even at 3000. (While catching up after a
+    scrub the gyoji and spectators stand where they are now.)
+  - `--smoke-set=key=value;...` tries settings (values as GDScript, e.g.
+    `count=900;wind=Vector2(0.15,0.05)`), `--smoke-halftone`, `--smoke=0`
+    leaves every venue's out. The `.glsl` is imported by the editor (open the
+    project once, or `--headless --import`); without it there's no smoke.
 - Throne Hall's depth fog is option D (4 m to 16 m, 0.8); `--venue-fog=B,E,A`
   tries others (and `venue_value.py --fog B,E,A --tag NAME`).
 

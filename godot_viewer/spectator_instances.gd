@@ -10,6 +10,10 @@ extends Node3D
 ##   setup(people)   people: [{base: Transform3D, seat, row, start, robe, skin}]
 ##   set_cue(i, row, start), set_hidden(i, hidden), refresh() after new rows,
 ##   set_time(t) every frame
+##
+## Every instance also idles (breathes, bobs its head: crowd.gdshaderinc
+## crowd_idle_offset, numbers from IDLE); idle_offset() is the same on the CPU,
+## for what rides a head (crowd.gd's faces). `idle` scales it (0: none).
 
 const Style = preload("res://style.gd")
 const Spectator = preload("res://spectator.gd")
@@ -18,8 +22,12 @@ const Clips = preload("res://spectator_clips.gd")
 
 const AABB_ALL := AABB(Vector3(-20, -3, -20), Vector3(40, 8, 40))
 const FAR := 1e6                       # a start this far ahead: the still pose
+## The idling, as crowd.gdshaderinc's uniforms (see there): m and cycles a second.
+const IDLE := {"crowd_breath_rise": 0.004, "crowd_breath_swell": 0.003, "crowd_breath_rate": 0.25,
+	"crowd_bob": Vector2(0.010, 0.006), "crowd_bob_rate": 0.15}
 
 var shadows := true
+var idle := 1.0                         # scales the idling (set before setup)
 var _mms := {}                          # seat -> MultiMesh
 var _slots: Array = []                  # per person: [seat, instance]
 var _bases: Array = []                  # per person: Transform3D
@@ -43,6 +51,10 @@ func _materials() -> Array:
 			o.set_shader_parameter("ink", Style.INK)
 			o.set_shader_parameter("width", 0.007)
 			m.next_pass = o
+			for mat in [m, o]:
+				for k in IDLE:
+					mat.set_shader_parameter(k, IDLE[k])
+				mat.set_shader_parameter("crowd_idle", idle)
 			_mats.append(m)
 	return _mats
 
@@ -128,6 +140,29 @@ func set_time(t: float) -> void:
 	for m in _materials():
 		m.set_shader_parameter("crowd_time", t)
 		m.next_pass.set_shader_parameter("crowd_time", t)
+
+
+## Person i's instance id (on its seat's MultiMesh): what its idling is seeded from.
+func instance_id(i: int) -> int:
+	return _slots[i][1]
+
+
+## How far idling moves person `id`'s head (instance_id) at time t, in their
+## frame: crowd.gdshaderinc crowd_idle_offset(id, 1, true).
+func head_offset(id: int, t: float) -> Vector3:
+	var f := float(id)
+	var br: float = IDLE["crowd_breath_rate"] * (0.8 + 0.4 * fposmod(f * 0.7548777, 1.0))
+	var o := Vector3(0, IDLE["crowd_breath_rise"] * sin(TAU * (t * br + fposmod(f * 0.6180340, 1.0))), 0)
+	var bob: Vector2 = IDLE["crowd_bob"]
+	var h1 := fposmod(f * 0.6180340, 1.0)
+	var h2 := fposmod(f * 0.7548777, 1.0)
+	var h3 := fposmod(f * 0.5698403, 1.0)
+	var h4 := fposmod(f * 0.4142136, 1.0)
+	var r: float = IDLE["crowd_bob_rate"] * (0.8 + 0.4 * h4)
+	var nod := 0.67 * sin(TAU * (t * r + h3)) + 0.33 * sin(TAU * (t * r * 2.31 + h1))
+	var sway := 0.67 * sin(TAU * (t * r * 0.83 + h4)) + 0.33 * sin(TAU * (t * r * 1.77 + h2))
+	o += Vector3(sway * bob.y, -0.25 * maxf(nod, 0.0) * bob.x, nod * bob.x)
+	return o * idle
 
 
 ## An sRGB colour's 8-bit channels in one float (exact in a float32).

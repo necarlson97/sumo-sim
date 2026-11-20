@@ -9,7 +9,8 @@ extends Node3D
 ## starts on one (N alone: a head count), `--crowd-faces` gives them faces
 ## (random art, blinking), `--crowd-bake=0` draws every spectator as live parts
 ## (17 meshes each, posed on the CPU) instead of the instances, for comparison;
-## `--crowd-shadows=0` stops them casting shadows. Colours (robes, skin,
+## `--crowd-shadows=0` stops them casting shadows, `--crowd-idle=K` scales their
+## breathing and head bobbing (spectator_instances.gd IDLE; 0 still). Colours (robes, skin,
 ## cushions) are the seater's, pale by default so the crowd almost blends in.
 ## The seating is seeded, so every replay gets the same crowd, and a denser
 ## setting keeps the sparser one's spectators where they were.
@@ -95,6 +96,7 @@ var _ground: Node = null        # the host's ground the crowd was built for (a v
 var faces := false
 var baked := true
 var shadows := true             # spectators cast shadows (`--crowd-shadows=0` for none)
+var idle := 1.0                 # scales their idling (`--crowd-idle=K`)
 var _data = null
 var _built_key := []
 ## per spectator: {node (baked MeshInstance3D, or a live figure), ap (its
@@ -125,6 +127,8 @@ var _wcache: Array = []         # wrestler capsules at _sim_t: [a, b, r, velocit
 var _wcache_t := -1.0
 var _rec := SimRecording.new(SIM_H)   # the simulated spectators, recorded: {person index: points}
 var _grid := {}                 # Vector2i cell -> [person index]: still spectators' colliders
+var _still_key := []           # capsules_at(): what _still_low was made for
+var _still_low: Array = []      # per person, their still capsules low enough
 var collider_version := 0       # bumped whenever the crowd (its colliders) changes; the gyoji re-records
 var _bench := 0.0               # s per setting, 0: no benchmark
 var _bench_i := -1
@@ -142,6 +146,8 @@ func _ready() -> void:
 			faces = true
 		elif arg == "--crowd-shadows=0":
 			shadows = false
+		elif arg.begins_with("--crowd-idle="):
+			idle = float(arg.substr(13))
 		elif arg == "--crowd-bake=0":
 			baked = false
 		elif arg.begins_with("--crowd-bench="):
@@ -310,6 +316,7 @@ func _build(floor_y: float) -> void:
 	if baked:
 		_inst = Instances.new()
 		_inst.shadows = shadows
+		_inst.idle = idle
 		add_child(_inst)
 		_inst.setup(_people.map(func(pp): return {"base": pp["base"], "seat": pp["seat"], "row": pp["row"],
 			"start": pp["start"], "robe": pp["robe"], "skin": pp["skin"]}))
@@ -444,6 +451,44 @@ static func _closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 ## spectators (and the gyoji, gyoji.gd) land against. `skip_sims`: leave out
 ## those swapped for simulated ones (the crowd's own simulation; the gyoji's,
 ## recorded on its own, takes everyone as sitting).
+## Every spectator as capsules at replay time t ([a, b, r], world) that reach
+## below height `below`: the seated ones as they sit (STILL_CAPS), the
+## knocked-over ones as recorded; for things they push about
+## (venues/parts/smoke_trails.gd).
+func capsules_at(t: float, below: float) -> Array:
+	if _still_key != [collider_version, below]:
+		_still_key = [collider_version, below]
+		_still_low.clear()
+		for pp in _people:
+			var mine: Array = []
+			for c in pp["caps"]:
+				if minf((c[0] as Vector3).y, (c[1] as Vector3).y) - float(c[2]) < below:
+					mine.append([c[0], c[1], c[2]])
+			_still_low.append(mine)
+	var pr := _rec.pair(t)
+	var fa: Dictionary = pr[0] if pr[0] != null else {}
+	var fb: Dictionary = pr[1] if pr[1] != null else {}
+	var out: Array = []
+	for i in _people.size():
+		if fa.has(i):
+			continue        # knocked over: below
+		out.append_array(_still_low[i])
+	for sm in _sims:
+		var i: int = sm["pp"]["i"]
+		if not fa.has(i):
+			continue
+		var pa: PackedVector3Array = fa[i]
+		var pb: PackedVector3Array = fb.get(i, pa)
+		var xf: Transform3D = sm["xf"]
+		var s: float = sm["s"]
+		for c in PointBody.COLLIDERS:
+			var a: Vector3 = xf * pa[c[0]].lerp(pb[c[0]], pr[2])
+			var b: Vector3 = xf * pa[c[1]].lerp(pb[c[1]], pr[2])
+			if minf(a.y, b.y) - float(c[2]) * s < below:
+				out.append([a, b, float(c[2]) * s])
+	return out
+
+
 func colliders_near(at: Vector3, r: float, skip_sims := false) -> Array:
 	var out: Array = []
 	var reach := r + 0.9
@@ -845,7 +890,8 @@ func _draw(t: float) -> void:
 			if baked:
 				var head := Clips.bone_pose(pp["row"], Spectator.HEAD_PART, t - float(pp["start"]),
 					Instances.seat_pose(pp["seat"]))
-				(pp["face"].get_parent().get_parent() as Node3D).transform = (pp["base"] as Transform3D) * head
+				var bob: Vector3 = _inst.head_offset(_inst.instance_id(pp["i"]), t)
+				(pp["face"].get_parent().get_parent() as Node3D).transform = (pp["base"] as Transform3D) 					* Transform3D(Basis(), bob) * head
 			pp["face"].update(t)
 
 
