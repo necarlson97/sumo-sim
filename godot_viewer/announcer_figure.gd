@@ -35,6 +35,7 @@ var robe := ROBE
 var with_face := true           # false: no face at all (spectator.gd's default)
 var face_info := {"eyes": "gyoji", "mouth": "gyoji", "name": "announcer"}
 var with_desk := true
+var low_poly := false           # coarser capsules and spheres (the crowd's instanced mesh: many, small on screen)
 
 
 func _ready() -> void:
@@ -44,16 +45,22 @@ func _ready() -> void:
 		var cap := CapsuleMesh.new()
 		cap.radius = LIMB_R[k]
 		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * LIMB_R[k]
-		cap.radial_segments = 24
-		cap.rings = 8
+		cap.radial_segments = 10 if low_poly else 24
+		cap.rings = 2 if low_poly else 8
 		limbs.append(_mesh(cap, robe))
 	for i in 2:
 		feet.append(_mesh(Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0), skin))
 		var sp := SphereMesh.new()
+		if low_poly:
+			sp.radial_segments = 10
+			sp.rings = 5
 		sp.radius = HAND_R
 		sp.height = 2.0 * HAND_R
 		hands.append(_mesh(sp, skin))
 	var hs := SphereMesh.new()
+	if low_poly:
+		hs.radial_segments = 16
+		hs.rings = 8
 	hs.radius = HEAD_R
 	hs.height = 2.0 * HEAD_R
 	head = _mesh(hs, skin)
@@ -61,8 +68,8 @@ func _ready() -> void:
 		var cap := CapsuleMesh.new()
 		cap.radius = spec[0]
 		cap.height = spec[1]
-		cap.radial_segments = 24
-		cap.rings = 8
+		cap.radial_segments = 10 if low_poly else 24
+		cap.rings = 2 if low_poly else 8
 		torso.append(_mesh(cap, robe))
 	if with_face:
 		# face.gd's patch faces +x with the wearer's left at -z; the head's frame has +x left and +z forward
@@ -108,7 +115,7 @@ const HEAD_PART := 12                # ... and the head's place in it
 ## Every part's transform for pose points `p` (and `look`), in the order the
 ## parts are made (and children): the limbs (Rig.LIMBS), left foot, left hand,
 ## right foot, right hand, head, the torso's four. No nodes needed: spectators
-## (spectator.gd) pose a skeleton with these.
+## (spectator_clips.gd) bake these into the crowd shader's bone texture.
 static func part_xforms(p: PackedVector3Array, look = null) -> Array:
 	if _foot_local.is_empty():
 		var start := Rig.start()

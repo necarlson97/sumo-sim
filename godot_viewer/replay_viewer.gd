@@ -50,6 +50,22 @@ extends Node3D
 ## camera can be placed with `--yaw=RAD --pitch=RAD --dist=M`, and
 ## `--look=X,Y,Z` fixes its target (follow off).
 ##
+## Diagnosis stills (shot_plan.gd has the moments and views):
+##   --clean              no HUD, cards, panel, gyoji or crowd; the event icons in the
+##                        scene stay (hand-hold arrows, holds, verdicts, ...)
+##   --extra-clean        --clean without the event icons too: the wrestlers alone
+##   --bare               no HUD, cards or panel, but the world whole (venue stills)
+##   --at=SPEC            seconds, moments and ranges: `contact,a_tilt..end:3,win-0.2`
+##   --view=V[,V]         side, far_side, above, three_quarter, a, b: placed from the
+##                        wrestlers at each still (`--dist` overrides the fitted distance)
+##   --size=WxH           the window (and so the stills) size
+##   --stamp              moment, time and view written top left of each still
+##   --sheet              also one contact sheet, rows = times, columns = views
+##                        (stamped), <out>_sheet.png
+##   --events             print the moments and quit (no stills)
+## More than one still saves <out>_NN_<moment>_<view>.png. The moments found
+## are printed either way.
+##
 ## Embedded (`embedded = true`, set before it enters the tree): a replay stage
 ## for other scenes, e.g. the announcer's (announcer_director.gd). No camera,
 ## HUD, cards, panel, keys or command line; nothing loads until
@@ -80,8 +96,10 @@ const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is tha
 const TrainPanel = preload("res://train_panel.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
+const Venue = preload("res://venues/venue.gd")
 const FlatGroundScene = preload("res://flat_ground.tscn")
 const CameraCollide = preload("res://camera_collide.gd")
+const ShotPlan = preload("res://shot_plan.gd")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
 
 @export var embedded := false
@@ -147,19 +165,33 @@ var show_icons := true
 var train_panel: Control
 var show_train := true
 var shot := {}
-var ground: Node3D          # dohyo.tscn or flat_ground.tscn, see _build_ground
+var clean := false           # --clean / --extra-clean (see the header)
+var stamp: Label             # --stamp: what each still shows, top left
+var ground: Node3D          # dohyo.tscn, flat_ground.tscn or a venue, see _build_ground
 var ground_key := []
+var venue := ""             # --venue=ID: this venue (venues/<ID>.tscn) whatever the replay names; "none": the bare dohyo
+var world_env: WorldEnvironment   # the default sky and sun, swapped out while a venue lights its own world
+var sun_node: DirectionalLight3D
 
 
 func _ready() -> void:
 	if embedded:
 		if embedded_environment:
-			var env := WorldEnvironment.new()
-			env.environment = Style.environment()
-			add_child(env)
-			add_child(Style.sun())
+			world_env = WorldEnvironment.new()
+			world_env.environment = Style.environment()
+			add_child(world_env)
+			sun_node = Style.sun()
+			add_child(sun_node)
 		return
 	get_tree().root.theme = Style.theme()
+	var user_args := OS.get_cmdline_user_args()
+	clean = "--clean" in user_args or "--extra-clean" in user_args
+	if clean:
+		# the referees and the crowd go (sagari keep their own --sagari)
+		for c in get_children():
+			if c.name.begins_with("Gyoji") or c.name == "Crowd":
+				remove_child(c)
+				c.queue_free()
 	_build_environment()
 	replay_files = _find_replays()
 	var path := ""
@@ -172,13 +204,14 @@ func _ready() -> void:
 		elif arg.begins_with("--shot="):
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--at="):
-			shot["at"] = float(arg.substr(5))
+			shot["spec"] = arg.substr(5)
 		elif arg.begins_with("--pitch="):
 			cam_pitch = clampf(float(arg.substr(8)), -1.4, 0.3)     # radians, negative looks down
 		elif arg.begins_with("--yaw="):
 			cam_yaw = float(arg.substr(6))                           # radians round the target
 		elif arg.begins_with("--dist="):
 			cam_dist = clampf(float(arg.substr(7)), 1.0, 20.0)       # m from the target
+			shot["dist"] = cam_dist
 		elif arg.begins_with("--look="):
 			var xyz := arg.substr(7).split(",")                    # a fixed target, follow off
 			cam_target = Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
@@ -186,10 +219,45 @@ func _ready() -> void:
 		elif arg.begins_with("--hover="):
 			var xy := arg.substr(8).split(",")
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
+		elif arg.begins_with("--venue="):
+			venue = arg.substr(8)
+		elif arg.begins_with("--venue-hue="):
+			Venue.hue_override = float(arg.substr(12))
 		elif arg.begins_with("--cards="):                        # portrait / verbose / body / none, as C picks
 			if arg.substr(8) in CARD_MODES:
 				card_mode = arg.substr(8)
 				cards_toggled = true
+		elif arg.begins_with("--view="):
+			shot["views"] = Array(arg.substr(7).split(",", false))
+		elif arg.begins_with("--size="):
+			var wh := arg.substr(7).split("x")
+			get_window().size = Vector2i(int(wh[0]), int(wh[1]))
+		elif arg == "--stamp":
+			shot["stamp"] = true
+		elif arg == "--sheet":
+			shot["sheet"] = true
+			shot["stamp"] = true
+		elif arg == "--events":
+			shot["events_only"] = true
+			shot["path"] = ""
+	if "--bare" in OS.get_cmdline_user_args():
+		ui.visible = false
+		show_train = false
+		card_mode = "none"
+		cards_toggled = true
+	if clean:
+		ui.visible = false
+		show_icons = not "--extra-clean" in OS.get_cmdline_user_args()
+		show_train = false
+		card_mode = "none"
+		cards_toggled = true
+	if shot.has("stamp"):
+		var layer := CanvasLayer.new()
+		layer.layer = 5
+		add_child(layer)
+		stamp = Style.label("", 18, Style.INK, 800)
+		stamp.position = Vector2(16, 10)
+		layer.add_child(stamp)
 	if live_path != "":
 		if FileAccess.file_exists(live_path):
 			_load_live()
@@ -222,10 +290,11 @@ func _find_replays() -> PackedStringArray:
 
 
 func _build_environment() -> void:
-	var env := WorldEnvironment.new()
-	env.environment = Style.environment()
-	add_child(env)
-	add_child(Style.sun())
+	world_env = WorldEnvironment.new()
+	world_env.environment = Style.environment()
+	add_child(world_env)
+	sun_node = Style.sun()
+	add_child(sun_node)
 
 	cam = Camera3D.new()
 	cam.fov = 50.0
@@ -327,19 +396,52 @@ func _build_environment() -> void:
 
 ## The ground under the replay: the raised dohyo (dohyo.tscn) for stages that
 ## wrestle on it, else the flat floor with the dohyo's markings painted on
-## (flat_ground.tscn). Rebuilt only when that or the ring's radius changes, so
-## live mode can move on to a later stage.
+## (flat_ground.tscn). On the dohyo, a venue (venues/<id>.tscn, docs/venues.md)
+## stands round it when the replay's meta names one ("venue") or `--venue=ID`
+## asks (`--venue=none`: the bare dohyo), and lights the world in place of the
+## default sky and sun. Rebuilt only when one of those or the ring's radius
+## changes, so live mode can move on to a later stage.
 func _build_ground(data: Dictionary) -> void:
 	var radius := float(data["ring_radius"])
-	var key := [DohyoShape.in_replay(data), radius]
+	var on_dohyo := DohyoShape.in_replay(data)
+	var vid := venue_of(data) if on_dohyo else ""
+	var key := [on_dohyo, radius, vid]
 	if ground and ground_key == key:
 		return
 	if ground:
+		remove_child(ground)
 		ground.queue_free()
-	ground = (DohyoScene if key[0] else FlatGroundScene).instantiate()
+	if vid != "":
+		ground = load("res://venues/%s.tscn" % vid).instantiate()
+	else:
+		ground = (DohyoScene if on_dohyo else FlatGroundScene).instantiate()
 	add_child(ground)
 	ground.setup(radius)
 	ground_key = key
+	_light_world()
+
+
+## The venue a replay is shown in: --venue's, else its meta's "venue", if that
+## scene exists ("" for none: the bare dohyo).
+func venue_of(data: Dictionary) -> String:
+	var vid := venue if venue != "" else str(data.get("meta", {}).get("venue", ""))
+	if vid == "none" or vid == "":
+		return ""
+	if not ResourceLoader.exists("res://venues/%s.tscn" % vid):
+		push_warning("no venue %s" % vid)
+		return ""
+	return vid
+
+
+## The ground's own light (a venue's environment and key light) or the default.
+func _light_world() -> void:
+	var own: bool = ground != null and ground.has_method("environment")
+	if world_env:
+		world_env.environment = ground.environment() if own else Style.environment()
+	if sun_node:
+		sun_node.visible = not own
+	if own and (world_env or not embedded):
+		ground.key_light()
 
 
 func _v3(a: Array) -> Vector3:
@@ -549,9 +651,12 @@ func _build(data: Dictionary, path: String) -> bool:
 	if (icons and not (icons.slides.is_empty() and icons.hits.is_empty())) or not thuds.is_empty() or not win.is_empty():
 		dust = Dust.new()
 		dust.set_meta("replay", true)
-		var sun := Style.sun()       # (the one in the scene is the default too)
-		dust.sun_dir = sun.transform.basis.z
-		sun.free()
+		if ground and ground.has_method("key_light"):
+			dust.sun_dir = ground.key_light().global_transform.basis.z
+		else:
+			var sun := Style.sun()       # (the one in the scene is the default too)
+			dust.sun_dir = sun.transform.basis.z
+			sun.free()
 		add_child(dust)
 		if icons:
 			for sl in icons.slides:
@@ -568,6 +673,8 @@ func _build(data: Dictionary, path: String) -> bool:
 				dust.win(float(win_thud["t"]), Vector3(a[0], a[1], a[2]), win["colour"], float(win_thud["smack"]))
 			else:
 				dust.win(float(win["t"]), win["at"], win["colour"])
+	if ground and ground.has_method("plan"):
+		ground.plan(data, win, thuds)
 	play_time = 0.0
 	paused = false
 	if embedded:
@@ -920,7 +1027,7 @@ func _process(delta: float) -> void:
 	_show_cell(hud_detail, hud_detail.text != "")
 	_show_cell(hud_paused, paused)
 	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
-	if not shot.is_empty():
+	if shot.has("path"):
 		_take_shot(delta)
 
 
@@ -955,26 +1062,116 @@ func _pose_bodies() -> void:
 		icons.update(play_time)
 	if dust:
 		dust.update(play_time)
+	if ground and ground.has_method("update"):
+		ground.update(play_time)
 
 
-## For --shot: jump to --at, hover at --hover, let the portraits and any
-## tooltip settle, then save the frame and quit.
+## For --shot: work out the stills (shot_plan.gd), then for each jump to its
+## time, place the camera for its view, let things settle and save it; then the
+## contact sheet if asked, and quit. The first still waits longer (shaders,
+## and the portraits and any `--hover` tooltip without --clean).
 func _take_shot(delta: float) -> void:
-	if not shot.has("wait"):
-		shot["wait"] = 1.2
-		play_time = shot.get("at", 0.0)
-		paused = true
+	if not shot.has("queue"):
+		var ev := ShotPlan.events(replay, icons.win_touch if icons else {})
+		var names := ev.keys()
+		names.sort_custom(func(x, y): return float(ev[x]) < float(ev[y]))
+		print("moments: ", "  ".join(names.map(func(k): return "%s %.2f" % [k, float(ev[k])])))
+		if shot.has("events_only"):
+			get_tree().quit()
+			return
+		var queue: Array = []
+		var views: Array = shot.get("views", [""])
+		for v in views:
+			if v != "" and not v in ShotPlan.VIEWS:
+				push_error("unknown --view %s (%s)" % [v, ", ".join(ShotPlan.VIEWS)])
+		for tl in ShotPlan.times(str(shot.get("spec", "0")), ev):
+			if float(tl[1]) < 0.0:
+				print("skipped: ", tl[0])
+				continue
+			for v in views:
+				queue.append({"label": tl[0], "t": tl[1], "view": v})
+		shot["queue"] = queue
+		shot["many"] = queue.size() > 1
+		shot["done"] = []
+		shot["cols"] = views.size()
 		if shot.has("hover"):
-			var ev := InputEventMouseMotion.new()
-			ev.position = shot["hover"]
-			ev.global_position = shot["hover"]
+			var e := InputEventMouseMotion.new()
+			e.position = shot["hover"]
+			e.global_position = shot["hover"]
 			get_viewport().warp_mouse(shot["hover"])
-			get_viewport().push_input(ev)
+			get_viewport().push_input(e)
+		if queue.is_empty():
+			get_tree().quit()
 		return
+	var queue: Array = shot["queue"]
+	if not shot.has("wait"):
+		play_time = float(queue[0]["t"])
+		paused = true
+		var first: bool = shot["done"].is_empty()
+		shot["wait"] = (0.6 if clean else 1.2) if first else (0.12 if clean else 0.5)
+		shot["frames"] = 3
+		return
+	_aim_view(queue[0])       # every frame: the bodies are posed at the still's time now
+	shot["frames"] -= 1
 	shot["wait"] -= delta
-	if shot["wait"] <= 0.0:
-		get_viewport().get_texture().get_image().save_png(shot["path"])
+	if shot["wait"] > 0.0 or shot["frames"] > 0:
+		return
+	var s: Dictionary = queue.pop_front()
+	var img := get_viewport().get_texture().get_image()
+	var path: String = shot["path"]
+	if shot["many"]:
+		var tag := "%02d_%s" % [shot["done"].size() + 1, s["label"]]
+		if s["view"] != "":
+			tag += "_" + s["view"]
+		path = "%s_%s.png" % [path.get_basename(), tag.validate_filename()]
+	img.save_png(path)
+	print("saved %s  (%s, %.2f s%s)" % [path, s["label"], s["t"], (", " + s["view"]) if s["view"] != "" else ""])
+	shot["done"].append(img)
+	shot.erase("wait")
+	if queue.is_empty():
+		if shot.has("sheet"):
+			_save_sheet(shot["done"], int(shot["cols"]), "%s_sheet.png" % str(shot["path"]).get_basename())
 		get_tree().quit()
+
+
+## The camera for still `s`: its view placed from the pelvises now, else the
+## follow point (snapped, not eased) with the command line's yaw / pitch / dist.
+func _aim_view(s: Dictionary) -> void:
+	var view: String = s["view"]
+	if stamp:
+		stamp.text = "%s  ·  %.2f s%s" % [s["label"], s["t"], ("  ·  " + view) if view != "" else ""]
+	if view == "":
+		if follow and pelvises.size() > 0:
+			var tgt := follow_point()
+			cam_target = Vector3(tgt.x, 0.45 if (train_panel and train_panel.visible) else 0.9, tgt.z)
+		_update_camera()
+		return
+	var pa: Vector3 = pelvises[0].position if pelvises.size() > 0 else Vector3.ZERO
+	var pb = pelvises[1].position if pelvises.size() > 1 else null
+	var fwd: Vector3 = pelvises[0].global_basis.x if pelvises.size() > 0 else Vector3(1, 0, 0)
+	var c := ShotPlan.view_camera(view, pa, pb, fwd, float(shot.get("dist", -1.0)))
+	cam_target = c["target"]
+	cam_yaw = c["yaw"]
+	cam_pitch = c["pitch"]
+	cam_dist = c["dist"]
+	follow = false
+	_update_camera()
+
+
+## Stills in a grid, `cols` across (rows = times), each scaled to SHEET_TILE wide.
+func _save_sheet(imgs: Array, cols: int, path: String) -> void:
+	const SHEET_TILE := 640
+	var first: Image = imgs[0]
+	var tw := SHEET_TILE
+	var th := int(round(float(first.get_height()) * tw / first.get_width()))
+	var rows := int(ceil(float(imgs.size()) / cols))
+	var sheet := Image.create(tw * cols, th * rows, false, first.get_format())
+	for i in imgs.size():
+		var im: Image = (imgs[i] as Image).duplicate()
+		im.resize(tw, th, Image.INTERPOLATE_LANCZOS)
+		sheet.blit_rect(im, Rect2i(0, 0, tw, th), Vector2i((i % cols) * tw, (i / cols) * th))
+	sheet.save_png(path)
+	print("saved ", path)
 
 
 func _update_camera() -> void:
@@ -1035,7 +1232,7 @@ func _fit_body_cards() -> void:
 ## the same every time.
 func _nudge_portraits() -> void:
 	var q := cam.global_basis.get_rotation_quaternion()
-	if _prev_cam_q != null and shot.is_empty():
+	if _prev_cam_q != null and not shot.has("path"):
 		var turn: Quaternion = (_prev_cam_q as Quaternion).inverse() * q
 		for c in cards:
 			if c.portrait:

@@ -227,6 +227,7 @@ var icons: Array = []   # {mi, use, t0, t1, body, local, lift, size, prefix, + p
 var slides: Array = []  # foot slides for the clay dust (dust.gd slide()): per slide, [t, at, vel, load] samples
 var hits: Array = []    # impacts for the clay dust's hit pellets (dust.gd hit()): [t, at (world), out
                         # (away from the hit body), colour (the hit wrestler's), k (0..1, HARD_DRAIN)]
+var clash_t := -1.0      # the tachiai: the first hard contact between the wrestlers (the clash star), -1 none
 var win_touch := {}     # the bout-ending touch, for the clay dust's win ring (dust.gd win()): {t, at (world,
                         # on the clay), part (the geom), prefix (the loser's), colour (the winner's)}; {} none
 var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
@@ -271,6 +272,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 
 	var events: Array = data.get("events", [])
 	var clash := _add_clash(events)
+	clash_t = clash
 	for ev in events:
 		var p: String = ev["prefix"]
 		_add_grips(ev, p, colour.call(p))

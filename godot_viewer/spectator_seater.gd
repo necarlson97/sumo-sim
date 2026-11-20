@@ -6,7 +6,7 @@ extends RefCounted
 ##   seat(seats, {"density": 0.1})   # a share of the pillows ...
 ##   seat(seats, {"count": 20})      # ... or a head count (wins over density)
 ##   + "shimpan": true / false (the five judges; default true), "shimpan_color":
-##     Color (their robes are its grey, a little varied), "seed": int
+##     Color (their robes are exactly its grey), "seed": int
 ##   + colours, each a Color or a [from, to] range (picked along it per head):
 ##     "robe" (default ROBE), "skin" (default SKIN), "pillow" (default: the
 ##     robe's, a shade darker: PILLOW_SHADE). A single colour gets only a barely
@@ -25,8 +25,8 @@ const GROUP_NOISE := 0.8    # ... and their masu box's, shared
 const YAW_JITTER := 0.18    # rad
 const SCALE := Vector2(0.9, 1.08)
 const SEATS := {"kneel": 0.45, "cross": 0.35, "side": 0.2}
-const ARMS := {"neutral": 0.8, "pray": 0.07, "point": 0.07, "overhead": 0.06}
-const SHIMPAN_TONE := Color("3a3b46")   # robes: this colour's lightness, a little varied
+const ARMS := {"neutral": 1.0}   # for now everyone sits neutral (pray / point / overhead: e.g. 0.07 / 0.07 / 0.06)
+const SHIMPAN_TONE := Color("3a3b46")   # robes: this colour's grey
 const ROBE := Color("d6cfde")           # the ground plane's
 const SKIN := Color("e3dbde")           # a little lighter
 const PILLOW_SHADE := 0.08              # pillows: the robe colours darkened this much
@@ -43,7 +43,8 @@ static func seat(seats: Dictionary, opts := {}) -> Array:
 		var jr := RandomNumberGenerator.new()    # their own stream: judges on or off, the crowd stays the same
 		jr.seed = int(opts.get("seed", 7)) + 991
 		for s in seats.get("shimpan", []):
-			var tone := Spectator.shimpan_robe(Color(opts.get("shimpan_color", SHIMPAN_TONE))).lightened(jr.randf_range(0.0, 0.12))
+			var tone := Spectator.shimpan_robe(Color(opts.get("shimpan_color", SHIMPAN_TONE)))
+			jr.randf()       # (was a lightness jitter; kept so the rest of their stream stays put)
 			out.append({"at": s["at"], "yaw": s["yaw"], "pose": "kneel", "skin": tone(opts.get("skin", SKIN), jr),
 				"robe": tone, "scale": jr.randf_range(0.97, 1.05), "shimpan": true})
 	var n := pillows.size()

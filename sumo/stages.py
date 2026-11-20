@@ -2331,9 +2331,10 @@ class Drills(ShikiriStart, OpponentStage):
 
     Dials: `strength` (B's muscles, weak -> full), `style` (the shaping, high -> its
     floor, never 0: with it gone, slots collapse back to one answer), the hand-hold
-    (a closer start, the pair shifted toward the bales behind B; hiki: a velocity hint
-    backward once touching, `hh_speed` x the hand-hold; every slot: in a hand-hold share of
-    episodes, the hand targets `hand_help` of the way to their spots once near (`_arm_help`); and B advancing in at least
+    (a closer start, the pair shifted toward the bales behind B; every slot: in a hand-hold
+    share of episodes, the slot played all the way (`_helped`: hands onto their spots once
+    near, holding only there, and the slot's play: oshi's press, tsuppari's thrusts, tsuri's
+    lift, the walk-in, hiki's step back then let go and aside, henka's sidestep); and B advancing in at least
     that share of hiki episodes, and always while `hiki_advance` is 1; henka: the pair shifted toward the bales behind A,
     and B slower, by `hh_charge_slow` at full hand-hold). Episode types are the slots (and "own"), so the
     teacher and the per-type difficulty follow each slot on its own."""
@@ -2363,7 +2364,7 @@ class Drills(ShikiriStart, OpponentStage):
     # grip, yank them over) is rung drills_advanced's (its ladder dial 1 -> 0.5, and `hiki_yank`)
     hiki_advance = 1.0
     # hands on them (every slot; since 2026-11-19): each hand's spot on B (`_hand_spots`:
-    # oshi / own their chest, hiki their mawashi, `hand_spread` m either side), paid
+    # their chest, or mawashi (`spot_parts`), hiki on their shoulders, `hand_spread` m either side), paid
     # by potential shaping (gamma Phi' - Phi, Phi = `hand_phi` x exp(-dist / `hand_scale`)
     # per hand) and `hand_on` a step per hand touching or gripping them; the hand-hold
     # blends the hand target actions toward the spots within `hand_help_dist`
@@ -2377,11 +2378,22 @@ class Drills(ShikiriStart, OpponentStage):
                                      # hands on 0.49 of steps but A fell in 8 of 12; 0.5, 0.28 and 1 fall;
                                      # none, 0.15. Short of 1 the hands fall back as B nears (the blend
                                      # stops a share of the gap short), so the spots are now on B's surface
-    # The arm help is all or nothing per episode: on (at `hand_help`, the press, effort and
-    # oshi's walk-in with it) in a hand-hold share of episodes (drawn at reset), off in the
-    # rest. Probe 2026-11-19, oshi at the ladder's hand-hold 0.72 blended part way: hands
-    # 0.53 m from their spots, touching 4% of near steps, 0 wins in 12; all the way, 46%, 12 of 12
-    _arm_help = False
+    # The slot's help is all or nothing per episode: on in a hand-hold share of episodes
+    # (`_helped`, drawn at reset), off in the rest; on, it plays the slot all the way:
+    # the arm help (hands onto their spots, the press, effort) and the slot's hint
+    # (hint_local). Probe 2026-11-19, oshi at the ladder's hand-hold 0.72 blended part way:
+    # hands 0.53 m from their spots, touching 4% of near steps, 0 wins in 12; all the way,
+    # 46%, 12 of 12. The rest of the hand-hold (closer start, room behind, B slower in
+    # henka) still fades with the dial
+    _helped = False
+    # per slot, B's collider the hands are sent to (`_hand_spots`, also the hands-on
+    # shaping's), and while the arm help guides them the only one they may hold
+    # (Wrestler.grip_allow: a hand meeting the mawashi on its way to the chest held on
+    # there, a belt finish, not oshi's). tsuppari strikes with open hands: holds nothing.
+    # henka gets no arm help (it dodges)
+    spot_parts = {"yotsu": "mawashi", "tsuri": "mawashi"}   # else "chest" (hiki: on top of it)
+    no_grip_slots = ("tsuppari",)    # (and hiki in hiki_mode "slap": open hands)
+    no_arm_help_slots = ("henka",)
     hand_press = 0.02                # m, the spots this far into B's surface (a light touch)
     hand_reach = 1.0                 # the spots held within this share of each hand target's range
     # the arm help gives way as B closes in: its spots stepped back toward A by `hand_yield`
@@ -2404,9 +2416,70 @@ class Drills(ShikiriStart, OpponentStage):
     hand_effort = 0.6
     press_slots = ("oshi",)
     # and the legs follow (hint_local): pushing alone, B gave way after the first shove
-    # (18% of my weight) and contact broke with my arms at full reach
-    oshi_walk = 0.4                  # m/s at full hand-hold and balance
+    # (18% of my weight) and contact broke with my arms at full reach. Also yotsu / tsuri
+    # once a hand holds their mawashi (yorikiri: walk them out on the belt), and tsuppari
+    oshi_walk = 0.4                  # m/s at full balance (press_level)
     oshi_walk_keep = 1.0             # s after they last touched me
+    walk_slots = ("oshi", "tsuppari", "yotsu", "tsuri")
+    # tsuppari: the hands thrust in turn, each spot sunk `thrust_depth` m into them for
+    # half of each `thrust_hz` cycle (antiphase), `thrust_back` m short the other half, open handed (grip action at -1) and
+    # at full effort, so each thrust is a strike (strikes.StrikeTracker: a force spike)
+    thrust_hz = 2.0
+    thrust_depth = 0.3               # m into them on the thrust
+    thrust_back = 0.15               # m short of their surface between thrusts (room to gather speed)
+    # tsuri, lift_lab's plan (scripts/lift_lab.py; its best plans carried 0.3-1 of B's
+    # weight; the arms alone, 0.29 at their peak and no tsuri win in 12): the hands on the
+    # belt's sides (`lift_spread` of its half length); once both hold, the hips sink
+    # (A_HEIGHT `lift_sink`) for `lift_gather` s, then over `lift_time` s the hands rise
+    # `lift_up` m and come `lift_in` m toward me, the hips rise to `lift_height` and the
+    # pelvis tilts back (A_PELVIS `lift_pitch`). The walk-in only once carrying
+    # `lift_walk` of their weight (before that it made yoritaoshi)
+    lift_spread = 0.8
+    lift_sink = -0.9
+    lift_gather = 0.6                # s
+    lift_time = 0.8                  # s
+    lift_up = 0.3                    # m
+    lift_in = 0.25                   # m
+    lift_height = 0.6
+    lift_pitch = -0.5
+    lift_walk = 0.5
+    _lift_t0 = None
+    # hiki, a slap-down (hatakikomi): from contact the hands, open, press down on top of
+    # their shoulders (`_hand_spots`: the chest capsule's top, `hiki_over` m past its axis
+    # toward their back, sunk `hiki_down` m) at full effort, while the legs step back at
+    # `hh_speed` (not x my balance: stepping back is what catches me falling back).
+    # Probe 2026-11-19 (drills_simple latest, advancing B, full help): 4 hiki wins and 26
+    # falls in 48 (unhelped: 1 win, 3 falls, the rest pushing B over: oshitaoshi). Until
+    # then the hands held their mawashi, A backed off x balance then let go and stepped
+    # aside: 0 wins, 11-12 falls in 12. Tried and dropped: stepping aside too (0.1-0.6
+    # m/s: more falls), capping the step back at 0.3-1 m, slapping only once they lean
+    # in, softer arms, other slap spots
+    hiki_over = 0.05                 # m
+    hiki_down = 0.2                  # m
+    # hiki_mode "pull" (since 2026-11-19; "slap" is the slap-down above): a pull-down to the side.
+    # The hands, closed, go onto the front-top of their shoulders (`_hand_spots`: the chest
+    # capsule's front surface raised `pull_up` x its radius) at `hand_effort`, holding only their
+    # chest or upper arms (`_pull_geoms`). Once a hand holds (`_pull_t0`), with B coming on: A
+    # strafes away from the side B is on (`_pull_side`, B's pelvis left / right of my heading,
+    # drawn at random within `pull_centre` m) at `pull_strafe` m/s and back at `pull_back`, turns
+    # `pull_turn` rad toward B's side (C_FACE: the arms swing them across me; negative turns away),
+    # and over `pull_time` s the hands pull `pull_down` m down, `pull_in` m toward me and
+    # `pull_across` m toward B's side, at full effort: they come on past where I was and go down
+    hiki_mode = "pull"
+    pull_up = 0.6
+    pull_centre = 0.05               # m
+    pull_strafe = 0.4                # m/s
+    pull_back = 0.15                 # m/s
+    pull_turn = 0.8                  # rad
+    pull_time = 0.5                  # s
+    pull_down = 0.35                 # m
+    pull_in = 0.25                   # m
+    pull_across = 0.35               # m
+    _pull_t0 = None
+    _pull_side = 0.0                 # +1: B on my left (pulled down on my left, me stepping right)
+    # henka (helped): step aside at `side_speed` once B is within `henka_near` m, coming on
+    henka_near = 1.6
+    side_speed = 0.4                 # m/s
     push_goal = 0.6                  # x my weight (strategies.OSHI_FORCE: oshi's shaping pays in full)
     press_rate = 0.5                 # m/s
     press_max = 0.2                  # m into B
@@ -2466,23 +2539,45 @@ class Drills(ShikiriStart, OpponentStage):
         return i == 0
 
     def hint_local(self, env):
-        """hiki, once touching: step back from them (C_VEL), x the hand-hold. oshi,
-        within `oshi_walk_keep` s of touching them: walk into them at `oshi_walk` x the
-        press's balance share, in arm-help episodes (`_arm_help`) (`press_level`), so the push follows B as
-        they give way. No hint walks A at them before that: goto_opponent taught it to
-        find them from the opponent inputs alone (until 2026-11-19 a walk-at-them hint
-        out to 0.95 m)."""
-        k = self.hand_hold_level()
-        tr = self.tracker
-        if k <= 0.0 or self.slot not in ("hiki", "oshi") or tr.t_contact <= 0.0:
+        """The slot's legs (C_VEL, heading frame), in helped episodes (`_helped`), all
+        the way. hiki, once touching: step back from them at `hh_speed`. henka: aside at `side_speed` while they come
+        on within `henka_near`. `walk_slots` (oshi, tsuppari; yotsu, tsuri once a hand
+        holds their mawashi), within `oshi_walk_keep` s of touching them: walk into them
+        at `oshi_walk` x my balance (`press_level`), so the push follows B as they give
+        way. No hint walks A at them before contact: goto_opponent taught it to find them
+        from the opponent inputs alone (until 2026-11-19 a walk-at-them hint out to 0.95 m)."""
+        if not self._helped or self.slot is None:
             return None
+        tr = self.tracker
         g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-        g = g / max(float(np.linalg.norm(g)), 1e-6)
+        dist = float(np.linalg.norm(g))
+        g = g / max(dist, 1e-6)
+        side = np.array([-g[1], g[0]])
+        if self.slot == "henka":
+            coming = tr.line is not None and not tr.passed and dist < self.henka_near
+            return self.side_speed * side if coming else None
+        if tr.t_contact <= 0.0:
+            return None
         if self.slot == "hiki":
-            return -k * self.hh_speed * g
-        if not self._arm_help or tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
+            if self.hiki_mode != "pull":
+                return -self.hh_speed * g
+            if self._pull_t0 is None:
+                return None
+            return -self.pull_back * g - self._pull_side * self.pull_strafe * side
+        if self.slot not in self.walk_slots:
+            return None
+        if self.spot_parts.get(self.slot) == "mawashi" and not self._on_belt(env):
+            return None
+        if self.slot == "tsuri" and tr.carried < self.lift_walk:
+            return None
+        if tr.t_last_touch is None or env.t - tr.t_last_touch > self.oshi_walk_keep:
             return None
         return self.oshi_walk * self.press_level * g
+
+    def _on_belt(self, env) -> bool:
+        """A hand of mine holds their mawashi."""
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        return any(g.active and g.body == body for g in env.me.grips)
 
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
@@ -2490,22 +2585,42 @@ class Drills(ShikiriStart, OpponentStage):
             v = self.hint_local(env)
             if v is not None:
                 c[C_VEL] = v
+            if self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None:
+                # turn toward B's side, relative to facing B now (so it keeps turning with them)
+                g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+                dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.pull_turn
+                c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
         return c
 
+    def _pull_geoms(self, env) -> set:
+        """B's geoms a pulling hiki hand may hold: their chest and upper arms."""
+        m, p = env.model, env.opp.p
+        return {env.opp.chest_geom} | {m.geom(p + "upper_arm_" + s).id for s in "lr"}
+
     def shape_action(self, env, a):
-        """The arm help (`_arm_help` episodes): the hand target and effort actions
-        replaced by hand_hold_prior's, all the way (not Stage's hand_hold_level blend).
-        The replay's control icon (`steering`) also shows while a hint is on.
-        The hip-height action is relative to the asked-for height (as crouch_walk's)."""
+        """The arm help (`_helped` episodes): the hand target and effort actions (and
+        tsuppari's grip) replaced by hand_hold_prior's, all the way (not Stage's
+        hand_hold_level blend), the hands holding only their spot's collider (none for
+        `no_grip_slots`). The replay's control icon
+        (`steering`) also shows while a hint is on. The hip-height action is relative to
+        the asked-for height (as crouch_walk's)."""
         env.me.height_base = self._a_h
         self.steering = 0.0
-        prior = self.hand_hold_prior(env, a) if self._arm_help else None
+        prior = self.hand_hold_prior(env, a) if self._helped else None
         out = a
-        if prior is not None:            # all the way: a part-way blend leaves the hands short of them
-            self.steering = 1.0
+        if prior is None:
+            env.me.grip_allow = None
+        else:
+            if self.slot in self.no_grip_slots or (self.slot == "hiki" and self.hiki_mode != "pull"):
+                env.me.grip_allow = set()
+            elif self.slot == "hiki":
+                env.me.grip_allow = self._pull_geoms(env)
+            else:
+                env.me.grip_allow = {self._spot_geom(env)}
+            self.steering = 1.0          # all the way: a part-way blend leaves the hands short of them
             out = np.where(np.isnan(prior), a, np.nan_to_num(prior))
         if self.hint_local(env) is not None:
-            self.steering = max(self.steering, self.hand_hold_level())
+            self.steering = 1.0
         return out
 
     def opponent_command(self, env, i):
@@ -2561,7 +2676,10 @@ class Drills(ShikiriStart, OpponentStage):
         self.slot = None if kind == "own" else kind
         d = env.data
         k = self.hand_hold_level()
-        self._arm_help = bool(k > 0.0 and rng.random() < k)
+        self._helped = bool(k > 0.0 and rng.random() < k)
+        self._lift_t0 = None
+        self._pull_t0, self._pull_side = None, 0.0
+        self._pull_rng = rng
         shikiri = self._draw_shikiri(rng)
         far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
         sep = (1.0 - k) * rng.uniform(*far) + k * rng.uniform(*near)
@@ -2625,14 +2743,20 @@ class Drills(ShikiriStart, OpponentStage):
             return self._adv_policy(env.observe(1))
         return super().opponent_action(env)
 
+    def _spot_geom(self, env) -> int:
+        """B's geom the hands are sent to (`spot_parts`): their mawashi or chest."""
+        return env.opp.mawashi_geom if self.spot_parts.get(self.slot) == "mawashi" else env.opp.chest_geom
+
     def _hand_spots(self, env) -> np.ndarray:
-        """(2, 3) world: where each of A's hand centres (l, r) should go on B: oshi and
-        own their chest, hiki their mawashi (the waist). On the capsule's axis
+        """(2, 3) world: where each of A's hand centres (l, r) should go on B: their
+        chest (oshi, own, ...) or mawashi (`spot_parts`). On the capsule's axis
         `hand_spread` m to A's left / right of B's midline (held within the capsule),
         then stepped back toward A by the capsule's radius and the hand's, less
-        `hand_press`: a hand there just touches B's surface, not inside them."""
+        `hand_press`: a hand there just touches B's surface, not inside them. hiki: on
+        top of their chest capsule instead (their shoulders), `hiki_over` m past its
+        axis away from me."""
         d, m = env.data, env.model
-        g = env.opp.mawashi_geom if self.slot == "hiki" else env.opp.chest_geom
+        g = self._spot_geom(env)
         c = d.geom_xpos[g].copy()
         axis = d.geom_xmat[g].reshape(3, 3)[:, 2]            # capsule axis (B's left-right)
         half = float(m.geom_size[g][1])
@@ -2641,9 +2765,16 @@ class Drills(ShikiriStart, OpponentStage):
         left = np.array([-t[1], t[0], 0.0])
         back = float(m.geom_size[g][0] + m.geom_size[env.me.hand_geoms[0]][0]) - self.hand_press
         out = []
-        for s in (self.hand_spread, -self.hand_spread):
+        spread = self.lift_spread * half if self.slot == "tsuri" else self.hand_spread
+        for s in (spread, -spread):
             along = float(np.clip(s * (left @ axis), -half, half))
-            out.append(c + along * axis - back * u)
+            if self.slot == "hiki" and self.hiki_mode == "pull":
+                r = float(m.geom_size[g][0])
+                out.append(c + along * axis - back * u + np.array([0.0, 0.0, self.pull_up * r]))
+            elif self.slot == "hiki":
+                out.append(c + along * axis + np.array([0.0, 0.0, back]) + self.hiki_over * u)
+            else:
+                out.append(c + along * axis - back * u)
         return np.array(out)
 
     def _hands_touching(self, env) -> np.ndarray:
@@ -2664,21 +2795,62 @@ class Drills(ShikiriStart, OpponentStage):
 
     def hand_hold_prior(self, env, a):
         """Within `hand_help_dist`: the hand target actions (A_TARGETS rows hand_l,
-        hand_r) `hand_help` of the way toward each hand's spot (_hand_spots);
-        everything else (grip included) the policy's own."""
-        from .wrestler import A_TARGETS
+        hand_r) `hand_help` of the way toward each hand's spot (_hand_spots), moved
+        by the slot's play: oshi's press, tsuppari's thrusts, hiki's slap down, tsuri's
+        lift; the arms' effort; tsuppari's and hiki's grip open. Everything else the
+        policy's own. None (no arm help): `no_arm_help_slots`, or farther than `hand_help_dist`."""
+        from .wrestler import A_GRIP, A_TARGETS
         d, w = env.data, env.me
+        u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
+        self._update_balance(env, u)
         gap = float(np.linalg.norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]))
-        if gap > self.hand_help_dist:
+        if gap > self.hand_help_dist or self.slot in self.no_arm_help_slots:
             return None
         o, Rh, _ = w.heading(d)
         prior = np.full_like(a, np.nan)
         t0 = A_TARGETS.start
-        u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
+        u3 = np.array([u[0], u[1], 0.0])
         vb = d.subtree_linvel[env.opp.b["pelvis"]][:2]          # B's own motion, not A's walk in
         give = float(np.clip(-self.hand_yield * float(vb @ u), *self.hand_yield_max))
         give -= self._update_press(env, u)
-        for h, p in enumerate(self._hand_spots(env) - give * np.array([u[0], u[1], 0.0])):
+        spots = self._hand_spots(env) - give * u3
+        thrust = np.zeros(2)
+        if self.slot == "tsuppari":      # each hand in turn, half a cycle in
+            ph = 2.0 * np.pi * self.thrust_hz * env.t
+            thrust = np.where(np.array([np.sin(ph), -np.sin(ph)]) > 0.0, self.thrust_depth, -self.thrust_back)
+            spots = spots + thrust[:, None] * u3
+            prior[A_GRIP] = -1.0         # open hands
+        if self.slot == "hiki" and self.hiki_mode != "pull":   # open hands pressing down on their shoulders
+            spots = spots - np.array([0.0, 0.0, self.hiki_down])
+            prior[A_GRIP] = -1.0
+        pull = 0.0
+        if self.slot == "hiki" and self.hiki_mode == "pull":   # closed hands; once holding, the pull
+            prior[A_GRIP] = 1.0
+            if self._pull_t0 is None and any(gr.active for gr in w.grips):
+                self._pull_t0 = env.t
+                y = float(env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[1])
+                self._pull_side = float(np.sign(y)) if abs(y) > self.pull_centre else \
+                    float(self._pull_rng.choice([-1.0, 1.0]))
+            if self._pull_t0 is not None:
+                pull = float(np.clip((env.t - self._pull_t0) / self.pull_time, 0.0, 1.0))
+                left3 = np.array([-u[1], u[0], 0.0])
+                spots = spots + pull * (np.array([0.0, 0.0, -self.pull_down]) - self.pull_in * u3
+                                        + self._pull_side * self.pull_across * left3)
+        if self.spot_parts.get(self.slot) == "mawashi":
+            prior[A_GRIP] = 1.0          # closed: grip_allow keeps it to the belt
+        if self.slot == "tsuri":
+            from .wrestler import A_HEIGHT, A_PELVIS
+            held = self._on_belt(env) and all(g.active for g in w.grips)
+            if not held:
+                self._lift_t0 = None
+            elif self._lift_t0 is None:
+                self._lift_t0 = env.t
+            if self._lift_t0 is not None:
+                lift = float(np.clip((env.t - self._lift_t0 - self.lift_gather) / self.lift_time, 0.0, 1.0))
+                spots = spots + lift * (np.array([0.0, 0.0, self.lift_up]) - self.lift_in * u3)
+                prior[A_HEIGHT] = self.lift_sink + lift * (self.lift_height - self.lift_sink)
+                prior[A_PELVIS] = self.lift_pitch * lift
+        for h, p in enumerate(spots):
             off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
             off[1] *= w.mirror_y[h]
             spot = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -self.hand_reach, self.hand_reach)
@@ -2690,10 +2862,25 @@ class Drills(ShikiriStart, OpponentStage):
         # barely pushes)
         from .wrestler import A_EFFORT
         k = min(self._press / self.press_max, 1.0) * self.press_level
+        if self.slot in ("tsuppari", "hiki", "yotsu", "tsuri"):   # strikes, slaps and holds: full
+            k = self.press_level
+        if self.slot == "hiki" and self.hiki_mode == "pull":      # reaching: hand_effort; pulling: full
+            k = pull
         goal = 2.0 * (self.hand_effort + (1.0 - self.hand_effort) * k) - 1.0
         e = a[A_EFFORT.start:A_EFFORT.start + 2]
         prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, goal)
         return prior
+
+    def _update_balance(self, env, u):
+        """`press_level`: 1 while my capture point is over my feet, easing to 0 as it
+        goes `press_back` behind them (away from B: my own push sending me back)."""
+        d, w = env.data, env.me
+        com = d.subtree_com[w.b["pelvis"]]
+        cp = com[:2] + d.subtree_linvel[w.b["pelvis"]][:2] / np.sqrt(9.81 / max(float(com[2]), 0.3))
+        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
+        back = -float((cp - mid) @ u)                          # > 0: behind my feet, away from B
+        lo, hi = self.press_back
+        self.press_level = float(np.clip((hi - back) / max(hi - lo, 1e-6), 0.0, 1.0))
 
     def _update_press(self, env, u) -> float:
         """Step the arm help's press (m into B; see `push_goal`) and return it. 0 outside
@@ -2702,12 +2889,6 @@ class Drills(ShikiriStart, OpponentStage):
             self._press = 0.0
             return 0.0
         d, w, dt = env.data, env.me, env.dt
-        com = d.subtree_com[w.b["pelvis"]]
-        cp = com[:2] + d.subtree_linvel[w.b["pelvis"]][:2] / np.sqrt(9.81 / max(float(com[2]), 0.3))
-        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
-        back = -float((cp - mid) @ u)                          # > 0: behind my feet, away from B
-        lo, hi = self.press_back
-        self.press_level = float(np.clip((hi - back) / max(hi - lo, 1e-6), 0.0, 1.0))
         if not self._hands_touching(env).any():
             self._press = max(0.0, self._press - self.press_rate * dt)
             return self._press

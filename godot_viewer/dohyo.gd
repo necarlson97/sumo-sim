@@ -12,6 +12,9 @@ const CameraCollide = preload("res://camera_collide.gd")
 
 
 ## `radius` is the replay's ring (the bales' inner edge).
+var floor_material: ShaderMaterial    # the floor plane's (venues recolour it)
+
+
 func setup(radius: float) -> void:
 	var TOP := DohyoShape.value("clay_top_half")
 	var BASE := DohyoShape.value("clay_base_half")
@@ -23,7 +26,8 @@ func setup(radius: float) -> void:
 	plane.size = Vector2(60, 60)
 	floor_mi.mesh = plane
 	floor_mi.position.y = -DEPTH
-	floor_mi.material_override = _dohyo_mat(radius, BALE, true)
+	floor_material = _dohyo_mat(radius, BALE, true)
+	floor_mi.material_override = floor_material
 	floor_mi.material_override.set_shader_parameter("base_half", BASE)   # clay spilled round the foot
 	add_child(floor_mi)
 

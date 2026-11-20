@@ -198,94 +198,100 @@ static func pose(c: Dictionary, tau: float, base := "") -> Dictionary:
 	return {"p": p, "look": look}
 
 
-# ---------------------------------------------------------------------- skinned playback
+# ---------------------------------------------------------------------- bone texture
 
-static var _library: AnimationLibrary = null
-static var _anim_names := {}  # [clip name, base] -> animation name
+## The crowd draws spectators as MultiMeshes posed in the vertex shader
+## (crowd.gdshaderinc, spectator_instances.gd) from one texture: a row per clip
+## played from a still pose (row()), every frame's bone skinning matrices
+## (pose x inverse rest, the rest being the seat's mesh, Spectator.crowd_mesh)
+## along it. Rows are added as cues need them; bone_image() is the texture's data.
+## A still spectator plays a row from far ahead of its start: frame 0, the pose.
+
+const BONES := 17                       # Spectator.PARTS
+static var _rows := {}                  # key -> row index
+static var _row_data: Array = []        # per row: Array of frames, each Array of BONES Transform3D (skinning)
+static var _rests := {}                 # seat neutral pose -> [rest^-1 per bone]
 
 
-## The AnimationLibrary every spectator's player shares (animations added to it
-## as needed by animation()).
-static func library() -> AnimationLibrary:
-	if _library == null:
-		_library = AnimationLibrary.new()
-	return _library
+static func _rest_inv(seat_pose: String) -> Array:
+	if not _rests.has(seat_pose):
+		var e := Spectator.blended(seat_pose)
+		_rests[seat_pose] = Spectator.part_xforms(e["p"], e["look"]).map(func(x): return (x as Transform3D).affine_inverse())
+	return _rests[seat_pose]
 
 
-## Clip `c` played from `base` (pose()) as an animation of the rig's bones
-## (Spectator.rig_mesh / skeleton), in library(): its name there. Built once.
-static func animation(c: Dictionary, base: String) -> String:
+## The row for clip `c` played from still pose `base` ("" : c's own "from").
+static func row(c: Dictionary, base := "") -> int:
+	if base == "":
+		base = c["from"]
 	var key := "%s__%s_%d" % [base, c["to"], int(c["variant"])]
-	if library().has_animation(key):
-		return key
-	var anim := Animation.new()
-	var frames: int = (c["p"] as Array).size()
-	anim.length = (frames - 1) / FPS
-	var bones := 0
-	var tracks: Array = []
-	for f in frames:
+	if _rows.has(key):
+		return _rows[key]
+	var inv := _rest_inv(c["from"])
+	var frames: Array = []
+	for f in (c["p"] as Array).size():
 		var e := pose(c, f / FPS, base)
 		var xfs := Spectator.part_xforms(e["p"], e["look"])
-		if tracks.is_empty():
-			bones = xfs.size()
-			for b in bones:
-				var tp := anim.add_track(Animation.TYPE_POSITION_3D)
-				anim.track_set_path(tp, "Skel:b%d" % b)
-				var tr := anim.add_track(Animation.TYPE_ROTATION_3D)
-				anim.track_set_path(tr, "Skel:b%d" % b)
-				tracks.append([tp, tr])
-		for b in bones:
-			var xf: Transform3D = xfs[b]
-			anim.position_track_insert_key(tracks[b][0], f / FPS, xf.origin)
-			anim.rotation_track_insert_key(tracks[b][1], f / FPS, xf.basis.get_rotation_quaternion())
-	library().add_animation(key, anim)
-	return key
+		var mats: Array = []
+		for b in BONES:
+			mats.append((xfs[b] as Transform3D) * (inv[b] as Transform3D))
+		frames.append(mats)
+	_rows[key] = _row_data.size()
+	_row_data.append(frames)
+	return _rows[key]
 
 
-## Give MeshInstance3D `mi` (a spectator) a skeleton and an AnimationPlayer
-## (manual: it moves only when seek()ed) for show_clip(). Returns the player.
-static func attach_player(mi: MeshInstance3D) -> AnimationPlayer:
-	mi.add_child(Spectator.skeleton())
-	var ap := AnimationPlayer.new()
-	ap.name = "Clips"
-	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	ap.add_animation_library("", library())
-	mi.add_child(ap)
-	return ap
+## A row for still pose `base` alone (one frame), e.g. the shimpan's.
+static func still_row(base: String, seat_pose: String) -> int:
+	var key := "%s__still" % base
+	if _rows.has(key):
+		return _rows[key]
+	var inv := _rest_inv(seat_pose)
+	var e := Spectator.blended(base)
+	var xfs := Spectator.part_xforms(e["p"], e["look"])
+	var mats: Array = []
+	for b in BONES:
+		mats.append((xfs[b] as Transform3D) * (inv[b] as Transform3D))
+	_rows[key] = _row_data.size()
+	_row_data.append([mats])
+	return _rows[key]
 
 
-## `mi` showing clip `c` at `tau` s, from seat pose `base` (attach_player()'s
-## player `ap`). start_clip() once, then seek() each frame, is the cheap way.
-static func show_clip(mi: MeshInstance3D, ap: AnimationPlayer, c: Dictionary, base: String, tau: float) -> void:
-	start_clip(mi, ap, c, base)
-	ap.seek(clampf(tau, 0.0, float(c["len"])), true)
+## The bone data as an image (RGBA float, each matrix three texels: its
+## rows, frames along x, rows down y) and per row its frame count, for
+## crowd.gdshaderinc. Built fresh each call (the caller keeps the texture).
+static func bone_image() -> Dictionary:
+	var most := 1
+	for frames in _row_data:
+		most = maxi(most, frames.size())
+	var w := most * BONES * 3
+	var h := maxi(_row_data.size(), 1)
+	var data := PackedFloat32Array()
+	data.resize(w * h * 4)
+	for r in _row_data.size():
+		var frames: Array = _row_data[r]
+		for f in frames.size():
+			for b in BONES:
+				var m: Transform3D = frames[f][b]
+				var o := (r * w + (f * BONES + b) * 3) * 4
+				for k in 3:
+					data[o + k * 4] = m.basis.x[k]
+					data[o + k * 4 + 1] = m.basis.y[k]
+					data[o + k * 4 + 2] = m.basis.z[k]
+					data[o + k * 4 + 3] = m.origin[k]
+	var counts := PackedFloat32Array()
+	counts.resize(256)
+	for r in mini(_row_data.size(), 256):
+		counts[r] = (_row_data[r] as Array).size()
+	return {"image": Image.create_from_data(w, h, false, Image.FORMAT_RGBAF, data.to_byte_array()), "frames": counts,
+		"rows": _row_data.size()}
 
 
-## `mi` onto its seat's skinned mesh, playing clip `c` (from `base`) in `ap`.
-static func start_clip(mi: MeshInstance3D, ap: AnimationPlayer, c: Dictionary, base: String) -> void:
-	var rig := Spectator.rig_mesh(c["from"], mi)
-	if mi.mesh != rig["mesh"]:
-		mi.mesh = rig["mesh"]
-		mi.skin = rig["skin"]
-		mi.skeleton = NodePath("Skel")
-	var name := animation(c, base)
-	if ap.assigned_animation != name:
-		ap.play(name)
-
-
-## `mi` back to its still pose `pose` (the shared baked mesh, no skin); the
-## skeleton is set to it too, so anything riding a bone (a face) stays put.
-static func show_still(mi: MeshInstance3D, pose: String, host: Node, force := false) -> void:
-	var m := Spectator.bake(pose, host)
-	if mi.mesh == m and not force:
-		return
-	mi.mesh = m
-	mi.skin = null
-	mi.skeleton = NodePath()
-	var sk := mi.get_node_or_null("Skel") as Skeleton3D
-	if sk:
-		var e := Spectator.blended(pose)
-		var xfs := Spectator.part_xforms(e["p"], e["look"])
-		for b in xfs.size():
-			sk.set_bone_pose_position(b, (xfs[b] as Transform3D).origin)
-			sk.set_bone_pose_rotation(b, (xfs[b] as Transform3D).basis.get_rotation_quaternion())
+## Bone `b`'s pose (the spectator's frame) on row `r` at `tau` s into it.
+static func bone_pose(r: int, b: int, tau: float, seat_pose: String) -> Transform3D:
+	var frames: Array = _row_data[r]
+	var f := clampf(tau * FPS, 0.0, frames.size() - 1.0)
+	var i0 := int(floor(f))
+	var i1 := mini(i0 + 1, frames.size() - 1)
+	var m: Transform3D = (frames[i0][b] as Transform3D).interpolate_with(frames[i1][b], f - i0)
+	return m * (_rest_inv(seat_pose)[b] as Transform3D).affine_inverse()

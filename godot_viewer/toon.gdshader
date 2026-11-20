@@ -74,5 +74,5 @@ void fragment() {
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
 	vec3 k = mix(vec3(1.0), shade, s) * (1.0 - hatch * s * look_hatch(FRAGCOORD.xy / hatch_px));
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * k;
+	DIFFUSE_LIGHT += look_reach(ATTENUATION, LIGHT_IS_DIRECTIONAL) * LIGHT_COLOR / PI * k;
 }

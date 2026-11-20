@@ -1,4 +1,4 @@
-# Venues: one arena per stable (ideas, nothing built yet)
+# Venues: one arena per stable
 
 Each stable hosts a basho in its own hall (`arena` in `data/stables/<id>.json`).
 The idea: a replay arena scene per stable, built round the same dohyo.
@@ -209,19 +209,53 @@ Covering the spread you listed, with one stable per slot:
   sweeps the floor over the replay as a clock.
 - **Cameras**: mostly open; the mobile and its strings are what to check.
 
-## Open questions
+## Decisions
 
-1. Which venue a replay shows: the basho host (`banzuke_data.host`), or the
-   east wrestler's stable, or a choice per replay?
-2. Do venues replace the current crowd layout, or reuse `spectator_pillows.gd`
-   with per-venue layouts (one row, boats, terraces)? I'd suggest the seater
-   stays and each venue gives its own list of seat transforms.
-3. Should the makuuchi dohyo-iri and the announcer's ringside scene take the
-   host's venue too? (Ringside would then come for free with the inherited
-   markers.)
-4. Day/night: allow per-venue sky and sun (Lost Spirits needs it), or keep one
-   light rig and fake night with the backdrop?
-5. Order to build: I'd do the base (`venue_base.tscn`, palette, cam markers,
-   the obstruction check) with the neutral venue first, then one indoor
-   (Royal Bloods) and one outdoor (Wind Walkers) to prove the structure, then
-   the rest.
+1. **Which venue**: a honbasho bout's replay names its venue (the host's;
+   to be implemented in `sumo/honbasho.py`'s replay meta). Any replay can be
+   tried in another with a flag (`--venue=ID`). Replays that name none keep
+   today's mostly empty dohyo, and the flat ground stays for stages that
+   don't wrestle on the dohyo.
+2. **Seating is the venue's**: each venue places its own seats (empties the
+   seater fills, in place of `spectator_pillows.gd`'s layout). Spectators may
+   sit inside the keep-out zone (being knocked over is well defined now), but
+   only on the ground plane; outside it they can sit higher (bleachers, stone
+   walls, ...).
+3. **Dohyo-iri and the announcer** can name a venue; otherwise they use the
+   replay's, or the default.
+4. **Sky and lighting are the venue's** to set.
+5. **First venue**: Throne Hall (Royal Bloods), to learn the lessons the
+   others inherit. Wanted: thick pillars, taiko drums, a tsuriyane, fusa
+   tassels swinging with heavy impacts, small and intimate with interior
+   lighting, the fog drawn in as if the air were smoky, few cushions and
+   not all of them full.
+
+## Status
+
+Built so far (Throne Hall first, to learn from):
+
+- `godot_viewer/venues/venue.gd`: the base (palette from the stable's hue,
+  parts, environment + key light + fog, seats, reactions). `venue_base.tscn` is
+  it with the Dohyo; each venue inherits it (`royal_bloods.tscn`).
+- `venues/venue_part.gd` and `venues/parts/*.gd`: @tool props built from the
+  palette by role (`block`, `pillar`, `tsuriyane` with the fusa, `taiko`,
+  `throne`, `hall_walls`, `seat_row`), so they show in the editor too.
+  `venue_mesh.gd`: lathe / prism / hull-outline helpers.
+- The replay viewer: `--venue=ID` (or meta "venue"; `--venue=none` the bare
+  dohyo), `--venue-hue=H` to try another stable's colour; `--bare` hides the UI
+  for stills. The crowd sits on the venue's SeatRows, in its colours, as full as
+  its `crowd_mode` unless `--crowd=` / A says otherwise.
+- Lessons so far:
+  - Stable `hue`s are HSV hues; the palette converts them to OK-HSL.
+  - Interior light: a dim key light plus an omni lamp in the roof makes a pool
+    round the ring. Toon `light()`s now scale local lights by
+    `look_reach()` (look.gdshaderinc), or the light clusters show as blocks.
+  - Cutaways: walls hide while the camera is outside them, and the roof
+    while it stands between a camera above the eaves and the ring.
+  - Gold and white pull the eye hardest: keep them muted, off head height.
+  - Footwork thuds reach 4 kN, a body hitting the clay 2.5 kN: the fusa count
+    a foot's thud at a third.
+
+Not yet: cam_* markers in the venue (inherited, overridable) and the
+obstruction check; the announcer's and dohyo-iri's venue choice; honbasho
+writing "venue" into its replays.

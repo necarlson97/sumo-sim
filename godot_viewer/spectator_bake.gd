@@ -16,6 +16,7 @@ const Style = preload("res://style.gd")
 const Spectator = preload("res://spectator.gd")
 const SpectatorPoses = preload("res://spectator_poses.gd")
 const Clips = preload("res://spectator_clips.gd")
+const Instances = preload("res://spectator_instances.gd")
 
 const GAP := Vector2(0.95, 2.4)     # m between figures, between seat rows
 const PAUSE := 0.6                  # s still between loops
@@ -29,7 +30,7 @@ var paused := false
 var t := 0.0
 var shot := {}
 var from_arms := "neutral"
-var _actors: Array = []             # {mi, ap, clip, base}
+var _inst: Node3D
 var _period := 1.0
 var _drag := false
 
@@ -72,6 +73,7 @@ func _build_actors() -> void:
 	var seats: Array = by_seat.keys()
 	var cols := Clips.ACTIONS.size() * Clips.VARIANTS.size()
 	var longest := 0.0
+	var people: Array = []
 	for r in seats.size():
 		var seat: String = seats[r]
 		var base: String = by_seat[seat].get(from_arms, by_seat[seat]["neutral"])
@@ -84,13 +86,8 @@ func _build_actors() -> void:
 				cushion.material_override = Style.toon(Color("c4bccd"), 0.004)
 				cushion.position = at - Vector3(0, 0.035, 0)
 				add_child(cushion)
-				var mi := MeshInstance3D.new()
-				mi.position = at
-				mi.mesh = Spectator.bake(base, self)      # overrides need a mesh; show_clip swaps in the skinned one
-				add_child(mi)
-				mi.set_surface_override_material(0, Style.toon(Color("e3dbde")))
-				mi.set_surface_override_material(1, Style.toon(Color(Spectator.ROBES[col % Spectator.ROBES.size()])))
-				var ap := Clips.attach_player(mi)
+				people.append({"base": Transform3D(Basis(), at), "seat": seat, "row": Clips.row(c, base), "start": 0.0,
+					"robe": Color(Spectator.ROBES[col % Spectator.ROBES.size()]), "skin": Color("e3dbde")})
 				var label := Label3D.new()
 				label.text = "%s %s %d" % [seat, action, int(c["variant"])]
 				label.font_size = 28
@@ -99,9 +96,11 @@ func _build_actors() -> void:
 				label.outline_size = 0
 				label.position = at + Vector3(0, -0.12, 0.35)
 				add_child(label)
-				_actors.append({"mi": mi, "ap": ap, "clip": c, "base": base})
 				longest = maxf(longest, float(c["len"]))
 				col += 1
+	_inst = Instances.new()
+	add_child(_inst)
+	_inst.setup(people)
 	_period = longest + PAUSE
 	target = Vector3(0, 0.5, -(seats.size() - 1) * GAP.y * 0.5)
 
@@ -112,8 +111,7 @@ func _process(delta: float) -> void:
 	var tau := fmod(t, _period)
 	if shot.has("at"):
 		tau = float(shot["at"])
-	for a in _actors:
-		Clips.show_clip(a["mi"], a["ap"], a["clip"], a["base"], tau)
+	_inst.set_time(tau)
 	if shot.has("path") and t > 0.5:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(shot["path"])

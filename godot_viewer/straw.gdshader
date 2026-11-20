@@ -44,5 +44,5 @@ void vertex() {
 
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, 0.12, 0.6);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(1.0), shade, s);
+	DIFFUSE_LIGHT += look_reach(ATTENUATION, LIGHT_IS_DIRECTIONAL) * LIGHT_COLOR / PI * mix(vec3(1.0), shade, s);
 }

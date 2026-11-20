@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://venues/venue.gd" id="1"]
+[ext_resource type="PackedScene" path="res://dohyo.tscn" id="2"]
+
+[node name="Venue" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Dohyo" parent="." instance=ExtResource("2")]
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="Seats" type="Node3D" parent="."]

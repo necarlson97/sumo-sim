@@ -39,6 +39,26 @@ none on in training replays, and in bouts stiff ones on sanyaku and up (by roste
 and ropes on everyone else. From Git Bash, the same path is
 `"/f/Program Files (x86)/SteamLibrary/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"`.
 
+Diagnosis stills (`shot_plan.gd`; use these to check what a reward, hand-hold or
+fix actually does, rather than reading logs alone): `--clean` drops the HUD, cards,
+panel, gyoji and crowd but keeps the event icons in the scene (hand-hold arrows, holds,
+verdicts); `--extra-clean` drops those too; `--at=` takes seconds,
+moments (`start end result contact grip a_grip b_grip a_tilt b_tilt a_fall b_fall a_down
+b_down a_out b_out win`, offsets `contact+0.3`) and ranges (`a_tilt..end:4`); `--view=`
+`side,far_side,above,three_quarter,a,b` is placed from the pelvises at each still (A on the
+left); `--stamp` labels them, `--sheet` adds `<out>_sheet.png` (rows times, columns views),
+`--events` prints the moments and quits, `--size=WxH`. More than one still saves
+`<out>_NN_<moment>_<view>.png`. Batches to feed it: `scripts\probe.py --goal G --n N
+[--unassisted] [--helped on|off] [--set dial=v] [--which best]` records episodes as
+training (or the gate) runs them into `runs/probe/<goal>/`, one verdict line each. After
+diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) so they
+can confirm the reading:
+
+```powershell
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --replay=F:bs
+.json --clean --shot=F:bs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
+```
+
 The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles off / shimpan only /
 10% / 50% / 100% of the cushions, `-- --crowd=off|shimpan|N%|N` (N: a head count) starts
 on one, `--crowd-faces` gives them faces. Cushions are `spectator_pillows.gd` (venue
@@ -48,25 +68,43 @@ compass north -Z), `spectator_seater.gd` fills them nearest the ring first with 
 `pillow`, each a Color (a barely perceptible hue shift) or a `[from, to]` range; defaults
 robe d6cfde (the ground plane's), skin e3dbde, pillows the robe's a shade darker, so the
 crowd almost blends in. `spectator.gd` is the figure (the announcer's rig and shapes, no
-face; each pose baked once into one shared skin + robe mesh; `rig_mesh` the same parts
-skinned, one rigid bone each, posed by `announcer_figure.gd` `part_xforms`), poses in
-`spectator_poses.gd` (pose library "Spectators" tab, the announcer editor on that file).
-Moves are clips (`spectator_clips.gd`): each seat into overhead / pray / point and back,
-3 variants, recorded from the spring body into `spectator_clips.json` by
+face), poses in `spectator_poses.gd` (pose library "Spectators" tab, the announcer editor
+on that file). Moves are clips (`spectator_clips.gd`): each seat into overhead / pray /
+point and back, 3 variants, recorded from the spring body into `spectator_clips.json` by
 `res://spectator_bake.tscn` (`-- --rebake` after changing a pose or the clips' VARIANTS;
-`--from=pray` plays them from another arm pose; `--shot= --at=`), which plays them all
-through the crowd's own path: the seat's skinned mesh + an AnimationPlayer (manual,
-`seek`ed). Shimpan are kneeling spectators in grey robes. The replay cues reactions
-(`crowd.gd` `_plan_reactions`): at the bout-ending touch (event_icons `win_touch`, else a
-decided result's t) a cheer wave goes out from the bales (`WAVE_SPEED`), each non-shimpan
-playing an "overhead" clip. Knocks: `LEAD` before a wrestler part first touches a
+`--from=pray` plays them from another arm pose; `--shot= --at=`). The crowd is drawn by
+`spectator_instances.gd`: a MultiMesh per seat (`Spectator.crowd_mesh`, low poly, each
+vertex's part in UV2.x), every spectator an instance posed in the vertex shader
+(`crowd.gdshaderinc`, `crowd_toon` / `crowd_outline.gdshader`) from a bone texture (per
+row, a clip played from a still pose: every frame's part matrices, `announcer_figure.gd`
+`part_xforms`), with its own row, start time and colours in INSTANCE_CUSTOM, so the CPU
+sets one uniform a frame; the bake scene draws through it too. Shimpan are kneeling
+spectators in grey robes; everyone sits in a seat's neutral pose for now (seater `ARMS`).
+The replay cues reactions (`crowd.gd` `_plan_reactions`, one clip at a time each: a cue
+landing mid-clip is dropped, but the win cheer waits for it): `TACHIAI_SHARE` cheer at the
+clash (event_icons `clash_t`); a wrestler's pelvis coming within `EDGE_IN` of the bales has
+those in the `EDGE_SLICE` pie slice toward it point or pray (`EDGE_ODDS`); and at the
+bout-ending touch (event_icons `win_touch`, else a decided result's t) everyone cheers
+("overhead") in a wave out from the nearest spectator (who goes exactly then; `WAVE_SPEED`
+20 m/s). Knocks: `LEAD` before a wrestler part first touches a
 spectator (found once per replay) the still one is swapped for a simulated one, the
 gyoji's active ragdoll (`point_body.gd`, shared with `gyoji.gd`: springs to a pose, knocked
-over flailing, clutching the hit, going limp), which the wrestler then really hits; falling
-ones push each other and swap in any still one they touch (dominoes). Simulated on the
-replay clock from the first swap (going back re-simulates). `replay_geoms.gd` is the
-replay's wrestler parts as capsules for both. `--crowd-bench=S` prints frame times for
-every setting; `--crowd-bake=0` draws live parts, `--crowd-shadows=0` drops their shadows.
+over flailing, clutching the hit, going limp), which the wrestler then really hits. Only a
+wrestler's touch does that: still spectators are fixed colliders (`STILL_CAPS`,
+`colliders_near`, the gyoji's too) that falling ones land against, so no pile-ups. The
+gyoji and the crowd's bodies are recorded (`sim_recording.gd`) ahead of the playhead, so
+playing and scrubbing just look up frames; the crowd's run coarser (`SIM_H` 1/60 s,
+`SIM_ITER` 4). `replay_geoms.gd` is the replay's wrestler parts as capsules for both. `--crowd-bench=S` prints frame times for
+every setting (a full house now costs ~0.4 ms, wave included); `--crowd-bake=0` draws
+live parts, `--crowd-shadows=0` drops their shadows.
+
+Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the dohyo,
+`venues/<stable_id>.tscn` inheriting `venue_base.tscn` (venue.gd: palette by role from the
+stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
+parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
+`-- --venue=royal_bloods` (`none`: the bare dohyo), `--venue-hue=H` recolours it, `--bare`
+hides the UI but keeps crowd and gyoji (for venue stills). Throne Hall (`royal_bloods`) is
+the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne.
 
 The kimarite museum is a second scene in the same project: append
 `res://kimarite_museum.tscn` after `--path ...`, e.g.

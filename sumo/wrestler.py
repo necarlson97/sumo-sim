@@ -194,6 +194,10 @@ class Wrestler:
         # a training dial on this wrestler's holding force (x the cap; SumoEnv.reset
         # puts it back to 1 each episode, a stage may lower it): a weaker hold slips sooner
         self.grip_scale = 1.0
+        # a helper's say over what this wrestler's hands may hold: None, anything; else
+        # only these geoms (opponent's), and a hold on any other body lets go (a stage's
+        # arm help: Drills.shape_action). SumoEnv.reset puts it back to None
+        self.grip_allow: set[int] | None = None
         self.k = self.body.height / 1.80
         self.mass_scale = self.body.mass / 75.0
 
@@ -539,6 +543,8 @@ class Wrestler:
             self._grip_fatigue(dt)      # nothing to hold, but a clenched fist still tires
             return
         body_f = self.muscles.body_factor()
+        allow = self.grip_allow
+        allow_bodies = None if allow is None else {grippable[x][0] for x in allow if x in grippable}
         for h, g in enumerate(self.grips):
             cmd = self.grip_cmd[h]
             g.cooldown = max(0.0, g.cooldown - dt)
@@ -548,7 +554,7 @@ class Wrestler:
                 g.force[:] = 0.0
                 if cmd > cfg.engage_threshold and g.cooldown <= 0.0:
                     # prefer the strongest hold among the things this hand touches
-                    options = [grippable[x] for x in touching[h] if x in grippable]
+                    options = [grippable[x] for x in touching[h] if x in grippable and (allow is None or x in allow)]
                     if options:
                         g.body, g.max_force, base, g.reach = max(options, key=lambda o: o[1])
                         g.k = base * self.body.strength_scale / 1.5 / g.reach
@@ -557,7 +563,7 @@ class Wrestler:
                         g.local = R.T @ (p_h - d.xpos[g.body])
                         g.lift = self._skin(d, g.body, p_h)[0]
                         g.prev_stretch = None
-            elif cmd < cfg.release_threshold:
+            elif cmd < cfg.release_threshold or (allow_bodies is not None and g.body not in allow_bodies):
                 g.body = -1
                 g.force[:] = 0.0
                 g.ended = "release"

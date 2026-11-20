@@ -106,12 +106,15 @@ extends Node3D
 ## gunbai), or they are hidden (G). The walk cycle runs off how fast the
 ## gyoji's root actually moves, so it walks whenever the orbit point moves.
 ##
-## The simulation runs on the replay clock at a fixed step, so pause, speed,
-## stepping and --shot all work; going back in time re-simulates from the start.
+## The simulation runs on the replay clock at a fixed step and is recorded
+## (sim_recording.gd) ahead of the playhead, so pause, speed, stepping,
+## scrubbing and --shot just look it up; a shove (P) or another crowd (its
+## still spectators are colliders once the gyoji is out by them) re-records.
 
 const Style = preload("res://style.gd")
 const PointBody = preload("res://point_body.gd")
 const ReplayGeoms = preload("res://replay_geoms.gd")
+const SimRecording = preload("res://sim_recording.gd")
 
 ## 0 for the gyoji; 1 for a second one (main.tscn's Gyoji2), who only comes
 ## out in staff mode, starting opposite the first, to share the pushes.
@@ -124,6 +127,10 @@ const H := PointBody.H
 const ITERATIONS := PointBody.ITERATIONS
 const GRAVITY := PointBody.GRAVITY
 const MAX_STEPS := 2400                # per rendered frame, when catching up
+const AHEAD := 3000                    # us a frame spent recording ahead of the playhead
+const END_HOLD := 1.5                  # s recorded past the last frame (the viewer holds it)
+const CROWD_NEAR := 0.6                # m inside the mound's foot the gyoji's hips must be past to meet the crowd
+const CROWD_REACH := 1.4               # m from the hips: the crowd's colliders taken
 const ORBIT_IN := 0.3                  # m inside the bales' inner edge
 const ORBIT_SPEED := 1.6               # m/s along the circle at most
 const ORBIT_ACCEL := 5.0               # m/s^2
@@ -257,6 +264,10 @@ var _foot_local: Array = []            # each foot's box in its ankle-toe frame
 
 # state
 var _sim_t := 0.0
+var _play_t := 0.0                     # the playhead
+var _rec := SimRecording.new(H)        # the simulation, recorded (_snap()): playing and scrubbing look it up
+var _crowd_v := -1                     # the crowd's collider_version recorded against
+var _ccaps: Array = []                 # the crowd's colliders near the gyoji this step
 var _b: PointBody = PointBody.new(EXTRA_MASS, EXTRA_RADIUS)   # the body (point_body.gd)
 var _orbit_a := 0.0
 var _orbit_v := 0.0                    # rad/s
@@ -264,7 +275,7 @@ var _swap_to := NAN                    # angle of a spot switched to, or NAN
 var _dir := 0                          # way round the circle, while moving
 var _facing := Vector3.FORWARD
 var _phase := 0.0
-var _sweat: Array = []                 # [spawn time, position, velocity], flung while flailing
+var _sweat: Array = []                 # [spawn time, position, velocity], every droplet flung while flailing (drawn by age)
 var _sweat_acc := 0.0
 var _sweat_rng := RandomNumberGenerator.new()
 var _look_bodies: Array = []           # replay body indices that can be looked at
@@ -272,7 +283,6 @@ var _look_target := -1                 # one of them, or -1: straight ahead
 var _look_next := 0.0                  # sim time to pick again
 var _look_rng := RandomNumberGenerator.new()
 var _look := Vector2.ZERO              # head (yaw, pitch down) off the torso, radians
-var _look_prev := Vector2.ZERO
 var _sweat_mi: Array = []
 var _gunbai_free := false
 var _shoves: Array = []                # [replay time, velocity change], from P / --push-gyoji
@@ -336,33 +346,62 @@ func _process(_delta: float) -> void:
 			(c as Node3D).visible = false
 		return
 	var t: float = maxf(float(host.get("play_time")), 0.0)
-	if t < _sim_t - 1e-6:
-		_reset()
-	var steps := 0
-	while _sim_t + H <= t + 1e-9 and steps < MAX_STEPS:
-		_step()
-		steps += 1
-	_draw(clampf((t - (_sim_t - H)) / H, 0.0, 1.0))
+	_play_t = t
+	var crowd := _crowd()
+	var v: int = crowd.collider_version if crowd else -1
+	if v != _crowd_v:
+		_crowd_v = v
+		_restart()
+	_rec.run(_record_step, t, (_frames.size() - 1) * _dt + END_HOLD, AHEAD, MAX_STEPS)
+	var pr := _rec.pair(t)
+	_draw(pr[0], pr[1], pr[2])
 	_draw_sweat(t)
 	_face.update(t)
-	_hide_staffed_arrow(host)
+	_hide_staffed_arrow(host, pr[0])
+
+
+## Start the recording again from the first state (new inputs: a replay, a shove, another crowd).
+func _restart() -> void:
+	_reset()
+	_rec.clear()
+	_rec.push(_snap())
+
+
+func _record_step() -> void:
+	_step()
+	_rec.push(_snap())
+
+
+## What drawing needs of the state after a step.
+func _snap() -> Dictionary:
+	var staffed := not _b.knocked and _staff_w >= 0.5 and not _aim.is_empty()
+	return {"x": _b.x.duplicate(), "look": _look, "knocked": _b.knocked, "point": _point,
+		"staffed": float(_aim["t0"]) if staffed else NAN}
+
+
+## The crowd (crowd.gd) beside us, if any: its still spectators are colliders.
+func _crowd() -> Node:
+	for c in get_parent().get_children():
+		if c.has_method("colliders_near"):
+			return c
+	return null
 
 
 ## While the staff is home on a push, hide that push's arrow but keep its
 ## force label (event_icons.gd shows the whole arrow node each frame, the
 ## viewer, our parent, updating its icons before we run; it never touches the
 ## node's parts, so every other push's are shown again here).
-func _hide_staffed_arrow(host: Node) -> void:
+func _hide_staffed_arrow(host: Node, snap: Dictionary) -> void:
 	if not _staff_mode:
 		return
 	var icons = host.get("icons")
 	if icons == null or not "pushes" in icons:
 		return
-	var staffed := not _b.knocked and _staff_w >= 0.5 and not _aim.is_empty() and is_visible_in_tree()
+	var staffed := not is_nan(snap["staffed"]) and is_visible_in_tree()
 	for p in icons.pushes:
 		if _owner_of(float(p["t0"])) != which:
 			continue            # the other gyoji's to show or hide
-		var hide := staffed and absf(float(p["t0"]) - float(_aim["t0"])) < 1e-6
+		var hide := staffed and absf(float(p["t0"]) - float(snap["staffed"])) < 1e-6
 		for c in (p["node"] as Node3D).get_children():
 			if c is MeshInstance3D:
 				(c as MeshInstance3D).visible = not hide
@@ -400,7 +439,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_G:
 			visible = not visible
 		elif event.keycode == KEY_P and _ready_ok:
-			_add_shove(_sim_t)
+			_add_shove(_play_t)
+			_restart()
 
 
 ## A shove at replay time t: a random way round, a little upward.
@@ -511,7 +551,7 @@ func _setup(data: Dictionary) -> void:
 	_assign_pushes()
 	_build_body(data.get("looks", {}))
 	_ready_ok = true
-	_reset()
+	_restart()
 
 
 ## A wrestler geom as a capsule in its body's frame: {body, a, b, r}. Spheres
@@ -809,7 +849,6 @@ func _reset() -> void:
 	_look_target = -1
 	_look_next = 0.0
 	_look = Vector2.ZERO
-	_look_prev = Vector2.ZERO
 	_gunbai_free = false
 	_b.push_time = 0.0
 	_point = ""
@@ -1105,6 +1144,12 @@ func _step() -> void:
 			near = true
 	if near:
 		_cache_wrestlers(fr, t)
+	_ccaps = []
+	var hp := (_b.x[HIP_L] + _b.x[HIP_R]) * 0.5
+	var crowd := _crowd()
+	if crowd and not _flat and maxf(absf(hp.x), absf(hp.z)) > CLAY_BASE - CROWD_NEAR:
+		_ccaps = crowd.colliders_near(hp, CROWD_REACH)
+	var caps: Array = (_wcache if near else []) + _ccaps
 	var friction := PointBody.FRICTION_DOWN if _b.knocked else PointBody.FRICTION_STAND
 	for it in ITERATIONS:
 		# hands on the levelled staff: held there, the arms (and body) follow
@@ -1118,8 +1163,8 @@ func _step() -> void:
 			_b.solve_link(GB_GRIP, GB_TIP, GUNBAI_LEN)
 			_b.solve_link(GB_GRIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.6, 0.15).length())
 			_b.solve_link(GB_TIP, GB_SIDE, Vector2(GUNBAI_LEN * 0.4, 0.15).length())
-		if near and (it == 0 or it == ITERATIONS - 1):
-			_collide_wrestlers(it == 0)
+		if not caps.is_empty() and (it == 0 or it == ITERATIONS - 1):
+			_collide_wrestlers(it == 0, caps)
 		if _b.knocked and it % 2 == 1:
 			_b.collide_self()
 		for i in sim:
@@ -1144,14 +1189,15 @@ static func _ground(x: float, z: float) -> float:
 
 
 ## Wrestler parts push the gyoji's parts (and the dropped gunbai / staff) out
-## of them; a fast or lasting push knocks the gyoji over.
-func _collide_wrestlers(first: bool) -> void:
+## of them; a fast or lasting push knocks the gyoji over. `caps` also has the
+## crowd's still spectators near them (fixed, never knocking).
+func _collide_wrestlers(first: bool, caps: Array) -> void:
 	var colliders: Array = PointBody.COLLIDERS
 	if _gunbai_free:
 		colliders = colliders + [[GB_GRIP, GB_TIP, 0.02]]
 	if _staff_free:
 		colliders = colliders + [[ST_TIP, ST_BUTT, STAFF_R]]
-	_b.collide_capsules(_wcache, colliders, first, _sim_t)
+	_b.collide_capsules(caps, colliders, first, _sim_t)
 
 
 func _knock(hit := {}) -> void:
@@ -1205,7 +1251,6 @@ func _lookable(a: Vector2) -> bool:
 ## (looking round again every LOOK_RETRY) or while knocked over. The head turns
 ## toward it smoothly.
 func _update_look(t: float, fr: Array) -> void:
-	_look_prev = _look
 	var goal := Vector2.ZERO
 	if _b.knocked:
 		_look_target = -1
@@ -1446,8 +1491,6 @@ func _fling_sweat(t: float) -> void:
 		var out := Vector3(cos(a), 0.0, sin(a))
 		var vel := out * _sweat_rng.randf_range(SWEAT_SPEED.x, SWEAT_SPEED.y) 			+ Vector3.UP * _sweat_rng.randf_range(SWEAT_UP.x, SWEAT_UP.y) + _b.v[HEAD]
 		_sweat.append([t, _b.x[HEAD] + (out + Vector3.UP * 0.5).normalized() * RADIUS[HEAD], vel])
-	while not _sweat.is_empty() and t - float(_sweat[0][0]) > SWEAT_LIFE + H:
-		_sweat.pop_front()
 
 
 func _draw_sweat(t: float) -> void:
@@ -1465,22 +1508,26 @@ func _draw_sweat(t: float) -> void:
 		(_sweat_mi[i] as MeshInstance3D).visible = false
 
 
-func _draw(alpha: float) -> void:
+## Draw the recorded state between snapshots `sa` and `sb` (_snap()), `alpha` of the way.
+func _draw(sa: Dictionary, sb: Dictionary, alpha: float) -> void:
+	var xa: PackedVector3Array = sa["x"]
+	var xb: PackedVector3Array = sb["x"]
+	var knocked: bool = sb["knocked"]
 	var p := PackedVector3Array()
 	p.resize(N_ALL)
 	for i in N_ALL:
-		p[i] = _b.prev[i].lerp(_b.x[i], alpha)
+		p[i] = xa[i].lerp(xb[i], alpha)
 	for k in LIMBS.size():
 		var l: Array = LIMBS[k]
 		_place_along(_limb_mi[k], p[l[0]], p[l[1]], Vector3.UP)
 	var frame := PointBody.torso_frame(p)
 	for k in FEET.size():
-		var up := frame.basis.y if _b.knocked else Vector3.UP
+		var up := frame.basis.y if knocked else Vector3.UP
 		var mi: MeshInstance3D = _foot_mi[k]
 		mi.global_transform = _foot_frame(p[FEET[k][0]], p[FEET[k][1]], up) * _foot_local[k]
 	_hand_mi[0].global_position = p[HAND_L]
 	_hand_mi[1].global_position = p[HAND_R]
-	var look := _look_prev.lerp(_look, alpha)
+	var look: Vector2 = (sa["look"] as Vector2).lerp(sb["look"], alpha)
 	_head_mi.global_transform = Transform3D(frame.basis * Basis(Vector3.UP, look.x) * Basis(Vector3.RIGHT, look.y), p[HEAD])
 	var left := frame.basis.x
 	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
@@ -1495,7 +1542,7 @@ func _draw(alpha: float) -> void:
 	x = x.normalized()
 	var normal := x.cross(tip)
 	_gunbai_mi.global_transform = Transform3D(Basis(x, tip, normal), p[GB_GRIP] + tip * GUNBAI_GRIP * GUNBAI_SIZE)
-	var tint := _winner_tint if _point in ["l", "r"] else GUNBAI_TINT
+	var tint := _winner_tint if sb["point"] in ["l", "r"] else GUNBAI_TINT
 	_gunbai_mi.set_instance_shader_parameter("tint", tint)
 	_place_along(_staff_mi, p[ST_BUTT], p[ST_TIP], Vector3.UP)
 	for c in get_children():

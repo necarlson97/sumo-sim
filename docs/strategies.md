@@ -71,14 +71,18 @@ never does on its own. Probe
   the standing B down chest-first (oshitaoshi) in ~3 s, which doesn't fit hiki.
 Only a win by the slot's play counts: a finish in its group (`strategies.FINISHES`,
 from `kimarite.classify`; tsuppari also needs `TSUPPARI_DRAIN` of their stamina
-taken by open-hand blows; oshi also needs the hands to have done the pushing,
+taken by open-hand blows, or one open-hand blow of `TSUPPARI_BLOW` (300 N smack) in the
+second before they tipped or went down (since 2026-11-19: B went down after 2-4 hard
+blows, having lost 0.01-0.04); oshi also needs the hands to have done the pushing,
 `OSHI_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `OSHI_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until
 2026-11-19 hands alone, on trunk/head alone, up to the finish), or a shove that tipped
 them: that push, averaged over `OSHI_SHOVE_DT` (0.1 s), peaking at `OSHI_SHOVE` (0.12) x
-my weight in the 1 s before their capture point went `OSHI_TIP` (0.15 m) past the
-middle of their feet away from me (since 2026-11-19: drills_simple's B tipped ~1 s into
+my weight in the 1 s (to 0.2 s after) before their capture point went `OSHI_TIP` (0.25 m) past the
+middle of their feet away from me, at any time, or before they went down (pelvis under
+`OSHI_UP`, 0.8, of its start height: a shoved B can buckle without leaning that far)
+(since 2026-11-19: drills_simple's B tipped ~1 s into
 contact from one shove of 13-37% of my weight and took 1-1.5 s more to land, so the
 1 s mean read 3-8% and no oshi won). classify calls a chest-first push-out oshidashi too,
 and the first drills_simple run (then drills_push) won oshi 45% with `hands_body_share` 0), paid `win_bonus` plus the rest of the episode's top
@@ -96,7 +100,9 @@ step-out or fall included (the `SELF_INFLICTED` ones that void other slots' wins
 touching B is not penalized (a nudge as it goes by helps). Progress is B carrying
 on along its line once past A. tsuri (lifting, below) is in `drills_advanced` too. Hand-hold: the pair shifted toward the bales behind
 A, B slower. In bouts (`sumo_styles`) henka meets a real charge. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
-the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (oshi / own: their chest, hiki: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets all the way there in a hand-hold share of episodes (part way left them short); what the hands then do (push, pull, grip, strike) is the slot's.
+the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (oshi / own: their chest, hiki: on top of their shoulders, yotsu / tsuri: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets all the way there in a hand-hold share of episodes (part way left them short); what the hands then do (push, pull, grip, strike) is the slot's.
+
+The help per slot (`Drills._helped` episodes, all the way, since 2026-11-19): the hands go to the slot's spot (oshi / own / tsuppari: their chest; hiki: on top of their shoulders; yotsu / tsuri: their mawashi, tsuri on its sides) and may hold only that collider (`Wrestler.grip_allow`; tsuppari and hiki nothing, open handed). Then the slot's play: oshi presses in until the hands push 0.6 x my weight, easing off as my own capture point goes behind my feet; tsuppari thrusts the hands in turn (2 Hz, 0.3 m in, 0.15 m short); yotsu closes the hands on the belt; tsuri closes them, sinks, then lifts (hands up and in, hips up, pelvis back: `scripts/lift_lab.py`'s plan); hiki slaps down (hatakikomi: open hands pressing 0.2 m down on their shoulders, full effort) while stepping straight back at 0.3 m/s; henka steps aside as they near. The legs follow through the walk hint (oshi, tsuppari, yotsu once on the belt, tsuri once carrying half their weight). Full-help probe (drills_simple latest, 12 episodes each): oshi 11 wins, tsuppari 9, yotsu 5, own 7; tsuri 0 (carries at most ~0.37), henka 0 (A falls: the untrained policy runs in). hiki: holding the belt of an advancing B and backing off, 0 wins and 11-12 falls in 12; the slap-down, 4 wins and 26 falls / step-outs in 48 (unhelped: 1 win, 3 falls, the rest oshitaoshi); stepping aside as well, capping the step back, or slapping only once they lean in all did no better.
 
 **Named slots** (first draft; the per-bout descriptors are computed from things the
 touch block and `kimarite.FinishTracker` already measure):

@@ -42,6 +42,8 @@ HOOK_PAST = 0.05        # m: ... while the winner hooks (hookers): their ankle w
 HOOK_MIN = 0.15         # s: a hook holds this long to count; shorter gaps are bridged
 EDGE_NEAR = 0.35        # m: "at the bales"
 PRESSING = 0.2          # m/s: loser driving toward the winner (utchari)
+FALL_FACE_T = 0.6       # s before the end: the loser's facing that fall_front / loser_fwd are judged by
+CARRY_ON = 0.3          # m/s: loser still moving forward (their facing) at the finish = pulled / slapped down
 
 
 def _yaw_robust(R: np.ndarray) -> float:
@@ -324,6 +326,12 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
     up_l = F[-1]["up"][l]
     tilt = float(np.linalg.norm(up_l[:2]))
     fall_toward = float(-(up_l[:2] @ dir_wl[-1]) / max(tilt, 1e-6))   # +1 onto the winner, -1 away
+    # the same fall judged by the loser's own facing before it (+1 onto their front, -1 onto
+    # their back), and their speed along that facing at the finish: a slap-down after a
+    # sidestep falls forward and away from the winner, which fall_toward reads as pushed
+    face0 = fwd_l[at(FALL_FACE_T)]
+    fall_front = float((up_l[:2] @ face0) / max(tilt, 1e-6))
+    loser_fwd = float(np.mean(vel[fin, l, :2] @ face0))
 
     early = T <= end - 0.4
     winner_edge_early = float(min(f["edge"][w] for f, e in zip(F, early) if e)) if early.any() else 9.0
@@ -340,6 +348,7 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
         "hand_on_upper": round(hand_on_upper, 1), "leg_force": round(leg_force, 1),
         "trip_side": _trip_side(env, w, l) if leg_force > LEG_FORCE else None,
         "lift": round(lift, 3), "fall_toward": round(fall_toward, 3), "tilt": round(tilt, 3),
+        "fall_front": round(fall_front, 3), "loser_fwd": round(loser_fwd, 3),
         "winner_edge_early": round(winner_edge_early, 3), "pressing": round(pressing, 3),
         "loser_edge": round(float(F[-1]["edge"][l]), 3), "winner_edge": round(float(F[-1]["edge"][w]), 3),
     }
@@ -387,8 +396,11 @@ def name(f: dict) -> str:
         if g == "arm":
             return "kotenage"
         return "katasukashi" if f["hand_on_upper"] > PUSH_MIN and f["fall_toward"] > 0 else "tsukiotoshi"
-    if f["loser_away"] < -AWAY or (f["fall_toward"] > 0.3 and f["winner_adv"] < 0):
-        # pulled or slapped down onto their face
+    if (f["loser_away"] < -AWAY or (f["fall_toward"] > 0.3 and f["winner_adv"] < 0)
+            or (f.get("loser_fwd", 0.0) > CARRY_ON and not belt)):
+        # pulled or slapped down onto their face: coming at the winner, falling onto them, or
+        # still going forward (their own facing) as they go down, e.g. carried on past a sidestep
+        # (away from where the winner now is, which loser_away / fall_toward read as pushed)
         if f["arm_hands"]:
             return "hikiotoshi"
         return "hatakikomi" if f["hand_on_upper"] > PUSH_MIN else "hikiotoshi"

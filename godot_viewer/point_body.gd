@@ -33,8 +33,9 @@ extends RefCounted
 ## The owner runs a step: acc = gravity_acc(); drive_*(..., acc);
 ## integrate(acc, sim); then ITERATIONS passes of solve_links(), collide_*;
 ## finish(sim). Frame: the body's own (+X its left, +Y up, +Z forward, metres);
-## `ground` (a Callable (x, z) -> height, or none) and `ring` (the bales' circle,
-## 0 for none) are in it too.
+## `ground` (a Callable (x, z) -> height, or none; `flat_ground` a height
+## everywhere) and `ring` (the bales' circle, 0 for none) are in it too. `h`
+## is the step (H by default; the crowd's spectators run coarser).
 
 const Rig = preload("res://announcer_rig.gd")
 
@@ -74,6 +75,8 @@ const COLLIDERS := LIMBS + TORSO_COLLIDERS
 const LEFT := [HIP_L, SH_L, ELB_L, HAND_L, KNEE_L, ANKLE_L, TOE_L]
 const RIGHT := [HIP_R, SH_R, ELB_R, HAND_R, KNEE_R, ANKLE_R, TOE_R]
 
+var h := H                             # s per step (an owner may run coarser: the crowd's spectators)
+var flat_ground := NAN                 # the ground's height everywhere, if it's flat (cheaper than `ground`)
 var n := N_BODY                        # points: the body's, then the owner's extras
 var x := PackedVector3Array()
 var prev := PackedVector3Array()
@@ -274,7 +277,7 @@ func flail_strength(t: float) -> float:
 
 ## The hurt pose this step (flail 1 / 2 under it, advancing their loop).
 func flail_target() -> PackedVector3Array:
-	flail_phase = fmod(flail_phase + TAU / FLAIL_PERIOD * H, TAU)
+	flail_phase = fmod(flail_phase + TAU / FLAIL_PERIOD * h, TAU)
 	var w := 0.5 - 0.5 * cos(flail_phase)
 	var p := PackedVector3Array()
 	p.resize(N_BODY)
@@ -297,7 +300,7 @@ func gravity_acc() -> PackedVector3Array:
 func drive_stand(targets: PackedVector3Array, acc: PackedVector3Array, scale := 1.0) -> PackedVector3Array:
 	for i in N_BODY:
 		var tgt := targets[i]
-		var tv := (tgt - target_prev[i]) / H
+		var tv := (tgt - target_prev[i]) / h
 		target_prev[i] = tgt
 		var a := -GRAVITY + (tgt - x[i]) * (STAND.x * scale) + (tv - v[i]) * (STAND.y * sqrt(scale))
 		var cap: float = STAND_CAP["torso"] if i in TORSO else STAND_CAP["hand"] if i in [HAND_L, HAND_R] else STAND_CAP["limb"]
@@ -335,14 +338,14 @@ func drive_flail(p: PackedVector3Array, t: float, acc: PackedVector3Array) -> Pa
 func integrate(acc: PackedVector3Array, sim: Array) -> void:
 	prev = x.duplicate()
 	for i in sim:
-		v[i] = (v[i] + acc[i] * H) * 0.999
-		x[i] += v[i] * H
+		v[i] = (v[i] + acc[i] * h) * 0.999
+		x[i] += v[i] * h
 
 
 ## Velocities from how far each point in `sim` actually moved this step.
 func finish(sim: Array) -> void:
 	for i in sim:
-		v[i] = (x[i] - prev[i]) / H
+		v[i] = (x[i] - prev[i]) / h
 
 
 func solve_links() -> void:
@@ -368,11 +371,15 @@ func solve_link(a: int, b: int, length: float) -> void:
 
 ## The ground (and its slopes) and the ring of bales, with some friction.
 func collide_ground(i: int, friction: float) -> void:
-	if not ground.is_valid():
-		return
 	var r: float = radius[i]
 	var p := x[i]
-	var g: float = ground.call(p.x, p.z) + r
+	var g: float
+	if not is_nan(flat_ground):
+		g = flat_ground + r
+	elif ground.is_valid():
+		g = ground.call(p.x, p.z) + r
+	else:
+		return
 	if p.y < g:
 		p.y = g
 		p.x = lerpf(p.x, prev[i].x, friction)
@@ -400,6 +407,9 @@ func collide_self() -> void:
 		var j: int = a[1]
 		var k: int = b[0]
 		var l: int = b[1]
+		var lim := (x[i].distance_to(x[j]) + x[k].distance_to(x[l])) * 0.5 + float(a[2]) + float(b[2])
+		if ((x[i] + x[j]) * 0.5).distance_squared_to((x[k] + x[l]) * 0.5) > lim * lim:
+			continue
 		var cp := Geometry3D.get_closest_points_between_segments(x[i], x[j], x[k], x[l])
 		var d := cp[0] - cp[1]
 		var dist := d.length()
@@ -441,11 +451,26 @@ func along(i: int, j: int, p: Vector3) -> float:
 ## Returns whether anything touched.
 func collide_capsules(caps: Array, colliders: Array, first: bool, t: float) -> bool:
 	var pushed := false
+	# bounding spheres first (centre, radius), so far pairs skip the segment test
+	var cm := PackedVector3Array()
+	var cr := PackedFloat32Array()
+	cm.resize(caps.size())
+	cr.resize(caps.size())
+	for k in caps.size():
+		var w: Array = caps[k]
+		cm[k] = ((w[0] as Vector3) + (w[1] as Vector3)) * 0.5
+		cr[k] = (w[0] as Vector3).distance_to(w[1]) * 0.5 + float(w[2])
 	for c in colliders:
 		var i: int = c[0]
 		var j: int = c[1]
 		var r: float = c[2]
-		for w in caps:
+		var mid := (x[i] + x[j]) * 0.5
+		var half := x[i].distance_to(x[j]) * 0.5 + r
+		for k in caps.size():
+			var lim := half + cr[k]
+			if mid.distance_squared_to(cm[k]) > lim * lim:
+				continue
+			var w: Array = caps[k]
 			var cp := Geometry3D.get_closest_points_between_segments(x[i], x[j], w[0], w[1])
 			var d := cp[0] - cp[1]
 			var dist := d.length()
@@ -474,7 +499,7 @@ func collide_capsules(caps: Array, colliders: Array, first: bool, t: float) -> b
 				if (w[3] as Vector3).dot(nrm) > ks:
 					knock(t, contact)
 	if first:
-		push_time = push_time + H if pushed else 0.0
+		push_time = push_time + h if pushed else 0.0
 		if push_time > KNOCK_PUSH:
 			knock(t, contact)
 	return pushed

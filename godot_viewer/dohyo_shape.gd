@@ -40,9 +40,13 @@ static func in_replay(data: Dictionary) -> bool:
 
 ## The ground's height at (x, z): the clay top (0), its sloping sides, and the
 ## floor round the mound's foot (-clay_height).
+static var _ground := Vector3.ZERO      # clay_top_half, clay_base_half, clay_height, once read
+
+
 static func ground_y(x: float, z: float) -> float:
-	var top := value("clay_top_half")
+	if _ground == Vector3.ZERO:
+		_ground = Vector3(value("clay_top_half"), value("clay_base_half"), value("clay_height"))
 	var m := maxf(absf(x), absf(z))
-	if m <= top:
+	if m <= _ground.x:
 		return 0.0
-	return -value("clay_height") * clampf((m - top) / (value("clay_base_half") - top), 0.0, 1.0)
+	return -_ground.z * clampf((m - _ground.x) / (_ground.y - _ground.x), 0.0, 1.0)

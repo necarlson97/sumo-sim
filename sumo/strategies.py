@@ -21,12 +21,15 @@ only for the slot being played, so the slots are pushed apart.
               tipped them: the push (smoothed over `OSHI_SHOVE_DT` s) peaking at
               `OSHI_SHOVE` x my weight in the `OSHI_WINDOW` s before they tipped
               (their capture point `OSHI_TIP` m past the middle of their feet, away
-              from me). drills_simple 2026-11-19: B tipped ~1 s into contact from one
+              from me; any time they did) or went down (pelvis under `OSHI_UP` of its
+              start height: a pushed B can buckle without leaning that far). drills_simple 2026-11-19: B tipped ~1 s into contact from one
               shove of 13-37% of my weight, then took 1-1.5 s to land, so the mean
               read 3-8% and no oshi won
     tsuppari  each open-hand strike that drained their stamina, paid when the
               impact ends (draining nothing, e.g. light taps, pays nothing); only
-              while I keep my balance; capped per second
+              while I keep my balance; capped per second. A win: a push / thrust
+              finish with `TSUPPARI_DRAIN` of their stamina drained, or one blow of
+              `TSUPPARI_BLOW` before they tipped or went down (as oshi's shove)
     yotsu     hands holding their mawashi (more for both, and for inside grips)
     henka     my sideways offset off their line of travel while they come on (pays
               each step until they pass me, so an early sidestep earns most);
@@ -88,15 +91,22 @@ OSHI_SHOVE_DT = 0.1     # s the shove's push is averaged over (one contact spike
 OSHI_TIP = 0.25         # m their capture point past the middle of their feet, away from me: tipped
                         # (0.15 at first: a B drifting back on its own sat at 0.15-0.22 before any shove)
 OSHI_TIP_LATE = 0.2     # s past the tip the shove may still land (the capture point leads the push's effect)
-OSHI_TIP_RESET = 0.05   # m: back under this, they caught themselves (the tip is forgotten) ...
-OSHI_UP = 0.8           # ... if their pelvis is still this share of its start height (once down, a
-                        # capture point back over the feet is the landing, not a recovery)
+OSHI_TIP_RESET = 0.05   # m: back under this, they caught themselves (a later tip counts again) ...
+OSHI_UP = 0.8           # ... if their pelvis is still this share of its start height; under it they
+                        # went down (also a moment the shove may come before). Until 2026-11-19 a
+                        # recovery forgot the tip: as they landed, A's and B's centres crossed and
+                        # flipped "away from me", forgetting real tips, and a B shoved 0.13-0.2 m back
+                        # who buckled never tipped at all (5 of 6 helped oshi falls without a win)
 HENKA_SIDE = 0.6        # m off their line (pelvis): the henka shaping pays in full (median pair meets at ~0.6)
 YOTSU_INSIDE = 0.25     # extra per inside (shitate) belt grip
 TSUPPARI_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
 TSUPPARI_CAP = 1.5      # reward per second at most
 TSUPPARI_BAL = 0.5      # balance_reward floor below which a blow pays nothing
-TSUPPARI_DRAIN = 0.12   # their body stamina my blows must drain for a tsuppari win
+TSUPPARI_DRAIN = 0.12   # their body stamina my blows must drain for a tsuppari win, or ...
+TSUPPARI_BLOW = 300.0   # ... N: one open-hand blow on their head / trunk this hard (smack) in the
+                        # OSHI_WINDOW s before they tipped or went down (as oshi's shove; probe
+                        # 2026-11-19, helped thrusts: B went down after 2-4 blows of 300-800 N,
+                        # ~2 s in, having lost 0.01-0.04 of stamina)
 STRIKE_MATCH = 0.25     # s: an impact ending this soon after my strike ended is that strike's
 # tsuri. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
 # where both grips latch, 0.3-0.65 of their weight is carried for 0.5 s, the grips
@@ -177,7 +187,10 @@ class SlotTracker:
         self.back_dist = 0.0              # m moved away from them while they came on
         self._hand_window: deque = deque()  # (t, push / my weight), last OSHI_KEEP s
         self.t_last_touch: float | None = None   # when they last touched me (> 20 N)
-        self.t_tip: float | None = None   # oshi: when they tipped away from me (OSHI_TIP), None if they recovered
+        self.tips: list[float] = []       # oshi / tsuppari: each time they tipped away from me (OSHI_TIP) or went down (OSHI_UP)
+        self._blows: deque = deque()      # (t1, smack N) of my open-hand strikes on their head / trunk
+        self._tipped = False              # tipped and not yet caught themselves
+        self._down = False                # went down (pelvis under OSHI_UP x its start)
         self._z0: float | None = None     # their pelvis height at the first step
         # henka: their line of travel (world xy unit vector; the stage sets it, else
         # their velocity's direction each step), whether they have passed me, and my
@@ -231,15 +244,19 @@ class SlotTracker:
             self.back_dist += my_back * dt
 
         self._hand_window.append((env.t, push / weight))
-        if self.slot == "oshi":
+        if self.slot in ("oshi", "tsuppari"):
             back = self._lean(env, toward_me=False)
             z = float(d.xpos[self.them.b["pelvis"]][2])
             if self._z0 is None:
                 self._z0 = z
             if back < OSHI_TIP_RESET and z > OSHI_UP * self._z0:   # caught themselves (not: landed)
-                self.t_tip = None
-            elif back > OSHI_TIP and self.t_tip is None:
-                self.t_tip = env.t
+                self._tipped = False
+            elif back > OSHI_TIP and not self._tipped:
+                self._tipped = True
+                self.tips.append(env.t)
+            if z < OSHI_UP * self._z0 and not self._down:
+                self._down = True
+                self.tips.append(env.t)
         while self._hand_window and env.t - self._hand_window[0][0] > OSHI_KEEP:
             self._hand_window.popleft()
         side = self._henka(d, me_c, th_c, touching > 20.0)
@@ -279,16 +296,22 @@ class SlotTracker:
 
     def shove(self) -> float:
         """The highest push (as hand_push's, averaged over OSHI_SHOVE_DT s) in the
-        OSHI_WINDOW s up to OSHI_TIP_LATE s past when they tipped away from me, x my weight (0 if they
-        haven't tipped)."""
-        if self.t_tip is None or not self._hand_window:
-            return 0.0
-        t1 = self.t_tip
-        f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + OSHI_TIP_LATE + 1e-9]
-        if not f:
-            return 0.0
-        k = max(1, min(len(f), int(round(OSHI_SHOVE_DT / max(self._dt, 1e-6)))))
-        return float(np.max(np.convolve(f, np.ones(k) / k, mode="valid")))
+        OSHI_WINDOW s up to OSHI_TIP_LATE s past any time they tipped away from me or
+        went down (`tips`), x my weight (0 if they did neither)."""
+        best = 0.0
+        for t1 in self.tips:
+            f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + OSHI_TIP_LATE + 1e-9]
+            if f:
+                k = max(1, min(len(f), int(round(OSHI_SHOVE_DT / max(self._dt, 1e-6)))))
+                best = max(best, float(np.max(np.convolve(f, np.ones(k) / k, mode="valid"))))
+        return best
+
+    def blow(self) -> float:
+        """tsuppari: the hardest open-hand blow (smack N) on their head / trunk in the
+        OSHI_WINDOW s up to OSHI_TIP_LATE s past any time they tipped away from me or
+        went down (`tips`; 0 if they did neither)."""
+        return max((b for t1 in self.tips for t, b in self._blows
+                    if t1 - OSHI_WINDOW <= t <= t1 + OSHI_TIP_LATE + 1e-9), default=0.0)
 
     def _henka(self, d, me_c, th_c, touching: bool) -> float:
         """Track their line of travel and whether they have passed me; the henka
@@ -385,7 +408,10 @@ class SlotTracker:
             return 0.0
         ev = env.strikes[self.i].events
         for s in ev[self._strikes_seen:]:
-            self._strike_ends.append((s["t1"], not s["fist"] and s["region"] in ("head", "torso")))
+            open_ = not s["fist"] and s["region"] in ("head", "torso")
+            self._strike_ends.append((s["t1"], open_))
+            if open_:
+                self._blows.append((s["t1"], float(s["smack"])))
         self._strikes_seen = len(ev)
         r = 0.0
         hits = self.them.hits
@@ -418,7 +444,7 @@ class SlotTracker:
         if self.slot == "oshi":
             return kimarite in FINISHES["oshi"] and (self.hand_push() >= OSHI_HAND or self.shove() >= OSHI_SHOVE)
         if self.slot == "tsuppari":
-            return kimarite in FINISHES["tsuppari"] and self.drained >= TSUPPARI_DRAIN
+            return kimarite in FINISHES["tsuppari"] and (self.drained >= TSUPPARI_DRAIN or self.blow() >= TSUPPARI_BLOW)
         if self.slot == "tsuri":
             return kimarite in FINISHES["tsuri"] or (
                 kimarite in ("yorikiri", "yoritaoshi") and self.carry_mean() >= TSURI_ASSIST)
@@ -434,6 +460,7 @@ class SlotTracker:
                 "back_dist": round(self.back_dist, 3),
                 "hand_push": round(self.hand_push(), 3),
                 "shove": round(self.shove(), 3),
+                "blow": round(self.blow(), 1),
                 "henka_side": round(self.side_at_meet if self.side_at_meet is not None else 0.0, 3),
                 "carried_peak": round(self.carried_peak, 3),
                 "lift_s": round(self.t_air, 3)}
