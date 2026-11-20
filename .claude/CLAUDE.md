@@ -124,12 +124,12 @@ sheet in `runs/venues/value/`; palette roles sit in venue.gd's `band`. `--venue-
 ground fog (`venues/parts/ground_fog.gd`: a translucent raymarched bank over the floor and
 the mound, carried by wind and curl noise, cleared and dragged by wrestler parts and rippled
 by thuds, closed form in the replay clock; `--ground-fog=0` leaves it out, `--ground-fog=1`
-lays one on the bare dohyo, `--fog-style=bands|contours|halftone` picks its stepped look). A venue (or the bare dohyo, `--smoke=1`) can
+lays one on the bare dohyo; one see-through layer drawn as a halftone). A venue (or the bare dohyo, `--smoke=1`) can
 have ground-hugging smoke (`venues/parts/smoke_trails.gd`): GPU particles (`smoke_trails.glsl`,
 a compute shader stepped on the replay clock, restarted and caught up on a scrub back) carried
 by wind and curl noise, pushed by wrestlers, gyoji and spectators (`capsules_at()`) and nudged
 by a fast wave from each thud, each leaving an even, flat, merged trail that tapers at its end; `--smoke-set=key=value;...` tries settings,
-`--smoke-halftone`. A new or changed `.glsl` needs an editor import (`--headless --import`). Throne Hall (`royal_bloods`) is
+`--smoke-halftone`. Lamp moths (`venues/parts/lamp_moths.gd`): cream dots flitting round a venue's `lights` with dotted trails, a closed-form path in the replay clock (no sim), startled by thuds; `--moths=0` leaves them out. A new or changed `.glsl` needs an editor import (`--headless --import`). Throne Hall (`royal_bloods`) is
 the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne.
 
 The kimarite museum is a second scene in the same project: append

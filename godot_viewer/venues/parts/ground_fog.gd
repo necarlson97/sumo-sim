@@ -5,7 +5,7 @@ extends "res://venues/venue_part.gd"
 ## mound as well (`on_mound`: its slopes and clay, `mound_depth` deep there),
 ## that the replay stirs. Reusable: any venue adds one and sets it up in the
 ## inspector; on the bare dohyo the replay viewer adds one (`--ground-fog=1`,
-## build(null): no venue, so its colours come from `bare_colors`).
+## build(null): no venue, so its colour is `bare_color`).
 ##
 ##   - The bank drifts with the `wind`, turns in eddies (curl noise, `curl_*`)
 ##     and churns slowly.
@@ -18,8 +18,8 @@ extends "res://venues/venue_part.gd"
 ## stirs (a float texture) and ripples once, update(t) sets the time. The
 ## field shader (ground_fog_field.gdshader) draws the bank's depth over the
 ## area into a `resolution`² float viewport each frame, and ground_fog.gdshader
-## raymarches it in a box, translucent in crisp steps (`style`: bands,
-## contours or halftone; `-- --fog-style=NAME` overrides it for comparing).
+## raymarches it in a box: one see-through layer drawn as a halftone (a screen
+## of dots, `dot_px` / `fill`), like a riso tint.
 ## Colours are venue roles; in the editor it drifts on the wall clock.
 ## `-- --ground-fog=0` leaves every venue's out (to compare).
 
@@ -32,7 +32,6 @@ const MAX_RIPPLES := 32         # keep in step with ground_fog_field.gdshader
 const FOOT_SHARE := 0.35
 const STIR_DT := 0.06           # s between a part's stirs while it's in the bank ...
 const STIR_MOVE := 0.12         # ... or sooner, once it has moved this far (m)
-const STYLES := ["bands", "contours", "halftone"]
 
 @export var half_size := Vector2(9.5, 9.0):        # m: the area it lies over (half)
 	set(v):
@@ -81,18 +80,12 @@ const STYLES := ["bands", "contours", "halftone"]
 @export var ripple_width := 0.45
 @export var ripple_life := 1.2
 @export_group("Look")
-@export_enum("bands", "contours", "halftone") var style := 1
-@export var bands := 3.0                           # opacity steps
-@export var density := 2.2                         # per m of fog a ray crosses
-@export var opacity := 0.6                         # the thickest fog's
-@export var dot_px := 7.0                          # halftone cell (pixels)
-@export var lit_role := "paper"
-@export var shade_role := "tint"
-@export var thick_role := "paper"
-@export var ink_role := "base"
-@export var shade_at := 0.55
-## Colours without a venue (the bare dohyo): lit, shade, thick, ink.
-@export var bare_colors := [Color("f7f3f9"), Color("ddd5ea"), Color("fbf9fc"), Color("a99cc2")]
+@export var min_run := 0.03                        # m of fog a ray must cross to show it
+@export var dot_px := 6.0                          # halftone cell (pixels)
+@export var fill := 0.3                            # share of each cell a dot covers
+@export var opacity := 0.8                         # the dots'
+@export var color_role := "paper"
+@export var bare_color := Color("faf7fc")          # its colour without a venue (the bare dohyo)
 
 var _vp: SubViewport = null
 var _field_mat: ShaderMaterial = null
@@ -106,9 +99,6 @@ func _make(v: Node) -> void:
 	_field_mat = null
 	if "--ground-fog=0" in OS.get_cmdline_user_args():
 		return
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--fog-style=") and arg.substr(12) in STYLES:
-			style = STYLES.find(arg.substr(12))
 	_vp = SubViewport.new()
 	_vp.size = Vector2i(resolution, resolution)
 	_vp.use_hdr_2d = true                 # float texels: depths above 1 (ripples) survive
@@ -127,11 +117,7 @@ func _make(v: Node) -> void:
 	_fog_mat.shader = FogShader
 	_fog_mat.render_priority = 1          # (after the dust, which writes its depth)
 	_fog_mat.set_shader_parameter("field", _vp.get_texture())
-	var cols: Array = bare_colors
-	if v:
-		cols = [v.tone(lit_role), v.tone(shade_role), v.tone(thick_role), v.tone(ink_role)]
-	for i in 4:
-		_fog_mat.set_shader_parameter(["lit", "shade", "thick", "ink"][i], cols[i])
+	_fog_mat.set_shader_parameter("color", v.tone(color_role) if v else bare_color)
 	var env: Environment = v.environment() if v and v.has_method("environment") else null
 	if env and env.fog_enabled:
 		_fog_mat.set_shader_parameter("haze_color", env.fog_light_color)
@@ -165,7 +151,7 @@ func _apply() -> void:
 	_fog_mat.set_shader_parameter("mound_depth", mound_depth)
 	_fog_mat.set_shader_parameter("mound", Vector3(DohyoShape.value("clay_top_half"), DohyoShape.value("clay_base_half"),
 		DohyoShape.value("clay_height")) if on_mound else Vector3.ZERO)
-	for k in ["style", "bands", "density", "opacity", "dot_px", "shade_at"]:
+	for k in ["min_run", "dot_px", "fill", "opacity"]:
 		_fog_mat.set_shader_parameter(k, get(k))
 	var ko := keep_out if keep_out >= 0.0 else DohyoShape.value("clay_top_half") + 0.1
 	_field_mat.set_shader_parameter("keep_out", Vector2.ONE * ko)
@@ -173,16 +159,6 @@ func _apply() -> void:
 			"curl_scale", "curl_strength", "curl_speed", "edge", "refill", "drag", "drag_time",
 			"ripple_speed", "ripple_width", "ripple_life"]:
 		_field_mat.set_shader_parameter(k, get(k))
-	var v := _venue()
-	var key: Node = v.get("_key") if v else null
-	_fog_mat.set_shader_parameter("sun_dir", key.global_transform.basis.z if key else _default_sun())
-
-
-static func _default_sun() -> Vector3:
-	var s := Style.sun()      # the bare dohyo's
-	var d := s.transform.basis.z
-	s.free()
-	return d
 
 
 ## Over world spot (x, z): the fog's top at its full depth, and that depth

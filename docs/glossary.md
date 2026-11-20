@@ -41,6 +41,10 @@ A passed rung writes `runs/<run>/PASSED`.
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
+- `recover`: survived its 6 s, from a start already off balance ("tipped": set
+  falling, its extrapolated centre of mass up to the `tip` dial x leg length past the
+  soles; "pressed": a lean on the chest up to the `lean` dial x body weight;
+  `sumo/recover.py`);
 - `crouch_walk`: survived and held the asked-for hip height (mean height error at
   most `success_err`); `harder_perturbed` drops that and only asks it to survive;
 - `goto_facing`: survived, never stalled (further than 0.3 m and not 0.1 m nearer over 3 s

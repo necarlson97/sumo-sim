@@ -278,15 +278,18 @@ Built so far (Throne Hall first, to learn from):
     turns in eddies rather than only sliding).
   - Wrestler parts in it clear a spot that refills (`refill`) and drag the
     bank along; thuds and the bout-ending touch send a ring across it.
-  - Translucent in crisp steps, not soft mush: the raymarch sums how far each
-    ray runs through fog before the scene (depth texture: bodies stand in
-    it), sphere-tracing above the fog (bounded by its steepest slope) so thin
-    layers aren't stepped over. `style`: `bands` (stepped opacity),
-    `contours` (the steps with thin ink lines), `halftone` (a dot screen,
-    riso-like); `--fog-style=NAME` overrides it.
+  - One see-through layer, drawn as a halftone (a screen of dots, `dot_px`
+    cells, `fill` covered, one colour), like a riso tint: no soft mush. A
+    pixel shows it where its ray runs through at least `min_run` of fog
+    before the scene: bodies from the depth texture (so they stand in it),
+    the ground worked out in the shader (the dohyo's clay and floor are
+    transparent, so they aren't in the depth texture; marching on under them
+    drew mirrored ghosts of the legs). Sphere-traced above the fog (bounded
+    by its steepest slope) so thin layers aren't stepped over. (Stepped bands
+    and ink contours were tried first; the user picked one halftone layer.)
   - Closed form in the replay clock: plan() bakes the stirs into a float
     texture, a small viewport (`ground_fog_field.gdshader`) draws the bank's
-    depth each frame, `ground_fog.gdshader` raymarches it. Under 1 ms a frame;
+    depth each frame, `ground_fog.gdshader` raymarches it. About 1.3 ms a frame;
     `--ground-fog=0` leaves every venue's out. On the bare dohyo it moves the
     value by dL +0.003..+0.006. `keep_out` can still clear a square (< 0: the
     clay's top); keep `depth` under raised floors (it lies on the floor).
@@ -327,6 +330,20 @@ Built so far (Throne Hall first, to learn from):
     project once, or `--headless --import`); without it there's no smoke.
 - Throne Hall's depth fog is option D (4 m to 16 m, 0.8); `--venue-fog=B,E,A`
   tries others (and `venue_value.py --fog B,E,A --tag NAME`).
+
+- Lamp moths, `venues/parts/lamp_moths.gd` + `lamp_moths.gdshader` (reusable:
+  list the lamps in `lights`, the node in the room's middle): `per_light` cream
+  spheres (4 cm) round each lamp, each trailing a dotted line of rounded dashes
+  (2 cm). Nothing is simulated: a moth's path is closed form in the replay clock
+  (an orbit whose angular speed is wobbled by two slow sines, so it hesitates and
+  sometimes turns back; a breathing radius; a tilting, bobbing plane; a dart in at
+  the lamp every `dart_every` s or so; a small flutter; kept `back` m off the wall
+  behind), so the trail is just the path at earlier times on a fixed grid
+  (`dash_every`: laid dashes stay put). Hard thuds and the win touch startle them
+  out and on. One MultiMesh of view-space quads cut by SDF; the CPU sets `now`
+  and the last few thuds each frame. `--moths=0` leaves them out. Throne Hall has
+  three at each of its eight wall lanterns; they read close up (a few px at the
+  ring's distance), which suits "quiet during a bout".
 
 Not yet: cam_* markers in the venue (inherited, overridable) and the
 obstruction check; the announcer's and dohyo-iri's venue choice; honbasho

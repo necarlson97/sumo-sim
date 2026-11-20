@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
 [ext_resource type="Script" path="res://venues/parts/pillar.gd" id="pillar"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://venues/parts/seat_row.gd" id="seat_row"]
 [ext_resource type="Script" path="res://venues/parts/ground_fog.gd" id="ground_fog"]
 [ext_resource type="Script" path="res://venues/parts/smoke_trails.gd" id="smoke_trails"]
+[ext_resource type="Script" path="res://venues/parts/lamp_moths.gd" id="lamp_moths"]
 
 [node name="Venue" instance=ExtResource("base")]
 stable_id = "royal_bloods"
@@ -143,3 +144,8 @@ script = ExtResource("ground_fog")
 [node name="Smoke" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("smoke_trails")
+
+[node name="LampMoths" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("lamp_moths")
+lights = PackedVector3Array(-6.333, 2.7, -8.58, 3.167, 2.7, -8.58, 9.08, 2.7, -6, 9.08, 2.7, 3, 6.333, 2.7, 8.58, -3.167, 2.7, 8.58, -9.08, 2.7, 6, -9.08, 2.7, -3)

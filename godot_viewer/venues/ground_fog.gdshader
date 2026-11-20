@@ -5,15 +5,13 @@
 // `floor_y`, and over the dohyo the mound (its slopes and clay top, `mound`),
 // where it is `mound_depth` deep rather than `depth`.
 //
-// Translucent in the viewer's look, without soft mush: the march sums how far
-// the ray runs through fog before it meets the scene (the depth texture: so
-// feet and bodies stand in it), turns that into an amount, and draws the amount
-// in crisp steps (`style`):
-//   0 bands      `bands` flat levels of opacity, a hard edge between each
-//   1 contours   the bands with a thin ink line round each step
-//   2 halftone   a screen of dots sized by the amount, like a riso print
-// The colour is flat two-tone from the top surface where the ray came in (lit /
-// shade by `sun_dir`), paling toward `thick` as the fog deepens. The scene's
+// One layer, drawn as a halftone: wherever a ray runs through at least
+// `min_run` m of fog before it meets the scene, the pixel takes a screen of
+// dots (`dot_px` cells, `fill` of each cell covered) in one colour, so the fog
+// reads as a single flat, see-through layer, like a riso print's tint. The
+// scene is where the depth texture says (bodies standing in it) or the ground
+// (worked out here: the dohyo's clay and floor are transparent, so they aren't
+// in the depth texture, and a ray must not carry on underground). The scene's
 // depth fog is applied by hand (`haze_*`).
 shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled, blend_mix;
@@ -27,18 +25,11 @@ uniform float floor_y = 0.0;
 uniform float depth = 0.42;            // m: the bank's full depth on the floor
 uniform float mound_depth = 0.25;      // m: ... and over the clay
 uniform vec3 mound = vec3(0.0);        // the dohyo under it: top half, foot half, height (0: no mound)
-uniform float density = 2.2;           // per m of fog the ray crosses (amount = 1 - exp(-density * length))
-uniform float opacity = 0.75;          // the thickest fog's
-uniform int style = 0;
-uniform float bands = 3.0;
-uniform float dot_px = 7.0;            // halftone cell, pixels
-uniform vec3 sun_dir = vec3(0.4, 0.8, 0.3);
-uniform float shade_at = 0.55;         // n·l below which the top is in shade
-uniform vec3 lit : source_color = vec3(0.95, 0.93, 0.97);
-uniform vec3 shade : source_color = vec3(0.85, 0.82, 0.92);
-uniform vec3 thick : source_color = vec3(0.98, 0.97, 0.99);
-uniform vec3 ink : source_color = vec3(0.6, 0.55, 0.7);
-uniform float ink_alpha = 0.55;
+uniform float min_run = 0.03;          // m of fog a ray must cross to show it
+uniform float dot_px = 6.0;            // halftone cell, pixels
+uniform float fill = 0.3;              // share of each cell a dot covers
+uniform float opacity = 0.8;           // the dots'
+uniform vec3 color : source_color = vec3(0.97, 0.95, 0.99);
 uniform vec3 haze_color : source_color = vec3(0.9);
 uniform vec3 haze = vec3(4.0, 16.0, 0.0);     // the scene fog: begin, end (m), amount
 
@@ -76,40 +67,46 @@ void fragment() {
 	vec3 tn = min((c - h - ro) * inv, (c + h - ro) * inv);
 	float t0 = max(max(max(tn.x, tn.y), tn.z), 0.0);
 	float t1 = length(wpos - ro);
-	// stop where the scene is (a body standing in it, the ground)
+	// stop where an opaque thing is (a body standing in it)
 	float zd = texture(depth_tex, SCREEN_UV).r;
 	vec4 view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, zd, 1.0);
 	t1 = min(t1, length(view.xyz / view.w));
 	if (t1 <= t0) {
 		discard;
 	}
-	// the length inside: above the fog, step as far as is safe (its height
-	// above the top over how fast the top can rise along the ray: SLOPE), so a
-	// thin layer is never stepped over; inside, small even steps; stop once
-	// it's as thick as it can show
+	// how far the ray runs inside before the scene or the ground: above the fog
+	// (and the ground), step as far as is safe (the height above both over how
+	// fast they can rise along the ray: SLOPE), so a thin layer is never
+	// stepped over; inside, small even steps; stop at the ground, or once
+	// there's enough to show
 	const float SLOPE = 1.5;
-	const float IN_STEP = 0.025;
+	const float IN_STEP = 0.02;
 	float run = abs(rd.y) + SLOPE * length(rd.xz);
-	float full = 3.0 / max(density, 0.01);
 	float inside = 0.0;
-	float t_in = -1.0;
 	float t = t0;
 	for (int i = 0; i < 128; i++) {
 		vec3 p = ro + rd * t;
+		float g = ground(p.xz);
+		if (p.y < g) {
+			break;
+		}
 		float sa = p.y - top(p.xz);
 		if (sa > 0.0) {
-			t += max(sa / run, 0.004);
+			t += max(min(sa, p.y - g) / run, 0.004);
 		} else {
-			if (t_in < 0.0) {
-				t_in = t;
-			}
 			float st = min(IN_STEP, t1 - t);
 			vec3 pb = ro + rd * (t + st);
 			float sb = pb.y - top(pb.xz);
-			// leaving within the step: only the part before the crossing counts
+			float below = pb.y - ground(pb.xz);
+			// leaving the top, or meeting the ground, within the step: only
+			// the part before the crossing counts
+			if (below < 0.0) {
+				inside += st * (p.y - g) / max((p.y - g) - below, 1e-5);
+				break;
+			}
 			inside += sb <= 0.0 ? st : st * (-sa) / (sb - sa);
 			t += st;
-			if (inside > full) {
+			if (inside >= min_run) {
 				break;
 			}
 		}
@@ -117,44 +114,18 @@ void fragment() {
 			break;
 		}
 	}
-	if (inside <= 0.0) {
+	if (inside < min_run) {
 		discard;
 	}
-	float amount = 1.0 - exp(-density * inside);
-	// the top where the ray came in: two-tone (a ray starting inside, from a
-	// camera in the bank, takes the lit tone)
-	vec3 p = ro + rd * t_in;
-	float e = 0.08;
-	vec3 n = normalize(vec3(top(p.xz - vec2(e, 0.0)) - top(p.xz + vec2(e, 0.0)), 2.0 * e,
-		top(p.xz - vec2(0.0, e)) - top(p.xz + vec2(0.0, e))));
-	float l = (t_in <= t0 + 1e-4) ? 1.0 : step(shade_at, dot(n, normalize(sun_dir)));
-	vec3 col = mix(mix(shade, lit, l), thick, amount);
-	float a;
-	if (style == 2) {
-		// halftone: a dot per cell, its area the amount
-		vec2 cell = FRAGCOORD.xy / dot_px;
-		vec2 f = fract(cell) - 0.5;
-		float r = sqrt(amount) * 0.62;
-		float d = length(f) - r;
-		a = opacity * (1.0 - smoothstep(-0.04, 0.04, d));
-	} else {
-		float x = amount * bands;
-		float w = max(fwidth(x), 1e-4);
-		float stepped = (floor(x) + smoothstep(1.0 - w, 1.0, fract(x))) / bands;
-		a = opacity * stepped;
-		if (style == 1) {
-			// a thin ink line on each step's edge (pixel wide, antialiased)
-			float g = min(fract(x), 1.0 - fract(x)) / w;
-			float line = (1.0 - smoothstep(0.5, 1.5, g)) * step(0.5 / bands, amount + 0.5 / bands);
-			col = mix(col, ink, line);
-			a = max(a, ink_alpha * line);
-		}
-	}
+	// one flat layer of dots
+	vec2 f = fract(FRAGCOORD.xy / dot_px) - 0.5;
+	float r = sqrt(fill / PI);
+	float d = (length(f) - r) * dot_px;      // in pixels
+	float a = opacity * (1.0 - smoothstep(-0.5, 0.5, d));
 	if (a <= 0.002) {
 		discard;
 	}
-	float dist = t_in > 0.0 ? t_in : t0;
-	col = mix(col, haze_color, haze.z * clamp((dist - haze.x) / max(haze.y - haze.x, 0.01), 0.0, 1.0));
+	vec3 col = mix(color, haze_color, haze.z * clamp((t - haze.x) / max(haze.y - haze.x, 0.01), 0.0, 1.0));
 	ALBEDO = col;
 	ALPHA = a;
 }

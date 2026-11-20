@@ -2486,7 +2486,12 @@ class Drills(ShikiriStart, OpponentStage):
     pull_hold_only = True            # strafe / turn only while holding them
     pull_back_time = float("inf")    # s after the pull starts that A keeps stepping back (shorter: worse,
                                      # probe 2026-11-20: 0.6 s 17% wins, 0.3 s 9%, against 34%)
-    pull_height = 1.0                # hip height (x standing) asked of A in a helped pull
+    pull_height = 1.0                # hip height (x standing) asked of A in a helped pull. Probe 2026-11-20
+                                     # (snapshot 1120_0001, seeds 2000-2127): 1.0 38% wins / 64 falls in 128,
+                                     # 0.85 50% / 49 (+12%, McNemar p 0.048), 0.8 28% / 78, 0.85 with a
+                                     # harder pull (pull_down 0.5 over 0.3 s) 38%; the help's falls are a race
+                                     # (A walking back under B's weight until one goes down), A follows the hint
+                                     # (94% of its speed in falls), and less retreat loses wins to push finishes
     # the sidestep as they come in (before contact, within `pull_near` m, them closing at
     # `pull_come` or more): `pull_pre_side` m/s off their line; `pull_give_side` m/s sideways
     # while giving ground after contact too (both away from the side they're on)
@@ -3151,9 +3156,62 @@ class Economy(Sumo):
         return r + e, done, info
 
 
+from . import recover as _recover  # noqa: E402  (Recover's helpers and docs)
+class Recover(HarderPerturbed):
+    __doc__ = _recover.__doc__
+    name = "recover"
+    max_time = 6.0
+    push_share = 0.0
+    shikiri_share = 0.0
+    low_start = 1.0                 # always crouched to the asked-for height first
+    tip_k = 0.35
+    lean_force = _recover.LEAN_TOP
+    DIALS = {**HarderPerturbed.DIALS, "tip": "tip_k", "lean": "lean_force"}
+    TYPES = {"tipped": 0.6, "pressed": 0.4}
+
+    def episode_types(self) -> dict[str, float]:
+        return dict(self.TYPES)
+
+    def _choose_mode(self, rng):
+        self.mode, self.still = "still", True
+        self.direction, self.speed, self.random_sign = (0.0, 0.0), (0.0, 0.0), False
+        return None
+
+    def reset(self, env, rng):
+        kind = Stage.draw_type(self, rng)
+        super().reset(env, rng)                     # still, at a goal height, crouched there
+        self.ep_type = kind
+        w, d = env.me, env.data
+        shares = np.array([s for s, _, _ in _recover.DIRS])
+        _, centre, spread = _recover.DIRS[int(rng.choice(len(_recover.DIRS), p=shares / shares.sum()))]
+        ang = centre + rng.uniform(-spread, spread)
+        _, Rh, _ = w.heading(d)
+        u = Rh[:2, :2] @ np.array([np.cos(ang), np.sin(ang)])
+        u /= np.linalg.norm(u)
+        self.tip_dir, self.tip_ang = u, float(ang)
+        self.next_push = np.inf                     # no random shoves after
+        if kind == "pressed":
+            f = rng.uniform(_recover.LEAN_LO, max(_recover.LEAN_LO, self.lean_force)) * w.body.mass * _recover.G
+            vec = np.array([u[0], u[1], -_recover.LEAN_DOWN])
+            vec *= f / np.linalg.norm(vec[:2])
+            self.push = (w.b["chest"], vec, float(rng.uniform(*_recover.LEAN_DUR)))
+            self.pushing = True
+            self.tip_drawn = float(rng.uniform(*_recover.LEAN_TIP))   # a little sway, XCoM inside the feet
+        else:
+            self.push = None
+            self.pushing = False
+            self.tip_drawn = float(rng.uniform(_recover.TIP_LO, max(_recover.TIP_LO, self.tip_k)))
+        self.tip_speed = _recover.tip(env, u, self.tip_drawn)
+
+    def task_reward(self, env):
+        r, done, info = super().task_reward(env)
+        info["tip_k"] = self.tip_drawn
+        return r, done, info
+
+
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
-    GotoFacing, GotoOpponent, Drills, DrillsAll,
+    Recover, GotoFacing, GotoOpponent, Drills, DrillsAll,
     GotoGaze,
     StaticOpponent, Sumo, Economy]}
 CURRICULUM = list(STAGES)

@@ -115,16 +115,26 @@ LADDER = [
          # max_steps 60M (was 40M; 2026-11-17: a ~9 h unattended ladder climb at ~43 min per chunk)
          chunk=5e6, max_steps=60e6, gate=0.75, metric=("track", 0.35), also=[("height_hold", 0.5)],
          eval_episodes=20, ent_coef=0.002, difficulty=dict(push=(0.6, 0.8))),
+    # recover (stages.Recover, sumo/recover.py): starts already falling, within what a person
+    # catches with a step or two, and stay up: "tipped" (the body set rotating about the feet,
+    # its extrapolated CoM up to `tip` x leg length past the soles' edge) and "pressed" (a
+    # sustained lean on the chest, up to `lean` x body weight), backward-biased, from a crouch
+    # at an asked-for height. Added 2026-11-20 below rungs already trained (from the drills'
+    # falls: A going over backwards under B's weight), so it climbed as a detour (glossary
+    # "Worked on"). At the gate's top dials the policies of the time held ~20-35%.
+    dict(stage="recover", rehearse=["harder_perturbed", "strafe", "stand_perturbed"],
+         chunk=5e6, max_steps=40e6, gate=0.6, eval_episodes=20, ent_coef=0.002,
+         difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
     # inputs alone, as a bout gives them. Hand-holds: stages.GotoFacing, GotoOpponent
-    dict(stage="goto_facing", rehearse=["harder_perturbed", "strafe", "stand_perturbed"], chunk=5e6,
+    dict(stage="goto_facing", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"], chunk=5e6,
          # metric: the share of steps on the spot (ok_dist, ok_face) after the deadline. Was
          # the episode's mean distance to the spot (<= 0.3 m), which counted the walk there
          # against it; success (stages.GotoFacing) now asks for settled by a deadline (2026-11-18)
          max_steps=30e6, gate=0.7, metric=("held", 0.8), difficulty=dict(hand_hold=HAND_HOLD)),
-    dict(stage="goto_opponent", rehearse=["goto_facing", "harder_perturbed", "strafe", "stand_perturbed"],
+    dict(stage="goto_opponent", rehearse=["goto_facing", "recover", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=30e6,
          # success: reach them (touching) by the deadline, or put them down or out, and stay up
          # (stages.GotoOpponent). Until 2026-11-18 evening: leaning (push >= 5% weight) for 80%
@@ -149,7 +159,7 @@ LADDER = [
     # episodes in shikiri. A win pays win_bonus + the rest of the episode's top pay (since
     # 2026-11-19: before, stalling on them out-earned winning; the first run, archived as
     # _live/median_drills_push_v1, fell to 0.06 success by 25M steps).
-    dict(stage="drills_simple", rehearse=["goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"],
+    dict(stage="drills_simple", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          chunk=5e6, max_steps=40e6, gate=0.5,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5))),
@@ -159,7 +169,7 @@ LADDER = [
     # keeps it at 1) 1 -> 0.5 brings the standing B in with hiki's difficulty, and the
     # hiki shaping adds the yank (stages.DrillsAll.hiki_yank, strategies.SlotTracker._yank).
     # The hand-hold still keeps B advancing in at least its share of hiki episodes.
-    dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"],
+    dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.45,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), hiki_advance=(1.0, 0.5))),
@@ -173,7 +183,7 @@ LADDER = [
     # plays a round of bouts between random tagged wrestlers with the learner's latest
     # policy and moves each tag's dependent effect towards even. It is frozen when
     # the rung passes (scripts/tinker.py --unfreeze to go on).
-    dict(stage="sumo", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
+    dict(stage="sumo", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
          self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20),
          tinker=dict(bouts=600)),
     # less useless movement: sumo plus a slight stamina reward (stages.Economy), against
@@ -182,7 +192,7 @@ LADDER = [
     # champion (score's lower 95% bound >= `score_lb`), x `down` when it doesn't.
     # Passes once it holds even AND drains <= `drain_ratio` of the champion's
     # effort stamina per second, measured in the same bouts.
-    dict(stage="economy", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "harder_perturbed",
+    dict(stage="economy", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "recover", "harder_perturbed",
                                    "stand_perturbed"], chunk=5e6, max_steps=60e6,
          economy=dict(w0=0.002, w_min=0.0005, w_max=0.03, up=1.5, down=0.5, bouts=400,
                       score_lb=0.45, drain_ratio=0.9)),
