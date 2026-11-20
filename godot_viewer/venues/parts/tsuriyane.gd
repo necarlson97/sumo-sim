@@ -28,7 +28,7 @@ const SKIRT_OVER := 1.3         # ... swinging this much further
 # the four colours of the corners (seiryu, suzaku, byakko, genbu), each mixed
 # toward the venue's own colour so they sit in it
 const FUSA := {"ne": Color("4fa39a"), "se": Color("e2665a"), "sw": Color("f3ede4"), "nw": Color("35323f")}
-const FUSA_MIX := 0.22
+const FUSA_MIX := 0.3
 
 @export var frame_half := 5.6:      # m: the frame's beams run over the pillars here
 	set(v):
@@ -59,7 +59,7 @@ const FUSA_MIX := 0.22
 		fusa_inset = v
 		changed()
 
-@export var lamp_energy := 1.6:     # the omni light hung in the roof (0: none)
+@export var lamp_energy := 0.5:     # the omni light hung in the roof (0: none)
 	set(v):
 		lamp_energy = v
 		changed()
@@ -98,7 +98,7 @@ func _make(v: Node) -> void:
 	for s in [1.0, -1.0]:
 		var b := Basis(Vector3.RIGHT, s * ang)
 		var mid := Vector3(0, (eave_y + ridge_y) * 0.5, s * eave * 0.5) + b * Vector3(0, -thick * 0.5, 0) * 1.0
-		put_box(v, Vector3(2.0 * eave + 0.4, thick, slope.length() + 0.15), "deep", Transform3D(b, mid), 0.06, 0.02)
+		put_box(v, Vector3(2.0 * eave + 0.4, thick, slope.length() + 0.15), "shade", Transform3D(b, mid), 0.06, 0.02)
 		# a pale band along the eave's edge, the thatch's cut ends
 		var edge := Vector3(0, eave_y - 0.02, s * (eave + 0.02)) + b * Vector3(0, -thick * 0.5, 0)
 		put_box(v, Vector3(2.0 * eave + 0.42, 0.16, 0.12), "light", Transform3D(b, edge), 0.03, 0.012)
@@ -172,7 +172,9 @@ func _make(v: Node) -> void:
 	var corners := {"ne": Vector3(1, 0, -1), "se": Vector3(1, 0, 1), "sw": Vector3(-1, 0, 1), "nw": Vector3(-1, 0, -1)}
 	for name in corners:
 		var c: Vector3 = corners[name]
-		var col: Color = (FUSA[name] as Color).lerp(v.tone("base"), FUSA_MIX)
+		# lightened into the venue's band: the colour's hue and chroma, the band's lightness
+		var raw: Color = (FUSA[name] as Color).lerp(v.tone("base"), FUSA_MIX)
+		var col := Color.from_ok_hsl(raw.ok_hsl_h, raw.ok_hsl_s, clampf(raw.ok_hsl_l, lerpf(v.band.x, v.band.y, 0.6), v.band.y))
 		var at := c * (F - fusa_inset) + Vector3(0, frame_y - beam.y, 0)
 		_fusa.append(_tassel(v, name, at, col))
 
@@ -198,7 +200,7 @@ func _tassel(v: Node, name: String, at: Vector3, col: Color) -> Dictionary:
 	var m := Style.toon(col, 0.0).duplicate()
 	var o := ShaderMaterial.new()
 	o.shader = Style.shader("outline")
-	o.set_shader_parameter("color", col.darkened(0.55).lerp(v.ink(), 0.5))
+	o.set_shader_parameter("color", col.darkened(0.35).lerp(v.ink(), 0.25))
 	o.set_shader_parameter("width", 0.01)
 	m.next_pass = o
 	var cord_mi := MeshInstance3D.new()

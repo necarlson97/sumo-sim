@@ -13,12 +13,13 @@ dials for every type (after the ladder's), `--helped on|off` forces a drill's ar
 (Drills._helped) whatever the hand-hold dial drew. Seeds run from --seed, so a
 change can be compared on the same starts.
 
-Files: <out>/<goal>_<NN>_<pass|fail>_<result>.json, result the kimarite or how it
+Files: <out>/<goal>_<NN>_<pass|fail>_<result>.json (the folder's older *.json are removed first), result the kimarite or how it
 ended (fell, out, time). The printed table ends with the counts.
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import sys
 
@@ -35,6 +36,7 @@ def main():
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--seed", type=int, default=1000)
     ap.add_argument("--set", default="", help="dials pinned for every type, e.g. hand_hold=1,advance=1")
+    ap.add_argument("--stage-set", default="", help="stage attributes to override, e.g. hiki_mode=slap,pull_turn=-0.8")
     ap.add_argument("--helped", choices=["on", "off"], default=None, help="force a drill's arm help")
     ap.add_argument("--unassisted", action="store_true", help="the dials' tops, as the gate judges")
     ap.add_argument("--median", action="store_true", help="the run's own body, not the rung's randomized ones")
@@ -96,9 +98,16 @@ def main():
         except (OSError, TypeError, ValueError):
             pass
     env.stage.set_goal(args.goal)
+    for kv in filter(None, args.stage_set.split(",")):       # numbers as numbers, else strings
+        k, v = kv.split("=")
+        old = getattr(env.stage, k)
+        setattr(env.stage, k, type(old)(v) if isinstance(old, (int, float)) and not isinstance(old, bool) else v)
+        print(f"stage {k} = {getattr(env.stage, k)!r} (was {old!r})")
 
     out = args.out or os.path.join(ROOT, "runs", "probe", args.goal or "mix")
     os.makedirs(out, exist_ok=True)
+    for old in glob.glob(os.path.join(out, "*.json")):   # the folder holds this batch only
+        os.remove(old)
     print(f"{os.path.relpath(zp, ROOT)}  {stage}  goal {args.goal or 'mix'}  -> {os.path.relpath(out, ROOT)}")
     wins = falls = 0
     for i in range(args.n):

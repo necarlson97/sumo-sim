@@ -69,8 +69,19 @@ never does on its own. Probe
   at `strength` 0.8 (7/8) than at 1.0 (5/8).
 - goto_opponent's policy as A never grips (hands stay 30+ cm from B). It knocks
   the standing B down chest-first (oshitaoshi) in ~3 s, which doesn't fit hiki.
-Only a win by the slot's play counts: a finish in its group (`strategies.FINISHES`,
-from `kimarite.classify`; tsuppari also needs `TSUPPARI_DRAIN` of their stamina
+Only a win by the slot's play counts, judged by what the finish involved, not its
+kimarite name (since 2026-11-19, `strategies.elements` / `SlotTracker.fits`): **push**
+(B going down or out moving away from A), **pull** (B still coming forward along its own
+facing, or onto A, while A isn't driving into B's front: A backing off, turning or
+stepping aside; `kimarite.features` `loser_fwd`, `loser_away`, `winner_into`), **belt**
+(a hand on B's mawashi into the finish). oshi and tsuppari need push, hiki pull, yotsu
+belt; belt holds don't void oshi or hiki, and one finish can fit more than one slot.
+The drills teach the pillars (pushing, pulling, the belt, dodging), not names: the
+name-based groups had a pelvis-yaw artifact count backward push-overs as hiki (hiki
+climbed to 1.5 on them), then failed pull-downs where A had stepped aside, because
+"toward A" was judged from where A ended up. The name is still logged.
+Before 2026-11-19 a win needed a finish in the slot's group (`strategies.FINISHES`,
+from `kimarite.classify`); on top of that tsuppari still needs `TSUPPARI_DRAIN` of their stamina
 taken by open-hand blows, or one open-hand blow of `TSUPPARI_BLOW` (300 N smack) in the
 second before they tipped or went down (since 2026-11-19: B went down after 2-4 hard
 blows, having lost 0.01-0.04); oshi also needs the hands to have done the pushing,
@@ -311,3 +322,9 @@ Where each wrestler crouches is an env setting, as start positions already are
 4. Discriminator and free slots.
 5. `style_matrix.py` and `tactics.py`, wired into `honbasho`.
 6. `z` in replay meta, the viewer and the announcer.
+
+Later, not needed for the drills: kimarite by score rather than ordered rules. Each
+kimarite gets a score from the finish's features (smacking force near the end, both
+bodies' velocities, grips, leg hooks, fall direction, ...) and the best score names it,
+so near-misses and ties show up (the ordered rules hand them to whichever rule comes
+first). Until then the names are labels only.

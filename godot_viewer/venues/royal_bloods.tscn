@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://venues/parts/taiko.gd" id="taiko"]
 [ext_resource type="Script" path="res://venues/parts/block.gd" id="block"]
 [ext_resource type="Script" path="res://venues/parts/seat_row.gd" id="seat_row"]
+[ext_resource type="Script" path="res://venues/parts/ground_fog.gd" id="ground_fog"]
 
 [node name="Venue" instance=ExtResource("base")]
 stable_id = "royal_bloods"
@@ -133,3 +134,7 @@ transform = Transform3D(-1, 0, 1.22465e-16, 0, 1, 0, -1.22465e-16, 0, -1, 0, 0.4
 script = ExtResource("seat_row")
 count = 14
 gap = 0.8
+
+[node name="GroundFog" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("ground_fog")

@@ -13,7 +13,12 @@ extends Node3D
 ##                     more and faster for harder hits
 ##   clash             a star behind the first big contact of the bout (tachiai),
 ##                     past it from the camera, the wrestlers in front of it
-##   daze              spins over the head after a hard head impact; attacker's
+##   daze              spins over the head after a head impact of DAZE_SMACK or
+##                     more (the punch foul's line too); attacker's
+##   foul              a punch foul (the replay's hand_strikes "kinjite"): a red
+##                     do-not sign over the offender's head with a fist in it
+##                     pulsing gently (do_not.gd), from the foul to the end; the
+##                     fist in the offender's colour
 ##   alert             "!" over a wrestler with a foot at the bales; opponent's
 ##   drive             chevrons standing upright in the world behind the back of a
 ##                     wrestler driving the other back (moving at them, pushing,
@@ -113,6 +118,7 @@ const Style = preload("res://style.gd")
 const HeightHoop = preload("res://height_hoop.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
+const DoNot = preload("res://do_not.gd")
 
 enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
@@ -139,10 +145,13 @@ const CLASH_FORCE := 1000.0           # N: the first opponent impact at least th
 const CLASH_SIZE := 1.0
 const CLASH_TIME := 0.3
 const CLASH_BEHIND := 0.8             # m past the clash point, away from the camera (level)
-const DAZE_DRAIN := 0.08              # a head impact draining this much dazes
-const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_DRAIN .. a full drain
+const DAZE_SMACK := 800.0             # N: a head impact with this smacking force dazes (HitConfig.punch_foul)
+const DAZE_FULL := 3200.0             # N: ... the longest at this (HitConfig.full_drain_head)
+const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_SMACK .. DAZE_FULL
 const DAZE_SIZE := 0.3                # was 0.5
 const DAZE_SPIN := -5.0               # rad/s
+const FOUL_SIZE := 0.42               # m across the do-not sign
+const FOUL_ABOVE := 0.1               # m between the top of the head and the sign's bottom
 const ALERT_SIZE := 0.5
 const EDGE := 0.3                     # m: a foot this close inside the bales
 const LIFT := 0.06                    # m: both feet this far above standing ...
@@ -277,6 +286,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		var p: String = ev["prefix"]
 		_add_grips(ev, p, colour.call(p))
 		_add_impacts(ev, p, events, colour, clash)
+		_add_foul(ev, p, colour.call(p))
 	_add_touchdowns(data, events, colour)
 	_find_win_touch(data, events, prefixes, colour)
 	if not prefixes.is_empty():
@@ -604,8 +614,9 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 			var xf := _body_at(int(imp["body"]), roundi(t / dt))
 			var off := xf.basis * Vector3(l[0], l[1], l[2])
 			hits.append([t, xf.origin + off, off, colour.call(p), k])
-		if imp.get("region") == "head" and drain >= DAZE_DRAIN:
-			var t1 := t + 0.15 + lerpf(DAZE_TIME.x, DAZE_TIME.y, clampf((drain - DAZE_DRAIN) / (1.0 - DAZE_DRAIN), 0.0, 1.0))
+		var smack := float(imp.get("peak", 0.0))      # impacts' peak is their smacking force
+		if imp.get("region") == "head" and smack >= DAZE_SMACK:
+			var t1 := t + 0.15 + lerpf(DAZE_TIME.x, DAZE_TIME.y, clampf((smack - DAZE_SMACK) / (DAZE_FULL - DAZE_SMACK), 0.0, 1.0))
 			if not daze.is_empty() and t <= daze["t1"]:
 				daze["t1"] = maxf(daze["t1"], t1)      # dazed again before it wore off
 			else:
@@ -613,6 +624,45 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 					Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.16, 0), DAZE_SIZE, colour.call(attacker), p)
 				if not daze.is_empty():
 					daze["spin_rate"] = DAZE_SPIN
+
+
+## A punch foul (sumo/strikes.py: a fist on the head past HitConfig.punch_foul;
+## at most one per wrestler, and it ends the bout): a do-not sign with a fist in
+## it over the offender's head, from the strike to the end of the replay.
+func _add_foul(ev: Dictionary, p: String, tint: Color) -> void:
+	if not _geoms.has(p + "head"):
+		return
+	for s in ev.get("hand_strikes", []):
+		if not s.get("kinjite", false):
+			continue
+		var art := _material("punch")
+		if art == null:
+			return
+		var t := float(s["t0"])
+		var sign := DoNot.new()
+		sign.visible = false
+		add_child(sign)
+		sign.setup(art, _mesh(CENTER), tint, t)
+		icons.append({"mi": sign, "use": "foul", "t0": t, "t1": INF, "body": _bodies[_index[p + "head"]],
+			"local": _geom_pos(p + "head"),
+			"lift": Vector3(0, float(_geoms[p + "head"]["size"][0]) + FOUL_ABOVE + 0.5 * FOUL_SIZE, 0),
+			"size": FOUL_SIZE, "prefix": p})
+		return
+
+
+## The sign's place and pulse at time t; over a spiral if they're dazed too.
+func _update_foul(icon: Dictionary, t: float, dazed: Dictionary) -> void:
+	var sign: Node3D = icon["mi"]
+	var e := _envelope(t, icon["t0"], icon["t1"])
+	sign.visible = e > 0.001
+	if not sign.visible:
+		return
+	var lift: Vector3 = icon["lift"]
+	if dazed.has(icon["prefix"]):
+		lift.y += DAZE_SIZE * 0.6
+	sign.global_position = (icon["body"] as Node3D).global_transform * (icon["local"] as Vector3) + lift
+	sign.scale = Vector3.ONE * float(icon["size"]) * e
+	sign.pulse(t)
 
 
 ## The touch that ended the bout: an X on the clay where it landed, until the end
@@ -1236,13 +1286,19 @@ func update(t: float) -> void:
 	var dazed := {}
 	var won := {}
 	var pressed := {}
+	var fouled := {}
 	for icon in icons:
 		if icon["use"] in ["daze", "winner"] and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
 			(dazed if icon["use"] == "daze" else won)[icon["prefix"]] = true
 		if icon["use"] == "press" and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
 			pressed[icon["prefix"]] = true
+		if icon["use"] == "foul" and t >= icon["t0"]:
+			fouled[icon["prefix"]] = true
 	var cam := get_viewport().get_camera_3d()
 	for icon in icons:
+		if icon["use"] == "foul":
+			_update_foul(icon, t, dazed)
+			continue
 		var mi: GeometryInstance3D = icon["mi"]
 		var use: String = icon["use"]
 		if icon.has("pop"):
@@ -1282,6 +1338,8 @@ func update(t: float) -> void:
 			lift.y += DAZE_SIZE * 0.6      # stack above the spiral
 		if use == "alert" and pressed.has(icon["prefix"]):
 			lift.y += PRESS_SIZE.y * 0.9   # ... and above the pressing hand
+		if use == "alert" and fouled.has(icon["prefix"]):
+			lift.y += FOUL_ABOVE + FOUL_SIZE - 0.04   # ... and above the do-not sign
 		if icon.has("effort"):
 			# a drop runs down beside the head, on whichever side faces the camera
 			var k := clampf((_sample(icon["effort"], t, icon["t1"]) - SWEAT_EFFORT) / SWEAT_EFFORT, 0.0, 1.0)
@@ -1468,5 +1526,7 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		# with no depth test, equal priorities swap order with camera distance
 		m.render_priority = 10 if art in ["hit", "hook"] else 12 if art == "arrow" else \
 			13 if art in ["o", "x"] and not floor else 11
+		if art in ["o", "x"] and not floor:
+			m.set_shader_parameter("outline", 0.0)    # the drill verdict: flat, no paper outline
 		_materials[key] = m
 	return _materials[key]

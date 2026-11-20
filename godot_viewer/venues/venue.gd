@@ -34,6 +34,7 @@ const Style = preload("res://style.gd")
 const KEEP_OUT := 1.5          # m past the mound's foot kept clear of props
 
 static var hue_override := -1.0     # --venue-hue
+static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUNT (m, m, 0..1)
 
 @export var stable_id := "royal_bloods":
 	set(v):
@@ -41,19 +42,23 @@ static var hue_override := -1.0     # --venue-hue
 		_hue = -1.0
 		_rebuild_all()
 @export var crowd_mode := "50%"          # crowd.gd's mode when the command line names none
+@export var band := Vector2(0.70, 0.92):  # OK-HSL lightness of the darkest and lightest roles (see ROLES)
+	set(v):
+		band = v
+		_rebuild_all()
 @export_group("Light")
-@export var background := "night"        # a role: the colour behind everything
+@export var background := "haze"        # a role: the colour behind everything
 @export var ambient_role := "tint"
-@export var ambient_energy := 0.25
+@export var ambient_energy := 0.30
 @export var key_pitch := -62.0           # degrees
 @export var key_yaw := 30.0
-@export var key_energy := 0.35
+@export var key_energy := 0.85
 @export var key_warmth := 0.06           # how far the key light leans to the gold
 @export_group("Fog")
-@export var fog_role := "night"
-@export var fog_begin := 5.0             # m from the camera
-@export var fog_end := 20.0
-@export var fog_amount := 0.85           # how much of the fog colour at fog_end
+@export var fog_role := "haze"
+@export var fog_begin := 4.0             # m from the camera
+@export var fog_end := 16.0
+@export var fog_amount := 0.8            # how much of the fog colour at fog_end
 @export_group("Floor")
 @export var floor_role := "floor"
 
@@ -87,28 +92,46 @@ func hue() -> float:
 	return _hue
 
 
-## The palette, by role: OK-HSL tints and shades of the stable's hue, greyer as
-## they darken, plus two accents (gold, and the hue's complement) for sparing use.
+## The palette, by role. A venue must sit at the bare dohyo's value
+## (scripts/venue_value.py measures it), so every role is a step within one
+## thin, light band of OK-HSL lightness, `band` (x the darkest role, y the
+## lightest), rather than a lightness of its own: ROLES gives each its place
+## in the band (0 darkest .. 1 lightest), its saturation, and its hue (the
+## stable's, or turned toward another: wood a little warm, gold its own).
+const ROLES := {
+	# role: [place in the band, saturation, hue: null = the stable's, [toward, share], or a fixed hue]
+	"paper": [1.0, 0.22, null],
+	"haze": [0.92, 0.20, null],        # the background and fog
+	"tint": [0.86, 0.30, null],
+	"skin": [0.86, 0.25, [0.08, 0.6]],
+	"floor": [0.78, 0.16, null],
+	"light": [0.72, 0.34, null],
+	"base": [0.58, 0.40, null],
+	"wood_light": [0.55, 0.20, [0.08, 0.45]],
+	"strong": [0.45, 0.50, null],
+	"shade": [0.42, 0.28, null],
+	"wood": [0.25, 0.18, [0.08, 0.45]],
+	"deep": [0.18, 0.26, null],
+	"gold": [0.78, 0.60, 0.24],
+	"gold_deep": [0.52, 0.45, 0.21],
+	"complement": [0.65, 0.35, "complement"],
+}
+
+
 func tone(role: String) -> Color:
+	if not ROLES.has(role):
+		push_warning("venue: no role %s" % role)
+		return Color.MAGENTA
+	var r: Array = ROLES[role]
 	var h := hue()
-	match role:
-		"paper": return Color.from_ok_hsl(h, 0.22, 0.93)
-		"tint": return Color.from_ok_hsl(h, 0.30, 0.82)
-		"light": return Color.from_ok_hsl(h, 0.34, 0.72)
-		"base": return Color.from_ok_hsl(h, 0.38, 0.60)
-		"strong": return Color.from_ok_hsl(h, 0.50, 0.50)
-		"shade": return Color.from_ok_hsl(h, 0.30, 0.44)
-		"deep": return Color.from_ok_hsl(h, 0.26, 0.32)
-		"night": return Color.from_ok_hsl(h, 0.22, 0.20)
-		"floor": return Color.from_ok_hsl(h, 0.14, 0.42)
-		"wood": return Color.from_ok_hsl(_toward(h, 0.08, 0.45), 0.16, 0.38)
-		"wood_light": return Color.from_ok_hsl(_toward(h, 0.08, 0.45), 0.18, 0.56)
-		"gold": return Color.from_ok_hsl(0.24, 0.55, 0.74)
-		"gold_deep": return Color.from_ok_hsl(0.21, 0.42, 0.58)
-		"complement": return Color.from_ok_hsl(fposmod(h + 0.5, 1.0), 0.35, 0.66)
-		"skin": return Color.from_ok_hsl(_toward(h, 0.08, 0.6), 0.25, 0.80)
-	push_warning("venue: no role %s" % role)
-	return Color.MAGENTA
+	var rh = r[2]
+	if rh is Array:
+		h = _toward(h, rh[0], rh[1])
+	elif rh is String:
+		h = fposmod(h + 0.5, 1.0)
+	elif rh != null:
+		h = float(rh)
+	return Color.from_ok_hsl(h, float(r[1]), lerpf(band.x, band.y, float(r[0])))
 
 
 ## Hue `h` turned a share `k` of the short way toward `to`.
@@ -132,7 +155,7 @@ func glow_mat(role: String, energy := 1.0) -> StandardMaterial3D:
 
 
 func ink() -> Color:
-	return tone("night").lerp(Style.INK, 0.5).darkened(0.25)
+	return tone("deep").lerp(Style.INK, 0.3).darkened(0.2)
 
 
 # ------------------------------------------------------------------- parts
@@ -190,6 +213,10 @@ func floor_y() -> float:
 func environment() -> Environment:
 	if _env:
 		return _env
+	if fog_override.x >= 0.0:
+		fog_begin = fog_override.x
+		fog_end = fog_override.y
+		fog_amount = fog_override.z
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = tone(background)
@@ -240,7 +267,7 @@ func seats(floor_y: float) -> Dictionary:
 ## The crowd's colours (spectator_seater.gd options).
 func crowd_opts() -> Dictionary:
 	return {"robe": [tone("tint"), tone("base")], "skin": [tone("skin"), tone("paper")],
-		"pillow": [tone("deep"), tone("shade")], "shimpan_color": tone("deep")}
+		"pillow": [tone("deep"), tone("shade")], "shimpan_color": tone("shade")}
 
 
 func plan(data: Dictionary, win: Dictionary, thuds: Array) -> void:

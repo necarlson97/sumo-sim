@@ -2464,18 +2464,27 @@ class Drills(ShikiriStart, OpponentStage):
     # drawn at random within `pull_centre` m) at `pull_strafe` m/s and back at `pull_back`, turns
     # `pull_turn` rad toward B's side (C_FACE: the arms swing them across me; negative turns away),
     # and over `pull_time` s the hands pull `pull_down` m down, `pull_in` m toward me and
-    # `pull_across` m toward B's side, at full effort: they come on past where I was and go down
+    # `pull_across` m toward B's side, at full effort: they come on past where I was and go down.
+    # Before the pull, from contact, the legs give ground at `pull_back` (a zero hint left the
+    # policy's oshi charge on: A drove B backward over the ring in 11 of 12). Probe 2026-11-19
+    # (latest.zip, full help, 12 seeds each): these values 6 wins (hatakikomi / hikiotoshi), 6 A
+    # falls (B comes on chest to chest and bears A down); strafe 0.3: 4, 0.55: 4, 0.7: 3; turning
+    # away instead of toward ~ the same; shifted toward B's bales (`pull_centred` off): 3 wins, 6 falls
     hiki_mode = "pull"
     pull_up = 0.6
     pull_centre = 0.05               # m
-    pull_strafe = 0.4                # m/s
-    pull_back = 0.15                 # m/s
-    pull_turn = 0.8                  # rad
+    pull_strafe = 0.2                # m/s
+    pull_back = 0.3                  # m/s
+    pull_turn = 0.4                  # rad
     pull_time = 0.5                  # s
     pull_down = 0.35                 # m
-    pull_in = 0.25                   # m
+    pull_in = 0.0                    # m (0.25 pulled them onto me)
     pull_across = 0.35               # m
+    pull_come = 0.2                  # m/s
+    pull_centred = True              # hand-hold starts in the middle (not shifted toward B's bales)
+    pull_wait = 1.0                  # s
     _pull_t0 = None
+    _hold_t0 = None
     _pull_side = 0.0                 # +1: B on my left (pulled down on my left, me stepping right)
     # henka (helped): step aside at `side_speed` once B is within `henka_near` m, coming on
     henka_near = 1.6
@@ -2561,8 +2570,8 @@ class Drills(ShikiriStart, OpponentStage):
         if self.slot == "hiki":
             if self.hiki_mode != "pull":
                 return -self.hh_speed * g
-            if self._pull_t0 is None:
-                return None
+            if self._pull_t0 is None:      # in contact, waiting for them to come on: give ground (a zero
+                return -self.pull_back * g # hint while touching them didn't stop the oshi charge)
             return -self.pull_back * g - self._pull_side * self.pull_strafe * side
         if self.slot not in self.walk_slots:
             return None
@@ -2678,7 +2687,7 @@ class Drills(ShikiriStart, OpponentStage):
         k = self.hand_hold_level()
         self._helped = bool(k > 0.0 and rng.random() < k)
         self._lift_t0 = None
-        self._pull_t0, self._pull_side = None, 0.0
+        self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._pull_rng = rng
         shikiri = self._draw_shikiri(rng)
         far, near = (self.shikiri_dist, self.hh_shikiri_dist) if shikiri else (self.far_dist, self.hh_dist)
@@ -2689,6 +2698,8 @@ class Drills(ShikiriStart, OpponentStage):
         a = rng.uniform(-np.pi, np.pi)
         u = np.array([np.cos(a), np.sin(a)])
         shift = k * max(0.0, env.cfg.ring_radius - self.hh_edge - 0.5 * sep) * u
+        if self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_centred:   # no edge behind B
+            shift = 0.0 * u
         if charge:                      # (B then runs out sooner once past A)
             shift = -k * max(0.0, env.cfg.ring_radius - self.hh_edge - 0.5 * sep) * u
         c = shift + rng.uniform(-0.2, 0.2, 2)
@@ -2826,7 +2837,13 @@ class Drills(ShikiriStart, OpponentStage):
         pull = 0.0
         if self.slot == "hiki" and self.hiki_mode == "pull":   # closed hands; once holding, the pull
             prior[A_GRIP] = 1.0
-            if self._pull_t0 is None and any(gr.active for gr in w.grips):
+            # the pull waits for them to come on (B's speed toward me at least `pull_come`
+            # m/s), or `pull_wait` s of holding
+            if any(gr.active for gr in w.grips):
+                self._hold_t0 = env.t if self._hold_t0 is None else self._hold_t0
+            coming = float(d.subtree_linvel[env.opp.b["pelvis"]][:2] @ -u) >= self.pull_come
+            if self._pull_t0 is None and self._hold_t0 is not None and (
+                    coming or env.t - self._hold_t0 >= self.pull_wait):
                 self._pull_t0 = env.t
                 y = float(env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[1])
                 self._pull_side = float(np.sign(y)) if abs(y) > self.pull_centre else \
@@ -2941,8 +2958,8 @@ class Drills(ShikiriStart, OpponentStage):
                 r = -(self.win_bonus + self._rest(env, self._stay_pay()))
                 info.update(win=False, loss=True, foul=bool(env.fouled(0)))
             else:
-                kim, _ = kimarite.classify(env, 0)
-                win = self.tracker.fits(kim)
+                kim, feats = kimarite.classify(env, 0)
+                win = self.tracker.fits(kim, feats)
                 r = (self.win_bonus + self._rest(env, self._full_pay())) if win else self._rest(env, self._stay_pay())
                 info.update(win=bool(win), loss=False, kimarite=kim)
             self.terms = {"outcome": r}

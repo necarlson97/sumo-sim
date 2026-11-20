@@ -13,6 +13,12 @@ The idea: a replay arena scene per stable, built round the same dohyo.
 - **Memphis, as everywhere else** (`style.gd`, no blur): flat two-tone
   toon shading, ink outlines, big simple silhouettes, low-detail noise wobble,
   squiggles / dots / zigzags only as sparse accents.
+- **The bare dohyo's value.** A venue's overall lightness matches the bare
+  dohyo's (OKLab L about 0.87, the middle 90% of pixels within 0.81..0.94), its
+  colours in one thin, light band. `scripts/venue_value.py --venue ID` renders
+  the same empty shots (`--empty`) of the venue and the bare dohyo and prints
+  the difference per view: keep the mean |dL| under 0.03. In venue.gd every
+  palette role is a place in `band` (OK-HSL lightness), not a lightness of its own.
 - **Quiet during a bout.** The background should vanish from the eye once
   the wrestlers move, and give the eye something to look at only when nothing is
   happening. In practice:
@@ -247,14 +253,45 @@ Built so far (Throne Hall first, to learn from):
   its `crowd_mode` unless `--crowd=` / A says otherwise.
 - Lessons so far:
   - Stable `hue`s are HSV hues; the palette converts them to OK-HSL.
-  - Interior light: a dim key light plus an omni lamp in the roof makes a pool
-    round the ring. Toon `light()`s now scale local lights by
+  - Value first: the first pass (dark plum interior, a lamp pool) averaged
+    L 0.36..0.67 against the bare 0.87. Now `band` (0.70, 0.92), the default
+    sun's brightness, a light haze for background and fog, and a faint lamp:
+    mean dL -0.02. Hard-edged darks to watch: fusa (lifted into the band),
+    shimpan robes (the "shade" grey), undersides in toon shade.
+  - Local lights: toon `light()`s now scale local lights by
     `look_reach()` (look.gdshaderinc), or the light clusters show as blocks.
   - Cutaways: walls hide while the camera is outside them, and the roof
     while it stands between a camera above the eaves and the ring.
   - Gold and white pull the eye hardest: keep them muted, off head height.
   - Footwork thuds reach 4 kN, a body hitting the clay 2.5 kN: the fusa count
     a foot's thud at a third.
+
+- Reactive ground fog, `venues/parts/ground_fog.gd` (reusable: drop one in a
+  venue, tune it in the inspector; the replay viewer lays one on the bare
+  dohyo with `--ground-fog=1`, colours from `bare_colors`). A low,
+  translucent bank whose depth is measured up from the local ground: the
+  floor (`depth`) and, with `on_mound`, the mound's slopes and clay
+  (`mound_depth`, thinner so the ring stays readable), so the wrestlers' feet
+  and bodies push it about on the clay too.
+  - Moves with a steady `wind`, a slow `churn`, and curl noise (`curl_*`: the
+    curl of a drifting noise potential, applied twice at two sizes, so it
+    turns in eddies rather than only sliding).
+  - Wrestler parts in it clear a spot that refills (`refill`) and drag the
+    bank along; thuds and the bout-ending touch send a ring across it.
+  - Translucent in crisp steps, not soft mush: the raymarch sums how far each
+    ray runs through fog before the scene (depth texture: bodies stand in
+    it), sphere-tracing above the fog (bounded by its steepest slope) so thin
+    layers aren't stepped over. `style`: `bands` (stepped opacity),
+    `contours` (the steps with thin ink lines), `halftone` (a dot screen,
+    riso-like); `--fog-style=NAME` overrides it.
+  - Closed form in the replay clock: plan() bakes the stirs into a float
+    texture, a small viewport (`ground_fog_field.gdshader`) draws the bank's
+    depth each frame, `ground_fog.gdshader` raymarches it. Under 1 ms a frame;
+    `--ground-fog=0` leaves every venue's out. On the bare dohyo it moves the
+    value by dL +0.003..+0.006. `keep_out` can still clear a square (< 0: the
+    clay's top); keep `depth` under raised floors (it lies on the floor).
+- Throne Hall's depth fog is option D (4 m to 16 m, 0.8); `--venue-fog=B,E,A`
+  tries others (and `venue_value.py --fog B,E,A --tag NAME`).
 
 Not yet: cam_* markers in the venue (inherited, overridable) and the
 obstruction check; the announcer's and dohyo-iri's venue choice; honbasho

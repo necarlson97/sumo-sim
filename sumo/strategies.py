@@ -53,8 +53,29 @@ only for the slot being played, so the slots are pushed apart.
               yoritaoshi made while carrying `TSURI_ASSIST` of their weight (the
               half lift that takes the grip out of their soles counts too)
 
-The finishes are kimarite names (kimarite.classify), grouped by the slot whose play
-they come from.
+A drill win counts for the slot by what happened at the finish (`fits`: the slot's
+elements, from kimarite.features), not by the kimarite name, which stays a label (since
+2026-11-19: names fitting a slot's set mislabelled pushes as hiki and pull-downs as
+pushes, and one finish can be both). A finish can fit several slots:
+
+    push      they go down or out moving away from me (`loser_away` > kimarite.AWAY)
+    pull      they go down or out still coming forward (their own facing,
+              `loser_fwd` > kimarite.CARRY_ON) or onto me (`loser_away` < -AWAY),
+              with me not driving into their front (`winner_into` < AWAY: my speed
+              against their facing; following them past is fine): backing off,
+              turning, stepping aside
+    belt      a hand of mine held their mawashi into the finish (`belt_hands`)
+
+    oshi      push, and my hands / forearms did it (`OSHI_HAND`, `OSHI_SHOVE` above)
+              or I drove them on the belt
+    tsuppari  push, and the blows did it (`TSUPPARI_DRAIN`, `TSUPPARI_BLOW`)
+    hiki      pull (belt holds included)
+    yotsu     belt (or a FINISHES["yotsu"] name: a throw from the belt)
+    tsuri     a lift finish, or a belt finish while carrying `TSURI_ASSIST`
+    henka     they passed me (any finish)
+
+FINISHES (kimarite names grouped by the slot whose play they come from) is kept for
+the names' grouping in reports.
 """
 from __future__ import annotations
 
@@ -63,7 +84,17 @@ from collections import deque
 import numpy as np
 
 from .env import STRAT_K
-from .kimarite import HAND, HEAD, MAWASHI, TORSO
+from .kimarite import AWAY, CARRY_ON, HAND, HEAD, MAWASHI, TORSO
+
+def elements(f: dict) -> dict[str, bool]:
+    """What a finish (kimarite.features) involved, slot by slot's vocabulary (module
+    docstring): push, pull, belt. Missing features read as not."""
+    away = float(f.get("loser_away", 0.0))
+    adv = float(f.get("winner_into", f.get("winner_adv", 0.0)))
+    return {"push": away > AWAY,
+            "pull": (float(f.get("loser_fwd", 0.0)) > CARRY_ON or away < -AWAY) and adv < AWAY,
+            "belt": int(f.get("belt_hands", 0)) > 0}
+
 
 SLOTS = ("oshi", "tsuppari", "yotsu", "henka", "hiki", "tsuri")   # append only: the index is the input
 assert len(SLOTS) <= STRAT_K
@@ -433,21 +464,26 @@ class SlotTracker:
         return r                          # paid once, when the impact ends
 
     # ------------------------------------------------------------------ the finish
-    def fits(self, kimarite: str | None) -> bool:
-        """Does a win by `kimarite` count as playing the slot?"""
+    def fits(self, kimarite: str | None, f: dict | None = None) -> bool:
+        """Does a win (named `kimarite`, with kimarite.features `f`) count as playing
+        the slot? By its elements (module docstring), not its name."""
         if self.slot == "henka":           # whatever finished them, once they went past me
             return self.passed
         if kimarite is None or kimarite in SELF_INFLICTED:
             return False
         if self.slot in (None, OWN):
             return True
+        el = elements(f or {})
         if self.slot == "oshi":
-            return kimarite in FINISHES["oshi"] and (self.hand_push() >= OSHI_HAND or self.shove() >= OSHI_SHOVE)
+            return el["push"] and (el["belt"] or self.hand_push() >= OSHI_HAND or self.shove() >= OSHI_SHOVE)
         if self.slot == "tsuppari":
-            return kimarite in FINISHES["tsuppari"] and (self.drained >= TSUPPARI_DRAIN or self.blow() >= TSUPPARI_BLOW)
+            return el["push"] and (self.drained >= TSUPPARI_DRAIN or self.blow() >= TSUPPARI_BLOW)
+        if self.slot == "hiki":
+            return el["pull"]
+        if self.slot == "yotsu":
+            return el["belt"] or kimarite in FINISHES["yotsu"]
         if self.slot == "tsuri":
-            return kimarite in FINISHES["tsuri"] or (
-                kimarite in ("yorikiri", "yoritaoshi") and self.carry_mean() >= TSURI_ASSIST)
+            return kimarite in FINISHES["tsuri"] or (el["belt"] and self.carry_mean() >= TSURI_ASSIST)
         return kimarite in FINISHES.get(self.slot, ())
 
     def descriptors(self, t: float) -> dict:

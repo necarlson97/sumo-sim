@@ -186,14 +186,13 @@ class HitConfig:
     # hand's contact force on them above its own running average.
     strike_min: float = 200.0        # N: smaller spikes aren't logged as strikes
     fist_grip: float = 0.2           # grip command above which the hand is a closed fist
-    # Punch kinjite: a closed fist landing on the opponent's head with a smacking
-    # force past the midpoint of bruise_force and full_drain_head (the *base*
-    # values, not scaled by the victim's toughness) loses the bout. Its speed is the
+    # Punch kinjite: a closed fist landing on the opponent's head with at least this
+    # smacking force loses the bout (whatever the victim's toughness). Its speed is the
     # fist's own toward the head, so walking face-first into a raised fist isn't one.
-
-    @property
-    def punch_foul(self) -> float:
-        return 0.5 * (self.bruise_force + self.full_drain_head)
+    # The viewer's daze spiral starts at the same smack (event_icons.gd DAZE_SMACK), so
+    # a foul always reads as a blow that dazes. Until 2026-11-19 the midpoint of
+    # bruise_force and full_drain_head, 1850 N.
+    punch_foul: float = 800.0        # N
 
     def smack(self, peak: float, speed: float) -> float:
         """Smacking force (N): a contact force spike's `peak` scaled by the speed

@@ -89,7 +89,7 @@ func _toon(v: Node, role: String, outline: float) -> ShaderMaterial:
 		if outline > 0.0:
 			var o := ShaderMaterial.new()
 			o.shader = Style.shader("outline")
-			o.set_shader_parameter("color", v.tone(role).darkened(0.55).lerp(v.ink(), 0.5))
+			o.set_shader_parameter("color", v.tone(role).darkened(0.35).lerp(v.ink(), 0.25))
 			o.set_shader_parameter("width", outline)
 			m.next_pass = o
 		_mats[key] = m

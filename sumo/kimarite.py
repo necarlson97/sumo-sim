@@ -332,6 +332,9 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
     face0 = fwd_l[at(FALL_FACE_T)]
     fall_front = float((up_l[:2] @ face0) / max(tilt, 1e-6))
     loser_fwd = float(np.mean(vel[fin, l, :2] @ face0))
+    # the winner's speed into the loser's front (against their facing): driving into them,
+    # where winner_adv (toward them) also counts following them past as they go by
+    winner_into = float(np.mean(vel[fin, w, :2] @ -face0))
 
     early = T <= end - 0.4
     winner_edge_early = float(min(f["edge"][w] for f, e in zip(F, early) if e)) if early.any() else 9.0
@@ -348,7 +351,7 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
         "hand_on_upper": round(hand_on_upper, 1), "leg_force": round(leg_force, 1),
         "trip_side": _trip_side(env, w, l) if leg_force > LEG_FORCE else None,
         "lift": round(lift, 3), "fall_toward": round(fall_toward, 3), "tilt": round(tilt, 3),
-        "fall_front": round(fall_front, 3), "loser_fwd": round(loser_fwd, 3),
+        "fall_front": round(fall_front, 3), "loser_fwd": round(loser_fwd, 3), "winner_into": round(winner_into, 3),
         "winner_edge_early": round(winner_edge_early, 3), "pressing": round(pressing, 3),
         "loser_edge": round(float(F[-1]["edge"][l]), 3), "winner_edge": round(float(F[-1]["edge"][w]), 3),
     }

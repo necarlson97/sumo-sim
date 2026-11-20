@@ -94,14 +94,13 @@ PowerShell profile (`notepad $PROFILE`):
 powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept alive + viewer
 
 # diagnosis stills: no HUD, cards, panel or gyoji (--clean; --extra-clean drops the event icons too),
-#   at named moments, from set views
+#   at named moments, from set views (only the start: H HUD, C cards, T panel, G gyoji, A crowd, I icons bring them back)
 #   moments: start end result contact grip a_grip b_grip a_tilt b_tilt a_fall b_fall
 #            a_down b_down a_out b_out win, with offsets (contact+0.3) and ranges (a_tilt..end:4)
 #   views: side far_side above three_quarter a b (--dist=M overrides the fitted distance)
 #   --stamp labels each still, --sheet adds <out>_sheet.png (rows times, columns views),
 #   --events prints the moments, --size=WxH
-& $godot --path $viewer -- --replay=F:bs
-.json --clean --shot=F:bs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
+& $godot --path $viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
 # a batch of episodes to look at: training conditions, or --unassisted as the gate judges
 .venv\Scripts\python.exe scripts\probe.py --goal hiki --n 8 [--helped on|off] [--set hand_hold=1] [--which best]
 
@@ -208,7 +207,7 @@ A *ladder climb* (one `ladder.py` invocation, which may take days) trains every 
 | `assets/` | Face art (`eyes/`, `mouths/`), 720×720 PNGs on a shared face frame. Eye images hold only the image-left eye; the other eye is its mirror image. |
 | `data/` | `tags/`, `stables/`, `wrestlers/` (one JSON file each, each holding its `rank`: the banzuke), `honbasho/` results, and `dohyo.json` (the dohyo's shape, shared by physics and viewer). |
 | `scripts/` | `train.py`, `watch.py`, `strength_table.py`, `tinker.py`, `make_roster.py`, `finetune_roster.py`, `honbasho.py` |
-| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y] [--pitch=RAD] [--yaw=RAD] [--dist=M] [--look=X,Y,Z]` saves one frame and quits (`--look` fixes the camera's target, follow off). Diagnosis stills (`shot_plan.gd`): `--clean` (no HUD, cards, panel, gyoji or crowd; `--extra-clean` no event icons either), `--at=` moments and ranges, `--view=side,above,...`, `--stamp`, `--sheet`, `--events`. |
+| `godot_viewer/` | Replay viewer. Space pauses, arrows step, +/- change speed, O loads the next file, F follows, C toggles stat cards, mouse orbits. `-- --shot=/abs/out.png [--at=S] [--hover=X,Y] [--pitch=RAD] [--yaw=RAD] [--dist=M] [--look=X,Y,Z]` saves one frame and quits (`--look` fixes the camera's target, follow off). Diagnosis stills (`shot_plan.gd`): `--clean` (starts with no HUD, cards, panel, gyoji or crowd; `--extra-clean` no event icons either; H / C / T / G / A / I bring each back), `--at=` moments and ranges, `--view=side,above,...`, `--stamp`, `--sheet`, `--events`. |
 | `godot_viewer/style.gd` | The look: palette, fonts, UI boxes and the toon / clay / straw / sky / paper shaders (`*.gdshader`). Skin is redrawn on load: each wrestler's position on the Monk scale maps to the same position on a Memphis hue gradient, the mawashi takes the complementary hue, and two opponents are kept apart in hue. Feet are drawn as rounded boxes (the colliders stay plain boxes). |
 | `godot_viewer/stat_card.gd` | A card per wrestler on screen (left and right, or right alone): rank, shikona, stable, height / weight with their tags, career record and traits; hovering a tag explains it. Reads `data/` fresh on every replay load. |
 | `godot_viewer/body_stamina.gd` | The stat card's stamina figure: a flat body whose parts are capsule gauges filling with each joint's stamina (its most tired muscle group), with the torso filling with body stamina; parts draining fast pulse. On the learner's card, limb and head outlines go from the card's light shade to white with that effector's effort, hand icons (`assets/hands`) show each grip command, and a walk pad under the feet shows the walk and turn command. Hover a part for its number. |

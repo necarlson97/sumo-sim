@@ -28,7 +28,8 @@ The Godot builds in `F:\godot\Godot_v4.7.2_release\` are export templates and re
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
 O and `--replay=` then find.
-Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, or
+Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\dir]`
+(the OS file picker, in `replays\` by default; Ctrl+O in the viewer; a pick leaves live mode), or
 `-- --replay=... --shot=F:\abs\out.png [--at=S]` to save one frame and quit (handy
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
 and `--look=X,Y,Z` fixes its target (follow off). `--cards=portrait|verbose|body|none`
@@ -42,7 +43,8 @@ and ropes on everyone else. From Git Bash, the same path is
 Diagnosis stills (`shot_plan.gd`; use these to check what a reward, hand-hold or
 fix actually does, rather than reading logs alone): `--clean` drops the HUD, cards,
 panel, gyoji and crowd but keeps the event icons in the scene (hand-hold arrows, holds,
-verdicts); `--extra-clean` drops those too; `--at=` takes seconds,
+verdicts); `--extra-clean` drops those too. Both only set how it starts: H brings
+the HUD back, C cards, T the training panel, G gyoji, A crowd, I icons; `--at=` takes seconds,
 moments (`start end result contact grip a_grip b_grip a_tilt b_tilt a_fall b_fall a_down
 b_down a_out b_out win`, offsets `contact+0.3`) and ranges (`a_tilt..end:4`); `--view=`
 `side,far_side,above,three_quarter,a,b` is placed from the pelvises at each still (A on the
@@ -55,8 +57,7 @@ diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) s
 can confirm the reading:
 
 ```powershell
-& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --replay=F:bs
-.json --clean --shot=F:bs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
 ```
 
 The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles off / shimpan only /
@@ -103,7 +104,15 @@ Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the do
 stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
 parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
 `-- --venue=royal_bloods` (`none`: the bare dohyo), `--venue-hue=H` recolours it, `--bare`
-hides the UI but keeps crowd and gyoji (for venue stills). Throne Hall (`royal_bloods`) is
+hides the UI but keeps crowd and gyoji (for venue stills), `--empty` drops the wrestlers,
+gyoji, sagari and icons too. A venue must match the bare dohyo's overall lightness:
+`.venv\Scripts\python.exe scripts\venue_value.py --venue royal_bloods` renders matched empty
+shots of both and prints each view's OKLab lightness difference (aim: mean |dL| < 0.03), with a
+sheet in `runs/venues/value/`; palette roles sit in venue.gd's `band`. `--venue-fog=BEGIN,END,AMOUNT` tries other depth fog. A venue can lay a reactive
+ground fog (`venues/parts/ground_fog.gd`: a translucent raymarched bank over the floor and
+the mound, carried by wind and curl noise, cleared and dragged by wrestler parts and rippled
+by thuds, closed form in the replay clock; `--ground-fog=0` leaves it out, `--ground-fog=1`
+lays one on the bare dohyo, `--fog-style=bands|contours|halftone` picks its stepped look). Throne Hall (`royal_bloods`) is
 the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne.
 
 The kimarite museum is a second scene in the same project: append

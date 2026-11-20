@@ -41,7 +41,7 @@ const BanzukeInk = preload("res://banzuke_ink.gd")
 	set(v):
 		lantern_every = v
 		changed()
-@export var panel := "shade":
+@export var panel := "light":
 	set(v):
 		panel = v
 		changed()

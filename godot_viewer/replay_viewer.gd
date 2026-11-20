@@ -2,7 +2,9 @@ extends Node3D
 ## Plays back a replay JSON written by `scripts/watch.py --replay <file>`.
 ##
 ## Which file: `godot --path godot_viewer -- --replay=/abs/path.json`, otherwise
-## the newest *.json in ../replays/.
+## the newest *.json in ../replays/. `-- --open` (or `--open=/abs/dir`) asks first with
+## the OS file picker in ../replays/ (cancel: the newest); Ctrl+O opens it any time,
+## and a file picked there leaves live mode.
 ##
 ## Live mode: `-- --live` (or `--live=/abs/path.json`) follows ../replays/live.json,
 ## which scripts/live.py keeps rewriting from the newest policy during training.
@@ -34,7 +36,7 @@ extends Node3D
 ## ring; it reads `replay` and `play_time` and can be removed freely. Child
 ## nodes with a key_hints() method get their keys added to the hint bar.
 ##
-## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file
+## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file | Ctrl+O pick a file
 ##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
 ##           Esc quit | C cards: compact / verbose / body only / none | I event icons on/off | T training panel on/off
 ##
@@ -51,10 +53,14 @@ extends Node3D
 ## `--look=X,Y,Z` fixes its target (follow off).
 ##
 ## Diagnosis stills (shot_plan.gd has the moments and views):
-##   --clean              no HUD, cards, panel, gyoji or crowd; the event icons in the
-##                        scene stay (hand-hold arrows, holds, verdicts, ...)
+##   --clean              starts with no HUD, cards, panel, gyoji or crowd; the event
+##                        icons in the scene stay (hand-hold arrows, holds, verdicts, ...)
 ##   --extra-clean        --clean without the event icons too: the wrestlers alone
+##                        (only the starting state: H HUD, C cards, T panel, G gyoji,
+##                        A crowd, I icons bring each back)
 ##   --bare               no HUD, cards or panel, but the world whole (venue stills)
+##   --empty              --bare, and no wrestlers, sagari, icons, dust or gyoji either:
+##                        the venue and its crowd alone (scripts/venue_value.py)
 ##   --at=SPEC            seconds, moments and ranges: `contact,a_tilt..end:3,win-0.2`
 ##   --view=V[,V]         side, far_side, above, three_quarter, a, b: placed from the
 ##                        wrestlers at each still (`--dist` overrides the fitted distance)
@@ -165,9 +171,11 @@ var show_icons := true
 var train_panel: Control
 var show_train := true
 var shot := {}
+var hud_bottom: Control       # the progress bar, key hints and save button (H hides them with the header)
 var clean := false           # --clean / --extra-clean (see the header)
 var stamp: Label             # --stamp: what each still shows, top left
 var ground: Node3D          # dohyo.tscn, flat_ground.tscn or a venue, see _build_ground
+var bare_fog: Node3D = null # venues/parts/ground_fog.gd on the bare dohyo (`--ground-fog=1`)
 var ground_key := []
 var venue := ""             # --venue=ID: this venue (venues/<ID>.tscn) whatever the replay names; "none": the bare dohyo
 var world_env: WorldEnvironment   # the default sky and sun, swapped out while a venue lights its own world
@@ -187,17 +195,28 @@ func _ready() -> void:
 	var user_args := OS.get_cmdline_user_args()
 	clean = "--clean" in user_args or "--extra-clean" in user_args
 	if clean:
-		# the referees and the crowd go (sagari keep their own --sagari)
+		# the referees hidden and the crowd off, both still there for G / A to bring
+		# back (sagari keep their own --sagari)
 		for c in get_children():
-			if c.name.begins_with("Gyoji") or c.name == "Crowd":
+			if c.name.begins_with("Gyoji"):
+				c.visible = false
+			elif c.name == "Crowd" and not Array(user_args).any(func(a): return str(a).begins_with("--crowd=")):
+				c.set_mode("off")
+				c.set("_chosen", true)
+	if "--empty" in user_args:
+		for c in get_children():
+			if c.name.begins_with("Gyoji") or c.name == "Sagari":
 				remove_child(c)
 				c.queue_free()
 	_build_environment()
 	replay_files = _find_replays()
 	var path := ""
+	var open_dir := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--replay="):
 			path = arg.substr(9)
+		elif arg == "--open" or arg.begins_with("--open="):
+			open_dir = arg.substr(7) if arg.begins_with("--open=") else _replays_dir()
 		elif arg == "--live" or arg.begins_with("--live="):
 			live_path = arg.substr(7) if arg.begins_with("--live=") else \
 				ProjectSettings.globalize_path("res://").path_join("../replays/live.json").simplify_path()
@@ -221,6 +240,9 @@ func _ready() -> void:
 			shot["hover"] = Vector2(float(xy[0]), float(xy[1]))
 		elif arg.begins_with("--venue="):
 			venue = arg.substr(8)
+		elif arg.begins_with("--venue-fog="):           # BEGIN,END,AMOUNT: try other fog
+			var f := arg.substr(12).split(",")
+			Venue.fog_override = Vector3(float(f[0]), float(f[1]), float(f[2]))
 		elif arg.begins_with("--venue-hue="):
 			Venue.hue_override = float(arg.substr(12))
 		elif arg.begins_with("--cards="):                        # portrait / verbose / body / none, as C picks
@@ -240,13 +262,13 @@ func _ready() -> void:
 		elif arg == "--events":
 			shot["events_only"] = true
 			shot["path"] = ""
-	if "--bare" in OS.get_cmdline_user_args():
+	if "--bare" in OS.get_cmdline_user_args() or "--empty" in OS.get_cmdline_user_args():
 		ui.visible = false
 		show_train = false
 		card_mode = "none"
 		cards_toggled = true
 	if clean:
-		ui.visible = false
+		_show_hud(false)
 		show_icons = not "--extra-clean" in OS.get_cmdline_user_args()
 		show_train = false
 		card_mode = "none"
@@ -258,12 +280,20 @@ func _ready() -> void:
 		stamp = Style.label("", 18, Style.INK, 800)
 		stamp.position = Vector2(16, 10)
 		layer.add_child(stamp)
+	if open_dir != "" and path == "":
+		_open_dialog(open_dir, true)
+		return
 	if live_path != "":
 		if FileAccess.file_exists(live_path):
 			_load_live()
 		else:
 			hud.text = "Waiting for %s  (run scripts/live.py)" % live_path
 		return
+	_load_initial(path)
+
+
+## `path`, or with none the newest replay in ../replays/.
+func _load_initial(path: String) -> void:
 	if path == "" and replay_files.size() > 0:
 		path = replay_files[replay_files.size() - 1]
 		file_index = replay_files.size() - 1
@@ -273,8 +303,45 @@ func _ready() -> void:
 	_load(path)
 
 
+func _replays_dir() -> String:
+	return ProjectSettings.globalize_path("res://").path_join("../replays").simplify_path()
+
+
+## The OS file picker (Godot's own where there is none) on `dir`; a picked file loads
+## and ends live mode. `at_start`: cancelling loads what would have loaded without it.
+func _open_dialog(dir: String, at_start := false) -> void:
+	var dlg := FileDialog.new()
+	dlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	dlg.access = FileDialog.ACCESS_FILESYSTEM
+	dlg.use_native_dialog = true
+	dlg.filters = PackedStringArray(["*.json ; Replays"])
+	dlg.title = "Open replay"
+	dlg.current_dir = dir
+	dlg.size = Vector2i(900, 600)
+	add_child(dlg)
+	var done := func(picked: String) -> void:
+		dlg.queue_free()
+		if picked != "":
+			live_path = ""
+			live_meta = {}
+			replay_files = _find_replays()
+			file_index = maxi(0, replay_files.find(picked.replace("\\", "/")))
+			_load(picked)
+		elif at_start:
+			if live_path != "":
+				if FileAccess.file_exists(live_path):
+					_load_live()
+				else:
+					hud.text = "Waiting for %s  (run scripts/live.py)" % live_path
+			else:
+				_load_initial("")
+	dlg.file_selected.connect(done)
+	dlg.canceled.connect(done.bind(""))
+	dlg.popup_centered()
+
+
 func _find_replays() -> PackedStringArray:
-	var dir_path := ProjectSettings.globalize_path("res://").path_join("../replays").simplify_path()
+	var dir_path := _replays_dir()
 	var out := PackedStringArray()
 	var d := DirAccess.open(dir_path)
 	if d == null:
@@ -350,6 +417,7 @@ func _build_environment() -> void:
 	ui.add_child(pill)
 
 	var bottom := VBoxContainer.new()
+	hud_bottom = bottom
 	bottom.add_theme_constant_override("separation", 8)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress = ProgressBar.new()
@@ -360,7 +428,7 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · F follow · C cards · I icons · T training"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · T training · H HUD"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
@@ -418,6 +486,15 @@ func _build_ground(data: Dictionary) -> void:
 	add_child(ground)
 	ground.setup(radius)
 	ground_key = key
+	bare_fog = null
+	if on_dohyo and vid == "" and "--ground-fog=1" in OS.get_cmdline_user_args():
+		# the venues' reactive ground fog, on the bare dohyo (freed with the ground)
+		bare_fog = preload("res://venues/parts/ground_fog.gd").new()
+		bare_fog.name = "GroundFog"
+		bare_fog.half_size = Vector2(8.0, 8.0)
+		bare_fog.position.y = -DohyoShape.value("clay_height")
+		ground.add_child(bare_fog)
+		bare_fog.build(null)
 	_light_world()
 
 
@@ -675,6 +752,12 @@ func _build(data: Dictionary, path: String) -> bool:
 				dust.win(float(win["t"]), win["at"], win["colour"])
 	if ground and ground.has_method("plan"):
 		ground.plan(data, win, thuds)
+	if bare_fog:
+		bare_fog.plan(data, win, thuds)
+	if "--empty" in OS.get_cmdline_user_args() and not embedded:
+		for c in get_children():
+			if c is Node3D and c.has_meta("replay"):
+				c.visible = false
 	play_time = 0.0
 	paused = false
 	if embedded:
@@ -1064,6 +1147,8 @@ func _pose_bodies() -> void:
 		dust.update(play_time)
 	if ground and ground.has_method("update"):
 		ground.update(play_time)
+	if bare_fog:
+		bare_fog.update(play_time)
 
 
 ## For --shot: work out the stills (shot_plan.gd), then for each jump to its
@@ -1240,6 +1325,12 @@ func _nudge_portraits() -> void:
 	_prev_cam_q = q
 
 
+## H: the header and the bottom bar (cards and the training panel keep C / T).
+func _show_hud(on: bool) -> void:
+	hud_pill.visible = on
+	hud_bottom.visible = on
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if embedded:
 		return
@@ -1283,6 +1374,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_fails_only()
 			KEY_S:
 				_save_live()
+			KEY_H:
+				_show_hud(not hud_pill.visible)
 			KEY_I:
 				show_icons = not show_icons
 				if icons:
@@ -1291,6 +1384,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_ask_goal(event.keycode - KEY_0)
 			KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9:
 				_ask_goal(event.keycode - KEY_KP_0)
+			KEY_O when event.ctrl_pressed:
+				_open_dialog(_replays_dir())
 			KEY_O:
 				replay_files = _find_replays()
 				if replay_files.size() > 0:
