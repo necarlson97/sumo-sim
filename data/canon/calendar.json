@@ -1,0 +1,6 @@
+{
+ "default": {"months": [1, 3, 5, 7, 9, 11], "first_year": 0, "start_weekday": 6, "start_week": 2},
+ "basho": {},
+ "births": {},
+ "events": []
+}

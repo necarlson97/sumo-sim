@@ -722,9 +722,12 @@ class Wrestler:
 
     # ------------------------------------------------------------------
     def set_pose(self, d: mujoco.MjData, joint_angles: dict[str, float] | None = None,
-                 xy=(0.0, 0.0), yaw: float = 0.0, pitch: float = 0.0, noise: float = 0.0, rng=None):
+                 xy=(0.0, 0.0), yaw: float = 0.0, pitch: float = 0.0, noise: float = 0.0, rng=None,
+                 quat=None):
         """Place the wrestler at (xy, yaw) with given joint angles and pelvis pitch,
-        resting on the floor, and point all controller targets at that pose."""
+        resting on the floor, and point all controller targets at that pose. `quat`
+        (w, x, y, z) sets the pelvis's whole orientation instead of yaw and pitch
+        (the controller's pelvis pitch is still `pitch`): recover's leaned starts."""
         q = self.q_nom.copy()
         for n, v in (joint_angles or {}).items():
             q[self.joint_names.index(n)] = v
@@ -735,8 +738,9 @@ class Wrestler:
         d.qpos[r:r + 3] = (xy[0], xy[1], 2.0)
         qy = np.array([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])
         qp = np.array([np.cos(pitch / 2), 0, np.sin(pitch / 2), 0])
-        quat = np.zeros(4)
-        mujoco.mju_mulQuat(quat, qy, qp)
+        if quat is None:
+            quat = np.zeros(4)
+            mujoco.mju_mulQuat(quat, qy, qp)
         d.qpos[r + 3:r + 7] = quat
         d.qvel[self.root_d:self.root_d + 6] = 0.0
         d.qvel[self.dadr] = 0.0

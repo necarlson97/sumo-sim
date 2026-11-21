@@ -79,6 +79,7 @@ func _ready() -> void:
 		face = Face.new()
 		pivot.add_child(face)
 		face.setup(face_info, 0.02, 0.0, Vector3.ZERO, HEAD_R)
+		face.tint(skin)
 	if with_desk:
 		var box := BoxMesh.new()
 		box.size = Vector3(1.1, 0.05, 0.5)

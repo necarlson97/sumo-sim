@@ -298,7 +298,7 @@ func _build_environment() -> void:
 	ground.mesh = pm
 	var gm := ShaderMaterial.new()
 	gm.shader = load("res://walk_lab_ground.gdshader")
-	gm.render_priority = -10
+	gm.render_priority = -120
 	gm.set_shader_parameter("fade_to", Style.HORIZON)
 	gm.set_shader_parameter("centre", Vector2.ZERO)
 	ground.material_override = gm

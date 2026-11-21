@@ -13,7 +13,8 @@ def _make(stage: str, seed: int, stage_kwargs: dict | None, env_kwargs: dict | N
     from .env import SumoEnv
     env = SumoEnv(stage, stage_kwargs=stage_kwargs, **(env_kwargs or {}))
     env.reset(seed=seed)
-    return env
+    from .bench import instrument_env      # (a no-op unless SUMO_BENCH is set)
+    return instrument_env(env)
 
 
 def make_env_fns(stage: str, n: int, seed: int = 0, stage_kwargs: dict | None = None,

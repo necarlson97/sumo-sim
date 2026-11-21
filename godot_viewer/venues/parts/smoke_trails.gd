@@ -14,6 +14,11 @@ extends "res://venues/venue_part.gd"
 ##     frame (set_live(): the gyoji, spectators).
 ##   - Nudged by each thud's wave (and the bout-ending touch's): an unseen
 ##     ring that runs out quickly through the smoke but only nudges it.
+##   - Starting over when caught (`stuck_share` > 0): slower than that share
+##     of the wind, it reappears at a seeded spot in the square, the old trail
+##     ageing out as a wrap's does.
+##   - Out of the way: trails near the camera fade out (`near_fade`) unless
+##     they're out at the screen's edge (`clear_middle`), as drifting_ash.gd's.
 ##   - Wrapping round a world-space square (`half_size`): out downwind, back in
 ##     upwind at a seeded height; its old trail ages out where it was (the
 ##     ribbon skips the jump) while the new one grows.
@@ -75,6 +80,8 @@ const FOOT_SHARE := 0.35        # of a foot's thud that counts
 	set(v):
 		tail_share = v
 		changed()
+@export var near_fade := Vector2(1.5, 4.0)        # m from the camera: trails gone .. whole (out of the way of the bout, as drifting_ash.gd's)
+@export var clear_middle := Vector2(0.55, 0.85)   # screen radius: faded .. kept (at the edges they still frame it)
 @export var halftone := false:
 	set(v):
 		halftone = v
@@ -91,6 +98,7 @@ const FOOT_SHARE := 0.35        # of a foot's thud that counts
 @export var bob := 0.04                        # m it bobs up and down
 @export var spring := 6.0                      # 1/s²: back toward its height
 @export var damping := 3.5                     # 1/s
+@export var stuck_share := 0.0                 # a particle slower than this share of the wind is caught (behind a collider, in a wake) and starts over at a seeded spot, its trail ageing out (0: never)
 @export var ceiling := 0.5                     # m it can be flung over its height
 @export_group("Colliders")
 @export var pad := 0.03                        # m kept off a collider
@@ -170,7 +178,7 @@ func _make(_v: Node) -> void:
 	_trail = _rd.texture_create(fmt, RDTextureView.new(), [])
 	_trail_tex = Texture2DRD.new()
 	_trail_tex.texture_rd_rid = _trail
-	_params = _rd.storage_buffer_create(9 * 16)
+	_params = _rd.storage_buffer_create(10 * 16)
 	_live = _rd.storage_buffer_create(MAX_LIVE * 2 * 2 * 16)
 	_upload_caps(PackedFloat32Array(), 0, 1, 0.02)
 	_upload_thuds([])
@@ -207,6 +215,8 @@ func _make(_v: Node) -> void:
 	_mat.set_shader_parameter("color", color)
 	_mat.set_shader_parameter("halftone", halftone or "--smoke-halftone" in OS.get_cmdline_user_args())
 	_mat.set_shader_parameter("dot_px", dot_px)
+	_mat.set_shader_parameter("near_fade", near_fade)
+	_mat.set_shader_parameter("clear_middle", clear_middle)
 	mmi.material_override = _mat
 	put(mmi)
 	_write_params()
@@ -254,7 +264,8 @@ func _write_params() -> void:
 		_thud_n, _live_n, rows, seed,
 		ring_speed, ring_width, ring_life, push,
 		lift, unit_force, wake, wake_drag,
-		spring, damping, ceiling, pad])
+		spring, damping, ceiling, pad,
+		stuck_share, 0.0, 0.0, 0.0])
 	_rd.buffer_update(_params, 0, p.size() * 4, p.to_byte_array())
 
 

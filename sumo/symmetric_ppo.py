@@ -21,7 +21,14 @@ Optionally (set_distill, train.py --distill) a second extra term, the goal
 self-distillation of sumo/goal_distill.py (marked "# distill"), its weight fading
 linearly to 0 over `distill_fade` timesteps from `distill_t0`.
 
-train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill");
+Optionally (set_anchor, train.py --anchor) a third, the anchor (marked "# anchor"): on
+the rehearsal workers' states only, the squared gap between the policy's mean action and a
+frozen copy of the policy the run started from (Learning without Forgetting, Li & Hoiem
+2016; Kickstarting, Schmitt et al. 2018; Wolczyk et al. 2024 found this kind of behaviour
+anchor kept a fine-tuned policy's old skills best). Each update draws ANCHOR_SAMPLES of
+those states from the rollout, the frozen policy's actions computed once.
+
+train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor");
 keep it in step with the installed version.
 """
 from __future__ import annotations
@@ -36,6 +43,8 @@ from torch.nn import functional as F
 from . import goal_distill
 from .mirror import ACT, OBS, symmetrize_rms
 
+ANCHOR_SAMPLES = 1024      # rehearsal states drawn per minibatch for the anchor
+
 
 class SymmetricPPO(PPO):
     def __init__(self, *args, sym_coef: float = 1.0, sym_vf_share: float = 0.5,
@@ -43,6 +52,7 @@ class SymmetricPPO(PPO):
         super().__init__(*args, **kwargs)
         self.set_symmetry(sym_coef, sym_vf_share, sym_ramp, sym_t0)
         self.set_distill(0.0)
+        self.set_anchor(0.0)
 
     def set_symmetry(self, coef: float, vf_share: float = 0.5, ramp: float = 2e6, t0: int = 0):
         self.sym_coef, self.sym_vf_share, self.sym_ramp, self.sym_t0 = coef, vf_share, ramp, t0
@@ -69,9 +79,44 @@ class SymmetricPPO(PPO):
             self._t_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._t_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
+    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
+        """The anchor at `coef` on the samples of workers `envs` (indices), toward the frozen
+        `teacher` policy and its observation normalizer."""
+        self.anchor_coef, self.anchor_envs, self.anchor_teacher = coef, list(envs or []), teacher
+        if teacher is not None:
+            teacher.set_training_mode(False)
+            for p in teacher.parameters():
+                p.requires_grad_(False)
+            dev = self.device
+            self._a_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
+            self._a_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
+
+    def _anchor_pool(self, vn):
+        """(the anchored workers' normalized observations from this rollout, the frozen
+        policy's mean actions on them), or None."""
+        if getattr(self, "anchor_coef", 0.0) <= 0 or getattr(self, "anchor_teacher", None) is None                 or not self.anchor_envs or vn is None or not vn.norm_obs:
+            return None
+        obs = self.rollout_buffer.observations[:, self.anchor_envs]      # (steps, envs, dim), not yet flattened
+        obs = th.as_tensor(obs.reshape(-1, obs.shape[-1]), dtype=th.float32, device=self.device)
+        rms = vn.obs_rms
+        mean = th.as_tensor(rms.mean, dtype=obs.dtype, device=obs.device)
+        std = th.sqrt(th.as_tensor(rms.var, dtype=obs.dtype, device=obs.device) + vn.epsilon)
+        t_obs = ((obs * std + mean - self._a_mean) / self._a_std).clamp(-vn.clip_obs, vn.clip_obs)
+        with th.no_grad():
+            target = th.cat([self.anchor_teacher.get_distribution(c).distribution.mean
+                             for c in th.split(t_obs, 4096)])
+        return obs, target
+
+    def _anchor_loss(self, pool) -> th.Tensor:
+        obs, target = pool
+        idx = th.randint(0, obs.shape[0], (min(ANCHOR_SAMPLES, obs.shape[0]),), device=obs.device)
+        mu = self.policy.get_distribution(obs[idx]).distribution.mean
+        return th.mean((mu - target[idx]) ** 2)
+
     def _excluded_save_params(self) -> list[str]:
-        # the frozen teacher lives in the run (distill_teacher.zip), not in every save
-        return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std"]
+        # the frozen teachers live in the run (distill_teacher.zip, anchor_teacher.zip), not in every save
+        return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std",
+                                                  "anchor_teacher", "_a_mean", "_a_std"]
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
@@ -119,6 +164,8 @@ class SymmetricPPO(PPO):
         sym_pi_losses, sym_v_losses = [], []                                       # sym
         dcoef = self.current_distill_coef() if vn is not None and vn.norm_obs else 0.0   # distill
         distill_losses, distill_shares = [], []                                    # distill
+        pool = self._anchor_pool(vn)                                               # anchor
+        anchor_losses = []                                                         # anchor
 
         self.policy.set_training_mode(True)
         self._update_learning_rate(self.policy.optimizer)
@@ -180,6 +227,10 @@ class SymmetricPPO(PPO):
                     distill_losses.append(dl.item())                               # distill
                     distill_shares.append(share)                                   # distill
                     loss = loss + dcoef * dl                                       # distill
+                if pool is not None:                                               # anchor
+                    al = self._anchor_loss(pool)                                   # anchor
+                    anchor_losses.append(al.item())                                # anchor
+                    loss = loss + self.anchor_coef * al                            # anchor
 
                 with th.no_grad():
                     log_ratio = log_prob - rollout_data.old_log_prob
@@ -219,6 +270,8 @@ class SymmetricPPO(PPO):
             self.logger.record("train/distill", np.mean(distill_losses))           # distill
             self.logger.record("train/distill_share", np.mean(distill_shares))     # distill
             self.logger.record("train/distill_coef", dcoef)                        # distill
+        if anchor_losses:                                                          # anchor
+            self.logger.record("train/anchor", np.mean(anchor_losses))             # anchor
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
 

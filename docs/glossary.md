@@ -41,9 +41,11 @@ A passed rung writes `runs/<run>/PASSED`.
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
-- `recover`: survived its 6 s, from a start already off balance ("tipped": set
+- `recover`: survived its 6 s, from a start already off balance ("catch": set
   falling, its extrapolated centre of mass up to the `tip` dial x leg length past the
-  soles; "pressed": a lean on the chest up to the `lean` dial x body weight;
+  soles; "angled": leaned up to the `angle` dial with hands and feet moved up to `reach`,
+  let go from rest, or past difficulty 1 already tipping, up to the `release` dial;
+  "pressed": a lean on the chest up to the `lean` dial x body weight;
   `sumo/recover.py`);
 - `crouch_walk`: survived and held the asked-for hip height (mean height error at
   most `success_err`); `harder_perturbed` drops that and only asks it to survive;
@@ -84,8 +86,9 @@ is. That lets a rung be added below rungs already trained (a **detour**):
   its worked-on list;
 - it **rehearses forward**: every worked-on stage above it is rehearsed too, the
   unpassed ones at the difficulty they had got to, on 40% of the workers;
-- its gate also asks that none of those is **forgotten** (gate score more than
-  `FORGOT` under the starting policy's; `runs/<run>/forward.json` has the curve).
+- its gate also asks that none of those is **forgotten** (success significantly
+  under the starting policy's on the same episodes: see **Paired**;
+  `runs/<run>/forward.json` has the curve).
 
 Climbing back up, a passed rung is **re-gated** with the newer policy
 (`runs/<run>/regate.json`). If that fails it is reopened and trained from the newer
@@ -159,7 +162,16 @@ stratified at its nominal share, the same seeded episodes for every policy, mean
 over the eval bodies), scaled down by the worst gate metric short of its
 threshold (`ladder.pundit_score`), 0..1, logged after every chunk with its
 standard error (`success_se`). On a rung with a difficulty, `best.zip` is the
-policy with the highest pundit score.
+policy with the highest pundit score, and a newer one replaces it only by a
+significant margin (**Paired**).
+
+**Paired**: two gate evals meet the same seeded episodes, so they are compared
+episode by episode (`ladder.paired`): the success difference and its standard
+error from the episodes where one won and the other lost. A difference counts
+only beyond `PAIRED_Z` (2) standard errors, about 0.18 of success at 50
+episodes on drills_simple; a smaller one is noise. Used for `best.zip` and for
+**forgotten** (forward check, re-gate, regression; `ladder.lost_to`). Evals
+keep each episode's outcome in `per_ep` for this.
 
 **Dial**: one thing the difficulty turns, moved linearly through its range as
 the difficulty goes 0 -> 1:
@@ -189,7 +201,9 @@ them as goto_facing's goal, with its facing command turned to them; the drills s
 the bales behind the opponent and a velocity hint at them (backward, for hiki, once
 touching), and in a share of episodes equal to the hand-hold the hands put all the way
 onto their spots on the opponent (a part-way blend left them short); their `strength` dial, apart from the hand-hold, sets the opponent's
-muscles, and `style` the strategy shaping. Action help goes
+muscles, and `style` the strategy shaping; recover lowers gravity (to half at full help, its
+dial run 2 -> 0, so full to difficulty 0.5 and gone at 1), so a fall plays out slower and a
+late catch step still lands. Action help goes
 through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).
 
@@ -227,6 +241,27 @@ the footstep generator in `sumo/gait.py`). Never just "step".
 phase (the gait clock in the command, `C_CLOCK`). Don't use it for parts of
 training.
 
+**Sim keys**: what the league sim numbers its events by: basho N, day D (playoffs
+are day 16, 17, ...), the Kth bout that day (its index, 0-based). Never changed
+after the fact.
+
+**Canon time**: when something happened in the league's story: a date (year 0 is
+the league's first, negative years before it) and a slot within the day. It is
+not stored with events: the hand-edited `data/canon/calendar.json` maps sim keys
+to it (`sumo/canon_time.py`, `godot_viewer/canon_time.gd`), so moving, omitting
+or reordering basho, days and bouts is an edit there. An **instant** is (day
+number, slot); a query "at" an instant counts only what happened strictly before
+it.
+
+**Measurements**: a bout's sparse record of what its bodies went through
+(`sumo/measure.py`), on its replay's first line and in its honbasho bout entry.
+The only stored source for injuries and marks.
+
+**Condition**: an injury, bruise, rash, clay mark, ... as a definition in
+`data/canon/conditions.json`, derived from measurements whenever asked (never
+stored). An **onset** is one condition starting in one bout; it is **active** until
+its end day.
+
 ## Self-play
 
 **Generation / champion**: in `sumo`, each chunk the learner plays the current
@@ -251,10 +286,10 @@ rounds (from when the sumo rung passes; `scripts/tinker.py --unfreeze`).
 **best.zip / latest.zip**: `latest` is the newest weights (where a chunk resumes
 from). `best` is the highest mean *training return* on the rung's own stage (in
 bout rungs, the current champion). On a rung with a difficulty it is picked by
-the pundit score instead (ties to the nearer gate: `gate_score`, the worst value /
-threshold over the gate's numbers and every eval body), after each chunk, kept in
-`best.json`; training return would favour the stretches where the difficulty had
-slid back.
+the pundit score instead, after each chunk, kept in `best.json`: `latest` takes
+over only if its pundit score is higher by more than `PAIRED_Z` paired standard
+errors (**Paired**); training return would favour the stretches where the
+difficulty had slid back.
 
 **regression.json**: after a rung passes, its `best.zip` is run through every
 earlier rung's gate, log-only (`ladder.py --regress STAGE` runs it by hand).

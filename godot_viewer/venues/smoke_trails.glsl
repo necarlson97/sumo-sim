@@ -34,6 +34,7 @@ layout(set = 0, binding = 3, std430) restrict readonly buffer Params {
 	vec4 ring;     // thud ring speed (m/s), width (m), life (s), push (m/s per unit)
 	vec4 ring2;    // lift (m/s per unit), force for unit strength (N), wake reach (m), wake drag (1/s)
 	vec4 vert;     // spring (1/s^2), damping (1/s), ceiling over home (m), collider pad (m)
+	vec4 misc;     // stuck share (a particle slower than this share of the wind is caught: it starts over elsewhere; 0 never), 0, 0, 0
 } prm;
 layout(set = 0, binding = 4, std430) restrict readonly buffer Thuds { vec4 t[]; } thuds;  // t, x, z, smack (N)
 layout(set = 0, binding = 5, std430) restrict readonly buffer Live { vec4 c[]; } live;    // [a.xyz r, b.xyz 0] now, then the same a step ago
@@ -253,6 +254,16 @@ void main() {
 	// so the ribbon skips the jump and the old trail ages out where it was
 	vec2 rel = p.xz - prm.area.xy;
 	float h = prm.area.z;
+	// caught (behind a collider, in a wake): starts over at a seeded spot in
+	// the square, its old trail ageing out where it was, as a wrap's does
+	if (prm.misc.x > 0.0 && length(v.xz) < prm.misc.x * length(wind)) {
+		wraps += 1.0;
+		home = 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 10.0 + wraps), 1.6);
+		vec2 xz = prm.area.xy + (vec2(rand(seed, 40.0 + wraps), rand(seed, 70.0 + wraps)) * 2.0 - 1.0) * h;
+		p = vec3(xz.x, ground(xz) + home, xz.y);
+		v = vec3(wind.x, 0.0, wind.y);
+		rel = p.xz - prm.area.xy;
+	}
 	if (abs(rel.x) > h || abs(rel.y) > h) {
 		rel = mod(rel + h, 2.0 * h) - h;
 		wraps += 1.0;

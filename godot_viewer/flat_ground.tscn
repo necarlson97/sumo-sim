@@ -7,7 +7,7 @@
 size = Vector2(60, 60)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_1"]
-render_priority = -10
+render_priority = -120
 shader = ExtResource("2")
 
 [node name="FlatGround" type="Node3D"]

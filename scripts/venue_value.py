@@ -42,7 +42,7 @@ VIEWS = {
 
 def render(venue: str, view: str, path: Path, extra: list) -> subprocess.Popen:
     args = [GODOT, "--path", str(ROOT / "godot_viewer"), "--", f"--replay={REPLAY}", f"--venue={venue}",
-            "--empty", "--at=0.5", f"--shot={path}"] + VIEWS[view] + extra
+            "--empty", "--at=0.5", f"--shot={path}", "--cutaway"] + VIEWS[view] + extra   # (the views were set with the walls cut away)
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

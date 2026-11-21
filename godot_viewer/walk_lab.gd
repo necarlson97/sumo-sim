@@ -554,7 +554,7 @@ func _build_environment() -> void:
 	ground.mesh = pm
 	var gm := ShaderMaterial.new()
 	gm.shader = load("res://walk_lab_ground.gdshader")
-	gm.render_priority = -10   # it fades out (transparent): draw before the arrows
+	gm.render_priority = -120   # it fades out (transparent): draw first (Style.toon's body lines come after)
 	gm.set_shader_parameter("fade_to", Style.HORIZON)
 	ground.material_override = gm
 	add_child(ground)

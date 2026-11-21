@@ -115,6 +115,23 @@ the task, so what the drills teach is asked for in a bout through the same input
 
 The help per slot (`Drills._helped` episodes, all the way, since 2026-11-19): the hands go to the slot's spot (oshi / own / tsuppari: their chest; hiki: on top of their shoulders; yotsu / tsuri: their mawashi, tsuri on its sides) and may hold only that collider (`Wrestler.grip_allow`; tsuppari and hiki nothing, open handed). Then the slot's play: oshi presses in until the hands push 0.6 x my weight, easing off as my own capture point goes behind my feet; tsuppari thrusts the hands in turn (2 Hz, 0.3 m in, 0.15 m short); yotsu closes the hands on the belt; tsuri closes them, sinks, then lifts (hands up and in, hips up, pelvis back: `scripts/lift_lab.py`'s plan); hiki slaps down (hatakikomi: open hands pressing 0.2 m down on their shoulders, full effort) while stepping straight back at 0.3 m/s; henka steps aside as they near. The legs follow through the walk hint (oshi, tsuppari, yotsu once on the belt, tsuri once carrying half their weight). Full-help probe (drills_simple latest, 12 episodes each): oshi 11 wins, tsuppari 9, yotsu 5, own 7; tsuri 0 (carries at most ~0.37), henka 0 (A falls: the untrained policy runs in). hiki: holding the belt of an advancing B and backing off, 0 wins and 11-12 falls in 12; the slap-down, 4 wins and 26 falls / step-outs in 48 (unhelped: 1 win, 3 falls, the rest oshitaoshi); stepping aside as well, capping the step back, or slapping only once they lean in all did no better.
 
+Since 2026-11-20 hiki's help is a gripping pull-down (`hiki_mode` "pull"; the slap-down is
+`hiki_mode` "slap"): the hands close on the front-top of their shoulders (holding only their
+chest or upper arms), A's hips are asked low (`pull_height` 0.85) and A gives ground from first
+touch; once a hand touches them and they come on (or 0.5 s later), the hands pull down and
+across while A strafes away from their side and turns (only while holding, and not while their
+weight is on me), never walking out over the bales. The help's falls were a race (A walking
+back under their weight until one went down; A followed the walk hint at 94% of its speed),
+so the dummy is made an early opponent who over-commits: once the pull is on and their
+capture point is 0.1 m past their toes toward me, their muscles drop by `hiki_overcommit`
+(0.4), never on contact alone. Paired probes (one policy snapshot, 128 seeds each, fresh
+seeds for the final check): plain pull 41% wins / 58 A falls, with the over-commit 72% / 8;
+oshi with its help on 77%. Tried and dropped (each against the then-best on the same seeds):
+a sidestep before contact, a shorter or slower step back (wins became push finishes), a
+balance-first gate, softer or firmer arms, a harder or softer pull, a charging B, a weaker B
+(it folds at a touch). Probe sizing for this rung: flips between variants run 30-45% of seeds,
+so ~150 paired seeds detect a 15-point difference, ~85 a 20-point one (`scripts/probe_stats.py`).
+
 **Named slots** (first draft; the per-bout descriptors are computed from things the
 touch block and `kimarite.FinishTracker` already measure):
 

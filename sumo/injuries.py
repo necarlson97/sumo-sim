@@ -47,7 +47,7 @@ import numpy as np
 
 INJURY_ENERGY = 15.0       # J taken past a joint's end of range (see above)
 SEVERE = 2.0               # x INJURY_ENERGY: a severe injury (wrapped longer)
-WRAP_BASHO = {"minor": 1, "severe": 2}   # basho after the injury's own that it stays wrapped
+LOG_FLOOR = 2.0            # J: every excursion past a stop from this up is logged (JointLoads.log)
 
 # joint (without side) -> the area an injury is filed under
 AREA = {
@@ -73,7 +73,10 @@ class JointLoads:
     """Peak outside load past each joint's limit, per wrestler, over an episode.
 
     Call substep(d, h) after every mj_step and end_step(t) after each control
-    step. `peak[i][joint]` = {"torque": N·m, "over_deg": deg, "t": s}."""
+    step. `peak[i][joint]` = {"torque": N·m, "over_deg": deg, "t": s}.
+    `log[i]`: every excursion of a joint past its stop with energy from LOG_FLOOR
+    up, one entry at its worst control step: {"t", "joint", "energy", "torque",
+    "over_deg"} (the measurements' "limit" signal, sumo/measure.py)."""
 
     def __init__(self, model: mujoco.MjModel, wrestlers):
         self.model = model
@@ -90,6 +93,8 @@ class JointLoads:
 
     def reset(self):
         self.peak = [{} for _ in range(self.n)]
+        self.log = [[] for _ in range(self.n)]
+        self._open = {}          # joint id -> its log entry while the excursion lasts
         self._sum = {}           # joint id -> [torque * time, worst overshoot] this control step
         self._time = 0.0
 
@@ -123,9 +128,20 @@ class JointLoads:
             energy = 0.5 * torque * over            # J stored past the stop (a spring's 1/2 F x)
             i, name = self.owner[j]
             p = self.peak[i].get(name)
+            row = {"energy": round(energy, 2), "torque": round(torque, 1),
+                   "over_deg": round(float(np.degrees(over)), 1), "t": round(t, 2)}
             if p is None or energy > p["energy"]:
-                self.peak[i][name] = {"energy": round(energy, 2), "torque": round(torque, 1),
-                                      "over_deg": round(float(np.degrees(over)), 1), "t": round(t, 2)}
+                self.peak[i][name] = row
+            if energy >= LOG_FLOOR:
+                e = self._open.get(j)
+                if e is None:
+                    self._open[j] = e = {"t": row["t"], "joint": name, "energy": -1.0}
+                    self.log[i].append(e)
+                if energy > e["energy"]:
+                    e.update(row)
+        for j in [j for j in self._open if j not in self._sum or
+                  0.5 * self._sum[j][0] / self._time * self._sum[j][1] < LOG_FLOOR]:
+            del self._open[j]
         self._sum.clear()
         self._time = 0.0
 
@@ -141,30 +157,3 @@ class JointLoads:
                 worst[area] = {"area": area, "joint": name, **p,
                                "severity": "severe" if p["energy"] >= SEVERE * threshold else "minor"}
         return sorted(worst.values(), key=lambda x: -x["energy"])
-
-
-# ---------------------------------------------------------------------- the wrestler's file
-def wrapped(w: dict, basho: int, day: int | None = None) -> list[str]:
-    """The areas wrestler file `w` has wrapped for basho `basho` (on `day` of it;
-    None: the whole basho, i.e. only injuries from earlier basho)."""
-    out = []
-    for inj in w.get("injuries", []):
-        if inj["basho"] < basho <= inj["until_basho"] or (
-                inj["basho"] == basho and day is not None and inj["day"] < day):
-            if inj["area"] not in out:
-                out.append(inj["area"])
-    return out
-
-
-def record(w: dict, found: list[dict], basho: int, day: int, opponent: str | None = None):
-    """Add a bout's injuries (JointLoads.injuries) to wrestler file `w`. Each is
-    dated by basho, day (the bout) and the wrestler's sim_years then, with `t`
-    the second of the bout it happened in; `until_basho` is the last basho it
-    is wrapped for (healed after that)."""
-    lst = w.setdefault("injuries", [])
-    for f in found:
-        lst.append({"area": f["area"], "joint": f["joint"], "basho": basho, "day": day,
-                    "sim_years": w.get("sim_years", 0.0), "t": f.get("t"),
-                    "until_basho": basho + WRAP_BASHO[f["severity"]], "severity": f["severity"],
-                    "energy": f["energy"], "torque": f["torque"], "over_deg": f["over_deg"],
-                    **({"opponent": opponent} if opponent else {})})

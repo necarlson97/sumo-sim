@@ -1,0 +1,154 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/calm_sea.gd" id="calm_sea"]
+[ext_resource type="Script" path="res://venues/parts/float_deck.gd" id="float_deck"]
+[ext_resource type="Script" path="res://venues/parts/whale.gd" id="whale"]
+[ext_resource type="Script" path="res://venues/parts/sunset_sky.gd" id="sunset_sky"]
+[ext_resource type="Script" path="res://venues/parts/smoke_trails.gd" id="smoke_trails"]
+[ext_resource type="Script" path="res://venues/parts/far_islands.gd" id="far_islands"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "oceaneers"
+wind = Vector2(1.6, 0.5)
+crowd_mode = "60%"
+fog_begin = 20.0
+fog_end = 200.0
+fog_amount = 0.35
+floor_hidden = true
+pitch_max = 1.3
+roles = {"wood": [0.38, 0.1, null], "wood_light": [0.8, 0.07, null]}
+
+[node name="Sea" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.95, 0)
+script = ExtResource("calm_sea")
+
+[node name="Platform" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("float_deck")
+
+[node name="Whale" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -255, -0.95, -158)
+script = ExtResource("whale")
+
+[node name="SeaSmoke" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.95, 0)
+script = ExtResource("smoke_trails")
+count = 220
+half_size = 30.0
+on_mound = false
+trail_time = 3.0
+width = 0.06
+wind = Vector2(1.6, 0.5)
+curl_scale = 0.15
+curl_strength = 0.8
+home_max = 3.0
+bob = 0.15
+stuck_share = 0.1
+color = Color(1, 1, 1, 0.35)
+
+[node name="FarIslands" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.95, 0)
+script = ExtResource("far_islands")
+
+[node name="Sky" type="Node3D" parent="Props"]
+script = ExtResource("sunset_sky")
+toward = [[0.0, 0.93, 0.35, 0.0], [3.0, 0.9, 0.38, 0.0], [10.0, 0.86, 0.42, 0.0], [24.0, 0.82, 0.45, 0.0], [50.0, 0.78, 0.48, 0.0], [90.0, 0.74, 0.5, 0.0]]
+away = [[0.0, 0.92, 0.3, 0.0], [3.0, 0.89, 0.33, 0.0], [10.0, 0.85, 0.38, 0.0], [24.0, 0.81, 0.42, 0.0], [50.0, 0.77, 0.45, 0.0], [90.0, 0.74, 0.5, 0.0]]
+below = [0.9, 0.22, 0.0]
+sun_azimuth = 160.0
+sun_elevation = 48.0
+smog_amount = 0.0
+volcano_strength = 0.0
+plume_strength = 0.0
+crater_glow = 0.0
+coverage = 0.4
+fog_affect = 0.0
+
+[node name="RaftNorth" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.65, -9.2)
+script = ExtResource("float_deck")
+half = Vector2(5.2, 1.6)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 3
+moored = true
+
+[node name="RaftSouth" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -0.65, 9.2)
+script = ExtResource("float_deck")
+half = Vector2(5.2, 1.6)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 3
+moored = true
+
+[node name="RaftEast" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 9.2, -0.65, 0)
+script = ExtResource("float_deck")
+half = Vector2(5.2, 1.6)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 3
+moored = true
+
+[node name="RaftWest" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.2, -0.65, 0)
+script = ExtResource("float_deck")
+half = Vector2(5.2, 1.6)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 3
+moored = true
+
+[node name="RaftNE" type="Node3D" parent="Seats"]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 9.6, -0.65, -9.6)
+script = ExtResource("float_deck")
+half = Vector2(1.7, 1.5)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 2
+moored = true
+
+[node name="RaftNW" type="Node3D" parent="Seats"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, -9.6, -0.65, -9.6)
+script = ExtResource("float_deck")
+half = Vector2(1.7, 1.5)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 2
+moored = true
+
+[node name="RaftSE" type="Node3D" parent="Seats"]
+transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, 9.6, -0.65, 9.6)
+script = ExtResource("float_deck")
+half = Vector2(1.7, 1.5)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 2
+moored = true
+
+[node name="RaftSW" type="Node3D" parent="Seats"]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, -9.6, -0.65, 9.6)
+script = ExtResource("float_deck")
+half = Vector2(1.7, 1.5)
+freeboard = 0.3
+fenders = 0
+cleats = 0
+bollards = false
+rows = 2
+moored = true

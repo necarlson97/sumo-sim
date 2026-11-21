@@ -8,9 +8,12 @@
 // Flat two-tone light from `sun_dir` (a hard step, the shade a cool lilac),
 // an ink outline `outline_w` m wide round every silhouette (inner ones too: world
 // space like the wrestlers', outline.gdshader), and the
-// hit's depth written so bodies in front hide it.
+// hit's depth written so bodies in front hide it. It marks the bodies' stencil ref
+// (body_mark.gdshader) so a body's outline never runs along a puff or pellet as
+// it does along the clay (outline_through.gdshader).
 shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_always, shadows_disabled, fog_disabled;
+stencil_mode write, compare_always, 60;
 #include "res://look.gdshaderinc"
 
 const int MAX_PUFFS = 24;     // keep in step with dust.gd

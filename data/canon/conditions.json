@@ -1,0 +1,48 @@
+{
+ "joint_injury": {
+  "about": "A joint driven hard past its stop (injuries.py): the worst excursion per area in a bout, from 15 J. Lasts x * 6 days (90 at 15 J), longer for ankles and knees.",
+  "signal": "limit", "group": "area", "value": "energy", "reduce": "peak", "min": 15,
+  "severity": [["severe", 30], ["minor", 0]],
+  "days": "x * 6.0", "days_by": {"ankle": "x * 8.0", "knee": "x * 9.0", "neck": "x * 4.0"},
+  "stack": "longest", "look": "wrap"
+ },
+ "concussion": {
+  "about": "A head blow of 4 kN smacking force or more. Lasts x / 400 days (10 at 4 kN); one while still concussed adds to it.",
+  "signal": "impacts", "value": "peak", "where": "region == \"head\"", "reduce": "peak", "min": 4000,
+  "severity": [["severe", 8000], ["mild", 0]],
+  "days": "x / 400.0", "stack": "extend", "look": null
+ },
+ "bruise": {
+  "about": "A blow that leaves a bruise (impacts' bruise size, 0..1). Fades over 2 + 12 x days.",
+  "signal": "impacts", "group": "part", "value": "bruise", "where": "bruise > 0.0", "reduce": "each", "min": 0.05,
+  "days": "2.0 + x * 12.0", "stack": "longest", "look": "bruise"
+ },
+ "push_bruise": {
+  "about": "A hard outside push that leaves a bruise (pushes' bruise size).",
+  "signal": "pushes", "group": "part", "value": "bruise", "reduce": "each", "min": 0.05,
+  "days": "2.0 + x * 12.0", "stack": "longest", "look": "bruise"
+ },
+ "nosebleed": {
+  "about": "As nosebleed.gd bleeds in a bout: a head blow of strength (bruise size) 0.3+ landing within 35 deg of the nose (dir . face_dir(NOSE_UP -0.13) >= cos 35). Dried and gone by the next day.",
+  "signal": "impacts", "value": "bruise",
+  "where": "region == \"head\" and dir[0] * 0.99151 - dir[1] * 0.13 >= 0.81915",
+  "reduce": "peak", "min": 0.3,
+  "days": "1.0", "stack": "longest", "look": "blood"
+ },
+ "grip_rash": {
+  "about": "Skin held a long time by the opponent's hand: seconds held per part in a bout, from 4 s.",
+  "source": "opponent", "signal": "grips", "group": "held", "value": "t1 - t0", "where": "on == \"skin\"",
+  "reduce": "sum", "min": 4,
+  "days": "x / 2.0", "stack": "longest", "look": "rash"
+ },
+ "clay_dent": {
+  "about": "A ground thud that dents the clay (clay_wear.gd DENT_MIN). Lasts the basho: the dohyo is rebuilt for each.",
+  "subject": "dohyo", "signal": "thuds", "group": "part", "value": "smack", "reduce": "each", "min": 1500,
+  "until": "basho_end", "look": "dent"
+ },
+ "clay_skid": {
+  "about": "A loaded foot slide that scrapes the clay (load x speed, clay_wear.gd SKID_MIN).",
+  "subject": "dohyo", "signal": "slides", "value": "peak", "reduce": "each", "min": 0.25,
+  "until": "basho_end", "look": "skid"
+ }
+}

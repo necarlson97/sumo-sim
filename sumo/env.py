@@ -62,6 +62,9 @@ THUD_SETTLE = 0.15
 WINCE_FORCE = 800.0
 WINCE_MID = 0.04      # m
 WINCE_MERGE = 0.1     # s
+# recording: a head jolt from either of these up is logged (_note_head; per control step averages)
+HEAD_LIN_FLOOR = 40.0     # m/s^2
+HEAD_ANG_FLOOR = 150.0    # rad/s^2
 # Who is wrestling (added for body randomization): own height and weight z, the
 # log of each of own Modifiers (as the tags declare them), the opponent's height
 # and weight z (0 without one). All zero for the untagged median wrestler alone.
@@ -229,6 +232,12 @@ OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [
 REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
 
 
+def _pad_action(action) -> np.ndarray:
+    """An action as floats, an older policy's shorter one padded with 0 (= untouched)."""
+    a = np.asarray(action, dtype=float)
+    return a if a.shape[0] >= N_ACTIONS else np.concatenate([a, np.zeros(N_ACTIONS - a.shape[0])])
+
+
 class SumoEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 50}
 
@@ -287,6 +296,13 @@ class SumoEnv(gym.Env):
         self.rng = np.random.default_rng()
         self.command = [np.zeros(CMD_DIM), np.zeros(CMD_DIM)]
         self._vel = np.zeros(6)
+        # continuing a bout (sumo/continuation.py): per wrestler, a Role that stands in
+        # for the stage in what that wrestler is asked (its command, hip height, strategy
+        # and clock inputs, and what its hip-height action is relative to), None = the
+        # stage's; and play_on: an ending the stage calls is recorded (result) but the
+        # episode's close (open strikes, the last thuds) waits for end_recording()
+        self.roles: list | None = None
+        self.play_on = False
 
     def _resolve_athletes(self) -> list[Athlete]:
         n = self.stage.scene.n_wrestlers
@@ -505,6 +521,8 @@ class SumoEnv(gym.Env):
         # led to it, split into the stage's named terms, and the raw policy action
         self.step_log = {"reward": [], "terms": [], "action": [], "height_base": []}
         self._last_reward, self._last_terms = 0.0, {}
+        self.raw_action = np.zeros(N_ACTIONS)    # (a lead-in's last frame logged the last episode's)
+        self.roles, self.play_on = None, False   # (a new episode is the stage's: sumo/continuation.py)
         # outside pushes (a stage's xfrc_applied, e.g. stand_perturbed's shoves):
         # {t0, t1, body, force (world N), at (the body's COM, in its own frame)},
         # and if it's past bruise_force, hit (where a pusher would meet the skin,
@@ -544,8 +562,8 @@ class SumoEnv(gym.Env):
         self._hits_seen = [len(w.hits) for w in self.wrestlers]
         self._ripple_new = [[] for _ in self.wrestlers]
         self._ripple_open = [{} for _ in self.wrestlers]     # region -> unfinished ripple
+        self._clock0 = (0.0, 0.0)                           # (replay clock, physics time) at the step's start
         self._ripples_seen = [len(w.ripples) for w in self.wrestlers]
-        self._slid_seen = [[g.slid for g in w.grips] for w in self.wrestlers]
         self._grip_ends = [[None, None] for _ in self.wrestlers]
         self._floor_seen = [set() for _ in self.wrestlers]     # geoms on the floor last step
         self._floor_at = {}                                     # geom -> latest floor contact point
@@ -553,10 +571,13 @@ class SumoEnv(gym.Env):
         self.result = None
         for w in self.wrestlers:
             for g in w.grips:
-                g.ended = None
+                g.reset()         # (the stage's set_pose would too, but a lead-in records frames
+                                  # first: their slip, against _slid_seen, came out as minus the
+                                  # last episode's total)
+        self._slid_seen = [[g.slid for g in w.grips] for w in self.wrestlers]
         self.events = self._empty_events()
         self._feel[:] = 0.0
-        if self.track_joints:
+        if self.track_joints or self.record:      # (recording: for the measurements, sumo/measure.py)
             from .injuries import JointLoads
             if self.joint_loads is None or self.joint_loads.model is not self.model:
                 self.joint_loads = JointLoads(self.model, self.wrestlers)
@@ -568,6 +589,9 @@ class SumoEnv(gym.Env):
         for s in self.strikes:
             s.reset()
         self.stage.steering = 0.0         # no action shaped yet this episode
+        # nor a previous action for the jerk cost (posture_terms): the first step
+        # used to be charged against the last episode's final action
+        self.stage.__dict__.pop("_prev_action", None)
         for w in self.wrestlers:
             w.grip_scale = 1.0            # (a stage's reset may lower it: Drills.grip)
             w.grip_allow = None           # (a stage's helper may narrow it: Drills.shape_action)
@@ -584,6 +608,9 @@ class SumoEnv(gym.Env):
         mujoco.mj_subtreeVel(self.model, self.data)
         self._scan_contacts()
         self.head_vel = [self._site_vel(w.site["head"]) for w in self.wrestlers]
+        self.head_spin = [self._site_vel(w.site["head"], angular=True) for w in self.wrestlers]
+        self.head_log = [[] for _ in self.wrestlers]     # recording: head jolts (sumo/measure.py "head")
+        self._head_open = [None for _ in self.wrestlers]
         self.head_acc = [0.0 for _ in self.wrestlers]
         if self.record:
             self._record()
@@ -597,18 +624,32 @@ class SumoEnv(gym.Env):
         for s in self.stages:
             s.set_progress(steps)
 
-    def step(self, action):
+    def _role(self, i: int):
+        return self.roles[i] if self.roles and i < len(self.roles) else None
+
+    def step(self, action, opp_action=None):
+        """`opp_action`: wrestler B's action from outside (sumo/continuation.py), in
+        place of the stage's opponent_action."""
         m, d = self.model, self.data
-        self.raw_action = np.asarray(action, dtype=float)
-        if self.raw_action.shape[0] < N_ACTIONS:      # an older policy's shorter action: 0 = untouched
-            self.raw_action = np.concatenate([self.raw_action, np.zeros(N_ACTIONS - self.raw_action.shape[0])])
-        self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
+        self.raw_action = _pad_action(action)
+        role = self._role(0)
+        if role is None:
+            self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
+        else:                     # (no stage hand-hold: the role asks, the policy answers)
+            role.before_step(self, 0)
+            self.me.set_action(self.raw_action, self.dt, d)
         if self.opp is not None:
-            self.opp.set_action(self.stage.opponent_action(self), self.dt, d)
+            if opp_action is None:
+                self.opp.set_action(self.stage.opponent_action(self), self.dt, d)
+            else:
+                if self._role(1) is not None:
+                    self._role(1).before_step(self, 1)
+                self.opp.set_action(_pad_action(opp_action), self.dt, d)
         for w in self.wrestlers:
             w.begin_step(d)
         self.events = self._empty_events()
         self._feel[:] = 0.0
+        self._clock0 = (self.rec_t, float(d.time))     # replay clock vs physics time this step (_note_thuds)
         if self.finish is not None:
             self.finish.begin_step()
         h = self.cfg.timestep
@@ -641,6 +682,8 @@ class SumoEnv(gym.Env):
             v = self._site_vel(w.site["head"])
             self.head_acc[i] = float(np.linalg.norm(v - self.head_vel[i])) / self.dt
             self.head_vel[i] = v
+            if self.record:
+                self._note_head(i)
         self.t += self.dt
         if self.joint_loads is not None:
             self.joint_loads.end_step(self.t)
@@ -655,15 +698,38 @@ class SumoEnv(gym.Env):
             info["ep_type"] = self.stage.ep_type      # the episode's type (Stage.episode_types)
         if (terminated or truncated) and self.body_region is not None:
             info["body_region"] = self.body_region    # A's body region (roster.body_region)
-        if terminated or truncated:
+        if (terminated or truncated) and not self.play_on:
             for s in self.strikes:
                 s.close_all()
         if self.record:
+            if (terminated or truncated) and not self.play_on:
+                self._last_thuds(h)
             if (terminated or truncated) and self.result is None:
                 self.result = {"t": round(self.rec_t, 3), "truncated": bool(truncated),
                                **{k: (v.item() if hasattr(v, "item") else v) for k, v in info.items()}}
             self._record()
         return self.observe(0), float(reward), bool(terminated), bool(truncated), info
+
+    def end_recording(self):
+        """Close a played-on episode (play_on) as step() closes one that ends: open
+        strikes logged, the last physics step's ground contacts read for thuds, and a
+        result if the stage never called an ending (truncated, at rec_t)."""
+        for s in self.strikes:
+            s.close_all()
+        if self.record:
+            self._last_thuds(self.cfg.timestep)
+            if self.result is None:
+                self.result = {"t": round(self.rec_t, 3), "truncated": True}
+
+    def snapshot(self):
+        """This moment, to restore() later and carry on exactly from (sumo/snapshot.py)."""
+        from .snapshot import snapshot
+        return snapshot(self)
+
+    def restore(self, snap):
+        """Back to a snapshot()'s moment (the same build of the model; sumo/snapshot.py)."""
+        from .snapshot import restore
+        restore(self, snap)
 
     @property
     def rec_t(self) -> float:
@@ -677,6 +743,7 @@ class SumoEnv(gym.Env):
             self._controlled = np.asarray(action, dtype=float)
             self._record()
             self._controlled = None
+            self._clock0 = (self.rec_t, float(self.data.time))
             self.lead_t += self.dt
         self.advance(action)
 
@@ -684,9 +751,20 @@ class SumoEnv(gym.Env):
         """Forget a recorded lead-in (the stage rewound to its planned start)."""
         self.frames.clear()
         for log in [self.step_log] + self.face_log + self.event_log:
-            for v in log.values():
-                v.clear()
+            for k, v in log.items():
+                if isinstance(v, list):
+                    v.clear()
+                else:
+                    log[k] = None    # (per-episode values, e.g. face_log "strategy": written again by the next frame)
         self._wince_last = [[None, None] for _ in self.wrestlers]
+        self.head_log = [[] for _ in self.wrestlers]
+        self._head_open = [None for _ in self.wrestlers]
+        if self.joint_loads is not None:
+            self.joint_loads.log = [[] for _ in self.wrestlers]
+            self.joint_loads._open.clear()
+        for state in self._thuds:       # open thuds were in the cleared logs: forget them (keep the baselines)
+            for st in state.values():
+                st["open"] = None
         self.push_log.clear()
         self._push_open.clear()
         self.assist_log.clear()
@@ -871,6 +949,37 @@ class SumoEnv(gym.Env):
             self._note_thuds(ground_acc, dt)
         return touching
 
+    def _last_thuds(self, h: float):
+        """The episode's end, recording: one more _note_thuds on the contacts the last
+        physics step found. The scans inside the step run before each mj_step, so those
+        are otherwise first read by the next step's, which never comes: a fall whose
+        first touch lands in that last substep (often the one that ends it) had no thud."""
+        m, d = self.model, self.data
+        acc = [{} for _ in self.wrestlers]
+        body_vel = {}
+        for ci in range(d.ncon):
+            a, b = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
+            if not (self.is_ground[a] or self.is_ground[b]):
+                continue
+            other = b if self.is_ground[a] else a
+            owner = self._geom_owner_list[other]
+            if owner < 0:
+                continue
+            mujoco.mj_contactForce(m, d, ci, self._f6)
+            fn = abs(self._f6[0])
+            if fn <= 0.0:
+                continue
+            v = self._closing_speed(ci, a, b, body_vel) if fn > SPEED_MIN_FORCE else 0.0
+            p = d.contact.pos[ci]
+            e = acc[owner].get(other)
+            if e is None:
+                acc[owner][other] = [fn, v, p * fn]
+            else:
+                e[0] += fn
+                e[1] = max(e[1], v)
+                e[2] = e[2] + p * fn
+        self._note_thuds(acc, h)
+
     def _closing_speed(self, ci: int, a: int, b: int, cache: dict) -> float:
         """How fast (m/s) contact ci's two geoms are coming together along its
         normal, at the contact point (0 if separating). Body velocities are
@@ -901,7 +1010,8 @@ class SumoEnv(gym.Env):
         weight never spikes; a stomp, a fall, a knee or hand slapping down does.
         Ones that end under ripple_min are dropped, and none open in the first
         THUD_SETTLE s (the bodies settling from where they were placed)."""
-        t = round(float(self.data.time), 4)
+        t0, time0 = self._clock0     # on the replay clock, as the other events (a discarded lead-in
+        t = round(t0 + float(self.data.time) - time0, 4)     # leaves physics time ahead of it)
         for i, w in enumerate(self.wrestlers):
             hc = w.hit_cfg
             state = self._thuds[i]
@@ -1042,8 +1152,14 @@ class SumoEnv(gym.Env):
             ]
             opp_obs = np.concatenate([np.asarray(p, dtype=float).ravel() for p in parts])
 
-        cmd = self.stage.command_obs(self, i)
-        t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
+        role = self._role(i)
+        if role is None:
+            cmd = self.stage.command_obs(self, i)
+            t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
+            height, strategy = self.stage.height_obs(self, i), self.stage.strategy_obs(self, i)
+        else:
+            cmd, t_left = role.command(self, i), [role.t_left(self, i)]
+            height, strategy = role.height(self, i), role.strategy(self, i)
         touch = self._touch_obs(i, hp, hv)
         feet = self._balance_obs(w, hp, hv)
         if w.mods.foot_feel < 1.0:        # thick soles: noisy foot loads and centres of pressure
@@ -1052,8 +1168,7 @@ class SumoEnv(gym.Env):
         if self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
             self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
         obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
-                              self.stage.height_obs(self, i), feet, touch,
-                              self.stage.strategy_obs(self, i), self._late_obs[i],
+                              height, feet, touch, strategy, self._late_obs[i],
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
 
@@ -1223,10 +1338,28 @@ class SumoEnv(gym.Env):
             return np.zeros(len(MOD_FIELDS))
         return np.log([getattr(a.mods, f) / getattr(shown, f) for f in MOD_FIELDS])
 
-    def _site_vel(self, site: int) -> np.ndarray:
+    def _site_vel(self, site: int, angular: bool = False) -> np.ndarray:
         res = np.zeros(6)
         mujoco.mj_objectVelocity(self.model, self.data, mujoco.mjtObj.mjOBJ_SITE, site, res, 0)
-        return res[3:]
+        return res[:3] if angular else res[3:]
+
+    def _note_head(self, i: int):
+        """Recording: wrestler i's head jolts, for the measurements (sumo/measure.py
+        "head"): each run of control steps whose head acceleration (m/s^2, linear,
+        or rad/s^2, angular; each averaged over the step) passes HEAD_LIN_FLOOR or
+        HEAD_ANG_FLOOR is one entry {t, lin, ang} at its peaks."""
+        spin = self._site_vel(self.wrestlers[i].site["head"], angular=True)
+        ang = float(np.linalg.norm(spin - self.head_spin[i])) / self.dt
+        self.head_spin[i] = spin
+        lin = self.head_acc[i]
+        if lin >= HEAD_LIN_FLOOR or ang >= HEAD_ANG_FLOOR:
+            e = self._head_open[i]
+            if e is None:
+                e = self._head_open[i] = {"t": round(self.rec_t + self.dt, 2), "lin": 0.0, "ang": 0.0}
+                self.head_log[i].append(e)
+            e["lin"], e["ang"] = round(max(e["lin"], lin), 1), round(max(e["ang"], ang), 1)
+        else:
+            self._head_open[i] = None
 
     # ------------------------------------------------------------------ helpers for stages
     def heading_xy(self, i: int, p_world: np.ndarray) -> np.ndarray:

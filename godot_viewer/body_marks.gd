@@ -81,7 +81,7 @@ static func _nipple(r: float, h: float, side: float, c: Color) -> MeshInstance3D
 	s.rings = 8
 	var mi := MeshInstance3D.new()
 	mi.mesh = s
-	mi.material_override = Style.toon(c, 0.0)
+	mi.material_override = Style.toon(c, 0.0, true)    # no outline; part of the body (its stencil mark: outline_through.gdshader)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var at := _front(r, h, NIPPLE_UP * r, side)
 	var n: Vector3 = at[1]

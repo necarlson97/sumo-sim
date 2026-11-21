@@ -785,7 +785,13 @@ func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
 		"(full = at or past the gate)."
 	flow.tooltip_text = tip
 	var looks: Dictionary = training.get("bodies", {})
-	for name in bodies:
+	# left to right by height, then weight (bodies without a look keep their order, last)
+	var names := bodies.keys()
+	var key := func(n) -> Vector2:
+		var lk: Dictionary = looks.get(n, {})
+		return Vector2(float(lk.get("height_cm", INF)), float(lk.get("weight_kg", INF)))
+	names.sort_custom(func(a, b): return key.call(a) < key.call(b))
+	for name in names:
 		var b: Dictionary = bodies[name]
 		var ok: bool = gate is float and _body_ok(b, gate, conds)
 		var success := float(b.get("success", 0.0))

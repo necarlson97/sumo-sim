@@ -13,6 +13,11 @@
 // slides smoothly (`phase`) and tapers over `tail_share` of the trail: shrinks
 // to a point (`tail` 1), or fades (2; a fading end can leave a seam where it
 // crosses another trail, the stencil having let the faint one tint the pixel).
+// Out of the way, as drifting_ash's flakes: trails near the camera fade out
+// (`near_fade`) unless they're out at the screen's edge (`clear_middle`).
+// Heads are rounded (the live one's and an orphaned trail's, cut off by a
+// wrap or a start-over): the segment reaches half a width past the head and
+// the fragments outside a half-disc round it are discarded.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, blend_mix, world_vertex_coords;
 stencil_mode read, write, compare_not_equal, 77;
@@ -25,6 +30,8 @@ uniform vec4 color : source_color = vec4(0.93, 0.89, 0.97, 0.3);
 uniform float phase = 0.0;      // the share of a row's time since the newest was written
 uniform int tail = 1;           // 0 none, 1 shrink to a point, 2 fade out
 uniform float tail_share = 0.3; // of the trail's length
+uniform vec2 near_fade = vec2(1.5, 4.0);       // m from the camera: gone .. whole
+uniform vec2 clear_middle = vec2(0.55, 0.85);  // screen radius (0 middle, 1 the edge's middle): faded .. kept
 uniform bool halftone = false;
 uniform float dot_px = 4.0;
 
@@ -38,6 +45,9 @@ vec4 sample_at(int pid, int k) {
 }
 
 varying float fade;
+varying float cap_a;     // m ahead of the head's position (> 0: the cap), else far behind
+varying float cap_s;     // m off the trail's middle
+varying float cap_r;     // m: the cap's radius (half the head's width)
 
 void vertex() {
 	int pid = INSTANCE_ID;
@@ -59,6 +69,11 @@ void vertex() {
 	float end = clamp((1.0 - age) / max(tail_share, 1e-3), 0.0, 1.0);
 	float w = cut ? 0.0 : (tail == 1 ? end : 1.0);
 	fade = tail == 2 ? end : 1.0;
+	vec4 vp = VIEW_MATRIX * vec4(p, 1.0);
+	vec4 clip = PROJECTION_MATRIX * vp;
+	float near = 1.0 - smoothstep(near_fade.x, near_fade.y, -vp.z);
+	float middle = 1.0 - smoothstep(clear_middle.x, clear_middle.y, length(clip.xy / max(clip.w, 1e-4)));
+	fade *= 1.0 - near * middle;
 	// along the trail here, from neighbours on the same side of any wrap
 	vec4 sn = sample_at(pid, max(k - 1, 0));
 	vec4 so = sample_at(pid, min(k + 1, rows));
@@ -71,9 +86,30 @@ void vertex() {
 	float al = length(across);
 	across = al > 1e-5 ? across / al : vec3(0.0, 1.0, 0.0);
 	VERTEX = p + across * side * width * 0.5 * w;
+	// the rounded head: a segment whose newer end is a trail's head (the live
+	// one's, or an orphaned trail's, left behind by a wrap or a start-over)
+	// reaches half a width on past it, cut to a half-disc in fragment()
+	cap_s = side * width * 0.5 * w;
+	cap_r = 0.0;
+	cap_a = -1e3;
+	bool headed = !cut && (seg == 0 || sample_at(pid, seg - 1).w != sample_at(pid, seg).w);
+	if (headed) {
+		float hage = seg == 0 ? 0.0 : (float(seg - 1) + phase) / float(rows - 1);
+		float hw = width * 0.5 * (tail == 1 ? clamp((1.0 - hage) / max(tail_share, 1e-3), 0.0, 1.0) : 1.0);
+		cap_r = hw;
+		if (k == seg) {
+			VERTEX += normalize(tang) * hw;
+			cap_a = hw;
+		} else {
+			cap_a = -length(p - sample_at(pid, seg).xyz);
+		}
+	}
 }
 
 void fragment() {
+	if (fade < 0.01 || (cap_a > 0.0 && cap_a * cap_a + cap_s * cap_s > cap_r * cap_r)) {
+		discard;
+	}
 	ALBEDO = color.rgb;
 	if (halftone) {
 		vec2 f = fract(FRAGCOORD.xy / dot_px) - 0.5;

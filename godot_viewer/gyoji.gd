@@ -607,13 +607,13 @@ func _build_body(looks: Dictionary) -> void:
 		cap.radial_segments = 24
 		cap.rings = 8
 		mi.mesh = cap
-		mi.material_override = Style.toon(robe)
+		Style.body_part(mi, robe)
 		add_child(mi)
 		_limb_mi.append(mi)
 	for f in FEET:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0)
-		mi.material_override = Style.toon(skin)
+		Style.body_part(mi, skin)
 		add_child(mi)
 		_foot_mi.append(mi)
 	for i in 2:
@@ -622,7 +622,7 @@ func _build_body(looks: Dictionary) -> void:
 		sp.radius = RADIUS[HAND_L]
 		sp.height = 2.0 * sp.radius
 		mi.mesh = sp
-		mi.material_override = Style.toon(skin)
+		Style.body_part(mi, skin)
 		add_child(mi)
 		_hand_mi.append(mi)
 	_head_mi = MeshInstance3D.new()
@@ -630,9 +630,9 @@ func _build_body(looks: Dictionary) -> void:
 	head.radius = RADIUS[HEAD]
 	head.height = 2.0 * head.radius
 	_head_mi.mesh = head
-	_head_mi.material_override = Style.toon(skin)
+	Style.body_part(_head_mi, skin)
 	add_child(_head_mi)
-	_build_face()
+	_build_face(skin)
 	# the torso: three side-to-side capsules like the wrestlers', much thinner
 	for spec in [[0.1, 0.3], [0.095, 0.27], [0.095, 0.28], [0.1, 0.36]]:
 		var mi := MeshInstance3D.new()
@@ -642,7 +642,7 @@ func _build_body(looks: Dictionary) -> void:
 		cap.radial_segments = 24
 		cap.rings = 8
 		mi.mesh = cap
-		mi.material_override = Style.toon(robe)
+		Style.body_part(mi, robe)
 		add_child(mi)
 		_torso_mi.append(mi)
 	# sweat droplets: the event icons' droplet art, as small camera-facing stickers
@@ -675,7 +675,7 @@ func _build_body(looks: Dictionary) -> void:
 	staff.height = STAFF_LEN
 	staff.radial_segments = 12
 	_staff_mi.mesh = staff
-	_staff_mi.material_override = Style.toon(EventIcons.PUSH_COLOR)
+	_staff_mi.material_override = Style.toon(EventIcons.PUSH_COLOR, 0.010, true)
 	add_child(_staff_mi)
 	_winner_tint = GUNBAI_TINT
 	if _winner != "" and looks.has(_winner):
@@ -685,7 +685,7 @@ func _build_body(looks: Dictionary) -> void:
 ## The gyoji's own eyes and mouth (assets/eyes|mouths/gyoji.png), blinking
 ## like the wrestlers'. While the bout is on the mouth opens for TALK_OPEN
 ## every TALK_GAP; at the end it shouts (o_shout) for SHOUT, then rests.
-func _build_face() -> void:
+func _build_face(skin: Color) -> void:
 	# face.gd's patch faces +x with the wearer's left at -z; the head's frame
 	# has +x left and +z forward
 	var pivot := Node3D.new()
@@ -696,6 +696,7 @@ func _build_face() -> void:
 	_face = Face.new()
 	pivot.add_child(_face)
 	_face.setup({"eyes": "gyoji", "mouth": "gyoji", "name": "gyoji"}, _dt, duration + 30.0, Vector3.ZERO, RADIUS[HEAD])
+	_face.tint(skin)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("gyoji") + _frames.size() + 97 * which
 	var spans: Array = []

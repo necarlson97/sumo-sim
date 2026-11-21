@@ -57,7 +57,7 @@ const SimRecording = preload("res://sim_recording.gd")
 
 const MODES := ["off", "shimpan", "10%", "50%", "100%"]
 const SEED := 7
-const SHIMPAN_CUSHION := Color("6f6a80")
+const MIRROR_SHARE := 0.5       # of the spectators drawn mirrored (left for right), for variety
 const CUSHION_TONES := 6        # pillow colours drawn (each one MultiMesh): the seater's, bucketed
 const EYES := ["beady", "wide", "squint", "half_lidded", "small squint", "thin beady", "less wide", "tired wide"]
 const MOUTHS := ["flat", "small smile", "small flat", "smirk", "open", "small smirk", "grin", "frown"]
@@ -259,7 +259,8 @@ func _build(floor_y: float) -> void:
 	if _ground and _ground.has_method("crowd_opts"):
 		opts.merge(_ground.crowd_opts(), true)
 	var tones := Seater.pillow_colors(seats["pillows"], opts)
-	var order: Array = range(tones.size())
+	# (a pillow with "cushion": false is a bare seat: a bench, a bleacher's tread)
+	var order: Array = range(tones.size()).filter(func(i): return seats["pillows"][i].get("cushion", true))
 	order.sort_custom(func(a, b): return (tones[a] as Color).get_luminance() < (tones[b] as Color).get_luminance())
 	var per := ceili(order.size() / float(CUSHION_TONES))
 	for k in CUSHION_TONES:
@@ -270,25 +271,30 @@ func _build(floor_y: float) -> void:
 		for i in ids:
 			mean += tones[i] / float(ids.size())
 		_cushions(ids.map(func(i): return seats["pillows"][i]), Color(mean, 1.0), floor_y)
-	_cushions(seats["shimpan"], SHIMPAN_CUSHION, floor_y)
+	_cushions(seats["shimpan"], _shimpan_cushion(order.map(func(i): return tones[i])), floor_y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
+	var flip := RandomNumberGenerator.new()      # its own stream, so the faces stay who they were
+	flip.seed = SEED + 71
 	var by_seat := Spectator.SpectatorPoses.by_seat()
 	for s in Seater.seat(seats, opts):
 		var pose: String = s["pose"]
 		var sc: float = s["scale"]
-		var base := Transform3D(Basis(Vector3.UP, s["yaw"]).scaled(Vector3.ONE * sc), s["at"])
+		# mirrored: their own x flipped, so everything placed through base (colliders, faces,
+		# figures, a knocked one's simulation, which runs in this frame) is mirrored with them
+		var mirror := -1.0 if flip.randf() < MIRROR_SHARE else 1.0
+		var base := Transform3D(Basis(Vector3.UP, s["yaw"]).scaled(Vector3.ONE * sc) * Basis.from_scale(Vector3(mirror, 1, 1)), s["at"])
 		var info := {"eyes": EYES[rng.randi() % EYES.size()], "mouth": MOUTHS[rng.randi() % MOUTHS.size()],
 			"name": "spectator%d" % _people.size()}
 		var seat := _seat_of(pose, by_seat)
-		var pp := {"i": _people.size(), "base": base, "pose": pose, "seat": seat, "touch": NAN,
+		var pp := {"i": _people.size(), "base": base, "mirrored": mirror < 0.0, "pose": pose, "seat": seat, "touch": NAN,
 			"cues": [], "active": null, "sim": null, "face": null, "shimpan": s["shimpan"], "skin": s["skin"], "robe": s["robe"],
 			"info": info, "node": null, "moving": false, "still": Clips.still_row(pose, Instances.seat_pose(seat)),
 			"row": 0, "start": Instances.FAR}
 		pp["row"] = pp["still"]
 		if baked:
 			if faces:
-				pp["face"] = _face(info)
+				pp["face"] = _face(info, s["skin"])
 		else:
 			var node := _figure(pp)
 			node.transform = base
@@ -318,8 +324,19 @@ func _build(floor_y: float) -> void:
 		_inst.shadows = shadows
 		_inst.idle = idle
 		add_child(_inst)
-		_inst.setup(_people.map(func(pp): return {"base": pp["base"], "seat": pp["seat"], "row": pp["row"],
+		_inst.setup(_people.map(func(pp): return {"base": pp["base"], "mirrored": pp["mirrored"], "seat": pp["seat"], "row": pp["row"],
 			"start": pp["start"], "robe": pp["robe"], "skin": pp["skin"]}))
+
+
+## The shimpan's cushion colour: a grey at the spectators' cushions' mean OKLab
+## lightness (mid grey with none).
+static func _shimpan_cushion(tones: Array) -> Color:
+	if tones.is_empty():
+		return Color.from_ok_hsl(0.0, 0.0, 0.5)
+	var l := 0.0
+	for c in tones:
+		l += (c as Color).ok_hsl_l / tones.size()
+	return Color.from_ok_hsl(0.0, 0.0, l)
 
 
 ## A STILL_CAPS end in pose p: a point, or the hips' / shoulders' midpoint.
@@ -371,7 +388,7 @@ func _cushions(list: Array, color: Color, floor_y: float) -> void:
 
 ## A face for an instanced spectator (--crowd-faces): its own node, placed on
 ## the head each frame from the bone data (_draw), as announcer_figure.gd places one.
-func _face(info: Dictionary) -> Node3D:
+func _face(info: Dictionary, skin: Color) -> Node3D:
 	var head := Node3D.new()
 	add_child(head)
 	var pivot := Node3D.new()
@@ -380,6 +397,7 @@ func _face(info: Dictionary) -> Node3D:
 	var f := Face.new()
 	pivot.add_child(f)
 	f.setup(info, 0.02, maxf(_duration, 60.0), Vector3.ZERO, Spectator.HEAD_R)
+	f.tint(skin)
 	return f
 
 
@@ -560,7 +578,7 @@ func _swap_in(pp: Dictionary, t: float) -> void:
 	if cue != null and t <= float(cue[0]) + float(cue[2]["len"]):
 		e = Clips.pose(cue[2], t - float(cue[0]), pp["pose"])
 	var base: Transform3D = pp["base"]
-	var s := base.basis.get_scale().x
+	var s := base.basis.y.length()      # (get_scale() goes negative on a mirrored one)
 	var b := PointBody.new()
 	b.h = SIM_H
 	b.reset(e["p"])
@@ -849,6 +867,10 @@ func _draw(t: float) -> void:
 	_apply_cues(t)
 	if baked:
 		_inst.set_time(t)
+		if _ground and _ground.has_method("crowd_cut"):
+			var cam := get_viewport().get_camera_3d()
+			if cam:
+				_inst.set_cut(_ground.crowd_cut(), Vector2(cam.global_position.x, cam.global_position.z))
 	else:
 		for pp in _cued:           # live parts (--crowd-bake=0)
 			if pp["sim"] != null:

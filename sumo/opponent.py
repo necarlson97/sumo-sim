@@ -63,9 +63,49 @@ class FrozenPolicy:
                           -self.clip, self.clip)
         return obs.astype(np.float32)
 
+    def _fast_actor(self):
+        """The deterministic actor as bare torch ops (Flatten, then the policy MLP's
+        Linear / activation layers, then action_net; clipped to the action box), or
+        None if the policy isn't that plain shape. The same kernels in the same order
+        as SB3's predict(deterministic=True), so the same bits, at ~1/3 the cost: predict's
+        per-call overhead (training-mode toggles, a distribution object, checks) was most
+        of an opponent's step in rehearsal workers (docs/perf_plan.md)."""
+        import torch
+        from stable_baselines3.common.distributions import DiagGaussianDistribution
+        from stable_baselines3.common.torch_layers import FlattenExtractor
+        p = self.model.policy
+        space = self.model.action_space
+        if (p.squash_output or not isinstance(p.action_dist, DiagGaussianDistribution)
+                or not isinstance(p.pi_features_extractor, FlattenExtractor)
+                or not hasattr(space, "low") or len(self.model.observation_space.shape) != 1):
+            return None
+        layers = []
+        for layer in p.mlp_extractor.policy_net:
+            if isinstance(layer, torch.nn.Linear):
+                layers.append(("lin", layer.weight.detach(), layer.bias.detach()))
+            elif isinstance(layer, (torch.nn.ELU, torch.nn.Tanh, torch.nn.ReLU)):
+                layers.append(("act", layer, None))
+            else:
+                return None
+        layers.append(("lin", p.action_net.weight.detach(), p.action_net.bias.detach()))
+        return layers, space.low, space.high
+
     def __call__(self, obs: np.ndarray) -> np.ndarray:
-        action, _ = self.model.predict(self._norm(obs), deterministic=True)
-        return action
+        fast = self.__dict__.get("_fast", False)
+        if fast is False:
+            fast = self._fast = self._fast_actor()
+        obs = self._norm(obs)
+        if fast is None or obs.ndim != 1:
+            action, _ = self.model.predict(obs, deterministic=True)
+            return action
+        import torch
+        import torch.nn.functional as F
+        layers, low, high = fast
+        with torch.no_grad():
+            x = torch.from_numpy(obs)[None]
+            for kind, a, b in layers:
+                x = F.linear(x, a, b) if kind == "lin" else a(x)
+        return np.clip(x.numpy()[0], low, high)
 
     def value(self, obs: np.ndarray) -> float:
         """The critic's estimate V(obs) of the discounted return from here, in raw

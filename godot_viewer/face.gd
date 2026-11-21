@@ -7,7 +7,11 @@ extends Node3D
 ## look at them face on); the wrestler's left eye is the same image mirrored.
 ##
 ## Expressions follow the replay clock, so pause / step / restart all work:
-##   eyes   stamina < 5%  -> both closed
+##   eyes   knocked       -> both closed for KNOCK_SHUT s after a head blow that
+##                           drained KNOCK_DRAIN or more of stamina (`knock_t`,
+##                           from knocks(); event_icons.gd swaps the daze spiral
+##                           for a ring of stars on the same blows)
+##          stamina < 5%  -> both closed
 ##          blinking      -> both closed (every 2-6 s, like a person)
 ##          wincing       -> each eye on its own: shut while its side of the body is
 ##                           pressed or struck hard (the replay's "winces", from
@@ -26,6 +30,8 @@ extends Node3D
 ## that; the announcer (announcer.gd) lip-syncs with the first. Blinks still
 ## close overridden eyes.
 
+const Style = preload("res://style.gd")
+
 const HIT_TIME := 0.5
 const WINCE_HOLD := 0.25     # s an eye stays shut past the end of its wince span
 const STRIKE_TIME := 0.3
@@ -33,6 +39,8 @@ const BLINK_TIME := 0.15
 const BLINK_GAP := Vector2(2.0, 6.0)     # s between blinks (~15 a minute)
 const WAVY_BELOW := 0.10
 const CLOSED_BELOW := 0.05
+const KNOCK_DRAIN := 0.8     # share of stamina a head blow takes to knock them silly
+const KNOCK_SHUT := 1.0      # s both eyes stay shut after it
 const DEFAULT_FACE := ["beady", "flat"]
 const FALLBACK := {"eyes": "beady", "mouths": "flat"}   # for art that isn't drawn yet
 
@@ -61,6 +69,8 @@ var wince_r0 := PackedFloat32Array()     # right eye's
 var wince_r1 := PackedFloat32Array()
 var strike_t := PackedFloat32Array()
 var blink_t := PackedFloat32Array()
+var knock_t := PackedFloat32Array()      # knocks(): head blows that shut both eyes
+var knock_clock = null                   # replay time for knock_t, if not update's t (the portrait's own clock)
 var mouth_spans: Array = []
 var mouth_override := ""
 var eyes_override := ""
@@ -106,6 +116,12 @@ func setup(info: Dictionary, replay_dt: float, duration: float, center: Vector3,
 	update(0.0)
 
 
+## The art's black drawn as a dark shade of skin `skin` (Style.face_ink); call after setup.
+func tint(skin: Color) -> void:
+	for mi in [_mouth, _eye_r, _eye_l]:
+		(mi.material_override as ShaderMaterial).set_shader_parameter("ink", Style.face_ink(skin))
+
+
 func update(t: float) -> void:
 	var st := 1.0
 	if not stamina.is_empty():
@@ -116,10 +132,13 @@ func update(t: float) -> void:
 	var strike_on := si >= 0 and t - strike_t[si] < STRIKE_TIME
 	var bi := _last(blink_t, t)
 	var blinking := bi >= 0 and t - blink_t[bi] < BLINK_TIME
+	var kt: float = t if knock_clock == null else knock_clock
+	var ki := _last(knock_t, kt)
+	var knocked := ki >= 0 and kt - knock_t[ki] < KNOCK_SHUT
 
 	var eye_l := eyes_override if eyes_override != "" else eyes_rest
 	var eye_r := eye_l
-	if st < CLOSED_BELOW or blinking:
+	if knocked or st < CLOSED_BELOW or blinking:
 		eye_l = "closed"
 		eye_r = "closed"
 	elif has_winces:
@@ -156,6 +175,20 @@ func update(t: float) -> void:
 func _wincing(t0: PackedFloat32Array, t1: PackedFloat32Array, t: float) -> bool:
 	var i := _last(t0, t)
 	return i >= 0 and t <= t1[i] + WINCE_HOLD
+
+
+## When `prefix` took a head blow draining KNOCK_DRAIN or more, from a replay's
+## "events" impacts (each wrestler's are the ones they took), sorted.
+static func knocks(data: Dictionary, prefix: String) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for ev in data.get("events", []):
+		if ev.get("prefix") != prefix:
+			continue
+		for imp in ev.get("impacts", []):
+			if imp.get("region") == "head" and float(imp.get("drain", 0.0)) >= KNOCK_DRAIN:
+				out.append(float(imp["t"]))
+	out.sort()
+	return out
 
 
 ## Index of the last time <= t in a sorted array, or -1.

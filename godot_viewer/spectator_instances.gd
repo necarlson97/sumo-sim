@@ -7,7 +7,9 @@ extends Node3D
 ## the cost of setting one uniform a frame (set_time). Used by crowd.gd and
 ## spectator_bake.tscn.
 ##
-##   setup(people)   people: [{base: Transform3D, seat, row, start, robe, skin}]
+##   setup(people)   people: [{base: Transform3D, seat, row, start, robe, skin, [mirrored]}]
+##                   (mirrored: base flips their x; they go on a MultiMesh of the
+##                   seat's mesh with its winding reversed, as one instance can't flip it)
 ##   set_cue(i, row, start), set_hidden(i, hidden), refresh() after new rows,
 ##   set_time(t) every frame
 ##
@@ -28,7 +30,7 @@ const IDLE := {"crowd_breath_rise": 0.004, "crowd_breath_swell": 0.003, "crowd_b
 
 var shadows := true
 var idle := 1.0                         # scales the idling (set before setup)
-var _mms := {}                          # seat -> MultiMesh
+var _mms := {}                          # "seat|mirrored (0 / 1)" -> MultiMesh
 var _slots: Array = []                  # per person: [seat, instance]
 var _bases: Array = []                  # per person: Transform3D
 var _hidden: Array = []
@@ -73,16 +75,17 @@ func setup(people: Array) -> void:
 	_hidden.clear()
 	var counts := {}
 	for p in people:
-		counts[p["seat"]] = int(counts.get(p["seat"], 0)) + 1
-	for seat in counts:
-		var mesh := Spectator.crowd_mesh(seat_pose(seat), self)     # its own: the materials go on it
+		var key := "%s|%d" % [p["seat"], int(p.get("mirrored", false))]
+		counts[key] = int(counts.get(key, 0)) + 1
+	for key in counts:
+		var mesh := Spectator.crowd_mesh(seat_pose(key.get_slice("|", 0)), self, key.ends_with("|1"))     # its own: the materials go on it
 		for k in 2:
 			mesh.surface_set_material(k, _materials()[k])
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = mesh
-		mm.instance_count = counts[seat]
+		mm.instance_count = counts[key]
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.custom_aabb = AABB_ALL
@@ -90,16 +93,16 @@ func setup(people: Array) -> void:
 		if not shadows:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
-		_mms[seat] = mm
-		counts[seat] = 0
+		_mms[key] = mm
+		counts[key] = 0
 	for p in people:
-		var seat: String = p["seat"]
-		var i: int = counts[seat]
-		counts[seat] = i + 1
-		_slots.append([seat, i])
+		var key := "%s|%d" % [p["seat"], int(p.get("mirrored", false))]
+		var i: int = counts[key]
+		counts[key] = i + 1
+		_slots.append([key, i])
 		_bases.append(p["base"])
 		_hidden.append(false)
-		var mm: MultiMesh = _mms[seat]
+		var mm: MultiMesh = _mms[key]
 		mm.set_instance_transform(i, p["base"])
 		mm.set_instance_custom_data(i, Color(float(p["start"]), float(p["row"]), _pack(p["robe"]), _pack(p["skin"])))
 	refresh()
@@ -134,6 +137,15 @@ func refresh() -> void:
 			mat.set_shader_parameter("crowd_frames", d["frames"])
 			mat.set_shader_parameter("crowd_fps", Clips.FPS)
 			mat.set_shader_parameter("crowd_bone_count", Clips.BONES)
+
+
+## A venue's stands cut away round the camera (crowd.gdshaderinc crowd_cut):
+## `cut` (sections, podium apothem; x 0: none), the camera's world xz.
+func set_cut(cut: Vector2, cam: Vector2) -> void:
+	for m in _materials():
+		for mat in [m, m.next_pass]:
+			mat.set_shader_parameter("crowd_cut", cut)
+			mat.set_shader_parameter("crowd_cam", cam)
 
 
 func set_time(t: float) -> void:

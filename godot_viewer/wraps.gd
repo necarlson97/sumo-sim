@@ -22,6 +22,7 @@ extends Node3D
 ## --wraps-all=knee_l,elbow_r,... wraps those areas on everyone (previews).
 
 const Roster = preload("res://roster_data.gd")
+const Ledger = preload("res://canon_ledger.gd")
 const Style = preload("res://style.gd")
 
 ## injury area (injuries.py AREA, without the side) -> [[geom kind, end], ...]
@@ -63,17 +64,11 @@ func setup(geoms: Dictionary, areas: Array) -> void:
 				_wrap(geoms[kind], site[1] == "near")
 
 
-## The areas wrestler `id` has wrapped now, between basho: every injury still
-## wrapped for the next one (its until_basho is past their latest basho).
-static func areas_now(id: String) -> Array:
-	var w := Roster.load_entry("wrestlers", id)
-	var hist: Array = w.get("history", [])
-	var last := int(hist[-1].get("basho", 0)) if not hist.is_empty() else 0
-	var out := []
-	for inj in w.get("injuries", []):
-		if int(inj.get("until_basho", 0)) > last and not out.has(inj["area"]):
-			out.append(inj["area"])
-	return out
+## The areas wrestler `id` has wrapped now (canon_ledger.gd now(): between
+## basho, the morning after the latest one), or at instant `at` (canon_time.gd).
+static func areas_now(id: String, at := Vector2(NAN, NAN)) -> Array:
+	var led = Ledger.shared()
+	return led.injured_at(id, led.now() if is_nan(at.x) else at)
 
 
 ## What a bout replay's wrestler wore: meta "wraps" {"east": [...], "west": [...]},

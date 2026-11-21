@@ -13,6 +13,8 @@ extends RefCounted
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
+const CanonTime = preload("res://canon_time.gd")
+const Ledger = preload("res://canon_ledger.gd")
 const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 
 const INJURIES_SHOWN := 3
@@ -43,7 +45,7 @@ static func stable_line(w: Dictionary, stable: Dictionary) -> Control:
 ## Every verbose section after the style row, each led by a rule.
 static func sections(card, w: Dictionary, id: String, meta: Dictionary, hue: Color) -> Array:
 	var out := []
-	for s in [_rank_history(w, hue), _numbers(w, id, hue), _head_to_head(card, id, meta), _injuries(card, w, meta)]:
+	for s in [_rank_history(w, hue), _numbers(w, id, hue), _head_to_head(card, id, meta), _injuries(card, id, meta)]:
 		if s != null:
 			out.append(card._rule())
 			out.append(s)
@@ -244,29 +246,30 @@ static func _head_to_head(card, id: String, meta: Dictionary) -> Control:
 
 
 # ------------------------------------------------------------------ injuries
-static func _injuries(card, w: Dictionary, meta: Dictionary) -> Control:
-	var inj: Array = w.get("injuries", [])
+static func _injuries(card, id: String, meta: Dictionary) -> Control:
+	# the "wrap" conditions (joint injuries) the wrestler had up to the replay's
+	# moment, derived from their bouts' measurements (canon_ledger.gd)
+	var led = Ledger.shared()
+	var now: Vector2 = led.at_meta(meta)
+	var inj: Array = led.history_at(id, now).filter(func(o): return str(o["look"]) == "wrap")
 	var v := _section("INJURIES")
 	if inj.is_empty():
 		v.add_child(_muted("None on record"))
 		return v
-	var history: Array = w.get("history", [])
-	var now := int(meta.get("basho", (history[-1].get("basho", 0) + 1) if history.size() else 1))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 5)
 	flow.add_theme_constant_override("v_separation", 5)
 	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var latest := inj.duplicate()
 	latest.reverse()
-	for e in latest.slice(0, INJURIES_SHOWN):
-		var severe: bool = str(e.get("severity", "")) == "severe"
-		var wrapped: bool = int(e.get("basho", 0)) <= now and now <= int(e.get("until_basho", 0))
-		var text := Roster.area_name(str(e.get("area", "")))
-		var p: Control = card._pill(text + (" · wrapped" if wrapped else ""), Style.CORAL if severe else Style.PEACH,
-			Style.INK, 12)
-		card._tip(p, "%s, basho %d day %d%s (%.0f J)" % ["Severe" if severe else "Minor", int(e.get("basho", 0)),
-			int(e.get("day", 0)), (" vs " + str(Roster.load_entry("wrestlers", str(e["opponent"])).get("shikona", e["opponent"])))
-			if e.has("opponent") else "", float(e.get("energy", 0.0))])
+	for o in latest.slice(0, INJURIES_SHOWN):
+		var severe: bool = str(o.get("severity", "")) == "severe"
+		var wrapped: bool = now.x < float(o["end"])
+		var p: Control = card._pill(Roster.area_name(str(o["group"])) + (" · wrapped" if wrapped else ""),
+			Style.CORAL if severe else Style.PEACH, Style.INK, 12)
+		card._tip(p, "%s %s, %s (%.0f J), healed %s" % ["Severe" if severe else "Minor",
+			str(o["condition"]).replace("_", " "), CanonTime.pretty(int(o["t"].x)), float(o["x"]),
+			CanonTime.pretty(int(ceil(float(o["end"]))))])
 		flow.add_child(p)
 	if inj.size() > INJURIES_SHOWN:
 		flow.add_child(_muted("+%d more" % (inj.size() - INJURIES_SHOWN)))

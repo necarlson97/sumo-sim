@@ -101,6 +101,7 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 			face = Face.new()
 			var gp: Array = g["pos"]
 			face.setup(info, TICK, LOOP, Vector3(gp[0], gp[1], gp[2]), g["size"][0])
+			face.tint(Color(g["rgba"][0], g["rgba"][1], g["rgba"][2]))
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup(info, TICK, int(LOOP / TICK) + 1, pivots)

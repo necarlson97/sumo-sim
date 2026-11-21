@@ -159,6 +159,8 @@ func _lantern(v: Node, side: Node3D, at: Vector3) -> void:
 
 
 func _process(_delta: float) -> void:
+	if not cutaway():
+		return
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
 	if cam == null:

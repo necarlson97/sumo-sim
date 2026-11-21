@@ -1,0 +1,107 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/bleachers.gd" id="bleachers"]
+[ext_resource type="Script" path="res://venues/parts/oculus_roof.gd" id="oculus_roof"]
+[ext_resource type="Script" path="res://venues/parts/light_truss.gd" id="light_truss"]
+[ext_resource type="Script" path="res://venues/parts/drifting_ash.gd" id="drifting_ash"]
+[ext_resource type="Script" path="res://venues/parts/seat_row.gd" id="seat_row"]
+[ext_resource type="Script" path="res://venues/parts/sunset_sky.gd" id="sunset_sky"]
+[ext_resource type="Script" path="res://venues/parts/fire_pit.gd" id="fire_pit"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "volcanics"
+crowd_mode = "90%"
+wind = Vector2(0.12, 0.05)
+roles = {"floor": [0.78, 0.05, null], "haze": [0.92, 0.04, null], "light": [0.72, 0.1, null], "paper": [1.0, 0.04, null], "shade": [0.42, 0.12, null], "tint": [0.86, 0.06, null]}
+fog_begin = 8.0
+fog_end = 40.0
+fog_amount = 0.5
+floor_fade = Vector2(19, 21)
+
+[node name="Bowl" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("bleachers")
+
+[node name="Roof" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("oculus_roof")
+panel = "light"
+
+[node name="Truss" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("light_truss")
+
+[node name="Ash" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("drifting_ash")
+source = 5.0
+spread = 1.3
+count = 2200
+size = 0.05
+color_role = "shade"
+shade_role = "deep"
+wind = Vector2(0, 0)
+grey = 0.8
+tiers = Vector3(7, 1.1, 0.467)
+
+[node name="Sky" type="Node3D" parent="Props"]
+script = ExtResource("sunset_sky")
+
+[node name="Fires" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.96, 0)
+script = ExtResource("fire_pit")
+count = 6
+ring = 15.0
+cut = 7.3
+
+[node name="CornerFires" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("fire_pit")
+count = 4
+ring = 6.8
+phase = 45.0
+
+[node name="GroundNorth" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, -5.35)
+script = ExtResource("seat_row")
+count = 11
+
+[node name="GroundEast" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, -1, 0, 1, 0, 1, 0, 6.12323e-17, 5.35, -0.5, 0)
+script = ExtResource("seat_row")
+count = 11
+aisle = 1.7
+
+[node name="GroundWest" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, 1, 0, 1, 0, -1, 0, 6.12323e-17, -5.35, -0.5, 0)
+script = ExtResource("seat_row")
+count = 11
+aisle = 1.7
+
+[node name="GroundSouth" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 1.22465e-16, 0, 1, 0, -1.22465e-16, 0, -1, 0, -0.5, 5.35)
+script = ExtResource("seat_row")
+count = 11
+
+[node name="Ground2North" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, -6.2)
+script = ExtResource("seat_row")
+count = 7
+
+[node name="Ground2East" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, -1, 0, 1, 0, 1, 0, 6.12323e-17, 6.2, -0.5, 0)
+script = ExtResource("seat_row")
+count = 7
+aisle = 2.0
+
+[node name="Ground2West" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, 1, 0, 1, 0, -1, 0, 6.12323e-17, -6.2, -0.5, 0)
+script = ExtResource("seat_row")
+count = 7
+aisle = 2.0
+
+[node name="Ground2South" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 1.22465e-16, 0, 1, 0, -1.22465e-16, 0, -1, 0, -0.5, 6.2)
+script = ExtResource("seat_row")
+count = 7

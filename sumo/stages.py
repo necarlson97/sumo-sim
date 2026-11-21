@@ -2493,14 +2493,20 @@ class Drills(ShikiriStart, OpponentStage):
     # walk at me at that speed, re-aimed each step, in place of goto_opponent's advance (which
     # came on at ~0.3 m/s with its weight back: A had to retreat the ring's radius)
     hiki_charge_speed = 0.0          # m/s (0: off)
-    hiki_overcommit = 0.0            # helped hiki: B's muscles drop by this once over its toes (_overcommit)
+    hiki_overcommit = 0.4            # helped hiki: B's muscles drop by this once over its toes (_overcommit).
+                                     # Probe 2026-11-20 (snapshot 1120_0001, hips 0.85, 128 fresh seeds 2128-2255):
+                                     # 0 41% wins / 58 A falls, 0.2 65% / 25, 0.3 65% / 15, 0.4 72% / 8 (+30%,
+                                     # McNemar p < 0.001); seeds 2000-2127: 0.3 76%, 0.5 73% / 1, 0.7 55% (B then
+                                     # folds on its own: 27 koshikudake). Oshi with its help on: 77% over both sets
     overcommit_cp = 0.1              # m, B's capture point past the middle of its feet toward me
     _overcommitted = False
     hiki_charge_height = 1.0
     _charge_track = False
-    pull_height = 1.0                # hip height (x standing) asked of A in a helped pull. Probe 2026-11-20
+    pull_height = 0.85               # hip height (x standing) asked of A in a helped pull (1: off). Probe 2026-11-20
                                      # (snapshot 1120_0001, seeds 2000-2127): 1.0 38% wins / 64 falls in 128,
-                                     # 0.85 50% / 49 (+12%, McNemar p 0.048), 0.8 28% / 78, 0.85 with a
+                                     # 0.85 50% / 49 (+12%, McNemar p 0.048; 41% on fresh seeds: some was the
+                                     # pick's luck), 0.875 / 0.825 39%, 0.8 28% / 78; with hiki_overcommit 0.3,
+                                     # fresh seeds: 1.0 57%, 0.85 65%. 0.85 with a
                                      # harder pull (pull_down 0.5 over 0.3 s) 38%; the help's falls are a race
                                      # (A walking back under B's weight until one goes down), A follows the hint
                                      # (94% of its speed in falls), and less retreat loses wins to push finishes
@@ -2746,7 +2752,11 @@ class Drills(ShikiriStart, OpponentStage):
     def _pull_geoms(self, env) -> set:
         """B's geoms a pulling hiki hand may hold: their chest and upper arms."""
         m, p = env.model, env.opp.p
-        return {env.opp.chest_geom} | {m.geom(p + "upper_arm_" + s).id for s in "lr"}
+        key = (id(m), p, env.opp.chest_geom)      # (name lookups cost ~0.1 ms: once per model)
+        if getattr(self, "_pull_key", None) != key:
+            self._pull_key = key
+            self._pull_set = {env.opp.chest_geom} | {m.geom(p + "upper_arm_" + s).id for s in "lr"}
+        return set(self._pull_set)
 
     def shape_action(self, env, a):
         """The arm help (`_helped` episodes): the hand target and effort actions (and
@@ -2956,11 +2966,12 @@ class Drills(ShikiriStart, OpponentStage):
         d, me, op = env.data, env.me, env.opp
         on = np.zeros(2, dtype=bool)
         hg = me.hand_geoms
-        opg = set(op.geoms.tolist())
-        for c in d.contact[:d.ncon]:
+        n = d.ncon
+        if n:       # (all contacts at once: a Python loop over d.contact cost ~0.1 ms)
+            g1, g2 = d.contact.geom1[:n], d.contact.geom2[:n]
+            in1, in2 = np.isin(g1, op.geoms), np.isin(g2, op.geoms)
             for h in (0, 1):
-                if (c.geom1 == hg[h] and c.geom2 in opg) or (c.geom2 == hg[h] and c.geom1 in opg):
-                    on[h] = True
+                on[h] = bool(np.any(((g1 == hg[h]) & in2) | ((g2 == hg[h]) & in1)))
         fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
         if fr is not None:
             for h, g in enumerate(fr["grips"][0][:2]):
@@ -3214,10 +3225,22 @@ class Recover(HarderPerturbed):
     push_share = 0.0
     shikiri_share = 0.0
     low_start = 1.0                 # always crouched to the asked-for height first
+    free_time = 2.0                 # s from the start with no pay for keeping still or the hip height (catch steps are free)
+    height_back = 1.0               # s over which the height pay then fades back in
+    rescue = 0                      # diagnostic only (recover.Rescue): 1 snaps a catch foot in when falling
+    rescue_set: dict = {}           # its knobs (Rescue's arguments)
     tip_k = 0.35
     lean_force = _recover.LEAN_TOP
-    DIALS = {**HarderPerturbed.DIALS, "tip": "tip_k", "lean": "lean_force"}
-    TYPES = {"tipped": 0.6, "pressed": 0.4}
+    angle_max = 30.0                # deg
+    reach_max = 0.30                # m
+    release = 0.0                   # angled's added tip past difficulty 1 (recover.release; 0 at the gate)
+    cap_phi = 10.0                  # capture shaping (recover docstring): its potential's top,
+    cap_scale = 0.1                 # x leg length of XCoM past the feet to fall to 1 / e of it
+    gamma = 0.99                    # train.py's PPO gamma
+    grav_min = 0.5                  # the hand-hold: gravity x this at full help (recover docstring)
+    DIALS = {**HarderPerturbed.DIALS, "tip": "tip_k", "lean": "lean_force", "angle": "angle_max",
+             "reach": "reach_max", "release": "release"}
+    TYPES = {"catch": 0.35, "angled": 0.35, "pressed": 0.3}
 
     def episode_types(self) -> dict[str, float]:
         return dict(self.TYPES)
@@ -3230,11 +3253,21 @@ class Recover(HarderPerturbed):
     def reset(self, env, rng):
         kind = Stage.draw_type(self, rng)
         super().reset(env, rng)                     # still, at a goal height, crouched there
+        # the hand-hold: gravity lowered (to grav_min at full help; after Locomotion.reset,
+        # which sets it from its own aid), so a fall plays out slower and a late catch step
+        # still lands in time; gone by the gate
+        env.model.opt.gravity[:] = self._g0 * (1.0 - (1.0 - self.grav_min) * self.hand_hold_level())
         self.ep_type = kind
+        self._t0 = env.t
+        self._phi = None
+        self._rescue = _recover.Rescue(**self.rescue_set) if self.rescue else None
         w, d = env.me, env.data
         # judged (ladder evals, which seed every episode): the start's draws come from the
-        # episode's number alone, k / force / direction as evenly spread quantiles, so every
-        # eval body meets the same set and none is dealt a run of the hardest tips by luck
+        # episode's number alone, as evenly spread quantiles over the whole range (catch:
+        # TIP_LO to the top; angled: ANGLE_LO to the top), so every eval body meets the same
+        # set and none is dealt a run of the hardest by luck. Training draws catch's k and
+        # angled's lean in a band under the dial (CATCH_BAND; half the dial to it), so the
+        # difficulty only rises as the hard starts are caught
         i = None if not self.judging or env.episode_seed is None else env.episode_seed % 1000
         q = _recover.quantiles(i, rng)
         shares = np.array([s for s, _, _ in _recover.DIRS])
@@ -3246,6 +3279,8 @@ class Recover(HarderPerturbed):
         u /= np.linalg.norm(u)
         self.tip_dir, self.tip_ang = u, float(ang)
         self.next_push = np.inf                     # no random shoves after
+        self.push, self.pushing, self.lean_w, self.angled_info = None, False, 0.0, None
+        self.tip_drawn, self.tip_speed = 0.0, 0.0
         if kind == "pressed":
             lo = _recover.LEAN_LO
             self.lean_w = lo + q[2] * max(0.0, self.lean_force - lo)     # x body weight
@@ -3255,17 +3290,64 @@ class Recover(HarderPerturbed):
             self.push = (w.b["chest"], vec, float(_recover.LEAN_DUR[0] + q[3] * (_recover.LEAN_DUR[1] - _recover.LEAN_DUR[0])))
             self.pushing = True
             self.tip_drawn = float(_recover.LEAN_TIP[0] + q[4] * (_recover.LEAN_TIP[1] - _recover.LEAN_TIP[0]))  # sway, XCoM inside
-        else:
-            self.push = None
-            self.pushing = False
-            self.lean_w = 0.0
-            self.tip_drawn = float(_recover.TIP_LO + q[2] * max(0.0, self.tip_k - _recover.TIP_LO))
-        self.tip_speed = _recover.tip(env, u, self.tip_drawn)
+            self.tip_speed = _recover.tip(env, u, self.tip_drawn)
+        elif kind == "angled":
+            lo = _recover.ANGLE_LO if i is not None else max(_recover.ANGLE_LO, 0.5 * self.angle_max)
+            theta = lo + q[2] * max(0.0, self.angle_max - lo)
+            self.angled_info = _recover.angled(env, u, np.radians(theta), self.reach_max, rng)
+            self.tip_drawn = float(self.angled_info["k"])
+            if self.release > 0.0:         # past difficulty 1: let go tipping toward the lean
+                extra = q[3] * self.release
+                self.tip_drawn, self.tip_speed = _recover.release(env, u, extra)
+                self.angled_info["release"] = float(extra)
+            if env.record:                 # the replay opens on the leaned pose, not the crouch it replaced
+                env.discard_lead_in()
+        else:                                        # catch
+            lo = _recover.TIP_LO if i is not None else self.tip_k - _recover.CATCH_BAND
+            self.tip_drawn = float(lo + q[2] * max(0.0, self.tip_k - lo))
+            self.tip_speed = _recover.tip(env, u, self.tip_drawn)
+
+    def hand_hold_prior(self, env, a):
+        return None                 # the hand-hold is the lowered gravity (reset), not crouch_walk's posture help
+
+    def shape_action(self, env, a):
+        a = super().shape_action(env, a)
+        if self.rescue:             # the diagnostic super power (recover.Rescue), never in training
+            a = self._rescue.act(env, a, env.t - self._t0)
+        return a
+
+    def assist_level(self) -> float:
+        return 0.0                  # nor its training wheels
 
     def task_reward(self, env):
-        r, done, info = super().task_reward(env)
+        # the first free_time s: the still command's pay for keeping still is held at its
+        # full value whatever the body does, so a catch step costs nothing (the lean, the
+        # height and staying up still count)
+        free = env.t - self._t0 < self.free_time
+        if free:
+            tol, self.still_tol = self.still_tol, 1e9
+        try:
+            r, done, info = super().task_reward(env)
+        finally:
+            if free:
+                self.still_tol = tol
+        # the height pay too: held at full for free_time, then faded back in over
+        # height_back s, so a catch step that drops the hips costs nothing while it lasts
+        el = env.t - self._t0
+        f = float(clamp((el - self.free_time) / self.height_back, 0.0, 1.0)) if self.height_back > 0             else float(el >= self.free_time)
+        if f < 1.0:
+            pay = self.terms.get("height", 0.0)
+            held = (1.0 - f) * self.height_weight + f * pay
+            r += held - pay
+            self.terms["height"] = held
         info["tip_k"] = self.tip_drawn
-        return r, done, info
+        k = _recover.xcom_k(env)
+        phi = self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale))
+        shaping = 0.0 if self._phi is None else self.gamma * phi - self._phi
+        self._phi = phi
+        self.terms["capture"] = shaping
+        info["xcom_out"] = max(0.0, k)
+        return r + shaping, done, info
 
 
 STAGES = {cls.name: cls for cls in [

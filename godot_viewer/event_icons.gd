@@ -15,15 +15,20 @@ extends Node3D
 ##                     past it from the camera, the wrestlers in front of it
 ##   daze              spins over the head after a head impact of DAZE_SMACK or
 ##                     more (the punch foul's line too); attacker's
+##   knock             in place of the spiral after a head impact that drained
+##                     face.gd KNOCK_DRAIN or more of stamina: a white hoop over
+##                     the head with three stars on it, turning (knock_stars.gd),
+##                     while the face shuts both eyes for face.gd KNOCK_SHUT;
+##                     attacker's
 ##   foul              a punch foul (the replay's hand_strikes "kinjite"): a red
 ##                     do-not sign over the offender's head with a fist in it
 ##                     pulsing gently (do_not.gd), from the foul to the end; the
 ##                     fist in the offender's colour
 ##   alert             "!" over a wrestler with a foot at the bales; opponent's
-##   drive             chevrons standing upright in the world behind the back of a
-##                     wrestler driving the other back (moving at them, pushing,
-##                     while they give ground), pointing level at them, so they read
-##                     best from the side; depth tested; pusher's colour, bigger the faster
+##   (drive)           no icon: echoes of a wrestler driving the other back (moving
+##                     at them, pushing, while they give ground): snapshots of the
+##                     body every ECHO_GAP m, exterior silhouette only, near-white in
+##                     their hue, fading fast (drive_echo.gd)
 ##   trip              a hook between the legs where one has wrapped behind the
 ##                     other's (held HOOK_MIN), one per hook, its handle toward the
 ##                     hooker (on screen); the hooker's colour (the one whose
@@ -34,7 +39,7 @@ extends Node3D
 ##                     temple turns from the camera; their own colour
 ##   (morozashi)       no icon: while both holds are inside the opponent's arms
 ##                     the hands' grip glow pulses between white and the negative
-##                     of the part held (grip_glow.gd)
+##                     of the part held, or green on a grey one (grip_glow.gd)
 ##   lift              a flying bird under a wrestler with both feet off the
 ##                     clay (and hips up, so not a fall), flying (on screen) the
 ##                     way the hips are moving; the airborne one's colour
@@ -104,6 +109,12 @@ extends Node3D
 ##                     dummy's head (the first prop) if the drill was passed, a red
 ##                     X if not (B down or out by the wrong finish, a time-out, A
 ##                     falling), so a felled dummy can still read "failed"
+##   capture           a translucent footprint on the ground at each wrestler's
+##                     capture point (CoM + CoM velocity / omega: where a step
+##                     would stop the body), toes along their heading, from the
+##                     replay's "faces" "balance" rows, fading in as the capture
+##                     point strays from the centre of pressure (unbalanced);
+##                     the wrestler's colour
 ##   winner            the gunbai over the winner's head, with the guessed
 ##                     kimarite ("Yorikiri?") above it in the winner's colour
 ##                     (the ? because the guess can be wrong)
@@ -116,14 +127,18 @@ extends Node3D
 
 const Style = preload("res://style.gd")
 const HeightHoop = preload("res://height_hoop.gd")
+const DriveEcho = preload("res://drive_echo.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
 const DoNot = preload("res://do_not.gd")
+const KnockStars = preload("res://knock_stars.gd")
+const Face = preload("res://face.gd")
+const DohyoShape = preload("res://dohyo_shape.gd")
 
 enum { BOTTOM, CENTER, FLOOR, CORNER, TOP }    # CORNER: the art's bottom-left corner
 const USES := {
 	"hit": ["hit", BOTTOM], "clash": ["star", CENTER], "daze": ["spiral", CENTER],
-	"alert": ["exclamation", BOTTOM], "lift": ["flying", BOTTOM], "drive": ["chevrons", FLOOR],
+	"alert": ["exclamation", BOTTOM], "lift": ["flying", BOTTOM],
 	"trip": ["hook", CENTER], "back_turned": ["angry", CENTER], "sweat": ["droplet", CENTER],
 	"touch_mark": ["x", FLOOR],
 	"target_mark": ["o", FLOOR], "target_arrow": ["arrow", TOP],
@@ -150,6 +165,7 @@ const DAZE_FULL := 3200.0             # N: ... the longest at this (HitConfig.fu
 const DAZE_TIME := Vector2(1.2, 4.0)  # s, at DAZE_SMACK .. DAZE_FULL
 const DAZE_SIZE := 0.3                # was 0.5
 const DAZE_SPIN := -5.0               # rad/s
+const KNOCK_ABOVE := 0.1              # m between the top of the head and the knock ring
 const FOUL_SIZE := 0.42               # m across the do-not sign
 const FOUL_ABOVE := 0.1               # m between the top of the head and the sign's bottom
 const ALERT_SIZE := 0.5
@@ -161,8 +177,6 @@ const LIFT_TILT := deg_to_rad(60.0)   # the bird climbs / dives at most this ste
 const LIFT_STILL := 0.15              # m/s: hips slower than this keep the bird level
 const DRIVE_SPEED := 0.25            # m/s toward the opponent ...
 const DRIVE_PUSH := 60.0              # ... while pushing them this hard (N) as they give ground
-const DRIVE_SIZE := 0.45
-const DRIVE_BEHIND := 0.5             # m behind the pusher's hips
 const TRIP_FORCE := 80.0              # N leg-on-leg (kimarite.LEG_FORCE)
 const TRIP_SIZE := 0.4
 const TRIP_HOLD := 0.25               # s shown after the hook lets go
@@ -182,6 +196,15 @@ const TOUCH_SIZE := 0.4
 const ARROW_SIZE := 0.45
 const TARGET_SIZE := 0.5
 const PACE_SIZE := 0.4
+const CAPTURE_SIZE := 0.34            # m: the footprint art's square (a sole ~0.28 m inside its pad)
+## its opacity, CAPTURE_FADE.x .. .y as the capture point lies CAPTURE_OFF.x .. .y m from
+## the centre of pressure (the balance term the policy senses, cp - cop: ~0.2 m mid-bout,
+## ~0.5 m and more in a fall); no foot down counts as the far end
+const CAPTURE_FADE := Vector2(0.0, 1.0)
+const CAPTURE_OFF := Vector2(0.15, 0.6)
+const CAPTURE_SMOOTH := 0.1           # s: the offset averaged over this window (the CoP jumps as a foot lifts)
+const CAPTURE_LIFT := 0.004           # m above the clay
+const CAPTURE_AIR := 0.02             # x body weight: a foot carrying less is airborne (foot_prints.gd AIR)
 const FACE_STAR_SIZE := 0.42          # m: twice the gyoji's head
 const FACE_STAR_OUT := 0.16           # m in front of the gyoji's head centre (head radius 0.105)
 const PACE_AHEAD := 0.45              # m in front of the hips each glide starts
@@ -241,8 +264,10 @@ var win_touch := {}     # the bout-ending touch, for the clay dust's win ring (d
                         # on the clay), part (the geom), prefix (the loser's), colour (the winner's)}; {} none
 var pushes: Array = []  # {node, t0, t1, body, at, dir, len}
 var face_star := {}     # {mi, at (world), head (the wrestler's head node)}: goto_facing's facing target
+var captures: Array = []  # {mi, at (per frame, world on the ground), fwd (per frame, flat unit)}
 var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
 var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
+var echo: Node3D        # drive_echo.gd, if anyone drives the other back
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
 var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
@@ -297,6 +322,10 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		feet[f["prefix"]] = f.get("feet", [])
 	for p in prefixes:
 		_add_foot_slides(p, feet.get(p, []))
+	for f in data.get("faces", []):
+		var cp := str(f["prefix"])
+		if cp in prefixes and not Style.is_prop(data, cp):
+			_add_capture(data, cp, f.get("balance", []), f.get("feet", []), colour.call(cp))
 	_add_trips(data, events, colour)
 	for p in prefixes:
 		var opp: String = opponent.call(p)
@@ -319,7 +348,8 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		var skins: Array = robe_skins
 		_add_target(data, Style.gyoji_robe(skins), prefixes[0])
 		var h := HeightHoop.new()
-		if h.setup(data, bodies, Style.gyoji_robe(skins)):
+		# --no-hoop: leave out the asked-for hip-height hoops (the rest of the icons stay)
+		if not OS.get_cmdline_user_args().has("--no-hoop") and h.setup(data, bodies, Style.gyoji_robe(skins)):
 			add_child(h)
 			hoop = h
 		else:
@@ -499,6 +529,29 @@ func _add_grips(ev: Dictionary, p: String, tint: Color) -> void:
 			"pop": true})
 
 
+## The feet's slides of a replay without building its icons (clay_wear.gd reads
+## earlier bouts' with this): as `slides` after setup().
+static func foot_slides(data: Dictionary) -> Array:
+	var ei = new()
+	ei._frames = data["frames"]
+	ei.dt = data["dt"]
+	var names: Array = data["bodies"]
+	for i in names.size():
+		ei._index[names[i]] = i
+	for g in data["geoms"]:
+		ei._geoms[g["name"]] = g
+	var feet := {}
+	for f in data.get("faces", []):
+		feet[f["prefix"]] = f.get("feet", [])
+	for n in names:
+		if str(n).ends_with("_pelvis"):
+			var p := str(n).trim_suffix("pelvis")
+			ei._add_foot_slides(p, feet.get(p, []))
+	var out: Array = ei.slides
+	ei.free()
+	return out
+
+
 ## The feet's slides over the clay, for the dust (`slides`, fed to dust.gd by
 ## the replay viewer), worked out from the frames: the sole box's centre
 ## velocity (over +-2 frames, level), grounded = its lowest corner within
@@ -615,15 +668,38 @@ func _add_impacts(ev: Dictionary, p: String, events: Array, colour: Callable, cl
 			var off := xf.basis * Vector3(l[0], l[1], l[2])
 			hits.append([t, xf.origin + off, off, colour.call(p), k])
 		var smack := float(imp.get("peak", 0.0))      # impacts' peak is their smacking force
-		if imp.get("region") == "head" and smack >= DAZE_SMACK:
+		var knock := drain >= Face.KNOCK_DRAIN
+		if imp.get("region") == "head" and (smack >= DAZE_SMACK or knock):
 			var t1 := t + 0.15 + lerpf(DAZE_TIME.x, DAZE_TIME.y, clampf((smack - DAZE_SMACK) / (DAZE_FULL - DAZE_SMACK), 0.0, 1.0))
-			if not daze.is_empty() and t <= daze["t1"]:
+			var on: bool = not daze.is_empty() and t <= daze["t1"]
+			if on and (daze["use"] == "knock" or not knock):
 				daze["t1"] = maxf(daze["t1"], t1)      # dazed again before it wore off
-			else:
+				continue
+			if on:
+				daze["t1"] = t                         # the spiral gives way to the stars
+			var head: float = _geoms[p + "head"]["size"][0]
+			daze = _add_knock(t + 0.15, t1, p, head, colour.call(attacker)) if knock else {}
+			if daze.is_empty():
 				daze = _add("daze", t + 0.15, t1, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
-					Vector3(0, float(_geoms[p + "head"]["size"][0]) + 0.16, 0), DAZE_SIZE, colour.call(attacker), p)
+					Vector3(0, head + 0.16, 0), DAZE_SIZE, colour.call(attacker), p)
 				if not daze.is_empty():
 					daze["spin_rate"] = DAZE_SPIN
+
+
+## The knock ring over `p`'s head (radius `head`) from t0 to t1, or {} if the
+## star art isn't drawn.
+func _add_knock(t0: float, t1: float, p: String, head: float, tint: Color) -> Dictionary:
+	var star := _material(USES["clash"][0])
+	if star == null:
+		return {}
+	var ring := KnockStars.new()
+	ring.visible = false
+	add_child(ring)
+	ring.setup(star, _mesh(CENTER), tint)
+	var icon := {"mi": ring, "use": "knock", "t0": t0, "t1": t1, "body": _bodies[_index[p + "head"]],
+		"local": _geom_pos(p + "head"), "lift": Vector3(0, head + KNOCK_ABOVE, 0), "size": 0.0, "prefix": p}
+	icons.append(icon)
+	return icon
 
 
 ## A punch foul (sumo/strikes.py: a fist on the head past HitConfig.punch_foul;
@@ -650,7 +726,7 @@ func _add_foul(ev: Dictionary, p: String, tint: Color) -> void:
 		return
 
 
-## The sign's place and pulse at time t; over a spiral if they're dazed too.
+## The sign's place and pulse at time t; over a spiral (or knock ring) if they're dazed too.
 func _update_foul(icon: Dictionary, t: float, dazed: Dictionary) -> void:
 	var sign: Node3D = icon["mi"]
 	var e := _envelope(t, icon["t0"], icon["t1"])
@@ -1003,6 +1079,96 @@ func _update_pace(t: float) -> void:
 	mi.set_instance_shader_parameter("fade", fade)
 
 
+## The capture-point footprint: the "balance" rows are in the wrestler's
+## heading frame (SumoEnv._radar_rows: x forward, y left, m from the waist root;
+## capture point at [2], [3]), so each frame's is put back in the world from the
+## pelvis there, then dropped onto the ground under it. The art is a left foot,
+## mirrored to a right one by `_capture_sides`.
+func _add_capture(data: Dictionary, p: String, rows: Array, feet: Array, tint: Color) -> void:
+	var mat := _material("foot", true)
+	if mat == null or rows.size() != _frames.size() or not _index.has(p + "pelvis"):
+		return
+	var pelvis: int = _index[p + "pelvis"]
+	var dohyo := DohyoShape.in_replay(data)
+	var at: Array = []
+	var fwd: Array = []
+	var off: Array = []
+	for i in rows.size():
+		var row: Array = rows[i]
+		var o := CAPTURE_OFF.y
+		if row.size() >= 7 and float(row[6]) > 0.5:
+			o = Vector2(float(row[2]) - float(row[4]), float(row[3]) - float(row[5])).length()
+		off.append(o)
+		var xf := _body_at(pelvis, i)
+		var f := Vector3(xf.basis.x.x, 0.0, xf.basis.x.z)
+		f = f.normalized() if f.length() > 1e-4 else (fwd[-1] if not fwd.is_empty() else Vector3.RIGHT)
+		var left := Vector3.UP.cross(f)          # MuJoCo +y (left) is Godot -z
+		var pos := xf.origin + f * float(row[2]) + left * float(row[3]) if row.size() >= 4 else xf.origin
+		pos.y = (DohyoShape.ground_y(pos.x, pos.z) if dohyo else 0.0) + CAPTURE_LIFT
+		at.append(pos)
+		fwd.append(f)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh(FLOOR)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_instance_shader_parameter("tint", tint)
+	add_child(mi)
+	var fade: Array = []
+	var half := int(round(0.5 * CAPTURE_SMOOTH / dt))
+	for i in off.size():
+		var sum := 0.0
+		var lo := maxi(0, i - half)
+		var hi := mini(off.size() - 1, i + half)
+		for j in range(lo, hi + 1):
+			sum += float(off[j])
+		var k := smoothstep(CAPTURE_OFF.x, CAPTURE_OFF.y, sum / (hi - lo + 1))
+		fade.append(lerpf(CAPTURE_FADE.x, CAPTURE_FADE.y, k))
+	captures.append({"mi": mi, "at": at, "fwd": fwd, "fade": fade,
+		"right": _capture_sides(feet, rows.size())})
+
+
+## Per frame, whether the capture footprint is the right foot: the foot in the
+## air (the one about to step); both in the air, it stays as it was; both down,
+## the foot opposite the last one that was in the air alone (the next to step).
+## No "feet" rows: a left foot throughout.
+func _capture_sides(feet: Array, n: int) -> Array:
+	var out: Array = []
+	var shown := false
+	var last_air := true            # so both down from the start shows a left foot
+	for i in n:
+		var row: Array = feet[i] if i < feet.size() else []
+		if row.size() >= 6:
+			var air_l := float(row[0]) < CAPTURE_AIR
+			var air_r := float(row[3]) < CAPTURE_AIR
+			if air_l != air_r:
+				shown = air_r
+				last_air = air_r
+			elif not air_l:
+				shown = not last_air
+		out.append(shown)
+	return out
+
+
+func _update_captures(t: float) -> void:
+	for c in captures:
+		var at: Array = c["at"]
+		var fwd: Array = c["fwd"]
+		var f := clampf(t / dt, 0.0, at.size() - 1.0)
+		var i0 := int(floor(f))
+		var i1 := mini(i0 + 1, at.size() - 1)
+		var pos: Vector3 = (at[i0] as Vector3).lerp(at[i1], f - i0)
+		var dir: Vector3 = (fwd[i0] as Vector3).slerp(fwd[i1], f - i0) if (fwd[i0] as Vector3).dot(fwd[i1]) > -0.99 else fwd[i1]
+		# the art's toes are the plane's -Z edge, laid along the heading
+		# (the left foot's art seen from above; its x flipped, a right foot)
+		var side := -1.0 if c["right"][int(round(f))] else 1.0
+		var b := Basis(Vector3.UP.cross(-dir) * side, Vector3.UP, -dir).scaled(Vector3.ONE * CAPTURE_SIZE)
+		var mi: MeshInstance3D = c["mi"]
+		mi.global_transform = Transform3D(b, pos)
+		var a := lerpf(float(c["fade"][i0]), float(c["fade"][i1]), f - i0)
+		mi.visible = a > 0.005
+		mi.set_instance_shader_parameter("fade", a)
+
+
 ## "!" over the head while a foot is at the bales.
 func _add_alerts(data: Dictionary, p: String, tint: Color) -> void:
 	if not (_index.has(p + "foot_l") and _index.has(p + "foot_r") and _geoms.has(p + "head")):
@@ -1040,32 +1206,34 @@ func _add_lifts(p: String, tint: Color) -> void:
 			icon["fly_with"] = pel
 
 
-## Chevrons while one wrestler drives the other back, from the replay's
-## per-frame "motion" rows (see sumo/replay.py).
+## Echoes while one wrestler drives the other back (drive_echo.gd), from the
+## replay's per-frame "motion" rows (see sumo/replay.py).
 func _add_drives(data: Dictionary, events: Array, colour: Callable) -> void:
 	var fields: Array = data.get("motion_fields", [])
 	if events.size() < 2 or not ("drive" in fields and "push" in fields):
 		return
 	var kd := fields.find("drive")
 	var kp := fields.find("push")
+	var drives: Array = []
 	for i in 2:
 		var me: Array = events[i].get("motion", [])
 		var them: Array = events[1 - i].get("motion", [])
 		var p: String = events[i]["prefix"]
-		var q: String = events[1 - i]["prefix"]
 		if me.is_empty() or me.size() != them.size() or not _index.has(p + "pelvis"):
 			continue
-		var speed := PackedFloat32Array()
-		for row in me:
-			speed.append(row[kd])
 		var driving := func(f: int) -> bool:
 			return me[f][kd] > DRIVE_SPEED and me[f][kp] > DRIVE_PUSH and them[f][kd] < 0.0
-		for s in _spans(me.size(), driving, SPAN_MERGE, SPAN_MIN + 0.1):
-			var icon := _add("drive", s[0] * dt, s[1] * dt, _bodies[_index[p + "pelvis"]], Vector3.ZERO,
-				Vector3(0, 0.15, 0), DRIVE_SIZE, colour.call(p), p)
-			if not icon.is_empty():
-				icon["chase"] = _bodies[_index[q + "pelvis"]]
-				icon["speed"] = speed
+		var spans := _spans(me.size(), driving, SPAN_MERGE, SPAN_MIN + 0.1)
+		if not spans.is_empty():
+			drives.append({"prefix": p, "colour": colour.call(p), "pelvis": _index[p + "pelvis"], "spans": spans})
+	if drives.is_empty():
+		return
+	var de := DriveEcho.new()
+	add_child(de)
+	if de.setup(drives, _frames.size(), data["geoms"], _body_at, dt, _bodies):
+		echo = de
+	else:
+		de.queue_free()
 
 
 ## One hook icon per hook, between the two legs touching, in the hooker's colour.
@@ -1275,10 +1443,13 @@ func _add_winner(data: Dictionary, prefixes: Array, colour: Callable) -> void:
 func update(t: float) -> void:
 	_update_pushes(t)
 	_update_pace(t)
+	_update_captures(t)
 	_update_goal(t)
 	_update_face_star()
 	if hoop:
 		hoop.update(t)
+	if echo:
+		echo.update(t)
 	if hint:
 		hint.update(t)
 	if stall:
@@ -1288,8 +1459,8 @@ func update(t: float) -> void:
 	var pressed := {}
 	var fouled := {}
 	for icon in icons:
-		if icon["use"] in ["daze", "winner"] and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
-			(dazed if icon["use"] == "daze" else won)[icon["prefix"]] = true
+		if icon["use"] in ["daze", "knock", "winner"] and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
+			(won if icon["use"] == "winner" else dazed)[icon["prefix"]] = true
 		if icon["use"] == "press" and t >= icon["t0"] and t <= icon["t1"] + POP_OUT:
 			pressed[icon["prefix"]] = true
 		if icon["use"] == "foul" and t >= icon["t0"]:
@@ -1298,6 +1469,10 @@ func update(t: float) -> void:
 	for icon in icons:
 		if icon["use"] == "foul":
 			_update_foul(icon, t, dazed)
+			continue
+		if icon["use"] == "knock":
+			var at: Vector3 = (icon["body"] as Node3D).global_transform * (icon["local"] as Vector3) + icon["lift"]
+			(icon["mi"] as KnockStars).update(at, _envelope(t, icon["t0"], icon["t1"]), t, cam)
 			continue
 		var mi: GeometryInstance3D = icon["mi"]
 		var use: String = icon["use"]
@@ -1369,21 +1544,6 @@ func update(t: float) -> void:
 		if icon.has("spot"):
 			var fr: Array = icon["spot_frames"]
 			pos = (icon["spot"] as PackedVector3Array)[clampi(int(round(t / dt)), fr[0], fr[1])]
-		if icon.has("chase"):
-			# in the world, standing upright behind the pusher's back like a flag,
-			# the chevrons pointing level at the one being driven
-			var target: Vector3 = (icon["chase"] as Node3D).global_position
-			var d := Vector3(target.x - pos.x, 0, target.z - pos.z)
-			if d.length() < 1e-3:
-				mi.visible = false
-				continue
-			d = d.normalized()
-			size *= lerpf(0.8, 1.3, clampf((_sample(icon["speed"], t, icon["t1"]) - DRIVE_SPEED) / 0.75, 0.0, 1.0)) * e
-			# the plane's -Z (the art's up) along d, its normal level and across d, so X is up
-			var b := Basis(Vector3.UP, Vector3.UP.cross(d), -d).scaled(Vector3.ONE * size)
-			mi.global_transform = Transform3D(b, pos + lift - d * DRIVE_BEHIND)
-			mi.set_instance_shader_parameter("fade", fade)
-			continue
 		if icon.has("trail"):
 			# behind the body along a world direction, pointing (on screen) along it
 			var dir: Vector3 = icon["trail"]
@@ -1526,6 +1686,8 @@ static func _material(art: String, floor := false) -> ShaderMaterial:
 		# with no depth test, equal priorities swap order with camera distance
 		m.render_priority = 10 if art in ["hit", "hook"] else 12 if art == "arrow" else \
 			13 if art in ["o", "x"] and not floor else 11
+		if floor and Style.outline_over():
+			m.render_priority = -115    # under the bodies' lines along the clay (outline_through.gdshader)
 		if art in ["o", "x"] and not floor:
 			m.set_shader_parameter("outline", 0.0)    # the drill verdict: flat, no paper outline
 		_materials[key] = m

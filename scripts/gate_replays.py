@@ -30,7 +30,11 @@ def note(stage, ok: bool) -> str:
         deg = int(round(float(np.degrees(stage.tip_ang)))) % 360
         way = {0: "fwd", 90: "left", 180: "back", 270: "right"}[min((0, 90, 180, 270, 360),
                                                                       key=lambda a: abs(a - deg)) % 360]
-        if getattr(stage, "lean_w", 0.0) > 0.0:
+        a = getattr(stage, "angled_info", None)
+        if a is not None:
+            parts.append(f"lean {np.degrees(a['theta']):.0f} deg {way}, reach {100 * a['reach']:.0f} cm, "
+                         f"k {a['k']:+.2f}" + ("" if a["valid"] else " (no valid pose)"))
+        elif getattr(stage, "lean_w", 0.0) > 0.0:
             parts.append(f"lean {stage.lean_w:.2f} x weight {way}")
         else:
             parts.append(f"k {stage.tip_drawn:+.2f} {way} ({stage.tip_speed:.1f} m/s)")
@@ -112,7 +116,7 @@ def main():
             wins += ok
             label = note(st, ok)
             path = os.path.join(d, f"{i:02d}_{st.ep_type or 'ep'}_{'pass' if ok else 'fail'}.json")
-            export_replay(env, env.frames, path, {"stage": args.stage, "model": os.path.relpath(model, ROOT),
+            export_replay(env, env.frames, path, {"stage": args.stage, "model": model,
                                                   "episode": i, "seed": seed, "body": name, "success": ok,
                                                   "result": "time limit" if trunc else "fell", "note": label},
                           values=values)

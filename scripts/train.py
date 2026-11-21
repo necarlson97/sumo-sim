@@ -438,6 +438,10 @@ def main():
     ap.add_argument("--rehearse-dials", default=None, metavar="JSON",
                     help="a file of {stage: {values: {dial: v}, types: {type: {dial: v}}}}: those rehearsed "
                          "stages run at these dials, not as finished rungs (ladder.py: rehearsing forward)")
+    ap.add_argument("--anchor", type=float, default=0.0,
+                    help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
+                         "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
+                         "first chunk's --init); sumo/symmetric_ppo.py set_anchor. 0 = off")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--wrestler", default=None,
@@ -476,6 +480,9 @@ def main():
     ap.add_argument("--device", default="cuda",
                     help="where PPO's networks train and act (cuda: the update is ~15x faster than "
                          "on the CPU; falls back to cpu when there is no GPU)")
+    ap.add_argument("--lockstep", action="store_true",
+                    help="SB3's rollout loop (every env stepped in lockstep from the trainer) instead of "
+                         "each worker playing its own rollout with a policy copy (sumo/worker_rollouts.py)")
     ap.add_argument("--act-on-device", action="store_true",
                     help="run rollouts' policy on --device too (default: a CPU copy, sumo/cpu_rollouts.py)")
     ap.add_argument("--lr", type=float, default=3e-4)
@@ -575,7 +582,14 @@ def main():
                                 env_kwargs if main else {**env_kwargs, "rehearsal": True})
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
-    venv = SubprocVecEnv(env_fns, start_method=MP_START)
+    if args.lockstep or args.act_on_device:
+        venv = SubprocVecEnv(env_fns, start_method=MP_START)
+    else:
+        from sumo.worker_rollouts import RolloutVecEnv
+        venv = RolloutVecEnv(env_fns, start_method=MP_START)
+    from sumo import bench               # training-speed timing, only with SUMO_BENCH set
+    venv = bench.wrap_venv(venv)
+    bench_venv = venv
     reh_idx = list(range(args.n_envs - n_reh, args.n_envs))
     if n_reh and args.rehearse_dials:
         with open(args.rehearse_dials) as f:
@@ -604,12 +618,17 @@ def main():
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
-    if args.mirror > 0 or args.distill > 0:
+    if args.mirror > 0 or args.distill > 0 or args.anchor > 0:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
-    if not args.act_on_device:
+    if args.act_on_device:
+        pass
+    elif args.lockstep:
         from sumo.cpu_rollouts import with_cpu_rollouts
         algo = with_cpu_rollouts(algo)
+    else:
+        from sumo.worker_rollouts import with_worker_rollouts
+        algo = with_worker_rollouts(algo)
     if args.kl_lr:
         from sumo.adaptive_lr import with_adaptive_lr
         algo = with_adaptive_lr(algo)
@@ -679,6 +698,22 @@ def main():
               f"{args.distill_fade:.0f} steps from step {t0} (now {model.num_timesteps}: "
               f"{model.current_distill_coef():.3f})", flush=True)
 
+    if args.anchor > 0 and n_reh:
+        if args.mirror <= 0 and args.distill <= 0:
+            model.set_symmetry(0.0)
+        a_zip = os.path.join(run_dir, "anchor_teacher.zip")
+        if not os.path.exists(a_zip):           # the run's starting policy, once
+            if not args.init:
+                raise SystemExit("--anchor needs a starting policy: the first chunk's --init is copied as it")
+            shutil.copyfile(args.init, a_zip)
+            shutil.copyfile(args.init[:-4] + "_vecnormalize.pkl", a_zip[:-4] + "_vecnormalize.pkl")
+        with open(a_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
+            a_vn = pickle.load(f)
+        anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
+        model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=widen_obs_rms(a_vn),
+                         teacher_eps=a_vn.epsilon)
+        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}", flush=True)
+
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]
     if adapter is not None:
@@ -692,6 +727,9 @@ def main():
         if regions:
             cbs.append(TeacherCallback(run_dir, args.stage, env_stages, regions, args.teacher,
                                        int(args.save_every), body=True))
+    bench_cb = bench.callback(bench_venv)
+    if bench_cb is not None:
+        cbs.append(bench_cb)
     cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:

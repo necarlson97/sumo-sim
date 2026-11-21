@@ -140,35 +140,23 @@ Covering the spread you listed, with one stable per slot:
   over the wall into the valley.
 
 ### Volcanics: Caldera Hall (red, 0.03): the stadium
-- **Kind**: the big one. Stepped terraces carved round the inside of a
-  dead caldera, a full crowd (100%), a smouldering cone outside the rim.
-- **Look**: dark basalt terraces (warm grey with a red cast), spectators in
-  red-to-rust robes, a big cone behind the north side with a lazy smoke plume
-  (puffs in the dust style, solid). Red strictly for accents: lava cracks in
-  the rim, the cushions.
-- **Calm**: the crowd is the "busy" part, so it stays low-contrast; nothing
-  bright at head height. The smoke slows to almost nothing during the bout.
-- **Reacts**: the stands' cheer wave already exists (`crowd.gd`); the venue
-  adds a puff of smoke from the cone on the win touch, and on big thuds a
-  few pebbles hop on the terraces. Optional: the plume tilts toward the
-  winner's side.
-- **Cameras**: a big bowl, so `cam_stands_*` and `cam_high_pan` get the
-  best shots here; overrides go up and back to show the crater.
+(The user's brief, superseding the dead-caldera idea: the opposite of Throne
+Hall.) Clean, sporting, massive, high-ceilinged. Tiered bleacher rows full of
+spectators, spotlights, a roof that arches up to an open oculus, light ash
+drifting down through it. Small next to a real stadium, but in its design
+language: thick angular concrete, raker fins, I-beams, bolted tubular steel,
+a square ring truss for the lights. Lightness as even as Throne Hall's and
+very few hues: concrete near-neutral, steel and robes in the stable's red.
 
-### Oceaneers: Tide Hall (blue, 0.6): on the water
-- **Kind**: a dohyo on a wooden platform on stilts over a calm lagoon at low
-  tide, spectators in moored boats round it.
-- **Look**: plank deck in blue-greys, a few rope bollards at the deck edge,
-  flat stylised water (the world map's ocean shader, slowed), a ring of small
-  boats with one or two spectators each, a lighthouse or a far reef as the
-  hero prop.
-- **Calm**: the water is the noisy risk: keep the ripples big and slow, and
-  low contrast.
-- **Reacts**: gulls on the bollards lift at the tachi-ai. A whale (the world
-  map's spout) blows once, far off, on the win touch. A ring-out might send a
-  splash ring out from the deck edge on that side.
-- **Cameras**: `cam_low_*` along the deck are fine, `cam_floor_up` and
-  `cam_clay` stay as they are; boats must stay out of the low cams' views.
+### Oceaneers: Tide Hall (blue, 0.6): out at sea
+(The user's brief, superseding the stilts-over-a-lagoon idea.) The dohyo on a
+square wooden platform floating in open sea, like an aquaculture platform:
+rope bollards, tyre fenders, cleats. The platform holds only the dohyo and the
+shimpan; every other spectator sits on smaller rectangular rafts moored to it.
+The water is almost completely flat, with gentle white lines spreading from
+where each floating thing meets it. Far off, a whale surfaces, blows exactly
+on the bout's end, and dives. (Later: a venue-specific bout-aftermath replay,
+the loser toppling off the platform with a splash and bobbing in the water.)
 
 ### Ancient Lizards: Sunstone Hall (yellow-green, 0.28): ruins by day
 - **Kind**: an open-air courtyard in old, mossy ruins, hot sun.
@@ -260,8 +248,9 @@ Built so far (Throne Hall first, to learn from):
     shimpan robes (the "shade" grey), undersides in toon shade.
   - Local lights: toon `light()`s now scale local lights by
     `look_reach()` (look.gdshaderinc), or the light clusters show as blocks.
-  - Cutaways: walls hide while the camera is outside them, and the roof
-    while it stands between a camera above the eaves and the ring.
+  - Cutaways (only with `-- --cutaway`, see below): walls hide while the
+    camera is outside them, and the roof while it stands between a camera
+    above the eaves and the ring.
   - Gold and white pull the eye hardest: keep them muted, off head height.
   - Footwork thuds reach 4 kN, a body hitting the clay 2.5 kN: the fusa count
     a foot's thud at a third.
@@ -333,7 +322,7 @@ Built so far (Throne Hall first, to learn from):
     `count=900;wind=Vector2(0.15,0.05)`), `--smoke-halftone`, `--smoke=0`
     leaves every venue's out. The `.glsl` is imported by the editor (open the
     project once, or `--headless --import`); without it there's no smoke.
-- Throne Hall's depth fog is option D (4 m to 16 m, 0.8); `--venue-fog=B,E,A`
+- Throne Hall's depth fog is option C (5 m to 20 m, 0.75; set in royal_bloods.tscn, venue.gd keeps D as its default); `--venue-fog=B,E,A`
   tries others (and `venue_value.py --fog B,E,A --tag NAME`).
 
 - Lamp moths, `venues/parts/lamp_moths.gd` + `lamp_moths.gdshader` (reusable:
@@ -349,6 +338,288 @@ Built so far (Throne Hall first, to learn from):
   and the last few thuds each frame. `--moths=0` leaves them out. Throne Hall has
   three at each of its eight wall lanterns; they read close up (a few px at the
   ring's distance), which suits "quiet during a bout".
+
+- Caldera Hall (`volcanics.tscn`), the second venue: a 12-sided stadium bowl.
+  - `bleachers.gd`: per section a podium (a band in `strong` along its face),
+    8 stepped tiers, a concourse and outer wall; thick angular concrete raker
+    fins at the corners; vomitories through the east and west sections; a
+    bolted tubular steel column at each corner (base plate, splice, cap, bolt
+    heads), X-braced every other bay. Its seats are the tiers' (pillows with
+    `"cushion": false`: crowd.gd draws no cushion, they sit on the concrete),
+    all past the podium at 7 m (keep-out ends at 5.5 m); two ground rows round
+    the mound inside it.
+  - `oculus_roof.gd`: I-beam ribs over the columns arching up (`dome`) from a
+    rim ring at 10.5 m to a compression ring round a 5.4 m oculus at 15.5 m,
+    purlin rings, panels lit flat (all face down, away from the sun: toon
+    shading put the whole underside in shade). No shadows from the roof.
+  - `light_truss.gd`: a square ring truss (four chords, zigzag lacing, cube
+    corners) on cables at 11 m, 16 spot cans; `spots` (4) of them are lit.
+    Every lit can shares one `light` colour (feb95e, the fire's tip): the
+    bulb (a little hotter), the halo, the beam, the pool and the ash it
+    catches. One cone (`spot_angle` 7°) is both drawn and cast: the
+    SpotLight3D sits at the cone's point behind the lens (`_apex_back`, where
+    the cone is the lens's width at the lens), so the beam drawn from the
+    lens and the pool it casts match. The can and truss cast no shadows.
+    - Lens halo (`spot_lens.gdshader`, `halo`): a flat disc and crisp rings
+      laid in the lens's plane, so in perspective they sit round the can's
+      mouth. They grow as the lens turns to face the camera (`facing`
+      82°..35° off the axis). A camera-facing halo would hardly ever show:
+      the viewer's pitch stops at 0.3 rad, so no camera looks up a beam.
+    - Beam (`spot_beam.gdshader`): a see-through tint of the cone
+      (`beam_alpha` 0.125, a quarter of the flame tip's opacity), lightened
+      toward white (`beam_lighten` 0.5) to the value of the light it casts on
+      the pale clay. Both faces draw the tint (no culling). Over it go
+      halftone dots in world space on the cone's own surface: rows
+      `dots_cell` (6 cm) apart down the beam, each row as many dots round as
+      fit, odd rows staggered. They are half a cell across down to
+      `dots_full_above` (6 m over the clay) and shrink to nothing by
+      `dots_above` (3 m). The dots go on the side you see: the front face from
+      outside the cone, the back face from inside it, looking up the beam.
+      Front faces alone left a camera inside the cone with no dots. The dots are on the
+      near side only: the far side's grid behind the near one's read as
+      noise. Screen-space dots came first. The beam softens against geometry
+      (depth fade) and is gone right by the camera.
+    - Pool: each lit can is a SpotLight3D of the same cone (energy 0.15,
+      matched to the faint beam; full-opacity shadows) that casts a
+      hard-edged coloured circle. The
+      edge is hard because `spot_angle_attenuation` is low (0.05): in Godot
+      4 a low value keeps the cone flat out to its rim; a high one (40)
+      gave soft blobs. The toon shaders end a local light's pool crisply
+      (`look_reach`) and give none of its light in its shadow, so wrestlers
+      cut hard shadows into the ring. The pools don't add up where they
+      overlap: a light with `light_specular` 0.25 is "capped".
+      `look.gdshaderinc` `look_light`, which every toon light() calls, puts
+      a capped light on SPECULAR_LIGHT with max() (times the albedo), so a
+      surface takes the brightest capped light, never more than one light's
+      colour. Every other light still adds, as before. On the bodies a
+      capped light used to leave ragged blotches: the soft shadow filter's
+      penumbra is dithered, and look_reach's cut near 0 turned the dither
+      into hard specks, worst near each body's terminator. So
+      `look_reach_at` (look.gdshaderinc) cuts a capped light at the middle
+      of the penumbra (attenuation 0.4..0.6) and lights only surfaces facing
+      it, and the spot's `shadow_normal_bias` is 2.5. The edge on a body is
+      now the clean terminator, and the pools on the clay keep the
+      wrestlers' shadows.
+    - Bulb: near white (`bulb_white` 0.85 of the way from the light's colour,
+      and the halo's glare 0.9 of that), with a bloom (`spot_glow.gdshader`,
+      `glow` 0.5, `glow_size` 1.6 m), fading out close to the camera (2..6
+      m) and drawn before the halo (its `render_priority` 1). Up close it
+      had washed out the lens and the rings, which then seemed lit or not
+      depending on the angle. The halo's rings fade in smoothly as the lens
+      turns to face the camera; they used to pop in at set angles. The bloom is an additive camera-facing
+      quad that eases to nothing at its edge, strongest as the lens turns to
+      the camera and gone from behind, and softened by depth. Over the pale
+      roof it mostly clips; it reads against the truss and the sky band.
+    - Following: each lit can's parts (can, lens, halo, beam, light) hang
+      on a pivot. `plan()` gives wrestler A and wrestler B each the lit can
+      aimed nearest where they start; the other two go dark (`static_spots`
+      keeps them lit and still). It then plans
+      each follower's aim over the replay: toward the clay under the pelvis,
+      clamped to `follow_limit` (15°) from rest (outside it, the nearest
+      point inside), and eased very slowly (`follow_lag` 1.6 s,
+      exponential). The aims are stored at 1/30 s steps that `update(t)`
+      reads, so it is closed form in the replay clock and scrubbing just
+      works. The ash re-reads `beams()` every frame.
+    - Lit ash: `beams()` hands the cones to other parts. Ash flakes inside
+      one take the light's colour (`beam_lit`), crisply at the cone's edge.
+  - `drifting_ash.gd` + `drifting_ash.gdshader` (reusable): grey two-tone
+    flakes falling from the oculus, spreading, swaying and tumbling (the flip
+    with the sway), landing on the mound, floor and tiers (`tiers`), puffed up
+    and out by hard thuds and the win touch. Closed form, like the moths.
+    `--ash=0` leaves it out.
+  - `sunset_sky.gd` + `sunset_sky.gdshader` (reusable; any part with `sky(env)`
+    replaces the venue's flat background): a smoggy sunset. Two gradients by
+    elevation (toward the sun, away from it; OK-HSL stops off the stable's hue
+    with small hue shifts, gold low toward the sun, mauve high) mixed by
+    azimuth; a low squashed sun with three crisp halo rings; long flat smog
+    bands over the horizon (noise wrapped round, no seam) crossing the sun,
+    their tops lit; chunky toon clouds on a plane overhead (a low-frequency
+    mask scalloped by round puffs), rim-lit on the edge toward the sun, their
+    far side halftone dots (in cloud space, so they drift with them) going to
+    solid shade, ink-lined, fading into the haze low down. Drifts on the
+    replay clock. `--sky=0` keeps the flat background. Colours handed to the
+    shader in arrays skip `source_color`, so the script converts them to linear.
+    `venue.gd` `floor_fade` ends Caldera's floor just past the bowl (19..21 m)
+    so the sky's land colour lies beyond it.
+    A distant volcano (Volcano group: azimuth 196°, just left of the sun's 200°
+    so the sun sets behind its right shoulder; 18° half base, 6.5° high,
+    `volcano_strength` 0.35; 0 removes it): a stratovolcano silhouette with a
+    crater notch and a low-detail wobble, the flank toward the sun a step
+    lighter across a wobbly ridge, its base sinking into the horizon haze, a
+    faint crater glow; it hides the sun and its rings (the bare sky behind
+    it; the plume dims them too, 2.5 times its own opacity, so the sun shows
+    through it as smoke, `sun_add`) and its edge near the sun catches a thin rim
+    in the inner ring's colour; and a plume (puffs rising on the clock, bent over by the
+    wind, thickest at the crater (`plume_base` times the strength) and thinning
+    and reddening toward the tip, `plume_tip`). Drawn after the clouds (it hides the far, faded
+    ones) and before the smog bands, which pass in front of it. 6.5° so its top
+    clears the outer wall from raised cameras; from ringside it is hidden and
+    only the plume shows. Nothing in the sky shader may call `fwidth` inside a
+    branch on the pixel (or on a value that jumps, as the sun's distance did
+    behind the viewer): the derivative is garbage along the branch's edge and
+    draws a dashed line.
+  - `fire_pit.gd` (reusable) + `fire.gdshaderinc`, `fire_flame` / `fire_glow` /
+    `fire_embers.gdshader`: a barrel-sized concrete cylinder (a dark shadow-gap
+    reveal 10 cm under the rim, a burnt bed on top) burning. The flame is a
+    teardrop lathe rippled by noise rising up it, its tip swaying and
+    flickering, unshaded white-hot at the base to an orange tip, edges cooler;
+    a camera-facing additive glow (depth-softened, gone by 12 m: added light
+    shows through fog) and a faint flickering OmniLight (stronger ones made
+    round pools on the wall behind). Embers are stroked shapes with round caps
+    (circle, rounded square, rounded triangle, squiggle) in the tip's orange,
+    born inside the flame's upper part where the flame is at that moment (the
+    flame's motion is a shared function of the clock), so they slip out of it,
+    then rise, drift and spin, and un-draw: the stroke's start runs after its
+    end until nothing is left. All closed form in the replay clock. Fire
+    colours are its own (`hot`, `mid`, `tip`), not palette roles. One pit, or
+    `count` in a `ring`; `cut` hides those on the camera's side with the bowl's
+    cutaway. Caldera has 12 on the concourse (one per section, 15 m out).
+    `--fire=0` leaves them out; `--venue=fire_lab` is one pit by the ring under
+    the sunset sky, for close-ups.
+    Embers stay hidden inside the flame and trace themselves on (`draw_in`)
+    once they leave its edge (the shader steps along their path to find
+    when). The tip and the embers are half see-through.
+  - Wind: `venue.gd` `wind` (m/s over the floor; `local_wind(node)` turns it
+    into a part's frame) is the hall's air: the flames lean downwind
+    (`lean`), the embers and the ash (on top of its own `wind`) drift with
+    it. Caldera: (0.12, 0.05).
+  - Cutaway (only with `-- --cutaway`): a section, its roof and its crowd
+    hide while the camera stands outside the section's podium plane. The crowd's half is in the shader
+    (`crowd.gdshaderinc` `crowd_cut`, fed by `venue.crowd_cut()`).
+  - Palette: `venue.gd` `roles` overrides roles per venue; Caldera takes the
+    saturation out of the concrete roles (paper, haze, tint, floor, light,
+    shade), so only steel, the podium band and the robes carry the red.
+  - Value: fog 8 m to 40 m at 0.5 (Throne's 5..20 at 0.75 washed the far
+    stands into pink haze); mean dL -0.019 (worst -0.046, the crowded
+    `throne` view).
+
+- Tide Hall (`oceaneers.tscn`), the third venue: a floating platform at sea.
+  - `floor_hidden` (venue.gd) drops the dohyo's floor plane; the platform's
+    deck replaces it at the floor's height (the physics' floor is unchanged).
+  - `float_deck.gd` (reusable): a wooden deck on its top (planks over a dark
+    underlay, a timber rim), pipe floats under each edge half in the water
+    (`freeboard`), tyre fenders, cleats, rope bollards at the corners. With
+    `rows` it is a spectator raft: stepped rows of cushions facing its +Z
+    (pillows(), as seat_row.gd), and a `moored` one runs two sagging lines
+    from cleats on its front edge, over both rims, to the nearest ties
+    (`ties()`: cleats' horns, the corner bollards' coils) of the nearest deck
+    that isn't moored itself (the side rafts to the platform's cleats, the
+    corner ones both to its corner bollard). Tide Hall: the 12 m platform (deck at the floor, 0.45 m
+    freeboard), four 10.4 x 3.2 m rafts of three rows 1.6 m off its sides and
+    four small two-row rafts on the diagonals, 0.3 m freeboard. Nothing bobs:
+    the crowd's seats are fixed.
+  - The camera and the decks: each deck is a camera collider down to its
+    floats, with water under it, so the replay viewer's orbit camera keeps
+    its own position (`camera_collide.gd` `follow()`): each frame it moves
+    from where it was, in short steps along the orbit's arc, sliding round
+    the decks' edges, and the orbit (yaw, pitch, distance) is taken back from
+    where it got to, so a drag or zoom into a deck never winds up behind it.
+    Stills' views (`--view`) and a camera found inside a collider are placed
+    afresh from the target (`place()`, the old per-frame sweep, which can't
+    get under a deck: the sweep from the target hits its top).
+  - `calm_sea.gd` + `calm_sea.gdshader` (reusable): a 3 km plane at the
+    water's height, flat colour with big slow low-contrast patches, taking
+    the sun's cast shadows, lighter at a glance and deeper looking down
+    (`water_down`, `incidence`), its hue turned a touch greener near the
+    camera and bluer far off (`hue_turn`, as `tint_near` / `tint_far`), and
+    a toon sea's foam over it: a churning Voronoi net of lines in `foam`
+    (5% lighter than the water at a glance)
+    (`cell_*`: 2.4 m cells whose points circle, corners rounded so each cell
+    is a blob and the fillets between them filled, the rounding varying
+    across the sea, bent by two octaves of warp, `cell_warp` / `cell_warp2`,
+    with noise widening (never thinning) the lines, `edge_bump`, so no edge
+    stays straight; a halftone round the top net (`dot_*`): dots off a
+    line's edge, biggest by it and shrinking to nothing by `dot_reach`
+    (35 cm), not an even screen but one dot per 41 cm cell at a random spot
+    and of a random size, both wandering slowly (each dot sized by the
+    pixel's own distance from the line, so they swell into it); gone far off
+    before they'd speckle; the nets change shape at `churn` (half) of the clock; the top net drifts at `drift_share` of the venue's `wind`, the
+    bottom one at `drift2_share` of that;
+    finer noise wiggles the lines (`wiggle`, ~70 cm, and `wiggle2`, 5-20 cm
+    features) and swells them along their length (`splotch*`), never under
+    4 cm across (`cell_w`), the junctions' fillets as blobs) over a second, larger net in a deeper, greener blue (`cell2_*`,
+    `line2`) with its own points and drift. Lines are antialiased on their
+    own screen slope (crisp at a glance too), and far off, lines thinner
+    than a pixel widen to one and fade by the same share, so the distance
+    keeps the net's tone without shimmering. The top is translucent
+    (`calm_sea.gdshader`, drawn first of the transparent things to read the
+    depth behind it; the shared code is `calm_sea.gdshaderinc`): what is under
+    the water (floats, hulls, the whale, a pillar's foot) shows as a light
+    silhouette (`sub_color`) fading over `sub_depth` of water along the eye's
+    ray. The underside is its own opaque mesh (`calm_sea_under.gdshader`) so
+    the underwater pass sees it. The lines spreading from a body grow from a
+    hair and thin back to nothing rather than fading. Tuned in the sea lab (`res://sea_lab.tscn`).
+    Every part with `waterline()` (a rounded rect,
+    optionally only while it floats, `in` / `out`) gets a white contact line
+    hugging it and, every `period` (8 s, a phase per body), a line born there
+    that travels out `travel` (1.8 m), slowing and fading, wobbled by
+    low-detail noise: closed form in the replay clock. Far off the water
+    fades into `horizon` (as emission), which the sky's `below` matches.
+    `--sea-set=key=value;...` tries shader settings.
+  - `whale.gd`: 14 m, 300 m out to the north-west, past the fog's end (off the wrestlers from the
+    default camera). It surfaces up to 3.5 s before the bout-ending touch
+    (`win["t"]`, else a decided result's t; none, no whale), blows exactly on
+    it (toon puffs that rise, spread and shrink away, outlined so they read on
+    the pale sky), tips nose down with the flukes up and sinks, all within the
+    replay's time left (the viewer holds the end only 1.5 s). Its waterline
+    has lines too, wider. `--whale-at=S` makes it blow at S.
+  - Far islands (`far_islands.gd` + `far_islands.gdshader`, reusable): the
+    land that really lies round the stable's station on the seeded world map.
+    `scripts/far_islands.py --stable oceaneers` puts the venue off its station
+    in the most open water (`--offshore`, here ~22 km west of the Oceaneers'
+    island at 300 km a map unit), casts a ray every 0.0125 degrees round the
+    compass over the height field with the earth's curvature and paints each
+    column front to back: `data/world/<seed>/far_islands_<stable>.png` (distance,
+    lit share, land coverage) and `.json` (bearing and elevation ranges).
+    Heights are exaggerated (`height_m * h**peak_power` plus `--crag` detail
+    noise) so the islands read as peaked: the home island fills bearings
+    ~63-126 (the east) up to ~3.7 degrees, the far main island's peaks
+    over it. The part wraps the band on a 1.2 km arc at the water (north -Z,
+    as the map), unshaded and out of the fog: two flat greens (split by N.L
+    toward the sun at 160, the band's `--lit-share` lit), edges and split cut
+    crisp with a low-detail wobble, pulled into the sea's `horizon_color` in
+    four flat steps by distance; the edge is alpha-to-coverage, so MSAA
+    smooths it. A cream aura (`far_islands_aura.gdshader`, the land's next
+    pass) follows the outline over the sky and fades fast (`aura_shape`:
+    opacity, reach, falloff, flat steps), from the band's distance-to-edge
+    channel (`--aura-texels`). `--islands=0` leaves them out; rerun the
+    script after a new world or `--canon` seed.
+  - Under the sea: `floor_hidden` also drops the camera's floor collider
+    (each deck has its own, down past its floats) and `pitch_max` (1.3 here,
+    0.3 elsewhere; replay_viewer.gd `_pitch_max()`) lets the orbit camera
+    look up from below, so it can dive. The sea's underside is a toon Snell's
+    window: a bright disc of sky in two flat bands overhead, a crisp ring at
+    the critical angle (48.6 degrees), the water's dark reflection past it in
+    two bands, drawn as halftone dots sparse by the ring and solid only near
+    grazing (`tir_solid`), so what's above still shows through at a slant. The window itself is see-through (discarded), so the platform,
+    ropes and sky above show, but for the foam as dark slivers and a band of
+    screen-space halftone dots growing toward the ring. The pass fogs only a
+    ray's stretch of water (to the surface, `water_y`), so what is above
+    stays clear. While the camera
+    is under, calm_sea.gd shows a full-screen pass (`underwater.gdshader`):
+    barrel distortion (`barrel`), fog by depth toward the water's colour
+    (darker looking down, `visibility` 28 m, at most `fog_max` 0.85), a grade (desaturate, tint, lift)
+    and a gradient vignette. Colours in calm_sea.gd's `under`;
+    `--under-set=key=value;...` tries the pass's settings.
+  - Sea smoke: smoke_trails.gd (the Throne Hall's ground smoke) at the
+    water, `count` 220 over a 60 m square, riding up to 3 m, in a 1.7 m/s
+    wind: long white wind-blown streaks across the ring. `stuck_share` 0.1: a
+    particle slower than a tenth of the wind (caught behind a raft or the
+    crowd) starts over at a seeded spot, its old trail ageing out as a wrap's
+    (smoke_trails.gd, off elsewhere).
+  - Sky: sunset_sky.gd as a calm, pale day (no smog, volcano or plume, the
+    sun high behind the usual cameras, few clouds); its new `below` export is
+    the colour under the horizon (the sea's far colour here). Fixed there: a
+    NaN in its azimuth weight made black specks exactly opposite the sun.
+  - Palette: wood roles turned to a weathered blue-grey (the stable-hue's
+    walk to warm passed through pink). Fog 20 m to 200 m at 0.35. Value:
+    mean dL -0.024 (worst -0.031, `throne`).
+
+Cutaways are off by default, so a camera can stand amongst the crowd or
+behind a wall. `-- --cutaway` turns them on for every venue (`venue_part.gd`
+`cutaway()`, which every part with a camera cutaway checks: hall_walls,
+tsuriyane, bleachers and its crowd cut, oculus_roof, fire_pit; never in the
+editor). `venue_value.py` passes it, as its views were set with them.
 
 Not yet: cam_* markers in the venue (inherited, overridable) and the
 obstruction check; the announcer's and dohyo-iri's venue choice; honbasho

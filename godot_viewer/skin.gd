@@ -146,8 +146,11 @@ func _collect(node: Node, part: String, part_nodes: Dictionary) -> void:
 		if c is MeshInstance3D and c.material_override is ShaderMaterial and _has_skin(c.material_override):
 			var m := Style.own_material(c)
 			_parts_mats[part].append(m)
-			if m.next_pass is ShaderMaterial and _has_skin(m.next_pass):
-				_parts_mats[part].append(m.next_pass)
+			var nxt := m.next_pass
+			while nxt is ShaderMaterial:
+				if _has_skin(nxt):
+					_parts_mats[part].append(nxt)
+				nxt = nxt.next_pass
 		_collect(c, part, part_nodes)
 
 

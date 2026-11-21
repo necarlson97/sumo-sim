@@ -6,7 +6,8 @@ extends RefCounted
 ##   seat(seats, {"density": 0.1})   # a share of the pillows ...
 ##   seat(seats, {"count": 20})      # ... or a head count (wins over density)
 ##   + "shimpan": true / false (the five judges; default true), "shimpan_color":
-##     Color (their robes are exactly its grey), "seed": int
+##     Color (their robes are exactly its grey; default a grey SHIMPAN_DARKER
+##     below the spectators' robes' OKLab lightness), "seed": int
 ##   + colours, each a Color or a [from, to] range (picked along it per head):
 ##     "robe" (default ROBE), "skin" (default SKIN), "pillow" (default: the
 ##     robe's, a shade darker: PILLOW_SHADE). A single colour gets only a barely
@@ -26,7 +27,7 @@ const YAW_JITTER := 0.18    # rad
 const SCALE := Vector2(0.9, 1.08)
 const SEATS := {"kneel": 0.45, "cross": 0.35, "side": 0.2}
 const ARMS := {"neutral": 1.0}   # for now everyone sits neutral (pray / point / overhead: e.g. 0.07 / 0.07 / 0.06)
-const SHIMPAN_TONE := Color("3a3b46")   # robes: this colour's grey
+const SHIMPAN_DARKER := 0.05           # judges' robes: grey, this much below the robes' OKLab lightness
 const ROBE := Color("d6cfde")           # the ground plane's
 const SKIN := Color("e3dbde")           # a little lighter
 const PILLOW_SHADE := 0.08              # pillows: the robe colours darkened this much
@@ -43,10 +44,11 @@ static func seat(seats: Dictionary, opts := {}) -> Array:
 		var jr := RandomNumberGenerator.new()    # their own stream: judges on or off, the crowd stays the same
 		jr.seed = int(opts.get("seed", 7)) + 991
 		for s in seats.get("shimpan", []):
-			var tone := Spectator.shimpan_robe(Color(opts.get("shimpan_color", SHIMPAN_TONE)))
+			var robe := Spectator.shimpan_robe(Color(opts["shimpan_color"])) if opts.has("shimpan_color") \
+				else shimpan_robe(opts.get("robe", ROBE))
 			jr.randf()       # (was a lightness jitter; kept so the rest of their stream stays put)
 			out.append({"at": s["at"], "yaw": s["yaw"], "pose": "kneel", "skin": tone(opts.get("skin", SKIN), jr),
-				"robe": tone, "scale": jr.randf_range(0.97, 1.05), "shimpan": true})
+				"robe": robe, "scale": jr.randf_range(0.97, 1.05), "shimpan": true})
 	var n := pillows.size()
 	var want := int(opts["count"]) if opts.has("count") else roundi(float(opts.get("density", 0.0)) * n)
 	want = clampi(want, 0, n)
@@ -74,6 +76,13 @@ static func seat(seats: Dictionary, opts := {}) -> Array:
 			"robe": tone(opts.get("robe", ROBE), r),
 			"scale": r.randf_range(SCALE.x, SCALE.y), "shimpan": false})
 	return out
+
+
+## The judges' robe by default: a grey SHIMPAN_DARKER below the OKLab lightness
+## of the spectators' robe `spec` (a Color, or a range's middle).
+static func shimpan_robe(spec) -> Color:
+	var c: Color = spec if spec is Color else (spec[0] as Color).lerp(spec[1], 0.5)
+	return Color.from_ok_hsl(0.0, 0.0, clampf(c.ok_hsl_l - SHIMPAN_DARKER, 0.0, 1.0))
 
 
 ## A colour from `spec`: a Color, barely hue-shifted, or a [from, to] range,

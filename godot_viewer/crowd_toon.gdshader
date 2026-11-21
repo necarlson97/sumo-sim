@@ -22,6 +22,9 @@ void vertex() {
 	obj_pos = VERTEX;
 	crowd_pose(VERTEX, NORMAL, INSTANCE_CUSTOM, UV2, INSTANCE_ID);
 	tint = crowd_unpack(part == 0 ? INSTANCE_CUSTOM.w : INSTANCE_CUSTOM.z);
+	if (crowd_hidden(MODEL_MATRIX[3].xyz)) {
+		VERTEX = vec3(0.0);
+	}
 }
 
 void fragment() {
@@ -37,5 +40,5 @@ void fragment() {
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
 	vec3 k = mix(vec3(1.0), shade, s) * (1.0 - hatch * s * look_hatch(FRAGCOORD.xy));
-	DIFFUSE_LIGHT += look_reach(ATTENUATION, LIGHT_IS_DIRECTIONAL) * LIGHT_COLOR / PI * k;
+	look_light(DIFFUSE_LIGHT, SPECULAR_LIGHT, ALBEDO, look_reach_at(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, dot(NORMAL, LIGHT)) * LIGHT_COLOR / PI * k, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT);
 }

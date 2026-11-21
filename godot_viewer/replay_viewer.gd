@@ -38,7 +38,7 @@ extends Node3D
 ## nodes with a key_hints() method get their keys added to the hint bar.
 ##
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file | Ctrl+O pick a file
-##           drag (left mouse) orbit | wheel zoom | F follow the wrestlers on/off
+##           drag (left mouse) orbit | middle drag pan (follow off) | wheel zoom | F follow the wrestlers on/off
 ##           Esc quit | C cards: compact / verbose / body only / none | I event icons on/off | T training panel on/off
 ##
 ## The ground is the raised dohyo (dohyo.tscn) for stages that wrestle on it,
@@ -100,6 +100,8 @@ const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
 const Dust = preload("res://dust.gd")
+const ClayWear = preload("res://clay_wear.gd")
+const ReplayNosebleed = preload("res://replay_nosebleed.gd")
 const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is that touch's (dust win ring)
 const TrainPanel = preload("res://train_panel.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
@@ -146,12 +148,14 @@ var helped_req := ""         # live mode: K, a drill's arm help forced "on" / "o
 var helped_asked := false    # a help request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
+var venue_button: Button     # dohyo replays: the next venue (V)
 
 var cam: Camera3D
 var cam_yaw := 0.6
 var cam_pitch := -0.45
 var cam_dist := 5.0
 var cam_target := Vector3(0, 0.9, 0)
+var _cam_pos = null           # where the camera is (camera_collide.gd follow()); null: placed afresh
 var _prev_cam_q = null          # last frame's camera rotation, to nudge the portraits by its turns
 var hud: Label                # second row, first cell: the clock (or a status message)
 var hud_speed: Label          # second row: the timescale
@@ -171,6 +175,7 @@ var card_mode := "portrait"
 var cards_toggled := false  # once C is pressed, its choice sticks across file loads
 var icons: Node3D
 var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground thuds
+var clay_wear               # clay_wear.gd: marks left in the clay (on unless --clay=0), or null
 var show_icons := true
 var train_panel: Control
 var show_train := true
@@ -227,7 +232,7 @@ func _ready() -> void:
 		elif arg.begins_with("--at="):
 			shot["spec"] = arg.substr(5)
 		elif arg.begins_with("--pitch="):
-			cam_pitch = clampf(float(arg.substr(8)), -1.4, 0.3)     # radians, negative looks down
+			cam_pitch = clampf(float(arg.substr(8)), -1.4, 1.3)     # radians, negative looks down (up to _pitch_max(): the ground decides, see _build_ground)
 		elif arg.begins_with("--yaw="):
 			cam_yaw = float(arg.substr(6))                           # radians round the target
 		elif arg.begins_with("--dist="):
@@ -430,7 +435,7 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · T training · H HUD"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · V venue · F follow · C cards · I icons · T training · H HUD"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
@@ -458,6 +463,12 @@ func _build_environment() -> void:
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
 	bottom.add_child(save_button)
+	venue_button = save_button.duplicate(0)    # (0: not its pressed connection)
+	venue_button.tooltip_text = "Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)"
+	venue_button.pressed.connect(cycle_venue)
+	bottom.add_child(venue_button)
+	if ground and not replay.is_empty():
+		_show_venue_button(DohyoShape.in_replay(replay), venue_of(replay))
 	ui.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -487,7 +498,9 @@ func _build_ground(data: Dictionary) -> void:
 		ground = (DohyoScene if on_dohyo else FlatGroundScene).instantiate()
 	add_child(ground)
 	ground.setup(radius)
+	cam_pitch = minf(cam_pitch, _pitch_max())
 	ground_key = key
+	_show_venue_button(on_dohyo, vid)
 	bare_parts = []
 	if on_dohyo and vid == "":
 		var args := OS.get_cmdline_user_args()
@@ -506,6 +519,51 @@ func _build_ground(data: Dictionary) -> void:
 			ground.add_child(part)
 			part.build(null)
 	_light_world()
+
+
+## The venues V cycles through: "none" (the bare dohyo), then every
+## venues/<id>.tscn but the base and the labs (`*_lab`).
+static func venue_ids() -> Array:
+	var ids := ["none"]
+	var found: Array = []
+	for f in DirAccess.get_files_at("res://venues"):
+		f = f.trim_suffix(".remap")
+		if f.ends_with(".tscn") and f != "venue_base.tscn" and not f.ends_with("_lab.tscn"):
+			found.append(f.get_basename())
+	found.sort()
+	ids.append_array(found)
+	return ids
+
+
+## Show the replay in the next venue, staying at the same moment (V, or the
+## button under the progress bar). Sticks for later replays, like --venue.
+func cycle_venue() -> void:
+	if replay.is_empty() or not DohyoShape.in_replay(replay):
+		return
+	var ids := venue_ids()
+	var now_id := venue_of(replay)
+	var i := ids.find(now_id if now_id != "" else "none")
+	venue = ids[(i + 1) % ids.size()]
+	var t := play_time
+	var was_paused := paused
+	_build(replay, loaded_path)
+	play_time = t
+	paused = was_paused
+
+
+func _show_venue_button(on_dohyo: bool, vid: String) -> void:
+	if venue_button == null:
+		return
+	venue_button.visible = on_dohyo and not embedded
+	venue_button.text = "V  venue: %s" % (vid.replace("_", " ") if vid != "" else "bare dohyo")
+
+
+## The mound's material (dohyo.gd's, or a venue's Dohyo child's), null off the dohyo.
+func _mound_material() -> ShaderMaterial:
+	var d: Node = ground
+	if d and not ("mound_material" in d):
+		d = d.get_node_or_null("Dohyo")
+	return d.get("mound_material") if d else null
 
 
 ## The venue a replay is shown in: --venue's, else its meta's "venue", if that
@@ -670,6 +728,14 @@ func _build(data: Dictionary, path: String) -> bool:
 		var view := Bruises.new()
 		view.setup(kinds[pre], wd)
 		bruise_views.append(view)
+		# nosebleeds from blows to the face, run on the replay clock (replay_nosebleed.gd)
+		var blows := ReplayNosebleed.blows_of(ev.get("impacts", []), bodies, data["bodies"], pre)
+		if not blows.is_empty():
+			var nose := ReplayNosebleed.new()
+			nose.set_meta("replay", true)
+			add_child(nose)
+			nose.setup(kinds[pre], wd, blows)
+			bruise_views.append(nose)
 	# joints hurt in this bout flush red from the moment of injury (after the
 	# bruises, which swap in their own copies of the materials)
 	for pre in info:
@@ -760,6 +826,15 @@ func _build(data: Dictionary, path: String) -> bool:
 				dust.win(float(win_thud["t"]), Vector3(a[0], a[1], a[2]), win["colour"], float(win_thud["smack"]))
 			else:
 				dust.win(float(win["t"]), win["at"], win["colour"])
+	# marks in the clay: this bout's dents and skids, over earlier bouts' (--clay-from)
+	clay_wear = null
+	var mound := _mound_material()
+	ClayWear.clear(mound)
+	if mound and not streaming and ClayWear.wanted():
+		clay_wear = ClayWear.new()
+		clay_wear.half = DohyoShape.value("clay_top_half")
+		var bout := ClayWear.bout_marks(path, data, icons.slides if icons else null)
+		clay_wear.apply(mound, bout, clay_wear.history(ClayWear.history_days(path, data.get("meta", {}))))
 	if ground and ground.has_method("plan"):
 		ground.plan(data, win, thuds)
 	for part in bare_parts:
@@ -845,6 +920,8 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 		var face := Face.new()
 		face.name = "Face"
 		face.setup(info.get(gname.trim_suffix("head"), {}), dt, duration, _v3(g["pos"]), g["size"][0])
+		face.tint(Color(g["rgba"][0], g["rgba"][1], g["rgba"][2]))
+		face.knock_t = Face.knocks(data, gname.trim_suffix("head"))
 		bodies[int(g["body"])].add_child(face)
 		faces.append(face)
 	for prefix in breath_pivots:
@@ -1140,7 +1217,11 @@ func _process(delta: float) -> void:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	else:
 		hud_icon.state = hud_icon.LIVE_IDLE
-	hud.text = "%.2f / %.2f s" % [minf(play_time, total), total]
+	# the header pill's paper tinted by it: near-white green training, near-white red idle
+	var pill_bg: Color = {hud_icon.LIVE_TRAINING: Style.PAPER.lerp(Style.MINT, 0.3),
+		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16)}.get(hud_icon.state, Style.PAPER)
+	(hud_pill.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = pill_bg
+	hud.text ="%.2f / %.2f s" % [minf(play_time, total), total]
 	hud.custom_minimum_size.x = _widest(hud, "%.2f / %.2f s" % [total, total])
 	hud_speed.text = "×%.2f" % speed
 	hud_speed.custom_minimum_size.x = _widest(hud_speed, "×%.2f" % speed)
@@ -1184,6 +1265,8 @@ func _pose_bodies() -> void:
 		icons.update(play_time)
 	if dust:
 		dust.update(play_time)
+	if clay_wear:
+		clay_wear.update(play_time)
 	if ground and ground.has_method("update"):
 		ground.update(play_time)
 	for part in bare_parts:
@@ -1268,7 +1351,7 @@ func _aim_view(s: Dictionary) -> void:
 		if follow and pelvises.size() > 0:
 			var tgt := follow_point()
 			cam_target = Vector3(tgt.x, 0.45 if (train_panel and train_panel.visible) else 0.9, tgt.z)
-		_update_camera()
+		_update_camera(true)
 		return
 	var pa: Vector3 = pelvises[0].position if pelvises.size() > 0 else Vector3.ZERO
 	var pb = pelvises[1].position if pelvises.size() > 1 else null
@@ -1279,7 +1362,7 @@ func _aim_view(s: Dictionary) -> void:
 	cam_pitch = c["pitch"]
 	cam_dist = c["dist"]
 	follow = false
-	_update_camera()
+	_update_camera(true)
 
 
 ## Stills in a grid, `cols` across (rows = times), each scaled to SHEET_TILE wide.
@@ -1298,11 +1381,28 @@ func _save_sheet(imgs: Array, cols: int, path: String) -> void:
 	print("saved ", path)
 
 
-func _update_camera() -> void:
-	var off := Vector3(cos(cam_pitch) * sin(cam_yaw), -sin(cam_pitch), cos(cam_pitch) * cos(cam_yaw)) * cam_dist
-	# collide and slide: stop against the ground / dohyo and slide along it
-	cam.position = CameraCollide.place(cam.get_world_3d(), cam_target, cam_target + off)
-	cam.look_at(cam_target, Vector3.UP)
+## The orbit camera: moved from where it was toward cam_yaw / pitch / dist round
+## cam_target, sliding round what's in the way (camera_collide.gd follow());
+## then the orbit (angles and distance) is taken back from where it got to, so
+## a drag or zoom into a deck doesn't wind up behind it (a wanted distance kept
+## apart would pull it back in against the way it slides out). `snap` (stills' views): placed afresh
+## from the target, as a jump should be.
+func _update_camera(snap := false) -> void:
+	var world := cam.get_world_3d()
+	var pos: Vector3
+	if snap:
+		pos = CameraCollide.place(world, cam_target, cam_target + CameraCollide.orbit_offset(cam_yaw, cam_pitch, cam_dist))
+	else:
+		pos = CameraCollide.follow(world, _cam_pos, cam_target, cam_yaw, cam_pitch, cam_dist)
+		var a := CameraCollide.orbit_angles(pos - cam_target, cam_yaw)
+		if a.z > 0.05:
+			cam_yaw = a.x
+			cam_pitch = clampf(a.y, -1.4, maxf(_pitch_max(), a.y))
+			cam_dist = a.z
+	_cam_pos = pos
+	cam.position = pos
+	if (cam_target - pos).length_squared() > 1e-6:
+		cam.look_at(cam_target, Vector3.UP)
 
 
 ## The stat cards sit at CARD_TOP, raised (at most to HIGHEST) when the training
@@ -1370,14 +1470,36 @@ func _show_hud(on: bool) -> void:
 	hud_bottom.visible = on
 
 
+## Middle drag: slide the camera's target in its own view plane, so the point
+## under the cursor at the target's depth stays under it (follow is off by now).
+func _pan_camera(rel: Vector2) -> void:
+	follow = false
+	var h := maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	var per_px := 2.0 * cam_dist * tan(deg_to_rad(cam.fov) * 0.5) / h
+	var b := cam.global_basis
+	cam_target += (-b.x * rel.x + b.y * rel.y) * per_px
+
+
+## How far up the orbit camera may look: 0.3 rad, or the ground's `pitch_max`
+## (a venue the camera can go under, Tide Hall's sea, looks up further).
+func _pitch_max() -> float:
+	if ground and ground.get("pitch_max") != null:
+		return float(ground.get("pitch_max"))
+	return 0.3
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if embedded:
 		return
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		cam_yaw -= event.relative.x * 0.01
-		cam_pitch = clamp(cam_pitch - event.relative.y * 0.01, -1.4, 0.3)
+		cam_pitch = clamp(cam_pitch - event.relative.y * 0.01, -1.4, _pitch_max())
+	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
+		_pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			follow = false
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam_dist = max(1.0, cam_dist * 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam_dist = min(20.0, cam_dist * 1.1)
@@ -1415,6 +1537,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cycle_helped()
 			KEY_S:
 				_save_live()
+			KEY_V:
+				cycle_venue()
 			KEY_H:
 				_show_hud(not hud_pill.visible)
 			KEY_I:

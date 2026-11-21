@@ -143,3 +143,101 @@ static func hull_outline(mesh: Mesh, color: Color, width := 0.02) -> MeshInstanc
 
 static func _key(v: Vector3) -> Vector3i:
 	return Vector3i(roundi(v.x * 1000.0), roundi(v.y * 1000.0), roundi(v.z * 1000.0))
+
+
+## A flat polygon in plan (x, z points) pushed up from y0 to y1, hard edges
+## (pair it with hull_outline()): a slab, a tier, a fin seen from above.
+static func extrude(poly: PackedVector2Array, y0: float, y1: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	extrude_into(st, poly, y0, y1)
+	return st.commit()
+
+
+static func extrude_into(st: SurfaceTool, poly: PackedVector2Array, y0: float, y1: float) -> void:
+	var tris := Geometry2D.triangulate_polygon(poly)
+	for k in range(0, tris.size(), 3):
+		var a := poly[tris[k]]
+		var b := poly[tris[k + 1]]
+		var c := poly[tris[k + 2]]
+		tri(st, Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(c.x, y1, c.y), Vector3.UP)
+		tri(st, Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(c.x, y0, c.y), Vector3.DOWN)
+	var m := poly.size()
+	var mid := Vector2.ZERO
+	for p in poly:
+		mid += p / m
+	for i in m:
+		var a := poly[i]
+		var b := poly[(i + 1) % m]
+		var e := (b - a).normalized()
+		var n := Vector3(e.y, 0, -e.x)
+		if Vector2(n.x, n.z).dot((a + b) * 0.5 - mid) < 0.0:      # outward (convex polygons)
+			n = -n
+		tri(st, Vector3(a.x, y0, a.y), Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), n)
+		tri(st, Vector3(a.x, y0, a.y), Vector3(b.x, y1, b.y), Vector3(b.x, y0, b.y), n)
+
+
+## A thin side profile (a polygon in (s, y): s along the horizontal `dir`)
+## stood up as a wall of thickness `thick` centred on the vertical plane
+## through `origin` along `dir`. Hard edges.
+static func fin(profile: PackedVector2Array, origin: Vector3, dir: Vector3, thick: float) -> ArrayMesh:
+	var m := prism(profile, thick)
+	var d := Vector3(dir.x, 0, dir.z).normalized()
+	var b := Basis(d, Vector3.UP, d.cross(Vector3.UP))
+	var arr := m.surface_get_arrays(0)
+	var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var nor: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	for i in pos.size():
+		pos[i] = origin + b * pos[i]
+		nor[i] = b * nor[i]
+	arr[Mesh.ARRAY_VERTEX] = pos
+	arr[Mesh.ARRAY_NORMAL] = nor
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
+
+
+## A tube from a to b, radius r, `sides` round, smooth round its axis, into
+## `st` (open ends: tubes meet nodes or plates).
+static func tube_into(st: SurfaceTool, a: Vector3, b: Vector3, r: float, sides := 8) -> void:
+	var ax := b - a
+	if ax.length() < 1e-5:
+		return
+	var w := ax.normalized()
+	var u := w.cross(Vector3.UP if absf(w.y) < 0.95 else Vector3.RIGHT).normalized()
+	var v := w.cross(u)
+	for k in sides:
+		var a0 := TAU * k / sides
+		var a1 := TAU * (k + 1) / sides
+		var n0 := u * cos(a0) + v * sin(a0)
+		var n1 := u * cos(a1) + v * sin(a1)
+		var p := [a + n0 * r, a + n1 * r, b + n1 * r, b + n0 * r]
+		var n := [n0, n1, n1, n0]
+		for id in [0, 2, 1, 0, 3, 2]:
+			st.set_normal(n[id])
+			st.add_vertex(p[id])
+
+
+## An I-beam from a to b: flanges `width` wide and `flange` thick, `depth`
+## deep along `up` (perpendicular to the beam), a web `web` thick. Hard edges.
+static func ibeam_into(st: SurfaceTool, a: Vector3, b: Vector3, up: Vector3, depth := 0.5, width := 0.3, flange := 0.05, web := 0.04) -> void:
+	var w := (b - a).normalized()
+	var u := (up - w * up.dot(w)).normalized()
+	var s := w.cross(u)
+	var L := (b - a).length()
+	var mid := (a + b) * 0.5
+	for part in [[u * (depth * 0.5 - flange * 0.5), width, flange], [-u * (depth * 0.5 - flange * 0.5), width, flange],
+			[Vector3.ZERO, web, depth - 2.0 * flange]]:
+		box_into(st, mid + part[0], w * L * 0.5, s * part[1] * 0.5, u * part[2] * 0.5)
+
+
+## A box centred at c with half-axes hx, hy, hz (any orthogonal vectors).
+static func box_into(st: SurfaceTool, c: Vector3, hx: Vector3, hy: Vector3, hz: Vector3) -> void:
+	for ax in [[hx, hy, hz], [hy, hz, hx], [hz, hx, hy]]:
+		for sgn in [1.0, -1.0]:
+			var n: Vector3 = ax[0] * sgn
+			var f := c + n
+			var p := [f - ax[1] - ax[2], f + ax[1] - ax[2], f + ax[1] + ax[2], f - ax[1] + ax[2]]
+			var nn := n.normalized()
+			tri(st, p[0], p[1], p[2], nn)
+			tri(st, p[0], p[2], p[3], nn)

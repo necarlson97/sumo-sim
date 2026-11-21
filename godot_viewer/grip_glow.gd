@@ -9,7 +9,9 @@ extends RefCounted
 ## During morozashi (both of the wrestler's holds inside the opponent's arms: the
 ## replay's motion "inside_l" and "inside_r", eased the same way) the glow pulses
 ## between white and the negative of the part each hand holds (the opponent's skin
-## or mawashi as drawn), MORO_RATE times a second on the replay clock.
+## or mawashi as drawn), MORO_RATE times a second on the replay clock. A grey part
+## (saturation under GREY_SAT, e.g. a prop's) has a grey negative, so it pulses to
+## MORO_GREEN instead.
 ##
 ## outline.gdshader paints it from one instance uniform per mesh (`glow` 0..1), so
 ## the shared materials stay shared.
@@ -24,6 +26,8 @@ const EASE_IN := 0.05         # s: time constant as the glow comes up ...
 const EASE_OUT := 0.07        # ... and as it goes when the hand lets go
 const WHITE := Color(0.98, 0.97, 0.95)   # outline.gdshader's glow_tint default
 const MORO_RATE := 1.6        # pulses per second in morozashi
+const GREY_SAT := 0.15        # held parts less saturated than this pulse green
+const MORO_GREEN := Color("ade396")
 
 var dt := 0.02
 var _hands: Array = []        # [MeshInstance3D, PackedFloat32Array strength per frame,
@@ -112,6 +116,6 @@ func update(t: float) -> void:
 			var b := who[mini(i, who.size() - 1)]
 			if m > 0.0 and _colours.has(b):
 				var c: Color = _colours[b]
-				var neg := Color(1.0 - c.r, 1.0 - c.g, 1.0 - c.b)
+				var neg := MORO_GREEN if c.s < GREY_SAT else Color(1.0 - c.r, 1.0 - c.g, 1.0 - c.b)
 				tint = WHITE.lerp(neg, m * (0.5 - 0.5 * cos(TAU * MORO_RATE * t)))
 		mi.set_instance_shader_parameter("glow_tint", tint)

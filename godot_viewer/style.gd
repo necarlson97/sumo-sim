@@ -122,28 +122,105 @@ static func shader(name: String) -> Shader:
 	return _shaders[name]
 
 
-## Toon material for a body part of colour `c`, with its ink outline.
-static func toon(c: Color, outline_width := 0.007) -> ShaderMaterial:
-	var key := "%s/%.4f" % [c.to_html(), outline_width]
+## Toon material for a body part of colour `c`, with its ink outline. `body`: a
+## body's part (a wrestler's, the gyoji's, what hangs off them): after everything
+## opaque it marks where it is seen in the stencil (body_mark.gdshader), then its
+## outline carries on along wherever it meets other geometry
+## (outline_through.gdshader, which needs the mesh's shape: body_part() sets both).
+static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMaterial:
+	var key := "%s/%.4f/%s" % [c.to_html(), outline_width, body]
 	if not _materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = shader("toon")
 		m.set_shader_parameter("albedo", c)
 		m.set_shader_parameter("shade", SHADE)
+		var last: Material = m
+		var line := line_color(c)
 		if outline_width > 0.0:
 			var o := ShaderMaterial.new()
 			o.shader = shader("outline")
-			o.set_shader_parameter("color", c.darkened(0.55).lerp(INK, 0.4))
+			o.set_shader_parameter("color", line)
 			o.set_shader_parameter("width", outline_width)
-			m.next_pass = o
+			last.next_pass = o
+			last = o
+		if body:
+			var mark := ShaderMaterial.new()
+			mark.shader = shader("body_mark")
+			mark.render_priority = -110     # every body marked before any line reads the marks,
+			last.next_pass = mark           # and before anything else rewrites them (drive_echo.gd)
+			last = mark
+			if outline_width > 0.0:
+				var t := ShaderMaterial.new()
+				t.shader = shader("outline_through")
+				t.set_shader_parameter("color", line)
+				t.set_shader_parameter("width", outline_width)
+				t.render_priority = -100
+				for a in OS.get_cmdline_user_args():    # this pass coloured (outline_through.gdshader)
+					if a == "--outline-debug" or a.begins_with("--outline-debug="):
+						t.set_shader_parameter("debug", int(a.get_slice("=", 1)) if "=" in a else 1)
+				last.next_pass = t
+				last = t
+				if outline_over():
+					var late := ShaderMaterial.new()     # over its own face art
+					late.shader = shader("outline_late")
+					late.set_shader_parameter("color", line)
+					late.set_shader_parameter("width", outline_width)
+					late.render_priority = 9     # after face.gd's layers and the nosebleed (2), before the icons (10)
+					last.next_pass = late
 		_materials[key] = m
 	return _materials[key]
 
 
-## `mi`'s material made its own: a copy (with its own copy of any next pass, the
-## ink outline), so per-mesh uniforms (bruises.gd, skin.gd) don't reach the other
-## meshes sharing the cached one. A mesh already given its own keeps it. Null for
-## anything but a ShaderMaterial override.
+## The ink outline's colour for a body part of colour `c`.
+static func line_color(c: Color) -> Color:
+	return c.darkened(0.55).lerp(INK, 0.4).lerp(c, 1.0 / 3.0)
+
+
+## The face art's ink (face.gd tint()) on skin `skin`: its outline's colour,
+## FACE_INK_DARKER darker in OKLab lightness, so the face reads in the skin's hue.
+const FACE_INK_DARKER := 0.10
+static func face_ink(skin: Color) -> Color:
+	var l := line_color(skin)
+	return Color.from_ok_hsl(l.ok_hsl_h, l.ok_hsl_s, l.ok_hsl_l * (1.0 - FACE_INK_DARKER))
+
+
+## Bodies' outlines drawn over their own face art (outline_late.gdshader) and
+## over the floor icons (event_icons.gd draws them before the lines along the
+## clay). On; --outline-over=0 turns it off, to compare.
+static func outline_over() -> bool:
+	return not "--outline-over=0" in OS.get_cmdline_user_args()
+
+
+## `mi` drawn as a body's part of colour `c` (toon with `body`), told its own shape.
+static func body_part(mi: MeshInstance3D, c: Color, outline_width := 0.010) -> void:
+	mi.material_override = toon(c, outline_width, true)
+	outline_shape(mi)
+
+
+## Hands `mi` its mesh's shape for outline_through.gdshader (`outline_shape`,
+## `outline_box`, `outline_round`): a capsule, sphere, box or rounded_box(); any
+## other mesh gets none, and so no line through other geometry.
+static func outline_shape(mi: MeshInstance3D) -> void:
+	var m := mi.mesh
+	var shape := Vector4.ZERO
+	if m is CapsuleMesh:
+		shape = Vector4(1, m.radius, maxf(m.height / 2.0 - m.radius, 0.0), 0)
+	elif m is SphereMesh:
+		shape = Vector4(2, m.radius, 0, 0)
+	elif m is BoxMesh:
+		shape = Vector4(3, 0, 0, 0)
+		mi.set_instance_shader_parameter("outline_box", m.size / 2.0)
+	elif m != null and m.has_meta("rounded_box"):
+		shape = Vector4(3, 0, 0, 0)
+		mi.set_instance_shader_parameter("outline_box", m.get_meta("rounded_box"))
+		mi.set_instance_shader_parameter("outline_round", m.get_meta("round"))
+	mi.set_instance_shader_parameter("outline_shape", shape)
+
+
+## `mi`'s material made its own: a copy (with its own copies of its next passes,
+## the ink outline), so per-mesh uniforms (bruises.gd, skin.gd) don't reach the
+## other meshes sharing the cached one. A mesh already given its own keeps it.
+## Null for anything but a ShaderMaterial override.
 static func own_material(mi: MeshInstance3D) -> ShaderMaterial:
 	var m = mi.material_override
 	if not m is ShaderMaterial:
@@ -151,8 +228,10 @@ static func own_material(mi: MeshInstance3D) -> ShaderMaterial:
 	if m.has_meta("own"):
 		return m
 	var mine: ShaderMaterial = m.duplicate()
-	if m.next_pass:
-		mine.next_pass = m.next_pass.duplicate()
+	var at: Material = mine
+	while at.next_pass:
+		at.next_pass = at.next_pass.duplicate()
+		at = at.next_pass
 	mine.set_meta("own", true)
 	mi.material_override = mine
 	return mine
@@ -206,7 +285,10 @@ static func rounded_box(half: Vector3, radius: float, steps := 4) -> ArrayMesh:
 					for idx in quad:
 						st.add_index(idx)
 			base += nu * nv
-	return st.commit()
+	var mesh := st.commit()
+	mesh.set_meta("rounded_box", half)     # its shape, for outline_shape()
+	mesh.set_meta("round", r)
+	return mesh
 
 
 ## The arena's sky, ambient light and soft sun, for a world or a portrait.
@@ -272,7 +354,7 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 				b.size = full
 				mi.mesh = b
 	var rgba: Array = g["rgba"]
-	mi.material_override = toon(Color(rgba[0], rgba[1], rgba[2]))
+	body_part(mi, Color(rgba[0], rgba[1], rgba[2]))
 	var q: Array = g["quat"]
 	var p: Array = g["pos"]
 	mi.transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))

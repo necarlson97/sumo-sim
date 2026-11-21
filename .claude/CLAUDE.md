@@ -33,12 +33,26 @@ Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\
 `-- --replay=... --shot=F:\abs\out.png [--at=S]` to save one frame and quit (handy
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
 and `--look=X,Y,Z` fixes its target (follow off). `--cards=portrait|verbose|body|none`
-starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`). The sagari (`sagari.gd`) can be
+starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`).
+Bodies' outlines (`Style.toon` with `body`) carry on along where a body meets other
+geometry (`outline_through.gdshader`, after a stencil mark, `body_mark.gdshader`);
+`--outline-debug` paints that pass magenta, `--outline-debug=2` colours every pixel
+its hull covers by why it is or isn't drawn. The lines also go over a body's own
+face art (`outline_late.gdshader`) and the floor icons; `--outline-over=0` turns
+that off to compare. The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as
 ropes with `--sagari=auto|stiff|rope|mixed|none` (Z cycles). `auto`, the default, puts
 none on in training replays, and in bouts stiff ones on sanyaku and up (by roster rank)
-and ropes on everyone else. From Git Bash, the same path is
-`"/f/Program Files (x86)/SteamLibrary/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"`.
+and ropes on everyone else.
+
+Don't launch Godot from Git Bash (your Bash tool): it hangs there with no output and
+never writes the `--shot` (the hit lab sometimes gets through, replays don't). Launch it
+from the PowerShell tool instead, with a deadline so a hang can't block you:
+
+```powershell
+$p = Start-Process -FilePath "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" -ArgumentList "--path","F:\godot\sumo-sim\godot_viewer","--","--replay=F:\abs\r.json","--shot=F:\abs\out.png" -PassThru -NoNewWindow -RedirectStandardOutput F:\abs\out.txt -RedirectStandardError F:\abs\err.txt
+if (-not $p.WaitForExit(180000)) { $p.Kill(); "timed out" }
+```
 
 Diagnosis stills (`shot_plan.gd`; use these to check what a reward, hand-hold or
 fix actually does, rather than reading logs alone): `--clean` drops the HUD, cards,
@@ -59,7 +73,10 @@ one came within S s of the end). latest.zip changes while the ladder trains: com
 on a copied snapshot (`--model`, with its `_vecnormalize.pkl` and `rung_start.txt` beside it)
 and the same seeds, then `scripts\probe_stats.py BASE VARIANT...` (globs merge folders) pairs
 them by seed: win rates with Wilson intervals, flips each way, paired difference and McNemar
-p, and how many seeds a given difference needs. `scripts\gate_replays.py --stage S [--model Z] [--bodies a,b]` records a rung's gate episodes
+p, and how many seeds a given difference needs. Sizing: variants flip 30-45% of seeds on
+drills_simple, so use ~128-150 paired seeds per variant for a 15-point difference (16 seeds
+only show ~35 points), and confirm a winner on fresh seeds (the best of several on the same
+seeds is partly luck). probe.py follows the ladder's current rung unless `--run` pins one. `scripts\gate_replays.py --stage S [--model Z] [--bodies a,b]` records a rung's gate episodes
 exactly as the ladder judges them into `runs/gate_replays/<stage>/<body>/`, each meta "note" saying
 what the start was, for the replay grid (`--dir=` one body's folder). After
 diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) so they
@@ -89,7 +106,11 @@ vertex's part in UV2.x), every spectator an instance posed in the vertex shader
 row, a clip played from a still pose: every frame's part matrices, `announcer_figure.gd`
 `part_xforms`), with its own row, start time and colours in INSTANCE_CUSTOM, so the CPU
 sets one uniform a frame; the bake scene draws through it too. Shimpan are kneeling
-spectators in grey robes; everyone sits in a seat's neutral pose for now (seater `ARMS`).
+spectators in grey robes (seater `SHIMPAN_DARKER` below the robes' OKLab lightness, unless
+`shimpan_color`) on grey cushions at the spectators' cushions' lightness; everyone sits in a seat's neutral pose for now (seater `ARMS`).
+`MIRROR_SHARE` (half) of them are drawn mirrored: their base transform flips their x, so
+colliders, faces, figures and a knocked one's simulation (run in that frame) follow, and the
+instances go on a second MultiMesh per seat whose mesh has its winding reversed.
 On top of any clip each one idles in the shader: breathes (a per-vertex breath weight in the
 mesh's UV2.y: shoulders, arms and head rise, the chest swells) and bobs their head, rate and
 phase per instance (`crowd.gdshaderinc` `crowd_idle_offset`; numbers in `spectator_instances.gd`
@@ -117,9 +138,10 @@ Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the do
 `venues/<stable_id>.tscn` inheriting `venue_base.tscn` (venue.gd: palette by role from the
 stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
 parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
-`-- --venue=royal_bloods` (`none`: the bare dohyo), `--venue-hue=H` recolours it, `--bare`
+`-- --venue=royal_bloods` (`none`: the bare dohyo); V (or the button under the progress bar) cycles the bare dohyo and every venue on a dohyo replay, keeping the moment, `--venue-hue=H` recolours it, `--bare`
 hides the UI but keeps crowd and gyoji (for venue stills), `--empty` drops the wrestlers,
-gyoji, sagari and icons too. A venue must match the bare dohyo's overall lightness:
+gyoji, sagari and icons too, `--cutaway` hides walls, stands and roofs between the camera and
+the ring (off by default, so shots can stand amongst the crowd). A venue must match the bare dohyo's overall lightness:
 `.venv\Scripts\python.exe scripts\venue_value.py --venue royal_bloods` renders matched empty
 shots of both and prints each view's OKLab lightness difference (aim: mean |dL| < 0.03), with a
 sheet in `runs/venues/value/`; palette roles sit in venue.gd's `band`. `--venue-fog=BEGIN,END,AMOUNT` tries other depth fog. A venue can lay a reactive
@@ -132,7 +154,22 @@ a compute shader stepped on the replay clock, restarted and caught up on a scrub
 by wind and curl noise, pushed by wrestlers, gyoji and spectators (`capsules_at()`) and nudged
 by a fast wave from each thud, each leaving an even, flat, merged trail that tapers at its end; `--smoke-set=key=value;...` tries settings,
 `--smoke-halftone`. Lamp moths (`venues/parts/lamp_moths.gd`): cream dots flitting round a venue's `lights` with dotted trails, a closed-form path in the replay clock (no sim), startled by thuds; `--moths=0` leaves them out. A new or changed `.glsl` needs an editor import (`--headless --import`). Throne Hall (`royal_bloods`) is
-the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne.
+the first: pillars, tsuriyane with fusa that swing on hard thuds, taiko, a throne. Caldera Hall (`volcanics`) is
+the stadium: a 12-sided concrete bowl of tiers (`parts/bleachers.gd`, seats without cushions,
+sections and their crowd cut away round the camera via `crowd_cut` with `--cutaway`), a roof arching to an open
+oculus (`oculus_roof.gd`), a ring truss with spot cans (`light_truss.gd`: one `light` colour for bulb, lens halo, see-through beam with world-space halftone dots on the cone, full size to 6 m over the clay and gone by 3 m, `spot_beam.gdshader`, a hard-edged SpotLight pool that wrestlers shadow, two of the four following wrestler A / B slowly within `follow_limit` 15° and the other two dark (`static_spots`), a near-white bulb with a bloom `spot_glow.gdshader`, and ash lit inside the cones; pools don't add where they overlap: a light with `light_specular` 0.25 is capped, `look.gdshaderinc` `look_light`, which every toon light() calls) and ash falling
+through the oculus (`drifting_ash.gd`, puffed by thuds; `--ash=0` leaves it out) and a smoggy
+sunset sky (`sunset_sky.gd`: gradient, ringed sun, smog bands, halftone-shaded toon clouds on
+the replay clock, a faint distant volcano and plume on the horizon; `--sky=0` leaves it out) and fire pits on the concourse (`parts/fire_pit.gd`,
+reusable: concrete drum, rippling teardrop flame, glow, embers as stroked Memphis shapes that
+un-draw; `--fire=0` leaves them out, `--venue=fire_lab` one pit up close); a venue's
+`roles` overrides palette roles (Caldera greys its concrete). Tide Hall (`oceaneers`) floats at sea: the dohyo on a wooden platform (`venue.gd` `floor_hidden` drops the floor plane) with spectator rafts moored round it (`parts/float_deck.gd`: deck, floats, tyre fenders, cleats, bollards, `rows` of seats, `moored` lines to the nearest `ties()`), a calm sea (`parts/calm_sea.gd`, `calm_sea.gdshaderinc` shared by the translucent top `calm_sea.gdshader`, which shows what's under the water as a light silhouette, and the opaque underside `calm_sea_under.gdshader`: a toon foam net of rounded Voronoi cells, `cell_*`, and white lines spreading from every part's `waterline()`, closed form; `--sea-set=k=v;...`; under it, a toon Snell's window and `underwater.gdshader`'s lens, depth fog, grade and vignette, `--under-set=k=v;...`; drag the camera down or `--look=0,-1.5,13 --dist=6 --pitch=0.6`), high sparse sea smoke (smoke_trails.gd) and a far whale that blows on the bout-ending touch and dives (`parts/whale.gd`, `--whale-at=S` to see it on any replay).
+
+The sea lab, `res://sea_lab.tscn` (`sea_lab.gd`, a bare venue: Tide Hall's `calm_sea.gd`,
+sky and light round one square pillar, `sea_lab_pillar.gd`, on a real-time clock), is for A/B-ing
+the water's surface and the underwater look: `-- [--sea-set=k=v;...] [--under-set=k=v;...]
+[--shot=F:bs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`; drag orbit, middle-drag
+pan, wheel zoom, U dives / surfaces, space pause, `[ ]` speed, R resets the camera.
 
 The kimarite museum is a second scene in the same project: append
 `res://kimarite_museum.tscn` after `--path ...`, e.g.
@@ -151,10 +188,13 @@ low-detail noise (15 mm); try others with `--bruise-shift=DE[,DARK,GREY,HUE]`, `
 Lasting marks (bruises, blood) live in a `wounds.gd` per wrestler, shared by the body and its
 stat-card portrait (top right in the lab); `--save-wounds=F:\abs\w.json` saves them with the
 still, `--wounds=F:\abs\w.json` starts from them with no blows (an after-bout look). In replays,
-bruises come from the "events" impacts (`bruise` size from `Wrestler.bruise_size`).
-Joint injuries (`sumo/injuries.py`: energy taken past a joint's end of range, recorded
-per bout into the wrestler file's `injuries`) show as bandage wraps either side of the joint
-(`wraps.gd`): in bout replays from meta `"wraps"`, on cards and posed wrestlers from the file.
+bruises come from the "events" impacts (`bruise` size from `Wrestler.bruise_size`), and
+nosebleeds too (`replay_nosebleed.gd`: nosebleed.gd on the replay clock, each head impact a
+blow of strength = its bruise size, re-run from 0 on a scrub back; the `nosebleed` condition
+mirrors its rule). Joint injuries (`sumo/injuries.py`: energy taken past a joint's end of range;
+the `joint_injury` condition, derived from measurements) show as bandage wraps either side of
+the joint (`wraps.gd`): in bout replays from meta `"wraps"`, on cards and posed wrestlers from
+the canon ledger (`areas_now`).
 The skin moves without the physics knowing (`skin.gd`, `skin.gdshaderinc`, included by
 toon / outline / toon_mark / wraps / face_art / blood, world space, uniforms per body part so
 marks, hair, wraps, face art and nosebleeds ride it; anything new drawn on the skin rides too
@@ -193,6 +233,16 @@ get the "hit" icon) fling 1-3 pellets in the hit wrestler's colour off the spot 
 `HIT_*`; `event_icons.gd` `hits`); the lab plays two (`--only=win`, W makes clicks win touches).
 `-- [--only=impact|slide|win] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`;
 click the clay for an impact (1-5 force, shift hardest), `, .` step while paused.
+Clay marks (`clay_wear.gd`, on by default, `--clay=0` off): the `clay_dent` / `clay_skid` conditions
+(thuds from 1.5 kN, loaded foot skids; read from replay head lines, so they agree with
+`canon_ledger.gd dohyo_at`) dent the mound's top a tone darker and scrape it a tone lighter,
+both smoothing the clay's grain (dohyo.gdshaderinc `wear_*`). Every dohyo replay shows this bout's
+(appearing on the replay clock) and, for a honbasho bout (meta basho / day), its basho's
+earlier bouts from the canon ledger, one sweep per canon day; `--clay-from=DIR[,DIR/*_x_*.json]`
+paints those replays (name order, via `CanonLedger.from_replays`) under it as the earlier
+bouts, `--clay-per-day=K` (10) bouts a day, each day's sweep fading old marks to the lightest
+tone (`DAY_FADE`, `KEEP`), `--clay-bouts=N` the last N; `--clay-tone=DARK,LIGHT` per-step shares.
+Replays without a head line are read whole (slower; `scripts\measure_replays.py` fixes that).
 Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); every colour is
 mixed 35% toward the dohyo's clay (`clay_mix`, `--clay-mix=K`; `runs/dust_clay_mix.png` compares).
 
@@ -316,7 +366,8 @@ and tag in the verdict's colour (A WON / A LOST / TIME UP, kimarite, PASS / FAIL
 until then a counter bottom left sums its "train" "reward" up to the clock.
 `-- --replays=F:\abs\a.json,F:\abs\b.json` or `-- --dir=F:\abs\dir [--match=*_hiki_*.json]`
 (comma-separated globs, sorted by name), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
-(cells at 1/K resolution), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
+(cells at 1/K resolution), `[--page=N [--start-page=K]]` (N at a time, cells sized to the page's;
+PgDn / PgUp, Home / End step pages, only the page's replays loaded), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
 `all`, which is ~11 fps at 24 cells against a steady 60), one camera for all with the usual
 `--yaw= --pitch= --dist= --look=`. Space pause, arrows step, R restart, `[ ]` speed, F follow,
 the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag orbit, wheel zoom.
@@ -353,6 +404,15 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
+The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
+labyrinth for trying the look (no use yet): a ring of HDR SubViewports each runs one
+activator-inhibitor step (`turing_step.gdshader`, state stored 0..1 since canvas output clamps
+below 0; each step blurs first so pixel noise dies), the inhibitor's radius and stretch drifting on
+slow noise so it never settles; `turing_show.gdshader` draws ink on paper with a crisp edge.
+`-- [--cell=PX] [--steps=N] [--scale=K] [--ink=HEX] [--paper=HEX] [--set=stretch=0.25;rate=0.1]
+[--shot=F:bs\out.png --at=S]`; space pause, R reseed, `[ ]` pattern size, `- =` drift speed,
+left drag seeds noise, right drag erases.
+
 The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 (`poses.gd`) on roster wrestlers. Dragging a hand, foot or the belt poses them by IK,
 and letting go (or Save) rewrites the `POSES` block of `poses.gd`: `-- --shot=F:\abs\out.png [--mode=pose|poses|roster]
@@ -379,6 +439,64 @@ It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 (`sumo/worldgen.py` terrain, `sumo/worldnet.py` stables + subway):
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),
 `--seed S [--host ID]` (flat preview), `--export S [--canon]`.
+
+## Snapshots (continuing a bout)
+
+`env.snapshot()` / `env.restore(snap)` (`sumo/snapshot.py`, docstring has what's in one)
+put a running SumoEnv back at a moment, bit-exact, recording logs included, so a
+continuation (same or other policies from there) writes one seamless replay; a snapshot
+can be restored again for another branch. In memory, same model build only, for now.
+After touching env / stage / wrestler state, run
+`.venv\Scripts\python.exe scripts\snapshot_check.py [--cases sumo,recover] [--seed S --at T --until T]`
+(exits 1 on a difference; it also catches state leaking from one episode into the next).
+New state that lives outside a `SumoEnv`'s `__dict__` (module globals, class attributes
+changed at run time) or a new model constant a stage changes (`MODEL_FIELDS`) isn't
+snapshotted until added.
+
+Changing hands mid-bout is `sumo/continuation.py` (docstring has the API): a `Bout`
+steps both sides through `Driver`s (a frozen policy plus a `Role`, what that wrestler
+is asked in place of the stage: command, hip height, strategy and clock inputs, and
+`height_base`; `SumoEnv.roles`, None = the stage's), `hand_over(side, driver, why)` at
+any step, the stage's decision kept as the replay's result while the episode plays on
+(`env.play_on`, closed by `bout.end()`), segments in meta "segments". Roles so far:
+`Stand` (recover's still command). `scripts\continue_bout.py [--seed 2] [--then PATH]
+[--winner-then PATH|fight] [--after 4]` writes one to `runs/continue/`; `--check` tests
+that a Bout without hand-overs matches the stage driving B to the bit and that branches
+off a snapshot repeat.
+
+## Canon time, measurements and conditions
+
+When things happened in the story is apart from when they were simulated. Events
+keep sim keys (basho, day, bout index); `data/canon/calendar.json` maps them to
+dates (year 0 the league's first; defaults: six basho a year, odd months, starting
+the second Sunday; per basho `start`, `name`, `omit`, `days` swaps, `slots` moves a
+bout; `births`, `events`, optional `today`). `sumo/canon_time.py` (docstring is the
+reference) and its twin `godot_viewer/canon_time.gd`. Day numbers, not datetime:
+no library takes year 0.
+
+Nothing about injuries, bruises or the clay's marks is stored. Every bout's
+**measurements** (`sumo/measure.py`: sparse peaks above low floors: joint-limit
+excursions, head jolts, impacts, pushes, strikes, grip spans, thuds, touches, foot
+slides) are kept on the replay file's first line (`{"head":{...},` then the rest on
+line two: still one JSON; `measure.read_head` / `godot_viewer/measurements.gd` read
+only that line) and in each honbasho bout entry's `"measure"` list (one per fight,
+refights too; bouts always record in memory now, the file only with a replay dir).
+`scripts\measure_replays.py DIR` gives older replays a head line (`--show` to
+print). **Conditions** (`data/canon/conditions.json`, `sumo/conditions.py` whose
+docstring has the definition format, twin `godot_viewer/conditions.gd`: signal,
+group, where, value, reduce, min, severity, days / until, stack, look; expressions
+run in Godot's Expression too, so write floats) are derived on demand: edit a
+definition, move a bout in the calendar or add a condition and every answer
+follows. `canon_ledger.gd` asks them up to a cutoff: `record_at`,
+`basho_record_at`, `rank_at`, `age_at`, `bouts_before`, `conditions_at`,
+`injured_at` (wrap areas), `skin_at`, `dohyo_at`, `history_at`; `at_meta(meta)` a
+bout replay's instant, `now()` otherwise, `Conditions.after_bout(t)` just after a
+bout; `CanonLedger.from_replays(paths)` interviews replays in a vacuum (training,
+probe). The sim's own wraps come from `conditions.History.wrapped`. Cards'
+injuries and ages and `wraps.gd areas_now` use it. Change one side, change the
+other and run `.venv\Scripts\python.exe scripts\canon_check.py [--replays GLOB...]`
+(both answer a fixture, and with --replays real replays' conditions and slides;
+exits 1 on a difference).
 
 ## The announcer (voice-over scenes)
 

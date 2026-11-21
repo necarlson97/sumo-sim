@@ -280,7 +280,7 @@ func update(t: float) -> void:
 ## and the ring (the line from the camera to the ring's middle passes the
 ## eaves' height inside the roof's outline).
 func _process(_delta: float) -> void:
-	if _roof == null:
+	if _roof == null or not cutaway():
 		return
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null

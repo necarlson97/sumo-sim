@@ -13,6 +13,7 @@ const CameraCollide = preload("res://camera_collide.gd")
 
 ## `radius` is the replay's ring (the bales' inner edge).
 var floor_material: ShaderMaterial    # the floor plane's (venues recolour it)
+var mound_material: ShaderMaterial    # the mound's (clay_wear.gd marks it)
 
 
 func setup(radius: float) -> void:
@@ -41,7 +42,8 @@ func setup(radius: float) -> void:
 		_quad(st, foot[i], foot[j], top[j], top[i])
 	var mound := MeshInstance3D.new()
 	mound.mesh = st.commit()
-	mound.material_override = _dohyo_mat(radius, BALE, false)
+	mound_material = _dohyo_mat(radius, BALE, false)
+	mound.material_override = mound_material
 	add_child(mound)
 
 	# for the camera to slide along (camera_collide.gd): the mound and the floor
@@ -91,8 +93,13 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> v
 
 func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://dohyo.gdshader")
-	m.render_priority = -10   # it fades out (transparent): draw before the icons
+	if is_floor:
+		# it fades out far off, so it's transparent: first of all transparent things,
+		# so translucent effects (which mostly write no depth) land over it
+		m.shader = load("res://dohyo_floor.gdshader")
+		m.render_priority = -120     # (before the bodies' marks and lines: Style.toon)
+	else:
+		m.shader = load("res://dohyo.gdshader")    # opaque
 	m.set_shader_parameter("ring_radius", radius)
 	m.set_shader_parameter("bale", bale)
 	m.set_shader_parameter("is_floor", is_floor)

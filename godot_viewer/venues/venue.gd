@@ -46,6 +46,11 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 	set(v):
 		band = v
 		_rebuild_all()
+@export var wind := Vector2.ZERO          # m/s over the floor (x, z): the hall's air; ash, flames and embers drift and lean with it (local_wind())
+@export var roles := {}:                 # this venue's own take on some roles: role -> as ROLES' entries
+	set(v):
+		roles = v
+		_rebuild_all()
 @export_group("Light")
 @export var background := "haze"        # a role: the colour behind everything
 @export var ambient_role := "tint"
@@ -61,6 +66,9 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export var fog_amount := 0.8            # how much of the fog colour at fog_end
 @export_group("Floor")
 @export var floor_role := "floor"
+@export var floor_fade := Vector2(200.0, 300.0)   # m: the floor fades out to the sky between these (walls, not the sky, end it)
+@export var floor_hidden := false        # no floor plane at all (a venue whose own deck or ground replaces it: Tide Hall); the camera can go below the floor's height then
+@export var pitch_max := 0.3             # rad the orbit camera may look up (from below its target: Tide Hall's goes under the sea)
 
 var _hue := -1.0
 var _built := false
@@ -119,10 +127,10 @@ const ROLES := {
 
 
 func tone(role: String) -> Color:
-	if not ROLES.has(role):
+	if not ROLES.has(role) and not roles.has(role):
 		push_warning("venue: no role %s" % role)
 		return Color.MAGENTA
-	var r: Array = ROLES[role]
+	var r: Array = roles.get(role, ROLES.get(role))
 	var h := hue()
 	var rh = r[2]
 	if rh is Array:
@@ -203,7 +211,15 @@ func setup(radius: float) -> void:
 			var f := tone(floor_role)
 			fm.set_shader_parameter("clay", f)
 			fm.set_shader_parameter("clay_dark", f.darkened(0.04))
-			fm.set_shader_parameter("fade", Vector2(200.0, 300.0))    # walls, not the sky, end the floor
+			fm.set_shader_parameter("fade", floor_fade)
+			if floor_hidden:
+				for c in d.get_children():
+					if c is MeshInstance3D and c.material_override == fm:
+						c.visible = false
+					if c is StaticBody3D:     # the camera's floor goes too (the mound's hull stays)
+						for cs in c.get_children():
+							if cs is CollisionShape3D and cs.shape is WorldBoundaryShape3D:
+								cs.disabled = true
 
 
 func floor_y() -> float:
@@ -234,6 +250,11 @@ func environment() -> Environment:
 	e.fog_depth_curve = 1.0
 	e.fog_sky_affect = 1.0
 	e.fog_sun_scatter = 0.0
+	if _part_list.is_empty():
+		_part_list = _parts(self, [])
+	for p in _part_list:
+		if p.has_method("sky"):
+			p.sky(e)       # a part with a sky of its own (sunset_sky.gd) puts it behind everything
 	_env = e
 	return e
 
@@ -268,6 +289,21 @@ func seats(floor_y: float) -> Dictionary:
 func crowd_opts() -> Dictionary:
 	return {"robe": [tone("tint"), tone("base")], "skin": [tone("skin"), tone("paper")],
 		"pillow": [tone("deep"), tone("shade")], "shimpan_color": tone("shade")}
+
+
+## The venue's `wind` in `n`'s own frame (x, z), for a part's shader.
+func local_wind(n: Node3D) -> Vector2:
+	var w := n.global_transform.basis.inverse() * Vector3(wind.x, 0.0, wind.y)
+	return Vector2(w.x, w.z)
+
+
+## The stands' cutaway for the crowd (crowd.gdshaderinc crowd_cut): the first
+## part that has one (bleachers.gd), else none.
+func crowd_cut() -> Vector2:
+	for p in _part_list:
+		if p.has_method("crowd_cut"):
+			return p.crowd_cut()
+	return Vector2.ZERO
 
 
 func plan(data: Dictionary, win: Dictionary, thuds: Array) -> void:

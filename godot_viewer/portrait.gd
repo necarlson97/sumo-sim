@@ -151,6 +151,10 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			var rest := {"name": info.get("name", prefix), "prefix": prefix,
 				"eyes": info.get("eyes"), "mouth": info.get("mouth")}
 			face.setup(rest, TICK, LOOP, Vector3(p[0], p[1], p[2]), g["size"][0])
+			face.tint(Color(g["rgba"][0], g["rgba"][1], g["rgba"][2]))
+			# ... but a knock shuts its eyes at the bout's time (show_wounds)
+			face.knock_t = Face.knocks(data, prefix)
+			face.knock_clock = INF
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup({"name": info.get("name", prefix), "prefix": prefix}, TICK, int(LOOP / TICK) + 1, pivots)
@@ -168,10 +172,13 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 		nosebleed.setup(self, wounds)
 
 
-## Show the bruises laid by replay time `until` (s). Blood is drawn as wounds
-## has it now: its sim runs elsewhere.
+## Show the bruises laid by replay time `until` (s), and shut the eyes if a
+## knock (face.gd knocks) just landed. Blood is drawn as wounds has it now: its
+## sim runs elsewhere.
 func show_wounds(until: float) -> void:
 	wounds_until = until
+	if face:
+		face.knock_clock = until
 
 
 ## Orthographic camera fitted to the posed body: from just above the head down

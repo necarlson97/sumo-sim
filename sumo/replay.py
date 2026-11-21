@@ -106,10 +106,22 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
 
 
 def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = None,
-                  values: list[float] | None = None, props=None):
-    """`props`: indices of the wrestlers that are props (driven by a frozen policy or
-    held by the stage, never trained: the viewer draws them monochrome, with no
-    card). None: everyone but wrestler A, as in any training stage; a bout passes ()."""
+                  values: list[float] | None = None, props=None) -> dict:
+    """Write the episode's replay to `path`, its measurements (sumo/measure.py) on
+    the first line; returns those measurements."""
+    from .measure import measure, write_with_head
+    data = build_replay(env, frames, meta, values, props)
+    head = measure(data)
+    write_with_head(data, path, head)
+    return head
+
+
+def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
+                 values: list[float] | None = None, props=None) -> dict:
+    """The replay's data (what a replay file holds). `props`: indices of the
+    wrestlers that are props (driven by a frozen policy or held by the stage,
+    never trained: the viewer draws them monochrome, with no card). None: everyone
+    but wrestler A, as in any training stage; a bout passes ()."""
     m = env.model
     nb = m.nbody - 1
     geoms = []
@@ -305,5 +317,11 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     train = _train_log(env, len(frames), values)
     if train:
         data["train"] = train
-    with open(path, "w") as fh:
-        json.dump(data, fh, separators=(",", ":"))
+    # the measurements' own signals (sumo/measure.py), per wrestler: "limit" joints
+    # driven past their stop (injuries.JointLoads.log), "head" head jolts (SumoEnv._note_head)
+    jl = getattr(env, "joint_loads", None)
+    hl = getattr(env, "head_log", None)
+    if jl is not None or hl is not None:
+        data["signals"] = {**({"limit": [list(x) for x in jl.log]} if jl is not None else {}),
+                           **({"head": [list(x) for x in hl]} if hl is not None else {})}
+    return data

@@ -20,6 +20,9 @@ extends Control
 ## Keys: Space pause · ← → step · R restart · [ ] speed · F follow · Esc quit
 ## (or back from a solo cell); click a cell to toggle it full-window; drag orbit,
 ## wheel zoom; the bar at the bottom scrubs.
+## Paging: --page=N shows N replays at a time (the cells sized to the ones on the
+## page), PgDn / PgUp step through the pages (Home / End: first / last), and
+## --start-page=K (1-based) opens on page K. Only the page's replays are loaded.
 ## Still: `-- --shot=/abs/out.png [--at=S]` saves the whole grid and quits.
 
 const Style = preload("res://style.gd")
@@ -32,6 +35,8 @@ const BAR_H := 46.0
 const CLICK_SLOP := 5.0                # px a press may move and still count as a click
 
 var files: PackedStringArray = []
+var page_size := 0                     # replays per page (0: all on one)
+var page := 0                          # current page, 0-based
 var cols := 0
 var shrink := 1
 var fx := {"icons": true, "sagari": true}
@@ -53,6 +58,7 @@ var grid: Control
 var bar: HSlider
 var clock: Label
 var status: Label
+var page_label: Label
 var press_at = null                    # where the left button went down (null: up)
 var dragged := false
 
@@ -60,6 +66,9 @@ var dragged := false
 func _ready() -> void:
 	get_tree().root.theme = Style.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# The whole-window root must let mouse events through, or the GUI marks them
+	# handled and _unhandled_input (orbit, zoom, click to solo) never sees them.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dir := ""
 	var globs := "*.json"
 	for arg in OS.get_cmdline_user_args():
@@ -73,6 +82,10 @@ func _ready() -> void:
 			globs = v
 		elif arg.begins_with("--cols="):
 			cols = maxi(int(v), 1)
+		elif arg.begins_with("--page="):
+			page_size = maxi(int(v), 0)
+		elif arg.begins_with("--start-page="):
+			page = maxi(int(v) - 1, 0)
 		elif arg.begins_with("--shrink="):
 			shrink = clampi(int(v), 1, 8)
 		elif arg.begins_with("--fx="):
@@ -108,9 +121,7 @@ func _ready() -> void:
 		for f in found:
 			files.append(f)
 	_build_ui()
-	for f in files:
-		_add_cell(f)
-	_layout()
+	_show_page(page)
 	resized.connect(_layout)
 	if files.is_empty():
 		status.text = "no replays: --replays=/abs/a.json,... or --dir=/abs/dir [--match=*_x.json]"
@@ -120,6 +131,36 @@ func _abs(p: String) -> String:
 	if p.is_absolute_path():
 		return p
 	return ProjectSettings.globalize_path("res://").path_join("..").path_join(p).simplify_path()
+
+
+# ---------------------------------------------------------------------- pages
+
+func _pages() -> int:
+	if page_size <= 0 or files.is_empty():
+		return 1
+	return ceili(float(files.size()) / page_size)
+
+
+## Swap the grid's cells for page p's (clamped): the old viewers are freed, the
+## new ones load one a frame as at the start. The clock carries on.
+func _show_page(p: int) -> void:
+	page = clampi(p, 0, _pages() - 1)
+	for c in cells:
+		grid.remove_child(c["root"])
+		c["root"].queue_free()
+	cells.clear()
+	to_load = 0
+	solo = -1
+	var n := files.size() if page_size <= 0 else page_size
+	var first := page * n
+	for i in range(first, mini(first + n, files.size())):
+		_add_cell(files[i])
+	bar.max_value = maxf(_span(), 1.0)
+	_layout()
+	if _pages() > 1:
+		page_label.text = "page %d / %d  (%d–%d of %d)" % [page + 1, _pages(), first + 1,
+			mini(first + n, files.size()), files.size()]
+	page_label.visible = _pages() > 1
 
 
 # ---------------------------------------------------------------------- cells
@@ -460,7 +501,11 @@ func _build_ui() -> void:
 	row.add_child(bar)
 	status = Style.label("", 12, Style.INK_SOFT, 700)
 	row.add_child(status)
-	var keys := Style.label("SPACE pause · ← → step · R restart · [ ] speed · F follow · click a cell: solo · drag orbit · wheel zoom", 11, Style.INK_SOFT, 700)
+	page_label = Style.label("", 12, Style.INK, 800)
+	page_label.visible = false
+	row.add_child(page_label)
+	var keys := Style.label("SPACE pause · ← → step · R restart · [ ] speed · F follow%s · click a cell: solo · drag orbit · wheel zoom"
+		% (" · PGUP PGDN page" if page_size > 0 and page_size < files.size() else ""), 11, Style.INK_SOFT, 700)
 	row.add_child(keys)
 
 
@@ -511,3 +556,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				speed = minf(8.0, speed * 2.0)
 			KEY_F:
 				follow = not follow
+			KEY_PAGEDOWN:
+				if page < _pages() - 1:
+					_show_page(page + 1)
+			KEY_PAGEUP:
+				if page > 0:
+					_show_page(page - 1)
+			KEY_HOME:
+				if page != 0:
+					_show_page(0)
+			KEY_END:
+				if page != _pages() - 1:
+					_show_page(_pages() - 1)

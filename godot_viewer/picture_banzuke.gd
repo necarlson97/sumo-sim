@@ -413,7 +413,7 @@ func _flatten(root: Node) -> void:
 func _flatten_material(m: ShaderMaterial) -> void:
 	if m.shader == null:
 		return
-	if m.shader.resource_path.ends_with("outline.gdshader"):
+	if m.shader.resource_path.ends_with("outline.gdshader") or m.shader.resource_path.ends_with("outline_through.gdshader"):
 		var c: Color = m.get_shader_parameter("color")
 		m.set_shader_parameter("color", c.lerp(Ink.INK, PRINT_OUTLINE))
 		return

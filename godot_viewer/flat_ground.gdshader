@@ -4,7 +4,7 @@
 // and dotted lines along the middle of the ring of bales and of the square of
 // bales at the top's edge, each dot as wide as the starting lines.
 shader_type spatial;
-render_mode specular_disabled, cull_disabled, depth_draw_always;
+render_mode specular_disabled, cull_disabled, depth_draw_always, depth_prepass_alpha;   // (in the depth texture: outline_through.gdshader)
 #include "res://look.gdshaderinc"
 
 uniform vec3 clay : source_color = vec3(0.84, 0.81, 0.87);
@@ -66,5 +66,5 @@ void fragment() {
 
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, 0.2, 0.9);
-	DIFFUSE_LIGHT += look_reach(ATTENUATION, LIGHT_IS_DIRECTIONAL) * LIGHT_COLOR / PI * mix(vec3(1.0), shade, s);
+	look_light(DIFFUSE_LIGHT, SPECULAR_LIGHT, ALBEDO, look_reach_at(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, dot(NORMAL, LIGHT)) * LIGHT_COLOR / PI * mix(vec3(1.0), shade, s), LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT);
 }

@@ -79,8 +79,9 @@ static func _breath_weight(b: int, y: float, hip_y: float, sh_y: float) -> float
 ## announcer_figure.gd part_xforms() order) in UV2.x, its
 ## breath weight (_breath_weight) in UV2.y: surface 0 skin, 1 robe,
 ## low poly. The crowd's shader poses the parts (crowd.gdshaderinc). Built by
-## a throwaway figure, a new mesh each call.
-static func crowd_mesh(n: String, host: Node) -> ArrayMesh:
+## a throwaway figure, a new mesh each call. `flipped` reverses the triangles'
+## winding, for instances drawn mirrored.
+static func crowd_mesh(n: String, host: Node, flipped := false) -> ArrayMesh:
 	var fig = load("res://spectator.gd").new()
 	fig.low_poly = true
 	host.add_child(fig)
@@ -124,6 +125,11 @@ static func crowd_mesh(n: String, host: Node) -> ArrayMesh:
 		a[Mesh.ARRAY_VERTEX] = verts
 		a[Mesh.ARRAY_NORMAL] = norms
 		a[Mesh.ARRAY_TEX_UV2] = uv2
+		if flipped:
+			for q in range(0, index.size(), 3):
+				var tmp := index[q + 1]
+				index[q + 1] = index[q + 2]
+				index[q + 2] = tmp
 		a[Mesh.ARRAY_INDEX] = index
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	host.remove_child(fig)

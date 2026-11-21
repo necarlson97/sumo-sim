@@ -9,6 +9,22 @@ const Style = preload("res://style.gd")
 const VenueMesh = preload("res://venues/venue_mesh.gd")
 const CameraCollide = preload("res://camera_collide.gd")
 
+static var _cutaway := -1
+
+
+## Whether parts cut themselves away round the camera (walls, stands and their
+## crowd, roof sections, fire pits on the near side, a roof seen from above).
+## Off unless `-- --cutaway` asks, so a camera can stand amongst the crowd;
+## never in the editor. Every part with a camera cutaway checks this.
+static func cutaway() -> bool:
+	if _cutaway < 0:
+		var on := false
+		for a in OS.get_cmdline_user_args():
+			if a == "--cutaway" or a == "--cutaway=1":
+				on = true
+		_cutaway = 1 if on and not Engine.is_editor_hint() else 0
+	return _cutaway == 1
+
 
 func build(v: Node) -> void:
 	for c in get_children():

@@ -15,7 +15,7 @@ At difficulty 0 each dial sits at the low end of its range, at 1 at the top.
 Past 1 (`top`, train.py --difficulty-max; the ladder's DIFFICULTY_MAX): a type
 that keeps passing at 1 goes on, training harder than it is judged. Only the
 OVERSHOOT dials follow it, carried on along their line (push: (0.6, 0.8) at 1.5 is
-0.9); the rest stay at their top (body randomization can't draw more than the whole
+0.9; recover's release, -0.6 -> 0, only starts at 1: 0.3 at 1.5); the rest stay at their top (body randomization can't draw more than the whole
 league, a hand-hold more than gone). The gate is still judged at 1.
 
 Adapting (`Adapter`, run by train.py's DifficultyCallback), in the spirit of
@@ -48,7 +48,7 @@ import os
 from . import run_dirs
 
 STATE_FILE = "difficulty.json"
-OVERSHOOT = {"push"}          # dials carried on past difficulty 1 (module docstring)
+OVERSHOOT = {"push", "release"}          # dials carried on past difficulty 1 (module docstring)
 
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:

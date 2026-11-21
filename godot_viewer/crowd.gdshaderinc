@@ -17,6 +17,12 @@
 // same on the CPU (for faces): change both together.
 
 uniform sampler2D crowd_bones : filter_nearest, repeat_disable;
+// A venue's stands cut away round the camera (bleachers.gd): a bowl of `x`
+// straight sections (0: no cut) whose podiums stand `y` m out; a spectator
+// sitting further out than that is hidden while the camera (crowd_cam, xz)
+// stands outside their section's podium plane, as the section itself is.
+uniform vec2 crowd_cut = vec2(0.0);
+uniform vec2 crowd_cam = vec2(0.0);
 uniform float crowd_time = 0.0;        // s, replay time
 uniform float crowd_fps = 30.0;        // frames per second in the texture
 uniform int crowd_bone_count = 17;
@@ -66,6 +72,17 @@ vec3 crowd_idle_offset(float id, float w, bool head) {
 
 // Pose `v` / `n` (the mesh's still pose) by this instance's clip at crowd_time,
 // then idle it (`uv2`: the mesh's UV2, `id`: INSTANCE_ID).
+// Whether the spectator sitting at `o` (world) is cut away (crowd_cut).
+bool crowd_hidden(vec3 o) {
+	if (crowd_cut.x < 3.0) {
+		return false;
+	}
+	float step_a = TAU / crowd_cut.x;
+	float a = round(atan(o.x, -o.z) / step_a) * step_a;
+	vec2 d = vec2(sin(a), -cos(a));
+	return dot(o.xz, d) > crowd_cut.y && dot(crowd_cam, d) > crowd_cut.y;
+}
+
 void crowd_pose(inout vec3 v, inout vec3 n, vec4 custom, vec2 uv2, int id) {
 	float bone = uv2.x;
 	int row = int(custom.y + 0.5);

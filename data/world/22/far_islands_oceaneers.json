@@ -1,0 +1,23 @@
+{
+ "stable": "oceaneers",
+ "seed": 22,
+ "station": [
+  0.10286,
+  0.3138
+ ],
+ "venue": [
+  0.02791,
+  0.31642
+ ],
+ "open_bearing": 268,
+ "az_from": 62.5625,
+ "az_span": 64.55,
+ "el_from": -0.15,
+ "el_span": 4.7,
+ "el_top": 3.681,
+ "aura_texels": 16,
+ "reach_km": 260.0,
+ "km_per_unit": 300.0,
+ "height_m": 5500.0,
+ "peak_power": 1.35
+}

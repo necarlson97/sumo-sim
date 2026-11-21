@@ -1,0 +1,17 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/fire_pit.gd" id="fire_pit"]
+[ext_resource type="Script" path="res://venues/parts/sunset_sky.gd" id="sunset_sky"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "volcanics"
+crowd_mode = "off"
+wind = Vector2(0.12, 0.05)
+
+[node name="Fire" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, -5)
+script = ExtResource("fire_pit")
+
+[node name="Sky" type="Node3D" parent="Props"]
+script = ExtResource("sunset_sky")

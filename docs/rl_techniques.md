@@ -531,7 +531,17 @@ quick sweep (`runs/ladder.log`, 2026-11-15).
   score, not the highest training return: with the difficulty moving and the
   teacher reweighting, return is highest on the easy stretches. (It used to be
   the worst body's gate ratio, which was mostly the unluckiest body's draw.) A
-  best scored on other seeds is re-scored before it is compared.
+  best scored on other seeds, or without per-episode outcomes, is re-scored
+  before it is compared.
+- **Paired comparisons** (`ladder.paired`, since 2026-11-20): every policy meets
+  the same episodes, so two evals are compared episode by episode, with the
+  standard error of the difference from the episodes where they disagree. A
+  newer policy replaces `best.zip`, and a stage counts as **forgotten**, only past
+  `PAIRED_Z` = 2 standard errors. On drills_simple two checkpoints flip 30-45% of
+  the seeds, so at 50 episodes that is ~0.18 of success. Before, any higher
+  score replaced best (its stored score crept up on luck), and "forgotten" was a
+  flat 0.1 of gate score, half an episode on the worst body, which flagged an
+  unchanged policy ~37% of the time.
 - **Eval size from the noise**: harder_perturbed evaluates 20 episodes per body,
   because at 10 one body's success has a standard error of ~0.13 around a 0.8
   policy, and a good one would fail on luck.

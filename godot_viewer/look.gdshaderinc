@@ -26,6 +26,21 @@ float look_shade(vec3 normal, vec3 light, float attenuation, float softness, flo
 	return 1.0 - lit;
 }
 
+// Adds one light's contribution `c` (what would go on DIFFUSE_LIGHT) from a
+// light() function. A local light marked as capped (light_specular 0.25, so
+// SPECULAR_AMOUNT 0.5: a venue's spotlights, light_truss.gd) doesn't add up
+// where it overlaps another capped one: each surface takes the brightest of
+// them, never more than one light's colour. It goes on SPECULAR_LIGHT
+// (unused otherwise: these shaders write their own light()) times the
+// albedo, kept with max().
+void look_light(inout vec3 diffuse, inout vec3 specular, vec3 albedo, vec3 c, bool directional, float amount) {
+	if (!directional && amount < 0.75) {
+		specular = max(specular, albedo * c);
+	} else {
+		diffuse += c;
+	}
+}
+
 // Faint diagonal pen hatching in screen space, for the shaded side.
 float look_hatch(vec2 frag) {
 	return smoothstep(0.55, 0.85, fract((frag.x + frag.y) / 5.0));
@@ -39,4 +54,17 @@ float look_hatch(vec2 frag) {
 // clusters hand it).
 float look_reach(float attenuation, bool directional) {
 	return directional ? 1.0 : smoothstep(0.0, 0.03, attenuation);
+}
+
+// look_reach for a light() that knows more: a capped local light (see
+// look_light: SPECULAR_AMOUNT < 0.75, a venue's spotlight) is cut at the
+// middle of its shadow's penumbra rather than its first trace (the soft
+// filter's penumbra is dithered, and a cut near 0 turned it into ragged
+// blotches on the bodies), and only lights surfaces turned toward it (`ndl`),
+// so its edge on a body is the clean terminator, not self-shadow acne.
+float look_reach_at(float attenuation, bool directional, float amount, float ndl) {
+	if (!directional && amount < 0.75) {
+		return smoothstep(0.4, 0.6, attenuation) * smoothstep(0.0, 0.08, ndl);
+	}
+	return look_reach(attenuation, directional);
 }

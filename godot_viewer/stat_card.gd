@@ -24,6 +24,8 @@ const Poses = preload("res://poses.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 const Verbose = preload("res://stat_card_verbose.gd")
 const BodyStamina = preload("res://body_stamina.gd")
+const CanonTime = preload("res://canon_time.gd")
+const Ledger = preload("res://canon_ledger.gd")
 
 const PORTRAIT_W := 300.0      # the portrait's part of the card
 const COL := 74.0               # the stamina figure's column, right of the portrait (wide enough for the info panel's style row)
@@ -261,7 +263,10 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 	st.add_child(Style.label(str(stable.get("name", "No stable")), 14, Style.INK_SOFT, 700))
 	if w.has("starting_age"):
 		st.add_child(Style.label("·", 14, Style.GRAY_3, 800))
-		var age := Style.label("%d yrs" % floori(Roster.age(w)), 14, Style.INK_SOFT, 700)
+		var led = Ledger.shared()      # their canon age on the replay's day (canon_time.gd)
+		var age := Style.label("%d yrs" % led.cal.age_at(id, w, led.at_meta(meta)), 14, Style.INK_SOFT, 700)
+		age.mouse_filter = Control.MOUSE_FILTER_PASS
+		age.tooltip_text = "Born " + CanonTime.pretty(led.cal.born(id, w))
 		st.add_child(age)
 	col.add_child(st)
 	if not w.is_empty():

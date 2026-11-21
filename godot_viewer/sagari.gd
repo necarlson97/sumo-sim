@@ -377,7 +377,7 @@ func _build_meshes() -> void:
 		mm.instance_count = N * (k - 1)
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		mi.material_override = Style.toon(s["color"], 0.0)     # no outline
+		mi.material_override = Style.toon(s["color"], 0.0, true)     # no outline; a body's (outline_through.gdshader)
 		add_child(mi)
 		_links.append(mi)
 		var box := BoxMesh.new()

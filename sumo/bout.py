@@ -28,7 +28,7 @@ class BoutSpec:
     replay: str | None = None   # write a Godot replay here
     meta: dict = field(default_factory=dict)   # passed back untouched
     replay_meta: dict = field(default_factory=dict)   # extra meta for the replay (any JSON)
-    # joint areas each side has wrapped from earlier injuries (injuries.wrapped), for the replay
+    # joint areas each side has wrapped from earlier injuries (conditions.History.wrapped), for the replay
     wraps: tuple[list, list] = ([], [])
 
 
@@ -46,6 +46,8 @@ class BoutResult:
     injuries: tuple[list, list] = ([], [])
     # each side's strikes landed (sumo/strikes.py): {"n": count, "smack": summed smacking force, N}
     strikes: tuple[dict, dict] = ({"n": 0, "smack": 0.0}, {"n": 0, "smack": 0.0})
+    # the bout's measurements (sumo/measure.py), whether or not a replay was written
+    measure: dict = field(default_factory=dict)
 
 
 def strike_totals(env, i: int) -> dict:
@@ -56,7 +58,7 @@ def strike_totals(env, i: int) -> dict:
 def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     """`env` must be a two-wrestler SumoEnv on the sumo stage."""
     env.set_athletes([spec.east, spec.west])
-    env.record = spec.replay is not None
+    env.record = True      # always: the measurements need the recording (the file only if spec.replay)
     env.track_joints = True
     obs, _ = env.reset(seed=spec.seed)
     env.stage._policy = policies[1]           # the stage drives wrestler B
@@ -87,20 +89,23 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     else:
         kimarite, finish = classify(env, winner)
     injuries = tuple(env.joint_loads.injuries(i) for i in range(2))
+    from .measure import measure, write_with_head
+    from .replay import build_replay
+    data = build_replay(env, env.frames,
+                        {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
+                         "kimarite": kimarite, "finish": finish,
+                         "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
+                         "injuries": {"east": injuries[0], "west": injuries[1]},
+                         **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
+                         **spec.replay_meta},
+                        props=())          # a real bout: both wrestlers are themselves
+    head = measure(data)
     if spec.replay:
-        from .replay import export_replay
         os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
-        export_replay(env, env.frames, spec.replay,
-                      {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
-                       "kimarite": kimarite, "finish": finish,
-                       "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
-                       "injuries": {"east": injuries[0], "west": injuries[1]},
-                       **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
-                       **spec.replay_meta},
-                      props=())          # a real bout: both wrestlers are themselves
+        write_with_head(data, spec.replay, head)
     drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
     strikes = tuple(strike_totals(env, i) for i in range(2))
-    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes)
+    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes, head)
 
 
 # ---------------------------------------------------------------------- workers

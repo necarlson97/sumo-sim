@@ -115,16 +115,24 @@ LADDER = [
          # max_steps 60M (was 40M; 2026-11-17: a ~9 h unattended ladder climb at ~43 min per chunk)
          chunk=5e6, max_steps=60e6, gate=0.75, metric=("track", 0.35), also=[("height_hold", 0.5)],
          eval_episodes=20, ent_coef=0.002, difficulty=dict(push=(0.6, 0.8))),
-    # recover (stages.Recover, sumo/recover.py): starts already falling, within what a person
-    # catches with a step or two, and stay up: "tipped" (the body set rotating about the feet,
-    # its extrapolated CoM up to `tip` x leg length past the soles' edge) and "pressed" (a
-    # sustained lean on the chest, up to `lean` x body weight), backward-biased, from a crouch
-    # at an asked-for height. Added 2026-11-20 below rungs already trained (from the drills'
-    # falls: A going over backwards under B's weight), so it climbed as a detour (glossary
-    # "Worked on"). At the gate's top dials the policies of the time held ~20-35%.
+    # recover (stages.Recover, sumo/recover.py): starts off balance, within what a person
+    # catches with a step or two, and stay up, from a crouch at an asked-for height:
+    # "catch" (the body set falling about the feet, its extrapolated CoM up to `tip` x leg
+    # length past the soles' edge), "angled" (leaned up to `angle` deg with hands and feet
+    # moved up to `reach` m, let go from rest) and "pressed" (a sustained lean on the chest,
+    # up to `lean` x body weight), backward-biased. Added 2026-11-20 below rungs already
+    # trained (from the drills' falls: A going over backwards under B's weight), so it climbs
+    # as a detour (glossary "Worked on"). v1 (40M steps, tipped / pressed only, still pay all
+    # episode, k drawn from -0.3 up): 0.38 -> 0.46, never a catch step.
     dict(stage="recover", rehearse=["harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=40e6, gate=0.6, eval_episodes=20, ent_coef=0.002,
-         difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3))),
+         # release: angled let go tipping, only past difficulty 1 (difficulty.OVERSHOOT; 2026-11-20:
+         # angled reached 1.5 in its first chunk, its starts mostly resting inside the feet)
+         # hand_hold: gravity lowered (Recover.grav_min at full help), full up to difficulty 0.5,
+         # gone at 1 (2026-11-20: no catch step at ~30M steps; a slower fall let its late
+         # steps land: 9 -> 15-16 of 24 hard catch starts survived)
+         difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3), angle=(10.0, 30.0), reach=(0.05, 0.3),
+                         release=(-0.6, 0.0), hand_hold=(2.0, 0.0))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
@@ -160,7 +168,10 @@ LADDER = [
     # 2026-11-19: before, stalling on them out-earned winning; the first run, archived as
     # _live/median_drills_push_v1, fell to 0.06 success by 25M steps).
     dict(stage="drills_simple", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=40e6, gate=0.5,
+         # scored: the pass rules since 2026-11-20 (wins by elements: push / pull / belt,
+         # the hatakikomi fix, relative winner_into); best.zip's 0.52 was from before them
+         # (hiki 0.85 on the old pelvis-yaw artifact), so it's re-scored on its next keep_best
+         chunk=5e6, max_steps=40e6, gate=0.5, scored="elements-2026-11-20",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5))),
     # drills_advanced: drills_simple's slots plus yotsu, tsuppari, henka, tsuri (stages.DrillsAll).
@@ -228,7 +239,7 @@ BACKSLIDE = 0.2
 DIFFICULTY_UP = 0.5
 DIFFICULTY_DOWN = 0.25
 # A type that keeps passing at difficulty 1 goes on to this, training harder than it
-# is judged: only the push dial follows past 1 (difficulty.OVERSHOOT), e.g. harder_perturbed's
+# is judged: only push and recover's release follow past 1 (difficulty.OVERSHOOT), e.g. harder_perturbed's
 # (0.6, 0.8) to 0.9. From 2026-11-17, when every harder_perturbed type had reached 1 and
 # the gate (0.75 on each body) was still short on three bodies.
 DIFFICULTY_MAX = 1.5
@@ -382,6 +393,7 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
     kinds = kinds or [None] * len(seeds)
     nominal = env.stage.episode_types() if any(kinds) else {}
     recs = []
+    kinds = list(kinds)
     for seed, kind in zip(seeds, kinds):
         if setup:
             setup(seed)
@@ -420,6 +432,10 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
     sm = {k: (rate[k] * len(g) + 1) / (len(g) + 2) for k, g in groups.items()}
     out["success_se"] = float(np.sqrt(sum(w[k] ** 2 * sm[k] * (1 - sm[k]) / len(g)
                                           for k, g in groups.items())))
+    # each episode's outcome, its weight in "success" (they sum to 1) and its stratum (its
+    # type), in seed order: another policy's eval on the same seeds pairs with it (paired)
+    out["per_ep"] = {"ok": [ok for _, ok, _ in recs], "w": [w[k] / len(groups[k]) for k, _, _ in recs],
+                     "s": [str(k) for k, _, _ in recs]}
     return out
 
 
@@ -478,13 +494,16 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
             real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
             env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
         bodies[name] = _episodes(env, pol, stage, eval_seeds(len(kinds), b), setup, kinds)
-    keys = dict.fromkeys(k for b in bodies.values() for k in b if k not in ("types", "success_se"))
+    keys = dict.fromkeys(k for b in bodies.values() for k in b if k not in ("types", "success_se", "per_ep"))
     overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
     overall["success_se"] = float(np.sqrt(sum(b["success_se"] ** 2 for b in bodies.values())) / len(bodies))
     if any("types" in b for b in bodies.values()):
         tk = dict.fromkeys(t for b in bodies.values() for t in b.get("types", {}))
         overall["types"] = {t: float(np.mean([b["types"][t] for b in bodies.values() if t in b.get("types", {})]))
                             for t in tk}
+    overall["per_ep"] = {"ok": [x for b in bodies.values() for x in b["per_ep"]["ok"]],
+                         "w": [x / len(bodies) for b in bodies.values() for x in b["per_ep"]["w"]],
+                         "s": [f"{name}:{x}" for name, b in bodies.items() for x in b["per_ep"]["s"]]}
     return {**overall, "body_difficulty": body_difficulty, "bodies": bodies, **push}
 
 
@@ -492,6 +511,57 @@ def rounded(x):
     if isinstance(x, dict):
         return {k: rounded(v) for k, v in x.items()}
     return round(x, 3) if isinstance(x, float) else x
+
+
+def shown(x):
+    """rounded(x) for the log: without the per-episode outcomes (per_ep)."""
+    if isinstance(x, dict):
+        return {k: shown(v) for k, v in x.items() if k != "per_ep"}
+    return round(x, 3) if isinstance(x, float) else x
+
+
+# Two evals of the same gate meet the same episodes (eval_seeds), so they compare
+# paired: per episode, did one policy win where the other lost? A difference counts only
+# when it is PAIRED_Z standard errors of the paired difference: on drills_simple two
+# checkpoints flip 30-45% of the seeds against each other, so at 50 episodes that is
+# about 0.18 of success, and a change of less is noise (2026-11-20).
+PAIRED_Z = 2.0
+
+
+def paired(new: dict, old: dict) -> tuple[float, float] | None:
+    """(success of `new` minus `old`, its standard error), from two gate evals on the
+    same episodes; None if either has no per-episode outcomes (an eval from before
+    2026-11-20) or they weren't the same episodes. The variance of each episode's
+    difference is pooled within strata (episode type x eval body, whose weights
+    differ), floored at one flipped episode's worth so two policies that agree on
+    every episode still get a non-zero error."""
+    a, b = new.get("per_ep"), old.get("per_ep")
+    if (not a or not b or a["s"] != b["s"] or len(a["ok"]) != len(b["ok"])
+            or not np.allclose(a["w"], b["w"])):
+        return None
+    d = np.asarray(a["ok"], float) - np.asarray(b["ok"], float)
+    w = np.asarray(a["w"], float)
+    strata = np.asarray(a["s"])
+    ss, dof, var_w = 0.0, 0, 0.0
+    for k in dict.fromkeys(a["s"]):
+        m = strata == k
+        n = int(m.sum())
+        ss += float(((d[m] - d[m].mean()) ** 2).sum())
+        dof += n - 1
+        var_w += float(w[m].sum()) ** 2 / n
+    s2 = max(ss / dof if dof > 0 else 1.0, 1.0 / len(d))
+    return float((w * d).sum()), float(np.sqrt(s2 * var_w))
+
+
+def lost_to(new: dict, old: dict, rung) -> tuple[bool, str]:
+    """Has `new` forgotten what `old` had on `rung`'s gate? Paired: success lower by
+    PAIRED_Z standard errors. Without per-episode outcomes, the old rule: gate score
+    more than FORGOT under."""
+    p = paired(new, old)
+    if p is None:
+        return gate_score(rung, new) < gate_score(rung, old) - FORGOT, "by gate score"
+    diff, se = p
+    return diff < -PAIRED_Z * se, f"paired {diff:+.2f} +- {se:.2f}"
 
 
 def passes(rung, res) -> bool:
@@ -569,7 +639,13 @@ def keep_best(rung, res, used) -> None:
     training return, as train.py keeps it: with the difficulty moving (and the teacher
     leaning on some episode types), return is highest on the easy stretches. Kept in
     best.json. (Until 2026-11-16 it went by gate_score alone: the worst eval body, a
-    min over five ~20-episode estimates, so largely the unluckiest body's draw.)"""
+    min over five ~20-episode estimates, so largely the unluckiest body's draw.)
+
+    latest.zip takes over only on a real gain: its pundit score above best's by PAIRED_Z
+    standard errors of their paired success difference (same episodes: `paired`). Until
+    2026-11-20 any higher score did, so best.zip swapped on chunk-to-chunk noise of ~0.1-0.2
+    and best.json's score crept up on luck (the highest of several draws), which every
+    later chunk then had to beat."""
     if not dials(rung):
         return
     d = run_dir(rung["stage"])
@@ -582,9 +658,11 @@ def keep_best(rung, res, used) -> None:
     if old and "pundit_score" not in old and "eval" in old:    # a best.json from before the pundit
         old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
     best = os.path.join(d, "best.zip")
-    if old and (old.get("seeds") != EVAL_SEEDS or old.get("scored") != rung.get("scored"))             and os.path.exists(best):
+    if (old and (old.get("seeds") != EVAL_SEEDS or old.get("scored") != rung.get("scored")
+                 or paired(res, old.get("eval", {})) is None) and os.path.exists(best)):
         # scored on other episodes, or by other rules (the rung's `scored` tag, bumped when
-        # its success or metrics change): not comparable, so score best.zip again now
+        # its success or metrics change), or kept without its per-episode outcomes (before
+        # 2026-11-20): not comparable, so score best.zip again now
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         ev = evaluate(rung["stage"], best, opponent=opp, **judged_at(rung))
         was = old.get("pundit_score")
@@ -593,10 +671,19 @@ def keep_best(rung, res, used) -> None:
                    scored=rung.get("scored"))
         save_state(path, old)
         log(f"{rung['stage']}: best.zip re-scored (eval seeds v{EVAL_SEEDS}, rules {rung.get('scored')}): pundit score "
-            f"{old['pundit_score']:.3f} +- {ev.get('success_se', 0):.3f} (was {was}) {json.dumps(rounded(ev))}")
-    if old and os.path.exists(os.path.join(d, "best.zip")) and \
-            (old.get("pundit_score", -1.0), old["gate_score"]) >= new:
-        return
+            f"{old['pundit_score']:.3f} +- {ev.get('success_se', 0):.3f} (was {was}) {json.dumps(shown(ev))}")
+    if old and os.path.exists(best):
+        p = paired(res, old.get("eval", {}))
+        if p is None:           # (can't be paired: the old rule)
+            if (old.get("pundit_score", -1.0), old["gate_score"]) >= new:
+                return
+        else:
+            diff, se = p
+            gain = new[0] - old.get("pundit_score", -1.0)
+            if gain <= PAIRED_Z * se:
+                log(f"{rung['stage']}: best.zip kept (pundit score {new[0]:.3f} vs its {old['pundit_score']:.3f}: "
+                    f"{gain:+.3f}, paired success {diff:+.2f} +- {se:.2f}; needs more than {PAIRED_Z * se:.2f})")
+                return
     copy_pair(latest, os.path.join(d, "best.zip"))
     save_state(path, {"pundit_score": new[0], "gate_score": new[1], "success": round(res["success"], 4), "seeds": EVAL_SEEDS,
                       "scored": rung.get("scored"),
@@ -607,7 +694,10 @@ def keep_best(rung, res, used) -> None:
 
 REGRESSION_FILE = "regression.json"
 BASELINE_FILE = "regression_baseline.json"
-FORGOT = 0.1          # gate score this far under the earlier rung's own policy: "forgotten"
+# gate score this far under the earlier rung's own policy: "forgotten", when the two evals
+# can't be paired (lost_to; paired, they go by PAIRED_Z). At gate 0.5 one episode on the
+# worst body moves the gate score by 0.2, so this flagged an unchanged policy ~37% of the time
+FORGOT = 0.1
 
 
 def _regress_one(job):
@@ -627,7 +717,7 @@ def _regress_one(job):
 def _baseline_key(stage: str) -> dict:
     """What a cached baseline was measured with (re-measured when any of it changes)."""
     own = best_of(stage)
-    return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
+    return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, "per_ep": 1, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
 
 
 def regression(rung) -> dict:
@@ -639,7 +729,7 @@ def regression(rung) -> dict:
     (before body randomization, say) or been promoted by hand, so its own policy may
     miss its gate today too. So each earlier rung's own best.zip is scored the same way
     (its baseline, cached in its run dir as regression_baseline.json), and a rung counts
-    as forgotten when the new policy's gate score falls more than FORGOT under it.
+    as forgotten when the new policy's success falls significantly under it (lost_to).
     Every evaluation runs in its own process; results go to runs/<run>/regression.json
     and ladder.log."""
     st = rung["stage"]
@@ -670,16 +760,16 @@ def regression(rung) -> dict:
     for r in earlier:
         res, b = mine[r["stage"]], base[r["stage"]]
         ok, score, own = passes(r, res), gate_score(r, res), gate_score(r, b)
-        lost = score < own - FORGOT
+        lost, how = lost_to(res, b, r)
         out[r["stage"]] = {"passes": ok, "gate_score": round(score, 3), "own_gate_score": round(own, 3),
-                           "forgotten": lost, **rounded(res), "own": rounded(b)}
+                           "forgotten": lost, "forgotten_by": how, **shown(res), "own": shown(b)}
         worst = ""
         if "bodies" in res:
             name, wb = min(res["bodies"].items(), key=lambda kv: _gate_ratio(r, kv[1]))
             worst = f", worst body {name} {wb['success']:.2f}"
         verdict = "FORGOTTEN" if lost else ("ok" if ok else "below gate, as its own policy")
         log(f"{st}: regression {r['stage']}: {verdict} (success {res['success']:.2f} vs its own policy's "
-            f"{b['success']:.2f}{worst}; gate score {score:.2f} vs {own:.2f})")
+            f"{b['success']:.2f}{worst}; gate score {score:.2f} vs {own:.2f}; {how})")
         if lost:
             forgot.append(r["stage"])
     save_state(os.path.join(run_dir(st), REGRESSION_FILE), {"model": model, "rungs": out})
@@ -700,8 +790,8 @@ def regression(rung) -> dict:
 # - A fresh rung starts from the newest policy anywhere on the ladder (the rung below's,
 #   unless a detour was added below trained rungs), inheriting its worked_on.
 # - A passed rung that a newer policy from below climbs back over is re-gated with that
-#   policy (`regate`): kept if it still passes or has not lost more than FORGOT of its
-#   gate score against its own policy (regression's measure); else reopened and trained
+#   policy (`regate`): kept if it still passes or has not significantly lost against its
+#   own policy (regression's measure, lost_to); else reopened and trained
 #   from the newer policy. An unpassed rung whose own policy is older adopts the newer.
 # - Rehearse forward: a rung trains its rehearse list plus every worked-on stage above
 #   it (its policy's future), those not yet passed at the difficulty they had got to
@@ -713,6 +803,10 @@ WORKED_FILE = "worked_on.json"
 REGATE_FILE = "regate.json"
 FORWARD_FILE = "forward.json"
 FORWARD_REHEARSE_FRAC = 0.4
+# the anchor (train.py --anchor, sumo/symmetric_ppo.py) on rungs rehearsing forward: the
+# rehearsal workers' actions held near the starting policy's. recover v1 forgot drills_simple
+# (gate success 0.52 -> 0.24) within its first chunk without it
+FORWARD_ANCHOR = 1.0
 
 
 def _names() -> list[str]:
@@ -870,28 +964,36 @@ def _own_baseline(stage: str) -> dict:
 
 def regate(rung, src: str) -> bool:
     """A passed rung, climbed back over by `src`'s newer policy: does that still hold it?
-    Yes if it passes the gate, or its gate score is within FORGOT of the rung's own
-    policy's (some old rungs passed on easier terms: regression). Kept in regate.json."""
+    Yes if it passes the gate, or hasn't significantly lost against the rung's own
+    policy (lost_to) (some old rungs passed on easier terms: regression). Kept in regate.json."""
     st = rung["stage"]
     model = judged_model(BY_STAGE[src])
     res = _eval_many([(st, model)])[0]
     own = _own_baseline(st) if best_of(st) else None
     score = gate_score(rung, res)
     own_score = gate_score(rung, own) if own else None
-    ok = passes(rung, res) or (own_score is not None and score >= own_score - FORGOT)
+    how = ""
+    if passes(rung, res):
+        ok = True
+    elif own is None:
+        ok = False
+    else:
+        lost, how = lost_to(res, own, rung)
+        ok = not lost
     save_state(os.path.join(run_dir(st), REGATE_FILE),
                {"src": run_name(src), "src_seq": seq_of(src), "model": model, "ok": ok,
                 "gate_score": round(score, 3), "own_gate_score": None if own_score is None else round(own_score, 3),
                 "eval": rounded(res)})
     log(f"{st}: re-gate with {model}: {'holds' if ok else 'LOST'} (success {res['success']:.2f}, gate score "
-        f"{score:.2f}" + (f" vs its own policy's {own_score:.2f}" if own_score is not None else "") + ")")
+        f"{score:.2f}" + (f" vs its own policy's {own_score:.2f}" if own_score is not None else "")
+        + (f"; {how}" if how else "") + ")")
     return ok
 
 
 def forward_check(rung, model: str) -> tuple[bool, dict]:
     """The forward stages' gates on `model`, against the rung's starting policy's (measured
     once, before its first chunk: forward.json "baseline"). Forgotten: gate score more than
-    FORGOT under the baseline's. Each check is appended to forward.json "history" (the
+    significantly under the baseline's (lost_to: paired, same episodes). Each check is appended to forward.json "history" (the
     forgetting curve). True when nothing is forgotten (or there is nothing to check)."""
     fwd = forward_stages(rung)
     if not fwd:
@@ -899,22 +1001,34 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
     path = os.path.join(run_dir(rung["stage"]), FORWARD_FILE)
     state = load_state(path, {})
     base = state.get("baseline", {})
-    res = dict(zip(fwd, _eval_many([(s, model) for s in fwd])))
+    # a baseline from before per-episode outcomes were kept: measured again (the starting
+    # policy's file, if it's still there), so the check can pair the episodes
+    again = [s for s in fwd if s in base and "per_ep" not in base[s]
+             and state.get("baseline_model") and os.path.exists(state["baseline_model"])]
+    jobs = [(s, model) for s in fwd] + [(s, state.get("baseline_model")) for s in again]
+    got = _eval_many(jobs)
+    res = dict(zip(fwd, got[:len(fwd)]))
+    if again:
+        base.update({s: rounded(v) for s, v in zip(again, got[len(fwd):])})
+        state["baseline"] = base
     out, ok = {}, True
     for s in fwd:
         r = BY_STAGE[s]
         score = gate_score(r, res[s])
         b = gate_score(r, base[s]) if s in base else None
-        lost = b is not None and score < b - FORGOT
+        lost, how = lost_to(res[s], base[s], r) if s in base else (False, "")
         ok &= not lost
         out[s] = {"success": round(res[s]["success"], 3), "gate_score": round(score, 3),
-                  "baseline_gate_score": None if b is None else round(b, 3), "forgotten": lost}
+                  "baseline_gate_score": None if b is None else round(b, 3), "forgotten": lost,
+                  "baseline_success": round(base[s]["success"], 3) if s in base else None, "by": how}
     state.setdefault("history", []).append({"model": model, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
                                             "stages": out})
     save_state(path, state)
     log(f"{rung['stage']}: forward check: " + "; ".join(
-        f"{s} {'FORGOTTEN' if v['forgotten'] else 'ok'} (gate score {v['gate_score']:.2f}"
-        + (f" vs {v['baseline_gate_score']:.2f} at the start" if v['baseline_gate_score'] is not None else "") + ")"
+        f"{s} {'FORGOTTEN' if v['forgotten'] else 'ok'} (success {v['success']:.2f}"
+        + (f" vs {v['baseline_success']:.2f} at the start, {v['by']}; gate score {v['gate_score']:.2f} vs "
+           f"{v['baseline_gate_score']:.2f}" if v['baseline_gate_score'] is not None else
+           f"; gate score {v['gate_score']:.2f}") + ")"
         for s, v in out.items()))
     return ok, out
 
@@ -946,7 +1060,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         if rung.get("rehearse_teacher", True):
             cmd += ["--rehearse-teacher"]
     if fwd:
-        cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC))]
+        cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC)),
+                "--anchor", str(rung.get("anchor", FORWARD_ANCHOR))]
         fd = forward_dials(rung)
         if fd:
             path = os.path.join(run_dir(st), "rehearse_dials.json")
@@ -1215,7 +1330,7 @@ def _climb(rung, prev_best: str | None):
     if judged_model(rung):      # already has a policy (earlier run): maybe it's good enough
         res = evaluate(st, judged_model(rung), opponent=opp, **judged_at(rung))
         res["pundit_score"] = pundit_score(rung, res)
-        log(f"{st}: existing policy eval {json.dumps(rounded(res))}")
+        log(f"{st}: existing policy eval {json.dumps(shown(res))}")
         keep_best(rung, res, "pre-existing")
         if passes(rung, res) and forward_check(rung, judged_model(rung))[0] and judged_done(rung, res):
             with open(passed, "w") as f:
@@ -1245,7 +1360,7 @@ def _climb(rung, prev_best: str | None):
         if dials(rung):
             res["difficulty"] = rung_difficulty(rung)    # where training has got to
         res["pundit_score"] = pundit_score(rung, res)
-        log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(rounded(res))}")
+        log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(shown(res))}")
         keep_best(rung, res, used)
         kept, _ = forward_check(rung, judged_model(rung) or latest)
         if not kept and passes(rung, res):
@@ -1308,7 +1423,7 @@ def main():
             return
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         res = evaluate(args.eval, judged_model(rung), opponent=opp, **judged_at(rung))
-        print(json.dumps(rounded(res), indent=1), "\ngate passed:", passes(rung, res))
+        print(json.dumps(shown(res), indent=1), "\ngate passed:", passes(rung, res))
         return
 
     ensure_records()                # lineage: runs from before worked_on.json get theirs
