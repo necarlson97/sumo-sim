@@ -271,7 +271,8 @@ func _build(floor_y: float) -> void:
 		for i in ids:
 			mean += tones[i] / float(ids.size())
 		_cushions(ids.map(func(i): return seats["pillows"][i]), Color(mean, 1.0), floor_y)
-	_cushions(seats["shimpan"], _shimpan_cushion(order.map(func(i): return tones[i])), floor_y)
+	var judge: Color = opts["shimpan_pillow"] if opts.has("shimpan_pillow") else _shimpan_cushion(order.map(func(i): return tones[i]))
+	_cushions(seats["shimpan"], judge, floor_y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
 	var flip := RandomNumberGenerator.new()      # its own stream, so the faces stay who they were
@@ -329,7 +330,8 @@ func _build(floor_y: float) -> void:
 
 
 ## The shimpan's cushion colour: a grey at the spectators' cushions' mean OKLab
-## lightness (mid grey with none).
+## lightness (mid grey with none), unless the opts name one ("shimpan_pillow":
+## a venue's `shimpan_pillow_role`).
 static func _shimpan_cushion(tones: Array) -> Color:
 	if tones.is_empty():
 		return Color.from_ok_hsl(0.0, 0.0, 0.5)
@@ -463,6 +465,16 @@ static func _closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 
 
 # ---------------------------------------------------------------------- simulated spectators
+
+## Everyone seated, for a camera among them (announcer_cams.gd crowd cameras):
+## [{head: Vector3 (this node's frame, the still pose's head centre), chest,
+## shimpan: bool}], in seating order; empty while the crowd is off.
+func seated() -> Array:
+	var out: Array = []
+	for pp in _people:
+		out.append({"head": pp["spheres"][0][0], "chest": pp["spheres"][1][0], "shimpan": pp["shimpan"]})
+	return out
+
 
 ## The still spectators' capsules near world point `at` (within `r` of it), as
 ## fixed colliders [a, b, r, velocity 0, knock speed INF]: what knocked-over

@@ -291,6 +291,20 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         w = env.me
         data["stall"] = {"body": int(w.b["pelvis"]) - 1, "level": slog,
                          "ok_dist": float(getattr(env.stage, "ok_dist", 0.0))}
+    # recover's planned catch step (recover.StepPlan, the step_plan / step_bonus reward
+    # terms), for the viewer's ground marker (godot_viewer/step_plan.gd): {feet (the two
+    # foot geoms' body indices, left, right), rows (per frame [foot 0/1, spot x, z (world,
+    # Godot axes), state, miss m, bonus], null = no plan; states 0 waiting for the lift, 1 in
+    # the air, 2 landed and paid, 3 landed past `near`, 4 dropped: 2-4 only on the closing
+    # frame), sigma, near (m: the pay falls to 1/e at sigma; nothing past near), lift, land
+    # (the most a landing pays: lift + land)}; only if a plan was ever made
+    plog = getattr(env, "plan_log", None)
+    plan = getattr(env.stage, "_plan", None)
+    if plan is not None and plog and len(plog) == len(frames) and any(p is not None for p in plog):
+        m, w = env.model, env.me
+        data["step_plan"] = {"feet": [int(m.geom_bodyid[int(g)]) - 1 for g in w.foot_geoms],
+                             "rows": [None if p is None else [p[0], p[1], round(-p[2], 4), *p[3:]] for p in plog],
+                             "sigma": plan.sigma, "near": plan.near, "lift": plan.lift, "land": plan.land}
     # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow
     # marker: {at (world, on the clay)} for a goal; for the velocity-tracking walk
     # stages also vel (commanded world m/s), follow (the body index it tracks)

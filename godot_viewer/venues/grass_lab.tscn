@@ -1,0 +1,45 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/grass.gd" id="grass"]
+[ext_resource type="Script" path="res://venues/parts/block.gd" id="block"]
+[ext_resource type="Script" path="res://venues/parts/toro.gd" id="toro"]
+[ext_resource type="Script" path="res://venues/parts/pillar.gd" id="pillar"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "ancient_lizards"
+crowd_mode = "off"
+wind = Vector2(0.5, 0.2)
+roles = {"floor": [0.8, 0.26, null], "grass": [0.62, 0.38, null], "grass_light": [0.8, 0.4, [0.3, 0.4]], "haze": [1.0, 0.3, [0.3, 0.4]], "moss": [0.6, 0.4, null], "moss_light": [0.72, 0.44, [0.3, 0.3]], "stone": [0.76, 0.07, [0.15, 0.6]], "stone_joint": [0.6, 0.07, [0.15, 0.6]], "stone_light": [0.88, 0.06, [0.15, 0.6]]}
+key_pitch = -55.0
+fog_begin = 12.0
+fog_end = 40.0
+fog_amount = 0.5
+
+[node name="BlockA" type="Node3D" parent="Props"]
+transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, 6.5, -0.5, -2)
+script = ExtResource("block")
+size = Vector3(2.2, 0.6, 0.9)
+role = "stone"
+
+[node name="BlockB" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, -0.5, 4)
+script = ExtResource("block")
+size = Vector3(1, 1.2, 1)
+role = "stone_light"
+
+[node name="Toro" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.5, 5.5)
+script = ExtResource("toro")
+
+[node name="Pillar" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.5, -5.5)
+script = ExtResource("pillar")
+height = 3.0
+shaft = "stone"
+cloth = "stone_light"
+cord = "stone_light"
+
+[node name="Grass" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("grass")

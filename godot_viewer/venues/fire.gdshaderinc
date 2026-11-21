@@ -37,7 +37,7 @@ float flame_stretch(float t, float sd) {
 }
 
 // the flame's radius at height share s, a share of flame_radius (the unit
-// teardrop fire_pit.gd's _teardrop() lathes: a round bottom up to `neck`, a long taper)
+// teardrop fire_pit.gd's teardrop() lathes: a round bottom up to `neck`, a long taper)
 float flame_profile(float s) {
 	const float neck = 0.3;
 	if (s < 0.0 || s > 1.0) {

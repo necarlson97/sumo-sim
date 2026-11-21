@@ -1,0 +1,487 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/paving.gd" id="paving"]
+[ext_resource type="Script" path="res://venues/parts/toro.gd" id="toro"]
+[ext_resource type="Script" path="res://venues/parts/tsuiji_wall.gd" id="tsuiji_wall"]
+[ext_resource type="Script" path="res://venues/parts/torii.gd" id="torii"]
+[ext_resource type="Script" path="res://venues/parts/hinadan.gd" id="hinadan"]
+[ext_resource type="Script" path="res://venues/parts/camphor_trees.gd" id="camphor_trees"]
+[ext_resource type="Script" path="res://venues/parts/grass.gd" id="grass"]
+[ext_resource type="Script" path="res://venues/parts/falling_leaves.gd" id="falling_leaves"]
+[ext_resource type="Script" path="res://venues/parts/lamp_moths.gd" id="lamp_moths"]
+[ext_resource type="Script" path="res://venues/parts/ground_fog.gd" id="ground_fog"]
+[ext_resource type="Script" path="res://venues/parts/night_sky.gd" id="night_sky"]
+[ext_resource type="Script" path="res://venues/parts/fireflies.gd" id="fireflies"]
+[ext_resource type="Script" path="res://venues/parts/moss.gd" id="moss"]
+[ext_resource type="Script" path="res://venues/parts/rising_mist.gd" id="rising_mist"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "lost_spirits"
+crowd_mode = "60%"
+wind = Vector2(0.3, 0.1)
+roles = {"floor": [0.737, 0.171, 0.2965], "haze": [0.27, 0.1, "complement"], "tint": [0.86, 0.22, null], "stone": [0.5, 0.05, null], "stone_light": [0.74, 0.045, null], "stone_joint": [0.4, 0.05, null], "kerb": [0.58, 0.05, null], "panel": [0.6, 0.22, [0.08, 0.3]], "plaster": [0.97, 0.22, null], "roof": [-0.35, 0.07, "complement"], "roof_light": [-0.05, 0.07, "complement"], "moss": [0.42, 0.14, [0.33, 0.5]], "moss_light": [0.56, 0.15, [0.33, 0.5]], "grass": [0.5, 0.17, [0.33, 0.5]], "grass_light": [0.57, 0.17, [0.33, 0.47]], "blossom": [1.04, 0.14, [0.97, 0.6]], "blossom_back": [0.84, 0.16, [0.97, 0.6]], "bark": [0.1, 0.07, [0.08, 0.45]], "sand": [0.82, 0.12, null]}
+key_pitch = -50.0
+key_energy = 0.75
+key_warmth = 0.0
+fog_begin = 10.0
+fog_end = 45.0
+fog_amount = 0.45
+floor_fade = Vector2(40, 60)
+
+[node name="NightSky" type="Node3D" parent="Props"]
+script = ExtResource("night_sky")
+
+[node name="Paving" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("paving")
+outer = 6.6
+paths = Array[Rect2]([Rect2(-1.3, 6.4, 2.6, 12.9), Rect2(-0.8, -15.2, 1.6, 8.8), Rect2(6.4, -0.8, 8.8, 1.6), Rect2(-15.2, -0.8, 8.8, 1.6)])
+moss = 0.3
+role = "stone_light"
+
+[node name="Toro" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("toro")
+count = 4
+skip = PackedInt32Array(1)
+ring = 9.3
+phase = 45.0
+moss = 0.0
+
+[node name="Wall" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("tsuiji_wall")
+line = PackedVector3Array(2.4, 0, 15.5, 15.5, 0, 15.5, 15.5, 0, -15.5, -15.5, 0, -15.5, -15.5, 0, 15.5, -2.4, 0, 15.5)
+height = 4.2
+seed = 3
+
+[node name="WallOuter" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("tsuiji_wall")
+line = PackedVector3Array(-5.5, 0, 19.6, 5.5, 0, 19.6)
+height = 4.2
+seed = 7
+
+[node name="Torii" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 15.5)
+script = ExtResource("torii")
+span = 3.5
+height = 5.3
+pillar_r = 0.22
+
+[node name="Sakura" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("camphor_trees")
+spots = PackedVector3Array(7.2, 0.7, -7.2)
+lean_to = Vector2(0, 0)
+variants = 1
+height = Vector2(1.6, 1.6)
+seed = 11
+crown = Vector3(3.4, 1.5, 5.2)
+trunk = 2.2
+attractors = 170
+trunk_radius = 0.36
+clump = 1.5
+s_curve = 0.6
+lean = 3.0
+leaf_role = "blossom"
+bark_role = "bark"
+outline_soften = 0.6
+
+[node name="Grass" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("grass")
+outer = 15.3
+tip_yellow = 0.06
+density = 40.0
+height = Vector2(0.1, 0.2)
+
+[node name="Petals" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("falling_leaves")
+count = 25
+size = 0.21
+period = 24.0
+fall_speed = 0.35
+sway_amp = 0.3
+keep_out = 4.2
+source_margin = 0.0
+shape = "petal"
+role = "blossom"
+back_role = "blossom_back"
+
+[node name="Moths" type="Node3D" parent="Props"]
+script = ExtResource("lamp_moths")
+lights = PackedVector3Array(6.576, 0.58, 6.576, -6.576, 0.58, 6.576, -6.576, 0.58, -6.576)
+per_light = 3
+radius = 0.42
+height = 0.1
+back = -1.0
+
+[node name="GroundFog" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("ground_fog")
+half_size = Vector2(15, 15)
+depth = 0.45
+resolution = 384
+
+[node name="RisingMist" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("rising_mist")
+vents = 50
+tint = 0.3
+
+[node name="Fireflies" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("fireflies")
+trail_len = 0.08
+
+[node name="Plot0SE" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 5, -0.5, 7.8)
+script = ExtResource("hinadan")
+size = Vector2(7.200, 1.600)
+rise = 0.25
+seed = 1
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0ES" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 7.8, -0.5, 3.85)
+script = ExtResource("hinadan")
+size = Vector2(5.500, 1.600)
+rise = 0.25
+seed = 2
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0NE" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.15, -0.5, -7.8)
+script = ExtResource("hinadan")
+size = Vector2(4.100, 1.600)
+rise = 0.25
+seed = 3
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0EN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 7.8, -0.5, -3.15)
+script = ExtResource("hinadan")
+size = Vector2(4.100, 1.600)
+rise = 0.25
+seed = 4
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0SW" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -5, -0.5, 7.8)
+script = ExtResource("hinadan")
+size = Vector2(7.200, 1.600)
+rise = 0.25
+seed = 5
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+gorinto_slot = Vector2i(3, 0)
+
+[node name="Plot0WS" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -7.8, -0.5, 3.85)
+script = ExtResource("hinadan")
+size = Vector2(5.500, 1.600)
+rise = 0.25
+seed = 6
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0NW" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.85, -0.5, -7.8)
+script = ExtResource("hinadan")
+size = Vector2(7.500, 1.600)
+rise = 0.25
+seed = 7
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot0WN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -7.8, -0.5, -3.85)
+script = ExtResource("hinadan")
+size = Vector2(5.500, 1.600)
+rise = 0.25
+seed = 8
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+gorinto_slot = Vector2i(0, 0)
+
+[node name="Plot1SE" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 6, -0.5, 9.8)
+script = ExtResource("hinadan")
+size = Vector2(9.200, 1.600)
+rise = 0.5
+seed = 9
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1ES" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 9.8, -0.5, 4.85)
+script = ExtResource("hinadan")
+size = Vector2(7.500, 1.600)
+rise = 0.5
+seed = 10
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1NE" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.85, -0.5, -9.8)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.5
+seed = 11
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1EN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 9.8, -0.5, -4.85)
+script = ExtResource("hinadan")
+size = Vector2(7.500, 1.600)
+rise = 0.5
+seed = 12
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1SW" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -6, -0.5, 9.8)
+script = ExtResource("hinadan")
+size = Vector2(9.200, 1.600)
+rise = 0.5
+seed = 13
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1WS" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.8, -0.5, 4.85)
+script = ExtResource("hinadan")
+size = Vector2(7.500, 1.600)
+rise = 0.5
+seed = 14
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot1NW" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.85, -0.5, -9.8)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.5
+seed = 15
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+gorinto_slot = Vector2i(2, 0)
+
+[node name="Plot1WN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.8, -0.5, -4.85)
+script = ExtResource("hinadan")
+size = Vector2(7.500, 1.600)
+rise = 0.5
+seed = 16
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2SE" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 7, -0.5, 11.8)
+script = ExtResource("hinadan")
+size = Vector2(11.200, 1.600)
+rise = 0.75
+seed = 17
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2ES" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 11.8, -0.5, 5.85)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.75
+seed = 18
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2NE" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.85, -0.5, -11.8)
+script = ExtResource("hinadan")
+size = Vector2(11.500, 1.600)
+rise = 0.75
+seed = 19
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2EN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 11.8, -0.5, -5.85)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.75
+seed = 20
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2SW" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -6, -0.5, 11.8)
+script = ExtResource("hinadan")
+size = Vector2(9.200, 1.600)
+rise = 0.75
+seed = 21
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2WS" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.8, -0.5, 5.85)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.75
+seed = 22
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2NW" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.85, -0.5, -11.8)
+script = ExtResource("hinadan")
+size = Vector2(11.500, 1.600)
+rise = 0.75
+seed = 23
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot2WN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.8, -0.5, -5.85)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 0.75
+seed = 24
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3SE" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 8, -0.5, 13.8)
+script = ExtResource("hinadan")
+size = Vector2(13.200, 1.600)
+rise = 1
+seed = 25
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3ES" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 13.8, -0.5, 6.85)
+script = ExtResource("hinadan")
+size = Vector2(11.500, 1.600)
+rise = 1
+seed = 26
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3NE" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.85, -0.5, -13.8)
+script = ExtResource("hinadan")
+size = Vector2(13.500, 1.600)
+rise = 1
+seed = 27
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3EN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 13.8, -0.5, -6.85)
+script = ExtResource("hinadan")
+size = Vector2(11.500, 1.600)
+rise = 1
+seed = 28
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+gorinto_slot = Vector2i(2, 0)
+
+[node name="Plot3SW" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -6, -0.5, 13.8)
+script = ExtResource("hinadan")
+size = Vector2(9.200, 1.600)
+rise = 1
+seed = 29
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3WS" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -13.8, -0.5, 5.85)
+script = ExtResource("hinadan")
+size = Vector2(9.500, 1.600)
+rise = 1
+seed = 30
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3NW" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.85, -0.5, -13.8)
+script = ExtResource("hinadan")
+size = Vector2(13.500, 1.600)
+rise = 1
+seed = 31
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="Plot3WN" type="Node3D" parent="Seats"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -13.8, -0.5, -6.85)
+script = ExtResource("hinadan")
+size = Vector2(11.500, 1.600)
+rise = 1
+seed = 32
+seat_share = 0.56
+empty_share = 0.07
+lawn_tip_yellow = 0.06
+
+[node name="PlotSakura" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.2, -0.5, -7.2)
+script = ExtResource("hinadan")
+size = Vector2(3.2, 3.2)
+rise = 0.7
+graves = false
+seed = 99
+lawn_tip_yellow = 0.06
+
+[node name="PlotCorner" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -12.8, -0.5, 12.8)
+script = ExtResource("hinadan")
+size = Vector2(3.6, 3.6)
+rise = 1.3
+seed = 98
+slot = Vector2(1.15, 1.15)
+seat_share = 0.0
+empty_share = 0.0
+lawn_tip_yellow = 0.06
+
+[node name="Moss" type="Node3D" parent="Seats"]
+script = ExtResource("moss")
+role = "tint"
+side_role = "tint"

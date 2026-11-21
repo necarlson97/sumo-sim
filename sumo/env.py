@@ -542,6 +542,7 @@ class SumoEnv(gym.Env):
         self.hint_log = []        # per frame, the stage's velocity hint (world xy m/s, None = none; Stage.vel_hint)
         self.goal_log = []        # per frame, the spot the stage wants reached (world xy m, None = none; Stage.goal_spot)
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
+        self.plan_log = []        # per frame, a planned catch step (recover.StepPlan.row, None = none; Stage.step_plan_now)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
@@ -775,6 +776,7 @@ class SumoEnv(gym.Env):
         self.hint_log.clear()
         self.goal_log.clear()
         self.stall_log.clear()
+        self.plan_log.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -1433,6 +1435,9 @@ class SumoEnv(gym.Env):
         self.goal_log.append(None if g is None else [round(float(g[0]), 4), round(float(g[1]), 4)])
         s = self.stage.stall_level(self) if self._controlled is None else None
         self.stall_log.append(None if s is None else round(float(s), 3))
+        p = self.stage.step_plan_now(self) if self._controlled is None else None
+        self.plan_log.append(None if p is None else [int(p[0]), round(float(p[1]), 4), round(float(p[2]), 4),
+                                                     int(p[3]), round(float(p[4]), 3), round(float(p[5]), 2)])
         t = round(self.rec_t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
             if not log["stamina"]:      # the episode's first frame: its strategy slot (constant)

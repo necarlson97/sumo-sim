@@ -1,4 +1,4 @@
-// Tawara: rice-straw bales. Beige, fibres running along the bale, darker seams
+﻿// Tawara: rice-straw bales. Beige, fibres running along the bale, darker seams
 // between bales and two rope bindings round each one. In `ring` mode the mesh
 // is a torus cut into `count` bales; otherwise a capsule cut every
 // `bale_length` along its y axis.
@@ -14,6 +14,8 @@ uniform float count = 24.0;
 uniform float bale_length = 0.62;
 
 varying vec3 obj_pos;
+
+uniform float band = 0.6;     // how strong the seam and rope bands are (1: straw_dark * 0.92)
 
 void fragment() {
 	float along;
@@ -31,9 +33,14 @@ void fragment() {
 	}
 	float fibre = look_noise(vec3(along * 4.0, across * 140.0));
 	vec3 c = mix(straw_dark, straw, 0.55 + 0.45 * fibre);
-	float seam = 1.0 - smoothstep(0.0, 0.05, min(u, 1.0 - u));
-	float rope = 1.0 - smoothstep(0.012, 0.022, min(abs(u - 0.27), abs(u - 0.73)));
-	c = mix(c, straw_dark * 0.92, max(seam * 0.7, rope * 0.8));
+	// seam and rope bands: crisp edges, antialiased over a pixel only
+	float ds = min(u, 1.0 - u);       // (continuous across u's wrap, so its derivative is sound)
+	float aseam = max(fwidth(ds), 1e-5);
+	float seam = 1.0 - smoothstep(0.022 - aseam, 0.022 + aseam, ds);
+	float dr = min(abs(u - 0.27), abs(u - 0.73));
+	float ar = max(fwidth(dr), 1e-5);
+	float rope = 1.0 - smoothstep(0.017 - ar, 0.017 + ar, dr);
+	c = mix(c, straw_dark * 0.92, max(seam * 0.7, rope * 0.8) * band);
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

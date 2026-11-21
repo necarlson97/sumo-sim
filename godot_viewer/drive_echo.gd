@@ -24,7 +24,9 @@ extends Node3D
 const Style = preload("res://style.gd")
 
 const ECHO_GAP := 0.15        # m the hips travel between snapshots
-const ECHO_FADE := 0.4        # s each one takes to fade out
+const MIN_TRAVEL := 0.35      # m (level) the hips must cover over a span, else no echoes:
+                              # less and they barely leave the body, reading as its outline flashing
+const ECHO_FADE := 0.4       # s each one takes to fade out
 const ECHO_ALPHA := 0.85      # its line's opacity when left
 const ECHO_WIDTH := 0.016     # m, the silhouette line (the body's own ink line is 0.007)
 const ECHO_DRIFT := 0.0       # m/s each one slides back (against the drive) as it fades
@@ -65,6 +67,7 @@ const DEBUG := {
 
 var dt := 0.02
 var drift := ECHO_DRIFT
+var min_travel := MIN_TRAVEL  # --echo-travel=M
 var debug := false            # --echo-debug
 var depth_test := true        # --echo-depth=0 draws the echoes over everything
 var _walkers: Array = []   # per wrestler: {shots: [[t, frame]], slots: [{root, parts, line, frame}]}
@@ -86,6 +89,8 @@ func setup(spans: Array, n_frames: int, geoms: Array, body_at: Callable, frame_d
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--echo-drift="):      # m/s, to try other drifts
 			drift = float(arg.split("=")[1])
+		elif arg.begins_with("--echo-travel="):   # m, to try other MIN_TRAVELs (0: off)
+			min_travel = float(arg.split("=")[1])
 		elif arg == "--echo-debug":
 			debug = true
 		elif arg.begins_with("--echo-depth="):
@@ -109,12 +114,21 @@ func setup(spans: Array, n_frames: int, geoms: Array, body_at: Callable, frame_d
 
 ## [t, frame, dir] per snapshot: the first frame of each span, then each frame the
 ## pelvis has moved ECHO_GAP (level) from the last one; dir is the hips' level
-## heading there (for the drift).
+## heading there (for the drift). Spans whose hips end less than MIN_TRAVEL from
+## where they started get none.
 func _snapshots(spans: Array, pelvis: int, n_frames: int) -> Array:
 	var out: Array = []
 	for s in spans:
+		var first := int(s[0])
+		var end := mini(int(s[1]), n_frames)
+		if end - first < 1:
+			continue
+		var a: Vector3 = _body_at.call(pelvis, first).origin
+		var b: Vector3 = _body_at.call(pelvis, end - 1).origin
+		if Vector2(b.x - a.x, b.z - a.z).length() < min_travel:
+			continue
 		var last := Vector3.INF
-		for f in range(int(s[0]), mini(int(s[1]), n_frames)):
+		for f in range(first, end):
 			var at: Vector3 = _body_at.call(pelvis, f).origin
 			at.y = 0.0
 			if last == Vector3.INF or at.distance_to(last) >= ECHO_GAP:

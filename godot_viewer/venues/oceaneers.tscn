@@ -45,7 +45,7 @@ curl_strength = 0.8
 home_max = 3.0
 bob = 0.15
 stuck_share = 0.1
-color = Color(1, 1, 1, 0.35)
+color = Color(1, 1, 1, 0.21)
 
 [node name="FarIslands" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.95, 0)

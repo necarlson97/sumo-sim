@@ -57,10 +57,33 @@ float ground(vec2 xz) {
 	return floor_y + mound.z * (1.0 - clamp((m - mound.x) / (mound.y - mound.x), 0.0, 1.0));
 }
 
+// the field at uv, B-spline bicubic from four bilinear taps: a smooth surface
+// through the texels, so the fog's edge curves instead of following the texel
+// grid in stair steps (as plain linear filtering did)
+float field_at(vec2 uv) {
+	vec2 size = vec2(textureSize(field, 0));
+	vec2 st = uv * size - 0.5;
+	vec2 i = floor(st);
+	vec2 f = st - i;
+	vec2 f2 = f * f;
+	vec2 f3 = f2 * f;
+	vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+	vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+	vec2 w3 = f3 / 6.0;
+	vec2 s0 = w0 + w1;
+	vec2 s1 = w2 + w3;
+	vec2 c0 = (i - 0.5 + w1 / s0) / size;
+	vec2 c1 = (i + 1.5 + w3 / s1) / size;
+	return mix(mix(textureLod(field, vec2(c0.x, c0.y), 0.0).r, textureLod(field, vec2(c1.x, c0.y), 0.0).r, s1.x / (s0.x + s1.x)),
+		mix(textureLod(field, vec2(c0.x, c1.y), 0.0).r, textureLod(field, vec2(c1.x, c1.y), 0.0).r, s1.x / (s0.x + s1.x)),
+		s1.y / (s0.y + s1.y));
+}
+
 // the fog's top over a spot; none (well under the ground) where there's hardly any
 float top(vec2 xz) {
 	vec2 uv = (xz - centre) / (2.0 * half_size) + 0.5;
-	float f = textureLod(field, uv, 0.0).r;
+	float f = field_at(uv);
 	float g = ground(xz);
 	float on_mound = mound.z > 0.0 ? clamp((g - floor_y) / mound.z, 0.0, 1.0) : 0.0;
 	// (eased in from nothing at f = 0.03, so a thin edge isn't a ledge)
@@ -89,11 +112,12 @@ void fragment() {
 	// stepped over; inside, small even steps; stop at the ground, or once
 	// there's enough to show
 	const float SLOPE = 1.5;
-	const float IN_STEP = 0.02;
+	const float IN_STEP = 0.008;      // (fine: it only runs until min_run is crossed, and 2 cm notched the edge)
 	float run = abs(rd.y) + SLOPE * length(rd.xz);
 	float inside = 0.0;
 	float t = t0;
 	float t_in = -1.0;
+	float t_out = t0;      // the last step that was still above the fog
 	for (int i = 0; i < 128; i++) {
 		vec3 p = ro + rd * t;
 		float g = ground(p.xz);
@@ -102,9 +126,27 @@ void fragment() {
 		}
 		float sa = p.y - top(p.xz);
 		if (sa > 0.0) {
+			t_out = t;
 			t += max(min(sa, p.y - g) / run, 0.004);
 		} else {
 			if (t_in < 0.0) {
+				// find where it came in (a big step lands part way into a thin
+				// sliver at the bank's edge, losing some of its run: notches)
+				float lo = t_out;
+				float hi = t;
+				for (int k = 0; k < 5; k++) {
+					float mid = 0.5 * (lo + hi);
+					vec3 pm = ro + rd * mid;
+					if (pm.y - top(pm.xz) > 0.0) {
+						lo = mid;
+					} else {
+						hi = mid;
+					}
+				}
+				t = hi;
+				p = ro + rd * t;
+				g = ground(p.xz);
+				sa = p.y - top(p.xz);
 				t_in = t;
 			}
 			float st = min(IN_STEP, t1 - t);
@@ -127,7 +169,12 @@ void fragment() {
 			break;
 		}
 	}
-	if (inside < min_run) {
+	// the edge anti-aliased over about a pixel (from the run's own screen slope,
+	// so it stays crisp: a fixed ramp in metres blurred thin edges over many
+	// pixels); a hard cut on the stepped run was saw-toothed
+	float cut = 0.75 * min_run;
+	float edge_k = clamp((inside - cut) / max(fwidth(inside), 1e-5) + 0.5, 0.0, 1.0);
+	if (edge_k <= 0.0) {
 		discard;
 	}
 	// one flat layer of dots, on the fog where the ray came in
@@ -139,7 +186,7 @@ void fragment() {
 	float d = length(f) - r;
 	float dots = 1.0 - smoothstep(-0.7 * px, 0.7 * px, d);
 	float flat_k = smoothstep(0.6, 1.0, px * dot_min_px);
-	float a = halftone ? opacity * mix(dots, fill, flat_k) : tint;
+	float a = (halftone ? opacity * mix(dots, fill, flat_k) : tint) * edge_k;
 	if (a <= 0.002) {
 		discard;
 	}

@@ -331,6 +331,11 @@ class Stage:
         control icon's job); None for none. A fixed goal stays in `target`."""
         return None
 
+    def step_plan_now(self, env) -> list | None:
+        """A planned catch step as the replay's ground marker shows it (recover.StepPlan.row);
+        None for none. Only called when recording."""
+        return None
+
     def height_goal(self, env) -> float | None:
         """The pelvis height (m, world) the stage is asking for right now, for the
         replay's hip-height hoop; None when it asks for none."""
@@ -3238,9 +3243,13 @@ class Recover(HarderPerturbed):
     cap_scale = 0.1                 # x leg length of XCoM past the feet to fall to 1 / e of it
     gamma = 0.99                    # train.py's PPO gamma
     grav_min = 0.5                  # the hand-hold: gravity x this at full help (recover docstring)
+    step_plan = 0                   # the planned-step reward (recover.StepPlan; 1 on): off since 2026-11-21, it changed nothing
+    step_plan_set: dict = {}        # its knobs
     DIALS = {**HarderPerturbed.DIALS, "tip": "tip_k", "lean": "lean_force", "angle": "angle_max",
              "reach": "reach_max", "release": "release"}
-    TYPES = {"catch": 0.35, "angled": 0.35, "pressed": 0.3}
+    # catch_side: catch's sideways share (recover.DIRS' two side entries, 0.3 of its starts), its
+    # own type since 2026-11-20 so it has its own difficulty (recover docstring "Sideways")
+    TYPES = {"catch": 0.245, "catch_side": 0.105, "angled": 0.35, "pressed": 0.3}
 
     def episode_types(self) -> dict[str, float]:
         return dict(self.TYPES)
@@ -3261,6 +3270,7 @@ class Recover(HarderPerturbed):
         self._t0 = env.t
         self._phi = None
         self._rescue = _recover.Rescue(**self.rescue_set) if self.rescue else None
+        self._plan = _recover.StepPlan(gamma=self.gamma, **self.step_plan_set) if self.step_plan else None
         w, d = env.me, env.data
         # judged (ladder evals, which seed every episode): the start's draws come from the
         # episode's number alone, as evenly spread quantiles over the whole range (catch:
@@ -3270,9 +3280,10 @@ class Recover(HarderPerturbed):
         # difficulty only rises as the hard starts are caught
         i = None if not self.judging or env.episode_seed is None else env.episode_seed % 1000
         q = _recover.quantiles(i, rng)
-        shares = np.array([s for s, _, _ in _recover.DIRS])
+        dirs = _recover.dirs_for(kind)
+        shares = np.array([s for s, _, _ in dirs])
         cum = np.cumsum(shares / shares.sum())
-        _, centre, spread = _recover.DIRS[min(int(np.searchsorted(cum, q[0], side="right")), len(cum) - 1)]
+        _, centre, spread = dirs[min(int(np.searchsorted(cum, q[0], side="right")), len(cum) - 1)]
         ang = centre + (2.0 * q[1] - 1.0) * spread
         _, Rh, _ = w.heading(d)
         u = Rh[:2, :2] @ np.array([np.cos(ang), np.sin(ang)])
@@ -3310,6 +3321,11 @@ class Recover(HarderPerturbed):
     def hand_hold_prior(self, env, a):
         return None                 # the hand-hold is the lowered gravity (reset), not crouch_walk's posture help
 
+    def perturb(self, env, dt):
+        super().perturb(env, dt)
+        if self.rescue:             # (its swing mode pulls a foot every substep)
+            self._rescue.substep(env)
+
     def shape_action(self, env, a):
         a = super().shape_action(env, a)
         if self.rescue:             # the diagnostic super power (recover.Rescue), never in training
@@ -3318,6 +3334,9 @@ class Recover(HarderPerturbed):
 
     def assist_level(self) -> float:
         return 0.0                  # nor its training wheels
+
+    def step_plan_now(self, env):
+        return None if self._plan is None else self._plan.row()
 
     def task_reward(self, env):
         # the first free_time s: the still command's pay for keeping still is held at its
@@ -3347,6 +3366,10 @@ class Recover(HarderPerturbed):
         self._phi = phi
         self.terms["capture"] = shaping
         info["xcom_out"] = max(0.0, k)
+        if self._plan is not None:      # the planned catch step (recover.StepPlan)
+            s_plan, b_plan = self._plan.update(env, el)
+            self.terms["step_plan"], self.terms["step_bonus"] = s_plan, b_plan
+            shaping += s_plan + b_plan
         return r + shaping, done, info
 
 

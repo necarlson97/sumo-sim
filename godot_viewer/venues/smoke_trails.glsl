@@ -7,8 +7,9 @@
 //   carried     toward the flow: the steady wind plus curl noise (the curl of
 //               a drifting noise potential, two sizes), a pure function of
 //               time, so only the particles carry state
-//   held low    sprung toward its own height above the local ground (the floor
-//               and the dohyo's mound), bobbing a little; never under 1 cm
+//   held low    sprung toward its own height above the local ground (the floor,
+//               the dohyo's mound and any raised boxes: platforms), bobbing a
+//               little; never under 1 cm
 //   pushed      out of every collider capsule it enters, taking the
 //               capsule's velocity, and dragged along in its wake: the
 //               wrestlers' parts (every replay frame, uploaded once), plus
@@ -18,6 +19,15 @@
 // the row K holds its live position every step. Each sample's w is the
 // particle's wrap count, so the ribbon can skip the jump across a wrap. mode 1 starts every particle
 // from its seed instead.
+//
+// Source mode (src.w > 0, a pot: jokoro.gd): every particle is born on a
+// disc of sand (`src`: centre x, sand y, centre z, radius) inside a pot, on a
+// fixed cycle of `life` s staggered by its seed (so the stream is steady and
+// the same however the replay is reached; .w of its first vec4 holds its cycle
+// then, its height over the ground re-drawn each cycle). It rises off the sand
+// (`rise`), spills out over the lip (`lip` y, `pot` outer radius) and sinks
+// down the pot's side (`spill`, `fall`), kept off it, then runs along the
+// ground as any other; leaving the square it is born again early.
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
@@ -35,6 +45,10 @@ layout(set = 0, binding = 3, std430) restrict readonly buffer Params {
 	vec4 ring2;    // lift (m/s per unit), force for unit strength (N), wake reach (m), wake drag (1/s)
 	vec4 vert;     // spring (1/s^2), damping (1/s), ceiling over home (m), collider pad (m)
 	vec4 misc;     // stuck share (a particle slower than this share of the wind is caught: it starts over elsewhere; 0 never), 0, 0, 0
+	vec4 src;      // source: centre x, sand y, centre z, sand radius (0: no source, the square's smoke)
+	vec4 src2;     // lip y, pot outer radius, rise (m/s), life (s)
+	vec4 src3;     // spill (m/s out over the lip), fall (m/s down the side), 0, 0
+	vec4 boxes[16]; // raised ground (platforms, block.gd raised_ground()): per box min x, min z, max x, max z; top y, 0, 0, 0 (misc.y of them)
 } prm;
 layout(set = 0, binding = 4, std430) restrict readonly buffer Thuds { vec4 t[]; } thuds;  // t, x, z, smack (N)
 layout(set = 0, binding = 5, std430) restrict readonly buffer Live { vec4 c[]; } live;    // [a.xyz r, b.xyz 0] now, then the same a step ago
@@ -87,6 +101,13 @@ float ground(vec2 xz) {
 		vec2 q = abs(xz - prm.area.xy);
 		float m = max(q.x, q.y);
 		g += prm.mound.z * (1.0 - clamp((m - prm.mound.x) / (prm.mound.y - prm.mound.x), 0.0, 1.0));
+	}
+	int nb = int(prm.misc.y);
+	for (int b = 0; b < nb; b++) {
+		vec4 r = prm.boxes[b * 2];
+		if (xz.x > r.x && xz.x < r.z && xz.y > r.y && xz.y < r.w) {
+			g = max(g, prm.boxes[b * 2 + 1].x);
+		}
 	}
 	return g;
 }
@@ -146,7 +167,35 @@ void collide(inout vec3 p, inout vec3 v, vec3 a, vec3 b, vec3 pa, vec3 pb, float
 
 // ------------------------------------------------------------------ main
 
+float home_for(float seed, float k) {
+	return 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 10.0 + k), 1.6);
+}
+
+// a source particle's cycle at time t
+float cycle_at(float seed, float t) {
+	float L = max(prm.src2.w, 0.1);
+	return floor((t + rand(seed, 5.0) * L) / L);
+}
+
+// born on the sand
+vec3 born(float seed, float cyc) {
+	float a = 6.2831853 * rand(seed, 20.0 + cyc);
+	float r = prm.src.w * 0.92 * sqrt(rand(seed, 30.0 + cyc));
+	return vec3(prm.src.x + r * cos(a), prm.src.y - 0.01, prm.src.z + r * sin(a));
+}
+
 void start(uint i, float seed) {
+	if (prm.src.w > 0.0) {
+		float cyc = cycle_at(seed, pc.t);
+		vec3 b = born(seed, cyc);
+		parts.p[i * 2] = vec4(b, cyc);
+		parts.p[i * 2 + 1] = vec4(0.0, prm.src2.z, 0.0, 0.0);
+		int K0 = int(prm.counts2.z);
+		for (int k = 0; k <= K0; k++) {
+			imageStore(trail, ivec2(int(i), k), vec4(b, 0.0));
+		}
+		return;
+	}
 	float h = prm.area.z;
 	vec2 xz = prm.area.xy + (vec2(rand(seed, 1.0), rand(seed, 2.0)) * 2.0 - 1.0) * h;
 	float home = 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 3.0), 1.6);
@@ -178,19 +227,59 @@ void main() {
 	float wraps = s1.w;
 	float t = pc.t;
 	float dt = pc.dt;
+	bool src = prm.src.w > 0.0;
+	float cyc = 0.0;
+	if (src) {
+		// (.w holds the cycle; born again when it turns over)
+		cyc = home;
+		float now_c = cycle_at(seed, t);
+		if (now_c != cyc) {
+			cyc = now_c;
+			p = born(seed, cyc);
+			v = vec3(0.0, prm.src2.z, 0.0);
+			wraps += 1.0;
+		}
+		home = home_for(seed, cyc);
+	}
 
 	// the flow: wind, and the swirls drifting with it
 	vec2 wind = prm.flow.xy;
 	vec2 q = (p.xz - wind * t) * prm.flow.z;
 	vec2 u = wind + (curl(q, t * prm.flow2.x) + 0.5 * curl(q * 2.3 + 7.0, t * prm.flow2.x * 1.7 + 3.0)) * prm.flow.w / 3.0;
 	float relax = 1.0 - exp(-dt / max(prm.flow2.y, 1e-3));
-	v.xz += (u - v.xz) * relax;
-
-	// height: sprung toward home over the ground, with a slow bob
 	float g = ground(p.xz);
-	float bob = prm.flow2.w * (noise3(vec3(p.xz * 0.8, t * 0.35 + seed * 0.01)) * 2.0 - 1.0);
-	float want = g + max(home + bob, 0.01);
-	v.y += ((want - p.y) * prm.vert.x - v.y * prm.vert.y) * dt;
+	// a source's: in the pot rising, over the lip and down the side, else on the ground
+	bool aloft = false;
+	vec2 rel_s = vec2(0.0);
+	float r_s = 0.0;
+	vec2 out_s = vec2(1.0, 0.0);
+	if (src) {
+		rel_s = p.xz - prm.src.xz;
+		r_s = length(rel_s);
+		out_s = r_s > 1e-4 ? rel_s / r_s : vec2(cos(seed), sin(seed));
+		float k = min(1.0, dt * 4.0);
+		if (r_s < prm.src.w && p.y < prm.src2.x + 0.04) {
+			// rising off the sand, drifting out a little toward the lip
+			aloft = true;
+			vec3 want_v = vec3(out_s.x, 0.0, out_s.y) * prm.src3.x * 0.5 * (r_s / prm.src.w);
+			want_v.y = prm.src2.z;
+			v += (want_v - v) * k;
+		} else if (p.y > g + home + 0.08) {
+			// over the lip: out across the rim; past it, straight down the side
+			aloft = true;
+			float on_rim = 1.0 - smoothstep(prm.src2.y - 0.02, prm.src2.y + 0.06, r_s);
+			vec2 want_h = out_s * prm.src3.x * (0.1 + 0.9 * on_rim) + u * 0.1;
+			v.xz += (want_h - v.xz) * k;
+			v.y += (-prm.src3.y - v.y) * k;
+		}
+	}
+	if (!aloft) {
+		v.xz += (u - v.xz) * relax;
+		// height: sprung toward home over the ground, with a slow bob
+		float bob = prm.flow2.w * (noise3(vec3(p.xz * 0.8, t * 0.35 + seed * 0.01)) * 2.0 - 1.0);
+		float want = g + max(home + bob, 0.01);
+		v.y += ((want - p.y) * prm.vert.x - v.y * prm.vert.y) * dt;
+	}
 
 	// thud waves: each pushes a particle out (and up, by `lift`) once, as its
 	// front passes: the share of the front (a ramp `width` wide) that crossed
@@ -237,6 +326,23 @@ void main() {
 	}
 
 	p += v * dt;
+	// a source's pot: kept outside its side, under the lip
+	if (src) {
+		vec2 rs = p.xz - prm.src.xz;
+		float rr = length(rs);
+		if (rr > prm.src.w && rr < prm.src2.y + 0.02 && p.y < prm.src2.x + 0.03) {
+			if (p.y > prm.src2.x - 0.15) {
+				// on the rim: slides over it
+				p.y = prm.src2.x + 0.03;
+				v.y = max(v.y, 0.0);
+			} else {
+				// against the side: kept out
+				vec2 o = rr > 1e-4 ? rs / rr : out_s;
+				p.xz = prm.src.xz + o * (prm.src2.y + 0.02);
+				v.xz = v.xz - o * min(dot(v.xz, o), 0.0);
+			}
+		}
+	}
 	// the ground, and a ceiling over home
 	g = ground(p.xz);
 	if (p.y < g + 0.01) {
@@ -244,7 +350,7 @@ void main() {
 		v.y = max(v.y, 0.0);
 	}
 	float ceiling = g + home + prm.vert.z;
-	if (p.y > ceiling) {
+	if (!aloft && p.y > ceiling) {
 		p.y = ceiling;
 		v.y = min(v.y, 0.0);
 	}
@@ -256,7 +362,14 @@ void main() {
 	float h = prm.area.z;
 	// caught (behind a collider, in a wake): starts over at a seeded spot in
 	// the square, its old trail ageing out where it was, as a wrap's does
-	if (prm.misc.x > 0.0 && length(v.xz) < prm.misc.x * length(wind)) {
+	if (src && (abs(rel.x) > h || abs(rel.y) > h)) {
+		// out of the square: born again early (its trail ages out where it was)
+		wraps += 1.0;
+		p = born(seed, cyc + 0.5);
+		v = vec3(0.0, prm.src2.z, 0.0);
+		rel = p.xz - prm.area.xy;
+	}
+	if (!src && prm.misc.x > 0.0 && length(v.xz) < prm.misc.x * length(wind)) {
 		wraps += 1.0;
 		home = 0.01 + (prm.flow2.z - 0.01) * pow(rand(seed, 10.0 + wraps), 1.6);
 		vec2 xz = prm.area.xy + (vec2(rand(seed, 40.0 + wraps), rand(seed, 70.0 + wraps)) * 2.0 - 1.0) * h;
@@ -272,7 +385,7 @@ void main() {
 		p = vec3(xz.x, ground(xz) + home, xz.y);
 		v = vec3(wind.x, 0.0, wind.y);
 	}
-	parts.p[i * 2] = vec4(p, home);
+	parts.p[i * 2] = vec4(p, src ? cyc : home);
 	parts.p[i * 2 + 1] = vec4(v, wraps);
 	int K = int(prm.counts2.z);
 	imageStore(trail, ivec2(int(i), K), vec4(p, wraps));

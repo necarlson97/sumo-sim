@@ -20,7 +20,8 @@ extends "res://venues/venue_part.gd"
 ## area into a `resolution`² float viewport each frame, and ground_fog.gdshader
 ## raymarches it in a box: one see-through layer, a flat tint (`tint`), or with
 ## `halftone` dots on the fog itself (`dot_m` / `fill`, drifting with the wind).
-## `-- --fog-tint=A` / `--fog-halftone` try others.
+## `-- --fog-tint=A` / `--fog-halftone` try others; `--fog-set=key=value;...` any setting
+## (values as GDScript); `--fog-test` draws it red.
 ## Colours are venue roles; in the editor it drifts on the wall clock.
 ## `-- --ground-fog=0` leaves every venue's out (to compare).
 
@@ -73,6 +74,8 @@ const STIR_MOVE := 0.12         # ... or sooner, once it has moved this far (m)
 @export var clear_pad := 0.2                       # m round a part that clears
 @export var drag := 0.5                            # s of a part's velocity the bank is dragged by
 @export var drag_time := 1.5
+@export var drag_in := 0.4                         # s a stir's drag eases in over
+@export var drag_max := 0.5                        # m: the summed drag's soft cap
 @export_group("Ripples")
 @export var ripple_min := 1500.0                   # N
 @export var ripple_full := 6000.0                  # N: a full ring (log scale between)
@@ -90,6 +93,7 @@ const STIR_MOVE := 0.12         # ... or sooner, once it has moved this far (m)
 @export var opacity := 0.8                         # the dots'
 @export var color_role := "paper"
 @export var bare_color := Color("faf7fc")          # its colour without a venue (the bare dohyo)
+@export var test_color := Color(0, 0, 0, 0)        # alpha > 0: this colour instead (for testing, e.g. red); also `--fog-test`
 
 var _vp: SubViewport = null
 var _field_mat: ShaderMaterial = null
@@ -122,6 +126,10 @@ func _make(v: Node) -> void:
 	_fog_mat.render_priority = 1          # (after the dust, which writes its depth)
 	_fog_mat.set_shader_parameter("field", _vp.get_texture())
 	_fog_mat.set_shader_parameter("color", v.tone(color_role) if v else bare_color)
+	if "--fog-test" in OS.get_cmdline_user_args():
+		test_color = Color(1, 0, 0, 1)
+	if test_color.a > 0.0:
+		_fog_mat.set_shader_parameter("color", Color(test_color, 1.0))
 	var env: Environment = v.environment() if v and v.has_method("environment") else null
 	if env and env.fog_enabled:
 		_fog_mat.set_shader_parameter("haze_color", env.fog_light_color)
@@ -156,6 +164,11 @@ func _apply() -> void:
 	_fog_mat.set_shader_parameter("mound", Vector3(DohyoShape.value("clay_top_half"), DohyoShape.value("clay_base_half"),
 		DohyoShape.value("clay_height")) if on_mound else Vector3.ZERO)
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fog-set="):          # key=value;... (values as GDScript), any setting
+			for kv in arg.trim_prefix("--fog-set=").split(";", false):
+				var eq := kv.find("=")
+				if eq > 0:
+					set(kv.substr(0, eq).strip_edges(), str_to_var(kv.substr(eq + 1)))
 		if arg.begins_with("--fog-tint="):
 			tint = float(arg.substr(11))
 		elif arg == "--fog-halftone":
@@ -165,7 +178,7 @@ func _apply() -> void:
 	var ko := keep_out if keep_out >= 0.0 else DohyoShape.value("clay_top_half") + 0.1
 	_field_mat.set_shader_parameter("keep_out", Vector2.ONE * ko)
 	for k in ["lumps", "lump_scale", "keep_out_edge", "noise_scale", "coverage", "soft", "wind", "churn",
-			"curl_scale", "curl_strength", "curl_speed", "edge", "refill", "drag", "drag_time",
+			"curl_scale", "curl_strength", "curl_speed", "edge", "refill", "drag", "drag_time", "drag_in", "drag_max",
 			"ripple_speed", "ripple_width", "ripple_life"]:
 		_field_mat.set_shader_parameter(k, get(k))
 

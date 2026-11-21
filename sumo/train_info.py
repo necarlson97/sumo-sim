@@ -129,7 +129,13 @@ def _ladder_evals(root: str, run: str, stage: str) -> tuple[list[dict], list[tup
             current = line.split("--run-name", 1)[1].split()[0]
             continue
         m = pat.match(line) or raise_pat.match(line)
-        if not m or m.group(2) != stage or (current or stage) != run:
+        if not m or m.group(2) != stage:
+            continue
+        # an "existing policy" eval comes before the run's first train line (`current` still
+        # the rung below's run): it belongs to this stage's run, e.g. a passed rung re-gated
+        # and reopened by a detour's newer policy, whose own evals start with it
+        own = m.re is pat and m.group(3) is None and (run == stage or run.endswith("_" + stage))
+        if (current or stage) != run and not own:
             continue
         if since is not None and m.group(1) < since:
             continue

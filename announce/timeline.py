@@ -37,9 +37,10 @@ Cue timing:
     own audio (script.wav / .mp3 / ...) is the take, or bebebese without one.
 
 Other cues pass through as events for the director:
-    [scene: NAME] [cam: NAME(, SECONDS | , cut)] [pose: NAME(, SECONDS)]
+    [scene: NAME] [cam: NAME(, SECONDS | , cut)(, seed=K)] [pose: NAME(, SECONDS)]
     ([cam:] on a move marker, one with a "from", cuts to the start and travels
-    over the marker's own "time" unless SECONDS is given; see the director)
+    over the marker's own "time" unless SECONDS is given; see the director.
+    seed=K picks another spectator for a crowd camera, that cue alone)
     [look: TARGET] [announcer: MARKER] [info: TEXT] [dyk: TEXT] [title: TEXT]
     [eyes: ART]
 plus a "line" event per script line (the parser's [line] cue; the announcer
@@ -352,6 +353,8 @@ class Builder:
             for x in o[1:]:
                 if x.lower() == "cut":
                     ev["cut"] = True
+                elif x.lower().replace(" ", "").startswith("seed="):
+                    ev["seed"] = int(x.split("=", 1)[1])
                 else:
                     ev["time"] = float(x)
         elif c.name == "pose":

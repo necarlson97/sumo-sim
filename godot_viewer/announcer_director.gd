@@ -28,6 +28,7 @@ const Announcer = preload("res://announcer.gd")
 const UI = preload("res://announcer_ui.gd")
 const Style = preload("res://style.gd")
 const Stage = preload("res://announcer_stage.gd")
+const Cams = preload("res://announcer_cams.gd")
 
 const FADE := 0.4                      # s each way round a scene change, and at the start / end
 const SCENE_DIR := "res://announcer_scenes/"
@@ -181,11 +182,19 @@ func _load_timeline() -> bool:
 	_ann_ev.clear()
 	_look_ev.clear()
 	_eyes_ev.clear()
+	var crowd_n := {}
 	for e in tl.get("events", []):
 		match str(e.get("type")):
 			"scene":
 				_scene_ev.append(e)
 			"cam":
+				var side := str(e.get("cam"))
+				if Cams.CROWD_SIDES.has(side):
+					# a crowd camera: the nth cue for a side gets its own seeded
+					# spectator; "seed" (the cue's seed=K) shifts that one alone
+					var n: int = crowd_n.get(side, 0)
+					crowd_n[side] = n + 1
+					e["cam"] = "%s__%d" % [side, hash([n, int(e.get("seed", 0))]) & 0x7fffffff]
 				_cam_ev.append(e)
 			"announcer":
 				_ann_ev.append(e)

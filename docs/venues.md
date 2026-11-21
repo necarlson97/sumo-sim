@@ -159,6 +159,12 @@ on the bout's end, and dives. (Later: a venue-specific bout-aftermath replay,
 the loser toppling off the platform with a splash and bobbing in the water.)
 
 ### Ancient Lizards: Sunstone Hall (yellow-green, 0.28): ruins by day
+(The user's brief, superseding the sunny-courtyard idea below: forest ruins.
+Mossy ruins, paths of large flat paving stones, low cobblestone walls; ferns,
+camphor trees, waving grass, hanging vines, plush moss; spectators in a small
+amphitheatre on stepped cobblestone walls; four simplified tōrō at the corners,
+mossy, a small flame in each with moths round it; intimate: the yellow-green
+fog close, the dense trees soon an opaque barrier. Built: see Status.)
 - **Kind**: an open-air courtyard in old, mossy ruins, hot sun.
 - **Look**: a stepped stone platform with mossed edges, a ring of broken
   standing stones (the sunstones) at a respectful distance, ferns and cycads
@@ -174,6 +180,8 @@ the loser toppling off the platform with a splash and bobbing in the water.)
   marker views, or override the few that clip.
 
 ### Lost Spirits: Lantern Hall (warm yellow, 0.13): night
+(The user's brief, superseding the clearing below: an imperial graveyard at
+night, tsuijibei, torii, hinadan of graves, a sakura. Built: see Status.)
 - **Kind**: a forest clearing at night, an abandoned shrine at its edge, a
   great willow overhanging (not over the ring).
 - **Look**: deep blue-violet night (the one venue whose ground isn't in its
@@ -288,6 +296,22 @@ Built so far (Throne Hall first, to learn from):
     value by dL +0.003..+0.006. `keep_out` can still clear a square (< 0: the
     clay's top); keep `depth` under raised floors (it lies on the floor).
 - Ground fog is parked (committed as it stood): flat layers weren't the look.
+- Ground fog fixes (Lantern Hall): the bank jerked between the wrestlers'
+  feet, and its edge was stair-stepped.
+  - Motion: every stir's drag came in at full strength at once, and a foot
+    leaves a stir every 0.06 s / 12 cm, so overlapping ones summed into metres
+    of pull in a frame, tearing patches out of the bank. Each stir's drag now
+    eases in over `drag_in` (0.4 s) and the summed pull is soft-capped at
+    `drag_max` (0.5 m). Measured on crowd_cheer_test with the bank thickened
+    onto the clay: 26% fewer fog pixels flipping per frame, the torn patches gone.
+  - Edge: the field is read with a B-spline bicubic filter (four bilinear
+    taps, `field_at`) instead of linear, so the edge curves rather than
+    following the 8 cm texel grid; a ray's entry into the bank is refined by
+    bisection (a big step over a thin sliver at the edge lost part of its run:
+    notches); and the cut on the run is anti-aliased over about a pixel from its
+    own screen slope (`fwidth`; a fixed ramp in metres blurred thin edges).
+  - `--fog-set=key=value;...` tries any setting (values as GDScript, e.g.
+    `coverage=0.2;drag_max=0.3`), `--fog-test` draws it red (`test_color`).
 - Ground-hugging smoke, `venues/parts/smoke_trails.gd` (reusable like the
   fog; on the bare dohyo `--smoke=1`; Throne Hall has one at its defaults, value unchanged: mean dL +0.001). `count` particles (1300 by default, over a square 10 m either side: `half_size`)
   low over the ground (1 cm to `home_max`, 0.4 m, over the floor and the
@@ -524,7 +548,7 @@ Built so far (Throne Hall first, to learn from):
     camera and bluer far off (`hue_turn`, as `tint_near` / `tint_far`), and
     a toon sea's foam over it: a churning Voronoi net of lines in `foam`
     (5% lighter than the water at a glance)
-    (`cell_*`: 2.4 m cells whose points circle, corners rounded so each cell
+    (`cell_*`: 3.84 m cells whose points circle, corners rounded so each cell
     is a blob and the fillets between them filled, the rounding varying
     across the sea, bent by two octaves of warp, `cell_warp` / `cell_warp2`,
     with noise widening (never thinning) the lines, `edge_bump`, so no edge
@@ -615,11 +639,340 @@ Built so far (Throne Hall first, to learn from):
     walk to warm passed through pink). Fog 20 m to 200 m at 0.35. Value:
     mean dL -0.024 (worst -0.031, `throne`).
 
+- Sunstone Hall (`ancient_lizards.tscn`), the fourth venue: forest ruins. A
+  kerbed, crazy-paved square round the mound, paths out east and west through
+  the forest to broken gateways, a small amphitheatre of stepped cobblestone
+  walls on all four sides (aisles east and west), a tōrō at each corner, ruins
+  and low walls beyond, then a wood of camphors. New reusable parts (all @tool,
+  venue_part.gd), sharing `venues/forest_kit.gd` (materials, the moss rule's CPU
+  twin, thud stirs, the sway clock) and `venues/forest_scatter.gd` (ground
+  scatter):
+  - Stone, `stone.gdshader`: toon two-tone like toon.gdshader; `cobble` > 0
+    cuts a world-space 3D Voronoi of stones (squashed, so wider than tall) with
+    crisp even joints (IQ's distance-to-edge), each stone a touch lighter or
+    darker. Moss (`moss.gdshaderinc` `moss_score`): where a face turns up past
+    `moss_up` or lies within `moss_creep` of the floor, patch noise plus
+    `moss_amount` past 1 is moss, crisp-edged, its deep middle a lighter
+    tone (`plush`); joints add `moss_joint`, so moss settles there first.
+    World space, so a wall, its cap and a tōrō's roof share one set of patches.
+  - Sway, `forest.gdshaderinc` (`foliage.gdshader`, `foliage_outline.gdshader`,
+    world_vertex_coords): weights baked in vertex COLOR (r bend, g flutter, b
+    phase). The gust is a slow wave rolling downwind (the venue's `wind`) whose
+    phase comes from each vertex's world position, so a tree's crown leans as
+    one and the wave visibly crosses the grass; the flutter a faster, smaller
+    sway on each vertex's own phase. Thuds (`plan_stirs`: from 2.5 kN, full at
+    9 kN, feet at a third, the win touch full) send a ring out at `stir_speed`
+    (18 m/s) that pushes plants away from it, a damped swing (`stir_decay`
+    0.9 s), fading out by `stir_reach` (14 m). Closed form in the clock.
+  - `stone_tiers.gd`: a section of `rows` steps (tread 0.85, riser 0.42)
+    under rows of flat cap stones (a few missing, sunk or askew, seeded). Each
+    block is real stones in mortar: a rounded box of mortar set back `recess`
+    (4.5 cm) on every side (a face shared with the stones flickered), mossy on every face (stone.gdshader `moss_side`: a cover every
+    face has, whichever way it faces), and through the block a 3D Voronoi of
+    stones (`cobble` 0.55 m, about half a paver; wider than tall, courses
+    staggered; forest_kit.gd `stone_block_into`), so one stone happily wraps
+    an edge or a corner. Each stone is the exact convex polyhedron of its
+    cell: the block's box clipped by the bisector plane with every
+    neighbouring seed (shifted `gap` / 2 toward it), each cut closed by a new
+    face, then every edge cut by a small `chamfer` (2.5 cm, like the pavers'
+    corners) along the plane halving its two faces' normals; flat-shaded,
+    hard-edged, ink-outlined, each stone its own tone. (A rounded version, a
+    smooth minimum of the planes' distances, was too organic.) The higher
+    steps are shorter at the ends (`end_step`), a ragged
+    back wall, an optional `aisle`. Its seats are pillows() with no cushion,
+    on the caps, past the keep-out (front face at 7.2 m).
+  - `paving.gd`: a kerb of long mitred stones round the mound's foot, then
+    crazy paving: Voronoi cells of a jittered grid (clipped by half-planes,
+    shrunk by `gap` and rounded with Geometry2D offsets), each slab its own
+    height and tone (stone.gdshader `color_vary`), over the square ring
+    `inner`..`outer` and the `paths` rects. Flat, so it lies in the keep-out.
+  - `cobble_wall.gd`: a low wall along a polyline, in lengths of different
+    heights, some crumbled (`ruin`) or gone (`gaps`), with a cap course; each
+    length built like the tiers' blocks (mossy mortar, 3D Voronoi stones).
+  - `ruins.gd`: broken columns (drums on a plinth, the top one's rim tilted and
+    jagged, flat-shaded), some with their fallen drums beside them, half-sunk
+    blocks, and gateways (`gates`: Vector3(x, yaw degrees, z)), one post cracked
+    lower so the lintel sits askew, tipped down onto it.
+  - `toro.gd`: a simplified stone lantern (six-sided foot, collared shaft,
+    six-sided deck, an open firebox of four posts, a broad square hip roof with
+    turned-up eaves, a jewel finial; flat-shaded facets, hull outlines), mossy.
+    Its flame is fire_pit.gd's (`FirePit.teardrop()`, fire_flame / fire_glow on
+    the replay clock), 17 cm, no embers, a faint flickering OmniLight; `--fire=0`
+    leaves the flames out. `count` / `ring` / `phase` as fire_pit.gd; lamps()
+    gives the fireboxes for lamp_moths.gd's `lights` (three moths at each,
+    radius 0.42 m, no wall limit).
+  - `camphor_trees.gd`: `count` trees through a ring, `min_gap` apart, out of
+    the `clear` rects (the paths). Each instance (own turn, size, slight lean)
+    is one of `variants` templates grown by space colonisation (Runions et al.
+    2007): attractors fill a broad low dome of crown; from a short trunk each
+    node grows a `step` toward the mean direction of the attractors nearest it
+    within `influence`, attractors within `kill` of a node are spent, a node
+    pulled the same way twice makes no twin; radii by the pipe model
+    (exponent 2.4), then made cartoonish (`_shape`): radii to the power
+    `taper` (1.6, thin boughs thinner), a thick foot (`trunk_radius` 0.9 m)
+    narrowing to `top_share` (0.1) by the crown's middle, a `flare` at the
+    foot, and the whole tree bent through an
+    S (`s_curve` 0.9 m out one way then the other up to the crown's middle,
+    sin(1.5 pi t), so the crown carries the last offset on with no kink);
+    boughs are continuous tapered tubes (the foot closed by a dome under the
+    ground, as a leaning tree lifts one side of its root ring), rings carried down by
+    parallel transport. The twig tips, grouped by `clump`, become big lumpy
+    canopy clumps (low-detail noise, flattened undersides), ink-outlined.
+    Templates are cached per session. Gust bend by height squared; clumps
+    flutter. Their ink lines (`leaf_outline`, `bark_outline`) are softened
+    `outline_soften` (0.8) back toward their fill (forest_kit.gd `line_color`,
+    which every forest part's line goes through: 0 the usual ink, 1 gone).
+    No shadows (`canopy_shadows` / `bark_shadows`): the crowns' and
+    boughs' shadows reached into the ring. Trees within `collide_within`
+    (16 m) are camera colliders (trunk capsule, clump spheres). hang_points()
+    and ground_covered() for the plants below.
+  - `grass.gd` + `grass_blade.gdshader`, `grass_ground.gdshader`: a thick
+    carpet in the BotW manner. Single blades, gently tapered with a rounded
+    tip (a fan), three to a MultiMesh instance (`per_clump`, each from its own
+    root `clump_spread` round the instance's, its own height, heading, phase
+    and lean, in UV2 / COLOR), `density` 70 clumps per m² (~210 blades),
+    0.24-0.4 m tall, 3.4-5 cm wide, taller and shorter in low-noise patches
+    (`tall_patches`, in the shader). Each blade bends along a circular arc
+    (it keeps its length; the tip goes furthest, falling off to the root),
+    by a small rest lean downwind, its own lean, a little sway, the thuds'
+    rings (forest.gdshaderinc, gust and flutter off) and the breeze: a
+    two-octave noise field drifting downwind (`push_scale`, `push_speed`)
+    whose bands push blades over by up to `push_strength` rad. Colour runs
+    root (`body` 15% toward `moss`, 20% into shade: `base_ground`, `base_shade`, picked from `runs/venues/grass_root_shades.png` for a subtle gradient; `--grass-set=k=v;...` tries others) to body (`grass`, at
+    `body_at`) to a slightly yellower sunlit tip (`grass_light` toward gold,
+    `tip_yellow`); pushed blades catch a lighter `sheen`, so the breeze rolls
+    across as light bands. Shaded as the ground (normal up, both faces),
+    takes shadows, casts none. Under it, a sheet in the root colour
+    (`ground`), so gaps read as depth, not pale floor.
+    - Where it grows: everything within `outer` (22 m) and outside the
+      mound's square (`keep_square`, from the dohyo's shape: the mound is
+      built after the venue), but where something stands on the ground. That
+      is found, not declared: every MeshInstance3D in the venue whose bounds
+      cross a plane `slice` (1.2 cm) over the floor is cut by it, and each
+      mesh's cross-sections are filled even-odd into an 8 cm mask (`cell`),
+      OR'd together (trunk flares, stones, walls, lanterns, paving, ruins);
+      blades keep `margin` + the clump's spread clear. Upright instances of
+      one mesh share a slice. The build is deferred to after the rest of the
+      venue's. (GDScript trap met here: a packed array handed to a function,
+      or read out of a Dictionary, is a copy once written.)
+    - Drawing: one MultiMesh per 4 m `chunk` (culled whole), filled from a
+      buffer; instances in random order, so trimming each chunk's
+      visible_instance_count by its distance from the camera (`lod`: full
+      within 7 m, down to 22% by 22 m) thins it evenly, and the shader
+      widens far blades (1/sqrt of the share, at most 1.8x) to keep the cover.
+    - Cost (RTX 2070): Sunstone builds ~220k blades in ~0.5 s (mask ~0.2 s,
+      placing ~0.3 s); GPU +0.65 ms from the default ringside camera, +1.2 ms
+      down in the forest; the lab's open 22 m field +2 ms.
+      `-- --grass-bench=S` toggles the grass every second for S seconds and
+      prints the GPU frame time with and without, then quits; `--grass=0`
+      leaves it out. The grass lab, `--venue=grass_lab`
+      (`venues/grass_lab.tscn`): the bare ground with a mound, two blocks, a
+      tōrō and a column to grow round, lighter fog.
+  - `ferns.gd`: rosettes of arching fronds (a Bézier spine, pairs of big
+    leaflets, each the forest's rounded diamond narrowed), scattered like the grass plus
+    `spots` (by each tōrō here).
+  - `vines.gd`: strands from every part's hang_points() (a share `take`) and
+    its own `points`, three-sided stems (`thick` 1.8 cm) with alternating
+    leaves (`leaf` 30 cm, every `leaf_every` 28 cm), each the forest's
+    rounded diamond (forest_kit.gd `leaf_outline()`: a diamond with every
+    corner well rounded, drawn as a fan), the stem's end closed by a little
+    dome; drawn flat (foliage.gdshader `shading` 0: no light / shade split,
+    which caught thin stems oddly from some angles); the
+    top rides its tree's gust (the same metres at the same spot), the rest
+    swings slowly as a pendulum.
+  - `falling_leaves.gd` + `falling_leaves.gdshader`: `count` (375)
+    rounded-diamond leaves dropping from under the canopy clumps
+    (camphor_trees.gd `leaf_sources()`: clumps more than `keep_out` + 2 m out
+    and within `reach`, up to 64 spread round), each falling at `fall_speed`,
+    zigzagging and tumbling with the swing, drifting down the wind, and riding
+    the trees' gust wave and thud rings (forest.gdshaderinc, bend weight
+    `breeze`, faded out over the last half metre so it settles); then lying
+    flat on the floor until it shrinks away and starts again elsewhere
+    (`period` 40 s, its own give or take). Never drawn inside the square
+    `keep_out` (5.5 m), so none over the ring. All closed form in the clock;
+    two flat tones (leaf_light / leaf: subtle, they mostly vanish into the
+    background). `--leaves=0` leaves them out.
+  - `moss.gd` + `moss_shell.gdshader`: moss carpets of an even thickness,
+    their edges straight lines, bending down over the stone's edges. Every
+    mesh another part marked "mossy" whose material is stone.gdshader gets a
+    stack of `layers` (5) shells: copies with normals averaged by position
+    (so they stay closed round hard edges), pushed out `lift` to `lift` +
+    `thick` (3.6 cm). A world-space 3D Voronoi (`cell` 0.36 m) decides where the
+    moss is, a whole cell at a time, from patch noise at the cell's own point
+    plus the stone's `moss_amount` (plus `creep_bonus` near the floor), past
+    `threshold` (1.2): mossy neighbours join into one carpet, each edge where
+    a cell's plane meets the surface. The top shell is the carpet (`line_w` >
+    0 draws an ink line along its outer edge only, borders with a cell that
+    isn't moss; off here, the user preferred none); the lower ones, seen edge
+    on, are its side, a step darker. The stone's painted moss
+    (stone.gdshader `moss_paint`) is turned off under it, but for the mortar's
+    (`moss_side`), which stays. Last in the tree (the venue builds in order).
+    (Plush cushions on the painted patches came first; the user wanted
+    straight-edged carpets that follow the surface.)
+  - The shimpan sit on moss-green cushions: venue.gd `shimpan_pillow_role`
+    (any venue may name one; crowd_opts() hands it to crowd.gd as
+    "shimpan_pillow", else its grey).
+  - Palette (`roles`): stone a warm grey (stone, stone_light, stone_joint),
+    moss / moss_light, leaf, bark, grass, fern, vine (each with a lighter tip
+    role), floor a mossy green, haze toward yellow. Fog 6 m to 26 m at 0.82.
+    Value: mean dL -0.026 (worst -0.048, `throne`, the crowded tiers).
+  - Building it takes ~1.5-2.5 s (trees, grass scatter, stones and moss shells).
+  - Sizes after the user's looks: ferns 1.4-2.4 m fronds (0.12
+    per m²), vines twice as thick, their leaves four times as big.
+
+- Lantern Hall (`lost_spirits.tscn`), the fifth venue: an imperial graveyard
+  at night (the user's brief, superseding the forest-clearing idea above). A
+  walled courtyard round the paved square; the ground rises outward in tiers of
+  graves with the crowd sitting among them. New parts (all @tool), reusing
+  Sunstone's systems:
+  - `tsuiji_wall.gd`: a tsuijibei along `line`, built like the stone walls but
+    every block the wall's full height and cut only vertically, so panels differ
+    only in width (`panel`): beige plank-fill panels (`panel` role) `proud` of a
+    cream plaster core (`plaster`) showing in the `joint`s, on a plinth of long
+    stones cut the same way; flat-shaded, chamfered, each panel its own tone.
+    Corners are mitred (panels, plinth, roof and ridge meet on the bisector:
+    a hip outside, a valley inside); free ends are square, the roof running on
+    `end_eave` to a ridge-end tile. The roof: a gable with small `eave`s at
+    `pitch`, round tiles (half tubes, capped) down both slopes every
+    `tile_step`, `ridge_layers` stacked courses under a round cap.
+  - `torii.gd`: a stone torii (pillars leaning in a touch on footstones, nuki,
+    gakuzuka, shimaki, a kasagi sweeping up at its ends). In the south wall's
+    gap: the only way in.
+  - `hinadan.gd`: a raised plot, `size` x `rise`, ringed by long kerbstones, its
+    own lawn (a grass.gd child with `rect`: grass.gd's new patch mode, short and
+    sparse), a grid of `slot`s: graves (`grave_kit.gd`: wagata mostly,
+    `hokyo_share` hōkyōintō, a gorintō at `gorinto_slot`, two stone tones, each
+    grave its own tone), seats (`seat_share`, cushions; `grass_holes()` keeps
+    the lawn out from under them, a hook grass.gd now reads from any part) and
+    a few empty. `incense_share` of the graves have a sand-filled cup with a
+    cluster of sticks, every third tip smoking a thread (`incense.gd`: the
+    jōkōro's threads, now shared by jokoro.gd too). Four rings of plots (rise
+    0.25 / 0.5 / 0.75 / 1.0 m, 1.6 m deep, a 0.4 m path between) split by the
+    paths; the gorintō is on the north back ring.
+  - Sakura: camphor_trees.gd with `spots` (an explicit tree at a ground height)
+    and `lean` (the tree sheared over by its crown's middle, height^`lean_power`,
+    toward `lean_to`: a bonsai's curve, the S-curve on top), white `blossom`
+    clumps, leaning over the ring (first on its own 1.3 m plot in the NE corner; moved twice, below).
+    Petals: falling_leaves.gd with `shape` "petal" (rounded, notched); leaves
+    now land on any part's `raised_ground()` (block.gd, hinadan.gd).
+  - `night_sky.gd` + `night_sky.gdshader`: a gradient by elevation in the stable
+    hue's complement (`hue_shift` 0.5: a warm stable's night is blue-violet),
+    lighter at the horizon; stars on a 3D grid of cells over the direction sphere
+    (`star_share` of cells), small crisp discs in three off-whites (warm, cool,
+    pale) with a little bloom, a slight twinkle; shooting stars in `lanes`
+    (period, duration, length), each a tapering streak drawn in the gnomonic
+    plane round its start. Closed form in the replay clock; `--sky=0`.
+  - Also: crazy paving (inner square and four paths), Sunstone's tōrō and
+    moths at the corners, ground fog (0.2 m deep, under the lowest plot), floor
+    #D9D9CC (a fixed-hue `floor` role), grass on the floor between plots.
+  - Value: mean dL -0.106 (worst -0.196, `low`, mostly sky). Night and the
+    prescribed ground conflict with the bare dohyo's lightness: even the ground
+    views are -0.05 (#D9D9CC is L 0.86, darker in toon shade); left there, for
+    the user to decide.
+  - Fixed on the way: grass.gd's slicer only reads ArrayMeshes (raised lawns
+    crossed the fog's box and the tōrō's glow quads).
+  - After the user's first look: walls 4.2 m (the torii 5.3 m to stay the
+    gateway), a short wall 4 m outside the torii (`WallOuter`) closing the view,
+    a gorintō in a random plot of each wing (the generator's seed), seats to
+    graves 1.27 (was 0.95: `seat_share` 0.56, `empty_share` 0.07; the crowd fills
+    60% of them), ground fog 0.45 m deep, subtler grass tips (`grass_light`
+    nearer `grass`, `tip_yellow` 0.06; hinadan.gd `lawn_tip_yellow`), the sakura
+    1.6x on the paving where the NE tōrō stood (toro.gd `skip`), its petals from
+    every clump outside the clay (falling_leaves.gd `source_margin` 0,
+    `keep_out` 4.2).
+  - `fireflies.gd` + `fireflies.gdshader` (reusable): `count` small glowing
+    spheres in the stable's hue with a small bloom, each pulsing on its own slow
+    period, meandering round a home (two sines a side) on the replay clock. Under
+    `max_height` (3 m), out of the ring's square (`keep_out`), and clear of
+    obstacles: once built (after two physics frames) rays down onto the camera
+    colliders every `cell` (0.33 m) give a height field (seats count as
+    `seat_height`), dilated and smoothed, that they fly over; what is taller than
+    `max_height` - `clear` (walls, trunks) pushes them off (`push_reach`).
+    `--fireflies=0` leaves them out.
+  - `rising_mist.gd` + `rising_mist.gdshader` (reusable): faint plumes of
+    merged round puffs (metaballs) rising out of the ground at `vents` (25)
+    seeded spots outside the ring, each on whatever raised ground is there
+    (`raised_ground()`). One box per vent in a MultiMesh; each pixel
+    sphere-traces the plume (`puffs` 5 born under the ground on staggered
+    cycles of `period`, swelling from `r_start` to 1.0-1.6 m as they rise `rise`
+    m, each vent its own size (`size_range` 0.5-1.5x: puffs, wobble,
+    wander), drifting with a share of the venue's wind and wandering, merged by a
+    smooth minimum, wobbled by low-detail noise rising with them, cut at the
+    ground) and draws one flat colour (the ground fog's, `paper`) at `tint`
+    (0.18) where the ray first meets it, fading to nothing by `fade_height`
+    (2 m) over its ground and over the ring. Real 3D with the scene's depth and
+    round puffs, so it holds as the camera moves; closed form in the replay
+    clock. Puffs are born wholly underground and shrink away (out past the
+    blend's reach) over the last 30% of their cycle, so a restart never pops.
+    Lantern Hall: 50 vents, `tint` 0.3. Over the pale graves it nearly vanishes; it reads against the walls
+    and the sky. `--mist=0` leaves it out, `--mist-set=k=v;...` tries the
+    shader's settings. (The fragment stage's MODEL_MATRIX lacks a MultiMesh
+    instance's transform: the vertex stage hands the box on.)
+    Each trails `trail_dots` (3) small dots out to `trail_len` (4 cm) behind it
+    along the way it's heading (no bloom on the dots).
+  - After the second look: the sakura on a square 3.2 m plot, 0.7 m high, by
+    the ring where the NE tōrō stood (the ring-0 plots there cut short), and a
+    big 3.6 m, 1.3 m high plot in the SW corner by the walls (`PlotCorner`, with
+    graves) to break the rings up. Incense cups, sticks and threads 2x
+    (hinadan.gd `cup_size`, `smoke_scale` 1.5; grave_kit.gd cup `size`): the
+    cups now stand on the plot in front of their grave, the graves set back
+    `grave_back`. Moss (moss.gd, Sunstone's carpets) over the paving only (the
+    paving's `moss` 0.5, everything else 0), in the crowd's robe colours (`role`
+    tint, `side_role` base). Petals 3x (0.21 m), half as many (80). grass.gd's
+    build printout only with `-- --grass-log`.
+  - Third look: firefly trails 8 cm, the sakura's trunk 1.2x (`trunk_radius`
+    0.36) leaning further (`lean` 3.0), its bark 10% lighter, 25 petals, moss
+    pulled back to a few patches (paving `moss` 0.3), the SW corner plot graves
+    only.
+
 Cutaways are off by default, so a camera can stand amongst the crowd or
 behind a wall. `-- --cutaway` turns them on for every venue (`venue_part.gd`
 `cutaway()`, which every part with a camera cutaway checks: hall_walls,
 tsuriyane, bleachers and its crowd cut, oculus_roof, fire_pit; never in the
 editor). `venue_value.py` passes it, as its views were set with them.
+
+- Smoke sky, `venues/parts/smoke_sky.gd` + `smoke_sky.gdshader` (reusable, for
+  indoor venues): a sky part (like `sunset_sky.gd`: the venue calls `sky(env)`),
+  swirling smoke in three flat greys a few OK-lightness steps (`steps`) under the
+  venue's background, nearly unsaturated. A balatro-style swirl: the 3D view
+  direction (no seam) twisted about the vertical, warped by rounds of sines, two
+  layers mixed, cut at `split` with crisp edges, faded into the fog colour
+  just over the horizon (`fade`) so it meets the floor without a line; turns on
+  the replay clock. Throne Hall uses `swirl_scale` 24, speed and spin 1.3x the defaults, and half the default steps (subtler). A
+  sky, not a dome: the depth fog covers a sky only by `fog_sky_affect`
+  (`fog_affect`, 0.15), so it shows past dense fog with nothing to place or cull.
+  Seen through the doors and over the walls. `--sky=0` leaves it out. The venue
+  builds sky parts before the rest, since parts read `environment()` (cached)
+  while they build.
+
+- The jōkōro, `venues/parts/jokoro.gd` (reusable): a big incense cauldron on
+  three legs, a rolled gold lip round a dome of sand, bundles of 3 cm incense
+  sticks with ember tips. Its two smokes explain the hall's haze:
+  - Threads off the tips (`incense_smoke.gdshader`, the "anime cigarette"
+    look): a quad per smoking tip turned to the camera, the thread drawn by
+    distance to three strands that share a waving centreline and part and
+    rejoin (holes, knots), laminar for `laminar` m then waving more with
+    height, the waves functions of y - rise * now so every kink rides up;
+    widening upward, eaten by rising noise at the top (`erode`, the dissolve),
+    a sharp fade in off the ember and a long one at the top; leaning
+    downwind, whipped by hard thuds. Closed form; `--incense=0` drops them.
+  - The heavy smoke pouring over the lip: a second `smoke_trails.gd` in
+    source mode (`source_radius` > 0) at the pot: each particle born on the
+    sand on a fixed, seed-staggered `life` cycle (so it is steady and
+    scrub-proof), rising, spilling over the rim, sinking down the pot's side
+    and then drifting on the floor like the rest (its trails merge with them,
+    same stencil).
+  Throne Hall has three: one opposite the throne, its stands cut open for it
+  (the south platforms split, the south rows given aisles), and one in each
+  corner of the throne wall, up on the side platforms behind the raised
+  rows, their pour mingling with the room's smoke up there. The smoke's
+  ground takes in raised boxes: every `block.gd` under a metre tall
+  (`raised_ground()`, `smoke_floor`), the nearest 8 to each smoke node, so
+  smoke rides over the platform tops and spills off their edges.
+  Its threads are drawn at `smoke_scale` 1.6; past the rim the pour falls
+  straight down the side. Both Throne Hall smokes take `push` 0.025: a thud's
+  wave only shifts them ~15 cm (the 27 kN fall in crowd_cheer_test), in
+  proportion to its smack.
 
 Not yet: cam_* markers in the venue (inherited, overridable) and the
 obstruction check; the announcer's and dohyo-iri's venue choice; honbasho

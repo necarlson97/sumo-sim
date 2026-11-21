@@ -120,12 +120,15 @@ LADDER = [
     # "catch" (the body set falling about the feet, its extrapolated CoM up to `tip` x leg
     # length past the soles' edge), "angled" (leaned up to `angle` deg with hands and feet
     # moved up to `reach` m, let go from rest) and "pressed" (a sustained lean on the chest,
-    # up to `lean` x body weight), backward-biased. Added 2026-11-20 below rungs already
+    # up to `lean` x body weight), backward-biased; catch's sideways starts are their own
+    # type, "catch_side" (2026-11-20), with their own difficulty. Added 2026-11-20 below rungs already
     # trained (from the drills' falls: A going over backwards under B's weight), so it climbs
     # as a detour (glossary "Worked on"). v1 (40M steps, tipped / pressed only, still pay all
     # episode, k drawn from -0.3 up): 0.38 -> 0.46, never a catch step.
     dict(stage="recover", rehearse=["harder_perturbed", "strafe", "stand_perturbed"],
-         chunk=5e6, max_steps=40e6, gate=0.6, eval_episodes=20, ent_coef=0.002,
+         # scored: the gate's episodes since catch_side split off (2026-11-20; catch's starts drawn
+         # back / forward only), so best.zip is re-scored on them at its next keep_best
+         chunk=5e6, max_steps=40e6, gate=0.6, eval_episodes=20, ent_coef=0.002, scored="catch-side-2026-11-20",
          # release: angled let go tipping, only past difficulty 1 (difficulty.OVERSHOOT; 2026-11-20:
          # angled reached 1.5 in its first chunk, its starts mostly resting inside the feet)
          # hand_hold: gravity lowered (Recover.grav_min at full help), full up to difficulty 0.5,

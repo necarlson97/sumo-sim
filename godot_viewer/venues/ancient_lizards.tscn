@@ -1,0 +1,152 @@
+[gd_scene load_steps=15 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/paving.gd" id="paving"]
+[ext_resource type="Script" path="res://venues/parts/stone_tiers.gd" id="stone_tiers"]
+[ext_resource type="Script" path="res://venues/parts/toro.gd" id="toro"]
+[ext_resource type="Script" path="res://venues/parts/cobble_wall.gd" id="cobble_wall"]
+[ext_resource type="Script" path="res://venues/parts/ruins.gd" id="ruins"]
+[ext_resource type="Script" path="res://venues/parts/camphor_trees.gd" id="camphor_trees"]
+[ext_resource type="Script" path="res://venues/parts/grass.gd" id="grass"]
+[ext_resource type="Script" path="res://venues/parts/ferns.gd" id="ferns"]
+[ext_resource type="Script" path="res://venues/parts/vines.gd" id="vines"]
+[ext_resource type="Script" path="res://venues/parts/moss.gd" id="moss"]
+[ext_resource type="Script" path="res://venues/parts/lamp_moths.gd" id="lamp_moths"]
+[ext_resource type="Script" path="res://venues/parts/falling_leaves.gd" id="falling_leaves"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "ancient_lizards"
+crowd_mode = "60%"
+shimpan_pillow_role = "moss_light"
+wind = Vector2(0.5, 0.2)
+roles = {"bark": [0.52, 0.1, [0.08, 0.45]], "fern": [0.56, 0.36, [0.4, 0.3]], "fern_light": [0.74, 0.4, null], "floor": [0.8, 0.26, null], "grass": [0.62, 0.38, null], "grass_light": [0.8, 0.4, [0.3, 0.4]], "haze": [1.0, 0.3, [0.3, 0.4]], "leaf": [0.7, 0.3, [0.4, 0.3]], "leaf_light": [0.84, 0.34, [0.3, 0.4]], "moss": [0.6, 0.4, null], "moss_light": [0.72, 0.44, [0.3, 0.3]], "stone": [0.76, 0.07, [0.15, 0.6]], "stone_joint": [0.6, 0.07, [0.15, 0.6]], "stone_light": [0.88, 0.06, [0.15, 0.6]], "vine": [0.55, 0.34, null], "vine_light": [0.7, 0.36, null]}
+key_pitch = -55.0
+fog_begin = 6.0
+fog_end = 26.0
+fog_amount = 0.82
+floor_fade = Vector2(60, 80)
+
+[node name="Paving" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("paving")
+paths = Array[Rect2]([Rect2(7, -1.1, 14, 2.2), Rect2(-21, -1.1, 14, 2.2)])
+
+[node name="Toro" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("toro")
+count = 4
+ring = 9.3
+phase = 45.0
+
+[node name="WallEastN" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(10.6, 0, -1.7, 13.4, 0, -1.8, 16.5, 0, -2.1)
+seed = 19
+
+[node name="WallEastS" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(10.6, 0, 1.7, 13.0, 0, 1.75, 15.2, 0, 2.0)
+seed = 29
+
+[node name="WallWestN" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(-10.6, 0, -1.7, -13.2, 0, -1.8, -15.6, 0, -2.0)
+seed = 37
+
+[node name="WallWestS" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(-10.6, 0, 1.7, -13.6, 0, 1.8, -16.4, 0, 2.1)
+seed = 41
+
+[node name="WallNorth" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(-7.5, 0, -11.4, -3.0, 0, -11.9, 1.5, 0, -11.7, 5.5, 0, -11.2)
+height = 0.6
+ruin = 0.45
+gaps = 0.18
+seed = 43
+
+[node name="WallSouth" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("cobble_wall")
+line = PackedVector3Array(-5.0, 0, 11.3, -1.0, 0, 11.8, 3.5, 0, 11.6, 7.5, 0, 11.0)
+height = 0.6
+ruin = 0.45
+gaps = 0.18
+seed = 47
+
+[node name="Ruins" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("ruins")
+inner = 11.0
+outer = 14.5
+clear = Array[Rect2]([Rect2(9, -2.6, 20, 5.2), Rect2(-29, -2.6, 20, 5.2)])
+gates = PackedVector3Array(16.8, 90, 0, -16.8, 90, 0)
+
+[node name="Trees" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("camphor_trees")
+count = 140
+min_gap = 3.8
+crown = Vector3(4.2, 2.3, 5.6)
+trunk = 2.6
+clear = Array[Rect2]([Rect2(10, -1.8, 20, 3.6), Rect2(-30, -1.8, 20, 3.6)])
+
+[node name="Grass" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("grass")
+
+[node name="Ferns" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("ferns")
+spots = PackedVector3Array(7.3, 0, 6.0, 6.0, 0, 7.4, -7.3, 0, 6.0, -6.0, 0, 7.4, 7.3, 0, -6.0, 6.0, 0, -7.4, -7.3, 0, -6.0, -6.0, 0, -7.4)
+
+[node name="Vines" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("vines")
+
+[node name="Leaves" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("falling_leaves")
+
+[node name="Moths" type="Node3D" parent="Props"]
+script = ExtResource("lamp_moths")
+lights = PackedVector3Array(6.576, 0.58, -6.576, 6.576, 0.58, 6.576, -6.576, 0.58, 6.576, -6.576, 0.58, -6.576)
+per_light = 3
+radius = 0.42
+height = 0.1
+back = -1.0
+
+[node name="TiersNorth" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, -7.2)
+script = ExtResource("stone_tiers")
+width = 11.0
+seed = 1
+
+[node name="TiersEast" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, -1, 0, 1, 0, 1, 0, 6.12323e-17, 7.2, -0.5, 0)
+script = ExtResource("stone_tiers")
+width = 11.0
+aisle = 2.4
+seed = 2
+
+[node name="TiersWest" type="Node3D" parent="Seats"]
+transform = Transform3D(6.12323e-17, 0, 1, 0, 1, 0, -1, 0, 6.12323e-17, -7.2, -0.5, 0)
+script = ExtResource("stone_tiers")
+width = 11.0
+aisle = 2.4
+seed = 3
+
+[node name="TiersSouth" type="Node3D" parent="Seats"]
+transform = Transform3D(-1, 0, 1.22465e-16, 0, 1, 0, -1.22465e-16, 0, -1, 0, -0.5, 7.2)
+script = ExtResource("stone_tiers")
+width = 11.0
+seed = 4
+
+[node name="Moss" type="Node3D" parent="Seats"]
+script = ExtResource("moss")

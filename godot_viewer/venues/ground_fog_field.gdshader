@@ -13,7 +13,10 @@
 //                optional `keep_out` square
 //   stirs        a body part in it at time t clears a round spot (fast), which
 //                refills over `refill` s; while it moved it dragged the bank
-//                along (eddies, `drag`)
+//                along (eddies, `drag`), each stir's pull easing in over
+//                `drag_in` s and the whole pull soft-capped at `drag_max` m (a
+//                foot leaves a stir every few cm: at full strength at once,
+//                and summed, they jerked the bank by metres in a frame)
 //   ripples      a thud sends a ring out across the bank (`ripple_*`)
 // Stirs are texels of `stirs` (x: index, row 0: t, x, z, radius; row 1: vx,
 // vz, strength), sorted by t; only [stir_from, stir_to) can still show.
@@ -49,6 +52,8 @@ uniform float refill = 3.0;             // s for a cleared spot to fill back (1/
 uniform float clear_in = 0.12;          // s for it to clear
 uniform float drag = 0.5;               // s of a stir's velocity the bank is dragged by
 uniform float drag_time = 1.5;          // s the drag relaxes over
+uniform float drag_in = 0.4;            // s a stir's drag takes to come in
+uniform float drag_max = 0.5;           // m: the summed drag's soft cap
 uniform float ripple_speed = 2.5;       // m/s
 uniform float ripple_width = 0.35;      // m
 uniform float ripple_life = 1.2;        // s (1/e)
@@ -85,8 +90,9 @@ void fragment() {
 			continue;
 		}
 		clear = max(clear, b.z * k * smoothstep(0.0, clear_in, age) * exp(-age / refill));
-		dragged += b.xy * drag * k * exp(-age / drag_time);
+		dragged += b.xy * drag * k * smoothstep(0.0, drag_in, age) * exp(-age / drag_time);
 	}
+	dragged /= 1.0 + length(dragged) / drag_max;
 	// carried by the wind, swirled (the swirls drift with it), dragged by the bodies
 	vec2 p = xz - wind * now - dragged;
 	vec2 sw = curl(p * curl_scale, now * curl_speed, 3.0) * curl_strength / 2.5;

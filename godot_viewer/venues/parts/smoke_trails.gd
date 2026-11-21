@@ -46,6 +46,7 @@ const MAX_STEPS := 1200         # per rendered frame, when catching up (20 s)
 const GROUP := 64               # keep in step with local_size_x
 const MAX_LIVE := 768           # live capsules a frame
 const FOOT_SHARE := 0.35        # of a foot's thud that counts
+const MAX_BOXES := 8            # raised ground (keep in step with the .glsl's boxes[])
 
 @export var count := 1300:
 	set(v):
@@ -100,6 +101,21 @@ const FOOT_SHARE := 0.35        # of a foot's thud that counts
 @export var damping := 3.5                     # 1/s
 @export var stuck_share := 0.0                 # a particle slower than this share of the wind is caught (behind a collider, in a wake) and starts over at a seeded spot, its trail ageing out (0: never)
 @export var ceiling := 0.5                     # m it can be flung over its height
+@export_group("Source")
+## A pot pouring smoke (jokoro.gd), when `source_radius` > 0: every particle
+## is born on a disc of sand at this node's origin, `source_height` up, on a
+## steady cycle of `life` s, rises (`rise`), spills over the lip (`lip_height`
+## up, `pot_radius` out: `spill`) and sinks down its side (`fall`) onto the
+## ground, where it drifts as the square's smoke does. Put the node on the
+## floor under the pot, `on_mound` off unless the mound is under it.
+@export var source_radius := 0.0               # m: the sand's (0: no source)
+@export var source_height := 0.95              # m: the sand over this node
+@export var lip_height := 1.07                 # m: the lip's top over this node
+@export var pot_radius := 0.88                 # m: the pot's outer radius
+@export var rise := 0.1                        # m/s up off the sand
+@export var life := 14.0                       # s from the sand to being born again
+@export var spill := 0.22                      # m/s out over the lip
+@export var fall := 0.16                       # m/s down the pot's side
 @export_group("Colliders")
 @export var pad := 0.03                        # m kept off a collider
 @export var live_from_host := true             # also the gyoji and spectators (the host viewer's children with capsules_at())
@@ -137,9 +153,33 @@ var _sim_t := -1e6              # (not started)
 var _step_i := 0
 var _writes := 0
 var _stride := 4
+var _boxes := PackedFloat32Array()      # raised ground: per box min x, min z, max x, max z, top y, 0, 0, 0
 
 
-func _make(_v: Node) -> void:
+## The venue's raised ground (its parts' raised_ground(): block.gd platforms),
+## the nearest MAX_BOXES to this node, as the compute shader takes them.
+func _raised(v: Node) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if v == null:
+		return out
+	var found: Array = []
+	var stack: Array = [v]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n.has_method("raised_ground"):
+			var r: Array = n.raised_ground()
+			if not r.is_empty():
+				found.append(r)
+		stack.append_array(n.get_children())
+	var o := Vector2(global_position.x, global_position.z)
+	found.sort_custom(func(a, b): return (a[0] as Rect2).get_center().distance_to(o) < (b[0] as Rect2).get_center().distance_to(o))
+	for r in found.slice(0, MAX_BOXES):
+		var rc: Rect2 = r[0]
+		out.append_array(PackedFloat32Array([rc.position.x, rc.position.y, rc.end.x, rc.end.y, r[1], 0.0, 0.0, 0.0]))
+	return out
+
+
+func _make(v: Node) -> void:
 	_free_rd()
 	if Engine.is_editor_hint() or "--smoke=0" in OS.get_cmdline_user_args():
 		return
@@ -178,7 +218,8 @@ func _make(_v: Node) -> void:
 	_trail = _rd.texture_create(fmt, RDTextureView.new(), [])
 	_trail_tex = Texture2DRD.new()
 	_trail_tex.texture_rd_rid = _trail
-	_params = _rd.storage_buffer_create(10 * 16)
+	_boxes = _raised(v)
+	_params = _rd.storage_buffer_create((13 + 2 * MAX_BOXES) * 16)
 	_live = _rd.storage_buffer_create(MAX_LIVE * 2 * 2 * 16)
 	_upload_caps(PackedFloat32Array(), 0, 1, 0.02)
 	_upload_thuds([])
@@ -265,7 +306,13 @@ func _write_params() -> void:
 		ring_speed, ring_width, ring_life, push,
 		lift, unit_force, wake, wake_drag,
 		spring, damping, ceiling, pad,
-		stuck_share, 0.0, 0.0, 0.0])
+		stuck_share, _boxes.size() / 8.0, 0.0, 0.0,
+		o.x, o.y + source_height, o.z, source_radius,
+		o.y + lip_height, pot_radius, rise, life,
+		spill, fall, 0.0, 0.0])
+	var bx := _boxes.duplicate()
+	bx.resize(MAX_BOXES * 8)
+	p.append_array(bx)
 	_rd.buffer_update(_params, 0, p.size() * 4, p.to_byte_array())
 
 
@@ -397,7 +444,7 @@ func update(t: float) -> void:
 	if _sim_t < -1e5 or t < _sim_t - STEP * 0.5:
 		# from the start: every particle from its seed, a pre-roll before the
 		# replay's first frame so the trails are already long
-		_sim_t = -(trail_time + 1.0)
+		_sim_t = -(maxf(trail_time, life if source_radius > 0.0 else 0.0) + 1.0)
 		_dispatch(cl, groups, _sim_t, 1, -1)
 		_step_i = 0
 		_writes = 0

@@ -47,6 +47,7 @@ become `_` (`desktop sumo` = `desktop_sumo`).
 | `[cam: MARKER, cut]` | ... instantly | |
 | `[cam: MOVE]` | a camera move (`high_pan`, `low_dolly`, ...; see **Camera moves**): cuts to its start and travels to its end over its own time | steady speed with eased ends; the next `[cam:]` takes over from wherever it got to |
 | `[cam: MOVE, 20]` | ... over 20 s instead | `[cam: MOVE, cut]` jumps straight to the end; `[cam: MOVE_start]` holds the start |
+| `[cam: crowd_east, seed=2]` | a crowd camera (see **Crowd cameras**) from another spectator | `seed=` changes this cue's pick alone; goes with a time or `cut` too |
 
 ### The announcer
 
@@ -269,6 +270,25 @@ replay loaded, they wait at the scene's default camera.
 
 They're smoothed over a fraction of a second so they don't shake with every
 hit, and scrubbing or rendering gives the same shot every time.
+
+### Crowd cameras
+
+In the same scenes, when the replay's crowd is seated (a venue: `venue` in the
+replay's meta), these put the camera just in front of a spectator's face,
+watching the bout (turning slowly with the wrestlers, like a head):
+
+| Camera | Whose face |
+|---|---|
+| `crowd` | anyone in the crowd (never a shimpan) |
+| `crowd_east` / `crowd_west` / `crowd_north` / `crowd_south` | someone on that side of the ring (compass as the venues': north is -Z, in `ringside` the far side from the default camera; within 45° of it, wider if nobody sits there) |
+
+Who is picked is seeded, so it's the same every run: each cue for a camera gets
+its own spectator (the first `[cam: crowd_east]` one, the second another, so
+adding or removing an earlier one moves the later picks), out of those who
+can see the ring clear (no other head in the way, no pillar or wall
+filling the shot). Don't like one? Add `seed=1` (or any number) to that cue:
+`[cam: crowd_east, seed=1]` picks someone else for it and leaves every other
+cue as it was. With no crowd seated they wait at the scene's default camera.
 
 ## Poses
 

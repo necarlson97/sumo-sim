@@ -14,6 +14,9 @@ extends RefCounted
 ##   a_down, b_down         first touch of the clay by anything but a sole
 ##   a_out, b_out           first foot down outside the ring
 ##   win                    the bout-ending touch (event_icons.gd win_touch)
+##   plan, plan_lift        recover's planned catch step (step_plan.gd) first made / its foot
+##                          first up
+##   plan_land, plan_drop   a plan first closed by a landing (paid or not) / dropped
 ## B is often a prop (the drill dummy); it still has all of these.
 ##
 ## `--at` items (comma separated): a number of seconds, a moment with an
@@ -43,6 +46,20 @@ static func events(data: Dictionary, win_touch: Dictionary) -> Dictionary:
 		out["result"] = float(result["t"])
 	if not win_touch.is_empty():
 		out["win"] = float(win_touch["t"])
+	var sp = data.get("step_plan")
+	if sp is Dictionary:
+		var rows: Array = sp["rows"]
+		for i in rows.size():
+			var r = rows[i]
+			if r != null:
+				_first(out, "plan", i * dt)
+				var st := int(r[3])
+				if st >= 1 and st <= 3:
+					_first(out, "plan_lift", i * dt)
+				if st == 2 or st == 3:
+					_first(out, "plan_land", i * dt)
+				elif st == 4:
+					_first(out, "plan_drop", i * dt)
 	var names: Array = data["bodies"]
 	var index := {}
 	for i in names.size():

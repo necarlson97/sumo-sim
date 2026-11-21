@@ -16,7 +16,6 @@ const SpectatorPoses = preload("res://spectator_poses.gd")
 const ROBES := ["6b7fd7", "e07a5f", "81b29a", "f2cc8f", "9d7bd8", "5fa8d3", "d16b9d", "8a9a5b",
 	"c96f53", "4f6d7a", "e9a6a6", "7e6b8f"]
 const SKINS := ["#f6d5c0", "#efc3a4", "#e2a98a", "#c98d6b", "#a8714f", "#f3c9b8", "#d9a07e"]
-const SHIMPAN_ROBE := Color("3a3b46")
 
 static var _poses := {}     # pose name -> full points (Rig.load_all)
 

@@ -43,7 +43,8 @@ depends on the stage:
 - most stages: *survived* to the time limit (truncated, not terminated);
 - `recover`: survived its 6 s, from a start already off balance ("catch": set
   falling, its extrapolated centre of mass up to the `tip` dial x leg length past the
-  soles; "angled": leaned up to the `angle` dial with hands and feet moved up to `reach`,
+  soles; "catch_side": the same, sideways, its own type with its own difficulty;
+  "angled": leaned up to the `angle` dial with hands and feet moved up to `reach`,
   let go from rest, or past difficulty 1 already tipping, up to the `release` dial;
   "pressed": a lean on the chest up to the `lean` dial x body weight;
   `sumo/recover.py`);

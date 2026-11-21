@@ -42,6 +42,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 		_hue = -1.0
 		_rebuild_all()
 @export var crowd_mode := "50%"          # crowd.gd's mode when the command line names none
+@export var shimpan_pillow_role := ""     # a role for the shimpan's cushions (none: crowd.gd's grey)
 @export var band := Vector2(0.70, 0.92):  # OK-HSL lightness of the darkest and lightest roles (see ROLES)
 	set(v):
 		band = v
@@ -180,8 +181,14 @@ func _rebuild_all() -> void:
 	if not is_inside_tree():
 		return
 	_part_list = _parts(self, [])
+	# skies first: other parts read environment() while they build (the fog's
+	# haze), which caches it, and it has to have the sky in it by then
 	for p in _part_list:
-		p.build(self)
+		if p.has_method("sky"):
+			p.build(self)
+	for p in _part_list:
+		if not p.has_method("sky"):
+			p.build(self)
 	_built = true
 
 
@@ -287,8 +294,11 @@ func seats(floor_y: float) -> Dictionary:
 
 ## The crowd's colours (spectator_seater.gd options).
 func crowd_opts() -> Dictionary:
-	return {"robe": [tone("tint"), tone("base")], "skin": [tone("skin"), tone("paper")],
+	var o := {"robe": [tone("tint"), tone("base")], "skin": [tone("skin"), tone("paper")],
 		"pillow": [tone("deep"), tone("shade")], "shimpan_color": tone("shade")}
+	if shimpan_pillow_role != "":
+		o["shimpan_pillow"] = tone(shimpan_pillow_role)
+	return o
 
 
 ## The venue's `wind` in `n`'s own frame (x, z), for a part's shader.

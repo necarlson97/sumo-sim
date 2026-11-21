@@ -47,7 +47,10 @@ extends Node3D
 ## Scenes whose Replay is in their own world (not behind a SubViewport) also get
 ## the wrestler-following cameras of announcer_cams.gd (cam_first_person_a,
 ## cam_equilateral_front, ...), moved every frame by update_cams(); a scene's
-## own marker of the same name wins.
+## own marker of the same name wins. They also get the crowd cameras
+## (`cam_crowd`, `cam_crowd_east`, ...: announcer_cams.gd crowd_view), each made
+## the first time it's asked for, per seed (the director names them
+## crowd_east__SEED), waiting at the default camera while nobody is seated.
 ##
 ## [look:] also knows cam, bout / wrestlers (between the wrestlers' pelvises),
 ## gyoji, and none / ahead. Scenes override look_point() to redirect them
@@ -62,6 +65,7 @@ const Cams = preload("res://announcer_cams.gd")
 @export var paper_grain := true        # the director's paper grain over everything (unless transparent)
 
 var _dyn_cams := {}                    # name -> Marker3D moved by update_cams()
+var _crowd_cams := {}                  # name -> {m: Marker3D, i: spectator (-1 none), head (crowd frame), key: what it was picked for}
 var show_node: Node = null             # the show on this stage, if any
 var _show_cam: Marker3D = null         # cam_show, following its camera (shared world)
 
@@ -102,6 +106,8 @@ func _same_world(host: Node) -> bool:
 ## wrestlers on show they wait at the default camera.
 func update_cams() -> void:
 	_update_show_cam()
+	for n in _crowd_cams:
+		_update_crowd_cam(n)
 	if _dyn_cams.is_empty():
 		return
 	var host := replay_host() as Node3D
@@ -147,7 +153,59 @@ func _markers() -> Array:
 
 ## The marker `<kind>_<name>`, or null. A "-" in `name` reads as "_" (middle-left).
 func marker(kind: String, name: String) -> Node3D:
-	return find_child("%s_%s" % [kind, name.replace("-", "_")], true, false) as Node3D
+	var n := name.replace("-", "_")
+	var m := find_child("%s_%s" % [kind, n], true, false) as Node3D
+	if m == null and kind == "cam" and _crowd_marker(n):
+		m = _crowd_cams[n]["m"]
+	return m
+
+
+## Make crowd camera `name` (announcer_cams.gd crowd_split) if it is one and the
+## replay is on the set itself. Is there one now?
+func _crowd_marker(name: String) -> bool:
+	if _crowd_cams.has(name):
+		return true
+	if Cams.crowd_split(name).is_empty():
+		return false
+	var host := replay_host()
+	if host == null or not _same_world(host):
+		return false
+	var m := Marker3D.new()
+	m.name = "cam_" + name
+	add_child(m)
+	_crowd_cams[name] = {"m": m, "i": -1, "key": null}
+	_update_crowd_cam(name)
+	return true
+
+
+func _update_crowd_cam(name: String) -> void:
+	var c: Dictionary = _crowd_cams[name]
+	var m: Marker3D = c["m"]
+	var host := replay_host() as Node3D
+	var crowd := host.get_node_or_null("Crowd") as Node3D if host else null
+	var seated := crowd != null and crowd.has_method("seated") and host.visible and crowd.get("collider_version") != null
+	var key = [crowd, crowd.get("collider_version")] if seated else null
+	if key != c["key"]:
+		# (re)pick when the crowd is built again (a venue, another head count)
+		c["key"] = key
+		var sp: Array = Cams.crowd_split(name)
+		var i := Cams.crowd_pick(host, crowd, sp[0], sp[1]) if seated else -1
+		c["i"] = i
+		c["head"] = crowd.seated()[i]["head"] if i >= 0 else Vector3.ZERO
+		if seated and i < 0 and not (crowd.seated() as Array).is_empty():
+			push_warning("announcer: only shimpan seated: no spectator for cam_%s" % name)
+	if c["i"] >= 0:
+		var v: Array = Cams.crowd_view(host, crowd, c["head"])
+		var o: Vector3 = host.to_global(v[0])
+		var tg: Vector3 = host.to_global(v[1])
+		if o.distance_to(tg) > 1e-4:
+			m.global_transform = Transform3D(Basis(), o).looking_at(tg, Vector3.UP)
+		m.set_meta("fov", v[2])
+		return
+	var fallback := default_marker("cam")
+	if fallback and fallback != m:
+		m.global_transform = fallback.global_transform
+		m.set_meta("fov", camera_fov(fallback))
 
 
 ## `<kind>_default`, else the first `<kind>_*` marker, else null.

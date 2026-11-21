@@ -113,7 +113,7 @@ func _make(v: Node) -> void:
 	ember_m.set_shader_parameter("life", ember_life)
 	ember_m.set_shader_parameter("rise_speed", rise_speed)
 	ember_m.set_shader_parameter("undraw", undraw)
-	var flame_mesh := VenueMesh.lathe(_teardrop(), 40)
+	var flame_mesh := VenueMesh.lathe(teardrop(), 40)
 	var quad := QuadMesh.new()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -180,7 +180,7 @@ func _clocked(sh: Shader) -> ShaderMaterial:
 
 
 ## The unit teardrop (height 1, widest radius 1): a round bottom, a long taper.
-func _teardrop() -> PackedVector2Array:
+static func teardrop() -> PackedVector2Array:
 	var p := PackedVector2Array([Vector2(0, 0)])
 	var neck := 0.3
 	for k in range(1, 9):

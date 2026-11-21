@@ -66,7 +66,7 @@ uniform float patch_alpha = 0.6;
 // finer noise wiggles the lines and swells, thins and breaks them into
 // splotches (the junctions' fillets stay, as blobs), over a second, larger
 // net in its own colour
-uniform float cell_size = 2.4;       // m across a cell
+uniform float cell_size = 3.84;      // m across a cell
 uniform float cell_w = 0.02;           // m, half a foam line's width
 uniform float cell_alpha = 0.6;
 uniform float cell_speed = 0.35;     // rad/s each point circles at (times `churn`)

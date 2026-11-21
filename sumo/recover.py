@@ -25,6 +25,8 @@ that height, then one of three episode types:
            of likely recoverable poses. Past difficulty 1 (`release`) they are let go
            tipping toward the lean instead of from rest (`release`, as catch's tip): the
            gate never sees it, training goes on harder once the gate's starts are easy.
+  catch_side  catch's sideways starts (SIDE_DIRS), their own type with their own
+           difficulty; catch keeps the back and forward ones (FALL_DIRS). See "Sideways".
   pressed  a sustained lean on the chest, as an opponent leaning in (`lean_force` x the
            body's weight at most, from LEAN_LO of it, LEAN_DUR s, pressing down a little:
            LEAN_DOWN), from a little sway the same way (LEAN_TIP: XCoM still inside the
@@ -67,6 +69,29 @@ gravity, to `grav_min` x at full help (Recover.reset, after Locomotion.reset's o
 and xcom / tip use the gravity now (`gravity`). It fades with the difficulty, gone by 1
 (the gate's), so the step it buys time for has to get quicker as it fades.
 
+Sideways (2026-11-20): of 96 catch starts (17:23's policy, k 0.04-0.32), sideways ones
+survived 0/27 against back 19/44 and forward 14/25, yet with a step snapped in at once
+(Rescue) 22/27 survived (25/27 with the body's spin stopped too): the most recoverable,
+not the least. The policy had no sideways catch step (the unloaded far foot lifts and
+swings up as the body rolls over the loaded near one; some turn and go over backwards).
+Pooled with back and forward under one catch difficulty (~0.8, set by what those
+manage), sideways starts failed every time, so nothing built on them. As `catch_side`
+they get their own difficulty, started low (0.3), with the gravity hand-hold it brings.
+The gate's mix is unchanged: catch's 0.35 nominal share split 0.245 / 0.105, as DIRS
+splits it (per body: 5 catch, 2 catch_side in 20).
+
+Planned steps (2026-11-21): with a step teleported in (Rescue) most catch starts survive
+(back / forward, 96: 33 -> 67, 90 with the spin stopped and the hips moved), but no helper
+that moved the foot there for the policy came near (Rescue's docstring): the missing piece is
+the weight shift that frees the stepping foot. So the plan became a reward instead (StepPlan,
+Recover.step_plan): which foot, and the spot re-aimed at where the XCoM will be when it lands,
+paid as the foot heads there, once when it lifts and on landing by how near.
+It changed nothing (20M steps at its first size, 5M at three times it: the same 96 starts
+kept up 48 -> 45 / 49, steps no nearer the spot), and a scripted weight shift before a helped
+swing did worse than no help (Rescue's docstring), so it is off (Recover.step_plan 0) and the
+rung was passed by hand (2026-11-21, gate success 0.64, the worst body short on its 2
+sideways starts): the hard catch steps are left to the drills and bouts.
+
 Training draws catch's k in a band under the dial (CATCH_BAND) and angled's lean from
 half the dial to it, so success at a difficulty means the hard starts are being caught
 (v1 drew k from TIP_LO up: the starts inside the feet alone gave the 50% the difficulty
@@ -107,6 +132,13 @@ LEAN_TIP = (-0.6, -0.2)  # the pressed type's tip: some sway, its XCoM still ins
 LEAN_DOWN = 0.3         # the lean's downward component (of its horizontal one)
 # (share, centre angle in the heading frame (0 = forward, pi/2 = left), half-spread)
 DIRS = [(0.45, np.pi, 0.6), (0.15, np.pi / 2, 0.5), (0.15, -np.pi / 2, 0.5), (0.25, 0.0, 0.6)]
+SIDE_DIRS = DIRS[1:3]   # catch_side's
+FALL_DIRS = [DIRS[0], DIRS[3]]   # catch's: back and forward
+
+
+def dirs_for(kind: str | None) -> list:
+    """The directions an episode type is drawn from (shares, centre, spread; heading frame)."""
+    return {"catch": FALL_DIRS, "catch_side": SIDE_DIRS}.get(kind, DIRS)
 
 
 def gravity(env) -> float:
@@ -157,13 +189,16 @@ def tip(env, u: np.ndarray, k: float, w=None) -> float:
     return speed
 
 
-def xcom(env, w=None) -> dict:
+def xcom(env, w=None, spin: float = 0.0) -> dict:
     """The extrapolated CoM (Hof: com + v / w0) against the feet on the clay now: {"k": how
     far it is past their edge, x leg length (under 0: inside), along its own direction from
     their centre, "x": it (world xy), "u": that direction, "centre", "ground", "feet": the
     foot geoms counted, "leg": leg length}. A foot counts while its sole is within CAP_LIFT
     of the lower one's, so a foot swinging out to catch the fall counts as it reaches, not
-    only once it lands."""
+    only once it lands. `spin` (0..1) adds that share of the body's rotation about its own CoM
+    (the flywheel capture point, Pratt et al. 2006: stopping an angular momentum L takes a
+    torque whose reaction moves the CoM as if it had L x z / (M h) more velocity), "spin_v"
+    being that velocity (world xy) at full share."""
     m, d = env.model, env.data
     w = w or env.me
     from .wrestler import geom_low
@@ -175,18 +210,149 @@ def xcom(env, w=None) -> dict:
     com = d.subtree_com[root]
     h = max(0.3, float(com[2] - ground))
     mujoco.mj_subtreeVel(m, d)                         # (mj_forward / mj_step don't refresh subtree_linvel)
-    x = com[:2] + d.subtree_linvel[root][:2] / np.sqrt(gravity(env) / h)
+    spin_v = np.cross(d.subtree_angmom[root], [0.0, 0.0, 1.0])[:2] / (float(m.body_subtreemass[root]) * h)
+    x = com[:2] + (d.subtree_linvel[root][:2] + spin * spin_v) / np.sqrt(gravity(env) / h)
     off = x - centre
     n = float(np.linalg.norm(off))
     u = off / n if n > 1e-6 else np.array([1.0, 0.0])
     edge = max(float((c - centre) @ u) for c in corners)
     leg = pelvis_height(w.k, w.mods)
-    return dict(k=(n - edge) / leg, x=x, u=u, centre=centre, ground=ground, feet=feet, lows=lows, leg=leg)
+    return dict(k=(n - edge) / leg, x=x, u=u, centre=centre, ground=ground, feet=feet, lows=lows, leg=leg,
+                spin_v=spin_v)
 
 
 def xcom_k(env, w=None) -> float:
     """xcom's k: how far the XCoM is past the edge of the feet on the clay now, x leg length."""
     return xcom(env, w)["k"]
+
+
+def aim(env, X: dict, t_left: float, margin: float, predict: bool = True) -> np.ndarray:
+    """Where a catch step should land (world xy, the sole's centre): the XCoM (`xcom`'s X) when
+    the foot comes down `t_left` s from now (`predict`: the linear inverted pendulum's divergence
+    from the support's edge, x e^(w0 t_left); else the XCoM now), plus `margin` x leg length on
+    along the fall, pulled in to 0.9 x leg length from the CoM if it is further."""
+    m, d, w = env.model, env.data, env.me
+    root = int(m.jnt_bodyid[m.joint(w.p + "root").id])
+    x = X["x"]
+    if predict and t_left > 0.0:
+        _, corners = support(env, w, X["feet"])
+        edge = max(corners, key=lambda c: float((c - X["centre"]) @ X["u"]))
+        h = max(0.3, float(d.subtree_com[root][2] - X["ground"]))
+        x = edge + (x - edge) * float(np.exp(np.sqrt(gravity(env) / h) * t_left))
+    spot = x + margin * X["leg"] * X["u"]
+    hip = d.subtree_com[root][:2]
+    off = spot - hip
+    n = float(np.linalg.norm(off))
+    reach = 0.9 * X["leg"]
+    return hip + off * reach / n if n > reach else spot
+
+
+class StepPlan:
+    """The planned-step reward (Recover, 2026-11-21): the rescue's plan of a catch step as a
+    guide the policy is paid to follow, not a move made for it. Teleporting a foot to `aim`'s
+    spot kept 67 of 96 back / forward catch starts up (90 with the spin stopped and the hips
+    moved too) against the policy's 33, but every way of moving the foot there for it (a
+    string, a paired string, a stronger leg) did worse than the snap, as none took the weight
+    off the stepping foot first. So the where and when come from the plan and the how (the
+    weight shift, the swing) is left to the policy, with the gravity hand-hold's time.
+
+    When the XCoM goes `trigger` x leg length past the feet with no plan open, one is made: the
+    foot to step with (the nearer to the spot, unless it stepped last and the other is within
+    `prefer` x as near) and its spot (`aim` for a `swing` s step, plus `margin`), re-aimed every
+    control step until the foot lands (the time left counted from its lift). Pay:
+      * shaping, potential-based (gamma Phi' - Phi, as the capture term), Phi = `weight` x
+        exp(-the stepping sole's distance from the spot / `sigma`) while a plan is open, 0
+        otherwise, so moving the foot toward the spot pays as it happens, and the plan's
+        shaping sums to nothing over its whole life;
+      * on landing (down again after at least `air_min` s up) within `near` m of the spot,
+        `lift` (the weight shift that freed the foot is the hard part) plus `land` x
+        exp(-the distance / `sigma`); the plan closed either way.
+    (v0 paid `lift` as the foot left the clay: a toppling body's feet leave it too, and on
+    17:23's policy the failures earned as much as the survivors, 4.3 vs 4.5 an episode. Paid
+    at a near landing: 0.7 vs 4.9 (at lift 2, land 6; doubled since, as a survival-length
+    episode returns ~550, ~3 a control step). The survivors' own steps landed a median 0.28 m from the
+    spot, the failures' 1.0 m: runs/probe/plan_check, 96 back / forward catch starts.)
+    At weight 4, lift 4, land 12 nothing changed in 20M steps of training (the same 96 starts:
+    48 kept up before, 45 after, first steps 0.33 / 0.31 m from the spot, median; a good step
+    earned ~16 against a survived episode's ~550), so tripled (2026-11-21).
+    A plan whose foot hasn't lifted in `patience` s is dropped (the next plan then prefers the
+    other foot); one whose XCoM is back inside by `release_k` before a lift too. Up to `max_n`
+    plans an episode. `log`: per plan (t, foot, k at the plan, "land" / "drop", miss m).
+    `shown`: the plan as the last update left it, for the replay's ground marker (`row`)."""
+
+    # `row`'s states: waiting for the lift, in the air, closed this step by a paid landing,
+    # an unpaid one (past `near`), dropped
+    WAIT, AIR, LAND, MISS, DROP = range(5)
+
+    def __init__(self, trigger=0.05, release_k=-0.05, swing=0.3, margin=0.05, sigma=0.2,
+                 weight=12.0, lift=12.0, land=36.0, near=0.45, air_min=0.05, patience=0.6, max_n=4,
+                 prefer=1.5, gamma=0.99):
+        self.trigger, self.release_k, self.swing, self.margin, self.sigma = trigger, release_k, swing, margin, sigma
+        self.weight, self.lift, self.land, self.near, self.air_min = weight, lift, land, near, air_min
+        self.patience, self.max_n, self.prefer, self.gamma = patience, max_n, prefer, gamma
+        self.plan = None
+        self.last = None
+        self.n = 0
+        self.phi = 0.0
+        self.log = []
+        self.shown = None
+
+    def row(self) -> list | None:
+        """The plan now, for the replay (env.step_plan_log): [foot (0 left, 1 right), spot x, y
+        (world m), state (WAIT .. DROP), miss m, bonus paid]; a closing step keeps its plan's
+        last spot. None: no plan open and none closed this step."""
+        return self.shown
+
+    def _sole(self, env, i) -> np.ndarray:
+        return env.data.geom_xpos[int(env.me.foot_geoms[i])][:2]
+
+    def _close(self, how, miss, t):
+        P = self.plan
+        self.log.append((round(P["t0"], 2), "lr"[P["i"]], round(P["k0"], 3), how, round(miss, 3)))
+        self.last, self.plan = P["i"], None
+
+    def update(self, env, t: float) -> tuple[float, float]:
+        """One control step, `t` s into the episode: (shaping, bonus)."""
+        X = xcom(env)
+        fc = env.me.foot_contact > 0
+        bonus = 0.0
+        self.shown = None
+        P = self.plan
+        if P is None and X["k"] > self.trigger and self.n < self.max_n:
+            spot = aim(env, X, self.swing, self.margin)
+            dist = [float(np.linalg.norm(spot - self._sole(env, j))) for j in range(2)]
+            i = int(np.argmin(dist))
+            if self.last is not None and i == self.last and dist[1 - i] < self.prefer * dist[i]:
+                i = 1 - i
+            P = self.plan = dict(i=i, t0=t, k0=float(X["k"]), spot=spot, air=0.0, lifted=False)
+            self.n += 1
+        if P is not None:
+            i = P["i"]
+            if not fc[i]:
+                P["air"] += env.dt
+                if not P["lifted"] and P["air"] >= self.air_min:
+                    P["lifted"] = True
+            t_left = max(0.0, self.swing - P["air"]) if P["lifted"] else self.swing
+            P["spot"] = aim(env, X, t_left, self.margin)
+            miss = float(np.linalg.norm(P["spot"] - self._sole(env, i)))
+            state = self.AIR if P["lifted"] else self.WAIT
+            if fc[i]:
+                if P["lifted"]:
+                    if miss < self.near:
+                        bonus += self.lift + self.land * float(np.exp(-miss / self.sigma))
+                    state = self.LAND if miss < self.near else self.MISS
+                    self._close("land", miss, t)
+                else:
+                    P["air"] = 0.0           # (a flicker of air isn't a lift)
+                    state = self.WAIT
+                    if t - P["t0"] >= self.patience or X["k"] < self.release_k:
+                        state = self.DROP
+                        self._close("drop", miss, t)
+            self.shown = [i, float(P["spot"][0]), float(P["spot"][1]), state, miss, bonus]
+        phi = 0.0 if self.plan is None else self.weight * float(np.exp(-miss / self.sigma))
+        shaping = self.gamma * phi - self.phi
+        self.phi = phi
+        return shaping, bonus
 
 
 class Rescue:
@@ -206,17 +372,58 @@ class Rescue:
     `log`: per snap (t, foot, k, spot's share of the asked distance reached, miss m, joints
     at a limit in the first, unreachable try). `spin` 1 also stops the body's rotation about
     its CoM at each snap (its CoM velocity kept), a test of whether that rotation is what
-    carries a caught body on over the new foot."""
+    carries a caught body on over the new foot.
+
+    `swing` > 0 (s) is the step made real but helped: nothing is snapped. The foot is pulled on
+    a string (an outside force on it, a spring-damper toward a point moving on a lifted arc,
+    `lift` m high, from where it stood to the spot over `swing` s, at most `pull` x body
+    weight; `pair`: with the opposite force on the pelvis, so the pull is an inner one, a
+    stronger hip, and adds no momentum: an outside pull toward the spot pushed the whole
+    body into the fall and did worse than no help), its target and both feet's effort set to follow, while the rest is the
+    simulation's. The spot is re-aimed until 70% of the way, at where the XCoM will be when
+    the foot lands (`predict`: the linear inverted pendulum's divergence from the support's
+    edge, x e^(w0 t) for the time left), plus `margin`. Once down (or 1.6 x `swing` s) it is
+    held like a snapped one. `drive` > 0 replaces the string with stronger leg muscles: extra
+    joint torques (inner, like the muscles', so no momentum from outside) on the stepping
+    leg, up to `drive` x each joint's peak, a stiff PD along a path in joint angles from where
+    the leg is to the snap's IK solution for the spot (re-solved until 70% of the way), the
+    knee bent `knee_lift` rad and the hip `hip_lift` more mid-swing to clear the clay; that
+    foot's own effort drops to its floor meanwhile so the policy's PD doesn't fight it.
+    Tried as helpers (2026-11-21, 96 back / forward catch starts, 17:23's policy, which alone
+    keeps 33 up; the snap with no extras 67, with spin and hips 90): the outside string 19-36
+    (pushes the body into the fall), the paired one 42-52 (its steps 14 cm off the spot,
+    median), the joint drive 1-6 (the stepping leg still carries weight: driving it drags or
+    folds it). What a snap skips is getting the weight off the stepping foot first. Not
+    so (2026-11-21, the same starts): with the weight shift first (`shift`, the paired string's
+    0.1 s swing after it) the stepping foot was freed (load left ~0 of body weight, in 0.06 s
+    at 1 x weight; 28% of first steps were already unloaded) and landed 22 cm from the spot
+    (median), yet only 27-28 survived, under the policy alone: a real swing, however freed,
+    arrives too late or too hard; the snap's edge is its instant, still arrival.
+    `shift` > 0 puts a weight shift before the string's swing: the stance leg's joints pushed
+    by inner torques (tau = -J^T F on that leg's joints, J its sole's Jacobian: the clay then
+    pushes the body with F, `shift` x body weight, from the CoM toward the stance foot) until
+    the stepping foot carries under `unload` x body weight (its contact forces) or `shift_max`
+    s; only then does the swing start (log: the shift's length and the load it left).
+    `log`: per step (t it began, foot, k then, landed share 1.0,
+    distance from the spot at landing m, [])."""
 
     LEG = ("hip_flex", "hip_abd", "hip_rot", "knee", "ankle_flex", "ankle_inv")
 
     def __init__(self, trigger=0.05, delay=0.0, margin=0.05, hold=1.5, settle=0.3, release_k=-0.05,
                  effort=1.0, max_n=4, gap=0.2, land_tol=0.02, back_step=0.1, prefer=1.5, spin=0,
-                 max_qd=20.0):
+                 max_qd=20.0, flat=0.3, rise=0.0, body=0,
+                 swing=0.0, pull=1.0, lift=0.08, predict=1, pair=1,
+                 drive=0.0, knee_lift=0.7, hip_lift=0.2, floor=1,
+                 shift=0.0, shift_max=0.25, unload=0.2):
         self.trigger, self.delay, self.margin = trigger, delay, margin
         self.hold, self.settle, self.release_k, self.effort, self.max_n = hold, settle, release_k, effort, max_n
         self.gap, self.land_tol, self.back_step, self.prefer = gap, land_tol, back_step, prefer
-        self.spin, self.max_qd = spin, max_qd
+        self.spin, self.max_qd, self.flat, self.rise, self.body = spin, max_qd, flat, rise, body
+        self.swing, self.pull, self.lift, self.predict, self.pair = swing, pull, lift, predict, pair
+        self.drive, self.knee_lift, self.hip_lift, self.floor = drive, knee_lift, hip_lift, floor
+        self.shift, self.shift_max, self.unload = shift, shift_max, unload
+        self.string = None         # swing mode: the step being pulled ({i, t0, d0, start, spot, ...})
+        self.pull_log = []         # swing mode: per substep, the string's force (N) while pulling
         self.log = []
         self.jumps = []            # what each snap itself did (CoM shift, velocity change along the fall, k)
         self.foot = None           # held foot
@@ -231,35 +438,55 @@ class Rescue:
         return np.array([m.jnt_qposadr[j] for j in js]), np.array([m.jnt_dofadr[j] for j in js]), js
 
     def _solve(self, env, i, spot_xy, ground):
-        """IK on a scratch copy: foot i's sole flat at spot_xy. Returns (leg qpos, miss m, joints at a limit)."""
-        from .wrestler import orientation_error, rotz
+        """IK on a scratch copy: foot i's sole centre over spot_xy, its lowest point on the clay,
+        turned flat with weight `flat` (under 1: a tilted landing, heel or edge first, allowed).
+        With `body`, the hips' height and the other leg move too, that foot held where it is.
+        Returns (qpos, miss m, the stepping leg's joints at a limit)."""
+        from .wrestler import geom_low, orientation_error, rotz
         m, d, w = env.model, env.data, env.me
         qa, da, js = self._leg(env, i)
-        g = int(w.foot_geoms[i])
-        fb = int(m.geom_bodyid[g])
-        target = np.array([spot_xy[0], spot_xy[1], ground + float(m.geom_size[g][2]) + 0.002])
+        qa_v, da_v, lo, hi = list(qa), list(da), [m.jnt_range[j][0] for j in js], [m.jnt_range[j][1] for j in js]
+        g, go = int(w.foot_geoms[i]), int(w.foot_geoms[1 - i])
+        fb, fbo = int(m.geom_bodyid[g]), int(m.geom_bodyid[go])
+        if self.body:
+            q2, d2, j2 = self._leg(env, 1 - i)
+            qa_v += list(q2) + [w.root_q + 2]                 # the hips up or down only (moving them
+            da_v += list(d2) + [w.root_d + 2]                 # along would carry the CoM into the fall)
+            lo += [m.jnt_range[j][0] for j in j2] + [-np.inf]
+            hi += [m.jnt_range[j][1] for j in j2] + [np.inf]
+        qa_v, da_v, lo, hi = np.array(qa_v), np.array(da_v), np.array(lo), np.array(hi)
+        target = np.array([spot_xy[0], spot_xy[1]])
         _, Rh, _ = w.heading(d)
         R_des = rotz(float(np.arctan2(Rh[1, 0], Rh[0, 0])))
+        keep_p, keep_R = d.geom_xpos[go].copy(), d.xmat[fbo].reshape(3, 3).copy()
         sc = mujoco.MjData(m)
         sc.qpos[:] = d.qpos
-        lo = np.array([m.jnt_range[j][0] for j in js])
-        hi = np.array([m.jnt_range[j][1] for j in js])
         jp, jr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
-        for _ in range(80):
+        jp2, jr2 = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+        for _ in range(100):
             mujoco.mj_kinematics(m, sc)
             mujoco.mj_comPos(m, sc)
             mujoco.mj_jacGeom(m, sc, jp, None, g)
             mujoco.mj_jacBody(m, sc, None, jr, fb)
-            err = np.concatenate([target - sc.geom_xpos[g],
-                                  0.3 * orientation_error(sc.xmat[fb].reshape(3, 3), R_des)])
-            J = np.vstack([jp[:, da], 0.3 * jr[:, da]])
-            dq = J.T @ np.linalg.solve(J @ J.T + 1e-3 * np.eye(6), err)
-            sc.qpos[qa] = np.clip(sc.qpos[qa] + np.clip(dq, -0.2, 0.2), lo, hi)
+            pos = sc.geom_xpos[g]
+            err = [target[0] - pos[0], target[1] - pos[1], (ground + 0.002) - geom_low(m, sc, g),
+                   *(self.flat * orientation_error(sc.xmat[fb].reshape(3, 3), R_des))]
+            rows = [jp[:, da_v], self.flat * jr[:, da_v]]
+            if self.body:                                     # the stance foot stays put
+                mujoco.mj_jacGeom(m, sc, jp2, None, go)
+                mujoco.mj_jacBody(m, sc, None, jr2, fbo)
+                err += [*(keep_p - sc.geom_xpos[go]), *orientation_error(sc.xmat[fbo].reshape(3, 3), keep_R)]
+                rows += [jp2[:, da_v], jr2[:, da_v]]
+            J, e = np.vstack(rows), np.array(err)
+            dq = J.T @ np.linalg.solve(J @ J.T + 1e-3 * np.eye(len(e)), e)
+            sc.qpos[qa_v] = np.clip(sc.qpos[qa_v] + np.clip(dq, -0.2, 0.2), lo, hi)
         mujoco.mj_kinematics(m, sc)
-        miss = float(np.linalg.norm(target - sc.geom_xpos[g]))
-        q = sc.qpos[qa].copy()
-        at = [n + ("-" if v - a < b - v else "+") for n, v, a, b in zip(self.LEG, q, lo, hi)
-              if min(v - a, b - v) < np.radians(1.0)]
+        miss = float(np.linalg.norm([*(target - sc.geom_xpos[g][:2]), (ground + 0.002) - geom_low(m, sc, g)]))
+        if self.body:
+            miss = max(miss, float(np.linalg.norm(keep_p - sc.geom_xpos[go])))
+        q = sc.qpos.copy()
+        at = [n + ("-" if v - x < y - v else "+") for n, v, x, y in zip(self.LEG, q[qa], lo, hi)
+              if min(v - x, y - v) < np.radians(1.0)]
         return q, miss, at
 
     def _stop_foot(self, env, i):
@@ -302,8 +529,7 @@ class Rescue:
 
     def _apply(self, env, i, q):
         m, d, w = env.model, env.data, env.me
-        qa, da, _ = self._leg(env, i)
-        d.qpos[qa] = q
+        d.qpos[:] = q
         mujoco.mj_forward(m, d)
         self._stop_foot(env, i)
         if self.spin:
@@ -351,10 +577,173 @@ class Rescue:
         self.log.append((round(t, 2), "-", round(X["k"], 3), 0.0, None, first_at))
         return None
 
+    def _aim(self, env, X, t_left):
+        """Where the step should land: the XCoM now, or (predict) when the foot comes down."""
+        return aim(env, X, t_left, self.margin, bool(self.predict))
+
+    def _path(self, S, s):
+        """The string's point and velocity at swing share s."""
+        sc = float(np.clip(s, 0.0, 1.0))
+        r = float(np.clip((sc - 0.1) / 0.8, 0.0, 1.0))
+        sm = r * r * (3 - 2 * r)
+        dsm = (6 * r * (1 - r) / 0.8) if 0.0 < r < 1.0 else 0.0
+        xy = S["start"][:2] + (S["spot"] - S["start"][:2]) * sm
+        z = S["z0"] + self.lift * np.sin(np.pi * sc)
+        T = self.swing
+        v = np.array([*((S["spot"] - S["start"][:2]) * dsm / T), self.lift * np.pi * np.cos(np.pi * sc) / T if s < 1 else 0.0])
+        return np.array([xy[0], xy[1], z]), v
+
+    def _load(self, env, i) -> float:
+        """N on foot i's sole from the clay (its contacts' normal forces)."""
+        m, d, w = env.model, env.data, env.me
+        g = int(w.foot_geoms[i])
+        f6, total = np.zeros(6), 0.0
+        for c in range(d.ncon):
+            con = d.contact[c]
+            if con.geom1 == g or con.geom2 == g:
+                mujoco.mj_contactForce(m, d, c, f6)
+                total += abs(float(f6[0]))
+        return total
+
+    def _push(self, env, S):
+        """The weight shift's torques on the stance leg this substep."""
+        m, d, w = env.model, env.data, env.me
+        j = 1 - S["i"]
+        gj = int(w.foot_geoms[j])
+        root = int(m.jnt_bodyid[m.joint(w.p + "root").id])
+        u = d.geom_xpos[gj][:2] - d.subtree_com[root][:2]
+        n = float(np.linalg.norm(u))
+        if n < 1e-6:
+            return
+        F = np.array([*(u / n), 0.0]) * self.shift * S["M"] * gravity(env)
+        _, da, _ = self._leg(env, j)
+        jp = np.zeros((3, m.nv))
+        mujoco.mj_jacGeom(m, d, jp, None, gj)
+        d.qfrc_applied[da] += -jp[:, da].T @ F
+
+    def substep(self, env):
+        """Each physics substep (Recover.perturb): the string's pull on the stepping foot."""
+        S = self.string
+        if S is None:
+            return
+        m, d, w = env.model, env.data, env.me
+        g = int(w.foot_geoms[S["i"]])
+        fb = int(m.geom_bodyid[g])
+        if S["phase"] == "shift":
+            load = self._load(env, S["i"])
+            if load < self.unload * S["M"] * gravity(env) or float(d.time) - S["ts0"] >= self.shift_max:
+                S["phase"], S["d0"], S["start"] = "swing", float(d.time), d.geom_xpos[g].copy()
+                S["shift_t"], S["load"] = float(d.time) - S["ts0"], load / (S["M"] * gravity(env))
+            else:
+                self._push(env, S)
+                return
+        s = (float(d.time) - S["d0"]) / self.swing
+        if self.drive > 0.0:
+            Q = self.string_q
+            sc = float(np.clip(s, 0.0, 1.0))
+            sm, dsm = sc * sc * (3 - 2 * sc), 6 * sc * (1 - sc) / self.swing
+            bump = np.zeros(len(Q["qa"]))
+            bump[self.LEG.index("knee")] = self.knee_lift
+            bump[self.LEG.index("hip_flex")] = self.hip_lift
+            q_t = Q["q0"] + (Q["q1"] - Q["q0"]) * sm + bump * np.sin(np.pi * sc)
+            qd_t = (Q["q1"] - Q["q0"]) * dsm + bump * np.pi * np.cos(np.pi * sc) / self.swing * (sc < 1.0)
+            cap = self.drive * Q["peak"]
+            kp = cap / 0.1                                   # full extra torque 0.1 rad off the path
+            tau = kp * (q_t - d.qpos[Q["qa"]]) + 0.05 * kp * (qd_t - d.qvel[Q["da"]])
+            d.qfrc_applied[Q["da"]] += np.clip(tau, -cap, cap)
+            S["fmax"] = max(S["fmax"], float(np.max(np.abs(tau) / Q["peak"])))
+            return
+        p_des, v_des = self._path(S, s)
+        vel = np.zeros(6)
+        mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_GEOM, g, vel, 0)
+        f = S["kp"] * (p_des - d.geom_xpos[g]) + S["kd"] * (v_des - vel[3:])
+        n = float(np.linalg.norm(f))
+        if n > S["cap"]:
+            f *= S["cap"] / n
+        d.xfrc_applied[fb, :3] = f
+        if self.pair:                 # its reaction on the pelvis: an inner force (a stronger hip), no push from outside
+            d.xfrc_applied[w.b["pelvis"], :3] = -f
+        S["fmax"] = max(S["fmax"], float(np.linalg.norm(f)))
+
+    def _end_string(self, env, t):
+        m, d, w = env.model, env.data, env.me
+        S = self.string
+        g = int(w.foot_geoms[S["i"]])
+        d.xfrc_applied[int(m.geom_bodyid[g]), :3] = 0.0
+        if self.pair:
+            d.xfrc_applied[w.b["pelvis"], :3] = 0.0
+        miss = float(np.linalg.norm(d.geom_xpos[g][:2] - S["spot"]))
+        self.log.append((round(S["t0"], 2), "lr"[S["i"]], round(S["k0"], 3), 1.0, round(miss, 3), [], round(S["fmax"], 0),
+                         round(S["shift_t"], 3), round(S["load"], 2)))
+        self.string = None
+        self.foot, self.last, self.t_snap, self.t_in = S["i"], S["i"], t, 0.0
+
+    def _start_string(self, env, X, t):
+        from .wrestler import geom_low
+        m, d, w = env.model, env.data, env.me
+        feet = [d.geom_xpos[int(g)][:2] for g in w.foot_geoms]
+        want = self._aim(env, X, self.swing)
+        dist = [float(np.linalg.norm(want - f)) for f in feet]
+        i = int(np.argmin(dist))
+        if self.last is not None and i == self.last and dist[1 - i] < self.prefer * dist[i]:
+            i = 1 - i
+        g = int(w.foot_geoms[i])
+        thigh = int(m.body(w.p + ("thigh_l", "thigh_r")[i]).id)
+        M = float(m.body_subtreemass[int(m.jnt_bodyid[m.joint(w.p + "root").id])])
+        cap = self.pull * M * gravity(env)
+        kp = cap / 0.05
+        if self.drive > 0.0:
+            qa, da, _ = self._leg(env, i)
+            q_star, _, _ = self._solve(env, i, want, X["ground"])
+            peak = w.kp_full / 4.0                       # (wrestler.KP_PER_PEAK: kp_full = 4 x peak torque)
+            jidx = [list(w.dadr).index(x) for x in da]
+            self.string_q = dict(qa=qa, da=da, q0=d.qpos[qa].copy(), q1=q_star[qa].copy(), peak=peak[jidx])
+        self.string = dict(i=i, t0=t if self.shift <= 0.0 else None, d0=float(d.time), ts0=float(d.time),
+                           phase="swing" if self.shift <= 0.0 else "shift", shift_t=0.0, load=-1.0, M=M,
+                           start=d.geom_xpos[g].copy(), spot=want,
+                           z0=X["ground"] + float(m.geom_size[g][2]) + 0.002 + float(d.geom_xpos[g][2] - geom_low(m, d, g) - m.geom_size[g][2]),
+                           kp=kp, kd=2.0 * np.sqrt(kp * float(m.body_subtreemass[thigh])), cap=cap, k0=X["k"], fmax=0.0)
+
+    def _target(self, w, d, e, p_world):
+        """The action values putting effector e's target at a world point."""
+        o, Rh, _ = w.heading(d)
+        off = Rh.T @ (p_world - o) - w.t_center[e] - w.target_offset[e]
+        off[1] *= w.mirror_y[e]
+        return np.clip(np.where(off >= 0, off / w.t_pos[e], off / w.t_neg[e]), -1.0, 1.0)
+
     def act(self, env, a, t):
-        from .wrestler import A_EFFORT, A_TARGETS
+        from .wrestler import A_EFFORT, A_TARGETS, geom_low
         d, w = env.data, env.me
         X = xcom(env, w)
+        if self.string is not None and self.string["phase"] == "shift":
+            a = np.array(a, dtype=float)
+            a[A_EFFORT.start + 2] = a[A_EFFORT.start + 3] = 2.0 * self.effort - 1.0
+            return a
+        if self.string is not None:                      # swing mode: pulling a foot over
+            S = self.string
+            if S["t0"] is None:
+                S["t0"] = t
+            s = (t - S["t0"]) / self.swing
+            if s < 0.7:
+                S["spot"] = self._aim(env, X, (1.0 - s) * self.swing)
+                if self.drive > 0.0:
+                    self.string_q["q1"] = self._solve(env, S["i"], S["spot"], X["ground"])[0][self.string_q["qa"]]
+            g = int(w.foot_geoms[S["i"]])
+            other = int(w.foot_geoms[1 - S["i"]])
+            down = geom_low(env.model, d, g) <= geom_low(env.model, d, other) + 0.02
+            if s >= 1.0 and down or s >= 1.6:
+                self._end_string(env, t)
+            else:
+                e = 2 + S["i"]
+                a = np.array(a, dtype=float)
+                if self.drive > 0.0:
+                    a[A_EFFORT.start + e] = -1.0 if self.floor else 2.0 * self.effort - 1.0   # (floor: its own PD let go)
+                    a[A_EFFORT.start + 2 + (1 - S["i"])] = 2.0 * self.effort - 1.0
+                    return a
+                site_off = d.site_xpos[w.site[("foot_l", "foot_r")[S["i"]]]] - d.geom_xpos[g]
+                a[A_TARGETS.start + 3 * e:A_TARGETS.start + 3 * e + 3] = self._target(w, d, e, self._path(S, s)[0] + site_off)
+                a[A_EFFORT.start + 2] = a[A_EFFORT.start + 3] = 2.0 * self.effort - 1.0
+                return a
         if self.foot is not None:                        # holding: done once back inside a while
             self.t_in = self.t_in + env.dt if X["k"] < self.release_k else 0.0
             if self.t_in >= self.settle or t - self.t_snap >= self.hold:
@@ -362,6 +751,10 @@ class Rescue:
         if X["k"] > self.trigger and len(self.log) < self.max_n and t - self.t_snap >= self.gap:
             self.since = t if self.since is None else self.since
             if t - self.since >= self.delay:
+                if self.swing > 0.0:
+                    self._start_string(env, X, t)
+                    self.since, self.foot = None, None
+                    return self.act(env, a, t)
                 i = self._snap(env, X, t)
                 self.t_snap, self.since = t, None
                 if i is not None:
@@ -380,6 +773,9 @@ class Rescue:
         a[A_TARGETS.start + 3 * e:A_TARGETS.start + 3 * e + 3] = np.clip(
             np.where(off >= 0, off / w.t_pos[e], off / w.t_neg[e]), -1.0, 1.0)
         a[A_EFFORT.start + 2] = a[A_EFFORT.start + 3] = 2.0 * self.effort - 1.0
+        if self.rise > 0.0:            # and ask for the hips up to `rise` x standing, so the legs can reach
+            from .wrestler import A_HEIGHT, height_action
+            a[A_HEIGHT] = max(float(a[A_HEIGHT]), height_action(self.rise, w.height_base))
         return a
 
 
