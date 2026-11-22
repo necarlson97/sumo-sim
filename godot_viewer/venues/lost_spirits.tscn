@@ -24,10 +24,10 @@ roles = {"floor": [0.737, 0.171, 0.2965], "haze": [0.27, 0.1, "complement"], "ti
 key_pitch = -50.0
 key_energy = 0.75
 key_warmth = 0.0
-fog_begin = 10.0
-fog_end = 45.0
-fog_amount = 0.45
-floor_fade = Vector2(40, 60)
+fog_begin = 28.0
+fog_end = 46.0
+fog_amount = 0.8
+floor_fade = Vector2(60, 90)
 
 [node name="NightSky" type="Node3D" parent="Props"]
 script = ExtResource("night_sky")
@@ -36,7 +36,7 @@ script = ExtResource("night_sky")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("paving")
 outer = 6.6
-paths = Array[Rect2]([Rect2(-1.3, 6.4, 2.6, 12.9), Rect2(-0.8, -15.2, 1.6, 8.8), Rect2(6.4, -0.8, 8.8, 1.6), Rect2(-15.2, -0.8, 8.8, 1.6)])
+paths = Array[Rect2]([Rect2(-1.3, 6.4, 2.6, 32.9), Rect2(-0.8, -15.2, 1.6, 8.8), Rect2(6.4, -0.8, 8.8, 1.6), Rect2(-15.2, -0.8, 8.8, 1.6)])
 moss = 0.3
 role = "stone_light"
 
@@ -59,7 +59,7 @@ seed = 3
 [node name="WallOuter" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("tsuiji_wall")
-line = PackedVector3Array(-5.5, 0, 19.6, 5.5, 0, 19.6)
+line = PackedVector3Array(-5.5, 0, 39.6, 5.5, 0, 39.6)
 height = 4.2
 seed = 7
 

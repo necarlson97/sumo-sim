@@ -42,7 +42,11 @@ Other cues pass through as events for the director:
     over the marker's own "time" unless SECONDS is given; see the director.
     seed=K picks another spectator for a crowd camera, that cue alone)
     [look: TARGET] [announcer: MARKER] [info: TEXT] [dyk: TEXT] [title: TEXT]
-    [eyes: ART]
+    [eyes: ART] [arrow: TARGET(, SIDE)(, SECONDS) | off]
+    ([arrow:] points an on-screen arrow at TARGET, a node's name (a wrestler
+    part, joint, the gyoji, a UI element; see the director's anchors.gd), from
+    SIDE (left, right, above, below, above_left, ...; default left), gliding
+    there from the last one over SECONDS (default ARROW_TIME))
 plus a "line" event per script line (the parser's [line] cue; the announcer
 picks a new idle pose on each).
 
@@ -83,7 +87,12 @@ END_TAIL = 1.5            # s after everything before the show ends
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac")
 
 REPLAY_CUES = {"load", "play", "pause", "speed", "seek", "loop", "unload"}
-EVENT_CUES = {"scene", "cam", "pose", "look", "announcer", "info", "dyk", "title", "eyes", "line"}
+EVENT_CUES = {"scene", "cam", "pose", "look", "announcer", "info", "dyk", "title", "eyes", "line", "arrow"}
+ARROW_SIDES = {"left", "right", "above", "below", "above_left", "above_right", "below_left", "below_right"}
+ARROW_SIDE_ALIASES = {"up": "above", "top": "above", "over": "above", "down": "below", "bottom": "below",
+                      "under": "below", "upper_left": "above_left", "upper_right": "above_right",
+                      "lower_left": "below_left", "lower_right": "below_right"}
+ARROW_TIME = 0.5
 POPUP_CUES = {"info", "dyk", "title"}
 
 
@@ -375,6 +384,21 @@ class Builder:
             ev["row"] = c.row
         elif c.name == "eyes":
             ev["eyes"] = c.arg.strip()
+        elif c.name == "arrow":
+            ev["target"] = o[0] if o else "off"
+            ev["side"] = "left"
+            ev["time"] = ARROW_TIME
+            for x in o[1:]:
+                k = norm_id(x)
+                k = ARROW_SIDE_ALIASES.get(k, k)
+                if k in ARROW_SIDES:
+                    ev["side"] = k
+                    continue
+                try:
+                    ev["time"] = max(0.0, float(x))
+                except ValueError:
+                    self.report.append(f"line {c.line}: [arrow:] option {x!r} is neither a side "
+                                       f"({', '.join(sorted(ARROW_SIDES))}) nor seconds")
         else:
             self.report.append(f"line {c.line}: unknown cue [{c.name}] (passed through)")
             ev["arg"] = c.arg

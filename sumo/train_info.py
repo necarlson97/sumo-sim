@@ -28,6 +28,9 @@
   body_teacher         the same for the body teacher's region shares (body-randomized
                        rungs: runs/<run>/body_teacher.json; plain region names as labels;
                        without one, the natural region shares and "fixed": true)
+  rehearse_teacher     the same for the rehearsal teacher's stage shares (runs/<run>/
+                       rehearse_teacher.json), plus "remembered" {stage: success} (forgotten
+                       rungs being brought back) and "slip" {stage: slip now}
   bodies               on body-randomized runs, the gate's test bodies (= the body regions):
                        name -> {glyph, size_t, height_cm, weight_kg} (sumo/glyph.py)
   ladder, ladder_at    the ladder's rungs (stage names, in order) and the one the
@@ -37,7 +40,10 @@
                        | "regate" (passed, above a detour: re-gated on the way back up)
                        | "worked" (above a detour, worked on, not passed: it adopts the
                        detour's policy) | "ahead", "difficulty", "regate": {ok, gate_score,
-                       own_gate_score} once re-gated with this climb's policy}}
+                       own_gate_score} once re-gated with this climb's policy,
+                       "forgotten": {by, success, own_success, gate_score, own_gate_score,
+                       bodies, t} on a rung below found forgotten (its forgotten.json:
+                       rehearsed by every rung above it until remembered again)}}
   forward              on a detour rung (runs/<run>/forward.json): the stages above it its
                        gate also asks not to be forgotten: {"forgot": FORGOT, "stages":
                        {stage: {"baseline": gate score, "baseline_success"}}, "history":
@@ -278,6 +284,36 @@ def _teacher(run_dir: str, log_path: str | None = None, body: bool = False) -> d
     return {"nominal": st["nominal"], "labels": labels, "history": hist}
 
 
+def _rehearsal(run_dir: str) -> dict | None:
+    """The rehearsal teacher's stage shares over the run (runs/<run>/rehearse_teacher.json,
+    teacher.SlipTeacher), the shape _teacher returns plus "remembered" ({stage: success}:
+    the forgotten rungs it is bringing back, ladder.py "Rehearse backward") and "slip"
+    (each stage's slip where the state was saved). None without one."""
+    from sumo import teacher
+    try:
+        st = teacher.load(run_dir, teacher.REHEARSE_FILE)
+    except (OSError, ValueError):
+        return None
+    if not st or len(st.get("weights", {})) < 2:
+        return None
+    stages = list(st["weights"])
+    nominal = {s: round(1.0 / len(stages), 4) for s in stages}
+    hist = [[int(h[0]), h[1], h[2] if len(h) > 2 else {}] for h in st.get("history", [])]
+    if len(hist) > HISTORY_POINTS:
+        k = len(hist) / HISTORY_POINTS
+        hist = [hist[int(i * k)] for i in range(HISTORY_POINTS - 1)] + [hist[-1]]
+    rem = st.get("remembered", {}) or {}
+    slip = {}
+    for s in stages:
+        h, f = (st.get("high", {}) or {}).get(s), (st.get("fast", {}) or {}).get(s)
+        if s in rem:
+            h = max(h or 0.0, rem[s])
+        if h is not None and f is not None:
+            slip[s] = round(max(0.0, h - f), 3)
+    return {"nominal": nominal, "labels": {s: s.replace("_", " ") for s in stages}, "history": hist,
+            "remembered": rem, "slip": slip}
+
+
 def _natural_bodies(run_dir: str) -> dict | None:
     """A body-randomized run with no body teacher (runs/<run>/difficulty.json has a
     "body" dial, no body_teacher.json): its regions at their natural shares all run
@@ -374,6 +410,10 @@ def _ladder_status(rungs: list[str], at: str | None, run: str | None) -> dict:
                 e["regate"] = {k: rg.get(k) for k in ("ok", "gate_score", "own_gate_score")}
         else:
             e["state"] = "passed" if passed else "ahead"
+        lost = _read_json(os.path.join(d, "forgotten.json"))
+        if lost and i < here:                     # rehearsed by every rung above it
+            e["forgotten"] = {k: lost.get(k) for k in ("by", "success", "own_success", "gate_score",
+                                                       "own_gate_score", "bodies", "t")}
         out[st] = e
     return out
 
@@ -455,6 +495,9 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
     tm = _teacher(run_dir, os.path.join(root, "runs", run + ".log"))
     if tm:
         info["teacher"] = tm
+    rm = _rehearsal(run_dir)
+    if rm:
+        info["rehearse_teacher"] = rm
     bm = _teacher(run_dir, body=True) or _natural_bodies(run_dir)
     if bm:
         info["body_teacher"] = bm

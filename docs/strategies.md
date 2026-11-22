@@ -43,11 +43,17 @@ standing opponent (the stand_perturbed policy, blind to A, at a `strength` dial
 0.8 -> 1; below ~0.8 it falls on its own), or, in an `advance` share of episodes
 (0.3 -> 0.5; hiki at least the hand-hold's share), an advancing one
 (goto_opponent's policy: it walks in and leans, giving hiki the forward weight to
-pull and oshi a push to meet). Each episode type is a slot or "own".
-hiki episodes have B advancing in at least a `hiki_advance` share (and the
-hand-hold's). In `drills_simple` that share is 1: hiki only pulls someone who comes on.
-In `drills_advanced` a dial takes it from 1 to 0.5, so hiki also learns to pull down a
-standing B: reach, grip, yank them toward me. There the hiki shaping is the lean
+pull and oshi a push to meet). Each episode type is a slot or "own", or a
+slot against its own dummy (`Drills.type_slots`): the strategy code is a bucket
+(hiki), the opponent's behaviour picks the move within it, and the policy refines
+it into sub-strategies from what it sees.
+In "hiki" episodes B always walks in: hiki pulls someone who comes on (twist and
+strafe them down past me). In every hiki episode B overcommits: once A's hand has been on
+them and their weight goes over their toes, their muscles drop (`hiki_overcommit`), a
+committed opponent who can't catch himself (`Drills.overcommit_always`). `drills_advanced` adds "hiki_still" (strategy code hiki,
+B standing, its own difficulty), so hiki also learns to pull down a standing B:
+reach, grip, walk back and yank them toward me (until 2026-11-22 a `hiki_advance`
+dial, 1 -> 0.5, mixed the two in one type). There the hiki shaping is the lean
 potential + `hiki_yank` (0.6) x the yank. The lean potential (both rungs; since
 2026-11-19) is gamma Phi' - Phi with Phi = `HIKI_PHI` (5) x their capture point's
 distance past the middle of their feet toward me, full at `HIKI_REACH` (0.4 m): it

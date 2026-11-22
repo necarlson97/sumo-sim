@@ -1,0 +1,13 @@
+# Test of [arrow:]: pointing at wrestler parts, joints, the gyoji, the ring and the UI
+[take: bebebese]
+[scene: ringside] [load: crowd_cheer_test] [speed: 0.5]
+[cam: high, cut] [arrow: a_head, above] Here is the first wrestler's head.
+[arrow: b_elbow_r, right] And now the other one's right elbow.
+[arrow: a_hand_r, below_left, 1] The hand, from below.
+[arrow: gyoji, left] The referee.
+[arrow: ring, above] The ring itself.
+[arrow: subtitle, above] And these words, down here.
+[info: A popup to point at.] [arrow: popup, left] Over there, a popup.
+[arrow: off] That's all.
+[scene: backdrop] [load: makuuchi_dohyo_iri] [arrow: name, left] And a card inside a show behind me.
+[hold: 3]

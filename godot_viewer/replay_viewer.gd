@@ -389,6 +389,7 @@ func _build_environment() -> void:
 	ui.layer = 1
 	add_child(ui)
 	var pill := PanelContainer.new()
+	pill.name = "header"  # (named: the announcer's [arrow:] finds it)
 	hud_pill = pill
 	pill.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 20, Vector2(18, 10)), Vector2(0, 4), 0.08))
 	pill.position = Vector2(22, 18)
@@ -396,9 +397,11 @@ func _build_environment() -> void:
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 0)
 	hud_title = Style.label("", 16, Style.INK, 800)
+	hud_title.name = "header_title"
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 8)
 	hud_icon = preload("res://status_icon.gd").new()
+	hud_icon.name = "status_icon"
 	title_row.add_child(hud_icon)
 	title_row.add_child(hud_title)
 	lines.add_child(title_row)
@@ -407,10 +410,14 @@ func _build_environment() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 0)
 	hud = Style.label("", 13, Style.INK_SOFT, 600)
+	hud.name = "clock"
 	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hud_speed = Style.label("", 13, Style.INK_SOFT, 600)
 	hud_detail = Style.label("", 13, Style.INK_SOFT, 600)
 	hud_paused = Style.label("PAUSED", 13, Style.INK_SOFT, 600)
+	hud_speed.name = "speed"
+	hud_detail.name = "detail"
+	hud_paused.name = "paused"
 	for cell in [hud, hud_speed, hud_detail, hud_paused]:
 		if cell != hud:
 			var dot := Style.label("   ·   ", 13, Style.INK_SOFT, 600)
@@ -425,9 +432,11 @@ func _build_environment() -> void:
 
 	var bottom := VBoxContainer.new()
 	hud_bottom = bottom
+	bottom.name = "footer"
 	bottom.add_theme_constant_override("separation", 8)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress = ProgressBar.new()
+	progress.name = "progress"
 	progress.show_percentage = false
 	progress.custom_minimum_size = Vector2(440, 10)
 	progress.add_theme_stylebox_override("background", Style.box(Style.GRAY_2, 99, Vector2.ZERO))
@@ -435,38 +444,36 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · V venue · F follow · C cards · I icons · T training · H HUD"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · T training · H HUD"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
+	# the key hints, then the venue and save buttons on the same line, drawn as
+	# more hint text (darker on hover), each after a dot shown only with it
+	var hint_row := HBoxContainer.new()
+	hint_row.add_theme_constant_override("separation", 0)
+	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hint := Style.label(keys,
 		11, Style.INK_SOFT, 700)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bottom.add_child(hint)
+	hint.name = "key_hints"
+	hint_row.add_child(hint)
+	venue_button = _hint_button("Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)")
+	venue_button.pressed.connect(cycle_venue)
+	save_button = _hint_button("Copy this replay into replays/ so it outlasts the next live one")
+	save_button.pressed.connect(_save_live)
+	save_button.visible = false
+	for b in [venue_button, save_button]:
+		var dot := Style.label(" · ", 11, Style.INK_SOFT, 700)
+		dot.visible = b.visible
+		b.visibility_changed.connect(func(): dot.visible = b.visible)
+		hint_row.add_child(dot)
+		hint_row.add_child(b)
+	bottom.add_child(hint_row)
 	goal_hint = Style.label("", 11, Style.INK_SOFT, 700)
 	goal_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	goal_hint.visible = false
 	bottom.add_child(goal_hint)
-	save_button = Button.new()
-	save_button.focus_mode = Control.FOCUS_NONE
-	save_button.tooltip_text = "Copy this replay into replays/ so it outlasts the next live one"
-	save_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	save_button.add_theme_font_override("font", Style.font(700))
-	save_button.add_theme_font_size_override("font_size", 12)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
-		save_button.add_theme_color_override(c, Style.INK)
-	save_button.add_theme_stylebox_override("normal", Style.box(Style.GRAY_2, 10, Vector2(12, 5)))
-	save_button.add_theme_stylebox_override("hover", Style.box(Style.BUTTER, 10, Vector2(12, 5)))
-	save_button.add_theme_stylebox_override("pressed", Style.box(Style.PEACH, 10, Vector2(12, 5)))
-	save_button.add_theme_stylebox_override("disabled", Style.box(Style.PAPER, 10, Vector2(12, 5)))
-	save_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	save_button.pressed.connect(_save_live)
-	save_button.visible = false
-	bottom.add_child(save_button)
-	venue_button = save_button.duplicate(0)    # (0: not its pressed connection)
-	venue_button.tooltip_text = "Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)"
-	venue_button.pressed.connect(cycle_venue)
-	bottom.add_child(venue_button)
 	if ground and not replay.is_empty():
 		_show_venue_button(DohyoShape.in_replay(replay), venue_of(replay))
 	ui.add_child(bottom)
@@ -551,11 +558,29 @@ func cycle_venue() -> void:
 	paused = was_paused
 
 
+## A button that reads as key-hint text: no box, the hints' grey, ink on hover.
+func _hint_button(tip: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tip
+	b.flat = true
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", Style.font(700))
+	b.add_theme_font_size_override("font_size", 11)
+	for c in ["font_color", "font_disabled_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Style.INK_SOFT)
+	for c in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(c, Style.INK)
+	for s in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+		b.add_theme_stylebox_override(s, StyleBoxEmpty.new())
+	return b
+
+
 func _show_venue_button(on_dohyo: bool, vid: String) -> void:
 	if venue_button == null:
 		return
 	venue_button.visible = on_dohyo and not embedded
-	venue_button.text = "V  venue: %s" % (vid.replace("_", " ") if vid != "" else "bare dohyo")
+	venue_button.text = "V venue: %s" %(vid.replace("_", " ") if vid != "" else "bare dohyo")
 
 
 ## The mound's material (dohyo.gd's, or a venue's Dohyo child's), null off the dohyo.
@@ -639,7 +664,7 @@ func _load(path: String) -> bool:
 	if save_button:
 		save_button.visible = live_text != ""
 		save_button.disabled = false
-		save_button.text = "S  save this replay"
+		save_button.text = "S save this replay"
 	return _build(json.data, path)
 
 
@@ -652,9 +677,11 @@ func _build(data: Dictionary, path: String) -> bool:
 			remove_child(c)
 			c.queue_free()
 	for c in cards:
+		c.get_parent().remove_child(c)     # (detached too: the new ones take their names)
 		c.queue_free()
 	cards.clear()
 	if train_panel:
+		train_panel.get_parent().remove_child(train_panel)
 		train_panel.queue_free()
 		train_panel = null
 	bodies.clear()
@@ -686,6 +713,7 @@ func _build(data: Dictionary, path: String) -> bool:
 	for g in data["geoms"]:
 		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
+		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)
 		var part := gname.substr(gname.find("_") + 1)
 		var pre := gname.substr(0, gname.find("_") + 1)
 		if not kinds.has(pre):
@@ -855,6 +883,7 @@ func _build(data: Dictionary, path: String) -> bool:
 		card_mode = "portrait" if (meta.has("east") or meta.has("west")) else "body"
 	_build_cards(data)
 	train_panel = TrainPanel.new()
+	train_panel.name = "training"
 	ui.add_child(train_panel)
 	train_panel.setup(data)
 	train_panel.visible = show_train
@@ -876,6 +905,8 @@ func _build_cards(data: Dictionary) -> void:
 		var on_left: bool = prefixes.size() > 1 and i == 0
 		for body_only in [false, true]:
 			var card := StatCard.new()
+			# card_a / card_a_body (named: the announcer's [arrow:] finds them)
+			card.name = "card_" + str(prefixes[i]).trim_suffix("_") + ("_body" if body_only else "")
 			card.body_only = body_only
 			card.set_meta("on_left", on_left)
 			ui.add_child(card)

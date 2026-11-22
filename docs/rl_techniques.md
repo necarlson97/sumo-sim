@@ -187,13 +187,20 @@ two kinds, distinguished by what turns them down.
 `Stage.hand_hold`, a dial run 1 → -1, so full help at difficulty 0 and none from
 0.5 on. Each stage has its own kind:
 
-- **Action prior blending** (`Stage.hand_hold_prior`, `shape_action`): a
+- **Action help** (`Stage.hand_hold_prior`, carried out by `Stage.apply_help`): a
   scripted helper proposes an action (NaN in the slots it leaves alone), and the
-  executed action is `(1-k)·policy + k·prior`. PPO still trains on the policy's
-  own output (`env.raw_action`). crouch_walk steers the hip-height action toward
-  the asked-for height; goto rungs add a velocity hint toward the goal; drills
-  blend the hand targets part-way (0.6 at full hand-hold) toward a spot on the
-  opponent once within 1.2 m (chest for oshi, mawashi for hiki), and
+  executed action is `(1-k)·policy + k·prior`, or the prior outright. PPO still
+  trains on the policy's own output (`env.raw_action`), so dims overridden all the
+  way learn nothing from helped wins: those helps are imitated (helped imitation,
+  `train.py --imitate`), and every help is declared in `Stage.action_help`
+  ("imitate", "blend", "unimitated: why"; rules in `docs/hand_holds.md`, checked by
+  ladder.py, train.py and `scripts/help_check.py`). crouch_walk blends the hip-height
+  action toward the asked-for height; goto rungs add a velocity hint toward the goal
+  and blend the gaze; drills, in a hand-hold share of episodes, put the hands all the
+  way onto a spot on the opponent once within 1.2 m (hiki their shoulders, tsuppari
+  their chest, yotsu and tsuri the mawashi; none in oshi, "own" and henka, which the
+  policy wins without it), imitated in hiki and the drills_advanced slots (hiki's
+  unhelped steps labelled with the help's arms too, DAgger: `Stage.label_types`), and
   hint only hiki's step back once touching (no walk-at-them hint since
   2026-11-19: goto_opponent taught finding the opponent from its inputs alone,
   and a hand-hold that tells episodes apart by an input splits the policy).
@@ -606,6 +613,7 @@ Neither has been climbed yet; the ladder is at harder_perturbed.
 | Capture point (balance inputs) | Pratt et al. 2006 |
 | Kickstarting / behaviour cloning | Schmitt et al. 2018; Rajeswaran et al. 2018 |
 | DAgger | Ross, Gordon & Bagnell 2011 |
+| Helped imitation (BC term on the hand-hold's steps) | Rajeswaran et al. 2018 (DAPG); Hester et al. 2018 (DQfD); Nair et al. 2018 (Q-filter, not used) |
 | Jump-start RL (walking starts) | Uchendu et al. 2023 |
 | Periodic reward composition | Siekmann et al. 2021 |
 | Function-preserving network growth | Chen, Goodfellow & Shlens 2016 (Net2Net) |

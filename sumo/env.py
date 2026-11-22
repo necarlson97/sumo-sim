@@ -159,6 +159,20 @@ def layout_dim(name: str) -> int:
     return sum(OBS_BLOCKS[b] for b in OBS_LAYOUTS[name])
 
 
+def imitate_info(imi: dict) -> dict:
+    """A stage's helped-step imitation target (stages.Stage.imitation) for the trainer
+    (symmetric_ppo.set_imitate): "action", "mask" (N_ACTIONS), and "idx" / "vals", today's
+    observation indices and the raw values the unhelped inputs have there; "weight", the
+    row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label)."""
+    sl = block_slices()
+    idx, vals = [], []
+    for block, (within, v) in imi["inputs"].items():
+        idx += list(range(sl[block].start, sl[block].stop))[within]
+        vals += list(np.asarray(v, dtype=float).ravel())
+    return {"action": imi["action"], "mask": imi["mask"], "weight": float(imi.get("weight", 1.0)),
+            "idx": np.array(idx, dtype=np.int64), "vals": np.array(vals, dtype=np.float32)}
+
+
 def block_slices(name: str | None = None) -> dict[str, slice]:
     """Each block's columns in layout `name` (default today's)."""
     out, at = {}, 0
@@ -634,6 +648,8 @@ class SumoEnv(gym.Env):
         m, d = self.model, self.data
         self.raw_action = _pad_action(action)
         role = self._role(0)
+        self.stage._imitate = None    # (a helped step's imitation target, if shape_action leaves one)
+        self.stage._help_k = 0.0      # (the share of the action a help took over, Stage.apply_help)
         if role is None:
             self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
         else:                     # (no stage hand-hold: the role asks, the policy answers)
@@ -691,8 +707,17 @@ class SumoEnv(gym.Env):
         if self.finish is not None:
             self.finish.end_step(self)
         reward, terminated, info = self.stage.evaluate(self)
+        if terminated:            # shaping potentials pay back to a terminal 0 (sumo/shaping.py)
+            end = self.stage.close_shaping(self)
+            if end:
+                reward += end
+                terms = getattr(self.stage, "terms", None)
+                if terms is not None:
+                    terms["shaping_end"] = end
         if len(self.stages) > 1:
             info["stage"] = self.stage.name
+        if self.stage._imitate is not None:
+            info["imitate"] = imitate_info(self.stage._imitate)
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
         truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
         if (terminated or truncated) and self.stage.ep_type is not None:
@@ -707,7 +732,8 @@ class SumoEnv(gym.Env):
                 self._last_thuds(h)
             if (terminated or truncated) and self.result is None:
                 self.result = {"t": round(self.rec_t, 3), "truncated": bool(truncated),
-                               **{k: (v.item() if hasattr(v, "item") else v) for k, v in info.items()}}
+                               **{k: (v.item() if hasattr(v, "item") else v) for k, v in info.items()
+                                  if k != "imitate"}}   # imitate: training-only arrays
             self._record()
         return self.observe(0), float(reward), bool(terminated), bool(truncated), info
 

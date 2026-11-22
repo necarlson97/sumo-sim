@@ -121,6 +121,7 @@ import mujoco
 import numpy as np
 
 from .body import pelvis_height
+from .shaping import Potential
 
 G = 9.81
 TIP_LO = -0.3           # the smallest overshoot judged (x leg length; under 0: XCoM inside the feet)
@@ -293,7 +294,7 @@ class StepPlan:
         self.plan = None
         self.last = None
         self.n = 0
-        self.phi = 0.0
+        self.phi = Potential(gamma, start=0.0)
         self.log = []
         self.shown = None
 
@@ -350,8 +351,7 @@ class StepPlan:
                         self._close("drop", miss, t)
             self.shown = [i, float(P["spot"][0]), float(P["spot"][1]), state, miss, bonus]
         phi = 0.0 if self.plan is None else self.weight * float(np.exp(-miss / self.sigma))
-        shaping = self.gamma * phi - self.phi
-        self.phi = phi
+        shaping = self.phi.step(env, phi)
         return shaping, bonus
 
 

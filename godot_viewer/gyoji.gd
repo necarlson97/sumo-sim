@@ -612,12 +612,14 @@ func _build_body(looks: Dictionary) -> void:
 		_limb_mi.append(mi)
 	for f in FEET:
 		var mi := MeshInstance3D.new()
+		mi.name = "foot_l" if _foot_mi.is_empty() else "foot_r"     # (names: the announcer's [arrow:] finds parts by them)
 		mi.mesh = Style.rounded_box(FOOT_SIZE / 2.0, Style.FOOT_ROUND * FOOT_SIZE.y / 2.0)
 		Style.body_part(mi, skin)
 		add_child(mi)
 		_foot_mi.append(mi)
 	for i in 2:
 		var mi := MeshInstance3D.new()
+		mi.name = "hand_l" if i == 0 else "hand_r"
 		var sp := SphereMesh.new()
 		sp.radius = RADIUS[HAND_L]
 		sp.height = 2.0 * sp.radius
@@ -626,6 +628,7 @@ func _build_body(looks: Dictionary) -> void:
 		add_child(mi)
 		_hand_mi.append(mi)
 	_head_mi = MeshInstance3D.new()
+	_head_mi.name = "head"
 	var head := SphereMesh.new()
 	head.radius = RADIUS[HEAD]
 	head.height = 2.0 * head.radius
@@ -661,6 +664,7 @@ func _build_body(looks: Dictionary) -> void:
 			add_child(mi)
 			_sweat_mi.append(mi)
 	_gunbai_mi = MeshInstance3D.new()
+	_gunbai_mi.name = "gunbai"
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * GUNBAI_SIZE
 	_gunbai_mi.mesh = quad
@@ -669,6 +673,7 @@ func _build_body(looks: Dictionary) -> void:
 	_gunbai_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_gunbai_mi)
 	_staff_mi = MeshInstance3D.new()
+	_staff_mi.name = "staff"
 	var staff := CylinderMesh.new()
 	staff.top_radius = STAFF_R
 	staff.bottom_radius = STAFF_R

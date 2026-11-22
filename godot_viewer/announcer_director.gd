@@ -29,6 +29,8 @@ const UI = preload("res://announcer_ui.gd")
 const Style = preload("res://style.gd")
 const Stage = preload("res://announcer_stage.gd")
 const Cams = preload("res://announcer_cams.gd")
+const Arrow = preload("res://pointer_arrow.gd")
+const Anchors = preload("res://anchors.gd")
 
 const FADE := 0.4                      # s each way round a scene change, and at the start / end
 const SCENE_DIR := "res://announcer_scenes/"
@@ -52,6 +54,9 @@ var audio: AudioStreamPlayer
 var paper: CanvasLayer
 var stage: Stage
 var stage_id := ""
+var arrow: Arrow                       # [arrow:] (pointer_arrow.gd), its targets found by anchors.gd
+var anchors: Anchors
+var _at := 0.0                         # this frame's show time, for the arrow
 
 var _scenes := {}                      # id -> stage instance (kept while out of the tree)
 var _show: Node = null                 # the show playing, on _show_stage
@@ -105,7 +110,21 @@ func _ready() -> void:
 	paper.add_child(grain)
 	add_child(paper)
 	ui = UI.new()
+	ui.name = "UI"
 	add_child(ui)
+	announcer.name = "Announcer"
+	anchors = Anchors.new()
+	anchors.root = self
+	anchors.viewport_map = func(vp: SubViewport): return stage.viewport_map(vp) if stage else null
+	anchors.specials["ring"] = _ring_points
+	anchors.specials["dohyo"] = _ring_points
+	arrow = Arrow.new()
+	arrow.name = "Arrow"
+	arrow.anchors = anchors
+	arrow.warn = _warn
+	arrow.clock = func() -> Array: return [_at, _fade_at(_at)]
+	add_child(arrow)
+	anchors.skip = [arrow]
 	if tl_path == "" or not _load_timeline():
 		push_error("announcer: no timeline (run scripts/announce.py, then pass --timeline=)")
 		get_tree().quit(1)
@@ -205,6 +224,7 @@ func _load_timeline() -> bool:
 	_mouth = tl.get("mouth", [])
 	announcer.setup(tl.get("events", []), duration)
 	ui.setup(tl)
+	arrow.setup(tl.get("events", []))
 	# popups run on their own clock: let the show outlast the last one
 	for c in ui.chains:
 		duration = maxf(duration, float(c["end"]) + FADE + 0.3)
@@ -289,6 +309,7 @@ func _apply(at: float) -> void:
 	stage.stage_update(at)
 	_sync_audio(at)
 	ui.update(at, _fade_at(at))
+	_at = at                  # (the arrow reads it later this frame)
 
 
 func _enter(sid: String) -> void:
@@ -505,6 +526,19 @@ static func _cam_blend(a: Array, b: Array, k: float, head := false) -> Array:
 		var r := lerpf(ra, rb, k)
 		pos = p + Vector3(sin(ang) * r, lerpf(da.y, db.y, k), cos(ang) * r)
 	return [Transform3D(Basis(q), pos), lerpf(a[1], b[1], k), b[2] if b.size() > 2 else null]
+
+
+## [arrow: ring]: the ring's edge round the replay (none while it's hidden).
+func _ring_points() -> Dictionary:
+	var host := stage.replay_host() as Node3D if stage else null
+	if host == null or not host.is_visible_in_tree() or (host.get("replay") as Dictionary).is_empty():
+		return {}
+	var r := float(host.replay.get("ring_radius", 2.275))
+	var pts: Array = []
+	for i in 32:
+		var a := TAU * i / 32.0
+		pts.append(host.to_global(Vector3(cos(a) * r, 0.0, sin(a) * r)))
+	return {"points": pts, "node": host}
 
 
 func _mouth_at(at: float) -> String:

@@ -36,7 +36,9 @@ continuing from the run's `latest.zip`. The gate is checked after every chunk.
 **Gate**: the test a rung must pass to be done. It is the evaluation episodes'
 **success** share against the rung's `gate`, plus any `metric` / `also`
 conditions (`gate_ok`). Under body randomization it must hold on every eval body.
-A passed rung writes `runs/<run>/PASSED`.
+A result near the line (gate score in `RETEST_BAND`) is **re-tested** on
+`RETEST_EPISODES` per body, which decides (`confirm_gate`): few episodes per body
+err both ways near the gate. A passed rung writes `runs/<run>/PASSED`.
 
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
@@ -78,6 +80,12 @@ see the comment above `LADDER` in `scripts/ladder.py`. The **rehearsal teacher**
 `runs/<run>/rehearse_teacher.json`) shares the episodes out by how much each stage is
 slipping: its success below its own high-water mark, plus the size of its learning
 progress (Matiisen et al. 2017), within half to three times an even share.
+**Rehearsing backward**: a rung the regression check finds **forgotten** gets a
+`forgotten.json` in its run dir, and every rung above it adds it to its rehearsal
+list until a later regression check finds it remembered (the file is removed). The
+rehearsal teacher counts it slipping from its own policy's success, the level it once
+had (`train.py --rehearse-remember`), not from its first scores in the run. The
+training panel marks it ⚠ in the ladder climb and in the REHEARSAL MIX card.
 
 **Worked on**, **lineage**: each run records which rungs its policy has trained on
 (`runs/<run>/worked_on.json`: each one's difficulty then, 1.0 for a passed rung
@@ -207,6 +215,19 @@ dial run 2 -> 0, so full to difficulty 0.5 and gone at 1), so a fall plays out s
 late catch step still lands. Action help goes
 through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).
+
+**Helped imitation**: PPO credits the policy's own sampled action, which a drill's arm
+help overrides, so helped wins alone taught the move nothing (helped hiki won 35 of 48,
+unhelped 4). On helped steps of a help declared "imitate" (`Stage.action_help`: hiki;
+drills_advanced's yotsu, tsuppari, tsuri too), `train.py --imitate`
+(the rung's `imitate`) adds a term pulling the policy's mean action toward what the help
+did (arms, and the walk command and hips it steered through the velocity hint and asked
+height), from the inputs an unhelped episode shows (no hint, the unhelped height ask),
+each update no more than a quarter of the action noise's std from where it was
+(`symmetric_ppo.IMITATE_STEP`). TensorBoard: `train/imitate`, `imitate_share`, `imitate_gap`.
+Every action help is declared "imitate", "blend" or "unimitated: why"; ladder.py and
+train.py refuse an imitated help without `imitate`, and `scripts/help_check.py` audits them.
+Rules and how to write one: `docs/hand_holds.md`.
 
 (Before adaptive difficulty, each dial was raised a notch per gate pass and kept
 in `body_dr.json` / `push.json`, saying `level` / `scale` in older files. A run

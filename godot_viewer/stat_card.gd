@@ -89,6 +89,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 	var hue := Style.pastel(looks["skin"], 0.97, 0.22) if looks.has("skin") else Style.pastel(_belt(data, prefix, stable), 0.97, 0.22)
 
 	back = Panel.new()
+	back.name = "back"  # (named: the announcer's [arrow:] finds it)
 	back.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(hue, 32)))
 	back.position = Vector2(0, BACK_TOP)
 	back.size = Vector2(W, INFO_TOP - BACK_TOP + 200)
@@ -108,11 +109,13 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 	back.add_child(decor)
 
 	portrait = Portrait.new()
+	portrait.name = "portrait_view"
 	portrait.res_scale = PORTRAIT_RES
 	portrait.wounds = wounds
 	add_child(portrait)
 	portrait.setup(data, prefix, entry, Poses.for_wrestler(w, id + prefix), not on_left, PORTRAIT_SIZE)
 	var tex := TextureRect.new()
+	tex.name = "portrait"
 	tex.texture = portrait.get_texture()
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # drawn at display size, not its pixel size
 	var at := Vector2(POKE if on_left else -POKE, PORTRAIT_TOP)
@@ -127,6 +130,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 		tex.size = portrait.display_size())
 
 	info = PanelContainer.new()
+	info.name = "info"
 	info.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 24, Vector2(13, 16)), Vector2(0, 4), 0.08))
 	info.position = Vector2(PAD, INFO_TOP)
 	info.custom_minimum_size = Vector2(W - 2 * PAD, 0)
@@ -144,6 +148,7 @@ func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, w
 
 func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Dictionary, stable: Dictionary, hue: Color) -> void:
 	stamina = BodyStamina.new()
+	stamina.name = "body"
 	add_child(stamina)
 	# the training log's actions are the learner's: wrestler A, the first prefix
 	var learner: bool = data["bodies"].size() > 0 and str(data["bodies"][0]).begins_with(prefix)
@@ -244,16 +249,19 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 	var rank := Roster.rank_name(w.get("rank"))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.name = "rank"
 	row.add_child(_pill(rank.to_upper() if rank != "" else "UNRANKED", Style.CORAL if rank != "" else Style.GRAY_2,
 		Style.PAPER if rank != "" else Style.INK_SOFT, 11))
 	col.add_child(row)
 	var shikona := str(w.get("shikona", id.capitalize() if id != "" else "Unknown rikishi"))
 	var name_label := Style.label(shikona, _fit_size(shikona, PORTRAIT_W - STAMINA_TUCK - 2 * PAD - 24, 30, 18))
+	name_label.name = "name"
 	name_label.add_theme_constant_override("line_spacing", -4)
 	col.add_child(name_label)
 
 	# stable: colour dot + name, its description on hover
 	var st := HBoxContainer.new()
+	st.name = "stable"
 	st.add_theme_constant_override("separation", 7)
 	st.mouse_filter = Control.MOUSE_FILTER_PASS
 	st.tooltip_text = str(stable.get("description", ""))
@@ -292,6 +300,7 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 
 	# height / weight tags with their numbers under them, and handedness
 	var stats := HBoxContainer.new()
+	stats.name = "stats"
 	stats.add_theme_constant_override("separation", 6)
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stats.add_child(_stat(_num(w.get("height_cm")), "cm", _tag_chip(str(tags.get("height", "")), Style.SKY, SIZE_TAG_FONT)))
@@ -323,6 +332,7 @@ func _compact_part(n: Control) -> Control:
 ## record going into the bout, over the career record.
 func _style_row(w: Dictionary, id: String, meta: Dictionary, hue: Color) -> Control:
 	var row := HBoxContainer.new()
+	row.name = "style"
 	row.add_theme_constant_override("separation", 4)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var left := VBoxContainer.new()

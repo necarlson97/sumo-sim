@@ -13,7 +13,7 @@ Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --pol
 recording, joint loads tracked, as bout.run_bout runs them) and `recover` (the recover
 stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy).
 
-    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover] [--at 0.6] [--until 8.0] [--seed 4]
+    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills] [--at 0.6] [--until 8.0] [--seed 4]
 
 Exits 1 on any difference.
 """
@@ -30,6 +30,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from sumo import run_dirs  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
 from sumo.opponent import FrozenPolicy  # noqa: E402
 from sumo.replay import build_replay  # noqa: E402
@@ -73,6 +74,11 @@ def make(case: str, args):
         pol = FrozenPolicy(args.policy)
         env.stages[0]._policy = pol
         return env, pol
+    if case == "drills":             # helped hiki: the arm help, leg hint and imitation targets
+        env = SumoEnv("drills_simple", record=True)
+        env.set_dials({"hand_hold": 1.0})
+        env.stage.set_goal("hiki")
+        return env, FrozenPolicy(args.policy)
     env = SumoEnv("recover", record=True)
     env.set_dials({"hand_hold": 1.0})
     return env, FrozenPolicy(args.recover_policy)
@@ -133,8 +139,8 @@ def main():
     ap.add_argument("--at", type=float, default=0.6, help="snapshot here (s)")
     ap.add_argument("--until", type=float, default=8.0, help="compare to here (s) or the episode's end")
     ap.add_argument("--seed", type=int, default=4)
-    ap.add_argument("--policy", default=os.path.join(RUNS, "_live", "median_drills_simple", "best.zip"))
-    ap.add_argument("--recover-policy", default=os.path.join(RUNS, "_live", "median_recover", "best.zip"))
+    ap.add_argument("--policy", default=os.path.join(run_dirs.path("median_drills_simple"), "best.zip"))
+    ap.add_argument("--recover-policy", default=os.path.join(run_dirs.path("median_recover"), "best.zip"))
     args = ap.parse_args()
     try:
         from live import lower_priority

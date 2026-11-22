@@ -174,19 +174,22 @@ LADDER = [
          # scored: the pass rules since 2026-11-20 (wins by elements: push / pull / belt,
          # the hatakikomi fix, relative winner_into); best.zip's 0.52 was from before them
          # (hiki 0.85 on the old pelvis-yaw artifact), so it's re-scored on its next keep_best
-         chunk=5e6, max_steps=40e6, gate=0.5, scored="elements-2026-11-20",
+         # imitate (2026-11-21, train.py --imitate): helped hiki steps teach the help's arms,
+         # walk and hips from unhelped inputs (stages.Drills.action_help): helped hiki won 35
+         # of 48, unhelped 4, and hiki's difficulty sat at 0.3 for 7M steps
+         chunk=5e6, max_steps=40e6, gate=0.5, scored="elements-2026-11-20", imitate=1.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5))),
     # drills_advanced: drills_simple's slots plus yotsu, tsuppari, henka, tsuri (stages.DrillsAll).
-    # hiki also learns to pull down a standing B (reach, grip, yank them toward me):
-    # `hiki_advance` (the least share of hiki episodes with B advancing; drills_simple
-    # keeps it at 1) 1 -> 0.5 brings the standing B in with hiki's difficulty, and the
-    # hiki shaping adds the yank (stages.DrillsAll.hiki_yank, strategies.SlotTracker._yank).
-    # The hand-hold still keeps B advancing in at least its share of hiki episodes.
+    # hiki also learns to pull down a standing B (reach, grip, yank them toward me): its own
+    # episode type, "hiki_still" (stages.DrillsAll.type_slots: strategy code hiki, B never
+    # advancing, its own difficulty), beside "hiki" (B walking in); the hiki shaping adds the
+    # yank (stages.DrillsAll.hiki_yank, strategies.SlotTracker._yank).
+    # imitate: as drills_simple's, for hiki and the new slots' arm help (stages.DrillsAll.action_help)
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.45,
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
-                         advance=(0.3, 0.5), hiki_advance=(1.0, 0.5))),
+                         advance=(0.3, 0.5))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
@@ -574,10 +577,50 @@ def passes(rung, res) -> bool:
     return gate_ok(rung, res)
 
 
-def judged_done(rung, res) -> bool:
-    """Has the rung passed? (Judged with every dial at its top: judged_at.) A passed
-    rung with a difficulty keeps the judged policy as its best.zip."""
-    if not passes(rung, res):
+# The borderline re-test (2026-11-21): the gate's per-body numbers rest on few episodes
+# (10 per body by default: +-0.15 on one body's success), and `passes` needs every body
+# over the line, so near the gate it errs both ways at once: at a 0.7 gate, a policy truly
+# at 0.8 on every body passed only ~53% of its checks (each miss another chunk), and one at
+# 0.55 on one body and 0.85 on the rest slipped through ~22% of them. So a result whose
+# gate score (the worst body's share of the gate) lands in RETEST_BAND is evaluated again on
+# RETEST_EPISODES per body (the same seeds and more), and that decides: then ~80% and ~4%.
+# A clear pass or a clear miss costs nothing extra; a re-test ~4 minutes of eval.
+RETEST_EPISODES = 40
+RETEST_BAND = (0.8, 1.25)
+
+
+def _per_body(rung) -> int:
+    at = judged_at(rung)
+    return at.get("episodes") or (BODY_DR["episodes"] if at.get("body_difficulty") is not None else 20)
+
+
+def near_gate(rung, res) -> bool:
+    """Could `res` pass after a re-test? (It passes, or misses by little.)"""
+    return passes(rung, res) or (_per_body(rung) < RETEST_EPISODES and gate_score(rung, res) >= RETEST_BAND[0])
+
+
+def confirm_gate(rung, res, model: str, opponent: str | None = None) -> tuple[bool, dict]:
+    """The gate's decision on `res`, `model`'s eval: as `passes`, but a borderline result
+    (gate score in RETEST_BAND) is evaluated again on RETEST_EPISODES per body, which decides.
+    Returns (passed, the result that decided)."""
+    ok, score, per = passes(rung, res), gate_score(rung, res), _per_body(rung)
+    if per >= RETEST_EPISODES or not (RETEST_BAND[0] <= score < RETEST_BAND[1]):
+        return ok, res
+    res2 = evaluate(rung["stage"], model, opponent=opponent, **{**judged_at(rung), "episodes": RETEST_EPISODES})
+    ok2 = passes(rung, res2)
+    bodies = res2.get("bodies", {})
+    each = ", ".join(f"{k} {v['success']:.2f}" for k, v in bodies.items()) or f"success {res2['success']:.2f}"
+    log(f"{rung['stage']}: gate {'met' if ok else 'missed'} narrowly (gate score {score:.2f} on {per} per body); "
+        f"re-tested on {RETEST_EPISODES}: {'PASSES' if ok2 else 'not yet'} (gate score {gate_score(rung, res2):.2f}; {each})")
+    return ok2, res2
+
+
+def judged_done(rung, res, model: str | None = None, opponent: str | None = None) -> bool:
+    """Has the rung passed? (Judged with every dial at its top: judged_at; a borderline
+    result re-tested on more episodes, confirm_gate, given the `model` it measured.) A
+    passed rung with a difficulty keeps the judged policy as its best.zip."""
+    ok = confirm_gate(rung, res, model, opponent)[0] if model else passes(rung, res)
+    if not ok:
         return False
     latest = os.path.join(run_dir(rung["stage"]), "latest.zip")
     if dials(rung) and os.path.exists(latest):
@@ -723,6 +766,34 @@ def _baseline_key(stage: str) -> dict:
     return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, "per_ep": 1, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
 
 
+def mark_forgotten(stage: str, by: str, model: str, res: dict, own: dict, rung: dict):
+    """`stage` forgotten by `by`'s policy (regression): its forgotten.json, so the rungs
+    above rehearse it (forgotten_stages)."""
+    e = {"by": by, "model": model, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+         "success": round(float(res["success"]), 3), "own_success": round(float(own["success"]), 3),
+         "gate_score": round(gate_score(rung, res), 3), "own_gate_score": round(gate_score(rung, own), 3)}
+    if "bodies" in res:
+        e["bodies"] = {k: round(float(v["success"]), 3) for k, v in res["bodies"].items()}
+    save_state(os.path.join(run_dir(stage), FORGOTTEN_FILE), e)
+
+
+def unmark_forgotten(stage: str, by: str):
+    path = os.path.join(run_dir(stage), FORGOTTEN_FILE)
+    if os.path.exists(path):
+        os.remove(path)
+        log(f"{by}: {stage} remembered again: no longer rehearsed for being forgotten")
+
+
+def forgotten_stages(rung) -> dict[str, dict]:
+    """The rungs below `rung` marked forgotten (their forgotten.json), in ladder order."""
+    out = {}
+    for r in LADDER[:LADDER.index(rung)]:
+        e = load_state(os.path.join(run_dir(r["stage"]), FORGOTTEN_FILE), None)
+        if e and best_of(r["stage"]):
+            out[r["stage"]] = e
+    return out
+
+
 def regression(rung) -> dict:
     """Log-only check after a rung passes: its best.zip on every earlier gated rung's
     gate, judged as that rung judges it now (judged_at: every dial at its top). Rehearsal
@@ -775,6 +846,7 @@ def regression(rung) -> dict:
             f"{b['success']:.2f}{worst}; gate score {score:.2f} vs {own:.2f}; {how})")
         if lost:
             forgot.append(r["stage"])
+        mark_forgotten(r["stage"], st, model, res, b, r) if lost else unmark_forgotten(r["stage"], st)
     save_state(os.path.join(run_dir(st), REGRESSION_FILE), {"model": model, "rungs": out})
     log(f"{st}: regression: " + (f"forgotten: {', '.join(forgot)}" if forgot else "nothing forgotten"))
     return out
@@ -802,7 +874,19 @@ def regression(rung) -> dict:
 #   asks that none of them be forgotten (`forward_check`, against the starting policy).
 # - Every rung's rehearsal leans toward the stages slipping (train.py --rehearse-teacher,
 #   teacher.SlipTeacher).
+# - Rehearse backward (2026-11-21): a rung the regression check finds forgotten gets a
+#   forgotten.json in its run dir (who forgot it, its success then and its own policy's),
+#   and every rung above it rehearses it too, whatever its rehearse list says, until a
+#   later regression check finds it remembered again (the file is removed). The rehearsal
+#   teacher is told each one's remembered level (its own policy's success, train.py
+#   --rehearse-remember), so a stage forgotten before the run began counts as slipping
+#   from the start rather than from whatever it first scores. Why: the rehearse lists
+#   leave out stages "contained" in later ones (walk_perturbed in crouch_walk in
+#   harder_perturbed), and recover's training took walk_perturbed from 0.8 to 0.12 while
+#   rehearsing harder_perturbed, which slipped too; nothing then brought it back.
 WORKED_FILE = "worked_on.json"
+FORGOTTEN_FILE = "forgotten.json"
+REMEMBER_FILE = "rehearse_remember.json"
 REGATE_FILE = "regate.json"
 FORWARD_FILE = "forward.json"
 FORWARD_REHEARSE_FRAC = 0.4
@@ -976,8 +1060,9 @@ def regate(rung, src: str) -> bool:
     score = gate_score(rung, res)
     own_score = gate_score(rung, own) if own else None
     how = ""
-    if passes(rung, res):
-        ok = True
+    gate_ok_, res_c = confirm_gate(rung, res, model)       # (a borderline result re-tested)
+    if gate_ok_:
+        ok, res = True, res_c
     elif own is None:
         ok = False
     else:
@@ -1057,11 +1142,18 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
     cmd = [PY, os.path.join(ROOT, "scripts", "train.py"), "--stage", st, "--run-name", run_name(st),
            "--steps", str(int(steps)), "--init", init]
     reh = [r for r in rung.get("rehearse", []) if best_of(r)]
+    lost = forgotten_stages(rung)
+    reh += [r for r in lost if r not in reh]             # rehearse backward: the forgotten ones
     fwd = [r for r in forward_stages(rung) if r not in reh]
     if reh or fwd:
         cmd += ["--rehearse", ",".join(reh + fwd)]
         if rung.get("rehearse_teacher", True):
             cmd += ["--rehearse-teacher"]
+            if lost:
+                path = os.path.join(run_dir(st), REMEMBER_FILE)
+                os.makedirs(run_dir(st), exist_ok=True)
+                save_state(path, {s: e["own_success"] for s, e in lost.items()})
+                cmd += ["--rehearse-remember", path]
     if fwd:
         cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC)),
                 "--anchor", str(rung.get("anchor", FORWARD_ANCHOR))]
@@ -1086,6 +1178,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--kl-lr", str(KL_TARGET)]
     if rung.get("mirror"):
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
+    if rung.get("imitate"):
+        cmd += ["--imitate", str(rung["imitate"])]
     if rung.get("distill"):
         cmd += ["--distill", str(rung["distill"]), "--distill-fade", str(int(rung.get("distill_fade", 0)))]
     if rung.get("generations") or rung.get("economy"):
@@ -1335,7 +1429,8 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(shown(res))}")
         keep_best(rung, res, "pre-existing")
-        if passes(rung, res) and forward_check(rung, judged_model(rung))[0] and judged_done(rung, res):
+        if (near_gate(rung, res) and forward_check(rung, judged_model(rung))[0]
+                and judged_done(rung, res, judged_model(rung), opp)):
             with open(passed, "w") as f:
                 json.dump({"steps": "pre-existing", **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -1368,7 +1463,7 @@ def _climb(rung, prev_best: str | None):
         kept, _ = forward_check(rung, judged_model(rung) or latest)
         if not kept and passes(rung, res):
             log(f"{st}: gate met, but a forward stage is forgotten: training on")
-        if kept and judged_done(rung, res):
+        if kept and judged_done(rung, res, judged_model(rung) or latest, opp):
             with open(passed, "w") as f:
                 json.dump({"steps": used, **res}, f, indent=1)
             log(f"{st}: PASSED")
@@ -1428,6 +1523,14 @@ def main():
         res = evaluate(args.eval, judged_model(rung), opponent=opp, **judged_at(rung))
         print(json.dumps(shown(res), indent=1), "\ngate passed:", passes(rung, res))
         return
+
+    # every rung's hand-hold against its imitation (stages.help_problems, docs/hand_holds.md),
+    # before anything trains: a full action override without imitation teaches nothing
+    from sumo.stages import help_problems
+    bad = [p for r in LADDER for p in help_problems(r["stage"], float(r.get("imitate") or 0.0),
+                                                    helped="hand_hold" in dials(r))]
+    if bad:
+        raise SystemExit("ladder: action help without its imitation:\n  " + "\n  ".join(bad))
 
     ensure_records()                # lineage: runs from before worked_on.json get theirs
     ladder_pid.write(None)          # live.py / the viewer: a ladder is running (sumo/ladder_pid.py)

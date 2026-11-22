@@ -45,6 +45,19 @@ func show_detached() -> void:
 	_set_back(false)
 
 
+## The Show viewport is drawn filling the window (covering, centred), so
+## [arrow:] can point at things in the show.
+func viewport_map(vp: SubViewport):
+	if vp != $Show or not _back.visible:
+		return null
+	var r := _back.get_global_rect()
+	var vs := Vector2(vp.size)
+	if vs.x <= 0.0 or vs.y <= 0.0:
+		return null
+	var k := maxf(r.size.x / vs.x, r.size.y / vs.y)
+	return Transform2D(0.0, Vector2(k, k), 0.0, r.position + (r.size - vs * k) * 0.5)
+
+
 func stage_update(_t: float) -> void:
 	var vp := $Show as SubViewport
 	var want := Vector2i(get_viewport().get_visible_rect().size)

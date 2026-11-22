@@ -11,10 +11,15 @@ extends Control
 ##            shares dashed across it; hover the chart for the shares at a step.
 ##   body mix (bottom)    the same for a body-randomized run's body regions (the body
 ##            teacher's shares, or the natural ones, flat, without it).
+##   rehearsal (bottom)   the same for the rehearsed earlier stages (the rehearsal teacher's
+##            shares, meta training "rehearse_teacher"); ⚠ marks a forgotten rung being
+##            brought back (its remembered success on hover).
 ##   ladder   (bottom)    the ladder's rungs in order, one column, the one it is climbing
 ##            now highlighted and in view (meta training "ladder", "ladder_at"). On a
 ##            detour ("ladder_status"), rungs above it already worked on are marked:
 ##            ↺ passed (re-gated on the way back up), ◐ N% worked on (adopts its policy);
+##            ⚠ N% a passed rung the regression check found forgotten (its success then),
+##            rehearsed by every rung above it until found remembered again;
 ##            the card's gate then adds NOT FORGOTTEN rows (meta training "forward").
 ##   actions  (left)      (shelved: SHOW_ACTIONS) the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
@@ -185,9 +190,11 @@ func setup(data: Dictionary) -> void:
 	add_child(col)
 	if not training.is_empty():
 		card = _card()
+		card.name = "training_card"  # (named: the announcer's [arrow:] finds it)
 		col.add_child(card)
 	# the bottom strip, the card margins wide; place_above() sets its bottom edge
 	strip = HBoxContainer.new()
+	strip.name = "strip"
 	strip.add_theme_constant_override("separation", 10)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(strip)
@@ -200,15 +207,28 @@ func setup(data: Dictionary) -> void:
 	strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	place_above(get_viewport_rect().size.y - 58.0)
 	if SHOW_ACTIONS and train.has("action"):
-		strip.add_child(_actions_panel())
+		var ap := _actions_panel()
+		ap.name = "actions"
+		strip.add_child(ap)
 	if (training.get("teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
-		strip.add_child(_mix_card())
+		var mc := _mix_card()
+		mc.name = "mix"
+		strip.add_child(mc)
 	if (training.get("body_teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
-		strip.add_child(_mix_card(true))
+		var mb := _mix_card(true)
+		mb.name = "mix_body"
+		strip.add_child(mb)
+	if (training.get("rehearse_teacher", {}).get("nominal", {}) as Dictionary).size() >= 2:
+		var mr := _mix_card(false, true)
+		mr.name = "mix_rehearse"
+		strip.add_child(mr)
 	if not (training.get("ladder", []) as Array).is_empty():
-		strip.add_child(_ladder_card())
+		var lc := _ladder_card()
+		lc.name = "ladder"
+		strip.add_child(lc)
 	if train.has("reward"):
 		reward_box = _reward_panel()
+		reward_box.name = "reward"
 		reward_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		strip.add_child(reward_box)
 
@@ -287,6 +307,7 @@ func _card() -> PanelContainer:
 					["at least" if thr >= 0.0 else "at most", absf(thr)]))
 		_forward_rows(col)
 		var bars := EvalBars.new()
+		bars.name = "gate_bars"
 		bars.evals = evals
 		bars.gate = gate if gate is float else -1.0
 		bars.conds = conds
@@ -339,6 +360,7 @@ func _card() -> PanelContainer:
 		"Ticks along the bottom: gate evaluations (green = passed)."
 	col.add_child(head)
 	var chart := _trends(s0, s1, mark, eval_ticks)
+	chart.name = "trends"
 	var key := _trend_key()
 	for t in shown:
 		if t[1] != "score":
@@ -392,6 +414,7 @@ func _card() -> PanelContainer:
 			"mastered gets harder while one it struggles with stays easier. The rung's\n" +
 			"difficulty is their mean at the nominal shares. Past 100% it trains harder than the\n" +
 			"gate judges (stronger shoves), and the chart grows to fit.\n\nOver this run:" + _stairs_text(stairs)))
+	chart2.name = "difficulty_chart"
 	col.add_child(chart2)
 	col.add_child(key2)
 	# a short window has no room for two charts: then the first takes the score and the
@@ -543,9 +566,12 @@ func _fit_card(y: float) -> void:
 # ---------------------------------------------------------------- the episode mix
 ## The teacher's episode-type shares over the run as a stacked chart, a legend with
 ## each type's share where this policy was saved (its nominal one on hover). `body`:
-## the body teacher's region shares instead (meta training "body_teacher").
-func _mix_card(body := false) -> PanelContainer:
-	var tm: Dictionary = training["body_teacher" if body else "teacher"]
+## the body teacher's region shares instead (meta training "body_teacher"); `rehearse`:
+## the rehearsal teacher's stage shares (meta training "rehearse_teacher").
+func _mix_card(body := false, rehearse := false) -> PanelContainer:
+	var tm: Dictionary = training["rehearse_teacher" if rehearse else ("body_teacher" if body else "teacher")]
+	var remembered: Dictionary = tm.get("remembered", {})
+	var slips: Dictionary = tm.get("slip", {})
 	var nominal: Dictionary = tm["nominal"]
 	var labels: Dictionary = tm.get("labels", {})
 	var types: Array = nominal.keys()
@@ -557,6 +583,9 @@ func _mix_card(body := false) -> PanelContainer:
 			# the colour a made-up wrestler of that size wears (Style.size_skin)
 			var st: Array = looks[t].get("size_t", [0.5, 0.5])
 			colors[t] = Style.size_skin(float(st[0]), float(st[1]))
+		elif rehearse:
+			# stages: hues spread round the wheel (golden angle), soft like the rest
+			colors[t] = Color.from_hsv(fmod(0.07 + 0.381966 * types.find(t), 1.0), 0.42, 0.84)
 		elif TYPE_COLORS.has(t):
 			colors[t] = TYPE_COLORS[t]
 		else:
@@ -587,9 +616,17 @@ func _mix_card(body := false) -> PanelContainer:
 	col.add_theme_constant_override("separation", 3)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(col)
-	var head := Style.label("BODY MIX" if body else "EPISODE MIX", 10, Style.INK_SOFT, 800)
+	var head := Style.label("REHEARSAL MIX" if rehearse else ("BODY MIX" if body else "EPISODE MIX"), 10, Style.INK_SOFT, 800)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	if body:
+	if rehearse:
+		head.tooltip_text = "The earlier stages kept in training on the rehearsal workers (so they are not forgotten)
+" + 			"and how much of their episodes each got over the run, oldest left; dashed lines are the even
+" + 			"nominal shares. The rehearsal teacher leans toward the stages slipping: success under its
+" + 			"best so far (up to 3x, down to half the nominal share).
+" + 			"⚠ marks a rung the regression check found forgotten: every rung above it rehearses it, and
+" + 			"it counts as slipping from the success it once had (its own policy's), not from its first
+" + 			"scores here. The coral line marks where this policy was saved."
+	elif body:
 		head.tooltip_text = "Which sizes of wrestler training practised over the run, oldest left. The height x weight\n" + \
 			"plane is split into regions, one per gate test body (each size goes to the nearest test\n" + \
 			"body); each starts at its natural share of the random sizes (dashed lines). Every 100\n" + \
@@ -606,10 +643,12 @@ func _mix_card(body := false) -> PanelContainer:
 	" + 		"Only training's sampling moves: the difficulty, the gate and the pundit score always judge
 	" + 		"every type at its nominal share. The coral line marks where this policy was saved."
 	col.add_child(head)
-	var sub := Style.label("natural · no teacher" if tm.get("fixed") else "share · dark = passed", 11, Style.INK_SOFT, 700)
+	var sub := Style.label("natural · no teacher" if tm.get("fixed") else (
+		"⚠ %d forgotten" % remembered.size() if not remembered.is_empty() else "share · dark = passed"),
+		11, Style.CORAL.darkened(0.15) if not remembered.is_empty() else Style.INK_SOFT, 700)
 	sub.clip_text = true
 	sub.mouse_filter = Control.MOUSE_FILTER_PASS
-	sub.tooltip_text = ("Each band is a body region's" if body else "Each band is an episode type's") + 		" share of training (the teacher's). Its darker part,
+	sub.tooltip_text = ("Each band is a rehearsed stage's" if rehearse else ("Each band is a body region's" if body else "Each band is an episode type's")) + 		" share of training (the teacher's). Its darker part,
 	" + 		"at the bottom of the band, is the share of that type's training episodes that passed
 	" + 		"(succeeded as the gate counts it, at training's difficulty), the paler part those that
 	" + 		"failed: each type's success over its last ~50 episodes (the teacher's own average; before
@@ -628,10 +667,16 @@ func _mix_card(body := false) -> PanelContainer:
 	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.mouse_filter = Control.MOUSE_FILTER_PASS
 	col.add_child(chart)
+	# The key: the entry nearest the saved policy (the last one, without a mark). Nearest,
+	# not the last before it: an adopted policy is saved just before its new run's first
+	# entry, and the last one before it can be from the run's earlier stretch, long ago.
 	var now: Dictionary = pts[0][1]
 	var ok_now: Dictionary = {}
+	var best := INF
 	for q in pts:
-		if mark < 0.0 or float(q[0]) <= mark:
+		var d := 0.0 if mark < 0.0 else absf(float(q[0]) - mark)
+		if d <= best or mark < 0.0:
+			best = d
 			now = q[1]
 			if not (q[2] as Dictionary).is_empty():
 				ok_now = q[2]
@@ -643,11 +688,22 @@ func _mix_card(body := false) -> PanelContainer:
 		var share := float(now.get(t, nominal[t]))
 		var nom := float(nominal[t])
 		var tip := "%s (%s \"%s\"): %d%% of training episodes where this policy was saved,
-" % 			[name, "body region" if body else "episode type", t, roundi(100.0 * share)] + 			"nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom)
+" % 			[name, "rehearsed stage" if rehearse else ("body region" if body else "episode type"), t,
+			roundi(100.0 * share)] + ("nominal %d%% (an even share of the rehearsal workers)." % roundi(100.0 * nom) if rehearse
+			else "nominal %d%% (what the difficulty, the gate and the pundit score judge it at)." % roundi(100.0 * nom))
 		if ok_now.has(t):
 			tip += "
 %d%% of its training episodes pass, %d%% fail (its last ~50)." % 				[roundi(100.0 * float(ok_now[t])), 100 - roundi(100.0 * float(ok_now[t]))]
-		var item := _key_item("%s  %d%%" % [name, roundi(100.0 * share)], colors[t], SWATCH_BOX, tip)
+		if slips.has(t):
+			tip += "
+Slip %d points under its best%s." % [roundi(100.0 * float(slips[t])),
+				" (its remembered %d%%)" % roundi(100.0 * float(remembered[t])) if remembered.has(t) else ""]
+		if remembered.has(t):
+			tip += "
+⚠ FORGOTTEN: the regression check found it under its own policy's success (%d%%);
+" % 				roundi(100.0 * float(remembered[t])) + "rehearsed until a later check finds it remembered."
+		var item := _key_item("%s%s  %d%%" % ["⚠ " if remembered.has(t) else "", name, roundi(100.0 * share)],
+			colors[t], SWATCH_BOX, tip)
 		item.custom_minimum_size.x = 0.0   # one column, the card's narrow width
 		key.add_child(item)
 	col.add_child(key)
@@ -716,6 +772,18 @@ func _ladder_card() -> PanelContainer:
 			tip = "  (passed before this detour; re-gated with its policy on the way back up%s)" % (
 				"" if rg.is_empty() else ": %s, gate score %.2f" % ["holds" if rg.get("ok") else "LOST",
 					float(rg.get("gate_score", 0.0))])
+		if e.has("forgotten"):
+			var fg: Dictionary = e["forgotten"]
+			txt += "  ⚠ %d%%" % roundi(100.0 * float(fg.get("success", 0.0)))
+			ink = Style.CORAL.darkened(0.15)
+			var each := ""
+			for b in (fg.get("bodies", {}) as Dictionary):
+				each += "%s%s %d%%" % ["" if each.is_empty() else ", ", b, roundi(100.0 * float(fg["bodies"][b]))]
+			tip = "  (passed, then FORGOTTEN: after %s passed, its policy scored %d%% here against this rung's
+" % [
+				str(fg.get("by", "?")), roundi(100.0 * float(fg.get("success", 0.0)))] + 				"   own policy's %d%%%s. Every rung above rehearses it until a later regression
+" % [
+				roundi(100.0 * float(fg.get("own_success", 0.0))), "" if each.is_empty() else " (" + each + ")"] + 				"   check finds it remembered.)"
 		elif state == "worked":
 			var dv = e.get("difficulty")
 			txt += "  ◐" + (" %d%%" % roundi(100.0 * float(dv)) if dv != null else "")

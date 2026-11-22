@@ -35,7 +35,7 @@ from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mo
 from sumo.env import (ACTOR_OBS_DIM, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
                       saved_layout)
 from sumo.wrestler import N_ACTIONS  # noqa: E402
-from sumo.stages import CURRICULUM  # noqa: E402
+from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
 
@@ -218,10 +218,12 @@ class RehearseTeacherCallback(BaseCallback):
     toward the stages slipping. State in runs/<run>/rehearse_teacher.json; prints each
     stage's success (fast EMA), slip and share every `every` steps."""
 
-    def __init__(self, run_dir: str, stages: list[str], workers: list[int], every: int):
+    def __init__(self, run_dir: str, stages: list[str], workers: list[int], every: int,
+                 remembered: dict | None = None):
         super().__init__()
         self.run_dir, self.workers, self.every = run_dir, workers, every
-        self.teacher = teacher_mod.SlipTeacher(stages, teacher_mod.load(run_dir, teacher_mod.REHEARSE_FILE))
+        self.teacher = teacher_mod.SlipTeacher(stages, teacher_mod.load(run_dir, teacher_mod.REHEARSE_FILE),
+                                               remembered)
         self.last_print = 0
 
     def _set(self):
@@ -251,6 +253,21 @@ class RehearseTeacherCallback(BaseCallback):
             print(f"[{n:>10d}] rehearsal (success, slip, share): " + "  ".join(
                 f"{s} {t.fast[s]:.2f} {t.slip(s):.2f} {t.weights[s]:.2f}" for s in t.nominal if t.fast[s] is not None),
                 flush=True)
+        return True
+
+
+class ImitateCallback(BaseCallback):
+    """Hands each helped step's info["imitate"] (stages.Stage.imitation) to the model
+    (SymmetricPPO.note_imitate) with its rollout step, for the helped imitation."""
+
+    def _on_step(self) -> bool:
+        t = self.locals.get("n_steps")
+        if t is None:
+            return True
+        for i, info in enumerate(self.locals.get("infos") or []):
+            row = info.get("imitate")
+            if row is not None:
+                self.model.note_imitate(int(t), i, row)
         return True
 
 
@@ -438,12 +455,20 @@ def main():
     ap.add_argument("--rehearse-dials", default=None, metavar="JSON",
                     help="a file of {stage: {values: {dial: v}, types: {type: {dial: v}}}}: those rehearsed "
                          "stages run at these dials, not as finished rungs (ladder.py: rehearsing forward)")
+    ap.add_argument("--imitate", type=float, default=0.0,
+                    help="helped imitation weight: on helped steps of a help declared \"imitate\" (stages.Stage.action_help, "
+                         "docs/hand_holds.md), the squared "
+                         "gap between the policy's mean action and the help's, from the inputs an unhelped episode "
+                         "shows; sumo/symmetric_ppo.py set_imitate. 0 = off")
     ap.add_argument("--anchor", type=float, default=0.0,
                     help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
                          "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
                          "first chunk's --init); sumo/symmetric_ppo.py set_anchor. 0 = off")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
+    ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
+                    help="a file of {stage: success}: rehearsed stages forgotten earlier and the level they "
+                         "were once at; the rehearsal teacher counts them slipping from there (ladder.py)")
     ap.add_argument("--wrestler", default=None,
                     help="train as this body: 'median' or a wrestler id from data/wrestlers "
                          "(default: the BodyConfig defaults, untagged)")
@@ -503,6 +528,9 @@ def main():
                          "toward the policy's own action with the goal filled in from the opponent; 0 = off)")
     ap.add_argument("--distill-fade", type=float, default=0.0,
                     help="timesteps from the run's first distilled step over which the weight fades to 0 (0 = never)")
+    ap.add_argument("--allow-unimitated", action="store_true",
+                    help="train a stage whose hand-hold overrides actions declared \"imitate\" with --imitate 0 "
+                         "(an A/B of the imitation itself; stages.help_problems)")
     args = ap.parse_args()
 
     torch.set_num_threads(args.torch_threads)
@@ -536,6 +564,15 @@ def main():
     dials, adapter, diff_state = None, None, {}
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
+    if args.stage in STAGES:          # the hand-hold's action help against its imitation (docs/hand_holds.md)
+        bad = help_problems(args.stage, args.imitate, helped=bool(dials) and "hand_hold" in dials)
+        if bad and not args.allow_unimitated:
+            raise SystemExit("train: " + "\n  ".join(bad) + "\n(--allow-unimitated to train it anyway)")
+        for p in bad:
+            print(f"WARNING (--allow-unimitated): {p}", flush=True)
+        if args.imitate > 0 and "imitate" not in STAGES[args.stage].action_help.values():
+            print(f"--imitate {args.imitate}: {args.stage} declares no imitated help; nothing to imitate", flush=True)
+    if args.dials:
         diff_state = diff_mod.load(run_dir) or {}
         adapter = diff_mod.Adapter(diff_state.get("difficulty", args.difficulty), diff_state.get("high_water"),
                                    up=args.difficulty_up, down=args.difficulty_down, step=args.difficulty_step,
@@ -618,7 +655,7 @@ def main():
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
-    if args.mirror > 0 or args.distill > 0 or args.anchor > 0:
+    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
     if args.act_on_device:
@@ -714,6 +751,12 @@ def main():
                          teacher_eps=a_vn.epsilon)
         print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}", flush=True)
 
+    if args.imitate > 0:
+        if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh):
+            model.set_symmetry(0.0)
+        model.set_imitate(args.imitate)
+        print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
+
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]
     if adapter is not None:
@@ -721,7 +764,12 @@ def main():
     if types:
         cbs.append(TeacherCallback(run_dir, args.stage, env_stages, types, args.teacher, int(args.save_every)))
     if n_reh and args.rehearse_teacher and len(rehearse) > 1:
-        cbs.append(RehearseTeacherCallback(run_dir, rehearse, reh_idx, int(args.save_every)))
+        remembered = None
+        if args.rehearse_remember:
+            with open(args.rehearse_remember) as f:
+                remembered = json.load(f)
+            print(f"rehearsal: forgotten stages, slipping from their remembered success: {remembered}", flush=True)
+        cbs.append(RehearseTeacherCallback(run_dir, rehearse, reh_idx, int(args.save_every), remembered))
     if args.body_difficulty > 0 and args.stage in env_stages:
         regions = venv.env_method("body_regions", indices=[env_stages.index(args.stage)])[0]
         if regions:
@@ -730,6 +778,8 @@ def main():
     bench_cb = bench.callback(bench_venv)
     if bench_cb is not None:
         cbs.append(bench_cb)
+    if args.imitate > 0:
+        cbs.append(ImitateCallback())
     cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:

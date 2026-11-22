@@ -27,7 +27,7 @@ chunks in runs/<run>/teacher.json.
 
 The body teacher is a second Teacher, on body-randomized rungs: its "types" are
 body regions (roster.body_region: the size plane split by the nearest eval body),
-at their natural shares of the size draws (roster.region_shares), and its shares
+at their nominal shares of the size draws (roster.region_shares: even since roster.REGION_EVEN), and its shares
 pick the region of each training episode's wrestler A (SumoEnv.set_body_weights),
 within the same limits. The gate still judges every eval body alike. State in
 runs/<run>/body_teacher.json (BODY_FILE).
@@ -44,6 +44,14 @@ BODY_FILE = "body_teacher.json"
 FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
 CAP = 2.0           # x nominal: and none rises over twice it (harder_perturbed's shikiri: 0.25 -> 0.5)
 GAIN = 2.0          # boost per unit of success gap (a gap of 0.5 reaches the cap)
+# The EMAs are plain means of the episodes so far until there are n of them (step 1/min(k, n)),
+# so they don't start at the first episode's outcome: with SLOW = 250, that one outcome still
+# held ~80% of the slow EMA after 50 episodes, which made the rehearsal teacher's high-water
+# marks (taken from then on) mostly a coin flip (2026-11-21: recover's 0.90 and drills_simple's
+# 0.92 against ~0.4 / ~0.6, boosting them all run; harder_perturbed's and stand_perturbed's too
+# low to ever count as slipping). States saved before the fix (no "ema" key) have their
+# high-water marks restarted from the slow EMA.
+EMA_VERSION = 2
 FAST = 50           # episodes (of that type) the fast success EMA averages over
 SLOW = 250          # and the slow one (fast - slow: the type's learning progress)
 HOPELESS = 0.05     # success under this with no progress: no boost
@@ -75,9 +83,16 @@ class Teacher:
         tot = sum(nominal.values())
         self.nominal = {t: w / tot for t, w in nominal.items()}
         st = state if state and set(state.get("nominal", {})) == set(self.nominal) else {}
+        old = st.get("nominal", {})
+        # nominal shares changed (e.g. roster.REGION_EVEN): the saved shares were leaning off
+        # the old ones, so start again from the new (the success EMAs still hold)
+        moved = any(abs(float(old.get(t, 0.0)) - w) > 0.02 for t, w in self.nominal.items()) if old else False
         self.fast: dict[str, float | None] = {t: st.get("fast", {}).get(t) for t in self.nominal}
         self.slow: dict[str, float | None] = {t: st.get("slow", {}).get(t) for t in self.nominal}
-        self.weights = dict(st.get("weights") or self.nominal)
+        # episodes seen per type (older states: as many as the slow EMA's window, so warmed)
+        self.count = {t: int(st.get("count", {}).get(t, SLOW if self.slow[t] is not None else 0))
+                      for t in self.nominal}
+        self.weights = dict(self.nominal if moved else (st.get("weights") or self.nominal))
         self.history: list = list(st.get("history", []))
         self.n = 0
 
@@ -86,8 +101,9 @@ class Teacher:
         if kind not in self.nominal:
             return False
         x = float(ok)
+        self.count[kind] += 1
         for ema, n in ((self.fast, FAST), (self.slow, SLOW)):
-            ema[kind] = x if ema[kind] is None else ema[kind] + (x - ema[kind]) / n
+            ema[kind] = x if ema[kind] is None else ema[kind] + (x - ema[kind]) / min(self.count[kind], n)
         self.n += 1
         return self.n % EVERY == 0
 
@@ -128,7 +144,7 @@ class Teacher:
 
     def state(self) -> dict:
         r = lambda d: {t: (None if v is None else round(v, 4)) for t, v in d.items()}  # noqa: E731
-        return {"nominal": r(self.nominal), "weights": self.weights, "fast": r(self.fast),
+        return {"nominal": r(self.nominal), "weights": self.weights, "fast": r(self.fast), "count": self.count,
                 "slow": r(self.slow), "history": self.history}
 
 
@@ -152,7 +168,7 @@ REHEARSE_FILE = "rehearse_teacher.json"
 SLIP_GAIN = 4.0     # boost per unit of (slip + |progress|): a 0.25 slip doubles a stage's share
 SLIP_CAP = 3.0      # x nominal
 SLIP_FLOOR = 0.5    # x nominal
-SLIP_WARMUP = FAST  # episodes of a stage before its high-water mark counts
+SLIP_WARMUP = SLOW // 2   # episodes of a stage before its high-water mark counts (its mean by then: +-0.04)
 
 
 class SlipTeacher:
@@ -167,16 +183,23 @@ class SlipTeacher:
                  [SLIP_FLOOR, SLIP_CAP] x nominal_s;  shares <- EASE of the way there
 
     Nominal shares are even. State in runs/<run>/rehearse_teacher.json (REHEARSE_FILE),
-    kept across chunks; a stage new to the list starts fresh."""
+    kept across chunks; a stage new to the list starts fresh.
 
-    def __init__(self, stages: list[str], state: dict | None = None):
+    `remembered` ({stage: success}, ladder.py's forgotten rungs: their own policy's gate
+    success) sets a floor under a stage's high-water mark, so one forgotten before the
+    run began slips from that level, not from its first scores (kept in the state)."""
+
+    def __init__(self, stages: list[str], state: dict | None = None, remembered: dict | None = None):
         self.nominal = {s: 1.0 / len(stages) for s in stages}
+        self.remembered = {s: float(v) for s, v in (remembered or {}).items() if s in self.nominal}
         st = state or {}
         g = lambda k: st.get(k, {})   # noqa: E731
         self.fast = {s: g("fast").get(s) for s in stages}
         self.slow = {s: g("slow").get(s) for s in stages}
         self.high = {s: g("high").get(s) for s in stages}
         self.count = {s: int(g("count").get(s, 0)) for s in stages}
+        if st and st.get("ema") != EMA_VERSION:      # high-water marks from the biased EMAs: restart
+            self.high = {s: self.slow[s] if self.count[s] >= SLIP_WARMUP else None for s in stages}
         old = g("weights")
         self.weights = _clip_shares(self.nominal, {s: (old.get(s, self.nominal[s]) / self.nominal[s])
                                                    for s in stages}) if old else dict(self.nominal)
@@ -188,9 +211,9 @@ class SlipTeacher:
         if stage not in self.nominal:
             return False
         x = float(ok)
-        for ema, n in ((self.fast, FAST), (self.slow, SLOW)):
-            ema[stage] = x if ema[stage] is None else ema[stage] + (x - ema[stage]) / n
         self.count[stage] += 1
+        for ema, n in ((self.fast, FAST), (self.slow, SLOW)):
+            ema[stage] = x if ema[stage] is None else ema[stage] + (x - ema[stage]) / min(self.count[stage], n)
         if self.count[stage] >= SLIP_WARMUP:
             h = self.high[stage]
             self.high[stage] = self.slow[stage] if h is None else max(h, self.slow[stage])
@@ -199,6 +222,8 @@ class SlipTeacher:
 
     def slip(self, s: str) -> float:
         h, f = self.high[s], self.fast[s]
+        if s in self.remembered:
+            h = max(h or 0.0, self.remembered[s])
         return 0.0 if h is None or f is None else max(0.0, h - f)
 
     def progress(self, s: str) -> float:
@@ -230,4 +255,4 @@ class SlipTeacher:
     def state(self) -> dict:
         r = lambda d: {t: (None if v is None else round(v, 4)) for t, v in d.items()}  # noqa: E731
         return {"weights": self.weights, "fast": r(self.fast), "slow": r(self.slow), "high": r(self.high),
-                "count": self.count, "history": self.history}
+                "count": self.count, "history": self.history, "remembered": self.remembered, "ema": EMA_VERSION}

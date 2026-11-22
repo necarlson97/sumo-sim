@@ -40,9 +40,17 @@ from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip
 from .muscles import MuscleModel
 
-N_ACTIONS = 36
+# EXPERIMENT (2026-11-22, scripts/step_ab.py): SUMO_STEP=1 adds a step effort action
+# (A_STEP), the gait's stepping (clock, lift, sway, helpers) on by itself, so the walk
+# command only sets direction and speed; SUMO_STEP=rhythm also holds the walk command at
+# 0 (step in place, braking toward standing). Unset: today's 36 actions, untouched.
+# Read once at import, before any env is built.
+STEP_MODE = os.environ.get("SUMO_STEP", "").strip().lower()
+STEP_MODE = "" if STEP_MODE in ("", "0", "off") else ("rhythm" if STEP_MODE == "rhythm" else "step")
+N_ACTIONS = 37 if STEP_MODE else 36
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
 N_ACTIONS_PRE_HEIGHT = 35   # ... and before the hip height
+N_ACTIONS_PRE_STEP = 36     # ... and before the step effort (SUMO_STEP only)
 A_TARGETS = slice(0, 15)
 A_EFFORT = slice(15, 20)
 A_GRIP = slice(20, 22)
@@ -52,6 +60,7 @@ A_FOOT = (slice(25, 28), slice(28, 31))
 A_PELVIS = 31
 A_GAIT = slice(32, 35)      # walk command: forward, left, turn (sumo/gait.py)
 A_HEIGHT = 35               # hip height: base + HEIGHT_RANGE x this (x neutral standing), 0 = as asked
+A_STEP = 36                 # step effort (SUMO_STEP only): stepping max(0, this), 0 = by the walk command alone
 HEIGHT_RANGE = 0.4
 HEIGHT_MIN, HEIGHT_MAX = 0.6, 1.05     # the posture table's span (data/crouch_postures.json)
 # (Until 2026-11-15 the base was always 1: crouch_walk's policy then sat at +0.35, past
@@ -358,6 +367,7 @@ class Wrestler:
         self.gait_cmd = np.zeros(3)
         self.height_cmd = 1.0                   # hip height asked for (A_HEIGHT), x neutral standing
         self.height_base = 1.0                  # what A_HEIGHT = 0 means (a stage's asked-for height)
+        self.step_cmd = 0.0                     # step effort action (A_STEP, SUMO_STEP only)
         self.pelvis_pitch_offset = 0.0          # rad, from the gait (the hip height's posture)
         self.gaze_pitch_offset = 0.0            # rad, likewise
         self.gait.reset()
@@ -405,6 +415,8 @@ class Wrestler:
         a[A_GAZE.start + 1] -= self.gaze_pitch_offset / GAZE_RANGE[1]
         a[A_GAIT] = self.gait_cmd
         a[A_HEIGHT] = height_action(self.height_cmd, self.height_base)
+        if STEP_MODE:
+            a[A_STEP] = self.step_cmd
         return np.clip(a, -1.0, 1.0)
 
     def set_action(self, a: np.ndarray, dt: float | None = None, d: mujoco.MjData | None = None):
@@ -419,8 +431,10 @@ class Wrestler:
         self.action = a
         self.gait_cmd = a[A_GAIT].copy()
         self.height_cmd = height_of(a[A_HEIGHT], self.height_base)
-        if d is not None and dt is not None:     # the gait's inputs: the walk command and the hip height
-            self.gait.step(self, d, dt, np.append(self.gait_cmd, self.height_cmd))
+        self.step_cmd = float(a[A_STEP]) if STEP_MODE else 0.0
+        if d is not None and dt is not None:     # the gait's inputs: the walk command, the hip height (and step effort)
+            g_in = np.append(self.gait_cmd, self.height_cmd)
+            self.gait.step(self, d, dt, np.append(g_in, max(0.0, self.step_cmd)) if STEP_MODE else g_in)
         t = a[A_TARGETS].reshape(5, 3)
         off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
         off[:, 1] *= self.mirror_y      # +y means "outward" for both sides

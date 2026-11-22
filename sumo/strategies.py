@@ -84,6 +84,7 @@ from collections import deque
 import numpy as np
 
 from .env import STRAT_K
+from .shaping import Potential
 from .kimarite import AWAY, CARRY_ON, HAND, HEAD, MAWASHI, TORSO
 
 def elements(f: dict) -> dict[str, bool]:
@@ -202,7 +203,7 @@ class SlotTracker:
         self.slot = slot
         self._dt = float(env.dt)
         self.gamma = float(gamma)         # the potential-based terms' discount (hiki): PPO's gamma
-        self._phi: float | None = None    # hiki's last potential
+        self._phi = Potential(self.gamma)  # hiki's potential (closed at the episode's end: sumo/shaping.py)
         self.i = i
         self.yank = float(yank)           # hiki: weight on the yank term (0: off, as in drills_simple)
         self.yank_now = 0.0               # this step's yank, 0..1 (before the weight)
@@ -306,8 +307,7 @@ class SlotTracker:
             return 0.5 * sum(belt) + YOTSU_INSIDE * sum(inside)
         if s == "hiki":
             phi = HIKI_PHI * self._lean_toward_me(env)
-            pull = 0.0 if self._phi is None else self.gamma * phi - self._phi
-            self._phi = phi
+            pull = self._phi.step(env, phi)
             if self.yank > 0.0:
                 pull += min(self.yank, 1.0) * self._yank(env, u, weight)
             return pull

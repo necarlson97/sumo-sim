@@ -121,6 +121,46 @@ them wins.
 - **Overlaps:** side popups of different kinds share the top-right spot, so the
   newest wins. Space those out.
 
+### The pointing arrow
+
+| Cue | Does |
+|---|---|
+| `[arrow: TARGET]` | a coral arrow beside TARGET, on its left, pointing at it |
+| `[arrow: TARGET, SIDE]` | ... on that side: `left`, `right`, `above`, `below`, `above_left`, `above_right`, `below_left`, `below_right` (also `up` / `top`, `down` / `bottom`) |
+| `[arrow: TARGET, SIDE, SECONDS]` | ... gliding there from the last target over SECONDS (default 0.5) |
+| `[arrow: off]` | fades it out where it is |
+
+```text
+[arrow: a_head, above] Look at his head.
+[arrow: b_elbow_r, right, 1] Now her right elbow.
+[arrow: subtitle, above] [arrow: off]
+```
+
+- **Follows:** it stays on its target as it moves, gliding between targets
+  (position and heading). The first arrow, and the one after `off`, pops in.
+- **Off screen:** a side that would push the arrow off screen flips to the
+  other side; a target off screen gets the arrow on the screen's edge, pointing
+  toward it. A target that is hidden or gone (another scene) lets it fade.
+- **Targets** are names of things in the scene, any case, `-` for `_`:
+
+| Target | What |
+|---|---|
+| `a`, `b` (`wrestler_a`, ...), `bout` | a whole wrestler; both |
+| `a_head`, `a_chest`, `a_abdomen`, `a_pelvis`, `a_upper_arm_l`, `a_forearm_r`, `a_thigh_l`, `a_shin_r`, `a_foot_l` | a body part (`b_` for the other wrestler, `_l` / `_r` the side) |
+| `a_hand_r`, `a_mawashi` | the hand, the belt |
+| `a_neck`, `a_shoulder_l`, `a_elbow_r`, `a_wrist_l`, `a_waist`, `a_spine`, `a_hip_r`, `a_knee_l`, `a_ankle_r` | a joint |
+| `ring` (`dohyo`) | the ring's edge |
+| `gyoji`, `gyoji/head`, `gyoji/gunbai`, `gyoji/hand_r`, `gyoji/foot_l` | the referee and parts of them |
+| `announcer` | the announcer |
+| `subtitle`, `popup`, `popup_icon`, `title` | the announcer's own screen furniture |
+| `name`, `rank`, `stable`, `stats`, `style`, `portrait`, `info`, `body` | parts of a stat card shown in a scene or show (`card_a/name` where a replay has two) |
+
+  `x/y` means a `y` inside an `x`, for when a name is shared. Anything else
+  named in the code works too: ask for the name of what you want to point at.
+  Things drawn without a node of their own (the card's painted bars, single
+  spectators, dust) can't be pointed at. Inside a show on `backdrop` works; on
+  the `projector`'s screen it doesn't (the arrow fades).
+
 ### The voice clock (all optional)
 
 | Cue | Does |

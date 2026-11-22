@@ -28,7 +28,17 @@ frozen copy of the policy the run started from (Learning without Forgetting, Li 
 anchor kept a fine-tuned policy's old skills best). Each update draws ANCHOR_SAMPLES of
 those states from the rollout, the frozen policy's actions computed once.
 
-train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor");
+Optionally (set_imitate, train.py --imitate) a fourth, helped imitation (marked "# imitate"):
+on the rollout's helped steps (stages.Stage.imitation, collected by train.py's
+ImitateCallback through note_imitate), the squared gap between the policy's mean action and
+the action the help carried out, on the dims the help set, from the observation with the
+help's cues replaced by what an unhelped episode shows (so the move is learnt from inputs the
+policy has without the help). Stages may also label unhelped steps with what the help would
+have done (stages.Stage.label_types, DAgger), each row weighted by its "weight". PPO credits the policy's own sampled action, which the help
+overrode, so without this helped wins never taught the move (2026-11-21: helped hiki 35 wins
+in 48, unhelped 4). Each update draws IMITATE_SAMPLES of those steps per minibatch.
+
+train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate");
 keep it in step with the installed version.
 """
 from __future__ import annotations
@@ -44,6 +54,12 @@ from . import goal_distill
 from .mirror import ACT, OBS, symmetrize_rms
 
 ANCHOR_SAMPLES = 1024      # rehearsal states drawn per minibatch for the anchor
+IMITATE_SAMPLES = 1024     # helped steps drawn per minibatch for the imitation
+# the imitation's trust region: each update's target is the help's action, but no more than
+# IMITATE_STEP of the action noise's std from the policy's mean at the update's start, so the
+# mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
+# on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
+IMITATE_STEP = 0.25
 
 
 class SymmetricPPO(PPO):
@@ -53,6 +69,7 @@ class SymmetricPPO(PPO):
         self.set_symmetry(sym_coef, sym_vf_share, sym_ramp, sym_t0)
         self.set_distill(0.0)
         self.set_anchor(0.0)
+        self.set_imitate(0.0)
 
     def set_symmetry(self, coef: float, vf_share: float = 0.5, ramp: float = 2e6, t0: int = 0):
         self.sym_coef, self.sym_vf_share, self.sym_ramp, self.sym_t0 = coef, vf_share, ramp, t0
@@ -91,6 +108,60 @@ class SymmetricPPO(PPO):
             self._a_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._a_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
+    def set_imitate(self, coef: float):
+        """Helped imitation at `coef` (0: off); its rows come from note_imitate."""
+        self.imitate_coef = coef
+        self._imitate_rows = []
+
+    def note_imitate(self, t: int, env_i: int, row: dict):
+        """Rollout step `t`, worker `env_i` was helped: `row` is its info["imitate"]."""
+        if getattr(self, "imitate_coef", 0.0) > 0:
+            self._imitate_rows.append((t, env_i, row))
+
+    def _imitate_pool(self, vn):
+        """(normalized observations with the unhelped inputs put in, target actions, masks)
+        for this rollout's helped steps, or None. Clears the rows."""
+        rows, self._imitate_rows = getattr(self, "_imitate_rows", []), []
+        if getattr(self, "imitate_coef", 0.0) <= 0 or not rows or vn is None or not vn.norm_obs:
+            return None
+        buf = self.rollout_buffer.observations                           # (steps, envs, dim), not yet flattened
+        obs = np.stack([buf[t, i] for t, i, _ in rows]).astype(np.float32)
+        rms = vn.obs_rms
+        for k, (_, _, r) in enumerate(rows):
+            j = r["idx"]
+            obs[k, j] = np.clip((r["vals"] - rms.mean[j]) / np.sqrt(rms.var[j] + vn.epsilon),
+                                -vn.clip_obs, vn.clip_obs)
+        dev = self.device
+        obs = th.as_tensor(obs, device=dev)
+        act = th.as_tensor(np.stack([r["action"] for _, _, r in rows]), dtype=th.float32, device=dev)
+        mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
+        w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
+        helped = th.as_tensor(w >= 1.0, device=dev)
+        with th.no_grad():                         # the trust region (IMITATE_STEP)
+            dist = [self.policy.get_distribution(c).distribution for c in th.split(obs, 4096)]
+            mu0 = th.cat([d.mean for d in dist])
+            sd = th.cat([d.stddev for d in dist])
+            gap = act - mu0
+            z = (gap.abs() / sd) * mask
+            self._imitate_gap = float(z[helped].sum() / mask[helped].sum().clamp(min=1.0)) \
+                if bool(helped.any()) else float("nan")     # (no helped step this rollout)
+            self._imitate_gap_label = float(z[~helped].sum() / mask[~helped].sum().clamp(min=1.0)) \
+                if bool((~helped).any()) else None
+            act = mu0 + th.maximum(th.minimum(gap, IMITATE_STEP * sd), -IMITATE_STEP * sd)
+        self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
+        self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
+        if bool(helped.all()):
+            return obs, act, mask                  # (helped steps only: as before labels)
+        return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask
+
+    def _imitate_loss(self, pool) -> th.Tensor:
+        obs, act, mask = pool[:3]
+        dims = pool[3] if len(pool) > 3 else mask   # weighted rows: mask x weight over the plain mask's count
+        idx = th.randint(0, obs.shape[0], (min(IMITATE_SAMPLES, obs.shape[0]),), device=obs.device)
+        mu = self.policy.get_distribution(obs[idx]).distribution.mean
+        m = mask[idx]
+        return ((mu - act[idx]) ** 2 * m).sum() / dims[idx].sum().clamp(min=1.0)
+
     def _anchor_pool(self, vn):
         """(the anchored workers' normalized observations from this rollout, the frozen
         policy's mean actions on them), or None."""
@@ -116,7 +187,8 @@ class SymmetricPPO(PPO):
     def _excluded_save_params(self) -> list[str]:
         # the frozen teachers live in the run (distill_teacher.zip, anchor_teacher.zip), not in every save
         return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std",
-                                                  "anchor_teacher", "_a_mean", "_a_std"]
+                                                  "anchor_teacher", "_a_mean", "_a_std",
+                                                  "_imitate_rows"]
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
@@ -166,6 +238,8 @@ class SymmetricPPO(PPO):
         distill_losses, distill_shares = [], []                                    # distill
         pool = self._anchor_pool(vn)                                               # anchor
         anchor_losses = []                                                         # anchor
+        ipool = self._imitate_pool(vn)                                             # imitate
+        imitate_losses = []                                                        # imitate
 
         self.policy.set_training_mode(True)
         self._update_learning_rate(self.policy.optimizer)
@@ -231,6 +305,10 @@ class SymmetricPPO(PPO):
                     al = self._anchor_loss(pool)                                   # anchor
                     anchor_losses.append(al.item())                                # anchor
                     loss = loss + self.anchor_coef * al                            # anchor
+                if ipool is not None:                                              # imitate
+                    il = self._imitate_loss(ipool)                                 # imitate
+                    imitate_losses.append(il.item())                               # imitate
+                    loss = loss + self.imitate_coef * il                           # imitate
 
                 with th.no_grad():
                     log_ratio = log_prob - rollout_data.old_log_prob
@@ -272,6 +350,13 @@ class SymmetricPPO(PPO):
             self.logger.record("train/distill_coef", dcoef)                        # distill
         if anchor_losses:                                                          # anchor
             self.logger.record("train/anchor", np.mean(anchor_losses))             # anchor
+        if imitate_losses:                                                         # imitate
+            self.logger.record("train/imitate", np.mean(imitate_losses))           # imitate
+            self.logger.record("train/imitate_share", self._imitate_share)         # imitate
+            self.logger.record("train/imitate_gap", self._imitate_gap)             # imitate (in stds)
+            if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
+                self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
+                self.logger.record("train/imitate_label_share", self._imitate_label_share)
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
 

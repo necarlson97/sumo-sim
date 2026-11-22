@@ -446,6 +446,18 @@ It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),
 `--seed S [--host ID]` (flat preview), `--export S [--canon]`.
 
+## Hand-holds and imitation
+
+A hand-hold that overrides the policy's actions wins episodes PPO then credits to the
+policy's own sampled action, so overridden dims learn nothing from helped wins.
+Before writing or changing one, read `docs/hand_holds.md`: carry the help out only
+through `Stage.apply_help`, declare it per episode type in `Stage.action_help`
+("imitate" with the rung's `imitate`, "blend", or "unimitated: <evidence>"; `Stage.label_types`
+labels unhelped steps with the help's action too, DAgger), check it
+wins helped first (`scripts\help_check.py gap --goal G --model <snapshot>`), and run
+`.venv\Scripts\python.exe scripts\help_check.py` (the audit; exits 1 on an undeclared
+or unimitated override). ladder.py and train.py refuse an imitated help without `imitate`.
+
 ## Snapshots (continuing a bout)
 
 `env.snapshot()` / `env.restore(snap)` (`sumo/snapshot.py`, docstring has what's in one)
@@ -518,7 +530,12 @@ node (a SubViewport: `projector` screen, `backdrop`; or in-world: `dohyo_iri`).
 Shows clock exactly when they have `set_show_time`, `embedded` and
 `shared_world` (`announcer_stage.gd` "Shows" has the contract; an embedded show
 must not read the command line, where the director's `--shot` would make it
-quit). `voiceover/show_test/script.txt` exercises them. Cue list and timing
+quit). `voiceover/show_test/script.txt` exercises them. `[arrow: TARGET, SIDE, S]`
+(`pointer_arrow.gd`) points a screen arrow at anything by node name, found by
+`anchors.gd` (BFS from the director, "x/y" for an ancestor; replay bodies and geoms
+by their replay names, joints from body origins, `ring` a director special, a
+backdrop show's SubViewport via `announcer_stage.gd viewport_map`); so name a node
+in code (`.name = "..."`) to make it pointable; `voiceover/arrow_test/` exercises it. Cue list and timing
 rules: `announce/timeline.py` docstring; script syntax: `announce/script.py`.
 `docs/announcer_cheatsheet.md` is the user's writing reference (every cue,
 scene + markers, pose, eye art): update it whenever a cue, scene, marker or pose

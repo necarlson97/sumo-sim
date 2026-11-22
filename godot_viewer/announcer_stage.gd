@@ -271,6 +271,13 @@ static func _first_camera(n: Node) -> Camera3D:
 	return null
 
 
+## How SubViewport `vp`'s 2D space lands on the window (Transform2D), or null
+## when it isn't shown one to one (the projector's screen, in perspective):
+## for [arrow:] at things inside it. Stages showing one flat override this.
+func viewport_map(_vp: SubViewport):
+	return null
+
+
 ## Where the announcer stands at marker `m` (global).
 func announcer_xf(m: Node3D) -> Transform3D:
 	var xf := m.global_transform

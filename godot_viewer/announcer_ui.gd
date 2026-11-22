@@ -64,10 +64,12 @@ var _fade: ColorRect
 func _ready() -> void:
 	layer = 5
 	_sub_box = PanelContainer.new()
+	_sub_box.name = "subtitle"  # (named: the announcer's [arrow:] finds it)
 	_sub_box.add_theme_stylebox_override("panel",
 		Style.with_shadow(Style.box(Color(Style.PAPER, 0.94), 18, Vector2(22, 10)), Vector2(0, 4), 0.10))
 	_sub_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sub = Style.label("", SUB_SIZE, Style.INK, 800)
+	_sub.name = "subtitle_text"
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sub.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
@@ -75,14 +77,18 @@ func _ready() -> void:
 	add_child(_sub_box)
 
 	_pop_root = Control.new()
+	_pop_root.name = "popup_root"
 	_pop_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_pop_root)
 	_pop_box = _panel(Style.with_shadow(Style.box(Color.WHITE, 22, Vector2.ZERO), Vector2(0, 5), 0.12))
 	_pop_box.clip_contents = true
+	_pop_box.name = "popup"
 	_pop_root.add_child(_pop_box)
 	_pop_text = _text_label(POP_SIZE, 700)
+	_pop_text.name = "popup_text"
 	_pop_box.add_child(_pop_text)
 	_disc = _panel(Style.with_shadow(Style.box(Color.WHITE, int(DISC), Vector2.ZERO), Vector2(0, 4), 0.14))
+	_disc.name = "popup_icon"
 	_disc.size = Vector2(DISC, DISC)
 	_disc.pivot_offset = Vector2(DISC, DISC) * 0.5
 	_pop_root.add_child(_disc)
@@ -95,9 +101,11 @@ func _ready() -> void:
 	_disc.add_child(_icon)
 
 	_title_box = _panel(Style.with_shadow(Style.box(Color.WHITE, 30, Vector2.ZERO), Vector2(0, 7), 0.14))
+	_title_box.name = "title"
 	_title_box.clip_contents = true
 	add_child(_title_box)
 	_title_text = _text_label(TITLE_SIZE, 800)
+	_title_text.name = "title_text"
 	_title_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_box.add_child(_title_text)
 

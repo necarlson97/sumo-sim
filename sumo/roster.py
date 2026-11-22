@@ -194,13 +194,26 @@ NUISANCE = {"foot_friction": 0.15, "hand_friction": 0.15, "strength_core": 0.08,
             "strength_arms": 0.08, "strength_legs": 0.08, "muscle_speed": 0.05}
 
 
+# Training practises every region of the size plane alike (2026-11-21): the gate needs
+# every eval body to pass, each counted the same, but the draws below alone put 56% of
+# episodes in the median's region and 10-12% in each edge's, and rehearsal workers (which
+# the body teacher doesn't steer) kept that mix: while recover trained, goto_facing faded
+# where its practice was thinnest (giant and tiny 0.8 -> 0.3, median 0.8 -> 0.6). So with
+# no region given, one is picked evenly first (REGION_EVEN; False: the old natural mix).
+REGION_EVEN = True
+
+
 def random_size_z(rng, difficulty: float, region: str | None = None) -> tuple[float, float]:
     """(height z, weight z) for a body-randomized episode. Half the draws come
     from the league's own bell curve, half spread evenly out to its edges (so
     the rare giants and tiny men get practised too), all scaled by `difficulty`.
     With a `region` (body_region's names: the body teacher's pick), draws are
-    repeated until one lands in it, so within a region the spread is unchanged."""
+    repeated until one lands in it, so within a region the spread is unchanged;
+    without one, a region is picked evenly first (REGION_EVEN)."""
     zm = POP.z_max
+    if region is None and REGION_EVEN:
+        names = [b[0] for b in body_regions()]
+        region = names[int(rng.integers(len(names)))]
     for _ in range(1000):
         if rng.random() < 0.5:
             hz, wz = sample_size(rng)
@@ -232,7 +245,7 @@ _REGION_SHARES: dict | None = None
 
 def region_shares() -> dict[str, float]:
     """Each region's share of random_size_z's draws (its nominal share; a fixed-seed
-    count, the same on every call)."""
+    count, the same on every call): about even since REGION_EVEN."""
     global _REGION_SHARES
     if _REGION_SHARES is None:
         rng = np.random.default_rng(12345)

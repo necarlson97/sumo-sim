@@ -924,6 +924,12 @@ Built so far (Throne Hall first, to learn from):
     0.36) leaning further (`lean` 3.0), its bark 10% lighter, 25 petals, moss
     pulled back to a few patches (paving `moss` 0.3), the SW corner plot graves
     only.
+  - Fourth look: moss sides the top's colour (`side_role` tint). `WallOuter`
+    pushed 20 m further out (z 39.6, the south path paved out to it), and the
+    depth fog brought in from 28 m to 46 m at 0.8: nothing in the garden is
+    further than ~30 m from a camera inside it, so it stays clear, and the
+    outer wall seen through the torii (~44 m) takes on the cool haze, apart
+    from the warm walls round the garden. `floor_fade` 60-90 m.
 
 Cutaways are off by default, so a camera can stand amongst the crowd or
 behind a wall. `-- --cutaway` turns them on for every venue (`venue_part.gd`
