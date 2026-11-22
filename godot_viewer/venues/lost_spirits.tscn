@@ -21,13 +21,14 @@ stable_id = "lost_spirits"
 crowd_mode = "60%"
 wind = Vector2(0.3, 0.1)
 roles = {"floor": [0.737, 0.171, 0.2965], "haze": [0.27, 0.1, "complement"], "tint": [0.86, 0.22, null], "stone": [0.5, 0.05, null], "stone_light": [0.74, 0.045, null], "stone_joint": [0.4, 0.05, null], "kerb": [0.58, 0.05, null], "panel": [0.6, 0.22, [0.08, 0.3]], "plaster": [0.97, 0.22, null], "roof": [-0.35, 0.07, "complement"], "roof_light": [-0.05, 0.07, "complement"], "moss": [0.42, 0.14, [0.33, 0.5]], "moss_light": [0.56, 0.15, [0.33, 0.5]], "grass": [0.5, 0.17, [0.33, 0.5]], "grass_light": [0.57, 0.17, [0.33, 0.47]], "blossom": [1.04, 0.14, [0.97, 0.6]], "blossom_back": [0.84, 0.16, [0.97, 0.6]], "bark": [0.1, 0.07, [0.08, 0.45]], "sand": [0.82, 0.12, null]}
-key_pitch = -50.0
 key_energy = 0.75
 key_warmth = 0.0
 fog_begin = 28.0
 fog_end = 46.0
 fog_amount = 0.8
 floor_fade = Vector2(60, 90)
+sun_time = "22:45"
+sun_date = "09-18"
 
 [node name="NightSky" type="Node3D" parent="Props"]
 script = ExtResource("night_sky")

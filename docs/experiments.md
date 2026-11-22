@@ -58,3 +58,46 @@ only on the remote branch `march-gait` (commit 33ea735).
 bit-identical to seed 0 because `scripts/train.py` `load_init` drops `seed` when
 it loads a checkpoint, and SB3 then re-seeds from the seed saved in it. So
 `--seed` is ignored on any resumed run, ladder chunks included.
+
+## Step effort apart from the walk command (2026-11-22): rhythm dropped, step tied
+
+**Why.** In every drill the policy held a small *backward* walk command, never a
+forward one, just to keep the gait stepping (catch steps). It walked wherever its lean
+took it, so the command's sign meant nothing. Measured on unhelped hiki and oshi, the
+command's sign agreed with the pelvis' motion on 21-23% of the steps where both moved.
+That left a help or reward through the command with no lever.
+
+**Build.** `SUMO_STEP` (wrestler.py `STEP_MODE`, action 36 `A_STEP`, gait.py's optional
+5th input): a step effort that opens the gait's gate by itself, so the gate is
+max(|cmd| / lift_gate, effort).
+- **step** (`SUMO_STEP=1`): the walk command still sets direction and speed.
+- **rhythm** (`SUMO_STEP=rhythm`, env.py `_rhythm`): the command is carried out as 0
+  and its size becomes step effort, so the gait steps in place, aiming at standing.
+  Unlike the march above, its placement aims at 0 m/s, not at the body's own velocity.
+- Older policies widen with the new output at 0, so they behave the same until they
+  learn to use it.
+
+**Test.** `scripts/step_ab.py`: three arms from the same drills_simple latest.zip, 5M
+steps each with the ladder's flags. Then `probe.py --unassisted`, 128 paired seeds
+(5000-) per drill, wins (A fell):
+
+| arm | hiki | oshi | hiki cmd back / step effort |
+|---|---|---|---|
+| walk (today's gait) | 14 (18) | 88 (19) | 99.5% of steps / - |
+| step | 16 (11) | 87 (14) | 23% / 0.09 |
+| rhythm | 8 (32) | 86 (17) | - / 0.02 |
+
+- **Win rates.** step vs walk: hiki +10/-8 seeds (p 0.82), oshi +15/-16 (p 1.0).
+  rhythm vs walk: hiki +4/-10 (p 0.18), oshi +17/-19.
+- **Rhythm falls.** Rhythm fell in hiki nearly twice as often as walk. Its small gate
+  eval dropped from 0.52 to 0.38 success between 2.5M and 5M.
+- **The gate eval misled.** The 50-episode gate eval had step ahead at 0.8 vs 0.6;
+  that was noise.
+
+**Verdict.**
+- **Rhythm is dropped.** As with the march, taking direction out of the gait costs
+  balance.
+- **Step ties on wins and falls less.** It moved its stepping onto the effort and let
+  the command shrink, but the command still doesn't follow the motion (agrees 24%).
+  Its value would be letting a help or a light command-agrees-with-motion term steer
+  the command without switching off the stepping. That is untested.

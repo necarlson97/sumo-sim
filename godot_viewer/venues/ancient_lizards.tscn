@@ -20,11 +20,12 @@ crowd_mode = "60%"
 shimpan_pillow_role = "moss_light"
 wind = Vector2(0.5, 0.2)
 roles = {"bark": [0.52, 0.1, [0.08, 0.45]], "fern": [0.56, 0.36, [0.4, 0.3]], "fern_light": [0.74, 0.4, null], "floor": [0.8, 0.26, null], "grass": [0.62, 0.38, null], "grass_light": [0.8, 0.4, [0.3, 0.4]], "haze": [1.0, 0.3, [0.3, 0.4]], "leaf": [0.7, 0.3, [0.4, 0.3]], "leaf_light": [0.84, 0.34, [0.3, 0.4]], "moss": [0.6, 0.4, null], "moss_light": [0.72, 0.44, [0.3, 0.3]], "stone": [0.76, 0.07, [0.15, 0.6]], "stone_joint": [0.6, 0.07, [0.15, 0.6]], "stone_light": [0.88, 0.06, [0.15, 0.6]], "vine": [0.55, 0.34, null], "vine_light": [0.7, 0.36, null]}
-key_pitch = -55.0
 fog_begin = 6.0
 fog_end = 26.0
 fog_amount = 0.82
 floor_fade = Vector2(60, 80)
+sun_time = "10:55"
+sun_date = "09-12"
 
 [node name="Paving" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)

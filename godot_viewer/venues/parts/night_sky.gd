@@ -8,6 +8,8 @@ extends "res://venues/venue_part.gd"
 ## off-white shades with a little bloom; shooting stars now and then, each lane
 ## one per `period` s at a hashed moment, fast (`duration`). Closed form in the
 ## replay clock (update). `-- --sky=0` keeps the venue's flat background.
+## The stars are `sky_stars.gdshaderinc`, shared with summit_sky.gd (which
+## extends this script: its own shader, `_shader()`, the stars set here).
 
 const SkyShader = preload("res://venues/night_sky.gdshader")
 
@@ -27,6 +29,7 @@ const SkyShader = preload("res://venues/night_sky.gdshader")
 @export var star_size := Vector2(0.0009, 0.0024)
 @export var bloom := 0.22
 @export var twinkle := 0.12
+@export var star_strength := 1.0          # how much of the stars shows (a pale day sky: faint)
 @export_group("Shooting stars")
 ## per lane: period (s), duration (s), length (rad)
 @export var lanes := [Vector3(9.0, 0.55, 0.38), Vector3(14.0, 0.7, 0.5)]
@@ -47,9 +50,13 @@ func horizon(v: Node) -> Color:
 	return _hsl(v, float(stops[0][1]), float(stops[0][2]))
 
 
+func _shader() -> Shader:
+	return SkyShader
+
+
 func _make(v: Node) -> void:
 	var m := ShaderMaterial.new()
-	m.shader = SkyShader
+	m.shader = _shader()
 	var arr: Array = []
 	for s in stops:
 		var c := _hsl(v, float(s[1]), float(s[2])).srgb_to_linear()      # (arrays skip source_color's conversion)
@@ -59,7 +66,7 @@ func _make(v: Node) -> void:
 	m.set_shader_parameter("stops", arr)
 	m.set_shader_parameter("stop_n", stops.size())
 	m.set_shader_parameter("below", _hsl(v, float(below[0]), float(below[1])))
-	for k in ["star_cells", "star_share", "star_size", "bloom", "twinkle"]:
+	for k in ["star_cells", "star_share", "star_size", "bloom", "twinkle", "star_strength"]:
 		m.set_shader_parameter(k, get(k))
 	# three off-whites: a warm cream toward the stable's hue, a cool one toward the sky's, a pale one between
 	var h: float = v.hue() if v else 0.26

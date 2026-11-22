@@ -198,8 +198,8 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                     policy.set_training_mode(False)
                     torch.manual_seed(seed)
                     fast = _FastActorCritic.build(policy)
-                if state is not None:
-                    policy.load_state_dict(state)
+                if state is not None:          # (numpy arrays: RolloutVecEnv.send_policy)
+                    policy.load_state_dict({k: torch.as_tensor(v) for k, v in state.items()})
                 remote.send(None)
             elif cmd == "rollout":
                 n_steps, norm, low, high = data
@@ -261,7 +261,10 @@ class RolloutVecEnv(SubprocVecEnv):
     def send_policy(self, policy, seed: int):
         """Install (first call: the whole module) or refresh (its weights) every worker's copy."""
         import torch
-        state = {k: v.detach().cpu() for k, v in policy.state_dict().items()}
+        # numpy copies, not tensors: a torch tensor goes through the pipe by shared memory,
+        # and a worker opening it raced the trainer (Windows fatal exception 0xc000070a in
+        # torch rebuild_storage_filename, a worker dying at a policy refresh; 2026-11-22)
+        state = {k: v.detach().cpu().numpy().copy() for k, v in policy.state_dict().items()}
         if not self._policy_sent:
             opt, policy.optimizer = getattr(policy, "optimizer", None), None     # (not Adam's state)
             try:

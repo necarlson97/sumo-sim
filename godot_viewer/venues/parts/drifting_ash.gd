@@ -46,6 +46,14 @@ const FOOT_SHARE := 0.35        # of a foot's thud that counts
 	set(v):
 		wind = v
 		changed()
+@export var upwind := 0.0:                 # share of a fall's drift each starts upwind (0.5: centred on the node)
+	set(v):
+		upwind = v
+		changed()
+@export var corner := 0.45:                # flake corner rounding (1: round)
+	set(v):
+		corner = v
+		changed()
 @export var sway := 0.35:                  # m side to side
 	set(v):
 		sway = v
@@ -103,7 +111,7 @@ func _make(v: Node) -> void:
 		return
 	var m := ShaderMaterial.new()
 	m.shader = AshShader
-	for k in ["count", "top", "source", "spread", "fall", "wind", "sway", "sway_period", "size", "min_px",
+	for k in ["count", "top", "source", "spread", "fall", "wind", "upwind", "corner", "sway", "sway_period", "size", "min_px",
 			"puff", "puff_radius", "puff_time", "near_fade", "clear_middle"]:
 		m.set_shader_parameter(k, get(k))
 	m.set_shader_parameter("seed", float(seed) * 17.3)

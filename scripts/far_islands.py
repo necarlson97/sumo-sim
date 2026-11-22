@@ -21,6 +21,17 @@ venue's map point, the scales).
     .venv\\Scripts\\python.exe scripts\\far_islands.py [--stable oceaneers] [--seed S]
         [--km-per-unit 300] [--height-m 5500] [--peak-power 1.35] [--offshore 0.06] [--preview]
 
+`--summit` (Cyclone Hall, `wind_walkers`) stands the venue on the archipelago's
+highest point instead, the eye at its height, with a sea of cloud at `--cloud-m`:
+only land above it is drawn (the cloud hides the rest and anything behind it).
+The summit's own massif (the land above the cloud joined to it, on the map's
+grid) is left out: the venue builds its own summit cone, and at the map's
+resolution the massif is 10-20 km across, which would ring the venue in land.
+The json then also has `summit_m` (the eye's height) and `cloud_m`, which
+summit_sky.gd reads so its cloud sea lies where the band's peaks meet it.
+
+    .venv\Scripts\python.exe scripts\far_islands.py --stable wind_walkers --summit
+
 The defaults (seed 22): Tide Hall floats ~22 km west of the Oceaneers' island, which
 fills the east (bearings ~65-125) up to ~3.7 degrees, the far main island's peaks
 peeking over it. Heights are exaggerated (z = height_m * h**peak_power, plus `--crag`
@@ -101,7 +112,29 @@ def venue_point(h, sx, sy, offshore):
     return sx + dx * offshore, sy + dy * offshore, best_az
 
 
-def scan(h, vx, vy, args):
+def massif(h, vx, vy, args):
+    """The map cells above the cloud joined to the venue's (4-connected), as a mask:
+    above it as the crag noise could lift them, so no foothill of the massif
+    pokes through on its own."""
+    n = h.shape[0]
+    z = args.height_m * np.clip(h, 0, None) ** args.peak_power
+    up = z * (1.0 + args.crag) > args.cloud_m      # (what the crag noise could lift through the cloud goes too)
+    seen = np.zeros_like(up)
+    iy, ix = int(vy * n), int(vx * n)
+    stack = [(iy, ix)]
+    while stack:
+        y, x = stack.pop()
+        if y < 0 or x < 0 or y >= n or x >= n or seen[y, x] or not up[y, x]:
+            continue
+        seen[y, x] = True
+        stack += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+    # a cell's margin too, so the bilinear edge of the massif goes with it
+    grow = seen.copy()
+    grow[1:] |= seen[:-1]; grow[:-1] |= seen[1:]; grow[:, 1:] |= seen[:, :-1]; grow[:, :-1] |= seen[:, 1:]
+    return grow
+
+
+def scan(h, vx, vy, args, home=None):
     """Columns round the compass, rows elevation up from -below_deg to max_deg:
     (distance / reach, N.L, land) of the nearest land seen at each pixel."""
     m_per_unit = args.km_per_unit * 1000.0
@@ -111,7 +144,7 @@ def scan(h, vx, vy, args):
     e_lo = -args.below_deg
     rows = e_lo + (np.arange(int((args.max_deg - e_lo) / res)) + 0.5) * res
     az = (np.arange(cols) + 0.5) * 360.0 / cols
-    d = np.geomspace(50.0, reach, args.scan_steps)            # metres
+    d = np.geomspace(max(args.near_km * 1000.0, 50.0), reach, args.scan_steps)            # metres
     drop = d ** 2 / (2 * EARTH_M * args.refraction)
     sa, se = math.radians(args.sun_az), math.radians(args.sun_el)
     sun = (math.sin(sa) * math.cos(se), -math.cos(sa) * math.cos(se), math.sin(se))
@@ -131,7 +164,20 @@ def scan(h, vx, vy, args):
             continue
         z = args.height_m * np.clip(H, 0, None) ** args.peak_power
         z *= 1.0 + args.crag * (sample(crag, X, Y) * 0.65 + sample(crag2, X, Y) * 0.35)
-        el = np.where(land, np.degrees(np.arctan2(z - drop - args.eye_m, d)), -90.0)
+        if args.cloud_m is not None:
+            # the cloud sea hides what's under it and anything behind it: it's
+            # an opaque surface, but only the land over it is drawn; the
+            # summit's own massif neither shows nor hides anything
+            if home is not None:
+                n = home.shape[0]
+                hx = np.clip((X * n).astype(int), 0, n - 1)
+                hy = np.clip((Y * n).astype(int), 0, n - 1)
+                z = np.where(home[hy, hx], 0.0, z)
+            land = land & (z > args.cloud_m)
+            surf = np.maximum(z, args.cloud_m)
+            el = np.degrees(np.arctan2(surf - drop - args.eye_m, d))
+        else:
+            el = np.where(land, np.degrees(np.arctan2(z - drop - args.eye_m, d)), -90.0)
         gx = (sample(h, X + e, Y) - sample(h, X - e, Y)) / (2 * e * m_per_unit)
         gy = (sample(h, X, Y + e) - sample(h, X, Y - e)) / (2 * e * m_per_unit)
         nx, ny = -gx * hs, -gy * hs                             # map x, map y; up is 1
@@ -142,6 +188,7 @@ def scan(h, vx, vy, args):
                 continue
             k = np.searchsorted(cm[j], rows)                    # the nearest land reaching each row
             ok = k < d.size
+            ok[ok] = land[j, k[ok]]                             # (the cloud reached it first: nothing)
             kk = k[ok]
             img[ok, c0 + j, 0] = d[kk] / reach
             img[ok, c0 + j, 1] = lit[j, kk]
@@ -200,14 +247,31 @@ def main() -> None:
     ap.add_argument("--scan-steps", type=int, default=2400)
     ap.add_argument("--scan-res", type=float, default=0.0125, help="degrees a scan row")
     ap.add_argument("--ss", type=int, default=4, help="supersampling into the png")
+    ap.add_argument("--summit", action="store_true", help="the venue on the map's highest point, the eye at its height (Cyclone Hall)")
+    ap.add_argument("--cloud-m", type=float, default=None, help="a cloud sea's top (m): only land above it shows (--summit: 5000)")
+    ap.add_argument("--near-km", type=float, default=0.0, help="start the scan this far out")
     ap.add_argument("--preview", action="store_true", help="also a coloured preview png in runs/")
     args = ap.parse_args()
 
     seed = args.seed or int(json.loads((ROOT / "data/world/canon.json").read_text())["seed"])
     d, w, h = load(seed)
     st = next(s for s in w["stations"] if s["id"] == args.stable)
-    vx, vy, open_az = venue_point(h, st["x"], st["y"], args.offshore)
-    az, img, e_lo, res, top = scan(h, vx, vy, args)
+    if args.summit:
+        # the highest point (as the scan's heights, crag and all), the eye on it
+        n = h.shape[0]
+        iy, ix = np.unravel_index(int(np.argmax(h)), h.shape)
+        vx, vy, open_az = (ix + 0.5) / n, (iy + 0.5) / n, 0
+        z0 = args.height_m * max(float(h[iy, ix]), 0.0) ** args.peak_power
+        if args.cloud_m is None:
+            args.cloud_m = 5000.0
+        if args.below_deg == 0.15:
+            args.below_deg = 4.0
+        args.eye_m = z0 + args.eye_m
+        home = massif(h, vx, vy, args)
+    else:
+        vx, vy, open_az = venue_point(h, st["x"], st["y"], args.offshore)
+        home = None
+    az, img, e_lo, res, top = scan(h, vx, vy, args, home)
 
     # crop to the azimuths with land (with a margin), keep the wrap simple
     has = img[..., 2].max(0) > 0
@@ -261,7 +325,10 @@ def main() -> None:
         "el_from": round(e_lo, 4), "el_span": round(float(band.shape[0] // ss * ss * res), 4),
         "el_top": round(top, 3), "aura_texels": args.aura_texels, "reach_km": args.reach_km,
         "km_per_unit": args.km_per_unit, "height_m": args.height_m, "peak_power": args.peak_power,
+        "refraction": args.refraction,
     }
+    if args.summit:
+        meta.update({"summit_m": round(args.eye_m, 1), "cloud_m": args.cloud_m, "near_km": args.near_km})
     (d / f"far_islands_{args.stable}.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(meta))
     print("wrote", png, rgba.shape[1], "x", rgba.shape[0])

@@ -56,8 +56,18 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export var background := "haze"        # a role: the colour behind everything
 @export var ambient_role := "tint"
 @export var ambient_energy := 0.30
-@export var key_pitch := -62.0           # degrees
-@export var key_yaw := 30.0
+@export_group("Sun")
+## Where the sun is, from the dohyo's compass (north -Z, the shomen; east +X):
+## a local solar time on a date at a latitude, so it rises in the east, is due
+## south at noon and sets in the west. The key light shines from it, and so
+## does any sky that draws a sun (sun_dir(), sun_compass()). Below the horizon
+## the key light is a full moon opposite it. Try others with
+## `-- --sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]`.
+@export var sun_time := "11:05"          # local solar time
+@export var sun_date := "09-15"          # month-day (aki basho)
+@export var latitude := 35.0             # degrees north
+@export var key_min_elevation := 0.0     # degrees: the key light comes from the sun's bearing but never lower than this (a low sunset sky that still lights the ring from above)
+@export_group("Light")
 @export var key_energy := 0.85
 @export var key_warmth := 0.06           # how far the key light leans to the gold
 @export_group("Fog")
@@ -270,7 +280,13 @@ func environment() -> Environment:
 func key_light() -> DirectionalLight3D:
 	if _key:
 		return _key
-	var s := Style.sun(key_pitch, key_yaw)
+	var c := sun_compass()
+	if c.y < 0.0:                            # night: a full moon, opposite the sun
+		c = Vector2(fposmod(c.x + 180.0, 360.0), -c.y)
+	c.y = maxf(c.y, key_min_elevation)
+	# a DirectionalLight3D shines down its -Z: pitch down by the elevation, then
+	# yaw so it points away from the bearing (compass az: yaw = 180 - az)
+	var s := Style.sun(-c.y, 180.0 - c.x)
 	s.light_color = Color(1, 1, 1).lerp(tone("gold"), key_warmth * 4.0)
 	s.light_energy = key_energy
 	s.directional_shadow_max_distance = 40.0     # (the far b-roll cameras see the whole hall)
@@ -278,6 +294,57 @@ func key_light() -> DirectionalLight3D:
 	add_child(s)
 	_key = s
 	return s
+
+
+## The sun as (compass bearing, elevation) in degrees: 0 north (-Z), 90 east
+## (+X); elevation below 0 under the horizon. From sun_time / sun_date /
+## latitude, or the command line's `--sun-time=` / `--sun-date=` / `--latitude=`.
+func sun_compass() -> Vector2:
+	var t := sun_time
+	var d := sun_date
+	var lat := latitude
+	if not Engine.is_editor_hint():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--sun-time="):
+				t = a.substr(11)
+			elif a.begins_with("--sun-date="):
+				d = a.substr(11)
+			elif a.begins_with("--latitude="):
+				lat = float(a.substr(11))
+	return solar(_hours(t), _day_of_year(d), lat)
+
+
+## The way to the sun (unit, world space, y up), so a sky's sun disc and a lens
+## flare (sunset_sky.gd, summit_sky.gd, lens_flare.gd) sit where its light comes
+## from (the key light's bearing; its elevation too unless key_min_elevation lifts it).
+func sun_dir() -> Vector3:
+	var c := sun_compass()
+	var az := deg_to_rad(c.x)
+	var el := deg_to_rad(c.y)
+	return Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
+
+
+## The sun's (compass bearing, elevation) in degrees at a local solar time
+## (hours) on a day of the year at a latitude (degrees north; the usual
+## declination approximation, good to a degree or so).
+static func solar(hour: float, day: int, lat_deg: float) -> Vector2:
+	var decl := deg_to_rad(-23.44 * cos(TAU * float(day + 10) / 365.0))
+	var h := deg_to_rad(15.0 * (hour - 12.0))
+	var phi := deg_to_rad(lat_deg)
+	var el := asin(sin(phi) * sin(decl) + cos(phi) * cos(decl) * cos(h))
+	var az := atan2(-sin(h) * cos(decl), cos(phi) * sin(decl) - sin(phi) * cos(decl) * cos(h))
+	return Vector2(fposmod(rad_to_deg(az), 360.0), rad_to_deg(el))
+
+
+static func _hours(s: String) -> float:
+	var p := s.split(":")
+	return float(p[0]) + (float(p[1]) / 60.0 if p.size() > 1 else 0.0)
+
+
+static func _day_of_year(s: String) -> int:
+	const BEFORE := [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+	var p := s.split("-")
+	return BEFORE[clampi(int(p[0]) - 1, 0, 11)] + int(p[1]) if p.size() > 1 else 258
 
 
 ## Every SeatRow's cushions and the five shimpan, as spectator_pillows.gd's.

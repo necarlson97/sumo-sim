@@ -17,7 +17,7 @@ extends Node3D
 ##
 ## The bodies are the roster's (data/museum_bodies.json, scripts/museum_bodies.py),
 ## posed like the kimarite museum's (posed_wrestler.gd); kesho_mawashi.gd
-## builds the aprons.
+## builds the aprons, each with a fringe of sagari-style tassels (kesho_fringe.gd).
 ##
 ## The stat card (stat_card.gd) of whichever wrestler stands nearest the camera
 ## shows on the right, swapping as the camera goes round. On the left, the
@@ -248,7 +248,8 @@ func _add_wrestler(id: String, at: Vector2, angle: float) -> void:
 	var skin: Color = look["skin"]
 	var kanji := str(roster.get(id, {}).get("shikona_kanji", ""))
 	var k = Kesho.new()
-	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), kanji, str(roster.get(id, {}).get("stable", "")))
+	k.fit(w, look["belt"], Style.gyoji_robe([skin]), Style.gyoji_skin([skin]), kanji, str(roster.get(id, {}).get("stable", "")), true)
+	group.add_child(k.fringe_node)       # in the group, so set_show_time clocks it
 
 
 ## A side's length (s): fade in, the orbit, fade out.

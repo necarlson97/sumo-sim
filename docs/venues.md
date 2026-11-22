@@ -239,6 +239,17 @@ Built so far (Throne Hall first, to learn from):
 - `godot_viewer/venues/venue.gd`: the base (palette from the stable's hue,
   parts, environment + key light + fog, seats, reactions). `venue_base.tscn` is
   it with the Dohyo; each venue inherits it (`royal_bloods.tscn`).
+- One sun per venue, placed by the dohyo's compass (north -Z, the shomen; east
+  +X): `sun_time` (local solar), `sun_date` (MM-DD) and `latitude` (35° N)
+  give its bearing and height (`sun_compass()`, `sun_dir()`), so it rises in the
+  east, stands due south at noon and sets in the west. The key light shines from
+  it (a full moon opposite it once it is down: Lantern Hall), and any sky that
+  draws a sun reads `sun_dir()`, so disc and shadows agree. `key_min_elevation`
+  lifts only the key light (Caldera: a 6° sunset in the sky, the ring lit from
+  62°). Times and dates now: Throne 11:05 08-26, Sunstone 10:55 09-12, Lantern
+  22:45 09-18, Tide 11:05 10-03, Caldera 17:36 09-15 (the old looks, but
+  Caldera's sun moved from the SSW to the west). Try others with
+  `-- --sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]`.
 - `venues/venue_part.gd` and `venues/parts/*.gd`: @tool props built from the
   palette by role (`block`, `pillar`, `tsuriyane` with the fusa, `taiko`,
   `throne`, `hall_walls`, `seat_row`), so they show in the editor too.
@@ -465,8 +476,10 @@ Built so far (Throne Hall first, to learn from):
     shader in arrays skip `source_color`, so the script converts them to linear.
     `venue.gd` `floor_fade` ends Caldera's floor just past the bowl (19..21 m)
     so the sky's land colour lies beyond it.
-    A distant volcano (Volcano group: azimuth 196°, just left of the sun's 200°
-    so the sun sets behind its right shoulder; 18° half base, 6.5° high,
+    A distant volcano (Volcano group: azimuth 22.7°, NNE, the bearing of
+    Caldera's nearest active cone on the world map, `volcanoes` in world.json,
+    9 km off on its own island, whose smoke the map draws too; the sun sets in
+    the west, away from it; 18° half base, 6.5° high,
     `volcano_strength` 0.35; 0 removes it): a stratovolcano silhouette with a
     crater notch and a low-detail wobble, the flank toward the sun a step
     lighter across a wobbly ridge, its base sinking into the horizon haze, a
@@ -930,6 +943,125 @@ Built so far (Throne Hall first, to learn from):
     further than ~30 m from a camera inside it, so it stays clear, and the
     outer wall seen through the torii (~44 m) takes on the cool haze, apart
     from the warm walls round the garden. `floor_fade` 60-90 m.
+
+- Cyclone Hall (`wind_walkers.tscn`), the sixth venue: a dohyo on the summit
+  of the archipelago's highest mountain, above a sea of cloud (the user's brief,
+  superseding the saddle idea above). New parts (all @tool), reusing the other
+  halls' systems:
+  - Map: `scripts/far_islands.py --stable wind_walkers --summit --peak-power 1.0
+    --below-deg 10 --sun-az 259 --sun-el 20` stands the venue on the map's
+    highest point (the eye at its height, 6966 m with `--peak-power` 1.0) with
+    a cloud sea at `--cloud-m` (5000): only land above it is drawn, the cloud
+    hides what's behind it, and the summit's own massif (the cells above the
+    cloud, as crag could lift them, joined to the summit) is left out: at the
+    map's 0.78 km cells it is 10-20 km across and would ring the venue in land.
+    What's left is the one other peak above the cloud, 65 km off at bearing
+    ~284 (WNW). The json carries `summit_m` / `cloud_m` / `refraction`, which
+    the sky reads. far_islands.gd draws the band at `radius` 3600 m (past the
+    summit cone), in snowy lit / shade tones hazed to the sky's horizon. Over a
+    summit scan's cloud (far_islands.gdshader `cloud_on`) each pixel knows its
+    height over the cloud (its distance, its elevation, the cloud's dip there):
+    the land greens toward its foot in flat steps (`foot_lit` / `foot_shade`,
+    `foot_height` 450..1000 m), and its first `cover` (140 m, plus as much again
+    in puffs along the band) is cut away, so the sky's cloud tucks round its foot.
+  - `summit_sky.gd` + `summit_sky.gdshader`: extends night_sky.gd (its stars are
+    now `sky_stars.gdshaderinc`, shared by both skies; night_sky.gd has a new
+    `star_strength` and an overridable `_shader()`). A pale gradient (hue shift
+    0), the stars at `star_strength` (no shooting stars here), a small harsh sun
+    disc with one thin ring where the venue's key light comes from (venue.gd
+    `sun_dir()`; Cyclone's sun is `sun_time` 16:30, az ~259, el ~20), and under
+    the horizon the sea of cloud on the curved earth (`cloud_depth` from the
+    json: 1966 m; earth radius x refraction, so its horizon dips ~1.3 degrees
+    and the far peak stands in it): a sheet of slowly wandering metaballs, one per
+    `puff` (2.6 km) cell, each circling its own spot (`wander`, `wander_rate`),
+    merged by a smooth minimum (`blend`), domed and lit / shade split by the sun,
+    over a lighter deck of smaller ones (`puff2`); drifting with `cloud_wind`,
+    hazed to the horizon in flat steps. (Spherical puffs came first: they read
+    as cobbles.) The stars show at `star_strength` 0.9. `horizon_color()` for far_islands.gd. (Banded funnel
+    vortices drawn in the sky came first; the user wanted them as smoke, below.)
+  - `twisters.gd`: twisters from the incense smoke (incense_smoke.gdshader's new
+    twist mode: `strands` 2 wound round each other, `twist` across, `twist_pitch`
+    a turn, spinning `twist_spin`, widening `twist_grow`, on the usual waving
+    centreline, eaten away near the top). Each stands on the cloud as it would
+    at its own distance (30-52 km: its foot at that distance's dip, the earth's
+    curve and all, from the sky's depth) and climbs to its own elevation (18-26
+    degrees), drawn on a 3.3 km ring, scaled to match, so the far plane keeps it;
+    they orbit the venue's centre once every `orbit` s (900). The smoke's own
+    colour (`paper`, as the pavilions' smoke), faint.
+  - `summit.gd` + `snow.gdshader`: the plateau (`radius` 21 m with `lobes` and
+    `bulges` north for the pagoda and south for the path) is the floor
+    (`floor_hidden`, its own camera floor collider): gravel at the floor's height
+    in the dohyo floor's own clay shader (dohyo.gdshader as a floor, `gravel`
+    roles), under a slab of snow `thick` (4 cm) cut away round the mound
+    (`clear_half` 5.6) and along `paths` (south off the edge, east and west to the
+    pavilions, north to the pagoda), the cut edge a rounded `lip` bulging over
+    the gravel. The edge follows a Voronoi of jittered sites (`edge_cell` 0.42
+    m) over a band round the smooth outline, a whole cell gravel or snow by its
+    site's distance to the outline nudged by low-detail noise (`edge_noise`
+    0.35 m), as moss.gd places its carpets: straight lines, organic course. The
+    lip runs along every edge a snow cell shares with a gravel one, its normals
+    averaged where those edges meet. `clear_rects` clears the buildings' bases
+    the same way (each base plus 0.2 m: the pavilions' floors, the pagoda's
+    plinth). `clear_sdf()` / `on_path()` for other parts. Past the edge the mountain: a polar mesh of flat facets falling
+    to the cloud's depth at `reach` (3.2 km), a gentle `shoulder` first (45 m at
+    0.2 on faces, 300 m at 0.14 on the four spurs, `ridges`), then concave
+    cliffs (~s^`steep`). The shoulder is what the ring sees: anything steeper
+    than the eye's line from there (~0.25) hides behind the plateau's edge.
+    Snow (snow.gdshader): bluish white, toon two-tone, faint wind bands, rock
+    on faces steeper than `rock_slope`, cut along a wobbly line at the cloud's
+    top so the cone sinks into the sky's cloud, and glitter: grains on a
+    world-space grid (cells picked per pixel from sizes a factor 4 apart so they
+    stay a pixel or two across), each a facet turned any way (`glint_tilt` 2.5),
+    glinting where the half vector between the sun (`sun_dir`, the venue's) and
+    the eye lines up with it (`glint_cone`): they flash on and off as the camera
+    moves and hold still when it doesn't, all over the snow (narrower facets
+    gather them toward the sun). A glint is a crisp dot, a share of them little
+    four-pointed stars, in one of four colours (`glint_a`..`glint_d`, set by
+    summit.gd `glints()`, shared with the roofs' snow): white for now (pastels
+    round the stable's hue were tried; white on near-white is subtle). In shadow
+    they go back to the snow's shade.
+  - `pagoda.gd`: the gojū-no-tō, north (z -17.5): cream wood storeys (corner and
+    middle posts, a door each side, a beam band), bracket courses, curved hip
+    roofs (concave, corners swept up `lift`, thick fascia, the `roof` role) each
+    with a cap of snow, a balcony rail, the sōrin (nine rings, water flame,
+    jewel). Its static `roof()` (eave and top rectangles, rise, lift, thickness,
+    optional hole with a rim, and a snow layer from a share of the way up) is
+    shared with:
+  - `pavilion.gd` (extends pagoda.gd): east and west (the west one turned to
+    face the ring), four posts on stone pads, beams, a wooden floor and `rows`
+    (5) of `seats` (13) on tiers stepping up `tier_rise` (0.3 m) away from the
+    ring, its own pillows(); the middle seat of row 3 (`fire_row`) is the
+    fire_pit.gd hearth (fire_spot(), right under the roof's smoke hole; the wall
+    plate under the roof is a frame, so the hole shows from below), whose smoke
+    rises out through the hole as a tall incense.gd thread leaving the flame's
+    tip: `fire` names the hearth, whose `tip_offset(t)` (fire_pit.gd, the flame
+    shader's tip mirrored) the pavilion samples every `trail_dt` over the last
+    16 steps into the shader's new `src_trail`; each height of the thread takes
+    the tip's offset from when that smoke left it (height / rise), so a gust's
+    lean climbs the column rather than swinging it.
+  - Fire in the wind: fire.gdshaderinc `gust` (fire_pit.gd `gust`, and `lean`
+    now exported): the wind's push swells and drops, the upper flame lagging,
+    flicking the tip sideways; the embers follow the same flame. 0 elsewhere.
+  - `cairn.gd`: a cairn of flattened, jittered icosahedra (flat facets) by the
+    south path, `scatter` (12) small ones of 3-4 stones over the snow (off the
+    gravel, the plateau's edge and the props' `keep_out` rects), and a
+    flat-topped signpost whose arrow boards (`board_len` 1.5 m) point along the
+    map's bearings from the summit to every other stable's hall (`arena`),
+    lettered with the name and the distance in km.
+  - `hawks.gd`: two hawks circling 26 and 31 m over the ring, banked, gliding
+    on raised wings with a few beats now and then; closed form.
+  - `lens_flare.gd` + `lens_flare.gdshader`: octagonal ghosts, near-white with
+    faint tints off the stable's hue, crisp, along the line from the sun's
+    screen spot through the centre; fades as the sun leaves the screen and with
+    how much of the sun's disc the depth texture says is open sky. `--flare=0`.
+  - Snowflakes: drifting_ash.gd with two new settings, `upwind` (each fall
+    starts that share of its drift upwind, so a high wind carries the cloud
+    across the ring rather than off it) and `corner` (1: round flakes).
+  - Wind: smoke_trails.gd as Tide Hall's sea smoke (220 streaks, 2.6 m/s).
+  - Palette (`roles`): snow / snow_shade at a fixed blue hue (0.68), rock,
+    gravel, wood_cream (the pagoda's faded cream), roof; key light white
+    (`key_warmth` 0), ambient the snow's shade (a warm key and teal ambient
+    turned the snow green).
 
 Cutaways are off by default, so a camera can stand amongst the crowd or
 behind a wall. `-- --cutaway` turns them on for every venue (`venue_part.gd`

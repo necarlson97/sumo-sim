@@ -18,9 +18,13 @@ extends Node3D
 ## the block centred in what's left.
 ##
 ## Call fit() once the wrestler is posed and in the tree: it measures the body
-## where it stands and parents itself to the pelvis.
+## where it stands and parents itself to the pelvis. With `fringe`, the hem is
+## raised to end FRINGE_LEN over the ankles and a fringe of simulated tassels
+## hangs from it to them (kesho_fringe.gd, in `fringe_node`: add it to the tree
+## where something clocks it); without, the fringe is only painted on the hem.
 
 const Style = preload("res://style.gd")
+const Fringe = preload("res://kesho_fringe.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 const KANJI_FONT := preload("res://fonts/DelaGothicOne-Regular.ttf")
 
@@ -47,12 +51,13 @@ const SOLID := ["mawashi", "abdomen", "thigh_l", "thigh_r", "shin_l", "shin_r"]
 var mesh_instance: MeshInstance3D
 var material: ShaderMaterial
 var _text_vp: SubViewport
+var fringe_node: Node3D      # fit(..., fringe): kesho_fringe.gd, not yet in the tree
 
 
 ## `w`: a placed posed_wrestler; `belt`, `robe`, `ink`: the colours (the
 ## lettering takes only ink's hue); `kanji`: the shikona to write down the
 ## middle; `stable`: the stable id whose icon goes on the top section ("" for none).
-func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -> void:
+func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "", fringe := false) -> void:
 	ink = Color.from_hsv(ink.h, INK_SAT, INK_VAL)
 	var pelvis: Node3D = w.pelvis
 	pelvis.add_child(self)
@@ -68,6 +73,7 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -
 	var ground_y: float = (to_local * Vector3(pelvis.global_position.x, 0.0, pelvis.global_position.z)).y
 
 	var caps := []         # [a, b, radius] in the pelvis frame
+	var ankle_y := INF     # the shins' lower ends: the ankles
 	for kind in SOLID:
 		if not w.geoms.has(kind):
 			continue
@@ -78,11 +84,15 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -
 		var half := maxf(float(g["size"][1]) / 2.0 - r, 0.0)
 		var axis := xf.basis.y.normalized() * half
 		caps.append([xf.origin + axis, xf.origin - axis, r])
+		if kind.begins_with("shin"):
+			ankle_y = minf(ankle_y, minf((xf.origin + axis).y, (xf.origin - axis).y))
 
 	# the apron's span: a little over the belt's top down to just off the clay
 	var y_top := belt_c.y + belt_r * 0.55
 	var y_belt := belt_c.y - belt_r * 0.85
 	var y_hem := lerpf(ground_y, belt_c.y, HEM_CLEAR)
+	if fringe and ankle_y < INF:
+		y_hem = ankle_y + Fringe.FRINGE_LEN
 	var half_w := belt_half * 0.78
 
 	# front profile x(y) along the centre line, z = 0: rest on the body, then hang
@@ -124,6 +134,9 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -
 			row_b.append([Vector3(x - THICK, ys[j], z), Vector2(1.0 - u, v)])
 		front.append(row_f)
 		back.append(row_b)
+	var hem_line := PackedVector3Array()     # mid-thickness along the hem, side to side
+	for i in NU:
+		hem_line.append(((front[NV - 1][i][0] as Vector3) + (back[NV - 1][i][0] as Vector3)) * 0.5)
 	_grid(st, front, 1.0, false)
 	_grid(st, back, 0.0, true)
 	# edges: top, hem and both sides, each a strip between the faces
@@ -153,7 +166,7 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -
 			belt_end = arc[j] / length
 	var hem_band := 0.11 * length
 	var hem_start := 1.0 - hem_band / length
-	var fringe_start := 1.0 - 0.45 * hem_band / length
+	var fringe_start := 1.0 - 0.45 * hem_band / length if not fringe else 2.0   # a real fringe: none painted
 
 	# the kanji: one column down the middle section
 	var mid_top := belt_end + 0.035
@@ -200,6 +213,11 @@ func fit(w, belt: Color, robe: Color, ink: Color, kanji: String, stable := "") -
 	mesh_instance.mesh = st.commit()
 	mesh_instance.material_override = material
 	add_child(mesh_instance)
+
+	if fringe:
+		fringe_node = Fringe.new()
+		fringe_node.name = "Fringe"
+		fringe_node.setup(w, hem_line, belt)
 
 
 ## The hourglass: half-width at v (0 top .. 1 hem), as a share of the widest.

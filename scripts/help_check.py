@@ -52,6 +52,8 @@ def dim_names(mask) -> str:
               ("twist", slice(W.A_TWIST, W.A_TWIST + 1)), ("gaze", W.A_GAZE),
               ("foot_l", W.A_FOOT[0]), ("foot_r", W.A_FOOT[1]), ("pelvis", slice(W.A_PELVIS, W.A_PELVIS + 1)),
               ("gait", W.A_GAIT), ("height", slice(W.A_HEIGHT, W.A_HEIGHT + 1))]
+    if W.N_ACTIONS > W.A_STEP:
+        groups.append(("step", slice(W.A_STEP, W.A_STEP + 1)))
     out = []
     for name, sl in groups:
         on = np.flatnonzero(np.asarray(mask)[sl])

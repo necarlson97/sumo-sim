@@ -9,6 +9,7 @@ uniform float sway = 0.07;             // m the tip swings
 uniform float flicker = 0.12;          // share the height jumps
 uniform vec2 wind = vec2(0.0);         // m/s (x, z): the venue's, in the part's frame
 uniform float lean = 0.6;              // m the tip leans downwind per m/s
+uniform float gust = 0.0;              // how far the wind's push swings (0 steady; Cyclone Hall's buffeting)
 instance uniform float seed = 0.0;     // per fire
 
 float fire_hash(float n) {
@@ -52,9 +53,14 @@ float flame_profile(float s) {
 }
 
 // the flame's sideways offset at height share s (0 base .. 1 tip) at time t
+// (fire_pit.gd tip_offset() mirrors it at the tip: keep in step)
 vec2 flame_offset(float s, float t, float sd) {
 	float a = s * s;
 	float ox = 0.6 * sin(t * 1.7 + sd) + 0.4 * sin(t * 2.9 + sd * 1.3 - s * 2.0);
 	float oz = 0.6 * sin(t * 1.3 + sd * 2.7) + 0.4 * sin(t * 3.4 + sd * 0.7 - s * 2.0);
-	return vec2(ox, oz) * sway * a + wind * lean * pow(max(s, 0.0), 1.5);
+	// the wind's push, buffeted: a gust swells and drops it, the upper flame
+	// a moment later than the base, and it flicks the tip sideways too
+	float g = 1.0 + gust * (0.55 * sin(t * 1.9 + sd * 3.0 - s * 1.2) + 0.3 * sin(t * 4.7 + sd - s * 2.5) + 0.15 * sin(t * 11.3 + sd * 2.0));
+	vec2 side = vec2(-wind.y, wind.x) * gust * 0.35 * sin(t * 3.1 + sd * 1.7 - s * 2.0);
+	return vec2(ox, oz) * sway * a + (wind * max(g, 0.0) + side) * lean * pow(max(s, 0.0), 1.5);
 }

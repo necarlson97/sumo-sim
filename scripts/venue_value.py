@@ -41,7 +41,8 @@ VIEWS = {
 
 
 def render(venue: str, view: str, path: Path, extra: list) -> subprocess.Popen:
-    args = [GODOT, "--path", str(ROOT / "godot_viewer"), "--", f"--replay={REPLAY}", f"--venue={venue}",
+    screen = ["--screen", "0"] if os.name == "nt" else []   # off the main monitor on Windows
+    args = [GODOT, *screen, "--path", str(ROOT / "godot_viewer"), "--", f"--replay={REPLAY}", f"--venue={venue}",
             "--empty", "--at=0.5", f"--shot={path}", "--cutaway"] + VIEWS[view] + extra   # (the views were set with the walls cut away)
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

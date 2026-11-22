@@ -62,6 +62,22 @@ const BanzukeData = preload("res://banzuke_data.gd")
 		changed()
 
 
+## Over a sea of cloud (a summit scan's json, Cyclone Hall): the land's foot,
+## OK-HSL [lightness, saturation, hue] lit and in shade (grass lower down), from
+## `foot_height` m over the cloud (all) to its y (none) in z flat steps; the
+## first `cover` m (plus as much again in puffs) cut away into the cloud.
+@export var foot_lit := [0.80, 0.22, 0.40]:
+	set(v):
+		foot_lit = v
+		changed()
+@export var foot_shade := [0.70, 0.18, 0.43]:
+	set(v):
+		foot_shade = v
+		changed()
+@export var foot_height := Vector3(450.0, 1000.0, 3.0)
+@export var cover := Vector3(140.0, 260.0, 0.05)
+
+
 func _green(v: Node, c: Array) -> Color:
 	var h: float = float(c[2])
 	if v:
@@ -129,6 +145,16 @@ func _make(v: Node) -> void:
 	m.set_shader_parameter("horizon", _horizon(v))
 	m.set_shader_parameter("haze", haze)
 	m.set_shader_parameter("texel", Vector2(1.0 / img.get_width(), 1.0 / img.get_height()))
+	if meta.has("cloud_m") and meta.has("summit_m"):
+		m.set_shader_parameter("cloud_on", true)
+		m.set_shader_parameter("tan_el", Vector2(tan(e1), tan(e0)))
+		m.set_shader_parameter("reach_m", float(meta.get("reach_km", 260.0)) * 1000.0)
+		m.set_shader_parameter("cloud_drop", float(meta["summit_m"]) - float(meta["cloud_m"]))
+		m.set_shader_parameter("earth_r", 6371000.0 * float(meta.get("refraction", 1.17)))
+		m.set_shader_parameter("foot_lit", Color.from_ok_hsl(float(foot_lit[2]), float(foot_lit[1]), float(foot_lit[0])))
+		m.set_shader_parameter("foot_shade", Color.from_ok_hsl(float(foot_shade[2]), float(foot_shade[1]), float(foot_shade[0])))
+		m.set_shader_parameter("foot_height", foot_height)
+		m.set_shader_parameter("cover", cover)
 	if aura_shape.x > 0.0 and int(meta.get("aura_texels", 0)) > 0:
 		var a := ShaderMaterial.new()
 		a.shader = AuraShader

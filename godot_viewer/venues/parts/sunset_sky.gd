@@ -29,15 +29,14 @@ const SkyShader = preload("res://venues/sunset_sky.gdshader")
 @export var azimuth_power := 1.6
 @export var below := [0.62, 0.28, 0.0]     # under the horizon, past the floor: [lightness, saturation, hue shift]
 @export_group("Sun")
-@export var sun_azimuth := 200.0           # degrees, compass (0 north, -Z; 90 east, +X)
-@export var sun_elevation := 6.0           # degrees
+# (where it is is the venue's: venue.gd sun_time / sun_date, from the dohyo's compass)
 @export var sun_size := 2.6                # degrees, radius
 @export var ring_step := 0.55
 @export_group("Smog")
 @export var smog_top := 9.0                # degrees
 @export var smog_amount := 0.55
 @export_group("Volcano")
-@export var volcano_azimuth := 196.0       # degrees, compass (the sun's 200: the sun sets behind its right shoulder)
+@export var volcano_azimuth := 22.7        # degrees, compass (0 north, -Z; 90 east, +X): Caldera's nearest active cone on the world map (data/world, `volcanoes`), 9 km NNE on its own island
 @export var volcano_width := 18.0          # degrees: half its base
 @export var volcano_height := 6.5          # degrees above the horizon
 @export var volcano_strength := 0.35       # how far it stands out of the haze (0: none)
@@ -85,9 +84,7 @@ func _make(v: Node) -> void:
 	m.set_shader_parameter("stops", mini(toward.size(), away.size()))
 	m.set_shader_parameter("azimuth_power", azimuth_power)
 	m.set_shader_parameter("below", _hsl(v, below[0], below[1], below[2]))     # the land (or sea) under the horizon, past the floor
-	var az := deg_to_rad(sun_azimuth)
-	var el := deg_to_rad(sun_elevation)
-	m.set_shader_parameter("sun_dir", Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)))
+	m.set_shader_parameter("sun_dir", v.sun_dir() if v and v.has_method("sun_dir") else Vector3(0, 0.5, 0.866))
 	m.set_shader_parameter("sun_size", deg_to_rad(sun_size))
 	m.set_shader_parameter("sun_color", _hsl(v, 0.97, 1.0, 0.16))
 	m.set_shader_parameter("rings", [

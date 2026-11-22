@@ -1,0 +1,27 @@
+{
+ "stable": "wind_walkers",
+ "seed": 22,
+ "station": [
+  0.74089,
+  0.5638
+ ],
+ "venue": [
+  0.79557,
+  0.62891
+ ],
+ "open_bearing": 0,
+ "az_from": 275.925,
+ "az_span": 18.15,
+ "el_from": -10.0,
+ "el_span": 11.1,
+ "el_top": 0.244,
+ "aura_texels": 16,
+ "reach_km": 260.0,
+ "km_per_unit": 300.0,
+ "height_m": 5500.0,
+ "peak_power": 1.0,
+ "refraction": 1.17,
+ "summit_m": 6966.0,
+ "cloud_m": 5000.0,
+ "near_km": 0.0
+}

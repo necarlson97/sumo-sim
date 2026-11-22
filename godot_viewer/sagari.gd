@@ -54,6 +54,9 @@ extends Node3D
 ## step (as gyoji.gd), so pause, speed, stepping and --shot all work. A
 ## snapshot of the state is kept every SNAP_EVERY s of replay time; going back
 ## in time restarts from the latest snapshot before it instead of from 0.
+##
+## kesho_fringe.gd extends this for the kesho-mawashi's fringe (a set's tassel
+## count is its own, "n"; it overrides the clock, pins and colliders).
 
 const Style = preload("res://style.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
@@ -116,6 +119,9 @@ var _caps: Array = []                  # every wrestler geom as a capsule: {w, b
 # lens, seg (link lengths), anchors / rest (local tops / tips), ...}
 var _sets: Array = []
 var _any_rope := false
+var _tassels := 0                      # tassels in all sets (set w's are t0 .. t0 + n - 1)
+var _collide_r := COLLIDE_R            # m, a tassel as a collider (fringe.gd: as drawn)
+var _sleep_worn := false               # worn sets sleep too when still (fringe.gd: the wearer stands still)
 var _tears: Array = []                 # replay times every sagari is torn off at (X / --tear-sagari)
 
 # state (tassel i of wrestler w: points base + i k .. + k - 1, top first)
@@ -125,7 +131,7 @@ var _prev := PackedVector3Array()
 var _v := PackedVector3Array()
 var _rest_prev := PackedVector3Array() # per point, its rest spot at the last step (for its velocity)
 var _attached: Array = []              # per wrestler
-var _jam: PackedInt32Array = PackedInt32Array()   # per tassel (w N + i): steps jammed running
+var _jam: PackedInt32Array = PackedInt32Array()   # per tassel (t0 + i): steps jammed running
 var _still: PackedInt32Array = PackedInt32Array() # per wrestler: steps a dropped sagari has barely moved (asleep at SLEEP_STEPS)
 var _wcache: Array = []                # per capsule: [a, b, r, da, db, w, lo, hi]
 var _wcache_t := -1.0
@@ -215,7 +221,7 @@ func _build() -> void:
 	var ids := {}                     # prefix -> roster id
 	for f in data.get("faces", []):
 		ids[str(f.get("prefix", ""))] = str(f.get("name", ""))
-	var base := 0
+	_tassels = 0
 	for i in names.size():
 		var name := str(names[i])
 		if not name.ends_with("_pelvis"):
@@ -228,9 +234,7 @@ func _build() -> void:
 			continue
 		var rope := kind == "rope"
 		var s := _build_set(prefix, i, geoms[prefix + "mawashi"], geoms[prefix + "thigh_l"], ROPE_POINTS if rope else 2)
-		s["base"] = base
-		base += N * int(s["k"])
-		_sets.append(s)
+		_add_set(s)
 	_any_rope = _sets.any(func(s): return int(s["k"]) > 2)
 	for k in _sets.size():
 		for i in names.size():
@@ -249,6 +253,15 @@ func _build() -> void:
 	_snaps.clear()
 	_reset()
 	_snaps.append(_snapshot())
+
+
+## Append set s (its "n" tassels of "k" points), numbering its points and tassels on.
+func _add_set(s: Dictionary) -> void:
+	var last: Dictionary = _sets.back() if not _sets.is_empty() else {}
+	s["base"] = int(last["base"]) + int(last["n"]) * int(last["k"]) if not last.is_empty() else 0
+	s["t0"] = _tassels
+	_tassels += int(s["n"])
+	_sets.append(s)
 
 
 ## "stiff", "rope" or "none" for wrestler `id`, the n-th to get a sagari, in
@@ -320,7 +333,7 @@ func _build_set(prefix: String, pelvis: int, maw: Dictionary, thigh: Dictionary,
 	for i in N - 2:
 		band_flat.append((ft[i] as Vector2).distance_to(ft[i + 2]))
 	var rgba: Array = maw["rgba"]
-	return {"prefix": prefix, "pelvis": pelvis, "k": k, "len": length, "lens": lens, "seg": seg,
+	return {"prefix": prefix, "pelvis": pelvis, "n": N, "k": k, "len": length, "lens": lens, "seg": seg,
 		"anchors": anchors, "rest": rest, "spacing": sp, "band_flat": band_flat,
 		"tip_gap": tip_gap, "diag_a": diag_a, "diag_b": diag_b,
 		"tuck": minf(TUCKED * float(k - 1), 0.9),     # of a worn tassel's first link
@@ -366,6 +379,7 @@ func _build_meshes() -> void:
 	_bands.clear()
 	for s in _sets:
 		var k: int = s["k"]
+		var n: int = s["n"]
 		var cap := CapsuleMesh.new()
 		cap.radius = ROD_R
 		cap.height = float(s["len"]) / float(k - 1) + 2.0 * ROD_R      # scaled to each link's length
@@ -374,7 +388,7 @@ func _build_meshes() -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = cap
-		mm.instance_count = N * (k - 1)
+		mm.instance_count = n * (k - 1)
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.material_override = Style.toon(s["color"], 0.0, true)     # no outline; a body's (outline_through.gdshader)
@@ -385,7 +399,7 @@ func _build_meshes() -> void:
 		var bm := MultiMesh.new()
 		bm.transform_format = MultiMesh.TRANSFORM_3D
 		bm.mesh = box
-		bm.instance_count = N - 1
+		bm.instance_count = maxi(n - 1, 1)
 		var bi := MultiMeshInstance3D.new()
 		bi.multimesh = bm
 		bi.material_override = mi.material_override          # the band in the same
@@ -434,7 +448,7 @@ func _cache_wrestlers(t: float) -> void:
 		if k < old.size():
 			da = a - (old[k][0] as Vector3)
 			db = e - (old[k][1] as Vector3)
-		var rr := Vector3.ONE * (float(c["r"]) + COLLIDE_R)
+		var rr := Vector3.ONE * (float(c["r"]) + _collide_r)
 		out.append([a, e, float(c["r"]), da, db, int(c["w"]), a.min(e) - rr, a.max(e) + rr])
 	_wcache = out
 
@@ -454,14 +468,14 @@ func _rest_local(s: Dictionary, i: int, m: int) -> Vector3:
 # ------------------------------------------------------------------ simulation
 
 func _reset() -> void:
-	_sim_t = 0.0
+	_sim_t = _start_t()
 	var last: Dictionary = _sets.back()
-	var n: int = int(last["base"]) + N * int(last["k"])
+	var n: int = int(last["base"]) + int(last["n"]) * int(last["k"])
 	_x.resize(n)
 	_prev.resize(n)
 	_v.resize(n)
 	_rest_prev.resize(n)
-	_jam.resize(_sets.size() * N)
+	_jam.resize(_tassels)
 	_jam.fill(0)
 	_still.resize(_sets.size())
 	_still.fill(0)
@@ -472,14 +486,19 @@ func _reset() -> void:
 		_attached.append(true)
 		var s: Dictionary = _sets[w]
 		var k: int = s["k"]
-		var xf := _pelvis_xf(w, 0.0)
-		for i in N:
+		var xf := _pelvis_xf(w, _sim_t)
+		for i in int(s["n"]):
 			for m in k:
 				var p: int = int(s["base"]) + i * k + m
 				_x[p] = xf * _rest_local(s, i, m)
 				_v[p] = Vector3.ZERO
 				_rest_prev[p] = _x[p]
 	_prev = _x.duplicate()
+
+
+## The simulation's start time (fringe.gd: when its clock began).
+func _start_t() -> float:
+	return 0.0
 
 
 func _snapshot() -> Dictionary:
@@ -523,16 +542,16 @@ func _step() -> void:
 	acc.resize(n)
 	acc.fill(GRAVITY)
 	var anchors := PackedVector3Array()   # per tassel, worn
-	anchors.resize(_sets.size() * N)
+	anchors.resize(_tassels)
 	for w in _sets.size():
 		if not _attached[w]:
 			continue
 		var xf := _pelvis_xf(w, t)
 		var s: Dictionary = _sets[w]
 		var k: int = s["k"]
-		for i in N:
+		for i in int(s["n"]):
 			var top: int = int(s["base"]) + i * k
-			anchors[w * N + i] = xf * (s["anchors"][i] as Vector3)
+			anchors[int(s["t0"]) + i] = xf * (s["anchors"][i] as Vector3)
 			for m in range(1, k):
 				var rest: Vector3 = xf * _rest_local(s, i, m)
 				var rv := (rest - _rest_prev[top + m]) / H
@@ -547,12 +566,12 @@ func _step() -> void:
 	for w in _sets.size():
 		if _attached[w]:
 			var s: Dictionary = _sets[w]
-			for i in N:
-				_x[int(s["base"]) + i * int(s["k"])] = anchors[w * N + i]
+			for i in int(s["n"]):
+				_x[int(s["base"]) + i * int(s["k"])] = anchors[int(s["t0"]) + i]
 
 	# constraints and contacts
 	var pushed := PackedFloat32Array()   # per tassel: how far the opponent moved it this step
-	pushed.resize(_sets.size() * N)
+	pushed.resize(_tassels)
 	var awake: Array = []
 	for w in _sets.size():
 		if _still[w] < SLEEP_STEPS or _wrestler_near(w):
@@ -570,13 +589,13 @@ func _step() -> void:
 				_collide_tassels(w)
 		for w in awake:
 			var b0: int = _sets[w]["base"]
-			for p in range(b0, b0 + N * int(_sets[w]["k"])):
+			for p in range(b0, b0 + int(_sets[w]["n"]) * int(_sets[w]["k"])):
 				_collide_ground(p, it == passes - 1)
 
 	for p in n:
 		_v[p] = (_x[p] - _prev[p]) / H
 	for w in _sets.size():
-		if _attached[w]:
+		if _attached[w] and not _sleep_worn:
 			continue
 		var moved := 0.0
 		for p in _points(w):
@@ -591,8 +610,8 @@ func _step() -> void:
 		var k: int = s["k"]
 		var seg: PackedFloat32Array = s["seg"]
 		var tear := false
-		for i in N:
-			var j := w * N + i
+		for i in int(s["n"]):
+			var j: int = int(s["t0"]) + i
 			var top: int = int(s["base"]) + i * k
 			var strain := 0.0
 			for m in k - 1:
@@ -611,7 +630,7 @@ func _step() -> void:
 ## Wrestler w's point indices.
 func _points(w: int) -> Array:
 	var s: Dictionary = _sets[w]
-	return range(int(s["base"]), int(s["base"]) + N * int(s["k"]))
+	return range(int(s["base"]), int(s["base"]) + int(s["n"]) * int(s["k"]))
 
 
 ## The tassels (and, detached, the band and the stiff comb), one pass.
@@ -621,7 +640,8 @@ func _solve_set(w: int) -> void:
 	var base: int = s["base"]
 	var seg: PackedFloat32Array = s["seg"]
 	var attached: bool = _attached[w]
-	for i in N:
+	var nt: int = s["n"]
+	for i in nt:
 		var top := base + i * k
 		_link(top, top + 1, seg[i], 1.0, not attached)     # worn, the top is pinned
 		for m in range(1, k - 1):
@@ -631,9 +651,9 @@ func _solve_set(w: int) -> void:
 	if attached:
 		return
 	var sp: float = s["spacing"]
-	for i in N - 1:
+	for i in nt - 1:
 		_link(base + i * k, base + (i + 1) * k, sp, 1.0, true)
-	for i in N - 2:
+	for i in nt - 2:
 		var a := base + i * k
 		var b := base + (i + 2) * k
 		if _x[a].distance_to(_x[b]) < BAND_FOLD * 2.0 * sp:
@@ -644,7 +664,7 @@ func _solve_set(w: int) -> void:
 		var tip_gap: PackedFloat32Array = s["tip_gap"]
 		var diag_a: PackedFloat32Array = s["diag_a"]
 		var diag_b: PackedFloat32Array = s["diag_b"]
-		for i in N - 1:
+		for i in nt - 1:
 			var top := base + i * 2
 			_link(top + 1, top + 2, diag_a[i], COMB, true)
 			_link(top + 3, top, diag_b[i], COMB, true)
@@ -672,21 +692,22 @@ func _tassel_bounds(w: int, band: bool) -> Array:
 	var s: Dictionary = _sets[w]
 	var k: int = s["k"]
 	var base: int = s["base"]
+	var nt: int = s["n"]
 	var lo := PackedVector3Array()
 	var hi := PackedVector3Array()
-	lo.resize(N)
-	hi.resize(N)
-	for i in N:
+	lo.resize(nt)
+	hi.resize(nt)
+	for i in nt:
 		var top := base + i * k
 		var l := _x[top]
 		var h := _x[top]
 		for m in range(1, k):
 			l = l.min(_x[top + m])
 			h = h.max(_x[top + m])
-		if band and i + 1 < N:
+		if band and i + 1 < nt:
 			l = l.min(_x[top + k])
 			h = h.max(_x[top + k])
-		var g := Vector3.ONE * COLLIDE_R
+		var g := Vector3.ONE * _collide_r
 		lo[i] = l - g
 		hi[i] = h + g
 	return [lo, hi]
@@ -702,12 +723,13 @@ func _collide_tassels(w: int) -> void:
 	var k: int = s["k"]
 	var base: int = s["base"]
 	var free := 0.0 if _attached[w] else 1.0
-	var reach := 2.0 * COLLIDE_R
+	var reach := 2.0 * _collide_r
+	var nt: int = s["n"]
 	var b := _tassel_bounds(w, false)
 	var lo: PackedVector3Array = b[0]
 	var hi: PackedVector3Array = b[1]
-	for i in N:
-		for j in range(i + 1, N):
+	for i in nt:
+		for j in range(i + 1, nt):
 			if _apart(lo[i], hi[i], lo[j], hi[j]):
 				continue
 			for ma in k - 1:
@@ -767,12 +789,14 @@ func _collide_wrestlers(w: int, pushed: PackedFloat32Array, first: bool) -> void
 	var base: int = s["base"]
 	var tuck: float = s["tuck"]
 	var attached: bool = _attached[w]
+	var nt: int = s["n"]
+	var t0: int = s["t0"]
 	var b := _tassel_bounds(w, not attached)
 	var tlo: PackedVector3Array = b[0]
 	var thi: PackedVector3Array = b[1]
 	var lo := tlo[0]
 	var hi := thi[0]
-	for i in N:
+	for i in nt:
 		lo = lo.min(tlo[i])
 		hi = hi.max(thi[i])
 	for c in _wcache:
@@ -781,7 +805,7 @@ func _collide_wrestlers(w: int, pushed: PackedFloat32Array, first: bool) -> void
 		if _apart(clo, chi, lo, hi):
 			continue
 		var count: bool = attached and int(c[5]) != w
-		for i in N:
+		for i in nt:
 			if _apart(clo, chi, tlo[i], thi[i]):
 				continue
 			var top := base + i * k
@@ -789,9 +813,9 @@ func _collide_wrestlers(w: int, pushed: PackedFloat32Array, first: bool) -> void
 				if k > 2 and _apart(clo, chi, _x[top + m].min(_x[top + m + 1]), _x[top + m].max(_x[top + m + 1])):
 					continue
 				var pin := attached and m == 0
-				_push_segment(top + m, top + m + 1, COLLIDE_R, c, pin, tuck if pin else 0.0, count, pushed, w * N + i, first)
-			if not attached and i + 1 < N:
-				_push_segment(top, top + k, BAND_R, c, false, 0.0, false, pushed, w * N + i, first)
+				_push_segment(top + m, top + m + 1, _collide_r, c, pin, tuck if pin else 0.0, count, pushed, t0 + i, first)
+			if not attached and i + 1 < nt:
+				_push_segment(top, top + k, BAND_R, c, false, 0.0, false, pushed, t0 + i, first)
 
 
 ## Segment i -> j (radius ri) out of capsule c. With `pinned`, i doesn't move,
@@ -866,15 +890,16 @@ func _draw(alpha: float) -> void:
 		var s: Dictionary = _sets[w]
 		var k: int = s["k"]
 		var base: int = s["base"]
+		var nt: int = s["n"]
 		var p := PackedVector3Array()
-		p.resize(N * k)
-		for q in N * k:
+		p.resize(nt * k)
+		for q in nt * k:
 			p[q] = _prev[base + q].lerp(_x[base + q], alpha)
 		var fwd := _pelvis_xf(w, _sim_t).basis.x.normalized()
 		var mm: MultiMesh = (_links[w] as MultiMeshInstance3D).multimesh
 		var seg: PackedFloat32Array = s["seg"]
 		var full: float = float(s["len"]) / float(k - 1) + 2.0 * ROD_R
-		for i in N:
+		for i in nt:
 			for m in k - 1:
 				var a := p[i * k + m]
 				var b := p[i * k + m + 1]
@@ -884,7 +909,7 @@ func _draw(alpha: float) -> void:
 		# the band: a flat strip through the tops, its face toward the tassels' side
 		var bm: MultiMesh = (_bands[w] as MultiMeshInstance3D).multimesh
 		var sp: float = s["spacing"]
-		for i in N - 1:
+		for i in nt - 1:
 			var a := p[i * k]
 			var b := p[(i + 1) * k]
 			var along := b - a

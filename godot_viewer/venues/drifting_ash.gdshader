@@ -27,6 +27,8 @@ uniform float source = 5.0;
 uniform float spread = 1.6;
 uniform float fall = 0.3;
 uniform vec2 wind = vec2(0.05, 0.02);
+uniform float upwind = 0.0;            // share of a fall's drift each starts upwind (0.5: the cloud centred on the node; snow in a high wind)
+uniform float corner = 0.45;           // a flake's corner rounding, a share of its smaller half side (1: round)
 uniform float sway = 0.35;
 uniform float sway_period = 4.5;
 uniform float size = 0.035;
@@ -88,7 +90,7 @@ void vertex() {
 	// where this fall began, and how it spreads, drifts and sways
 	float r0 = source * sqrt(h3.x);
 	float a0 = h3.y * TAU;
-	vec2 xz = vec2(cos(a0), sin(a0)) * r0 * (1.0 + (spread - 1.0) * f) + wind * tau;
+	vec2 xz = vec2(cos(a0), sin(a0)) * r0 * (1.0 + (spread - 1.0) * f) + wind * (tau - upwind * H / v);
 	float per = sway_period * (0.7 + 0.6 * h1.z);
 	float ph = TAU * tau / per + h3.z * TAU;
 	float sa = h3.w * TAU;
@@ -135,7 +137,7 @@ void vertex() {
 	float w = max(size * (0.7 + 0.6 * h2.y), min_px * px) * scale;
 	float hw = w * 0.5 * max(abs(cos(flip)), 0.25);
 	float hh = w * 0.5 * (0.55 + 0.35 * h2.x);
-	box = vec3(hw, hh, min(hw, hh) * 0.45);
+	box = vec3(hw, hh, min(hw, hh) * corner);
 	float pad = 1.5 * px;
 	local = VERTEX.xy * 2.0 * vec2(hw + pad, hh + pad);
 	vec2 rot = vec2(cos(spin), sin(spin));

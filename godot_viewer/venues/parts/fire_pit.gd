@@ -70,6 +70,8 @@ const EmberShader = preload("res://venues/fire_embers.gdshader")
 		sink = v
 		changed()
 @export var sway := 0.07
+@export var lean := 0.6                     # m the tip leans downwind per m/s of the venue's wind
+@export var gust := 0.0                     # how much the wind's push swings (0 steady)
 @export var flicker := 0.12
 @export var hot := Color("fff6e0")
 @export var mid := Color("ffcf6e")
@@ -175,8 +177,21 @@ func _clocked(sh: Shader) -> ShaderMaterial:
 	m.set_shader_parameter("sway", sway)
 	m.set_shader_parameter("flicker", flicker)
 	m.set_shader_parameter("wind", _wind)
+	m.set_shader_parameter("lean", lean)
+	m.set_shader_parameter("gust", gust)
 	_clock_mats.append(m)
 	return m
+
+
+## Where fire `i`'s tip is at time t, off its base (m, x / z in this part's
+## frame): fire.gdshaderinc flame_offset(1, t, seed), mirrored. Keep in step.
+func tip_offset(t: float, i := 0) -> Vector2:
+	var sd := float(i) * 7.31 + 1.7
+	var ox := 0.6 * sin(t * 1.7 + sd) + 0.4 * sin(t * 2.9 + sd * 1.3 - 2.0)
+	var oz := 0.6 * sin(t * 1.3 + sd * 2.7) + 0.4 * sin(t * 3.4 + sd * 0.7 - 2.0)
+	var g := 1.0 + gust * (0.55 * sin(t * 1.9 + sd * 3.0 - 1.2) + 0.3 * sin(t * 4.7 + sd - 2.5) + 0.15 * sin(t * 11.3 + sd * 2.0))
+	var side := Vector2(-_wind.y, _wind.x) * gust * 0.35 * sin(t * 3.1 + sd * 1.7 - 2.0)
+	return Vector2(ox, oz) * sway + (_wind * maxf(g, 0.0) + side) * lean
 
 
 ## The unit teardrop (height 1, widest radius 1): a round bottom, a long taper.

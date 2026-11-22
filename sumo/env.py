@@ -22,7 +22,7 @@ from .athlete import FEEL_NOISE, LATE_FIELDS, TRAIT_FIELDS, Athlete, Modifiers, 
 from .config import SimConfig
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
-from .wrestler import A_GAIT, N_ACTIONS, Wrestler
+from .wrestler import A_GAIT, N_ACTIONS, STEP_MODE, Wrestler
 
 # The observation, block by block (SumoEnv.observe concatenates them in this order).
 # Each block's size and meaning is below; OBS_LAYOUTS lists every layout a saved
@@ -244,6 +244,23 @@ OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [
 
 
 REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
+
+
+def _rhythm(a: np.ndarray, w) -> np.ndarray:
+    """SUMO_STEP=rhythm (experiment, wrestler.STEP_MODE): wrestler A's (`w`) walk command
+    carried out as 0, its size turned into step effort (the engagement it would have given,
+    or the step effort action if more), so the gait steps in place with no direction; the
+    policy's sampled action (raw_action, what PPO credits) is left as it was. Otherwise `a`
+    unchanged."""
+    if STEP_MODE != "rhythm":
+        return a
+    from .wrestler import A_STEP
+    a = np.array(a, dtype=float)
+    p = w.gait.p
+    c = w.gait.dead_zone(np.clip(a[A_GAIT], -1.0, 1.0), p.dead_zone)
+    a[A_STEP] = max(float(a[A_STEP]), min(1.0, float(np.linalg.norm(c)) / p.lift_gate))
+    a[A_GAIT] = 0.0
+    return a
 
 
 def _pad_action(action) -> np.ndarray:
@@ -651,10 +668,10 @@ class SumoEnv(gym.Env):
         self.stage._imitate = None    # (a helped step's imitation target, if shape_action leaves one)
         self.stage._help_k = 0.0      # (the share of the action a help took over, Stage.apply_help)
         if role is None:
-            self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
+            self.me.set_action(_rhythm(self.stage.shape_action(self, self.raw_action), self.me), self.dt, d)
         else:                     # (no stage hand-hold: the role asks, the policy answers)
             role.before_step(self, 0)
-            self.me.set_action(self.raw_action, self.dt, d)
+            self.me.set_action(_rhythm(self.raw_action, self.me), self.dt, d)
         if self.opp is not None:
             if opp_action is None:
                 self.opp.set_action(self.stage.opponent_action(self), self.dt, d)

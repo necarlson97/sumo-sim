@@ -6,6 +6,13 @@ extends Control
 ## in their stables' hues (side by side where rides share track, a little
 ## train at the head), smoke from active cones, the host's pulsing rings and
 ## the stable dots (hue, paper ring, white icon).
+##
+## Where the track runs through high ground (`tunnel_height` up) it goes into
+## a tunnel: the line is dotted there (the rides stay solid), with a stone
+## portal at each mouth (3D, world_props.gd `portals`; a flat arch on the print). Runs
+## shorter than `tunnel_min` stay in the open, daylight gaps shorter than
+## `tunnel_gap` are tunnelled through, and no mouth comes within `tunnel_clear`
+## of a station (all in map units, 0..1 across; `--tunnel=H,MIN,GAP` sets them).
 
 const Style = preload("res://style.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
@@ -14,12 +21,24 @@ const LINE_TINT := 0.72        # how far toward white a line's own colour is dra
 const LINE_TINT_PAPER := 0.42  # ... on the print (paper is no lighter than the lines)
 const CLOUDS := 6
 const CLOUD_HEIGHT := 16.0
+const TUNNEL_SAMPLE := 0.002    # map units between height samples along a track
+const TRACK_LIFT := 0.2         # the track's points sit this far over the ground (world units)
+const PORTAL_INSET := 0.009     # map units: the dots start this far in, behind the portal
+const PORTAL := Color(0.6, 0.6, 0.63)          # the arch's stone
+const PORTAL_PAPER := Color(0.52, 0.53, 0.57)
+const PORTAL_MOUTH := Color(0.2, 0.2, 0.26)    # the dark inside
+
+var tunnel_height := 0.4        # height (sea 0, ~1 the peaks) from which a track is underground
+var tunnel_min := 0.025         # shorter runs of high ground stay in the open
+var tunnel_gap := 0.015         # shorter daylight between two tunnels is tunnelled through
+var tunnel_clear := 0.03        # no mouth this close to a station
 
 var world                      # world_map.gd
 var t := 0.0
 var host := ""
 
-var _edges := []      # {a, b, cost, pts: PackedVector3Array, cum: PackedFloat32Array, length}
+var _edges := []      # {a, b, cost, pts: PackedVector3Array, cum: PackedFloat32Array, length,
+                      #  tunnels / open: [Vector2(from, to)] along cum, mouths: [{p, dir}]}
 var _stations := []   # {id, p: Vector3, colour: Color}
 var _lines := []      # {colour: Color, legs: [[edge, reversed], ...]}
 var _rides := []      # {station, colour, legs: [{e, rev, off}], length, start, dur}
@@ -72,10 +91,17 @@ func _build() -> void:
 			if i > 0:
 				acc += m.distance_to(prev)
 			prev = m
-			pts.append(world.ground(m.x, m.y, 0.2))
+			pts.append(world.ground(m.x, m.y, TRACK_LIFT))
 			cum.append(acc)
-		_edges.append({"a": int(e["a"]), "b": int(e["b"]), "cost": float(e["cost"]), "pts": pts,
-			"cum": cum, "length": acc})
+		var ed := {"a": int(e["a"]), "b": int(e["b"]), "cost": float(e["cost"]), "pts": pts,
+			"cum": cum, "length": acc}
+		_find_tunnels(ed, e["path"])
+		_edges.append(ed)
+	if world.props:
+		var mouths := []
+		for ed in _edges:
+			mouths.append_array(ed["mouths"])
+		world.props.portals(mouths)
 	for ln in d["lines"]:
 		var legs := []
 		var st: Array = ln["stations"]
@@ -94,6 +120,119 @@ func _build() -> void:
 	for i in CLOUDS:
 		_clouds.append({"x": rng.randf(), "y": rng.randf_range(0.08, 0.92), "size": rng.randf_range(2.6, 4.6),
 			"speed": rng.randf_range(0.6, 1.2)})
+
+
+## The edge's tunnels from the ground height under its path: runs at or above
+## `tunnel_height`, short gaps closed, short runs dropped, kept off the stations.
+func _find_tunnels(ed: Dictionary, path: Array) -> void:
+	var cum: PackedFloat32Array = ed["cum"]
+	var L: float = ed["length"]
+	var runs := []
+	var inside := false
+	var from := 0.0
+	for i in range(1, path.size()):
+		var a := Vector2(path[i - 1][0], path[i - 1][1])
+		var b := Vector2(path[i][0], path[i][1])
+		var seg := cum[i] - cum[i - 1]
+		var k := maxi(1, ceili(seg / TUNNEL_SAMPLE))
+		for j in k + (1 if i == path.size() - 1 else 0):
+			var f := float(j) / k
+			var m := a.lerp(b, f)
+			var at := cum[i - 1] + seg * f
+			var high: bool = world.height_at(m.x, m.y) >= tunnel_height
+			if high and not inside:
+				from = at
+			elif inside and not high:
+				runs.append(Vector2(from, at))
+			inside = high
+	if inside:
+		runs.append(Vector2(from, L))
+	var merged := []
+	for r in runs:
+		if not merged.is_empty() and r.x - merged[-1].y < tunnel_gap:
+			merged[-1].y = r.y
+		else:
+			merged.append(r)
+	var tunnels := []
+	for r in merged:
+		var c := Vector2(maxf(r.x, tunnel_clear), minf(r.y, L - tunnel_clear))
+		if c.y - c.x >= tunnel_min:
+			tunnels.append(c)
+	var open := []
+	var at := 0.0
+	var mouths := []
+	for r in tunnels:
+		open.append(Vector2(at, r.x))
+		at = r.y
+		for end in [[r.x, 1.0], [r.y, -1.0]]:
+			var p := _point_at(ed, end[0])
+			var q := _point_at(ed, end[0] + end[1] * 0.004)
+			mouths.append({"p": p - Vector3(0, TRACK_LIFT, 0), "dir": q - p})
+	open.append(Vector2(at, L))
+	ed["tunnels"] = tunnels
+	ed["open"] = open
+	ed["mouths"] = mouths
+
+
+static func _point_at(ed: Dictionary, at: float) -> Vector3:
+	var pts: PackedVector3Array = ed["pts"]
+	var cum: PackedFloat32Array = ed["cum"]
+	for i in range(1, cum.size()):
+		if cum[i] >= at:
+			return pts[i - 1].lerp(pts[i], (at - cum[i - 1]) / maxf(cum[i] - cum[i - 1], 1e-9))
+	return pts[pts.size() - 1]
+
+
+## The piece of screen polyline `s` (arc lengths `cum`) from `a` to `b`.
+static func _clip(s: PackedVector2Array, cum: PackedFloat32Array, a: float, b: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if b <= a:
+		return out
+	for i in range(1, s.size()):
+		var c0 := cum[i - 1]
+		var c1 := cum[i]
+		if c1 < a:
+			continue
+		var d := maxf(c1 - c0, 1e-9)
+		if out.is_empty():
+			out.append(s[i - 1].lerp(s[i], clampf((a - c0) / d, 0.0, 1.0)))
+		if c1 >= b:
+			out.append(s[i - 1].lerp(s[i], clampf((b - c0) / d, 0.0, 1.0)))
+			break
+		out.append(s[i])
+	return out
+
+
+## `s` drawn in the open only.
+func _poly_open(s: PackedVector2Array, cum: PackedFloat32Array, open: Array,
+		colour: Color, width: float) -> void:
+	for r in open:
+		_poly(_clip(s, cum, r.x, r.y), colour, width)
+
+
+## `s` dotted through the tunnels (starting inside the portals), a dot every
+## `gap` px on the screen.
+func _dots_tunnels(s: PackedVector2Array, cum: PackedFloat32Array, tunnels: Array,
+		colour: Color, radius: float, gap: float) -> void:
+	for r in tunnels:
+		var part := _clip(s, cum, r.x + PORTAL_INSET, r.y - PORTAL_INSET)
+		if part.size() < 2:
+			continue
+		var total := 0.0
+		for i in range(1, part.size()):
+			total += part[i].distance_to(part[i - 1])
+		var count := maxi(1, roundi(total / gap))
+		var step := total / count
+		var want := step * 0.5
+		var acc := 0.0
+		for i in range(1, part.size()):
+			var a := part[i - 1]
+			var b := part[i]
+			var d := a.distance_to(b)
+			while want <= acc + d and d > 0.0:
+				draw_circle(a.lerp(b, (want - acc) / d), radius, colour, true, -1.0, true)
+				want += step
+			acc += d
 
 
 static func stable_colour(st: Dictionary) -> Color:
@@ -271,15 +410,20 @@ func _draw() -> void:
 	var sh := Vector2(u, u) * 0.4
 	for ln in _lines:
 		for leg in ln["legs"]:
+			var e: Dictionary = _edges[leg[0]]
 			var s := _leg_screen(leg[0], false, 0.0)
 			for i in s.size():
 				s[i] += sh
-			_poly(s, Color(ink, 0.2), u)
+			_poly_open(s, e["cum"], e["open"], Color(ink, 0.2), u)
+			_dots_tunnels(s, e["cum"], e["tunnels"], Color(ink, 0.2), u * 0.3, u * 1.1)
 	var tint := LINE_TINT_PAPER if paper else LINE_TINT
 	for ln in _lines:
 		var lc: Color = ln["colour"].lerp(Color.WHITE, tint)
 		for leg in ln["legs"]:
-			_poly(_leg_screen(leg[0], false, 0.0), lc, u)
+			var e: Dictionary = _edges[leg[0]]
+			var s := _leg_screen(leg[0], false, 0.0)
+			_poly_open(s, e["cum"], e["open"], lc, u)
+			_dots_tunnels(s, e["cum"], e["tunnels"], lc, u * 0.3, u * 1.1)
 
 	# the rides
 	var tw := u * 0.62
@@ -306,23 +450,17 @@ func _draw() -> void:
 				budget -= L
 				head = s[s.size() - 1]
 				continue
-			var part := PackedVector2Array([s[0]])
-			for i in range(1, s.size()):
-				if cum[i] <= budget:
-					part.append(s[i])
-				else:
-					var k := (budget - cum[i - 1]) / maxf(cum[i] - cum[i - 1], 1e-9)
-					part.append(s[i - 1].lerp(s[i], k))
-					break
+			var part := _clip(s, cum, 0.0, budget)
 			_poly(part, r["colour"], tw * 0.95)
-			head = part[part.size() - 1]
-			budget = -1.0
+			head = part[part.size() - 1] if part.size() > 0 else s[0]
 			break
 		if p < 1.0:
 			draw_circle(head + Vector2(u, u) * 0.25, tw * 1.05, Color(ink, 0.18), true, -1.0, true)
 			draw_circle(head, tw * 1.05, Style.PAPER, true, -1.0, true)
 			draw_circle(head, tw * 0.7, r["colour"], true, -1.0, true)
 
+	if paper:
+		_draw_portals(u)   # the live view has 3D ones (world_props.gd portals)
 	_draw_smoke(u)
 	if not paper:
 		_draw_clouds(u, false)
@@ -355,6 +493,33 @@ func _draw() -> void:
 		if icon:
 			var s := r * 0.8 * 1.35
 			draw_texture_rect(icon, Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), false, Style.PAPER)
+
+
+## A little grey arch at each tunnel mouth, standing up on the screen, the
+## track running into its dark opening.
+func _draw_portals(u: float) -> void:
+	var cam: Camera3D = world.cam
+	var w := u * 1.6          # half width
+	var leg_h := u * 0.7      # straight sides below the arch
+	var stone := PORTAL_PAPER if paper else PORTAL
+	for e in _edges:
+		for m in e["mouths"]:
+			var p := cam.unproject_position(m["p"]) + Vector2(0.0, u * 0.45)
+			draw_colored_polygon(_arch(p + Vector2(u, u) * 0.3, w, leg_h), Color(Style.INK, 0.2))
+			draw_colored_polygon(_arch(p, w, leg_h), stone)
+			draw_colored_polygon(_arch(p, w * 0.58, leg_h * 0.75), PORTAL_MOUTH)
+
+
+## An arch (straight sides `leg_h` tall under a half circle `w` across) on
+## base midpoint `p`.
+static func _arch(p: Vector2, w: float, leg_h: float) -> PackedVector2Array:
+	var out := PackedVector2Array([p + Vector2(w, 0.0)])
+	var top := p - Vector2(0.0, leg_h)
+	for k in 17:
+		var a := PI * k / 16.0
+		out.append(top + Vector2(cos(a) * w, -sin(a) * w))
+	out.append(p - Vector2(w, 0.0))
+	return out
 
 
 func _draw_smoke(u: float) -> void:

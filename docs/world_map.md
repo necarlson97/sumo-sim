@@ -163,6 +163,13 @@ islands, 7-30% land, nothing touching the map's edge).
 - Schematize, octilinear (Harry Beck): simplify the path, snap the segments to 8
   directions, round the corners with fixed-radius arcs. Stations stay at their
   geographic places.
+- Tunnels (drawn only, `world_map_overlay.gd` `tunnel_*`): where the track runs over
+  ground from `tunnel_height` (0.4) up it goes underground: the line dotted there (rides
+  stay solid), a 3D stone portal at each mouth facing out along the track
+  (`world_props.gd` `portals`: grey from above, the dark arch shows from in front; a
+  flat arch on the print). Runs shorter than
+  `tunnel_min` stay open, gaps shorter than `tunnel_gap` are tunnelled through, mouths
+  keep `tunnel_clear` from stations (map units). `-- --tunnel=HEIGHT[,MIN[,GAP]]`.
 - Lines sharing track are drawn as parallel offset ribbons. Interchanges are
   white pills with an ink outline.
 - Trace: a visitor's route is the Dijkstra path through the network to the host,

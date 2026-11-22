@@ -3,6 +3,7 @@ extends Node3D
 ##
 ##   -- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png [--at=S]]
 ##      [--yaw=DEG] [--pitch=DEG] [--dist=M] [--speed=X] [--param=NAME=V,...] [--paper]
+##      [--tunnel=HEIGHT[,MIN[,GAP]]]
 ##
 ## --paper (P toggles) shows the print instead of the live view: the map seen
 ## straight down as a riso sheet in spot inks (world_paper.gdshader), the
@@ -71,6 +72,7 @@ var params := {}
 var embedded := false             # an announcer show (set before _ready)
 var shared_world := false
 var show_args := PackedStringArray()
+var tunnel_args := PackedFloat64Array()   # --tunnel=HEIGHT[,MIN[,GAP]] (world_map_overlay.gd tunnel_*)
 
 var cam: Camera3D
 var overlay: Overlay
@@ -120,6 +122,8 @@ func _ready() -> void:
 			view_dist = float(arg.substr(7))
 		elif arg.begins_with("--speed="):
 			speed = float(arg.substr(8))
+		elif arg.begins_with("--tunnel="):
+			tunnel_args = arg.substr(9).split_floats(",")
 		elif arg == "--paper":
 			paper = true
 		elif arg.begins_with("--param="):
@@ -269,6 +273,10 @@ func _build() -> void:
 	add_child(layer)
 	overlay = Overlay.new()
 	overlay.world = self
+	var tn := tunnel_args
+	if tn.size() > 0: overlay.tunnel_height = tn[0]
+	if tn.size() > 1: overlay.tunnel_min = tn[1]
+	if tn.size() > 2: overlay.tunnel_gap = tn[2]
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(overlay)

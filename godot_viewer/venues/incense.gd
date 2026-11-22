@@ -9,7 +9,8 @@ extends RefCounted
 ##
 ## opts: any of the shader's settings by jokoro.gd's names (smoke_height,
 ## smoke_alpha, rise, laminar, wave, spread, erode, startle, thin, lean,
-## smoke_scale) and `size` (the part's own scale, for the bounds).
+## smoke_scale; strands, twist, twist_pitch, twist_spin, twist_grow for a
+## twisted pair, quad_w, base_fade) and `size` (the part's own scale, for the bounds).
 
 const SmokeShader = preload("res://venues/incense_smoke.gdshader")
 const MAX_THUDS := 8            # keep in step with the shader
@@ -34,7 +35,8 @@ static func threads(tips: Array, color: Color, opts: Dictionary) -> MultiMeshIns
 	m.set_shader_parameter("color", color)
 	var scale := float(opts.get("smoke_scale", 1.0))
 	var height := float(opts.get("smoke_height", 1.5))
-	for key in ["smoke_height", "smoke_alpha", "rise", "laminar", "wave", "spread", "erode", "startle", "thin", "lean"]:
+	for key in ["smoke_height", "smoke_alpha", "rise", "laminar", "wave", "spread", "erode", "startle", "thin", "lean",
+			"strands", "twist", "twist_pitch", "twist_spin", "twist_grow", "quad_w", "base_fade"]:
 		if opts.has(key):
 			m.set_shader_parameter(key, opts[key])
 	m.set_shader_parameter("scale", scale)

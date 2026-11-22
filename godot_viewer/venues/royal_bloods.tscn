@@ -20,6 +20,8 @@ crowd_mode = "45%"
 fog_begin = 5.0
 fog_end = 20.0
 fog_amount = 0.75
+sun_time = "11:05"
+sun_date = "08-26"
 
 [node name="Tsuriyane" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, -0, 0, 1, 0, 0, 0)

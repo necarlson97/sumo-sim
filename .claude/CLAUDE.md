@@ -22,8 +22,12 @@ The Godot builds in `F:\godot\Godot_v4.7.2_release\` are export templates and re
 `--path`. Use the Steam editor binary instead (PowerShell):
 
 ```powershell
-& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --live
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer -- --live
 ```
+
+`--screen 0` (an engine flag, before the `--`; Godot's numbering, not Windows') opens the window on
+the user's second display so it stays off their main monitor. Put it on every Godot launch
+on Windows, yours (shots, labs, checks) and the commands you hand the user.
 
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
@@ -50,7 +54,7 @@ never writes the `--shot` (the hit lab sometimes gets through, replays don't). L
 from the PowerShell tool instead, with a deadline so a hang can't block you:
 
 ```powershell
-$p = Start-Process -FilePath "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" -ArgumentList "--path","F:\godot\sumo-sim\godot_viewer","--","--replay=F:\abs\r.json","--shot=F:\abs\out.png" -PassThru -NoNewWindow -RedirectStandardOutput F:\abs\out.txt -RedirectStandardError F:\abs\err.txt
+$p = Start-Process -FilePath "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" -ArgumentList "--screen","0","--path","F:\godot\sumo-sim\godot_viewer","--","--replay=F:\abs\r.json","--shot=F:\abs\out.png" -PassThru -NoNewWindow -RedirectStandardOutput F:\abs\out.txt -RedirectStandardError F:\abs\err.txt
 if (-not $p.WaitForExit(180000)) { $p.Kill(); "timed out" }
 ```
 
@@ -89,7 +93,7 @@ diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) s
 can confirm the reading:
 
 ```powershell
-& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
 ```
 
 The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles off / shimpan only /
@@ -144,7 +148,7 @@ Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the do
 `venues/<stable_id>.tscn` inheriting `venue_base.tscn` (venue.gd: palette by role from the
 stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
 parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
-`-- --venue=royal_bloods` (`none`: the bare dohyo); V (or the button under the progress bar) cycles the bare dohyo and every venue on a dohyo replay, keeping the moment, `--venue-hue=H` recolours it, `--bare`
+`-- --venue=royal_bloods` (`none`: the bare dohyo); V (or the button under the progress bar) cycles the bare dohyo and every venue on a dohyo replay, keeping the moment, `--venue-hue=H` recolours it, `--sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]` moves its sun (venue.gd `sun_time` / `sun_date`: solar time by the dohyo's compass, north -Z; key light and sky follow it), `--bare`
 hides the UI but keeps crowd and gyoji (for venue stills), `--empty` drops the wrestlers,
 gyoji, sagari and icons too, `--cutaway` hides walls, stands and roofs between the camera and
 the ring (off by default, so shots can stand amongst the crowd). A venue must match the bare dohyo's overall lightness:
@@ -169,7 +173,24 @@ sunset sky (`sunset_sky.gd`: gradient, ringed sun, smog bands, halftone-shaded t
 the replay clock, a faint distant volcano and plume on the horizon; `--sky=0` leaves it out) and fire pits on the concourse (`parts/fire_pit.gd`,
 reusable: concrete drum, rippling teardrop flame, glow, embers as stroked Memphis shapes that
 un-draw; `--fire=0` leaves them out, `--venue=fire_lab` one pit up close); a venue's
-`roles` overrides palette roles (Caldera greys its concrete). Tide Hall (`oceaneers`) floats at sea: the dohyo on a wooden platform (`venue.gd` `floor_hidden` drops the floor plane) with spectator rafts moored round it (`parts/float_deck.gd`: deck, floats, tyre fenders, cleats, bollards, `rows` of seats, `moored` lines to the nearest `ties()`), a calm sea (`parts/calm_sea.gd`, `calm_sea.gdshaderinc` shared by the translucent top `calm_sea.gdshader`, which shows what's under the water as a light silhouette, and the opaque underside `calm_sea_under.gdshader`: a toon foam net of rounded Voronoi cells, `cell_*`, and white lines spreading from every part's `waterline()`, closed form; `--sea-set=k=v;...`; under it, a toon Snell's window and `underwater.gdshader`'s lens, depth fog, grade and vignette, `--under-set=k=v;...`; drag the camera down or `--look=0,-1.5,13 --dist=6 --pitch=0.6`), high sparse sea smoke (smoke_trails.gd) and a far whale that blows on the bout-ending touch and dives (`parts/whale.gd`, `--whale-at=S` to see it on any replay). Sunstone Hall (`ancient_lizards`) is forest ruins: a kerbed crazy paving round the mound (`parts/paving.gd`) with paths east and west to broken gateways, a small amphitheatre of stepped walls (`parts/stone_tiers.gd`: a 3D Voronoi of flat-faced, chamfered stones (exact convex cells) through each block, wrapping its edges and corners, over recessed mossy mortar, `forest_kit.gd stone_block_into`; seats on the cap stones), low walls built the same way (`parts/cobble_wall.gd`), broken columns and blocks (`parts/ruins.gd`), a mossy tōrō at each corner (`parts/toro.gd`: fire_pit.gd's flame, small, no embers, `--fire=0` drops it; moths round the fireboxes) and a camphor wood (`parts/camphor_trees.gd`: templates grown by space colonisation, pipe-model boughs tapered hard and bent through an S (`taper`, `flare`, `s_curve`), lumpy canopy clumps, no shadows) with a BotW-style grass carpet (`parts/grass.gd`, `grass_blade.gdshader`: rounded-tip blades in chunked MultiMeshes with distance LOD, bent along an arc by a drifting breeze-noise push, root-to-yellow-tip gradient, no shadow casting, grown wherever the floor is clear: it slices every venue mesh just over the floor into a mask; `--grass=0`, `--grass-bench=S` prints its GPU cost, `--grass-log` each node's build, `--venue=grass_lab` a test field), ferns and vines (`parts/ferns.gd`, `vines.gd`, hanging from parts' `hang_points()`, rounded-diamond leaves, `forest_kit.gd leaf_outline()`) and falling leaves (`parts/falling_leaves.gd`: from under the canopy clumps, `leaf_sources()`, riding the trees' gust, lying a while on the floor, never over the ring; closed form; `--leaves=0` leaves them out). The forest parts share `venues/forest_kit.gd`: stone is `stone.gdshader` (world-space cobbles, moss where faces turn up or near the floor, `moss.gdshaderinc`), plants `foliage.gdshader` swaying in world space by `forest.gdshaderinc` (weights in vertex COLOR: bend, flutter, phase; a gust wave downwind of the venue's `wind`, thuds' rings push them, closed form in the replay clock), scattered by `venues/forest_scatter.gd` off any part's `ground_covered()`; `parts/moss.gd` (last in the tree) lays moss carpets on meshes tagged `mossy`: stacked shells of the mesh (`moss_shell.gdshader`), a whole 3D Voronoi cell mossy or not, so the edges are straight and the carpets bend over the stone's edges. Lantern Hall (`lost_spirits`) is an imperial graveyard at night: a tsuijibei round the courtyard (`parts/tsuiji_wall.gd`: beige plank-fill panels of one height cut only vertically, proud of a cream plaster core, on a stone plinth, mitred at corners, under a small tiled gable roof with round tiles and a stacked ridge), a stone torii in its south gap, the only way in (`parts/torii.gd`), the ground rising outward in four rings of hinadan plots (`parts/hinadan.gd`: kerbstones, its own grass.gd lawn via `rect`, a grid of graves from `venues/grave_kit.gd` (wagata, some hōkyōintō, one gorintō) with seats among them, incense cups on some graves smoking jōkōro threads, shared through `venues/incense.gd`), crazy paving and paths at ground level, Sunstone's tōrō with moths, a bonsai-curved sakura on its own square plot where the NE tōrō would be (camphor_trees.gd `spots` / `lean`, toro.gd `skip`), moss over the paving only (moss.gd, in the crowd's robe colours) dropping white petals (falling_leaves.gd `shape` "petal", landing on any part's `raised_ground()`), ground fog, and a night sky (`parts/night_sky.gd`, `night_sky.gdshader`: a gradient in the stable hue's complement, small crisp off-white stars with a little bloom, shooting stars in lanes, closed form; `--sky=0`), and fireflies (`parts/fireflies.gd`, `fireflies.gdshader`: glowing dots in the stable's hue meandering under 3 m on the replay clock, flying over what the camera colliders say stands there and pushed off walls and trunks, each trailing three dots; `--fireflies=0`), and rising mist (`parts/rising_mist.gd`, `rising_mist.gdshader`: faint single-colour plumes of metaball puffs rising from vents through the graveyard, sphere-traced in 3D, fading out by 2 m; `--mist=0`, `--mist-set=k=v;...`).
+`roles` overrides palette roles (Caldera greys its concrete). Tide Hall (`oceaneers`) floats at sea: the dohyo on a wooden platform (`venue.gd` `floor_hidden` drops the floor plane) with spectator rafts moored round it (`parts/float_deck.gd`: deck, floats, tyre fenders, cleats, bollards, `rows` of seats, `moored` lines to the nearest `ties()`), a calm sea (`parts/calm_sea.gd`, `calm_sea.gdshaderinc` shared by the translucent top `calm_sea.gdshader`, which shows what's under the water as a light silhouette, and the opaque underside `calm_sea_under.gdshader`: a toon foam net of rounded Voronoi cells, `cell_*`, and white lines spreading from every part's `waterline()`, closed form; `--sea-set=k=v;...`; under it, a toon Snell's window and `underwater.gdshader`'s lens, depth fog, grade and vignette, `--under-set=k=v;...`; drag the camera down or `--look=0,-1.5,13 --dist=6 --pitch=0.6`), high sparse sea smoke (smoke_trails.gd) and a far whale that blows on the bout-ending touch and dives (`parts/whale.gd`, `--whale-at=S` to see it on any replay). Sunstone Hall (`ancient_lizards`) is forest ruins: a kerbed crazy paving round the mound (`parts/paving.gd`) with paths east and west to broken gateways, a small amphitheatre of stepped walls (`parts/stone_tiers.gd`: a 3D Voronoi of flat-faced, chamfered stones (exact convex cells) through each block, wrapping its edges and corners, over recessed mossy mortar, `forest_kit.gd stone_block_into`; seats on the cap stones), low walls built the same way (`parts/cobble_wall.gd`), broken columns and blocks (`parts/ruins.gd`), a mossy tōrō at each corner (`parts/toro.gd`: fire_pit.gd's flame, small, no embers, `--fire=0` drops it; moths round the fireboxes) and a camphor wood (`parts/camphor_trees.gd`: templates grown by space colonisation, pipe-model boughs tapered hard and bent through an S (`taper`, `flare`, `s_curve`), lumpy canopy clumps, no shadows) with a BotW-style grass carpet (`parts/grass.gd`, `grass_blade.gdshader`: rounded-tip blades in chunked MultiMeshes with distance LOD, bent along an arc by a drifting breeze-noise push, root-to-yellow-tip gradient, no shadow casting, grown wherever the floor is clear: it slices every venue mesh just over the floor into a mask; `--grass=0`, `--grass-bench=S` prints its GPU cost, `--grass-log` each node's build, `--venue=grass_lab` a test field), ferns and vines (`parts/ferns.gd`, `vines.gd`, hanging from parts' `hang_points()`, rounded-diamond leaves, `forest_kit.gd leaf_outline()`) and falling leaves (`parts/falling_leaves.gd`: from under the canopy clumps, `leaf_sources()`, riding the trees' gust, lying a while on the floor, never over the ring; closed form; `--leaves=0` leaves them out). The forest parts share `venues/forest_kit.gd`: stone is `stone.gdshader` (world-space cobbles, moss where faces turn up or near the floor, `moss.gdshaderinc`), plants `foliage.gdshader` swaying in world space by `forest.gdshaderinc` (weights in vertex COLOR: bend, flutter, phase; a gust wave downwind of the venue's `wind`, thuds' rings push them, closed form in the replay clock), scattered by `venues/forest_scatter.gd` off any part's `ground_covered()`; `parts/moss.gd` (last in the tree) lays moss carpets on meshes tagged `mossy`: stacked shells of the mesh (`moss_shell.gdshader`), a whole 3D Voronoi cell mossy or not, so the edges are straight and the carpets bend over the stone's edges. Lantern Hall (`lost_spirits`) is an imperial graveyard at night: a tsuijibei round the courtyard (`parts/tsuiji_wall.gd`: beige plank-fill panels of one height cut only vertically, proud of a cream plaster core, on a stone plinth, mitred at corners, under a small tiled gable roof with round tiles and a stacked ridge), a stone torii in its south gap, the only way in (`parts/torii.gd`), the ground rising outward in four rings of hinadan plots (`parts/hinadan.gd`: kerbstones, its own grass.gd lawn via `rect`, a grid of graves from `venues/grave_kit.gd` (wagata, some hōkyōintō, one gorintō) with seats among them, incense cups on some graves smoking jōkōro threads, shared through `venues/incense.gd`), crazy paving and paths at ground level, Sunstone's tōrō with moths, a bonsai-curved sakura on its own square plot where the NE tōrō would be (camphor_trees.gd `spots` / `lean`, toro.gd `skip`), moss over the paving only (moss.gd, in the crowd's robe colours) dropping white petals (falling_leaves.gd `shape` "petal", landing on any part's `raised_ground()`), ground fog, and a night sky (`parts/night_sky.gd`, `night_sky.gdshader`: a gradient in the stable hue's complement, small crisp off-white stars with a little bloom, shooting stars in lanes, closed form; `--sky=0`), and fireflies (`parts/fireflies.gd`, `fireflies.gdshader`: glowing dots in the stable's hue meandering under 3 m on the replay clock, flying over what the camera colliders say stands there and pushed off walls and trunks, each trailing three dots; `--fireflies=0`), and rising mist (`parts/rising_mist.gd`, `rising_mist.gdshader`: faint single-colour plumes of metaball puffs rising from vents through the graveyard, sphere-traced in 3D, fading out by 2 m; `--mist=0`, `--mist-set=k=v;...`). Cyclone Hall (`wind_walkers`) is a summit above the
+clouds: the plateau is `parts/summit.gd` (`floor_hidden`; gravel in the dohyo floor's clay shader under a
+4 cm slab of snow whose cut edge follows Voronoi cells with a rounded lip, then a faceted cone with gentle
+shoulders and spurs falling ~2 km into the cloud; `clear_rects` clears the buildings' bases too), snow in
+`snow.gdshader` (bluish toon, white glitter dots that flash as the half vector between sun and eye meets a
+grain's facet); a five-storey pagoda
+(`parts/pagoda.gd`, whose static `roof()` curved hip with snow cap `parts/pavilion.gd` reuses: east and
+west, four posts, five tiered rows of its own seats, the middle of row 3 a fire_pit.gd hearth with the
+wind's `gust` under a smoke hole, its smoke an incense.gd thread whose source follows the flame's tip,
+`src_trail`); `parts/summit_sky.gd` (extends
+night_sky.gd, stars shared via `sky_stars.gdshaderinc` at `star_strength`: pale gradient, small harsh sun at
+venue.gd `sun_dir()`, a cloud sea of wandering metaballs on the curved earth); twisters (`parts/twisters.gd`: incense threads
+in the shader's twist mode, two strands wound round each other, orbiting the venue slowly); the far peak from
+`scriptsar_islands.py --stable wind_walkers --summit --peak-power 1.0 --below-deg 10` (the map's highest
+point, cloud at 5000 m, its own massif left out; far_islands.gd greens its foot and tucks it into the cloud); `parts/cairn.gd` (cairn, a dozen small ones, and a
+signpost to every other hall by map bearing), `parts/hawks.gd`, `parts/lens_flare.gd` (octagonal ghosts along sun-centre, hidden when the
+depth says the sun is covered; `--flare=0`), snowflakes (drifting_ash.gd `upwind`, `corner`) and wind streaks
+(smoke_trails.gd).
 
 The sea lab, `res://sea_lab.tscn` (`sea_lab.gd`, a bare venue: Tide Hall's `calm_sea.gd`,
 sky and light round one square pillar, `sea_lab_pillar.gd`, on a real-time clock), is for A/B-ing
@@ -253,7 +274,8 @@ Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); ev
 mixed 35% toward the dohyo's clay (`clay_mix`, `--clay-mix=K`; `runs/dust_clay_mix.png` compares).
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
-then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`) standing round
+then west) in kesho-mawashi (`kesho_mawashi.gd`, `kesho.gdshader`; a fringe of sagari
+tassels on the hem, `kesho_fringe.gd`, sagari.gd's sim reading a posed wrestler) standing round
 the dohyo while the camera circles once. It emits `finished` after both sides and
 loops when run on its own. For a still: `-- --shot=F:\abs\out.png [--at=S]
 [--side=east|west] [--view=DEG] [--back=M]`; `-- --orbit=2` runs it fast.
@@ -380,7 +402,7 @@ the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag or
 `-- --shot=F:\abs\out.png [--at=S]` saves the whole grid. For example:
 
 ```powershell
-& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer res://replay_grid.tscn -- --dir=F:\godot\sumo-sim\runs\hand_probe --match=*_advancing.json
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer res://replay_grid.tscn -- --dir=F:\godot\sumo-sim\runs\hand_probe --match=*_advancing.json
 ```
 
 The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
@@ -436,7 +458,9 @@ the props (`world_props.gd`, `world_prop.gdshader`: swaying trees by biome, hous
 stable, a torii per main island, sailing boats; placed by `sumo/worldprops.py` into world.json). One showing per host:
 pause, rings on the host, each visitor's ride filling in its stable's hue, zoom in, fade
 (`finished`); alone it loops through the hosts (left/right steps, space restarts):
-`-- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=] [--paper]`.
+`-- [--seed=S] [--host=ID | --basho=N] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist=] [--paper]`;
+the subway goes into tunnels over high ground (dotted there, rides solid; a 3D stone portal at each
+mouth, `world_props.gd` `portals`, a flat arch on the print), `--tunnel=HEIGHT[,MIN[,GAP]]`.
 `--paper` (P toggles) is the print: straight down (ortho), the map drawn by `world_paper.gdshader`
 as riso spot inks overprinted on paper (blue sea and shade, yellow / green / coral land, a
 navy key plate for contours, hatching and the frame), each off register, wobbled, thinned
@@ -543,7 +567,7 @@ is added or changed.
 
 ```powershell
 .venv-voice\Scripts\python.exe scripts\announce.py voiceover\demo\script.txt [--voice bebebese] [--watch]
-& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path F:\godot\sumo-sim\godot_viewer res://announcer.tscn -- --timeline=F:\godot\sumo-sim\voiceover\demo\script.timeline.json
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer res://announcer.tscn -- --timeline=F:\godot\sumo-sim\voiceover\demo\script.timeline.json
 ```
 
 The recording sits beside the script with the same name (`script.wav`, `.mp3`,

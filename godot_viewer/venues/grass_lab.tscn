@@ -11,10 +11,11 @@ stable_id = "ancient_lizards"
 crowd_mode = "off"
 wind = Vector2(0.5, 0.2)
 roles = {"floor": [0.8, 0.26, null], "grass": [0.62, 0.38, null], "grass_light": [0.8, 0.4, [0.3, 0.4]], "haze": [1.0, 0.3, [0.3, 0.4]], "moss": [0.6, 0.4, null], "moss_light": [0.72, 0.44, [0.3, 0.3]], "stone": [0.76, 0.07, [0.15, 0.6]], "stone_joint": [0.6, 0.07, [0.15, 0.6]], "stone_light": [0.88, 0.06, [0.15, 0.6]]}
-key_pitch = -55.0
 fog_begin = 12.0
 fog_end = 40.0
 fog_amount = 0.5
+sun_time = "10:55"
+sun_date = "09-12"
 
 [node name="BlockA" type="Node3D" parent="Props"]
 transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, 6.5, -0.5, -2)

@@ -254,6 +254,7 @@ class Gait:
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
+        self.step_e = 0.0          # step effort (SUMO_STEP experiment), slewed as the walk command
         self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
@@ -280,7 +281,9 @@ class Gait:
         """Advance one control step: set w.target_offset, w.foot_yaw_offset,
         w.foot_pitch_offset, w.pelvis_pitch_offset, w.gaze_pitch_offset and w.tau_ff.
         `cmd` = (forward, left, turn) in [-1, 1] (turn optional), then optionally the
-        hip height (x neutral standing; 1 when absent)."""
+        hip height (x neutral standing; 1 when absent), then optionally a step effort in
+        [0, 1] (SUMO_STEP experiment: the stepping engaged at least that far whatever the
+        walk command, which then sets only direction and speed; absent or 0: as before)."""
         p, k = self.p, w.k
         c_all = np.asarray(cmd, dtype=float).ravel()
         h_want = float(c_all[3]) if len(c_all) > 3 else 1.0
@@ -293,6 +296,8 @@ class Gait:
         c_in = clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
         want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
         self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
+        step_want = float(self.dead_zone(np.array([c_all[4]]), p.dead_zone)[0]) if len(c_all) > 4 else 0.0
+        self.step_e += float(clamp(step_want - self.step_e, -p.cmd_rate * dt, p.cmd_rate * dt))
         fwd = float(clamp(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
         back = float(clamp(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
         pel = w.b["pelvis"]
@@ -309,7 +314,7 @@ class Gait:
         turn = omega * stance_t                            # stride angle (rad)
         # how far the generator is engaged: 0 on a zero command (nothing at all is
         # added then, so a policy that never uses it is untouched), 1 from lift_gate on
-        gate = float(clamp(np.linalg.norm(self.cmd) / p.lift_gate, 0.0, 1.0))
+        gate = float(clamp(max(float(np.linalg.norm(self.cmd)) / p.lift_gate, self.step_e), 0.0, 1.0))
         eng = 1.0 if p.helpers_idle else gate              # helpers' strength
         # a swing foot that lands late in its swing ends the swing there: the clock
         # jumps to that foot's touchdown (both feet keep their half-stride offset)

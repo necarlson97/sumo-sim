@@ -2,7 +2,8 @@ extends Node3D
 ## The live world map's little things (world_map.gd), from world.json "props"
 ## (sumo/worldprops.py): lollipop trees, pines, palms and bushes swaying in the
 ## breeze, a cluster of pastel houses round each stable, a torii on each main
-## island's shore, and boats sailing to and fro (they slow, swing round and
+## island's shore, a stone portal at each subway tunnel mouth (`portals`, from
+## world_map_overlay.gd), and boats sailing to and fro (they slow, swing round and
 ## head back at each end). All toon-flat (world_prop.gdshader), one MultiMesh
 ## per mesh part. Boat states are read by world_map_overlay.gd for the wakes.
 
@@ -21,6 +22,9 @@ const TRUNK := Color(0.78, 0.6, 0.52)
 const HOUSES := [Color("ffc2ad"), Color("ffe08a"), Color("a9c9ff"), Color("cfb8ea"), Color("9fe0c4"), Color("fbf8f3")]
 const ROOFS := [Color("ff8a6b"), Color("e86f6f"), Color("6f8fd8"), Color("8f74c8")]
 const TORII := Color(0.95, 0.38, 0.3)
+const PORTAL := Color(0.72, 0.72, 0.75)        # a tunnel portal's stone
+const PORTAL_MOUTH := Color(0.16, 0.16, 0.22)  # its dark inside
+const PORTAL_SIZE := 1.4                       # times SCALE (the meshes are ~1 unit across)
 
 var world                   # world_map.gd
 var boats := []             # {a: Vector3, b: Vector3, length, speed, node} ; state: pos, dir, pace
@@ -171,6 +175,54 @@ func _torii(gates: Array) -> void:
 		kasagi.position = Vector3(0, 1.0, 0)
 		kasagi.material_override = black
 		root.add_child(kasagi)
+
+
+## A stone portal at each subway tunnel mouth (world_map_overlay.gd finds them):
+## {p: Vector3 on the ground, dir: Vector3 into the tunnel}. A grey face with a
+## ledge and an arched ring standing out of it; the dark opening sits only just
+## proud of the face, so from above a portal is a grey shape and the dark shows
+## as the camera comes round in front of it.
+func portals(mouths: Array) -> void:
+	var stone := _mat(0.0, 1.0, PORTAL)
+	var dark := _mat(0.0, 1.0, PORTAL_MOUTH)
+	dark.set_shader_parameter("shade_alpha", 0.0)
+	for m in mouths:
+		var z: Vector3 = m["dir"]
+		z.y = 0.0
+		if z.length() < 1e-6:
+			continue
+		z = z.normalized()
+		var x := Vector3.UP.cross(z)
+		var root := Node3D.new()
+		root.transform = Transform3D(Basis(x, Vector3.UP, z).scaled(Vector3.ONE * SCALE * PORTAL_SIZE),
+			m["p"] + Vector3(0, LIFT, 0))
+		root.name = "TunnelPortal"
+		add_child(root)
+		# the face, sunk a little so slopes don't open a gap under it
+		_part(root, _box(Vector3(1.0, 0.85, 0.3)), Vector3(0, 0.3, 0.15), stone)
+		_part(root, _box(Vector3(1.12, 0.09, 0.4)), Vector3(0, 0.76, 0.12), stone)
+		# the arched ring, standing out of the face along the track
+		var ring := _cyl(0.33, 0.33, 0.22, 16)
+		_part(root, ring, Vector3(0, 0.26, -0.08), stone, Basis(Vector3.RIGHT, PI * 0.5))
+		_part(root, _box(Vector3(0.66, 0.26, 0.22)), Vector3(0, 0.0, -0.08), stone)
+		# the dark opening: a hair in front of the ring, a cylinder over a box
+		var hole := _cyl(0.23, 0.23, 0.04, 16)
+		_part(root, hole, Vector3(0, 0.26, -0.2), dark, Basis(Vector3.RIGHT, PI * 0.5))
+		_part(root, _box(Vector3(0.46, 0.3, 0.04)), Vector3(0, 0.08, -0.2), dark)
+
+
+func _part(root: Node3D, mesh: Mesh, at: Vector3, mat: Material, basis := Basis()) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = Transform3D(basis, at)
+	mi.material_override = mat
+	root.add_child(mi)
+
+
+func _box(s: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = s
+	return b
 
 
 func _boats(list: Array) -> void:

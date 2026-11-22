@@ -1,0 +1,150 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/summit.gd" id="summit"]
+[ext_resource type="Script" path="res://venues/parts/summit_sky.gd" id="summit_sky"]
+[ext_resource type="Script" path="res://venues/parts/far_islands.gd" id="far_islands"]
+[ext_resource type="Script" path="res://venues/parts/pagoda.gd" id="pagoda"]
+[ext_resource type="Script" path="res://venues/parts/pavilion.gd" id="pavilion"]
+[ext_resource type="Script" path="res://venues/parts/fire_pit.gd" id="fire_pit"]
+[ext_resource type="Script" path="res://venues/parts/cairn.gd" id="cairn"]
+[ext_resource type="Script" path="res://venues/parts/hawks.gd" id="hawks"]
+[ext_resource type="Script" path="res://venues/parts/twisters.gd" id="twisters"]
+[ext_resource type="Script" path="res://venues/parts/lens_flare.gd" id="lens_flare"]
+[ext_resource type="Script" path="res://venues/parts/drifting_ash.gd" id="drifting_ash"]
+[ext_resource type="Script" path="res://venues/parts/smoke_trails.gd" id="smoke_trails"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "wind_walkers"
+crowd_mode = "80%"
+wind = Vector2(2.2, 0.7)
+roles = {"gravel": [0.5, 0.05, [0.08, 0.6]], "gravel_dark": [0.4, 0.06, [0.08, 0.6]], "rock": [0.3, 0.07, 0.66], "rock_shade": [0.05, 0.09, 0.68], "snow": [1.08, 0.3, 0.68], "snow_shade": [0.62, 0.4, 0.68], "wood_cream": [0.95, 0.24, 0.24], "wood_cream_shade": [0.55, 0.2, 0.22], "roof": [0.6, 0.14, null], "roof_light": [0.85, 0.12, null]}
+sun_time = "16:30"
+key_warmth = 0.0
+ambient_role = "snow_shade"
+fog_begin = 150.0
+fog_end = 2600.0
+fog_amount = 0.4
+floor_hidden = true
+
+[node name="Summit" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("summit")
+clear_rects = [Vector4(11.8, 0, 2.8, 5.7), Vector4(-11.8, 0, 2.8, 5.7), Vector4(0, -17.5, 4.1, 4.1)]
+
+[node name="Sky" type="Node3D" parent="Props"]
+script = ExtResource("summit_sky")
+stops = [[0.0, 0.93, 0.12], [6.0, 0.9, 0.2], [20.0, 0.85, 0.3], [50.0, 0.79, 0.38], [90.0, 0.76, 0.42]]
+hue_shift = 0.0
+star_share = 0.045
+star_strength = 0.9
+lanes = []
+
+[node name="FarPeaks" type="Node3D" parent="Props"]
+script = ExtResource("far_islands")
+radius = 3600.0
+lit = [0.97, 0.1, 0.72]
+shade = [0.85, 0.14, 0.72]
+toward_stable = 0.3
+haze = Vector3(0.2, 0.85, 4)
+
+[node name="Cairn" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.6, -0.5, 11.5)
+script = ExtResource("cairn")
+post_at = Vector3(4.6, 0, 0.8)
+
+[node name="Twisters" type="Node3D" parent="Props"]
+script = ExtResource("twisters")
+
+[node name="Hawks" type="Node3D" parent="Props"]
+script = ExtResource("hawks")
+
+[node name="Flare" type="Node3D" parent="Props"]
+script = ExtResource("lens_flare")
+
+[node name="Snowflakes" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
+script = ExtResource("drifting_ash")
+count = 600
+top = 14.0
+source = 16.0
+spread = 1.2
+fall = 0.7
+wind = Vector2(0, 0)
+upwind = 0.5
+corner = 1.0
+sway = 0.5
+size = 0.045
+color_role = "snow_shade"
+shade_role = "rock"
+grey = 0.0
+
+[node name="Wind" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
+script = ExtResource("smoke_trails")
+count = 220
+half_size = 30.0
+on_mound = false
+trail_time = 3.0
+width = 0.06
+wind = Vector2(2.6, 0.8)
+curl_scale = 0.15
+curl_strength = 0.8
+home_max = 3.0
+bob = 0.15
+stuck_share = 0.1
+color = Color(1, 1, 1, 0.21)
+
+[node name="Pagoda" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, -17.5)
+script = ExtResource("pagoda")
+
+[node name="PavilionEast" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.8, -0.5, 0)
+script = ExtResource("pavilion")
+fire = NodePath("../FireEast")
+overhang = 1.4
+rise = 1.2
+
+[node name="FireEast" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.8, 0.35, 0)
+script = ExtResource("fire_pit")
+concrete = "rock"
+radius = 0.34
+height = 0.26
+reveal_at = 0.08
+flame_height = 0.55
+flame_radius = 0.16
+sway = 0.05
+lean = 0.22
+gust = 0.9
+embers = 10
+light_energy = 0.1
+
+
+
+
+[node name="PavilionWest" type="Node3D" parent="Props"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -11.8, -0.5, 0)
+script = ExtResource("pavilion")
+fire = NodePath("../FireWest")
+overhang = 1.4
+rise = 1.2
+
+[node name="FireWest" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.8, 0.35, 0)
+script = ExtResource("fire_pit")
+concrete = "rock"
+radius = 0.34
+height = 0.26
+reveal_at = 0.08
+flame_height = 0.55
+flame_radius = 0.16
+sway = 0.05
+lean = 0.22
+gust = 0.9
+embers = 10
+light_energy = 0.1
+
+
+
