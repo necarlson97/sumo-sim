@@ -8,7 +8,8 @@ extends Node3D
 ##           arcing stroke; it shortens into a bead as it lands, then sinks
 ##   heavy   a ring on the clay spreading from a big impact
 ##   hit     a blow landing on a wrestler: 1-3 pellets in their colour flung off
-##           the spot it landed, falling to the clay
+##           the spot it landed, shrinking away in the air after `hit_life`
+##           (-1: falling to the clay)
 ##   win     the bout-ending touch: a ring in the winner's colour, whatever the
 ##           force (with the impact's dust too if it was hard enough), and a
 ##           thinner echo ring just after it
@@ -59,6 +60,7 @@ const HIT_SPEED := Vector2(1.1, 2.2)      # m/s they leave at, likewise
 const HIT_SPREAD := 40.0                  # degrees off `out` they scatter
 const HIT_RADIUS := Vector2(0.012, 0.019) # m, light .. hard
 const HIT_CLAY_MIX := 0.1                 # their colour toward the clay (less than the dust's)
+const HIT_SHRINK := 0.08                  # s at the end of a pellet's `hit_life` it shrinks away over
 const RING_FADE := 0.15       # s at the end of a ring's life it fades out over
 const WIN_RING := Vector2(0.4, 0.75)      # m: a win ring's radius, softest .. full-dust touch
 const WIN_WIDTH := Vector2(0.045, 0.08)   # m: its band
@@ -66,6 +68,10 @@ const WIN_TIME := 0.9         # s it lasts
 const WIN_ECHO := 0.14        # s after it the echo ring starts (0.6 its width, 1.25 its radius)
 
 static var clay_mix := 0.35   # how far every colour is mixed toward the dohyo's clay
+## s a blow's pellet lasts, shrinking away in the air over its last HIT_SHRINK;
+## -1: until it lands, lingers and sinks like the dust's (`--hit-life=S`)
+static var hit_life := 0.3
+static var _args_read := false
 
 var ground := 0.0             # the clay's height
 var sun_dir := Vector3(0.4, 0.8, 0.3)    # toward the light
@@ -76,6 +82,11 @@ var _ring_mat: ShaderMaterial
 
 
 func _init() -> void:
+	if not _args_read:
+		_args_read = true
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--hit-life="):
+				hit_life = float(arg.substr(11))
 	_box.size = Vector3.ONE
 	_ring_mesh.size = Vector2(2.0, 2.0)
 	_ring_mat = ShaderMaterial.new()
@@ -136,7 +147,7 @@ func hit(t: float, at: Vector3, out: Vector3, colour: Color, k: float) -> void:
 		var d := out.rotated(side, off).rotated(out, rng.randf_range(0.0, TAU))
 		_add_slug(src, t + rng.randf_range(0.0, 0.02), at + d * 0.02,
 			d * rng.randf_range(HIT_SPEED.x, HIT_SPEED.y) * (0.8 + 0.4 * k),
-			rng.randf_range(HIT_RADIUS.x, HIT_RADIUS.y) * (0.85 + 0.3 * k), true)
+			rng.randf_range(HIT_RADIUS.x, HIT_RADIUS.y) * (0.85 + 0.3 * k), true, hit_life)
 
 
 func _impact_amount(smack: float) -> float:
@@ -249,9 +260,9 @@ func _azimuth(rng: RandomNumberGenerator, dir: Vector3) -> Vector3:
 	return dir.rotated(Vector3.UP, deg_to_rad(rng.randf_range(-60.0, 60.0)))
 
 
-## A pellet from p0 at velocity v, radius r; finds where it lands.
-## A pellet thrown from p0 (on the clay, unless `airborne`) at v.
-func _add_slug(src: Dictionary, t0: float, p0: Vector3, v: Vector3, r: float, airborne := false) -> void:
+## A pellet thrown from p0 (on the clay, unless `airborne`) at v, radius r; finds
+## where it lands. `life` >= 0 cuts it short: gone that many s on, landed or not.
+func _add_slug(src: Dictionary, t0: float, p0: Vector3, v: Vector3, r: float, airborne := false, life := -1.0) -> void:
 	p0.y = maxf(p0.y, ground + r) if airborne else ground + r
 	var lo := 0.0
 	var hi := 0.02
@@ -264,7 +275,7 @@ func _add_slug(src: Dictionary, t0: float, p0: Vector3, v: Vector3, r: float, ai
 			lo = mid
 		else:
 			hi = mid
-	src["slugs"].append({"t0": t0, "p0": p0, "v": v, "r": r, "land": hi})
+	src["slugs"].append({"t0": t0, "p0": p0, "v": v, "r": r, "land": hi, "life": life})
 
 
 ## Where a throw from p (velocity v, linear drag k) is u seconds on, falling.
@@ -294,10 +305,13 @@ func _update_source(src: Dictionary, t: float) -> void:
 	for sl in src["slugs"]:
 		var u: float = t - float(sl["t0"])
 		var land: float = sl["land"]
-		if u < 0.0 or u >= land + SLUG_LINGER + SLUG_SINK:
+		var life: float = sl["life"]
+		if u < 0.0 or u >= land + SLUG_LINGER + SLUG_SINK or (life >= 0.0 and u >= life):
 			continue
 		var scale := lerpf(0.6, 1.0, minf(u / 0.03, 1.0)) \
 			* (1.0 - smoothstep(land + SLUG_LINGER, land + SLUG_LINGER + SLUG_SINK, u))
+		if life >= 0.0:     # shrinking away where it is
+			scale *= 1.0 - smoothstep(life - minf(HIT_SHRINK, life), life, u)
 		for j in SLUG_PTS:
 			var uj := clampf(u - j * SLUG_DT, 0.0, land)
 			var at := _ballistic(sl["p0"], sl["v"], SLUG_DRAG, uj)

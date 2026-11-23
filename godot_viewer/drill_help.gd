@@ -14,8 +14,8 @@ extends Node3D
 ##             it with the aim beside A in cm ("aimed 100 cm aside"; none at the gate)
 ##   beat      helped strike's thrust clock: a target ring on B per hand where it strikes,
 ##             swelling and filled while that hand drives, small and empty while it reloads
-##   weak      pull's dummy weakened over its toes (Drills.pull_overcommit): wobble lines
-##             either side of each of B's knees
+##   weak      pull's dummy weakened over its toes (Drills.pull_overcommit): slow wobble
+##             line with round ends either side of each of B's knees, in B's own colour
 ## The verdict's thumbs (event_icons.gd `helped`) also come from here: `helped`.
 ##
 ## From the replay's "drill_help" (sumo/replay.py): {helped, type, b_head, knees, b_weight,
@@ -44,14 +44,16 @@ const LIFT := 0.006           # m above the clay
 const BEAT_R := Vector2(0.05, 0.085)     # m: the target ring reloading / driving
 const BEAT_LINE := 0.012
 const BEAT_OUT := 0.03        # m toward A off B's surface, so it isn't inside them
-const WOBBLE_LEN := 0.14      # m, each wobble line
+const WOBBLE_LEN := 0.14      # m, each wobble line end to end (round caps included)
+const WOBBLE_W := 0.02        # m, its stroke
 const WOBBLE_OFF := 0.13      # m either side of the knee, along the screen
-const WOBBLE_HZ := 6.0
+const WOBBLE_HZ := 1.2        # waves a second
 
 var dt := 0.02
 var helped := false
 var rows: Array = []
 var robe := Style.CORAL
+var b_colour := Style.CORAL   # the dummy's own (the wobbly knees are theirs)
 var _bodies: Array = []
 var _head: Node3D
 var _head_r := 0.11
@@ -73,13 +75,14 @@ var _any_lift := false
 
 ## False if the replay has no drill helpers (then nothing is built). `a_prefix` is
 ## wrestler A's, whose holds the sticky belt helps.
-func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String) -> bool:
+func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_tint: Color) -> bool:
 	var h = data.get("drill_help")
 	if not h is Dictionary:
 		return false
 	dt = data["dt"]
 	_bodies = bodies
 	robe = colour
+	b_colour = b_tint
 	helped = bool(h.get("helped", false))
 	rows = h.get("rows", [])
 	_b_weight = maxf(float(h.get("b_weight", 1500.0)), 1.0)
@@ -203,15 +206,26 @@ func update(t: float) -> void:
 			for l in over:
 				var w: float = l[1] + (2.0 * EDGE if pass_i == 0 else 0.0)
 				var c: Color = l[2]
-				_ribbon(l[0], w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam)
+				_ribbon(l[0], w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam, l.size() > 4 and bool(l[4]))
 		_mesh.surface_end()
 
 
-## A camera-facing strip `w` m wide along `pts` (world), into the open surface.
-func _ribbon(pts: PackedVector3Array, w: float, c: Color, closed: bool, cam: Camera3D) -> void:
+## A camera-facing strip `w` m wide along `pts` (world), into the open surface; with
+## `round`, an open one gets a round cap (a disc w across) on each end.
+func _ribbon(pts: PackedVector3Array, w: float, c: Color, closed: bool, cam: Camera3D, round := false) -> void:
 	var n := pts.size()
 	if n < 2:
 		return
+	if round and not closed:
+		var bx := cam.global_transform.basis.x * 0.5 * w
+		var by := cam.global_transform.basis.y * 0.5 * w
+		for end in [pts[0], pts[n - 1]]:
+			for i in 12:
+				var a0 := TAU * i / 12.0
+				var a1 := TAU * (i + 1) / 12.0
+				for v in [end, end + bx * cos(a0) + by * sin(a0), end + bx * cos(a1) + by * sin(a1)]:
+					_mesh.surface_set_color(c)
+					_mesh.surface_add_vertex(v)
 	var eye := cam.global_position
 	var sides := PackedVector3Array()
 	for i in n:
@@ -320,15 +334,15 @@ func _draw_weak(over: Array, t: float, cam: Camera3D) -> void:
 	for knee in _knees:
 		var at: Vector3 = (knee as Node3D).global_position
 		for s in [-1.0, 1.0]:
-			for k in 2:       # two short wavy strokes a side, the outer one shorter
-				var base: Vector3 = at + bx * s * (WOBBLE_OFF + 0.04 * k)
-				var half := 0.5 * WOBBLE_LEN * (1.0 - 0.3 * k)
-				var pts := PackedVector3Array()
-				for i in 9:
-					var u := float(i) / 8.0
-					var ph := TAU * (1.5 * u + WOBBLE_HZ * t + 0.25 * k)
-					pts.append(base + by * lerpf(-half, half, u) + bx * s * 0.012 * sin(ph))
-				over.append([pts, 0.01, robe, false])
+			var base: Vector3 = at + bx * s * WOBBLE_OFF       # one wavy stroke a side
+			# (the caps add half the stroke at each end: the centre line is that much shorter)
+			var half := 0.5 * WOBBLE_LEN - 0.5 * WOBBLE_W
+			var pts := PackedVector3Array()
+			for i in 9:
+				var u := float(i) / 8.0
+				var ph := TAU * (1.5 * u + WOBBLE_HZ * t)
+				pts.append(base + by * lerpf(-half, half, u) + bx * s * 0.012 * sin(ph))
+			over.append([pts, WOBBLE_W, b_colour, false, true])
 
 
 ## Dodge's charge lane on the clay, and the aim's tick across from A's start.

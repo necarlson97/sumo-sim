@@ -275,7 +275,7 @@ s while the bodies settle), so stomps, falls and hands slapping down raise dust.
 whatever its force (`dust.win`, `WIN_*`), with dust too if its thud (same part, within
 `WIN_THUD_DT`) reached `IMPACT_MIN`. Blows landing on a wrestler (the impacts that used to
 get the "hit" icon) fling 1-3 pellets in the hit wrestler's colour off the spot (`dust.hit`,
-`HIT_*`; `event_icons.gd` `hits`); the lab plays two (`--only=win`, W makes clicks win touches).
+`HIT_*`; `event_icons.gd` `hits`), shrinking away in the air after `hit_life` 0.3 s (`--hit-life=S`, -1: falling to the clay and sinking like the dust's); the lab plays two (`--only=win`, W makes clicks win touches).
 `-- [--only=impact|slide|win] [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`;
 click the clay for an impact (1-5 force, shift hardest), `, .` step while paused.
 Clay marks (`clay_wear.gd`, on by default, `--clay=0` off): the `clay_dent` / `clay_skid` conditions

@@ -117,8 +117,8 @@ extends Node3D
 ##                     X if not (B down or out by the wrong finish, a time-out, A
 ##                     falling), so a felled dummy can still read "failed"
 ##   helped            a thumbs up by the verdict's top right corner (on screen) when any of the
-##                     drill's helpers acted (the replay's "drill_help" "helped"); the gyoji's
-##                     robe colour
+##                     drill's helpers acted (the replay's "drill_help" "helped"), flipped to a
+##                     thumbs down on a failed drill; the gyoji's robe colour
 ##   (drill helpers)   a drill's helpers while they act (drill_help.gd): the lift assist's
 ##                     chevrons over the dummy, the sticky belt's squiggles, dodge's charge
 ##                     lane, strike's beat targets, the weakened dummy's wobbly knees
@@ -386,7 +386,8 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		else:
 			sr.free()
 		var dh := DrillHelp.new()
-		if dh.setup(data, bodies, Style.gyoji_robe(skins), prefixes[0]):
+		var dummy: String = str(data.get("props", [prefixes[0]])[0]) if not (data.get("props", []) as Array).is_empty() else opponent.call(prefixes[0])
+		if dh.setup(data, bodies, Style.gyoji_robe(skins), prefixes[0], colour.call(dummy)):
 			add_child(dh)
 			drill_help = dh
 		else:
@@ -858,6 +859,9 @@ func _add_verdict(data: Dictionary) -> void:
 			Style.gyoji_robe(skins), p)
 		if not icon.is_empty():
 			icon["beside"] = HELPED_AT.x * VERDICT_SIZE / 0.45
+			if v == 0:      # a failed drill's thumbs down: flipped top to bottom (mirrored, then turned half round)
+				icon["mirror"] = -1.0
+				icon["flip"] = true
 
 
 ## Hands either side of the hips while the training assist is on.
