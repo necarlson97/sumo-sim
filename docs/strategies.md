@@ -274,6 +274,16 @@ ground after the hook, grip or not): the scripted A fell in 16 of 16 at every pa
 1 / 0.75 / 0), B never down; left alone it is walked over in ~1.7 s. A fixed-pose script on one
 leg can't take an advancing B's weight: the hook against one who comes on needs a body that keeps
 its balance, i.e. the policy with the hook laid over it, not a script.
+The policy-plus-overlay lab (`leg_lab.py --move kick|sweep|hookp|overlay`, 2026-11-23): A is the 20M
+drills_advanced policy (`LEG_POLICY`, z = 0), the plan only sets its attacking foot's target once
+the advancing B is `near` (bodies meet at ~0.75 m pelvis to pelvis), the sliding foot aimed per
+type (`OVERLAY`). First try, plans searched under the legs rule, 16 fresh seeds: 0-1 of 16 for every
+move and pair, help on and off alike (kick p90 on p10 1 / 1, the rest 0); B went down only as the
+policy's own push-overs (p90 on p10) or not at all, and A fell 4-9 of 16 for p10 against p75. Help
+on and off played the same episodes: the overlaid foot target barely moved the foot, as the gait
+(the policy's walk) steps it through `target_offset` and the policy's own targets; the slide never
+reached B's leg. Next: hold the gait off the attacking foot while the overlay runs (stance on the
+other leg), then search again.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),

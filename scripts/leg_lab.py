@@ -152,6 +152,23 @@ KNOBS = {
 }
 
 
+# offensive_legs' three types over the policy (docs/strategies.md "Attacks on the legs"): A is the
+# trained policy (LEG_POLICY, z = 0, "own"), the plan only sets its attacking foot's target, from the
+# moment the advancing B's pelvis is `near` for `hold_t` s: toward B's attacked ankle offset by
+# (`back` behind it along B's facing, `lat` to its outside, `z` up), rising `swing_z` mid-swing over
+# `dur` s, then drawn `reel` m back toward me. The sliding foot (`Slide`) is aimed per type (OVERLAY)
+OVERLAY = {   # slide aim: (m past B's shin along A -> B, m to its outside, m up from B's ankle, fixed side)
+    "kick": (0.0, 0.08, 0.08, True),      # ketaguri: beside the ankle, from the outside
+    "sweep": (0.0, 0.06, 0.04, True),     # at the ankle, low, from the outside
+    "hookp": (0.1, 0.05, 0.15, False),    # behind the shin, on the side the foot is on (as hook)
+}
+LEG_POLICY = os.environ.get("LEG_POLICY", os.path.join(ROOT, "runs", "snap_da_20M", "latest.zip"))
+_OV = {"gap": (0.6, 1.8, 1.1), "near": (0.6, 1.4, 0.95), "dur": (0.1, 0.6, 0.25), "swing_z": (0.0, 0.3, 0.1),
+       "lat": (-0.1, 0.25, 0.08), "z": (0.0, 0.3, 0.08), "reel": (0.0, 0.4, 0.15), "hold_t": (0.2, 1.5, 0.6)}
+KNOBS["kick"] = {**_OV, "back": (-0.25, 0.1, -0.05)}
+KNOBS["sweep"] = {**_OV, "back": (-0.15, 0.15, 0.0), "z": (0.0, 0.15, 0.03), "reel": (0.0, 0.5, 0.3)}
+KNOBS["hookp"] = {**_OV, "back": (0.0, 0.25, 0.1), "z": (0.05, 0.35, 0.15)}
+
 KNOBS["hookin"] = {**KNOBS["hook"],
                    "gap": (0.3, 1.2, 0.7),         # m between bellies at the start
                    "t_hook": (0.0, 1.0, 0.2),      # s: the swing no sooner than this ...
@@ -159,6 +176,7 @@ KNOBS["hookin"] = {**KNOBS["hook"],
                    "give": (-0.6, 0.4, -0.2),      # walk action once hooked (- back: let them come on)
                    "hold": (-1.0, 1.0, -1.0)}
 FIRST["hookin"] = FIRST["hook"]
+FIRST.update({mv: "radius" for mv in OVERLAY})
 
 
 def names(move):
@@ -285,10 +303,13 @@ class Slide:
     """The hook's sliding foot (SLIDE_*): A's foot drawn round behind B's shin once A's
     lower leg comes near it. Forces into qfrc_applied each physics substep."""
 
-    def __init__(self, env, a_side: str, b_side: str, level: float):
+    def __init__(self, env, a_side: str, b_side: str, level: float, aim=None):
         import mujoco
         m, A, B = env.model, env.me, env.opp
         self.level = float(level) * SLIDE_ON
+        # (m past B's shin, m to its side, m up from its ankle, side fixed to the outside?): OVERLAY
+        self.aim = aim or (SLIDE_PAST, 0.05, SLIDE_Z, False)
+        self.out_side = 1.0 if a_side == "l" else -1.0      # B's attacked leg's outside, in my left
         self.r_level, self.f_level = fade(self.level, "radius", "hook"), fade(self.level, "force", "hook")   # (hookin: as hook)
         self.a_geoms = [m.geom(A.p + "shin_" + a_side).id, m.geom(A.p + "foot_" + a_side).id]
         self.b_geoms = [m.geom(B.p + "shin_" + b_side).id, m.geom(B.p + "foot_" + b_side).id]
@@ -313,15 +334,16 @@ class Slide:
         c = d.geom_xpos[self.b_shin]
         ax = d.geom_xmat[self.b_shin].reshape(3, 3)[:, 2]
         ank = d.xpos[self.b_foot]
-        t = (ank[2] + SLIDE_Z - c[2]) / ax[2] if abs(ax[2]) > 1e-3 else 0.0
+        past, aside, up, fixed = self.aim
+        t = (ank[2] + up - c[2]) / ax[2] if abs(ax[2]) > 1e-3 else 0.0
         half = float(m.geom_size[self.b_shin][1])
         q = c + float(np.clip(t, -half, half)) * ax
         f = d.xpos[self.a_foot]
         rel = f[:2] - q[:2]
         if float(np.linalg.norm(rel)) > SLIDE_NEAR:
             return
-        side = 1.0 if float(rel @ left) >= 0.0 else -1.0
-        goal = np.array([*(q[:2] + SLIDE_PAST * u + side * 0.05 * left), q[2]])
+        side = self.out_side if fixed else (1.0 if float(rel @ left) >= 0.0 else -1.0)
+        goal = np.array([*(q[:2] + past * u + side * aside * left), q[2]])
         F = SLIDE_K * (goal - f)
         n = float(np.linalg.norm(F))
         if n > self.fmax:
@@ -350,7 +372,7 @@ class Lab:
             strength = 1.0
 
             def draw_type(self, rng):
-                return "belt"
+                return "own" if lab.move in OVERLAY else "belt"
 
             def reset(self, env, rng):
                 super().reset(env, rng)
@@ -364,8 +386,12 @@ class Lab:
                     lab.slide.step(env, dt)
 
         st = LegStage()
-        if move == "hookin":
+        if move == "hookin" or move in OVERLAY:
             st.advance_share = 1.0       # B walks in (Drills: advance_stage's policy)
+        self.policy = None
+        if move in OVERLAY:
+            from sumo.opponent import FrozenPolicy
+            self.policy = FrozenPolicy(LEG_POLICY)
         self.env.stages, self.env.stage = [st], st
         self.knobs = start_knobs(move)
         self.level = 1.0
@@ -384,7 +410,9 @@ class Lab:
         self.a_side, self.b_side = "l", "r"
         self.latch, self.slide = None, None
         A.grip_snap = None
-        if self.move in ("hook", "hookin"):
+        if self.move in OVERLAY:
+            self.slide = Slide(env, self.a_side, self.b_side, self.level, OVERLAY[self.move])
+        elif self.move in ("hook", "hookin"):
             self.latch = Latch(env, self.a_side, self.b_side, self.level * LATCH_ON)
             self.slide = Slide(env, self.a_side, self.b_side, self.level)
             g = int(B.mawashi_geom)          # the clinch: the hands find their belt
@@ -401,6 +429,40 @@ class Lab:
                 env.grippable[0][x] = (body_, f / B.mods.grip_resist, f, reach)
 
     # ------------------------------------------------------------------ plans
+    def _overlay_action(self, t):
+        """The policy's action, its attacking foot's target set by the plan while it runs."""
+        from sumo.wrestler import A_TARGETS
+        k, env = self.knobs, self.env
+        d, A, B = env.data, env.me, env.opp
+        a = np.array(env.drive(0, self.policy, self._obs), dtype=float)
+        o, Rh, _ = A.heading(d)
+        pb = d.xpos[B.b["pelvis"]]
+        if self.t_swing is None and float(np.linalg.norm((pb - o)[:2])) <= k["near"]:
+            self.t_swing = t
+        if self.t_swing is None or t - self.t_swing > k["hold_t"]:
+            return a
+        u = pb - o
+        u[2] = 0.0
+        u /= max(np.linalg.norm(u), 1e-6)
+        left = np.array([-u[1], u[0], 0.0])
+        Rb = d.xmat[B.b["pelvis"]].reshape(3, 3)
+        bfwd = Rb[:, 0].copy()
+        bfwd[2] = 0.0
+        bfwd /= max(np.linalg.norm(bfwd), 1e-6)
+        out = 1.0 if self.a_side == "l" else -1.0
+        ank = d.xpos[B.b["foot_" + self.b_side]]
+        goal = ank - k["back"] * bfwd + out * k["lat"] * left + np.array([0.0, 0.0, k["z"]])
+        e = t - self.t_swing
+        swing = float(np.clip(e / k["dur"], 0.0, 1.0))
+        goal[2] += k["swing_z"] * np.sin(np.pi * swing)
+        goal = goal - k["reel"] * float(np.clip((e - k["dur"]) / 0.3, 0.0, 1.0)) * u
+        h = 2 if self.a_side == "l" else 3
+        off = (goal - o) @ Rh - A.t_center[h] - A.target_offset[h]
+        off[1] *= A.mirror_y[h]
+        j = A_TARGETS.start + 3 * h
+        a[j:j + 3] = np.clip(np.where(off >= 0, off / A.t_pos[h], off / A.t_neg[h]), -1.0, 1.0)
+        return a
+
     def _hold(self, tg, extra):
         from sumo.wrestler import A_EFFORT
         A = self.env.me
@@ -503,7 +565,7 @@ class Lab:
         from sumo.strategies import ground_force
         self.knobs, self.level = dict(knobs), float(level)
         env = self.env
-        env.reset(seed=seed)
+        self._obs, _ = env.reset(seed=seed)
         self.t_held, self.t_hooked, self.t_swing = None, None, None
         A, B, d, m = env.me, env.opp, env.data, env.model
         bfoot = set(int(x) for x in np.flatnonzero(m.geom_bodyid == B.b["foot_" + self.b_side]))
@@ -512,11 +574,12 @@ class Lab:
         unload, tip, hold_t, hook_t = [], 0.0, None, None
         thigh = m.geom_bodyid[m.geom(B.p + "thigh_" + self.b_side).id]
         res = {"a_fell": False, "b_down": False, "kimarite": None, "fits": False, "trip_side": None}
-        act = self._hook_action if self.move in ("hook", "hookin") else self._grab_action
+        act = (self._overlay_action if self.move in OVERLAY else
+               self._hook_action if self.move in ("hook", "hookin") else self._grab_action)
         from sumo.strategies import LegsWatch
         watch = LegsWatch(env)          # the legs slot's own win rule (strategies.LEGS_*)
         for _ in range(int(seconds / env.dt)):
-            _, _, term, trunc, info = env.step(act(env.t))
+            self._obs, _, term, trunc, info = env.step(act(env.t))
             watch.step(env)
             unload.append(float(np.clip(1.0 - ground_force(env, bfoot) / half_w, 0.0, 1.0)))
             feet = 0.5 * (d.xpos[B.b["foot_l"]][:2] + d.xpos[B.b["foot_r"]][:2])
@@ -696,7 +759,8 @@ def main():
     ap.add_argument("--record-levels", default="1,0", help="--record: help levels")
     ap.add_argument("--out", default=None, help="--record: folder (default the set's)")
     ap.add_argument("--show", help="move:A:B, the best (or starting) plan step by step")
-    ap.add_argument("--move", default="both", choices=["hook", "hookin", "grab", "both"])
+    ap.add_argument("--move", default="both", choices=["hook", "hookin", "grab", "kick", "sweep", "hookp",
+                                                       "overlay", "both"])
     ap.add_argument("--set", default="core")
     ap.add_argument("--pairs", default="core")
     ap.add_argument("--gens", type=int, default=15)
@@ -707,7 +771,7 @@ def main():
     ap.add_argument("--level-list", default="1,0.5,0", help="--levels: the help levels to play")
     a = ap.parse_args()
     use_set(a.set)
-    moves = ["hook", "grab"] if a.move == "both" else [a.move]
+    moves = ["hook", "grab"] if a.move == "both" else list(OVERLAY) if a.move == "overlay" else [a.move]
     if a.search:
         search(moves, pairs_for(a.pairs), a.gens, a.pop, a.procs)
     if a.levels:
