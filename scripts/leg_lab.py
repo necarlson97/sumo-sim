@@ -164,7 +164,9 @@ OVERLAY = {   # slide aim: (m past B's shin along A -> B, m to its outside, m up
 }
 LEG_POLICY = os.environ.get("LEG_POLICY", os.path.join(ROOT, "runs", "snap_da_20M", "latest.zip"))
 _OV = {"gap": (0.6, 1.8, 1.1), "near": (0.6, 1.4, 0.95), "dur": (0.1, 0.6, 0.25), "swing_z": (0.0, 0.3, 0.1),
-       "lat": (-0.1, 0.25, 0.08), "z": (0.0, 0.3, 0.08), "reel": (0.0, 0.4, 0.15), "hold_t": (0.2, 1.5, 0.6)}
+       "lat": (-0.1, 0.25, 0.08), "z": (0.0, 0.3, 0.08), "reel": (0.0, 0.4, 0.15), "hold_t": (0.2, 1.5, 0.6),
+       # the reel's way: 0 back toward me, 1 across their stance (inward, from their leg's outside), -1 outward
+       "reel_side": (-1.0, 1.0, 0.5)}
 KNOBS["kick"] = {**_OV, "back": (-0.25, 0.1, -0.05)}
 KNOBS["sweep"] = {**_OV, "back": (-0.15, 0.15, 0.0), "z": (0.0, 0.15, 0.03), "reel": (0.0, 0.5, 0.3)}
 KNOBS["hookp"] = {**_OV, "back": (0.0, 0.25, 0.1), "z": (0.05, 0.35, 0.15)}
@@ -430,8 +432,11 @@ class Lab:
 
     # ------------------------------------------------------------------ plans
     def _overlay_action(self, t):
-        """The policy's action, its attacking foot's target set by the plan while it runs."""
-        from sumo.wrestler import A_TARGETS
+        """The policy's action, its attacking foot's target set by the plan while it runs, and the
+        walk held off meanwhile (A_GAIT 0, A_MARCH -1: with GaitParams.helpers_idle off the gait then adds
+        nothing, so the other leg stands and the attacking foot is the plan's alone; until 2026-11-23 the
+        walk kept stepping it and loading it as a stance leg, and help on and off played the same)."""
+        from sumo.wrestler import A_GAIT, A_MARCH, A_TARGETS
         k, env = self.knobs, self.env
         d, A, B = env.data, env.me, env.opp
         a = np.array(env.drive(0, self.policy, self._obs), dtype=float)
@@ -455,12 +460,17 @@ class Lab:
         e = t - self.t_swing
         swing = float(np.clip(e / k["dur"], 0.0, 1.0))
         goal[2] += k["swing_z"] * np.sin(np.pi * swing)
-        goal = goal - k["reel"] * float(np.clip((e - k["dur"]) / 0.3, 0.0, 1.0)) * u
+        rs = float(k.get("reel_side", 0.0))
+        way = (1.0 - abs(rs)) * -u + rs * (-out * left)
+        way /= max(float(np.linalg.norm(way)), 1e-6)
+        goal = goal + k["reel"] * float(np.clip((e - k["dur"]) / 0.3, 0.0, 1.0)) * way
         h = 2 if self.a_side == "l" else 3
         off = (goal - o) @ Rh - A.t_center[h] - A.target_offset[h]
         off[1] *= A.mirror_y[h]
         j = A_TARGETS.start + 3 * h
         a[j:j + 3] = np.clip(np.where(off >= 0, off / A.t_pos[h], off / A.t_neg[h]), -1.0, 1.0)
+        a[A_GAIT] = 0.0
+        a[A_MARCH] = -1.0
         return a
 
     def _hold(self, tg, extra):

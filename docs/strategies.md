@@ -284,6 +284,16 @@ on and off played the same episodes: the overlaid foot target barely moved the f
 (the policy's walk) steps it through `target_offset` and the policy's own targets; the slide never
 reached B's leg. Next: hold the gait off the attacking foot while the overlay runs (stance on the
 other leg), then search again.
+Second try (the walk held off while the overlay runs: A_GAIT 0, A_MARCH -1, so the gait adds
+nothing and the foot is the plan's; a `reel_side` knob draws it across their stance as a sweep
+does; `runs/leg_lab/overlay2`): the foot now reaches B's shin and help on / off differ, but on 16
+fresh seeds the legs rule passed 3 of 144 at full help (kick 0, sweep 2, hook 1) and 2 with it off;
+plans fitting 2 of 4 on their search seeds kept 0-1. B went down as the policy's own push-overs or
+not at all. Two likely causes: the sliding foot moves A's foot, not theirs, and a foot pressed on
+a loaded leg barely moves it; and the rule's "worked on while its foot bore weight" rules out
+sweeping a foot as it lifts to step, which is what a sweep is. Not tried yet: a sweep type whose
+rule counts work on the stepping foot, a help acting on the contact (their swept foot's grip on
+the clay eased while my foot presses it), longer searches on more seeds.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),
