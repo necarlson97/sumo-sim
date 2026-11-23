@@ -23,8 +23,9 @@ as in `drills_advanced`), its plan's knobs found by CMA-ES:
          hook grip) at level 1 from flesh's 180 N at 0.
 
 A win "fits" the move when kimarite names a trip (sotogake / uchigake) or B goes down off
-the attacked leg: over the last FIT_WINDOW (0.5 s) before the finish A's latch (hook) or
-thigh hold (grab) was on and that foot was at least FIT_UNLOAD (0.7) unloaded. (A first
+the attacked leg: over the last FIT_WINDOW (0.5 s) before the finish A's foot in hook position (hook;
+the latch's geometry, help or not) or thigh hold (grab), and that foot at least FIT_UNLOAD (0.7)
+unloaded. (A first
 score paying any B-down found the hook's clinch driving B over on the belt: yoritaoshi.)
 Score (CMA maximises): 2 for a fitting win, 0.5 for B down any other way, -1 if A falls,
 plus 0.5 x the most B's attacked foot was unloaded (0.2 s mean of 1 - its ground force /
@@ -68,7 +69,7 @@ LATCH_R = 0.08          # m: A's shin / foot this near B's shin (and wrapped beh
 LATCH_W = 0.6           # x A's weight: the latch's most force
 LATCH_REACH = 0.04      # m of stretch at which the latch is at its most (its spring: force / this)
 LATCH_TEAR = 0.15       # m: torn past this stretch
-SNAP_R = 0.09           # m: a closing hand this near B's thigh latches onto it
+SNAP_R = float(os.environ.get("LEG_SNAP_R", 0.2))   # m: a closing hand this near B's thigh latches onto it (or a hold there moves to it)
 WRAP_FORCE = 1000.0     # N per hand at grip 1 (GripConfig.max_force_mawashi): an arm wrapped round the leg
 
 # name: (lo, hi, start)
@@ -283,7 +284,7 @@ class Lab:
             gs = {int(m.geom(B.p + "thigh_" + self.b_side).id)}
             tb = int(m.geom_bodyid[next(iter(gs))])
             if self.level > 0.0:
-                A.grip_snap = (gs, tb, SNAP_R * self.level, True, True)
+                A.grip_snap = (gs, tb, SNAP_R * self.level, True)   # (geoms, body, radius, hold)
             gc = env.cfg.grip
             f = gc.max_force_flesh + self.level * (WRAP_FORCE - gc.max_force_flesh)
             for x in gs:          # the wrap: the thigh hold as strong as the level says
@@ -391,7 +392,7 @@ class Lab:
         bfoot = set(int(x) for x in np.flatnonzero(m.geom_bodyid == B.b["foot_" + self.b_side]))
         half_w = 0.5 * B.body.mass * 9.81
         n2 = max(1, int(round(0.2 / env.dt)))
-        unload, tip, hold_t = [], 0.0, None
+        unload, tip, hold_t, hook_t = [], 0.0, None, None
         thigh = m.geom_bodyid[m.geom(B.p + "thigh_" + self.b_side).id]
         res = {"a_fell": False, "b_down": False, "kimarite": None, "fits": False, "trip_side": None}
         act = self._hook_action if self.move == "hook" else self._grab_action
@@ -402,6 +403,8 @@ class Lab:
             tip = max(tip, float(np.linalg.norm(d.subtree_com[B.b["pelvis"]][:2] - feet)))
             if any(g.active and g.body == thigh for g in A.grips):
                 hold_t = env.t
+            if self.latch is not None and self.latch.in_hook(env):
+                hook_t = env.t
             if verbose and len(unload) % 10 == 0:
                 lat = self.latch
                 print(f"  t={env.t:4.2f} unload={unload[-1]:4.2f} tip={tip:4.2f} grips="
@@ -421,7 +424,9 @@ class Lab:
         tip_s = float(np.clip(tip / 0.3, 0.0, 1.0))
         # fits: a trip by name, or B went down off the attacked leg: in the last FIT_WINDOW s
         # the latch (hook) or a thigh hold (grab) was on and that foot carried little
-        last = self.latch.t_last if self.latch is not None else hold_t
+        # (the hook's geometry, not the latch: with the help off there is no latch, and until
+        # 2026-11-23 a help-off hook could never fit)
+        last = hook_t if self.latch is not None else hold_t
         nw = max(1, int(round(FIT_WINDOW / env.dt)))
         off_leg = float(u[-nw:].mean()) >= FIT_UNLOAD if len(u) else False
         res["fits"] = res["b_down"] and (res["kimarite"] in ("sotogake", "uchigake") or (
