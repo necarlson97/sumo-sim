@@ -528,6 +528,8 @@ class Lab:
         res["fits_lab"] = res["b_down"] and (res["kimarite"] in ("sotogake", "uchigake") or (
             last is not None and env.t - last <= FIT_WINDOW and off_leg))
         res["fits"] = res["b_down"] and watch.fits(res["kimarite"])
+        res["off_leg"] = res["b_down"] and watch.off_leg() is not None      # before the belt / push test
+        res["belt_or_push"] = watch.belt_or_push()
         res.update(score=round(2.0 * res["fits"] + 0.5 * (res["b_down"] and not res["fits"])
                                - 1.0 * res["a_fell"] + 0.5 * un + 0.5 * tip_s, 4),
                    unload=round(un, 3), tip=round(tip, 3), t_end=round(env.t, 2),
@@ -607,6 +609,7 @@ def _levels(args):
         rs = [lab.run(knobs, s, lv) for s in seeds]
         out[str(lv)] = {"b_down": sum(r["b_down"] for r in rs), "fits": sum(r["fits"] for r in rs),
                         "fits_lab": sum(r["fits_lab"] for r in rs),
+                        "off_leg": sum(r["off_leg"] for r in rs),
                         "a_fell": sum(r["a_fell"] for r in rs), "n": len(rs),
                         "kimarite": sorted({str(r["kimarite"]) for r in rs if r["kimarite"]}),
                         "latched_or_held": sum(r["latched"] or r["held"] for r in rs), "hooked": sum(r.get("hooked", False) for r in rs)}
@@ -621,7 +624,7 @@ def levels(seeds: int, procs: int, levels_=(1.0, 0.5, 0.0)):
     with Pool(procs) as pool:
         for key, out in pool.imap_unordered(_levels, jobs):
             res[key] = out
-            print(key, "  ".join(f"help {lv}: fits {o['fits']}/{o['n']} (lab count {o['fits_lab']}, B down {o['b_down']}, A fell {o['a_fell']}, "
+            print(key, "  ".join(f"help {lv}: fits {o['fits']}/{o['n']} (off a leg {o['off_leg']}, lab count {o['fits_lab']}, B down {o['b_down']}, A fell {o['a_fell']}, "
                                  f"latched/held {o["latched_or_held"]}, hooked {o["hooked"]}) {o['kimarite']}" for lv, o in out.items()),
                   flush=True)
     _save(os.path.join(OUT, "levels.json"), res)

@@ -228,6 +228,11 @@ LEGS_UNLOAD = 0.3       # mean ground force on that foot / half their weight
 LEGS_LOADED = 0.5       # the foot's load share while I work on its leg
 LEGS_LEAD = 1.0         # s before the finish the work may come
 LEGS_NAMES = {"sotogake", "uchigake"}   # kimarite's trips count as they are
+# ... and not a belt or push finish with a leg in the way (since 2026-11-23: the lab's passes
+# included B toppled back by my hands on their belly while my foot blocked theirs): over the last
+# LEGS_WINDOW s no hand of mine on their mawashi, and my hands' push (as push's, kimarite
+# FinishTracker "push") under PUSH_HAND x my weight on average and under PUSH_SHOVE at its
+# PUSH_SHOVE_DT peak
 # pull's yank (SlotTracker `yank` weight, 0 = off: stages.Drills 0, DrillsAll > 0): the
 # horizontal force my grips pull them toward me with, tanh(F / (YANK_FORCE x my weight))
 YANK_FORCE = 0.3
@@ -292,7 +297,11 @@ class LegsWatch:
             self._leg_geoms.append(set(np.flatnonzero(np.isin(m.geom_bodyid, list(bodies))).tolist()))
             self._foot_geoms.append(set(np.flatnonzero(m.geom_bodyid == m.body(self.them.p + "foot_" + s).id).tolist()))
         self._half_w = 0.5 * float(sum(m.body_mass[b] for b in self.them.body_ids)) * 9.81
-        self._win: deque = deque()      # (t, worked on [l, r], foot load share [l, r])
+        self._win: deque = deque()      # (t, worked on [l, r], foot load share [l, r], belt held, push / my weight)
+        self._belt_body = int(m.geom_bodyid[int(self.them.mawashi_geom)])
+        self._weight = float(sum(m.body_mass[b] for b in self.me.body_ids)) * 9.81
+        self._i = i
+        self._dt = float(env.dt)
         self._f6 = np.zeros(6)
         self.worked_on = [False, False]   # this episode, ever
         self.t_worked = [None, None]      # last time I worked on that leg while its foot bore weight
@@ -319,7 +328,10 @@ class LegsWatch:
                 self.worked_on[s] = True
                 if load[s] >= LEGS_LOADED:
                     self.t_worked[s] = env.t
-        self._win.append((env.t, worked, load))
+        belt = any(g.active and g.body == self._belt_body for g in self.me.grips)
+        fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
+        push = 0.0 if fr is None else float(fr["push"][self._i].sum()) / self._weight
+        self._win.append((env.t, worked, load, belt, push))
         while self._win and env.t - self._win[0][0] > LEGS_WINDOW + 1e-9:
             self._win.popleft()
 
@@ -330,14 +342,25 @@ class LegsWatch:
         t = self._win[-1][0]
         for s in (0, 1):
             if (self.t_worked[s] is not None and t - self.t_worked[s] <= LEGS_LEAD
-                    and float(np.mean([ld[s] for _, _, ld in self._win])) <= LEGS_UNLOAD):
+                    and float(np.mean([w[2][s] for w in self._win])) <= LEGS_UNLOAD):
                 return s
         return None
+
+    def belt_or_push(self) -> bool:
+        """Over the window: a hand of mine on their mawashi, or my hands pushing them (push's own
+        thresholds), so the finish was the belt's or the push's, not the leg's."""
+        if any(w[3] for w in self._win):
+            return True
+        p = np.array([w[4] for w in self._win])
+        if not len(p):
+            return False
+        k = max(1, min(len(p), int(round(PUSH_SHOVE_DT / max(self._dt, 1e-6)))))
+        return float(p.mean()) >= PUSH_HAND or float(np.convolve(p, np.ones(k) / k, "valid").max()) >= PUSH_SHOVE
 
     def fits(self, kimarite: str | None) -> bool:
         if kimarite is None or kimarite in SELF_INFLICTED:
             return False
-        return kimarite in LEGS_NAMES or self.off_leg() is not None
+        return kimarite in LEGS_NAMES or (self.off_leg() is not None and not self.belt_or_push())
 
 
 class SlotTracker:

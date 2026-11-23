@@ -238,12 +238,15 @@ uses it, the leg lab judges by it): B down or out (not on its own: SELF_INFLICTE
 on one of their legs (my leg or foot on it with 50 N, or a hand holding it) while its foot still
 bore weight (half its share or more), within 1 s of the finish, that foot then carrying 0.3 of
 its share or less over the last 0.5 s; or a kimarite trip name. Any leg and any way of working on
-it, so sweeps, knee blocks and leg grabs count as well as hooks. Checks (2026-11-23): the 20M
+it, so sweeps, knee blocks and leg grabs count as well as hooks. Not a belt or push finish with a
+leg in the way: over the last 0.5 s no hand of mine on their mawashi, and my hands' push under
+push's own thresholds (PUSH_HAND mean, PUSH_SHOVE peak). Checks (2026-11-23): the 20M
 drills_advanced policy's own / push / belt / lift episodes, which never go for a leg, pass 2 of
-58 finishes (without the "still bore weight" part 5 of 58: legs tangling as a pushed B fell). In
-the leg lab it agrees with the lab's own count on the grab (26 against 28 at full help, 0 / 0 with
-it off) and counts fewer hooks (11 against 20 at full; 6 against 4 with help off: feet tangled
-in the clinch's push), likely as the work comes more than 1 s before a slow fall.
+58 finishes (without the "still bore weight" part 5 of 58: legs tangling as a pushed B fell). The
+leg lab at full help / off: grab 21 / 0 of 48, hook 6 / 3 (the help-off 3: p90 on p10, feet
+tangling with no belt or push). The belt / push test took the lab's hook passes from 11 to 6 (all
+of median's and p10 on p75's were the clinch's belt drive or hands on their belly toppling them
+over a blocked foot) and the grab's from 26 to 21; the p90 on p10 hook is a real sweep.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),
