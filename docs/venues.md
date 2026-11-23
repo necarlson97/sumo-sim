@@ -377,7 +377,7 @@ Built so far (Throne Hall first, to learn from):
 - Caldera Hall (`volcanics.tscn`), the second venue: a 12-sided stadium bowl.
   - `bleachers.gd`: per section a podium (a band in `strong` along its face),
     8 stepped tiers, a concourse and outer wall; thick angular concrete raker
-    fins at the corners; vomitories through the east and west sections; a
+    fins at the corners; vomitories through the east and west sections (no podium coping or coloured band there: they ran across the doorway); a
     bolted tubular steel column at each corner (base plate, splice, cap, bolt
     heads), X-braced every other bay. Its seats are the tiers' (pillows with
     `"cushion": false`: crowd.gd draws no cushion, they sit on the concrete),
@@ -387,6 +387,10 @@ Built so far (Throne Hall first, to learn from):
     rim ring at 10.5 m to a compression ring round a 5.4 m oculus at 15.5 m,
     purlin rings, panels lit flat (all face down, away from the sun: toon
     shading put the whole underside in shade). No shadows from the roof.
+    `open_to_volcano` leaves the panels out of the bay facing the venue's
+    volcano (read from the sky part's `volcano_azimuth`; bay i faces compass
+    360 i / sides). Its ribs and rings stay, framing the cone and plume, a
+    quiet nod to it. Caldera has it on (section 1, NNE).
   - `light_truss.gd`: a square ring truss (four chords, zigzag lacing, cube
     corners) on cables at 11 m, 16 spot cans; `spots` (4) of them are lit.
     Every lit can shares one `light` colour (feb95e, the fire's tip): the
@@ -483,12 +487,23 @@ Built so far (Throne Hall first, to learn from):
     `volcano_strength` 0.35; 0 removes it): a stratovolcano silhouette with a
     crater notch and a low-detail wobble, the flank toward the sun a step
     lighter across a wobbly ridge, its base sinking into the horizon haze, a
-    faint crater glow; it hides the sun and its rings (the bare sky behind
+    faint crater glow (a thin lip just under the ridge inside the notch,
+    `max(0.25°, 1.2%` of its height) deep; it used to be everything above a
+    flat level near the top, which on the true 31° cone cut a hard line
+    across both peaks); it hides the sun and its rings (the bare sky behind
     it; the plume dims them too, 2.5 times its own opacity, so the sun shows
     through it as smoke, `sun_add`) and its edge near the sun catches a thin rim
-    in the inner ring's colour; and a plume (puffs rising on the clock, bent over by the
+    in the inner ring's colour; a rim light, a crisp band just inside the
+    whole ridge in the clouds' rim colour, only on the flank toward the
+    sun (`volcano_rim`: width 0.3°, opacity 0.8, none on the far flank), and a cream aura over the sky round its outline fading fast, as
+    the far islands have (`volcano_aura`: opacity 0.1, reach 2.5°, falloff
+    2). Both measure across the ridge (the vertical gap corrected for its
+    slope), so they stay even on the steep flanks, and both sink into the
+    horizon haze; and a plume (puffs rising on the clock, bent over by the
     wind, thickest at the crater (`plume_base` times the strength) and thinning
-    and reddening toward the tip, `plume_tip`). Drawn after the clouds (it hides the far, faded
+    and reddening toward the tip, `plume_tip`; below the crater its field
+    narrows to nothing, so its foot rounds off behind the cone: a flat cut there
+    drew a hard line where it began). Drawn after the clouds (it hides the far, faded
     ones) and before the smog bands, which pass in front of it. 6.5° so its top
     clears the outer wall from raised cameras; from ringside it is hidden and
     only the plume shows. Nothing in the sky shader may call `fwidth` inside a
@@ -875,6 +890,18 @@ Built so far (Throne Hall first, to learn from):
     pale) with a little bloom, a slight twinkle; shooting stars in `lanes`
     (period, duration, length), each a tapering streak drawn in the gnomonic
     plane round its start. Closed form in the replay clock; `--sky=0`.
+    Real stars (`real_stars`, on by default; `--stars=hash` brings back the hashed
+    grid): the night sky's own stars to magnitude 5.5 (`star_mags`: faintest,
+    brightest, size power; `real_size`, `faint_alpha`), sized by magnitude and
+    tinted by B-V among the same three off-whites, turned for the venue's sun
+    time / date / latitude (venue.gd `sky_frame()`: local sidereal time from the
+    sun's right ascension, so Orion is up on a winter night and Polaris stands at
+    the latitude over north). `scripts/star_catalogue.py` writes `data/stars.json`
+    (d3-celestial's HYG stars to magnitude 6) and `data/stars_index.png` (an
+    octahedral map naming the two brightest stars within reach of each texel; a
+    faint third that close is left out); `sky_catalogue.gd` loads them raw for
+    `sky_stars.gdshaderinc`, which reads one texel a pixel. Summit's faint day
+    stars are the real ones too.
   - Also: crazy paving (inner square and four paths), Sunstone's tōrō and
     moths at the corners, ground fog (0.2 m deep, under the lowest plot), floor
     #D9D9CC (a fixed-hue `floor` role), grass on the floor between plots.
@@ -963,21 +990,39 @@ Built so far (Throne Hall first, to learn from):
     height over the cloud (its distance, its elevation, the cloud's dip there):
     the land greens toward its foot in flat steps (`foot_lit` / `foot_shade`,
     `foot_height` 450..1000 m), and its first `cover` (140 m, plus as much again
-    in puffs along the band) is cut away, so the sky's cloud tucks round its foot.
+    in puffs along the band) can be cut away (Cyclone: 0, the cloud layer below
+    covers its foot). `lift` (degrees, Cyclone 2.0) draws the band higher than
+    the scan saw it: the scan's cloud is ~2 km down, the real layer 10 m, and
+    unlifted the peak would sink under that layer's rim; heights over the cloud
+    (the greening) keep the scan's.
+  - `cloud_layer.gd` + `cloud_balls.gdshader`: the cloud, being rebuilt step by
+    step. Now: a field of real metaballs, tops `below` (10) m under the floor,
+    `ball_d` (20) m across, +- `size_var` (0.35) of the radius per ball, one per
+    `spacing` (16) m, each wavering up to
+    `waver` (5) m round its origin (`waver_rate`), the field drifting with the
+    venue's wind (x `drift`), merged by a smooth minimum (`blend` 4 m), out
+    to a square `radius` (3.8 km: past far_islands.gd's band, a real mesh at
+    3.6 km, so the same balls cover the far peak's foot, `lift` 1.75 setting
+    where it meets them); sphere traced in a slab box (its back faces, writing
+    depth, so it covers the pillar and the ridge) whose floor, the balls'
+    origins' level, counts as solid, which bounds the march at grazing angles.
+    Flat two-tone as the clay dust's (a hard step at `shade_at` on n.sun):
+    lit a near-white of the stable's hue (`lit_tone`, OK-HSL [0.97, 0.2]), the
+    shade `shade_step` (0.05) darker; unshaded, the
+    venue's fog hazes it. Earlier tries, removed: a cloud sea in the sky
+    shader (at infinite distance, so it covered nothing and flattened into
+    stripes from the ring), then a flat disc with contour-stepped domes. The
+    sky now shows one flat horizon tone under its cloud horizon (`cloud_depth`
+    12).
   - `summit_sky.gd` + `summit_sky.gdshader`: extends night_sky.gd (its stars are
     now `sky_stars.gdshaderinc`, shared by both skies; night_sky.gd has a new
     `star_strength` and an overridable `_shader()`). A pale gradient (hue shift
     0), the stars at `star_strength` (no shooting stars here), a small harsh sun
     disc with one thin ring where the venue's key light comes from (venue.gd
     `sun_dir()`; Cyclone's sun is `sun_time` 16:30, az ~259, el ~20), and under
-    the horizon the sea of cloud on the curved earth (`cloud_depth` from the
-    json: 1966 m; earth radius x refraction, so its horizon dips ~1.3 degrees
-    and the far peak stands in it): a sheet of slowly wandering metaballs, one per
-    `puff` (2.6 km) cell, each circling its own spot (`wander`, `wander_rate`),
-    merged by a smooth minimum (`blend`), domed and lit / shade split by the sun,
-    over a lighter deck of smaller ones (`puff2`); drifting with `cloud_wind`,
-    hazed to the horizon in flat steps. (Spherical puffs came first: they read
-    as cobbles.) The stars show at `star_strength` 0.9. `horizon_color()` for far_islands.gd. (Banded funnel
+    under its cloud horizon (`cloud_depth` m under the eye on the curved earth,
+    else the far_islands json's; Cyclone 12) one flat horizon tone: the cloud
+    itself is cloud_layer.gd's. The stars show at `star_strength` 0.9. `horizon_color()` for far_islands.gd. (Banded funnel
     vortices drawn in the sky came first; the user wanted them as smoke, below.)
   - `twisters.gd`: twisters from the incense smoke (incense_smoke.gdshader's new
     twist mode: `strands` 2 wound round each other, `twist` across, `twist_pitch`
@@ -1002,11 +1047,19 @@ Built so far (Throne Hall first, to learn from):
     lip runs along every edge a snow cell shares with a gravel one, its normals
     averaged where those edges meet. `clear_rects` clears the buildings' bases
     the same way (each base plus 0.2 m: the pavilions' floors, the pagoda's
-    plinth). `clear_sdf()` / `on_path()` for other parts. Past the edge the mountain: a polar mesh of flat facets falling
-    to the cloud's depth at `reach` (3.2 km), a gentle `shoulder` first (45 m at
-    0.2 on faces, 300 m at 0.14 on the four spurs, `ridges`), then concave
-    cliffs (~s^`steep`). The shoulder is what the ring sees: anything steeper
-    than the eye's line from there (~0.25) hides behind the plateau's edge.
+    plinth). `clear_sdf()` / `on_path()` for other parts. Past the edge the mountain, flat facets (a cone with spurs came
+    first; it broke up): a rock pillar falling sheer from the plateau's edge
+    and flaring out lower down (at a share u of the way to the cloud its walls
+    stand `flare` x depth x u^`flare_power` out, never stepping back in on the
+    way down), fluted by `columns` (72) that
+    stand out up to `fluting`; and the ridge the hikers came up, leaving where
+    the south path does (`ridge_bearing`, heading `ridge_heading`), bending
+    through an S (`ridge_bend`) for `ridge_length` (3.4 km) down to under the
+    cloud: a fin with a snowy crest `ridge_crest` wide (3 m at the top, 16 m
+    at its foot) and rock flanks going out `ridge_flank` m per m down. Its crest
+    drops ~u^`ridge_steepen` (2): a gentle saddle first, gentler than the eye's
+    line from the ring (~0.06), so it shows past the signpost; anything steeper
+    hides behind the plateau's edge.
     Snow (snow.gdshader): bluish white, toon two-tone, faint wind bands, rock
     on faces steeper than `rock_slope`, cut along a wobbly line at the cloud's
     top so the cone sinks into the sky's cloud, and glitter: grains on a
@@ -1029,9 +1082,12 @@ Built so far (Throne Hall first, to learn from):
     shared with:
   - `pavilion.gd` (extends pagoda.gd): east and west (the west one turned to
     face the ring), four posts on stone pads, beams, a wooden floor and `rows`
-    (5) of `seats` (13) on tiers stepping up `tier_rise` (0.3 m) away from the
-    ring, its own pillows(); the middle seat of row 3 (`fire_row`) is the
-    fire_pit.gd hearth (fire_spot(), right under the roof's smoke hole; the wall
+    (5) of `seats` (14) on tiers stepping up `tier_rise` (0.3 m) away from the
+    ring, its own pillows(); the middle `fire_seats` (2) of rows 2 and 3
+    (`fire_row` 1, `fire_rows` 2) are the fire_pit.gd hearth (0.68 m radius,
+    a 1.1 m flame), which the pavilion moves to fire_spot() (on row 2's tier,
+    between the two rows, under the roof's smoke hole; row 3's tier notched
+    round it; the wall
     plate under the roof is a frame, so the hole shows from below), whose smoke
     rises out through the hole as a tall incense.gd thread leaving the flame's
     tip: `fire` names the hearth, whose `tip_offset(t)` (fire_pit.gd, the flame
@@ -1042,6 +1098,10 @@ Built so far (Throne Hall first, to learn from):
   - Fire in the wind: fire.gdshaderinc `gust` (fire_pit.gd `gust`, and `lean`
     now exported): the wind's push swells and drops, the upper flame lagging,
     flicking the tip sideways; the embers follow the same flame. 0 elsewhere.
+    `ember_wind` (fire_embers.gdshader `wind_share`): the share of the wind the
+    embers take, 1 elsewhere (blown like snow); Cyclone's 0.3 with a faster
+    `rise_speed`, so the heat's lift keeps them near the smoke, just a little
+    more wind-blown.
   - `cairn.gd`: a cairn of flattened, jittered icosahedra (flat facets) by the
     south path, `scatter` (12) small ones of 3-4 stones over the snow (off the
     gravel, the plateau's edge and the props' `keep_out` rects), and a
@@ -1093,7 +1153,10 @@ editor). `venue_value.py` passes it, as its views were set with them.
     height, the waves functions of y - rise * now so every kink rides up;
     widening upward, eaten by rising noise at the top (`erode`, the dissolve),
     a sharp fade in off the ember and a long one at the top; leaning
-    downwind, whipped by hard thuds. Closed form; `--incense=0` drops them.
+    downwind, whipped by hard thuds; thinning out toward the quad's sides
+    (`quad_w`, which incense.gd's bounds follow), so a thread blown wider than
+    its quad fades rather than being cut off (Cyclone's pavilions size theirs
+    from their lean and the flame's sway). Closed form; `--incense=0` drops them.
   - The heavy smoke pouring over the lip: a second `smoke_trails.gd` in
     source mode (`source_radius` > 0) at the pot: each particle born on the
     sand on a fixed, seed-staggered `life` cycle (so it is steady and

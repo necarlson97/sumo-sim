@@ -76,6 +76,13 @@ const BanzukeData = preload("res://banzuke_data.gd")
 		changed()
 @export var foot_height := Vector3(450.0, 1000.0, 3.0)
 @export var cover := Vector3(140.0, 260.0, 0.05)
+## degrees the band is drawn higher than the scan saw it (Cyclone Hall: its
+## summit scan's cloud is ~2 km down, the real cloud layer 10 m, so the peak
+## is lifted to stand over that layer's rim; heights over the cloud keep the scan's)
+@export var lift := 0.0:
+	set(v):
+		lift = v
+		changed()
 
 
 func _green(v: Node, c: Array) -> Color:
@@ -115,8 +122,8 @@ func _make(v: Node) -> void:
 	var span := deg_to_rad(float(meta["az_span"]))
 	var e0 := deg_to_rad(float(meta["el_from"]))
 	var e1 := deg_to_rad(float(meta["el_from"]) + float(meta["el_span"]))
-	var y0 := radius * tan(e0)
-	var y1 := radius * tan(e1)
+	var y0 := radius * tan(e0 + deg_to_rad(lift))
+	var y1 := radius * tan(e1 + deg_to_rad(lift))
 	# the arc: a strip of quads, uv.x along the bearings, uv.y down from the top
 	var segs := maxi(8, int(rad_to_deg(span) * 3.0))
 	var st := SurfaceTool.new()

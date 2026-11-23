@@ -12,6 +12,7 @@ extends "res://venues/venue_part.gd"
 ## extends this script: its own shader, `_shader()`, the stars set here).
 
 const SkyShader = preload("res://venues/night_sky.gdshader")
+const Catalogue = preload("res://venues/sky_catalogue.gd")
 
 ## Gradient stops, horizon up: [elevation in degrees, lightness, saturation]
 @export var stops := [
@@ -30,6 +31,13 @@ const SkyShader = preload("res://venues/night_sky.gdshader")
 @export var bloom := 0.22
 @export var twinkle := 0.12
 @export var star_strength := 1.0          # how much of the stars shows (a pale day sky: faint)
+## The real sky's stars (data/stars.json, sky_catalogue.gd), turned for the venue's sun
+## time / date / latitude (venue.gd sky_frame()); off: hashed ones (star_cells,
+## star_share). `-- --stars=hash` (or `real`) overrides it.
+@export var real_stars := true
+@export var star_mags := Vector3(5.5, -1.0, 1.3)   # faintest shown, brightest, size power
+@export var real_size := Vector2(0.0008, 0.0048)   # rad: the faintest .. the brightest real star (star_size is the hashed ones')
+@export var faint_alpha := 0.8            # the faintest stars' opacity
 @export_group("Shooting stars")
 ## per lane: period (s), duration (s), length (rad)
 @export var lanes := [Vector3(9.0, 0.55, 0.38), Vector3(14.0, 0.7, 0.5)]
@@ -68,6 +76,19 @@ func _make(v: Node) -> void:
 	m.set_shader_parameter("below", _hsl(v, float(below[0]), float(below[1])))
 	for k in ["star_cells", "star_share", "star_size", "bloom", "twinkle", "star_strength"]:
 		m.set_shader_parameter(k, get(k))
+	var real := real_stars
+	for a in ([] if Engine.is_editor_hint() else OS.get_cmdline_user_args()):
+		if a.begins_with("--stars="):
+			real = a.substr(8) != "hash"
+	var tex: Array = Catalogue.textures() if real else []
+	m.set_shader_parameter("real_stars", not tex.is_empty())
+	if not tex.is_empty():
+		m.set_shader_parameter("star_index", tex[0])
+		m.set_shader_parameter("star_data", tex[1])
+		m.set_shader_parameter("star_mags", star_mags)
+		m.set_shader_parameter("faint_alpha", faint_alpha)
+		m.set_shader_parameter("star_size", real_size)
+		m.set_shader_parameter("sky_frame", v.sky_frame() if v and v.has_method("sky_frame") else Basis())
 	# three off-whites: a warm cream toward the stable's hue, a cool one toward the sky's, a pale one between
 	var h: float = v.hue() if v else 0.26
 	m.set_shader_parameter("star_a", Color.from_ok_hsl(h, 0.5, 0.97))

@@ -1,4 +1,4 @@
-// step_plan.gd's flat marks on the clay (a 1 m PlaneMesh scaled to `span` m): kind 0 a ring
+// footstep_plan.gd's flat marks on the clay (a 1 m PlaneMesh scaled to `span` m): kind 0 a ring
 // of `radius` m and `width` m line, kind 1 a dashed strip along the plane's x (`span` m long,
 // dashes `dash` m). Crisp edges (a pixel's antialiasing only), depth tested like the clay.
 shader_type spatial;

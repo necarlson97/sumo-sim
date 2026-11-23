@@ -29,6 +29,7 @@ script = ExtResource("bleachers")
 [node name="Roof" type="Node3D" parent="Props"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("oculus_roof")
+open_to_volcano = true
 panel = "light"
 
 [node name="Truss" type="Node3D" parent="Props"]

@@ -49,6 +49,12 @@ uniform vec3 volcano = vec3(0.39, 16.0, 5.0);
 uniform vec3 volcano_lit : source_color = vec3(0.7, 0.55, 0.55);
 uniform vec3 volcano_shade : source_color = vec3(0.6, 0.48, 0.52);
 uniform float volcano_mix = 0.35;       // how much it stands out of the haze (0 gone)
+// a rim light just inside its ridge (strongest on the flank toward the sun) and
+// an aura over the sky round its outline, fading fast (far_islands' look)
+uniform vec3 volcano_rim : source_color = vec3(1.0, 0.85, 0.7);
+uniform vec3 volcano_rim_shape = vec3(0.3, 0.8, 0.4);     // width (deg), opacity on the sun's flank, share of that on the other
+uniform vec3 volcano_aura : source_color = vec3(0.99, 0.97, 0.9);
+uniform vec3 volcano_aura_shape = vec3(0.6, 2.5, 2.0);    // opacity at the edge, reach (deg), falloff (> 1 fades fast)
 uniform vec3 plume : source_color = vec3(0.6, 0.5, 0.55);
 uniform float plume_mix = 0.25;
 uniform vec3 plume_tip : source_color = vec3(0.7, 0.45, 0.45);   // its colour at the top: redder
@@ -144,10 +150,13 @@ float plume_field(float x, float v) {
 	float k = rise / max(plume_shape.x, 1e-3);
 	float xc = plume_shape.y * rise * (0.3 + 0.9 * k) + 0.25 * sin(rise * 0.5 - now * 0.07);   // bent over by the wind as it rises
 	float hw = 1.4 + rise * 0.55;
-	vec2 p = vec2((x - xc) * 0.6, (rise - now * plume_shape.z) * 0.5);
+	vec2 p = vec2((x - xc) * 0.6, (v - now * plume_shape.z) * 0.5);
 	float n = fbm(p * 0.7 + 11.0) + 0.3 * puffs(p * 0.9);
 	float body = 1.0 - abs(x - xc) / hw;
-	return body * 0.6 + (n - 0.45) * 1.8 - 0.1 - k * 0.9;
+	// below the crater it narrows to nothing, its foot rounded off behind the
+	// cone (a flat cut there drew a hard line where it began)
+	float sunk = max(-v, 0.0);
+	return body * 0.6 + (n - 0.45) * 1.8 - 0.1 - k * 0.9 - sunk * 1.5;
 }
 
 vec3 grad(vec4 s[MAX_STOPS], float e) {
@@ -238,13 +247,22 @@ void sky() {
 				float vd = h - ed;
 				float vw = max(fwidth(vd), 1e-5);
 				float cone = smoothstep(-vw, vw, vd) * step(abs(x), 1.0);
+				// degrees to the ridge across it, not straight down (+ inside)
+				float slope = (volcano_h(x + 0.01) - volcano_h(x - 0.01)) / (0.02 * volcano.y);
+				float dist = vd / sqrt(1.0 + slope * slope);
+				float dw = max(fwidth(dist), 1e-5);
+				float rise_in = smoothstep(0.0, min(volcano.z * 0.5, 3.0), ed);   // both sink into the horizon's haze
+				// the aura, over the sky round it
+				float ad = clamp(-dist / max(volcano_aura_shape.y, 1e-3), 0.0, 1.0);
+				float aura = volcano_aura_shape.x * pow(1.0 - ad, volcano_aura_shape.z) * smoothstep(-dw, dw, -dist) * step(abs(x), 1.2) * rise_in;
+				col = mix(col, volcano_aura, aura);
 				// the flank toward the sun is lit, with a wobbly ridge between
 				float sun_da = fract(atan(sd.x, -sd.z) / TAU - volcano.x + 0.5) - 0.5;
 				float ridge = 0.12 * (vnoise(vec2(ed * 1.6, 4.0)) - 0.5);
 				float lit = (x - ridge) * sign(sun_da) > 0.0 ? 1.0 : 0.0;
 				vec3 vc = mix(volcano_shade, volcano_lit, lit);
 				// lower down it sinks into the horizon's haze
-				float haze = smoothstep(0.0, volcano.z * 0.8, ed);
+				float haze = smoothstep(0.0, min(volcano.z * 0.8, 5.0), ed);     // (the first few degrees, however tall)
 				// it hides the sun and its rings: behind it is the bare sky
 				vec3 under = sky0;
 				vec3 front = mix(under, vc, volcano_mix * haze);
@@ -253,16 +271,25 @@ void sky() {
 				float rim_d = 0.12 + 0.1 * near_sun;
 				float vrim = (1.0 - smoothstep(rim_d - vw, rim_d + vw, vd)) * near_sun;
 				front = mix(front, rings[0].rgb, vrim * 0.85);
+				// the rim light: a crisp band just inside the ridge
+				float rband = 1.0 - smoothstep(volcano_rim_shape.x - dw, volcano_rim_shape.x + dw, dist);
+				float rk = volcano_rim_shape.y * mix(volcano_rim_shape.z, 1.0, lit) * rise_in;
+				front = mix(front, volcano_rim, rband * rk);
 				col = mix(col, front, cone);
-				// a faint glow in the crater
+				// a faint glow in the crater: a thin lip just under the ridge, inside the
+				// notch (it was everything above a flat level near the top, which on the
+				// true 31 degree cone cut a hard line across both peaks)
 				float top = volcano.z * 0.97;
-				float gl = (1.0 - smoothstep(0.05 - vw, 0.05 + vw, abs(x))) * smoothstep(-vw, vw, vd) * step(top - 0.35, ed);
+				float xw = max(fwidth(x), 1e-5);
+				float in_notch = 1.0 - smoothstep(0.07 - xw, 0.07 + xw, abs(x));
+				float lip = max(0.25, volcano.z * 0.012);
+				float gl = in_notch * (1.0 - smoothstep(lip - dw, lip + dw, dist)) * cone;
 				col = mix(col, crater_glow, gl * glow_mix);
 				// the plume
 				float v = ed - top;
 				float pf = plume_field(clamp(da, -40.0, 40.0), v);
 				float pw = max(fwidth(pf), 1e-5);
-				float inp = smoothstep(-pw, pw, pf) * (1.0 - cone) * step(-0.2, v);
+				float inp = smoothstep(-pw, pw, pf) * (1.0 - cone);
 				// thicker at the crater, thinning and reddening toward the tip
 				float up = clamp(v / (plume_shape.x * 1.5), 0.0, 1.0);
 				vec3 pc = mix(plume, plume_tip, smoothstep(0.0, 0.8, up));

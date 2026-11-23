@@ -1,6 +1,7 @@
 ﻿// Tawara: rice-straw bales. Beige, fibres running along the bale, darker seams
 // between bales and two rope bindings round each one. In `ring` mode the mesh
-// is a torus cut into `count` bales; otherwise a capsule cut every
+// is round the ring's centre, cut into `count` bales (seams `phase` of a bale
+// off the +x axis); otherwise a capsule cut every
 // `bale_length` along its y axis.
 shader_type spatial;
 render_mode specular_disabled;
@@ -11,6 +12,7 @@ uniform vec3 straw_dark : source_color = vec3(0.76, 0.66, 0.47);
 uniform vec3 shade : source_color = vec3(0.80, 0.76, 0.86);
 uniform bool ring = true;
 uniform float count = 24.0;
+uniform float phase = 0.0;
 uniform float bale_length = 0.62;
 
 varying vec3 obj_pos;
@@ -24,7 +26,7 @@ void fragment() {
 	if (ring) {
 		float a = atan(obj_pos.z, obj_pos.x);
 		along = a * 2.4;
-		u = fract(a / TAU * count);
+		u = fract(a / TAU * count + phase);
 		across = vec2(length(obj_pos.xz), obj_pos.y);
 	} else {
 		along = obj_pos.y;

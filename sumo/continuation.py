@@ -162,8 +162,8 @@ class Bout:
         env = self.env
         # (east's observation is the one step() returned, west's taken just before the
         # step: the same moments and order as the stage driving B, bout.run_bout)
-        a0 = self.east.policy(self.obs)
-        a1 = self.west.policy(env.observe(1)) if env.opp is not None else None
+        a0 = env.drive(0, self.east.policy, self.obs)
+        a1 = env.drive(1, self.west.policy, env.observe(1)) if env.opp is not None else None
         self.obs, _, term, trunc, info = env.step(a0, a1)
         self.decided_now = False
         if term and not self.decided:

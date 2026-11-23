@@ -72,13 +72,19 @@ def dial_values(dials: dict, difficulty: float) -> dict[str, float]:
             for k, (lo, hi) in dials.items()}
 
 
+# dials renamed since: old name -> new (runs started before still pass the old one)
+DIAL_RENAMED = {"step_apart": "march_apart"}     # 2026-11-22
+
+
 def parse_dials(text: str) -> dict:
     """'push=0.4:0.6,body=0.5:1' -> {'push': (0.4, 0.6), 'body': (0.5, 1.0)}."""
     out = {}
     for part in filter(None, text.split(",")):
         name, rng = part.split("=")
         lo, hi = rng.split(":")
-        out[name.strip()] = (float(lo), float(hi))
+        name = name.strip()
+        name = DIAL_RENAMED.get(name, name)
+        out[name] = (float(lo), float(hi))
     return out
 
 

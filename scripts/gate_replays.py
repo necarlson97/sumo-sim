@@ -107,7 +107,7 @@ def main():
             values = [pol.value(obs)]
             ret = 0.0
             while True:
-                obs, r, term, trunc, info = env.step(pol(obs))
+                obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
                 values.append(pol.value(obs))
                 ret += r
                 if term or trunc:

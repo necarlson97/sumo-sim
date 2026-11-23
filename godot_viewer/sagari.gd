@@ -875,7 +875,7 @@ func _collide_ground(k: int, friction: bool) -> void:
 	var flat := Vector2(p.x, p.z)
 	var dist := flat.length()
 	if dist > 1e-4 and not _flat:
-		var c := flat / dist * (_ring + BALE)
+		var c := flat / dist * DohyoShape.bale_centre(_ring, p.x, p.z)
 		var off := p - Vector3(c.x, 0.0, c.y)
 		var ol := off.length()
 		if ol < r + BALE and ol > 1e-6:

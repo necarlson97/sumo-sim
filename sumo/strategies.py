@@ -63,7 +63,8 @@ pushes, and one finish can be both). A finish can fit several slots:
               `loser_fwd` > kimarite.CARRY_ON) or onto me (`loser_away` < -AWAY),
               with me not driving into their front (`winner_into`, my speed against
               their facing, under their forward speed; onto me: under AWAY): backing
-              off, turning, stepping aside, pivoting them round
+              off, turning, stepping aside, pivoting them round; or down onto their
+              front without being driven back (kimarite.onto_front), however I moved
     belt      a hand of mine held their mawashi into the finish (`belt_hands`)
 
     oshi      push, and my hands / forearms did it (`OSHI_HAND`, `OSHI_SHOVE` above)
@@ -85,7 +86,7 @@ import numpy as np
 
 from .env import STRAT_K
 from .shaping import Potential
-from .kimarite import AWAY, CARRY_ON, HAND, HEAD, MAWASHI, TORSO
+from .kimarite import AWAY, CARRY_ON, HAND, HEAD, MAWASHI, TORSO, onto_front
 
 def elements(f: dict) -> dict[str, bool]:
     """What a finish (kimarite.features) involved, slot by slot's vocabulary (module
@@ -96,7 +97,7 @@ def elements(f: dict) -> dict[str, bool]:
     # still coming forward faster than I move into their front (a pushed B goes backward: a
     # pivot swinging them round moves my hips their way too), or coming onto me while I don't
     return {"push": away > AWAY,
-            "pull": (fwd > CARRY_ON and adv < fwd) or (away < -AWAY and adv < AWAY),
+            "pull": (fwd > CARRY_ON and adv < fwd) or (away < -AWAY and adv < AWAY) or onto_front(f),
             "belt": int(f.get("belt_hands", 0)) > 0}
 
 

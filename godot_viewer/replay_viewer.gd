@@ -86,6 +86,7 @@ extends Node3D
 ## (a one-frame setup), and the host then poses them each frame with
 ## stream_pose(frame, t); `frames` and `play_time` are left alone.
 
+const PITCH_MIN := -1.55        # rad the orbit camera may look down (just short of straight down, where look_at flips)
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
@@ -138,6 +139,7 @@ var live_mtime := 0
 var live_poll := 0.0
 var live_meta := {}
 var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
+var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
 var status_mtime := -1
 var goal_hint: Label         # live mode: the stage's goals under the key hints
 var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("" none)
@@ -216,6 +218,16 @@ func _ready() -> void:
 				remove_child(c)
 				c.queue_free()
 	_build_environment()
+	for arg in user_args:
+		if arg.begins_with("--sky-watch="):      # the sky flicker diagnostic (sky_watch.gd)
+			var sw := Node.new()
+			sw.set_script(load("res://sky_watch.gd"))
+			var parts := arg.substr(12).split(",")
+			sw.seconds = float(parts[0])
+			if parts.size() > 1:
+				sw.out_dir = parts[1]
+			add_child(sw)
+			paused = true
 	replay_files = _find_replays()
 	var path := ""
 	var open_dir := ""
@@ -232,7 +244,7 @@ func _ready() -> void:
 		elif arg.begins_with("--at="):
 			shot["spec"] = arg.substr(5)
 		elif arg.begins_with("--pitch="):
-			cam_pitch = clampf(float(arg.substr(8)), -1.4, 1.3)     # radians, negative looks down (up to _pitch_max(): the ground decides, see _build_ground)
+			cam_pitch = clampf(float(arg.substr(8)), PITCH_MIN, 1.3)     # radians, negative looks down (up to _pitch_max(): the ground decides, see _build_ground)
 		elif arg.begins_with("--yaw="):
 			cam_yaw = float(arg.substr(6))                           # radians round the target
 		elif arg.begins_with("--dist="):
@@ -1162,7 +1174,7 @@ func _save_live() -> void:
 	print("saved live replay: ", path)
 
 
-## live_status.json (written by live.py) -> ladder_run, re-read when it changes.
+## live_status.json (written by live.py) -> ladder_run, training_runs, re-read when it changes.
 ## No file: no live.py running, so nothing says a ladder is.
 func _read_live_status() -> void:
 	var path := live_path.get_base_dir().path_join("live_status.json")
@@ -1171,12 +1183,15 @@ func _read_live_status() -> void:
 		return
 	status_mtime = mtime
 	ladder_run = null
+	training_runs = []
 	if mtime == 0:
 		return
 	var json := JSON.new()
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f and json.parse(f.get_as_text()) == OK and json.data is Dictionary:
 		ladder_run = json.data.get("ladder_run")
+		var tr = json.data.get("training_runs", [])
+		training_runs = tr if tr is Array else []
 	else:
 		status_mtime = -1          # caught mid-swap: read it again next poll
 
@@ -1244,7 +1259,7 @@ func _process(delta: float) -> void:
 	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
 	if live_path == "":
 		hud_icon.state = hud_icon.REPLAY
-	elif ladder_run != null and str(ladder_run) == shown_run:
+	elif (ladder_run != null and str(ladder_run) == shown_run) or shown_run in training_runs:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	else:
 		hud_icon.state = hud_icon.LIVE_IDLE
@@ -1428,7 +1443,7 @@ func _update_camera(snap := false) -> void:
 		var a := CameraCollide.orbit_angles(pos - cam_target, cam_yaw)
 		if a.z > 0.05:
 			cam_yaw = a.x
-			cam_pitch = clampf(a.y, -1.4, maxf(_pitch_max(), a.y))
+			cam_pitch = clampf(a.y, PITCH_MIN, maxf(_pitch_max(), a.y))
 			cam_dist = a.z
 	_cam_pos = pos
 	cam.position = pos
@@ -1511,12 +1526,12 @@ func _pan_camera(rel: Vector2) -> void:
 	cam_target += (-b.x * rel.x + b.y * rel.y) * per_px
 
 
-## How far up the orbit camera may look: 0.3 rad, or the ground's `pitch_max`
+## How far up the orbit camera may look: 1.3 rad (the camera stops at the floor, so it looks up from low down), or the ground's `pitch_max`
 ## (a venue the camera can go under, Tide Hall's sea, looks up further).
 func _pitch_max() -> float:
 	if ground and ground.get("pitch_max") != null:
 		return float(ground.get("pitch_max"))
-	return 0.3
+	return 1.3
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1524,7 +1539,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		cam_yaw -= event.relative.x * 0.01
-		cam_pitch = clamp(cam_pitch - event.relative.y * 0.01, -1.4, _pitch_max())
+		cam_pitch = clamp(cam_pitch - event.relative.y * 0.01, PITCH_MIN, _pitch_max())
 	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
 		_pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:

@@ -210,6 +210,7 @@ def run_pair(stage: str, policy, warm: int, steps: int, seed: int):
     """Observation and dynamics tests on one episode."""
     env = SumoEnv(stage, **ENV_KW)
     env.set_progress(10 ** 9)         # stage assists (pulls, low gravity) faded out
+    env.march_apart[0] = float(getattr(policy, "march_apart", 0.0))     # the policy's gait
     obs, _ = env.reset(seed=seed)
     rng = np.random.default_rng(seed)
     act = (lambda o: policy(o)) if policy else (lambda o: np.clip(rng.normal(0, 0.3, ACT.perm.shape), -1, 1))
@@ -245,6 +246,7 @@ def policy_asymmetry(stage: str, policy, episodes: int, seed: int):
     """|pi(OBS(s)) - ACT(pi(s))| over the policy's own states, and per-foot gait stats."""
     env = SumoEnv(stage, **ENV_KW)
     env.set_progress(10 ** 9)
+    env.march_apart[0] = float(getattr(policy, "march_apart", 0.0))     # the policy's gait
     diffs, scale = [], []
     stance = np.zeros(2)
     footstep_len = [[], []]

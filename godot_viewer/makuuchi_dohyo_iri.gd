@@ -213,7 +213,7 @@ func _start_side() -> void:
 	var side: String = order[side_i]
 	var ids: Array = sides[side]
 	var n := maxi(ids.size(), 1)
-	var bale := DohyoShape.value("ring_radius") + DohyoShape.value("bale_radius")
+	var bale := DohyoShape.value("ring_radius") + DohyoShape.value("bale_radius") + DohyoShape.value("tokudawara_out")
 	ring_r = maxf(bale + 0.42, n * SPACING / TAU)
 	# the first (lowest-ranked) wrestler stands nearest the camera's start; the
 	# rest follow round the way the camera goes

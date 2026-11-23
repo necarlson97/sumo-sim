@@ -159,11 +159,12 @@ func _make(v: Node) -> void:
 		_add(sec, VenueMesh.extrude(_trap(cb, cb + concourse), 0.0, cy), _toon(v, concrete_side, 0.0), 0.0, v)
 		_add(sec, VenueMesh.extrude(_trap(cb + concourse, cb + concourse + 0.4), 0.0, cy + wall_height), _toon(v, concrete_side, 0.0), 0.016, v)
 		_add(sec, VenueMesh.extrude(_trap(cb + concourse - 0.05, cb + concourse + 0.5), cy + wall_height, cy + wall_height + 0.18), _toon(v, trim, 0.0), 0.012, v)
-		# the podium's coping and coloured band
+		# the podium's coping and coloured band (not on a doorway section: they ran across its gap)
 		var half0 := inner * t
-		_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.1, 0.36), trim, Vector3(0, podium + 0.05, -inner - 0.12), 0.012)
-		_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.26, 0.04), band_role, Vector3(0, podium - 0.32, -inner + 0.01), 0.0)
-		if vom:
+		if not vom:
+			_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.1, 0.36), trim, Vector3(0, podium + 0.05, -inner - 0.12), 0.012)
+			_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.26, 0.04), band_role, Vector3(0, podium - 0.32, -inner + 0.01), 0.0)
+		else:
 			_vomitory(sec, v)
 		# the fin at this section's left corner (between it and the one before)
 		var c := Vector3(-t, 0, -1).normalized()

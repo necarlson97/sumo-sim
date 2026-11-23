@@ -7,8 +7,12 @@ training runs. Pair it with the Godot viewer's live mode:
   .venv/bin/python scripts/live.py --run median_stand --which best
   .venv/bin/python scripts/live.py --which latest --interval 20
 
-Which policy: by default the rung the ladder is training right now (last
-"train ..." line in runs/ladder.log), otherwise the most recently updated run.
+Which policy: by default the run a live ladder process is climbing, else the run
+whose policy was saved last (a run outside the ladder too, e.g. scripts/step_apart.py's
+while the ladder is paused), else the ladder's last rung by runs/ladder.log; --run NAME
+picks one. A ladder run is named <wrestler>_<stage> and shown at its rung's dials; any
+other run is read from its run_info.json (train.py writes it: stage, wrestler, dials,
+stage_set) and shown at its own difficulty.json's dials.
 The policy reloads whenever its zip changes on disk (latest.zip: every 250k
 training steps; best.zip: whenever training, or on a rung with a difficulty the
 ladder's gate eval, finds a better one). With no best.zip yet it shows latest.zip.
@@ -51,6 +55,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import math
 import os
 import sys
 import time
@@ -86,6 +91,43 @@ def current_ladder_run() -> str | None:
     return None
 
 
+def run_info(run: str) -> dict | None:
+    """runs/<run>/run_info.json (train.py writes it every chunk: stage, wrestler, dials,
+    stage_set), or None. How a run outside the ladder (its name not <wrestler>_<stage>,
+    e.g. scripts/step_apart.py's "step_apart") is followed."""
+    try:
+        with open(os.path.join(run_dirs.path(run), "run_info.json")) as f:
+            info = json.load(f)
+        return info if info.get("stage") in CURRICULUM else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _finite(x):
+    """`x` with every non-finite float (NaN, inf) in it, nested, as None."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return x
+
+
+def run_spec(run: str) -> tuple[str | None, str, dict | None]:
+    """(wrestler, stage, run_info): from a ladder run's name, else its run_info.json.
+    A ladder run (named <wrestler>_<stage>) takes its dials from the ladder's rung; any
+    other from its own run_info and difficulty.json."""
+    try:
+        wrestler, stage = parse_run(run)
+        return wrestler, stage, None
+    except ValueError:
+        info = run_info(run)
+        if info is None:
+            raise
+        return info.get("wrestler") or None, info["stage"], info
+
+
 def newest_run(which: str) -> str | None:
     zips = glob.glob(os.path.join(RUNS, "*", f"{which}.zip")) + glob.glob(os.path.join(run_dirs.LIVE, "*", f"{which}.zip"))
     zips = [z for z in zips if parse_ok(os.path.basename(os.path.dirname(z)))]
@@ -94,17 +136,26 @@ def newest_run(which: str) -> str | None:
 
 def parse_ok(run: str) -> bool:
     try:
-        parse_run(run)
+        run_spec(run)
         return True
     except ValueError:
         return False
 
 
+def default_run(which: str) -> str | None:
+    """The run to follow without --run: the one a live ladder process is climbing; else
+    the run whose policy was saved last (ladder or not: a one-off like step_apart.py's
+    while the ladder is paused); else the ladder's last rung by its log."""
+    from sumo import ladder_pid
+    return ladder_pid.running() or newest_run(which) or current_ladder_run()
+
+
 def watch_ladder(path: str, every: float = 0.5) -> None:
     """In a thread: keep `path` (live_status.json beside live.json) saying which run
     a live ladder process is climbing ({"ladder_run": run}, null with no ladder
-    running; sumo/ladder_pid.py), rewritten the moment that changes. The viewer
-    compares it with the run its replay came from for the header icon."""
+    running; sumo/ladder_pid.py) and which runs any train.py is training now
+    ("training_runs", ladder or not), rewritten the moment that changes. The viewer
+    compares them with the run its replay came from for the header icon."""
     import atexit
     import threading
     from sumo import ladder_pid
@@ -112,12 +163,13 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     def loop():
         last = ...
         while True:
-            now = ladder_pid.running()
+            # the ladder's run, and every run a train.py is training now (ladder or not)
+            now = (ladder_pid.running(), ladder_pid.training_runs())
             if now != last:
                 tmp = path + ".tmp"
                 try:
                     with open(tmp, "w") as f:
-                        json.dump({"ladder_run": now}, f)
+                        json.dump({"ladder_run": now[0], "training_runs": now[1]}, f)
                     replace_retrying(tmp, path)
                     last = now
                 except OSError:
@@ -179,7 +231,8 @@ def lower_priority() -> None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default=None, help="run folder to follow (default: ladder's current rung, else newest)")
+    ap.add_argument("--run", default=None, help="run folder to follow (default: a running ladder's rung, else the "
+                    "run saved last, else the ladder's last rung); any train.py run, ladder or not")
     ap.add_argument("--which", default="best", choices=["best", "latest"])
     ap.add_argument("--out", default=os.path.join(ROOT, "replays", "live.json"))
     ap.add_argument("--interval", type=float, default=None,
@@ -220,7 +273,7 @@ def main():
     search = None                  # fails only: {"t0": start, "skipped": passes thrown away}
     seeds = random.Random()
     while True:
-        run = args.run or current_ladder_run() or newest_run(args.which)
+        run = args.run or default_run(args.which)
         zp = os.path.join(run_dirs.path(run), f"{args.which}.zip") if run else None
         if zp and not os.path.exists(zp) and args.which == "best":
             # no best.zip yet (a rung with a difficulty picks one only after its first
@@ -250,7 +303,9 @@ def main():
             except (OSError, TypeError, ValueError):
                 pass
             try:
-                training = summarize(zp, parse_run(run)[1])
+                # NaN / inf as null: the replay is JSON, which Godot won't parse with them
+                # (TensorBoard's train/imitate_gap is NaN in a rollout with no helped step)
+                training = _finite(summarize(zp, run_spec(run)[1]))
             except Exception as e:          # the card is a nicety; never stop the replays for it
                 print(f"no training summary ({e.__class__.__name__}: {e})", flush=True)
                 training = {}
@@ -258,9 +313,9 @@ def main():
             print(f"{time.strftime('%H:%M:%S')}  loaded {os.path.relpath(zp, ROOT)} "
                   f"(saved {time.strftime('%H:%M:%S', time.localtime(mtime))})", flush=True)
 
-        wrestler, stage = parse_run(run)
-        if env_key != (wrestler, stage):
-            kw = {}
+        wrestler, stage, info = run_spec(run)
+        if env_key != (run, wrestler, stage):
+            kw = {"stage_set": dict(info.get("stage_set") or {})} if info else {}
             # stages.find_policy reads this to pick wrestler B's policy (an opponent
             # stage's opponent_stage, e.g. goto_opponent's harder_perturbed) from
             # runs/<wrestler>_<stage>, as train.py / ladder.py set it; without it B
@@ -277,7 +332,12 @@ def main():
             env = SumoEnv(stage, stage_kwargs=kw, record=True, athletes=athletes)
             if hasattr(env.stage, "full_shikiri_prob"):
                 env.stage.full_shikiri_prob = 1.0      # show the real task
-            env_key = (wrestler, stage)
+            env_key = (run, wrestler, stage)
+        # the run's walk command intent labels (train.py --intent-label; run_info.json, ladder run
+        # or not, re-read each episode as each chunk rewrites it), so the replays log them as
+        # training sees them ("train" "imitate": the body card's imitation rings; "honest_label" until v5)
+        _ri = run_info(run) or {}
+        env.set_intent_label(float(_ri.get("intent_label", _ri.get("honest_label")) or 0.0))
 
         # the footstep generator's tuned settings, re-read if data/gait_params.json changed
         # (this process runs for days; training picks changes up at its next chunk)
@@ -290,7 +350,15 @@ def main():
         # without it the run trained on its own body alone)
         ladder.WRESTLER = wrestler
         rung = ladder.BY_STAGE.get(stage)
-        difficulty = None
+        if info is not None:          # not a ladder run: its own dials and difficulty, not the rung's
+            difficulty = own_run_dials(env, run, info, args)
+            rung = None
+            if any(f"{k}=" in (info.get("dials") or "") for k in ("march_apart", "step_apart")):   # (step_apart until 2026-11-22)
+                # a run fading the gait (scripts/step_apart.py): the policy saved says where
+                # it is headed (1), training is where its dial is now; show training's
+                policy.march_apart = env.march_apart[0]
+        else:
+            difficulty = None
         randomized = os.path.exists(ladder.dr_state_path(stage)) or \
             os.path.exists(os.path.join(ladder.run_dir(stage), "difficulty.json"))
         if rung and not args.median and randomized:
@@ -298,6 +366,10 @@ def main():
         if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
         env.set_body_difficulty(difficulty or 0.0)
+        if info is not None:
+            per = (difficulty_mod.load(run_dirs.path(run)) or {}).get("types") if not args.unassisted else None
+            env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
+                                for t, e in per.items()} if per else None)
         # the rung's other difficulty dials (hand-hold, shoves, depth, ...) where the
         # ladder has them now, as training sets them (train.py set_dials); without
         # this the stage kept its class defaults, the tops: no hand-hold at all.
@@ -308,11 +380,12 @@ def main():
                 env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
         # a difficulty per episode type (sumo/difficulty.py TypedAdapter): each episode
         # at its own type's dials, as training runs it (the body's only if randomized)
-        per = None
-        if rung and not args.unassisted:
-            per = (difficulty_mod.load(ladder.run_dir(stage)) or {}).get("types")
-        env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
-                            for t, e in per.items()} if per else None)
+        if info is None:
+            per = None
+            if rung and not args.unassisted:
+                per = (difficulty_mod.load(ladder.run_dir(stage)) or {}).get("types")
+            env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
+                                for t, e in per.items()} if per else None)
 
         goal_seen = read_goal(goal_path)
         goals = env.stage.goals()
@@ -337,7 +410,7 @@ def main():
         values = [policy.value(obs)]
         cut = False
         while True:
-            obs, r, term, trunc, info = env.step(policy(obs))
+            obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
             values.append(policy.value(obs))
             ret += r
             if term or trunc:
@@ -396,6 +469,21 @@ def main():
             time.sleep(0.25)            # a new goal request ends the wait
         if search is not None:
             search["t0"] = time.time()  # the next failure search starts after the wait
+
+
+def own_run_dials(env, run: str, info: dict, args) -> float | None:
+    """A run outside the ladder (run_info.json): its dials where its own training has got
+    to (its difficulty.json), as train.py sets them; with --unassisted their tops (the
+    dials at difficulty 1). Returns the body difficulty (None: the run's own body)."""
+    dials = difficulty_mod.parse_dials(info.get("dials") or "")
+    if not dials:
+        return None
+    state = difficulty_mod.load(run_dirs.path(run)) or {}
+    vals = difficulty_mod.dial_values(dials, 1.0 if args.unassisted else float(state.get("difficulty", 0.0)))
+    body = vals.pop("body", None)
+    if vals:
+        env.set_dials(vals)
+    return None if args.median else body
 
 
 def body_meta(env, difficulty: float | None) -> dict:

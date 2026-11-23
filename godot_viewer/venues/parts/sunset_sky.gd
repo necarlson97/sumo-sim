@@ -37,9 +37,11 @@ const SkyShader = preload("res://venues/sunset_sky.gdshader")
 @export var smog_amount := 0.55
 @export_group("Volcano")
 @export var volcano_azimuth := 22.7        # degrees, compass (0 north, -Z; 90 east, +X): Caldera's nearest active cone on the world map (data/world, `volcanoes`), 9 km NNE on its own island
-@export var volcano_width := 18.0          # degrees: half its base
-@export var volcano_height := 6.5          # degrees above the horizon
+@export var volcano_width := 40.0          # degrees: half its base (the cone's massif, seen from 9 km, spans ~90 degrees)
+@export var volcano_height := 31.0         # degrees above the horizon: the true angle of the 5.1 km cone 9 km off (world map heights, far_islands.py scales)
 @export var volcano_strength := 0.35       # how far it stands out of the haze (0: none)
+@export var volcano_rim := Vector3(0.3, 0.8, 0.0)    # rim light: width (deg), opacity on the sun's flank, share of that on the other (0: none)
+@export var volcano_aura := Vector3(0.1, 2.5, 2.0)   # aura: opacity at the edge, reach (deg), falloff (0: none)
 @export var plume_height := 14.0           # degrees above the crater
 @export var plume_lean := 0.6              # degrees across per degree up (+ toward higher azimuth)
 @export var plume_rise := 0.12             # degrees a second
@@ -100,9 +102,13 @@ func _make(v: Node) -> void:
 	m.set_shader_parameter("volcano_lit", _hsl(v, 0.74, 0.36, 0.0))
 	m.set_shader_parameter("volcano_shade", _hsl(v, 0.62, 0.26, -0.06))
 	m.set_shader_parameter("volcano_mix", volcano_strength)
-	m.set_shader_parameter("plume", _hsl(v, 0.66, 0.24, -0.05))
+	m.set_shader_parameter("volcano_rim", _hsl(v, 0.92, 0.95, 0.11))     # the clouds' rim
+	m.set_shader_parameter("volcano_rim_shape", volcano_rim)
+	m.set_shader_parameter("volcano_aura", Color.from_ok_hsl(0.25, 0.55, 0.975))   # far_islands.gd's cream
+	m.set_shader_parameter("volcano_aura_shape", volcano_aura)
+	m.set_shader_parameter("plume", _hsl(v, 0.475, 0.24, -0.05))     # (10% then 20% darker than 0.66)
 	m.set_shader_parameter("plume_mix", plume_strength)
-	m.set_shader_parameter("plume_tip", _hsl(v, 0.62, 0.55, 0.0))     # the stable's red, richer than the base's grey mauve
+	m.set_shader_parameter("plume_tip", _hsl(v, 0.446, 0.55, 0.0))  # (10% then 20% darker than 0.62)     # the stable's red, richer than the base's grey mauve
 	m.set_shader_parameter("plume_base", plume_base)
 	m.set_shader_parameter("plume_shape", Vector3(plume_height, plume_lean, plume_rise))
 	m.set_shader_parameter("crater_glow", _hsl(v, 0.80, 0.95, 0.06))

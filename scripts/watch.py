@@ -55,7 +55,7 @@ def main():
         ret, steps, info = 0.0, 0, {}
         values = [policy.value(obs)] if policy else None
         while True:
-            a = policy(obs) if policy else np.zeros(env.action_space.shape)
+            a = env.drive(0, policy, obs) if policy else np.zeros(env.action_space.shape)
             obs, r, term, trunc, info = env.step(a)
             if values is not None:
                 values.append(policy.value(obs))

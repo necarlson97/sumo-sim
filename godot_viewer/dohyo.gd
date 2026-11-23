@@ -51,17 +51,32 @@ func setup(radius: float) -> void:
 	hull.points = PackedVector3Array(top + foot)
 	CameraCollide.add_collider(self, CameraCollide.floor_shape(-DEPTH) + [hull])
 
-	# ring of bales, sunk to half their height; an even count puts a seam where
-	# the straw pattern wraps round
+	# ring of bales, sunk to half their height: runs of bales round the circle,
+	# broken by a gap where each tokudawara stands one bale's width further out.
+	# One mesh in the ring's frame, so the straw shader puts a seam between bales.
+	var bales := DohyoShape.ring_bales(radius)
+	var st_r := SurfaceTool.new()
+	st_r.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var run_a0 := 0.0
+	var run_rc := 0.0
+	var run_open := false
+	for k in bales.size() + 1:
+		var bl: Dictionary = bales[k % bales.size()]
+		if bl["toku"] or k == bales.size():
+			if run_open:
+				_arc_bale(st_r, run_rc, run_a0, float(bl["a"]) - float(bl["half"]) + (TAU if k == bales.size() else 0.0), BALE)
+				run_open = false
+			if bl["toku"] and k < bales.size():
+				_arc_bale(st_r, bl["rc"], float(bl["a"]) - float(bl["half"]), float(bl["a"]) + float(bl["half"]), BALE)
+		elif not run_open:
+			run_open = true
+			run_a0 = float(bl["a"]) - float(bl["half"])
+			run_rc = bl["rc"]
 	var rope := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = radius
-	torus.outer_radius = radius + 2.0 * BALE
-	torus.rings = 128
-	torus.ring_segments = 16
-	rope.mesh = torus
-	var count := 2 * roundi(TAU * (radius + BALE) / 0.62 / 2.0)
-	rope.material_override = _straw_mat(true, count)
+	rope.mesh = st_r.commit()
+	var mat := _straw_mat(true, bales.size())
+	mat.set_shader_parameter("phase", 0.5)       # bales centred on the axes: seams half a bale off
+	rope.material_override = mat
 	add_child(rope)
 
 	var edge := TOP - DohyoShape.value("edge_bale_inset")
@@ -77,6 +92,46 @@ func setup(radius: float) -> void:
 		bale.transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3(0, 0, 1), PI / 2.0),
 			Vector3(sin(a), 0, cos(a)) * edge)
 		add_child(bale)
+
+
+## A curved bale (or a run of them) along the circle of radius `rc` from angle
+## `a0` to `a1` (atan2(z, x)), a tube of radius `b` with round ends.
+func _arc_bale(st: SurfaceTool, rc: float, a0: float, a1: float, b: float) -> void:
+	const AROUND := 16
+	const CAP := 4
+	var n := maxi(2, ceili(absf(a1 - a0) / deg_to_rad(2.0)))
+	var rows := []          # rows of [pos, normal], each AROUND + 1 long: cap at a0 (pole first), tube, cap at a1
+	var ring_at := func(a: float, lat: float, dir: float) -> Array:
+		var rd := Vector3(cos(a), 0.0, sin(a))
+		var t := Vector3(-sin(a), 0.0, cos(a)) * dir
+		var c := rd * rc
+		var row := []
+		for j in AROUND + 1:
+			var phi := TAU * j / AROUND
+			var nrm := (rd * cos(phi) + Vector3.UP * sin(phi)) * cos(lat) + t * sin(lat)
+			row.append([c + nrm * b, nrm])
+		return row
+	for i in range(CAP, 0, -1):
+		rows.append(ring_at.call(a0, PI / 2.0 * i / CAP, -1.0))
+	for i in n + 1:
+		rows.append(ring_at.call(lerpf(a0, a1, float(i) / n), 0.0, 1.0))
+	for i in range(1, CAP + 1):
+		rows.append(ring_at.call(a1, PI / 2.0 * i / CAP, 1.0))
+	for r in rows.size() - 1:
+		for j in AROUND:
+			var q := [rows[r][j], rows[r][j + 1], rows[r + 1][j + 1], rows[r + 1][j]]
+			for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
+				var p0: Vector3 = tri[0][0]
+				var p1: Vector3 = tri[1][0]
+				var p2: Vector3 = tri[2][0]
+				var nn: Vector3 = tri[0][1] + tri[1][1] + tri[2][1]
+				if (p1 - p0).cross(p2 - p0).length_squared() < 1e-14:
+					continue      # degenerate at a pole
+				if (p1 - p0).cross(p2 - p0).dot(nn) > 0.0:    # Godot's front faces wind clockwise
+					tri = [tri[0], tri[2], tri[1]]
+				for v in tri:
+					st.set_normal(v[1])
+					st.add_vertex(v[0])
 
 
 ## One flat-shaded quad of the mound, its normal facing up / away from the
@@ -102,6 +157,8 @@ func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:
 		m.shader = load("res://dohyo.gdshader")    # opaque
 	m.set_shader_parameter("ring_radius", radius)
 	m.set_shader_parameter("bale", bale)
+	m.set_shader_parameter("toku_out", DohyoShape.value("tokudawara_out"))
+	m.set_shader_parameter("toku_tan", tan(PI / DohyoShape.value("ring_bales")))
 	m.set_shader_parameter("is_floor", is_floor)
 	m.set_shader_parameter("fade_to", Style.HORIZON)
 	if is_floor:

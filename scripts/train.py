@@ -455,6 +455,12 @@ def main():
     ap.add_argument("--rehearse-dials", default=None, metavar="JSON",
                     help="a file of {stage: {values: {dial: v}, types: {type: {dial: v}}}}: those rehearsed "
                          "stages run at these dials, not as finished rungs (ladder.py: rehearsing forward)")
+    ap.add_argument("--march-apart", "--step-apart", dest="march_apart", type=float, default=None,
+                    help="the gait's march_apart for wrestler A (gait.Gait.march_apart: 1 = marching by the march action "
+                         "alone); default: the init's (its _vecnormalize.pkl), 0 without; a 'march_apart' dial overrides")
+    ap.add_argument("--stage-set", default="", metavar="K=V,...",
+                    help="stage attributes to override on the rung's own workers, for experiments (as probe.py's), "
+                         "e.g. imitate_walk=1; bools take 1/0, numbers as numbers, else strings")
     ap.add_argument("--imitate", type=float, default=0.0,
                     help="helped imitation weight: on helped steps of a help declared \"imitate\" (stages.Stage.action_help, "
                          "docs/hand_holds.md), the squared "
@@ -464,6 +470,14 @@ def main():
                     help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
                          "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
                          "first chunk's --init); sumo/symmetric_ppo.py set_anchor. 0 = off")
+    ap.add_argument("--intent-label", "--honest-label", dest="intent_label", type=float, default=0.0, metavar="W",
+                    help="label wrestler A's walk command on every worker's steps (no help's target there) with the "
+                         "one asking the gait for the velocity the stage asks (env.SumoEnv.intent_label; stages that "
+                         "ask none get none), a label row of weight W in the imitation (needs --imitate); "
+                         "scripts/step_apart.py. 0 = off")
+    ap.add_argument("--anchor-free", default="", metavar="GROUPS",
+                    help="action groups the anchor leaves alone: 'gait' (the walk command and march; "
+                         "scripts/step_apart.py, which moves marching off the command)")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
@@ -533,6 +547,8 @@ def main():
                          "(an A/B of the imitation itself; stages.help_problems)")
     args = ap.parse_args()
 
+    from sumo.full_speed import opt_out
+    opt_out()                     # never parked on the E-cores, however it was launched
     torch.set_num_threads(args.torch_threads)
     if args.device.startswith("cuda") and not torch.cuda.is_available():
         print(f"--device {args.device}: no CUDA GPU here, training on the CPU", flush=True)
@@ -561,7 +577,32 @@ def main():
         stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
     if args.econ_weight is not None:
         stage_kwargs["econ_weight"] = args.econ_weight
+    if args.stage_set:
+        sset = {}
+        for kv in filter(None, args.stage_set.split(",")):
+            k, v = kv.split("=", 1)
+            old = getattr(STAGES[args.stage], k)
+            if isinstance(old, bool):
+                v = v.lower() in ("1", "true", "on", "yes")
+            elif isinstance(old, (int, float)):
+                v = type(old)(v)
+            sset[k] = v
+        stage_kwargs["stage_set"] = sset
+        print("stage set: " + "  ".join(f"{k}={v!r}" for k, v in sset.items()), flush=True)
+    # this process is training the run (runs/<run>/train_pid.json, removed on a clean exit;
+    # live.py tells the viewer, whose header then shows the run as training, ladder or not)
+    from sumo import ladder_pid
+    ladder_pid.write_trainer(run_dir)
     dials, adapter, diff_state = None, None, {}
+    # what this run trains, for anything that follows a run it can't tell from its name
+    # (live.py: a run outside the ladder, e.g. scripts/step_apart.py's): rewritten each chunk
+    with open(os.path.join(run_dir, "run_info.json"), "w") as f:
+        json.dump({"stage": args.stage, "wrestler": args.wrestler, "dials": args.dials or "",
+                   "stage_set": stage_kwargs.get("stage_set", {}), "rehearse": args.rehearse,
+                   # (live.py turns the intent labels on too, so its replays log them for the
+                   # body card's imitation rings)
+                   "imitate": args.imitate, "intent_label": args.intent_label,
+                   "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
     if args.stage in STAGES:          # the hand-hold's action help against its imitation (docs/hand_holds.md)
@@ -570,7 +611,7 @@ def main():
             raise SystemExit("train: " + "\n  ".join(bad) + "\n(--allow-unimitated to train it anyway)")
         for p in bad:
             print(f"WARNING (--allow-unimitated): {p}", flush=True)
-        if args.imitate > 0 and "imitate" not in STAGES[args.stage].action_help.values():
+        if args.imitate > 0 and "imitate" not in STAGES[args.stage].action_help.values() and not args.intent_label:
             print(f"--imitate {args.imitate}: {args.stage} declares no imitated help; nothing to imitate", flush=True)
     if args.dials:
         diff_state = diff_mod.load(run_dir) or {}
@@ -691,6 +732,29 @@ def main():
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
+    # the gait it trains on (gait.Gait.march_apart, wrestler A on every worker), pickled with
+    # the policy so whoever runs it later (opponent.FrozenPolicy) uses the same: the
+    # "march_apart" dial's top while one drives it (scripts/step_apart.py), else --march-apart,
+    # else the init's own (0 for policies from before 2026-11-22)
+    init_apart = 0.0
+    if args.init and os.path.exists(args.init[:-4] + "_vecnormalize.pkl"):
+        with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
+            vn_d = pickle.load(f).__dict__
+            init_apart = float(vn_d.get("march_apart", vn_d.get("step_apart", 0.0)) or 0.0)   # (step_apart until 2026-11-22)
+    if dials and "march_apart" in dials:
+        venv.march_apart = float(dials["march_apart"][1])
+        print(f"march_apart: dial {dials['march_apart'][0]:g} -> {dials['march_apart'][1]:g} "
+              f"(the init's {init_apart:g})", flush=True)
+    else:
+        venv.march_apart = init_apart if args.march_apart is None else float(args.march_apart)
+        venv.env_method("set_dials", {"march_apart": venv.march_apart}, own=False)
+        if venv.march_apart or init_apart:
+            print(f"march_apart {venv.march_apart:g} (the init's {init_apart:g})", flush=True)
+    if args.intent_label > 0:
+        if args.imitate <= 0:
+            raise SystemExit("--intent-label needs --imitate (its rows are imitation labels)")
+        venv.env_method("set_intent_label", args.intent_label)
+        print(f"walk command intent labels at weight {args.intent_label} on every worker", flush=True)
     mask_privileged(model)
     if args.kl_lr:
         lr0 = model.setup_adaptive_lr(args.kl_lr, args.lr, os.path.join(run_dir, "lr.json"))
@@ -747,15 +811,30 @@ def main():
         with open(a_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             a_vn = pickle.load(f)
         anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
+        from sumo.wrestler import A_GAIT, A_MARCH
+        free = {"gait": [*range(A_GAIT.start, A_GAIT.stop), A_MARCH]}
+        free_dims = [i for name in filter(None, args.anchor_free.split(",")) for i in free[name]]
         model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=widen_obs_rms(a_vn),
-                         teacher_eps=a_vn.epsilon)
-        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}", flush=True)
+                         teacher_eps=a_vn.epsilon, free=free_dims)
+        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}"
+              + (f", leaving actions {free_dims} free" if free_dims else ""), flush=True)
 
     if args.imitate > 0:
         if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh):
             model.set_symmetry(0.0)
-        model.set_imitate(args.imitate)
-        print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
+        help_mode = stage_kwargs.get("stage_set", {}).get("help_mode", getattr(STAGES.get(args.stage), "help_mode", None))
+        if help_mode == "cues":              # self-distillation: the chunk's starting policy, frozen, on the cued view
+            if not args.init:
+                raise SystemExit("help_mode cues needs --init: its frozen copy is the self-distillation teacher")
+            with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
+                i_vn = pickle.load(f)
+            i_teacher = load_init(args.init, venv, dict(device=model.device), PPO).policy
+            model.set_imitate(args.imitate, teacher=i_teacher, teacher_rms=widen_obs_rms(i_vn), teacher_eps=i_vn.epsilon)
+            print(f"helped imitation {args.imitate}, help_mode cues: every action toward the frozen {args.init} "
+                  f"on the cued inputs, from the unhelped ones", flush=True)
+        else:
+            model.set_imitate(args.imitate)
+            print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

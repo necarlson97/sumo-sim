@@ -50,7 +50,7 @@ def run_to(env, obs, policy, until: float, log: list):
     """Step `env` with `policy` until env.t reaches `until` or the episode ends."""
     done = False
     while env.t < until - 1e-9 and not done:
-        obs, r, term, trunc, info = env.step(policy(obs))
+        obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
         done = term or trunc
         log.append((obs.copy(), r, term, trunc, json.dumps(info, sort_keys=True, default=_default)))
     return obs, done

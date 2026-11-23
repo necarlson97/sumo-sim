@@ -5,7 +5,11 @@
 // bloom and a slight twinkle; shooting stars live in `lanes`, each with its own period,
 // one streak per period at a hashed moment, drawn in the gnomonic plane round its start
 // (where its great circle is a straight line). `star_strength` scales how much of them
-// shows (a pale day sky: faint). Needs `now`. fwidth only at the top level (inside a
+// shows (a pale day sky: faint). With `real_stars` (night_sky.gd's default) the stars are
+// the real sky's instead (sky_catalogue.gd's textures from data/stars.json: an index whose
+// texel names the up to two stars within reach of it, and the stars), turned by `sky_frame` (world direction to
+// equatorial, venue.gd sky_frame(): the sun's time, date and latitude), sized by magnitude
+// and tinted by B-V among the same three off-whites. Needs `now`. fwidth only at the top level (inside a
 // branch it draws dashed seams): hand `px` in.
 
 const int MAX_LANES = 4;
@@ -23,6 +27,13 @@ uniform float bloom = 0.35;             // the bloom's strength at the star's ed
 uniform float bloom_reach = 2.2;        // ... and how far out it goes (star radii)
 uniform float twinkle = 0.12;           // the size's wobble
 uniform float horizon_fade = 0.12;      // sin elevation the stars fade in over
+// the real sky (sky_catalogue.gd)
+uniform bool real_stars = false;
+uniform sampler2D star_index : filter_nearest, repeat_disable;   // RGBA8: (R*256+G) - 1, (B*256+A) - 1
+uniform sampler2D star_data : filter_nearest, repeat_disable;    // a star a texel: unit direction, packed mag + B-V
+uniform mat3 sky_frame = mat3(1.0);     // world direction -> equatorial (z the celestial pole)
+uniform vec3 star_mags = vec3(5.5, -1.0, 1.3);   // faintest shown, brightest, power: size share = ((faintest - mag) / (faintest - brightest))^power
+uniform float faint_alpha = 0.8;        // the faintest's opacity (the brightest 1)
 // shooting stars
 uniform vec4 lanes[MAX_LANES];          // period (s), duration (s), length (rad), offset
 uniform int lane_n = 2;
@@ -81,6 +92,50 @@ vec4 stars(vec3 d, float px) {
 	return vec4(col, cover);
 }
 
+// equatorial direction q's texel in the index's octahedral map (scripts/star_catalogue.py)
+ivec2 star_texel(vec3 q) {
+	vec2 p = q.xy / (abs(q.x) + abs(q.y) + abs(q.z));
+	if (q.z < 0.0) {
+		p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+	}
+	int n = textureSize(star_index, 0).x;
+	return clamp(ivec2((p * 0.5 + 0.5) * float(n)), ivec2(0), ivec2(n - 1));
+}
+
+// catalogue star i (-1: none) seen at equatorial q: cover in a, colour in rgb
+vec4 real_star(int i, vec3 q, float px) {
+	if (i < 0) {
+		return vec4(0.0);
+	}
+	int w = textureSize(star_data, 0).x;
+	vec4 s = texelFetch(star_data, ivec2(i % w, i / w), 0);
+	float mag = floor(s.a) / 100.0 - 2.0;
+	if (mag > star_mags.x) {
+		return vec4(0.0);
+	}
+	float bv = fract(s.a) * 2.4 - 0.4;
+	float b = pow(clamp((star_mags.x - mag) / (star_mags.x - star_mags.y), 0.0, 1.0), star_mags.z);
+	float hz = fract(sin(dot(s.xyz, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+	float dist = length(q - s.xyz);
+	float r = mix(star_size.x, star_size.y, b);
+	r *= 1.0 + twinkle * sin(now * (1.3 + 2.0 * hz) + hz * 40.0);
+	float rr = max(r, px * min_px);
+	float dim = r / rr;
+	float disc = clamp((rr - dist) / px + 0.5, 0.0, 1.0) * mix(0.55, 1.0, dim);
+	float glow = bloom * (0.4 + b) * exp(-max(dist - rr, 0.0) / (rr * bloom_reach * 0.35)) * step(rr, dist);
+	float a = max(disc, glow) * mix(faint_alpha, 1.0, b);
+	vec3 sc = bv < 0.35 ? mix(star_b, star_c, smoothstep(-0.1, 0.35, bv)) : mix(star_c, star_a, smoothstep(0.35, 1.2, bv));
+	return vec4(sc, a);
+}
+
+vec4 stars_real(vec3 d, float px) {
+	vec3 q = normalize(sky_frame * d);
+	ivec4 ix = ivec4(round(texelFetch(star_index, star_texel(q), 0) * 255.0));
+	vec4 a = real_star(ix.r * 256 + ix.g - 1, q, px);
+	vec4 b = real_star(ix.b * 256 + ix.a - 1, q, px);
+	return b.a > a.a ? b : a;
+}
+
 // a shooting star from lane l: cover and colour
 vec4 shooting(vec3 d, float px, int l) {
 	vec4 ln = lanes[l];
@@ -131,7 +186,7 @@ vec4 shooting(vec3 d, float px, int l) {
 // the stars and the shooting stars over colour c at direction d (elevation e > 0)
 vec3 sky_stars(vec3 c, vec3 d, float px) {
 	float fade = smoothstep(0.0, horizon_fade, d.y) * star_strength;
-	vec4 st = stars(d, px);
+	vec4 st = real_stars ? stars_real(d, px) : stars(d, px);
 	c = mix(c, st.rgb, st.a * fade);
 	for (int l = 0; l < MAX_LANES; l++) {
 		if (l >= lane_n) {

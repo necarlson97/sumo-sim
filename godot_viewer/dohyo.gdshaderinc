@@ -10,6 +10,8 @@ uniform vec3 shade : source_color = vec3(0.70, 0.68, 0.84);
 uniform vec3 fade_to : source_color = vec3(0.95, 0.93, 0.90);
 uniform float ring_radius = 2.275;
 uniform float bale = 0.08;
+uniform float toku_out = 0.16;       // the tokudawara stand this much further out ...
+uniform float toku_tan = 0.1584;     // ... within this tan of an axis (half a bale's span)
 uniform float line_x = 0.85;
 uniform bool is_floor = false;
 uniform vec2 fade = vec2(7.0, 16.0);
@@ -164,7 +166,8 @@ void fragment() {
 		f = smoothstep(fade.x, fade.y, r);
 	} else {
 		// janome: smoother, lighter sand outside the bales
-		float j0 = ring_radius + 2.0 * bale;
+		float j0 = ring_radius + 2.0 * bale
+			+ (min(abs(p.x), abs(p.y)) < toku_tan * max(abs(p.x), abs(p.y)) ? toku_out : 0.0);
 		float janome = smoothstep(j0, j0 + 0.03, r) * (1.0 - smoothstep(j0 + 0.30, j0 + 0.36, r));
 		c = mix(c, sand * (0.985 + 0.03 * speck), janome * 0.85);
 		// shikiri-sen: two short white lines across the middle

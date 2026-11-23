@@ -1,7 +1,9 @@
 {
-  "_comment": "The dohyo's shape, in metres, read by both sumo/dohyo.py (physics) and godot_viewer/dohyo_shape.gd (drawing). The clay top is at height 0; the ring of bales sits sunk to half its height, its inner edge at ring_radius.",
+  "_comment": "The dohyo's shape, in metres, read by both sumo/dohyo.py (physics) and godot_viewer/dohyo_shape.gd (drawing). The clay top is at height 0; the ring of bales sits sunk to half its height, its inner edge at ring_radius. The ring is ring_bales equal bales; the four on the axes (the tokudawara, at the compass points) are set tokudawara_out further out, leaving a gap in the circle. A wrestler is out only past the bales' outer edge.",
   "ring_radius": 2.275,
   "bale_radius": 0.08,
+  "ring_bales": 20,
+  "tokudawara_out": 0.16,
   "clay_top_half": 3.35,
   "clay_base_half": 4.0,
   "clay_height": 0.5,

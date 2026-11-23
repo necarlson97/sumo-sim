@@ -48,7 +48,7 @@ const LENGTH := 40.0           # s, the whole scene by default
 const FADE := 0.8              # s each fade takes
 const HOLD := 1.2              # s standing still after fading in, and before fading out
 const RAMP := 2.5              # s to get up to speed, and to slow down again
-const OUT := 0.45              # m from the bales' outer edge to the walkers' circle
+const OUT := 0.45              # m from the tokudawara's outer edge to the walkers' circle
 const SPACING := 0.95          # m of circle per walker, at least (the circle grows for more) ...
 const EDGE_IN := 0.3           # ... but stays this far inside the mound's top edge
 const POLE_R := 0.018
@@ -210,7 +210,7 @@ func _build_fade() -> void:
 
 func _build_walkers() -> void:
 	var n := flags.size()
-	var bale_out := DohyoShape.value("ring_radius") + 2.0 * DohyoShape.value("bale_radius")
+	var bale_out := DohyoShape.value("ring_radius") + 2.0 * DohyoShape.value("bale_radius") + DohyoShape.value("tokudawara_out")
 	ring_r = clampf(n * SPACING / TAU, bale_out + OUT, DohyoShape.value("clay_top_half") - EDGE_IN)
 	ring_r = maxf(ring_r, bale_out + OUT)
 	lap = TAU * ring_r

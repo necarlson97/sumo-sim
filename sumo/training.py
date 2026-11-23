@@ -10,6 +10,8 @@ MP_START = "forkserver" if "forkserver" in mp.get_all_start_methods() else "spaw
 
 
 def _make(stage: str, seed: int, stage_kwargs: dict | None, env_kwargs: dict | None):
+    from .full_speed import opt_out
+    opt_out()                              # (runs in the worker: keep it off the E-cores)
     from .env import SumoEnv
     env = SumoEnv(stage, stage_kwargs=stage_kwargs, **(env_kwargs or {}))
     env.reset(seed=seed)

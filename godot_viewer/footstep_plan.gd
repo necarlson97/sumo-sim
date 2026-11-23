@@ -1,9 +1,9 @@
 extends Node3D
-## Recover's planned catch step (sumo/recover.py StepPlan: the step_plan / step_bonus reward
-## terms) on the clay, in the stepping wrestler's colour:
+## Recover's planned catch footstep (sumo/recover.py FootstepPlan: the footstep_plan / footstep_bonus reward
+## terms) on the clay, in the colour of the wrestler taking it:
 ##   * while a plan is open: the planned foot's footprint at the spot (the capture footprint's
 ##     art, toes along the heading; a right foot mirrored), faint while it waits for the foot to
-##     lift and solid once it is up (WAIT_FADE); a dashed line from the stepping sole to it
+##     lift and solid once it is up (WAIT_FADE); a dashed line from the swing sole to it
 ##     (its length is the miss the pay is taken from); round the spot two rings, `sigma` (the
 ##     pay falls to 1 / e there; ink) and `near` (nothing paid past it; soft ink);
 ##   * when it closes, for HOLD s, fading: a landing turns the footprint and the line (frozen
@@ -14,7 +14,7 @@ extends Node3D
 ## The spot is re-aimed every control step (where the XCoM will be when the foot lands), so it
 ## runs ahead of the event_icons capture footprint as the fall speeds up.
 ##
-## From the replay's "step_plan" (sumo/replay.py): {feet (the foot bodies, left, right), rows
+## From the replay's "footstep_plan" (sumo/replay.py): {feet (the foot bodies, left, right), rows
 ## (per frame [foot, x, z, state, miss, bonus] or null), sigma, near, lift, land}.
 ## `closes` lists every plan's end for shot_plan.gd's moments: {t, state, miss, bonus}.
 
@@ -53,15 +53,15 @@ var _ring_s: MeshInstance3D
 var _ring_n: MeshInstance3D
 var _pop: MeshInstance3D
 var _label: Label3D
-var _sole_at := {}            # closing frame -> where the stepping sole came down (world, on the clay)
+var _sole_at := {}            # closing frame -> where the swing sole came down (world, on the clay)
 
 
-## False if the replay has no planned steps (then nothing is built). `foot_mat` / `x_mat`:
+## False if the replay has no planned footsteps (then nothing is built). `foot_mat` / `x_mat`:
 ## event_icons' floor art for the footprint and the X (null skips that mark), `plane` its 1 m
 ## PlaneMesh, `colour` the wrestler's. "lift" / "land" (the most a landing pays) aren't drawn:
 ## the label gives the pay.
 func setup(data: Dictionary, bodies: Array, foot_mat: Material, x_mat: Material, plane: Mesh, colour: Color) -> bool:
-	var sp = data.get("step_plan")
+	var sp = data.get("footstep_plan", data.get("step_plan"))   # ("step_plan" in replays before 2026-11-22)
 	if not sp is Dictionary or bodies.is_empty():
 		return false
 	dt = data["dt"]

@@ -91,3 +91,56 @@ def running() -> str | None:
     if tok is None or (d.get("started") is not None and tok != 0 and tok != d["started"]):
         return None
     return d.get("run") or ""
+
+
+# ---------------------------------------------------------------------- trainers
+# Any train.py process, ladder or not: runs/<run>/train_pid.json ({"pid", "started"}),
+# written when it starts and removed on a clean exit, so live.py can tell the viewer
+# which runs are training right now (a one-off like scripts/step_apart.py's too).
+TRAINER_FILE = "train_pid.json"
+
+
+def write_trainer(run_dir: str) -> None:
+    """Record this process as training the run in `run_dir`, until it exits."""
+    import atexit
+    path = os.path.join(run_dir, TRAINER_FILE)
+    os.makedirs(run_dir, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"pid": os.getpid(), "started": start_token(os.getpid())}, f)
+    os.replace(tmp, path)
+
+    def remove():
+        try:
+            with open(path) as f:
+                if json.load(f).get("pid") == os.getpid():
+                    os.remove(path)
+        except (OSError, ValueError):
+            pass
+    atexit.register(remove)
+
+
+def trainer_alive(run_dir: str) -> bool:
+    """A train.py process is training the run in `run_dir` now (its train_pid.json, and
+    the process still alive with the same start time)."""
+    try:
+        with open(os.path.join(run_dir, TRAINER_FILE)) as f:
+            d = json.load(f)
+        pid = int(d["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    tok = start_token(pid)
+    return tok is not None and (d.get("started") is None or tok == 0 or tok == d["started"])
+
+
+def training_runs() -> list[str]:
+    """Every run (folder name, in runs/ or runs/_live/) a train.py process is training now."""
+    import glob
+    out = []
+    found = glob.glob(os.path.join(run_dirs.RUNS, "*", TRAINER_FILE))
+    found += glob.glob(os.path.join(run_dirs.LIVE, "*", TRAINER_FILE))
+    for f in found:
+        d = os.path.dirname(f)
+        if trainer_alive(d):
+            out.append(os.path.basename(d))
+    return sorted(set(out))

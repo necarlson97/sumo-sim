@@ -5,9 +5,10 @@ extends "res://venues/venue_part.gd"
 ## as a floor, in the `gravel` roles: grit and pebbles, the mound's spill round
 ## its foot) under a plush slab of snow `thick` (4 cm) deep, cut away along the
 ## paths and round the mound (`clear_half`), the cut edge a rounded lip; and the
-## mountain falling away from the plateau's edge in flat-shaded facets, steep at
-## first, spurs (`ridges`) dropping slower, rock showing on the steepest faces,
-## down `depth` m to the sea of cloud (summit_sky.gd: the far_islands summit
+## mountain: a fluted rock pillar falling sheer from the plateau's edge and
+## flaring out lower down, with one ridge (the hikers' way up, where the south
+## path leaves) bending down from it, all flat-shaded facets, snow where they
+## face up, down `depth` m to the sea of cloud (summit_sky.gd: the far_islands summit
 ## scan's depth), where the surface is cut along a wobbly line so it sinks into
 ## the sky's cloud behind it. Snow is snow.gdshader (glints, drifts).
 ##
@@ -86,31 +87,64 @@ const DohyoShape = preload("res://dohyo_shape.gd")
 		paths = v
 		changed()
 @export_group("Mountain")
-@export var depth := 0.0:                       # m down to the cloud (0: the sky part's depth())
+@export var depth := 2000.0:                    # m the mountain goes down (cloud_layer.gd hides all but its top)
 	set(v):
 		depth = v
 		changed()
-@export var reach := 3200.0:                    # m out from the plateau's edge the mesh goes
+## the pillar: sheer under the plateau's edge, flaring out lower down: at a share
+## u of the way down to the cloud its walls stand `flare` x depth x u^`flare_power`
+## out from the edge
+@export var flare := 0.22:
 	set(v):
-		reach = v
+		flare = v
 		changed()
-@export var steep := 0.75:                      # below the shoulder, drop ~ s^steep
+@export var flare_power := 2.6:
 	set(v):
-		steep = v
+		flare_power = v
 		changed()
-## the shoulder past the edge before the cliffs: [length m, slope] on the faces
-## and on the spurs. Steeper than the eye's line from the ring (~0.25) and the
-## mountain hides behind the plateau's edge, so these are what show from there.
-@export var shoulder := Vector4(45.0, 0.2, 300.0, 0.14):
+## vertical fluting: `columns` round the pillar, each standing out up to
+## x + y * (m down) m
+@export var columns := 72:
 	set(v):
-		shoulder = v
+		columns = v
 		changed()
-## spurs: [bearing degrees, strength 0..1, half-width degrees]
-@export var ridges := [Vector3(35, 1.0, 9), Vector3(150, 0.8, 7), Vector3(215, 1.0, 10), Vector3(300, 0.7, 6)]:
+@export var fluting := Vector2(1.2, 0.04):
 	set(v):
-		ridges = v
+		fluting = v
 		changed()
-@export var jitter := 0.09:                     # share of the drop facets wander by
+## the ridge the hikers came up: leaving the plateau at `ridge_bearing` (degrees,
+## heading `ridge_heading`), `ridge_length` m long, bending by `ridge_bend` rad
+## (an S), down to under the cloud; its crest `ridge_crest` m wide (top .. foot
+## of the ridge), its flanks out `ridge_flank` m per m down
+@export var ridge_bearing := 172.0:
+	set(v):
+		ridge_bearing = v
+		changed()
+@export var ridge_heading := 168.0:
+	set(v):
+		ridge_heading = v
+		changed()
+@export var ridge_length := 3400.0:
+	set(v):
+		ridge_length = v
+		changed()
+@export var ridge_bend := 0.55:
+	set(v):
+		ridge_bend = v
+		changed()
+@export var ridge_crest := Vector2(3.0, 16.0):
+	set(v):
+		ridge_crest = v
+		changed()
+@export var ridge_steepen := 2.0:               # the crest drops ~ u^this: gentle at first
+	set(v):
+		ridge_steepen = v
+		changed()
+@export var ridge_flank := 0.5:
+	set(v):
+		ridge_flank = v
+		changed()
+@export var jitter := 0.25:                     # how much the facets wander
 	set(v):
 		jitter = v
 		changed()
@@ -126,14 +160,8 @@ const DohyoShape = preload("res://dohyo_shape.gd")
 var _snow_mat: ShaderMaterial
 
 
-func _depth(v: Node) -> float:
-	if depth > 0.0:
-		return depth
-	if v:
-		for p in v._parts(v, []):
-			if p.has_method("depth") and p.has_method("sky"):
-				return p.depth(v)
-	return 2000.0
+func _depth(_v: Node) -> float:
+	return depth
 
 
 ## The plateau's edge radius at compass bearing `az` (radians; 0 north, -Z).
@@ -391,8 +419,7 @@ func _snow(v: Node) -> ShaderMaterial:
 		if w.length() > 0.01:
 			m.set_shader_parameter("drift_dir", w.normalized())
 	m.set_shader_parameter("glint", glint)
-	var y0 := global_position.y if is_inside_tree() else 0.0
-	m.set_shader_parameter("cloud_y", y0 - _depth(v))
+	# (no cloud cut: cloud_layer.gd's real layer covers the mountain)
 	return m
 
 
@@ -427,65 +454,130 @@ func _flat_poly(st: SurfaceTool, poly: PackedVector2Array, y: float) -> void:
 			st.add_vertex(p)
 
 
-## The mountain below the plateau's edge `P` (at height `top`), faceted.
+## The mountain under the plateau's edge `P` (at height `top`): the pillar and
+## the ridge, faceted, down past `drop_to` (the cloud cuts them there).
 func _mountain(P: PackedVector2Array, top: float, drop_to: float) -> ArrayMesh:
-	var rings := PackedFloat32Array([0.0, 0.5, 1.5, 4.0, 9.0, 16.0, 26.0, 38.0, 52.0, 70.0, 95.0, 130.0, 180.0, 240.0, 310.0, 400.0, 520.0, 700.0, 950.0, 1300.0, 1800.0, 2400.0, reach])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var n := P.size()
-	var grid := []
-	for ri in rings.size():
-		var s := rings[ri]
-		var row := []
-		for i in n:
-			var p := P[i]
-			var az := atan2(p.x, -p.y)
-			var w := 0.0
-			for r in ridges:
-				var d := absf(wrapf(az - deg_to_rad(r.x), -PI, PI))
-				var hw := deg_to_rad(r.z)
-				if d < hw:
-					w = maxf(w, r.y * (0.5 + 0.5 * cos(PI * d / hw)))
-			var dr := _drop(s, w, drop_to)
-			if s > 0.0:
-				dr += jitter * rng.randf_range(-1.0, 1.0) * minf(dr, (rings[mini(ri + 1, rings.size() - 1)] - s) * 0.6 + 1.0)
-			var out := p.normalized()
-			var side := Vector2(-out.y, out.x) * (s * 0.04 * rng.randf_range(-1.0, 1.0) if s > 2.0 else 0.0)
-			var xz := p + out * s + side
-			row.append(Vector3(xz.x, top - dr, xz.y))
-		grid.append(row)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ri in rings.size() - 1:
+	var D := drop_to + 300.0
+	# the pillar: rings down its walls, closer together near the top
+	var downs := PackedFloat32Array([0.0, 0.4])
+	var d := 2.0
+	while d < D:
+		downs.append(d)
+		d = d * 1.45 + 3.0
+	downs.append(D)
+	var n := maxi(columns, 12)
+	var col := PackedFloat32Array()
+	for i in n:
+		col.append(rng.randf())
+	var grid := []
+	var last_out := PackedFloat32Array()
+	last_out.resize(n)
+	for ri in downs.size():
+		var dn := downs[ri]
+		var u := dn / drop_to
+		var row := []
+		for i in n:
+			var az := TAU * i / n
+			var e := edge_r(az)
+			var out := flare * drop_to * pow(u, flare_power)
+			if ri > 0:
+				out += 0.3 + col[i] * minf(dn * 0.4, fluting.x + fluting.y * dn) + jitter * rng.randf() * (1.0 + dn * 0.01)
+				# only ever out going down: never in and out again
+				out = maxf(out, last_out[i] + 0.02 * (dn - downs[ri - 1]))
+			last_out[i] = out
+			var y := top - dn
+			var xz := _dir(az) * (e + out)
+			row.append(Vector3(xz.x, y, xz.y))
+		grid.append(row)
+	for ri in downs.size() - 1:
 		for i in n:
 			var j := (i + 1) % n
 			var a: Vector3 = grid[ri][i]
 			var b: Vector3 = grid[ri][j]
 			var c: Vector3 = grid[ri + 1][j]
-			var d: Vector3 = grid[ri + 1][i]
-			_tri(st, a, b, c)
-			_tri(st, a, c, d)
+			var e: Vector3 = grid[ri + 1][i]
+			var hint := Vector3(a.x + c.x, 0.0, a.z + c.z)
+			_tri_out(st, a, b, c, hint)
+			_tri_out(st, a, c, e, hint)
+	_ridge(st, rng, top, drop_to)
 	return st.commit()
 
 
-## m the ground has dropped `s` m past the plateau's edge, on a spur by `w`
-## (0 a face .. 1 a spur's crest): a rounded lip, the shoulder, then
-## concave cliffs (~s^steep) down to `drop_to` + 250 at `reach`.
-func _drop(s: float, w: float, drop_to: float) -> float:
-	var L := lerpf(shoulder.x, shoulder.z, w)
-	var a := lerpf(shoulder.y, shoulder.w, w)
-	var lip_d := 2.0
-	var d := a * s * s / (2.0 * lip_d) if s < lip_d else a * (s - lip_d * 0.5)
-	if s <= L:
-		return d
-	var base := a * (L - lip_d * 0.5)
-	var k := (drop_to + 250.0 - base - a * (reach - L)) / pow(reach - L + 1.0, steep)
-	return base + a * (s - L) + k * (pow(s - L + 1.0, steep) - 1.0)
+## The south ridge: a fin along a bending crest, sections across it from the
+## foot of one flank over the crest to the other's foot.
+func _ridge(st: SurfaceTool, rng: RandomNumberGenerator, top: float, drop_to: float) -> void:
+	if ridge_length <= 0.0:
+		return
+	var az := deg_to_rad(ridge_bearing)
+	var at := _dir(az) * (edge_r(az) - 3.0)
+	var h0 := deg_to_rad(ridge_heading)
+	var N := 70
+	var foot := top - drop_to - 300.0
+	var secs := []
+	var prev_u := 0.0
+	for k in N + 1:
+		var u := pow(float(k) / N, 1.5)
+		if k > 0:
+			var um := (u + prev_u) * 0.5
+			var hd := h0 + ridge_bend * sin(um * PI * 1.6)
+			at += _dir(hd) * (u - prev_u) * ridge_length
+		prev_u = u
+		var hd2 := h0 + ridge_bend * sin(u * PI * 1.6)
+		var side := Vector2(-_dir(hd2).y, _dir(hd2).x)
+		# the crest: a gentle saddle off the plateau (gentler than the eye's line
+		# from the ring, so it shows from there), steepening (with steps)
+		var drop := (drop_to + 200.0) * (0.02 * u + 0.98 * pow(u, ridge_steepen))
+		if k > 0 and k < N:
+			drop += jitter * rng.randf_range(-1.0, 1.0) * minf(drop * 0.03, 15.0)
+		var cy := top - thick - 0.02 - drop     # (just under the plateau's gravel, where they overlap)
+		var cw := lerpf(ridge_crest.x, ridge_crest.y, u) * 0.5 * (1.0 + (jitter * rng.randf_range(-0.6, 0.6) if k > 0 else 0.0))
+		var below := maxf(cy - foot, 1.0)
+		# across, from the left foot over the crest to the right foot
+		var pts := []
+		var shares := [1.0, 0.62, 0.32, 0.12, 0.0]
+		for sgn in [-1.0, 1.0]:
+			var lst := []
+			for f in shares:
+				var dy: float = below * f
+				var off: float = cw + (1.2 if f > 0.0 else 0.0) + ridge_flank * dy
+				if f > 0.0 and f < 1.0:
+					off += jitter * rng.randf_range(-1.0, 1.0) * dy * 0.15
+					dy += jitter * rng.randf_range(-1.0, 1.0) * dy * 0.08
+				if f == 0.0:
+					dy = 0.0
+				elif f < 0.2:
+					dy = minf(dy, 1.5 + dy * 0.02)
+					off = cw + 2.0 + dy * 0.6
+				var xz: Vector2 = at + side * sgn * off
+				lst.append(Vector3(xz.x, cy - dy, xz.y))
+			if sgn > 0.0:
+				lst.reverse()
+			pts.append_array(lst)
+		# (left foot .. left crest, right crest .. right foot)
+		secs.append(pts)
+	for k in N:
+		var A: Array = secs[k]
+		var B: Array = secs[k + 1]
+		for m in A.size() - 1:
+			var a: Vector3 = A[m]
+			var b: Vector3 = A[m + 1]
+			var c: Vector3 = B[m + 1]
+			var e: Vector3 = B[m]
+			var mid: Vector3 = (A[4] + A[5]) * 0.5
+			var hint := (a + c) * 0.5 - mid
+			hint.y = maxf(hint.y, 0.0) + 2.0
+			_tri_out(st, a, b, c, hint)
+			_tri_out(st, a, c, e, hint)
 
 
-static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+## A flat-shaded triangle facing `hint` (its normal turned toward it).
+static func _tri_out(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, hint: Vector3) -> void:
 	var nn := (b - a).cross(c - a).normalized()
-	if nn.y < 0.0:
+	if nn.dot(hint) < 0.0:
 		nn = -nn
 	else:
 		var t := b

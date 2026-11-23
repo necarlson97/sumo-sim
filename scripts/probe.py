@@ -133,7 +133,7 @@ def main():
         ret, values = 0.0, [policy.value(obs)]
         leg_hits = []                    # (t, A part, B part): A's leg touching B's leg
         while True:
-            obs, r, term, trunc, info = env.step(policy(obs))
+            obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
             if args.trips is not None:
                 d = env.data
                 for c in d.contact[:d.ncon]:

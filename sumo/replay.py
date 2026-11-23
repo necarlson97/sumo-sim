@@ -97,6 +97,14 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
     base = log.get("height_base", [])
     if len(base) == n_frames and any(abs(b - 1.0) > 1e-6 for b in base):
         out["height_base"] = r3(base)
+    # the imitation target of the step that led to the frame (Stage.imitation, docs/hand_holds.md),
+    # for the body card's gyoji-coloured rings (body_stamina.gd): null, or {w (the row's weight
+    # in the imitation loss: 1 a helped step, Stage.label_weight a DAgger label on an unhelped
+    # one), k (the share of the action the help carried out: 0 on a label), dims (the action
+    # indices imitated), to (their targets, same order)}; absent if no frame had one
+    imi = log.get("imitate", [])
+    if len(imi) == n_frames and any(x is not None for x in imi):
+        out["imitate"] = imi
     lead = sum(getattr(env, "control_log", []))
     if values and lead and len(values) + lead == n_frames:
         values = [values[0]] * lead + list(values)    # no policy ran during a recorded lead-in
@@ -291,8 +299,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         w = env.me
         data["stall"] = {"body": int(w.b["pelvis"]) - 1, "level": slog,
                          "ok_dist": float(getattr(env.stage, "ok_dist", 0.0))}
-    # recover's planned catch step (recover.StepPlan, the step_plan / step_bonus reward
-    # terms), for the viewer's ground marker (godot_viewer/step_plan.gd): {feet (the two
+    # recover's planned catch footstep (recover.FootstepPlan, the footstep_plan / footstep_bonus reward
+    # terms), for the viewer's ground marker (godot_viewer/footstep_plan.gd): {feet (the two
     # foot geoms' body indices, left, right), rows (per frame [foot 0/1, spot x, z (world,
     # Godot axes), state, miss m, bonus], null = no plan; states 0 waiting for the lift, 1 in
     # the air, 2 landed and paid, 3 landed past `near`, 4 dropped: 2-4 only on the closing
@@ -302,7 +310,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     plan = getattr(env.stage, "_plan", None)
     if plan is not None and plog and len(plog) == len(frames) and any(p is not None for p in plog):
         m, w = env.model, env.me
-        data["step_plan"] = {"feet": [int(m.geom_bodyid[int(g)]) - 1 for g in w.foot_geoms],
+        data["footstep_plan"] = {"feet": [int(m.geom_bodyid[int(g)]) - 1 for g in w.foot_geoms],
                              "rows": [None if p is None else [p[0], p[1], round(-p[2], 4), *p[3:]] for p in plog],
                              "sigma": plan.sigma, "near": plan.near, "lift": plan.lift, "land": plan.land}
     # the spot the stage wants the wrestler to reach, for the viewer's O-and-arrow

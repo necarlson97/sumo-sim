@@ -29,6 +29,8 @@ var skin := Color.WHITE
 var line := Color.WHITE
 var action := 0.0
 var base := 1.0
+var ring := Color.WHITE               # a second ring outside the outline (body_stamina.gd's
+var ring_w := 0.0                     # imitation rings), px; 0: none
 
 
 func setup(fill: Color, outline: Color) -> void:
@@ -49,6 +51,15 @@ func set_value(a: float, b: float) -> void:
 	queue_redraw()
 
 
+## A second ring `w` px wide (0: none) in `colour` outside the outline.
+func set_ring(colour: Color, w: float) -> void:
+	if colour == ring and is_equal_approx(w, ring_w):
+		return
+	ring = colour
+	ring_w = w
+	queue_redraw()
+
+
 ## The hip height asked for, x neutral standing (sumo/wrestler.py height_of).
 func height() -> float:
 	return clampf(base + HEIGHT_RANGE * clampf(action, -1.0, 1.0), HEIGHT_MIN, HEIGHT_MAX)
@@ -64,6 +75,9 @@ func _draw() -> void:
 	var parts := [
 		[HEAD, HEAD, HEAD_R], [SHOULDER, HIP, TORSO_R], [HIP, knee, THIGH_R],
 		[knee, ankle, CALF_R], [sole + Vector2(FOOT_BACK, 0), sole - Vector2(FOOT_FWD, 0), FOOT_R]]
+	if ring_w > 0.0:
+		for p in parts:
+			draw_colored_polygon(_capsule(p[0], p[1], p[2] + OUTLINE + ring_w), ring)
 	for p in parts:
 		draw_colored_polygon(_capsule(p[0], p[1], p[2] + OUTLINE), line)
 	for p in parts:

@@ -36,6 +36,7 @@ sys.path.insert(0, ROOT)
 PY = sys.executable
 
 from sumo import difficulty, ladder_pid, run_dirs  # noqa: E402
+from sumo.full_speed import opt_out  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
 #       action noise to at least this log-std (a converged stand policy barely explores)
@@ -124,7 +125,7 @@ LADDER = [
     # type, "catch_side" (2026-11-20), with their own difficulty. Added 2026-11-20 below rungs already
     # trained (from the drills' falls: A going over backwards under B's weight), so it climbs
     # as a detour (glossary "Worked on"). v1 (40M steps, tipped / pressed only, still pay all
-    # episode, k drawn from -0.3 up): 0.38 -> 0.46, never a catch step.
+    # episode, k drawn from -0.3 up): 0.38 -> 0.46, never a catch footstep.
     dict(stage="recover", rehearse=["harder_perturbed", "strafe", "stand_perturbed"],
          # scored: the gate's episodes since catch_side split off (2026-11-20; catch's starts drawn
          # back / forward only), so best.zip is re-scored on them at its next keep_best
@@ -132,7 +133,7 @@ LADDER = [
          # release: angled let go tipping, only past difficulty 1 (difficulty.OVERSHOOT; 2026-11-20:
          # angled reached 1.5 in its first chunk, its starts mostly resting inside the feet)
          # hand_hold: gravity lowered (Recover.grav_min at full help), full up to difficulty 0.5,
-         # gone at 1 (2026-11-20: no catch step at ~30M steps; a slower fall let its late
+         # gone at 1 (2026-11-20: no catch footstep at ~30M steps; a slower fall let its late
          # steps land: 9 -> 15-16 of 24 hard catch starts survived)
          difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3), angle=(10.0, 30.0), reach=(0.05, 0.3),
                          release=(-0.6, 0.0), hand_hold=(2.0, 0.0))),
@@ -407,7 +408,7 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
         obs, _ = env.reset(seed=seed)
         vals = {}
         while True:
-            obs, r, term, trunc, info = env.step(pol(obs))
+            obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
             for k, v in info.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     vals.setdefault(k, []).append(v)
@@ -1477,6 +1478,7 @@ N_WORKERS = 12          # bout-evaluation processes (= --n-envs)
 
 
 def main():
+    opt_out()     # never parked on the E-cores, however it was launched (sumo/full_speed.py)
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="start", default=None, help="first rung to (re)train")
     ap.add_argument("--only", default=None, help="train just this rung")

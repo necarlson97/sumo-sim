@@ -161,7 +161,7 @@ class Session:
         pel = w.b["pelvis"]
         if self.shove is not None:
             d.xfrc_applied[pel, :2] = self.shove[0]
-        a = self.controls.shape_action(env, self.policy(self.obs))
+        a = self.controls.shape_action(env, env.drive(0, self.policy, self.obs))
         self.obs, _, term, _, info = env.step(a)
         if self.shove is not None:
             left = self.shove[1] - env.dt

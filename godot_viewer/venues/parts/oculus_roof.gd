@@ -51,6 +51,10 @@ extends "res://venues/venue_part.gd"
 	set(v):
 		cut = v
 		changed()
+@export var open_to_volcano := false:  # leave the panels out of the bay facing the venue's volcano (a part's `volcano_azimuth`: sunset_sky.gd), ribs and rings kept, framing it
+	set(v):
+		open_to_volcano = v
+		changed()
 @export_group("Roles")
 @export var panel := "tint"
 @export var steel := "base"
@@ -70,6 +74,7 @@ func _make(v: Node) -> void:
 	_sectors.clear()
 	var t := tan(PI / sides)
 	var k_c := 1.0 / cos(PI / sides)
+	var open := _open_bay(v)
 	for i in sides:
 		var b := Basis(Vector3.UP, -TAU * i / sides)
 		var sec := Node3D.new()
@@ -96,11 +101,12 @@ func _make(v: Node) -> void:
 			VenueMesh.tri(st, a + lift + Vector3(0, 0.12, 0), bb + lift + Vector3(0, 0.12, 0), c + lift + Vector3(0, 0.12, 0), -n)
 			VenueMesh.tri(st, a + lift + Vector3(0, 0.12, 0), c + lift + Vector3(0, 0.12, 0), d + lift + Vector3(0, 0.12, 0), -n)
 		var pm := st.commit()
-		var pmi := MeshInstance3D.new()
-		pmi.mesh = pm
-		pmi.material_override = _flat(v, panel)
-		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sec.add_child(pmi)
+		if i != open:
+			var pmi := MeshInstance3D.new()
+			pmi.mesh = pm
+			pmi.material_override = _flat(v, panel)
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sec.add_child(pmi)
 		# the rib over this section's left corner, an I-beam in segments
 		var rs := SurfaceTool.new()
 		rs.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -129,6 +135,20 @@ func _make(v: Node) -> void:
 			var L := p.x * t
 			VenueMesh.box_into(gs, Vector3(0, p.y, -p.x), Vector3(L + w * t * 0.5, 0, 0), Vector3(0, h * 0.5, 0), Vector3(0, 0, w * 0.5))
 			_add(sec, gs.commit(), _toon(v, ring if rg[0] in [0.0, 1.0] else steel, 0.0), 0.012, v)
+
+
+## The bay facing the venue's volcano (open_to_volcano), else -1: bay i faces
+## compass 360 i / sides (north -Z, east +X), counted in this node's frame.
+func _open_bay(v: Node) -> int:
+	if not open_to_volcano or v == null:
+		return -1
+	for p in v._parts(v, []):
+		if "volcano_azimuth" in p:
+			var az := float(p.volcano_azimuth)
+			var f := global_transform.basis.inverse() * Vector3(sin(deg_to_rad(az)), 0.0, -cos(deg_to_rad(az)))
+			var local_az := fposmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
+			return int(round(local_az / (360.0 / sides))) % sides
+	return -1
 
 
 ## Panels are lit flat (they all face down, away from the sun: toon shading

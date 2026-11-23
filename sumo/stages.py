@@ -145,6 +145,10 @@ class Stage:
 
     def __init__(self, **kw):
         self.kw = kw
+        for k, v in (kw.get("stage_set") or {}).items():   # train.py --stage-set (experiments)
+            if not hasattr(self, k):
+                raise AttributeError(f"{self.name}: no stage attribute {k!r} to set")
+            setattr(self, k, v)
         if kw.get("push_scale") is not None:     # the ladder's push difficulty (train.py --push-difficulty)
             self.push_scale = float(kw["push_scale"])
 
@@ -337,7 +341,15 @@ class Stage:
         return 0.0
 
     def opponent_action(self, env):
+        env.march_apart[1] = 0.0
         return np.zeros(env.action_space.shape)
+
+    @staticmethod
+    def drive_b(env, policy) -> np.ndarray:
+        """B's action from a frozen policy, on the gait that policy was trained on
+        (opponent.FrozenPolicy.march_apart, env.SumoEnv.march_apart)."""
+        env.march_apart[1] = policy.march_apart
+        return policy(env.observe(1))
 
     # --- command (per observer, converted to their heading frame) -------
     def command_obs(self, env, i) -> np.ndarray:
@@ -406,8 +418,8 @@ class Stage:
         control icon's job); None for none. A fixed goal stays in `target`."""
         return None
 
-    def step_plan_now(self, env) -> list | None:
-        """A planned catch step as the replay's ground marker shows it (recover.StepPlan.row);
+    def footstep_plan_now(self, env) -> list | None:
+        """A planned catch footstep as the replay's ground marker shows it (recover.FootstepPlan.row);
         None for none. Only called when recording."""
         return None
 
@@ -474,7 +486,42 @@ class Stage:
         t = self.terms
         t["effort"], t["jerk"], t["bound"] = -0.2 * effort, -0.05 * jerk, -bound
         t["head"] = -self.head_scale * cfg.head_jitter_weight * head
-        return t["effort"] + t["jerk"] + t["head"] + t["bound"]
+        out = t["effort"] + t["jerk"] + t["head"] + t["bound"]
+        if self.gait_honest > 0.0:
+            out += self._gait_honest(env)
+        return out
+
+    # An honest walk command (`gait_honest`, a weight; 0 = off): pay for the gait's walk
+    # command (as the gait carries it out, Gait.cmd) asking for the planar velocity the
+    # body actually has, gait_honest x exp(-(|v_body - v_cmd| / gait_honest_sigma)^2) a
+    # step, whether or not the gait is marching, so it pushes neither for nor against
+    # marching. The policy walks on its own foot actions and lean; its command said 0.15
+    # m/s while it went 0.50 on walk_perturbed, forward speeds correlated -0.23 (17:45
+    # drills_simple policy, 2026-11-22), so a help or imitation through the command had no
+    # lever. scripts/step_apart.py turns it on (--stage-set)
+    gait_honest = 0.0
+    gait_honest_sigma = 0.2          # m/s
+
+    # The velocity this stage asks wrestler A for (`intent_velocity`): the walk command's
+    # intent label (env.SumoEnv.intent_label, train.py --intent-label) is the command that
+    # asks the gait for it. Stages that ask for a planar velocity, standing still included,
+    # set `asks_velocity`; the rest (goto, drills, bouts: nothing asked) get no label
+    asks_velocity = False
+
+    def intent_velocity(self, env) -> np.ndarray | None:
+        """The planar velocity (A's heading frame, m/s) asked of wrestler A now, or None."""
+        if not self.asks_velocity:
+            return None
+        return np.asarray(self.command_obs(env, 0)[C_VEL], dtype=float)
+
+    def _gait_honest(self, env) -> float:
+        w = env.me
+        g = w.gait
+        _, Rh, _ = w.heading(env.data)
+        v_body = (env.data.subtree_linvel[w.b["pelvis"]] @ Rh)[:2]
+        e = float(np.linalg.norm(v_body - g.velocity(g.cmd, w.k)))
+        self.terms["gait_honest"] = self.gait_honest * float(np.exp(-(e / self.gait_honest_sigma) ** 2))
+        return self.terms["gait_honest"]
 
 
 def balance_reward(env, w=None, height_frac=0.95, moving=False) -> tuple[float, dict]:
@@ -530,6 +577,7 @@ class HeadCentre:
 
 # ======================================================================
 class Stand(Stage):
+    asks_velocity = True             # (Stage.intent_velocity: its C_VEL, 0 = stand still)
     name = "stand"
 
     def task_reward(self, env):
@@ -544,6 +592,7 @@ class ShikiriRise(Stage):
     (`max_hands_down`) stops it from simply staying down. The rise should be
     controlled: fast upward centre-of-mass speed and both feet leaving the
     ground (a leap) are penalised."""
+    asks_velocity = True             # (Stage.intent_velocity: its C_VEL, 0 = stand still)
     name = "shikiri_rise"
     max_time = 20.0
     release_time = 0.25        # s hands must stay off the clay before they count as lifted
@@ -671,6 +720,7 @@ class Pushes:
 
 
 class StandPerturbed(Pushes, Stage):
+    asks_velocity = True             # (Stage.intent_velocity: its C_VEL, 0 = stand still)
     name = "stand_perturbed"
     max_time = 30.0
 
@@ -719,6 +769,7 @@ class Locomotion(Stage):
     falls back to a moving start with the neutral stance. Both moving starts give
     the hips a velocity kick and are off now (start_mix): training's walking
     starts (`walk_start`) do that job with a real walk."""
+    asks_velocity = True             # (Stage.intent_velocity: its C_VEL, 0 = stand still)
     name = "walk_forward"
     max_time = 20.0
     speed = (0.2, 0.8)
@@ -907,6 +958,7 @@ class Locomotion(Stage):
             env.data.qvel[rd:rd + 2] = kick
         self.face_yaw = yaw
         self.cmd_world = {"vel": self.v_cmd, "face_yaw": yaw}
+        self._led = bool(self.command_led > 0.0 and rng.random() < self.command_led)   # (no draw at 0)
         # the clock is the footstep generator's (its period is the tuned one)
         g = env.me.gait
         self.period = g.p.period
@@ -1125,7 +1177,39 @@ class Locomotion(Stage):
         if i == 0 and not self.still:
             ph = 2 * np.pi * self._phase(env)
             c[C_CLOCK] = (np.sin(ph), np.cos(ph))
+        if i == 0 and self._led:
+            c[C_VEL] = 0.0                 # command-led: the request is in the walk command only
         return c
+
+    # Command-led episodes (`command_led`: their share; 0 = none): the requested velocity is
+    # hidden from the inputs (C_VEL 0) and carried by the walk command instead, which the stage
+    # sets to the one asking the gait for it (Gait.command_for; the turn stays the policy's),
+    # while tracking pays as ever. The only place the request is then is the policy's own
+    # last walk command (an input, env.observe), so its legs learn to follow the command:
+    # what lets a later drill steer A by setting or imitating its walk command. Before
+    # (2026-11-22, the 17:45 drills_simple policy) a command of -0.5 (back) with the gait full
+    # on left it walking forward at 0.73 m/s. scripts/step_apart.py turns it on (--stage-set)
+    command_led = 0.0
+    _led = False
+    action_help = {"command_led": "unimitated: command-led episodes hand the policy its walk command "
+                                  "(the request it must follow); the legs, not the command, are what they teach"}
+
+    def help_kind(self, ep_type: str | None = None):
+        if ep_type is None and self._led:
+            return self.action_help.get("command_led")
+        return super().help_kind(ep_type)
+
+    def intent_velocity(self, env):
+        return None if self._led else super().intent_velocity(env)   # (no intent label on a command it's handed)
+
+    def shape_action(self, env, a):
+        out = super().shape_action(env, a)
+        if self._led:
+            from .wrestler import A_GAIT, N_ACTIONS
+            prior = np.full(N_ACTIONS, np.nan)
+            prior[A_GAIT.start:A_GAIT.start + 2] = env.me.gait.command_for(np.asarray(self.v_cmd, float), env.me.k)
+            out = self.apply_help(env, out, prior, 1.0, full=True)
+        return out
 
     def gait_terms(self, env, speed: float) -> tuple[float, float]:
         """(contact, swing), each ~[-1, 1]: feet matching the clock's stance/swing
@@ -1526,7 +1610,7 @@ class CrouchWalk(Pushes, Locomotion):
 
     # the hip-height help blends with the dial: all the way at its top (early in the rung),
     # the policy's own by hand_hold 0 (difficulty 0.5); it passed this way (2026-11)
-    action_help = {"*": "blend"}
+    action_help = {**Locomotion.action_help, "*": "blend"}
 
     def hand_hold_prior(self, env, a):
         if self.h_now >= 1.0:
@@ -2021,8 +2105,9 @@ class OpponentStage(Stage):
 
     def opponent_action(self, env):
         if self._policy is None:
+            env.march_apart[1] = 0.0
             return np.zeros(env.action_space.shape)
-        return self._policy(env.observe(1))
+        return self.drive_b(env, self._policy)
 
     def evaluate(self, env):
         self.terms = {}
@@ -2687,7 +2772,7 @@ class Drills(ShikiriStart, OpponentStage):
     # hiki's feet (hand_hold_prior, once a hand of mine has touched them): the foot targets'
     # forward offsets (A_TARGETS foot_l / foot_r x) this share of the way to 0, the feet under
     # the hips where the gait puts them. The policy holds its feet 12-26 cm back (a forward
-    # lean) in every drill and walks by falling forward onto the gait's catch steps, its walk
+    # lean) in every drill and walks by falling forward onto the gait's catch footsteps, its walk
     # command a small "back" whatever way it goes; helped hiki's retreats differed from
     # unhelped hiki's advances by the feet (-3 cm vs -12 cm), the command barely
     # (-0.18 vs -0.13 m/s). Measured 2026-11-22, latest.zip, 32 episodes each. 0: off
@@ -2724,7 +2809,7 @@ class Drills(ShikiriStart, OpponentStage):
     _a_h_free = 1.0                  # the hip height asked of an unhelped episode (the low stance's, or 1)
     # helped imitation (2026-11-21, train.py --imitate, symmetric_ppo.set_imitate): the help
     # replaces the arms' actions outright and steers the legs and hips through inputs (C_VEL
-    # hint, asked-for height; imitated only with `imitate_steered`, off), but PPO credits the policy's own sampled action, so helped wins
+    # hint, asked-for height; imitated only with `imitate_walk` / `imitate_hips`, off), but PPO credits the policy's own sampled action, so helped wins
     # taught the arms nothing and the legs only "follow the hint": helped hiki won 35 of 48,
     # unhelped 4 (probe 2026-11-21, drills_simple latest). In these slots each helped step
     # leaves `_imitate` (SumoEnv.step puts it in info["imitate"]): the action carried out (the
@@ -2760,15 +2845,16 @@ class Drills(ShikiriStart, OpponentStage):
     def asks_strategy(self, env, i):
         return i == 0
 
-    def hint_local(self, env):
-        """The slot's legs (C_VEL, heading frame), in helped episodes (`_helped`), all
+    def hint_local(self, env, oracle: bool = False):
+        """The slot's legs (C_VEL, heading frame), in helped episodes (`_helped`; or for
+        `oracle`, in any), all
         the way. hiki, once touching: step back from them at `hh_speed`. henka: aside at `side_speed` while they come
         on within `henka_near`. `walk_slots` (oshi, tsuppari; yotsu, tsuri once a hand
         holds their mawashi), within `oshi_walk_keep` s of touching them: walk into them
         at `oshi_walk` x my balance (`press_level`), so the push follows B as they give
         way. No hint walks A at them before contact: goto_opponent taught it to find them
         from the opponent inputs alone (until 2026-11-19 a walk-at-them hint out to 0.95 m)."""
-        if not self._helped or self.slot is None or self._recovering:
+        if not (self._helped or oracle) or self.slot is None or self._recovering:
             return None
         tr = self.tracker
         g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
@@ -2823,7 +2909,7 @@ class Drills(ShikiriStart, OpponentStage):
             return
         d, B = env.data, env.opp
         m = B.muscles
-        base = m._peak_full * float(clamp(self.strength, 0.05, 1.0))
+        base = m._peak_full * max(float(self.strength), 0.05)
         k = 1.0
         if self.overcommit_always and self._on_t0 is None and (
                 any(g.active for g in env.me.grips) or self._hands_touching(env).any()):
@@ -2917,16 +3003,26 @@ class Drills(ShikiriStart, OpponentStage):
     def command_obs(self, env, i):
         c = super().command_obs(env, i)
         if i == 0:
-            v = self.hint_local(env)
-            if v is not None:
-                c[C_VEL] = v
-            if (self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None
-                    and self._pull_kind != "back" and not self._recovering and self._pull_strafing(env)):
-                # turn toward B's side, relative to facing B now (so it keeps turning with them)
-                g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-                dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.pull_turn
-                c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
+            cues = (not self._helped and bool(self.oracle) and self.ep_type in self.label_types
+                    and "cues" in self._oracle_pieces())
+            self._apply_cues(env, c, force=cues)
         return c
+
+    def _apply_cues(self, env, c, force: bool = False) -> bool:
+        """The help's cues written into command `c` (in place): the walk hint (C_VEL) and, in
+        hiki's strafing pull, the facing (C_FACE: toward B's side, relative to facing B now,
+        so it keeps turning with them). In helped episodes, or any with `force`. True if a
+        cue was written."""
+        v = self.hint_local(env, oracle=force)
+        if v is not None:
+            c[C_VEL] = v
+        if ((self._helped or force) and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None
+                and self._pull_kind != "back" and not self._recovering and self._pull_strafing(env)):
+            g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+            dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.pull_turn
+            c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
+            return True
+        return v is not None
 
     def _pull_geoms(self, env) -> set:
         """B's geoms a pulling hiki hand may hold: their chest and upper arms."""
@@ -2936,6 +3032,90 @@ class Drills(ShikiriStart, OpponentStage):
             self._pull_key = key
             self._pull_set = {env.opp.chest_geom} | {m.geom(p + "upper_arm_" + s).id for s in "lr"}
         return set(self._pull_set)
+
+    # help_mode "cues" (the default since 2026-11-23; "full": the scripted help): helped hiki shows
+    # only the help's cues in the inputs (`_apply_cues`: the walk hint, the pull's facing) and
+    # carries out the policy's own actions, all of them (no arm override, grip limits or
+    # hips asked low). Probe 2026-11-22 (drills_simple 17:45, 128 seeds): the cues alone won
+    # 71, the full help 80, no help 12 (docs/experiments.md). What's imitated is then the
+    # policy itself: `_cue_row` leaves a self-distillation row (the trainer's target: a frozen
+    # copy of the policy on the cued observation, symmetric_ppo set_imitate's teacher) on
+    # every step with a cue, helped (student: the free inputs) or unhelped (DAgger, at
+    # `label_weight`; teacher: the cued inputs), all actions. Adopted 2026-11-23: one 2.5M
+    # chunk took unassisted hiki 12 -> 27 of 128 (p 0.001) with no more falls. It covers every
+    # hiki-slot type, so drills_advanced's hiki_still too (untested there: probe it on arrival).
+    # Other slots keep "full": oshi's and henka's help is already only a hint in the inputs,
+    # and the arm-helped slots (yotsu, tsuppari, tsuri) have no cues oracle yet
+    help_mode = "cues"
+
+    def _cue_row(self, env):
+        """This step's self-distillation row (help_mode "cues"), or None (no cue now)."""
+        from .wrestler import N_ACTIONS
+        free = super().command_obs(env, 0)          # what an unhelped episode shows
+        cued = free.copy()
+        if not self._apply_cues(env, cued, force=True) or np.allclose(cued, free):
+            return None
+        main = slice(0, C_CLOCK.start)              # the obs "cmd" block (the clock is a block of its own)
+        if self._helped:
+            ins, t_ins, w = {"cmd": (main, free[main])}, {}, 1.0
+        else:
+            ins, t_ins, w = {}, {"cmd": (main, cued[main])}, float(self.label_weight)
+        return {"action": np.zeros(N_ACTIONS, np.float32), "mask": np.ones(N_ACTIONS, bool), "inputs": ins,
+                "teacher_inputs": t_ins, "self": True, "weight": w}
+
+    # oracle (diagnostic only, probe.py --stage-set oracle=...; never for training): in an
+    # unhelped `label_types` episode, carry out pieces of the help as if imitation were
+    # perfect, so a probe shows what learning them could win before any training. A list
+    # (",", ";" or "+": probe.py's --stage-set splits on commas) of:
+    #   walk   the walk command imitate_walk would teach (Gait.command_for the hint, forward, left)
+    #   arms   the arm help's dims (hand targets, effort, grip), within `hand_help_dist`
+    #   hips   the hips as a helped pull asks them: the policy's own A_HEIGHT offset on top of
+    #          `pull_height` (the imitate_hips target), all episode
+    #   turn   the turn command toward the facing a helped pull asks for (command_obs' C_FACE:
+    #          B's bearing + `_pull_side` x `pull_turn`, while strafing), at `oracle_turn_k`
+    #          /s of the angle left (the helped policy follows C_FACE by its own turning; this gain is a guess)
+    #   grips  grips only on their chest and upper arms (`_pull_geoms`), while the arm help is
+    #          on: a placement the policy could learn, not an action
+    #   cues   the help's hints shown in the inputs as a helped episode shows them (C_VEL walk
+    #          hint, C_FACE turn while strafing); the policy answers them its own way
+    # ("both" = walk,arms.) Nothing else of the help comes with them.
+    oracle = ""
+    oracle_turn_k = 2.0              # /s
+
+    def _oracle_pieces(self) -> set:
+        import re
+        p = {x.strip() for x in re.split(r"[,;+]", str(self.oracle)) if x.strip()}
+        if "both" in p:
+            p |= {"walk", "arms"}
+        bad = p - {"walk", "arms", "hips", "turn", "grips", "cues", "both"}
+        if bad:
+            raise ValueError(f"oracle: unknown pieces {sorted(bad)}")
+        return p
+
+    def _oracle_action(self, env, a, prior):
+        from .wrestler import A_GAIT, A_HEIGHT, height_action, height_of
+        pieces = self._oracle_pieces()
+        out = np.array(a, dtype=np.float64, copy=True)
+        if "arms" in pieces and prior is not None:
+            m = ~np.isnan(prior)
+            out[m] = prior[m]
+        if "walk" in pieces:
+            hint = self.hint_local(env, oracle=True)
+            if hint is not None:
+                i = A_GAIT.start
+                out[i:i + 2] = env.me.gait.command_for(np.asarray(hint, dtype=float), env.me.k)
+        if "hips" in pieces and self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_height < 1.0:
+            out[A_HEIGHT] = height_action(height_of(float(out[A_HEIGHT]), self.pull_height), self._a_h_free)
+        if ("turn" in pieces and self.slot == "hiki" and self.hiki_mode == "pull" and self._pull_t0 is not None
+                and self._pull_kind != "back" and self._pull_strafing(env)):
+            g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+            dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.pull_turn
+            g_ = env.me.gait
+            w = float(np.clip(dy * self.oracle_turn_k / g_.p.v_turn, -1.0, 1.0))
+            dz = g_.p.dead_zone
+            out[A_GAIT.start + 2] = np.sign(w) * (dz + abs(w) * (1.0 - dz)) if w != 0.0 else 0.0
+        self.steering = float(not np.allclose(out, a))
+        return out.astype(np.asarray(a).dtype)
 
     def shape_action(self, env, a):
         """The arm help (`_helped` episodes): the hand target and effort actions (and
@@ -2949,15 +3129,27 @@ class Drills(ShikiriStart, OpponentStage):
         label = not self._helped and self.ep_type in self.label_types
         prior = self.hand_hold_prior(env, a) if (self._helped or label) else None
         self._overcommit(env)
+        if self.help_mode == "cues" and self.slot == "hiki" and (self._helped or label):
+            # the help's state ran (hand_hold_prior: the pull's timing, side) for the cues only
+            env.me.grip_allow = None
+            self._imitate = self._cue_row(env)
+            if self._helped and self.hint_local(env) is not None:
+                self.steering = 1.0
+            return a
         out = a
+        oracle_grips = None
         if label:                        # unhelped: the help's arms as a label only
             self.label_help(env, a, prior)
+            if self.oracle:
+                out = self._oracle_action(env, a, prior)
+                if "grips" in self._oracle_pieces() and prior is not None and self.slot == "hiki":
+                    oracle_grips = self._pull_geoms(env)
             prior = None
         if self._helped and self._update_recover(env):
             env.me.grip_allow = set()    # recovering: let go, arms and legs the policy's own
             return out
         if prior is None:
-            env.me.grip_allow = None
+            env.me.grip_allow = oracle_grips
         else:
             if self.slot in self.no_grip_slots or (self.slot == "hiki" and self.hiki_mode != "pull"):
                 env.me.grip_allow = set()
@@ -2971,24 +3163,38 @@ class Drills(ShikiriStart, OpponentStage):
             self.steering = 1.0
         return out
 
-    # imitate_steered: also imitate the legs and hips the help steers through inputs (the
-    # walk command while a hint steers, the hips asked low). Off since 2026-11-22: with them
-    # on, 35M steps of drills_simple (from 2026-11-21 23:59) left hiki at the gate at 0-0.1,
-    # and after the first chunk unhelped hiki fell in 23 of 48 (10 before) and the gate's in
-    # 28: it backed off and sank without the pull. Arms only now
-    imitate_steered = False
+    # imitate_walk / imitate_hips: also imitate what the help steers through inputs: the walk
+    # command while a leg hint steers it (A_GAIT, the command carried out under the hint;
+    # the march stays the policy's own), the hips while asked low. Both were one switch
+    # until 2026-11-22, off since then: with it on, 35M steps of drills_simple (from
+    # 2026-11-21 23:59) left hiki at the gate at 0-0.1, and after the first chunk unhelped
+    # hiki fell in 23 of 48 (10 before) and the gate's in 28: it backed off and sank without
+    # the pull. That was before the march (A_MARCH), when the walk command also kept
+    # the gait marching (back on 99.5% of steps). Walk only: A/B scripts/imitate_walk_ab.py
+    imitate_walk = False
+    imitate_hips = False
+    # imitate_walk's target: "hint", the walk command whose gait velocity is the hint's
+    # (Gait.command_for; forward and left, the turn left the policy's own), or "own", the
+    # command the policy carried out while hinted (before 2026-11-22: near what it does
+    # unhinted, -0.18 vs -0.13, as it walks by its lean)
+    walk_target = "hint"
 
     def imitation(self, env, prior, out) -> dict:
         """Stage's (the arm help's dims), with "inputs" the command's C_VEL and the height
-        input as an unhelped episode shows them; with `imitate_steered`, "mask" also has
-        the walk command while a leg hint steers it and the hips while asked low for the
-        help (re-expressed for an unhelped episode's asked-for height)."""
+        input as an unhelped episode shows them; "mask" also has the walk command while a
+        leg hint steers it (`imitate_walk`, toward `walk_target`) and the hips while asked low for the help
+        (`imitate_hips`, re-expressed for an unhelped episode's asked-for height)."""
         from .wrestler import A_GAIT, A_HEIGHT, height_action, height_of
         imi = super().imitation(env, prior, out)
         target, mask = imi["action"], imi["mask"]
-        if self.imitate_steered and self.hint_local(env) is not None:
+        hint = self.hint_local(env) if self.imitate_walk else None
+        if hint is not None and self.walk_target == "hint":
+            i = A_GAIT.start
+            target[i:i + 2] = env.me.gait.command_for(np.asarray(hint, dtype=float), env.me.k)
+            mask[i:i + 2] = True
+        elif hint is not None:
             mask[A_GAIT] = True
-        if self.imitate_steered and self._a_h != self._a_h_free:
+        if self.imitate_hips and self._a_h != self._a_h_free:
             target[A_HEIGHT] = height_action(height_of(out[A_HEIGHT], self._a_h), self._a_h_free)
             mask[A_HEIGHT] = True
         free_cmd = super().command_obs(env, 0)[C_VEL]          # (Drills' own adds the hint)
@@ -3084,7 +3290,8 @@ class Drills(ShikiriStart, OpponentStage):
         m = env.opp.muscles
         if getattr(m, "_peak_full", None) is None:
             m._peak_full = m.peak.copy()
-        m.peak = m._peak_full * float(clamp(self.strength, 0.05, 1.0))
+        # over 1 (probes only: the dial tops out at 1) B is stronger than its full muscles
+        m.peak = m._peak_full * max(float(self.strength), 0.05)
         env.me.grip_scale = float(clamp(self.grip, 0.0, 1.0))
         self.tracker = SlotTracker(env, self.slot or "own", yank=self.hiki_yank, gamma=self.gamma)
         self.cmd_world = {}
@@ -3096,7 +3303,8 @@ class Drills(ShikiriStart, OpponentStage):
         self._low = bool(self.low_share > 0.0 and rng.random() < self.low_share)
         self._a_h = float(rng.uniform(*self.low_height)) if self._low else 1.0
         self._a_h_free = self._a_h
-        if self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_height < 1.0:
+        if (self._helped and self.slot == "hiki" and self.hiki_mode == "pull" and self.pull_height < 1.0
+                and self.help_mode != "cues"):
             self._a_h = self.pull_height     # the pull's hips asked low all episode (height_obs, as low stance)
         env.me.height_base = self._a_h
         self._touch_steps, self._under_steps = 0, 0
@@ -3140,9 +3348,9 @@ class Drills(ShikiriStart, OpponentStage):
         stand_perturbed's; in henka episodes the walking policy charging (opponent_command)."""
         if self._charging:
             env.opp.height_base = self._b_h
-            return self._charge_policy(env.observe(1))
+            return self.drive_b(env, self._charge_policy)
         if self._advancing:
-            return self._adv_policy(env.observe(1))
+            return self.drive_b(env, self._adv_policy)
         return super().opponent_action(env)
 
     def _spot_geom(self, env) -> int:
@@ -3459,7 +3667,7 @@ class Recover(HarderPerturbed):
     push_share = 0.0
     shikiri_share = 0.0
     low_start = 1.0                 # always crouched to the asked-for height first
-    free_time = 2.0                 # s from the start with no pay for keeping still or the hip height (catch steps are free)
+    free_time = 2.0                 # s from the start with no pay for keeping still or the hip height (catch footsteps are free)
     height_back = 1.0               # s over which the height pay then fades back in
     rescue = 0                      # diagnostic only (recover.Rescue): 1 snaps a catch foot in when falling
     rescue_set: dict = {}           # its knobs (Rescue's arguments)
@@ -3472,8 +3680,8 @@ class Recover(HarderPerturbed):
     cap_scale = 0.1                 # x leg length of XCoM past the feet to fall to 1 / e of it
     gamma = 0.99                    # train.py's PPO gamma
     grav_min = 0.5                  # the hand-hold: gravity x this at full help (recover docstring)
-    step_plan = 0                   # the planned-step reward (recover.StepPlan; 1 on): off since 2026-11-21, it changed nothing
-    step_plan_set: dict = {}        # its knobs
+    footstep_plan = 0               # the planned-footstep reward (recover.FootstepPlan; 1 on): off since 2026-11-21, it changed nothing
+    footstep_plan_set: dict = {}    # its knobs
     DIALS = {**HarderPerturbed.DIALS, "tip": "tip_k", "lean": "lean_force", "angle": "angle_max",
              "reach": "reach_max", "release": "release"}
     # catch_side: catch's sideways share (recover.DIRS' two side entries, 0.3 of its starts), its
@@ -3492,14 +3700,14 @@ class Recover(HarderPerturbed):
         kind = Stage.draw_type(self, rng)
         super().reset(env, rng)                     # still, at a goal height, crouched there
         # the hand-hold: gravity lowered (to grav_min at full help; after Locomotion.reset,
-        # which sets it from its own aid), so a fall plays out slower and a late catch step
+        # which sets it from its own aid), so a fall plays out slower and a late catch footstep
         # still lands in time; gone by the gate
         env.model.opt.gravity[:] = self._g0 * (1.0 - (1.0 - self.grav_min) * self.hand_hold_level())
         self.ep_type = kind
         self._t0 = env.t
         self._phi = Potential(self.gamma)
         self._rescue = _recover.Rescue(**self.rescue_set) if self.rescue else None
-        self._plan = _recover.StepPlan(gamma=self.gamma, **self.step_plan_set) if self.step_plan else None
+        self._plan = _recover.FootstepPlan(gamma=self.gamma, **self.footstep_plan_set) if self.footstep_plan else None
         w, d = env.me, env.data
         # judged (ladder evals, which seed every episode): the start's draws come from the
         # episode's number alone, as evenly spread quantiles over the whole range (catch:
@@ -3566,12 +3774,12 @@ class Recover(HarderPerturbed):
     def assist_level(self) -> float:
         return 0.0                  # nor its training wheels
 
-    def step_plan_now(self, env):
+    def footstep_plan_now(self, env):
         return None if self._plan is None else self._plan.row()
 
     def task_reward(self, env):
         # the first free_time s: the still command's pay for keeping still is held at its
-        # full value whatever the body does, so a catch step costs nothing (the lean, the
+        # full value whatever the body does, so a catch footstep costs nothing (the lean, the
         # height and staying up still count)
         free = env.t - self._t0 < self.free_time
         if free:
@@ -3582,7 +3790,7 @@ class Recover(HarderPerturbed):
             if free:
                 self.still_tol = tol
         # the height pay too: held at full for free_time, then faded back in over
-        # height_back s, so a catch step that drops the hips costs nothing while it lasts
+        # height_back s, so a catch footstep that drops the hips costs nothing while it lasts
         el = env.t - self._t0
         f = float(clamp((el - self.free_time) / self.height_back, 0.0, 1.0)) if self.height_back > 0             else float(el >= self.free_time)
         if f < 1.0:
@@ -3596,9 +3804,9 @@ class Recover(HarderPerturbed):
         shaping = self._phi.step(env, phi)
         self.terms["capture"] = shaping
         info["xcom_out"] = max(0.0, k)
-        if self._plan is not None:      # the planned catch step (recover.StepPlan)
+        if self._plan is not None:      # the planned catch footstep (recover.FootstepPlan)
             s_plan, b_plan = self._plan.update(env, el)
-            self.terms["step_plan"], self.terms["step_bonus"] = s_plan, b_plan
+            self.terms["footstep_plan"], self.terms["footstep_bonus"] = s_plan, b_plan
             shaping += s_plan + b_plan
         return r + shaping, done, info
 

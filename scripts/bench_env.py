@@ -74,7 +74,7 @@ def cmd_record(args):
     obs, _ = env.reset(seed=args.seed)
     acts, rews, obss, ends = [], [], [obs], []
     for _ in range(args.steps):
-        a = policy(obs) if policy is not None else np.zeros(env.action_space.shape)
+        a = env.drive(0, policy, obs) if policy is not None else np.zeros(env.action_space.shape)
         a = np.asarray(a, float) + args.noise * rng.standard_normal(env.action_space.shape)
         obs, r, term, trunc, _ = env.step(a)
         acts.append(a)

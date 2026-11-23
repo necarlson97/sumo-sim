@@ -79,7 +79,9 @@ Only a win by the slot's play counts, judged by what the finish involved, not it
 kimarite name (since 2026-11-19, `strategies.elements` / `SlotTracker.fits`): **push**
 (B going down or out moving away from A), **pull** (B still coming forward along its own
 facing, or onto A, while A isn't driving into B's front: A backing off, turning or
-stepping aside; `kimarite.features` `loser_fwd`, `loser_away`, `winner_into`), **belt**
+stepping aside; `kimarite.features` `loser_fwd`, `loser_away`, `winner_into`; since
+2026-11-23 also B down onto its front without being driven back, however A moved at the
+end, `kimarite.onto_front`: a twisting pull often ends with A stepping in after B), **belt**
 (a hand on B's mawashi into the finish). oshi and tsuppari need push, hiki pull, yotsu
 belt; belt holds don't void oshi or hiki, and one finish can fit more than one slot.
 The drills teach the pillars (pushing, pulling, the belt, dodging), not names: the

@@ -38,6 +38,7 @@ extends RefCounted
 ## is the step (H by default; the crowd's spectators run coarser).
 
 const Rig = preload("res://announcer_rig.gd")
+const DohyoShape = preload("res://dohyo_shape.gd")
 
 enum { HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R,
 	KNEE_L, ANKLE_L, TOE_L, KNEE_R, ANKLE_R, TOE_R, N_BODY }
@@ -92,7 +93,7 @@ var flail1 := PackedVector3Array()
 var flail2 := PackedVector3Array()
 var hurt := {}                         # arm / leg points for the hurt pose: {"brace"|"cradle"|"curl": {index: local point}}, left side
 var ground := Callable()               # (x, z) -> the ground's height there; none: no ground
-var ring := 0.0                        # m: the bales' circle (their centres), 0: none
+var ring := 0.0                        # m: the bales' inner edge (ring_radius), 0: none
 var bale := 0.0                        # m: the bales' radius
 var knock_speed := KNOCK_SPEED         # m/s; -INF: any touch knocks them over
 var on_knock := Callable()             # called once, as they are knocked over (the gyoji drops the gunbai)
@@ -388,7 +389,7 @@ func collide_ground(i: int, friction: float) -> void:
 		var flat := Vector2(p.x, p.z)
 		var dist := flat.length()
 		if dist > 1e-4:
-			var c := flat / dist * (ring + bale)
+			var c := flat / dist * DohyoShape.bale_centre(ring, p.x, p.z)
 			var off := p - Vector3(c.x, 0.0, c.y)
 			var ol := off.length()
 			if ol < r + bale and ol > 1e-6:

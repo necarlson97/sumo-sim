@@ -20,9 +20,10 @@ from . import roster
 from .body import EFFECTORS, scene_xml
 from .athlete import FEEL_NOISE, LATE_FIELDS, TRAIT_FIELDS, Athlete, Modifiers, feel_noise
 from .config import SimConfig
+from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
-from .wrestler import A_GAIT, N_ACTIONS, STEP_MODE, Wrestler
+from .wrestler import A_GAIT, N_ACTIONS, Wrestler
 
 # The observation, block by block (SumoEnv.observe concatenates them in this order).
 # Each block's size and meaning is below; OBS_LAYOUTS lists every layout a saved
@@ -163,14 +164,25 @@ def imitate_info(imi: dict) -> dict:
     """A stage's helped-step imitation target (stages.Stage.imitation) for the trainer
     (symmetric_ppo.set_imitate): "action", "mask" (N_ACTIONS), and "idx" / "vals", today's
     observation indices and the raw values the unhelped inputs have there; "weight", the
-    row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label)."""
+    row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label).
+    A self-distillation row ("self", Drills help_mode "cues") also has "t_idx" / "t_vals": the
+    raw values put into the teacher's observation (empty: the observation as it was)."""
     sl = block_slices()
-    idx, vals = [], []
-    for block, (within, v) in imi["inputs"].items():
-        idx += list(range(sl[block].start, sl[block].stop))[within]
-        vals += list(np.asarray(v, dtype=float).ravel())
-    return {"action": imi["action"], "mask": imi["mask"], "weight": float(imi.get("weight", 1.0)),
-            "idx": np.array(idx, dtype=np.int64), "vals": np.array(vals, dtype=np.float32)}
+
+    def put(inputs):
+        idx, vals = [], []
+        for block, (within, v) in inputs.items():
+            idx += list(range(sl[block].start, sl[block].stop))[within]
+            vals += list(np.asarray(v, dtype=float).ravel())
+        return np.array(idx, dtype=np.int64), np.array(vals, dtype=np.float32)
+
+    idx, vals = put(imi["inputs"])
+    out = {"action": imi["action"], "mask": imi["mask"], "weight": float(imi.get("weight", 1.0)),
+           "idx": idx, "vals": vals}
+    if imi.get("self"):                  # self-distillation (Drills help_mode "cues"): the target is the
+        out["self"] = True               # trainer's frozen teacher on the observation with these put in
+        out["t_idx"], out["t_vals"] = put(imi.get("teacher_inputs", {}))
+    return out
 
 
 def block_slices(name: str | None = None) -> dict[str, slice]:
@@ -246,23 +258,6 @@ OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [
 REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
 
 
-def _rhythm(a: np.ndarray, w) -> np.ndarray:
-    """SUMO_STEP=rhythm (experiment, wrestler.STEP_MODE): wrestler A's (`w`) walk command
-    carried out as 0, its size turned into step effort (the engagement it would have given,
-    or the step effort action if more), so the gait steps in place with no direction; the
-    policy's sampled action (raw_action, what PPO credits) is left as it was. Otherwise `a`
-    unchanged."""
-    if STEP_MODE != "rhythm":
-        return a
-    from .wrestler import A_STEP
-    a = np.array(a, dtype=float)
-    p = w.gait.p
-    c = w.gait.dead_zone(np.clip(a[A_GAIT], -1.0, 1.0), p.dead_zone)
-    a[A_STEP] = max(float(a[A_STEP]), min(1.0, float(np.linalg.norm(c)) / p.lift_gate))
-    a[A_GAIT] = 0.0
-    return a
-
-
 def _pad_action(action) -> np.ndarray:
     """An action as floats, an older policy's shorter one padded with 0 (= untouched)."""
     a = np.asarray(action, dtype=float)
@@ -300,6 +295,21 @@ class SumoEnv(gym.Env):
         self.athletes = list(athletes or [])
         self.opponent_athletes = list(opponent_athletes or [])
         self.body_difficulty = float(body_difficulty)
+        # per wrestler, the gait's march_apart (gait.Gait.march_apart: 1 = marching by the march
+        # action alone): the driving policy's (opponent.FrozenPolicy.march_apart; whoever
+        # drives a wrestler sets it, the stages for their B policies), or training's
+        # (train.py: the init's, or the "march_apart" dial, set_dials). Put on the
+        # wrestlers' gaits every control step
+        self.march_apart = [0.0, 0.0]
+        # intent labels for the walk command (set_intent_label, train.py --intent-label): each
+        # step with no other imitation target, wrestler A's walk command (forward, left) is
+        # labelled with the one asking the gait for the velocity the stage asks of A
+        # (Stage.intent_velocity; stages that ask none get no label), at this weight (< 1: a
+        # label row, not a helped step; symmetric_ppo's imitation, train.py --imitate). 0: off.
+        # (Until v4 of scripts/step_apart.py the label was the body's own motion: that taught
+        # the command to copy a shove's drift, which zeroes the gait's catch-step error.)
+        self.intent_label = 0.0
+        self.march_apart_dial = None      # wrestler A's from a "march_apart" dial (set_dials): wins over drive()'s
         self.body_weights: dict | None = None     # the body teacher's region shares (set_body_weights)
         self.body_region: str | None = None       # this episode's A body region (body-randomized only)
         self.type_dials: dict[str, dict] | None = None   # set_type_dials
@@ -355,13 +365,18 @@ class SumoEnv(gym.Env):
 
     def set_dials(self, dials: dict, own: bool = True):
         """A rung's difficulty dials (sumo/difficulty.py) for the following episodes:
-        'body' -> set_body_difficulty, the rest -> the stage's (Stage.set_dial; only
-        when `own`: rehearsal workers keep their own stage's)."""
+        'body' -> set_body_difficulty, 'march_apart' -> wrestler A's gait (both on every
+        worker), the rest -> the stage's (Stage.set_dial; only when `own`: rehearsal
+        workers keep their own stage's)."""
         if "body" in dials:
             self.set_body_difficulty(dials["body"])
+        if "step_apart" in dials:             # its name until 2026-11-22 (runs started then pass it)
+            dials = {("march_apart" if k == "step_apart" else k): v for k, v in dials.items()}
+        if "march_apart" in dials:            # the gait's, wrestler A's (every worker: it's the policy's)
+            self.march_apart[0] = self.march_apart_dial = float(dials["march_apart"])
         if own:
             for k, v in dials.items():
-                if k != "body":
+                if k not in ("body", "march_apart"):
                     for s in self.stages:
                         s.set_dial(k, v)
 
@@ -448,6 +463,11 @@ class SumoEnv(gym.Env):
         self.is_ground = [g == self.floor or n.startswith(("clay", "bale_", "edge_bale_"))
                           for g, n in enumerate(names)]
         self.is_ring_bale = [n.startswith("bale_") for n in names]
+        # Out is touching the ground beyond the bales, as in the rules: on the dohyo past
+        # their outer edge (ring_radius is their inner one, and the tokudawara stand
+        # further out), so a heel jammed against the straw's foot is still in. Flat
+        # stages keep the drawn ring.
+        self._on_dohyo = any(self.is_ring_bale)
         # geom -> owning wrestler index (-1 = world)
         self.geom_owner = np.full(m.ngeom, -1)
         for i, w in enumerate(self.wrestlers):
@@ -550,7 +570,7 @@ class SumoEnv(gym.Env):
         self.frames = []
         # for the replay's training panel: per frame, the reward of the step that
         # led to it, split into the stage's named terms, and the raw policy action
-        self.step_log = {"reward": [], "terms": [], "action": [], "height_base": []}
+        self.step_log = {"reward": [], "terms": [], "action": [], "height_base": [], "imitate": []}
         self._last_reward, self._last_terms = 0.0, {}
         self.raw_action = np.zeros(N_ACTIONS)    # (a lead-in's last frame logged the last episode's)
         self.roles, self.play_on = None, False   # (a new episode is the stage's: sumo/continuation.py)
@@ -573,7 +593,7 @@ class SumoEnv(gym.Env):
         self.hint_log = []        # per frame, the stage's velocity hint (world xy m/s, None = none; Stage.vel_hint)
         self.goal_log = []        # per frame, the spot the stage wants reached (world xy m, None = none; Stage.goal_spot)
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
-        self.plan_log = []        # per frame, a planned catch step (recover.StepPlan.row, None = none; Stage.step_plan_now)
+        self.plan_log = []        # per frame, a planned catch footstep (recover.FootstepPlan.row, None = none; Stage.footstep_plan_now)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
@@ -656,6 +676,48 @@ class SumoEnv(gym.Env):
         for s in self.stages:
             s.set_progress(steps)
 
+    def set_intent_label(self, weight: float):
+        """Intent labels for the walk command at `weight` (0: off); see `intent_label`."""
+        self.intent_label = float(weight)
+
+    set_honest_label = set_intent_label          # (its name until 2026-11-22)
+
+    def intent_command(self, i: int = 0) -> np.ndarray | None:
+        """The (forward, left) walk command, as the policy outputs it (dead zone included),
+        asking wrestler i's gait for the velocity the stage asks of A (Stage.intent_velocity),
+        or None where it asks none (or for B)."""
+        v = self.stage.intent_velocity(self) if i == 0 else None
+        if v is None:
+            return None
+        w = self.wrestlers[i]
+        return w.gait.command_for(v, w.k)
+
+    def _intent_row(self):
+        """This step's intent label (`intent_label`), shaped as Stage.imitation's, or None."""
+        from .wrestler import A_GAIT
+        c = self.intent_command(0)
+        if c is None:
+            return None
+        target = np.zeros(N_ACTIONS)
+        mask = np.zeros(N_ACTIONS, dtype=bool)
+        target[A_GAIT.start:A_GAIT.start + 2] = c        # (the turn is left to the policy)
+        mask[A_GAIT.start:A_GAIT.start + 2] = True
+        return {"action": target.astype(np.float32), "mask": mask, "inputs": {},
+                "weight": self.intent_label}
+
+    def drive(self, i: int, policy, obs) -> np.ndarray:
+        """Wrestler i's action from `policy` (an opponent.FrozenPolicy, or anything with
+        `march_apart` or none) on `obs`, its gait set to the one the policy was trained on
+        (march_apart), unless a "march_apart" dial set A's (march_apart_dial: a live view of a run
+        part-way through its fade). Drive saved policies through this, not policy(obs) alone."""
+        if i == 0 and self.march_apart_dial is not None:     # a run's dial says where it is (live.py)
+            self.march_apart[0] = self.march_apart_dial
+        else:
+            self.march_apart[i] = float(getattr(policy, "march_apart", 0.0))
+        if i == 0 and self.record:  # (self-distillation rows show this policy's answer to the cues: _record)
+            self._drive_obs = (policy, obs)
+        return policy(obs)
+
     def _role(self, i: int):
         return self.roles[i] if self.roles and i < len(self.roles) else None
 
@@ -667,17 +729,24 @@ class SumoEnv(gym.Env):
         role = self._role(0)
         self.stage._imitate = None    # (a helped step's imitation target, if shape_action leaves one)
         self.stage._help_k = 0.0      # (the share of the action a help took over, Stage.apply_help)
+        intent = self._intent_row() if self.intent_label > 0.0 and role is None else None
+        self.me.gait.march_apart = self.march_apart[0]
         if role is None:
-            self.me.set_action(_rhythm(self.stage.shape_action(self, self.raw_action), self.me), self.dt, d)
+            self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
+            if intent is not None and self.stage._imitate is None:      # (a help's own target first)
+                self.stage._imitate = intent
         else:                     # (no stage hand-hold: the role asks, the policy answers)
             role.before_step(self, 0)
-            self.me.set_action(_rhythm(self.raw_action, self.me), self.dt, d)
+            self.me.set_action(self.raw_action, self.dt, d)
         if self.opp is not None:
             if opp_action is None:
-                self.opp.set_action(self.stage.opponent_action(self), self.dt, d)
+                b = self.stage.opponent_action(self)     # (a stage sets march_apart[1] from its B policy)
+                self.opp.gait.march_apart = self.march_apart[1]
+                self.opp.set_action(b, self.dt, d)
             else:
                 if self._role(1) is not None:
                     self._role(1).before_step(self, 1)
+                self.opp.gait.march_apart = self.march_apart[1]
                 self.opp.set_action(_pad_action(opp_action), self.dt, d)
         for w in self.wrestlers:
             w.begin_step(d)
@@ -828,8 +897,10 @@ class SumoEnv(gym.Env):
         to play out a lead-in (e.g. a walking start) before the policy takes over.
         The floor events it collects are cleared when it's done."""
         m, d = self.model, self.data
+        self.me.gait.march_apart = self.march_apart[0]
         self.me.set_action(action, self.dt, d)
         if self.opp is not None:
+            self.opp.gait.march_apart = self.march_apart[1]
             self.opp.set_action(np.zeros(N_ACTIONS), self.dt, d)
         for w in self.wrestlers:
             w.begin_step(d)
@@ -895,8 +966,10 @@ class SumoEnv(gym.Env):
         g1 = d.contact.geom1[:n].tolist()
         g2 = d.contact.geom2[:n].tolist()
         pos = d.contact.pos[:n]
-        R2 = self.cfg.ring_radius ** 2
-        past_ring = (pos[:, 0] * pos[:, 0] + pos[:, 1] * pos[:, 1] > R2).tolist()
+        if self._on_dohyo:
+            past_ring = out_past(pos[:, 0], pos[:, 1], self.cfg.ring_radius).tolist()
+        else:
+            past_ring = (pos[:, 0] * pos[:, 0] + pos[:, 1] * pos[:, 1] > self.cfg.ring_radius ** 2).tolist()
         ev = self.events
         is_ground, owner_of, hand_of = self.is_ground, self._geom_owner_list, self.hand_of
         for ci in range(n):
@@ -1176,7 +1249,7 @@ class SumoEnv(gym.Env):
             hp(np.array([0.0, 0.0, o[2]]))[:2], [R - np.hypot(o[0], o[1])],
             # (added later, so last:) the walk command and the gait generator's state
             w.action[A_GAIT], [np.sin(2 * np.pi * w.gait.phase), np.cos(2 * np.pi * w.gait.phase),
-                               w.gait.info.get("gate", 0.0)],
+                               w.gait.info.get("engaged", 0.0)],
         ]
         self_obs = np.concatenate([np.asarray(p, dtype=float).ravel() for p in parts])
 
@@ -1464,6 +1537,30 @@ class SumoEnv(gym.Env):
         else:
             sl["action"].append(self.raw_action.copy() if self.frames[1:] else np.zeros(N_ACTIONS))
         sl["height_base"].append(float(self.me.height_base))   # what the hip-height action is relative to
+        # the step's imitation target (Stage.imitation; helped, or a DAgger label), for the
+        # body card's imitation rings: none on the reset frame (a last episode's) or a lead-in's
+        imi = self.stage._imitate if (self._controlled is None and self.frames[1:]) else None
+        target = imi["action"] if imi is not None else None
+        drv = self.__dict__.pop("_drive_obs", None)       # (this step's, never left in a snapshot)
+        if imi is not None and imi.get("self"):
+            # a self-distillation row (Drills help_mode "cues") carries no target of its own: the
+            # trainer's is its frozen teacher on the cued inputs. Shown here: the policy driving
+            # A (drive()) on them, its answer to the cues (on a helped step, the cued inputs are
+            # what it saw, so its own action), a stand-in for the teacher (the chunk's start)
+            target = None
+            pol, obs = drv or (None, None)
+            if pol is not None and obs is not None and obs.shape == (layout_dim(OBS_LAYOUT),):
+                info = imitate_info(imi)
+                o = np.array(obs, dtype=np.float32, copy=True)
+                o[info["t_idx"]] = info["t_vals"]
+                target = pol(o)
+        if target is None:
+            sl["imitate"].append(None)
+        else:
+            dims = np.flatnonzero(imi["mask"])
+            sl["imitate"].append({"w": round(float(imi.get("weight", 1.0)), 3), "k": round(float(self.stage._help_k), 3),
+                                  "dims": [int(i) for i in dims],
+                                  "to": [round(float(target[i]), 2) for i in dims]})
         self._record_pushes()
         self.assist_log.append(round(float(self.stage.assist_level()), 3))
         self.control_log.append(0 if self._controlled is None else 1)
@@ -1478,7 +1575,7 @@ class SumoEnv(gym.Env):
         self.goal_log.append(None if g is None else [round(float(g[0]), 4), round(float(g[1]), 4)])
         s = self.stage.stall_level(self) if self._controlled is None else None
         self.stall_log.append(None if s is None else round(float(s), 3))
-        p = self.stage.step_plan_now(self) if self._controlled is None else None
+        p = self.stage.footstep_plan_now(self) if self._controlled is None else None
         self.plan_log.append(None if p is None else [int(p[0]), round(float(p[1]), 4), round(float(p[2]), 4),
                                                      int(p[3]), round(float(p[4]), 3), round(float(p[5]), 2)])
         t = round(self.rec_t, 3)

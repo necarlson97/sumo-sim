@@ -6,9 +6,10 @@ extends "res://venues/parts/pagoda.gd"
 ## smoke hole at its top. Under it, `rows` rows of cushions on wooden tiers
 ## stepping up `tier_rise` a row away from the ring (its local -X), so each row
 ## sees over the heads in front; they are this part's own seats (pillows(), as
-## seat_row.gd's). The middle seat of row `fire_row` is left out for the hearth:
-## a fire_pit.gd node of the venue's, put at fire_spot() (the tier's top, right
-## under the hole). This draws the fire's smoke rising out through the hole as a
+## seat_row.gd's). The middle `fire_seats` seats of `fire_rows` rows from
+## `fire_row` are left out for the hearth: a fire_pit.gd node of the venue's
+## (`fire`, moved here to fire_spot(): on the first of those rows' tier, between
+## them, under the hole), the tiers behind notched round it. This draws the fire's smoke rising out through the hole as a
 ## tall incense thread (incense.gd), leaning and whipped by the wind once out.
 ## Origin: the floor's centre on the ground; the long side along local Z.
 
@@ -44,7 +45,7 @@ const Pillows = preload("res://spectator_pillows.gd")
 	set(v):
 		tier_rise = v
 		changed()
-@export var seats := 13:                      # a row (odd: the fire takes the middle one)
+@export var seats := 14:                      # a row
 	set(v):
 		seats = v
 		changed()
@@ -52,9 +53,17 @@ const Pillows = preload("res://spectator_pillows.gd")
 	set(v):
 		gap = v
 		changed()
-@export var fire_row := 2:                    # the row whose middle seat is the hearth (< 0: none)
+@export var fire_row := 1:                    # the first row the hearth takes seats from (< 0: none)
 	set(v):
 		fire_row = v
+		changed()
+@export var fire_rows := 2:                   # rows it spans
+	set(v):
+		fire_rows = v
+		changed()
+@export var fire_seats := 2:                  # middle seats it takes from each
+	set(v):
+		fire_seats = v
 		changed()
 @export_group("Smoke")
 @export var smoke_scale := 3.0
@@ -72,23 +81,50 @@ func _row(r: int) -> Vector2:
 	return Vector2((r - (rows - 1) * 0.5) * row_depth, floor_h + r * tier_rise)
 
 
-## Where the hearth goes (local): the fire row's middle on its tier.
+## Where the hearth goes (local): between its rows, on the first one's tier.
 func fire_spot() -> Vector3:
-	var r := _row(maxi(fire_row, 0))
-	return Vector3(r.x, r.y, 0)
+	var a := _row(maxi(fire_row, 0))
+	var b := _row(maxi(fire_row, 0) + maxi(fire_rows, 1) - 1)
+	return Vector3((a.x + b.x) * 0.5, a.y, 0)
+
+
+func _fire_node() -> Node3D:
+	return get_node_or_null(fire) as Node3D if not fire.is_empty() else null
+
+
+## Is seat i of row r the hearth's?
+func _hearth_seat(r: int, i: int) -> bool:
+	return fire_row >= 0 and r >= fire_row and r < fire_row + fire_rows and absf(i - (seats - 1) * 0.5) < fire_seats * 0.5
 
 
 func _make(v: Node) -> void:
 	_cap = null
 	var front := -half.x - 0.3
 	var back := half.x + 0.3
+	var hearth := fire_spot()
+	var f := _fire_node()
+	if f and fire_row >= 0:
+		f.global_position = global_transform * hearth
+	var pit_r: float = f.radius if f and "radius" in f else 0.7
+	var notch_z := fire_seats * gap * 0.5                # the notch round the hearth in the tiers behind it
+	var notch_x := hearth.x + pit_r + 0.12
 	put_box(v, Vector3(back - front, floor_h, half.y * 2.0 + 0.6), wood, Transform3D(Basis(), Vector3(0, floor_h * 0.5, 0)), 0.03, 0.012)
 	# the tiers: each a step from its row's front edge to the back
 	for r in range(1, rows):
 		var x0 := _row(r).x - row_depth * 0.5
 		var h := tier_rise
-		put_box(v, Vector3(back - x0, h, half.y * 2.0 + 0.2), wood if r % 2 == 0 else wood_dark,
-			Transform3D(Basis(), Vector3((x0 + back) * 0.5, floor_h + (r - 1) * tier_rise + h * 0.5, 0)), 0.02, 0.012)
+		var role: String = wood if r % 2 == 0 else wood_dark
+		var y := floor_h + (r - 1) * tier_rise + h * 0.5
+		var zl := half.y * 2.0 + 0.2
+		if fire_row >= 0 and r > fire_row and r < fire_row + fire_rows and notch_x > x0:
+			# notched round the hearth: two side pieces, and the middle behind it
+			var side := (zl - notch_z * 2.0) * 0.5
+			for sz in [-1.0, 1.0]:
+				put_box(v, Vector3(back - x0, h, side), role, Transform3D(Basis(), Vector3((x0 + back) * 0.5, y, sz * (notch_z + side * 0.5))), 0.02, 0.012)
+			if notch_x < back:
+				put_box(v, Vector3(back - notch_x, h, notch_z * 2.0), role, Transform3D(Basis(), Vector3((notch_x + back) * 0.5, y, 0)), 0.02, 0.012)
+			continue
+		put_box(v, Vector3(back - x0, h, zl), role, Transform3D(Basis(), Vector3((x0 + back) * 0.5, y, 0)), 0.02, 0.012)
 	# stone pads, posts and the beams round their tops
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
@@ -125,7 +161,7 @@ func pillows(group: int) -> Array:
 	for r in rows:
 		var rw := _row(r)
 		for i in seats:
-			if r == fire_row and i == seats / 2:
+			if _hearth_seat(r, i):
 				continue
 			var u := -span * 0.5 + i * gap
 			var at: Vector3 = xf * Vector3(rw.x, rw.y, u) + Vector3(0, Pillows.CUSHION.y, 0)
@@ -140,11 +176,22 @@ func _smoke(v: Node, hole_y: float) -> void:
 		return
 	var w: Vector2 = v.local_wind(self) if v and v.has_method("local_wind") else Vector2.ZERO
 	var col: Color = v.tone("paper") if v else Color(0.95, 0.95, 0.97)
-	var at := fire_spot() + Vector3(0, 0.72, 0)     # (the flame's tip, as the venue's hearth stands)
+	var f := _fire_node()
+	var tip_h := 0.72
+	if f and "flame_height" in f:
+		tip_h = f.height - f.sink + f.flame_height * 0.9
+	var at := fire_spot() + Vector3(0, tip_h, 0)    # the flame's tip
 	var height := (hole_y - at.y) / smoke_scale + 0.9
+	var lean := smoke_lean * clampf(w.length() / 2.0, 0.3, 1.5)
+	# the quad wide enough for the thread's lean, the flame tip's sway (the
+	# trail) and its waves, so the wind never pushes it off the side
+	var tip_sway := 1.0
+	if f and "lean" in f:
+		tip_sway = f.lean * w.length() * 1.6 + f.sway * 2.0
+	var reach := lean.length() * height * height + tip_sway / smoke_scale + 0.25
 	var mi := Incense.threads([at], col, {"smoke_scale": smoke_scale, "smoke_height": height,
 		"smoke_alpha": 0.4, "rise": 0.28, "laminar": 0.35, "wave": 0.06, "spread": 0.08, "erode": 0.75,
-		"lean": smoke_lean * clampf(w.length() / 2.0, 0.3, 1.5), "thin": Vector2(0.006, 0.05), "startle": 0.1})
+		"lean": lean, "thin": Vector2(0.006, 0.05), "startle": 0.1, "quad_w": reach * 2.0})
 	put(mi)
 	_smoke_mat = mi.material_override
 

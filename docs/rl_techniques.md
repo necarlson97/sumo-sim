@@ -454,7 +454,7 @@ and finally made relative to the asked-for height so a neutral action means
 
 ### What was rejected
 
-A **march-in-place** generator (one step-effort number, direction taken from the
+A **march-in-place** generator (one march number, direction taken from the
 body's own velocity) was A/B-tested against the directional walker on
 walk_perturbed and crouch_walk. It tied on the plateaued rung and lost on the
 one still learning, and it wasn't faster in wall-clock time either. The

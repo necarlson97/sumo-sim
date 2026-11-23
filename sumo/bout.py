@@ -64,7 +64,7 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     env.stage._policy = policies[1]           # the stage drives wrestler B
     info, term = {}, False
     while True:
-        obs, _, term, trunc, info = env.step(policies[0](obs))
+        obs, _, term, trunc, info = env.step(env.drive(0, policies[0], obs))
         if term or trunc:
             break
     if info.get("win"):

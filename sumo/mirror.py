@@ -33,7 +33,7 @@ from .body import EFFECTORS, joint_list
 from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, CMD_DIM, CMD_MAIN, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM,
                   SELF_DIM, block_slices)
 from .stages import C_CLOCK, C_FACE, C_GAZE, C_GOAL, C_VEL
-from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_STEP, A_TARGETS, A_TWIST,
+from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_MARCH, A_TARGETS, A_TWIST,
                        N_ACTIONS)
 
 M3 = np.diag([1.0, -1.0, 1.0])                 # the reflection itself (y -> -y)
@@ -169,8 +169,7 @@ def _action_map() -> SignedPerm:
     sign[A_GAIT.start + 1] = sign[A_GAIT.start + 2] = -1.0          # left, turn
     labels[A_GAIT] = ["walk.fwd", "walk.left", "walk.turn"]
     labels[A_HEIGHT] = "walk.height"                               # (no side: kept, sign +)
-    if N_ACTIONS > A_STEP:
-        labels[A_STEP] = "walk.step"                               # (SUMO_STEP experiment; kept, sign +)
+    labels[A_MARCH] = "walk.march"                                   # (kept, sign +)
     return SignedPerm(perm, sign, labels)
 
 
@@ -221,7 +220,7 @@ def _obs_map() -> SignedPerm:
     b.vec("ring_centre", 2)
     b.same("edge_dist")
     b.add("walk_cmd", [0, 1, 2], [1, -1, -1], ["fwd", "left", "turn"])
-    b.add("gait", [0, 1, 2], [-1, -1, 1], ["sin", "cos", "gate"])  # half a stride on
+    b.add("gait", [0, 1, 2], [-1, -1, 1], ["sin", "cos", "engaged"])  # half a stride on
     assert len(b.perm) == SELF_DIM, (len(b.perm), SELF_DIM)
     # --- opponent
     b.same("opp.present")

@@ -56,7 +56,7 @@ def main():
             obs, _ = env.reset(seed=ep)
             rec = []
             while True:
-                obs, _, term, trunc, _ = env.step(pol(obs))
+                obs, _, term, trunc, _ = env.step(env.drive(0, pol, obs))
                 if env.t > 3.0:           # skip the start-up
                     o, Rh, _ = w.heading(env.data)
                     rec.append((st._phase(env), (env.data.site_xpos[w.site["foot_r"]] - o) @ Rh,

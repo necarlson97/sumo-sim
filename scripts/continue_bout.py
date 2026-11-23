@@ -89,7 +89,7 @@ def check(args) -> bool:
     env.stages[0]._policy = fight_pol
     obs, _ = env.reset(seed=args.seed)
     while True:
-        obs, _, term, trunc, _ = env.step(fight_pol(obs))
+        obs, _, term, trunc, _ = env.step(env.drive(0, fight_pol, obs))
         if term or trunc:
             break
     plain = env.frames[:]

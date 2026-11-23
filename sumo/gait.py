@@ -1,4 +1,4 @@
-"""A programmatic step cycle the feet can follow, and a few balance helpers.
+"""A programmatic footstep cycle the feet can follow, and a few balance helpers.
 
 The policy (or the walk lab, scripts/walk_lab.py) asks for a walk with numbers in
 [-1, 1]: forward / backward, left / right and turn, and for a hip height (x neutral
@@ -81,7 +81,7 @@ class GaitParams:
     v_turn: float = 1.0              # rad/s at command +-1 turn (+ = left)
     dead_zone: float = 0.1           # |command| below this counts as zero (policy noise starts no walk)
     lift: float = 0.08               # m swing height at full command
-    lift_gate: float = 0.25          # |command| at which the lift reaches full height
+    lift_full: float = 0.25          # |command| at which the lift reaches full height
     min_width: float = 0.20          # m between foot centres, never less (nor less than the thighs need)
     crouch: float = 0.0              # m both feet drawn up (hips lowered) while walking
     foot_x: float = 0.0              # m both feet shifted along the heading (+ = forward), i.e. the
@@ -136,9 +136,9 @@ class GaitParams:
     torso_kd: float = 0.08           # s
     support: bool = True
     support_gain: float = 1.0        # x body weight carried by stance-leg feed-forward torque
-    # walking forward and walking backward each have their own cadence and step
+    # walking forward and walking backward each have their own cadence and footstep
     # shape (DIR_PARAMS), blended in by how far the command points that way: 0
-    # sideways or turning on the spot, 1 from +-lift_gate on. NaN = the shared
+    # sideways or turning on the spot, 1 from +-lift_full on. NaN = the shared
     # value above, which strafing and turning use.
     period_fwd: float = float("nan")
     swing_fwd: float = float("nan")
@@ -250,11 +250,19 @@ class Gait:
     h_cmd: float = 1.0
     posture: object = None
     _posture_h: float = 1.0
+    # How far the marching is the march action's alone (wrestler.A_MARCH), 0..1: how far
+    # the generator is engaged is this x march + (1 - this) x max(|cmd| / lift_full, march),
+    # and the stride and turn per footstep shrink with that by this share, so at 1 the walk
+    # command only sets direction and speed and does nothing while the march is 0. 0: the
+    # gait as before 2026-11-22 (the command marches by itself). It belongs to the policy driving
+    # the wrestler (its VecNormalize pickle's `march_apart`, env.SumoEnv.march_apart), not
+    # to an episode, so reset() leaves it. scripts/step_apart.py moves a policy to 1.
+    march_apart: float = 0.0
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
-        self.step_e = 0.0          # step effort (SUMO_STEP experiment), slewed as the walk command
+        self.march = 0.0          # march (wrestler.A_MARCH), slewed as the walk command
         self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
@@ -265,6 +273,15 @@ class Gait:
         """Planar velocity (heading frame, m/s) a (forward, left[, turn]) command asks for."""
         p = self.p
         return np.array([cmd[0] * (p.v_fwd if cmd[0] >= 0 else p.v_back), cmd[1] * p.v_lat]) * k
+
+    def command_for(self, v: np.ndarray, k: float) -> np.ndarray:
+        """The (forward, left) walk command, as the policy outputs it (before `dead_zone`),
+        whose `velocity` is planar velocity `v` (heading frame, m/s); clipped to [-1, 1]."""
+        p = self.p
+        want = np.array([v[0] / ((p.v_fwd if v[0] >= 0 else p.v_back) * k), v[1] / (p.v_lat * k)])
+        want = clip(want, -1.0, 1.0)
+        dz = p.dead_zone
+        return np.where(np.abs(want) > 0.0, np.sign(want) * (dz + np.abs(want) * (1.0 - dz)), 0.0)
 
     def turn_rate(self, cmd: np.ndarray) -> float:
         """Yaw rate (rad/s, + = to the left) the command asks for."""
@@ -281,9 +298,10 @@ class Gait:
         """Advance one control step: set w.target_offset, w.foot_yaw_offset,
         w.foot_pitch_offset, w.pelvis_pitch_offset, w.gaze_pitch_offset and w.tau_ff.
         `cmd` = (forward, left, turn) in [-1, 1] (turn optional), then optionally the
-        hip height (x neutral standing; 1 when absent), then optionally a step effort in
-        [0, 1] (SUMO_STEP experiment: the stepping engaged at least that far whatever the
-        walk command, which then sets only direction and speed; absent or 0: as before)."""
+        hip height (x neutral standing; 1 when absent), then optionally a march in
+        [0, 1] (wrestler.A_MARCH: the marching engaged at least that far whatever the
+        walk command, which then sets only direction and speed; absent or 0: by the
+        walk command's size alone)."""
         p, k = self.p, w.k
         c_all = np.asarray(cmd, dtype=float).ravel()
         h_want = float(c_all[3]) if len(c_all) > 3 else 1.0
@@ -296,10 +314,10 @@ class Gait:
         c_in = clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
         want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
         self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
-        step_want = float(self.dead_zone(np.array([c_all[4]]), p.dead_zone)[0]) if len(c_all) > 4 else 0.0
-        self.step_e += float(clamp(step_want - self.step_e, -p.cmd_rate * dt, p.cmd_rate * dt))
-        fwd = float(clamp(self.cmd[0] / p.lift_gate, 0.0, 1.0))       # how much this is a forward walk
-        back = float(clamp(-self.cmd[0] / p.lift_gate, 0.0, 1.0))     # or a backward one
+        march_want = float(self.dead_zone(np.array([c_all[4]]), p.dead_zone)[0]) if len(c_all) > 4 else 0.0
+        self.march += float(clamp(march_want - self.march, -p.cmd_rate * dt, p.cmd_rate * dt))
+        fwd = float(clamp(self.cmd[0] / p.lift_full, 0.0, 1.0))       # how much this is a forward walk
+        back = float(clamp(-self.cmd[0] / p.lift_full, 0.0, 1.0))     # or a backward one
         pel = w.b["pelvis"]
         z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
         a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
@@ -310,34 +328,42 @@ class Gait:
         omega = self.turn_rate(self.cmd)
         self.phase = (self.phase + dt / p.period) % 1.0
         stance_t = p.period * (1.0 - p.swing)
-        S = v * stance_t                                   # stride vector (xy)
-        turn = omega * stance_t                            # stride angle (rad)
         # how far the generator is engaged: 0 on a zero command (nothing at all is
-        # added then, so a policy that never uses it is untouched), 1 from lift_gate on
-        gate = float(clamp(max(float(np.linalg.norm(self.cmd)) / p.lift_gate, self.step_e), 0.0, 1.0))
-        eng = 1.0 if p.helpers_idle else gate              # helpers' strength
+        # added then, so a policy that never uses it is untouched), 1 from lift_full on;
+        # the command's share fades with `march_apart`, leaving the march's
+        # (blended, not max((1 - a) |cmd| / lift_full, march): under a max the march
+        # did nothing while the command's share was bigger, so it got no gradient and the
+        # policy kept marching by saturating the command, step_apart_v1 2026-11-22; here
+        # it always counts, by `apart` at least, and at 0 the gait is as before)
+        apart = float(clamp(self.march_apart, 0.0, 1.0))
+        by_cmd = float(np.linalg.norm(self.cmd)) / p.lift_full
+        engaged = float(clamp(apart * self.march + (1.0 - apart) * max(by_cmd, self.march), 0.0, 1.0))
+        stride_k = 1.0 - apart + apart * engaged           # no marching, no stride (march_apart)
+        S = v * stance_t * stride_k                        # stride vector (xy)
+        turn = omega * stance_t * stride_k                 # stride angle (rad)
+        helper_k = 1.0 if p.helpers_idle else engaged     # helpers' strength
         # a swing foot that lands late in its swing ends the swing there: the clock
         # jumps to that foot's touchdown (both feet keep their half-stride offset)
-        if p.touch_sync and gate > 0.0:
+        if p.touch_sync and engaged > 0.0:
             for i in range(2):
                 u = (self.phase + 0.5 * i) % 1.0
                 if u < p.swing and u > p.touch_early * p.swing and w.foot_contact[i] > 0:
                     self.phase = (self.phase + p.swing - u) % 1.0
                     break
-        h = p.lift * k * gate
+        h = p.lift * k * engaged
 
         o, Rh, _ = w.heading(d)
         v_body = (d.subtree_linvel[pel] @ Rh)[:2]
         err = v_body - v
         shift = np.zeros(2)
         if p.place:
-            shift = eng * clip(np.array([p.place_gain, p.place_gain_lat]) * err, -p.place_max * k, p.place_max * k)
+            shift = helper_k * clip(np.array([p.place_gain, p.place_gain_lat]) * err, -p.place_max * k, p.place_max * k)
         hold = np.zeros(2)
         if p.stance:
             com = ((d.subtree_com[pel] - o) @ Rh)[:2]
             feet = np.array([((d.site_xpos[w.site[f]] - o) @ Rh)[:2] for f in ("foot_l", "foot_r")])
-            hold = p.stance_kv * err + p.stance_kp * (1.0 - gate) * (com - feet.mean(axis=0))
-            hold = eng * clip(hold, -p.stance_max * k, p.stance_max * k)
+            hold = p.stance_kv * err + p.stance_kp * (1.0 - engaged) * (com - feet.mean(axis=0))
+            hold = helper_k * clip(hold, -p.stance_max * k, p.stance_max * k)
 
         off = np.zeros((5, 3))
         yaw = np.zeros(2)
@@ -345,8 +371,8 @@ class Gait:
         # standing still with the helpers on (helpers_idle): both feet are stance
         # feet, whatever the clock says (else the support torque would load each
         # leg alone in turn and level_swing re-aim a planted foot); a landing shift
-        # left from the last step fades out
-        idle = gate == 0.0 and eng > 0.0
+        # left from the last footstep fades out
+        idle = engaged == 0.0 and helper_k > 0.0
         if idle:
             self.latch *= max(0.0, 1.0 - dt / 0.2)
         for i, u in enumerate((self.phase, (self.phase + 0.5) % 1.0)):
@@ -369,10 +395,10 @@ class Gait:
                 yaw[i] = turn / 2 - turn * s
                 z = 0.0
             off[FOOT_L + i, :2] = xy
-            off[FOOT_L + i, 2] = z + p.crouch * k * gate
+            off[FOOT_L + i, 2] = z + p.crouch * k * engaged
         if p.width:                                        # a wider stance (crouched: width_low)
-            off[FOOT_L, 1] += eng * p.width * k
-            off[FOOT_R, 1] -= eng * p.width * k
+            off[FOOT_L, 1] += helper_k * p.width * k
+            off[FOOT_R, 1] -= helper_k * p.width * k
         # turning: each foot's spot swings round the hips by its stride angle, and
         # the foot turns with it (a standing foot turns back as the hips turn on)
         for i in range(2):
@@ -385,11 +411,11 @@ class Gait:
         # u = swing / 2, so the feet move left = hips move right then)
         # (scaled by this body's own half-stance, 0.14 m on the default body)
         half = float(w.t_center[FOOT_L, 1])
-        sway = p.sway * (half / 0.14) * gate * np.cos(2 * np.pi * (self.phase + p.sway_lead - p.swing / 2))
+        sway = p.sway * (half / 0.14) * engaged * np.cos(2 * np.pi * (self.phase + p.sway_lead - p.swing / 2))
         off[FOOT_L, 1] += sway
         off[FOOT_R, 1] += sway
         # keep the feet apart (and uncrossed): widen both by what's missing
-        if gate > 0.0:
+        if engaged > 0.0:
             yl = w.t_center[FOOT_L, 1] + off[FOOT_L, 1]
             yr = w.t_center[FOOT_R, 1] + off[FOOT_R, 1]
             gap = max(p.min_width * k, self._thigh_gap(w)) - (yl - yr)
@@ -397,8 +423,8 @@ class Gait:
                 off[FOOT_L, 1] += gap / 2
                 off[FOOT_R, 1] -= gap / 2
         if p.foot_x:
-            off[FOOT_L, 0] += eng * p.foot_x * k
-            off[FOOT_R, 0] += eng * p.foot_x * k
+            off[FOOT_L, 0] += helper_k * p.foot_x * k
+            off[FOOT_R, 0] += helper_k * p.foot_x * k
 
         # upright: lean the head target against the chest's tilt
         tilt = np.zeros(2)
@@ -416,22 +442,22 @@ class Gait:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
             hh = float(w.t_center[HEAD, 2])
-            off[HEAD, :2] = eng * clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
+            off[HEAD, :2] = helper_k * clip(-(p.upright_kp * hh * tilt + p.upright_kd * hh * rate),
                                           -p.upright_max * k, p.upright_max * k)
         self.prev_tilt = tilt
         # the IK places feet as if the hips were level (at the commanded pitch); a
         # swinging foot is aimed through the hips' actual tilt instead, so it lands
         # where it was sent even while the pelvis rolls
-        if p.level_swing and eng > 0.0:
+        if p.level_swing and helper_k > 0.0:
             c, s_ = np.cos(w.pelvis_pitch), np.sin(w.pelvis_pitch)
             R_ik = np.array([[c, 0.0, s_], [0.0, 1.0, 0.0], [-s_, 0.0, c]])
             R_tilt = Rh.T @ d.xmat[pel].reshape(3, 3) @ R_ik.T        # actual vs assumed, heading frame
             for i in range(2):
                 if swinging[i]:
                     aim = w.t_center[FOOT_L + i] + off[FOOT_L + i]
-                    off[FOOT_L + i] += eng * (R_tilt.T @ aim - aim)
+                    off[FOOT_L + i] += helper_k * (R_tilt.T @ aim - aim)
         pitch = np.zeros(2)
-        if (p.ankle_kp or p.ankle_bias or p.heel_kp) and eng > 0.0:
+        if (p.ankle_kp or p.ankle_bias or p.heel_kp) and helper_k > 0.0:
             com_x = float(((d.subtree_com[pel] - o) @ Rh)[0])
             for i, f in enumerate(("foot_l", "foot_r")):
                 if not swinging[i]:
@@ -440,7 +466,7 @@ class Gait:
                     j = w.ankle_flex_idx[i]
                     into = float(d.qpos[w.qadr[j]]) - (float(w.q_hi[j]) - p.heel_margin)
                     heel = min(p.heel_max, p.heel_kp * max(0.0, into))
-                    pitch[i] = eng * (a_ - heel)
+                    pitch[i] = helper_k * (a_ - heel)
         if post is not None:               # the hip height's posture, whatever the walk
             off = off + post.offset
             pitch = pitch + post.foot_pitch
@@ -451,15 +477,15 @@ class Gait:
         w.gaze_pitch_offset = post.gaze if post is not None else 0.0
         shares = self._shares(w, d, swinging)
         tau = np.zeros_like(w.tau_ff)
-        if eng > 0.0:
+        if helper_k > 0.0:
             if p.support:
                 tau += support_torque(w, d, shares, p.support_gain)
             if p.torso:
                 tau += torso_torque(w, d, shares, p.torso_kp, p.torso_kd)
-            tau *= eng
+            tau *= helper_k
         w.tau_ff = tau
         self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
-                     "swing": swinging, "lift": h, "shift": shift, "gate": gate, "fwd": fwd, "back": back,
+                     "swing": swinging, "lift": h, "shift": shift, "engaged": engaged, "fwd": fwd, "back": back,
                      "height": self.height, "low": low, "h_cmd": self.h_cmd}
         return self.info
 

@@ -33,7 +33,7 @@ stopped run is renamed `runs/<run>_vN`.
 **Chunk**: one `train.py` call within a rung (the rung's `chunk`, e.g. 5M steps),
 continuing from the run's `latest.zip`. The gate is checked after every chunk.
 
-**Gate**: the test a rung must pass to be done. It is the evaluation episodes'
+**Gate**: the test a rung must pass to be done. (The gait's "gate" of before 2026-11-22 is now **engaged**: see **Marching**.) It is the evaluation episodes'
 **success** share against the rung's `gate`, plus any `metric` / `also`
 conditions (`gate_ok`). Under body randomization it must hold on every eval body.
 A result near the line (gate score in `RETEST_BAND`) is **re-tested** on
@@ -212,7 +212,7 @@ touching), and in a share of episodes equal to the hand-hold the hands put all t
 onto their spots on the opponent (a part-way blend left them short); their `strength` dial, apart from the hand-hold, sets the opponent's
 muscles, and `style` the strategy shaping; recover lowers gravity (to half at full help, its
 dial run 2 -> 0, so full to difficulty 0.5 and gone at 1), so a fall plays out slower and a
-late catch step still lands. Action help goes
+late catch footstep still lands. Action help goes
 through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).
 
@@ -258,6 +258,20 @@ MuJoCo's own `mj_step`.
 
 **Footstep**: a foot lifting and landing (`footstep_reward`, `footstep_min`,
 the footstep generator in `sumo/gait.py`). Never just "step".
+
+**Marching**: footsteps in place, with no direction of their own: the gait's
+clock, lift, sway and helpers running. The **march** is the action that sets it
+(`wrestler.A_MARCH`, action 36, 0..1; the body card's march square); the walk
+command steers the marching (direction and speed). How far the gait is
+**engaged** (0..1, `Gait.info["engaged"]`, the last observation input) comes from
+the march and, unless **march apart** (`Gait.march_apart`, 1 = the march's alone)
+is 1, the walk command's size against `lift_full`. Not "step effort" or
+"stepping" (their names until 2026-11-22, with `step_apart`). The rejected
+"march-in-place generator" of `docs/rl_techniques.md` was an earlier design.
+
+**Catch footstep**: a footstep that stops a fall, landing where the XCoM will be
+(recover's planned one: `recover.FootstepPlan`, the `footstep_plan` /
+`footstep_bonus` terms). Its foot is the **swing foot** while it is in the air.
 
 **Stride**: two footsteps, one gait period. **Phase** means only the stride
 phase (the gait clock in the command, `C_CLOCK`). Don't use it for parts of

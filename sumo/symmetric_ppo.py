@@ -96,10 +96,13 @@ class SymmetricPPO(PPO):
             self._t_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._t_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
-    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
+    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8,
+                   free=None):
         """The anchor at `coef` on the samples of workers `envs` (indices), toward the frozen
-        `teacher` policy and its observation normalizer."""
+        `teacher` policy and its observation normalizer; `free`: action indices it leaves
+        alone (train.py --anchor-free: a migration's actions, scripts/step_apart.py)."""
         self.anchor_coef, self.anchor_envs, self.anchor_teacher = coef, list(envs or []), teacher
+        self.anchor_free = sorted(set(int(i) for i in (free or [])))
         if teacher is not None:
             teacher.set_training_mode(False)
             for p in teacher.parameters():
@@ -108,10 +111,21 @@ class SymmetricPPO(PPO):
             self._a_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._a_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
-    def set_imitate(self, coef: float):
-        """Helped imitation at `coef` (0: off); its rows come from note_imitate."""
+    def set_imitate(self, coef: float, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
+        """Helped imitation at `coef` (0: off); its rows come from note_imitate. `teacher`: a
+        frozen policy (and its observation normalizer) giving the target of self-distillation
+        rows ("self": its mean action on the observation with the row's teacher inputs put in;
+        without one, this policy's own at the update's start)."""
         self.imitate_coef = coef
         self._imitate_rows = []
+        self.imitate_teacher = teacher
+        if teacher is not None:
+            teacher.set_training_mode(False)
+            for p in teacher.parameters():
+                p.requires_grad_(False)
+            dev = self.device
+            self._i_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
+            self._i_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
     def note_imitate(self, t: int, env_i: int, row: dict):
         """Rollout step `t`, worker `env_i` was helped: `row` is its info["imitate"]."""
@@ -126,14 +140,33 @@ class SymmetricPPO(PPO):
             return None
         buf = self.rollout_buffer.observations                           # (steps, envs, dim), not yet flattened
         obs = np.stack([buf[t, i] for t, i, _ in rows]).astype(np.float32)
+        t_obs = obs.copy()                                               # (self rows' teacher view)
         rms = vn.obs_rms
         for k, (_, _, r) in enumerate(rows):
             j = r["idx"]
             obs[k, j] = np.clip((r["vals"] - rms.mean[j]) / np.sqrt(rms.var[j] + vn.epsilon),
                                 -vn.clip_obs, vn.clip_obs)
+            if r.get("self") and len(r["t_idx"]):
+                j = r["t_idx"]
+                t_obs[k, j] = np.clip((r["t_vals"] - rms.mean[j]) / np.sqrt(rms.var[j] + vn.epsilon),
+                                      -vn.clip_obs, vn.clip_obs)
         dev = self.device
         obs = th.as_tensor(obs, device=dev)
         act = th.as_tensor(np.stack([r["action"] for _, _, r in rows]), dtype=th.float32, device=dev)
+        own = np.array([bool(r.get("self")) for _, _, r in rows])
+        if own.any():                              # self-distillation: the teacher on the cued view
+            tv = th.as_tensor(t_obs[own], device=dev)
+            with th.no_grad():
+                teach = getattr(self, "imitate_teacher", None)
+                if teach is not None:
+                    mean = th.as_tensor(rms.mean, dtype=th.float32, device=dev)
+                    std = th.sqrt(th.as_tensor(rms.var, dtype=th.float32, device=dev) + vn.epsilon)
+                    tv = ((tv * std + mean - self._i_mean) / self._i_std).clamp(-vn.clip_obs, vn.clip_obs)
+                else:
+                    teach = self.policy
+                tgt = th.cat([teach.get_distribution(c).distribution.mean for c in th.split(tv, 4096)])
+            act[th.as_tensor(own, device=dev)] = th.clamp(tgt, -1.0, 1.0)
+        self._imitate_self_share = float(own.mean())
         mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
         w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
         helped = th.as_tensor(w >= 1.0, device=dev)
@@ -182,13 +215,18 @@ class SymmetricPPO(PPO):
         obs, target = pool
         idx = th.randint(0, obs.shape[0], (min(ANCHOR_SAMPLES, obs.shape[0]),), device=obs.device)
         mu = self.policy.get_distribution(obs[idx]).distribution.mean
+        free = getattr(self, "anchor_free", None)
+        if free:
+            keep = th.ones(mu.shape[-1], dtype=th.bool, device=mu.device)
+            keep[free] = False
+            return th.mean((mu[:, keep] - target[idx][:, keep]) ** 2)
         return th.mean((mu - target[idx]) ** 2)
 
     def _excluded_save_params(self) -> list[str]:
         # the frozen teachers live in the run (distill_teacher.zip, anchor_teacher.zip), not in every save
         return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std",
                                                   "anchor_teacher", "_a_mean", "_a_std",
-                                                  "_imitate_rows"]
+                                                  "_imitate_rows", "imitate_teacher", "_i_mean", "_i_std"]
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
@@ -354,6 +392,7 @@ class SymmetricPPO(PPO):
             self.logger.record("train/imitate", np.mean(imitate_losses))           # imitate
             self.logger.record("train/imitate_share", self._imitate_share)         # imitate
             self.logger.record("train/imitate_gap", self._imitate_gap)             # imitate (in stds)
+            self.logger.record("train/imitate_self_share", getattr(self, "_imitate_self_share", 0.0))
             if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
                 self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
                 self.logger.record("train/imitate_label_share", self._imitate_label_share)

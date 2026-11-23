@@ -57,6 +57,78 @@ const TERM_COLORS := {
 	"jerk": Color("6f9fe8"), "head": Color("a882d8"), "bound": Color("ff5f4a"),
 }
 const SPARE_COLORS := [Color("4fb3bf"), Color("c78b5a"), Color("8a8fa8"), Color("d26fb0")]
+# Hover text for each reward term in the reward legend (sumo/stages.py names them in
+# `Stage.terms`; a name used by more than one stage is described for all). A new term
+# shows "no description yet" until it's added here.
+const TERM_TIPS := {
+	"total": "total: the whole reward of the step, every term summed (the black line).\n" +
+		"This is what PPO trains on, before reward normalisation.",
+	"task": "task: whatever the stage's task reward paid that it didn't name as a term of its own:\n" +
+		"typically the alive bonus, standing tall and balanced, facing the right way and\n" +
+		"keeping the head steady. Stage.task_reward minus its named parts.",
+	"outcome": "outcome: the bout's end, paid once on the last step. Plus win_bonus for a win,\n" +
+		"minus it for a loss (fall, ring out, foul); stages that pay while standing also add\n" +
+		"or take away the rest of the episode's per-step pay, so ending early never pays.",
+	"fall": "fall: the fall penalty, paid once when the wrestler falls (anything but the soles\n" +
+		"on the clay, past what the stage allows) or, in some stages, steps out. Ends the episode.",
+	"effort": "effort: cost of muscle effort, -0.2 x the muscles' mean effort this step.\n" +
+		"Shared by every stage (Stage.posture_terms).",
+	"jerk": "jerk: cost of the action changing from one step to the next,\n" +
+		"-0.05 x mean (action - last action)^2. Smooths twitchy control. Shared by every stage.",
+	"head": "head: cost of head acceleration (jitter, bobbing, snapping), squared and capped;\n" +
+		"some stages average it over a window and only charge past an allowance. Shared by every stage.",
+	"bound": "bound: cost of actions past the [-1, 1] the body uses, squared excess.\n" +
+		"Keeps the policy's outputs from drifting off where they do nothing. Shared by every stage.",
+	"gait_honest": "gait_honest: pay for the gait's walk command matching the velocity the body\n" +
+		"actually has, exp(-(|v_body - v_cmd| / sigma)^2), stepping or not. Off unless a run turns it on.",
+	"leap": "leap: cost of the pelvis rising faster than allowed (rising from the shikiri crouch\n" +
+		"or a height change): no jumping up.",
+	"airborne": "airborne: cost paid every step both feet are off the clay.",
+	"track": "track: walking at the commanded speed in the commanded direction (body and feet\n" +
+		"averaged): 1 at the speed, 0 standing still or at twice it, negative going the wrong\n" +
+		"way, less for sideways drift. Only pays with the hips facing the commanded way.",
+	"footsteps": "footsteps: a touchdown bonus for each real footstep: swing time past a minimum\n" +
+		"(capped), only with the other foot down and the foot moved along the command.",
+	"gait": "gait: feet matching the gait clock's stance / swing pattern (contact), plus swinging\n" +
+		"feet moving along the command (swing).",
+	"guide": "guide: feet near where the guide's reference footsteps put them this moment\n" +
+		"(a hand-hold for the walk stages; fades with the hand-hold dial).",
+	"height": "height: the hips at the asked-for height (pelvis / standing), a tight and a wide\n" +
+		"Gaussian of the error mixed. In recover, held at full while a catch footstep is free.",
+	"press": "press: in the height stages, a cost for pressing down on the ground with the hands;\n" +
+		"in the approach stage, pay for pushing on the opponent with head, torso, arms and hands\n" +
+		"(tanh of the push over body weight, scaled by facing them).",
+	"settled": "settled: being at the goal spot and facing the asked-for way,\n" +
+		"exp(-(distance / sigma)^2) x facing.",
+	"shaping": "shaping: potential-based shaping (gamma x Phi' - Phi): pays as the wrestler gets\n" +
+		"nearer the goal (or the opponent) and charges as it backs off. Over an episode it sums\n" +
+		"to about nothing, so it guides without changing what's best (sumo/shaping.py).",
+	"shaping_end": "shaping_end: on a terminated episode, every shaping potential paid back to a\n" +
+		"terminal 0, so ending an episode never saves the cost of staying where the potential is high.",
+	"head_centre": "head_centre: head over the feet side to side and the chest not rolled sideways.",
+	"contact": "contact: touching the opponent (force over the touch threshold) while facing them.",
+	"drive": "drive: while touching, the opponent's pelvis moving away (up to drive_speed).",
+	"win": "win: the opponent down or out with this wrestler up: win_bonus plus the rest of\n" +
+		"the episode's full per-step pay, so winning early pays as well as staying pressed.",
+	"style": "style: pay from the strategy slot's tracker (sumo/strategies.py) for doing the\n" +
+		"episode's asked-for technique (the slot), scaled by the style dial.",
+	"progress": "progress: the opponent moving toward the ring's edge (or along the slot's line),\n" +
+		"0.4 x the rate, clipped.",
+	"hand_reach": "hand_reach: potential-based shaping for the hands nearing the slot's spots on\n" +
+		"the opponent (belt, chest, ...).",
+	"hands_on": "hands_on: pay for each hand touching the opponent where the slot wants it.",
+	"low": "low: in low-stance episodes, pay for the hips below the opponent's while touching,\n" +
+		"scaled by the style dial.",
+	"stamina": "stamina: economy's small pay for keeping body stamina: econ_weight x the\n" +
+		"effort-driven stamina change over the full drain rate (negative all-out, slightly\n" +
+		"positive resting). Impacts taken don't count.",
+	"capture": "capture: potential-based shaping on the extrapolated centre of mass (XCoM): pays\n" +
+		"as it comes back inside the feet, charges as it goes further past them.",
+	"footstep_plan": "footstep_plan: potential-based shaping for moving the planned catch footstep's foot\n" +
+		"toward the plan's spot (recover.FootstepPlan; drawn on the clay). Sums to nothing over a plan.",
+	"footstep_bonus": "footstep_bonus: the planned catch footstep landing within `near` of its spot: lift plus\n" +
+		"land x exp(-miss / sigma), paid once on landing.",
+}
 # episode types (meta training "teacher", docs/glossary.md "Episode type"); others get SPARE_COLORS
 const TYPE_COLORS := {
 	"shikiri": Color("d26fb0"), "still": Color("8a8fa8"), "forward": Color("3fae7f"),
@@ -318,8 +390,9 @@ func _card() -> PanelContainer:
 			"Green = every condition passed on every body" + \
 			(", and nothing forgotten above the detour." if training.has("forward") else ".")
 		col.add_child(bars)
-	elif training.has("forward"):
-		# a detour rung before its first gate eval: its baseline is already measured
+	elif training.has("forward") or (training.has("side_run") and gate is float):
+		# a detour rung before its first gate eval (its baseline already measured), or a
+		# run outside the ladder before its first check: the gate it is working toward
 		col.add_child(_rule())
 		var head := Style.label("GATE TO THE NEXT STAGE", 10, Style.INK_SOFT, 800)
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -752,7 +825,16 @@ func _ladder_card() -> PanelContainer:
 	# "↺" passed (re-gated on the way back up), "◐ N%" worked on (adopts the detour's policy)
 	var status: Dictionary = training.get("ladder_status", {})
 	var detour := status.values().any(func(e): return str(e.get("state", "")) in ["regate", "worked"])
-	if detour:
+	var side: Dictionary = training.get("side_run", {})
+	if not side.is_empty():
+		head.text = "OFF THE LADDER"
+		var note := str(side.get("note", ""))
+		head.tooltip_text = ("\"%s\" is a run outside the ladder (a one-off: its own script, not a rung;\n" % str(side.get("run", ""))) + \
+			"runs/<run>/run_info.json says what it trains). The highlighted rung is the stage it\n" + \
+			"trains on; rungs above it marked ↺ / ◐ are the ones its policy has worked on, which it\n" + \
+			"rehearses and is checked against (NOT FORGOTTEN rows in the card), as a detour would." + \
+			("" if note == "" else "\n\n" + note)
+	elif detour:
 		head.text = "LADDER CLIMB · DETOUR"
 		head.tooltip_text += "\n\nA detour: the rung being climbed was added below rungs its policy had already\n" + \
 			"worked on (docs/glossary.md \"Worked on\"). It rehearses them forward and must not forget\n" + \
@@ -763,7 +845,8 @@ func _ladder_card() -> PanelContainer:
 		var e: Dictionary = status.get(str(rungs[i]), {})
 		var state := str(e.get("state", "now" if cur else ("passed" if here >= 0 and i < here else "ahead")))
 		var txt := "%d  %s" % [i + 1, str(rungs[i])]
-		var tip := "  (climbing now)" if cur else ("  (passed)" if state == "passed" else "")
+		var tip := ("  (this run trains here)" if not side.is_empty() else "  (climbing now)") if cur \
+			else ("  (passed)" if state == "passed" else "")
 		var ink: Color = Style.INK if cur else (Style.INK_SOFT if state == "passed" else Style.GRAY_3)
 		if state == "regate":
 			var rg: Dictionary = e.get("regate", {})
@@ -1126,15 +1209,21 @@ func _reward_panel() -> PanelContainer:
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid.resized.connect(_fit_legend)
 	col.add_child(grid)
-	grid.add_child(_legend_item("total", Style.INK))
+	grid.add_child(_legend_item("total", Style.INK, SWATCH_BOX, _term_tip("total")))
 	for k in stack.terms:
-		grid.add_child(_legend_item(k, stack.colors[k]))
+		grid.add_child(_legend_item(k, stack.colors[k], SWATCH_BOX, _term_tip(k)))
 	if has_value:
 		# line swatches: these are the overlay, on its own scale
 		grid.add_child(_legend_item("V(s)", VALUE_COLOR, SWATCH_LINE, _value_tip()))
 		grid.add_child(_legend_item("return", RETURN_COLOR, SWATCH_DASH, _value_tip()))
 		grid.add_child(_legend_item("error", Color(VALUE_COLOR, 0.35), SWATCH_BOX, _value_tip()))
 	return p
+
+
+## A reward term's hover text, with how to read its legend numbers.
+func _term_tip(term: String) -> String:
+	var tip: String = TERM_TIPS.get(term, "%s: no description yet (add it to train_panel.gd TERM_TIPS)." % term)
+	return tip + "\n\nLegend: value at the playhead (sum over the episode)."
 
 
 func _value_tip() -> String:

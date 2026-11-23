@@ -23,16 +23,23 @@ extends Control
 ## Paging: --page=N shows N replays at a time (the cells sized to the ones on the
 ## page), PgDn / PgUp step through the pages (Home / End: first / last), and
 ## --start-page=K (1-based) opens on page K. Only the page's replays are loaded.
+## Each wrestler gets the viewer's body-only stat card (stat_card.gd `body_only`:
+## the stamina figure and walk pad), A on the left and B on the right, fitted to
+## the cell's height; --cards=none leaves them out.
 ## Still: `-- --shot=/abs/out.png [--at=S]` saves the whole grid and quits.
 
 const Style = preload("res://style.gd")
 const ReplayScene = preload("res://main.tscn")
+const StatCard = preload("res://stat_card.gd")
 const PASS_COLOR := Color("4fc46a")    # as event_icons.gd
 const FAIL_COLOR := Color("ff5f4a")
 const LOOP_PAUSE := 1.5                # s every cell holds its end before the clock loops
 const GAP := 6.0
 const BAR_H := 46.0
 const CLICK_SLOP := 5.0                # px a press may move and still count as a click
+const CARD_MARGIN := 8.0               # body cards: clear of the cell's sides
+const CARD_TOP := 44.0                 # ... under the name label
+const CARD_FOOT := 42.0                # ... over the reward / verdict tags
 
 var files: PackedStringArray = []
 var page_size := 0                     # replays per page (0: all on one)
@@ -40,6 +47,7 @@ var page := 0                          # current page, 0-based
 var cols := 0
 var shrink := 1
 var fx := {"icons": true, "sagari": true}
+var show_cards := true                 # a body-only stat card per wrestler (--cards=none: off)
 var shot := {}
 var cells: Array = []                  # {path, root, container, sv, cam, viewer, name, note, tag, tag_label, frame, end_t, dur, target, aimed}
 var to_load := 0                       # next file to load (one per frame)
@@ -94,6 +102,8 @@ func _ready() -> void:
 				fx[k] = true
 			if fx.has("all"):
 				fx = {"icons": true, "dust": true, "skin": true, "gyoji": true, "sagari": true}
+		elif arg.begins_with("--cards="):
+			show_cards = v != "none"
 		elif arg.begins_with("--shot="):
 			shot["path"] = v
 		elif arg.begins_with("--at="):
@@ -101,7 +111,7 @@ func _ready() -> void:
 		elif arg.begins_with("--yaw="):
 			cam_yaw = float(v)
 		elif arg.begins_with("--pitch="):
-			cam_pitch = clampf(float(v), -1.4, 0.3)
+			cam_pitch = clampf(float(v), -1.55, 1.3)
 		elif arg.begins_with("--dist="):
 			cam_dist = clampf(float(v), 1.0, 30.0)
 		elif arg.begins_with("--look="):
@@ -168,7 +178,7 @@ func _show_page(p: int) -> void:
 ## A cell's frame: the SubViewport (own world, own camera) holding an embedded
 ## viewer, and its labels over it. The replay itself loads later (_load_next).
 func _add_cell(path: String) -> void:
-	var c := {"path": path, "end_t": INF, "dur": 0.0, "target": look, "aimed": false, "viewer": null}
+	var c := {"path": path, "end_t": INF, "dur": 0.0, "target": look, "aimed": false, "viewer": null, "cards": []}
 	var root := Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.clip_contents = true
@@ -307,7 +317,48 @@ func _load_next() -> void:
 	ring.border_color = end[1]
 	ring.set_border_width_all(4)
 	c["frame"].add_theme_stylebox_override("panel", ring)
+	if show_cards:
+		_build_cards(c, viewer)
 	bar.max_value = _span()
+
+
+## The viewer's body-only stat cards (replay_viewer.gd _build_cards): wrestler A
+## on the left and B on the right, or a lone wrestler on the right; props get none.
+func _build_cards(c: Dictionary, viewer: Node3D) -> void:
+	var data: Dictionary = viewer.replay
+	var info := {}
+	for f in data.get("faces", []):
+		info[f["prefix"]] = f
+	var prefixes: Array = []
+	for b in data["bodies"]:
+		var n: String = b
+		if n.ends_with("_pelvis") and not Style.is_prop(data, n.trim_suffix("pelvis")):
+			prefixes.append(n.trim_suffix("pelvis"))
+	for i in prefixes.size():
+		var card := StatCard.new()
+		card.body_only = true
+		card.set_meta("on_left", prefixes.size() > 1 and i == 0)
+		c["root"].add_child(card)
+		# under the labels and tags, over the 3D
+		c["root"].move_child(card, c["container"].get_index() + 1)
+		card.setup(data, prefixes[i], info.get(prefixes[i], {}), card.get_meta("on_left"),
+			viewer.wounds.get(prefixes[i]))
+		c["cards"].append(card)
+	_fit_cards(c)
+
+
+## Fit a cell's body cards to its height (scaled down too if the figure's
+## smallest still doesn't fit), against its left / right edges.
+func _fit_cards(c: Dictionary) -> void:
+	var cell: Vector2 = c["root"].size
+	var room := maxf(cell.y - CARD_TOP - CARD_FOOT, 40.0)
+	for card in c["cards"]:
+		card.scale = Vector2.ONE
+		card.fit_height(room)
+		var s := minf(1.0, room / maxf(card.size.y, 1.0))
+		card.scale = Vector2(s, s)
+		var w: float = card.size.x * s
+		card.position = Vector2(CARD_MARGIN if card.get_meta("on_left") else cell.x - w - CARD_MARGIN, CARD_TOP)
 
 
 ## How the episode ended, from A's side, and the colour that says pass / fail:
@@ -396,6 +447,8 @@ func _show_cell(i: int, on: bool, r: Rect2) -> void:
 		c["viewer"].process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 	c["root"].position = r.position
 	c["root"].size = r.size
+	if on and not c["cards"].is_empty():
+		_fit_cards(c)
 
 
 func _cell_at(p: Vector2) -> int:
@@ -426,6 +479,8 @@ func _process(delta: float) -> void:
 		if viewer == null or not c["root"].visible:
 			continue
 		viewer.play_time = minf(t, c["dur"])
+		for card in c["cards"]:
+			card.update(minf(t, c["dur"]))
 		var ended: bool = t >= c["end_t"] - 1e-4
 		c["tag"].visible = ended
 		var cum: PackedFloat32Array = c["rewards"]
@@ -530,7 +585,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if dragged or (event.position - (press_at as Vector2)).length() > CLICK_SLOP:
 			dragged = true
 			cam_yaw -= event.relative.x * 0.01
-			cam_pitch = clampf(cam_pitch - event.relative.y * 0.01, -1.4, 0.3)
+			cam_pitch = clampf(cam_pitch - event.relative.y * 0.01, -1.55, 1.3)
 	elif event is InputEventKey and event.pressed:
 		var step := 0.02
 		match event.keycode:

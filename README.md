@@ -348,9 +348,12 @@ the stance every other step). Sizes are for a 1.80 m body and scale with height.
 | `touch_sync` (off) | A foot landing late in its swing ends the swing there. | Tried; roughly neutral, so it stays off. |
 
 All the helpers scale with how engaged the generator is: fully on from a command
-of `lift_gate` (0.25) up, and completely off at a zero command. A policy that
+of `lift_full` (0.25) up, and completely off at a zero command. A policy that
 never moves its walk command therefore runs on exactly the controller it was
-trained on.
+trained on. Since 2026-11-22 the **march** (action 36, `A_MARCH`) engages it
+too: marching in place, footsteps with no direction of their own, which the walk
+command then steers. `Gait.march_apart` sets how far marching is the march's
+alone (1: the walk command only sets direction and speed).
 
 **In the policy's hands**: actions 32–34 are the walk command (forward, left,
 turn). `Wrestler.set_action` steps each wrestler's own `Gait` with them every

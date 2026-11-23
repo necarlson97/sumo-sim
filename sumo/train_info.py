@@ -44,6 +44,9 @@
                        "forgotten": {by, success, own_success, gate_score, own_gate_score,
                        bodies, t} on a rung below found forgotten (its forgotten.json:
                        rehearsed by every rung above it until remembered again)}}
+  side_run             a run outside the ladder (its name not a rung's; run_info.json):
+                       {"run", "note"}; ladder_at is then the stage it trains, and its
+                       gate evals / chunks come from its own runs/<run>/ladder.log
   forward              on a detour rung (runs/<run>/forward.json): the stages above it its
                        gate also asks not to be forgotten: {"forgot": FORGOT, "stages":
                        {stage: {"baseline": gate score, "baseline_success"}}, "history":
@@ -111,11 +114,29 @@ def _downsample(series: list[tuple[int, float]], n: int) -> list[list[float]]:
     return [[s, round(v, 5)] for s, v in series]
 
 
+def _log_path(root: str, run: str) -> str:
+    """The log a run's train and gate-eval lines are in: its own runs/<run>/ladder.log if it
+    keeps one (a run outside the ladder, e.g. scripts/step_apart.py's, writing the ladder's
+    line format), else the ladder's runs/ladder.log."""
+    own = os.path.join(run_dirs.path(run), "ladder.log")
+    return own if os.path.exists(own) else os.path.join(root, "runs", "ladder.log")
+
+
+def side_run(run: str) -> dict | None:
+    """A run outside the ladder: its run_info.json (train.py writes it in every run) when the
+    run's name isn't a ladder rung's (<wrestler>_<stage>, or the bare stage), else None."""
+    lad = _ladder_module()
+    stages = [r["stage"] for r in lad.LADDER] if lad else []
+    if any(run == st or run.endswith("_" + st) for st in stages):
+        return None
+    return _read_json(os.path.join(run_dirs.path(run), "run_info.json"))
+
+
 def _ladder_evals(root: str, run: str, stage: str) -> tuple[list[dict], list[tuple[str, str, float]]]:
     """Gate evaluations runs/ladder.log recorded for `run` (the run being trained
     is the last `--run-name` seen; before any, a run is named after its stage),
     and its difficulty raises as (time, "push" | "body", new value)."""
-    path = os.path.join(root, "runs", "ladder.log")
+    path = _log_path(root, run)
     if not os.path.exists(path):
         return [], []
     evals, raises, current = [], [], None
@@ -381,13 +402,16 @@ def _read_json(path: str):
         return None
 
 
-def _ladder_status(rungs: list[str], at: str | None, run: str | None) -> dict:
+def _ladder_status(rungs: list[str], at: str | None, run: str | None, prefix: str | None = None) -> dict:
     """Each rung's state in the climb (see the module docstring's ladder_status). Rungs
     above the one being climbed that its policy has worked on (worked_on.json) are a
-    detour's forward stages: passed ones get re-gated, unpassed ones adopt its policy."""
+    detour's forward stages: passed ones get re-gated, unpassed ones adopt its policy.
+    `prefix`: the ladder runs' "<wrestler>_" (default: from `run`'s name; a run outside
+    the ladder passes its wrestler's)."""
     if at is None or run is None or at not in rungs:
         return {}
-    prefix = run[: len(run) - len(at)]           # "median_" (or "" without a wrestler)
+    if prefix is None:
+        prefix = run[: len(run) - len(at)]       # "median_" (or "" without a wrestler)
     rec = _read_json(os.path.join(run_dirs.path(run), "worked_on.json")) or {}
     worked = rec.get("worked_on", {})
     here = rungs.index(at)
@@ -508,7 +532,18 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         except Exception:
             pass
     rungs, at, climbing = _ladder(root)
-    if rungs:
+    side = side_run(run) if stage else None
+    if rungs and side is not None and stage in rungs:
+        # a run outside the ladder: the card marks where it sits (the stage it trains) and
+        # the rungs above it its policy has worked on (its worked_on.json), as a detour's
+        info["ladder"] = rungs
+        info["ladder_at"] = stage
+        info["side_run"] = {"run": run, "note": side.get("note", "")}
+        w = side.get("wrestler")
+        status = _ladder_status(rungs, stage, run, prefix=f"{w}_" if w else "")
+        if status:
+            info["ladder_status"] = status
+    elif rungs:
         info["ladder"] = rungs
         if at:
             info["ladder_at"] = at
@@ -546,7 +581,7 @@ def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
     are no checkpoints since it began yet, or none for 20 minutes (a stopped ladder)."""
     root = root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     try:
-        lines = open(os.path.join(root, "runs", "ladder.log"), encoding="utf-8", errors="replace").read().splitlines()
+        lines = open(_log_path(root, run), encoding="utf-8", errors="replace").read().splitlines()
     except OSError:
         return None
     chunks = []          # [start, steps, eval time or None] for each of this run's chunks

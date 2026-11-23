@@ -19,7 +19,10 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn. A small side-on figure left of the
+## wrestler, and the curved arrows the turn; the rounded square in its middle
+## fills with the march (A_MARCH: the gait's marching on whatever the walk
+## command, as it reaches the gait, max(0, action)), in replays whose actions
+## have it. A small side-on figure left of the
 ## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
 ## the replay's "height_base" if it has one).
 ##
@@ -46,6 +49,22 @@ extends Control
 ## reaching edge (the art's left, the right once mirrored) on the head's outline and
 ## its bottom on the shoulder, as the strategy icon's. Only in replays that ask for a
 ## height (crouch_walk on, the drills' low stance).
+##
+## Imitation rings (the "train" log's "imitate", docs/hand_holds.md): while a step's
+## help is imitated (helped, or a DAgger label on an unhelped step), whatever shows
+## the imitated actions gets a second ring outside its outline: a limb, the head or
+## the trunk (its effector's target, effort, foot, gaze; the trunk the twist and
+## pelvis), a hand icon (grip), each walk pad arrow (walk command, turn), the march
+## square, the crouch figure (hip height). Its width is how hard the imitation pulls:
+## IMI_MIN px when the policy already does what the help asks, up to IMI_MAX as the gap
+## grows to IMI_FULL (the policy's action minus the target, each averaged over
+## IMI_WINDOW so the policy's sampling noise cancels; RMS over a limb's dims), times the
+## row's weight (1 helped, Stage.label_weight on a label), so a label's ring is thinner.
+## Its colour is which way it pulls: green (PULL_MORE, the gate's pass green) toward
+## more of what the thing shows (effort for a limb or the head, a closed grip, that
+## arrow's walk or turn, marching, standing taller), red (PULL_LESS) toward less, the
+## soft ink (stat_card.gd passes Style.INK_SOFT) where the pull has no more / less (within IMI_DEAD, or a limb's pull
+## all in where its hand or foot goes, the trunk's twist and pelvis).
 
 const Style = preload("res://style.gd")
 const DirPad = preload("res://dir_pad.gd")
@@ -73,6 +92,7 @@ const A_GAIT := 32              # walk command: forward, left, turn
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
+const A_MARCH := 36             # march: the gait's marching on at least max(0, this)
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)
 ## the radar dials' centres: right of the left shin with a few px clear, the pair
@@ -96,6 +116,34 @@ const STRAT_LIFT := 0.0         # px between every icon's bottom and the shoulde
 const STANCES := 6              # assets/icons/strategy/crouch-0 (lowest) .. crouch-5 (standing)
 const STANCE_LOW := 0.6         # asked-for hip height (x standing) crouch-0 shows (wrestler.py HEIGHT_MIN)
 const STEPS := 10               # arc points per capsule end
+const IMI_MIN := 1.0            # px: an imitation ring with no gap left (see the top)
+const IMI_MAX := 3.0            # px: .. at IMI_FULL or more
+const IMI_FULL := 0.5           # action units: the gap that draws the widest ring
+const IMI_WINDOW := 0.4         # s: the trailing window the gap is averaged over
+const IMI_DEAD := 0.05          # action units: a pull smaller than this is neither more nor less
+const PULL_MORE := Color("4fc46a")   # event_icons.gd PASS_COLOR
+const PULL_LESS := Color("ff5f4a")   # event_icons.gd FAIL_COLOR
+## the dims whose more / less colours a ring (EFFORT for a limb or the head)
+const IMI_EFFORT := {"arm_l": 15, "arm_r": 16, "leg_l": 17, "leg_r": 18, "head": 19}
+## each walk pad arrow: [the dim, +1 if it shows the dim's positive side]
+const IMI_ARROWS := {"up": [32, 1], "down": [32, -1], "left": [33, 1], "right": [33, -1],
+	"turn_left": [34, 1], "turn_right": [34, -1], }
+## rings on one dim: hand icons (grip), the march square, the crouch figure
+const IMI_SINGLE := {"hand_l": 20, "hand_r": 21, "march": 36, "height": 35}
+const HAND_PAD := 0.2           # the hand icons' pad (icon_tint.gdshader), room for both rings
+## imitation ring groups: the action dims each covers (sumo/wrestler.py layout; targets
+## and effort in EFFECTORS order: hand_l, hand_r, foot_l, foot_r, head)
+const IMI_GROUPS := {
+	"arm_l": [0, 1, 2, 15], "arm_r": [3, 4, 5, 16],
+	"leg_l": [6, 7, 8, 17, 25, 26, 27], "leg_r": [9, 10, 11, 18, 28, 29, 30],
+	"head": [12, 13, 14, 19, 23, 24], "trunk": [22, 31],
+	"hand_l": [20], "hand_r": [21],
+	"walk": [32, 33], "turn": [34], "height": [35], "march": [36],
+}
+## the figure's parts each body group rings
+const IMI_PARTS := {"arm_l": ["uarm_l", "farm_l"], "arm_r": ["uarm_r", "farm_r"],
+	"leg_l": ["thigh_l", "shin_l", "foot_l"], "leg_r": ["thigh_r", "shin_r", "foot_r"],
+	"head": ["head"], "trunk": ["chest", "abdomen", "mawashi"]}
 
 ## part -> [label, joint-name prefixes, capsule end a, end b, radius]
 ## (end b == end a draws a disc). Sides use the wrestler's left / right. The
@@ -151,6 +199,10 @@ var stance: TextureRect                   # the asked-for hip height's icon, if 
 var stance_tex: Array = []                # crouch-0 .. crouch-5
 var stance_at: Array = []                 # each one's position (Vector2)
 var stance_k := -1                        # the one showing
+var imi: Array = []                       # per frame {ring: [strength 0..1, way +1 / -1 / 0]}, [] none
+var imi_now := {}                         # .. this frame's
+var ring_colour := Color.WHITE            # the imitation rings' with no more / less (soft ink)
+var _rings := {}                          # part -> [its capsule grown by OUTLINE + the ring, colour]
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -161,10 +213,14 @@ var stance_k := -1                        # the one showing
 ## fields per hand, left then right, the first the body held, -1 for none).
 ## `base_log`: the "train" log's height_base per frame ([] for always 1).
 ## `belt_colour`: their mawashi's, for the body stamina gauge.
+## `imitate_log`: the "train" log's "imitate" per frame ([] for none); `ring`: the
+## imitation rings' colour where they pull neither more nor less.
 func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Array = [],
 		light := Color.WHITE, grip_log: Array = [], stride := 4, base_log: Array = [],
-		ring_radius := 2.275, belt_colour := Style.LILAC) -> void:
+		ring_radius := 2.275, belt_colour := Style.LILAC, imitate_log: Array = [],
+		ring := Color.WHITE) -> void:
 	actions = action_log
+	ring_colour = ring
 	grips = grip_log
 	grip_stride = maxi(stride, 1)
 	low_effort = light
@@ -225,7 +281,7 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	if not actions.is_empty() and actions[0].size() >= A_GAIT + 2:
 		pad = DirPad.new()
 		add_child(pad)
-		pad.setup(low_effort, Color.WHITE, low_effort)
+		pad.setup(low_effort, Color.WHITE, low_effort, actions[0].size() > A_MARCH)
 		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, below)
 	if not actions.is_empty() and actions[0].size() > A_HEIGHT:
 		for b in base_log:
@@ -242,7 +298,7 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 				var h := TextureRect.new()
 				h.texture = hand_tex[0]
 				h.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				h.size = Vector2(HAND, HAND) * 1.16      # the shader's pad, for the outline
+				h.size = Vector2(HAND, HAND) * (1.0 + 2.0 * HAND_PAD)   # the shader's pad, for the outlines
 				h.pivot_offset = h.size / 2.0
 				h.position = HAND_AT[side] - h.size / 2.0
 				# the icons are a right hand, palm out, thumb on our left: as
@@ -254,12 +310,109 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 				var m := ShaderMaterial.new()
 				m.shader = load("res://icon_tint.gdshader")
 				m.set_shader_parameter("tint", skin)
+				m.set_shader_parameter("pad", HAND_PAD)
+				m.set_shader_parameter("ring_color", ring_colour)
 				h.material = m
 				add_child(h)
 				hands[side] = h
 	_add_strategy(str(info.get("strategy", "")) if info.get("strategy") != null else "")
 	_add_stance()
+	if not actions.is_empty() and imitate_log.size() == actions.size():
+		_imitation(imitate_log)
 	update(0.0)
+
+
+## Every ring's strength and way per frame (see the top) into `imi`. Each dim's action
+## and target are averaged over the frames in the trailing IMI_WINDOW that imitated it.
+func _imitation(log: Array) -> void:
+	var n := log.size()
+	var win := maxi(1, roundi(IMI_WINDOW / dt))
+	var dims := 0
+	for g in IMI_GROUPS:
+		for d in IMI_GROUPS[g]:
+			dims = maxi(dims, d + 1)
+	# prefix sums per dim of the action, the target and the frames that imitated it
+	var sa: Array = []
+	var st: Array = []
+	var cnt: Array = []
+	for d in dims:
+		for arr in [sa, st]:
+			var a := PackedFloat32Array()
+			a.resize(n + 1)
+			arr.append(a)
+		var c := PackedInt32Array()
+		c.resize(n + 1)
+		cnt.append(c)
+	var on_at: Array = []                      # per frame {dim: true}
+	var any := false
+	for i in n:
+		var row = log[i]
+		var at := {}
+		if row is Dictionary:
+			var ds: Array = row.get("dims", [])   # (JSON numbers come in as floats)
+			var to: Array = row.get("to", [])
+			for k in mini(ds.size(), to.size()):
+				at[int(ds[k])] = float(to[k])
+		var act: Array = actions[i]
+		var on := {}
+		for d in dims:
+			var yes: bool = at.has(d) and d < act.size()
+			sa[d][i + 1] = sa[d][i] + (clampf(float(act[d]), -1.0, 1.0) if yes else 0.0)
+			st[d][i + 1] = st[d][i] + (float(at[d]) if yes else 0.0)
+			cnt[d][i + 1] = cnt[d][i] + (1 if yes else 0)
+			if yes:
+				on[d] = true
+		on_at.append(on)
+		any = any or not on.is_empty()
+	if not any:
+		return
+	var way := func(pull: float) -> int:
+		return 0 if absf(pull) < IMI_DEAD else (1 if pull > 0.0 else -1)
+	for i in n:
+		var rings := {}
+		imi.append(rings)
+		var on: Dictionary = on_at[i]
+		if on.is_empty():
+			continue
+		var w := float(log[i].get("w", 1.0))
+		var lo := maxi(0, i + 1 - win)
+		var mean := func(arr: Array, d: int) -> float:
+			return (arr[d][i + 1] - arr[d][lo]) / maxf(cnt[d][i + 1] - cnt[d][lo], 1)
+		for g in IMI_PARTS:
+			var sq := 0.0
+			var m := 0
+			for d in IMI_GROUPS[g]:
+				if on.has(d):
+					var gap: float = mean.call(st, d) - mean.call(sa, d)
+					sq += gap * gap
+					m += 1
+			if m == 0:
+				continue
+			var e: int = IMI_EFFORT.get(g, -1)
+			var pull: float = mean.call(st, e) - mean.call(sa, e) if on.has(e) else 0.0
+			rings[g] = [clampf(w * sqrt(sq / m) / IMI_FULL, 0.0, 1.0), way.call(pull)]
+		for k in IMI_SINGLE:
+			var d: int = IMI_SINGLE[k]
+			if on.has(d):
+				var pull: float = mean.call(st, d) - mean.call(sa, d)
+				rings[k] = [clampf(w * absf(pull) / IMI_FULL, 0.0, 1.0), way.call(pull)]
+		for k in IMI_ARROWS:
+			var d: int = IMI_ARROWS[k][0]
+			if on.has(d):
+				var side := float(IMI_ARROWS[k][1])
+				# the pull on what that arrow shows: max(0, its side of the dim)
+				var pull := maxf(0.0, side * mean.call(st, d)) - maxf(0.0, side * mean.call(sa, d))
+				rings[k] = [clampf(w * absf(pull) / IMI_FULL, 0.0, 1.0), way.call(pull)]
+
+
+## A ring's colour for its way (+1 more, -1 less, 0 neither).
+func ring_tint(way: int) -> Color:
+	return PULL_MORE if way > 0 else (PULL_LESS if way < 0 else ring_colour)
+
+
+## The ring width (px) for ring `r` ([strength, way], or null: none, 0).
+static func ring_px(r) -> float:
+	return 0.0 if r == null else lerpf(IMI_MIN, IMI_MAX, float(r[0]))
 
 
 ## The strategy icon right of the head (see the top), for slot `slot` ("" = none).
@@ -411,7 +564,8 @@ func update(t: float) -> void:
 			for p in EFFORT_PARTS[e]:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
-			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]))
+			var march := maxf(0.0, float(a[A_MARCH])) if a.size() > A_MARCH else 0.0
+			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]), march)
 		if crouch and a.size() > A_HEIGHT:
 			var b := 1.0 if height_base.is_empty() else height_base[clampi(i, 0, height_base.size() - 1)]
 			crouch.set_value(float(a[A_HEIGHT]), b)
@@ -426,6 +580,26 @@ func update(t: float) -> void:
 					held = int(g[h * grip_stride]) >= 0
 				(hands[side].material as ShaderMaterial).set_shader_parameter(
 					"outline_color", Color.WHITE if held else low_effort)
+	if not imi.is_empty():
+		imi_now = imi[clampi(i, 0, imi.size() - 1)]
+		var tint := func(k: String) -> Color:
+			return ring_tint(int(imi_now[k][1])) if imi_now.has(k) else ring_colour
+		_rings.clear()
+		for g in IMI_PARTS:
+			var w := ring_px(imi_now.get(g))
+			if w > 0.0:
+				for p in IMI_PARTS[g]:
+					var d: Array = PARTS[p]
+					_rings[p] = [_capsule(d[2], d[3], d[4] + OUTLINE + w), tint.call(g)]
+		for side in hands:
+			var m := hands[side].material as ShaderMaterial
+			m.set_shader_parameter("ring_w", ring_px(imi_now.get("hand_" + side)) / HAND)
+			m.set_shader_parameter("ring_color", tint.call("hand_" + side))
+		if pad:
+			for k in IMI_ARROWS.keys() + ["march"]:
+				pad.set_ring([k], tint.call(k), ring_px(imi_now.get(k)))
+		if crouch:
+			crouch.set_ring(tint.call("height"), ring_px(imi_now.get("height")))
 	queue_redraw()
 
 
@@ -450,7 +624,11 @@ func colour(v: float, p := "") -> Color:
 
 func _draw() -> void:
 	# one silhouette behind everything, so outlines never cross a part; the
-	# feathered line along each halo's rim smooths its edge
+	# feathered line along each halo's rim smooths its edge; the imitation rings
+	# behind it all, so they show only outside the whole silhouette
+	for p in _rings:
+		draw_colored_polygon(_rings[p][0], _rings[p][1])
+		_rim(_rings[p][0], _rings[p][1])
 	for p in PARTS:
 		draw_colored_polygon(_halos[p], halo_colour[p])
 		_rim(_halos[p], halo_colour[p])
@@ -510,5 +688,11 @@ func _get_tooltip(at: Vector2) -> String:
 		if Geometry2D.is_point_in_polygon(at, _shapes[p]):
 			hit = p
 	if hit != "":
-		return "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
+		var s := "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
+		for g in IMI_PARTS:
+			if hit in IMI_PARTS[g] and imi_now.has(g):
+				var r: Array = imi_now[g]
+				s += "\nimitated: pull %d%%%s" % [roundi(100.0 * r[0]),
+					["", ", more effort", ", less effort"][[0, 1, -1].find(int(r[1]))]]
+		return s
 	return ""

@@ -14,6 +14,8 @@
 
   Any extra arguments go straight to live.py, e.g.
     powershell -ExecutionPolicy Bypass -File scripts\live.ps1 --which latest --interval 20
+  Without --run, live.py follows a running ladder, else whichever run saved a policy last,
+  ladder or not (a one-off like scripts\step_apart.py's); --run NAME pins one.
 #>
 param(
     [int]$MaxTries = 5,
@@ -43,7 +45,9 @@ function Start-Live {
 }
 
 function Start-Viewer {
-    $p = Start-Process -FilePath $Godot -ArgumentList @("--path", "`"$ViewerDir`"", "--", "--live") `
+    # --screen 3: the left display (Godot's numbering). The live viewer is supposed to sit on
+    # the left; most other Godot launches go on the right (--screen 0). See .claude/CLAUDE.md.
+    $p = Start-Process -FilePath $Godot -ArgumentList @("--screen", "3", "--path", "`"$ViewerDir`"", "--", "--live") `
         -WorkingDirectory $ViewerDir -PassThru
     Say "viewer started (pid $($p.Id))" "Green"
     return $p

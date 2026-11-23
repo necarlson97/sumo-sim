@@ -75,10 +75,10 @@ extends Node3D
 ##   (stall ring)      a no-progress ending (goto_facing's stall): an ink ring on
 ##                     the clay round the feet that red fills clockwise as the
 ##                     stall clock runs, full when it ends the episode (stall_ring.gd)
-##   (planned step)    recover's planned catch step (the step_plan / step_bonus terms):
+##   (planned footstep) recover's planned catch footstep (the footstep_plan / footstep_bonus terms):
 ##                     the planned foot's footprint at the re-aimed spot with its pay
 ##                     rings and a dashed line from the sole, then how it closed
-##                     (landed: miss and pay; dropped: an X) (step_plan.gd)
+##                     (landed: miss and pay; dropped: an X) (footstep_plan.gd)
 ##   (velocity hint)   an arrow flat on the clay just outside the ankles, pointing
 ##                     the way the hand-hold's walk hint asks (hint_arrow.gd: the goto
 ##                     rungs, box, mannequin, drills), fading with the hint; the
@@ -134,7 +134,7 @@ const HeightHoop = preload("res://height_hoop.gd")
 const DriveEcho = preload("res://drive_echo.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
-const StepPlan = preload("res://step_plan.gd")
+const FootstepPlan = preload("res://footstep_plan.gd")
 const DoNot = preload("res://do_not.gd")
 const KnockStars = preload("res://knock_stars.gd")
 const Face = preload("res://face.gd")
@@ -275,7 +275,7 @@ var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
 var echo: Node3D        # drive_echo.gd, if anyone drives the other back
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
-var step_plan: Node3D   # step_plan.gd, if recover planned a catch step
+var footstep_plan: Node3D   # footstep_plan.gd, if recover planned a catch footstep
 var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
 var _goal_at: Array = []    # per frame, world [x, z] or null
 var press_label: Label3D  # the overhead press's "N" label, beside its hand
@@ -372,10 +372,10 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			stall = sr
 		else:
 			sr.free()
-		var spm := StepPlan.new()
+		var spm := FootstepPlan.new()
 		if spm.setup(data, bodies, _material("foot", true), _material("x", true), _mesh(FLOOR), colour.call(prefixes[0])):
 			add_child(spm)
-			step_plan = spm
+			footstep_plan = spm
 		else:
 			spm.free()
 
@@ -1466,8 +1466,8 @@ func update(t: float) -> void:
 		hint.update(t)
 	if stall:
 		stall.update(t)
-	if step_plan:
-		step_plan.update(t)
+	if footstep_plan:
+		footstep_plan.update(t)
 	var dazed := {}
 	var won := {}
 	var pressed := {}

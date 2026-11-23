@@ -65,7 +65,7 @@ def run_episodes(job) -> list[dict]:
         obs, _ = env.reset(seed=seed)
         env.stage.push_log = []                     # (walking starts can push during reset)
         while True:
-            obs, r, term, trunc, info = env.step(pol(obs))
+            obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
             if term or trunc:
                 break
         out.append(dict(seed=seed, fell=bool(term and not trunc), t=float(env.t),

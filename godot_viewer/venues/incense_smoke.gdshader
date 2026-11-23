@@ -159,6 +159,8 @@ void fragment() {
 	float aa = max(fwidth(sd), 1e-5);
 	float cov = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, sd);
 	float a = cov * smoke_alpha * smoothstep(0.0, base_fade, y) * (1.0 - smoothstep(0.45, 1.0, hy));
+	// never cut off by the quad's sides: thin out toward them
+	a *= 1.0 - smoothstep(0.75, 1.0, abs(x) / (quad_w * 0.5));
 	if (a <= 0.003) {
 		discard;
 	}

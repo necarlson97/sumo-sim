@@ -154,6 +154,7 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 	var learner: bool = data["bodies"].size() > 0 and str(data["bodies"][0]).begins_with(prefix)
 	var acts: Array = data.get("train", {}).get("action", []) if learner else []
 	var bases: Array = data.get("train", {}).get("height_base", []) if learner else []
+	var imitate: Array = data.get("train", {}).get("imitate", []) if learner else []
 	var grips: Array = []
 	for ev in data.get("events", []):
 		if ev.get("prefix", "") == prefix:
@@ -161,7 +162,7 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 	var belt := _belt(data, prefix, stable)
 	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", belt), acts,
 		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases,
-		float(data.get("ring_radius", 2.275)), looks.get("belt", belt))
+		float(data.get("ring_radius", 2.275)), looks.get("belt", belt), imitate, Style.INK_SOFT)
 
 
 ## Body-only: scale the figure (and its walk pad) to fill at most `h` of

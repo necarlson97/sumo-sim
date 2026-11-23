@@ -45,7 +45,7 @@ static func threads(tips: Array, color: Color, opts: Dictionary) -> MultiMeshIns
 	mi.multimesh = mm
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var reach := 1.5 * scale
+	var reach := maxf(1.5, float(opts.get("quad_w", 0.7)) * 0.5 + 0.2) * scale
 	if tips.is_empty():
 		lo = Vector3.ZERO
 		hi = Vector3.ZERO

@@ -23,6 +23,10 @@ class FrozenPolicy:
         self.obs_rms, self.clip, self.eps = None, 10.0, 1e-8
         self.ret_scale = 1.0     # training divides rewards by this (VecNormalize norm_reward)
         tag = None
+        # the gait it was trained on (gait.Gait.march_apart; pickled by train.py, absent
+        # before 2026-11-22: 0, the command steps by itself). Whoever drives a wrestler with
+        # it puts this in env.SumoEnv.march_apart for that wrestler
+        self.march_apart = 0.0
         if os.path.exists(stats):
             with open(stats, "rb") as f:
                 vn = pickle.load(f)
@@ -30,6 +34,7 @@ class FrozenPolicy:
             if getattr(vn, "norm_reward", False):
                 self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
             tag = vn.__dict__.get("obs_layout")
+            self.march_apart = float(vn.__dict__.get("march_apart", vn.__dict__.get("step_apart", 0.0)) or 0.0)  # (step_apart until 2026-11-22)
         # saved with another observation layout (env.OBS_LAYOUTS): each of its inputs
         # is taken from today's observation where today's has it (`columns`), and is 0
         # where it doesn't (a retired block, always 0 to it while it trained). A

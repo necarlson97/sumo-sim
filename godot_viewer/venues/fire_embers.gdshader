@@ -20,6 +20,7 @@ uniform float life = 2.6;           // s, on average
 uniform float gap = 0.6;            // s between lives, on average (so they come out unevenly)
 uniform float rise_speed = 0.55;    // m/s
 uniform float wander = 0.1;         // m/s sideways, at most
+uniform float wind_share = 1.0;     // of the wind an ember takes (1: carried as snow is; less: the heat's lift holds it nearer the smoke)
 uniform float size = 0.075;         // m across
 uniform float stroke = 0.2;         // the line's width, a share of the shape's size
 uniform float undraw = 0.4;         // the share of its life spent un-tracing
@@ -42,7 +43,7 @@ vec3 ember_at(float age, float tb, float s0, float a0, float r0, float up, vec2 
 	vec2 off = flame_offset(s0, tb, seed);
 	vec3 p = vec3(off.x + cos(a0) * r0, s0 * flame_height * flame_stretch(tb, seed), off.y + sin(a0) * r0);
 	p.y += up * age * (1.0 - 0.18 * age / L);
-	p.xz += (wd + wind) * age + vec2(sin(age * 1.6 + k3 * 9.0), cos(age * 1.2 + k4 * 7.0)) * 0.025 * age;
+	p.xz += (wd + wind * wind_share) * age + vec2(sin(age * 1.6 + k3 * 9.0), cos(age * 1.2 + k4 * 7.0)) * 0.025 * age;
 	return p;
 }
 

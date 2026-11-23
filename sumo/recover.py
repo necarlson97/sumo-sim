@@ -3,7 +3,7 @@
 Measured on drills_simple (2026-11-19, scripts/probe.py --trips): A's falls were rarely
 trips over B's legs; most were A going over backwards with B's weight on it, its feet
 hemmed in. So every episode here starts with A's balance already lost, within what a
-person catches with a step or two, and A must not fall: harder_perturbed's still mode
+person catches with a footstep or two, and A must not fall: harder_perturbed's still mode
 (a velocity command of zero, an asked-for hip height, its rewards), from a low start at
 that height, then one of three episode types:
 
@@ -12,10 +12,10 @@ that height, then one of three episode types:
            sized by the extrapolated centre of mass (XCoM, Hof et al. 2005: com + v / w0,
            w0 = sqrt(g / com height)): it lands k x leg length (the standing pelvis
            height) past the edge of the support polygon. Past ~0.5 leg length a single
-           step no longer catches it (Hof 2007; Pai & Patton 1997's feasible region); the
+           footstep no longer catches it (Hof 2007; Pai & Patton 1997's feasible region); the
            top here, `tip_k` 0.35, adds ~1.8 m/s to the CoM, a hard shove's worth.
   angled   a lean-and-release (the human balance studies' test: people catch a released
-           lean of ~20-30 deg with one step): the body leaned rigidly about its feet up
+           lean of ~20-30 deg with one footstep): the body leaned rigidly about its feet up
            to `angle_max` deg, hands moved up to `reach_max` m any way and feet along the
            clay (the policy's own IK), legs bent so both soles lie flat at one height, let
            go from rest (`angled`: a start that can't be laid out validly is redrawn
@@ -36,43 +36,43 @@ Directions are drawn backward-biased (DIRS: shares and spreads about back, eithe
 forward, in the heading frame), as the drills' falls were. A success is surviving the
 episode (`max_time`, short: the recovery is the first second or two, then hold). For the
 first `free_time` s the still command's pay for keeping still is held at full whatever
-the body does, so a catch step costs nothing (v1 paid it all episode and never stepped:
+the body does, so a catch footstep costs nothing (v1 paid it all episode and never stepped:
 it leaned at the hips against every tip and toppled the other way). The hip height's pay is
 held at full too (2026-11-20, with the hand-hold: it was about half of all the pay in the
-first 1.5 s, and a step that drops the hips 0.1 x standing lost ~0.6 of its 1 a step, for
-a survival paid seconds later and only if the step worked; the policies braced and skidded,
+first 1.5 s, and a footstep that drops the hips 0.1 x standing lost ~0.6 of its 1 a step, for
+a survival paid seconds later and only if the footstep worked; the policies braced and skidded,
 hips at height), then faded back in over `height_back` s. No random shoves
 (push_share 0); the critic sees the lean through the push block.
 
 Capture shaping (2026-11-20): the gate broken down by start (200 episodes at ~16M steps)
 showed every start whose XCoM stays inside the feet survived (catch k < 0: 29/30;
-pressed up to 0.1 x weight: 20/20) and nearly every one needing a step lost (catch k
-0.1-0.35: 2/30; pressed 0.15 and up: 1/30): no catch step had been found, survival
+pressed up to 0.1 x weight: 20/20) and nearly every one needing a footstep lost (catch k
+0.1-0.35: 2/30; pressed 0.15 and up: 1/30): no catch footstep had been found, survival
 6 s later the only signal for one. So a potential-based term (Ng, Harada & Russell
 1999, as goto_facing's: gamma Phi' - Phi, leaving the best policy unchanged) on the
 XCoM's distance past the feet now (`xcom_k`, Hof's capture-point view of balance):
 Phi = `cap_phi` x exp(-max(0, k) / `cap_scale`), so bringing it back over the feet, by a
-step or otherwise, pays as it happens. Phi is positive and bounded: standing inside costs
+footstep or otherwise, pays as it happens. Phi is positive and bounded: standing inside costs
 (1 - gamma) x cap_phi a step, and a fall gives up what is left of it.
 
-Hand-hold (2026-11-20): at ~30M steps, with the shaping, still no catch step (the same
-breakdown: 20/112 of the starts needing a step survived, 16 before). Watching them
+Hand-hold (2026-11-20): at ~30M steps, with the shaping, still no catch footstep (the same
+breakdown: 20/112 of the starts needing a footstep survived, 16 before). Watching them
 (runs/probe/recover_catch): falls forward never lifted a foot, falls back stepped late
 (~0.4-0.6 s) and short, and the hard starts it did survive it skidded out of, feet
-sliding a metre in a deep crouch. A scripted step through the foot targets couldn't lift
+sliding a metre in a deep crouch. A scripted footstep through the foot targets couldn't lift
 a loaded foot (shortening the leg sank the hips; 3/24 survived against 9/24 without), nor
 did steering the walk command toward the XCoM help much (11/24). Lowering gravity does:
-the fall plays out slower, so the policy's own late step lands in time (24 starts at
+the fall plays out slower, so the policy's own late footstep lands in time (24 starts at
 k -0.04..0.19, 17:23's policy: 9 survived at full gravity, 15 at 0.5 g, 16 at 0.7 g, the
 falls lasting longer: mean time up 3.0 -> 4.6 / 4.3 s). So the hand-hold dial lowers
 gravity, to `grav_min` x at full help (Recover.reset, after Locomotion.reset's own),
 and xcom / tip use the gravity now (`gravity`). It fades with the difficulty, gone by 1
-(the gate's), so the step it buys time for has to get quicker as it fades.
+(the gate's), so the footstep it buys time for has to get quicker as it fades.
 
 Sideways (2026-11-20): of 96 catch starts (17:23's policy, k 0.04-0.32), sideways ones
-survived 0/27 against back 19/44 and forward 14/25, yet with a step snapped in at once
+survived 0/27 against back 19/44 and forward 14/25, yet with a footstep snapped in at once
 (Rescue) 22/27 survived (25/27 with the body's spin stopped too): the most recoverable,
-not the least. The policy had no sideways catch step (the unloaded far foot lifts and
+not the least. The policy had no sideways catch footstep (the unloaded far foot lifts and
 swings up as the body rolls over the loaded near one; some turn and go over backwards).
 Pooled with back and forward under one catch difficulty (~0.8, set by what those
 manage), sideways starts failed every time, so nothing built on them. As `catch_side`
@@ -80,17 +80,17 @@ they get their own difficulty, started low (0.3), with the gravity hand-hold it 
 The gate's mix is unchanged: catch's 0.35 nominal share split 0.245 / 0.105, as DIRS
 splits it (per body: 5 catch, 2 catch_side in 20).
 
-Planned steps (2026-11-21): with a step teleported in (Rescue) most catch starts survive
+Planned footsteps (2026-11-21): with a footstep teleported in (Rescue) most catch starts survive
 (back / forward, 96: 33 -> 67, 90 with the spin stopped and the hips moved), but no helper
 that moved the foot there for the policy came near (Rescue's docstring): the missing piece is
-the weight shift that frees the stepping foot. So the plan became a reward instead (StepPlan,
-Recover.step_plan): which foot, and the spot re-aimed at where the XCoM will be when it lands,
+the weight shift that frees the swing foot. So the plan became a reward instead (FootstepPlan,
+Recover.footstep_plan): which foot, and the spot re-aimed at where the XCoM will be when it lands,
 paid as the foot heads there, once when it lifts and on landing by how near.
 It changed nothing (20M steps at its first size, 5M at three times it: the same 96 starts
-kept up 48 -> 45 / 49, steps no nearer the spot), and a scripted weight shift before a helped
-swing did worse than no help (Rescue's docstring), so it is off (Recover.step_plan 0) and the
+kept up 48 -> 45 / 49, footsteps no nearer the spot), and a scripted weight shift before a helped
+swing did worse than no help (Rescue's docstring), so it is off (Recover.footstep_plan 0) and the
 rung was passed by hand (2026-11-21, gate success 0.64, the worst body short on its 2
-sideways starts): the hard catch steps are left to the drills and bouts.
+sideways starts): the hard catch footsteps are left to the drills and bouts.
 
 Training draws catch's k in a band under the dial (CATCH_BAND) and angled's lean from
 half the dial to it, so success at a difficulty means the hard starts are being caught
@@ -228,7 +228,7 @@ def xcom_k(env, w=None) -> float:
 
 
 def aim(env, X: dict, t_left: float, margin: float, predict: bool = True) -> np.ndarray:
-    """Where a catch step should land (world xy, the sole's centre): the XCoM (`xcom`'s X) when
+    """Where a catch footstep should land (world xy, the sole's centre): the XCoM (`xcom`'s X) when
     the foot comes down `t_left` s from now (`predict`: the linear inverted pendulum's divergence
     from the support's edge, x e^(w0 t_left); else the XCoM now), plus `margin` x leg length on
     along the fall, pulled in to 0.9 x leg length from the CoM if it is further."""
@@ -248,21 +248,21 @@ def aim(env, X: dict, t_left: float, margin: float, predict: bool = True) -> np.
     return hip + off * reach / n if n > reach else spot
 
 
-class StepPlan:
-    """The planned-step reward (Recover, 2026-11-21): the rescue's plan of a catch step as a
+class FootstepPlan:
+    """The planned-footstep reward (Recover, 2026-11-21): the rescue's plan of a catch footstep as a
     guide the policy is paid to follow, not a move made for it. Teleporting a foot to `aim`'s
     spot kept 67 of 96 back / forward catch starts up (90 with the spin stopped and the hips
     moved too) against the policy's 33, but every way of moving the foot there for it (a
     string, a paired string, a stronger leg) did worse than the snap, as none took the weight
-    off the stepping foot first. So the where and when come from the plan and the how (the
+    off the swing foot first. So the where and when come from the plan and the how (the
     weight shift, the swing) is left to the policy, with the gravity hand-hold's time.
 
     When the XCoM goes `trigger` x leg length past the feet with no plan open, one is made: the
     foot to step with (the nearer to the spot, unless it stepped last and the other is within
-    `prefer` x as near) and its spot (`aim` for a `swing` s step, plus `margin`), re-aimed every
+    `prefer` x as near) and its spot (`aim` for a `swing` s footstep, plus `margin`), re-aimed every
     control step until the foot lands (the time left counted from its lift). Pay:
       * shaping, potential-based (gamma Phi' - Phi, as the capture term), Phi = `weight` x
-        exp(-the stepping sole's distance from the spot / `sigma`) while a plan is open, 0
+        exp(-the swing sole's distance from the spot / `sigma`) while a plan is open, 0
         otherwise, so moving the foot toward the spot pays as it happens, and the plan's
         shaping sums to nothing over its whole life;
       * on landing (down again after at least `air_min` s up) within `near` m of the spot,
@@ -271,10 +271,10 @@ class StepPlan:
     (v0 paid `lift` as the foot left the clay: a toppling body's feet leave it too, and on
     17:23's policy the failures earned as much as the survivors, 4.3 vs 4.5 an episode. Paid
     at a near landing: 0.7 vs 4.9 (at lift 2, land 6; doubled since, as a survival-length
-    episode returns ~550, ~3 a control step). The survivors' own steps landed a median 0.28 m from the
+    episode returns ~550, ~3 a control step). The survivors' own footsteps landed a median 0.28 m from the
     spot, the failures' 1.0 m: runs/probe/plan_check, 96 back / forward catch starts.)
     At weight 4, lift 4, land 12 nothing changed in 20M steps of training (the same 96 starts:
-    48 kept up before, 45 after, first steps 0.33 / 0.31 m from the spot, median; a good step
+    48 kept up before, 45 after, first footsteps 0.33 / 0.31 m from the spot, median; a good footstep
     earned ~16 against a survived episode's ~550), so tripled (2026-11-21).
     A plan whose foot hasn't lifted in `patience` s is dropped (the next plan then prefers the
     other foot); one whose XCoM is back inside by `release_k` before a lift too. Up to `max_n`
@@ -299,7 +299,7 @@ class StepPlan:
         self.shown = None
 
     def row(self) -> list | None:
-        """The plan now, for the replay (env.step_plan_log): [foot (0 left, 1 right), spot x, y
+        """The plan now, for the replay (env.footstep_plan_log): [foot (0 left, 1 right), spot x, y
         (world m), state (WAIT .. DROP), miss m, bonus paid]; a closing step keeps its plan's
         last spot. None: no plan open and none closed this step."""
         return self.shown
@@ -357,12 +357,12 @@ class StepPlan:
 
 class Rescue:
     """A diagnostic super power, never on in training (Recover.rescue, 0 by default; try it with
-    probe.py --stage-set rescue=1): is a start recoverable if a catch step lands at once? When
+    probe.py --stage-set rescue=1): is a start recoverable if a catch footstep lands at once? When
     the XCoM is `trigger` (x leg length) past the feet, `delay` s after it first is, a foot is
     snapped down beyond it: that leg's joints solved (damped least squares on the real body) so
     the sole lies flat on the clay, its centre `margin` x leg length past the XCoM along the
     fall, and its joint speeds set so the foot arrives still. A spot the leg can't reach (the
-    sole's centre off by more than `land_tol`) is pulled back toward the hips in `back_step`
+    sole's centre off by more than `land_tol`) is pulled back toward the hips in `back_off`
     shares of the way until it can; a foot is never left in the air (no landing: no snap,
     logged). The other foot from the last one snapped goes, unless the nearer foot is much
     nearer (`prefer`). After a snap the foot is held there (its target the planted spot,
@@ -374,7 +374,7 @@ class Rescue:
     its CoM at each snap (its CoM velocity kept), a test of whether that rotation is what
     carries a caught body on over the new foot.
 
-    `swing` > 0 (s) is the step made real but helped: nothing is snapped. The foot is pulled on
+    `swing` > 0 (s) is the footstep made real but helped: nothing is snapped. The foot is pulled on
     a string (an outside force on it, a spring-damper toward a point moving on a lifted arc,
     `lift` m high, from where it stood to the spot over `swing` s, at most `pull` x body
     weight; `pair`: with the opposite force on the pelvis, so the pull is an inner one, a
@@ -384,45 +384,45 @@ class Rescue:
     the foot lands (`predict`: the linear inverted pendulum's divergence from the support's
     edge, x e^(w0 t) for the time left), plus `margin`. Once down (or 1.6 x `swing` s) it is
     held like a snapped one. `drive` > 0 replaces the string with stronger leg muscles: extra
-    joint torques (inner, like the muscles', so no momentum from outside) on the stepping
+    joint torques (inner, like the muscles', so no momentum from outside) on the swing
     leg, up to `drive` x each joint's peak, a stiff PD along a path in joint angles from where
     the leg is to the snap's IK solution for the spot (re-solved until 70% of the way), the
     knee bent `knee_lift` rad and the hip `hip_lift` more mid-swing to clear the clay; that
     foot's own effort drops to its floor meanwhile so the policy's PD doesn't fight it.
     Tried as helpers (2026-11-21, 96 back / forward catch starts, 17:23's policy, which alone
     keeps 33 up; the snap with no extras 67, with spin and hips 90): the outside string 19-36
-    (pushes the body into the fall), the paired one 42-52 (its steps 14 cm off the spot,
-    median), the joint drive 1-6 (the stepping leg still carries weight: driving it drags or
-    folds it). What a snap skips is getting the weight off the stepping foot first. Not
+    (pushes the body into the fall), the paired one 42-52 (its footsteps 14 cm off the spot,
+    median), the joint drive 1-6 (the swing leg still carries weight: driving it drags or
+    folds it). What a snap skips is getting the weight off the swing foot first. Not
     so (2026-11-21, the same starts): with the weight shift first (`shift`, the paired string's
-    0.1 s swing after it) the stepping foot was freed (load left ~0 of body weight, in 0.06 s
-    at 1 x weight; 28% of first steps were already unloaded) and landed 22 cm from the spot
+    0.1 s swing after it) the swing foot was freed (load left ~0 of body weight, in 0.06 s
+    at 1 x weight; 28% of first footsteps were already unloaded) and landed 22 cm from the spot
     (median), yet only 27-28 survived, under the policy alone: a real swing, however freed,
     arrives too late or too hard; the snap's edge is its instant, still arrival.
     `shift` > 0 puts a weight shift before the string's swing: the stance leg's joints pushed
     by inner torques (tau = -J^T F on that leg's joints, J its sole's Jacobian: the clay then
     pushes the body with F, `shift` x body weight, from the CoM toward the stance foot) until
-    the stepping foot carries under `unload` x body weight (its contact forces) or `shift_max`
+    the swing foot carries under `unload` x body weight (its contact forces) or `shift_max`
     s; only then does the swing start (log: the shift's length and the load it left).
-    `log`: per step (t it began, foot, k then, landed share 1.0,
+    `log`: per footstep (t it began, foot, k then, landed share 1.0,
     distance from the spot at landing m, [])."""
 
     LEG = ("hip_flex", "hip_abd", "hip_rot", "knee", "ankle_flex", "ankle_inv")
 
     def __init__(self, trigger=0.05, delay=0.0, margin=0.05, hold=1.5, settle=0.3, release_k=-0.05,
-                 effort=1.0, max_n=4, gap=0.2, land_tol=0.02, back_step=0.1, prefer=1.5, spin=0,
+                 effort=1.0, max_n=4, gap=0.2, land_tol=0.02, back_off=0.1, prefer=1.5, spin=0,
                  max_qd=20.0, flat=0.3, rise=0.0, body=0,
                  swing=0.0, pull=1.0, lift=0.08, predict=1, pair=1,
                  drive=0.0, knee_lift=0.7, hip_lift=0.2, floor=1,
                  shift=0.0, shift_max=0.25, unload=0.2):
         self.trigger, self.delay, self.margin = trigger, delay, margin
         self.hold, self.settle, self.release_k, self.effort, self.max_n = hold, settle, release_k, effort, max_n
-        self.gap, self.land_tol, self.back_step, self.prefer = gap, land_tol, back_step, prefer
+        self.gap, self.land_tol, self.back_off, self.prefer = gap, land_tol, back_off, prefer
         self.spin, self.max_qd, self.flat, self.rise, self.body = spin, max_qd, flat, rise, body
         self.swing, self.pull, self.lift, self.predict, self.pair = swing, pull, lift, predict, pair
         self.drive, self.knee_lift, self.hip_lift, self.floor = drive, knee_lift, hip_lift, floor
         self.shift, self.shift_max, self.unload = shift, shift_max, unload
-        self.string = None         # swing mode: the step being pulled ({i, t0, d0, start, spot, ...})
+        self.string = None         # swing mode: the footstep being pulled ({i, t0, d0, start, spot, ...})
         self.pull_log = []         # swing mode: per substep, the string's force (N) while pulling
         self.log = []
         self.jumps = []            # what each snap itself did (CoM shift, velocity change along the fall, k)
@@ -441,7 +441,7 @@ class Rescue:
         """IK on a scratch copy: foot i's sole centre over spot_xy, its lowest point on the clay,
         turned flat with weight `flat` (under 1: a tilted landing, heel or edge first, allowed).
         With `body`, the hips' height and the other leg move too, that foot held where it is.
-        Returns (qpos, miss m, the stepping leg's joints at a limit)."""
+        Returns (qpos, miss m, the swing leg's joints at a limit)."""
         from .wrestler import geom_low, orientation_error, rotz
         m, d, w = env.model, env.data, env.me
         qa, da, js = self._leg(env, i)
@@ -573,12 +573,12 @@ class Rescue:
                                            k0=round(X["k"], 3), k1=round(X1["k"], 3), spin=round(spin0, 3)))
                     self.log.append((round(t, 2), "lr"[i], round(X["k"], 3), round(share, 2), round(miss, 3), first_at))
                     return i
-                share = round(share - self.back_step, 3)
+                share = round(share - self.back_off, 3)
         self.log.append((round(t, 2), "-", round(X["k"], 3), 0.0, None, first_at))
         return None
 
     def _aim(self, env, X, t_left):
-        """Where the step should land: the XCoM now, or (predict) when the foot comes down."""
+        """Where the footstep should land: the XCoM now, or (predict) when the foot comes down."""
         return aim(env, X, t_left, self.margin, bool(self.predict))
 
     def _path(self, S, s):
@@ -622,7 +622,7 @@ class Rescue:
         d.qfrc_applied[da] += -jp[:, da].T @ F
 
     def substep(self, env):
-        """Each physics substep (Recover.perturb): the string's pull on the stepping foot."""
+        """Each physics substep (Recover.perturb): the string's pull on the swing foot."""
         S = self.string
         if S is None:
             return
@@ -819,7 +819,7 @@ SOLE_GAP_OK = 0.01      # m: and both soles within this of the clay
 # past RELEASE_K_MAX (catch's top, a hard shove's worth). At 1 and below (the gate) none
 RELEASE_K_MAX = 0.35
 # capture shaping (Recover.task_reward): potential cap_phi x exp(-max(0, k) / cap_scale)
-# on the XCoM's k now (xcom_k), so a step that brings it back over the feet pays at once
+# on the XCoM's k now (xcom_k), so a footstep that brings it back over the feet pays at once
 CAP_LIFT = 0.08          # m: a foot this far above the lower one's sole still counts
 ANGLED_K_MAX = 0.35     # a start whose resting CoM is further past the soles' edge (x leg length) is redrawn
 SELF_PEN_OK = 0.01      # m: a start whose parts overlap (not neighbours) more than this is redrawn

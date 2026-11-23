@@ -44,6 +44,13 @@ EDGE_NEAR = 0.35        # m: "at the bales"
 PRESSING = 0.2          # m/s: loser driving toward the winner (utchari)
 FALL_FACE_T = 0.6       # s before the end: the loser's facing that fall_front / loser_fwd are judged by
 CARRY_ON = 0.3          # m/s: loser still moving forward (their facing) at the finish = pulled / slapped down
+# down onto their front without being driven back = pulled / slapped down too (2026-11-23): the loser
+# falls onto their front (fall_front, by their facing before the fall) above ONTO_FRONT while their
+# speed along that facing (loser_fwd) is above NOT_DRIVEN_BACK. A twisting pull can end with the
+# winner stepping in after them, which loser_away / winner_into read as a push. Probe replays
+# (drills_simple, ~500 down finishes): 2-3% of oshi's pushes fit, B being driven back ~-1.3 m/s
+ONTO_FRONT = 0.5
+NOT_DRIVEN_BACK = -0.3     # m/s
 
 
 def _yaw_robust(R: np.ndarray) -> float:
@@ -358,6 +365,13 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
 
 
 # ---------------------------------------------------------------------- rules
+def onto_front(f: dict) -> bool:
+    """Down onto their front, not driven back (ONTO_FRONT, NOT_DRIVEN_BACK): pulled or slapped
+    down, whatever the winner's feet did at the end. Missing features read as not."""
+    return (f.get("how") == "down" and float(f.get("fall_front", 0.0)) > ONTO_FRONT
+            and float(f.get("loser_fwd", -9.0)) > NOT_DRIVEN_BACK)
+
+
 def name(f: dict) -> str:
     """Kimarite from `features`. Ordered: the first rule that fits wins."""
     out = f["how"] == "out"
@@ -400,7 +414,7 @@ def name(f: dict) -> str:
             return "kotenage"
         return "katasukashi" if f["hand_on_upper"] > PUSH_MIN and f["fall_toward"] > 0 else "tsukiotoshi"
     if (f["loser_away"] < -AWAY or (f["fall_toward"] > 0.3 and f["winner_adv"] < 0)
-            or (f.get("loser_fwd", 0.0) > CARRY_ON and not belt)):
+            or (f.get("loser_fwd", 0.0) > CARRY_ON and not belt) or onto_front(f)):
         # pulled or slapped down onto their face: coming at the winner, falling onto them, or
         # still going forward (their own facing) as they go down, e.g. carried on past a sidestep
         # (away from where the winner now is, which loser_away / fall_toward read as pushed)

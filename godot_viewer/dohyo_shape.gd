@@ -5,6 +5,9 @@ extends RefCounted
 ##
 ##   ring_radius      inner edge of the ring of bales
 ##   bale_radius      the bales, sunk to half their height in the clay
+##   ring_bales       equal bales round the ring (20); the four on the axes, the
+##                    tokudawara at the compass points, are set out by
+##   tokudawara_out   this, leaving a gap in the circle in front of each
 ##   clay_top_half    half-width of the square clay top (at height 0)
 ##   clay_base_half   ... and of the mound's foot
 ##   clay_height      top to foot
@@ -26,6 +29,42 @@ static func get_shape() -> Dictionary:
 
 static func value(key: String) -> float:
 	return float(get_shape()[key])
+
+
+## Each ring bale: {"a": centre angle (atan2(z, x)), "half": half its span,
+## "rc": radius of its centre line, "toku": a tokudawara}, the first on +x.
+## sumo/dohyo.py ring_bales is the physics' copy.
+static func ring_bales(radius: float) -> Array:
+	var n := roundi(value("ring_bales"))
+	var half := PI / n
+	var out := []
+	for k in n:
+		var toku := k % (n / 4) == 0
+		out.append({"a": 2.0 * half * k, "half": half, "toku": toku,
+			"rc": radius + value("bale_radius") + (value("tokudawara_out") if toku else 0.0)})
+	return out
+
+
+static var _toku := Vector3.ZERO      # bale_radius, tokudawara_out, tan of half a bale's span, once read
+
+
+static func _toku_read() -> void:
+	if _toku == Vector3.ZERO:
+		_toku = Vector3(value("bale_radius"), value("tokudawara_out"), tan(PI / value("ring_bales")))
+
+
+## Whether (x, z) lies in front of a tokudawara (within half a bale's span of an axis).
+static func in_tokudawara(x: float, z: float) -> bool:
+	_toku_read()
+	var ax := absf(x)
+	var az := absf(z)
+	return minf(ax, az) < _toku.z * maxf(ax, az)
+
+
+## Radius of the ring bales' centre line toward (x, z): further out at a tokudawara.
+static func bale_centre(radius: float, x: float, z: float) -> float:
+	_toku_read()
+	return radius + _toku.x + (_toku.y if in_tokudawara(x, z) else 0.0)
 
 
 ## Whether a replay's stage wrestles on the dohyo (else on a flat floor at

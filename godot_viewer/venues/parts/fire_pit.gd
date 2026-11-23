@@ -88,6 +88,7 @@ const EmberShader = preload("res://venues/fire_embers.gdshader")
 @export var ember_life := 6.0
 @export var rise_speed := 0.28
 @export var undraw := 0.4
+@export var ember_wind := 1.0               # share of the wind the embers take (1: blown like snow)
 
 var _clock_mats: Array = []          # every material on the clock
 var _wind := Vector2.ZERO     # the venue's, in this part's frame
@@ -115,6 +116,7 @@ func _make(v: Node) -> void:
 	ember_m.set_shader_parameter("life", ember_life)
 	ember_m.set_shader_parameter("rise_speed", rise_speed)
 	ember_m.set_shader_parameter("undraw", undraw)
+	ember_m.set_shader_parameter("wind_share", ember_wind)
 	var flame_mesh := VenueMesh.lathe(teardrop(), 40)
 	var quad := QuadMesh.new()
 	var mm := MultiMesh.new()
@@ -137,7 +139,8 @@ func _make(v: Node) -> void:
 		fl.mesh = flame_mesh
 		fl.material_override = flame_m
 		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fl.custom_aabb = AABB(Vector3(-0.6, -0.1, -0.6), Vector3(1.2, flame_height * 1.6, 1.2))
+		var fr := maxf(0.6, flame_height * 0.8)
+		fl.custom_aabb = AABB(Vector3(-fr, -0.1, -fr), Vector3(fr * 2.0, flame_height * 1.6, fr * 2.0))
 		fl.position = base
 		fl.set_instance_shader_parameter("seed", sd)
 		fire.add_child(fl)

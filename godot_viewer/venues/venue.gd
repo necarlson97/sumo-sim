@@ -79,7 +79,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export var floor_role := "floor"
 @export var floor_fade := Vector2(200.0, 300.0)   # m: the floor fades out to the sky between these (walls, not the sky, end it)
 @export var floor_hidden := false        # no floor plane at all (a venue whose own deck or ground replaces it: Tide Hall); the camera can go below the floor's height then
-@export var pitch_max := 0.3             # rad the orbit camera may look up (from below its target: Tide Hall's goes under the sea)
+@export var pitch_max := 1.3             # rad the orbit camera may look up (from below its target: Tide Hall's goes under the sea)
 
 var _hue := -1.0
 var _built := false
@@ -322,6 +322,44 @@ func sun_dir() -> Vector3:
 	var az := deg_to_rad(c.x)
 	var el := deg_to_rad(c.y)
 	return Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
+
+
+## How the real sky stands at the sun's time, date and latitude: the basis taking a
+## world direction to the equatorial one (z the north celestial pole, x toward right
+## ascension 0), for the stars of sky_stars.gdshaderinc (night_sky.gd). Local sidereal
+## time is the sun's right ascension plus the solar hour from noon; the sun's place is
+## the usual approximation (an equinox on day 80), within a degree or so of solar().
+func sky_frame() -> Basis:
+	var t := sun_time
+	var d := sun_date
+	var lat := latitude
+	if not Engine.is_editor_hint():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--sun-time="):
+				t = a.substr(11)
+			elif a.begins_with("--sun-date="):
+				d = a.substr(11)
+			elif a.begins_with("--latitude="):
+				lat = float(a.substr(11))
+	return equatorial_frame(_hours(t), _day_of_year(d), lat)
+
+
+static func equatorial_frame(hour: float, day: int, lat_deg: float) -> Basis:
+	var lam := TAU * float(day - 80) / 365.24
+	var eps := deg_to_rad(23.44)
+	var ra_sun := atan2(cos(eps) * sin(lam), cos(lam))
+	var lst := ra_sun + deg_to_rad(15.0 * (hour - 12.0))
+	var phi := deg_to_rad(lat_deg)
+	var cols: Array[Vector3] = []
+	for w in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+		var east: float = w.x
+		var up: float = w.y
+		var north: float = -w.z
+		var a := cos(phi) * up - sin(phi) * north      # toward the meridian on the equator
+		var b := -east                                  # toward hour angle 6 h (west)
+		var c := sin(phi) * up + cos(phi) * north       # toward the pole
+		cols.append(Vector3(a * cos(lst) + b * sin(lst), a * sin(lst) - b * cos(lst), c))
+	return Basis(cols[0], cols[1], cols[2])
 
 
 ## The sun's (compass bearing, elevation) in degrees at a local solar time

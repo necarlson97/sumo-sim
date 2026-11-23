@@ -52,8 +52,7 @@ def dim_names(mask) -> str:
               ("twist", slice(W.A_TWIST, W.A_TWIST + 1)), ("gaze", W.A_GAZE),
               ("foot_l", W.A_FOOT[0]), ("foot_r", W.A_FOOT[1]), ("pelvis", slice(W.A_PELVIS, W.A_PELVIS + 1)),
               ("gait", W.A_GAIT), ("height", slice(W.A_HEIGHT, W.A_HEIGHT + 1))]
-    if W.N_ACTIONS > W.A_STEP:
-        groups.append(("step", slice(W.A_STEP, W.A_STEP + 1)))
+    groups.append(("march", slice(W.A_MARCH, W.A_MARCH + 1)))
     out = []
     for name, sl in groups:
         on = np.flatnonzero(np.asarray(mask)[sl])
@@ -106,7 +105,7 @@ def audit(args) -> int:
                 for ep in range(args.episodes):
                     obs, _ = env.reset(seed=args.seed + ep)
                     while env.t < args.seconds:
-                        obs, _, term, trunc, _ = env.step(pol(obs))
+                        obs, _, term, trunc, _ = env.step(env.drive(0, pol, obs))
                         n += 1
                         if term or trunc:
                             break
