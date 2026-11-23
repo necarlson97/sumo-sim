@@ -130,6 +130,10 @@ KNOBS = {
         "let_go": (0.0, 1.0, 0.3),      # s after the hook: the hands let go of the belt (a belt
                                         # hold into the finish isn't a legs win: strategies.LegsWatch)
     },
+    # hookin: the hook against the advancing dummy (goto_opponent's policy, coming on as pull's
+    # does), started apart; the foot swings once they are `near`. Since 2026-11-23: the standing
+    # dummy toppled from a clinch on its own in 1.1-1.8 s, before any hook (docs/strategies.md "Legs")
+    "hookin": None,   # (filled below from hook's)
     "grab": {
         "gap": (0.5, 1.1, 0.8),         # m between bellies at the start
         "sink": (-1.0, 0.0, -0.6),      # hip height action going in
@@ -146,6 +150,15 @@ KNOBS = {
         "height_end": (-0.5, 1.0, 0.3), # hip height action at the top
     },
 }
+
+
+KNOBS["hookin"] = {**KNOBS["hook"],
+                   "gap": (0.3, 1.2, 0.7),         # m between bellies at the start
+                   "t_hook": (0.0, 1.0, 0.2),      # s: the swing no sooner than this ...
+                   "near": (0.35, 0.9, 0.6),       # ... and once their pelvis is this near mine (m)
+                   "give": (-0.6, 0.4, -0.2),      # walk action once hooked (- back: let them come on)
+                   "hold": (-1.0, 1.0, -1.0)}
+FIRST["hookin"] = FIRST["hook"]
 
 
 def names(move):
@@ -276,7 +289,7 @@ class Slide:
         import mujoco
         m, A, B = env.model, env.me, env.opp
         self.level = float(level) * SLIDE_ON
-        self.r_level, self.f_level = fade(self.level, "radius", "hook"), fade(self.level, "force", "hook")
+        self.r_level, self.f_level = fade(self.level, "radius", "hook"), fade(self.level, "force", "hook")   # (hookin: as hook)
         self.a_geoms = [m.geom(A.p + "shin_" + a_side).id, m.geom(A.p + "foot_" + a_side).id]
         self.b_geoms = [m.geom(B.p + "shin_" + b_side).id, m.geom(B.p + "foot_" + b_side).id]
         self.b_shin = m.geom(B.p + "shin_" + b_side).id
@@ -351,6 +364,8 @@ class Lab:
                     lab.slide.step(env, dt)
 
         st = LegStage()
+        if move == "hookin":
+            st.advance_share = 1.0       # B walks in (Drills: advance_stage's policy)
         self.env.stages, self.env.stage = [st], st
         self.knobs = start_knobs(move)
         self.level = 1.0
@@ -369,7 +384,7 @@ class Lab:
         self.a_side, self.b_side = "l", "r"
         self.latch, self.slide = None, None
         A.grip_snap = None
-        if self.move == "hook":
+        if self.move in ("hook", "hookin"):
             self.latch = Latch(env, self.a_side, self.b_side, self.level * LATCH_ON)
             self.slide = Slide(env, self.a_side, self.b_side, self.level)
             g = int(B.mawashi_geom)          # the clinch: the hands find their belt
@@ -399,7 +414,7 @@ class Lab:
         return a
 
     def _hook_action(self, t):
-        from sumo.wrestler import A_GRIP, A_HEIGHT, A_TWIST
+        from sumo.wrestler import A_GAIT, A_GRIP, A_HEIGHT, A_TWIST
         k, env = self.knobs, self.env
         d, A, B, m = env.data, env.me, env.opp, env.model
         o, Rh, _ = A.heading(d)
@@ -413,7 +428,10 @@ class Lab:
         left = np.array([-u[1], u[0], 0.0])
         # the drive waits for the hook (until 2026-11-23 it came on by the clock, and the
         # search found B toppled by the clinch's push before any hook: yoritaoshi)
-        if self.t_hooked is None and t >= k["t_hook"] and self.latch.in_hook(env):
+        if self.t_swing is None and t >= k["t_hook"] and (
+                self.move == "hook" or float(np.linalg.norm((pb - o)[:2])) <= k["near"]):
+            self.t_swing = t
+        if self.t_hooked is None and self.t_swing is not None and self.latch.in_hook(env):
             self.t_hooked = t
         drive = 0.0 if self.t_hooked is None else float(np.clip((t - self.t_hooked) / k["drive_t"], 0.0, 1.0))
         tg = A.targets_local.copy()
@@ -421,7 +439,7 @@ class Lab:
             local = np.array([0.85 * rad * np.cos(0.6), -s * (0.8 * half + 0.85 * rad * np.sin(0.6)), -0.02])
             p = pb + Rb @ local + drive * (k["push"] * u - np.array([0.0, 0.0, k["down"]]))
             tg[h] = (p - o) @ Rh
-        if t >= k["t_hook"]:
+        if self.t_swing is not None:
             fi = 2 if self.a_side == "l" else 3
             ank = d.xpos[B.b["foot_" + self.b_side]].copy()
             bfwd = Rb[:, 0].copy()
@@ -429,15 +447,17 @@ class Lab:
             bfwd /= max(np.linalg.norm(bfwd), 1e-6)
             side = 1.0 if self.a_side == "l" else -1.0     # my attacking side, + = my left
             goal = ank - k["back"] * bfwd + side * k["lat"] * left + np.array([0.0, 0.0, k["hook_z"]])
-            swing = float(np.clip((t - k["t_hook"]) / 0.3, 0.0, 1.0))
+            swing = float(np.clip((t - self.t_swing) / 0.3, 0.0, 1.0))
             goal[2] += k["swing_z"] * np.sin(np.pi * min(swing, 1.0)) * (1.0 - drive)
             goal = goal - drive * k["reel"] * u
             tg[fi] = (goal - o) @ Rh
         grip = -1.0 if self.t_hooked is not None and t - self.t_hooked >= k["let_go"] else k.get("hold", 1.0)
         if grip < 0.0:
             env.me.grip_snap = None          # (the clinch's sticky belt off too)
-        return self._hold(tg, {A_GRIP.start: grip, A_GRIP.start + 1: grip, A_HEIGHT: k["sink"],
-                               A_TWIST: k["twist"] * drive})
+        extra = {A_GRIP.start: grip, A_GRIP.start + 1: grip, A_HEIGHT: k["sink"], A_TWIST: k["twist"] * drive}
+        if "give" in k:
+            extra[A_GAIT.start] = k["give"] * drive
+        return self._hold(tg, extra)
 
     def _grab_action(self, t):
         from sumo.wrestler import A_GAIT, A_GRIP, A_HEIGHT, A_PELVIS
@@ -484,7 +504,7 @@ class Lab:
         self.knobs, self.level = dict(knobs), float(level)
         env = self.env
         env.reset(seed=seed)
-        self.t_held, self.t_hooked = None, None
+        self.t_held, self.t_hooked, self.t_swing = None, None, None
         A, B, d, m = env.me, env.opp, env.data, env.model
         bfoot = set(int(x) for x in np.flatnonzero(m.geom_bodyid == B.b["foot_" + self.b_side]))
         half_w = 0.5 * B.body.mass * 9.81
@@ -492,7 +512,7 @@ class Lab:
         unload, tip, hold_t, hook_t = [], 0.0, None, None
         thigh = m.geom_bodyid[m.geom(B.p + "thigh_" + self.b_side).id]
         res = {"a_fell": False, "b_down": False, "kimarite": None, "fits": False, "trip_side": None}
-        act = self._hook_action if self.move == "hook" else self._grab_action
+        act = self._hook_action if self.move in ("hook", "hookin") else self._grab_action
         from sumo.strategies import LegsWatch
         watch = LegsWatch(env)          # the legs slot's own win rule (strategies.LEGS_*)
         for _ in range(int(seconds / env.dt)):
@@ -676,7 +696,7 @@ def main():
     ap.add_argument("--record-levels", default="1,0", help="--record: help levels")
     ap.add_argument("--out", default=None, help="--record: folder (default the set's)")
     ap.add_argument("--show", help="move:A:B, the best (or starting) plan step by step")
-    ap.add_argument("--move", default="both", choices=["hook", "grab", "both"])
+    ap.add_argument("--move", default="both", choices=["hook", "hookin", "grab", "both"])
     ap.add_argument("--set", default="core")
     ap.add_argument("--pairs", default="core")
     ap.add_argument("--gens", type=int, default=15)

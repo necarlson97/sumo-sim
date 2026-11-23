@@ -253,6 +253,11 @@ host a hook: with the hook left out, the belt clinch alone toppled the standing 
 (yoritaoshi, every seed), and open hands chest to chest in ~1.5 s (oshitaoshi; p10 against p75,
 A fell instead). A hook drill needs an opponent that holds up in contact, e.g. the advancing
 dummy (goto_opponent's policy, as pull's) met a step apart: hooking one who comes on.
+Tried (`leg_lab.py --move hookin`: started 0.3-1.2 m apart, the swing once B is `near`, A may give
+ground after the hook, grip or not): the scripted A fell in 16 of 16 at every pair and level (help
+1 / 0.75 / 0), B never down; left alone it is walked over in ~1.7 s. A fixed-pose script on one
+leg can't take an advancing B's weight: the hook against one who comes on needs a body that keeps
+its balance, i.e. the policy with the hook laid over it, not a script.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),
