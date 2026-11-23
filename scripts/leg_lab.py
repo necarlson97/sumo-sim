@@ -9,11 +9,12 @@ as in `drills_advanced`), its plan's knobs found by CMA-ES:
          chest. A sinks, swings one foot behind B's near leg (on the outside or the
          inside of it, knob `lat`), reels it in and drives B back and down over it
          (hands pushing, pulling down, a twist).
-         Help: the leg latch. Once A's shin or foot is within `LATCH_R` x level of
-         B's shin and A's ankle is past it (wrapped behind, as kimarite.hookers reads
-         a hook), a spring holds the two there, its force capped at `LATCH_W` x level
-         x A's weight, tearing past `LATCH_TEAR`: a hooked leg that doesn't slide off.
-         It acts on the contact A made, as a grip does; B's body and policy are untouched.
+         Help: the sliding foot (`Slide`, SLIDE_*). Once A's shin or foot is within
+         `SLIDE_R` x level of B's attacked shin or foot, a force on A's foot (capped at
+         `SLIDE_W` x level x A's weight) draws it round behind B's shin, on the side it
+         is already on: the sticky thigh's idea for a leg. On A only; B's body and policy
+         are untouched. (The first help, the leg latch, `LEG_LATCH=1`: a capped spring
+         holding A's shin to B's shin once wrapped behind; it added nothing measurable.)
   grab   (ashitori / komatasukui) from apart: A sinks low, steps in, both hands to one
          of B's thighs above the knee, then lifts it (hands up and in) and drives
          forward, B left hopping on the other leg.

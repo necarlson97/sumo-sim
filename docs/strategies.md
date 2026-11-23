@@ -217,12 +217,15 @@ Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
   11 / 2 / 0 (p90 on p10), 4 / 4 / 0 (p10 on p75); at 9 cm 2 / 8 / 7 at full. It makes the hold
   (16 of 16 against 0-4) and keeps A up (A fell 0-3 against 6-10). A walk-in that kept going
   until the hands held bumped B over (oshitaoshi) first.
-- hook: the leg latch (a capped spring holding A's shin to B's shin once wrapped behind) adds
-  nothing measurable: p10 on p75 2 / 4 / 4, median 1 / 0 / 2, p90 on p10 0 (the light B folds in
-  the clinch first). The scripted foot reaches hook position in 9, 3 and 0 of 16: the plan is the
-  limit. (A first count needing the latch on at the finish read 8 / 1 / 0: help off could never
-  count.) A first plan driving by the clock found B toppled by the clinch's push (yoritaoshi), so
-  the drive now waits for the hook.
+- hook: the sliding foot (`Slide`: once A's shin or foot is within 20 cm of B's attacked lower leg,
+  a force on A's foot, capped at 0.3 x A's weight, draws it round behind B's shin, on the side it is
+  already on; on A only) with plans searched for it: 8 / 2 / 0 (p90 on p10: the foot got behind in
+  16 / 9 / 0 of 16), 9 / 4 / 4 (p10 on p75; its help-off 4 are feet tangled in the clinch's push,
+  the hook never made), 3 / 0 / 0 (median). The earlier leg latch (a capped spring holding A's
+  shin to B's shin once wrapped behind) added nothing measurable: 0 / 0 / 0, 2 / 4 / 4, 1 / 0 / 2,
+  the foot reaching the hook in 0, 9 and 3 of 16. (A first count needing the latch on at the
+  finish read 8 / 1 / 0: help off could never count.) A first plan driving by the clock found B
+  toppled by the clinch's push (yoritaoshi), so the drive now waits for the hook.
 
 **Low stance** (built 2026-11-19, in rung `drills_advanced`): staying low (*koshi wo otosu*;
 getting under them, *moguru*) is a modifier on any slot, not a slot, since oshi
