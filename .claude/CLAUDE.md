@@ -404,6 +404,17 @@ The scene plays each pair's replay (main.tscn embedded) with a carried-share gra
 (coral bands: off the clay). `-- [--set=core|extremes] [--pair=p10:p75] [--shot=F:\abs\out.png --at=S]`;
 arrows switch pairs, `[ ]` speed. `scripts/lift_probe.py` is the earlier one-plan probe.
 
+The leg lab (`scripts/leg_lab.py`, no scene: watch its replays in the replay grid) tests the
+planned "legs" slot's two moves and their sticky-contact helps before any training: a scripted
+**hook** from a clinch (hands on the belt, a foot swung behind B's near leg, the drive only once
+it is there; help: a leg latch, a capped spring holding A's shin to B's shin once wrapped behind)
+and a scripted **grab** (in low, both hands to one thigh, lift and drive; help: the sticky thigh,
+`grip_snap` onto it and a wrap-strength hold), against the drill dummy. A win fits when B goes
+down off the attacked leg (latch / thigh hold on and that foot unloaded in the last 0.5 s).
+`--search [--move hook|grab] [--set S] [--pairs core|A:B,..]` (CMA-ES over each plan, 4 seeds a
+plan) merges into `runs/leg_lab/<set>/best.json`, `--levels [--seeds 16]` plays the best plans on
+fresh seeds at help 1 / 0.5 / 0, `--record` writes help-1 and help-0 replays, `--show move:A:B`.
+
 The replay grid, `res://replay_grid.tscn` (`replay_grid.gd`), plays several replays side
 by side on one shared clock, for comparing matched episodes (same seed, different variant):
 each cell is main.tscn's viewer embedded in its own SubViewport (own world), labelled with
