@@ -294,6 +294,16 @@ a loaded leg barely moves it; and the rule's "worked on while its foot bore weig
 sweeping a foot as it lifts to step, which is what a sweep is. Not tried yet: a sweep type whose
 rule counts work on the stepping foot, a help acting on the contact (their swept foot's grip on
 the clay eased while my foot presses it), longer searches on more seeds.
+Third try, the eased foot (`leg_lab.py` `Ease`, `LEG_EASE*`: while my attacking shin or foot presses
+their attacked shin or foot with 20 N, and 0.2 s after, that foot's friction x (1 - 0.8 x level)
+with its contact priority raised so its own friction counts; `runs/leg_lab/overlay3`): 2 of 144 at
+full help, 3 with it off. The searched plans touched B's leg in 0-1 of 8 fresh episodes each (the
+slide and the ease engaged as rarely): their 2-of-4 search scores were lucky seeds. A foot target
+aimed at B's ankle over a policy whose approach differs every episode doesn't land, so a scripted
+demonstration of kick / sweep / hook isn't to be had this way. What's left for offensive_legs is
+learning it: the two world helps (slide, ease) plus a potential paying my attacking foot's
+nearness to their leg, and PPO finding the move (no script to imitate). Until then the leg grab
+(lift's leg_grab, 21 / 0 of 48 with / without the sticky thigh) is the legs work to drill.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),

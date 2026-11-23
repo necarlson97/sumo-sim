@@ -301,6 +301,60 @@ class Latch:
         self.t_last = env.t
 
 
+# the eased foot (offensive_legs' second help, 2026-11-23): while my attacking leg (shin or foot)
+# presses their attacked leg (shin or foot) with EASE_TOUCH N or more, and EASE_HOLD s after, that
+# foot of theirs grips the clay less: its friction x (1 - EASE x level), its contact priority raised
+# so its own friction counts (MuJoCo mixes equal-priority geoms by the larger, and the floor's is
+# 1). A help on the contact I make, as the sticky belt is: their body and policy are untouched, and
+# a foot I don't touch grips as ever. The sliding foot moves my foot, not theirs; a foot pressed on
+# a leg that bears weight barely moved it (docs/strategies.md "Attacks on the legs")
+EASE_ON = float(os.environ.get("LEG_EASE", 1.0))
+EASE = float(os.environ.get("LEG_EASE_K", 0.8))
+EASE_TOUCH = 20.0       # N
+EASE_HOLD = 0.2         # s
+
+
+class Ease:
+    def __init__(self, env, a_side: str, b_side: str, level: float):
+        import mujoco
+        m, A, B = env.model, env.me, env.opp
+        self.level = float(level) * EASE_ON
+        self.a = {m.geom(A.p + "shin_" + a_side).id, m.geom(A.p + "foot_" + a_side).id}
+        self.b = {m.geom(B.p + "shin_" + b_side).id, m.geom(B.p + "foot_" + b_side).id}
+        self.foot = np.flatnonzero(m.geom_bodyid == B.b["foot_" + b_side])
+        self.mu0 = m.geom_friction[self.foot, 0].copy()
+        self.pr0 = m.geom_priority[self.foot].copy()
+        self.top = int(m.geom_priority.max()) + 1
+        self.t_touch, self.eased, self.steps = None, False, 0
+        self._f6 = np.zeros(6)
+        self._mj = mujoco
+
+    def step(self, env, dt):
+        if self.level <= 0.0:
+            return
+        m, d = env.model, env.data
+        n = d.ncon
+        g1, g2 = d.contact.geom1[:n].tolist(), d.contact.geom2[:n].tolist()
+        f = 0.0
+        for ci in range(n):
+            a, b = g1[ci], g2[ci]
+            if (a in self.a and b in self.b) or (b in self.a and a in self.b):
+                self._mj.mj_contactForce(m, d, ci, self._f6)
+                f += abs(float(self._f6[0]))
+        if f >= EASE_TOUCH:
+            self.t_touch = env.t
+        on = self.t_touch is not None and env.t - self.t_touch <= EASE_HOLD
+        if on != self.eased:
+            if on:
+                m.geom_friction[self.foot, 0] = self.mu0 * (1.0 - EASE * self.level)
+                m.geom_priority[self.foot] = self.top
+            else:
+                m.geom_friction[self.foot, 0] = self.mu0
+                m.geom_priority[self.foot] = self.pr0
+            self.eased = on
+        self.steps += on
+
+
 class Slide:
     """The hook's sliding foot (SLIDE_*): A's foot drawn round behind B's shin once A's
     lower leg comes near it. Forces into qfrc_applied each physics substep."""
@@ -386,6 +440,8 @@ class Lab:
                     lab.latch.step(env, dt)
                 if lab.slide is not None:
                     lab.slide.step(env, dt)
+                if lab.ease is not None:
+                    lab.ease.step(env, dt)
 
         st = LegStage()
         if move == "hookin" or move in OVERLAY:
@@ -397,7 +453,7 @@ class Lab:
         self.env.stages, self.env.stage = [st], st
         self.knobs = start_knobs(move)
         self.level = 1.0
-        self.latch, self.slide = None, None
+        self.latch, self.slide, self.ease = None, None, None
 
     # ------------------------------------------------------------------ setup
     def _place(self, env, rng):
@@ -410,10 +466,11 @@ class Lab:
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi + jit)
         # A's attacking side: my left (A's left foot / B's right leg, which stands on my left)
         self.a_side, self.b_side = "l", "r"
-        self.latch, self.slide = None, None
+        self.latch, self.slide, self.ease = None, None, None
         A.grip_snap = None
         if self.move in OVERLAY:
             self.slide = Slide(env, self.a_side, self.b_side, self.level, OVERLAY[self.move])
+            self.ease = Ease(env, self.a_side, self.b_side, self.level)
         elif self.move in ("hook", "hookin"):
             self.latch = Latch(env, self.a_side, self.b_side, self.level * LATCH_ON)
             self.slide = Slide(env, self.a_side, self.b_side, self.level)
@@ -635,7 +692,8 @@ class Lab:
                    unload=round(un, 3), tip=round(tip, 3), t_end=round(env.t, 2),
                    latched=bool(self.latch is not None and self.latch.made),
                    held=hold_t is not None, hooked=self.t_hooked is not None,
-                   slid=bool(self.slide is not None and self.slide.on_steps))
+                   slid=bool(self.slide is not None and self.slide.on_steps),
+                   eased=bool(getattr(self, "ease", None) is not None and self.ease.steps))
         return res
 
     def mean(self, knobs, seeds=SEARCH_SEEDS, level=1.0) -> tuple[float, list]:
