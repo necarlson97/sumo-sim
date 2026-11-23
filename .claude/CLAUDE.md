@@ -408,13 +408,13 @@ The leg lab (`scripts/leg_lab.py`, no scene: watch its replays in the replay gri
 planned "legs" slot's two moves and their sticky-contact helps before any training: a scripted
 **hook** from a clinch (hands on the belt, a foot swung behind B's near leg, the drive only once
 it is there; help: the sliding foot, a capped force drawing A's foot round behind B's shin once A's
-lower leg is within 20 cm of it; `LEG_LATCH=1` adds the older latch, `LEG_SLIDE*` env vars try others)
+lower leg is within 20 cm of it; `LEG_LATCH=1` adds the older latch, `LEG_SLIDE*` env vars try others; `LEG_FADE` how a help fades with its level)
 and a scripted **grab** (in low, both hands to one thigh, lift and drive; help: the sticky thigh,
 `grip_snap` within 20 cm onto it and a wrap-strength hold), against the drill dummy. A win fits when B
 goes down off the attacked leg (foot in hook position / thigh held, and that foot unloaded, in the last 0.5 s).
 `--search [--move hook|grab] [--set S] [--pairs core|A:B,..]` (CMA-ES over each plan, 4 seeds a
 plan) merges into `runs/leg_lab/<set>/best.json`, `--levels [--seeds 16]` plays the best plans on
-fresh seeds at help 1 / 0.5 / 0, `--record` writes help-1 and help-0 replays, `--show move:A:B`.
+fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-1 and help-0 replays, `--show move:A:B`.
 
 The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
 help (`Drills.thrust_*`, `strike_walk`, `strike_up` / `strike_spread`; `thrust_mode` "clock" or

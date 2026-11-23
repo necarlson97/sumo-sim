@@ -250,6 +250,16 @@ Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
   the foot reaching the hook in 0, 9 and 3 of 16. (A first count needing the latch on at the
   finish read 8 / 1 / 0: help off could never count.) A first plan driving by the clock found B
   toppled by the clinch's push (yoritaoshi), so the drive now waits for the hook.
+- Fading a help (wins of 16 for median / p10 on p75 / p90 on p10). Each help has two parts, a
+  reach (the thigh snap's, the slide's) and a strength (the thigh hold's, the slide's force).
+  At level 0.5 with one part halved and the other full: grab, reach halved 3 / 9 / 9, strength
+  halved 5 / 10 / 10 (full 13 / 4 / 11); hook, reach halved 0 / 8 / 9, force halved 2 / 6 / 2 (full
+  3 / 9 / 8). Both halved, 0 / 4 / 2 for each move. Taking one part all the way out failed: the
+  grab with flesh's 180 N hold 0 / 1 / 0 (A falls), the hook without the slide's reach 0 / 4 / 0.
+  So `leg_lab.py`'s schedule (`LEG_FADE` "staged"): the part the move needs least halves first
+  (level 1 -> 0.75; grab: strength, hook: reach), then the other halves (0.75 -> 0.5), then both
+  fade together (0.5 -> 0). The scripted plans hold up to about 0.75 and are lost by 0.5. A dial on
+  a drill should go slowly from there, where the policy has to need less help than a fixed script.
 
 **Low stance** (built 2026-11-19, in rung `drills_advanced`): staying low (*koshi wo otosu*;
 getting under them, *moguru*) is a modifier on any slot, not a slot, since push

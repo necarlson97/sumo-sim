@@ -78,6 +78,29 @@ LATCH_ON = float(os.environ.get("LEG_LATCH", 0.0))   # the latch's share of the 
 # it (along A -> B) at SLIDE_Z m up from B's ankle, on the side the foot is already on. On A only:
 # B's leg is moved by what A's foot then does
 SLIDE_ON = float(os.environ.get("LEG_SLIDE", 1.0))
+# which part of a help fades with the level (`LEG_FADE`): "all", "radius" (the snap / slide reach
+# fades, the hold's strength / the slide's force stays full) or "force" (the other way round). For
+# choosing what a hand-hold dial should take away first
+# "staged" (the default): the part the move needs least halves first (level 1 -> 0.75), then the
+# other halves (0.75 -> 0.5), then both fade out together (0.5 -> 0). Each part can lose half
+# alone, not all: taking the first part all the way out (grab: hold strength back to flesh's,
+# hook: the slide's reach) lost the move (docs/strategies.md "Legs")
+FADE = os.environ.get("LEG_FADE", "staged")
+FIRST = {"grab": "force", "hook": "radius"}
+
+
+def fade(level: float, part: str, move: str) -> float:
+    """This part's level: `level` if it fades (FADE), else full (1, or 0 with the help off);
+    staged: see FADE."""
+    level = float(level)
+    if level <= 0.0:
+        return 0.0
+    if FADE == "staged":
+        if level <= 0.5:
+            return level
+        lo, hi = (0.75, 1.0) if part == FIRST[move] else (0.5, 0.75)
+        return 0.5 + 0.5 * float(np.clip((level - lo) / (hi - lo), 0.0, 1.0))
+    return level if FADE in ("all", part) else 1.0
 SLIDE_R = float(os.environ.get("LEG_SLIDE_R", 0.2))
 SLIDE_W = float(os.environ.get("LEG_SLIDE_W", 0.3))
 SLIDE_K = 3000.0
@@ -249,11 +272,12 @@ class Slide:
         import mujoco
         m, A, B = env.model, env.me, env.opp
         self.level = float(level) * SLIDE_ON
+        self.r_level, self.f_level = fade(self.level, "radius", "hook"), fade(self.level, "force", "hook")
         self.a_geoms = [m.geom(A.p + "shin_" + a_side).id, m.geom(A.p + "foot_" + a_side).id]
         self.b_geoms = [m.geom(B.p + "shin_" + b_side).id, m.geom(B.p + "foot_" + b_side).id]
         self.b_shin = m.geom(B.p + "shin_" + b_side).id
         self.a_foot, self.b_foot = A.b["foot_" + a_side], B.b["foot_" + b_side]
-        self.fmax = SLIDE_W * self.level * A.body.mass * 9.81
+        self.fmax = SLIDE_W * self.f_level * A.body.mass * 9.81
         self.on_steps = 0
         self._mj = mujoco
 
@@ -261,7 +285,7 @@ class Slide:
         if self.level <= 0.0:
             return
         mj, m, d = self._mj, env.model, env.data
-        r = SLIDE_R * self.level
+        r = SLIDE_R * self.r_level
         ft = np.zeros(6)
         if min(mj.mj_geomDistance(m, d, a, b, r + 0.01, ft) for a in self.a_geoms for b in self.b_geoms) > r:
             return
@@ -350,9 +374,9 @@ class Lab:
             gs = {int(m.geom(B.p + "thigh_" + self.b_side).id)}
             tb = int(m.geom_bodyid[next(iter(gs))])
             if self.level > 0.0:
-                A.grip_snap = (gs, tb, SNAP_R * self.level, True)   # (geoms, body, radius, hold)
+                A.grip_snap = (gs, tb, SNAP_R * fade(self.level, "radius", "grab"), True)   # (geoms, body, radius, hold)
             gc = env.cfg.grip
-            f = gc.max_force_flesh + self.level * (WRAP_FORCE - gc.max_force_flesh)
+            f = gc.max_force_flesh + fade(self.level, "force", "grab") * (WRAP_FORCE - gc.max_force_flesh)
             for x in gs:          # the wrap: the thigh hold as strong as the level says
                 body_, _, _, reach = env.grippable[0][x]
                 env.grippable[0][x] = (body_, f / B.mods.grip_resist, f, reach)
@@ -631,13 +655,14 @@ def main():
     ap.add_argument("--procs", type=int, default=6)
     ap.add_argument("--seeds", type=int, default=16)
     ap.add_argument("--level", type=float, default=1.0)
+    ap.add_argument("--level-list", default="1,0.5,0", help="--levels: the help levels to play")
     a = ap.parse_args()
     use_set(a.set)
     moves = ["hook", "grab"] if a.move == "both" else [a.move]
     if a.search:
         search(moves, pairs_for(a.pairs), a.gens, a.pop, a.procs)
     if a.levels:
-        levels(a.seeds, a.procs)
+        levels(a.seeds, a.procs, tuple(float(x) for x in a.level_list.split(",")))
     if a.record:
         record()
     if a.show:
