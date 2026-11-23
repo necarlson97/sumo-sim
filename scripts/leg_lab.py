@@ -69,6 +69,20 @@ LATCH_R = 0.08          # m: A's shin / foot this near B's shin (and wrapped beh
 LATCH_W = 0.6           # x A's weight: the latch's most force
 LATCH_REACH = 0.04      # m of stretch at which the latch is at its most (its spring: force / this)
 LATCH_TEAR = 0.15       # m: torn past this stretch
+LATCH_ON = float(os.environ.get("LEG_LATCH", 0.0))   # the latch's share of the level (off since the
+                        # sliding foot: counted fairly it added nothing, docs/strategies.md "Legs")
+# the sliding foot (the hook's help since 2026-11-23, the sticky thigh's idea for a leg): once A's
+# shin or foot is within SLIDE_R x level of B's attacked lower leg, a force on A's foot (capped at
+# SLIDE_W x level x A's weight, SLIDE_K N/m) draws it round behind B's shin: to SLIDE_PAST m past
+# it (along A -> B) at SLIDE_Z m up from B's ankle, on the side the foot is already on. On A only:
+# B's leg is moved by what A's foot then does
+SLIDE_ON = float(os.environ.get("LEG_SLIDE", 1.0))
+SLIDE_R = float(os.environ.get("LEG_SLIDE_R", 0.2))
+SLIDE_W = float(os.environ.get("LEG_SLIDE_W", 0.3))
+SLIDE_K = 3000.0
+SLIDE_PAST = 0.1
+SLIDE_Z = 0.15
+SLIDE_NEAR = 0.4        # m: only with A's foot this near B's shin (horizontally)
 SNAP_R = float(os.environ.get("LEG_SNAP_R", 0.2))   # m: a closing hand this near B's thigh latches onto it (or a hold there moves to it)
 WRAP_FORCE = 1000.0     # N per hand at grip 1 (GripConfig.max_force_mawashi): an arm wrapped round the leg
 
@@ -226,6 +240,54 @@ class Latch:
         self.t_last = env.t
 
 
+class Slide:
+    """The hook's sliding foot (SLIDE_*): A's foot drawn round behind B's shin once A's
+    lower leg comes near it. Forces into qfrc_applied each physics substep."""
+
+    def __init__(self, env, a_side: str, b_side: str, level: float):
+        import mujoco
+        m, A, B = env.model, env.me, env.opp
+        self.level = float(level) * SLIDE_ON
+        self.a_geoms = [m.geom(A.p + "shin_" + a_side).id, m.geom(A.p + "foot_" + a_side).id]
+        self.b_geoms = [m.geom(B.p + "shin_" + b_side).id, m.geom(B.p + "foot_" + b_side).id]
+        self.b_shin = m.geom(B.p + "shin_" + b_side).id
+        self.a_foot, self.b_foot = A.b["foot_" + a_side], B.b["foot_" + b_side]
+        self.fmax = SLIDE_W * self.level * A.body.mass * 9.81
+        self.on_steps = 0
+        self._mj = mujoco
+
+    def step(self, env, dt):
+        if self.level <= 0.0:
+            return
+        mj, m, d = self._mj, env.model, env.data
+        r = SLIDE_R * self.level
+        ft = np.zeros(6)
+        if min(mj.mj_geomDistance(m, d, a, b, r + 0.01, ft) for a in self.a_geoms for b in self.b_geoms) > r:
+            return
+        u = d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[env.me.b["pelvis"]][:2]
+        u /= max(float(np.linalg.norm(u)), 1e-6)
+        left = np.array([-u[1], u[0]])
+        # the point on B's shin SLIDE_Z up from its ankle
+        c = d.geom_xpos[self.b_shin]
+        ax = d.geom_xmat[self.b_shin].reshape(3, 3)[:, 2]
+        ank = d.xpos[self.b_foot]
+        t = (ank[2] + SLIDE_Z - c[2]) / ax[2] if abs(ax[2]) > 1e-3 else 0.0
+        half = float(m.geom_size[self.b_shin][1])
+        q = c + float(np.clip(t, -half, half)) * ax
+        f = d.xpos[self.a_foot]
+        rel = f[:2] - q[:2]
+        if float(np.linalg.norm(rel)) > SLIDE_NEAR:
+            return
+        side = 1.0 if float(rel @ left) >= 0.0 else -1.0
+        goal = np.array([*(q[:2] + SLIDE_PAST * u + side * 0.05 * left), q[2]])
+        F = SLIDE_K * (goal - f)
+        n = float(np.linalg.norm(F))
+        if n > self.fmax:
+            F *= self.fmax / n
+        mj.mj_applyFT(m, d, F, np.zeros(3), f, self.a_foot, d.qfrc_applied)
+        self.on_steps += 1
+
+
 class Lab:
     """One move and pair in one env: run a plan at a help level, score it."""
 
@@ -256,12 +318,14 @@ class Lab:
                 super().perturb(env, dt)
                 if lab.latch is not None:
                     lab.latch.step(env, dt)
+                if lab.slide is not None:
+                    lab.slide.step(env, dt)
 
         st = LegStage()
         self.env.stages, self.env.stage = [st], st
         self.knobs = start_knobs(move)
         self.level = 1.0
-        self.latch = None
+        self.latch, self.slide = None, None
 
     # ------------------------------------------------------------------ setup
     def _place(self, env, rng):
@@ -274,10 +338,11 @@ class Lab:
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi + jit)
         # A's attacking side: my left (A's left foot / B's right leg, which stands on my left)
         self.a_side, self.b_side = "l", "r"
-        self.latch = None
+        self.latch, self.slide = None, None
         A.grip_snap = None
         if self.move == "hook":
-            self.latch = Latch(env, self.a_side, self.b_side, self.level)
+            self.latch = Latch(env, self.a_side, self.b_side, self.level * LATCH_ON)
+            self.slide = Slide(env, self.a_side, self.b_side, self.level)
             g = int(B.mawashi_geom)          # the clinch: the hands find their belt
             A.grip_snap = ({g}, int(m.geom_bodyid[g]), 0.12, True)
         else:
@@ -435,7 +500,8 @@ class Lab:
                                - 1.0 * res["a_fell"] + 0.5 * un + 0.5 * tip_s, 4),
                    unload=round(un, 3), tip=round(tip, 3), t_end=round(env.t, 2),
                    latched=bool(self.latch is not None and self.latch.made),
-                   held=hold_t is not None, hooked=self.t_hooked is not None)
+                   held=hold_t is not None, hooked=self.t_hooked is not None,
+                   slid=bool(self.slide is not None and self.slide.on_steps))
         return res
 
     def mean(self, knobs, seeds=SEARCH_SEEDS, level=1.0) -> tuple[float, list]:
