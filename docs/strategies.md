@@ -232,15 +232,36 @@ inputs among ~400, and drills_advanced's new slots' first-layer weights were ~1/
 input's after 20M steps), so a slot spanning two programs would leave the code and the situation
 to pick between them. Two homes:
 - **offensive_legs** (slot index 6, the first free slot; `strategies.SLOTS`): my legs against
-  theirs, standing on one leg while the other works. Three episode types (as pull / pull_still),
-  each with its own dummy, start and difficulty: **kick** (ketaguri: kick the leg out as they step
-  in; the advancing B met at the charge), **sweep** (ashibarai-like: sweep a foot as it unloads; B
-  stepping or shuffling), **hook** (kake: behind their leg, then drive or turn; B pushing into a
-  clinch, which no dummy does yet: the standing one topples from a clinch, see below). One help,
-  the sliding foot (below), aimed per type: beside the ankle (kick), at the unloading ankle
-  (sweep), behind the shin (hook). The lab's lesson: a fixed script can't stand on one leg
-  against a moving B, so its drill helper and its lab work over the policy's own balance (the
-  policy-plus-overlay lab, next), not as a scripted body.
+  theirs, standing on one leg while the other works. Learnt, not imitated: the leg lab found no
+  script for it (below: a scripted body falls on one leg against a moving B, and a foot target laid
+  over the policy rarely lands), so it is built up as a skill first, then its two attacks. The plan
+  (2026-11-23; not built yet):
+  - **one_leg**, its own short rung after drills_advanced (rehearsed by every rung after it), with
+    the offensive_legs strategy code: lifting a leg is the slot's base move, so z selects that
+    program and no new input is needed (which foot is the policy's; the mirror loss treats both
+    alike). Close start, face to face, against the **leaning dummy**: pull_still's pressing B (it
+    stands until first touched, then goto_opponent's policy leans and walks in: `still_press`,
+    `Drills._pressing_b`) held by a soft tether on its pelvis that caps how far it can advance past
+    where it first touched, so its forward weight bears on me but it can't drive me back (left
+    free, the advancing B walked the leg lab's scripted A over in ~1.7 s). A lean dial can raise
+    the share of its weight on me. Paid per step, capped: the lifted foot clear of the clay (~5
+    cm), the other foot planted the whole time (no hop: it never leaves the clay), trunk upright
+    and still touching them; success: the foot up `one_leg_hold` (~1.5 s) in all; a fall costs as
+    ever. Guards against the cheats a bare airtime pay invites: hopping, stamping (short lifts),
+    falling slowly. Hand-hold: a gentle lift on the raised foot, fading with the dial (a force on
+    the body: the credit stays the policy's, as crouch_walk's).
+  - **kick** and **hook**, two episode types of offensive_legs in the next rung (`drills_adept`,
+    with harder versions of the other drills), from one_leg's start and dummy. kick (ketaguri):
+    shaped by my lifted leg's smacking force on their legs only (the impact measurements' smack,
+    their leg parts); hook (kake): by the force my leg pulls their leg toward me with (contact force
+    on their shin from my shin / foot along them -> me), as a potential so holding still pays
+    nothing (as pull's yank). Both won by the legs rule. The world helps the leg lab built, the
+    sliding foot (`Slide`, aimed beside the ankle for kick, behind the shin for hook) and the eased
+    foot (`Ease`), fade with the dial. Sweep is dropped: a hard kick at the ankle from outside is
+    one, and the legs rule judges them alike.
+  - Order: the tethered leaning dummy, checked that it holds its lean against a standing A without
+    toppling; one_leg's stage and reward; a probe of how far the 20M policy already lifts a foot
+    against it (how much hand-hold one_leg needs).
 - **leg grab** (ashitori / komatasukui): an episode type of **lift** (`leg_grab`, playing slot lift):
   the same low entry, two hands closing on a part of them and raising it, and the same help
   mechanism (`grip_snap`, as the sticky belt and lift's own): the sticky thigh. Not pull: pull draws
