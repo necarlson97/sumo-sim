@@ -247,6 +247,12 @@ leg lab at full help / off: grab 21 / 0 of 48, hook 6 / 3 (the help-off 3: p90 o
 tangling with no belt or push). The belt / push test took the lab's hook passes from 11 to 6 (all
 of median's and p10 on p75's were the clinch's belt drive or hands on their belly toppling them
 over a blocked foot) and the grab's from 26 to 21; the p90 on p10 hook is a real sweep.
+Re-searched under the rule (the plan may now let go of the belt, `let_go`, or not hold it,
+`hold`): p90 on p10 8 / 3 of 16 (help on / off), median and p10 on p75 0. The clinch start can't
+host a hook: with the hook left out, the belt clinch alone toppled the standing dummy in 1.1-1.8 s
+(yoritaoshi, every seed), and open hands chest to chest in ~1.5 s (oshitaoshi; p10 against p75,
+A fell instead). A hook drill needs an opponent that holds up in contact, e.g. the advancing
+dummy (goto_opponent's policy, as pull's) met a step apart: hooking one who comes on.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),

@@ -125,6 +125,10 @@ KNOBS = {
         "down": (0.0, 0.35, 0.1),       # m the hands go down
         "twist": (-1.0, 1.0, 0.3),      # twist action toward the hooked side
         "drive_t": (0.2, 1.2, 0.5),     # s from the swing to the drive's full
+        "hold": (-1.0, 1.0, 1.0),       # grip action in the clinch (> 0.3 holds the belt; the belt
+                                        # clinch alone toppled the dummy in 1.1-1.8 s, yoritaoshi)
+        "let_go": (0.0, 1.0, 0.3),      # s after the hook: the hands let go of the belt (a belt
+                                        # hold into the finish isn't a legs win: strategies.LegsWatch)
     },
     "grab": {
         "gap": (0.5, 1.1, 0.8),         # m between bellies at the start
@@ -429,7 +433,10 @@ class Lab:
             goal[2] += k["swing_z"] * np.sin(np.pi * min(swing, 1.0)) * (1.0 - drive)
             goal = goal - drive * k["reel"] * u
             tg[fi] = (goal - o) @ Rh
-        return self._hold(tg, {A_GRIP.start: 1.0, A_GRIP.start + 1: 1.0, A_HEIGHT: k["sink"],
+        grip = -1.0 if self.t_hooked is not None and t - self.t_hooked >= k["let_go"] else k.get("hold", 1.0)
+        if grip < 0.0:
+            env.me.grip_snap = None          # (the clinch's sticky belt off too)
+        return self._hold(tg, {A_GRIP.start: grip, A_GRIP.start + 1: grip, A_HEIGHT: k["sink"],
                                A_TWIST: k["twist"] * drive})
 
     def _grab_action(self, t):
