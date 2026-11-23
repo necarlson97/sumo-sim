@@ -226,15 +226,31 @@ touch block and `kimarite.FinishTracker` already measure):
   answer.
 - Shaping counts only for the slot being played, so the slots are pushed apart.
 
-**Legs (planned, not a slot yet; `scripts/leg_lab.py`)**: one slot for attacks on a leg, with two
-episode types (as pull / pull_still): a hook (sotogake / uchigake, from a clinch) and a leg grab
-(ashitori / komatasukui, from apart, low). One slot, not two: both take a supporting leg out from
-under B, read the same to the opponent and the bandit, share one signal (that foot unloaded by my
-action on that leg, B tipping off it), and two would use up both free slots. Helps are sticky
-contacts, not overridden actions (docs/hand_holds.md "A world help instead"). Its drill needs its
-own success rule, broader than kimarite's names (which call none of these trips: yoritaoshi,
-oshitaoshi, tsukitaoshi). Built (`strategies.LegsWatch`, LEGS_*; `SlotTracker` with slot "legs"
-uses it, the leg lab judges by it): B down or out (not on its own: SELF_INFLICTED) after I worked
+**Attacks on the legs (planned; `scripts/leg_lab.py`)**. Grouped by what does the work, not by
+what is attacked: a slot is one motor program the strategy code picks (its one-hot is a few
+inputs among ~400, and drills_advanced's new slots' first-layer weights were ~1/15 of a typical
+input's after 20M steps), so a slot spanning two programs would leave the code and the situation
+to pick between them. Two homes:
+- **offensive_legs** (slot index 6, the first free slot; `strategies.SLOTS`): my legs against
+  theirs, standing on one leg while the other works. Three episode types (as pull / pull_still),
+  each with its own dummy, start and difficulty: **kick** (ketaguri: kick the leg out as they step
+  in; the advancing B met at the charge), **sweep** (ashibarai-like: sweep a foot as it unloads; B
+  stepping or shuffling), **hook** (kake: behind their leg, then drive or turn; B pushing into a
+  clinch, which no dummy does yet: the standing one topples from a clinch, see below). One help,
+  the sliding foot (below), aimed per type: beside the ankle (kick), at the unloading ankle
+  (sweep), behind the shin (hook). The lab's lesson: a fixed script can't stand on one leg
+  against a moving B, so its drill helper and its lab work over the policy's own balance (the
+  policy-plus-overlay lab, next), not as a scripted body.
+- **leg grab** (ashitori / komatasukui): an episode type of **lift** (`leg_grab`, playing slot lift):
+  the same low entry, two hands closing on a part of them and raising it, and the same help
+  mechanism (`grip_snap`, as the sticky belt and lift's own): the sticky thigh. Not pull: pull draws
+  them forward onto their face, the grab's wins put them on their back. Not its own slot: that would
+  take the last free slot from the discriminator. Its win is the legs rule below, not lift's carried
+  share (`Drills.legs_types`: the episode types judged by `LegsWatch`).
+Both are judged by the legs rule, broader than kimarite's names (which call none of the lab's
+trips: yoritaoshi, oshitaoshi, tsukitaoshi). Helps are sticky contacts, not overridden actions
+(docs/hand_holds.md "A world help instead"). Built (`strategies.LegsWatch`, LEGS_*; `SlotTracker`
+with slot offensive_legs or `legs=True` uses it, the leg lab judges by it): B down or out (not on its own: SELF_INFLICTED) after I worked
 on one of their legs (my leg or foot on it with 50 N, or a hand holding it) while its foot still
 bore weight (half its share or more), within 1 s of the finish, that foot then carrying 0.3 of
 its share or less over the last 0.5 s; or a kimarite trip name. Any leg and any way of working on

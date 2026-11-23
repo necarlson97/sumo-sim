@@ -108,7 +108,9 @@ def elements(f: dict) -> dict[str, bool]:
             "belt": int(f.get("belt_hands", 0)) > 0}
 
 
-SLOTS = ("push", "strike", "belt", "dodge", "pull", "lift")   # append only: the index is the input
+# append only: the index is the input. offensive_legs (2026-11-23, the first free slot): my legs against
+# theirs, kick / sweep / hook (docs/strategies.md "Attacks on the legs"), judged by LegsWatch
+SLOTS = ("push", "strike", "belt", "dodge", "pull", "lift", "offensive_legs")
 assert len(SLOTS) <= STRAT_K
 OWN = "own"            # z = 0: "your call"
 
@@ -367,7 +369,8 @@ class SlotTracker:
     """Per-episode bookkeeping for wrestler `i` playing `slot` against 1 - i: the
     shaping each step (`step`), the descriptors, and whether a finish fits the slot."""
 
-    def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99):
+    def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99,
+                 legs: bool = False):
         self.slot = slot
         self._dt = float(env.dt)
         self.gamma = float(gamma)         # the potential-based terms' discount (pull): PPO's gamma
@@ -415,7 +418,9 @@ class SlotTracker:
         self.carried_peak = 0.0
         self.t_air = 0.0
         self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
-        self.legs = LegsWatch(env, i) if slot == "legs" else None   # legs' win rule (no shaping yet)
+        # the legs rule (no shaping yet): offensive_legs, and with `legs` any slot's episode type judged
+        # by it (lift's leg_grab: stages.Drills.legs_types)
+        self.legs = LegsWatch(env, i) if (legs or slot == "offensive_legs") else None
 
     # ------------------------------------------------------------------ per step
     def step(self, env, balance: float) -> float:
@@ -663,7 +668,7 @@ class SlotTracker:
         if self.slot == "dodge":           # whatever finished them, once they went past me, or turned aside
             self.turned_aside = not self.passed and self._turned_aside()
             return (self.passed or self.turned_aside) and self.clean_dodge()
-        if self.slot == "legs":
+        if self.legs is not None:
             return self.legs.fits(kimarite)
         if kimarite is None or kimarite in SELF_INFLICTED:
             return False

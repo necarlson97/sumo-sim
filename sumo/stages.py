@@ -291,7 +291,8 @@ class Stage:
         names (strategies.LEGACY) still work."""
         from .strategies import renamed
         goal = renamed(goal)
-        self.force_type = goal if goal in self.episode_types() else None
+        # (a type left out of the mix, Drills.types_off, can still be forced)
+        self.force_type = goal if goal in self.episode_types() or goal in getattr(self, "types_off", ()) else None
 
     def draw_type(self, rng) -> str | None:
         """This episode's type: forced, or drawn from the teacher's shares or the nominal
@@ -2960,6 +2961,12 @@ class Drills(ShikiriStart, OpponentStage):
     # "pull_still" (drills_advanced) B standing (`still_types`: never advancing)
     type_slots: dict = {}
     still_types = ("pull_still",)
+    # episode types judged by the legs rule (strategies.LegsWatch, SlotTracker `legs`) in place of
+    # their slot's own (lift's leg_grab; docs/strategies.md "Attacks on the legs")
+    legs_types: tuple = ()
+    # episode types left out of the mix (episode_types) until turned on, e.g. one still being built;
+    # a forced goal (set_goal, probe.py --goal) still plays them
+    types_off: tuple = ()
     # episode types whose B never walks in (whatever `advance_share`), besides `still_types`;
     # unlike those, nothing else about the episode changes (no brake, no nearer start)
     standing_types: tuple = ()
@@ -2968,7 +2975,7 @@ class Drills(ShikiriStart, OpponentStage):
         share = (1.0 - self.own_share) / len(self.slots)
         out = {}
         for s in self.slots:
-            ts = [s] + [t for t, of in self.type_slots.items() if of == s]
+            ts = [s] + [t for t, of in self.type_slots.items() if of == s and t not in self.types_off]
             for t in ts:
                 out[t] = share / len(ts)
         out["own"] = self.own_share
@@ -3486,7 +3493,8 @@ class Drills(ShikiriStart, OpponentStage):
         # over 1 (probes only: the dial tops out at 1) B is stronger than its full muscles
         m.peak = m._peak_full * max(float(self.strength), 0.05)
         env.me.grip_scale = float(clamp(self.grip, 0.0, 1.0))
-        self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma)
+        self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
+                                   legs=kind in self.legs_types)
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
             env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0),
@@ -3884,12 +3892,16 @@ class DrillsAll(Drills):
     # pull_still: its brake cue is self-distilled (help_mode "cues", as pull's), so "imitate" too
     action_help = {**Drills.action_help, "strike": "imitate", "lift": "imitate", "pull_still": "imitate"}
     snap_types = ("belt",)
-    type_slots = {"pull_still": "pull"}
+    # leg_grab (2026-11-23): lift's leg grab (ashitori / komatasukui) against the standing B, judged by
+    # the legs rule; off (`types_off`) until its help (the sticky thigh, scripts/leg_lab.py) is in
+    type_slots = {"pull_still": "pull", "leg_grab": "lift"}
+    legs_types = ("leg_grab",)
+    types_off = ("leg_grab",)
     # strike's B stands (since 2026-11-23): advancing, goto_opponent's policy held A by its grips
     # 59-94% of the time and the helped strike won 5 of 30 against it (A, held, toppled forward
     # into it), 22 of 30 against the standing B (scripts/strike_lab.py, gate dials, help forced).
     # An advancing B comes back once strike is learnt, better one that doesn't grab
-    standing_types = ("strike",)
+    standing_types = ("strike", "leg_grab")
     # no arm help for pull_still yet: no help tried wins it. Probe 2026-11-22 (drills_simple
     # latest, gate dials, seeds 5000-5047): the walk-back pull (`pull_by_motion`'s "back") 0/48,
     # the strafe pull 0/48, starting within reach (`still_start` 0.85 m) 1/48: the policy's walk
@@ -3940,7 +3952,8 @@ class DrillsAll(Drills):
     # the assist matching each hold's whole pull (toward me too), not only its lift: 0 of 16
     lift_assist = 2.0
     action_help = {k: v for k, v in action_help.items() if k != "lift"}
-    no_arm_help_types = (*no_arm_help_types, "lift")
+    no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand
+                                     # spots still lift's mawashi ones until the sticky thigh is in)
     snap_types = (*snap_types, "lift")
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
@@ -3975,7 +3988,8 @@ class DrillsAll(Drills):
                        for g in (w.mawashi_geom, m.geom(w.p + "abdomen").id, m.geom(w.p + "chest").id))
         place(1.5)          # (apart, to measure the fronts)
         place(front(A, u) + front(B, -u) + float(rng.uniform(*self.lift_close_gap)))
-        self.tracker = type(self.tracker)(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma)
+        self.tracker = type(self.tracker)(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
+                                          legs=self.ep_type in self.legs_types)
 
     def perturb(self, env, dt):
         """The lift assist (`lift_assist`): each of my holds on B lifts them K x as much
