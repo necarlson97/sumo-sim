@@ -233,8 +233,17 @@ under B, read the same to the opponent and the bandit, share one signal (that fo
 action on that leg, B tipping off it), and two would use up both free slots. Helps are sticky
 contacts, not overridden actions (docs/hand_holds.md "A world help instead"). Its drill needs its
 own success rule, broader than kimarite's names (which call none of these trips: yoritaoshi,
-oshitaoshi, tsukitaoshi): B down or out while, over the last 0.5 s, A acted on the attacked leg
-(the lab: foot in hook position, or a hand holding that thigh) and that foot was unloaded.
+oshitaoshi, tsukitaoshi). Built (`strategies.LegsWatch`, LEGS_*; `SlotTracker` with slot "legs"
+uses it, the leg lab judges by it): B down or out (not on its own: SELF_INFLICTED) after I worked
+on one of their legs (my leg or foot on it with 50 N, or a hand holding it) while its foot still
+bore weight (half its share or more), within 1 s of the finish, that foot then carrying 0.3 of
+its share or less over the last 0.5 s; or a kimarite trip name. Any leg and any way of working on
+it, so sweeps, knee blocks and leg grabs count as well as hooks. Checks (2026-11-23): the 20M
+drills_advanced policy's own / push / belt / lift episodes, which never go for a leg, pass 2 of
+58 finishes (without the "still bore weight" part 5 of 58: legs tangling as a pushed B fell). In
+the leg lab it agrees with the lab's own count on the grab (26 against 28 at full help, 0 / 0 with
+it off) and counts fewer hooks (11 against 20 at full; 6 against 4 with help off: feet tangled
+in the clinch's push), likely as the work comes more than 1 s before a slow fall.
 Leg lab, 2026-11-23 (16 fresh seeds per best plan, help 1 / 0.5 / 0):
 - grab: the sticky thigh (`grip_snap`: a closing hand latches, and a hold elsewhere moves to the
   thigh, within the radius; the hold as strong as a belt grip) at 20 cm: 13 / 0 / 0 (median),

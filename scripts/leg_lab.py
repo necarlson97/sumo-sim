@@ -486,8 +486,11 @@ class Lab:
         thigh = m.geom_bodyid[m.geom(B.p + "thigh_" + self.b_side).id]
         res = {"a_fell": False, "b_down": False, "kimarite": None, "fits": False, "trip_side": None}
         act = self._hook_action if self.move == "hook" else self._grab_action
+        from sumo.strategies import LegsWatch
+        watch = LegsWatch(env)          # the legs slot's own win rule (strategies.LEGS_*)
         for _ in range(int(seconds / env.dt)):
             _, _, term, trunc, info = env.step(act(env.t))
+            watch.step(env)
             unload.append(float(np.clip(1.0 - ground_force(env, bfoot) / half_w, 0.0, 1.0)))
             feet = 0.5 * (d.xpos[B.b["foot_l"]][:2] + d.xpos[B.b["foot_r"]][:2])
             tip = max(tip, float(np.linalg.norm(d.subtree_com[B.b["pelvis"]][:2] - feet)))
@@ -519,8 +522,12 @@ class Lab:
         last = hook_t if self.latch is not None else hold_t
         nw = max(1, int(round(FIT_WINDOW / env.dt)))
         off_leg = float(u[-nw:].mean()) >= FIT_UNLOAD if len(u) else False
-        res["fits"] = res["b_down"] and (res["kimarite"] in ("sotogake", "uchigake") or (
+        # the lab's first count (the planned leg, the help's own geometry) and the slot's rule
+        # (strategies.LegsWatch: any leg of theirs my leg / foot / hand worked on), which judges
+        # since 2026-11-23
+        res["fits_lab"] = res["b_down"] and (res["kimarite"] in ("sotogake", "uchigake") or (
             last is not None and env.t - last <= FIT_WINDOW and off_leg))
+        res["fits"] = res["b_down"] and watch.fits(res["kimarite"])
         res.update(score=round(2.0 * res["fits"] + 0.5 * (res["b_down"] and not res["fits"])
                                - 1.0 * res["a_fell"] + 0.5 * un + 0.5 * tip_s, 4),
                    unload=round(un, 3), tip=round(tip, 3), t_end=round(env.t, 2),
@@ -599,6 +606,7 @@ def _levels(args):
     for lv in levels:
         rs = [lab.run(knobs, s, lv) for s in seeds]
         out[str(lv)] = {"b_down": sum(r["b_down"] for r in rs), "fits": sum(r["fits"] for r in rs),
+                        "fits_lab": sum(r["fits_lab"] for r in rs),
                         "a_fell": sum(r["a_fell"] for r in rs), "n": len(rs),
                         "kimarite": sorted({str(r["kimarite"]) for r in rs if r["kimarite"]}),
                         "latched_or_held": sum(r["latched"] or r["held"] for r in rs), "hooked": sum(r.get("hooked", False) for r in rs)}
@@ -613,7 +621,7 @@ def levels(seeds: int, procs: int, levels_=(1.0, 0.5, 0.0)):
     with Pool(procs) as pool:
         for key, out in pool.imap_unordered(_levels, jobs):
             res[key] = out
-            print(key, "  ".join(f"help {lv}: fits {o['fits']}/{o['n']} (B down {o['b_down']}, A fell {o['a_fell']}, "
+            print(key, "  ".join(f"help {lv}: fits {o['fits']}/{o['n']} (lab count {o['fits_lab']}, B down {o['b_down']}, A fell {o['a_fell']}, "
                                  f"latched/held {o["latched_or_held"]}, hooked {o["hooked"]}) {o['kimarite']}" for lv, o in out.items()),
                   flush=True)
     _save(os.path.join(OUT, "levels.json"), res)

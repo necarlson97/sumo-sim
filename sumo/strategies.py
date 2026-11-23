@@ -215,6 +215,19 @@ LIFT_AIR_MIN = 0.9
 LIFT_ASSIST = 0.3      # mean carried share over the last LIFT_WINDOW s for a carried yorikiri
 LIFT_WINDOW = 1.0      # s
 LIFT_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s at 50 Hz)
+# legs (planned slot, docs/strategies.md "Legs"; scripts/leg_lab.py): B down off a leg I worked on.
+# Broader than kimarite's trip names (none of the lab's hooks and grabs got one): some leg of theirs
+# was touched by my leg or foot (LEGS_TOUCH N or more) or held by my hand while its foot still bore
+# weight (LEGS_LOADED of half their weight or more), within LEGS_LEAD s of the finish, and over the
+# last LEGS_WINDOW s that foot carried LEGS_UNLOAD or less on average: I worked on the leg, then they
+# went down off it. Without the "still bore weight" (first try, 2026-11-23), the 20M drills_advanced
+# policy's own / belt / lift episodes passed 5 of 58 finishes: legs tangling as a pushed B fell
+LEGS_WINDOW = 0.5       # s
+LEGS_TOUCH = 50.0       # N, my leg / foot on that leg of theirs (kimarite.LEG_FORCE is 80 over both legs)
+LEGS_UNLOAD = 0.3       # mean ground force on that foot / half their weight
+LEGS_LOADED = 0.5       # the foot's load share while I work on its leg
+LEGS_LEAD = 1.0         # s before the finish the work may come
+LEGS_NAMES = {"sotogake", "uchigake"}   # kimarite's trips count as they are
 # pull's yank (SlotTracker `yank` weight, 0 = off: stages.Drills 0, DrillsAll > 0): the
 # horizontal force my grips pull them toward me with, tanh(F / (YANK_FORCE x my weight))
 YANK_FORCE = 0.3
@@ -258,6 +271,73 @@ def one_hot(slot: str | None) -> np.ndarray:
     if k is not None:
         z[k] = 1.0
     return z
+
+
+class LegsWatch:
+    """legs' win rule (LEGS_*): per step, for each of their legs, whether I worked on it (my leg
+    or foot touching it with LEGS_TOUCH N, or a hand of mine holding it) and how much of half
+    their weight its foot carried; `fits(kimarite)` at the finish."""
+
+    def __init__(self, env, i: int = 0):
+        m = env.model
+        self.me, self.them = env.wrestlers[i], env.wrestlers[1 - i]
+        mine = set()
+        for part in ("thigh_l", "shin_l", "foot_l", "thigh_r", "shin_r", "foot_r"):
+            mine |= set(np.flatnonzero(m.geom_bodyid == m.body(self.me.p + part).id).tolist())
+        self._mine = mine
+        self._leg_bodies, self._leg_geoms, self._foot_geoms = [], [], []
+        for s in ("l", "r"):
+            bodies = {m.body(self.them.p + n + s).id for n in ("thigh_", "shin_", "foot_")}
+            self._leg_bodies.append(bodies)
+            self._leg_geoms.append(set(np.flatnonzero(np.isin(m.geom_bodyid, list(bodies))).tolist()))
+            self._foot_geoms.append(set(np.flatnonzero(m.geom_bodyid == m.body(self.them.p + "foot_" + s).id).tolist()))
+        self._half_w = 0.5 * float(sum(m.body_mass[b] for b in self.them.body_ids)) * 9.81
+        self._win: deque = deque()      # (t, worked on [l, r], foot load share [l, r])
+        self._f6 = np.zeros(6)
+        self.worked_on = [False, False]   # this episode, ever
+        self.t_worked = [None, None]      # last time I worked on that leg while its foot bore weight
+
+    def step(self, env):
+        import mujoco
+        d, m = env.data, env.model
+        worked = [False, False]
+        force = [0.0, 0.0]
+        n = d.ncon
+        g1, g2 = d.contact.geom1[:n].tolist(), d.contact.geom2[:n].tolist()
+        for ci in range(n):
+            a, b = g1[ci], g2[ci]
+            for s in (0, 1):
+                if (a in self._mine and b in self._leg_geoms[s]) or (b in self._mine and a in self._leg_geoms[s]):
+                    mujoco.mj_contactForce(m, d, ci, self._f6)
+                    force[s] += abs(float(self._f6[0]))
+        # (capped at 1: a moment's stamp at 2 x half their weight must not outweigh the foot lifting)
+        load = [min(1.0, ground_force(env, self._foot_geoms[s]) / self._half_w) for s in (0, 1)]
+        for s in (0, 1):
+            held = any(g.active and g.body in self._leg_bodies[s] for g in self.me.grips)
+            worked[s] = held or force[s] >= LEGS_TOUCH
+            if worked[s]:
+                self.worked_on[s] = True
+                if load[s] >= LEGS_LOADED:
+                    self.t_worked[s] = env.t
+        self._win.append((env.t, worked, load))
+        while self._win and env.t - self._win[0][0] > LEGS_WINDOW + 1e-9:
+            self._win.popleft()
+
+    def off_leg(self) -> int | None:
+        """The leg (0 left, 1 right) they went down off, by the rule over the window, or None."""
+        if not self._win:
+            return None
+        t = self._win[-1][0]
+        for s in (0, 1):
+            if (self.t_worked[s] is not None and t - self.t_worked[s] <= LEGS_LEAD
+                    and float(np.mean([ld[s] for _, _, ld in self._win])) <= LEGS_UNLOAD):
+                return s
+        return None
+
+    def fits(self, kimarite: str | None) -> bool:
+        if kimarite is None or kimarite in SELF_INFLICTED:
+            return False
+        return kimarite in LEGS_NAMES or self.off_leg() is not None
 
 
 class SlotTracker:
@@ -312,6 +392,7 @@ class SlotTracker:
         self.carried_peak = 0.0
         self.t_air = 0.0
         self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
+        self.legs = LegsWatch(env, i) if slot == "legs" else None   # legs' win rule (no shaping yet)
 
     # ------------------------------------------------------------------ per step
     def step(self, env, balance: float) -> float:
@@ -370,6 +451,8 @@ class SlotTracker:
             while self._fin and env.t - self._fin[0][0] > DODGE_FIN_WINDOW + 1e-9:
                 self._fin.popleft()
         air = self._carry(env, any(belt))
+        if self.legs is not None:
+            self.legs.step(env)
 
         paid = self._strike(env, balance)
         s = self.slot
@@ -557,6 +640,8 @@ class SlotTracker:
         if self.slot == "dodge":           # whatever finished them, once they went past me, or turned aside
             self.turned_aside = not self.passed and self._turned_aside()
             return (self.passed or self.turned_aside) and self.clean_dodge()
+        if self.slot == "legs":
+            return self.legs.fits(kimarite)
         if kimarite is None or kimarite in SELF_INFLICTED:
             return False
         if self.slot in (None, OWN):
