@@ -14,8 +14,8 @@ longer depends on what the policy sampled in those dims. Their advantage is
 uncorrelated with the sample: on average no gradient, just noise. However often
 the helped episodes win, the overridden actions learn nothing from the wins.
 
-Measured 2026-11-21 on drills_simple: helped hiki won 35 of 48, unhelped hiki 4 of
-48, and hiki's difficulty sat at 0.3 for 7M steps. The policy had learned "the help
+Measured 2026-11-21 on drills_simple: helped pull won 35 of 48, unhelped pull 4 of
+48, and pull's difficulty sat at 0.3 for 7M steps. The policy had learned "the help
 wins", not the move.
 
 What does still learn in a helped episode:
@@ -49,11 +49,11 @@ And two for the help itself:
 3. **The opponent is the same, helped or not.** The help acts for A; it doesn't change
    what B does. A help that also makes B easier (weaker, charging) teaches a move that
    works only on that B. If the episode type needs a particular dummy, give it that dummy
-   in every episode of the type (hiki's overcommitting B: `Drills.overcommit_always`).
-   Until 2026-11-22 only helped hiki weakened B. The help won 29 of 48 against that B
+   in every episode of the type (pull's overcommitting B: `Drills.overcommit_always`).
+   Until 2026-11-22 only helped pull weakened B. The help won 29 of 48 against that B
    and 2 of 48 against one that never weakens, so the helped wins were the weak B's.
 4. **Choose by what the policy can see.** Where the help's response depends on the
-   situation (hiki: B walking in or standing), the script picks it from observable state
+   situation (pull: B walking in or standing), the script picks it from observable state
    (B's measured motion, `Drills._b_coming`), not from the drawn type or other hidden
    state, so its target is a function of the observation the policy learns from.
 
@@ -74,15 +74,84 @@ Today:
 | crouch_walk, harder_perturbed | all | hip height toward the asked-for height | blend |
 | goto_opponent, goto_gaze | all | gaze toward their head / the point | blend |
 | recover | all | none on the action (lowered gravity) | – |
-| drills_simple | hiki | arms (targets, effort, grip), walk + hips via hint | imitate |
-| drills_simple | oshi, own | none on the action (`no_arm_help_types`; see below) | – |
-| drills_advanced | as drills_simple, plus yotsu, tsuppari, tsuri | arms (+ tsuri's hips, pelvis) | imitate |
-| drills_advanced | henka, hiki_still | none on the action (hiki_still: no help tried wins it yet) | – |
+| drills_simple | pull | arms (targets, effort, grip), walk + hips via hint | imitate |
+| drills_simple | push, own | none on the action (`no_arm_help_types`; see below) | – |
+| drills_advanced | as drills_simple, plus strike | arms | imitate |
+| drills_advanced | lift | none on the action: a close start, the sticky belt and the lift assist (below) | – |
+| drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below) | – |
+| drills_advanced | dodge, pull_still | none on the action (dodge: B's charge aimed beside A, `hh_aim`; pull_still: a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
 
 Help that isn't on the action needs no declaration, as PPO's credit is right there:
-forces on the body (training wheels, `assist`), an easier world (recover's lower
-gravity, nearer starts), and input hints (but see rule 1 if a hint ends up in an
-imitation target).
+an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A),
+and input hints (but see rule 1 if a hint ends up in an imitation target). Not forces
+on the body: see the next section.
+
+## Don't: springs on the body
+
+Don't help with a spring on the wrestler's body: an upright spring on the pelvis, a lift
+under the hips (`Locomotion.assist`, "training wheels"), or a guide pulling the hips or
+centre of mass toward a spot. Don't rebuild one under another name either ("hip-hold",
+guide, leash). The credit is "right", but what it teaches is wrong: the wrestler hangs on
+the spring and kicks about to rotate itself, and the wins come from the force, with
+nonsense actions under it. `Locomotion.assist` is kept only for crouch_walk's opening
+second (and held longer there, the wrestler hung off the lift); its code carries the same warning.
+
+Evidence (2026-11-23, drills_advanced dodge, 20M snapshot, gate dials, seeds 6000-6023): a
+damped spring on A's centre of mass toward a spot 0.9 m off B's line (capped at 0.3 x
+A's weight) plus the upright spring "won" 18/24 against 4/48 unhelped, and the replays showed A
+hanging on it. Rejected. A brief, small hold might still have a use somewhere, but
+argue for it with replays first, and not this one.
+
+## A world help instead: the sticky belt
+
+Before overriding an action, ask whether the policy already does nearly the right thing.
+If it does, an easier world can close the gap, and PPO's credit stays right: no imitation,
+no hidden clock to copy, nothing to do in states only the help reaches.
+
+drills_advanced's belt (since 2026-11-23). The arm help won 5 of 10 helped, but the policy's
+own walk-in knocked B over before the hands reached the belt, and only imitation carried the
+wins. Unhelped (20M snapshot, 15 gate episodes) the policy already gripped B (forearms, arms,
+belly by 0.5-1 s), a hand came within 10 cm of the mawashi in 12 of 14 failures, and a hand
+on the belt then won 7 of 8: its charge finishes as yoritaoshi. The gap was a few cm of aim.
+
+So in belt episodes a closing hand within `belt_snap` (0.2 m) x the hand-hold of B's mawashi
+latches onto it as if touching it, a hold on their flesh there moves to it, and (`belt_hold`)
+a hold on the belt tears only that radius further out than a belt hold's own reach
+(`Wrestler.grip_snap`, `Drills.snap_types`); at hand-hold 0, touching it is needed again and
+holds tear as ever.
+
+Probes, 20M snapshot:
+- Gate dials, seeds 6000-6031, latching only: 0 / 6 / 10 cm / 10 cm moving flesh holds: 1 /
+  8 / 10 / 12 of 32 wins, no seed lost.
+- Full hand-hold, seeds 7000-7063: 9 cm latching only 47/64. Of its 17 losses 8 held their belly
+  or chest 10-17 cm off the belt, and 6 held the belt 0.2-0.3 s and tore off (the hold latched
+  at its own reach's edge). Tearing only past the radius: 55/64; with 15 cm 60/64, 20 cm 61/64.
+  Holding nothing but the belt (no flesh holds) did worse, 42/64.
+- Fresh seeds 8000-8127: 15 cm 117/128, 20 cm 124/128 (A fell 3, one tsukiotoshi).
+
+`--stage-set belt_snap=M,belt_hold=0|1` tries others.
+
+drills_advanced's lift (since 2026-11-23) is the same idea taken further. Its arm help (the lift
+lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, the policy's walk-in
+having B down 0.4-0.9 s after the first hand caught, and the plan needs ~1.4 s from there. A
+scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.63 when found and
+0.24 a few days later. Now, in helped lift episodes (`DrillsAll.lift_*`):
+- **close start** (`lift_close`): belly to belly, 0-6 cm between the trunks' fronts, so there is
+  no walk-in; from there the policy closes its own hands on the belt (~0.2 s in);
+- **sticky belt** (`snap_types` includes lift), as belt's;
+- **lift assist** (`lift_assist`): each hold's upward pull on B is matched by K x it more, at its
+  anchor (K = `lift_assist` x the hand-hold). It amplifies what the policy does, so no lift, no
+  assist, and PPO's credit stays right. K 2.
+Probe (20M snapshot, helped, every lift episode): with the belt's sticky holds tearing only the
+snap radius further out (belt's change, same day), K 0 / 1 / 1.5 / 2 won 0 / 13 / 15 / 15 of 16
+(seeds 7000-7015), and K 2 on fresh seeds 46 of 48 (8000-8047; 19 tsuriotoshi, the rest
+yoritaoshi carrying `LIFT_ASSIST`, A never fell). Before that change, K 1 won 5 of 16 (the holds
+came off as the policy leaned in and drove B over backwards), and without the close start 0 of 16
+(the old arm help: 0 of 10). Tried and dropped: a scripted lead-in reaching for the belt before the
+handover (held in place, a heavy body's hands stopped 25-30 cm short, round its own belly, latching
+in 0-4 of 12 starts for every eval body but tiny); a back-stop pushing my pelvis back once my centre
+of mass was 10 cm ahead of my feet (5 and 3 of 16, against 5); the assist matching each hold's whole
+pull, toward me too, not only its lift (0 of 16).
 
 ## The guards
 
@@ -125,8 +194,8 @@ imitation target).
 
 `"unimitated: WHY"` is fine when the evidence says the policy already does the move
 without the help; write the evidence into the reason. If the help also does no
-better than the policy, retire it instead. oshi and "own" drill episodes did that on
-2026-11-22 (best.zip, seeds 5000-5047, `help_check.py gap`): oshi helped won 37/48,
+better than the policy, retire it instead. push and "own" drill episodes did that on
+2026-11-22 (best.zip, seeds 5000-5047, `help_check.py gap`): push helped won 37/48,
 unhelped 36/48 (McNemar p = 1.0), and the helped episodes fell more (10 vs 4); "own"
 helped 36/48, unhelped 40/48, falls 12 vs 7. Their arm help is off since
 (`Drills.no_arm_help_types`); their helped episodes keep the rest of the hand-hold.
@@ -134,7 +203,7 @@ helped 36/48, unhelped 40/48, falls 12 vs 7. Their arm help is off since
 ## Labelling unhelped steps (DAgger)
 
 Imitating helped steps only teaches the move in the states the help steered the policy
-into. On its own, the policy reaches other states (in hiki: walking in and pushing), and
+into. On its own, the policy reaches other states (in pull: walking in and pushing), and
 nothing there says what the arms should do. The helpers are scripts, so they can label
 those states too (DAgger, Ross et al. 2011): in a `Stage.label_types` episode type
 (declared "imitate"), every unhelped step runs the help's script without carrying it out
@@ -144,8 +213,8 @@ the episode: Drills reads it only in helped episodes, and gives the labels' pull
 coin its own generator. Steps where the help has nothing to say (drills: beyond
 `hand_help_dist`) get no label. The guards refuse labels without `imitate`.
 
-Since 2026-11-22 drills label hiki: helped hiki was imitated to within 0.3-0.4 noise
-stds, yet unhelped hiki won 3 of 48. About 85% of an unhelped hiki episode's steps get a
+Since 2026-11-22 drills label pull: helped pull was imitated to within 0.3-0.4 noise
+stds, yet unhelped pull won 3 of 48. About 85% of an unhelped pull episode's steps get a
 label. Watch `train/imitate_gap_label` (the gap on labelled steps, in stds) beside
 `train/imitate_gap`, and `train/imitate_label_share`. Use labels only for a help that
 wins (`help_check.py gap`) and is the move you want in every state it labels.

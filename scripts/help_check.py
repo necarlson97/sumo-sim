@@ -24,7 +24,7 @@ unhelped (forced off; hand_hold=0) and as the gate judges (--unassisted), then p
 scripts/probe_stats.py. A help worth imitating wins helped; imitation working shows as the
 unhelped and gate rates closing on it (TensorBoard train/imitate_gap shrinking alongside).
 
-    .venv\\Scripts\\python.exe scripts\\help_check.py gap --goal hiki [--n 48] [--seed 5000] [--model F:\\snap\\policy.zip] [--run RUN]
+    .venv\\Scripts\\python.exe scripts\\help_check.py gap --goal pull [--n 48] [--seed 5000] [--model F:\\snap\\policy.zip] [--run RUN]
 
 Snapshot latest.zip (with its _vecnormalize.pkl and rung_start.txt) to compare across a
 change: it moves while the ladder trains.

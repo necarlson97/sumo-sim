@@ -35,7 +35,7 @@ the action the help carried out, on the dims the help set, from the observation 
 help's cues replaced by what an unhelped episode shows (so the move is learnt from inputs the
 policy has without the help). Stages may also label unhelped steps with what the help would
 have done (stages.Stage.label_types, DAgger), each row weighted by its "weight". PPO credits the policy's own sampled action, which the help
-overrode, so without this helped wins never taught the move (2026-11-21: helped hiki 35 wins
+overrode, so without this helped wins never taught the move (2026-11-21: helped pull 35 wins
 in 48, unhelped 4). Each update draws IMITATE_SAMPLES of those steps per minibatch.
 
 train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate");
@@ -70,6 +70,20 @@ class SymmetricPPO(PPO):
         self.set_distill(0.0)
         self.set_anchor(0.0)
         self.set_imitate(0.0)
+
+    def set_input_gain(self, cols=(), gain: float = 1.0):
+        """Each update's change to the first layers' weights on input columns `cols` (actor
+        and critic) x `gain`: those inputs learn `gain` x as fast. Adam's steps don't scale with
+        the gradient, so this is what a `gain` x larger input would do (normalized inputs can't
+        be scaled up: VecNormalize divides it out). train.py --z-gain: the strategy block
+        (since 2026-11-23: after 20M steps of drills_advanced its new slots' weights were
+        0.17-0.28 against a typical input's 3.7, push's 1.2 and pull's 1.9)."""
+        self.gain_cols, self.input_gain = [int(c) for c in cols], float(gain)
+
+    def _first_layers(self):
+        ex = self.policy.mlp_extractor
+        return [net[0].weight for net in (ex.policy_net, ex.value_net)
+                if len(net) and isinstance(net[0], th.nn.Linear)]
 
     def set_symmetry(self, coef: float, vf_share: float = 0.5, ramp: float = 2e6, t0: int = 0):
         self.sym_coef, self.sym_vf_share, self.sym_ramp, self.sym_t0 = coef, vf_share, ramp, t0
@@ -362,7 +376,14 @@ class SymmetricPPO(PPO):
                 self.policy.optimizer.zero_grad()
                 loss.backward()
                 th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+                gcols, gain = getattr(self, "gain_cols", []), getattr(self, "input_gain", 1.0)   # z gain
+                if gcols and gain != 1.0:                                          # z gain
+                    before = [w.data[:, gcols].clone() for w in self._first_layers()]
                 self.policy.optimizer.step()
+                if gcols and gain != 1.0:                                          # z gain
+                    with th.no_grad():
+                        for w, w0 in zip(self._first_layers(), before):
+                            w[:, gcols] = w0 + gain * (w[:, gcols] - w0)
                 if coef > 0:                                                       # sym
                     self._project_log_std()                                        # sym
 

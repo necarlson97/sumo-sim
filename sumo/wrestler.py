@@ -181,7 +181,13 @@ class Grip:
         self.stamina = 1.0
         self.slid = 0.0            # m the anchor has slipped, in total (for replays)
         self.pull = np.zeros(3)    # m, world: hand minus anchor while held (for the replay's skin)
-        self.ended = None          # "release" / "break" when a hold just ended (a reader clears it)
+        self.ended = None          # "release" / "break" when a hold just ended (a reader clears it);
+                                   # "moved" (the sticky belt took it), "refused" (grip_allow let it go)
+        # the sticky belt's part in this hold (Wrestler.grip_snap), for replays: 0 none, 1 latched
+        # by the snap (the hand wasn't touching it) or moved there, 2 held past where a hold without
+        # the snap would have torn
+        self.sticky = 0
+        self.snapped = False       # latched / moved by the snap
 
     @property
     def active(self) -> bool:
@@ -202,6 +208,11 @@ class Wrestler:
         # only these geoms (opponent's), and a hold on any other body lets go (a stage's
         # arm help: Drills.shape_action). SumoEnv.reset puts it back to None
         self.grip_allow: set[int] | None = None
+        # a hand-hold's "sticky" target (Drills.belt_snap): (geoms, their body, radius m, hold)
+        # or None. A closing hand within the radius of that body latches onto it as if touching
+        # it, and one holding something else there moves its hold to it (update_grips); with
+        # `hold` true a hold on it tears only the radius further out. SumoEnv.reset puts it back to None
+        self.grip_snap: tuple | None = None
         self.k = self.body.height / 1.80
         self.mass_scale = self.body.mass / 75.0
 
@@ -553,11 +564,29 @@ class Wrestler:
         body_f = self.muscles.body_factor()
         allow = self.grip_allow
         allow_bodies = None if allow is None else {grippable[x][0] for x in allow if x in grippable}
+        snap = self.grip_snap
+        if snap is not None and (snap[2] <= 0.0 or (allow is not None and not (snap[0] & allow))):
+            snap = None
+        if snap is not None:
+            touching = [set(t) for t in touching]
         for h, g in enumerate(self.grips):
             cmd = self.grip_cmd[h]
             g.cooldown = max(0.0, g.cooldown - dt)
             hand_body = self.b["forearm_l" if h == 0 else "forearm_r"]
             p_h = d.site_xpos[self.site[EFFECTORS[h]]]
+            if (snap is not None and cmd > cfg.engage_threshold and g.body != snap[1]
+                    and (g.active or g.cooldown <= 0.0)
+                    and self._hand_off(d, h, snap[1], snap[2]) <= snap[2]):
+                was_on = bool(touching[h] & snap[0])
+                touching[h] |= snap[0]           # sticky: as if touching it
+                if g.active:                     # a hold on something else moves there
+                    g.body = -1
+                    g.force[:] = 0.0
+                    g.ended = "moved"
+                    was_on = False
+                snapping = not was_on
+            else:
+                snapping = False
             if not g.active:
                 g.force[:] = 0.0
                 if cmd > cfg.engage_threshold and g.cooldown <= 0.0:
@@ -571,20 +600,30 @@ class Wrestler:
                         g.local = R.T @ (p_h - d.xpos[g.body])
                         g.lift = self._skin(d, g.body, p_h)[0]
                         g.prev_stretch = None
+                        g.snapped = snapping and snap is not None and g.body == snap[1]
             elif cmd < cfg.release_threshold or (allow_bodies is not None and g.body not in allow_bodies):
+                g.ended = "release" if cmd < cfg.release_threshold else "refused"
                 g.body = -1
                 g.force[:] = 0.0
-                g.ended = "release"
+            if not g.active:
+                g.sticky, g.snapped = 0, False
             if g.active:
                 R = d.xmat[g.body].reshape(3, 3)
                 p_a = d.xpos[g.body] + R @ g.local
                 stretch = p_a - p_h
                 dist = float(np.linalg.norm(stretch))
-                if dist > cfg.break_distance or self._hand_off(d, h, g.body, g.reach + cfg.off_margin) > g.reach + cfg.off_margin:
+                # (a hold on the sticky target tears only the snap's radius further out)
+                extra = snap[2] if snap is not None and snap[3] and g.body == snap[1] else 0.0
+                off = g.reach + cfg.off_margin + extra
+                hoff = None if dist > cfg.break_distance + extra else self._hand_off(d, h, g.body, off)
+                if hoff is None or hoff > off:
                     g.body, g.cooldown = -1, cfg.regrip_delay
                     g.force[:] = 0.0
                     g.ended = "break"
+                    g.sticky, g.snapped = 0, False
                 else:
+                    g.sticky = 0 if extra <= 0.0 else (
+                        2 if dist > cfg.break_distance or hoff > off - extra else 1 if g.snapped else 0)
                     rate = np.zeros(3) if g.prev_stretch is None else (stretch - g.prev_stretch) / dt
                     g.prev_stretch = stretch.copy()
                     F = g.k * stretch + g.c * rate

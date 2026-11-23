@@ -197,16 +197,17 @@ two kinds, distinguished by what turns them down.
   ladder.py, train.py and `scripts/help_check.py`). crouch_walk blends the hip-height
   action toward the asked-for height; goto rungs add a velocity hint toward the goal
   and blend the gaze; drills, in a hand-hold share of episodes, put the hands all the
-  way onto a spot on the opponent once within 1.2 m (hiki their shoulders, tsuppari
-  their chest, yotsu and tsuri the mawashi; none in oshi, "own" and henka, which the
-  policy wins without it), imitated in hiki and the drills_advanced slots (hiki's
+  way onto a spot on the opponent once within 1.2 m (pull their shoulders, strike
+  their chest, belt the mawashi; none in push, "own" and dodge, which the
+  policy wins without it, nor in lift, which has a close start and a lift assist
+  matching its own pull instead), imitated in pull and the drills_advanced slots (pull's
   unhelped steps labelled with the help's arms too, DAgger: `Stage.label_types`), and
-  hint only hiki's step back once touching (no walk-at-them hint since
+  hint only pull's step back once touching (no walk-at-them hint since
   2026-11-19: goto_opponent taught finding the opponent from its inputs alone,
   and a hand-hold that tells episodes apart by an input splits the policy).
 - **Easier setups**: goto_opponent and the drills start nearer the opponent,
   the drills with the pair shifted toward the bales behind the opponent, and
-  hiki drills with the opponent advancing (goto_opponent's policy) in at least
+  pull drills with the opponent advancing (goto_opponent's policy) in at least
   the hand-hold's share of episodes.
 - **Opening help only** (`hh_time`, `hh_fade`): crouch_walk's help is full for
   the first 1 s of an episode and gone by 2 s. Held all episode, the wrestler
@@ -217,7 +218,9 @@ two kinds, distinguished by what turns them down.
 Set by `Stage.set_progress` from the steps trained on the rung. Never present
 in ladder evals.
 
-- **Training wheels** (`assist_*`, Yu, Turk & Liu 2018): a spring-damper on the
+- **Training wheels** (`assist_*`, Yu, Turk & Liu 2018). **Don't use for new help**
+  (docs/hand_holds.md "Don't: springs on the body": the wrestler hangs on it and kicks
+  about to rotate; kept only for crouch_walk's opening second). A spring-damper on the
   pelvis that only engages past a 0.35 rad lean, so a normal gait feels nothing
   and only a fall gets caught. No push along the walk: tracking is still earned
   by the legs.
@@ -561,13 +564,13 @@ quick sweep (`runs/ladder.log`, 2026-11-15).
 `sumo/strategies.py`, `stages.Drills`, `docs/strategies.md` (the full plan).
 After AlphaStar's strategy statistic `z`; DIAYN and PSRO are planned for later.
 
-The actor gets a one-hot **strategy code** `z` over 8 slots: 5 named (oshi,
-tsuppari, yotsu, henka, hiki) and 3 free; all zeros means "your call". The drill
+The actor gets a one-hot **strategy code** `z` over 8 slots: 5 named (push,
+strike, belt, dodge, pull) and 3 free; all zeros means "your call". The drill
 rungs ask for a slot each episode against a standing opponent, and only a win **by
 that slot's play** counts. The finish is named by the kimarite classifier
 (`sumo/kimarite.py`) and must fall in the slot's group. Each slot has a small
-shaping reward (steady hand force for oshi, stamina-draining strikes for
-tsuppari, belt grips for yotsu, ...), paid only for the slot being played so the
+shaping reward (steady hand force for push, stamina-draining strikes for
+strike, belt grips for belt, ...), paid only for the slot being played so the
 slots are pushed apart, and scaled by the `style` dial down to a floor it keeps
 (at 0, the slots collapse back to one answer). Each slot is an episode type, so
 the teacher and per-type difficulty follow each one on its own. The mirror maps

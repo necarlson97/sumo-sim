@@ -97,7 +97,11 @@ def load(run_dir: str) -> dict | None:
     if not os.path.exists(p):
         return None
     with open(p) as f:
-        return json.load(f)
+        state = json.load(f)
+    if isinstance(state.get("types"), dict):     # old slot names (strategies.LEGACY) read as today's
+        from .strategies import renamed
+        state["types"] = {renamed(k): v for k, v in state["types"].items()}
+    return state
 
 
 def save(run_dir: str, state: dict):

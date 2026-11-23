@@ -7,7 +7,10 @@ extends Node3D
 ##   (grip)            no icon: the holding hand's outline glows white, the
 ##                     whiter the firmer the hold (grip_glow.gd)
 ##   pop               a thin ring popping out from a hand whose hold just tore
-##                     away, growing and fading in POP_TIME; depth tested; gripper's colour
+##                     away, growing and fading in POP_TIME; depth tested; gripper's colour.
+##                     Also where a drill's helper moved or refused a hold (grip_ends "moved":
+##                     the sticky belt took a flesh hold onto the belt, the gyoji's robe colour;
+##                     "refused": the arm help's grip_allow let go of something else, red)
 ##   (hit)             no icon: 1-3 pellets in the hit wrestler's colour fly off
 ##                     the spot an impact landed (`hits`, for dust.gd hit()),
 ##                     more and faster for harder hits
@@ -113,6 +116,12 @@ extends Node3D
 ##                     dummy's head (the first prop) if the drill was passed, a red
 ##                     X if not (B down or out by the wrong finish, a time-out, A
 ##                     falling), so a felled dummy can still read "failed"
+##   helped            a thumbs up by the verdict's top right corner (on screen) when any of the
+##                     drill's helpers acted (the replay's "drill_help" "helped"); the gyoji's
+##                     robe colour
+##   (drill helpers)   a drill's helpers while they act (drill_help.gd): the lift assist's
+##                     chevrons over the dummy, the sticky belt's squiggles, dodge's charge
+##                     lane, strike's beat targets, the weakened dummy's wobbly knees
 ##   capture           a translucent footprint on the ground at each wrestler's
 ##                     capture point (CoM + CoM velocity / omega: where a step
 ##                     would stop the body), toes along their heading, from the
@@ -135,6 +144,7 @@ const DriveEcho = preload("res://drive_echo.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
 const FootstepPlan = preload("res://footstep_plan.gd")
+const DrillHelp = preload("res://drill_help.gd")
 const DoNot = preload("res://do_not.gd")
 const KnockStars = preload("res://knock_stars.gd")
 const Face = preload("res://face.gd")
@@ -150,7 +160,7 @@ const USES := {
 	"pace": ["arrow", FLOOR], "kick": ["push", CENTER], "press": ["push", CENTER], "hold": ["hold", CENTER],
 	"control": ["control hand", CENTER],
 	"winner": ["gunbai", BOTTOM], "referee": ["gunbai", BOTTOM],
-	"drill_pass": ["o", CENTER], "drill_fail": ["x", CENTER],
+	"drill_pass": ["o", CENTER], "drill_fail": ["x", CENTER], "helped": ["thumbs", CENTER],
 }
 
 const FOOT_SLIDE_SPEED := 0.3         # m/s: a grounded sole sliding faster than this kicks up dust
@@ -252,6 +262,8 @@ const FAIL_COLOR := Color("ff5f4a")   # a failed episode's end marker (as height
 const PASS_COLOR := Color("4fc46a")   # a passed drill's O (as height_hoop.gd's GOOD)
 const VERDICT_SIZE := 0.45            # m, the drill's O / X over the dummy's head
 const VERDICT_ABOVE := 0.12           # m between the top of the head and the icon's bottom
+const HELPED_SIZE := 0.3              # m, the thumbs over a helped drill's O / X ...
+const HELPED_AT := Vector2(0.2, 0.2)  # ... its centre this far right / up (on screen) of the verdict's
 const POP_IN := 0.14
 const POP_OUT := 0.16
 
@@ -276,6 +288,7 @@ var echo: Node3D        # drive_echo.gd, if anyone drives the other back
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
 var footstep_plan: Node3D   # footstep_plan.gd, if recover planned a catch footstep
+var drill_help: Node3D  # drill_help.gd, if a strategy drill's helpers acted
 var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
 var _goal_at: Array = []    # per frame, world [x, z] or null
 var press_label: Label3D  # the overhead press's "N" label, beside its hand
@@ -315,7 +328,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 	clash_t = clash
 	for ev in events:
 		var p: String = ev["prefix"]
-		_add_grips(ev, p, colour.call(p))
+		_add_grips(ev, p, colour.call(p), Style.gyoji_robe(robe_skins))
 		_add_impacts(ev, p, events, colour, clash)
 		_add_foul(ev, p, colour.call(p))
 	_add_touchdowns(data, events, colour)
@@ -372,6 +385,12 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			stall = sr
 		else:
 			sr.free()
+		var dh := DrillHelp.new()
+		if dh.setup(data, bodies, Style.gyoji_robe(skins), prefixes[0]):
+			add_child(dh)
+			drill_help = dh
+		else:
+			dh.free()
 		var spm := FootstepPlan.new()
 		if spm.setup(data, bodies, _material("foot", true), _material("x", true), _mesh(FLOOR), colour.call(prefixes[0])):
 			add_child(spm)
@@ -518,11 +537,12 @@ func _spans(n: int, pred: Callable, merge := 0.0, least := 0.0) -> Array:
 ## reaches POP_GROW times it, like a bubble bursting; in the scene, so bodies in
 ## front hide it. (The holds themselves show as the
 ## hand's outline glowing white: grip_glow.gd.)
-func _add_grips(ev: Dictionary, p: String, tint: Color) -> void:
+func _add_grips(ev: Dictionary, p: String, tint: Color, robe: Color) -> void:
 	for e in ev.get("grip_ends", []):
 		var side := str(e["hand"])
 		var hand: String = p + "hand_" + side
-		if e.get("why") != "break" or not _geoms.has(hand):
+		var why := str(e.get("why"))
+		if not why in ["break", "moved", "refused"] or not _geoms.has(hand):
 			continue
 		if _pop_material == null:
 			_pop_material = ShaderMaterial.new()
@@ -532,7 +552,9 @@ func _add_grips(ev: Dictionary, p: String, tint: Color) -> void:
 		mi.mesh = _mesh(CENTER)
 		mi.material_override = _pop_material
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.set_instance_shader_parameter("tint", tint)
+		# a helper's doing: the sticky belt moving a hold onto the belt (robe), a helper's
+		# grip_allow letting one go (red)
+		mi.set_instance_shader_parameter("tint", robe if why == "moved" else FAIL_COLOR if why == "refused" else tint)
 		mi.visible = false
 		add_child(mi)
 		var t0 := float(e["t"])
@@ -824,6 +846,18 @@ func _add_verdict(data: Dictionary) -> void:
 	_add("drill_pass" if v == 1 else "drill_fail", float(result["t"]), INF, _bodies[_index[p + "head"]],
 		_geom_pos(p + "head"), Vector3(0, r + VERDICT_ABOVE + 0.5 * VERDICT_SIZE, 0), VERDICT_SIZE,
 		PASS_COLOR if v == 1 else FAIL_COLOR, p)
+	# a helped episode's thumbs over its corner (drill_help.gd `helped`: any help acted), in the robe colour
+	var dh = data.get("drill_help")
+	if dh is Dictionary and bool(dh.get("helped", false)):
+		var skins: Array = []
+		for q in data.get("looks", {}).keys():
+			if not Style.is_prop(data, str(q)):
+				skins.append(data["looks"][q]["skin"])
+		var icon := _add("helped", float(result["t"]), INF, _bodies[_index[p + "head"]], _geom_pos(p + "head"),
+			Vector3(0, r + VERDICT_ABOVE + 0.5 * VERDICT_SIZE + HELPED_AT.y * VERDICT_SIZE / 0.45, 0), HELPED_SIZE,
+			Style.gyoji_robe(skins), p)
+		if not icon.is_empty():
+			icon["beside"] = HELPED_AT.x * VERDICT_SIZE / 0.45
 
 
 ## Hands either side of the hips while the training assist is on.
@@ -1468,6 +1502,8 @@ func update(t: float) -> void:
 		stall.update(t)
 	if footstep_plan:
 		footstep_plan.update(t)
+	if drill_help:
+		drill_help.update(t)
 	var dazed := {}
 	var won := {}
 	var pressed := {}

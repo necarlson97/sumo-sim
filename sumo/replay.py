@@ -161,7 +161,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # centre of pressure on its sole (SumoEnv._sole_pressure); "balance" and "ring"
     # for the radar dials (SumoEnv._radar_rows); "winces" [t0, t1, "l"/"r"]: while
     # that side of its body took more than env.WINCE_FORCE N, its eye on that side shuts; "strategy": the
-    # strategy slot it was asked to play (SumoEnv._strategy_name: "oshi", ..., "own-1", ...,
+    # strategy slot it was asked to play (SumoEnv._strategy_name: "push", ..., "own-1", ...,
     # "own" for "your call", None where nothing asks one), drawn as an icon by its stat card's head
     faces = []
     log = getattr(env, "face_log", None)
@@ -175,7 +175,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     #              body held (index, -1 = none), force / that hold's max, grip
     #              stamina, mm the hold slipped during the frame, where it holds
     #              (a: in the held body's frame) and hand minus that anchor (p: m, world)
-    #   grip_ends  {t, hand "l"/"r", why "release" (let go) / "break" (torn away)}
+    #   grip_ends  {t, hand "l"/"r", why "release" (let go) / "break" (torn away) / "moved" (the
+    #              sticky belt moved it to the belt: Wrestler.grip_snap) / "refused" (a helper's
+    #              grip_allow let it go)}
     #   impacts    {t, body, local (point in that body's frame), region, by (the
     #              attacking wrestler's index, None for anything else), with (the
     #              attacker's part that landed it), and once over: peak (its smacking
@@ -336,6 +338,31 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
             if "kick" in target and "control" not in data:
                 kick = target["kick"]
                 data["target"]["kick"] = _pos([kick[0], kick[1], 0.0])
+    # a strategy drill's helpers (Drills.help_row / help_meta), for the viewer's helper marks
+    # (godot_viewer/drill_help.gd): {helped (any help acted: the verdict's thumbs), type, b_head,
+    # knees (B's head and shin bodies), b_weight (N), rows (per frame, null or {sticky [l, r]
+    # (0 none, 1 latched or moved by the sticky belt, 2 held past where it would have torn),
+    # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), weak 1}),
+    # charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A))}; only from a drill
+    hmeta = env.stage.help_meta(env)
+    if hmeta is not None:
+        xz = lambda v: [round(float(v[0]), 4), round(float(-v[1]), 4)]   # noqa: E731
+        hd = {**hmeta, "b_head": hmeta["b_head"] - 1, "knees": [k - 1 for k in hmeta["knees"]]}
+        if "charge" in hmeta:
+            ch = hmeta["charge"]
+            hd["charge"] = {"from": xz(ch["from"]), "dir": xz(ch["dir"]), "a_start": xz(ch["a_start"]), "aim": ch["aim"]}
+        hlog = getattr(env, "help_log", None) or []
+        if len(hlog) == len(frames) and any(r is not None for r in hlog):
+            rows = []
+            for r in hlog:
+                if r is not None and "beat" in r:
+                    b = r["beat"]
+                    r = {**r, "beat": [b[0], b[1], _pos(b[2]), _pos(b[3])]}
+                if r is not None and "belt" in r:
+                    r = {**r, "belt": [None if p is None else _pos(p) for p in r["belt"]]}
+                rows.append(r)
+            hd["rows"] = rows
+        data["drill_help"] = hd
     train = _train_log(env, len(frames), values)
     if train:
         data["train"] = train

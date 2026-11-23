@@ -1,9 +1,9 @@
-"""EXPERIMENT (2026-11-22): imitating hiki's legs, now that stepping has its own action.
+"""EXPERIMENT (2026-11-22): imitating pull's legs, now that stepping has its own action.
 
-Drills' hiki help replaces the arms (imitated) and steers the legs through inputs: a walk
+Drills' pull help replaces the arms (imitated) and steers the legs through inputs: a walk
 hint (C_VEL) giving ground while B comes on, then strafing aside in the pull, and a facing
 hint. The legs were not imitated (`Drills.imitate_walk` / `imitate_hips` off), so unhelped
-hiki's legs had no teacher and kept walking in and pushing B over. Imitating them was tried
+pull's legs had no teacher and kept walking in and pushing B over. Imitating them was tried
 once (2026-11-21/22, walk and hips together) and backed A off and sank it without the pull,
 but then the walk command also kept the gait stepping (back on 99.5% of steps). Since the
 march (wrestler.A_MARCH) the command can mean direction. Arms, from the same policy
@@ -17,7 +17,7 @@ march (wrestler.A_MARCH) the command can mean direction. Arms, from the same pol
            stay the policy's own. (A first walk arm imitating the policy's own hinted
            command was stopped after 10 min: the 17:45 policy's march is ~0, so its
            hinted command barely differs from its unhinted one and the arm tested nothing.)
-  cues     (added after the oracle probes, docs/experiments.md) helped hiki shows only the
+  cues     (added after the oracle probes, docs/experiments.md) helped pull shows only the
            help's cues in the inputs, every action the policy's own, and the policy is
            self-distilled: its unprompted action toward a frozen copy of itself prompted
            (Drills.help_mode "cues", --stage-set help_mode=cues; the teacher is each chunk's
@@ -25,8 +25,8 @@ march (wrestler.A_MARCH) the command can mean direction. Arms, from the same pol
 
 Each arm trains drills_simple with the ladder's own flags (the last `train drills_simple:`
 line of runs/ladder.log, frozen in the arm's folder) in chunks; before the first and after
-each it runs the ladder's gate eval and `gait_check` (unhelped hiki and oshi: how often the
-walk command's sign agrees with the body's motion, and in hiki, once touching B, the walk
+each it runs the ladder's gate eval and `gait_check` (unhelped pull and push: how often the
+walk command's sign agrees with the body's motion, and in pull, once touching B, the walk
 command and how fast A closes on B: + = still pushing in), appended to
 runs/imitate_walk_ab/results.jsonl. Re-running resumes. `--probe` then records
 `probe.py --unassisted` on 128 paired seeds (5000-) per drill for each arm's latest.zip,
@@ -72,7 +72,7 @@ AB = os.path.join(ROOT, "runs", "imitate_walk_ab")
 RESULTS = os.path.join(AB, "results.jsonl")
 SOURCE = os.path.join(AB, "start")
 ARM_SET = {"base": "", "walk": "imitate_walk=1", "cues": "help_mode=cues"}
-GOALS = ("hiki", "oshi")
+GOALS = ("pull", "push")
 
 
 def results() -> list[dict]:
@@ -105,7 +105,7 @@ def ladder_flags() -> list[str]:
 
 
 def gait_check(model: str) -> dict:
-    """Unhelped hiki and oshi, as training runs them: per step, the walk command (after the
+    """Unhelped pull and push, as training runs them: per step, the walk command (after the
     gait's smoothing) against the body's motion along its heading, the march, and once
     A has touched B, the walk command and A's speed toward B."""
     import numpy as np
@@ -254,11 +254,11 @@ def probe():
 
 def report():
     rows = results()
-    print("gate eval success / hiki oshi (gate) / gait_check hiki: wins, walk cmd agrees, cmd & closing speed on contact")
+    print("gate eval success / pull push (gate) / gait_check pull: wins, walk cmd agrees, cmd & closing speed on contact")
     for r in sorted(rows, key=lambda r: (r["steps"], r["arm"])):
-        t, g = r["eval"].get("types", {}), r["gait"]["hiki"]
-        print(f"  {r['arm']:5s} {r['steps'] / 1e6:4.1f}M  {r['eval']['success']:.2f} / {t.get('hiki', 0):.2f} "
-              f"{t.get('oshi', 0):.2f} / {g['wins']}/{g['n']}  agree {g['agree']}  cmd {g['contact_cmd']}  "
+        t, g = r["eval"].get("types", {}), r["gait"]["pull"]
+        print(f"  {r['arm']:5s} {r['steps'] / 1e6:4.1f}M  {r['eval']['success']:.2f} / {t.get('pull', 0):.2f} "
+              f"{t.get('push', 0):.2f} / {g['wins']}/{g['n']}  agree {g['agree']}  cmd {g['contact_cmd']}  "
               f"closing {g['contact_closing']} m/s")
     for goal in GOALS:
         dirs = [probe_dir(a, goal) for a in ARM_SET]

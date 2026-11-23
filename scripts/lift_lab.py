@@ -123,13 +123,13 @@ class Lift:
 
         class LiftStage(Drills):
             name = "lift_lab"
-            slots = ("tsuri",)
+            slots = ("lift",)
             own_share = 0.0
             shikiri_share = advance_share = hand_hold = 0.0
             strength = 1.0
 
             def draw_type(self, rng):
-                return "tsuri"
+                return "lift"
 
             def reset(self, env, rng):
                 super().reset(env, rng)

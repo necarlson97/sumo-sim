@@ -9,7 +9,7 @@ extends Control
 ## reward so far (the replay's "train" "reward", summed up to the clock) until it ends.
 ##
 ##   godot --path godot_viewer res://replay_grid.tscn -- --replays=/abs/a.json,/abs/b.json
-##   godot --path godot_viewer res://replay_grid.tscn -- --dir=/abs/runs/hand_probe --match=*_hiki_*.json
+##   godot --path godot_viewer res://replay_grid.tscn -- --dir=/abs/runs/hand_probe --match=*_pull_*.json
 ##
 ## --match takes comma-separated globs (default *.json); files are sorted by name.
 ## --cols=N (default: whatever makes the cells biggest), --shrink=K renders each

@@ -31,7 +31,14 @@ STRIKE_ON = 150.0       # N: hand-on-body force that starts a strike...
 STRIKE_OFF = 40.0       # N: ...after dropping below this
 STRIKES_TSUKI = 2       # strikes in the window that make it a thrusting win
 PUSH_MIN = 60.0         # N: mean winner->loser force that counts as being pushed
-NO_CONTACT = 20.0       # N: mean force below this over the last second = untouched
+NO_CONTACT = 20.0       # N: mean force below this over the last second = untouched, if also...
+# ...the contact never reached TOUCH_PEAK (a TOUCH_AVG s running mean) over the WINDOW and the
+# winner held no grip in the last GRIP_RECENT_UNTOUCHED s. Since 2026-11-23: the last second
+# alone called a pull-down self-inflicted (tsukite / koshikudake) whenever the puller had let go
+# ~0.5 s before the loser landed (pull_still probes: ~1 in 3 of a brake-cue help's episodes)
+TOUCH_PEAK = 100.0      # N
+TOUCH_AVG = 0.25        # s
+GRIP_RECENT_UNTOUCHED = 1.0  # s
 AWAY = 0.15             # m/s: loser moving away from (+) / toward (-) the winner
 SPIN = 1.2              # rad: loser yaw change over SPIN_T that makes it a throw
 SPIN_T = 0.8
@@ -48,7 +55,7 @@ CARRY_ON = 0.3          # m/s: loser still moving forward (their facing) at the 
 # falls onto their front (fall_front, by their facing before the fall) above ONTO_FRONT while their
 # speed along that facing (loser_fwd) is above NOT_DRIVEN_BACK. A twisting pull can end with the
 # winner stepping in after them, which loser_away / winner_into read as a push. Probe replays
-# (drills_simple, ~500 down finishes): 2-3% of oshi's pushes fit, B being driven back ~-1.3 m/s
+# (drills_simple, ~500 down finishes): 2-3% of push's pushes fit, B being driven back ~-1.3 m/s
 ONTO_FRONT = 0.5
 NOT_DRIVEN_BACK = -0.3     # m/s
 
@@ -83,7 +90,7 @@ class FinishTracker:
                 self.geom_part[g] = _part(m.geom(g).name[len(w.p):])
             for b in w.body_ids:
                 self.body_part[b] = _part(m.body(b).name[len(w.p):])
-        # oshi's pushers (strategies.SlotTracker): my hand / forearm (0 / 1) on their
+        # push's pushers (strategies.SlotTracker): my hand / forearm (0 / 1) on their
         # head, trunk or arms (ARM: upper arm, forearm); finer than PARTS, whose ARM
         # lumps the forearm with the upper arm (a shoulder charge is no hand push)
         self.pusher = np.full(m.ngeom, -1)
@@ -316,6 +323,11 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
     attackers = [HEAD, TORSO, ARM, HAND]
     push = float(pair[last(0.5)][:, attackers][:, :, [HEAD, TORSO, MAWASHI, ARM]].sum(axis=(1, 2)).mean())
     contact = float(pair[last(1.0)].sum(axis=(1, 2)).mean())
+    total = pair.sum(axis=(1, 2))
+    n_avg = max(1, int(round(TOUCH_AVG / max(float(np.median(np.diff(T))) if len(T) > 1 else 1.0, 1e-6))))
+    contact_peak = float(np.max(np.convolve(total, np.ones(n_avg) / n_avg, mode="valid"))) if len(total) >= n_avg \
+        else float(total.mean()) if len(total) else 0.0
+    held_recent = any(f["grips"][w][h][0] >= 0 for f in F if f["t"] >= end - GRIP_RECENT_UNTOUCHED for h in range(2))
     hand_on_upper = float(pair[last(0.5)][:, [HAND, ARM]][:, :, [HEAD, TORSO]].sum(axis=(1, 2)).mean())
     # leg-on-leg force, counted only while the winner is the one hooking
     hooked = hookers(F) == w
@@ -355,6 +367,7 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
         "loser_spin": round(loser_spin, 3), "winner_spin": round(winner_spin, 3),
         "belt_hands": belt_hands, "arm_hands": arm_hands, "main_grip": main_part, "main_inside": main_inside,
         "strikes": strikes, "push": round(push, 1), "contact": round(contact, 1),
+        "contact_peak": round(contact_peak, 1), "held_recent": held_recent,
         "hand_on_upper": round(hand_on_upper, 1), "leg_force": round(leg_force, 1),
         "trip_side": _trip_side(env, w, l) if leg_force > LEG_FORCE else None,
         "lift": round(lift, 3), "fall_toward": round(fall_toward, 3), "tilt": round(tilt, 3),
@@ -378,7 +391,8 @@ def name(f: dict) -> str:
     belt = f["belt_hands"] > 0
     back_turned = f["facing"] < BACK_TURNED and f["facing_end"] < BACK_TURNED
     spun = f["loser_spin"] > SPIN
-    untouched = f["contact"] < NO_CONTACT
+    untouched = (f["contact"] < NO_CONTACT and f.get("contact_peak", 0.0) < TOUCH_PEAK
+                 and not f.get("held_recent", False))
 
     if untouched:
         if out:

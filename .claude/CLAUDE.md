@@ -416,6 +416,18 @@ goes down off the attacked leg (foot in hook position / thigh held, and that foo
 plan) merges into `runs/leg_lab/<set>/best.json`, `--levels [--seeds 16]` plays the best plans on
 fresh seeds at help 1 / 0.5 / 0, `--record` writes help-1 and help-0 replays, `--show move:A:B`.
 
+The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
+help (`Drills.thrust_*`, `strike_walk`, `strike_up` / `strike_spread`; `thrust_mode` "clock" or
+"state") with the help forced on, on the eval bodies, the same seeds per setting: `--search [--set S]
+[--grid "thrust_back=0.1,0.3;thrust_hz=2,3"] [--seeds N --seed0 S] [--dummy rung|still|limp]
+[--difficulty D]` (gate dials by default; `--difficulty 0` the hand-hold's start; `still` B standing,
+`limp` standing with slack arms holding nothing) writes `runs/strike_lab/<set>/results.json` (wins,
+A falls, open blows over 300 N and on B's arms, B advancing vs standing), `--show` prints it,
+`--record --settings a,b [--seeds 2]` the replays (also a replay grid folder). The scene plays them
+side on with a stem per blow (smack N, 300 N line; left hand sky, right lilac, fists coral):
+`-- [--set=core] [--setting=NAME] [--episode=BODY_SEED] [--shot=F:\abs\out.png --at=S]`; left /
+right episode, up / down setting (the same start), `[ ]` speed.
+
 The replay grid, `res://replay_grid.tscn` (`replay_grid.gd`), plays several replays side
 by side on one shared clock, for comparing matched episodes (same seed, different variant):
 each cell is main.tscn's viewer embedded in its own SubViewport (own world), labelled with

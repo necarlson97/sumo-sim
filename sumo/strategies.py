@@ -11,51 +11,58 @@ means the same thing in both.
 Shaping is small next to a win and is scaled by the stage's `style` dial. It counts
 only for the slot being played, so the slots are pushed apart.
 
-    oshi      steady push from my hands / forearms on their trunk, head or arms
+    push      steady push from my hands / forearms on their trunk, head or arms
               (not spikes); a small cost for holding the mawashi. A win needs that
-              push to have done the work: `OSHI_HAND` x my weight on average over
-              the `OSHI_WINDOW` s before they last touched me (a chest-first
+              push to have done the work: `PUSH_HAND` x my weight on average over
+              the `PUSH_WINDOW` s before they last touched me (a chest-first
               push-out is still oshidashi to kimarite.classify, so the finish
               alone can't tell; ending the window at the last touch, not the
               finish, keeps a backward fall's airtime out of it), or a shove that
-              tipped them: the push (smoothed over `OSHI_SHOVE_DT` s) peaking at
-              `OSHI_SHOVE` x my weight in the `OSHI_WINDOW` s before they tipped
-              (their capture point `OSHI_TIP` m past the middle of their feet, away
-              from me; any time they did) or went down (pelvis under `OSHI_UP` of its
+              tipped them: the push (smoothed over `PUSH_SHOVE_DT` s) peaking at
+              `PUSH_SHOVE` x my weight in the `PUSH_WINDOW` s before they tipped
+              (their capture point `PUSH_TIP` m past the middle of their feet, away
+              from me; any time they did) or went down (pelvis under `PUSH_UP` of its
               start height: a pushed B can buckle without leaning that far). drills_simple 2026-11-19: B tipped ~1 s into contact from one
               shove of 13-37% of my weight, then took 1-1.5 s to land, so the mean
-              read 3-8% and no oshi won
-    tsuppari  each open-hand strike that drained their stamina, paid when the
+              read 3-8% and no push won
+    strike  each open-hand strike that drained their stamina, paid when the
               impact ends (draining nothing, e.g. light taps, pays nothing); only
               while I keep my balance; capped per second. A win: a push / thrust
-              finish with `TSUPPARI_DRAIN` of their stamina drained, or one blow of
-              `TSUPPARI_BLOW` before they tipped or went down (as oshi's shove)
-    yotsu     hands holding their mawashi (more for both, and for inside grips)
-    henka     my sideways offset off their line of travel while they come on (pays
-              each step until they pass me, so an early sidestep earns most);
+              finish with `STRIKE_DRAIN` of their stamina drained, or one blow of
+              `STRIKE_BLOW` before they tipped or went down (as push's shove)
+    belt     hands holding their mawashi (more for both, and for inside grips)
+    dodge     my sideways offset off their line of travel while they come on (pays
+              each step until they pass me, so an early sidestep earns most), less
+              a cost on my speed toward them past a small allowance (DODGE_CLOSE_*:
+              aside, back or a little forward is free, charging in is not);
               touching them is fine (a nudge as they pass helps). A win is any
               finish once they have passed me (`passed`: their pelvis beyond mine
-              along their line), their own falls and step-outs included; the
+              along their line), their own falls and step-outs included, or before
+              that, them turned aside (DODGE_FIN_*: going down or out sideways or
+              on along their line, not driven back, me beside their line); either
+              way only clean (a touch of DODGE_TOUCH_MAX s at most, my mean speed
+              toward them DODGE_CLOSE_MAX m/s at most); the
               drill's charging B walks a fixed world direction (stages.Drills)
-    hiki      drawing them forward off their feet: potential-based (gamma Phi' - Phi,
-              Phi = `HIKI_PHI` x their capture point's distance past the middle of
-              their feet toward me, full at `HIKI_REACH`), so it pays the forward
+    pull      drawing them forward off their feet: potential-based (gamma Phi' - Phi,
+              Phi = `PULL_PHI` x their capture point's distance past the middle of
+              their feet toward me, full at `PULL_REACH`), so it pays the forward
               lean I bring about and takes it back if it is lost, and nothing pays
               moving fast (until 2026-11-19: my speed back x theirs on, per step,
               which a backward run into a fall farmed). Where the stage gives it a
               `yank` weight (rung `drills_advanced`, against a standing opponent too),
               plus the yank: the force my grips pull them toward me with (YANK_FORCE x
-              my weight, tanh), so reaching, gripping and pulling pay before they move
-    tsuri     lifting them by the belt: the share of their weight I carry
+              my weight, tanh), so reaching, gripping and pulling pay before they move;
+              a potential too (YANK_PHI, since 2026-11-23), so holding still pays nothing
+    lift     lifting them by the belt: the share of their weight I carry
               (`carried`, Newton on their whole body, so their own fall reads 0),
               paid while I hold their mawashi, plus a bonus while they are clear of
               the clay. A win is tsuridashi / tsuriotoshi, or a yorikiri /
-              yoritaoshi made while carrying `TSURI_ASSIST` of their weight (the
+              yoritaoshi made while carrying `LIFT_ASSIST` of their weight (the
               half lift that takes the grip out of their soles counts too)
 
 A drill win counts for the slot by what happened at the finish (`fits`: the slot's
 elements, from kimarite.features), not by the kimarite name, which stays a label (since
-2026-11-19: names fitting a slot's set mislabelled pushes as hiki and pull-downs as
+2026-11-19: names fitting a slot's set mislabelled pushes as pull and pull-downs as
 pushes, and one finish can be both). A finish can fit several slots:
 
     push      they go down or out moving away from me (`loser_away` > kimarite.AWAY)
@@ -67,13 +74,13 @@ pushes, and one finish can be both). A finish can fit several slots:
               front without being driven back (kimarite.onto_front), however I moved
     belt      a hand of mine held their mawashi into the finish (`belt_hands`)
 
-    oshi      push, and my hands / forearms did it (`OSHI_HAND`, `OSHI_SHOVE` above)
+    push      push, and my hands / forearms did it (`PUSH_HAND`, `PUSH_SHOVE` above)
               or I drove them on the belt
-    tsuppari  push, and the blows did it (`TSUPPARI_DRAIN`, `TSUPPARI_BLOW`)
-    hiki      pull (belt holds included)
-    yotsu     belt (or a FINISHES["yotsu"] name: a throw from the belt)
-    tsuri     a lift finish, or a belt finish while carrying `TSURI_ASSIST`
-    henka     they passed me (any finish)
+    strike  push, and the blows did it (`STRIKE_DRAIN`, `STRIKE_BLOW`)
+    pull      pull (belt holds included)
+    belt     belt (or a FINISHES["belt"] name: a throw from the belt)
+    lift     a lift finish, or a belt finish while carrying `LIFT_ASSIST`
+    dodge     they passed me (any finish)
 
 FINISHES (kimarite names grouped by the slot whose play they come from) is kept for
 the names' grouping in reports.
@@ -101,68 +108,125 @@ def elements(f: dict) -> dict[str, bool]:
             "belt": int(f.get("belt_hands", 0)) > 0}
 
 
-SLOTS = ("oshi", "tsuppari", "yotsu", "henka", "hiki", "tsuri")   # append only: the index is the input
+SLOTS = ("push", "strike", "belt", "dodge", "pull", "lift")   # append only: the index is the input
 assert len(SLOTS) <= STRAT_K
 OWN = "own"            # z = 0: "your call"
 
+# The slots were named for sumo styles until 2026-11-23 (oshi, tsuppari, yotsu, henka, hiki,
+# tsuri), but they are the pillars, not the styles: push, strike, belt, dodge, pull, lift.
+# Old names still read (episode types, goals, run files, replays) through `renamed`.
+LEGACY = {"oshi": "push", "tsuppari": "strike", "yotsu": "belt", "henka": "dodge", "hiki": "pull",
+          "tsuri": "lift", "hiki_still": "pull_still"}
+
+
+def renamed(name):
+    """A slot or episode type under its current name (old names mapped, others as they are)."""
+    return LEGACY.get(name, name) if isinstance(name, str) else name
+
 FINISHES = {
-    "oshi": {"oshidashi", "oshitaoshi", "tsukidashi", "tsukitaoshi"},
-    "tsuppari": {"tsukidashi", "tsukitaoshi", "oshidashi", "oshitaoshi"},   # and the drain (below)
-    "yotsu": {"yorikiri", "yoritaoshi", "uwatenage", "shitatenage", "tsuridashi", "tsuriotoshi", "kimedashi",
+    "push": {"oshidashi", "oshitaoshi", "tsukidashi", "tsukitaoshi"},
+    "strike": {"tsukidashi", "tsukitaoshi", "oshidashi", "oshitaoshi"},   # and the drain (below)
+    "belt": {"yorikiri", "yoritaoshi", "uwatenage", "shitatenage", "tsuridashi", "tsuriotoshi", "kimedashi",
               "sukuinage"},
-    "hiki": {"hatakikomi", "hikiotoshi", "katasukashi", "tsukiotoshi", "kotenage"},
-    "tsuri": {"tsuridashi", "tsuriotoshi"},     # and a carried yorikiri (TSURI_ASSIST)
+    "pull": {"hatakikomi", "hikiotoshi", "katasukashi", "tsukiotoshi", "kotenage"},
+    "lift": {"tsuridashi", "tsuriotoshi"},     # and a carried yorikiri (LIFT_ASSIST)
 }
 # finishes that are nobody's doing: they lost it on their own
 SELF_INFLICTED = {"fumidashi", "koshikudake", "tsukite"}
+# twist-downs (kimarite.name's spun finishes held by the arm, torso or nothing, not the belt): a pull's
+# when not a push (SlotTracker.pushed, push's own test). Since 2026-11-23: a pressing B swung down
+# by the arm (kotenage) often ends with its hips sliding away from me as it drops to its knees, which
+# elements()'s speeds read as no pull; in pull_still probes every such kotenage had hand_push
+# 0-0.12 and no shove (push wins need 0.15 / 0.12), and looked like B pulled down in front of me
+TWIST_DOWNS = {"kotenage", "tsukiotoshi", "katasukashi"}
 
-# oshi's push: my hands + forearms on their head / trunk / arms (kimarite.FinishTracker
+# push's push: my hands + forearms on their head / trunk / arms (kimarite.FinishTracker
 # "push"; until 2026-11-19 hands alone, on head / trunk alone)
-OSHI_FORCE = 0.6        # x my weight: push that pays in full
-OSHI_HAND = 0.15        # x my weight: mean push over OSHI_WINDOW for an oshi win
-OSHI_WINDOW = 1.0       # s up to their last touch of me (until 2026-11-19: up to the finish)
-OSHI_KEEP = 4.0         # s of push history kept (the last touch can be a while before the finish)
-OSHI_SHOVE = 0.12       # x my weight: the smoothed push peak before they tipped, for an oshi win
-OSHI_SHOVE_DT = 0.1     # s the shove's push is averaged over (one contact spike is not a shove)
-OSHI_TIP = 0.25         # m their capture point past the middle of their feet, away from me: tipped
+PUSH_FORCE = 0.6        # x my weight: push that pays in full
+PUSH_HAND = 0.15        # x my weight: mean push over PUSH_WINDOW for a push win
+PUSH_WINDOW = 1.0       # s up to their last touch of me (until 2026-11-19: up to the finish)
+PUSH_KEEP = 4.0         # s of push history kept (the last touch can be a while before the finish)
+PUSH_SHOVE = 0.12       # x my weight: the smoothed push peak before they tipped, for a push win
+PUSH_SHOVE_DT = 0.1     # s the shove's push is averaged over (one contact spike is not a shove)
+PUSH_TIP = 0.25         # m their capture point past the middle of their feet, away from me: tipped
                         # (0.15 at first: a B drifting back on its own sat at 0.15-0.22 before any shove)
-OSHI_TIP_LATE = 0.2     # s past the tip the shove may still land (the capture point leads the push's effect)
-OSHI_TIP_RESET = 0.05   # m: back under this, they caught themselves (a later tip counts again) ...
-OSHI_UP = 0.8           # ... if their pelvis is still this share of its start height; under it they
+PUSH_TIP_LATE = 0.2     # s past the tip the shove may still land (the capture point leads the push's effect)
+PUSH_TIP_RESET = 0.05   # m: back under this, they caught themselves (a later tip counts again) ...
+PUSH_UP = 0.8           # ... if their pelvis is still this share of its start height; under it they
                         # went down (also a moment the shove may come before). Until 2026-11-19 a
                         # recovery forgot the tip: as they landed, A's and B's centres crossed and
                         # flipped "away from me", forgetting real tips, and a B shoved 0.13-0.2 m back
-                        # who buckled never tipped at all (5 of 6 helped oshi falls without a win)
-HENKA_SIDE = 0.6        # m off their line (pelvis): the henka shaping pays in full (median pair meets at ~0.6)
-YOTSU_INSIDE = 0.25     # extra per inside (shitate) belt grip
-TSUPPARI_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
-TSUPPARI_CAP = 1.5      # reward per second at most
-TSUPPARI_BAL = 0.5      # balance_reward floor below which a blow pays nothing
-TSUPPARI_DRAIN = 0.12   # their body stamina my blows must drain for a tsuppari win, or ...
-TSUPPARI_BLOW = 300.0   # ... N: one open-hand blow on their head / trunk this hard (smack) in the
-                        # OSHI_WINDOW s before they tipped or went down (as oshi's shove; probe
+                        # who buckled never tipped at all (5 of 6 helped push falls without a win)
+DODGE_SIDE = 0.6        # m off their line (pelvis): the dodge shaping pays in full (median pair meets at ~0.6)
+# dodge: a cost on closing in on them while they come on (since 2026-11-23). A dodge clears their
+# line by stepping aside, aside and a little forward, or aside and back; any of those is free up to
+# DODGE_CLOSE_ALLOW m/s of my speed toward them, and the cost grows to DODGE_CLOSE_W a step at
+# DODGE_CLOSE_REF m/s past that. Measured 2026-11-23 (drills_advanced 20M snapshot, 48 seeds each,
+# gate and B aimed 1-2 m aside): A closed at 0.8 m/s on average (peaks ~1.6) in every dodge,
+# wins and losses alike, so the wins were where B happened to be, and A meeting B at speed made
+# the falls and the head-on pushes
+# dodge: a finish before they passed me counts too (since 2026-11-23) when they went down or out
+# moving sideways or on along their line, not driven back: over the last DODGE_FIN_WINDOW s their
+# centre of mass moved at least DODGE_FIN_MOVE m, either no more than DODGE_FIN_BACK m back along
+# their line or at least as far sideways as back (thrown out sideways off a hand on their side), and
+# at the finish I'm DODGE_FIN_BESIDE m or more off their line (beside them, not in their way): a
+# henka / inashi turning them aside. Probe 2026-11-23 (drills_advanced 20M snapshot, B aimed 1 m
+# beside A): 15 of 48 ended that way and counted for nothing, against 13 "passed" wins; with "not
+# back" alone 1 of 48 counted (A meets B obliquely: they go 0.1-0.8 m back as well as aside)
+DODGE_FIN_WINDOW = 0.6  # s
+DODGE_FIN_MOVE = 0.1    # m
+DODGE_FIN_BACK = 0.05   # m
+DODGE_FIN_BESIDE = 0.35  # m
+# and either way only a clean dodge counts (since 2026-11-23, after looking at the replays: A
+# meeting B at speed and driving it over, aside or after it passed, is no dodge): touching them for
+# no more than DODGE_TOUCH_MAX s in all (a brief touch; a grip let go quickly), and my mean speed
+# toward them while they came on (descriptor dodge_close) no more than DODGE_CLOSE_MAX m/s
+DODGE_TOUCH_MAX = 0.5   # s
+DODGE_CLOSE_MAX = 0.3   # m/s
+DODGE_CLOSE_ALLOW = 0.2  # m/s
+DODGE_CLOSE_REF = 0.6    # m/s past the allowance
+DODGE_CLOSE_W = 1.0
+BELT_INSIDE = 0.25     # extra per inside (shitate) belt grip
+STRIKE_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
+STRIKE_CAP = 1.5      # reward per second at most
+STRIKE_BAL = 0.5      # balance_reward floor below which a blow pays nothing
+STRIKE_DRAIN = 0.12   # their body stamina my blows must drain for a strike win, or ...
+STRIKE_BLOW = 300.0   # ... N: one open-hand blow on their head / trunk / upper arms (STRIKE_ARMS) this hard (smack) in the
+                        # PUSH_WINDOW s before they tipped or went down (as push's shove; probe
                         # 2026-11-19, helped thrusts: B went down after 2-4 blows of 300-800 N,
                         # ~2 s in, having lost 0.01-0.04 of stamina)
+# the parts a STRIKE_BLOW may land on: their head and trunk (strikes.REGIONS) and, since 2026-11-23,
+# their upper arms (a slap there still jolts the body: strike_lab's recordings, 120 helped episodes,
+# had 50 of their 238 blows over 300 N on an upper arm, B's arms in front of its chest; giant
+# 9001 / 9002 lost after 1465 / 1571 N on the arm and under 300 N on the trunk). Forearms and
+# hands don't count (a guard), nor do blows below the waist
+STRIKE_ARMS = ("upper_arm_l", "upper_arm_r")
 STRIKE_MATCH = 0.25     # s: an impact ending this soon after my strike ended is that strike's
-# tsuri. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
+# lift. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
 # where both grips latch, 0.3-0.65 of their weight is carried for 0.5 s, the grips
 # alone pull up to ~2x it. scripts/lift_lab.py (CMA-ES over the plan) found full lifts
 # on lighter bodies (median lifts tiny: 91% for 1 s, 0.52 s off the clay), ~0.6-0.7
 # between equals, little for giant / short_heavy lifters.
-TSURI_BELT = 0.15       # per hand on their mawashi
-TSURI_CARRY = 0.8       # x carried share past TSURI_FLOOR (rescaled to 0..1), with a belt grip
-TSURI_FLOOR = 0.1       # carried share that pays nothing: contact noise and bumping read ~0.15 at peaks
-TSURI_AIR = 0.4         # while they are off the clay, carried >= TSURI_AIR_MIN, not falling
-TSURI_AIR_MIN = 0.9
-TSURI_ASSIST = 0.3      # mean carried share over the last TSURI_WINDOW s for a carried yorikiri
-TSURI_WINDOW = 1.0      # s
-TSURI_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s at 50 Hz)
-# hiki's yank (SlotTracker `yank` weight, 0 = off: stages.Drills 0, DrillsAll > 0): the
+LIFT_BELT = 0.15       # per hand on their mawashi
+LIFT_CARRY = 0.8       # x carried share past LIFT_FLOOR (rescaled to 0..1), with a belt grip
+LIFT_FLOOR = 0.1       # carried share that pays nothing: contact noise and bumping read ~0.15 at peaks
+LIFT_AIR = 0.4         # while they are off the clay, carried >= LIFT_AIR_MIN, not falling
+LIFT_AIR_MIN = 0.9
+LIFT_ASSIST = 0.3      # mean carried share over the last LIFT_WINDOW s for a carried yorikiri
+LIFT_WINDOW = 1.0      # s
+LIFT_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s at 50 Hz)
+# pull's yank (SlotTracker `yank` weight, 0 = off: stages.Drills 0, DrillsAll > 0): the
 # horizontal force my grips pull them toward me with, tanh(F / (YANK_FORCE x my weight))
 YANK_FORCE = 0.3
-# hiki's potential: their capture point past the middle of their feet toward me
-HIKI_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean off their feet)
-HIKI_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
+# ...paid as a potential since 2026-11-23 (gamma Phi' - Phi, Phi = YANK_PHI x yank x the weight): it
+# pays the pull coming on and takes it back when it goes, so holding them still earns nothing (a
+# little less: gamma < 1). Paid per step before (up to 0.6 a step), it paid holding a standing B
+# all episode: pull_still probes held B for the 20 s, undiscounted returns 290-390 against a pull
+# win's ~160-200 (as a potential, such a hold's style term is 0)
+YANK_PHI = 2.0
+# pull's potential: their capture point past the middle of their feet toward me
+PULL_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean off their feet)
+PULL_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
 
 
 def ground_force(env, geoms: set[int]) -> float:
@@ -203,10 +267,11 @@ class SlotTracker:
     def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99):
         self.slot = slot
         self._dt = float(env.dt)
-        self.gamma = float(gamma)         # the potential-based terms' discount (hiki): PPO's gamma
-        self._phi = Potential(self.gamma)  # hiki's potential (closed at the episode's end: sumo/shaping.py)
+        self.gamma = float(gamma)         # the potential-based terms' discount (pull): PPO's gamma
+        self._phi = Potential(self.gamma)  # pull's potential (closed at the episode's end: sumo/shaping.py)
+        self._yank_phi = Potential(self.gamma)  # pull's yank, as a potential (YANK_PHI)
         self.i = i
-        self.yank = float(yank)           # hiki: weight on the yank term (0: off, as in drills_simple)
+        self.yank = float(yank)           # pull: weight on the yank term (0: off, as in drills_simple)
         self.yank_now = 0.0               # this step's yank, 0..1 (before the weight)
         self.t_yank = 0.0                 # s yanking at >= half pay (yank_now >= 0.5)
         self.me, self.them = env.wrestlers[i], env.wrestlers[1 - i]
@@ -221,20 +286,24 @@ class SlotTracker:
         self.t_contact = 0.0              # s touching at all
         self.touching = False             # touching them this step (> 20 N)
         self.back_dist = 0.0              # m moved away from them while they came on
-        self._hand_window: deque = deque()  # (t, push / my weight), last OSHI_KEEP s
+        self._hand_window: deque = deque()  # (t, push / my weight), last PUSH_KEEP s
         self.t_last_touch: float | None = None   # when they last touched me (> 20 N)
-        self.tips: list[float] = []       # oshi / tsuppari: each time they tipped away from me (OSHI_TIP) or went down (OSHI_UP)
-        self._blows: deque = deque()      # (t1, smack N) of my open-hand strikes on their head / trunk
+        self.tips: list[float] = []       # push / strike: each time they tipped away from me (PUSH_TIP) or went down (PUSH_UP)
+        self._blows: deque = deque()      # (t1, smack N) of my open-hand strikes on their head / trunk / upper arms
         self._tipped = False              # tipped and not yet caught themselves
-        self._down = False                # went down (pelvis under OSHI_UP x its start)
+        self._down = False                # went down (pelvis under PUSH_UP x its start)
         self._z0: float | None = None     # their pelvis height at the first step
-        # henka: their line of travel (world xy unit vector; the stage sets it, else
+        # dodge: their line of travel (world xy unit vector; the stage sets it, else
         # their velocity's direction each step), whether they have passed me, and my
         # offset off their line when we first met (touched or they passed)
         self.line: np.ndarray | None = None
         self.passed = False
         self.side_at_meet: float | None = None
-        # tsuri: the share of their weight I carry (smoothed), its recent history,
+        self.close_cost = 0.0             # this step's closing-in cost (dodge shaping, DODGE_CLOSE_*)
+        self._close_sum, self._close_n = 0.0, 0   # my speed toward them while they came on (descriptor dodge_close)
+        self._fin: deque = deque()        # (t, my centre xy, theirs) over the last DODGE_FIN_WINDOW s
+        self.turned_aside = False         # the last fits(): a dodge win by turning them aside (not passed)
+        # lift: the share of their weight I carry (smoothed), its recent history,
         # its peak, and time they spent off the clay held up by me
         self._their_geoms = set(np.asarray(self.them.geoms).tolist())
         self._their_mass = float(sum(env.model.body_mass[b] for b in self.them.body_ids))
@@ -242,7 +311,7 @@ class SlotTracker:
         self.carried = 0.0
         self.carried_peak = 0.0
         self.t_air = 0.0
-        self._carry_window: deque = deque()   # (t, carried) of the last TSURI_WINDOW s
+        self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
 
     # ------------------------------------------------------------------ per step
     def step(self, env, balance: float) -> float:
@@ -280,77 +349,85 @@ class SlotTracker:
             self.back_dist += my_back * dt
 
         self._hand_window.append((env.t, push / weight))
-        if self.slot in ("oshi", "tsuppari"):
+        if self.slot in ("push", "strike"):
             back = self._lean(env, toward_me=False)
             z = float(d.xpos[self.them.b["pelvis"]][2])
             if self._z0 is None:
                 self._z0 = z
-            if back < OSHI_TIP_RESET and z > OSHI_UP * self._z0:   # caught themselves (not: landed)
+            if back < PUSH_TIP_RESET and z > PUSH_UP * self._z0:   # caught themselves (not: landed)
                 self._tipped = False
-            elif back > OSHI_TIP and not self._tipped:
+            elif back > PUSH_TIP and not self._tipped:
                 self._tipped = True
                 self.tips.append(env.t)
-            if z < OSHI_UP * self._z0 and not self._down:
+            if z < PUSH_UP * self._z0 and not self._down:
                 self._down = True
                 self.tips.append(env.t)
-        while self._hand_window and env.t - self._hand_window[0][0] > OSHI_KEEP:
+        while self._hand_window and env.t - self._hand_window[0][0] > PUSH_KEEP:
             self._hand_window.popleft()
-        side = self._henka(d, me_c, th_c, touching > 20.0)
+        side = self._dodge(d, me_c, th_c, touching > 20.0)
+        if self.slot == "dodge":
+            self._fin.append((env.t, me_c[:2].copy(), th_c[:2].copy()))
+            while self._fin and env.t - self._fin[0][0] > DODGE_FIN_WINDOW + 1e-9:
+                self._fin.popleft()
         air = self._carry(env, any(belt))
 
-        paid = self._tsuppari(env, balance)
+        paid = self._strike(env, balance)
         s = self.slot
-        if s == "oshi":
-            return float(np.tanh(push / (OSHI_FORCE * weight))) - 0.3 * sum(belt) / 2
-        if s == "tsuppari":
+        if s == "push":
+            return float(np.tanh(push / (PUSH_FORCE * weight))) - 0.3 * sum(belt) / 2
+        if s == "strike":
             return paid
-        if s == "yotsu":
-            return 0.5 * sum(belt) + YOTSU_INSIDE * sum(inside)
-        if s == "hiki":
-            phi = HIKI_PHI * self._lean_toward_me(env)
+        if s == "belt":
+            return 0.5 * sum(belt) + BELT_INSIDE * sum(inside)
+        if s == "pull":
+            phi = PULL_PHI * self._lean_toward_me(env)
             pull = self._phi.step(env, phi)
             if self.yank > 0.0:
-                pull += min(self.yank, 1.0) * self._yank(env, u, weight)
+                pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
             return pull
-        if s == "henka":
-            return side
-        if s == "tsuri":
+        if s == "dodge":
+            return side - self.close_cost
+        if s == "lift":
             held = float(any(belt))
-            lift = max(0.0, self.carried - TSURI_FLOOR) / (1.0 - TSURI_FLOOR)
-            return TSURI_BELT * sum(belt) + held * TSURI_CARRY * lift + TSURI_AIR * air
+            lift = max(0.0, self.carried - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
+            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air
         return 0.0
+
+    def pushed(self) -> bool:
+        """My hands pushed them over, as push's win asks (PUSH_HAND mean or a PUSH_SHOVE shove)."""
+        return self.hand_push() >= PUSH_HAND or self.shove() >= PUSH_SHOVE
 
     def hand_push(self) -> float:
         """Mean push (my hands + forearms on their head / trunk / arms) over the
-        OSHI_WINDOW s up to their last touch of me, x my weight (0 if they never did)."""
+        PUSH_WINDOW s up to their last touch of me, x my weight (0 if they never did)."""
         if not self._hand_window or self.t_last_touch is None:
             return 0.0
         t1 = self.t_last_touch
-        f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW < t <= t1 + 1e-9]
+        f = [p for t, p in self._hand_window if t1 - PUSH_WINDOW < t <= t1 + 1e-9]
         return float(np.mean(f)) if f else 0.0
 
     def shove(self) -> float:
-        """The highest push (as hand_push's, averaged over OSHI_SHOVE_DT s) in the
-        OSHI_WINDOW s up to OSHI_TIP_LATE s past any time they tipped away from me or
+        """The highest push (as hand_push's, averaged over PUSH_SHOVE_DT s) in the
+        PUSH_WINDOW s up to PUSH_TIP_LATE s past any time they tipped away from me or
         went down (`tips`), x my weight (0 if they did neither)."""
         best = 0.0
         for t1 in self.tips:
-            f = [p for t, p in self._hand_window if t1 - OSHI_WINDOW - OSHI_SHOVE_DT < t <= t1 + OSHI_TIP_LATE + 1e-9]
+            f = [p for t, p in self._hand_window if t1 - PUSH_WINDOW - PUSH_SHOVE_DT < t <= t1 + PUSH_TIP_LATE + 1e-9]
             if f:
-                k = max(1, min(len(f), int(round(OSHI_SHOVE_DT / max(self._dt, 1e-6)))))
+                k = max(1, min(len(f), int(round(PUSH_SHOVE_DT / max(self._dt, 1e-6)))))
                 best = max(best, float(np.max(np.convolve(f, np.ones(k) / k, mode="valid"))))
         return best
 
     def blow(self) -> float:
-        """tsuppari: the hardest open-hand blow (smack N) on their head / trunk in the
-        OSHI_WINDOW s up to OSHI_TIP_LATE s past any time they tipped away from me or
+        """strike: the hardest open-hand blow (smack N) on their head / trunk / upper arms in the
+        PUSH_WINDOW s up to PUSH_TIP_LATE s past any time they tipped away from me or
         went down (`tips`; 0 if they did neither)."""
         return max((b for t1 in self.tips for t, b in self._blows
-                    if t1 - OSHI_WINDOW <= t <= t1 + OSHI_TIP_LATE + 1e-9), default=0.0)
+                    if t1 - PUSH_WINDOW <= t <= t1 + PUSH_TIP_LATE + 1e-9), default=0.0)
 
-    def _henka(self, d, me_c, th_c, touching: bool) -> float:
-        """Track their line of travel and whether they have passed me; the henka
-        shaping: 0..1, my offset off their line (HENKA_SIDE pays in full) while they
+    def _dodge(self, d, me_c, th_c, touching: bool) -> float:
+        """Track their line of travel and whether they have passed me; the dodge
+        shaping: 0..1, my offset off their line (DODGE_SIDE pays in full) while they
         are still coming at me (ahead of me on their line, moving along it)."""
         vel = d.subtree_linvel[self.them.b["pelvis"]][:2]
         u = self.line
@@ -366,9 +443,15 @@ class SlotTracker:
             self.passed = True
         if self.side_at_meet is None and (touching or self.passed):
             self.side_at_meet = lateral
+        self.close_cost = 0.0
         if self.passed or ahead <= 0.0 or float(vel @ u) < 0.1:
             return 0.0
-        return float(np.clip(lateral / HENKA_SIDE, 0.0, 1.0))
+        to = -rel / max(float(np.linalg.norm(rel)), 1e-6)      # me -> them
+        close = float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ to)
+        self._close_sum += close
+        self._close_n += 1
+        self.close_cost = DODGE_CLOSE_W * float(np.clip((close - DODGE_CLOSE_ALLOW) / DODGE_CLOSE_REF, 0.0, 1.0))
+        return float(np.clip(lateral / DODGE_SIDE, 0.0, 1.0))
 
     def _carry(self, env, belt: bool) -> float:
         """Update `carried`: the share of their weight held up by something other
@@ -386,24 +469,24 @@ class SlotTracker:
         mg = self._their_mass * 9.81
         raw = float(np.clip((mg + self._their_mass * az - ground) / mg, -1.0, 2.0))
         if not first:
-            self.carried += TSURI_SMOOTH * (raw - self.carried)
+            self.carried += LIFT_SMOOTH * (raw - self.carried)
         c = float(np.clip(self.carried, 0.0, 1.0))
         self.carried_peak = max(self.carried_peak, c)
         self._carry_window.append((env.t, c))
-        while self._carry_window and env.t - self._carry_window[0][0] > TSURI_WINDOW:
+        while self._carry_window and env.t - self._carry_window[0][0] > LIFT_WINDOW:
             self._carry_window.popleft()
-        air = belt and ground <= 0.0 and vz > -0.3 and self.carried >= TSURI_AIR_MIN
+        air = belt and ground <= 0.0 and vz > -0.3 and self.carried >= LIFT_AIR_MIN
         if air:
             self.t_air += env.dt
         self.carried = c
         return float(air)
 
     def carry_mean(self) -> float:
-        """Mean carried share over the last TSURI_WINDOW s."""
+        """Mean carried share over the last LIFT_WINDOW s."""
         return float(np.mean([c for _, c in self._carry_window])) if self._carry_window else 0.0
 
     def _yank(self, env, u: np.ndarray, weight: float) -> float:
-        """0..1: hiki's yank, the horizontal force my grips on them pull them toward
+        """0..1: pull's yank, the horizontal force my grips on them pull them toward
         me with (along `u`, me -> them), tanh(F / (YANK_FORCE x my weight)). A grip's
         spring pulls the held body by minus its force on my hand, so this is my
         hands' force along u. Pays reaching, gripping and pulling before they move
@@ -419,8 +502,8 @@ class SlotTracker:
 
     def _lean_toward_me(self, env) -> float:
         """0..1: how far their capture point is past the middle of their feet, toward
-        me (full at HIKI_REACH m)."""
-        return float(np.clip(self._lean(env) / HIKI_REACH, 0.0, 1.0))
+        me (full at PULL_REACH m)."""
+        return float(np.clip(self._lean(env) / PULL_REACH, 0.0, 1.0))
 
     def _lean(self, env, toward_me: bool = True) -> float:
         """m their capture point is past the middle of their feet, toward me (or,
@@ -436,16 +519,16 @@ class SlotTracker:
         x = float((cp - mid) @ to_me)
         return x if toward_me else -x
 
-    def _tsuppari(self, env, balance: float) -> float:
+    def _strike(self, env, balance: float) -> float:
         """Count my finished strikes and their impacts that drained; the reward for
-        the ones that ended this step (tsuppari's shaping)."""
+        the ones that ended this step (strike's shaping)."""
         if not env.strikes:
             return 0.0
         ev = env.strikes[self.i].events
         for s in ev[self._strikes_seen:]:
             open_ = not s["fist"] and s["region"] in ("head", "torso")
             self._strike_ends.append((s["t1"], open_))
-            if open_:
+            if open_ or (not s["fist"] and s.get("part") in STRIKE_ARMS):
                 self._blows.append((s["t1"], float(s["smack"])))
         self._strikes_seen = len(ev)
         r = 0.0
@@ -456,12 +539,12 @@ class SlotTracker:
             if ok and drain > 0.0:
                 self.drained += drain
                 self.blows += 1
-                if balance >= TSUPPARI_BAL:
-                    r += TSUPPARI_SCALE * drain
+                if balance >= STRIKE_BAL:
+                    r += STRIKE_SCALE * drain
         self._hits_seen = len(hits)
         while self._paid_window and env.t - self._paid_window[0][0] > 1.0:
             self._paid_window.popleft()
-        room = max(0.0, TSUPPARI_CAP - sum(p for _, p in self._paid_window))
+        room = max(0.0, STRIKE_CAP - sum(p for _, p in self._paid_window))
         r = min(r, room)
         if r > 0.0:
             self._paid_window.append((env.t, r))
@@ -471,24 +554,47 @@ class SlotTracker:
     def fits(self, kimarite: str | None, f: dict | None = None) -> bool:
         """Does a win (named `kimarite`, with kimarite.features `f`) count as playing
         the slot? By its elements (module docstring), not its name."""
-        if self.slot == "henka":           # whatever finished them, once they went past me
-            return self.passed
+        if self.slot == "dodge":           # whatever finished them, once they went past me, or turned aside
+            self.turned_aside = not self.passed and self._turned_aside()
+            return (self.passed or self.turned_aside) and self.clean_dodge()
         if kimarite is None or kimarite in SELF_INFLICTED:
             return False
         if self.slot in (None, OWN):
             return True
         el = elements(f or {})
-        if self.slot == "oshi":
-            return el["push"] and (el["belt"] or self.hand_push() >= OSHI_HAND or self.shove() >= OSHI_SHOVE)
-        if self.slot == "tsuppari":
-            return el["push"] and (self.drained >= TSUPPARI_DRAIN or self.blow() >= TSUPPARI_BLOW)
-        if self.slot == "hiki":
-            return el["pull"]
-        if self.slot == "yotsu":
-            return el["belt"] or kimarite in FINISHES["yotsu"]
-        if self.slot == "tsuri":
-            return kimarite in FINISHES["tsuri"] or (el["belt"] and self.carry_mean() >= TSURI_ASSIST)
+        if self.slot == "push":
+            return el["push"] and (el["belt"] or self.hand_push() >= PUSH_HAND or self.shove() >= PUSH_SHOVE)
+        if self.slot == "strike":
+            return el["push"] and (self.drained >= STRIKE_DRAIN or self.blow() >= STRIKE_BLOW)
+        if self.slot == "pull":
+            return el["pull"] or (kimarite in TWIST_DOWNS and not self.pushed())
+        if self.slot == "belt":
+            return el["belt"] or kimarite in FINISHES["belt"]
+        if self.slot == "lift":
+            return kimarite in FINISHES["lift"] or (el["belt"] and self.carry_mean() >= LIFT_ASSIST)
         return kimarite in FINISHES.get(self.slot, ())
+
+    def clean_dodge(self) -> bool:
+        """dodge: a brief touch at most (DODGE_TOUCH_MAX s in all) and not closing in on them
+        while they came on (mean speed toward them <= DODGE_CLOSE_MAX m/s)."""
+        close = self._close_sum / self._close_n if self._close_n else 0.0
+        return self.t_contact <= DODGE_TOUCH_MAX and close <= DODGE_CLOSE_MAX
+
+    def _turned_aside(self) -> bool:
+        """dodge: they went down / out moving sideways or on along their line (not driven back,
+        or at least as far aside as back) over the last DODGE_FIN_WINDOW s, with me
+        DODGE_FIN_BESIDE m or more off their line."""
+        if self.line is None or len(self._fin) < 2:
+            return False
+        u = np.asarray(self.line, float)[:2]
+        n = np.array([-u[1], u[0]])
+        _, _, b0 = self._fin[0]
+        _, a1, b1 = self._fin[-1]
+        mv = b1 - b0
+        along = float(mv @ u)
+        aside = abs(float(mv @ n))
+        return (float(np.linalg.norm(mv)) >= DODGE_FIN_MOVE and (along >= -DODGE_FIN_BACK or aside >= -along)
+                and abs(float((a1 - b1) @ n)) >= DODGE_FIN_BESIDE)
 
     def descriptors(self, t: float) -> dict:
         """Per-episode numbers (docs/strategies.md's descriptor column)."""
@@ -501,6 +607,9 @@ class SlotTracker:
                 "hand_push": round(self.hand_push(), 3),
                 "shove": round(self.shove(), 3),
                 "blow": round(self.blow(), 1),
-                "henka_side": round(self.side_at_meet if self.side_at_meet is not None else 0.0, 3),
+                "dodge_side": round(self.side_at_meet if self.side_at_meet is not None else 0.0, 3),
+                "dodge_close": round(self._close_sum / self._close_n if self._close_n else 0.0, 3),
+                "dodge_aside": float(self.turned_aside),
+                "dodge_touch": round(self.t_contact, 3),
                 "carried_peak": round(self.carried_peak, 3),
                 "lift_s": round(self.t_air, 3)}

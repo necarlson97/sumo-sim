@@ -157,11 +157,15 @@ static func times(spec: String, ev: Dictionary) -> Array:
 	return out
 
 
-## "1.2", "contact", "contact+0.3", "end-0.5" -> seconds within the replay, or null.
+## "1.2", "contact", "contact+0.3", "end-0.5" -> seconds within the replay, or null; up to
+## END_HOLD past its end ("end+1": the last frame with the verdict's icons popped in).
+const END_HOLD := 1.5     # s, replay_viewer.gd END_HOLD
+
+
 static func _time(s: String, ev: Dictionary):
 	s = s.strip_edges()
 	if s.is_valid_float():
-		return clampf(float(s), 0.0, ev["end"])
+		return clampf(float(s), 0.0, ev["end"] + END_HOLD)
 	var name := s
 	var off := 0.0
 	for sign in ["+", "-"]:
@@ -172,7 +176,7 @@ static func _time(s: String, ev: Dictionary):
 			break
 	if not ev.has(name):
 		return null
-	return clampf(float(ev[name]) + off, 0.0, ev["end"])
+	return clampf(float(ev[name]) + off, 0.0, ev["end"] + END_HOLD)
 
 
 ## Camera for `view` with wrestlers' pelvises at `pa` (A) and `pb` (B, or null

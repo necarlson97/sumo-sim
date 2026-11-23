@@ -102,9 +102,9 @@ powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept al
 #   --events prints the moments, --size=WxH
 & $godot --path $viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
 # a batch of episodes to look at: training conditions, or --unassisted as the gate judges
-.venv\Scripts\python.exe scripts\probe.py --goal hiki --n 8 [--helped on|off] [--set hand_hold=1] [--which best]
+.venv\Scripts\python.exe scripts\probe.py --goal pull --n 8 [--helped on|off] [--set hand_hold=1] [--which best]
 # compare variants on one policy snapshot and the same seeds, paired by seed
-.venv\Scripts\python.exe scripts\probe.py --goal hiki --n 64 --seed 2000 --model F:\snap\latest.zip --stage-set pull_pre_side=0.2 --out runs\probe\side
+.venv\Scripts\python.exe scripts\probe.py --goal pull --n 64 --seed 2000 --model F:\snap\latest.zip --stage-set pull_pre_side=0.2 --out runs\probe\side
 .venv\Scripts\python.exe scripts\probe_stats.py runs\probease runs\probe\side
 
 # policy showcase: drive a trained policy (starts scripts\showcase.py --serve itself)

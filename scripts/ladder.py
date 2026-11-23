@@ -163,10 +163,10 @@ LADDER = [
     # stand_perturbed policy; the strategy code z asks for a slot, and only a win by that
     # slot's play counts ("own" episodes: z = 0, any win). Episode types are the slots, so
     # each gets its own difficulty. Dials: the hand-hold (closer start, nearer B's edge,
-    # hiki's step back once touching; no walk-at-them hint since 2026-11-19), B's `strength` (below ~0.8 it falls on its own), `style` (the
+    # pull's step back once touching; no walk-at-them hint since 2026-11-19), B's `strength` (below ~0.8 it falls on its own), `style` (the
     # slot shaping, high -> a floor it keeps), `shikiri` (the share of episodes A starts
     # in shikiri at a bout's spacing, 0 -> 0.4; stages.ShikiriStart), `advance` (the share
-    # of episodes B is goto_opponent's policy, walking in and leaning, 0.3 -> 0.5; hiki
+    # of episodes B is goto_opponent's policy, walking in and leaning, 0.3 -> 0.5; pull
     # episodes at least the hand-hold's share). goto_opponent starts a fixed quarter of its
     # episodes in shikiri. A win pays win_bonus + the rest of the episode's top pay (since
     # 2026-11-19: before, stalling on them out-earned winning; the first run, archived as
@@ -174,23 +174,29 @@ LADDER = [
     dict(stage="drills_simple", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          # scored: the pass rules since 2026-11-20 (wins by elements: push / pull / belt,
          # the hatakikomi fix, relative winner_into); best.zip's 0.52 was from before them
-         # (hiki 0.85 on the old pelvis-yaw artifact), so it's re-scored on its next keep_best
-         # imitate (2026-11-21, train.py --imitate): helped hiki steps teach the help's arms,
-         # walk and hips from unhelped inputs (stages.Drills.action_help): helped hiki won 35
-         # of 48, unhelped 4, and hiki's difficulty sat at 0.3 for 7M steps
+         # (pull 0.85 on the old pelvis-yaw artifact), so it's re-scored on its next keep_best
+         # imitate (2026-11-21, train.py --imitate): helped pull steps teach the help's arms,
+         # walk and hips from unhelped inputs (stages.Drills.action_help): helped pull won 35
+         # of 48, unhelped 4, and pull's difficulty sat at 0.3 for 7M steps
          chunk=5e6, max_steps=40e6, gate=0.5, scored="elements-2026-11-20", imitate=1.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5))),
-    # drills_advanced: drills_simple's slots plus yotsu, tsuppari, henka, tsuri (stages.DrillsAll).
-    # hiki also learns to pull down a standing B (reach, grip, yank them toward me): its own
-    # episode type, "hiki_still" (stages.DrillsAll.type_slots: strategy code hiki, B never
-    # advancing, its own difficulty), beside "hiki" (B walking in); the hiki shaping adds the
-    # yank (stages.DrillsAll.hiki_yank, strategies.SlotTracker._yank).
-    # imitate: as drills_simple's, for hiki and the new slots' arm help (stages.DrillsAll.action_help)
+    # drills_advanced: drills_simple's slots plus belt, strike, dodge, lift (stages.DrillsAll).
+    # pull also learns to pull down a standing B (reach, grip, yank them toward me): its own
+    # episode type, "pull_still" (stages.DrillsAll.type_slots: strategy code pull, B never
+    # advancing, its own difficulty), beside "pull" (B walking in); the pull shaping adds the
+    # yank (stages.DrillsAll.pull_yank, strategies.SlotTracker._yank).
+    # imitate: as drills_simple's, for pull and the new slots' arm help (stages.DrillsAll.action_help)
+    # still_press (since 2026-11-23, stages.Drills.still_press): pull_still's B presses back into
+    # A once touched in this share of episodes, tapered with pull_still's own difficulty (a
+    # standing balance policy never puts its weight forward, so nothing could pull it down)
+    # z_gain / z_boost (since 2026-11-23, train.py): the strategy inputs learn 4x as fast, and the
+    # new slots' weak columns x3 once. After 20M steps their first-layer weights were 0.17-0.28
+    # against a typical input's 3.7 (push 1.2, pull 1.9) and every slot played the same knock-over
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0,
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, z_boost=3.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
-                         advance=(0.3, 0.5))),
+                         advance=(0.3, 0.5), still_press=(1.0, 0.5))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
@@ -1181,6 +1187,10 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--mirror", str(rung["mirror"]), "--mirror-ramp", str(int(rung.get("mirror_ramp", 2e6)))]
     if rung.get("imitate"):
         cmd += ["--imitate", str(rung["imitate"])]
+    if rung.get("z_gain"):
+        cmd += ["--z-gain", str(rung["z_gain"])]
+    if rung.get("z_boost"):
+        cmd += ["--z-boost", str(rung["z_boost"])]
     if rung.get("distill"):
         cmd += ["--distill", str(rung["distill"]), "--distill-fade", str(int(rung.get("distill_fade", 0)))]
     if rung.get("generations") or rung.get("economy"):

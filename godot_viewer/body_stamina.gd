@@ -38,7 +38,7 @@ extends Control
 ## meditate-N, "own" ("your call") -> meditate-4), in the card's light shade
 ## (the walk pad's): a little figure whose reaching edge (the art's left)
 ## meets the head's outline (STRAT_TUCK px inside it), as if pushing, pulling
-## or punching it; the ones that reach for nothing (henka's dodge, the free
+## or punching it; the ones that reach for nothing (dodge's dodge, the free
 ## slots' meditating) just clear of the head. All stand the same height, their
 ## bottom STRAT_LIFT px above the shoulder. None in stages that ask no strategy, or
 ## older replays.
@@ -110,7 +110,10 @@ const FEET_DIP := -4.0
 const PAD_TUCK := -1.5
 const STRAT_ICON := 27.0        # strategy icon size (the art's square), px
 const STRAT_TUCK := 0.0         # how far its left edge goes in behind the head's outline
-const STRAT_REACH := ["oshi", "tsuppari", "yotsu", "hiki"]   # icons that touch the head; the rest sit by it
+## replays from before 2026-11-23 name the slots by sumo style (strategies.py LEGACY)
+const LEGACY_SLOTS := {"oshi": "push", "tsuppari": "strike", "yotsu": "belt", "henka": "dodge",
+	"hiki": "pull", "tsuri": "lift"}
+const STRAT_REACH :=["push", "strike", "belt", "pull"]   # icons that touch the head; the rest sit by it
 const STRAT_GAP := 1.0          # px between a sitting icon and the head's outline
 const STRAT_LIFT := 0.0         # px between every icon's bottom and the shoulder's top
 const STANCES := 6              # assets/icons/strategy/crouch-0 (lowest) .. crouch-5 (standing)
@@ -419,6 +422,7 @@ static func ring_px(r) -> float:
 func _add_strategy(slot: String) -> void:
 	if slot == "":
 		return
+	slot = LEGACY_SLOTS.get(slot, slot)
 	var art_name := "meditate-4" if slot == "own" else slot.replace("own-", "meditate-")
 	var tex := DirPad.icon(art_name, "icons/strategy")
 	if tex == null:

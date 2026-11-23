@@ -28,7 +28,7 @@ extends RefCounted
 ## 1 - (1 - a)(1 - b), so heavy traffic tops out at the second tone.
 ##
 ## Viewer: on by default (`--clay=0` turns it off): this bout's marks (and a
-## honbasho bout's earlier ones that basho); `--clay-from=DIR[,DIR2]` (globs allowed, e.g. `DIR/*_hiki_*.json`)
+## honbasho bout's earlier ones that basho); `--clay-from=DIR[,DIR2]` (globs allowed, e.g. `DIR/*_pull_*.json`)
 ## adds those replays as the earlier bouts, in name order, `--clay-bouts=N` the
 ## last N of them, `--clay-per-day=K` (10).
 

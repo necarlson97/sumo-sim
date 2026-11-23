@@ -594,6 +594,7 @@ class SumoEnv(gym.Env):
         self.goal_log = []        # per frame, the spot the stage wants reached (world xy m, None = none; Stage.goal_spot)
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.plan_log = []        # per frame, a planned catch footstep (recover.FootstepPlan.row, None = none; Stage.footstep_plan_now)
+        self.help_log = []        # per frame, what a drill's helpers did (Stage.help_row: a dict, None = nothing)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
@@ -647,6 +648,7 @@ class SumoEnv(gym.Env):
         for w in self.wrestlers:
             w.grip_scale = 1.0            # (a stage's reset may lower it: Drills.grip)
             w.grip_allow = None           # (a stage's helper may narrow it: Drills.shape_action)
+            w.grip_snap = None            # (a stage's hand-hold may set it: Drills.belt_snap)
         self.stage.reset(self, self.rng)
         self.stage.pending_type = None    # (a stage that didn't draw one, e.g. a forced goal)
         # an intimidating wrestler's opponent comes to the tachiai already drained
@@ -889,6 +891,7 @@ class SumoEnv(gym.Env):
         self.goal_log.clear()
         self.stall_log.clear()
         self.plan_log.clear()
+        self.help_log.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -1553,7 +1556,9 @@ class SumoEnv(gym.Env):
                 info = imitate_info(imi)
                 o = np.array(obs, dtype=np.float32, copy=True)
                 o[info["t_idx"]] = info["t_vals"]
-                target = pol(o)
+                target = np.asarray(pol(o), dtype=float)
+                if target.shape[0] < N_ACTIONS:     # an older policy without the newest actions: 0 (as widened)
+                    target = np.concatenate([target, np.zeros(N_ACTIONS - target.shape[0])])
         if target is None:
             sl["imitate"].append(None)
         else:
@@ -1578,6 +1583,7 @@ class SumoEnv(gym.Env):
         p = self.stage.footstep_plan_now(self) if self._controlled is None else None
         self.plan_log.append(None if p is None else [int(p[0]), round(float(p[1]), 4), round(float(p[2]), 4),
                                                      int(p[3]), round(float(p[4]), 3), round(float(p[5]), 2)])
+        self.help_log.append(self.stage.help_row(self) if self._controlled is None else None)
         t = round(self.rec_t, 3)
         for w, log, ev in zip(self.wrestlers, self.face_log, self._face_pending):
             if not log["stamina"]:      # the episode's first frame: its strategy slot (constant)

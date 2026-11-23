@@ -466,6 +466,11 @@ def main():
                          "docs/hand_holds.md), the squared "
                          "gap between the policy's mean action and the help's, from the inputs an unhelped episode "
                          "shows; sumo/symmetric_ppo.py set_imitate. 0 = off")
+    ap.add_argument("--z-gain", type=float, default=1.0,
+                    help="the strategy block's first-layer weights learn this x as fast (SymmetricPPO.set_input_gain)")
+    ap.add_argument("--z-boost", type=float, default=1.0,
+                    help="once per run (marker z_boost.txt in the run): the strategy block's first-layer columns "
+                         "that are trained but weak (actor norm under 0.5) x this, actor and critic")
     ap.add_argument("--anchor", type=float, default=0.0,
                     help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
                          "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
@@ -818,6 +823,28 @@ def main():
                          teacher_eps=a_vn.epsilon, free=free_dims)
         print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}"
               + (f", leaving actions {free_dims} free" if free_dims else ""), flush=True)
+
+    if args.z_gain != 1.0 or args.z_boost != 1.0:
+        from sumo.env import block_slices
+        zc = list(range(*block_slices()["strat"].indices(OBS_DIM)))
+        if args.z_gain != 1.0:
+            if not hasattr(model, "set_input_gain"):
+                raise SystemExit("--z-gain needs SymmetricPPO (mirror, distill, anchor or imitate on)")
+            model.set_input_gain(zc, args.z_gain)
+            print(f"z gain {args.z_gain}: strategy inputs {zc[0]}..{zc[-1]} learn {args.z_gain}x as fast", flush=True)
+        marker = os.path.join(run_dir, "z_boost.txt")
+        if args.z_boost != 1.0 and not os.path.exists(marker):
+            ex = model.policy.mlp_extractor
+            wa = ex.policy_net[0].weight.data
+            norms = wa[:, zc].norm(dim=0)
+            weak = [c for c, n in zip(zc, norms.tolist()) if 0.0 < n < 0.5]
+            with torch.no_grad():
+                for net in (ex.policy_net, ex.value_net):
+                    net[0].weight.data[:, weak] *= args.z_boost
+            with open(marker, "w") as f:
+                f.write(f"{args.z_boost} x columns {weak} (actor norms {[round(n, 3) for n in norms.tolist()]})\n")
+            print(f"z boost {args.z_boost}: columns {weak} (actor norms before {[round(n, 3) for n in norms.tolist()]})",
+                  flush=True)
 
     if args.imitate > 0:
         if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh):

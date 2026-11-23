@@ -136,8 +136,9 @@ success at their nominal shares, whatever the teacher samples.
 
 **Strategy code** (`z`), **slot**: what a drill or bout asks the policy to play, a
 one-hot over `env.STRAT_K` (8) slots at the end of the actor's inputs; all zero =
-"your call", which every stage before the drills sees. **Named slots** (oshi,
-tsuppari, yotsu, henka, hiki) have a meaning, a shaping reward and a group of
+"your call", which every stage before the drills sees. **Named slots** (push,
+strike, belt, dodge, pull, lift; until 2026-11-23 named for sumo styles: oshi, tsuppari,
+yotsu, henka, hiki, tsuri, which still read as these through `strategies.LEGACY`) have a meaning, a shaping reward and a group of
 finishes (`sumo/strategies.py`); the rest are free slots, unused until the
 discriminator (`docs/strategies.md`). In the drills each slot (and "own", z = 0) is
 an episode type.
@@ -207,7 +208,7 @@ gets a velocity hint (the velocity-command inputs ask for a walk at the spot, sc
 by the hand-hold); goto_opponent starts nearer the opponent, with its gaze blended
 toward their head, and in a share of episodes equal to the hand-hold a spot inside
 them as goto_facing's goal, with its facing command turned to them; the drills start nearer, with the pair shifted toward
-the bales behind the opponent and a velocity hint at them (backward, for hiki, once
+the bales behind the opponent and a velocity hint at them (backward, for pull, once
 touching), and in a share of episodes equal to the hand-hold the hands put all the way
 onto their spots on the opponent (a part-way blend left them short); their `strength` dial, apart from the hand-hold, sets the opponent's
 muscles, and `style` the strategy shaping; recover lowers gravity (to half at full help, its
@@ -217,9 +218,9 @@ through `Stage.hand_hold_prior` (blended in by `shape_action`; the policy's own
 action stays `env.raw_action`).
 
 **Helped imitation**: PPO credits the policy's own sampled action, which a drill's arm
-help overrides, so helped wins alone taught the move nothing (helped hiki won 35 of 48,
-unhelped 4). On helped steps of a help declared "imitate" (`Stage.action_help`: hiki;
-drills_advanced's yotsu, tsuppari, tsuri too), `train.py --imitate`
+help overrides, so helped wins alone taught the move nothing (helped pull won 35 of 48,
+unhelped 4). On helped steps of a help declared "imitate" (`Stage.action_help`: pull;
+drills_advanced's belt, strike, lift too), `train.py --imitate`
 (the rung's `imitate`) adds a term pulling the policy's mean action toward what the help
 did (arms, and the walk command and hips it steered through the velocity hint and asked
 height), from the inputs an unhelped episode shows (no hint, the unhelped height ask),
@@ -236,7 +237,9 @@ with those files starts its difficulty from them.)
 **Assist / aid**: training wheels that *fade out* over a rung's steps on a
 fixed schedule, not a gate (`assist_level`, `aid_level`, `guide_scale` in
 `Locomotion`; the walking rungs). They are off in gate evaluations. Not a
-difficulty. (crouch_walk's training wheels follow its hand-hold instead.)
+difficulty. (crouch_walk's training wheels follow its hand-hold instead.) Don't use
+the training wheels, or any spring on the body, for new help: the wrestler hangs on it
+(docs/hand_holds.md "Don't: springs on the body").
 
 **Eval bodies**: the five fixed bodies the gate is judged on at a given body
 difficulty (`roster.eval_bodies`): median, giant, tiny, tall_light, short_heavy.

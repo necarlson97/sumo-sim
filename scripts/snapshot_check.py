@@ -10,8 +10,8 @@ reusable, for branching). A plain re-run from reset checks the episode is determ
 all, and that taking a snapshot doesn't disturb it.
 
 Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --policy,
-recording, joint loads tracked, as bout.run_bout runs them) and `recover` (the recover
-stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy).
+recording, joint loads tracked, as bout.run_bout runs them), `recover` (the recover
+stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist).
 
     .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills] [--at 0.6] [--until 8.0] [--seed 4]
 
@@ -74,10 +74,20 @@ def make(case: str, args):
         pol = FrozenPolicy(args.policy)
         env.stages[0]._policy = pol
         return env, pol
-    if case == "drills":             # helped hiki: the arm help, leg hint and imitation targets
+    if case == "drills":             # helped pull: the arm help, leg hint and imitation targets
         env = SumoEnv("drills_simple", record=True)
         env.set_dials({"hand_hold": 1.0})
-        env.stage.set_goal("hiki")
+        env.stage.set_goal("pull")
+        return env, FrozenPolicy(args.policy)
+    if case == "belt":               # drills_advanced belt at full hand-hold: the sticky belt (Wrestler.grip_snap)
+        env = SumoEnv("drills_advanced", record=True)
+        env.set_dials({"hand_hold": 1.0})
+        env.stage.set_goal("belt")
+        return env, FrozenPolicy(args.policy)
+    if case == "lift":               # drills_advanced lift at full hand-hold: the close start, sticky belt, lift assist
+        env = SumoEnv("drills_advanced", record=True)
+        env.set_dials({"hand_hold": 1.0})
+        env.stage.set_goal("lift")
         return env, FrozenPolicy(args.policy)
     env = SumoEnv("recover", record=True)
     env.set_dials({"hand_hold": 1.0})
