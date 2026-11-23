@@ -628,24 +628,32 @@ def levels(seeds: int, procs: int, levels_=(1.0, 0.5, 0.0)):
 
 
 # ---------------------------------------------------------------------- record
-def record(levels_=(1.0, 0.0), seed=100):
+def record(levels_=(1.0, 0.0), seeds=(100,), out=None):
+    """Each best plan at each level and seed, one replay each (meta "success": the legs rule's
+    verdict, so the replay grid tags PASS / FAIL). `out`: a folder (default the set's)."""
     from sumo.replay import export_replay
+    out = out or OUT
+    os.makedirs(out, exist_ok=True)
     table = _load(BEST)
     index = []
     for key, best in table.items():
         mv, a, b = key.split(":")
+        lab = Lab(mv, a, b, record=True)
         for lv in levels_:
-            lab = Lab(mv, a, b, record=True)
-            r = lab.run(best["knobs"], seed, lv)
-            how = ("A fell" if r["a_fell"] else f"B {r['kimarite']}" if r["b_down"] else "no finish")
-            name = f"{mv}__{a}__{b}__help{lv:g}.json"
-            meta = {"stage": "leg lab", "note": f"{mv} help {lv:g}: {how}{' (fits)' if r['fits'] else ''}",
-                    "leg_lab": {"move": mv, "a": a, "b": b, "level": lv, "knobs": best["knobs"],
-                                **{k: v for k, v in r.items()}}}
-            export_replay(lab.env, lab.env.frames, os.path.join(OUT, name), meta=meta)
-            index.append({"file": name, **meta["leg_lab"]})
-            print(f"recorded {name}: {meta['note']}", flush=True)
-    with open(os.path.join(OUT, "index.json"), "w") as fh:
+            for seed in seeds:
+                r = lab.run(best["knobs"], seed, lv)
+                how = ("A fell" if r["a_fell"] else f"B {r['kimarite']}" if r["b_down"] else "no finish")
+                tail = "" if len(seeds) == 1 else f"__s{seed}_{'pass' if r['fits'] else 'fail'}"
+                name = f"{mv}__{a}__{b}__help{lv:g}{tail}.json"
+                meta = {"stage": "leg lab", "success": bool(r["fits"]),
+                        "note": f"{mv} {a} vs {b}, help {lv:g}, seed {seed}: {how}"
+                                f"{' (legs win)' if r['fits'] else ''}",
+                        "leg_lab": {"move": mv, "a": a, "b": b, "level": lv, "seed": seed,
+                                    "knobs": best["knobs"], **{k: v for k, v in r.items()}}}
+                export_replay(lab.env, lab.env.frames, os.path.join(out, name), meta=meta)
+                index.append({"file": name, **meta["leg_lab"]})
+                print(f"recorded {name}: {meta['note']}", flush=True)
+    with open(os.path.join(out, "index.json"), "w") as fh:
         json.dump({"type": "leg_lab", "runs": index}, fh, indent=1)
 
 
@@ -654,6 +662,9 @@ def main():
     ap.add_argument("--search", action="store_true")
     ap.add_argument("--levels", action="store_true")
     ap.add_argument("--record", action="store_true")
+    ap.add_argument("--record-seeds", type=int, default=1, help="--record: seeds per plan (from 100)")
+    ap.add_argument("--record-levels", default="1,0", help="--record: help levels")
+    ap.add_argument("--out", default=None, help="--record: folder (default the set's)")
     ap.add_argument("--show", help="move:A:B, the best (or starting) plan step by step")
     ap.add_argument("--move", default="both", choices=["hook", "grab", "both"])
     ap.add_argument("--set", default="core")
@@ -672,7 +683,8 @@ def main():
     if a.levels:
         levels(a.seeds, a.procs, tuple(float(x) for x in a.level_list.split(",")))
     if a.record:
-        record()
+        record(tuple(float(x) for x in a.record_levels.split(",")), tuple(range(100, 100 + a.record_seeds)),
+               a.out and os.path.abspath(a.out))
     if a.show:
         mv, l, b = a.show.split(":")
         knobs = _load(BEST).get(a.show, {}).get("knobs", start_knobs(mv))

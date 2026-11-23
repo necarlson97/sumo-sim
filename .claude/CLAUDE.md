@@ -410,11 +410,14 @@ planned "legs" slot's two moves and their sticky-contact helps before any traini
 it is there; help: the sliding foot, a capped force drawing A's foot round behind B's shin once A's
 lower leg is within 20 cm of it; `LEG_LATCH=1` adds the older latch, `LEG_SLIDE*` env vars try others; `LEG_FADE` how a help fades with its level)
 and a scripted **grab** (in low, both hands to one thigh, lift and drive; help: the sticky thigh,
-`grip_snap` within 20 cm onto it and a wrap-strength hold), against the drill dummy. A win fits when B
-goes down off the attacked leg (foot in hook position / thigh held, and that foot unloaded, in the last 0.5 s).
+`grip_snap` within 20 cm onto it and a wrap-strength hold), against the drill dummy. A win is judged
+by the legs slot's own rule, `strategies.LegsWatch` (B down after I worked on one of their legs while
+its foot bore weight, that foot then unloaded; docs/strategies.md "Legs"), not by kimarite's names.
 `--search [--move hook|grab] [--set S] [--pairs core|A:B,..]` (CMA-ES over each plan, 4 seeds a
 plan) merges into `runs/leg_lab/<set>/best.json`, `--levels [--seeds 16]` plays the best plans on
-fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-1 and help-0 replays, `--show move:A:B`.
+fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-1 and help-0 replays
+(`--record-seeds N --record-levels 1 --out DIR`: N seeds each, named `..._sNNN_pass|fail.json`, meta
+"success" the rule's verdict, for the replay grid's PASS / FAIL), `--show move:A:B`.
 
 The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
 help (`Drills.thrust_*`, `strike_walk`, `strike_up` / `strike_spread`; `thrust_mode` "clock" or
