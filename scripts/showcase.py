@@ -20,8 +20,9 @@ The wrestler is the run's own body. It runs at real time (50 Hz control). A
 fall resets after 1.5 s; weights that change on disk (latest.zip every 250k
 training steps) are picked up without a reset.
 
---serve: the scene starts this itself (.venv) if nothing is listening on the
-port, and stops it on exit. Protocol, one JSON object per line:
+--serve: the scene starts this itself (.venv, --log runs/showcase_server.log) if
+nothing is listening on the port, and stops it on exit; scripts/showcase.ps1 runs
+both with the server in the terminal, so its output shows there. Protocol, one JSON object per line:
   server -> viewer  {"type": "setup", "replay": a one-frame replay (sumo/replay.py,
                     for the viewer's bodies, faces, ground), "controls": schema,
                     "policy": {...}, "stages": [...], "policies": [...]}
@@ -44,7 +45,14 @@ import sys
 import tempfile
 import time
 
-import numpy as np
+# --log PATH: everything this prints, tracebacks included, goes to PATH (the scene starts
+# the server with no console and shows the log's last line if it exits). First, so an
+# import error is caught too.
+if "--log" in sys.argv[:-1]:
+    _log = open(sys.argv[sys.argv.index("--log") + 1], "w", buffering=1, encoding="utf-8")
+    sys.stdout = sys.stderr = _log
+
+import numpy as np  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
@@ -54,7 +62,7 @@ from sumo import run_dirs  # noqa: E402
 from sumo.body import pelvis_height  # noqa: E402
 from sumo.controls import controls_for  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
-from live import current_ladder_run, parse_ok, parse_run  # noqa: E402
+from live import current_ladder_run, parse_ok, parse_run, run_info  # noqa: E402
 
 RESET_AFTER = 1.5          # s after a fall
 SHOVE_TIME = 0.15          # s
@@ -119,11 +127,30 @@ class Session:
         p = gait_params(reload=True)
         for w in self.env.wrestlers:
             w.gait.p = p
-        self.controls = controls_for(self.env.stage)
+        self.dials = self._own_dials()
+        self.controls = controls_for(self.env.stage, self.env)
         self.falls = 0
         self.shove = None          # (force world N, s left)
         self.check_t = 0.0
         self.reset()
+
+    def _own_dials(self) -> dict:
+        """In its own stage, the run's dials where its training has got to (run_info.json
+        and difficulty.json, as live.py shows a run): the speeds, depths and shoves it
+        trains at now, so the controls' ranges are those. The run's own body either way, and
+        no hand-hold: the showcase is the policy alone."""
+        from sumo import difficulty as difficulty_mod
+        info = run_info(self.run) if self.stage_name == self.own_stage else None
+        dials = difficulty_mod.parse_dials((info or {}).get("dials") or "")
+        if not dials:
+            return {}
+        state = difficulty_mod.load(run_dirs.path(self.run)) or {}
+        vals = difficulty_mod.dial_values(dials, float(state.get("difficulty", 0.0)))
+        vals = {k: v for k, v in vals.items() if k not in ("body", "hand_hold")}
+        if vals:
+            self.env.set_dials(vals)
+        st = self.env.stage
+        return {k: round(float(getattr(st, a)), 3) for k, a in st.DIALS.items() if hasattr(st, a)}
 
     # ------------------------------------------------------------------ episode
     def reset(self):
@@ -202,7 +229,7 @@ class Session:
         except Exception:
             steps = None
         return {"run": self.run, "which": self.which, "stage": self.stage_name, "own_stage": self.own_stage,
-                "wrestler": self.wrestler or "median", "live": run_dirs.is_live(self.run),
+                "wrestler": self.wrestler or "median", "live": run_dirs.is_live(self.run), "dials": self.dials,
                 "saved": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.mtime)), "steps": steps}
 
     def setup_msg(self) -> dict:
@@ -340,6 +367,8 @@ def check(run: str, which: str, stage: str | None):
     ses = Session(run, which, stage)
     known = {c["id"] for c in ses.controls.schema()}
     print(f"{ses.run} {ses.which} in {ses.stage_name}; controls: {', '.join(known) or 'none'}")
+    if ses.dials:
+        print("dials (its training now): " + ", ".join(f"{k} {v:g}" for k, v in ses.dials.items()))
     print(f"{'part':14s} {'asked m/s':>11s} {'got m/s':>11s} {'turned deg/s':>13s} {'hips':>11s}  result")
     for name, secs, inp in DRIVE:
         if any(k not in known for k in inp):
@@ -378,6 +407,7 @@ def main():
     ap.add_argument("--which", default=None, choices=["best", "latest"])
     ap.add_argument("--stage", default=None, help="stage to run the policy in (its own, or one it rehearsed)")
     ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--log", default=None, help="write all output (tracebacks too) to this file")
     ap.add_argument("--once", action="store_true", help="--serve: exit when the viewer disconnects")
     args = ap.parse_args()
     if args.list:

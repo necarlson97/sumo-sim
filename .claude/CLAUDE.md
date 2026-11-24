@@ -370,7 +370,7 @@ from -1 to `GaitParams.c_top` (3.5), +1 the walk's 0.6 m/s, each unit past it `v
 m/s more (~4.1 m/s at the top on the median); past +1 strides are sized for the body's own speed
 plus `stride_lead`, and the jog's own `*_jog` params blend in by that speed up to `v_jog`, while
 the feet's target slew (`RUN_FOOT_SPEED`) and the joint PD's velocity target (`Wrestler.qd_des`)
-open up by the jog share (`Gait.jog`). Below +1 nothing changed. The action vector is 36 wide
+open up by the jog share (`Gait.jog`); past `v_fly0` (1.8 m/s x sqrt(k)) the swing share rises into a flight phase (`swing_fly`), the gait clock reward and touchdown bonus following it (`Gait.swing_now`). Below +1 nothing changed. The action vector is 36 wide
 (the march and the sprint were removed 2026-11-24; older 38-wide policies lose their last two
 outputs on load). In the lab: hold F (or the right trigger) to take the forward command toward
 c_top, `--cmd=2,0`; `walk_lab.py --eval --run`, `tune_gait.py --space jog`. Ghosts in the walk lab
@@ -469,13 +469,18 @@ the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag or
 The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
 user's control (keys, gamepad, on-screen stick / turn bar / panel). Like the walk lab
 it starts its server, `scripts/showcase.py --serve` (port 8766), from `.venv` and
-stops it on exit; `-- --run=median_crouch_walk --which=best|latest --stage=NAME`
+stops it on exit (its output in `runs/showcase_server.log`, whose last line the scene shows if
+it dies); `scripts\showcase.ps1 [-Run R] [-Which W] [-Stage S] [-Check] [-List]` runs the server
+in the terminal and the scene beside it, restarting the server if it dies; `-- --run=median_crouch_walk --which=best|latest --stage=NAME`
 pick the policy (default: the ladder's current rung) and the stage it runs in (its
 own or one it rehearsed); the panel switches both live. What it can be asked for
 comes from the stage, not the policy: `sumo/controls.py` has an adapter per stage
 family (none / walk + turn / + hip height) that sends a control schema and writes
 the inputs into the stage's command; a new stage family needs a new adapter there,
-not viewer changes. Turning is steered (the policies never trained on it; see
+not viewer changes; the run rung has its own (`RunControls`: the stick sets Run's target speed,
+its own ramp carries the asked speed there). In its own stage a run plays at its dials where
+training has got to (run_info + difficulty.json; no hand-hold), so the controls' ranges are what
+it trains at now. Turning is steered (the policies never trained on it; see
 `WalkControls`). The scene embeds main.tscn's replay viewer in streaming mode
 (`load_replay_data`, `stream_pose`). Still: `-- --shot=F:\abs\out.png [--at=S]
 [--inputs=move=1,0;height=0.8;turn=0.5]`. Headless drive of a policy through every

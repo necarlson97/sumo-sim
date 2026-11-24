@@ -20,7 +20,9 @@ extends Node3D
 ## panel. On the ground: the asked-for velocity (coral) and the real one (ink).
 ##
 ## If nothing is listening on the port, the scene starts the server itself
-## (the repo's .venv python, passing --run / --which / --stage) and stops it on exit.
+## (the repo's .venv python, passing --run / --which / --stage) and stops it on exit;
+## its output goes to runs/showcase_server.log, whose last line shows here if it
+## exits. scripts/showcase.ps1 runs the server in a terminal and this scene beside it.
 ##
 ## Still: `-- --shot=F:\abs\out.png [--at=S] [--inputs=move=1,0;height=0.8;turn=0.5]`
 ## applies the inputs from t = 1 s and saves the frame at sim time S (default 5).
@@ -40,6 +42,8 @@ var server_args := PackedStringArray()
 var tcp := StreamPeerTCP.new()
 var rx := PackedByteArray()
 var server_pid := -1
+var server_log := ""           # the server we started: its --log file
+var server_failed := false     # it exited before (or after) connecting: stop retrying
 var connect_wait := 0.0
 var connect_tries := 0
 var status_text := "connecting…"
@@ -139,16 +143,38 @@ func _launch_server() -> void:
 	var py := root.path_join(".venv/Scripts/python.exe")
 	if not FileAccess.file_exists(py):
 		py = root.path_join(".venv/bin/python")
+	server_log = root.path_join("runs/showcase_server.log")
 	var args := PackedStringArray(["-u", root.path_join("scripts/showcase.py"), "--serve", "--once",
-		"--port", str(port)])
+		"--port", str(port), "--log", server_log])
 	args.append_array(server_args)
 	server_pid = OS.create_process(py, args)
 	status_text = "starting scripts/showcase.py --serve …" if server_pid > 0 else "could not start %s" % py
 
 
+func _server_exited() -> bool:
+	# the server we started has died: say why (its log's last line) and stop waiting
+	if server_pid <= 0 or OS.is_process_running(server_pid):
+		return false
+	server_pid = -1
+	server_failed = true
+	var last := ""
+	var text := FileAccess.get_file_as_string(server_log)
+	for line in text.split("\n"):
+		if line.strip_edges() != "":
+			last = line.strip_edges()
+	if text != "":
+		printerr("showcase.py exited; its log (%s):\n%s" % [server_log, text])
+	status_text = "showcase.py exited: %s  (all of it: %s)" % [last if last != "" else "no output", server_log]
+	return true
+
+
 func _poll_server(delta: float) -> void:
 	tcp.poll()
 	var st := tcp.get_status()
+	if server_failed:
+		return
+	if st != StreamPeerTCP.STATUS_CONNECTED and _server_exited():
+		return
 	if st == StreamPeerTCP.STATUS_CONNECTED:
 		var n := tcp.get_available_bytes()
 		if n > 0:

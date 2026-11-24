@@ -26,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 
 from .wrestler import A_GAIT
-from .stages import CrouchWalk, Locomotion, Pushes, ShikiriRise, Strafe, WalkBackward, WalkForward, _wrap, _yaw_of
+from .stages import CrouchWalk, Locomotion, Pushes, Run, ShikiriRise, Strafe, WalkBackward, WalkForward, _wrap, _yaw_of
 
 DEAD = 0.05            # stick deflection below this is zero
 
@@ -253,7 +253,60 @@ class CrouchControls(WalkControls):
                 "h_now": round(float(self.stage.h_now), 3)}
 
 
-def controls_for(stage) -> Controls:
+class RunControls(WalkControls):
+    """The run rung (stages.Run): forward only, from standing up to the body's top speed
+    (Run.top_speed, ~4.1 m/s on the median), plus the walk's turn. Run.perturb rewrites the
+    asked speed every step from its own targets, easing toward them at its training rates
+    (rise_rate, decel); so the stick sets that target (`v_target`) and the stage's own ramp
+    carries the asked speed there, as in training. Its episodes are pinned to the "stand"
+    type (no ramp, lunge or shikiri start) and its own target changes are off."""
+    turn_creep = 0.05      # m/s asked while only turning: keeps Run's gait clock running
+
+    def __init__(self, stage, env=None):
+        self.top = float(stage.top_speed(env)) if env is not None else 4.0
+        super().__init__(stage)
+
+    def speeds(self) -> dict[str, tuple[float, float]]:
+        return {"forward": (0.0, self.top)}
+
+    def schema(self) -> list[dict]:
+        out = super().schema()
+        out[0] = {**out[0], "label": "run",
+                  "tip": "Asked forward speed, from standing to the body's top; the stage eases the "
+                         "asked speed toward it at its training rates."}
+        return out
+
+    def prepare(self, env):
+        Controls.prepare(self, env)
+        self.stage.force_type = "stand"
+
+    def begin(self, env):
+        Controls.begin(self, env)
+        st = self.stage
+        self.top = float(st.top_speed(env))
+        st._ramp = st._lunge = False
+        st.next_change = float("inf")      # the person picks the target
+        st.v_target = st.v_now = 0.0
+        st._set_speed(env)
+
+    def apply(self, env):
+        Controls.apply(self, env)
+        st = self.stage
+        turn = float(self.inputs.get("turn", 0.0))
+        if abs(turn) > DEAD:
+            st.face_yaw = float(_wrap(_yaw_of(env.me, env.data) + self.face_lead * turn))
+            st.cmd_world["face_yaw"] = st.face_yaw
+        v = float(self.velocity()[0])
+        st.v_target = v if v > 0 or abs(turn) <= DEAD else self.turn_creep
+        st.next_change = float("inf")
+
+    def status(self, env) -> dict:
+        return {**super().status(env), "v_target": round(float(self.stage.v_target), 3)}
+
+
+def controls_for(stage, env=None) -> Controls:
+    if isinstance(stage, Run):
+        return RunControls(stage, env)
     if isinstance(stage, CrouchWalk):
         return CrouchControls(stage)
     if isinstance(stage, Locomotion):
