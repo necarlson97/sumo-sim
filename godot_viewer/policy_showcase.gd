@@ -2,8 +2,15 @@ extends Node3D
 ## The policy showcase: a trained policy driven live by you, from
 ## scripts/showcase.py --serve (which runs the policy in its stage at real time).
 ##
-##   godot --path godot_viewer res://policy_showcase.tscn -- [--run=RUN] [--which=best|latest]
-##         [--stage=NAME] [--port=8766]
+##   godot --path godot_viewer res://policy_showcase.tscn -- [--mode=play|rung] [--run=RUN]
+##         [--which=best|latest] [--stage=NAME] [--port=8766]
+##
+## Play mode (the default; sumo/controls.py PlayControls): the policy driven like a game
+## character. Left stick / WASD walks relative to the camera, right stick / drag turns
+## the camera, B / Shift held sprints (turning to where you push), L3 / C crouches,
+## d-pad / Q E sets the crouch's depth, R3 / F held faces the camera's way. The
+## bumpers, triggers and face buttons other than B are left free. Bindings come from
+## the schema ("keys", "pad"). Rung mode, below, is the stage's own command.
 ##
 ## What you can ask for comes from the server: each stage family offers its own
 ## controls (sumo/controls.py), sent as a schema, and this scene binds them to
@@ -64,6 +71,16 @@ var stick_id := ""
 var axis_id := ""
 var slider_id := ""
 var toggle_id := ""
+var play := false              # play mode: twin stick, camera-relative, bindings from the schema
+var cam_id := ""               # the "camera" input: the camera's yaw, MuJoCo's frame
+const PAD_NAMES := {"A": JOY_BUTTON_A, "B": JOY_BUTTON_B, "X": JOY_BUTTON_X, "Y": JOY_BUTTON_Y,
+	"LEFT_STICK": JOY_BUTTON_LEFT_STICK, "RIGHT_STICK": JOY_BUTTON_RIGHT_STICK,
+	"LEFT_SHOULDER": JOY_BUTTON_LEFT_SHOULDER, "RIGHT_SHOULDER": JOY_BUTTON_RIGHT_SHOULDER,
+	"DPAD_UP": JOY_BUTTON_DPAD_UP, "DPAD_DOWN": JOY_BUTTON_DPAD_DOWN, "DPAD_LEFT": JOY_BUTTON_DPAD_LEFT,
+	"DPAD_RIGHT": JOY_BUTTON_DPAD_RIGHT, "START": JOY_BUTTON_START, "BACK": JOY_BUTTON_BACK}
+const PAD_LABELS := {"B": "B", "LEFT_STICK": "L3", "RIGHT_STICK": "R3", "DPAD_UP": "d-pad ↑",
+	"DPAD_DOWN": "d-pad ↓", "A": "A", "X": "X", "Y": "Y"}
+const CAM_RATE := Vector2(2.6, 1.6)   # rad/s the right stick turns the camera (yaw, pitch)
 var inputs := {}               # id -> value, as sent
 var sent := ""
 var send_t := 0.0
@@ -102,7 +119,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--port="):
 			port = int(arg.substr(7))
-		elif arg.begins_with("--run=") or arg.begins_with("--which=") or arg.begins_with("--stage="):
+		elif (arg.begins_with("--run=") or arg.begins_with("--which=") or arg.begins_with("--stage=")
+				or arg.begins_with("--mode=")):
 			var kv := arg.substr(2).split("=", true, 1)
 			server_args.append_array(["--" + kv[0], kv[1]])
 		elif arg.begins_with("--shot="):
@@ -272,6 +290,8 @@ func _on_setup(data: Dictionary) -> void:
 	axis_id = ""
 	slider_id = ""
 	toggle_id = ""
+	cam_id = ""
+	play = str(data.get("mode", "rung")) == "play"
 	var server_inputs: Dictionary = data.get("inputs", {})
 	inputs = {}
 	for c in schema:
@@ -293,6 +313,14 @@ func _on_setup(data: Dictionary) -> void:
 				if toggle_id == "":
 					toggle_id = id
 				inputs[id] = bool(server_inputs.get(id, c.get("default", false)))
+			"hold":
+				inputs[id] = false
+			"camera":
+				cam_id = id
+				# start looking the way the wrestler faces (its yaw, from the server)
+				var yaw := float(server_inputs.get(id, 0.0))
+				cam_yaw = atan2(-cos(yaw), sin(yaw))
+				inputs[id] = _cam_world_yaw()
 	sent = ""
 	cruise = false
 	_fill_panel()
@@ -370,6 +398,9 @@ func _read_inputs(delta: float) -> void:
 				if inputs.has(k):
 					_set_input(k, shot["inputs"][k])
 		return
+	if play:
+		_read_play(delta)
+		return
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
 	var keys := not typing and not Input.is_key_pressed(KEY_SHIFT)
 	var k := Vector2.ZERO
@@ -439,6 +470,109 @@ func _read_inputs(delta: float) -> void:
 				_quiet = false
 
 
+## The camera's look along the floor as a yaw in MuJoCo's frame (x, y = Godot x, -z).
+func _cam_world_yaw() -> float:
+	return atan2(cos(cam_yaw), -sin(cam_yaw))
+
+
+func _key_held(names: Array) -> bool:
+	for n in names:
+		var code := OS.find_keycode_from_string(str(n))
+		if code != KEY_NONE and (Input.is_physical_key_pressed(code) or Input.is_key_pressed(code)):
+			return true
+	return false
+
+
+func _pad_held(names: Array) -> bool:
+	for n in names:
+		if PAD_NAMES.has(str(n)) and Input.is_joy_button_pressed(0, PAD_NAMES[str(n)]):
+			return true
+	return false
+
+
+## Play mode: the left stick (or WASD, or the on-screen pad) in the camera's frame, the
+## right stick turning the camera, and every other control by its schema bindings.
+func _read_play(delta: float) -> void:
+	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	var k := Vector2.ZERO
+	if not typing:
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			k.x += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			k.x -= 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			k.y += 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			k.y -= 1.0
+		k = k.limit_length(1.0)
+		if Input.is_key_pressed(KEY_CTRL):
+			k *= 0.5
+	var stick := Vector2(-Input.get_joy_axis(0, JOY_AXIS_LEFT_Y), -Input.get_joy_axis(0, JOY_AXIS_LEFT_X))
+	if stick.length() < DEAD:
+		stick = Vector2.ZERO
+	var mv := k if k != Vector2.ZERO else stick.limit_length(1.0)
+	if mv == Vector2.ZERO and pad_drag:
+		mv = pad_value
+	if stick_id != "":
+		inputs[stick_id] = [snappedf(mv.x, 0.01), snappedf(mv.y, 0.01)]
+	# the camera: right stick right turns the view right, up looks up
+	var r := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if r.length() >= DEAD:
+		cam_yaw -= r.x * CAM_RATE.x * delta
+		cam_pitch = clampf(cam_pitch - r.y * CAM_RATE.y * delta, -1.4, -0.05)
+	if cam_id != "":
+		inputs[cam_id] = snappedf(_cam_world_yaw(), 0.001)
+	for c in schema:
+		var id: String = c["id"]
+		match str(c["kind"]):
+			"hold":
+				inputs[id] = not typing and _key_held(c.get("keys", [])) or _pad_held(c.get("pad", []))
+			"slider":
+				var keys: Array = c.get("keys", [])
+				var pads: Array = c.get("pad", [])
+				var h := 0.0
+				if (not typing and keys.size() > 0 and _key_held([keys[0]])) or (pads.size() > 0 and _pad_held([pads[0]])):
+					h += 1.0
+				if (not typing and keys.size() > 1 and _key_held([keys[1]])) or (pads.size() > 1 and _pad_held([pads[1]])):
+					h -= 1.0
+				if h != 0.0:
+					var lo: float = c["range"][0]
+					var hi: float = c["range"][1]
+					_set_input(id, clampf(float(inputs[id]) + h * float(c.get("rate", (hi - lo) / 2.0)) * delta, lo, hi))
+					var on: String = c.get("turns_on", "")
+					if on != "" and inputs.has(on) and not bool(inputs[on]):
+						_set_input(on, true)
+
+
+## A press of a play-mode toggle's key or button flips it. True if one did.
+func _play_toggle(event: InputEvent) -> bool:
+	for c in schema:
+		if str(c["kind"]) != "toggle":
+			continue
+		var hit := false
+		if event is InputEventKey:
+			for n in c.get("keys", []):
+				if OS.find_keycode_from_string(str(n)) == event.keycode:
+					hit = true
+		elif event is InputEventJoypadButton:
+			for n in c.get("pad", []):
+				if PAD_NAMES.has(str(n)) and PAD_NAMES[str(n)] == event.button_index:
+					hit = true
+		if hit:
+			_set_input(c["id"], not bool(inputs[c["id"]]))
+			return true
+	return false
+
+
+func _binding_text(c: Dictionary) -> String:
+	var parts: Array = []
+	for n in c.get("keys", []):
+		parts.append(str(n).capitalize())
+	for n in c.get("pad", []):
+		parts.append(PAD_LABELS.get(str(n), str(n)))
+	return " / ".join(parts)
+
+
 func _follow(delta: float) -> void:
 	if frame.has("m"):
 		var p := _v3(frame["m"]["pelvis"])
@@ -454,7 +588,7 @@ func _update_hud() -> void:
 	if pol.is_empty():
 		hud_title.text = "POLICY SHOWCASE"
 	else:
-		hud_title.text = "POLICY SHOWCASE  ·  %s" % str(pol["stage"]).replace("_", " ").to_upper()
+		hud_title.text = "POLICY SHOWCASE  ·  %s" % ("PLAY" if play else str(pol["stage"]).replace("_", " ").to_upper())
 	var lines: Array = []
 	if not pol.is_empty():
 		var who := "%s %s" % [pol["run"], pol["which"]]
@@ -469,6 +603,8 @@ func _update_hud() -> void:
 			var vc: Array = m["v_cmd"]
 			var v: Array = m["v"]
 			row += "  ·  walk %+.2f, %+.2f m/s (asked %+.2f, %+.2f)" % [v[0], v[1], vc[0], vc[1]]
+		if m.get("sprint", false):
+			row += "  ·  SPRINT"
 		if m.has("h_goal"):
 			row += "  ·  hips %.2f (asked %.2f)" % [m["height"], m["h_now"]]
 		else:
@@ -509,6 +645,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_dist = maxf(1.5, cam_dist * 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam_dist = minf(20.0, cam_dist * 1.1)
+	elif play and (event is InputEventKey or event is InputEventJoypadButton) and event.pressed \
+			and not (event is InputEventKey and event.echo):
+		if _play_toggle(event):
+			return
+		if event is InputEventKey:
+			match event.keycode:
+				KEY_BACKSPACE:
+					_send({"reset": true})
+				KEY_H:
+					panel.visible = not panel.visible
+					_place_hint()
+		elif event.button_index == JOY_BUTTON_START:
+			_send({"reset": true})
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.shift_pressed and event.keycode in [KEY_W, KEY_S, KEY_A, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 			var dir: Array = {KEY_W: [1, 0], KEY_UP: [1, 0], KEY_S: [-1, 0], KEY_DOWN: [-1, 0],
@@ -710,6 +859,14 @@ func _place_hint() -> void:
 
 func _update_hint() -> void:
 	var parts: Array = []
+	if play:
+		parts.append("WASD / left stick: move (camera-relative)")
+		for c in schema:
+			if str(c["kind"]) in ["hold", "toggle", "slider"] and _binding_text(c) != "":
+				parts.append("%s: %s" % [_binding_text(c), c["label"]])
+		parts.append("right stick / drag: camera · wheel zoom · Ctrl half · Backspace / Start reset · H panel")
+		hint.text = "  ·  ".join(parts)
+		return
 	if stick_id != "":
 		parts.append("WASD / arrows / left stick / pad: %s" % _ctrl(stick_id)["label"])
 	if axis_id != "":
@@ -770,8 +927,25 @@ func _fill_panel() -> void:
 	policy_pick.item_selected.connect(func(i: int) -> void:
 		var p: Dictionary = list[i]
 		status_text = "loading %s %s …" % [p["run"], p["which"]]
-		_send({"load": {"run": p["run"], "which": p["which"]}}))
+		_send({"load": {"run": p["run"], "which": p["which"], "mode": setup.get("mode", "play")}}))
 	panel_box.add_child(policy_pick)
+	var modes: Array = setup.get("modes", ["rung"])
+	if modes.size() > 1:
+		panel_box.add_child(Style.label("Mode", 12, Style.INK, 700))
+		var mode_pick := OptionButton.new()
+		mode_pick.focus_mode = Control.FOCUS_NONE
+		var names := {"play": "play: drive it like a game character", "rung": "rung: what its stage asks"}
+		for i in modes.size():
+			mode_pick.add_item(names.get(modes[i], modes[i]))
+			if modes[i] == setup.get("mode"):
+				mode_pick.select(i)
+		mode_pick.item_selected.connect(func(i: int) -> void:
+			status_text = "loading %s mode …" % modes[i]
+			_send({"load": {"run": pol["run"], "which": pol["which"], "mode": modes[i]}}))
+		panel_box.add_child(mode_pick)
+	if play:
+		_fill_controls()
+		return
 	panel_box.add_child(Style.label("Stage it runs in", 12, Style.INK, 700))
 	stage_pick = OptionButton.new()
 	stage_pick.focus_mode = Control.FOCUS_NONE
@@ -783,9 +957,13 @@ func _fill_panel() -> void:
 			stage_pick.select(i)
 	stage_pick.item_selected.connect(func(i: int) -> void:
 		status_text = "loading %s …" % stages[i]
-		_send({"load": {"run": pol["run"], "which": pol["which"], "stage": stages[i]}}))
+		_send({"load": {"run": pol["run"], "which": pol["which"], "stage": stages[i], "mode": "rung"}}))
 	panel_box.add_child(stage_pick)
 
+	_fill_controls()
+
+
+func _fill_controls() -> void:
 	_section("CONTROLS")
 	if schema.is_empty():
 		var l := Style.label("This stage asks for nothing: the policy does its task on its own. Shove it.", 12, Style.INK_SOFT, 600)
@@ -807,9 +985,14 @@ func _fill_panel() -> void:
 				_info_row(txt, tip)
 			"slider":
 				_slider(c)
+			"hold":
+				var txt := "%s: hold %s" % [c["label"], _binding_text(c)]
+				if c.has("top"):
+					txt += "  (to %.2f m/s)" % float(c["top"])
+				_info_row(txt, tip)
 			"toggle":
 				var cb := CheckBox.new()
-				cb.text = c["label"]
+				cb.text = c["label"] + ("  (%s)" % _binding_text(c) if _binding_text(c) != "" else "")
 				cb.tooltip_text = tip
 				cb.focus_mode = Control.FOCUS_NONE
 				cb.button_pressed = bool(inputs[id])

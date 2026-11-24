@@ -467,10 +467,19 @@ the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag or
 ```
 
 The policy showcase, `res://policy_showcase.tscn`, puts a trained policy under the
-user's control (keys, gamepad, on-screen stick / turn bar / panel). Like the walk lab
+user's control (keys, gamepad, on-screen stick / turn bar / panel). Two modes (`--mode=`,
+the panel switches): **play** (default, `controls.PlayControls`) drives the ladder's best policy
+like a game character in crouch_walk (whose command carries velocity, facing and hip height):
+left stick / WASD walks relative to the camera within the walks' trained speeds (an ellipse
+of forward / back / sideways tops), right stick / drag turns the camera, B / Shift held sprints
+to the run rung's top at its dials (facing turns to the stick, hips stand, the asked speed
+ramps at the run's rates and only as far as the hips face the way), L3 / C toggles the crouch,
+d-pad / Q E its depth, R3 / F held faces the camera's way; other buttons left free (bindings
+are the schema's "keys" / "pad"); for policies that trained crouch_walk (run_info's rehearse
+list counts). **rung**: the stage's own command, as below. Like the walk lab
 it starts its server, `scripts/showcase.py --serve` (port 8766), from `.venv` and
 stops it on exit (its output in `runs/showcase_server.log`, whose last line the scene shows if
-it dies); `scripts\showcase.ps1 [-Run R] [-Which W] [-Stage S] [-Check] [-List]` runs the server
+it dies); `scripts\showcase.ps1 [-Mode play|rung] [-Run R] [-Which W] [-Stage S] [-Check] [-List]` runs the server
 in the terminal and the scene beside it, restarting the server if it dies; `-- --run=median_crouch_walk --which=best|latest --stage=NAME`
 pick the policy (default: the ladder's current rung) and the stage it runs in (its
 own or one it rehearsed); the panel switches both live. What it can be asked for
@@ -551,6 +560,16 @@ standing taller), red toward less, soft ink for neither: `body_stamina.gd` `IMI_
 wins helped first (`scripts\help_check.py gap --goal G --model <snapshot>`), and run
 `.venv\Scripts\python.exe scripts\help_check.py` (the audit; exits 1 on an undeclared
 or unimitated override). ladder.py and train.py refuse an imitated help without `imitate`.
+
+## Is the policy full? (capacity check)
+
+`.venv\Scripts\python.exe scripts\capacity_check.py [--run R] [--which best|latest | --model Z]
+[--stages a,b] [--steps 2048]` plays the rung's stage and each it rehearses (from ladder.log's
+train line) and reads the network: dead / flat / stuck (ELU at -1) units per layer, units only
+one stage uses, the last layer's effective rank, critic explained variance per stage, and the
+cosines between stages' policy and value gradients (diagonal: a stage's own halves, the noise
+floor). Reports go to `runs/capacity/`; `--history` lines them up. Docstring says how to read
+them (seesaw + negative cosines: interference; dead / stuck units climbing: plasticity loss).
 
 ## Snapshots (continuing a bout)
 

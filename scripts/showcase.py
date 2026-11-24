@@ -1,9 +1,15 @@
 """Policy showcase: a trained policy driven live by a person, for
 godot_viewer/policy_showcase.tscn (keys, gamepad or on-screen controls).
 
-    python scripts/showcase.py --serve [--run median_crouch_walk] [--which best] [--stage NAME] [--port 8766]
-    python scripts/showcase.py --check [--run ...] [--which ...] [--stage ...]
+    python scripts/showcase.py --serve [--mode play|rung] [--run median_crouch_walk] [--which best] [--stage NAME] [--port 8766]
+    python scripts/showcase.py --check [--mode ...] [--run ...] [--which ...] [--stage ...]
     python scripts/showcase.py --list
+
+Two modes. "play" (the default): the policy driven like a game character, whatever
+its rung (sumo/controls.py PlayControls: twin stick, camera-relative walk, sprint,
+crouch, face the camera's way), in crouch_walk, whose command carries a velocity, a
+facing and a hip height; for any policy that trained crouch_walk (its own rung or
+rehearsed). "rung": the policy in a stage it trained on, asked what that stage asks.
 
 Which policy: --run / --which, by default the ladder's current rung (best.zip, or
 latest.zip before there is one), as scripts/live.py picks it. The viewer can
@@ -60,11 +66,13 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from sumo import run_dirs  # noqa: E402
 from sumo.body import pelvis_height  # noqa: E402
-from sumo.controls import controls_for  # noqa: E402
+from sumo.controls import PlayControls, controls_for  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
 from live import current_ladder_run, parse_ok, parse_run, run_info  # noqa: E402
 
 RESET_AFTER = 1.5          # s after a fall
+PLAY_STAGE = "crouch_walk"  # play mode's stage: velocity, facing and hip height all in its command
+MODES = ("play", "rung")
 SHOVE_TIME = 0.15          # s
 
 
@@ -98,24 +106,38 @@ def default_policy() -> tuple[str, str]:
     return pol[0]["run"], pol[0]["which"]
 
 
-def stages_for(stage: str) -> list[str]:
-    """The stages a policy of `stage`'s rung trained on: its own, then what it rehearsed."""
+def stages_for(stage: str, run: str | None = None) -> list[str]:
+    """The stages a policy of `stage`'s rung trained on: its own, then what it rehearsed
+    (the run's run_info.json, which has the whole list, else the ladder rung's own)."""
     import ladder
-    rung = ladder.BY_STAGE.get(stage, {})
-    return [stage] + [s for s in rung.get("rehearse", []) if s != stage]
+    info = run_info(run) if run else None
+    if info and info.get("rehearse"):
+        rehearsed = [s for s in str(info["rehearse"]).split(",") if s]
+    else:
+        rehearsed = ladder.BY_STAGE.get(stage, {}).get("rehearse", [])
+    return [stage] + [s for s in rehearsed if s != stage]
 
 
 class Session:
     """One policy driving one wrestler in one stage, with a person's inputs."""
 
-    def __init__(self, run: str, which: str = "best", stage: str | None = None):
+    def __init__(self, run: str, which: str = "best", stage: str | None = None, mode: str = "play"):
         from sumo import roster
         from sumo.env import SumoEnv
         from sumo.opponent import FrozenPolicy
         from sumo.wrestler import gait_params
         self.run, self.which = run, which
         self.wrestler, self.own_stage = parse_run(run)
-        self.stage_name = stage if stage in stages_for(self.own_stage) else self.own_stage
+        trained = stages_for(self.own_stage, self.run)
+        self.mode_note = ""
+        if mode == "play" and PLAY_STAGE not in trained:
+            self.mode_note = f"play mode needs a policy that trained {PLAY_STAGE}: showing its rung"
+            mode = "rung"
+        self.mode = mode
+        if mode == "play":
+            self.stage_name = PLAY_STAGE
+        else:
+            self.stage_name = stage if stage in trained else self.own_stage
         self.zip = os.path.join(run_dirs.path(run), which + ".zip")
         if not os.path.exists(self.zip):
             raise FileNotFoundError(self.zip)
@@ -127,8 +149,13 @@ class Session:
         p = gait_params(reload=True)
         for w in self.env.wrestlers:
             w.gait.p = p
-        self.dials = self._own_dials()
-        self.controls = controls_for(self.env.stage, self.env)
+        self.dials = self._own_dials() if mode == "rung" else {}
+        if mode == "play":
+            self.sprint_top, rate, decel = self._sprint()
+            self.controls = PlayControls(self.env.stage, self.env, self.sprint_top, rate, decel)
+        else:
+            self.sprint_top = None
+            self.controls = controls_for(self.env.stage, self.env)
         self.falls = 0
         self.shove = None          # (force world N, s left)
         self.check_t = 0.0
@@ -151,6 +178,26 @@ class Session:
             self.env.set_dials(vals)
         st = self.env.stage
         return {k: round(float(getattr(st, a)), 3) for k, a in st.DIALS.items() if hasattr(st, a)}
+
+    def _sprint(self) -> tuple[float | None, float, float]:
+        """Play mode's sprint: the run rung's top speed for this body, and its rise rate
+        and deceleration (m/s^2), at the run's dials where its training has got to if this
+        is the run's own policy, at full if it only rehearsed it; top None (the walk's)
+        if it never trained to run."""
+        from sumo.stages import Run
+        if "run" not in stages_for(self.own_stage, self.run):
+            return None, 1.0, Run.decel
+        from sumo import difficulty as difficulty_mod
+        run = Run()
+        info = run_info(self.run) if self.own_stage == "run" else None
+        dials = difficulty_mod.parse_dials((info or {}).get("dials") or "")
+        if dials:
+            state = difficulty_mod.load(run_dirs.path(self.run)) or {}
+            vals = difficulty_mod.dial_values(dials, float(state.get("difficulty", 0.0)))
+            for k in ("speed", "ramp"):
+                if k in vals:
+                    run.set_dial(k, vals[k])
+        return float(run.top_speed(self.env)), float(run.rise_rate(self.env)), float(run.decel)
 
     # ------------------------------------------------------------------ episode
     def reset(self):
@@ -229,6 +276,7 @@ class Session:
         except Exception:
             steps = None
         return {"run": self.run, "which": self.which, "stage": self.stage_name, "own_stage": self.own_stage,
+                "mode": self.mode, "sprint_top": self.sprint_top,
                 "wrestler": self.wrestler or "median", "live": run_dirs.is_live(self.run), "dials": self.dials,
                 "saved": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.mtime)), "steps": steps}
 
@@ -248,7 +296,8 @@ class Session:
         env.frames = []
         return {"type": "setup", "dt": env.dt, "replay": replay, "controls": self.controls.schema(),
                 "inputs": self.controls.inputs, "policy": self.policy_info(),
-                "stages": stages_for(self.own_stage), "policies": list_policies()}
+                "stages": stages_for(self.own_stage, self.run), "policies": list_policies(), "mode": self.mode,
+                "modes": list(MODES) if PLAY_STAGE in stages_for(self.own_stage, self.run) else ["rung"]}
 
     def frame(self) -> dict:
         env, d, w = self.env, self.env.data, self.env.me
@@ -256,12 +305,13 @@ class Session:
         up = d.xmat[w.b["chest"]].reshape(3, 3)[:, 2]
         st = self.controls.status(env)
         v_cmd = np.asarray(st.get("v_cmd", [0.0, 0.0]), float)
+        cmd_w = st["v_cmd_w"] if "v_cmd_w" in st else Rh[:2, :2] @ v_cmd
         m = {"height": round(float(d.xpos[w.b["pelvis"]][2] / self.z_ref), 3),
              "tilt": round(float(np.degrees(np.arccos(np.clip(up[2], -1, 1)))), 1),
              "v": [round(float(x), 3) for x in self.v_smooth],
              "fallen": self.fallen_at is not None, "falls": self.falls,
              "effort": round(float(w.muscles.avg_effort), 3), "stamina": round(float(w.muscles.body_stamina), 3),
-             "vel_w": _pos([*(Rh[:2, :2] @ self.v_smooth), 0.0]), "cmd_w": _pos([*(Rh[:2, :2] @ v_cmd), 0.0]),
+             "vel_w": _pos([*(Rh[:2, :2] @ self.v_smooth), 0.0]), "cmd_w": _pos([*cmd_w, 0.0]),
              "pelvis": _pos(d.xpos[w.b["pelvis"]]), **st}
         return {"type": "frame", "t": round(env.t, 3), "p": [_pos(p) for p in d.xpos[1:]],
                 "q": [_quat(q) for q in d.xquat[1:]], "m": m}
@@ -285,21 +335,25 @@ def _send(conn, obj):
     conn.setblocking(False)
 
 
-def serve(run: str, which: str, stage: str | None, port: int, once: bool):
+def serve(run: str, which: str, stage: str | None, port: int, once: bool, mode: str = "play"):
     import torch
     torch.set_num_threads(1)
-    ses = Session(run, which, stage)
+    ses = Session(run, which, stage, mode)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", port))
     srv.listen(1)
-    print(f"showcase: {ses.run} {ses.which} in {ses.stage_name}, listening on 127.0.0.1:{port}", flush=True)
+    if ses.mode_note:
+        print(ses.mode_note, flush=True)
+    print(f"showcase: {ses.run} {ses.which} in {ses.stage_name} ({ses.mode}), listening on 127.0.0.1:{port}", flush=True)
     while True:
         conn, _ = srv.accept()
         print("viewer connected", flush=True)
         buf = b""
         try:
             _send(conn, ses.setup_msg())
+            if ses.mode_note:
+                _send(conn, {"type": "note", "text": ses.mode_note})
             dt = ses.env.dt
             next_t = time.perf_counter()
             last_check = time.time()
@@ -322,15 +376,18 @@ def serve(run: str, which: str, stage: str | None, port: int, once: bool):
                     if isinstance(msg.get("load"), dict):
                         L = msg["load"]
                         try:
-                            new = Session(L.get("run", ses.run), L.get("which", ses.which), L.get("stage"))
+                            new = Session(L.get("run", ses.run), L.get("which", ses.which), L.get("stage"),
+                                          L.get("mode", ses.mode))
                         except Exception as e:      # keep the old one running
                             _send(conn, {"type": "note", "text": f"couldn't load: {e.__class__.__name__}: {e}"})
                         else:
                             new.controls.set_inputs({k: v for k, v in ses.controls.inputs.items()
                                                      if k == "height"})
                             ses = new
-                            print(f"loaded {ses.run} {ses.which} in {ses.stage_name}", flush=True)
+                            print(f"loaded {ses.run} {ses.which} in {ses.stage_name} ({ses.mode})", flush=True)
                             _send(conn, ses.setup_msg())
+                            if ses.mode_note:
+                                _send(conn, {"type": "note", "text": ses.mode_note})
                             next_t = time.perf_counter()
                         continue
                     ses.handle(msg)
@@ -363,8 +420,65 @@ DRIVE = [("stand", 2.0, {}), ("forward", 4.0, {"move": [1, 0]}), ("half forward"
          ("rise", 3.0, {"height": 1.0}), ("still", 2.0, {})]
 
 
-def check(run: str, which: str, stage: str | None):
-    ses = Session(run, which, stage)
+# play mode: (name, seconds, inputs); "cam" is the camera's yaw relative to the wrestler's
+# facing at the start (degrees), so "back" with the camera turned round walks backward
+PLAY_DRIVE = [("stand", 2.0, {}), ("forward", 4.0, {"move": [1, 0]}),
+              ("cam behind: back", 4.0, {"move": [1, 0], "cam": 180}),
+              ("strafe left", 3.0, {"move": [0, 1]}), ("strafe right", 3.0, {"move": [0, -1]}),
+              ("sprint", 4.0, {"move": [1, 0], "sprint": True}),
+              ("sprint, cam left", 4.0, {"move": [1, 0], "sprint": True, "cam": 90}),
+              ("walk on", 2.0, {"move": [1, 0], "cam": 90}),
+              ("face cam right", 4.0, {"face": True, "cam": -90}),
+              ("crouch", 4.0, {"crouch": True}), ("crouch walk", 4.0, {"crouch": True, "move": [1, 0], "cam": -90}),
+              ("crouch 0.85", 3.0, {"crouch": True, "height": 0.85}),
+              ("sprint from crouch", 4.0, {"crouch": True, "move": [1, 0], "sprint": True, "cam": -90}),
+              ("stand up", 3.0, {}), ("still", 2.0, {})]
+
+
+def check_play(ses: "Session"):
+    """Drive play mode through PLAY_DRIVE, printing how each part went."""
+    c = ses.controls
+    print(f"{ses.run} {ses.which}, play mode in {ses.stage_name}; sprint top {c.tops()['sprint']:.2f} m/s, "
+          f"rising {c.sprint_rate:.2f} m/s^2")
+    print(f"{'part':20s} {'asked m/s':>11s} {'got m/s':>11s} {'face err':>9s} {'turned deg/s':>13s} "
+          f"{'hips':>11s}  result")
+    yaw0 = ses.env.stage.face_yaw
+    for name, secs, inp in PLAY_DRIVE:
+        base = {"move": [0, 0], "sprint": False, "face": False, "crouch": False,
+                "height": float(ses.env.stage.depth_min)}
+        cam = yaw0 + np.radians(inp.get("cam", 0.0))
+        ses.controls.set_inputs({**base, **{k: v for k, v in inp.items() if k != "cam"}, "cam": cam})
+        falls0 = ses.falls
+        vs, hs, yaws = [], [], []
+        n = int(secs / ses.env.dt)
+        for i in range(n):
+            ses.step()
+            if ses.fallen_at is not None:
+                continue
+            if i > n // 3:
+                vs.append(ses.v_smooth.copy())
+                hs.append(ses.frame()["m"]["height"])
+                yaws.append(ses.env.me.heading(ses.env.data)[2])
+        st = ses.controls.status(ses.env)
+        asked = st["v_cmd"]
+        got = np.mean(vs, axis=0) if vs else [np.nan, np.nan]
+        turn = np.degrees(np.mean(np.diff(np.unwrap(yaws)))) / ses.env.dt if len(yaws) > 2 else np.nan
+        hip = f"{np.mean(hs):.2f}/{st['h_goal']:.2f}" if hs else "-"
+        res = "FELL" if ses.falls > falls0 else "ok"
+        print(f"{name:20s} {asked[0]:+5.2f},{asked[1]:+5.2f} {got[0]:+5.2f},{got[1]:+5.2f} {st['face_err']:9.0f} "
+              f"{turn:13.1f} {hip:>11s}  {res}")
+        if ses.falls > falls0:
+            ses.reset()
+            yaw0 = ses.env.stage.face_yaw
+    print(f"falls {ses.falls}")
+
+
+def check(run: str, which: str, stage: str | None, mode: str = "play"):
+    ses = Session(run, which, stage, mode)
+    if ses.mode_note:
+        print(ses.mode_note)
+    if ses.mode == "play":
+        return check_play(ses)
     known = {c["id"] for c in ses.controls.schema()}
     print(f"{ses.run} {ses.which} in {ses.stage_name}; controls: {', '.join(known) or 'none'}")
     if ses.dials:
@@ -405,7 +519,9 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--run", default=None, help="run folder (default: the ladder's current rung)")
     ap.add_argument("--which", default=None, choices=["best", "latest"])
-    ap.add_argument("--stage", default=None, help="stage to run the policy in (its own, or one it rehearsed)")
+    ap.add_argument("--stage", default=None, help="rung mode: the stage to run the policy in (its own, or one it rehearsed)")
+    ap.add_argument("--mode", default="play", choices=MODES,
+                    help="play: driven like a game character (default); rung: what its stage asks")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--log", default=None, help="write all output (tracebacks too) to this file")
     ap.add_argument("--once", action="store_true", help="--serve: exit when the viewer disconnects")
@@ -417,9 +533,9 @@ def main():
     run, which = default_policy() if not args.run else (args.run, args.which or "best")
     which = args.which or which
     if args.check:
-        check(run, which, args.stage)
+        check(run, which, args.stage, args.mode)
     else:
-        serve(run, which, args.stage, args.port, args.once)
+        serve(run, which, args.stage, args.port, args.once, args.mode)
 
 
 if __name__ == "__main__":

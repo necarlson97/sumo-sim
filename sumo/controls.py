@@ -18,6 +18,13 @@ Schema entries ({"id", "kind", "label", ...}):
   axis    one axis in [-1, 1]; "range" likewise
   slider  a value sent as itself, in "range" [lo, hi], starting at "default"
   toggle  on / off, starting at "default"
+  hold    on while its button / key is held
+  camera  the camera's yaw (rad, world, MuJoCo's frame: the way it looks along the
+          floor), sent by the viewer; a "stick" with "frame": "camera" is read in it
+Optional bindings: "keys" (key names; a slider's two: up, down) and "pad" (gamepad
+button names, likewise), which the viewer binds in place of its defaults.
+PlayControls is the showcase's default: a policy driven like a game character
+(twin stick, camera-relative), not by a rung's own command.
 The viewer sends {"inputs": {id: value}}; anything missing keeps its last value.
 Shoves and resets are the server's, for every stage.
 """
@@ -302,6 +309,182 @@ class RunControls(WalkControls):
 
     def status(self, env) -> dict:
         return {**super().status(env), "v_target": round(float(self.stage.v_target), 3)}
+
+
+class PlayControls(Controls):
+    """Play mode: a policy driven like a game character, whatever its rung. Runs in
+    crouch_walk (stages.CrouchWalk), whose command carries all of it: a velocity in the
+    asked facing's frame, the facing, and the hip height.
+
+      move    the left stick, read in the camera's frame (forward = the way the camera
+              looks), limited to the walks' trained speeds: an ellipse of forward
+              (WalkForward), backward (WalkBackward) and sideways (Strafe) tops, slower
+              when crouched as crouch_walk asks (CrouchWalk.speed_scale)
+      sprint  held (B): forward's top becomes `sprint_top` (the run rung's, at its dials;
+              the walk's if the policy never trained to run) and the facing turns to where
+              the stick points, since the run only ever went forward; the hips stand up
+              meanwhile (the run is at standing height). Sideways and back stay walks.
+              As the run rung asked it: past the walk's top the asked speed rises at
+              `sprint_rate` (Run.rise_rate at its dials) and falls at `sprint_decel`
+              (Run.decel), and only as far as the hips already face the way (the speed
+              past the walk's x cos^2 of the facing error), so it turns, then runs.
+              Once the hips are asked for standing, the hip-height input reads as the run
+              stage's (0, 0: "your own height", not crouch_walk's "standing, asked"):
+              median_run best, 2026-11-24, 24 fresh seeds of an 8 s straight sprint at its
+              1.94 top fell 18/24 with crouch_walk's, 6/24 with the run's.
+      crouch  toggled (L3): the hips go to `height` (its lowest to start); off, standing
+      height  the crouch's depth, fine-tuned (d-pad up / down), crouch_walk's range
+      face    held (R3): the facing follows the camera's look
+    Otherwise the facing stays where it was: moving against it walks backward or
+    sidesteps. The asked height moves at the stage's own rate (height_rate)."""
+    still_face = np.radians(12.0)   # facing error under which a zero stick stands still (no gait clock)
+
+    def __init__(self, stage, env=None, sprint_top: float | None = None, sprint_rate: float = 1.0,
+                 sprint_decel: float = 4.0):
+        self.sprint_top = sprint_top
+        self.sprint_rate, self.sprint_decel = sprint_rate, sprint_decel
+        self.fwd_now = 0.0               # m/s forward asked last step (the sprint's ramp)
+        self.cam_yaw = 0.0
+        super().__init__(stage)
+
+    def tops(self) -> dict[str, float]:
+        """m/s at full stick, standing: forward, backward, sideways, sprint."""
+        f = float(WalkForward.speed[1])
+        return {"forward": f, "backward": float(WalkBackward.speed[1]), "strafe": float(Strafe.speed[1]),
+                "sprint": float(max(self.sprint_top or f, f))}
+
+    def schema(self) -> list[dict]:
+        st, t = self.stage, self.tops()
+        return [
+            {"id": "move", "kind": "stick", "label": "move", "axes": ["forward", "left"], "frame": "camera",
+             "range": [[-t["backward"], t["forward"]], [-t["strafe"], t["strafe"]]], "unit": "m/s",
+             "tip": "Relative to the camera. Walking speeds: up to %.2f forward, %.2f back, %.2f "
+                    "sideways (slower crouched)." % (t["forward"], t["backward"], t["strafe"])},
+            {"id": "cam", "kind": "camera", "label": "camera"},
+            {"id": "sprint", "kind": "hold", "label": "sprint", "keys": ["SHIFT"], "pad": ["B"],
+             "top": t["sprint"],
+             "tip": "Forward up to %.2f m/s, turning to face where you push; stands up while held." % t["sprint"]},
+            {"id": "crouch", "kind": "toggle", "label": "crouch", "keys": ["C"], "pad": ["LEFT_STICK"],
+             "default": False, "tip": "Hips down to the crouch height (below); again to stand."},
+            {"id": "height", "kind": "slider", "label": "crouch height", "unit": "× standing",
+             "range": [float(st.depth_min), 1.0], "default": float(st.depth_min), "step": 0.01,
+             "rate": 0.25, "keys": ["E", "Q"], "pad": ["DPAD_UP", "DPAD_DOWN"], "turns_on": "crouch",
+             "tip": "Pelvis height while crouched, × standing."},
+            {"id": "face", "kind": "hold", "label": "face the camera's way", "keys": ["F"], "pad": ["RIGHT_STICK"],
+             "tip": "While held the wrestler turns to look where the camera looks."},
+        ]
+
+    def prepare(self, env):
+        st = self.stage
+        st.force_goal = "still"
+        st.shikiri_share = 0.0
+        st.low_start = 0.0
+        st.change_prob = 0.0
+
+    def begin(self, env):
+        super().begin(env)
+        st = self.stage
+        st.walk_start_prob = 0.0
+        st.off_grace = float("inf")
+        st.next_change = float("inf")
+        st.pushing = False
+        st.next_push = np.inf
+        st.h_goal = 1.0
+        self.cam_yaw = float(st.face_yaw)
+        self.inputs["cam"] = self.cam_yaw
+        self.fwd_now = 0.0
+        self._write(env, np.zeros(2))
+
+    def _shoves(self, env):
+        pass                              # play mode: shoves are the person's (the panel)
+
+    def set_inputs(self, inputs: dict):
+        if "cam" in inputs:
+            try:
+                self.cam_yaw = float(inputs["cam"])
+            except (TypeError, ValueError):
+                pass
+        super().set_inputs({k: v for k, v in inputs.items() if k != "cam"})
+        self.inputs["cam"] = self.cam_yaw
+
+    def _write(self, env, v_face: np.ndarray):
+        st = self.stage
+        st.v_cmd = v_face
+        st.cmd_world["vel"] = v_face
+        st.cmd_world["face_yaw"] = st.face_yaw
+        c, s = np.cos(st.face_yaw), np.sin(st.face_yaw)
+        vw = np.array([c * v_face[0] - s * v_face[1], s * v_face[0] + c * v_face[1]])
+        st.v_world = vw
+        n = float(np.linalg.norm(vw))
+        if n > 1e-6:
+            st.u_cmd = vw / n
+        st.target["vel"] = vw
+        err = abs(float(_wrap(st.face_yaw - _yaw_of(env.me, env.data))))
+        st.still = n < 1e-6 and err < self.still_face
+        if st.still:
+            st.mode = "still"
+        else:
+            st.mode = "strafe" if abs(v_face[1]) > abs(v_face[0]) else ("forward" if v_face[0] >= 0 else "backward")
+
+    def apply(self, env):
+        st, t = self.stage, self.tops()
+        f, l = (list(self.inputs.get("move", [0.0, 0.0])) + [0.0, 0.0])[:2]
+        m = float(np.hypot(f, l))
+        sprint = bool(self.inputs.get("sprint"))
+        crouch = bool(self.inputs.get("crouch"))
+        # the hips: standing while sprinting (the run never crouched), else the crouch's
+        st.h_goal = 1.0 if sprint or not crouch else float(self.inputs.get("height", st.depth_min))
+        # the stick in the world: the camera's frame turned by its yaw
+        c, s = np.cos(self.cam_yaw), np.sin(self.cam_yaw)
+        w = np.array([c * f - s * l, s * f + c * l])
+        # the facing jumps to where it's asked (median_run best, 2026-11-24, 12 seeds of a 90 deg
+        # turn 4 s into a sprint: swung at 0.6-2 rad/s 8/8 fell, at once 9/12, slowing to the
+        # walk's top first 8/12, a walking turn 2/12; a straight 8 s sprint at its 1.94 top fell
+        # 7/12 alone, at 1.4 m/s 0/12: the sprint itself is what's fragile, not the turn)
+        if bool(self.inputs.get("face")):
+            st.face_yaw = float(self.cam_yaw)
+        elif sprint and m > DEAD:
+            st.face_yaw = float(np.arctan2(w[1], w[0]))
+        v = np.zeros(2)
+        if m > DEAD:
+            # into the asked facing's frame, then onto the speed ellipse at the stick's deflection
+            c, s = np.cos(st.face_yaw), np.sin(st.face_yaw)
+            d = np.array([c * w[0] + s * w[1], -s * w[0] + c * w[1]]) / m
+            k = st.speed_scale()
+            walk = t["forward"] * k
+            a = walk if d[0] >= 0 else t["backward"] * k
+            if sprint and d[0] >= 0:     # past the walk only as far as the hips face the way
+                err = float(_wrap(st.face_yaw - _yaw_of(env.me, env.data)))
+                a = walk + (t["sprint"] - walk) * max(0.0, np.cos(err)) ** 2
+            b = t["strafe"] * k
+            reach = 1.0 / np.sqrt((d[0] / a) ** 2 + (d[1] / b) ** 2)
+            v = d * reach * (min(m, 1.0) - DEAD) / (1.0 - DEAD)
+        # the run's ramp: forward past the walk's top rises and falls at the run's rates
+        walk_top = t["forward"]
+        if v[0] > self.fwd_now:          # speeding up: free to the walk's top, then the ramp
+            v[0] = min(v[0], max(walk_top, self.fwd_now + self.sprint_rate * env.dt))
+        elif self.fwd_now > walk_top:    # slowing from a sprint: at the run's deceleration
+            v[0] = max(v[0], self.fwd_now - self.sprint_decel * env.dt)
+        self.fwd_now = float(v[0])
+        # sprinting at full height: the hip-height input as the run stage shows it (see above)
+        if sprint and st.h_now >= 0.995:
+            st.height_obs = self._own_height
+        else:
+            st.__dict__.pop("height_obs", None)
+        self._write(env, v)
+
+    @staticmethod
+    def _own_height(env, i) -> np.ndarray:
+        return np.zeros(2)               # env.HEIGHT_OBS: (0, 0) = the wrestler's own height
+
+    def status(self, env) -> dict:
+        st = self.stage
+        return {"v_cmd": [round(float(x), 3) for x in st.v_cmd],
+                "v_cmd_w": [round(float(x), 3) for x in st.v_world],
+                "face_err": round(float(np.degrees(_wrap(st.face_yaw - _yaw_of(env.me, env.data)))), 1),
+                "mode": st.mode, "sprint": bool(self.inputs.get("sprint")),
+                "crouch": bool(self.inputs.get("crouch")),
+                "h_goal": round(float(st.h_goal), 3), "h_now": round(float(st.h_now), 3)}
 
 
 def controls_for(stage, env=None) -> Controls:

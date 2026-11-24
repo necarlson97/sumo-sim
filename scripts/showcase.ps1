@@ -18,7 +18,7 @@
 
   Examples:
     powershell -ExecutionPolicy Bypass -File scripts\showcase.ps1
-    powershell -ExecutionPolicy Bypass -File scripts\showcase.ps1 -Run median_crouch_walk -Which latest
+    powershell -ExecutionPolicy Bypass -File scripts\showcase.ps1 -Mode rung -Run median_crouch_walk -Which latest
     powershell -ExecutionPolicy Bypass -File scripts\showcase.ps1 -Check     # headless drive, no viewer
     powershell -ExecutionPolicy Bypass -File scripts\showcase.ps1 -List      # the policies it can load
 #>
@@ -26,6 +26,7 @@ param(
     [string]$Run = "",
     [ValidateSet("", "best", "latest")][string]$Which = "",
     [string]$Stage = "",
+    [ValidateSet("play", "rung")][string]$Mode = "play",   # play: like a game character; rung: its stage's command
     [int]$Port = 8766,
     [int]$Screen = 0,              # Godot's display number (.claude/CLAUDE.md): 0 right, 2 middle, 3 left
     [int]$MaxTries = 3,
@@ -54,6 +55,7 @@ $pick = @()
 if ($Run) { $pick += @("--run", $Run) }
 if ($Which) { $pick += @("--which", $Which) }
 if ($Stage) { $pick += @("--stage", $Stage) }
+$pick += @("--mode", $Mode)
 
 if ($List -or $Check) {
     $mode = if ($List) { "--list" } else { "--check" }
