@@ -61,6 +61,7 @@ var _knees: Array = []
 var _b_weight := 1500.0
 var _grips: Array = []        # A's grip rows (event_icons' "grips")
 var _gf := 10                 # fields per hand
+var _shapes := {}             # body -> [[geom transform in the body, radius, capsule height (0: sphere)]]
 var _charge := {}
 var _dohyo := false
 var _mesh := ImmediateMesh.new()
@@ -92,6 +93,13 @@ func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_t
 	for g in data["geoms"]:
 		if _head and int(g["body"]) == int(h["b_head"]) and str(g["name"]).ends_with("head"):
 			_head_r = float(g["size"][0])
+		if str(g["type"]) in ["capsule", "sphere"]:     # (for _surface: a hold's nearest skin)
+			var q: Array = g["quat"]
+			var gp: Array = g["pos"]
+			if not _shapes.has(int(g["body"])):
+				_shapes[int(g["body"])] = []
+			_shapes[int(g["body"])].append([Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(gp[0], gp[1], gp[2])),
+				float(g["size"][0]), float(g["size"][1]) if str(g["type"]) == "capsule" else 0.0])
 	_gf = (data.get("grip_fields", []) as Array).size()
 	if _gf == 0:
 		_gf = 10
@@ -260,16 +268,35 @@ func _draw_lift(t: float) -> void:
 	_chev.set_instance_shader_parameter("fade", clampf(k * 4.0, 0.0, 1.0))
 
 
+## The nearest point on `body`'s colliders' surface to `p` (world), as Wrestler._skin
+## finds it; `p` itself if it has none.
+func _surface(body: int, p: Vector3) -> Vector3:
+	var best := p
+	var best_d := INF
+	var xf: Transform3D = (_bodies[body] as Node3D).global_transform
+	for sh in _shapes.get(body, []):
+		var gx: Transform3D = xf * (sh[0] as Transform3D)
+		var lp := gx.affine_inverse() * p
+		var half := maxf(0.5 * float(sh[2]) - float(sh[1]), 0.0)
+		var c := Vector3(0, clampf(lp.y, -half, half), 0)
+		var v := lp - c
+		var dist := v.length() - float(sh[1])
+		if absf(dist) < best_d and v.length() > 1e-6:
+			best_d = absf(dist)
+			best = gx * (c + v.normalized() * float(sh[1]))
+	return best
+
+
 ## Hand -> belt squiggles for the holds the sticky belt makes or keeps.
 func _draw_sticky(over: Array, r: Dictionary, t: float, cam: Camera3D) -> void:
 	var f := clampi(int(round(maxf(t, 0.0) / dt)), 0, _grips.size() - 1)
 	if _grips.is_empty():
 		return
 	var g: Array = _grips[f]
-	var belt: Array = r.get("belt", [null, null])
+	var belt: Array = r.get("belt", [null, null])     # (none in replays from before 2026-11-23 12:00)
 	for h in 2:
 		var s := int(r["sticky"][h])
-		if s == 0 or h >= belt.size() or belt[h] == null:
+		if s == 0:
 			continue
 		var o := h * _gf
 		var body := int(g[o])
@@ -277,7 +304,7 @@ func _draw_sticky(over: Array, r: Dictionary, t: float, cam: Camera3D) -> void:
 			continue
 		var anchor: Vector3 = (_bodies[body] as Node3D).global_transform * Vector3(g[o + 4], g[o + 5], g[o + 6])
 		var hand := anchor + Vector3(g[o + 7], g[o + 8], g[o + 9])
-		var to := Vector3(belt[h][0], belt[h][1], belt[h][2])
+		var to: Vector3 = Vector3(belt[h][0], belt[h][1], belt[h][2]) if h < belt.size() and belt[h] != null 			else _surface(body, anchor)
 		var c := robe if s == 1 else robe.darkened(0.2)
 		var line := SQ_LINE.x if s == 1 else SQ_LINE.y
 		var d := to - hand

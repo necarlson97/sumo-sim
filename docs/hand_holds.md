@@ -56,6 +56,11 @@ And two for the help itself:
    situation (pull: B walking in or standing), the script picks it from observable state
    (B's measured motion, `Drills._b_coming`), not from the drawn type or other hidden
    state, so its target is a function of the observation the policy learns from.
+   The same goes for timing: a help that follows a clock must show it. strike's thrusts
+   run on a 3 Hz beat, which A sees as its own input (`env.BEAT_OBS`, `Stage.beat_obs`) in
+   every strike episode; until 2026-11-23 it was hidden. Don't reuse an input that meant
+   something else: in the gait clock's place the policy stepped to the beat (A falls 3 -> 18
+   of 60 in strike_lab).
 
 ## The declaration: `Stage.action_help`
 
@@ -74,15 +79,16 @@ Today:
 | crouch_walk, harder_perturbed | all | hip height toward the asked-for height | blend |
 | goto_opponent, goto_gaze | all | gaze toward their head / the point | blend |
 | recover | all | none on the action (lowered gravity) | – |
-| drills_simple | pull | arms (targets, effort, grip), walk + hips via hint | imitate |
+| drills_simple | pull | none on the action (help_mode "cues": hints self-distilled); since 2026-11-23 its arm script labels every pull step within reach, helped or not, never carried out (`Drills.arm_label`: the arm dims "fixed" on the cue row, the rest the frozen teacher's) | imitate (labels only) |
 | drills_simple | push, own | none on the action (`no_arm_help_types`; see below) | – |
 | drills_advanced | as drills_simple, plus strike | arms | imitate |
 | drills_advanced | lift | none on the action: a close start, the sticky belt and the lift assist (below) | – |
-| drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below) | – |
-| drills_advanced | dodge, pull_still | none on the action (dodge: B's charge aimed beside A, `hh_aim`; pull_still: a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
+| drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`) | imitate (labels only) |
+| drills_advanced | dodge | the let-go (`Drills.hh_letgo`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
+| drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
 
 Help that isn't on the action needs no declaration, as PPO's credit is right there:
-an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A),
+an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A and starting close, already moving),
 and input hints (but see rule 1 if a hint ends up in an imitation target). Not forces
 on the body: see the next section.
 
@@ -131,6 +137,20 @@ Probes, 20M snapshot:
 
 `--stage-set belt_snap=M,belt_hold=0|1` tries others.
 
+A world help still needs the move to carry over, and this one didn't. After ~10M steps with it
+(13:25 snapshot, seeds 8000-8127): 109/128 at hand-hold 1, 10/128 at hand-hold 0, 7/128 at the
+gate (the 20M snapshot: 11). Unhelped hands were no nearer the belt (gate: median closest 8.6
+cm, against 5.7; flesh held in 97% of episodes). A hand closing anywhere near the belt won
+helped and grabbed their belly unhelped, so nothing taught the aim, and the dial shrank the
+radius until wins dried up (belt's difficulty stalled at ~0.4, a 3-5 cm radius).
+
+So belt's arm script now labels every belt step, helped or not, and is never carried out
+(`Drills.label_only_types`, declared "imitate"): hand targets to the belt's sides, the arms'
+effort, and each hand's grip closed only within `label_grip_near` (5 cm) of their mawashi or
+holding it, open farther out (`_belt_label_grip`), so the label doesn't teach closing on their
+belly on the way in. Labelled: ~96% of steps at hand-hold 1, ~59% at 0 (the rest are past
+`hand_help_dist`). Watch `train/imitate_gap_label` and the hand-hold 0 / gate win rates.
+
 drills_advanced's lift (since 2026-11-23) is the same idea taken further. Its arm help (the lift
 lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, the policy's walk-in
 having B down 0.4-0.9 s after the first hand caught, and the plan needs ~1.4 s from there. A
@@ -141,7 +161,15 @@ scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.
 - **sticky belt** (`snap_types` includes lift), as belt's;
 - **lift assist** (`lift_assist`): each hold's upward pull on B is matched by K x it more, at its
   anchor (K = `lift_assist` x the hand-hold). It amplifies what the policy does, so no lift, no
-  assist, and PPO's credit stays right. K 2.
+  assist, and PPO's credit stays right. K 2;
+- **its gate** (`lift_gate`): the assist fades out while I walk at them (my root's speed toward
+  their pelvis 0.1 to 0.35 m/s), until they have been carried 0.6 of their weight; then it is on
+  for the rest of the episode, walking them out included. Without it the policy (under the
+  ladder's dials) walked at them from 0.2 s, carried 0.02, and the full assist made the lift on
+  the way; a faded one didn't (B driven over, unlifted): helped, ungated, 27 / 8 / 0 of 32 at
+  hand-hold 1 / 0.5 / 0.25. Gated, 15 of 32 at full help: the walk-first wins are gone, so the
+  wins left all lifted first. A gate that let go when they sank back under 0.25 / 0.1 carried
+  won 10 / 13 (the share dips between holds just as the walk starts), none at all 6.
 Probe (20M snapshot, helped, every lift episode): with the belt's sticky holds tearing only the
 snap radius further out (belt's change, same day), K 0 / 1 / 1.5 / 2 won 0 / 13 / 15 / 15 of 16
 (seeds 7000-7015), and K 2 on fresh seeds 46 of 48 (8000-8047; 19 tsuriotoshi, the rest
@@ -218,6 +246,11 @@ stds, yet unhelped pull won 3 of 48. About 85% of an unhelped pull episode's ste
 label. Watch `train/imitate_gap_label` (the gap on labelled steps, in stds) beside
 `train/imitate_gap`, and `train/imitate_label_share`. Use labels only for a help that
 wins (`help_check.py gap`) and is the move you want in every state it labels.
+
+A label can cover part of a help. Since 2026-11-23 drills_advanced labels strike's grip
+alone (`Stage.label_grip_only`): open hands wherever the help would act, and the thrusts'
+timing left to the policy. With the help faded, every blow the policy landed was a fist (73
+of 73 in 20 gate episodes, several over 300 N on the chest), so none counted.
 
 ## Not done yet
 

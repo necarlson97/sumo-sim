@@ -19,10 +19,9 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn; the rounded square in its middle
-## fills with the march (A_MARCH: the gait's marching on whatever the walk
-## command, as it reaches the gait, max(0, action)), in replays whose actions
-## have it. A small side-on figure left of the
+## wrestler, and the curved arrows the turn; the chevron in its middle fills
+## with the sprint (A_SPRINT: the gait's run, max(0, action); the gait takes it
+## past its 0.1 dead zone), in replays whose actions have it. A small side-on figure left of the
 ## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
 ## the replay's "height_base" if it has one).
 ##
@@ -54,15 +53,15 @@ extends Control
 ## help is imitated (helped, or a DAgger label on an unhelped step), whatever shows
 ## the imitated actions gets a second ring outside its outline: a limb, the head or
 ## the trunk (its effector's target, effort, foot, gaze; the trunk the twist and
-## pelvis), a hand icon (grip), each walk pad arrow (walk command, turn), the march
-## square, the crouch figure (hip height). Its width is how hard the imitation pulls:
+## pelvis), a hand icon (grip), each walk pad arrow (walk command, turn), the sprint
+## chevron (the run rung's sprint label), the crouch figure (hip height). Its width is how hard the imitation pulls:
 ## IMI_MIN px when the policy already does what the help asks, up to IMI_MAX as the gap
 ## grows to IMI_FULL (the policy's action minus the target, each averaged over
 ## IMI_WINDOW so the policy's sampling noise cancels; RMS over a limb's dims), times the
 ## row's weight (1 helped, Stage.label_weight on a label), so a label's ring is thinner.
 ## Its colour is which way it pulls: green (PULL_MORE, the gate's pass green) toward
 ## more of what the thing shows (effort for a limb or the head, a closed grip, that
-## arrow's walk or turn, marching, standing taller), red (PULL_LESS) toward less, the
+## arrow's walk or turn, sprinting, standing taller), red (PULL_LESS) toward less, the
 ## soft ink (stat_card.gd passes Style.INK_SOFT) where the pull has no more / less (within IMI_DEAD, or a limb's pull
 ## all in where its hand or foot goes, the trunk's twist and pelvis).
 
@@ -92,7 +91,7 @@ const A_GAIT := 32              # walk command: forward, left, turn
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
-const A_MARCH := 36             # march: the gait's marching on at least max(0, this)
+const A_SPRINT := 37            # sprint: the gait's run, max(0, this) past its dead zone
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)
 ## the radar dials' centres: right of the left shin with a few px clear, the pair
@@ -131,8 +130,8 @@ const IMI_EFFORT := {"arm_l": 15, "arm_r": 16, "leg_l": 17, "leg_r": 18, "head":
 ## each walk pad arrow: [the dim, +1 if it shows the dim's positive side]
 const IMI_ARROWS := {"up": [32, 1], "down": [32, -1], "left": [33, 1], "right": [33, -1],
 	"turn_left": [34, 1], "turn_right": [34, -1], }
-## rings on one dim: hand icons (grip), the march square, the crouch figure
-const IMI_SINGLE := {"hand_l": 20, "hand_r": 21, "march": 36, "height": 35}
+## rings on one dim: hand icons (grip), the sprint chevron, the crouch figure
+const IMI_SINGLE := {"hand_l": 20, "hand_r": 21, "sprint": 37, "height": 35}
 const HAND_PAD := 0.2           # the hand icons' pad (icon_tint.gdshader), room for both rings
 ## imitation ring groups: the action dims each covers (sumo/wrestler.py layout; targets
 ## and effort in EFFECTORS order: hand_l, hand_r, foot_l, foot_r, head)
@@ -141,7 +140,7 @@ const IMI_GROUPS := {
 	"leg_l": [6, 7, 8, 17, 25, 26, 27], "leg_r": [9, 10, 11, 18, 28, 29, 30],
 	"head": [12, 13, 14, 19, 23, 24], "trunk": [22, 31],
 	"hand_l": [20], "hand_r": [21],
-	"walk": [32, 33], "turn": [34], "height": [35], "march": [36],
+	"walk": [32, 33], "turn": [34], "height": [35], "sprint": [37],
 }
 ## the figure's parts each body group rings
 const IMI_PARTS := {"arm_l": ["uarm_l", "farm_l"], "arm_r": ["uarm_r", "farm_r"],
@@ -284,7 +283,7 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	if not actions.is_empty() and actions[0].size() >= A_GAIT + 2:
 		pad = DirPad.new()
 		add_child(pad)
-		pad.setup(low_effort, Color.WHITE, low_effort, actions[0].size() > A_MARCH)
+		pad.setup(low_effort, Color.WHITE, low_effort, actions[0].size() > A_SPRINT)
 		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, below)
 	if not actions.is_empty() and actions[0].size() > A_HEIGHT:
 		for b in base_log:
@@ -568,8 +567,8 @@ func update(t: float) -> void:
 			for p in EFFORT_PARTS[e]:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
-			var march := maxf(0.0, float(a[A_MARCH])) if a.size() > A_MARCH else 0.0
-			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]), march)
+			var sprint := maxf(0.0, float(a[A_SPRINT])) if a.size() > A_SPRINT else 0.0
+			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]), sprint)
 		if crouch and a.size() > A_HEIGHT:
 			var b := 1.0 if height_base.is_empty() else height_base[clampi(i, 0, height_base.size() - 1)]
 			crouch.set_value(float(a[A_HEIGHT]), b)
@@ -600,7 +599,7 @@ func update(t: float) -> void:
 			m.set_shader_parameter("ring_w", ring_px(imi_now.get("hand_" + side)) / HAND)
 			m.set_shader_parameter("ring_color", tint.call("hand_" + side))
 		if pad:
-			for k in IMI_ARROWS.keys() + ["march"]:
+			for k in IMI_ARROWS.keys() + ["sprint"]:
 				pad.set_ring([k], tint.call(k), ring_px(imi_now.get(k)))
 		if crouch:
 			crouch.set_ring(tint.call("height"), ring_px(imi_now.get("height")))

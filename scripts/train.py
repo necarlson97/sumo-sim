@@ -32,7 +32,8 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
-from sumo.env import (ACTOR_OBS_DIM, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
+from sumo.frozen_rms import freeze_obs_stats  # noqa: E402
+from sumo.env import (ACTOR_OBS_DIM, FROZEN_OBS, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
                       saved_layout)
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
@@ -353,6 +354,7 @@ def mask_privileged(model):
     print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
 
 
+SPRINT_LABEL_STEP = 0.15   # the sprint label's least step a rollout (symmetric_ppo.set_imitate_floor)
 NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
                             # mostly inside the walk command's dead zone)
 
@@ -733,6 +735,15 @@ def main():
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)
             print(f"action noise raised to log-std >= {args.min_log_std}", flush=True)
+        # a stage that labels the sprint (stages.Run) on a policy that has never used it: its
+        # row fitted to the labels first (sumo/sprint_seed.py), saved for the anchor's teacher
+        if getattr(STAGES[args.stage], "labels_sprint", False) and args.imitate > 0:
+            from sumo import sprint_seed
+            if sprint_seed.unused(model.policy):
+                seed = sprint_seed.fit(args.init, args.stage, rehearse,
+                                       log=lambda m: print(m, flush=True))
+                sprint_seed.save(os.path.join(run_dir, "sprint_seed.npz"), seed)
+                sprint_seed.apply(model.policy, seed, sprint_seed.SEED_LOG_STD)
     else:
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
@@ -761,6 +772,10 @@ def main():
         venv.env_method("set_intent_label", args.intent_label)
         print(f"walk command intent labels at weight {args.intent_label} on every worker", flush=True)
     mask_privileged(model)
+    if args.mirror > 0:
+        from sumo.mirror import symmetrize_rms
+        symmetrize_rms(venv.obs_rms)       # (again below; freezing needs the symmetric values)
+    venv.obs_rms = freeze_obs_stats(venv.obs_rms, FROZEN_OBS)    # (the asked velocity: docs/running.md)
     if args.kl_lr:
         lr0 = model.setup_adaptive_lr(args.kl_lr, args.lr, os.path.join(run_dir, "lr.json"))
         print(f"KL-adaptive learning rate: target KL {args.kl_lr}, starting at {lr0:.2e}", flush=True)
@@ -816,6 +831,12 @@ def main():
         with open(a_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             a_vn = pickle.load(f)
         anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
+        s_npz = os.path.join(run_dir, "sprint_seed.npz")
+        if os.path.exists(s_npz):            # (sumo/sprint_seed.py: rehearsal held at the seeded "off")
+            from sumo import sprint_seed
+            if sprint_seed.unused(anchor):
+                sprint_seed.apply(anchor, sprint_seed.load(s_npz))
+                print(f"anchor teacher's sprint row from {s_npz}", flush=True)
         from sumo.wrestler import A_GAIT, A_MARCH
         free = {"gait": [*range(A_GAIT.start, A_GAIT.stop), A_MARCH]}
         free_dims = [i for name in filter(None, args.anchor_free.split(",")) for i in free[name]]
@@ -862,6 +883,10 @@ def main():
         else:
             model.set_imitate(args.imitate)
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
+        if getattr(STAGES[args.stage], "labels_sprint", False):
+            from sumo.wrestler import A_SPRINT
+            model.set_imitate_floor({A_SPRINT: SPRINT_LABEL_STEP})
+            print(f"sprint label's trust-region step at least {SPRINT_LABEL_STEP}", flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

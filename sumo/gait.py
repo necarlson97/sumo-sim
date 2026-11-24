@@ -60,6 +60,7 @@ from .posture import table_chest, table_posture
 
 HEIGHT_RATE = 0.3       # /s (x standing height): how fast the hip height follows the one asked for
 PARAMS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "gait_params.json")
+RUN_GUIDE_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "run_guide.json")
 
 LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee")   # not the ankles: the sole spreads that load
 FOOT_L, FOOT_R, HEAD = 2, 3, 4      # effector rows in Wrestler.targets_local
@@ -69,6 +70,8 @@ DIR_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance
 # are below standing (Gait.height); lean_low is extra, on top of the rest
 LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "width", "sway", "place_gain", "stance_kv", "torso_kp", "upright_kp",
               "ankle_kp", "ankle_bias", "heel_kp")
+# params the run has its own of (*_run), blended in by sprint x forward (Gait.step)
+RUN_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv", "support_gain", "torso_kp")
 
 
 @dataclass
@@ -178,6 +181,57 @@ class GaitParams:
     ankle_bias_low: float = float("nan")
     heel_kp_low: float = float("nan")
     lean_low: float = 0.0            # rad of extra forward trunk lean at low_at and below (+ = forward)
+    # running (the sprint input, Gait.step's sixth): sprint s in [0, 1], slewed at
+    # sprint_rate, blends the run's own params (RUN_PARAMS, `*_run`) in by s (whatever the
+    # command, Gait.run_share), and the forward speed at command +1 from v_fwd x k to
+    # v_run x sqrt(k) (a run's speed scales with the Froude number, v^2 / g L, not with
+    # height as a walk's stride does). v_run: an offensive lineman (~1.93 m, hips ~1.05 m
+    # up) sprints ~7 m/s, Froude ~4.8; the same Froude on the 1.80 m body (hips 0.98 m).
+    # swing past 0.5 is a run: both feet are up for 2 x (swing - 0.5) of each stride.
+    # support_gain_run past 1: the stance leg pushes more than body weight, which is
+    # what puts the body into the air. Sprint 0 changes nothing at all.
+    v_run: float = 6.75              # m/s at command +1, sprint 1 (1.80 m body)
+    # /s: how fast the sprint itself may change. 0.8 until 2026-11-23: a policy's sprint that
+    # flickered round its label never built up (run v2: action 0.2-0.3 -> the gait's ~0.1)
+    sprint_rate: float = 2.0
+    # the run share (sprint x forward) by which the run's shape is in fully: the speed rises
+    # linearly with the sprint to v_run, but a walk turns into a run at Froude ~0.5 (~2 m/s here,
+    # sprint ~0.25), not by a 25% run in a 75% walk at a jog
+    run_shape_full: float = 0.25
+    # a run's strides are sized for the body's own forward speed (smoothed over run_tau)
+    # plus at most run_lead toward the commanded one, not for the command itself: a
+    # stride sized for 6 m/s at 0.5 m/s throws the feet out ahead and the body falls
+    # back over them. Placing the feet a little short of the neutral point is what
+    # tips the body forward into speed (Raibert); blended in by the run share.
+    run_lead: float = 1.0            # m/s
+    run_tau: float = 0.15            # s
+    period_run: float = 0.6
+    swing_run: float = 0.68
+    lift_run: float = 0.22
+    crouch_run: float = 0.05
+    sway_run: float = 0.02
+    place_gain_run: float = 0.08
+    stance_kv_run: float = 0.05
+    support_gain_run: float = 2.0
+    torso_kp_run: float = 1.5
+    lean_run: float = 0.2            # rad of extra forward trunk lean at full sprint (+ = forward)
+    # rad of forward pelvis pitch at full sprint (the IK's commanded pitch): the hip's
+    # extension stops at 0.5 rad, and a stance foot sliding back under an upright pelvis
+    # ran into it with no torque left; pitching the pelvis forward gives the trailing leg room
+    pitch_run: float = 0.0
+    # the run guide (data/run_guide.json, scripts/build_run_guide.py: Mixamo jog / run clips):
+    # this share of a run's footstep shape, timing (period, swing), arm swing and lean comes
+    # from the clips (blended by Froude speed, the stride stretched to the speed asked),
+    # the rest from the *_run params and the cycloid. 0: the cycloid alone
+    run_guide: float = 1.0
+    guide_stretch: float = 1.5       # most a clip's stride is stretched (x) past its own speed
+    guide_arms: float = 1.0          # x the clips' arm swing
+    guide_center: float = 1.0        # share of the clips' stance offset (behind the hips) taken out
+    guide_x: float = 0.0             # m (1.80 m body) the whole foot path is moved forward
+    # catch: a guided swing foot lands further ahead by this x how far the centre of mass is
+    # ahead of the hips plus its speed over sqrt(g / hip height) (the capture point's offset)
+    # beyond the stride's own; latched at touchdown like the Raibert shift
+    guide_catch: float = 0.0
 
     def update(self, **kw):
         names = {f.name: f.type for f in fields(self)}
@@ -197,6 +251,11 @@ class GaitParams:
         """These params with the crouched walk's own (`*_low`) blended in by c in
         [0, 1]. c = 0 returns self unchanged."""
         return self._blend(LOW_PARAMS, c, "_low")
+
+    def running(self, r: float) -> "GaitParams":
+        """These params with the run's own (`*_run`) blended in by r in [0, 1].
+        r = 0 returns self unchanged."""
+        return self._blend(RUN_PARAMS, r, "_run")
 
     def low_share(self, height: float) -> float:
         """How much of the crouched walk's params a hip height (x standing) gets."""
@@ -221,6 +280,76 @@ class GaitParams:
             with open(path) as fh:
                 p.update(**json.load(fh).get("params", {}))
         return p
+
+
+class RunGuide:
+    """The run's footstep shapes from data/run_guide.json (scripts/build_run_guide.py has the
+    format): clips sorted by Froude speed, blended between the two around a speed."""
+    G = 9.81
+
+    def __init__(self, path: str = RUN_GUIDE_PATH):
+        with open(path) as fh:
+            doc = json.load(fh)
+        self.walk_lean = float(doc.get("walk_lean", 0.0))
+        cl = sorted(doc["clips"], key=lambda c: c["speed_hat"])
+        self.speed = np.array([c["speed_hat"] for c in cl])
+        # what strides are stretched by: the guide's own stance speed (build_run_guide.py), so a
+        # planted foot stays put at any speed; the clip's root speed for older guides
+        self.stance_speed = np.array([c.get("stance_speed_hat", c["speed_hat"]) for c in cl])
+        self.period = np.array([c["period_hat"] for c in cl])
+        self.swing = np.array([c["swing"] for c in cl])
+        self.lean = np.array([c["lean"] for c in cl])
+        self.sw = np.array([c["foot_swing"] for c in cl])       # (clips, n, 3) over the swing, ends included
+        self.st = np.array([c["foot_stance"] for c in cl])      # (clips, n, 3) over the stance, end excluded
+        self.hand = np.array([c["hand"] for c in cl])           # (clips, n, 3) over the stride, end excluded
+        # each foot's sideways spot (H) round which its path wanders: the stance's mean
+        self.y0 = self.st[:, :, 1].mean(axis=1)
+        # and its fore-aft one: the stance's mean, put under the hips (GaitParams.guide_center).
+        # The clips' stance runs mostly behind the hips (the jog lands 0.07 H ahead and pushes
+        # off 0.37 H behind), which an animated body leaning 13-20 deg gets away with; ours,
+        # nearer upright, tipped over its feet every time
+        self.x0 = self.st[:, :, 0].mean(axis=1)
+        n = self.sw.shape[1]
+        self.u_sw = np.linspace(0.0, 1.0, n)
+        self.u_st = np.linspace(0.0, 1.0, self.st.shape[1], endpoint=False)
+        self.u_h = np.linspace(0.0, 1.0, self.hand.shape[1], endpoint=False)
+
+    def at(self, speed_hat: float, stretch_max: float) -> dict:
+        """The guide blended for a Froude speed: timing, shapes, and `sx`, how far its stride
+        is stretched (below the slowest clip's speed it shrinks toward marching on the spot)."""
+        sp = self.speed
+        j = int(np.clip(np.searchsorted(sp, speed_hat), 1, len(sp) - 1)) if len(sp) > 1 else 0
+        if len(sp) == 1:
+            a, i0, i1 = 0.0, 0, 0
+        else:
+            i0, i1 = j - 1, j
+            a = float(np.clip((speed_hat - sp[i0]) / (sp[i1] - sp[i0]), 0.0, 1.0))
+        mix = lambda x: (1.0 - a) * x[i0] + a * x[i1]
+        clip_speed = float(mix(self.stance_speed))
+        return {"period_hat": float(mix(self.period)), "swing": float(mix(self.swing)), "lean": float(mix(self.lean)),
+                "sw": mix(self.sw), "st": mix(self.st), "hand": mix(self.hand), "y0": float(mix(self.y0)),
+                "x0": float(mix(self.x0)),
+                "sx": float(np.clip(speed_hat / max(clip_speed, 1e-6), 0.0, stretch_max))}
+
+    @staticmethod
+    def sample(path: np.ndarray, u_grid: np.ndarray, s: float, cyclic: bool) -> np.ndarray:
+        if cyclic:
+            s = s % 1.0
+            u = np.append(u_grid, 1.0)
+            path = np.vstack([path, path[:1]])
+        else:
+            u = u_grid
+        return np.array([np.interp(s, u, path[:, j]) for j in range(3)])
+
+
+_RUN_GUIDE: list = []
+
+
+def run_guide() -> RunGuide | None:
+    """The run guide, loaded once (None without data/run_guide.json)."""
+    if not _RUN_GUIDE:
+        _RUN_GUIDE.append(RunGuide() if os.path.exists(RUN_GUIDE_PATH) else None)
+    return _RUN_GUIDE[0]
 
 
 def _cycloid(s: float) -> float:
@@ -258,21 +387,44 @@ class Gait:
     # the wrestler (its VecNormalize pickle's `march_apart`, env.SumoEnv.march_apart), not
     # to an episode, so reset() leaves it. scripts/step_apart.py moves a policy to 1.
     march_apart: float = 0.0
+    # the sprint input (0..1), slewed at GaitParams.sprint_rate; see GaitParams.v_run
+    sprint: float = 0.0
+    v_run_body: float = 0.0           # forward body speed, smoothed (GaitParams.run_tau)
+    run: float = 0.0                  # the run share this step (run_share; wrestler.RUN_FOOT_SPEED)
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
         self.march = 0.0          # march (wrestler.A_MARCH), slewed as the walk command
+        self.sprint = 0.0
+        self.v_run_body = 0.0
+        self.run = 0.0
         self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
         self.prev_tilt = np.zeros(2)
         self.height = float("nan")
         self.info = {}
 
-    def velocity(self, cmd: np.ndarray, k: float) -> np.ndarray:
-        """Planar velocity (heading frame, m/s) a (forward, left[, turn]) command asks for."""
+    def velocity(self, cmd: np.ndarray, k: float, sprint: float | None = None) -> np.ndarray:
+        """Planar velocity (heading frame, m/s) a (forward, left[, turn]) command asks for,
+        at `sprint` (None: the generator's own, slewed): the command's walk, blended by the run
+        share toward the run's v_run straight ahead (at command +1: (1 - s) v_fwd + s v_run)."""
         p = self.p
-        return np.array([cmd[0] * (p.v_fwd if cmd[0] >= 0 else p.v_back), cmd[1] * p.v_lat]) * k
+        v = np.array([cmd[0] * (p.v_fwd if cmd[0] >= 0 else p.v_back), cmd[1] * p.v_lat]) * k
+        r = self.run_share(cmd, sprint)
+        if r > 0.0:
+            v[0] = (1.0 - r) * v[0] + r * p.v_run * np.sqrt(k)
+            v[1] *= 1.0 - r
+        return v
+
+    def run_share(self, cmd: np.ndarray, sprint: float | None = None) -> float:
+        """How much of the run (GaitParams *_run, v_run) applies: the sprint, whatever the
+        command. (Until 2026-11-23 it was sprint x how far the command pointed forward, so a
+        policy holding its walk command back, as the drills taught it to for the catch steps
+        (docs/experiments.md, the march), never ran however it sprinted: the run rung's seeded
+        sprint at 0.5 left the run share at 0. The sprint is a run forward; the command steers.)"""
+        s = self.sprint if sprint is None else float(sprint)
+        return s if s > 0.0 else 0.0
 
     def command_for(self, v: np.ndarray, k: float) -> np.ndarray:
         """The (forward, left) walk command, as the policy outputs it (before `dead_zone`),
@@ -282,6 +434,20 @@ class Gait:
         want = clip(want, -1.0, 1.0)
         dz = p.dead_zone
         return np.where(np.abs(want) > 0.0, np.sign(want) * (dz + np.abs(want) * (1.0 - dz)), 0.0)
+
+    def sprint_for(self, v: np.ndarray, k: float) -> float:
+        """The sprint (0..1, after the dead zone) that, with the forward command at +1, asks for
+        planar velocity `v`'s forward part: 0 up to the walk's top (v_fwd), 1 at v_run."""
+        p = self.p
+        walk, run = p.v_fwd * k, p.v_run * np.sqrt(k)
+        if v[0] <= walk:
+            return 0.0
+        return float(clamp((v[0] - walk) / max(run - walk, 1e-6), 0.0, 1.0))
+
+    def sprint_action(self, s: float) -> float:
+        """The sprint action (wrestler.A_SPRINT) for sprint s: past the dead zone, or 0."""
+        dz = self.p.dead_zone
+        return dz + s * (1.0 - dz) if s > 0.0 else 0.0
 
     def turn_rate(self, cmd: np.ndarray) -> float:
         """Yaw rate (rad/s, + = to the left) the command asks for."""
@@ -301,7 +467,8 @@ class Gait:
         hip height (x neutral standing; 1 when absent), then optionally a march in
         [0, 1] (wrestler.A_MARCH: the marching engaged at least that far whatever the
         walk command, which then sets only direction and speed; absent or 0: by the
-        walk command's size alone)."""
+        walk command's size alone), then optionally a sprint in [0, 1] (GaitParams.v_run:
+        the run blended in; absent or 0: walking only)."""
         p, k = self.p, w.k
         c_all = np.asarray(cmd, dtype=float).ravel()
         h_want = float(c_all[3]) if len(c_all) > 3 else 1.0
@@ -316,6 +483,8 @@ class Gait:
         self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
         march_want = float(self.dead_zone(np.array([c_all[4]]), p.dead_zone)[0]) if len(c_all) > 4 else 0.0
         self.march += float(clamp(march_want - self.march, -p.cmd_rate * dt, p.cmd_rate * dt))
+        sprint_want = float(clamp(c_all[5], 0.0, 1.0)) if len(c_all) > 5 else 0.0
+        self.sprint += float(clamp(sprint_want - self.sprint, -p.sprint_rate * dt, p.sprint_rate * dt))
         fwd = float(clamp(self.cmd[0] / p.lift_full, 0.0, 1.0))       # how much this is a forward walk
         back = float(clamp(-self.cmd[0] / p.lift_full, 0.0, 1.0))     # or a backward one
         pel = w.b["pelvis"]
@@ -323,7 +492,31 @@ class Gait:
         a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
         self.height = z if self.height != self.height else self.height + a_h * (z - self.height)
         low = self.p.low_share(self.height)
-        p = self.p.directional(fwd, "_fwd").directional(back, "_back").lowered(low)
+        # the run's shape (its params, guide, lean, pitch, the wrestler's opened limits) is in
+        # fully by run_shape_full of the run share; the speed asked (velocity) stays linear in it
+        run_lin = self.run_share(self.cmd)
+        run = self.run = float(clamp(run_lin / self.p.run_shape_full, 0.0, 1.0)) if run_lin > 0.0 else 0.0
+        base = self.p
+        gd, H, hip_z = None, 0.0, 0.0
+        guide = run_guide() if run > 0.0 and base.run_guide > 0.0 else None
+        if guide is not None:
+            # the guide at the speed the strides are being sized for (as below: the body's
+            # own, leading toward the asked), its timing and lean into the *_run params
+            hip_z = self._hip_z(w)
+            H = -float(w.t_center[FOOT_L, 2]) + hip_z            # hip joints' height over the soles
+            vb = self.v_run_body
+            va = float(self.velocity(self.cmd, k)[0])
+            v_est = max(0.0, vb + float(clamp(va - vb, -base.run_lead, base.run_lead)))
+            gd = guide.at(v_est / np.sqrt(RunGuide.G * H), base.guide_stretch)
+            g = base.run_guide
+            base = copy.copy(base)
+            base.period_run = (1.0 - g) * base.period_run + g * gd["period_hat"] * np.sqrt(H / RunGuide.G)
+            base.swing_run = (1.0 - g) * base.swing_run + g * gd["swing"]
+            base.lean_run = (1.0 - g) * base.lean_run + g * (gd["lean"] - guide.walk_lean)
+        gw = run * self.p.run_guide if gd is not None else 0.0
+        if run > 0.0:                    # (the run is forward whatever the command)
+            fwd, back = max(fwd, run), back * (1.0 - run)
+        p = base.directional(fwd, "_fwd").directional(back, "_back").lowered(low).running(run)
         v = self.velocity(self.cmd, k)
         omega = self.turn_rate(self.cmd)
         self.phase = (self.phase + dt / p.period) % 1.0
@@ -338,6 +531,7 @@ class Gait:
         apart = float(clamp(self.march_apart, 0.0, 1.0))
         by_cmd = float(np.linalg.norm(self.cmd)) / p.lift_full
         engaged = float(clamp(apart * self.march + (1.0 - apart) * max(by_cmd, self.march), 0.0, 1.0))
+        engaged = max(engaged, run)                        # (a run engages it whatever the command)
         stride_k = 1.0 - apart + apart * engaged           # no marching, no stride (march_apart)
         S = v * stance_t * stride_k                        # stride vector (xy)
         turn = omega * stance_t * stride_k                 # stride angle (rad)
@@ -354,6 +548,16 @@ class Gait:
 
         o, Rh, _ = w.heading(d)
         v_body = (d.subtree_linvel[pel] @ Rh)[:2]
+        v_asked = v
+        if run > 0.0 or self.sprint > 0.0:
+            a_r = min(1.0, dt / p.run_tau) if p.run_tau > 0.0 else 1.0
+            self.v_run_body += a_r * (float(v_body[0]) - self.v_run_body)
+        if run > 0.0:
+            # strides for the body's own speed, leading it toward the command by run_lead
+            vb = self.v_run_body
+            v = v.copy()
+            v[0] = (1.0 - run) * v[0] + run * (vb + float(clamp(v[0] - vb, -p.run_lead, p.run_lead)))
+            S = v * stance_t * stride_k
         err = v_body - v
         shift = np.zeros(2)
         if p.place:
@@ -389,13 +593,36 @@ class Gait:
                 xy = xy + c * shift
                 z = h * np.sin(np.pi * s)
                 swinging[i] = True
+                if gw > 0.0:
+                    gxy, gz = self._guide_foot(w, i, gd, RunGuide.sample(gd["sw"], run_guide().u_sw, s, False),
+                                               H, hip_z, p)
+                    if p.guide_catch:
+                        com = ((d.subtree_com[pel] - o) @ Rh)
+                        cv = (d.subtree_linvel[pel] @ Rh)[0]
+                        cap = float(com[0]) + float(cv - v[0]) * np.sqrt(H / RunGuide.G)
+                        catch = np.array([p.guide_catch * max(0.0, cap), 0.0])
+                        self.latch[i] = self.latch[i] + catch
+                        gxy = gxy + c * catch
+                    xy = (1.0 - gw) * xy + gw * (gxy + c * shift)
+                    z = (1.0 - gw) * z + gw * gz
             else:
                 s = (u - p.swing) / (1.0 - p.swing)
                 xy = S / 2 - S * s + (1.0 - s) * self.latch[i] + hold
+                if gw > 0.0:
+                    gxy, gz = self._guide_foot(w, i, gd, RunGuide.sample(gd["st"], run_guide().u_st, s, False),
+                                               H, hip_z, p)
+                    xy = (1.0 - gw) * xy + gw * (gxy + (1.0 - s) * self.latch[i] + hold)
                 yaw[i] = turn / 2 - turn * s
-                z = 0.0
+                z = gw * gz if gw > 0.0 else 0.0
             off[FOOT_L + i, :2] = xy
             off[FOOT_L + i, 2] = z + p.crouch * k * engaged
+        if gw > 0.0 and p.guide_arms:
+            # arm swing: each hand about its own spot by the clip's path (the left hand's at
+            # the left foot's clock, the right's half a stride on, mirrored), as wide as the stride
+            amp = gw * p.guide_arms * H * min(1.0, gd["sx"])
+            for i in range(2):
+                hd = RunGuide.sample(gd["hand"], run_guide().u_h, self.phase + 0.5 * i, True) * amp
+                off[i] += np.array([hd[0], hd[1] if i == 0 else -hd[1], hd[2]])
         if p.width:                                        # a wider stance (crouched: width_low)
             off[FOOT_L, 1] += helper_k * p.width * k
             off[FOOT_R, 1] -= helper_k * p.width * k
@@ -437,7 +664,7 @@ class Gait:
                 ref = post.chest
             else:                             # a crouch the policy made itself
                 ref = low * table_chest(self.height)
-            lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low
+            lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low + run * p.lean_run
             if lean:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt
@@ -473,7 +700,7 @@ class Gait:
         w.target_offset = off
         w.foot_yaw_offset = yaw
         w.foot_pitch_offset = pitch
-        w.pelvis_pitch_offset = post.pitch if post is not None else 0.0
+        w.pelvis_pitch_offset = (post.pitch if post is not None else 0.0) + run * p.pitch_run
         w.gaze_pitch_offset = post.gaze if post is not None else 0.0
         shares = self._shares(w, d, swinging)
         tau = np.zeros_like(w.tau_ff)
@@ -484,10 +711,32 @@ class Gait:
                 tau += torso_torque(w, d, shares, p.torso_kp, p.torso_kd)
             tau *= helper_k
         w.tau_ff = tau
-        self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v, "turn": omega, "v_body": v_body,
+        self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v_asked, "v_stride": v, "turn": omega, "v_body": v_body,
                      "swing": swinging, "lift": h, "shift": shift, "engaged": engaged, "fwd": fwd, "back": back,
-                     "height": self.height, "low": low, "h_cmd": self.h_cmd}
+                     "height": self.height, "low": low, "h_cmd": self.h_cmd,
+                     "sprint": self.sprint, "run": run, "run_speed": run_lin, "guide": gw,
+                     "guide_sx": gd["sx"] if gd is not None else 0.0}
         return self.info
+
+    @staticmethod
+    def _hip_z(w) -> float:
+        """The hip joints' height relative to the pelvis origin (the heading frame's), m."""
+        z = getattr(w, "_hip_joint_z", None)
+        if z is None:
+            z = w._hip_joint_z = float(w.m.body_pos[w.m.body(w.p + "thigh_l").id][2])
+        return z
+
+    @staticmethod
+    def _guide_foot(w, i: int, gd: dict, g: np.ndarray, H: float, hip_z: float, p=None):
+        """Foot i's offset (xy, z) putting its sole where the guide's point g (left foot,
+        hip-joint heights from the hip joints) puts it on this body: forward stretched to the
+        stride (gd sx), sideways about its own neutral spot, mirrored for the right foot."""
+        tc = w.t_center[FOOT_L + i]
+        y = (g[1] - gd["y0"]) * H * (1.0 if i == 0 else -1.0)
+        x = (g[0] - (p.guide_center * gd["x0"] if p is not None else 0.0)) * H * gd["sx"]
+        if p is not None:
+            x += p.guide_x * w.k
+        return np.array([x - (tc[0] if p is None else 0.0), y]), hip_z + g[2] * H - tc[2]
 
     @staticmethod
     def _thigh_gap(w) -> float:

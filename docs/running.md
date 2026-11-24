@@ -1,0 +1,286 @@
+# Running: plan (partly built)
+
+Built: the gait's sprint input and run regime with the Mixamo run guide, the walk lab's sprint
+controls, ghosts and run tuning, the mocap lab (kinematic playback), the policy's sprint action
+(`A_SPRINT`), the `C_VEL` encoding with frozen statistics, the `run` stage and its ladder rung
+(after recover; climbing since 2026-11-23), its lunge episodes (`Run`'s "lunge" type, below).
+Not built yet: the tachiai drill.
+
+Why run at all: getting off the mark fast is the tachiai, and a run feeds dodges,
+goto walks across the ring and new fall-catching starts. Running is a well-solved RL
+problem, so the plan leans on what worked elsewhere (below, "Sources").
+
+## Decisions so far
+
+- **A sprint action**, output by the policy and read by the gait as its sixth input
+  (`Gait.step`), appended like the march was (`N_ACTIONS` 37 -> 38,
+  `N_ACTIONS_PRE_SPRINT` = 37; `train.load_init` pads older policies with zero
+  weights, so every trained policy keeps sprint 0 and walks exactly as now).
+- **The asked speed stays in `C_VEL`**, no new input. To keep walking commands
+  where trained policies know them: freeze `C_VEL`'s VecNormalize statistics (copy its
+  mean and variance back after each update) and encode it unchanged up to walking
+  pace (~1 m/s) and compressed above it (e.g. `1 + log(v)`), so 7 m/s reads ~3, not
+  20 spreads out and clipped at 10.
+- **Speeds scale by Froude number** (v^2 / g L, L the hip height), not by height. The
+  anchor: an offensive lineman, ~1.93 m and ~142 kg, sprints ~7 m/s: Froude ~4.8. At the
+  same Froude, 100% difficulty is ~6.75 m/s for the 1.80 m body and ~6.8 m/s for the
+  184 cm median (`GaitParams.v_run` x sqrt(height / 1.80)); the dial runs past 1 to 1.5.
+- **The rung sits after harder_perturbed, before goto_facing**, climbed as a detour
+  (glossary "Worked on"): it starts from the newest policy and rehearses every rung
+  above it, so nothing finished is lost; that pauses whatever rung is climbing.
+- **No crouch running.** Standing height only (height input 0, 0); crouch_walk and
+  harder_perturbed stay in the rehearsal list.
+
+## The gait (built)
+
+`sumo/gait.py` `GaitParams`: sprint s (0..1, slewed at `sprint_rate`) blends the run's
+own params (`RUN_PARAMS`, `*_run`: period, swing, lift, crouch, sway, placement and
+stance gains, support, pelvis levelling; plus `lean_run`, `pitch_run`) in by s x how
+far the command points forward (`Gait.run_share`), and the forward speed at command +1
+from `v_fwd` x k to `v_run` x sqrt(k). Run strides are sized for the body's own speed
+(smoothed over `run_tau`) plus at most `run_lead` toward the asked one: sized for the
+asked speed, they threw the feet out ahead of a body still at 0.5 m/s. While running,
+two limits open by the run share (`sumo/wrestler.py`):
+
+- **Feet's target slew** (`TARGET_SPEED` 2.5 m/s + `RUN_FOOT_SPEED` x run): a stance
+  foot slides back under the hips at the body's own speed, so 2.5 m/s capped any gait.
+- **The joint PD's velocity target** (`Wrestler.qd_des`, `RUN_PD_FF`): the PD damps
+  with kd = 0.06 kp against the joints' own speed, ~1000 N m on a leg swinging at
+  5 rad/s; while running it damps toward how fast its target moves instead.
+
+Sprint 0 is bit-identical to the walk (checked against the code before it), and
+`snapshot_check.py` passes. Walk lab: hold F (or the right trigger), the panel's RUN
+section, `--cmd=1,0,0,1`; `walk_lab.py --eval --run` (`RUN_COMMANDS`, `RUN_STRESS`);
+`tune_gait.py --space run` (merges only the run's keys).
+
+**Where the scripted run stands** (2026-11-23): it doesn't run. The best tuned set at
+3 m/s (`runs/tune_run_3ms.json`, CMA-ES, 26 min) stays up in 6 of 7 runs but moves
+~1 m/s, a shuffle. Debugging foot tracking found the swing leg follows its target
+within a control step, and three physical limits in the stance:
+
+1. The stance knee lands bent (~1.2 rad) and pins at its extension capacity
+   (~470-590 N m, ~3 N m/kg on the 160 kg median): the hips sink and the leg folds.
+2. The hip sits on its 0.5 rad extension stop as the stance foot slides back under an
+   upright pelvis, with almost no torque left there (`pitch_run` is for this).
+3. Low-lift feet drag on knees locked straight, and the body topples forward over them.
+
+Heavy runners that are weak for their weight run grounded (duty factor over 0.5, no
+flight; elephants' "Groucho running"), on straighter legs with quick, short footsteps.
+That is the regime to aim the generator at.
+
+**The mocap run guide** (2026-11-23, later): Mixamo clips (the user's Locomotion Pack;
+`assets/mocap/*.fbx`, gitignored) dumped by `scripts/mocap_dump.gd` (headless Godot,
+runtime `FBXDocument`, tracks chained by hand) into `runs/mocap/`, and turned by
+`scripts/build_run_guide.py` into `data/run_guide.json`: per clip, one stride's sole and
+hand paths relative to the hip joints in hip-joint heights, Froude speed and period,
+swing share, lean. jogging 2.1 m/s (swing 0.54, barely any flight), jog_forward 2.7 m/s
+(0.63), running 4.8 m/s (0.68, 20 deg lean). `GaitParams.run_guide` (default 1) puts that
+shape, timing, arm swing and lean in place of the cycloid by the run share, blended by
+Froude speed and stretched to the stride (`RunGuide`); `guide_center` moves the stance
+under the hips (the clips stand mostly behind them), `guide_catch` lands a foot ahead by
+the capture point's offset. Result: **every grid body falls within ~2 s at 1.8 m/s and at
+3 m/s, light ones too**, the same way as before: the centre of mass runs ahead of both
+feet and the pelvis pitches over. Neither centring nor the catch changed that. The swing
+hip's flexors are also at their capacity in 38% of swing steps on the 160 kg body (12% on
+97 kg), so the swing leg trails at speed. Conclusion: an open-loop footstep shape, the
+clips' included, doesn't hold a run up on these bodies; the balance has to come from a
+closed loop, i.e. the policy. The guide stays as the shape and timing for the reward
+(below).
+
+**The guide, checked kinematically** (`scripts/mocap_lab.py`, `res://mocap_lab.tscn`): two
+fixes after watching it. The contact window was 5% of hip height, which took in the foot still
+coming down and moving forward, so the stance foot slid back at half the clip's speed (now 1.5%,
+`CONTACT`), and strides stretch by the guide's own stance speed (`stance_speed_hat`). And the run's
+shape came in only by the run share, linear in sprint up to 6.75 m/s, so a jog was 25% guide and
+75% walk cycloid: now the shape is in fully by `run_shape_full` (0.25, ~2 m/s, Froude ~0.5)
+while the speed stays linear. Planted-foot slide over speed: the walk 0.00, the clips at their own
+speeds 0.08, the walk -> run -> stop ramp 0.12-0.17 (to ~0.9 inside the blend).
+
+**What the generator is for**: a steady jog-level rhythm (the clock the reward reads)
+and a prior the policy corrects, as the walk generator was (it tracked 0.78 before RL).
+Top speed and the launch are the policy's to learn through its sprint action, not
+the generator's. So: tune it until it holds a grounded jog (~2 m/s) on every grid
+body, and stop there.
+
+## The `run` rung
+
+Stage `Run` (a `Locomotion`, own name), standing height, flat floor (`SceneSpec(1)`).
+
+**Episodes**: 10 s, long enough to run 40-70 m at speed, ten times the ring.
+Episode types, each with its own difficulty:
+
+- `stand`: from standing, the speed asked rising at an achievable rate (~3-4 m/s^2),
+  then held or changed: speed up, ease off, **stop** (stopping from a run matters as
+  much as starting: the ring's edge, the drills).
+- `walking`: already walking at the episode's start (`walk_start`'s jump start),
+  then asked to run.
+- `shikiri`: from the shikiri crouch (`shikiri_for`), asked to run.
+- `lunge` (below).
+
+**Commands**: speeds drawn uniformly from 0 to the dial's top, with an extra share
+near the top so the edge isn't rare (a simple form of Margolis et al.'s adaptive
+command curriculum). The asked speed always sets the sprint input's label (intent
+labels, `env.intent_label`; `Gait.command_for` extended to give (forward, sprint) for
+a speed past the walk's).
+
+**Reward**: the walk's (`Locomotion.task_reward`: tracking, body and feet; facing;
+footsteps; the gait clock's contact / swing terms, whose swing share past 0.5 asks for
+flight), plus an effort cost from the stamina model (minimising energy is what makes
+the walk / run switch appear by itself at the right speed; Fu et al. 2021).
+
+**Dials**: `speed` (the top asked speed, from 50% to 100% of the Froude top, overshoot
+to 150%), `push` (0 up, shoves as in walk_perturbed), and the lunge's own (below).
+
+**Gate**: track >= ~0.5 at the dials' tops, falls low, `face_hips`, and the lunge's
+launch metric.
+
+**Rehearsal**: the usual rule (every earlier rung not contained in a later one) plus the
+worked-on rungs above it; the teacher spreads the shares.
+
+**v1 never sprinted (2026-11-23, runs/median_run_v1).** After 5M steps: success 0 on
+every type, the sprint output untouched (row norm 0.02, bias 0, log_std -2, so always
+under the 0.1 dead zone), the policy leaning to 1.5-2.6 m/s on the walk gait and
+falling. These are the march's lessons again (docs/experiments.md "Stepping by step effort
+alone"):
+- A new output at zero under the dead zone gets no gradient. The label's trust region
+  (`IMITATE_STEP`, 0.25 x std 0.135 = 0.034 a rollout) couldn't outpull PPO's "sprinting
+  falls", and the anchor held it at 0.
+- The policy holds its walk command **back** (-0.3 to -0.5) while asked to run forward
+  (the drills' catch-step habit). Under the old run share (sprint x how far the command
+  points forward) that zeroed the run whatever the sprint said: a seeded sprint at 0.5
+  ran nothing.
+
+v2's fixes:
+- **Seeded sprint** (`sumo/sprint_seed.py`, train.py when a sprint-labelling stage
+  starts from a policy whose sprint row is all zero): ridge on the last hidden layer to
+  the intent sprint on run states and to `OFF` (-0.2) on rehearsal states. On
+  drills_advanced: R^2 0.72-0.83, past the dead zone on 90% of the steps where a run is
+  asked and 7% where it isn't. log_std -1.5. The fit is saved as `sprint_seed.npz` and
+  also put on the anchor's frozen teacher, so rehearsal is anchored to "off", not to 0.
+- **Label floor**: the sprint label's trust-region step is at least 0.15 a rollout
+  (`symmetric_ppo.set_imitate_floor`, train.py `SPRINT_LABEL_STEP`).
+- **The sprint runs forward by itself** (`Gait.run_share` is the sprint): the command's
+  walk blends into the run straight ahead, and the gait is engaged by the run. This is
+  the "mechanical, not more training" fix of the march's verdict. Sprint 0 is unchanged,
+  and so is command +1.
+- **Authority** (info `authority`, `run_share`): on steps with the run more than half
+  in, the hips' forward speed over the velocity the gait asks for (march v6 learned its
+  action and had authority 0).
+
+Untrained, with the seeded sprint: run share 0.6-0.7 on stand / walking starts,
+authority 0.3-0.9, still falling at ~1.5 s.
+
+**v2 after its first chunk (5M).** Success 0, authority 1.03 (when the run engages, the
+body keeps up), but the run share was only 0.11:
+- The walk command learned its label (-0.4 -> +0.7..1.1). Its noise is large and walking
+  forward is safe.
+- The sprint went the other way: its row shrank (|w| 0.147 -> 0.118), acting ~0.12 where
+  its label asked 0.46. PPO's "sprinting falls" outpulled a label at weight 0.5.
+- The seed itself had undershot (ridge toward the middle: 0.36 for 0.46).
+- The gait slewed the flickering action away (0.8/s).
+
+Fixes, continuing the same run:
+- The row refitted on the run's own states (`python -m sumo.sprint_seed PATH`,
+  `reseed`): run states weigh 3x the rehearsal's, then the fit is calibrated to the labels
+  (`RUN_WEIGHT`, mean 0.43 for 0.46).
+- The sprint label at weight 1, a helped step's (`env.SPRINT_LABEL_WEIGHT`, per-dim
+  `dim_scale` on intent rows); the walk command's stays at 0.5.
+- `GaitParams.sprint_rate` 0.8 -> 2.0/s.
+
+Traced: sprint 0.3-0.66 against labels 0.2-0.65, the run fully in by 0.4-0.6 s, falling
+at ~1-1.4 s.
+
+## The lunge (a `run` episode type)
+
+Built 2026-11-23 as `stages.Run`'s "lunge" type (20% of episodes; its docstring has the
+details), as planned below, with these choices:
+
+- The launch pay is paid each step and a fall pays it all back (`Run.close_shaping`), each
+  step's pay grown by 1 / gamma for every step since, so seen from the start a lunge that
+  falls is worth exactly no launch pay. Denser than paying at the end, same incentive.
+- Speed is the hips' (subtree) forward speed over v_run x sqrt(k), clipped to [-0.5, 1.5].
+  The run's tracking still pays as well (asked at the speed dial's top from step 0, so
+  it too pays for every bit faster); it is logged "lunge_track", so the gate's `track` is
+  the other types'.
+- Success (`task_ok`): up at the 2.5 s end and `lunge_dist` x k m covered by 0.5 s (dial
+  `lunge`, 0.1 -> 0.6). Metrics: `lunge_d05` (and `_k`), `lunge_peak1` (and `_fr`, of the
+  Froude speed), `lunge_t1m`, `lunge_pay`.
+- After the launch: half keep running, half ease to a stop.
+- The gait's ramp: `lunge_set` starts the generator's sprint at 1. Off: the run policy at
+  5M steps fell a little sooner with it (1.3 s against 1.5 s on average, at the top speed)
+  and peaked slower by 1 s (~1.0 against ~1.4 m/s at half the top). The policy's own
+  footsteps launch, for now.
+- Where it starts: the run policy at 5M covered 0.05-0.1 m by 0.5 s and fell within 2 s
+  (it falls from the plain shikiri start too).
+
+Getting off the mark as fast as possible: mostly training for the tachiai, and the
+launch a run from a standstill then uses.
+
+- **Start**: the shikiri crouch, command at full forward and full sprint from step 0;
+  the hands may stay down by the usual `release_time` rule.
+- **Length**: a 1.5 s launch window, then ~1 s more asked to keep running or to stop:
+  2.5 s in all.
+- **Reward**: the centre of mass's forward speed, divided by the body's Froude speed so
+  every body earns alike. Not the run's tracking: a ramped command never pays for
+  going faster than asked, and here faster is the point.
+- **The dive**: the fastest way to cover a second is to fall forward. An episode
+  succeeds only if the wrestler is still up at its end, and the launch window's pay is
+  granted only then (paid at the end, or a terminal cost that cancels it), or PPO
+  learns the dive from the early pay before the fall costs anything.
+- **Exempt from shikiri_rise's leap and airborne costs** (`rise_speed_ok`,
+  `airborne`): a real launch bounds. harder_perturbed's shikiri starts keep them; the
+  command tells the two apart (shikiri + "stand at this height" there, shikiri + full
+  sprint here).
+- **Metrics**: distance by 0.5 s (about when contact comes at a bout's spacing,
+  `Drills.shikiri_dist` 1.6-2.0 m), peak speed by 1 s, time to 1 m.
+- **Difficulty**: the 0.5 s distance a success needs, then a longer stay-up window.
+  No shoves.
+- **The gait's ramp**: `sprint_rate` (0.8/s, 1.25 s to full) is far too slow for two
+  or three footsteps of launch. Either the lunge runs a much faster ramp, or the
+  generator only keeps the rhythm and the policy's own foot targets launch.
+
+## The tachiai drill (later)
+
+An episode type in the drills (beside `pull_still`), on the drill dummy at a bout's
+spacing: A in shikiri, B standing at first, later in shikiri too.
+
+- **Reward**: what A does to B in the ~0.3 s after contact: B's change of momentum, or
+  the peak contact force from A's body and arms (`sumo/measure.py` already records
+  impacts and pushes); then forward drive for ~1 s.
+- **Staying up**: A must stay up ~1.5 s after contact or nothing pays, or it learns
+  the flying tackle (a big hit, then a fall).
+- **The head**: a real tachiai is often head first, and head jolts are measured.
+  Neither pay nor cost them at first; add a cost only if it turns into headbutting.
+- **Difficulty**: B's strength and how hard it braces; later B charges too (the
+  mutual tachiai, a step toward sumo).
+- **Slots**: a good tachiai is how push and belt open. Once both work alone, a drill
+  episode can chain them (tachiai, then the slot).
+
+## Order of work
+
+1. Gait: tune the run regime toward a grounded jog (swing share under 0.5, short
+   quick footsteps, straighter stance legs, pelvis pitched forward) until every grid
+   body holds ~2 m/s; then pick `v_run` for the speed the policy is told it asks for.
+   (Tried, with the mocap guide too: no scripted run stays up. Proposed instead: the run
+   guide as a fading reference reward, like the walk's foot guide, DeepMimic-style, with
+   the generator giving only the clock, and the policy the balance.)
+2. The sprint action (`A_SPRINT`, mirror map: maps to itself), `load_init` padding,
+   the intent label for it; check every trained rung's gate is unchanged with it in.
+3. `C_VEL`: the compressed encoding and frozen statistics; check walking rungs' gates
+   unchanged.
+4. Stage `Run` with its four episode types, dials and gate; probe its first chunk
+   (fast checkups) before a full climb.
+5. The tachiai drill, after the run rung passes.
+
+## Sources
+
+- Siekmann et al. 2021, periodic reward composition: walking, running and hopping from
+  one reward by the swing share (the gait clock's terms here).
+- Li et al. 2024, versatile bipedal locomotion on Cassie (400 m run, a standing long
+  jump): dual-history inputs, running from a single policy.
+- Margolis et al. 2022, rapid locomotion: grid-adaptive command curriculum (3.9 m/s
+  Mini Cheetah).
+- Fu et al. 2021: gaits and their switching emerge from minimising energy.
+- Peng et al. 2018 / 2021 (DeepMimic reference-state starts, AMP style priors): a
+  mocap run as a fading foot guide or style prior, if the policy's run looks wrong.
+- Raibert's hoppers: footstep placement against the velocity error (`place_gain`).

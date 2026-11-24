@@ -24,3 +24,6 @@ voiceover/**/*.webm
 # Google service-account keys
 my-claude-*.json
 voiceover/**/.viewer_state.json
+
+# Mixamo clips (licence: no redistribution as files); only derived tables (data/run_guide.json) are kept
+assets/mocap/*.fbx

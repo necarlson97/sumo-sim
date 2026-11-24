@@ -137,6 +137,19 @@ LADDER = [
          # steps land: 9 -> 15-16 of 24 hard catch starts survived)
          difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3), angle=(10.0, 30.0), reach=(0.05, 0.3),
                          release=(-0.6, 0.0), hand_hold=(2.0, 0.0))),
+    # run (stages.Run, docs/running.md): run forward at an asked speed up to the body's 100%
+    # (an offensive lineman's Froude number: ~6.8 m/s for the median), from standing, walking and
+    # shikiri starts, changed and stopped mid-episode; the sprint action (wrestler.A_SPRINT) asks
+    # the gait for the run. Added 2026-11-23 below rungs already trained, so it climbs as a detour.
+    # intent_label: the walk command and sprint asking for the asked speed, labelled every step
+    # (env._intent_row, imitation rows at this weight); the gait's run guide (the Mixamo clips)
+    # pays the feet while past a walk (Run.guide_weight, fading over 10M-30M rung steps).
+    # Dials: speed 50% -> 100% of the top (past 1 to 1.5, difficulty.OVERSHOOT), shoves from 0,
+    # lunge: the m x k a lunge episode covers by 0.5 s for a success (the policy at 5M: ~0.08).
+    dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
+         chunk=5e6, max_steps=60e6, gate=0.6, metric=("track", 0.5), also=[("face_hips", 0.8)],
+         eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5,
+         difficulty=dict(speed=(0.5, 1.0), push=(0.0, 0.6), lunge=(0.1, 0.6))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
@@ -190,13 +203,15 @@ LADDER = [
     # still_press (since 2026-11-23, stages.Drills.still_press): pull_still's B presses back into
     # A once touched in this share of episodes, tapered with pull_still's own difficulty (a
     # standing balance policy never puts its weight forward, so nothing could pull it down)
+    # dodge_touch (since 2026-11-23, evening, stages.Drills.dodge_touch): a clean dodge's touch limit,
+    # 1.5 s at dodge's difficulty 0 down to strategies.DODGE_TOUCH_MAX (0.5) at 1
     # z_gain / z_boost (since 2026-11-23, train.py): the strategy inputs learn 4x as fast, and the
     # new slots' weak columns x3 once. After 20M steps their first-layer weights were 0.17-0.28
     # against a typical input's 3.7 (push 1.2, pull 1.9) and every slot played the same knock-over
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, z_boost=3.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
-                         advance=(0.3, 0.5), still_press=(1.0, 0.5))),
+                         advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
@@ -1189,6 +1204,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--imitate", str(rung["imitate"])]
     if rung.get("z_gain"):
         cmd += ["--z-gain", str(rung["z_gain"])]
+    if rung.get("intent_label"):
+        cmd += ["--intent-label", str(rung["intent_label"])]
     if rung.get("z_boost"):
         cmd += ["--z-boost", str(rung["z_boost"])]
     if rung.get("distill"):

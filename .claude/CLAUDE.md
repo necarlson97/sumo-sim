@@ -365,6 +365,32 @@ gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`
 The forward and backward walks each have their own parameters (`GaitParams.*_fwd`
 / `*_back`); retune one alone, leaving every other walk untouched, with
 `scripts\tune_gait.py --space fwd` (or `back`).
+Running is the gait's sprint input (`Gait.step`'s sixth number, `Wrestler.sprint_cmd`; no
+policy action sets it yet): it blends the run's own `*_run` params in (`GaitParams.v_run`,
+Froude-scaled, `run_lead`), and while running the feet's target slew (`RUN_FOOT_SPEED`) and
+the joint PD's velocity target (`Wrestler.qd_des`) open up; sprint 0 is bit-identical to the
+walk. In the lab: hold F (or the right trigger), the panel's RUN section, `--cmd=1,0,0,1`;
+`walk_lab.py --eval --run`, `tune_gait.py --space run`. The run's footstep shape can come
+from Mixamo clips (`GaitParams.run_guide`, `data/run_guide.json` from
+`scripts/build_run_guide.py`, dumped by `scripts/mocap_dump.gd`); `docs/running.md` has the
+plan and where the scripted run stands (it doesn't stay up on its own). Ghosts in the walk lab
+(G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls), solid while the run
+guide is in. The mocap lab, `res://mocap_lab.tscn` (`mocap_lab.gd`, built on the replay grid), plays
+the gait's targets kinematically (no physics: hips carried at the asked speed, joints set to the IK's
+answer, the lower sole on the floor) on the eval bodies side by side, from
+`scripts\mocap_lab.py --program ramp|clips|walk` (walk -> jog -> run -> stop; each clip's own
+speed; the walk), which also prints how far planted feet slide (the scene records it itself if
+`runs/mocap_lab/<program>/` is empty; `--rerecord` after changing the gait or the guide):
+`-- [--program=ramp] [--shot=F:\abs\out.png --at=S]`. Sprint is the policy's action `A_SPRINT`
+(37; `N_ACTIONS` 38); the asked speed past 1 m/s is compressed in the observation
+(`env.encode_vel`) and its two VecNormalize columns frozen (`env.FROZEN_OBS`,
+`sumo/frozen_rms.py`); the `run` rung (`stages.Run`) sits after recover. The sprint runs forward
+whatever the walk command (`Gait.run_share` is the sprint alone). A policy that has never sprinted
+gets its sprint row seeded by ridge regression before the rung trains it (`sumo/sprint_seed.py`;
+its `sprint_seed.npz` also goes on the anchor's teacher). The sprint label has a least step
+(`set_imitate_floor`), and the run's info has `authority` (body speed / gait speed while running).
+The same lesson as the march: a new output left at zero never learns. The run rung, the lunge and the
+tachiai drill are planned in `docs/running.md`.
 `tune_gait.py` has modes (docstring has the details): `tune` (pycma CMA-ES; ends a run on
 convergence/`--patience`, `--restarts N` for BIPOP restarts, `--minutes`/`--max-evals` bound it),
 `screen` (Latin-hypercube map → CSV, parameter-importance report, `*_starts.json` for
@@ -526,8 +552,8 @@ through `Stage.apply_help`, declare it per episode type in `Stage.action_help`
 ("imitate" with the rung's `imitate`, "blend", or "unimitated: <evidence>"; `Stage.label_types`
 labels unhelped steps with the help's action too, DAgger; replays log each step's target in
 "train" "imitate", and the body card rings whatever shows the imitated actions (limbs, hand icons,
-walk pad arrows, march square, crouch figure), wider the further the policy's action is from the
-target, thinner on a label, green toward more of what it shows (effort, grip, that arrow, marching,
+walk pad arrows, sprint chevron, crouch figure), wider the further the policy's action is from the
+target, thinner on a label, green toward more of what it shows (effort, grip, that arrow, sprinting,
 standing taller), red toward less, soft ink for neither: `body_stamina.gd` `IMI_*`), check it
 wins helped first (`scripts\help_check.py gap --goal G --model <snapshot>`), and run
 `.venv\Scripts\python.exe scripts\help_check.py` (the audit; exits 1 on an undeclared

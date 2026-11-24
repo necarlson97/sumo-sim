@@ -48,7 +48,7 @@ import os
 from . import run_dirs
 
 STATE_FILE = "difficulty.json"
-OVERSHOOT = {"push", "release"}          # dials carried on past difficulty 1 (module docstring)
+OVERSHOOT = {"push", "release", "speed"}          # dials carried on past difficulty 1 (module docstring)
 
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:

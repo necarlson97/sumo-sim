@@ -35,7 +35,8 @@ only for the slot being played, so the slots are pushed apart.
               each step until they pass me, so an early sidestep earns most), less
               a cost on my speed toward them past a small allowance (DODGE_CLOSE_*:
               aside, back or a little forward is free, charging in is not);
-              touching them is fine (a nudge as they pass helps). A win is any
+              a brief touch is fine (a nudge as they pass helps), a long one costs
+              (DODGE_TOUCH_*: each step touching past DODGE_TOUCH_GRACE s). A win is any
               finish once they have passed me (`passed`: their pelvis beyond mine
               along their line), their own falls and step-outs included, or before
               that, them turned aside (DODGE_FIN_*: going down or out sideways or
@@ -188,6 +189,12 @@ DODGE_CLOSE_MAX = 0.3   # m/s
 DODGE_CLOSE_ALLOW = 0.2  # m/s
 DODGE_CLOSE_REF = 0.6    # m/s past the allowance
 DODGE_CLOSE_W = 1.0
+# dodge: a cost on a long touch (since 2026-11-23, late): DODGE_TOUCH_W a step touching them once
+# I've touched them DODGE_TOUCH_GRACE s in all (under DODGE_TOUCH_MAX, so letting go in time costs
+# little). From the close start (stages.Drills.hh_charge_dist) A stopped charging, and most dodges
+# then failed on A grabbing B as it went by and wrestling it down over 1-3 s
+DODGE_TOUCH_GRACE = 0.3  # s
+DODGE_TOUCH_W = 0.5
 BELT_INSIDE = 0.25     # extra per inside (shitate) belt grip
 STRIKE_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
 STRIKE_CAP = 1.5      # reward per second at most
@@ -199,9 +206,10 @@ STRIKE_BLOW = 300.0   # ... N: one open-hand blow on their head / trunk / upper 
                         # ~2 s in, having lost 0.01-0.04 of stamina)
 # the parts a STRIKE_BLOW may land on: their head and trunk (strikes.REGIONS) and, since 2026-11-23,
 # their upper arms (a slap there still jolts the body: strike_lab's recordings, 120 helped episodes,
-# had 50 of their 238 blows over 300 N on an upper arm, B's arms in front of its chest; giant
-# 9001 / 9002 lost after 1465 / 1571 N on the arm and under 300 N on the trunk). Forearms and
-# hands don't count (a guard), nor do blows below the waist
+# had 50 of their 238 blows over 300 N on an upper arm, B's arms in front of its chest). Forearms and hands don't count
+# (a guard), nor do blows below the waist: strike_lab arms_gate / arms_d0 (2026-11-23, 120 helped
+# episodes) won no more with the arms counted, 55 / 56 of 60 either way; the arm blows that came
+# before a failed finish were forearms (giant 9002 1571 N, tall_light 9000 323 N)
 STRIKE_ARMS = ("upper_arm_l", "upper_arm_r")
 STRIKE_MATCH = 0.25     # s: an impact ending this soon after my strike ended is that strike's
 # lift. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
@@ -406,6 +414,8 @@ class SlotTracker:
         self.passed = False
         self.side_at_meet: float | None = None
         self.close_cost = 0.0             # this step's closing-in cost (dodge shaping, DODGE_CLOSE_*)
+        self.touch_cost = 0.0             # this step's long-touch cost (dodge shaping, DODGE_TOUCH_*)
+        self.touch_max = DODGE_TOUCH_MAX  # a clean dodge's touch limit, s (stages.Drills.dodge_touch eases it)
         self._close_sum, self._close_n = 0.0, 0   # my speed toward them while they came on (descriptor dodge_close)
         self._fin: deque = deque()        # (t, my centre xy, theirs) over the last DODGE_FIN_WINDOW s
         self.turned_aside = False         # the last fits(): a dodge win by turning them aside (not passed)
@@ -497,7 +507,8 @@ class SlotTracker:
                 pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
             return pull
         if s == "dodge":
-            return side - self.close_cost
+            self.touch_cost = DODGE_TOUCH_W * float(self.touching and self.t_contact > DODGE_TOUCH_GRACE)
+            return side - self.close_cost - self.touch_cost
         if s == "lift":
             held = float(any(belt))
             lift = max(0.0, self.carried - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
@@ -691,7 +702,7 @@ class SlotTracker:
         """dodge: a brief touch at most (DODGE_TOUCH_MAX s in all) and not closing in on them
         while they came on (mean speed toward them <= DODGE_CLOSE_MAX m/s)."""
         close = self._close_sum / self._close_n if self._close_n else 0.0
-        return self.t_contact <= DODGE_TOUCH_MAX and close <= DODGE_CLOSE_MAX
+        return self.t_contact <= self.touch_max and close <= DODGE_CLOSE_MAX
 
     def _turned_aside(self) -> bool:
         """dodge: they went down / out moving sideways or on along their line (not driven back,

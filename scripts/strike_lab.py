@@ -64,7 +64,7 @@ def parse_grid(text: str) -> list[dict]:
     for part in filter(None, text.split(";")):
         k, vs = part.split("=")
         axes.append([(k.strip(), _num(v)) for v in vs.split(",")])
-    return [{"thrust_mode": "state", **dict(c)} for c in itertools.product(*axes)]
+    return [{"thrust_mode": "clock", **dict(c)} for c in itertools.product(*axes)]   # the stage's mode (state lost)
 
 
 def _num(v: str):

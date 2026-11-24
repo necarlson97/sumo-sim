@@ -118,6 +118,8 @@ func _ready() -> void:
 			var xyz := v.split(",")
 			look = Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
 			follow = false
+	if dir == "" and files.is_empty():
+		dir = _default_dir()           # (a scene built on the grid: mocap_lab.gd)
 	if dir != "":
 		var found: Array = []
 		var d := DirAccess.open(dir)
@@ -135,6 +137,12 @@ func _ready() -> void:
 	resized.connect(_layout)
 	if files.is_empty():
 		status.text = "no replays: --replays=/abs/a.json,... or --dir=/abs/dir [--match=*_x.json]"
+
+
+## The folder to play when neither --dir nor --replays is given ("": none). Scenes that
+## extend the grid override it.
+func _default_dir() -> String:
+	return ""
 
 
 func _abs(p: String) -> String:

@@ -46,6 +46,22 @@ OPP_DIM = 37
 CMD_MAIN = 12
 CLOCK_DIM = 2
 CMD_DIM = CMD_MAIN + CLOCK_DIM
+# The asked velocity (the command's first two inputs, stages.C_VEL, m/s) reaches the policy
+# unchanged up to VEL_LINEAR m/s and compressed past it (VEL_LINEAR x (1 + log(|v| / VEL_LINEAR))):
+# every walk asks under it, so trained policies see exactly what they did, and a 7 m/s run reads
+# ~2.9, not ~20 spreads out on the walks' statistics (whose two columns train.py freezes:
+# FROZEN_OBS). docs/running.md
+VEL_LINEAR = 1.0
+
+
+SPRINT_LABEL_WEIGHT = 1.0     # the sprint's intent label's weight (_intent_row), whatever intent_label
+
+
+def encode_vel(v) -> np.ndarray:
+    """The asked velocity's observation (see VEL_LINEAR); identity under it."""
+    v = np.asarray(v, dtype=float)
+    a = np.abs(v)
+    return np.where(a <= VEL_LINEAR, v, np.sign(v) * VEL_LINEAR * (1.0 + np.log(np.maximum(a, VEL_LINEAR) / VEL_LINEAR)))
 ACTION_LIMIT = 4.0
 # N: lighter opponent contacts don't have their closing speed measured (impacts
 # need far more than this, so it only saves the work)
@@ -122,6 +138,11 @@ LATE_OBS = len(LATE_FIELDS)
 # (log of real / shown, per MOD_FIELDS; 0 unless body randomization hides some).
 PUSH_PRIV = 8
 PRIV_OBS = PUSH_PRIV + len(MOD_FIELDS)
+# beat: a rhythm the stage asks to be played to (Stage.beat_obs: sin, cos of its phase; 0, 0 =
+# none). strike's thrusts (stages.Drills.strike_beat) since 2026-11-23: the helped thrusts follow a
+# 3 Hz clock, and in the gait clock's place ("clock") the policy stepped to it instead (falls
+# 3 -> 18 of 60), so it has its own input.
+BEAT_OBS = 2
 
 OBS_BLOCKS = {
     "self": SELF_DIM_PRE_GAIT, "gait": GAIT_OBS, "opp": OPP_DIM,
@@ -130,7 +151,7 @@ OBS_BLOCKS = {
     "cmd_box": 3, "cmd_fight": 1,                    # retired 2026-11-19
     "clock": CLOCK_DIM, "time_left": 1, "body": BODY_OBS, "hand": HAND_OBS, "trait": TRAIT_OBS,
     "height": HEIGHT_OBS, "foot": FOOT_OBS, "touch": TOUCH_OBS, "strat": STRAT_K, "late": LATE_OBS,
-    "priv": PRIV_OBS,
+    "beat": BEAT_OBS, "priv": PRIV_OBS,
 }
 # Every observation layout a saved policy may have, oldest first; the last is
 # today's. To add or remove inputs: a new block in OBS_BLOCKS (if any), a new
@@ -153,7 +174,8 @@ for _name, _add in (("v9_touch", "touch"), ("v10_strat", "strat"), ("v11_late", 
     _prev = OBS_LAYOUTS[_name] = _prev[:-1] + [_add, "priv"]           # the actor's last, before priv
 UNTAGGED_LAYOUTS = list(OBS_LAYOUTS)        # saved before layouts were named: known by input count
 OBS_LAYOUTS["v12_no_box"] = [b for b in _prev if b not in ("box", "cmd_box", "cmd_fight")]
-OBS_LAYOUT = "v12_no_box"                   # today's
+OBS_LAYOUTS["v13_beat"] = OBS_LAYOUTS["v12_no_box"][:-1] + ["beat", "priv"]   # the actor's last, before priv
+OBS_LAYOUT = "v13_beat"                     # today's
 
 
 def layout_dim(name: str) -> int:
@@ -166,7 +188,8 @@ def imitate_info(imi: dict) -> dict:
     observation indices and the raw values the unhelped inputs have there; "weight", the
     row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label).
     A self-distillation row ("self", Drills help_mode "cues") also has "t_idx" / "t_vals": the
-    raw values put into the teacher's observation (empty: the observation as it was)."""
+    raw values put into the teacher's observation (empty: the observation as it was), and may
+    have "fixed" (N_ACTIONS bools): dims whose target is its "action" instead of the teacher's."""
     sl = block_slices()
 
     def put(inputs):
@@ -182,6 +205,8 @@ def imitate_info(imi: dict) -> dict:
     if imi.get("self"):                  # self-distillation (Drills help_mode "cues"): the target is the
         out["self"] = True               # trainer's frozen teacher on the observation with these put in
         out["t_idx"], out["t_vals"] = put(imi.get("teacher_inputs", {}))
+        if imi.get("fixed") is not None:     # dims whose target is "action" after all (Drills.pull_arm_label)
+            out["fixed"] = np.asarray(imi["fixed"], dtype=bool)
     return out
 
 
@@ -240,6 +265,9 @@ OBS_DIM = layout_dim(OBS_LAYOUT)
 ACTOR_OBS_DIM = _S["priv"].start
 CMD0 = _S["cmd"].start                      # the command block's first column (stages.C_* index it)
 assert _S["clock"].start == CMD0 + CMD_MAIN  # the command block is contiguous
+# inputs whose VecNormalize statistics stay where the walking rungs left them (train.py
+# freeze_obs_stats): the asked velocity, so a run's speeds don't rescale every walk's
+FROZEN_OBS = [CMD0, CMD0 + 1]
 assert _S["opp"].start == SELF_DIM
 
 # Inputs that only an opponent fills (the opponent block, their sizes and
@@ -704,8 +732,19 @@ class SumoEnv(gym.Env):
         mask = np.zeros(N_ACTIONS, dtype=bool)
         target[A_GAIT.start:A_GAIT.start + 2] = c        # (the turn is left to the policy)
         mask[A_GAIT.start:A_GAIT.start + 2] = True
-        return {"action": target.astype(np.float32), "mask": mask, "inputs": {},
-                "weight": self.intent_label}
+        row = {"action": target.astype(np.float32), "mask": mask, "inputs": {}, "weight": self.intent_label}
+        if getattr(self.stage, "labels_sprint", False):  # the run (stages.Run): the sprint too
+            from .wrestler import A_SPRINT
+            w = self.wrestlers[0]
+            target[A_SPRINT] = w.gait.sprint_action(w.gait.sprint_for(self.stage.intent_velocity(self), w.k))
+            mask[A_SPRINT] = True
+            # the sprint's label weighs SPRINT_LABEL_WEIGHT (a helped step's 1), not the walk's:
+            # at 0.5 PPO's "sprinting falls" outpulled it (run v2, 2026-11-23: its row shrank)
+            scale = np.ones(N_ACTIONS, dtype=np.float32)
+            scale[A_SPRINT] = SPRINT_LABEL_WEIGHT / max(self.intent_label, 1e-6)
+            row["dim_scale"] = scale
+            row["action"] = target.astype(np.float32)
+        return row
 
     def drive(self, i: int, policy, obs) -> np.ndarray:
         """Wrestler i's action from `policy` (an opponent.FrozenPolicy, or anything with
@@ -1278,9 +1317,14 @@ class SumoEnv(gym.Env):
             cmd = self.stage.command_obs(self, i)
             t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
             height, strategy = self.stage.height_obs(self, i), self.stage.strategy_obs(self, i)
+            beat = self.stage.beat_obs(self, i)
         else:
             cmd, t_left = role.command(self, i), [role.t_left(self, i)]
             height, strategy = role.height(self, i), role.strategy(self, i)
+            beat = role.beat(self, i)
+        if np.any(np.abs(cmd[:2]) > VEL_LINEAR):              # (stages.C_VEL: the first two)
+            cmd = cmd.copy()
+            cmd[:2] = encode_vel(cmd[:2])
         touch = self._touch_obs(i, hp, hv)
         feet = self._balance_obs(w, hp, hv)
         if w.mods.foot_feel < 1.0:        # thick soles: noisy foot loads and centres of pressure
@@ -1289,7 +1333,7 @@ class SumoEnv(gym.Env):
         if self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
             self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
         obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
-                              height, feet, touch, strategy, self._late_obs[i],
+                              height, feet, touch, strategy, self._late_obs[i], beat,
                               self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
         return obs
 
@@ -1559,6 +1603,8 @@ class SumoEnv(gym.Env):
                 target = np.asarray(pol(o), dtype=float)
                 if target.shape[0] < N_ACTIONS:     # an older policy without the newest actions: 0 (as widened)
                     target = np.concatenate([target, np.zeros(N_ACTIONS - target.shape[0])])
+                if info.get("fixed") is not None:
+                    target[info["fixed"]] = np.asarray(imi["action"], dtype=float)[info["fixed"]]
         if target is None:
             sl["imitate"].append(None)
         else:

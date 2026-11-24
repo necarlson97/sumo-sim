@@ -126,6 +126,8 @@ def main():
         legs = ("thigh_l", "shin_l", "foot_l", "thigh_r", "shin_r", "foot_r")
         m = env.model
         leg_part = {m.geom(w.p + n).id: (k, n) for k, w in enumerate(env.wrestlers[:2]) for n in legs}
+    if args.helped is not None:
+        env.stage.force_helped = args.helped == "on"   # (Drills.reset reads it: lift's close start, assist)
     for i in range(args.n):
         obs, _ = env.reset(seed=args.seed + i)
         if args.helped is not None and hasattr(env.stage, "_helped"):

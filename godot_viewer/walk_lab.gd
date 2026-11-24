@@ -6,7 +6,12 @@ extends Node3D
 ##
 ## Steer them all at once: WASD / arrow keys / the left stick of a gamepad give
 ## the forward-back and left-right command (in each wrestler's own heading), and
-## Q / E / the right stick turn them.
+## Q / E / the right stick turn them. Hold F (or the right trigger) to sprint: the
+## gait's sprint input (sumo/gait.py GaitParams.v_run), which blends the run's own
+## cycle (the panel's RUN section) in as the command points forward; the panel's
+## sprint slider holds one without a key. Ghosts (G toggles, --ghosts=0 starts them off): where
+## the gait is sending each foot (flat discs) and hand (balls) right now, solid while the run
+## guide is in (data/run_guide.json), see-through on the walk's own cycloid.
 ## The grid runs over height (rows, shortest at the back) and weight (columns,
 ## lightest on the left) at the population's min / quarter / median / quarter /
 ## max points (5x5), or min / median / max (3x3), or just the median (1).
@@ -24,6 +29,7 @@ extends Node3D
 ## sim time S (default 5). --height (or the panel's hip height) holds the hips at
 ## H x standing height (sumo/posture.py), crouched below 1; --params=k=v,... sets
 ## gait parameters (e.g. helpers_idle=1, which a crouch needs standing still).
+## --cmd=F,L,T,S or --sprint=S runs at sprint S.
 
 const Style = preload("res://style.gd")
 const CameraCollide = preload("res://camera_collide.gd")
@@ -54,6 +60,10 @@ var cruise := false
 var cruise_cmd := Vector3.ZERO
 var sent_cmd := Vector3(INF, INF, INF)
 var send_t := 0.0
+var sprint := 0.0              # what's sent: max(the slider, F / right trigger)
+var sprint_hold := 0.0         # the panel's slider
+var sent_sprint := -1.0
+var ghosts_on := true
 
 var cam: Camera3D
 var cam_yaw := 0.55
@@ -99,6 +109,12 @@ func _ready() -> void:
 		elif arg.begins_with("--cmd="):
 			var fl := arg.substr(6).split(",")
 			shot["cmd"] = Vector3(float(fl[0]), float(fl[1]), float(fl[2]) if fl.size() > 2 else 0.0)
+			if fl.size() > 3:
+				shot["sprint"] = float(fl[3])
+		elif arg.begins_with("--ghosts="):
+			ghosts_on = arg.substr(9) != "0"
+		elif arg.begins_with("--sprint="):
+			shot["sprint"] = float(arg.substr(9))
 	if not grid in [1, 3, 5]:
 		grid = 3
 	_build_environment()
@@ -195,6 +211,9 @@ func _send_cmd(delta: float) -> void:
 		_send({"cmd": [cmd.x, cmd.y, cmd.z]})
 		sent_cmd = cmd
 		send_t = 0.5
+	if not is_equal_approx(sprint, sent_sprint):
+		_send({"sprint": sprint})
+		sent_sprint = sprint
 
 
 # ---------------------------------------------------------------------- walkers
@@ -204,6 +223,8 @@ func _build_walkers(data: Dictionary) -> void:
 		w["root"].queue_free()
 		w["name"].queue_free()
 		w["info"].queue_free()
+		for gm in w.get("ghosts", []):
+			gm.queue_free()
 	walkers.clear()
 	setup = data
 	var list: Array = data["walkers"]
@@ -242,8 +263,32 @@ func _build_walkers(data: Dictionary) -> void:
 		var name := _label3d(Style.font(900), 34)
 		name.text = "%.0f cm · %.0f kg" % [float(w["height"]) * 100.0, float(w["mass"])]
 		var info := _label3d(Style.font(700), 26)
+		var ghosts: Array = []
+		for e in 4:                     # hands l, r, feet l, r
+			var gm := MeshInstance3D.new()
+			if e < 2:
+				var sph := SphereMesh.new()
+				sph.radius = 0.05
+				sph.height = 0.1
+				gm.mesh = sph
+			else:
+				var cyl := CylinderMesh.new()
+				cyl.top_radius = 0.07
+				cyl.bottom_radius = 0.07
+				cyl.height = 0.012
+				gm.mesh = cyl
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.no_depth_test = true
+			mat.albedo_color = Style.CORAL
+			gm.material_override = mat
+			gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gm.visible = ghosts_on
+			add_child(gm)
+			ghosts.append(gm)
 		walkers.append({"root": root, "bodies": bodies, "name": name, "info": info, "head": head,
-			"pelvis": pelvis, "skin": skin})
+			"pelvis": pelvis, "skin": skin, "ghosts": ghosts})
 	_fill_panel(data)
 	if not start_params.is_empty():
 		_send({"params": start_params})
@@ -302,6 +347,14 @@ func _apply_frame() -> void:
 			var q: Array = qs[bi]
 			w["bodies"][bi].transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), _v3(ps[bi]))
 		var m: Dictionary = f["m"]
+		if m.has("ghost"):
+			var gp: Array = m["ghost"]
+			var solid := float(m.get("guide", 0.0))
+			for e in 4:
+				var gm: MeshInstance3D = w["ghosts"][e]
+				gm.visible = ghosts_on and not m["fallen"]
+				gm.position = _v3(gp[e])
+				gm.material_override.albedo_color = Color(Style.CORAL, 0.35 + 0.55 * solid)
 		var head := _v3(ps[w["head"]])
 		w["name"].position = head + Vector3(0, 0.40, 0)
 		w["info"].position = head + Vector3(0, 0.27, 0)
@@ -375,7 +428,10 @@ func _process(delta: float) -> void:
 func _read_command() -> void:
 	if shot.has("cmd"):
 		cmd = shot["cmd"] if sim_t >= 1.0 else Vector3.ZERO
+		sprint = float(shot.get("sprint", 0.0)) if sim_t >= 1.0 else 0.0
 		return
+	var trig := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
+	sprint = maxf(sprint_hold, 1.0 if Input.is_key_pressed(KEY_F) else (trig if trig > 0.1 else 0.0))
 	var k := Vector2.ZERO
 	var kt := 0.0
 	if not Input.is_key_pressed(KEY_SHIFT):
@@ -453,26 +509,38 @@ func _update_hud() -> void:
 	var nr := 0
 	var h_asked := 1.0
 	var h_held := 0.0
+	var sp_now := 0.0
+	var run_now := 0.0
+	var v_mean := 0.0
 	if frame.has("walkers"):
 		for f in frame["walkers"]:
 			var m: Dictionary = f["m"]
 			falls += int(m["falls"])
 			h_asked = float(m.get("height_cmd", 1.0))
+			sp_now = float(m.get("sprint", 0.0))
 			if m["fallen"]:
 				continue
 			up += 1
 			h_held += float(m.get("height", 1.0))
+			run_now += float(m.get("run", 0.0))
+			var vv: Array = m["v"]
+			v_mean += Vector2(vv[0], vv[1]).length()
 			var vc: Array = m["v_cmd"]
 			var a := Vector2(vc[0], vc[1])
 			if a.length() > 1e-3:
 				var v: Array = m["v"]
 				ratio += Vector2(v[0], v[1]).dot(a) / a.length_squared()
 				nr += 1
+	if up > 0:
+		run_now /= up
+		v_mean /= up
 	hud_title.text = "WALK LAB  ·  %d×%d" % [grid, grid] if grid > 1 else "WALK LAB  ·  median"
 	var lines := "t %.1f s  ·  %.0f frames/s  ·  up %d/%d  ·  falls %d" % [sim_t, fps, up, walkers.size(), falls]
 	if nr > 0:
 		lines += "  ·  mean speed %d%% of asked" % roundi(100.0 * ratio / nr)
 	lines += "\ncommand  fwd %+.2f  left %+.2f  turn %+.2f%s" % [cmd.x, cmd.y, cmd.z, "  (cruise)" if cruise else ""]
+	if sprint > 0.0 or sp_now > 0.0:
+		lines += "\nsprint  asked %.2f  now %.2f  ·  run share %.2f  ·  mean speed %.2f m/s" % [sprint, sp_now, run_now, v_mean]
 	if absf(h_asked - 1.0) > 1e-3 and up > 0:
 		lines += "\nhips  asked %.2f  held %.2f  × standing" % [h_asked, h_held / up]
 	if status_text != "":
@@ -520,6 +588,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				grid = int({KEY_1: 1, KEY_3: 3, KEY_5: 5}[event.keycode])
 				cam_dist = float({1: 5.0, 3: 11.0, 5: 17.0}[grid])
 				_send({"grid": grid})
+			KEY_G:
+				ghosts_on = not ghosts_on
 			KEY_H:
 				panel.visible = not panel.visible
 				hint.offset_right = -PANEL_W - 40 if panel.visible else -40
@@ -612,7 +682,7 @@ func _build_ui() -> void:
 	pad.draw.connect(_draw_pad)
 	ui.add_child(pad)
 
-	hint = Style.label("WASD / arrows / left stick walk · Q E / right stick turn · Ctrl half speed · C cruise · Space stop\nShift + direction shove · R reset · 1 3 5 grid · H panel · drag orbit · wheel zoom",
+	hint = Style.label("WASD / arrows / left stick walk · Q E / right stick turn · Ctrl half speed · F sprint · G ghosts · C cruise · Space stop\nShift + direction shove · R reset · 1 3 5 grid · H panel · drag orbit · wheel zoom",
 		11, Style.INK_SOFT, 700)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -651,6 +721,23 @@ const CYCLE := [
 	["v_back", "max backward", 0.1, 1.0, 0.01, "m/s at command -1"],
 	["v_lat", "max sideways", 0.1, 0.8, 0.01, "m/s at command ±1"],
 	["v_turn", "max turn", 0.2, 2.5, 0.01, "rad/s at turn command ±1"],
+]
+## the run (the sprint input): [name, label, min, max, step, tooltip]
+const RUN := [
+	["v_run", "max run speed", 1.0, 10.0, 0.05, "m/s at command +1, sprint 1 (1.80 m body; × √(height / 1.80))"],
+	["sprint_rate", "sprint ramp", 0.1, 3.0, 0.05, "/s the sprint input itself may change"],
+	["run_lead", "stride lead", 0.0, 4.0, 0.05, "m/s the strides run ahead of the body's own speed, toward the command"],
+	["run_tau", "speed smoothing", 0.01, 0.6, 0.01, "s: the body speed the strides are sized for, smoothed"],
+	["period_run", "stride period", 0.3, 1.0, 0.01, "s per stride (two footsteps) at full run"],
+	["swing_run", "swing share", 0.3, 0.85, 0.01, "of the stride each foot is up; past 0.5 both are up for 2 × (share − 0.5)"],
+	["lift_run", "foot lift", 0.0, 0.4, 0.005, "m at full run"],
+	["crouch_run", "crouch", 0.0, 0.2, 0.005, "m the hips drop while running"],
+	["sway_run", "hip sway", 0.0, 0.15, 0.005, "m the hips shift over the stance foot"],
+	["lean_run", "lean", -0.2, 0.8, 0.01, "rad of extra forward trunk lean the upright helper holds"],
+	["place_gain_run", "placement gain", 0.0, 0.6, 0.01, "s: touchdown shift per m/s of speed error"],
+	["stance_kv_run", "stance gain", 0.0, 0.5, 0.01, "s: stance feet slide with the speed error"],
+	["support_gain_run", "push", 0.0, 4.0, 0.05, "× body weight the stance leg's feed-forward carries (past 1 it launches the body)"],
+	["torso_kp_run", "level pelvis", 0.0, 6.0, 0.05, "stiffness of the stance hips holding the pelvis level"],
 ]
 ## [toggle, label, gain name, gain label, min, max, step, tooltip]
 const HELPERS := [
@@ -694,6 +781,14 @@ func _fill_panel(data: Dictionary) -> void:
 	for row in CYCLE:
 		_slider(v, row[0], row[1], row[2], row[3], row[4], float(params.get(row[0], 0.0)), row[5])
 	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 8)
+	v.add_child(gap)
+	v.add_child(Style.label("RUN", 12, Style.INK_SOFT, 800))
+	_slider(v, "sprint", "sprint", 0.0, 1.0, 0.01, sprint_hold,
+		"The gait's sprint input, held (F or the right trigger sprints fully while held).")
+	for row in RUN:
+		_slider(v, row[0], row[1], row[2], row[3], row[4], float(params.get(row[0], 0.0)), row[5])
+	gap = Control.new()
 	gap.custom_minimum_size = Vector2(0, 8)
 	v.add_child(gap)
 	v.add_child(Style.label("BALANCE HELPERS", 12, Style.INK_SOFT, 800))
@@ -759,7 +854,9 @@ func _fmt(x: float) -> String:
 func _param(key: String, value) -> void:
 	if _quiet:
 		return
-	if key == "height":
+	if key == "sprint":
+		sprint_hold = value
+	elif key == "height":
 		_send({"height": value})
 	elif key.begins_with("effort_"):
 		_send({"effort": {key.substr(7): value}})

@@ -39,7 +39,7 @@ import numpy as np
 
 from .body import SceneSpec
 from .body import pelvis_height
-from .env import CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K
+from .env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K
 from .mathutil import clamp
 from .shaping import Potential, close_all
 from .wrestler import A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
@@ -220,6 +220,7 @@ class Stage:
     # on its own, not only those the help steered it into; `label_weight`: their share of a
     # helped step's pull in the imitation loss (symmetric_ppo, a row's "weight")
     label_types: tuple = ()
+    label_grip_only: tuple = ()     # of label_types: label only the grip (Drills' strike)
     label_weight = 0.5
 
     def label_help(self, env, a: np.ndarray, prior: np.ndarray | None):
@@ -389,6 +390,11 @@ class Stage:
         """The strategy code `z` wrestler i is playing (env.STRAT_K one-hot; all zero =
         "your call", which is every stage's default)."""
         return np.zeros(STRAT_K)
+
+    def beat_obs(self, env, i) -> np.ndarray:
+        """The beat wrestler i is asked to play to (env.BEAT_OBS: sin, cos of its phase; all
+        zero, every stage's default: none). Drills: strike's thrusts."""
+        return np.zeros(BEAT_OBS)
 
     def asks_strategy(self, env, i) -> bool:
         """Does this stage pick wrestler i's strategy code (so all zero means "your
@@ -1813,6 +1819,260 @@ class HarderPerturbed(CrouchWalk):
     off_grace = float("inf")
 
 
+class Run(Pushes, Locomotion):
+    """Run forward at an asked speed (docs/running.md), at standing height, on the flat floor.
+
+    The asked speed (C_VEL, m/s; env.encode_vel compresses it past 1 m/s) rises from where the
+    episode starts at up to `accel` m/s^2 toward a target drawn from 0 to the top (`speed_top` x
+    the body's 100%: GaitParams.v_run x sqrt(k), an offensive lineman's Froude number), a share
+    of them near the top (`edge_share`) so the edge isn't rare; every `change_every` s a new
+    target, a stop in `stop_share` of them (eased off at `decel`). Under `still_below` m/s with a
+    stop asked, the walk's still-standing tracking applies (no clock, no footsteps). Tracking,
+    facing, footsteps and the gait clock's terms are the walk's (Locomotion.task_reward).
+
+    Episode types: "stand" (from standing), "walking" (the footstep generator walks the start,
+    Locomotion.walking_start, then it is asked to run), "shikiri" (from the shikiri crouch,
+    stages.shikiri_for: the hands may stay down by ShikiriRise's rule, the gait rises from the
+    crouch's height). Shoves in `push_share` of episodes at `push_scale` (the "push" dial, from 0).
+
+    "lunge" (docs/running.md "The lunge"): off the mark as fast as possible, the tachiai's launch.
+    From the shikiri crouch (the hands by the same rule), the asked speed at the top from step 0
+    (`lunge_set`: the gait's sprint already in too, off); `lunge_time` s long.
+    For the first `lunge_launch` s each step pays `lunge_weight` x the hips' forward speed over the
+    body's Froude speed (v_run x sqrt(k), whatever the speed dial), so every body earns alike and
+    faster always pays (the run's tracking stops paying at the asked speed). The dive is the cheap
+    way to cover a second, so a fall pays all of it back (close_shaping: each step's pay grown by
+    1 / gamma for every step since, so from the start a lunge that falls is worth exactly no
+    launch pay; no fall within the stay-up time after the launch, no pay). Then the asked speed
+    holds or (`lunge_stop_share`) eases to a stop. A success: up at the end and `lunge_dist` x k m
+    covered by 0.5 s (about when contact comes at a bout's spacing; dial "lunge"). No shoves, and,
+    as the shikiri type, none of shikiri_rise's leap or airborne costs: a launch bounds. Its
+    tracking is logged as "lunge_track", not "track", so the gate's tracking is the run's.
+
+    The sprint action (wrestler.A_SPRINT) asks the gait for the run; its intent label (env
+    `labels_sprint`, train.py --intent-label) is the sprint that asks for the asked speed. While
+    the asked speed is past the walk's, `guide_weight` pays the feet for being where the gait
+    puts them (with its run guide, data/run_guide.json, that is the clips' run), fading out over
+    `guide_ramp` rung steps (Locomotion.set_progress's guide_scale)."""
+    name = "run"
+    asks_velocity = True
+    labels_sprint = True             # env._intent_row labels the sprint action too
+    max_time = 10.0
+    direction = (1.0, 0.0)
+    speed = (0.3, 0.6)               # m/s: only the walking start's lead-in walk (then the ramp takes over)
+    mode = "forward"
+    mode_mix: dict = {}
+    walk_start = (0.0, 0.0)          # (the "walking" type sets walk_start_prob itself)
+    walk_start_time = (0.8, 1.6)
+    types = {"stand": 0.3, "walking": 0.25, "shikiri": 0.25, "lunge": 0.2}
+    speed_top = 1.0                  # x the body's 100% (dial "speed")
+    accel = 3.0                      # m/s^2 the asked speed rises at
+    decel = 4.0                      # m/s^2 it falls at
+    edge_share = 0.3                 # targets drawn from the top 15% of the range
+    min_frac = 0.15                  # the lowest target, x the top
+    change_every = (2.5, 4.0)        # s
+    stop_share = 0.2
+    still_below = 0.15               # m/s
+    push_scale = 0.0
+    push_share = 0.7
+    guide_weight = 0.5
+    guide_sigma_run = 0.12           # m of foot error at which the guide's pay falls to exp(-1/2)
+    guide_ramp = (10e6, 30e6)
+    lunge_time = 2.5                 # s, the lunge's episode
+    lunge_launch = 1.5               # s of launch pay
+    lunge_weight = 1.0               # a step at the body's Froude speed
+    lunge_stop_share = 0.5           # after the launch: asked to stop (else to keep running)
+    lunge_dist = 0.6                 # m x k by 0.5 s for a success (dial "lunge": its top)
+    # the gait's sprint already in at the start (the generator's ramp was 1.25 s, sprint_rate 0.8; 0.5 s since). Off: on the run
+    # rung's policy at 5M steps it fell a little sooner and peaked slower with it (2026-11-23)
+    lunge_set = False
+    gamma = 0.99                     # train.py's PPO gamma (the fall's payback)
+    DIALS = {**Stage.DIALS, "speed": "speed_top", "lunge": "lunge_dist"}
+    release_time = ShikiriRise.release_time
+    max_hands_down = ShikiriRise.max_hands_down
+    _shikiri = False
+    _lunge = False
+    _owed = 0.0
+
+    def episode_types(self) -> dict[str, float]:
+        return dict(self.types)
+
+    def froude_speed(self, env) -> float:
+        """This body's 100% run speed (v_run x sqrt(k)), whatever the speed dial."""
+        w = env.me
+        return float(w.gait.p.v_run * np.sqrt(w.k))
+
+    def top_speed(self, env) -> float:
+        """This body's asked-speed top at the current dial: speed_top x v_run x sqrt(k)."""
+        w = env.me
+        return float(self.speed_top * w.gait.p.v_run * np.sqrt(w.k))
+
+    def _new_target(self, env, rng, first: bool = False):
+        top = self.top_speed(env)
+        if not first and rng.random() < self.stop_share:
+            self.v_target = 0.0
+        elif rng.random() < self.edge_share:
+            self.v_target = top * rng.uniform(0.85, 1.0)
+        else:
+            self.v_target = top * rng.uniform(self.min_frac, 1.0)
+        self.next_change = env.t + rng.uniform(*self.change_every)
+
+    def reset(self, env, rng):
+        kind = self.draw_type(rng) or "stand"
+        self._lunge = kind == "lunge"
+        self._shikiri = kind in ("shikiri", "lunge")
+        self.max_time = self.lunge_time if self._lunge else type(self).max_time
+        self.hands_released = not self._shikiri
+        self._hands_off_for = 0.0
+        self.walk_start_prob = 1.0 if kind == "walking" else 0.0
+        self.pushing = False
+        self.reset_pushes(rng)
+        Locomotion.reset(self, env, rng)
+        self.ep_type = kind
+        w, d = env.me, env.data
+        if self._shikiri:
+            xy = d.qpos[w.root_q:w.root_q + 2].copy()
+            q, pitch = shikiri_for(w)
+            w.set_pose(d, q, xy=xy, yaw=self.face_yaw, pitch=pitch, noise=0.03, rng=rng)
+            mujoco.mj_forward(env.model, d)
+            h = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+            w.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
+            self.start_kind = "shikiri"
+        # the asked speed starts where the body is: 0, or the lead-in walk's speed
+        self.v_now = float(self.v_cmd[0]) if self.start_kind == "walking" else 0.0
+        self.rng = rng
+        self._new_target(env, rng, first=True)
+        self._set_speed(env)
+        self.pushing = rng.random() < self.push_share
+        self.reset_pushes(rng)
+        self.guide_sum, self.guide_n = 0.0, 0
+        self.auth_sum, self.auth_n, self.auth_steps = 0.0, 0, 0
+        self._owed = 0.0
+        if self._lunge:
+            self.pushing = False
+            self.v_target = self.v_now = self.top_speed(env)
+            self.next_change = self.lunge_launch
+            self._set_speed(env)
+            if self.lunge_set:
+                w.gait.sprint = 1.0
+            c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
+            self._u = np.array([c, s])
+            self._x0 = float(d.subtree_com[w.b["pelvis"]][:2] @ self._u)
+            self._d05, self._peak1, self._t1m = None, 0.0, None
+            self._launch_sum = 0.0
+
+    def _set_speed(self, env):
+        self.v_cmd = np.array([self.v_now, 0.0])
+        c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
+        self.v_world = np.array([c * self.v_now, s * self.v_now])
+        self.cmd_world["vel"] = self.v_cmd
+        self.target["vel"] = self.v_world
+        n = float(np.linalg.norm(self.v_world))
+        if n > 1e-6:
+            self.u_cmd = self.v_world / n
+        self.still = self.v_target == 0.0 and self.v_now < self.still_below
+
+    def set_progress(self, steps: int):
+        super().set_progress(steps)
+        self.walk_start_prob = 0.0       # (reset sets it per episode type)
+
+    def allowed_floor(self, env):
+        if not self._shikiri:
+            return None
+        return ShikiriRise.allowed_floor(self, env)
+
+    def perturb(self, env, dt):
+        if env.t >= self.next_change:
+            if self._lunge:           # the launch is over: keep running, or stop
+                if self.rng.random() < self.lunge_stop_share:
+                    self.v_target = 0.0
+                self.next_change = float("inf")
+            else:
+                self._new_target(env, self.rng)
+        dv = self.v_target - self.v_now
+        self.v_now += float(clamp(dv, -self.decel * dt, self.accel * dt))
+        self._set_speed(env)
+        if self.pushing and self.hands_released:
+            Pushes.perturb(self, env, dt)
+        Locomotion.perturb(self, env, dt)
+
+    def task_reward(self, env):
+        r, done, info = Locomotion.task_reward(self, env)
+        w, d = env.me, env.data
+        info["speed_cmd"], info["speed_top"] = self.v_now, self.top_speed(env)
+        info["sprint"] = float(w.gait.sprint)
+        walk_top = w.gait.p.v_fwd * w.k
+        if self.v_now > walk_top and self.guide_weight > 0.0:
+            o, Rh, _ = w.heading(d)
+            have = np.array([(d.site_xpos[w.site[f]] - o) @ Rh for f in ("foot_l", "foot_r")])
+            want = w.t_center[2:4] + w.target_offset[2:4]
+            err2 = np.sum((have - want) ** 2, axis=1)
+            g = float(np.mean(np.exp(-err2 / (2 * self.guide_sigma_run ** 2))))
+            self.guide_sum += g
+            self.guide_n += 1
+            info["run_guide"] = g
+            pay = self.guide_weight * self.guide_scale * g
+            self.terms["guide"] = pay
+            r += pay
+        info["run_guide_mean"] = self.guide_sum / max(1, self.guide_n)
+        # authority (as step_apart's, docs/experiments.md): does the body follow the gait's run?
+        # On steps with the run more than half in, the hips' forward speed over the velocity the
+        # gait asks for (its walk command and sprint); a policy can sprint and still run in place
+        # on its own foot targets (march v6: the action learned, authority 0)
+        self.auth_steps += 1
+        g = w.gait
+        v_gait = float(g.velocity(g.cmd, w.k)[0])
+        if g.run > 0.5 and v_gait > 0.5:
+            _, Rh, _ = w.heading(d)
+            v_body = float((d.subtree_linvel[w.b["pelvis"]] @ Rh)[0])
+            self.auth_sum += float(clamp(v_body / v_gait, -0.5, 1.5))
+            self.auth_n += 1
+        info["run_share"] = self.auth_n / self.auth_steps
+        if self.auth_n:
+            info["authority"] = self.auth_sum / self.auth_n
+        if self._shikiri:
+            info["hands_released"] = float(self.hands_released)
+        if self._lunge:
+            r += self._lunge_terms(env, info)
+        return r, done, info
+
+    def _lunge_terms(self, env, info) -> float:
+        """The lunge's launch pay this step (the docstring), and its metrics and success."""
+        w, d = env.me, env.data
+        v = float(d.subtree_linvel[w.b["pelvis"]][:2] @ self._u)
+        x = float(d.subtree_com[w.b["pelvis"]][:2] @ self._u) - self._x0
+        t = env.t
+        if self._d05 is None and t >= 0.5 - 1e-6:
+            self._d05 = x
+        if t <= 1.0 + 1e-6:
+            self._peak1 = max(self._peak1, v)
+        if self._t1m is None and x >= 1.0:
+            self._t1m = t
+        pay = 0.0
+        if t <= self.lunge_launch + 1e-6:
+            pay = self.lunge_weight * float(clamp(v / self.froude_speed(env), -0.5, 1.5))
+            self._launch_sum += pay
+            self.terms["lunge"] = pay
+        self._owed = self._owed / self.gamma + pay
+        info["lunge_track"] = info.pop("track", 0.0)
+        k = w.k
+        d05 = x if self._d05 is None else self._d05
+        info["lunge_d05"], info["lunge_d05_k"] = d05, d05 / k
+        info["lunge_peak1"], info["lunge_peak1_fr"] = self._peak1, self._peak1 / self.froude_speed(env)
+        info["lunge_t1m"] = self.lunge_time if self._t1m is None else self._t1m
+        info["lunge_pay"] = self._launch_sum
+        info["task_ok"] = bool(self._d05 is not None and self._d05 >= self.lunge_dist * k)
+        return pay
+
+    def close_shaping(self, env) -> float:
+        end = super().close_shaping(env)
+        if self._lunge and self._owed:     # a fall: the launch pay back (the docstring)
+            back = -self._owed     # (env.step books the whole as "shaping_end")
+            self._owed = 0.0
+            return end + back
+        return end
+
+
 class GotoFacing(Stage):
     """Walk to a spot and face a given way, getting there and settled soon: a sidestep
     for a near spot, a turn and a walk for a far one, a turning step on the way in.
@@ -2542,7 +2802,8 @@ class Drills(ShikiriStart, OpponentStage):
     near, holding only there, and the slot's play: push's press, strike's thrusts, lift's
     lift, the walk-in, pull's step back then let go and aside); and B advancing in at least
     that share of pull episodes, and always while `pull_advance` is 1; dodge: B's charge aimed `hh_aim`
-    m beside A at full hand-hold, nothing else). Episode types are the slots (and "own"), so the
+    m beside A at full hand-hold, from `hh_charge_dist` and already moving, A's back near its
+    bales, nothing on A). Episode types are the slots (and "own"), so the
     teacher and the per-type difficulty follow each slot on its own."""
     name = "drills_simple"
     max_time = 20.0
@@ -2551,7 +2812,7 @@ class Drills(ShikiriStart, OpponentStage):
     own_share = 0.2
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "pull_advance": "pull_advance", "grip": "grip",
-             "still_press": "still_press"}
+             "still_press": "still_press", "dodge_touch": "dodge_touch"}
     strength = 1.0
     # A's holding force (Wrestler.grip_scale): holds slip at this share of their cap, so the
     # pull of holding on (which the full arm help brings: probe 2026-11-19) comes in by dial
@@ -2651,6 +2912,10 @@ class Drills(ShikiriStart, OpponentStage):
     # at the hand-hold's start (difficulty 0) 52 wins against 2 Hz's 44 (10 seeds won only at 3 Hz,
     # 2 only at 2 Hz): the weakened B fell to the first contact before a 300 N blow at 2 Hz; at the
     # gate's dials 50 against 52
+    # The beat runs on episode time, so A sees it: its own input, env.BEAT_OBS (beat_obs, since
+    # 2026-11-23; docs/hand_holds.md rule 4). In A's gait clock input (C_CLOCK) it failed (strike_lab,
+    # 20M snapshot, same 60 starts): gate 37 wins and 18 A falls against 55 and 3, d0 48 against 56:
+    # the policy reads that input as its stride clock (crouch_walk's gait) and stepped to it.
     thrust_hz = 3.0
     # strike's spots (`_hand_spots`, the help's and the hands-on shaping's): raised `strike_up` x
     # their chest capsule's radius, `strike_spread` m either side of their midline (None: hand_spread).
@@ -2749,6 +3014,11 @@ class Drills(ShikiriStart, OpponentStage):
     pull_across = 0.35               # m
     pull_come = 0.2                  # m/s
     pull_centred = True              # hand-hold starts in the middle (not shifted toward B's bales)
+    pull_room = 0.0                  # m, pull starts shifted this far toward B: more room behind A (probe knob, 0 off)
+    # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
+    # pull_room 0.6 40 (p 0.011); oracle "hold" -0.15 33 (p 0.12), 0 38 (p 0.011); oracle "arms" (the
+    # help's arms carried out, perfect imitation) 66 (p < 0.001), and with the pull started sooner
+    # (pull_give 0.1, pull_come 0.1) 66 again: the arms are the gap, not the timing
     pull_give = 0.5                  # s
     pull_hold_only = True            # strafe / turn only while holding them
     pull_back_time = float("inf")    # s after the pull starts that A keeps stepping back (shorter: worse,
@@ -2828,6 +3098,11 @@ class Drills(ShikiriStart, OpponentStage):
     # `_label_rng`, kept off the episode's stream) and leave its arms as a label. Since
     # 2026-11-22: helped pull imitated to within ~0.3-0.4 noise stds, unhelped pull still 3/48
     label_types = ("pull",)
+    # of label_types: labelled on every step, helped or not, and never carried out (belt: its
+    # help is the sticky belt, a world help; the arm script only labels), the grip label closed
+    # only within `label_grip_near` m of their mawashi (`_belt_label_grip`)
+    label_only_types: tuple = ()
+    label_grip_near = 0.05           # m
     _label_rng = None
     pull_height = 0.85               # hip height (x standing) asked of A in a helped pull (1: off). Probe 2026-11-20
                                      # (snapshot 1120_0001, seeds 2000-2127): 1.0 38% wins / 64 falls in 128,
@@ -2858,6 +3133,21 @@ class Drills(ShikiriStart, OpponentStage):
     _steady_t = None
     _recover_n = 0
     pull_edge = 0.7                  # m: this near the bales the hint walks no further out
+    # the edge pivot (pull; `edge_pivot` m, 0 off): with my pelvis that near the bales and them on
+    # me, the walk hint goes along the bales at `edge_strafe` m/s (the way the pull's strafe goes,
+    # away from their side) and the facing cue turns `edge_turn` rad toward their side, holding
+    # or not: their charge carries them past me instead of me out. Probe 2026-11-23 (13:25
+    # snapshot, gate dials, unhelped, seeds 9000-9047): 32 of 48 pull episodes lost, 29 of them
+    # after A's pelvis came within 0.6 m of the bales (24 a foot out), still backing out at
+    # 0.5-1 m/s; 4 of the 36 that got that near won. A's own walk command there: back (-0.4) on
+    # 95-99% of steps, |left| 0.03, |turn| 0.09; B follows at A's speed. Tried (same snapshot,
+    # seeds 9000-9095, 96 each): as a cue in helped episodes (help_mode "cues") 26 vs 28 wins, the
+    # policy ignored it (its walk and turn unchanged); carried out unhelped (oracle "edge", perfect
+    # imitation) 0.6 m 30, 0.9 m at 0.6 m/s 31, always while touching 31, against 25 (p 0.11-0.24):
+    # B's weight still carried A out at ~0.5 m/s. Left off: worth ~5 points at best
+    edge_pivot = 0.0
+    edge_strafe = 0.4                # m/s
+    edge_turn = 1.0                  # rad
     _pull_t0 = None
     _hold_t0 = None
     _pull_side = 0.0                 # +1: B on my left (pulled down on my left, me stepping right)
@@ -2881,6 +3171,26 @@ class Drills(ShikiriStart, OpponentStage):
     # a finish of theirs that doesn't fit the slot: the rest of the episode at `_stay_pay` x this
     # (types in `off_slot_kept` always 1). 1 here: neither prize nor loss. drills_advanced: 0
     off_slot_rest = 1.0
+    # the per-step standing pay (alive 0.1, face 0.1, the low stance's) only once A has first touched B
+    # (any drill but dodge, since 2026-11-23). Before it, a standoff out-earned trying: pull_still probe
+    # (latest at 25M, seeds 6000-6023) had 2-3 of 24 never reaching B, 2-3 more holding to time up,
+    # discounted return ~17-29 standing off vs ~45 a win and ~0-15 an attempt that knocked B over
+    # (off-slot, paid 0), with ~35% of attempts winning. Until touch only the hand-reach potential
+    # and the win draw A in
+    stand_pay_touched = True
+    # no hands-on pay (`hand_on`) in these slots: dodge (since 2026-11-23: it paid the grab that
+    # spoils it) and strike (since 2026-11-23, late: it paid up to 10/s for leaning on B against
+    # the blows' 1.5/s cap, and at difficulty 0.77 the policy shoved B over with its hands on for
+    # 0.7-1.8 s at a time, every blow a fist: 73 of 73 in 20 unhelped gate episodes)
+    no_hands_pay_slots = ("dodge", "strike")
+    # strike: a cost on a long hand contact, `long_touch_w` a step once my hands have been on them
+    # (either, without a break) longer than `long_touch_grace` s; a break with both off restarts
+    # it, so a run of strikes costs nothing. The helped thrusts' hand contacts ran
+    # 0.02-0.5 s (20 gate episodes, 20M snapshot), the policy's shoves 0.6-1.8 s
+    long_touch_slots = ("strike",)
+    long_touch_grace = 0.5           # s
+    long_touch_w = 0.1               # a step (5/s at 50 Hz; hands-on paid up to 0.2 a step)
+    _hand_run = 0.0
     off_slot_kept: tuple = ()
     _advancing = False
     _adv_policy = None
@@ -2919,6 +3229,24 @@ class Drills(ShikiriStart, OpponentStage):
     hh_aim = 1.0                     # m at full hand-hold
     hh_dodge_edge = 0.6              # m: A's pelvis this far inside its bales at full hand-hold (the pair shifted that way)
     hh_charge_slow = 0.0             # (was 0.4: at full hand-hold B walked (1 - this) x as fast; off, docs/hand_holds.md rule 3)
+    # and (since 2026-11-23, late) B starting close and already moving: `hh_charge_dist` apart at full
+    # hand-hold (charge_dist at none, between by the dial), its root given k x its charge velocity at
+    # the start. From charge_dist A charged B at ~0.8 m/s whatever it was paid; from 0.8-1.0 m there is
+    # no time to, and it closed at ~0.1-0.3. Probe (20M snapshot, strict clean-dodge rule, aim + edge,
+    # 24 seeds): 0.8-1.0 m 3/24 clean dodges, the same faster (0.9-1.1 m/s) 4/24, 1.2-1.4 m 0/24, from
+    # charge_dist 0/48; the rest mostly A grabbing B for 1-3 s (hence no hands-on pay in dodge, and
+    # strategies.DODGE_TOUCH_* charging a long touch)
+    hh_charge_dist = (0.8, 1.0)      # m apart at full hand-hold
+    # and (since 2026-11-23, evening) the let-go (`_let_go`, imitated): in helped episodes, once A
+    # has touched B strategies.DODGE_TOUCH_GRACE s in all, its hands open and hold nothing. With the
+    # close start B got past A or was turned aside in 36-41 of 48, but A's touch ran to a median
+    # 1.9 s (arms and body too), so 4 counted. Probe (drills_advanced latest at 13:23, full hand-hold,
+    # seeds 6000-6047) as clean dodges with the touch limit at 0.5 / 1.0 / 1.5 / 2.0 s: policy alone
+    # 4 / 6 / 11 / 16, let-go 3 / 11 / 16 / 21, A lost 12 -> 7
+    hh_letgo = True
+    # the clean dodge's touch limit (s, the `dodge_touch` dial: eased at low difficulty, as the let-go
+    # alone doesn't bring the touch down to strategies.DODGE_TOUCH_MAX); never under that
+    dodge_touch = 0.5
     charge_dist = (2.2, 2.8)         # m apart at the start, so B is up to speed when it arrives
     charge_height = (0.85, 1.0)      # B's asked-for hip height, x standing
     _charging = False
@@ -3028,6 +3356,9 @@ class Drills(ShikiriStart, OpponentStage):
         if self.slot == "pull":
             if self.pull_mode != "pull":
                 return -self.hh_speed * g
+            pv = self._edge_pivot(env)
+            if pv is not None:
+                return pv[0]
             if self.pull_by_motion and self._pull_kind == "back":
                 return self._off_edge(env, -self.still_back * g)
             if self.pull_by_motion and self._pull_t0 is None and not self._b_coming(env):
@@ -3127,6 +3458,31 @@ class Drills(ShikiriStart, OpponentStage):
         u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
         return float(d.subtree_linvel[env.opp.b["pelvis"]][:2] @ -u) >= self.pull_come
 
+    def _edge_pivot(self, env):
+        """pull's edge pivot (`edge_pivot`): (walk hint, heading frame; facing yaw relative to
+        my heading) while my pelvis is within `edge_pivot` m of the bales and they touch me,
+        else None. Along the bales the way the pull's strafe goes (`_pull_side`), turning
+        toward their side."""
+        if self.edge_pivot <= 0.0 or self.slot != "pull" or self.pull_mode != "pull" or self.tracker.t_contact <= 0.0:
+            return None
+        d = env.data
+        p = d.xpos[env.me.b["pelvis"]][:2]
+        r = float(np.linalg.norm(p))
+        if r < 1e-6 or env.cfg.ring_radius - r > self.edge_pivot:
+            return None
+        if self.tracker.t_last_touch is None or env.t - self.tracker.t_last_touch > 0.3:
+            return None
+        self._choose_pull_side(env)
+        out = env.heading_xy(0, np.array([*(p * (1.0 + 1.0 / r)), d.xpos[env.me.b["pelvis"]][2]]))[:2]
+        out = out / max(float(np.linalg.norm(out)), 1e-6)
+        g = env.heading_xy(0, d.xpos[env.opp.b["pelvis"]])[:2]
+        g = g / max(float(np.linalg.norm(g)), 1e-6)
+        want = -self._pull_side * np.array([-g[1], g[0]])           # the strafe's way, away from their side
+        tan = np.array([-out[1], out[0]])
+        tan = tan if float(tan @ want) >= 0.0 else -tan
+        dy = float(np.arctan2(g[1], g[0])) + self._pull_side * self.edge_turn
+        return self.edge_strafe * tan, dy
+
     def _choose_pull_side(self, env):
         """Once an episode: `_pull_side`, +1 with B's pelvis to my left (I step right and
         pull them down on my left), at random within `pull_centre` m of straight ahead."""
@@ -3203,6 +3559,19 @@ class Drills(ShikiriStart, OpponentStage):
             self._apply_cues(env, c, force=cues)
         return c
 
+    def beat_obs(self, env, i):
+        if i == 0 and self.slot == "strike" and self.thrust_mode == "clock":
+            return self.strike_beat(env)
+        return np.zeros(BEAT_OBS)
+
+    def strike_beat(self, env) -> np.ndarray:
+        """strike's beat (env.BEAT_OBS), sin, cos of the thrust phase (`thrust_hz` on episode
+        time): A's in every strike episode, helped or not (since 2026-11-23), so the helped
+        thrusts (left hand in while sin > 0, right while sin < 0, hand_hold_prior) are a function
+        of what the policy sees (docs/hand_holds.md rule 4)."""
+        ph = 2.0 * np.pi * self.thrust_hz * env.t
+        return np.array([np.sin(ph), np.cos(ph)])
+
     def _apply_cues(self, env, c, force: bool = False) -> bool:
         """The help's cues written into command `c` (in place): the walk hint (C_VEL) and, in
         pull's strafing pull, the facing (C_FACE: toward B's side, relative to facing B now,
@@ -3211,6 +3580,10 @@ class Drills(ShikiriStart, OpponentStage):
         v = self.hint_local(env, oracle=force)
         if v is not None:
             c[C_VEL] = v
+        pv = self._edge_pivot(env) if (self._helped or force) and v is not None else None
+        if pv is not None:
+            c[C_FACE] = (np.cos(pv[1]), np.sin(pv[1]), 1.0)
+            return True
         if ((self._helped or force) and self.slot == "pull" and self.pull_mode == "pull" and self._pull_t0 is not None
                 and self._pull_kind != "back" and not self._recovering and self._pull_strafing(env)):
             g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
@@ -3242,6 +3615,13 @@ class Drills(ShikiriStart, OpponentStage):
     # Other slots keep "full": push's and dodge's help is already only a hint in the inputs,
     # and the arm-helped slots (belt, strike, lift) have no cues oracle yet
     help_mode = "cues"
+    # pull's arms labelled too (since 2026-11-23): every pull step within reach (hand_hold_prior's
+    # `hand_help_dist`), helped or not, has the help's arm actions as imitation targets, never
+    # carried out, beside the cues' self-distillation (which never shows the arm move). Probe
+    # 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): the help's arms
+    # carried out (oracle "arms": perfect imitation) won 66 of 96 against 25
+    arm_label_types: tuple = ("pull",)
+    arm_label = True                 # (off: --stage-set arm_label=0)
 
     def _cue_row(self, env):
         """This step's self-distillation row (help_mode "cues"), or None (no cue now)."""
@@ -3273,16 +3653,21 @@ class Drills(ShikiriStart, OpponentStage):
     #          on: a placement the policy could learn, not an action
     #   cues   the help's hints shown in the inputs as a helped episode shows them (C_VEL walk
     #          hint, C_FACE turn while strafing); the policy answers them its own way
+    #   edge   the edge pivot (`_edge_pivot`, needs `edge_pivot` > 0): while it's on, the walk
+    #          command along the bales and the turn toward their side, as `walk` and `turn` do
+    #   hold   give less ground: while they touch me, the walk command's forward part no further
+    #          back than `oracle_hold` (the policy's own is ~-0.4 once touching, pull)
     # ("both" = walk,arms.) Nothing else of the help comes with them.
     oracle = ""
     oracle_turn_k = 2.0              # /s
+    oracle_hold = -0.15
 
     def _oracle_pieces(self) -> set:
         import re
         p = {x.strip() for x in re.split(r"[,;+]", str(self.oracle)) if x.strip()}
         if "both" in p:
             p |= {"walk", "arms"}
-        bad = p - {"walk", "arms", "hips", "turn", "grips", "cues", "both"}
+        bad = p - {"walk", "arms", "hips", "turn", "grips", "cues", "both", "edge", "hold"}
         if bad:
             raise ValueError(f"oracle: unknown pieces {sorted(bad)}")
         return p
@@ -3309,6 +3694,18 @@ class Drills(ShikiriStart, OpponentStage):
             w = float(np.clip(dy * self.oracle_turn_k / g_.p.v_turn, -1.0, 1.0))
             dz = g_.p.dead_zone
             out[A_GAIT.start + 2] = np.sign(w) * (dz + abs(w) * (1.0 - dz)) if w != 0.0 else 0.0
+        if ("hold" in pieces and self.tracker.t_last_touch is not None
+                and env.t - self.tracker.t_last_touch <= 0.3):
+            i = A_GAIT.start
+            out[i] = max(float(out[i]), float(self.oracle_hold))
+        pv = self._edge_pivot(env) if "edge" in pieces else None
+        if pv is not None:
+            g_ = env.me.gait
+            i = A_GAIT.start
+            out[i:i + 2] = g_.command_for(np.asarray(pv[0], dtype=float), env.me.k)
+            w = float(np.clip(pv[1] * self.oracle_turn_k / g_.p.v_turn, -1.0, 1.0))
+            dz = g_.p.dead_zone
+            out[i + 2] = np.sign(w) * (dz + abs(w) * (1.0 - dz)) if w != 0.0 else 0.0
         self.steering = float(not np.allclose(out, a))
         return out.astype(np.asarray(a).dtype)
 
@@ -3322,19 +3719,30 @@ class Drills(ShikiriStart, OpponentStage):
         env.me.height_base = self._a_h
         self.steering = 0.0
         self._beat = None
-        label = not self._helped and self.ep_type in self.label_types
+        label = self.ep_type in self.label_types and (not self._helped or self.ep_type in self.label_only_types)
         prior = self.hand_hold_prior(env, a) if (self._helped or label) else None
         self._overcommit(env)
         if self.help_mode == "cues" and self.slot == "pull" and (self._helped or label):
             # the help's state ran (hand_hold_prior: the pull's timing, side) for the cues only
             env.me.grip_allow = None
             self._imitate = self._cue_row(env)
+            if self.arm_label and self.ep_type in self.arm_label_types and prior is not None:
+                self._imitate = self._with_arm_label(env, a, prior, self._imitate)
             if self._helped and self.hint_local(env) is not None:
                 self.steering = 1.0
+            if self.oracle and not self._helped:   # (diagnostic: probe.py --stage-set oracle=...)
+                return self._oracle_action(env, a, prior)
             return a
         out = a
         oracle_grips = None
-        if label:                        # unhelped: the help's arms as a label only
+        if label:                        # unhelped (or label-only): the help's arms as a label only
+            if prior is not None and self.ep_type in self.label_only_types:
+                prior = self._belt_label_grip(env, prior)
+            if prior is not None and self.ep_type in self.label_grip_only:
+                from .wrestler import A_GRIP
+                grip = prior[A_GRIP].copy()
+                prior = np.full_like(prior, np.nan)
+                prior[A_GRIP] = grip
             self.label_help(env, a, prior)
             if self.oracle:
                 out = self._oracle_action(env, a, prior)
@@ -3355,9 +3763,59 @@ class Drills(ShikiriStart, OpponentStage):
                 env.me.grip_allow = {self._spot_geom(env)}
             # all the way: a part-way blend leaves the hands short of them
             out = self.apply_help(env, a, prior, 1.0, full=True)
+        out = self._let_go(env, out, label)
         if self.hint_local(env) is not None:
             self.steering = 1.0
         return out
+
+    def _with_arm_label(self, env, a, prior, row):
+        """pull's arm label (`arm_label_types`) added to this step's imitation row: the help's
+        arm dims (hand targets, effort, grip; `prior`'s non-NaN) as targets of their own, on a
+        cue row as its "fixed" dims (the rest still the frozen teacher's), else a row of their
+        own (helped: weight 1, from the unhelped inputs; unhelped: a DAgger label)."""
+        arms = ~np.isnan(prior)
+        if not arms.any():
+            return row
+        if row is not None:
+            row = dict(row)
+            act = np.array(row["action"], dtype=np.float32, copy=True)
+            act[arms] = np.clip(prior[arms], -1.0, 1.0)
+            row["action"], row["fixed"] = act, arms
+            return row
+        imi = self.imitation(env, prior, a)
+        imi["action"] = np.asarray(imi["action"]).astype(np.float32)
+        imi["weight"] = 1.0 if self._helped else float(self.label_weight)
+        return imi
+
+    def _belt_label_grip(self, env, prior):
+        """A label-only type's grip label (belt): each hand closed within `label_grip_near` m of
+        their mawashi (or holding it), open farther out, so the label doesn't teach a hand that
+        closes on their belly or arms on its way to the belt."""
+        from .wrestler import A_GRIP
+        w = env.me
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        prior = prior.copy()
+        for h, g in enumerate(w.grips):
+            near = g.body == body or w._hand_off(env.data, h, body, self.label_grip_near) <= self.label_grip_near
+            prior[A_GRIP.start + h] = 1.0 if near else -1.0
+        return prior
+
+    def _let_go(self, env, out, label: bool):
+        """dodge's let-go (`hh_letgo`): once I've touched them strategies.DODGE_TOUCH_GRACE s in
+        all, the hands open (A_GRIP) and hold nothing (grip_allow empty), the rest the policy's;
+        helped episodes carry it out, `label_types` ones' unhelped steps only label it."""
+        from .strategies import DODGE_TOUCH_GRACE
+        from .wrestler import A_GRIP
+        if (self.slot != "dodge" or not self.hh_letgo or not (self._helped or label)
+                or self.tracker.t_contact <= DODGE_TOUCH_GRACE):
+            return out
+        prior = np.full_like(out, np.nan)
+        prior[A_GRIP] = -1.0
+        if not self._helped:
+            self.label_help(env, out, prior)
+            return out
+        env.me.grip_allow = set()
+        return self.apply_help(env, out, prior, 1.0, full=True)
 
     # imitate_walk / imitate_hips: also imitate what the help steers through inputs: the walk
     # command while a leg hint steers it (A_GAIT, the command carried out under the hint;
@@ -3446,7 +3904,7 @@ class Drills(ShikiriStart, OpponentStage):
         return self.low_pay * (self.low_track * track + (1.0 - self.low_track) * float(under))
 
     def reset(self, env, rng):
-        from .strategies import SlotTracker
+        from .strategies import DODGE_TOUCH_MAX, SlotTracker
         self._maybe_load_opponent(rng)
         self._episodes += 1
         kind = self.draw_type(rng)
@@ -3455,6 +3913,8 @@ class Drills(ShikiriStart, OpponentStage):
         d = env.data
         k = self.hand_hold_level()
         self._helped = bool(k > 0.0 and rng.random() < k)
+        if getattr(self, "force_helped", None) is not None:   # (probe.py --helped: set before the
+            self._helped = bool(self.force_helped)            # reset, so reset-time helps follow it)
         self._lift_t0 = None
         self._thrust = None
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
@@ -3473,13 +3933,17 @@ class Drills(ShikiriStart, OpponentStage):
         if kind in self.still_types and self.still_start > 0.0:
             sep = self.still_start
         charge = self.slot == "dodge"
-        if charge:                      # far apart (the hand-hold aims B beside A, below)
+        if charge:                      # far apart, nearer with the hand-hold (which also aims B beside A, below)
             sep = rng.uniform(*self.charge_dist)
+            if k > 0.0:                 # (no draw at the gate)
+                sep = (1.0 - k) * sep + k * rng.uniform(*self.hh_charge_dist)
         a = rng.uniform(-np.pi, np.pi)
         u = np.array([np.cos(a), np.sin(a)])
         shift = k * max(0.0, env.cfg.ring_radius - self.hh_edge - 0.5 * sep) * u
         if self.slot == "pull" and self.pull_mode == "pull" and self.pull_centred:   # no edge behind B
             shift = 0.0 * u
+        if self.slot == "pull" and self.pull_room > 0.0:   # more room behind A (probe knob)
+            shift = shift + self.pull_room * u
         if charge:                      # A's back toward its bales, `hh_dodge_edge` m inside at full hand-hold:
             # B, once past A, is out within a step or two, so a brief touch as it goes by is
             # close in time to its ring-out (a dodge, not a drive)
@@ -3495,6 +3959,7 @@ class Drills(ShikiriStart, OpponentStage):
         env.me.grip_scale = float(clamp(self.grip, 0.0, 1.0))
         self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                    legs=kind in self.legs_types)
+        self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
             env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0),
@@ -3513,6 +3978,7 @@ class Drills(ShikiriStart, OpponentStage):
             self._a_h = self.pull_height     # the pull's hips asked low all episode (height_obs, as low stance)
         env.me.height_base = self._a_h
         self._touch_steps, self._under_steps = 0, 0
+        self._hand_run = 0.0
         share = float(clamp(self.advance_share, 0.0, 1.0))
         if kind in self.still_types or kind in self.standing_types:    # B standing
             share = 0.0
@@ -3553,6 +4019,9 @@ class Drills(ShikiriStart, OpponentStage):
             self._charge_vel = line * speed
             self._b_h = float(rng.uniform(*self.charge_height))
             self.tracker.line = line
+            if k > 0.0:                               # the hand-hold's close start: B already on its way
+                r = env.opp.root_d
+                d.qvel[r:r + 2] = k * self._charge_vel
         self._charge_track = False
         if (self._helped and self.slot == "pull" and self.pull_mode == "pull" and self.pull_charge_speed > 0.0):
             if self._charge_policy is None:
@@ -3685,8 +4154,8 @@ class Drills(ShikiriStart, OpponentStage):
             if self.thrust_mode == "state":
                 drive = self._thrust_drive(env, spots, u3)
             else:
-                ph = 2.0 * np.pi * self.thrust_hz * env.t
-                drive = np.array([np.sin(ph), -np.sin(ph)]) > 0.0
+                s = self.strike_beat(env)[0]          # the beat A sees (beat_obs)
+                drive = np.array([s, -s]) > 0.0
             if self._helped:
                 self._beat = (np.asarray(drive, dtype=bool).copy(), spots.copy())
             thrust = np.where(drive, self.thrust_depth, -self.thrust_back)
@@ -3789,11 +4258,15 @@ class Drills(ShikiriStart, OpponentStage):
     def _full_pay(self) -> float:
         """The most one step pays (every term at its top: alive, progress, hands on, face, style)."""
         low = self.low_pay if self._low else 0.0
-        return 0.1 + 0.4 + 2 * self.hand_on + 0.1 + float(clamp(self.style, 0.0, 2.0)) * (self.shape_max + low)
+        return 0.1 + 0.4 + self._hands_pay() + 0.1 + float(clamp(self.style, 0.0, 2.0)) * (self.shape_max + low)
 
     def _stay_pay(self) -> float:
         """A step standing on them, both hands on, facing: alive, hands on, face."""
-        return 0.1 + 2 * self.hand_on + 0.1
+        return 0.1 + self._hands_pay() + 0.1
+
+    def _hands_pay(self) -> float:
+        """Both hands on them, a step (none in dodge: evaluate pays no hands-on there)."""
+        return 0.0 if self.slot in self.no_hands_pay_slots else 2 * self.hand_on
 
     def _rest(self, env, per_step: float) -> float:
         """`per_step` for the rest of the episode, discounted."""
@@ -3847,9 +4320,13 @@ class Drills(ShikiriStart, OpponentStage):
         spots = self._hand_spots(env)
         dist = np.linalg.norm(spots - np.array([d.site_xpos[env.me.site[h]] for h in ("hand_l", "hand_r")]), axis=1)
         phi = self.hand_phi * float(np.sum(np.exp(-dist / self.hand_scale)))
-        reach = self._hand_phi.step(env, phi)
+        hand_pay = self.slot not in self.no_hands_pay_slots
+        reach = self._hand_phi.step(env, phi if self.slot != "dodge" else 0.0)   # (strike keeps the reach)
         on = self._hands_touching(env)
-        hands = self.hand_on * float(on.sum())
+        hands = self.hand_on * float(on.sum()) * hand_pay
+        self._hand_run = self._hand_run + env.dt if on.any() else 0.0
+        if self.slot in self.long_touch_slots and self._hand_run > self.long_touch_grace:
+            hands -= self.long_touch_w
         self._steps += 1
         self._hands_on_steps += bool(on.any())
         info["hands_on"] = self._hands_on_steps / self._steps
@@ -3858,7 +4335,10 @@ class Drills(ShikiriStart, OpponentStage):
         low = float(clamp(self.style, 0.0, 2.0)) * self._low_terms(env, info)
         # (0.2 x bal until 2026-11-19: see OpponentStage.evaluate; bal still gates
         # strike's pay in the slot tracker, so flailing blows don't pay)
-        r = 0.1 + 0.4 * prog + reach + hands + 0.1 * face + style + low
+        # standing pay (alive, face, the low stance) only from first touch (`stand_pay_touched`)
+        stand = 1.0 if (not self.stand_pay_touched or self.slot == "dodge" or self.tracker.t_contact > 0.0) else 0.0
+        low *= stand
+        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
         if self._low:
             self.terms["low"] = low
@@ -3889,8 +4369,17 @@ class DrillsAll(Drills):
     # in 12 of 14 failed gate episodes; a hand on the belt then won 7 of 8 (its charge finishes
     # as yoritaoshi). Probe (20M snapshot, gate dials, unhelped, seeds 6000-6031): latching from
     # 0 / 6 / 10 cm / 10 cm moving flesh holds over: 1 / 8 / 10 / 12 of 32 wins, no seed lost
-    # pull_still: its brake cue is self-distilled (help_mode "cues", as pull's), so "imitate" too
-    action_help = {**Drills.action_help, "strike": "imitate", "lift": "imitate", "pull_still": "imitate"}
+    # pull_still: its brake cue is self-distilled (help_mode "cues", as pull's), so "imitate" too.
+    # dodge: since 2026-11-23 (evening) the let-go (Drills.hh_letgo: hands open past a brief touch),
+    # imitated, unhelped steps labelled
+    # belt: since 2026-11-23 (late) its arm script (hands to the belt's sides, closing there) is a
+    # label on every belt step, never carried out (`label_only_types`); the sticky belt stays its
+    # help. The sticky belt alone won 109/128 at hand-hold 1 after ~10M steps of it but 10/128 at
+    # hand-hold 0 and 7/128 at the gate (13:25 snapshot, seeds 8000-8127; the 20M one 11): the
+    # hands were no nearer the belt (gate: median closest 8.6 cm, against 5.7; flesh held in 97%),
+    # since a hand closing near the belt won helped and grabbed their belly unhelped
+    action_help = {**Drills.action_help, "strike": "imitate", "lift": "imitate", "pull_still": "imitate",
+                   "dodge": "imitate", "belt": "imitate"}
     snap_types = ("belt",)
     # leg_grab (2026-11-23): lift's leg grab (ashitori / komatasukui) against the standing B, judged by
     # the legs rule; off (`types_off`) until its help (the sticky thigh, scripts/leg_lab.py) is in
@@ -3906,10 +4395,15 @@ class DrillsAll(Drills):
     # latest, gate dials, seeds 5000-5047): the walk-back pull (`pull_by_motion`'s "back") 0/48,
     # the strafe pull 0/48, starting within reach (`still_start` 0.85 m) 1/48: the policy's walk
     # in drives the standing B back and over (oshitaoshi / tsukitaoshi) before or through the pull
-    no_arm_help_types = (*Drills.no_arm_help_types, "pull_still", "belt")
+    no_arm_help_types = (*Drills.no_arm_help_types, "pull_still")
     # its help is the brake cue (Drills.still_brake), self-distilled as pull's cues are, unhelped
     # steps labelled too
-    label_types = ("pull", "pull_still")
+    # strike's labels are its grip alone (`label_grip_only`, since 2026-11-23, late): open hands
+    # whenever the help would act, the thrusts' timing left to the policy. With the help faded
+    # (hand_hold 0 from difficulty 0.5) every blow was a fist (73 of 73, 20 gate episodes at 0.77)
+    label_types = ("pull", "pull_still", "strike", "dodge", "belt")
+    label_grip_only = ("strike",)
+    label_only_types = ("belt",)
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
     pull_advance = 1.0              # "pull" B walking in; standing B is "pull_still"
     pull_yank = 0.6
@@ -3955,12 +4449,27 @@ class DrillsAll(Drills):
     no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand
                                      # spots still lift's mawashi ones until the sticky thigh is in)
     snap_types = (*snap_types, "lift")
+    # The assist's gate (`lift_gate`, since 2026-11-23): the assist fades out while I drive
+    # toward them, my root's speed toward their pelvis from `lift_gate_v[0]` (full) to
+    # `lift_gate_v[1]` m/s (none), until they have been carried `lift_gate_carried` of their
+    # weight; from then on it is on whatever I do (walking them out, tsuridashi). The policy
+    # (snap_da_gate, the ladder's dials) walked at them at 0.4 m/s from 0.2 s, carried 0.02,
+    # and the full assist made the lift on the way (0.86 carried walking at 0.6 m/s); a faded
+    # one doesn't, B driven over before they are lifted: helped, ungated, 27 / 8 / 0 of 32 at
+    # hand-hold 1 / 0.5 / 0.25 (seeds 7200-7231). Gated, the lift has to come planted: 15 of
+    # 32 at full help (the walk-first episodes now fail, as they would faded). A latch that
+    # let go when they sank back under 0.25 / 0.1 carried won 10 / 13 (the share dips between
+    # holds just as the walk starts); unlatched, 6.
+    lift_gate = True
+    lift_gate_v = (0.1, 0.35)
+    lift_gate_carried = 0.6
+    _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
 
     def reset(self, env, rng):
         super().reset(env, rng)
-        self._assist_k, self._assist_now = 0.0, 0.0
+        self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * np.clip(self.hand_hold_level(), 0.0, 1.0))
             if self.lift_close:
@@ -3998,14 +4507,30 @@ class DrillsAll(Drills):
         self._assist_now = 0.0
         if self._assist_k <= 0.0:
             return
-        d, m, B = env.data, env.model, env.opp
-        for g in env.me.grips:
+        d, m, A, B = env.data, env.model, env.me, env.opp
+        k = self._assist_k * self._gate(env)
+        if k <= 0.0:
+            return
+        for g in A.grips:
             if g.active and g.body in B.body_ids and g.force[2] < 0.0:
                 p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
-                up = -self._assist_k * float(g.force[2])
+                up = -k * float(g.force[2])
                 self._assist_now += up
                 mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up]), np.zeros(3),
                                   p_a, g.body, d.qfrc_applied)
+
+    def _gate(self, env) -> float:
+        """The assist's share let through (`lift_gate`): 1 standing or once they have been
+        carried (for the rest of the episode), falling to 0 as my root's speed toward them rises through `lift_gate_v`."""
+        self._gate_open = self._gate_open or getattr(self.tracker, "carried", 0.0) >= self.lift_gate_carried
+        if not self.lift_gate or self._gate_open:
+            return 1.0
+        d, A, B = env.data, env.me, env.opp
+        u = d.xpos[B.b["pelvis"]][:2] - d.xpos[A.b["pelvis"]][:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        v = float(d.qvel[A.root_d:A.root_d + 2] @ u)
+        lo, hi = self.lift_gate_v
+        return float(np.clip((hi - v) / (hi - lo), 0.0, 1.0))
 
 
 class Sumo(OpponentStage):
@@ -4192,6 +4717,7 @@ class Recover(HarderPerturbed):
 
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
+    Run,
     Recover, GotoFacing, GotoOpponent, Drills, DrillsAll,
     GotoGaze,
     StaticOpponent, Sumo, Economy]}

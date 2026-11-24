@@ -60,6 +60,9 @@ IMITATE_SAMPLES = 1024     # helped steps drawn per minibatch for the imitation
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
 # on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
 IMITATE_STEP = 0.25
+# ... but at least this much (action units) on the dims set_imitate_floor names: a new output
+# started at a small noise (train.py NEW_ACTION_LOG_STD) would otherwise crawl, 0.25 x 0.135 a
+# rollout, while PPO's own signal pulls it back (the run rung's sprint, 2026-11-23: unmoved in 5M)
 
 
 class SymmetricPPO(PPO):
@@ -141,6 +144,10 @@ class SymmetricPPO(PPO):
             self._i_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._i_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
+    def set_imitate_floor(self, floor: dict[int, float] | None):
+        """{action index: least step (action units)} for the imitation's trust region, or None."""
+        self.imitate_floor = dict(floor) if floor else None
+
     def note_imitate(self, t: int, env_i: int, row: dict):
         """Rollout step `t`, worker `env_i` was helped: `row` is its info["imitate"]."""
         if getattr(self, "imitate_coef", 0.0) > 0:
@@ -180,6 +187,11 @@ class SymmetricPPO(PPO):
                     teach = self.policy
                 tgt = th.cat([teach.get_distribution(c).distribution.mean for c in th.split(tv, 4096)])
             act[th.as_tensor(own, device=dev)] = th.clamp(tgt, -1.0, 1.0)
+            for k, (_, _, r) in enumerate(rows):  # a self row's "fixed" dims keep its own action (pull's arm label)
+                fx = r.get("fixed")
+                if fx is not None and fx.any():
+                    act[k, th.as_tensor(fx, device=dev)] = th.as_tensor(
+                        np.asarray(r["action"], dtype=np.float32)[fx], device=dev)
         self._imitate_self_share = float(own.mean())
         mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
         w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
@@ -194,12 +206,25 @@ class SymmetricPPO(PPO):
                 if bool(helped.any()) else float("nan")     # (no helped step this rollout)
             self._imitate_gap_label = float(z[~helped].sum() / mask[~helped].sum().clamp(min=1.0)) \
                 if bool((~helped).any()) else None
-            act = mu0 + th.maximum(th.minimum(gap, IMITATE_STEP * sd), -IMITATE_STEP * sd)
+            step = IMITATE_STEP * sd
+            floor = getattr(self, "imitate_floor", None)
+            if floor:
+                least = th.zeros(step.shape[-1], dtype=step.dtype, device=dev)
+                for i, v in floor.items():
+                    least[i] = v
+                step = th.maximum(step, least)
+            act = mu0 + th.maximum(th.minimum(gap, step), -step)
         self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
         self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
-        if bool(helped.all()):
+        weighted = mask
+        if any(r.get("dim_scale") is not None for _, _, r in rows):     # per-dim label weights
+            n = mask.shape[1]
+            ds = np.stack([r["dim_scale"] if r.get("dim_scale") is not None else np.ones(n, np.float32)
+                           for _, _, r in rows])
+            weighted = mask * th.as_tensor(ds, dtype=th.float32, device=dev)
+        if bool(helped.all()) and weighted is mask:
             return obs, act, mask                  # (helped steps only: as before labels)
-        return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask
+        return obs, act, weighted * th.as_tensor(w, device=dev)[:, None], mask
 
     def _imitate_loss(self, pool) -> th.Tensor:
         obs, act, mask = pool[:3]
