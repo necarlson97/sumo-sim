@@ -86,6 +86,7 @@ Today:
 | drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`) | imitate (labels only) |
 | drills_advanced | dodge | the let-go (`Drills.hh_letgo`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
 | drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
+| run | all | the sprint set to its intent label's (`Run.hand_hold_prior`), with the walk command's intent label in its imitation; off on the ladder (no hand_hold dial): it lost helped, docs/running.md | imitate |
 
 Help that isn't on the action needs no declaration, as PPO's credit is right there:
 an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A and starting close, already moving),

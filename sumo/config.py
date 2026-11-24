@@ -68,6 +68,9 @@ ARM = [
     JointSpec("shoulder_rot",  (0, 0, -1), (-1.20, 1.20),  60,  40, 0.0, 0.0, 1.2, 15.0, mirror=True),
     JointSpec("elbow",         (0, -1, 0), ( 0.00, 2.60),  75,  55, 1.6, 1.4, 2.0, 20.0, nominal=0.3),
 ]
+# Before raising leg strength or vmax to make running easier: docs/experiments.md "Is the body
+# too weak to run?" (2026-11-23) tested it (x1.3 hip/knee extension, x1.5 plantarflexion, up to
+# x3 everything) and found no faster or steadier run; SUMO_MUSCLE_TEST tries values without editing here.
 LEG = [
     JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 150, 250, 0.6, 1.4, 1.8, 12.0, nominal=0.15),
     JointSpec("hip_abd",    (1, 0, 0),  (-0.50, 1.00), 140, 150, 0.0, 0.3, 1.0, 12.0, mirror=True),

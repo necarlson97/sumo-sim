@@ -4,17 +4,15 @@ extends Control
 ## base toward its tip. `set_value(v, turn)` takes x and y in [-1, 1]: +x fills
 ## the right arrow, -x the left, +y the up arrow, -y the down one; and a turn
 ## in [-1, 1] (+ = left) for the two curved arrows in the top corners.
-## With `sprint` in setup, a forward chevron in the middle ("chevron single.png",
-## pointing up like the forward arrow) fills from bottom to top with a third value
-## in [0, 1] (the body card: the sprint, wrestler.py A_SPRINT).
-## (Until 2026-11-23 a rounded square there showed the march, A_MARCH, which the
-## ladder's policies leave unused.)
+## With `sprint` in setup, a forward chevron ("chevron single.png", pointing up
+## like the forward arrow) in the middle fills from bottom to top with a third
+## value in [0, 1] (the body card: the sprint, wrestler.py A_SPRINT).
 ## `set_ring(keys, colour, px)`: a second ring outside those arrows' outline (the
 ## body card's imitation rings), up to RING_MAX px; 0 px: none.
 
 const ARROW := 22.0             # arrow size, px
 const GAP := 5.0                # from the pad's centre to each arrow's base
-const GAP_SPRINT := 9.0         # .. with the centre chevron, so its outline clears theirs
+const GAP_CENTRE := 7.0         # .. with the centre chevron, so its outline clears theirs
 const OUTLINE := 2.0            # px
 const RING_MAX := 3.0           # px: the widest second ring (set_ring) the gauges leave room for
 const TURN := 18.0              # curved turn arrow size, px
@@ -22,7 +20,7 @@ const TURN := 18.0              # curved turn arrow size, px
 ## in its UV, for the fill's sweep
 const TURN_FROM := Vector2(0.10, 0.94)
 const TURN_TO := Vector2(0.94, 0.22)
-const CHEVRON := 10.0           # the centre chevron's icon size, px (the art spans ~83% of it)
+const CHEVRON := 12.0           # the centre chevron's icon size, px (the art spans ~83% of it)
 ## the chevron's art (assets/icons/chevron single.png, 720 px): bottom and tip in its UV
 const CHEVRON_FROM := Vector2(0.5, 698.0 / 720.0)
 const CHEVRON_TO := Vector2(0.5, 22.0 / 720.0)
@@ -36,7 +34,7 @@ static var _icons := {}
 ## `sprint`: add the centre chevron.
 func setup(bg: Color, fill: Color, outline := Color.WHITE, sprint := false) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var gap := GAP_SPRINT if sprint else GAP
+	var gap := GAP_CENTRE if sprint else GAP
 	var side := 2.0 * (gap + ARROW)
 	custom_minimum_size = Vector2(side, side)
 	size = custom_minimum_size

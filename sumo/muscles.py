@@ -26,6 +26,69 @@ from .config import (ACTIVATION_TAU, ECCENTRIC_BOOST, HILL_K, LENGTH_FLOOR,
                      BodyConfig, JointSpec, StaminaConfig)
 
 
+def _muscle_test(specs, peak, vmax):
+    """Test-only: SUMO_MUSCLE_TEST="plantar=1.5,extend=1.3,vmax=1.4,all=1" scales the ankle's plantarflexors'
+    peak (row 1 of ankle_flex) and the leg's sagittal joints' vmax (hip_flex, knee,
+    ankle_flex) in place. Capacity only: the joint PD's stiffness (Wrestler.kp_full) is
+    left as it was, so a trained policy's targets act the same until a limit binds."""
+    import os
+    raw = os.environ.get("SUMO_MUSCLE_TEST", "")
+    if not raw:
+        return
+    k = {a: float(b) for a, b in (p.split("=") for p in raw.split(",") if p)}
+    peak *= k.get("all", 1.0)
+    for i, s in enumerate(specs):
+        if s.name == "ankle_flex":
+            peak[1, i] *= k.get("plantar", 1.0)
+        if s.name in ("hip_flex", "knee"):          # their -q group extends
+            peak[1, i] *= k.get("extend", 1.0)
+        if s.name in ("hip_flex", "knee", "ankle_flex"):
+            vmax[i] *= k.get("vmax", 1.0)
+
+
+_SAT = []
+
+
+def _sat_register(names, n):
+    """Test-only: SUMO_MUSCLE_SAT=path.json counts, per joint and direction, the physics
+    steps whose desired torque passed the muscle's capacity (and those also shortening
+    past half vmax), written at exit summed over every wrestler."""
+    import os
+    path = os.environ.get("SUMO_MUSCLE_SAT", "")
+    if not path:
+        return None
+    if not _SAT:
+        import atexit
+        atexit.register(_sat_dump, path)
+    rec = {"names": names, "n": 0, "sat": np.zeros((2, n)), "fast": np.zeros((2, n))}
+    _SAT.append(rec)
+    return rec
+
+
+def _sat_count(rec, tau_raw, hi, lo, drive, conc):
+    """tau_raw: the PD's torque before the drive-scaled muscle limits [lo, hi]. "sat"
+    counts steps at the limit with drive near full (the muscle's own capacity binds),
+    "fast" those also shortening past half vmax."""
+    rec["n"] += 1
+    full = drive > 0.9
+    s = np.stack([(tau_raw > hi) & full, (tau_raw < lo) & full])
+    rec["sat"] += s
+    rec["fast"] += s & (conc > 0.5)
+
+
+def _sat_dump(path):
+    import json
+    out = {}
+    for r in _SAT:
+        for i, nm in enumerate(r["names"]):
+            o = out.setdefault(nm, {"n": 0, "pos": 0.0, "neg": 0.0, "pos_fast": 0.0, "neg_fast": 0.0})
+            o["n"] += r["n"]
+            o["pos"] += r["sat"][0, i]; o["neg"] += r["sat"][1, i]
+            o["pos_fast"] += r["fast"][0, i]; o["neg_fast"] += r["fast"][1, i]
+    with open(path, "w") as fh:
+        json.dump(out, fh, indent=1)
+
+
 class MuscleModel:
     def __init__(self, joints: list[tuple[str, JointSpec, float]], body: BodyConfig,
                  stamina: StaminaConfig, strength_mult=1.0, speed_mult: float = 1.0,
@@ -41,6 +104,8 @@ class MuscleModel:
         self.opt = np.array([[s.pos_opt for s in specs], [s.neg_opt for s in specs]], float)
         self.width = np.array([s.width for s in specs], float)
         self.vmax = speed_mult * np.array([s.vmax for s in specs], float)
+        _muscle_test(specs, self.peak, self.vmax)
+        self._sat = _sat_register([sp.name for sp in specs], self.n)
         self.act_tau = ACTIVATION_TAU / activation_speed
         self.diesel = float(diesel)
         self.tachiai = float(tachiai)

@@ -198,6 +198,13 @@ class GaitParams:
     # linearly with the sprint to v_run, but a walk turns into a run at Froude ~0.5 (~2 m/s here,
     # sprint ~0.25), not by a 25% run in a 75% walk at a jog
     run_shape_full: float = 0.25
+    # ... and only as the body itself speeds up: the run's shape (as above) is in no further than
+    # the body's own forward speed (v_run_body) has gone from run_body_on to run_body_full m/s
+    # (1.80 m body, x sqrt(k)); below that a sprint is the walk, its strides sized for the body's
+    # speed plus run_lead. Without it a sprint from a standstill switched to the run's shape by
+    # ~0.1 s, which the scripted run fell out of in ~1 s on every body (2026-11-23). 0: off
+    run_body_on: float = 1.0
+    run_body_full: float = 0.0       # (2.2 tried 2026-11-23: docs/running.md; off)
     # a run's strides are sized for the body's own forward speed (smoothed over run_tau)
     # plus at most run_lead toward the commanded one, not for the command itself: a
     # stride sized for 6 m/s at 0.5 m/s throws the feet out ahead and the body falls
@@ -495,7 +502,13 @@ class Gait:
         # the run's shape (its params, guide, lean, pitch, the wrestler's opened limits) is in
         # fully by run_shape_full of the run share; the speed asked (velocity) stays linear in it
         run_lin = self.run_share(self.cmd)
-        run = self.run = float(clamp(run_lin / self.p.run_shape_full, 0.0, 1.0)) if run_lin > 0.0 else 0.0
+        lead = float(clamp(run_lin / self.p.run_shape_full, 0.0, 1.0)) if run_lin > 0.0 else 0.0
+        run = lead
+        if run > 0.0 and self.p.run_body_full > 0.0:    # (the shape waits for the body's own speed)
+            sk = np.sqrt(k)
+            on, full = self.p.run_body_on * sk, self.p.run_body_full * sk
+            run = min(run, float(clamp((self.v_run_body - on) / max(full - on, 1e-6), 0.0, 1.0)))
+        self.run = run
         base = self.p
         gd, H, hip_z = None, 0.0, 0.0
         guide = run_guide() if run > 0.0 and base.run_guide > 0.0 else None
@@ -552,11 +565,12 @@ class Gait:
         if run > 0.0 or self.sprint > 0.0:
             a_r = min(1.0, dt / p.run_tau) if p.run_tau > 0.0 else 1.0
             self.v_run_body += a_r * (float(v_body[0]) - self.v_run_body)
-        if run > 0.0:
-            # strides for the body's own speed, leading it toward the command by run_lead
+        if lead > 0.0:
+            # strides for the body's own speed, leading it toward the command by run_lead (by the
+            # sprint, not the run's shape: a sprint still in the walk's shape strides so too)
             vb = self.v_run_body
             v = v.copy()
-            v[0] = (1.0 - run) * v[0] + run * (vb + float(clamp(v[0] - vb, -p.run_lead, p.run_lead)))
+            v[0] = (1.0 - lead) * v[0] + lead * (vb + float(clamp(v[0] - vb, -p.run_lead, p.run_lead)))
             S = v * stance_t * stride_k
         err = v_body - v
         shift = np.zeros(2)

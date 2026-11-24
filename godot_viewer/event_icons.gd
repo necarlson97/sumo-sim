@@ -75,6 +75,8 @@ extends Node3D
 ##                     or not the gyoji is shown), so it reads as the referee's ask
 ##   (hip height)      a hoop at the asked-for hip height with arrows tilting
 ##                     the way the hips should go (height_hoop.gd, crouch_walk)
+##   (speed)           the hips' m/s over the head, and the asked speed under it
+##                     (speed_readout.gd, run)
 ##   (stall ring)      a no-progress ending (goto_facing's stall): an ink ring on
 ##                     the clay round the feet that red fills clockwise as the
 ##                     stall clock runs, full when it ends the episode (stall_ring.gd)
@@ -140,6 +142,7 @@ extends Node3D
 
 const Style = preload("res://style.gd")
 const HeightHoop = preload("res://height_hoop.gd")
+const SpeedReadout = preload("res://speed_readout.gd")
 const DriveEcho = preload("res://drive_echo.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
@@ -284,6 +287,7 @@ var face_star := {}     # {mi, at (world), head (the wrestler's head node)}: got
 var captures: Array = []  # {mi, at (per frame, world on the ground), fwd (per frame, flat unit)}
 var pace := {}          # {mi, vel, starts (s), anchors (world)}: the walk stages' gliding arrow
 var hoop: Node3D        # height_hoop.gd, if the replay asks for a hip height
+var speed: Node3D       # speed_readout.gd, if the replay has a speed readout (run)
 var echo: Node3D        # drive_echo.gd, if anyone drives the other back
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
@@ -373,6 +377,12 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			hoop = h
 		else:
 			h.free()
+		var sp := SpeedReadout.new()
+		if sp.setup(data, bodies, Style.gyoji_robe(skins)):
+			add_child(sp)
+			speed = sp
+		else:
+			sp.free()
 		var ha := HintArrow.new()
 		if ha.setup(data, bodies, Style.gyoji_robe(skins)):
 			add_child(ha)
@@ -1498,6 +1508,8 @@ func update(t: float) -> void:
 	_update_face_star()
 	if hoop:
 		hoop.update(t)
+	if speed:
+		speed.update(t)
 	if echo:
 		echo.update(t)
 	if hint:

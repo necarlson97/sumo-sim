@@ -38,7 +38,7 @@ from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip
-from .muscles import MuscleModel
+from .muscles import MuscleModel, _sat_count
 
 N_ACTIONS = 38
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
@@ -554,6 +554,8 @@ class Wrestler:
             tau += self._kd * self.qd_des
         tau += d.qfrc_bias[self.dadr]            # gravity/coriolis internal model
         tau += self.tau_ff
+        if self.muscles._sat is not None:
+            _sat_count(self.muscles._sat, tau, self._tau_hi, self._tau_lo, self._drive, self.muscles._conc)
         return np.minimum(np.maximum(tau, self._tau_lo), self._tau_hi)
 
     def begin_step(self, d: mujoco.MjData):
@@ -569,6 +571,7 @@ class Wrestler:
         self._kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
         self._kd = KD_RATIO * self._kp
         drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
+        self._drive = drive
         cap = self.muscles._cap
         self._tau_lo, self._tau_hi = -cap[1] * drive, cap[0] * drive
 

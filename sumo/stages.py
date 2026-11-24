@@ -1856,6 +1856,7 @@ class Run(Pushes, Locomotion):
     `guide_ramp` rung steps (Locomotion.set_progress's guide_scale)."""
     name = "run"
     asks_velocity = True
+    speed_readout = True             # env.speed_log: the viewer's m/s over the head (speed_readout.gd)
     labels_sprint = True             # env._intent_row labels the sprint action too
     max_time = 10.0
     direction = (1.0, 0.0)
@@ -1893,6 +1894,41 @@ class Run(Pushes, Locomotion):
     _shikiri = False
     _lunge = False
     _owed = 0.0
+    # The sprint hand-hold (docs/hand_holds.md, docs/running.md "The sprint hand-hold"): in a
+    # helped episode (drawn at reset with the hand-hold's chance) the sprint action is set all
+    # the way to its intent label's (the sprint asking the gait for the asked speed: env
+    # _intent_row's), so the rest of the policy meets the run's states, and imitated (with the
+    # walk command's intent label beside it, at intent_label's weight). PPO's "sprinting falls"
+    # pushed the sprint row back to zero twice under the label alone (run v1, v2); an overridden
+    # dim's sample moves nothing, so helped steps carry only the imitation's pull.
+    action_help = {"*": "imitate"}
+    _helped = False
+    force_helped = None              # probe.py --helped on|off
+
+    def hand_hold_prior(self, env, a):
+        from .wrestler import A_SPRINT
+        w = env.me
+        prior = np.full(len(a), np.nan)
+        prior[A_SPRINT] = w.gait.sprint_action(w.gait.sprint_for(self.intent_velocity(env), w.k))
+        return prior
+
+    def shape_action(self, env, a):
+        self.steering = 0.0
+        if not self._helped:
+            return a
+        return self.apply_help(env, a, self.hand_hold_prior(env, a), 1.0, full=True)
+
+    def imitation(self, env, prior, out) -> dict:
+        imi = Stage.imitation(self, env, prior, out)
+        row = env._intent_row() if env.intent_label > 0.0 else None
+        if row is not None:              # the walk command's intent label too, at its own weight
+            walk = row["mask"] & ~imi["mask"]
+            imi["action"] = np.where(walk, row["action"], imi["action"])
+            imi["mask"] = imi["mask"] | walk
+            scale = np.ones(len(walk), dtype=np.float32)
+            scale[walk] = env.intent_label
+            imi["dim_scale"] = scale
+        return imi
 
     def episode_types(self) -> dict[str, float]:
         return dict(self.types)
@@ -1929,6 +1965,10 @@ class Run(Pushes, Locomotion):
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
         self.ep_type = kind
+        k = self.hand_hold_level()
+        self._helped = bool(k > 0.0 and rng.random() < k)      # (no draw unhelped: the gate's stream as before)
+        if self.force_helped is not None:
+            self._helped = bool(self.force_helped)
         w, d = env.me, env.data
         if self._shikiri:
             xy = d.qpos[w.root_q:w.root_q + 2].copy()

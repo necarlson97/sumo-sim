@@ -144,12 +144,13 @@ LADDER = [
     # intent_label: the walk command and sprint asking for the asked speed, labelled every step
     # (env._intent_row, imitation rows at this weight); the gait's run guide (the Mixamo clips)
     # pays the feet while past a walk (Run.guide_weight, fading over 10M-30M rung steps).
-    # Dials: speed 50% -> 100% of the top (past 1 to 1.5, difficulty.OVERSHOOT), shoves from 0,
+    # Dials: speed 20% -> 100% of the top (50% until 2026-11-23: ~3.4 m/s asked from the start, for a policy falling past ~2) (past 1 to 1.5, difficulty.OVERSHOOT), shoves from 0,
     # lunge: the m x k a lunge episode covers by 0.5 s for a success (the policy at 5M: ~0.08).
     dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.6, metric=("track", 0.5), also=[("face_hips", 0.8)],
          eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5,
-         difficulty=dict(speed=(0.5, 1.0), push=(0.0, 0.6), lunge=(0.1, 0.6))),
+         # (no hand_hold: the sprint hand-hold, stages.Run, lost helped, docs/running.md)
+         difficulty=dict(speed=(0.2, 1.0), push=(0.0, 0.6), lunge=(0.1, 0.6))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent

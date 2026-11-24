@@ -19,9 +19,9 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn; the chevron in its middle fills
-## with the sprint (A_SPRINT: the gait's run, max(0, action); the gait takes it
-## past its 0.1 dead zone), in replays whose actions have it. A small side-on figure left of the
+## wrestler, and the curved arrows the turn; the chevron in its middle fills with the
+## sprint (A_SPRINT: the gait's run, max(0, action); the gait takes it past its
+## 0.1 dead zone), in replays whose actions have them. A small side-on figure left of the
 ## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
 ## the replay's "height_base" if it has one).
 ##
@@ -53,8 +53,8 @@ extends Control
 ## help is imitated (helped, or a DAgger label on an unhelped step), whatever shows
 ## the imitated actions gets a second ring outside its outline: a limb, the head or
 ## the trunk (its effector's target, effort, foot, gaze; the trunk the twist and
-## pelvis), a hand icon (grip), each walk pad arrow (walk command, turn), the sprint
-## chevron (the run rung's sprint label), the crouch figure (hip height). Its width is how hard the imitation pulls:
+## pelvis), a hand icon (grip), each walk pad arrow (walk command, turn),
+## the sprint chevron (the run rung's sprint label), the crouch figure (hip height). Its width is how hard the imitation pulls:
 ## IMI_MIN px when the policy already does what the help asks, up to IMI_MAX as the gap
 ## grows to IMI_FULL (the policy's action minus the target, each averaged over
 ## IMI_WINDOW so the policy's sampling noise cancels; RMS over a limb's dims), times the
@@ -91,6 +91,7 @@ const A_GAIT := 32              # walk command: forward, left, turn
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
+const A_MARCH := 36             # march: the gait's marching on at least max(0, this)
 const A_SPRINT := 37            # sprint: the gait's run, max(0, this) past its dead zone
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)

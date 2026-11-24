@@ -202,6 +202,8 @@ def imitate_info(imi: dict) -> dict:
     idx, vals = put(imi["inputs"])
     out = {"action": imi["action"], "mask": imi["mask"], "weight": float(imi.get("weight", 1.0)),
            "idx": idx, "vals": vals}
+    if imi.get("dim_scale") is not None:     # per-dim weights (the run's sprint label; until 2026-11-23
+        out["dim_scale"] = np.asarray(imi["dim_scale"], dtype=np.float32)    # dropped here, so unused)
     if imi.get("self"):                  # self-distillation (Drills help_mode "cues"): the target is the
         out["self"] = True               # trainer's frozen teacher on the observation with these put in
         out["t_idx"], out["t_vals"] = put(imi.get("teacher_inputs", {}))
@@ -623,6 +625,7 @@ class SumoEnv(gym.Env):
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.plan_log = []        # per frame, a planned catch footstep (recover.FootstepPlan.row, None = none; Stage.footstep_plan_now)
         self.help_log = []        # per frame, what a drill's helpers did (Stage.help_row: a dict, None = nothing)
+        self.speed_log = []       # per frame, [asked, actual] planar m/s of A's hips (Stage.speed_readout stages; None = not asking)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
@@ -931,6 +934,7 @@ class SumoEnv(gym.Env):
         self.stall_log.clear()
         self.plan_log.clear()
         self.help_log.clear()
+        self.speed_log.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -1619,6 +1623,11 @@ class SumoEnv(gym.Env):
         # the asked-for pelvis height (m); none while a lead-in drives (it isn't asking yet)
         h = self.stage.height_goal(self) if self._controlled is None else None
         self.height_log.append(None if h is None else round(float(h), 4))
+        if getattr(self.stage, "speed_readout", False):
+            ask = self.stage.intent_velocity(self) if self._controlled is None else None
+            v = self.data.subtree_linvel[self.me.b["pelvis"]][:2]
+            self.speed_log.append(None if ask is None else
+                                  [round(float(np.hypot(*ask)), 3), round(float(np.hypot(*v)), 3)])
         self.press_log.append(0.0 if self._controlled is not None else round(float(self.stage.down_press()), 1))
         v = self.stage.vel_hint(self) if self._controlled is None else None
         self.hint_log.append(None if v is None else [round(float(v[0]), 4), round(float(v[1]), 4)])

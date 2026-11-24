@@ -293,3 +293,127 @@ starting policy is the frozen teacher, so the teacher refreshes every 5M. Other 
 full help: oshi's and henka's are already only hints in the inputs, and yotsu / tsuppari / tsuri
 have no cues oracle yet (worth one before drills_advanced). Note `probe.py --helped on` on hiki
 now means the cues, not the scripted help.
+
+## Is the body too weak to run? (2026-11-23): no, the sprint's learning is
+
+**Question.** The run rung (docs/running.md) wasn't running, and the scripted run fell on every
+body. An offensive lineman of ~140-160 kg sprints ~7 m/s, so if our 160 kg bodies can't, is that
+the muscle model's fault? If so, change the body before training more.
+
+**The leg muscles as built** (`sumo/config.py` `LEG`, peak isometric torques for a 75 kg man, x
+`strength_scale` 1.5 at 130 kg / 1.80 m, x (mass ratio x height ratio)^0.85 per body; Hill
+curve `HILL_K` 0.45, so a joint shortening at half its vmax keeps ~24% of its torque). For the
+160 kg / 184 cm median (scale ~1.82):
+
+| | peak | per kg | vmax |
+|---|---|---|---|
+| hip extension | 456 N m | 2.9 | 12 rad/s |
+| knee extension | 474 N m | 3.0 | 14 rad/s |
+| ankle plantarflexion | 310 N m | 1.9 | 10 rad/s |
+
+The suspicion was the ankle (human running asks roughly 2.5-3.5 N m/kg of it) and the vmax values
+(sprinting swings hips ~12-15 rad/s, knees and ankles ~15-20); hip and knee looked human. Those
+human figures are from memory of the literature, not checked against a source.
+
+**Tools** (left in the code, env vars only, off by default):
+- `SUMO_MUSCLE_TEST="plantar=K,extend=K,vmax=K,all=K"` (`sumo/muscles.py` `_muscle_test`):
+  scales plantarflexion's peak, hip and knee extension's peaks, the leg's sagittal vmax (hip_flex,
+  knee, ankle_flex), or every peak. Capacity only: the joint PD's stiffness (`Wrestler.kp_full`,
+  from the spec's peaks) is unchanged, so a trained policy acts the same until a limit binds.
+  Inherited by spawned workers, so it works with walk_lab, probe.py and train.py.
+- `SUMO_MUSCLE_SAT=path.json` (`_sat_count`, called from `Wrestler.compute_torque`): per joint
+  name (both sides summed, so divide by 2 for a per-leg share) and direction, the physics steps
+  where the drive was over 0.9 and the PD's torque asked past the drive-scaled capacity, and
+  those also shortening past half vmax. Written at process exit.
+
+**1. The scripted run** (`walk_lab.py --eval --run`, 9 grid bodies x 7 run commands, no policy):
+
+| muscles | result |
+|---|---|
+| as built | 63/63 fall, 1.0-1.4 s |
+| plantar x1.5, vmax x1.5 | 63/63 fall, 0.8-1.3 s |
+| all x3, vmax x3 | 63/63 fall, 0.9-2.0 s |
+| as built, `run_guide=0` | 63/63 fall, 1.0-1.7 s |
+| all x3, vmax x3, `run_guide=0` | 63/63 fall, 1.4-4.0 s |
+
+Traced on 184 cm / 160 kg: as built the hips sink from the start (height 1.0 -> 0.84 by 0.6 s,
+fallen at 1.0 s, at 1.15 m/s); at x3 the height holds 0.9-1.0 but it still falls, sometimes
+moving backward at 1-2 m/s. Strength causes the sink, not the fall: open-loop footsteps can't
+balance a run on any body (as the mocap guide's tests already said). So the scripted run can't
+judge the body. Side note: "run" and "jog" fall identically, because the run's shape is fully in
+from sprint 0.25 (`run_shape_full`) and strides are sized from the body's own speed plus
+`run_lead`, so the asked speed hardly matters in the first second.
+
+**2. The trained run policy on stronger bodies** (`runs/snap_run_v2_10m`, `probe.py --median`,
+24 seeds a type, same seeds per row group; none of these stayed up unless shown):
+
+| | falls at (mean) | distance at 1 s | peak speed mean (max) |
+|---|---|---|---|
+| stand, as built | 3.03 s | 0.41 m | 2.39 (2.93) m/s |
+| stand, plantar x1.5 vmax x1.5 | 3.31 s | 0.42 m | 2.47 (3.15) |
+| stand, all x3 vmax x3 | 2.12 s | 0.57 m | 2.43 (3.07) |
+| lunge, as built | 1.42 s | 0.93 m | 2.04 (2.61) |
+| lunge, plantar x1.5 vmax x1.5 | 1.57 s (1 up) | 0.80 m | 1.84 (2.85) |
+| lunge, all x3 vmax x3 | 1.34 s | 0.80 m | 1.69 (2.52) |
+| shikiri, as built | 2.10 s | 0.82 m | 2.10 (2.71) |
+| shikiri, plantar x1.5 vmax x1.5 | 2.17 s | 0.79 m | 1.96 (3.09) |
+| shikiri, all x3 vmax x3 | 1.72 s | 0.56 m | 1.74 (2.66) |
+
+A policy trained on one body doesn't use a stronger one (x3 is worse, presumably because the same
+PD targets now throw the body harder).
+Expected; it only rules out "the policy is already pressing against the limits and would go
+faster with them lifted".
+
+**3. Where the limits bind** (same policy and seeds, `SUMO_MUSCLE_SAT`, per leg, share of steps at
+full drive with the muscle at its capacity; includes the falls themselves, so an upper bound):
+
+| | hip ext | knee ext | ankle plantar | at a limit and past half vmax (per joint, both legs, both directions) |
+|---|---|---|---|---|
+| stand, as built | 18% | 12% | 7% | 2-4% |
+| stand, plantar x1.5 vmax x1.5 | 17% | 11% | 4% | 0-1% |
+| lunge, as built | 23% | 19% | 13% | 3-7% |
+| lunge, plantar x1.5 vmax x1.5 | 19% | 17% | 8% | 1-2% |
+| walking start, as built | 14% | 10% | 6% | 2-3% |
+
+So vmax is not the limit (it binds on a few percent of steps), and the ankle only partly. Hip and
+knee extension run out most, per kg in the human range but used to the full. Flexion sides bind
+too (per leg: hip flexion ~10-13%, knee flexion ~6-9%, dorsiflexion ~15-21% with its 45 N m peak), mostly
+the balance corrections of a body that is falling.
+
+**4. A/B: training on stronger legs** (`runs/ab_body_base`, `runs/ab_body_strong`, launcher
+`runs/ab_body/run_arm.ps1`): both arms continue the run rung from the same policy (live
+median_run at its 21:03 stop, ~12M steps on the rung), the ladder's exact flags, seed 7, 12 envs;
+strong = `extend=1.3,plantar=1.5` (on the median, scale ~1.82: hip extension 456 -> 593 N m,
+knee extension 474 -> 616, plantarflexion 310 -> 465). Stopped at ~3.5M steps each (no difference worth the rest;
+snapshots `runs/ab_body/snap_base`, `snap_strong`). Training-log success stayed 0-4% per type on
+both. Probe, 32 seeds a type, median body (`runs/probe/ab_body`):
+
+| | up | falls at | distance at 1 s | distance at 2 s (of those up) | peak speed mean (max) |
+|---|---|---|---|---|---|
+| stand, base | 0 | 3.44 s | 0.44 m | 1.63 (30) | 2.53 (3.17) |
+| stand, strong | 1 | 3.62 s | 0.44 m | 1.49 (27) | 2.50 (3.14) |
+| lunge, base | 0 | 1.76 s | 1.02 m | 2.62 (6) | 2.31 (2.94) |
+| lunge, strong | 3 | 1.96 s | 0.92 m | 2.27 (16) | 2.18 (2.78) |
+| shikiri, base | 1 | 2.42 s | 0.90 m | 2.35 (10) | 2.29 (2.91) |
+| shikiri, strong | 1 | 2.38 s | 0.80 m | 1.84 (15) | 2.14 (2.96) |
+
+Limits binding, per leg: stand hip / knee / ankle extension 19 / 11 / 7% (base) vs 13 / 8 / 4%
+(strong); lunge 24 / 18 / 11% vs 18 / 12 / 6%.
+
+- **Stronger legs do what they should mechanically**: the limits bind a third less often.
+- **They don't make it run**: no faster, a little later to fall in the lunge (3 of 32 up against 0),
+  slightly less ground covered. All within noise at 32 seeds.
+- Both arms gained a little over the starting policy (stand falls 3.0 -> 3.4 s, lunge peak 2.0 ->
+  2.3 m/s): the extra training, the same on either body.
+
+**Verdict.** Leg strength is not what holds the run back; the sprint's learning is (PPO keeps
+shrinking the sprint because sprinting falls; docs/running.md, the 21:03 ladder NOTE). The body
+stays as built for now. Stronger legs or tendon elasticity (none modelled: real running gets
+much of its push from springy tendons) may still be right for realism later, but they are not a
+shortcut to a run.
+
+**What would reopen it.** A policy that runs (sprints, stays up past 3 s) but tops out early,
+with `SUMO_MUSCLE_SAT` showing extension limits on most stance steps of the steady run rather than
+in the falls; then repeat the A/B from that policy. Limits of this test: the median body only in
+the probes, one seed per arm, 3.5M steps, and saturation counted over whole episodes including
+falling.

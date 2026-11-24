@@ -270,6 +270,12 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         if getattr(env.stage, "off_gap", None) is not None and np.isfinite(env.stage.off_grace):
             data["height_goal"].update(gap=round(float(env.stage.off_gap * ph), 4),
                                        grace=float(env.stage.off_grace))
+    # a stage with a speed readout (Stage.speed_readout: run), for the viewer's m/s over the head
+    # (godot_viewer/speed_readout.gd): {body (the head), speed (per frame, [asked, actual] planar
+    # m/s of the hips, null while nothing is asked)}
+    slog = getattr(env, "speed_log", None)
+    if slog and len(slog) == len(frames) and any(x is not None for x in slog):
+        data["speed"] = {"body": int(env.me.b["head"]) - 1, "speed": slog}
     # a stage pressing the hips straight down (crouch_walk's press_down), for the
     # viewer's overhead push icon: {body (the head, where the icon sits), force (per
     # frame, N)}; only if it pressed at all

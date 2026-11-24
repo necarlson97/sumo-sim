@@ -190,6 +190,40 @@ Fixes, continuing the same run:
 Traced: sprint 0.3-0.66 against labels 0.2-0.65, the run fully in by 0.4-0.6 s, falling
 at ~1-1.4 s.
 
+**Is the body the limit? (2026-11-23, no.)** Stronger legs (hip and knee extension x1.3,
+plantarflexion x1.5) made the limits bind a third less often but didn't make the run policy run
+faster or fall later; the scripted run falls even at x3 strength. The bottleneck is learning the
+sprint. Data, the `SUMO_MUSCLE_TEST` / `SUMO_MUSCLE_SAT` hooks, and what would reopen the question:
+docs/experiments.md "Is the body too weak to run?".
+
+**The sprint label's weight never reached the trainer** (found 2026-11-23): `env.imitate_info`
+dropped the intent row's `dim_scale`, so v2's "weight 1" sprint label trained at the walk's 0.5.
+Fixed; a relaunch of the rung trains it at 1 for the first time.
+
+**The sprint hand-hold (built, lost helped, off).** `Run` can set the sprint action all the way to
+its intent label's in helped episodes (the hand-hold's chance at reset; `probe.py --helped on|off`),
+imitated, the walk command's intent label beside it at intent_label's weight (`Run.imitation`). The
+idea: PPO's "sprinting falls" can't push back on an overridden dim, and the rest of the policy gets
+to meet the run's states. Probe on the run policy at ~12M (runs/snap_run_v2_12m, median body, seeds
+3000-3031, 32 per type), helped / unhelped: falls at 2.1 / 3.0 s from a stand, 2.8 / 3.7 s walking,
+1.7 / 2.3 s from shikiri, 1.0 / 1.4 s in the lunge; peak speed 1.6-1.75 against 2.0-2.45 m/s. It
+loses everywhere, so it isn't imitated (docs/hand_holds.md step 3): the ladder's run rung has no
+hand_hold dial. The help only says "sprint as asked"; the gait's run is fully in by sprint 0.25
+(`run_shape_full`, ~2 m/s asked) whatever the body's speed, and the scripted run falls in ~1 s on
+every grid body, so asking for it sooner just falls sooner.
+
+**The run's shape gated by the body's own speed (tried, off).** `GaitParams.run_body_on` /
+`run_body_full` (m/s, x sqrt(k); `run_body_full` 0 = off, the default): the shape is in no further
+than the body's smoothed forward speed has gone from on to full, while the strides are still sized
+for the body's speed plus `run_lead` by the sprint. With 1.0 / 2.2: the scripted run stays up 2-5 s
+on the light and middle bodies (was ~1 s; the 285 kg ones still ~1.2 s), but its walk never gets
+past ~0.7 m/s, so the run never engages. The run policy at ~12M (the same 32 seeds a type), helped
+/ unhelped, falls at 2.1 / 3.2 s from a stand, 3.1 / 4.2 walking, 1.8 / 2.1 shikiri, 1.05 / 1.1
+lunge; the helped episodes improve a little on the ungated gait (stand peak 1.6 -> 1.9 m/s) and
+the unhelped ones are much as they were (the lunge falls sooner: 1.4 -> 1.1 s). The help still
+loses everywhere. Every run episode, helped or not, falls within ~1-4 s: what's missing is
+balance at speed, not the sprint or the gait's shape.
+
 ## The lunge (a `run` episode type)
 
 Built 2026-11-23 as `stages.Run`'s "lunge" type (20% of episodes; its docstring has the
