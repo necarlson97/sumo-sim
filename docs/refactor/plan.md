@@ -132,6 +132,15 @@ runs/tune_jog_v1.log.
   edited, old copy difficulty_before_ramp.json). snapshot_check has a "ramp" case (ok). Probe
   numbers in docs/running.md. The gate now includes ramp episodes at full dials (4.1 m/s in
   1.4 s, held 3 s at 0.7 x): check that's the bar you want. Restarted from latest.zip.
+- Flight by speed (with you, ~09:40): GaitParams.swing_fly / v_fly0 / v_fly1, the gait clock's
+  stance windows and the touchdown bonus following Gait.swing_now (docs/locomotion.md "Flight by
+  speed"). Off-path checks: snapshot_check ramp ok; paired ramp probe (16 x difficulty 0.5 / 0.75
+  / 1) and walk_lab --eval --run identical on and off. Found while checking: the policy asks the
+  gait for at most ~1.3-2.0 m/s (forward command 1.2-1.7) while the ramp asks for 3.3, the body
+  reaches ~1.2-1.5 m/s, and just before falling the policy drops its command under 1; so flight
+  (from 1.8 m/s of stride speed) had not engaged yet. Switched on in data/gait_params.json at
+  the next chunk boundary by a watcher (NOTE in ladder.log). Check: does `jog_share` / body speed
+  ever get past 1.8 m/s? If the ramp stalls below it, lowering v_fly0 is the lever.
 - 03:10 ladder restarted by hand ~2 min into chunk 2 to pick up the merged cleanup, the gate fix
   and the every-chunk forward check (NOTE in the log).
 

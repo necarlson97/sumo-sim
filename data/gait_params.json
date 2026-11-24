@@ -63,7 +63,10 @@
   "pitch_jog": 0.0182,
   "stride_lead": 0.2026,
   "stride_tau": 0.4878,
-  "v_jog": 1.9438
+  "v_jog": 1.9438,
+  "swing_fly": 0.62,
+  "v_fly0": 1.8,
+  "v_fly1": 4.1
  },
  "back": {
   "score": 2.7299,

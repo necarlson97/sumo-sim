@@ -30,6 +30,19 @@ except the forward command, which it clips to [-1, c_top], and the excess-action
   crouch, sway, placement and stance gains, support, pelvis levelling; plus `lean_jog`,
   `pitch_jog`) blend in as that stride speed goes from the walk's top to `v_jog` x sqrt(k).
   Grounded: swing under 0.5, never both feet up.
+- **Flight by speed** (2026-11-24). Past `v_fly0` x sqrt(k) of stride speed (1.8 m/s, Froude
+  ~0.4) the swing share rises evenly to `swing_fly` (0.62) by `v_fly1` x sqrt(k) (4.1 m/s):
+  past 0.5 both feet are up for (swing - 0.5) of a stride, ~0.1 s at the top, as people's at
+  4 m/s. The rewards follow the same share (`Gait.swing_now`), with no jump anywhere:
+  `Locomotion.stance_weights` shrinks each foot's stance window to 1 - swing and shifts the
+  clock to line up with the generator's, so both feet "should swing" around the crossings;
+  `footstep_reward` counts a run's footstep whole (time in flight included, if the other foot
+  landed during the swing; a two-footed hop still pays nothing) with `air_max` grown by the
+  flight. Below `v_fly0` bit for bit as before. `swing_fly` 0 turns it off. Why: the gait clock
+  scored a flight phase -1 on the foot that "should" stand, and the touchdown bonus reset a
+  swing's time whenever both feet were up, so both rewards forbade running exactly where
+  walking runs out (~2 m/s). On since chunk 2 of the ramp re-climb; when it went on neither
+  the policy nor the scripted gait got the body past ~1.5 m/s, so it had not yet engaged.
 - **The wrestler's limits** open by the jog share (`Gait.jog`): the feet's target slew
   (`RUN_FOOT_SPEED`: a stance foot slides back at the body's own speed) and the PD's velocity
   target (`RUN_PD_FF`).

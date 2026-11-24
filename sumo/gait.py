@@ -190,7 +190,9 @@ class GaitParams:
     # never both feet up. Heavy runners weak for their weight run so (elephants' "Groucho
     # running": duty factor over 0.5, straighter legs, quick short footsteps); a flight
     # phase and the Mixamo clips' run shape fell within ~1-2 s on every body, scripted or
-    # under a policy (docs/running.md). Faster than v_jog the stride lengthens at that cadence.
+    # under a policy (docs/running.md), back when the run was a separate sprint action.
+    # Faster than v_jog the stride lengthens at that cadence, and flight comes in by speed
+    # (swing_fly, below).
     v_jog: float = 2.0               # m/s (1.80 m body)
     period_jog: float = 0.6
     swing_jog: float = 0.45
