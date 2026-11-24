@@ -41,7 +41,7 @@ live viewer (`--live`, `scripts\live.ps1`), which belongs on the left: `--screen
 
 `--live` shows `scripts\live.py`'s episodes: by default a running ladder's rung, else
 whichever run saved a policy last, ladder or not (`--run NAME` picks one). Runs outside
-the ladder (one-offs like `scripts\step_apart.py`) are read from the `run_info.json`
+the ladder (one-offs) are read from the `run_info.json`
 train.py writes into every run (stage, wrestler, dials, stage_set) and shown at their own
 difficulty. In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
@@ -74,8 +74,8 @@ $p = Start-Process -FilePath "F:\Program Files (x86)\SteamLibrary\steamapps\comm
 if (-not $p.WaitForExit(180000)) { $p.Kill(); "timed out" }
 ```
 
-Recover's planned catch footstep (`recover.FootstepPlan`, the footstep_plan / footstep_bonus terms) is
-recorded per frame (replay "footstep_plan") and drawn on the clay by `footstep_plan.gd`: the planned
+Replays from before 2026-11-24 may carry recover's planned catch footstep (the removed
+`recover.FootstepPlan`; replay "footstep_plan"), drawn on the clay by `footstep_plan.gd`: the planned
 foot's footprint at the re-aimed spot (faint until the foot lifts), a dashed line from the
 sole, ink rings at `sigma` and `near`; on closing a green (paid) / red (past near) footprint
 with "miss  +pay", or an X and "dropped".
@@ -151,7 +151,7 @@ bout-ending touch (event_icons `win_touch`, else a decided result's t) everyone 
 20 m/s). Knocks: `LEAD` before a wrestler part first touches a
 spectator (found once per replay) the still one is swapped for a simulated one, the
 gyoji's active ragdoll (`point_body.gd`, shared with `gyoji.gd`: springs to a pose, knocked
-over flailing, clutching the hit, going limp), which the wrestler then really hits. Only a
+over clutching the hit with both hands and slowly curling up), which the wrestler then really hits. Only a
 wrestler's touch does that: still spectators are fixed colliders (`STILL_CAPS`,
 `colliders_near`, the gyoji's too) that falling ones land against, so no pile-ups. The
 gyoji and the crowd's bodies are recorded (`sim_recording.gd`) ahead of the playhead, so
@@ -365,32 +365,20 @@ gait don't need Godot: `.venv\Scripts\python.exe scripts\walk_lab.py --eval`
 The forward and backward walks each have their own parameters (`GaitParams.*_fwd`
 / `*_back`); retune one alone, leaving every other walk untouched, with
 `scripts\tune_gait.py --space fwd` (or `back`).
-Running is the gait's sprint input (`Gait.step`'s sixth number, `Wrestler.sprint_cmd`; no
-policy action sets it yet): it blends the run's own `*_run` params in (`GaitParams.v_run`,
-Froude-scaled, `run_lead`), and while running the feet's target slew (`RUN_FOOT_SPEED`) and
-the joint PD's velocity target (`Wrestler.qd_des`) open up; sprint 0 is bit-identical to the
-walk. In the lab: hold F (or the right trigger), the panel's RUN section, `--cmd=1,0,0,1`;
-`walk_lab.py --eval --run`, `tune_gait.py --space run`. The run's footstep shape can come
-from Mixamo clips (`GaitParams.run_guide`, `data/run_guide.json` from
-`scripts/build_run_guide.py`, dumped by `scripts/mocap_dump.gd`); `docs/running.md` has the
-plan and where the scripted run stands (it doesn't stay up on its own). Ghosts in the walk lab
-(G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls), solid while the run
-guide is in. The mocap lab, `res://mocap_lab.tscn` (`mocap_lab.gd`, built on the replay grid), plays
-the gait's targets kinematically (no physics: hips carried at the asked speed, joints set to the IK's
-answer, the lower sole on the floor) on the eval bodies side by side, from
-`scripts\mocap_lab.py --program ramp|clips|walk` (walk -> jog -> run -> stop; each clip's own
-speed; the walk), which also prints how far planted feet slide (the scene records it itself if
-`runs/mocap_lab/<program>/` is empty; `--rerecord` after changing the gait or the guide):
-`-- [--program=ramp] [--shot=F:\abs\out.png --at=S]`. Sprint is the policy's action `A_SPRINT`
-(37; `N_ACTIONS` 38); the asked speed past 1 m/s is compressed in the observation
-(`env.encode_vel`) and its two VecNormalize columns frozen (`env.FROZEN_OBS`,
-`sumo/frozen_rms.py`); the `run` rung (`stages.Run`) sits after recover. The sprint runs forward
-whatever the walk command (`Gait.run_share` is the sprint alone). A policy that has never sprinted
-gets its sprint row seeded by ridge regression before the rung trains it (`sumo/sprint_seed.py`;
-its `sprint_seed.npz` also goes on the anchor's teacher). The sprint label has a least step
-(`set_imitate_floor`), and the run's info has `authority` (body speed / gait speed while running).
-The same lesson as the march: a new output left at zero never learns. The run rung, the lunge and the
-tachiai drill are planned in `docs/running.md`.
+Speed past the walk is the same command (`docs/locomotion.md`): the forward walk command runs
+from -1 to `GaitParams.c_top` (3.5), +1 the walk's 0.6 m/s, each unit past it `v_ext` x sqrt(k)
+m/s more (~4.1 m/s at the top on the median); past +1 strides are sized for the body's own speed
+plus `stride_lead`, and the jog's own `*_jog` params blend in by that speed up to `v_jog`, while
+the feet's target slew (`RUN_FOOT_SPEED`) and the joint PD's velocity target (`Wrestler.qd_des`)
+open up by the jog share (`Gait.jog`). Below +1 nothing changed. The action vector is 36 wide
+(the march and the sprint were removed 2026-11-24; older 38-wide policies lose their last two
+outputs on load). In the lab: hold F (or the right trigger) to take the forward command toward
+c_top, `--cmd=2,0`; `walk_lab.py --eval --run`, `tune_gait.py --space jog`. Ghosts in the walk lab
+(G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls). The asked speed past
+1 m/s is compressed in the observation (`env.encode_vel`) and its two VecNormalize columns frozen
+(`env.FROZEN_OBS`, `sumo/frozen_rms.py`); the `run` rung (`stages.Run`) sits after recover, its
+intent label the walk command for the asked speed, and its info has `authority` (body speed / gait
+speed while jogging). The lunge and the tachiai drill are planned in `docs/running.md`.
 `tune_gait.py` has modes (docstring has the details): `tune` (pycma CMA-ES; ends a run on
 convergence/`--patience`, `--restarts N` for BIPOP restarts, `--minutes`/`--max-evals` bound it),
 `screen` (Latin-hypercube map → CSV, parameter-importance report, `*_starts.json` for
@@ -446,8 +434,8 @@ fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-
 "success" the rule's verdict, for the replay grid's PASS / FAIL), `--show move:A:B`.
 
 The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
-help (`Drills.thrust_*`, `strike_walk`, `strike_up` / `strike_spread`; `thrust_mode` "clock" or
-"state") with the help forced on, on the eval bodies, the same seeds per setting: `--search [--set S]
+help (`Drills.thrust_*`, `strike_walk`, `hh_dist`) with the help forced on, on the eval bodies,
+the same seeds per setting: `--search [--set S]
 [--grid "thrust_back=0.1,0.3;thrust_hz=2,3"] [--seeds N --seed0 S] [--dummy rung|still|limp]
 [--difficulty D]` (gate dials by default; `--difficulty 0` the hand-hold's start; `still` B standing,
 `limp` standing with slack arms holding nothing) writes `runs/strike_lab/<set>/results.json` (wins,

@@ -24,7 +24,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/train.py --stage shikiri_rise --init runs/stand/best.zip
 
 # opponent stages
-.venv/bin/python scripts/train.py --stage static_opponent --init runs/goto_gaze/best.zip \
+.venv/bin/python scripts/train.py --stage static_opponent --init runs/goto_facing/best.zip \
     --opponent runs/stand_perturbed/best.zip
 .venv/bin/python scripts/train.py --stage sumo --init runs/static_opponent/best.zip --self-play
 
@@ -104,8 +104,8 @@ powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept al
 # a batch of episodes to look at: training conditions, or --unassisted as the gate judges
 .venv\Scripts\python.exe scripts\probe.py --goal pull --n 8 [--helped on|off] [--set hand_hold=1] [--which best]
 # compare variants on one policy snapshot and the same seeds, paired by seed
-.venv\Scripts\python.exe scripts\probe.py --goal pull --n 64 --seed 2000 --model F:\snap\latest.zip --stage-set pull_pre_side=0.2 --out runs\probe\side
-.venv\Scripts\python.exe scripts\probe_stats.py runs\probease runs\probe\side
+.venv\Scripts\python.exe scripts\probe.py --goal pull --n 64 --seed 2000 --model F:\snap\latest.zip --stage-set pull_give=0.3 --out runs\probe\give
+.venv\Scripts\python.exe scripts\probe_stats.py runs\probease runs\probe\give
 
 # policy showcase: drive a trained policy (starts scripts\showcase.py --serve itself)
 & $godot --path $viewer res://policy_showcase.tscn -- --run=median_crouch_walk --which=best
@@ -218,7 +218,7 @@ A *ladder climb* (one `ladder.py` invocation, which may take days) trains every 
 | `godot_viewer/portrait.gd` | The card's live portrait: the wrestler's body rebuilt as a joint tree, posed, and rendered by its own camera to a transparent texture; it keeps blinking, breathing and swaying. |
 | `godot_viewer/event_icons.gd` | Icons from `assets/icons` (named for what they show; `USES` maps each use to its art), tinted by whoever is acting: star (tachiai clash), spiral (dazed), `!` (foot at the bales), flying bird (airborne, in their own colour), hook (a leg hooked behind the other's), anger mark (back turned to a close opponent), droplets (effort well above recovery), X on the clay (the touch that ended the bout), gunbai (over the winner, under the guessed kimarite), the training stages' marks (targets, pace arrow, holds, control hands, press, kick), and a 3D arrow for each outside push (the `stand_perturbed` shoves), sized by and labelled with its force. Some events are effects rather than icons: grips glow the hand's outline (`grip_glow.gd`; pulsing in morozashi), hits fling pellets and the win touch rings the clay (`dust.gd`), and a drive leaves fading silhouette echoes of the pusher (`drive_echo.gd`). Data comes from the replay's `events`, `faces`, `result` and `pushes` (see `sumo/replay.py`); I toggles them. |
 | `godot_viewer/train_panel.gd` | The training panel (T toggles it): a card with the run's steps, gate evaluations and PPO numbers (each with a sparkline over the run), the raw actions at the playhead with clipped ones in coral, effort per effector, and charts of the reward per step stacked by term and of V(s) against the return collected. Hover a heading or row for what it means. |
-| `godot_viewer/gyoji.gd` | The gyoji (referee), purely visual and optional: a child node in `main.tscn` that reads the viewer's `replay` and `play_time`; delete the node and nothing else changes. Thin build of the wrestlers' shapes in a robe the complement of their skin, which is triadic to the wrestlers. They circle just inside the bales, keeping to the spot equidistant from both wrestlers and switching to the far one when the near one gets crowded, then point the gunbai to the winner's starting side (or forward and down with one wrestler). The body is an active ragdoll: point masses pulled toward a few key poses with capped strength, simulated on the replay clock (so pause, scrub and `--shot` work). A hard hit knocks the gyoji over: they flail against the clay and the gunbai drops as its own body. G toggles them; P shoves their chest a random way to test the ragdoll (`-- --push-gyoji=S` does it at replay time S). |
+| `godot_viewer/gyoji.gd` | The gyoji (referee), purely visual and optional: a child node in `main.tscn` that reads the viewer's `replay` and `play_time`; delete the node and nothing else changes. Thin build of the wrestlers' shapes in a robe the complement of their skin, which is triadic to the wrestlers. They circle just inside the bales, keeping to the spot equidistant from both wrestlers and switching to the far one when the near one gets crowded, then point the gunbai to the winner's starting side (or forward and down with one wrestler). The body is an active ragdoll: point masses pulled toward a few key poses with capped strength, simulated on the replay clock (so pause, scrub and `--shot` work). A hard hit knocks the gyoji over: they clutch where they were hit and slowly curl up on the clay, and the gunbai drops as its own body. G toggles them; P shoves their chest a random way to test the ragdoll (`-- --push-gyoji=S` does it at replay time S). |
 | `godot_viewer/sagari.gd` | The sagari: 7 tassels across the front of each wrestler's mawashi, purely visual and optional like the gyoji (a child node in `main.tscn`). Each tassel is a rigid rod (two point masses) or, in rope style, a limp chain of six, swinging freely from its pin low inside the mawashi, knocking against the others and both wrestlers' parts. Z cycles stiff / rope / mixed (`-- --sagari=STYLE`). If the opponent shoves any one tassel too hard, or jams it between things, the whole sagari comes off: a band of rods that falls, lies flat and gets kicked around the clay. Position-based dynamics on the replay clock, with a snapshot every second so scrubbing back is cheap. X tears them all off (`-- --tear-sagari=S` at replay time S). |
 | `godot_viewer/kimarite_museum.gd` | The kimarite museum (`kimarite_museum.tscn`): two roster wrestlers on the dohyo, no physics, frozen in the finish of any of the 82 kimarite or 5 non-technique wins. Pick one from the grid on the left; the pair blend into its pose, its name and kanji go up over them in the winner's colour, and the right panel gives the English name, category, how it ends and a description, with a badge on the ones `sumo/kimarite.py` can name. Drag orbits, ↑/↓ steps, N draws a new pair; `-- --pair=ID,ID --kimarite=ID --shot=/abs/out.png` saves a still, `-- --sheet=/abs/dir [--only=ID,ID]` saves a front and side still of every pose. |
 | `godot_viewer/kimarite_poses.gd` | The museum's poses, one per kimarite, built from small helpers (stances, falls, belt grips, leg hooks). Each places both wrestlers and sets joint angles; hands and feet can be sent to a point on the opponent ("back-left of the mawashi", "behind the left calf") or the clay. |
@@ -345,7 +345,7 @@ the stance every other step). Sizes are for a 1.80 m body and scale with height.
 | `stance` | Standing feet slide with the velocity error (and, standing still, the centre of mass's offset over the feet). | Ankle and hip strategy. With a foot planted, it pushes the hips back toward balance. |
 | `upright` | The head target leans against the chest's tilt. | Keeps the trunk over the hips while the legs move. |
 | `crouch` | The hips drop while walking. | With straight legs at the back of the stride, the knee locked at 0 and the IK couldn't bend it again for the swing. |
-| `touch_sync` (off) | A foot landing late in its swing ends the swing there. | Tried; roughly neutral, so it stays off. |
+| `touch_sync` (removed 2026-11-24) | A foot landing late in its swing ends the swing there. | Tried; roughly neutral, so it was never on. |
 
 All the helpers scale with how engaged the generator is: fully on from a command
 of `lift_full` (0.25) up, and completely off at a zero command. A policy that
@@ -534,7 +534,7 @@ solves, used before, was nobody's posture: the lab's crouched walk survived 4 of
 | 8 | `crouch_walk` | upright | The same mix (forward, backward, sideways, standing still, shoves in half the episodes) at a commanded hip height, 0.65 to 1.03 x standing (`HEIGHT_OBS`, two observation inputs). Pays for holding the height and for the head staying centred over the feet side to side; deeper is slower. Training widens the depth from 0.9 to 0.65 over the rung's first 15M steps. |
 | 9 | `harder_perturbed` | upright | `crouch_walk` with stronger shoves (push dial 60% -> 80%) in 85% of the episodes, and a higher gate (0.75 kept up on every eval body, 20 episodes each). |
 | 10 | `goto_facing` | | Reach a goal point with the chest facing a given direction. |
-| 11 | `goto_gaze` | | Reach a goal point while looking at a 3-D point. |
+| 11 | `goto_gaze` (removed 2026-11-24) | | Reach a goal point while looking at a 3-D point. |
 | 12 | `mannequin_push_over` | a mannequin in front: wrestler B holding a stiff standing pose, kept up by a capped righting force (`MannequinStage`) | Topple it onto its back. |
 | 13 | `mannequin_pull_over` | | Topple it onto its face. Needs grip. |
 | 14 | `mannequin_mixed` | | Commanded per episode: push over, pull over, or push out of the ring (in push-out episodes its soles are slippery and it is harder to topple). |

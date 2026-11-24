@@ -6,12 +6,11 @@ extends Node3D
 ##
 ## Steer them all at once: WASD / arrow keys / the left stick of a gamepad give
 ## the forward-back and left-right command (in each wrestler's own heading), and
-## Q / E / the right stick turn them. Hold F (or the right trigger) to sprint: the
-## gait's sprint input (sumo/gait.py GaitParams.v_run), which blends the run's own
-## cycle (the panel's RUN section) in as the command points forward; the panel's
-## sprint slider holds one without a key. Ghosts (G toggles, --ghosts=0 starts them off): where
-## the gait is sending each foot (flat discs) and hand (balls) right now, solid while the run
-## guide is in (data/run_guide.json), see-through on the walk's own cycloid.
+## Q / E / the right stick turn them. Hold F (or the right trigger) to run: a forward
+## command is taken past +1 toward GaitParams.c_top (sumo/gait.py, docs/locomotion.md), the
+## gait's jog (the panel's JOG section) coming in by speed; the panel's run slider holds part
+## of it without a key. Ghosts (G toggles, --ghosts=0 starts them off): where the gait is
+## sending each foot (flat discs) and hand (balls) right now.
 ## The grid runs over height (rows, shortest at the back) and weight (columns,
 ## lightest on the left) at the population's min / quarter / median / quarter /
 ## max points (5x5), or min / median / max (3x3), or just the median (1).
@@ -29,7 +28,7 @@ extends Node3D
 ## sim time S (default 5). --height (or the panel's hip height) holds the hips at
 ## H x standing height (sumo/posture.py), crouched below 1; --params=k=v,... sets
 ## gait parameters (e.g. helpers_idle=1, which a crouch needs standing still).
-## --cmd=F,L,T,S or --sprint=S runs at sprint S.
+## --cmd=F,L,T with F past 1 asks for the jog directly; --sprint=S holds the run slider at S.
 
 const Style = preload("res://style.gd")
 const CameraCollide = preload("res://camera_collide.gd")
@@ -540,7 +539,7 @@ func _update_hud() -> void:
 		lines += "  ·  mean speed %d%% of asked" % roundi(100.0 * ratio / nr)
 	lines += "\ncommand  fwd %+.2f  left %+.2f  turn %+.2f%s" % [cmd.x, cmd.y, cmd.z, "  (cruise)" if cruise else ""]
 	if sprint > 0.0 or sp_now > 0.0:
-		lines += "\nsprint  asked %.2f  now %.2f  ·  run share %.2f  ·  mean speed %.2f m/s" % [sprint, sp_now, run_now, v_mean]
+		lines += "\nrun  held %.2f  now %.2f  ·  jog share %.2f  ·  mean speed %.2f m/s" % [sprint, sp_now, run_now, v_mean]
 	if absf(h_asked - 1.0) > 1e-3 and up > 0:
 		lines += "\nhips  asked %.2f  held %.2f  × standing" % [h_asked, h_held / up]
 	if status_text != "":
@@ -682,7 +681,7 @@ func _build_ui() -> void:
 	pad.draw.connect(_draw_pad)
 	ui.add_child(pad)
 
-	hint = Style.label("WASD / arrows / left stick walk · Q E / right stick turn · Ctrl half speed · F sprint · G ghosts · C cruise · Space stop\nShift + direction shove · R reset · 1 3 5 grid · H panel · drag orbit · wheel zoom",
+	hint = Style.label("WASD / arrows / left stick walk · Q E / right stick turn · Ctrl half speed · F run · G ghosts · C cruise · Space stop\nShift + direction shove · R reset · 1 3 5 grid · H panel · drag orbit · wheel zoom",
 		11, Style.INK_SOFT, 700)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -722,22 +721,22 @@ const CYCLE := [
 	["v_lat", "max sideways", 0.1, 0.8, 0.01, "m/s at command ±1"],
 	["v_turn", "max turn", 0.2, 2.5, 0.01, "rad/s at turn command ±1"],
 ]
-## the run (the sprint input): [name, label, min, max, step, tooltip]
+## past the walk (the forward command over +1, the gait's jog): [name, label, min, max, step, tooltip]
 const RUN := [
-	["v_run", "max run speed", 1.0, 10.0, 0.05, "m/s at command +1, sprint 1 (1.80 m body; × √(height / 1.80))"],
-	["sprint_rate", "sprint ramp", 0.1, 3.0, 0.05, "/s the sprint input itself may change"],
-	["run_lead", "stride lead", 0.0, 4.0, 0.05, "m/s the strides run ahead of the body's own speed, toward the command"],
-	["run_tau", "speed smoothing", 0.01, 0.6, 0.01, "s: the body speed the strides are sized for, smoothed"],
-	["period_run", "stride period", 0.3, 1.0, 0.01, "s per stride (two footsteps) at full run"],
-	["swing_run", "swing share", 0.3, 0.85, 0.01, "of the stride each foot is up; past 0.5 both are up for 2 × (share − 0.5)"],
-	["lift_run", "foot lift", 0.0, 0.4, 0.005, "m at full run"],
-	["crouch_run", "crouch", 0.0, 0.2, 0.005, "m the hips drop while running"],
-	["sway_run", "hip sway", 0.0, 0.15, 0.005, "m the hips shift over the stance foot"],
-	["lean_run", "lean", -0.2, 0.8, 0.01, "rad of extra forward trunk lean the upright helper holds"],
-	["place_gain_run", "placement gain", 0.0, 0.6, 0.01, "s: touchdown shift per m/s of speed error"],
-	["stance_kv_run", "stance gain", 0.0, 0.5, 0.01, "s: stance feet slide with the speed error"],
-	["support_gain_run", "push", 0.0, 4.0, 0.05, "× body weight the stance leg's feed-forward carries (past 1 it launches the body)"],
-	["torso_kp_run", "level pelvis", 0.0, 6.0, 0.05, "stiffness of the stance hips holding the pelvis level"],
+	["v_ext", "speed per unit", 0.3, 3.0, 0.05, "m/s more per forward command unit past +1 (1.80 m body; × √(height / 1.80))"],
+	["stride_lead", "stride lead", 0.0, 3.0, 0.05, "m/s the strides run ahead of the body's own speed, toward the command"],
+	["stride_tau", "speed smoothing", 0.01, 0.6, 0.01, "s: the body speed the strides are sized for, smoothed"],
+	["v_jog", "jog speed", 0.8, 4.0, 0.05, "m/s (1.80 m body) by which the jog's own params are fully in"],
+	["period_jog", "stride period", 0.3, 1.0, 0.01, "s per stride (two footsteps) at the jog"],
+	["swing_jog", "swing share", 0.2, 0.5, 0.01, "of the stride each foot is up (under 0.5: grounded, never both up)"],
+	["lift_jog", "foot lift", 0.0, 0.3, 0.005, "m at the jog"],
+	["crouch_jog", "crouch", 0.0, 0.2, 0.005, "m the hips drop at the jog"],
+	["sway_jog", "hip sway", 0.0, 0.15, 0.005, "m the hips shift over the stance foot"],
+	["lean_jog", "lean", -0.2, 0.8, 0.01, "rad of extra forward trunk lean the upright helper holds"],
+	["place_gain_jog", "placement gain", 0.0, 0.6, 0.01, "s: touchdown shift per m/s of speed error"],
+	["stance_kv_jog", "stance gain", 0.0, 0.5, 0.01, "s: stance feet slide with the speed error"],
+	["support_gain_jog", "push", 0.0, 2.5, 0.05, "× body weight the stance leg's feed-forward carries"],
+	["torso_kp_jog", "level pelvis", 0.0, 6.0, 0.05, "stiffness of the stance hips holding the pelvis level"],
 ]
 ## [toggle, label, gain name, gain label, min, max, step, tooltip]
 const HELPERS := [
@@ -783,9 +782,9 @@ func _fill_panel(data: Dictionary) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 8)
 	v.add_child(gap)
-	v.add_child(Style.label("RUN", 12, Style.INK_SOFT, 800))
-	_slider(v, "sprint", "sprint", 0.0, 1.0, 0.01, sprint_hold,
-		"The gait's sprint input, held (F or the right trigger sprints fully while held).")
+	v.add_child(Style.label("JOG", 12, Style.INK_SOFT, 800))
+	_slider(v, "sprint", "run", 0.0, 1.0, 0.01, sprint_hold,
+		"How far a forward command is taken past +1 toward the gait's top, held (F or the right trigger: fully while held).")
 	for row in RUN:
 		_slider(v, row[0], row[1], row[2], row[3], row[4], float(params.get(row[0], 0.0)), row[5])
 	gap = Control.new()

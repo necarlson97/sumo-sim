@@ -1,6 +1,6 @@
 """Strike lab: which strike help lands blows for our bodies. Runs drills_advanced "strike"
 episodes with the help forced on (Drills._helped), at the gate's dials, on the eval bodies,
-for a grid of the help's settings (stages.Drills `thrust_*`, `strike_walk`), and scores each
+for a grid of the help's settings (stages.Drills `thrust_*`, `strike_walk`, `hh_dist`), and scores each
 setting on what the strike win reads: open-hand blows on their head / trunk (smack N,
 strikes.StrikeTracker), the hardest, the share over STRIKE_BLOW (300 N), and wins.
 
@@ -14,10 +14,12 @@ in, which held A by its grips 59-94% of the time in strike_lab's first recording
 (stand_perturbed only), "limp" (still, its arms slack and holding nothing), to see the help's
 mechanics on their own; a help still has to win against the rung's B (docs/hand_holds.md rule 3).
 
-The help's settings: `thrust_mode` "clock" (the 2 Hz alternation on episode time, the help
-before 2026-11-23, always run as the baseline) or "state" (each hand reloads `thrust_back` m
-short of their surface, then drives `thrust_depth` m into them until it touches; see
-Drills._thrust_drive), `strike_walk` the walk in while striking. Each setting runs the same
+The help's settings: the thrusts alternate on the beat (`thrust_hz` on episode time; the base
+setting, the help before 2026-11-23 at 2 Hz, always runs too), each hand `thrust_depth` m into them
+and `thrust_back` m short between, `strike_walk` the walk in while striking. (A "state" mode, each
+hand driving and reloading by its place and touch, lost to the clock everywhere and was removed
+2026-11-24, with the raised / narrowed spots `strike_up` / `strike_spread`; in git before then.)
+Each setting runs the same
 seeds and bodies, so settings pair up by seed (scripts/probe_stats.py's sizing: ~150 paired
 seeds for a 15-point difference; a search of a few seeds a body only ranks them roughly,
 so confirm the pick on fresh seeds, --seed0).
@@ -44,7 +46,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 STAGE = "drills_advanced"
 DEFAULT_MODEL = os.path.join(ROOT, "runs", "snap_da_20M", "latest.zip")
 DEFAULT_GRID = "thrust_back=0.1,0.2,0.3;thrust_depth=0.15,0.3,0.45;strike_walk=0.4,0.8"
-CLOCK = {"thrust_mode": "clock"}
+CLOCK = {}                       # the base setting alone
 BLOW = 300.0                     # strategies.STRIKE_BLOW
 
 
@@ -53,10 +55,9 @@ def _fmt(v) -> str:
 
 
 def setting_name(s: dict) -> str:
-    if s.get("thrust_mode", "clock") == "clock":
-        return "clock" + "".join(f"_{k}{_fmt(v)}" for k, v in sorted(s.items()) if k != "thrust_mode")
-    short = {"thrust_back": "r", "thrust_depth": "d", "strike_walk": "w", "thrust_cp": "cp", "thrust_stall": "st"}
-    return "state_" + "_".join(f"{short.get(k, k)}{_fmt(v)}" for k, v in sorted(s.items()) if k != "thrust_mode")
+    # ("clock": the name from when a "state" mode ran beside it; older results' settings carry
+    # a "thrust_mode" key, left out of the name)
+    return "clock" + "".join(f"_{k}{_fmt(v)}" for k, v in sorted(s.items()) if k != "thrust_mode")
 
 
 def parse_grid(text: str) -> list[dict]:
@@ -64,7 +65,7 @@ def parse_grid(text: str) -> list[dict]:
     for part in filter(None, text.split(";")):
         k, vs = part.split("=")
         axes.append([(k.strip(), _num(v)) for v in vs.split(",")])
-    return [{"thrust_mode": "clock", **dict(c)} for c in itertools.product(*axes)]   # the stage's mode (state lost)
+    return [dict(c) for c in itertools.product(*axes)]
 
 
 def _num(v: str):
@@ -142,9 +143,10 @@ def _episode(job):
     hz, wz = bodies[body]
     real, shown = roster.random_mods(np.random.default_rng(seed), body_d, roster.load_tags(), hz, wz)
     env.set_athletes([roster.size_athlete(hz, wz, real, body)] + env.athletes[1:], shown={0: shown})
-    base = {"thrust_mode": "clock", "thrust_back": 0.15, "thrust_depth": 0.3, "strike_walk": None, "thrust_cp": None,
-            "thrust_stall": None, "thrust_hz": 2.0, "hh_dist": type(st).hh_dist, "strike_up": 0.0, "strike_spread": None}
+    base = {"thrust_back": 0.15, "thrust_depth": 0.3, "strike_walk": None, "thrust_hz": 2.0, "hh_dist": type(st).hh_dist}
     for k, v in {**base, **setting}.items():
+        if k == "thrust_mode":       # (older results' settings)
+            continue
         setattr(st, k, tuple(v) if isinstance(v, list) else v)
     st.force_type = "strike"
     obs, _ = env.reset(seed=seed)
@@ -214,7 +216,7 @@ def main():
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--set", default="core")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--grid", default=DEFAULT_GRID, help="k=v,v;k=v,... (state settings; clock always runs too)")
+    ap.add_argument("--grid", default=DEFAULT_GRID, help="k=v,v;k=v,... (the base setting always runs too)")
     ap.add_argument("--bodies", default=None, help="eval bodies (default: all)")
     ap.add_argument("--seeds", type=int, default=6, help="per body")
     ap.add_argument("--seed0", type=int, default=7000)

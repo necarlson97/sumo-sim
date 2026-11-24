@@ -35,7 +35,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
-from sumo import difficulty, ladder_pid, run_dirs  # noqa: E402
+from sumo import difficulty, gate, ladder_pid, run_dirs  # noqa: E402
 from sumo.full_speed import opt_out  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
@@ -137,20 +137,23 @@ LADDER = [
          # steps land: 9 -> 15-16 of 24 hard catch starts survived)
          difficulty=dict(tip=(-0.1, 0.35), lean=(0.08, 0.3), angle=(10.0, 30.0), reach=(0.05, 0.3),
                          release=(-0.6, 0.0), hand_hold=(2.0, 0.0))),
-    # run (stages.Run, docs/running.md): run forward at an asked speed up to the body's 100%
-    # (an offensive lineman's Froude number: ~6.8 m/s for the median), from standing, walking and
-    # shikiri starts, changed and stopped mid-episode; the sprint action (wrestler.A_SPRINT) asks
-    # the gait for the run. Added 2026-11-23 below rungs already trained, so it climbs as a detour.
-    # intent_label: the walk command and sprint asking for the asked speed, labelled every step
-    # (env._intent_row, imitation rows at this weight); the gait's run guide (the Mixamo clips)
-    # pays the feet while past a walk (Run.guide_weight, fading over 10M-30M rung steps).
-    # Dials: speed 20% -> 100% of the top (50% until 2026-11-23: ~3.4 m/s asked from the start, for a policy falling past ~2) (past 1 to 1.5, difficulty.OVERSHOOT), shoves from 0,
-    # lunge: the m x k a lunge episode covers by 0.5 s for a success (the policy at 5M: ~0.08).
+    # run (stages.Run, docs/running.md, docs/locomotion.md): run forward at an asked speed up to
+    # the body's 100% (the gait's top, ~4.1 m/s on the median: what the ring allows), from
+    # standing, walking and shikiri starts, changed and stopped mid-episode, and the lunge. The
+    # walk command past +1 asks the gait for the speed (its jog). Added 2026-11-23 below rungs
+    # already trained, so it climbs as a detour; re-climbed from 2026-11-24 on the one speed
+    # command (v1-v3 used the sprint action, retired).
+    # intent_label: the walk command asking for the asked speed, labelled every step (env
+    # _intent_row, imitation rows at this weight); Run.guide_weight pays the feet for following
+    # the gait while past a walk, fading over 10M-30M rung steps.
+    # Dials: speed 20% -> 100% of the top (~0.8 m/s asked at difficulty 0, where the walk is
+    # reliable; was 35%, ~1.4 m/s, past what the scripted gait holds, until 2026-11-24), ramp: s
+    # from 0 to the top (5 -> 1.4; every type's rise rate, and the ramp type's: stages.Run; was a
+    # fixed 3 m/s^2), shoves from 0, lunge: the m x k a lunge episode covers by 0.5 s for a success.
     dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.6, metric=("track", 0.5), also=[("face_hips", 0.8)],
          eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5,
-         # (no hand_hold: the sprint hand-hold, stages.Run, lost helped, docs/running.md)
-         difficulty=dict(speed=(0.2, 1.0), push=(0.0, 0.6), lunge=(0.1, 0.6))),
+         difficulty=dict(speed=(0.2, 1.0), ramp=(5.0, 1.4), push=(0.0, 0.6), lunge=(0.1, 0.6))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
@@ -414,15 +417,14 @@ def type_schedule(types: dict[str, float], n: int) -> list[str | None]:
     return [t for t in types for _ in range(counts[t])]
 
 
-def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
+def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None, keep=(), body: str = "") -> dict:
     """Run one episode per seed (`setup(seed)` first, if given; of episode type
-    kinds[i], if given). Success share and mean info metrics; with types, each is
-    the types' own figures weighted by their nominal shares (the stage's), with the
-    per-type successes under "types". "success_se": the success's standard error."""
-    kinds = kinds or [None] * len(seeds)
+    kinds[i], if given) and summarise them (gate.summarize: success and mean info
+    metrics weighted by the types' nominal shares, per-episode records for the metrics
+    in `keep`)."""
+    kinds = list(kinds or [None] * len(seeds))
     nominal = env.stage.episode_types() if any(kinds) else {}
     recs = []
-    kinds = list(kinds)
     for seed, kind in zip(seeds, kinds):
         if setup:
             setup(seed)
@@ -439,33 +441,7 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
         recs.append((kind, float(success(stage, term, trunc, info)),
                      {k: float(np.mean(v)) for k, v in vals.items()}))
     env.stage.force_type = None
-    groups: dict = {}
-    for kind, ok, m in recs:
-        groups.setdefault(kind, []).append((ok, m))
-    w = {k: (nominal.get(k, 0.0) if nominal else 1.0) for k in groups}
-    if sum(w.values()) <= 0:
-        w = {k: 1.0 for k in groups}
-    tot = sum(w.values())
-    w = {k: v / tot for k, v in w.items()}
-    rate = {k: float(np.mean([ok for ok, _ in g])) for k, g in groups.items()}
-    out = {"success": float(sum(w[k] * rate[k] for k in groups))}
-    for key in dict.fromkeys(key for _, _, m in recs for key in m):
-        per = {k: [m[key] for _, m in g if key in m] for k, g in groups.items()}
-        ws = sum(w[k] for k, v in per.items() if v)
-        out[key] = float(sum(w[k] * np.mean(v) for k, v in per.items() if v) / ws)
-    if nominal:
-        out["types"] = rate
-    # standard error of the (stratified) success estimate, binomial with each type's
-    # rate Laplace-smoothed ((wins + 1) / (n + 2)), so a type of all wins or all losses
-    # over a few episodes isn't counted as certain
-    sm = {k: (rate[k] * len(g) + 1) / (len(g) + 2) for k, g in groups.items()}
-    out["success_se"] = float(np.sqrt(sum(w[k] ** 2 * sm[k] * (1 - sm[k]) / len(g)
-                                          for k, g in groups.items())))
-    # each episode's outcome, its weight in "success" (they sum to 1) and its stratum (its
-    # type), in seed order: another policy's eval on the same seeds pairs with it (paired)
-    out["per_ep"] = {"ok": [ok for _, ok, _ in recs], "w": [w[k] / len(groups[k]) for k, _, _ in recs],
-                     "s": [str(k) for k, _, _ in recs]}
-    return out
+    return gate.summarize(recs, nominal, keep, body)
 
 
 # how eval episodes are seeded; kept in best.json and the regression baselines, which are
@@ -473,20 +449,26 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None) -> dict:
 # the same shoves (scaled by mass) and each episode type was a few scenarios five times
 # over: harder_perturbed's "still" was two long leans every body fell to, 0.0 in every
 # eval, though ~0.6-0.7 on other seeds (2026-11-17). 2: each eval body its own seeds.
-EVAL_SEEDS = 2
+# 3 (2026-11-24): the sequential gate; a body's later batches go on after its first
+# (episode i of body b is seed 10_000 + 1_000 b + i whatever the batch), and every batch
+# is its own stratified type_schedule, so each prefix of batches is a stratified eval.
+EVAL_SEEDS = 3
 
 
-def eval_seeds(n: int, body: int = 0) -> list[int]:
-    """The seeds of n eval episodes on eval body number `body` (the same for every policy)."""
-    return [10_000 + 1_000 * body + i for i in range(n)]
+def eval_seeds(n: int, body: int = 0, start: int = 0) -> list[int]:
+    """The seeds of eval episodes start .. start+n-1 on eval body number `body` (the same
+    for every policy)."""
+    return [10_000 + 1_000 * body + start + i for i in range(n)]
 
 
 def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
-             body_difficulty: float | None = None, push_difficulty: float | None = None) -> dict:
-    """The gate's numbers for `model` on `stage`: `episodes` (default 20). With a body
-    randomization `body_difficulty`: `episodes` (default `BODY_DR['episodes']`) per eval
-    body (seeded random tags and nuisance errors), the overall numbers plus each body's
-    under 'bodies'."""
+             body_difficulty: float | None = None, push_difficulty: float | None = None,
+             only: list[str] | None = None, start: int = 0) -> dict:
+    """One batch of the gate's episodes for `model` on `stage`: `episodes` (default 20),
+    from episode number `start` (later batches of a sequential gate, gate_test). With a
+    body randomization `body_difficulty`: `episodes` (default `BODY_DR['episodes']`) per
+    eval body (seeded random tags and nuisance errors; `only`: just those bodies), the
+    overall numbers plus each body's under 'bodies'."""
     from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
@@ -502,16 +484,15 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
         env.stage.full_shikiri_prob = 1.0      # judge the real task, not the eased starts
     for s in env.stages:
         s.judging = True                       # (Recover: the same evenly spread starts on every body)
-    if hasattr(env.stage, "start_mix"):
-        env.stage.start_mix = (1.0, 0.0, 0.0)  # walks are judged from a standstill
     if getattr(env.stage, "mode_mix", None) and not getattr(env.stage, "judge_mix", False):
         # (the first mode is always the stage's own; crouch_walk is judged on its whole mix)
         env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
     push = {"push_difficulty": push_difficulty} if push_difficulty is not None else {}
     types = env.stage.episode_types()     # stratified by episode type, at the nominal shares
+    keep = tuple(k for k, _ in gate.gate_numbers(BY_STAGE.get(stage, {})))
     if body_difficulty is None:
         kinds = type_schedule(types, episodes or 20)
-        res = _episodes(env, pol, stage, eval_seeds(len(kinds)), kinds=kinds)
+        res = _episodes(env, pol, stage, eval_seeds(len(kinds), 0, start), kinds=kinds, keep=keep)
         return {**res, **push}
     per_body = episodes or BODY_DR["episodes"]
     kinds = type_schedule(types, per_body)
@@ -519,21 +500,14 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
     rest = env.athletes[1:]
     bodies = {}
     for b, (name, hz, wz) in enumerate(roster.eval_bodies(body_difficulty)):
-        def setup(seed, hz=hz, wz=wz):
+        if only is not None and name not in only:
+            continue
+
+        def setup(seed, hz=hz, wz=wz, name=name):
             real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
             env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
-        bodies[name] = _episodes(env, pol, stage, eval_seeds(len(kinds), b), setup, kinds)
-    keys = dict.fromkeys(k for b in bodies.values() for k in b if k not in ("types", "success_se", "per_ep"))
-    overall = {k: float(np.mean([b[k] for b in bodies.values() if k in b])) for k in keys}
-    overall["success_se"] = float(np.sqrt(sum(b["success_se"] ** 2 for b in bodies.values())) / len(bodies))
-    if any("types" in b for b in bodies.values()):
-        tk = dict.fromkeys(t for b in bodies.values() for t in b.get("types", {}))
-        overall["types"] = {t: float(np.mean([b["types"][t] for b in bodies.values() if t in b.get("types", {})]))
-                            for t in tk}
-    overall["per_ep"] = {"ok": [x for b in bodies.values() for x in b["per_ep"]["ok"]],
-                         "w": [x / len(bodies) for b in bodies.values() for x in b["per_ep"]["w"]],
-                         "s": [f"{name}:{x}" for name, b in bodies.items() for x in b["per_ep"]["s"]]}
-    return {**overall, "body_difficulty": body_difficulty, "bodies": bodies, **push}
+        bodies[name] = _episodes(env, pol, stage, eval_seeds(len(kinds), b, start), setup, kinds, keep, name)
+    return {**gate.combine_bodies(bodies), "body_difficulty": body_difficulty, "bodies": bodies, **push}
 
 
 def rounded(x):
@@ -557,29 +531,7 @@ def shown(x):
 PAIRED_Z = 2.0
 
 
-def paired(new: dict, old: dict) -> tuple[float, float] | None:
-    """(success of `new` minus `old`, its standard error), from two gate evals on the
-    same episodes; None if either has no per-episode outcomes (an eval from before
-    2026-11-20) or they weren't the same episodes. The variance of each episode's
-    difference is pooled within strata (episode type x eval body, whose weights
-    differ), floored at one flipped episode's worth so two policies that agree on
-    every episode still get a non-zero error."""
-    a, b = new.get("per_ep"), old.get("per_ep")
-    if (not a or not b or a["s"] != b["s"] or len(a["ok"]) != len(b["ok"])
-            or not np.allclose(a["w"], b["w"])):
-        return None
-    d = np.asarray(a["ok"], float) - np.asarray(b["ok"], float)
-    w = np.asarray(a["w"], float)
-    strata = np.asarray(a["s"])
-    ss, dof, var_w = 0.0, 0, 0.0
-    for k in dict.fromkeys(a["s"]):
-        m = strata == k
-        n = int(m.sum())
-        ss += float(((d[m] - d[m].mean()) ** 2).sum())
-        dof += n - 1
-        var_w += float(w[m].sum()) ** 2 / n
-    s2 = max(ss / dof if dof > 0 else 1.0, 1.0 / len(d))
-    return float((w * d).sum()), float(np.sqrt(s2 * var_w))
+paired = gate.paired
 
 
 def lost_to(new: dict, old: dict, rung) -> tuple[bool, str]:
@@ -593,62 +545,93 @@ def lost_to(new: dict, old: dict, rung) -> tuple[bool, str]:
     return diff < -PAIRED_Z * se, f"paired {diff:+.2f} +- {se:.2f}"
 
 
+def gate_verdict(rung, res, at_cap: bool = False) -> tuple[str, dict]:
+    """The sequential gate's verdict on the episodes `res` has so far (gate.body_verdict on
+    each eval body): 'pass' (every body decided above), 'miss' (a body decided below) or
+    'open'; and each body's (verdict, reason)."""
+    bodies = res.get("bodies") or {"": res}
+    z = gate.z_for(rung.get("gate_alpha", gate.ALPHA), len(bodies))
+    each = {k: gate.body_verdict(rung, b, z, at_cap) for k, b in bodies.items()}
+    vs = [v for v, _ in each.values()]
+    return ("miss" if "miss" in vs else "open" if "open" in vs else "pass"), each
+
+
 def passes(rung, res) -> bool:
-    """The gate, on every eval body when body-randomized."""
-    if "bodies" in res:
-        return all(gate_ok(rung, b) for b in res["bodies"].values())
-    return gate_ok(rung, res)
+    """The gate on the episodes `res` has, without running more: decided above on every
+    body, open ones by their point estimates (as at the cap)."""
+    return gate_verdict(rung, res, at_cap=True)[0] == "pass"
 
 
-# The borderline re-test (2026-11-21): the gate's per-body numbers rest on few episodes
-# (10 per body by default: +-0.15 on one body's success), and `passes` needs every body
-# over the line, so near the gate it errs both ways at once: at a 0.7 gate, a policy truly
-# at 0.8 on every body passed only ~53% of its checks (each miss another chunk), and one at
-# 0.55 on one body and 0.85 on the rest slipped through ~22% of them. So a result whose
-# gate score (the worst body's share of the gate) lands in RETEST_BAND is evaluated again on
-# RETEST_EPISODES per body (the same seeds and more), and that decides: then ~80% and ~4%.
-# A clear pass or a clear miss costs nothing extra; a re-test ~4 minutes of eval.
-RETEST_EPISODES = 40
-RETEST_BAND = (0.8, 1.25)
-
-
-def _per_body(rung) -> int:
+def _first_batch(rung) -> int:
     at = judged_at(rung)
     return at.get("episodes") or (BODY_DR["episodes"] if at.get("body_difficulty") is not None else 20)
 
 
-def near_gate(rung, res) -> bool:
-    """Could `res` pass after a re-test? (It passes, or misses by little.)"""
-    return passes(rung, res) or (_per_body(rung) < RETEST_EPISODES and gate_score(rung, res) >= RETEST_BAND[0])
+def _extend_one(job):
+    """One body's next batch (a worker process: the ladder's globals passed in)."""
+    global WRESTLER, NO_BODY_DR, EVAL_EPISODES
+    stage, model, opponent, at, only, start, WRESTLER, NO_BODY_DR, EVAL_EPISODES = job
+    if WRESTLER:
+        os.environ["SUMO_WRESTLER"] = WRESTLER
+    import torch
+    torch.set_num_threads(1)
+    return evaluate(stage, model, opponent=opponent, only=only, start=start, **at)
 
 
-def confirm_gate(rung, res, model: str, opponent: str | None = None) -> tuple[bool, dict]:
-    """The gate's decision on `res`, `model`'s eval: as `passes`, but a borderline result
-    (gate score in RETEST_BAND) is evaluated again on RETEST_EPISODES per body, which decides.
-    Returns (passed, the result that decided)."""
-    ok, score, per = passes(rung, res), gate_score(rung, res), _per_body(rung)
-    if per >= RETEST_EPISODES or not (RETEST_BAND[0] <= score < RETEST_BAND[1]):
-        return ok, res
-    res2 = evaluate(rung["stage"], model, opponent=opponent, **{**judged_at(rung), "episodes": RETEST_EPISODES})
-    ok2 = passes(rung, res2)
-    bodies = res2.get("bodies", {})
-    each = ", ".join(f"{k} {v['success']:.2f}" for k, v in bodies.items()) or f"success {res2['success']:.2f}"
-    log(f"{rung['stage']}: gate {'met' if ok else 'missed'} narrowly (gate score {score:.2f} on {per} per body); "
-        f"re-tested on {RETEST_EPISODES}: {'PASSES' if ok2 else 'not yet'} (gate score {gate_score(rung, res2):.2f}; {each})")
-    return ok2, res2
+def _merge(res: dict, more: dict, nominal: dict) -> dict:
+    """`res` with another batch's episodes appended (per body), summaries recomputed."""
+    if "bodies" not in res:
+        recs = gate.records(res) + gate.records(more)
+        return {**res, **gate.summarize(recs, nominal, tuple(res["per_ep"].get("m", {})))}
+    bodies = dict(res["bodies"])
+    for name, b in more.get("bodies", {}).items():
+        recs = gate.records(bodies[name]) + gate.records(b)
+        bodies[name] = gate.summarize(recs, nominal, tuple(b["per_ep"].get("m", {})), name)
+    extra = {k: v for k, v in res.items() if k in ("body_difficulty", "push_difficulty", "difficulty")}
+    return {**gate.combine_bodies(bodies), **extra, "bodies": bodies}
 
 
-def judged_done(rung, res, model: str | None = None, opponent: str | None = None) -> bool:
-    """Has the rung passed? (Judged with every dial at its top: judged_at; a borderline
-    result re-tested on more episodes, confirm_gate, given the `model` it measured.) A
-    passed rung with a difficulty keeps the judged policy as its best.zip."""
-    ok = confirm_gate(rung, res, model, opponent)[0] if model else passes(rung, res)
+def gate_test(rung, res, model: str, opponent: str | None = None) -> tuple[bool, dict]:
+    """The sequential gate (docs/gate_test.md, sumo/gate.py) on `model`, from `res`, its
+    first batch: undecided bodies run further batches (their totals doubling, in parallel)
+    until each is decided or at gate.MAX_EPISODES. Returns (passed, the merged result)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from sumo.stages import make_stage
+    totals = gate.batch_totals(_first_batch(rung))
+    at = judged_at(rung)
+    nominal = make_stage(rung["stage"]).episode_types() or {}
+    for i, total in enumerate(totals[:-1]):
+        verdict, each = gate_verdict(rung, res)
+        if verdict != "open":
+            break
+        size = totals[i + 1] - total
+        if "bodies" in res:
+            todo = [k for k, (v, _) in each.items() if v == "open"]
+            jobs = [(rung["stage"], model, opponent, {**at, "episodes": size}, [k], total,
+                     WRESTLER, NO_BODY_DR, EVAL_EPISODES) for k in todo]
+            with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), N_WORKERS))) as ex:
+                for more in ex.map(_extend_one, jobs):
+                    res = _merge(res, more, nominal)
+        else:
+            more = evaluate(rung["stage"], model, opponent=opponent, start=total, **{**at, "episodes": size})
+            res = _merge(res, more, nominal)
+    verdict, each = gate_verdict(rung, res, at_cap=True)
+    log(f"{rung['stage']}: gate {'PASSES' if verdict == 'pass' else 'not yet'}: "
+        + "; ".join(f"{k or 'eval'} {why}" for k, (_, why) in each.items()))
+    return verdict == "pass", res
+
+
+def judged_done(rung, res, model: str, opponent: str | None = None) -> tuple[bool, dict]:
+    """Has the rung passed? The sequential gate from `res` (judged with every dial at its
+    top: judged_at). A passed rung with a difficulty keeps the judged policy as its
+    best.zip. Returns (passed, the result that decided)."""
+    ok, res = gate_test(rung, res, model, opponent)
     if not ok:
-        return False
+        return False, res
     latest = os.path.join(run_dir(rung["stage"]), "latest.zip")
     if dials(rung) and os.path.exists(latest):
         copy_pair(latest, os.path.join(run_dir(rung["stage"]), "best.zip"))
-    return True
+    return True, res
 
 
 def gate_ok(rung, res) -> bool:
@@ -786,7 +769,7 @@ def _regress_one(job):
 def _baseline_key(stage: str) -> dict:
     """What a cached baseline was measured with (re-measured when any of it changes)."""
     own = best_of(stage)
-    return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, "per_ep": 1, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
+    return {"model_mtime": os.path.getmtime(own), "seeds": EVAL_SEEDS, "per_ep": 2, **{k: v for k, v in judged_at(BY_STAGE[stage]).items()}}
 
 
 def mark_forgotten(stage: str, by: str, model: str, res: dict, own: dict, rung: dict):
@@ -1083,7 +1066,7 @@ def regate(rung, src: str) -> bool:
     score = gate_score(rung, res)
     own_score = gate_score(rung, own) if own else None
     how = ""
-    gate_ok_, res_c = confirm_gate(rung, res, model)       # (a borderline result re-tested)
+    gate_ok_, res_c = gate_test(rung, res, model)          # (the sequential gate)
     if gate_ok_:
         ok, res = True, res_c
     elif own is None:
@@ -1172,10 +1155,20 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--rehearse", ",".join(reh + fwd)]
         if rung.get("rehearse_teacher", True):
             cmd += ["--rehearse-teacher"]
-            if lost:
+            # the rehearsal teacher leans toward stages slipping from a remembered success: the
+            # forgotten rungs below (regression), and the forward stages the last forward check
+            # found forgotten, at their success before this rung (from 2026-11-24: until then the
+            # forward ones had nothing to slip from and kept their base share, so the run rung's
+            # v3 sat with goto_opponent forgotten chunk after chunk)
+            remember = {s: e["own_success"] for s, e in lost.items()}
+            hist = load_state(os.path.join(run_dir(st), FORWARD_FILE), {}).get("history") or []
+            if hist:
+                remember.update({s: v["baseline_success"] for s, v in hist[-1].get("stages", {}).items()
+                                 if v.get("forgotten") and v.get("baseline_success") is not None and s in reh + fwd})
+            if remember:
                 path = os.path.join(run_dir(st), REMEMBER_FILE)
                 os.makedirs(run_dir(st), exist_ok=True)
-                save_state(path, {s: e["own_success"] for s, e in lost.items()})
+                save_state(path, remember)
                 cmd += ["--rehearse-remember", path]
     if fwd:
         cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC)),
@@ -1458,12 +1451,13 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(shown(res))}")
         keep_best(rung, res, "pre-existing")
-        if (near_gate(rung, res) and forward_check(rung, judged_model(rung))[0]
-                and judged_done(rung, res, judged_model(rung), opp)):
-            with open(passed, "w") as f:
-                json.dump({"steps": "pre-existing", **res}, f, indent=1)
-            log(f"{st}: PASSED")
-            return
+        if gate_verdict(rung, res)[0] != "miss" and forward_check(rung, judged_model(rung))[0]:
+            ok, res = judged_done(rung, res, judged_model(rung), opp)
+            if ok:
+                with open(passed, "w") as f:
+                    json.dump({"steps": "pre-existing", **shown(res)}, f, indent=1)
+                log(f"{st}: PASSED")
+                return
     while used < rung["max_steps"]:
         latest = os.path.join(run_dir(st), "latest.zip")
         fresh = not os.path.exists(latest)
@@ -1489,12 +1483,16 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(shown(res))}")
         keep_best(rung, res, used)
-        kept, _ = forward_check(rung, judged_model(rung) or latest)
-        if not kept and passes(rung, res):
-            log(f"{st}: gate met, but a forward stage is forgotten: training on")
-        if kept and judged_done(rung, res, judged_model(rung) or latest, opp):
+        kept, _ = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
+        if gate_verdict(rung, res)[0] == "miss":
+            continue                 # decided on the first batch: no more episodes needed
+        if not kept:
+            log(f"{st}: gate within reach, but a forward stage is forgotten: training on")
+            continue
+        ok, res = judged_done(rung, res, judged_model(rung) or latest, opp)
+        if ok:
             with open(passed, "w") as f:
-                json.dump({"steps": used, **res}, f, indent=1)
+                json.dump({"steps": used, **shown(res)}, f, indent=1)
             log(f"{st}: PASSED")
             return
     log(f"{st}: gate not reached within {rung['max_steps'] / 1e6:.0f}M steps -- stopping for a human look")
@@ -1517,9 +1515,6 @@ def main():
                     help="eval episodes (per eval body) for every gate this invocation runs (quick checks)")
     ap.add_argument("--wrestler", default=None,
                     help="climb with this body ('median' or a roster id); runs go to runs/<wrestler>_<stage>")
-    ap.add_argument("--seed-from", default=None,
-                    help="if this wrestler has no policy for the first rung yet, start from runs/<stage>/best.zip of "
-                         "this other body ('default' = the untagged default-body ladder)")
     ap.add_argument("--n-envs", default="12")
     ap.add_argument("--torch-threads", default="4")
     ap.add_argument("--no-body-dr", action="store_true", help="no body randomization (see BODY_DR)")
@@ -1551,7 +1546,8 @@ def main():
             return
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         res = evaluate(args.eval, judged_model(rung), opponent=opp, **judged_at(rung))
-        print(json.dumps(shown(res), indent=1), "\ngate passed:", passes(rung, res))
+        ok, res = gate_test(rung, res, judged_model(rung), opp)
+        print(json.dumps(shown(res), indent=1), "\ngate passed:", ok)
         return
 
     # every rung's hand-hold against its imitation (stages.help_problems, docs/hand_holds.md),
@@ -1590,11 +1586,6 @@ def main():
             prev = best_of(names[j])
             if prev:
                 break
-        if prev is None and args.seed_from:   # a new body can start from another body's ladder
-            src = names[i - 1] if i > 0 else names[i]
-            d = src if args.seed_from == "default" else f"{args.seed_from}_{src}"
-            p = os.path.join(run_dirs.path(d), "best.zip")
-            prev = p if os.path.exists(p) else None
         climb(LADDER[i], prev)
 
 

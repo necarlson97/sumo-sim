@@ -120,7 +120,6 @@ def main():
                 st.force_goal = goal
             env.set_progress(0)                  # walking starts on (and the head-cost ramp at 0)
             st.aid_modes = ()                    # no training pull while collecting
-            st.assist_modes = ()
             n0, tracks, lens = len(X), [], []
             for ep in range(episodes):
                 obs, _ = env.reset(seed=int(rng.integers(1 << 30)))

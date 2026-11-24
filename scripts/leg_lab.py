@@ -490,10 +490,10 @@ class Lab:
     # ------------------------------------------------------------------ plans
     def _overlay_action(self, t):
         """The policy's action, its attacking foot's target set by the plan while it runs, and the
-        walk held off meanwhile (A_GAIT 0, A_MARCH -1: with GaitParams.helpers_idle off the gait then adds
+        walk held off meanwhile (A_GAIT 0: with GaitParams.helpers_idle off the gait then adds
         nothing, so the other leg stands and the attacking foot is the plan's alone; until 2026-11-23 the
         walk kept stepping it and loading it as a stance leg, and help on and off played the same)."""
-        from sumo.wrestler import A_GAIT, A_MARCH, A_TARGETS
+        from sumo.wrestler import A_GAIT, A_TARGETS
         k, env = self.knobs, self.env
         d, A, B = env.data, env.me, env.opp
         a = np.array(env.drive(0, self.policy, self._obs), dtype=float)
@@ -527,7 +527,6 @@ class Lab:
         j = A_TARGETS.start + 3 * h
         a[j:j + 3] = np.clip(np.where(off >= 0, off / A.t_pos[h], off / A.t_neg[h]), -1.0, 1.0)
         a[A_GAIT] = 0.0
-        a[A_MARCH] = -1.0
         return a
 
     def _hold(self, tg, extra):

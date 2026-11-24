@@ -49,7 +49,7 @@ And two for the help itself:
 3. **The opponent is the same, helped or not.** The help acts for A; it doesn't change
    what B does. A help that also makes B easier (weaker, charging) teaches a move that
    works only on that B. If the episode type needs a particular dummy, give it that dummy
-   in every episode of the type (pull's overcommitting B: `Drills.overcommit_always`).
+   in every episode of the type (pull's overcommitting B: `Drills._overcommit`).
    Until 2026-11-22 only helped pull weakened B. The help won 29 of 48 against that B
    and 2 of 48 against one that never weakens, so the helped wins were the weak B's.
 4. **Choose by what the policy can see.** Where the help's response depends on the
@@ -77,16 +77,16 @@ Today:
 | stage | type | help | kind |
 |---|---|---|---|
 | crouch_walk, harder_perturbed | all | hip height toward the asked-for height | blend |
-| goto_opponent, goto_gaze | all | gaze toward their head / the point | blend |
+| goto_opponent | all | gaze toward their head | blend |
 | recover | all | none on the action (lowered gravity) | – |
-| drills_simple | pull | none on the action (help_mode "cues": hints self-distilled); since 2026-11-23 its arm script labels every pull step within reach, helped or not, never carried out (`Drills.arm_label`: the arm dims "fixed" on the cue row, the rest the frozen teacher's) | imitate (labels only) |
+| drills_simple | pull | none on the action (cues: hints self-distilled, `Drills.self_distills`); since 2026-11-23 its arm script labels every pull step within reach, helped or not, never carried out (`Drills.arm_label_types`: the arm dims "fixed" on the cue row, the rest the frozen teacher's) | imitate (labels only) |
 | drills_simple | push, own | none on the action (`no_arm_help_types`; see below) | – |
 | drills_advanced | as drills_simple, plus strike | arms | imitate |
 | drills_advanced | lift | none on the action: a close start, the sticky belt and the lift assist (below) | – |
 | drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`) | imitate (labels only) |
-| drills_advanced | dodge | the let-go (`Drills.hh_letgo`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
+| drills_advanced | dodge | the let-go (`Drills._let_go`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
 | drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
-| run | all | the sprint set to its intent label's (`Run.hand_hold_prior`), with the walk command's intent label in its imitation; off on the ladder (no hand_hold dial): it lost helped, docs/running.md | imitate |
+| run | - | none (the sprint hand-hold of 2026-11-23 lost helped and was removed with the sprint, 2026-11-24); the walk command's intent label (env `_intent_row`) labels every step | - |
 
 Help that isn't on the action needs no declaration, as PPO's credit is right there:
 an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A and starting close, already moving),
@@ -122,8 +122,8 @@ belly by 0.5-1 s), a hand came within 10 cm of the mawashi in 12 of 14 failures,
 on the belt then won 7 of 8: its charge finishes as yoritaoshi. The gap was a few cm of aim.
 
 So in belt episodes a closing hand within `belt_snap` (0.2 m) x the hand-hold of B's mawashi
-latches onto it as if touching it, a hold on their flesh there moves to it, and (`belt_hold`)
-a hold on the belt tears only that radius further out than a belt hold's own reach
+latches onto it as if touching it, a hold on their flesh there moves to it, and a hold on
+the belt tears only that radius further out than a belt hold's own reach
 (`Wrestler.grip_snap`, `Drills.snap_types`); at hand-hold 0, touching it is needed again and
 holds tear as ever.
 
@@ -136,7 +136,7 @@ Probes, 20M snapshot:
   Holding nothing but the belt (no flesh holds) did worse, 42/64.
 - Fresh seeds 8000-8127: 15 cm 117/128, 20 cm 124/128 (A fell 3, one tsukiotoshi).
 
-`--stage-set belt_snap=M,belt_hold=0|1` tries others.
+`--stage-set belt_snap=M` tries others (the longer hold was a switch, `belt_hold`, until 2026-11-24).
 
 A world help still needs the move to carry over, and this one didn't. After ~10M steps with it
 (13:25 snapshot, seeds 8000-8127): 109/128 at hand-hold 1, 10/128 at hand-hold 0, 7/128 at the
@@ -157,13 +157,13 @@ lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, t
 having B down 0.4-0.9 s after the first hand caught, and the plan needs ~1.4 s from there. A
 scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.63 when found and
 0.24 a few days later. Now, in helped lift episodes (`DrillsAll.lift_*`):
-- **close start** (`lift_close`): belly to belly, 0-6 cm between the trunks' fronts, so there is
+- **close start** (`DrillsAll._close_start`): belly to belly, 0-6 cm between the trunks' fronts, so there is
   no walk-in; from there the policy closes its own hands on the belt (~0.2 s in);
 - **sticky belt** (`snap_types` includes lift), as belt's;
 - **lift assist** (`lift_assist`): each hold's upward pull on B is matched by K x it more, at its
   anchor (K = `lift_assist` x the hand-hold). It amplifies what the policy does, so no lift, no
   assist, and PPO's credit stays right. K 2;
-- **its gate** (`lift_gate`): the assist fades out while I walk at them (my root's speed toward
+- **its gate** (`DrillsAll._gate`, `lift_gate_v`): the assist fades out while I walk at them (my root's speed toward
   their pelvis 0.1 to 0.35 m/s), until they have been carried 0.6 of their weight; then it is on
   for the rest of the episode, walking them out included. Without it the policy (under the
   ladder's dials) walked at them from 0.2 s, carried 0.02, and the full assist made the lift on

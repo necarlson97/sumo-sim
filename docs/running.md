@@ -1,6 +1,11 @@
 # Running: plan (partly built)
 
-Built: the gait's sprint input and run regime with the Mixamo run guide, the walk lab's sprint
+**2026-11-24: the sprint is gone.** Speed is now the forward walk command past +1 and the gait's
+grounded jog (docs/locomotion.md); the sprint action, its hand-hold, label, seed and floor, the
+Mixamo run guide and the mocap lab were removed. What follows is the history up to then (the
+sprint-era sections are kept for their lessons, not as a description of the code).
+
+Built until then: the gait's sprint input and run regime with the Mixamo run guide, the walk lab's sprint
 controls, ghosts and run tuning, the mocap lab (kinematic playback), the policy's sprint action
 (`A_SPRINT`), the `C_VEL` encoding with frozen statistics, the `run` stage and its ladder rung
 (after recover; climbing since 2026-11-23), its lunge episodes (`Run`'s "lunge" type, below).
@@ -109,7 +114,20 @@ Stage `Run` (a `Locomotion`, own name), standing height, flat floor (`SceneSpec(
 **Episodes**: 10 s, long enough to run 40-70 m at speed, ten times the ring.
 Episode types, each with its own difficulty:
 
-- `stand`: from standing, the speed asked rising at an achievable rate (~3-4 m/s^2),
+- `ramp` (2026-11-24): from standing or the shikiri crouch, the asked speed rises evenly
+  from 0 to the dial's top over the `ramp` dial's time (5 s at difficulty 0, 1.4 s at 1,
+  about a heavy body's start off a line), then holds it 3 s. A success also needs the
+  hold's mean hips speed at 0.7 x the top. Its fall step logs the asked speed
+  (`ramp_fall_v`, `ramp_fall_fr`), so where in the speed range the policy breaks shows
+  directly. Why: the other types asked for a fixed 3 m/s^2 whatever the difficulty, and
+  the speed dial began at 35% (~1.4 m/s), past what the walk holds, so difficulty 0 was
+  already the hard part; the climb stalled at ~0.22 (chunks 1-7 of the re-climb,
+  docs/refactor/plan.md). Now every type rises at top / ramp time, and the speed dial
+  begins at 20% (~0.8 m/s, where the walk is reliable). First probe (latest.zip before
+  any ramp training, median, 16 each): difficulty 0 16/16, 0.25 11/16 (the rest short of
+  speed), 0.5 0/16 (falls ~1 s into holding ~2.5 m/s, or short of it), 1 0/16 (falls
+  1-2.5 s into holding 4.1 m/s; its hold's hips speed ~0.3 x the top).
+- `stand`: from standing, the speed asked rising at the type's rate (top / `ramp` time),
   then held or changed: speed up, ease off, **stop** (stopping from a run matters as
   much as starting: the ring's edge, the drills).
 - `walking`: already walking at the episode's start (`walk_start`'s jump start),

@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--seed", type=int, default=1000)
     ap.add_argument("--set", default="", help="dials pinned for every type, e.g. hand_hold=1,advance=1")
-    ap.add_argument("--stage-set", default="", help="stage attributes to override, e.g. pull_mode=slap,pull_turn=-0.8")
+    ap.add_argument("--stage-set", default="", help="stage attributes to override, e.g. pull_give=0.3,pull_turn=-0.8")
     ap.add_argument("--helped", choices=["on", "off"], default=None, help="force a drill's arm help")
     ap.add_argument("--unassisted", action="store_true", help="the dials' tops, as the gate judges")
     ap.add_argument("--median", action="store_true", help="the run's own body, not the rung's randomized ones")

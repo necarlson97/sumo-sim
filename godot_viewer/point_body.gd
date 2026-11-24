@@ -20,18 +20,17 @@ extends RefCounted
 ##
 ##   drive_stand   targets in the body's frame (the legs "push off the
 ##                 ground"), gravity paid for: standing, sitting, cheering
-##   drive_flail   knocked over: targets relative to the torso, every pull paid
-##                 for by an equal and opposite push on the torso, so a flailing
-##                 body thrashes against the ground instead of flying; the pull's
-##                 cap tires away to nothing over FLAIL_FADE, so they go limp
+##   drive_hurt    knocked over: targets relative to the torso, every pull paid
+##                 for by an equal and opposite push on the torso, so a pulling
+##                 body works against the ground instead of flying
 ##
-## Knocked over (knock()), the "hurt" pose: the hand on the other side from
-## where the blow landed clutches that spot (IK, following the struck part; a
-## blow on the back is clutched round the flank by the same side's hand), the
-## other arm braces out to the side, or is drawn in front of the chest if it
-## was the one hit; a hit leg is drawn up, the others kick (flail 1 / 2's legs,
-## looped at FLAIL_PERIOD). While down, the parts collide with each other, all
-## but neighbours.
+## Knocked over (knock()), the "hurt" pose: both hands clutch where the blow
+## landed, side by side (IK, following the struck part; a blow on the back is
+## clutched round the flank), or only the other hand if an arm was hit, quickly
+## (CLUTCH); everything else is drawn slowly and weakly (CURL) toward the fetal
+## pose, knees up and arms tucked, and keeps trying for as long as they lie
+## there, gravity unpaid (on their back the legs may never get all the way).
+## While down, the parts collide with each other, all but neighbours.
 ##
 ## Outside capsules (a replay's wrestler parts, another ragdoll's) push the
 ## parts out of them (collide_capsules); one moving into the body faster than
@@ -55,9 +54,10 @@ const ITERATIONS := 6                  # constraint passes per step
 const GRAVITY := Vector3(0, -9.81, 0)
 const STAND := Vector3(140.0, 14.0, 0.0)  # spring 1/s^2, damping 1/s toward the pose
 const STAND_CAP := {"torso": 22.0, "limb": 30.0, "hand": 45.0}   # m/s^2 at most
-const FLAIL := Vector3(160.0, 12.0, 30.0)  # spring, damping, cap (m/s^2) once knocked
-const FLAIL_PERIOD := 0.55             # s per flail 1 -> 2 -> 1
-const FLAIL_FADE := 2.5               # s after being knocked over until they lie limp
+const CURL := Vector3(20.0, 9.0, 12.0)    # knocked: spring 1/s^2, damping 1/s, cap m/s^2 of the slow pull into the fetal pose (~1 s)
+const CLUTCH := Vector3(120.0, 18.0, 30.0)  # knocked: the same for a clutching arm's elbow and hand (quick)
+const SHOCK_FADE := 2.5                # s after being knocked over: the shock's fade (the gyoji's sweat), and before a down body may sleep
+const HAND_GAP := 0.10                 # m between two clutching hands' centres, side by side across the spot
 const FRICTION_STAND := 0.05           # share of the sliding undone per step on the ground
 const FRICTION_DOWN := 0.35
 const KNOCK_SPEED := 0.5               # m/s an outside part must be moving into the body
@@ -102,9 +102,7 @@ var bends: Array = []                  # elbows and knees: [root, joint, end, le
 var rest := {}                         # Vector2i(a, b) -> length
 var self_pairs: Array = []             # collider pairs that may touch each other, [[a, b, r], [c, d, r]]
 var start := PackedVector3Array()      # the gyoji's start pose (Rig.start()): rest lengths, the hurt pose's parts
-var flail1 := PackedVector3Array()
-var flail2 := PackedVector3Array()
-var hurt := {}                         # arm / leg points for the hurt pose: {"brace"|"cradle"|"curl": {index: local point}}, left side
+var fetal := PackedVector3Array()      # the knocked-over pose under the clutch: knees drawn up, arms tucked
 var ground := Callable()               # (x, z) -> the ground's height there; none: no ground
 var ring := 0.0                        # m: the bales' inner edge (ring_radius), 0: none
 var bale := 0.0                        # m: the bales' radius
@@ -116,7 +114,6 @@ var knock_t := 0.0
 var hit := {}                          # where the knocking blow landed: {i, j, u (along i -> j), off (torso frame, axis to surface), side, hand (the clutching one): 1 left, -1 right}
 var contact := {}                      # the latest outside contact, the same shape
 var push_time := 0.0
-var flail_phase := 0.0
 var target_prev := PackedVector3Array()
 
 
@@ -170,24 +167,14 @@ func _link(p: PackedVector3Array, a: int, b: int) -> void:
 	links.append([a, b, d])
 
 
-## Flail 1 / 2 (legs kicking, arms up) and the hurt pose's parts, from the start pose.
+## The fetal pose (knees drawn up to the chest, shins folded back, elbows in
+## and hands up by the chin), from the start pose; left side, mirrored.
 func _build_poses() -> void:
-	var s := start
-	flail1 = variant(s, 0.0, 0.0, {
-		ELB_L: Vector3(0.38, 1.55, 0.10), HAND_L: Vector3(0.42, 1.88, 0.18),
-		ELB_R: Vector3(-0.30, 1.05, 0.30), HAND_R: Vector3(-0.20, 0.95, 0.58),
-		KNEE_L: Vector3(0.18, 0.62, 0.38), ANKLE_L: Vector3(0.20, 0.30, 0.48), TOE_L: Vector3(0.21, 0.27, 0.65),
-		KNEE_R: Vector3(-0.22, 0.42, 0.10), ANKLE_R: Vector3(-0.30, 0.05, 0.06), TOE_R: Vector3(-0.32, 0.02, 0.23)})
-	flail2.resize(N_BODY)
-	for i in N_BODY:
-		flail2[MIRROR[i]] = mirror_v(flail1[i])
-	# hurt (left side; mirrored for the right): the free arm braced out to the
-	# side, or a hit arm drawn in front of the chest, and a hit leg drawn up
-	var brace := variant(s, 0.0, 0.0, {ELB_L: Vector3(0.36, 1.10, 0.06), HAND_L: Vector3(0.58, 0.92, 0.16)})
-	var cradle := variant(s, 0.0, 0.0, {ELB_L: Vector3(0.30, 1.02, 0.14), HAND_L: Vector3(0.06, 1.10, 0.38)})
-	hurt = {"brace": {ELB_L: brace[ELB_L], HAND_L: brace[HAND_L]},
-		"cradle": {ELB_L: cradle[ELB_L], HAND_L: cradle[HAND_L]},
-		"curl": {KNEE_L: flail1[KNEE_L], ANKLE_L: flail1[ANKLE_L], TOE_L: flail1[TOE_L]}}
+	var set := {ELB_L: Vector3(0.20, 1.00, 0.26), HAND_L: Vector3(0.07, 1.24, 0.34),
+		KNEE_L: Vector3(0.14, 0.90, 0.38), ANKLE_L: Vector3(0.17, 0.60, 0.16), TOE_L: Vector3(0.19, 0.52, 0.32)}
+	for i in set.keys():
+		set[MIRROR[i]] = mirror_v(set[i])
+	fetal = variant(start, 0.0, 0.0, set)
 
 
 ## Which of the body's own parts collide: every pair except neighbours, i.e.
@@ -268,7 +255,6 @@ func reset(p: PackedVector3Array) -> void:
 	hit = {}
 	contact = {}
 	push_time = 0.0
-	flail_phase = 0.0
 	for i in n:
 		v[i] = Vector3.ZERO
 		if i < N_BODY:
@@ -290,20 +276,24 @@ func knock(t: float, blow := {}) -> bool:
 	return true
 
 
-## How much fight a knocked-over body has left: 1 when knocked, 0 after FLAIL_FADE.
-func flail_strength(t: float) -> float:
-	return 1.0 - smoothstep(0.0, FLAIL_FADE, t - knock_t)
+## The knock's shock: 1 when knocked, 0 after SHOCK_FADE (the gyoji's sweat).
+func shock(t: float) -> float:
+	return 1.0 - smoothstep(0.0, SHOCK_FADE, t - knock_t)
 
 
-## The hurt pose this step (flail 1 / 2 under it, advancing their loop).
-func flail_target() -> PackedVector3Array:
-	flail_phase = fmod(flail_phase + TAU / FLAIL_PERIOD * h, TAU)
-	var w := 0.5 - 0.5 * cos(flail_phase)
-	var p := PackedVector3Array()
-	p.resize(N_BODY)
-	for i in N_BODY:
-		p[i] = flail1[i].lerp(flail2[i], w)
-	return hurt_pose(p)
+## The hurt pose this step: the fetal pose with the clutching hands on the hit spot.
+func hurt_target() -> PackedVector3Array:
+	return hurt_pose(fetal)
+
+
+## The hands clutching the hit spot (1 left, -1 right): both, but only the
+## other one when an arm was hit.
+func clutch_hands() -> Array:
+	var hand: int = hit["hand"]
+	var arm := [ELB_L, HAND_L] if hand < 0 else [ELB_R, HAND_R]
+	if int(hit["i"]) in arm or int(hit["j"]) in arm:
+		return [hand]
+	return [hand, -hand]
 
 
 # ---------------------------------------------------------------------- drives
@@ -328,10 +318,13 @@ func drive_stand(targets: PackedVector3Array, acc: PackedVector3Array, scale := 
 	return acc
 
 
-## Knocked over: the limbs pull toward `p` (a pose, e.g. flail_target()) relative
-## to the torso, and the torso pays for it; tiring over FLAIL_FADE from `t`.
-func drive_flail(p: PackedVector3Array, t: float, acc: PackedVector3Array) -> PackedVector3Array:
-	var strength := flail_strength(t)
+## Knocked over: the limbs pull toward `p` (a pose, e.g. hurt_target()) relative
+## to the torso, and the torso pays for it; the clutching arms quickly (CLUTCH),
+## the rest slowly and weakly (CURL), never tiring.
+func drive_hurt(p: PackedVector3Array, acc: PackedVector3Array) -> PackedVector3Array:
+	var quick := []
+	for hand in clutch_hands():
+		quick += [ELB_L, HAND_L] if hand > 0 else [ELB_R, HAND_R]
 	var frame := torso_frame(x) * torso_frame(p).affine_inverse()
 	var tv := Vector3.ZERO
 	var tm := 0.0
@@ -343,8 +336,9 @@ func drive_flail(p: PackedVector3Array, t: float, acc: PackedVector3Array) -> Pa
 	for i in N_BODY:
 		if i in TORSO:
 			continue
-		var a := ((frame * p[i]) - x[i]) * FLAIL.x + (tv - v[i]) * FLAIL.y
-		a = a.limit_length(FLAIL.z * strength)
+		var k: Vector3 = CLUTCH if i in quick else CURL
+		var a := ((frame * p[i]) - x[i]) * k.x + (tv - v[i]) * k.y
+		a = a.limit_length(k.z)
 		acc[i] += a
 		total += a * MASS[i]
 	for i in TORSO:
@@ -592,43 +586,46 @@ func hit_at(i: int, j: int, at: Vector3, push: Vector3, r: float) -> Dictionary:
 	return {"i": i, "j": j, "u": u, "off": off, "side": side, "hand": side if back else -side}
 
 
-## The knocked-over pose (see the header): `base` (flail 1 / 2, for the legs)
-## with the arms and a hit leg set, and the other side's hand reaching by IK for
-## where the blow landed.
+## The knocked-over pose (see the header): `base` (the fetal pose) with the
+## clutching hands (clutch_hands()) reaching by IK for where the blow landed,
+## two side by side HAND_GAP apart (along the struck limb, across a front, up
+## a flank), each taking the one nearer its shoulder.
 func hurt_pose(base: PackedVector3Array) -> PackedVector3Array:
 	var p := base.duplicate()
 	var side: int = hit["side"]
 	var hand: int = hit["hand"]
 	var hi: int = hit["i"]
 	var hj: int = hit["j"]
-	# the free arm: drawn in if it was hit, else braced; a hit leg drawn up
-	var arm := [ELB_L, HAND_L] if hand < 0 else [ELB_R, HAND_R]
-	var leg := [KNEE_L, ANKLE_L, TOE_L] if side > 0 else [KNEE_R, ANKLE_R, TOE_R]
-	var sets: Array = [["cradle" if (hi in arm or hj in arm) else "brace", -hand]]
-	if hi in leg or hj in leg:
-		sets.append(["curl", side])
-	for k in sets:
-		var part: Dictionary = hurt[k[0]]
-		for i in part:
-			if k[1] > 0:
-				p[i] = part[i]
-			else:
-				p[MIRROR[i]] = mirror_v(part[i])
-	# the spot, from the struck part as it is now, into the pose's frame
+	# the spot, from the struck part as it is now
 	var tf := torso_frame(x)
 	var at := x[hi].lerp(x[hj], float(hit["u"])) + tf.basis * (hit["off"] as Vector3)
+	var axis := tf.basis.x
 	if hi in TORSO and hj in TORSO:
-		# no reaching through the body for the back: the hand goes round to the flank
+		# no reaching through the body for the back: the hands go round to the flank
 		var l := tf.affine_inverse() * at
 		if hand == side and l.z < CLUTCH_BACK.x:
 			l = Vector3(side * maxf(absf(l.x), CLUTCH_BACK.y), l.y, maxf(l.z, CLUTCH_BACK.z))
 			at = tf * l
-	var goal := (tf * torso_frame(p).affine_inverse()).affine_inverse() * at
-	var c := [SH_R, ELB_R, HAND_R] if hand < 0 else [SH_L, ELB_L, HAND_L]
-	var pole := CLUTCH_POLE if hand < 0 else mirror_v(CLUTCH_POLE)
-	var ik := two_bone(p[c[0]], goal, rest[Vector2i(c[0], c[1])], rest[Vector2i(c[1], c[2])], pole)
-	p[c[1]] = ik[0]
-	p[c[2]] = ik[1]
+			axis = tf.basis.y
+	elif x[hi].distance_to(x[hj]) > 0.05:
+		axis = (x[hj] - x[hi]).normalized()
+	var hands := clutch_hands()
+	var goals := {hand: at}
+	if hands.size() == 2:
+		var a := at + axis * (HAND_GAP * 0.5)
+		var b := at - axis * (HAND_GAP * 0.5)
+		if x[SH_L].distance_to(a) + x[SH_R].distance_to(b) <= x[SH_L].distance_to(b) + x[SH_R].distance_to(a):
+			goals = {1: a, -1: b}
+		else:
+			goals = {1: b, -1: a}
+	# into the pose's frame, and each arm reaching there
+	var to_pose := (tf * torso_frame(p).affine_inverse()).affine_inverse()
+	for hd in hands:
+		var c := [SH_R, ELB_R, HAND_R] if hd < 0 else [SH_L, ELB_L, HAND_L]
+		var pole := CLUTCH_POLE if hd < 0 else mirror_v(CLUTCH_POLE)
+		var ik := two_bone(p[c[0]], to_pose * (goals[hd] as Vector3), rest[Vector2i(c[0], c[1])], rest[Vector2i(c[1], c[2])], pole)
+		p[c[1]] = ik[0]
+		p[c[2]] = ik[1]
 	return p
 
 

@@ -7,6 +7,7 @@ import pickle
 import numpy as np
 
 from .env import OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map, layout_of
+from .wrestler import N_ACTIONS
 
 
 class FrozenPolicy:
@@ -23,10 +24,6 @@ class FrozenPolicy:
         self.obs_rms, self.clip, self.eps = None, 10.0, 1e-8
         self.ret_scale = 1.0     # training divides rewards by this (VecNormalize norm_reward)
         tag = None
-        # the gait it was trained on (gait.Gait.march_apart; pickled by train.py, absent
-        # before 2026-11-22: 0, the command steps by itself). Whoever drives a wrestler with
-        # it puts this in env.SumoEnv.march_apart for that wrestler
-        self.march_apart = 0.0
         if os.path.exists(stats):
             with open(stats, "rb") as f:
                 vn = pickle.load(f)
@@ -34,12 +31,12 @@ class FrozenPolicy:
             if getattr(vn, "norm_reward", False):
                 self.ret_scale = float(np.sqrt(vn.ret_rms.var + vn.epsilon))
             tag = vn.__dict__.get("obs_layout")
-            self.march_apart = float(vn.__dict__.get("march_apart", vn.__dict__.get("step_apart", 0.0)) or 0.0)  # (step_apart until 2026-11-22)
         # saved with another observation layout (env.OBS_LAYOUTS): each of its inputs
         # is taken from today's observation where today's has it (`columns`), and is 0
         # where it doesn't (a retired block, always 0 to it while it trained). A
         # shorter action is padded with zeros by Wrestler.set_action, so an old policy
-        # never uses the walk command.
+        # never uses the walk command; a longer one (the march and sprint, before
+        # 2026-11-24) loses its last dims (env._pad_action).
         self.layout = layout_of(n_in, tag)
         self.columns = None if self.layout == OBS_LAYOUT else layout_map(self.layout)
 
@@ -102,7 +99,7 @@ class FrozenPolicy:
         obs = self._norm(obs)
         if fast is None or obs.ndim != 1:
             action, _ = self.model.predict(obs, deterministic=True)
-            return action
+            return action[..., :N_ACTIONS]
         import torch
         import torch.nn.functional as F
         layers, low, high = fast
@@ -110,7 +107,7 @@ class FrozenPolicy:
             x = torch.from_numpy(obs)[None]
             for kind, a, b in layers:
                 x = F.linear(x, a, b) if kind == "lin" else a(x)
-        return np.clip(x.numpy()[0], low, high)
+        return np.clip(x.numpy()[0], low, high)[:N_ACTIONS]
 
     def value(self, obs: np.ndarray) -> float:
         """The critic's estimate V(obs) of the discounted return from here, in raw

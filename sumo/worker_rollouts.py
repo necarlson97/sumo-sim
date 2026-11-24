@@ -22,7 +22,7 @@ envs (dials, teachers, stage weights) take effect from the next rollout (they ru
 the replay, after the workers have played it). Both are slow-moving. Action noise comes
 from each worker's own torch generator (seeded per worker).
 
-Used by train.py unless --lockstep (or --act-on-device).
+Used by train.py unless --lockstep.
 """
 from __future__ import annotations
 

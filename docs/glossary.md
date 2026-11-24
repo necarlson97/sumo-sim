@@ -33,12 +33,14 @@ stopped run is renamed `runs/<run>_vN`.
 **Chunk**: one `train.py` call within a rung (the rung's `chunk`, e.g. 5M steps),
 continuing from the run's `latest.zip`. The gate is checked after every chunk.
 
-**Gate**: the test a rung must pass to be done. (The gait's "gate" of before 2026-11-22 is now **engaged**: see **Marching**.) It is the evaluation episodes'
+**Gate**: the test a rung must pass to be done: the evaluation episodes'
 **success** share against the rung's `gate`, plus any `metric` / `also`
-conditions (`gate_ok`). Under body randomization it must hold on every eval body.
-A result near the line (gate score in `RETEST_BAND`) is **re-tested** on
-`RETEST_EPISODES` per body, which decides (`confirm_gate`): few episodes per body
-err both ways near the gate. A passed rung writes `runs/<run>/PASSED`.
+conditions. Under body randomization it must hold on every eval body. A sequential
+test (`sumo/gate.py`, docs/gate_test.md, since 2026-11-24): each body's episodes run in
+batches whose totals double (10, 20, 40, 80) until every gate number's interval is on one
+side of its line, or the cap, where the point estimate decides (`ladder.gate_test`). A
+passed rung writes `runs/<run>/PASSED`. (Not the gait's **engaged**, its name before
+2026-11-22.)
 
 **Success**: what one evaluation episode counts as (`ladder.success`). This
 depends on the stage:
@@ -131,8 +133,6 @@ runs at its type's dials (SumoEnv draws the type before the body), so a type the
 policy has mastered keeps getting harder while one it struggles with stays easier.
 The rung's difficulty is then the types' nominal-weighted mean (what the ladder
 logs; rehearsal workers run at it). The gate still judges every type at 1.
-`train.py --shared-difficulty` goes back to one difficulty, decided on the types'
-success at their nominal shares, whatever the teacher samples.
 
 **Strategy code** (`z`), **slot**: what a drill or bout asks the policy to play, a
 one-hot over `env.STRAT_K` (8) slots at the end of the actor's inputs; all zero =
@@ -234,10 +234,11 @@ Rules and how to write one: `docs/hand_holds.md`.
 in `body_dr.json` / `push.json`, saying `level` / `scale` in older files. A run
 with those files starts its difficulty from them.)
 
-**Assist / aid**: training wheels that *fade out* over a rung's steps on a
-fixed schedule, not a gate (`assist_level`, `aid_level`, `guide_scale` in
-`Locomotion`; the walking rungs). They are off in gate evaluations. Not a
-difficulty. (crouch_walk's training wheels follow its hand-hold instead.) Don't use
+**Aid / assist**: the aid is strafe's pull along the command, which *fades out* over
+the rung's steps on a fixed schedule, not a gate (`aid_level` in `Locomotion`; `guide_scale`
+is the run's). It is off in gate evaluations. Not a difficulty. The assist (`Locomotion.assist`,
+training wheels on the pelvis) now comes only with crouch_walk's hand-hold (its
+`assist_level`); the walk rungs' own fading ramp of it was never on and went 2026-11-24. Don't use
 the training wheels, or any spring on the body, for new help: the wrestler hangs on it
 (docs/hand_holds.md "Don't: springs on the body").
 
@@ -262,15 +263,11 @@ MuJoCo's own `mj_step`.
 **Footstep**: a foot lifting and landing (`footstep_reward`, `footstep_min`,
 the footstep generator in `sumo/gait.py`). Never just "step".
 
-**Marching**: footsteps in place, with no direction of their own: the gait's
-clock, lift, sway and helpers running. The **march** is the action that sets it
-(`wrestler.A_MARCH`, action 36, 0..1; the body card's march square); the walk
-command steers the marching (direction and speed). How far the gait is
-**engaged** (0..1, `Gait.info["engaged"]`, the last observation input) comes from
-the march and, unless **march apart** (`Gait.march_apart`, 1 = the march's alone)
-is 1, the walk command's size against `lift_full`. Not "step effort" or
-"stepping" (their names until 2026-11-22, with `step_apart`). The rejected
-"march-in-place generator" of `docs/rl_techniques.md` was an earlier design.
+**Engaged**: how far the gait generator is running its footsteps (clock, lift, sway and
+helpers), 0..1 (`Gait.info["engaged"]`, the last observation input): the walk command's size
+against `lift_full`. A separate **march** action (36) that engaged it apart from the command,
+and the **sprint** (37) that asked for a run, were removed 2026-11-24 (docs/locomotion.md):
+speed is the forward walk command alone, past +1 a jog (`Gait.jog`, the **jog share**).
 
 **Catch footstep**: a footstep that stops a fall, landing where the XCoM will be
 (recover's planned one: `recover.FootstepPlan`, the `footstep_plan` /

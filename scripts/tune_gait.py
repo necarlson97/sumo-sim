@@ -42,10 +42,10 @@ from the --starts points first, then uniform random points. --minutes and
 --max-evals bound the whole search. The best set so far is saved after every
 improvement; GaitParams.load() reads it (the walk lab, and later the env).
 
---space run searches the run's (the sprint input's, GaitParams *_run) on walk_lab's
-RUN_COMMANDS / RUN_STRESS, merged the same way:
+--space jog searches the jog's (the gait past the walk's top speed, GaitParams *_jog and
+the stride sizing) on walk_lab's RUN_COMMANDS / RUN_STRESS, merged the same way:
 
-    python scripts/tune_gait.py --space run --fidelity cheap --seconds 8 --mode screen
+    python scripts/tune_gait.py --space jog --fidelity full --track-weight 2 --minutes 90
 
 --space back / fwd / low search only that walk's own parameters (GaitParams
 *_back, *_fwd, *_low) and merge the result into the existing file, so every other
@@ -107,16 +107,18 @@ LOW_SPACE = [
     ("torso_kp_low", 0.0, 5.0), ("upright_kp_low", 0.0, 2.0), ("lean_low", -0.1, 0.9), ("ankle_kp_low", 0.0, 10.0),
 ]
 LOW_HEIGHTS = "0.8,0.7"
-# the run alone (--space run): the sprint input's params (GaitParams *_run, run_lead, ...),
-# judged on walk_lab's RUN_COMMANDS / RUN_STRESS; a walk never sees them (sprint 0)
-RUN_SPACE = [
-    ("period_run", 0.35, 0.9), ("swing_run", 0.4, 0.8), ("lift_run", 0.04, 0.35), ("crouch_run", 0.0, 0.15),
-    ("sway_run", 0.0, 0.1), ("place_gain_run", 0.0, 0.4), ("stance_kv_run", 0.0, 0.3),
-    ("support_gain_run", 0.5, 3.0), ("torso_kp_run", 0.0, 4.0), ("lean_run", -0.1, 0.6),
-    ("run_lead", 0.2, 3.0), ("run_tau", 0.02, 0.5), ("pitch_run", -0.2, 0.6),
+# the jog alone (--space jog): the gait past the walk's top speed (GaitParams *_jog, the stride
+# sizing, where the jog is fully in), judged on walk_lab's RUN_COMMANDS / RUN_STRESS (JOG_COMMANDS
+# by default: the speeds a scripted gait can hope to hold); a walk never sees them (command <= 1)
+JOG_SPACE = [
+    ("period_jog", 0.35, 0.9), ("swing_jog", 0.25, 0.5), ("lift_jog", 0.03, 0.2), ("crouch_jog", 0.0, 0.15),
+    ("sway_jog", 0.0, 0.12), ("place_gain_jog", 0.0, 0.5), ("stance_kv_jog", 0.0, 0.3),
+    ("support_gain_jog", 0.5, 2.0), ("torso_kp_jog", 0.0, 4.0), ("lean_jog", -0.2, 0.5),
+    ("pitch_jog", -0.2, 0.5), ("stride_lead", 0.2, 2.0), ("stride_tau", 0.02, 0.5), ("v_jog", 1.0, 3.0),
 ]
-SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE, "run": RUN_SPACE}
-RUN = False             # --space run: the run commands instead of the walks
+JOG_COMMANDS = ["1.0 m/s", "1.5 m/s", "2.0 m/s", "2.0+turn", "jog-stop", "jog-shoved"]
+SPACES = {"back": BACK_SPACE, "fwd": FWD_SPACE, "low": LOW_SPACE, "jog": JOG_SPACE}
+RUN = False             # --space jog: the run commands instead of the walks
 FIDELITY = {"cheap": {"grid": 1, "seconds": 5.0}, "full": {"grid": 3, "seconds": 8.0}}
 GAIT_NAMES = {f.name for f in fields(GaitParams)} | {"feet_effort"}   # feet_effort: walk_lab.run_one
 
@@ -432,8 +434,8 @@ def main():
     ap.add_argument("--fixed", default="", help="json of params held fixed (left out of the search)")
     ap.add_argument("--add", default="", help="NAME:LO:HI[,...] extra params to search")
     ap.add_argument("--out", default="", help="where the best set goes")
-    ap.add_argument("--space", default="all", choices=("all", "back", "fwd", "low", "run"),
-                    help="back / fwd / low / run: only that walk's (or the run's) own params")
+    ap.add_argument("--space", default="all", choices=("all", "back", "fwd", "low", "jog"),
+                    help="back / fwd / low / jog: only that walk's (or the jog's) own params")
     ap.add_argument("--track-weight", type=float, default=1.0,
                     help="x the tracking part of a walking run's score (2+: moving matters more than standing up)")
     ap.add_argument("--minutes", type=float, default=0, help="wall-clock limit for the whole search (0: none)")
@@ -462,11 +464,11 @@ def main():
             setattr(a, k, v)
     global SPACE, TRACK_WEIGHT, RUN
     TRACK_WEIGHT = a.track_weight
-    RUN = a.space == "run"
+    RUN = a.space == "jog"
     if a.space != "all":
         SPACE = SPACES[a.space]
-        if not a.only and a.space not in ("low", "run"):
-            a.only = ",".join(BACK_COMMANDS if a.space == "back" else FWD_COMMANDS)
+        if not a.only and a.space != "low":
+            a.only = ",".join({"back": BACK_COMMANDS, "fwd": FWD_COMMANDS, "jog": JOG_COMMANDS}[a.space])
     a.fixed = json.loads(a.fixed) if a.fixed else {}
     for spec in filter(None, a.add.split(",")):
         name, lo, hi = spec.split(":")

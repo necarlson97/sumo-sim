@@ -33,8 +33,6 @@ difficulty by the rule above, and each episode runs at the dials of the type it 
 policy has mastered keeps getting harder while one it still struggles with stays
 easier. The rung's difficulty is then the types' nominal-weighted mean: what the
 ladder logs and the training panel's staircase shows; rehearsal workers run at it.
-(`train.py --shared-difficulty`: one difficulty for all types, judged on their
-nominal mix, so the teacher sampling a hard type more doesn't read as harder.)
 The ladder sets up and down (DIFFICULTY_UP / _DOWN in ladder.py). The state, with its
 history for the training panel, is kept in runs/<run>/difficulty.json: "difficulty",
 "high_water", "history" are the rung's (mean); "types" holds each type's
@@ -73,7 +71,7 @@ def dial_values(dials: dict, difficulty: float) -> dict[str, float]:
 
 
 # dials renamed since: old name -> new (runs started before still pass the old one)
-DIAL_RENAMED = {"step_apart": "march_apart"}     # 2026-11-22
+DIAL_RENAMED: dict[str, str] = {}
 
 
 def parse_dials(text: str) -> dict:

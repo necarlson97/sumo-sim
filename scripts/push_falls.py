@@ -57,8 +57,6 @@ def run_episodes(job) -> list[dict]:
     env = SumoEnv(stage, stage_kwargs=kw, athletes=[roster.resolve_athlete(wrestler)] if wrestler else None,
                   body_difficulty=body_diff or 0.0)
     env.stage.moment_sized = not raw
-    if hasattr(env.stage, "start_mix"):
-        env.stage.start_mix = (1.0, 0.0, 0.0)      # from a standstill, as the gate judges
     out = []
     for seed in seeds:
         env.stage.push_log = []

@@ -80,8 +80,6 @@ def main():
         s.judging = True
     if hasattr(st, "full_shikiri_prob"):
         st.full_shikiri_prob = 1.0
-    if hasattr(st, "start_mix"):
-        st.start_mix = (1.0, 0.0, 0.0)
     if getattr(st, "mode_mix", None) and not getattr(st, "judge_mix", False):
         st.mode_mix = {next(iter(st.mode_mix)): 1.0}
     kinds = ladder.type_schedule(st.episode_types(), n)

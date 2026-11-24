@@ -226,8 +226,6 @@ def _env(setting: str):
         env.stage.full_shikiri_prob = 1.0
     for s in env.stages:
         s.judging = True
-    if hasattr(env.stage, "start_mix"):
-        env.stage.start_mix = (1.0, 0.0, 0.0)
     if getattr(env.stage, "mode_mix", None) and not getattr(env.stage, "judge_mix", False):
         env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}
     _ENVS[setting] = env

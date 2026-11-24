@@ -353,10 +353,6 @@ def main():
         if info is not None:          # not a ladder run: its own dials and difficulty, not the rung's
             difficulty = own_run_dials(env, run, info, args)
             rung = None
-            if any(f"{k}=" in (info.get("dials") or "") for k in ("march_apart", "step_apart")):   # (step_apart until 2026-11-22)
-                # a run fading the gait (scripts/step_apart.py): the policy saved says where
-                # it is headed (1), training is where its dial is now; show training's
-                policy.march_apart = env.march_apart[0]
         else:
             difficulty = None
         randomized = os.path.exists(ladder.dr_state_path(stage)) or \

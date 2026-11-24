@@ -31,8 +31,8 @@ extends Node3D
 ## first touches a spectator's spheres (head, chest, hips, knees; found once per
 ## replay), the still spectator is swapped for a simulated one, the gyoji's
 ## active ragdoll (point_body.gd) held in their pose, which the wrestler then
-## really hits: any touch knocks them over, flailing, clutching where they were
-## hit, then going limp. Only a wrestler's touch does that: simulated
+## really hits: any touch knocks them over, clutching where they were hit and
+## slowly curling up. Only a wrestler's touch does that: simulated
 ## spectators push each other, but the still ones are fixed colliders
 ## (STILL_CAPS, colliders_near(), also the gyoji's) that the falling ones
 ## land against and that stay seated, so there are no pile-ups. The bodies
@@ -76,7 +76,7 @@ const SIM_H := 1.0 / 60.0       # s per step of the simulated spectators (the gy
 const SIM_ITER := 4             # link / contact passes per step (the gyoji: 6)
 const AHEAD := 4000             # us a frame spent recording ahead of the playhead
 const END_HOLD := 1.5           # s recorded past the last frame (the viewer holds it)
-const SLEEP_SPEED := 0.03       # m/s: limp and this still, a simulated spectator stops being stepped ...
+const SLEEP_SPEED := 0.03       # m/s: down SHOCK_FADE and this still, a simulated spectator stops being stepped ...
 const WAKE := 1.5               # ... until a wrestler part comes this close
 # the win cheer
 const WAVE_SPEED := 20.0        # m/s out from the nearest spectator
@@ -631,7 +631,7 @@ func _step(t: float) -> void:
 		var caps := _local_caps(sm, hips_w[k], k, hips_w)
 		var acc := b.gravity_acc()
 		if b.knocked:
-			b.drive_flail(b.flail_target(), t, acc)
+			b.drive_hurt(b.hurt_target(), acc)
 		else:
 			b.drive_stand(sm["hold"], acc)
 		var sim: Array = range(PointBody.N_BODY)
@@ -646,7 +646,7 @@ func _step(t: float) -> void:
 				for i in sim:
 					b.collide_ground(i, PointBody.FRICTION_DOWN)
 		b.finish(sim)
-		if b.knocked and t - b.knock_t > PointBody.FLAIL_FADE:
+		if b.knocked and t - b.knock_t > PointBody.SHOCK_FADE:
 			var fast := 0.0
 			for i in PointBody.N_BODY:
 				fast = maxf(fast, b.v[i].length())

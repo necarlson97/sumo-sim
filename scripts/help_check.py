@@ -52,7 +52,6 @@ def dim_names(mask) -> str:
               ("twist", slice(W.A_TWIST, W.A_TWIST + 1)), ("gaze", W.A_GAZE),
               ("foot_l", W.A_FOOT[0]), ("foot_r", W.A_FOOT[1]), ("pelvis", slice(W.A_PELVIS, W.A_PELVIS + 1)),
               ("gait", W.A_GAIT), ("height", slice(W.A_HEIGHT, W.A_HEIGHT + 1))]
-    groups.append(("march", slice(W.A_MARCH, W.A_MARCH + 1)))
     out = []
     for name, sl in groups:
         on = np.flatnonzero(np.asarray(mask)[sl])
@@ -194,7 +193,8 @@ def main():
     ap.add_argument("--stages", default=None, help="audit: these stages (default: every stage with action help)")
     ap.add_argument("--episodes", type=int, default=3, help="audit: episodes per stage, type and hand-hold")
     ap.add_argument("--seconds", type=float, default=6.0, help="audit: each episode's length at most")
-    ap.add_argument("--policy", default=os.path.join(ROOT, "runs", "_live", "median_drills_simple", "best.zip"),
+    from sumo import run_dirs     # (live or passed: wherever the rung's run is now)
+    ap.add_argument("--policy", default=os.path.join(run_dirs.path("median_drills_simple"), "best.zip"),
                     help="audit: the policy that drives the episodes")
     ap.add_argument("--goal", default=None, help="gap: episode type")
     ap.add_argument("--n", type=int, default=48, help="gap: seeds per batch")

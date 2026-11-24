@@ -3,10 +3,10 @@ policy at all, so the cycle can be made to walk on its own before RL gets it.
 
     python scripts/walk_lab.py --eval [--grid 3] [--set lift=0.06 place=0 ...]
     python scripts/walk_lab.py --serve [--grid 3] [--port 8765]
-    python scripts/walk_lab.py --eval --run [--grid 3]     # the sprint input's runs
+    python scripts/walk_lab.py --eval --run [--grid 3]     # past the walk: the jog
 
---run evaluates RUN_COMMANDS (a fourth number in a command is the gait's sprint
-input, sumo/gait.py GaitParams.v_run) and RUN_STRESS instead of the walks.
+--run evaluates RUN_COMMANDS (forward commands past +1: the gait's speed range, sumo/gait.py
+GaitParams.c_top, docs/locomotion.md) and RUN_STRESS instead of the walks.
 
 --eval runs every body in the grid through a fixed set of commands (forward,
 back, sideways, diagonals, stop) and prints how each one went: survived, speed
@@ -45,7 +45,7 @@ from sumo.env import SumoEnv  # noqa: E402
 from sumo.gait import PARAMS_PATH, Gait, GaitParams  # noqa: E402
 from sumo.gait import HEIGHT_RATE  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
-from sumo.wrestler import A_EFFORT, A_GAIT, A_HEIGHT, A_SPRINT, N_ACTIONS, height_action  # noqa: E402
+from sumo.wrestler import A_EFFORT, A_GAIT, A_HEIGHT, N_ACTIONS, height_action  # noqa: E402
 
 
 def _wire(x):
@@ -78,14 +78,16 @@ COMMANDS = [("forward", (1, 0, 0)), ("half fwd", (0.5, 0, 0)), ("back", (-1, 0, 
             ("left", (0, 1, 0)),
             ("right", (0, -1, 0)), ("fwd-right", (0.7, -0.7, 0)), ("back-left", (-0.7, 0.7, 0)),
             ("turn left", (0, 0, 1)), ("turn right", (0, 0, -1)), ("fwd+turn", (0.7, 0, 0.6)), ("still", (0, 0, 0))]
-# runs: (forward, left, turn, sprint). Sprint slews up at GaitParams.sprint_rate, so
-# these take ~0.5 s to get going; tracking is measured over the last 60% as for walks
-RUN_COMMANDS = [("run", (1, 0, 0, 1)), ("jog", (1, 0, 0, 0.5)), ("run+turn", (1, 0, 0.4, 1)),
-                ("run-right", (0.9, -0.3, 0, 1))]
-# judged on staying up only: run then stop; run, ease to a jog and back up; run shoved sideways
-RUN_STRESS = [("run-stop", {"schedule": [(0.0, (1, 0, 0, 1)), (4.0, (0, 0, 0, 0))]}),
-              ("run-ease", {"schedule": [(0.0, (1, 0, 0, 1)), (3.0, (1, 0, 0, 0.3)), (5.0, (1, 0, 0, 1))]}),
-              ("run-shoved", {"schedule": [(0.0, (1, 0, 0, 1))], "shoves": [(4.0, (0.0, 0.2))]})]
+# past the walk: forward commands over +1 (named by the speed they ask of the 1.80 m body:
+# 0.6 m/s at +1, then GaitParams.v_ext = 1.4 m/s a unit; the command slews at cmd_rate, so
+# they take ~1 s to get going; tracking is measured over the last 60% as for walks)
+RUN_COMMANDS = [("1.0 m/s", (1.29, 0, 0)), ("1.5 m/s", (1.64, 0, 0)), ("2.0 m/s", (2.0, 0, 0)),
+                ("3.0 m/s", (2.71, 0, 0)), ("top", (3.5, 0, 0)), ("2.0+turn", (2.0, 0, 0.4)),
+                ("2.0-right", (2.0, -0.3, 0))]
+# judged on staying up only: jog then stop; fast, ease and back up; jog shoved sideways
+RUN_STRESS = [("jog-stop", {"schedule": [(0.0, (2.0, 0, 0)), (4.0, (0, 0, 0))]}),
+              ("fast-ease", {"schedule": [(0.0, (2.71, 0, 0)), (3.0, (1.3, 0, 0)), (5.0, (2.71, 0, 0))]}),
+              ("jog-shoved", {"schedule": [(0.0, (2.0, 0, 0))], "shoves": [(4.0, (0.0, 0.2))]})]
 # harder runs, judged on staying up only: the command changing every 1.5 s, and a
 # forward walk shoved sideways then from behind (x body weight for 0.15 s)
 STRESS = [("mixed", {"schedule": [(0.0, (1, 0, 0)), (1.5, (0, 1, 0.5)), (3.0, (-0.7, -0.7, 0)),
@@ -128,8 +130,8 @@ class Walker:
         # The gait ramps to it (gait.HEIGHT_RATE) and adds the shared crouch posture
         # (sumo/posture.py table_posture); 1 = the neutral stance
         self.height_cmd = 1.0
-        # the gait's sprint input (0..1; GaitParams.v_run), set on the wrestler directly
-        # until the policy has a sprint action; a command's fourth number overrides it
+        # the viewer's RUN control (its "sprint" message, 0..1): a forward command reaches
+        # 1 + this x (c_top - 1) at full stick, the gait's speed range past the walk
         self.sprint = 0.0
         self.reset(self.home)
 
@@ -174,12 +176,10 @@ class Walker:
         a = self.action()
         c_all = np.asarray(cmd, dtype=float).ravel()
         if self.fallen_at is None:
-            c = c_all[:3]
+            c = c_all[:3].copy()
+            if self.sprint > 0.0 and c[0] > 0.0:
+                c[0] *= 1.0 + self.sprint * (self.gait.p.c_top - 1.0)
             a[A_GAIT.start:A_GAIT.start + len(c)] = c
-            # the sprint, sent as the policy sends it: the action past the gait's dead zone
-            s = float(np.clip(c_all[3], 0.0, 1.0)) if len(c_all) > 3 else self.sprint
-            dz = self.gait.p.dead_zone
-            a[A_SPRINT] = dz + s * (1.0 - dz) if s > 0.0 else 0.0
         pel = w.b["pelvis"]
         if self.push is not None:
             d.xfrc_applied[pel, :2] = self.push[0]
@@ -211,7 +211,7 @@ class Walker:
                 "v_cmd": [round(float(x), 3) for x in g.get("v_cmd", np.zeros(2))],
                 "height": round(float(d.xpos[w.b["pelvis"]][2] / self.z0), 3),
                 "height_cmd": round(float(self.height_now), 3),
-                "sprint": round(float(g.get("sprint", 0.0)), 3), "run": round(float(g.get("run", 0.0)), 3),
+                "sprint": round(float(self.sprint), 3), "run": round(float(g.get("jog", 0.0)), 3),
                 "tilt": round(float(np.degrees(np.arccos(np.clip(up[2], -1, 1)))), 1),
                 "yaw": round(float(np.degrees(_wrap(yaw - self.yaw0))), 1),
                 "turn": round(float(self.turn_smooth), 3), "turn_cmd": round(float(g.get("turn", 0.0)), 3),
@@ -298,7 +298,7 @@ def run_one(job) -> dict:
         out["fell"] = wk.fallen_at - settle      # from the command's start (< 0: while crouching)
     if plan:
         return out
-    v_cmd = wk.gait.velocity(np.asarray(cmd, float), k, float(cmd[3]) if len(cmd) > 3 else 0.0)
+    v_cmd = wk.gait.velocity(np.asarray(cmd, float), k)
     w_cmd = wk.gait.turn_rate(np.asarray(cmd, float))
     if vs and wk.fallen_at is None:
         v = np.mean(vs, axis=0)
@@ -443,6 +443,7 @@ class Lab:
     def handle(self, msg: dict):
         if "cmd" in msg:
             c = np.clip(np.array(msg["cmd"], dtype=float).ravel()[:3], -1, 1)
+            c[0] = float(np.clip(msg["cmd"][0], -1, GaitParams.c_top))     # (forward: the speed range)
             self.cmd = np.zeros(3)
             self.cmd[:len(c)] = c
         if "params" in msg:
@@ -522,6 +523,7 @@ class ParallelLab:
     def handle(self, msg: dict):
         if "cmd" in msg:
             c = np.clip(np.array(msg["cmd"], dtype=float).ravel()[:3], -1, 1)
+            c[0] = float(np.clip(msg["cmd"][0], -1, GaitParams.c_top))     # (forward: the speed range)
             self.cmd = np.zeros(3)
             self.cmd[:len(c)] = c
         if "params" in msg:
@@ -637,7 +639,7 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--only", default="", help="comma-separated command names (eval)")
     ap.add_argument("--record", default="", help="save one walk as a replay to this path")
-    ap.add_argument("--cmd", default="1,0", help="forward,left[,turn[,sprint]] for --record")
+    ap.add_argument("--cmd", default="1,0", help="forward,left[,turn] for --record (forward up to c_top)")
     ap.add_argument("--run", action="store_true", help="--eval: the runs (RUN_COMMANDS, RUN_STRESS)")
     ap.add_argument("--cell", type=int, default=0, help="grid cell for --record")
     ap.add_argument("--procs", type=int, default=max(1, min(5, (os.cpu_count() or 2) // 3)),

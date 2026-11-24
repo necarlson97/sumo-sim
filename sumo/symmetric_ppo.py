@@ -60,9 +60,6 @@ IMITATE_SAMPLES = 1024     # helped steps drawn per minibatch for the imitation
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
 # on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
 IMITATE_STEP = 0.25
-# ... but at least this much (action units) on the dims set_imitate_floor names: a new output
-# started at a small noise (train.py NEW_ACTION_LOG_STD) would otherwise crawl, 0.25 x 0.135 a
-# rollout, while PPO's own signal pulls it back (the run rung's sprint, 2026-11-23: unmoved in 5M)
 
 
 class SymmetricPPO(PPO):
@@ -113,13 +110,10 @@ class SymmetricPPO(PPO):
             self._t_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._t_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
-    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8,
-                   free=None):
+    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
         """The anchor at `coef` on the samples of workers `envs` (indices), toward the frozen
-        `teacher` policy and its observation normalizer; `free`: action indices it leaves
-        alone (train.py --anchor-free: a migration's actions, scripts/step_apart.py)."""
+        `teacher` policy and its observation normalizer."""
         self.anchor_coef, self.anchor_envs, self.anchor_teacher = coef, list(envs or []), teacher
-        self.anchor_free = sorted(set(int(i) for i in (free or [])))
         if teacher is not None:
             teacher.set_training_mode(False)
             for p in teacher.parameters():
@@ -143,10 +137,6 @@ class SymmetricPPO(PPO):
             dev = self.device
             self._i_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._i_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
-
-    def set_imitate_floor(self, floor: dict[int, float] | None):
-        """{action index: least step (action units)} for the imitation's trust region, or None."""
-        self.imitate_floor = dict(floor) if floor else None
 
     def note_imitate(self, t: int, env_i: int, row: dict):
         """Rollout step `t`, worker `env_i` was helped: `row` is its info["imitate"]."""
@@ -207,24 +197,12 @@ class SymmetricPPO(PPO):
             self._imitate_gap_label = float(z[~helped].sum() / mask[~helped].sum().clamp(min=1.0)) \
                 if bool((~helped).any()) else None
             step = IMITATE_STEP * sd
-            floor = getattr(self, "imitate_floor", None)
-            if floor:
-                least = th.zeros(step.shape[-1], dtype=step.dtype, device=dev)
-                for i, v in floor.items():
-                    least[i] = v
-                step = th.maximum(step, least)
             act = mu0 + th.maximum(th.minimum(gap, step), -step)
         self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
         self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
-        weighted = mask
-        if any(r.get("dim_scale") is not None for _, _, r in rows):     # per-dim label weights
-            n = mask.shape[1]
-            ds = np.stack([r["dim_scale"] if r.get("dim_scale") is not None else np.ones(n, np.float32)
-                           for _, _, r in rows])
-            weighted = mask * th.as_tensor(ds, dtype=th.float32, device=dev)
-        if bool(helped.all()) and weighted is mask:
+        if bool(helped.all()):
             return obs, act, mask                  # (helped steps only: as before labels)
-        return obs, act, weighted * th.as_tensor(w, device=dev)[:, None], mask
+        return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask
 
     def _imitate_loss(self, pool) -> th.Tensor:
         obs, act, mask = pool[:3]
@@ -254,11 +232,6 @@ class SymmetricPPO(PPO):
         obs, target = pool
         idx = th.randint(0, obs.shape[0], (min(ANCHOR_SAMPLES, obs.shape[0]),), device=obs.device)
         mu = self.policy.get_distribution(obs[idx]).distribution.mean
-        free = getattr(self, "anchor_free", None)
-        if free:
-            keep = th.ones(mu.shape[-1], dtype=th.bool, device=mu.device)
-            keep[free] = False
-            return th.mean((mu[:, keep] - target[idx][:, keep]) ** 2)
         return th.mean((mu - target[idx]) ** 2)
 
     def _excluded_save_params(self) -> list[str]:

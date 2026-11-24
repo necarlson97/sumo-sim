@@ -40,11 +40,9 @@ from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip
 from .muscles import MuscleModel, _sat_count
 
-N_ACTIONS = 38
+N_ACTIONS = 36
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
 N_ACTIONS_PRE_HEIGHT = 35   # ... and before the hip height
-N_ACTIONS_PRE_MARCH = 36    # ... and before the march
-N_ACTIONS_PRE_SPRINT = 37   # ... and before the sprint
 A_TARGETS = slice(0, 15)
 A_EFFORT = slice(15, 20)
 A_GRIP = slice(20, 22)
@@ -52,13 +50,10 @@ A_TWIST = 22
 A_GAZE = slice(23, 25)
 A_FOOT = (slice(25, 28), slice(28, 31))
 A_PELVIS = 31
-A_GAIT = slice(32, 35)      # walk command: forward, left, turn (sumo/gait.py)
+A_GAIT = slice(32, 35)      # walk command: forward (-1 .. GaitParams.c_top: past +1 a jog), left, turn (sumo/gait.py)
 A_HEIGHT = 35               # hip height: base + HEIGHT_RANGE x this (x neutral standing), 0 = as asked
-A_SPRINT = 37               # sprint: the gait's run (sumo/gait.py GaitParams.v_run), 0..1 after the
-                            # dead zone (GaitParams.dead_zone), negative = 0; docs/running.md
-A_MARCH = 36                # march: the gait's marching (clock, lift, sway, helpers) on at least
-                            # max(0, this) by itself, so the walk command only sets direction and speed
-                            # (2026-11-22, docs/experiments.md "Step effort apart from the walk command")
+# (2026-11-24: the march, 36, and the sprint, 37, are gone; docs/locomotion.md. Their history:
+# docs/experiments.md "Step effort apart from the walk command", docs/running.md)
 HEIGHT_RANGE = 0.4
 HEIGHT_MIN, HEIGHT_MAX = 0.6, 1.05     # the posture table's span (data/crouch_postures.json)
 # (Until 2026-11-15 the base was always 1: crouch_walk's policy then sat at +0.35, past
@@ -127,12 +122,12 @@ DRIVE_FLOOR = 0.15
 # Max speed at which targets can move (the policy's commands are slew-limited so a
 # jump in the action doesn't teleport the IK solution). m/s for hands/feet/head.
 TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
-# extra m/s the feet's targets may move at a full run (x the gait's run share, Gait.run): a
+# extra m/s the feet's targets may move at the jog (x the gait's jog share, Gait.jog): a
 # stance foot slides back under the hips at the body's own speed, so 2.5 m/s capped any
 # gait at about that (the swing foot, coming through at up to ~2x it, well under)
 RUN_FOOT_SPEED = 20.0
 FEET_MASK = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
-RUN_PD_FF = 1.0               # x the joint PD's velocity target while running (Wrestler.qd_des)
+RUN_PD_FF = 1.0               # x the joint PD's velocity target at the jog (Wrestler.qd_des)
 ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch
 IK_ITERS = 4
 IK_DAMPING = 0.05
@@ -382,11 +377,6 @@ class Wrestler:
         self.gait_cmd = np.zeros(3)
         self.height_cmd = 1.0                   # hip height asked for (A_HEIGHT), x neutral standing
         self.height_base = 1.0                  # what A_HEIGHT = 0 means (a stage's asked-for height)
-        self.march_cmd = 0.0                    # march action (A_MARCH)
-        # sprint (the gait's sixth input, GaitParams.v_run), 0..1: the sprint action (A_SPRINT) past
-        # the dead zone; the walk lab sets it directly
-        self.sprint_cmd = 0.0
-        self.sprint_action = 0.0
         self.pelvis_pitch_offset = 0.0          # rad, from the gait (the hip height's posture)
         self.gaze_pitch_offset = 0.0            # rad, likewise
         self.gait.reset()
@@ -440,9 +430,9 @@ class Wrestler:
         a[A_GAZE.start + 1] -= self.gaze_pitch_offset / GAZE_RANGE[1]
         a[A_GAIT] = self.gait_cmd
         a[A_HEIGHT] = height_action(self.height_cmd, self.height_base)
-        a[A_MARCH] = self.march_cmd
-        a[A_SPRINT] = self.sprint_action
-        return np.clip(a, -1.0, 1.0)
+        a = np.clip(a, -1.0, 1.0)
+        a[A_GAIT.start] = self.gait_cmd[0]
+        return a
 
     def set_action(self, a: np.ndarray, dt: float | None = None, d: mujoco.MjData | None = None):
         """Decode a policy action. With `dt`, targets slew toward the command at
@@ -450,20 +440,18 @@ class Wrestler:
         too, the walk command first steps the gait generator, which sets
         target_offset / foot_yaw_offset / tau_ff for this step. A short action
         (from a policy saved before the walk command) is padded with zeros."""
-        a = clip(np.asarray(a, dtype=float), -1.0, 1.0)
+        a = np.asarray(a, dtype=float)
         if a.shape[0] < N_ACTIONS:
             a = np.concatenate([a, np.zeros(N_ACTIONS - a.shape[0])])
+        fwd = float(clamp(a[A_GAIT.start], -1.0, self.gait.p.c_top))   # (the forward command's speed range)
+        a = clip(a, -1.0, 1.0)
+        a[A_GAIT.start] = fwd
         self.action = a
         self.gait_cmd = a[A_GAIT].copy()
         self.height_cmd = height_of(a[A_HEIGHT], self.height_base)
-        self.march_cmd = float(a[A_MARCH])
-        self.sprint_action = float(a[A_SPRINT])
-        dz = self.gait.p.dead_zone
-        self.sprint_cmd = float(clamp((self.sprint_action - dz) / (1.0 - dz), 0.0, 1.0))
-        if d is not None and dt is not None:     # the gait's inputs: the walk command, the hip height (and march)
+        if d is not None and dt is not None:     # the gait's inputs: the walk command, the hip height
             self._ctrl_dt = dt
-            g_in = np.append(self.gait_cmd, self.height_cmd)
-            self.gait.step(self, d, dt, np.append(g_in, [max(0.0, self.march_cmd), self.sprint_cmd]))
+            self.gait.step(self, d, dt, np.append(self.gait_cmd, self.height_cmd))
         t = a[A_TARGETS].reshape(5, 3)
         off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
         off[:, 1] *= self.mirror_y      # +y means "outward" for both sides
@@ -478,8 +466,8 @@ class Wrestler:
         if dt is not None:
             step = new_t - self.targets_local
             n = np.linalg.norm(step, axis=1, keepdims=True)
-            run = self.gait.run
-            lim = ((TARGET_SPEED + RUN_FOOT_SPEED * run * FEET_MASK) if run > 0.0 else TARGET_SPEED) * dt
+            jog = self.gait.jog
+            lim = ((TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) if jog > 0.0 else TARGET_SPEED) * dt
             lim = lim[:, None]
             new_t = self.targets_local + step * np.minimum(1.0, lim / np.maximum(n, 1e-9))
             da = ANGLE_SPEED * dt
@@ -562,10 +550,10 @@ class Wrestler:
         """Once per control step: IK for the new targets, refresh muscle limits,
         and the PD gains and force limits compute_torque uses on every physics
         step until the next one (effort and muscle capacity are per control step)."""
-        run = self.gait.run
-        q_prev = self.q_des if run > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
+        jog = self.gait.jog
+        q_prev = self.q_des if jog > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
         self.plan(d)
-        self.qd_des = RUN_PD_FF * run * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
+        self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
         effort = self.effort[self.joint_effort_src]
         self._kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)

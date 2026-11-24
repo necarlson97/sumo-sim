@@ -354,20 +354,20 @@ def mask_privileged(model):
     print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
 
 
-SPRINT_LABEL_STEP = 0.15   # the sprint label's least step a rollout (symmetric_ppo.set_imitate_floor)
 NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
                             # mostly inside the walk command's dead zone)
 
 
 def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     """Load a policy to continue from. One saved with another observation layout
-    (env.OBS_LAYOUTS) and/or fewer actions (before the walk command, or the hip
-    height) is rebuilt at today's sizes: first-layer weights moved to each input's
-    column today (env.layout_map), zero weights on new inputs, retired inputs'
-    weights dropped (they were always 0 to it), and zero weights and bias on the
-    new outputs (a walk command of 0, so the gait generator stays off; a hip height
-    of 0, the neutral stance). It behaves exactly as before until training starts
-    using the new ones."""
+    (env.OBS_LAYOUTS) and/or other actions is rebuilt at today's sizes: first-layer
+    weights moved to each input's column today (env.layout_map), zero weights on new
+    inputs, retired inputs' weights dropped (they were always 0 to it); zero weights
+    and bias on outputs it didn't have (before the walk command, or the hip height: a
+    walk command of 0, so the gait generator stays off; a hip height of 0, the neutral
+    stance), and the last ones dropped if it had more (the march and the sprint, before
+    2026-11-24; never above 0 in the mainline policies, docs/locomotion.md). It behaves
+    exactly as before until training starts using the new ones."""
     old = PPO.load(path, device="cpu")
     n_old = old.observation_space.shape[0]
     a_old = old.action_space.shape[0]
@@ -391,10 +391,12 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
             state[k] = wide
         elif k.startswith("action_net") and w.shape[0] == a_old:                 # last actor layer
             wide = torch.zeros(new[k].shape, dtype=w.dtype)
-            wide[:a_old] = w
+            n = min(a_old, N_ACTIONS)
+            wide[:n] = w[:n]
             state[k] = wide
         elif k == "log_std" and w.shape[0] == a_old:
-            state[k] = torch.cat([w, torch.full((N_ACTIONS - a_old,), NEW_ACTION_LOG_STD, dtype=w.dtype)])
+            state[k] = torch.cat([w[:N_ACTIONS], torch.full((max(0, N_ACTIONS - a_old),), NEW_ACTION_LOG_STD,
+                                                            dtype=w.dtype)])
     model.policy.load_state_dict(state)
     model.num_timesteps = old.num_timesteps
     print(f"rebuilt {path}: layout {layout} -> {OBS_LAYOUT} ({n_old} -> {OBS_DIM} inputs, "
@@ -457,12 +459,9 @@ def main():
     ap.add_argument("--rehearse-dials", default=None, metavar="JSON",
                     help="a file of {stage: {values: {dial: v}, types: {type: {dial: v}}}}: those rehearsed "
                          "stages run at these dials, not as finished rungs (ladder.py: rehearsing forward)")
-    ap.add_argument("--march-apart", "--step-apart", dest="march_apart", type=float, default=None,
-                    help="the gait's march_apart for wrestler A (gait.Gait.march_apart: 1 = marching by the march action "
-                         "alone); default: the init's (its _vecnormalize.pkl), 0 without; a 'march_apart' dial overrides")
     ap.add_argument("--stage-set", default="", metavar="K=V,...",
                     help="stage attributes to override on the rung's own workers, for experiments (as probe.py's), "
-                         "e.g. imitate_walk=1; bools take 1/0, numbers as numbers, else strings")
+                         "e.g. pull_give=0.3; bools take 1/0, numbers as numbers, else strings")
     ap.add_argument("--imitate", type=float, default=0.0,
                     help="helped imitation weight: on helped steps of a help declared \"imitate\" (stages.Stage.action_help, "
                          "docs/hand_holds.md), the squared "
@@ -480,11 +479,7 @@ def main():
     ap.add_argument("--intent-label", "--honest-label", dest="intent_label", type=float, default=0.0, metavar="W",
                     help="label wrestler A's walk command on every worker's steps (no help's target there) with the "
                          "one asking the gait for the velocity the stage asks (env.SumoEnv.intent_label; stages that "
-                         "ask none get none), a label row of weight W in the imitation (needs --imitate); "
-                         "scripts/step_apart.py. 0 = off")
-    ap.add_argument("--anchor-free", default="", metavar="GROUPS",
-                    help="action groups the anchor leaves alone: 'gait' (the walk command and march; "
-                         "scripts/step_apart.py, which moves marching off the command)")
+                         "ask none get none), a label row of weight W in the imitation (needs --imitate). 0 = off")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
@@ -515,9 +510,6 @@ def main():
     ap.add_argument("--difficulty-window", type=int, default=60, help="episodes per decision")
     ap.add_argument("--backslide", type=float, default=0.2,
                     help="the difficulty never falls more than this below its high-water mark")
-    ap.add_argument("--shared-difficulty", action="store_true",
-                    help="one difficulty for all of a stage's episode types (default: one each, "
-                         "sumo/difficulty.py TypedAdapter)")
     ap.add_argument("--teacher", action="store_true",
                     help="lean training toward the episode types it is behind on (sumo/teacher.py)")
     ap.add_argument("--seed", type=int, default=0)
@@ -529,8 +521,6 @@ def main():
     ap.add_argument("--lockstep", action="store_true",
                     help="SB3's rollout loop (every env stepped in lockstep from the trainer) instead of "
                          "each worker playing its own rollout with a policy copy (sumo/worker_rollouts.py)")
-    ap.add_argument("--act-on-device", action="store_true",
-                    help="run rollouts' policy on --device too (default: a CPU copy, sumo/cpu_rollouts.py)")
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--kl-lr", type=float, default=None, metavar="KL",
                     help="adapt the learning rate to keep each update's approx KL near KL (sumo/adaptive_lr.py; "
@@ -667,7 +657,7 @@ def main():
                                 env_kwargs if main else {**env_kwargs, "rehearsal": True})
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
-    if args.lockstep or args.act_on_device:
+    if args.lockstep:
         venv = SubprocVecEnv(env_fns, start_method=MP_START)
     else:
         from sumo.worker_rollouts import RolloutVecEnv
@@ -685,7 +675,7 @@ def main():
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
     if adapter is not None:
         adapter.types = types
-        if len(types) > 1 and not args.shared_difficulty:
+        if len(types) > 1:
             adapter = diff_mod.TypedAdapter.from_state(
                 types, diff_state, args.difficulty, up=args.difficulty_up, down=args.difficulty_down,
                 step=args.difficulty_step, window=args.difficulty_window, backslide=args.backslide, top=args.difficulty_max)
@@ -706,9 +696,7 @@ def main():
     if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
-    if args.act_on_device:
-        pass
-    elif args.lockstep:
+    if args.lockstep:
         from sumo.cpu_rollouts import with_cpu_rollouts
         algo = with_cpu_rollouts(algo)
     else:
@@ -735,37 +723,10 @@ def main():
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)
             print(f"action noise raised to log-std >= {args.min_log_std}", flush=True)
-        # a stage that labels the sprint (stages.Run) on a policy that has never used it: its
-        # row fitted to the labels first (sumo/sprint_seed.py), saved for the anchor's teacher
-        if getattr(STAGES[args.stage], "labels_sprint", False) and args.imitate > 0:
-            from sumo import sprint_seed
-            if sprint_seed.unused(model.policy):
-                seed = sprint_seed.fit(args.init, args.stage, rehearse,
-                                       log=lambda m: print(m, flush=True))
-                sprint_seed.save(os.path.join(run_dir, "sprint_seed.npz"), seed)
-                sprint_seed.apply(model.policy, seed, sprint_seed.SEED_LOG_STD)
     else:
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
-    # the gait it trains on (gait.Gait.march_apart, wrestler A on every worker), pickled with
-    # the policy so whoever runs it later (opponent.FrozenPolicy) uses the same: the
-    # "march_apart" dial's top while one drives it (scripts/step_apart.py), else --march-apart,
-    # else the init's own (0 for policies from before 2026-11-22)
-    init_apart = 0.0
-    if args.init and os.path.exists(args.init[:-4] + "_vecnormalize.pkl"):
-        with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
-            vn_d = pickle.load(f).__dict__
-            init_apart = float(vn_d.get("march_apart", vn_d.get("step_apart", 0.0)) or 0.0)   # (step_apart until 2026-11-22)
-    if dials and "march_apart" in dials:
-        venv.march_apart = float(dials["march_apart"][1])
-        print(f"march_apart: dial {dials['march_apart'][0]:g} -> {dials['march_apart'][1]:g} "
-              f"(the init's {init_apart:g})", flush=True)
-    else:
-        venv.march_apart = init_apart if args.march_apart is None else float(args.march_apart)
-        venv.env_method("set_dials", {"march_apart": venv.march_apart}, own=False)
-        if venv.march_apart or init_apart:
-            print(f"march_apart {venv.march_apart:g} (the init's {init_apart:g})", flush=True)
     if args.intent_label > 0:
         if args.imitate <= 0:
             raise SystemExit("--intent-label needs --imitate (its rows are imitation labels)")
@@ -831,19 +792,9 @@ def main():
         with open(a_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             a_vn = pickle.load(f)
         anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
-        s_npz = os.path.join(run_dir, "sprint_seed.npz")
-        if os.path.exists(s_npz):            # (sumo/sprint_seed.py: rehearsal held at the seeded "off")
-            from sumo import sprint_seed
-            if sprint_seed.unused(anchor):
-                sprint_seed.apply(anchor, sprint_seed.load(s_npz))
-                print(f"anchor teacher's sprint row from {s_npz}", flush=True)
-        from sumo.wrestler import A_GAIT, A_MARCH
-        free = {"gait": [*range(A_GAIT.start, A_GAIT.stop), A_MARCH]}
-        free_dims = [i for name in filter(None, args.anchor_free.split(",")) for i in free[name]]
         model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=widen_obs_rms(a_vn),
-                         teacher_eps=a_vn.epsilon, free=free_dims)
-        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}"
-              + (f", leaving actions {free_dims} free" if free_dims else ""), flush=True)
+                         teacher_eps=a_vn.epsilon)
+        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}", flush=True)
 
     if args.z_gain != 1.0 or args.z_boost != 1.0:
         from sumo.env import block_slices
@@ -870,23 +821,24 @@ def main():
     if args.imitate > 0:
         if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh):
             model.set_symmetry(0.0)
-        help_mode = stage_kwargs.get("stage_set", {}).get("help_mode", getattr(STAGES.get(args.stage), "help_mode", None))
-        if help_mode == "cues":              # self-distillation: the chunk's starting policy, frozen, on the cued view
+        own = stage_kwargs.get("stage_set", {}).get("self_distills", getattr(STAGES.get(args.stage), "self_distills", False))
+        # self-distillation rows (Drills' pull cues, `self_distills`) come from the rung's own stage or
+        # from a rehearsed one; either way they need the frozen teacher (without it the live policy is
+        # its own teacher, and the cheapest fit is to stop listening to the cues: goal_distill v1,
+        # 2026-11-18). Until 2026-11-24 only the rung's own stage was checked.
+        cued = bool(own) or any(getattr(STAGES.get(r), "self_distills", False) for r in rehearse)
+        if cued:                             # self-distillation: the chunk's starting policy, frozen, on the cued view
             if not args.init:
-                raise SystemExit("help_mode cues needs --init: its frozen copy is the self-distillation teacher")
+                raise SystemExit("self-distilled cues need --init: its frozen copy is the self-distillation teacher")
             with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
                 i_vn = pickle.load(f)
             i_teacher = load_init(args.init, venv, dict(device=model.device), PPO).policy
             model.set_imitate(args.imitate, teacher=i_teacher, teacher_rms=widen_obs_rms(i_vn), teacher_eps=i_vn.epsilon)
-            print(f"helped imitation {args.imitate}, help_mode cues: every action toward the frozen {args.init} "
+            print(f"helped imitation {args.imitate}, self-distilled cues: every action toward the frozen {args.init} "
                   f"on the cued inputs, from the unhelped ones", flush=True)
         else:
             model.set_imitate(args.imitate)
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
-        if getattr(STAGES[args.stage], "labels_sprint", False):
-            from sumo.wrestler import A_SPRINT
-            model.set_imitate_floor({A_SPRINT: SPRINT_LABEL_STEP})
-            print(f"sprint label's trust-region step at least {SPRINT_LABEL_STEP}", flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

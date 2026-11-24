@@ -60,14 +60,12 @@ extends Node3D
 ##                 torso) toward a look target: some wrestler's head, chest or
 ##                 pelvis, picked at random every LOOK_HOLD, or when it leaves
 ##                 that range; straight ahead when none is in it
-##   hurt          knocked over: the hand on the other side from where the
-##                 knocking blow landed clutches that spot (IK, following the
-##                 struck part; a blow on the back is clutched round the flank
-##                 by the same side's hand); the other arm braces out to the side, or is
-##                 drawn in front of the chest if it was the one hit; a hit leg
-##                 is drawn up, the others kick (flail 1 / 2's legs, looped at
-##                 FLAIL_PERIOD). Weaker and weaker until they lie limp after
-##                 FLAIL_FADE
+##   hurt          knocked over: both hands clutch where the knocking blow
+##                 landed, side by side (IK, following the struck part; a blow
+##                 on the back is clutched round the flank), only the other
+##                 hand if an arm was hit; the rest is drawn slowly and weakly
+##                 toward a fetal pose (point_body.gd CURL), for as long as
+##                 they lie there
 ##
 ## Active ragdoll (point_body.gd, shared with falling spectators, crowd.gd):
 ## the body is point masses held at fixed distances (a rigid
@@ -77,10 +75,10 @@ extends Node3D
 ## world (the legs "push off the clay"). Once a wrestler hits the gyoji hard
 ## enough they are knocked off their track: the targets become relative to the
 ## torso, with every pull paid for by an equal and opposite push on the torso,
-## so a flailing gyoji only thrashes against the clay instead of flying, and
+## so a curling gyoji only works against the clay instead of flying, and
 ## the gunbai drops as a thin free body of its own. While down, the gyoji's
 ## parts also collide with each other (and the gunbai), all but neighbours,
-## and sweat flies off their head, slowing to nothing as they tire.
+## and sweat flies off their head, slowing to nothing as the shock fades.
 ## Wrestlers' parts (from the replay's geoms, moved by its frames) push the
 ## gyoji's parts and gunbai.
 ##
@@ -146,8 +144,8 @@ const GOAL_SLACK := 0.4                # m round the circle the spot must move b
 const STRIDE := 0.45                   # m travelled per move 1 -> 2 -> 1
 const MOVE_SPEED := Vector2(0.05, 0.35)  # m/s: from standing to fully moving
 const MOVE_BLEND_TIME := 0.25          # s to go fully from standing to moving or back, so short shuffles don't snap the pose (and the gunbai)
-const FLAIL_FADE := PointBody.FLAIL_FADE
-const SWEAT_RATE := 16.0               # droplets/s flung off the head when just knocked over, fading with the flailing
+const SHOCK_FADE := PointBody.SHOCK_FADE
+const SWEAT_RATE := 16.0               # droplets/s flung off the head when just knocked over, fading with the shock (SHOCK_FADE)
 const SWEAT_LIFE := 0.7                # s each droplet flies
 const SWEAT_SIZE := 0.1                # m
 const SWEAT_SPEED := Vector2(0.6, 1.4) # m/s outward ...
@@ -275,7 +273,7 @@ var _swap_to := NAN                    # angle of a spot switched to, or NAN
 var _dir := 0                          # way round the circle, while moving
 var _facing := Vector3.FORWARD
 var _phase := 0.0
-var _sweat: Array = []                 # [spawn time, position, velocity], every droplet flung while flailing (drawn by age)
+var _sweat: Array = []                 # [spawn time, position, velocity], every droplet flung while in shock (drawn by age)
 var _sweat_acc := 0.0
 var _sweat_rng := RandomNumberGenerator.new()
 var _look_bodies: Array = []           # replay body indices that can be looked at
@@ -732,7 +730,7 @@ func _gunbai_material() -> ShaderMaterial:
 # ------------------------------------------------------------------ poses
 
 ## The gyoji's poses, from the body's start pose (point_body.gd builds the
-## links, flail 1 / 2 and the hurt pose's parts from it too).
+## links and the fetal pose from it too).
 func _build_poses() -> void:
 	var s: PackedVector3Array = _b.start
 	# the foot box in its ankle-toe frame: as standing, sole flat on the ground
@@ -876,7 +874,6 @@ func _reset() -> void:
 	_b.push_time = 0.0
 	_point = ""
 	_phase = 0.0
-	_b.flail_phase = 0.0
 	_swap_to = NAN
 	_dir = 0
 	_orbit_v = 0.0
@@ -1127,7 +1124,7 @@ func _step() -> void:
 				_point_t = t
 			pose = _mix_upper(pose, _poses["point_" + _point], smoothstep(0.0, POINT_BLEND, t - _point_t))
 	else:
-		pose = {"p": _b.flail_target(), "tip": Vector3.UP, "normal": Vector3.BACK}
+		pose = {"p": _b.hurt_target(), "tip": Vector3.UP, "normal": Vector3.BACK}
 
 	# shoves due this step: the chest takes the blow, shoulders and head some of it
 	for sh in _shoves:
@@ -1147,7 +1144,7 @@ func _step() -> void:
 			tgt[i] = root * p[i]
 		_b.drive_stand(tgt, acc)
 	else:
-		_b.drive_flail(p, t, acc)
+		_b.drive_hurt(p, acc)
 
 	# integrate
 	var sim: Array = range(N_BODY)
@@ -1503,11 +1500,11 @@ func _place_staff() -> void:
 
 # ------------------------------------------------------------------ drawing
 
-## Sweat flies off the head while flailing, less and less as they tire. Each
+## Sweat flies off the head once knocked over, less and less as the shock fades. Each
 ## droplet starts on the head's surface and flies ballistically; spawned on
 ## the simulation clock (seeded), so scrubbing shows the same droplets.
 func _fling_sweat(t: float) -> void:
-	_sweat_acc += SWEAT_RATE * _b.flail_strength(t) * H
+	_sweat_acc += SWEAT_RATE * _b.shock(t) * H
 	while _sweat_acc >= 1.0:
 		_sweat_acc -= 1.0
 		var a := _sweat_rng.randf_range(0.0, TAU)

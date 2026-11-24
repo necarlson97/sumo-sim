@@ -19,9 +19,9 @@ extends Control
 ## command, its outline white while the hand actually holds something (the
 ## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
-## wrestler, and the curved arrows the turn; the chevron in its middle fills with the
-## sprint (A_SPRINT: the gait's run, max(0, action); the gait takes it past its
-## 0.1 dead zone), in replays whose actions have them. A small side-on figure left of the
+## wrestler, and the curved arrows the turn; the chevron in its middle fills with how far the
+## forward command goes past +1 toward GaitParams.c_top (the gait's jog; replays from before
+## 2026-11-24 had a sprint action, A_SPRINT, shown there instead). A small side-on figure left of the
 ## knees (crouch_figure.gd) crouches to the hip height asked for (A_HEIGHT, on
 ## the replay's "height_base" if it has one).
 ##
@@ -91,8 +91,8 @@ const A_GAIT := 32              # walk command: forward, left, turn
 const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
-const A_MARCH := 36             # march: the gait's marching on at least max(0, this)
-const A_SPRINT := 37            # sprint: the gait's run, max(0, this) past its dead zone
+const A_SPRINT := 37            # (replays before 2026-11-24) sprint: the gait's run, max(0, this)
+const C_TOP := 3.5              # the forward command's top (sumo/gait.py GaitParams.c_top)
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)
 ## the radar dials' centres: right of the left shin with a few px clear, the pair
@@ -568,8 +568,9 @@ func update(t: float) -> void:
 			for p in EFFORT_PARTS[e]:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
-			var sprint := maxf(0.0, float(a[A_SPRINT])) if a.size() > A_SPRINT else 0.0
-			pad.set_value(Vector2(-float(a[A_GAIT + 1]), float(a[A_GAIT])), float(a[A_GAIT + 2]), sprint)
+			var fwd := float(a[A_GAIT])
+			var sprint := maxf(0.0, float(a[A_SPRINT])) if a.size() > A_SPRINT 				else clampf((fwd - 1.0) / (C_TOP - 1.0), 0.0, 1.0)
+			pad.set_value(Vector2(-float(a[A_GAIT + 1]), minf(fwd, 1.0)), float(a[A_GAIT + 2]), sprint)
 		if crouch and a.size() > A_HEIGHT:
 			var b := 1.0 if height_base.is_empty() else height_base[clampi(i, 0, height_base.size() - 1)]
 			crouch.set_value(float(a[A_HEIGHT]), b)
