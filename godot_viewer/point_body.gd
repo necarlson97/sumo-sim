@@ -7,7 +7,14 @@ extends RefCounted
 ## the gyoji's points), plus any extra points an owner adds (the gyoji's gunbai
 ## and staff), held at fixed distances: a rigid torso + head (every pair of its
 ## six points), limb chains, each foot, and knee to toe within ANKLE_FLEX (which
-## holds the ankle's angle, a crouch bending it). A pose is only a target each
+## holds the ankle's angle, a crouch bending it). Elbows and knees have joint
+## limits too (`bends`, solve_bends(), run at the end of solve_links()): each
+## folds no further than ELBOW_FOLD / KNEE_FOLD (shoulder to hand, hip to ankle
+## at least that far apart), a knee never bends forward (the shin not ahead of
+## the thigh's hinge plane, the hinge across the torso, KNEE_SLACK), and an
+## elbow whose upper arm points down never folds its forearm backward past
+## ELBOW_SLACK (above the shoulder the hinge can turn anywhere, so it's left
+## free there, fading over ELBOW_DOWN). A pose is only a target each
 ## point is pulled toward with a spring capped at a maximum acceleration, so the
 ## body lags, overshoots and can fail to get there:
 ##
@@ -50,7 +57,7 @@ const STAND := Vector3(140.0, 14.0, 0.0)  # spring 1/s^2, damping 1/s toward the
 const STAND_CAP := {"torso": 22.0, "limb": 30.0, "hand": 45.0}   # m/s^2 at most
 const FLAIL := Vector3(160.0, 12.0, 30.0)  # spring, damping, cap (m/s^2) once knocked
 const FLAIL_PERIOD := 0.55             # s per flail 1 -> 2 -> 1
-const FLAIL_FADE := 5.0                # s after being knocked over until they lie limp
+const FLAIL_FADE := 2.5               # s after being knocked over until they lie limp
 const FRICTION_STAND := 0.05           # share of the sliding undone per step on the ground
 const FRICTION_DOWN := 0.35
 const KNOCK_SPEED := 0.5               # m/s an outside part must be moving into the body
@@ -58,6 +65,11 @@ const KNOCK_PUSH := 0.3                # s of steady pushing also knocks them ov
 const CLUTCH_BACK := Vector3(0.05, 0.24, -0.04)  # torso frame: a spot behind z (m) is clutched on the flank instead, at least y out to the side and no further back than z
 const CLUTCH_POLE := Vector3(-1.0, -0.5, -0.3)  # the clutching right arm's elbow bends this way (torso frame, X left; mirrored for the left)
 const ANKLE_FLEX := Vector2(45.0, 105.0)  # degrees between shin and foot (82 standing)
+const ELBOW_FOLD := 30.0               # degrees between upper arm and forearm at the most bent (poses: 36 and up)
+const KNEE_FOLD := 25.0                # degrees between thigh and shin at the most bent (seiza: 30)
+const KNEE_SLACK := 0.1                # how far ahead of straight the shin may swing (cos; poses: -0.01 at most)
+const ELBOW_SLACK := 0.6               # how far behind its hinge plane a forearm may point (cos; poses: -0.45 at most)
+const ELBOW_DOWN := Vector2(0.2, 0.5)  # the upper arm's downness (cos from the spine's down) over which the elbow's limit fades in
 
 const TORSO := [HIP_L, HIP_R, SH_L, SH_R, CHEST, HEAD]
 const UPPER := [SH_L, SH_R, CHEST, HEAD, ELB_L, HAND_L, ELB_R, HAND_R]
@@ -86,6 +98,7 @@ var inv := PackedFloat32Array()        # 1 / mass
 var radius := PackedFloat32Array()
 var free := PackedByteArray()          # extras: 1 once they are simulated (a dropped gunbai)
 var links: Array = []                  # [a, b, rest] or [a, b, min, max]
+var bends: Array = []                  # elbows and knees: [root, joint, end, least root-end distance, slack, is_knee]
 var rest := {}                         # Vector2i(a, b) -> length
 var self_pairs: Array = []             # collider pairs that may touch each other, [[a, b, r], [c, d, r]]
 var start := PackedVector3Array()      # the gyoji's start pose (Rig.start()): rest lengths, the hurt pose's parts
@@ -143,6 +156,12 @@ func _build_links() -> void:
 		var reach := func(deg: float) -> float:
 			return sqrt(shin * shin + foot * foot - 2.0 * shin * foot * cos(deg_to_rad(deg)))
 		links.append([leg[0], leg[2], reach.call(ANKLE_FLEX.x), reach.call(ANKLE_FLEX.y)])
+	for c in [[SH_L, ELB_L, HAND_L, ELBOW_FOLD, ELBOW_SLACK, false], [SH_R, ELB_R, HAND_R, ELBOW_FOLD, ELBOW_SLACK, false],
+			[HIP_L, KNEE_L, ANKLE_L, KNEE_FOLD, KNEE_SLACK, true], [HIP_R, KNEE_R, ANKLE_R, KNEE_FOLD, KNEE_SLACK, true]]:
+		var l1 := s[c[0]].distance_to(s[c[1]])
+		var l2 := s[c[1]].distance_to(s[c[2]])
+		var least := sqrt(l1 * l1 + l2 * l2 - 2.0 * l1 * l2 * cos(deg_to_rad(c[3])))
+		bends.append([c[0], c[1], c[2], least, c[4], c[5]])
 
 
 func _link(p: PackedVector3Array, a: int, b: int) -> void:
@@ -357,6 +376,49 @@ func solve_links() -> void:
 			var len := x[l[0]].distance_to(x[l[1]])
 			if len < l[2] or len > l[3]:
 				solve_link(l[0], l[1], clampf(len, l[2], l[3]))
+	solve_bends()
+
+
+## The elbows' and knees' limits (see the header): folded no further than their
+## least root-end distance, and bent the right way about a hinge across the
+## torso. The bend's fix pushes joint and end apart along the hinge plane's
+## normal, each by its lightness; the links then put the lengths back.
+func solve_bends() -> void:
+	var tf := torso_frame(x)
+	var left := tf.basis.x
+	var down := -tf.basis.y
+	for b in bends:
+		var r: int = b[0]
+		var j: int = b[1]
+		var e: int = b[2]
+		var span := x[r].distance_to(x[e])
+		if span < float(b[3]):
+			solve_link(r, e, float(b[3]))
+		var upper := x[j] - x[r]
+		var lower := x[e] - x[j]
+		var ul := upper.length()
+		var ll := lower.length()
+		if ul < 1e-6 or ll < 1e-6:
+			continue
+		var u := upper / ul
+		# the hinge plane's normal on the side the end must stay (the knee's
+		# shin: behind; the elbow's forearm: in front), shrinking as the bone
+		# swings off the hinge; the elbow's slack opens up as the arm rises
+		var nrm := u.cross(left)
+		var slack: float = b[4]
+		if b[5]:
+			nrm = -nrm
+		else:
+			slack += 2.0 * (1.0 - smoothstep(ELBOW_DOWN.x, ELBOW_DOWN.y, u.dot(down)))
+		var nn := nrm.length_squared()
+		if nn < 1e-6:
+			continue
+		var g := lower.dot(nrm) + slack * ll * sqrt(nn)
+		if g >= 0.0:
+			continue
+		var lam := -g / ((inv[j] + inv[e]) * nn)
+		x[e] += nrm * (lam * inv[e])
+		x[j] -= nrm * (lam * inv[j])
 
 
 func solve_link(a: int, b: int, length: float) -> void:
