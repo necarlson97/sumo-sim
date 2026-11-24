@@ -141,6 +141,21 @@ runs/tune_jog_v1.log.
   (from 1.8 m/s of stride speed) had not engaged yet. Switched on in data/gait_params.json at
   the next chunk boundary by a watcher (NOTE in ladder.log). Check: does `jog_share` / body speed
   ever get past 1.8 m/s? If the ramp stalls below it, lowering v_fly0 is the lever.
+- Diagnosis of the ~1.5 m/s wall (with you, ~11:30; latest.zip after 10M ramp steps, median, the
+  rung's own per-type dials; runs/probe/lean_{ramp,stand}.json, replays runs/probe/diag_stand,
+  side-view sheets in its shots/). Every fall is forward: chest lean climbs from ~15-30 deg to 40-58
+  deg in the last 0.3 s, COM 0.4-0.75 m ahead of the feet. In each, the policy's walk command is
+  under +1 for most of the last 0.8 s (25-41 of 41 steps) while the body moves 1.0-2.0 m/s; over
+  all steps faster than 1 m/s the command is under +1 in ~40%. Below +1 the generator sizes strides
+  for the command (<= 0.6 m/s), not the body's speed, so cutting the command at speed plants the
+  feet short and behind: the "re-enters its walk" you saw is literally the generator's walk, and it
+  trips it. Leaning forward does speed it up (ramp: dv over the next 0.5 s +0.06 at <5 deg, +0.12
+  m/s at >25 deg), and past ~25 deg it cuts the command. Separately the upright helper holds a
+  trunk lean of fwd x lean_fwd (-0.18 rad) + jog x lean_jog (-0.02): ~11 deg back at every forward
+  speed, pulling against the forward lean a run needs. Stills: short shuffling footsteps, rear
+  foot trailing, the swing foot never getting out ahead. Candidate fixes (not made): strides sized
+  for the body's speed below +1 too whenever the body outruns the command (a catch step; the walk
+  untouched below its own top), and a lean target rising forward with speed.
 - 03:10 ladder restarted by hand ~2 min into chunk 2 to pick up the merged cleanup, the gate fix
   and the every-chunk forward check (NOTE in the log).
 
