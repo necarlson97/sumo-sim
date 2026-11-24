@@ -224,6 +224,23 @@ the unhelped ones are much as they were (the lunge falls sooner: 1.4 -> 1.1 s). 
 loses everywhere. Every run episode, helped or not, falls within ~1-4 s: what's missing is
 balance at speed, not the sprint or the gait's shape.
 
+**v3: the speed dial from 20% (2026-11-23 23:06).** At difficulty 0 the asked top is ~1.4 m/s,
+not ~3.4. In the next 10M steps training success rose from ~0.01 to 0.3-0.5 in every type, and at
+the training dials (32 seeds) the policy stays up in 24/32 standing starts (was 4/32) and 31/32
+lunges (was 20/32), though more carefully: peak speed 1.8 against 2.3 m/s. Its sprint fell further
+(0.013).
+
+**Where the walk gives way to the run, from the data (2026-11-24).** The sprint label was the gait's
+speed mapping inverted, so it asked for a sprint from the generator's walk top (0.61 m/s) up, the
+run's shape half in by 1.4 m/s: on the body card the sprint was "green" through nearly every run
+episode. Now `Gait.sprint_for` asks for none below `Gait.walk_run_speed`, from the mocap clips
+(`build_run_guide.py` writes `walk_run_hat` into data/run_guide.json): the walking clip runs at
+1.80 m/s, Froude 0.36 (v / sqrt(g H), H the hip joints' height), the slowest run clip (jogging) at
+2.12 m/s, Froude 0.50; halfway, in sqrt(Froude), is 0.653: 1.90 / 1.98 / 2.09 m/s on the
+168 / 184 / 204 cm bodies (Froude 0.43, about the walk-run switch measured in people, ~0.5).
+Between the generator's 0.6 m/s and there the policy walks faster on its own footsteps, as v3 is
+learning to. Past it the label jumps to sprint ~0.22, the run's shape ~90% in: a gait switch.
+
 ## The lunge (a `run` episode type)
 
 Built 2026-11-23 as `stages.Run`'s "lunge" type (20% of episodes; its docstring has the

@@ -289,6 +289,11 @@ class GaitParams:
         return p
 
 
+# m: the hip-joint height the run guide's clips are scaled to on the 1.80 m body
+# (scripts/build_run_guide.py H_M)
+GUIDE_HIP = 0.92
+
+
 class RunGuide:
     """The run's footstep shapes from data/run_guide.json (scripts/build_run_guide.py has the
     format): clips sorted by Froude speed, blended between the two around a speed."""
@@ -298,6 +303,8 @@ class RunGuide:
         with open(path) as fh:
             doc = json.load(fh)
         self.walk_lean = float(doc.get("walk_lean", 0.0))
+        # where the clips' walk gives way to their run (speed_hat; None in older guides)
+        self.walk_run_hat = doc.get("walk_run_hat")
         cl = sorted(doc["clips"], key=lambda c: c["speed_hat"])
         self.speed = np.array([c["speed_hat"] for c in cl])
         # what strides are stretched by: the guide's own stance speed (build_run_guide.py), so a
@@ -444,12 +451,25 @@ class Gait:
 
     def sprint_for(self, v: np.ndarray, k: float) -> float:
         """The sprint (0..1, after the dead zone) that, with the forward command at +1, asks for
-        planar velocity `v`'s forward part: 0 up to the walk's top (v_fwd), 1 at v_run."""
+        planar velocity `v`'s forward part: 0 up to the walk's top (v_fwd), 1 at v_run. Below
+        `walk_run_speed` it is 0 all the same: the body walks there, faster than the generator's
+        walk on the policy's own footsteps (until 2026-11-24 a sprint was asked from 0.61 m/s, the
+        run's shape half in by 1.4 m/s)."""
         p = self.p
         walk, run = p.v_fwd * k, p.v_run * np.sqrt(k)
-        if v[0] <= walk:
+        if v[0] <= max(walk, self.walk_run_speed(k)):
             return 0.0
         return float(clamp((v[0] - walk) / max(run - walk, 1e-6), 0.0, 1.0))
+
+    @staticmethod
+    def walk_run_speed(k: float) -> float:
+        """m/s where a walk gives way to a run for a body of height scale k: the run guide's
+        walk_run_hat (halfway between the mocap walking clip, Froude 0.36, and the slowest run
+        clip, jogging, 0.50; scripts/build_run_guide.py) x sqrt(g x the guide's hip-joint
+        height, GUIDE_HIP x k). ~1.96 m/s on the 1.80 m body. 0 without a guide."""
+        g = run_guide()
+        hat = g.walk_run_hat if g is not None else None
+        return float(hat * np.sqrt(RunGuide.G * GUIDE_HIP * k)) if hat else 0.0
 
     def sprint_action(self, s: float) -> float:
         """The sprint action (wrestler.A_SPRINT) for sprint s: past the dead zone, or 0."""

@@ -29,7 +29,7 @@ OUT = os.path.join(ROOT, "data", "run_guide.json")
 G = 9.81
 CONTACT = 0.015         # x H: a sole this close to the floor is down (at 0.05 the window took in the foot still
                         # coming down and moving forward, and the stance foot slid back at half the clip's speed)
-H_M = 0.92              # m: a clip's hip-joint height taken as the 1.80 m body's (Mixamo units are arbitrary)
+H_M = 0.92              # (sumo/gait.py GUIDE_HIP) m: a clip's hip-joint height taken as the 1.80 m body's (Mixamo units are arbitrary)
 
 
 def load(name: str):
@@ -155,6 +155,13 @@ def main():
               f"  hand x range {np.ptp(np.array(c['hand'])[:, 0]):.2f}  bob {np.ptp(c['bob']):.3f}")
     doc = {"how": "scripts/build_run_guide.py --clips " + a.clips, "units": "hip-joint heights (H); x fwd, y left, z up",
            "walk_lean": walk["lean"] if walk else 0.0, "clips": clips}
+    if walk:
+        # where a walk gives way to a run, in speed_hat (v / sqrt(g H)): halfway between the walking
+        # clip and the slowest run clip (Gait.sprint_for asks no sprint below it)
+        doc["walk_hat"] = walk["speed_hat"]
+        doc["walk_run_hat"] = 0.5 * (walk["speed_hat"] + clips[0]["speed_hat"])
+        print(f"walk -> run at speed_hat {doc['walk_run_hat']:.3f} (Froude {doc['walk_run_hat'] ** 2:.3f},"
+              f" {doc['walk_run_hat'] * np.sqrt(G * H_M):.2f} m/s on the 1.80 m body)")
     if not a.show:
         with open(OUT, "w") as fh:
             json.dump(doc, fh, indent=1)
