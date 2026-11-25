@@ -823,3 +823,58 @@ the heavy bodies behind, the training A/B (a chunk or two on `SUMO_LEG_TEST` / `
 legs from the same snapshot, gate on the same seeds) is the next test. Also open: the PD stiffness
 set by a joint's stronger side saturates its weak side (the ankle's dorsiflexors, hip abduction at
 18-29%); a per-direction stiffness would change every policy's feel, so not lightly.
+
+## Box sole or a rounded one? (2026-11-25): the box; the rounded sole is removed
+
+**Question.** The sole is a box (26 x 11 x 7 cm on the median). Tipped forward it stands on its
+front edge, a hinge through two corners, where a human's toes would bend and keep a forefoot patch
+flat. Does that shape hold the run back, and would rounding the edges (what the viewer has always
+drawn) help?
+
+**Contacts on the box first** (`contact_probe.py`, 50 gate ramp / running-start episodes per body,
+the run's best.zip): friction isn't short anywhere. The toe edge carries 13-16% of loaded foot-steps
+at a median 0.25-0.29 of mu, and is over 0.8 of mu in 3-7%. What stood out was a **single corner**
+of the box: 35-40% of loaded foot-steps, the most friction used (median 0.41-0.45, p90 0.77-0.85)
+and the most sliding. The sole's real friction x1.5 (the policy shown its usual trait) cut the
+friction used by a third but barely changed sliding or survival.
+
+**The rounded sole** (commit 79c1335, `SUMO_SOLE_ROUND=K`): every edge and corner rounded to K x
+the sole's half-thickness inside the same outer box, as a convex mesh. MuJoCo 4 collides it with
+the floor and the clay at 4 contacts when flat, at about a box's cost, and training ran as fast
+(1,350-1,390 steps/s against 1,300-1,370 side by side). MuJoCo turns a mesh geom to its inertia
+axes, so everything that reads the sole as a box went through `sumo/sole.py` `sole_frame`; replays
+carried the radius for the viewer. With the switch off it was bit-identical to the box.
+
+**Untrained** (the box-trained snapshot on every rung's gate, same seeds, paired): 0.8 and 0.4
+both cost the run (0.08 -> 0.01-0.02) and harder_perturbed (-0.11 to -0.13), helped strafe
+(+0.18 to +0.30); 0.4 was the gentler (goto_opponent flat, drills_simple +0.18).
+
+**Trained** (A/B: two arms from the run's latest, 70M steps on the rung, 10M more each with the
+ladder's own arguments, box vs 0.4; then every gate on its own sole, same seeds):
+
+| rung | box arm | rounded arm | rounded - box (paired) |
+|---|---|---|---|
+| run | 0.09 | 0.06 | -0.03 +- 0.03 |
+| drills_advanced | 0.10 | 0.20 | +0.10 +- 0.05 |
+| strafe | 0.68 | 0.76 | +0.08 +- 0.07 |
+| stand_perturbed | 0.16 | 0.22 | +0.06 +- 0.03 |
+| walk_perturbed | 0.72 | 0.62 | -0.10 +- 0.07 |
+| goto_facing | 0.44 | 0.38 | -0.06 +- 0.07 |
+| others (9) | | | within +-0.04 |
+
+Training difficulty agreed: the box arm took the ramp to a new high of 0.52, the rounded arm
+slipped to 0.42-0.44. Run tracking 0.42 vs 0.40, speed pay 0.31 vs 0.31.
+
+The rounded sole did what was hoped of its contacts: toe-edge stance 33-35% of loaded foot-steps
+against 17-19%, single corners 22-23% against 32-38%, corners sliding less. But time on feet on the
+ramp was shorter on every body (2.3-2.6 s against 2.5-3.3 s). Rolling onto the toe edge more didn't
+turn into running faster or longer for this policy.
+
+**Decision.** The box arm was promoted into `median_run` (its 10M steps count) and the rounded sole
+removed (reverting 79c1335) to keep experimental switches out of the code. To try it again: `git
+cherry-pick 79c1335` (or revert the revert). Scripts and data: `runs/probe/strength/scripts/`
+(`contact_probe.py` needs `sumo/sole.py` from that commit), `runs/probe/contact`, `runs/probe/sole`.
+
+**What would reopen it.** The edge mattered (the policy used it twice as much once it rolled), so
+a foot that keeps a forefoot patch on the clay, a jointed toe or a rocker under the forefoot, is the
+next thing to try if running stalls with the heavy bodies' falls starting at the feet.
