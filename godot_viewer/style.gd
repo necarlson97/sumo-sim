@@ -347,8 +347,11 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 			var full := Vector3(size[0], size[1], size[2])
 			var gname: String = g["name"]
 			if gname.ends_with("foot_l") or gname.ends_with("foot_r"):
-				# drawn soft-edged; the collider stays a plain box
-				mi.mesh = rounded_box(full / 2.0, FOOT_ROUND * minf(full.x, minf(full.y, full.z)) / 2.0)
+				# drawn soft-edged: a rounded collider's own radius ("round", sumo/body.py
+				# SOLE_ROUND), else FOOT_ROUND of a plain box collider's half-thickness
+				var r: float = float(g["round"]) if g.has("round") \
+					else FOOT_ROUND * minf(full.x, minf(full.y, full.z)) / 2.0
+				mi.mesh = rounded_box(full / 2.0, r)
 			else:
 				var b := BoxMesh.new()
 				b.size = full

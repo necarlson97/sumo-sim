@@ -10,7 +10,7 @@ Body tree (per wrestler, prefix "a_" / "b_"):
   |           +-- forearm_{l,r} [elbow]        (hand sphere lives here)
   +-- thigh_{l,r}    [hip_flex, hip_abd, hip_rot]
       +-- shin_{l,r} [knee]
-          +-- foot_{l,r} [ankle_flex, ankle_inv]  (box sole)
+          +-- foot_{l,r} [ankle_flex, ankle_inv]  (box sole; rounded with SUMO_SOLE_ROUND)
 
 All bodies are axis-aligned with the pelvis in the neutral pose, facing +x.
 Dimensions are given for a 1.80 m figure and scaled by BodyConfig.height.
@@ -103,6 +103,45 @@ def _v(*xs) -> str:
     return " ".join(f"{x:.5g}" for x in xs)
 
 
+# Test-only, for now: SUMO_SOLE_ROUND=K rounds every edge and corner of the sole box to a
+# radius of K x its half-thickness (the viewer has always drawn feet so, at Style.FOOT_ROUND
+# 0.8), inside the same outer box, so a tipped foot rolls on a curve instead of balancing on
+# an edge or a corner. 0 / unset: the plain box. The rounded sole is a convex mesh (MuJoCo
+# collides it with the floor and the clay at 4 contacts when flat, at about a box's cost);
+# MuJoCo gives a mesh geom its own inertia-aligned frame, so code that wants the sole as a
+# box goes through wrestler.sole_frame().
+SOLE_ROUND = float(os.environ.get("SUMO_SOLE_ROUND", "0") or 0.0)
+SOLE_ROUND_STEPS = 3          # samples across each quarter-round of the mesh
+
+
+def sole_half(cfg: BodyConfig) -> tuple[float, float, float]:
+    """Half sizes (toes, left, up) of the sole box for body `cfg` (m)."""
+    k = cfg.height / 1.80
+    return 0.13 * k, 0.055 * segment_girth(cfg)["foot"] * k, 0.035 * k
+
+
+def rounded_box_vertices(half, r: float, steps: int = SOLE_ROUND_STEPS) -> np.ndarray:
+    """Points on a box of half sizes `half` with every edge and corner rounded to `r`
+    (each corner's sphere octant sampled `steps` ways each angle); MuJoCo takes their hull."""
+    inner = np.asarray(half, float) - r
+    a = 0.5 * np.pi * np.arange(steps + 1) / steps
+    th, ph = np.meshgrid(a, a)
+    dirs = np.stack([np.cos(th) * np.cos(ph), np.cos(th) * np.sin(ph), np.sin(th)], -1).reshape(-1, 3)
+    out = [s * (inner + d * r) for s in (np.array([x, y, z]) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1))
+           for d in dirs]
+    return np.unique(np.round(np.array(out), 7), axis=0)
+
+
+def sole_assets_xml(prefix: str, cfg: BodyConfig) -> str:
+    """The rounded soles' meshes for one wrestler ("" for box soles)."""
+    if SOLE_ROUND <= 0.0:
+        return ""
+    half = sole_half(cfg)
+    v = rounded_box_vertices(half, SOLE_ROUND * half[2])
+    vs = " ".join(f"{x:.5g}" for x in v.ravel())
+    return "".join(f'\n    <mesh name="{prefix}sole_{s}" vertex="{vs}"/>' for s in ("l", "r"))
+
+
 def _joint_xml(prefix: str, name: str, spec: JointSpec, sign: float, mods: Modifiers | None = None) -> str:
     axis = np.array(spec.axis, dtype=float)
     if spec.mirror and sign < 0:
@@ -193,8 +232,10 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
                 f'size="{0.06*sg["shin"]:.4g}" {m("shin")} rgba="{col}"/>',
                 f'<body name="{p}foot_{side}" pos="{_v(0, 0, -0.42*kl)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s, mods) for j in LEG[4:]],
-                f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
-                f'size="{_v(0.13*k, 0.055*sg["foot"], 0.035*k)}" {m("foot")} {foot_fr} rgba="{col}"/>',
+                f'<geom name="{p}foot_{side}" class="sole" pos="{_v(0.05*k, 0, -0.045*k)}" '
+                + (f'type="mesh" mesh="{p}sole_{side}" ' if SOLE_ROUND > 0.0 else
+                   f'type="box" size="{_v(0.13*k, 0.055*sg["foot"], 0.035*k)}" ')
+                + f'{m("foot")} {foot_fr} rgba="{col}"/>',
                 f'<site name="{p}foot_{side}" pos="{_v(0.05*k, 0, -0.08*k)}" size="0.02"/>',
                 '</body></body></body>']
     xml.append('</body>')  # pelvis
@@ -255,7 +296,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
     """`athletes[i]` gives wrestler i its body, colours and frictions (default:
     cfg.body, no modifiers)."""
     R = cfg.ring_radius
-    wrestlers, acts, excl = [], [], []
+    wrestlers, acts, excl, soles = [], [], [], ""
     for i in range(spec.n_wrestlers):
         prefix = "ab"[i] + "_"
         x = -1.0 if i == 0 else 1.0
@@ -264,6 +305,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
         rgba = (*ath.skin, 1) if ath.skin else (0.85, 0.65, 0.5, 1) if i == 0 else (0.7, 0.55, 0.45, 1)
         wrestlers.append(wrestler_xml(prefix, ath.body, (x if spec.n_wrestlers > 1 else 0, 0, 0), yaw, rgba,
                                       ath.belt, ath.mods.hand_friction, ath.mods.foot_friction, ath.mods))
+        soles += sole_assets_xml(prefix, ath.body)
         acts.append(_actuators(prefix))
         excl.append(_excludes(prefix))
     if spec.dohyo:   # raised clay mound and colliding bales
@@ -293,7 +335,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
   </default>
   <asset>
     <texture name="clay" type="2d" builtin="flat" rgb1="0.75 0.62 0.45" width="16" height="16"/>
-    <material name="clay" texture="clay"/>{meshes}
+    <material name="clay" texture="clay"/>{meshes}{soles}
   </asset>
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>

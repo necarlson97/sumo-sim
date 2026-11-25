@@ -588,6 +588,9 @@ PD -> muscles chain; variants patch the leg muscles in-process. Findings, every 
 human measurements (sources) are in docs/experiments.md "How fast can the legs swing?". `SUMO_LEG_TEST="hip_flex.vmax=120,knee.pos_peak=160,..."`
 (`sumo/config.py _leg_test`) swaps LEG spec fields in a process and its workers, to judge a candidate body with
 the ladder's own evals without editing LEG.
+`SUMO_SOLE_ROUND=K` (test-only, `sumo/body.py`) rounds the sole box's edges and corners to K x its half-thickness
+(a convex mesh; 0.8 is what the viewer has always drawn), the replay carrying the radius ("round") for `style.gd`.
+Code that wants the sole as a box goes through `sumo/sole.py` `sole_frame` (MuJoCo turns a mesh to its inertia axes).
 
 ## Snapshots (continuing a bout)
 

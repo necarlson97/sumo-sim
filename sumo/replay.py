@@ -17,6 +17,7 @@ import mujoco
 import numpy as np
 
 from .body import pelvis_height
+from .sole import sole_half_of, sole_round
 
 _GEOM_TYPES = {
     mujoco.mjtGeom.mjGEOM_SPHERE: "sphere",
@@ -135,9 +136,17 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     geoms = []
     for g in range(m.ngeom):
         t = _GEOM_TYPES.get(int(m.geom_type[g]))
+        extra = {}
+        quat = m.geom_quat[g]
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH and m.geom(g).name.endswith(("foot_l", "foot_r")):
+            # a rounded sole (body.SOLE_ROUND): its box, unrotated in the foot, and the edge radius,
+            # which the viewer's rounded_box draws (the plain box sole it rounds by Style.FOOT_ROUND)
+            t, size, quat = "box", sole_half_of(m, g), np.array([1.0, 0.0, 0.0, 0.0])
+            extra = {"round": round(sole_round(m, g), 4)}
         if t is None or m.geom_bodyid[g] == 0:
             continue
-        size = m.geom_size[g]
+        if not extra:
+            size = m.geom_size[g]
         if t == "box":   # half extents -> Godot box size (x, z, y)
             sz = [2 * size[0], 2 * size[2], 2 * size[1]]
         elif t == "capsule":
@@ -145,9 +154,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         else:
             sz = [size[0]]
         geoms.append({"body": int(m.geom_bodyid[g]) - 1, "type": t, "size": [round(float(s), 4) for s in sz],
-                      "pos": _pos(m.geom_pos[g]), "quat": _quat(m.geom_quat[g]),
+                      "pos": _pos(m.geom_pos[g]), "quat": _quat(quat),
                       "rgba": [round(float(c), 3) for c in m.geom_rgba[g]],
-                      "name": m.geom(g).name})
+                      "name": m.geom(g).name, **extra})
     out_frames = []
     for f in frames:
         t = float(f[0])

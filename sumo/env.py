@@ -23,7 +23,7 @@ from .config import SimConfig
 from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
 from .strikes import StrikeTracker
-from .wrestler import A_GAIT, N_ACTIONS, Wrestler
+from .wrestler import A_GAIT, N_ACTIONS, Wrestler, sole_frame
 
 # The observation, block by block (SumoEnv.observe concatenates them in this order).
 # Each block's size and meaning is below; OBS_LAYOUTS lists every layout a saved
@@ -1389,8 +1389,9 @@ class SumoEnv(gym.Env):
             g = int(w.foot_geoms[k])
             u = v = 0.0
             if force[k] > 1e-6:
-                local = d.geom_xmat[g].reshape(3, 3).T @ (cop[k] - d.geom_xpos[g])
-                u, v = (float(np.clip(local[i] / m.geom_size[g][i], -1.0, 1.0)) for i in range(2))
+                c, R, half = sole_frame(m, d, g)
+                local = R.T @ (cop[k] - c)
+                u, v = (float(np.clip(local[i] / half[i], -1.0, 1.0)) for i in range(2))
             row += [round(float(force[k] / weight), 3), round(u, 3), round(v, 3)]
         return row
 
@@ -1535,7 +1536,11 @@ class SumoEnv(gym.Env):
         start = com - u * 2.0            # well outside the body, coming in along the push
         best, region = np.inf, 1
         for g in np.flatnonzero(m.geom_bodyid == b):
-            dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:     # a rounded sole: as its box
+                c, R, half = sole_frame(m, d, g)
+                dist = mujoco.mju_rayGeom(c, R.ravel(), half, start, u, mujoco.mjtGeom.mjGEOM_BOX)
+            else:
+                dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])
             if 0.0 <= dist < best:
                 best, region = dist, w.geom_region.get(int(g), 1)
         p = start + u * best if np.isfinite(best) else com
