@@ -338,7 +338,13 @@ func _card() -> PanelContainer:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(col)
 	col.add_child(Style.label("TRAINING", 10, Style.INK_SOFT, 800))
-	col.add_child(Style.label(str(training.get("run", "?")), 16, Style.INK, 800))
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(name_row)
+	name_row.add_child(Style.label(str(training.get("run", "?")), 16, Style.INK, 800))
+	if not chunk.is_empty():
+		name_row.add_child(_progress_bars())
 	var steps = training.get("steps")
 	var saved = training.get("saved")
 	var sub := "%s  ·  %s" % [_steps_text(steps), str(training.get("file", ""))]
@@ -1141,6 +1147,42 @@ An estimate: the rate changes with whatever else the machine is running."
 	return l
 
 
+## Live: two small bars beside the run's name, the chunk underway and the rung's
+## step budget (where the ladder calls it: stops for a human look without a pass).
+func _progress_bars() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var steps := float(chunk.get("steps", 0.0))
+	var done := float(chunk.get("done", 0.0))
+	box.add_child(_mini_bar(done / steps if steps > 0.0 else 0.0, Style.INK_SOFT,
+		"This chunk: %.1fM of %.1fM steps (%d%%). The gate eval runs when it ends." % [
+			done / 1e6, steps / 1e6, int(100.0 * done / maxf(steps, 1.0))]))
+	if chunk.has("budget"):
+		var budget := float(chunk["budget"])
+		var used := float(chunk.get("used", done))
+		box.add_child(_mini_bar(used / budget, Style.CORAL,
+			"The rung's step budget: %.1fM of %.0fM steps used this ladder climb (%d%%).
+" % [
+				used / 1e6, budget / 1e6, int(100.0 * used / budget)] +
+			"If the gate isn't passed by then, the ladder calls it and stops for a human look
+" +
+			"(~%d more chunks)." % ceili((budget - used) / maxf(steps, 1.0))))
+	return box
+
+
+func _mini_bar(frac: float, c: Color, tip: String) -> Control:
+	var b := MiniBar.new()
+	b.frac = clampf(frac, 0.0, 1.0)
+	b.color = c
+	b.custom_minimum_size = Vector2(0, 5)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.tooltip_text = tip
+	return b
+
+
 func _clock(epoch: float) -> String:
 	return Time.get_datetime_string_from_unix_time(int(epoch) + _tz_offset(), true).substr(11, 5)
 
@@ -1395,6 +1437,16 @@ class EvalBars extends Control:
 		if gate >= 0.0:
 			var y := size.y - gate * (size.y - 2.0)
 			draw_dashed_line(Vector2(0, y), Vector2(size.x, y), Style.INK_SOFT, 1.0, 4.0)
+
+
+## A thin progress bar: a pale track, filled `frac` of the way in `color`.
+class MiniBar extends Control:
+	var frac := 0.0
+	var color := Style.INK
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Style.GRAY_2)
+		draw_rect(Rect2(0, 0, size.x * frac, size.y), color)
 
 
 ## Vertical lines that follow the playhead (redrawn every frame on their own,

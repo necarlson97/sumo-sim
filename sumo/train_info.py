@@ -555,6 +555,9 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
 
 _TRAIN_LINE = re.compile(r"^(\S+ \S+)\s+train (\w+):.*--run-name (\S+).*--steps (\d+)")
 _EVAL_LINE = re.compile(r"^(\S+ \S+)\s+(\w+): after ")
+# lines that mark where a rung's step budget starts counting (ladder.py's `used`)
+_CLIMB_LINE = re.compile(r"^\S+ \S+\s+(\w+): (already passed, skipping|PASSED|existing policy eval"
+                         r"|gate not reached|starts from)")
 RATE_CHECKPOINTS = 5        # the training rate: the slope over the last few checkpoints
 
 
@@ -576,6 +579,10 @@ def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
                   previous chunk's gap between its last checkpoint and its eval line
                   (absent before a rung's second chunk)
       rate        steps per second over the last few checkpoints
+      budget      the rung's max_steps: when the ladder calls it (stops for a human
+                  look) if the gate isn't passed first (absent if ladder.py's unknown)
+      used        steps this ladder climb has trained on the rung so far: its earlier
+                  chunks plus `done` (the budget counts from the climb's start)
 
     None when no chunk of `run` is underway: its last chunk's eval is logged, there
     are no checkpoints since it began yet, or none for 20 minutes (a stopped ladder)."""
@@ -585,12 +592,17 @@ def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
     except OSError:
         return None
     chunks = []          # [start, steps, eval time or None] for each of this run's chunks
+    climb = 0            # how many of them this ladder climb has trained (it resets the budget)
     for line in lines:
         m = _TRAIN_LINE.match(line)
         if m:
             if m.group(2) == stage and m.group(3) == run:
                 chunks.append([_epoch(m.group(1)), int(m.group(4)), None])
+                climb += 1
             continue
+        m = _CLIMB_LINE.match(line)
+        if m:
+            climb = 0    # a climb starting, a rung below passing, or this one's own start / stop
         m = _EVAL_LINE.match(line)
         if m and m.group(2) == stage and chunks and chunks[-1][2] is None:
             chunks[-1][2] = _epoch(m.group(1))
@@ -612,6 +624,10 @@ def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
     n0 = now[0][1]
     t_last, n_last = now[-1]
     out = {"started": start, "steps": steps, "done": min(steps, n_last - n0)}
+    budget = _rung(stage).get("max_steps")
+    if budget:
+        out["budget"] = int(budget)
+        out["used"] = sum(c[1] for c in chunks[len(chunks) - max(climb, 1):-1]) + out["done"]
     recent = now[-RATE_CHECKPOINTS:]
     if len(recent) < 2 or recent[-1][0] <= recent[0][0]:
         return out
