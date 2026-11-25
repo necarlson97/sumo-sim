@@ -123,7 +123,6 @@ import numpy as np
 
 from .body import pelvis_height
 from .shaping import Potential
-from .sole import sole_frame, sole_half_of
 
 G = 9.81
 TIP_LO = -0.3           # the smallest overshoot judged (x leg length; under 0: XCoM inside the feet)
@@ -156,11 +155,11 @@ def support(env, w=None, geoms=None) -> tuple[np.ndarray, list[np.ndarray]]:
     w = w or env.me
     corners = []
     for g in (w.foot_geoms if geoms is None else geoms):
-        c, R, half = sole_frame(m, d, g)            # (a rounded sole as its box)
-        sx, sy = half[:2]
+        R = d.geom_xmat[g].reshape(3, 3)
+        sx, sy = m.geom_size[g][:2]
         for a in (-1, 1):
             for b in (-1, 1):
-                corners.append((c + R[:, 0] * a * sx + R[:, 1] * b * sy)[:2])
+                corners.append((d.geom_xpos[g] + R[:, 0] * a * sx + R[:, 1] * b * sy)[:2])
     return np.mean(corners, axis=0), corners
 
 
@@ -175,7 +174,7 @@ def tip(env, u: np.ndarray, k: float, w=None) -> float:
     centre, corners = support(env, w)
     edge = max(float((c - centre) @ u) for c in corners)
     com = d.subtree_com[root].copy()
-    ground = min(float(sole_frame(m, d, g)[0][2] - sole_half_of(m, g)[2]) for g in w.foot_geoms)
+    ground = min(float(d.geom_xpos[g][2] - m.geom_size[g][2]) for g in w.foot_geoms)
     h = max(0.3, float(com[2] - ground))
     w0 = np.sqrt(gravity(env) / h)
     mujoco.mj_subtreeVel(m, d)                         # (mj_forward doesn't refresh subtree_linvel)

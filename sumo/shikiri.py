@@ -43,7 +43,6 @@ import mujoco
 import numpy as np
 
 from .posture import ANKLE_MARGIN, COM_AHEAD, TOUCH, _ry
-from .sole import sole_frame, sole_half_of
 
 HAND_L, HAND_R, FOOT_L, FOOT_R, HEAD = range(5)
 PITCH_MAX = 0.6
@@ -130,7 +129,7 @@ class ShikiriSolver:
         self.feet = [w.b["foot_l"], w.b["foot_r"]]
         self.corners = []
         for g in self.sole:
-            hx, hy, hz = sole_half_of(m, g)     # (a rounded sole's box: wrestler.sole_frame)
+            hx, hy, hz = m.geom_size[g]
             self.corners.append(np.array([[sx * hx, sy * hy, -hz] for sx in (-1, 1) for sy in (-1, 1)]))
         self.ref = None
         self.ref = self.measure(self.neutral())["height"]
@@ -177,7 +176,7 @@ class ShikiriSolver:
         ik.qpos[w.qadr] = q
         mujoco.mj_kinematics(m, ik)
         mujoco.mj_comPos(m, ik)
-        sole = np.concatenate([(lambda f: f[0] + c @ f[1].T)(sole_frame(m, ik, g))
+        sole = np.concatenate([ik.geom_xpos[g] + c @ ik.geom_xmat[g].reshape(3, 3).T
                                for g, c in zip(self.sole, self.corners)])
         floor = float(sole[:, 2].min())
         lift = float(sole[:, 2].max() - floor)                  # 0 = both soles flat on the clay

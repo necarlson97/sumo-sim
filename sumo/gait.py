@@ -595,23 +595,20 @@ def support_torque(w, d, shares: np.ndarray, gain: float = 1.0) -> np.ndarray:
     m = w.m
     cache = getattr(w, "_support_cache", None)
     if cache is None:
-        from .sole import sole_frame
         legs = []
         for i, side in enumerate(("l", "r")):
             loc = np.array([w.joint_names.index(f"{j}_{side}") for j in LEG_JOINTS])
             g = int(w.foot_geoms[i])
-            # a rounded (mesh) sole's box is its foot body's frame (wrestler.sole_frame)
-            mesh = m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH
-            legs.append((loc, w.dadr[loc], g, int(m.geom_bodyid[g]), sole_frame(m, d, g)[2].copy(), mesh))
+            legs.append((loc, w.dadr[loc], g, int(m.geom_bodyid[g]), m.geom_size[g].copy()))
         cache = w._support_cache = (legs, np.zeros((3, m.nv)))
     legs, jac = cache
     weight = float(m.body_subtreemass[w.b["pelvis"]]) * -float(m.opt.gravity[2])
     com = d.subtree_com[w.b["pelvis"]]
     tau = np.zeros(len(w.specs))
-    for (loc, dofs, geom, body, half, mesh), share in zip(legs, shares):
+    for (loc, dofs, geom, body, half), share in zip(legs, shares):
         if share <= 0.0:
             continue
-        R = (d.xmat[body] if mesh else d.geom_xmat[geom]).reshape(3, 3)
+        R = d.geom_xmat[geom].reshape(3, 3)
         c = d.geom_xpos[geom]
         local = R.T @ (com - c)
         local[:2] = clip(local[:2], -half[:2], half[:2])

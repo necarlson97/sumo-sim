@@ -42,10 +42,6 @@ def front_capsules(a: Athlete) -> list[list[float]]:
         pos, size = d.geom_xpos[g], m.geom_size[g]
         axis = d.geom_xmat[g].reshape(3, 3)
         t = m.geom_type[g]
-        if t == mujoco.mjtGeom.mjGEOM_MESH:      # a rounded sole: as its box
-            from sumo.sole import sole_frame
-            pos, axis, size = sole_frame(m, d, g)
-            t = mujoco.mjtGeom.mjGEOM_BOX
         if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
             e = axis[:, 2] * size[1]
             ends, r = (pos + e, pos - e), size[0]

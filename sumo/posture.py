@@ -30,7 +30,6 @@ import mujoco
 import numpy as np
 
 from .body import EFFECTORS
-from .sole import sole_frame, sole_half_of
 
 FOOT_L, FOOT_R, HEAD = 2, 3, 4
 TOUCH = 0.006            # m: sole corners this close to the lowest one count as touching
@@ -94,7 +93,7 @@ class PostureSolver:
         # corners of each sole box, geom frame
         self.corners = []
         for g in self.sole:
-            hx, hy, hz = sole_half_of(m, g)     # (a rounded sole's box: wrestler.sole_frame)
+            hx, hy, hz = m.geom_size[g]
             self.corners.append(np.array([[sx * hx, sy * hy, -hz] for sx in (-1, 1) for sy in (-1, 1)]))
         key = (repr(w.body), repr(w.mods), tuple(np.round(w.q_lo, 6)), tuple(np.round(w.q_hi, 6)))
         self.cache: dict[float, Posture] = _SOLVES.setdefault(key, {})
@@ -121,7 +120,7 @@ class PostureSolver:
                                                 - w.targets_local[2:4], axis=1)))
         finally:
             (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze) = saved
-        pts = [(lambda f: f[0] + c @ f[1].T)(sole_frame(m, ik, g)) for g, c in zip(self.sole, self.corners)]
+        pts = [ik.geom_xpos[g] + c @ ik.geom_xmat[g].reshape(3, 3).T for g, c in zip(self.sole, self.corners)]
         allp = np.concatenate(pts)
         floor = float(allp[:, 2].min())
         touch = allp[allp[:, 2] < floor + TOUCH]

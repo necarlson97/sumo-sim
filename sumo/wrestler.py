@@ -39,7 +39,6 @@ from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip
 from .muscles import MuscleModel, _sat_count
-from .sole import sole_frame, sole_half_of, sole_round  # noqa: F401  (re-exported)
 
 N_ACTIONS = 36
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
@@ -693,12 +692,7 @@ class Wrestler:
         for gi in self._body_geoms(body):
             t, size = self.m.geom_type[gi], self.m.geom_size[gi]
             c, R = d.geom_xpos[gi], d.geom_xmat[gi].reshape(3, 3)
-            if t in (mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_MESH):
-                rr = 0.0
-                if t == mujoco.mjtGeom.mjGEOM_MESH:     # a rounded sole: its inner box, then the radius
-                    c, R, size = sole_frame(self.m, d, gi)
-                    rr = sole_round(self.m, gi)
-                    size = size - rr
+            if t == mujoco.mjtGeom.mjGEOM_BOX:
                 q = R.T @ (p - c)
                 out = np.abs(q) - size
                 if np.any(out > 0):
@@ -709,7 +703,6 @@ class Wrestler:
                     a = int(np.argmax(out))
                     sd = float(out[a])
                     n = R[:, a] * (1.0 if q[a] >= 0 else -1.0)
-                sd -= rr
             else:
                 if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
                     ax = R[:, 2]
@@ -848,15 +841,11 @@ class Wrestler:
 
 
 def geom_low(m, d, g) -> float:
-    """Lowest world z of a box / capsule / sphere / mesh geom."""
+    """Lowest world z of a box / capsule / sphere geom."""
     R = d.geom_xmat[g].reshape(3, 3)
     z, size, t = d.geom_xpos[g][2], m.geom_size[g], m.geom_type[g]
     if t == mujoco.mjtGeom.mjGEOM_BOX:
         return float(z - np.abs(R[2, :]) @ size)
-    if t == mujoco.mjtGeom.mjGEOM_MESH:     # a rounded sole: its inner box's lowest corner, less the radius
-        c, Rs, half = sole_frame(m, d, g)
-        r = sole_round(m, g)
-        return float(c[2] - np.abs(Rs[2, :]) @ (half - r) - r)
     if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
         return float(z - abs(R[2, 2]) * size[1] - size[0])
     return float(z - size[0])

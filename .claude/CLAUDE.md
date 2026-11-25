@@ -591,9 +591,7 @@ the ladder's own evals without editing LEG. It moves the PD stiffness with the p
 (`sumo/muscles.py _muscle_test`) raises capacity only, so a trained policy acts the same until a limit binds, and
 `SUMO_MUSCLE_SAT=path.json` counts where limits bind per joint and direction. Whether the heavy bodies fall for lack
 of strength (no, for the 2026-11-25 policy) is docs/experiments.md "Do the heavy bodies fall for lack of strength?".
-`SUMO_SOLE_ROUND=K` (test-only, `sumo/body.py`) rounds the sole box's edges and corners to K x its half-thickness
-(a convex mesh; 0.8 is what the viewer has always drawn), the replay carrying the radius ("round") for `style.gd`.
-Code that wants the sole as a box goes through `sumo/sole.py` `sole_frame` (MuJoCo turns a mesh to its inertia axes).
+A rounded sole was tried and removed (docs/experiments.md "Box sole or a rounded one?"; `git cherry-pick 79c1335`).
 
 ## Snapshots (continuing a bout)
 
