@@ -325,6 +325,32 @@ details), as planned below, with these choices:
 - Where it starts: the run policy at 5M covered 0.05-0.1 m by 0.5 s and fell within 2 s
   (it falls from the plain shikiri start too).
 
+**Rebuilt 2026-11-25: on a ring, braking for the far bales.** The lunge was asked to stop
+on a clock (1.5 s, half the episodes), wherever it was, on a floor with no ring, so it
+stopped with room to spare and never learned where the edge is. Now (the docstring has the
+details):
+
+- **Start**: the flat floor's drawn ring is real for lunges (`ring_out_loses`, touching past
+  `ring_radius` is out). The hips start `lunge_back` 0.45-1.9 m behind the centre (fists at
+  the shikiri-sen .. heels at the own bales), facing across: 2.2-3.7 m to the stop line, a
+  `lunge_margin` 0.4 m inside the far bales. The observation already carried the ring
+  (centre, distance to the edge), even on the flat floor.
+- **Command**: the top until the hips' own forward speed reaches the braking curve
+  sqrt(2 `lunge_brake` (4 m/s^2) x distance to the stop line), i.e. until, at the speed
+  actually reached, there's just room to stop; then the curve down to 0 at the line, then
+  stand. (A first cut braked by the asked top, ~4.1 m/s: on short runs that began braking
+  at 0.7 s with the body at 0.8 m/s.) The 50/50 keep-running / stop is gone: stopping at
+  the edge is also what a henka asks for.
+- **Pay**: the launch pay until braking begins, not for a fixed 1.5 s. A fall pays it back
+  if it comes within `lunge_grace` 0.5 s of braking's start (so no diving into the brake),
+  and going out always does; a later fall just ends the episode.
+- **Success**: the 0.5 s distance as before, and up at the 4 s end within `lunge_near`
+  0.5 m of the stop line, hips under 0.3 m/s. New metrics: `lunge_peak` (whole episode),
+  `lunge_brake_v` (`_fr`), `lunge_run`, `lunge_left`.
+- First look (the 2026-11-25 run policy, trained on the old lunge, speed dial 0.6, 8 seeds):
+  full speed until 0.3-0.6 m short of the stop line, braking asked at 1.4-2.2 m/s; it ran
+  out in 7/8 (it had learned the timer, not the edge).
+
 Getting off the mark as fast as possible: mostly training for the tachiai, and the
 launch a run from a standstill then uses.
 

@@ -291,7 +291,7 @@ class RunControls(WalkControls):
         Controls.begin(self, env)
         st = self.stage
         self.top = float(st.top_speed(env))
-        st._ramp = st._lunge = False
+        st._ramp = st._lunge = st.ring_out_loses = False
         st.next_change = float("inf")      # the person picks the target
         st.v_target = st.v_now = 0.0
         st._set_speed(env)

@@ -1682,19 +1682,28 @@ class Run(Pushes, Locomotion):
     stages.shikiri_for: the hands may stay down by ShikiriRise's rule, the gait rises from the
     crouch's height). Shoves in `push_share` of episodes at `push_scale` (the "push" dial, from 0).
 
-    "lunge" (docs/running.md "The lunge"): off the mark as fast as possible, the tachiai's launch.
-    From the shikiri crouch (the hands by the same rule), the asked speed at the top from step 0;
-    `lunge_time` s long.
-    For the first `lunge_launch` s each step pays `lunge_weight` x the hips' forward speed over the
-    body's 100% speed (whatever the speed dial), so every body earns alike and
-    faster always pays (the run's tracking stops paying at the asked speed). The dive is the cheap
-    way to cover a second, so a fall pays all of it back (close_shaping: each step's pay grown by
-    1 / gamma for every step since, so from the start a lunge that falls is worth exactly no
-    launch pay; no fall within the stay-up time after the launch, no pay). Then the asked speed
-    holds or (`lunge_stop_share`) eases to a stop. A success: up at the end and `lunge_dist` x k m
-    covered by 0.5 s (about when contact comes at a bout's spacing; dial "lunge"). No shoves, and,
-    as the shikiri type, none of shikiri_rise's leap or airborne costs: a launch bounds. Its
-    tracking is logged as "lunge_track", not "track", so the gate's tracking is the run's.
+    "lunge" (docs/running.md "The lunge", rebuilt 2026-11-25): off the mark as fast as possible,
+    the tachiai's launch, then stop before the far bales. The flat floor's drawn ring (centre at
+    the origin, `ring_radius`) is real for it: from the shikiri crouch (the hands by the same
+    rule) with the hips `lunge_back` m behind the centre (fists at the shikiri-sen .. heels at the
+    own bales), facing across it, and touching the floor past the ring is out (ring_out_loses).
+    The asked speed is the top until the hips' own forward speed reaches the braking curve,
+    sqrt(2 `lunge_brake` x their distance to a stop line `lunge_margin` m inside the far bales),
+    i.e. until the body, at the speed it has actually reached, has just room to stop at
+    `lunge_brake`; from then it follows the curve to 0 at the line (then stand: still tracking);
+    `lunge_time` s long. Until the curve takes over, each step pays `lunge_weight` x the hips'
+    forward speed over the body's 100% speed (whatever the speed dial), so every body earns alike
+    and faster always pays (the run's tracking stops paying at the asked speed). The dive is the
+    cheap way to cover ground, so a fall pays all of it back (close_shaping: each step's pay grown
+    by 1 / gamma for every step since, so from the start a lunge that falls is worth exactly no
+    launch pay) if it comes before `lunge_grace` s into the braking, and going out always does;
+    a later fall just ends it. A success: `lunge_dist` x k m covered by 0.5 s (about when contact
+    comes at a bout's spacing; dial "lunge"), and up at the end within `lunge_near` of the stop
+    line with the hips under `lunge_still` m/s. No shoves, and, as the shikiri type, none of
+    shikiri_rise's leap or airborne costs: a launch bounds. Its tracking is logged as
+    "lunge_track", not "track", so the gate's tracking is the run's; "lunge_peak", "lunge_brake_v"
+    (the hips' speed as braking began), "lunge_run" (start to the stop line) and "lunge_left"
+    (short of it) show how much of the room it used.
 
     "running" (added 2026-11-24): a running start, mid-stride at speed from tick 0 (sumo/run_starts.py:
     a moment of a motion-captured run fitted to this body, reference state initialisation; the
@@ -1738,12 +1747,17 @@ class Run(Pushes, Locomotion):
     guide_weight = 0.5
     guide_sigma_run = 0.12           # m of foot error at which the guide's pay falls to exp(-1/2)
     guide_ramp = (10e6, 30e6)
-    lunge_time = 2.5                 # s, the lunge's episode
-    lunge_launch = 1.5               # s of launch pay
+    lunge_time = 4.0                 # s, the lunge's episode
+    lunge_back = (0.45, 1.9)         # m the hips start behind the ring's centre: fists at the
+                                     # shikiri-sen .. heels at the own bales (ring_radius 2.275)
+    lunge_margin = 0.4               # m inside the far bales the asked speed reaches 0 (the stop line)
+    lunge_brake = 4.0                # m/s^2: the braking curve the asked speed follows to the stop line
+    lunge_grace = 0.5                # s into the braking a fall still pays the launch back
     lunge_weight = 1.0               # a step at the body's Froude speed
     speed_weight = 1.0               # a step at the body's 100% speed (the speed pay; 0 off)
-    lunge_stop_share = 0.5           # after the launch: asked to stop (else to keep running)
     lunge_dist = 0.6                 # m x k by 0.5 s for a success (dial "lunge": its top)
+    lunge_near = 0.5                 # m: a success ends within this of the stop line ...
+    lunge_still = 0.3                # m/s: ... with the hips slower than this
     gamma = 0.99                     # train.py's PPO gamma (the fall's payback)
     DIALS = {**Stage.DIALS, "speed": "speed_top", "lunge": "lunge_dist", "ramp": "ramp_time"}
     release_time = ShikiriRise.release_time
@@ -1787,6 +1801,7 @@ class Run(Pushes, Locomotion):
     def reset(self, env, rng):
         kind = self.draw_type(rng) or "stand"
         self._lunge = kind == "lunge"
+        self.ring_out_loses = self._lunge   # the flat floor's drawn ring: only the lunge has one
         self._ramp = kind == "ramp"
         self._running = kind == "running"
         self._shikiri = kind in ("shikiri", "lunge") or (self._ramp and rng.random() < self.ramp_shikiri)
@@ -1803,12 +1818,23 @@ class Run(Pushes, Locomotion):
         w, d = env.me, env.data
         if self._shikiri:
             xy = d.qpos[w.root_q:w.root_q + 2].copy()
+            u = np.array([np.cos(self.face_yaw), np.sin(self.face_yaw)])
+            if self._lunge:                # on a line through the ring's centre, facing across it
+                xy = -rng.uniform(*self.lunge_back) * u
             q, pitch = shikiri_for(w)
             w.set_pose(d, q, xy=xy, yaw=self.face_yaw, pitch=pitch, noise=0.03, rng=rng)
             mujoco.mj_forward(env.model, d)
             h = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
             w.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
             self.start_kind = "shikiri"
+            if self._lunge:                # Locomotion.reset's bookkeeping, from the moved start
+                feet = self._feet_xy(env)
+                self.lift_at = feet.copy()
+                self.feet_mid = feet.mean(axis=0)
+                self.feet_prev = feet.copy()
+                self.pull_at = d.qpos[w.root_q:w.root_q + 2].copy()
+                self.assist_z0 = float(d.qpos[w.root_q + 2])
+                self.target["at"] = d.qpos[w.root_q:w.root_q + 2].copy()
         if self._running:
             self._running_start(env, rng)
         # the asked speed starts where the body is: 0, the lead-in walk's speed or the running start's
@@ -1834,14 +1860,21 @@ class Run(Pushes, Locomotion):
             self._set_speed(env)
         if self._lunge:
             self.pushing = False
-            self.v_target = self.v_now = self.top_speed(env)
-            self.next_change = self.lunge_launch
-            self._set_speed(env)
             c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
             self._u = np.array([c, s])
             self._x0 = float(d.subtree_com[w.b["pelvis"]][:2] @ self._u)
+            self._stop_x = env.cfg.ring_radius - self.lunge_margin    # along u from the centre
+            self.next_change = float("inf")
+            self.v_target = self.v_now = self.top_speed(env)
+            self._set_speed(env)
             self._d05, self._peak1, self._t1m = None, 0.0, None
+            self._peak, self._brake_t, self._brake_v = 0.0, None, None
             self._launch_sum = 0.0
+
+    def _envelope(self, x: float) -> float:
+        """The lunge's braking curve: the asked speed (m/s) from which `lunge_brake` stops at
+        the stop line, with the hips at x along the lunge's line (m from the ring's centre)."""
+        return float(np.sqrt(2.0 * self.lunge_brake * max(self._stop_x - x, 0.0)))
 
     def _running_start(self, env, rng):
         """Mid-run at a drawn speed (run_starts.apply), the controller, the gait's clock and
@@ -1905,15 +1938,21 @@ class Run(Pushes, Locomotion):
         return ShikiriRise.allowed_floor(self, env)
 
     def perturb(self, env, dt):
-        if env.t >= self.next_change:
-            if self._lunge:           # the launch is over: keep running, or stop
-                if self.rng.random() < self.lunge_stop_share:
-                    self.v_target = 0.0
-                self.next_change = float("inf")
-            else:
+        if self._lunge:               # the top until the body's own speed needs the room, then the curve
+            x = float(env.data.subtree_com[env.me.b["pelvis"]][:2] @ self._u)
+            v = float(env.data.subtree_linvel[env.me.b["pelvis"]][:2] @ self._u)
+            env_v = self._envelope(x)
+            if self._brake_t is None and env_v <= max(v, 0.0):
+                self._brake_t, self._brake_v = env.t, v
+            if env_v < self.still_below:      # at the line: stand (the walk's still tracking)
+                self.v_target = 0.0
+            cap = env_v if self._brake_t is not None else self.v_target
+            self.v_now = min(self.v_target, cap, self.v_now + self.rise_rate(env) * dt)
+        else:
+            if env.t >= self.next_change:
                 self._new_target(env, self.rng)
-        dv = self.v_target - self.v_now
-        self.v_now += float(clamp(dv, -self.decel * dt, self.rise_rate(env) * dt))
+            dv = self.v_target - self.v_now
+            self.v_now += float(clamp(dv, -self.decel * dt, self.rise_rate(env) * dt))
         self._set_speed(env)
         if self.pushing and self.hands_released:
             Pushes.perturb(self, env, dt)
@@ -1994,26 +2033,41 @@ class Run(Pushes, Locomotion):
             self._peak1 = max(self._peak1, v)
         if self._t1m is None and x >= 1.0:
             self._t1m = t
+        self._peak = max(self._peak, v)
         pay = 0.0
-        if t <= self.lunge_launch + 1e-6:
+        if self._brake_t is None:          # the launch: until the braking curve takes over
             pay = self.lunge_weight * float(clamp(v / self.froude_speed(env), -0.5, 1.5))
             self._launch_sum += pay
             self.terms["lunge"] = pay
         self._owed = self._owed / self.gamma + pay
         info["lunge_track"] = info.pop("track", 0.0)
         k = w.k
+        fr = self.froude_speed(env)
         d05 = x if self._d05 is None else self._d05
+        left = self._stop_x - (x + self._x0)           # m short of the stop line (< 0: past it)
         info["lunge_d05"], info["lunge_d05_k"] = d05, d05 / k
-        info["lunge_peak1"], info["lunge_peak1_fr"] = self._peak1, self._peak1 / self.froude_speed(env)
+        info["lunge_peak1"], info["lunge_peak1_fr"] = self._peak1, self._peak1 / fr
+        info["lunge_peak"], info["lunge_peak_fr"] = self._peak, self._peak / fr
+        info["lunge_run"] = self._stop_x - self._x0    # m from the start to the stop line
+        info["lunge_left"] = left
+        if self._brake_v is not None:
+            info["lunge_brake_v"], info["lunge_brake_fr"] = self._brake_v, self._brake_v / fr
         info["lunge_t1m"] = self.lunge_time if self._t1m is None else self._t1m
         info["lunge_pay"] = self._launch_sum
-        info["task_ok"] = bool(self._d05 is not None and self._d05 >= self.lunge_dist * k)
+        info["task_ok"] = bool(self._d05 is not None and self._d05 >= self.lunge_dist * k
+                               and abs(left) <= self.lunge_near and abs(v) <= self.lunge_still)
         return pay
+
+    def goal_spot(self, env):
+        """The lunge's stop line's spot on its line (the replay's ground target)."""
+        return self._stop_x * self._u if self._lunge else None
 
     def close_shaping(self, env) -> float:
         end = super().close_shaping(env)
-        if self._lunge and self._owed:     # a fall: the launch pay back (the docstring)
-            back = -self._owed     # (env.step books the whole as "shaping_end")
+        if self._lunge and self._owed:     # the launch pay back (the docstring)
+            out = bool(env.events["out_of_ring"][0])
+            early = self._brake_t is None or env.t <= self._brake_t + self.lunge_grace + 1e-9
+            back = -self._owed if (out or early) else 0.0   # (env.step books it as "shaping_end")
             self._owed = 0.0
             return end + back
         return end

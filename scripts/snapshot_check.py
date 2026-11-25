@@ -13,7 +13,7 @@ Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --pol
 recording, joint loads tracked, as bout.run_bout runs them), `recover` (the recover
 stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist).
 
-    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,ramp,running] [--at 0.6] [--until 8.0] [--seed 4]
+    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,ramp,running,lunge] [--at 0.6] [--until 8.0] [--seed 4]
 
 Exits 1 on any difference.
 """
@@ -98,6 +98,11 @@ def make(case: str, args):
         env = SumoEnv("run", record=True)
         env.set_dials({"speed": 0.7})
         env.stage.force_type = "running"
+        return env, FrozenPolicy(args.policy)
+    if case == "lunge":              # run's lunge (stages.Run): ring start, braking curve, the launch's payback
+        env = SumoEnv("run", record=True)
+        env.set_dials({"speed": 0.6})
+        env.stage.force_type = "lunge"
         return env, FrozenPolicy(args.policy)
     env = SumoEnv("recover", record=True)
     env.set_dials({"hand_hold": 1.0})
