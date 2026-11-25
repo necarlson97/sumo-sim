@@ -29,6 +29,13 @@ policy's own action noise, then reads off the network:
   between every pair. `self` is the cosine between the two halves of a stage's own batch:
   the noise floor. A pair only means something next to that; a stage whose gradient
   points against the others' sum (`vs rest` < 0) is fighting them for the same weights.
+  At 2048 steps the `self` cosines run -0.5..0.5 (one or two episodes a stage): the pairs
+  are within noise there; use --steps 16384 or more (and fewer --stages) to read them.
+
+With ELU, ReDo's "dead" stays 0 (a unit pinned at -1 has |activation| 1): `stuck` is the
+count that matters. On the median ladder (2026-11-24) the actor's last layer went from
+18 stuck of 128 (stand_perturbed) to 112 (crouch_walk on), srank 83 -> 16: since then the
+action head reads 16 features.
 
 How to read it over time (runs/capacity/*.json, `--history`): a seesaw in the ladder log
 (the new rung gains as rehearsed stages slip, and back) together with negative `vs rest`
@@ -121,7 +128,7 @@ def rollout(env, fp, steps: int, seed: int, gamma=0.99, lam=0.95):
     import numpy as np
     import torch
     pol = fp.model.policy
-    lo, hi = env.action_space.low, env.action_space.high
+    lo, hi = float(env.action_space.low.min()), float(env.action_space.high.max())  # (older policies' width differs)
     obs, _ = env.reset(seed=seed)
     O, A, R, V, TERM, BOOT, EP = [], [], [], [], [], [], []
     ep, n_ep, ep_ret, rets = 0, 0, 0.0, []
@@ -268,7 +275,7 @@ def short(s: str) -> str:
 def print_report(rep: dict):
     print(f"\n{rep['model']}  ({rep['timesteps'] / 1e6:.1f} M steps, {len(rep['stages'])} stages, "
           f"{rep['steps']} steps each)")
-    print("\nlayer   width  dead  flat  shared  srank   private (units varying in one stage only)")
+    print("\nlayer   width  dead  flat  stuck  shared  srank   private (units varying in one stage only)")
     for L, d in rep["layers"].items():
         priv = ", ".join(f"{short(s)} {n}" for s, n in d["private"].items() if n)
         print(f"{L:6s} {d['width']:6d} {d['dead']:5d} {d['flat']:5d} {d.get('stuck', 0):6d} {d['shared']:7d} {d['srank']:6d}   {priv or '-'}")

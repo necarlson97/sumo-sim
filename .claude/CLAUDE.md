@@ -573,6 +573,11 @@ one stage uses, the last layer's effective rank, critic explained variance per s
 cosines between stages' policy and value gradients (diagonal: a stage's own halves, the noise
 floor). Reports go to `runs/capacity/`; `--history` lines them up. Docstring says how to read
 them (seesaw + negative cosines: interference; dead / stuck units climbing: plasticity loss).
+`sumo/unit_reset.py` resets stuck units without changing the policy (constant folded into the
+next layer's bias, outgoing weights zeroed, fresh centred incoming row, Adam moments cleared);
+`scripts\unit_reset_check.py [--run R] [--model Z] [--steps N]` resets a copy, compares mean
+actions / values on held-out steps (exit 1 past `--max-kl` 0.03 on a step, `--mean-kl` 1e-4, `--max-value` 1e-2) and
+saves it to `runs/unit_reset/`. Not wired into train.py yet.
 
 ## Can the legs swing a run? (muscle limits)
 
