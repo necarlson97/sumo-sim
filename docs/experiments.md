@@ -721,3 +721,105 @@ motion, tachiai and wrestling included, not just the run.
 
 **What would reopen it.** The run stalling again below ~3 m/s with the swing check clear: then it's
 stance (knee extension and plantarflexion, 10-20% short on the sumo bodies above) or learning.
+
+## Do the heavy bodies fall for lack of strength? (2026-11-25): no, not with this policy
+
+**Question.** 55M steps into the run rung on the new legs, the ramp's training difficulty had
+climbed to 0.48 (the old body stalled near 0.34), but the gate's heavy bodies almost never passed
+(giant 0-5%, short_heavy 0-7%). Watching their falls, some looked like an overstrained thigh at the
+moment balance went: a swing leg that couldn't get through, a toe strike, a fall. Is strength what
+the heavy bodies lack?
+
+**Tools.** Episodes recorded exactly as the gate judges them (`scripts/gate_replays.py --episodes
+100`, same seeds for every variant) from a copy of the run's best.zip (`runs/probe/run_snap_0825`).
+Strain is the replay's per-joint "strain" (`MuscleModel.strain`: mean applied torque over what the
+muscles can give at that angle, speed and fatigue; it reads past 100% when the capacity drops faster
+than the 30 ms activation lets the torque fall, so >= 100% means "at or past the limit"). Variants
+raise capacity only (`SUMO_MUSCLE_TEST`, which leaves the PD stiffness alone, so the trained
+policy's targets act the same until a limit binds); `SUMO_MUSCLE_SAT` counts, per joint and
+direction, the physics steps whose PD demand passed the limit. The analysis scripts are kept beside
+their data in `runs/probe/strength/scripts/` (`onset_strain.py`, `sat_by_body.py`,
+`strength_cmp.py`, `ankle_probe.py`); results in `runs/probe/run_sat`, `runs/probe/strength`,
+`runs/probe/ankle`.
+
+**1. Strain at the loss of balance.** The loss of balance is taken as the last low point of the
+chest's lean before it passes 40° for good; strain over the 0.3 s before it is compared with the
+same episode's earlier strides. In 19 heavy-body falls (gate replays plus one saved live replay),
+the hip flexion joint was at its limit in 8% of frames earlier and 9% just before (paired +1 +- 2
+points). Toe-first landings do cluster before falls (66% of landings in the 0.45 s before, against
+20% earlier), but only 16% of them followed a swing whose hip was at its limit, and earlier in the
+runs a limited swing was followed by a toe-first landing *less* often (10%) than an unlimited one
+(21%). Strain after the loss of balance (the rescue) wasn't counted.
+
+**2. How often each body runs at its limits.** Running frames (ramp and running starts) up to 0.3
+s before any loss of balance, share at the limit by speed:
+
+| body | speed m/s | hip flex stance / swing | hip abd stance / swing | knee stance | ankle stance | any leg joint, stance |
+|---|---|---|---|---|---|---|
+| median | 1.0-1.5 | 8% / 1% | 11% / 7% | 2% | 11% | 29% |
+| median | 1.5-2.0 | 8% / 1% | 13% / 7% | 1% | 7% | 24% |
+| short_heavy | 1.5-2.0 | 22% / 1% | 15% / 9% | 1% | 11% | 40% |
+| giant | 1.0-1.5 | 11% / 1% | 11% / 5% | 8% | 13% | 37% |
+| giant | 1.5-2.0 | 18% / 1% | 13% / 14% | 4% | 7% | 37% |
+| tall_light | 1.5-2.0 | 12% / 3% | 10% / 7% | 2% | 8% | 26% |
+
+The swing is clear on every body (hip flexion at its limit in at most 3% of swing frames: the
+2026-11-24 legs fixed it). The heavy bodies are at a stance limit more often at the same speed
+(37-40% against 24-29%), mostly the stance hip; `SUMO_MUSCLE_SAT` says hip *extension* (25-28% of
+physics steps) and knee extension (20-24%). Almost no gate frames run past 2.5 m/s on any body.
+
+**3. More extensor strength.** Same 100 seeds per body, capacity only:
+
+| body | variant | passes | ramp: on feet (paired change, s) | running starts: on feet (paired) | stance at a limit |
+|---|---|---|---|---|---|
+| giant | base | 5 | 3.22 | 0.84 | 38% |
+| | hip + knee ext x1.3 | 5 | +0.12 +- 0.15 | +0.04 +- 0.02 | 35% |
+| | + plantarflexion x1.3 | 4 | -0.08 +- 0.15 | +0.27 +- 0.20 | 34% |
+| | all muscles x1.3 | 5 | -0.02 +- 0.21 | +0.26 +- 0.20 | 28% |
+| short_heavy | base | 7 | 2.80 | 1.70 | 33% |
+| | hip + knee ext x1.3 | 9 | **+0.35 +- 0.13** | -0.01 +- 0.03 | 24% |
+| | + plantarflexion x1.3 | 8 | +0.22 +- 0.17 | -0.33 +- 0.25 | 25% |
+| | all muscles x1.3 | 10 | +0.23 +- 0.16 | -0.05 +- 0.16 | 21% |
+| median | base | 7 | 2.97 | 1.19 | 29% |
+| | hip + knee ext x1.3 | 11 | +0.19 +- 0.22 | +0.32 +- 0.22 | 22% |
+| | + plantarflexion x1.3 | 7 | +0.03 +- 0.23 | +0.30 +- 0.29 | 22% |
+| | all muscles x1.3 | 9 | +0.29 +- 0.22 | +0.39 +- 0.22 | 18% |
+
+The limits bind less (hip extension past its limit 27% -> 19-21% of steps, knee extension 20-24% ->
+11-15%), but survival barely moves: only short_heavy's ramp gains clearly, and the giant gains
+nothing even with every muscle 30% stronger. Pass counts move within noise. Running starts die in
+1-2 s whatever the strength.
+
+**4. The ankle's dorsiflexors.** `SUMO_MUSCLE_SAT` showed the biggest share of all: dorsiflexion
+demand past its limit in 36-47% of physics steps on every body. Split by phase (`ankle_probe.py`,
+50 ramp / running-start episodes per body) and with the dorsiflexors doubled (45 -> 90 N m):
+
+| body | dorsi limit stance / swing | toe-first landings | toe-first after a limited / unlimited late swing | ankle lag at toe-first contact | passes / 50 | ramp / running-start on feet |
+|---|---|---|---|---|---|---|
+| median | 51% / 40% | 41% | 57% / 32% | +0.16 rad | 1 | 2.97 / 1.19 s |
+| median, dorsi x2 | 36% / 26% | 33% | 60% / 25% | +0.05 | 3 | 3.01 / 1.45 |
+| short_heavy | 52% / 42% | 39% | 54% / 30% | +0.16 | 5 | 2.80 / 1.70 |
+| short_heavy, dorsi x2 | 35% / 28% | 43% | 66% / 36% | +0.05 | 4 | 2.62 / 1.55 |
+| giant | 55% / 48% | 40% | 51% / 30% | +0.23 | 1 | 3.22 / 0.84 |
+| giant, dorsi x2 | 39% / 33% | 43% | 61% / 34% | +0.08 | 1 | 3.29 / 0.93 |
+
+(Lag: the ankle's target minus its angle at contact, + = more toe-down than asked.) A late swing at
+the limit is followed by a toe-first landing nearly twice as often, and at base the feet land 6-13°
+more toe-down than the policy asks. Doubling the dorsiflexors lets the ankle reach its target (lag
+down by half or more) but leaves about 40% of landings toe-first and survival where it was: the toe
+strikes are mostly what the policy aims for, or how the body arrives, not the muscle failing to lift
+the toes. Much of the "at the limit" share is the PD: its stiffness is 4 x the joint's larger peak
+(plantarflexion's 235 N m), so a 3° shortfall asks more than 45 N m of the dorsiflexors, and even
+90 N m binds a third of the time. 45 N m is within measured human dorsiflexor strength; left as is.
+
+**Conclusion.** Neither 30% more extensor capacity nor double the dorsiflexors gets this policy to
+the gate meaningfully more often, on the heavy bodies or the median. The heavy bodies do run nearer
+their stance limits, but the falls are coordination (and the ladder's ramp difficulty was still
+climbing). Nothing changed.
+
+**What would reopen it.** A policy *trained* on stronger legs might use the strength differently;
+this tested only whether strength rescues the current one. If the ramp difficulty stalls again with
+the heavy bodies behind, the training A/B (a chunk or two on `SUMO_LEG_TEST` / `SUMO_MUSCLE_TEST`
+legs from the same snapshot, gate on the same seeds) is the next test. Also open: the PD stiffness
+set by a joint's stronger side saturates its weak side (the ankle's dorsiflexors, hip abduction at
+18-29%); a per-direction stiffness would change every policy's feel, so not lightly.

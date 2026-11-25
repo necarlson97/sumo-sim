@@ -462,7 +462,8 @@ static func recolor(data: Dictionary) -> void:
 	# a made-up wrestler from body randomization (live.py's meta.body) has no
 	# skin of its own: colour it by size instead
 	var sized := {}
-	var body: Dictionary = data.get("meta", {}).get("body", {})
+	var raw_body = data.get("meta", {}).get("body", {})   # gate_replays.py: the eval body's name
+	var body: Dictionary = raw_body if raw_body is Dictionary else {}
 	if body.get("difficulty", body.get("level")) != null and body.has("size_t") and body.has("prefix"):
 		sized[str(body["prefix"])] = size_skin(float(body["size_t"][0]), float(body["size_t"][1]))
 	for g in data["geoms"]:
