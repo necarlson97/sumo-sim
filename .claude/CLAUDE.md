@@ -52,6 +52,9 @@ Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
 and `--look=X,Y,Z` fixes its target (follow off). `--cards=portrait|verbose|body|none`
 starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`).
+Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
+Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
+hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.
 Bodies' outlines (`Style.toon` with `body`) carry on along where a body meets other
 geometry (`outline_through.gdshader`, after a stencil mark, `body_mark.gdshader`);
 `--outline-debug` paints that pass magenta, `--outline-debug=2` colours every pixel

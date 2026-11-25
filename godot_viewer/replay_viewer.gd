@@ -102,6 +102,7 @@ const StatCard = preload("res://stat_card.gd")
 const EventIcons = preload("res://event_icons.gd")
 const Dust = preload("res://dust.gd")
 const ClayWear = preload("res://clay_wear.gd")
+const ScreenShake = preload("res://screen_shake.gd")
 const ReplayNosebleed = preload("res://replay_nosebleed.gd")
 const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is that touch's (dust win ring)
 const TrainPanel = preload("res://train_panel.gd")
@@ -177,6 +178,7 @@ var card_mode := "portrait"
 var cards_toggled := false  # once C is pressed, its choice sticks across file loads
 var icons: Node3D
 var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground thuds
+var shake := ScreenShake.new()   # screen_shake.gd: the view jolted by the thuds (--shake=K)
 var clay_wear               # clay_wear.gd: marks left in the clay (on unless --clay=0), or null
 var show_icons := true
 var train_panel: Control
@@ -875,6 +877,7 @@ func _build(data: Dictionary, path: String) -> bool:
 		clay_wear.half = DohyoShape.value("clay_top_half")
 		var bout := ClayWear.bout_marks(path, data, icons.slides if icons else null)
 		clay_wear.apply(mound, bout, clay_wear.history(ClayWear.history_days(path, data.get("meta", {}))))
+	shake.plan(thuds)
 	if ground and ground.has_method("plan"):
 		ground.plan(data, win, thuds)
 	for part in bare_parts:
@@ -1254,6 +1257,7 @@ func _process(delta: float) -> void:
 		cam_target = cam_target.lerp(Vector3(tgt.x, aim_y, tgt.z), 0.1)
 	_update_camera()
 	_nudge_portraits()
+	shake.apply(cam, play_time, cam.global_position.distance_to(cam_target))
 	hud_title.text = get_meta("title", "")
 	# the replay's run: runs/[_live/]<run>/best.zip
 	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
