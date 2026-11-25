@@ -156,7 +156,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         out_frames.append({"t": round(t, 3), "p": [_pos(p) for p in xpos], "q": [_quat(q) for q in xquat]})
     # per wrestler: resting face, body stamina per frame, each joint's stamina
     # per frame ("joints", % of its more tired muscle group, in "joint_names"
-    # order), and the moments it was hit ([t, "l"/"r" side of its body]) or
+    # order), each joint's strain per frame ("strain", % of what its muscles can give
+    # right now that it applied: MuscleModel.strain), and the moments it was hit ([t, "l"/"r" side of its body]) or
     # struck / grabbed the opponent, and per frame "feet": each foot's load and
     # centre of pressure on its sole (SumoEnv._sole_pressure); "balance" and "ring"
     # for the radar dials (SumoEnv._radar_rows); "winces" [t0, t1, "l"/"r"]: while

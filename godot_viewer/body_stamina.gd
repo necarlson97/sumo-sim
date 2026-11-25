@@ -17,7 +17,13 @@ extends Control
 ## wrestler's card colour to white with that effector's effort; a hand icon at
 ## the end of each arm (assets/hands, open 0 .. closed 4) shows its grip
 ## command, its outline white while the hand actually holds something (the
-## low-effort shade otherwise); and a pad under the feet (dir_pad.gd) shows the walk command: up =
+## low-effort shade otherwise). Strain (the replay's "strain", both cards): each part's
+## outline turns toward STRAIN as its most strained joint's applied torque nears what its
+## muscles can give right now (their angle, speed and fatigue: muscles.py
+## MuscleModel.strain), from STRAIN_FROM to fully at STRAIN_FULL, then on to the
+## fail red STRAIN_OVER past it (by STRAIN_PAST: torque lagging a limit that just fell), averaged over
+## STRAIN_WINDOW so a target's jump doesn't flash it; a part whose effort is held under
+## full only gets there if its drive share is past STRAIN_FROM. And a pad under the feet (dir_pad.gd) shows the walk command: up =
 ## forward, left / right = sideways, as if seen from above and behind the
 ## wrestler, and the curved arrows the turn; the chevron in its middle fills with how far the
 ## forward command goes past +1 toward GaitParams.c_top (the gait's jog; replays from before
@@ -77,6 +83,12 @@ const SPENT := Color("e5484d")  # what a gauge's fill reddens toward as it empti
 const DRAIN_WINDOW := 0.5       # s over which a part's drain rate is measured
 const JOINT_DRAIN := 0.03       # /s a joint must drain at to pulse (~60% effort held)
 const BODY_DRAIN := 0.005       # /s for body stamina (the mawashi), which drains far slower
+const STRAIN := Color("feb95e")   # a part's outline at its muscles' limit (the fire's tip: fire_pit.gd, light_truss.gd)
+const STRAIN_OVER := Color("ff5f4a")   # .. past it (event_icons.gd FAIL_COLOR)
+const STRAIN_FROM := 0.75       # strain (applied / capacity) where the outline starts to turn
+const STRAIN_FULL := 1.0        # .. and where it is all STRAIN
+const STRAIN_PAST := 1.1        # .. and all STRAIN_OVER (applied torque lagging a capacity that just fell)
+const STRAIN_WINDOW := 0.3      # s: trailing mean the strain is shown over
 const PULSE_HZ := 2.0
 const PULSE_LIGHTEN := 0.25     # most a pulse lightens the fill toward white
 const A_EFFORT := 15            # sumo/wrestler.py: effort per effector, in EFFECTORS order
@@ -186,7 +198,10 @@ var track := Style.PAPER                  # an empty gauge
 var belt := Style.LILAC                   # the mawashi's fill at full body stamina
 var belt_track := Style.PAPER             # .. and its empty gauge
 var actions: Array = []                   # raw policy action per frame, [] if none
-var halo_colour := {}                     # part -> its outline colour now
+var halo_colour := {}                     # part -> its outline colour now (effort's)
+var strain_series := {}                   # part -> its joints' max strain per frame, trailing mean
+var strain := {}                          # part -> its shown strain now (trailing mean, 1 = at the limit)
+var _frame := 0                           # the frame update() last showed
 var pad: Control                          # walk command, if the actions have one
 var low_effort := Color.WHITE             # outline at no effort (white at full)
 var hands := {}                           # "l" / "r" -> its hand icon
@@ -241,14 +256,35 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	# each part's value per frame: the minimum over its joints
 	var names: Array = info.get("joint_names", [])
 	var rows: Array = info.get("joints", [])
+	var strain_rows: Array = info.get("strain", [])
+	var win := maxi(1, int(round(STRAIN_WINDOW / dt)))
 	for p in PARTS:
 		parts[p] = 1.0
+		strain[p] = 0.0
 		var cols: Array = []
 		for j in names.size():
 			for prefix in PARTS[p][1]:
 				if str(names[j]).begins_with(prefix):
 					cols.append(j)
 					break
+		if not cols.is_empty() and not strain_rows.is_empty():
+			# the part's most strained joint per frame, then a trailing mean over `win` frames
+			var raw := PackedFloat32Array()
+			raw.resize(strain_rows.size())
+			for i in strain_rows.size():
+				var hi := 0.0
+				for j in cols:
+					hi = maxf(hi, float(strain_rows[i][j]))
+				raw[i] = hi / 100.0
+			var mean := PackedFloat32Array()
+			mean.resize(raw.size())
+			var sum := 0.0
+			for i in raw.size():
+				sum += raw[i]
+				if i >= win:
+					sum -= raw[i - win]
+				mean[i] = sum / mini(i + 1, win)
+			strain_series[p] = mean
 		if cols.is_empty() or rows.is_empty():
 			continue
 		var series := PackedFloat32Array()
@@ -543,6 +579,7 @@ func extent() -> Rect2:
 
 func update(t: float) -> void:
 	var i := int(round(t / dt))
+	_frame = i
 	var back := i - int(round(DRAIN_WINDOW / dt))
 	body = _at(body_series, i)
 	var wave := 0.5 - 0.5 * cos(TAU * PULSE_HZ * t)
@@ -551,6 +588,9 @@ func update(t: float) -> void:
 	for p in part_series:
 		parts[p] = _at(part_series[p], i)
 		pulse[p] = _pulse(part_series[p], back, i, JOINT_DRAIN) * wave
+	for p in strain_series:
+		var s: PackedFloat32Array = strain_series[p]
+		strain[p] = s[clampi(i, 0, s.size() - 1)]
 	if stance:
 		var k := stance_index(height_base[clampi(i, 0, height_base.size() - 1)])
 		if k != stance_k:
@@ -635,8 +675,9 @@ func _draw() -> void:
 		draw_colored_polygon(_rings[p][0], _rings[p][1])
 		_rim(_rings[p][0], _rings[p][1])
 	for p in PARTS:
-		draw_colored_polygon(_halos[p], halo_colour[p])
-		_rim(_halos[p], halo_colour[p])
+		var c := strain_tint(halo_colour[p], strain.get(p, 0.0))
+		draw_colored_polygon(_halos[p], c)
+		_rim(_halos[p], c)
 	# every empty track before any fill, so a full part covers its neighbours'
 	# tracks where they overlap (a shin's rounded top over the thigh's fill)
 	for p in PARTS:
@@ -646,6 +687,14 @@ func _draw() -> void:
 	for p in PARTS:
 		var v: float = parts[p]
 		_fill(_shapes[p], v, colour(v, p).lerp(Color.WHITE, pulse.get(p, 0.0)))
+
+
+## An outline of colour `base` at strain `s`: toward STRAIN from STRAIN_FROM to
+## STRAIN_FULL, then on to STRAIN_OVER by STRAIN_PAST.
+static func strain_tint(base: Color, s: float) -> Color:
+	if s <= STRAIN_FULL:
+		return base.lerp(STRAIN, smoothstep(STRAIN_FROM, STRAIN_FULL, s))
+	return STRAIN.lerp(STRAIN_OVER, smoothstep(STRAIN_FULL, STRAIN_PAST, s))
 
 
 ## A gauge's fill: `fill` up from the bottom of `shape` to `v` of its height.
@@ -694,6 +743,9 @@ func _get_tooltip(at: Vector2) -> String:
 			hit = p
 	if hit != "":
 		var s := "%s  %d%%" % [PARTS[hit][0], roundi(100.0 * parts[hit])]
+		if strain_series.has(hit):
+			var ss: PackedFloat32Array = strain_series[hit]
+			s += "\nstrain %d%%" % roundi(100.0 * ss[clampi(_frame, 0, ss.size() - 1)])
 		for g in IMI_PARTS:
 			if hit in IMI_PARTS[g] and imi_now.has(g):
 				var r: Array = imi_now[g]

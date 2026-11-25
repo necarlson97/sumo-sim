@@ -618,7 +618,7 @@ class SumoEnv(gym.Env):
         self.speed_log = []       # per frame, [asked, actual] planar m/s of A's hips (Stage.speed_readout stages; None = not asking)
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
-        self.face_log = [{"stamina": [], "effort": [], "joints": [], "hits": [], "strikes": [], "feet": [],
+        self.face_log = [{"stamina": [], "effort": [], "joints": [], "strain": [], "hits": [], "strikes": [], "feet": [],
                           "balance": [], "ring": [], "winces": []}
                          for _ in self.wrestlers]
         self._face_pending = [{"hit": None, "strike": False} for _ in self.wrestlers]
@@ -1609,6 +1609,8 @@ class SumoEnv(gym.Env):
             log["effort"].append(round(float(w.muscles.avg_effort), 3))     # what drains it (sweat icons)
             # per joint, its more tired muscle group, in % (the stat card's body figure)
             log["joints"].append([int(round(100 * x)) for x in w.muscles.joint_stamina.min(axis=0)])
+            # per joint, the last control step's strain (MuscleModel.strain), in %, capped at 150
+            log["strain"].append([min(150, int(round(100 * x))) for x in w.muscles.strain])
             log["feet"].append(self._sole_pressure(w))
             bal, ring = self._radar_rows(self.wrestlers.index(w))
             log["balance"].append(bal)

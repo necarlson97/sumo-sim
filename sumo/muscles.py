@@ -119,6 +119,10 @@ class MuscleModel:
         self.joint_stamina = np.full((2, self.n), float(joint_stamina))
         self.body_stamina = float(body_stamina)
         self.effort = np.zeros((2, self.n))    # last effort per group, 0..1
+        # last control step's strain per joint: its mean applied torque over what its
+        # muscles can give right now (cap: angle, speed and fatigue), the more strained
+        # group's; 1 = at the limit (or effort's drive share of it at less than full effort)
+        self.strain = np.zeros(self.n)
         self.avg_effort = 0.0
         # body stamina change from effort alone (impacts excluded): last control
         # step's rate (/s, + recovering, - draining), and the total drained so far
@@ -174,6 +178,7 @@ class MuscleModel:
         mean = np.stack([self._tau_abs_pos, self._tau_abs_neg]) / n
         e = np.minimum(mean / np.maximum(self._fresh, 1e-6), 1.0)
         self.effort = e
+        self.strain = (mean / np.maximum(self._cap, 1e-6)).max(axis=0)
         conc = self._conc
         c = self.cfg
         drain = c.joint_iso_drain * e ** 2 + c.joint_power_drain * e * conc
