@@ -1665,6 +1665,11 @@ class Run(Pushes, Locomotion):
     target, a stop in `stop_share` of them (eased off at `decel`). Under `still_below` m/s with a
     stop asked, the walk's still-standing tracking applies (no clock, no footsteps). Tracking,
     facing, footsteps and the gait clock's terms are the walk's (Locomotion.task_reward).
+    Speed pay (added 2026-11-24): each step also pays `speed_weight` x the hips' speed along the
+    command, capped at the asked speed, over the body's 100% speed, so every m/s is worth the
+    same however fast it is asked (the walk's tracking pays 1 - |v - asked| / asked, each m/s
+    worth 1 / asked: a quarter as much at 4 m/s asked as at 1, the wall at ~1.5 m/s); none while
+    asked to stand still, none in lunge episodes (their launch pay is the same idea).
 
     Episode types: "ramp" (added 2026-11-24: from standing, or the shikiri crouch in
     `ramp_shikiri` of them, the asked speed rises evenly from 0 to the top over `ramp_time` s,
@@ -1691,6 +1696,13 @@ class Run(Pushes, Locomotion):
     as the shikiri type, none of shikiri_rise's leap or airborne costs: a launch bounds. Its
     tracking is logged as "lunge_track", not "track", so the gate's tracking is the run's.
 
+    "running" (added 2026-11-24): a running start, mid-stride at speed from tick 0 (sumo/run_starts.py:
+    a moment of a motion-captured run fitted to this body, reference state initialisation; the
+    scripted gait alone can't run, so a lead-in can't bring it there). The start's speed is drawn
+    from `running_low` x sqrt(k) m/s up to the dial's top (at least the low end), and held for
+    `running_time` s; a success, as the ramp's, needs the mean hips speed over it at `ramp_ok` x
+    that speed. No shoves. "run_start_v" logs the start's speed.
+
     The walk command asks the gait for the speed (past +1, its jog: docs/locomotion.md); its
     intent label (train.py --intent-label) is the command that asks for the asked speed. While
     the asked speed is past the walk's, `guide_weight` pays the feet for being where the gait
@@ -1706,12 +1718,15 @@ class Run(Pushes, Locomotion):
     mode_mix: dict = {}
     walk_start = (0.0, 0.0)          # (the "walking" type sets walk_start_prob itself)
     walk_start_time = (0.8, 1.6)
-    types = {"ramp": 0.35, "stand": 0.2, "walking": 0.15, "shikiri": 0.15, "lunge": 0.15}
+    types = {"ramp": 0.3, "stand": 0.15, "walking": 0.1, "running": 0.2, "shikiri": 0.1, "lunge": 0.15}
     speed_top = 1.0                  # x the body's 100% (dial "speed")
     ramp_time = 1.4                  # s from 0 to the top (dial "ramp"): every type's rise rate
     ramp_hold = 3.0                  # s the ramp type holds the top
     ramp_ok = 0.7                    # x the top: the ramp's hold's mean hips speed for a success
     ramp_shikiri = 0.5               # of ramp episodes from the shikiri crouch
+    running_low = 0.9                # m/s x sqrt(k): the slowest running start (the jog clip at ~0.4 of its
+                                     # speed; the policy before any: 8/16 at 0.9 m/s, 5/16 at 1.2, 0-1/16 at 1.5-2)
+    running_time = 5.0               # s, a running start's episode
     decel = 4.0                      # m/s^2 it falls at
     edge_share = 0.3                 # targets drawn from the top 15% of the range
     min_frac = 0.15                  # the lowest target, x the top
@@ -1726,6 +1741,7 @@ class Run(Pushes, Locomotion):
     lunge_time = 2.5                 # s, the lunge's episode
     lunge_launch = 1.5               # s of launch pay
     lunge_weight = 1.0               # a step at the body's Froude speed
+    speed_weight = 1.0               # a step at the body's 100% speed (the speed pay; 0 off)
     lunge_stop_share = 0.5           # after the launch: asked to stop (else to keep running)
     lunge_dist = 0.6                 # m x k by 0.5 s for a success (dial "lunge": its top)
     gamma = 0.99                     # train.py's PPO gamma (the fall's payback)
@@ -1735,6 +1751,7 @@ class Run(Pushes, Locomotion):
     _shikiri = False
     _lunge = False
     _ramp = False
+    _running = False
     _owed = 0.0
     def shape_action(self, env, a):
         self.steering = 0.0
@@ -1771,9 +1788,11 @@ class Run(Pushes, Locomotion):
         kind = self.draw_type(rng) or "stand"
         self._lunge = kind == "lunge"
         self._ramp = kind == "ramp"
+        self._running = kind == "running"
         self._shikiri = kind in ("shikiri", "lunge") or (self._ramp and rng.random() < self.ramp_shikiri)
         self.max_time = (self.lunge_time if self._lunge else
-                         self.ramp_time + self.ramp_hold if self._ramp else type(self).max_time)
+                         self.ramp_time + self.ramp_hold if self._ramp else
+                         self.running_time if self._running else type(self).max_time)
         self.hands_released = not self._shikiri
         self._hands_off_for = 0.0
         self.walk_start_prob = 1.0 if kind == "walking" else 0.0
@@ -1790,8 +1809,11 @@ class Run(Pushes, Locomotion):
             h = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
             w.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
             self.start_kind = "shikiri"
-        # the asked speed starts where the body is: 0, or the lead-in walk's speed
-        self.v_now = float(self.v_cmd[0]) if self.start_kind == "walking" else 0.0
+        if self._running:
+            self._running_start(env, rng)
+        # the asked speed starts where the body is: 0, the lead-in walk's speed or the running start's
+        self.v_now = (float(self.v_cmd[0]) if self.start_kind == "walking" else
+                      self._v0 if self.start_kind == "running" else 0.0)
         self.rng = rng
         self._new_target(env, rng, first=True)
         self._set_speed(env)
@@ -1805,6 +1827,11 @@ class Run(Pushes, Locomotion):
             self.pushing = False
             self.v_target = self.top_speed(env)
             self.next_change = float("inf")
+        if self._running:                 # hold the start's speed
+            self.pushing = False
+            self.v_target = self.v_now
+            self.next_change = float("inf")
+            self._set_speed(env)
         if self._lunge:
             self.pushing = False
             self.v_target = self.v_now = self.top_speed(env)
@@ -1815,6 +1842,47 @@ class Run(Pushes, Locomotion):
             self._x0 = float(d.subtree_com[w.b["pelvis"]][:2] @ self._u)
             self._d05, self._peak1, self._t1m = None, 0.0, None
             self._launch_sum = 0.0
+
+    def _running_start(self, env, rng):
+        """Mid-run at a drawn speed (run_starts.apply), the controller, the gait's clock and
+        state and the stage's own bookkeeping set to that moment."""
+        from . import run_starts
+        from .wrestler import A_GAIT
+        w, d = env.me, env.data
+        g = w.gait
+        lo = self.running_low * float(np.sqrt(w.k))
+        v0 = float(rng.uniform(lo, max(lo, self.top_speed(env))))
+        drawn = run_starts.apply(env, rng, v0, xy=d.qpos[w.root_q:w.root_q + 2].copy(), yaw=self.face_yaw)
+        c = next(c for c in run_starts.clips() if c["name"] == drawn["clip"])
+        # the gait as it would be running at v0: forward, the jog blended in by the stride speed
+        p = g.p
+        walk, top = p.v_fwd * w.k, p.v_jog * np.sqrt(w.k)
+        jog = float(clamp((v0 - walk) / max(top - walk, 1e-6), 0.0, 1.0))
+        pe = p.directional(1.0, "_fwd").jogging(jog)
+        swing = pe.swing
+        if p.swing_fly > 0.0:
+            f = float(clamp((v0 / np.sqrt(w.k) - p.v_fly0) / max(p.v_fly1 - p.v_fly0, 1e-6), 0.0, 1.0))
+            swing += f * (p.swing_fly - swing)
+        cmd = g.command_for(np.array([v0, 0.0]), w.k)
+        g.phase = run_starts.gait_phase(c, drawn["u"], drawn["mirror"], swing)
+        g.cmd = np.array([cmd[0], cmd[1], 0.0])
+        g.v_body_s, g.jog, g.swing_now = v0, jog, swing
+        w.action[A_GAIT] = (cmd[0], cmd[1], 0.0)     # its last action: the walk command for v0
+        self._v0 = v0
+        self._drawn = drawn
+        # the stage's per-episode bookkeeping, from this moment (as walking_start's)
+        feet = self._feet_xy(env)
+        self.lift_at = feet.copy()
+        self.air = np.zeros(2)
+        self.seen = np.zeros(2, bool)
+        self.feet_mid = feet.mean(axis=0)
+        self.feet_prev = feet.copy()
+        self.feet_vel = v0 * np.array([np.cos(self.face_yaw), np.sin(self.face_yaw)])
+        self.pull_at = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.assist_z0 = float(d.xpos[w.b["pelvis"]][2])
+        self.start_kind = "running"
+        self.target["at"] = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.target["kick"] = d.qvel[w.root_d:w.root_d + 2].copy()
 
     def _set_speed(self, env):
         self.v_cmd = np.array([self.v_now, 0.0])
@@ -1885,15 +1953,24 @@ class Run(Pushes, Locomotion):
             info["authority"] = self.auth_sum / self.auth_n
         if self._shikiri:
             info["hands_released"] = float(self.hands_released)
-        if self._ramp and self.v_now >= self.v_target - 1e-6:     # the hold
+        if self._running:
+            info["run_start_v"] = self._v0
+        if (self._ramp or self._running) and self.v_now >= self.v_target - 1e-6:     # the hold
             _, Rh, _ = w.heading(d)
             v_body = float((d.subtree_linvel[w.b["pelvis"]] @ Rh)[0])
             fr = v_body / max(self.v_target, 1e-6)
             self.hold_sum += fr
             self.hold_n += 1
             info["ramp_hold_fr"] = fr
-        if self._ramp:
+        if self._ramp or self._running:
             info["task_ok"] = bool(self.hold_n and self.hold_sum / self.hold_n >= self.ramp_ok)
+        if self.speed_weight > 0.0 and not self._lunge and not self.still:
+            along = float(d.subtree_linvel[w.b["pelvis"]][:2] @ self.u_cmd)
+            pay = self.speed_weight * float(clamp(along, 0.0, self.v_now)) / self.froude_speed(env)
+            pay *= float(info.get("face_hips", 1.0))       # as tracking: only with the hips facing
+            self.terms["speed"] = pay
+            info["speed_pay"] = pay
+            r += pay
         if self._lunge:
             r += self._lunge_terms(env, info)
         return r, done, info

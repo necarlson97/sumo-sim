@@ -156,6 +156,44 @@ runs/tune_jog_v1.log.
   foot trailing, the swing foot never getting out ahead. Candidate fixes (not made): strides sized
   for the body's speed below +1 too whenever the body outruns the command (a catch step; the walk
   untouched below its own top), and a lean target rising forward with speed.
+  Paired probe of the catch step (same policy, median, the rung's per-type dials, 128 seeds per
+  type; runs/probe/catch2, catch4): with the jog's cadence following the stride speed it was far
+  worse (stand success 0.65 -> 0.18, ramp 0.93 -> 0.34; 63 and 78 seeds flipped to a loss, 3 and
+  2 to a win); the stride length alone changed nothing (stand 83 -> 85 / 128, ramp 119 -> 116,
+  McNemar p 0.81 / 0.65). So the short strides are not what drops it: the policy's own foot
+  targets decide where its feet land, and cutting the command reads as its reaction to pitching
+  forward, not the cause. Code removed. A frozen policy can't fairly test a change to the gait
+  under it (it is co-adapted: the cadence change alone broke it), so the lean target is only
+  testable by training.
+  Lean A/B (started ~12:40): GaitParams.lean_run (the upright helper's trunk lean turning lean_run
+  rad forward by the body's smoothed speed, from the walk's top to v_jog x sqrt(k), whatever the
+  command; 0 = off, the default) and $SUMO_GAIT_SET (an A/B's gait override, inherited by a
+  run's workers). Arm B, runs/_live/median_run_leanB: the ladder's own train command from the
+  same chunk-start state, lean_run 0.3 (net ~+6 deg forward at >= 2 m/s against ~-10 deg now),
+  10M steps in one invocation (the ladder does two 5M chunks with a forward check between).
+  Arm A: the ladder's next two chunks. One seed each, so read it on the ramp's difficulty climb
+  and a paired probe of both final policies on the same seeds and dials (each under its own
+  gait), not on small gaps.
+  Lean A/B result (14:46): no difference. Both arms ended where they began (ramp 0.26; B wobbled
+  0.22-0.28; stand 0.48 vs 0.44). Paired probe, 128 seeds, median body, the same dials
+  (runs/probe/lean, policies in runs/probe/leanA_model / leanB_model): ramp at difficulty 0.26
+  (top 1.7 m/s) 118 vs 119 / 128 (9 / 10 flips, McNemar p 1.0), B's peak hips speed +0.09 m/s
+  but 7 falls against 0; ramp at 0.4 (top 2.2 m/s) 4 vs 3 / 128, falls 73 vs 54, peak 1.90 vs
+  1.83 m/s; stand at 0.46 79 vs 79 / 128. lean_run stays 0 (off). The wall is the incentive,
+  not the gait's trunk lean: tracking pays 1 - |v - v_asked| / v_asked, so each m/s is worth
+  1 / v_asked (0.2 a step per m/s at 4 m/s asked, 0.8 at 1) while a fall costs every later
+  step, and the policy never visits fast states except by accelerating through the wobbly
+  1.5-2 m/s band. Next candidates (2026-11-24 talk): flying starts at the asked speed (reference
+  state initialisation); pay for speed in absolute m/s up to the asked speed (as the lunge's);
+  a lenient lag termination on the ramp (rolling ~1 s under ~50% of the asked, past the walk's
+  speed only). Not a push force on the body (docs/hand_holds.md).
+  Speed pay (15:00): Run.speed_weight 1.0 (docs/running.md "Speed pay"), on from the chunk
+  after 14:41. Running starts (`walking` lead-ins at speed) dropped: the scripted gait alone
+  steps in place (0.5-0.75 m/s asked 1-3.5) and falls past 1.5 m/s even towed.
+  Running starts from motion capture instead (15:30, docs/running.md): Run's "running" type
+  (0.2 of episodes), sumo/run_starts.py + data/run_starts.json from the Mixamo clips. On from the
+  chunk after 15:22 (that chunk: speed pay only). The ladder process (since 08:57) evaluates with
+  its own old copy of the stage, so its evals and gate leave the running type out until restarted.
 - 03:10 ladder restarted by hand ~2 min into chunk 2 to pick up the merged cleanup, the gate fix
   and the every-chunk forward check (NOTE in the log).
 

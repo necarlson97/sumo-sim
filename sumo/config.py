@@ -71,17 +71,43 @@ ARM = [
 # Before raising leg strength or vmax to make running easier: docs/experiments.md "Is the body
 # too weak to run?" (2026-11-23) tested it (x1.3 hip/knee extension, x1.5 plantarflexion, up to
 # x3 everything) and found no faster or steadier run; SUMO_MUSCLE_TEST tries values without editing here.
+# But the swing alone tops out near 2.3 m/s on every body, set by the Hill curve at running joint
+# speeds, and these values' human sources: docs/experiments.md "How fast can the legs swing?"
+# (2026-11-24); scripts/swing_check.py tries others (--variant).
 LEG = [
-    JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 150, 250, 0.6, 1.4, 1.8, 12.0, nominal=0.15),
+    # 2026-11-24 (docs/experiments.md "How fast can the legs swing?" section 7): the sagittal leg
+    # joints' vmax x10 (an effective, in-running curve: the hip keeps ~0.78 of isometric at 10 rad/s,
+    # as running's measured hip power needs; dynamometer fits put it at 12-27 rad/s), and hip
+    # flexion 150 -> 200, knee flexion 130 -> 160, plantarflexion 170 -> 235 (sprinters' isometric,
+    # running's ~3 N m/kg at 3.5 m/s)
+    JointSpec("hip_flex",   (0, -1, 0), (-0.50, 2.20), 200, 250, 0.6, 1.4, 1.8, 120.0, nominal=0.15),
     JointSpec("hip_abd",    (1, 0, 0),  (-0.50, 1.00), 140, 150, 0.0, 0.3, 1.0, 12.0, mirror=True),
     JointSpec("hip_rot",    (0, 0, -1), (-0.70, 0.70),  60,  60, 0.0, 0.0, 1.2, 12.0, mirror=True),
-    JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 130, 260, 0.8, 1.2, 1.6, 14.0, nominal=0.3),
+    JointSpec("knee",       (0, 1, 0),  ( 0.00, 2.60), 160, 260, 0.8, 1.2, 1.6, 140.0, nominal=0.3),
     # dorsiflexion to 0.7 rad (40 deg): a knee-bent, weight-bearing ankle (lunge test
     # ~35-45 deg in healthy adults), which a heels-down deep crouch needs; at 0.5 the
     # centre of mass can't get over the feet in one, even at full hip flexion
-    JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.70),  45, 170, 0.0, 0.1, 0.9, 10.0, nominal=0.15),
+    JointSpec("ankle_flex", (0, -1, 0), (-0.80, 0.70),  45, 235, 0.0, 0.1, 0.9, 100.0, nominal=0.15),
     JointSpec("ankle_inv",  (1, 0, 0),  (-0.40, 0.40),  40,  40, 0.0, 0.0, 0.8, 10.0, mirror=True),
 ]
+
+
+def _leg_test():
+    """Test-only: SUMO_LEG_TEST="hip_flex.vmax=120,knee.pos_peak=160,..." replaces those LEG spec
+    fields (any JointSpec field, numbers) in this process and its spawned workers, so a candidate
+    body can be judged without editing LEG (the PD stiffness follows the peaks, as an edit
+    would). Unset: nothing changes."""
+    import dataclasses
+    import os
+    raw = os.environ.get("SUMO_LEG_TEST", "")
+    for item in (p for p in raw.split(",") if p):
+        key, val = item.split("=")
+        joint, field_ = key.split(".")
+        i = next(i for i, js in enumerate(LEG) if js.name == joint)
+        LEG[i] = dataclasses.replace(LEG[i], **{field_: float(val)})
+
+
+_leg_test()
 
 LENGTH_FLOOR = 0.25          # minimum fraction of peak torque at extreme angles
 ECCENTRIC_BOOST = 0.5        # extra torque fraction when muscle is lengthening fast

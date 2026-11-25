@@ -87,6 +87,8 @@ const TERM_TIPS := {
 	"track": "track: walking at the commanded speed in the commanded direction (body and feet\n" +
 		"averaged): 1 at the speed, 0 standing still or at twice it, negative going the wrong\n" +
 		"way, less for sideways drift. Only pays with the hips facing the commanded way.",
+	"speed": "speed: in the run, the hips' speed along the command (capped at the asked speed)\n" +
+		"over the body's top speed: every m/s pays the same, however fast it is asked.",
 	"footsteps": "footsteps: a touchdown bonus for each real footstep: swing time past a minimum\n" +
 		"(capped), only with the other foot down and the foot moved along the command.",
 	"gait": "gait: feet matching the gait clock's stance / swing pattern (contact), plus swinging\n" +

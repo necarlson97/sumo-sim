@@ -129,6 +129,10 @@ RUN_FOOT_SPEED = 20.0
 FEET_MASK = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
 RUN_PD_FF = 1.0               # x the joint PD's velocity target at the jog (Wrestler.qd_des)
 ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch
+# extra rad/s the feet's orientation may turn at the jog (x Gait.jog): a running foot pitches at up
+# to ~9 rad/s (the Mixamo clips at 4.5 m/s; sprinters' ankles ~18), and 6 put the ankle's target half
+# a stride behind (docs/experiments.md "How fast can the legs swing?")
+RUN_FOOT_ANGLE_SPEED = 14.0
 IK_ITERS = 4
 IK_DAMPING = 0.05
 IK_MAX_STEP = 0.15         # rad per joint per iteration: keeps DLS from jumping near singularities
@@ -471,7 +475,8 @@ class Wrestler:
             lim = lim[:, None]
             new_t = self.targets_local + step * np.minimum(1.0, lim / np.maximum(n, 1e-9))
             da = ANGLE_SPEED * dt
-            foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -da, da)
+            df = (ANGLE_SPEED + RUN_FOOT_ANGLE_SPEED * jog) * dt
+            foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -df, df)
             twist = self.twist + clamp(twist - self.twist, -da, da)
             gaze = self.gaze + clip(gaze - self.gaze, -da, da)
             pitch = self.pelvis_pitch + clamp(pitch - self.pelvis_pitch, -da, da)

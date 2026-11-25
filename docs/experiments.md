@@ -296,6 +296,8 @@ now means the cues, not the scripted help.
 
 ## Is the body too weak to run? (2026-11-23): no, the sprint's learning is
 
+(Revised by "How fast can the legs swing?" (2026-11-24) below: asked for running speeds, the muscles' speed side does bind.)
+
 **Question.** The run rung (docs/running.md) wasn't running, and the scripted run fell on every
 body. An offensive lineman of ~140-160 kg sprints ~7 m/s, so if our 160 kg bodies can't, is that
 the muscle model's fault? If so, change the body before training more.
@@ -417,3 +419,305 @@ with `SUMO_MUSCLE_SAT` showing extension limits on most stance steps of the stea
 in the falls; then repeat the A/B from that policy. Limits of this test: the median body only in
 the probes, one seed per arm, 3.5M steps, and saturation counted over whole episodes including
 falling.
+
+## How fast can the legs swing? (2026-11-24): about 2.3 m/s, and the joint Hill curve sets it (tendons don't help)
+
+**Question.** The run rung stalls near 1.5 m/s. Does anything between an action and the joints
+limit how fast a foot or hand can get somewhere, and how do those limits compare with what a
+run needs? Then: are the limits' values measured human ones, and what would human-athlete values
+allow?
+
+**Tool.** `scripts/swing_check.py` (its docstring has the usage). The pelvis is held in the air and
+the Mixamo running clips' strides (jogging, jog_forward, running: `sumo/run_starts.py`, legs refit
+to the clip's knee and ankle positions) are played at a tempo f x the clip's own cadence,
+Froude-scaled to the body. Stride length stays the clip's, so f also sets the speed: v = f x the
+clip's speed on this body (jogging ~2.0, jog_forward ~2.6, running ~4.5 m/s on the median at f 1).
+- `--rig` feeds them through the real chain (target slew -> IK -> joint PD -> muscles, full effort,
+  jog share 1) and measures lag and error against the ideal.
+- `--need` drops the controller: the torque the ideal swing needs (inverse dynamics, the stride as
+  a periodic Fourier series) against what the muscles can give at that angle and speed.
+- `--trace CLIP:F` prints one stride's hip frame by frame.
+- `--variant` tries other muscle values in-process (the PD stiffness follows the peaks, as a real
+  config change would); `--body human75` is a 1.80 m / 75 kg man on the reference torques.
+
+Swing only: no stance, no balance, no pelvis motion.
+
+**The limits in the chain, and where their values came from.** Every muscle and slew value was in
+the initial commit (2026-11-09) with no recorded source; the 2026-11-23 entry above calls its human
+comparisons "from memory". The only later changes: the hip and knee strength-angle curve shapes
+(f9e28ef, same day), and `RUN_FOOT_SPEED` / `RUN_PD_FF` (5a9de91, 2026-11-23).
+
+| limit | value | stated purpose |
+|---|---|---|
+| `TARGET_SPEED` (hands, feet, head) | 4, 2.5, 1.5 m/s | smoothing: "so a jump in the action doesn't teleport the IK solution" |
+| `RUN_FOOT_SPEED` | +20 m/s x `Gait.jog`, feet only | a stance foot's target slides back at the body's speed, so 2.5 m/s capped any gait |
+| `ANGLE_SPEED` | 6 rad/s: foot orientation, pelvis pitch, twist, gaze | smoothing |
+| IK | 4 iterations a control step, 0.15 rad per joint per iteration | never bound here |
+| joint PD | kp = 4 x peak per rad, kd = 0.06 s x kp; `qd_des` x jog | controller |
+| activation | 30 ms | (OpenSim's defaults: 10-15 ms on, 40-50 ms off) |
+| peaks, 75 kg man | hip flex / ext 150 / 250, knee 130 / 260, ankle dorsi / plantar 45 / 170 N m | "reference (75 kg) torques", x strength_scale |
+| vmax | hip 12, knee 14, ankle 10 rad/s (arms 15-20, spine 6-8) | none given |
+| `HILL_K` | 0.45 | "fits isokinetic data better than the single-fibre 0.25" |
+
+`Gait.jog` (the jog share) is not per rung: every step it is 0 at forward commands up to +1, and
+past +1 it rises with the stride speed from the walk's top (0.6 x k m/s) to `v_jog` (2.0 x sqrt k).
+Only the run rung trains past +1, but the rule is the same everywhere.
+
+**1. The real chain** (`--rig`, median body, each clip at its own tempo):
+
+| | 2.0 m/s (jogging) | 2.6 (jog_forward) | 4.5 (running) |
+|---|---|---|---|
+| hip: lag / rms error / steps at the muscles' limit | 30 ms / 10 deg / 38% | 130 ms / 23 deg / 67% | 200 ms / 42 deg / 85% |
+| knee rms error | 5 deg | 7 deg | 16 deg |
+| ankle rms error | 9 deg | 5 deg | 31 deg (the foot pitch slew: see 5) |
+| feet vs the clip, rms | 16-18 cm | 46-53 cm | 43-60 cm |
+
+Hands and head stay within 5-16 cm and the slew never holds them back; IK misses the feet by
+2-5 cm. The knee keeps up even at its limit: the thigh carries its swing.
+
+**2. Cadence sweep: the fastest speed each body's hip can swing** (`--rig`, tempo 0.4-1.3 x each
+clip's; lag under 40 ms and rms error under 12 deg, 80 ms / 20 deg in brackets):
+
+| body | kg / cm | ceiling, m/s |
+|---|---|---|
+| tiny | 97 / 168 | 2.15 (2.59) |
+| tall_light | 139 / 197 | 2.34 (2.80) |
+| median | 160 / 184 | 2.26 (2.71) |
+| short_heavy | 202 / 173 | 2.19 (2.63) |
+| giant | 285 / 204 | 2.37 (2.85) |
+
+Every clip shape tops out at about the same speed (jogging at its own tempo, jog_forward at 0.8,
+the long-striding running clip at 0.5): a longer stride lets the cadence drop but needs a bigger,
+faster hip swing (43 -> 86 deg), and the two cancel. Heavy bodies are no worse at swinging: leg
+mass is 19.5% of the body on all of them, and hip flexion over leg inertia (straight leg) runs
+34-52 rad/s^2 against roughly 59 for a 75 kg man (de Leva's segment table, approximate). So their
+trouble keeping up must be in stance.
+
+**3. The body, not the controller** (`--need`). The ideal swing's own torque need is past the
+median's capacity on 13-22% of the stride at 1.8-2.0 m/s and 52% at 4.5: the same ceiling as the
+rig. And **a 75 kg, 1.80 m man** (`--body human75`) does no better: hip past capacity on 19% of the
+stride at 2.0 m/s, 29% at 2.6, 51% at 4.5. Real men that size run 4.5 m/s easily, so the limit is
+in the muscle model, not sumo leg mass.
+
+Which part (`--trace running:1.0 --body human75`): through the stride the hip needs 100-210 N m,
+within its isometric capacity (115-250) nearly everywhere. The shortfall is the speed side: moving
+at 4-11 rad/s, the Hill curve leaves 3-60 N m (at 8.4 rad/s it needs 146, has 143 isometric, gives 17).
+
+**4. What the measurements say** (sources read by research agents on 2026-11-24; paywalled or
+blocked ones left out).
+
+Joint speeds in running, rad/s (Kivi et al. 2001, ISBS, treadmill sprinting at 6.3-9.9 m/s,
+60 Hz video; Miyashiro et al. 2019, Front Sports Act Living 1:37, 79 sprinters at 9.9 m/s):
+
+| | measured peak | our vmax (torque reaches 0) |
+|---|---|---|
+| hip flexion (swing) | 9.6 at 6.3 m/s - 12.7 at 9.9 m/s | 12 |
+| hip extension | 10.9 swing, 14.8 support leg | 12 |
+| knee flexion / extension (swing) | 18.9 / 20.3 | 14 |
+| ankle plantarflexion | 17.6 (13.9-21.6) | 10 |
+
+Isometric torque for a 75 kg man, N m (Anderson, Madigan & Nussbaum 2007, J Biomech 40:3105,
+7 young active men; sprinters: Miller et al. 2021, MSSE, abstract only, +48% hip extension, +40%
+hip flexion, +49% knee flexion over untrained; Morin et al. 2015, Front Physiol 6:404, isokinetic
+hip extension 2.55 N m/kg at 120 deg/s):
+
+| | ours | young active | athletes |
+|---|---|---|---|
+| hip extension | 250 | 201 | ~300 |
+| hip flexion | 150 | 141 | ~200 |
+| knee extension | 260 | 203 | rugby forwards ~296 (speed not given) |
+| knee flexion | 130 | 109 | ~160 |
+| plantarflexion | 170 | 119 (knee bent: understated) | - |
+| dorsiflexion | 45 | 41 | - |
+
+Running's peak joint moments, N m/kg (Schache et al. 2011, MSSE 43:1260, Table 1; 8 runners of
+~73 kg) against the median's isometric capacity:
+
+| | 3.5 m/s | 5.0 | 7.0 | 9.0 | ours (median) |
+|---|---|---|---|---|---|
+| hip extension, initial stance | 2.0 | 3.0 | 3.2 | 4.1 | 2.8 |
+| hip flexion, initial swing | 1.1 | 1.7 | 2.6 | 4.3 | 1.7 |
+| knee extension, midstance | 3.1 | 3.5 | 3.6 | 3.6 | 3.0 |
+| plantarflexion, midstance | 2.9 | 3.6 | 3.8 | 4.0 | 1.9 |
+
+Joint torque-velocity: Anderson 2007's fit (dynamometer, isometric up to ~8.7 rad/s) puts knee
+extension's zero at ~20 rad/s and knee flexion's at ~27, both with K ~0.33; plantarflexion never
+reaches 0 (floor ~0.19 of isometric); the hip fits come out nearly linear with zeros at 6.5-9 rad/s,
+below measured sprint hip speeds, so probably a limit of the standing test. Muscle-model defaults
+in OpenSim's source: fibre vmax 10 optimal lengths/s, activation 10-15 ms, deactivation 40-50 ms.
+Joint speeds can outrun fibre speeds through tendons: Dorn, Schache & Pandy 2012 (J Exp Biol
+215:1944) find soleus shortening at only 37% of its vmax in a sprint. Our model has no tendon.
+
+Heavy athletes: college linemen of 129 kg reach 6.9 m/s (Martin et al. 2026, Scand J Med Sci
+Sports). Sumo wrestlers are weaker per kg of body mass than untrained men (Kanehisa et al. 1997,
+1998, abstracts), as our (mass x height)^0.85 strength scaling has it, and have longer fascicles
+(Kearns et al. 2000), which favour speed. No sprint data for sumo wrestlers. Overweight
+recreational runners choose slower speeds and a lower cadence (Zdziarski et al. 2016, PM&R).
+
+So vmax is below the joint speeds sprinters reach and still produce torque at; hip and knee
+extension are athlete-level, hip flexion, knee flexion and dorsiflexion untrained-level; and
+plantarflexion is short of running's needs even at 3.5 m/s.
+
+**5. Measured values tried** (`--variant`). Proposed from 4: vmax hip / knee / ankle 18 / 22 / 20,
+`HILL_K` 0.33, hip flexion 200, knee flexion 160, plantarflexion 235 N m (75 kg man).
+
+| variant | rig ceiling (as in 2): tiny / tall_light / median / short_heavy / giant | median at 4.5 m/s: hip / knee / ankle need past capacity |
+|---|---|---|
+| base | 2.15 / 2.34 / 2.26 / 2.19 / 2.37 | 52 / 12 / 21% |
+| speed (vmax, K) | 2.59 / 2.34 / 2.71 / 2.63 / 2.37 | 51 / 8 / 4% |
+| strength (peaks) | 2.59 / 2.80 / 2.71 / 2.63 / 2.45 | 46 / 11 / 20% |
+| both | 2.59 / 2.80 / 2.71 / 2.63 / 2.45 | 42 / 6 / 4% |
+| athlete_hip (both, hip flexion / extension 250 / 300) | (`--need`, 15% bar: +0.4 m/s on tiny, short_heavy, giant) | 36 / 6 / 4% |
+| eff2 (effective vmax 36 / 44 / 40) | (`--need`: hip past on 9-17% at 3.6-3.8 m/s) | 34% hip |
+| eff3 (54 / 66 / 60) | (`--need`: hip past on 3-5% at 3.6-3.8 m/s) | 30% hip |
+
+Measured human-athlete values buy ~0.4-0.5 m/s of swing. A flatter curve, an effective joint
+vmax standing in for the tendon and stretch-shortening recoil that real legs run on and ours
+lack, gets ~3.6 m/s; even then the running clip at its full tempo stays ~30% past.
+
+**The foot's orientation slew is a separate, clean limit.** `ANGLE_SPEED` is 6 rad/s; a running
+foot's pitch needs up to 9.3 rad/s at 4.5 m/s, and under the cap the IK's ankle target lags 340 ms
+(half a stride: out of phase). At 20 rad/s (`both_foot`) the median's ankle error falls 9.3 -> 1.5
+deg at 2.0 m/s and 36.8 -> 11.8 deg at 4.5. Opening it by the jog share, as `RUN_FOOT_SPEED` does,
+would leave walking's smoothing untouched.
+
+**Verdict.**
+- The legs can't swing a run much past 2.3 m/s on any body. The run rung's top (~4.1 m/s on the
+  median) is out of the swing's reach, and the policy's ~1.5 m/s stall isn't far below the ceiling.
+- The binding element is the joint-level Hill curve: the needs are within isometric strength, and
+  the torque left at running joint speeds is far too small. A 75 kg man on the same model can't
+  swing a 2.6 m/s jog either.
+- Measured athlete values (vmax above sprint joint speeds, sprinters' flexion, more
+  plantarflexion) are justified by the sources and worth adopting, but buy only ~0.5 m/s.
+- Human running speeds need what the model lacks. Elastic elements at a joint don't supply it
+  (6, below); running's measured hip power says the in-running joint curve is nearly flat, so an
+  effective leg curve calibrated to that is the measured route (6).
+- Changing peaks changes every rung's body (the PD stiffness follows the peaks), and a trained
+  policy didn't use a stronger body before (the 2026-11-23 entry), so expect relearning.
+- This revises the 2026-11-23 entry's "vmax is not the limit": that measured a policy that never
+  asked for running speeds; asked for them, the speed side is the limit.
+
+**Limits of this test.** Swing only: stance (where the heavy bodies' deficit likely is), balance and
+the pelvis's own motion (rotation and bounce, which help a real swing) aren't in it. The clips are
+a slim actor's kinematics, Froude-scaled. The pass bars are a choice, so both are shown. Tempo steps
+of 0.1 make the ceilings coarse (~0.2-0.45 m/s apart).
+
+**6. Prototype: a tendon, then a passive spring** (`--need --tendon S`, `--parallel K`).
+
+A series-elastic element per leg sagittal joint (hip flex, knee, ankle flex), linear, stretching S
+rad at the joint's mean peak isometric torque (k = mean peak / S): the muscle sits at q + tau / k
+and its Hill capacity is read at that angle and at dq + dtau / k. For a known trajectory this is
+exact, no dynamics to integrate. Result on the 75 kg man, running at 4.5 m/s: hip past capacity
+51% (rigid), 51 / 50 / 46 / 51% at S = 0.05 / 0.1 / 0.2 / 0.3 rad, and 50-53% even at an
+unrealistic 0.5-1.2 rad; jogging and jog_forward the same. Why: in a free swing the torque runs
+opposite to the angle (tau ~ -I w^2 q), so a series spring cuts the muscle's own excursion only
+by I w^2 / k; with I w^2 ~150-250 N m/rad for the leg at a run's cadence, realistic tendons
+(several times stiffer) barely move it. So the measured tendon stiffness doesn't matter here, and
+it wasn't looked up.
+
+A parallel passive hip spring (`--parallel K`, K x body mass N m/rad toward 20 deg of flexion,
+standing in for the hip's passive tissues storing energy at each turnaround): 51% -> 43 / 41 / 45 /
+47% at K = 0.5 / 1 / 2 / 3 N m/rad per kg. The shortfall falls mid-swing at high joint speed
+(`--trace`), not at the turnarounds where a spring stores energy.
+
+**What the in-running data say instead.** Schache 2011's Table 1 also gives peak hip power in
+terminal swing: 41.1 W/kg at 9 m/s against a peak moment of 4.18 N m/kg. At that instant the hip
+moves at >= 41.1 / 4.18 = 9.8 rad/s, and the swing hip peaks at ~10.9 rad/s (Kivi 2001), so the
+moment there is >= 41.1 / 10.9 = 3.8 N m/kg: about a sprinter's isometric hip extension, at a joint
+speed where our curve leaves 4% of isometric (17% with the proposed values). In a running leg
+the joint-level curve is nearly flat to ~10 rad/s; the mechanisms (two-joint muscles moving power
+between knee and hip, stretch-shortening potentiation, the pelvis's motion) are outside a
+one-joint torque model, which is why isolated dynamometer curves (4) don't carry over.
+
+So, a flat curve (`flat`: leg sagittal vmax 200 rad/s, i.e. isometric strength alone; `flat_base`
+keeps today's peaks): the fastest speed with the hip past capacity on at most 5% of the stride
+(15% in brackets):
+
+| | human75 | tiny | tall_light | median | short_heavy | giant |
+|---|---|---|---|---|---|---|
+| flat_base | 3.12 (3.57) | 3.02 (3.45) | 3.27 (3.74) | 3.16 (3.61) | 3.06 (3.50) | 3.32 (3.32) |
+| flat (+ proposed peaks) | 4.02 (4.02) | 3.45 (3.88) | 3.74 (4.20) | 3.61 (4.06) | 3.50 (3.50) | 3.80 (3.80) |
+
+What's left is isometric hip strength against this test's demand, and the demand runs high: the
+75 kg man's terminal-swing hip extension need at 4.5 m/s is ~208 N m (2.8 N m/kg) against
+Schache's measured 1.41 N m/kg at 5 m/s (the held pelvis and the actor's style), so these
+ceilings are on the low side.
+
+**7. A candidate body, checked and adopted** (2026-11-24; in `sumo/config.py` LEG and `sumo/wrestler.py` `RUN_FOOT_ANGLE_SPEED` since 23:21).
+
+The values (`swing_check.py --variant cand`; `SUMO_LEG_TEST` carries them into any process, see
+`sumo/config.py _leg_test`):
+- leg sagittal vmax x10: hip 120, knee 140, ankle 100 rad/s. The hip keeps 0.78 of isometric
+  at 10 rad/s (the in-running bound above); knee 0.67 at 20, ankle 0.59 at 17.6 (their sprint
+  peaks). `HILL_K` stays 0.45: it is global, and arms and spine aren't in question.
+- hip flexion 200, knee flexion 160, plantarflexion 235 N m (75 kg man, as in 5). The PD
+  stiffness follows max(pos, neg): unchanged at hip and knee, +38% at the ankle.
+- the foot's orientation slew 20 rad/s at a full jog (`RUN_FOOT_ANGLE_SPEED` 14 x `Gait.jog` on top of
+  `ANGLE_SPEED`'s 6; walking unchanged; the checks below on the rungs don't involve it).
+
+Swing ceilings (m/s):
+
+| | need, 5% / 15% bar | rig, 40 ms 12 deg / 80 ms 20 deg | as built (rig) |
+|---|---|---|---|
+| human75 | 3.57 / 4.02 | - | - |
+| tiny | 3.45 / 3.88 | 3.02 / 3.45 | 2.15 / 2.59 |
+| tall_light | 3.74 / 4.20 | 2.95 / 3.74 | 2.34 / 2.80 |
+| median | 3.61 / 3.61 | 3.16 / 3.61 | 2.26 / 2.71 |
+| short_heavy | 3.50 / 3.50 | 3.06 / 3.06 | 2.19 / 2.63 |
+| giant | 3.80 / 3.80 | 2.85 / 3.32 | 2.37 / 2.85 |
+
+On the median the jogging strides now track with no lag (jogging 2.0 m/s: 0 ms, 5 deg, 8% at the
+limit; jog_forward 2.6: 0 ms, 6 deg, 12%); the 4.5 m/s running stride still lags 110 ms.
+
+Stance budget: capacity per kg at the best angle (hip extension moving at 4 rad/s, knee
+extension and plantarflexion isometric, where their stance peaks fall) against Schache's peak
+stance moments scaled by height / 1.75 m (dynamically similar running), at 3.5 / 5.0 m/s:
+
+| | hip extension | knee extension | plantarflexion |
+|---|---|---|---|
+| need (median's height) | 2.1 / 3.1 | 3.3 / 3.7 | 3.1 / 3.7 |
+| median as built | 1.1 | 3.0 | 1.9 |
+| median candidate | 2.6 | 3.0 | 2.7 |
+| giant candidate (need 2.4 / 3.4, 3.6 / 4.1, 3.4 / 4.1) | 2.6 | 3.0 | 2.7 |
+| human75 candidate | 3.0 | 3.5 | 3.1 |
+
+Hip extension now covers 3.5 m/s on every body; knee extension and plantarflexion fall ~10-20%
+short on the sumo bodies (the (mass x height)^0.85 scaling). Schache's runners had a flight
+phase; a grounded jog (our gait's, and heavy runners') lowers the peaks, and eccentric work
+(up to 1.5x) covers the absorbing half.
+
+Every rung the run rehearses, judged as the ladder judges it (`ladder._regress_one`, its gate
+episodes, eval bodies, same seeds), on a snapshot of the run's policy at 22:42 (`runs/probe/legs_snap`,
+results `runs/probe/legs_gates`), as built vs the candidate:
+
+| rung | success as built / candidate | paired difference (flips up / down) | gate score |
+|---|---|---|---|
+| recover | 0.55 / 0.58 | +0.03 +- 0.03 (5 / 2) | 0.83 / 0.83 |
+| harder_perturbed | 0.41 / 0.41 | +0.00 +- 0.04 (9 / 9) | 0.36 / 0.45 |
+| strafe | 0.68 / 0.42 | **-0.26 +- 0.07 (2 / 15)** | 0.57 / 0.29 |
+| stand_perturbed | 0.24 / 0.26 | +0.02 +- 0.06 | 0.14 / 0.14 |
+| walk_backward | 0.80 / 0.86 | +0.06 +- 0.05 | 0.14 / 0.59 |
+| walk_perturbed | 0.64 / 0.72 | +0.08 +- 0.07 | 0.83 / 0.83 |
+| crouch_walk | 0.71 / 0.76 | +0.04 +- 0.06 | 0.62 / 0.61 |
+| goto_facing | 0.44 / 0.44 | +0.00 +- 0.07 | 0.29 / 0.14 |
+| goto_opponent | 0.48 / 0.59 | **+0.11 +- 0.05 (20 / 9)** | 0.33 / 0.67 |
+| drills_simple | 0.36 / 0.34 | -0.02 +- 0.06 | 0.40 / 0.40 |
+| drills_advanced | 0.15 / 0.13 | -0.02 +- 0.03 | 0.22 / 0.22 |
+| run | 0.03 / 0.02 | -0.01 +- 0.01 | 0.00 / 0.00 |
+
+The policy, untrained on the new body, keeps nearly everything: only strafe drops (tracking
+0.37 -> 0.31, falling no more), and goto_opponent improves. The run itself gets worse with no
+retraining: tracking 0.39 -> 0.28, speed pay 0.31 -> 0.22, ramp hold 0.58 -> 0.41, hips facing
+0.94 -> 0.85. That is a policy tuned to slow legs now driving fast ones (the same throw-it-harder
+effect as the 2026-11-23 A/B), and the gains the body allows have to be learned.
+
+**Adopted 2026-11-24 23:21.** The ladder was stopped, the run rung archived as
+`runs/_archive/median_run_v4` (ladder.log NOTE), and restarted: the run rung starts over at
+difficulty 0 from the ladder's newest policy (`median_drills_advanced/latest.zip`), rehearsing the
+earlier rungs on the new body. `swing_check.py`'s variants now patch this body ("old" is the one
+before; sections 1-6's "base" / "as built"). To watch: strafe in the rehearsal and regression
+checks, and the run's speed, ramp and running difficulties. A flatter curve speeds every leg
+motion, tachiai and wrestling included, not just the run.
+
+**What would reopen it.** The run stalling again below ~3 m/s with the swing check clear: then it's
+stance (knee extension and plantarflexion, 10-20% short on the sumo bodies above) or learning.

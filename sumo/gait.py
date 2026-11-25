@@ -215,6 +215,12 @@ class GaitParams:
     # stance_weights) and its touchdown bonus follow the same share. 0: off (grounded at
     # every speed; the gait until 2026-11-24).
     swing_fly: float = 0.0
+    # ... and the trunk lean the upright helper holds turns forward with the body's own
+    # (smoothed) forward speed: lean_run rad more, blended in from the walk's top (v_fwd x k)
+    # to v_jog x sqrt(k), whatever the command (a policy at speed often asks for less than +1).
+    # The walk's lean_fwd (~10 deg back) suits a walk and fights a run's forward lean
+    # (docs/refactor/plan.md, "Diagnosis of the ~1.5 m/s wall"). 0: off.
+    lean_run: float = 0.0
     v_fly0: float = 1.8              # m/s (1.80 m body)
     v_fly1: float = 4.1
 
@@ -259,11 +265,14 @@ class GaitParams:
     @classmethod
     def load(cls, path: str = PARAMS_PATH) -> "GaitParams":
         """Defaults, overridden by the tuned set in data/gait_params.json if there is one
-        (scripts/tune_gait.py writes it)."""
+        (scripts/tune_gait.py writes it), then any in $SUMO_GAIT_SET ("lean_run=0.3,...")."""
         p = cls()
         if os.path.exists(path):
             with open(path) as fh:
                 p.update(**json.load(fh).get("params", {}))
+        over = os.environ.get("SUMO_GAIT_SET", "")       # "name=value,...": an A/B's gait, its
+        if over:                                          # workers and evals inheriting it
+            p.update(**{k: float(v) for k, v in (kv.split("=") for kv in over.split(",") if kv)})
         return p
 
 
@@ -500,6 +509,9 @@ class Gait:
             else:                             # a crouch the policy made itself
                 ref = low * table_chest(self.height)
             lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low + jog * p.lean_jog
+            if p.lean_run:
+                walk = p.v_fwd * k
+                lean += p.lean_run * float(clamp((self.v_body_s - walk) / max(p.v_jog * np.sqrt(k) - walk, 1e-6), 0.0, 1.0))
             if lean:
                 tilt = tilt - np.array([np.sin(lean), 0.0])
             rate = (tilt - self.prev_tilt) / dt

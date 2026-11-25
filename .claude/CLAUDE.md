@@ -379,7 +379,7 @@ outputs on load). In the lab: hold F (or the right trigger) to take the forward 
 c_top, `--cmd=2,0`; `walk_lab.py --eval --run`, `tune_gait.py --space jog`. Ghosts in the walk lab
 (G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls). The asked speed past
 1 m/s is compressed in the observation (`env.encode_vel`) and its two VecNormalize columns frozen
-(`env.FROZEN_OBS`, `sumo/frozen_rms.py`); the `run` rung (`stages.Run`) sits after recover, its
+(`env.FROZEN_OBS`, `sumo/frozen_rms.py`); the `run` rung (`stages.Run`; its `running` type starts mid-stride from motion capture, `sumo/run_starts.py`: Mixamo clips dumped by `scripts/mocap_dump.gd`, built by `python -m sumo.run_starts --build`) sits after recover, its
 intent label the walk command for the asked speed, and its info has `authority` (body speed / gait
 speed while jogging). The lunge and the tachiai drill are planned in `docs/running.md`.
 `tune_gait.py` has modes (docstring has the details): `tune` (pycma CMA-ES; ends a run on
@@ -573,6 +573,16 @@ one stage uses, the last layer's effective rank, critic explained variance per s
 cosines between stages' policy and value gradients (diagonal: a stage's own halves, the noise
 floor). Reports go to `runs/capacity/`; `--history` lines them up. Docstring says how to read
 them (seesaw + negative cosines: interference; dead / stuck units climbing: plasticity loss).
+
+## Can the legs swing a run? (muscle limits)
+
+`.venv\Scripts\python.exe scripts\swing_check.py [--need | --rig | --trace CLIP:F] [--body B,...|all|human75]
+[--variant V,...] [--tendon S,...] [--parallel K]` holds the pelvis in the air and plays the running clips' strides at tempos: `--need` the
+torque the ideal swing needs against the muscles' capacity (no controller), `--rig` the real slew -> IK ->
+PD -> muscles chain; variants patch the leg muscles in-process. Findings, every limit's origin and the
+human measurements (sources) are in docs/experiments.md "How fast can the legs swing?". `SUMO_LEG_TEST="hip_flex.vmax=120,knee.pos_peak=160,..."`
+(`sumo/config.py _leg_test`) swaps LEG spec fields in a process and its workers, to judge a candidate body with
+the ladder's own evals without editing LEG.
 
 ## Snapshots (continuing a bout)
 

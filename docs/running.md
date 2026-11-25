@@ -132,6 +132,9 @@ Episode types, each with its own difficulty:
   much as starting: the ring's edge, the drills).
 - `walking`: already walking at the episode's start (`walk_start`'s jump start),
   then asked to run.
+- `running` (2026-11-24): mid-stride at speed from tick 0, a moment of a motion-captured run
+  fitted to the body (`sumo/run_starts.py`, below), the start's speed held 5 s; a success
+  needs the mean hips speed at 0.7 x it, as the ramp's.
 - `shikiri`: from the shikiri crouch (`shikiri_for`), asked to run.
 - `lunge` (below).
 
@@ -145,6 +148,46 @@ a speed past the walk's).
 footsteps; the gait clock's contact / swing terms, whose swing share past 0.5 asks for
 flight), plus an effort cost from the stamina model (minimising energy is what makes
 the walk / run switch appear by itself at the right speed; Fu et al. 2021).
+
+**Speed pay** (2026-11-24, `Run.speed_weight` 1.0): each step also pays the hips' speed
+along the command, capped at the asked speed, over the body's 100% speed (with the hips
+facing; not while asked to stand still, not in lunge episodes, which have their launch
+pay). Why: tracking pays 1 - |v - asked| / asked, so a m/s is worth 1 / asked of it, a
+quarter as much at 4 m/s asked as at 1, while a fall costs every later step's pay. The
+policy settled into a safe lean-back walk at ~1.5 m/s and never pushed past it (ramp stuck
+at difficulty ~0.26, gate success 0-0.01 for 15M steps). At the median's ramp at
+difficulty 0.26 it adds ~0.23 a step against tracking's ~0.52.
+
+**Running starts from motion capture (2026-11-24)**, reference state initialisation (Peng et
+al. 2018, DeepMimic): the Mixamo clips (`assets/mocap/`, gitignored: jogging 2.1 m/s,
+jog_forward 2.7, running 4.8) dumped by `scripts/mocap_dump.gd` (headless Godot) into
+`runs/mocap/`, one stride each built into `data/run_starts.json` (`python -m sumo.run_starts
+--build`: points relative to the hips in leg lengths, sole heights, swing windows, Froude
+speed). A start: the clip nearest the drawn speed (played 0.4-1.3 x its own speed), a random
+moment of it, mirrored half the time; legs, arms and head on this body's own lengths through its
+IK, the lowest part on the clay (lifted in a flight); velocities from the same pose a moment
+later (root moved on by the speed and kept over the lower foot sideways; the hips' rise and fall
+from the clip). Knock knees fixed (19:47): the feet's yaw came from the clip's ankle -> toe
+vectors, which turn 15-75 deg in (a quirk of the dump), and with no ankle yaw joint that is the
+hip's rotation, so bent knees swung in; and a high back-kick wants more hip extension than a
+wrestler has, which the foot-only IK met by twisting the leg sideways (hip rotation, abduction
+and ankle inversion at their limits). 10% of jogging starts crossed the knees and 27% started
+with the legs touching (40 starts), 13% of faster ones. Now the yaw follows the clip's knee plane
+(none for a straight leg) and each leg is refit to the clip's knee and ankle positions as well
+as the foot's orientation (`_legs`, within the joint ranges): 0 touching or knees in at either
+speed, the knees 3-8 cm out of the hip-ankle line as in the clip. The gait's clock is set so the foot swinging is the clip's, its command, stride
+speed and jog share to the speed's. Checked: the stance foot still (~0.1 m/s), IK within mm
+(5-12 cm when the clip's back leg reaches further than ours), hips at the speed. The policy before
+any of it: 8/16 at 0.9 m/s, 5/16 at 1.2, 0-1/16 at 1.5-2 (the swing leg stays behind its target,
+the chest pitches over: its wall), the trunk lean made no difference (1 / 0.5 / 0 x the clip's:
+1, 0, 0 of 16 at ~1.7 m/s). So starts begin at 0.9 x sqrt(k) m/s and the type's own difficulty
+raises the top (5/24 at the rung's level when it was added).
+
+**Lead-in running starts tried and dropped (2026-11-24)**: a `walking` start at running speed
+needs something to drive the lead-in, and the scripted gait alone can't run. Lead-ins with
+the walk command asking 1-3.5 m/s reach 0.5-0.75 m/s (it steps in place); towed by a
+velocity-tracking force on the hips and chest it falls past 1.5 m/s (4/6 at 1.5, 6/6 from 2);
+`walk_lab.py --eval --run` agrees (28/90 survive, 0.2-0.4 of the asked speed from 2 m/s).
 
 **Dials**: `speed` (the top asked speed, from 50% to 100% of the Froude top, overshoot
 to 150%), `push` (0 up, shoves as in walk_perturbed), and the lunge's own (below).
@@ -353,3 +396,10 @@ spacing: A in shikiri, B standing at first, later in shikiri too.
 - Peng et al. 2018 / 2021 (DeepMimic reference-state starts, AMP style priors): a
   mocap run as a fading foot guide or style prior, if the policy's run looks wrong.
 - Raibert's hoppers: footstep placement against the velocity error (`place_gain`).
+
+**Leg muscles for running (2026-11-24).** The legs couldn't swing a run much past 2.3 m/s on any body
+(nor could a 75 kg man on the same model): the joint-level Hill curve left 3-60 N m of the hip at running
+joint speeds. Adopted: the sagittal leg joints' vmax x10 (an effective in-running curve, from running's
+measured hip power), the measured flexion and plantarflexion peaks, and the feet's orientation slew
+opening by the jog share. Swing ceiling now ~3.5 m/s. docs/experiments.md "How fast can the legs swing?";
+`scripts/swing_check.py`.
