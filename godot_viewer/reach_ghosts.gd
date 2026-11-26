@@ -75,6 +75,10 @@ func setup(data: Dictionary, bodies: Array, geoms: Dictionary, colour: Callable)
 		# (writing depth hides the rim shell's far side behind the fill: only its edge shows)
 		fill.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
 		var rim := _mat(Color(Style.INK, RIM_ALPHA), BaseMaterial3D.CULL_FRONT)
+		# drawn after the fill whatever the camera: transparent objects sort by distance, and the two
+		# share a centre, so without this a small camera move could draw the rim first, its far side
+		# then showing through the fill (a darker ghost)
+		rim.render_priority = 1
 		var ghosts: Array = []
 		var real: Array = []
 		for part in PARTS:
