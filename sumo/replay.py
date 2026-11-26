@@ -359,7 +359,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # where each wrestler's hands and feet are asked to be (Wrestler.reach_ghosts: the action's
     # targets plus the gait's, before the slew), for the viewer's reach ghosts (reach_ghosts.gd):
     # [{prefix, rows (per frame: hand_l, hand_r, foot_l, foot_r centres, then foot_l, foot_r
-    # quaternions, Godot axes, flat: 20 numbers)}]
+    # quaternions, Godot axes, then each limb's effort 0..1 (the line's width), flat: 24 numbers)}]
     rlog = getattr(env, "reach_log", None)
     if rlog and all(len(r) == len(frames) for r in rlog):
         reach = []
@@ -367,8 +367,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
             out = []
             for r in rows:
                 at = np.asarray(r[:12]).reshape(4, 3)
-                qs = np.asarray(r[12:]).reshape(2, 4)
-                out.append([round(x, 3) for p in at for x in _pos(p)] + [x for q in qs for x in _quat(q)])
+                qs = np.asarray(r[12:20]).reshape(2, 4)
+                out.append([round(x, 3) for p in at for x in _pos(p)] + [x for q in qs for x in _quat(q)]
+                           + [round(float(x), 2) for x in r[20:24]])
             reach.append({"prefix": w.p, "rows": out})
         data["reach"] = reach
     train = _train_log(env, len(frames), values)
