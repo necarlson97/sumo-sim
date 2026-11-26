@@ -68,6 +68,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export var latitude := 35.0             # degrees north
 @export var key_min_elevation := 0.0     # degrees: the key light comes from the sun's bearing but never lower than this (a low sunset sky that still lights the ring from above)
 @export_group("Light")
+@export var soft_share := 0.0             # >0: the sun split in two, this share of it a faint light whose shadows only parts on SOFT_LAYER cast (soft_layer()): a structure's shadows that much lighter, the wrestlers' at full depth
 @export var key_energy := 0.85
 @export var key_warmth := 0.06           # how far the key light leans to the gold
 @export_group("Fog")
@@ -293,7 +294,26 @@ func key_light() -> DirectionalLight3D:
 	s.name = "KeyLight"
 	add_child(s)
 	_key = s
+	if soft_share > 0.0:
+		# the split sun: the key keeps every shadow but SOFT_LAYER's, a faint twin
+		# pointing the same way casts only theirs (Light3D.shadow_caster_mask), so lit
+		# surfaces get the same light and those shadows take away only `soft_share`
+		var f := s.duplicate() as DirectionalLight3D
+		s.light_energy = key_energy * (1.0 - soft_share)
+		s.shadow_caster_mask = 0xFFFFFFFF & ~SOFT_LAYER
+		f.light_energy = key_energy * soft_share
+		f.shadow_caster_mask = SOFT_LAYER
+		f.name = "SoftShadowLight"
+		add_child(f)
 	return s
+
+
+## Render layer whose meshes cast only the faint half of a split sun's shadows
+## (`soft_share`); none without a split.
+const SOFT_LAYER := 1 << 18     # render layer 19
+
+func soft_layer() -> int:
+	return SOFT_LAYER if soft_share > 0.0 else 0
 
 
 ## The sun as (compass bearing, elevation) in degrees: 0 north (-Z), 90 east

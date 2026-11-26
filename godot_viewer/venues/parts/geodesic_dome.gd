@@ -536,9 +536,11 @@ func _struts(v: Node, p: PackedVector3Array, edges: Array, centre: Vector3) -> v
 				VenueMesh.box_into(web, (q0 + q1) * 0.5, d * 0.5, s * chord * 0.4, su * chord * 0.4)
 	var mi := put_mesh(st.commit(), _toon(v, strut_role, 0.0), Transform3D.IDENTITY, 0.012, v)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_soften(mi, v)
 	if truss_depth > 0.0:
 		mi = put_mesh(web.commit(), _toon(v, strut_role, 0.0), Transform3D.IDENTITY, 0.008, v)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_soften(mi, v)
 
 
 ## A hub at each vertex, from the panes in to the inner chord: a prism with a
@@ -574,6 +576,7 @@ func _hubs(v: Node, p: PackedVector3Array, edges: Array, centre: Vector3) -> voi
 			VenueMesh.tri(st, d1, d1 + r1, d1 + r0, -u)
 	var mi := put_mesh(st.commit(), _toon(v, hub_role, 0.0), Transform3D.IDENTITY, 0.01, v)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_soften(mi, v)
 
 
 ## A grey mounting shoe where each strut passes down through a floor
@@ -687,3 +690,10 @@ func _door(v: Node) -> void:
 	# the landing inside: solid down to the floor
 	var ly := sill.y
 	put_box(v, Vector3(landing.x, ly, landing.y + vestibule.x * 0.0), door_role, xf.call(at.call(0, -ly * 0.5, -landing.y * 0.5)), 0.02, 0.012)
+
+
+## On a split sun (venue.gd soft_share), a shadow-casting mesh goes on its
+## soft layer: its shadows only take away the faint share.
+func _soften(mi: GeometryInstance3D, v: Node) -> void:
+	if shadows and v and v.has_method("soft_layer") and v.soft_layer() != 0:
+		mi.layers = v.soft_layer()

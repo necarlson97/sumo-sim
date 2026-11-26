@@ -12,6 +12,7 @@ uniform float ring_radius = 2.275;
 uniform float bale = 0.08;
 uniform float toku_out = 0.16;       // the tokudawara stand this much further out ...
 uniform float toku_tan = 0.1584;     // ... within this tan of an axis (half a bale's span)
+uniform float toku_blend = 0.06;     // m sideways past their ends the sand's outer fade eases back in
 uniform float line_x = 0.85;
 uniform bool is_floor = false;
 uniform vec2 fade = vec2(7.0, 16.0);
@@ -166,9 +167,12 @@ void fragment() {
 		f = smoothstep(fade.x, fade.y, r);
 	} else {
 		// janome: smoother, lighter sand outside the bales
-		float j0 = ring_radius + 2.0 * bale
-			+ (min(abs(p.x), abs(p.y)) < toku_tan * max(abs(p.x), abs(p.y)) ? toku_out : 0.0);
-		float janome = smoothstep(j0, j0 + 0.03, r) * (1.0 - smoothstep(j0 + 0.30, j0 + 0.36, r));
+		// (the inner edge steps out behind the tokudawara, hidden by them; the outer
+		// fade eases out and back over toku_blend past their ends, no hard radial cut)
+		float side = min(abs(p.x), abs(p.y)) - toku_tan * max(abs(p.x), abs(p.y));   // ~m past a bale's end
+		float j0 = ring_radius + 2.0 * bale + (side < 0.0 ? toku_out : 0.0);
+		float j1 = ring_radius + 2.0 * bale + toku_out * (1.0 - smoothstep(0.0, toku_blend, side));
+		float janome = smoothstep(j0, j0 + 0.03, r) * (1.0 - smoothstep(j1 + 0.30, j1 + 0.36, r));
 		c = mix(c, sand * (0.985 + 0.03 * speck), janome * 0.85);
 		// shikiri-sen: two short white lines across the middle
 		vec2 q = abs(p);

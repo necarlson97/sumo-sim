@@ -145,8 +145,10 @@ func _make(v: Node) -> void:
 		# the ceiling cap and the globe's collar
 		var cap := put_lathe(v, VenueMesh.cylinder_profile(0.09, -0.16, 0.0, 0.02), cap_role, Transform3D(Basis(), top), 0.008, 12)
 		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_soften(cap, v)
 		var collar := put_lathe(v, VenueMesh.cylinder_profile(0.07, 0.0, 0.14, 0.02), cap_role, Transform3D(Basis(), at + Vector3(0, r - 0.03, 0)), 0.008, 12)
 		collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_soften(collar, v)
 		var sm := SphereMesh.new()
 		sm.radius = r
 		sm.height = r * 2.0
@@ -154,6 +156,7 @@ func _make(v: Node) -> void:
 		sm.rings = 12
 		var mi := put_mesh(sm, gm, Transform3D(Basis(), at))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_soften(mi, v)
 		if light_energy > 0.0:
 			var l := OmniLight3D.new()
 			l.light_color = v.tone(globe_role)
@@ -164,3 +167,11 @@ func _make(v: Node) -> void:
 		i += 1
 	var cm := put_mesh(cable.commit(), _toon(v, cap_role, 0.0), Transform3D.IDENTITY, 0.006, v)
 	cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_soften(cm, v)
+
+
+## On a split sun (venue.gd soft_share), a shadow-casting mesh goes on its
+## soft layer: its shadows only take away the faint share.
+func _soften(mi: GeometryInstance3D, v: Node) -> void:
+	if shadows and v and v.has_method("soft_layer") and v.soft_layer() != 0:
+		mi.layers = v.soft_layer()
