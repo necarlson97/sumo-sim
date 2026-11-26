@@ -226,8 +226,16 @@ LADDER = [
     # plays a round of bouts between random tagged wrestlers with the learner's latest
     # policy and moves each tag's dependent effect towards even. It is frozen when
     # the rung passes (scripts/tinker.py --unfreeze to go on).
+    # costs: behaviour costs as constraints (sumo/costs.py, docs/rl_techniques.md §15), kept out of
+    # the reward with a critic of their own (train.py --cost-mode critic): the policy's advantage is
+    # (A_task - weight x A_cost) / (1 + weight), A_task normalized, A_cost centred in the cost's own
+    # units; after each chunk's match the weight (a Lagrange multiplier) goes
+    # x `up` while the learner's rate per second is over `budget`, x `down` while under; a
+    # candidate over budget and over the champion's own rate is not crowned. budget None: set at
+    # the first match to `budget_frac` x the champion's rate (replace with a number once known)
     dict(stage="sumo", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
          self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20),
+         costs=dict(head=dict(budget=None, budget_frac=0.75, w0=0.5, w_min=0.02, w_max=10.0, up=1.5, down=0.7)),
          tinker=dict(bouts=600)),
     # less useless movement: sumo plus a slight stamina reward (stages.Economy), against
     # sumo's champions. The weight adapts between chunks (a Lagrange-multiplier-style
@@ -1254,17 +1262,30 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0) -> dict:
     with BoutPool(N_WORKERS) as pool:
         results = pool.run_all(specs)
     pts, drain, opp_drain, fouls = [], [], [], 0
+    costs, opp_costs = {}, {}
     for r in results:
         c = r.meta["cand"]
         pts.append(0.5 if r.winner is None else float(r.winner == c))
         drain.append(r.drain_rate[c])
         opp_drain.append(r.drain_rate[1 - c])
         fouls += r.how == "kinjite" and r.winner != c
+        for k, v in r.costs[c].items():
+            costs.setdefault(k, []).append(v)
+        for k, v in r.costs[1 - c].items():
+            opp_costs.setdefault(k, []).append(v)
     pts = np.array(pts)
     score = float(pts.mean())
     return {"score": score, "score_lb": score - 1.96 * float(pts.std()) / np.sqrt(len(pts)),
             "wins": int((pts == 1).sum()), "draws": int((pts == 0.5).sum()), "bouts": len(pts),
-            "drain": float(np.mean(drain)), "opp_drain": float(np.mean(opp_drain)), "cand_fouls": fouls}
+            "drain": float(np.mean(drain)), "opp_drain": float(np.mean(opp_drain)), "cand_fouls": fouls,
+            # behaviour costs (sumo/costs.py), mean per second: the candidate's, then its opponents'
+            **{f"cost_{k}": float(np.mean(v)) for k, v in costs.items()},
+            **{f"opp_cost_{k}": float(np.mean(v)) for k, v in opp_costs.items()}}
+
+
+def cost_rates(res: dict, prefix: str = "cost_") -> dict[str, float]:
+    """A match result's behaviour-cost rates ({name: rate}), the candidate's or ("opp_cost_") its opponents'."""
+    return {k[len(prefix):]: v for k, v in res.items() if k.startswith(prefix)}
 
 
 def fmt(res: dict) -> str:
@@ -1299,6 +1320,12 @@ def climb_generations(rung, prev_best: str | None):
             raise SystemExit(f"{st}: nothing to start from (train the previous rung first)")
         copy_pair(prev_best, os.path.join(d, "champions", "gen_000.zip"))
         log(f"{st}: generation 0 = {prev_best}")
+    # behaviour costs (sumo/costs.py, docs/rl_techniques.md §15): Lagrange multipliers kept
+    # between chunks, crowning gated on their budgets
+    lag = None
+    if rung.get("costs"):
+        from sumo.costs import Lagrangian, format_weights
+        lag = Lagrangian.from_state(rung["costs"], state.get("costs"))
     while True:
         champs = champions(st)
         gen = len(champs) - 1
@@ -1313,7 +1340,9 @@ def climb_generations(rung, prev_best: str | None):
             break
         latest = os.path.join(d, "latest.zip")
         fresh = not os.path.exists(latest)
-        train_chunk(rung, rung["chunk"], champs[-1] if fresh else latest, fresh)
+        weights = lag.weights() if lag else {}
+        extra = ["--cost-weights", format_weights(weights)] if weights else []
+        train_chunk(rung, rung["chunk"], champs[-1] if fresh else latest, fresh, extra)
         state["used"] += rung["chunk"]
         seed = 1000 * len(state["history"])
         res = match(latest, [champs[-1]], g["bouts"], seed)
@@ -1322,6 +1351,19 @@ def climb_generations(rung, prev_best: str | None):
             old = match(latest, champs[:-1], g["old_bouts"], seed + 500)
             res["old_score"] = old["score"]
             ok = old["score"] >= 0.5
+        if lag:
+            cand, champ = cost_rates(res), cost_rates(res, "opp_cost_")
+            # relative budgets: a share of the champion's own rates when first measured (generation
+            # 0's, unless costs were added to a rung already under way); kept from then on
+            for note in lag.set_budgets(champ):
+                log(f"{st}: {note}")
+            fits, why = lag.gate(cand, champ)
+            if ok and not fits:
+                log(f"{st}: won the match but not crowned: {'; '.join(why)}")
+            ok = ok and fits
+            res["cost_weights"] = weights
+            lag.update(cand)                 # the dual step, for the next chunk
+            state["costs"] = lag.state()
         if ok:
             gen += 1
             copy_pair(latest, os.path.join(d, "champions", f"gen_{gen:03d}.zip"))
@@ -1367,17 +1409,32 @@ def climb_economy(rung, prev_best: str | None):
     pool = os.path.dirname(champs[-1]) if champs else None
     state_path = os.path.join(d, "economy.json")
     state = load_state(state_path, {"used": 0.0, "weight": e["w0"], "history": []})
+    # sumo's behaviour costs carry on at its final multipliers and budgets (sumo/costs.py): held,
+    # not adapted, here; the rung passes only within them (or no worse than the champion)
+    lag = None
+    sumo_rung = BY_STAGE.get("sumo", {})
+    if sumo_rung.get("costs"):
+        from sumo.costs import Lagrangian, format_weights
+        lag = Lagrangian.from_state(sumo_rung["costs"],
+                                    load_state(os.path.join(run_dir("sumo"), "generations.json"), {}).get("costs"))
     while state["used"] < rung["max_steps"]:
         latest = os.path.join(d, "latest.zip")
         fresh = not os.path.exists(latest)
         extra = ["--econ-weight", str(state["weight"])]
         extra += ["--opponent-pool", pool] if pool else ["--opponent", champ]
+        if lag:
+            extra += ["--cost-weights", format_weights(lag.weights())]
         train_chunk(rung, rung["chunk"], champ if fresh else latest, fresh, extra)
         state["used"] += rung["chunk"]
         res = match(latest, [champ], e["bouts"], 1000 * len(state["history"]))
         res["drain_ratio"] = res["drain"] / max(res["opp_drain"], 1e-9)
         even = res["score_lb"] >= e["score_lb"]
         done = even and res["drain_ratio"] <= e["drain_ratio"]
+        if lag:
+            fits, why = lag.gate(cost_rates(res), cost_rates(res, "opp_cost_"))
+            if done and not fits:
+                log(f"{st}: economical and even, but over a cost budget: {'; '.join(why)}")
+            done = done and fits
         state["history"].append({"used": state["used"], "weight": state["weight"], **res})
         w = state["weight"]
         if not done:

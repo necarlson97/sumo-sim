@@ -48,6 +48,8 @@ class BoutResult:
     strikes: tuple[dict, dict] = ({"n": 0, "smack": 0.0}, {"n": 0, "smack": 0.0})
     # the bout's measurements (sumo/measure.py), whether or not a replay was written
     measure: dict = field(default_factory=dict)
+    # each side's behaviour costs, mean signal per second ({name: rate}; sumo/costs.py)
+    costs: tuple[dict, dict] = ({}, {})
 
 
 def strike_totals(env, i: int) -> dict:
@@ -105,7 +107,10 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
         write_with_head(data, spec.replay, head)
     drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
     strikes = tuple(strike_totals(env, i) for i in range(2))
-    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes, head)
+    meter = getattr(env.stage, "cost_meter", None)
+    costs = tuple(meter.rates(i) for i in range(2)) if meter is not None else ({}, {})
+    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes, head,
+                      costs)
 
 
 # ---------------------------------------------------------------------- workers

@@ -38,8 +38,22 @@ have done (stages.Stage.label_types, DAgger), each row weighted by its "weight".
 overrode, so without this helped wins never taught the move (2026-11-21: helped pull 35 wins
 in 48, unhelped 4). Each update draws IMITATE_SAMPLES of those steps per minibatch.
 
-train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate");
-keep it in step with the installed version.
+Optionally (set_costs, train.py --cost-mode critic) a cost critic (marked "# cost"): behaviour
+costs (sumo/costs.py) kept out of the reward get a value network of their own, one output per
+priced cost, so the outcome's noise doesn't drown them (docs/rl_techniques.md §15 "A critic per
+cost"). The rollout replay (worker_rollouts.py) runs GAE per cost into _cost_adv / _cost_ret;
+each minibatch's advantage is then PPO-Lagrangian's
+
+  A = (A_task_normalized - sum_k lambda_k (A_k - mean A_k)) / (1 + sum_k lambda_k)
+
+(the costs' advantages centred, not scaled: lambda prices a unit of cost against a std of the
+task's surprise), and the cost critic regresses on the cost returns with its own Adam (and the
+mirror loss's critic share, when on). It is not part of the policy: saved beside the zip as
+<base>_costcritic.pt (save_cost_critic / load_cost_critic), so every loader of policies is
+untouched.
+
+train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate",
+"# cost"); keep it in step with the installed version.
 """
 from __future__ import annotations
 
@@ -60,6 +74,8 @@ IMITATE_SAMPLES = 1024     # helped steps drawn per minibatch for the imitation
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
 # on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
 IMITATE_STEP = 0.25
+COST_NET = (256, 128)      # the cost critic's hidden layers (ELU, as the policy's)
+COST_LR = 3e-4
 
 
 class SymmetricPPO(PPO):
@@ -70,6 +86,68 @@ class SymmetricPPO(PPO):
         self.set_distill(0.0)
         self.set_anchor(0.0)
         self.set_imitate(0.0)
+        self.set_costs([], {})
+
+    # ------------------------------------------------------------------ cost critic
+    def set_costs(self, names, weights: dict, lr: float = COST_LR):
+        """A cost critic for these priced costs (costs.priced order), their multipliers
+        `weights`; no names: off. Keeps an existing critic with the same names (a resumed
+        chunk: load_cost_critic first), only taking the new multipliers."""
+        names = list(names)
+        self.cost_lambda = np.array([float(weights[k]) for k in names], dtype=np.float32)
+        if not names:
+            self.cost_names, self.cost_critic, self.cost_opt = [], None, None
+            return
+        if getattr(self, "cost_critic", None) is not None and self.cost_names == names:
+            return
+        self.cost_names = names
+        d, layers = self.observation_space.shape[0], []
+        for h in COST_NET:
+            layers += [th.nn.Linear(d, h), th.nn.ELU()]
+            d = h
+        last = th.nn.Linear(d, len(names))
+        with th.no_grad():            # starts predicting 0 cost everywhere
+            last.weight.zero_()
+            last.bias.zero_()
+        self.cost_critic = th.nn.Sequential(*layers, last).to(self.device)
+        self.cost_opt = th.optim.Adam(self.cost_critic.parameters(), lr=lr)
+
+    def cost_values(self, obs) -> np.ndarray:
+        """The cost critic's values (n, K) for normalized observations (n, dim)."""
+        with th.no_grad():
+            o = th.as_tensor(np.asarray(obs, dtype=np.float32), device=self.device)
+            return th.cat([self.cost_critic(c) for c in th.split(o, 8192)]).cpu().numpy()
+
+    def save_cost_critic(self, path: str):
+        th.save({"names": self.cost_names, "state": self.cost_critic.state_dict(),
+                 "opt": self.cost_opt.state_dict()}, path)
+
+    def load_cost_critic(self, path: str, names) -> bool:
+        """Take a saved cost critic if it prices the same costs. True if taken."""
+        blob = th.load(path, map_location=self.device, weights_only=False)
+        if list(blob["names"]) != list(names):
+            return False
+        lam = dict(zip(getattr(self, "cost_names", []), getattr(self, "cost_lambda", [])))
+        self.set_costs([], {})
+        self.set_costs(names, {k: float(lam.get(k, 0.0)) for k in names})
+        self.cost_critic.load_state_dict(blob["state"])
+        self.cost_opt.load_state_dict(blob["opt"])
+        return True
+
+    def _flat_batches(self, batch_size: int):
+        """RolloutBuffer.get, also yielding each minibatch's flat indices (to pick the
+        cost arrays' rows: same swap-and-flatten order)."""
+        buf = self.rollout_buffer
+        n = buf.buffer_size * buf.n_envs
+        bs = batch_size or n
+        indices = np.random.permutation(n)
+        if not buf.generator_ready:
+            for name in ["observations", "actions", "values", "log_probs", "advantages", "returns"]:
+                buf.__dict__[name] = buf.swap_and_flatten(buf.__dict__[name])
+            buf.generator_ready = True
+        for start in range(0, n, bs):
+            idx = indices[start:start + bs]
+            yield buf._get_samples(idx), th.as_tensor(idx, device=self.device)
 
     def set_input_gain(self, cols=(), gain: float = 1.0):
         """Each update's change to the first layers' weights on input columns `cols` (actor
@@ -238,7 +316,9 @@ class SymmetricPPO(PPO):
         # the frozen teachers live in the run (distill_teacher.zip, anchor_teacher.zip), not in every save
         return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std",
                                                   "anchor_teacher", "_a_mean", "_a_std",
-                                                  "_imitate_rows", "imitate_teacher", "_i_mean", "_i_std"]
+                                                  "_imitate_rows", "imitate_teacher", "_i_mean", "_i_std",
+                                                  # (the cost critic: <base>_costcritic.pt beside the zip)
+                                                  "cost_critic", "cost_opt", "_cost_adv", "_cost_ret"]
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
@@ -290,6 +370,16 @@ class SymmetricPPO(PPO):
         anchor_losses = []                                                         # anchor
         ipool = self._imitate_pool(vn)                                             # imitate
         imitate_losses = []                                                        # imitate
+        cc = getattr(self, "cost_critic", None)                                    # cost
+        if cc is not None and getattr(self, "_cost_adv", None) is None:            # cost (SB3's own loop runs no cost GAE)
+            raise RuntimeError("cost critic: the rollout gave no cost advantages (needs worker rollouts)")
+        if cc is not None:                                                         # cost
+            sf = self.rollout_buffer.swap_and_flatten                              # cost
+            c_adv = th.as_tensor(sf(self._cost_adv), dtype=th.float32, device=self.device)   # cost (N, K)
+            c_ret = th.as_tensor(sf(self._cost_ret), dtype=th.float32, device=self.device)   # cost
+            lam = th.as_tensor(self.cost_lambda, device=self.device)               # cost
+            cost_losses = []                                                       # cost
+            cc.train()                                                             # cost
 
         self.policy.set_training_mode(True)
         self._update_learning_rate(self.policy.optimizer)
@@ -304,7 +394,9 @@ class SymmetricPPO(PPO):
         continue_training = True
         for epoch in range(self.n_epochs):
             approx_kl_divs = []
-            for rollout_data in self.rollout_buffer.get(self.batch_size):
+            batches = self._flat_batches(self.batch_size) if cc is not None else \
+                ((d, None) for d in self.rollout_buffer.get(self.batch_size))      # cost
+            for rollout_data, idx in batches:
                 actions = rollout_data.actions
                 if isinstance(self.action_space, spaces.Discrete):
                     actions = rollout_data.actions.long().flatten()
@@ -314,6 +406,10 @@ class SymmetricPPO(PPO):
                 advantages = rollout_data.advantages
                 if self.normalize_advantage and len(advantages) > 1:
                     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+                if cc is not None:                                                 # cost: PPO-Lagrangian
+                    a_c = c_adv[idx]                                               # cost
+                    a_c = a_c - a_c.mean(dim=0)                                    # cost
+                    advantages = (advantages - (a_c * lam).sum(dim=1)) / (1.0 + lam.sum())   # cost
 
                 ratio = th.exp(log_prob - rollout_data.old_log_prob)
                 policy_loss_1 = advantages * ratio
@@ -360,6 +456,14 @@ class SymmetricPPO(PPO):
                     imitate_losses.append(il.item())                               # imitate
                     loss = loss + self.imitate_coef * il                           # imitate
 
+                if cc is not None:                                                 # cost: its critic
+                    v_c = cc(rollout_data.observations)                            # cost
+                    c_loss = F.mse_loss(v_c, c_ret[idx])                           # cost
+                    cost_losses.append(c_loss.item())                              # cost
+                    if coef > 0:                                                   # cost (+ sym)
+                        c_loss = c_loss + coef * self.sym_vf_share * th.mean(     # cost
+                            (cc(OBS(rollout_data.observations)) - v_c) ** 2)       # cost
+
                 with th.no_grad():
                     log_ratio = log_prob - rollout_data.old_log_prob
                     approx_kl_div = th.mean((th.exp(log_ratio) - 1) - log_ratio).cpu().numpy()
@@ -384,6 +488,11 @@ class SymmetricPPO(PPO):
                             w[:, gcols] = w0 + gain * (w[:, gcols] - w0)
                 if coef > 0:                                                       # sym
                     self._project_log_std()                                        # sym
+                if cc is not None:                                                 # cost
+                    self.cost_opt.zero_grad()                                      # cost
+                    c_loss.backward()                                              # cost
+                    th.nn.utils.clip_grad_norm_(cc.parameters(), self.max_grad_norm)   # cost
+                    self.cost_opt.step()                                           # cost
 
             self._n_updates += 1
             if not continue_training:
@@ -415,6 +524,14 @@ class SymmetricPPO(PPO):
             if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
                 self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
                 self.logger.record("train/imitate_label_share", self._imitate_label_share)
+        if cc is not None:                                                         # cost
+            self.logger.record("train/cost_value_loss", np.mean(cost_losses) if cost_losses else float("nan"))
+            v_old = self._cost_ret - self._cost_adv                                # cost: values at the rollout
+            for k, name in enumerate(self.cost_names):                             # cost
+                self.logger.record(f"train/cost_ev_{name}", explained_variance(
+                    v_old[..., k].flatten(), self._cost_ret[..., k].flatten()))    # cost
+                self.logger.record(f"train/cost_lambda_{name}", float(self.cost_lambda[k]))
+            self._cost_adv = self._cost_ret = None                                 # cost (used once)
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
 

@@ -339,6 +339,16 @@ class WorkerRollouts:
             values = self.policy.predict_values(flat).cpu().reshape(n_rollout_steps, n_envs)
         self._worker_busy = [r["busy"] for r in res]
         self._worker_play = [r["play"] for r in res]
+        cc = getattr(self, "cost_critic", None)     # behaviour costs' own critic (symmetric_ppo.py set_costs)
+        if cc is not None:
+            K = len(self.cost_names)
+            costs = np.zeros((n_rollout_steps, n_envs, K), np.float32)   # info["cost_signal"]; 0 where none
+            for i, r in enumerate(res):
+                for t, info in enumerate(r["infos"]):
+                    c = info.get("cost_signal")
+                    if c is not None:
+                        costs[t, i] = c
+            c_values = self.cost_values(obs_n.reshape(-1, obs_n.shape[-1])).reshape(n_rollout_steps, n_envs, K)
 
         all_rewards, all_infos, cut = [], [], []      # cut: (t, env, normalized terminal obs)
         for t in range(n_rollout_steps):
@@ -385,6 +395,10 @@ class WorkerRollouts:
                     th.as_tensor(np.stack([np.asarray(c[2], np.float32) for c in cut])).to(self.device)).cpu().numpy()[:, 0]
             for (t, i, _), v in zip(cut, tv):
                 all_rewards[t][i] += self.gamma * v
+            if cc is not None:
+                tc = self.cost_values(np.stack([np.asarray(c[2], np.float32) for c in cut]))
+                for (t, i, _), v in zip(cut, tc):
+                    costs[t, i] += self.gamma * v
         for t in range(n_rollout_steps):
             rollout_buffer.add(obs_n[t], actions[t], all_rewards[t], self._last_episode_starts,
                                values[t], th.as_tensor(log_probs[t]))
@@ -399,6 +413,22 @@ class WorkerRollouts:
         with th.no_grad():
             last_values = self.policy.predict_values(th.as_tensor(self._last_obs, dtype=th.float32).to(self.device))
         rollout_buffer.compute_returns_and_advantage(last_values=last_values, dones=dones[-1])
+        if cc is not None:          # the same GAE, per cost (RolloutBuffer.compute_returns_and_advantage)
+            last_c = self.cost_values(np.asarray(self._last_obs, np.float32)[None] if np.ndim(self._last_obs) == 1
+                                      else self._last_obs)
+            starts = rollout_buffer.episode_starts                     # (steps, envs), not yet flattened
+            adv = np.zeros_like(costs)
+            gae = np.zeros((n_envs, K), np.float32)
+            for t in reversed(range(n_rollout_steps)):
+                if t == n_rollout_steps - 1:
+                    nonterm, nxt = 1.0 - dones[-1].astype(np.float32), last_c
+                else:
+                    nonterm, nxt = 1.0 - starts[t + 1].astype(np.float32), c_values[t + 1]
+                delta = costs[t] + self.gamma * nxt * nonterm[:, None] - c_values[t]
+                gae = delta + self.gamma * self.gae_lambda * nonterm[:, None] * gae
+                adv[t] = gae
+            self._cost_adv, self._cost_ret = adv, adv + c_values
+            self._cost_mean = costs.mean(axis=(0, 1))
         self._rollout_times = {"send_policy": t_sent - t_start, "play": t_played - t_sent,
                                "replay": time.perf_counter() - t_played}
         callback.update_locals({"infos": infos, "dones": dones[-1]})
@@ -407,7 +437,7 @@ class WorkerRollouts:
 
 
     def _excluded_save_params(self) -> list[str]:
-        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times"]
+        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean"]
 
 
 def with_worker_rollouts(cls):

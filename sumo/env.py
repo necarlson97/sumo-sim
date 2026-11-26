@@ -834,7 +834,7 @@ class SumoEnv(gym.Env):
             if (terminated or truncated) and self.result is None:
                 self.result = {"t": round(self.rec_t, 3), "truncated": bool(truncated),
                                **{k: (v.item() if hasattr(v, "item") else v) for k, v in info.items()
-                                  if k != "imitate"}}   # imitate: training-only arrays
+                                  if k not in ("imitate", "cost_signal")}}   # training-only arrays
             self._record()
         return self.observe(0), float(reward), bool(terminated), bool(truncated), info
 

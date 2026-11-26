@@ -40,13 +40,19 @@ from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
 
-def save_pair(model: PPO, venv: VecNormalize, base: str):
+def save_pair(model: PPO, venv: VecNormalize, base: str, cost_critic: bool = True):
     # written beside and swapped in, so a run stopped mid-save keeps its last whole
     # latest.zip (2026-11-17: a kill mid-save left an empty one the ladder couldn't load)
     model.save(base + "_tmp.zip")
     venv.save(base + "_tmp_vecnormalize.pkl")
+    # the cost critic (symmetric_ppo.py) beside the zip; not with checkpoints and pool snapshots
+    cost = cost_critic and getattr(model, "cost_critic", None) is not None
+    if cost:
+        model.save_cost_critic(base + "_tmp_costcritic.pt")
     run_dirs.replace(base + "_tmp.zip", base + ".zip")
     run_dirs.replace(base + "_tmp_vecnormalize.pkl", base + "_vecnormalize.pkl")
+    if cost:
+        run_dirs.replace(base + "_tmp_costcritic.pt", base + "_costcritic.pt")
 
 
 class SaveCallback(BaseCallback):
@@ -61,6 +67,7 @@ class SaveCallback(BaseCallback):
         self.save_best = save_best
         self.env_stages = env_stages
         self.episodes = {st: collections.deque(maxlen=100) for st in dict.fromkeys(env_stages)}
+        self.costs: dict[str, collections.deque] = {}
         self.best = -np.inf
         self.last_save = 0
         self.last_pool = 0
@@ -88,10 +95,14 @@ class SaveCallback(BaseCallback):
             if ep is not None:          # a rehearsal worker's info names the episode's stage
                 st = info.get("stage", self.env_stages[i])
                 self.episodes.setdefault(st, collections.deque(maxlen=100)).append((ep["r"], ep["l"]))
+                if st == self.env_stages[0]:   # behaviour costs' rates (sumo/costs.py), the rung's own episodes
+                    for k, v in info.items():
+                        if k.startswith("cost_") and k != "cost_signal":   # (the per-step signals)
+                            self.costs.setdefault(k[5:], collections.deque(maxlen=100)).append(float(v))
         venv = self.model.get_env()
         if n - self.last_save >= self.every:
             self.last_save = n
-            save_pair(self.model, venv, os.path.join(self.run_dir, "checkpoints", f"step_{n}"))
+            save_pair(self.model, venv, os.path.join(self.run_dir, "checkpoints", f"step_{n}"), False)
             save_pair(self.model, venv, os.path.join(self.run_dir, "latest"))
             buf = self.episodes[self.env_stages[0]]
             if len(buf) >= 20:
@@ -103,8 +114,9 @@ class SaveCallback(BaseCallback):
                 # share of sampled actions outside [-1, 1]: creeping up means the policy is
                 # drifting toward bang-bang control (the action-bound penalty should hold it low)
                 sat = float(np.mean(np.abs(self.model.rollout_buffer.actions) > 1.0))
+                costs = "".join(f"  {k} {np.mean(b):.3g}/s" for k, b in self.costs.items() if b)
                 print(f"[{n:>10d}] mean return {mean_r:8.2f}  mean len {mean_l:7.1f}  {sps:6.0f} steps/s"
-                      f"  sat {sat:.2f}{extra}", flush=True)
+                      f"  sat {sat:.2f}{costs}{extra}", flush=True)
                 if mean_r > self.best and self.save_best:
                     self.best = mean_r
                     save_pair(self.model, venv, os.path.join(self.run_dir, "best"))
@@ -112,7 +124,7 @@ class SaveCallback(BaseCallback):
             self.last_pool = n
             pool = os.path.join(self.run_dir, "pool")
             os.makedirs(pool, exist_ok=True)
-            save_pair(self.model, venv, os.path.join(pool, f"opp_{n:012d}"))
+            save_pair(self.model, venv, os.path.join(pool, f"opp_{n:012d}"), False)
         return True
 
 
@@ -451,6 +463,12 @@ def main():
                     help="opponents sampled from this directory of frozen zips (e.g. sumo's champions); "
                          "no snapshots of the learner are added to it")
     ap.add_argument("--econ-weight", type=float, default=None, help="economy stage: stamina reward weight")
+    ap.add_argument("--cost-weights", default=None, metavar="NAME=W,...",
+                    help="bout stages: behaviour costs wrestler A pays, e.g. head=0.2 (sumo/costs.py; the ladder's "
+                         "Lagrange multipliers)")
+    ap.add_argument("--cost-mode", default="critic", choices=("critic", "reward"),
+                    help="how the priced costs reach the learner: 'critic' (default) a cost critic of their own and "
+                         "PPO-Lagrangian advantages (sumo/symmetric_ppo.py set_costs), 'reward' paid in the reward")
     ap.add_argument("--no-best", action="store_true",
                     help="don't write best.zip by mean return (bout stages: the ladder picks it by matches)")
     ap.add_argument("--rehearse", default="",
@@ -574,6 +592,13 @@ def main():
         stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
     if args.econ_weight is not None:
         stage_kwargs["econ_weight"] = args.econ_weight
+    if args.cost_weights:
+        from sumo.costs import parse_weights
+        stage_kwargs["cost_weights"] = parse_weights(args.cost_weights)
+        stage_kwargs["cost_mode"] = args.cost_mode
+        if args.cost_mode == "critic" and args.lockstep:
+            raise SystemExit("--cost-mode critic needs the worker rollouts (no --lockstep): they run its GAE")
+        print("cost weights: " + "  ".join(f"{k} {v:g}" for k, v in stage_kwargs["cost_weights"].items()), flush=True)
     if args.stage_set:
         sset = {}
         for kv in filter(None, args.stage_set.split(",")):
@@ -693,7 +718,8 @@ def main():
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
-    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0:
+    cost_critic = bool(args.cost_weights) and args.cost_mode == "critic"
+    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or cost_critic:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
     if args.lockstep:
@@ -839,6 +865,18 @@ def main():
         else:
             model.set_imitate(args.imitate)
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
+
+    if cost_critic:
+        from sumo.costs import priced
+        if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh) and args.imitate <= 0:
+            model.set_symmetry(0.0)
+        w = stage_kwargs["cost_weights"]
+        names = priced(w)
+        side = args.init[:-4] + "_costcritic.pt" if args.init else None
+        got = bool(side and os.path.exists(side) and model.load_cost_critic(side, names))
+        model.set_costs(names, w)
+        print(f"cost critic for {', '.join(names)} ({'from ' + side if got else 'fresh'}), multipliers "
+              + "  ".join(f"{k} {w[k]:g}" for k in names), flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
     cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]

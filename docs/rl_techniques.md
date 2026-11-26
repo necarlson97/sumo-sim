@@ -600,6 +600,134 @@ ground.
 
 Neither has been climbed yet; the ladder is at harder_perturbed.
 
+### Behaviour costs across self-play
+
+**The question.** Self-play judges a policy only by its bouts, but some behaviours
+matter whether or not they change the win rate. A jerked head is the first example:
+it hurts the wrestler and looks wrong, and might never cost a bout. How do these stay
+priced once the opponent is the policy itself?
+
+**What the literature does.** Self-play doesn't need a win-only reward. The opponent
+is frozen, so the learner is still plain PPO on a per-step reward, and that reward
+can hold more than the outcome. Win rate is the only signal for **selection** (who is
+crowned, who joins the pool), not for **learning**. That is how the physically
+simulated competitive work does it:
+
+- Bansal et al. 2017 ("Emergent Complexity via Multi-Agent Competition", which has
+  MuJoCo sumo) add dense shaping to the outcome, annealed away. They annealed because
+  theirs only helped exploration. A behaviour meant to stay is never annealed.
+- Won, Gopinath & Hodgins 2021 (two-player boxing and fencing) keep the style through
+  self-play with a pretrained motor prior and imitation-style terms.
+- Haarnoja et al. 2024 (bipedal robot soccer) keep regularisers (upright, joint
+  torque) in the self-play stage, plus a KL term toward skill teachers. That KL is
+  the literature's version of our rehearsal workers and anchor.
+- Liu et al. 2022 (humanoid football) evolve the shaping weights with
+  population-based training, selecting on wins.
+- AlphaStar (Vinyals et al. 2019) pays pseudo-rewards beside win / loss, each with
+  **its own value head**.
+
+**Why not a fixed weight.** Self-play keeps raising the pressure to win, so a fixed
+penalty drifts. Either winning outgrows it and it is ignored, or it is too heavy
+and the policy turns passive. The standard answer is constrained RL (Altman's CMDPs;
+Ray et al. 2019, Safety Gym; Stooke et al. 2020, PID Lagrangian): a behaviour is a
+**cost with a budget**, and its weight is a Lagrange multiplier that rises while
+the learner is over budget and falls while it is under. The economy rung already
+does this the other way round (stamina optimised subject to win rate). Here the
+win rate is optimised subject to the budgets.
+
+**Why not a debuff.** Turning a head jolt into a concussion that weakens the
+wrestler makes the world true and can't be reward-hacked. As a training signal it
+is weak, though. The cost reaches the learner only as a small shift in win
+probability seconds later, so it is learned slowly, and only as far as it costs
+bouts. The opponent also learns to *cause* it, which is a different goal from not
+doing it to yourself. It suits the canon (conditions are already derived from the
+measurements, `sumo/conditions.py`) on top of the explicit cost, not in its place.
+
+**What we do** (`sumo/costs.py`, ladder.py rung key `costs`):
+
+1. **Costs are metered on every bout step, for both wrestlers**
+   (`stages.OpponentStage._pay_costs`, `costs.CostMeter`). Each one in `COSTS` is a
+   per-step signal >= 0. The priced ones reach A through their own critic (below),
+   and at an episode's end info carries A's rate per second (`cost_<name>`, also in
+   the replay's result and train.py's progress line). Bouts hand back both sides' rates
+   (`BoutResult.costs`), so the ladder's matches measure them.
+2. **The weights are Lagrange multipliers** (`costs.Lagrangian`, kept in the rung's
+   `generations.json` under "costs"). After each chunk's match a weight goes x `up`
+   while the learner's measured rate is over budget and x `down` while it is under,
+   within [`w_min`, `w_max`]. This is multiplicative like the economy rung's, so it
+   needs no feel for the scale. train.py takes them as `--cost-weights head=0.5`.
+3. **Crowning is gated** (`Lagrangian.gate`). A candidate that wins its match is
+   crowned only within every budget, or, while the budget is still out of reach, no
+   worse than the champion it beat. Otherwise the opponent pool would fill with the
+   behaviour being priced, and the generations could drift away from the budget.
+4. **Budgets** are numbers, or None with `budget_frac`. Then the budget is set at the
+   rung's first match to that share of the champion's own rate (generation 0's),
+   and kept. Replace it with a number once real sumo bouts have shown what a
+   reasonable rate is.
+5. **economy** holds sumo's final multipliers and budgets fixed and passes only
+   within them.
+6. **Rehearsal stays.** The drill and balance stages keep running on the rehearsal
+   workers, with the anchor, as the soccer paper's teacher KL does. That keeps the
+   drilled skills from washing out (`docs/strategies.md`).
+
+**The head cost.** The posture cost (`Stage.posture_terms`) prices head acceleration
+from 5 m/s² and saturates at 10, which a bout's ordinary shoving passes all the time.
+The bout cost ignores the first `HEAD_FLOOR` (15 m/s²), is 1 at `HEAD_FLOOR + HEAD_SCALE`
+(40 m/s², where `measure.py` starts logging a jolt) and caps at 4. So it tells a snap
+of the head from a busy bout. On a stage that prices "head", it replaces the posture
+cost's head term, so the head isn't paid for twice. It can't tell who caused a jolt:
+being struck in the head costs too, so it also prices leaving the head open. That
+makes the game slightly non-zero-sum. With frozen opponents that is harmless, and
+crowning stays honest because it is judged on bouts plus the budget, never on summed
+shaped return.
+
+**A critic per cost** (`symmetric_ppo.py set_costs`, train.py `--cost-mode critic`,
+the default). If the costs were paid in the reward, they would share the one critic
+with the outcome's ±10. Its error on who wins is far bigger than any head jolt, so
+the cost's part of the advantage would be lost in that noise, and its weight would
+follow the outcome's variance through the reward and advantage normalisation. So
+the priced costs stay out of the reward and get a value network of their own, as in
+PPO-Lagrangian (Ray et al. 2019; AlphaStar and van Seijen et al. 2017's Hybrid Reward
+Architecture split the critic the same way):
+
+- **The stage** leaves the cost out of the reward and puts each step's signals in
+  info `cost_signal` (`costs.priced` order). Rehearsal workers have none, so they
+  count as 0.
+- **The cost critic** is a separate MLP (obs → 256 → 128 → one output per cost, ELU)
+  with its own Adam, starting at 0 everywhere. It is not part of the policy: it is
+  saved beside the zip as `<base>_costcritic.pt` (latest and best only, not
+  checkpoints or pool snapshots), so opponents, bouts, `capacity_check` and every
+  other loader of policies are unchanged. A chunk resumed from latest.zip takes its
+  sidecar; one starting from a champion starts a fresh one.
+- **The rollout replay** (`worker_rollouts.py`) values the rollout with it, bootstraps
+  timeouts with it as SB3 does the task's, and runs the same GAE per cost.
+- **Each minibatch's advantage** is
+  `(A_task_normalised − Σ λ_k (A_k − mean A_k)) / (1 + Σ λ_k)`. The costs' advantages
+  are centred but not scaled. Scaling them to unit variance would blow up a
+  near-silent cost's critic noise. So λ prices one unit of cost advantage against
+  one std of the task's: the defaults are `w0` 0.5 in [0.02, 10], about 10x what
+  `--cost-mode reward` wants. The `1 + Σλ` keeps the step size steady as λ grows.
+- **Its loss** is the MSE on the cost returns, plus the mirror loss's critic share
+  when that is on.
+- **TensorBoard** logs `train/cost_value_loss`, `train/cost_ev_<name>` (the cost
+  critic's explained variance) and `train/cost_lambda_<name>`.
+
+`--cost-mode reward` pays `weight x signal` in the reward instead (terms
+`cost_<name>`), for an A/B. A 2-worker smoke run, 2026-11-26: cost value loss 0.16 →
+0.04, explained variance 0 → 0.1 over a few rollouts, the task critic's unchanged
+(0.85), and a resumed chunk took the saved critic.
+
+**Adding a cost**: a signal function and an entry in `COSTS`, then a rule under the
+rung's `costs`. Candidates: energy past a joint's stop (self-injury, `injuries.py`,
+needs `env.track_joints`), kinjite near-misses, stepping on the opponent's feet.
+
+**Not done yet:**
+
+- **PID multipliers** (Stooke et al. 2020), if the multiplicative step oscillates
+  across the budget.
+- **finetune_roster.py** (per-wrestler sumo fine-tunes) doesn't pass the multipliers
+  yet.
+
 ## 16. References
 
 | technique | source |
@@ -622,4 +750,7 @@ Neither has been climbed yet; the ladder is at harder_perturbed.
 | Function-preserving network growth | Chen, Goodfellow & Shlens 2016 (Net2Net) |
 | Strategy statistic `z`, league | Vinyals et al. 2019 (AlphaStar) |
 | Generational champions | Silver et al. 2017 (AlphaGo Zero) |
+| Shaping kept beside the outcome in self-play | Bansal et al. 2017; Won, Gopinath & Hodgins 2021; Liu et al. 2022; Haarnoja et al. 2024 |
+| Behaviour costs as Lagrangian constraints | Altman 1999 (CMDPs); Ray et al. 2019 (Safety Gym); Stooke et al. 2020 (PID Lagrangian) |
+| A critic per cost, PPO-Lagrangian advantages | Ray et al. 2019; Vinyals et al. 2019 (AlphaStar); van Seijen et al. 2017 (HRA) |
 | CMA-ES (gait tuning) | Hansen 2016; pycma |
