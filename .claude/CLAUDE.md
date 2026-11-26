@@ -52,6 +52,10 @@ Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\
 for checking viewer changes). Place the camera with `--yaw=RAD --pitch=RAD --dist=M`,
 and `--look=X,Y,Z` fixes its target (follow off). `--cards=portrait|verbose|body|none`
 starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`).
+Reach ghosts (`reach_ghosts.gd`, replay "reach" from `Wrestler.reach_ghosts`): translucent hands and
+soles in the wrestler's colour where the policy asks them to be (its targets plus the gait's, before
+the slew), an ink line from the real one; off by default, B toggles (held across replays), `--reach=1`
+starts them on. Replays recorded before 2026-11-26 have none.
 Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
 Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
 hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.

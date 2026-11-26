@@ -356,6 +356,21 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                 rows.append(r)
             hd["rows"] = rows
         data["drill_help"] = hd
+    # where each wrestler's hands and feet are asked to be (Wrestler.reach_ghosts: the action's
+    # targets plus the gait's, before the slew), for the viewer's reach ghosts (reach_ghosts.gd):
+    # [{prefix, rows (per frame: hand_l, hand_r, foot_l, foot_r centres, then foot_l, foot_r
+    # quaternions, Godot axes, flat: 20 numbers)}]
+    rlog = getattr(env, "reach_log", None)
+    if rlog and all(len(r) == len(frames) for r in rlog):
+        reach = []
+        for w, rows in zip(env.wrestlers, rlog):
+            out = []
+            for r in rows:
+                at = np.asarray(r[:12]).reshape(4, 3)
+                qs = np.asarray(r[12:]).reshape(2, 4)
+                out.append([round(x, 3) for p in at for x in _pos(p)] + [x for q in qs for x in _quat(q)])
+            reach.append({"prefix": w.p, "rows": out})
+        data["reach"] = reach
     train = _train_log(env, len(frames), values)
     if train:
         data["train"] = train

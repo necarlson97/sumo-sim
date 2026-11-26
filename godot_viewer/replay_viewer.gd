@@ -87,6 +87,7 @@ extends Node3D
 ## stream_pose(frame, t); `frames` and `play_time` are left alone.
 
 const PITCH_MIN := -1.55        # rad the orbit camera may look down (just short of straight down, where look_at flips)
+const ReachGhosts = preload("res://reach_ghosts.gd")
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
@@ -181,6 +182,7 @@ var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground
 var shake := ScreenShake.new()   # screen_shake.gd: the view jolted by the thuds (--shake=K)
 var clay_wear               # clay_wear.gd: marks left in the clay (on unless --clay=0), or null
 var show_icons := true
+var show_reach := ReachGhosts.start_on()   # reach_ghosts.gd: B toggles, held across replays
 var train_panel: Control
 var show_train := true
 var shot := {}
@@ -458,7 +460,7 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · T training · H HUD"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · B reach · T training · H HUD"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
@@ -828,6 +830,8 @@ func _build(data: Dictionary, path: String) -> bool:
 		icons.visible = show_icons
 		add_child(icons)
 		icons.setup(data, bodies)
+		if icons.reach:
+			icons.reach.visible = show_reach
 	# clay dust: the feet's slides and blows' pellets (worked out by the icons), the logged ground
 	# thuds (events "thuds": stomps, hands and bodies slapping down) and the
 	# bout-ending touch's win ring in the winner's colour, with that touch's own
@@ -1595,6 +1599,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_icons = not show_icons
 				if icons:
 					icons.visible = show_icons
+			KEY_B:
+				show_reach = not show_reach
+				if icons and icons.reach:
+					icons.reach.visible = show_reach
 			KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 				_ask_goal(event.keycode - KEY_0)
 			KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9:

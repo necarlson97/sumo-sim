@@ -80,6 +80,9 @@ extends Node3D
 ##   (stall ring)      a no-progress ending (goto_facing's stall): an ink ring on
 ##                     the clay round the feet that red fills clockwise as the
 ##                     stall clock runs, full when it ends the episode (stall_ring.gd)
+##   (reach ghosts)    where the policy asks each hand and foot to be: translucent
+##                     hands and soles in the wrestler's colour, an ink line from the
+##                     real one (reach_ghosts.gd; off by default, B toggles)
 ##   (planned footstep) recover's planned catch footstep (the footstep_plan / footstep_bonus terms):
 ##                     the planned foot's footprint at the re-aimed spot with its pay
 ##                     rings and a dashed line from the sole, then how it closed
@@ -147,6 +150,7 @@ const DriveEcho = preload("res://drive_echo.gd")
 const HintArrow = preload("res://hint_arrow.gd")
 const StallRing = preload("res://stall_ring.gd")
 const FootstepPlan = preload("res://footstep_plan.gd")
+const ReachGhosts = preload("res://reach_ghosts.gd")
 const DrillHelp = preload("res://drill_help.gd")
 const DoNot = preload("res://do_not.gd")
 const KnockStars = preload("res://knock_stars.gd")
@@ -292,6 +296,7 @@ var echo: Node3D        # drive_echo.gd, if anyone drives the other back
 var hint: Node3D        # hint_arrow.gd, if the stage gave a velocity hint
 var stall: Node3D       # stall_ring.gd, if the stage has a no-progress ending
 var footstep_plan: Node3D   # footstep_plan.gd, if recover planned a catch footstep
+var reach: Node3D       # reach_ghosts.gd: where the hands and feet are asked to be (B toggles)
 var drill_help: Node3D  # drill_help.gd, if a strategy drill's helpers acted
 var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
 var _goal_at: Array = []    # per frame, world [x, z] or null
@@ -408,6 +413,13 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			footstep_plan = spm
 		else:
 			spm.free()
+	var rg := ReachGhosts.new()
+	if rg.setup(data, bodies, _geoms, colour):
+		rg.visible = false     # (the viewer shows them: replay_viewer.gd show_reach)
+		add_child(rg)
+		reach = rg
+	else:
+		rg.free()
 
 
 ## An arrow per outside push: shaft and head along +Y from the tail at 0 to the
@@ -1518,6 +1530,8 @@ func update(t: float) -> void:
 		stall.update(t)
 	if footstep_plan:
 		footstep_plan.update(t)
+	if reach:
+		reach.update(t)
 	if drill_help:
 		drill_help.update(t)
 	var dazed := {}

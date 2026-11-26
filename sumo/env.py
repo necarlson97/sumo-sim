@@ -616,6 +616,9 @@ class SumoEnv(gym.Env):
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.help_log = []        # per frame, what a drill's helpers did (Stage.help_row: a dict, None = nothing)
         self.speed_log = []       # per frame, [asked, actual] planar m/s of A's hips (Stage.speed_readout stages; None = not asking)
+        # per wrestler, per frame: where its hands and feet are asked to be (Wrestler.reach_ghosts:
+        # centres hand_l, hand_r, foot_l, foot_r, then the feet's quaternions), the viewer's reach ghosts
+        self.reach_log = [[] for _ in self.wrestlers]
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "strain": [], "hits": [], "strikes": [], "feet": [],
@@ -902,6 +905,8 @@ class SumoEnv(gym.Env):
         self.stall_log.clear()
         self.help_log.clear()
         self.speed_log.clear()
+        for rl in self.reach_log:
+            rl.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -1581,6 +1586,9 @@ class SumoEnv(gym.Env):
             sl["imitate"].append({"w": round(float(imi.get("weight", 1.0)), 3), "k": round(float(self.stage._help_k), 3),
                                   "dims": [int(i) for i in dims],
                                   "to": [round(float(target[i]), 2) for i in dims]})
+        for w, rl in zip(self.wrestlers, self.reach_log):
+            at, quats = w.reach_ghosts(d)
+            rl.append(np.concatenate([at.ravel(), quats.ravel()]))
         self._record_pushes()
         self.assist_log.append(round(float(self.stage.assist_level()), 3))
         self.control_log.append(0 if self._controlled is None else 1)
