@@ -878,3 +878,261 @@ cherry-pick 79c1335` (or revert the revert). Scripts and data: `runs/probe/stren
 **What would reopen it.** The edge mattered (the policy used it twice as much once it rolled), so
 a foot that keeps a forefoot patch on the clay, a jointed toe or a rocker under the forefoot, is the
 next thing to try if running stalls with the heavy bodies' falls starting at the feet.
+
+## Is the run wall the walk/run switch? (2026-11-25): yes, and the gait's jog isn't worth using
+
+**Question.** The ramp's training difficulty sat at ~0.46 (asked top ~2.4 m/s on the median, a pass
+holding ~1.7) for ~45M steps. Is the policy stuck at the walk/run switch, and should flight be asked
+for sooner?
+
+**Tools.** `runs/probe/flight/` (scripts in `scripts/`): gate episodes (40 a body, median and giant,
+same seeds) from a copy of the run's latest.zip (15:27) as is (`base`), under
+`SUMO_GAIT_SET=v_fly0=1.6,v_fly1=3.0,swing_fly=0.65` (`fly`), and with the walk command set to its
+intent label every step (`forced`, `forced_jog.py`); `terms_by_speed.py` (reward terms, walk command,
+feet down by hips speed; a foot is down within 1.5 cm), `head_vs_flight.py`; `walk_lab.py --eval --run`
+(no policy) in `walk_lab_run.txt`.
+
+**1. It walks.** At 2-2.5 m/s both feet are down 20-25% of the time and both up ~1-2% (a run has no
+double support); almost nothing past 2.5 m/s.
+
+**2. The gait's flight never engages.** The policy's walk command averages ~0.9 at every speed (asked
+2.7-3.8 m/s, its label ~2.3 at 2.4 m/s); the jog, and the flight in it, start past +1. Moving
+`v_fly0` changed nothing untrained (identical passes, flight and time on feet). The clock reward and
+touchdown bonus read the gait's own swing share, so a run of the policy's own legs isn't paid for its
+flight, and below the jog a footstep with both feet up counts as a hop.
+
+**3. The jog is worse than what the policy does.** Forced to the label: 0/80 passes (free 9/80), falls
+sooner in every type (ramp 2.6 vs 2.8 s, running starts 0.7 vs 1.1 s, stand 2.4 vs 5.0 s), never past
+2.5 m/s, double support up to 0.45-0.48, no flight. The scripted jog alone: 35/90 grid cells up, those
+at 0.1-0.4 of the asked speed from 2 m/s. The policy is right to keep the command near +1.
+
+**4. The reward barely prices energy.** Per step at 1-3 m/s: effort -0.013, against track 0.35-0.42
+and speed pay 0.25-0.46. So nothing makes a fast walk dear (Fu et al. 2021's switch needs the energy
+cost to matter), and the calves' speed limit that ends a fast walk in people (Neptune & Sasaki 2005)
+went with the 2026-11-24 x10 vmax. The head cost (-0.24 to -0.29 a step, a little more near a
+flight) looked like a charge on running too; measured, it isn't: "Is the head cost a tax on
+speed?", below.
+
+**Verdict.** Forcing the jog by speed (as considered) would repeat the sprint hand-hold and the
+body-speed gating, which lost. The levers are incentives the policy can meet with its own legs: a
+gait clock reward and touchdown bonus run from the asked speed rather than the generator's state, an
+effort cost that matters, or a style reward from the running clips (AMP). Siekmann et al. 2021
+(periodic reward composition) back the first only in part: their gait is set by an exogenous clock
+in the reward, with no generator ("without using a motion capture dataset or reference
+trajectories"), but speed is a separate command and the swing ratio is held fixed or randomised, never
+tied to speed; tying it to the asked speed is ours, from human running (the share of a stride each
+foot is down falls with speed). Nothing changed.
+
+## Is the head cost a tax on speed? (2026-11-25): barely; the head jolts ~1 g at every speed
+
+**Question.** The head-steadiness cost (`Stage.posture_terms`: per control step `-0.1 x min((a /
+5 m/s^2)^2, 4)`, a the head site's acceleration from its velocity a step apart, so capped at -0.4
+from 10 m/s^2) reads raw acceleration. A run's bounce is about 1 g, and in flight the head falls at
+9.8 m/s^2, so it looked like a flat charge on running fast ("Is the run wall the walk/run switch?"
+lists a head cost that doesn't charge a run's bounce as a lever). Would reading the head relative to
+the chest, so the whole body's bob and a flight's fall cost nothing, lift the speed wall?
+
+**First look** (40 run gate replays from the morning's policy, ~6,000 steps, terms by hips speed):
+the cost was -0.21 to -0.26 a step below 2 m/s and -0.29 to -0.35 above, at the cap on 24-38% of
+steps below 2 m/s and 50-75% above. That read as a tax of the same size as the speed pay. It
+overstated it: the slow bins are mostly episode starts (shikiri, ramp) and the moments before falls.
+
+**Measured** (`runs/probe/headcost/`, the run's latest.zip, 12 episodes, same seeds, so the same
+trajectories): `head_check.py` scored the head term both ways (relative: the head site's velocity
+minus the chest body's, differenced a step apart, behind a temporary `SUMO_HEAD_REL` on `Run`);
+`head_parts.py` split the acceleration. Medians, m/s^2 (the cap is reached at 10):
+
+| hips m/s | 0 | 0.5 | 1.0 | 1.5 | 2.0 | 2.5 |
+|---|---|---|---|---|---|---|
+| head | 12.3 | 8.3 | 8.9 | 11.0 | 12.0 | 17.5 |
+| chest | 9.6 | 5.6 | 6.7 | 7.6 | 9.8 | 16.7 |
+| head relative to chest | 9.5 | 7.2 | 8.3 | 9.6 | 9.9 | 16.4 |
+| head, vertical / horizontal | 7.9 / 6.8 | 4.0 / 6.3 | 4.5 / 5.9 | 5.0 / 8.1 | 6.8 / 7.6 | 11.3 / 8.8 |
+| head, 3-step velocity means | 10.3 | 6.9 | 6.8 | 9.0 | 9.6 | 11.9 |
+| head term, absolute | -0.32 | -0.26 | -0.28 | -0.31 | -0.31 | -0.34 |
+| head term, relative to chest | -0.28 | -0.22 | -0.26 | -0.28 | -0.28 | -0.33 |
+
+**Findings.**
+- The head jolts at about 1 g at every speed, walking at 0.5 m/s included, as much side to side as
+  up and down. Most of it is the head moving on the trunk, not the body's bob, and it isn't
+  step-to-step noise (a 3-step average barely lowers it).
+- So the cost is close to a constant -0.25 to -0.35 a step. From 1 to 2.5 m/s it grows by ~0.07 a
+  step, while the speed pay grows by ~0.36 (0.24 per m/s on the median): a mild brake, not the wall.
+- Reading it relative to the chest takes ~0.03 off at every speed. Not worth an A/B; the switch was
+  reverted without training.
+- Near its cap everywhere, the cost gives almost no gradient toward a steady head on any rung. The
+  policy has lived with a ~1 g head since the walk rungs.
+
+**Verdict.** Not a lever for the run. A head cost that teaches a steady head would need a scale
+that isn't saturated by ordinary walking (`head_jitter_scale` 5 m/s^2 against a typical 7-12), or
+an allowance near today's level. The windowed form the drills use (`head_window` 1.5 s, `head_allow`
+0.5) alone wouldn't do it: at 7-12 m/s^2 the per-step cost is ~2-6 before the cap, and its 1.5 s
+average stays far above 0.5, still near the ceiling. The scale is the knob. That changes every
+rung's reward and is a look question, not a speed one. Nothing changed.
+
+## Does paying for flight make it run? (2026-11-25): no; it falls sooner
+
+**Question.** "Is the run wall the walk/run switch?" found the gait clock's rewards read the
+generator's own swing share, so with the walk command near +1 they paid a fast walk and docked a
+run's flight as hops. Paid for flight however the legs make it, does the policy start to run?
+
+**Built.** `stages.Locomotion.clock_ask` (off by default; `--stage-set clock_ask=1,clock_v0=..,
+clock_v1=..,clock_top=..`): `clock_swing` gives the clock's stance / swing windows and the touchdown
+bonus the larger of the gait's swing share and the asked speed's, 0.5 at `clock_v0` x sqrt(k) m/s
+rising evenly to `clock_top` by `clock_v1`, so a footstep with both feet up counts as a run's. The
+policy's actions don't change, so a paired probe (same snapshot and seeds) changes only the pay.
+
+**A/B** (runs/probe/clock; arms from median_run at 1112.7M, the ladder's arguments, 12 envs; gate
+episodes 40 a body, median and giant, same seeds; flight = both feet over 1.5 cm):
+
+| at 5M | control | weak (1.8 -> 3.0 m/s, top 0.6) | strong (1.5 -> 2.5, top 0.62, contact_weight 0.6) |
+|---|---|---|---|
+| clock ask at the trained ~2.3 m/s | none | ~8% of the stride in the air | ~19% |
+| paid, the policy's fast walk vs a run | | ~0.04 a step | ~0.1 |
+| gate passes, median / giant | 7 / 5 | 4 / 3 | 5 / 0 |
+| flight / double support, 2-2.5 m/s | 1.1% / 0.22 | 1.6% / 0.25 | 0.6% / 0.25 |
+| steps at 2.5-3 m/s (double support) | 63 (0.21) | 73 (0.18) | 152 (0.07) |
+| on feet: ramp / running / stand | 3.1 / 1.1 / 6.0 s | 3.1 / 1.2 / 5.3 s | 2.8 / 0.95 / 4.4 s |
+| training ramp difficulty | 0.44 | 0.46 | 0.48 |
+
+Paired, the strong arm passed none the control failed and failed 7 it passed (p ~0.016). The strong
+arm tried a run's footfalls more often at the top end (more steps at 2.5-3 m/s, less double support
+there) and fell sooner for it; between 2 and 2.5 m/s it walked as before.
+
+**Verdict.** Paying for flight doesn't make a run while the body can't stay up through one: every
+arm falls within ~1-3 s whatever it is asked, as the march, sprint and gating tries found (docs/running.md:
+"what's missing is balance at speed"). The control was promoted (median_run_v6 archived);
+`clock_ask` stays in the code, off. Next to look at: why the running starts (mid-stride from motion
+capture) fall within ~1 s: what gives way in the first flight.
+
+## What holds the ramp at ~1.35 m/s? (2026-11-26): short quick steps; nothing untrained lifts it
+
+**Question.** After the 2026-11-26 retarget (2.5 m/s top, accel dial, `ramp_ok` 0.9) the run rung
+trained 55M steps with gate success flat at 0.19-0.30: ramp 0 and lunge ~0 at the gate in every eval,
+and the ramp's training difficulty slid 0.48 -> 0.40 (a 1.5 m/s top at 1.5 m/s^2 on the median).
+What limits it?
+
+**Tools.** `runs/probe/ramp/` (scripts in `scripts/`): `ramp_rec.py` plays ramp episodes only, gate
+judging, eval bodies, 8 seeds each (7000+), from a copy of latest.zip at 08:41 (`snap/`), logging per
+step hips speed, walk command and label, foot loads, gait state, trunk pitch, capture point, the feet's
+target slew, and (`SUMO_MUSCLE_SAT`) muscle limits; replays beside each log. `--foot-speed` patches
+the feet's `TARGET_SPEED`; `--stride-body C` patches the gait to size strides for the body's speed
+from walk command C up, without the jog below +1. `ramp_stats.py`, `foot_gap.py`.
+
+**1. A ceiling, not a fall.** Asked top 1.5 / 1.9 / 2.25 / 2.5 m/s (accel 1.5): hips over the hold
+1.35 / 1.32 / 1.26 / 1.18 m/s, peaks ~1.4-1.8 whatever is asked; passes 24/40, 0, 0, 0; falls 0 / 2 /
+9 / 9. Asked for more, it goes slower. At 3 m/s^2 (the gate's) 14 fall. Every body alike (giant worst).
+
+**2. It speeds up by cadence, not stride.** Steps a second 3.0 -> 3.5 and step length 0.45 -> 0.36 m
+as the ask rises 1.5 -> 2.5 (people at 1.3 m/s: ~1.9 steps/s, ~0.7 m). The capture point sits
+0.4-0.5 m ahead of the centre of pressure throughout: always falling forward, caught by quick short
+steps. Double support 0.12-0.13, flight 0.01-0.04. The walk command stays 0.95-1.15 (label 1.6-2.3),
+so the gait sizes its strides for its own ~0.6-0.85 m/s.
+
+**3. The feet's target slew cap (2.5 m/s, opened only by the jog) binds 75-95% of control steps, but
+it is filtering, not holding the run back.** The policy asks for foot targets ~10 cm from where they
+are in every direction, stance as much as swing (forward lag in swing only +3 to +6 cm). Raised
+untrained to 6 m/s: 0/40 at 1.5 m/s (from 24/40), steps 5 a second, 0.23 m long; at 2.5, 22 falls (9).
+
+**4. Muscles bind at strength, not speed.** 25-45% of physics steps at capacity (ankle, hip
+rotation / extension / abduction, knee), almost none shortening fast: the PD's big target errors,
+consistent with 3.
+
+**5. Strides sized for the body's speed below the jog** (`--stride-body 0.8` / `0.5`): 18/40 at 1.5 m/s
+(24), and at 2.5 more falls (17 against 9), steps 5 a second. Forcing the command to its label: 36/40 fall
+(as 2026-11-25's `forced`).
+
+**Verdict.** The policy's fast walk is a local optimum it is tuned to: every untrained change to the
+chain around it (slew, stride sizing, the jog) makes it worse, so none of these probes can say whether
+the change would help once trained. What they agree on: past ~1.35 m/s it gets faster only by
+stepping quicker and shorter, never longer, with its foot commands noisy enough that the slew cap is
+its smoothing. Next, if any: a trained A/B of one of them (a jitter cost on the feet's targets with the
+cap raised, or body-sized strides), or a ramp the policy can meet (training difficulty is already
+below the gate's 2.5 m/s by 1 m/s).
+
+## Opening the slew with a jitter cost (2026-11-26): it fell apart as the limits opened
+
+**Question.** The limits the jog opens (hands' and feet's target slew, the feet's orientation slew,
+the joint PD's velocity target) hold every walk-command-near-+1 move to speeds no person is held to
+(a punch's hand ~8-10 m/s against the 4 m/s cap). Open them always and price the jitter they smoothed?
+
+**Change** (switches, off by default): `SUMO_OPEN_LIMITS` (`sumo/wrestler.py`: `1`, or parts
+`slew,angle,pd`; hands' and feet's slew 15 m/s, the angle slew and the PD's velocity target as at the
+jog), `SUMO_OPEN_RAMP=DELAY,SPAN` (eased in by training steps, `OPEN_K`; `SUMO_OPEN_K` judges at an
+opening), `SUMO_TARGET_JITTER=W` (`sumo/stages.py` posture_terms "jitter": W x mean over hands and
+feet of min((a / 100 m/s^2)^2, 25), a = the asked target's second difference).
+
+**Untrained** (ramp, 1.5 m/s top, median / tiny / giant x 8): nothing opened 15/24; the angle slew
+alone 12/24; the target slew alone 0/24 (18 falls); the PD's velocity target alone 0/24 (10); all
+0/20 (20). The policy's asked targets accelerate at a median ~550 m/s^2 (feet, running), ~1000 in
+drills_advanced, ~200-300 (hands): far past a person's moves, smoothed by the slew.
+
+**Trained** (from median_run at the 60M stop, 10M steps planned, `runs/probe/open/`): opened at
+once, episodes fell to ~70 steps (from ~300) everywhere, rehearsals included (stopped,
+`runs/_archive/ab_open_on_at_once`). Eased in (jitter cost from the start, closed for 1M steps, then
+opening evenly over 5M): fine while closed, then episodes fell to ~80 steps by 4M. At 5M, gate 40 a
+body on median / giant, same seeds: 0/80 (at its 0.8 opening and fully open) against the control's
+20/80; asked targets ~3x jerkier than the control's (feet 1800 vs 530 m/s^2, hands ~600 vs ~175).
+Stopped (`runs/_archive/ab_open_on_eased`).
+
+**Why.** The cost was capped at 500 m/s^2 per effector, so where the policy was (past it) it had no
+gradient toward smoother commands, and at its cap (-0.25 a step) with the falls it made ending
+episodes early pay. The opening outran what the cost could teach.
+
+**Verdict.** Opening the limits needs the jitter gone first, and a capped cost can't do that. Not
+tried: an uncapped (Huber / linear) cost, held until the jitter is near human before anything opens;
+or a low-pass filter on the asked targets in place of the speed cap (passes a fast, smooth move,
+stops the 25 Hz alternation), which can be judged untrained first.
+
+**Filters in place of the cap (untrained, same 60M policy, 2026-11-26).** `SUMO_TARGET_FILTER=HZ`
+(two low-pass poles on the hands' and feet's asked targets, the cap kept at 15 m/s as a safety stop)
+and `SUMO_TARGET_FIR=2|3` (each target averaged over the last 2 steps, or 1-2-1 over 3: the step-to-step
+alternation gone, 10 / 20 ms late). Ramp at 1.5 m/s (median / tiny / giant x 8; as is 15/24): 6 Hz
+12/24, 10 Hz 3/24, 15 Hz 1/24, FIR 2 and 3 0/24; 6 Hz plus the PD's velocity target 0/23. At 2.5 m/s
+asked the 6 Hz filter held 1.65 m/s (as is 1.24; the first past the ~1.35 ceiling) but fell in 12 of 23
+(9 of 24). Gate (40 a body, median / giant, same seeds): as is 25/80, 6 Hz 6/80 (stand 10/12 -> 1/12,
+walking 7/8 -> 0/8 under shoves), FIR 2 and 3 0/80.
+
+The less a replacement smooths large moves, the worse it does: FIR, which only removes the
+alternation, passes the policy's big one-step target jumps (which the cap spread over several steps)
+almost whole and fails everything; the 6 Hz filter, which slows big moves as the cap does but delays
+small corrections ~50 ms too, keeps some. The policy leans on the cap's exact dynamics, so no untrained
+swap can say what a trained one would do. The PD's velocity target fails with any of them.
+
+**Cap to filter, ramped (2026-11-26, `runs/probe/open/train_ramp_on.ps1`).** From the 60M run policy,
+10M steps: the hands' and feet's caps opening 2.5 / 4 -> 15 m/s while a two-pole low-pass on them
+tightens 25 -> 8 Hz (`SUMO_OPEN_LIMITS=slew`, `SUMO_TARGET_FILTER=25:8`, `SUMO_OPEN_RAMP=5e5,6e6`;
+untrained, its start 19/80 at the gate against 25/80, halfway 1/80), with the jitter cost made linear
+and uncapped (0.03 x mean max(0, a - 300) / 100). At 5M, against the control's 5M on the same seeds:
+gate 8/80 fully open (4/80 at its 0.75 opening) vs 20/80, stand under shoves 2/12 vs 9/12; but the
+ramp at a 1.5 m/s top passed 32/40 (hips 1.50 m/s) vs 10/40 (1.26), and at 2.5 m/s held 1.61 m/s
+(0.88), falling in 28/40 (20).
+
+**The jitter cost taxed exploration.** Training reward fell from ~220 to ~-60 from 0.6M steps, before
+the cap had opened much. The cost read the actions training samples: their noise (std ~0.48) alone
+makes the asked targets jerk ~1800-3300 m/s^2 median (the deterministic policy ~200-550), so it was a
+~0.6-a-step charge the policy could only dodge by falling sooner. The first arm (`ab_open_on`) had the
+same flaw. A jitter pressure belongs on the policy's mean output, in the loss (CAPS, Mysore et al.
+2021), not in the reward. Stopped (`runs/_archive/ab_ramp_on_jitter`); relaunched without the cost as
+`runs/_live/ab_ramp_nj`.
+
+**Without the jitter cost (`runs/_live/ab_ramp_nj`, `runs/probe/open/train_ramp_nj.ps1`).** The same
+ramp, no cost. Training reward slid 270 -> ~100 while the cap opened (to 6.5M), then climbed back to
+~160-180 (control ~250), episodes back to ~270 steps. At 10M against the control's 10M, same seeds,
+fully open:
+
+| | control 10M | ramp_nj 10M |
+|---|---|---|
+| gate (median / giant x 40) | 25/80 | 14/80 (paired: 14 control-only, 3 ramp-only) |
+| stand / walking under shoves | 10/12, 8/8 | 3/12, 3/8 |
+| running starts | 4/16 | 5/16 |
+| ramp 1.5 m/s top: passes, hips | 14/40, 1.26 m/s | 31/40, 1.44 |
+| ramp 2.5 m/s top: hips, falls | 0.96, 12/40 | 1.62, 18/39 |
+| at 2.5: walk command, jog share, double support, flight | 1.22, 0.26, 0.15, 0.06 | 1.49, 0.61, 0.06, 0.17 |
+| asked-target jitter, running (feet / hands, median) | 600 / 210 m/s^2 | 430 / 180 |
+
+With the cap gone the policy uses the gait's jog (command past +1, jog share 0.61), double support
+drops and flight appears: a run, for the first time. Its commands are smoother than the control's.
+What it lost is recovering from shoves; still well below the control at 10M, though training is
+climbing back. Not tried yet: the PD's velocity target (the brake toward standing still on every fast
+joint), the likeliest thing still holding back quick catch steps.

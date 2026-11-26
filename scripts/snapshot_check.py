@@ -91,7 +91,7 @@ def make(case: str, args):
         return env, FrozenPolicy(args.policy)
     if case == "ramp":               # run's ramp episode (stages.Run): the asked speed rising, then held
         env = SumoEnv("run", record=True)
-        env.set_dials({"speed": 0.6, "ramp": 3.0})
+        env.set_dials({"speed": 0.6, "accel": 3.0})
         env.stage.force_type = "ramp"
         return env, FrozenPolicy(args.policy)
     if case == "running":            # run's running start (stages.Run, sumo/run_starts.py): mid-stride from tick 0

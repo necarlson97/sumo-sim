@@ -194,7 +194,7 @@ class Session:
         if dials:
             state = difficulty_mod.load(run_dirs.path(self.run)) or {}
             vals = difficulty_mod.dial_values(dials, float(state.get("difficulty", 0.0)))
-            for k in ("speed", "ramp"):
+            for k in ("speed", "accel"):
                 if k in vals:
                     run.set_dial(k, vals[k])
         return float(run.top_speed(self.env)), float(run.rise_rate(self.env)), float(run.decel)

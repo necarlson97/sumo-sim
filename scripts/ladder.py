@@ -146,14 +146,18 @@ LADDER = [
     # intent_label: the walk command asking for the asked speed, labelled every step (env
     # _intent_row, imitation rows at this weight); Run.guide_weight pays the feet for following
     # the gait while past a walk, fading over 10M-30M rung steps.
-    # Dials: speed 20% -> 100% of the top (~0.8 m/s asked at difficulty 0, where the walk is
-    # reliable; was 35%, ~1.4 m/s, past what the scripted gait holds, until 2026-11-24), ramp: s
-    # from 0 to the top (5 -> 1.4; every type's rise rate, and the ramp type's: stages.Run; was a
-    # fixed 3 m/s^2), shoves from 0, lunge: the m x k a lunge episode covers by 0.5 s for a success.
+    # Dials (retargeted 2026-11-26: a 2.5 m/s top, reached fast; acceleration is what the tachiai
+    # needs): speed 20% -> 60% of the gait's top (~0.8 -> 2.5 m/s on the median; 3.3 at 1.5; was
+    # 20% -> 100%, ~4.15 m/s, where the gate's ramps fell), accel: m/s^2 every type's asked speed
+    # rises at (0.5 -> 3, 4.25 at 1.5; was "ramp", 5 -> 1.4 s from 0 to the top), shoves from 0,
+    # lunge: the m x k a lunge covers by 0.5 s for a success (0.375 at 1 = 3 m/s^2 held; was 0.6).
+    # Success also asks the ramp's hold at 0.9 x the top (was 0.7) and a lunge's hips at 0.9 x the
+    # top at the finish line (stages.Run ramp_ok, lunge_cross_ok). scored: so best.zip is
+    # re-scored under these rules at its next keep_best.
     dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.6, metric=("track", 0.5), also=[("face_hips", 0.8)],
+         chunk=5e6, max_steps=60e6, gate=0.6, scored="top-2.5-2026-11-26", metric=("track", 0.5), also=[("face_hips", 0.8)],
          eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5,
-         difficulty=dict(speed=(0.2, 1.0), ramp=(5.0, 1.4), push=(0.0, 0.6), lunge=(0.1, 0.6))),
+         difficulty=dict(speed=(0.2, 0.6), accel=(0.5, 3.0), push=(0.0, 0.6), lunge=(0.1, 0.375))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent

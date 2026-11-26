@@ -195,6 +195,31 @@ to 150%), `push` (0 up, shoves as in walk_perturbed), and the lunge's own (below
 **Gate**: track >= ~0.5 at the dials' tops, falls low, `face_hips`, and the lunge's
 launch metric.
 
+**Retargeted 2026-11-26: a 2.5 m/s top, reached fast.** What the tachiai needs is getting up
+to speed quickly, not a top speed; the gate's ramps were falling while holding ~4.15 m/s (the
+gait's top, the old 100%) and the ramp type's difficulty sat at ~0.46 for ~50M steps. Now
+(ladder.py's run rung, `stages.Run`):
+
+| dial | 0 | 1 (the gate) | 1.5 |
+|---|---|---|---|
+| `speed` (x the gait's top) | 0.2, ~0.8 m/s | 0.6, ~2.5 m/s (median; 2.4 tiny, 2.65 giant) | 0.8, ~3.3 m/s (under the command's ceiling, so the overshoot is askable) |
+| `accel` (m/s^2, every type's rise; replaces `ramp`, s from 0 to the top) | 0.5 | 3.0: 2.5 m/s in ~0.85 s | 4.25 (an OVERSHOOT dial) |
+| `lunge` (m x k by 0.5 s) | 0.1 | 0.375 (= 3 m/s^2 held, the ramp's; was 0.6, ~4.8 m/s^2) | 0.375 |
+| `push` | 0 | 0.6 | 0.9 |
+
+Success: the ramp's hold at `ramp_ok` 0.9 x the top (was 0.7: ~2.25 m/s mean over the 3 s
+hold); a running start's at `running_ok` 0.7 (as before); a lunge finished, the launch
+distance, and the hips at `lunge_cross_ok` 0.9 x the asked top as they cross the line (still
+running there: the launch test alone passes a big first step and a stumble, the line speed
+alone a slow build over 2.4-3.8 m, which needs only 0.8-1.3 m/s^2). The gate's numbers are
+unchanged (success 0.6, track 0.5, face_hips 0.8 on every eval body). Each type's difficulty
+was carried over (difficulty.json): `running` x2 (same asked speed), `lunge` to the same
+launch distance, `ramp` to 0.5 (~1.7 m/s top at ~1.75 m/s^2: its speed and acceleration
+can't both be kept on one difficulty), the rest as they were (same shoves). First look,
+best.zip of 2026-11-25 23:28 at the new gate dials (median, 4 each): ramps all up through
+the 0.85 s rise and the 3 s hold, ending at ~0.75-0.8 x 2.46 m/s (none at the 0.9 mean), lunges and running
+starts falling, stands fine.
+
 **Rehearsal**: the usual rule (every earlier rung not contained in a later one) plus the
 worked-on rungs above it; the teacher spreads the shares.
 
@@ -325,31 +350,38 @@ details), as planned below, with these choices:
 - Where it starts: the run policy at 5M covered 0.05-0.1 m by 0.5 s and fell within 2 s
   (it falls from the plain shikiri start too).
 
-**Rebuilt 2026-11-25: on a ring, braking for the far bales.** The lunge was asked to stop
-on a clock (1.5 s, half the episodes), wherever it was, on a floor with no ring, so it
-stopped with room to spare and never learned where the edge is. Now (the docstring has the
-details):
+**Reworked 2026-11-25: a race to a finish line on a ring.** The lunge was asked to stop
+on a clock (1.5 s, half the episodes), wherever it was, on a floor with no ring. A first
+rework (commit 1d8217b) braked for the far bales along a 4 m/s^2 curve; it was dropped the same
+day: getting up to speed is the point, and slowing down (catching yourself, a henka) belongs
+to the tachiai rung, where the opponent stops you. Now (the docstring has the details):
 
-- **Start**: the flat floor's drawn ring is real for lunges (`ring_out_loses`, touching past
-  `ring_radius` is out). The hips start `lunge_back` 0.45-1.9 m behind the centre (fists at
-  the shikiri-sen .. heels at the own bales), facing across: 2.2-3.7 m to the stop line, a
-  `lunge_margin` 0.4 m inside the far bales. The observation already carried the ring
+- **Start**: the flat floor's drawn ring is real for lunges. The hips start `lunge_back`
+  0.45-1.9 m behind the centre (fists at the shikiri-sen .. heels at the own bales), facing
+  across: 2.2-3.7 m to the finish line, `lunge_margin` 0.35 m inside the far bales (so no foot
+  need touch outside: lunges never teach that stepping out is fine). Touching outside before
+  the line is out (`ring_out_loses`, off past it). The observation already carried the ring
   (centre, distance to the edge), even on the flat floor.
-- **Command**: the top until the hips' own forward speed reaches the braking curve
-  sqrt(2 `lunge_brake` (4 m/s^2) x distance to the stop line), i.e. until, at the speed
-  actually reached, there's just room to stop; then the curve down to 0 at the line, then
-  stand. (A first cut braked by the asked top, ~4.1 m/s: on short runs that began braking
-  at 0.7 s with the body at 0.8 m/s.) The 50/50 keep-running / stop is gone: stopping at
-  the edge is also what a henka asks for.
-- **Pay**: the launch pay until braking begins, not for a fixed 1.5 s. A fall pays it back
-  if it comes within `lunge_grace` 0.5 s of braking's start (so no diving into the brake),
-  and going out always does; a later fall just ends the episode.
-- **Success**: the 0.5 s distance as before, and up at the 4 s end within `lunge_near`
-  0.5 m of the stop line, hips under 0.3 m/s. New metrics: `lunge_peak` (whole episode),
-  `lunge_brake_v` (`_fr`), `lunge_run`, `lunge_left`.
+- **Command**: the top throughout; no stop.
+- **Pay, minimum time**: per-step speed pay summed over a fixed distance is about the same
+  whatever the speed (~distance / (v_top dt): 28-36 for 2.3-3 m), and the run's per-step pay
+  (tracking, gait, guide, alive) would make a slower lunge worth more, so in lunges only the
+  launch pay is paid (until the line, a guide) plus `lunge_bonus` 30 once the body has stayed up
+  `lunge_tail` 0.3 s past the line; the episode then ends (terminated). Discounting (gamma 0.99
+  at 50 Hz) makes a sooner finish worth more: ~15 per s of bonus. The posture costs still
+  apply (the head cost is the big one, ~15 per s running, itself a time cost). A fall or out
+  before the bonus pays all the launch pay back.
+- **Success**: finished, and the 0.5 s distance as before (`episode_success` counts the
+  terminated finish via info "lunge_finished"). Metrics: `lunge_cross_t`, `lunge_cross_v`
+  (`_fr`), `lunge_avg_v`, `lunge_peak` (`_fr`), `lunge_run`, `lunge_left`.
+- **Why it won't spill into other rungs**: the context is unique: the shikiri crouch with the
+  top speed asked from step 0. No walk, crouch-walk or goto rung asks for anything near it, and
+  rehearsal keeps them practised. Inside the run rung the ramp and running types ask the top
+  too but ramp up or start mid-run; if they turn reckless, a stronger signal (asking lunges past
+  the top, or a "charge" strategy code) is the next step.
 - First look (the 2026-11-25 run policy, trained on the old lunge, speed dial 0.6, 8 seeds):
-  full speed until 0.3-0.6 m short of the stop line, braking asked at 1.4-2.2 m/s; it ran
-  out in 7/8 (it had learned the timer, not the edge).
+  3 finished (crossing at 2.3-2.7 s, 1.6-1.8 m/s, averaging 1.0-1.3 m/s), 4 fell, 1 went out
+  sideways; none a success (0.14-0.17 m by 0.5 s against the dial's 0.6).
 
 Getting off the mark as fast as possible: mostly training for the tachiai, and the
 launch a run from a standstill then uses.

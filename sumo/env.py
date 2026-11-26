@@ -698,6 +698,18 @@ class SumoEnv(gym.Env):
     def set_progress(self, steps: int):
         """Training steps done so far on the current ladder rung (for stage curricula;
         a rehearsal worker's stages stay finished)."""
+        ramp = os.environ.get("SUMO_OPEN_RAMP", "")
+        if ramp:                          # (wrestler.OPEN_K: the open limits eased in, every worker)
+            from . import wrestler as _w
+            delay, span = (float(x) for x in ramp.split(","))
+            if getattr(self, "_open_from", None) is None:
+                self._open_from = steps
+            _w.OPEN_K = float(np.clip((steps - self._open_from - delay) / max(span, 1.0), 0.0, 1.0))
+        pd = os.environ.get("SUMO_PD_RAMP", "")
+        if pd:                            # (wrestler.OPEN_PD_K: the PD's velocity target eased in)
+            from . import wrestler as _w
+            a, b = (float(x) for x in pd.split(","))
+            _w.OPEN_PD_K = float(np.clip((steps - a) / max(b - a, 1.0), 0.0, 1.0))
         if self.rehearsal:
             return
         for s in self.stages:
