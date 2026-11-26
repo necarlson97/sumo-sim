@@ -32,6 +32,7 @@ const SkyShader = preload("res://venues/sunset_sky.gdshader")
 # (where it is is the venue's: venue.gd sun_time / sun_date, from the dohyo's compass)
 @export var sun_size := 2.6                # degrees, radius
 @export var ring_step := 0.55
+@export var sun_flat := 0.85               # height over width: squashed by the low air (1: round, a high day sun)
 @export_group("Smog")
 @export var smog_top := 9.0                # degrees
 @export var smog_amount := 0.55
@@ -57,6 +58,7 @@ const SkyShader = preload("res://venues/sunset_sky.gdshader")
 @export var shade_reach := 0.35
 @export var dot_scale := 18.0
 @export var seed := 0
+@export var cloud_light := 0.0             # OK-HSL lightness added to the clouds' body, shade and rim (a day sky's whiter clouds)
 @export var fog_affect := 0.1              # how much the venue's fog covers the sky
 
 var _mat: ShaderMaterial
@@ -116,10 +118,12 @@ func _make(v: Node) -> void:
 	for k in ["cloud_scale", "cloud_wind", "coverage", "puffiness", "rim_width", "shade_reach", "dot_scale"]:
 		m.set_shader_parameter(k, get(k))
 	m.set_shader_parameter("seed", float(seed) * 0.137)
-	m.set_shader_parameter("rim", _hsl(v, 0.92, 0.95, 0.11))
-	m.set_shader_parameter("body_toward", _hsl(v, 0.79, 0.46, 0.0))     # a shade under body_away: backlit
-	m.set_shader_parameter("body_away", _hsl(v, 0.84, 0.49, 0.02))      # #edc9bc on the volcanics' red
-	m.set_shader_parameter("cloud_shade", _hsl(v, 0.70, 0.31, -0.038))   # #b48382, a quarter of the way to white
+	var cl := cloud_light
+	m.set_shader_parameter("sun_flat", sun_flat)
+	m.set_shader_parameter("rim", _hsl(v, minf(0.92 + cl * 0.5, 0.99), 0.95, 0.11))
+	m.set_shader_parameter("body_toward", _hsl(v, minf(0.79 + cl, 0.99), 0.46, 0.0))     # a shade under body_away: backlit
+	m.set_shader_parameter("body_away", _hsl(v, minf(0.84 + cl, 0.99), 0.49, 0.02))      # #edc9bc on the volcanics' red
+	m.set_shader_parameter("cloud_shade", _hsl(v, minf(0.70 + cl, 0.99), 0.31, -0.038))   # #b48382, a quarter of the way to white
 	m.set_shader_parameter("ink", _hsl(v, 0.96, 0.75, 0.16))     # the clouds' outline: sun-coloured, #fcf4dd on the volcanics' red
 	_mat = m
 

@@ -87,6 +87,37 @@ const Pillows = preload("res://spectator_pillows.gd")
 	set(v):
 		brace_every = v
 		changed()
+@export_group("Pieces")
+# (Caldera's bowl has them all; Prism Hall's octagonal rings drop the stadium's
+# fins, columns, outer wall and podium band, and run its stairs through a vomitory)
+@export var fins := true:
+	set(v):
+		fins = v
+		changed()
+@export var columns := true:          # the steel columns (and their braces)
+	set(v):
+		columns = v
+		changed()
+@export var outer_wall := true:       # the wall and its coping behind the concourse
+	set(v):
+		outer_wall = v
+		changed()
+@export var podium_band := true:      # the podium's coping and coloured band
+	set(v):
+		podium_band = v
+		changed()
+@export var vom_portal := true:       # the dark portal and lintel at a vomitory's back (false: an open slot, for stairs)
+	set(v):
+		vom_portal = v
+		changed()
+@export var skip_sides := PackedInt32Array():   # sections with no tiers or seats (their concourse stays): room for something else
+	set(v):
+		skip_sides = v
+		changed()
+@export var keep_clear := PackedVector3Array(): # (x, z, radius) in this node's frame: no seats there (props among the stands)
+	set(v):
+		keep_clear = v
+		changed()
 @export_group("Roles")
 @export var concrete := "paper"
 @export var concrete_side := "tint"
@@ -94,6 +125,10 @@ const Pillows = preload("res://spectator_pillows.gd")
 @export var trim := "light"
 @export var band_role := "strong"     # the podium's coloured band
 @export var tread_outline := 0.0      # m: ink outlines on the tiers (0: none, toon shading only)
+@export var nose_round := 0.0:        # m: the radius each tier's front top edge is rounded to (0: sharp)
+	set(v):
+		nose_round = v
+		changed()
 
 var _sectors: Array = []      # [Node3D, outward direction (local)]
 
@@ -118,6 +153,30 @@ func _trap(s0: float, s1: float, u0 := -1.0, u1 := 1.0, abs_gap := 0.0, side := 
 	return PackedVector2Array([Vector2(s0 * t * u0, -s0), Vector2(s0 * t * u1, -s0), Vector2(s1 * t * u1, -s1), Vector2(s1 * t * u0, -s1)])
 
 
+## One tier from the floor to `top`, between apothems s0 and s1 (a split
+## half with `side`), its front top edge rounded to `nose_round`: the tier set
+## back by the radius, a strip under the edge, and a round along it (capped).
+func _tier(st: SurfaceTool, s0: float, s1: float, top: float, side: int) -> void:
+	var rr := minf(nose_round, minf(tread * 0.4, riser * 0.4))
+	if rr <= 0.0:
+		VenueMesh.extrude_into(st, _trap(s0, s1, -1, 1, vom_width, side), 0.0, top)
+		return
+	VenueMesh.extrude_into(st, _trap(s0 + rr, s1, -1, 1, vom_width, side), 0.0, top)
+	VenueMesh.extrude_into(st, _trap(s0, s0 + rr, -1, 1, vom_width, side), 0.0, top - rr)
+	var e := _trap(s0 + rr, s1, -1, 1, vom_width, side)
+	var a := Vector3(e[0].x, top - rr, e[0].y)
+	var b := Vector3(e[1].x, top - rr, e[1].y)
+	VenueMesh.tube_into(st, a, b, rr, 12)
+	for end in [[a, a - b], [b, b - a]]:          # caps (a vomitory's side shows them)
+		var o: Vector3 = end[0]
+		var w: Vector3 = (end[1] as Vector3).normalized()
+		var u := w.cross(Vector3.UP).normalized()
+		for j in 12:
+			var a0 := TAU * j / 12.0
+			var a1 := TAU * (j + 1) / 12.0
+			VenueMesh.tri(st, o, o + (u * cos(a0) + Vector3.UP * sin(a0)) * rr, o + (u * cos(a1) + Vector3.UP * sin(a1)) * rr, w)
+
+
 func _top_row_y() -> float:
 	return podium + (rows - 1) * riser
 
@@ -140,32 +199,41 @@ func _make(v: Node) -> void:
 		put(sec, Transform3D(_basis(i), Vector3.ZERO))
 		_sectors.append([sec, _basis(i) * Vector3.FORWARD])
 		var vom := i in vom_sides
-		var st := SurfaceTool.new()        # tiers
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for k in rows:
-			var s0 := inner + k * tread
-			var s1 := s0 + tread
-			var top := podium + k * riser
-			if vom and k < vom_rows:
-				for side in [-1, 1]:
-					VenueMesh.extrude_into(st, _trap(s0, s1, -1, 1, vom_width, side), 0.0, top)
-			else:
-				VenueMesh.extrude_into(st, _trap(s0, s1), 0.0, top)
-		var tiers := st.commit()
-		_add(sec, tiers, _toon(v, concrete, 0.0), tread_outline, v)
+		var skip := i in skip_sides
+		if not skip:
+			var st := SurfaceTool.new()        # tiers
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for k in rows:
+				var s0 := inner + k * tread
+				var s1 := s0 + tread
+				var top := podium + k * riser
+				if vom and k < vom_rows:
+					for side in [-1, 1]:
+						_tier(st, s0, s1, top, side)
+				else:
+					_tier(st, s0, s1, top, 0)
+			var tiers := st.commit()
+			_add(sec, tiers, _toon(v, concrete, 0.0), tread_outline, v)
 		# the concourse behind, and its outer wall
 		var cb := _back()
 		var cy := _top_row_y() + riser
-		_add(sec, VenueMesh.extrude(_trap(cb, cb + concourse), 0.0, cy), _toon(v, concrete_side, 0.0), 0.0, v)
-		_add(sec, VenueMesh.extrude(_trap(cb + concourse, cb + concourse + 0.4), 0.0, cy + wall_height), _toon(v, concrete_side, 0.0), 0.016, v)
-		_add(sec, VenueMesh.extrude(_trap(cb + concourse - 0.05, cb + concourse + 0.5), cy + wall_height, cy + wall_height + 0.18), _toon(v, trim, 0.0), 0.012, v)
+		if vom and vom_rows >= rows and not vom_portal:      # an open slot runs through the concourse too
+			for side in [-1, 1]:
+				_add(sec, VenueMesh.extrude(_trap(cb, cb + concourse, -1, 1, vom_width, side), 0.0, cy), _toon(v, concrete_side, 0.0), 0.0, v)
+		else:
+			_add(sec, VenueMesh.extrude(_trap(cb, cb + concourse), 0.0, cy), _toon(v, concrete_side, 0.0), 0.0, v)
+		if outer_wall:
+			_add(sec, VenueMesh.extrude(_trap(cb + concourse, cb + concourse + 0.4), 0.0, cy + wall_height), _toon(v, concrete_side, 0.0), 0.016, v)
+			_add(sec, VenueMesh.extrude(_trap(cb + concourse - 0.05, cb + concourse + 0.5), cy + wall_height, cy + wall_height + 0.18), _toon(v, trim, 0.0), 0.012, v)
 		# the podium's coping and coloured band (not on a doorway section: they ran across its gap)
 		var half0 := inner * t
-		if not vom:
+		if not vom and not skip and podium_band:
 			_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.1, 0.36), trim, Vector3(0, podium + 0.05, -inner - 0.12), 0.012)
 			_box(sec, v, Vector3(2.0 * half0 - fin_thick, 0.26, 0.04), band_role, Vector3(0, podium - 0.32, -inner + 0.01), 0.0)
-		else:
+		elif vom and vom_portal:
 			_vomitory(sec, v)
+		if not fins and not columns:
+			continue
 		# the fin at this section's left corner (between it and the one before)
 		var c := Vector3(-t, 0, -1).normalized()
 		var k_c := 1.0 / cos(PI / sides)
@@ -176,7 +244,10 @@ func _make(v: Node) -> void:
 			Vector2((inner + 0.25) * k_c, podium + fin_over),
 			Vector2(cb * k_c, top_back),
 			Vector2(cb * k_c, 0.0)])
-		_add(sec, VenueMesh.fin(prof, Vector3.ZERO, c, fin_thick), _toon(v, concrete_side, 0.0), 0.018, v)
+		if fins:
+			_add(sec, VenueMesh.fin(prof, Vector3.ZERO, c, fin_thick), _toon(v, concrete_side, 0.0), 0.018, v)
+		if not columns:
+			continue
 		# the column on that corner, and the braces to the next one
 		var ca := column_apothem()
 		var foot := c * ca * k_c
@@ -267,9 +338,11 @@ func pillows(group: int) -> Array:
 		var b := _basis(i)
 		var yaw := -TAU * i / sides + xf.basis.get_euler().y
 		var vom := i in vom_sides
+		if i in skip_sides:
+			continue
 		for r in rows:
 			var s := inner + r * tread + tread * 0.5
-			var half := s * t - fin_thick * 0.5 - 0.32
+			var half := s * t - (fin_thick * 0.5 if fins else 0.0) - 0.32
 			var n := int(floor(2.0 * half / seat_gap)) + 1
 			var span := (n - 1) * seat_gap
 			for j in n:
@@ -277,6 +350,12 @@ func pillows(group: int) -> Array:
 				if vom and r < vom_rows and absf(u) < vom_width * 0.5 + 0.3:
 					continue
 				var local := b * Vector3(u, podium + r * riser, -s)
+				var clear := false
+				for kc in keep_clear:
+					if Vector2(local.x - kc.x, local.z - kc.y).length() < kc.z:
+						clear = true
+				if clear:
+					continue
 				var at: Vector3 = xf * local
 				var score := s - 4.0 + Pillows.OFF_MIDDLE * absf(u) + r * 0.2
 				out.append({"at": at, "yaw": yaw, "score": score, "group": group * 100000 + k, "kind": "row", "cushion": false})

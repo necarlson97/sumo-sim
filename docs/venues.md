@@ -198,6 +198,12 @@ night, tsuijibei, torii, hinadan of graves, a sakura. Built: see Status.)
   wrestlers' toon shading readable: test against the follow cams early.
 
 ### Angular Solids: Prism Hall (magenta-pink, 0.91): architectural
+(The user's brief, superseding the pavilion below: a modern geodesic dome of
+trussed concrete and glass sunk into a lawn, its bottom rows opaque, the door
+in the first glass row; concentric octagonal tiers; a Calder-spirit mobile
+over the ring; fire barrels with a pale blue-to-pink flame; spherical pendant
+lights; stairs from the door down to the ring, a 1970s studio camera and an
+aquarium among the stands. Built: see Status.)
 - **Kind**: a modern pavilion, all facets: a geodesic or folded-plate roof,
   stepped pyramidal stands.
 - **Look**: flat-shaded faceted surfaces in pink-greys, crisp light/shade
@@ -1174,6 +1180,177 @@ editor). `venue_value.py` passes it, as its views were set with them.
   straight down the side. Both Throne Hall smokes take `push` 0.025: a thud's
   wave only shifts them ~15 cm (the 27 kN fall in crowd_cheer_test), in
   proportion to its smack.
+
+- Prism Hall (`angular_solids.tscn`), the seventh venue: a modern geodesic
+  dome sunk into a lawn (the user's brief). New parts (all @tool), reusing
+  the other halls' systems:
+  - `geodesic_dome.gd`: an icosahedron turned vertex up, each face cut into
+    `frequency`² (5) triangles pushed out onto a sphere of `radius` (18 m)
+    round `centre_y` (1 m over the floor); triangles wholly under the floor are
+    left out. A vertex's row is its distance from the top in edges (with the
+    vertex up the rows near the equator come out almost level: row 6 lies
+    between 5.3 and 6.0 m over the centre). Every triangle reaching below row
+    `glass_rows` (6) is an opaque concrete panel (two value steps by a hash,
+    `panel_role` / `panel_role_b`), the walls of the pit; the rest are glass.
+    `ground_y()` is the lowest vertex of row `glass_rows` (6.32 m over the
+    floor), where the lawn lies, so no glass goes under it and the concrete
+    shows above it only in points, a zigzag skirt round the dome.
+    - Struts: every edge a trussed precast strut, an outer chord (`strut`)
+      in the panes' plane, an inner chord `truss_depth` (0.5 m) in and a zigzag
+      web between (`chord`), a hub at each vertex with a face square to
+      each strut meeting there (pentagons where five meet, hexagons where six
+      do; pendants hang from the hub's inner face, `hang_point()`). Ink outlines; no
+      shadows from the struts or the glass (the sun lights the room whole: a
+      net of strut shadows over the ring would fight the wrestlers).
+    - Glass (`prism_kit.gd` `glare_mat`, `glare_glass.gdshader`): one flat
+      see-through tint, unshaded, both faces, no shadow, no blur or
+      refraction; two tints by a hash (`glass_role` / `glass_role_b`, alpha
+      0.14 / 0.2). The toon glare acts as a reflection: two bright bars hung
+      round the sun, in the space of reflected directions, so a pane shows
+      them where the eye's ray reflected off it lands on a bar. They slide
+      over the pane as the camera moves and run edge to edge, cut by its
+      frame. A whole pane takes part or not by the reflection at its centre
+      (carried in CUSTOM0 by `pane_into`) lying within `glare_window` (0.6
+      rad) of the sun, so the glare passes from pane to pane rather than
+      ending mid-pane (`glint_alpha` 0.6). Outside, with the sun at your
+      back, a few panes catch it; from inside none reflect toward the sun,
+      as real glass by day. (The earlier fixed stripes, `streaks_into`, broke
+      as the camera moved.)
+    - The door: the up-pointing pane of the first glass row whose base lies
+      lowest and level (its base is at ground level: 4.17 m wide, 2.73 m to its
+      apex), the dome turned so it faces `door_bearing` (180, south). A
+      concrete vestibule passes through the pane (`door_size` 1.5 x 2.3 m,
+      `vestibule` in / out), glass double doors with bar handles at its outer
+      end, a path out over the lawn (`path_length`), and inside a solid landing
+      at the sill (`landing`), where the stair starts. The door's pane and
+      the two panes beside it (across its sloped edges) are one flat opaque
+      concrete panel (fitted through their five corners, `_door_panel`),
+      their two inner struts left out, with a notch cut for the vestibule
+      (its outline carried along the way out onto the panel's plane). The
+      panel leans in, so the door is moved in from the pane's base just far
+      enough (`_door_in()`) that the vestibule's inner end passes it by 0.3 m
+      at the roof (no open seams); the vestibule's outer end stays put and
+      the landing moves in with the sill, so the stair is steeper. The
+      door's clear height drops below `door_size.y` if the hub over the
+      panel's apex (or the chords meeting there) would reach into the
+      vestibule's 12 cm roof (`_door_h()`: 1.98 m here).
+      `door()` gives the sill, the way out and the landing's inner edge.
+    - Mounting shoes: a grey block (`shoe_role`, `shoe`) on the floor round
+      each strut where it passes down through a floor at `shoes_at` (here the
+      concourse, 4.05 m), the whole truss's depth.
+    - `rows(r)`, `apex()`, `radius_at(y)` for other parts.
+  - Seating: bleachers.gd at `sides` 8, concentric octagonal tiers (`podium`
+    0.45 m, 8 rows, 0.45 m risers: each a tier higher, so they see over the
+    row in front), seats fed as Caldera's. New settings, all on by default
+    (Caldera unchanged): `fins`, `columns` (and braces), `outer_wall`,
+    `podium_band`, `vom_portal` (false: a vomitory is an open slot, and one
+    running through every row cuts the concourse too, for a stair),
+    `skip_sides` (sections with no tiers or seats: the aquarium's) and
+    `keep_clear` ((x, z, radius): no seats there, the camera's platform),
+    `nose_round` (0: sharp; 5 cm here: each tier's front top edge rounded, a
+    capped round along it).
+    The concourse (4 m) runs out under the dome's concrete rows.
+  - `stair_flight.gd` (reusable): a straight flight of solid concrete steps
+    (each its own block to the floor, a lighter nosing strip on each), from
+    `top` to `bottom`, or with `dome` set from the dome's landing down to
+    `reach` (6 m) out on the door's bearing; 35 risers of 0.18 m down 6.3 m,
+    through the south section's full-height slot. A handrail runs down the
+    middle: posts every `post_every`, a round rail at `rail_height`, bent down
+    at the foot and out at the top. `nose_round` (4 cm) rounds each step's
+    front and side edges (each a rounded block running on under the next
+    step).
+  - `prism_mobile.gd` (the hero prop): a mobile in the spirit of a Calder,
+    hung from a hook under the apex (17.9 m over the floor); its shape is
+    TREE (wire drops, arm lengths, solids). Every arm is a thin rod bowed up a
+    little (`bow`) hung at its balance point by the lever rule on the masses
+    below each end (a solid's volume, `prism_kit.gd volume()`, or a whole
+    subtree). Solids (`prism_kit.gd solid()`, flat-shaded so every facet is
+    a crisp light or shade): an octahedron in `strong`, a cube balanced on a
+    corner in `paper`, a tetrahedron in `deep`, a small icosahedron in `gold`
+    and a pyramid in `base`. `scale_all` (2) sizes the whole mobile against
+    TREE, `solid_scale` (2.5) the solids again on top (the balance points
+    don't move: every solid scales alike), `drop_scale` (0.7) the wires
+    below the top one and `top_drop` (3.5 m) the top wire, so the lowest
+    solid stays about 9 m over the floor. `rounding` (0.07 of a solid's
+    size) rounds their edges and corners (`prism_kit.gd rounded()`: any
+    convex polyhedron swept by a ball, smooth normals on the rounding, so
+    the toon light gives each edge a crisp band).
+    Closed form on the replay clock: each arm turns about its wire at its own
+    rate (the top one is the whole mobile orbiting, `orbit` 240 s a turn; the
+    rest 70..130 s, `arm_period`, alternate ones the other way, drifting by
+    `wander`), each solid on its wire (`solid_period`). Thuds from 1.5 kN (a
+    foot's at a third) and the win touch kick every wire into a small damped
+    swing (`SWING` 0.035 rad at 5 kN, capped at 0.07), away from where it
+    landed, near instantly (`SHAKE_SPEED` 3500 m/s, sound through the
+    frame up to the hook); each wire swings at its
+    own length's pendulum rate, so the arms below lag and whip. Nothing on it
+    casts a shadow.
+  - `pendant_lights.gd` (reusable): a glowing near-white globe (unshaded,
+    ink outline) on a thin cable under a small cap, from every `every`-th
+    vertex of a dome `row` (3: fifteen at ~11 m out), drops between `drop`
+    (1.8..3.2 m) and sizes between `globe` by a hash; or a `ring` without a
+    dome. With `over` (stands with `pillows()`) and `above` > 0 the drops come
+    from the crowd instead: each globe's bottom hangs `above` (2 m here) plus
+    up to `above_spread` (0.8 m, the same hash) over the seated heads under
+    it (the highest seat within 2 m, else within 4 m: the one over the
+    stairwell hangs by the tiers beside it). `light_energy` > 0 adds a faint
+    OmniLight each (0 here: by day).
+  - `broadcast_camera.gd` (reusable): a 1970s studio camera on a pedestal, up
+    on its own platform among the east stands (flush with row 4, its seats
+    kept clear), looking at the ring: a boxy two-tone body with a `band_role`
+    stripe and the round hatches of its three pickup tubes, a long zoom lens
+    with grip rings and a flared hood, the viewfinder on top hooded toward the
+    operator, a tally lamp (`tally` lights it), a pan / tilt head with two pan
+    bars (zoom and focus grips), a skirted base on three castors, a
+    telescopic column, a steering ring, and its cable coiled on the platform.
+    A camera collider round it. It follows the bout: head, pan bars and
+    camera pan together and the camera tilts on the head, aimed at the point
+    between the wrestlers' pelvises (plan() / update(), a path at 1/30 s
+    eased by `follow_lag` 0.5 s, closed form in the replay clock); at rest it
+    looks at the ring's centre.
+  - `aquarium.gd` (reusable with bleachers' sections): the north eighth
+    (`side` 0, left out of the stands by `skip_sides`): a concrete plinth and
+    side piers, the glass front (a faint tint with the reflected glare, its
+    bars hung up over the ring: a pane per bay) on the
+    section's inner face, coping and mullions, water to `water_top` in one
+    flat tint (`water`, a pale lavender: the stable's hue turned toward blue,
+    the one cool note), a near-white bed undulating a few cm (`bed_y()`, a grid
+    with a skirt) in `pebble_bed.gdshader` (small round world-space pebbles and
+    finer grains, crisp, each a little lighter or darker: the dohyo clay's range
+    of shades, pale and all dots), clusters of faceted crystals (edges
+    rounded, `Kit.solid(..., 0.05)`), two streams
+    of translucent bubbles (`bubble.gdshader`: a faint tint, `bubble_alpha`,
+    and a crisp white rim where the surface turns edge-on; `BUBBLES` 4 a
+    stream), a school of 200 small (22 cm, `school_size`) near-white fish as boids (`fish_school.gd`, `school`: keep apart,
+    line up, close in, off the walls, bed and surface, round the crystal
+    clusters and away from the bigger fish; stepped at 20 Hz from a seeded
+    start and recorded at 10 Hz ahead of the playhead, `sim_recording.gd`,
+    looping every 600 s, played back smooth along a Catmull-Rom curve through
+    the frames, heading on its tangent (`pose()`); one MultiMesh, a tail wag in the transform) and 7
+    bigger angular fish (0.64..1.2 m, `fish_scale` 2; `fish_roles` without white, which
+    is the school's; every fish outlined in white, `fish_outline`) (diamond bodies and thin wedge
+    tails, both with rounded edges and ink outlines, `Kit.rounded()`, in
+    the stable's pinks and one gold), each swimming its own slow Lissajous
+    loop, nose along its path, tail beating; all closed form.
+  - Fire barrels: four fire_pit.gd pits on the concourse at the diagonals,
+    with a pale blue-to-pale pink flame (`hot` / `mid` / `tip`) and pink
+    embers: fire_pit.gd's new `ember_color` and `glow_color` (alpha 0: the
+    old colours from the flame, so the other halls are unchanged). No bloom
+    (`glow` 0: the soft disc read as blur), a faint light.
+  - Outside: grass.gd at `ground_y()`, faint and short in the stable's hue
+    (roles `grass`, `grass_light`, `moss`; `tip_yellow` 0), past the dome
+    (`inner` 17.2 m, which now clears the ground sheet too), and its ground
+    sheet run on as a far lawn by the new `sheet_outer` (600 m; blades only to
+    `outer`, unmasked past it). The path's and vestibule floor's tops stand
+    over the grass's slice plane so they cut it.
+  - Sky: sunset_sky.gd as a day sky: pale pink stops, the sun round (new
+    `sun_flat` 1; Caldera's 0.85 squash stays the default) at 14:40 on
+    09-20, whiter clouds (new `cloud_light`, added to their lightness), smog
+    (`smog_top` < 0), volcano and plume off. Seen through the glass.
+  - Palette (`roles`): the concrete roles (paper, tint, light, floor, haze,
+    shade) greyed to pink-greys; `band` (0.74, 0.93). Fog 8 m to 50 m at 0.55.
+  - Value (`venue_value.py`, at setup): mean dL -0.024 (worst -0.049, the
+    `low` view: the struts against the sky and the crowd).
 
 Not yet: cam_* markers in the venue (inherited, overridable) and the
 obstruction check; the announcer's and dohyo-iri's venue choice; honbasho

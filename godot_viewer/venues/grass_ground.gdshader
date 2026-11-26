@@ -12,6 +12,8 @@ uniform sampler2D mask : filter_linear, repeat_disable;
 uniform vec3 color : source_color = vec3(0.45, 0.5, 0.38);
 uniform vec3 shade : source_color = vec3(0.74, 0.72, 0.86);
 uniform float outer = 22.0;
+uniform float inner = 0.0;          // grass.gd `inner`: no sheet inside it
+uniform float sheet_outer = 0.0;    // grass.gd `sheet_outer`: the sheet runs on to here (unmasked past `outer`)
 uniform float bare = 4.05;
 uniform float grain = 0.03;
 uniform vec4 rect = vec4(0.0);    // a patch (grass.gd `rect`): min x, min z, max x, max z; zero: none
@@ -26,13 +28,14 @@ void vertex() {
 
 void fragment() {
 	vec2 p = lpos.xz;
-	if (length(p) > outer || max(abs(p.x), abs(p.y)) < bare) {
+	float r = length(p);
+	if (r > max(outer, sheet_outer) || r < inner || max(abs(p.x), abs(p.y)) < bare) {
 		discard;
 	}
 	if (rect.z > rect.x && (p.x < rect.x || p.x > rect.z || p.y < rect.y || p.y > rect.w)) {
 		discard;
 	}
-	float m = texture(mask, (p + outer) / (2.0 * outer)).r;
+	float m = max(abs(p.x), abs(p.y)) < outer ? texture(mask, (p + outer) / (2.0 * outer)).r : 0.0;
 	if (m > 0.5 / 255.0) {
 		discard;
 	}

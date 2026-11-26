@@ -215,7 +215,29 @@ in the shader's twist mode, two strands wound round each other, orbiting the ven
 point, cloud at 5000 m, its own massif left out; far_islands.gd greens its foot and tucks it into the cloud); `parts/cairn.gd` (cairn, a dozen small ones, and a
 signpost to every other hall by map bearing), `parts/hawks.gd`, `parts/lens_flare.gd` (octagonal ghosts along sun-centre, hidden when the
 depth says the sun is covered; `--flare=0`), snowflakes (drifting_ash.gd `upwind`, `corner`) and wind streaks
-(smoke_trails.gd).
+(smoke_trails.gd). Prism Hall (`angular_solids`) is a geodesic dome sunk into a pink lawn: `parts/geodesic_dome.gd`
+(an icosahedron, vertex up, `frequency` 5 on an 18 m sphere; rows count edges down from the top, every triangle
+below `glass_rows` an opaque concrete panel, the rest glass, the ground at the first glass row's lowest vertex,
+`ground_y()`; trussed concrete struts, outer chord, inner chord and zigzag web, hubs with a face square to each strut (pentagons, hexagons); glass one flat tint, two by a
+hash, with a toon glare that acts as a reflection, `venues/glare_glass.gdshader` (two bars round the sun in reflected-
+direction space, sliding over the panes as the camera moves, a pane at a time by its centre's reflection,
+`glare_window`; `prism_kit.gd` `glare_mat` / `pane_into`); the door's vestibule in the first glass row turned to
+`door_bearing` through one opaque panel over the door's pane and its two neighbours, notched for it, moved in until
+it passes the panel, a path out, a landing in, `door()`; grey mounting shoes where struts pass a floor, `shoes_at`),
+concentric octagonal
+tiers (bleachers.gd at 8 sides with its new `fins` / `columns` / `outer_wall` / `vom_portal` off, `skip_sides`,
+`keep_clear`, `nose_round`), `parts/stair_flight.gd` (solid steps from the dome's landing down through a full-height vomitory
+slot to the ring, a handrail down the middle), `parts/prism_mobile.gd` (a Calder-spirit mobile of flat-shaded
+`prism_kit.gd solid()`s hung from the apex, every arm at its lever-rule balance point, each turning slowly on the
+replay clock, the top one the whole mobile's orbit, hard thuds swaying each wire as a damped pendulum; `scale_all`,
+`solid_scale`, `drop_scale`, `top_drop`; edges rounded, `prism_kit.gd rounded()`, any convex polyhedron), `parts/pendant_lights.gd` (glowing globes hung from a dome row, `over` +
+`above`: each globe's bottom that far over the seated heads under it), `parts/broadcast_camera.gd` (a 1970s studio
+camera on a pedestal, up on its own platform among the east stands, panning and tilting to the point between the
+wrestlers, `follow_lag`), `parts/aquarium.gd` (the north section: glass front, flat
+water tint, a pebbled undulating bed `venues/pebble_bed.gdshader`, crystals, closed-form angular fish, a boids school of 200 small ones `venues/fish_school.gd` recorded ahead of the playhead, and bubbles), fire_pit.gd barrels on the concourse with a pale blue to
+pink flame (`hot` / `mid` / `tip`, new `ember_color`, `glow_color`), grass.gd outside (`inner` now also clears its
+ground sheet; `sheet_outer` runs the sheet on as a far lawn) and sunset_sky.gd as a day sky (new `sun_flat`,
+`cloud_light`; smog, volcano and plume off).
 
 The sea lab, `res://sea_lab.tscn` (`sea_lab.gd`, a bare venue: Tide Hall's `calm_sea.gd`,
 sky and light round one square pillar, `sea_lab_pillar.gd`, on a real-time clock), is for A/B-ing

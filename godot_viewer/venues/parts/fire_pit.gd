@@ -89,6 +89,8 @@ const EmberShader = preload("res://venues/fire_embers.gdshader")
 @export var rise_speed := 0.28
 @export var undraw := 0.4
 @export var ember_wind := 1.0               # share of the wind the embers take (1: blown like snow)
+@export var ember_color := Color(0, 0, 0, 0)  # the embers' colour (alpha 0: the flame's `tip`); Prism Hall's are pink under a pale blue-to-pink flame
+@export var glow_color := Color(0, 0, 0, 0)   # the bloom's and the light's colour (alpha 0: from `tip` / `mid`)
 
 var _clock_mats: Array = []          # every material on the clock
 var _wind := Vector2.ZERO     # the venue's, in this part's frame
@@ -106,12 +108,12 @@ func _make(v: Node) -> void:
 	flame_m.set_shader_parameter("mid", mid)
 	flame_m.set_shader_parameter("tip", tip)
 	var glow_m := _clocked(GlowShader)
-	glow_m.set_shader_parameter("color", tip)
+	glow_m.set_shader_parameter("color", tip if glow_color.a == 0.0 else glow_color)
 	glow_m.set_shader_parameter("strength", glow)
 	glow_m.render_priority = 2
 	var ember_m := _clocked(EmberShader)
 	ember_m.set_shader_parameter("count", embers)
-	ember_m.set_shader_parameter("color", tip)
+	ember_m.set_shader_parameter("color", tip if ember_color.a == 0.0 else ember_color)
 	ember_m.set_shader_parameter("size", ember_size)
 	ember_m.set_shader_parameter("life", ember_life)
 	ember_m.set_shader_parameter("rise_speed", rise_speed)
@@ -163,7 +165,7 @@ func _make(v: Node) -> void:
 		var lamp: OmniLight3D = null
 		if light_energy > 0.0:
 			lamp = OmniLight3D.new()
-			lamp.light_color = tip.lerp(mid, 0.4)
+			lamp.light_color = tip.lerp(mid, 0.4) if glow_color.a == 0.0 else glow_color
 			lamp.light_energy = light_energy
 			lamp.omni_range = light_range
 			lamp.shadow_enabled = false

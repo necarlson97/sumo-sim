@@ -80,6 +80,7 @@ const GroundShader = preload("res://venues/grass_ground.gdshader")
 		changed()
 @export var keep_square := -1.0            # m: half-width of a square round this node kept bare (< 0: the mound's foot)
 @export var ground := true                 # lay a sheet of the root colour under the carpet
+@export var sheet_outer := 0.0             # m: the sheet runs on past the blades to here (0: to `outer`): a far lawn (Prism Hall)
 @export var seed := 7:
 	set(v):
 		seed = v
@@ -377,11 +378,14 @@ func _ground_sheet(mask: Dictionary, c: Color) -> void:
 	m.set_shader_parameter("color", c)
 	m.set_shader_parameter("shade", Style.SHADE)
 	m.set_shader_parameter("outer", outer)
+	var far := outer if rect.has_area() else maxf(sheet_outer, outer)
+	m.set_shader_parameter("inner", 0.0 if rect.has_area() else inner)
+	m.set_shader_parameter("sheet_outer", far)
 	m.set_shader_parameter("bare", -1.0 if rect.has_area() else _bare())
 	if rect.has_area():
 		m.set_shader_parameter("rect", Vector4(rect.position.x, rect.position.y, rect.end.x, rect.end.y))
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(2.0 * outer, 2.0 * outer)
+	pm.size = Vector2(2.0 * far, 2.0 * far)
 	pm.subdivide_width = 8
 	pm.subdivide_depth = 8
 	var mi := MeshInstance3D.new()

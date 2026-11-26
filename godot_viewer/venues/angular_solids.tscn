@@ -1,0 +1,125 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/bleachers.gd" id="bleachers"]
+[ext_resource type="Script" path="res://venues/parts/geodesic_dome.gd" id="dome"]
+[ext_resource type="Script" path="res://venues/parts/stair_flight.gd" id="stairs"]
+[ext_resource type="Script" path="res://venues/parts/prism_mobile.gd" id="mobile"]
+[ext_resource type="Script" path="res://venues/parts/pendant_lights.gd" id="pendants"]
+[ext_resource type="Script" path="res://venues/parts/broadcast_camera.gd" id="camera"]
+[ext_resource type="Script" path="res://venues/parts/aquarium.gd" id="aquarium"]
+[ext_resource type="Script" path="res://venues/parts/fire_pit.gd" id="fire_pit"]
+[ext_resource type="Script" path="res://venues/parts/grass.gd" id="grass"]
+[ext_resource type="Script" path="res://venues/parts/sunset_sky.gd" id="sky"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "angular_solids"
+crowd_mode = "60%"
+band = Vector2(0.74, 0.93)
+wind = Vector2(0.05, 0.02)
+roles = {"floor": [0.78, 0.08, null], "haze": [0.94, 0.1, null], "light": [0.72, 0.12, null], "paper": [1.0, 0.08, null], "shade": [0.42, 0.14, null], "tint": [0.86, 0.12, null], "water": [0.6, 0.3, [0.68, 0.55]], "grass": [0.66, 0.2, null], "grass_light": [0.84, 0.22, null], "moss": [0.58, 0.2, null]}
+fog_begin = 8.0
+fog_end = 50.0
+fog_amount = 0.55
+floor_fade = Vector2(17, 19)
+sun_time = "14:40"
+sun_date = "09-20"
+key_min_elevation = 40.0
+
+[node name="Rings" type="Node3D" parent="Seats"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("bleachers")
+sides = 8
+inner = 7.0
+podium = 0.45
+rows = 8
+tread = 0.9
+riser = 0.45
+concourse = 4.0
+vom_sides = PackedInt32Array(4)
+vom_rows = 8
+vom_width = 2.6
+brace_every = 0
+fins = false
+columns = false
+outer_wall = false
+vom_portal = false
+skip_sides = PackedInt32Array(0)
+keep_clear = PackedVector3Array(10.6, 1.6, 1.45)
+concrete = "paper"
+concrete_side = "tint"
+band_role = "strong"
+nose_round = 0.05
+
+[node name="Dome" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("dome")
+landing = Vector2(2.8, 1.0)
+shoes_at = PackedFloat32Array(4.05)
+
+[node name="Stairs" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("stairs")
+dome = NodePath("../Dome")
+reach = 6.0
+width = 2.56
+
+[node name="Mobile" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.9, 0)
+script = ExtResource("mobile")
+
+[node name="Lights" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("pendants")
+dome = NodePath("../Dome")
+row = 3
+drop = Vector2(1.8, 3.2)
+over = NodePath("../../Seats/Rings")
+above = 2.0
+
+[node name="Camera" type="Node3D" parent="Props"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 10.6, -0.5, 1.6)
+script = ExtResource("camera")
+platform = Vector3(2.4, 2.25, 1.8)
+
+[node name="Aquarium" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("aquarium")
+
+[node name="Fires" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.55, 0)
+script = ExtResource("fire_pit")
+count = 4
+ring = 15.6
+phase = 45.0
+hot = Color(0.95, 0.97, 1, 1)
+mid = Color(0.8, 0.9, 1, 1)
+tip = Color(1, 0.8, 0.9, 1)
+ember_color = Color(1, 0.62, 0.8, 1)
+glow_color = Color(1, 0.83, 0.92, 1)
+glow = 0.0
+light_energy = 0.2
+
+[node name="Grass" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.824, 0)
+script = ExtResource("grass")
+outer = 34.0
+inner = 17.2
+density = 24.0
+height = Vector2(0.08, 0.16)
+sheet_outer = 600.0
+tip_yellow = 0.0
+
+[node name="Sky" type="Node3D" parent="Props"]
+script = ExtResource("sky")
+toward = [[0.0, 0.95, 0.42, 0.04], [5.0, 0.93, 0.38, 0.03], [15.0, 0.9, 0.32, 0.01], [35.0, 0.86, 0.27, 0.0], [60.0, 0.82, 0.24, -0.02], [90.0, 0.79, 0.22, -0.03]]
+away = [[0.0, 0.93, 0.3, 0.02], [5.0, 0.91, 0.28, 0.01], [15.0, 0.88, 0.25, 0.0], [35.0, 0.84, 0.23, -0.01], [60.0, 0.81, 0.22, -0.02], [90.0, 0.79, 0.22, -0.03]]
+below = [0.8, 0.14, 0.0]
+sun_size = 2.0
+sun_flat = 1.0
+smog_top = -2.0
+volcano_strength = 0.0
+plume_strength = 0.0
+crater_glow = 0.0
+coverage = 0.45
+cloud_light = 0.1
