@@ -29,16 +29,30 @@ extends "res://venues/venue_part.gd"
 @export var band_role := "strong"
 @export var lens_role := "deep"
 @export var metal_role := "shade"
-@export var tally := false                # the tally lamp lit (on air)
+@export var tally := true                 # the tally lamp on air: pulsing gently from the muted rose up to red
+@export var tally_saturate := 1.9         # how much more saturated the lamp gets at a pulse's height
+@export var tally_bright := 1.08          # and how much brighter (never darker than at rest)
+@export var tally_glow := 0.35            # its bloom at a pulse's height (0: none)
+@export var tally_glow_size := 0.3        # m: the bloom's radius
+@export var tally_period := 3.2           # s for one slow pulse
+@export var lens_glass := Color8(196, 186, 200)   # the lens's front glass: a soft grey, about Prism Hall's clouds' shade (the palette's roles are all too light)
 @export var follow_lag := 0.5             # s: how slowly it eases toward the wrestlers (0: stays at rest)
 
 const ReplayGeoms = preload("res://replay_geoms.gd")
+const GlowShader = preload("res://venues/spot_glow.gdshader")
 const FOLLOW_H := 1.0 / 30.0   # s between the follow path's aims
 const REST_Y := 1.4            # m: the rest aim's height over the floor at the ring's centre
 
 var _pan: Node3D = null        # turns about Y at the head
 var _tilt: Node3D = null       # turns about X at the body's centre
 var _path := PackedVector2Array()   # (yaw, pitch) per FOLLOW_H
+var _lamp_m: StandardMaterial3D = null
+var _halo_m: StandardMaterial3D = null
+var _halo: MeshInstance3D = null
+var _glow_m: ShaderMaterial = null
+var _rest_color := Color(0.9, 0.7, 0.75)   # the lamp between pulses: the muted rose of `band_role`
+var _lit_color := Color(1.0, 0.5, 0.6)     # at a pulse's height: that rose, more saturated and brighter
+var _driven := false
 
 
 func _make(v: Node) -> void:
@@ -112,11 +126,51 @@ func _make(v: Node) -> void:
 		Vector2(0.125, 0.5), Vector2(0.15, 0.52), Vector2(0.2, 0.68), Vector2(0.2, 0.7), Vector2(0.17, 0.7), Vector2(0.17, 0.69), Vector2(0, 0.69)]), lens_role, lf, 0.012, 24)
 	for at in [0.18, 0.34]:
 		put_lathe(v, VenueMesh.cylinder_profile(0.138, at, at + 0.07, 0.01, 1), metal_role, lf, 0.006, 24)
+	# the front glass, set just inside the hood's lip
+	var gl := MeshInstance3D.new()
+	gl.mesh = VenueMesh.lathe(VenueMesh.cylinder_profile(0.168, 0.655, 0.693, 0.004, 1), 24)
+	gl.material_override = Style.toon(lens_glass, 0.0)
+	put(gl, lf)
 	# the viewfinder on top, hooded toward the operator, and the tally lamp
 	put_box(v, Vector3(0.34, 0.26, 0.4), metal_role, Transform3D(Basis(), Vector3(0, 0.38, -0.12)), 0.04, 0.012)
 	put_box(v, Vector3(0.3, 0.22, 0.2), metal_role, Transform3D(Basis(), Vector3(0, 0.38, 0.17)), 0.03, 0.01)
-	var lamp: Material = v.glow_mat("strong", 1.25) if tally else _toon(v, band_role, 0.0)
-	put_mesh(Style.rounded_box(Vector3(0.05, 0.035, 0.03), 0.015), lamp, Transform3D(Basis(), Vector3(0, 0.53, -0.3)))
+	_lamp_m = null
+	_halo_m = null
+	if tally:
+		# lit: unshaded red, and a crisp see-through shell round it that swells and fades with the pulse
+		_lamp_m = StandardMaterial3D.new()
+		_lamp_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_rest_color = v.tone(band_role)
+		_lit_color = Color.from_hsv(_rest_color.h, minf(_rest_color.s * tally_saturate, 1.0), minf(_rest_color.v * tally_bright, 1.0))
+		_lamp_m.albedo_color = _rest_color
+		put_mesh(Style.rounded_box(Vector3(0.05, 0.035, 0.03), 0.015), _lamp_m, Transform3D(Basis(), Vector3(0, 0.53, -0.3)))
+		_halo_m = StandardMaterial3D.new()
+		_halo_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_halo_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_halo_m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_halo_m.albedo_color = Color(_lit_color, 0.0)
+		var hs := SphereMesh.new()
+		hs.radius = 0.12
+		hs.height = 0.18
+		_halo = put_mesh(hs, _halo_m, Transform3D(Basis(), Vector3(0, 0.53, -0.3)))
+		_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if tally_glow > 0.0:
+			# a subtle bloom (light_truss.gd's spot_glow.gdshader: a camera-facing quad, eased to nothing at its edge)
+			var gq := MeshInstance3D.new()
+			gq.mesh = QuadMesh.new()
+			_glow_m = ShaderMaterial.new()
+			_glow_m.shader = GlowShader
+			_glow_m.set_shader_parameter("color", _lit_color)
+			_glow_m.set_shader_parameter("strength", 0.0)
+			_glow_m.set_shader_parameter("size", tally_glow_size)
+			_glow_m.set_shader_parameter("facing", Vector2(180.0, 179.0))     # (from every side)
+			_glow_m.set_shader_parameter("near_fade", Vector2(0.3, 1.2))
+			gq.material_override = _glow_m
+			gq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gq.extra_cull_margin = tally_glow_size * 2.0
+			put(gq, Transform3D(Basis(), Vector3(0, 0.53, -0.3)))
+	else:
+		put_mesh(Style.rounded_box(Vector3(0.05, 0.035, 0.03), 0.015), _toon(v, band_role, 0.0), Transform3D(Basis(), Vector3(0, 0.53, -0.3)))
 	# the cable's tail off the back of the body
 	var tail := SurfaceTool.new()
 	tail.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -205,7 +259,27 @@ func plan(data: Dictionary, _win: Dictionary, _thuds: Array) -> void:
 	_aim(_path[0])
 
 
+## The tally lamp's slow, gentle pulse (closed form in the replay clock).
+func _pulse(t: float) -> void:
+	if _lamp_m == null:
+		return
+	var k := 0.5 - 0.5 * cos(TAU * t / maxf(tally_period, 0.1))     # 0..1
+	# from the muted rose up to a brighter, more saturated red, never darker than the rose
+	_lamp_m.albedo_color = _rest_color.lerp(_lit_color, k)
+	_halo_m.albedo_color = Color(_lit_color, 0.25 * k)
+	_halo.scale = Vector3.ONE * (0.85 + 0.3 * k)
+	if _glow_m:
+		_glow_m.set_shader_parameter("strength", tally_glow * (0.35 + 0.65 * k))
+
+
+func _process(_delta: float) -> void:
+	if not _driven:
+		_pulse(Time.get_ticks_msec() / 1000.0)
+
+
 func update(t: float) -> void:
+	_driven = true
+	_pulse(t)
 	if _path.is_empty():
 		return
 	var f := clampf(t / FOLLOW_H, 0.0, float(_path.size() - 1))

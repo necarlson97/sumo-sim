@@ -1235,6 +1235,13 @@ editor). `venue_value.py` passes it, as its views were set with them.
       panel's apex (or the chords meeting there) would reach into the
       vestibule's 12 cm roof (`_door_h()`: 1.98 m here).
       `door()` gives the sill, the way out and the landing's inner edge.
+    - Shadows: the frame and the pendant lamps cast theirs only from the
+      faint half of a split sun (venue.gd `soft_share` 0.2: the key light
+      at 80% casts every other shadow, a twin at 20% pointing the same way
+      casts only meshes on render layer 19, `soft_layer()`, via
+      `Light3D.shadow_caster_mask`), so the dome's net lies on the ring as a
+      faint lattice while the wrestlers' shadows keep full depth (`shadows`
+      on geodesic_dome.gd and pendant_lights.gd; off: none at all).
     - Mounting shoes: a grey block (`shoe_role`, `shoe`) on the floor round
       each strut where it passes down through a floor at `shoes_at` (here the
       concourse, 4.05 m), the whole truss's depth.
@@ -1300,7 +1307,13 @@ editor). `venue_value.py` passes it, as its views were set with them.
     kept clear), looking at the ring: a boxy two-tone body with a `band_role`
     stripe and the round hatches of its three pickup tubes, a long zoom lens
     with grip rings and a flared hood, the viewfinder on top hooded toward the
-    operator, a tally lamp (`tally` lights it), a pan / tilt head with two pan
+    operator, a soft grey front glass on the lens (`lens_glass`, about the
+    clouds' shade), a tally lamp on air (`tally`: unshaded, from the muted
+    rose of `band_role` up to that rose more saturated and a little brighter,
+    `tally_saturate` / `tally_bright`, never darker; a crisp see-through
+    shell twice its size round it swelling and fading with the slow pulse, and
+    a subtle bloom, light_truss.gd's `spot_glow.gdshader`, `tally_glow`,
+    `tally_period` 3.2 s, closed form in the replay clock), a pan / tilt head with two pan
     bars (zoom and focus grips), a skirted base on three castors, a
     telescopic column, a steering ring, and its cable coiled on the platform.
     A camera collider round it. It follows the bout: head, pan bars and
@@ -1314,7 +1327,11 @@ editor). `venue_value.py` passes it, as its views were set with them.
     bars hung up over the ring: a pane per bay) on the
     section's inner face, coping and mullions, water to `water_top` in one
     flat tint (`water`, a pale lavender: the stable's hue turned toward blue,
-    the one cool note), a near-white bed undulating a few cm (`bed_y()`, a grid
+    the one cool note; with the camera inside the tank, Tide Hall's
+    underwater lens, `underwater.gdshader`, in the water's colours: barrel,
+    depth fog, grade and vignette, the fog only along a ray's stretch inside
+    the tank, new `bounds` / `bound_count` planes, `under_lens`,
+    `under_visibility` 9 m; no surface underside or Snell's window yet; while the lens is on, the floor round the dohyo wears an opaque twin, `dohyo.gdshader`, as its fade made it transparent and so missing from the screen copy the lens reads), a near-white bed undulating a few cm (`bed_y()`, a grid
     with a skirt) in `pebble_bed.gdshader` (small round world-space pebbles and
     finer grains, crisp, each a little lighter or darker: the dohyo clay's range
     of shades, pale and all dots), clusters of faceted crystals (edges

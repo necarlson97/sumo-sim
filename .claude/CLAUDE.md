@@ -234,10 +234,12 @@ replay clock, the top one the whole mobile's orbit, hard thuds swaying each wire
 `above`: each globe's bottom that far over the seated heads under it), `parts/broadcast_camera.gd` (a 1970s studio
 camera on a pedestal, up on its own platform among the east stands, panning and tilting to the point between the
 wrestlers, `follow_lag`), `parts/aquarium.gd` (the north section: glass front, flat
-water tint, a pebbled undulating bed `venues/pebble_bed.gdshader`, crystals, closed-form angular fish, a boids school of 200 small ones `venues/fish_school.gd` recorded ahead of the playhead, and bubbles), fire_pit.gd barrels on the concourse with a pale blue to
+water tint, Tide Hall's `underwater.gdshader` lens with the camera inside the tank (its new `bounds` planes keep the fog to the tank), a pebbled undulating bed `venues/pebble_bed.gdshader`, crystals, closed-form angular fish, a boids school of 200 small ones `venues/fish_school.gd` recorded ahead of the playhead, and bubbles), fire_pit.gd barrels on the concourse with a pale blue to
 pink flame (`hot` / `mid` / `tip`, new `ember_color`, `glow_color`), grass.gd outside (`inner` now also clears its
 ground sheet; `sheet_outer` runs the sheet on as a far lawn) and sunset_sky.gd as a day sky (new `sun_flat`,
-`cloud_light`; smog, volcano and plume off).
+`cloud_light`; smog, volcano and plume off). A venue can split its sun (venue.gd `soft_share`: a faint twin
+light casts only the shadows of meshes on `soft_layer()`, render layer 19), so a structure's shadows (the dome's frame and
+lamps here) lie faint while the wrestlers' keep full depth.
 
 The sea lab, `res://sea_lab.tscn` (`sea_lab.gd`, a bare venue: Tide Hall's `calm_sea.gd`,
 sky and light round one square pillar, `sea_lab_pillar.gd`, on a real-time clock), is for A/B-ing

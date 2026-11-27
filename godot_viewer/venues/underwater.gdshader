@@ -5,7 +5,8 @@
 // colour by how far it is (from the depth buffer), darker looking down and
 // lighter looking up, the whole is colour-graded (desaturated, tinted toward
 // the water, shadows lifted) and a gradient vignette darkens the corners
-// toward the deep colour.
+// toward the deep colour. With `bounds` the water is a tank (aquarium.gd):
+// only a ray's stretch inside its walls fogs.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 
@@ -17,6 +18,8 @@ uniform vec3 water_down : source_color = vec3(0.30, 0.46, 0.62);   // ... and do
 uniform vec3 tint : source_color = vec3(0.80, 0.94, 1.0);          // the grade's multiply
 uniform vec3 vignette_color : source_color = vec3(0.18, 0.30, 0.45);
 uniform float water_y = 0.0;          // the sea's height: only the water's stretch of a ray fogs (calm_sea.gd sets it)
+uniform vec4 bounds[6];               // more walls of the water (a tank's: aquarium.gd): world planes, xyz outward normal, w offset (n.p = w on it) ...
+uniform int bound_count = 0;          // ... how many (0: open water)
 uniform float visibility = 28.0;      // m: the water's 1/e distance
 uniform float fog_max = 0.85;         // how far the fog goes over the scene
 uniform float saturation = 0.9;
@@ -48,6 +51,10 @@ void fragment() {
 	if (depth <= 1e-6) d = 1e6;          // nothing there (the sky, through the window or past the sea's edge)
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
 	if (wd.y > 1e-4) d = min(d, (water_y - cam.y) / wd.y);     // through the surface: only the water's stretch
+	for (int i = 0; i < bound_count; i++) {                       // through a tank's glass and walls: the same
+		float dn = dot(bounds[i].xyz, wd);
+		if (dn > 1e-5) d = min(d, (bounds[i].w - dot(bounds[i].xyz, cam)) / dn);
+	}
 	float f = (1.0 - exp(-d / visibility)) * fog_max;
 	col = mix(col, wc, f);
 

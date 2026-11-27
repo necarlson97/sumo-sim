@@ -17,6 +17,7 @@ const Kit = preload("res://venues/prism_kit.gd")
 const BedShader = preload("res://venues/pebble_bed.gdshader")
 const School = preload("res://venues/fish_school.gd")
 const BubbleShader = preload("res://venues/bubble.gdshader")
+const UnderShader = preload("res://venues/underwater.gdshader")
 const BUBBLES := 4       # per stream, in the air at once (the rate: BUBBLES / the rise's time)
 const BED_Y := 0.2       # m: the bed's mean top over the plinth
 const BED_WAVE := 0.045  # m: how far it rises and falls
@@ -66,6 +67,8 @@ const BED_WAVE := 0.045  # m: how far it rises and falls
 @export var fish_roles := PackedStringArray(["strong", "deep", "base", "strong", "gold"])   # (no white: that is the school's)
 @export var fish_outline := Color(1, 1, 1)   # every fish's outline, bigger and small
 @export var bubble_alpha := 0.12          # the bubbles' tint opacity inside their white rim
+@export var under_lens := true           # inside the tank the camera sees through Tide Hall's underwater lens
+@export var under_visibility := 9.0      # m: the tank water's 1/e distance
 @export var school := 200:                # small fish schooling as boids (fish_school.gd; 0: none)
 	set(v):
 		school = v
@@ -79,6 +82,13 @@ var _fish: Array = []      # [Node3D, tail Node3D, params Vector4 x 3 (rates, ph
 var _bubbles: Array = []   # [MeshInstance3D, source (section frame), seed]
 var _sec := Basis()
 var _driven := false
+var _under: MeshInstance3D = null      # the underwater lens (shown with the camera inside the tank)
+var _under_m: ShaderMaterial = null
+var _planes: Array = []
+var _planes_dirty := true
+var _floor_mi: MeshInstance3D = null     # the floor round the dohyo, and its opaque twin for the lens (below)
+var _floor_solid: ShaderMaterial = null
+var _floor_fading: ShaderMaterial = null
 var _pillars: Array = []   # crystal clusters: [Vector3(x, top, z), radius] (the tank's frame)
 var _school: RefCounted = null
 var _school_mm: MultiMesh = null
@@ -137,6 +147,35 @@ func _make(v: Node) -> void:
 	wm.cull_mode = BaseMaterial3D.CULL_BACK
 	var wmi := put_mesh(VenueMesh.extrude(_trap(inner + 0.03, outer - 0.03, pier), plinth, water_top), wm)
 	wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# the camera inside the tank sees it through Tide Hall's underwater lens
+	# (underwater.gdshader: barrel, depth fog in the water's colours, grade, vignette),
+	# the fog only along a ray's stretch inside the tank's walls and surface
+	_under = null
+	if under_lens:
+		var w: Color = v.tone(water_role)
+		var hh := w.ok_hsl_h
+		var ss := w.ok_hsl_s
+		var ll := w.ok_hsl_l
+		var um := ShaderMaterial.new()
+		um.shader = UnderShader
+		um.render_priority = 120
+		um.set_shader_parameter("water_up", Color.from_ok_hsl(hh, ss, minf(ll + 0.14, 0.95)))
+		um.set_shader_parameter("water_down", Color.from_ok_hsl(hh, minf(ss * 1.15, 1.0), maxf(ll - 0.2, 0.1)))
+		um.set_shader_parameter("tint", Color(1, 1, 1).lerp(w, 0.35))
+		um.set_shader_parameter("vignette_color", Color.from_ok_hsl(hh, ss, maxf(ll - 0.35, 0.08)))
+		um.set_shader_parameter("visibility", under_visibility)
+		um.set_shader_parameter("fog_max", 0.8)
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		_under = MeshInstance3D.new()
+		_under.mesh = quad
+		_under.material_override = um
+		_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_under.extra_cull_margin = 16384.0
+		_under.visible = false
+		put(_under)
+		_under_m = um
+		_planes_dirty = true
 	# a crisp line where the water meets the glass, a shade of the water
 	put_box(v, Vector3(2.0 * hx, 0.035, 0.02), water_role, Transform3D(Basis(), Vector3(0, water_top - 0.0175, -inner + 0.01)), 0.005, 0.0)
 	var rng := RandomNumberGenerator.new()
@@ -417,7 +456,80 @@ func update(t: float) -> void:
 		(b[0] as Node3D).visible = y < water_top - 0.05
 
 
+## The water's walls as world planes (outward normal, offset): the glass, the
+## back, the two sides and the surface; and whether `p` is inside them all.
+func _water_planes() -> Array:
+	var t := _t()
+	var pier := 0.3
+	var k := sqrt(1.0 + t * t)
+	var loc := [
+		[Vector3(0, 0, 1), -(inner + 0.03)],            # the glass (the tank lies at -Z, out past `inner`)
+		[Vector3(0, 0, -1), outer - 0.03],              # the back
+		[Vector3(1, 0, t) / k, -pier / k],              # the sides, slanting with the section
+		[Vector3(-1, 0, t) / k, -pier / k],
+		[Vector3(0, 1, 0), water_top]]                  # the surface
+	var xf := global_transform * Transform3D(_sec, Vector3.ZERO)
+	var out: Array = []
+	for pl in loc:
+		var n: Vector3 = (xf.basis * (pl[0] as Vector3)).normalized()
+		var o: Vector3 = xf * ((pl[0] as Vector3) * float(pl[1]))
+		out.append(Plane(n, n.dot(o)))
+	return out
+
+
 func _process(_delta: float) -> void:
+	if _under:
+		if _planes_dirty:
+			_planes = _water_planes()
+			var arr: Array = []
+			for pl in _planes:
+				arr.append(Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.d))
+			_under_m.set_shader_parameter("bounds", arr)
+			_under_m.set_shader_parameter("bound_count", arr.size())
+			_under_m.set_shader_parameter("water_y", 1e6)      # (out of the way: the surface is one of the bounds)
+			_planes_dirty = false
+		var cam := get_viewport().get_camera_3d()
+		var inside := cam != null
+		if inside:
+			var c := cam.global_position
+			for pl in _planes:
+				if (pl as Plane).distance_to(c) > 0.0:
+					inside = false
+					break
+			if inside and (global_transform.affine_inverse() * c).y < plinth:
+				inside = false
+		_under.visible = inside
+		_solid_floor(inside)
 	if not _driven and not _fish.is_empty():
 		update(Time.get_ticks_msec() / 1000.0)
 		_driven = false
+
+
+## The floor round the dohyo fades out far off, so it's transparent, and the
+## screen copy the lens samples is taken before transparent things are drawn:
+## seen through the lens it came out the clear colour. While the lens is on it
+## wears an opaque twin (dohyo.gdshader, the same clay with no fade; the fade
+## lies under the dome wall here anyway), its uniforms copied every frame so
+## the clay's marks keep up.
+func _solid_floor(on: bool) -> void:
+	if _floor_fading == null:
+		var vn := _venue()
+		var d: Node = vn.get_node_or_null("Dohyo") if vn else null
+		var fm: ShaderMaterial = d.get("floor_material") if d else null
+		if fm == null:
+			return
+		for c in d.get_children():
+			if c is MeshInstance3D and c.material_override == fm:
+				_floor_mi = c
+		if _floor_mi == null:
+			return
+		_floor_fading = fm
+		_floor_solid = ShaderMaterial.new()
+		_floor_solid.shader = load("res://dohyo.gdshader")
+	if on:
+		for u in _floor_fading.shader.get_shader_uniform_list():
+			var n: String = u["name"]
+			_floor_solid.set_shader_parameter(n, _floor_fading.get_shader_parameter(n))
+		_floor_mi.material_override = _floor_solid
+	elif _floor_mi.material_override == _floor_solid:
+		_floor_mi.material_override = _floor_fading

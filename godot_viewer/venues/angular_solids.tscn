@@ -15,6 +15,7 @@
 [node name="Venue" instance=ExtResource("base")]
 stable_id = "angular_solids"
 crowd_mode = "60%"
+shimpan_pillow_role = "strong"
 band = Vector2(0.74, 0.93)
 wind = Vector2(0.05, 0.02)
 roles = {"floor": [0.78, 0.08, null], "haze": [0.94, 0.1, null], "light": [0.72, 0.12, null], "paper": [1.0, 0.08, null], "shade": [0.42, 0.14, null], "tint": [0.86, 0.12, null], "water": [0.6, 0.3, [0.68, 0.55]], "grass": [0.66, 0.2, null], "grass_light": [0.84, 0.22, null], "moss": [0.58, 0.2, null]}
@@ -25,6 +26,7 @@ floor_fade = Vector2(17, 19)
 sun_time = "14:40"
 sun_date = "09-20"
 key_min_elevation = 40.0
+soft_share = 0.2
 
 [node name="Rings" type="Node3D" parent="Seats"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
@@ -55,6 +57,7 @@ nose_round = 0.05
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("dome")
 landing = Vector2(2.8, 1.0)
+shadows = true
 shoes_at = PackedFloat32Array(4.05)
 
 [node name="Stairs" type="Node3D" parent="Props"]
@@ -76,6 +79,7 @@ row = 3
 drop = Vector2(1.8, 3.2)
 over = NodePath("../../Seats/Rings")
 above = 2.0
+shadows = true
 
 [node name="Camera" type="Node3D" parent="Props"]
 transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 10.6, -0.5, 1.6)
