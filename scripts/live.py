@@ -349,6 +349,8 @@ def main():
         # (runs/<run>/body_dr.json, written when the ladder trains a randomized chunk;
         # without it the run trained on its own body alone)
         ladder.WRESTLER = wrestler
+        from sumo import human as _human   # the body schedule's level now, if the wrestler has one
+        env.set_human(_human.level_of(wrestler) if wrestler else None)   # (docs/body_pipeline.md)
         rung = ladder.BY_STAGE.get(stage)
         if info is not None:          # not a ladder run: its own dials and difficulty, not the rung's
             difficulty = own_run_dials(env, run, info, args)

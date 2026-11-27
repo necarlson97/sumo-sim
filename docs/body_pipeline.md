@@ -1,0 +1,222 @@
+# The body's pipeline, and the way to a human one
+
+From the policy's action to the body in the world, every stage that can shape or limit a
+movement, what it is now, what a human (a top sumo athlete where we can say) has, and the
+schedule that moves the trained policy from the one to the other.
+
+**The rule** (2026-11-26):
+- Where we can, match a human sumo athlete: the model must manage anything one can.
+- Where the sim has a technical stage with no human counterpart (a slew, a filter, IK, solver
+  damping), it must never be what limits a movement a human could make. The old target slew
+  failed this (`docs/experiments.md` "What holds the ramp at ~1.35 m/s?", "Opening the slew").
+- Lowering a limit with a special case ("open the PD only while jogging") is a patch, not this.
+
+Values are for the 75 kg reference man (`sumo/config.py`), scaled per wrestler by
+`strength_scale`. Source tags: [FT] full text read, [Abs] abstract only, [Snip] search snippet
+only, est. our estimate. Gathered 2026-11-26 by research agents; check an [Abs] / [Snip]
+before leaning on it.
+
+## The pipeline (policy 50 Hz, physics 200 Hz)
+
+| # | Stage | Now | Human | Kind |
+|---|---|---|---|---|
+| 1 | Action ranges: hand / foot reach (`t_pos`, `t_neg`), `FOOT_RANGE`, `TWIST_RANGE`, `GAZE_RANGE`, `PELVIS_PITCH_RANGE`, hip height, walk command top `c_top` 3.5 | | the body's reach | technical: must not limit (not audited yet) |
+| 2 | Gait generator (`sumo/gait.py`): target offsets, foot yaw / pitch, `tau_ff`, the jog share | | none (a scaffold) | technical |
+| 3 | Hands' and feet's target filter (two poles) | 8 Hz | none as such; content of human moves is under ~13 Hz (below) | technical: 8 Hz takes ~30% off a 100 ms punch's peak speed |
+| 4 | Target slews | hands / feet 15 m/s (opened 2026-11-26); head 1.5 m/s; foot angle, twist, gaze, pelvis pitch 6 rad/s (feet +14 x jog) | none | technical: head and angle slews still limit |
+| 5 | IK | 4 iterations a control step, 0.15 rad per joint per iteration (30 rad/s) | none | technical: under a pro's elbow (33 rad/s) |
+| 6 | Joint PD: `kp` = 4 x peak / rad, `kd` = 0.06 s x `kp`, velocity target `qd_des` only by the jog share | | a reference moving along the planned path, resisted deviations, modest stiffness (below) | human-like in form; values and the zero velocity target are not |
+| 7 | Effort: `kp` floor `EFFORT_FLOOR` 0.2, force cap floor `DRIVE_FLOOR` 0.15 | | co-contraction, neural drive | human in form; floor 5-8x a relaxed human's stiffness |
+| 8 | Internal model: gravity / Coriolis compensation, gait `tau_ff` | | the brain's internal model | fine |
+| 9 | Activation (first order) | 30 ms rise and fall | 10-15 ms rise, 40-50 ms fall | human goal |
+| 10 | Isometric peaks per joint and direction | `JointSpec` | measured (below) | human goal |
+| 11 | Torque-angle (Gaussian, floor `LENGTH_FLOOR` 0.25) | | measured; ends of range 0.14-0.2 | human goal |
+| 12 | Torque-velocity (Hill, `HILL_K` 0.45) | legs vmax 120 / 140 / 100 (an effective curve, 2026-11-24); arms 15-20; spine 6-8; neck 8 rad/s | sport joint speeds (below) | human goal; arms, spine, neck far short |
+| 13 | Eccentric boost | +50% | +20-40% mean, athletes to +50-80% | fine |
+| 14 | Stamina (joint and body) | `StaminaConfig` | | separate question |
+| 15 | Joint ranges, soft limits | `JointSpec.range`, `solreflimit` | adult norms; sumo flexibility unmeasured | human goal (not audited yet) |
+| 16 | MuJoCo passive joint damping | 3 N m s/rad, every joint | relaxed knee / elbow ~0.15-0.25; a 150 kg body est. 0.3-1 big joints, <=0.1 small | technical where it exceeds human: braking ~100 N m on a 33 rad/s elbow |
+| 17 | MuJoCo armature | 0.05 kg m^2, every joint | none (numerical) | technical: +25% on a sumo forearm's inertia |
+| 18 | Missing: tendons (series elasticity), passive muscle stiffness | none | half the arm's throwing power is elastic (Roach 2013) | an effective vmax stands in |
+| 19 | Sensing delay | none (one control step) | spinal reflex 40-60 ms, postural 60-120 ms, visual 150-200 ms | in our favour; adding it is a choice (open) |
+| 20 | Strength scaling | (mass x height)^0.85 | follows fat-free mass; sumo weaker per kg than other heavy athletes (Kanehisa 1997, 1998); longer fascicles (+44% VL, Kearns 2000) | open: needs a roster change |
+
+## Human values, by stage
+
+### Control (stages 3-7, 16)
+
+- **The PD's analogue.** During a move a person holds a reference travelling along the planned
+  path: a hand pushed off its path returns to it, "a moving attractor point" (Won & Hogan 1995
+  [Abs]); fast moves are braked by an antagonist burst that is part of the command (triphasic
+  EMG, Hallett, Shahani & Young 1975 [Abs]); in fast moves the virtual trajectory is N-shaped,
+  overshooting and coming back (Latash & Gottlieb 1991 [Abs]). So the honest PD is
+  `kp (q_ref - q) + kd (qd_ref - qd)` with `qd_ref` the planned (filtered) target's velocity at
+  all times: what the jog does now, everywhere. Damping toward rest is the artefact.
+- **Stiffness** scales with torque: elbow 10.2 N m/rad + 3.11 x torque, shoulder 6.6 + 3.03 x
+  torque (Franklin & Milner 2003 [FT]); ankle linear in torque (Weiss, Kearney & Hunter 1986
+  [Abs]). So ~3 x T_max per rad at maximum (ours: 4, slightly stiff) and ~0.1-0.15 x T_max per
+  rad relaxed (ours at effort 0: 0.8, 5-8x).
+- **Damping.** Elbow damping ratio 0.1-0.5, barely changed by effort (Xu & Hollerbach 1998
+  [FT]); arm endpoint damping ratio consistent across conditions (Perreault, Kirsch & Crago 2004
+  [Abs]); ankle in stance B ~0.03 N m s/rad/kg (Rouse et al. 2014 [Abs]). B/K ~0.005-0.03 s
+  (est.); ours 0.06 s.
+- **Passive damping.** Knee pendulum B ~0.16 N m s/rad (Valle et al. 2006 [FT]); whole lower
+  limb 2.24, upper 0.39 (Milan thesis [Snip]); elbow 0.22 (TU Delft [Snip]).
+- **Bandwidth.** Fastest finger tapping 6.5 Hz [Snip]; physiological tremor 7-11 Hz [Snip];
+  punch motion capture keeps content under ~12 Hz (Piorkowski, Lees & Barton 2011 [FT]). A
+  0.5 m minimum-jerk reach in 100 ms through our two-pole filter (est.): 8 Hz 9.4 -> 6.5 m/s
+  peak and 60 ms late; 15 Hz 8.1; 25 Hz 8.8. 99% of its velocity energy is under 13 Hz (9 Hz at
+  150 ms). The policy's Nyquist is 25 Hz.
+- **Hand and foot speeds.** Punch contact speeds 8-9.3 m/s, hooks to 11-12 (Piorkowski 2011
+  [FT]; Walilko, Viano & Bir 2005 [Snip]; Whiting et al. 1988 [Abs] 6.6-12.5); peak hand
+  acceleration in a 100-150 ms straight est. 150-300 m/s^2 (IMU means 66-94, [Snip]); sprint
+  swing foot relative to the hip est. 10-12 m/s.
+- **Latencies.** Short-latency stretch reflex 20-60 ms, long-latency 50-100 ms, postural ~90-100
+  ms, electromechanical delay ~10-50 ms (Nordez et al. 2009 [Abs] 11.6 ms evoked).
+
+### Muscles (stages 9-13)
+
+Anderson, Madigan & Nussbaum 2007 [FT] fits each lower-limb direction in our form (young active
+men, 75 kg x 1.75 m): isometric hip ext / flex 207 / 145, knee 210 / 112, ankle PF / DF 122 / 42
+N m; knee extension's vmax ~20 rad/s, K 0.33 (dynamometers top out at 8.7 rad/s and understate
+sport). Holzbaur et al. 2007 [FT]: elbow flex / ext 80 / 61, shoulder abd / add 74 / 94, wrist
+26 / 14. Neck ext / flex / lat / twist 52 / 30 / 36 / 15 (Vasavada, Li & Delp 2001 [Abs]);
+trunk twist 91 (McGill 1991 [Abs]).
+
+Joint speeds in sport, rad/s:
+
+| | measured | source | ours |
+|---|---|---|---|
+| shoulder internal rotation, pitching | 115, to ~157 | Fleisig et al. 2017 [FT]; Roach et al. 2013 [FT] | 15 |
+| elbow extension, pitching / straight punch | 40-42 / 22-41 (pro 33) | same; Boira Bernabeu 2016 [Abs] | 20 |
+| upper trunk / pelvis rotation (world), pitching | 19 / 10 | Fleisig 2017 [FT] | spine 6-8 |
+| thigh in stance at 10 m/s | ~10 (mean) | Clark, Meng & Stearne 2020 [FT] | hip 120 (effective) |
+| knee extension, late swing | ~20 | [Snip] | 140 (effective) |
+
+Roach 2013: elastic energy stored in arm cocking supplies about half the rotation's power, and
+"the triceps alone are not powering" the elbow's 2434 deg/s. So an effective vmax standing in
+for tendons is as justified for the arms as for the legs.
+
+Activation: 10 / 40 ms (Zajac 1989, OpenSim's defaults), 15 / 50 ms (Thelen 2003). Eccentric:
+1.2-1.4x isometric voluntary, athletes higher (Hahn 2018 [FT]). Torque-angle ends of range:
+knee extension 0.14 at full extension, plantarflexion 0.17 plantarflexed, hip extension 0.20
+hyperextended (Anderson 2007).
+
+## The schedule: from the trained body to the human one
+
+One level, **H** from 0 (the body the live policy trained on, 2026-11-26: hands' and feet's slew
+15 m/s behind an 8 Hz filter, velocity target only by the jog) to 1 (the human goal). Each
+factor below has its own window of H and lerps across it, in an order chosen so the factors that
+only add capability come first and the ones that remove a crutch the policy leans on come last,
+each alone in its window (so a drop in success points at one factor).
+
+| window of H | factor (decisions) | past (H at the window's start) | goal |
+|---|---|---|---|
+| 0.00-0.08 | `reach` (8): vmax shoulder flex / abd 15 -> 30, rotation 15 -> 120, elbow 20 -> 50, spine 6 / 8 -> 20 / 25, neck 8 -> 15; elbow 75 / 55 -> 90 / 70, shoulder abd / add 70 / 100 -> 85 / 110 N m | as now | sport speeds with an effective (tendon) curve; trained-level arm strength |
+| 0.08-0.16 | `technical` (8): head slew 1.5 -> 15 m/s, angle slews 6 -> 30 rad/s (behind a two-pole filter eased in from 50 to 18 Hz), IK step 0.15 -> 0.4 rad | as now | never the limit |
+| 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
+| 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), armature 0.05 -> 0.01 | 3, 0.05 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
+| 0.30-0.56 | `velocity` (40): the PD's velocity target outside the jog, 0 -> 1 | jog only | always |
+| 0.56-0.72 | `gains` (16): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
+| 0.72-1.00 | `filter` (24): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+
+A factor's step is its window's width over its decisions, so it takes at least that many
+(~180k steps each): ~100 in all, ~18M steps if nothing ever holds. The velocity target gets the
+most: it broke the rung once (2026-11-26, opened over 6M steps by the clock, episodes halved and
+no recovery in 9M).
+
+**Deferred** (written, `only=` probes them, out of the schedule):
+- (`passive` was here until 2026-11-27: its chatter with fast activation turned out to be the
+  one-filter activation's peak hold, below; with the pair it holds still, so it is scheduled.)
+- `angle_floor`: `LENGTH_FLOOR` 0.25 -> 0.15 changed nothing on 144 episodes: the floor only
+  binds at the shoulders' extremes. Our Gaussian torque-angle curves are broader than Anderson
+  2007's; the widths are what to match, not the floor.
+
+**Each episode** draws its own h from [H - 0.05, H] (clipped at 0), so the policy sees a spread
+just behind the frontier, never past it. Only wrestler A's body follows it: B is driven by
+frozen policies (drill dummies, earlier rungs' bests), so B stays at H = 0 until those are
+retrained.
+
+**Pacing** (train.py `HumanCallback`, `human.Pacer`): H moves only by success, like difficulty, but on a signal
+difficulty doesn't move: the rehearsed stages (beaten rungs at fixed dials). Each rehearsed
+stage's success rate is kept over its last episodes; the reference is its rate over the first
+window at the level the pacer started from. Every window, R = the episodes-weighted mean of
+(rate / reference), each capped at 1.2:
+- R >= 0.9 and the rung's own difficulty hasn't fallen since H last moved: H += step;
+- R < 0.75, or the rung's difficulty fell: H -= step, floored at its high water - 5 steps;
+- else hold.
+A decision reads 300 rehearsal episodes; a stage counts once it has 20 and a reference of at least 0.1. Episodes begun before H
+last moved don't count. H, its high water, references and history live
+in a ladder-wide file (`runs/_live/<wrestler>_human.json`), so they carry across chunks and rungs.
+
+**Judging.** Ladder evals, forward checks, probes and the live viewer read H from that file and
+run at it (no spread), so a gate is judged on the body it trained on. At H = 1 the body is the
+goal and the schedule is done; then the rung's gates are the usual ones.
+
+**Not in v1** (each needs a decision or more evidence): sensing delay (stage 19); strength by
+fat-free mass and fascicle length (20); joint ranges (15) and action ranges (1) audited against
+norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaffold (2).
+
+## Running it
+
+- **Code.** `sumo/human.py` (factors, `body_at`, `Pacer`, the state file); `Wrestler.set_human`
+  (filter, slews, IK step, PD gains, velocity target, the PD stiffness following the peaks) and
+  `MuscleModel.set_human` (vmax, peaks, activation rise / fall, length floor);
+  `SumoEnv.set_human(level, spread, only)` (the per-episode draw, A's joint damping and
+  armature; `snapshot.MODEL_FIELDS` carries those two); `train.py --human FILE
+  [--human-spread S] [--human-hold]` (`HumanCallback`).
+- **Never set, nothing changes.** H = 0 reproduces the 2026-11-26 live body bit for bit (that
+  body was SUMO_OPEN_LIMITS=slew, SUMO_TARGET_FILTER=8: the run, stand_perturbed and
+  drills_advanced episodes compared step by step), and with no schedule the body is as built
+  (the SUMO_* switches still apply).
+- **Starting.** `.venv\Scripts\python.exe -m sumo.human --start median` writes
+  `runs/_live/median_human.json` at level 0; ladder.py picks it up at its next start
+  (`human.use_state`: SUMO_HUMAN_STATE for its evals and pools, `--human` to each chunk). The
+  first decision window takes the references. `--show median` prints the state, `--set median L`
+  moves the level by hand, `--table` prints every factor's values at a few levels.
+- **Watching.** Each decision prints in `runs/<run>.log` as `human body up / down / hold: level
+  ... R ...  | stage rates`. live.py and probe.py run at the current level.
+- **Probes.** `env.set_human(1.0, 0.0, "velocity")` puts one factor alone at its goal;
+  `runs/probe/human/factor_probe.py CONFIG N` runs the snapshot policy that way on six stages.
+
+## What the untrained probes said (2026-11-26)
+
+The run policy at 1228.7M steps (`runs/probe/human/snap`), 24 episodes a stage (seeds 20000+),
+each factor alone at its goal (`factor_probe.py`), successes:
+
+| | stand_pert. | walk_pert. | harder_pert. | run | drills_simple | drills_adv. | all |
+|---|---|---|---|---|---|---|---|
+| H = 0 (the live body) | 4 | 15 | 11 | 8 | 5 | 4 | 47 |
+| reach | 1 | 13 | 9 | 8 | 5 | 5 | 41 |
+| technical | 3 | 16 | 10 | 9 | 6 | 5 | 49 |
+| activation | 2 | 0 | 4 | 2 | 2 | 2 | 12 |
+| passive | 3 | 12 | 7 | 8 | 4 | 5 | 39 |
+| velocity | 0 | 0 | 1 | 7 | 0 | 0 | 8 |
+| gains | 2 | 6 | 7 | 1 | 5 | 3 | 24 |
+| filter | 0 | 0 | 0 | 2 | 2 | 1 | 5 |
+| angle_floor | as H = 0, to the bit | | | | | | 47 |
+| all at the goal | 0 (~1 s) | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- `reach`, `technical` and `passive` cost little untrained; `activation`, `velocity` and the
+  `filter` cost the most: the policy leans on the lags and smoothing it trained with. Those
+  are what the pacing is for.
+- "All at the goal" fell within a second everywhere, with joints at ~78 rad/s from H 0.34 on.
+  Not the policy: a fixed pose held with no policy (`hold.py`, rms of the physics-step
+  velocity's second difference at full effort) jitters 3-7 rad/s at the ankles once
+  activation is fast and any joint damping is lowered, against ~0 for every other combination.
+  A per-joint stable PD (Tan, Liu & Turk 2011, on the mass matrix's diagonal) halved it but
+  added jitter on its own, so it was taken out; `passive` was deferred instead.
+- With `passive` out, the v1 set held still at full effort (<= 0.4 rad/s), and its levels
+  untrained on walk_perturbed shorten episodes from ~750 steps (H 0-0.08) to ~300 (0.24) and
+  ~60-100 (0.4 on): falls, the policy's to learn.
+- 2026-11-27: the first live climb stalled at H 0.21-0.23 (activation 3/4 there) for ~32M steps
+  while the run rung fell from 0.25 to 0.05 success. The cause was the model, not the human
+  speeds: activation was one filter per joint switching between rise and fall time, which acts
+  as a peak hold on an oscillating target (slow to reverse, quick to grow). Untrained, five
+  stages x 24 (`act_probe.py`): H 0 50 / 120, rise alone 46, fall alone 44, both in one filter
+  17, both as an agonist / antagonist pair (each group its own activation, torque their
+  difference) 54. `MuscleModel.torque` now uses the pair whenever rise and fall differ (equal:
+  the one filter, as before, to the bit). The chatter blamed on activation + `passive` above
+  was the same thing: with the pair, `hold.py` at full effort is <= 0.01 rad/s for both.
+- H = 0 reproduces the 2026-11-26 live body bit for bit (wrestler B included, which stays at
+  H = 0), and snapshots restore bit-exact with the schedule on (`snapshot_check.py` at H 0.5).

@@ -68,6 +68,8 @@ def main():
     if wrestler:
         os.environ["SUMO_WRESTLER"] = wrestler
     ladder.WRESTLER = wrestler
+    from sumo import human as _human
+    _human.use_state(wrestler)   # (judge at the body schedule's level, docs/body_pipeline.md)
     rung = ladder.BY_STAGE.get(stage, {})
     kw = {}
     if rung.get("opponent"):

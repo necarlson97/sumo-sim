@@ -269,6 +269,79 @@ class RehearseTeacherCallback(BaseCallback):
         return True
 
 
+class HumanCallback(BaseCallback):
+    """sumo/human.py's schedule: every worker's episodes at the level (each drawn from
+    [level - spread, level]), the level paced by the rehearsing workers' success against
+    their references (human.Pacer; docs/body_pipeline.md "Pacing"), the rung's own
+    difficulty as a brake. State in `path`, shared by the ladder's rungs."""
+
+    def __init__(self, path: str, spread: float, reh_idx: list[int], rehearse: list[str],
+                 difficulty_cb=None, hold: bool = False):
+        super().__init__()
+        from sumo import human
+        self.human, self.path, self.spread, self.hold = human, path, spread, hold
+        self.reh = set(reh_idx)
+        self.one_stage = rehearse[0] if len(rehearse) == 1 else None
+        self.dcb = difficulty_cb
+        self.pacer = human.Pacer.from_state(human.load(path))
+        self.began, self.moved_at = {}, -1
+
+    def _rung(self):
+        a = getattr(self.dcb, "adapter", None)
+        return None if a is None else float(a.difficulty)
+
+    def _set(self):
+        self.model.get_env().env_method("set_human", self.pacer.level, self.spread)
+
+    def _on_training_start(self):
+        self._set()
+        self.moved_at = self.num_timesteps
+        p = self.pacer
+        print(f"human body: level {p.level:.3f} (high water {p.high_water:.3f}, spread {self.spread:g}"
+              f"{', held' if self.hold else ''}; {'references ' + str(p.refs) if p.refs else 'references to take'})  "
+              + " ".join(f"{k} {v:.2f}" for k, v in self.human.levels(p.level).items() if v > 0), flush=True)
+        if not self.reh:
+            print("human body: no rehearsing workers, so the level holds", flush=True)
+
+    def _on_step(self) -> bool:
+        n = self.num_timesteps
+        infos, dones = self.locals.get("infos", []), self.locals.get("dones", [])
+        p = self.pacer
+        for i in self.reh:
+            if i >= len(dones) or not dones[i]:
+                continue
+            began = self.began.get(i, -1)
+            self.began[i] = n
+            if began < self.moved_at:
+                continue                    # begun before the level last moved
+            info = infos[i]
+            st = info.get("stage") or self.one_stage
+            if st is None:
+                continue
+            trunc = bool(info.get("TimeLimit.truncated", False))
+            p.add(st, diff_mod.episode_success(st, not trunc, trunc, info))
+        if self.hold or not p.ready():
+            return True
+        rung = self._rung()
+        was = p.level
+        move, R, rates = p.decide(rung)
+        what = {2: "references taken", 1: "up", -1: "down", 0: "hold"}[move]
+        print(f"[{n:>10d}] human body {what}: level {was:.3f} -> {p.level:.3f}"
+              + (f"  R {R:.2f}" if R is not None else "") + (f"  rung {rung:.2f}" if rung is not None else "")
+              + (f" (ref {p.rung_ref:.2f})" if p.rung_ref is not None else "")
+              + (f"  ups held {p.hold_ups}" if p.hold_ups else "")
+              + "  | " + " ".join(f"{k} {v:.2f}" for k, v in sorted(rates.items())), flush=True)
+        if move in (1, -1):
+            self._set()
+            self.moved_at = n
+            p.history.append([int(n), round(p.level, 6)])
+        self.human.save(self.path, p.state())
+        return True
+
+    def _on_training_end(self):
+        self.human.save(self.path, self.pacer.state())
+
+
 class ImitateCallback(BaseCallback):
     """Hands each helped step's info["imitate"] (stages.Stage.imitation) to the model
     (SymmetricPPO.note_imitate) with its rollout step, for the helped imitation."""
@@ -509,6 +582,12 @@ def main():
     ap.add_argument("--opponent-wrestlers", default=None,
                     help="opponent bodies, redrawn each episode: 'roster' (everyone but --wrestler), "
                          "'median', or comma-separated wrestler ids")
+    ap.add_argument("--human", default=None,
+                    help="sumo/human.py's body schedule: its state file (the ladder's runs/_live/<wrestler>_human.json); "
+                         "every worker runs at its level, paced by the rehearsing workers' success")
+    ap.add_argument("--human-spread", type=float, default=0.05,
+                    help="each episode's h drawn from [level - spread, level]")
+    ap.add_argument("--human-hold", action="store_true", help="run at the level without moving it")
     ap.add_argument("--body-difficulty", "--body-dr", dest="body_difficulty", type=float, default=0.0,
                     help="body randomization: each episode a made-up wrestler spread over this share of the "
                          "league (0 = off, 1 = all of it); see roster.random_athlete")
@@ -899,6 +978,9 @@ def main():
     bench_cb = bench.callback(bench_venv)
     if bench_cb is not None:
         cbs.append(bench_cb)
+    if args.human:
+        dcb = next((c for c in cbs if isinstance(c, DifficultyCallback)), None)
+        cbs.append(HumanCallback(args.human, args.human_spread, reh_idx, rehearse, dcb, args.human_hold))
     if args.imitate > 0:
         cbs.append(ImitateCallback())
     cb = CallbackList(cbs)

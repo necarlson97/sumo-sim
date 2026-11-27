@@ -107,6 +107,12 @@ class MuscleModel:
         _muscle_test(specs, self.peak, self.vmax)
         self._sat = _sat_register([sp.name for sp in specs], self.n)
         self.act_tau = ACTIVATION_TAU / activation_speed
+        self.act_fall = self.act_tau          # deactivation (sumo/human.py splits them; equal: as before)
+        self.length_floor = LENGTH_FLOOR
+        # the built values, for sumo/human.py's schedule to scale from (set_human)
+        self.names = [s.name for s in specs]
+        self.base_vmax, self.base_peak = self.vmax.copy(), self.peak.copy()
+        self.base_act_tau = self.act_tau
         self.diesel = float(diesel)
         self.tachiai = float(tachiai)
         self.cfg = stamina
@@ -114,8 +120,34 @@ class MuscleModel:
         self.effort_w = self.peak / self.peak.sum()
         self.reset()
 
+    def set_human(self, hb):
+        """Scale from the built values to sumo/human.py's HumanBody `hb` (None: the built ones)."""
+        from . import human
+        self.vmax, self.peak = self.base_vmax.copy(), self.base_peak.copy()
+        self.act_tau = self.act_fall = self.base_act_tau
+        self.length_floor = LENGTH_FLOOR
+        self.effort_w = self.peak / self.peak.sum()
+        if hb is None:
+            return
+        from .config import ARM, LEG, NECK, SPINE
+        spec = {s.name: s for s in SPINE + NECK + ARM + LEG}
+        r = hb.vmax_goal_share
+        for j, name in enumerate(self.names):
+            if r > 0.0 and name in human.VMAX_GOAL:
+                self.vmax[j] = self.base_vmax[j] * human.lerp(1.0, human.VMAX_GOAL[name] / spec[name].vmax, r)
+            if r > 0.0 and name in human.PEAK_GOAL:
+                for row, goal in enumerate(human.PEAK_GOAL[name]):
+                    was = spec[name].pos_peak if row == 0 else spec[name].neg_peak
+                    self.peak[row, j] = self.base_peak[row, j] * human.lerp(1.0, goal / was, r)
+        self.act_tau = self.base_act_tau * hb.act_rise
+        self.act_fall = self.base_act_tau * hb.act_fall
+        self.length_floor = hb.length_floor
+        self.effort_w = self.peak / self.peak.sum()
+        self.act = np.stack([np.maximum(self.tau, 0.0), np.maximum(-self.tau, 0.0)])
+
     def reset(self, body_stamina: float = 1.0, joint_stamina: float = 1.0):
         self.tau = np.zeros(self.n)
+        self.act = np.zeros((2, self.n))      # the +q / -q groups' activations (as torque), when split
         self.joint_stamina = np.full((2, self.n), float(joint_stamina))
         self.body_stamina = float(body_stamina)
         self.effort = np.zeros((2, self.n))    # last effort per group, 0..1
@@ -137,7 +169,7 @@ class MuscleModel:
 
     def fresh_capacity(self, q: np.ndarray, qd: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Capacity (2, n) from length + velocity only, and concentric speed (2, n)."""
-        f_len = np.maximum(LENGTH_FLOOR, np.exp(-((q[None, :] - self.opt) / self.width) ** 2))
+        f_len = np.maximum(self.length_floor, np.exp(-((q[None, :] - self.opt) / self.width) ** 2))
         # + group shortens when qd > 0, - group shortens when qd < 0
         v = np.stack([qd, -qd]) / self.vmax                      # >0 concentric, <0 eccentric
         conc = clip(v, 0.0, 1.0)
@@ -164,7 +196,17 @@ class MuscleModel:
         """Clip desired torque to the current limits and pass it through activation."""
         cap = self._cap
         target = np.minimum(np.maximum(tau_des, -cap[1]), cap[0])
-        self.tau += (target - self.tau) * min(1.0, dt / self.act_tau)
+        if self.act_fall == self.act_tau:
+            self.tau += (target - self.tau) * min(1.0, dt / self.act_tau)
+        else:
+            # an agonist / antagonist pair: the +q and -q groups each activate (act_tau) and
+            # relax (act_fall) on their own, the torque their difference, so a reversal is one
+            # group relaxing while the other rises. (One filter with a rise / fall switch acted as
+            # a peak hold: it chattered and cost the run rung most of its success, 2026-11-27.)
+            for row, t in enumerate((np.maximum(target, 0.0), np.maximum(-target, 0.0))):
+                a = self.act[row]
+                a += (t - a) * np.minimum(1.0, dt / np.where(t > a, self.act_tau, self.act_fall))
+            self.tau = self.act[0] - self.act[1]
         self._tau_abs_pos += np.maximum(self.tau, 0.0)
         self._tau_abs_neg += np.maximum(-self.tau, 0.0)
         self._substeps += 1

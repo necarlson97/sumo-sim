@@ -384,6 +384,9 @@ class Wrestler:
                                    activation_speed=mods.twitch, diesel=mods.diesel,
                                    tachiai=mods.tachiai_strength)
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
+        self.base_kp_full = self.kp_full.copy()
+        self.hb = None                           # sumo/human.py's HumanBody (set_human); None: as built
+        self.ik_step = IK_MAX_STEP
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
         self.gait = Gait(gait_params())
@@ -410,6 +413,7 @@ class Wrestler:
         self.targets_local = self.t_center.copy()
         self.targets_cmd = self.targets_local.copy()
         self._tf1, self._tf2 = self.targets_local.copy(), self.targets_local.copy()
+        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, sumo/human.py)
         # added to the decoded effector targets before the slew limit (heading
         # frame, m): how a gait generator (sumo/gait.py) moves the feet on top of
         # whatever the policy asks for
@@ -511,7 +515,9 @@ class Wrestler:
         pitch = pitch + self.pelvis_pitch_offset
         self.targets_cmd = new_t.copy()          # (asked, before the slew: the jitter cost reads it)
         self.foot_rot_cmd = foot_rot.copy()
-        if TARGET_FIR:                           # (_tf1, _tf2: the last two asked targets)
+        if self.hb is not None:                  # sumo/human.py's schedule: its filter and slews
+            new_t, foot_rot, twist, gaze, pitch = self._human_targets(new_t, foot_rot, twist, gaze, pitch, dt)
+        elif TARGET_FIR:                           # (_tf1, _tf2: the last two asked targets)
             if dt is not None:
                 x1, x2 = self._tf1, self._tf2
                 f = 0.5 * (new_t + x1) if TARGET_FIR == 2 else 0.25 * (new_t + 2.0 * x1 + x2)
@@ -530,7 +536,7 @@ class Wrestler:
                 self._tf1 = self._tf1 + al * (new_t - self._tf1)
                 self._tf2 = self._tf2 + al * (self._tf1 - self._tf2)
                 new_t = np.where(LIMB_ROWS, self._tf2, new_t)
-        if dt is not None:
+        if dt is not None and self.hb is None:
             step = new_t - self.targets_local
             n = np.linalg.norm(step, axis=1, keepdims=True)
             jog = self.gait.jog
@@ -619,11 +625,66 @@ class Wrestler:
             JT = np.swapaxes(J, 1, 2)
             x = np.linalg.solve(J @ JT + self._eye_lam, err[..., None])
             # (np.minimum / np.maximum: what np.clip computes, without its dispatch cost)
-            q[self._ik_loc] += np.minimum(np.maximum((JT @ x)[..., 0], -IK_MAX_STEP), IK_MAX_STEP)
+            q[self._ik_loc] += np.minimum(np.maximum((JT @ x)[..., 0], -self.ik_step), self.ik_step)
             q[-1] = 0.0
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
         self.q_des = q[:-1].copy()
+
+    def set_human(self, hb):
+        """Run on sumo/human.py's HumanBody `hb` (None: the body as built): its filter, slews,
+        IK step, PD gains and velocity target here, its muscle values in MuscleModel.set_human,
+        the PD's stiffness following the peaks."""
+        self.hb = hb
+        self.ik_step = IK_MAX_STEP if hb is None else hb.ik_step
+        self.muscles.set_human(hb)
+        mu = self.muscles
+        self.kp_full = self.base_kp_full * (mu.peak.max(axis=0) / mu.base_peak.max(axis=0))
+
+    def _human_targets(self, new_t, foot_rot, twist, gaze, pitch, dt):
+        """set_action's filter and slews under the schedule (self.hb): the hands' and feet's
+        targets through two poles at hb.filter_hz, the head's and the angles' at hb.aux_hz
+        (None: unfiltered), then the slews at hb.target_speed (the feet's opened further by the
+        jog, as always) and hb.angle_speed."""
+        hb = self.hb
+        ang = np.concatenate([np.ravel(foot_rot), [twist], np.ravel(gaze), [pitch]])
+        if dt is None or self._af1 is None:
+            self._af1, self._af2 = ang.copy(), ang.copy()
+        if dt is None:
+            self._tf1, self._tf2 = new_t.copy(), new_t.copy()
+            self._hf1 = self._hf2 = None
+            return new_t, foot_rot, twist, gaze, pitch
+        al = 1.0 - np.exp(-2.0 * np.pi * hb.filter_hz * dt)
+        self._tf1 = self._tf1 + al * (new_t - self._tf1)
+        self._tf2 = self._tf2 + al * (self._tf1 - self._tf2)
+        if hb.aux_hz is None:
+            new_t = np.where(LIMB_ROWS, self._tf2, new_t)
+            self._af1, self._af2 = ang.copy(), ang.copy()
+        else:
+            ax = 1.0 - np.exp(-2.0 * np.pi * hb.aux_hz * dt)
+            if self._hf1 is None:
+                self._hf1, self._hf2 = new_t[4].copy(), new_t[4].copy()
+            self._hf1 = self._hf1 + ax * (new_t[4] - self._hf1)
+            self._hf2 = self._hf2 + ax * (self._hf1 - self._hf2)
+            new_t = np.where(LIMB_ROWS, self._tf2, new_t)
+            new_t[4] = self._hf2
+            self._af1 = self._af1 + ax * (ang - self._af1)
+            self._af2 = self._af2 + ax * (self._af1 - self._af2)
+            ang = self._af2
+            foot_rot = ang[:6].reshape(2, 3)
+            twist, gaze, pitch = float(ang[6]), ang[7:9].copy(), float(ang[9])
+        step = new_t - self.targets_local
+        n = np.linalg.norm(step, axis=1, keepdims=True)
+        jog = self.gait.jog
+        lim = np.maximum(hb.target_speed, TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) * dt
+        new_t = self.targets_local + step * np.minimum(1.0, lim[:, None] / np.maximum(n, 1e-9))
+        da = hb.angle_speed * dt
+        df = (hb.angle_speed + RUN_FOOT_ANGLE_SPEED * jog) * dt
+        foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -df, df)
+        twist = self.twist + clamp(twist - self.twist, -da, da)
+        gaze = self.gaze + clip(gaze - self.gaze, -da, da)
+        pitch = self.pelvis_pitch + clamp(pitch - self.pelvis_pitch, -da, da)
+        return new_t, foot_rot, twist, gaze, pitch
 
     def compute_torque(self, d: mujoco.MjData) -> np.ndarray:
         """Desired joint torques: joint PD + feed-forward, with stiffness and force
@@ -644,14 +705,18 @@ class Wrestler:
         """Once per control step: IK for the new targets, refresh muscle limits,
         and the PD gains and force limits compute_torque uses on every physics
         step until the next one (effort and muscle capacity are per control step)."""
-        jog = max(self.gait.jog, OPEN_PD_K if PD_SCHEDULED else OPEN_K) if OPEN_PD else self.gait.jog
+        if self.hb is not None:                  # (sumo/human.py: the velocity target's share outside the jog)
+            jog = max(self.gait.jog, self.hb.vel_share)
+        else:
+            jog = max(self.gait.jog, OPEN_PD_K if PD_SCHEDULED else OPEN_K) if OPEN_PD else self.gait.jog
         q_prev = self.q_des if jog > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
         self.plan(d)
         self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
         effort = self.effort[self.joint_effort_src]
-        self._kp = self.kp_full * (EFFORT_FLOOR + (1.0 - EFFORT_FLOOR) * effort)
-        self._kd = KD_RATIO * self._kp
+        ef, kdr = (EFFORT_FLOOR, KD_RATIO) if self.hb is None else (self.hb.effort_floor, self.hb.kd_ratio)
+        self._kp = self.kp_full * (ef + (1.0 - ef) * effort)
+        self._kd = kdr * self._kp
         drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
         self._drive = drive
         cap = self.muscles._cap
@@ -918,6 +983,7 @@ class Wrestler:
         self.targets_local = np.array([(d.site_xpos[self.site[e]] - o) @ Rh for e in EFFECTORS])
         self.targets_cmd = self.targets_local.copy()
         self._tf1, self._tf2 = self.targets_local.copy(), self.targets_local.copy()
+        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, sumo/human.py)
         self.q_des = d.qpos[self.qadr].copy()
         self.qd_des = None
         self.pelvis_pitch = float(pitch)

@@ -1139,6 +1139,34 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
     return ok, out
 
 
+def human_brake(rung, res: dict, fwd: dict):
+    """sumo/human.py's body schedule, judged by this chunk's evals (its own pacer reads only
+    training episodes): a forward stage forgotten, or the rung's eval significantly under its
+    champion's (paired, PAIRED_Z), sends the level back to its factor's window start with ups
+    held (Pacer.brake). Before 2026-11-27 nothing did, and a night went by at H 0.21-0.23 with
+    goto_facing forgotten at every chunk and the run rung's success down from 0.25 to 0.05."""
+    hp = os.environ.get("SUMO_HUMAN_STATE")
+    if not hp or not os.path.exists(hp):
+        return
+    from sumo import human
+    why = [s for s, v in fwd.items() if v.get("forgotten")]
+    why = [f"{', '.join(why)} forgotten"] if why else []
+    old = load_state(os.path.join(run_dir(rung["stage"]), BEST_FILE), None)
+    p = paired(res, old.get("eval", {})) if old else None
+    if p is not None and p[0] < -PAIRED_Z * p[1]:
+        why.append(f"{rung['stage']} paired success {p[0]:+.2f} +- {p[1]:.2f} vs best.zip")
+    if not why:
+        return
+    pc = human.Pacer.from_state(human.load(hp))
+    was = pc.level
+    if was <= 0.0:
+        return
+    new = pc.brake("; ".join(why))
+    human.save(hp, pc.state())
+    log(f"{rung['stage']}: human body braked: level {was:.3f} -> {new:.3f}, ups held {pc.hold_ups} decisions "
+        f"({'; '.join(why)})")
+
+
 def forward_baseline(rung, model: str):
     """Before a rung's first chunk: its starting policy on each forward stage's gate."""
     fwd = forward_stages(rung)
@@ -1231,6 +1259,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             cmd += ["--body-difficulty", str(body)]
             os.makedirs(run_dir(st), exist_ok=True)
             save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
+    if os.environ.get("SUMO_HUMAN_STATE"):     # sumo/human.py's body schedule (main: use_state)
+        cmd += ["--human", os.environ["SUMO_HUMAN_STATE"]]
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
     with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
@@ -1544,7 +1574,8 @@ def _climb(rung, prev_best: str | None):
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(shown(res))}")
         keep_best(rung, res, used)
-        kept, _ = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
+        kept, fwd = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
+        human_brake(rung, res, fwd)
         if gate_verdict(rung, res)[0] == "miss":
             continue                 # decided on the first batch: no more episodes needed
         if not kept:
@@ -1584,6 +1615,10 @@ def main():
     WRESTLER = args.wrestler
     if WRESTLER:      # stages.find_policy: the opponent policies a stage looks up (B's)
         os.environ["SUMO_WRESTLER"] = WRESTLER
+        from sumo import human    # the body schedule, if this wrestler has one: evals judge at its level
+        hp = human.use_state(WRESTLER)
+        if hp:
+            log(f"human body schedule: {hp} (level {human.level_of(hp):.3f}); evals judge at its level")
     NO_BODY_DR = args.no_body_dr
     EVAL_EPISODES = args.episodes
     N_WORKERS = int(args.n_envs)
