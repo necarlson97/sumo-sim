@@ -175,8 +175,10 @@ class Pacer:
     """H moves by the rehearsed stages' success (docs/body_pipeline.md "Pacing").
 
     `add(stage, ok)` per finished rehearsal episode begun at the current level; `decide(rung)`
-    once `ready()`: +1 / -1 / 0 step, given the rung's own difficulty now. References are each
-    stage's rate over the first decision window at the level the schedule started from.
+    once `ready()`: +1 / -1 / 0 step, given the rung's own difficulty now. A stage's reference is
+    its rate over its first `ref_episodes` episodes (several decision windows: one window's 20-40
+    episodes a stage drew references up to 0.26 too high on 2026-11-27, R then averaging 0.77 at
+    an unchanged body); a stage counts in R once its reference is complete.
 
     Brakes (2026-11-27, after a night bouncing 0.21 <-> 0.23 while the run rung lost most of its
     success): the rung's difficulty is judged against its high water since the last down move
@@ -188,9 +190,11 @@ class Pacer:
     level: float = 0.0
     high_water: float = 0.0
     refs: dict = field(default_factory=dict)
+    ref_n: dict = field(default_factory=dict)    # episodes in each reference so far
     history: list = field(default_factory=list)
     per_decision: int = 300            # rehearsal episodes a decision reads
     min_stage: int = 20                # a stage's episodes before it counts
+    ref_episodes: int = 150            # a stage's episodes its reference averages
     up: float = 0.9
     down: float = 0.75
     cap: float = 1.2
@@ -209,12 +213,13 @@ class Pacer:
         if st:
             p.level, p.high_water = float(st["level"]), float(st.get("high_water", st["level"]))
             p.refs, p.history = dict(st.get("refs", {})), list(st.get("history", []))
+            p.ref_n = dict(st.get("ref_n", {s: p.ref_episodes for s in p.refs}))   # (older states: complete)
             p.rung_ref, p.hold_ups = st.get("rung_ref"), int(st.get("hold_ups", 0))
         return p
 
     def state(self) -> dict:
         return {"level": round(self.level, 6), "high_water": round(self.high_water, 6),
-                "refs": self.refs, "history": self.history, "rung_ref": self.rung_ref,
+                "refs": self.refs, "ref_n": self.ref_n, "history": self.history, "rung_ref": self.rung_ref,
                 "hold_ups": self.hold_ups,
                 "levels": {k: round(v, 3) for k, v in levels(self.level).items()}}
 
@@ -234,25 +239,29 @@ class Pacer:
         num = den = 0.0
         for s, r in rates.items():
             ref = self.refs.get(s)
-            if ref is None or ref < 0.1:       # (too few successes to read a ratio from)
-                continue
+            if ref is None or ref < 0.1 or self.ref_n.get(s, 0) < self.ref_episodes:
+                continue                       # (too few successes to read a ratio from, or still taking it)
             k = len(self._res[s])
             num += k * min(r / ref, self.cap)
             den += k
         return (num / den if den else None), rates
 
     def decide(self, rung_difficulty: float | None) -> tuple[int, float | None, dict]:
-        """After ready(): the move (+1 up, -1 down, 0 hold, 2 references taken), R and the rates.
-        Clears the window."""
+        """After ready(): the move (+1 up, -1 down, 0 hold, 2 references still being taken), R and
+        the rates. Clears the window."""
         R, rates = self.ratio()
+        counts = {s: len(v) for s, v in self._res.items()}
         self._res = {}
         rd = rung_difficulty
-        if not self.refs:
-            self.refs = {s: round(r, 4) for s, r in rates.items()}
-            self.rung_at_move = self.rung_ref = rd
+        for st, r in rates.items():         # references still being taken: an episode-weighted running mean
+            k0 = self.ref_n.get(st, 0)
+            if k0 < self.ref_episodes:
+                k = counts[st]
+                self.refs[st] = round((self.refs.get(st, 0.0) * k0 + r * k) / (k0 + k), 4)
+                self.ref_n[st] = k0 + k
+        if R is None and not any(k >= self.ref_episodes for k in self.ref_n.values()):
+            self.rung_at_move = self.rung_ref = rd     # (no reference complete yet)
             return 2, None, rates
-        for st, r in rates.items():         # a stage first seen now (too few episodes before): its reference
-            self.refs.setdefault(st, round(r, 4))
         if rd is not None and (self.rung_ref is None or rd > self.rung_ref):
             self.rung_ref = rd               # (its high water since the last down move)
         dipped = rd is not None and self.rung_at_move is not None and rd < self.rung_at_move - 1e-6

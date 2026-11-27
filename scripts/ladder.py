@@ -1100,7 +1100,9 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
     """The forward stages' gates on `model`, against the rung's starting policy's (measured
     once, before its first chunk: forward.json "baseline"). Forgotten: gate score more than
     significantly under the baseline's (lost_to: paired, same episodes). Each check is appended to forward.json "history" (the
-    forgetting curve). True when nothing is forgotten (or there is nothing to check)."""
+    forgetting curve). True when nothing is forgotten (or there is nothing to check).
+    Also "worse": significantly under the previous check's (forward.json "last", same episodes),
+    what the human-body brake reads: forgetting since the last chunk, not since the rung began."""
     fwd = forward_stages(rung)
     if not fwd:
         return True, {}
@@ -1118,6 +1120,7 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
         base.update({s: rounded(v) for s, v in zip(again, got[len(fwd):])})
         state["baseline"] = base
     out, ok = {}, True
+    last = state.get("last", {})
     for s in fwd:
         r = BY_STAGE[s]
         score = gate_score(r, res[s])
@@ -1127,6 +1130,10 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
         out[s] = {"success": round(res[s]["success"], 3), "gate_score": round(score, 3),
                   "baseline_gate_score": None if b is None else round(b, 3), "forgotten": lost,
                   "baseline_success": round(base[s]["success"], 3) if s in base else None, "by": how}
+        if s in last:
+            worse, how_l = lost_to(res[s], last[s], r)
+            out[s].update(worse=worse, last_success=round(last[s]["success"], 3), by_last=how_l)
+    state["last"] = {s: rounded(v) for s, v in res.items()}
     state.setdefault("history", []).append({"model": model, "t": time.strftime("%Y-%m-%d %H:%M:%S"),
                                             "stages": out})
     save_state(path, state)
@@ -1134,23 +1141,43 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
         f"{s} {'FORGOTTEN' if v['forgotten'] else 'ok'} (success {v['success']:.2f}"
         + (f" vs {v['baseline_success']:.2f} at the start, {v['by']}; gate score {v['gate_score']:.2f} vs "
            f"{v['baseline_gate_score']:.2f}" if v['baseline_gate_score'] is not None else
-           f"; gate score {v['gate_score']:.2f}") + ")"
+           f"; gate score {v['gate_score']:.2f}")
+        + (f"; {'WORSE' if v['worse'] else 'vs'} {v['last_success']:.2f} last chunk, {v['by_last']}" if "worse" in v else "")
+        + ")"
         for s, v in out.items()))
     return ok, out
 
 
-def human_brake(rung, res: dict, fwd: dict):
+BRAKE_RISE = 0.03     # the level must have climbed this much in a chunk for its evals to brake it
+
+
+def human_mark():
+    """The body schedule's level and history length before a chunk (human_brake's yardstick)."""
+    hp = os.environ.get("SUMO_HUMAN_STATE")
+    if not hp or not os.path.exists(hp):
+        return None
+    from sumo import human
+    st = human.load(hp) or {}
+    return float(st.get("level", 0.0)), len(st.get("history", []))
+
+
+def human_brake(rung, res: dict, fwd: dict, mark=None):
     """sumo/human.py's body schedule, judged by this chunk's evals (its own pacer reads only
-    training episodes): a forward stage forgotten, or the rung's eval significantly under its
+    training episodes): a forward stage significantly worse than at the previous chunk's check
+    (forward_check "worse"; until 2026-11-27 afternoon "forgotten", against the rung's start,
+    which the run rung's own training reaches at H 0 too), or the rung's eval significantly under its
     champion's (paired, PAIRED_Z), sends the level back to its factor's window start with ups
     held (Pacer.brake). Before 2026-11-27 nothing did, and a night went by at H 0.21-0.23 with
-    goto_facing forgotten at every chunk and the run rung's success down from 0.25 to 0.05."""
+    goto_facing forgotten at every chunk and the run rung's success down from 0.25 to 0.05.
+    Only when the level climbed at least BRAKE_RISE during the chunk (`mark`, human_mark()
+    before it): the run rung forgets goto_facing / goto_opponent at H 0 too, and on 2026-11-27
+    that braked a 0.02 climb (the reach factor's first steps) the losses couldn't have come from."""
     hp = os.environ.get("SUMO_HUMAN_STATE")
     if not hp or not os.path.exists(hp):
         return
     from sumo import human
-    why = [s for s, v in fwd.items() if v.get("forgotten")]
-    why = [f"{', '.join(why)} forgotten"] if why else []
+    why = [s for s, v in fwd.items() if v.get("worse")]
+    why = [f"{', '.join(why)} worse than last chunk"] if why else []
     old = load_state(os.path.join(run_dir(rung["stage"]), BEST_FILE), None)
     p = paired(res, old.get("eval", {})) if old else None
     if p is not None and p[0] < -PAIRED_Z * p[1]:
@@ -1161,6 +1188,12 @@ def human_brake(rung, res: dict, fwd: dict):
     was = pc.level
     if was <= 0.0:
         return
+    if mark is not None:
+        peak = max([mark[0]] + [lv for _, lv in pc.history[mark[1]:]])
+        if peak - mark[0] < BRAKE_RISE - 1e-9:
+            log(f"{rung['stage']}: human body not braked: the level climbed only {peak - mark[0]:.3f} this chunk "
+                f"({mark[0]:.3f} -> peak {peak:.3f}; {'; '.join(why)})")
+            return
     new = pc.brake("; ".join(why))
     human.save(hp, pc.state())
     log(f"{rung['stage']}: human body braked: level {was:.3f} -> {new:.3f}, ups held {pc.hold_ups} decisions "
@@ -1564,6 +1597,7 @@ def _climb(rung, prev_best: str | None):
         note_worked(rung, src)
         if forward_stages(rung):
             forward_baseline(rung, init)
+        mark = human_mark()
         train_chunk(rung, rung["chunk"], init, fresh)
         refresh_worked(rung)
         used += rung["chunk"]
@@ -1575,7 +1609,7 @@ def _climb(rung, prev_best: str | None):
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(shown(res))}")
         keep_best(rung, res, used)
         kept, fwd = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
-        human_brake(rung, res, fwd)
+        human_brake(rung, res, fwd, mark)
         if gate_verdict(rung, res)[0] == "miss":
             continue                 # decided on the first batch: no more episodes needed
         if not kept:

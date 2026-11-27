@@ -139,14 +139,26 @@ retrained.
 
 **Pacing** (train.py `HumanCallback`, `human.Pacer`): H moves only by success, like difficulty, but on a signal
 difficulty doesn't move: the rehearsed stages (beaten rungs at fixed dials). Each rehearsed
-stage's success rate is kept over its last episodes; the reference is its rate over the first
-window at the level the pacer started from. Every window, R = the episodes-weighted mean of
-(rate / reference), each capped at 1.2:
-- R >= 0.9 and the rung's own difficulty hasn't fallen since H last moved: H += step;
-- R < 0.75, or the rung's difficulty fell: H -= step, floored at its high water - 5 steps;
+stage's success rate is kept over its last episodes; the reference is its rate over its first
+150 episodes (`ref_episodes`, several windows; until 2026-11-27 one window's 20-40, which drew
+references up to 0.26 too high, so R averaged 0.77 on an unchanged body and H never climbed).
+Every window, R = the episodes-weighted mean of (rate / reference), each capped at 1.2:
+- R >= 0.9, the rung's own difficulty hasn't fallen since H last moved and no ups are held: H += step;
+- R < 0.75, or the rung's difficulty 0.03 under its high water since the last down move: H -= step,
+  floored at its high water - 5 steps, ups held 3 decisions;
+- R < 0.6, or the rung 0.06 under: back to the factor's window start (a step below if there),
+  ups held 6;
 - else hold.
-A decision reads 300 rehearsal episodes; a stage counts once it has 20 and a reference of at least 0.1. Episodes begun before H
-last moved don't count. H, its high water, references and history live
+A decision reads 300 rehearsal episodes; a stage counts once it has 20, its reference is complete
+and at least 0.1. Episodes begun before H last moved don't count.
+
+**The ladder's brake** (ladder.py `human_brake`): after each chunk, a forward stage significantly
+worse than at the previous chunk's check (paired, same episodes: forward_check's "worse", against
+forward.json "last") or the rung's eval significantly under its champion's (paired) sends H to its
+factor's window start with ups held 12, but only if H climbed at least 0.03 (`BRAKE_RISE`) during
+that chunk. Not "forgotten" (against the rung's start): the run rung forgets goto_facing to ~0.40
+from 0.58 at H 0 too, and on 2026-11-27 that braked a 0.02 climb, then a 0.03 one with goto_facing
+where it had been all morning. H, its high water, references and history live
 in a ladder-wide file (`runs/_live/<wrestler>_human.json`), so they carry across chunks and rungs.
 
 **Judging.** Ladder evals, forward checks, probes and the live viewer read H from that file and
@@ -172,7 +184,7 @@ norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaf
 - **Starting.** `.venv\Scripts\python.exe -m sumo.human --start median` writes
   `runs/_live/median_human.json` at level 0; ladder.py picks it up at its next start
   (`human.use_state`: SUMO_HUMAN_STATE for its evals and pools, `--human` to each chunk). The
-  first decision window takes the references. `--show median` prints the state, `--set median L`
+  first decision windows take the references (150 episodes a stage). `--show median` prints the state, `--set median L`
   moves the level by hand, `--table` prints every factor's values at a few levels.
 - **Watching.** Each decision prints in `runs/<run>.log` as `human body up / down / hold: level
   ... R ...  | stage rates`. live.py and probe.py run at the current level.
