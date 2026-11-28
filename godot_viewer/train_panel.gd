@@ -15,7 +15,10 @@ extends Control
 ##            shares, meta training "rehearse_teacher"); ⚠ marks a forgotten rung being
 ##            brought back (its remembered success on hover).
 ##   ladder   (bottom)    the ladder's rungs in order, one column, the one it is climbing
-##            now highlighted and in view (meta training "ladder", "ladder_at"). On a
+##            now highlighted and in view (meta training "ladder", "ladder_at"). Live
+##            (`pick_rungs`), a rung below it (or one above a detour that its policy
+##            worked on) can be clicked: `rung_picked` asks live.py for that stage's
+##            episodes with the same policy; the one shown is ringed. On a
 ##            detour ("ladder_status"), rungs above it already worked on are marked:
 ##            ↺ passed (re-gated on the way back up), ◐ N% worked on (adopts its policy);
 ##            ⚠ N% a passed rung the regression check found forgotten (its success then),
@@ -234,6 +237,13 @@ const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 var train: Dictionary = {}
 var training: Dictionary = {}
 var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
+var pick_rungs := false        # live only: ladder rungs can be clicked (rung_picked); set before setup()
+var shown_stage := ""          # the stage this replay is of (meta "stage"; a past rung's when live.py shows one)
+var asked_stage = null         # live: a rung clicked whose replay hasn't arrived yet (null: none)
+
+## Live: a ladder rung clicked, to see its episodes with the current policy ("" = back to the
+## rung being climbed; replay_viewer writes it to live_goal.json for live.py).
+signal rung_picked(stage: String)
 var dt := 0.02
 var frame := 0
 var card: PanelContainer
@@ -255,6 +265,7 @@ func setup(data: Dictionary) -> void:
 	train = data.get("train", {})
 	training = data.get("meta", {}).get("training", {})
 	chunk = data.get("meta", {}).get("chunk", {})
+	shown_stage = str(data.get("meta", {}).get("stage", ""))
 	dt = data.get("dt", 0.02)
 	var col := VBoxContainer.new()
 	col.position = Vector2(LEFT, CARD_TOP)
@@ -798,6 +809,7 @@ func _ladder_card() -> PanelContainer:
 	var rungs: Array = training["ladder"]
 	var at := str(training.get("ladder_at", training.get("stage", "")))
 	var here := rungs.find(at)
+	var view := rungs.find(shown_stage) if rungs.has(shown_stage) else here   # kept in view
 	var p := _panel()
 	p.custom_minimum_size = Vector2(LADDER_W, 0)
 	var col := VBoxContainer.new()
@@ -827,7 +839,7 @@ func _ladder_card() -> PanelContainer:
 	into.add_theme_constant_override("separation", 0)
 	into.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	window.add_child(into)
-	window.resized.connect(_slide_ladder.bind(window, into, here))
+	window.resized.connect(_slide_ladder.bind(window, into, view))
 	# each rung's state (meta training "ladder_status"; older replays: passed below the
 	# current rung, ahead above it). Above a detour, rungs already worked on are marked:
 	# "↺" passed (re-gated on the way back up), "◐ N%" worked on (adopts the detour's policy)
@@ -882,12 +894,50 @@ func _ladder_card() -> PanelContainer:
 			tip = "  (worked on before this detour, not passed%s: rehearsed forward now, and it adopts\n" % (
 				"" if dv == null else ", difficulty %d%%" % roundi(100.0 * float(dv))) + \
 				"   the detour's policy when the climb gets back to it)"
-		var l := Style.label(txt, 10, ink, 800 if cur else 700)
+		# live: rungs the policy has been through (passed below, worked on above a detour)
+		# can be shown with it; the one shown now (a past rung's replay) is ringed
+		var shown := str(rungs[i]) == shown_stage and not cur
+		var asked := asked_stage != null and str(asked_stage) == str(rungs[i])
+		var pickable := pick_rungs and side.is_empty() and (cur or state in ["passed", "regate", "worked"])
+		if shown:
+			txt = "▶ " + txt
+		elif asked:
+			txt = "→ " + txt + " …"
+		var l := Style.label(txt, 10, ink, 800 if cur or shown else 700)
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		l.mouse_filter = Control.MOUSE_FILTER_PASS
 		l.tooltip_text = "%s%s" % [rungs[i], tip]
-		if cur:
+		if shown:
+			l.tooltip_text += "
+
+Showing this rung with the current policy, as its rehearsal workers see it
+" + 				"(passed: finished, no hand-hold; worked on: at its own difficulty)."
+		if pickable:
+			l.mouse_filter = Control.MOUSE_FILTER_STOP
+			l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			var pick := "" if cur else str(rungs[i])
+			if not cur:
+				l.tooltip_text += "
+
+Click: this rung's episodes with the current policy (its goals on the number keys)."
+			elif shown_stage != str(rungs[i]):
+				l.tooltip_text += "
+
+Click: back to this rung's own episodes."
+			l.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+					rung_picked.emit(pick))
+		if shown:
+			var ring := PanelContainer.new()
+			var sb := Style.box(Color(0, 0, 0, 0), 5, Vector2(4, 0))
+			sb.border_color = TrainPanel.HIGHLIGHT
+			sb.set_border_width_all(1)
+			ring.add_theme_stylebox_override("panel", sb)
+			ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ring.add_child(l)
+			into.add_child(ring)
+		elif cur:
 			var box := PanelContainer.new()
 			box.add_theme_stylebox_override("panel", Style.box(Color(TrainPanel.HIGHLIGHT, 0.22), 5, Vector2(4, 0)))
 			box.mouse_filter = Control.MOUSE_FILTER_IGNORE

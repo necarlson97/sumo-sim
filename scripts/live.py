@@ -46,6 +46,16 @@ K key, which cycles live_goal.json's "helped" through on / off / "" (as drawn, o
 --helped if given). The replay's meta "helped" says what the episode had (null: the
 stage has no such help), "helped_forced" whether it was forced.
 
+Past rungs: the viewer's ladder card (click a rung below the one being climbed, or
+one above a detour its policy worked on) writes "stage" into live_goal.json. Episodes
+are then that rung's stage, played by the same policy (best / latest of the run being
+followed), as its rehearsal workers see it: a passed rung finished (SumoEnv rehearsal:
+curricula done, the stage's own top dials, no hand-hold), a rung worked on but not
+passed with curricula done at its own difficulty.json's dials (rehearsing forward); the body at the followed rung's body
+difficulty. The goals (number keys) are that stage's. Clicking the rung being climbed
+(or "" in the file) goes back. The replay's meta "stage" is the stage shown, "own_stage"
+the run's, "stage_req" the request.
+
 live_status.json beside the replay says which run a ladder process is climbing
 right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
 second of it starting, moving on or stopping; the viewer's header icon shows it.
@@ -186,18 +196,19 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     atexit.register(stop)
 
 
-def read_goal(path: str) -> tuple[float, str, bool, str]:
-    """(mtime, requested goal, fails only, helped) from the viewer's request file;
-    goal '' = random, helped "on" / "off" / '' = as drawn."""
+def read_goal(path: str) -> tuple[float, str, bool, str, str]:
+    """(mtime, requested goal, fails only, helped, stage) from the viewer's request file;
+    goal '' = random, helped "on" / "off" / '' = as drawn, stage '' = the run's own."""
     try:
         mtime = os.path.getmtime(path)
         with open(path) as f:
             req = json.load(f)
         helped = str(req.get("helped") or "")
+        stage = str(req.get("stage") or "")
         return (mtime, str(req.get("goal") or ""), bool(req.get("fails_only")),
-                helped if helped in ("on", "off") else "")
+                helped if helped in ("on", "off") else "", stage if stage in CURRICULUM else "")
     except (OSError, ValueError, AttributeError):
-        return 0.0, "", False, ""
+        return 0.0, "", False, "", ""
 
 
 def shown_goal(stage) -> str:
@@ -314,7 +325,15 @@ def main():
                   f"(saved {time.strftime('%H:%M:%S', time.localtime(mtime))})", flush=True)
 
         wrestler, stage, info = run_spec(run)
-        if env_key != (run, wrestler, stage):
+        own_stage, own_info = stage, info
+        # a past rung asked for by the viewer: its stage, the same policy (module docstring)
+        goal_seen = read_goal(goal_path)
+        past = bool(goal_seen[4]) and goal_seen[4] != own_stage
+        if past:
+            stage, info = goal_seen[4], None
+            ladder.WRESTLER = wrestler
+            passed = os.path.exists(os.path.join(ladder.run_dir(stage), "PASSED"))
+        if env_key != (run, wrestler, stage, past):
             kw = {"stage_set": dict(info.get("stage_set") or {})} if info else {}
             # stages.find_policy reads this to pick wrestler B's policy (an opponent
             # stage's opponent_stage, e.g. goto_opponent's harder_perturbed) from
@@ -329,10 +348,11 @@ def main():
                 if opp:
                     kw["opponent_path"] = opp
             athletes = [roster.resolve_athlete(wrestler)] if wrestler else None
-            env = SumoEnv(stage, stage_kwargs=kw, record=True, athletes=athletes)
+            # a past rung runs as rehearsal workers run it: curricula finished
+            env = SumoEnv(stage, stage_kwargs=kw, record=True, athletes=athletes, rehearsal=past)
             if hasattr(env.stage, "full_shikiri_prob"):
                 env.stage.full_shikiri_prob = 1.0      # show the real task
-            env_key = (run, wrestler, stage)
+            env_key = (run, wrestler, stage, past)
         # the run's walk command intent labels (train.py --intent-label; run_info.json, ladder run
         # or not, re-read each episode as each chunk rewrites it), so the replays log them as
         # training sees them ("train" "imitate": the body card's imitation rings; "honest_label" until v5)
@@ -352,14 +372,24 @@ def main():
         from sumo import human as _human   # the body schedule's level now, if the wrestler has one
         env.set_human(_human.level_of(wrestler) if wrestler else None)   # (docs/body_pipeline.md)
         rung = ladder.BY_STAGE.get(stage)
+        own_rung = ladder.BY_STAGE.get(own_stage)
         if info is not None:          # not a ladder run: its own dials and difficulty, not the rung's
             difficulty = own_run_dials(env, run, info, args)
             rung = None
         else:
             difficulty = None
+        if past and own_info is not None:      # a one-off's body: its own dials' (rehearsal shares it)
+            d = difficulty_mod.parse_dials(own_info.get("dials") or "")
+            difficulty = None if args.median or "body" not in d else difficulty_mod.dial_values(
+                {"body": d["body"]}, 1.0 if args.unassisted else
+                float((difficulty_mod.load(run_dirs.path(run)) or {}).get("difficulty", 0.0)))["body"]
+        elif past:                             # the followed rung's body, as its rehearsal workers get
+            difficulty = (ladder.body_difficulty(own_rung) if own_rung and not args.median and
+                          (os.path.exists(ladder.dr_state_path(own_stage)) or
+                           os.path.exists(os.path.join(ladder.run_dir(own_stage), "difficulty.json"))) else None)
         randomized = os.path.exists(ladder.dr_state_path(stage)) or \
             os.path.exists(os.path.join(ladder.run_dir(stage), "difficulty.json"))
-        if rung and not args.median and randomized:
+        if rung and not past and not args.median and randomized:
             difficulty = ladder.body_difficulty(rung)
         if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
@@ -371,7 +401,9 @@ def main():
         # the rung's other difficulty dials (hand-hold, shoves, depth, ...) where the
         # ladder has them now, as training sets them (train.py set_dials); without
         # this the stage kept its class defaults, the tops: no hand-hold at all.
-        # --unassisted keeps those tops (what the gate judges at)
+        # --unassisted keeps those tops (what the gate judges at), and so does a passed past rung
+        if past and passed:
+            rung = None
         if rung and not args.unassisted:
             d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
             if d:
@@ -385,12 +417,11 @@ def main():
             env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
                                 for t, e in per.items()} if per else None)
 
-        goal_seen = read_goal(goal_path)
         goals = env.stage.goals()
         goal = goal_seen[1] if goal_seen[1] in dict(goals) else ""
         env.stage.set_goal(goal or None)
-        if rung_steps is not None and not args.unassisted:
-            env.set_progress(rung_steps)
+        if rung_steps is not None and not args.unassisted and not past:
+            env.set_progress(rung_steps)     # (the steps count the followed rung's, not a past one's)
         fails_only = goal_seen[2]
         if not fails_only:
             search = None
@@ -430,7 +461,8 @@ def main():
                 continue
             found = not success
         episode += 1
-        meta = {"stage": stage, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
+        meta = {"stage": stage, "own_stage": own_stage, "stage_req": goal_seen[4],
+                "past_rung": ("passed" if passed else "worked") if past else None, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
                 "policy_saved": time.strftime("%H:%M:%S", time.localtime(mtime)),
                 "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
                 "success": bool(success),
@@ -438,13 +470,13 @@ def main():
                 {"skipped": search["skipped"], "found": found,
                  "seconds": round(time.time() - search["t0"], 1)},
                 "return": round(ret, 1), "training": training,
-                "rung_steps": None if args.unassisted else rung_steps,
+                "rung_steps": None if args.unassisted or past else rung_steps,
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
                 "helped": bool(env.stage._helped) if has_help else None,
                 "helped_forced": bool(helped_req) and has_help, "helped_req": goal_seen[3],
                 "body": body_meta(env, difficulty)}
         try:            # when the ladder's chunk underway should end (the training card shows it)
-            ch = chunk_eta(run, stage)
+            ch = chunk_eta(run, own_stage)
         except Exception:
             ch = None
         if ch:
@@ -455,6 +487,7 @@ def main():
         search = None if search is None else {"t0": None, "skipped": 0}
         b = meta["body"]
         print(f"{time.strftime('%H:%M:%S')}  episode {episode}: {stage} {meta['goal_shown']}"
+              + (f" (past rung, {meta['past_rung']}; policy of {own_stage})" if past else "")
               + ("" if meta["helped"] is None else (" helped" if meta["helped"] else " unhelped")
                  + (" (forced)" if meta["helped_forced"] else ""))
               + f" {env.t:.1f}s "

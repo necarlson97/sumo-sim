@@ -43,7 +43,11 @@ live viewer (`--live`, `scripts\live.ps1`), which belongs on the left: `--screen
 whichever run saved a policy last, ladder or not (`--run NAME` picks one). Runs outside
 the ladder (one-offs) are read from the `run_info.json`
 train.py writes into every run (stage, wrestler, dials, stage_set) and shown at their own
-difficulty. In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
+difficulty. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ above a detour) has
+live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
+finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
+clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", "past_rung").
+In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
 O and `--replay=` then find.
 Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\dir]`

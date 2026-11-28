@@ -16,6 +16,9 @@ extends Node3D
 ## L toggles fails only: live.py throws away episodes the gate would pass and sends
 ## only failures (of the picked goal, or the mix), with how many passes it skipped.
 ## K cycles a drill's arm help (live.py `--helped`): forced on, forced off, as drawn.
+## Clicking a past rung in the training panel's ladder card asks live.py for that rung's
+## episodes with the same policy (its goals then on the number keys); clicking the rung
+## being climbed goes back.
 ## S (or the Save button under the progress bar) keeps the replay on screen:
 ## the exact file as loaded, copied to ../replays/saved_<stage>_<date>_<time>.json
 ## (O and `--replay=` find it there), before live.py overwrites it.
@@ -150,6 +153,8 @@ var fails_only := false      # live mode: L, show only failed episodes (synced f
 var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
 var helped_req := ""         # live mode: K, a drill's arm help forced "on" / "off", "" as drawn (synced from meta)
 var helped_asked := false    # a help request whose replay hasn't arrived yet
+var stage_req := ""          # live mode: a past rung clicked in the ladder card, "" the run's own (synced from meta)
+var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
 var venue_button: Button     # dohyo replays: the next venue (V)
@@ -904,6 +909,10 @@ func _build(data: Dictionary, path: String) -> bool:
 	train_panel = TrainPanel.new()
 	train_panel.name = "training"
 	ui.add_child(train_panel)
+	if live_path != "":
+		train_panel.pick_rungs = true
+		train_panel.asked_stage = stage_req if stage_asked and stage_req != "" else null
+		train_panel.rung_picked.connect(_ask_stage)
 	train_panel.setup(data)
 	train_panel.visible = show_train
 	return true
@@ -1003,6 +1012,9 @@ func _load_live() -> void:
 	var stage := str(live_meta.get("stage", "?")).replace("_", " ").capitalize()
 	var model := str(live_meta.get("model", "")).replace("\\", "/").get_file().get_basename()
 	var head := "Live: %s" % stage
+	var own := str(live_meta.get("own_stage", live_meta.get("stage", "")))
+	if own != str(live_meta.get("stage", "")):      # a past rung, played by the followed run's policy
+		head += " (past rung, %s's policy)" % own.replace("_", " ").capitalize()
 	if model != "":
 		head += " - %s run" % model.replace("_", " ")
 	head += ". Saved %s. Showcase #%d" % [_clock_12h(str(live_meta.get("policy_saved", "?"))),
@@ -1012,7 +1024,12 @@ func _load_live() -> void:
 		result += ", passed" if bool(live_meta["success"]) else ", failed"
 	head += (" (%s)." % result) if result != "" else "."
 	set_meta("title", head)
-	if goal_asked and str(live_meta.get("goal", "")) == goal_pending:
+	var meta_stage := str(live_meta.get("stage_req", ""))
+	if not stage_asked:
+		stage_req = meta_stage
+	elif meta_stage == stage_req:
+		stage_asked = false
+	if goal_asked and not stage_asked and str(live_meta.get("goal", "")) == goal_pending:
 		goal_asked = false
 	var meta_fails: bool = live_meta.get("fails_only") is Dictionary
 	if not fails_asked:
@@ -1081,6 +1098,10 @@ func _update_goal_hint() -> void:
 	if goals.size() > 1:
 		parts.append(mix)
 	parts.append(_fails_hint())
+	if stage_asked:
+		parts.append("→ rung: %s …" % ("back to the climb" if stage_req == "" else stage_req.replace("_", " ")))
+	elif stage_req != "":
+		parts.append("[past rung: %s · click the climbing rung to go back]" % stage_req.replace("_", " "))
 	if live_meta.get("helped") != null or helped_asked:
 		parts.append(_helped_hint())
 	goal_hint.text = " · ".join(parts)
@@ -1144,11 +1165,24 @@ func _cycle_helped() -> void:
 	_write_goal_request()
 
 
-## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped"}).
+## A rung clicked in the ladder card: ask live.py for that stage's episodes with the same
+## policy ("" = the rung being climbed). The goal goes back to the new stage's random mix.
+func _ask_stage(stage: String) -> void:
+	if live_path == "" or live_meta.is_empty() or (stage == stage_req and not stage_asked):
+		return
+	stage_req = stage
+	stage_asked = true
+	goal_pending = ""
+	goal_asked = true                 # so the next replay cuts in at once
+	_write_goal_request()
+
+
+## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped", "stage"}).
 func _write_goal_request() -> void:
 	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only, "helped": helped_req}))
+		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only, "helped": helped_req,
+			"stage": stage_req}))
 		f.close()
 	_update_goal_hint()
 
