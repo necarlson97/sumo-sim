@@ -145,17 +145,19 @@ references up to 0.26 too high, so R averaged 0.77 on an unchanged body and H ne
 Every window, R = the episodes-weighted mean of (rate / reference), each capped at 1.2:
 - R >= 0.9, the rung's own difficulty hasn't fallen since H last moved and no ups are held: H += step;
 - R < 0.75, or the rung's difficulty 0.03 under its high water since the last down move: H -= step,
-  floored at its high water - 5 steps, ups held 3 decisions;
+  floored at its high water - 5 steps, ups held 2 decisions;
 - R < 0.6, or the rung 0.06 under: back to the factor's window start (a step below if there),
-  ups held 6;
+  ups held 4;
 - else hold.
-A decision reads 300 rehearsal episodes; a stage counts once it has 20, its reference is complete
-and at least 0.1. Episodes begun before H last moved don't count.
+A decision reads 600 rehearsal episodes; a stage counts once it has 40, its reference is complete
+and at least 0.1. Episodes begun before H last moved don't count. (300 / 20 and holds of 3 / 6 until
+2026-11-28: at one level R swung 0.62-1.10 between windows, single stages 0.03-0.41, and H wandered
+0.275 <-> 0.300 on the noise; twice the window cuts R's noise by ~0.7.)
 
 **The ladder's brake** (ladder.py `human_brake`): after each chunk, a forward stage significantly
 worse than at the previous chunk's check (paired, same episodes: forward_check's "worse", against
 forward.json "last") or the rung's eval significantly under its champion's (paired) sends H to its
-factor's window start with ups held 12, but only if H climbed at least 0.03 (`BRAKE_RISE`) past its
+factor's window start with ups held 8 (4 x settle), but only if H climbed at least 0.03 (`BRAKE_RISE`) past its
 high water during that chunk (climbing back over ground already held, 0.24 -> 0.282 under 0.298 on
 2026-11-27, braked it before). Not "forgotten" (against the rung's start): the run rung forgets goto_facing to ~0.40
 from 0.58 at H 0 too, and on 2026-11-27 that braked a 0.02 climb, then a 0.03 one with goto_facing

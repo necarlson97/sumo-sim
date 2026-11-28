@@ -200,8 +200,9 @@ class Pacer:
     refs: dict = field(default_factory=dict)
     ref_n: dict = field(default_factory=dict)    # episodes in each reference so far
     history: list = field(default_factory=list)
-    per_decision: int = 300            # rehearsal episodes a decision reads
-    min_stage: int = 20                # a stage's episodes before it counts
+    per_decision: int = 600            # rehearsal episodes a decision reads (300 until 2026-11-28: R swung
+                                       # 0.62-1.10 at one level, H bouncing 0.275 <-> 0.300 on noise)
+    min_stage: int = 40                # a stage's episodes before it counts
     ref_episodes: int = 150            # a stage's episodes its reference averages
     up: float = 0.9
     down: float = 0.75
@@ -209,7 +210,7 @@ class Pacer:
     backslide_steps: int = 5
     hard: float = 0.6
     rung_slack: float = 0.03
-    settle: int = 3
+    settle: int = 2                    # (3 until the window doubled: holds now last ~1.3x as long)
     rung_at_move: float | None = None
     rung_ref: float | None = None
     hold_ups: int = 0
