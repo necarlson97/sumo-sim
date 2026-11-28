@@ -1148,17 +1148,18 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
     return ok, out
 
 
-BRAKE_RISE = 0.03     # the level must have climbed this much in a chunk for its evals to brake it
+BRAKE_RISE = 0.03     # the level must have climbed this much past its high water in a chunk for its evals to brake it
 
 
 def human_mark():
-    """The body schedule's level and history length before a chunk (human_brake's yardstick)."""
+    """The body schedule's level, history length and high water before a chunk (human_brake's yardstick)."""
     hp = os.environ.get("SUMO_HUMAN_STATE")
     if not hp or not os.path.exists(hp):
         return None
     from sumo import human
     st = human.load(hp) or {}
-    return float(st.get("level", 0.0)), len(st.get("history", []))
+    lv = float(st.get("level", 0.0))
+    return lv, len(st.get("history", [])), max(lv, float(st.get("high_water", lv)))
 
 
 def human_brake(rung, res: dict, fwd: dict, mark=None):
@@ -1169,9 +1170,11 @@ def human_brake(rung, res: dict, fwd: dict, mark=None):
     champion's (paired, PAIRED_Z), sends the level back to its factor's window start with ups
     held (Pacer.brake). Before 2026-11-27 nothing did, and a night went by at H 0.21-0.23 with
     goto_facing forgotten at every chunk and the run rung's success down from 0.25 to 0.05.
-    Only when the level climbed at least BRAKE_RISE during the chunk (`mark`, human_mark()
-    before it): the run rung forgets goto_facing / goto_opponent at H 0 too, and on 2026-11-27
-    that braked a 0.02 climb (the reach factor's first steps) the losses couldn't have come from."""
+    Only when the level climbed at least BRAKE_RISE past its high water before the chunk (`mark`,
+    human_mark() before it): the run rung forgets goto_facing / goto_opponent at H 0 too, and on
+    2026-11-27 that braked a 0.02 climb (the reach factor's first steps) the losses couldn't have
+    come from; and climbing back over ground already held (0.24 -> 0.282 under a high water of
+    0.298, that night) is no new body to blame."""
     hp = os.environ.get("SUMO_HUMAN_STATE")
     if not hp or not os.path.exists(hp):
         return
@@ -1189,10 +1192,11 @@ def human_brake(rung, res: dict, fwd: dict, mark=None):
     if was <= 0.0:
         return
     if mark is not None:
+        hw = mark[2] if len(mark) > 2 else mark[0]
         peak = max([mark[0]] + [lv for _, lv in pc.history[mark[1]:]])
-        if peak - mark[0] < BRAKE_RISE - 1e-9:
-            log(f"{rung['stage']}: human body not braked: the level climbed only {peak - mark[0]:.3f} this chunk "
-                f"({mark[0]:.3f} -> peak {peak:.3f}; {'; '.join(why)})")
+        if peak - hw < BRAKE_RISE - 1e-9:
+            log(f"{rung['stage']}: human body not braked: the level climbed only {max(0.0, peak - hw):.3f} past its "
+                f"high water this chunk ({mark[0]:.3f} -> peak {peak:.3f}, high water {hw:.3f}; {'; '.join(why)})")
             return
     new = pc.brake("; ".join(why))
     human.save(hp, pc.state())

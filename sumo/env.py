@@ -427,8 +427,8 @@ class SumoEnv(gym.Env):
             if hb.damp_share > 0.0:
                 for j, name in enumerate(w.joint_names):
                     k = w.dadr[j]
-                    m.dof_damping[k] = human.lerp(self._dof_damping0[k], human.damping_goal(name), hb.damp_share)
-                    m.dof_armature[k] = human.lerp(self._dof_armature0[k], human.ARM_GOAL, hb.damp_share)
+                    m.dof_damping[k] = human.glerp(self._dof_damping0[k], human.damping_goal(name), hb.damp_share)
+                    m.dof_armature[k] = human.glerp(self._dof_armature0[k], human.ARM_GOAL, hb.damp_share)
 
     def set_dials(self, dials: dict, own: bool = True):
         """A rung's difficulty dials (sumo/difficulty.py) for the following episodes:

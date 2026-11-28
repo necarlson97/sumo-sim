@@ -54,6 +54,14 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 
+def glerp(a, b, t):
+    """Geometric: every step of t cuts the same fraction (passive's damping and armature, which span
+    10x; a linear lerp left the last steps cutting the most: 0.39 -> 0.3 on the arms in passive's last)."""
+    if a <= 0.0 or b <= 0.0:
+        return lerp(a, b, t)
+    return a * (b / a) ** t
+
+
 def levels(h: float) -> dict[str, float]:
     """Each factor's share at h (0 its past, 1 its goal); the deferred ones 0."""
     lv = {n: float(np.clip((h - a) / (b - a), 0.0, 1.0)) for n, a, b, _ in FACTORS}
