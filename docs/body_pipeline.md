@@ -36,7 +36,7 @@ before leaning on it.
 | 14 | Stamina (joint and body) | `StaminaConfig` | | separate question |
 | 15 | Joint ranges, soft limits | `JointSpec.range`, `solreflimit` | adult norms; sumo flexibility unmeasured | human goal (not audited yet) |
 | 16 | MuJoCo passive joint damping | 3 N m s/rad, every joint | relaxed knee / elbow ~0.15-0.25; a 150 kg body est. 0.3-1 big joints, <=0.1 small | technical where it exceeds human: braking ~100 N m on a 33 rad/s elbow |
-| 17 | MuJoCo armature | 0.05 kg m^2, every joint | none (numerical) | technical: +25% on a sumo forearm's inertia |
+| 17 | MuJoCo armature | 0.05 kg m^2, every joint | none (numerical) | technical, kept: weighs only on the light joints (swing-foot ankle +209% / +586%), where it keeps the explicit joint PD stable; limits no human movement (Deferred, below) |
 | 18 | Missing: tendons (series elasticity), passive muscle stiffness | none | half the arm's throwing power is elastic (Roach 2013) | an effective vmax stands in |
 | 19 | Sensing delay | none (one control step) | spinal reflex 40-60 ms, postural 60-120 ms, visual 150-200 ms | in our favour; adding it is a choice (open) |
 | 20 | Strength scaling | (mass x height)^0.85 | follows fat-free mass; sumo weaker per kg than other heavy athletes (Kanehisa 1997, 1998); longer fascicles (+44% VL, Kearns 2000) | open: needs a roster change |
@@ -116,8 +116,7 @@ each alone in its window (so a drop in success points at one factor).
 | 0.08-0.16 | `technical` (8): head slew 1.5 -> 15 m/s, angle slews 6 -> 30 rad/s (behind a two-pole filter eased in from 50 to 18 Hz), IK step 0.15 -> 0.4 rad | as now | never the limit |
 | 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
 | 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
-| 0.30-0.36 | `armature` (20): 0.05 -> 0.01 kg m^2, every joint, geometric (in `passive` until 2026-11-29: at a fixed policy the legs' and spine's armature was ~78% of the window's cost, 5.4 +- 3.2 of 6.9 points on goto_facing / crouch_walk / goto_opponent, their damping 1.8 +- 3.0, the arms' neither: `runs/probe/human/wdamp_probe.py`; so its own window at twice the steps) | 0.05 | no rotor in a human joint; 0.01 still adds ~15% to a shank's inertia about the knee |
-| 0.36-0.60 | `velocity` (40): the PD's velocity target outside the jog, 0 -> 1 | jog only | always |
+| 0.30-0.60 | `velocity` (50): the PD's velocity target outside the jog, 0 -> 1 (0.36-0.60 in 40 behind armature's window until 2026-11-29; the same step) | jog only | always |
 | 0.60-0.74 | `gains` (16): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
 | 0.74-1.00 | `filter` (24): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 
@@ -129,6 +128,18 @@ no recovery in 9M).
 **Deferred** (written, `only=` probes them, out of the schedule):
 - (`passive` was here until 2026-11-27: its chatter with fast activation turned out to be the
   one-filter activation's peak hold, below; with the pair it holds still, so it is scheduled.)
+- `armature` (from 2026-11-29; scheduled 0.30-0.36, 0.05 -> 0.01, for a day): kept at 0.05 as a
+  technical stage that limits no human movement. Measured on the median body standing (mass
+  matrix diagonal), it only weighs on the light joints: the swing foot's ankle flexion +209% and
+  inversion +586% of their own inertia, shoulder rotation +180%, neck twist +89%, elbows +36%,
+  hip rotation and neck ~+22%; hips' flexion / abduction, knees, shoulders' flexion / abduction
+  and spine under 6%. There it keeps the joint PD stable: computed in Python and held through each
+  5 ms step, its damping is explicit, unstable past kd x dt / I ~ 2, and the ankle flexion sits
+  at 7 with 0.05, 15 with 0.01 (inversion 1.5 -> 4.7, shoulder rotation 1.7 -> 3.4). At 0.05 the
+  ankle still swings the foot 0.5 rad in ~40 ms on 50 N m (its peak ~430), servos at ~24 Hz at
+  full effort (11 at the floor), and in stance the foot moves the whole body. The window was slow
+  going (0.300 -> 0.333 in ~25M, footwork forgetting). To reach 0.01, move the joint PD into
+  MuJoCo's actuators (kv integrated implicitly).
 - `angle_floor`: `LENGTH_FLOOR` 0.25 -> 0.15 changed nothing on 144 episodes: the floor only
   binds at the shoulders' extremes. Our Gaussian torque-angle curves are broader than Anderson
   2007's; the widths are what to match, not the floor.

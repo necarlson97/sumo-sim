@@ -28,11 +28,7 @@ FACTORS = [
     ("technical", 0.08, 0.16, 8),
     ("activation", 0.16, 0.24, 8),
     ("passive", 0.24, 0.30, 10),     # back 2026-11-27: its chatter was the one-filter activation's
-    # armature apart from passive's damping since 2026-11-29, over twice the steps: at a fixed policy
-    # it was ~78% of passive's cost (legs' and spine's; their damping ~26%, within noise; the arms'
-    # neither), runs/probe/human/wdamp_probe.py
-    ("armature", 0.30, 0.36, 20),
-    ("velocity", 0.36, 0.60, 40),
+    ("velocity", 0.30, 0.60, 50),    # (0.36-0.60 in 40 behind armature's window until 2026-11-29: same step)
     ("gains", 0.60, 0.74, 16),
     ("filter", 0.74, 1.00, 24),
 ]
@@ -40,6 +36,13 @@ FACTORS = [
 # whatever H is; `only=` still probes them
 DEFERRED = [
     ("angle_floor", 0.0, 1.0, 8),    # the floor barely binds: our torque-angle curves are broad
+    # MuJoCo armature, kept at 0.05 since 2026-11-29: a technical stage that limits no human movement.
+    # It only weighs on the light joints (the swing foot's ankle +209% / +586%, shoulder rotation
+    # +180%, neck twist, elbows; under 6% on hips, knees, spine), where it keeps our explicit joint PD
+    # stable (kd * dt / I: ankle flex 7 at 0.05, 15 at 0.01; ~2 is the line), and an ankle at 0.05
+    # still swings the foot 0.5 rad in ~40 ms on 50 N m. Its window (0.30-0.36, 20 steps) stalled
+    # the pacer at ~a third (footwork). To reach 0.01, move the PD into MuJoCo actuators (implicit kv).
+    ("armature", 0.0, 1.0, 20),
 ]
 
 # reach: vmax multipliers and peak torques (pos, neg; N m, the 75 kg man's) at the goal
