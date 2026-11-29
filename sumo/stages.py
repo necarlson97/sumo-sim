@@ -2153,7 +2153,8 @@ class GotoFacing(Stage):
 
     An episode is a success (task_ok) if it stays up and is settled in the gate's
     sense (within `ok_dist`, chest within `ok_face`) by its deadline, `deadline_base` s
-    + start distance / `deadline_speed`, and for at least `hold_share` of the steps from
+    + start distance / `deadline_speed` + start facing error past `ok_face` / `deadline_turn`,
+    and for at least `hold_share` of the steps from
     then to the end (info "settled_by_deadline", "held").
 
     Hand-hold: a velocity hint. The velocity-command inputs (C_VEL, which the walking
@@ -2195,6 +2196,10 @@ class GotoFacing(Stage):
     ok_face = np.radians(25.0)
     deadline_base = 1.5              # s
     deadline_speed = 0.5             # m/s: a brisk walk
+    # rad/s for the turn (2026-11-29; before, the deadline counted distance only, so a near spot
+    # with a big turn, 0.44 m and 111 deg, had 2.4 s and an episode settled at 2.6 s and held 98%
+    # failed: replays/saved_goto_facing_fail_20261129_104201.json)
+    deadline_turn = np.radians(90.0)
     hold_share = 0.9
 
     def hint_local(self, env):
@@ -2229,7 +2234,7 @@ class GotoFacing(Stage):
         self.head = HeadCentre()
         self._stalled_now = False
         self._phi = Potential(self.gamma)
-        self._d0 = None
+        self._d0, self._turn0 = None, 0.0
         self._settled_by = False
         self._after, self._held = 0, 0
 
@@ -2298,8 +2303,9 @@ class GotoFacing(Stage):
         # success: settled by the deadline, and held from then on
         if self._d0 is None:
             self._d0 = dist
+            self._turn0 = max(0.0, err - self.ok_face)
         t = self._dist_n * env.dt
-        deadline = self.deadline_base + self._d0 / self.deadline_speed
+        deadline = self.deadline_base + self._d0 / self.deadline_speed + self._turn0 / self.deadline_turn
         ok_now = dist <= self.ok_dist and err <= self.ok_face
         if t <= deadline and ok_now:
             self._settled_by = True

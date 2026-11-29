@@ -115,10 +115,11 @@ each alone in its window (so a drop in success points at one factor).
 | 0.00-0.08 | `reach` (8): vmax shoulder flex / abd 15 -> 30, rotation 15 -> 120, elbow 20 -> 50, spine 6 / 8 -> 20 / 25, neck 8 -> 15; elbow 75 / 55 -> 90 / 70, shoulder abd / add 70 / 100 -> 85 / 110 N m | as now | sport speeds with an effective (tendon) curve; trained-level arm strength |
 | 0.08-0.16 | `technical` (8): head slew 1.5 -> 15 m/s, angle slews 6 -> 30 rad/s (behind a two-pole filter eased in from 50 to 18 Hz), IK step 0.15 -> 0.4 rad | as now | never the limit |
 | 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
-| 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), armature 0.05 -> 0.01, both geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3, 0.05 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
-| 0.30-0.56 | `velocity` (40): the PD's velocity target outside the jog, 0 -> 1 | jog only | always |
-| 0.56-0.72 | `gains` (16): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
-| 0.72-1.00 | `filter` (24): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+| 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
+| 0.30-0.36 | `armature` (20): 0.05 -> 0.01 kg m^2, every joint, geometric (in `passive` until 2026-11-29: at a fixed policy the legs' and spine's armature was ~78% of the window's cost, 5.4 +- 3.2 of 6.9 points on goto_facing / crouch_walk / goto_opponent, their damping 1.8 +- 3.0, the arms' neither: `runs/probe/human/wdamp_probe.py`; so its own window at twice the steps) | 0.05 | no rotor in a human joint; 0.01 still adds ~15% to a shank's inertia about the knee |
+| 0.36-0.60 | `velocity` (40): the PD's velocity target outside the jog, 0 -> 1 | jog only | always |
+| 0.60-0.74 | `gains` (16): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
+| 0.74-1.00 | `filter` (24): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
 (~180k steps each): ~100 in all, ~18M steps if nothing ever holds. The velocity target gets the

@@ -28,9 +28,13 @@ FACTORS = [
     ("technical", 0.08, 0.16, 8),
     ("activation", 0.16, 0.24, 8),
     ("passive", 0.24, 0.30, 10),     # back 2026-11-27: its chatter was the one-filter activation's
-    ("velocity", 0.30, 0.56, 40),
-    ("gains", 0.56, 0.72, 16),
-    ("filter", 0.72, 1.00, 24),
+    # armature apart from passive's damping since 2026-11-29, over twice the steps: at a fixed policy
+    # it was ~78% of passive's cost (legs' and spine's; their damping ~26%, within noise; the arms'
+    # neither), runs/probe/human/wdamp_probe.py
+    ("armature", 0.30, 0.36, 20),
+    ("velocity", 0.36, 0.60, 40),
+    ("gains", 0.60, 0.74, 16),
+    ("filter", 0.74, 1.00, 24),
 ]
 # factors written but out of the schedule (docs/body_pipeline.md "Deferred"): at their past
 # whatever H is; `only=` still probes them
@@ -44,7 +48,7 @@ VMAX_GOAL = {"shoulder_flex": 30.0, "shoulder_abd": 30.0, "shoulder_rot": 120.0,
              "thoracic_flex": 20.0, "thoracic_lat": 20.0,
              "neck_flex": 15.0, "neck_lat": 15.0, "neck_twist": 15.0}
 PEAK_GOAL = {"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)}
-# passive: MuJoCo joint damping (N m s/rad) at the goal, by joint group; armature
+# passive: MuJoCo joint damping (N m s/rad) at the goal, by joint group; armature: its own factor
 DAMP_PAST, DAMP_BIG, DAMP_SMALL = 3.0, 1.0, 0.3
 ARM_PAST, ARM_GOAL = 0.05, 0.01
 SMALL_JOINTS = ("shoulder", "elbow", "neck")
@@ -94,7 +98,8 @@ class HumanBody:
     act_rise: float                     # x the wrestler's own activation time
     act_fall: float
     length_floor: float
-    damp_share: float                   # passive: 0..1 toward DAMP_BIG / DAMP_SMALL, ARM_GOAL
+    damp_share: float                   # passive: 0..1 toward DAMP_BIG / DAMP_SMALL
+    arm_share: float                    # armature: 0..1 toward ARM_GOAL
 
 
 def body_at(h: float, only: str | None = None) -> HumanBody:
@@ -122,6 +127,7 @@ def body_at(h: float, only: str | None = None) -> HumanBody:
         act_fall=lerp(1.0, 1.5, lv["activation"]),      # 30 -> 45 ms
         length_floor=lerp(0.25, 0.15, lv["angle_floor"]),
         damp_share=lv["passive"],
+        arm_share=lv["armature"],
     )
 
 
@@ -339,7 +345,7 @@ def main():
                   f"{'-' if b.aux_hz is None else f'{b.aux_hz:.0f} Hz'}, angles {b.angle_speed:.0f} rad/s, "
                   f"IK {b.ik_step:.2f}, vel {b.vel_share:.2f}, kd {b.kd_ratio:.3f}, floor {b.effort_floor:.2f}, "
                   f"reach {b.vmax_goal_share:.2f}, act x{b.act_rise:.2f}/x{b.act_fall:.2f}, len {b.length_floor:.2f}, "
-                  f"passive {b.damp_share:.2f}")
+                  f"passive {b.damp_share:.2f} armature {b.arm_share:.2f}")
     if a.start:
         p = state_path(a.start)
         if os.path.exists(p):
