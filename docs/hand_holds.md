@@ -87,6 +87,7 @@ Today:
 | drills_advanced | dodge | the let-go (`Drills._let_go`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
 | drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
 | run | - | none (the sprint hand-hold of 2026-11-23 lost helped and was removed with the sprint, 2026-11-24); the walk command's intent label (env `_intent_row`) labels every step | - |
+| run (and its rehearsals) | all | none on the action; the trunk's effort floor (below, "Floors") pulls the policy's mean up to 0.3 on every state | - (a floor, not a help) |
 
 Help that isn't on the action needs no declaration, as PPO's credit is right there:
 an easier world (recover's lower gravity, nearer starts, dodge's charge aimed beside A and starting close, already moving),
@@ -252,6 +253,28 @@ A label can cover part of a help. Since 2026-11-23 drills_advanced labels strike
 alone (`Stage.label_grip_only`): open hands wherever the help would act, and the thrusts'
 timing left to the policy. With the help faded, every blow the policy landed was a fist (73
 of 73 in 20 gate episodes, several over 300 N on the chest), so none counted.
+
+## Floors
+
+A floor isn't a help: nothing is carried out and no script judges the state. It says one thing
+is never right, and leaves everything above it to PPO. `train.py --trunk-floor E` (ladder rung
+`trunk_floor`; `SymmetricPPO.set_floor`, marked "# floor") adds, on every minibatch state, a
+one-sided squared gap pulling the policy's mean on the trunk's effort action up wherever it is
+under E (each step's target at most `IMITATE_STEP` of the noise's std above the mean); a mean at
+or over the floor feels nothing. Watch `train/floor_gap` (the mean shortfall, action units) and
+`train/floor_share` (states under it).
+
+Why the trunk, 2026-11-28: the run policy held the trunk's effort (the head effector: lumbar,
+thoracic, neck) at 0.05-0.09 in every stage and at every H, never raising it for a push
+(`runs/probe/human/effort_probe.py`), while the passive damping that had braced the spine for free
+was being taken away (`sumo/human.py` passive). Forced on the frozen policy at H 0.299 (150
+episodes a stage, same seeds, `trunk_probe.py`): its own 330 of 600, 0.3 356 (crouch_walk 80 ->
+98, run 46 -> 55, walk_backward 144 -> 143), 0.6 355 (crouch_walk 105 but run 45, walk_backward
+138), 0.9 337. So 0.3, where nothing lost. A state-by-state effort label was passed over: the
+best effort for a state is hard to script, and the legs' and arms' the policy already chooses.
+In the 60k-step smoke test the mean reached the floor in ~15 updates, 29% of states still just under.
+Stiffness costs no stamina yet (docs/body_pipeline.md "Not in v1": a co-contraction cost), which
+is what would pull the other way, toward relaxing.
 
 ## Not done yet
 

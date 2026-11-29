@@ -571,6 +571,11 @@ def main():
                     help="label wrestler A's walk command on every worker's steps (no help's target there) with the "
                          "one asking the gait for the velocity the stage asks (env.SumoEnv.intent_label; stages that "
                          "ask none get none), a label row of weight W in the imitation (needs --imitate). 0 = off")
+    ap.add_argument("--trunk-floor", type=float, default=0.0, metavar="E",
+                    help="a floor under the trunk's effort (0..1; the head effector: lumbar, thoracic, neck): on every "
+                         "state, the policy's mean pulled up where it sits under E, never down (sumo/symmetric_ppo.py "
+                         "set_floor; docs/hand_holds.md \"Floors\"). 0 = off")
+    ap.add_argument("--floor-coef", type=float, default=1.0, help="the action floors' weight in the loss")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
@@ -702,7 +707,7 @@ def main():
                    "stage_set": stage_kwargs.get("stage_set", {}), "rehearse": args.rehearse,
                    # (live.py turns the intent labels on too, so its replays log them for the
                    # body card's imitation rings)
-                   "imitate": args.imitate, "intent_label": args.intent_label,
+                   "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
@@ -798,7 +803,7 @@ def main():
     )
     algo = PPO
     cost_critic = bool(args.cost_weights) and args.cost_mode == "critic"
-    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or cost_critic:
+    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or args.trunk_floor > 0 or cost_critic:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
     if args.lockstep:
@@ -944,6 +949,14 @@ def main():
         else:
             model.set_imitate(args.imitate)
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
+
+    if hasattr(model, "set_floor"):              # (every chunk: a loaded zip keeps the last one's)
+        from sumo.wrestler import A_EFFORT
+        floors = {A_EFFORT.start + 4: 2.0 * args.trunk_floor - 1.0} if args.trunk_floor > 0 else {}
+        model.set_floor(floors, args.floor_coef)
+        if floors:
+            print(f"trunk effort floor {args.trunk_floor} (action {2.0 * args.trunk_floor - 1.0:+.2f}) at "
+                  f"weight {args.floor_coef}, every state", flush=True)
 
     if cost_critic:
         from sumo.costs import priced

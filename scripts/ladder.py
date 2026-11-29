@@ -144,7 +144,9 @@ LADDER = [
     # already trained, so it climbs as a detour; re-climbed from 2026-11-24 on the one speed
     # command (v1-v3 used the sprint action, retired).
     # intent_label: the walk command asking for the asked speed, labelled every step (env
-    # _intent_row, imitation rows at this weight); Run.guide_weight pays the feet for following
+    # _intent_row, imitation rows at this weight); trunk_floor: the trunk's effort pulled up to 0.3
+    # where the policy sits under it (2026-11-28: it held 0.07, and forced to 0.3 the frozen policy
+    # won 356 of 600 to 330; docs/hand_holds.md "Floors"); Run.guide_weight pays the feet for following
     # the gait while past a walk, fading over 10M-30M rung steps.
     # Dials (retargeted 2026-11-26: a 2.5 m/s top, reached fast; acceleration is what the tachiai
     # needs): speed 20% -> 60% of the gait's top (~0.8 -> 2.5 m/s on the median; 3.3 at 1.5; was
@@ -156,7 +158,7 @@ LADDER = [
     # re-scored under these rules at its next keep_best.
     dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.6, scored="top-2.5-2026-11-26", metric=("track", 0.5), also=[("face_hips", 0.8)],
-         eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5,
+         eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5, trunk_floor=0.3,
          difficulty=dict(speed=(0.2, 0.6), accel=(0.5, 3.0), push=(0.0, 0.6), lunge=(0.1, 0.375))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
@@ -1277,6 +1279,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--z-gain", str(rung["z_gain"])]
     if rung.get("intent_label"):
         cmd += ["--intent-label", str(rung["intent_label"])]
+    if rung.get("trunk_floor"):
+        cmd += ["--trunk-floor", str(rung["trunk_floor"])]
     if rung.get("z_boost"):
         cmd += ["--z-boost", str(rung["z_boost"])]
     if rung.get("distill"):

@@ -170,7 +170,16 @@ goal and the schedule is done; then the rung's gates are the usual ones.
 
 **Not in v1** (each needs a decision or more evidence): sensing delay (stage 19); strength by
 fat-free mass and fascicle length (20); joint ranges (15) and action ranges (1) audited against
-norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaffold (2).
+norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaffold (2);
+a co-contraction cost (7). Stiffness is free now: stamina drains by the torque produced
+(`muscles.end_step`) and the agonist / antagonist pair applies only the net torque, so effort
+(kp) costs nothing while a joint is on target. The 2026-11-28 policy holds arm effort at 0.91 and
+leg effort at 0.77-0.87 all the time, and its trunk at 0.05-0.08 (`runs/probe/human/effort_probe.py`:
+no reactive bracing on harder_perturbed's pushes, legs +0.03-0.07 over 0.8 s, arms and trunk flat).
+A relaxed human sits at a fraction of that stiffness and pays metabolically to tense up. The
+human version: drain stamina by co-contraction (effort x kp, held), as its own factor beside
+`gains`, which lowers the relaxed floor (left out while passive was the wall: it makes the
+body harder, not easier).
 
 ## Running it
 

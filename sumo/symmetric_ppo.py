@@ -52,8 +52,15 @@ mirror loss's critic share, when on). It is not part of the policy: saved beside
 <base>_costcritic.pt (save_cost_critic / load_cost_critic), so every loader of policies is
 untouched.
 
+Optionally (set_floor, train.py --trunk-floor) an action floor (marked "# floor"): on every minibatch
+state, a one-sided squared gap pulling the policy's mean up wherever it sits under a floor on some
+action dims (the trunk's effort: forced to 0.3 on the frozen 2026-11-28 policy at H 0.299 it won
+356 of 600 episodes to its own 0.07's 330, runs/probe/human/trunk_probe.py; docs/hand_holds.md
+"Floors"). Each step's target is no more than IMITATE_STEP of the noise's std above the mean; a
+mean at or over the floor feels nothing, so the policy stays free to go higher.
+
 train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate",
-"# cost"); keep it in step with the installed version.
+"# floor", "# cost"); keep it in step with the installed version.
 """
 from __future__ import annotations
 
@@ -86,6 +93,7 @@ class SymmetricPPO(PPO):
         self.set_distill(0.0)
         self.set_anchor(0.0)
         self.set_imitate(0.0)
+        self.set_floor({}, 0.0)
         self.set_costs([], {})
 
     # ------------------------------------------------------------------ cost critic
@@ -215,6 +223,22 @@ class SymmetricPPO(PPO):
             dev = self.device
             self._i_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._i_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
+
+    def set_floor(self, floors: dict, coef: float):
+        """Action floors {action index: floor in action units} at `coef` (0 or {}: off)."""
+        self.floor_dims = sorted(int(k) for k in floors)
+        self.floor_vals = [float(floors[k]) for k in self.floor_dims]
+        self.floor_coef = float(coef) if self.floor_dims else 0.0
+
+    def _floor_loss(self, obs):
+        d = self.policy.get_distribution(obs).distribution
+        dims = th.as_tensor(self.floor_dims, device=obs.device)
+        mu, sd = d.mean[:, dims], d.stddev[:, dims].detach()
+        fl = th.as_tensor(self.floor_vals, dtype=mu.dtype, device=obs.device)
+        tgt = th.minimum(fl.expand_as(mu), mu.detach() + IMITATE_STEP * sd)
+        with th.no_grad():
+            short = th.relu(fl - mu)
+        return (th.relu(tgt - mu) ** 2).mean(), float(short.mean()), float((short > 0).float().mean())
 
     def note_imitate(self, t: int, env_i: int, row: dict):
         """Rollout step `t`, worker `env_i` was helped: `row` is its info["imitate"]."""
@@ -370,6 +394,8 @@ class SymmetricPPO(PPO):
         anchor_losses = []                                                         # anchor
         ipool = self._imitate_pool(vn)                                             # imitate
         imitate_losses = []                                                        # imitate
+        fcoef = getattr(self, "floor_coef", 0.0)                                   # floor
+        floor_losses, floor_gaps, floor_shares = [], [], []                        # floor
         cc = getattr(self, "cost_critic", None)                                    # cost
         if cc is not None and getattr(self, "_cost_adv", None) is None:            # cost (SB3's own loop runs no cost GAE)
             raise RuntimeError("cost critic: the rollout gave no cost advantages (needs worker rollouts)")
@@ -455,6 +481,12 @@ class SymmetricPPO(PPO):
                     il = self._imitate_loss(ipool)                                 # imitate
                     imitate_losses.append(il.item())                               # imitate
                     loss = loss + self.imitate_coef * il                           # imitate
+                if fcoef > 0:                                                      # floor
+                    fl, fgap, fshare = self._floor_loss(rollout_data.observations)  # floor
+                    floor_losses.append(fl.item())                                 # floor
+                    floor_gaps.append(fgap)                                        # floor
+                    floor_shares.append(fshare)                                    # floor
+                    loss = loss + fcoef * fl                                       # floor
 
                 if cc is not None:                                                 # cost: its critic
                     v_c = cc(rollout_data.observations)                            # cost
@@ -524,6 +556,10 @@ class SymmetricPPO(PPO):
             if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
                 self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
                 self.logger.record("train/imitate_label_share", self._imitate_label_share)
+        if floor_losses:                                                           # floor
+            self.logger.record("train/floor", np.mean(floor_losses))               # floor
+            self.logger.record("train/floor_gap", np.mean(floor_gaps))             # floor (action units)
+            self.logger.record("train/floor_share", np.mean(floor_shares))         # floor: means under it
         if cc is not None:                                                         # cost
             self.logger.record("train/cost_value_loss", np.mean(cost_losses) if cost_losses else float("nan"))
             v_old = self._cost_ret - self._cost_adv                                # cost: values at the rollout
