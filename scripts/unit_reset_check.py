@@ -137,7 +137,7 @@ def main():
     if os.path.exists(vn):
         shutil.copy(vn, out[:-4] + "_vecnormalize.pkl")
     rs = os.path.join(src_dir, "rung_start.txt")
-    if os.path.exists(rs):
+    if os.path.exists(rs) and os.path.abspath(src_dir) != os.path.dirname(out):
         shutil.copy(rs, os.path.join(os.path.dirname(out), "rung_start.txt"))
     print(f"\nsaved {out}")
 

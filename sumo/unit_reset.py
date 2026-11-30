@@ -10,8 +10,9 @@ is a constant, so it can be taken out and given a fresh start in a function-pres
 2. its incoming row is redrawn (orthogonal, as SB3 initialises), scaled so its
    pre-activation has unit std on the batch and its bias centres it at 0: in ELU's
    live region on these observations;
-3. Adam's moments for those weights (the row, its bias, the zeroed column) are cleared,
-   so stale momentum doesn't push the new unit straight back down.
+3. Adam's moments for those weights (the row, its bias, the zeroed column) are reset:
+   momentum to 0, so stale momentum doesn't push the new unit straight back down, and
+   the second moment to the rest of its tensor's mean (see _clear_adam).
 
 Its outgoing weight starts at 0, so the unit changes nothing until training finds a
 use for it; its outgoing weight gets gradient from the first update. The leftover change
@@ -73,9 +74,18 @@ def _clear_adam(optimizer, p: torch.Tensor, index, dim: int):
     st = optimizer.state.get(p)
     if not st:
         return
-    for k in ("exp_avg", "exp_avg_sq"):
-        if k in st:
-            st[k].index_fill_(dim, index, 0.0)
+    # The step count (bias correction) is per tensor, so zeroed moments aren't corrected:
+    # m / sqrt(v) would then run 3-6x its usual size for hundreds of updates. So the
+    # momentum starts at 0 and the second moment at the rest of the tensor's mean, which
+    # makes the new entries' first steps smaller than usual, not larger.
+    if "exp_avg" in st:
+        st["exp_avg"].index_fill_(dim, index, 0.0)
+    if "exp_avg_sq" in st:
+        v = st["exp_avg_sq"]
+        keep = torch.ones(v.shape[dim], dtype=torch.bool)
+        keep[index] = False
+        rest = v.index_select(dim, torch.nonzero(keep).flatten()) if keep.any() else v
+        v.index_fill_(dim, index, float(rest.mean()))
 
 
 @torch.no_grad()

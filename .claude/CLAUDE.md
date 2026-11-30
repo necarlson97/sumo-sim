@@ -598,18 +598,17 @@ or unimitated override). ladder.py and train.py refuse an imitated help without 
 
 ## Is the policy full? (capacity check)
 
+`docs/capacity.md` is the writeup: interference vs plasticity loss vs capacity, how to read
+the tools, what was found (the actor's last layer has run on 16 of 128 units since
+crouch_walk; ELU units stuck at -1), and the plan for resets in training. Reach for it when
+a rung stalls, rehearsed stages seesaw, or someone asks whether the net is too small.
 `.venv\Scripts\python.exe scripts\capacity_check.py [--run R] [--which best|latest | --model Z]
-[--stages a,b] [--steps 2048]` plays the rung's stage and each it rehearses (from ladder.log's
-train line) and reads the network: dead / flat / stuck (ELU at -1) units per layer, units only
-one stage uses, the last layer's effective rank, critic explained variance per stage, and the
-cosines between stages' policy and value gradients (diagonal: a stage's own halves, the noise
-floor). Reports go to `runs/capacity/`; `--history` lines them up. Docstring says how to read
-them (seesaw + negative cosines: interference; dead / stuck units climbing: plasticity loss).
-`sumo/unit_reset.py` resets stuck units without changing the policy (constant folded into the
-next layer's bias, outgoing weights zeroed, fresh centred incoming row, Adam moments cleared);
-`scripts\unit_reset_check.py [--run R] [--model Z] [--steps N]` resets a copy, compares mean
-actions / values on held-out steps (exit 1 past `--max-kl` 0.03 on a step, `--mean-kl` 1e-4, `--max-value` 1e-2) and
-saves it to `runs/unit_reset/`. Not wired into train.py yet.
+[--stages a,b] [--steps 2048]` reads a snapshot (stuck / flat units, effective rank, explained
+variance, gradient cosines per stage; reports in `runs/capacity/`, `--history` lines them up).
+`sumo/unit_reset.py` resets stuck units without changing the policy;
+`scripts\unit_reset_check.py [--run R] [--model Z] [--steps N] [--out Z]` resets a copy and
+checks it on held-out steps (exit 1 past KL 0.03 on a step, mean KL 1e-4, value 1e-2). Not
+wired into train.py yet.
 
 ## Can the legs swing a run? (muscle limits)
 
