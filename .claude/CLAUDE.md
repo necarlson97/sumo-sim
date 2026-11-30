@@ -607,8 +607,10 @@ a rung stalls, rehearsed stages seesaw, or someone asks whether the net is too s
 variance, gradient cosines per stage; reports in `runs/capacity/`, `--history` lines them up).
 `sumo/unit_reset.py` resets stuck units without changing the policy;
 `scripts\unit_reset_check.py [--run R] [--model Z] [--steps N] [--out Z]` resets a copy and
-checks it on held-out steps (exit 1 past KL 0.03 on a step, mean KL 1e-4, value 1e-2). Not
-wired into train.py yet.
+checks it on held-out steps (exit 1 past KL 0.03 on a step, mean KL 1e-4, value 1e-2).
+`train.py --reset-stuck` does it once a chunk in training (units that never fired over
+settled rollouts, rolled back past KL 0.03; `<run>/unit_reset.json`); off by default and not
+on the ladder: not on the live run mid humanization window (docs/capacity.md).
 
 ## Can the legs swing a run? (muscle limits)
 

@@ -47,10 +47,19 @@ def _act(policy):
     return policy.mlp_extractor.policy_net[1]      # (the MLP's activation, the same in both nets)
 
 
+def _device(policy):
+    return policy.action_net.weight.device
+
+
+def _obs(policy, obs) -> torch.Tensor:
+    return torch.as_tensor(np.asarray(obs, np.float32) if not torch.is_tensor(obs) else obs,
+                           dtype=torch.float32, device=_device(policy))
+
+
 @torch.no_grad()
 def activations(policy, obs) -> dict[str, list[torch.Tensor]]:
     """Each hidden layer's output on `obs`, per net."""
-    x0 = torch.as_tensor(np.asarray(obs, np.float32))
+    x0 = _obs(policy, obs)
     act = _act(policy)
     out = {}
     for tag, layers in _layers(policy).items():
@@ -64,7 +73,7 @@ def activations(policy, obs) -> dict[str, list[torch.Tensor]]:
 
 def stuck_units(policy, obs, level: float = STUCK_LEVEL, share: float = STUCK_SHARE) -> dict[str, list[np.ndarray]]:
     """Indices of the units under `level` on at least `share` of `obs`, per net and hidden layer."""
-    return {tag: [np.flatnonzero(((h < level).float().mean(0) >= share).numpy()) for h in hs]
+    return {tag: [np.flatnonzero(((h < level).float().mean(0) >= share).cpu().numpy()) for h in hs]
             for tag, hs in activations(policy, obs).items()}
 
 
@@ -82,7 +91,7 @@ def _clear_adam(optimizer, p: torch.Tensor, index, dim: int):
         st["exp_avg"].index_fill_(dim, index, 0.0)
     if "exp_avg_sq" in st:
         v = st["exp_avg_sq"]
-        keep = torch.ones(v.shape[dim], dtype=torch.bool)
+        keep = torch.ones(v.shape[dim], dtype=torch.bool, device=v.device)
         keep[index] = False
         rest = v.index_select(dim, torch.nonzero(keep).flatten()) if keep.any() else v
         v.index_fill_(dim, index, float(rest.mean()))
@@ -99,7 +108,8 @@ def reset_units(policy, obs, stuck: dict | None = None, optimizer=None, seed: in
         stuck = stuck_units(policy, obs, share=share)
     gen = torch.Generator().manual_seed(seed)
     act = _act(policy)
-    x0 = torch.as_tensor(np.asarray(obs, np.float32))
+    x0 = _obs(policy, obs)
+    dev = x0.device
     counts = {}
     for tag, layers in _layers(policy).items():
         x = x0                                  # this layer's input, after earlier resets
@@ -108,7 +118,7 @@ def reset_units(policy, obs, stuck: dict | None = None, optimizer=None, seed: in
             idx = np.asarray(stuck[tag][k], dtype=np.int64)
             counts[tag].append(int(len(idx)))
             if len(idx):
-                j = torch.as_tensor(idx)
+                j = torch.as_tensor(idx, device=dev)
                 h = act(lin(x))
                 m = h[:, j].mean(0)                                         # the constant it gave
                 nxt.bias += nxt.weight[:, j] @ m                            # 1. folded into the next layer
@@ -117,6 +127,7 @@ def reset_units(policy, obs, stuck: dict | None = None, optimizer=None, seed: in
                 torch.nn.init.orthogonal_(w, gain=float(np.sqrt(2)), generator=gen)   # 2. fresh row
                 if tag == "pi" and k == 0 and actor_inputs is not None:
                     w[:, actor_inputs:] = 0.0
+                w = w.to(dev)
                 z = x @ w.T
                 sd = z.std(0).clamp_min(1e-6)
                 w /= sd[:, None]
@@ -127,3 +138,76 @@ def reset_units(policy, obs, stuck: dict | None = None, optimizer=None, seed: in
                 _clear_adam(optimizer, nxt.weight, j, 1)
             x = act(lin(x))
     return counts
+
+
+class FireTracker:
+    """Which hidden units have ever fired (output at or above STUCK_LEVEL) over the observations
+    shown to it, rollout by rollout: the never-fired ones are the reset's candidates. A unit
+    silent on one rollout (~6k steps) can still fire in a rare state (unit_reset_check found one
+    silent on 12k steps that moved a run step by KL 0.29), so `settled` waits until the
+    never-fired set has stopped shrinking."""
+
+    def __init__(self):
+        self.fired = None                # {net: [bool array per layer]}
+        self.counts: list[int] = []      # never-fired total after each update
+
+    def update(self, policy, obs):
+        acts = activations(policy, obs)
+        now = {t: [(h >= STUCK_LEVEL).any(0).cpu().numpy() for h in hs] for t, hs in acts.items()}
+        if self.fired is None:
+            self.fired = now
+        else:
+            self.fired = {t: [a | b for a, b in zip(self.fired[t], now[t])] for t in now}
+        self.counts.append(self.n_never())
+
+    def never(self) -> dict[str, list[np.ndarray]]:
+        return {t: [np.flatnonzero(~f) for f in fs] for t, fs in (self.fired or {}).items()}
+
+    def n_never(self) -> int:
+        return int(sum(len(i) for ls in self.never().values() for i in ls))
+
+    def settled(self, quiet: int) -> bool:
+        """The never-fired count unchanged over the last `quiet` updates."""
+        return len(self.counts) > quiet and len(set(self.counts[-quiet - 1:])) == 1
+
+
+@torch.no_grad()
+def _outputs(policy, x):
+    dist = policy.get_distribution(x).distribution
+    return dist.mean.clone(), dist.stddev.clone(), policy.predict_values(x)[:, 0].clone()
+
+
+def guarded_reset(policy, obs, stuck: dict, optimizer=None, seed: int = 0, actor_inputs: int | None = None,
+                  max_kl: float = 0.03) -> dict:
+    """reset_units, then KL(old || new) of the action distribution on `obs`: past `max_kl` on any
+    sample, everything (weights and Adam's state) goes back as it was. Returns the counts, the
+    largest / mean KL, the largest value change and whether it was rolled back."""
+    import copy
+    x = _obs(policy, obs)
+    keep = copy.deepcopy(policy.state_dict())
+    opt_keep = copy.deepcopy(optimizer.state_dict()) if optimizer is not None else None
+    mu0, sd0, v0 = _outputs(policy, x)
+    counts = reset_units(policy, x, stuck=stuck, optimizer=optimizer, seed=seed, actor_inputs=actor_inputs)
+    mu1, _, v1 = _outputs(policy, x)
+    kl = ((mu1 - mu0) ** 2 / (2 * sd0 ** 2)).sum(1)
+    rep = {"counts": counts, "kl_max": float(kl.max()), "kl_mean": float(kl.mean()),
+           "dv_max": float((v1 - v0).abs().max()), "rolled_back": False}
+    if rep["kl_max"] > max_kl:
+        policy.load_state_dict(keep)
+        if optimizer is not None:
+            optimizer.load_state_dict(opt_keep)
+        rep["rolled_back"] = True
+    return rep
+
+
+def head_share(policy, reset: dict) -> dict[str, float]:
+    """How much of each head's weight norm (action_net / value_net) sits on the last hidden
+    layer's units in `reset` ({net: [indices per layer]}): 0 right after a reset; growing as
+    training puts the revived units to use."""
+    out = {}
+    for tag, head in (("pi", policy.action_net), ("vf", policy.value_net)):
+        idx = list(reset.get(tag, [[]])[-1])
+        w = head.weight.detach()
+        tot = float((w ** 2).sum())
+        out[tag] = float((w[:, idx] ** 2).sum()) / tot if idx and tot > 0 else 0.0
+    return out

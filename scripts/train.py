@@ -342,6 +342,86 @@ class HumanCallback(BaseCallback):
         self.human.save(self.path, self.pacer.state())
 
 
+class ResetStuckCallback(BaseCallback):
+    """--reset-stuck: once a chunk, brings the policy's stuck hidden units back without changing
+    what it does (sumo/unit_reset.py; docs/capacity.md). Each rollout's observations (every worker,
+    rehearsal included) update which units have ever fired; once at least MIN_ROLLOUTS are in and
+    the never-fired set hasn't shrunk for QUIET rollouts (or MAX_ROLLOUTS have passed), the units
+    that never fired are reset there, at the rollout's end (its advantages already computed), before
+    the update. Not with --lockstep, whose rollouts run on a CPU copy of the policy (and patching
+    model.train instead broke model.save: SB3 pickles it). Rolled back if the action distribution moves past
+    `max_kl` on the last rollout's observations. Logs to the run log, TensorBoard (reset/*) and
+    <run>/unit_reset.json."""
+
+    MIN_ROLLOUTS, QUIET, MAX_ROLLOUTS = 8, 4, 40
+
+    def __init__(self, run_dir: str, seed: int, max_kl: float):
+        super().__init__()
+        from sumo import unit_reset
+        self.ur, self.run_dir, self.seed, self.max_kl = unit_reset, run_dir, seed, max_kl
+        self.tracker = unit_reset.FireTracker()
+        self.done, self.reset_idx = False, None
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_rollout_end(self):
+        if self.done:
+            return
+        obs = np.asarray(self.model.rollout_buffer.observations, np.float32)
+        obs = obs.reshape(-1, obs.shape[-1])
+        self.tracker.update(self.model.policy, obs)
+        n = len(self.tracker.counts)
+        if n >= self.MIN_ROLLOUTS and (self.tracker.settled(self.QUIET) or n >= self.MAX_ROLLOUTS):
+            self._reset(obs)
+
+    def _reset(self, obs):
+        self.done = True
+        stuck = self.tracker.never()
+        pol = self.model.policy
+        rep = self.ur.guarded_reset(pol, obs, stuck, pol.optimizer, seed=self.seed + self.num_timesteps,
+                                    actor_inputs=ACTOR_OBS_DIM, max_kl=self.max_kl)
+        c = rep["counts"]
+        what = "ROLLED BACK" if rep["rolled_back"] else "done"
+        print(f"[{self.num_timesteps:>10d}] unit reset {what} after {len(self.tracker.counts)} rollouts: "
+              f"actor {'/'.join(map(str, c['pi']))}, critic {'/'.join(map(str, c['vf']))} units (per layer); "
+              f"KL max {rep['kl_max']:.2e} mean {rep['kl_mean']:.2e}, value max {rep['dv_max']:.2e}"
+              f"  (never-fired by rollout: {self.tracker.counts})", flush=True)
+        for t in ("pi", "vf"):
+            for k, n in enumerate(c[t]):
+                self.logger.record(f"reset/{t}{k}", 0 if rep["rolled_back"] else n)
+        self.logger.record("reset/kl_max", rep["kl_max"])
+        if not rep["rolled_back"]:
+            self.reset_idx = {t: [list(map(int, i)) for i in ls] for t, ls in stuck.items()}
+        path = os.path.join(self.run_dir, "unit_reset.json")
+        try:
+            with open(path) as f:
+                hist = json.load(f)
+        except (OSError, ValueError):
+            hist = []
+        hist.append({"timesteps": int(self.num_timesteps), "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                     "rollouts": len(self.tracker.counts), "never_fired": self.tracker.counts,
+                     **{k: v for k, v in rep.items()}, "units": self.reset_idx})
+        with open(path, "w") as f:
+            json.dump(hist, f, indent=1)
+
+    def _on_training_end(self):
+        if self.reset_idx:
+            sh = self.ur.head_share(self.model.policy, self.reset_idx)
+            print(f"unit reset: the revived last-layer units now carry {sh['pi']:.1%} of action_net's "
+                  f"and {sh['vf']:.1%} of value_net's weight (squared norm)", flush=True)
+            path = os.path.join(self.run_dir, "unit_reset.json")
+            try:
+                with open(path) as f:
+                    hist = json.load(f)
+                hist[-1]["head_share_at_end"] = sh
+                hist[-1]["end_timesteps"] = int(self.num_timesteps)
+                with open(path, "w") as f:
+                    json.dump(hist, f, indent=1)
+            except (OSError, ValueError, IndexError):
+                pass
+
+
 class ImitateCallback(BaseCallback):
     """Hands each helped step's info["imitate"] (stages.Stage.imitation) to the model
     (SymmetricPPO.note_imitate) with its rollout step, for the helped imitation."""
@@ -593,6 +673,11 @@ def main():
     ap.add_argument("--human-spread", type=float, default=0.05,
                     help="each episode's h drawn from [level - spread, level]")
     ap.add_argument("--human-hold", action="store_true", help="run at the level without moving it")
+    ap.add_argument("--reset-stuck", action="store_true",
+                    help="once this chunk, reset the policy's stuck hidden units without changing what it does "
+                         "(sumo/unit_reset.py, docs/capacity.md)")
+    ap.add_argument("--reset-stuck-max-kl", type=float, default=0.03,
+                    help="roll the reset back if the action distribution moves past this KL on any step")
     ap.add_argument("--body-difficulty", "--body-dr", dest="body_difficulty", type=float, default=0.0,
                     help="body randomization: each episode a made-up wrestler spread over this share of the "
                          "league (0 = off, 1 = all of it); see roster.random_athlete")
@@ -996,6 +1081,10 @@ def main():
         cbs.append(HumanCallback(args.human, args.human_spread, reh_idx, rehearse, dcb, args.human_hold))
     if args.imitate > 0:
         cbs.append(ImitateCallback())
+    if args.reset_stuck:
+        if args.lockstep:
+            raise SystemExit("--reset-stuck doesn't work with --lockstep (its rollouts run on a CPU copy)")
+        cbs.append(ResetStuckCallback(run_dir, int(args.seed), args.reset_stuck_max_kl))
     cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     try:

@@ -102,29 +102,42 @@ every sample" of a 12k batch is still not proof a unit is constant, and run's st
 starts, falls) are where it fails. Any reset in training needs more steps to judge from and a guard
 (below).
 
-The reset copy has not been trained from: as of 2026-11-30 no live policy was reset, and train.py
-doesn't call `unit_reset`.
+The reset copy has not been trained from: as of 2026-11-30 no live policy was reset.
 
-## Wiring it into training (planned, not built)
+## In training: `train.py --reset-stuck` (built 2026-11-30, not yet on the ladder)
 
-- **Where:** a `train.py --reset-stuck` callback. Over the chunk's first N rollouts (8 rollouts of
-  512 x 12 workers = ~49k steps, rehearsal workers included) it keeps an "ever fired" mask per unit
-  from each rollout buffer's observations (already VecNormalize'd), then resets the units that
-  never fired, once per chunk (every 5 M steps: ReDo's cadence).
-- **Guard:** before the reset, keep the state dicts; after it, measure KL(old || new) on the last
-  rollout's observations; past 0.03 on any step, roll back and reset only the units whose zeroed
-  column moves the output least, or skip this chunk. Log the counts and the KL to TensorBoard and
-  ladder.log.
-- **Cost:** a forward pass of ~6k observations per rollout while the mask fills, and one reset:
-  milliseconds against a rollout's tens of seconds, well under 0.1% of a chunk. The real cost is
-  the A/B to judge it: two arms from the same copied snapshot with the ladder's own train line, 1-2
-  chunks each (a chunk of the run rung takes ~40-60 min), with the ladder stopped or each arm at
-  half speed.
-- **Reading the A/B:** the run rung's own progress, the forward / regression checks of the
-  rehearsed stages (`probe_stats.py` on ~128 paired seeds), and in `capacity_check` how much of
-  `action_net`'s weight norm sits on revived units. srank jumps straight after a reset whether or
-  not the head uses the new units, so it is not the measure. If nothing improves, 16 features were
-  enough and the bottleneck is elsewhere: a useful answer too.
+- **What it does** (`ResetStuckCallback`): once a chunk. Every rollout's observations (512 x the
+  workers, rehearsal included, already VecNormalize'd) update `unit_reset.FireTracker`, which units
+  have ever fired. Once at least 8 rollouts are in (~49k steps at 12 workers) and the never-fired
+  set hasn't shrunk for 4 rollouts (or 40 have passed), the never-fired units are reset at that
+  rollout's end (its advantages already computed), before the update, by `guarded_reset`: KL(old ||
+  new) on that rollout's observations past `--reset-stuck-max-kl` (0.03) on any step rolls weights
+  and Adam's state back. Waiting for the set to settle is the answer to the 2026-11-30 failure: a
+  unit silent for one batch can still fire in a rare state.
+- **Logs:** a `unit reset done / ROLLED BACK` line in the run log (counts per layer, KL, the
+  never-fired count rollout by rollout), TensorBoard `reset/*`, and `<run>/unit_reset.json` (each
+  reset's counts, KL, the units' indices, and at the chunk's end `head_share_at_end`: the share of
+  `action_net` / `value_net`'s squared weight norm on the revived last-layer units, 0 at the reset).
+- **Not with `--lockstep`** (refused): its rollouts run on a CPU copy of the policy. The ladder
+  doesn't use it. Patching `model.train` instead was tried and broke `model.save` (SB3 pickles it).
+- **Cost:** a forward pass of ~6k observations per rollout until the reset, and the reset itself:
+  milliseconds against a rollout's tens of seconds.
+- **Dry run (2026-11-30, today's run snapshot, 4 workers, 80k steps):** the never-fired count fell
+  349 -> 154 over 40 rollouts of 2048 steps and never held still for 4, so it reset at the 40-rollout
+  cap: actor 0 / 29 / 104, critic 0 / 6 / 15, KL max 4e-5, nothing rolled back, saves fine. So most
+  of the actor's middle "stuck" units (181 at capacity_check's 99%) fire now and then: rare, not
+  dead; the last layer's ~104 are silent over 80k steps. The count still creeping down means some
+  reset units would have fired in states not yet seen; there the policy changes, which no guard
+  can measure ahead. At 12 workers a rollout is 3x longer, so the cap is ~250k steps (5% of a chunk).
+- **Judging it (the A/B):** two arms from the same copied snapshot with the ladder's own train line,
+  `--human` on a copy of `<wrestler>_human.json` each (train.py writes that file even with
+  `--human-hold`) and `--human-hold`, so both face the same body; one adds `--reset-stuck`. 1-2
+  chunks each (a run-rung chunk ~40-60 min), the ladder stopped or overnight. Read: the run rung's
+  own progress, the rehearsed stages (`probe_stats.py` on ~128 paired seeds), `head_share_at_end`
+  and `capacity_check`. srank jumps at a reset whether or not the head uses the new units, so it is
+  not the measure. If nothing improves, 16 features were enough and the bottleneck is elsewhere.
+- **During humanization:** not on the live run mid-window (a reset would muddle which factor moved
+  the pacer's R); a winner goes in at a chunk boundary, best at a factor window's start.
 - **Interactions:** the anchor / distill / mirror losses compare outputs, which a reset leaves
   alone; the privileged-input mask is a gradient hook on the first layer's weight tensor, kept
   since the reset writes in place (and a reset first-layer row keeps zero weight there); the
