@@ -155,7 +155,7 @@ stage's success rate is kept over its last episodes; the reference is its rate o
 150 episodes (`ref_episodes`, several windows; until 2026-11-27 one window's 20-40, which drew
 references up to 0.26 too high, so R averaged 0.77 on an unchanged body and H never climbed).
 Every window, R = the episodes-weighted mean of (rate / reference), each capped at 1.2:
-- R >= 0.9, the rung's own difficulty hasn't fallen since H last moved and no ups are held: H += step;
+- R >= 0.85 (0.9 until 2026-11-29: R sat at 0.80-0.90 a few steps into each window), the rung's own difficulty hasn't fallen since H last moved and no ups are held: H += step;
 - R < 0.75, or the rung's difficulty 0.03 under its high water since the last down move: H -= step,
   floored at its high water - 5 steps, ups held 2 decisions;
 - R < 0.6, or the rung 0.06 under: back to the factor's window start (a step below if there),

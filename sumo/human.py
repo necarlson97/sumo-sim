@@ -213,7 +213,8 @@ class Pacer:
                                        # 0.62-1.10 at one level, H bouncing 0.275 <-> 0.300 on noise)
     min_stage: int = 40                # a stage's episodes before it counts
     ref_episodes: int = 150            # a stage's episodes its reference averages
-    up: float = 0.9
+    up: float = 0.85                   # (0.9 until 2026-11-29: armature and velocity both sat at R
+                                       # ~0.80-0.90 a few steps in, ups only on lucky draws, ~1 net step a chunk)
     down: float = 0.75
     cap: float = 1.2
     backslide_steps: int = 5
