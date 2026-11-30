@@ -104,6 +104,42 @@ starts, falls) are where it fails. Any reset in training needs more steps to jud
 
 The reset copy has not been trained from: as of 2026-11-30 no live policy was reset.
 
+### The first A/B: revived units stay alive, the head barely uses them, the gates don't move (2026-11-30)
+
+Two arms from the run rung's latest (1,689 M steps, after the 25 M eval), the ladder's own train line,
+H held at 0.377 on copies of the human state, 5 M steps each side by side (~1 h); arm R with
+`--reset-stuck`. It reset at the 40-rollout cap (~245 k steps): actor 0 / 12 / 99, critic 0 / 2 / 15,
+KL max 5e-7. Then every rung's gate on the start and both arms at H 0.377, same episodes
+(`runs/probe/unit_reset/`: `after_ab.sh`, `paired.py`, `paired.txt`):
+
+| rung | start | control | reset | reset - control (paired) |
+|---|---|---|---|---|
+| walk_backward | 0.84 | 0.88 | 0.96 | +0.08 +- 0.04 |
+| drills_simple | 0.50 | 0.48 | 0.58 | +0.10 +- 0.07 |
+| shikiri_rise | 0.26 | 0.44 | 0.34 | -0.10 +- 0.09 |
+| drills_advanced | 0.25 | 0.24 | 0.19 | -0.08 +- 0.07 |
+| stand_perturbed | 0.34 | 0.40 | 0.34 | -0.06 +- 0.06 |
+| run | 0.33 | 0.31 | 0.30 | -0.01 +- 0.03 |
+| the other 9 | | | | within +-0.04 |
+
+Fifteen rungs, one at 2 se either way: as chance would give. No gate difference after 5 M steps.
+
+Inside the net (capacity_check, 12 stages, end of each arm):
+
+| | control | reset |
+|---|---|---|
+| actor last layer stuck (of 128) | 112 | 13 |
+| actor last-layer srank | 17 | 101 |
+| actor middle layer stuck (of 256) | 130 | 122 |
+| critic last layer stuck | 52 | 34 |
+| revived units' share of action_net's weight (squared norm) | - | 1.1% |
+
+So the revived units did not die again over 4.75 M steps (the reset isn't undone by whatever killed
+them), and they carry varied features, but the action head has put only 1.1% of its weight on them:
+the policy still acts through its 16. Their outgoing weights start at 0 and grow only as fast as the
+gradient through them asks, under the KL-adaptive learning rate. Whether more time lets the head
+recruit them, and whether that then shows in the gates, this A/B is too short to say.
+
 ## In training: `train.py --reset-stuck` (built 2026-11-30, not yet on the ladder)
 
 - **What it does** (`ResetStuckCallback`): once a chunk. Every rollout's observations (512 x the
