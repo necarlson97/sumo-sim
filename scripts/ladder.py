@@ -1202,7 +1202,7 @@ def human_brake(rung, res: dict, fwd: dict, mark=None):
             return
     new = pc.brake("; ".join(why))
     human.save(hp, pc.state())
-    log(f"{rung['stage']}: human body braked: level {was:.3f} -> {new:.3f}, ups held {pc.hold_ups} decisions "
+    log(f"{rung['stage']}: human body braked: level {was:.3f} -> {new:.3f}{' (kept: hold-only pacer)' if new >= was else ''}, ups held {pc.hold_ups} decisions "
         f"({'; '.join(why)})")
 
 

@@ -25,7 +25,7 @@ before leaning on it.
 | 3 | Hands' and feet's target filter (two poles) | 8 Hz | none as such; content of human moves is under ~13 Hz (below) | technical: 8 Hz takes ~30% off a 100 ms punch's peak speed |
 | 4 | Target slews | hands / feet 15 m/s (opened 2026-11-26); head 1.5 m/s; foot angle, twist, gaze, pelvis pitch 6 rad/s (feet +14 x jog) | none | technical: head and angle slews still limit |
 | 5 | IK | 4 iterations a control step, 0.15 rad per joint per iteration (30 rad/s) | none | technical: under a pro's elbow (33 rad/s) |
-| 6 | Joint PD: `kp` = 4 x peak / rad, `kd` = 0.06 s x `kp`, velocity target `qd_des` only by the jog share | | a reference moving along the planned path, resisted deviations, modest stiffness (below) | human-like in form; values and the zero velocity target are not |
+| 6 | Joint PD: `kp` = 4 x peak / rad, `kd` = 0.06 s x `kp`, velocity target `qd_des` only by the jog share | | a reference moving along the planned path, resisted deviations, modest stiffness (below) | human-like in form; values not; the zero velocity target outside the jog kept (deferred 2026-11-30): a 60 ms lag (30 after `gains`) that caps neither force nor speed, where the obvious velocity target differentiates the policy's target dither (Deferred, below) |
 | 7 | Effort: `kp` floor `EFFORT_FLOOR` 0.2, force cap floor `DRIVE_FLOOR` 0.15 | | co-contraction, neural drive | human in form; floor 5-8x a relaxed human's stiffness |
 | 8 | Internal model: gravity / Coriolis compensation, gait `tau_ff` | | the brain's internal model | fine |
 | 9 | Activation (first order) | 30 ms rise and fall | 10-15 ms rise, 40-50 ms fall | human goal |
@@ -116,16 +116,32 @@ each alone in its window (so a drop in success points at one factor).
 | 0.08-0.16 | `technical` (8): head slew 1.5 -> 15 m/s, angle slews 6 -> 30 rad/s (behind a two-pole filter eased in from 50 to 18 Hz), IK step 0.15 -> 0.4 rad | as now | never the limit |
 | 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
 | 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
-| 0.30-0.60 | `velocity` (50): the PD's velocity target outside the jog, 0 -> 1 (0.36-0.60 in 40 behind armature's window until 2026-11-29; the same step) | jog only | always |
-| 0.60-0.74 | `gains` (16): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
-| 0.74-1.00 | `filter` (24): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+| 0.30-0.58 | `gains` (16, 0.60-0.74 until 2026-11-30): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
+| 0.58-1.00 | `filter` (24, 0.74-1.00 until 2026-11-30): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
-(~180k steps each): ~100 in all, ~18M steps if nothing ever holds. The velocity target gets the
-most: it broke the rung once (2026-11-26, opened over 6M steps by the clock, episodes halved and
-no recovery in 9M).
+(~180k steps each): 80 in all, ~14M steps if nothing ever holds (~100 / 18M while velocity was
+scheduled).
 
 **Deferred** (written, `only=` probes them, out of the schedule):
+- `velocity` (from 2026-11-30; scheduled 0.30-0.60, 50 decisions, from 2026-11-26): the PD's
+  velocity target outside the jog, 0 -> 1; the jog's own share stays as trained. It broke the rung
+  once (2026-11-26, opened over 6M steps by the clock, episodes halved, no recovery in 9M), and on
+  the schedule H stalled at 0.34-0.36 (share ~0.15-0.2) for a day. Why (runs/probe/human/
+  `ik_trace.py`, `dither_split.py`, `vel_probe.py`, `vel_stats.py`, at the 2026-11-29 23:30 policy,
+  200 paired seeds): its form, `(q_des - q_prev) / ctrl_dt`, differentiates the policy's own foot
+  targets, which alternate every control step (raw 10-13 m/s RMS, lag-1 autocorrelation -0.5 to
+  -0.7; the gait's offsets are smooth, ~40 m/s^2, and the IK solved to convergence asks the same).
+  At share 0.5 that is ~410 N m on the knees (about their strength), the legs alone carrying it
+  (spine, neck and arms: no cost), and success down 0.35-0.67 a stage. The gait's planned velocity
+  through the IK in its place is gentler (0.5: +0.02 to -0.12; knees ~100 N m) but costs 0.13-0.44
+  at 1.0, and on the run rung it does worse at any share (at the jog's share -0.09, 0.5 -0.20, 1.0
+  -0.39), which loses only -0.045 +- 0.06 with no velocity target at all. Without it the PD trails a
+  moving target by kd/kp, 60 ms now and 30 ms after `gains`: a delay, not a cap on force or speed
+  (the muscle limit is on the whole command, so a target led far enough reaches it); what it costs
+  is the target's meaning (the gait's planned feet land late, the policy's targets carry a lead).
+  To revisit: smooth the policy's targets first (a CAPS-style loss on its mean action), then use the
+  filtered target's own velocity.
 - (`passive` was here until 2026-11-27: its chatter with fast activation turned out to be the
   one-filter activation's peak hold, below; with the pair it holds still, so it is scheduled.)
 - `armature` (from 2026-11-29; scheduled 0.30-0.36, 0.05 -> 0.01, for a day): kept at 0.05 as a
@@ -156,11 +172,17 @@ stage's success rate is kept over its last episodes; the reference is its rate o
 references up to 0.26 too high, so R averaged 0.77 on an unchanged body and H never climbed).
 Every window, R = the episodes-weighted mean of (rate / reference), each capped at 1.2:
 - R >= 0.85 (0.9 until 2026-11-29: R sat at 0.80-0.90 a few steps into each window), the rung's own difficulty hasn't fallen since H last moved and no ups are held: H += step;
-- R < 0.75, or the rung's difficulty 0.03 under its high water since the last down move: H -= step,
-  floored at its high water - 5 steps, ups held 2 decisions;
-- R < 0.6, or the rung 0.06 under: back to the factor's window start (a step below if there),
-  ups held 4;
-- else hold.
+- else hold. H never moves down (hold-only since 2026-11-30, `Pacer.backslide` False).
+
+Until 2026-11-30 it also backslid: R < 0.75 (or the rung's difficulty 0.03 under its high water since
+the last down move) took a step down, floored at its high water - 5 steps, ups held 2; R < 0.6 (or the
+rung 0.06 under) went back to the factor's window start, ups held 4. At one level R swings ~0.5-1.1
+between windows, so this mostly turned noise into a random walk round R ~0.8 (overnight 2026-11-29:
+0.342 -> 0.360 -> 0.342 -> 0.354, then one window at R 0.49 back to 0.300, the window's start), taking
+the policy away from the body it was learning. A step is small and the domain smooth: a policy failing
+somewhat more still sees plenty of success to learn from, and a factor it can't learn (the velocity
+target's dither, 2026-11-30) shows as a hold with R sliding instead of hiding in the hunting.
+`backslide=True` restores it.
 A decision reads 600 rehearsal episodes; a stage counts once it has 40, its reference is complete
 and at least 0.1. Episodes begun before H last moved don't count. (300 / 20 and holds of 3 / 6 until
 2026-11-28: at one level R swung 0.62-1.10 between windows, single stages 0.03-0.41, and H wandered
@@ -168,8 +190,8 @@ and at least 0.1. Episodes begun before H last moved don't count. (300 / 20 and 
 
 **The ladder's brake** (ladder.py `human_brake`): after each chunk, a forward stage significantly
 worse than at the previous chunk's check (paired, same episodes: forward_check's "worse", against
-forward.json "last") or the rung's eval significantly under its champion's (paired) sends H to its
-factor's window start with ups held 8 (4 x settle), but only if H climbed at least 0.03 (`BRAKE_RISE`) past its
+forward.json "last") or the rung's eval significantly under its champion's (paired) holds ups 8 decisions (4 x settle; until 2026-11-30 it also sent H to its factor's
+window start), but only if H climbed at least 0.03 (`BRAKE_RISE`) past its
 high water during that chunk (climbing back over ground already held, 0.24 -> 0.282 under 0.298 on
 2026-11-27, braked it before). Not "forgotten" (against the rung's start): the run rung forgets goto_facing to ~0.40
 from 0.58 at H 0 too, and on 2026-11-27 that braked a 0.02 climb, then a 0.03 one with goto_facing

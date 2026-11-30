@@ -1,7 +1,7 @@
 """The human-body schedule (docs/body_pipeline.md "The schedule").
 
 One level H, 0 = the body the 2026-11-26 policy trained on (the hands' and feet's target slew
-open to 15 m/s behind an 8 Hz two-pole filter, the PD's velocity target only by the jog share,
+open to 15 m/s behind an 8 Hz two-pole filter, the PD's velocity target only by the jog share (deferred),
 everything else as `sumo/config.py` / `sumo/wrestler.py` have it), 1 = the human goal. Each
 factor owns a window of H and lerps across it; `body_at(h)` resolves every value at h.
 
@@ -28,9 +28,8 @@ FACTORS = [
     ("technical", 0.08, 0.16, 8),
     ("activation", 0.16, 0.24, 8),
     ("passive", 0.24, 0.30, 10),     # back 2026-11-27: its chatter was the one-filter activation's
-    ("velocity", 0.30, 0.60, 50),    # (0.36-0.60 in 40 behind armature's window until 2026-11-29: same step)
-    ("gains", 0.60, 0.74, 16),
-    ("filter", 0.74, 1.00, 24),
+    ("gains", 0.30, 0.58, 16),       # (0.60-0.74 behind velocity's window until 2026-11-30: same decisions)
+    ("filter", 0.58, 1.00, 24),      # (0.74-1.00 until 2026-11-30)
 ]
 # factors written but out of the schedule (docs/body_pipeline.md "Deferred"): at their past
 # whatever H is; `only=` still probes them
@@ -43,6 +42,18 @@ DEFERRED = [
     # still swings the foot 0.5 rad in ~40 ms on 50 N m. Its window (0.30-0.36, 20 steps) stalled
     # the pacer at ~a third (footwork). To reach 0.01, move the PD into MuJoCo actuators (implicit kv).
     ("armature", 0.0, 1.0, 20),
+    # The PD's velocity target outside the jog, deferred 2026-11-30 (scheduled 0.30-0.60, 50 decisions,
+    # 2026-11-26 to 2026-11-30); the jog's own share stays as trained. Its form, the finite-differenced
+    # IK output, differentiates the policy's own 25 Hz foot-target dither (raw 10-13 m/s RMS, lag-1
+    # autocorrelation -0.7; the gait's offsets and the IK are smooth): at share 0.5, ~410 N m of knee
+    # torque and an untrained policy's success down 0.35-0.67 a stage. H stalled at 0.34-0.36 (share
+    # ~0.15-0.2) for a day. The gait's planned velocity through the IK in its place is gentler (0.5:
+    # -0.0 to -0.12) but costs 0.13-0.44 at 1.0 and hurts the run rung at any share, which loses only
+    # -0.045 +- 0.06 without any velocity target (runs/probe/human/vel_probe.py, vel_stats.py). Without
+    # it the PD trails a moving target by kd/kp (60 ms, 30 ms after gains), a delay that caps neither
+    # force nor speed. To revisit: smooth the policy's targets first (a CAPS-style loss), then the
+    # filtered target's own velocity.
+    ("velocity", 0.0, 1.0, 50),
 ]
 
 # reach: vmax multipliers and peak torques (pos, neg; N m, the 75 kg man's) at the goal
@@ -203,7 +214,17 @@ class Pacer:
     a hard fall (R under `hard`, or the rung `2 x rung_slack` under its reference) goes back to
     the start of the factor's window (or a step below it, at the start) and holds `2 x settle`;
     and the ladder's chunk evals can `brake()` it too (forgotten forward stages, the rung's
-    eval significantly worse than its champion's)."""
+    eval significantly worse than its champion's).
+
+    Hold-only (2026-11-30, `backslide` False, the default): none of that moves the level down.
+    Under `up` it holds; a hard fall or a brake holds too (a brake still holds ups). Why: at one
+    level R swings ~0.5-1.1 between windows, so the down moves mostly turned noise into a random
+    walk round R ~0.8 (overnight 2026-11-29: 0.342 -> 0.360 -> 0.342 -> 0.354, then one window at
+    R 0.49 back to the window's start, 0.300), taking the policy away from the body it had to
+    learn. A step is small and the domain smooth, so a policy failing somewhat more still sees
+    plenty of success to learn from; and a factor it can't learn (the velocity target's dither,
+    2026-11-30) shows as a hold with R sliding, not hidden in hunting. `backslide=True` restores
+    the rules above."""
     level: float = 0.0
     high_water: float = 0.0
     refs: dict = field(default_factory=dict)
@@ -221,6 +242,7 @@ class Pacer:
     hard: float = 0.6
     rung_slack: float = 0.03
     settle: int = 2                    # (3 until the window doubled: holds now last ~1.3x as long)
+    backslide: bool = False            # (True until 2026-11-30: down moves, hard falls and brakes lowered H)
     rung_at_move: float | None = None
     rung_ref: float | None = None
     hold_ups: int = 0
@@ -288,6 +310,13 @@ class Pacer:
         _, step = factor_at(self.level)
         held = self.hold_ups > 0
         self.hold_ups = max(0, self.hold_ups - 1)
+        if not self.backslide:
+            if R is not None and R >= self.up and not dipped and not held and self.level < 1.0:
+                self.level = min(1.0, self.level + step)
+                self.high_water = max(self.high_water, self.level)
+                self.rung_at_move = rd
+                return 1, R, rates
+            return 0, R, rates
         if (R is not None and R < self.hard) or under > 2 * self.rung_slack + 1e-9:
             new = self.window_start(self.level)
             if new > self.level - 1e-9:
@@ -321,7 +350,13 @@ class Pacer:
 
     def brake(self, why: str, hold: int | None = None) -> float:
         """The ladder's chunk evals say the policy is losing ground: back to the start of the
-        factor's window (a step below if already there), ups held. Returns the new level."""
+        factor's window (a step below if already there), ups held. Returns the new level.
+        Hold-only (`backslide` False): the level stays, ups held."""
+        if not self.backslide:
+            self.hold_ups = 4 * self.settle if hold is None else hold
+            self.rung_ref = self.rung_at_move = None
+            self.history.append([f"held: {why}", round(self.level, 6)])
+            return self.level
         new = self.window_start(self.level)
         if new > self.level - 1e-9:
             new = max(0.0, self.level - factor_at(self.level)[1])
