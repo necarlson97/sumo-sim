@@ -103,7 +103,9 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 		return vec4(-1.0);
 	}
 	float w0 = texelFetch(seed_b_tex, ivec2(f0.xy), 0).g;
-	if (length(vec2(ip) - texelFetch(seed_a_tex, ivec2(f0.xy), 0).xy) > 2.0 * w0 + 1.0) {
+	vec4 a0 = texelFetch(seed_a_tex, ivec2(f0.xy), 0);
+	float d0 = length(vec2(ip) - a0.xy);
+	if (d0 > 2.0 * w0 + 1.0) {
 		return vec4(-1.0);
 	}
 	ivec2 hi = textureSize(field_tex, 0) - 1;
@@ -129,19 +131,12 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 			float d = length(vec2(ip) - ca.xy);
 			float sf = max(soft, 1.0);
 			float cv = clamp((w - d) / sf + 0.5, 0.0, 1.0);
-			// soft: the inner edge fades too, over the same width centred on the edge
-			// point, so ink reaches soft / 2 onto the outlined surface itself (drawn in
-			// front of it, `on_own`); else that edge is the masks', sample-sharp
+			// soft: ink reaches soft / 2 onto the outlined surface itself (drawn in
+			// front of it, `on_own`; the fade is applied after the loop); else that
+			// edge is the masks', sample-sharp
 			float across = dot(vec2(ip) - ca.xy, ca.zw);
 			bool own = int(cb.a + 0.5) / 4 == kp;
 			bool inner_fade = sf > 1.0;
-			if (inner_fade) {
-				// how far inside: the distance to the edge point, as the outer edge's
-				// (smooth over the seeds); only which side from the way out, whose
-				// tilt varies from seed to seed at a silhouette (measured along it,
-				// the inner edge was bumpy there and flickered with the camera)
-				cv = min(cv, clamp((across < 0.0 ? -d : d) / sf + 0.5, 0.0, 1.0));
-			}
 			if (cv <= 0.0) {
 				continue;
 			}
@@ -162,13 +157,47 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 				a = ca;
 				b = cb;
 				cover = cv;
-				on_own = own && inner_fade && across < 0.0;
 			}
 		}
 	}
 	if (cover <= 0.0) {
 		return vec4(-3.0);
 	}
+#ifdef ON_BODY
+	float zf = lin_of(b.b, inv_proj);
+	float zh = lin_of(texelFetch(depth_tex, ip, 0).r, inv_proj);
+	// (on the outlined surface itself: its body, and not a gap behind the edge, where
+	// a fold's line lies on the same body behind it, and faded there it had holes)
+	vec2 dc = vec2(ip) - a.xy;
+	float across_c = dot(dc, a.zw);
+	bool own_c = int(b.a + 0.5) / 4 == kp;
+	bool surface = own_c && abs(zh - zf) < depth_gap + gap_per_m * zf;
+	if (max(soft, 1.0) > 1.0 && own_c && !surface && across_c < -0.25) {
+		// inside the outlined body's edge but not on its surface near the edge: a
+		// smooth curve's last pixels at a grazing angle (as without soft: no ink, or
+		// full ink in front of them drew a thin line a pixel or two inside the edge)
+		return vec4(-3.0);
+	}
+	on_own = surface && max(soft, 1.0) > 1.0 && across_c < 0.0;
+	if (max(soft, 1.0) > 1.0 && surface) {
+		// (on the bodies' samples only: an edge pixel's background samples lie
+		// outside the edge and keep their full ink, where judged by the pixel's
+		// centre they lost it, a light dot)
+		// soft: the inner edge fades too, over the same width centred on the edge, by
+		// the chosen seed's signed distance (the side from its way out). After the
+		// choice, which goes by the outer edge alone (so the front surface's nearest
+		// seed): in the choice, the seed fading least always won and the fade was
+		// gone; measured along each seed's way out, whose tilt varies at a
+		// silhouette, the inner edge was bumpy and flickered
+		vec2 dp = vec2(ip) - a.xy;
+		// (from full at the edge to none `soft` px in: the samples outside it are the
+		// off-body pass's, fully inked, so a ramp centred on the edge left half a pixel)
+		cover = min(cover, clamp(1.0 + (dot(dp, a.zw) < 0.0 ? -length(dp) : length(dp)) / max(soft, 1.0), 0.0, 1.0));
+		if (cover <= 0.0) {
+			return vec4(-3.0);
+		}
+	}
+#endif
 	depth = b.b;
 	colour = b.a;
 	vec3 c = line_colors_set ? line_colors[int(b.a + 0.5)].rgb : ink;
