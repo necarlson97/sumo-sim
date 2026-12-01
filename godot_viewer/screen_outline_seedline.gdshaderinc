@@ -41,7 +41,7 @@ uniform vec3 ink : source_color = vec3(0.180, 0.184, 0.271);
 uniform int debug = 0;
 uniform vec4 line_colors[32];        // by body code * 4 + slot (Style.screen_tag; arrive linear)
 uniform bool line_colors_set = false;
-uniform float soft = 1.0;            // px over which both a line's edges fade (--outline-soft=PX; 1: anti-aliased only, the inner edge the masks')
+uniform float soft = 2.0;            // px over which both a line's edges fade (--outline-soft=PX; 1: anti-aliased only, the inner edge the masks')
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D nr_tex : hint_normal_roughness_texture, filter_nearest;
 // the compute passes' results (screen_outline_fx.gd)
@@ -136,7 +136,11 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 			bool own = int(cb.a + 0.5) / 4 == kp;
 			bool inner_fade = sf > 1.0;
 			if (inner_fade) {
-				cv = min(cv, clamp(across / sf + 0.5, 0.0, 1.0));
+				// how far inside: the distance to the edge point, as the outer edge's
+				// (smooth over the seeds); only which side from the way out, whose
+				// tilt varies from seed to seed at a silhouette (measured along it,
+				// the inner edge was bumpy there and flickered with the camera)
+				cv = min(cv, clamp((across < 0.0 ? -d : d) / sf + 0.5, 0.0, 1.0));
 			}
 			if (cv <= 0.0) {
 				continue;
