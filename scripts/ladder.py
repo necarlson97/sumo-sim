@@ -1685,6 +1685,12 @@ def main():
     ap.add_argument("--human-judge", choices=["sampled", "det"], default=None,
                     help="train.py --human-judge for every chunk: what paces the body schedule")
     ap.add_argument("--judge-steps", default=None, help="train.py --judge-steps (with --human-judge det)")
+    ap.add_argument("--noise-shrink", default=None,
+                    help="train.py --noise-shrink for every chunk: action noise capped at the policy's std / K "
+                         "(the cap kept in the run folder's noise_cap.json, so chunks don't shrink it again)")
+    ap.add_argument("--caps", default=None,
+                    help="train.py --caps T[,S[,SIGMA]] for every chunk: the mean action's step-to-step change "
+                         "in the loss (sumo/symmetric_ppo.py set_caps)")
     args = ap.parse_args()
     global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES
     WRESTLER = args.wrestler
@@ -1699,7 +1705,8 @@ def main():
     N_WORKERS = int(args.n_envs)
     ADDITIONAL_ARGS.extend(["--n-envs", args.n_envs, "--torch-threads", args.torch_threads])
     for flag, v in (("--noise-beta", args.noise_beta), ("--human-judge", args.human_judge),
-                    ("--judge-steps", args.judge_steps)):
+                    ("--judge-steps", args.judge_steps), ("--noise-shrink", args.noise_shrink),
+                    ("--caps", args.caps)):
         if v is not None:
             ADDITIONAL_ARGS.extend([flag, str(v)])
             log(f"every chunk: {flag} {v}")

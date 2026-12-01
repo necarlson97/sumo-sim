@@ -59,8 +59,17 @@ action dims (the trunk's effort: forced to 0.3 on the frozen 2026-11-28 policy a
 "Floors"). Each step's target is no more than IMITATE_STEP of the noise's std above the mean; a
 mean at or over the floor feels nothing, so the policy stays free to go higher.
 
+Optionally (set_caps, train.py --caps) CAPS (Mysore et al. 2021, "Regularizing action policies for
+smooth control"; marked "# caps"): on the mean action only, so exploration is untouched (the
+2026-11 jitter reward taxed the noise instead), a temporal term, the squared change of the mean
+action between consecutive steps of one episode in the rollout, and optionally a spatial one, the
+squared change under a small Gaussian nudge of the (normalized) observation. Aimed at the policy's
+25 Hz target dither (foot targets alternating every control step, lag-1 autocorrelation -0.5 to
+-0.7, runs/probe/human/dither_split.py), which sank the PD's velocity target (sumo/human.py
+"velocity") and the intent-relative reflex (2026-12-01). Each update draws CAPS_SAMPLES pairs.
+
 train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate",
-"# floor", "# cost"); keep it in step with the installed version.
+"# floor", "# caps", "# cost"); keep it in step with the installed version.
 """
 from __future__ import annotations
 
@@ -76,6 +85,7 @@ from .mirror import ACT, OBS, symmetrize_rms
 
 ANCHOR_SAMPLES = 1024      # rehearsal states drawn per minibatch for the anchor
 IMITATE_SAMPLES = 1024     # helped steps drawn per minibatch for the imitation
+CAPS_SAMPLES = 1024        # consecutive-step pairs drawn per minibatch for CAPS
 # the imitation's trust region: each update's target is the help's action, but no more than
 # IMITATE_STEP of the action noise's std from the policy's mean at the update's start, so the
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
@@ -314,6 +324,35 @@ class SymmetricPPO(PPO):
         m = mask[idx]
         return ((mu - act[idx]) ** 2 * m).sum() / dims[idx].sum().clamp(min=1.0)
 
+    def set_caps(self, t_coef: float, s_coef: float = 0.0, sigma: float = 0.05):
+        """CAPS at weights `t_coef` (temporal) and `s_coef` (spatial, the observation nudged by
+        `sigma` in normalized units); 0, 0: off."""
+        self.caps_t, self.caps_s, self.caps_sigma = float(t_coef), float(s_coef), float(sigma)
+
+    def _caps_pool(self):
+        """(observations at t, at t + 1) for every consecutive pair within one episode of this rollout."""
+        if getattr(self, "caps_t", 0.0) <= 0 and getattr(self, "caps_s", 0.0) <= 0:
+            return None
+        obs = self.rollout_buffer.observations                      # (steps, envs, dim), normalized, not flattened
+        keep = self.rollout_buffer.episode_starts[1:] == 0          # t + 1 isn't a new episode's first step
+        a, b = obs[:-1][keep], obs[1:][keep]
+        if len(a) == 0:
+            return None
+        dev = self.device
+        return th.as_tensor(a, dtype=th.float32, device=dev), th.as_tensor(b, dtype=th.float32, device=dev)
+
+    def _caps_loss(self, pool) -> tuple[th.Tensor, th.Tensor]:
+        a, b = pool
+        idx = th.randint(0, a.shape[0], (min(CAPS_SAMPLES, a.shape[0]),), device=a.device)
+        n = len(idx)
+        both = th.cat([a[idx], b[idx]])
+        if self.caps_s > 0:
+            both = th.cat([both, a[idx] + self.caps_sigma * th.randn_like(a[idx])])
+        mu = self.policy.get_distribution(both).distribution.mean
+        lt = th.mean((mu[:n] - mu[n:2 * n]) ** 2)
+        ls = th.mean((mu[2 * n:] - mu[:n]) ** 2) if self.caps_s > 0 else th.zeros((), device=a.device)
+        return lt, ls
+
     def _anchor_pool(self, vn):
         """(the anchored workers' normalized observations from this rollout, the frozen
         policy's mean actions on them), or None."""
@@ -394,6 +433,8 @@ class SymmetricPPO(PPO):
         anchor_losses = []                                                         # anchor
         ipool = self._imitate_pool(vn)                                             # imitate
         imitate_losses = []                                                        # imitate
+        cpool = self._caps_pool()                                                  # caps
+        caps_t_losses, caps_s_losses = [], []                                      # caps
         fcoef = getattr(self, "floor_coef", 0.0)                                   # floor
         floor_losses, floor_gaps, floor_shares = [], [], []                        # floor
         cc = getattr(self, "cost_critic", None)                                    # cost
@@ -481,6 +522,11 @@ class SymmetricPPO(PPO):
                     il = self._imitate_loss(ipool)                                 # imitate
                     imitate_losses.append(il.item())                               # imitate
                     loss = loss + self.imitate_coef * il                           # imitate
+                if cpool is not None:                                              # caps
+                    lt, ls = self._caps_loss(cpool)                                # caps
+                    caps_t_losses.append(lt.item())                                # caps
+                    caps_s_losses.append(ls.item())                                # caps
+                    loss = loss + self.caps_t * lt + self.caps_s * ls              # caps
                 if fcoef > 0:                                                      # floor
                     fl, fgap, fshare = self._floor_loss(rollout_data.observations)  # floor
                     floor_losses.append(fl.item())                                 # floor
@@ -556,6 +602,9 @@ class SymmetricPPO(PPO):
             if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
                 self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
                 self.logger.record("train/imitate_label_share", self._imitate_label_share)
+        if caps_t_losses:                                                          # caps
+            self.logger.record("train/caps_t", np.mean(caps_t_losses))             # caps (action units^2)
+            self.logger.record("train/caps_s", np.mean(caps_s_losses))             # caps
         if floor_losses:                                                           # floor
             self.logger.record("train/floor", np.mean(floor_losses))               # floor
             self.logger.record("train/floor_gap", np.mean(floor_gaps))             # floor (action units)

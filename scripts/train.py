@@ -631,6 +631,41 @@ def widen_obs_rms(vn):
     return obs_rms
 
 
+def _noise_cap(model, run_dir: str, k: float):
+    """--noise-shrink: the policy's log-std capped at its value now minus ln k (per dim; kept in
+    <run>/noise_cap.json and reused by later chunks), clamped there now and before every rollout (so after
+    every update): a callback, since a patched model.train would be pickled into the saved zip."""
+    import math
+    path = os.path.join(run_dir, "noise_cap.json")
+    ls = model.policy.log_std
+    if os.path.exists(path):
+        cap = torch.tensor(json.load(open(path))["log_std_cap"], dtype=ls.dtype, device=ls.device)
+    else:
+        cap = ls.detach().clone() - math.log(k)
+        json.dump({"shrink": k, "log_std_cap": cap.cpu().tolist()}, open(path, "w"))
+    with torch.no_grad():
+        ls.copy_(torch.minimum(ls, cap))
+    print(f"action noise capped: std mean {cap.exp().mean():.3f} (shrink {k:g})", flush=True)
+    return NoiseCapCallback(cap)
+
+
+class NoiseCapCallback(BaseCallback):
+    """--noise-shrink: the policy's log-std held under `cap` at every rollout's start (after the update,
+    before the workers get the weights)."""
+
+    def __init__(self, cap):
+        super().__init__()
+        self.cap = cap
+
+    def _on_rollout_start(self) -> None:
+        with torch.no_grad():
+            ls = self.model.policy.log_std
+            ls.copy_(torch.minimum(ls, self.cap))
+
+    def _on_step(self) -> bool:
+        return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="stand", choices=CURRICULUM)
@@ -683,6 +718,10 @@ def main():
                          "state, the policy's mean pulled up where it sits under E, never down (sumo/symmetric_ppo.py "
                          "set_floor; docs/hand_holds.md \"Floors\"). 0 = off")
     ap.add_argument("--floor-coef", type=float, default=1.0, help="the action floors' weight in the loss")
+    ap.add_argument("--caps", default="", metavar="T[,S[,SIGMA]]",
+                    help="CAPS smoothness on the mean action (sumo/symmetric_ppo.py set_caps): T the weight of the "
+                         "squared step-to-step change, S of the change under an observation nudge of SIGMA (0.05, "
+                         "normalized units). Empty = off")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
@@ -750,6 +789,11 @@ def main():
                     help="colored exploration noise: each worker's action noise correlated in time with power "
                          "spectrum 1/f^beta, same per-step std (sumo/colored_noise.py); 0 white (SB3's), 0.5 "
                          "Hollenstein et al. 2024's PPO pick, 1 pink. Not with --lockstep")
+    ap.add_argument("--noise-shrink", type=float, default=0.0,
+                    help="cap the action noise at the --init policy's std / K, every dim (2026-12-01: at H 0.57 the "
+                         "policy falls in every sampled episode of the balance stages at its own noise, and still at "
+                         "a quarter of it). The cap is kept in <run>/noise_cap.json, so later chunks keep it rather "
+                         "than shrinking again; it holds after every update (the entropy bonus can't lift it)")
     ap.add_argument("--min-log-std", type=float, default=None,
                     help="raise the --init policy's action noise to at least this log-std (fresh exploration "
                          "when a new skill starts from a converged policy)")
@@ -937,7 +981,7 @@ def main():
     )
     algo = PPO
     cost_critic = bool(args.cost_weights) and args.cost_mode == "critic"
-    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or args.trunk_floor > 0 or cost_critic:
+    if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or args.trunk_floor > 0 or cost_critic or args.caps:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
     if args.lockstep:
@@ -1084,6 +1128,13 @@ def main():
             model.set_imitate(args.imitate)
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
 
+    if hasattr(model, "set_caps"):               # (every chunk: a loaded zip keeps the last one's)
+        c = [float(x) for x in args.caps.split(",")] if args.caps else [0.0]
+        model.set_caps(c[0], c[1] if len(c) > 1 else 0.0, c[2] if len(c) > 2 else 0.05)
+        if args.caps:
+            print(f"CAPS on the mean action: temporal {model.caps_t:g}, spatial {model.caps_s:g} "
+                  f"(sigma {model.caps_sigma:g})", flush=True)
+
     if hasattr(model, "set_floor"):              # (every chunk: a loaded zip keeps the last one's)
         from sumo.wrestler import A_EFFORT
         floors = {A_EFFORT.start + 4: 2.0 * args.trunk_floor - 1.0} if args.trunk_floor > 0 else {}
@@ -1132,6 +1183,8 @@ def main():
     if args.noise_beta:
         model.noise_beta = float(args.noise_beta)     # (WorkerRollouts.collect_rollouts -> the workers)
         print(f"colored exploration noise, beta {args.noise_beta:g}", flush=True)
+    if args.noise_shrink:
+        cbs.append(_noise_cap(model, run_dir, args.noise_shrink))
     if args.imitate > 0:
         cbs.append(ImitateCallback())
     if args.reset_stuck:
