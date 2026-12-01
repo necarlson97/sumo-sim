@@ -610,6 +610,17 @@ It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),
 `--seed S [--host ID]` (flat preview), `--export S [--canon]`.
 
+## Launching Python jobs (CPU cores)
+
+Launch training, A/B tests and probes however is convenient: from your Bash or PowerShell
+tool with `run_in_background`, or the user's terminal. Importing `sumo` opts the process out of
+Windows power throttling (EcoQoS, `sumo/__init__.py` -> `sumo/full_speed.py`), which would
+park it and its workers on the E-cores (CPUs 12-15) at ~1/3 speed; spawned workers import it
+too. Don't pin affinity: P-cores only measured ~10% slower than all 16. A new heavy script
+that doesn't import `sumo` should `import sumo` first. Measurements, and how to tell a running
+job is throttled (per-core load; Windows 10 can't read the state back): `docs/cpu_cores.md`,
+`scripts\core_check.py`.
+
 ## Hand-holds and imitation
 
 A hand-hold that overrides the policy's actions wins episodes PPO then credits to the

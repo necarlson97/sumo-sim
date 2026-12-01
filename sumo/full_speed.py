@@ -4,8 +4,10 @@ Windows treats a process started from a windowless or background shell as backgr
 work and throttles it: on a hybrid CPU (the i5-12600KF: logical CPUs 12-15 are E-cores)
 it parks such processes on the efficiency cores. On 2026-11-22 a ladder resumed that way
 ran every rollout worker on the 4 E-cores at ~365 steps/s instead of ~1,230 while the
-P-cores idled. Training processes call `opt_out()` at startup (ladder.py, train.py and
-each env worker, sumo/training.py) so how they were launched doesn't matter.
+P-cores idled. Importing sumo calls `opt_out()` (sumo/__init__.py), so every script and
+spawned worker that imports it runs unthrottled however it was launched; ladder.py, train.py
+and the env workers (sumo/training.py) also call it explicitly. Measurements and how to check
+a running job: docs/cpu_cores.md, scripts/core_check.py.
 A no-op off Windows or where the call isn't available.
 """
 from __future__ import annotations
