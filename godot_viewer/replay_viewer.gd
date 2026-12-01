@@ -206,6 +206,9 @@ var sun_node: DirectionalLight3D
 
 
 func _ready() -> void:
+	# its bodies' outlines in screen space (Style.screen_scope); an embedded viewer
+	# keeps the hulls (a replay grid's cells would share the screen passes' statics)
+	Style.screen_scope = not embedded
 	if embedded:
 		if embedded_environment:
 			world_env = WorldEnvironment.new()
@@ -220,6 +223,11 @@ func _ready() -> void:
 	snipper.name = "Snip"
 	snipper.viewer = self
 	add_child(snipper)
+	for a in user_args:
+		if a.begins_with("--gpu-bench="):     # frame times, then quit (gpu_bench.gd)
+			var bench: Node = load("res://gpu_bench.gd").new()
+			bench.seconds = float(a.get_slice("=", 1))
+			add_child(bench)
 	clean = "--clean" in user_args or "--extra-clean" in user_args
 	if clean:
 		# the referees hidden, still there for G to bring back (sagari keep their own
@@ -516,6 +524,15 @@ func _build_environment() -> void:
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	add_child(cam)
+	var screen_lines := Style.screen_outline()     # --outlines=screen
+	if screen_lines:
+		cam.add_child(screen_lines)
+		cam.compositor = Style.screen_outline_compositor()     # their compute passes (screen_outline_fx.gd)
+	for a in OS.get_cmdline_user_args():     # --screen-aa=smaa|fxaa: the engine's post-process AA over everything (a trial)
+		if a == "--screen-aa=smaa":
+			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+		elif a == "--screen-aa=fxaa":
+			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 
 	var paper := CanvasLayer.new()
 	paper.layer = 0
@@ -856,6 +873,9 @@ func _build(data: Dictionary, path: String) -> bool:
 	for g in data["geoms"]:
 		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
+		if Style.screen_outlines():     # which wrestler and part colour, for screen_outline.gdshader
+			var rgba: Array = g["rgba"]
+			Style.screen_tag(mi, {"a_": 0, "b_": 1}.get(gname.substr(0, 2), 3), Color(rgba[0], rgba[1], rgba[2]))
 		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)
 		var part := gname.substr(gname.find("_") + 1)
 		var pre := gname.substr(0, gname.find("_") + 1)

@@ -1,0 +1,99 @@
+// Screen outlines, compute pass 2 (screen_outline_fx.gd): each seed's strength and
+// edge point (screen_outline_seeds.comp) averaged over the seeds of the same body
+// part within RADIUS. Along an edge the strength then changes smoothly, so a line
+// fades out evenly (its width tapering) where a fold dies away; and the edge point
+// settles onto a smooth line: the line through the neighbours' points (their
+// centroid), square to their mean way out, with the seed's point q's foot on it. A
+// staircase of edge pixels (where MSAA colour could not place the edge, each point
+// half a pixel out from its own pixel) averages to the slope through it, and each
+// pixel's own normal, noisy at an edge, no longer scatters its point.
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(rgba32f, set = 0, binding = 0) uniform restrict readonly image2D in_a;
+layout(rgba32f, set = 0, binding = 1) uniform restrict readonly image2D in_b;
+layout(rgba32f, set = 0, binding = 2) uniform restrict writeonly image2D out_a;
+layout(rgba32f, set = 0, binding = 3) uniform restrict writeonly image2D out_b;
+
+layout(push_constant, std430) uniform Params {
+	vec2 size;
+	float radius;
+	float pad0;
+} p;
+
+ivec2 HI;
+
+// a seed lying inside another: a seed of the same part a pixel or so straight out along
+// its way out (of its 3 x 3), facing the same way and no less sure. Where a surface
+// curves away at a grazing angle, the pixel inside a silhouette also has its own body
+// farther beside it (a fold candidate, of any strength): a second row of seeds, which
+// halved the averaged strength (a thin line, its width wavering), took parts of the
+// field and inked the body's edge (dark ticks)
+bool inside_another(ivec2 o, vec4 oa, vec4 ob) {
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			ivec2 d = ivec2(x, y);
+			if (dot(vec2(d), oa.zw) < 0.9) {
+				continue;     // not straight outward (on a 45 degree staircase the next
+				              // pixel along is 0.7 out)
+			}
+			ivec2 o2 = clamp(o + d, ivec2(0), HI);
+			vec4 b2 = imageLoad(in_b, o2);
+			if (b2.g > 0.0 && abs(b2.a - ob.a) < 0.5 && b2.r > ob.r - 0.1
+					&& dot(imageLoad(in_a, o2).zw, oa.zw) > 0.7) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (q.x >= int(p.size.x) || q.y >= int(p.size.y)) {
+		return;
+	}
+	vec4 a = imageLoad(in_a, q);
+	vec4 b = imageLoad(in_b, q);
+	if (b.g <= 0.0) {
+		imageStore(out_a, q, a);     // no seed
+		imageStore(out_b, q, b);
+		return;
+	}
+	HI = ivec2(p.size) - 1;
+	if (inside_another(q, a, b)) {
+		imageStore(out_a, q, vec4(0.0));
+		imageStore(out_b, q, vec4(0.0));
+		return;
+	}
+	vec2 u = a.zw;
+	int r = int(p.radius);
+	ivec2 hi = HI;
+	float s_sum = 0.0;
+	vec2 p_sum = vec2(0.0);     // the edge points, about q
+	vec2 u_sum = vec2(0.0);
+	float n = 0.0;
+	for (int y = -r; y <= r; y++) {
+		for (int x = -r; x <= r; x++) {
+			ivec2 o = clamp(q + ivec2(x, y), ivec2(0), hi);
+			vec4 ob = imageLoad(in_b, o);
+			if (ob.g > 0.0 && abs(ob.a - b.a) < 0.5) {     // a seed of the same body part (colour index)
+				vec4 oa = imageLoad(in_a, o);
+				// facing the same way (not the other side of a thin part), on this edge
+				// line (not a seed some pixels inside), not inside another
+				if (dot(oa.zw, u) > 0.7 && abs(dot(vec2(o - q), u)) < 1.25 && !inside_another(o, oa, ob)) {
+					s_sum += ob.r;
+					p_sum += oa.xy - vec2(q);
+					u_sum += oa.zw;
+					n += 1.0;
+				}
+			}
+		}
+	}
+	n = max(n, 1.0);
+	vec2 um = length(u_sum) > 1e-3 ? normalize(u_sum) : u;
+	vec2 pc = p_sum / n;
+	imageStore(out_a, q, vec4(vec2(q) + um * dot(pc, um), um));
+	imageStore(out_b, q, vec4(s_sum / n, b.g, b.b, b.a));
+}

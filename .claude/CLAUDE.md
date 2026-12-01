@@ -79,7 +79,17 @@ geometry (`outline_through.gdshader`, after a stencil mark, `body_mark.gdshader`
 `--outline-debug` paints that pass magenta, `--outline-debug=2` colours every pixel
 its hull covers by why it is or isn't drawn. The lines also go over a body's own
 face art (`outline_late.gdshader`) and the floor icons; `--outline-over=0` turns
-that off to compare. `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
+that off to compare. In the replay viewer (not embedded) the bodies' outlines are drawn in screen
+space instead, `--outlines=seeds` the default since 2026-12-01 (`Style.screen_scope`: every other scene,
+embedded viewers and stat-card portraits keep the hulls; `--outlines=hull` brings them back, ~1 ms less GPU).
+`--outlines=screen` (the first prototype) swaps all of that for full-screen
+passes over the replay viewer's bodies (`screen_outline.gdshaderinc`: body ids and a line-colour
+slot in the toon's roughness, `Style.screen_tag`; the stencil mark kept; `--outline-debug=N`
+modes in its header; `--gpu-bench=S` prints frame times);
+`--outlines=seeds` is the two-pass version (`screen_outline_fx.gd`: compute passes
+seed the lines (one row per edge), fit each seed's point to its neighbours' edge line, and jump-flood two
+fields, plain nearest and front-first; `screen_outline_seedline.gdshaderinc` picks among both fields' seeds
+round each pixel; `--outline-debug=19` seeds, `=21` the chosen seed's strength / width / distance as numbers); `--outlines=hull` overrides a snip's own mode (snip_check.py). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
 the screen for S seconds, saving the frames either side of any jump to DIR (`sky_jump_NNNN_a/b.png`):
 for chasing the intermittent cloud flicker (not caught in 2 x 2 min paused on Caldera, cards on or off). The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as

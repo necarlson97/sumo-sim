@@ -32,6 +32,13 @@ uniform float bruise_wobble_freq = 25.0; // 1/m: that noise's scale (25: blobs ~
 instance uniform vec4 swell_at = vec4(0.0);                    // xyz the joint end (mesh frame), w strength 0..1
 instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from the joint along the segment, w fade length (m)
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
+// screen-space outlines (screen_outline.gdshader, --outlines=screen): which body this
+// is, written into the roughness. 0 not a body, 1 a body's part without a line, 2 an
+// outlined body part, whose wrestler and part colour `line_id` tells: wrestler * 4
+// + slot (a 0, b 1, others 3; the slot indexes that body's line colours,
+// Style.screen_tag), written as 2 levels a slot within the body's code.
+uniform int line_kind = 0;
+instance uniform float line_id : instance_index(15) = 12.0;
 
 varying vec3 obj_pos;
 varying float skin_press;     // m the skin moved out (< 0 in): skin.gdshaderinc
@@ -66,7 +73,9 @@ void fragment() {
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);
 	ALBEDO = c;
-	ROUGHNESS = 1.0;
+	float bucket = line_kind < 2 ? float(line_kind) : 2.0 + floor(line_id / 4.0);
+	float slot = line_kind < 2 ? 0.0 : mod(line_id, 4.0);
+	ROUGHNESS = (127.0 - 8.0 * bucket - 2.0 * slot) / 127.0;
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	EMISSION = mix(c, vec3(1.0), 0.5) * fres * rim;
 }

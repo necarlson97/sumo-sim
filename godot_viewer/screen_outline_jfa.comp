@@ -1,0 +1,70 @@
+// Screen outlines, jump flood (screen_outline_fx.gd): every pixel's nearest inking
+// seed (seed_b strength over INK_MIN), by distance to its edge point (seed_a). Plain
+// distance only: the flood is right only for a distance (a priority for the nearest
+// body's seeds in here lost pixels their nearest seed, the line's side wavering); the
+// outline passes choose among the nearest seeds of the pixels round each one. `step` 0 seeds the field (each seed pixel itself, else none);
+// then steps halving to 1 (and one more of 1) spread it. The field holds the seed's
+// pixel (x, y), -1 for none. Every pixel then has one answer, the same as its
+// neighbours' along a line, where each searching on its own made line ends dither.
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(rgba32f, set = 0, binding = 0) uniform restrict readonly image2D seed_a;
+layout(rgba32f, set = 0, binding = 1) uniform restrict readonly image2D seed_b;
+layout(rgba32f, set = 0, binding = 2) uniform restrict readonly image2D in_f;
+layout(rgba32f, set = 0, binding = 3) uniform restrict writeonly image2D out_f;
+
+layout(push_constant, std430) uniform Params {
+	vec2 size;
+	float step;
+	float ink_min;
+	float pzz;          // linear z = pwz / (stored + pzz)
+	float pwz;
+	float gap;          // m: the depth bucket a surface's seeds share
+	float prio;         // 1: the front-first rule, 0: plain distance
+} p;
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (q.x >= int(p.size.x) || q.y >= int(p.size.y)) {
+		return;
+	}
+	if (p.step < 0.5) {
+		vec4 b = imageLoad(seed_b, q);
+		bool inks = b.g > 0.0 && b.r > p.ink_min;
+		imageStore(out_f, q, inks ? vec4(vec2(q), 0.0, 0.0) : vec4(-1.0));
+		return;
+	}
+	int st = int(p.step);
+	ivec2 hi = ivec2(p.size) - 1;
+	vec2 best = vec2(-1.0);
+	float best_d = 1e20;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec4 f = imageLoad(in_f, clamp(q + ivec2(x, y) * st, ivec2(0), hi));
+			if (f.x < 0.0) {
+				continue;
+			}
+			vec4 a = imageLoad(seed_a, ivec2(f.xy));
+			vec4 b = imageLoad(seed_b, ivec2(f.xy));
+			vec2 dp = vec2(q) - a.xy;
+			float d = length(dp);     // as the outline passes measure it
+			float score = d;
+			if (p.prio > 0.5) {
+				// among the seeds whose line covers here fully, the nearest surface's, by
+				// depth buckets a gap deep, then the nearest within one; else the nearest.
+				// Not a distance, so the flood loses some nearest seeds: the plain field
+				// has those
+				float reach = b.g * smoothstep(0.15, 0.5, b.r) - 0.5;
+				float bucket = floor(p.pwz / (b.b + p.pzz) / p.gap);
+				score = d <= reach ? bucket * 1e4 + d : 1e8 + d;
+			}
+			if (score < best_d) {
+				best_d = score;
+				best = f.xy;
+			}
+		}
+	}
+	imageStore(out_f, q, best.x < 0.0 ? vec4(-1.0) : vec4(best, 0.0, 0.0));
+}

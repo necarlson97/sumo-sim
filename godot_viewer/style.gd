@@ -128,7 +128,7 @@ static func shader(name: String) -> Shader:
 ## outline carries on along wherever it meets other geometry
 ## (outline_through.gdshader, which needs the mesh's shape: body_part() sets both).
 static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMaterial:
-	var key := "%s/%.4f/%s" % [c.to_html(), outline_width, body]
+	var key := "%s/%.4f/%s/%s" % [c.to_html(), outline_width, body, body and screen_outlines()]
 	if not _materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = shader("toon")
@@ -136,6 +136,16 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 		m.set_shader_parameter("shade", SHADE)
 		var last: Material = m
 		var line := line_color(c)
+		if body and screen_outlines():
+			# the lines come from the screen-space passes instead (screen_outline()),
+			# which read the body's stencil mark
+			m.set_shader_parameter("line_kind", 2 if outline_width > 0.0 else 1)
+			var marked := ShaderMaterial.new()
+			marked.shader = shader("body_mark")
+			marked.render_priority = -110
+			m.next_pass = marked
+			_materials[key] = m
+			return m
 		if outline_width > 0.0:
 			var o := ShaderMaterial.new()
 			o.shader = shader("outline")
@@ -171,6 +181,111 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 	return _materials[key]
 
 
+## Bodies' outlines found in screen space (screen_outline_seedline.gdshaderinc) instead
+## of hulls, for materials made now (outline_mode()).
+static func screen_outlines() -> bool:
+	return outline_mode() != "hull"
+
+
+## Whether bodies' materials made now get screen-space outlines: only where the camera
+## drawing them runs the screen passes. The replay viewer (not embedded) turns it on
+## for its scene; its stat-card portraits (portrait.gd) turn it off while they build,
+## and every other scene, an embedded viewer's (replay grid cells, showcase, announcer)
+## included, keeps the hulls. (Line colours and the compute pass are shared statics:
+## one screen-outlined view at a time.)
+static var screen_scope := false
+
+
+## In screen_scope: `seeds` (the default: compute passes seed the lines,
+## screen_outline_fx.gd, screen_outline_seedline.gdshaderinc), `screen` (each pixel
+## searching for its edges, screen_outline.gdshaderinc) or `hull`, by `--outlines=`
+## (the last wins: snip_check.py adds --outlines=hull after a snip's own). Outside it, `hull`.
+static func outline_mode() -> String:
+	if not screen_scope:
+		return "hull"
+	var mode := "seeds"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--outlines="):
+			mode = a.get_slice("=", 1)
+	return mode if mode in ["screen", "seeds", "hull"] else "seeds"
+
+
+## The full-screen passes that draw bodies' outlines with `--outlines=screen`
+## (screen_outline.gdshaderinc), to add anywhere in the camera's world (null
+## without the flag). `--outline-debug[=N]` shows what they read.
+static func screen_outline() -> MeshInstance3D:
+	if not screen_outlines():
+		return null
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	var mi := MeshInstance3D.new()
+	mi.name = "ScreenOutline"
+	mi.mesh = q
+	mi.extra_cull_margin = 16384.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m: ShaderMaterial = null
+	var last: ShaderMaterial = null
+	# off the bodies (stencilled) first, then on them: lines on a body lie over the
+	# silhouette lines under them (a front wrestler's over the other's outline), and
+	# the on-body pass's faint ink, drawn first, wrote a nearer depth that then threw
+	# out the full silhouette ink beneath it (light specks inside the line)
+	# Each its own priority, in that order: at one priority Godot sorts transparent
+	# draws by distance, and three passes on one quad have one distance, so their
+	# order could change from frame to frame; the depth-only pass then ran before the
+	# on-body one, whose ink (written further back) failed the depth test: a line over
+	# another body flickered out as the camera moved. All after face.gd's layers and
+	# the nosebleed (2), before the icons (10).
+	var priority := [7, 8, 9]
+	var seeds := outline_mode() == "seeds"
+	var names := ["screen_outline", "screen_outline_body", "screen_outline_depth"]
+	for i in names.size():
+		var name: String = names[i].replace("screen_outline", "screen_outline_seeds") if seeds else names[i]
+		var pass_m := ShaderMaterial.new()
+		pass_m.shader = shader(name)
+		pass_m.set_shader_parameter("ink", INK)
+		pass_m.render_priority = priority[i]
+		for a in OS.get_cmdline_user_args():
+			if a == "--outline-debug" or a.begins_with("--outline-debug="):
+				pass_m.set_shader_parameter("debug", int(a.get_slice("=", 1)) if "=" in a else 1)
+		if m == null:
+			m = pass_m
+		else:
+			last.next_pass = pass_m
+		last = pass_m
+		_outline_mats.append(pass_m)
+		if seeds:
+			var fx = screen_outline_fx()
+			pass_m.set_shader_parameter("seed_a_tex", fx.seed_a_tex)
+			pass_m.set_shader_parameter("seed_b_tex", fx.seed_b_tex)
+			pass_m.set_shader_parameter("field_tex", fx.field_tex)
+			pass_m.set_shader_parameter("prio_tex", fx.prio_tex)
+			pass_m.set_shader_parameter("fx_set", true)
+	_push_line_colors()
+	mi.material_override = m
+	return mi
+
+
+static var _screen_fx: CompositorEffect = null
+
+
+## The screen outlines' compute passes (screen_outline_fx.gd), one shared effect:
+## put screen_outline_compositor() on the camera.
+static func screen_outline_fx() -> CompositorEffect:
+	if _screen_fx == null:
+		_screen_fx = load("res://screen_outline_fx.gd").new()
+	return _screen_fx
+
+
+## A Compositor running the screen outlines' compute passes, for the camera that
+## draws them (null without --outlines=screen).
+static func screen_outline_compositor() -> Compositor:
+	if outline_mode() != "seeds":
+		return null
+	var c := Compositor.new()
+	c.compositor_effects = [screen_outline_fx()]
+	return c
+
+
 ## The ink outline's colour for a body part of colour `c`.
 static func line_color(c: Color) -> Color:
 	return c.darkened(0.55).lerp(INK, 0.4).lerp(c, 1.0 / 3.0)
@@ -192,9 +307,51 @@ static func outline_over() -> bool:
 
 
 ## `mi` drawn as a body's part of colour `c` (toon with `body`), told its own shape.
-static func body_part(mi: MeshInstance3D, c: Color, outline_width := 0.010) -> void:
+static func body_part(mi: MeshInstance3D, c: Color, outline_width := 0.010, tag := true) -> void:
 	mi.material_override = toon(c, outline_width, true)
 	outline_shape(mi)
+	if tag and screen_outlines():
+		screen_tag(mi, 3, c)     # "other" (the gyoji); the replay viewer tags wrestlers' parts itself
+
+
+static var _line_colors := {}          # screen outlines: wrestler -> [line colour per slot]
+static var _outline_mats: Array = []   # the screen outline passes, told the colours
+
+
+## Tags body part `mi` for the screen-space outlines: wrestler `id` (a 0, b 1,
+## others 3) and a slot for its line colour, line_color(c), the hull's exact ink, so
+## the line is the hull's colour whatever the light (it was the lit colour on screen,
+## darkened: lighter than the hull's, and specked where that pixel was atypical).
+## Four slots a wrestler; past that, the nearest colour's.
+static func screen_tag(mi: MeshInstance3D, id: int, c: Color) -> void:
+	var lc := line_color(c)
+	var list: Array = _line_colors.get(id, [])
+	var slot := -1
+	var best := 1e9
+	for i in list.size():
+		var d: float = Vector3(list[i].r - lc.r, list[i].g - lc.g, list[i].b - lc.b).length()
+		if d < best:
+			best = d
+			slot = i
+	if best > 1e-4 and list.size() < 4:     # a new colour, and room for it
+		list.append(lc)
+		slot = list.size() - 1
+	_line_colors[id] = list
+	mi.set_instance_shader_parameter("line_id", float(id * 4 + slot))
+	_push_line_colors()
+
+
+static func _push_line_colors() -> void:
+	var arr := PackedColorArray()
+	arr.resize(32)
+	for id in _line_colors:
+		var list: Array = _line_colors[id]
+		for i in list.size():
+			arr[(int(id) + 1) * 4 + i] = list[i]     # (the shader's body code kp = id + 1; Godot makes a Color linear on its way into a vec4 uniform: converting here too made the ink near black)
+	for m in _outline_mats:
+		if is_instance_valid(m):
+			m.set_shader_parameter("line_colors", arr)
+			m.set_shader_parameter("line_colors_set", true)
 
 
 ## Hands `mi` its mesh's shape for outline_through.gdshader (`outline_shape`,
@@ -354,7 +511,7 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 				b.size = full
 				mi.mesh = b
 	var rgba: Array = g["rgba"]
-	body_part(mi, Color(rgba[0], rgba[1], rgba[2]))
+	body_part(mi, Color(rgba[0], rgba[1], rgba[2]), 0.010, false)     # (tagged by the caller: replay_viewer.gd)
 	var q: Array = g["quat"]
 	var p: Array = g["pos"]
 	mi.transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
