@@ -50,6 +50,16 @@ clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", 
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
 O and `--replay=` then find.
+F8 snips (`snip.gd`): pauses, freezes the camera, then drag a region (Enter: the whole frame);
+it writes `runs/snips/<stamp>/` (`full.png`, `region.png`, `snip.json`: replay, clock, the
+camera's exact transform and shake offsets, render size, region, the look; `cmd.txt`; in live
+mode a copy of the replay) and copies the folder's path. When the user hands you one, start
+with `.venv\Scripts\python.exe scripts\snip_check.py DIR`: it renders the region again
+(`--snip=DIR\snip.json --shot=...`, which restores all of that and crops) and diffs it against
+`region.png` (expect mean 0.00: tested exact on plain, venue mid-shake, 1080p and live snips);
+any flag it doesn't know goes to the viewer, so `snip_check.py DIR --outlines=screen` shows what a
+change does to that exact frame (`compare_variant.png`: shown | rendered | difference x4).
+`--crop=x,y,w,h` crops any still; `--snip-test=T:x,y,w,h` takes a snip unattended and quits.
 Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\dir]`
 (the OS file picker, in `replays\` by default; Ctrl+O in the viewer; a pick leaves live mode), or
 `-- --replay=... --shot=F:\abs\out.png [--at=S]` to save one frame and quit (handy

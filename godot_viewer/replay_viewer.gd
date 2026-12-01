@@ -191,6 +191,9 @@ var reach_mode := ReachGhosts.start_mode()   # reach_ghosts.gd: B cycles none / 
 var train_panel: Control
 var show_train := true
 var shot := {}
+var snip := {}               # --snip=snip.json (snip.gd): the look and camera a snip was taken with
+var pinned_cam = null        # Transform3D: --snip's camera, placed exactly (no orbit, no collision slide)
+var pinned_offset := Vector2.ZERO    # its h / v offsets (the screen shake there)
 var hud_bottom: Control       # the progress bar, key hints and save button (H hides them with the header)
 var clean := false           # --clean / --extra-clean (see the header)
 var stamp: Label             # --stamp: what each still shows, top left
@@ -213,6 +216,10 @@ func _ready() -> void:
 		return
 	get_tree().root.theme = Style.theme()
 	var user_args := OS.get_cmdline_user_args()
+	var snipper := preload("res://snip.gd").new()     # F8: snip a region (snip.gd); there in stills too, for its key hint
+	snipper.name = "Snip"
+	snipper.viewer = self
+	add_child(snipper)
 	clean = "--clean" in user_args or "--extra-clean" in user_args
 	if clean:
 		# the referees hidden, still there for G to bring back (sagari keep their own
@@ -250,6 +257,15 @@ func _ready() -> void:
 				ProjectSettings.globalize_path("res://").path_join("../replays/live.json").simplify_path()
 		elif arg.begins_with("--shot="):
 			shot["path"] = arg.substr(7)
+		elif arg.begins_with("--crop="):                         # x,y,w,h in the frame's pixels
+			var c := arg.substr(7).split(",")
+			shot["crop"] = Rect2i(int(c[0]), int(c[1]), int(c[2]), int(c[3]))
+		elif arg.begins_with("--snip="):
+			var sj = JSON.parse_string(FileAccess.get_file_as_string(arg.substr(7)))
+			if sj is Dictionary:
+				snip = sj
+			else:
+				push_error("could not read " + arg.substr(7))
 		elif arg.begins_with("--at="):
 			shot["spec"] = arg.substr(5)
 		elif arg.begins_with("--pitch="):
@@ -308,6 +324,12 @@ func _ready() -> void:
 		stamp = Style.label("", 18, Style.INK, 800)
 		stamp.position = Vector2(16, 10)
 		layer.add_child(stamp)
+	if not snip.is_empty():
+		_apply_snip(user_args)
+		# a live snip's copy is played as a live file, so the header, panel and
+		# hints are live mode's, as they were
+		path = "" if snip.get("live", false) else str(snip["replay"])
+		live_path = str(snip["replay"]) if snip.get("live", false) else ""
 	if open_dir != "" and path == "":
 		_open_dialog(open_dir, true)
 		return
@@ -318,6 +340,106 @@ func _ready() -> void:
 			hud.text = "Waiting for %s  (run scripts/live.py)" % live_path
 		return
 	_load_initial(path)
+
+
+## The viewer as a snip (snip.gd) saw it: the replay's clock, the window's size,
+## the camera exactly where it was, the HUD, training panel, icons and gyoji
+## shown or not (cards, reach ghosts, venue, crowd and sagari come as flags in the
+## snip's command), and with --shot, `--at` and a crop to the region (unless the
+## command line gives its own).
+func _apply_snip(user_args: PackedStringArray) -> void:
+	var given := " ".join(user_args)
+	if not "--at=" in given:
+		shot["spec"] = str(snip.get("t", 0.0))
+	if not "--size=" in given and snip.has("window"):
+		get_window().size = Vector2i(int(snip["window"][0]), int(snip["window"][1]))
+	if shot.has("path") and not shot.has("crop") and snip.has("region"):
+		var r: Array = snip["region"]
+		shot["crop"] = Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3]))
+		shot["frame"] = Vector2i(int(snip["frame"][0]), int(snip["frame"][1]))
+	var c: Dictionary = snip.get("camera", {})
+	if c.has("basis"):
+		var b: Array = c["basis"]
+		var o: Array = c["origin"]
+		pinned_cam = Transform3D(Basis(Vector3(b[0], b[1], b[2]), Vector3(b[3], b[4], b[5]), Vector3(b[6], b[7], b[8])),
+			Vector3(o[0], o[1], o[2]))
+		pinned_offset = Vector2(float(c.get("h_offset", 0.0)), float(c.get("v_offset", 0.0)))
+		cam.fov = float(c.get("fov", cam.fov))
+		cam_yaw = float(c.get("yaw", cam_yaw))
+		cam_pitch = float(c.get("pitch", cam_pitch))
+		cam_dist = float(c.get("dist", cam_dist))
+		var tg: Array = c.get("target", [0, 0.9, 0])
+		cam_target = Vector3(tg[0], tg[1], tg[2])
+	follow = false
+	show_train = bool(snip.get("train", show_train))
+	show_icons = bool(snip.get("icons", show_icons))
+	_show_hud(bool(snip.get("hud", true)))
+	var gy: Dictionary = snip.get("gyoji", {})
+	for ch in get_children():
+		if gy.has(str(ch.name)):
+			ch.visible = bool(gy[str(ch.name)])
+
+
+## Command-line flags a snip sets itself, left out of the ones it passes on.
+const SNIP_OWN := ["--replay=", "--live", "--open", "--shot=", "--at=", "--view=", "--size=", "--yaw=",
+	"--pitch=", "--dist=", "--look=", "--cards=", "--venue=", "--clean", "--extra-clean",
+	"--reach=", "--crowd=", "--sagari=", "--tear-sagari=", "--snip=", "--crop=", "--stamp",
+	"--sheet", "--events", "--hover=", "--gpu-bench=", "--sky-watch=", "--snip-test="]
+
+
+## What snip.gd saves with a snip (see its header): enough to render the same
+## pixels again with `--snip=`. "args": the command line as given less what the
+## snip sets itself, plus the look that has flags.
+func snip_state() -> Dictionary:
+	var t := cam.global_transform
+	var b := t.basis
+	var gy := {}
+	for ch in get_children():
+		if str(ch.name).begins_with("Gyoji"):
+			gy[str(ch.name)] = ch.visible
+	var args: Array = []
+	for a in OS.get_cmdline_user_args():
+		var own := false
+		for p in SNIP_OWN:
+			if a == p or a.begins_with(p if p.ends_with("=") else p + "="):
+				own = true
+		if not own:
+			args.append(a)
+	args.append("--cards=" + card_mode)
+	args.append("--reach=%d" % reach_mode)
+	if not replay.is_empty() and DohyoShape.in_replay(replay):
+		var vid := venue_of(replay)
+		args.append("--venue=" + (vid if vid != "" else "none"))
+	var crowd = get_node_or_null("Crowd")
+	if crowd and crowd.get("_chosen"):
+		args.append("--crowd=" + str(crowd.mode))
+	var sag = get_node_or_null("Sagari")
+	if sag:
+		if sag.has_method("style") and sag.style() != "":
+			args.append("--sagari=" + sag.style())
+		var tears = sag.get("_tears")
+		if tears is Array and not tears.is_empty():
+			args.append("--tear-sagari=" + ",".join(tears.map(func(x): return "%.4f" % float(x))))
+	return {
+		"replay": loaded_path,
+		"live": live_path != "",
+		"status": hud_icon.state,
+		"live_text": live_text,
+		"t": play_time,
+		"window": [get_window().size.x, get_window().size.y],
+		"camera": {
+			"basis": [b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z],
+			"origin": [t.origin.x, t.origin.y, t.origin.z],
+			"fov": cam.fov, "h_offset": cam.h_offset, "v_offset": cam.v_offset,
+			"yaw": cam_yaw, "pitch": cam_pitch, "dist": cam_dist,
+			"target": [cam_target.x, cam_target.y, cam_target.z],
+		},
+		"hud": hud_pill.visible,
+		"train": train_panel != null and train_panel.visible,
+		"icons": show_icons,
+		"gyoji": gy,
+		"args": args,
+	}
 
 
 ## `path`, or with none the newest replay in ../replays/.
@@ -1296,6 +1418,9 @@ func _process(delta: float) -> void:
 	_update_camera()
 	_nudge_portraits()
 	shake.apply(cam, play_time, cam.global_position.distance_to(cam_target))
+	if pinned_cam != null:
+		cam.h_offset = pinned_offset.x     # the snip's shake, as it was
+		cam.v_offset = pinned_offset.y
 	hud_title.text = get_meta("title", "")
 	# the replay's run: runs/[_live/]<run>/best.zip
 	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
@@ -1305,6 +1430,8 @@ func _process(delta: float) -> void:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	else:
 		hud_icon.state = hud_icon.LIVE_IDLE
+	if snip.has("status"):
+		hud_icon.state = int(snip["status"])     # as the snip's window had it (its copy's folder has no live_status.json)
 	# the header pill's paper tinted by it: near-white green training, near-white red idle
 	var pill_bg: Color = {hud_icon.LIVE_TRAINING: Style.PAPER.lerp(Style.MINT, 0.3),
 		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16)}.get(hud_icon.state, Style.PAPER)
@@ -1413,6 +1540,10 @@ func _take_shot(delta: float) -> void:
 		return
 	var s: Dictionary = queue.pop_front()
 	var img := get_viewport().get_texture().get_image()
+	if shot.has("frame") and img.get_size() != shot["frame"]:
+		push_warning("frame is %s, the snip's was %s: the window didn't take the snip's size" % [img.get_size(), shot["frame"]])
+	if shot.has("crop"):
+		img = img.get_region(Rect2i(shot["crop"]).intersection(Rect2i(Vector2i.ZERO, img.get_size())))
 	var path: String = shot["path"]
 	if shot["many"]:
 		var tag := "%02d_%s" % [shot["done"].size() + 1, s["label"]]
@@ -1476,6 +1607,9 @@ func _save_sheet(imgs: Array, cols: int, path: String) -> void:
 ## apart would pull it back in against the way it slides out). `snap` (stills' views): placed afresh
 ## from the target, as a jump should be.
 func _update_camera(snap := false) -> void:
+	if pinned_cam != null:
+		cam.global_transform = pinned_cam      # --snip's camera, exactly
+		return
 	var world := cam.get_world_3d()
 	var pos: Vector3
 	if snap:

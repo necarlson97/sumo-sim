@@ -178,6 +178,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_build()
 
 
+## The drawing style in use (STYLES; "" before the first replay), for snip.gd.
+func style() -> String:
+	return _style
+
+
 ## Every sagari torn off at replay time t. Snapshots after it are dropped, as
 ## the future they hold no longer happens.
 func _add_tear(t: float) -> void:
