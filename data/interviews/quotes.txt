@@ -1,0 +1,488 @@
+# Post-bout interview lines (sumo/interview.py; scripts/interview.py --check lists gaps and repeats).
+#
+# A heading "## REASON OUTCOME [ROLE]" then one "personality: line" per personality
+# (stoic, showman, submissive, grump, worrier, philosopher). OUTCOME is win / loss / draw,
+# the interviewed wrestler's. ROLE (only for the reasons below) is "me" when the
+# interviewed wrestler is the one the highlight is about, "them" when the opponent is:
+#   tachiai     me: I hit hardest at the charge
+#   thud        me: I hit the clay hardest
+#   hand_smack  me: I landed the hardest hand strike
+#   kick        me: I landed the hardest kick
+#   blows       me: I took more blows
+#   foot_plow   me: my foot was the one ploughing through the clay
+#   belt_hold   me: I held the belt longest
+#   drain       me: I was the more worn out
+#   lift        me: I was the one lifted off the clay
+# A missing line falls back to the heading without a role, then to "any".
+# {opponent} becomes the opponent's shikona, {kimarite} the technique's English name.
+# Lines starting "#" are comments.
+
+# ------------------------------------------------------------ outcome only
+
+## longest win
+stoic: Long bout. I won it.
+showman: You paid for a whole bout and I gave you three, no refunds.
+submissive: I'm sorry it took so long, I hope everyone still made their trains.
+grump: My calves are filing a complaint.
+worrier: Was that too long, are they going to change the clock rule because of me?
+philosopher: A river does not hurry, and yet it reaches the sea.
+
+## longest loss
+stoic: Long bout. I lost it.
+showman: Longest I've ever let anybody share my spotlight.
+submissive: I just tried to keep up for as long as I could.
+grump: All that work and nothing to show for it but sore knees.
+worrier: I kept thinking it was nearly over and then it just wasn't, for ages.
+philosopher: Endurance is only a longer way of arriving at the same place.
+
+## shortest win
+stoic: It was quick.
+showman: Blink and you missed the best thing you'll see all day.
+submissive: I think {opponent} slipped, honestly, I just happened to be there.
+grump: Good, I've got somewhere to be.
+worrier: It was so fast, did it count, did someone check that it counted?
+philosopher: The shortest poem can hold the whole year.
+
+## shortest loss
+stoic: It was quick. Next.
+showman: Even I need a short intermission now and then.
+submissive: I didn't even get to say hello properly.
+grump: I wasn't even set and the gyoji knows it.
+worrier: I was still thinking about my feet and then I was looking at the sky.
+philosopher: Some lessons arrive before you've finished sitting down.
+
+## fouls win
+stoic: A rule is a rule.
+showman: You don't have to cheat against me, you're going to lose anyway.
+submissive: I'm sorry it ended that way, I didn't want to win like that.
+grump: The clay doesn't lie, and neither do the judges, today.
+worrier: Did I do something to make them do it, should I have ducked?
+philosopher: Who breaks the rule is broken by it.
+
+## fouls loss
+stoic: My mistake.
+showman: The crowd wanted to see something illegal and I am a giver.
+submissive: I'm so sorry, to {opponent}, to the judges, to my stablemaster, to everyone.
+grump: I've seen worse go unpunished every single day of this tournament.
+worrier: I've been told I'm allowed to stop apologising but I really don't think I am.
+philosopher: The hand moved before the mind could stop it.
+
+## draws draw
+stoic: Nobody won. We go again.
+showman: Two legends, one ring, and the universe declined to choose.
+submissive: I think {opponent} deserved it more than me, honestly.
+grump: All that sweating for a tie.
+worrier: Does a draw count as half a loss, because it feels like a whole one?
+philosopher: When two mountains meet, the valley decides nothing.
+
+## photo_finish win
+stoic: I touched down second.
+showman: I like to give the judges something to talk about at dinner.
+submissive: I think I got lucky, I really thought I'd lost that.
+grump: Close is close, I'm still taking it.
+worrier: Can somebody show me the replay, I genuinely do not know what happened.
+philosopher: The space between winning and losing is thinner than a grain of clay.
+
+## photo_finish loss
+stoic: Close. Not close enough.
+showman: Lose by a hair, and it's still the best-looking hair out there.
+submissive: It was very close, but {opponent} was a little faster, so that's fair.
+grump: Show me the replay, I'd like to have a word with it.
+worrier: I keep running it back in my head and I come down first every single time.
+philosopher: A finger's width is still the whole width of the world.
+
+## edge_escape win
+stoic: I stayed in.
+showman: I go to the edge so the people in the back can see me.
+submissive: I really thought that was the end, I'm very grateful it wasn't.
+grump: That's what the bales are for, standing on.
+worrier: My heel was on the straw and I could feel the whole arena holding its breath.
+philosopher: It isn't over until the clay says it's over.
+
+## edge_escape loss
+stoic: I had him. Then I didn't.
+showman: I let {opponent} have the great escape, everybody needs a highlight.
+submissive: {opponent} was so strong at the edge, I couldn't finish it.
+grump: I had him on the straw, and the straw betrayed me.
+worrier: I should have pushed once more, why didn't I push once more?
+philosopher: The edge belongs to whoever refuses to leave it.
+
+## flown_out win
+stoic: He went out.
+showman: Somebody please check on the third row.
+submissive: I hope {opponent} landed alright, I didn't mean for that much.
+grump: I've done my part, the cushions can do theirs.
+worrier: I didn't mean to push that hard, is everyone down there alright?
+philosopher: A stone thrown far tells you only about the arm.
+
+## flown_out loss
+stoic: I went out. Far.
+showman: I always wanted to meet the fans up close.
+submissive: I'm sorry to the lady whose tea I landed in.
+grump: Those front seats are harder than they look.
+worrier: I'm fine, I'm fine, I think I'm fine, is my mawashi on?
+philosopher: Even a bird must come down somewhere.
+
+## ground_covered win
+stoic: We moved around. I won.
+showman: The whole ring was my stage, I used every inch.
+submissive: I was mostly running to keep up with {opponent}.
+grump: Tour of the dohyo, nobody asked for that.
+worrier: I don't know where I was half the time, I just kept going.
+philosopher: The long road and the short road both end at the gate.
+
+## ground_covered loss
+stoic: We moved around. I lost.
+showman: I gave everyone a guided tour, I'm a generous man.
+submissive: I think I made {opponent} run too much, I'm sorry for that.
+grump: I walked a kilometre in there and lost anyway.
+worrier: Were we supposed to go that far, I didn't know where the middle was anymore.
+philosopher: Wandering is not the same as being lost, but today it was.
+
+## control_flips win
+stoic: Back and forth. Then forward.
+showman: I love a comeback, so I made sure there were several.
+submissive: {opponent} had me so many times, I just kept getting lucky.
+grump: Should have finished it five turns ago.
+worrier: I kept thinking I had it, then I kept thinking I didn't, my heart can't take that.
+philosopher: When you come to a fork in the ring, take it.
+
+## control_flips loss
+stoic: I had the middle. I lost the middle.
+showman: That was a story with twists, and I wrote most of them.
+submissive: I was in front for a while, I think, but {opponent} deserved it.
+grump: I had him three times and I'll be thinking about all three tonight.
+worrier: Was I winning, I was winning, wasn't I, at least once?
+philosopher: The tide goes out and comes in, and once it didn't come back.
+
+## kimarite win
+stoic: {kimarite}. That's all.
+showman: You don't see {kimarite} every day, and that's why they pay for tickets.
+submissive: I'm not even sure I meant to do {kimarite}, it just sort of happened.
+grump: Yes, it was {kimarite}, look it up yourselves.
+worrier: Was that really {kimarite}, are they sure, I didn't practice that one.
+philosopher: Every technique is already in the body, waiting for its day.
+
+## kimarite loss
+stoic: {kimarite}. Never seen it before.
+showman: If you're going to lose, lose to something they'll write books about.
+submissive: I was honoured to be part of a {kimarite}, really.
+grump: {kimarite}, they'll show that on the news, and I'll be on the bottom of it.
+worrier: I didn't even know {kimarite} was real, how was I supposed to defend it?
+philosopher: To be shown a rare thing is a gift, even upside down.
+
+# ------------------------------------------------------------ outcome and role
+
+## tachiai win me
+stoic: I hit first. Hard.
+showman: That crack you heard was the sound of my brand arriving.
+submissive: I think I hit a bit too hard, I hope {opponent}'s head is alright.
+grump: That's what tachiai means, look it up.
+worrier: I've got a headache now, is that normal, it's probably normal.
+philosopher: The whole bout lives in the first breath.
+
+## tachiai win them
+stoic: He hit hard. I stayed.
+showman: Hit me with your best shot, then watch the highlight reel.
+submissive: {opponent} hit me so hard, I'm still a little dizzy, honestly.
+grump: Big charge, didn't do him any good.
+worrier: I thought my neck went somewhere, it's back now, I think it's back.
+philosopher: The wave strikes the rock, and the rock remains.
+
+## tachiai loss me
+stoic: Good charge. Bad finish.
+showman: Best tachiai of the day and I'll take that, thank you.
+submissive: I hit well, I think, but then I didn't know what to do next.
+grump: I win the first second every time and lose the other nine.
+worrier: I put everything into the charge and then I had nothing left over for later.
+philosopher: The arrow flew true and missed the target.
+
+## tachiai loss them
+stoic: He hit hard.
+showman: {opponent} borrowed my tachiai today, I'll need it back.
+submissive: He was so strong at the charge, I just bounced off.
+grump: Like getting hit by a delivery van.
+worrier: I could hear it, I'm still hearing it, is anyone else still hearing it?
+philosopher: Some bouts are decided before the gunbai drops.
+
+## thud win me
+stoic: I fell hard. After he did.
+showman: I hit the floor so the floor would remember me.
+submissive: I fell down a bit too, sorry about the noise.
+grump: The clay in this place is made of concrete.
+worrier: I think I left a dent, will they need to fix it before the next bout?
+philosopher: Falling well is also a technique.
+
+## thud win them
+stoic: He landed hard.
+showman: That boom was {opponent} meeting gravity, courtesy of me.
+submissive: I hope he's alright, it sounded terrible.
+grump: He'll feel that in the morning, so will the clay.
+worrier: That sound, did something break, I don't want something broken?
+philosopher: The ground receives everyone eventually.
+
+## thud loss me
+stoic: Hard landing.
+showman: When I fall, I fall like a headliner.
+submissive: I'm alright, thank you, it's only my pride that's sore.
+grump: Whoever packed this clay owes me a new hip.
+worrier: I heard it before I felt it and that's never a good order.
+philosopher: The earth reminded me where I came from.
+
+## thud loss them
+stoic: He fell hard. I fell first.
+showman: He made the louder noise, I made the earlier one, details.
+submissive: He landed so heavily, I hope he's alright even though he won.
+grump: Biggest thud of the day and it still went his way.
+worrier: We both went down, how did they even tell which of us first?
+philosopher: Two falling trees, and the forest chose one.
+
+## hand_smack win me
+stoic: I slapped. It worked.
+showman: These hands are registered with the authorities.
+submissive: I'm sorry about the slap, it came out harder than I meant.
+grump: He walked into it.
+worrier: My hand is still stinging, I hope that means I did it right?
+philosopher: An open hand can still close a door.
+
+## hand_smack win them
+stoic: He slaps hard. I won anyway.
+showman: He slapped me so I'd look even better winning, very kind.
+submissive: That hurt quite a lot, but I think I deserved it.
+grump: My ear is still ringing and I'll be listening to it all night.
+worrier: Is my cheek red, it feels red, is it swelling?
+philosopher: The face forgets the slap before the heart forgets the win.
+
+## hand_smack loss me
+stoic: Good slap. Not enough.
+showman: Best slap in the building and still no envelope.
+submissive: I hit him quite hard and I still lost, so I should probably say sorry twice.
+grump: I'll slap harder tomorrow.
+worrier: I don't think I should have slapped him that hard, he looked angry after.
+philosopher: The hand was strong, the feet were elsewhere.
+
+## hand_smack loss them
+stoic: He slapped. I lost.
+showman: He's got fast hands, and I've got a fast face, apparently.
+submissive: He has very strong hands, I'm still seeing a few stars.
+grump: Felt like being hit with a frying pan.
+worrier: I keep blinking, is that from the slap, should I keep blinking?
+philosopher: A single sound, and the bout was over.
+
+## kick win me
+stoic: The leg worked.
+showman: You've seen my hands, now you've seen the feet.
+submissive: I'm sorry about kicking, it's not usually my style.
+grump: Sumo has legs for a reason.
+worrier: Was that allowed, they said it was allowed, I checked twice?
+philosopher: The foot travels the long way and arrives first.
+
+## kick win them
+stoic: He kicked. I stayed up.
+showman: He kicked like a mule, I stood like a monument.
+submissive: My shin is a bit sore, but I'm very happy.
+grump: That'll bruise and I'll be blaming {opponent} for it all week.
+worrier: Is my leg going to be okay, it feels okay, mostly?
+philosopher: The tree that bends at the ankle still stands.
+
+## kick loss me
+stoic: Kicked well. Lost.
+showman: Nobody's leg looked better out there today and I'll stand on that.
+submissive: I tried kicking because my coach said to, but it didn't work.
+grump: I kicked a wall and the wall won.
+worrier: I think I hurt my foot more than I hurt him, honestly.
+philosopher: To strike low is to fight the root and lose to the trunk.
+
+## kick loss them
+stoic: He kicked. I fell.
+showman: {opponent} went for the legs because he couldn't reach the face.
+submissive: He swept me so neatly, I'd like to learn that one.
+grump: My shins will be telling me about that for a week.
+worrier: One second I had two feet, then I had none, I counted.
+philosopher: When the root is cut, the tree listens.
+
+## blows win me
+stoic: I took the hits. Then I won.
+showman: Hit me as much as you want, the face stays beautiful.
+submissive: He hit me a lot, I think I just got lucky at the end.
+grump: Bruises fade, wins don't.
+worrier: I'm going to wake up very sore, aren't I, very sore indeed.
+philosopher: Everyone has a plan until the tenth slap.
+
+## blows win them
+stoic: I hit more.
+showman: Ten blows for him, one cheque for me, fair trade.
+submissive: I hit him a lot, I'll go and say sorry after.
+grump: He kept walking into my hands, what was I supposed to do?
+worrier: Did I hit him too much, is there a limit, I hope there's no limit?
+philosopher: Rain on the roof, again and again, until the roof gives way.
+
+## blows loss me
+stoic: I took a lot. Not enough.
+showman: I let him tenderise me, it builds character for the reunion.
+submissive: I should have moved my head more, I'll try to remember.
+grump: Like being in a hailstorm made of hands.
+worrier: I've got bruises on my bruises and I lost, which feels unfair to the bruises.
+philosopher: The drum is struck, and the song belongs to the drummer.
+
+## blows loss them
+stoic: I hit more. He won.
+showman: I put on a show and he won a bout, both of us did our jobs.
+submissive: I'm sorry I hit him so much and still lost, that's a bit embarrassing.
+grump: All those hits and he just kept coming like a tax bill.
+worrier: I hit him so many times, why didn't any of them work?
+philosopher: Many waves, and the shore still stands.
+
+## foot_plow win me
+stoic: My feet slid. I didn't go out.
+showman: I'm the only man who can moonwalk backwards and still win.
+submissive: I got pushed a long way, I'm still not sure how I stayed in.
+grump: Someone needs to rake this clay properly.
+worrier: My feet were sliding and sliding, I thought I'd never stop.
+philosopher: The plough furrows the field, and the field remains.
+
+## foot_plow win them
+stoic: I drove. He slid.
+showman: I pushed him so hard he's planting rice back there now.
+submissive: {opponent} dug in so well, I had to push very hard.
+grump: Two furrows in my clay and they'll be blaming me for that.
+worrier: Did he leave marks, will they be angry about the marks?
+philosopher: Pushing a mountain only teaches you about mountains.
+
+## foot_plow loss me
+stoic: I slid. Out.
+showman: I left a long signature in the clay, autographs later.
+submissive: I tried to dig in, but he was so much stronger.
+grump: My feet had no grip, this clay is basically ice.
+worrier: My heels were burning, there's probably clay up to my knees.
+philosopher: The feet held on long after the bout let go.
+
+## foot_plow loss them
+stoic: He dug in. I couldn't finish.
+showman: He made the ring into a farm and I still looked good doing it.
+submissive: He held on so well with his feet, I really admired it.
+grump: I pushed him across half the dohyo and he still won.
+worrier: I pushed and pushed and it was like pushing a house, a house that won.
+philosopher: Moving a man is not the same as defeating him.
+
+## belt_hold win me
+stoic: Belt grip. Didn't let go.
+showman: Once I get the belt, that's it, ask anyone.
+submissive: I'm sorry I held on so long, my hands just wouldn't let go.
+grump: That's what the mawashi is for, holding.
+worrier: My fingers have gone numb, will they come back, they'll come back?
+philosopher: Patience has a grip of its own.
+
+## belt_hold win them
+stoic: He had the belt. I won anyway.
+showman: He held on so tight, I think he's my biggest fan.
+submissive: He had such a strong grip, I was very worried.
+grump: My mawashi's stretched out now and it was nearly new.
+worrier: I kept waiting for the lift and it never came and that was almost worse.
+philosopher: A hand on the belt does not hold the heart.
+
+## belt_hold loss me
+stoic: Good grip. Lost.
+showman: I had the belt the whole time, I just let him borrow the ending.
+submissive: I held on as hard as I could, I just didn't know what to do after.
+grump: I had the grip, I had the angle, I had nothing.
+worrier: I held the belt so long I forgot I was supposed to do something with it.
+philosopher: To hold is not to have.
+
+## belt_hold loss them
+stoic: He had the belt. That was it.
+showman: He grabbed my belt like it was a souvenir, which it is.
+submissive: Once he had my belt there wasn't much I could do.
+grump: Once he gets that grip you might as well go home.
+worrier: I could feel his knuckles in my back for the whole bout.
+philosopher: The knot I tied this morning was tied for him.
+
+## drain win me
+stoic: Tired. Won.
+showman: I'm exhausted because I gave you everything, you're welcome.
+submissive: I'm very tired, I think {opponent} could have kept going longer.
+grump: Let me sit down before you ask me anything else.
+worrier: I can't feel my arms, is that the adrenaline or should I see someone?
+philosopher: Empty the cup completely and it can be filled again.
+
+## drain win them
+stoic: He got tired. I didn't.
+showman: I could go another three rounds, somebody find me an opponent.
+submissive: I think I was lucky that {opponent} got tired first.
+grump: Should've trained more and talked less.
+worrier: I thought I was the tired one, I'm always the tired one, was I not the tired one?
+philosopher: The slow fire burns longest.
+
+## drain loss me
+stoic: Ran out of gas.
+showman: Even a star burns out for a few seconds now and then.
+submissive: I was so tired at the end, I'm sorry I couldn't give more.
+grump: My lungs quit before I did.
+worrier: I couldn't breathe properly at the end, is that normal, it's probably the heat?
+philosopher: The body is a candle, and mine was shorter today.
+
+## drain loss them
+stoic: He got tired. Still beat me.
+showman: I outlasted him and still lost, and that's the kind of drama you can't buy.
+submissive: He was so tired and I still couldn't do it, I'm a bit ashamed.
+grump: Exhausted man beats me, write that down and frame it.
+worrier: He was breathing so hard I thought I'd win and then I didn't win.
+philosopher: A tired tiger is still a tiger.
+
+## lift win me
+stoic: He lifted me. I came down. I won.
+showman: The view up there was magnificent and so was the landing.
+submissive: I've never been that high up before, it was a little frightening.
+grump: Put me down, I said, and he finally listened.
+worrier: My feet weren't on anything and I really need my feet on something.
+philosopher: The kite rises against the wind, not with it.
+
+## lift win them
+stoic: I lifted him. He went out.
+showman: Pick a man up and the whole arena stands up with him.
+submissive: I'm sorry I picked him up, I hope that wasn't rude.
+grump: Heavier than he looks and he looks heavy.
+worrier: I thought my back would go, it didn't go, did it go?
+philosopher: To lift another is to learn your own weight.
+
+## lift loss me
+stoic: He lifted me. I lost.
+showman: When I fly, I fly first class, even on the way out.
+submissive: He lifted me so easily, I need to eat more, I think.
+grump: I'm a sumo wrestler, not a sack of rice.
+worrier: I was in the air for so long, I kept waiting to come back down.
+philosopher: Without the earth beneath, a man has no argument.
+
+## lift loss them
+stoic: I lifted. Couldn't finish.
+showman: I gave him a ride he'll never forget and he took the fare.
+submissive: I lifted him but I didn't know where to put him down.
+grump: Picked him up and he still won, what is wrong with today?
+worrier: I had him up, I had him right up, and then I had to put him somewhere?
+philosopher: The strongest lift is useless without a destination.
+
+# ------------------------------------------------------------ fallbacks
+
+## any win
+stoic: I just did my own sumo.
+showman: I'm just happy to showcase my brand of sumo.
+submissive: I'm just happy to be here and hope I can help the stable.
+grump: I don't know what you want me to say.
+worrier: I'm happy, I think, ask me again tomorrow and I'll tell you for sure.
+philosopher: The ring is a circle, and today it came round to me.
+
+## any loss
+stoic: We're on to tomorrow.
+showman: Every legend needs a chapter where things get complicated.
+submissive: {opponent} was simply better than me today.
+grump: I'm only here so I don't get fined.
+worrier: I keep wondering what I did wrong, which part was it, all of the parts?
+philosopher: Defeat is just a teacher who speaks bluntly.
+
+## any draw
+stoic: Even.
+showman: The gods couldn't decide, and frankly who could blame them?
+submissive: A draw is more than I expected, honestly.
+grump: Waste of an afternoon.
+worrier: So nobody's angry, right, a draw means nobody's angry?
+philosopher: Two hands clapping, and neither is the sound.

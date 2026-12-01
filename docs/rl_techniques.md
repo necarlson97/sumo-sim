@@ -22,7 +22,7 @@ Contents:
 12. [Network surgery between rungs](#12-network-surgery-between-rungs)
 13. [Judging policies: gates, pundit score, regression](#13-judging-policies)
 14. [Strategy codes and drills](#14-strategy-codes-and-drills)
-15. [Self-play in generations, and the economy rung](#15-self-play-and-economy)
+15. [Self-play in generations, and behaviour costs](#15-self-play-and-behaviour-costs)
 16. [References](#16-references)
 
 ---
@@ -58,7 +58,7 @@ difficulty dials) and a **gate**. Today's rungs:
 
 stand → shikiri_rise → stand_perturbed → walk_forward → walk_backward → strafe →
 walk_perturbed → crouch_walk → harder_perturbed → goto_facing → goto_opponent →
-drills_simple → drills_advanced → sumo (self-play) → economy.
+drills_simple → drills_advanced → sumo (self-play).
 
 How a rung is climbed:
 
@@ -579,7 +579,7 @@ leave `z` unchanged: a strategy has no side.
 Not built yet: a discriminator to give the free slots distinct styles, `sumo`
 with styles, and a per-wrestler tactics bandit.
 
-## 15. Self-play and economy
+## 15. Self-play and behaviour costs
 
 **sumo** (`climb_generations`): self-play in **generations**, as in AlphaGo
 Zero's evaluator. The learner trains against a pool of its own past snapshots,
@@ -590,15 +590,16 @@ half), **and** doesn't score under 0.5 against the older champions. That second
 test guards against rock-paper-scissors cycling. The rung ends after 3 chunks in
 a row crown nobody, or 20 generations.
 
-**economy** (`climb_economy`, `stages.Economy`): sumo plus a small stamina
-reward, trained against sumo's champions. Its weight adapts between chunks like a
-**Lagrange multiplier** on a win-rate constraint: × 1.5 while the learner holds
-even with the final champion (lower 95% bound of its score ≥ 0.45), × 0.5 when it
-doesn't. It passes once the learner holds even **and** drains at most 0.9 of the
-champion's stamina per second. That buys less wasted movement without losing
-ground.
+Until 2026-11-30 an **economy** rung followed sumo: sumo plus a small stamina
+reward against sumo's final champion, its weight adapted to hold even with it, and
+passing at ≤ 0.9 of the champion's stamina drain. It was folded into sumo as the
+**drain** cost (below): the policy already pays for effort on every rung
+(`Stage.posture_terms`) and the bout prices fatigue, so the economy reward was
+nearly a rescaled copy of a signal it had, while a separate rung risked washing out
+techniques after the last generation. As a cost, economy applies from the first
+generation, softly at first, and tightens as the generations go.
 
-Neither has been climbed yet; the ladder is at harder_perturbed.
+Sumo hasn't been climbed yet.
 
 ### Behaviour costs across self-play
 
@@ -631,9 +632,8 @@ penalty drifts. Either winning outgrows it and it is ignored, or it is too heavy
 and the policy turns passive. The standard answer is constrained RL (Altman's CMDPs;
 Ray et al. 2019, Safety Gym; Stooke et al. 2020, PID Lagrangian): a behaviour is a
 **cost with a budget**, and its weight is a Lagrange multiplier that rises while
-the learner is over budget and falls while it is under. The economy rung already
-does this the other way round (stamina optimised subject to win rate). Here the
-win rate is optimised subject to the budgets.
+the learner is over budget and falls while it is under. The win rate is optimised
+subject to the budgets.
 
 **Why not a debuff.** Turning a head jolt into a concussion that weakens the
 wrestler makes the world true and can't be reward-hacked. As a training signal it
@@ -654,8 +654,8 @@ measurements, `sumo/conditions.py`) on top of the explicit cost, not in its plac
 2. **The weights are Lagrange multipliers** (`costs.Lagrangian`, kept in the rung's
    `generations.json` under "costs"). After each chunk's match a weight goes x `up`
    while the learner's measured rate is over budget and x `down` while it is under,
-   within [`w_min`, `w_max`]. This is multiplicative like the economy rung's, so it
-   needs no feel for the scale. train.py takes them as `--cost-weights head=0.5`.
+   within [`w_min`, `w_max`]. This is multiplicative, so it needs no feel for the
+   scale. train.py takes them as `--cost-weights head=0.5,drain=0.1`.
 3. **Crowning is gated** (`Lagrangian.gate`). A candidate that wins its match is
    crowned only within every budget, or, while the budget is still out of reach, no
    worse than the champion it beat. Otherwise the opponent pool would fill with the
@@ -664,9 +664,7 @@ measurements, `sumo/conditions.py`) on top of the explicit cost, not in its plac
    rung's first match to that share of the champion's own rate (generation 0's),
    and kept. Replace it with a number once real sumo bouts have shown what a
    reasonable rate is.
-5. **economy** holds sumo's final multipliers and budgets fixed and passes only
-   within them.
-6. **Rehearsal stays.** The drill and balance stages keep running on the rehearsal
+5. **Rehearsal stays.** The drill and balance stages keep running on the rehearsal
    workers, with the anchor, as the soccer paper's teacher KL does. That keeps the
    drilled skills from washing out (`docs/strategies.md`).
 
@@ -680,6 +678,18 @@ being struck in the head costs too, so it also prices leaving the head open. Tha
 makes the game slightly non-zero-sum. With frozen opponents that is harmless, and
 crowning stays honest because it is judged on bouts plus the budget, never on summed
 shaped return.
+
+**The drain cost** (`costs._drain`, since 2026-11-30; it replaced the economy rung).
+Body stamina spent by the wrestler's own effort (`muscles.end_step`: whole-body average
+effort past the rest level, grip squeeze in at its share; impacts taken don't count),
+as a share of that body's all-out rate, so 0 resting and 1 all-out on every muscle,
+alike for every body. Budget `budget_frac` 0.9 of generation 0's rate: while a
+generation is over it, crowning asks it to drain no more than the champion it beat,
+so each champion is at least as economical as the last until the budget is met.
+`w0` is small (0.1 against the head's 0.5) so early generations form their strategy
+with effort priced only by `posture_terms` and fatigue; the multiplier climbs while
+the learner stays over budget. It doesn't replace posture_terms' effort term, which
+keeps working on the rehearsal stages.
 
 **A critic per cost** (`symmetric_ppo.py set_costs`, train.py `--cost-mode critic`,
 the default). If the costs were paid in the reward, they would share the one critic

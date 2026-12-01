@@ -12,10 +12,10 @@ until its gate passes or `max_steps` is used up. A passed rung writes
 runs/<stage>/PASSED (with the eval numbers), so re-running skips it.
 Logs: runs/<stage>.log, summary: runs/ladder.log.
 
-The last two rungs are decided by bouts instead (see their LADDER comments):
-sumo climbs in generations (runs/<run>/champions/gen_NNN.zip, state in
-generations.json), and economy matches the final sumo champion while tuning its
-stamina weight (economy.json). Specific wrestlers fine-tune from economy.
+The last rung, sumo, is decided by bouts instead (see its LADDER comment): it
+climbs in generations (runs/<run>/champions/gen_NNN.zip, state in
+generations.json), its behaviour costs (head jolts, stamina drain) kept to budgets
+as constraints. Specific wrestlers fine-tune from sumo.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ import atexit
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
-from sumo import difficulty, gate, ladder_pid, run_dirs  # noqa: E402
+from sumo import difficulty, gate, ladder_pid, milestones, run_dirs  # noqa: E402
 from sumo.full_speed import opt_out  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
@@ -239,20 +240,19 @@ LADDER = [
     # x `up` while the learner's rate per second is over `budget`, x `down` while under; a
     # candidate over budget and over the champion's own rate is not crowned. budget None: set at
     # the first match to `budget_frac` x the champion's rate (replace with a number once known)
+    # drain: body stamina spent by the policy's own effort (costs._drain). It took over from the
+    # economy rung (2026-11-30: sumo plus a stamina reward against sumo's final champion, passing
+    # at <= 0.9 x its drain): budget 0.9 x generation 0's, so while over it each champion must
+    # drain no more than the one it beat; w0 small, so strategy forms before the squeeze bites
     dict(stage="sumo", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"], chunk=10e6, max_steps=300e6,
          self_play=True, generations=dict(win=0.55, bouts=400, old_bouts=100, patience=3, max_gens=20),
-         costs=dict(head=dict(budget=None, budget_frac=0.75, w0=0.5, w_min=0.02, w_max=10.0, up=1.5, down=0.7)),
-         tinker=dict(bouts=600)),
-    # less useless movement: sumo plus a slight stamina reward (stages.Economy), against
-    # sumo's champions. The weight adapts between chunks (a Lagrange-multiplier-style
-    # constraint on win rate): x `up` while the learner holds even with the final
-    # champion (score's lower 95% bound >= `score_lb`), x `down` when it doesn't.
-    # Passes once it holds even AND drains <= `drain_ratio` of the champion's
-    # effort stamina per second, measured in the same bouts.
-    dict(stage="economy", rehearse=["drills_advanced", "goto_opponent", "goto_facing", "recover", "harder_perturbed",
-                                   "stand_perturbed"], chunk=5e6, max_steps=60e6,
-         economy=dict(w0=0.002, w_min=0.0005, w_max=0.03, up=1.5, down=0.5, bouts=400,
-                      score_lb=0.45, drain_ratio=0.9)),
+         costs=dict(head=dict(budget=None, budget_frac=0.75, w0=0.5, w_min=0.02, w_max=10.0, up=1.5, down=0.7),
+                    drain=dict(budget=None, budget_frac=0.9, w0=0.1, w_min=0.02, w_max=10.0, up=1.5, down=0.7)),
+         tinker=dict(bouts=600),
+         # highlights (sumo/highlights.py): every round's match and tinker bouts are written to a
+         # scratch folder, the top `keep` of each category kept in runs/highlights/<run>/round_*,
+         # the whole folder capped at `cap_gb` (least remarkable first). {} = the module's defaults
+         highlights=dict(keep=6, cap_gb=30.0)),
 ]
 # Mirror-symmetry loss weight per rung (a rung's own `mirror` key wins). Every
 # task is left-right symmetric, and rehearsal mixes earlier stages into every
@@ -262,7 +262,7 @@ LADDER = [
 MIRROR = 1.0
 MIRROR_BOUTS = 0.3
 for _r in LADDER:
-    _r.setdefault("mirror", MIRROR_BOUTS if (_r.get("generations") or _r.get("economy")) else MIRROR)
+    _r.setdefault("mirror", MIRROR_BOUTS if _r.get("generations") else MIRROR)
 BY_STAGE = {r["stage"]: r for r in LADDER}
 
 # DIFFICULTY: one number per rung, 0..1, that training adapts by itself
@@ -355,7 +355,7 @@ def _difficulty(path: str, start: float) -> float:
 
 def dials(rung) -> dict:
     """The rung's difficulty dials, {name: (bottom, top)} (empty: no difficulty)."""
-    if rung.get("generations") or rung.get("economy"):
+    if rung.get("generations"):
         return {}                  # bouts: bodies at 1 throughout, no adapting
     out = dict(rung.get("difficulty", {}))
     if body_dr_on(rung):
@@ -387,7 +387,7 @@ def body_difficulty(rung) -> float | None:
     """The body difficulty the rung trains at now (None = off)."""
     if not body_dr_on(rung):
         return None
-    if rung.get("generations") or rung.get("economy"):
+    if rung.get("generations"):
         return 1.0
     return dial_now(rung, "body")
 
@@ -831,7 +831,7 @@ def regression(rung) -> dict:
     if model is None:
         return {}
     earlier = [r for r in LADDER[:LADDER.index(rung)] if best_of(r["stage"])
-               and r.get("gate") is not None and not (r.get("generations") or r.get("economy"))]
+               and r.get("gate") is not None and not r.get("generations")]
     if not earlier:
         return {}
     from concurrent.futures import ProcessPoolExecutor
@@ -982,6 +982,32 @@ def carried(rung) -> str | None:
     return max(below, key=seq_of) if below else None
 
 
+def milestone_before(stage: str, init: str | None, src: str | None):
+    """runs/milestones: the policy before it ever saw this rung (sumo/milestones.py;
+    kept if already there, so only a rung's first fresh start writes it). Log-only."""
+    if init is None:
+        return
+    try:
+        d = milestones.save(WRESTLER, "before", stage, init, found="ladder, at the rung's first start",
+                            from_stage=src)
+        if d:
+            log(f"{stage}: milestone before_{stage} <- {init}")
+    except Exception as e:
+        log(f"{stage}: milestone before_{stage} not saved ({e.__class__.__name__}: {e})")
+
+
+def milestone_passed(rung):
+    """runs/milestones: the passed policy and the one halfway through (sumo/milestones.py). Log-only."""
+    st = rung["stage"]
+    try:
+        model = judged_model(rung) or best_of(st)
+        if model:
+            for d in milestones.on_passed(WRESTLER, st, run_dir(st), model):
+                log(f"{st}: milestone {os.path.basename(d)} saved")
+    except Exception as e:
+        log(f"{st}: milestones at the pass not saved ({e.__class__.__name__}: {e})")
+
+
 def note_worked(rung, src: str | None = None):
     """The rung's policy is about to change (a chunk of training, or adopting `src`'s):
     a new seq, its own status, and (when starting from another run) that run's worked_on."""
@@ -1013,7 +1039,7 @@ def forward_stages(rung) -> list[str]:
     rec = load_state(os.path.join(run_dir(rung["stage"]), WORKED_FILE), None) or {}
     return [s for s in rec.get("worked_on", {}) if s in BY_STAGE and names.index(s) > i
             and s not in rung.get("rehearse", [])
-            and not (BY_STAGE[s].get("generations") or BY_STAGE[s].get("economy"))]
+            and not BY_STAGE[s].get("generations")]
 
 
 def forward_dials(rung) -> dict:
@@ -1285,7 +1311,7 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--z-boost", str(rung["z_boost"])]
     if rung.get("distill"):
         cmd += ["--distill", str(rung["distill"]), "--distill-fade", str(int(rung.get("distill_fade", 0)))]
-    if rung.get("generations") or rung.get("economy"):
+    if rung.get("generations"):
         cmd += ["--no-best"]       # best.zip is picked by matches, not by training return
     d = dials(rung)
     if d:
@@ -1318,11 +1344,14 @@ def copy_pair(src_zip: str, dst_zip: str):
         shutil.copy(vn, dst_zip[:-4] + "_vecnormalize.pkl")
 
 
-def match(cand: str, opponents: list[str], bouts: int, seed: int = 0) -> dict:
+def match(cand: str, opponents: list[str], bouts: int, seed: int = 0, highlights: dict | None = None) -> dict:
     """`cand` plays `bouts` sumo bouts, spread evenly over `opponents`, half of
     them from each side. Its score counts a draw as half a win; score_lb is the
     lower end of the score's 95% normal interval. drain / opp_drain: mean body
-    stamina per second each side drained by its own effort."""
+    stamina per second each side drained by its own effort. highlights: {"dir":
+    scratch folder, "source": name, "bouts": list, "cand_gen": the candidate's
+    generation if crowned} writes every bout's replay there and appends its entry
+    (sumo/highlights.py)."""
     from sumo.bout import BoutPool, BoutSpec
     ath = None
     if WRESTLER:
@@ -1334,8 +1363,14 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0) -> dict:
         east = k % 2 == 0          # alternate sides: the candidate is wrestler A in half
         specs.append(BoutSpec(ath, ath, cand if east else opp, opp if east else cand,
                               seed=seed + k, meta={"cand": 0 if east else 1}))
+        if highlights is not None:
+            specs[-1].replay = os.path.join(highlights["dir"], f"{highlights['source']}_{k:04d}.json")
+            specs[-1].replay_meta = {"stage": "sumo", "source": highlights["source"],
+                                     "cand_side": "east" if east else "west", "opponent": os.path.basename(opp)}
     with BoutPool(N_WORKERS) as pool:
         results = pool.run_all(specs)
+    if highlights is not None:
+        highlights["bouts"] += highlight_entries(results, specs, highlights["source"], highlights.get("cand_gen"))
     pts, drain, opp_drain, fouls = [], [], [], 0
     costs, opp_costs = {}, {}
     for r in results:
@@ -1356,6 +1391,40 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0) -> dict:
             # behaviour costs (sumo/costs.py), mean per second: the candidate's, then its opponents'
             **{f"cost_{k}": float(np.mean(v)) for k, v in costs.items()},
             **{f"opp_cost_{k}": float(np.mean(v)) for k, v in opp_costs.items()}}
+
+
+def highlight_entries(results, specs, source: str, cand_gen: int | None = None) -> list[dict]:
+    """sumo/highlights.py save_round's bout entries for a pool's results. throwback: the
+    candidate (meta "cand") losing to an older champion, by the generations between."""
+    out = []
+    for k, (r, sp) in enumerate(zip(results, specs)):
+        if not r.highlight or "error" in r.highlight:
+            continue
+        e = {"path": sp.replay, "source": source, "n": k, "f": r.highlight, "kimarite": r.kimarite}
+        c = r.meta.get("cand")
+        if cand_gen is not None and c is not None and r.winner == 1 - c:
+            m = re.search(r"gen_(\d+)", os.path.basename(sp.west_policy if c == 0 else sp.east_policy))
+            if m and cand_gen - int(m.group(1)) > 1:      # older than the champion it just played
+                e["throwback"] = float(cand_gen - int(m.group(1)))
+        out.append(e)
+    return out
+
+
+def save_highlights(rung, rnd: int, gen: int, crowned: bool, hl: dict, used: float):
+    """Keep a round's highlights (sumo/highlights.py; the rung's "highlights" dict may set
+    keep / cap_gb). A failure is logged, never fatal: highlights must not stop a climb."""
+    try:
+        from sumo import highlights
+        opt = rung.get("highlights") or {}
+        run = run_name(rung["stage"])
+        out = highlights.round_dir(run, rnd, gen, crowned)
+        for line in highlights.save_round(hl["bouts"], out, {"run": run, "round": rnd, "gen": gen,
+                                                             "crowned": crowned, "steps": used},
+                                          keep=opt.get("keep", highlights.KEEP),
+                                          cap_gb=opt.get("cap_gb", highlights.CAP_GB)):
+            log(f"{rung['stage']}: {line}")
+    except Exception as e:
+        log(f"{rung['stage']}: highlights failed: {e!r}")
 
 
 def cost_rates(res: dict, prefix: str = "cost_") -> dict[str, float]:
@@ -1420,10 +1489,16 @@ def climb_generations(rung, prev_best: str | None):
         train_chunk(rung, rung["chunk"], champs[-1] if fresh else latest, fresh, extra)
         state["used"] += rung["chunk"]
         seed = 1000 * len(state["history"])
-        res = match(latest, [champs[-1]], g["bouts"], seed)
+        hl = None
+        if rung.get("highlights") is not None:       # this round's bouts' replays, for its highlights
+            from sumo import highlights
+            hl = {"dir": highlights.scratch_dir(), "source": "match", "bouts": [], "cand_gen": gen + 1}
+        res = match(latest, [champs[-1]], g["bouts"], seed, highlights=hl)
         ok = res["score"] >= g["win"]
         if ok and gen >= 1 and g.get("old_bouts"):      # and no worse than even against the older ones
-            old = match(latest, champs[:-1], g["old_bouts"], seed + 500)
+            if hl is not None:
+                hl["source"] = "old"
+            old = match(latest, champs[:-1], g["old_bouts"], seed + 500, highlights=hl)
             res["old_score"] = old["score"]
             ok = old["score"] >= 0.5
         if lag:
@@ -1450,16 +1525,21 @@ def climb_generations(rung, prev_best: str | None):
         save_state(state_path, state)
         log(f"{st}: after {state['used'] / 1e6:.0f}M steps vs champion: {fmt(res)} -> "
             + (f"generation {gen} crowned" if ok else f"no new champion ({state['stale']}/{g['patience']})"))
-        tinker_round(rung, latest)
+        if hl is not None:
+            hl["source"] = "tinker"
+        tinker_round(rung, latest, hl)
+        if hl is not None:
+            save_highlights(rung, len(state["history"]), gen, ok, hl, state["used"])
     with open(os.path.join(d, "PASSED"), "w") as f:
         json.dump({"steps": state["used"], "generations": len(champions(st)) - 1, "why": why}, f, indent=1)
     log(f"{st}: done ({why}), champion generation {len(champions(st)) - 1} -> PASSED")
+    milestone_passed(rung)
     if rung.get("tinker") is not None and WRESTLER in (None, "median"):
         from sumo import tinkerer
         log(tinkerer.set_frozen(True, f"{st} passed"))
 
 
-def tinker_round(rung, policy: str):
+def tinker_round(rung, policy: str, highlights: dict | None = None):
     """A Tag Tinkerer round with `policy` (sumo/tinkerer.py), if the rung has one
     and the Tinkerer isn't frozen. Only the median ladder tinkers: a specific
     wrestler's fine-tune takes the traits as they are."""
@@ -1468,64 +1548,10 @@ def tinker_round(rung, policy: str):
     from sumo import tinkerer
     if tinkerer.frozen():
         return
-    lines = tinkerer.run_round(policy, tinkerer.TinkerConfig(**rung["tinker"]), workers=N_WORKERS)
+    lines = tinkerer.run_round(policy, tinkerer.TinkerConfig(**rung["tinker"]), workers=N_WORKERS,
+                               highlights=highlights)
     for line in "\n".join(lines).split("\n"):
         log(line)
-
-
-def climb_economy(rung, prev_best: str | None):
-    st, e = rung["stage"], rung["economy"]
-    d = run_dir(st)
-    os.makedirs(d, exist_ok=True)
-    champs = champions("sumo")
-    champ = champs[-1] if champs else prev_best
-    if champ is None:
-        raise SystemExit(f"{st}: no sumo champion to match (climb sumo first)")
-    pool = os.path.dirname(champs[-1]) if champs else None
-    state_path = os.path.join(d, "economy.json")
-    state = load_state(state_path, {"used": 0.0, "weight": e["w0"], "history": []})
-    # sumo's behaviour costs carry on at its final multipliers and budgets (sumo/costs.py): held,
-    # not adapted, here; the rung passes only within them (or no worse than the champion)
-    lag = None
-    sumo_rung = BY_STAGE.get("sumo", {})
-    if sumo_rung.get("costs"):
-        from sumo.costs import Lagrangian, format_weights
-        lag = Lagrangian.from_state(sumo_rung["costs"],
-                                    load_state(os.path.join(run_dir("sumo"), "generations.json"), {}).get("costs"))
-    while state["used"] < rung["max_steps"]:
-        latest = os.path.join(d, "latest.zip")
-        fresh = not os.path.exists(latest)
-        extra = ["--econ-weight", str(state["weight"])]
-        extra += ["--opponent-pool", pool] if pool else ["--opponent", champ]
-        if lag:
-            extra += ["--cost-weights", format_weights(lag.weights())]
-        train_chunk(rung, rung["chunk"], champ if fresh else latest, fresh, extra)
-        state["used"] += rung["chunk"]
-        res = match(latest, [champ], e["bouts"], 1000 * len(state["history"]))
-        res["drain_ratio"] = res["drain"] / max(res["opp_drain"], 1e-9)
-        even = res["score_lb"] >= e["score_lb"]
-        done = even and res["drain_ratio"] <= e["drain_ratio"]
-        if lag:
-            fits, why = lag.gate(cost_rates(res), cost_rates(res, "opp_cost_"))
-            if done and not fits:
-                log(f"{st}: economical and even, but over a cost budget: {'; '.join(why)}")
-            done = done and fits
-        state["history"].append({"used": state["used"], "weight": state["weight"], **res})
-        w = state["weight"]
-        if not done:
-            state["weight"] = min(w * e["up"], e["w_max"]) if even else max(w * e["down"], e["w_min"])
-        save_state(state_path, state)
-        log(f"{st}: after {state['used'] / 1e6:.0f}M steps (weight {w:.4g}) vs sumo champion: {fmt(res)}"
-            + ("" if done else f" -> weight {state['weight']:.4g}"))
-        if done:
-            copy_pair(latest, os.path.join(d, "best.zip"))
-            with open(os.path.join(d, "PASSED"), "w") as f:
-                json.dump({"steps": state["used"], "weight": w, **res}, f, indent=1)
-            log(f"{st}: PASSED")
-            return
-    log(f"{st}: no economy without losing ground within {rung['max_steps'] / 1e6:.0f}M steps "
-        "-- stopping for a human look")
-    raise SystemExit(1)
 
 
 def climb(rung, prev_best: str | None):
@@ -1537,7 +1563,7 @@ def climb(rung, prev_best: str | None):
     passed = os.path.exists(os.path.join(run_dir(st), "PASSED"))
     src = carried(rung)              # the newest policy below: is it newer than this rung's own?
     newer = src is not None and has_policy(st) and seq_of(src) > seq_of(st)
-    if passed and newer and not (rung.get("generations") or rung.get("economy")):
+    if passed and newer and not rung.get("generations"):
         done = load_state(os.path.join(run_dir(st), REGATE_FILE), {})
         if done.get("src_seq") == seq_of(src) and done.get("src") == run_name(src):
             log(f"{st}: already passed, re-gated with {done['model']}: {'holds' if done['ok'] else 'lost'}")
@@ -1562,7 +1588,7 @@ def climb(rung, prev_best: str | None):
     if run_dirs.is_live(run_name(st)):
         run_dirs.finish(run_name(st))
         log(f"{st}: runs/_live/{run_name(st)} -> runs/{run_name(st)}")
-    if climbed and not (rung.get("generations") or rung.get("economy")):
+    if climbed and not rung.get("generations"):
         try:
             regression(rung)
         except Exception as e:       # log-only: never stops the climb
@@ -1574,8 +1600,6 @@ def _climb(rung, prev_best: str | None):
     passed = os.path.join(run_dir(st), "PASSED")
     if rung.get("generations"):
         return climb_generations(rung, prev_best)
-    if rung.get("economy"):
-        return climb_economy(rung, prev_best)
     used = 0.0
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
     if judged_model(rung):      # already has a policy (earlier run): maybe it's good enough
@@ -1589,6 +1613,7 @@ def _climb(rung, prev_best: str | None):
                 with open(passed, "w") as f:
                     json.dump({"steps": "pre-existing", **shown(res)}, f, indent=1)
                 log(f"{st}: PASSED")
+                milestone_passed(rung)
                 return
     while used < rung["max_steps"]:
         latest = os.path.join(run_dir(st), "latest.zip")
@@ -1602,6 +1627,8 @@ def _climb(rung, prev_best: str | None):
                     log(f"{st}: starts from {init}, the newest policy on the ladder (not the rung below's)")
         if init is None:
             raise SystemExit(f"{st}: nothing to start from (train the previous rung first)")
+        if fresh:
+            milestone_before(st, init, src or (_names()[_names().index(st) - 1] if _names().index(st) else None))
         note_worked(rung, src)
         if forward_stages(rung):
             forward_baseline(rung, init)
@@ -1628,6 +1655,7 @@ def _climb(rung, prev_best: str | None):
             with open(passed, "w") as f:
                 json.dump({"steps": used, **shown(res)}, f, indent=1)
             log(f"{st}: PASSED")
+            milestone_passed(rung)
             return
     log(f"{st}: gate not reached within {rung['max_steps'] / 1e6:.0f}M steps -- stopping for a human look")
     raise SystemExit(1)
@@ -1652,6 +1680,11 @@ def main():
     ap.add_argument("--n-envs", default="12")
     ap.add_argument("--torch-threads", default="4")
     ap.add_argument("--no-body-dr", action="store_true", help="no body randomization (see BODY_DR)")
+    ap.add_argument("--noise-beta", default=None,
+                    help="train.py --noise-beta for every chunk: colored exploration noise (sumo/colored_noise.py)")
+    ap.add_argument("--human-judge", choices=["sampled", "det"], default=None,
+                    help="train.py --human-judge for every chunk: what paces the body schedule")
+    ap.add_argument("--judge-steps", default=None, help="train.py --judge-steps (with --human-judge det)")
     args = ap.parse_args()
     global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES
     WRESTLER = args.wrestler
@@ -1665,6 +1698,11 @@ def main():
     EVAL_EPISODES = args.episodes
     N_WORKERS = int(args.n_envs)
     ADDITIONAL_ARGS.extend(["--n-envs", args.n_envs, "--torch-threads", args.torch_threads])
+    for flag, v in (("--noise-beta", args.noise_beta), ("--human-judge", args.human_judge),
+                    ("--judge-steps", args.judge_steps)):
+        if v is not None:
+            ADDITIONAL_ARGS.extend([flag, str(v)])
+            log(f"every chunk: {flag} {v}")
     if WRESTLER:
         ADDITIONAL_ARGS.extend(["--wrestler", WRESTLER])
     os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
@@ -1674,10 +1712,9 @@ def main():
         return
     if args.eval:
         rung = BY_STAGE[args.eval]
-        if rung.get("generations") or rung.get("economy"):     # bout rungs: best.zip vs the champion before it
-            champs = champions("sumo")
-            opp = (champs[-2] if len(champs) > 1 else None) if rung.get("generations") else \
-                (champs[-1] if champs else best_of("sumo"))
+        if rung.get("generations"):     # bout rungs: best.zip vs the champion before it
+            champs = champions(args.eval)
+            opp = champs[-2] if len(champs) > 1 else None
             if opp is None or not best_of(args.eval):
                 raise SystemExit(f"{args.eval}: nothing to match yet")
             print(f"{best_of(args.eval)} vs {opp}:\n{json.dumps(match(best_of(args.eval), [opp], 200), indent=1)}")
@@ -1711,8 +1748,8 @@ def main():
                        os.path.join(run_dir(n), BEST_FILE)):
                 if os.path.exists(sp):                 # difficulty starts at 0 again, best is re-picked
                     os.remove(sp)
-            # bout rungs keep their champions / weight, but get a fresh step budget and patience
-            for s in ("generations.json", "economy.json"):
+            # bout rungs keep their champions / multipliers, but get a fresh step budget and patience
+            for s in ("generations.json",):
                 sp = os.path.join(run_dir(n), s)
                 if os.path.exists(sp):
                     state = load_state(sp, {})

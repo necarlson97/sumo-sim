@@ -124,9 +124,6 @@ const TERM_TIPS := {
 	"hands_on": "hands_on: pay for each hand touching the opponent where the slot wants it.",
 	"low": "low: in low-stance episodes, pay for the hips below the opponent's while touching,\n" +
 		"scaled by the style dial.",
-	"stamina": "stamina: economy's small pay for keeping body stamina: econ_weight x the\n" +
-		"effort-driven stamina change over the full drain rate (negative all-out, slightly\n" +
-		"positive resting). Impacts taken don't count.",
 	"capture": "capture: potential-based shaping on the extrapolated centre of mass (XCoM): pays\n" +
 		"as it comes back inside the feet, charges as it goes further past them.",
 	"footstep_plan": "footstep_plan: potential-based shaping for moving the planned catch footstep's foot\n" +
@@ -1133,7 +1130,7 @@ func _eval_text(ev: Dictionary) -> String:
 ## What counts as a successful test episode for this stage (scripts/ladder.py success()).
 func _success_meaning() -> String:
 	var st := str(training.get("stage", ""))
-	if st in ["static_opponent", "sumo", "economy"]:
+	if st in ["static_opponent", "sumo"]:
 		return "won the bout"
 	if st.begins_with("box_"):
 		return "finished the task without falling or stepping out"

@@ -50,6 +50,8 @@ class BoutResult:
     measure: dict = field(default_factory=dict)
     # each side's behaviour costs, mean signal per second ({name: rate}; sumo/costs.py)
     costs: tuple[dict, dict] = ({}, {})
+    # the bout's highlight values (sumo/highlights.py features), for picking a round's highlights
+    highlight: dict = field(default_factory=dict)
 
 
 def strike_totals(env, i: int) -> dict:
@@ -109,8 +111,13 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     strikes = tuple(strike_totals(env, i) for i in range(2))
     meter = getattr(env.stage, "cost_meter", None)
     costs = tuple(meter.rates(i) for i in range(2)) if meter is not None else ({}, {})
+    try:
+        from .highlights import features
+        hl = features(data, head, winner, how, drain, tuple(float(w.body.mass) for w in env.wrestlers))
+    except Exception as e:    # never lose a bout over a highlight value
+        hl = {"error": repr(e)}
     return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes, head,
-                      costs)
+                      costs, hl)
 
 
 # ---------------------------------------------------------------------- workers

@@ -214,8 +214,10 @@ def update(tag: dict, beta: float, se: float, seen: int, rnd: int, cfg: TinkerCo
 
 
 def run_round(policy: str, cfg: TinkerConfig | None = None, workers: int = 8, seed: int | None = None,
-              pool=None) -> list[str]:
-    """One round: play, fit, move the dependents, save. Returns log lines."""
+              pool=None, highlights: dict | None = None) -> list[str]:
+    """One round: play, fit, move the dependents, save. Returns log lines.
+    highlights: as scripts/ladder.py match's (every bout's replay written to its "dir",
+    its entry appended to its "bouts"; sumo/highlights.py)."""
     from .bout import BoutPool
     cfg = cfg or TinkerConfig()
     state = load_state()
@@ -225,12 +227,21 @@ def run_round(policy: str, cfg: TinkerConfig | None = None, workers: int = 8, se
     rnd = int(state.get("round", 0)) + 1
     rng = np.random.default_rng(seed if seed is not None else rnd * 7919)
     specs = plan_round(rng, tags, cfg, os.path.abspath(policy))
+    if highlights is not None:
+        for k, sp in enumerate(specs):
+            sp.replay = os.path.join(highlights["dir"], f"{highlights['source']}_{k:04d}.json")
+            sp.replay_meta = {"stage": "sumo", "source": highlights["source"], "tinker_round": rnd}
     new = []
     if pool is None:
         with BoutPool(workers) as p:
             results = p.run_all(specs)
     else:
         results = pool.run_all(specs)
+    if highlights is not None:
+        for k, (res, sp) in enumerate(zip(results, specs)):
+            if res.highlight and "error" not in res.highlight:
+                highlights["bouts"].append({"path": sp.replay, "source": highlights["source"], "n": k,
+                                            "f": res.highlight, "kimarite": res.kimarite})
     draws = 0
     for res in results:
         draws += res.winner is None

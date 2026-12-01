@@ -66,7 +66,7 @@ depends on the stage:
   they didn't lose on their own), without falling or going out;
 - `mannequin_*` (retired): felled or pushed out the mannequin as commanded (`win`), without falling or going out;
 - `box_*` (retired): finished the task without falling or going out;
-- bout stages (`static_opponent`, `sumo`, `economy`): won.
+- bout stages (`static_opponent`, `sumo`): won.
 
 **Track**: a *velocity-tracking score* for the walking stages, from -1 to 1 per
 step: 1 = the commanded speed in the commanded direction, 0 = standing still,

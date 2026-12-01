@@ -229,6 +229,7 @@ func _setup(data: Dictionary) -> void:
 	if key != _built_key:
 		_build(_floor_y)
 		_built_key = key
+		_keep_clear()
 	_ring = float(data.get("ring_radius", DohyoShape.value("ring_radius")))
 	_wrestlers = ReplayGeoms.wrestlers(data)
 	_cues_key = []
@@ -401,6 +402,26 @@ func _face(info: Dictionary, skin: Color) -> Node3D:
 	f.setup(info, 0.02, maxf(_duration, 60.0), Vector3.ZERO, Spectator.HEAD_R)
 	f.tint(skin)
 	return f
+
+
+## Hide everyone seated within a host's `crowd_clear` segments: [[a, b, radius], ...]
+## (Vector3 ends, m on the floor plane), so nobody sits in a fixed shot (interview.gd).
+func _keep_clear() -> void:
+	var host := get_parent()
+	var segs = host.get("crowd_clear") if host else null
+	if not segs is Array or (segs as Array).is_empty():
+		return
+	for pp in _people:
+		var at: Vector3 = (pp["base"] as Transform3D).origin
+		var p := Vector2(at.x, at.z)
+		for sg in segs:
+			var a := Vector2(sg[0].x, sg[0].z)
+			var b := Vector2(sg[1].x, sg[1].z)
+			var ab := b - a
+			var k := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+			if p.distance_to(a + ab * k) < float(sg[2]):
+				_set_shown(pp, false)
+				break
 
 
 ## Show or hide pp's own drawing (an instance, or its live figure, and any face).

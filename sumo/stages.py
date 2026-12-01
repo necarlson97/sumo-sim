@@ -18,7 +18,7 @@ Stages, in curriculum order:
   drills_simple    strategy drills on a standing B: win by the asked-for slot's play
                    (push, pull, or "own": z = 0), sumo/strategies.py
   drills_advanced  the same with belt, strike, dodge, lift, and the low stance
-  sumo             full self-play bout
+  sumo             full self-play bout (behaviour costs as constraints: sumo/costs.py)
 
   (no longer on the ladder, kept for older runs: static_opponent (beat a frozen
   standing B, now the drills' "own" episodes). goto_gaze (walk to a point looking at
@@ -503,10 +503,19 @@ class Stage:
         t = self.terms
         t["effort"], t["jerk"], t["bound"] = -0.2 * effort, -0.05 * jerk, -bound
         t["head"] = -self.head_scale * cfg.head_jitter_weight * head
+        total = t["effort"] + t["jerk"] + t["head"] + t["bound"]
         if TARGET_JITTER > 0.0:
             t["jitter"] = -TARGET_JITTER * jitter
-            return t["effort"] + t["jerk"] + t["head"] + t["bound"] + t["jitter"]
-        return t["effort"] + t["jerk"] + t["head"] + t["bound"]
+            total += t["jitter"]
+        # held tension (sumo/human.py "cocontraction"): the effort actions themselves, over a free resting
+        # tone, equal per effector; linear, so exploration noise on the effort adds nothing on average.
+        # "effort" above reads the torque produced, which a stiff joint on target hardly makes.
+        cw = w.hb.cocon_w if w.hb is not None else 0.0
+        if cw > 0.0:
+            from .human import COCON_FREE
+            t["cocon"] = -cw * float(np.mean(np.maximum(w.effort - COCON_FREE, 0.0)))
+            total += t["cocon"]
+        return total
 
     # The velocity this stage asks wrestler A for (`intent_velocity`): the walk command's
     # intent label (env.SumoEnv.intent_label, train.py --intent-label) is the command that
@@ -4203,30 +4212,6 @@ class Sumo(OpponentStage):
     opponent_fights = True
 
 
-class Economy(Sumo):
-    """Sumo, plus a slight reward for keeping body stamina: no wasted effort
-    (a fist clenched on nothing, needless tension). Run after the sumo
-    generations against their champions; the ladder tunes `econ_weight` between
-    chunks, raising it while the bouts stay even with the champion and backing
-    it off when they don't (a Lagrangian-style constraint on win rate).
-
-    Per step: econ_weight * (effort-driven body stamina change / full drain rate),
-    so -econ_weight at all-out effort, slightly positive while resting.
-    Impacts taken don't count: that's the opponent's doing, not wasted effort."""
-    name = "economy"
-
-    def __init__(self, econ_weight: float = 0.002, **kw):
-        super().__init__(**kw)
-        self.econ_weight = econ_weight
-
-    def evaluate(self, env):
-        r, done, info = super().evaluate(env)
-        mus = env.me.muscles
-        e = self.econ_weight * mus.d_body / mus.cfg.body_drain
-        self.terms["stamina"] = e
-        return r + e, done, info
-
-
 from . import recover as _recover  # noqa: E402  (Recover's helpers and docs)
 class Recover(HarderPerturbed):
     __doc__ = _recover.__doc__
@@ -4359,7 +4344,7 @@ STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
     Run,
     Recover, GotoFacing, GotoOpponent, Drills, DrillsAll,
-    StaticOpponent, Sumo, Economy]}
+    StaticOpponent, Sumo]}
 CURRICULUM = list(STAGES)
 
 

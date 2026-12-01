@@ -20,7 +20,15 @@ What differs from SB3's loop: within one rollout the observations are normalized
 the stats from its start (SB3 updates them every step), and callbacks that change the
 envs (dials, teachers, stage weights) take effect from the next rollout (they run in
 the replay, after the workers have played it). Both are slow-moving. Action noise comes
-from each worker's own torch generator (seeded per worker).
+from each worker's own torch generator (seeded per worker), or with a noise beta
+(train.py --noise-beta) from its sumo/colored_noise.py stream, one sequence per episode.
+
+A judge (train.py --human-judge det, `set_judge`): each worker also holds a second env
+on the rehearsed stages and plays it `k` steps a rollout with the policy's mean action
+(no noise), off the books (nothing of it reaches the buffer or the callbacks' steps);
+its finished episodes (stage, success, the body schedule's level they ran at) come back
+in the rollout's "judge" list (WorkerRollouts.judge_results), for sumo/human.py's pacer.
+Its settings arrive by env_method names prefixed "judge:" (only the judge env gets them).
 
 Used by train.py unless --lockstep.
 """
@@ -87,16 +95,22 @@ class _FastActorCritic:
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
         return action, value, lp.sum(dim=-1)
 
-    def act(self, obs):
+    def mean(self, obs):
+        """The deterministic action (before the action box's clip)."""
+        import torch.nn.functional as F
+        return F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
+
+    def act(self, obs, eps=None):
         """(action, log_prob) without the critic: the trainer values the whole rollout
         in one batch afterwards (in a busy worker the MLPs are memory-bound, ~5x their
-        standalone cost, so the critic was half the policy's share of a step)."""
+        standalone cost, so the critic was half the policy's share of a step). `eps`: this
+        step's standard normal noise (colored noise), else drawn here (white)."""
         import math
         import torch
         import torch.nn.functional as F
         mean = F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
         std = torch.ones_like(mean) * self.log_std.exp()
-        action = torch.normal(mean, std)
+        action = torch.normal(mean, std) if eps is None else mean + std * torch.as_tensor(eps)
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
         return action, lp.sum(dim=-1)
 
@@ -105,8 +119,9 @@ class _FastActorCritic:
         return F.linear(self._mlp(obs, self.vf), self.value_net.weight, self.value_net.bias)
 
 
-def _play(env, obs, policy, n_steps, norm, low, high):
-    """One worker's rollout: (arrays, last raw obs)."""
+def _play(env, obs, policy, n_steps, norm, low, high, noise=None, judge=None):
+    """One worker's rollout: (arrays, last raw obs). `noise`: a colored_noise.ColoredNoise
+    (the policy must be the fast one); `judge`: the worker's judge state (_judge_play)."""
     import torch
     mean, var, eps, clip = norm
 
@@ -115,7 +130,10 @@ def _play(env, obs, policy, n_steps, norm, low, high):
             return np.asarray(o, dtype=np.float32)
         return np.clip((o - mean) / np.sqrt(var + eps), -clip, clip).astype(np.float32)
 
-    if hasattr(policy, "act"):
+    if noise is not None:
+        def act(o):
+            return policy.act(o, noise.next()[None])
+    elif hasattr(policy, "act"):
         act = policy.act
     else:
         def act(o):
@@ -146,6 +164,8 @@ def _play(env, obs, policy, n_steps, norm, low, high):
         if done:
             info["terminal_observation"] = new
             new, _ = env.reset()
+            if noise is not None:
+                noise.reset()
         busy += time.perf_counter() - t0
         out["obs_n"][t] = o_n
         out["new_raw"][t] = new
@@ -155,9 +175,39 @@ def _play(env, obs, policy, n_steps, norm, low, high):
         out["dones"][t] = done
         out["infos"].append(info)
         o_n = normalize(new)
+    if judge is not None:
+        t0 = time.perf_counter()
+        out["judge"] = _judge_play(judge, policy, normalize, low, high)
+        busy += time.perf_counter() - t0
     out["busy"] = busy
     out["play"] = time.perf_counter() - t_play
     return out, new
+
+
+def _judge_level(env):
+    h = getattr(getattr(env, "unwrapped", env), "human", None)
+    return None if h is None else float(h[0])
+
+
+def _judge_play(judge, policy, normalize, low, high) -> list[dict]:
+    """`judge["k"]` steps of the judge env with the policy's mean action; its finished episodes."""
+    import torch
+    from .difficulty import episode_success
+    env, done_eps = judge["env"], []
+    for _ in range(judge["k"]):
+        with torch.no_grad():
+            o = torch.from_numpy(normalize(judge["obs"]))[None]
+            a = policy.mean(o) if hasattr(policy, "mean") else policy.get_distribution(o).mode()
+        new, r, term, trunc, info = env.step(np.clip(a.numpy()[0], low, high))
+        if term or trunc:
+            st = info.get("stage") or judge.get("stage")
+            if st is not None:
+                done_eps.append({"stage": st, "ok": bool(episode_success(st, not (trunc and not term), trunc and not term, info)),
+                                 "level": judge["level"]})
+            new, _ = env.reset()
+            judge["level"] = _judge_level(env)
+        judge["obs"] = new
+    return done_eps
 
 
 def _worker(remote, parent_remote, env_fn_wrapper) -> None:
@@ -168,7 +218,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
     parent_remote.close()
     env = _patch_env(env_fn_wrapper.var())
     obs = None
-    policy = fast = None
+    policy = fast = noise = judge = None
     reset_info: dict[str, Any] | None = {}
     while True:
         try:
@@ -190,7 +240,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
             elif cmd == "policy":
                 import torch
                 torch.set_num_threads(1)
-                blob, state, seed = data
+                blob, state, seed, beta = data
                 if blob is not None:
                     policy = CloudpickleWrapper.__new__(CloudpickleWrapper)
                     policy.__setstate__(blob)
@@ -198,12 +248,16 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                     policy.set_training_mode(False)
                     torch.manual_seed(seed)
                     fast = _FastActorCritic.build(policy)
+                    if beta:
+                        from .colored_noise import ColoredNoise
+                        assert fast is not None, "colored noise needs the plain MLP policy (_FastActorCritic)"
+                        noise = ColoredNoise(beta, policy.action_space.shape[0], seed)
                 if state is not None:          # (numpy arrays: RolloutVecEnv.send_policy)
                     policy.load_state_dict({k: torch.as_tensor(v) for k, v in state.items()})
                 remote.send(None)
             elif cmd == "rollout":
                 n_steps, norm, low, high = data
-                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high)
+                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high, noise, judge)
                 remote.send(out)
             elif cmd == "render":
                 remote.send(env.render())
@@ -213,6 +267,17 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                 break
             elif cmd == "get_spaces":
                 remote.send((env.observation_space, env.action_space))
+            elif cmd == "judge":
+                fn_blob, k = data
+                fn = CloudpickleWrapper.__new__(CloudpickleWrapper)
+                fn.__setstate__(fn_blob)
+                jenv = _patch_env(fn.var())
+                jobs, _ = jenv.reset()
+                judge = {"env": jenv, "obs": jobs, "k": int(k), "level": _judge_level(jenv)}
+                remote.send(None)
+            elif cmd == "env_method" and data[0].startswith("judge:"):
+                remote.send(None if judge is None else
+                            judge["env"].get_wrapper_attr(data[0][6:])(*data[1], **data[2]))
             elif cmd == "env_method":
                 method = env.get_wrapper_attr(data[0])
                 remote.send(method(*data[1], **data[2]))
@@ -258,8 +323,10 @@ class RolloutVecEnv(SubprocVecEnv):
         VecEnv.__init__(self, n_envs, observation_space, action_space)
         self._policy_sent = False
 
-    def send_policy(self, policy, seed: int):
-        """Install (first call: the whole module) or refresh (its weights) every worker's copy."""
+    def send_policy(self, policy, seed: int, beta: float = 0.0):
+        """Install (first call: the whole module) or refresh (its weights) every worker's copy.
+        `beta`: the workers' colored exploration noise (sumo/colored_noise.py; 0 white), fixed
+        at the first call."""
         import torch
         # numpy copies, not tensors: a torch tensor goes through the pipe by shared memory,
         # and a worker opening it raced the trainer (Windows fatal exception 0xc000070a in
@@ -275,14 +342,21 @@ class RolloutVecEnv(SubprocVecEnv):
             blob = CloudpickleWrapper(cpu).__getstate__()
             seeds = np.random.SeedSequence(seed).generate_state(self.num_envs)
             for remote, s in zip(self.remotes, seeds):
-                remote.send(("policy", (blob, None, int(s))))
+                remote.send(("policy", (blob, None, int(s), float(beta))))
             self._policy_sent = True
         else:
             for remote in self.remotes:
-                remote.send(("policy", (None, state, 0)))
+                remote.send(("policy", (None, state, 0, 0.0)))
         for remote in self.remotes:
             remote.recv()
         del torch
+
+    def set_judge(self, env_fns, k: int):
+        """A judge env per worker (env_fns[i]), played `k` deterministic steps a rollout."""
+        for remote, fn in zip(self.remotes, env_fns):
+            remote.send(("judge", (CloudpickleWrapper(fn).__getstate__(), k)))
+        for remote in self.remotes:
+            remote.recv()
 
     def rollout(self, n_steps: int, norm, low, high) -> list[dict]:
         for remote in self.remotes:
@@ -321,7 +395,8 @@ class WorkerRollouts:
         callback.on_rollout_start()
 
         t_start = time.perf_counter()
-        base.send_policy(self.policy, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps)
+        base.send_policy(self.policy, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps,
+                         beta=float(getattr(self, "noise_beta", 0.0) or 0.0))
         if vn is not None and vn.norm_obs:
             norm = (vn.obs_rms.mean.copy(), vn.obs_rms.var.copy(), vn.epsilon, vn.clip_obs)
         else:
@@ -337,6 +412,7 @@ class WorkerRollouts:
         with th.no_grad():      # the critic on the whole rollout at once (on the training device)
             flat = th.as_tensor(obs_n.reshape(-1, obs_n.shape[-1])).to(self.device)
             values = self.policy.predict_values(flat).cpu().reshape(n_rollout_steps, n_envs)
+        self.judge_results = [e for r in res for e in r.get("judge", ())]
         self._worker_busy = [r["busy"] for r in res]
         self._worker_play = [r["play"] for r in res]
         cc = getattr(self, "cost_critic", None)     # behaviour costs' own critic (symmetric_ppo.py set_costs)
@@ -437,7 +513,8 @@ class WorkerRollouts:
 
 
     def _excluded_save_params(self) -> list[str]:
-        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean"]
+        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean",
+                                                  "judge_results", "noise_beta"]
 
 
 def with_worker_rollouts(cls):

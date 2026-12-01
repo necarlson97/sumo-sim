@@ -252,13 +252,18 @@ class BebebeseVoice(Voice):
     STOP_GAP = 0.45
     LEAD = 0.3           # s of silence before and after
 
-    def __init__(self, pitch: float = 190.0):
+    def __init__(self, pitch: float = 190.0, rate: float = 1.0):
         self.pitch = pitch
+        self.rate = rate         # speaking speed: syllables and gaps shorter by this factor
 
     def make(self, words: list[str], cache: Path) -> Take:
         cache.mkdir(parents=True, exist_ok=True)
         text = " ".join(words)
-        wav = cache / f"bebebese_{_sha(text, str(self.pitch))}.wav"
+        k = 1.0 / max(self.rate, 0.1)
+        syll, word_gap, comma_gap, stop_gap = (self.SYLLABLE * k, self.WORD_GAP * k, self.COMMA_GAP * k,
+                                               self.STOP_GAP * k)
+        key = (text, str(self.pitch)) if self.rate == 1.0 else (text, str(self.pitch), str(self.rate))
+        wav = cache / f"bebebese_{_sha(*key)}.wav"
         t = self.LEAD
         times = []
         blips = []          # (t0, t1, pitch, vowel shape)
@@ -272,14 +277,14 @@ class BebebeseVoice(Voice):
                 p = self.pitch * (1.0 + 0.25 * (jitter - 0.5))
                 if w.endswith("?") and k == len(sylls) - 1:
                     p *= 1.3
-                blips.append((t, t + self.SYLLABLE * 0.85, p, shape))
-                t += self.SYLLABLE
+                blips.append((t, t + syll * 0.85, p, shape))
+                t += syll
             times.append((t0, t))
-            t += self.WORD_GAP
+            t += word_gap
             if w[-1:] in ",;:":
-                t += self.COMMA_GAP
+                t += comma_gap
             elif w[-1:] in ".!?":
-                t += self.STOP_GAP
+                t += stop_gap
         duration = t + self.LEAD
         if not wav.exists():
             _write_blips(wav, blips, duration, self.RATE)

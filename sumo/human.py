@@ -29,7 +29,12 @@ FACTORS = [
     ("activation", 0.16, 0.24, 8),
     ("passive", 0.24, 0.30, 10),     # back 2026-11-27: its chatter was the one-filter activation's
     ("gains", 0.30, 0.58, 16),       # (0.60-0.74 behind velocity's window until 2026-11-30: same decisions)
-    ("filter", 0.58, 1.00, 24),      # (0.74-1.00 until 2026-11-30)
+    # tension held costs: Stage.posture_terms "cocon", -W x mean over the effectors of max(0, effort -
+    # COCON_FREE), W 0 -> COCON_GOAL. Added 2026-12-01: stiffness was free (the effort cost reads the
+    # torque produced), so the policy held its arms at effort ~0.93 everywhere though 0.5 costs it
+    # nothing (runs/probe/human/gains_probe.py a05 / a02); after gains, which lowers the relaxed floor
+    ("cocontraction", 0.58, 0.66, 6),
+    ("filter", 0.66, 1.00, 24),      # (0.58-1.00 2026-11-30, 0.74-1.00 until then; not begun either time)
 ]
 # factors written but out of the schedule (docs/body_pipeline.md "Deferred"): at their past
 # whatever H is; `only=` still probes them
@@ -66,6 +71,11 @@ PEAK_GOAL = {"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)}
 DAMP_PAST, DAMP_BIG, DAMP_SMALL = 3.0, 1.0, 0.3
 ARM_PAST, ARM_GOAL = 0.05, 0.01
 SMALL_JOINTS = ("shoulder", "elbow", "neck")
+# cocontraction: the cost's weight at the goal (per step, per unit of mean effort over the free level;
+# ~-0.02 a step at the 2026-11-30 policy's tension, 1-4% of the rehearsed stages' reward per step,
+# about twice the torque-based effort term) and the effort it leaves free (resting tone; the run
+# rung's --trunk-floor 0.3, so the two don't pull against each other)
+COCON_GOAL, COCON_FREE = 0.04, 0.3
 
 
 def lerp(a, b, t):
@@ -114,6 +124,7 @@ class HumanBody:
     length_floor: float
     damp_share: float                   # passive: 0..1 toward DAMP_BIG / DAMP_SMALL
     arm_share: float                    # armature: 0..1 toward ARM_GOAL
+    cocon_w: float = 0.0                # cocontraction: the held-tension cost's weight (Stage.posture_terms)
 
 
 def body_at(h: float, only: str | None = None) -> HumanBody:
@@ -142,6 +153,7 @@ def body_at(h: float, only: str | None = None) -> HumanBody:
         length_floor=lerp(0.25, 0.15, lv["angle_floor"]),
         damp_share=lv["passive"],
         arm_share=lv["armature"],
+        cocon_w=COCON_GOAL * lv["cocontraction"],
     )
 
 
@@ -224,7 +236,18 @@ class Pacer:
     learn. A step is small and the domain smooth, so a policy failing somewhat more still sees
     plenty of success to learn from; and a factor it can't learn (the velocity target's dither,
     2026-11-30) shows as a hold with R sliding, not hidden in hunting. `backslide=True` restores
-    the rules above."""
+    the rules above.
+
+    Judged (2026-11-30, `judge` "det", train.py --human-judge det): the success read is the
+    judge envs' deterministic episodes (the policy's mean action), not the rehearsing workers'
+    sampled ones. At the stall (H 0.41, gains lowering the damping) the sampled episodes'
+    success had fallen to 1-6% on crouch_walk / goto_facing / walk_perturbed / harder_perturbed
+    while the deterministic policy kept 0.43-0.77, nearly what it had with the damping held
+    (runs/probe/human/gains_probe.py): R had come to measure the body's tolerance of exploration
+    noise. Deterministic rates are higher and steadier, so a decision reads fewer episodes
+    (`JUDGED`). Each judge keeps its own references (`state` "judge", the other's under
+    "refs_by"), so a switch retakes them at the level it switches at."""
+    JUDGED = {"per_decision": 150, "min_stage": 8, "ref_episodes": 50}   # (judge "det")
     level: float = 0.0
     high_water: float = 0.0
     refs: dict = field(default_factory=dict)
@@ -243,6 +266,8 @@ class Pacer:
     rung_slack: float = 0.03
     settle: int = 2                    # (3 until the window doubled: holds now last ~1.3x as long)
     backslide: bool = False            # (True until 2026-11-30: down moves, hard falls and brakes lowered H)
+    judge: str = "sampled"             # what R reads: "sampled" (training's own episodes) or "det"
+    refs_by: dict = field(default_factory=dict)   # the other judge's references, kept for a switch back
     rung_at_move: float | None = None
     rung_ref: float | None = None
     hold_ups: int = 0
@@ -250,18 +275,28 @@ class Pacer:
 
     @classmethod
     def from_state(cls, st: dict | None, **kw) -> "Pacer":
+        if kw.get("judge") == "det":
+            kw = {**cls.JUDGED, **kw}
         p = cls(**kw)
         if st:
             p.level, p.high_water = float(st["level"]), float(st.get("high_water", st["level"]))
-            p.refs, p.history = dict(st.get("refs", {})), list(st.get("history", []))
-            p.ref_n = dict(st.get("ref_n", {s: p.ref_episodes for s in p.refs}))   # (older states: complete)
+            p.history = list(st.get("history", []))
+            p.refs_by = {k: dict(v) for k, v in st.get("refs_by", {}).items()}
+            refs, ref_n = dict(st.get("refs", {})), dict(st.get("ref_n", {s: p.ref_episodes for s in st.get("refs", {})}))
+            was = st.get("judge", "sampled")
+            if was != p.judge:              # another judge's references: kept aside, this one's back if it had some
+                if refs:
+                    p.refs_by[was] = {"refs": refs, "ref_n": ref_n}
+                mine = p.refs_by.pop(p.judge, {})
+                refs, ref_n = dict(mine.get("refs", {})), dict(mine.get("ref_n", {}))
+            p.refs, p.ref_n = refs, ref_n
             p.rung_ref, p.hold_ups = st.get("rung_ref"), int(st.get("hold_ups", 0))
         return p
 
     def state(self) -> dict:
         return {"level": round(self.level, 6), "high_water": round(self.high_water, 6),
-                "refs": self.refs, "ref_n": self.ref_n, "history": self.history, "rung_ref": self.rung_ref,
-                "hold_ups": self.hold_ups,
+                "judge": self.judge, "refs": self.refs, "ref_n": self.ref_n, "refs_by": self.refs_by,
+                "history": self.history, "rung_ref": self.rung_ref, "hold_ups": self.hold_ups,
                 "levels": {k: round(v, 3) for k, v in levels(self.level).items()}}
 
     def add(self, stage: str, ok: bool):
@@ -384,7 +419,7 @@ def main():
                   f"{'-' if b.aux_hz is None else f'{b.aux_hz:.0f} Hz'}, angles {b.angle_speed:.0f} rad/s, "
                   f"IK {b.ik_step:.2f}, vel {b.vel_share:.2f}, kd {b.kd_ratio:.3f}, floor {b.effort_floor:.2f}, "
                   f"reach {b.vmax_goal_share:.2f}, act x{b.act_rise:.2f}/x{b.act_fall:.2f}, len {b.length_floor:.2f}, "
-                  f"passive {b.damp_share:.2f} armature {b.arm_share:.2f}")
+                  f"passive {b.damp_share:.2f} armature {b.arm_share:.2f} cocon {b.cocon_w:.3f}")
     if a.start:
         p = state_path(a.start)
         if os.path.exists(p):

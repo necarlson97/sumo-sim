@@ -26,7 +26,7 @@ before leaning on it.
 | 4 | Target slews | hands / feet 15 m/s (opened 2026-11-26); head 1.5 m/s; foot angle, twist, gaze, pelvis pitch 6 rad/s (feet +14 x jog) | none | technical: head and angle slews still limit |
 | 5 | IK | 4 iterations a control step, 0.15 rad per joint per iteration (30 rad/s) | none | technical: under a pro's elbow (33 rad/s) |
 | 6 | Joint PD: `kp` = 4 x peak / rad, `kd` = 0.06 s x `kp`, velocity target `qd_des` only by the jog share | | a reference moving along the planned path, resisted deviations, modest stiffness (below) | human-like in form; values not; the zero velocity target outside the jog kept (deferred 2026-11-30): a 60 ms lag (30 after `gains`) that caps neither force nor speed, where the obvious velocity target differentiates the policy's target dither (Deferred, below) |
-| 7 | Effort: `kp` floor `EFFORT_FLOOR` 0.2, force cap floor `DRIVE_FLOOR` 0.15 | | co-contraction, neural drive | human in form; floor 5-8x a relaxed human's stiffness |
+| 7 | Effort: `kp` floor `EFFORT_FLOOR` 0.2, force cap floor `DRIVE_FLOOR` 0.15 | | co-contraction, neural drive | human in form; floor 5-8x a relaxed human's stiffness; held tension priced from `cocontraction` (H 0.58-0.66), free before |
 | 8 | Internal model: gravity / Coriolis compensation, gait `tau_ff` | | the brain's internal model | fine |
 | 9 | Activation (first order) | 30 ms rise and fall | 10-15 ms rise, 40-50 ms fall | human goal |
 | 10 | Isometric peaks per joint and direction | `JointSpec` | measured (below) | human goal |
@@ -117,10 +117,11 @@ each alone in its window (so a drop in success points at one factor).
 | 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
 | 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
 | 0.30-0.58 | `gains` (16, 0.60-0.74 until 2026-11-30): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
-| 0.58-1.00 | `filter` (24, 0.74-1.00 until 2026-11-30): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+| 0.58-0.66 | `cocontraction` (6, added 2026-12-01): held tension's cost `cocon` 0 -> 0.04 a step per unit of mean effort over 0.3 | 0 (stiffness free) | a muscle pays to co-contract; relaxed by default, braced by choice |
+| 0.66-1.00 | `filter` (24; 0.58-1.00 2026-11-30, 0.74-1.00 until then): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
-(~180k steps each): 80 in all, ~14M steps if nothing ever holds (~100 / 18M while velocity was
+(~180k steps each): 86 in all, ~15M steps if nothing ever holds (~100 / 18M while velocity was
 scheduled).
 
 **Deferred** (written, `only=` probes them, out of the schedule):
@@ -188,6 +189,39 @@ and at least 0.1. Episodes begun before H last moved don't count. (300 / 20 and 
 2026-11-28: at one level R swung 0.62-1.10 between windows, single stages 0.03-0.41, and H wandered
 0.275 <-> 0.300 on the noise; twice the window cuts R's noise by ~0.7.)
 
+**Judged on deterministic episodes** (`train.py --human-judge det`, `ladder.py --human-judge det`;
+2026-11-30). By default R reads the rehearsing workers' own episodes, which play sampled actions:
+the policy's mean plus its exploration noise (std ~0.48, the hands 0.65-0.79). With `det`, every
+worker also holds a judge env on the rehearsed stages (`sumo/worker_rollouts.py` `set_judge`) and
+plays it `--judge-steps` (64) steps a rollout with the mean action, off the books (nothing of it
+reaches the buffer; ~12.5% more work a worker); its finished episodes at exactly H feed the pacer at
+each rollout's end. A decision then reads 150 episodes, a stage counts from 8, references average 50
+(`Pacer.JUDGED`: deterministic rates are higher and steadier). Each judge keeps its own references
+(state "judge", the other's under "refs_by"), so a switch retakes them at the level it switches at.
+Why: at the 2026-11-30 stall (H 0.4115, 45 holds, R 0.34-0.72) the deterministic policy had lost
+almost nothing to `gains` (crouch_walk 0.77, goto_facing 0.43, walk_perturbed 0.70, harder_perturbed
+0.49; holding KD_RATIO at 0.06: +0.00 / +0.01 / +0.12 / +0.06), while the same policy with training's
+noise succeeded 0.05 / 0.01 / 0.03 / 0.01, and +0.32 / +0.26 / +0.21 / +0.12 with KD_RATIO held
+(`runs/probe/human/gains_probe.py`, modes s / sr; 150 paired seeds). Lower damping hurts the noisy
+episodes 2-3x more than the policy: R had come to measure the body's tolerance of exploration noise.
+That is also a training problem (95% of rehearsal episodes falling teach little), which the
+colored noise below is for; judging alone would let H run ahead of what training can still learn from.
+
+**Colored exploration noise** (`train.py --noise-beta B`, `sumo/colored_noise.py`; 2026-11-30): each
+worker's noise correlated in time, power spectrum 1/f^B, the same N(0, std) per step (so PPO's
+log-probabilities are unchanged), a fresh sequence per episode. White noise at the policy's std made
+the asked hand targets jerk ~4000 m/s^2 (the mean action ~200-360), energy a less damped body can't
+soak up; correlated noise keeps the spread for exploring but moves its power to low frequencies.
+B 0.5 (Hollenstein et al. 2024, "Colored noise in PPO": best for PPO, white and pink both worse) cuts
+the step-to-step change of the noise ~20%, B 1 (pink) ~53%. **Untrained it is worse, not better**
+(the same snapshot, 150 paired seeds, `gains_probe.py` cur_c05 / cur_c10 vs cur_s): success under
+noise crouch_walk 0.05 -> 0.01 / 0.00, goto_facing 0.01 -> 0.00 / 0.00, walk_perturbed 0.03 -> 0.01 /
+0.00, harder_perturbed 0.01 -> 0.00 / 0.00, episodes 25-40% shorter. At the same per-step std the
+correlated noise is a sustained drift (more low-frequency power) the policy hasn't learned to counter:
+what fells the noisy episodes is the noise's size, not its frequency. So it isn't on the ladder
+(2026-11-30); a policy trained under it might learn to counter a drift it can see, untested. The
+lever the probe points to is a smaller std.
+
 **The ladder's brake** (ladder.py `human_brake`): after each chunk, a forward stage significantly
 worse than at the previous chunk's check (paired, same episodes: forward_check's "worse", against
 forward.json "last") or the rung's eval significantly under its champion's (paired) holds ups 8 decisions (4 x settle; until 2026-11-30 it also sent H to its factor's
@@ -204,8 +238,9 @@ goal and the schedule is done; then the rung's gates are the usual ones.
 
 **Not in v1** (each needs a decision or more evidence): sensing delay (stage 19); strength by
 fat-free mass and fascicle length (20); joint ranges (15) and action ranges (1) audited against
-norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaffold (2);
-a co-contraction cost (7). Stiffness is free now: stamina drains by the torque produced
+norms; ankle plantarflexion 235 vs measured 122-200 (thin); fading the gait scaffold (2).
+(A co-contraction cost (7) was here until 2026-12-01, now the `cocontraction` factor, below.)
+Stiffness was free: stamina drains by the torque produced
 (`muscles.end_step`) and the agonist / antagonist pair applies only the net torque, so effort
 (kp) costs nothing while a joint is on target. The 2026-11-28 policy holds arm effort at 0.91 and
 leg effort at 0.77-0.87 all the time, and its trunk at 0.05-0.08 (`runs/probe/human/effort_probe.py`:
@@ -214,6 +249,23 @@ A relaxed human sits at a fraction of that stiffness and pays metabolically to t
 human version: drain stamina by co-contraction (effort x kp, held), as its own factor beside
 `gains`, which lowers the relaxed floor (left out while passive was the wall: it makes the
 body harder, not easier).
+
+**Co-contraction** (2026-12-01, factor `cocontraction`, H 0.58-0.66): `Stage.posture_terms` "cocon" =
+-W x the mean over the five effectors (hands, feet, head / trunk) of max(0, effort - 0.3), W 0 -> 0.04
+(`human.COCON_GOAL`, `COCON_FREE`). On the effort action itself, so a stiff joint on target pays; linear,
+so the noise on a sampled effort adds nothing on average (unlike the jitter cost, which charged the
+noise); equal per effector, as fatigue and discomfort rather than calories (weighted by muscle mass, as
+the torque term is, the arms would be nearly free again); 0.3 free (resting tone, and the run rung's
+`--trunk-floor`). Sized on the 2026-11-30 policy (`runs/probe/human/cocon_scale.py`, H 0.4115): its
+tension (hands 0.92-0.95, legs 0.71-0.99, trunk 0.24-0.30) has 0.42-0.53 over 0.3, so -0.017 to -0.021 a
+step at the goal, 1-4% of the rehearsed stages' reward a step and about twice the torque term (-0.007 to
+-0.011). Why it's worth having: holding both hands at 0.5 costs that policy nothing (stand_perturbed
++0.01, harder_perturbed -0.03, walk_perturbed -0.01, crouch_walk -0.02, goto_facing +0.08, 150 paired
+seeds each, all +-0.03-0.04; `gains_probe.py` a05) and lowers arm jitter ~20%; at 0.2 the walking stages
+lose ~0.11 (walk_perturbed, crouch_walk; a02), so some tone does work there and the cost leaves room for
+it. After `gains`, which lowers the relaxed floor that makes relaxing mean something. Not in it: stamina
+drain from held tension (episodes are 10-30 s; the reward is the lever); the legs untested (they work
+harder: 0.93-0.99 walking; the pacer holds if cheaper tension costs success there).
 
 ## Running it
 

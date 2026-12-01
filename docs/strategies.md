@@ -399,8 +399,7 @@ slots too pushes the free slots away from them, not just from each other.
   and saves it every rollout. The workers reload it, the way they reload opponents
   from the pool. This avoids rewriting SB3's rollout buffer after collection.
 
-**Rung `sumo_styles`**: after `sumo`, before `economy` (so economy trains with `z`
-too). Stage `Sumo` plus `z`:
+**Rung `sumo_styles`**: after `sumo` (with sumo's behaviour costs). Stage `Sumo` plus `z`:
 - Opponents: sumo's champions plus this rung's own pool. Opponents that have the
   strategy block get their own random `z`, so the league is varied for free.
 - The opponent's `z` goes in the privileged block (critic only). A dodge should

@@ -23,15 +23,17 @@ The weights are **Lagrange multipliers**, one per cost, kept between chunks by
 the ladder (`Lagrangian`, its state in the rung's generations.json): after each
 chunk's match a multiplier rises (x `up`) while the learner's measured rate is
 over budget and falls (x `down`) while it is under, within [w_min, w_max]
-(multiplicative, as the economy rung's, so it needs no feel for the scale).
+(multiplicative, so it needs no feel for the scale).
 Crowning is gated too (`gate`): a candidate is crowned only within every
 budget, or (while no one is yet) no worse than the champion it beat, so the
 generations can only walk toward the budget, never drift away from it.
 
 A budget can be a number, or None with `budget_frac`: then it is set at the
 rung's first match to that share of the champion's own rate (generation 0's),
-and kept. The economy rung holds sumo's final multipliers and budgets fixed and
-passes only within them (ladder.py climb_economy).
+and kept. With the gate, a budget under generation 0's rate tightens the cost
+over the generations: each champion no worse than the one it beat, until the
+budget is met. (Until 2026-11-30 an `economy` rung after sumo did this for body
+stamina, against sumo's final champion; it is the "drain" cost now.)
 
 """
 from __future__ import annotations
@@ -68,8 +70,24 @@ def _head(env, i: int) -> float:
     return min(x * x, HEAD_CAP)
 
 
+# drain: body stamina spent by your own effort (sumo/muscles.py end_step: whole-body
+# average effort past body_rest_level drains it, grip squeeze counted at grip_body_share;
+# impacts taken don't count). As a share of the wrestler's own all-out rate, so 1 at full
+# effort on every muscle and 0 at or under the rest level, the same for every body (a
+# low-capacity body drains its stamina faster, but that's priced by the bout itself: its
+# muscles weaken). Fatigue already costs a wasteful wrestler late in a 60 s bout, and
+# posture_terms charges effort on every rung; this is the constraint that each champion
+# be no more wasteful than the last (it replaced the economy rung, 2026-11-30).
+
+
+def _drain(env, i: int) -> float:
+    m = env.wrestlers[i].muscles
+    return max(0.0, -m.d_body) / m.cfg.body_drain
+
+
 COSTS: dict[str, CostSpec] = {
     "head": CostSpec("head", _head, "head acceleration past HEAD_FLOOR, squared in HEAD_SCALEs, capped"),
+    "drain": CostSpec("drain", _drain, "body stamina drained by own effort, a share of all-out (0..1)"),
 }
 
 

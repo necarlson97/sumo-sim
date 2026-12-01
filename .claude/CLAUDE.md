@@ -115,7 +115,14 @@ drills_simple, so use ~128-150 paired seeds per variant for a 15-point differenc
 only show ~35 points), and confirm a winner on fresh seeds (the best of several on the same
 seeds is partly luck). probe.py follows the ladder's current rung unless `--run` pins one. `scripts\gate_replays.py --stage S [--model Z] [--bodies a,b]` records a rung's gate episodes
 exactly as the ladder judges them into `runs/gate_replays/<stage>/<body>/`, each meta "note" saying
-what the start was, for the replay grid (`--dir=` one body's folder). After
+what the start was, for the replay grid (`--dir=` one body's folder). The sumo rung keeps
+**highlights** of every self-play round (`sumo/highlights.py`, the rung's `highlights` key: the
+match and tinker bouts' replays go to a scratch folder, the top 6 of each category (longest,
+thud, tachiai, kick, photo finish, edge escape, lift, each kimarite, oddest, ...) are kept in
+`runs/highlights/<run>/round_NNN_genGGG[_crowned]/` with an `index.json`, the whole folder
+capped at 30 GB, worst-ranked files evicted first); `scripts\highlights.py [--table] [--cat C
+[--round N | --rank K]] [--usage] [--prune]` lists them and prints the replay grid command
+(meta "note" names each bout's categories and ranks). After
 diagnosing, hand the user the matching viewer command (`--clean`, no `--shot`) so they
 can confirm the reading:
 
@@ -536,6 +543,24 @@ arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- 
 [--wrestler=ID] [--hair=STYLE|none] [--amount=A]` (amount scales the patches). Each wrestler starts in their roster style (`"body_hair"` in their
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
 
+The post-bout interview, `res://interview.tscn` (`interview.gd`): one wrestler on the floor off a
+corner of the dohyo (ring-side, the crowd behind them; `crowd.gd` hides anyone seated on the line to
+the camera, the host's `crowd_clear`), shot waist up, says one line in bebebese with Rhubarb mouths
+and word-by-word subtitles, then fades (`finished`; `set_show_time` for announcer shows). It plays an
+`interview.json` from `.venv\Scripts\python.exe scripts\interview.py --wrestler ID --replay PATH
+[--reason R] [--venue ID] [--corner se] [--view]` (`sumo/interview.py`, docstring has the rules): win /
+loss from the meta, and for the role reasons (tachiai, thud, hand_smack, kick, blows, foot_plow,
+belt_hold, drain, lift) whether the wrestler is the category's subject ("me") or the opponent is
+("them"), from `highlights.roles` (any replay, kept or not). `--reason` defaults to the replay's
+best-ranked interviewable highlight; `kimarite_<name>` only when rare (under 3% of the bouts in
+honbasho results and highlight rounds' `kimarite_counts`; with under 200 seen, not kihonwaza).
+Each wrestler's two special traits name one of six personalities (`data/personalities.json`: stoic,
+showman, submissive, grump, worrier, philosopher; anchors, voice semitones and rate, resting mouths,
+pose; "pairs" by `--assign`, hand-editable); pitch from height and weight z. Lines are
+`data/interviews/quotes.txt` (one per reason x outcome x role x personality, fallbacks; `--check`
+finds gaps and repeats). `-- --interview=F:\abs\interview.json [--venue=ID|none] [--corner=]
+[--no-subs] [--shot=F:\abs\out.png --at=S]`; space restarts.
+
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,
 print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]]
 [--zoom=Z] [--shot=F:\abs\out.png]`. The prints are per-band 2D signed distance PNGs in
@@ -636,7 +661,20 @@ let no technical stage limit a movement a human could make; no special cases to 
 bit; 1 = the human goal), factors in their own windows of H, paced by the rehearsed stages'
 success (`train.py --human`, ladder.py picks up `runs/_live/<wrestler>_human.json`; `python -m
 sumo.human --start | --show | --set | --table`). Change a body value through a factor there,
-not by editing a constant under a running policy.
+not by editing a constant under a running policy. `--human-judge det` (train.py / ladder.py) paces
+it on deterministic judge episodes instead of training's noisy ones, `--noise-beta B` makes the
+exploration noise colored (`sumo/colored_noise.py`; untrained it fell more, so off the ladder); why,
+in body_pipeline.md "Pacing".
+
+## Milestones and the training montage
+
+`runs/milestones/<wrestler>/{before,mid,passed}_<stage>/policy.zip` (`sumo/milestones.py`) are the
+ladder's history for the planned training montage (`docs/training_montage.md`): the policy before
+it ever saw each rung, halfway, and as passed; written once, never overwritten. ladder.py writes
+them as rungs start and pass; `.venv\Scripts\python.exe scripts\milestones.py [--extract [--dry]]`
+lists them and fills in missing ones by tracing the folder line to today's policy (a run's first
+checkpoint has its parent's weights). Before pruning a rung's checkpoints or archived attempts,
+make sure its milestones exist: they are what extraction reads.
 
 ## Snapshots (continuing a bout)
 
