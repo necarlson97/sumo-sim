@@ -13,8 +13,10 @@ extends Node3D
 ## fade in FADE, LEAD before the line, the audio (its mouth shapes on the face, the head
 ## nodding a little with each syllable), TAIL after it, fade out FADE, `finished`.
 ## The ground is the replay viewer's, as in sponsor_flag.gd: the bare dohyo or the
-## venue (its environment, key light and crowd, sitting and idling). Subtitles show the
-## line, each word as it is spoken, under the wrestler's shikona.
+## venue (its environment and key light; its crowd at CROWD: empty cushions, no
+## judges). The wrestler wears what the bout left on them (_add_marks: bruises,
+## nosebleed, joints hurt in it flushed red, the wraps they wore). Subtitles show the
+## line, each word appearing as it is spoken, under the wrestler's shikona.
 
 signal finished
 
@@ -24,6 +26,11 @@ const DohyoShape = preload("res://dohyo_shape.gd")
 const CrowdScript = preload("res://crowd.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const Poses = preload("res://poses.gd")
+const Wounds = preload("res://wounds.gd")
+const Bruises = preload("res://bruises.gd")
+const ReplayNosebleed = preload("res://replay_nosebleed.gd")
+const Swelling = preload("res://swelling.gd")
+const Wraps = preload("res://wraps.gd")
 
 const FADE := 0.7              # s each fade takes
 const LEAD := 0.6              # s from fully faded in to the first sound
@@ -35,7 +42,8 @@ const FOV := 32.0
 const FRAME_BELOW := 0.12      # m under the pelvis centre the frame's bottom sits (waist up)
 const FRAME_ABOVE := 0.3       # m over the head centre for the frame's top
 const CLEAR_R := 1.1           # m: nobody sits this near the line from the camera to the wrestler
-const NOD := 3.0               # ° the head tips with each syllable
+const CROWD := "0%"            # crowd.gd mode: the cushions, nobody on them (no shimpan either)
+const NOD := 0.3               # ° the head tips with each syllable
 
 @export var interview_path := ""
 var embedded := false          # an announcer show (set before _ready)
@@ -68,6 +76,8 @@ var _head_rest := Basis.IDENTITY
 var _mouth: Array = []
 var _words: Array = []
 var _playing := false
+var _marks: Array = []         # bruises / nosebleed / swelling views: update(bout time)
+var _t_end := 0.0              # s: the bout's length; the marks run on from there
 
 
 func _ready() -> void:
@@ -139,6 +149,9 @@ func _build_ground() -> void:
 		ground.plan(replay, {}, [])
 	var crowd = CrowdScript.new()
 	crowd.name = "Crowd"
+	crowd.mode = CROWD          # (--crowd= still wins: crowd.gd reads it in _ready)
+	crowd.set("_chosen", true)
+	crowd.shimpan = false
 	add_child(crowd)
 
 
@@ -165,8 +178,11 @@ func _build_wrestler() -> void:
 	for g in bodies[id]["geoms"]:
 		geoms.append(g.duplicate(true))
 	Style.recolor({"geoms": geoms})
+	var bout := _read_bout()
 	w = Posed.new()
 	w.name = "Wrestler"
+	if not bout.is_empty():
+		w.wrap_areas = Wraps.areas_in_replay(bout.get("meta", {}), id)
 	w.build(bodies[id], "a_", geoms)
 	add_child(w)
 	var d := _corner_dir()
@@ -178,13 +194,93 @@ func _build_wrestler() -> void:
 	var face_dir := cam_dir.rotated(Vector3.UP, deg_to_rad(-TURN_AWAY))
 	var yaw := rad_to_deg(atan2(-face_dir.z, face_dir.x))
 	var j := {}
-	var pose: Dictionary = Poses.table().get(str(doc.get("pose", "")), {})
+	var pose_name := str(doc.get("pose", ""))
+	if pose_name == "hands_clasped_behind" and _arm_marked(bout, id):
+		pose_name = "hands_clasped_infront"      # a hurt or wrapped arm stays in shot
+	var pose: Dictionary = Poses.table().get(pose_name, {})
 	for k in pose:
-		if k != "pelvis_shift" and k != "pelvis":
+		if k != "pelvis_shift" and k != "pelvis" and k != "head":     # (the head faces the camera)
 			j[k] = pose[k]
 	w.place({"at": Vector2(at.x, at.z), "yaw": yaw, "j": j})
 	w.position.y += DohyoShape.ground_y(at.x, at.z)
 	_head_rest = w.parts["head"].basis
+	_add_marks(bout, id)
+
+
+## Was an arm joint hurt in the bout, or wrapped going into it?
+func _arm_marked(bout: Dictionary, id: String) -> bool:
+	if bout.is_empty():
+		return false
+	var meta: Dictionary = bout.get("meta", {})
+	var areas: Array = Wraps.areas_in_replay(meta, id).duplicate()
+	for inj in Swelling.injuries_in_replay(meta, id):
+		areas.append(str(inj.get("area", "")))
+	for a in areas:
+		if str(a).begins_with("elbow") or str(a).begins_with("shoulder") or str(a).begins_with("wrist"):
+			return true
+	return false
+
+
+## The bout's replay (doc "replay"), or {} if it can't be read.
+func _read_bout() -> Dictionary:
+	var p := str(doc.get("replay", ""))
+	if p == "" or not FileAccess.file_exists(p):
+		push_warning("interview: no replay %s: no bruises" % p)
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(p))
+	return d if d is Dictionary else {}
+
+
+## What the bout left on them, as the replay viewer derives it at the bout's end:
+## bruises from the impacts they took (wounds.gd, bruises.gd), the nosebleed from
+## blows to the face (replay_nosebleed.gd, its sim run through the bout on the posed
+## head and on through the interview), joints hurt in the bout flushed red
+## (swelling.gd), and the wraps they wore into it (set on the body before build).
+func _add_marks(bout: Dictionary, id: String) -> void:
+	if bout.is_empty():
+		return
+	var names: Array = bout.get("bodies", [])
+	var meta: Dictionary = bout.get("meta", {})
+	var side := int(doc.get("side", 0))
+	var faces: Array = bout.get("faces", [])
+	var pre := "a_" if side == 0 else "b_"
+	if side < faces.size():
+		pre = str(faces[side].get("prefix", pre))
+	_t_end = float(bout.get("result", {}).get("t", 0.0))
+	if _t_end <= 0.0 and not (bout.get("frames", []) as Array).is_empty():
+		_t_end = float(bout["frames"][-1]["t"])
+	# the replay's bodies, as the posed wrestler's parts (impacts name theirs by index)
+	var nodes := []
+	for n in names:
+		var nm := str(n)
+		nodes.append(w.parts.get(nm.trim_prefix(pre)) if nm.begins_with(pre) else null)
+	for ev in bout.get("events", []):
+		if str(ev.get("prefix", "")) != pre:
+			continue
+		var wd := Wounds.new()
+		wd.bruise_from_impacts(ev.get("impacts", []), names, pre)
+		wd.bruise_from_pushes(bout.get("pushes", []), names, pre)
+		var view := Bruises.new()
+		view.setup(w.geoms, wd)
+		_marks.append(view)
+		var blows := ReplayNosebleed.blows_of(ev.get("impacts", []), nodes, names, pre)
+		if not blows.is_empty():
+			var nose := ReplayNosebleed.new()
+			add_child(nose)
+			nose.setup(w.geoms, wd, blows)
+			_marks.append(nose)
+	var hurt := Swelling.injuries_in_replay(meta, id)
+	if not hurt.is_empty():
+		var sw := Swelling.new()
+		sw.setup(w.geoms, hurt)
+		_marks.append(sw)
+	for m in _marks:
+		m.update(_t_end)
+	if OS.get_cmdline_user_args().has("--marks-debug"):
+		for m in _marks:
+			var extra = m.nb.drop_count() if m.get("nb") else (m.get("_items") if m.get("_items") != null else "")
+			print("interview marks: ", m.get_script().resource_path, " ", extra, " blows ", m.get("blows"))
+		print("interview t_end ", _t_end, " hurt ", hurt)
 
 
 func _build_camera() -> void:
@@ -290,6 +386,8 @@ func set_time(t: float) -> void:
 		# Rhubarb's shapes (its closed "x" between syllables) while the line lasts, else the resting mouth
 		w.face.mouth_override = ("rhubarb/" + shape) if speaking and shape != "" else str(doc.get("rest_mouth", ""))
 	w.set_time(t)
+	for m in _marks:
+		m.update(_t_end + t)
 	# a small nod on each open syllable, eased back between them
 	var open := 0.0 if shape == "" or shape == "x" or shape == "mbp" else 1.0
 	var head: Node3D = w.parts["head"]
@@ -302,8 +400,8 @@ func set_time(t: float) -> void:
 		var words := str(doc.get("quote", "")).split(" ", false)
 		var said := " ".join(words.slice(0, shown))
 		var rest := " ".join(words.slice(shown))
-		var soft := Style.INK_SOFT.to_html(false)
-		sub_label.text = "\u201c" + said + ("" if rest == "" else " [color=#%s]%s[/color]" % [soft, rest]) + "\u201d"
+		# words not yet spoken are laid out but invisible (text and outline), so nothing reflows
+		sub_label.text = said + ("" if rest == "" else " [color=#00000000][outline_color=#00000000]%s[/outline_color][/color]" % rest)
 		sub_label.modulate.a = clampf((t - FADE) / 0.3, 0.0, 1.0)
 		name_label.modulate.a = sub_label.modulate.a
 	if fade_rect:

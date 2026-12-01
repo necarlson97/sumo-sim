@@ -110,6 +110,7 @@ var _cue_next := 0              # the next of them to put on
 var _cue_at := -INF             # the time they were last put on for
 var _cues_key := []             # what the cues were planned from: [win t, clash t]
 var _edges: Array = []          # [t, angle] wrestlers coming to the edge (_find_edges)
+var shimpan := true            # seat the five judges (a host may set false: interview.gd's empty hall)
 var _inst: Node3D = null        # spectator_instances.gd: everyone, baked
 var _ring := 2.275
 var _dohyo := true
@@ -225,7 +226,7 @@ func _setup(data: Dictionary) -> void:
 	_frames = data["frames"]
 	_dt = float(data["dt"])
 	_duration = _frames.size() * _dt
-	var key := [mode, _floor_y, faces, baked]
+	var key := [mode, _floor_y, faces, baked, shimpan]
 	if key != _built_key:
 		_build(_floor_y)
 		_built_key = key
@@ -241,7 +242,7 @@ func _setup(data: Dictionary) -> void:
 ## Head count and colour settings for the seater: "shimpan", "N%" (of the
 ## cushions) or "N" (heads).
 func _opts() -> Dictionary:
-	var o := {"seed": SEED, "shimpan": true}
+	var o := {"seed": SEED, "shimpan": shimpan}
 	if mode == "shimpan":
 		o["density"] = 0.0
 	elif mode.ends_with("%"):

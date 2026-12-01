@@ -545,9 +545,13 @@ arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- 
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
 
 The post-bout interview, `res://interview.tscn` (`interview.gd`): one wrestler on the floor off a
-corner of the dohyo (ring-side, the crowd behind them; `crowd.gd` hides anyone seated on the line to
-the camera, the host's `crowd_clear`), shot waist up, says one line in bebebese with Rhubarb mouths
-and word-by-word subtitles, then fades (`finished`; `set_show_time` for announcer shows). It plays an
+corner of the dohyo (ring-side, the venue's empty cushions behind them: crowd at 0%, no shimpan,
+crowd.gd `shimpan`; with `--crowd=` anyone seated on the line to the camera is hidden, the host's
+`crowd_clear`), shot waist up, wearing what the bout left on them (from the replay, as the viewer
+derives it: bruises, the nosebleed's sim run through the bout on the posed head, joints hurt in it
+flushed red by swelling.gd, the wraps worn into it via posed_wrestler.gd `wrap_areas`; a hurt or
+wrapped arm swaps hands-behind poses for hands-in-front; `--marks-debug` prints them), says one
+line in bebebese with Rhubarb mouths and subtitles appearing word by word, then fades (`finished`; `set_show_time` for announcer shows). It plays an
 `interview.json` from `.venv\Scripts\python.exe scripts\interview.py --wrestler ID --replay PATH
 [--reason R] [--venue ID] [--corner se] [--view]` (`sumo/interview.py`, docstring has the rules): win /
 loss from the meta, and for the role reasons (tachiai, thud, hand_smack, kick, blows, foot_plow,

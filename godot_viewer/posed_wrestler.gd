@@ -47,6 +47,8 @@ var pelvis: Node3D
 var face
 var breath
 var hair                  # body_hair.gd, in the roster's style
+var wraps                 # wraps.gd: the canon ledger's areas now, or `wrap_areas`
+var wrap_areas = null     # set before build(): these wrap areas instead (interview.gd: a bout's)
 var spec := {}
 var _t := 0.0
 var _t0 := 0.0               # this wrestler's offset into the breathing / blinking loop
@@ -108,9 +110,9 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 	hair = BodyHair.new()
 	add_child(hair)
 	hair.setup(geoms, BodyHair.style_of(info["name"]))
-	var wraps := Wraps.new()
+	wraps = Wraps.new()
 	add_child(wraps)
-	wraps.setup(geoms, Wraps.areas_now(info["name"]))
+	wraps.setup(geoms, wrap_areas if wrap_areas is Array else Wraps.areas_now(info["name"]))
 	_t0 = (absi(hash(p + info["name"])) % 1000) / 1000.0 * LOOP
 	_t = _t0
 
