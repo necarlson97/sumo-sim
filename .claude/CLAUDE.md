@@ -547,7 +547,8 @@ arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- 
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
 
 The post-bout interview, `res://interview.tscn` (`interview.gd`): one wrestler on the floor off a
-corner of the dohyo (ring-side, the venue's empty cushions behind them: crowd at 0%, no shimpan,
+corner of the dohyo (a venue with a prop there shifts the spot, `SPOT_SHIFT`: Caldera's slides off
+its corner fire barrel, which then stands between them; ring-side, the venue's empty cushions behind them: crowd at 0%, no shimpan,
 crowd.gd `shimpan`; with `--crowd=` anyone seated on the line to the camera is hidden, the host's
 `crowd_clear`), shot waist up, wearing what the bout left on them (from the replay, as the viewer
 derives it: bruises, the nosebleed's sim run through the bout on the posed head, joints hurt in it
@@ -556,12 +557,14 @@ wrapped arm swaps hands-behind poses for hands-in-front; `--marks-debug` prints 
 announcer's question in one line, then fades (`finished`; `set_show_time` for announcer shows). The
 announcer (announcer.gd, to the wrestler's screen left, a two-shot) asks it holding the mic to
 themselves (pose `mic_self`), then swings it out (`mic_out`); the mic is `assets/icons/microphone.png`
-as a flat card in the right hand (icon_decal.gdshader, as the gunbai), aimed at whoever speaks.
+as a flat card in the right hand (icon_cutout.gdshader: the gunbai's look, but solid, so the
+outline passes sort against it), aimed at whoever speaks.
 `--announcer=0` (or a file without a "question") leaves them out: the wrestler alone, a single. Both
 speak bebebese with Rhubarb mouths; each line shows in a speech bubble by its speaker's head
-(`speech_bubble.gd`: rounded paper box, ink border, tail, words appearing as spoken, sized for the
-whole line; placed up on a side, centred above, or beside the head, whichever fits on screen without
-covering it), and a rounded name plate with the shikona sits by the wrestler's belly. It plays an
+(`speech_bubble.gd`: a plain rounded box in `Style.PAPER`, no border or tail, words appearing as
+spoken, sized for the whole line; placed up on a side, centred above, or beside the head, whichever fits on screen without
+covering it), and a rounded name plate with the shikona sits by the wrestler's belly; the scene fades
+in and out through the same cream (the dohyo-iri's). It plays an
 `interview.json` from `.venv\Scripts\python.exe scripts\interview.py REPLAY [--b] [--explain | --dry]`
 (`sumo/interview.py`, docstring has the rules), which derives everything from the replay: wrestler a
 (east), or b with `--b`; the venue (meta "venue", else the east wrestler's stable's hall); win / loss;
@@ -583,7 +586,9 @@ showman, submissive, grump, worrier, philosopher; anchors, voice semitones and r
 pose; "pairs" by `--assign`, hand-editable); pitch from height and weight z. Lines are
 `data/interviews/quotes.txt` (one per reason x outcome x role x personality, fallbacks; `--check`
 finds gaps and repeats, questions too). `-- --interview=F:\abs\interview.json [--announcer=0] [--venue=ID|none] [--corner=]
-[--no-subs] [--shot=F:\abs\out.png --at=S]`; space restarts.
+[--no-subs] [--shot=F:\abs\out.png --at=S]`; space restarts; for checking the look, V / W (shift: back)
+reload the scene at the same moment in the next venue (replay_viewer.gd `venue_ids`) / with the next
+museum_bodies.json wrestler (the line, question and marks stay the interviewed side's).
 
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,
 print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]]

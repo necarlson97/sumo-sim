@@ -1,7 +1,7 @@
 extends Control
-## A speech bubble (or, with `tail` off and `pill` on, a name plate): a rounded paper box
-## with a crisp ink border, its text revealed word by word, and a tail pointing at the
-## speaker. The host moves it each frame with `place(anchor)`, the screen point it points at
+## A speech bubble (or, with `pill` on, a name plate): a plain rounded box in the paper
+## cream (Style.PAPER, the dohyo-iri's fades), no border, no tail, its text revealed word
+## by word, beside the speaker. The host moves it each frame with `place(anchor)`, the screen point it points at
 ## (a head), and reveals words with `show_words(n)`; the box is sized for the whole text from
 ## the start, so it never grows as words appear. `pop` (0..1) fades and scales it in.
 ##
@@ -17,10 +17,8 @@ const Style = preload("res://style.gd")
 
 const PAD := Vector2(22, 14)       # px between the border and the text
 const RADIUS := 20                 # px corner radius (a pill: half the height)
-const BORDER := 3                  # px ink border
 const GAP := Vector2(26, 34)       # px from the anchor to the box (out sideways, up)
-const TAIL_W := 22.0               # px wide where the tail leaves the box
-const TAIL_GAP := 14.0             # px the tail's tip stops short of the anchor
+const TAIL_GAP := 14.0             # px (the pop's pivot: toward the anchor)
 const MARGIN := 18.0               # px the box keeps from the screen's edges
 const POP_SCALE := 0.85            # scale at pop 0
 
@@ -73,6 +71,7 @@ func show_words(n: int) -> void:
 ## px, e.g. the speaker's head) is kept clear: the box goes up on `side`, up on the other
 ## side, centred above, then level with `avoid` beside it on `side` or the other,
 ## whichever first fits on screen without covering it (else the first, pushed on screen).
+## (`tail` is kept for callers; the box draws none now.)
 func place(anchor: Vector2, avoid := Rect2()) -> void:
 	_anchor = anchor
 	var vp := get_viewport_rect().size
@@ -142,33 +141,7 @@ func _apply_pop() -> void:
 func _draw() -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Style.PAPER
-	sb.border_color = Style.INK
-	sb.set_border_width_all(BORDER)
 	sb.set_corner_radius_all(int(_box.size.y * 0.5) if pill else RADIUS)
 	sb.corner_detail = 12
 	sb.anti_aliasing = true
 	draw_style_box(sb, _box)
-	if not tail or pill:
-		return
-	# the tail: from the box's edge facing the tip (none if the tip is inside the box)
-	var w := TAIL_W * 0.5
-	var a := Vector2.ZERO
-	var b := Vector2.ZERO
-	var inset := Vector2.ZERO
-	var e := BORDER * 0.5
-	if _tip.y > _box.size.y:
-		var bx := clampf(_tip.x, RADIUS + w, _box.size.x - RADIUS - w)
-		a = Vector2(bx - w, _box.size.y - e)
-		b = Vector2(bx + w, _box.size.y - e)
-		inset = Vector2(0, -BORDER)
-	elif _tip.x < 0.0 or _tip.x > _box.size.x:
-		var x := e if _tip.x < 0.0 else _box.size.x - e
-		var by := clampf(_tip.y, RADIUS + w, _box.size.y - RADIUS - w)
-		a = Vector2(x, by - w)
-		b = Vector2(x, by + w)
-		inset = Vector2(BORDER if _tip.x < 0.0 else -BORDER, 0)
-	else:
-		return
-	draw_colored_polygon(PackedVector2Array([a + inset, b + inset, _tip]), Style.PAPER)
-	draw_line(a, _tip, Style.INK, BORDER, true)
-	draw_line(b, _tip, Style.INK, BORDER, true)

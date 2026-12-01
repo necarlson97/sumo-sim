@@ -15,6 +15,9 @@ const ROBE := Color("f3eee2")
 # radii as gyoji.gd's
 const LIMB_R := [0.055, 0.045, 0.055, 0.045, 0.075, 0.055, 0.075, 0.055]
 const HAND_R := 0.05
+const HAND_TUCK := 0.03            # m each forearm stops short of its hand point: its rounded end (nearly
+                                   # the hand's size) sits inside the hand, so its outline can't ring it
+const FOREARMS := [1, 3]           # Rig.LIMBS indices ending at a hand
 const HEAD_R := 0.105
 const FOOT_SIZE := Vector3(0.11, 0.06, 0.26)
 const HEEL := 0.065                 # m the foot reaches behind the ankle
@@ -44,7 +47,7 @@ func _ready() -> void:
 		var l: Array = Rig.LIMBS[k]
 		var cap := CapsuleMesh.new()
 		cap.radius = LIMB_R[k]
-		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * LIMB_R[k]
+		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * LIMB_R[k] - (HAND_TUCK if k in FOREARMS else 0.0)
 		cap.radial_segments = 10 if low_poly else 24
 		cap.rings = 2 if low_poly else 8
 		limbs.append(_mesh(cap, robe))
@@ -130,7 +133,10 @@ static func part_xforms(p: PackedVector3Array, look = null) -> Array:
 	var out: Array = []
 	for k in Rig.LIMBS.size():
 		var l: Array = Rig.LIMBS[k]
-		out.append(_along_xf(p[l[0]], p[l[1]]))
+		var b: Vector3 = p[l[1]]
+		if k in FOREARMS:
+			b -= (b - p[l[0]]).normalized() * HAND_TUCK
+		out.append(_along_xf(p[l[0]], b))
 	var frame := Rig.torso_frame(p)
 	for k in 2:
 		var a: Vector3 = p[[Rig.ANKLE_L, Rig.ANKLE_R][k]]

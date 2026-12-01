@@ -14,11 +14,11 @@ extends Node3D
 ## turned between the camera and them; a two-shot): they ask the question holding the mic
 ## to themselves (pose mic_self), then swing it to the wrestler (mic_out) for the answer,
 ## looking at them throughout. The mic is assets/icons/microphone.png as a flat card in the
-## hand (icon_decal.gdshader, as the gyoji's gunbai), aimed at whoever is speaking.
+## hand (icon_cutout.gdshader: the gunbai's look, but solid), aimed at whoever is speaking.
 ## `--announcer=0`, or a file with no "question": the wrestler alone, as a single.
 ##
 ## Timeline (closed form in set_time, so stills and announcer shows land anywhere):
-## fade in FADE, LEAD, the question, SWING, the answer (its mouth shapes on the face, the
+## fade in FADE (from Style.PAPER, the dohyo-iri's cream), LEAD, the question, SWING, the answer (its mouth shapes on the face, the
 ## head nodding a little with each syllable), TAIL, fade out FADE, `finished`.
 ## The ground is the replay viewer's, as in sponsor_flag.gd: the bare dohyo or the
 ## venue (its environment and key light; its crowd at CROWD: empty cushions, no
@@ -26,6 +26,7 @@ extends Node3D
 ## nosebleed, joints hurt in it flushed red, the wraps they wore). Each line shows in a
 ## speech bubble by its speaker's head (speech_bubble.gd), each word appearing as it is
 ## spoken, and a rounded name plate with the wrestler's shikona sits by their belly.
+## Hidden test keys: V venues, W wrestlers (shift: back), space / R restart.
 
 signal finished
 
@@ -65,9 +66,21 @@ const MIC_SIZE := 0.26         # m: the mic card's side
 const MIC_UP := 0.36           # of MIC_SIZE: the card's centre above the hand along the mic
 const MIC_TINT := Color("3d3e55")
 const BUBBLE_IN := 0.18        # s a bubble takes to pop in or out
+## Venues with a prop on the interview spot: the spot shifted, m, in the camera's frame
+## (x: to the camera's right, y: toward the camera), the announcer moving with it.
+## Caldera's corner fire barrels (CornerFires, 6.8 m out on the diagonals) stand
+## right where the wrestler would: slid right, the barrel stands between the two.
+const SPOT_SHIFT := {"volcanics": Vector2(0.75, 0.3)}
 const NOD := 0.3               # ° the head tips with each syllable
 
 @export var interview_path := ""
+
+# Testing the look (hidden keys): V / shift+V the next / previous venue, W / shift+W the
+# next / previous wrestler (museum_bodies.json) in the same interview: the pick is kept
+# here and the scene reloaded at the same moment. The marks stay the interviewed side's.
+static var _venue_pick = null      # String: a venue id ("none" the bare dohyo), or null
+static var _wrestler_pick := ""
+static var _resume_t := -1.0
 var embedded := false          # an announcer show (set before _ready)
 var shared_world := false
 var show_args := PackedStringArray()
@@ -144,6 +157,8 @@ func _ready() -> void:
 		push_error("interview: no --interview=PATH (or it didn't parse): %s" % interview_path)
 		doc = {}
 	venue = str(venue_arg) if venue_arg != null else str(doc.get("venue", ""))
+	if _venue_pick != null:
+		venue = str(_venue_pick)
 	corner = corner_arg if corner_arg != "" else str(doc.get("corner", "se"))
 	_mouth = doc.get("mouth", [])
 	_words = doc.get("words", [])
@@ -158,7 +173,10 @@ func _ready() -> void:
 	_build_camera()
 	_build_audio()
 	_build_ui()
-	set_time(0.0)
+	if _resume_t >= 0.0:
+		_t = minf(_resume_t, length)
+		_resume_t = -1.0
+	set_time(_t)
 
 
 # ---------------------------------------------------------------------- world
@@ -221,6 +239,9 @@ func _build_wrestler() -> void:
 	var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
 	var bodies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"]
 	var id := str(doc.get("wrestler", ""))
+	if _wrestler_pick != "" and bodies.has(_wrestler_pick):
+		id = _wrestler_pick
+		doc["shikona"] = str(bodies[id]["face"].get("shikona", id))
 	if not bodies.has(id):
 		push_warning("interview: no body for %s in museum_bodies.json (scripts/museum_bodies.py)" % id)
 		id = bodies.keys()[0]
@@ -238,6 +259,8 @@ func _build_wrestler() -> void:
 	var d := _corner_dir()
 	var half := DohyoShape.value("clay_base_half")
 	var at := Vector3(signf(d.x), 0.0, signf(d.z)) * (half + OFF_CORNER)
+	var shift: Vector2 = SPOT_SHIFT.get(venue, Vector2.ZERO)
+	at += _cam_right() * shift.x + _cam_dir() * shift.y
 	_w_at = at
 	# face the camera (on the mound's side, so the crowd is behind them), turned a
 	# little toward the interviewer beside it (the announcer, when there is one)
@@ -359,7 +382,7 @@ func _build_announcer() -> void:
 	quad.size = Vector2.ONE * MIC_SIZE
 	mic.mesh = quad
 	var m := ShaderMaterial.new()
-	m.shader = load("res://icon_decal.gdshader")
+	m.shader = load("res://icon_cutout.gdshader")
 	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/microphone.png").simplify_path()
 	if FileAccess.file_exists(path):
 		var img := Image.load_from_file(path)
@@ -433,10 +456,7 @@ func _build_ui() -> void:
 	fade_rect = ColorRect.new()
 	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var c := Style.PAPER
-	if ground and ground.has_method("environment"):
-		c = ground.environment().background_color
-	fade_rect.color = Color(c, 1.0)
+	fade_rect.color = Color(Style.PAPER, 1.0)     # the dohyo-iri's cream
 	ui.add_child(fade_rect)
 
 
@@ -593,9 +613,30 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if embedded or not event is InputEventKey or not event.pressed:
 		return
+	if event.keycode == KEY_V or event.keycode == KEY_W:
+		_cycle(event.keycode == KEY_V, -1 if event.shift_pressed else 1)
+		return
 	if event.keycode == KEY_SPACE or event.keycode == KEY_R:
 		audio.stop()
 		q_audio.stop()
 		_playing = false
 		_q_playing = false
 		_t = 0.0
+
+
+## The next venue (`venues`) or wrestler by `step`, then the scene again at this moment.
+func _cycle(venues: bool, step: int) -> void:
+	if venues:
+		var ids: Array = load("res://replay_viewer.gd").venue_ids()
+		var i := ids.find(venue if venue != "" else "none")
+		_venue_pick = ids[posmod(i + step, ids.size())]
+		print("interview: venue ", _venue_pick)
+	else:
+		var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
+		var ids: Array = (JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"] as Dictionary).keys()
+		ids.sort()
+		var cur := _wrestler_pick if _wrestler_pick != "" else str(doc.get("wrestler", ""))
+		_wrestler_pick = ids[posmod(ids.find(cur) + step, ids.size())]
+		print("interview: wrestler ", _wrestler_pick)
+	_resume_t = _t
+	get_tree().reload_current_scene()
