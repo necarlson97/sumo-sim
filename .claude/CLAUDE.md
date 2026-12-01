@@ -89,7 +89,8 @@ modes in its header; `--gpu-bench=S` prints frame times);
 `--outlines=seeds` is the two-pass version (`screen_outline_fx.gd`: compute passes
 seed the lines (one row per edge), fit each seed's point to its neighbours' edge line, and jump-flood two
 fields, plain nearest and front-first; `screen_outline_seedline.gdshaderinc` picks among both fields' seeds
-round each pixel; `--outline-debug=19` seeds, `=21` the chosen seed's strength / width / distance as numbers); `--outlines=hull` overrides a snip's own mode (snip_check.py). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
+round each pixel; `--outline-debug=19` seeds, `=21` the chosen seed's strength / width / distance as numbers;
+`--outline-width=M` the line's width, 0.0075 m by default, 0.75 of the hulls'; `--outline-soft=PX` fades its outer edge over PX px); `--outlines=hull` overrides a snip's own mode (snip_check.py). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
 the screen for S seconds, saving the frames either side of any jump to DIR (`sky_jump_NNNN_a/b.png`):
 for chasing the intermittent cloud flicker (not caught in 2 x 2 min paused on Caldera, cards on or off). The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as

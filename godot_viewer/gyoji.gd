@@ -716,6 +716,10 @@ func _build_face(skin: Color) -> void:
 func _gunbai_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://icon_decal.gdshader")
+	# after the screen-space outlines (Style.screen_outline, 7..9), as the icons are:
+	# drawn before them, the line of the body behind showed through the fan. Lines in
+	# front of it still cover it (they write their body's depth)
+	m.render_priority = 10
 	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
 	if FileAccess.file_exists(path):
 		var img := Image.load_from_file(path)

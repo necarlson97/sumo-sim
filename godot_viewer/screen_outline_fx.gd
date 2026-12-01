@@ -27,7 +27,7 @@ var prio_tex := Texture2DRD.new()      # the nearest surface's seed whose line c
 var depth_gap := 0.02                 # keep in step with screen_outline.gdshaderinc
 var gap_per_m := 0.002
 var fold_deg := 35.0
-var width := 0.010
+var width := 0.0075                   # m, the line's width, 0.75 of the hulls' (--outline-width=M tries another)
 var min_contrast := 99.0             # colour coverage off (seeds.comp): its edge points were noisy, and the smoothing pass's line fit places them better; 0.06 to try it again
 
 var _rd: RenderingDevice
@@ -45,6 +45,9 @@ func _init() -> void:
 	# write the normal-roughness buffer; asking here too broke their pipeline)
 	access_resolved_depth = true
 	access_resolved_color = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--outline-width="):
+			width = float(a.get_slice("=", 1))
 	RenderingServer.call_on_render_thread(_setup)
 
 

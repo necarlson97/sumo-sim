@@ -41,6 +41,7 @@ uniform vec3 ink : source_color = vec3(0.180, 0.184, 0.271);
 uniform int debug = 0;
 uniform vec4 line_colors[32];        // by body code * 4 + slot (Style.screen_tag; arrive linear)
 uniform bool line_colors_set = false;
+uniform float soft = 1.0;            // px over which a line's outer edge fades (--outline-soft=PX; 1: anti-aliased only)
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D nr_tex : hint_normal_roughness_texture, filter_nearest;
 // the compute passes' results (screen_outline_fx.gd)
@@ -125,7 +126,7 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour) {
 			// dying fold narrows to nothing. Round ends past a line's last seed
 			float w = cb.g * smoothstep(0.15, 0.5, cb.r);
 			float d = length(vec2(ip) - ca.xy);
-			float cv = clamp(w - d + 0.5, 0.0, 1.0);
+			float cv = clamp((w - d) / max(soft, 1.0) + 0.5, 0.0, 1.0);
 			if (cv <= 0.0) {
 				continue;
 			}

@@ -247,6 +247,8 @@ static func screen_outline() -> MeshInstance3D:
 		for a in OS.get_cmdline_user_args():
 			if a == "--outline-debug" or a.begins_with("--outline-debug="):
 				pass_m.set_shader_parameter("debug", int(a.get_slice("=", 1)) if "=" in a else 1)
+			elif a.begins_with("--outline-soft="):     # a softer outer edge, px (seeds)
+				pass_m.set_shader_parameter("soft", float(a.get_slice("=", 1)))
 		if m == null:
 			m = pass_m
 		else:
