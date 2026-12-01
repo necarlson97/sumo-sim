@@ -41,7 +41,7 @@ uniform vec3 ink : source_color = vec3(0.180, 0.184, 0.271);
 uniform int debug = 0;
 uniform vec4 line_colors[32];        // by body code * 4 + slot (Style.screen_tag; arrive linear)
 uniform bool line_colors_set = false;
-uniform float soft = 1.0;            // px over which a line's outer edge fades (--outline-soft=PX; 1: anti-aliased only)
+uniform float soft = 1.0;            // px over which both a line's edges fade (--outline-soft=PX; 1: anti-aliased only, the inner edge the masks')
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D nr_tex : hint_normal_roughness_texture, filter_nearest;
 // the compute passes' results (screen_outline_fx.gd)
@@ -84,9 +84,10 @@ vec3 to_linear(vec3 c) {
 
 // The ink at pixel ip (rgb its colour, a its coverage; a < 0: none), and the seed's
 // body's stored depth (`depth`) and colour index (`colour`).
-vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour) {
+vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool on_own) {
 	depth = 0.0;
 	colour = 0.0;
+	on_own = false;
 	// the candidates: the seeds of the pixels round this one in both fields (plain
 	// distance, and front first). Among those whose line covers this pixel fully, the nearest
 	// surface's (its line lies on top, as the hull's did: a front wrestler's over the
@@ -126,7 +127,17 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour) {
 			// dying fold narrows to nothing. Round ends past a line's last seed
 			float w = cb.g * smoothstep(0.15, 0.5, cb.r);
 			float d = length(vec2(ip) - ca.xy);
-			float cv = clamp((w - d) / max(soft, 1.0) + 0.5, 0.0, 1.0);
+			float sf = max(soft, 1.0);
+			float cv = clamp((w - d) / sf + 0.5, 0.0, 1.0);
+			// soft: the inner edge fades too, over the same width centred on the edge
+			// point, so ink reaches soft / 2 onto the outlined surface itself (drawn in
+			// front of it, `on_own`); else that edge is the masks', sample-sharp
+			float across = dot(vec2(ip) - ca.xy, ca.zw);
+			bool own = int(cb.a + 0.5) / 4 == kp;
+			bool inner_fade = sf > 1.0;
+			if (inner_fade) {
+				cv = min(cv, clamp(across / sf + 0.5, 0.0, 1.0));
+			}
 			if (cv <= 0.0) {
 				continue;
 			}
@@ -136,7 +147,7 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour) {
 			// last pixels lie more than a gap behind the depth a pixel in, which the line
 			// takes, and the depth mask let ink onto them (dark dots along the body's
 			// edge). Skipped as a candidate, so another seed's line can still take the pixel
-			if (int(cb.a + 0.5) / 4 == kp && dot(vec2(ip) - ca.xy, ca.zw) < -0.25) {
+			if (own && across < -0.25 && !inner_fade) {
 				continue;
 			}
 #endif
@@ -147,6 +158,7 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour) {
 				a = ca;
 				b = cb;
 				cover = cv;
+				on_own = own && inner_fade && across < 0.0;
 			}
 		}
 	}
@@ -199,7 +211,8 @@ void fragment() {
 	} else {
 		float edge_depth;
 		float colour;
-		vec4 c = ink_at(ip, INV_PROJECTION_MATRIX, edge_depth, colour);
+		bool on_own;
+		vec4 c = ink_at(ip, INV_PROJECTION_MATRIX, edge_depth, colour, on_own);
 		if (c.a <= 0.0) {
 			discard;
 		}
@@ -218,7 +231,7 @@ void fragment() {
 		// edge). Where the surface behind closes in on the front one (a fold dying
 		// out) the mask slides forward to the front surface, or it would reject the
 		// back's own samples (dots); on the front body's own pixels it keeps the half gap
-		if (debug != 9) {
+		if (debug != 9 && !on_own) {
 			float zf = lin_of(edge_depth, INV_PROJECTION_MATRIX);
 			float gap = depth_gap + gap_per_m * zf;
 			float apart = lin_of(here, INV_PROJECTION_MATRIX) - zf;
