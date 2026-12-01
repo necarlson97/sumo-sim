@@ -415,7 +415,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			spm.free()
 	var rg := ReachGhosts.new()
 	if rg.setup(data, bodies, _geoms, colour):
-		rg.visible = false     # (the viewer shows them: replay_viewer.gd show_reach)
+		rg.set_mode(0)     # (the viewer picks the mode: replay_viewer.gd reach_mode)
 		add_child(rg)
 		reach = rg
 	else:

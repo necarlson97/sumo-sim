@@ -665,9 +665,9 @@ class SumoEnv(gym.Env):
         self.stall_log = []       # per frame, how near a no-progress ending is (0..1, None = none; Stage.stall_level)
         self.help_log = []        # per frame, what a drill's helpers did (Stage.help_row: a dict, None = nothing)
         self.speed_log = []       # per frame, [asked, actual] planar m/s of A's hips (Stage.speed_readout stages; None = not asking)
-        # per wrestler, per frame: where its hands and feet are asked to be (Wrestler.reach_ghosts:
-        # centres hand_l, hand_r, foot_l, foot_r, then the feet's quaternions, then each limb's effort
-        # 0..1, Wrestler.effort), the viewer's reach ghosts
+        # per wrestler, per frame: where its hands, feet and head are asked to be (Wrestler.reach_ghosts:
+        # centres hand_l, hand_r, foot_l, foot_r, head, then the feet's and the head's quaternions, then
+        # each one's effort 0..1, Wrestler.effort), the viewer's reach ghosts
         self.reach_log = [[] for _ in self.wrestlers]
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
@@ -1652,7 +1652,7 @@ class SumoEnv(gym.Env):
                                   "to": [round(float(target[i]), 2) for i in dims]})
         for w, rl in zip(self.wrestlers, self.reach_log):
             at, quats = w.reach_ghosts(d)
-            rl.append(np.concatenate([at.ravel(), quats.ravel(), w.effort[:4]]))
+            rl.append(np.concatenate([at.ravel(), quats.ravel(), w.effort[:5]]))
         self._record_pushes()
         self.assist_log.append(round(float(self.stage.assist_level()), 3))
         self.control_log.append(0 if self._controlled is None else 1)

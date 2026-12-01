@@ -433,6 +433,7 @@ class Wrestler:
         self.grip_cmd = np.zeros(2)
         self.twist = 0.0
         self.gaze = np.zeros(2)
+        self.gaze_cmd = np.zeros(2)              # (asked, before the slew: the replay's reach ghosts)
         self.foot_rot = np.zeros((2, 3))
         self.foot_rot_cmd = np.zeros((2, 3))     # (asked, before the slew: the replay's reach ghosts)
         self.pelvis_pitch = 0.0
@@ -515,6 +516,7 @@ class Wrestler:
         pitch = pitch + self.pelvis_pitch_offset
         self.targets_cmd = new_t.copy()          # (asked, before the slew: the jitter cost reads it)
         self.foot_rot_cmd = foot_rot.copy()
+        self.gaze_cmd = np.array(gaze, dtype=float)
         if self.hb is not None:                  # sumo/human.py's schedule: its filter and slews
             new_t, foot_rot, twist, gaze, pitch = self._human_targets(new_t, foot_rot, twist, gaze, pitch, dt)
         elif TARGET_FIR:                           # (_tf1, _tf2: the last two asked targets)
@@ -571,10 +573,11 @@ class Wrestler:
         return o + self.targets_local @ Rh.T
 
     def reach_ghosts(self, d) -> tuple[np.ndarray, np.ndarray]:
-        """Where the hands and feet are asked to be this step (targets_cmd, foot_rot_cmd:
-        the policy's action plus the gait's offsets, before the slew limit), as each one's
-        geom would sit there: (centres (4, 3) world: hand_l, hand_r, foot_l, foot_r; the
-        feet bodies' quaternions (2, 4) world, MuJoCo wxyz). For the replay's reach ghosts."""
+        """Where the hands, feet and head are asked to be this step (targets_cmd, foot_rot_cmd,
+        gaze_cmd: the policy's action plus the gait's offsets, before the slew limit), as each
+        one's geom would sit there: (centres (5, 3) world: hand_l, hand_r, foot_l, foot_r, head;
+        the feet bodies' and the head body's quaternions (3, 4) world, MuJoCo wxyz: foot_l,
+        foot_r, head, the head's +x the asked gaze). For the replay's reach ghosts."""
         if not hasattr(self, "_reach_geom_off"):
             m, p = self.m, self.p
             # each foot's sole box centre from its site, in the foot body's frame (the hands'
@@ -582,13 +585,15 @@ class Wrestler:
             self._reach_geom_off = np.array([m.geom_pos[m.geom(p + f"foot_{s}").id] - m.site_pos[self.site[f"foot_{s}"]]
                                              for s, _ in SIDES])
         o, Rh, _ = self.heading(d)
-        at = o + self.targets_cmd[:4] @ Rh.T
-        quats = np.zeros((2, 4))
+        at = o + self.targets_cmd[:5] @ Rh.T     # (the head's site is its sphere's centre)
+        quats = np.zeros((3, 4))
         for i in range(2):
             fy, fp, fr = self.foot_rot_cmd[i]
             R = Rh @ rotz(fy) @ roty(-fp) @ rotx(fr)
             at[2 + i] = at[2 + i] + R @ self._reach_geom_off[i]
             mujoco.mju_mat2Quat(quats[i], R.ravel())
+        R = Rh @ rotz(self.gaze_cmd[0]) @ roty(-self.gaze_cmd[1])     # (as plan()'s head target)
+        mujoco.mju_mat2Quat(quats[2], R.ravel())
         return at, quats
 
     def plan(self, d: mujoco.MjData):
@@ -996,6 +1001,7 @@ class Wrestler:
         self.foot_rot_cmd = self.foot_rot.copy()
         R = Rh.T @ d.xmat[self.b["head"]].reshape(3, 3)
         self.gaze = np.array([np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1))])
+        self.gaze_cmd = self.gaze.copy()
 
 
 def geom_low(m, d, g) -> float:

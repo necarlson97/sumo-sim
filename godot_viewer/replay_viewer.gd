@@ -187,7 +187,7 @@ var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground
 var shake := ScreenShake.new()   # screen_shake.gd: the view jolted by the thuds (--shake=K)
 var clay_wear               # clay_wear.gd: marks left in the clay (on unless --clay=0), or null
 var show_icons := true
-var show_reach := ReachGhosts.start_on()   # reach_ghosts.gd: B toggles, held across replays
+var reach_mode := ReachGhosts.start_mode()   # reach_ghosts.gd: B cycles none / hands + feet / + head, held across replays
 var train_panel: Control
 var show_train := true
 var shot := {}
@@ -836,7 +836,7 @@ func _build(data: Dictionary, path: String) -> bool:
 		add_child(icons)
 		icons.setup(data, bodies)
 		if icons.reach:
-			icons.reach.visible = show_reach
+			icons.reach.set_mode(reach_mode)
 	# clay dust: the feet's slides and blows' pellets (worked out by the icons), the logged ground
 	# thuds (events "thuds": stomps, hands and bodies slapping down) and the
 	# bout-ending touch's win ring in the winner's colour, with that touch's own
@@ -1634,9 +1634,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if icons:
 					icons.visible = show_icons
 			KEY_B:
-				show_reach = not show_reach
+				reach_mode = (reach_mode + 1) % ReachGhosts.MODES
 				if icons and icons.reach:
-					icons.reach.visible = show_reach
+					icons.reach.set_mode(reach_mode)
 			KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 				_ask_goal(event.keycode - KEY_0)
 			KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9:

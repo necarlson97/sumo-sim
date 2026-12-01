@@ -356,20 +356,23 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                 rows.append(r)
             hd["rows"] = rows
         data["drill_help"] = hd
-    # where each wrestler's hands and feet are asked to be (Wrestler.reach_ghosts: the action's
-    # targets plus the gait's, before the slew), for the viewer's reach ghosts (reach_ghosts.gd):
-    # [{prefix, rows (per frame: hand_l, hand_r, foot_l, foot_r centres, then foot_l, foot_r
-    # quaternions, Godot axes, then each limb's effort 0..1 (the line's width), flat: 24 numbers)}]
+    # where each wrestler's hands, feet and head are asked to be (Wrestler.reach_ghosts: the
+    # action's targets plus the gait's, before the slew), for the viewer's reach ghosts
+    # (reach_ghosts.gd): [{prefix, rows (per frame, flat, Godot axes: hand_l, hand_r, foot_l,
+    # foot_r centres (0-11), foot_l, foot_r quaternions (12-19), each limb's effort 0..1 (20-23:
+    # the line's width), then the head: centre (24-26), quaternion (27-30, its +x the asked
+    # gaze), effort (31); replays before 2026-12-01 stop at 24)}]
     rlog = getattr(env, "reach_log", None)
     if rlog and all(len(r) == len(frames) for r in rlog):
         reach = []
         for w, rows in zip(env.wrestlers, rlog):
             out = []
             for r in rows:
-                at = np.asarray(r[:12]).reshape(4, 3)
-                qs = np.asarray(r[12:20]).reshape(2, 4)
-                out.append([round(x, 3) for p in at for x in _pos(p)] + [x for q in qs for x in _quat(q)]
-                           + [round(float(x), 2) for x in r[20:24]])
+                at = np.asarray(r[:15]).reshape(5, 3)
+                qs = np.asarray(r[15:27]).reshape(3, 4)
+                eff = [round(float(x), 2) for x in r[27:32]]
+                out.append([round(x, 3) for p in at[:4] for x in _pos(p)] + [x for q in qs[:2] for x in _quat(q)]
+                           + eff[:4] + [round(x, 3) for x in _pos(at[4])] + _quat(qs[2]) + eff[4:])
             reach.append({"prefix": w.p, "rows": out})
         data["reach"] = reach
     train = _train_log(env, len(frames), values)

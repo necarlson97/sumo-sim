@@ -1,17 +1,20 @@
 extends Node3D
-## Reach ghosts: where each wrestler's policy asks its hands and feet to be, as
-## translucent copies of the hand spheres and sole boxes in the wrestler's own skin
-## colour with an ink rim, and an ink line from the real hand / foot to the ghost's rim,
-## as wide as that limb's effort action asks (Wrestler.effort: W_MIN at 0, W_MAX at 1).
+## Reach ghosts: where each wrestler's policy asks its hands, feet and head to be, as
+## translucent copies of the hand spheres, sole boxes and head sphere in the wrestler's own
+## skin colour with an ink rim (the head with a nose nub pointing the asked gaze), and an ink
+## line from the real one to the ghost's rim, as wide as that part's effort action asks
+## (Wrestler.effort: W_MIN at 0, W_MAX at 1; the head's is the trunk and neck's).
 ## The asked target is the action's (plus the gait's offsets) before the slew limit
-## (Wrestler.reach_ghosts: targets_cmd, foot_rot_cmd), so a ghost leads the limb by
-## however far the slew, IK and PD lag; a limb doing what it is asked swallows its ghost.
+## (Wrestler.reach_ghosts: targets_cmd, foot_rot_cmd, gaze_cmd), so a ghost leads the part by
+## however far the slew, IK and PD lag; a part doing what it is asked swallows its ghost.
 ##
-## From the replay's "reach" (sumo/replay.py): [{prefix, rows (per frame: hand_l,
-## hand_r, foot_l, foot_r centres, then the feet's quaternions, Godot axes, then each
-## limb's effort; replays from before the effort was logged draw every line at EFFORT_OLD)}].
-## Shown for every wrestler but props; off by default: B toggles them (the choice holds
-## across replays, replay_viewer.gd `show_reach`), `--reach=1` starts them on.
+## From the replay's "reach" (sumo/replay.py has the row layout): [{prefix, rows (per frame:
+## hand_l, hand_r, foot_l, foot_r centres, the feet's quaternions, each limb's effort, then the
+## head's centre, quaternion and effort)}]. Replays from before the effort was logged draw every
+## line at EFFORT_OLD; ones from before the head was (2026-12-01) have no head ghost.
+## Shown for every wrestler but props, in one of three modes (`set_mode`): 0 none (the
+## default), 1 hands and feet, 2 hands, feet and head. B cycles them (the choice holds across
+## replays, replay_viewer.gd `reach_mode`), `--reach=N` starts on mode N.
 
 const Style = preload("res://style.gd")
 
@@ -22,23 +25,41 @@ const LINE_ALPHA := 0.6
 const W_MIN := 0.003         # m wide, the line at effort 0
 const W_MAX := 0.03          # at effort 1
 const EFFORT_OLD := 0.6      # (Wrestler.reset_control's effort) for rows without one
-const PARTS := ["hand_l", "hand_r", "foot_l", "foot_r"]
+const NUB := 0.35           # the head ghost's nose nub, x the head's radius
+const PARTS := ["hand_l", "hand_r", "foot_l", "foot_r", "head"]
+# where each part's numbers sit in a row (sumo/replay.py): centre, quaternion (-1: none, a
+# sphere's turn doesn't show), effort
+const CENTRE := [0, 3, 6, 9, 24]
+const QUAT := [-1, -1, 12, 16, 27]
+const EFFORT := [20, 21, 22, 23, 31]
+const ROW := 32
 
 var dt := 0.02
-## per shown wrestler: {rows, ghosts (4 Node3D), inner (4 Node3D: the geom's own frame),
-## half (4 Vector3: a box's half extents plus the rim, or x the sphere's radius plus the rim),
-## box (4 bool), real (4 [body Node3D, local Vector3])}
+## per shown wrestler: {rows, ghosts (a Node3D per part), inner (Node3D per part: the geom's
+## own frame), half (Vector3 per part: a box's half extents plus the rim, or x the sphere's
+## radius plus the rim), box (bool per part), real ([body Node3D, local Vector3] per part)}
 var _sets: Array = []
 var _lines: ImmediateMesh
 var _line_mat: StandardMaterial3D
 
 
-## Whether they start on: `--reach=1` (or any value but 0); off otherwise.
-static func start_on() -> bool:
+const MODES := 3             # none, hands + feet, hands + feet + head
+const HEAD := 4               # the head's index in PARTS
+
+var head_on := true
+
+
+## The mode they start in: `--reach=N` (0 none, 1 hands and feet, 2 and the head); 0 otherwise.
+static func start_mode() -> int:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--reach="):
-			return a.substr(8) != "0"
-	return false
+			return clampi(int(a.substr(8)), 0, MODES - 1)
+	return 0
+
+
+func set_mode(m: int) -> void:
+	visible = m > 0
+	head_on = m >= 2
 
 
 func _mat(c: Color, cull: int) -> StandardMaterial3D:
@@ -108,6 +129,17 @@ func setup(data: Dictionary, bodies: Array, geoms: Dictionary, colour: Callable)
 				mi.material_override = layer[1]
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				inner.add_child(mi)
+			if part == "head":
+				# the gaze: a nub on the face side (the head body's +x, forward), poking out of the sphere
+				var hr := float(g["size"][0])
+				var nub := {"type": "sphere", "size": [hr * NUB]}
+				for layer in [[0.0, fill], [RIM, rim]]:
+					var mi := MeshInstance3D.new()
+					mi.mesh = _shape(nub, layer[0])
+					mi.material_override = layer[1]
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.position = Vector3(hr * (1.0 - 0.4 * NUB), 0.0, 0.0)
+					holder.add_child(mi)
 			add_child(holder)
 			ghosts.append(holder)
 			inners.append(inner)
@@ -137,14 +169,22 @@ func _row(rows: Array, t: float) -> Array:
 	var a: Array = rows[i]
 	var b: Array = rows[j]
 	var k := clampf(f - i, 0.0, 1.0)
+	var n_ok := mini(a.size(), b.size())
 	var out: Array = []
-	out.resize(24)
-	for n in 12:
-		out[n] = lerpf(a[n], b[n], k)
-	for n in range(20, 24):
-		out[n] = lerpf(a[n], b[n], k) if a.size() >= 24 and b.size() >= 24 else EFFORT_OLD
-	for q in 2:
-		var o := 12 + 4 * q
+	out.resize(ROW)
+	out.fill(EFFORT_OLD)
+	for e in PARTS.size():
+		var c: int = CENTRE[e]
+		if c + 3 > n_ok:
+			continue
+		for n in range(c, c + 3):
+			out[n] = lerpf(a[n], b[n], k)
+		var ef: int = EFFORT[e]
+		if ef < n_ok:
+			out[ef] = lerpf(a[ef], b[ef], k)
+	for o in QUAT:
+		if o < 0 or o + 4 > n_ok:
+			continue
 		var qa := Quaternion(a[o], a[o + 1], a[o + 2], a[o + 3])
 		var qb := Quaternion(b[o], b[o + 1], b[o + 2], b[o + 3])
 		var qq := qa.normalized().slerp(qb.normalized(), k)
@@ -200,12 +240,17 @@ func update(t: float) -> void:
 		if rows.is_empty():
 			continue
 		var r := _row(rows, t)
-		for e in 4:
-			var at := Vector3(r[3 * e], r[3 * e + 1], r[3 * e + 2])
+		var n_row: int = (rows[0] as Array).size()
+		for e in PARTS.size():
 			var g: Node3D = s["ghosts"][e]
+			var c: int = CENTRE[e]
+			g.visible = c + 3 <= n_row and (e != HEAD or head_on)   # (no head in older replays)
+			if not g.visible:
+				continue
+			var at := Vector3(r[c], r[c + 1], r[c + 2])
 			var turn := Basis.IDENTITY
-			if e >= 2:
-				var o := 12 + 4 * (e - 2)
+			var o: int = QUAT[e]
+			if o >= 0:
 				turn = Basis(Quaternion(r[o], r[o + 1], r[o + 2], r[o + 3]))
 			g.global_transform = Transform3D(turn, at)
 			var rb: Array = s["real"][e]
@@ -217,6 +262,6 @@ func update(t: float) -> void:
 			if not any:
 				_lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _line_mat)
 				any = true
-			_ribbon(from, to, lerpf(W_MIN, W_MAX, clampf(r[20 + e], 0.0, 1.0)), eye)
+			_ribbon(from, to, lerpf(W_MIN, W_MAX, clampf(r[EFFORT[e]], 0.0, 1.0)), eye)
 	if any:
 		_lines.surface_end()
