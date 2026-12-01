@@ -337,6 +337,7 @@ cue as it was. With no crowd seated they wait at the scene's default camera.
 | base | `stand` |
 | everyday | `hello`, `hello_wave`, `hands_on_hips`, `arms_crossed`, `hand_on_chin`, `thinking`, `present_left`, `present_right`, `hands_clasped`, `hands_behind`, `shrug`, `thumbs_up`, `listen`, `explain`, `open_arms`, `bow`, `attention`, `hand_on_heart`, `check_watch`, `raise_hand`, `weight_shift`, `facepalm` |
 | at a desk (top at 1.05 m) | `hands_on_desk`, `lean_desk` |
+| microphone (right hand; the post-bout interview draws the mic, interview.gd) | `mic_self` (to their own mouth), `mic_out` (held out ahead and to their left, to the one answering) |
 | pointing | `point_left`, `point_left_high`, `point_left_low`, `point_right`, `point_right_high`, `point_right_low`, `point_forward`, `point_forward_high`, `point_forward_low`, `point_up`, `point_down`, `point_down_feet`, `point_behind`, `point_behind_high`, `point_behind_low` |
 | joy | `joy_arms_up`, `joy_fist_pump`, `clap` |
 | surprise | `surprise_hands_up`, `surprise_cheeks`, `surprise_gasp` |

@@ -1,0 +1,185 @@
+# The announcer's questions for the post-bout interviews (sumo/interview.py; scripts/interview.py
+# --check lists gaps and repeats). The same headings as quotes.txt ("## REASON OUTCOME [ROLE]",
+# ROLE "me" / "them" as defined there), one "ask:" line each: the question that every
+# personality's answer under that heading replies to. A question is looked up under the key the
+# answer was found at, so the two always match. {opponent} and {kimarite} as in quotes.txt.
+
+# ------------------------------------------------------------ outcome only
+
+## longest win
+ask: That bout went on forever. How did you finally finish it?
+
+## longest loss
+ask: A long, hard bout, and it didn't go your way. How are you feeling?
+
+## shortest win
+ask: That was over in a flash. Did it go to plan?
+
+## shortest loss
+ask: That was over almost before it began. What happened?
+
+## fouls win
+ask: You won that one on a foul. How do you feel about winning that way?
+
+## fouls loss
+ask: You were disqualified for a foul. What happened there?
+
+## draws draw
+ask: No winner today. How do you feel about a draw?
+
+## photo_finish win
+ask: That was as close as it gets. Did you know you'd won?
+
+## photo_finish loss
+ask: You lost that by a whisker. How close was it from where you were?
+
+## edge_escape win
+ask: You were right on the straw at one point. How did you stay in?
+
+## edge_escape loss
+ask: You had {opponent} on the straw. What went wrong?
+
+## flown_out win
+ask: You sent {opponent} flying into the crowd! Was that the plan?
+
+## flown_out loss
+ask: You went a long way into the crowd there. Are you alright?
+
+## ground_covered win
+ask: You two went all over the ring. How did you keep your footing?
+
+## ground_covered loss
+ask: You covered the whole ring out there. Where did it slip away?
+
+## control_flips win
+ask: The upper hand changed again and again. How did you hold on at the end?
+
+## control_flips loss
+ask: You had the centre more than once. What happened at the end?
+
+## kimarite win
+ask: A {kimarite}! We hardly ever see that. Where did it come from?
+
+## kimarite loss
+ask: You were beaten by a {kimarite}, and that's a rare one. Did you see it coming?
+
+# ------------------------------------------------------------ outcome and role
+
+## tachiai win me
+ask: That was a huge hit at the charge. Was that the plan?
+
+## tachiai win them
+ask: {opponent} hit you hard at the charge, but you won. How did you take it?
+
+## tachiai loss me
+ask: You won the charge but lost the bout. What happened after?
+
+## tachiai loss them
+ask: {opponent} came off the line like a train. What was that like?
+
+## thud win me
+ask: You took a heavy fall, but you still won. What happened?
+
+## thud win them
+ask: {opponent} came down very hard. What did you do to him?
+
+## thud loss me
+ask: That was a heavy fall. Are you alright?
+
+## thud loss them
+ask: {opponent} hit the clay harder than you did, and still won. How?
+
+## hand_smack win me
+ask: That slap could be heard from the back row. Where did it come from?
+
+## hand_smack win them
+ask: {opponent} landed a huge slap on you. How did you shake it off?
+
+## hand_smack loss me
+ask: You landed the hardest slap of the bout, but it wasn't enough. What was missing?
+
+## hand_smack loss them
+ask: That slap from {opponent} really rocked you. What did it feel like?
+
+## kick win me
+ask: You went for the legs there. Is that something new?
+
+## kick win them
+ask: {opponent} caught you with a hard kick. How did you stay up?
+
+## kick loss me
+ask: Your leg work was sharp, but it didn't win it. What went wrong?
+
+## kick loss them
+ask: {opponent} swept your legs out from under you. What happened?
+
+## blows win me
+ask: You took a lot of punishment out there and still won. How?
+
+## blows win them
+ask: You landed blow after blow on {opponent}. Was that the plan?
+
+## blows loss me
+ask: You took a real beating out there. How are you holding up?
+
+## blows loss them
+ask: You landed far more blows, but {opponent} won. How does that happen?
+
+## foot_plow win me
+ask: You were driven back a long way. How did you stay in?
+
+## foot_plow win them
+ask: You drove {opponent} back across the ring. Was that the plan from the start?
+
+## foot_plow loss me
+ask: {opponent} drove you right across the clay. What happened?
+
+## foot_plow loss them
+ask: You drove {opponent} all the way back, but couldn't finish. What happened?
+
+## belt_hold win me
+ask: Once you had the belt, you never let go. Is that your sumo?
+
+## belt_hold win them
+ask: {opponent} had your belt for a long time. How did you get out of it?
+
+## belt_hold loss me
+ask: You had a good grip on the belt. Why couldn't you finish?
+
+## belt_hold loss them
+ask: {opponent} got hold of your belt early. Was that the end of it?
+
+## drain win me
+ask: You look exhausted. How did you find the strength to finish?
+
+## drain win them
+ask: {opponent} was running on empty at the end. Did you feel it?
+
+## drain loss me
+ask: You seemed to run out of energy at the end. Is that fair?
+
+## drain loss them
+ask: {opponent} was exhausted, and still beat you. How?
+
+## lift win me
+ask: {opponent} lifted you clean off the clay, and you still won! How?
+
+## lift win them
+ask: You lifted {opponent} right off his feet. How did that feel?
+
+## lift loss me
+ask: {opponent} picked you up like a sack of rice. What was that like?
+
+## lift loss them
+ask: You had {opponent} up in the air but couldn't finish. What happened?
+
+# ------------------------------------------------------------ fallbacks
+
+## any win
+ask: Congratulations. How do you feel about today's bout?
+
+## any loss
+ask: A tough one today. What will you take from it?
+
+## any draw
+ask: Nobody won that one. Your thoughts?

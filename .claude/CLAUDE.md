@@ -550,20 +550,37 @@ crowd.gd `shimpan`; with `--crowd=` anyone seated on the line to the camera is h
 `crowd_clear`), shot waist up, wearing what the bout left on them (from the replay, as the viewer
 derives it: bruises, the nosebleed's sim run through the bout on the posed head, joints hurt in it
 flushed red by swelling.gd, the wraps worn into it via posed_wrestler.gd `wrap_areas`; a hurt or
-wrapped arm swaps hands-behind poses for hands-in-front; `--marks-debug` prints them), says one
-line in bebebese with Rhubarb mouths and subtitles appearing word by word, then fades (`finished`; `set_show_time` for announcer shows). It plays an
-`interview.json` from `.venv\Scripts\python.exe scripts\interview.py --wrestler ID --replay PATH
-[--reason R] [--venue ID] [--corner se] [--view]` (`sumo/interview.py`, docstring has the rules): win /
-loss from the meta, and for the role reasons (tachiai, thud, hand_smack, kick, blows, foot_plow,
-belt_hold, drain, lift) whether the wrestler is the category's subject ("me") or the opponent is
-("them"), from `highlights.roles` (any replay, kept or not). `--reason` defaults to the replay's
-best-ranked interviewable highlight; `kimarite_<name>` only when rare (under 3% of the bouts in
-honbasho results and highlight rounds' `kimarite_counts`; with under 200 seen, not kihonwaza).
+wrapped arm swaps hands-behind poses for hands-in-front; `--marks-debug` prints them), answers the
+announcer's question in one line, then fades (`finished`; `set_show_time` for announcer shows). The
+announcer (announcer.gd, to the wrestler's screen left, a two-shot) asks it holding the mic to
+themselves (pose `mic_self`), then swings it out (`mic_out`); the mic is `assets/icons/microphone.png`
+as a flat card in the right hand (icon_decal.gdshader, as the gunbai), aimed at whoever speaks.
+`--announcer=0` (or a file without a "question") leaves them out: the wrestler alone, a single. Both
+speak bebebese with Rhubarb mouths; each line shows in a speech bubble by its speaker's head
+(`speech_bubble.gd`: rounded paper box, ink border, tail, words appearing as spoken, sized for the
+whole line; placed up on a side, centred above, or beside the head, whichever fits on screen without
+covering it), and a rounded name plate with the shikona sits by the wrestler's belly. It plays an
+`interview.json` from `.venv\Scripts\python.exe scripts\interview.py REPLAY [--b] [--explain | --dry]`
+(`sumo/interview.py`, docstring has the rules), which derives everything from the replay: wrestler a
+(east), or b with `--b`; the venue (meta "venue", else the east wrestler's stable's hall); win / loss;
+and the reason: a kept highlight's best-ranked interviewable category, else the most remarkable one,
+each scored on one rarity scale (-log10 of the share of bouts at least that remarkable: the
+highlight rounds' pooled `quantiles` / `event_counts` in index.json once 300 bouts apply, until
+then a rough typical / notable pair per category, `ROUGH`); `--explain` / `--dry` list every
+category's value, score and source. For the role reasons (tachiai, thud, hand_smack, kick, blows,
+foot_plow, belt_hold, drain, lift) whether the wrestler is the category's subject ("me") or the
+opponent is ("them"), from `highlights.roles` (half score with no clear subject). `kimarite_<name>`
+only when rare: under 3% of the bouts in honbasho results and highlight rounds' `kimarite_counts`,
+real sumo's shares (`KIMARITE_PRIOR`) until 200 are seen. `--wrestler ID`, `--reason R`,
+`--venue ID|none`, `--corner` override; it then plays the interview in Godot (`--no-and-play`: just build;
+`--no-announcer` passes `--announcer=0`). The question is `data/interviews/questions.txt` (quotes.txt's
+headings, one `ask:` each, written to suit all six personalities' answers), looked up at the key the
+answer was found at, voiced at `ANNOUNCER_PITCH`; the file always carries it, the scene decides.
 Each wrestler's two special traits name one of six personalities (`data/personalities.json`: stoic,
 showman, submissive, grump, worrier, philosopher; anchors, voice semitones and rate, resting mouths,
 pose; "pairs" by `--assign`, hand-editable); pitch from height and weight z. Lines are
 `data/interviews/quotes.txt` (one per reason x outcome x role x personality, fallbacks; `--check`
-finds gaps and repeats). `-- --interview=F:\abs\interview.json [--venue=ID|none] [--corner=]
+finds gaps and repeats, questions too). `-- --interview=F:\abs\interview.json [--announcer=0] [--venue=ID|none] [--corner=]
 [--no-subs] [--shot=F:\abs\out.png --at=S]`; space restarts.
 
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,

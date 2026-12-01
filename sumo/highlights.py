@@ -12,7 +12,8 @@ Layout: runs/highlights/<run>/round_NNN_genGGG[_crowned]/
                         (the replay grid shows it), meta "highlight" the same as data
   index.json            every category's top KEEP: value, file (None once evicted), and
                         each file's categories, best rank and bytes; "kimarite_counts", every
-                        winning technique of the round's bouts (kept or not)
+                        winning technique of the round's bouts (kept or not); "quantiles", each
+                        category's spread over all of them; "event_counts", fouls and draws
 
 Budget: all of runs/highlights is capped at `CAP_GB` (prune). Over it, the file whose best
 rank in any category is worst goes first (a #6 before a #5); among equals, from the round
@@ -136,7 +137,8 @@ def features(data: dict, head: dict, winner: int | None, how: str, drain=(0.0, 0
         f["tachiai"] = _peak(impacts, "peak", lambda r: float(r["t"]) <= t0 + TACHIAI_WINDOW)
     else:
         f["tachiai"] = 0.0
-    f["hand_smack"] = _peak(allw("strikes"), "smack")
+    # (strike rows recorded before "smack" have only "peak")
+    f["hand_smack"] = _peak([dict(r, smack=r.get("smack", r.get("peak", 0.0))) for r in allw("strikes")], "smack")
     f["kick"] = _peak(impacts, "peak", lambda r: r.get("with") in KICK_PARTS)
     f["head_jolt"] = _peak(allw("head"), "lin")
     f["joint_energy"] = round(sum(float(r["energy"]) for r in allw("limit")), 2)
@@ -309,6 +311,20 @@ def pick(bouts: list[dict], keep: int = KEEP) -> dict[str, list[tuple[float, int
     return out
 
 
+QUANTILES = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.975, 0.99, 1.0)
+
+
+def quantiles(bouts: list[dict]) -> dict:
+    """{category: {"n": bouts it applied to, "q": [[share, value], ...]}} of each category's
+    value (as ranked: higher is more remarkable) over a round's bouts, finer in the top tail."""
+    out = {}
+    for cat, (key, _) in CATEGORIES.items():
+        v = np.array([float(b["f"][key]) for b in bouts if b["f"].get(key) is not None], float)
+        if len(v):
+            out[cat] = {"n": int(len(v)), "q": [[p, round(float(x), 4)] for p, x in zip(QUANTILES, np.quantile(v, QUANTILES))]}
+    return out
+
+
 def _fmt(cat: str, v: float) -> str:
     if cat in CATEGORIES:
         v = -v if cat in ("shortest", "edge_escape", "photo_finish") else v
@@ -361,6 +377,12 @@ def save_round(bouts: list[dict], out_dir: str, info: dict, keep: int = KEEP, ca
              # every decided bout's winning technique, kept or not (sumo/interview.py: rarity)
              "kimarite_counts": {k: sum(b.get("kimarite") == k for b in bouts)
                                  for k in sorted({b.get("kimarite") for b in bouts} - {None})},
+             # every category's spread over all the round's bouts, and how often fouls and draws
+             # happened (sumo/interview.py: how rare a bout's values are)
+             "quantiles": quantiles(bouts),
+             "event_counts": {"bouts": len(bouts),
+                              "fouls": sum(b["f"].get("fouls") is not None for b in bouts),
+                              "draws": sum(b["f"].get("draws") is not None for b in bouts)},
              "categories": {cat: [{"rank": r, "value": round(v, 4), "file": names[i]}
                                   for r, (v, i) in enumerate(vals, 1)] for cat, vals in picks.items()},
              "files": files}

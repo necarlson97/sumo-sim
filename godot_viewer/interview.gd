@@ -1,22 +1,31 @@
 extends Node3D
 ## The post-bout interview: one wrestler standing on the floor just off a corner of
-## the dohyo, shot close from the waist up, says one line and the scene fades.
-## Everything it shows comes from an interview.json made by Python
-## (sumo/interview.py, scripts/interview.py: who, the line, its bebebese audio and
-## mouth track, the personality's pose and resting mouth, the venue, the corner).
+## the dohyo, shot close from the waist up, answers the announcer's question in one line
+## and the scene fades. Everything it shows comes from an interview.json made by Python
+## (sumo/interview.py, scripts/interview.py: who, the question and the answer with their
+## bebebese audio and mouth tracks, the personality's pose and resting mouth, the venue,
+## the corner); this scene alone decides whether the announcer is in it.
 ##
 ##   godot --path godot_viewer res://interview.tscn -- --interview=F:\abs\interview.json
-##       [--venue=ID|none] [--corner=ne|nw|se|sw] [--shot=F:\abs\out.png --at=S]
+##       [--announcer=0] [--venue=ID|none] [--corner=ne|nw|se|sw] [--shot=F:\abs\out.png --at=S]
 ##       [--yaw=RAD --pitch=RAD --dist=M] [--no-subs]
 ##
+## With the announcer (announcer.gd, the gyoji's body, SEP to the wrestler's screen left,
+## turned between the camera and them; a two-shot): they ask the question holding the mic
+## to themselves (pose mic_self), then swing it to the wrestler (mic_out) for the answer,
+## looking at them throughout. The mic is assets/icons/microphone.png as a flat card in the
+## hand (icon_decal.gdshader, as the gyoji's gunbai), aimed at whoever is speaking.
+## `--announcer=0`, or a file with no "question": the wrestler alone, as a single.
+##
 ## Timeline (closed form in set_time, so stills and announcer shows land anywhere):
-## fade in FADE, LEAD before the line, the audio (its mouth shapes on the face, the head
-## nodding a little with each syllable), TAIL after it, fade out FADE, `finished`.
+## fade in FADE, LEAD, the question, SWING, the answer (its mouth shapes on the face, the
+## head nodding a little with each syllable), TAIL, fade out FADE, `finished`.
 ## The ground is the replay viewer's, as in sponsor_flag.gd: the bare dohyo or the
 ## venue (its environment and key light; its crowd at CROWD: empty cushions, no
 ## judges). The wrestler wears what the bout left on them (_add_marks: bruises,
-## nosebleed, joints hurt in it flushed red, the wraps they wore). Subtitles show the
-## line, each word appearing as it is spoken, under the wrestler's shikona.
+## nosebleed, joints hurt in it flushed red, the wraps they wore). Each line shows in a
+## speech bubble by its speaker's head (speech_bubble.gd), each word appearing as it is
+## spoken, and a rounded name plate with the wrestler's shikona sits by their belly.
 
 signal finished
 
@@ -31,6 +40,9 @@ const Bruises = preload("res://bruises.gd")
 const ReplayNosebleed = preload("res://replay_nosebleed.gd")
 const Swelling = preload("res://swelling.gd")
 const Wraps = preload("res://wraps.gd")
+const Announcer = preload("res://announcer.gd")
+const Rig = preload("res://announcer_rig.gd")
+const Bubble = preload("res://speech_bubble.gd")
 
 const FADE := 0.7              # s each fade takes
 const LEAD := 0.6              # s from fully faded in to the first sound
@@ -40,9 +52,19 @@ const TURN_AWAY := 22.0        # ° the wrestler faces off the camera, toward th
 const CAM_SIDE := 28.0         # ° the camera sits round from the corner's diagonal
 const FOV := 32.0
 const FRAME_BELOW := 0.12      # m under the pelvis centre the frame's bottom sits (waist up)
-const FRAME_ABOVE := 0.3       # m over the head centre for the frame's top
+const FRAME_ABOVE := 0.5       # m over the head centre for the frame's top (room for a bubble)
 const CLEAR_R := 1.1           # m: nobody sits this near the line from the camera to the wrestler
 const CROWD := "0%"            # crowd.gd mode: the cushions, nobody on them (no shimpan either)
+const SEP := 1.25              # m from the wrestler to the announcer (to the screen's left)
+const ANN_FWD := 0.2           # m the announcer stands nearer the camera than the wrestler
+const ANN_FACE_CAM := 0.65     # share of the announcer's facing toward the camera (the rest: the wrestler)
+const W_FACE_CAM := 0.6        # the same for the wrestler, the rest toward the announcer
+const SIDE_ROOM := 0.85        # m of frame beyond each of the two, sideways
+const SWING := 0.7             # s from the question's end to the answer
+const MIC_SIZE := 0.26         # m: the mic card's side
+const MIC_UP := 0.36           # of MIC_SIZE: the card's centre above the hand along the mic
+const MIC_TINT := Color("3d3e55")
+const BUBBLE_IN := 0.18        # s a bubble takes to pop in or out
 const NOD := 0.3               # ° the head tips with each syllable
 
 @export var interview_path := ""
@@ -60,9 +82,14 @@ var doc := {}
 var w: Node3D
 var cam: Camera3D
 var audio: AudioStreamPlayer
+var q_audio: AudioStreamPlayer
 var fade_rect: ColorRect
-var name_label: Label
-var sub_label: RichTextLabel
+var ann: Node3D                # announcer.gd, or null
+var mic: MeshInstance3D
+var plate: Control             # speech_bubble.gd as a pill: the shikona
+var a_bubble: Control
+var q_bubble: Control
+var use_ann := true
 var length := 6.0
 var venue := ""
 var corner := "se"
@@ -76,6 +103,11 @@ var _head_rest := Basis.IDENTITY
 var _mouth: Array = []
 var _words: Array = []
 var _playing := false
+var _q_playing := false
+var _q := {}                   # doc "question"
+var _q_start := 0.0
+var _a_start := 0.0
+var _w_at := Vector3.ZERO
 var _marks: Array = []         # bruises / nosebleed / swelling views: update(bout time)
 var _t_end := 0.0              # s: the bout's length; the marks run on from there
 
@@ -91,6 +123,8 @@ func _ready() -> void:
 			venue_arg = arg.substr(8)
 		elif arg.begins_with("--corner="):
 			corner_arg = arg.substr(9)
+		elif arg.begins_with("--announcer="):
+			use_ann = arg.substr(12) not in ["0", "false", "off", "no"]
 		elif arg == "--no-subs":
 			subs = false
 		elif arg.begins_with("--shot=") and not embedded:
@@ -113,9 +147,14 @@ func _ready() -> void:
 	corner = corner_arg if corner_arg != "" else str(doc.get("corner", "se"))
 	_mouth = doc.get("mouth", [])
 	_words = doc.get("words", [])
-	length = 2.0 * FADE + LEAD + float(doc.get("duration", 3.0)) + TAIL
+	_q = doc.get("question", {}) if doc.get("question") is Dictionary else {}
+	use_ann = use_ann and not _q.is_empty()
+	_q_start = FADE + LEAD
+	_a_start = _q_start + float(_q.get("duration", 0.0)) + SWING if use_ann else FADE + LEAD
+	length = _a_start + float(doc.get("duration", 3.0)) + TAIL + FADE
 	_build_ground()
 	_build_wrestler()
+	_build_announcer()
 	_build_camera()
 	_build_audio()
 	_build_ui()
@@ -167,6 +206,17 @@ func _cam_dir() -> Vector3:
 	return (-_corner_dir()).rotated(Vector3.UP, deg_to_rad(CAM_SIDE))
 
 
+## The camera's right (horizontal), looking along -_cam_dir().
+func _cam_right() -> Vector3:
+	return (-_cam_dir()).cross(Vector3.UP).normalized()
+
+
+## Where the announcer stands: SEP to the wrestler's screen left, a little nearer the camera.
+func _ann_at() -> Vector3:
+	var at := _w_at - _cam_right() * SEP + _cam_dir() * ANN_FWD
+	return Vector3(at.x, DohyoShape.ground_y(at.x, at.z), at.z)
+
+
 func _build_wrestler() -> void:
 	var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
 	var bodies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"]
@@ -188,10 +238,14 @@ func _build_wrestler() -> void:
 	var d := _corner_dir()
 	var half := DohyoShape.value("clay_base_half")
 	var at := Vector3(signf(d.x), 0.0, signf(d.z)) * (half + OFF_CORNER)
+	_w_at = at
 	# face the camera (on the mound's side, so the crowd is behind them), turned a
-	# little toward the interviewer beside it
+	# little toward the interviewer beside it (the announcer, when there is one)
 	var cam_dir := _cam_dir()
 	var face_dir := cam_dir.rotated(Vector3.UP, deg_to_rad(-TURN_AWAY))
+	if use_ann:
+		var to_ann := _ann_at() - at
+		face_dir = (cam_dir * W_FACE_CAM + Vector3(to_ann.x, 0.0, to_ann.z).normalized() * (1.0 - W_FACE_CAM)).normalized()
 	var yaw := rad_to_deg(atan2(-face_dir.z, face_dir.x))
 	var j := {}
 	var pose_name := str(doc.get("pose", ""))
@@ -283,6 +337,41 @@ func _add_marks(bout: Dictionary, id: String) -> void:
 		print("interview t_end ", _t_end, " hurt ", hurt)
 
 
+## The announcer, the mic in their right hand, and their pose track: the mic to
+## themselves for the question, out to the wrestler as it ends.
+func _build_announcer() -> void:
+	if not use_ann:
+		return
+	ann = Announcer.new()
+	ann.name = "Announcer"
+	add_child(ann)
+	var at := _ann_at()
+	var to_cam := _cam_dir()
+	var to_w := Vector3(_w_at.x - at.x, 0.0, _w_at.z - at.z).normalized()
+	var face := (to_cam * ANN_FACE_CAM + to_w * (1.0 - ANN_FACE_CAM)).normalized()
+	ann.transform = Transform3D(Basis.looking_at(-face, Vector3.UP), at)     # (+Z forward)
+	var q_end := _q_start + float(_q.get("duration", 0.0))
+	ann.setup([{"t": 0.0, "type": "pose", "pose": "mic_self"},
+		{"t": q_end - 0.15, "type": "pose", "pose": "mic_out"}], length)
+	mic = MeshInstance3D.new()
+	mic.name = "Mic"
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * MIC_SIZE
+	mic.mesh = quad
+	var m := ShaderMaterial.new()
+	m.shader = load("res://icon_decal.gdshader")
+	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/microphone.png").simplify_path()
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		img.fix_alpha_edges()
+		img.generate_mipmaps()
+		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
+	mic.material_override = m
+	mic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mic.set_instance_shader_parameter("tint", MIC_TINT)
+	add_child(mic)
+
+
 func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.fov = FOV
@@ -293,6 +382,13 @@ func _build_camera() -> void:
 	var bottom := pelvis.global_position.y - FRAME_BELOW
 	var aim := Vector3(head.global_position.x, (top + bottom) * 0.5, head.global_position.z)
 	var dist := (top - bottom) * 0.5 / tan(deg_to_rad(FOV) * 0.5)
+	if use_ann:
+		# a two-shot: aimed between them, back far enough for both with SIDE_ROOM either side
+		var mid := (head.global_position + ann.global_position) * 0.5
+		aim = Vector3(mid.x, aim.y, mid.z)
+		var vp := get_viewport().get_visible_rect().size
+		var half_h := atan(tan(deg_to_rad(FOV) * 0.5) * vp.x / maxf(vp.y, 1.0))
+		dist = maxf(dist, (SEP * 0.5 + SIDE_ROOM) / tan(half_h))
 	var dir := _cam_dir()
 	var yaw: float = cam_fixed.get("yaw", atan2(dir.z, dir.x))
 	var pitch: float = cam_fixed.get("pitch", deg_to_rad(4.0))
@@ -300,6 +396,8 @@ func _build_camera() -> void:
 	cam.position = aim + Vector3(cos(yaw) * cos(pitch), sin(pitch), sin(yaw) * cos(pitch)) * dist
 	cam.look_at(aim, Vector3.UP)
 	crowd_clear = [[cam.position, w.position, CLEAR_R]]
+	if ann:
+		crowd_clear.append([cam.position, ann.position, CLEAR_R])
 
 
 func _build_audio() -> void:
@@ -308,6 +406,11 @@ func _build_audio() -> void:
 	var p := str(doc.get("audio", ""))
 	if p != "" and FileAccess.file_exists(p):
 		audio.stream = AudioStreamWAV.load_from_file(p)
+	q_audio = AudioStreamPlayer.new()
+	add_child(q_audio)
+	var qp := str(_q.get("audio", ""))
+	if use_ann and qp != "" and FileAccess.file_exists(qp):
+		q_audio.stream = AudioStreamWAV.load_from_file(qp)
 
 
 func _build_ui() -> void:
@@ -315,30 +418,16 @@ func _build_ui() -> void:
 	ui.layer = 2
 	add_child(ui)
 	if subs:
-		var box := VBoxContainer.new()
-		box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		box.anchor_top = 0.74
-		box.offset_left = 80
-		box.offset_right = -80
-		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ui.add_child(box)
-		name_label = Label.new()
-		name_label.text = str(doc.get("shikona", ""))
-		name_label.add_theme_font_size_override("font_size", 26)
-		name_label.add_theme_color_override("font_color", Style.INK)
-		name_label.add_theme_color_override("font_outline_color", Style.PAPER)
-		name_label.add_theme_constant_override("outline_size", 10)
-		box.add_child(name_label)
-		sub_label = RichTextLabel.new()
-		sub_label.bbcode_enabled = true
-		sub_label.fit_content = true
-		sub_label.scroll_active = false
-		sub_label.add_theme_font_size_override("normal_font_size", 34)
-		sub_label.add_theme_color_override("default_color", Style.INK)
-		sub_label.add_theme_color_override("font_outline_color", Style.PAPER)
-		sub_label.add_theme_constant_override("outline_size", 12)
-		sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(sub_label)
+		plate = Bubble.new()
+		plate.setup(str(doc.get("shikona", "")), 0, false, true, 24)
+		ui.add_child(plate)
+		a_bubble = Bubble.new()
+		a_bubble.setup(str(doc.get("quote", "")), 1)
+		ui.add_child(a_bubble)
+		if use_ann:
+			q_bubble = Bubble.new()
+			q_bubble.setup(str(_q.get("text", "")), 0)
+			ui.add_child(q_bubble)
 	if shared_world:
 		return
 	fade_rect = ColorRect.new()
@@ -358,22 +447,40 @@ func show_length() -> float:
 
 
 func _speech_start() -> float:
-	return FADE + LEAD
+	return _a_start
 
 
-## The mouth shape at `at` s into the audio ("" before / after it).
-func _mouth_at(at: float) -> String:
-	if _mouth.is_empty() or at < float(_mouth[0][0]) or at > float(doc.get("duration", 0.0)):
+## The mouth shape at `at` s into a take's audio ("" before / after it).
+static func _shape_at(track: Array, at: float, duration: float) -> String:
+	if track.is_empty() or at < float(track[0][0]) or at > duration:
 		return ""
 	var lo := 0
-	var hi := _mouth.size() - 1
+	var hi := track.size() - 1
 	while lo < hi:
 		var mid := (lo + hi + 1) / 2
-		if float(_mouth[mid][0]) <= at:
+		if float(track[mid][0]) <= at:
 			lo = mid
 		else:
 			hi = mid - 1
-	return str(_mouth[lo][1])
+	return str(track[lo][1])
+
+
+func _mouth_at(at: float) -> String:
+	return _shape_at(_mouth, at, float(doc.get("duration", 0.0)))
+
+
+## How many of a take's words have begun `s` s into it.
+static func _words_by(words: Array, s: float) -> int:
+	var n := 0
+	for k in words.size():
+		if s >= float(words[k][0]):
+			n = k + 1
+	return n
+
+
+## 0..1: popped in from `t_in`, out from `t_out` (each over BUBBLE_IN).
+static func _pop(t: float, t_in: float, t_out := INF) -> float:
+	return clampf((t - t_in) / BUBBLE_IN, 0.0, 1.0) * clampf((t_out + BUBBLE_IN - t) / BUBBLE_IN, 0.0, 1.0)
 
 
 func set_time(t: float) -> void:
@@ -392,18 +499,20 @@ func set_time(t: float) -> void:
 	var open := 0.0 if shape == "" or shape == "x" or shape == "mbp" else 1.0
 	var head: Node3D = w.parts["head"]
 	head.basis = _head_rest * Basis(Vector3(0, 0, 1), -deg_to_rad(NOD) * open)
-	if sub_label:
-		var shown := 0
-		for k in _words.size():
-			if s >= float(_words[k][0]):
-				shown = k + 1
-		var words := str(doc.get("quote", "")).split(" ", false)
-		var said := " ".join(words.slice(0, shown))
-		var rest := " ".join(words.slice(shown))
-		# words not yet spoken are laid out but invisible (text and outline), so nothing reflows
-		sub_label.text = said + ("" if rest == "" else " [color=#00000000][outline_color=#00000000]%s[/outline_color][/color]" % rest)
-		sub_label.modulate.a = clampf((t - FADE) / 0.3, 0.0, 1.0)
-		name_label.modulate.a = sub_label.modulate.a
+	if ann:
+		_update_announcer(t)
+	if plate:
+		var w_head: Vector3 = (w.geoms["head"][0] as Node3D).global_position
+		plate.place(cam.unproject_position(w.parts["abdomen"].global_position))
+		plate.pop = _pop(t, FADE * 0.5)
+		a_bubble.place(cam.unproject_position(w_head + Vector3.UP * 0.16), _head_rect(w_head, 0.16))
+		a_bubble.show_words(_words_by(_words, s))
+		a_bubble.pop = _pop(t, _a_start - BUBBLE_IN)
+		if q_bubble:
+			var a_head: Vector3 = ann.to_global(ann._p[Rig.HEAD])
+			q_bubble.place(cam.unproject_position(a_head + Vector3.UP * 0.16), _head_rect(a_head, 0.13))
+			q_bubble.show_words(_words_by(_q.get("words", []), t - _q_start))
+			q_bubble.pop = _pop(t, _q_start - BUBBLE_IN, _a_start - BUBBLE_IN)
 	if fade_rect:
 		var a := 0.0
 		if t < FADE:
@@ -413,6 +522,37 @@ func set_time(t: float) -> void:
 		fade_rect.color.a = a
 	if ground and ground.has_method("update"):
 		ground.update(t)
+
+
+## A head on screen: the square round the projection of a sphere at `at`, radius `r` m.
+func _head_rect(at: Vector3, r: float) -> Rect2:
+	var c := cam.unproject_position(at)
+	var e := cam.unproject_position(at + cam.global_basis.x * r)
+	var px := c.distance_to(e)
+	return Rect2(c - Vector2(px, px), Vector2(2.0 * px, 2.0 * px))
+
+
+## The announcer at `t`: body, mouth (the question's track), eyes on the wrestler, and
+## the mic in the right hand, aimed at whoever speaks (easing over as the arm swings).
+func _update_announcer(t: float) -> void:
+	var w_head: Vector3 = (w.geoms["head"][0] as Node3D).global_position
+	# asking: half to the camera, half to the wrestler; then on the wrestler as they answer
+	var q_end0 := _q_start + float(_q.get("duration", 0.0))
+	var k_look := smoothstep(q_end0 - 0.3, q_end0 + 0.3, t)
+	ann.look_at_world = cam.global_position.lerp(w_head, 0.5 + 0.5 * k_look)
+	var sh := _shape_at(_q.get("mouth", []), t - _q_start, float(_q.get("duration", 0.0)))
+	ann.mouth = sh if sh != "" else "x"
+	ann.advance(t)
+	var p: PackedVector3Array = ann._p
+	var hand: Vector3 = ann.to_global(p[Rig.HAND_R])
+	var mouth_self: Vector3 = ann.to_global(p[Rig.HEAD] + Vector3(0, -0.06, 0.1))
+	var mouth_w := w_head + Vector3(0, -0.05, 0)
+	var q_end := _q_start + float(_q.get("duration", 0.0))
+	var k := smoothstep(q_end - 0.15, q_end + SWING * 0.8, t)
+	var axis := (mouth_self - hand).normalized().slerp((mouth_w - hand).normalized(), k)
+	var to_cam := cam.global_position - hand
+	var n := (to_cam - axis * to_cam.dot(axis)).normalized()
+	mic.global_transform = Transform3D(Basis(axis.cross(n), axis, n), hand + axis * MIC_SIZE * MIC_UP)
 
 
 ## Clocked by the announcer (a show): no running ourselves, no audio of our own.
@@ -433,6 +573,9 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 		return
 	var t := _t + delta
+	if not _q_playing and t >= _q_start and q_audio.stream:
+		q_audio.play(t - _q_start)
+		_q_playing = true
 	if not _playing and t >= _speech_start() and audio.stream:
 		audio.play(t - _speech_start())
 		_playing = true
@@ -441,6 +584,7 @@ func _process(delta: float) -> void:
 		if get_tree().current_scene == self:
 			t = 0.0
 			_playing = false
+			_q_playing = false
 		else:
 			t = length
 	set_time(t)
@@ -451,5 +595,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_SPACE or event.keycode == KEY_R:
 		audio.stop()
+		q_audio.stop()
 		_playing = false
+		_q_playing = false
 		_t = 0.0

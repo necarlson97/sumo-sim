@@ -95,11 +95,14 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     injuries = tuple(env.joint_loads.injuries(i) for i in range(2))
     from .measure import measure, write_with_head
     from .replay import build_replay
+    # stamina drained per second (highlights' "drain"; kept in the meta for sumo/interview.py)
+    drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
     data = build_replay(env, env.frames,
                         {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
                          "kimarite": kimarite, "finish": finish,
                          "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
                          "injuries": {"east": injuries[0], "west": injuries[1]},
+                         "drain": [round(float(d), 6) for d in drain],
                          **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
                          **spec.replay_meta},
                         props=())          # a real bout: both wrestlers are themselves
@@ -107,7 +110,6 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     if spec.replay:
         os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
         write_with_head(data, spec.replay, head)
-    drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
     strikes = tuple(strike_totals(env, i) for i in range(2))
     meter = getattr(env.stage, "cost_meter", None)
     costs = tuple(meter.rates(i) for i in range(2)) if meter is not None else ({}, {})

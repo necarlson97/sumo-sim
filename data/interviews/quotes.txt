@@ -134,7 +134,7 @@ philosopher: The long road and the short road both end at the gate.
 ## ground_covered loss
 stoic: We moved around. I lost.
 showman: I gave everyone a guided tour, I'm a generous man.
-submissive: I think I made {opponent} run too much, I'm sorry for that.
+submissive: Somewhere near the straw, I think, I'm sorry I can't be more precise.
 grump: I walked a kilometre in there and lost anyway.
 worrier: Were we supposed to go that far, I didn't know where the middle was anymore.
 philosopher: Wandering is not the same as being lost, but today it was.
@@ -318,7 +318,7 @@ worrier: Did I hit him too much, is there a limit, I hope there's no limit?
 philosopher: Rain on the roof, again and again, until the roof gives way.
 
 ## blows loss me
-stoic: I took a lot. Not enough.
+stoic: Standing. That's enough.
 showman: I let him tenderise me, it builds character for the reunion.
 submissive: I should have moved my head more, I'll try to remember.
 grump: Like being in a hailstorm made of hands.
@@ -409,7 +409,7 @@ philosopher: Empty the cup completely and it can be filled again.
 stoic: He got tired. I didn't.
 showman: I could go another three rounds, somebody find me an opponent.
 submissive: I think I was lucky that {opponent} got tired first.
-grump: Should've trained more and talked less.
+grump: I should train more and talk less.
 worrier: I thought I was the tired one, I'm always the tired one, was I not the tired one?
 philosopher: The slow fire burns longest.
 

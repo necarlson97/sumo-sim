@@ -388,6 +388,14 @@ const POSES := {
 			"HEAD": Vector3(0.000, 1.528, 0.155), "ELB_L": Vector3(0.286, 1.033, -0.119), "HAND_L": Vector3(0.250, 0.821, 0.048),
 			"ELB_R": Vector3(-0.119, 1.276, 0.450), "HAND_R": Vector3(-0.020, 1.518, 0.295),
 		}},
+	"mic_self": {"tags": ["normal", "mic"], "upper_only": true,
+		"p": {
+			"ELB_R": Vector3(-0.209, 1.044, 0.235), "HAND_R": Vector3(-0.050, 1.300, 0.200),
+		}},
+	"mic_out": {"tags": ["normal", "mic", "dir:left"], "upper_only": true,
+		"p": {
+			"ELB_R": Vector3(-0.089, 1.225, 0.347), "HAND_R": Vector3(0.080, 1.360, 0.560),
+		}},
 }
 
 
