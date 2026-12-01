@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "crouch_walk",
+ "wrestler": "median",
+ "steps": 320677560,
+ "source": "runs/median_crouch_walk/checkpoints/step_320677560.zip",
+ "source_mtime": "2026-11-14 13:35:21",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "share": 0.501,
+ "attempt_start": 214153140,
+ "attempt_end": 426728196,
+ "found": "scripts/milestones.py: checkpoint on the line nearest halfway"
+}

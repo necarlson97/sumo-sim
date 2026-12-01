@@ -11,6 +11,9 @@ runs/**
 !runs/*/latest_vecnormalize.pkl
 !runs/*/PASSED
 !runs/ladder.log
+# milestone policies for the training montage (sumo/milestones.py): written once, kept for good
+!runs/milestones/**/
+!runs/milestones/**
 replays/
 godot_viewer/.godot/
 # the run the ladder is climbing right now (sumo/run_dirs.py); moves to runs/<run> once passed

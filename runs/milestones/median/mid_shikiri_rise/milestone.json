@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "shikiri_rise",
+ "wrestler": "median",
+ "steps": 17516376,
+ "source": "runs/median_shikiri_rise/checkpoints/step_17516376.zip",
+ "source_mtime": "2026-11-09 22:22:28",
+ "saved": "2026-12-01 00:56:37",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "share": 0.488,
+ "attempt_start": 7503108,
+ "attempt_end": 28029636,
+ "found": "scripts/milestones.py: checkpoint on the line nearest halfway"
+}

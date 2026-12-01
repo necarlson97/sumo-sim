@@ -1,0 +1,16 @@
+{
+ "kind": "before",
+ "stage": "crouch_walk",
+ "wrestler": "median",
+ "steps": 214153140,
+ "source": "runs/median_walk_perturbed/best.zip",
+ "source_mtime": "2026-11-13 17:13:12",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what runs/median_crouch_walk started from (walk_perturbed)",
+ "from_stage": "walk_perturbed",
+ "line": [
+  "runs/median_crouch_walk"
+ ]
+}

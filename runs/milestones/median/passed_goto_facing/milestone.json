@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "goto_facing",
+ "wrestler": "median",
+ "steps": 673794012,
+ "source": "runs/median_goto_facing/best_before_recover_1.zip",
+ "source_mtime": "2026-11-21 14:05:07",
+ "saved": "2026-12-01 00:56:39",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what goto_opponent first started from"
+}

@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "crouch_walk",
+ "wrestler": "median",
+ "steps": 426728196,
+ "source": "runs/median_crouch_walk/best.zip",
+ "source_mtime": "2026-11-16 08:33:08",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what harder_perturbed first started from"
+}

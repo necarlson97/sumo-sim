@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "goto_opponent",
+ "wrestler": "median",
+ "steps": 689296512,
+ "source": "runs/median_goto_opponent/checkpoints/step_689296512.zip",
+ "source_mtime": "2026-11-18 20:34:44",
+ "saved": "2026-12-01 00:56:39",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "share": 0.508,
+ "attempt_start": 673794012,
+ "attempt_end": 704300172,
+ "found": "scripts/milestones.py: checkpoint on the line nearest halfway"
+}

@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "recover",
+ "wrestler": "median",
+ "steps": 892808580,
+ "source": "runs/median_recover/latest.zip",
+ "source_mtime": "2026-11-21 14:02:13",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: no rung above started from it: the policy the ladder judges now"
+}

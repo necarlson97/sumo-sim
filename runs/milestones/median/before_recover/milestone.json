@@ -1,0 +1,16 @@
+{
+ "kind": "before",
+ "stage": "recover",
+ "wrestler": "median",
+ "steps": 749628576,
+ "source": "runs/median_drills_simple/latest_before_goto_opponent_1.zip",
+ "source_mtime": "2026-11-21 21:16:49",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what runs/median_recover started from (drills_simple)",
+ "from_stage": "drills_simple",
+ "line": [
+  "runs/median_recover"
+ ]
+}

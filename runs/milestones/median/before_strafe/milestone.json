@@ -1,0 +1,16 @@
+{
+ "kind": "before",
+ "stage": "strafe",
+ "wrestler": "median",
+ "steps": 114115908,
+ "source": "runs/median_walk_backward/checkpoints/step_114115908.zip",
+ "source_mtime": "2026-11-12 10:18:29",
+ "saved": "2026-12-01 00:56:37",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what runs/median_strafe started from (walk_backward)",
+ "from_stage": "walk_backward",
+ "line": [
+  "runs/median_strafe"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "goto_opponent",
+ "wrestler": "median",
+ "steps": 704300172,
+ "source": "runs/median_goto_opponent/checkpoints/step_704300172.zip",
+ "source_mtime": "2026-11-19 01:26:52",
+ "saved": "2026-12-01 00:56:39",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what drills_simple first started from"
+}

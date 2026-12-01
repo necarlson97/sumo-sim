@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "strafe",
+ "wrestler": "median",
+ "steps": 127133604,
+ "source": "runs/median_strafe/checkpoints/step_127133604.zip",
+ "source_mtime": "2026-11-12 12:41:14",
+ "saved": "2026-12-01 00:56:37",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what walk_perturbed first started from"
+}

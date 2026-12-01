@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "drills_simple",
+ "wrestler": "median",
+ "steps": 930341724,
+ "source": "runs/median_drills_simple/checkpoints/step_930341724.zip",
+ "source_mtime": "2026-11-21 21:18:07",
+ "saved": "2026-12-01 00:56:39",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "share": 0.825,
+ "attempt_start": 704300172,
+ "attempt_end": 978158472,
+ "found": "scripts/milestones.py: checkpoint on the line nearest halfway"
+}

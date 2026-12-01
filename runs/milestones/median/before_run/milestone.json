@@ -1,0 +1,17 @@
+{
+ "kind": "before",
+ "stage": "run",
+ "wrestler": "median",
+ "steps": 1022668260,
+ "source": "runs/_live/median_drills_advanced/latest.zip",
+ "source_mtime": "2026-11-23 13:51:33",
+ "saved": "2026-12-01 00:56:38",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what runs/_archive/median_run_v1 started from (drills_advanced)",
+ "from_stage": "drills_advanced",
+ "line": [
+  "runs/_live/median_run",
+  "runs/_archive/median_run_v1"
+ ]
+}

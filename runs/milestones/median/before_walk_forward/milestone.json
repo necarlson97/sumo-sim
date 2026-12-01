@@ -1,0 +1,17 @@
+{
+ "kind": "before",
+ "stage": "walk_forward",
+ "wrestler": "median",
+ "steps": 53064984,
+ "source": "runs/median_stand_perturbed/checkpoints/step_53064984.zip",
+ "source_mtime": "2026-11-10 02:28:32",
+ "saved": "2026-12-01 00:56:37",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "found": "scripts/milestones.py: what runs/_archive/median_walk_forward_v5 started from (stand_perturbed)",
+ "from_stage": "stand_perturbed",
+ "line": [
+  "runs/median_walk_forward",
+  "runs/_archive/median_walk_forward_v5"
+ ]
+}

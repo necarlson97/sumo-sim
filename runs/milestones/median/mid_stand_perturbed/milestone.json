@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "stand_perturbed",
+ "wrestler": "median",
+ "steps": 40547316,
+ "source": "runs/median_stand_perturbed/checkpoints/step_40547316.zip",
+ "source_mtime": "2026-11-10 01:17:54",
+ "saved": "2026-12-01 00:56:37",
+ "commit_now": "6ca20cd+dirty",
+ "vecnormalize": true,
+ "share": 0.5,
+ "attempt_start": 28029636,
+ "attempt_end": 53064984,
+ "found": "scripts/milestones.py: checkpoint on the line nearest halfway"
+}
