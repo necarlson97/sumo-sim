@@ -177,7 +177,7 @@ islands, 7-30% land, nothing touching the map's edge).
   led by a little train. Where routes merge, the shared track fills into
   side-by-side stable hues.
 
-### 8. Two finishes from one 3D scene (as `picture_banzuke_en`)
+### 8. Two finishes from one 3D scene (as the English `picture_banzuke`)
 - **Live**: low-poly heightmap mesh in toon shading (lilac shade, grain,
   hatching, soft outline, as on the dohyo and wrestlers), an animated ocean
   plane, cloud shadows, lava glow, a tilted camera.

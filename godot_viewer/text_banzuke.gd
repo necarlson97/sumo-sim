@@ -25,7 +25,7 @@ extends Control
 ##     thinning in broad patches, paper specks, rough edges), the rules wobble a
 ##     little, and a few ink spatters land on the sheet (seeded by --seed).
 ##
-## English (text_banzuke_en.tscn sets `english`): the same sheet with the
+## English (the default; --kanji for the kanji sheet): the same sheet with the
 ## shikona, stables, ranks and centre words in English capitals, in a Latin
 ## display face (--font=PATH, else EN_FONT). Higher ranks differ from lower far
 ## more than in the kanji sheet: each rank's strength (_strength, 1 yokozuna ..
@@ -86,7 +86,7 @@ var basho := 0
 var shot := ""
 var _frames := 0
 var seed := 1
-@export var english := false
+@export var english := true      # --kanji: the kanji sheet
 var layout := "stacked"
 var embedded := false
 var columns := {}              # id -> Rect2 of their column on the page
@@ -115,8 +115,8 @@ func _ready() -> void:
 			font_path = arg.substr(7)
 		elif arg.begins_with("--layout="):
 			layout = arg.substr(9)
-		elif arg == "--english":
-			english = true
+		elif arg == "--kanji":
+			english = false
 	if english:
 		_load_font(font_path)
 	entries = Data.entries(titles)

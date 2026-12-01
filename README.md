@@ -133,13 +133,14 @@ powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept al
 & $godot --path $viewer res://makuuchi_dohyo_iri.tscn -- --side=west --view=30 --shot=F:\abs\out.png
 
 # banzuke posters: kanji, English, and posed wrestlers (--seed=N, --titles=Y,O)
-& $godot --path $viewer res://text_banzuke.tscn
-& $godot --path $viewer res://text_banzuke_en.tscn -- --layout=rotated
-& $godot --path $viewer res://picture_banzuke.tscn
-& $godot --path $viewer res://picture_banzuke_en.tscn                     # English, inked print look
+& $godot --path $viewer res://text_banzuke.tscn                           # English (the default)
+& $godot --path $viewer res://text_banzuke.tscn -- --kanji                # kanji
+& $godot --path $viewer res://text_banzuke.tscn -- --layout=rotated       # English, letters turned like a book spine
+& $godot --path $viewer res://picture_banzuke.tscn                        # English, inked print look (the default)
+& $godot --path $viewer res://picture_banzuke.tscn -- --kanji             # kanji, rendered
 # save a timestamped still of any scene and open it in the photo viewer (a new name
 # each run: the viewer keeps the last one open, so Godot can't write over it)
-$out = "$env:TEMP\picture_banzuke_en_$(Get-Date -Format yyyyMMdd_HHmmss).png"; Start-Process -Wait $godot -ArgumentList "--path $viewer res://picture_banzuke_en.tscn -- --shot=$out"; if (Test-Path $out) { Invoke-Item $out }
+$out = "$env:TEMP\picture_banzuke_$(Get-Date -Format yyyyMMdd_HHmmss).png"; Start-Process -Wait $godot -ArgumentList "--path $viewer res://picture_banzuke.tscn -- --shot=$out"; if (Test-Path $out) { Invoke-Item $out }
 
 # pose library: drag hands / feet / belt to pose the card portraits (saves poses.gd)
 & $godot --path $viewer res://pose_library.tscn

@@ -18,7 +18,7 @@ extends Control
 ## fall behind the next instead of on it. The bodies are the roster's
 ## (data/museum_bodies.json), posed as in the dohyo-iri (makuuchi_dohyo_iri.gd).
 ##
-## English (picture_banzuke_en.tscn sets `english` and `inked`): shikona in
+## English (the default, inked; --kanji for the kanji poster, rendered): shikona in
 ## heavy capitals written down beside the heads (letters stacked, as
 ## text_banzuke.gd's English sheet), all the same weight, in a column that may
 ## run down to the feet; the rank across under the feet, as wide as the
@@ -26,7 +26,7 @@ extends Control
 ## names in a plain weight. Over the top EAST and WEST fill the head's height,
 ## BY YOUR LEAVE over BANZUKE N (the coming basho) between them.
 ##
-## Inked (`inked`, --inked / --no-inked): printed, not rendered. The figures are
+## Inked (`inked`, on with English; --inked / --no-inked either way): printed, not rendered. The figures are
 ## drawn in a viewport of their own on a transparent background, every toon
 ## material flattened to a hard two-tone split (no hatching, grain or rim, hard
 ## shadows: _flatten), and that render laid on the paper through
@@ -38,7 +38,7 @@ extends Control
 ## an unscaled wrestler's (the roster's mean), whatever the figure's own size.
 ##
 ##   godot --path godot_viewer res://picture_banzuke.tscn -- [--shot=/abs/out.png]
-##       [--size=1800x2400] [--titles=Y,O] [--english] [--inked|--no-inked] [--seed=N]
+##       [--size=1800x2400] [--titles=Y,O] [--kanji] [--inked|--no-inked] [--seed=N]
 ##
 ## --titles as text_banzuke.gd (a preview of the top of the order with titles).
 
@@ -85,8 +85,8 @@ const EN_RANK_BOLD := Vector2(0.7, 2.8)   # ... the ranks, last maegashira .. yo
 const EN_GYOJI_BOLD := 0.35    # ... the gyoji's names
 const EN_HEAD_BOLD := 1.6      # ... the heading
 
-@export var english := false
-@export var inked := false
+@export var english := true      # --kanji: the kanji poster
+@export var inked := true        # follows english unless --inked / --no-inked
 
 var page_size := Vector2i(1800, 2400)
 var vp: SubViewport            # the page (2D)
@@ -110,6 +110,7 @@ var gyoji_top := -INF           # m, the top of the highest gyoji's head
 
 func _ready() -> void:
 	var titles := [0, 0]
+	var ink_arg = null
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot="):
 			shot = arg.substr(7)
@@ -119,14 +120,15 @@ func _ready() -> void:
 		elif arg.begins_with("--titles="):
 			var p := arg.substr(9).split(",")
 			titles = [int(p[0]), int(p[1]) if p.size() > 1 else 0]
-		elif arg == "--english":
-			english = true
+		elif arg == "--kanji":
+			english = false
 		elif arg == "--inked":
-			inked = true
+			ink_arg = true
 		elif arg == "--no-inked":
-			inked = false
+			ink_arg = false
 		elif arg.begins_with("--seed="):
 			seed = int(arg.substr(7))
+	inked = english if ink_arg == null else bool(ink_arg)
 	var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
 	var bodies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"]
 	var entries := Data.entries(titles, bodies.keys())

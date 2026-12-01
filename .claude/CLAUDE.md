@@ -368,13 +368,14 @@ held to their right, `walk_pose(dist, dir, stride)` planting each foot as the ot
 
 Two banzuke posters, each drawn at a fixed page size in its own viewport
 (`--size=1800x2400`) and fitted to the window; `-- --shot=F:\abs\out.png` saves the
-page. `res://text_banzuke.tscn` is the printed sheet: kanji only, East right / West
+page. `res://text_banzuke.tscn` is the printed sheet, in English by default; `-- --kanji` gives
+the kanji sheet: kanji only, East right / West
 left, top ranks at the outer edges, three tiers, column width, size and stroke weight
 (`banzuke_ink.gd`, FontVariation embolden) by rank; stable kanji (`kanji.json`
 "stables") stand where a real one has the birthplace; the ink is textured by
 `banzuke_ink.gdshader` (patchy thinning, specks, rough edges; tune its uniforms), rules
-wobble and a few spatters (`SPATTERS`, seeded) land on it. `res://text_banzuke_en.tscn`
-is the same script in English (`english = true`): capitals in Yuji Syuku's Latin
+wobble and a few spatters (`SPATTERS`, seeded) land on it. The English sheet
+(the default, `english`): capitals in Yuji Syuku's Latin
 (`--font=PATH` for another face; a "wght" axis is used if it has one), letters
 stacked (`--layout=rotated` turns them like a book spine), a much wider stroke range
 by rank (`_strength`), and each stable's icon in place of its name:
@@ -383,11 +384,12 @@ placeholder `assets/icons/spiral.png`. Both centres list the elders (each stable
 `master` / `master_kanji`) and close with the basho at its host's `arena` and "written on
 an auspicious day" (吉日); stables (which also carry a `hue`) host in turn by id
 (`banzuke_data.host`). `res://picture_banzuke.tscn`
+(English and inked by default; `-- --kanji` the kanji poster, rendered; `--inked` / `--no-inked` override)
 is the same order as a poster of posed wrestlers in kesho-mawashi (ortho camera),
 names by the heads, and four gyoji (`announcer_figure.gd`) down the middle. The gyoji
 (names, kanji, rank, skin / robe / gunbai colours) are `data/gyoji.json`, most senior
-first (`banzuke_data.gyoji`); both banzukes show the first four. `res://picture_banzuke_en.tscn`
-(`english` + `inked`) is the English one and where its print look is being tuned: figures
+first (`banzuke_data.gyoji`); both banzukes show the first four. The English poster
+(`english` + `inked`) is where its print look is being tuned: figures
 rendered in their own transparent viewport with every toon material flattened to hard
 two-tone (`_flatten`, `PRINT_SHADE`), laid on the paper through `banzuke_print.gdshader`
 (thinning, specks, rough edges), lettering through `banzuke_ink.gdshader` with spatters, no
