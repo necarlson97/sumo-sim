@@ -2,7 +2,7 @@
 ## drawn the wrestlers' hulls (ink_hull.gdshader) and bodies, an opening of the ink
 ## (ink_open.comp): every part of a line thinner than RHO_FRAC of its width taken away,
 ## the rest kept as it was, cut ends rounded. The result (`out_tex`: palette index,
-## cover, -, the line's stored depth) is what ink_composite.gdshader lays into the main
+## cover, the nearest depth the ink view has round it, the line's stored depth) is what ink_composite.gdshader lays into the main
 ## view. The compute shader is plain GLSL read as text, compiled here.
 extends CompositorEffect
 

@@ -36,7 +36,9 @@ void fragment() {
 		discard;
 	}
 	float here = texelFetch(depth_tex, ip, 0).r;
-	if (lin(here, INV_PROJECTION_MATRIX) < lin(o.w, INV_PROJECTION_MATRIX) - HIDE_GAP) {
+	// (against the nearest surface the ink view has round the pixel, not the line's own
+	// depth: that is its hull's back faces, behind the body, ink_open.comp)
+	if (lin(here, INV_PROJECTION_MATRIX) < lin(o.z, INV_PROJECTION_MATRIX) - HIDE_GAP) {
 		discard;
 	}
 	ALBEDO = palette[clamp(int(o.x + 0.5), 0, 31)].rgb;

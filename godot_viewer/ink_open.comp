@@ -6,7 +6,7 @@
 // to hold a core, no disc reaches, and what is left ends in a disc's arc. A neck cut
 // shorter than BRIDGE line widths is kept as it was (a break that short read as a
 // flaw); a taper's tail, with no kept line beyond it, still goes.
-//   mode 0  decode: info (coverage, palette index, depth) per pixel; seed the edge
+//   mode 0  decode: info (coverage, palette index, nearest depth round it, depth) per pixel; seed the edge
 //           field with every non-ink pixel
 //   mode 1  jump flood step: nearest non-ink pixel (`stride`)
 //   mode 2  core: ink pixels rho or more from the ink's edge seed the disc field with
@@ -14,7 +14,7 @@
 //   mode 3  jump flood step: the disc whose edge is nearest (|p - c| - r_c least)
 //   mode 4  out: cover = the pixel's own ink coverage, but no more than its nearest
 //           disc covers it (r_c - d + 0.5), unless it bridges a short break; its own
-//           index (clean: mode 0) and depth
+//           index (clean: mode 0), the nearest depth round it and its depth
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -94,7 +94,18 @@ void main() {
 			}
 			idx = best >= 0.0 ? best : idx;
 		}
-		imageStore(info, q, vec4(cov, idx, 0.0, texelFetch(depth_tex, q, 0).r));
+		// the nearest surface the ink view has round here (reverse z: the largest): what
+		// ink_composite.gdshader hides the line behind things against. The line's own
+		// depth is its hull's back faces, behind the body by up to its thickness, so where
+		// the main view's resolved depth at an edge pixel was the body's front, testing
+		// against it hid the line there: steps along silhouettes
+		float near_d = 0.0;
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				near_d = max(near_d, texelFetch(depth_tex, clamp(q + ivec2(x, y), ivec2(0), HI), 0).r);
+			}
+		}
+		imageStore(info, q, vec4(cov, idx, near_d, texelFetch(depth_tex, q, 0).r));
 		imageStore(field_out, q, cov < 0.5 ? vec4(vec2(q), 0.0, 0.0) : vec4(-1.0));
 		return;
 	}
@@ -168,5 +179,5 @@ void main() {
 	// the colour and depth the pixel's own (the opening only takes ink away: from the
 	// nearest disc's centre, where two lines overlapped, the other line's colour showed
 	// in blocks)
-	imageStore(out_img, q, vec4(me.y, cover, 0.0, me.w));
+	imageStore(out_img, q, vec4(me.y, cover, me.z, me.w));
 }

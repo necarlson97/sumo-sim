@@ -152,7 +152,7 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 			o.set_shader_parameter("width", outline_width)
 			last.next_pass = o
 			last = o
-		if body:
+		if body and not ink_route:     # (the ink view's lines already pass through clay and over face art)
 			var mark := ShaderMaterial.new()
 			mark.shader = shader("body_mark")
 			mark.render_priority = -110     # every body marked before any line reads the marks,
