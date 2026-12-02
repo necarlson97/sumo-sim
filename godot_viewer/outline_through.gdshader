@@ -38,6 +38,7 @@ stencil_mode read, compare_greater, 60;
 uniform vec3 color : source_color = vec3(0.25, 0.24, 0.32);
 uniform float width = 0.010;
 uniform int debug = 0;
+uniform float soft = 0.0;     // px: inked bodies (ink_view.gd) ramp the line's edge to match the ink's blur (Style.ink_soft); 0 a hard edge
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 instance uniform vec3 glow_tint : source_color = vec3(0.98, 0.97, 0.95);
 instance uniform float glow = 0.0;
@@ -109,6 +110,7 @@ float ray_gap(vec3 sl, vec3 rl, float k) {
 
 void fragment() {
 	vec3 why = vec3(1.0, 0.0, 1.0);     // magenta: drawn (see `debug`)
+	float cover = 1.0;
 	if (outline_shape.x < 0.5) {
 		why = vec3(1.0, 1.0, 0.0);
 	} else if (textureLod(depth_tex, SCREEN_UV, 0.0).r <= 0.0) {
@@ -140,8 +142,16 @@ void fragment() {
 			why = vec3(0.0, 0.8, 0.8);     // something worn on the part's skin (wraps)
 		} else if (sd > REACH) {
 			why = vec3(0.9, 0.0, 0.0);
-		} else if (ray_gap(sl, mat3(to_local) * r, -dot(r, n)) > width) {
-			why = vec3(0.0, 0.3, 1.0);
+		} else {
+			// soft: the edge ramps over about the ink's blur (a Gaussian of sigma soft / 2
+			// over a pixel's own anti-aliasing), by the ray's gap to the part in pixels
+			float ramp = soft > 0.0 ? sqrt(1.0 + 1.5625 * soft * soft) * edge / EDGE_PX : 0.0;
+			float gap = ray_gap(sl, mat3(to_local) * r, -dot(r, n));
+			if (gap > width + 0.5 * ramp) {
+				why = vec3(0.0, 0.3, 1.0);
+			} else if (ramp > 0.0) {
+				cover = clamp((width - gap) / ramp + 0.5, 0.0, 1.0);
+			}
 		}
 	}
 	bool keep = why == vec3(1.0, 0.0, 1.0);
@@ -152,5 +162,5 @@ void fragment() {
 	} else {
 		ALBEDO = debug == 1 ? why : mix(color, glow_tint, glow);
 	}
-	ALPHA = 1.0;
+	ALPHA = debug == 0 ? cover : 1.0;
 }
