@@ -66,6 +66,7 @@ extends Node3D
 ##   --bare               no HUD, cards or panel, but the world whole (venue stills)
 ##   --empty              --bare, and no wrestlers, sagari, icons, dust or gyoji either:
 ##                        the venue and its crowd alone (scripts/venue_value.py)
+##   --dust=0             no clay dust, hit pellets or win ring (kept in a snip's args)
 ##   --at=SPEC            seconds, moments and ranges: `contact,a_tilt..end:3,win-0.2`
 ##   --view=V[,V]         side, far_side, above, three_quarter, a, b: placed from the
 ##                        wrestlers at each still (`--dist` overrides the fitted distance)
@@ -989,7 +990,8 @@ func _build(data: Dictionary, path: String) -> bool:
 					and absf(float(th["t"]) - float(win["t"])) <= WIN_THUD_DT
 					and (win_thud == null or float(th["smack"]) > float(win_thud["smack"]))):
 				win_thud = th
-	if (icons and not (icons.slides.is_empty() and icons.hits.is_empty())) or not thuds.is_empty() or not win.is_empty():
+	var no_dust := "--dust=0" in OS.get_cmdline_user_args()     # (for stills of what the dust would cover)
+	if not no_dust and ((icons and not (icons.slides.is_empty() and icons.hits.is_empty())) or not thuds.is_empty() or not win.is_empty()):
 		dust = Dust.new()
 		dust.set_meta("replay", true)
 		if ground and ground.has_method("key_light"):
