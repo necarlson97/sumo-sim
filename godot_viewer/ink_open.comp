@@ -196,6 +196,11 @@ void main() {
 			}
 		}
 	}
+	// a seam (palette slots 16 on: ink_seam.gdshader) is kept whole: it has no tapers, and
+	// its narrow soft-edged band's cores came and went, beading it
+	if (me.y >= 15.5) {
+		cover = me.x;
+	}
 	// thin lines fade by their own thickness on screen, the covering disc's core's
 	// (mode 2), so a line thinned by a body in front fades too
 	// (averaged over the line's pixels round this one: a core's width still jumps by

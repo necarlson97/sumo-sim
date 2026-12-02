@@ -27,7 +27,8 @@ const InkFx = preload("res://ink_fx.gd")
 const INK_LAYER := 20             # render layer (1-based): the ink view's own
 const WIDTH := 0.010              # m: the hull's
 
-const SLOTS := 32                 # palette slots (ink_hull.gdshader's code: (index + 1) / 32)
+const SLOTS := 16                 # palette slots (ink_hull.gdshader's code: (index + 1) / 32) ...
+const SEAM := 16                  # ... and their copies SEAM on, the seams' (ink_seam.gdshader), which the opening leaves whole
 
 var _vp: SubViewport
 var _cam: Camera3D
@@ -40,6 +41,8 @@ var _palette := PackedColorArray()
 var _used := []                   # per slot: the line colour it holds, or null (free)
 var _shared := {}                 # line colour (html) -> slot
 var _hull_m: ShaderMaterial
+var _occ_m: ShaderMaterial        # the dohyo's, depth only (ink_occluder.gdshader)
+var _seam_m: ShaderMaterial       # where a body meets the dohyo (ink_seam.gdshader)
 var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1]
 
 
@@ -66,10 +69,16 @@ func setup(main_cam: Camera3D) -> void:
 	_cam.compositor = comp
 	_vp.add_child(_cam)
 	_cam.current = true
-	_palette.resize(SLOTS)
+	_palette.resize(SLOTS + SEAM)
 	_used.resize(SLOTS)
 	_body_m = ShaderMaterial.new()
 	_body_m.shader = load("res://ink_body.gdshader")
+	_occ_m = ShaderMaterial.new()
+	_occ_m.shader = load("res://ink_occluder.gdshader")
+	_seam_m = ShaderMaterial.new()
+	_seam_m.shader = load("res://ink_seam.gdshader")
+	_seam_m.set_shader_parameter("width", WIDTH)
+	_seam_m.set_shader_parameter("soft", 0.01)     # (an anti-aliased edge: the composite blurs it with the rest)
 	_quad = MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
@@ -113,7 +122,14 @@ func _hull() -> ShaderMaterial:
 		_hull_m = ShaderMaterial.new()
 		_hull_m.shader = load("res://ink_hull.gdshader")
 		_hull_m.set_shader_parameter("width", WIDTH)
+		_hull_m.next_pass = _seam_m     # then where the part meets the dohyo
 	return _hull_m
+
+
+## Slot `i`'s colour, for the hull's code and the seam's.
+func _set_pal(i: int, c: Color) -> void:
+	_palette[i] = c
+	_palette[i + SEAM] = c
 
 
 ## The shared slot for line colour `line`.
@@ -125,7 +141,7 @@ func _slot_for(line: Color) -> int:
 	if i < 0:
 		return 0
 	_used[i] = line
-	_palette[i] = line
+	_set_pal(i, line)
 	_shared[key] = i
 	return i
 
@@ -162,8 +178,30 @@ func pick_up() -> void:
 		m.next_pass = _hull()
 		dup.material_override = m
 		dup.set_instance_shader_parameter("index", float(_slot_for(line)))
+		for k in ["outline_shape", "outline_box", "outline_round"]:     # the part's shape, for the seam (Style.outline_shape)
+			var v = mi.get_instance_shader_parameter(k)
+			if v != null:
+				dup.set_instance_shader_parameter(k, v)
 		mi.add_child(dup)
 		_parts.append([mi, dup, line, -1])
+
+
+## The dohyo's meshes (dohyo.gd's "ink_occluders") get a depth-only copy in the ink view:
+## the hulls hide behind the clay there as in the main view, and the seams find it.
+func _pick_up_occluders() -> void:
+	for n in get_tree().get_nodes_in_group("ink_occluders"):
+		var mi := n as MeshInstance3D
+		if mi == null or mi.has_meta("inked") or not mi.is_inside_tree() or mi.get_world_3d() != _vp.world_3d:
+			continue
+		mi.set_meta("inked", true)
+		var dup := MeshInstance3D.new()
+		dup.name = "InkOccluder"
+		dup.mesh = mi.mesh
+		dup.layers = 0
+		dup.set_layer_mask_value(INK_LAYER, true)
+		dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dup.material_override = _occ_m
+		mi.add_child(dup)
 
 
 ## A glowing part's own slot: its line mixed toward its glow tint, in linear light as
@@ -189,7 +227,7 @@ func _glows() -> void:
 			var t = mi.get_instance_shader_parameter("glow_tint")
 			var tint: Color = t if t is Color else Color(0.98, 0.97, 0.95)
 			var line: Color = p[2]
-			_palette[p[3]] = line.srgb_to_linear().lerp(tint.srgb_to_linear(), k).linear_to_srgb()
+			_set_pal(p[3], line.srgb_to_linear().lerp(tint.srgb_to_linear(), k).linear_to_srgb())
 	_cm.set_shader_parameter("palette", _palette)
 	# an underwater lens (underwater.gdshader) covers the transparent pass with its screen
 	# copy, taken before it: it lays the lines in itself
@@ -210,6 +248,7 @@ func _sync() -> void:
 	if not is_instance_valid(_main_cam) or _vp == null:
 		return
 	pick_up()
+	_pick_up_occluders()
 	_glows()
 	# the main view's own pixels (its visible rect is in canvas units, which a resized
 	# window's stretch makes differ: the lines came out shifted and scaled)

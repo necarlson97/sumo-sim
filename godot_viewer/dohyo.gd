@@ -30,6 +30,7 @@ func setup(radius: float) -> void:
 	floor_material = _dohyo_mat(radius, BALE, true)
 	floor_mi.material_override = floor_material
 	floor_mi.material_override.set_shader_parameter("base_half", BASE)   # clay spilled round the foot
+	floor_mi.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
 	add_child(floor_mi)
 
 	var st := SurfaceTool.new()
@@ -44,6 +45,7 @@ func setup(radius: float) -> void:
 	mound.mesh = st.commit()
 	mound_material = _dohyo_mat(radius, BALE, false)
 	mound.material_override = mound_material
+	mound.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
 	add_child(mound)
 
 	# for the camera to slide along (camera_collide.gd): the mound and the floor
@@ -77,6 +79,7 @@ func setup(radius: float) -> void:
 	var mat := _straw_mat(true, bales.size())
 	mat.set_shader_parameter("phase", 0.5)       # bales centred on the axes: seams half a bale off
 	rope.material_override = mat
+	rope.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
 	add_child(rope)
 
 	var edge := TOP - DohyoShape.value("edge_bale_inset")
@@ -91,6 +94,7 @@ func setup(radius: float) -> void:
 		var a := i * PI / 2.0
 		bale.transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3(0, 0, 1), PI / 2.0),
 			Vector3(sin(a), 0, cos(a)) * edge)
+		bale.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
 		add_child(bale)
 
 

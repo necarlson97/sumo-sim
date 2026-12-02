@@ -123,8 +123,7 @@ static var ink_route := false
 ## the gyoji) through the ink view, tagging it INK_GROUP for ink_view.gd to pick up.
 static var ink_on := false
 const INK_GROUP := "ink_parts"
-## The ink lines' blur, px (--ink-soft=PX; ink_composite.gdshader), which the inked
-## bodies' seam lines (outline_through.gdshader `soft`) match
+## The ink lines' blur, px (--ink-soft=PX; ink_composite.gdshader)
 static var ink_soft := 1.1
 
 
@@ -155,7 +154,7 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 			o.set_shader_parameter("width", outline_width)
 			last.next_pass = o
 			last = o
-		if body:
+		if body and not ink_route:     # (inked: the seams are drawn in the ink view, ink_seam.gdshader)
 			var mark := ShaderMaterial.new()
 			mark.shader = shader("body_mark")
 			mark.render_priority = -110     # every body marked before any line reads the marks,
@@ -167,8 +166,6 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 				t.set_shader_parameter("color", line)
 				t.set_shader_parameter("width", outline_width)
 				t.render_priority = -100
-				if ink_route:
-					t.set_shader_parameter("soft", ink_soft)
 				for a in OS.get_cmdline_user_args():    # this pass coloured (outline_through.gdshader)
 					if a == "--outline-debug" or a.begins_with("--outline-debug="):
 						t.set_shader_parameter("debug", int(a.get_slice("=", 1)) if "=" in a else 1)

@@ -18,6 +18,7 @@ const CameraCollide = preload("res://camera_collide.gd")
 func setup(radius: float) -> void:
 	if not has_node("CameraCollider"):
 		CameraCollide.add_collider(self, CameraCollide.floor_shape(0.0))
+	_plane.add_to_group("ink_occluders")     # (ink_view.gd: the seams find the ground there)
 	var m := _plane.material_override as ShaderMaterial
 	m.set_shader_parameter("ring_radius", radius)
 	m.set_shader_parameter("bale", DohyoShape.value("bale_radius"))
