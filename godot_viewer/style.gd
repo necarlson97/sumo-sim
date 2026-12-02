@@ -270,6 +270,17 @@ static func screen_outline() -> MeshInstance3D:
 static var _screen_fx: CompositorEffect = null
 
 
+## Frees the screen outlines' compute passes and forgets their materials and colours
+## (the replay viewer, leaving the tree). Statics outlive the renderer at quit: held
+## there, they crashed it.
+static func release_screen_outlines() -> void:
+	if _screen_fx != null:
+		_screen_fx.release()
+		_screen_fx = null
+	_outline_mats.clear()
+	_line_colors.clear()
+
+
 ## The screen outlines' compute passes (screen_outline_fx.gd), one shared effect:
 ## put screen_outline_compositor() on the camera.
 static func screen_outline_fx() -> CompositorEffect:

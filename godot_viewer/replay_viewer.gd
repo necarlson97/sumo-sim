@@ -205,6 +205,13 @@ var world_env: WorldEnvironment   # the default sky and sun, swapped out while a
 var sun_node: DirectionalLight3D
 
 
+func _exit_tree() -> void:
+	if not embedded:
+		if cam:
+			cam.compositor = null     # (the effect stops running first)
+		Style.release_screen_outlines()     # (before quit tears the renderer down)
+
+
 func _ready() -> void:
 	# its bodies' outlines in screen space (Style.screen_scope); an embedded viewer
 	# keeps the hulls (a replay grid's cells would share the screen passes' statics)

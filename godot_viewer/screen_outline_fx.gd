@@ -18,7 +18,10 @@ extends CompositorEffect
 
 const SMOOTH_RADIUS := 2.0
 const INK_MIN := 0.01                 # a seed inks once its smoothed strength passes this
-const JFA_STEPS := [16, 8, 4, 2, 1, 1]
+# from wider than any line (a close-up's is ~20 px), with extra fine passes after (JFA+2):
+# from 16, with one extra 1, the field went wrong far from a chain of seeds, wedges
+# bitten out of a wide line's outer edge
+const JFA_STEPS := [64, 32, 16, 8, 4, 2, 1, 2, 1]
 
 var seed_a_tex := Texture2DRD.new()   # for the outline passes
 var seed_b_tex := Texture2DRD.new()
@@ -35,6 +38,7 @@ var _shaders := {}                    # name -> shader RID
 var _pipes := {}                      # name -> pipeline RID
 var _sampler := RID()
 var _tex := {}                        # name -> texture RID
+var _made: Array[RID] = []            # every texture made, resizes' old ones too (freed in release)
 var _size := Vector2i.ZERO
 var _pending := Vector2i.ZERO
 
@@ -79,8 +83,8 @@ func _compile(path: String) -> RID:
 
 
 func _make_targets(size: Vector2i) -> void:
-	# (old ones are not freed here: a Texture2DRD frees what it held when given a new
-	# one, and freeing them too was an error; the unexposed ones leak on a resize)
+	# (old ones are not freed here: freeing them mid-frame was an error; release() frees
+	# every one made)
 	var fmt := RDTextureFormat.new()
 	fmt.format = RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT
 	fmt.width = size.x
@@ -89,12 +93,43 @@ func _make_targets(size: Vector2i) -> void:
 		| RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT
 	for name in ["seed_a", "seed_b", "seed_a2", "seed_b2", "field0", "field1", "pfield0", "pfield1"]:
 		_tex[name] = _rd.texture_create(fmt, RDTextureView.new())
+		_made.append(_tex[name])
 	seed_a_tex.texture_rd_rid = _tex["seed_a2"]
 	seed_b_tex.texture_rd_rid = _tex["seed_b2"]
 	# the field: init into field0, then each step swaps
 	field_tex.texture_rd_rid = _tex["field0" if JFA_STEPS.size() % 2 == 0 else "field1"]
 	prio_tex.texture_rd_rid = _tex["pfield0" if JFA_STEPS.size() % 2 == 0 else "pfield1"]
 	_size = size
+
+
+## Frees everything on the GPU (Style.release_screen_outlines, as the replay viewer
+## leaves). Without it the effect, held by a static, outlived the renderer: leaked
+## pipelines and uniform sets, and a crash at exit.
+func release() -> void:
+	RenderingServer.call_on_render_thread(_release)
+
+
+func _release() -> void:
+	if _rd == null:
+		return
+	for t in [seed_a_tex, seed_b_tex, field_tex, prio_tex]:
+		t.texture_rd_rid = RID()
+	for p in _pipes.values():
+		if p.is_valid():
+			_rd.free_rid(p)
+	for sh in _shaders.values():
+		if sh.is_valid():
+			_rd.free_rid(sh)     # (its cached uniform sets go with it)
+	for t in _made:
+		if _rd.texture_is_valid(t):
+			_rd.free_rid(t)
+	if _sampler.is_valid():
+		_rd.free_rid(_sampler)
+	_pipes.clear()
+	_shaders.clear()
+	_made.clear()
+	_tex.clear()
+	_sampler = RID()
 
 
 func _resize_later(size: Vector2i) -> void:
