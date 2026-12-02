@@ -54,24 +54,7 @@ const GRID := 12
 
 static var _textures := {}
 static var _meshes := {}
-static var _art_shaders := {}     # screen outlines or not -> face_art.gdshader as _art() makes it
-
-
-## face_art.gdshader, except with screen outlines (Style.screen_outlines(), when the
-## face is made): then it leaves the stencil alone, so the screen-space line covers art
-## reaching past the head's edge (as outline_late.gdshader did over its mark) and
-## stays off the art on the head, whose samples keep the body's mark (an eye there
-## was eaten into).
-static func _art() -> Shader:
-	var screen := Style.screen_outlines()
-	if not _art_shaders.has(screen):
-		var sh: Shader = load("res://face_art.gdshader")
-		if screen:
-			var bare := Shader.new()
-			bare.code = sh.code.replace("stencil_mode write, compare_always, 61;", "")
-			sh = bare
-		_art_shaders[screen] = sh
-	return _art_shaders[screen]
+static var _art_shader: Shader = load("res://face_art.gdshader")
 
 var eyes_rest: String
 var mouth_rest: String
@@ -227,7 +210,7 @@ func _layer(depth: int, mirrored: bool) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh(depth, mirrored)
 	var m := ShaderMaterial.new()
-	m.shader = _art()      # flat ink, like the UI; rides the skin (skin.gd)
+	m.shader = _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
 	m.render_priority = depth
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

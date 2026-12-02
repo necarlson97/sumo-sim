@@ -57,7 +57,7 @@ mode a copy of the replay) and copies the folder's path. When the user hands you
 with `.venv\Scripts\python.exe scripts\snip_check.py DIR`: it renders the region again
 (`--snip=DIR\snip.json --shot=...`, which restores all of that and crops) and diffs it against
 `region.png` (expect mean 0.00: tested exact on plain, venue mid-shake, 1080p and live snips);
-any flag it doesn't know goes to the viewer, so `snip_check.py DIR --outlines=hull` shows what a
+any flag it doesn't know goes to the viewer, so `snip_check.py DIR --outline-over=0` shows what a
 change does to that exact frame (`compare_variant.png`: shown | rendered | difference x4).
 `--crop=x,y,w,h` crops any still; `--snip-test=T:x,y,w,h` takes a snip unattended and quits.
 Viewer flags go after `--`, e.g. `-- --replay=F:\abs\path.json`, `-- --open[=F:\dir]`
@@ -79,16 +79,8 @@ geometry (`outline_through.gdshader`, after a stencil mark, `body_mark.gdshader`
 `--outline-debug` paints that pass magenta, `--outline-debug=2` colours every pixel
 its hull covers by why it is or isn't drawn. The lines also go over a body's own
 face art (`outline_late.gdshader`) and the floor icons; `--outline-over=0` turns
-that off to compare. In the replay viewer (not embedded) the bodies' outlines are drawn in screen
-space instead (`docs/screen_outlines.md`: how, and what we learned; `Style.screen_scope`: every other
-scene, embedded viewers and stat-card portraits keep the hulls; `--outlines=hull` brings them back, ~2 ms less
-GPU): body ids and a line-colour slot in the toon's roughness (`Style.screen_tag`), compute passes
-(`screen_outline_fx.gd`) seed the lines one row per edge, fit each seed's point to its neighbours' edge line
-and jump-flood two fields, plain nearest and front-first; `screen_outline_seedline.gdshaderinc` picks among
-both fields' seeds round each pixel. `--outline-debug=N` modes in its header (19 seeds, 21 the chosen seed's
-strength / width / distance as numbers), `--gpu-bench=S` frame times, `--outline-width=M` the line's width
-(0.0075 m, 0.75 of the hulls'), `--outline-soft=PX` fades both its edges over PX px (2; 1 crisp), the inner
-one into the outlined body's colour. `--outlines=hull` overrides a snip's own mode (snip_check.py). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
+that off to compare. Screen-space outlines were tried instead of hulls and dropped (2026-12-01;
+`docs/screen_outlines.md`: what we learned, and the commit to start from). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
 the screen for S seconds, saving the frames either side of any jump to DIR (`sky_jump_NNNN_a/b.png`):
 for chasing the intermittent cloud flicker (not caught in 2 x 2 min paused on Caldera, cards on or off). The sagari (`sagari.gd`) can be
 torn off for a shot with `--tear-sagari=S` (X in the viewer), and drawn stiff or as

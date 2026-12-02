@@ -14,14 +14,11 @@ extends RefCounted
 ## MORO_GREEN instead.
 ##
 ## outline.gdshader paints it from one instance uniform per mesh (`glow` 0..1), so
-## the shared materials stay shared; with screen-space outlines each hand has a line
-## colour slot of its own (Style.screen_tag `own`), set to the same mix every frame.
+## the shared materials stay shared.
 ##
 ##   var gg := GripGlow.new()
 ##   gg.setup(geoms, events_entry, stride, dt, motion_fields)
 ##   ... gg.update(play_time) every frame
-
-const Style = preload("res://style.gd")
 
 const GLOW_MAX := 1.0         # how white a full hold's outline gets
 const BREAK := 0.07           # m of stretch: GripConfig.reach_flesh and a bit (a mawashi hold reaches 0.085)
@@ -122,8 +119,3 @@ func update(t: float) -> void:
 				var neg := MORO_GREEN if c.s < GREY_SAT else Color(1.0 - c.r, 1.0 - c.g, 1.0 - c.b)
 				tint = WHITE.lerp(neg, m * (0.5 - 0.5 * cos(TAU * MORO_RATE * t)))
 		mi.set_instance_shader_parameter("glow_tint", tint)
-		if int(mi.get_meta("line_slot", -1)) >= 0:
-			# the screen outlines: the hand's own line colour, mixed as outline.gdshader does (linear)
-			var base: Color = mi.get_meta("line_base")
-			var lin := base.srgb_to_linear().lerp(tint.srgb_to_linear(), k * GLOW_MAX)
-			Style.set_line_slot(int(mi.get_meta("line_id")), int(mi.get_meta("line_slot")), lin.linear_to_srgb())

@@ -81,11 +81,7 @@ func setup(data: Dictionary, prefix: String, info: Dictionary, pose: String, fac
 
 	var root := Node3D.new()
 	add_child(root)
-	# hull outlines: its own world has no screen outline passes (Style.screen_scope)
-	var scope := Style.screen_scope
-	Style.screen_scope = false
 	_build_body(data, prefix, info, root)
-	Style.screen_scope = scope
 	# keep the screen-space hatching (see look.gdshaderinc) the same size on screen
 	for mi in _meshes(root):
 		mi.set_instance_shader_parameter("hatch_px", res_scale)

@@ -44,17 +44,7 @@ static func add(g: Dictionary, pivot: Node3D, info: Dictionary) -> void:
 	if gname.ends_with("_chest"):
 		var c := tone(skin, RED_SHIFT)
 		for s in [-1.0, 1.0]:
-			var nip := _nipple(r, h, s * NIPPLE_SIDE * r, c)
-			if Style.screen_outlines():
-				# part of its wrestler's body in the id buffer (screen_outline_seedline.gdshaderinc),
-				# not a "mute" part: it lies flush, so it makes no line of its own, and a
-				# line crossing it covers it as it covers the skin round it (as mute it
-				# took none, a pink spot over the line)
-				var m: ShaderMaterial = (nip.material_override as ShaderMaterial).duplicate()
-				m.set_shader_parameter("line_kind", 2)
-				nip.material_override = m
-				Style.screen_tag(nip, {"a_": 0, "b_": 1}.get(gname.substr(0, 2), 3), skin)     # (the skin's line: it lies in the skin)
-			pivot.add_child(nip)
+			pivot.add_child(_nipple(r, h, s * NIPPLE_SIDE * r, c))
 	else:
 		pivot.add_child(_belly_button(r, h, _button_art(info), tone(skin, 0.0)))
 

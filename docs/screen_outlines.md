@@ -1,14 +1,17 @@
-# Bodies' outlines in screen space
+# Bodies' outlines in screen space (tried, dropped)
 
-The replay viewer draws the bodies' ink outlines in screen space instead of with
-inverted hulls (since 2026-12-01; `--outlines=hull` brings the hulls back, and every
-other scene, embedded viewers and stat-card portraits still use them, `Style.screen_scope`).
-Hulls misbehave where bodies meet other geometry or each other (they need
-`outline_through.gdshader` and `outline_late.gdshader` to carry the line on), and
-their width and ends can't be shaped. Screen-space lines are one place to decide all
-of that.
+On 2026-12-01 the replay viewer briefly drew the bodies' ink outlines in screen space
+instead of with inverted hulls, then went back to the hulls: every fix to the screen
+lines turned up another edge case (aliasing, light rims against icons, wedges, bumps),
+where the hulls get edges right from the rasteriser for free. The work is in git:
+`git show 48df64c` is its last state (seeded lines, soft edges, grip glow on own
+colour slots), reverted in the commit after it. Restore from there if trying again.
 
-## How it works
+The idea: hulls misbehave where bodies meet other geometry or each other (they need
+`outline_through.gdshader` and `outline_late.gdshader` to carry the line on), and their
+width and ends can't be shaped; screen-space lines are one place to decide all that.
+
+## How it worked
 
 - **Ids:** `toon.gdshader` writes each body pixel's id into the normal-roughness
   buffer's roughness, `127 - 8 * bucket - 2 * slot` in 1/127ths. Bucket 0 is not a body,
@@ -63,4 +66,10 @@ right, that apply to any change here:
   `--outline-debug=8 / 19 / 21` (ink, seeds, the chosen seed's numbers) found every bug
   above; reading pixel values beats eyeballing downscaled crops.
 
-Cost: ~5.4 ms GPU at 1280x720 against the hulls' 3.3 ms (`--gpu-bench=S`).
+Cost: ~5.4 ms GPU at 1280x720 against the hulls' 3.3 ms (`--gpu-bench=S`, kept).
+
+What was still wrong when it was dropped: aliasing and light rims where a line met
+another surface at a slant or an icon (snip 20261201_205017), and a contact line where
+skin sits on a tucked mawashi that the hull doesn't draw. Lessons that carry over to the
+hulls: snips plus `snip_check.py` and pixel dumps are the way to chase these; transparent
+passes at one priority sort unstably.

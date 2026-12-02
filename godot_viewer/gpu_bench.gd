@@ -1,7 +1,6 @@
 ## `-- --gpu-bench=S` (replay viewer): vsync off, a second to settle, then S
 ## seconds of the window's measured GPU and CPU render times; prints the mean and
-## median of each and quits. Run it once per setting to compare them (as
-## the screen outlines against `--outlines=hull`).
+## median of each and quits. Run it once per setting to compare them.
 extends Node
 
 var seconds := 5.0
