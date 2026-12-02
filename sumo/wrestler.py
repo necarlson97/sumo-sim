@@ -130,45 +130,7 @@ TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
 RUN_FOOT_SPEED = 20.0
 FEET_MASK = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
 RUN_PD_FF = 1.0               # x the joint PD's velocity target at the jog (Wrestler.qd_des)
-# Open limits (A/B 2026-11-26, docs/experiments.md "What holds the ramp at ~1.35 m/s?"):
-# SUMO_OPEN_LIMITS=1 opens what the jog opens whatever the gait is doing, so a walk command near
-# +1 isn't held to smoothing limits no person has: the hands' and feet's target slew at
-# OPEN_TARGET_SPEED (a punch's hand ~8-10 m/s, a sprinter's swing foot ~2x the body), the feet's
-# orientation slew at its jog top, the joint PD's velocity target in full (RUN_PD_FF). The
-# jitter that the slew smoothed is priced instead (Stage.posture_terms "jitter", SUMO_TARGET_JITTER).
-# (or a comma list of the parts: slew, angle, pd)
-_OPEN = os.environ.get("SUMO_OPEN_LIMITS", "")
-_OPEN_PARTS = {"slew", "angle", "pd"} if _OPEN in ("1", "all") else set(x for x in _OPEN.split(",") if x and x != "0")
-OPEN_LIMITS = "slew" in _OPEN_PARTS
-OPEN_ANGLE = "angle" in _OPEN_PARTS
-OPEN_PD = "pd" in _OPEN_PARTS
-OPEN_TARGET_SPEED = np.array([15.0, 15.0, 15.0, 15.0, 1.5])
-# Target filter (2026-11-26, docs/experiments.md "Opening the slew"): SUMO_TARGET_FILTER=HZ runs the
-# hands' and feet's asked targets through two first-order low-pass poles at HZ in place of their speed
-# cap (kept only as a safety stop, OPEN_TARGET_SPEED): a fast smooth move passes a few tens of ms late
-# at nearly full speed, a step-to-step alternation is cut (+-10 cm -> +-3 cm at 10 Hz). 0 / unset: off.
-# "FROM:TO" (Hz) instead: the cutoff moves FROM -> TO with OPEN_K (the cap opening with it, by
-# SUMO_OPEN_LIMITS=slew), so the big moves are always smoothed by one or the other; the cap is then
-# not opened outright (the ramped A/B, 2026-11-26). 25 Hz at 50 Hz control is ~1 ms of lag.
-_TF = os.environ.get("SUMO_TARGET_FILTER", "0") or "0"
-TARGET_FILTER_RAMP = tuple(float(x) for x in _TF.split(":")) if ":" in _TF else None
-TARGET_FILTER = TARGET_FILTER_RAMP[0] if TARGET_FILTER_RAMP else float(_TF)
-# SUMO_TARGET_FIR=2 | 3 instead: each asked target averaged over the last 2 control steps (10 ms late,
-# a step-to-step alternation gone) or 1-2-1 over 3 (20 ms): no lag worth the name on a small correction,
-# which the 6 Hz filter's ~50 ms broke untrained (stand 10/12 -> 1/12 under shoves).
-TARGET_FIR = int(os.environ.get("SUMO_TARGET_FIR", "0") or 0)
 LIMB_ROWS = np.array([True, True, True, True, False])[:, None]
-# how far open, 0..1: 1 unless SUMO_OPEN_RAMP="DELAY,SPAN" (training steps from the run's first
-# set_progress) eases it in (SumoEnv.set_progress sets it in every worker, rehearsal ones too).
-# Opened at once, the 2026-11-26 run policy fell in ~1.4 s everywhere: its foot commands' jitter,
-# smoothed by the slew, went straight to the IK and the PD's velocity target.
-OPEN_K = 0.0 if os.environ.get("SUMO_OPEN_RAMP") else float(os.environ.get("SUMO_OPEN_K", "") or 1.0)   # (SUMO_OPEN_K: judge at a given opening)
-# The PD's velocity target on its own schedule (OPEN_PD, after the slew; 2026-11-26):
-# SUMO_PD_RAMP="FROM,TO" in rung steps (train.py's set_progress count, so it carries across the
-# ladder's chunks, each its own process) eases OPEN_PD_K 0 -> 1; SUMO_PD_K judges at a given share.
-# Processes that never get set_progress (the ladder's evals) judge at SUMO_PD_K, else fully open.
-OPEN_PD_K = float(os.environ.get("SUMO_PD_K", "") or 1.0)
-PD_SCHEDULED = bool(os.environ.get("SUMO_PD_RAMP") or os.environ.get("SUMO_PD_K"))
 ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch
 # extra rad/s the feet's orientation may turn at the jog (x Gait.jog): a running foot pitches at up
 # to ~9 rad/s (the Mixamo clips at 4.5 m/s; sprinters' ankles ~18), and 6 put the ankle's target half
@@ -516,44 +478,21 @@ class Wrestler:
         twist, gaze, pitch = a[A_TWIST] * TWIST_RANGE, a[A_GAZE] * GAZE_RANGE, a[A_PELVIS] * PELVIS_PITCH_RANGE
         gaze = gaze + np.array([0.0, self.gaze_pitch_offset])
         pitch = pitch + self.pelvis_pitch_offset
-        self.targets_cmd = new_t.copy()          # (asked, before the slew: the jitter cost reads it)
+        self.targets_cmd = new_t.copy()          # (asked, before the slew: reach ghosts read it)
         self.foot_rot_cmd = foot_rot.copy()
         self.gaze_cmd = np.array(gaze, dtype=float)
         if self.hb is not None:                  # sumo/human.py's schedule: its filter and slews
             new_t, foot_rot, twist, gaze, pitch = self._human_targets(new_t, foot_rot, twist, gaze, pitch, dt)
-        elif TARGET_FIR:                           # (_tf1, _tf2: the last two asked targets)
-            if dt is not None:
-                x1, x2 = self._tf1, self._tf2
-                f = 0.5 * (new_t + x1) if TARGET_FIR == 2 else 0.25 * (new_t + 2.0 * x1 + x2)
-                self._tf1, self._tf2 = new_t.copy(), x1
-                new_t = np.where(LIMB_ROWS, f, new_t)
-            else:
-                self._tf1, self._tf2 = new_t.copy(), new_t.copy()
-        elif TARGET_FILTER > 0.0:
-            if dt is None:
-                self._tf1, self._tf2 = new_t.copy(), new_t.copy()
-            else:
-                fc = TARGET_FILTER
-                if TARGET_FILTER_RAMP:
-                    fc = TARGET_FILTER_RAMP[0] + OPEN_K * (TARGET_FILTER_RAMP[1] - TARGET_FILTER_RAMP[0])
-                al = 1.0 - np.exp(-2.0 * np.pi * fc * dt)
-                self._tf1 = self._tf1 + al * (new_t - self._tf1)
-                self._tf2 = self._tf2 + al * (self._tf1 - self._tf2)
-                new_t = np.where(LIMB_ROWS, self._tf2, new_t)
         if dt is not None and self.hb is None:
             step = new_t - self.targets_local
             n = np.linalg.norm(step, axis=1, keepdims=True)
             jog = self.gait.jog
             lim = (TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) if jog > 0.0 else TARGET_SPEED
-            if OPEN_LIMITS:
-                lim = np.maximum(lim, TARGET_SPEED + OPEN_K * (OPEN_TARGET_SPEED - TARGET_SPEED))
-            if (TARGET_FILTER > 0.0 and not TARGET_FILTER_RAMP) or TARGET_FIR:
-                lim = np.maximum(lim, OPEN_TARGET_SPEED)
             lim = lim * dt
             lim = lim[:, None]
             new_t = self.targets_local + step * np.minimum(1.0, lim / np.maximum(n, 1e-9))
             da = ANGLE_SPEED * dt
-            df = (ANGLE_SPEED + RUN_FOOT_ANGLE_SPEED * (max(jog, OPEN_K) if OPEN_ANGLE else jog)) * dt
+            df = (ANGLE_SPEED + RUN_FOOT_ANGLE_SPEED * jog) * dt
             foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -df, df)
             twist = self.twist + clamp(twist - self.twist, -da, da)
             gaze = self.gaze + clip(gaze - self.gaze, -da, da)
@@ -715,7 +654,7 @@ class Wrestler:
         if self.hb is not None:                  # (sumo/human.py: the velocity target's share outside the jog)
             jog = max(self.gait.jog, self.hb.vel_share)
         else:
-            jog = max(self.gait.jog, OPEN_PD_K if PD_SCHEDULED else OPEN_K) if OPEN_PD else self.gait.jog
+            jog = self.gait.jog
         q_prev = self.q_des if jog > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
         self.plan(d)
         self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None

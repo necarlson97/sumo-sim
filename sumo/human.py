@@ -8,7 +8,7 @@ factor owns a window of H and lerps across it; `body_at(h)` resolves every value
 - `HumanBody`: the resolved values; `Wrestler.set_human` and `SumoEnv._apply_human` take them.
 - `SumoEnv.set_human(level, spread)`: the following episodes each draw h from
   [level - spread, level] (clipped at 0) and run at it, both wrestlers alike. Never set: the
-  body is exactly as before (no schedule; the SUMO_OPEN_* / SUMO_TARGET_FILTER switches apply).
+  body is exactly as before (no schedule: wrestler.py's own slews).
 - `Pacer`: train.py's rule for moving H by the rehearsed stages' success.
 - The state (level, high water, references, history) lives in `state_path(wrestler)`, shared
   by every rung and chunk of a ladder; ladder evals, live.py and probe.py read its level.

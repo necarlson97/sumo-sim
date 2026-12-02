@@ -109,16 +109,6 @@ def _wrap(a):
 
 
 ACTION_BOUND_WEIGHT = 0.05   # per (unit beyond +-1)^2, summed over action dims
-# Target jitter (A/B 2026-11-26, with wrestler.OPEN_LIMITS / TARGET_FILTER; docs/experiments.md
-# "Opening the slew"): SUMO_TARGET_JITTER=W charges W x the mean over hands and feet of
-# max(0, a - JITTER_FREE) / JITTER_ACC, a = the asked target's second difference (m/s^2, heading
-# frame): linear and uncapped, so it always pushes toward smoother commands. A person's swing foot or
-# punch peaks ~100-300 m/s^2 (free); the 2026-11-26 run policy asked a median ~550 (feet, running),
-# ~1000 (drills_advanced). (The first form, (a / 100)^2 capped at 25, had no gradient past 500 m/s^2
-# and the arm got jerkier.) 0 / unset: off.
-TARGET_JITTER = float(os.environ.get("SUMO_TARGET_JITTER", "0") or 0.0)
-JITTER_FREE = 300.0
-JITTER_ACC = 100.0
 
 
 class Stage:
@@ -486,15 +476,6 @@ class Stage:
                 self._head_avg = 0.0
             self._head_avg += min(env.dt / self.head_window, 1.0) * (head - self._head_avg)
             head = max(0.0, self._head_avg - self.head_allow)
-        jitter = 0.0
-        if TARGET_JITTER > 0.0:           # the hands' and feet's asked targets' 2nd difference
-            tc = w.targets_cmd[:4]
-            if env.t <= env.dt + 1e-9 or getattr(self, "_tc_prev", None) is None:
-                self._tc_prev = (tc.copy(), tc.copy())
-            p1, p2 = self._tc_prev
-            acc = np.linalg.norm(tc - 2.0 * p1 + p2, axis=1) / env.dt ** 2
-            jitter = float(np.mean(np.maximum(acc - JITTER_FREE, 0.0) / JITTER_ACC))
-            self._tc_prev = (tc.copy(), p1)
         raw = env.raw_action
         excess = np.maximum(np.abs(raw) - 1.0, 0.0)
         # (the forward walk command is a speed up to GaitParams.c_top: only its excess past that)
@@ -504,9 +485,6 @@ class Stage:
         t["effort"], t["jerk"], t["bound"] = -0.2 * effort, -0.05 * jerk, -bound
         t["head"] = -self.head_scale * cfg.head_jitter_weight * head
         total = t["effort"] + t["jerk"] + t["head"] + t["bound"]
-        if TARGET_JITTER > 0.0:
-            t["jitter"] = -TARGET_JITTER * jitter
-            total += t["jitter"]
         # held tension (sumo/human.py "cocontraction"): the effort actions themselves, over a free resting
         # tone, equal per effector; linear, so exploration noise on the effort adds nothing on average.
         # "effort" above reads the torque produced, which a stiff joint on target hardly makes.

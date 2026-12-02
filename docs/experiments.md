@@ -1137,6 +1137,12 @@ What it lost is recovering from shoves; still well below the control at 10M, tho
 climbing back. Not tried yet: the PD's velocity target (the brake toward standing still on every fast
 joint), the likeliest thing still holding back quick catch steps.
 
+**Switches removed (2026-12-01).** `sumo/human.py`'s schedule took these over (its filter, slews and the PD's
+velocity share), and the ladder never set them again: `SUMO_OPEN_LIMITS`, `SUMO_OPEN_RAMP`, `SUMO_OPEN_K`,
+`SUMO_PD_RAMP`, `SUMO_PD_K`, `SUMO_TARGET_FILTER`, `SUMO_TARGET_FIR` and `SUMO_TARGET_JITTER` are gone
+(seeded episodes at H none / 0.3 / 0.587 matched to the bit before and after). The code as tested is
+in commit 2327cfd's tree (`git show 2327cfd:sumo/wrestler.py`).
+
 ## A spinal layer under the policy? (2026-12-01): smoother, but it can't catch a shove; removed
 
 **Question.** The run rung's policy dithers: its foot targets alternate step to step (lag-1
