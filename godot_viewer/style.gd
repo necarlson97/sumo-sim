@@ -332,8 +332,11 @@ static var _outline_mats: Array = []   # the screen outline passes, told the col
 ## others 3) and a slot for its line colour, line_color(c), the hull's exact ink, so
 ## the line is the hull's colour whatever the light (it was the lit colour on screen,
 ## darkened: lighter than the hull's, and specked where that pixel was atypical).
-## Four slots a wrestler; past that, the nearest colour's.
-static func screen_tag(mi: MeshInstance3D, id: int, c: Color) -> void:
+## Four slots a wrestler; past that, the nearest colour's. `own`: a slot of its own
+## (while there is room), for a line recoloured on its own (set_line_slot: a holding
+## hand's glow, grip_glow.gd); the mesh's metas "line_id" / "line_slot" / "line_base"
+## say which (slot -1: none of its own).
+static func screen_tag(mi: MeshInstance3D, id: int, c: Color, own := false) -> void:
 	var lc := line_color(c)
 	var list: Array = _line_colors.get(id, [])
 	var slot := -1
@@ -343,11 +346,24 @@ static func screen_tag(mi: MeshInstance3D, id: int, c: Color) -> void:
 		if d < best:
 			best = d
 			slot = i
-	if best > 1e-4 and list.size() < 4:     # a new colour, and room for it
+	var owned := own and list.size() < 4
+	if owned or best > 1e-4 and list.size() < 4:     # its own, or a new colour, and room for it
 		list.append(lc)
 		slot = list.size() - 1
 	_line_colors[id] = list
 	mi.set_instance_shader_parameter("line_id", float(id * 4 + slot))
+	mi.set_meta("line_id", id)
+	mi.set_meta("line_slot", slot if owned else -1)
+	mi.set_meta("line_base", lc)
+	_push_line_colors()
+
+
+## Recolours wrestler `id`'s line slot `slot` (screen_tag's `own`) to `c`.
+static func set_line_slot(id: int, slot: int, c: Color) -> void:
+	var list: Array = _line_colors.get(id, [])
+	if slot < 0 or slot >= list.size() or list[slot] == c:
+		return
+	list[slot] = c
 	_push_line_colors()
 
 

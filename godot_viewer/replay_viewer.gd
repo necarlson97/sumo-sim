@@ -882,7 +882,9 @@ func _build(data: Dictionary, path: String) -> bool:
 		var gname: String = g["name"]
 		if Style.screen_outlines():     # which wrestler and part colour, for the screen outlines
 			var rgba: Array = g["rgba"]
-			Style.screen_tag(mi, {"a_": 0, "b_": 1}.get(gname.substr(0, 2), 3), Color(rgba[0], rgba[1], rgba[2]))
+			# (the hands each a slot of their own: their lines glow while they hold, grip_glow.gd)
+			Style.screen_tag(mi, {"a_": 0, "b_": 1}.get(gname.substr(0, 2), 3), Color(rgba[0], rgba[1], rgba[2]),
+				gname.ends_with("hand_l") or gname.ends_with("hand_r"))
 		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)
 		var part := gname.substr(gname.find("_") + 1)
 		var pre := gname.substr(0, gname.find("_") + 1)
