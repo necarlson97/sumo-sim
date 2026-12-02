@@ -141,6 +141,7 @@ func _make(v: Node) -> void:
 	_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_under.extra_cull_margin = 16384.0
 	_under.visible = false
+	_under.add_to_group("ink_lens")     # (ink_view.gd hands it the ink lines)
 	put(_under)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(size, size)

@@ -6,7 +6,11 @@
 // lighter looking up, the whole is colour-graded (desaturated, tinted toward
 // the water, shadows lifted) and a gradient vignette darkens the corners
 // toward the deep colour. With `bounds` the water is a tank (aquarium.gd):
-// only a ray's stretch inside its walls fogs.
+// only a ray's stretch inside its walls fogs. The screen copy is taken before
+// anything transparent draws, so the bodies' ink lines (ink_view.gd's composite, a
+// transparent pass) are laid in here instead, at the lens's own uv, depth tested as
+// ink_composite.gdshader is: ink_view.gd sets `ink_tex` / `ink_palette` / `ink_on` on
+// every mesh in the "ink_lens" group.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 
@@ -27,6 +31,9 @@ uniform float lift = 0.06;            // toward the up-colour in the shadows
 uniform float barrel = 0.18;          // distortion: + bows out
 uniform vec2 vignette = vec2(0.45, 1.05);   // radius (of the half-diagonal) where it starts and is full
 uniform float vignette_amount = 0.65;
+uniform sampler2D ink_tex : filter_nearest;     // ink_fx.gd's out_tex (palette index, cover, nearest depth, depth)
+uniform vec4 ink_palette[32];
+uniform bool ink_on = false;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -41,6 +48,13 @@ void fragment() {
 
 	vec3 col = textureLod(screen, uv, 0.0).rgb;
 	float depth = textureLod(depth_tex, uv, 0.0).r;
+	if (ink_on) {
+		ivec2 isz = textureSize(ink_tex, 0);
+		vec4 o = texelFetch(ink_tex, clamp(ivec2(uv * vec2(isz)), ivec2(0), isz - 1), 0);
+		if (o.y > 0.0 && o.x >= 0.0 && depth <= o.z + 1e-5) {     // (reverse z: nothing nearer stands there)
+			col = mix(col, ink_palette[clamp(int(o.x + 0.5), 0, 31)].rgb, clamp(o.y, 0.0, 1.0));
+		}
+	}
 	vec4 vp = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, depth, 1.0);
 	vp.xyz /= vp.w;
 	float d = length(vp.xyz);

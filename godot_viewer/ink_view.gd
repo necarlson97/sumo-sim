@@ -190,6 +190,17 @@ func _glows() -> void:
 			var line: Color = p[2]
 			_palette[p[3]] = line.srgb_to_linear().lerp(tint.srgb_to_linear(), k).linear_to_srgb()
 	_cm.set_shader_parameter("palette", _palette)
+	# an underwater lens (underwater.gdshader) covers the transparent pass with its screen
+	# copy, taken before it: it lays the lines in itself
+	for n in get_tree().get_nodes_in_group("ink_lens"):
+		var mi := n as MeshInstance3D
+		var lm := mi.material_override as ShaderMaterial if mi else null
+		if lm == null or not mi.is_visible_in_tree():
+			continue
+		if lm.get_shader_parameter("ink_tex") != _fx.out_tex:
+			lm.set_shader_parameter("ink_tex", _fx.out_tex)
+			lm.set_shader_parameter("ink_on", true)
+		lm.set_shader_parameter("ink_palette", _palette)
 
 
 ## The ink camera matches the main one (after this frame's camera moves, shake
