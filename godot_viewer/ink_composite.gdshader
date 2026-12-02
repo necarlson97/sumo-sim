@@ -14,7 +14,7 @@ uniform sampler2D ink_tex : filter_nearest;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;     // (for its size only)
 uniform vec4 palette[32];        // sRGB in: Godot linearises a Color on its way into a vec4 uniform
 uniform bool ink_set = false;
-uniform float soft = 1.5;        // px: a Gaussian blur of the lines, sigma soft / 2 (--ink-soft=PX; 0 none)
+uniform float soft = 1.1;        // px: a Gaussian blur of the lines, sigma soft / 2 (--ink-soft=PX; 0 none)
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
