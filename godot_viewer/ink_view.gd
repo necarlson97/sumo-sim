@@ -82,6 +82,9 @@ func setup(main_cam: Camera3D) -> void:
 	_cm.set_shader_parameter("ink_tex", _fx.out_tex)
 	_cm.set_shader_parameter("palette", _palette)
 	_cm.set_shader_parameter("ink_set", true)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ink-soft="):     # a blur of the lines, px (being tried)
+			_cm.set_shader_parameter("soft", float(a.get_slice("=", 1)))
 	_quad.material_override = _cm
 	main_cam.add_child(_quad)
 	RenderingServer.frame_pre_draw.connect(_sync)

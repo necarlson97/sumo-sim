@@ -14,8 +14,8 @@ const DISC_STEPS := [32, 16, 8, 4, 2, 1, 1]
 
 var out_tex := Texture2DRD.new()
 ## --ink-fade=FULL,GONE (px): lines fade by their own thickness on screen, full at FULL
-## wide, gone at GONE (ink_open.comp); off (0, 0) by default, being tried
-var fade := Vector2.ZERO
+## wide, gone at GONE (ink_open.comp); 0,0 turns it off
+var fade := Vector2(2.0, 0.75)
 
 var _rd: RenderingDevice
 var _shader := RID()
