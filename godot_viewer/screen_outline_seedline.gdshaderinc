@@ -44,6 +44,7 @@ uniform bool line_colors_set = false;
 uniform float soft = 2.0;            // px over which both a line's edges fade (--outline-soft=PX; 1: anti-aliased only, the inner edge the masks')
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D nr_tex : hint_normal_roughness_texture, filter_nearest;
+uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;     // the opaque scene: the bodies' colour under a soft inner edge
 // the compute passes' results (screen_outline_fx.gd)
 uniform sampler2D seed_a_tex : filter_nearest;     // pos.xy, u.xy
 uniform sampler2D seed_b_tex : filter_nearest;     // strength (smoothed), width px, stored depth, colour index
@@ -95,17 +96,20 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 	// surface's seeds share a bucket: by depth alone they scattered); else the one
 	// covering most (in a partly covered rim the line that covers most shows, or the
 	// front line's light rim lay inside the other line)
-	// far from every line (most of the screen): the nearest seed is past twice its
-	// line's width, and every other is farther still (widths nearby differ by
-	// depth, not by twice)
+	// far from every line (most of the screen): the nearest seed, and the front-first
+	// field's, both past twice their lines' widths (by the nearest alone, a thin
+	// line's seed near a wide one's outer edge ended the search there: wedges bitten
+	// out of the wide line)
 	vec4 f0 = texelFetch(field_tex, ip, 0);
 	if (f0.x < 0.0) {
 		return vec4(-1.0);
 	}
 	float w0 = texelFetch(seed_b_tex, ivec2(f0.xy), 0).g;
-	vec4 a0 = texelFetch(seed_a_tex, ivec2(f0.xy), 0);
-	float d0 = length(vec2(ip) - a0.xy);
-	if (d0 > 2.0 * w0 + 1.0) {
+	float d0 = length(vec2(ip) - texelFetch(seed_a_tex, ivec2(f0.xy), 0).xy);
+	vec4 fp = texelFetch(prio_tex, ip, 0);
+	bool prio_near = fp.x >= 0.0 && length(vec2(ip) - texelFetch(seed_a_tex, ivec2(fp.xy), 0).xy)
+		<= 2.0 * texelFetch(seed_b_tex, ivec2(fp.xy), 0).g + 1.0;
+	if (d0 > 2.0 * w0 + 1.0 && !prio_near) {
 		return vec4(-1.0);
 	}
 	ivec2 hi = textureSize(field_tex, 0) - 1;
@@ -129,7 +133,9 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 			// dying fold narrows to nothing. Round ends past a line's last seed
 			float w = cb.g * smoothstep(0.15, 0.5, cb.r);
 			float d = length(vec2(ip) - ca.xy);
-			float sf = max(soft, 1.0);
+			// (no softer than the line is wide: a far line a pixel wide, faded over
+			// more, never reached full ink and washed out to a light band)
+			float sf = clamp(soft, 1.0, max(w, 1.0));
 			float cv = clamp((w - d) / sf + 0.5, 0.0, 1.0);
 			// soft: ink reaches soft / 2 onto the outlined surface itself (drawn in
 			// front of it, `on_own`; the fade is applied after the loop); else that
@@ -163,44 +169,55 @@ vec4 ink_at(ivec2 ip, mat4 inv_proj, out float depth, out float colour, out bool
 	if (cover <= 0.0) {
 		return vec4(-3.0);
 	}
+	vec3 c = line_colors_set ? line_colors[int(b.a + 0.5)].rgb : ink;
+	// soft (`sfi` px, no more than the line is wide): the line's inner edge blurs
+	// into the outlined body as its outer edge does into what lies past it, by f, a
+	// ramp centred on the edge over the chosen seed's signed distance (after the
+	// choice, which goes by the outer edge alone, so the front surface's nearest
+	// seed: in the choice the seed fading least always won and the fade was gone;
+	// measured along each seed's own way out, whose tilt varies at a silhouette, the
+	// inner edge was bumpy and flickered)
+	float sfi = clamp(soft, 1.0, max(b.g * smoothstep(0.15, 0.5, b.r), 1.0));
+	vec2 dc = vec2(ip) - a.xy;
+	float across_c = dot(dc, a.zw);
+	float f = clamp((across_c < 0.0 ? -length(dc) : length(dc)) / sfi + 0.5, 0.0, 1.0);
+	bool surface = false;
 #ifdef ON_BODY
 	float zf = lin_of(b.b, inv_proj);
 	float zh = lin_of(texelFetch(depth_tex, ip, 0).r, inv_proj);
-	// (on the outlined surface itself: its body, and not a gap behind the edge, where
-	// a fold's line lies on the same body behind it, and faded there it had holes)
-	vec2 dc = vec2(ip) - a.xy;
-	float across_c = dot(dc, a.zw);
 	bool own_c = int(b.a + 0.5) / 4 == kp;
-	bool surface = own_c && abs(zh - zf) < depth_gap + gap_per_m * zf;
-	if (max(soft, 1.0) > 1.0 && own_c && !surface && across_c < -0.25) {
+	// on the outlined surface itself: its body, and not a gap behind the edge's depth
+	// (one-sided: a fold's back surface lies behind, and faded there it had holes;
+	// toward a silhouette's middle the curve comes nearer, and a two-sided test lost
+	// the fade there in patches)
+	surface = own_c && zh - zf < depth_gap + gap_per_m * zf;
+	if (sfi > 1.0 && own_c && !surface && across_c < -0.25) {
 		// inside the outlined body's edge but not on its surface near the edge: a
 		// smooth curve's last pixels at a grazing angle (as without soft: no ink, or
 		// full ink in front of them drew a thin line a pixel or two inside the edge)
 		return vec4(-3.0);
 	}
-	on_own = surface && max(soft, 1.0) > 1.0 && across_c < 0.0;
-	if (max(soft, 1.0) > 1.0 && surface) {
-		// (on the bodies' samples only: an edge pixel's background samples lie
-		// outside the edge and keep their full ink, where judged by the pixel's
-		// centre they lost it, a light dot)
-		// soft: the inner edge fades too, over the same width centred on the edge, by
-		// the chosen seed's signed distance (the side from its way out). After the
-		// choice, which goes by the outer edge alone (so the front surface's nearest
-		// seed): in the choice, the seed fading least always won and the fade was
-		// gone; measured along each seed's way out, whose tilt varies at a
-		// silhouette, the inner edge was bumpy and flickered
-		vec2 dp = vec2(ip) - a.xy;
-		// (from full at the edge to none `soft` px in: the samples outside it are the
-		// off-body pass's, fully inked, so a ramp centred on the edge left half a pixel)
-		cover = min(cover, clamp(1.0 + (dot(dp, a.zw) < 0.0 ? -length(dp) : length(dp)) / max(soft, 1.0), 0.0, 1.0));
+	on_own = surface && sfi > 1.0 && across_c < 0.0;
+#endif
+	if (sfi > 1.0) {
+		if (surface) {
+			// ink over the outlined body's own samples, fading in
+			cover = min(cover, f);
+		} else if (f < 1.0) {
+			// the samples on the line's side of the edge (background, or a body
+			// behind) are under the line: what shows through its fading inner edge is
+			// the outlined body's colour, a pixel inside the edge, not theirs (faded
+			// over them, the background showed: a light strip between line and body)
+			vec3 body = texelFetch(screen_tex, clamp(ivec2(round(a.xy - a.zw * 1.5)), ivec2(0),
+				textureSize(screen_tex, 0) - 1), 0).rgb;
+			c = mix(body, c, f);
+		}
 		if (cover <= 0.0) {
 			return vec4(-3.0);
 		}
 	}
-#endif
 	depth = b.b;
 	colour = b.a;
-	vec3 c = line_colors_set ? line_colors[int(b.a + 0.5)].rgb : ink;
 	return vec4(c, cover);
 }
 
@@ -273,6 +290,12 @@ void fragment() {
 			// onto the front and inked it)
 			bool front_own = int(colour + 0.5) / 4 == body_at(ip) && abs(apart) < gap;
 			float behind = front_own ? 0.5 * gap : 0.5 * gap * smoothstep(0.75 * gap, 1.5 * gap, apart);
+			if (!front_own && apart > -gap) {
+				// another body within a gap in front of the edge's depth (in contact,
+				// as a mawashi under a belly): the line lies over it, just in front of
+				// it (rejected by its depth there, it showed through in wedges)
+				behind = min(behind, apart - 0.1 * gap);
+			}
 			DEPTH = raw_of(zf + behind, INV_PROJECTION_MATRIX);
 		}
 #endif
