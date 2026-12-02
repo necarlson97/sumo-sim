@@ -1,24 +1,22 @@
-// The wrestlers' opened ink lines (ink_fx.gd `out_tex`) laid into the main view, a
+// The bodies' opened ink lines (ink_fx.gd `out_tex`) laid into the main view, a
 // full-screen quad (ink_view.gd): the line colour from `palette` by index, its cover
-// as alpha, its depth written (so icons behind the line stay behind it). Things the ink
-// view doesn't draw (the gyoji, props, venue) hide a line where they stand more than
-// HIDE_GAP in front of it; the bodies already hid what they hide in the ink view.
+// as alpha, depth tested and written at the nearest surface the ink view has round the
+// pixel (ink_open.comp), so whatever stands in front of that (bales, props, dust,
+// anything that wrote depth before it) hides the line, as it hid a hull, and icons
+// behind the line stay behind it. Not the line's own depth: that is its hull's back
+// faces, behind the body, so the body's own front pixels at its edge hid it in steps.
+// Where a part meets other geometry the line is carried on by outline_through.gdshader
+// in the main view, as it was for hulls.
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_always, depth_test_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, cull_disabled, depth_draw_always, shadows_disabled, fog_disabled;
 
 uniform sampler2D ink_tex : filter_nearest;
-uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;     // (for its size only)
 uniform vec4 palette[32];        // sRGB in: Godot linearises a Color on its way into a vec4 uniform
 uniform bool ink_set = false;
 
-const float HIDE_GAP = 0.15;     // m
-
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
-}
-
-float lin(float z, mat4 inv_proj) {
-	return -(inv_proj[2][2] * z + inv_proj[3][2]) / (inv_proj[2][3] * z + inv_proj[3][3]);
 }
 
 void fragment() {
@@ -35,13 +33,7 @@ void fragment() {
 	if (o.y <= 0.0 || o.x < 0.0) {
 		discard;
 	}
-	float here = texelFetch(depth_tex, ip, 0).r;
-	// (against the nearest surface the ink view has round the pixel, not the line's own
-	// depth: that is its hull's back faces, behind the body, ink_open.comp)
-	if (lin(here, INV_PROJECTION_MATRIX) < lin(o.z, INV_PROJECTION_MATRIX) - HIDE_GAP) {
-		discard;
-	}
 	ALBEDO = palette[clamp(int(o.x + 0.5), 0, 31)].rgb;
 	ALPHA = o.y;
-	DEPTH = o.w;
+	DEPTH = o.z;
 }

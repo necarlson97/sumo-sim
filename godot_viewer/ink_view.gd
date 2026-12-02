@@ -139,6 +139,13 @@ func pick_up() -> void:
 		if mi == null or mi.has_meta("inked") or not mi.is_inside_tree():
 			continue
 		mi.set_meta("inked", true)
+		if mi.get_world_3d() != _vp.world_3d:
+			# another world's (a stat card portrait's SubViewport): its camera sees every
+			# layer and there is no ink view there, so its plain hull back
+			var own := mi.material_override as ShaderMaterial
+			if own:
+				mi.material_override = Style.toon(own.get_shader_parameter("albedo"), WIDTH, true)
+			continue
 		var c := Color(0.5, 0.5, 0.5)
 		var mat := mi.material_override as ShaderMaterial
 		if mat:
