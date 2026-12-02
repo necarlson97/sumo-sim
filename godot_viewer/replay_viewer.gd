@@ -890,6 +890,8 @@ func _build(data: Dictionary, path: String) -> bool:
 		iv.name = "InkView"
 		add_child(iv)
 		iv.setup(cam)
+	if has_node("InkView"):
+		get_node("InkView").pick_up()     # the parts' ink dups now, so skin.gd below finds them
 	for pre in info:
 		if kinds.has(pre):
 			var hair := BodyHair.new()

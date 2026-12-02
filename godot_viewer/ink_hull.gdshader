@@ -11,7 +11,7 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 #include "res://skin.gdshaderinc"
 
 uniform float width = 0.010;
-uniform float index = 0.0;
+instance uniform float index = 0.0;     // per dup (ink_view.gd): its palette slot
 
 void vertex() {
 	skin_displace(VERTEX, NORMAL, MODEL_MATRIX);     // riding the skin as the drawn body does (skin.gd)

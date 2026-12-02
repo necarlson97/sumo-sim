@@ -39,6 +39,7 @@ var _body_m: ShaderMaterial
 var _palette := PackedColorArray()
 var _used := []                   # per slot: the line colour it holds, or null (free)
 var _shared := {}                 # line colour (html) -> slot
+var _hull_m: ShaderMaterial
 var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1]
 
 
@@ -104,12 +105,14 @@ func _free_slot() -> int:
 	return _used.find(null)
 
 
-func _hull(slot: int) -> ShaderMaterial:
-	var h := ShaderMaterial.new()
-	h.shader = load("res://ink_hull.gdshader")
-	h.set_shader_parameter("width", WIDTH)
-	h.set_shader_parameter("index", float(maxi(slot, 0)))
-	return h
+## The hull pass every ink dup shares (its palette slot is the dup's own `index`, an
+## instance uniform, so skin.gd can give each dup its own copy for its part's skin).
+func _hull() -> ShaderMaterial:
+	if _hull_m == null:
+		_hull_m = ShaderMaterial.new()
+		_hull_m.shader = load("res://ink_hull.gdshader")
+		_hull_m.set_shader_parameter("width", WIDTH)
+	return _hull_m
 
 
 ## The shared slot for line colour `line`.
@@ -126,17 +129,10 @@ func _slot_for(line: Color) -> int:
 	return i
 
 
-var _hull_mats := {}              # slot -> its hull ShaderMaterial (the shared ones)
-
-
-func _shared_hull(slot: int) -> ShaderMaterial:
-	if not _hull_mats.has(slot):
-		_hull_mats[slot] = _hull(slot)
-	return _hull_mats[slot]
-
-
-## Parts tagged since the last frame get their ink dup; parts gone are dropped.
-func _pick_up() -> void:
+## Parts tagged since the last frame get their ink dup; parts gone are dropped. Run
+## each frame, and by the replay viewer once its parts are built, before skin.gd
+## collects the skin materials under each part (the dups ride the skin too).
+func pick_up() -> void:
 	_parts = _parts.filter(func(p): return is_instance_valid(p[0]))
 	for n in get_tree().get_nodes_in_group(Style.INK_GROUP):
 		var mi := n as MeshInstance3D
@@ -155,8 +151,9 @@ func _pick_up() -> void:
 		dup.set_layer_mask_value(INK_LAYER, true)
 		dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var m := _body_m.duplicate() as ShaderMaterial
-		m.next_pass = _shared_hull(_slot_for(line))
+		m.next_pass = _hull()
 		dup.material_override = m
+		dup.set_instance_shader_parameter("index", float(_slot_for(line)))
 		mi.add_child(dup)
 		_parts.append([mi, dup, line, -1])
 
@@ -174,11 +171,11 @@ func _glows() -> void:
 				continue
 			_used[i] = p[2]
 			p[3] = i
-			(p[1].material_override as ShaderMaterial).next_pass = _hull(i)
+			(p[1] as MeshInstance3D).set_instance_shader_parameter("index", float(i))
 		elif k <= 0.001 and p[3] >= 0:
 			_used[p[3]] = null
 			p[3] = -1
-			(p[1].material_override as ShaderMaterial).next_pass = _shared_hull(_slot_for(p[2]))
+			(p[1] as MeshInstance3D).set_instance_shader_parameter("index", float(_slot_for(p[2])))
 			continue
 		if p[3] >= 0:
 			var t = mi.get_instance_shader_parameter("glow_tint")
@@ -193,7 +190,7 @@ func _glows() -> void:
 func _sync() -> void:
 	if not is_instance_valid(_main_cam) or _vp == null:
 		return
-	_pick_up()
+	pick_up()
 	_glows()
 	# the main view's own pixels (its visible rect is in canvas units, which a resized
 	# window's stretch makes differ: the lines came out shifted and scaled)
