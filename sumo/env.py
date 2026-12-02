@@ -406,6 +406,8 @@ class SumoEnv(gym.Env):
         m = self.model
         m.dof_damping[:] = self._dof_damping0
         m.dof_armature[:] = self._dof_armature0
+        for i, w in enumerate(self.wrestlers):      # (wrestler.SPINAL: A only, over this episode's base)
+            w._sp_on, w._sp_base, w._sp_b = i == 0, None, None
         if self.human is None:
             self.human_h = None
             for w in self.wrestlers:
