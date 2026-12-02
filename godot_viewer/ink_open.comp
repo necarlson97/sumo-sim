@@ -3,15 +3,18 @@
 // cut becoming round. A morphological opening by reconstruction: the line is the union
 // of discs centred on its "core" (pixels at least rho from the ink's edge), each disc
 // as big as its centre's own distance to the edge; where a taper or a neck is too thin
-// to hold a core, no disc reaches, and what is left ends in a disc's arc.
+// to hold a core, no disc reaches, and what is left ends in a disc's arc. A neck cut
+// shorter than BRIDGE line widths is kept as it was (a break that short read as a
+// flaw); a taper's tail, with no kept line beyond it, still goes.
 //   mode 0  decode: info (coverage, palette index, depth) per pixel; seed the edge
 //           field with every non-ink pixel
 //   mode 1  jump flood step: nearest non-ink pixel (`stride`)
-//   mode 2  core: ink pixels rho or more from the nearest non-ink pixel seed the disc
-//           field with their own distance as the disc's radius
+//   mode 2  core: ink pixels rho or more from the ink's edge seed the disc field with
+//           that distance as the disc's radius
 //   mode 3  jump flood step: the disc whose edge is nearest (|p - c| - r_c least)
 //   mode 4  out: cover = the pixel's own ink coverage, but no more than its nearest
-//           disc covers it (r_c - d + 0.5); index and depth from the disc's centre
+//           disc covers it (r_c - d + 0.5), unless it bridges a short break; its own
+//           index (clean: mode 0) and depth
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -32,22 +35,65 @@ layout(push_constant, std430) uniform Params {
 	float p11;          // the projection's y scale
 	float width;        // m: the hull's
 	float rho_frac;     // of the expected line width: thinner than twice this is cut
-	float pad0;
+	float bridge;       // line widths: a cut neck shorter than this is kept
 	float pad1;
 	float pad2;
 } p;
+
+ivec2 HI;
+
+// The palette index the hull wrote at q (ink_hull.gdshader: R its (index + 1) / 32, B
+// that squared, G 1, all times coverage after the resolve), and whether it is clean:
+// where two lines' colours meet, MSAA averages their indices (a wrong colour, or an
+// unused slot: black), which the square's spread shows.
+float index_at(ivec2 q, out bool clean) {
+	vec4 c = texelFetch(color_tex, clamp(q, ivec2(0), HI), 0);
+	clean = false;
+	if (c.g < 0.01) {
+		return -1.0;
+	}
+	float m = c.r / c.g;
+	float spread = c.b / c.g - m * m;
+	clean = spread < 4e-5;
+	return round(m * 32.0) - 1.0;
+}
+
+float line_px(float stored) {
+	float z = p.pwz / (stored + p.pzz);
+	return p.width * p.p11 * p.size.y * 0.5 / max(z, 0.01);
+}
 
 void main() {
 	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
 	if (q.x >= int(p.size.x) || q.y >= int(p.size.y)) {
 		return;
 	}
-	ivec2 hi = ivec2(p.size) - 1;
+	HI = ivec2(p.size) - 1;
 	int mode = int(p.mode + 0.5);
 	if (mode == 0) {
 		vec4 c = texelFetch(color_tex, q, 0);
 		float cov = clamp(c.g, 0.0, 1.0);
-		float idx = cov > 0.01 ? round(c.r / c.g * 32.0) - 1.0 : -1.0;
+		bool clean;
+		float idx = index_at(q, clean);
+		if (cov > 0.01 && !clean) {
+			// a blend of two lines: the index of the clean pixel round it that is most ink
+			float best = -1.0;
+			for (int r = 1; r <= 2 && best < 0.0; r++) {
+				float most = 0.0;
+				for (int y = -r; y <= r; y++) {
+					for (int x = -r; x <= r; x++) {
+						bool ok;
+						float i2 = index_at(q + ivec2(x, y), ok);
+						float c2 = texelFetch(color_tex, clamp(q + ivec2(x, y), ivec2(0), HI), 0).g;
+						if (ok && c2 > most) {
+							most = c2;
+							best = i2;
+						}
+					}
+				}
+			}
+			idx = best >= 0.0 ? best : idx;
+		}
 		imageStore(info, q, vec4(cov, idx, 0.0, texelFetch(depth_tex, q, 0).r));
 		imageStore(field_out, q, cov < 0.5 ? vec4(vec2(q), 0.0, 0.0) : vec4(-1.0));
 		return;
@@ -58,7 +104,7 @@ void main() {
 		float best_s = 1e20;
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				vec4 f = imageLoad(field_in, clamp(q + ivec2(x, y) * st, ivec2(0), hi));
+				vec4 f = imageLoad(field_in, clamp(q + ivec2(x, y) * st, ivec2(0), HI));
 				if (f.x < 0.0) {
 					continue;
 				}
@@ -75,23 +121,52 @@ void main() {
 	vec4 me = imageLoad(info, q);
 	if (mode == 2) {
 		vec4 f = imageLoad(field_in, q);
-		float d_in = f.x < 0.0 ? 1e6 : length(vec2(q) - f.xy);
 		bool core = false;
-		if (me.x >= 0.5) {
-			float z = p.pwz / (me.w + p.pzz);
-			float w_px = p.width * p.p11 * p.size.y * 0.5 / max(z, 0.01);
-			core = d_in >= max(p.rho_frac * w_px, 1.0);
+		float d = 0.0;
+		if (me.x >= 0.5 && f.x >= 0.0) {
+			// the distance to the ink's edge to a fraction of a pixel: the nearest non-ink
+			// pixel's centre, less half a pixel, plus how far into it the ink reaches (its
+			// coverage). By whole pixels, a line 2.4 px wide covering 2 or 3 rows by
+			// where it fell measured 1 or 2 by turns: dotted
+			d = length(vec2(q) - f.xy) - 0.5 + imageLoad(info, ivec2(f.xy)).x;
+			// no pixel centre need sit on a line's middle: half a pixel of slack
+			core = d >= max(p.rho_frac * line_px(me.w) - 0.5, 0.35);
 		}
-		imageStore(field_out, q, core ? vec4(vec2(q), d_in, 0.0) : vec4(-1.0));
+		imageStore(field_out, q, core ? vec4(vec2(q), d, 0.0) : vec4(-1.0));
 		return;
 	}
 	// mode 4
 	vec4 f = imageLoad(field_in, q);
-	if (f.x < 0.0 || me.x <= 0.0) {
+	if (me.x <= 0.0 || f.x < 0.0) {
 		imageStore(out_img, q, vec4(-1.0, 0.0, 0.0, 0.0));
 		return;
 	}
-	float cover = min(me.x, clamp(f.z - length(vec2(q) - f.xy) + 0.5, 0.0, 1.0));
-	vec4 c = imageLoad(info, ivec2(f.xy));
-	imageStore(out_img, q, vec4(c.y, cover, 0.0, c.w));
+	float disc = clamp(f.z - length(vec2(q) - f.xy) + 0.5, 0.0, 1.0);
+	float cover = min(me.x, disc);
+	if (disc < 1.0 && me.x >= 0.5) {
+		// cut here: a short neck between two kept stretches? Look away from the
+		// stretch this pixel was cut from, along the ink, for kept line of another disc
+		vec2 away = vec2(q) - f.xy;
+		float l = length(away);
+		if (l > 1e-3) {
+			away /= l;
+			float reach = p.bridge * line_px(me.w);
+			for (float s = 1.0; s <= reach; s += 1.0) {
+				ivec2 at = clamp(ivec2(round(vec2(q) + away * s)), ivec2(0), HI);
+				if (imageLoad(info, at).x < 0.5) {
+					break;     // left the ink: a tail, not a neck
+				}
+				vec4 g = imageLoad(field_in, at);
+				if (g.x >= 0.0 && g.z - length(vec2(at) - g.xy) >= 0.0
+						&& length(g.xy - f.xy) > g.z + f.z) {
+					cover = me.x;     // kept again: the neck is short
+					break;
+				}
+			}
+		}
+	}
+	// the colour and depth the pixel's own (the opening only takes ink away: from the
+	// nearest disc's centre, where two lines overlapped, the other line's colour showed
+	// in blocks)
+	imageStore(out_img, q, vec4(me.y, cover, 0.0, me.w));
 }

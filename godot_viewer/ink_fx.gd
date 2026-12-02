@@ -7,6 +7,7 @@
 extends CompositorEffect
 
 const RHO_FRAC := 0.45                   # of the expected line width: thinner than twice this is cut
+const BRIDGE := 1.5                      # line widths: a neck cut shorter than this is kept
 const WIDTH := 0.010                     # m: the hull's (Style.toon outline_width for a body's part)
 const EDT_STEPS := [32, 16, 8, 4, 2, 1, 1]
 const DISC_STEPS := [32, 16, 8, 4, 2, 1, 1]
@@ -132,7 +133,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 			_image(3, _tex[fin]), _image(4, _tex[fout]), _image(5, _tex["out"])]
 		var set_rid := UniformSetCacheRD.get_cache(_shader, 0, uniforms)
 		var push := PackedFloat32Array([sz.x, sz.y, float(mode), stride, proj.z.z, proj.w.z,
-			absf(proj.y.y), WIDTH, RHO_FRAC, 0.0, 0.0, 0.0])
+			absf(proj.y.y), WIDTH, RHO_FRAC, BRIDGE, 0.0, 0.0])
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipe)
 		_rd.compute_list_bind_uniform_set(cl, set_rid, 0)
