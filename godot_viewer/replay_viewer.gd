@@ -217,7 +217,9 @@ func _ready() -> void:
 		return
 	get_tree().root.theme = Style.theme()
 	var user_args := OS.get_cmdline_user_args()
-	Style.ink_on = "--ink=1" in user_args     # the opened hull lines (ink_view.gd), prototype
+	# bodies' outlines opened in a view of their own (ink_view.gd); embedded viewers (the
+	# replay grid's cells, the announcer's, the labs') keep plain hulls
+	Style.ink_on = RenderingServer.get_rendering_device() != null
 	var snipper := preload("res://snip.gd").new()     # F8: snip a region (snip.gd); there in stills too, for its key hint
 	snipper.name = "Snip"
 	snipper.viewer = self

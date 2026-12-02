@@ -119,7 +119,7 @@ static func theme() -> Theme:
 ## While true, bodies' materials leave out their hull pass: ink_view.gd draws the
 ## bodies' hulls in a view of its own and lays them back in opened (--ink=1).
 static var ink_route := false
-## The replay viewer's --ink=1: body_part() routes every body part (wrestlers, props,
+## The standalone replay viewer sets it: body_part() routes every body part (wrestlers, props,
 ## the gyoji) through the ink view, tagging it INK_GROUP for ink_view.gd to pick up.
 static var ink_on := false
 const INK_GROUP := "ink_parts"

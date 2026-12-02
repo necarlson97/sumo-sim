@@ -1,7 +1,7 @@
 extends Node
 ## The bodies' hull outlines (wrestlers, props, the gyoji: every Style.body_part) drawn in
-## a view of their own, opened there and laid back into the main view (prototype:
-## `--ink=1` in the replay viewer, Style.ink_on). The opening (ink_fx.gd, ink_open.comp)
+## a view of their own, opened there and laid back into the main view (the standalone
+## replay viewer's, Style.ink_on; embedded viewers keep plain hulls). The opening (ink_fx.gd, ink_open.comp)
 ## takes away every part of a line thinner than about half its width (the sharp tapers
 ## where a line runs into another part, and thin necks) and rounds the ends it cuts: what
 ## is left is the union of discs that fit in the line.
