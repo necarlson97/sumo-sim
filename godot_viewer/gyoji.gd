@@ -716,6 +716,9 @@ func _build_face(skin: Color) -> void:
 func _gunbai_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://icon_decal.gdshader")
+	# after the face art (face.gd, 0..2) and the ink lines (ink_view.gd, 8), before the
+	# icons (10): drawn earlier, the eyes and lines behind it showed through
+	m.render_priority = 9
 	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
 	if FileAccess.file_exists(path):
 		var img := Image.load_from_file(path)
