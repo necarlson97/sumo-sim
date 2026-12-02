@@ -13,6 +13,9 @@ const EDT_STEPS := [32, 16, 8, 4, 2, 1, 1]
 const DISC_STEPS := [32, 16, 8, 4, 2, 1, 1]
 
 var out_tex := Texture2DRD.new()
+## --ink-fade=FULL,GONE (px): lines fade by their own thickness on screen, full at FULL
+## wide, gone at GONE (ink_open.comp); off (0, 0) by default, being tried
+var fade := Vector2.ZERO
 
 var _rd: RenderingDevice
 var _shader := RID()
@@ -28,6 +31,10 @@ func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
 	access_resolved_depth = true
 	access_resolved_color = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ink-fade="):
+			var v := a.get_slice("=", 1).split(",")
+			fade = Vector2(float(v[0]), float(v[1]) if v.size() > 1 else 0.0)
 	RenderingServer.call_on_render_thread(_setup)
 
 
@@ -133,7 +140,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 			_image(3, _tex[fin]), _image(4, _tex[fout]), _image(5, _tex["out"])]
 		var set_rid := UniformSetCacheRD.get_cache(_shader, 0, uniforms)
 		var push := PackedFloat32Array([sz.x, sz.y, float(mode), stride, proj.z.z, proj.w.z,
-			absf(proj.y.y), WIDTH, RHO_FRAC, BRIDGE, 0.0, 0.0])
+			absf(proj.y.y), WIDTH, RHO_FRAC, BRIDGE, fade.x, fade.y])
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipe)
 		_rd.compute_list_bind_uniform_set(cl, set_rid, 0)

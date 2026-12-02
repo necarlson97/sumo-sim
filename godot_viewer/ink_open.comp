@@ -36,8 +36,8 @@ layout(push_constant, std430) uniform Params {
 	float width;        // m: the hull's
 	float rho_frac;     // of the expected line width: thinner than twice this is cut
 	float bridge;       // line widths: a cut neck shorter than this is kept
-	float pad1;
-	float pad2;
+	float fade_full;    // px: a line this thick on screen or more is drawn fully ...
+	float fade_gone;    // ... this thin or less not at all (both 0: no fade)
 } p;
 
 ivec2 HI;
@@ -143,7 +143,27 @@ void main() {
 			// no pixel centre need sit on a line's middle: half a pixel of slack
 			core = d >= max(p.rho_frac * line_px(me.w) - 0.5, 0.35);
 		}
-		imageStore(field_out, q, core ? vec4(vec2(q), d, 0.0) : vec4(-1.0));
+		float wide = 0.0;
+		if (core && p.fade_full > 0.0) {
+			// the line's full width through this core: its distance to the near edge plus,
+			// marching the other way, to the far one (each to a fraction of a pixel), for
+			// the thin-line fade; one disc's radius alone jumps with where its pixel fell
+			vec2 dir = vec2(q) - f.xy;
+			float l = length(dir);
+			wide = 2.0 * d;
+			if (l > 1e-3) {
+				dir /= l;
+				for (float s = 1.0; s <= 24.0; s += 1.0) {
+					ivec2 at = clamp(ivec2(round(vec2(q) + dir * s)), ivec2(0), HI);
+					float c2 = imageLoad(info, at).x;
+					if (c2 < 0.5) {
+						wide = d + s - 0.5 + c2;
+						break;
+					}
+				}
+			}
+		}
+		imageStore(field_out, q, core ? vec4(vec2(q), d, wide) : vec4(-1.0));
 		return;
 	}
 	// mode 4
@@ -175,6 +195,25 @@ void main() {
 				}
 			}
 		}
+	}
+	// thin lines fade by their own thickness on screen, the covering disc's core's
+	// (mode 2), so a line thinned by a body in front fades too
+	// (averaged over the line's pixels round this one: a core's width still jumps by
+	// half a pixel with how the line falls on the grid, which dotted it)
+	if (p.fade_full > 0.0) {
+		float sum = 0.0;
+		float n = 0.0;
+		for (int y = -2; y <= 2; y++) {
+			for (int x = -2; x <= 2; x++) {
+				ivec2 at = clamp(q + ivec2(x, y), ivec2(0), HI);
+				vec4 g = imageLoad(field_in, at);
+				if (g.x >= 0.0 && imageLoad(info, at).x > 0.0) {
+					sum += g.w;
+					n += 1.0;
+				}
+			}
+		}
+		cover *= smoothstep(p.fade_gone, p.fade_full, sum / max(n, 1.0));
 	}
 	// the colour and depth the pixel's own (the opening only takes ink away: from the
 	// nearest disc's centre, where two lines overlapped, the other line's colour showed
