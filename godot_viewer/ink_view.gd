@@ -40,7 +40,7 @@ func setup(main_cam: Camera3D, meshes: Array) -> void:
 	_vp.world_3d = get_viewport().world_3d
 	_vp.msaa_3d = Viewport.MSAA_8X
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_vp.size = get_viewport().get_visible_rect().size
+	_vp.size = get_viewport().size
 	add_child(_vp)
 	_cam = Camera3D.new()
 	_cam.cull_mask = 0
@@ -112,7 +112,9 @@ func _hull(line: Color) -> ShaderMaterial:
 func _sync() -> void:
 	if not is_instance_valid(_main_cam) or _vp == null:
 		return
-	var want := Vector2i(get_viewport().get_visible_rect().size)
+	# the main view's own pixels (its visible rect is in canvas units, which a resized
+	# window's stretch makes differ: the lines came out shifted and scaled)
+	var want: Vector2i = get_viewport().size
 	if _vp.size != want:
 		_vp.size = want
 	_cam.global_transform = _main_cam.global_transform

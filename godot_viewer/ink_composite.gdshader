@@ -26,7 +26,12 @@ void fragment() {
 		discard;
 	}
 	ivec2 ip = ivec2(FRAGCOORD.xy);
-	vec4 o = texelFetch(ink_tex, ip, 0);
+	// the ink view's pixel at this screen position (by its share of the screen: the two
+	// views' sizes differ for a frame or two after the window is resized)
+	vec2 main_size = vec2(textureSize(depth_tex, 0));
+	ivec2 ink_size = textureSize(ink_tex, 0);
+	ivec2 ii = clamp(ivec2((vec2(ip) + 0.5) / main_size * vec2(ink_size)), ivec2(0), ink_size - 1);
+	vec4 o = texelFetch(ink_tex, ii, 0);
 	if (o.y <= 0.0 || o.x < 0.0) {
 		discard;
 	}
