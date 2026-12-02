@@ -116,12 +116,13 @@ each alone in its window (so a drop in success points at one factor).
 | 0.08-0.16 | `technical` (8): head slew 1.5 -> 15 m/s, angle slews 6 -> 30 rad/s (behind a two-pole filter eased in from 50 to 18 Hz), IK step 0.15 -> 0.4 rad | as now | never the limit |
 | 0.16-0.24 | `activation` (8): 30 / 30 -> 12 / 45 ms rise / fall | 30 / 30 | 12 / 45 |
 | 0.24-0.30 | `passive` (10): joint damping 3 -> 1 N m s/rad (legs, spine; the ankles keep 3) / 0.3 (arms, neck), geometric (each step cuts the same fraction; linear until 2026-11-28, whose last step 0.298 -> 0.30 failed three times) | 3 | measured human passive damping; at 3 the damping alone caps an unloaded elbow at ~12 rad/s and shoulder rotation at ~10 (punches ~25-35) and gives 9-51% of all braking for free (`brake_probe.py`) |
-| 0.30-0.58 | `gains` (16, 0.60-0.74 until 2026-11-30): `KD_RATIO` 0.06 -> 0.03 s, `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
+| 0.30-0.58 | `gains` (16, 0.60-0.74 until 2026-11-30): `KD_RATIO` 0.06 -> 0.045 s (to 0.03 until 2026-12-02; the rest is `damping`), `EFFORT_FLOOR` 0.2 -> 0.05 | 0.06, 0.2 | human B/K, relaxed stiffness |
 | 0.58-0.66 | `cocontraction` (6, added 2026-12-01): held tension's cost `cocon` 0 -> 0.04 a step per unit of mean effort over 0.3 | 0 (stiffness free) | a muscle pays to co-contract; relaxed by default, braced by choice |
-| 0.66-1.00 | `filter` (24; 0.58-1.00 2026-11-30, 0.74-1.00 until then): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+| 0.66-0.90 | `filter` (24; 0.66-1.00 until 2026-12-02, 0.58-1.00 2026-11-30, 0.74-1.00 before): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
+| 0.90-1.00 | `damping` (8, split out of `gains` 2026-12-02): `KD_RATIO` 0.045 -> 0.03 s | 0.045 | human B/K (~0.005-0.03 s; damping ratio 0.1-0.5 at our stiffness and the knee's inertia is ~0.005-0.02). Last, behind the filter: ~90M steps at 0.03 after gains and the policy still did better untrained at 0.045 (run 0.24 -> 0.36, goto_opponent 0.46 -> 0.64, every gate up, 80 vs 34 flips; 0.09 too much; `runs/probe/human/diag/diag10.py`) |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
-(~180k steps each): 86 in all, ~15M steps if nothing ever holds (~100 / 18M while velocity was
+(~180k steps each): 94 in all, ~17M steps if nothing ever holds (~100 / 18M while velocity was
 scheduled).
 
 **Deferred** (written, `only=` probes them, out of the schedule):

@@ -29,12 +29,19 @@ FACTORS = [
     ("activation", 0.16, 0.24, 8),
     ("passive", 0.24, 0.30, 10),     # back 2026-11-27: its chatter was the one-filter activation's
     ("gains", 0.30, 0.58, 16),       # (0.60-0.74 behind velocity's window until 2026-11-30: same decisions)
+    #   (its KD_RATIO 0.06 -> 0.045 since 2026-12-02; the rest of the way, 0.045 -> 0.03, is "damping" below)
     # tension held costs: Stage.posture_terms "cocon", -W x mean over the effectors of max(0, effort -
     # COCON_FREE), W 0 -> COCON_GOAL. Added 2026-12-01: stiffness was free (the effort cost reads the
     # torque produced), so the policy held its arms at effort ~0.93 everywhere though 0.5 costs it
     # nothing (runs/probe/human/gains_probe.py a05 / a02); after gains, which lowers the relaxed floor
     ("cocontraction", 0.58, 0.66, 6),
-    ("filter", 0.66, 1.00, 24),      # (0.58-1.00 2026-11-30, 0.74-1.00 until then; not begun either time)
+    ("filter", 0.66, 0.90, 24),      # (0.66-1.00 until 2026-12-02, 0.58-1.00 2026-11-30, 0.74-1.00 before; not begun)
+    # the joints' damping ratio, KD_RATIO 0.045 -> 0.03 s, split out of gains 2026-12-02: ~90M steps at
+    # 0.03 after gains and the policy still did better on more (untrained, H 0.613: 0.045 lifted every gate,
+    # run 0.24 -> 0.36, goto_opponent 0.46 -> 0.64, 80 vs 34 flips; 0.09 too much; runs/probe/human/diag/
+    # diag10.py). Lower damping hurts training's noisy episodes 2-3x more than the policy (docs/body_pipeline.md
+    # "Pacing"), so it goes last, behind the filter, with the most training on smooth targets behind it.
+    ("damping", 0.90, 1.00, 8),
 ]
 # factors written but out of the schedule (docs/body_pipeline.md "Deferred"): at their past
 # whatever H is; `only=` still probes them
@@ -145,7 +152,7 @@ def body_at(h: float, only: str | None = None) -> HumanBody:
         angle_speed=lerp(6.0, 30.0, t),
         ik_step=lerp(0.15, 0.4, t),
         vel_share=lv["velocity"],
-        kd_ratio=lerp(0.06, 0.03, lv["gains"]),
+        kd_ratio=lerp(0.06, 0.045, lv["gains"]) + lerp(0.0, -0.015, lv["damping"]),
         effort_floor=lerp(0.2, 0.05, lv["gains"]),
         vmax_goal_share=lv["reach"],
         act_rise=lerp(1.0, 0.4, lv["activation"]),      # 30 -> 12 ms
