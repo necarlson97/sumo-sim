@@ -121,48 +121,6 @@ EFFORT_FLOOR = 0.2         # stiffness fraction at effort 0
 DRIVE_FLOOR = 0.15
 
 
-def _reflex_test() -> dict | None:
-    """Test-only (2026-12-01): SUMO_REFLEX="b=0.03,f=6,delay=0.025,groups=legs" adds a stretch
-    reflex to the joint PD: tau += b x kp x (v_ref - qd(t - delay)) on the joints of `groups`
-    (legs, spine, neck, arms; "+"-joined, or all). Its gain follows kp (effort), as a reflex's
-    gain follows background activation; `v_ref` is the intended joint velocity (q_des's
-    finite difference over each control step) through a one-pole low-pass at f Hz, so it
-    resists deviations from the planned motion and not the motion itself (Feldman's lambda
-    model: a voluntary move shifts the reflex's threshold); f=0 damps toward rest. The delay
-    is the spinal loop's (short-latency 20-60 ms). Unset: nothing changes."""
-    raw = os.environ.get("SUMO_REFLEX", "")
-    if not raw:
-        return None
-    kv = dict(item.split("=") for item in raw.split(",") if item)
-    return {"b": float(kv.get("b", 0.03)), "f": float(kv.get("f", 6.0)), "delay": float(kv.get("delay", 0.025)),
-            "groups": kv.get("groups", "legs")}
-
-
-REFLEX = _reflex_test()
-
-
-def _spinal_test() -> dict | None:
-    """Test-only (2026-12-01, the "spinal cord" layer): SUMO_SPINAL="c=0.06,f=6,groups=legs" damps each
-    joint of `groups` toward the policy's smoothed intended velocity, -b (qd - v_ref), with b = c x kp at
-    this control step's effort (a reflex's gain follows activation). The -b qd half is MuJoCo joint
-    damping (dof_damping, integrated implicitly by implicitfast: no delay, stable at any b); the +b v_ref
-    half a generalized force (qfrc_applied), outside the muscle limits like the damping, so the two cancel
-    whenever the joint moves as intended and a fast intended move meets nothing. v_ref: q_des's
-    finite difference over each control step through a one-pole low-pass at f Hz (0: damp toward rest).
-    ref=intent is that; ref=hp takes v_ref from the joint's own speed through the low-pass, updated every
-    physics step: -b x the high-passed speed, a passive damper (no energy in) that leaves motion slower
-    than f alone and damps chatter, slaps and buckling (intent's v_ref ran ~180 N m of drive past the
-    muscles' capacity, the policy's joints following its intent only at correlation 0.48); ref=rest
-    is plain implicit damping. Wrestler A only (B's frozen policies never trained with it). Unset: nothing changes."""
-    raw = os.environ.get("SUMO_SPINAL", "")
-    if not raw:
-        return None
-    kv = dict(item.split("=") for item in raw.split(",") if item)
-    return {"c": float(kv.get("c", 0.06)), "f": float(kv.get("f", 6.0)), "groups": kv.get("groups", "legs"),
-            "ref": kv.get("ref", "intent")}
-
-
-SPINAL = _spinal_test()
 # Max speed at which targets can move (the policy's commands are slew-limited so a
 # jump in the action doesn't teleport the IK solution). m/s for hands/feet/head.
 TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
@@ -489,10 +447,6 @@ class Wrestler:
         # speed braked a leg swinging at 5 rad/s with ~1000 N m, so no run got past ~1 m/s
         self.qd_des = None
         self._ctrl_dt = 0.0
-        self._rx_buf = None          # (REFLEX: the joints' speeds over the last delay, a ring)
-        self._rx_vref = None
-        self._sp_vref = None         # (SPINAL: the smoothed intended joint velocity)
-        self._sp_b = None
         self.hit_baseline = np.zeros(3)
         self.hit_peak = np.zeros(3)
         self.hit_speed = np.zeros(3)     # m/s, each open impact's closing speed so far
@@ -748,8 +702,6 @@ class Wrestler:
         tau = self._kp * (self.q_des - q) - self._kd * qd
         if self.qd_des is not None:
             tau += self._kd * self.qd_des
-        if REFLEX is not None and self._rx_buf is not None:
-            tau += self._reflex_torque(qd)
         tau += d.qfrc_bias[self.dadr]            # gravity/coriolis internal model
         tau += self.tau_ff
         if self.muscles._sat is not None:
@@ -765,11 +717,8 @@ class Wrestler:
         else:
             jog = max(self.gait.jog, OPEN_PD_K if PD_SCHEDULED else OPEN_K) if OPEN_PD else self.gait.jog
         q_prev = self.q_des if jog > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
-        q_before = self.q_des.copy() if (REFLEX is not None or SPINAL is not None) else None
         self.plan(d)
         self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
-        if REFLEX is not None:
-            self._reflex_begin(d, q_before)
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
         effort = self.effort[self.joint_effort_src]
         ef, kdr = (EFFORT_FLOOR, KD_RATIO) if self.hb is None else (self.hb.effort_floor, self.hb.kd_ratio)
@@ -779,83 +728,10 @@ class Wrestler:
         self._drive = drive
         cap = self.muscles._cap
         self._tau_lo, self._tau_hi = -cap[1] * drive, cap[0] * drive
-        if SPINAL is not None and getattr(self, "_sp_on", False):
-            self._spinal_begin(d, q_before)
-
-    def _spinal_begin(self, d, q_before):
-        """SPINAL: this control step's damping b (onto the model's joint damping, over the episode's
-        base) and the intended velocity's low-pass."""
-        if not hasattr(self, "_sp_mask"):
-            from . import config
-            sets = {"spine": config.SPINE, "neck": config.NECK, "arms": config.ARM, "legs": config.LEG}
-            want = SPINAL["groups"].split("+")
-            names = {sp.name for w in want if w != "all" for sp in sets[w]}
-            self._sp_mask = np.array([1.0 if "all" in want or sp.name in names else 0.0 for sp in self.specs])
-        if getattr(self, "_sp_base", None) is None:
-            self._sp_base = self.m.dof_damping[self.dadr].copy()
-        self._sp_b = SPINAL["c"] * self._kp * self._sp_mask
-        self.m.dof_damping[self.dadr] = self._sp_base + self._sp_b
-        if SPINAL["ref"] != "intent":            # (hp: v_ref follows the joint in actuate; rest: zero)
-            if self._sp_vref is None:
-                self._sp_vref = d.qvel[self.dadr].copy() if SPINAL["ref"] == "hp" else np.zeros(len(self.specs))
-            return
-        v = np.zeros(len(self.specs))
-        if SPINAL["f"] > 0 and self._ctrl_dt > 0 and q_before is not None and self._sp_vref is not None:
-            v = (self.q_des - q_before) / self._ctrl_dt
-        if self._sp_vref is None or SPINAL["f"] <= 0:
-            self._sp_vref = np.zeros(len(self.specs))
-        else:
-            a = 1.0 - np.exp(-2 * np.pi * SPINAL["f"] * self._ctrl_dt)
-            self._sp_vref = self._sp_vref + a * (v - self._sp_vref)
-        self._sp_b = SPINAL["c"] * self._kp * self._sp_mask
-        self.m.dof_damping[self.dadr] = self._sp_base + self._sp_b
-
-    def _reflex_begin(self, d, q_before):
-        """REFLEX: the intended velocity's low-pass for this control step, the joint mask."""
-        if not hasattr(self, "_rx_mask"):
-            g = REFLEX["groups"]
-            want = set(g.split("+"))
-            spine = {s.name for s in __import__("sumo.config", fromlist=["SPINE"]).SPINE}
-            neck = {s.name for s in __import__("sumo.config", fromlist=["NECK"]).NECK}
-            arm = {s.name for s in __import__("sumo.config", fromlist=["ARM"]).ARM}
-            leg = {s.name for s in __import__("sumo.config", fromlist=["LEG"]).LEG}
-            sets = {"spine": spine, "neck": neck, "arms": arm, "legs": leg}
-            self._rx_mask = np.array([1.0 if g == "all" or any(sp.name in sets[w] for w in want) else 0.0
-                                      for sp in self.specs])
-        v = np.zeros(len(self.specs))
-        if REFLEX["f"] > 0 and self._ctrl_dt > 0 and self._rx_vref is not None:
-            v = (self.q_des - q_before) / self._ctrl_dt
-        if self._rx_vref is None or REFLEX["f"] <= 0:
-            self._rx_vref = np.zeros(len(self.specs))
-        else:
-            a = 1.0 - np.exp(-2 * np.pi * REFLEX["f"] * self._ctrl_dt)
-            self._rx_vref = self._rx_vref + a * (v - self._rx_vref)
-        n = max(1, int(round(REFLEX["delay"] / self.m.opt.timestep)))
-        if self._rx_buf is None or len(self._rx_buf) != n:
-            self._rx_buf = np.tile(d.qvel[self.dadr], (n, 1))
-            self._rx_i = 0
-        self._rx_b = REFLEX["b"] * self._kp_reflex_base(d) * self._rx_mask
-
-    def _kp_reflex_base(self, d):
-        effort = self.effort[self.joint_effort_src]
-        ef = EFFORT_FLOOR if self.hb is None else self.hb.effort_floor
-        return self.kp_full * (ef + (1.0 - ef) * effort)
-
-    def _reflex_torque(self, qd):
-        buf = self._rx_buf
-        old = buf[self._rx_i].copy()                 # qd from `delay` ago
-        buf[self._rx_i] = qd
-        self._rx_i = (self._rx_i + 1) % len(buf)
-        return self._rx_b * (self._rx_vref - old)
 
     def actuate(self, d: mujoco.MjData, dt: float):
         """Every physics step: PD toward q_des, limited by the muscles."""
         d.ctrl[self.act] = self.muscles.torque(self.compute_torque(d), dt)
-        if self._sp_b is not None:
-            if SPINAL["ref"] == "hp":                # the joint's own speed through the low-pass
-                a = 1.0 - np.exp(-2 * np.pi * SPINAL["f"] * dt)
-                self._sp_vref += a * (d.qvel[self.dadr] - self._sp_vref)
-            d.qfrc_applied[self.dadr] += self._sp_b * self._sp_vref
 
     def end_step(self, dt: float):
         self.muscles.end_step(dt, self.grip_cmd)

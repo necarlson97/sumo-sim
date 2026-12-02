@@ -1136,3 +1136,39 @@ drops and flight appears: a run, for the first time. Its commands are smoother t
 What it lost is recovering from shoves; still well below the control at 10M, though training is
 climbing back. Not tried yet: the PD's velocity target (the brake toward standing still on every fast
 joint), the likeliest thing still holding back quick catch steps.
+
+## A spinal layer under the policy? (2026-12-01): smoother, but it can't catch a shove; removed
+
+**Question.** The run rung's policy dithers: its foot targets alternate step to step (lag-1
+autocorrelation -0.5 to -0.66, `runs/probe/human/diag/dither.py`), and the legs chatter and buckle.
+Could a fixed "spinal cord" layer under the policy (reflexes, damping) take the
+stability and smoothing off it, while leaving the fast moves it chooses (running, striking) possible?
+CAPS (`train.py --caps 10`, the mean action's squared step-to-step change in the loss) had already cut
+the foot-target dither ~60% and was on the ladder; this is the body-side half.
+
+**Stretch reflex, untrained** (`SUMO_REFLEX`, the 1844.9M-ish run policy at H 0.587, 30 episodes a gate,
+`runs/probe/human/diag/rx_*.txt`): tau += b x kp x (v_ref - qd 25 ms ago) on the legs, v_ref the
+intended joint velocity through a 6 Hz low-pass. It cost every gate (goto_facing 0.47 -> 0.03 at 6 Hz,
+0.27 at 3 Hz, walk_perturbed 0.40 -> 0.07 / 0.30) and made the joints jerkier. Toward rest (plain
+delayed damping) it was about neutral.
+
+**Spinal damping, untrained** (`SUMO_SPINAL`, `diag7.py`, `out/sp_*`): -b (qd - v_ref), b = c x kp at
+effort, the -b qd half as MuJoCo joint damping (implicit, no delay), the b v_ref half a generalized
+force. With v_ref the policy's smoothed intent it was a superhuman servo: b v_ref ran ~180 N m past the
+muscles' 133, because the joints follow the intent only at correlation 0.48. It cost every gate. With v_ref the
+joint's own speed through the 6 Hz low-pass (a passive high-pass damper, no energy in), it was about free at
+c 0.015 and cost ~0.1 at c 0.03.
+
+**Trained A/B** (5M each from 1844.9M, H 0.587 held, noise/4, caps 10; `runs/probe/open/make_arm.py`,
+gates paired, `diag8.py`, `out/spAB_*`; the spinal arm judged with the layer on). Spinal (c 0.03 hp)
+minus control: goto_opponent +0.20 (28 vs 8 flips, p 0.001), harder_perturbed -0.10 (3 vs 13, p 0.02),
+goto_facing -0.18 (p 0.09), walk_perturbed -0.14 (p 0.12), crouch_walk -0.08, run and drills_advanced
++0.01. The dither fell 24-37% (all targets' mean-squared step change, goto_facing 0.0076 -> 0.0048,
+walk_perturbed 0.0054 -> 0.0041, run 0.0044 -> 0.0034).
+
+**Verdict.** A passive damper slows the quick corrective footsteps a shove needs as much as the
+chatter, so the perturbed gates pay, and the smoother look isn't worth that. The control went on
+(runs/ladder.log 2026-12-01 19:20). Both switches are removed; `git cherry-pick 03732f3` brings back
+the code as tested (SUMO_REFLEX came in with 4617b37, and both go out together). Not tried: damping
+that only acts above the policy's control rate (it chatters at 25 Hz, one control step), which would
+leave a 5-10 Hz catch step alone.
