@@ -97,6 +97,7 @@ const BodyHair = preload("res://body_hair.gd")
 const Wraps = preload("res://wraps.gd")
 const Swelling = preload("res://swelling.gd")
 const GripGlow = preload("res://grip_glow.gd")
+const InkView = preload("res://ink_view.gd")
 const Breath = preload("res://breath.gd")
 const Wounds = preload("res://wounds.gd")
 const Bruises = preload("res://bruises.gd")
@@ -235,6 +236,10 @@ func _ready() -> void:
 				c.queue_free()
 	_build_environment()
 	for arg in user_args:
+		if arg.begins_with("--gpu-bench="):     # frame times, then quit (gpu_bench.gd)
+			var bench: Node = load("res://gpu_bench.gd").new()
+			bench.seconds = float(arg.get_slice("=", 1))
+			add_child(bench)
 		if arg.begins_with("--sky-watch="):      # the sky flicker diagnostic (sky_watch.gd)
 			var sw := Node.new()
 			sw.set_script(load("res://sky_watch.gd"))
@@ -853,9 +858,16 @@ func _build(data: Dictionary, path: String) -> bool:
 	for f in data.get("faces", []):
 		info[f["prefix"]] = f
 	var kinds := {}           # wrestler prefix -> {geom kind: [MeshInstance3D, geom]}, for the hair
+	var ink := "--ink=1" in OS.get_cmdline_user_args() and not embedded     # the opened hull lines (ink_view.gd), prototype
+	var ink_meshes: Array = []
 	for g in data["geoms"]:
-		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
+		var wrestler := gname.begins_with("a_") or gname.begins_with("b_")
+		Style.ink_route = ink and wrestler
+		var mi := Style.geom_mesh(g)
+		Style.ink_route = false
+		if ink and wrestler:
+			ink_meshes.append(mi)
 		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)
 		var part := gname.substr(gname.find("_") + 1)
 		var pre := gname.substr(0, gname.find("_") + 1)
@@ -877,6 +889,11 @@ func _build(data: Dictionary, path: String) -> bool:
 		else:
 			bodies[int(g["body"])].add_child(mi)
 	_build_faces(data, breath_pivots)
+	if not ink_meshes.is_empty():
+		var iv := InkView.new()
+		iv.set_meta("replay", true)
+		add_child(iv)
+		iv.setup(cam, ink_meshes)
 	for pre in info:
 		if kinds.has(pre):
 			var hair := BodyHair.new()

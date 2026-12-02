@@ -1,0 +1,97 @@
+// The ink view's opening (ink_fx.gd): the hull lines with every part thinner than
+// RHO_FRAC of their own width taken away, the rest kept exactly, ends where a line was
+// cut becoming round. A morphological opening by reconstruction: the line is the union
+// of discs centred on its "core" (pixels at least rho from the ink's edge), each disc
+// as big as its centre's own distance to the edge; where a taper or a neck is too thin
+// to hold a core, no disc reaches, and what is left ends in a disc's arc.
+//   mode 0  decode: info (coverage, palette index, depth) per pixel; seed the edge
+//           field with every non-ink pixel
+//   mode 1  jump flood step: nearest non-ink pixel (`stride`)
+//   mode 2  core: ink pixels rho or more from the nearest non-ink pixel seed the disc
+//           field with their own distance as the disc's radius
+//   mode 3  jump flood step: the disc whose edge is nearest (|p - c| - r_c least)
+//   mode 4  out: cover = the pixel's own ink coverage, but no more than its nearest
+//           disc covers it (r_c - d + 0.5); index and depth from the disc's centre
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D color_tex;
+layout(set = 0, binding = 1) uniform sampler2D depth_tex;
+layout(rgba32f, set = 0, binding = 2) uniform restrict image2D info;
+layout(rgba32f, set = 0, binding = 3) uniform restrict readonly image2D field_in;
+layout(rgba32f, set = 0, binding = 4) uniform restrict writeonly image2D field_out;
+layout(rgba32f, set = 0, binding = 5) uniform restrict writeonly image2D out_img;
+
+layout(push_constant, std430) uniform Params {
+	vec2 size;
+	float mode;
+	float stride;
+	float pzz;          // linear depth = pwz / (stored + pzz)
+	float pwz;
+	float p11;          // the projection's y scale
+	float width;        // m: the hull's
+	float rho_frac;     // of the expected line width: thinner than twice this is cut
+	float pad0;
+	float pad1;
+	float pad2;
+} p;
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (q.x >= int(p.size.x) || q.y >= int(p.size.y)) {
+		return;
+	}
+	ivec2 hi = ivec2(p.size) - 1;
+	int mode = int(p.mode + 0.5);
+	if (mode == 0) {
+		vec4 c = texelFetch(color_tex, q, 0);
+		float cov = clamp(c.g, 0.0, 1.0);
+		float idx = cov > 0.01 ? round(c.r / c.g * 32.0) - 1.0 : -1.0;
+		imageStore(info, q, vec4(cov, idx, 0.0, texelFetch(depth_tex, q, 0).r));
+		imageStore(field_out, q, cov < 0.5 ? vec4(vec2(q), 0.0, 0.0) : vec4(-1.0));
+		return;
+	}
+	if (mode == 1 || mode == 3) {
+		int st = int(p.stride);
+		vec4 best = vec4(-1.0);
+		float best_s = 1e20;
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				vec4 f = imageLoad(field_in, clamp(q + ivec2(x, y) * st, ivec2(0), hi));
+				if (f.x < 0.0) {
+					continue;
+				}
+				float s = length(vec2(q) - f.xy) - (mode == 3 ? f.z : 0.0);
+				if (s < best_s) {
+					best_s = s;
+					best = f;
+				}
+			}
+		}
+		imageStore(field_out, q, best);
+		return;
+	}
+	vec4 me = imageLoad(info, q);
+	if (mode == 2) {
+		vec4 f = imageLoad(field_in, q);
+		float d_in = f.x < 0.0 ? 1e6 : length(vec2(q) - f.xy);
+		bool core = false;
+		if (me.x >= 0.5) {
+			float z = p.pwz / (me.w + p.pzz);
+			float w_px = p.width * p.p11 * p.size.y * 0.5 / max(z, 0.01);
+			core = d_in >= max(p.rho_frac * w_px, 1.0);
+		}
+		imageStore(field_out, q, core ? vec4(vec2(q), d_in, 0.0) : vec4(-1.0));
+		return;
+	}
+	// mode 4
+	vec4 f = imageLoad(field_in, q);
+	if (f.x < 0.0 || me.x <= 0.0) {
+		imageStore(out_img, q, vec4(-1.0, 0.0, 0.0, 0.0));
+		return;
+	}
+	float cover = min(me.x, clamp(f.z - length(vec2(q) - f.xy) + 0.5, 0.0, 1.0));
+	vec4 c = imageLoad(info, ivec2(f.xy));
+	imageStore(out_img, q, vec4(c.y, cover, 0.0, c.w));
+}

@@ -1,0 +1,22 @@
+// A wrestler part's ink hull in the ink view (ink_view.gd): outline.gdshader's inflated
+// back faces, but writing a code instead of a colour, so the opening pass
+// (ink_open.comp) can tell ink from body from background after MSAA has blended them:
+// R its line colour's palette index ((idx + 1) / 32), G 1 (coverage), B 0. Bodies in
+// that view write 0 (ink_body.gdshader), the background is 0: after the resolve G is
+// the pixel's ink coverage and R / G its index.
+shader_type spatial;
+render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
+
+#include "res://skin.gdshaderinc"
+
+uniform float width = 0.010;
+uniform float index = 0.0;
+
+void vertex() {
+	skin_displace(VERTEX, NORMAL, MODEL_MATRIX);     // riding the skin as the drawn body does (skin.gd)
+	VERTEX += NORMAL * width;
+}
+
+void fragment() {
+	ALBEDO = vec3((index + 1.0) / 32.0, 1.0, 0.0);
+}

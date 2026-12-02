@@ -116,6 +116,11 @@ static func theme() -> Theme:
 
 # ---------------------------------------------------------------------- 3D
 
+## While true, bodies' materials leave out their hull pass: ink_view.gd draws the
+## wrestlers' hulls in a view of its own and lays them back in opened (--ink=1).
+static var ink_route := false
+
+
 static func shader(name: String) -> Shader:
 	if not _shaders.has(name):
 		_shaders[name] = load("res://%s.gdshader" % name)
@@ -128,7 +133,7 @@ static func shader(name: String) -> Shader:
 ## outline carries on along wherever it meets other geometry
 ## (outline_through.gdshader, which needs the mesh's shape: body_part() sets both).
 static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMaterial:
-	var key := "%s/%.4f/%s" % [c.to_html(), outline_width, body]
+	var key := "%s/%.4f/%s/%s" % [c.to_html(), outline_width, body, body and ink_route]
 	if not _materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = shader("toon")
@@ -136,7 +141,7 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 		m.set_shader_parameter("shade", SHADE)
 		var last: Material = m
 		var line := line_color(c)
-		if outline_width > 0.0:
+		if outline_width > 0.0 and not (body and ink_route):     # (ink_view.gd draws it instead)
 			var o := ShaderMaterial.new()
 			o.shader = shader("outline")
 			o.set_shader_parameter("color", line)
