@@ -678,7 +678,7 @@ func _build_body(looks: Dictionary) -> void:
 	staff.height = STAFF_LEN
 	staff.radial_segments = 12
 	_staff_mi.mesh = staff
-	_staff_mi.material_override = Style.toon(EventIcons.PUSH_COLOR, 0.010, true)
+	Style.body_part(_staff_mi, EventIcons.PUSH_COLOR)
 	add_child(_staff_mi)
 	_winner_tint = GUNBAI_TINT
 	if _winner != "" and looks.has(_winner):

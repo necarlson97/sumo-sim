@@ -79,11 +79,11 @@ geometry (`outline_through.gdshader`, after a stencil mark, `body_mark.gdshader`
 `--outline-debug` paints that pass magenta, `--outline-debug=2` colours every pixel
 its hull covers by why it is or isn't drawn. The lines also go over a body's own
 face art (`outline_late.gdshader`) and the floor icons; `--outline-over=0` turns
-that off to compare. `--ink=1` (prototype, `ink_view.gd`) draws the wrestlers' hulls in a view of their own
+that off to compare. `--ink=1` (prototype, `ink_view.gd`) draws the bodies' hulls (every `Style.body_part`: wrestlers, props, the gyoji, picked up from `Style.INK_GROUP` as they come) in a view of their own
 (layer 20, a SubViewport sharing the world, camera synced each frame; `ink_hull.gdshader` / `ink_body.gdshader`
 riding the skin) and opens them there (`ink_fx.gd`, `ink_open.comp`: every part of a line thinner than 0.45 of
 its width taken away, the rest kept, cut ends round), then `ink_composite.gdshader` lays them back in: tapers
-become round ends, thin necks break; ~2 ms a frame; not yet: grip glow, the gyoji, the late pass over face art.
+become round ends, thin necks break; grip glow by a palette slot of its own per glowing hand; ~2 ms GPU a frame at 720p (`--gpu-bench` now also prints the SubViewports' GPU time); not yet: the late pass over face art, spectators and venue props (an unshaded all-layers ink view measured +5 ms in Throne Hall, +9 ms in Lantern Hall at 720p).
 Screen-space outlines were tried instead of hulls and dropped (2026-12-01;
 `docs/screen_outlines.md`: what we learned, and the commit to start from). `--sky-watch=S[,DIR]` (`sky_watch.gd`) pauses and watches the top of
 the screen for S seconds, saving the frames either side of any jump to DIR (`sky_jump_NNNN_a/b.png`):

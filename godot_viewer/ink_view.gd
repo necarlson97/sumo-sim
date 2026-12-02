@@ -1,21 +1,25 @@
 extends Node
-## The wrestlers' hull outlines drawn in a view of their own, opened there and laid back
-## into the main view (prototype: `--ink=1` in the replay viewer). The opening
-## (ink_fx.gd, ink_open.comp) takes away every part of a line thinner than about half
-## its width (the sharp tapers where a line runs into another part, and thin necks)
-## and rounds the ends it cuts: what is left is the union of discs that fit in the
-## line.
+## The bodies' hull outlines (wrestlers, props, the gyoji: every Style.body_part) drawn in
+## a view of their own, opened there and laid back into the main view (prototype:
+## `--ink=1` in the replay viewer, Style.ink_on). The opening (ink_fx.gd, ink_open.comp)
+## takes away every part of a line thinner than about half its width (the sharp tapers
+## where a line runs into another part, and thin necks) and rounds the ends it cuts: what
+## is left is the union of discs that fit in the line.
 ##
 ## The ink view is a SubViewport sharing the main view's world, its camera matching the
 ## main camera every frame just before drawing, seeing only layer INK_LAYER: for each
-## wrestler part a child mesh there drawn as an occluder (ink_body.gdshader) with the
-## hull after it (ink_hull.gdshader, its line colour's palette index). The main view's
-## camera leaves that layer out, and its bodies leave out their own hull pass
-## (Style.ink_route); the lines through geometry and over face art stay theirs.
-## ink_composite.gdshader, a full-screen quad under the main camera, lays the result in.
+## body part a child mesh there drawn as an occluder (ink_body.gdshader) with the hull
+## after it (ink_hull.gdshader, its line colour's palette index). The main view's camera
+## leaves that layer out, and the parts leave out their own hull pass (Style.ink_route);
+## the lines through geometry and over face art stay theirs. Parts are picked up from
+## Style.INK_GROUP as they come (a new replay's, the gyoji's when it builds), so this node
+## stays across replays. A part whose `glow` instance uniform (grip_glow.gd) comes up
+## gets a palette slot of its own, set each frame to its line colour mixed toward its
+## `glow_tint` as outline.gdshader would. ink_composite.gdshader, a full-screen quad under
+## the main camera, lays the result in.
 ##
 ##   var ink := InkView.new()
-##   add_child(ink); ink.setup(camera, meshes)     # the wrestlers' geom MeshInstance3Ds
+##   add_child(ink); ink.setup(camera)
 
 const Style = preload("res://style.gd")
 const InkFx = preload("res://ink_fx.gd")
@@ -23,17 +27,23 @@ const InkFx = preload("res://ink_fx.gd")
 const INK_LAYER := 20             # render layer (1-based): the ink view's own
 const WIDTH := 0.010              # m: the hull's
 
+const SLOTS := 32                 # palette slots (ink_hull.gdshader's code: (index + 1) / 32)
+
 var _vp: SubViewport
 var _cam: Camera3D
 var _main_cam: Camera3D
 var _fx
 var _quad: MeshInstance3D
+var _cm: ShaderMaterial
+var _body_m: ShaderMaterial
 var _palette := PackedColorArray()
-var _hulls := {}                  # palette index -> ShaderMaterial
+var _used := []                   # per slot: the line colour it holds, or null (free)
+var _shared := {}                 # line colour (html) -> slot
+var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1]
 
 
-## `main_cam`: the main view's camera; `meshes`: the wrestlers' parts.
-func setup(main_cam: Camera3D, meshes: Array) -> void:
+## `main_cam`: the main view's camera.
+func setup(main_cam: Camera3D) -> void:
 	_main_cam = main_cam
 	main_cam.set_cull_mask_value(INK_LAYER, false)
 	_vp = SubViewport.new()
@@ -55,56 +65,127 @@ func setup(main_cam: Camera3D, meshes: Array) -> void:
 	_cam.compositor = comp
 	_vp.add_child(_cam)
 	_cam.current = true
-	_palette.resize(32)
-	var body_m := ShaderMaterial.new()
-	body_m.shader = load("res://ink_body.gdshader")
-	for mi in meshes:
-		var c := Color(0.5, 0.5, 0.5)
-		var mat := (mi as MeshInstance3D).material_override as ShaderMaterial
-		if mat:
-			c = mat.get_shader_parameter("albedo")
-		var dup := MeshInstance3D.new()
-		dup.name = "Ink"
-		dup.mesh = mi.mesh
-		dup.layers = 0
-		dup.set_layer_mask_value(INK_LAYER, true)
-		dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var m := body_m.duplicate() as ShaderMaterial
-		m.next_pass = _hull(Style.line_color(c))
-		dup.material_override = m
-		mi.add_child(dup)
+	_palette.resize(SLOTS)
+	_used.resize(SLOTS)
+	_body_m = ShaderMaterial.new()
+	_body_m.shader = load("res://ink_body.gdshader")
 	_quad = MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
 	_quad.mesh = q
 	_quad.extra_cull_margin = 16384.0
 	_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var cm := ShaderMaterial.new()
-	cm.shader = load("res://ink_composite.gdshader")
-	cm.render_priority = 8     # after face.gd's layers and the nosebleed (2), before the icons (10)
-	cm.set_shader_parameter("ink_tex", _fx.out_tex)
-	cm.set_shader_parameter("palette", _palette)
-	cm.set_shader_parameter("ink_set", true)
-	_quad.material_override = cm
+	_cm = ShaderMaterial.new()
+	_cm.shader = load("res://ink_composite.gdshader")
+	_cm.render_priority = 8     # after face.gd's layers and the nosebleed (2), before the icons (10)
+	_cm.set_shader_parameter("ink_tex", _fx.out_tex)
+	_cm.set_shader_parameter("palette", _palette)
+	_cm.set_shader_parameter("ink_set", true)
+	_quad.material_override = _cm
 	main_cam.add_child(_quad)
 	RenderingServer.frame_pre_draw.connect(_sync)
 
 
-## The hull material for line colour `line` (one per colour, its palette index).
-func _hull(line: Color) -> ShaderMaterial:
-	var idx := -1
-	for i in _hulls.size():
-		if _palette[i].is_equal_approx(line):
-			idx = i
-	if idx < 0:
-		idx = mini(_hulls.size(), 31)
-		_palette[idx] = line
-		var h := ShaderMaterial.new()
-		h.shader = load("res://ink_hull.gdshader")
-		h.set_shader_parameter("width", WIDTH)
-		h.set_shader_parameter("index", float(idx))
-		_hulls[idx] = h
-	return _hulls[idx]
+## A free palette slot (freeing those no live part uses when none is left), or -1.
+func _free_slot() -> int:
+	var i := _used.find(null)
+	if i >= 0:
+		return i
+	var live := {}
+	for p in _parts:
+		if is_instance_valid(p[0]):
+			live[p[3] if p[3] >= 0 else _shared.get(p[2].to_html(), -1)] = true
+	for k in SLOTS:
+		if not live.has(k):
+			_used[k] = null
+	for key in _shared.keys():
+		if not live.has(_shared[key]):
+			_shared.erase(key)
+	return _used.find(null)
+
+
+func _hull(slot: int) -> ShaderMaterial:
+	var h := ShaderMaterial.new()
+	h.shader = load("res://ink_hull.gdshader")
+	h.set_shader_parameter("width", WIDTH)
+	h.set_shader_parameter("index", float(maxi(slot, 0)))
+	return h
+
+
+## The shared slot for line colour `line`.
+func _slot_for(line: Color) -> int:
+	var key := line.to_html()
+	if _shared.has(key):
+		return _shared[key]
+	var i := _free_slot()
+	if i < 0:
+		return 0
+	_used[i] = line
+	_palette[i] = line
+	_shared[key] = i
+	return i
+
+
+var _hull_mats := {}              # slot -> its hull ShaderMaterial (the shared ones)
+
+
+func _shared_hull(slot: int) -> ShaderMaterial:
+	if not _hull_mats.has(slot):
+		_hull_mats[slot] = _hull(slot)
+	return _hull_mats[slot]
+
+
+## Parts tagged since the last frame get their ink dup; parts gone are dropped.
+func _pick_up() -> void:
+	_parts = _parts.filter(func(p): return is_instance_valid(p[0]))
+	for n in get_tree().get_nodes_in_group(Style.INK_GROUP):
+		var mi := n as MeshInstance3D
+		if mi == null or mi.has_meta("inked") or not mi.is_inside_tree():
+			continue
+		mi.set_meta("inked", true)
+		var c := Color(0.5, 0.5, 0.5)
+		var mat := mi.material_override as ShaderMaterial
+		if mat:
+			c = mat.get_shader_parameter("albedo")
+		var line := Style.line_color(c)
+		var dup := MeshInstance3D.new()
+		dup.name = "Ink"
+		dup.mesh = mi.mesh
+		dup.layers = 0
+		dup.set_layer_mask_value(INK_LAYER, true)
+		dup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := _body_m.duplicate() as ShaderMaterial
+		m.next_pass = _shared_hull(_slot_for(line))
+		dup.material_override = m
+		mi.add_child(dup)
+		_parts.append([mi, dup, line, -1])
+
+
+## A glowing part's own slot: its line mixed toward its glow tint, in linear light as
+## outline.gdshader mixes (source_color); back to the shared slot when the glow is gone.
+func _glows() -> void:
+	for p in _parts:
+		var mi: MeshInstance3D = p[0]
+		var g = mi.get_instance_shader_parameter("glow")
+		var k: float = g if g is float else 0.0
+		if k > 0.001 and p[3] < 0:
+			var i := _free_slot()
+			if i < 0:
+				continue
+			_used[i] = p[2]
+			p[3] = i
+			(p[1].material_override as ShaderMaterial).next_pass = _hull(i)
+		elif k <= 0.001 and p[3] >= 0:
+			_used[p[3]] = null
+			p[3] = -1
+			(p[1].material_override as ShaderMaterial).next_pass = _shared_hull(_slot_for(p[2]))
+			continue
+		if p[3] >= 0:
+			var t = mi.get_instance_shader_parameter("glow_tint")
+			var tint: Color = t if t is Color else Color(0.98, 0.97, 0.95)
+			var line: Color = p[2]
+			_palette[p[3]] = line.srgb_to_linear().lerp(tint.srgb_to_linear(), k).linear_to_srgb()
+	_cm.set_shader_parameter("palette", _palette)
 
 
 ## The ink camera matches the main one (after this frame's camera moves, shake
@@ -112,6 +193,8 @@ func _hull(line: Color) -> ShaderMaterial:
 func _sync() -> void:
 	if not is_instance_valid(_main_cam) or _vp == null:
 		return
+	_pick_up()
+	_glows()
 	# the main view's own pixels (its visible rect is in canvas units, which a resized
 	# window's stretch makes differ: the lines came out shifted and scaled)
 	var want: Vector2i = get_viewport().size

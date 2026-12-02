@@ -217,6 +217,7 @@ func _ready() -> void:
 		return
 	get_tree().root.theme = Style.theme()
 	var user_args := OS.get_cmdline_user_args()
+	Style.ink_on = "--ink=1" in user_args     # the opened hull lines (ink_view.gd), prototype
 	var snipper := preload("res://snip.gd").new()     # F8: snip a region (snip.gd); there in stills too, for its key hint
 	snipper.name = "Snip"
 	snipper.viewer = self
@@ -858,16 +859,9 @@ func _build(data: Dictionary, path: String) -> bool:
 	for f in data.get("faces", []):
 		info[f["prefix"]] = f
 	var kinds := {}           # wrestler prefix -> {geom kind: [MeshInstance3D, geom]}, for the hair
-	var ink := "--ink=1" in OS.get_cmdline_user_args() and not embedded     # the opened hull lines (ink_view.gd), prototype
-	var ink_meshes: Array = []
 	for g in data["geoms"]:
 		var gname: String = g["name"]
-		var wrestler := gname.begins_with("a_") or gname.begins_with("b_")
-		Style.ink_route = ink and wrestler
 		var mi := Style.geom_mesh(g)
-		Style.ink_route = false
-		if ink and wrestler:
-			ink_meshes.append(mi)
 		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)
 		var part := gname.substr(gname.find("_") + 1)
 		var pre := gname.substr(0, gname.find("_") + 1)
@@ -889,11 +883,11 @@ func _build(data: Dictionary, path: String) -> bool:
 		else:
 			bodies[int(g["body"])].add_child(mi)
 	_build_faces(data, breath_pivots)
-	if not ink_meshes.is_empty():
-		var iv := InkView.new()
-		iv.set_meta("replay", true)
+	if Style.ink_on and not has_node("InkView"):
+		var iv := InkView.new()     # (it stays across replays: it picks up every inked part as it comes)
+		iv.name = "InkView"
 		add_child(iv)
-		iv.setup(cam, ink_meshes)
+		iv.setup(cam)
 	for pre in info:
 		if kinds.has(pre):
 			var hair := BodyHair.new()

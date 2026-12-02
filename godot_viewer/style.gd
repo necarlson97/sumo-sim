@@ -117,8 +117,12 @@ static func theme() -> Theme:
 # ---------------------------------------------------------------------- 3D
 
 ## While true, bodies' materials leave out their hull pass: ink_view.gd draws the
-## wrestlers' hulls in a view of its own and lays them back in opened (--ink=1).
+## bodies' hulls in a view of its own and lays them back in opened (--ink=1).
 static var ink_route := false
+## The replay viewer's --ink=1: body_part() routes every body part (wrestlers, props,
+## the gyoji) through the ink view, tagging it INK_GROUP for ink_view.gd to pick up.
+static var ink_on := false
+const INK_GROUP := "ink_parts"
 
 
 static func shader(name: String) -> Shader:
@@ -198,7 +202,11 @@ static func outline_over() -> bool:
 
 ## `mi` drawn as a body's part of colour `c` (toon with `body`), told its own shape.
 static func body_part(mi: MeshInstance3D, c: Color, outline_width := 0.010) -> void:
+	ink_route = ink_on and outline_width > 0.0
 	mi.material_override = toon(c, outline_width, true)
+	if ink_route:
+		mi.add_to_group(INK_GROUP)
+	ink_route = false
 	outline_shape(mi)
 
 
