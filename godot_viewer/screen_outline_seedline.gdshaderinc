@@ -1,4 +1,4 @@
-// Bodies' ink outlines in screen space (prototype, `--outlines=screen`: Style.toon
+// Bodies' ink outlines in screen space (the replay viewer's, docs/screen_outlines.md: Style.toon
 // then leaves out the hull, line-through and late passes, keeping the stencil mark).
 //
 // What the line is, and where, is decided once per frame by compute passes

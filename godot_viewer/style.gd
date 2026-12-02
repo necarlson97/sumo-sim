@@ -197,8 +197,8 @@ static var screen_scope := false
 
 
 ## In screen_scope: `seeds` (the default: compute passes seed the lines,
-## screen_outline_fx.gd, screen_outline_seedline.gdshaderinc), `screen` (each pixel
-## searching for its edges, screen_outline.gdshaderinc) or `hull`, by `--outlines=`
+## screen_outline_fx.gd, screen_outline_seedline.gdshaderinc; docs/screen_outlines.md)
+## or `hull`, by `--outlines=`
 ## (the last wins: snip_check.py adds --outlines=hull after a snip's own). Outside it, `hull`.
 static func outline_mode() -> String:
 	if not screen_scope:
@@ -207,12 +207,12 @@ static func outline_mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--outlines="):
 			mode = a.get_slice("=", 1)
-	return mode if mode in ["screen", "seeds", "hull"] else "seeds"
+	return "hull" if mode == "hull" else "seeds"
 
 
-## The full-screen passes that draw bodies' outlines with `--outlines=screen`
-## (screen_outline.gdshaderinc), to add anywhere in the camera's world (null
-## without the flag). `--outline-debug[=N]` shows what they read.
+## The full-screen passes that draw bodies' outlines in screen space
+## (screen_outline_seedline.gdshaderinc), to add anywhere in the camera's world (null
+## with hulls). `--outline-debug[=N]` shows what they read.
 static func screen_outline() -> MeshInstance3D:
 	if not screen_outlines():
 		return null
@@ -236,18 +236,16 @@ static func screen_outline() -> MeshInstance3D:
 	# another body flickered out as the camera moved. All after face.gd's layers and
 	# the nosebleed (2), before the icons (10).
 	var priority := [7, 8, 9]
-	var seeds := outline_mode() == "seeds"
 	var names := ["screen_outline", "screen_outline_body", "screen_outline_depth"]
 	for i in names.size():
-		var name: String = names[i].replace("screen_outline", "screen_outline_seeds") if seeds else names[i]
 		var pass_m := ShaderMaterial.new()
-		pass_m.shader = shader(name)
+		pass_m.shader = shader(names[i])
 		pass_m.set_shader_parameter("ink", INK)
 		pass_m.render_priority = priority[i]
 		for a in OS.get_cmdline_user_args():
 			if a == "--outline-debug" or a.begins_with("--outline-debug="):
 				pass_m.set_shader_parameter("debug", int(a.get_slice("=", 1)) if "=" in a else 1)
-			elif a.begins_with("--outline-soft="):     # a softer outer edge, px (seeds)
+			elif a.begins_with("--outline-soft="):     # how soft its edges, px
 				pass_m.set_shader_parameter("soft", float(a.get_slice("=", 1)))
 		if m == null:
 			m = pass_m
@@ -255,13 +253,12 @@ static func screen_outline() -> MeshInstance3D:
 			last.next_pass = pass_m
 		last = pass_m
 		_outline_mats.append(pass_m)
-		if seeds:
-			var fx = screen_outline_fx()
-			pass_m.set_shader_parameter("seed_a_tex", fx.seed_a_tex)
-			pass_m.set_shader_parameter("seed_b_tex", fx.seed_b_tex)
-			pass_m.set_shader_parameter("field_tex", fx.field_tex)
-			pass_m.set_shader_parameter("prio_tex", fx.prio_tex)
-			pass_m.set_shader_parameter("fx_set", true)
+		var fx = screen_outline_fx()
+		pass_m.set_shader_parameter("seed_a_tex", fx.seed_a_tex)
+		pass_m.set_shader_parameter("seed_b_tex", fx.seed_b_tex)
+		pass_m.set_shader_parameter("field_tex", fx.field_tex)
+		pass_m.set_shader_parameter("prio_tex", fx.prio_tex)
+		pass_m.set_shader_parameter("fx_set", true)
 	_push_line_colors()
 	mi.material_override = m
 	return mi
@@ -290,7 +287,7 @@ static func screen_outline_fx() -> CompositorEffect:
 
 
 ## A Compositor running the screen outlines' compute passes, for the camera that
-## draws them (null without --outlines=screen).
+## draws them (null with hulls).
 static func screen_outline_compositor() -> Compositor:
 	if outline_mode() != "seeds":
 		return null

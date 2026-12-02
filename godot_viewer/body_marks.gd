@@ -46,7 +46,7 @@ static func add(g: Dictionary, pivot: Node3D, info: Dictionary) -> void:
 		for s in [-1.0, 1.0]:
 			var nip := _nipple(r, h, s * NIPPLE_SIDE * r, c)
 			if Style.screen_outlines():
-				# part of its wrestler's body in the id buffer (screen_outline.gdshaderinc),
+				# part of its wrestler's body in the id buffer (screen_outline_seedline.gdshaderinc),
 				# not a "mute" part: it lies flush, so it makes no line of its own, and a
 				# line crossing it covers it as it covers the skin round it (as mute it
 				# took none, a pink spot over the line)

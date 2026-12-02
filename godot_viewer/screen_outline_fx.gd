@@ -1,4 +1,4 @@
-## The screen outlines' compute passes (--outlines=screen; Style.screen_outline_compositor
+## The screen outlines' compute passes (docs/screen_outlines.md; Style.screen_outline_compositor
 ## puts this on the camera): after the opaque pass, before the transparent one where
 ## the outline passes draw.
 ##   1. screen_outline_seeds.comp: every outlined body pixel on the front side of an
@@ -27,7 +27,7 @@ var seed_a_tex := Texture2DRD.new()   # for the outline passes
 var seed_b_tex := Texture2DRD.new()
 var field_tex := Texture2DRD.new()     # nearest seed by plain distance
 var prio_tex := Texture2DRD.new()      # the nearest surface's seed whose line covers fully, else the nearest
-var depth_gap := 0.02                 # keep in step with screen_outline.gdshaderinc
+var depth_gap := 0.02                 # keep in step with screen_outline_seedline.gdshaderinc
 var gap_per_m := 0.002
 var fold_deg := 35.0
 var width := 0.0075                   # m, the line's width, 0.75 of the hulls' (--outline-width=M tries another)

@@ -531,7 +531,7 @@ func _build_environment() -> void:
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	add_child(cam)
-	var screen_lines := Style.screen_outline()     # --outlines=screen
+	var screen_lines := Style.screen_outline()     # bodies' outlines in screen space (docs/screen_outlines.md)
 	if screen_lines:
 		cam.add_child(screen_lines)
 		cam.compositor = Style.screen_outline_compositor()     # their compute passes (screen_outline_fx.gd)
@@ -880,7 +880,7 @@ func _build(data: Dictionary, path: String) -> bool:
 	for g in data["geoms"]:
 		var mi := Style.geom_mesh(g)
 		var gname: String = g["name"]
-		if Style.screen_outlines():     # which wrestler and part colour, for screen_outline.gdshader
+		if Style.screen_outlines():     # which wrestler and part colour, for the screen outlines
 			var rgba: Array = g["rgba"]
 			Style.screen_tag(mi, {"a_": 0, "b_": 1}.get(gname.substr(0, 2), 3), Color(rgba[0], rgba[1], rgba[2]))
 		mi.name = gname          # (the announcer's [arrow:] finds a_hand_r etc. by it)

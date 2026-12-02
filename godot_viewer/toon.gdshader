@@ -32,7 +32,7 @@ uniform float bruise_wobble_freq = 25.0; // 1/m: that noise's scale (25: blobs ~
 instance uniform vec4 swell_at = vec4(0.0);                    // xyz the joint end (mesh frame), w strength 0..1
 instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from the joint along the segment, w fade length (m)
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
-// screen-space outlines (screen_outline.gdshader, --outlines=screen): which body this
+// screen-space outlines (screen_outline_seedline.gdshaderinc): which body this
 // is, written into the roughness. 0 not a body, 1 a body's part without a line, 2 an
 // outlined body part, whose wrestler and part colour `line_id` tells: wrestler * 4
 // + slot (a 0, b 1, others 3; the slot indexes that body's line colours,

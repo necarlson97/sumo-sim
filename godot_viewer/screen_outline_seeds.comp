@@ -6,7 +6,6 @@
 // into it. Every other pixel: no seed (width 0).
 //   seed_a: pos.x, pos.y (pixel centres at integers), u.x, u.y (the way out, screen)
 //   seed_b: strength, width px (0: no seed), stored depth of the body, colour index
-// The rules are those of screen_outline.gdshaderinc before it moved here.
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -42,7 +41,7 @@ int bucket_v(ivec2 ip, out float v) {
 	return int(floor((v + 0.5) / 8.0));
 }
 
-// -1 none, 0 mute, 1.. outlined (screen_outline.gdshaderinc body_at)
+// -1 none, 0 mute, 1.. outlined (screen_outline_seedline.gdshaderinc body_at)
 int body_at(ivec2 ip) {
 	float v;
 	int bucket = bucket_v(ip, v);
