@@ -208,6 +208,10 @@ episodes 2-3x more than the policy: R had come to measure the body's tolerance o
 That is also a training problem (95% of rehearsal episodes falling teach little), which the
 colored noise below is for; judging alone would let H run ahead of what training can still learn from.
 
+**Late-schedule training (2026-12-01).** The ladder now trains with exploration noise / 4 (`--noise-shrink 4`)
+and CAPS 10 (`--caps 10`), and the sliding run rung turned out to be `gains`' damping, now split into its own last
+factor; docs/experiments.md "Training through the late human schedule" has the A/Bs and lessons.
+
 **Colored exploration noise** (`train.py --noise-beta B`, `sumo/colored_noise.py`; 2026-11-30): each
 worker's noise correlated in time, power spectrum 1/f^B, the same N(0, std) per step (so PPO's
 log-probabilities are unchanged), a fresh sequence per episode. White noise at the policy's std made

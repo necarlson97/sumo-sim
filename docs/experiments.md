@@ -1143,6 +1143,52 @@ velocity share), and the ladder never set them again: `SUMO_OPEN_LIMITS`, `SUMO_
 (seeded episodes at H none / 0.3 / 0.587 matched to the bit before and after). The code as tested is
 in commit 2327cfd's tree (`git show 2327cfd:sumo/wrestler.py`).
 
+## Training through the late human schedule (2026-12-01): noise / 4, CAPS 10, and it was the damping
+
+**Setting.** The run rung on `sumo/human.py`'s schedule past `gains` (H 0.569-0.613). Run success slid
+from ~0.37 (H ~0.41) to 0.23-0.27, goto_opponent and goto_facing were marked FORGOTTEN, and the human
+level crawled. Each fix below was A/B'd the same way: `runs/probe/open/make_arm.py` copies the live run into
+5M arms at a held level (`--human-hold`), the ladder's own args otherwise; the gates are paired on the same
+episodes (`ladder._regress_one`; `runs/probe/human/diag/diag5.py`-`diag10.py`, results in `diag/out/`).
+
+**Exploration noise / 4** (`train.py --noise-shrink 4`, `NoiseCapCallback`: each action dim's log-std held
+under its value at the start minus ln 4, mean std 0.48 -> 0.12). At H 0.569 the policy fell in every
+sampled balance episode at its own noise. Gates: no difference past 2 se (noise / 4 ahead on 5 of 7). Sampled
+at its own noise, it succeeded 0.13-0.23 on goto_facing / crouch_walk / walk_perturbed where the control
+got 0.00. Adopted: training's episodes teach something again.
+
+**CAPS** (`train.py --caps T`, `sumo/symmetric_ppo.py set_caps`: the mean action's squared step-to-step
+change in the loss). The policy's foot targets alternate every control step (mean-squared change
+0.09-0.15, lag-1 autocorrelation -0.5 to -0.67; `diag/dither.py`). Caps 2: crouch_walk +0.23 +- 0.08,
+goto_facing +0.12 +- 0.07, the rest ~0, but the dither barely moved, so it was too light. Caps 10 against caps 2: the foot
+targets 15-30% smoother. A 50-seed gate read walk_perturbed -0.18 +- 0.07, but it **didn't replicate** on 200 fresh
+seeds (gate batches 10-49, `diag6.py`, McNemar p 0.54 / 0.30). Adopted caps 10. Lesson: confirm a single-gate
+difference on fresh seeds before acting on it; out of seven gates, one will look like that by chance.
+
+**Cocontraction's cost wasn't it.** H 0.58 and 0.613 differ only in that factor's weight (0 vs 0.0165), so
+no switch was needed: two arms held there (`--human-spread 0` in both, so the lower one doesn't dip into
+`gains`). No cost minus cost: every gate within noise, both ways (crouch_walk +0.14, p 0.07; walk_perturbed
+-0.10, p 0.27). Neither arm beat its start. Nor did the cost relax the policy (`diag/tension.py`): it holds
+its hands and feet at effort 0.8-0.99, over the free 0.3 on every step, with or without the cost; only the trunk
+sits low (~0.25).
+
+**The damping was.** With effort pinned near 1, `gains`' lower effort floor barely touches the
+policy, but its KD_RATIO 0.06 -> 0.03 halves every joint's damping. Untrained, at H 0.613, wrestler A's
+KD_RATIO overridden (`diag10.py`; `sumo.human.body_at` patched in the gate's process, B untouched): 0.045
+lifted every gate (run 0.24 -> 0.36, goto_opponent 0.46 -> 0.64, walk_perturbed 0.58 -> 0.68; 80 vs 34
+flips, p < 0.001), 0.06 about the same, 0.09 too much. After ~90M steps at 0.03, the policy still did
+better on the old value: it had never adapted. goto_opponent's "forgotten" was the body changing under it,
+not forgetting (0.64 against its pre-schedule 0.66). The spinal layer's goto_opponent +0.20 (below) was
+the same effect in another form. Fix (`docs/body_pipeline.md` "The schedule"): `gains` now ends at 0.045, and a
+new factor `damping` (H 0.90-1.00) takes it to the unchanged 0.03 goal last, behind the filter. The run
+rung's first eval on it: 0.37.
+
+**Lessons.** (1) When a rung slides, first probe the **current policy, untrained, with each recent body
+change undone one at a time**. That takes 15 minutes, against a 5M-step training A/B per guess (three such A/Bs here
+came before it). (2) A factor can move the body further than the policy can follow, with nothing to flag it:
+the pacer kept judging success relative to references taken on the moving body. (3) Training-side fixes
+(noise, smoothness) help the policy learn, but they can't stand in for a body value it can't use.
+
 ## A spinal layer under the policy? (2026-12-01): smoother, but it can't catch a shove; removed
 
 **Question.** The run rung's policy dithers: its foot targets alternate step to step (lag-1
