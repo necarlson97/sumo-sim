@@ -1,0 +1,13 @@
+{
+ "kind": "humanized",
+ "stage": "run",
+ "wrestler": "median",
+ "steps": 2036952852,
+ "source": "runs/_live/median_run/latest.zip",
+ "source_mtime": "2026-12-03 15:44:33",
+ "saved": "2026-12-03 15:45:27",
+ "commit_now": "4795add",
+ "vecnormalize": true,
+ "human_level": 1.0,
+ "found": "copied by hand: the run rung's policy after the human schedule reached 1.0 (2026-12-03 ~13:40) and ~10M steps on the human body; obs layout v14_opp_body, inputs rescaled 2026-12-03"
+}

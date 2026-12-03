@@ -446,6 +446,14 @@ convergence/`--patience`, `--restarts N` for BIPOP restarts, `--minutes`/`--max-
 `tune --starts`), `rescore` (does the cheap ranking hold at full fidelity?) and `probe
 --param NAME` (one-parameter sweep). `--fidelity cheap` (middle body, 5 s) is for quick
 probes and never writes `data/gait_params.json` by default.
+On the human-goal body (H 1.0) the scripted gait alone no longer stands (passive damping, gains and the
+damping ratio each sink it; docs/experiments.md "What keeps the run slow on the human body?"), so
+tune the jog with the policy in the loop: `scripts	une_gait_policy.py --name N [--seeds 12] [--gens 25]
+[--workers 6]` (CMA-ES over tune_gait.py's JOG_SPACE, each candidate scored by the frozen humanized
+policy's run rung episodes: success + hold speed / asked; `runs/gait_tune_policy/<name>/`), then
+`--validate --seed0 1000` on fresh seeds, and `--write` to merge best.json into data/gait_params.json
+(backup beside it; the ladder's next chunk trains on it). Its scores are chaotic (float rounding flips
+episodes): use many episodes, and A/B a winner trained before adopting it.
 
 The shikiri lab (`scripts/shikiri_lab.py`, `sumo/shikiri.py`; no Godot scene) finds
 each body's shikiri crouch that balances on flat soles with the fists just off the

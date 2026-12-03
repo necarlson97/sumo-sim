@@ -1224,3 +1224,39 @@ chatter, so the perturbed gates pay, and the smoother look isn't worth that. The
 the code as tested (SUMO_REFLEX came in with 4617b37, and both go out together). Not tried: damping
 that only acts above the policy's control rate (it chatters at 25 Hz, one control step), which would
 leave a 5-10 Hz catch step alone.
+
+## What keeps the run slow on the human body? (2026-12-03): the jog's own short strides
+
+**Question.** At H 1.0 the run rung's own difficulties sat at ~0.3 and its gate at 0.00-0.03. Why do
+its episodes fail at the difficulty they train at?
+
+**Probes** (`runs/probe/run_h1/`, the humanized policy `runs/milestones/median/humanized/`, 24 seeds a
+type from 100, training's dials and per-type difficulty; analysis scripts were scratch):
+- How they fail: ramp 9 pass / 2 fell / 13 up but slow, stand 10 / 1 / 13, shikiri 8 / 2 / 14, walking
+  5 / 8 / 11, running 11 / 10 / 3, lunge 2 / 16 / 6. The up-but-slow ones hold ~0.78 of the asked speed
+  (needed 0.85-0.9) at asked tops of only 1.1-1.4 m/s.
+- The head cost: -0.22 to -0.28 a step at every speed, as 2026-11-25 found; not the brake. (A windowed
+  default for every rung was written and reverted before any training.)
+- The policy asks for the speed: its walk command asks the gait for 1.01-1.04 x the asked speed in
+  passing and slow episodes alike. The body follows 0.86-0.94 of it in passes, 0.74-0.77 in slow ones.
+  Cadence is the same (3.2-3.8 footsteps a second); strides are shorter (0.26-0.31 m vs 0.31-0.34 m).
+- Per touchdown, how far ahead of the pelvis the swing foot gets at its peak: the gait's plan, the
+  policy's target (plan + its offset), after the human filter and slews, actual. The policy follows the
+  plan within ~0.01 m; the foot lands 0.02-0.04 m short of its target in both groups. Only the plan
+  differs (0.22-0.25 m slow vs 0.26-0.28 m passing), all of it the gait's landing correction
+  (`place_gain` x (v_body - v), -0.03 in slow episodes, ~0 in passes): it lands the foot short to tip a
+  slow body forward, and the body never speeds up. Hip height and jog share are alike in both.
+- `stride_lead` in data/gait_params.json is 0.203 m/s (the code's default 1.0): past the walk, strides
+  are sized for the body's own speed plus at most 0.2 m/s, so a slow body gets short strides.
+
+**The scripted gait alone on the human body** (`walk_lab.py --eval --run`): 35/90 at H 0, 0/90 at H 1.0
+(falls 1.6-4 s at every command). Each factor alone through the schedule, walk lab's 1 m/s, 2 m/s and
+jog-stop on the 3x3 grid (H 0 through the schedule, which adds the 8 Hz target filter: 3/27): passive,
+gains and damping each 0/27; the rest 2-6/27. Feet effort 0.9 / 1.0 doesn't help. The body holds
+together only under the policy's control now, so tune_gait.py can't tune the jog on it.
+
+**Tool.** `scripts/tune_gait_policy.py`: CMA-ES over tune_gait.py's JOG_SPACE, every candidate scored by
+the frozen policy's run episodes (success + the hold's hips speed / asked). Deterministic but chaotic:
+float-rounding the params flipped 1 of 4 episodes, so 60 episodes a candidate and `--validate` on fresh
+seeds. Caveat from 2026-11-26 ("What holds the ramp"): every untrained change around this policy made it
+worse, so a frozen policy favours today's gait; a winner wants a trained A/B before it is adopted.
