@@ -1717,6 +1717,12 @@ class Run(Pushes, Locomotion):
     Locomotion.walking_start, then it is asked to run), "shikiri" (from the shikiri crouch,
     stages.shikiri_for: the hands may stay down by ShikiriRise's rule, the gait rises from the
     crouch's height). Shoves in `push_share` of episodes at `push_scale` (the "push" dial, from 0).
+    Their test (2026-12-02; until then a stand / walking / shikiri episode only had to stay up, so
+    their difficulties climbed to the 1.5 cap on survival, asked 3.3 m/s and never checked): one
+    target segment of each episode (`top_seg`: the first or second; the second from the crouch,
+    which first has to rise) asks the top band, 0.85-1 x the top, and runs on `top_hold` s past the
+    asked speed reaching it; a success also needs the hips' mean forward speed over that hold at
+    `top_ok` x the asked speed or more ("top_hold_fr" logs it, per step).
 
     "lunge" (docs/running.md "The lunge", reworked 2026-11-25): a race to a finish line, the
     tachiai's launch with no stop (slowing down is the tachiai rung's business). The flat floor's
@@ -1748,7 +1754,9 @@ class Run(Pushes, Locomotion):
     a moment of a motion-captured run fitted to this body, reference state initialisation; the
     scripted gait alone can't run, so a lead-in can't bring it there). The start's speed is drawn
     from `running_low` x sqrt(k) m/s up to the dial's top (at least the low end), and held for
-    `running_time` s; a success needs the mean hips speed over it at `running_ok` x that speed. No shoves. "run_start_v" logs the start's speed.
+    `running_time` s; a success needs the mean hips speed over it at `running_ok` x that speed. No shoves.
+    (`running_edge` of the starts are drawn from the top band, 0.85-1 x the top, and running_ok is
+    0.85, since 2026-12-02: uniform from ~0.9 m/s and 0.7 let the type's difficulty climb on slow starts.) "run_start_v" logs the start's speed.
 
     The walk command asks the gait for the speed (past +1, its jog: docs/locomotion.md); its
     intent label (train.py --intent-label) is the command that asks for the asked speed. While
@@ -1771,7 +1779,13 @@ class Run(Pushes, Locomotion):
     accel = 3.0                      # m/s^2 the asked speed rises at (dial "accel"): every type's rise rate
     ramp_hold = 3.0                  # s the ramp type holds the top
     ramp_ok = 0.9                    # x the top: the ramp's hold's mean hips speed for a success (0.7 until 2026-11-26)
-    running_ok = 0.7                 # x the start's speed: a running start's mean hips speed for a success
+    running_ok = 0.85                # x the start's speed: a running start's mean hips speed for a success
+                                     # (0.7 until 2026-12-02)
+    running_edge = 0.5               # of running starts drawn from the top band (0.85-1 x the top)
+    top_hold = (1.5, 2.5)            # s the top segment of a stand / walking / shikiri episode runs on
+                                     # past the asked speed reaching it
+    top_ok = 0.85                    # x the asked speed: that hold's mean hips speed for a success (under
+                                     # the ramp's 0.9: these types are shoved)
     ramp_shikiri = 0.5               # of ramp episodes from the shikiri crouch
     running_low = 0.9                # m/s x sqrt(k): the slowest running start (the jog clip at ~0.4 of its
                                      # speed; the policy before any: 8/16 at 0.9 m/s, 5/16 at 1.2, 0-1/16 at 1.5-2)
@@ -1807,6 +1821,9 @@ class Run(Pushes, Locomotion):
     _ramp = False
     _running = False
     _owed = 0.0
+    _top_seg = -1                    # which target segment asks the top band (-1: none)
+    _seg = 0
+    _in_top = False
     def shape_action(self, env, a):
         self.steering = 0.0
         return a
@@ -1842,6 +1859,13 @@ class Run(Pushes, Locomotion):
 
     def _new_target(self, env, rng, first: bool = False):
         top = self.top_speed(env)
+        self._seg = 0 if first else self._seg + 1
+        self._in_top = self._seg == self._top_seg
+        if self._in_top:                  # the tested segment: the top band, held top_hold s once reached
+            self.v_target = top * rng.uniform(0.85, 1.0)
+            reach = max(0.0, self.v_target - self.v_now) / self.rise_rate(env)
+            self.next_change = env.t + reach + rng.uniform(*self.top_hold)
+            return
         if not first and rng.random() < self.stop_share:
             self.v_target = 0.0
         elif rng.random() < self.edge_share:
@@ -1893,6 +1917,8 @@ class Run(Pushes, Locomotion):
         self.v_now = (float(self.v_cmd[0]) if self.start_kind == "walking" else
                       self._v0 if self.start_kind == "running" else 0.0)
         self.rng = rng
+        self._top_seg = (1 if kind == "shikiri" else int(rng.integers(0, 2))) if kind in ("stand", "walking", "shikiri") else -1
+        self._in_top = False
         self._new_target(env, rng, first=True)
         self._set_speed(env)
         self.pushing = rng.random() < self.push_share
@@ -1931,7 +1957,8 @@ class Run(Pushes, Locomotion):
         w, d = env.me, env.data
         g = w.gait
         lo = self.running_low * float(np.sqrt(w.k))
-        v0 = float(rng.uniform(lo, max(lo, self.top_speed(env))))
+        top = max(lo, self.top_speed(env))
+        v0 = float(rng.uniform(max(lo, 0.85 * top), top) if rng.random() < self.running_edge else rng.uniform(lo, top))
         drawn = run_starts.apply(env, rng, v0, xy=d.qpos[w.root_q:w.root_q + 2].copy(), yaw=self.face_yaw)
         c = next(c for c in run_starts.clips() if c["name"] == drawn["clip"])
         # the gait as it would be running at v0: forward, the jog blended in by the stride speed
@@ -2038,8 +2065,15 @@ class Run(Pushes, Locomotion):
             self.hold_sum += fr
             self.hold_n += 1
             info["ramp_hold_fr"] = fr
-        if self._ramp or self._running:
-            ok = self.ramp_ok if self._ramp else self.running_ok
+        if self._in_top and self.v_now >= self.v_target - 1e-6:     # the top segment's hold
+            _, Rh, _ = w.heading(d)
+            v_body = float((d.subtree_linvel[w.b["pelvis"]] @ Rh)[0])
+            fr = v_body / max(self.v_target, 1e-6)
+            self.hold_sum += fr
+            self.hold_n += 1
+            info["top_hold_fr"] = fr
+        if self._ramp or self._running or self._top_seg >= 0:
+            ok = self.ramp_ok if self._ramp else self.running_ok if self._running else self.top_ok
             info["task_ok"] = bool(self.hold_n and self.hold_sum / self.hold_n >= ok)
         if self.speed_weight > 0.0 and not self._lunge and not self.still:
             along = float(d.subtree_linvel[w.b["pelvis"]][:2] @ self.u_cmd)

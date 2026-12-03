@@ -155,10 +155,11 @@ LADDER = [
     # rises at (0.5 -> 3, 4.25 at 1.5; was "ramp", 5 -> 1.4 s from 0 to the top), shoves from 0,
     # lunge: the m x k a lunge covers by 0.5 s for a success (0.375 at 1 = 3 m/s^2 held; was 0.6).
     # Success also asks the ramp's hold at 0.9 x the top (was 0.7) and a lunge's hips at 0.9 x the
-    # top at the finish line (stages.Run ramp_ok, lunge_cross_ok). scored: so best.zip is
+    # top at the finish line (stages.Run ramp_ok, lunge_cross_ok); 2026-12-02: stand / walking / shikiri
+    # hold a top-band segment (top_ok), running_ok 0.85 (stages.Run docstring). scored: so best.zip is
     # re-scored under these rules at its next keep_best.
     dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.6, scored="top-2.5-2026-11-26", metric=("track", 0.5), also=[("face_hips", 0.8)],
+         chunk=5e6, max_steps=60e6, gate=0.6, scored="top-hold-2026-12-02", metric=("track", 0.5), also=[("face_hips", 0.8)],
          eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5, trunk_floor=0.3,
          difficulty=dict(speed=(0.2, 0.6), accel=(0.5, 3.0), push=(0.0, 0.6), lunge=(0.1, 0.375))),
     # goto_facing: walk to a point (C_GOAL) and face a given way (C_FACE); the only rung
