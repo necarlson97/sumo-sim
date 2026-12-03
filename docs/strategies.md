@@ -3,7 +3,8 @@
 Built: the strategy block (`env.STRAT_K` = 8: 6 named + 2 free; lift took a free slot), the named slots'
 shaping, finishes and descriptors (`sumo/strategies.py`), and the **drill rungs**
 that first fill `z` (`drills_simple`, `drills_advanced`; `stages.Drills`, below). Not built
-yet: the discriminator and free slots, `sumo_styles`, the bandit, set-backs.
+yet: the discriminator and free slots, `sumo_styles`, the bandit, set-backs, the
+opponent body block, the per-career style vector (section 2).
 
 One shared policy for every wrestler. It can be asked for a **strategy** (push,
 belt, dodge, ...). A small per-wrestler **tactics bandit** picks the strategy for
@@ -413,20 +414,89 @@ slots too pushes the free slots away from them, not just from each other.
 
 ## 2. Telling wrestlers apart in one policy
 
-Already in the actor: own height and weight z, log of own modifiers and traits
-(low_centre, arm_length, leg_length, suppleness, twitch, diesel), handedness of
-both wrestlers, and the opponent's height and weight z.
+Goal (decided 2026-12-03): each wrestler fights in a style of their own, without
+spending training on it, and a wrestler new to the roster (a recruit replacing a
+retiree) is at full strength from their first bout, both piloting their own body and
+facing everyone else. Stablemates never meet in a honbasho (`honbasho.py`
+`schedule_day`), so there is no stable-specific training.
 
-To add, at `sumo` or `sumo_styles`: an **opponent body block** with the log of the
-opponent's modifiers and traits. Add its columns to `OPPONENT_COLUMNS` so
-`silence_unseen_opponent` covers it. Mirror map: `same`. This is what a wrestler
-would know from scouting. Later candidates: their visible injuries (wraps) and
-their stamina.
+**The rule:** everything the policy conditions on is a feature a newcomer has too
+(body, modifiers, a style drawn at birth). No wrestler ID, no learned per-wrestler
+embedding (a recruit's would be untrained), no per-wrestler copies of the policy.
 
-No wrestler ID and no learned per-wrestler embedding. The policy stays general to
-new recruits and aging bodies. Personality lives in the bandit, not the network.
-Per-wrestler specialization, if wanted, goes through `finetune_roster.py` from the
-`sumo_styles` policy, still drawing `z` uniformly so no slot collapses.
+### What the actor sees of each wrestler
+
+Already in: own height and weight z, the log of all 28 own `Modifiers` (the body
+block's `MOD_FIELDS`, the trait block's `TRAIT_FIELDS`, the late block's
+`LATE_FIELDS`), handedness of both, and the opponent's height and weight z. The
+tags reach the policy only as these effects, never as labels. Keep it that way: a
+new combination of tags, or a Tag Tinkerer move, is just new numbers, not an unseen
+label.
+
+To add, on `sumo` or `sumo_styles`: an **opponent body block**, the log of the
+opponent's modifiers. This is what makes trait-aware counter-play learnable ("don't
+belt an Iron Grip", "don't trade stamina with a Diesel"), and since it is built on
+features it carries over to recruits.
+- Critic: the opponent's true values (privileged block, next to `PRIV_OBS`).
+- Actor: the public ones only, what scouting would tell: strength by area, reach,
+  leg length, low centre, suppleness, twitch, diesel, grip, toughness, handedness.
+  Not the private ones (`foot_feel`, `touch_feel`, stamina capacity, recovery,
+  pain tolerance). Optionally noisy, through the `shown` mechanism
+  (`env.set_athletes`), as a scouting report.
+- Add its columns to `OPPONENT_COLUMNS` so `silence_unseen_opponent` covers it.
+  Zero initial weights through `load_init`'s widening. Mirror map: `same` (the arm
+  values are already relative to the dominant side, which handedness flips).
+- Later candidates: their visible injuries (wraps) and their stamina.
+
+### Staying general
+
+Bout bodies stay randomized over the whole league (`body` at difficulty 1) for good,
+not narrowed to the roster, and the gate's eval bodies stay off-roster percentiles.
+That keeps a dark horse from beating policies that never met a body like theirs, and
+a recruit from failing to pilot their own.
+
+### Where individuality comes from
+
+Two levels, both handed to a recruit on day one, neither costing env steps:
+
+1. **Per bout: the tactics bandit** (section 3). Its prior comes from the
+   wrestler's personality (`data/personalities.json`) and their record moves it.
+   Build this first.
+2. **Per career: a style vector `s`** (planned, if the bandit's individuality is too
+   thin, e.g. every wrestler asked for "push" pushes the same way). A few constant
+   numbers in the actor's input, drawn once when a wrestler is created and stored in
+   their data file.
+   - Training draws a fresh `s` for each side every bout, from the same prior, so a
+     recruit's `s` is always one the policy has trained on.
+   - It needs a reason to matter: a discriminator guesses `s` from the bout's
+     descriptors (kimarite, `SlotTracker.descriptors`, contact and grip patterns) and
+     pays a small bonus for a right guess (DIAYN; as a population, ADAP, Derek &
+     Isola 2021). Pay it only once the win rate is adequate, so style costs a little
+     win rate, set by its weight, and no extra episodes.
+   - The opponent's `s`: critic only, as with `z`.
+   - The Tag Tinkerer draws random `s` too, so styles aren't confounded with tags.
+
+### Measuring how individual they are
+
+Hold the body fixed and vary the style (or the bandit's prior). Compare the bouts'
+fingerprints (kimarite, highlight categories, strategy descriptors) by
+Jensen-Shannon distance, or use the discriminator's accuracy above chance (its
+confusion matrix gives pairwise distances). Comparing two wrestlers on their own
+bodies measures the bodies, not the styles. Across styles, a payoff table whose
+cycles survive (Balduzzi et al. 2019) shows strategies that differ, not just
+stronger and weaker versions of one.
+
+### Not chosen
+
+- **One fine-tuned copy per wrestler** (`scripts/finetune_roster.py`, which
+  honbasho reads as each wrestler's "policy"). Each copy gets 1/42 of the data,
+  forgets other bodies and rarer opponents, and a recruit meets 41 specialists.
+  Measured differences would be mostly noise at any affordable budget.
+- **Small per-wrestler adapters** tied to the shared policy by a KL penalty: the
+  fallback if real per-wrestler weights are ever wanted. A recruit starts with an
+  empty adapter, which is the shared policy itself.
+- **Biasing who trains against whom** (e.g. by stable): it changes what the policy
+  is good at, not what it does against a given opponent, so it adds no style.
 
 ## 3. The tactics bandit (`sumo/tactics.py`, new)
 
@@ -507,13 +577,16 @@ Where each wrestler crouches is an env setting, as start positions already are
    descriptors (`SlotTracker.descriptors`) and the kimarite histogram at each
    generation. This shows what strategies emerge without help, and whether the
    drilled slots survive self-play.
-2. Opponent body block (with `sumo` or `sumo_styles`), and the per-side set-back
-   dial on `sumo`.
+2. Opponent body block (public modifiers to the actor, all to the critic; with
+   `sumo` or `sumo_styles`), and the per-side set-back dial on `sumo`.
 3. Rung `sumo_styles` (the drills' slots, plus dodge, in bouts), the opponent's
    `z` in the privileged block.
 4. Discriminator and free slots.
-5. `style_matrix.py` and `tactics.py`, wired into `honbasho`.
+5. `style_matrix.py` and `tactics.py` (priors from personality), wired into
+   `honbasho` in place of per-wrestler fine-tuned policies.
 6. `z` in replay meta, the viewer and the announcer.
+7. If the bandit's individuality proves too thin: the per-career style vector `s`
+   (section 2), sharing step 4's discriminator.
 
 Later, not needed for the drills: kimarite by score rather than ordered rules. Each
 kimarite gets a score from the finish's features (smacking force near the end, both
