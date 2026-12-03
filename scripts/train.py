@@ -237,8 +237,12 @@ class RehearseTeacherCallback(BaseCallback):
                  remembered: dict | None = None):
         super().__init__()
         self.run_dir, self.workers, self.every = run_dir, workers, every
+        lean = teacher_mod.load(run_dir, teacher_mod.REHEARSE_LEAN_FILE) or None
         self.teacher = teacher_mod.SlipTeacher(stages, teacher_mod.load(run_dir, teacher_mod.REHEARSE_FILE),
-                                               remembered)
+                                               remembered, lean)
+        if lean:
+            print(f"rehearsal lean ({teacher_mod.REHEARSE_LEAN_FILE}): {lean} -> nominal shares "
+                  + " ".join(f"{s} {v:.3f}" for s, v in self.teacher.nominal.items()), flush=True)
         self.last_print = 0
 
     def _set(self):

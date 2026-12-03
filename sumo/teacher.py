@@ -165,6 +165,7 @@ def save(run_dir: str, state: dict, name: str = STATE_FILE):
 
 # ---------------------------------------------------------------------- rehearsal
 REHEARSE_FILE = "rehearse_teacher.json"
+REHEARSE_LEAN_FILE = "rehearse_lean.json"   # {stage: factor on its nominal share}, read at each chunk start
 SLIP_GAIN = 4.0     # boost per unit of (slip + |progress|): a 0.25 slip doubles a stage's share
 SLIP_CAP = 3.0      # x nominal
 SLIP_FLOOR = 0.5    # x nominal
@@ -182,15 +183,18 @@ class SlipTeacher:
       target_s = nominal_s x (1 + SLIP_GAIN x (slip_s + |progress_s|)), within
                  [SLIP_FLOOR, SLIP_CAP] x nominal_s;  shares <- EASE of the way there
 
-    Nominal shares are even. State in runs/<run>/rehearse_teacher.json (REHEARSE_FILE),
+    Nominal shares are even, unless `lean` ({stage: factor}, the run's REHEARSE_LEAN_FILE) scales
+    some (renormalized; the floor and cap scale with them). State in runs/<run>/rehearse_teacher.json (REHEARSE_FILE),
     kept across chunks; a stage new to the list starts fresh.
 
     `remembered` ({stage: success}, ladder.py's forgotten rungs: their own policy's gate
     success) sets a floor under a stage's high-water mark, so one forgotten before the
     run began slips from that level, not from its first scores (kept in the state)."""
 
-    def __init__(self, stages: list[str], state: dict | None = None, remembered: dict | None = None):
-        self.nominal = {s: 1.0 / len(stages) for s in stages}
+    def __init__(self, stages: list[str], state: dict | None = None, remembered: dict | None = None,
+                 lean: dict | None = None):
+        k = {s: max(float((lean or {}).get(s, 1.0)), 0.0) for s in stages}
+        self.nominal = {s: k[s] / sum(k.values()) for s in stages}
         self.remembered = {s: float(v) for s, v in (remembered or {}).items() if s in self.nominal}
         st = state or {}
         g = lambda k: st.get(k, {})   # noqa: E731

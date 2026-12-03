@@ -725,11 +725,16 @@ def keep_best(rung, res, used) -> None:
     if old and "pundit_score" not in old and "eval" in old:    # a best.json from before the pundit
         old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
     best = os.path.join(d, "best.zip")
+    h_now, h_then = res.get("human_h"), (old or {}).get("eval", {}).get("human_h")
     if (old and (old.get("seeds") != EVAL_SEEDS or old.get("scored") != rung.get("scored")
-                 or paired(res, old.get("eval", {})) is None) and os.path.exists(best)):
+                 or paired(res, old.get("eval", {})) is None
+                 or (h_now is not None and abs(h_now - (h_then or 0.0)) > RESCORE_DH))
+            and os.path.exists(best)):
         # scored on other episodes, or by other rules (the rung's `scored` tag, bumped when
         # its success or metrics change), or kept without its per-episode outcomes (before
-        # 2026-11-20): not comparable, so score best.zip again now
+        # 2026-11-20), or on another body (the human schedule's level moved RESCORE_DH since:
+        # on 2026-12-02 a best.json eval from H 0.33 braked the schedule at 0.746 three chunks
+        # running): not comparable, so score best.zip again now, on today's body
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         ev = evaluate(rung["stage"], best, opponent=opp, **judged_at(rung))
         was = old.get("pundit_score")
@@ -1177,6 +1182,7 @@ def forward_check(rung, model: str) -> tuple[bool, dict]:
     return ok, out
 
 
+RESCORE_DH = 0.05     # keep_best re-scores best.zip once the human level moved this far from its eval
 BRAKE_RISE = 0.03     # the level must have climbed this much past its high water in a chunk for its evals to brake it
 
 
@@ -1689,11 +1695,17 @@ def main():
     ap.add_argument("--noise-shrink", default=None,
                     help="train.py --noise-shrink for every chunk: action noise capped at the policy's std / K "
                          "(the cap kept in the run folder's noise_cap.json, so chunks don't shrink it again)")
+    ap.add_argument("--rehearse-frac", type=float, default=None,
+                    help="share of the workers rehearsing on rungs that rehearse forward (FORWARD_REHEARSE_FRAC, "
+                         "0.4; a rung's own forward_rehearse_frac still wins)")
     ap.add_argument("--caps", default=None,
                     help="train.py --caps T[,S[,SIGMA]] for every chunk: the mean action's step-to-step change "
                          "in the loss (sumo/symmetric_ppo.py set_caps)")
     args = ap.parse_args()
-    global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES
+    global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES, FORWARD_REHEARSE_FRAC
+    if args.rehearse_frac is not None:
+        FORWARD_REHEARSE_FRAC = args.rehearse_frac
+        log(f"rehearsing forward on {FORWARD_REHEARSE_FRAC} of the workers")
     WRESTLER = args.wrestler
     if WRESTLER:      # stages.find_policy: the opponent policies a stage looks up (B's)
         os.environ["SUMO_WRESTLER"] = WRESTLER
