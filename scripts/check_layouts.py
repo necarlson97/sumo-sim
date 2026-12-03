@@ -129,8 +129,8 @@ def check_policies():
             x[:, E.OPPONENT_COLUMNS] = ((0.0 - rms.mean) / np.sqrt(rms.var + v.epsilon))[E.OPPONENT_COLUMNS]
         with torch.no_grad():
             a_init = model.policy.get_distribution(torch.as_tensor(x)).distribution.mean.numpy()
-        n_a = a_frozen.shape[1]
-        gap = float(np.abs(a_init[:, :n_a] - a_frozen).max())
+        n_a = min(a_frozen.shape[1], a_init.shape[1])     # (a longer action loses its last dims: env._pad_action)
+        gap = float(np.abs(a_init[:, :n_a] - a_frozen[:, :n_a]).max())
         print(f"  {layout:12s} {E.layout_dim(layout):4d} inputs  {os.path.relpath(p, ROOT)}: "
               f"FrozenPolicy vs load_init max |da| {gap:.2e}")
         assert gap < 1e-4, (layout, p, gap)
