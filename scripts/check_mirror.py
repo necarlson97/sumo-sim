@@ -165,6 +165,7 @@ def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
     m._built_for = [w.athlete for w in m.wrestlers]     # (handedness negated above)
     m.athletes = list(m._built_for)
     m._body_obs = [m._body_block(i) for i in range(len(m.wrestlers))]
+    m._opp_obs = [m._opp_blocks(i) for i in range(len(m.wrestlers))]
     m.head_vel = [M @ v for v in m.head_vel]
     mirror_stage(m.stage)
     mujoco.mj_forward(m.model, d)

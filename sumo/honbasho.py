@@ -178,25 +178,17 @@ def tally(records: dict, b: dict):
 
 
 class Basho:
-    def __init__(self, pool: BoutPool, fallback_policy: str | None, rng, replay_dir: str | None = None,
+    def __init__(self, pool: BoutPool, policy: str, rng, replay_dir: str | None = None,
                  log=print):
+        """`policy`: the one policy every wrestler fights with (docs/strategies.md section 2:
+        wrestlers differ by body, modifiers and tactics, not by weights)."""
         self.pool, self.rng, self.replay_dir, self.log = pool, rng, replay_dir, log
-        self.fallback = os.path.abspath(fallback_policy) if fallback_policy else None
+        self.policy = os.path.abspath(policy)
         self.tags, self.stables = roster.load_tags(), roster.load_stables()
         self.wrestlers = roster.load_wrestlers()
         self.athletes = {wid: roster.athlete(w, self.tags, self.stables) for wid, w in self.wrestlers.items()}
         # every earlier bout's conditions (sumo/conditions.py), for each bout's wraps
         self.history = conditions.History()
-
-    def policy(self, wid: str) -> str:
-        p = self.wrestlers[wid].get("policy")
-        if p:      # stored relative to the repo root
-            p = os.path.join(os.path.dirname(roster.DATA_DIR), p)
-            if os.path.exists(p):
-                return p
-        if self.fallback is None:
-            raise SystemExit(f"{wid} has no trained policy; pass --policy as a fallback")
-        return self.fallback
 
     def fight(self, pairs: list[tuple[str, str]], label: str, basho: int, day: int,
               decisive: bool = False, records: dict | None = None) -> list[dict]:
@@ -227,7 +219,7 @@ class Basho:
                 if records is not None:
                     rmeta["records"] = {"east": so_far(b["east"]), "west": so_far(b["west"])}
                 specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
-                                      self.policy(b["east"]), self.policy(b["west"]),
+                                      self.policy, self.policy,
                                       seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i},
                                       replay_meta=rmeta,
                                       wraps=tuple(self.history.wrapped(x, basho, day)

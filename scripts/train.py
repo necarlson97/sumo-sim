@@ -4,8 +4,6 @@
   python scripts/train.py --stage shikiri_rise --init runs/stand/best.zip
   python scripts/train.py --stage sumo --init runs/static_opponent/best.zip --self-play
   python scripts/train.py --stage stand --wrestler median          # the median rikishi's body
-  python scripts/train.py --stage sumo --wrestler black_otter --init runs/median_sumo/best.zip \
-      --self-play --opponent-wrestlers roster                        # fine-tune one rikishi
 
 Outputs under runs/<run-name>/:
   checkpoints/step_<N>.zip (+ _vecnormalize.pkl)   periodic snapshots
@@ -734,9 +732,6 @@ def main():
     ap.add_argument("--wrestler", default=None,
                     help="train as this body: 'median' or a wrestler id from data/wrestlers "
                          "(default: the BodyConfig defaults, untagged)")
-    ap.add_argument("--opponent-wrestlers", default=None,
-                    help="opponent bodies, redrawn each episode: 'roster' (everyone but --wrestler), "
-                         "'median', or comma-separated wrestler ids")
     ap.add_argument("--human", default=None,
                     help="sumo/human.py's body schedule: its state file (the ladder's runs/_live/<wrestler>_human.json); "
                          "every worker runs at its level, paced by the rehearsing workers' success")
@@ -909,13 +904,6 @@ def main():
     if args.wrestler:
         env_kwargs["athletes"] = [roster.resolve_athlete(args.wrestler)]
         os.environ["SUMO_WRESTLER"] = args.wrestler     # (workers inherit it) stages.find_policy
-    if args.opponent_wrestlers:
-        if args.opponent_wrestlers == "roster":
-            ids = [w for w in roster.load_wrestlers() if w != args.wrestler]
-        else:
-            ids = args.opponent_wrestlers.split(",")
-        env_kwargs["opponent_athletes"] = [roster.resolve_athlete(w) for w in ids]
-        print(f"opponents: {len(ids)} wrestler bodies", flush=True)
     if args.body_difficulty > 0:
         env_kwargs["body_difficulty"] = args.body_difficulty
         print(f"body difficulty {args.body_difficulty}", flush=True)

@@ -31,7 +31,7 @@ import numpy as np
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
 from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, CMD_DIM, CMD_MAIN, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM,
-                  SELF_DIM, block_slices)
+                  OPP_BODY_OBS, OPP_PRIV_OBS, SELF_DIM, block_slices)
 from .stages import C_CLOCK, C_FACE, C_GAZE, C_GOAL, C_VEL
 from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
                        N_ACTIONS)
@@ -262,12 +262,14 @@ def _obs_map() -> SignedPerm:
     b.same("strategy", STRAT_K)                   # z: a strategy has no side (docs/strategies.md)
     b.same("late_traits", LATE_OBS)               # dependent-effect modifiers; arms are dominant / off, no sides
     b.add("beat", [0, 1], [-1, -1], ["sin", "cos"])   # strike's: left hand in while sin > 0, so the mirror is half a beat on
+    b.same("opp_body", OPP_BODY_OBS)              # their public modifiers; arms are dominant / off, no sides
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
     b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
     b.vec("priv.push_point")
     b.same("priv.push_left")
     b.same("priv.push_on")
     b.same("priv.hidden_errors", len(MOD_FIELDS))
+    b.same("priv.opp_body", OPP_PRIV_OBS)         # their private modifiers, no sides
     assert len(b.perm) == OBS_DIM, (len(b.perm), OBS_DIM)
     return b.build()
 

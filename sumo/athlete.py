@@ -107,6 +107,18 @@ TRAIT_FIELDS = ("low_centre", "arm_length", "leg_length", "suppleness", "twitch"
 # The Modifiers in the observation's last actor block (env.py LATE_OBS), in this order.
 LATE_FIELDS = ("start_stamina", "pain_tolerance", "foot_feel", "touch_feel", "joint_endurance",
                "tachiai_strength", "dominant_arm", "off_arm")
+# The opponent's Modifiers (env.py "opp_body" / "opp_priv", added for the sumo rung;
+# docs/strategies.md section 2). The actor gets the public ones, what scouting would tell
+# a wrestler about the other (strength, speed, grip, reach and shape, toughness, how they
+# start and which arm leads); the critic alone gets the private ones, the body's own
+# state and senses (how much stamina they have and get back, how pain and contact reach
+# them). Both in Modifiers' order; together every field once.
+OPP_PUBLIC_FIELDS = ("strength_core", "strength_arms", "strength_legs", "muscle_speed", "grip_strength",
+                     "grip_resist", "hand_friction", "foot_friction", "opponent_start_stamina",
+                     "head_toughness", "body_toughness", "low_centre", "arm_length", "leg_length",
+                     "suppleness", "twitch", "diesel", "tachiai_strength", "dominant_arm", "off_arm")
+OPP_PRIVATE_FIELDS = ("stamina_capacity", "recovery", "start_stamina", "pain_tolerance", "foot_feel",
+                      "touch_feel", "joint_endurance")
 
 # Supple: which joints' ranges widen
 SUPPLE_JOINTS = ("lumbar", "thoracic", "neck", "hip")

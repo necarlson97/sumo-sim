@@ -4,7 +4,7 @@ Built: the strategy block (`env.STRAT_K` = 8: 6 named + 2 free; lift took a free
 shaping, finishes and descriptors (`sumo/strategies.py`), and the **drill rungs**
 that first fill `z` (`drills_simple`, `drills_advanced`; `stages.Drills`, below). Not built
 yet: the discriminator and free slots, `sumo_styles`, the bandit, set-backs, the
-opponent body block, the per-career style vector (section 2).
+per-career style vector (section 2). Built since: the opponent body block (section 2).
 
 One shared policy for every wrestler. It can be asked for a **strategy** (push,
 belt, dodge, ...). A small per-wrestler **tactics bandit** picks the strategy for
@@ -426,27 +426,30 @@ embedding (a recruit's would be untrained), no per-wrestler copies of the policy
 
 ### What the actor sees of each wrestler
 
-Already in: own height and weight z, the log of all 28 own `Modifiers` (the body
-block's `MOD_FIELDS`, the trait block's `TRAIT_FIELDS`, the late block's
-`LATE_FIELDS`), handedness of both, and the opponent's height and weight z. The
+Own: height and weight z, the log of all 27 own `Modifiers` (the body block's
+`MOD_FIELDS`, the trait block's `TRAIT_FIELDS`, the late block's `LATE_FIELDS`), and
+handedness. The opponent: height and weight z, handedness, and their body block (below). The
 tags reach the policy only as these effects, never as labels. Keep it that way: a
 new combination of tags, or a Tag Tinkerer move, is just new numbers, not an unseen
 label.
 
-To add, on `sumo` or `sumo_styles`: an **opponent body block**, the log of the
+**Opponent body block** (built 2026-12-03, layout `v14_opp_body`): the log of the
 opponent's modifiers. This is what makes trait-aware counter-play learnable ("don't
 belt an Iron Grip", "don't trade stamina with a Diesel"), and since it is built on
 features it carries over to recruits.
-- Critic: the opponent's true values (privileged block, next to `PRIV_OBS`).
-- Actor: the public ones only, what scouting would tell: strength by area, reach,
-  leg length, low centre, suppleness, twitch, diesel, grip, toughness, handedness.
-  Not the private ones (`foot_feel`, `touch_feel`, stamina capacity, recovery,
-  pain tolerance). Optionally noisy, through the `shown` mechanism
-  (`env.set_athletes`), as a scouting report.
-- Add its columns to `OPPONENT_COLUMNS` so `silence_unseen_opponent` covers it.
-  Zero initial weights through `load_init`'s widening. Mirror map: `same` (the arm
-  values are already relative to the dominant side, which handedness flips).
-- Later candidates: their visible injuries (wraps) and their stamina.
+- Actor (`opp_body`, the last of its inputs): the 20 public ones,
+  `athlete.OPP_PUBLIC_FIELDS`, what scouting would tell: strength by area, muscle
+  speed, grip and grip resistance, friction, the glare, toughness, low centre, reach,
+  leg length, suppleness, twitch, diesel, tachiai strength, dominant and off arm.
+- Critic only (`opp_priv`, after `priv`): the 7 private ones,
+  `athlete.OPP_PRIVATE_FIELDS`: stamina capacity, recovery, start stamina, pain
+  tolerance, foot and touch feel, joint endurance.
+- Both as shown (`SumoEnv._shown`), so body randomization's hidden errors stay hidden;
+  zeros without an opponent. In `OPPONENT_COLUMNS` (`silence_unseen_opponent`, a
+  blind `FrozenPolicy`); `load_init` widens older policies with zero weights on them;
+  mirror map `same` (the arms are dominant / off, which handedness flips).
+- Later: a noisy scouting report (the `shown` mechanism), their visible injuries
+  (wraps) and their stamina.
 
 ### Staying general
 
@@ -488,8 +491,9 @@ stronger and weaker versions of one.
 
 ### Not chosen
 
-- **One fine-tuned copy per wrestler** (`scripts/finetune_roster.py`, which
-  honbasho reads as each wrestler's "policy"). Each copy gets 1/42 of the data,
+- **One fine-tuned copy per wrestler** (`scripts/finetune_roster.py`, train.py
+  `--opponent-wrestlers` and the wrestler files' "policy", removed 2026-12-03; honbasho
+  now runs everyone on one `--policy`). Each copy gets 1/42 of the data,
   forgets other bodies and rarer opponents, and a recruit meets 41 specialists.
   Measured differences would be mostly noise at any affordable budget.
 - **Small per-wrestler adapters** tied to the shared policy by a KL penalty: the
@@ -577,13 +581,13 @@ Where each wrestler crouches is an env setting, as start positions already are
    descriptors (`SlotTracker.descriptors`) and the kimarite histogram at each
    generation. This shows what strategies emerge without help, and whether the
    drilled slots survive self-play.
-2. Opponent body block (public modifiers to the actor, all to the critic; with
-   `sumo` or `sumo_styles`), and the per-side set-back dial on `sumo`.
+2. Done: the opponent body block (2026-12-03). To do: the per-side set-back dial on
+   `sumo`.
 3. Rung `sumo_styles` (the drills' slots, plus dodge, in bouts), the opponent's
    `z` in the privileged block.
 4. Discriminator and free slots.
 5. `style_matrix.py` and `tactics.py` (priors from personality), wired into
-   `honbasho` in place of per-wrestler fine-tuned policies.
+   `honbasho`.
 6. `z` in replay meta, the viewer and the announcer.
 7. If the bandit's individuality proves too thin: the per-career style vector `s`
    (section 2), sharing step 4's discriminator.

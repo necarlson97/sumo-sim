@@ -18,7 +18,8 @@ import numpy as np
 
 from . import roster
 from .body import EFFECTORS, scene_xml
-from .athlete import FEEL_NOISE, LATE_FIELDS, TRAIT_FIELDS, Athlete, Modifiers, feel_noise
+from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FIELDS, TRAIT_FIELDS, Athlete,
+                      Modifiers, feel_noise)
 from .config import SimConfig
 from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
@@ -140,6 +141,13 @@ PRIV_OBS = PUSH_PRIV + len(MOD_FIELDS)
 # 3 Hz clock, and in the gait clock's place ("clock") the policy stepped to it instead (falls
 # 3 -> 18 of 60), so it has its own input.
 BEAT_OBS = 2
+# The opponent's body (added for the sumo rung; docs/strategies.md section 2): the log of
+# their Modifiers, the public ones (athlete.OPP_PUBLIC_FIELDS) for the actor, the last of
+# its inputs, and the private ones (OPP_PRIVATE_FIELDS) for the critic only, after
+# "priv". As shown (SumoEnv._shown: body randomization's hidden errors stay hidden);
+# all zero without an opponent. Size and handedness stay in the body and hand blocks.
+OPP_BODY_OBS = len(OPP_PUBLIC_FIELDS)
+OPP_PRIV_OBS = len(OPP_PRIVATE_FIELDS)
 
 OBS_BLOCKS = {
     "self": SELF_DIM_PRE_GAIT, "gait": GAIT_OBS, "opp": OPP_DIM,
@@ -148,7 +156,7 @@ OBS_BLOCKS = {
     "cmd_box": 3, "cmd_fight": 1,                    # retired 2026-11-19
     "clock": CLOCK_DIM, "time_left": 1, "body": BODY_OBS, "hand": HAND_OBS, "trait": TRAIT_OBS,
     "height": HEIGHT_OBS, "foot": FOOT_OBS, "touch": TOUCH_OBS, "strat": STRAT_K, "late": LATE_OBS,
-    "beat": BEAT_OBS, "priv": PRIV_OBS,
+    "beat": BEAT_OBS, "priv": PRIV_OBS, "opp_body": OPP_BODY_OBS, "opp_priv": OPP_PRIV_OBS,
 }
 # Every observation layout a saved policy may have, oldest first; the last is
 # today's. To add or remove inputs: a new block in OBS_BLOCKS (if any), a new
@@ -172,7 +180,8 @@ for _name, _add in (("v9_touch", "touch"), ("v10_strat", "strat"), ("v11_late", 
 UNTAGGED_LAYOUTS = list(OBS_LAYOUTS)        # saved before layouts were named: known by input count
 OBS_LAYOUTS["v12_no_box"] = [b for b in _prev if b not in ("box", "cmd_box", "cmd_fight")]
 OBS_LAYOUTS["v13_beat"] = OBS_LAYOUTS["v12_no_box"][:-1] + ["beat", "priv"]   # the actor's last, before priv
-OBS_LAYOUT = "v13_beat"                     # today's
+OBS_LAYOUTS["v14_opp_body"] = OBS_LAYOUTS["v13_beat"][:-1] + ["opp_body", "priv", "opp_priv"]
+OBS_LAYOUT = "v14_opp_body"                 # today's
 
 
 def layout_dim(name: str) -> int:
@@ -260,6 +269,7 @@ def layout_map(old: str, new: str | None = None) -> np.ndarray:
 _S = block_slices()
 OBS_DIM = layout_dim(OBS_LAYOUT)
 ACTOR_OBS_DIM = _S["priv"].start
+assert all(_S[b].start >= ACTOR_OBS_DIM for b in ("priv", "opp_priv"))   # the critic's inputs come last
 CMD0 = _S["cmd"].start                      # the command block's first column (stages.C_* index it)
 assert _S["clock"].start == CMD0 + CMD_MAIN  # the command block is contiguous
 # inputs whose VecNormalize statistics stay where the walking rungs left them (train.py
@@ -268,7 +278,7 @@ FROZEN_OBS = [CMD0, CMD0 + 1]
 assert _S["opp"].start == SELF_DIM
 
 # Inputs that only an opponent fills (the opponent block, their sizes and
-# handedness in the body block, the touch block), today's columns; OPP_PRESENT is
+# handedness in the body block, the touch block, their body's modifiers), today's columns; OPP_PRESENT is
 # the opponent block's "present" flag. A policy whose normalizer never saw that
 # flag set never had an opponent: those inputs were constant zeros to it, their
 # first-layer weights never trained (see opponent.FrozenPolicy, train.py
@@ -277,7 +287,9 @@ _BODY_OPP = _S["body"].start + 2 + len(MOD_FIELDS)                  # body block
 OPP_PRESENT = _S["opp"].start
 OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [_BODY_OPP, _BODY_OPP + 1],
                                    [_S["hand"].start + 1],                # their handedness
-                                   np.arange(_S["touch"].start, _S["touch"].stop)]).astype(int)
+                                   np.arange(_S["touch"].start, _S["touch"].stop),
+                                   np.arange(_S["opp_body"].start, _S["opp_body"].stop),
+                                   np.arange(_S["opp_priv"].start, _S["opp_priv"].stop)]).astype(int)
 
 
 REHEARSAL_DONE = 10 ** 12    # rung steps a rehearsed stage's curriculum is set to: past every ramp
@@ -298,13 +310,11 @@ class SumoEnv(gym.Env):
     def __init__(self, stage: str = "stand", sim_cfg: SimConfig | None = None,
                  stage_kwargs: dict | None = None, record: bool = False,
                  render_mode: str | None = None, athletes: list[Athlete | None] | None = None,
-                 opponent_athletes: list[Athlete] | None = None, body_difficulty: float = 0.0,
-                 rehearsal: bool = False):
+                 body_difficulty: float = 0.0, rehearsal: bool = False):
         """`athletes[i]` sets wrestler i's body and trait modifiers (None = the
-        default body). With `opponent_athletes`, wrestler B is redrawn from that
-        list every episode. With `body_difficulty` > 0 (body randomization, see
-        roster.random_athlete) every wrestler not drawn from `opponent_athletes`
-        is a new made-up one each episode, spread over that share of the league.
+        default body). With `body_difficulty` > 0 (body randomization, see
+        roster.random_athlete) every wrestler is a new made-up one each episode,
+        spread over that share of the league.
 
         `stage` may name several stages, comma-separated: each episode draws one
         (info "stage" names it). A `rehearsal` worker (train.py --rehearse) runs its
@@ -321,7 +331,6 @@ class SumoEnv(gym.Env):
             for s in self.stages:
                 s.set_progress(REHEARSAL_DONE)
         self.athletes = list(athletes or [])
-        self.opponent_athletes = list(opponent_athletes or [])
         self.body_difficulty = float(body_difficulty)
         self.human = None          # sumo/human.py's schedule: (level, spread, only), set_human; None: the body as built
         self.human_h = None        # this episode's h
@@ -491,6 +500,16 @@ class SumoEnv(gym.Env):
         return np.concatenate([roster.body_z(a), np.log([getattr(mods, f) for f in MOD_FIELDS]), opp, hand,
                                np.log([getattr(mods, f) for f in TRAIT_FIELDS])])
 
+    def _opp_blocks(self, i: int) -> tuple[np.ndarray, np.ndarray]:
+        """OPP_BODY_OBS and OPP_PRIV_OBS for wrestler i: the log of the opponent's public and
+        private Modifiers (as shown), or zeros without an opponent."""
+        if len(self._built_for) < 2:
+            return np.zeros(OPP_BODY_OBS), np.zeros(OPP_PRIV_OBS)
+        j = 1 - i
+        mods = self._shown.get(j, self._built_for[j].mods)
+        return (np.log([getattr(mods, f) for f in OPP_PUBLIC_FIELDS]),
+                np.log([getattr(mods, f) for f in OPP_PRIVATE_FIELDS]))
+
     def _late_block(self, i: int) -> np.ndarray:
         """LATE_OBS for wrestler i: the log of its LATE_FIELDS modifiers (as shown)."""
         mods = self._shown.get(i, self._built_for[i].mods)
@@ -609,8 +628,6 @@ class SumoEnv(gym.Env):
         if self.body_difficulty > 0:
             a = self._resolve_athletes()
             for i in range(n):
-                if i == 1 and self.opponent_athletes:
-                    continue
                 region = None
                 if i == 0 and self.body_weights:       # the body teacher's pick for the learner
                     names = list(self.body_weights)
@@ -623,15 +640,11 @@ class SumoEnv(gym.Env):
                     d = max(self.body_difficulty, 1e-6)
                     self.body_region = roster.body_region(hz / d, wz / d)
             self.athletes = a
-        if self.opponent_athletes and n > 1:
-            a = self._resolve_athletes()
-            a[1] = self.opponent_athletes[self.rng.integers(len(self.opponent_athletes))]
-            self.athletes = a
-            self._shown.pop(1, None)
         if self._resolve_athletes() != self._built_for:
             self._build()
         self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]
         self._late_obs = [self._late_block(i) for i in range(len(self.wrestlers))]
+        self._opp_obs = [self._opp_blocks(i) for i in range(len(self.wrestlers))]
         self.model.geom_friction[:] = self._geom_friction0
         self.model.geom_priority[:] = self._geom_priority0
         self._apply_human()
@@ -1359,8 +1372,9 @@ class SumoEnv(gym.Env):
         if self.opp is not None and w.mods.touch_feel < 1.0:   # numb: noisy force felt from them
             self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
         obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
-                              height, feet, touch, strategy, self._late_obs[i], beat,
-                              self.stage.privileged_obs(self, i), self._hidden_errors(i)]).astype(np.float32)
+                              height, feet, touch, strategy, self._late_obs[i], beat, self._opp_obs[i][0],
+                              self.stage.privileged_obs(self, i), self._hidden_errors(i),
+                              self._opp_obs[i][1]]).astype(np.float32)
         return obs
 
     def _touch_obs(self, i: int, hp, hv) -> np.ndarray:

@@ -735,8 +735,6 @@ needs `env.track_joints`), kinjite near-misses, stepping on the opponent's feet.
 
 - **PID multipliers** (Stooke et al. 2020), if the multiplicative step oscillates
   across the budget.
-- **finetune_roster.py** (per-wrestler sumo fine-tunes) doesn't pass the multipliers
-  yet.
 
 ## 16. References
 

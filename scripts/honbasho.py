@@ -5,8 +5,7 @@
   python scripts/honbasho.py --policy ... --replays replays/                # Godot replay of every bout
   python scripts/honbasho.py --show                                         # print the banzuke
 
-Each wrestler fights with their own fine-tuned policy (the "policy" field of
-their datafile) if it exists, otherwise with --policy.
+Every wrestler fights with --policy (one policy for all; docs/strategies.md section 2).
 """
 from __future__ import annotations
 
@@ -35,7 +34,7 @@ def show(banzuke: dict, wrestlers: dict, stables: dict):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--policy", default=None, help="fallback policy for wrestlers without their own")
+    ap.add_argument("--policy", default=None, help="the policy every wrestler fights with")
     ap.add_argument("--count", type=int, default=1, help="number of basho to run")
     ap.add_argument("--days", type=int, default=hb.DAYS)
     ap.add_argument("--workers", type=int, default=10)
@@ -55,6 +54,8 @@ def main():
         show(banzuke, wrestlers, stables)
         return
 
+    if not args.policy:
+        sys.exit("--policy is needed to fight a basho")
     with BoutPool(args.workers) as pool:
         for _ in range(args.count):
             n = banzuke["basho"] + 1

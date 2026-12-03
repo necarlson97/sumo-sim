@@ -558,7 +558,6 @@ def generate_roster(rng, n: int = 42) -> tuple[list[dict], dict]:
                      "special": sorted(pairs[i])},
             "eyes": None, "mouth": None,  # face art, assigned by hand
             "outtie": False,
-            "policy": None,
             "rank": None,
             "history": [],
             "injuries": [],

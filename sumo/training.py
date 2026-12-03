@@ -21,5 +21,5 @@ def _make(stage: str, seed: int, stage_kwargs: dict | None, env_kwargs: dict | N
 
 def make_env_fns(stage: str, n: int, seed: int = 0, stage_kwargs: dict | None = None,
                  env_kwargs: dict | None = None):
-    """`env_kwargs` go to SumoEnv (e.g. athletes / opponent_athletes)."""
+    """`env_kwargs` go to SumoEnv (e.g. athletes / body_difficulty)."""
     return [partial(_make, stage, seed + i, stage_kwargs, env_kwargs) for i in range(n)]
