@@ -20,8 +20,13 @@ class FrozenColsRMS(RunningMeanStd):
 
 def freeze_obs_stats(rms: RunningMeanStd, cols) -> FrozenColsRMS:
     """`rms` as a FrozenColsRMS holding `cols` at their current mean and variance (already
-    frozen ones keep their saved values)."""
+    frozen ones keep their saved values; columns of `cols` not yet frozen join them)."""
     if isinstance(rms, FrozenColsRMS):
+        add = np.setdiff1d(np.asarray(cols, dtype=int), rms.frozen_cols)
+        if len(add):
+            rms.frozen_cols = np.concatenate([np.asarray(rms.frozen_cols, dtype=int), add])
+            rms.frozen_mean = np.concatenate([rms.frozen_mean, rms.mean[add]])
+            rms.frozen_var = np.concatenate([rms.frozen_var, rms.var[add]])
         return rms
     out = FrozenColsRMS.__new__(FrozenColsRMS)
     out.__dict__.update(rms.__dict__)

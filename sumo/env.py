@@ -272,9 +272,15 @@ ACTOR_OBS_DIM = _S["priv"].start
 assert all(_S[b].start >= ACTOR_OBS_DIM for b in ("priv", "opp_priv"))   # the critic's inputs come last
 CMD0 = _S["cmd"].start                      # the command block's first column (stages.C_* index it)
 assert _S["clock"].start == CMD0 + CMD_MAIN  # the command block is contiguous
-# inputs whose VecNormalize statistics stay where the walking rungs left them (train.py
-# freeze_obs_stats): the asked velocity, so a run's speeds don't rescale every walk's
-FROZEN_OBS = [CMD0, CMD0 + 1]
+# Inputs set by the body generator, not by play (own and opponent sizes, modifiers, traits,
+# handedness): their normalization comes from the generator's own spread
+# (scripts/rescale_inputs.py) and stays there.
+STATIC_OBS_BLOCKS = ("body", "hand", "trait", "late", "opp_body", "opp_priv")
+# inputs whose VecNormalize statistics are held (train.py freeze_obs_stats): the asked velocity
+# where the walking rungs left it, so a run's speeds don't rescale every walk's, and the static
+# blocks (a running average over ~2e9 samples never learned a block added late: 2026-12-03)
+FROZEN_CMD_OBS = [CMD0, CMD0 + 1]
+FROZEN_OBS = FROZEN_CMD_OBS + [k for b in STATIC_OBS_BLOCKS for k in range(_S[b].start, _S[b].stop)]
 assert _S["opp"].start == SELF_DIM
 
 # Inputs that only an opponent fills (the opponent block, their sizes and

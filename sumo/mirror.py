@@ -269,7 +269,7 @@ def _obs_map() -> SignedPerm:
     b.same("priv.push_left")
     b.same("priv.push_on")
     b.same("priv.hidden_errors", len(MOD_FIELDS))
-    b.same("priv.opp_body", OPP_PRIV_OBS)         # their private modifiers, no sides
+    b.same("priv.opp_priv", OPP_PRIV_OBS)         # their private modifiers, no sides
     assert len(b.perm) == OBS_DIM, (len(b.perm), OBS_DIM)
     return b.build()
 

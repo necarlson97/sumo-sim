@@ -31,7 +31,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
 from sumo.frozen_rms import freeze_obs_stats  # noqa: E402
-from sumo.env import (ACTOR_OBS_DIM, FROZEN_OBS, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
+from sumo.env import (ACTOR_OBS_DIM, FROZEN_CMD_OBS, FROZEN_OBS, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
                       saved_layout)
 from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
@@ -618,7 +618,9 @@ def silence_unseen_opponent(model, obs_rms):
 def widen_obs_rms(vn):
     """The running observation stats of a saved VecNormalize (`vn`), moved to today's
     layout (env.layout_map): new inputs get mean 0 / variance 1 (their raw size),
-    retired ones are dropped."""
+    retired ones are dropped. Held columns (frozen_rms.FrozenColsRMS) move with their inputs
+    (a retired one is let go). A new block's placeholder stays for good under a running
+    average this long: give it its real scale with scripts/rescale_inputs.py."""
     obs_rms = vn.obs_rms
     n_old = obs_rms.mean.shape[0]
     layout = vn.__dict__.get("obs_layout")
@@ -630,6 +632,11 @@ def widen_obs_rms(vn):
     mean, var = np.zeros(OBS_DIM), np.ones(OBS_DIM)
     mean[m[m >= 0]], var[m[m >= 0]] = obs_rms.mean[m >= 0], obs_rms.var[m >= 0]
     obs_rms.mean, obs_rms.var = mean, var
+    if hasattr(obs_rms, "frozen_cols"):
+        to = m[np.asarray(obs_rms.frozen_cols, dtype=int)]
+        keep = to >= 0
+        obs_rms.frozen_cols = to[keep]
+        obs_rms.frozen_mean, obs_rms.frozen_var = obs_rms.frozen_mean[keep], obs_rms.frozen_var[keep]
     return obs_rms
 
 
@@ -1018,7 +1025,15 @@ def main():
     if args.mirror > 0:
         from sumo.mirror import symmetrize_rms
         symmetrize_rms(venv.obs_rms)       # (again below; freezing needs the symmetric values)
-    venv.obs_rms = freeze_obs_stats(venv.obs_rms, FROZEN_OBS)    # (the asked velocity: docs/running.md)
+    # held stats: the asked velocity (docs/running.md), and the static blocks once
+    # scripts/rescale_inputs.py has given them their real scale (holding the placeholders of a
+    # policy it hasn't seen, or a fresh run's, would keep them wrong for good)
+    rescaled = getattr(venv.obs_rms, "rescaled", None)
+    venv.obs_rms = freeze_obs_stats(venv.obs_rms, FROZEN_OBS if rescaled else FROZEN_CMD_OBS)
+    if args.init and not rescaled:
+        print(f"WARNING: {args.init}'s input normalization was never re-measured; inputs added after the "
+              f"first rungs may reach the network at a fraction of their scale: run scripts/rescale_inputs.py "
+              f"on it", flush=True)
     if args.kl_lr:
         lr0 = model.setup_adaptive_lr(args.kl_lr, args.lr, os.path.join(run_dir, "lr.json"))
         print(f"KL-adaptive learning rate: target KL {args.kl_lr}, starting at {lr0:.2e}", flush=True)
