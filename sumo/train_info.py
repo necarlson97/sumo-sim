@@ -565,6 +565,24 @@ def _epoch(t: str) -> float:
     return time.mktime(time.strptime(t, "%Y-%m-%d %H:%M:%S"))
 
 
+def side_bars(run: str) -> list[dict]:
+    """Extra progress bars the live viewer draws under the chunk / budget ones, for one-off
+    schedules a run takes part in, each {"key", "frac" 0..1, "color" (a Style name or hex),
+    "tip", optional "ticks" (fractions)}. A source reads the run's run_info.json and returns
+    None unless the run is in it; add one by adding it here.
+      human   sumo/human.py's body schedule (run_info "human": train.py --human's state file)"""
+    try:
+        with open(os.path.join(run_dirs.path(run), "run_info.json")) as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return []
+    bars = []
+    if info.get("human"):
+        from sumo import human
+        bars.append(human.progress_bar(info["human"]))
+    return [b for b in bars if b]
+
+
 def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
     """When the chunk the ladder is training now for `run` should end, for the live
     viewer. Cheap enough to call every episode: no TensorBoard, just runs/ladder.log

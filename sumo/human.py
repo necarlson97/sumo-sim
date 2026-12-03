@@ -409,6 +409,34 @@ class Pacer:
         return new
 
 
+def progress_bar(path: str) -> dict | None:
+    """The schedule as a side bar under the live viewer's chunk / budget bars
+    (`train_info.side_bars`): the level as the fill, a tick at each factor's window."""
+    st = load(path)
+    if st is None:
+        return None
+    h = float(st["level"])
+    name, _ = factor_at(h)
+    lv = levels(h)
+    done = [n for n, *_ in FACTORS if lv[n] >= 1.0]
+    to_go = [n for n, *_ in FACTORS if lv[n] < 1.0 and n != name]
+    win = next((a, b) for n, a, b, _ in FACTORS if n == name)
+    tip = (f"Humanization (sumo/human.py, docs/body_pipeline.md): body level H {h:.3f} of 1 "
+           f"(high water {float(st.get('high_water', h)):.3f}).\n"
+           f"Now: {name} {int(100 * lv[name])}% (its window {win[0]:.2f}-{win[1]:.2f}).\n"
+           + (f"Done: {', '.join(done)}.\n" if done else "")
+           + (f"Still to go: {', '.join(to_go)}.\n" if to_go else ""))
+    moves = [e for e in st.get("history", []) if isinstance(e[0], (int, float))]
+    if len(moves) >= 2:
+        last = next((i for i in range(len(moves) - 1, 0, -1) if moves[i][1] != moves[i - 1][1]), None)
+        if last is not None:
+            tip += (f"Last moved {moves[last - 1][1]:.3f} -> {moves[last][1]:.3f} "
+                    f"at {moves[last][0] / 1e6:.0f}M steps.\n")
+    tip += "The pacer moves it by the rehearsed stages' success, one step a decision."
+    return {"key": "human", "frac": h, "color": "mint", "tip": tip,
+            "ticks": [b for _, _, b, _ in FACTORS[:-1]]}
+
+
 def main():
     """python -m sumo.human --show WRESTLER | --start WRESTLER | --set WRESTLER LEVEL | --table"""
     import argparse

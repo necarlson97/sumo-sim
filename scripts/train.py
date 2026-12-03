@@ -872,6 +872,8 @@ def main():
                    # (live.py turns the intent labels on too, so its replays log them for the
                    # body card's imitation rings)
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
+                   # the body schedule's state file, if this run paces it (live.py's side bar)
+                   "human": args.human,
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)

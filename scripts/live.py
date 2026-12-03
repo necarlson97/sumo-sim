@@ -267,7 +267,7 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
-    from sumo.train_info import _num_timesteps, chunk_eta, summarize
+    from sumo.train_info import _num_timesteps, chunk_eta, side_bars, summarize
     from sumo.wrestler import gait_params
     import ladder
 
@@ -481,6 +481,12 @@ def main():
             ch = None
         if ch:
             meta["chunk"] = ch
+        try:            # one-off schedules the run is in (the body schedule's level ...), under the chunk bars
+            bars = side_bars(run)
+        except Exception:
+            bars = []
+        if bars:
+            meta["side_bars"] = bars
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file

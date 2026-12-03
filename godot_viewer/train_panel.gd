@@ -234,6 +234,7 @@ const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 var train: Dictionary = {}
 var training: Dictionary = {}
 var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
+var side_bars: Array = []      # live only: one-off schedules the run is in (train_info.side_bars)
 var pick_rungs := false        # live only: ladder rungs can be clicked (rung_picked); set before setup()
 var shown_stage := ""          # the stage this replay is of (meta "stage"; a past rung's when live.py shows one)
 var asked_stage = null         # live: a rung clicked whose replay hasn't arrived yet (null: none)
@@ -262,6 +263,7 @@ func setup(data: Dictionary) -> void:
 	train = data.get("train", {})
 	training = data.get("meta", {}).get("training", {})
 	chunk = data.get("meta", {}).get("chunk", {})
+	side_bars = data.get("meta", {}).get("side_bars", [])
 	shown_stage = str(data.get("meta", {}).get("stage", ""))
 	dt = data.get("dt", 0.02)
 	var col := VBoxContainer.new()
@@ -351,7 +353,7 @@ func _card() -> PanelContainer:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(name_row)
 	name_row.add_child(Style.label(str(training.get("run", "?")), 16, Style.INK, 800))
-	if not chunk.is_empty():
+	if not chunk.is_empty() or not side_bars.is_empty():
 		name_row.add_child(_progress_bars())
 	var steps = training.get("steps")
 	var saved = training.get("saved")
@@ -1194,14 +1196,26 @@ An estimate: the rate changes with whatever else the machine is running."
 	return l
 
 
-## Live: two small bars beside the run's name, the chunk underway and the rung's
-## step budget (where the ladder calls it: stops for a human look without a pass).
+## Live: small bars beside the run's name, the chunk underway and the rung's
+## step budget (where the ladder calls it: stops for a human look without a pass),
+## then any side bars (one-off schedules the run is in, e.g. the body's humanization).
 func _progress_bars() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not chunk.is_empty():
+		_chunk_bars(box)
+	for sb in side_bars:
+		var bar := _mini_bar(float(sb.get("frac", 0.0)), _bar_color(str(sb.get("color", "mint"))),
+			str(sb.get("tip", "")))
+		bar.ticks = sb.get("ticks", [])
+		box.add_child(bar)
+	return box
+
+
+func _chunk_bars(box: VBoxContainer) -> void:
 	var steps := float(chunk.get("steps", 0.0))
 	var done := float(chunk.get("done", 0.0))
 	box.add_child(_mini_bar(done / steps if steps > 0.0 else 0.0, Style.INK_SOFT,
@@ -1217,10 +1231,20 @@ func _progress_bars() -> Control:
 			"If the gate isn't passed by then, the ladder calls it and stops for a human look
 " +
 			"(~%d more chunks)." % ceili((budget - used) / maxf(steps, 1.0))))
-	return box
 
 
-func _mini_bar(frac: float, c: Color, tip: String) -> Control:
+func _bar_color(name: String) -> Color:
+	match name:
+		"mint": return Style.MINT.darkened(0.25)
+		"coral": return Style.CORAL
+		"sky": return Style.SKY
+		"lilac": return Style.LILAC
+		"butter": return Style.BUTTER
+		"ink": return Style.INK_SOFT
+	return Color(name) if Color.html_is_valid(name) else Style.INK_SOFT
+
+
+func _mini_bar(frac: float, c: Color, tip: String) -> MiniBar:
 	var b := MiniBar.new()
 	b.frac = clampf(frac, 0.0, 1.0)
 	b.color = c
@@ -1490,10 +1514,14 @@ class EvalBars extends Control:
 class MiniBar extends Control:
 	var frac := 0.0
 	var color := Style.INK
+	var ticks: Array = []       # fractions: thin paper gaps (a schedule's stages)
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Style.GRAY_2)
 		draw_rect(Rect2(0, 0, size.x * frac, size.y), color)
+		for t in ticks:
+			var x := roundf(float(t) * size.x)
+			draw_rect(Rect2(x - 0.5, 0, 1, size.y), Style.PAPER)
 
 
 ## Vertical lines that follow the playhead (redrawn every frame on their own,
