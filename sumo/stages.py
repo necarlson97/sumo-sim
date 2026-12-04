@@ -255,8 +255,24 @@ class Stage:
     # set by the ladder's evals (ladder.evaluate): a stage may then draw its starts so every
     # eval body meets the same, evenly spread set (Recover), not luck of the draw
     judging = False
+    # Early cut (2026-12-04, $SUMO_EARLY_CUT=1, training only): a stage whose success is settled
+    # well before max_time sets `cut` in task_reward, and SumoEnv ends the episode there as a
+    # timeout (truncated, not terminated), so the rollouts bootstrap the rest with the critic's
+    # value (worker_rollouts: as at max_time), no reward of ours standing in for it. `cut_keep` of
+    # the episodes (drawn by `cut_draw` at reset) run on to max_time, keeping the critic's value of
+    # what comes after grounded in real returns; judged episodes are never cut.
+    early_cut = os.environ.get("SUMO_EARLY_CUT", "") == "1"
+    cut_keep = 0.25
+    cut = False
+    _cuttable = False
     ep_type: str | None = None
     pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
+
+    def cut_draw(self, rng) -> None:
+        """At reset: may this episode be cut early (see `early_cut`)? Draws from `rng` only
+        when early_cut is on, so the episodes' other draws stay as they were without it."""
+        self.cut = False
+        self._cuttable = bool(self.early_cut and not self.judging and rng.uniform() >= self.cut_keep)
 
     def episode_types(self) -> dict[str, float]:
         """{episode type: nominal share} (shares sum to 1; {} = a stage of one kind)."""
@@ -586,6 +602,12 @@ class ShikiriRise(Stage):
     rise_speed_ok = 1.0        # m/s of upward COM speed before the penalty starts
     rise_speed_weight = 0.5    # per (m/s) above that
     airborne_penalty = 0.5     # per step with neither sole on the clay
+    # early cut (Stage.early_cut): once risen and still for `cut_after` s (hands released, head
+    # at `cut_height` of its standing height or more, pelvis slower than `cut_speed`), the rest is
+    # standing, which stand / stand_perturbed train
+    cut_after = 3.0            # s
+    cut_height = 0.95          # balance_reward's "height"
+    cut_speed = 0.2            # m/s
 
     full_shikiri_prob = 0.5
 
@@ -601,6 +623,8 @@ class ShikiriRise(Stage):
         self.cmd_world = {}
         self.hands_released = False
         self._hands_off_for = 0.0
+        self._still_for = 0.0
+        self.cut_draw(rng)
 
     def allowed_floor(self, env):
         if self.hands_released or env.t > self.max_hands_down:
@@ -623,6 +647,11 @@ class ShikiriRise(Stage):
         airborne = self.airborne_penalty if w.foot_contact.sum() == 0 else 0.0
         info["hands_released"] = float(self.hands_released)
         self.terms["leap"], self.terms["airborne"] = -leap, -airborne
+        if self._cuttable:
+            v = float(np.linalg.norm(env.data.subtree_linvel[w.b["pelvis"]]))
+            still = self.hands_released and info["height"] >= self.cut_height and v < self.cut_speed
+            self._still_for = self._still_for + env.dt if still else 0.0
+            self.cut = self._still_for >= self.cut_after
         return 0.5 + r - leap - airborne, False, info
 
 
@@ -2711,9 +2740,47 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     _goal_ep = False                 # this episode gets the goal spot (hand-hold)
     b_height = (0.8, 1.0)            # B's asked-for hip height, x standing
     shikiri_share = 0.25
+    # Capture shaping (2026-12-04, on with $SUMO_GOTO_CAPTURE=1 while A/B'd): GotoFacing's (Recover's
+    # term), so tipping past the feet costs the step it happens and the footstep that catches it
+    # pays it back; `alive` rises by (1 - gamma) x cap_phi while on (a balanced step pays as before),
+    # and _full_pay with it (a win's rest-of-episode pay)
+    capture = os.environ.get("SUMO_GOTO_CAPTURE", "") == "1"
+    cap_phi = 10.0
+    cap_scale = 0.1
+    # Walk episodes (2026-12-04, a share $SUMO_GOTO_WALK of them while A/B'd, 0 = none): the walk
+    # command (C_VEL, heading frame, and the gait clock) asks for the walk toward B the walk rungs
+    # learned to follow, `walk_top` m/s forward (`walk_side` sideways, `walk_back` back, an ellipse),
+    # slowing to `walk_min` of it over the last `walk_slow` m before touching, zero until a shikiri
+    # start's hands are up; asks_velocity is on there, so --intent-label labels the policy's own
+    # walk command toward it. Without one, the command is all zeros ("stand still" to the walk
+    # rungs) while it has to walk, and nothing asks its gait command for the way to B.
+    walk_share = float(os.environ.get("SUMO_GOTO_WALK", "") or 0.0)
+    walk_top, walk_side, walk_back = 0.5, 0.3, 0.3
+    walk_slow, walk_min = 0.5, 0.3
+    _walk_ep = False
+    # early cut (Stage.early_cut): `cut_after` s after first touching them (success is settled
+    # then), leaving that long of leaning in; a win still ends it as before
+    cut_after = 2.0                  # s
 
     def episode_types(self):
         return {"still": 0.5, "moving": 0.5}
+
+    def _walk_vel(self, env) -> np.ndarray:
+        """The walk episodes' C_VEL: toward B's pelvis in A's heading frame (m/s)."""
+        if not self.hands_released:
+            return np.zeros(2)
+        to = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
+        dist = float(np.linalg.norm(to))
+        u = to / max(dist, 1e-6)
+        sp = float(np.clip((dist - self.touch_dist) / self.walk_slow, self.walk_min, 1.0))
+        ax = self.walk_top if u[0] >= 0.0 else self.walk_back
+        s = 1.0 / np.sqrt((u[0] / ax) ** 2 + (u[1] / self.walk_side) ** 2)     # the ellipse's radius along u
+        return u * s * sp
+
+    def intent_velocity(self, env):
+        if not self._walk_ep:
+            return None
+        return self._walk_vel(env)
 
     def command_obs(self, env, i):
         if i != 0:
@@ -2724,6 +2791,12 @@ class GotoOpponent(ShikiriStart, OpponentStage):
             c[C_GOAL] = (*env.heading_xy(0, [*self._spot(env), 0.0])[:2], 1.0)
             to = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
             c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), 1.0)
+        elif self._walk_ep:
+            v = self._walk_vel(env)
+            c[C_VEL] = v
+            if np.linalg.norm(v) > 1e-6:
+                ph = 2 * np.pi * env.me.gait.phase
+                c[C_CLOCK] = (np.sin(ph), np.cos(ph))
         return c
 
     def _spot(self, env):
@@ -2803,9 +2876,15 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         self.cmd_world = {}
         self.head = HeadCentre()
         self._phi = Potential(self.gamma)
+        self._cap = Potential(self.gamma) if self.capture else None
         self._gap0 = None
         self._touched_by = False
         self._after, self._pressed = 0, 0
+        # drawn last and only when on, so the episodes' other draws stay as they were
+        self._walk_ep = bool(self.walk_share > 0.0 and not self._goal_ep and rng.uniform() < self.walk_share)
+        self.asks_velocity = self._walk_ep
+        self._first_touch = None
+        self.cut_draw(rng)
 
     def evaluate(self, env):
         return Stage.evaluate(self, env)
@@ -2813,7 +2892,8 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     def _full_pay(self) -> float:
         """The most one step can pay (every term at 1, no shaping)."""
         return (self.alive + self.bal_weight + self.head_weight + self.face_weight + self.gaze_weight
-                + self.contact_weight + self.press_weight + self.drive_weight)
+                + self.contact_weight + self.press_weight + self.drive_weight
+                + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
 
     def task_reward(self, env):
         from .kimarite import ARM, HAND, HEAD, MAWASHI, TORSO
@@ -2847,6 +2927,12 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         t["head_centre"], t["shaping"] = self.head_weight * head, shaping
         r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.face_weight * face
              + self.gaze_weight * gaze + t["contact"] + t["press"] + t["drive"] + shaping)
+        if self._cap is not None:
+            from . import recover as _recover
+            k = float(_recover.xcom_k(env))
+            t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
+            info["xcom_out"] = max(0.0, k)
+            r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
 
         # success: touching them by the deadline; or a win
         if self._gap0 is None:
@@ -2864,6 +2950,10 @@ class GotoOpponent(ShikiriStart, OpponentStage):
             info["pressed"] = self._pressed / self._after
         info["task_ok"] = bool(self._touched_by)
         self._shikiri_info(info)
+        if self._cuttable and self._touched_by:
+            if self._first_touch is None:
+                self._first_touch = env.t
+            self.cut = env.t - self._first_touch >= self.cut_after
 
         # B down or out (A is up: Stage.evaluate checked first): a win, paid as staying pressed
         if env.fell(1) or env.events["out_of_ring"][1]:
@@ -4425,3 +4515,32 @@ def help_problems(stage: str, imitate: float, helped: bool = True) -> list[str]:
                    f"declared imitated, but imitation is off (train.py --imitate, the rung's `imitate`): helped "
                    f"wins would teach those actions nothing")
     return out
+
+
+# ======================================================================
+# Environment switches (2026-12-04): stage settings a run turns on through $SUMO_* (read as
+# class attributes at import). train.py records the ones it ran with in run_info.json
+# ("switches", `switches_now`), and live.py applies a run's to its own stages (`apply_switches`),
+# so the viewer's episodes are trained ones: cut where training cuts them, with the walk command
+# and reward the run trains on. {env var: [(stage class, attribute, parse)]}
+SWITCHES = {
+    "SUMO_EARLY_CUT": [(Stage, "early_cut", lambda v: v == "1")],
+    "SUMO_GOTO_CAPTURE": [(GotoFacing, "capture", lambda v: v == "1"),
+                          (GotoOpponent, "capture", lambda v: v == "1")],
+    "SUMO_GOTO_WALK": [(GotoOpponent, "walk_share", lambda v: float(v or 0.0))],
+}
+
+
+def switches_now() -> dict:
+    """The switches set in this process's environment ({var: value}, set ones only)."""
+    return {k: os.environ[k] for k in SWITCHES if os.environ.get(k, "")}
+
+
+def apply_switches(stage, switches: dict) -> None:
+    """Set `stage`'s switch attributes as `switches` (a run's run_info "switches") has them,
+    every switch absent there back to off; before the stage's reset."""
+    for var, targets in SWITCHES.items():
+        v = str(switches.get(var, "") or "")
+        for cls, attr, parse in targets:
+            if isinstance(stage, cls):
+                setattr(stage, attr, parse(v))

@@ -891,7 +891,9 @@ class SumoEnv(gym.Env):
         if self.stage._imitate is not None:
             info["imitate"] = imitate_info(self.stage._imitate)
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
-        truncated = (not terminated) and self.t >= self.stage.max_time - 1e-6
+        truncated = (not terminated) and (self.t >= self.stage.max_time - 1e-6 or self.stage.cut)
+        if truncated and self.stage.cut:
+            info["cut"] = True                      # an early cut (Stage.early_cut), not the time limit
         if (terminated or truncated) and self.stage.ep_type is not None:
             info["ep_type"] = self.stage.ep_type      # the episode's type (Stage.episode_types)
         if (terminated or truncated) and self.body_region is not None:

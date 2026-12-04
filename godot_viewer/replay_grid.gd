@@ -389,7 +389,8 @@ func _end_of(data: Dictionary) -> Array:
 		return ["END", Style.INK_SOFT]
 	var parts: Array[String] = []
 	if res.get("truncated", false) or res.get("stalled", false):
-		parts.append("TIME UP" if res.get("truncated", false) else "STALLED")
+		# CUT: training's early cut (stages.Stage.early_cut) ended it, as a time-out
+		parts.append(("CUT" if res.get("cut", false) else "TIME UP") if res.get("truncated", false) else "STALLED")
 	elif res.get("win", false) and not res.get("loss", false):
 		parts.append("A WON")
 	elif res.get("loss", false) and not res.get("win", false):

@@ -358,6 +358,12 @@ def main():
         # training sees them ("train" "imitate": the body card's imitation rings; "honest_label" until v5)
         _ri = run_info(run) or {}
         env.set_intent_label(float(_ri.get("intent_label", _ri.get("honest_label")) or 0.0))
+        # and its $SUMO_* stage switches (stages.SWITCHES: early cut, goto capture / walk command), so
+        # its episodes are cut, commanded and paid as training's; runs from before 2026-12-04 record
+        # none, and play with every switch off
+        from sumo import stages as _stages
+        for _s in env.stages:
+            _stages.apply_switches(_s, _ri.get("switches") or {})
 
         # the footstep generator's tuned settings, re-read if data/gait_params.json changed
         # (this process runs for days; training picks changes up at its next chunk)

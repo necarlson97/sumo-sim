@@ -158,7 +158,11 @@ LADDER = [
     # top at the finish line (stages.Run ramp_ok, lunge_cross_ok); 2026-12-02: stand / walking / shikiri
     # hold a top-band segment (top_ok), running_ok 0.85 (stages.Run docstring). scored: so best.zip is
     # re-scored under these rules at its next keep_best.
-    dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"],
+    # shikiri_rise rehearsed from 2026-12-04: on the human body (H 1) every policy failed its gate
+    # (today's 0.04, its own passed policy 0.00), so the regression check never called it forgotten
+    # and nothing rehearsed it; on goto_opponent's gate 16 of 18 shikiri starts jumped clear of the
+    # clay (hips up at ~2.2 m/s) and 15 fell within 1.5 s
+    dict(stage="run", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed", "shikiri_rise"],
          chunk=5e6, max_steps=60e6, gate=0.6, scored="top-hold-2026-12-02", metric=("track", 0.5), also=[("face_hips", 0.8)],
          eval_episodes=20, ent_coef=0.002, imitate=1.0, intent_label=0.5, trunk_floor=0.3,
          difficulty=dict(speed=(0.2, 0.6), accel=(0.5, 3.0), push=(0.0, 0.6), lunge=(0.1, 0.375))),

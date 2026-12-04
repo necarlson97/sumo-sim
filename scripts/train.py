@@ -30,6 +30,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNorma
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
+from sumo import stages as _stages  # noqa: E402
 from sumo.frozen_rms import freeze_obs_stats  # noqa: E402
 from sumo.env import (ACTOR_OBS_DIM, FROZEN_CMD_OBS, FROZEN_OBS, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
                       saved_layout)
@@ -880,6 +881,8 @@ def main():
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
                    # the body schedule's state file, if this run paces it (live.py's side bar)
                    "human": args.human,
+                   # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
+                   "switches": _stages.switches_now(),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
