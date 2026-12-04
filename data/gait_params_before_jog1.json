@@ -1,0 +1,110 @@
+{
+ "score": 2.3316,
+ "grid": 3,
+ "seconds": 8.0,
+ "summary": "fell 12/117, track 0.68",
+ "params": {
+  "period": 0.7567,
+  "swing": 0.459,
+  "lift": 0.1248,
+  "crouch": 0.0345,
+  "sway": 0.1104,
+  "sway_lead": 0.0226,
+  "min_width": 0.1567,
+  "place_gain": 0.2052,
+  "place_gain_lat": 0.1867,
+  "stance_kv": 0.042,
+  "stance_kp": 0.2675,
+  "torso_kp": 0.9219,
+  "torso_kd": 0.1119,
+  "upright_kp": 0.502,
+  "feet_effort": 1.0,
+  "v_back": 0.7,
+  "period_back": 0.7195,
+  "swing_back": 0.4815,
+  "lift_back": 0.0958,
+  "crouch_back": 0.0409,
+  "sway_back": 0.0972,
+  "place_gain_back": 0.0992,
+  "stance_kv_back": 0.2076,
+  "lean_back": -0.1701,
+  "period_fwd": 0.7834,
+  "swing_fwd": 0.4944,
+  "lift_fwd": 0.1122,
+  "crouch_fwd": 0.0525,
+  "sway_fwd": 0.1028,
+  "place_gain_fwd": 0.2937,
+  "stance_kv_fwd": 0.0996,
+  "lean_fwd": -0.1796,
+  "period_low": 0.6122,
+  "swing_low": 0.2372,
+  "lift_low": 0.1351,
+  "sway_low": 0.08,
+  "place_gain_low": 0.0996,
+  "stance_kv_low": 0.3668,
+  "torso_kp_low": 0.4529,
+  "upright_kp_low": 0.685,
+  "lean_low": 0.8999,
+  "crouch_low": 0.0004,
+  "foot_x_low": -0.0696,
+  "ankle_kp_low": 4.7026,
+  "width_low": 0.1645,
+  "low_top": 0.9476,
+  "period_jog": 0.8198,
+  "swing_jog": 0.4987,
+  "lift_jog": 0.1991,
+  "crouch_jog": 0.098,
+  "sway_jog": 0.0004,
+  "place_gain_jog": 0.17,
+  "stance_kv_jog": 0.1097,
+  "support_gain_jog": 0.5094,
+  "torso_kp_jog": 2.0169,
+  "lean_jog": -0.0232,
+  "pitch_jog": 0.0182,
+  "stride_lead": 0.2026,
+  "stride_tau": 0.4878,
+  "v_jog": 1.9438,
+  "swing_fly": 0.62,
+  "v_fly0": 1.8,
+  "v_fly1": 4.1
+ },
+ "back": {
+  "score": 2.7299,
+  "summary": "fell 0/36, track 0.69",
+  "fixed": {
+   "v_back": 0.7
+  },
+  "how": "tune_gait.py --space back --fixed '{\"v_back\": 0.7}' --gens 40"
+ },
+ "fwd": {
+  "score": 2.7506,
+  "summary": "fell 0/54, track 0.78",
+  "how": "tune_gait.py --space fwd --gens 40"
+ },
+ "low": {
+  "score": 2.3097,
+  "summary": "fell 95/378, track 0.54",
+  "grid": 3,
+  "seconds": 8.0,
+  "heights": [
+   0.9,
+   0.85,
+   0.8
+  ],
+  "fixed": {
+   "helpers_idle": 1
+  },
+  "how": "tune_gait.py --space low --mode tune --fidelity full --height 0.9,0.85,0.8 --track-weight 2 --workers 8 --fixed {\"helpers_idle\": 1} --add low_top:0.85:0.98 --start {\"period_low\": 0.2519, \"swing_low\": 0.2113, \"lift_low\": 0.0216, \"sway_low\": 0.1395, \"place_gain_low\": 0.0517, \"stance_kv_low\": 0.0085, \"torso_kp_low\": 0.9735, \"upright_kp_low\": 1.3435, \"lean_low\": 0.8992, \"crouch_low\": 0.0069, \"foot_x_low\": 0.0095, \"ankle_kp_low\": 5.3771, \"low_top\": 0.9548, \"width_low\": 0.12} --sigma 0.15 --restarts 3 --minutes 240 --out runs/tune_low_v3.json"
+ },
+ "jog": {
+  "score": 1.5701,
+  "summary": "fell 36/54, track 0.54",
+  "grid": 3,
+  "seconds": 8.0,
+  "heights": [
+   1.0
+  ],
+  "fixed": {},
+  "how": "tune_gait.py --space jog --mode tune --fidelity full --track-weight 2 --workers 14 --restarts 2 --minutes 100"
+ }
+}
