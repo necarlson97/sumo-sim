@@ -25,6 +25,7 @@ const Style = preload("res://style.gd")
 const InkFx = preload("res://ink_fx.gd")
 
 const INK_LAYER := 20             # render layer (1-based): the ink view's own
+const OWNER_LAYER := 18           # the owner view's: hulls' front faces (ink_owner.gdshader; only 20 layers, 19 is venue.gd's soft one)
 const WIDTH := 0.010              # m: the hull's
 
 const SLOTS := 16                 # palette slots (ink_hull.gdshader's code: (index + 1) / 32) ...
@@ -44,13 +45,39 @@ var _hull_m: ShaderMaterial
 var _occ_m: ShaderMaterial        # the dohyo's, depth only (ink_occluder.gdshader)
 var _seam_m: ShaderMaterial       # where a body meets the dohyo (ink_seam.gdshader)
 var _back_shader: Shader = preload("res://ink_backing.gdshader")
-var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1]
+var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1, its owner dup or null]
+var _owner_vp: SubViewport        # who owns each line pixel: the part whose hull is in front (--ink-owner=0: off)
+var _owner_cam: Camera3D
+var _owner_m: ShaderMaterial
 
 
 ## `main_cam`: the main view's camera.
 func setup(main_cam: Camera3D) -> void:
 	_main_cam = main_cam
 	main_cam.set_cull_mask_value(INK_LAYER, false)
+	main_cam.set_cull_mask_value(OWNER_LAYER, false)
+	if not "--ink-owner=0" in OS.get_cmdline_user_args():
+		# drawn before the ink view (added first), MSAA off: one owner a pixel
+		_owner_vp = SubViewport.new()
+		_owner_vp.world_3d = get_viewport().world_3d
+		_owner_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		_owner_vp.size = get_viewport().size
+		add_child(_owner_vp)
+		_owner_cam = Camera3D.new()
+		_owner_cam.cull_mask = 0
+		_owner_cam.set_cull_mask_value(OWNER_LAYER, true)
+		var oenv := Environment.new()
+		oenv.background_mode = Environment.BG_COLOR
+		oenv.background_color = Color(0, 0, 0, 0)
+		_owner_cam.environment = oenv
+		var ocomp := Compositor.new()
+		ocomp.compositor_effects = [preload("res://ink_owner_fx.gd").new()]
+		_owner_cam.compositor = ocomp
+		_owner_vp.add_child(_owner_cam)
+		_owner_cam.current = true
+		_owner_m = ShaderMaterial.new()
+		_owner_m.shader = load("res://ink_owner.gdshader")
+		_owner_m.set_shader_parameter("width", WIDTH * Style.ink_width)
 	_vp = SubViewport.new()
 	_vp.world_3d = get_viewport().world_3d
 	_vp.msaa_3d = Viewport.MSAA_8X
@@ -65,6 +92,8 @@ func setup(main_cam: Camera3D) -> void:
 	env.background_color = Color(0, 0, 0, 0)
 	_cam.environment = env
 	_fx = InkFx.new()
+	if _owner_cam:
+		_fx.owner = _owner_cam.compositor.compositor_effects[0]
 	var comp := Compositor.new()
 	comp.compositor_effects = [_fx]
 	_cam.compositor = comp
@@ -199,7 +228,18 @@ func pick_up() -> void:
 		bm.set_shader_parameter("color", line)
 		back.material_override = bm
 		mi.add_child(back)
-		_parts.append([mi, dup, line, -1])
+		var own: MeshInstance3D = null
+		if _owner_m:
+			own = MeshInstance3D.new()
+			own.name = "InkOwner"
+			own.mesh = mi.mesh
+			own.layers = 0
+			own.set_layer_mask_value(OWNER_LAYER, true)
+			own.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			own.material_override = _owner_m
+			own.set_instance_shader_parameter("index", dup.get_instance_shader_parameter("index"))
+			mi.add_child(own)
+		_parts.append([mi, dup, line, -1, own])
 
 
 ## The dohyo's meshes (dohyo.gd's "ink_occluders") get a depth-only copy in the ink view:
@@ -234,10 +274,14 @@ func _glows() -> void:
 			_used[i] = p[2]
 			p[3] = i
 			(p[1] as MeshInstance3D).set_instance_shader_parameter("index", float(i))
+			if p[4]:
+				(p[4] as MeshInstance3D).set_instance_shader_parameter("index", float(i))
 		elif k <= 0.001 and p[3] >= 0:
 			_used[p[3]] = null
 			p[3] = -1
 			(p[1] as MeshInstance3D).set_instance_shader_parameter("index", float(_slot_for(p[2])))
+			if p[4]:
+				(p[4] as MeshInstance3D).set_instance_shader_parameter("index", float(_slot_for(p[2])))
 			continue
 		if p[3] >= 0:
 			var t = mi.get_instance_shader_parameter("glow_tint")
@@ -272,16 +316,21 @@ func _sync() -> void:
 	if _vp.size != want:
 		_vp.size = want
 	RenderingServer.global_shader_parameter_set("ink_view_h", float(want.y))     # (ink_backing.gdshader)
-	_cam.global_transform = _main_cam.global_transform
-	_cam.projection = _main_cam.projection
-	_cam.fov = _main_cam.fov
-	_cam.size = _main_cam.size
-	_cam.near = _main_cam.near
-	_cam.far = _main_cam.far
-	_cam.keep_aspect = _main_cam.keep_aspect
-	_cam.h_offset = _main_cam.h_offset
-	_cam.v_offset = _main_cam.v_offset
-	_cam.frustum_offset = _main_cam.frustum_offset
+	if _owner_vp and _owner_vp.size != want:
+		_owner_vp.size = want
+	for c in [_cam, _owner_cam]:
+		if c == null:
+			continue
+		c.global_transform = _main_cam.global_transform
+		c.projection = _main_cam.projection
+		c.fov = _main_cam.fov
+		c.size = _main_cam.size
+		c.near = _main_cam.near
+		c.far = _main_cam.far
+		c.keep_aspect = _main_cam.keep_aspect
+		c.h_offset = _main_cam.h_offset
+		c.v_offset = _main_cam.v_offset
+		c.frustum_offset = _main_cam.frustum_offset
 
 
 func _exit_tree() -> void:

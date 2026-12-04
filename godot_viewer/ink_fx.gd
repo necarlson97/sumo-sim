@@ -17,6 +17,9 @@ var out_tex := Texture2DRD.new()
 ## --ink-fade=FULL,GONE (px): lines fade by their own thickness on screen, full at FULL
 ## wide, gone at GONE (ink_open.comp); off (0,0) by default, 2,0.75 was tried
 var fade := Vector2.ZERO
+## the owner view's (ink_owner_fx.gd; null: colours from the ink view alone): each line
+## pixel takes its frontmost hull's colour from there
+var owner = null
 
 var _rd: RenderingDevice
 var _shader := RID()
@@ -135,13 +138,16 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 		return
 	# (the corrected, reverse-z projection: linear depth from its z and w columns)
 	var proj: Projection = render_data.get_render_scene_data().get_cam_projection()
+	var has_owner: bool = owner != null and owner.color.is_valid() and owner.size == size
+	var own: RID = owner.color if has_owner else color
 	var sz := Vector2(size)
 	var pass_fn := func(mode: int, stride: float, fin: String, fout: String) -> void:
 		var uniforms := [_sampled(0, color), _sampled(1, depth), _image(2, _tex["info"]),
-			_image(3, _tex[fin]), _image(4, _tex[fout]), _image(5, _tex["out"])]
+			_image(3, _tex[fin]), _image(4, _tex[fout]), _image(5, _tex["out"]), _sampled(6, own)]
 		var set_rid := UniformSetCacheRD.get_cache(_shader, 0, uniforms)
 		var push := PackedFloat32Array([sz.x, sz.y, float(mode), stride, proj.z.z, proj.w.z,
-			absf(proj.y.y), WIDTH * Style.ink_width, RHO_FRAC, BRIDGE, fade.x, fade.y])
+			absf(proj.y.y), WIDTH * Style.ink_width, RHO_FRAC, BRIDGE, fade.x, fade.y,
+			1.0 if has_owner else 0.0, 0.0, 0.0, 0.0])
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipe)
 		_rd.compute_list_bind_uniform_set(cl, set_rid, 0)
