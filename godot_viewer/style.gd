@@ -125,6 +125,12 @@ static var ink_on := false
 const INK_GROUP := "ink_parts"
 ## The ink lines' blur, px (--ink-soft=PX; ink_composite.gdshader)
 static var ink_soft := 1.1
+## The ink lines' width, times the hull's (--ink-width=K; ink_view.gd, ink_fx.gd)
+static var ink_width := 1.3
+## The ink lines' colour: line_color() mixed this far toward the part's own, in linear light (--ink-tone=K)
+static var ink_tone := 0.4
+## The pale rim (toon.gdshader `rim`) on inked bodies: the plain 0.12 read as a thin light band inside the ink (--ink-rim=K)
+static var ink_rim := 0.04
 
 
 static func shader(name: String) -> Shader:
@@ -146,6 +152,8 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 		m.set_shader_parameter("albedo", c)
 		m.set_shader_parameter("shade", SHADE)
 		var last: Material = m
+		if body and ink_route:
+			m.set_shader_parameter("rim", ink_rim)
 		var line := line_color(c)
 		if outline_width > 0.0 and not (body and ink_route):     # (ink_view.gd draws it instead)
 			var o := ShaderMaterial.new()
@@ -180,6 +188,12 @@ static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMater
 					last.next_pass = late
 		_materials[key] = m
 	return _materials[key]
+
+
+## The ink line's colour for a part of colour `c` (ink_view.gd): line_color() mixed
+## ink_tone toward `c`, in linear light.
+static func ink_line(c: Color) -> Color:
+	return line_color(c).srgb_to_linear().lerp(c.srgb_to_linear(), ink_tone).linear_to_srgb()
 
 
 ## The ink outline's colour for a body part of colour `c`.

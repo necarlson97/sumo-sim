@@ -236,6 +236,8 @@ const EXTRA_MASS := [0.15, 0.1, 0.1, 0.6, 0.6]
 const EXTRA_RADIUS := [0.015, 0.015, 0.015, STAFF_R, STAFF_R]
 const FOOT_SIZE := Vector3(0.11, 0.06, 0.26)   # width, height, length
 const HEEL := 0.065                    # m the foot reaches behind the ankle
+const HAND_TUCK := 0.03                # m each forearm stops short of its hand point (announcer_figure.gd's): its rounded
+                                       # end (nearly the hand's size) sits inside the hand, so its outline can't ring it
 
 static var _back := Vector3.ZERO       # "the back of the ring", fixed the first time a camera is seen
 
@@ -601,7 +603,7 @@ func _build_body(looks: Dictionary) -> void:
 		var mi := MeshInstance3D.new()
 		var cap := CapsuleMesh.new()
 		cap.radius = l[2]
-		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * l[2]
+		cap.height = start[l[0]].distance_to(start[l[1]]) + 2.0 * l[2] - (HAND_TUCK if l[1] in [HAND_L, HAND_R] else 0.0)
 		cap.radial_segments = 24
 		cap.rings = 8
 		mi.mesh = cap
@@ -711,14 +713,19 @@ func _build_face(skin: Color) -> void:
 	_face.mouth_spans = spans
 
 
-## The gunbai art as a two-sided flat card in the world (icon_decal.gdshader:
-## depth tested, unlike the event icons' billboards).
+## The gunbai art as a two-sided flat card in the world (gunbai.gdshader: icon_decal's
+## look, depth tested and writing depth, unlike the event icons' billboards).
 func _gunbai_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://icon_decal.gdshader")
-	# after the face art (face.gd, 0..2) and the ink lines (ink_view.gd, 8), before the
-	# icons (10): drawn earlier, the eyes and lines behind it showed through
-	m.render_priority = 9
+	m.shader = load("res://gunbai.gdshader")
+	m.render_priority = 7     # after the face art (face.gd, 0..2), before the ink lines (ink_view.gd, 8)
+	var d := ShaderMaterial.new()     # its depth, where solid (gunbai_depth.gdshader)
+	d.shader = load("res://gunbai_depth.gdshader")
+	d.render_priority = 7
+	m.next_pass = d
+	for k in [m, d]:
+		k.set_shader_parameter("card_size", GUNBAI_SIZE)
+		k.set_shader_parameter("grip", Vector2(0.5, 0.5 + GUNBAI_GRIP))
 	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
 	if FileAccess.file_exists(path):
 		var img := Image.load_from_file(path)
@@ -726,7 +733,9 @@ func _gunbai_material() -> ShaderMaterial:
 		# (maybe black) rgb as a dark fringe
 		img.fix_alpha_edges()
 		img.generate_mipmaps()
-		m.set_shader_parameter("icon", ImageTexture.create_from_image(img))
+		var tex := ImageTexture.create_from_image(img)
+		m.set_shader_parameter("icon", tex)
+		d.set_shader_parameter("icon", tex)
 	return m
 
 
@@ -1542,7 +1551,10 @@ func _draw(sa: Dictionary, sb: Dictionary, alpha: float) -> void:
 		p[i] = xa[i].lerp(xb[i], alpha)
 	for k in LIMBS.size():
 		var l: Array = LIMBS[k]
-		_place_along(_limb_mi[k], p[l[0]], p[l[1]], Vector3.UP)
+		var b: Vector3 = p[l[1]]
+		if l[1] in [HAND_L, HAND_R]:
+			b -= (b - p[l[0]]).normalized() * HAND_TUCK
+		_place_along(_limb_mi[k], p[l[0]], b, Vector3.UP)
 	var frame := PointBody.torso_frame(p)
 	for k in FEET.size():
 		var up := frame.basis.y if knocked else Vector3.UP

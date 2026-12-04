@@ -43,6 +43,7 @@ var _shared := {}                 # line colour (html) -> slot
 var _hull_m: ShaderMaterial
 var _occ_m: ShaderMaterial        # the dohyo's, depth only (ink_occluder.gdshader)
 var _seam_m: ShaderMaterial       # where a body meets the dohyo (ink_seam.gdshader)
+var _back_shader: Shader = preload("res://ink_backing.gdshader")
 var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1]
 
 
@@ -77,7 +78,7 @@ func setup(main_cam: Camera3D) -> void:
 	_occ_m.shader = load("res://ink_occluder.gdshader")
 	_seam_m = ShaderMaterial.new()
 	_seam_m.shader = load("res://ink_seam.gdshader")
-	_seam_m.set_shader_parameter("width", WIDTH)
+	_seam_m.set_shader_parameter("width", WIDTH * Style.ink_width)
 	_seam_m.set_shader_parameter("soft", 0.01)     # (an anti-aliased edge: the composite blurs it with the rest)
 	_quad = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -94,6 +95,7 @@ func setup(main_cam: Camera3D) -> void:
 	_cm.set_shader_parameter("soft", Style.ink_soft)     # a blur of the lines, px (--ink-soft=PX, replay_viewer.gd)
 	_quad.material_override = _cm
 	main_cam.add_child(_quad)
+	RenderingServer.global_shader_parameter_set("ink_out", _fx.out_tex)     # (ink_backing.gdshader)
 	RenderingServer.frame_pre_draw.connect(_sync)
 
 
@@ -121,7 +123,7 @@ func _hull() -> ShaderMaterial:
 	if _hull_m == null:
 		_hull_m = ShaderMaterial.new()
 		_hull_m.shader = load("res://ink_hull.gdshader")
-		_hull_m.set_shader_parameter("width", WIDTH)
+		_hull_m.set_shader_parameter("width", WIDTH * Style.ink_width)
 		_hull_m.next_pass = _seam_m     # then where the part meets the dohyo
 	return _hull_m
 
@@ -170,7 +172,7 @@ func pick_up() -> void:
 		var mat := mi.material_override as ShaderMaterial
 		if mat and mat.get_shader_parameter("albedo") is Color:   # (a shader without albedo: grey)
 			c = mat.get_shader_parameter("albedo")
-		var line := Style.line_color(c)
+		var line := Style.ink_line(c)
 		var dup := MeshInstance3D.new()
 		dup.name = "Ink"
 		dup.mesh = mi.mesh
@@ -186,6 +188,17 @@ func pick_up() -> void:
 			if v != null:
 				dup.set_instance_shader_parameter(k, v)
 		mi.add_child(dup)
+		# and in the main view, its line's colour just behind its edge (ink_backing.gdshader)
+		var back := MeshInstance3D.new()
+		back.name = "InkBack"
+		back.mesh = mi.mesh
+		back.layers = mi.layers
+		back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var bm := ShaderMaterial.new()
+		bm.shader = _back_shader
+		bm.set_shader_parameter("color", line)
+		back.material_override = bm
+		mi.add_child(back)
 		_parts.append([mi, dup, line, -1])
 
 
@@ -258,6 +271,7 @@ func _sync() -> void:
 	var want: Vector2i = get_viewport().size
 	if _vp.size != want:
 		_vp.size = want
+	RenderingServer.global_shader_parameter_set("ink_view_h", float(want.y))     # (ink_backing.gdshader)
 	_cam.global_transform = _main_cam.global_transform
 	_cam.projection = _main_cam.projection
 	_cam.fov = _main_cam.fov

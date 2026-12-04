@@ -34,3 +34,14 @@ timers/tooltip_delay_sec=0.2
 
 anti_aliasing/quality/msaa_3d=3
 textures/default_filters/anisotropic_filtering_level=4
+
+[shader_globals]
+
+ink_out={
+"type": "sampler2D",
+"value": ""
+}
+ink_view_h={
+"type": "float",
+"value": 1080.0
+}

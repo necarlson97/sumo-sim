@@ -224,6 +224,12 @@ func _ready() -> void:
 	for a in user_args:
 		if a.begins_with("--ink-soft="):     # the ink's blur, px (0 none)
 			Style.ink_soft = float(a.get_slice("=", 1))
+		elif a.begins_with("--ink-width="):     # the ink's width, times the hull's
+			Style.ink_width = float(a.get_slice("=", 1))
+		elif a.begins_with("--ink-tone="):     # the ink's colour toward the part's own, 0..1
+			Style.ink_tone = float(a.get_slice("=", 1))
+		elif a.begins_with("--ink-rim="):     # inked bodies' pale rim (toon.gdshader rim)
+			Style.ink_rim = float(a.get_slice("=", 1))
 	var snipper := preload("res://snip.gd").new()     # F8: snip a region (snip.gd); there in stills too, for its key hint
 	snipper.name = "Snip"
 	snipper.viewer = self
