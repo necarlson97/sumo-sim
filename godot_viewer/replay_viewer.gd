@@ -602,7 +602,10 @@ func _build_environment() -> void:
 	progress.custom_minimum_size = Vector2(440, 10)
 	progress.add_theme_stylebox_override("background", Style.box(Style.GRAY_2, 99, Vector2.ZERO))
 	progress.add_theme_stylebox_override("fill", Style.box(Style.CORAL, 99, Vector2.ZERO))
-	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# click or drag on it scrubs (paused while held, playing again after if it was)
+	progress.mouse_filter = Control.MOUSE_FILTER_STOP
+	progress.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	progress.gui_input.connect(_scrub_input)
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
 	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · B reach · T training · H HUD"
@@ -1734,6 +1737,32 @@ func _pitch_max() -> float:
 	if ground and ground.get("pitch_max") != null:
 		return float(ground.get("pitch_max"))
 	return 1.3
+
+
+var scrub_was_paused = null     # the pause state a progress bar drag started from; null when not dragging
+
+
+## Click / drag on the progress bar: the playhead follows the mouse.
+func _scrub_input(event: InputEvent) -> void:
+	if embedded or frames.size() < 2:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			scrub_was_paused = paused
+			paused = true
+			_scrub_to(event.position.x)
+		elif scrub_was_paused != null:
+			paused = scrub_was_paused
+			scrub_was_paused = null
+		progress.accept_event()
+	elif event is InputEventMouseMotion and scrub_was_paused != null:
+		_scrub_to(event.position.x)
+		progress.accept_event()
+
+
+func _scrub_to(x: float) -> void:
+	var total := (frames.size() - 1) * dt
+	play_time = clampf(x / maxf(progress.size.x, 1.0), 0.0, 1.0) * total
 
 
 func _unhandled_input(event: InputEvent) -> void:

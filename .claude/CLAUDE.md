@@ -47,6 +47,7 @@ difficulty. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ 
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
 clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", "past_rung").
+Clicking or dragging the viewer's progress bar scrubs (paused while held, playing on after if it was).
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
 O and `--replay=` then find.
