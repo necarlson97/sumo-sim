@@ -319,7 +319,10 @@ def _rehearsal(run_dir: str) -> dict | None:
         return None
     stages = list(st["weights"])
     nominal = {s: round(1.0 / len(stages), 4) for s in stages}
-    hist = [[int(h[0]), h[1], h[2] if len(h) > 2 else {}] for h in st.get("history", [])]
+    lad = _ladder_module()
+    gone = {r["stage"] for r in lad.LADDER if r.get("retired")} if lad else set()
+    keep = lambda m: {k: v for k, v in (m or {}).items() if k not in gone}     # (retired rungs' past shares)
+    hist = [[int(h[0]), keep(h[1]), keep(h[2] if len(h) > 2 else {})] for h in st.get("history", [])]
     if len(hist) > HISTORY_POINTS:
         k = len(hist) / HISTORY_POINTS
         hist = [hist[int(i * k)] for i in range(HISTORY_POINTS - 1)] + [hist[-1]]
@@ -377,7 +380,7 @@ def _ladder(root: str) -> tuple[list[str], str | None, str | None]:
     lad = _ladder_module()
     if lad is None:
         return [], None, None
-    rungs = [r["stage"] for r in lad.LADDER]
+    rungs = [r["stage"] for r in lad.LADDER if not r.get("retired")]   # (retired rungs: out of the climb)
     at = run = None
     path = os.path.join(root, "runs", "ladder.log")
     try:
@@ -452,14 +455,16 @@ def _forward(run_dir: str, evals: list[dict]) -> dict | None:
     stages = {}
     for s, res in state.get("baseline", {}).items():
         rung = lad.BY_STAGE.get(s)
-        if rung is None:
+        if rung is None or rung.get("retired"):
             continue
         try:
             score = round(float(lad.gate_score(rung, res)), 3)
         except Exception:
             score = None
         stages[s] = {"baseline": score, "baseline_success": res.get("success")}
-    hist = [{"t": h.get("t"), "stages": h.get("stages", {})} for h in state.get("history", [])]
+    hist = [{"t": h.get("t"), "stages": {k: v for k, v in h.get("stages", {}).items()
+                                          if not lad.BY_STAGE.get(k, {}).get("retired")}}
+            for h in state.get("history", [])]
     for i, ev in enumerate(evals):         # the check logged after this eval, before the next
         t0, t1 = ev.get("time", ""), evals[i + 1].get("time", "~") if i + 1 < len(evals) else "~"
         h = next((h for h in hist if h["t"] and t0 <= h["t"] < t1), None)

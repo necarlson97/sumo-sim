@@ -2222,6 +2222,31 @@ class GotoFacing(Stage):
     # failed: replays/saved_goto_facing_fail_20261129_104201.json)
     deadline_turn = np.radians(90.0)
     hold_share = 0.9
+    # Walk-command intent label (2026-12-03, on with $SUMO_GOTO_INTENT=1 while A/B'd): the walk the
+    # hint describes at full strength, toward the spot at `hh_speed`, slowing within `hh_slow`,
+    # standing on it (the turn left to the policy). Without a label the humanized policy stopped
+    # asking the gait to walk here (walk command ~0, often a little back) and lurched to the spot at
+    # ~1 m/s, too fast to stop: most gate failures fell within a second of arriving.
+    asks_velocity = os.environ.get("SUMO_GOTO_INTENT", "") == "1"
+    # Capture shaping (2026-12-03, on with $SUMO_GOTO_CAPTURE=1 while A/B'd): Recover's term, a
+    # potential cap_phi x exp(-k+ / cap_scale) on the XCoM's distance past the feet (recover.xcom_k,
+    # x leg length), so losing balance costs the step it happens and the footstep that catches it
+    # pays it back. Measured on the gate's episodes (H 1): about half of all footsteps were catch
+    # steps (XCoM already past the feet at the lift), the policy tipping toward the spot and
+    # catching itself. Standing balanced, a potential costs (1 - gamma) x itself a step, so
+    # `alive` rises by that much while it is on, keeping every upright step's pay as before.
+    capture = os.environ.get("SUMO_GOTO_CAPTURE", "") == "1"
+    cap_phi = 10.0                   # recover's
+    cap_scale = 0.1
+
+    def intent_velocity(self, env):
+        if not self.asks_velocity:
+            return None
+        g = env.heading_xy(0, [*self.goal, 0.0])[:2]
+        dist = float(np.linalg.norm(g))
+        if dist <= 0.05:
+            return np.zeros(2)
+        return g / dist * self.hh_speed * min(1.0, dist / self.hh_slow)
 
     def hint_local(self, env):
         k = self.hand_hold_level()
@@ -2255,6 +2280,7 @@ class GotoFacing(Stage):
         self.head = HeadCentre()
         self._stalled_now = False
         self._phi = Potential(self.gamma)
+        self._cap = Potential(self.gamma) if self.capture else None
         self._d0, self._turn0 = None, 0.0
         self._settled_by = False
         self._after, self._held = 0, 0
@@ -2321,6 +2347,13 @@ class GotoFacing(Stage):
         self.terms["head_centre"] = self.head_weight * head
         r = (self.alive + self.bal_weight * bal + self.head_weight * head
              + self.settle_weight * settled + shaping)
+        if self._cap is not None:
+            from . import recover as _recover
+            k = float(_recover.xcom_k(env))
+            cap = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
+            self.terms["capture"] = cap
+            info["xcom_out"] = max(0.0, k)
+            r += cap + (1.0 - self.gamma) * self.cap_phi
         # success: settled by the deadline, and held from then on
         if self._d0 is None:
             self._d0 = dist

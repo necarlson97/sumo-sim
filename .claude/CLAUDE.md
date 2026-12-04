@@ -521,7 +521,7 @@ the file name and meta "note", and once its episode ends it holds the last frame
 and tag in the verdict's colour (A WON / A LOST / TIME UP, kimarite, PASS / FAIL, return R);
 until then a counter bottom left sums its "train" "reward" up to the clock.
 Each wrestler (props aside) has the viewer's body-only stat card in the cell, A left, B right,
-fitted to its height (`--cards=none` leaves them out).
+fitted to its height, off by default (hard to read at grid size): C toggles them, `--cards=body` starts with them on.
 `-- --replays=F:\abs\a.json,F:\abs\b.json` or `-- --dir=F:\abs\dir [--match=*_hiki_*.json]`
 (comma-separated globs, sorted by name), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
 (cells at 1/K resolution), `[--page=N [--start-page=K]]` (N at a time, cells sized to the page's;

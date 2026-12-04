@@ -160,12 +160,12 @@ func pick_up() -> void:
 			# another world's (a stat card portrait's SubViewport): its camera sees every
 			# layer and there is no ink view there, so its plain hull back
 			var own := mi.material_override as ShaderMaterial
-			if own:
+			if own and own.get_shader_parameter("albedo") is Color:
 				mi.material_override = Style.toon(own.get_shader_parameter("albedo"), WIDTH, true)
 			continue
 		var c := Color(0.5, 0.5, 0.5)
 		var mat := mi.material_override as ShaderMaterial
-		if mat:
+		if mat and mat.get_shader_parameter("albedo") is Color:   # (a shader without albedo: grey)
 			c = mat.get_shader_parameter("albedo")
 		var line := Style.line_color(c)
 		var dup := MeshInstance3D.new()

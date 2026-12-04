@@ -17,7 +17,7 @@ extends Control
 ## add-ons per cell (default icons,sagari; `all`, or `none`).
 ## Camera: one placement for every cell, each following its own pair:
 ## --yaw=RAD --pitch=RAD --dist=M, --look=X,Y,Z fixes the target (follow off).
-## Keys: Space pause · ← → step · R restart · [ ] speed · F follow · Esc quit
+## Keys: Space pause · ← → step · R restart · [ ] speed · F follow · C cards · Esc quit
 ## (or back from a solo cell); click a cell to toggle it full-window; drag orbit,
 ## wheel zoom; the bar at the bottom scrubs.
 ## Paging: --page=N shows N replays at a time (the cells sized to the ones on the
@@ -25,7 +25,8 @@ extends Control
 ## --start-page=K (1-based) opens on page K. Only the page's replays are loaded.
 ## Each wrestler gets the viewer's body-only stat card (stat_card.gd `body_only`:
 ## the stamina figure and walk pad), A on the left and B on the right, fitted to
-## the cell's height; --cards=none leaves them out.
+## the cell's height: off by default (hard to read at grid size), C toggles them,
+## --cards=body starts with them on.
 ## Still: `-- --shot=/abs/out.png [--at=S]` saves the whole grid and quits.
 
 const Style = preload("res://style.gd")
@@ -47,7 +48,7 @@ var page := 0                          # current page, 0-based
 var cols := 0
 var shrink := 1
 var fx := {"icons": true, "sagari": true}
-var show_cards := true                 # a body-only stat card per wrestler (--cards=none: off)
+var show_cards := false                # a body-only stat card per wrestler (C toggles; --cards=body: on)
 var shot := {}
 var cells: Array = []                  # {path, root, container, sv, cam, viewer, name, note, tag, tag_label, frame, end_t, dur, target, aimed}
 var to_load := 0                       # next file to load (one per frame)
@@ -355,6 +356,16 @@ func _build_cards(c: Dictionary, viewer: Node3D) -> void:
 	_fit_cards(c)
 
 
+## C: the body cards on or off, built for the loaded cells the first time they're shown.
+func _toggle_cards() -> void:
+	show_cards = not show_cards
+	for c in cells:
+		if show_cards and c["cards"].is_empty() and c["viewer"] != null:
+			_build_cards(c, c["viewer"])
+		for card in c["cards"]:
+			card.visible = show_cards
+
+
 ## Fit a cell's body cards to its height (scaled down too if the figure's
 ## smallest still doesn't fit), against its left / right edges.
 func _fit_cards(c: Dictionary) -> void:
@@ -567,7 +578,7 @@ func _build_ui() -> void:
 	page_label = Style.label("", 12, Style.INK, 800)
 	page_label.visible = false
 	row.add_child(page_label)
-	var keys := Style.label("SPACE pause · ← → step · R restart · [ ] speed · F follow%s · click a cell: solo · drag orbit · wheel zoom"
+	var keys := Style.label("SPACE pause · ← → step · R restart · [ ] speed · F follow · C cards%s · click a cell: solo · drag orbit · wheel zoom"
 		% (" · PGUP PGDN page" if page_size > 0 and page_size < files.size() else ""), 11, Style.INK_SOFT, 700)
 	row.add_child(keys)
 
@@ -619,6 +630,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				speed = minf(8.0, speed * 2.0)
 			KEY_F:
 				follow = not follow
+			KEY_C:
+				_toggle_cards()
 			KEY_PAGEDOWN:
 				if page < _pages() - 1:
 					_show_page(page + 1)

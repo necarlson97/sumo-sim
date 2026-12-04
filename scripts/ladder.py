@@ -166,7 +166,13 @@ LADDER = [
     # that fills C_GOAL. goto_opponent: close in on wrestler B (the harder_perturbed
     # policy, standing or walking about at up to 0.3 m/s x `move`) from the opponent
     # inputs alone, as a bout gives them. Hand-holds: stages.GotoFacing, GotoOpponent
+    # retired (2026-12-03): goto_facing was goto_opponent's stepping stone (the only stage filling
+    # C_GOAL, which goto_opponent's goal distillation borrowed); nothing after goto_opponent uses it.
+    # On the human body it fell to ~0.26 at its gate, holding the run rung's forward check, so a
+    # retired rung is skipped by the climb, left out of every rung's rehearsal and forward / regression
+    # checks, and never re-gated. Its run and policies stay for the tools (probe, gate_replays).
     dict(stage="goto_facing", rehearse=["recover", "harder_perturbed", "strafe", "stand_perturbed"], chunk=5e6,
+         retired="2026-12-03",
          # metric: the share of steps on the spot (ok_dist, ok_face) after the deadline. Was
          # the episode's mean distance to the spot (<= 0.3 m), which counted the walk there
          # against it; success (stages.GotoFacing) now asks for settled by a deadline (2026-11-18)
@@ -265,6 +271,11 @@ MIRROR_BOUTS = 0.3
 for _r in LADDER:
     _r.setdefault("mirror", MIRROR_BOUTS if _r.get("generations") else MIRROR)
 BY_STAGE = {r["stage"]: r for r in LADDER}
+
+
+def retired(stage: str) -> bool:
+    """A rung taken out of the climb (its `retired` date): skipped, never rehearsed or checked."""
+    return bool(BY_STAGE.get(stage, {}).get("retired"))
 
 # DIFFICULTY: one number per rung, 0..1, that training adapts by itself
 # (sumo/difficulty.py, train.py --dials): it rises while the rung's own training
@@ -814,6 +825,8 @@ def forgotten_stages(rung) -> dict[str, dict]:
     """The rungs below `rung` marked forgotten (their forgotten.json), in ladder order."""
     out = {}
     for r in LADDER[:LADDER.index(rung)]:
+        if r.get("retired"):
+            continue
         e = load_state(os.path.join(run_dir(r["stage"]), FORGOTTEN_FILE), None)
         if e and best_of(r["stage"]):
             out[r["stage"]] = e
@@ -836,7 +849,7 @@ def regression(rung) -> dict:
     model = best_of(st)
     if model is None:
         return {}
-    earlier = [r for r in LADDER[:LADDER.index(rung)] if best_of(r["stage"])
+    earlier = [r for r in LADDER[:LADDER.index(rung)] if best_of(r["stage"]) and not r.get("retired")
                and r.get("gate") is not None and not r.get("generations")]
     if not earlier:
         return {}
@@ -984,7 +997,7 @@ def head() -> str | None:
 
 def carried(rung) -> str | None:
     """The newest policy below `rung`: what a climb brings up to it."""
-    below = [n for n in _names()[:_names().index(rung["stage"])] if has_policy(n)]
+    below = [n for n in _names()[:_names().index(rung["stage"])] if has_policy(n) and not retired(n)]
     return max(below, key=seq_of) if below else None
 
 
@@ -1045,7 +1058,7 @@ def forward_stages(rung) -> list[str]:
     rec = load_state(os.path.join(run_dir(rung["stage"]), WORKED_FILE), None) or {}
     return [s for s in rec.get("worked_on", {}) if s in BY_STAGE and names.index(s) > i
             and s not in rung.get("rehearse", [])
-            and not BY_STAGE[s].get("generations")]
+            and not BY_STAGE[s].get("generations") and not retired(s)]
 
 
 def forward_dials(rung) -> dict:
@@ -1259,7 +1272,7 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
     st = rung["stage"]
     cmd = [PY, os.path.join(ROOT, "scripts", "train.py"), "--stage", st, "--run-name", run_name(st),
            "--steps", str(int(steps)), "--init", init]
-    reh = [r for r in rung.get("rehearse", []) if best_of(r)]
+    reh = [r for r in rung.get("rehearse", []) if best_of(r) and not retired(r)]
     lost = forgotten_stages(rung)
     reh += [r for r in lost if r not in reh]             # rehearse backward: the forgotten ones
     fwd = [r for r in forward_stages(rung) if r not in reh]
@@ -1566,6 +1579,9 @@ def climb(rung, prev_best: str | None):
     moment the rung is worked on until it passes; a stopped or crashed rung stays
     there, and is resumed from there."""
     st = rung["stage"]
+    if rung.get("retired"):
+        log(f"{st}: retired ({rung['retired']}), skipping")
+        return
     climbed = False
     passed = os.path.exists(os.path.join(run_dir(st), "PASSED"))
     src = carried(rung)              # the newest policy below: is it newer than this rung's own?
@@ -1778,6 +1794,8 @@ def main():
     for i in range(first, last):
         prev = None
         for j in range(i - 1, -1, -1):        # nearest earlier rung with a policy
+            if retired(names[j]):
+                continue
             prev = best_of(names[j])
             if prev:
                 break
