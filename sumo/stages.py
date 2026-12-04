@@ -268,6 +268,48 @@ class Stage:
     ep_type: str | None = None
     pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
 
+    # Rise pace label (2026-12-04, $SUMO_RISE_PACE=M/S, 0 / unset: off): from a shikiri start
+    # (`_paces`), the feet's height targets (heading frame, relative to the pelvis: the legs'
+    # extension, so the rise) are labelled toward a track that follows the policy's own command
+    # but extends at most `rise_pace` m/s, for `pace_window` s. The policies learned "stand at
+    # once" on the old body, whose 2.5 m/s target slew paced it into a rise; on the human body
+    # (15 m/s) that command launches the body off the clay at ~2.2 m/s (rise_measure, 2026-12-04).
+    # A label (weight `pace_weight`, merged into the intent label's row), nothing carried out:
+    # the policy's targets still go where it asks. Only steps asking faster than the track are
+    # labelled, and only those two dims.
+    rise_pace = float(os.environ.get("SUMO_RISE_PACE", "") or 0.0)
+    pace_window = 1.5                # s from the start
+    pace_weight = 1.0                # (0.5 for the retrain's chunks 8-11: the launch slowed only 2.36 -> 2.17 m/s)
+    _pace_z = None
+
+    def _paces(self) -> bool:
+        """Does this episode start from shikiri (the rise the pace label paces)?"""
+        return False
+
+    def pace_row(self, env, pre: np.ndarray) -> dict | None:
+        """This step's rise pace label (see `rise_pace`), or None. `pre`: the feet's height
+        targets before this step's action (the track's start on an episode's first step)."""
+        if self.rise_pace <= 0.0 or not self._paces() or env.t > self.pace_window:
+            return None
+        from .wrestler import A_TARGETS, N_ACTIONS
+        w = env.me
+        if self._pace_z is None:
+            self._pace_z = np.asarray(pre, dtype=float).copy()
+        cmd = w.targets_cmd[2:4, 2]
+        self._pace_z = np.maximum(cmd, self._pace_z - self.rise_pace * env.dt)
+        over = cmd < self._pace_z - 1e-4
+        if not over.any():
+            return None
+        a = np.zeros(N_ACTIONS, dtype=np.float32)
+        mask = np.zeros(N_ACTIONS, dtype=bool)
+        for i, row in enumerate((2, 3)):
+            if over[i]:
+                off = self._pace_z[i] - w.t_center[row, 2] - w.target_offset[row, 2]
+                j = A_TARGETS.start + 3 * row + 2
+                a[j] = np.clip(off / (w.t_pos[row, 2] if off >= 0 else w.t_neg[row, 2]), -1.0, 1.0)
+                mask[j] = True
+        return {"action": a, "mask": mask, "inputs": {}, "weight": float(self.pace_weight)}
+
     def cut_draw(self, rng) -> None:
         """At reset: may this episode be cut early (see `early_cut`)? Draws from `rng` only
         when early_cut is on, so the episodes' other draws stay as they were without it."""
@@ -606,7 +648,7 @@ class ShikiriRise(Stage):
     # at `cut_height` of its standing height or more, pelvis slower than `cut_speed`), the rest is
     # standing, which stand / stand_perturbed train
     cut_after = 3.0            # s
-    cut_height = 0.95          # balance_reward's "height"
+    cut_height = 0.85          # balance_reward's "height" (risen wrestlers stand still at 0.87-0.95)
     cut_speed = 0.2            # m/s
 
     full_shikiri_prob = 0.5
@@ -624,7 +666,11 @@ class ShikiriRise(Stage):
         self.hands_released = False
         self._hands_off_for = 0.0
         self._still_for = 0.0
+        self._pace_z = None
         self.cut_draw(rng)
+
+    def _paces(self):
+        return True
 
     def allowed_floor(self, env):
         if self.hands_released or env.t > self.max_hands_down:
@@ -2631,10 +2677,14 @@ class ShikiriStart:
     def _draw_shikiri(self, rng) -> bool:
         return bool(rng.random() < float(self.shikiri_share))
 
+    def _paces(self):
+        return self._shikiri         # (Stage.rise_pace: the rise from a shikiri start)
+
     def _start_pose(self, env, rng, xy, yaw, shikiri: bool):
         """Pose A at `xy`, `yaw`: in shikiri (see _draw_shikiri), else standing."""
         w, d = env.me, env.data
         self._shikiri = bool(shikiri)
+        self._pace_z = None
         self.hands_released = not self._shikiri
         self._hands_off_for = 0.0
         if not self._shikiri:
@@ -4528,6 +4578,7 @@ SWITCHES = {
     "SUMO_GOTO_CAPTURE": [(GotoFacing, "capture", lambda v: v == "1"),
                           (GotoOpponent, "capture", lambda v: v == "1")],
     "SUMO_GOTO_WALK": [(GotoOpponent, "walk_share", lambda v: float(v or 0.0))],
+    "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
 }
 
 

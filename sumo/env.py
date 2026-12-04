@@ -819,9 +819,20 @@ class SumoEnv(gym.Env):
         self.stage._help_k = 0.0      # (the share of the action a help took over, Stage.apply_help)
         intent = self._intent_row() if self.intent_label > 0.0 and role is None else None
         if role is None:
+            pre = self.me.targets_local[2:4, 2].copy()                  # (the rise pace label's start)
             self.me.set_action(self.stage.shape_action(self, self.raw_action), self.dt, d)
             if intent is not None and self.stage._imitate is None:      # (a help's own target first)
                 self.stage._imitate = intent
+            if self.stage.rise_pace > 0.0 and (self.stage._imitate is None or self.stage._imitate is intent):
+                pace = self.stage.pace_row(self, pre)                   # (Stage.rise_pace: merged into the
+                if pace is not None:                                    #  intent label's row, its weight)
+                    if self.stage._imitate is None:
+                        self.stage._imitate = pace
+                    else:
+                        row = dict(intent, action=intent["action"].copy(), mask=intent["mask"].copy())
+                        row["action"][pace["mask"]] = pace["action"][pace["mask"]]
+                        row["mask"] |= pace["mask"]
+                        self.stage._imitate = row
         else:                     # (no stage hand-hold: the role asks, the policy answers)
             role.before_step(self, 0)
             self.me.set_action(self.raw_action, self.dt, d)
