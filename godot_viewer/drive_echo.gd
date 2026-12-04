@@ -184,6 +184,7 @@ func _pose_set(root: Node3D, geoms: Array, fill: ShaderMaterial, line: ShaderMat
 			root.add_child(pivot)
 			parts[b] = pivot
 		var mi := Style.geom_mesh(g)
+		mi.remove_from_group(Style.INK_GROUP)     # (not a body: its own line, not the ink view's, ink_view.gd)
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(parts[b] as Node3D).add_child(mi)
