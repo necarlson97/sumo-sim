@@ -411,11 +411,14 @@ class Pacer:
 
 def progress_bar(path: str) -> dict | None:
     """The schedule as a side bar under the live viewer's chunk / budget bars
-    (`train_info.side_bars`): the level as the fill, a tick at each factor's window."""
+    (`train_info.side_bars`): the level as the fill, a tick at each factor's window.
+    None once the level reaches the goal (H 1): nothing left to show."""
     st = load(path)
     if st is None:
         return None
     h = float(st["level"])
+    if h >= 1.0 - 1e-9:
+        return None
     name, _ = factor_at(h)
     lv = levels(h)
     done = [n for n, *_ in FACTORS if lv[n] >= 1.0]
