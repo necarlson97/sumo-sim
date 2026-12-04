@@ -537,6 +537,53 @@ class Wrestler:
         mujoco.mju_mat2Quat(quats[2], R.ravel())
         return at, quats
 
+    def label_ghosts(self, d, target: np.ndarray, mask: np.ndarray) -> list[tuple[int, np.ndarray, np.ndarray | None]]:
+        """Where an imitation target asks the hands, feet and head to be (the replay's label
+        ghosts, reach_ghosts.gd): this step's action (`self.action`) with `mask`'s dims set to
+        `target`'s, decoded as set_action does (the gait's offsets as they are), placed as
+        reach_ghosts places the asked ones, so a label ghost and its reach ghost differ by the
+        label alone. Only effectors whose target, foot turn or gaze dims `mask` covers:
+        [(effector index in EFFECTORS order, centre (3,) world, quaternion (4,) wxyz world for
+        a foot or the head, else None)]."""
+        mask = np.asarray(mask, dtype=bool)
+        if mask.shape[0] < N_ACTIONS:
+            mask = np.concatenate([mask, np.zeros(N_ACTIONS - mask.shape[0], bool)])
+        which = [e for e in range(5) if mask[3 * e:3 * e + 3].any()
+                 or (e in (2, 3) and mask[A_FOOT[e - 2]].any()) or (e == 4 and mask[A_GAZE].any())]
+        if not which:
+            return []
+        if not hasattr(self, "_reach_geom_off"):
+            self.reach_ghosts(d)
+        a = np.array(self.action, dtype=float, copy=True)
+        tg = np.asarray(target, dtype=float)
+        a[mask[:a.shape[0]]] = tg[:a.shape[0]][mask[:a.shape[0]]]
+        a = clip(a, -1.0, 1.0)
+        t = a[A_TARGETS].reshape(5, 3)
+        off = np.where(t >= 0, t * self.t_pos, t * self.t_neg)
+        off[:, 1] *= self.mirror_y
+        tl = self.t_center + off + self.target_offset
+        o, Rh, _ = self.heading(d)
+        out = []
+        for e in which:
+            at = o + Rh @ tl[e]
+            q = None
+            if e in (2, 3):
+                i = e - 2
+                s = SIDES[i][1]
+                r = a[A_FOOT[i]] * FOOT_RANGE
+                fy, fp, fr = s * r[0] + self.foot_yaw_offset[i], r[1] + self.foot_pitch_offset[i], s * r[2]
+                R = Rh @ rotz(fy) @ roty(-fp) @ rotx(fr)
+                at = at + R @ self._reach_geom_off[i]
+                q = np.zeros(4)
+                mujoco.mju_mat2Quat(q, R.ravel())
+            elif e == 4:
+                gz = a[A_GAZE] * GAZE_RANGE + np.array([0.0, self.gaze_pitch_offset])
+                R = Rh @ rotz(gz[0]) @ roty(-gz[1])
+                q = np.zeros(4)
+                mujoco.mju_mat2Quat(q, R.ravel())
+            out.append((e, at, q))
+        return out
+
     def plan(self, d: mujoco.MjData):
         """IK: effector targets (heading frame) -> desired joint angles self.q_des.
 

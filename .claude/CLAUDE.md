@@ -70,8 +70,16 @@ starts on that stat card mode (C cycles them; verbose is `stat_card_verbose.gd`)
 Reach ghosts (`reach_ghosts.gd`, replay "reach" from `Wrestler.reach_ghosts`): translucent hands,
 soles and head (a nose nub for the asked gaze) in the wrestler's colour where the policy asks them to
 be (its targets plus the gait's, before the slew), an ink line from the real one as wide as that part's
-effort; B cycles none (the default) / hands + feet / hands + feet + head, held across replays;
-`--reach=0|1|2` starts on one. Replays recorded before 2026-11-26 have none.
+effort; B cycles none (the default) / hands + feet / hands + feet + head / label ghosts alone, held
+across replays; `--reach=0|1|2|3` starts on one. Replays recorded before 2026-11-26 have none.
+**Label ghosts** (same file, from 2026-12-04 replays): where the step's imitation row asks the learner's
+hands, feet and head to be (`Wrestler.label_ghosts`: the policy's action with the label's dims put in),
+hollow, in the row source's colour (`imitation_sources.gd`), a dashed line from the reach ghost (mode 3:
+from the real part), wider when helped than for a DAgger label. Every imitation row is tagged with its
+source (`env.tag_src`: intent, pace, help, label, cue, arm, grip, belt, letgo; replay "train" "imitate"
+"src", "ghosts"); the footer's **imitation band** (`imitation_band.gd`, over the progress bar) colours
+each step by source (pale: a label, solid: helped) and names the row at the playhead; the body card's
+tooltip adds "imitating: ...".
 Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
 Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
 hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.

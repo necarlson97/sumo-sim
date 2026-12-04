@@ -39,7 +39,7 @@ import numpy as np
 
 from .body import SceneSpec
 from .body import pelvis_height
-from .env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K
+from .env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K, tag_src
 from .mathutil import clamp
 from .shaping import Potential, close_all
 from .wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
@@ -177,12 +177,13 @@ class Stage:
         t = self.ep_type if ep_type is None else ep_type
         return self.action_help.get(t, self.action_help.get("*"))
 
-    def apply_help(self, env, a: np.ndarray, prior: np.ndarray, k: float, full: bool = False) -> np.ndarray:
+    def apply_help(self, env, a: np.ndarray, prior: np.ndarray, k: float, full: bool = False,
+                   src: str = "help") -> np.ndarray:
         """The action carried out: the policy's `a` blended `k` of the way toward the help's
         `prior` (NaN: the policy's own), or replaced by it outright (`full`, k = 1). Every
         action help goes through here: it sets `steering` and `_help_k`, and, where this
         episode type's help is declared "imitate", leaves the step's imitation target in
-        `_imitate`."""
+        `_imitate` (tagged `src`, env.tag_src)."""
         if full:
             k = 1.0
         self.steering = k
@@ -195,7 +196,7 @@ class Stage:
         if self.help_kind() == "imitate":
             imi = self.imitation(env, prior, out)
             imi["action"] = np.asarray(imi["action"]).astype(np.float32)
-            self._imitate = imi
+            self._imitate = tag_src(imi, src)
         return out
 
     # DAgger labels (Ross et al. 2011; docs/hand_holds.md): in these episode types (each declared
@@ -207,16 +208,16 @@ class Stage:
     label_grip_only: tuple = ()     # of label_types: label only the grip (Drills' strike)
     label_weight = 0.5
 
-    def label_help(self, env, a: np.ndarray, prior: np.ndarray | None):
+    def label_help(self, env, a: np.ndarray, prior: np.ndarray | None, src: str = "label"):
         """An unhelped step of a `label_types` episode: the help's action `prior` (NaN where it
         leaves the policy alone, None: nothing to say here) left as a weighted imitation
-        target; the policy's action `a` is carried out unchanged."""
+        target (tagged `src`, env.tag_src); the policy's action `a` is carried out unchanged."""
         if prior is None or self.ep_type not in self.label_types or self.help_kind() != "imitate":
             return
         imi = self.imitation(env, prior, a)
         imi["action"] = np.asarray(imi["action"]).astype(np.float32)
         imi["weight"] = float(self.label_weight)
-        self._imitate = imi
+        self._imitate = tag_src(imi, src)
 
     def imitation(self, env, prior: np.ndarray, out: np.ndarray) -> dict:
         """One helped step's imitation target (for an "imitate" help, see `action_help`):
@@ -308,7 +309,7 @@ class Stage:
                 j = A_TARGETS.start + 3 * row + 2
                 a[j] = np.clip(off / (w.t_pos[row, 2] if off >= 0 else w.t_neg[row, 2]), -1.0, 1.0)
                 mask[j] = True
-        return {"action": a, "mask": mask, "inputs": {}, "weight": float(self.pace_weight)}
+        return tag_src({"action": a, "mask": mask, "inputs": {}, "weight": float(self.pace_weight)}, "pace")
 
     def cut_draw(self, rng) -> None:
         """At reset: may this episode be cut early (see `early_cut`)? Draws from `rng` only
@@ -3691,8 +3692,8 @@ class Drills(ShikiriStart, OpponentStage):
             ins, t_ins, w = {"cmd": (main, free[main])}, {}, 1.0
         else:
             ins, t_ins, w = {}, {"cmd": (main, cued[main])}, float(self.label_weight)
-        return {"action": np.zeros(N_ACTIONS, np.float32), "mask": np.ones(N_ACTIONS, bool), "inputs": ins,
-                "teacher_inputs": t_ins, "self": True, "weight": w}
+        return tag_src({"action": np.zeros(N_ACTIONS, np.float32), "mask": np.ones(N_ACTIONS, bool), "inputs": ins,
+                        "teacher_inputs": t_ins, "self": True, "weight": w}, "cue")
 
     def shape_action(self, env, a):
         """The arm help (`_helped` episodes): the hand target and effort actions (and
@@ -3718,14 +3719,17 @@ class Drills(ShikiriStart, OpponentStage):
             return a
         out = a
         if label:                        # unhelped (or label-only): the help's arms as a label only
+            src = "label"
             if prior is not None and self.ep_type in self.label_only_types:
                 prior = self._belt_label_grip(env, prior)
+                src = "belt"
             if prior is not None and self.ep_type in self.label_grip_only:
                 from .wrestler import A_GRIP
                 grip = prior[A_GRIP].copy()
                 prior = np.full_like(prior, np.nan)
                 prior[A_GRIP] = grip
-            self.label_help(env, a, prior)
+                src = "grip"
+            self.label_help(env, a, prior, src)
             prior = None
         if prior is None:
             env.me.grip_allow = None
@@ -3754,11 +3758,11 @@ class Drills(ShikiriStart, OpponentStage):
             act = np.array(row["action"], dtype=np.float32, copy=True)
             act[arms] = np.clip(prior[arms], -1.0, 1.0)
             row["action"], row["fixed"] = act, arms
-            return row
+            return tag_src(row, "arm", arms)
         imi = self.imitation(env, prior, a)
         imi["action"] = np.asarray(imi["action"]).astype(np.float32)
         imi["weight"] = 1.0 if self._helped else float(self.label_weight)
-        return imi
+        return tag_src(imi, "arm")
 
     def _belt_label_grip(self, env, prior):
         """A label-only type's grip label (belt): each hand closed within `label_grip_near` m of
@@ -3785,10 +3789,10 @@ class Drills(ShikiriStart, OpponentStage):
         prior = np.full_like(out, np.nan)
         prior[A_GRIP] = -1.0
         if not self._helped:
-            self.label_help(env, out, prior)
+            self.label_help(env, out, prior, "letgo")
             return out
         env.me.grip_allow = set()
-        return self.apply_help(env, out, prior, 1.0, full=True)
+        return self.apply_help(env, out, prior, 1.0, full=True, src="letgo")
 
     # (tried until 2026-11-22: also imitating what the help steers through inputs, the walk command
     # while a leg hint steered it and the hips while asked low, `imitate_walk` / `imitate_hips`:

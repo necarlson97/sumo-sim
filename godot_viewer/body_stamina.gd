@@ -72,6 +72,7 @@ extends Control
 ## all in where its hand or foot goes, the trunk's twist and pelvis).
 
 const Style = preload("res://style.gd")
+const Sources = preload("res://imitation_sources.gd")
 const DirPad = preload("res://dir_pad.gd")
 const CrouchFigure = preload("res://crouch_figure.gd")
 const FootPrints = preload("res://foot_prints.gd")
@@ -219,6 +220,7 @@ var stance_at: Array = []                 # each one's position (Vector2)
 var stance_k := -1                        # the one showing
 var imi: Array = []                       # per frame {ring: [strength 0..1, way +1 / -1 / 0]}, [] none
 var imi_now := {}                         # .. this frame's
+var imi_log: Array = []                   # the "train" "imitate" rows (for the tooltip's source line)
 var ring_colour := Color.WHITE            # the imitation rings' with no more / less (soft ink)
 var _rings := {}                          # part -> [its capsule grown by OUTLINE + the ring, colour]
 
@@ -238,6 +240,7 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 		ring_radius := 2.275, belt_colour := Style.LILAC, imitate_log: Array = [],
 		ring := Color.WHITE) -> void:
 	actions = action_log
+	imi_log = imitate_log
 	ring_colour = ring
 	grips = grip_log
 	grip_stride = maxi(stride, 1)
@@ -736,6 +739,16 @@ func _capsule(a: Vector2, b: Vector2, r: float) -> PackedVector2Array:
 
 
 func _get_tooltip(at: Vector2) -> String:
+	var src := ""                # what is being imitated now and where it came from (imitation_sources.gd)
+	if not imi_log.is_empty():
+		src = Sources.describe(imi_log[clampi(_frame, 0, imi_log.size() - 1)])
+	var s := _part_tooltip(at)
+	if src != "":
+		s = ("%s\nimitating: %s" % [s, src]) if s != "" else "imitating: " + src
+	return s
+
+
+func _part_tooltip(at: Vector2) -> String:
 	# topmost part under the mouse (parts draw in PARTS order, later on top)
 	var hit := ""
 	for p in PARTS:

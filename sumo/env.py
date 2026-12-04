@@ -188,6 +188,20 @@ def layout_dim(name: str) -> int:
     return sum(OBS_BLOCKS[b] for b in OBS_LAYOUTS[name])
 
 
+def tag_src(row: dict | None, name: str, mask=None) -> dict | None:
+    """Mark imitation row `row` (Stage.imitation's shape) as coming from source `name` on
+    `mask`'s dims (default: the row's own mask), after any sources it already has: the
+    replay's "imitate" "src" / ghosts (record only; the trainer never reads it). Names:
+    intent (the walk command's intent label), pace (rise pace), help (an imitated hand-hold
+    carried out), label (a DAgger label), cue (a self-distilled cue), arm (pull's arm label),
+    grip (strike's grip label), belt (belt's arm label), letgo (dodge's let-go)."""
+    if row is None:
+        return None
+    m = np.asarray(row["mask"] if mask is None else mask, dtype=bool).copy()
+    row["src"] = [*row.get("src", []), (name, m)]
+    return row
+
+
 def imitate_info(imi: dict) -> dict:
     """A stage's helped-step imitation target (stages.Stage.imitation) for the trainer
     (symmetric_ppo.set_imitate): "action", "mask" (N_ACTIONS), and "idx" / "vals", today's
@@ -797,7 +811,8 @@ class SumoEnv(gym.Env):
         mask = np.zeros(N_ACTIONS, dtype=bool)
         target[A_GAIT.start:A_GAIT.start + 2] = c        # (the turn is left to the policy)
         mask[A_GAIT.start:A_GAIT.start + 2] = True
-        return {"action": target.astype(np.float32), "mask": mask, "inputs": {}, "weight": self.intent_label}
+        return tag_src({"action": target.astype(np.float32), "mask": mask, "inputs": {}, "weight": self.intent_label},
+                       "intent")
 
     def drive(self, i: int, policy, obs) -> np.ndarray:
         """Wrestler i's action from `policy` (an opponent.FrozenPolicy) on `obs`. Drive saved
@@ -832,7 +847,7 @@ class SumoEnv(gym.Env):
                         row = dict(intent, action=intent["action"].copy(), mask=intent["mask"].copy())
                         row["action"][pace["mask"]] = pace["action"][pace["mask"]]
                         row["mask"] |= pace["mask"]
-                        self.stage._imitate = row
+                        self.stage._imitate = tag_src(row, "pace", pace["mask"])
         else:                     # (no stage hand-hold: the role asks, the policy answers)
             role.before_step(self, 0)
             self.me.set_action(self.raw_action, self.dt, d)
@@ -1668,9 +1683,27 @@ class SumoEnv(gym.Env):
             sl["imitate"].append(None)
         else:
             dims = np.flatnonzero(imi["mask"])
-            sl["imitate"].append({"w": round(float(imi.get("weight", 1.0)), 3), "k": round(float(self.stage._help_k), 3),
-                                  "dims": [int(i) for i in dims],
-                                  "to": [round(float(target[i]), 2) for i in dims]})
+            row = {"w": round(float(imi.get("weight", 1.0)), 3), "k": round(float(self.stage._help_k), 3),
+                   "dims": [int(i) for i in dims],
+                   "to": [round(float(target[i]), 2) for i in dims]}
+            # where it came from (env.tag_src: each source and its dims, later ones over earlier
+            # ones) and where it asks the hands, feet and head to be (Wrestler.label_ghosts)
+            srcs = imi.get("src") or [("label" if self.stage._help_k <= 0.0 else "help", imi["mask"])]
+            names = list(dict.fromkeys(n for n, _ in srcs))
+            row["src"] = "+".join(names)
+            from .body import EFFECTORS
+            ghosts = []
+            for e, at, q in self.me.label_ghosts(self.data, target, imi["mask"]):
+                dims_e = {"foot_l": [6, 7, 8, 25, 26, 27], "foot_r": [9, 10, 11, 28, 29, 30],
+                          "head": [12, 13, 14, 23, 24]}.get(EFFECTORS[e], [3 * e, 3 * e + 1, 3 * e + 2])
+                src = row["src"]
+                for n, m in srcs:          # the last source covering this effector's dims names it
+                    if np.asarray(m, dtype=bool)[dims_e].any():
+                        src = n
+                ghosts.append([e, src, *(float(x) for x in at), *([] if q is None else (float(x) for x in q))])
+            if ghosts:
+                row["ghosts"] = ghosts
+            sl["imitate"].append(row)
         for w, rl in zip(self.wrestlers, self.reach_log):
             at, quats = w.reach_ghosts(d)
             rl.append(np.concatenate([at.ravel(), quats.ravel(), w.effort[:5]]))

@@ -101,10 +101,22 @@ def _train_log(env, n_frames: int, values: list[float] | None) -> dict | None:
     # for the body card's gyoji-coloured rings (body_stamina.gd): null, or {w (the row's weight
     # in the imitation loss: 1 a helped step, Stage.label_weight a DAgger label on an unhelped
     # one), k (the share of the action the help carried out: 0 on a label), dims (the action
-    # indices imitated), to (their targets, same order)}; absent if no frame had one
+    # indices imitated), to (their targets, same order), src (where the row came from, env.tag_src's
+    # names joined by "+", e.g. "intent+pace"; since 2026-12-04), ghosts (where it asks the hands,
+    # feet and head to be, for reach_ghosts.gd's label ghosts: [effector (hand_l, hand_r, foot_l,
+    # foot_r, head), its source's name, centre x y z (Godot axes), then for a foot or the head its
+    # quaternion x y z w]; absent if it asks none)}; absent if no frame had one
     imi = log.get("imitate", [])
     if len(imi) == n_frames and any(x is not None for x in imi):
-        out["imitate"] = imi
+        conv = []
+        for x in imi:
+            if x is not None and x.get("ghosts"):
+                gs = []
+                for g in x["ghosts"]:
+                    gs.append(g[:2] + _pos(g[2:5]) + (_quat(g[5:9]) if len(g) >= 9 else []))
+                x = {**x, "ghosts": gs}
+            conv.append(x)
+        out["imitate"] = conv
     lead = sum(getattr(env, "control_log", []))
     if values and lead and len(values) + lead == n_frames:
         values = [values[0]] * lead + list(values)    # no policy ran during a recorded lead-in

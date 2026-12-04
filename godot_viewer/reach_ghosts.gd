@@ -12,11 +12,22 @@ extends Node3D
 ## hand_l, hand_r, foot_l, foot_r centres, the feet's quaternions, each limb's effort, then the
 ## head's centre, quaternion and effort)}]. Replays from before the effort was logged draw every
 ## line at EFFORT_OLD; ones from before the head was (2026-12-01) have no head ghost.
-## Shown for every wrestler but props, in one of three modes (`set_mode`): 0 none (the
-## default), 1 hands and feet, 2 hands, feet and head. B cycles them (the choice holds across
-## replays, replay_viewer.gd `reach_mode`), `--reach=N` starts on mode N.
+## Shown for every wrestler but props, in one of four modes (`set_mode`): 0 none (the
+## default), 1 hands and feet, 2 hands, feet and head, 3 label ghosts alone (below). B cycles
+## them (the choice holds across replays, replay_viewer.gd `reach_mode`), `--reach=N` starts on
+## mode N.
+##
+## Label ghosts: where the step's imitation target asks the learner's hands, feet and head to
+## be (the "train" "imitate" rows' "ghosts", sumo/wrestler.py label_ghosts: the policy's own
+## action with the label's dims put in, so a label ghost and its reach ghost differ by the
+## label alone), as a hollow copy of the part in its source's colour (imitation_sources.gd:
+## rise pace amber, pull arms pink, belt arms brown, ...) and a dashed line in that colour from
+## the reach ghost to it (from the real part in mode 3), wider for a helped row (weight 1) than
+## for a DAgger label (Stage.label_weight). Only rows that set a target, foot turn or gaze have
+## them: grip, effort and walk-command labels don't (the body card rings those).
 
 const Style = preload("res://style.gd")
+const Sources = preload("res://imitation_sources.gd")
 
 const FILL_ALPHA := 0.32
 const RIM_ALPHA := 0.55
@@ -43,10 +54,23 @@ var _lines: ImmediateMesh
 var _line_mat: StandardMaterial3D
 
 
-const MODES := 3             # none, hands + feet, hands + feet + head
+const MODES := 4             # none, hands + feet, hands + feet + head, label ghosts alone
 const HEAD := 4               # the head's index in PARTS
 
 var head_on := true
+var labels_only := false
+
+const LABEL_FILL_ALPHA := 0.12
+const LABEL_RIM := 0.009      # m: the label ghost's coloured rim, wider than a reach ghost's
+const LABEL_RIM_ALPHA := 0.9
+const LABEL_W := [0.005, 0.012]   # m: its dashed line at weight 0 / 1 (helped)
+const DASH := 0.025           # m: a dash, then a gap of GAP
+const GAP := 0.018
+var _imi: Array = []          # the learner's "train" "imitate", per frame
+var _learner := -1            # its index in _sets
+var _label: Array = []        # per part: {holder, inner, fill, rim (materials), half, box, src}
+var _llines: ImmediateMesh
+var _lline_mat: StandardMaterial3D
 
 
 ## The mode they start in: `--reach=N` (0 none, 1 hands and feet, 2 and the head); 0 otherwise.
@@ -60,6 +84,7 @@ static func start_mode() -> int:
 func set_mode(m: int) -> void:
 	visible = m > 0
 	head_on = m >= 2
+	labels_only = m == 3
 
 
 func _mat(c: Color, cull: int) -> StandardMaterial3D:
@@ -150,7 +175,7 @@ func setup(data: Dictionary, bodies: Array, geoms: Dictionary, colour: Callable)
 					else Vector3.ONE * (float(sz[0]) + RIM))
 			real.append([bodies[int(g["body"])], Vector3(gp[0], gp[1], gp[2])])
 		_sets.append({"rows": r["rows"], "ghosts": ghosts, "inner": inners, "half": halves, "box": boxes,
-				"real": real})
+				"real": real, "prefix": p})
 	if _sets.is_empty():
 		return false
 	_lines = ImmediateMesh.new()
@@ -159,7 +184,71 @@ func setup(data: Dictionary, bodies: Array, geoms: Dictionary, colour: Callable)
 	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_line_mat = _mat(Color(Style.INK, LINE_ALPHA), BaseMaterial3D.CULL_DISABLED)
 	add_child(lm)
+	_setup_labels(data, geoms)
 	return true
+
+
+## The learner's label ghosts (see the top), if its imitation rows have any.
+func _setup_labels(data: Dictionary, geoms: Dictionary) -> void:
+	var imi = data.get("train", {}).get("imitate", [])
+	if not imi is Array or data.get("bodies", []).is_empty():
+		return
+	var found := false
+	for row in imi:
+		if row is Dictionary and row.has("ghosts"):
+			found = true
+			break
+	if not found:
+		return
+	var first := str(data["bodies"][0])
+	for k in _sets.size():
+		if first.begins_with(str(_sets[k]["prefix"])):
+			_learner = k
+	if _learner < 0:
+		return
+	_imi = imi
+	var p: String = _sets[_learner]["prefix"]
+	for part in PARTS:
+		var g: Dictionary = geoms[p + part]
+		var fill := _mat(Color(Sources.OTHER, LABEL_FILL_ALPHA), BaseMaterial3D.CULL_BACK)
+		fill.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		var rim := _mat(Color(Sources.OTHER, LABEL_RIM_ALPHA), BaseMaterial3D.CULL_FRONT)
+		rim.render_priority = 1
+		var holder := Node3D.new()
+		var inner := Node3D.new()
+		var gq: Array = g["quat"]
+		inner.quaternion = Quaternion(gq[0], gq[1], gq[2], gq[3])
+		holder.add_child(inner)
+		for layer in [[0.0, fill], [LABEL_RIM, rim]]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = _shape(g, layer[0])
+			mi.material_override = layer[1]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			inner.add_child(mi)
+		if part == "head":
+			var hr := float(g["size"][0])
+			var nub := {"type": "sphere", "size": [hr * NUB]}
+			for layer in [[0.0, fill], [LABEL_RIM, rim]]:
+				var mi := MeshInstance3D.new()
+				mi.mesh = _shape(nub, layer[0])
+				mi.material_override = layer[1]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.position = Vector3(hr * (1.0 - 0.4 * NUB), 0.0, 0.0)
+				holder.add_child(mi)
+		holder.visible = false
+		add_child(holder)
+		var sz: Array = g["size"]
+		var box: bool = g["type"] == "box"
+		_label.append({"holder": holder, "inner": inner, "fill": fill, "rim": rim, "box": box, "src": "",
+				"half": Vector3(sz[0], sz[1], sz[2]) * 0.5 + Vector3.ONE * LABEL_RIM if box
+					else Vector3.ONE * (float(sz[0]) + LABEL_RIM)})
+	_llines = ImmediateMesh.new()
+	var lm := MeshInstance3D.new()
+	lm.mesh = _llines
+	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lline_mat = _mat(Color.WHITE, BaseMaterial3D.CULL_DISABLED)
+	_lline_mat.vertex_color_use_as_albedo = true
+	add_child(lm)
 
 
 func _row(rows: Array, t: float) -> Array:
@@ -244,7 +333,7 @@ func update(t: float) -> void:
 		for e in PARTS.size():
 			var g: Node3D = s["ghosts"][e]
 			var c: int = CENTRE[e]
-			g.visible = c + 3 <= n_row and (e != HEAD or head_on)   # (no head in older replays)
+			g.visible = c + 3 <= n_row and (e != HEAD or head_on) and not labels_only   # (no head in older replays)
 			if not g.visible:
 				continue
 			var at := Vector3(r[c], r[c + 1], r[c + 2])
@@ -265,3 +354,78 @@ func update(t: float) -> void:
 			_ribbon(from, to, lerpf(W_MIN, W_MAX, clampf(r[EFFORT[e]], 0.0, 1.0)), eye)
 	if any:
 		_lines.surface_end()
+	_update_labels(t, eye)
+
+
+## The label ghosts and their dashed lines at time t (see the top).
+func _update_labels(t: float, eye: Vector3) -> void:
+	if _label.is_empty():
+		return
+	_llines.clear_surfaces()
+	for L in _label:
+		(L["holder"] as Node3D).visible = false
+	var row = _imi[clampi(int(round(maxf(t, 0.0) / dt)), 0, _imi.size() - 1)]
+	if not row is Dictionary or not row.has("ghosts"):
+		return
+	var s: Dictionary = _sets[_learner]
+	var width := lerpf(LABEL_W[0], LABEL_W[1], clampf(float(row.get("w", 1.0)), 0.0, 1.0))
+	var begun := false
+	for gh in row["ghosts"]:
+		var e := int(gh[0])
+		if e < 0 or e >= PARTS.size() or (e == HEAD and not head_on and not labels_only):
+			continue
+		var L: Dictionary = _label[e]
+		var src := str(gh[1])
+		var c := Sources.colour(src)
+		if L["src"] != src:
+			L["src"] = src
+			(L["fill"] as StandardMaterial3D).albedo_color = Color(c, LABEL_FILL_ALPHA)
+			(L["rim"] as StandardMaterial3D).albedo_color = Color(c, LABEL_RIM_ALPHA)
+		var at := Vector3(gh[2], gh[3], gh[4])
+		var turn := Basis.IDENTITY
+		if gh.size() >= 9:
+			turn = Basis(Quaternion(gh[5], gh[6], gh[7], gh[8]).normalized())
+		var holder: Node3D = L["holder"]
+		holder.visible = true
+		holder.global_transform = Transform3D(turn, at)
+		# the dashed line: from the reach ghost's rim (alone: the real part) to the label ghost's
+		var from: Vector3
+		var ghost: Node3D = s["ghosts"][e]
+		if ghost.visible:
+			var start = _edge(at, s["inner"][e], s["half"][e], s["box"][e])
+			if start == null:
+				continue                      # (the label asks for where the reach ghost already is)
+			from = start
+		else:
+			var rb: Array = s["real"][e]
+			from = (rb[0] as Node3D).global_transform * (rb[1] as Vector3)
+		var to = _edge(from, L["inner"], L["half"], L["box"])
+		if to == null:
+			continue
+		if not begun:
+			_llines.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _lline_mat)
+			begun = true
+		_dashes(from, to, width, eye, c)
+	if begun:
+		_llines.surface_end()
+
+
+## A dashed ribbon from a to b in colour c, turned to face the camera (as _ribbon).
+func _dashes(a: Vector3, b: Vector3, w: float, eye: Vector3, c: Color) -> void:
+	var along := b - a
+	var n := along.length()
+	if n < 1e-4:
+		return
+	var dir := along / n
+	var side := along.cross(eye - (a + b) * 0.5)
+	if side.length_squared() < 1e-12:
+		side = along.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT)
+	side = side.normalized() * (0.5 * w)
+	var d := 0.0
+	while d < n:
+		var p := a + dir * d
+		var q := a + dir * minf(d + DASH, n)
+		for v in [p - side, p + side, q + side, p - side, q + side, q - side]:
+			_llines.surface_set_color(c)
+			_llines.surface_add_vertex(v)
+		d += DASH + GAP
