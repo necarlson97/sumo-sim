@@ -1345,8 +1345,20 @@ skip. Off, no extra draw, so seeded episodes are as before.
 latest.zip, 5M each with the ladder's switches; `stretch_ab_gates.py` paired gates plus "ramp_easy", ramp
 episodes only at the 2.5 m/s top but training's 1.3 m/s^2; `stretch_decide.py`, its rule fixed before the
 results: S1 only if ramp_easy's hold speed rises >= 0.05 x the top with its success not down, the run gate not
-down and the other stages pooled not significantly worse; the winner continues on the ladder). Results:
-`runs/probe/open/stretch_ab_report.txt` and the ladder.log NOTE.
+down and the other stages pooled not significantly worse; the winner continues on the ladder). Results
+(`runs/probe/open/stretch_ab_report.txt`, 2026-12-04 22:15): **no, S0 continued.** ramp_easy's hold speed
+start 0.54 / S0 0.63 / S1 0.59 x the top (none succeeded: nothing holds 2.5 m/s yet); the run gate 0.02 / 0.04
+/ 0.03; shikiri_rise 0.38 / 0.70 / 0.46 (S1 vs S0 3 / 15 flips); the other stages pooled S1 vs S0 48 / 64 flips,
+p 0.16. Paying for speed the body doesn't reach yet didn't pull the hold up; plain training did (+0.09 x the
+top in 5M). Ramp falls come at ~2.4 m/s asked whichever policy: the fast phase is where it breaks.
+
+**Second A/B: tracking's shape (2026-12-05).** `Locomotion.track_power` (Run's `$SUMO_RUN_TRACK_POW=P`, a
+stage switch, 1 = linear, off): short of the asked speed the paid tracking is (1 - shortfall / asked) ** P, so
+at P 2 the plateau's ~0.55 of the asked speed pays 0.30 of tracking's 0.8 a step, not 0.55; above the asked
+speed and sideways drift as before; info "track" stays linear, so gates compare. Off, rewards are identical
+(checked). `runs/probe/open/trackpow_ab_run.ps1`: arms abT0 / abT1 (P 2), otherwise as the stretch A/B, same
+gates, same decision rule (`trackpow_decide.py`). Results: `runs/probe/open/trackpow_ab_report.txt` and the
+ladder.log NOTE.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
