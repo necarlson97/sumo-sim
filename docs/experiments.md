@@ -1407,6 +1407,15 @@ pelvis traces from the replays).** None pass; 12 fall, 18 are too slow. Two sepa
   2.46 m/s top (`Gait.command_for`; no clip: the space runs to 4). So the policy itself asks for the shorter stride
   through both channels it has, and the legs deliver it. The feet's target dims explore almost nothing (`--noise-shrink
   4` caps: std 0.8-4.5 cm), the walk command std 0.27.
+- *Forcing the stride (`runs/probe/open/stride_force.py`, the gate's ramps, 12 per eval body, paired seeds).*
+  As the policy: 0 pass, 50% fall, hold 0.63 x top, step 0.61 m, command 2.04. Walk command forced to the label
+  (2.33): hold 0.63, step 0.62, falls 62% (15 new falls, 8 avoided): the asked command doesn't lengthen the
+  footsteps (the gait sizes them by the body's speed plus `stride_lead`), it only costs falls. The feet's forward
+  offsets zeroed (the gait's spot): step 0.36, hold 0.32, falls 68%; with the command too, 70%. So the policy's foot
+  offsets are not a mere pull-back: the gait alone doesn't run this body (as "the scripted gait alone no longer
+  stands"), the run is the policy's own foot placement, and that is the channel exploring 1-4 cm. The towed grid
+  (the user, 2026-12-05) had two episodes with visibly longer, steady strides (tall_light 2, median 1), so longer
+  ones are within its reach. Next by this reading: more exploration on the feet's target dims for the run rung.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
