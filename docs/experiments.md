@@ -1260,3 +1260,59 @@ the frozen policy's run episodes (success + the hold's hips speed / asked). Dete
 float-rounding the params flipped 1 of 4 episodes, so 60 episodes a candidate and `--validate` on fresh
 seeds. Caveat from 2026-11-26 ("What holds the ramp"): every untrained change around this policy made it
 worse, so a frozen policy favours today's gait; a winner wants a trained A/B before it is adopted.
+
+## Why does goto_opponent launch from shikiri? (2026-12-04): the human body's open target slew
+
+**Question.** After 40M steps on the run rung at H 1.0 (gate 0.01-0.03), goto_opponent was FORGOTTEN
+every chunk (0.37-0.45 against 0.66), its wrestler shot up out of the shikiri crouch, stumbled, and never
+used the directional gait. Why, and what would fix it?
+
+**Directional gait.** goto_opponent's command was all zeros with no intent label, so nothing asked for
+the walk. `SUMO_GOTO_WALK=S` (`stages.GotoOpponent` walk episodes: share S ask for the walk toward B
+inside a 0.5 / 0.3 / 0.3 m/s ellipse once the hands are off the clay, with its intent label and gait
+clock) was A/B'd (below) and lost.
+
+**The launch** (full-shikiri starts, scratch scripts `rise_measure.py`, `rise_trace.py`, `pace_check.py`):
+- Every policy tried, and a zero action, rises at 1.7-2.4 m/s and leaves the clay for ~24 steps. Their
+  rise is "command the standing pose at once". On the old body the feet's 2.5 m/s target slew paced that
+  into a rise; at H 1 `target_speed` is 15 m/s behind an 18 Hz filter, so the stand goes through at once.
+- shikiri_rise's own gate at H 1 was 0.00, and 0.04 on the run rung's policy: learned on the old body,
+  never retrained, rehearsed at ~5% on the run rung.
+- Holding the feet's height targets to a track extending at most 0.7 m/s (scripted, no training) kept
+  0.78 of rises up against 0.18 without.
+
+**Fixes built** (switches recorded in `run_info.json` "switches", so `live.py` plays what training ran):
+- Rise pace label (`Stage.rise_pace`, `SUMO_RISE_PACE=0.7`): for 1.5 s after a shikiri start, steps whose
+  height targets outrun that track are labelled toward it (an imitation row, `pace_row`), weight 1.0.
+- Early cut (`Stage.early_cut`, `SUMO_EARLY_CUT=1`, training only): shikiri_rise ends 3 s after hands off,
+  pelvis >= 0.85 and slower than 0.2 m/s; goto_opponent 2 s after first touching B. A cut is a timeout,
+  bootstrapped by the critic, so nothing is lost from the return; 25% run to max_time, judged episodes
+  never cut. The height bar started at 0.95, but survivors stand at 0.87-0.95, so nothing was cut.
+- `SUMO_GOTO_CAPTURE=1` (goto stages' capture switch), and the run rung rehearses shikiri_rise.
+
+**shikiri_rise retrained at H 1** (`runs/probe/open/rise_h1.py`, `runs/median_rise`: shikiri_rise as its
+own stage, every run-rung stage rehearsed, 3M chunks; cut from chunk 2, pace label from chunk 8 at weight
+0.5, then 1.0 from 12). Gates:
+
+| chunk | shikiri_rise | goto_opponent | stand_perturbed |
+|---|---|---|---|
+| 0 | 0.04 | 0.46 | 0.20 |
+| 7 (no label) | 0.18 | 0.42 | 0.12 |
+| 10 (label 0.5) | 0.24 | 0.52 | 0.10 |
+| 13 (label 1.0) | 0.54 | 0.47 | 0.02 |
+| 14 (end) | 0.40 | 0.36 | 0.02 |
+
+At label weight 0.5 the launch only slowed 2.36 -> 2.17 m/s (up at 5 s 0.03 -> 0.33); at 1.0 the gate
+roughly doubled. Its rehearsal success on the run rung since: 0.69-0.79 (training's noisy episodes).
+stand_perturbed's gate fell 0.20 -> 0.02, but its rehearsal success had sat at 0.00-0.10 all through
+the run rung before the retrain, so the 0.20 was mostly luck.
+
+**Walk-command A/B** (`runs/probe/open/goto_walk_ab.py`, from the retrain's end, goto_opponent as its own
+stage 5M steps, W0 as is, W1 `SUMO_GOTO_WALK=0.5`; paired gates, report `goto_walk_ab_report.txt`):
+goto_opponent judged without the command (as bouts run it) W0 0.34, W1 0.29 (-0.05 +- 0.06, 13/18);
+with the command 0.37 / 0.42; pooled over 10 stages W1 - W0 -0.016 +- 0.016 (p 0.38), drills_simple
+-0.14, crouch_walk +0.14. The command didn't help, so W0 went on to the run rung (old run
+`runs/median_run_v11`).
+
+**Left open.** goto_opponent is no better than before (0.34 at the restart, against 0.66 when the run
+rung started); the run gate stays at 0.00-0.02 at asked tops to 2.5 m/s (2026-12-03's short strides).
