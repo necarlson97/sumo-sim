@@ -238,6 +238,10 @@ class Wrestler:
         self.knee_jid = [m.joint(prefix + f"knee_{s}").id for s in "lr"]
         self.knee_q = [int(self.qadr[self.joint_names.index(f"knee_{s}")]) for s in "lr"]
         self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
+        self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
+                                 for s in "lr"])
+        self.overreach = np.zeros(2)     # m each hand's asked target lies past the arm's reach (plan(), only while
+                                         # sumo/human.py's "locks" cost is on)
         self.knee_stop = np.zeros(2)     # N m on each knee's straight stop, over the last control step (SumoEnv.step,
                                          # only while sumo/human.py's "locks" cost is on)
         root = m.joint(prefix + "root").id
@@ -640,6 +644,14 @@ class Wrestler:
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
         self.q_des = q[:-1].copy()
+        if self.hb is not None and self.hb.lock_reach_w > 0.0:
+            # the asked hand targets' distance past reach (shoulder to elbow to hand, straight), from the
+            # shoulder where the IK's last pass put it: a target out there gives the same straight arm
+            # wherever it is, so the policy feels nothing pulling it back (sumo/human.py "locks")
+            S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
+            H = ik.site_xpos[sites[:2]]
+            reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+            self.overreach = np.maximum(np.linalg.norm(self.targets_cmd[:2] - S, axis=1) - reach, 0.0)
 
     def set_human(self, hb):
         """Run on sumo/human.py's HumanBody `hb` (None: the body as built): its filter, slews,

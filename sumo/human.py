@@ -100,15 +100,23 @@ COCON_GOAL, COCON_FREE = 0.04, 0.3
 # goal; a locked stance knee 0.05
 LOCK_TAU, LOCK_CAP, LOCK_ELBOW_FREE = 50.0, 3.0, math.radians(8.0)
 LOCK_KNEE_GOAL, LOCK_ELBOW_GOAL = 0.05, 0.01
+# ... and the hands' asked overreach (Wrestler.overreach: a target's distance past the arm's reach, a unit
+# per LOCK_REACH m, linear, summed over both hands; added 2026-12-05). The elbow cost alone moved nothing in
+# its first chunks: the H 1 policy asked its hands 18-21 cm past reach standing, walking and rising (8-9 cm in
+# goto and the drills), where the IK holds the arm straight whatever the action does, so no nearby action
+# was cheaper (the `bound` cost's case, in task space). 0.005 a unit: today's ~19 cm costs ~0.005 a step a
+# hand, half the elbow cost's share; raise it if the hands don't come in within a chunk or two
+LOCK_REACH, LOCK_REACH_GOAL = 0.2, 0.005
 
 
-def lock_units(knee_tau, elbow_angle, mass_scale: float) -> tuple[float, float]:
-    """The locks cost's units before its weights: (knees, elbows), each summed over both sides.
+def lock_units(knee_tau, elbow_angle, mass_scale: float, overreach=(0.0, 0.0)) -> tuple[float, float, float]:
+    """The locks cost's units before its weights: (knees, elbows, reach), each summed over both sides.
     knee_tau: N m on each knee's straight stop (averaged over the control step); elbow_angle: rad
-    from straight."""
+    from straight; overreach: m each hand's asked target lies past reach."""
     k = np.minimum(np.asarray(knee_tau, float) / (LOCK_TAU * mass_scale), LOCK_CAP)
     e = np.maximum(1.0 - np.asarray(elbow_angle, float) / LOCK_ELBOW_FREE, 0.0) ** 2
-    return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e))
+    r = np.maximum(np.asarray(overreach, float), 0.0) / LOCK_REACH
+    return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e)), float(np.sum(r))
 
 
 def lerp(a, b, t):
@@ -160,6 +168,7 @@ class HumanBody:
     cocon_w: float = 0.0                # cocontraction: the held-tension cost's weight (Stage.posture_terms)
     lock_knee_w: float = 0.0            # locks: the locked-knee and straight-elbow costs' weights (lock_units)
     lock_elbow_w: float = 0.0
+    lock_reach_w: float = 0.0           # ... and the hands' asked overreach (Wrestler.overreach)
 
 
 def body_at(h: float, only: str | None = None) -> HumanBody:
@@ -191,6 +200,7 @@ def body_at(h: float, only: str | None = None) -> HumanBody:
         cocon_w=COCON_GOAL * lv["cocontraction"],
         lock_knee_w=LOCK_KNEE_GOAL * lv["locks"],
         lock_elbow_w=LOCK_ELBOW_GOAL * lv["locks"],
+        lock_reach_w=LOCK_REACH_GOAL * lv["locks"],
     )
 
 
@@ -488,7 +498,7 @@ def main():
                   f"IK {b.ik_step:.2f}, vel {b.vel_share:.2f}, kd {b.kd_ratio:.3f}, floor {b.effort_floor:.2f}, "
                   f"reach {b.vmax_goal_share:.2f}, act x{b.act_rise:.2f}/x{b.act_fall:.2f}, len {b.length_floor:.2f}, "
                   f"passive {b.damp_share:.2f} armature {b.arm_share:.2f} cocon {b.cocon_w:.3f}, "
-                  f"locks {b.lock_knee_w:.3f} / {b.lock_elbow_w:.3f}")
+                  f"locks {b.lock_knee_w:.3f} / {b.lock_elbow_w:.3f} / {b.lock_reach_w:.3f}")
     if a.start:
         p = state_path(a.start)
         if os.path.exists(p):
