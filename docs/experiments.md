@@ -1377,7 +1377,14 @@ is the kind of force `docs/hand_holds.md` "Don't: springs on the body" warns of;
 a pull forward along the run can't be hung on the way an upright spring or a guide to a spot can, at 0.07 g it holds
 up a ~4 degree lean at most, and the unhelped gates would show a towed gait. `runs/probe/open/pull_ab_run.ps1`:
 arms abU0 / abU1 (`SUMO_RUN_PULL=0.5`, defaults 1, 2, 4), both with `SUMO_RUN_TRACK_POW=2`, same gates and rule
-(`pull_decide.py`). Results: `runs/probe/open/pull_ab_report.txt` and the ladder.log NOTE.
+(`pull_decide.py`). Results (`runs/probe/open/pull_ab_report.txt`, 2026-12-05 11:33): **no, U0 continued.**
+ramp_easy's hold start 0.707 / U0 0.695 / U1 0.704 x the top: towing didn't make it faster unhelped; the run gate
+0.04 / 0.05 / 0.01 (U1 vs U0 0 / 4 flips). The other stages pooled went U1's way, 82 / 43 flips (p 0.001;
+shikiri_rise 0.20 vs 0.48), but the pull touches only the run rung's towed ramps and U0 had slipped against the start
+(43 / 61), so most of that reads as the spread between two 5M arms of the same recipe (the stretch A/B's shikiri_rise
+swung 0.70 / 0.46 the other way): a rule judging rehearsals on one pair of arms is noisy. Three tries on the
+plateau, and only squared tracking moved the hold (~+0.05 x the top, kept); the hold sits at ~0.70 x 2.49 m/s with
+falls at the 2.4-2.5 m/s asked top. Next: watch the gate's ramp failures (gate_replays.py) to see what breaks there.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
