@@ -23,13 +23,6 @@ the replay, after the workers have played it). Both are slow-moving. Action nois
 from each worker's own torch generator (seeded per worker), or with a noise beta
 (train.py --noise-beta) from its sumo/colored_noise.py stream, one sequence per episode.
 
-A judge (train.py --human-judge det, `set_judge`): each worker also holds a second env
-on the rehearsed stages and plays it `k` steps a rollout with the policy's mean action
-(no noise), off the books (nothing of it reaches the buffer or the callbacks' steps);
-its finished episodes (stage, success, the body schedule's level they ran at) come back
-in the rollout's "judge" list (WorkerRollouts.judge_results), for sumo/human.py's pacer.
-Its settings arrive by env_method names prefixed "judge:" (only the judge env gets them).
-
 Used by train.py unless --lockstep.
 """
 from __future__ import annotations
@@ -119,9 +112,9 @@ class _FastActorCritic:
         return F.linear(self._mlp(obs, self.vf), self.value_net.weight, self.value_net.bias)
 
 
-def _play(env, obs, policy, n_steps, norm, low, high, noise=None, judge=None):
+def _play(env, obs, policy, n_steps, norm, low, high, noise=None):
     """One worker's rollout: (arrays, last raw obs). `noise`: a colored_noise.ColoredNoise
-    (the policy must be the fast one); `judge`: the worker's judge state (_judge_play)."""
+    (the policy must be the fast one)."""
     import torch
     mean, var, eps, clip = norm
 
@@ -175,39 +168,9 @@ def _play(env, obs, policy, n_steps, norm, low, high, noise=None, judge=None):
         out["dones"][t] = done
         out["infos"].append(info)
         o_n = normalize(new)
-    if judge is not None:
-        t0 = time.perf_counter()
-        out["judge"] = _judge_play(judge, policy, normalize, low, high)
-        busy += time.perf_counter() - t0
     out["busy"] = busy
     out["play"] = time.perf_counter() - t_play
     return out, new
-
-
-def _judge_level(env):
-    h = getattr(getattr(env, "unwrapped", env), "human", None)
-    return None if h is None else float(h[0])
-
-
-def _judge_play(judge, policy, normalize, low, high) -> list[dict]:
-    """`judge["k"]` steps of the judge env with the policy's mean action; its finished episodes."""
-    import torch
-    from .difficulty import episode_success
-    env, done_eps = judge["env"], []
-    for _ in range(judge["k"]):
-        with torch.no_grad():
-            o = torch.from_numpy(normalize(judge["obs"]))[None]
-            a = policy.mean(o) if hasattr(policy, "mean") else policy.get_distribution(o).mode()
-        new, r, term, trunc, info = env.step(np.clip(a.numpy()[0], low, high))
-        if term or trunc:
-            st = info.get("stage") or judge.get("stage")
-            if st is not None:
-                done_eps.append({"stage": st, "ok": bool(episode_success(st, not (trunc and not term), trunc and not term, info)),
-                                 "level": judge["level"]})
-            new, _ = env.reset()
-            judge["level"] = _judge_level(env)
-        judge["obs"] = new
-    return done_eps
 
 
 def _worker(remote, parent_remote, env_fn_wrapper) -> None:
@@ -218,7 +181,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
     parent_remote.close()
     env = _patch_env(env_fn_wrapper.var())
     obs = None
-    policy = fast = noise = judge = None
+    policy = fast = noise = None
     reset_info: dict[str, Any] | None = {}
     while True:
         try:
@@ -257,7 +220,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                 remote.send(None)
             elif cmd == "rollout":
                 n_steps, norm, low, high = data
-                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high, noise, judge)
+                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high, noise)
                 remote.send(out)
             elif cmd == "render":
                 remote.send(env.render())
@@ -267,17 +230,6 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                 break
             elif cmd == "get_spaces":
                 remote.send((env.observation_space, env.action_space))
-            elif cmd == "judge":
-                fn_blob, k = data
-                fn = CloudpickleWrapper.__new__(CloudpickleWrapper)
-                fn.__setstate__(fn_blob)
-                jenv = _patch_env(fn.var())
-                jobs, _ = jenv.reset()
-                judge = {"env": jenv, "obs": jobs, "k": int(k), "level": _judge_level(jenv)}
-                remote.send(None)
-            elif cmd == "env_method" and data[0].startswith("judge:"):
-                remote.send(None if judge is None else
-                            judge["env"].get_wrapper_attr(data[0][6:])(*data[1], **data[2]))
             elif cmd == "env_method":
                 method = env.get_wrapper_attr(data[0])
                 remote.send(method(*data[1], **data[2]))
@@ -351,13 +303,6 @@ class RolloutVecEnv(SubprocVecEnv):
             remote.recv()
         del torch
 
-    def set_judge(self, env_fns, k: int):
-        """A judge env per worker (env_fns[i]), played `k` deterministic steps a rollout."""
-        for remote, fn in zip(self.remotes, env_fns):
-            remote.send(("judge", (CloudpickleWrapper(fn).__getstate__(), k)))
-        for remote in self.remotes:
-            remote.recv()
-
     def rollout(self, n_steps: int, norm, low, high) -> list[dict]:
         for remote in self.remotes:
             remote.send(("rollout", (n_steps, norm, low, high)))
@@ -412,7 +357,6 @@ class WorkerRollouts:
         with th.no_grad():      # the critic on the whole rollout at once (on the training device)
             flat = th.as_tensor(obs_n.reshape(-1, obs_n.shape[-1])).to(self.device)
             values = self.policy.predict_values(flat).cpu().reshape(n_rollout_steps, n_envs)
-        self.judge_results = [e for r in res for e in r.get("judge", ())]
         self._worker_busy = [r["busy"] for r in res]
         self._worker_play = [r["play"] for r in res]
         cc = getattr(self, "cost_critic", None)     # behaviour costs' own critic (symmetric_ppo.py set_costs)
@@ -514,7 +458,7 @@ class WorkerRollouts:
 
     def _excluded_save_params(self) -> list[str]:
         return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean",
-                                                  "judge_results", "noise_beta"]
+                                                  "noise_beta"]
 
 
 def with_worker_rollouts(cls):

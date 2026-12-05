@@ -23,6 +23,7 @@ from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FI
 from .config import SimConfig
 from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
+from .body_tune import PAST, joint_damping
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
 
@@ -352,14 +353,6 @@ class SumoEnv(gym.Env):
                 s.set_progress(REHEARSAL_DONE)
         self.athletes = list(athletes or [])
         self.body_difficulty = float(body_difficulty)
-        self.human = None          # sumo/human.py's schedule: (level, spread, only), set_human; None: the body as built
-        self.human_h = None        # this episode's h
-        _hs = os.environ.get("SUMO_HUMAN_STATE", "")      # (ladder.py / live.py / probe.py: judge at the schedule's level)
-        if _hs:
-            from . import human as _human
-            _lv = _human.level_of(_hs)
-            if _lv is not None:
-                self.set_human(_lv)
         # intent labels for the walk command (set_intent_label, train.py --intent-label): each
         # step with no other imitation target, wrestler A's walk command (forward, left) is
         # labelled with the one asking the gait for the velocity the stage asks of A
@@ -420,44 +413,6 @@ class SumoEnv(gym.Env):
         self.body_difficulty = float(difficulty)
         if self.body_difficulty > 0 and self._tags is None:
             self._tags = roster.load_tags()
-
-    def set_human(self, level: float | None, spread: float = 0.0, only: str | None = None):
-        """sumo/human.py's schedule for the following episodes: each draws h from
-        [level - spread, level] (clipped at 0) and runs wrestler A's body at it (B, driven by
-        frozen policies, stays at level 0). `only`: that factor alone at its share of
-        h, the rest at their past (probes). None: the body as built again."""
-        self.human = None if level is None else (float(level), float(spread), only)
-
-    def _apply_human(self):
-        """This episode's h (set_human) onto the wrestlers and the model's joint damping and
-        armature; with no schedule, the model's built values and the wrestlers as built."""
-        from . import human
-        m = self.model
-        m.dof_damping[:] = self._dof_damping0
-        m.dof_armature[:] = self._dof_armature0
-        if self.human is None:
-            self.human_h = None
-            for w in self.wrestlers:
-                if w.hb is not None:
-                    w.set_human(None)
-            return
-        level, spread, only = self.human
-        h = level if spread <= 0.0 else float(np.clip(level - spread * self.rng.random(), 0.0, human.TOP))
-        self.human_h = h
-        hb = human.body_at(h, only)
-        hb0 = None
-        for i, w in enumerate(self.wrestlers):
-            if i > 0:                      # B: the schedule's past (the body its frozen policies knew)
-                if hb0 is None:
-                    hb0 = human.body_at(0.0)
-                w.set_human(hb0)
-                continue
-            w.set_human(hb)
-            if hb.damp_share > 0.0 or hb.arm_share > 0.0:
-                for j, name in enumerate(w.joint_names):
-                    k = w.dadr[j]
-                    m.dof_damping[k] = human.glerp(self._dof_damping0[k], human.damping_goal(name), hb.damp_share)
-                    m.dof_armature[k] = human.glerp(self._dof_armature0[k], human.ARM_GOAL, hb.arm_share)
 
     def set_dials(self, dials: dict, own: bool = True):
         """A rung's difficulty dials (sumo/difficulty.py) for the following episodes:
@@ -601,8 +556,14 @@ class SumoEnv(gym.Env):
         # mannequin's sole friction); every reset starts from the built model's
         self._geom_friction0 = m.geom_friction.copy()
         self._geom_priority0 = m.geom_priority.copy()
-        self._dof_damping0 = m.dof_damping.copy()          # (sumo/human.py's passive factor scales from these)
-        self._dof_armature0 = m.dof_armature.copy()
+        # the bodies' tunes (sumo/body_tune.py): A the human body, B the past one its frozen policies
+        # learned on, with their joints' damping
+        for i, w in enumerate(self.wrestlers):
+            if i > 0:
+                w.set_tune(PAST)
+            if w.tune.damping:
+                for j, name in enumerate(w.joint_names):
+                    m.dof_damping[w.dadr[j]] = joint_damping(name)
         # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
         # summed over the control step's physics steps; geom / body -> which of the two
         self._feel = np.zeros((len(self.wrestlers), 2, 3))
@@ -667,7 +628,6 @@ class SumoEnv(gym.Env):
         self._opp_obs = [self._opp_blocks(i) for i in range(len(self.wrestlers))]
         self.model.geom_friction[:] = self._geom_friction0
         self.model.geom_priority[:] = self._geom_priority0
-        self._apply_human()
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
@@ -867,9 +827,7 @@ class SumoEnv(gym.Env):
             self.finish.begin_step()
         h = self.cfg.timestep
         me = self.wrestlers[0]
-        lock = me.hb is not None and me.hb.lock_knee_w > 0.0     # (sumo/human.py "locks": A's knee stops)
-        if lock:
-            me.knee_stop[:] = 0.0
+        me.knee_stop[:] = 0.0                    # (the locks cost: A's knees' straight stops)
         for _ in range(self.cfg.frame_skip):
             d.qfrc_applied[:] = 0.0
             touching = self._scan_contacts(h)
@@ -891,8 +849,7 @@ class SumoEnv(gym.Env):
             mujoco.mj_step(m, d)
             if self.joint_loads is not None:
                 self.joint_loads.substep(d, h)
-            if lock:
-                me.add_knee_stop(d, 1.0 / self.cfg.frame_skip)
+            me.add_knee_stop(d, 1.0 / self.cfg.frame_skip)
         self._scan_contacts()
         for w in self.wrestlers:
             w.end_step(self.dt)
@@ -918,8 +875,6 @@ class SumoEnv(gym.Env):
                     terms["shaping_end"] = end
         if len(self.stages) > 1:
             info["stage"] = self.stage.name
-        if self.human_h is not None:
-            info["human_h"] = self.human_h
         if self.stage._imitate is not None:
             info["imitate"] = imitate_info(self.stage._imitate)
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})

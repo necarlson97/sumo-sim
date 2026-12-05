@@ -38,6 +38,7 @@ from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip
+from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
 N_ACTIONS = 36
@@ -111,8 +112,8 @@ TARGET_NEG = {   # reach for action -1: backward, inward, down
 # Joint PD: stiffness = KP_PER_PEAK * (peak torque) per radian at full effort,
 # so a ~0.25 rad error asks for the joint's full strength. Effort scales it down.
 KP_PER_PEAK = 4.0
-KD_RATIO = 0.06            # kd = KD_RATIO * kp  (seconds)
-EFFORT_FLOOR = 0.2         # stiffness fraction at effort 0
+# (kd / kp and the stiffness at effort 0 are the BodyTune's, sumo/body_tune.py: 0.03 s and 0.05 on the
+# human body, 0.06 s and 0.2 on the 2026-11-26 one)
 # Effort is neural drive: it also caps force, at this fraction of what the
 # muscles can give (at effort 0) rising linearly to all of it (at effort 1).
 # Without this, big target errors saturate every joint regardless of effort
@@ -121,8 +122,9 @@ EFFORT_FLOOR = 0.2         # stiffness fraction at effort 0
 DRIVE_FLOOR = 0.15
 
 
-# Max speed at which targets can move (the policy's commands are slew-limited so a
-# jump in the action doesn't teleport the IK solution). m/s for hands/feet/head.
+# The targets' slew and filter are the BodyTune's (sumo/body_tune.py: target_speed, filter_hz,
+# aux_hz, angle_speed). TARGET_SPEED is the old slew (until 2026-11-26), kept as the floor the
+# jog opens the feet's from: m/s for hands/feet/head.
 TARGET_SPEED = np.array([4.0, 4.0, 2.5, 2.5, 1.5])
 # extra m/s the feet's targets may move at the jog (x the gait's jog share, Gait.jog): a
 # stance foot slides back under the hips at the body's own speed, so 2.5 m/s capped any
@@ -131,14 +133,13 @@ RUN_FOOT_SPEED = 20.0
 FEET_MASK = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
 RUN_PD_FF = 1.0               # x the joint PD's velocity target at the jog (Wrestler.qd_des)
 LIMB_ROWS = np.array([True, True, True, True, False])[:, None]
-ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch
+ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis pitch (until 2026-11-26; swing_check.py's rig)
 # extra rad/s the feet's orientation may turn at the jog (x Gait.jog): a running foot pitches at up
 # to ~9 rad/s (the Mixamo clips at 4.5 m/s; sprinters' ankles ~18), and 6 put the ankle's target half
 # a stride behind (docs/experiments.md "How fast can the legs swing?")
 RUN_FOOT_ANGLE_SPEED = 14.0
 IK_ITERS = 4
 IK_DAMPING = 0.05
-IK_MAX_STEP = 0.15         # rad per joint per iteration: keeps DLS from jumping near singularities
 GAZE_RANGE = np.array([1.2, 0.8])         # yaw, pitch (rad)
 FOOT_RANGE = np.array([0.6, 0.5, 0.35])   # yaw, pitch, roll (rad)
 TWIST_RANGE = 0.5
@@ -240,10 +241,10 @@ class Wrestler:
         self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
         self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
                                  for s in "lr"])
-        self.overreach = np.zeros(2)     # m each hand's asked target lies past the arm's reach (plan(), only while
-                                         # sumo/human.py's "locks" cost is on)
+        self.overreach = np.zeros(2)     # m each hand's asked target lies past the arm's reach (plan(); the
+                                         # locks cost, Stage.posture_terms)
         self.knee_stop = np.zeros(2)     # N m on each knee's straight stop, over the last control step (SumoEnv.step,
-                                         # only while sumo/human.py's "locks" cost is on)
+                                         # wrestler A only; the locks cost)
         root = m.joint(prefix + "root").id
         self.root_q = m.jnt_qposadr[root]
         self.root_d = m.jnt_dofadr[root]
@@ -358,11 +359,10 @@ class Wrestler:
                                    tachiai=mods.tachiai_strength)
         self.grips = [Grip(cfg.grip), Grip(cfg.grip)]
         self.base_kp_full = self.kp_full.copy()
-        self.hb = None                           # sumo/human.py's HumanBody (set_human); None: as built
-        self.ik_step = IK_MAX_STEP
         self._jacp = np.zeros((3, m.nv))
         self._jacr = np.zeros((3, m.nv))
         self.gait = Gait(gait_params())
+        self.set_tune(HUMAN)                     # (SumoEnv gives B the PAST body)
         self.reset_control()
 
     def _link_jac_views(self):
@@ -386,7 +386,7 @@ class Wrestler:
         self.targets_local = self.t_center.copy()
         self.targets_cmd = self.targets_local.copy()
         self._tf1, self._tf2 = self.targets_local.copy(), self.targets_local.copy()
-        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, sumo/human.py)
+        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, _filter_targets)
         # added to the decoded effector targets before the slew limit (heading
         # frame, m): how a gait generator (sumo/gait.py) moves the feet on top of
         # whatever the policy asks for
@@ -414,7 +414,7 @@ class Wrestler:
         self.q_des = self.q_nom.copy()
         # the joint PD's velocity target while running (None otherwise: it damps toward
         # standing still, as it always has): run share x how fast q_des moved over the
-        # last control step. The PD's damping (KD_RATIO x kp) against the joints' own
+        # last control step. The PD's damping (kd_ratio x kp) against the joints' own
         # speed braked a leg swinging at 5 rad/s with ~1000 N m, so no run got past ~1 m/s
         self.qd_des = None
         self._ctrl_dt = 0.0
@@ -459,8 +459,8 @@ class Wrestler:
         return a
 
     def set_action(self, a: np.ndarray, dt: float | None = None, d: mujoco.MjData | None = None):
-        """Decode a policy action. With `dt`, targets slew toward the command at
-        TARGET_SPEED / ANGLE_SPEED; without, they jump (used on reset). With `d`
+        """Decode a policy action. With `dt`, targets are filtered and slewed toward the
+        command (_filter_targets, the BodyTune's); without, they jump (used on reset). With `d`
         too, the walk command first steps the gait generator, which sets
         target_offset / foot_yaw_offset / tau_ff for this step. A short action
         (from a policy saved before the walk command) is padded with zeros."""
@@ -490,22 +490,7 @@ class Wrestler:
         self.targets_cmd = new_t.copy()          # (asked, before the slew: reach ghosts read it)
         self.foot_rot_cmd = foot_rot.copy()
         self.gaze_cmd = np.array(gaze, dtype=float)
-        if self.hb is not None:                  # sumo/human.py's schedule: its filter and slews
-            new_t, foot_rot, twist, gaze, pitch = self._human_targets(new_t, foot_rot, twist, gaze, pitch, dt)
-        if dt is not None and self.hb is None:
-            step = new_t - self.targets_local
-            n = np.linalg.norm(step, axis=1, keepdims=True)
-            jog = self.gait.jog
-            lim = (TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) if jog > 0.0 else TARGET_SPEED
-            lim = lim * dt
-            lim = lim[:, None]
-            new_t = self.targets_local + step * np.minimum(1.0, lim / np.maximum(n, 1e-9))
-            da = ANGLE_SPEED * dt
-            df = (ANGLE_SPEED + RUN_FOOT_ANGLE_SPEED * jog) * dt
-            foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -df, df)
-            twist = self.twist + clamp(twist - self.twist, -da, da)
-            gaze = self.gaze + clip(gaze - self.gaze, -da, da)
-            pitch = self.pelvis_pitch + clamp(pitch - self.pelvis_pitch, -da, da)
+        new_t, foot_rot, twist, gaze, pitch = self._filter_targets(new_t, foot_rot, twist, gaze, pitch, dt)
         self.targets_local, self.foot_rot = new_t, foot_rot
         self.twist, self.gaze, self.pelvis_pitch = float(twist), gaze, float(pitch)
         self.effort = 0.5 * (a[A_EFFORT] + 1.0)
@@ -644,31 +629,29 @@ class Wrestler:
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
         self.q_des = q[:-1].copy()
-        if self.hb is not None and self.hb.lock_reach_w > 0.0:
-            # the asked hand targets' distance past reach (shoulder to elbow to hand, straight), from the
-            # shoulder where the IK's last pass put it: a target out there gives the same straight arm
-            # wherever it is, so the policy feels nothing pulling it back (sumo/human.py "locks")
-            S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
-            H = ik.site_xpos[sites[:2]]
-            reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
-            self.overreach = np.maximum(np.linalg.norm(self.targets_cmd[:2] - S, axis=1) - reach, 0.0)
+        # the asked hand targets' distance past reach (shoulder to elbow to hand, straight), from the
+        # shoulder where the IK's last pass put it: a target out there gives the same straight arm
+        # wherever it is, so the policy feels nothing pulling it back (the locks cost, Stage.posture_terms)
+        S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
+        H = ik.site_xpos[sites[:2]]
+        reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+        self.overreach = np.maximum(np.linalg.norm(self.targets_cmd[:2] - S, axis=1) - reach, 0.0)
 
-    def set_human(self, hb):
-        """Run on sumo/human.py's HumanBody `hb` (None: the body as built): its filter, slews,
-        IK step, PD gains and velocity target here, its muscle values in MuscleModel.set_human,
-        the PD's stiffness following the peaks."""
-        self.hb = hb
-        self.ik_step = IK_MAX_STEP if hb is None else hb.ik_step
-        self.muscles.set_human(hb)
+    def set_tune(self, tune):
+        """Run on sumo/body_tune.py's BodyTune `tune`: its filter, slews, IK step and PD gains here,
+        its muscle values in MuscleModel.set_tune, the PD's stiffness following the peaks."""
+        self.tune = tune
+        self._target_speed = np.asarray(tune.target_speed, float)
+        self.ik_step = tune.ik_step
+        self.muscles.set_tune(tune)
         mu = self.muscles
         self.kp_full = self.base_kp_full * (mu.peak.max(axis=0) / mu.base_peak.max(axis=0))
 
-    def _human_targets(self, new_t, foot_rot, twist, gaze, pitch, dt):
-        """set_action's filter and slews under the schedule (self.hb): the hands' and feet's
-        targets through two poles at hb.filter_hz, the head's and the angles' at hb.aux_hz
-        (None: unfiltered), then the slews at hb.target_speed (the feet's opened further by the
-        jog, as always) and hb.angle_speed."""
-        hb = self.hb
+    def _filter_targets(self, new_t, foot_rot, twist, gaze, pitch, dt):
+        """set_action's filter and slews (self.tune): the hands' and feet's targets through two
+        poles at filter_hz, the head's and the angles' at aux_hz (None: unfiltered), then the
+        slews at target_speed (the feet's opened further by the jog) and angle_speed."""
+        tn = self.tune
         ang = np.concatenate([np.ravel(foot_rot), [twist], np.ravel(gaze), [pitch]])
         if dt is None or self._af1 is None:
             self._af1, self._af2 = ang.copy(), ang.copy()
@@ -676,14 +659,14 @@ class Wrestler:
             self._tf1, self._tf2 = new_t.copy(), new_t.copy()
             self._hf1 = self._hf2 = None
             return new_t, foot_rot, twist, gaze, pitch
-        al = 1.0 - np.exp(-2.0 * np.pi * hb.filter_hz * dt)
+        al = 1.0 - np.exp(-2.0 * np.pi * tn.filter_hz * dt)
         self._tf1 = self._tf1 + al * (new_t - self._tf1)
         self._tf2 = self._tf2 + al * (self._tf1 - self._tf2)
-        if hb.aux_hz is None:
+        if tn.aux_hz is None:
             new_t = np.where(LIMB_ROWS, self._tf2, new_t)
             self._af1, self._af2 = ang.copy(), ang.copy()
         else:
-            ax = 1.0 - np.exp(-2.0 * np.pi * hb.aux_hz * dt)
+            ax = 1.0 - np.exp(-2.0 * np.pi * tn.aux_hz * dt)
             if self._hf1 is None:
                 self._hf1, self._hf2 = new_t[4].copy(), new_t[4].copy()
             self._hf1 = self._hf1 + ax * (new_t[4] - self._hf1)
@@ -698,10 +681,10 @@ class Wrestler:
         step = new_t - self.targets_local
         n = np.linalg.norm(step, axis=1, keepdims=True)
         jog = self.gait.jog
-        lim = np.maximum(hb.target_speed, TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) * dt
+        lim = np.maximum(self._target_speed, TARGET_SPEED + RUN_FOOT_SPEED * jog * FEET_MASK) * dt
         new_t = self.targets_local + step * np.minimum(1.0, lim[:, None] / np.maximum(n, 1e-9))
-        da = hb.angle_speed * dt
-        df = (hb.angle_speed + RUN_FOOT_ANGLE_SPEED * jog) * dt
+        da = tn.angle_speed * dt
+        df = (tn.angle_speed + RUN_FOOT_ANGLE_SPEED * jog) * dt
         foot_rot = self.foot_rot + clip(foot_rot - self.foot_rot, -df, df)
         twist = self.twist + clamp(twist - self.twist, -da, da)
         gaze = self.gaze + clip(gaze - self.gaze, -da, da)
@@ -727,16 +710,13 @@ class Wrestler:
         """Once per control step: IK for the new targets, refresh muscle limits,
         and the PD gains and force limits compute_torque uses on every physics
         step until the next one (effort and muscle capacity are per control step)."""
-        if self.hb is not None:                  # (sumo/human.py: the velocity target's share outside the jog)
-            jog = max(self.gait.jog, self.hb.vel_share)
-        else:
-            jog = self.gait.jog
+        jog = self.gait.jog
         q_prev = self.q_des if jog > 0.0 and self._ctrl_dt > 0.0 and RUN_PD_FF else None
         self.plan(d)
         self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
         effort = self.effort[self.joint_effort_src]
-        ef, kdr = (EFFORT_FLOOR, KD_RATIO) if self.hb is None else (self.hb.effort_floor, self.hb.kd_ratio)
+        ef, kdr = self.tune.effort_floor, self.tune.kd_ratio
         self._kp = self.kp_full * (ef + (1.0 - ef) * effort)
         self._kd = kdr * self._kp
         drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
@@ -1005,7 +985,7 @@ class Wrestler:
         self.targets_local = np.array([(d.site_xpos[self.site[e]] - o) @ Rh for e in EFFECTORS])
         self.targets_cmd = self.targets_local.copy()
         self._tf1, self._tf2 = self.targets_local.copy(), self.targets_local.copy()
-        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, sumo/human.py)
+        self._af1 = self._af2 = self._hf1 = self._hf2 = None   # (the angles' and head's filter, _filter_targets)
         self.q_des = d.qpos[self.qadr].copy()
         self.qd_des = None
         self.pelvis_pitch = float(pitch)

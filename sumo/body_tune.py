@@ -1,0 +1,68 @@
+"""The control and muscle values a wrestler's body runs on (docs/body_pipeline.md).
+
+`HUMAN` is the human sumo athlete's body: every wrestler A, and anything a current policy drives.
+It was reached gradually by a schedule that moved the trained policy from the body of 2026-11-26
+to this one, a factor at a time (2026-11-26 to 2026-12-04; `sumo/human.py` and its pacer in git
+history before its removal, docs/body_pipeline.md "The schedule", docs/experiments.md).
+
+`PAST` is the body of 2026-11-26, which wrestler B keeps: the frozen policies that drive B (drill
+dummies, opponents) learned on it. `Wrestler.set_tune` applies one; `SumoEnv` gives B `PAST`.
+
+Values left as they were on 2026-11-26 because changing them limits no human movement or broke the
+policy (armature, the PD's velocity target outside the jog, the torque-angle floor): docs/body_pipeline.md
+"Deferred".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class BodyTune:
+    name: str
+    target_speed: tuple                 # m/s: hands, feet, head (the slew; the jog opens the feet further)
+    filter_hz: float                    # the hands' and feet's targets: a two-pole filter's cutoff
+    aux_hz: float | None                # the head's and the angles' (None: unfiltered)
+    angle_speed: float                  # rad/s: foot angles, twist, gaze, pelvis pitch
+    ik_step: float                      # rad per joint per IK iteration
+    kd_ratio: float                     # s: the PD's kd / kp
+    effort_floor: float                 # the PD's stiffness share at effort 0
+    act_rise: float                     # x the wrestler's own activation time constant
+    act_fall: float                     # ... and deactivation
+    vmax: dict = field(default_factory=dict)    # joint -> top speed, in place of config's spec (x the wrestler's own)
+    peak: dict = field(default_factory=dict)    # joint -> (pos, neg) peak torque, N m, the 75 kg man's
+    damping: bool = False               # the joints' MuJoCo damping by group (joint_damping) in place of body.py's 3
+
+
+# 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
+# with the hands' and feet's slew opened to 15 m/s behind an 8 Hz two-pole filter
+PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.0, aux_hz=None,
+                angle_speed=6.0, ik_step=0.15, kd_ratio=0.06, effort_floor=0.2, act_rise=1.0, act_fall=1.0)
+
+HUMAN = BodyTune(
+    "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
+    angle_speed=30.0, ik_step=0.4,
+    kd_ratio=0.03,                      # (0.06 -> 0.045 with the gains, -> 0.03 last, behind the filter)
+    effort_floor=0.05,
+    act_rise=0.4, act_fall=1.5,         # 30 ms -> 12 ms up, 45 ms down
+    vmax={"shoulder_flex": 30.0, "shoulder_abd": 30.0, "shoulder_rot": 120.0, "elbow": 50.0,
+          "lumbar_flex": 20.0, "lumbar_lat": 20.0, "lumbar_twist": 25.0,
+          "thoracic_flex": 20.0, "thoracic_lat": 20.0,
+          "neck_flex": 15.0, "neck_lat": 15.0, "neck_twist": 15.0},
+    peak={"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)},
+    damping=True,
+)
+
+# the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,
+# elbows, neck), and the ankles, which keep body.py's 3
+DAMP_BIG, DAMP_SMALL, DAMP_ANKLE = 1.0, 0.3, 3.0
+SMALL_JOINTS = ("shoulder", "elbow", "neck")
+
+
+def joint_damping(joint_name: str) -> float:
+    """The ankles keep theirs: a human ankle in stance damps ~0.03 N m s/rad per kg (Rouse et al.
+    2014), ~5 for these bodies, and on the foot's light inertia MuJoCo's implicit damping is what
+    keeps the stiff PD from chattering once activation is fast (runs/probe/human/hold.py)."""
+    if joint_name.startswith("ankle"):
+        return DAMP_ANKLE
+    return DAMP_SMALL if joint_name.startswith(SMALL_JOINTS) else DAMP_BIG

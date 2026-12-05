@@ -731,22 +731,21 @@ the ladder's own evals without editing LEG. It moves the PD stiffness with the p
 of strength (no, for the 2026-11-25 policy) is docs/experiments.md "Do the heavy bodies fall for lack of strength?".
 A rounded sole was tried and removed (docs/experiments.md "Box sole or a rounded one?"; `git cherry-pick 79c1335`).
 
-## The body: human goal, and the schedule there
+## The body: the human one
 
 `docs/body_pipeline.md` lists every stage from the policy's action to the body in the world
 (filters, slews, IK, PD, effort, activation, muscle curves, MuJoCo damping) with its value now,
 the measured human one and its source. The rule: match a human sumo athlete where we can, and
 let no technical stage limit a movement a human could make; no special cases to lower a limit.
-`sumo/human.py` moves the trained policy there: one level H (0 = the 2026-11-26 body, bit for
-bit; 1 = the human body; on to `human.TOP`, 1.08, costs that move habits toward a human's: `locks`,
-a knee's straight stop carrying load, elbows hung straight and hands asked past reach, measured by `scripts\lock_check.py
-[--model Z | zero]`), factors in their own windows of H, paced by the rehearsed stages'
-success (`train.py --human`, ladder.py picks up `runs/_live/<wrestler>_human.json`; `python -m
-sumo.human --start | --show | --set | --table`). Change a body value through a factor there,
-not by editing a constant under a running policy. `--human-judge det` (train.py / ladder.py) paces
-it on deterministic judge episodes instead of training's noisy ones, `--noise-beta B` makes the
-exploration noise colored (`sumo/colored_noise.py`; untrained it fell more, so off the ladder); why,
-in body_pipeline.md "Pacing".
+The body's values are `sumo/body_tune.py`: `HUMAN` for wrestler A (and anything a current policy
+drives), `PAST` (the 2026-11-26 body) for wrestler B, whose frozen policies learned on it
+(`Wrestler.set_tune`, `SumoEnv` gives B `PAST`). The policy was moved there gradually by a schedule
+(`sumo/human.py`, `train.py --human`, a pacer and a ladder brake; 2026-11-26 to 2026-12-04, removed once
+done: git history, body_pipeline.md "The schedule"). A big change to the body under a trained policy
+is worth easing in the same way. Held tension (`stages.COCON_W`) and locked joints (`LOCK_*`, `lock_units`:
+a knee's straight stop carrying load, elbows hung straight, hands asked past reach; measured by
+`scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs. `--noise-beta B` makes
+the exploration noise colored (`sumo/colored_noise.py`; untrained it fell more, so off the ladder).
 
 ## Milestones and the training montage
 

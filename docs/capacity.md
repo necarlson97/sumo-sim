@@ -166,8 +166,8 @@ recruit them, and whether that then shows in the gates, this A/B is too short to
   reset units would have fired in states not yet seen; there the policy changes, which no guard
   can measure ahead. At 12 workers a rollout is 3x longer, so the cap is ~250k steps (5% of a chunk).
 - **Judging it (the A/B):** two arms from the same copied snapshot with the ladder's own train line,
-  `--human` on a copy of `<wrestler>_human.json` each (train.py writes that file even with
-  `--human-hold`) and `--human-hold`, so both face the same body; one adds `--reset-stuck`. 1-2
+  both on the same body (the human body is fixed since 2026-12-04; before, `--human` on a copy of
+  `<wrestler>_human.json` each with `--human-hold`); one adds `--reset-stuck`. 1-2
   chunks each (a run-rung chunk ~40-60 min), the ladder stopped or overnight. Read: the run rung's
   own progress, the rehearsed stages (`probe_stats.py` on ~128 paired seeds), `head_share_at_end`
   and `capacity_check`. srank jumps at a reset whether or not the head uses the new units, so it is

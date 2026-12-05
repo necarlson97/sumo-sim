@@ -16,8 +16,7 @@ Knees also: the same three shares while that leg is loaded (stance: its foot's f
 force over 20% of body weight), and at touchdown (the foot going from under 5% to over
 5% of body weight): the knee's angle then, the share landing within 3 / 8 degrees of
 straight, and the peak outside limit torque over the next 0.1 s.
-Then what sumo/human.py's "locks" cost (`lock_units`) would charge a step on average at its
-goal weights, and the share of steps it charges anything; and how far the hands are asked past
+Then what the "locks" cost (stages.lock_units, LOCK_*_W) charges a step on average, and the share of steps it charges anything; and how far the hands are asked past
 the arm's reach (Wrestler.overreach), where the IK holds the arm straight whatever the action does.
 
   .venv\\Scripts\\python.exe scripts\\lock_check.py [--model Z | --model zero] [--stages a,b] [--n 6] [--seed 1000]
@@ -52,11 +51,10 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
     os.environ["SUMO_WRESTLER"] = wrestler
     import ladder
     ladder.WRESTLER = wrestler
-    from sumo import human as _human, roster
+    from sumo import roster
     from sumo.env import SumoEnv
     from sumo.injuries import JointLoads
     from sumo.opponent import FrozenPolicy
-    _human.use_state(wrestler)
 
     rung = ladder.BY_STAGE.get(stage, {})
     kw = {}
@@ -112,14 +110,6 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
 
     fz = np.zeros(6)
 
-    def overreach_now():
-        """Wrestler.plan's overreach, worked out here when the cost is off (H under the locks window)."""
-        ik = w._ik
-        S, E = ik.xanchor[w.arm_jid[:, 0]], ik.xanchor[w.arm_jid[:, 1]]
-        H = ik.site_xpos[[w.site["hand_l"], w.site["hand_r"]]]
-        L = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
-        return np.maximum(np.linalg.norm(w.targets_cmd[:2] - S, axis=1) - L, 0.0)
-
     def foot_loads(d):
         out = [0.0, 0.0]
         for c_i in range(d.ncon):
@@ -140,7 +130,7 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
     steps = {k: [] for k in KINDS}
     touch = []        # (knee deg at touchdown, peak outside torque over the next 0.1 s)
     pending = []      # [joint, steps left, peak]
-    reach = []        # each step's asked overreach (m), both hands (Wrestler.overreach, measured below if off)
+    reach = []        # each step's asked overreach (m), both hands (Wrestler.overreach)
     n_steps = 0
     for e in range(n):
         obs, _ = env.reset(seed=seed + e)
@@ -154,7 +144,7 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
             obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
             n_steps += 1
             d = env.data
-            reach.append(w.overreach.copy() if w.hb is not None and w.hb.lock_reach_w > 0.0 else overreach_now())
+            reach.append(w.overreach.copy())
             T = max(clock[0], 1e-9)
             loads = foot_loads(d)
             W = weight or 1.0
@@ -182,18 +172,18 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
             touch.append((p[3], p[2]))
 
     out = {"stage": stage, "steps": n_steps, "episodes": n, "weight_N": round(weight or 0.0)}
-    from sumo import human        # what the "locks" cost charges at its goal weights (rows: l, r per step)
+    from sumo import stages as S  # what the "locks" cost charges (rows: l, r per step)
     kt = np.array([r[1] for r in steps["knee"]]).reshape(-1, 2)
     ea = np.radians(np.array([r[0] for r in steps["elbow"]])).reshape(-1, 2)
-    ku = np.array([human.lock_units(a, [1.0, 1.0], w.mass_scale)[0] for a in kt])
-    eu = np.array([human.lock_units([0.0, 0.0], a, w.mass_scale)[1] for a in ea])
-    out["cost"] = {"knee": float(ku.mean()) * human.LOCK_KNEE_GOAL, "elbow": float(eu.mean()) * human.LOCK_ELBOW_GOAL,
+    ku = np.array([S.lock_units(a, [1.0, 1.0], w.mass_scale)[0] for a in kt])
+    eu = np.array([S.lock_units([0.0, 0.0], a, w.mass_scale)[1] for a in ea])
+    out["cost"] = {"knee": float(ku.mean()) * S.LOCK_KNEE_W, "elbow": float(eu.mean()) * S.LOCK_ELBOW_W,
                    "knee_on": float(np.mean(ku > 0)), "elbow_on": float(np.mean(eu > 0)),
-                   "knee_max": float(ku.max(initial=0.0)) * human.LOCK_KNEE_GOAL}
+                   "knee_max": float(ku.max(initial=0.0)) * S.LOCK_KNEE_W}
     ra = np.array(reach).reshape(-1)
     out["reach"] = {"past": float(np.mean(ra > 0)), "median_cm": float(np.median(ra) * 100),
                     "p90_cm": float(np.percentile(ra, 90) * 100),
-                    "cost": float(np.mean(ra)) * 2 / human.LOCK_REACH * human.LOCK_REACH_GOAL}
+                    "cost": float(np.mean(ra)) * 2 / S.LOCK_REACH * S.LOCK_REACH_W}
     for k in KINDS:
         s = np.array([r[:4] for r in steps[k]]) if steps[k] else np.zeros((0, 4))
         loaded = np.array([r[4] for r in steps[k]], bool)

@@ -180,8 +180,6 @@ class DifficultyCallback(BaseCallback):
         others = [j for j in range(venv.num_envs) if j not in self.main]
         if others:
             venv.env_method("set_dials", mean, own=False, indices=others)
-        if JUDGE:                # (the judge envs run the rehearsed stages: the body share, as rehearsal's)
-            venv.env_method("judge:set_dials", mean, own=False)
 
     def _on_training_start(self):
         self._set_all()
@@ -272,104 +270,6 @@ class RehearseTeacherCallback(BaseCallback):
                 f"{s} {t.fast[s]:.2f} {t.slip(s):.2f} {t.weights[s]:.2f}" for s in t.nominal if t.fast[s] is not None),
                 flush=True)
         return True
-
-
-class HumanCallback(BaseCallback):
-    """sumo/human.py's schedule: every worker's episodes at the level (each drawn from
-    [level - spread, level]), the level paced by the rehearsed stages' success against
-    their references (human.Pacer; docs/body_pipeline.md "Pacing"), the rung's own
-    difficulty as a brake. State in `path`, shared by the ladder's rungs.
-
-    The success read: the rehearsing workers' own episodes (sampled actions, the noise
-    training explores with), or with `judge` (train.py --human-judge det) the judge envs'
-    deterministic episodes at exactly the level (sumo/worker_rollouts.py), which come in
-    at each rollout's end; the judge's pacer reads fewer episodes a decision (Pacer.JUDGED)
-    and keeps its references apart (a switch retakes them)."""
-
-    def __init__(self, path: str, spread: float, reh_idx: list[int], rehearse: list[str],
-                 difficulty_cb=None, hold: bool = False, judge: bool = False):
-        super().__init__()
-        from sumo import human
-        self.human, self.path, self.spread, self.hold, self.judge = human, path, spread, hold, judge
-        self.reh = set(reh_idx)
-        self.one_stage = rehearse[0] if len(rehearse) == 1 else None
-        self.dcb = difficulty_cb
-        self.pacer = human.Pacer.from_state(human.load(path), judge="det" if judge else "sampled")
-        self.began, self.moved_at = {}, -1
-
-    def _rung(self):
-        a = getattr(self.dcb, "adapter", None)
-        return None if a is None else float(a.difficulty)
-
-    def _set(self):
-        env = self.model.get_env()
-        env.env_method("set_human", self.pacer.level, self.spread)
-        if self.judge:
-            env.env_method("judge:set_human", self.pacer.level, 0.0)     # (judged at the level itself)
-
-    def _on_training_start(self):
-        self._set()
-        self.moved_at = self.num_timesteps
-        p = self.pacer
-        print(f"human body: level {p.level:.3f} (high water {p.high_water:.3f}, spread {self.spread:g}"
-              f"{', held' if self.hold else ''}; judged on {p.judge} episodes, {p.per_decision} a decision; "
-              f"{'references ' + str(p.refs) if p.refs else 'references to take'})  "
-              + " ".join(f"{k} {v:.2f}" for k, v in self.human.levels(p.level).items() if v > 0), flush=True)
-        if not self.reh:
-            print("human body: no rehearsing workers, so the level holds", flush=True)
-
-    def _on_step(self) -> bool:
-        if self.judge:
-            return True
-        n = self.num_timesteps
-        infos, dones = self.locals.get("infos", []), self.locals.get("dones", [])
-        p = self.pacer
-        for i in self.reh:
-            if i >= len(dones) or not dones[i]:
-                continue
-            began = self.began.get(i, -1)
-            self.began[i] = n
-            if began < self.moved_at:
-                continue                    # begun before the level last moved
-            info = infos[i]
-            st = info.get("stage") or self.one_stage
-            if st is None:
-                continue
-            trunc = bool(info.get("TimeLimit.truncated", False))
-            p.add(st, diff_mod.episode_success(st, not trunc, trunc, info))
-        self._decide(n)
-        return True
-
-    def _on_rollout_end(self):
-        if not self.judge:
-            return
-        p = self.pacer
-        for e in getattr(self.model, "judge_results", None) or ():
-            if e.get("level") is not None and abs(e["level"] - p.level) < 1e-9:   # (run at the level now)
-                p.add(e["stage"], e["ok"])
-        self._decide(self.num_timesteps)
-
-    def _decide(self, n: int):
-        p = self.pacer
-        if self.hold or not p.ready():
-            return
-        rung = self._rung()
-        was = p.level
-        move, R, rates = p.decide(rung)
-        what = {2: "references taken", 1: "up", -1: "down", 0: "hold"}[move]
-        print(f"[{n:>10d}] human body {what}: level {was:.3f} -> {p.level:.3f}"
-              + (f"  R {R:.2f}" if R is not None else "") + (f"  rung {rung:.2f}" if rung is not None else "")
-              + (f" (ref {p.rung_ref:.2f})" if p.rung_ref is not None else "")
-              + (f"  ups held {p.hold_ups}" if p.hold_ups else "")
-              + "  | " + " ".join(f"{k} {v:.2f}" for k, v in sorted(rates.items())), flush=True)
-        if move in (1, -1):
-            self._set()
-            self.moved_at = n
-            p.history.append([int(n), round(p.level, 6)])
-        self.human.save(self.path, p.state())
-
-    def _on_training_end(self):
-        self.human.save(self.path, self.pacer.state())
 
 
 class ResetStuckCallback(BaseCallback):
@@ -549,7 +449,6 @@ def mask_privileged(model):
     print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
 
 
-JUDGE = False               # --human-judge det: the workers hold judge envs (sumo/worker_rollouts.py)
 NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
                             # mostly inside the walk command's dead zone)
 
@@ -740,18 +639,6 @@ def main():
     ap.add_argument("--wrestler", default=None,
                     help="train as this body: 'median' or a wrestler id from data/wrestlers "
                          "(default: the BodyConfig defaults, untagged)")
-    ap.add_argument("--human", default=None,
-                    help="sumo/human.py's body schedule: its state file (the ladder's runs/_live/<wrestler>_human.json); "
-                         "every worker runs at its level, paced by the rehearsing workers' success")
-    ap.add_argument("--human-spread", type=float, default=0.05,
-                    help="each episode's h drawn from [level - spread, level]")
-    ap.add_argument("--human-hold", action="store_true", help="run at the level without moving it")
-    ap.add_argument("--human-judge", choices=["sampled", "det"], default="sampled",
-                    help="what paces the body schedule: the rehearsing workers' own (noisy) episodes, or 'det': "
-                         "every worker's judge env, the rehearsed stages played with the policy's mean action, "
-                         "--judge-steps a rollout off the books (sumo/worker_rollouts.py; docs/body_pipeline.md)")
-    ap.add_argument("--judge-steps", type=int, default=64,
-                    help="--human-judge det: judge env steps per worker per rollout (64 of 512: +12.5%% work)")
     ap.add_argument("--reset-stuck", action="store_true",
                     help="once this chunk, reset the policy's stuck hidden units without changing what it does "
                          "(sumo/unit_reset.py, docs/capacity.md)")
@@ -879,8 +766,6 @@ def main():
                    # (live.py turns the intent labels on too, so its replays log them for the
                    # body card's imitation rings)
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
-                   # the body schedule's state file, if this run paces it (live.py's side bar)
-                   "human": args.human,
                    # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
                    "switches": _stages.switches_now(),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
@@ -949,18 +834,6 @@ def main():
         if sd:
             venv.env_method("set_stage_dials", sd, indices=reh_idx)
             print("rehearsing at their own difficulty: " + ", ".join(sd), flush=True)
-    global JUDGE
-    if args.human and args.human_judge == "det":
-        if args.lockstep or not n_reh:
-            raise SystemExit("--human-judge det needs rehearsed stages and the worker rollouts (not --lockstep)")
-        # every worker a judge env on the rehearsed stages, as its rehearsal workers run them
-        venv.set_judge(make_env_fns(reh, args.n_envs, args.seed + 7919, None, {**env_kwargs, "rehearsal": True}),
-                       args.judge_steps)
-        JUDGE = True
-        if n_reh and args.rehearse_dials and sd:
-            venv.env_method("judge:set_stage_dials", sd)
-        print(f"human body judged on deterministic episodes: a judge env per worker, {args.judge_steps} steps "
-              f"a rollout", flush=True)
     if args.noise_beta and args.lockstep:
         raise SystemExit("--noise-beta needs the worker rollouts (not --lockstep)")
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
@@ -1188,10 +1061,6 @@ def main():
     bench_cb = bench.callback(bench_venv)
     if bench_cb is not None:
         cbs.append(bench_cb)
-    if args.human:
-        dcb = next((c for c in cbs if isinstance(c, DifficultyCallback)), None)
-        cbs.append(HumanCallback(args.human, args.human_spread, reh_idx, rehearse, dcb, args.human_hold,
-                                 judge=JUDGE))
     if args.noise_beta:
         model.noise_beta = float(args.noise_beta)     # (WorkerRollouts.collect_rollouts -> the workers)
         print(f"colored exploration noise, beta {args.noise_beta:g}", flush=True)

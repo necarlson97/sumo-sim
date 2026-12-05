@@ -1,11 +1,11 @@
 """Tune the jog (GaitParams *_jog and the stride sizing) with a trained policy in the loop.
 
-tune_gait.py scores the gait on its own (walk_lab, no policy). On the human-goal body (sumo/human.py
-at 1.0) that no longer stands: passive damping, the PD gains and the damping ratio each alone drop
+tune_gait.py scores the gait on its own (walk_lab, no policy). On the human body (sumo/body_tune.py
+HUMAN) that no longer stands: passive damping, the PD gains and the damping ratio each alone drop
 walk_lab's scripted runs from 3/27 to 0/27 (2026-12-03), since the body now holds together only under
 the policy's active control. So here every candidate gait drives the frozen policy's episodes of the
 run rung, as training runs them (probe.py's setup: the ladder's dials, each type's own difficulty, the
-rung's progress, the wrestler's body schedule), on fixed seeds, deterministic actions:
+rung's progress), on fixed seeds, deterministic actions:
 
   per episode   success (the type's own rule) + its hold's mean hips speed / asked (clipped to 1.05;
                 0 if it fell before the hold), so a near miss still counts
@@ -63,13 +63,12 @@ def _init_worker(model: str, wrestler: str, threads: int):
     import sumo  # noqa: F401  (full speed)
     from live import lower_priority
     lower_priority()
-    from sumo import difficulty as difficulty_mod, human, roster
+    from sumo import difficulty as difficulty_mod, roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.train_info import _num_timesteps
     import ladder
     ladder.WRESTLER = wrestler
-    human.use_state(wrestler)
     rung = ladder.BY_STAGE["run"]
     env = SumoEnv("run", stage_kwargs={}, record=False, athletes=[roster.resolve_athlete(wrestler)])
     env.set_body_difficulty(ladder.body_difficulty(rung))

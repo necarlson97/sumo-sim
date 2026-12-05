@@ -375,8 +375,6 @@ def main():
         # (runs/<run>/body_dr.json, written when the ladder trains a randomized chunk;
         # without it the run trained on its own body alone)
         ladder.WRESTLER = wrestler
-        from sumo import human as _human   # the body schedule's level now, if the wrestler has one
-        env.set_human(_human.level_of(wrestler) if wrestler else None)   # (docs/body_pipeline.md)
         rung = ladder.BY_STAGE.get(stage)
         own_rung = ladder.BY_STAGE.get(own_stage)
         if info is not None:          # not a ladder run: its own dials and difficulty, not the rung's
@@ -470,7 +468,7 @@ def main():
         meta = {"stage": stage, "own_stage": own_stage, "stage_req": goal_seen[4],
                 "past_rung": ("passed" if passed else "worked") if past else None, "model": os.path.relpath(zp, ROOT), "live": True, "episode": episode,
                 "policy_saved": time.strftime("%H:%M:%S", time.localtime(mtime)),
-                "result": "fell" if info.get("fell") else ("time limit" if trunc else "ended"),
+                "result": "fell" if info.get("fell") else (("cut" if info.get("cut") else "time limit") if trunc else "ended"),
                 "success": bool(success),
                 "fails_only": None if search is None else
                 {"skipped": search["skipped"], "found": found,

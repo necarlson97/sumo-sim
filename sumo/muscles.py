@@ -107,9 +107,9 @@ class MuscleModel:
         _muscle_test(specs, self.peak, self.vmax)
         self._sat = _sat_register([sp.name for sp in specs], self.n)
         self.act_tau = ACTIVATION_TAU / activation_speed
-        self.act_fall = self.act_tau          # deactivation (sumo/human.py splits them; equal: as before)
+        self.act_fall = self.act_tau          # deactivation (a BodyTune splits them, set_tune)
         self.length_floor = LENGTH_FLOOR
-        # the built values, for sumo/human.py's schedule to scale from (set_human)
+        # the built values, for a BodyTune to scale from (set_tune)
         self.names = [s.name for s in specs]
         self.base_vmax, self.base_peak = self.vmax.copy(), self.peak.copy()
         self.base_act_tau = self.act_tau
@@ -120,28 +120,22 @@ class MuscleModel:
         self.effort_w = self.peak / self.peak.sum()
         self.reset()
 
-    def set_human(self, hb):
-        """Scale from the built values to sumo/human.py's HumanBody `hb` (None: the built ones)."""
-        from . import human
-        self.vmax, self.peak = self.base_vmax.copy(), self.base_peak.copy()
-        self.act_tau = self.act_fall = self.base_act_tau
-        self.length_floor = LENGTH_FLOOR
-        self.effort_w = self.peak / self.peak.sum()
-        if hb is None:
-            return
+    def set_tune(self, tune):
+        """Scale from the built values to sumo/body_tune.py's BodyTune `tune`: its top speeds and peak
+        torques in place of the specs' (the wrestler's own multipliers kept), its activation times."""
         from .config import ARM, LEG, NECK, SPINE
         spec = {s.name: s for s in SPINE + NECK + ARM + LEG}
-        r = hb.vmax_goal_share
+        self.vmax, self.peak = self.base_vmax.copy(), self.base_peak.copy()
         for j, name in enumerate(self.names):
-            if r > 0.0 and name in human.VMAX_GOAL:
-                self.vmax[j] = self.base_vmax[j] * human.lerp(1.0, human.VMAX_GOAL[name] / spec[name].vmax, r)
-            if r > 0.0 and name in human.PEAK_GOAL:
-                for row, goal in enumerate(human.PEAK_GOAL[name]):
+            if name in tune.vmax:
+                self.vmax[j] = self.base_vmax[j] * (tune.vmax[name] / spec[name].vmax)
+            if name in tune.peak:
+                for row, goal in enumerate(tune.peak[name]):
                     was = spec[name].pos_peak if row == 0 else spec[name].neg_peak
-                    self.peak[row, j] = self.base_peak[row, j] * human.lerp(1.0, goal / was, r)
-        self.act_tau = self.base_act_tau * hb.act_rise
-        self.act_fall = self.base_act_tau * hb.act_fall
-        self.length_floor = hb.length_floor
+                    self.peak[row, j] = self.base_peak[row, j] * (goal / was)
+        self.act_tau = self.base_act_tau * tune.act_rise
+        self.act_fall = self.base_act_tau * tune.act_fall
+        self.length_floor = LENGTH_FLOOR
         self.effort_w = self.peak / self.peak.sum()
         self.act = np.stack([np.maximum(self.tau, 0.0), np.maximum(-self.tau, 0.0)])
 
