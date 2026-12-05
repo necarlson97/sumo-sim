@@ -1910,6 +1910,16 @@ class Run(Pushes, Locomotion):
     _top_seg = -1                    # which target segment asks the top band (-1: none)
     _seg = 0
     _in_top = False
+    # Stretch asks (2026-12-04, $SUMO_RUN_STRETCH=SHARE while A/B'd, 0 = none): that share of the ramp
+    # episodes training draws (never a forced one: evals and gates) ask `stretch_top` x the body's 100%
+    # (the gate's 2.5 m/s on the median) at the ramp's own accel dial, whatever the difficulty. The rung's
+    # difficulty had come down to ~1.36 m/s asked and the speed pay stops at the asked speed, so nothing
+    # paid going past the ~1.35 m/s plateau; here the speed pay runs on to the top, a graded signal.
+    # Their ep_type is "stretch", which the difficulty controller and the type teacher skip (unknown
+    # types), so they don't drag the ramp's dials; info logs "ramp_hold_fr" as the ramp's.
+    stretch_share = float(os.environ.get("SUMO_RUN_STRETCH", "") or 0.0)
+    stretch_top = 0.6
+    _stretch = False
     def shape_action(self, env, a):
         self.steering = 0.0
         return a
@@ -1923,8 +1933,9 @@ class Run(Pushes, Locomotion):
         return w.gait.top_speed(w.k)
 
     def top_speed(self, env) -> float:
-        """This body's asked-speed top at the current dial: speed_top x its 100%."""
-        return float(self.speed_top * self.froude_speed(env))
+        """This body's asked-speed top at the current dial: speed_top x its 100% (a stretch ask's:
+        stretch_top x it)."""
+        return float((self.stretch_top if self._stretch else self.speed_top) * self.froude_speed(env))
 
     def rise_rate(self, env) -> float:
         """m/s^2 the asked speed rises at: `accel` (dial "accel"; 2026-11-24..26 the top over the
@@ -1961,7 +1972,11 @@ class Run(Pushes, Locomotion):
         self.next_change = env.t + rng.uniform(*self.change_every)
 
     def reset(self, env, rng):
+        forced = self.force_type is not None
         kind = self.draw_type(rng) or "stand"
+        # (the extra draw only while on, so seeded episodes are as before with it off)
+        self._stretch = (kind == "ramp" and not forced and self.stretch_share > 0.0
+                         and rng.random() < self.stretch_share)
         self._lunge = kind == "lunge"
         self.ring_out_loses = self._lunge   # the flat floor's drawn ring: only the lunge has one
         self._ramp = kind == "ramp"
@@ -1976,7 +1991,7 @@ class Run(Pushes, Locomotion):
         self.pushing = False
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
-        self.ep_type = kind
+        self.ep_type = "stretch" if self._stretch else kind
         w, d = env.me, env.data
         if self._shikiri:
             xy = d.qpos[w.root_q:w.root_q + 2].copy()
@@ -4593,6 +4608,7 @@ SWITCHES = {
                           (GotoOpponent, "capture", lambda v: v == "1")],
     "SUMO_GOTO_WALK": [(GotoOpponent, "walk_share", lambda v: float(v or 0.0))],
     "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
+    "SUMO_RUN_STRETCH": [(Run, "stretch_share", lambda v: float(v or 0.0))],
 }
 
 

@@ -1316,3 +1316,38 @@ with the command 0.37 / 0.42; pooled over 10 stages W1 - W0 -0.016 +- 0.016 (p 0
 
 **Left open.** goto_opponent is no better than before (0.34 at the restart, against 0.66 when the run
 rung started); the run gate stays at 0.00-0.02 at asked tops to 2.5 m/s (2026-12-03's short strides).
+
+## Is the run rung paid to go past its plateau? (2026-12-04): no; a stretch-ask A/B
+
+**Question.** The run gate sits at 0.00-0.02 with the ramp holding ~1.3 m/s against the gate's 2.5. Is
+this the PPO (critic, KL, exploration) or what training asks for and pays?
+
+**Read** (runs/_live/median_run's tb, 15M steps of the run rung at H 1.0-1.08, and its difficulty.json):
+- The PPO is healthy: explained variance 0.95, value loss ~0.04 (normalized), approx KL 0.016 against the
+  0.01 target (learning rate at its 1e-5 floor since ~1265M steps, the KL in band there), clip fraction 0.15.
+- Exploration is pinned: every one of the 36 action dims sits at its `--noise-shrink 4` cap (std mean 0.12,
+  entropy flat), so the entropy term and the gradient both push against it. The feet's target dims explore
+  0.5-2 cm (std 0.008-0.045 x their 0.5 / 0.45 / 0.65 m reach); the walk command, std 0.27, is the only real
+  stride exploration. At std 0.12 a KL step moves the mean ~4x less than at the old 0.48.
+- **Training never asks past the plateau.** Every type's difficulty had slid to ~0.2-0.38, so with `--dials
+  speed=0.2:0.6` the asked top is ~1.36 m/s (ramp, accel 1.3) to 1.46 (running starts), and the speed pay
+  stops at the asked speed (`Run.task_reward`: `clamp(along, 0, v_now)`): ~80% of episodes pay nothing for
+  going faster than ~1.4 m/s. Tracking is linear (half the asked speed earns half), so the slow, safe gait
+  earns about half the most a step pays with almost no falls.
+
+**Built.** `stages.Run.stretch_share` (`$SUMO_RUN_STRETCH=SHARE`, a stage switch, off by default; recorded in
+run_info): that share of the ramp episodes training draws (never a forced type: evals and gates) ask
+`stretch_top` 0.6 x the body's 100% (the gate's 2.5 m/s on the median) at the ramp's own accel dial, the speed
+pay running on to that top. Their ep_type is "stretch", which the difficulty controller and the type teacher
+skip. Off, no extra draw, so seeded episodes are as before.
+
+**A/B** (`runs/probe/open/stretch_ab_run.ps1`, unattended: arms abS0 / abS1 at `SUMO_RUN_STRETCH=0.5` from
+latest.zip, 5M each with the ladder's switches; `stretch_ab_gates.py` paired gates plus "ramp_easy", ramp
+episodes only at the 2.5 m/s top but training's 1.3 m/s^2; `stretch_decide.py`, its rule fixed before the
+results: S1 only if ramp_easy's hold speed rises >= 0.05 x the top with its success not down, the run gate not
+down and the other stages pooled not significantly worse; the winner continues on the ladder). Results:
+`runs/probe/open/stretch_ab_report.txt` and the ladder.log NOTE.
+
+**Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
+trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
+the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
