@@ -1357,8 +1357,12 @@ stage switch, 1 = linear, off): short of the asked speed the paid tracking is (1
 at P 2 the plateau's ~0.55 of the asked speed pays 0.30 of tracking's 0.8 a step, not 0.55; above the asked
 speed and sideways drift as before; info "track" stays linear, so gates compare. Off, rewards are identical
 (checked). `runs/probe/open/trackpow_ab_run.ps1`: arms abT0 / abT1 (P 2), otherwise as the stretch A/B, same
-gates, same decision rule (`trackpow_decide.py`). Results: `runs/probe/open/trackpow_ab_report.txt` and the
-ladder.log NOTE.
+gates, same decision rule (`trackpow_decide.py`). Results (`runs/probe/open/trackpow_ab_report.txt`, 2026-12-05
+02:01): **T1 won, just.** ramp_easy's hold speed start 0.63 / T0 0.63 / T1 0.68 x the top (+0.052, the bar 0.05;
+~1.69 m/s against 1.56), the run gate's hold 0.68 / 0.66 / 0.70, its success 0.01 / 0.02 / 0.02 (nothing holds 2.5
+m/s yet); crouch_walk 0.27 / 0.33 / 0.53 (T1 vs T0 12 / 3 flips) but goto_opponent 0.14 / 0.36 / 0.20 (4 / 20; its
+reward is untouched by the switch, so interference), pooled 57 / 59, p 0.93. The ladder continues on T1 with the
+switch (ladder_switches.ps1 sets it). Watch goto_opponent's rehearsal.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
