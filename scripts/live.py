@@ -368,6 +368,10 @@ def main():
         # the footstep generator's tuned settings, re-read if data/gait_params.json changed
         # (this process runs for days; training picks changes up at its next chunk)
         p = gait_params(reload=True)
+        if _ri.get("gait_set"):          # and the run's own $SUMO_GAIT_SET over them (train.py run_info)
+            import copy as _copy
+            p = _copy.copy(p)
+            p.update(**{k: float(v) for k, v in (kv.split("=") for kv in _ri["gait_set"].split(",") if kv)})
         for w in env.wrestlers:
             w.gait.p = p
 

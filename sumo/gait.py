@@ -71,6 +71,8 @@ LOW_PARAMS = ("period", "swing", "lift", "crouch", "foot_x", "width", "sway", "p
               "ankle_kp")
 # params the jog past the walk's top speed has its own of (*_jog), blended in by stride speed (Gait.step)
 JOG_PARAMS = ("period", "swing", "lift", "crouch", "sway", "place_gain", "stance_kv", "support_gain", "torso_kp")
+# params the launch has its own of (*_launch), blended in by the launch share (Gait.step, GaitParams.launch_gap)
+LAUNCH_PARAMS = ("period", "swing", "lift", "crouch")
 
 
 @dataclass
@@ -223,6 +225,27 @@ class GaitParams:
     lean_run: float = 0.0
     v_fly0: float = 1.8              # m/s (1.80 m body)
     v_fly1: float = 4.1
+    # The launch (2026-12-05; docs/running.md "The launch phase"): everything above is indexed by
+    # the body's own speed, so at the start of a run it asks for an upright walk with the feet out
+    # in front, which brakes. While the command asks past the walk (+1; full by +1.2) for more than
+    # the body's smoothed speed, the launch share = (asked - body) / (launch_gap x sqrt(k)), up to
+    # 1 (the command as asked, before cmd_rate, which rises to cmd_rate_launch with it), blends in a
+    # sprint start's shape: the launch's own cadence and crouch (LAUNCH_PARAMS, `*_launch`), the
+    # trunk leaning lean_launch rad further forward, the pelvis pitched pitch_launch, and both
+    # feet's spots foot_x_launch x k further back, and the swing foot aimed land_launch x k
+    # ahead of the CoM (under it, not out in front; latched at touchdown as the landing shift). As the body
+    # catches up, or passes launch_until, the share fades and the jog takes over. launch_gap 0: off (the gait until then).
+    launch_gap: float = 0.0          # m/s (1.80 m body)
+    cmd_rate_launch: float = 2.0     # /s
+    launch_until: float = 0.0        # m/s (1.80 m body) of body speed where the launch has ended (half that: full); 0: no fade
+    period_launch: float = float("nan")
+    swing_launch: float = float("nan")
+    lift_launch: float = float("nan")
+    crouch_launch: float = float("nan")
+    lean_launch: float = 0.0         # rad (+ = forward)
+    pitch_launch: float = 0.0        # rad of forward pelvis pitch
+    foot_x_launch: float = 0.0       # m (1.80 m body; - = back)
+    land_launch: float = float("nan")  # m (1.80 m body): the swing foot lands this far ahead of the CoM, by the share; NaN: off
 
     def update(self, **kw):
         names = {f.name: f.type for f in fields(self)}
@@ -247,6 +270,11 @@ class GaitParams:
         """These params with the jog's own (`*_jog`) blended in by j in [0, 1].
         j = 0 returns self unchanged."""
         return self._blend(JOG_PARAMS, j, "_jog")
+
+    def launching(self, s: float) -> "GaitParams":
+        """These params with the launch's own (`*_launch`) blended in by s in [0, 1].
+        s = 0 returns self unchanged."""
+        return self._blend(LAUNCH_PARAMS, s, "_launch")
 
     def low_share(self, height: float) -> float:
         """How much of the crouched walk's params a hip height (x standing) gets."""
@@ -305,12 +333,14 @@ class Gait:
     _posture_h: float = 1.0
     v_body_s: float = 0.0             # forward body speed, smoothed (GaitParams.stride_tau)
     jog: float = 0.0                  # the jog share this step (wrestler.RUN_FOOT_SPEED)
+    launch: float = 0.0               # the launch share this step (GaitParams.launch_gap)
 
     def reset(self, phase: float = 0.0):
         self.phase = phase
         self.cmd = np.zeros(3)
         self.v_body_s = 0.0
         self.jog = 0.0
+        self.launch = 0.0
         self.swing_now = self.p.swing    # this step's swing share (the clock reward reads it)
         self.h_cmd, self.posture, self._posture_h = 1.0, None, 1.0
         self.latch = np.zeros((2, 2))
@@ -378,18 +408,29 @@ class Gait:
         c_in = clip(np.asarray(cmd, dtype=float).ravel()[:3], -1.0, 1.0)
         c_in[0] = float(clamp(float(c_all[0]), -1.0, p.c_top))
         want[:len(c_in)] = self.dead_zone(c_in, p.dead_zone)
-        self.cmd = self.cmd + clip(want - self.cmd, -p.cmd_rate * dt, p.cmd_rate * dt)
-        fwd = float(clamp(self.cmd[0] / p.lift_full, 0.0, 1.0))       # how much this is a forward walk
-        back = float(clamp(-self.cmd[0] / p.lift_full, 0.0, 1.0))     # or a backward one
         pel = w.b["pelvis"]
-        z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
-        a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
-        self.height = z if self.height != self.height else self.height + a_h * (z - self.height)
-        low = self.p.low_share(self.height)
         o, Rh, _ = w.heading(d)
         v_body = (d.subtree_linvel[pel] @ Rh)[:2]
         a_s = min(1.0, dt / p.stride_tau) if p.stride_tau > 0.0 else 1.0
         self.v_body_s += a_s * (float(v_body[0]) - self.v_body_s)
+        # the launch share, from the command asked (before its rate limit: the gait's own command
+        # takes 0.5 s to reach +1) once it asks past the walk, against the body's speed
+        launch = 0.0
+        if p.launch_gap > 0.0 and want[0] > 1.0:
+            v_want = float(self.velocity(want, k)[0])
+            rk = np.sqrt(k)
+            launch = float(clamp(want[0] - 1.0, 0.0, 0.2) / 0.2)                 * float(clamp((v_want - self.v_body_s) / (p.launch_gap * rk), 0.0, 1.0))
+            if p.launch_until > 0.0:     # handing over to the jog: full to half launch_until, none from it
+                launch *= float(clamp(2.0 - 2.0 * self.v_body_s / (p.launch_until * rk), 0.0, 1.0))
+        self.launch = launch
+        rate = p.cmd_rate + launch * max(p.cmd_rate_launch - p.cmd_rate, 0.0)
+        self.cmd = self.cmd + clip(want - self.cmd, -rate * dt, rate * dt)
+        fwd = float(clamp(self.cmd[0] / p.lift_full, 0.0, 1.0))       # how much this is a forward walk
+        back = float(clamp(-self.cmd[0] / p.lift_full, 0.0, 1.0))     # or a backward one
+        z = float(d.xpos[pel][2]) / pelvis_height(w.k, w.mods)
+        a_h = min(1.0, dt / self.p.height_tau) if self.p.height_tau > 0.0 else 1.0
+        self.height = z if self.height != self.height else self.height + a_h * (z - self.height)
+        low = self.p.low_share(self.height)
         v_asked = self.velocity(self.cmd, k)
         v = v_asked
         # past +1: strides sized for the body's own speed, leading it toward the asked by
@@ -404,9 +445,9 @@ class Gait:
             walk, top = p.v_fwd * k, p.v_jog * np.sqrt(k)
             jog = float(clamp((v[0] - walk) / max(top - walk, 1e-6), 0.0, 1.0))
         self.jog = jog
-        if jog > 0.0:                    # (the jog is forward)
-            fwd, back = max(fwd, jog), back * (1.0 - jog)
-        p = p.directional(fwd, "_fwd").directional(back, "_back").lowered(low).jogging(jog)
+        if jog > 0.0 or launch > 0.0:    # (the jog and the launch are forward)
+            fwd, back = max(fwd, jog, launch), back * (1.0 - max(jog, launch))
+        p = p.directional(fwd, "_fwd").directional(back, "_back").lowered(low).jogging(jog).launching(launch)
         if p.swing_fly > 0.0 and jog > 0.0:          # the run's flight, by stride speed
             rk = np.sqrt(k)
             f = float(clamp((v[0] / rk - p.v_fly0) / max(p.v_fly1 - p.v_fly0, 1e-6), 0.0, 1.0))
@@ -446,6 +487,9 @@ class Gait:
         idle = engaged == 0.0 and helper_k > 0.0
         if idle:
             self.latch *= max(0.0, 1.0 - dt / 0.2)
+        land_x = None                    # a launch's landing spot, heading frame: under the CoM
+        if launch > 0.0 and p.land_launch == p.land_launch:
+            land_x = float(((d.subtree_com[pel] - o) @ Rh)[0]) + p.land_launch * k
         for i, u in enumerate((self.phase, (self.phase + 0.5) % 1.0)):
             if idle:
                 xy = self.latch[i] + hold
@@ -456,8 +500,12 @@ class Gait:
                 xy = -S / 2 + S * c
                 yaw[i] = -turn / 2 + turn * c
                 # the landing shift grows in over the swing; latched at touchdown
-                self.latch[i] = shift
-                xy = xy + c * shift
+                sh = shift
+                if land_x is not None:   # (a launch: toward land_x, by the launch share)
+                    sh = shift.copy()
+                    sh[0] += launch * (land_x - (w.t_center[FOOT_L + i, 0] + S[0] / 2 + shift[0]))
+                self.latch[i] = sh
+                xy = xy + c * sh
                 z = h * np.sin(np.pi * s)
                 swinging[i] = True
             else:
@@ -496,6 +544,9 @@ class Gait:
         if p.foot_x:
             off[FOOT_L, 0] += helper_k * p.foot_x * k
             off[FOOT_R, 0] += helper_k * p.foot_x * k
+        if launch > 0.0 and p.foot_x_launch:      # a launch's footsteps under the CoM
+            off[FOOT_L, 0] += launch * p.foot_x_launch * k
+            off[FOOT_R, 0] += launch * p.foot_x_launch * k
 
         # upright: lean the head target against the chest's tilt
         tilt = np.zeros(2)
@@ -508,7 +559,7 @@ class Gait:
                 ref = post.chest
             else:                             # a crouch the policy made itself
                 ref = low * table_chest(self.height)
-            lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low + jog * p.lean_jog
+            lean = ref + back * p.lean_back + fwd * p.lean_fwd + low * p.lean_low + jog * p.lean_jog + launch * p.lean_launch
             if p.lean_run:
                 walk = p.v_fwd * k
                 lean += p.lean_run * float(clamp((self.v_body_s - walk) / max(p.v_jog * np.sqrt(k) - walk, 1e-6), 0.0, 1.0))
@@ -543,7 +594,7 @@ class Gait:
         w.target_offset = off
         w.foot_yaw_offset = yaw
         w.foot_pitch_offset = pitch
-        w.pelvis_pitch_offset = (post.pitch if post is not None else 0.0) + jog * p.pitch_jog
+        w.pelvis_pitch_offset = (post.pitch if post is not None else 0.0) + jog * p.pitch_jog + launch * p.pitch_launch
         w.gaze_pitch_offset = post.gaze if post is not None else 0.0
         shares = self._shares(w, d, swinging)
         tau = np.zeros_like(w.tau_ff)
@@ -557,7 +608,7 @@ class Gait:
         self.info = {"phase": self.phase, "cmd": self.cmd.copy(), "v_cmd": v_asked, "v_stride": v, "turn": omega, "v_body": v_body,
                      "swing": swinging, "lift": h, "shift": shift, "engaged": engaged, "fwd": fwd, "back": back,
                      "height": self.height, "low": low, "h_cmd": self.h_cmd,
-                     "lead": lead, "jog": jog}
+                     "lead": lead, "jog": jog, "launch": launch}
         return self.info
 
     @staticmethod

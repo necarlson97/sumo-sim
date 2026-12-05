@@ -791,6 +791,8 @@ def main():
                    # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
                    "switches": _stages.switches_now(),
                    "noise_feet": _noise_feet(),
+                   # $SUMO_GAIT_SET, the gait's overrides it trained on (GaitParams.load; live.py applies them)
+                   "gait_set": os.environ.get("SUMO_GAIT_SET", ""),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
