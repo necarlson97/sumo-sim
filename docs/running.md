@@ -327,6 +327,41 @@ episode. Now `Gait.sprint_for` asks for none below `Gait.walk_run_speed`, from t
 Between the generator's 0.6 m/s and there the policy walks faster on its own footsteps, as v3 is
 learning to. Past it the label jumps to sprint ~0.22, the run's shape ~90% in: a gait switch.
 
+## The launch phase (gait.py, 2026-12-05; off by default)
+
+The tachiai is why the body runs at all, so getting up to speed fast is the point. The run gate's launch
+reached ~1.4 m/s^2 of the 3 asked, and not for want of strength: leg strain 0.3-0.6 of capacity, friction far
+off, but the CoM led the feet by only 0.1-0.2 of its height and the feet landed ahead of it
+(docs/experiments.md "What holds the launch back"). The gait asked for that: every part of it (stride, period,
+lean) is set by how fast the body goes now, so at the start of a run it asks for an upright walk with the feet
+out in front.
+
+The launch share (`Gait.launch`, 0..1): while the walk command asks past +1 (full by +1.2), the asked speed
+(from the command as the policy sends it, before `cmd_rate`) over the body's smoothed speed, divided by
+`launch_gap` x sqrt(k); faded out as the body's speed goes from half `launch_until` x sqrt(k) to all of it. By
+that share the gait blends in:
+
+| param | what | A/B value |
+|---|---|---|
+| `launch_gap` | m/s of shortfall for a full launch; 0 turns it all off | 0.8 |
+| `launch_until` | m/s of body speed where the launch has handed over to the jog | 1.8 |
+| `cmd_rate_launch` | /s the gait's own command may rise at (2 otherwise: 0.5 s to reach +1) | 6 |
+| `period_launch`, `swing_launch`, `lift_launch`, `crouch_launch` | the launch's own cadence and shape (LAUNCH_PARAMS) | period 0.5, crouch 0.08 |
+| `foot_x_launch` | m both feet's spots move (- = back) | -0.12 |
+| `land_launch` | m ahead of the CoM the swing foot is aimed (latched at touchdown); NaN off | off |
+| `lean_launch`, `pitch_launch` | rad more forward trunk lean (upright helper), pelvis pitch | off |
+
+Set through `$SUMO_GAIT_SET` (train.py records it in run_info "gait_set", live.py applies a run's). It touches
+nothing below +1, so the walks are as they were; in training the variable reaches B's gait too.
+
+Untrained (the policy of 2026-12-05 on the gate's ramps, `runs/probe/open/launch_probe.py`, 28 standing and
+32 shikiri starts, `runs/probe/launch/<tag>/`): from standing, the feet back plus the launch's cadence and
+crouch reached 1.85 m/s at 1.2 s against 1.58 with falls about the same (0.29 vs 0.25); every variant fell more
+from shikiri (0.78-0.97 vs 0.66), cadence alone included, which is the old policy's foot offsets fighting a
+new gait. The lean (0.35-0.5 rad) fell more everywhere and, before `launch_until`, carried on into the cruise
+as the old dive. Aiming the swing foot under the CoM (`land_launch`) did no better than the fixed set-back. So
+the A/B (`runs/probe/open/launch_ab_run.ps1`, arms abL0 / abL1) trains with the feet back, cadence and crouch.
+
 ## The lunge (a `run` episode type)
 
 Built 2026-11-23 as `stages.Run`'s "lunge" type (20% of episodes; its docstring has the

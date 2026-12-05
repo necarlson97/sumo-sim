@@ -1454,6 +1454,15 @@ for, so the launch is the point, not a gate detail to ease. It is asked, not lim
   So the gait has no launch: nothing in it asks for the lean, the quick short footsteps under the CoM, or staying low
   out of shikiri that a fast start needs.
 
+**Fifth A/B: the gait's launch phase (2026-12-05 18:23).** Built from the reading above (gait.py `launch_gap`
+and its params, docs/running.md "The launch phase"): while the command asks for more speed than the body has,
+the gait blends in a quicker cadence (0.5 s strides), 8 cm more crouch and both feet 12 cm further back, the
+gait's own command rising at 6 /s rather than 2. Untrained, standing starts reached 1.85 m/s at 1.2 s against
+1.58 at the same falls, and shikiri starts fell more (0.78-0.84 vs 0.66). Arms abL0 / abL1
+(`runs/probe/open/launch_ab_run.ps1`), rule fixed beforehand (`launch_decide.py`): L1 only if the run gate's
+ramp hold speed (after its 3 m/s^2 rise) is up >= 0.04 x the top, the gate's success not down and the other
+stages pooled not significantly worse; the launch probe runs on both arms for the record.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
