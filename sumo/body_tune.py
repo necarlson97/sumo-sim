@@ -32,6 +32,11 @@ class BodyTune:
     vmax: dict = field(default_factory=dict)    # joint -> top speed, in place of config's spec (x the wrestler's own)
     peak: dict = field(default_factory=dict)    # joint -> (pos, neg) peak torque, N m, the 75 kg man's
     damping: bool = False               # the joints' MuJoCo damping by group (joint_damping) in place of body.py's 3
+    # the hands' asked targets clamped to within the arm's reach less this (m; None: unclamped), from the
+    # shoulder (Wrestler.set_action): a target past reach locks the elbow straight, and the policy's
+    # exploration noise there moves nothing, so it parked its hands ~15 cm out (2026-12-05: neither a
+    # cost on the overreach nor one on straight elbows brought them in; docs/body_pipeline.md "The reach clamp")
+    reach_inset: float | None = None
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
@@ -51,6 +56,7 @@ HUMAN = BodyTune(
           "neck_flex": 15.0, "neck_lat": 15.0, "neck_twist": 15.0},
     peak={"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)},
     damping=True,
+    reach_inset=0.005,
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,

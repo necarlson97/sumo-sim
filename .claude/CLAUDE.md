@@ -743,8 +743,10 @@ drives), `PAST` (the 2026-11-26 body) for wrestler B, whose frozen policies lear
 (`sumo/human.py`, `train.py --human`, a pacer and a ladder brake; 2026-11-26 to 2026-12-04, removed once
 done: git history, body_pipeline.md "The schedule"). A big change to the body under a trained policy
 is worth easing in the same way. Held tension (`stages.COCON_W`) and locked joints (`LOCK_*`, `lock_units`:
-a knee's straight stop carrying load, elbows hung straight, hands asked past reach; measured by
-`scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs. `--noise-beta B` makes
+a knee's straight stop carrying load, elbows hung straight; measured by
+`scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs. Wrestler A's hand targets are
+clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
+"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. `--noise-beta B` makes
 the exploration noise colored (`sumo/colored_noise.py`; untrained it fell more, so off the ladder).
 
 ## Milestones and the training montage

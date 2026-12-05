@@ -241,8 +241,10 @@ class Wrestler:
         self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
         self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
                                  for s in "lr"])
-        self.overreach = np.zeros(2)     # m each hand's asked target lies past the arm's reach (plan(); the
-                                         # locks cost, Stage.posture_terms)
+        self.overreach = np.zeros(2)     # m each hand's asked target lay past the arm's reach, before the clamp
+                                         # (set_action; tune.reach_inset; scripts/lock_check.py reports it)
+        self.shoulder = None             # the shoulders in the targets' frame and each arm's reach (shoulder to
+        self.arm_reach = np.zeros(2)     # elbow to hand, straight), as plan()'s last IK pass left them
         self.knee_stop = np.zeros(2)     # N m on each knee's straight stop, over the last control step (SumoEnv.step,
                                          # wrestler A only; the locks cost)
         root = m.joint(prefix + "root").id
@@ -487,6 +489,16 @@ class Wrestler:
         twist, gaze, pitch = a[A_TWIST] * TWIST_RANGE, a[A_GAZE] * GAZE_RANGE, a[A_PELVIS] * PELVIS_PITCH_RANGE
         gaze = gaze + np.array([0.0, self.gaze_pitch_offset])
         pitch = pitch + self.pelvis_pitch_offset
+        if self.shoulder is not None:  # the hands' targets past reach (from the last plan's shoulders), clamped in
+            v = new_t[:2] - self.shoulder
+            n = np.linalg.norm(v, axis=1)
+            self.overreach = np.maximum(n - self.arm_reach, 0.0)
+            inset = self.tune.reach_inset
+            if inset is not None:
+                lim = self.arm_reach - inset
+                far = n > lim
+                if far.any():
+                    new_t[:2][far] = self.shoulder[far] + v[far] * (lim[far] / n[far])[:, None]
         self.targets_cmd = new_t.copy()          # (asked, before the slew: reach ghosts read it)
         self.foot_rot_cmd = foot_rot.copy()
         self.gaze_cmd = np.array(gaze, dtype=float)
@@ -629,13 +641,11 @@ class Wrestler:
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
         self.q_des = q[:-1].copy()
-        # the asked hand targets' distance past reach (shoulder to elbow to hand, straight), from the
-        # shoulder where the IK's last pass put it: a target out there gives the same straight arm
-        # wherever it is, so the policy feels nothing pulling it back (the locks cost, Stage.posture_terms)
+        # the shoulders where the IK's last pass put them and each arm's reach, for set_action's clamp
         S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
         H = ik.site_xpos[sites[:2]]
-        reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
-        self.overreach = np.maximum(np.linalg.norm(self.targets_cmd[:2] - S, axis=1) - reach, 0.0)
+        self.shoulder = S.copy()
+        self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
 
     def set_tune(self, tune):
         """Run on sumo/body_tune.py's BodyTune `tune`: its filter, slews, IK step and PD gains here,
@@ -999,6 +1009,12 @@ class Wrestler:
         R = Rh.T @ d.xmat[self.b["head"]].reshape(3, 3)
         self.gaze = np.array([np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1))])
         self.gaze_cmd = self.gaze.copy()
+        # the shoulders and arm reach from the pose, in the targets' frame, until this episode's first plan
+        S, E = d.xanchor[self.arm_jid[:, 0]], d.xanchor[self.arm_jid[:, 1]]
+        H = d.site_xpos[[self.site["hand_l"], self.site["hand_r"]]]
+        self.shoulder = (S - o) @ Rh
+        self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+        self.overreach = np.zeros(2)
 
 
 def geom_low(m, d, g) -> float:

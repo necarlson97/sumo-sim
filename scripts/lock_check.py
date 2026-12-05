@@ -17,7 +17,7 @@ force over 20% of body weight), and at touchdown (the foot going from under 5% t
 5% of body weight): the knee's angle then, the share landing within 3 / 8 degrees of
 straight, and the peak outside limit torque over the next 0.1 s.
 Then what the "locks" cost (stages.lock_units, LOCK_*_W) charges a step on average, and the share of steps it charges anything; and how far the hands are asked past
-the arm's reach (Wrestler.overreach), where the IK holds the arm straight whatever the action does.
+the arm's reach before the clamp (Wrestler.overreach; body_tune.BodyTune.reach_inset pulls them in).
 
   .venv\\Scripts\\python.exe scripts\\lock_check.py [--model Z | --model zero] [--stages a,b] [--n 6] [--seed 1000]
       [--wrestler median] [--procs 6] [--json OUT]
@@ -182,8 +182,7 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
                    "knee_max": float(ku.max(initial=0.0)) * S.LOCK_KNEE_W}
     ra = np.array(reach).reshape(-1)
     out["reach"] = {"past": float(np.mean(ra > 0)), "median_cm": float(np.median(ra) * 100),
-                    "p90_cm": float(np.percentile(ra, 90) * 100),
-                    "cost": float(np.mean(ra)) * 2 / S.LOCK_REACH * S.LOCK_REACH_W}
+                    "p90_cm": float(np.percentile(ra, 90) * 100)}
     for k in KINDS:
         s = np.array([r[:4] for r in steps[k]]) if steps[k] else np.zeros((0, 4))
         loaded = np.array([r[4] for r in steps[k]], bool)
@@ -239,7 +238,7 @@ def fmt(r: dict) -> str:
     x = r.get("reach")
     if x:
         lines.append(f"  hands asked past reach {x['past']:.2f} of hand-steps, median {x['median_cm']:.0f} cm, p90 "
-                     f"{x['p90_cm']:.0f} cm; reach cost at its goal {x['cost']:.4f} a step")
+                     f"{x['p90_cm']:.0f} cm (before the clamp, body_tune reach_inset)")
     return "\n".join(lines)
 
 

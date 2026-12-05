@@ -38,9 +38,9 @@ from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
-# action dims the anchor leaves free: the hands' targets (A_TARGETS' first 6), which the starting policy
-# asked ~20 cm past the arm's reach; the anchor held them there against the lock_reach cost (stages.py LOCK_REACH)
-ANCHOR_FREE = tuple(range(6))
+# action dims the anchor leaves free (none now). The hands' targets (0-5) were, 2026-12-04 to 12-05, while a
+# cost on their overreach tried to pull them in against it; the clamp (body_tune reach_inset) replaced the cost
+ANCHOR_FREE = ()
 
 
 def save_pair(model: PPO, venv: VecNormalize, base: str, cost_critic: bool = True):

@@ -117,7 +117,7 @@ ACTION_BOUND_WEIGHT = 0.05   # per (unit beyond +-1)^2, summed over action dims
 # the torque produced), so the policy held its arms at effort ~0.93 everywhere though 0.5 costs it nothing
 # (runs/probe/human/gains_probe.py a05 / a02)
 COCON_W, COCON_FREE = 0.04, 0.3
-# locked joints (posture_terms "lock_knee" / "lock_elbow" / "lock_reach", added 2026-12-04; lock_units).
+# locked joints (posture_terms "lock_knee" / "lock_elbow", added 2026-12-04; lock_units).
 # The H 1 policy (scripts/lock_check.py, runs/probe/lock/baseline_rise_c14.txt) landed ~1 in 8 of recover's
 # and the run's footsteps on a straight knee, the stop then taking up to ~160 N m, and hung its elbows within
 # 3 deg of straight 70-95% of the time in every stage but recover (zero actions hold both at ~20 deg). The
@@ -130,25 +130,20 @@ COCON_W, COCON_FREE = 0.04, 0.3
 # knee 0.05.
 LOCK_TAU, LOCK_CAP, LOCK_ELBOW_FREE = 50.0, 3.0, math.radians(8.0)
 LOCK_KNEE_W, LOCK_ELBOW_W = 0.05, 0.01
-# ... and the hands' asked overreach (Wrestler.overreach: a target's distance past the arm's reach, a unit per
-# LOCK_REACH m, linear, summed over both hands). The elbow cost alone moved nothing in its first chunks: the
-# H 1 policy asked its hands 18-21 cm past reach standing, walking and rising (8-9 cm in goto and the drills),
-# where the IK holds the arm straight whatever the action does, so no nearby action was cheaper (the `bound`
-# cost's case, in task space). 0.005 a unit (~19 cm: ~0.005 a step a hand) moved nothing in ~6M steps either
-# (runs/probe/lock/reach_2040.txt vs reach_2236.txt: still ~20 cm), with the anchor holding the hands' dims to
-# the run's starting policy on the rehearsal workers (now left out of it, train.py ANCHOR_FREE); 0.02 since
-# 2026-12-04: ~20 cm costs ~0.02 a step a hand, nothing within reach.
-LOCK_REACH, LOCK_REACH_W = 0.2, 0.02
+# The hands asked past the arm's reach (which holds an elbow dead straight whatever the action does) had a cost
+# of their own, "lock_reach", 2026-12-04 to 2026-12-05: at 0.005 and then 0.02 a unit (0.2 m), with the hands'
+# dims out of the anchor, it brought the hands from ~20 cm to ~15 cm past reach standing and walking and then
+# stalled: there the policy's exploration noise lands past reach and moves nothing, inside it the noise shakes
+# the arms and costs falls. The targets are clamped to reach instead (body_tune.BodyTune.reach_inset).
 
 
-def lock_units(knee_tau, elbow_angle, mass_scale: float, overreach=(0.0, 0.0)) -> tuple[float, float, float]:
-    """The locks cost's units before its weights: (knees, elbows, reach), each summed over both sides.
+def lock_units(knee_tau, elbow_angle, mass_scale: float) -> tuple[float, float]:
+    """The locks cost's units before its weights: (knees, elbows), each summed over both sides.
     knee_tau: N m on each knee's straight stop (averaged over the control step); elbow_angle: rad
-    from straight; overreach: m each hand's asked target lies past reach."""
+    from straight."""
     k = np.minimum(np.asarray(knee_tau, float) / (LOCK_TAU * mass_scale), LOCK_CAP)
     e = np.maximum(1.0 - np.asarray(elbow_angle, float) / LOCK_ELBOW_FREE, 0.0) ** 2
-    r = np.maximum(np.asarray(overreach, float), 0.0) / LOCK_REACH
-    return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e)), float(np.sum(r))
+    return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e))
 
 
 class Stage:
@@ -588,15 +583,14 @@ class Stage:
         # effector; linear, so exploration noise on the effort adds nothing on average. "effort" above
         # reads the torque produced, which a stiff joint on target hardly makes.
         t["cocon"] = -COCON_W * float(np.mean(np.maximum(w.effort - COCON_FREE, 0.0)))
-        # locked joints (LOCK_*): a knee whose straight stop carries the load, an elbow hung dead straight,
-        # a hand asked for past the arm's reach; the stop's torque is free to the effort cost above
+        # locked joints (LOCK_*): a knee whose straight stop carries the load, an elbow hung dead straight;
+        # the stop's torque is free to the effort cost above
         d = env.data
         elbow = [float(d.qpos[w.qadr[k]] - w.q_lo[k]) for k in w.elbow_idx]
-        knees, elbows, reach = lock_units(w.knee_stop, elbow, w.mass_scale, w.overreach)
+        knees, elbows = lock_units(w.knee_stop, elbow, w.mass_scale)
         t["lock_knee"], t["lock_elbow"] = -LOCK_KNEE_W * knees, -LOCK_ELBOW_W * elbows
-        t["lock_reach"] = -LOCK_REACH_W * reach
         total += t["cocon"]
-        total += t["lock_knee"] + t["lock_elbow"] + t["lock_reach"]
+        total += t["lock_knee"] + t["lock_elbow"]
         return total
 
     # The velocity this stage asks wrestler A for (`intent_velocity`): the walk command's

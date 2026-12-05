@@ -26,6 +26,23 @@ Values are for the 75 kg reference man (`sumo/config.py`), scaled per wrestler b
 only, est. our estimate. Gathered 2026-11-26 by research agents; check an [Abs] / [Snip]
 before leaning on it.
 
+## The reach clamp (2026-12-05)
+
+Wrestler A's hand targets are clamped to within the arm's reach less `BodyTune.reach_inset` (5 mm on
+`HUMAN`), measured from the shoulder as the last IK pass left it (`Wrestler.set_action`; `PAST`, wrestler
+B, unclamped). Why: a target past reach gives a dead straight elbow whatever the action does, and there
+the policy's exploration noise (~11-13 cm a hand a step per axis) moves nothing. The H 1.08 policy hung its
+hands ~20 cm past reach standing, walking and rising, elbows within 3 deg of straight 70-95% of the time.
+A cost on straight elbows moved nothing (no nearby action was cheaper); a cost on the overreach, at 0.02 a
+unit of 0.2 m and with the hands' dims out of `--anchor`, brought them to ~15 cm and stalled
+(`runs/probe/lock/reach_*.txt`). Raising no reward term held them there: pulled into reach before the noise,
+the frozen policy lost ~60-150 return a stand / walk episode and fell sooner (the noise now shook the arms);
+clamped after the noise (outward noise lands on the edge of reach, so the arm stays quiet) it kept its return
+within noise (32 seeds a stage), elbows bent ~30 deg, within 3 deg of straight 2-13% of the time. A passive
+elbow (a flexing torque near extension, as tissue gives a relaxed human arm) didn't help: the arms are held
+stiff (effort ~0.8), so the PD pinned the elbow straight anyway. `Wrestler.overreach` still measures how far
+the policy asks past reach, before the clamp (`scripts\lock_check.py`).
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |
@@ -131,7 +148,7 @@ each alone in its window (so a drop in success points at one factor).
 | 0.58-0.66 | `cocontraction` (6, added 2026-12-01): held tension's cost `cocon` 0 -> 0.04 a step per unit of mean effort over 0.3 | 0 (stiffness free) | a muscle pays to co-contract; relaxed by default, braced by choice |
 | 0.66-0.90 | `filter` (24; 0.66-1.00 until 2026-12-02, 0.58-1.00 2026-11-30, 0.74-1.00 before): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 | 0.90-1.00 | `damping` (8, split out of `gains` 2026-12-02): `KD_RATIO` 0.045 -> 0.03 s | 0.045 | human B/K (~0.005-0.03 s; damping ratio 0.1-0.5 at our stiffness and the knee's inertia is ~0.005-0.02). Last, behind the filter: ~90M steps at 0.03 after gains and the policy still did better untrained at 0.045 (run 0.24 -> 0.36, goto_opponent 0.46 -> 0.64, every gate up, 80 vs 34 flips; 0.09 too much; `runs/probe/human/diag/diag10.py`) |
-| 1.00-1.08 | `locks` (6, added 2026-12-04 at H 1): locked joints cost (`Stage.posture_terms` "lock_knee" / "lock_elbow", now `stages.lock_units`): per knee, its straight stop's constraint torque over 50 N m x mass / 75 kg, capped at 3, weight 0 -> 0.05; per elbow, (1 - angle / 8 deg)^2, weight 0 -> 0.01; per hand (added 2026-12-05), its asked target's distance past the arm's reach (`Wrestler.overreach`) over 0.2 m, weight 0 -> 0.005 (0.02 since 2026-12-04, with the hands' dims left out of the anchor: train.py `ANCHOR_FREE`) | 0 (a stop carrying the load is free: the effort cost reads muscle torque) | knees and elbows short of straight unless a move needs it. The H 1 policy (`scripts/lock_check.py`, `runs/probe/lock/`) landed ~1 in 8 of recover's and the run's footsteps on a straight knee (the stop then up to ~160 N m) and hung its elbows within 3 deg of straight 70-95% of the time in every stage but recover; zero actions hold both at ~20 deg. At the goal it averages ~1-2% of recover's and the run's reward a step (peaks 0.15 at a locked landing). The elbow cost alone moved nothing over its first chunks: the hands were asked 18-21 cm past reach standing, walking and rising (8-9 cm in goto and the drills), where the IK holds the arm straight whatever the action does, so no nearby action was cheaper; the overreach cost is the `bound` cost's case in task space (a clamp would only repeat what the IK already does). At 0.005 it moved nothing in ~6M steps either (`runs/probe/lock/reach_2040.txt` vs `reach_2236.txt`: ~20 cm still), with the run's `--anchor` pulling every action dim, the hands' included, toward the starting policy on the rehearsal workers |
+| 1.00-1.08 | `locks` (6, added 2026-12-04 at H 1): locked joints cost (`Stage.posture_terms` "lock_knee" / "lock_elbow", now `stages.lock_units`): per knee, its straight stop's constraint torque over 50 N m x mass / 75 kg, capped at 3, weight 0 -> 0.05; per elbow, (1 - angle / 8 deg)^2, weight 0 -> 0.01; per hand (added 2026-12-05), its asked target's distance past the arm's reach (`Wrestler.overreach`) over 0.2 m, weight 0 -> 0.005 (0.02 since 2026-12-04, with the hands' dims left out of the anchor: train.py `ANCHOR_FREE`) | 0 (a stop carrying the load is free: the effort cost reads muscle torque) | knees and elbows short of straight unless a move needs it. The H 1 policy (`scripts/lock_check.py`, `runs/probe/lock/`) landed ~1 in 8 of recover's and the run's footsteps on a straight knee (the stop then up to ~160 N m) and hung its elbows within 3 deg of straight 70-95% of the time in every stage but recover; zero actions hold both at ~20 deg. At the goal it averages ~1-2% of recover's and the run's reward a step (peaks 0.15 at a locked landing). The elbow cost alone moved nothing over its first chunks: the hands were asked 18-21 cm past reach standing, walking and rising (8-9 cm in goto and the drills), where the IK holds the arm straight whatever the action does, so no nearby action was cheaper; the overreach cost is the `bound` cost's case in task space (a clamp would only repeat what the IK already does). At 0.005 it moved nothing in ~6M steps either (`runs/probe/lock/reach_2040.txt` vs `reach_2236.txt`: ~20 cm still), with the run's `--anchor` pulling every action dim, the hands' included, toward the starting policy on the rehearsal workers; at 0.02 out of the anchor ~20 -> ~15 cm and stalled. The hand cost was removed 2026-12-05 for the reach clamp ("The reach clamp" above), which does more than the IK did: it clamps after the exploration noise, so the noise lands on a bent elbow |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
 (~180k steps each): 100 in all, ~18M steps if nothing ever holds (~100 / 18M while velocity was
