@@ -958,6 +958,7 @@ class Locomotion(Stage):
     pull_max = 0.07                  # x M g (0.1+ pulls the walk_forward policy over in ~2 s)
     pull_lag = 0.4                   # m behind the point at which the pull reaches pull_max
     pull_leash = 0.5                 # m: the point never runs further ahead of the hips than this
+    pull_f = 0.0                     # N: the pull this step (set while pulling)
     mode = "forward"                 # this stage's own mode
     # other modes mixed in per episode ({mode: probability}; empty = only `mode`), each
     # taking that mode's stage's direction and speeds; "still" is the zero command
@@ -1155,6 +1156,7 @@ class Locomotion(Stage):
             self.pull_at = self.pull_at - (lead - self.pull_leash) * self.u_cmd
             lead = self.pull_leash
         f = k * self.pull_max * w.body.mass * 9.81 * float(clamp(lead / self.pull_lag, 0.0, 1.0))
+        self.pull_f = f
         if f > 0.0:
             mujoco.mj_applyFT(m, d, np.array([*(f * self.u_cmd), 0.0]), np.zeros(3), d.subtree_com[pelvis],
                               pelvis, d.qfrc_applied)
@@ -1822,6 +1824,16 @@ class HarderPerturbed(CrouchWalk):
     off_grace = float("inf")
 
 
+def _pull_spec(v: str) -> tuple:
+    """$SUMO_RUN_PULL "SHARE[,K[,FULL,GONE]]" -> (share, k, full M steps, gone M steps); "" = off."""
+    x = [float(t) for t in str(v or "").split(",") if t.strip()]
+    if not x:
+        return (0.0, 1.0, 2.0, 4.0)
+    share, k = x[0], (x[1] if len(x) > 1 else 1.0)
+    full, gone = (x[2], x[3]) if len(x) > 3 else (2.0, 4.0)
+    return (share, k, full, max(gone, full + 1e-6))
+
+
 class Run(Pushes, Locomotion):
     """Run forward at an asked speed (docs/running.md), at standing height, on the flat floor.
 
@@ -1968,6 +1980,21 @@ class Run(Pushes, Locomotion):
     stretch_top = 0.6
     _stretch = False
     track_power = float(os.environ.get("SUMO_RUN_TRACK_POW", "") or 1.0)   # (Locomotion.track_power)
+    # Towed ramps (2026-12-05, $SUMO_RUN_PULL="SHARE[,K[,FULL,GONE]]" while A/B'd, off by default): that share
+    # of the ramp episodes training draws (never a forced one: evals and gates) ask the gate's top (`stretch_top`,
+    # as a stretch ask) with Locomotion's pull on: a horizontal pull at the centre of mass toward a point running
+    # at the asked speed, growing as the body lags (full at `pull_lag`), never holding it back, K x `pull_max`
+    # (0.07 x M g) at most, so the body meets 2-2.5 m/s strides it can't reach alone yet (assisted overspeed;
+    # Yu, Turk & Liu 2018's assistive-force curriculum). Per training process (each ladder chunk) the pull is
+    # full for FULL M steps, fades to none by GONE, and no towed episodes are drawn after that, so the chunk's
+    # end and its gates are unhelped. ep_type "pulled" (difficulty controller and type teacher skip it); the
+    # critic sees the pull (privileged_obs, as a push); info "pull_fr" = pull / body weight. Force help, not on
+    # the action: nothing to declare (docs/hand_holds.md), though it is the kind its "springs" section warns of.
+    pull_spec = _pull_spec(os.environ.get("SUMO_RUN_PULL", ""))
+    _pulled = False
+    _pull_t0 = None                  # rung steps at this process's first set_progress
+    _pull_now = 1.0                  # the fade's level now
+
 
     def shape_action(self, env, a):
         self.steering = 0.0
@@ -1984,7 +2011,7 @@ class Run(Pushes, Locomotion):
     def top_speed(self, env) -> float:
         """This body's asked-speed top at the current dial: speed_top x its 100% (a stretch ask's:
         stretch_top x it)."""
-        return float((self.stretch_top if self._stretch else self.speed_top) * self.froude_speed(env))
+        return float((self.stretch_top if self._stretch or self._pulled else self.speed_top) * self.froude_speed(env))
 
     def rise_rate(self, env) -> float:
         """m/s^2 the asked speed rises at: `accel` (dial "accel"; 2026-11-24..26 the top over the
@@ -2026,6 +2053,10 @@ class Run(Pushes, Locomotion):
         # (the extra draw only while on, so seeded episodes are as before with it off)
         self._stretch = (kind == "ramp" and not forced and self.stretch_share > 0.0
                          and rng.random() < self.stretch_share)
+        self._pulled = (kind == "ramp" and not forced and not self._stretch and self.pull_spec[0] > 0.0
+                        and self._pull_now > 0.0 and rng.random() < self.pull_spec[0])
+        self.pull_f = 0.0
+        self._pull_fresh = self._pulled  # (the pacer starts at the hips, Run.pull)
         self._lunge = kind == "lunge"
         self.ring_out_loses = self._lunge   # the flat floor's drawn ring: only the lunge has one
         self._ramp = kind == "ramp"
@@ -2040,7 +2071,7 @@ class Run(Pushes, Locomotion):
         self.pushing = False
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
-        self.ep_type = "stretch" if self._stretch else kind
+        self.ep_type = "stretch" if self._stretch else "pulled" if self._pulled else kind
         w, d = env.me, env.data
         if self._shikiri:
             xy = d.qpos[w.root_q:w.root_q + 2].copy()
@@ -2155,6 +2186,37 @@ class Run(Pushes, Locomotion):
     def set_progress(self, steps: int):
         super().set_progress(steps)
         self.walk_start_prob = 0.0       # (reset sets it per episode type)
+        if self.pull_spec[0] > 0.0:      # the towed ramps' fade, from this process's start (pull_spec)
+            if self._pull_t0 is None:
+                self._pull_t0 = steps
+            _, _, full, gone = self.pull_spec
+            m = (steps - self._pull_t0) / 1e6
+            self._pull_now = float(clamp((gone - m) / (gone - full), 0.0, 1.0))
+
+    def pull(self, env, dt):
+        if self._pulled and self._pull_fresh:     # the pacer starts where the hips are once posed
+            self.pull_at = env.data.xpos[env.me.b["pelvis"]][:2].copy()
+            self._pull_fresh = False
+        Locomotion.pull(self, env, dt)
+        if self._pulled:
+            self.pull_logged = self.pull_f / (env.me.body.mass * 9.81)
+
+    def aid_level(self) -> float:
+        """Locomotion.pull's strength: only in towed ramps (pull_spec)."""
+        return self.pull_spec[1] * self._pull_now if self._pulled else 0.0
+
+    def privileged_obs(self, env, i) -> np.ndarray:
+        """Pushes' critic block, carrying the towed ramp's pull (Locomotion.pull) when there's no push."""
+        out = Pushes.privileged_obs(self, env, i)
+        if i == 0 and self._pulled and getattr(self, "push", None) is None and self.pull_f > 0.0:
+            w, d = env.me, env.data
+            o, Rh, _ = w.heading(d)
+            f = np.array([*(self.pull_f * self.u_cmd), 0.0])
+            out[0:3] = (f @ Rh) / (w.body.mass * 9.81)
+            out[3:6] = d.subtree_com[w.b["pelvis"]] - o
+            out[3:6] = out[3:6] @ Rh
+            out[6], out[7] = 1.0, 1.0
+        return out
 
     def allowed_floor(self, env):
         if not self._shikiri:
@@ -2215,6 +2277,8 @@ class Run(Pushes, Locomotion):
             self.hold_sum += fr
             self.hold_n += 1
             info["ramp_hold_fr"] = fr
+        if self._pulled:
+            info["pull_fr"] = float(getattr(self, "pull_logged", 0.0))
         if self._in_top and self.v_now >= self.v_target - 1e-6:     # the top segment's hold
             _, Rh, _ = w.heading(d)
             v_body = float((d.subtree_linvel[w.b["pelvis"]] @ Rh)[0])
@@ -4659,6 +4723,7 @@ SWITCHES = {
     "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
     "SUMO_RUN_STRETCH": [(Run, "stretch_share", lambda v: float(v or 0.0))],
     "SUMO_RUN_TRACK_POW": [(Run, "track_power", lambda v: float(v or 1.0))],
+    "SUMO_RUN_PULL": [(Run, "pull_spec", _pull_spec)],
 }
 
 
