@@ -206,10 +206,12 @@ class SymmetricPPO(PPO):
             self._t_mean = th.as_tensor(teacher_rms.mean, dtype=th.float32, device=dev)
             self._t_std = th.sqrt(th.as_tensor(teacher_rms.var, dtype=th.float32, device=dev) + teacher_eps)
 
-    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8):
+    def set_anchor(self, coef: float, envs=None, teacher=None, teacher_rms=None, teacher_eps: float = 1e-8,
+                   free=()):
         """The anchor at `coef` on the samples of workers `envs` (indices), toward the frozen
-        `teacher` policy and its observation normalizer."""
+        `teacher` policy and its observation normalizer; action dims in `free` left out of it."""
         self.anchor_coef, self.anchor_envs, self.anchor_teacher = coef, list(envs or []), teacher
+        self.anchor_free = sorted(int(i) for i in free)
         if teacher is not None:
             teacher.set_training_mode(False)
             for p in teacher.parameters():
@@ -373,6 +375,11 @@ class SymmetricPPO(PPO):
         obs, target = pool
         idx = th.randint(0, obs.shape[0], (min(ANCHOR_SAMPLES, obs.shape[0]),), device=obs.device)
         mu = self.policy.get_distribution(obs[idx]).distribution.mean
+        free = getattr(self, "anchor_free", [])
+        if free:                                # (the mean over the anchored dims only)
+            keep = th.ones(mu.shape[-1], dtype=th.bool, device=mu.device)
+            keep[free] = False
+            return th.mean((mu[:, keep] - target[idx][:, keep]) ** 2)
         return th.mean((mu - target[idx]) ** 2)
 
     def _excluded_save_params(self) -> list[str]:

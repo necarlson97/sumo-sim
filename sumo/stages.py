@@ -134,8 +134,11 @@ LOCK_KNEE_W, LOCK_ELBOW_W = 0.05, 0.01
 # LOCK_REACH m, linear, summed over both hands). The elbow cost alone moved nothing in its first chunks: the
 # H 1 policy asked its hands 18-21 cm past reach standing, walking and rising (8-9 cm in goto and the drills),
 # where the IK holds the arm straight whatever the action does, so no nearby action was cheaper (the `bound`
-# cost's case, in task space). 0.005 a unit: ~19 cm costs ~0.005 a step a hand, half the elbow cost's share.
-LOCK_REACH, LOCK_REACH_W = 0.2, 0.005
+# cost's case, in task space). 0.005 a unit (~19 cm: ~0.005 a step a hand) moved nothing in ~6M steps either
+# (runs/probe/lock/reach_2040.txt vs reach_2236.txt: still ~20 cm), with the anchor holding the hands' dims to
+# the run's starting policy on the rehearsal workers (now left out of it, train.py ANCHOR_FREE); 0.02 since
+# 2026-12-04: ~20 cm costs ~0.02 a step a hand, nothing within reach.
+LOCK_REACH, LOCK_REACH_W = 0.2, 0.02
 
 
 def lock_units(knee_tau, elbow_angle, mass_scale: float, overreach=(0.0, 0.0)) -> tuple[float, float, float]:

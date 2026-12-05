@@ -38,6 +38,10 @@ from sumo.wrestler import N_ACTIONS  # noqa: E402
 from sumo.stages import CURRICULUM, STAGES, help_problems  # noqa: E402
 from sumo.training import MP_START, make_env_fns  # noqa: E402
 
+# action dims the anchor leaves free: the hands' targets (A_TARGETS' first 6), which the starting policy
+# asked ~20 cm past the arm's reach; the anchor held them there against the lock_reach cost (stages.py LOCK_REACH)
+ANCHOR_FREE = tuple(range(6))
+
 
 def save_pair(model: PPO, venv: VecNormalize, base: str, cost_critic: bool = True):
     # written beside and swapped in, so a run stopped mid-save keeps its last whole
@@ -966,8 +970,9 @@ def main():
             a_vn = pickle.load(f)
         anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
         model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=widen_obs_rms(a_vn),
-                         teacher_eps=a_vn.epsilon)
-        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip}", flush=True)
+                         teacher_eps=a_vn.epsilon, free=ANCHOR_FREE)
+        print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip} "
+              f"(action dims {ANCHOR_FREE} free)", flush=True)
 
     if args.z_gain != 1.0 or args.z_boost != 1.0:
         from sumo.env import block_slices
