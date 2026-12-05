@@ -552,6 +552,15 @@ class Stage:
             from .human import COCON_FREE
             t["cocon"] = -cw * float(np.mean(np.maximum(w.effort - COCON_FREE, 0.0)))
             total += t["cocon"]
+        # locked joints (sumo/human.py "locks"): a knee whose straight stop carries the load, an elbow hung
+        # dead straight; the stop's torque is free to the effort cost above
+        if w.hb is not None and (w.hb.lock_knee_w > 0.0 or w.hb.lock_elbow_w > 0.0):
+            from .human import lock_units
+            d = env.data
+            elbow = [float(d.qpos[w.qadr[k]] - w.q_lo[k]) for k in w.elbow_idx]
+            knees, elbows = lock_units(w.knee_stop, elbow, w.mass_scale)
+            t["lock_knee"], t["lock_elbow"] = -w.hb.lock_knee_w * knees, -w.hb.lock_elbow_w * elbows
+            total += t["lock_knee"] + t["lock_elbow"]
         return total
 
     # The velocity this stage asks wrestler A for (`intent_velocity`): the walk command's

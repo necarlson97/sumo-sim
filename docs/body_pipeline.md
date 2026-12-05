@@ -105,7 +105,8 @@ hyperextended (Anderson 2007).
 ## The schedule: from the trained body to the human one
 
 One level, **H** from 0 (the body the live policy trained on, 2026-11-26: hands' and feet's slew
-15 m/s behind an 8 Hz filter, velocity target only by the jog) to 1 (the human goal). Each
+15 m/s behind an 8 Hz filter, velocity target only by the jog) to 1 (the human body), then on to
+`TOP` (1.08) for costs that move the trained habits toward a human's on that body. Each
 factor below has its own window of H and lerps across it, in an order chosen so the factors that
 only add capability come first and the ones that remove a crutch the policy leans on come last,
 each alone in its window (so a drop in success points at one factor).
@@ -120,9 +121,10 @@ each alone in its window (so a drop in success points at one factor).
 | 0.58-0.66 | `cocontraction` (6, added 2026-12-01): held tension's cost `cocon` 0 -> 0.04 a step per unit of mean effort over 0.3 | 0 (stiffness free) | a muscle pays to co-contract; relaxed by default, braced by choice |
 | 0.66-0.90 | `filter` (24; 0.66-1.00 until 2026-12-02, 0.58-1.00 2026-11-30, 0.74-1.00 before): hands' and feet's cutoff 8 -> 18 Hz | 8 Hz | over every human move's content, under Nyquist |
 | 0.90-1.00 | `damping` (8, split out of `gains` 2026-12-02): `KD_RATIO` 0.045 -> 0.03 s | 0.045 | human B/K (~0.005-0.03 s; damping ratio 0.1-0.5 at our stiffness and the knee's inertia is ~0.005-0.02). Last, behind the filter: ~90M steps at 0.03 after gains and the policy still did better untrained at 0.045 (run 0.24 -> 0.36, goto_opponent 0.46 -> 0.64, every gate up, 80 vs 34 flips; 0.09 too much; `runs/probe/human/diag/diag10.py`) |
+| 1.00-1.08 | `locks` (6, added 2026-12-04 at H 1): locked joints cost (`Stage.posture_terms` "lock_knee" / "lock_elbow", `human.lock_units`): per knee, its straight stop's constraint torque over 50 N m x mass / 75 kg, capped at 3, weight 0 -> 0.05; per elbow, (1 - angle / 8 deg)^2, weight 0 -> 0.01 | 0 (a stop carrying the load is free: the effort cost reads muscle torque) | knees and elbows short of straight unless a move needs it. The H 1 policy (`scripts/lock_check.py`, `runs/probe/lock/`) landed ~1 in 8 of recover's and the run's footsteps on a straight knee (the stop then up to ~160 N m) and hung its elbows within 3 deg of straight 70-95% of the time in every stage but recover; zero actions hold both at ~20 deg. At the goal it averages ~1-2% of recover's and the run's reward a step (peaks 0.15 at a locked landing) |
 
 A factor's step is its window's width over its decisions, so it takes at least that many
-(~180k steps each): 94 in all, ~17M steps if nothing ever holds (~100 / 18M while velocity was
+(~180k steps each): 100 in all, ~18M steps if nothing ever holds (~100 / 18M while velocity was
 scheduled).
 
 **Deferred** (written, `only=` probes them, out of the schedule):

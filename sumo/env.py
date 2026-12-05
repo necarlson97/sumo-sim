@@ -442,7 +442,7 @@ class SumoEnv(gym.Env):
                     w.set_human(None)
             return
         level, spread, only = self.human
-        h = level if spread <= 0.0 else float(np.clip(level - spread * self.rng.random(), 0.0, 1.0))
+        h = level if spread <= 0.0 else float(np.clip(level - spread * self.rng.random(), 0.0, human.TOP))
         self.human_h = h
         hb = human.body_at(h, only)
         hb0 = None
@@ -866,6 +866,10 @@ class SumoEnv(gym.Env):
         if self.finish is not None:
             self.finish.begin_step()
         h = self.cfg.timestep
+        me = self.wrestlers[0]
+        lock = me.hb is not None and me.hb.lock_knee_w > 0.0     # (sumo/human.py "locks": A's knee stops)
+        if lock:
+            me.knee_stop[:] = 0.0
         for _ in range(self.cfg.frame_skip):
             d.qfrc_applied[:] = 0.0
             touching = self._scan_contacts(h)
@@ -887,6 +891,8 @@ class SumoEnv(gym.Env):
             mujoco.mj_step(m, d)
             if self.joint_loads is not None:
                 self.joint_loads.substep(d, h)
+            if lock:
+                me.add_knee_stop(d, 1.0 / self.cfg.frame_skip)
         self._scan_contacts()
         for w in self.wrestlers:
             w.end_step(self.dt)

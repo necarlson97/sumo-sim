@@ -738,7 +738,9 @@ A rounded sole was tried and removed (docs/experiments.md "Box sole or a rounded
 the measured human one and its source. The rule: match a human sumo athlete where we can, and
 let no technical stage limit a movement a human could make; no special cases to lower a limit.
 `sumo/human.py` moves the trained policy there: one level H (0 = the 2026-11-26 body, bit for
-bit; 1 = the human goal), factors in their own windows of H, paced by the rehearsed stages'
+bit; 1 = the human body; on to `human.TOP`, 1.08, costs that move habits toward a human's: `locks`,
+a knee's straight stop carrying load and elbows hung straight, measured by `scripts\lock_check.py
+[--model Z | zero]`), factors in their own windows of H, paced by the rehearsed stages'
 success (`train.py --human`, ladder.py picks up `runs/_live/<wrestler>_human.json`; `python -m
 sumo.human --start | --show | --set | --table`). Change a body value through a factor there,
 not by editing a constant under a running policy. `--human-judge det` (train.py / ladder.py) paces

@@ -2,7 +2,8 @@
 
 One level H, 0 = the body the 2026-11-26 policy trained on (the hands' and feet's target slew
 open to 15 m/s behind an 8 Hz two-pole filter, the PD's velocity target only by the jog share (deferred),
-everything else as `sumo/config.py` / `sumo/wrestler.py` have it), 1 = the human goal. Each
+everything else as `sumo/config.py` / `sumo/wrestler.py` have it), 1 = the human body. Past 1
+(to `TOP`), costs that move the trained habits toward a human's on that body ("locks"). Each
 factor owns a window of H and lerps across it; `body_at(h)` resolves every value at h.
 
 - `HumanBody`: the resolved values; `Wrestler.set_human` and `SumoEnv._apply_human` take them.
@@ -42,7 +43,15 @@ FACTORS = [
     # diag10.py). Lower damping hurts training's noisy episodes 2-3x more than the policy (docs/body_pipeline.md
     # "Pacing"), so it goes last, behind the filter, with the most training on smooth targets behind it.
     ("damping", 0.90, 1.00, 8),
+    # past the human body (added 2026-12-04, when H had reached 1): locked joints cost, Stage.posture_terms
+    # "lock_knee" / "lock_elbow" (`lock_units`). The H 1 policy (scripts/lock_check.py,
+    # runs/probe/lock/baseline_rise_c14.txt) landed ~1 in 8 of recover's and the run's footsteps on a
+    # straight knee, the stop then taking up to ~160 N m, and hung its elbows within 3 deg of straight
+    # 70-95% of the time in every stage but recover (zero actions hold both at ~20 deg). The effort cost
+    # reads muscle torque, so a stop carrying the load was free.
+    ("locks", 1.00, 1.08, 6),
 ]
+TOP = FACTORS[-1][2]                 # the schedule's end: the pacer climbs to here
 # factors written but out of the schedule (docs/body_pipeline.md "Deferred"): at their past
 # whatever H is; `only=` still probes them
 DEFERRED = [
@@ -83,6 +92,23 @@ SMALL_JOINTS = ("shoulder", "elbow", "neck")
 # about twice the torque-based effort term) and the effort it leaves free (resting tone; the run
 # rung's --trunk-floor 0.3, so the two don't pull against each other)
 COCON_GOAL, COCON_FREE = 0.04, 0.3
+# locks: knees, the straight stop's constraint torque over LOCK_TAU x mass / 75 kg (~107 N m on the 160 kg
+# median), capped at LOCK_CAP, a unit per knee: ~1 for a stance knee on its stop, ~1.5 for the H 1 run's
+# hard locked landings (p95 157 N m); elbows, (1 - angle / LOCK_ELBOW_FREE)^2 inside the last 8 deg, 1 an
+# elbow dead straight (a brief touch at the end of a thrust costs little, an arm hung straight all along
+# does). Weights at the goal per unit a step: both elbows straight cost 0.02, the cocontraction cost's
+# goal; a locked stance knee 0.05
+LOCK_TAU, LOCK_CAP, LOCK_ELBOW_FREE = 50.0, 3.0, math.radians(8.0)
+LOCK_KNEE_GOAL, LOCK_ELBOW_GOAL = 0.05, 0.01
+
+
+def lock_units(knee_tau, elbow_angle, mass_scale: float) -> tuple[float, float]:
+    """The locks cost's units before its weights: (knees, elbows), each summed over both sides.
+    knee_tau: N m on each knee's straight stop (averaged over the control step); elbow_angle: rad
+    from straight."""
+    k = np.minimum(np.asarray(knee_tau, float) / (LOCK_TAU * mass_scale), LOCK_CAP)
+    e = np.maximum(1.0 - np.asarray(elbow_angle, float) / LOCK_ELBOW_FREE, 0.0) ** 2
+    return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e))
 
 
 def lerp(a, b, t):
@@ -132,6 +158,8 @@ class HumanBody:
     damp_share: float                   # passive: 0..1 toward DAMP_BIG / DAMP_SMALL
     arm_share: float                    # armature: 0..1 toward ARM_GOAL
     cocon_w: float = 0.0                # cocontraction: the held-tension cost's weight (Stage.posture_terms)
+    lock_knee_w: float = 0.0            # locks: the locked-knee and straight-elbow costs' weights (lock_units)
+    lock_elbow_w: float = 0.0
 
 
 def body_at(h: float, only: str | None = None) -> HumanBody:
@@ -161,6 +189,8 @@ def body_at(h: float, only: str | None = None) -> HumanBody:
         damp_share=lv["passive"],
         arm_share=lv["armature"],
         cocon_w=COCON_GOAL * lv["cocontraction"],
+        lock_knee_w=LOCK_KNEE_GOAL * lv["locks"],
+        lock_elbow_w=LOCK_ELBOW_GOAL * lv["locks"],
     )
 
 
@@ -353,8 +383,8 @@ class Pacer:
         held = self.hold_ups > 0
         self.hold_ups = max(0, self.hold_ups - 1)
         if not self.backslide:
-            if R is not None and R >= self.up and not dipped and not held and self.level < 1.0:
-                self.level = min(1.0, self.level + step)
+            if R is not None and R >= self.up and not dipped and not held and self.level < TOP:
+                self.level = min(TOP, self.level + step)
                 self.high_water = max(self.high_water, self.level)
                 self.rung_at_move = rd
                 return 1, R, rates
@@ -370,8 +400,8 @@ class Pacer:
             new = min(self.level, max(floor, self.level - step))    # (never up to the floor)
             move = -1 if new < self.level - 1e-9 else 0
             self.level, self.hold_ups = new, self.settle
-        elif R is not None and R >= self.up and not dipped and not held and self.level < 1.0:
-            self.level = min(1.0, self.level + step)
+        elif R is not None and R >= self.up and not dipped and not held and self.level < TOP:
+            self.level = min(TOP, self.level + step)
             move = 1
         else:
             move = 0
@@ -412,19 +442,19 @@ class Pacer:
 def progress_bar(path: str) -> dict | None:
     """The schedule as a side bar under the live viewer's chunk / budget bars
     (`train_info.side_bars`): the level as the fill, a tick at each factor's window.
-    None once the level reaches the goal (H 1): nothing left to show."""
+    None once the level reaches the schedule's end (TOP): nothing left to show."""
     st = load(path)
     if st is None:
         return None
     h = float(st["level"])
-    if h >= 1.0 - 1e-9:
+    if h >= TOP - 1e-9:
         return None
     name, _ = factor_at(h)
     lv = levels(h)
     done = [n for n, *_ in FACTORS if lv[n] >= 1.0]
     to_go = [n for n, *_ in FACTORS if lv[n] < 1.0 and n != name]
     win = next((a, b) for n, a, b, _ in FACTORS if n == name)
-    tip = (f"Humanization (sumo/human.py, docs/body_pipeline.md): body level H {h:.3f} of 1 "
+    tip = (f"Humanization (sumo/human.py, docs/body_pipeline.md): body level H {h:.3f} of {TOP:g} (1: the human body) "
            f"(high water {float(st.get('high_water', h)):.3f}).\n"
            f"Now: {name} {int(100 * lv[name])}% (its window {win[0]:.2f}-{win[1]:.2f}).\n"
            + (f"Done: {', '.join(done)}.\n" if done else "")
@@ -436,8 +466,8 @@ def progress_bar(path: str) -> dict | None:
             tip += (f"Last moved {moves[last - 1][1]:.3f} -> {moves[last][1]:.3f} "
                     f"at {moves[last][0] / 1e6:.0f}M steps.\n")
     tip += "The pacer moves it by the rehearsed stages' success, one step a decision."
-    return {"key": "human", "frac": h, "color": "mint", "tip": tip,
-            "ticks": [b for _, _, b, _ in FACTORS[:-1]]}
+    return {"key": "human", "frac": h / TOP, "color": "mint", "tip": tip,
+            "ticks": [b / TOP for _, _, b, _ in FACTORS[:-1]]}
 
 
 def main():
@@ -451,13 +481,14 @@ def main():
     ap.add_argument("--table", action="store_true", help="every factor's values at a few levels")
     a = ap.parse_args()
     if a.table:
-        for h in (0.0, 0.08, 0.16, 0.24, 0.4, 0.56, 0.72, 0.86, 1.0):
+        for h in (0.0, 0.08, 0.16, 0.24, 0.4, 0.56, 0.72, 0.86, 1.0, 1.04, TOP):
             b = body_at(h)
             print(f"h {h:.2f}: head {b.target_speed[4]:.1f} m/s, filter {b.filter_hz:.1f} Hz, aux "
                   f"{'-' if b.aux_hz is None else f'{b.aux_hz:.0f} Hz'}, angles {b.angle_speed:.0f} rad/s, "
                   f"IK {b.ik_step:.2f}, vel {b.vel_share:.2f}, kd {b.kd_ratio:.3f}, floor {b.effort_floor:.2f}, "
                   f"reach {b.vmax_goal_share:.2f}, act x{b.act_rise:.2f}/x{b.act_fall:.2f}, len {b.length_floor:.2f}, "
-                  f"passive {b.damp_share:.2f} armature {b.arm_share:.2f} cocon {b.cocon_w:.3f}")
+                  f"passive {b.damp_share:.2f} armature {b.arm_share:.2f} cocon {b.cocon_w:.3f}, "
+                  f"locks {b.lock_knee_w:.3f} / {b.lock_elbow_w:.3f}")
     if a.start:
         p = state_path(a.start)
         if os.path.exists(p):

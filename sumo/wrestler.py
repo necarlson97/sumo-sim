@@ -235,6 +235,11 @@ class Wrestler:
         self.qadr = np.array([m.jnt_qposadr[j] for j in jids])
         self.dadr = np.array([m.jnt_dofadr[j] for j in jids])
         self.act = np.array([m.actuator(prefix + n).id for n in self.joint_names])
+        self.knee_jid = [m.joint(prefix + f"knee_{s}").id for s in "lr"]
+        self.knee_q = [int(self.qadr[self.joint_names.index(f"knee_{s}")]) for s in "lr"]
+        self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
+        self.knee_stop = np.zeros(2)     # N m on each knee's straight stop, over the last control step (SumoEnv.step,
+                                         # only while sumo/human.py's "locks" cost is on)
         root = m.joint(prefix + "root").id
         self.root_q = m.jnt_qposadr[root]
         self.root_d = m.jnt_dofadr[root]
@@ -512,6 +517,18 @@ class Wrestler:
     def targets_world(self, d) -> np.ndarray:
         o, Rh, _ = self.heading(d)
         return o + self.targets_local @ Rh.T
+
+    def add_knee_stop(self, d, share: float):
+        """Add `share` of this physics step's limit torque on each knee's straight stop to knee_stop."""
+        n = d.nefc
+        if n == 0:
+            return
+        lim = np.flatnonzero(d.efc_type[:n] == mujoco.mjtConstraint.mjCNSTR_LIMIT_JOINT)
+        for r in lim:
+            j = int(d.efc_id[r])
+            for k in (0, 1):
+                if j == self.knee_jid[k] and d.efc_force[r] > 0.0 and d.qpos[self.knee_q[k]] < 1.3:
+                    self.knee_stop[k] += share * float(d.efc_force[r])   # (the straight stop at 0, not the folded one)
 
     def reach_ghosts(self, d) -> tuple[np.ndarray, np.ndarray]:
         """Where the hands, feet and head are asked to be this step (targets_cmd, foot_rot_cmd,
