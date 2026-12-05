@@ -897,6 +897,11 @@ class Locomotion(Stage):
     still_tol = 0.2
     alive_bonus = 0.1
     track_weight = 0.8
+    # Tracking's shape below the asked speed (2026-12-05, Run's $SUMO_RUN_TRACK_POW=P while A/B'd, 1 = linear):
+    # the paid tracking is (1 - shortfall / asked) ** P there, so at P 2 half the asked speed pays a quarter,
+    # not half (the run rung's ~1.35 m/s plateau at 2.5 asked earned over half pay, safely). Above the asked
+    # speed and sideways drift as before; info "track" stays the linear one, so gates compare across arms.
+    track_power = 1.0
     face_ok, face_none = np.radians(20.0), np.radians(90.0)   # hip yaw error: full pay .. no pay
     air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
     air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
@@ -1298,12 +1303,15 @@ class Locomotion(Stage):
         speed = max(float(np.linalg.norm(v_cmd_world)), 1e-3)
         u = v_cmd_world / speed
 
-        def tracking(v):
+        def tracking(v, power=1.0):
             if self.still:
                 return float(clamp(1.0 - np.linalg.norm(v) / self.still_tol, -1.0, 1.0))
             along = float(v @ u)
             side = float(np.linalg.norm(v - along * u))
-            return float(clamp(1.0 - abs(along - speed) / speed - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
+            fit = 1.0 - abs(along - speed) / speed
+            if power != 1.0 and 0.0 < along < speed:      # short of the asked speed (track_power)
+                fit = fit ** power
+            return float(clamp(fit - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
 
         mid = self._feet_xy(env).mean(axis=0)
         a = min(1.0, env.dt / self.feet_tau)
@@ -1311,6 +1319,9 @@ class Locomotion(Stage):
         self.feet_mid = mid
         track_body, track_feet = tracking(v_world), tracking(self.feet_vel)
         track = 0.5 * (track_body + track_feet)
+        info_track = track
+        if self.track_power != 1.0:                      # the paid one (info keeps the linear)
+            track = 0.5 * (tracking(v_world, self.track_power) + tracking(self.feet_vel, self.track_power))
         # hips must keep the commanded facing while moving: full pay within face_ok of it,
         # none from face_none on -- so walking backward by turning round and walking
         # forward (or strafing by turning sideways) earns no tracking, footsteps or gait.
@@ -1318,6 +1329,7 @@ class Locomotion(Stage):
         hip_err = abs(_wrap(_yaw_of(w, d) - self.face_yaw))
         hips = float(clamp((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
         track = hips * max(track, 0.0) + min(track, 0.0)
+        info_track = hips * max(info_track, 0.0) + min(info_track, 0.0)
         chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
         face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
         bal, info = self.balance(env)
@@ -1330,7 +1342,7 @@ class Locomotion(Stage):
             footsteps, contact, swing = 0.0, 0.0, 0.0
         gait = self.contact_weight * contact + self.swing_weight * swing
         info["face_hips"] = hips
-        info["track"], info["track_body"], info["track_feet"] = track, track_body, track_feet
+        info["track"], info["track_body"], info["track_feet"] = info_track, track_body, track_feet
         info["gait_contact"] = contact
         self.terms["track"] = self.track_weight * track      # own colours in the replay's reward chart
         self.terms["footsteps"] = footsteps
@@ -1955,6 +1967,8 @@ class Run(Pushes, Locomotion):
     stretch_share = float(os.environ.get("SUMO_RUN_STRETCH", "") or 0.0)
     stretch_top = 0.6
     _stretch = False
+    track_power = float(os.environ.get("SUMO_RUN_TRACK_POW", "") or 1.0)   # (Locomotion.track_power)
+
     def shape_action(self, env, a):
         self.steering = 0.0
         return a
@@ -4644,6 +4658,7 @@ SWITCHES = {
     "SUMO_GOTO_WALK": [(GotoOpponent, "walk_share", lambda v: float(v or 0.0))],
     "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
     "SUMO_RUN_STRETCH": [(Run, "stretch_share", lambda v: float(v or 0.0))],
+    "SUMO_RUN_TRACK_POW": [(Run, "track_power", lambda v: float(v or 1.0))],
 }
 
 
