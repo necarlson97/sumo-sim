@@ -717,6 +717,13 @@ checks it on held-out steps (exit 1 past KL 0.03 on a step, mean KL 1e-4, value 
 settled rollouts, rolled back past KL 0.03; `<run>/unit_reset.json`); off by default and not
 on the ladder: not on the live run mid humanization window (docs/capacity.md).
 
+## Why does a gait stall? (gait exploration)
+
+`docs/gait_exploration.md`: the order of questions for a gait that plateaus below its gate (learner health and
+noise caps, what training asks and pays, the gate's failures split into launch and cruise, asked vs reached, forcing a
+channel on paired seeds), with the tools for each and what the run rung's 2026-12-05 plateau taught (A/B pitfalls
+included). Read it before A/B-ing a reward or help for a gait.
+
 ## Can the legs swing a run? (muscle limits)
 
 `.venv\Scripts\python.exe scripts\swing_check.py [--need | --rig | --trace CLIP:F] [--body B,...|all|human75]

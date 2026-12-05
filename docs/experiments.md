@@ -1417,6 +1417,12 @@ pelvis traces from the replays).** None pass; 12 fall, 18 are too slow. Two sepa
   (the user, 2026-12-05) had two episodes with visibly longer, steady strides (tall_light 2, median 1), so longer
   ones are within its reach. Next by this reading: more exploration on the feet's target dims for the run rung.
 
+**Fourth A/B: the feet's target noise x 3 (2026-12-05 14:26).** `$SUMO_NOISE_FEET=K` (train.py `_noise_feet`):
+the noise cap on the six feet target dims raised by ln K and their std lifted to it (forward std 1.4 -> 4.1 cm of
+placement), on every worker (one policy std; the rehearsed stages too). `runs/probe/open/feetnoise_ab_run.ps1`: arms
+abF0 / abF1 (K 3), both with squared tracking, the same gates and rule. The lessons of this whole investigation, as a
+method for the next gait: `docs/gait_exploration.md`.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
