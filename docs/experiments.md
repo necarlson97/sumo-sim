@@ -1386,6 +1386,21 @@ swung 0.70 / 0.46 the other way): a rule judging rehearsals on one pair of arms 
 plateau, and only squared tracking moved the hold (~+0.05 x the top, kept); the hold sits at ~0.70 x 2.49 m/s with
 falls at the 2.4-2.5 m/s asked top. Next: watch the gate's ramp failures (gate_replays.py) to see what breaks there.
 
+**What breaks at 2.5 m/s (2026-12-05, `gate_replays.py --stage run` on a copy of latest, 30 ramp episodes, 5 bodies;
+pelvis traces from the replays).** None pass; 12 fall, 18 are too slow. Two separate gaps:
+- *The launch.* The gate asks 0 -> 2.49 m/s at 3 m/s^2 (top at 0.83 s); the body averages 1.1 m/s at 0.75 s and
+  1.4 at 1 s (~1.4 m/s^2), reaching its cruise ~1.5 s into the 3 s hold. With `ramp_ok` 0.9 (a 2.24 m/s mean over
+  the hold) even a perfect 2.5 cruise after that launch would fail.
+- *The cruise.* It settles at ~1.9-2.1 m/s (mean over the hold). Almost every episode touches 2.4-3.0 m/s at some
+  point, but the stills (median 01, side) show how: short shuffling steps with heavy foot slides, then the trunk folds
+  forward (chest-pelvis lean 20 -> 55-76 deg), the trailing leg stays behind and the speed comes from the dive; the
+  falls are that. Cadence ~3.2 footsteps/s, the gait's jog (`period_jog` 0.645 s: 3.1/s), at ~0.6 m a footstep; 2.5
+  m/s at that cadence needs ~0.8 m (the gait asks steps for body speed + `stride_lead` 0.53, ~0.78 m at 1.9 m/s).
+  The feet's target slew (`RUN_FOOT_SPEED` 20 m/s) isn't what limits it. So the steps fall short of the gait's, and
+  when the body goes faster the feet don't get out in front: speed past ~2 m/s is a fall in progress, as the user's
+  hunch had it. Open: whether the policy asks for the short steps (its foot targets, replay "reach") or asks for long
+  ones the leg doesn't reach.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
