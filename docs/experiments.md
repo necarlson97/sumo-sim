@@ -1363,6 +1363,21 @@ gates, same decision rule (`trackpow_decide.py`). Results (`runs/probe/open/trac
 m/s yet); crouch_walk 0.27 / 0.33 / 0.53 (T1 vs T0 12 / 3 flips) but goto_opponent 0.14 / 0.36 / 0.20 (4 / 20; its
 reward is untouched by the switch, so interference), pooled 57 / 59, p 0.93. The ladder continues on T1 with the
 switch (ladder_switches.ps1 sets it). Watch goto_opponent's rehearsal.
+After 50M more steps (2026-12-05 09:20): every run type's difficulty climbed (ramp 0.34 -> 0.54, asked
+~1.39 -> 1.73 m/s; running 0.48 -> 0.66), but the gate didn't move (hold 0.68-0.74 x the top, success 0.02-0.05);
+goto_opponent's rehearsal steady at ~0.33 (the gate's drop looks like noise).
+
+**Third A/B: towed ramps (2026-12-05).** `Run.pull_spec` (`$SUMO_RUN_PULL="SHARE[,K[,FULL,GONE]]"`, off by
+default): that share of training's ramps ask the gate's top (as a stretch ask) with Locomotion's pull on (strafe
+trained with it): at the centre of mass toward a point running at the asked speed, growing with the lag (full at
+0.4 m), never holding back, at most K x 0.07 x M g; full for FULL M steps of each training process, gone by GONE,
+then no towed episodes, so a chunk's end and its gates are unhelped. ep_type "pulled" (controller and teacher skip
+it); the critic sees the pull (privileged block, as a push). The assisted-overspeed idea (Yu, Turk & Liu 2018). This
+is the kind of force `docs/hand_holds.md` "Don't: springs on the body" warns of; chosen anyway (the user, 2026-12-05):
+a pull forward along the run can't be hung on the way an upright spring or a guide to a spot can, at 0.07 g it holds
+up a ~4 degree lean at most, and the unhelped gates would show a towed gait. `runs/probe/open/pull_ab_run.ps1`:
+arms abU0 / abU1 (`SUMO_RUN_PULL=0.5`, defaults 1, 2, 4), both with `SUMO_RUN_TRACK_POW=2`, same gates and rule
+(`pull_decide.py`). Results: `runs/probe/open/pull_ab_report.txt` and the ladder.log NOTE.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
