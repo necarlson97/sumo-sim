@@ -1422,6 +1422,13 @@ the noise cap on the six feet target dims raised by ln K and their std lifted to
 placement), on every worker (one policy std; the rehearsed stages too). `runs/probe/open/feetnoise_ab_run.ps1`: arms
 abF0 / abF1 (K 3), both with squared tracking, the same gates and rule. The lessons of this whole investigation, as a
 method for the next gait: `docs/gait_exploration.md`.
+**Result: F0** (decided unattended 15:47, `runs/probe/open/feetnoise_ab_report.txt`). ramp_easy's hold 0.695 (F0) vs
+0.714 (F1) x top, +0.02 against the +0.05 asked; the run gate 0.05 / 0.05, hold 0.754 / 0.735; the other stages pooled
+46 vs 70 flips against F1 (p 0.03: goto_opponent 0.32 -> 0.16, walk_perturbed 0.80 -> 0.66, shikiri_rise up 0.30 ->
+0.44). Three times the feet's exploration didn't find longer footsteps in 5M and cost the rehearsed walks. Not applied.
+F0 came out identical to the noise-cap A/B's N0 in every gate number (the same start, recipe and seeds): training here
+is deterministic, so a control arm from the same start can be reused rather than trained again, and the spread between
+arms is a chaotic divergence from any change, not seed noise.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in

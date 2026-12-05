@@ -53,6 +53,7 @@ What we tried, and what it showed:
 | stretch asks: a share of ramps ask the gate's top, outside the difficulty controller (`SUMO_RUN_STRETCH`) | lost: hold speed down, other stages down. Paying for speed it can't reach yet didn't pull it up |
 | squared tracking below the ask (`SUMO_RUN_TRACK_POW=2`) | won narrowly (+0.05 x top). It lifted every type's training difficulty (asks 1.39 -> 1.73 m/s) but not the gate. Kept |
 | towed ramps: a fading pull toward a pacer at the gate's top (`SUMO_RUN_PULL`) | lost: helped speed didn't carry over unhelped |
+| the feet's target noise x 3 (`SUMO_NOISE_FEET=3`), from step 5's finding | lost: ramp_easy hold +0.02 x top, rehearsed walks down (p 0.03) |
 
 Lesson: a reward or help can't buy a movement the policy can't make stably. Steps 3-5 say which one
 you're in.
@@ -135,6 +136,10 @@ pull-back read at touchdown was part of an offset the stance phase depends on.
   between arms one A/B and 0.20 / 0.48 the next; goto_opponent 0.36 / 0.20. A change that only
   touches the run rung "winning" the other stages at p 0.001 was mostly that spread. Judge the
   rehearsed stages as a guard against harm, not as evidence for a run-rung change.
+- **Training is deterministic from the same start.** The feet-noise A/B's control arm (F0) matched the noise-cap
+  A/B's (N0) in every gate number: same snapshot, same recipe, same seeds. A control trained from the same start can be
+  reused instead of trained again, and the spread above comes from any change setting off a chaotic divergence, not from
+  seed noise.
 - **One A/B at a time on the ladder.** Every pipeline stops the ladder, copies the live run and later
   promotes into it, and each skips its promotion if it finds training running. Two at once (the
   noise-cap and feet-noise A/Bs, 2026-12-05) left one's verdict unapplied. Check
