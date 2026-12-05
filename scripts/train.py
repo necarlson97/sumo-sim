@@ -556,10 +556,28 @@ def _noise_cap(model, run_dir: str, k: float):
     else:
         cap = ls.detach().clone() - math.log(k)
         json.dump({"shrink": k, "log_std_cap": cap.cpu().tolist()}, open(path, "w"))
+    feet = _noise_feet()
+    if feet != 1.0:       # $SUMO_NOISE_FEET (2026-12-05 A/B): the feet's target dims' cap raised, their std lifted to it
+        from sumo.wrestler import A_TARGETS
+        dims = list(range(A_TARGETS.start + 6, A_TARGETS.start + 12))     # foot_l, foot_r x / y / z
+        cap = cap.clone()
+        cap[dims] += math.log(feet)
+        with torch.no_grad():
+            ls[dims] = torch.maximum(ls[dims], cap[dims])
+        print(f"feet target noise x {feet:g} ($SUMO_NOISE_FEET): their std now "
+              f"{[round(float(v), 4) for v in cap[dims].exp()]}", flush=True)
     with torch.no_grad():
         ls.copy_(torch.minimum(ls, cap))
     print(f"action noise capped: std mean {cap.exp().mean():.3f} (shrink {k:g})", flush=True)
     return NoiseCapCallback(cap)
+
+
+def _noise_feet() -> float:
+    """$SUMO_NOISE_FEET=K (2026-12-05, the run's stride A/B; 1 / unset = off): the --noise-shrink cap on the
+    feet's six target dims raised by ln K (their std x K) for this process, and their log-std lifted to it, so the
+    feet explore placements K x as far (the run's footsteps are the policy's own foot placement, explored 1-4 cm
+    under the caps: docs/gait_exploration.md). noise_cap.json keeps the shared caps; this rides on them each chunk."""
+    return float(os.environ.get("SUMO_NOISE_FEET", "") or 1.0)
 
 
 class NoiseCapCallback(BaseCallback):
@@ -772,6 +790,7 @@ def main():
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
                    # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
                    "switches": _stages.switches_now(),
+                   "noise_feet": _noise_feet(),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
     if args.dials:
         dials = diff_mod.parse_dials(args.dials)
