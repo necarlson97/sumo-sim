@@ -1398,8 +1398,15 @@ pelvis traces from the replays).** None pass; 12 fall, 18 are too slow. Two sepa
   m/s at that cadence needs ~0.8 m (the gait asks steps for body speed + `stride_lead` 0.53, ~0.78 m at 1.9 m/s).
   The feet's target slew (`RUN_FOOT_SPEED` 20 m/s) isn't what limits it. So the steps fall short of the gait's, and
   when the body goes faster the feet don't get out in front: speed past ~2 m/s is a fall in progress, as the user's
-  hunch had it. Open: whether the policy asks for the short steps (its foot targets, replay "reach") or asks for long
-  ones the leg doesn't reach.
+  hunch had it.
+- *Asked, not reached.* The reach rows (the asked foot targets, 173 touchdowns in the 30 replays): the asked step at
+  touchdown is 0.52 m and the landed one 0.57; the feet land where they're asked, a little past. Split live (the gate's
+  ramp, 4 per eval body, 145 touchdowns past 1.2 s, the same snapshot): the gait puts the swing foot's target 0.35 m
+  ahead of the hips, the policy's own offset takes 0.10 m off that on every body (0.24 asked, 0.31 landed), and its
+  walk command sits at 2.00 (p10-p90 1.91-2.12; the gait reads it as ~2.0 m/s) while the intent label asks 2.33 for the
+  2.46 m/s top (`Gait.command_for`; no clip: the space runs to 4). So the policy itself asks for the shorter stride
+  through both channels it has, and the legs deliver it. The feet's target dims explore almost nothing (`--noise-shrink
+  4` caps: std 0.8-4.5 cm), the walk command std 0.27.
 
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
