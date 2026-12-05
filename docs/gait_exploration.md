@@ -80,6 +80,15 @@ y up) for each failing episode:
 The replay grid (`res://replay_grid.tscn`) is worth a look by eye too. The user spotted towed episodes
 with visibly longer, steady strides, which told us longer strides were within reach.
 
+**The launch, phase by phase** (`runs/probe/open/launch_probe.py`: each control step of the first 2 s of the gate's
+ramps). Three checks tell asked from limited: each leg joint's strain (`MuscleModel.strain`, mean torque over the
+capacity now; near 1 means the muscles bind), the ground's horizontal over vertical force (near the friction
+coefficient means the floor binds), and the CoM's forward lead over the centre of pressure over its height (the
+acceleration follows g x that ratio). On the run rung strain sat at 0.3-0.6, friction far off, and the lead small:
+the posture held it back, and the gait asked for that posture (see experiments.md "What holds the launch back").
+Read the gait's terms by what they're indexed on: a gait timed and shaped by the body's current speed asks for a walk
+at the start of a launch.
+
 ## 4. Asked, or reached?
 
 A short footstep can be the policy asking for it or the leg failing to get there. The fixes differ:

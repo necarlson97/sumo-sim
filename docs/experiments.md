@@ -1430,6 +1430,30 @@ F0 came out identical to the noise-cap A/B's N0 in every gate number (the same s
 is deterministic, so a control arm from the same start can be reused rather than trained again, and the spread between
 arms is a chaotic divergence from any change, not seed noise.
 
+**What holds the launch back (2026-12-05, `runs/probe/open/launch_probe.py` on a copy of latest, the gate's ramps, 12
+per eval body: 28 from standing, 32 from shikiri; every control step of the first 2 s).** The tachiai is what the run is
+for, so the launch is the point, not a gate detail to ease. It is asked, not limited:
+- *Not the muscles, not the floor.* Leg joints' strain (mean torque over the muscle's capacity now) sits at 0.3-0.6
+  through the launch, never near 1; the feet's effort at 0.9-1.0; the ground's horizontal force is 0.1-0.2 of the
+  vertical (friction far off). From shikiri the first 0.1 s reaches ~5 m/s^2 (vertical force 2.4 mg, strain 0.6-0.8):
+  the body can push.
+- *The posture.* Standing starts: the CoM leads the centre of pressure by only 0.08-0.2 of its height over the first
+  second, and the acceleration follows it (a ~ g x lead / height: 1-2 m/s^2; 3 m/s^2 needs ~0.3). The chest-pelvis
+  lean is ~0 for 0.4 s and grows with the speed (to 20 deg at 1.2 s), the opposite of a sprint start, which leans
+  most while speeding up. From shikiri: a burst to 0.8 m/s in 0.1 s, then the body stands up (lean 63 -> 30 deg) and
+  the speed stalls at ~0.8 m/s for half a second: the rise from the crouch throws the tachiai's momentum away.
+- *The footsteps.* Standing: the 1st at 0.25 s and 5 cm (a weight shift), the 2nd at 0.70 s (0.29 m), then 0.5-0.7 m
+  at ~0.35 s apart, the walk's rhythm. From the 3rd the feet land 0.13-0.28 m ahead of the CoM, braking while it
+  should be driving; a sprint start lands them under or behind it.
+- *The gait asks for exactly this.* Its foot spot is 0.15-0.29 m ahead of the CoM from the 2nd footstep on, its period
+  is the walk's (0.78 s a stride) until the body's speed nears `v_jog`, and its lean comes in by the body's speed
+  (`lean_run`). Every part of the gait is indexed by how fast the body goes now, so at the start of a launch it asks
+  for an upright walk with the feet out in front, and the policy is paid to follow it (the gait clock's terms,
+  `guide_weight` 0.5 past the walk's speed, the intent label). The policy already sets its feet 0.05-0.15 m further
+  back than the gait asks (the "pull-back" read earlier as timid is the right way for a launch), but not enough.
+  So the gait has no launch: nothing in it asks for the lean, the quick short footsteps under the CoM, or staying low
+  out of shikiri that a fast start needs.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
