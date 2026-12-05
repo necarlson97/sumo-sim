@@ -137,12 +137,28 @@ LOCK_KNEE_W, LOCK_ELBOW_W = 0.05, 0.01
 # the arms and costs falls. The targets are clamped to reach instead (body_tune.BodyTune.reach_inset).
 
 
-def lock_units(knee_tau, elbow_angle, mass_scale: float) -> tuple[float, float]:
+# Bent elbows (2026-12-05, $SUMO_ELBOW_BEND=DEG[,W], unset: off): the elbow unit's free angle widened to DEG
+# and its weight set to W (default 0.04), each elbow waived while its hand grips. With the reach clamp the elbows
+# came off their stop (lock_check, runs/probe/lock/reach_1310.txt: median 25-33 deg, within 8 deg of straight
+# 0-33% of steps) but the hands are still asked past reach 93-100% of the time, mostly straight down: arms hung
+# at full length, bent only by gravity and the joints' give, which reads as locked. The 8 deg cost charges none
+# of that. At 45 deg / 0.04 the live policy's ~28 deg pays ~0.01 a step for both elbows, about what the 8 deg
+# cost charged the straight-armed policy (0.014-0.016); inside reach the exploration noise now bends the
+# elbow, so there is a gradient toward hands held in.
+def _elbow_bend(v: str):
+    if not v:
+        return None
+    parts = [float(x) for x in v.split(",")]
+    return math.radians(parts[0]), (parts[1] if len(parts) > 1 else 0.04)
+
+
+def lock_units(knee_tau, elbow_angle, mass_scale: float, elbow_free: float = LOCK_ELBOW_FREE) -> tuple[float, float]:
     """The locks cost's units before its weights: (knees, elbows), each summed over both sides.
     knee_tau: N m on each knee's straight stop (averaged over the control step); elbow_angle: rad
-    from straight."""
+    from straight; elbow_free: the angle from which an elbow costs nothing (LOCK_ELBOW_FREE, or the
+    bent-elbow switch's)."""
     k = np.minimum(np.asarray(knee_tau, float) / (LOCK_TAU * mass_scale), LOCK_CAP)
-    e = np.maximum(1.0 - np.asarray(elbow_angle, float) / LOCK_ELBOW_FREE, 0.0) ** 2
+    e = np.maximum(1.0 - np.asarray(elbow_angle, float) / elbow_free, 0.0) ** 2
     return float(np.sum(np.maximum(k, 0.0))), float(np.sum(e))
 
 
@@ -298,6 +314,8 @@ class Stage:
     # the episodes (drawn by `cut_draw` at reset) run on to max_time, keeping the critic's value of
     # what comes after grounded in real returns; judged episodes are never cut.
     early_cut = os.environ.get("SUMO_EARLY_CUT", "") == "1"
+    # bent elbows ($SUMO_ELBOW_BEND, _elbow_bend): (free angle rad, weight) or None (the 8 deg lock cost)
+    elbow_bend = _elbow_bend(os.environ.get("SUMO_ELBOW_BEND", ""))
     cut_keep = 0.25
     cut = False
     _cuttable = False
@@ -589,6 +607,10 @@ class Stage:
         elbow = [float(d.qpos[w.qadr[k]] - w.q_lo[k]) for k in w.elbow_idx]
         knees, elbows = lock_units(w.knee_stop, elbow, w.mass_scale)
         t["lock_knee"], t["lock_elbow"] = -LOCK_KNEE_W * knees, -LOCK_ELBOW_W * elbows
+        if self.elbow_bend is not None:   # bent elbows: a gripping hand's elbow waived (straightened, it pulls)
+            free, wb = self.elbow_bend
+            free_arm = [e for e, g in zip(elbow, w.grips) if not g.active]
+            t["lock_elbow"] = -wb * (lock_units([0.0], free_arm, 1.0, free)[1] if free_arm else 0.0)
         total += t["cocon"]
         total += t["lock_knee"] + t["lock_elbow"]
         return total
@@ -4718,6 +4740,7 @@ SWITCHES = {
     "SUMO_RUN_STRETCH": [(Run, "stretch_share", lambda v: float(v or 0.0))],
     "SUMO_RUN_TRACK_POW": [(Run, "track_power", lambda v: float(v or 1.0))],
     "SUMO_RUN_PULL": [(Run, "pull_spec", _pull_spec)],
+    "SUMO_ELBOW_BEND": [(Stage, "elbow_bend", _elbow_bend)],
 }
 
 

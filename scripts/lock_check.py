@@ -176,8 +176,9 @@ def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
     kt = np.array([r[1] for r in steps["knee"]]).reshape(-1, 2)
     ea = np.radians(np.array([r[0] for r in steps["elbow"]])).reshape(-1, 2)
     ku = np.array([S.lock_units(a, [1.0, 1.0], w.mass_scale)[0] for a in kt])
-    eu = np.array([S.lock_units([0.0, 0.0], a, w.mass_scale)[1] for a in ea])
-    out["cost"] = {"knee": float(ku.mean()) * S.LOCK_KNEE_W, "elbow": float(eu.mean()) * S.LOCK_ELBOW_W,
+    free, ew = S.Stage.elbow_bend or (S.LOCK_ELBOW_FREE, S.LOCK_ELBOW_W)   # ($SUMO_ELBOW_BEND; grips not waived here)
+    eu = np.array([S.lock_units([0.0, 0.0], a, w.mass_scale, free)[1] for a in ea])
+    out["cost"] = {"knee": float(ku.mean()) * S.LOCK_KNEE_W, "elbow": float(eu.mean()) * ew,
                    "knee_on": float(np.mean(ku > 0)), "elbow_on": float(np.mean(eu > 0)),
                    "knee_max": float(ku.max(initial=0.0)) * S.LOCK_KNEE_W}
     ra = np.array(reach).reshape(-1)
