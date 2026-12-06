@@ -1486,6 +1486,38 @@ pelvis, feet back by height x a / g; docs/running.md "The acceleration lean" has
 1.54 -> 1.86 m/s, standing falls 0.18 -> 0.71; trunk alone no faster, falls 0.32; all at half 0.54; none moved the
 speed at 0.5 s. Not A/B'd: far more harm untrained than the launch phase, which lost trained.
 
+### Why does the lunge stall? (2026-12-05)
+
+The run rung's lunge (a race from shikiri to a finish line; its success wants 0.375 x k m by 0.5 s, a held 3 m/s^2) is
+the drill for the launch, but its training difficulty has sat at 0.27-0.39 for ~1.3B steps (now 0.273: 0.175 m by
+0.5 s and a top of 0.31 of the Froude speed asked) while every other run type climbed past 0.4.
+`runs/probe/open/lunge_probe.py MODEL train|gate N` runs lunges as training runs them (the rung's dials, the lunge's own
+dial values, randomized bodies) or as the gate does, and splits each episode's outcome, checks and pay. On the policy of
+20:27 (120 training lunges, 60 gate):
+
+| outcome (training) | share | ends at | return | head cost | launch pay | paid back | bonus |
+|---|---|---|---|---|---|---|---|
+| success | 34% | 2.8 s | +14 | -44 | +33 | 0 | +30 |
+| fell before the line | 41% | 1.55 s | -49 | -28 | +18 | -26 | 0 |
+| out of the ring before the line | 16% | 2.6 s | -85 | -43 | +32 | -59 | 0 |
+| finished, a check failed (d05 short) | 9% | 3.4 s | +12 | -49 | +37 | 0 | +30 |
+
+- **The launch isn't what fails at training difficulty.** 80% cover the asked 0.18 m by 0.5 s (mean 0.24). Falls and
+  outs (57%) hold success at 0.34, under what the difficulty controller needs to climb.
+- **The policy has one launch, whatever is asked.** 0.24 m by 0.5 s asked 1.29 m/s, 0.25 m asked 2.5 m/s (the gate needs
+  0.386); the speed in the first 0.5 s is the same to the cm/s. At the gate 67% fall and none pass.
+- **The finish line is a trap for a running finish.** The out-of-ring lunges were within 0-0.5 m of the line, a foot's
+  site at 2.13-2.25 m from the centre (the ring 2.27 m; the toe reaches past it), hips drifting 0.4-1.7 m sideways
+  off the lunge's line. `lunge_margin` (0.35 m inside the bales) is less than a running foot reaches ahead of the
+  hips, and the sideways drift shrinks it further. It's the worst outcome (-85): the launch pay comes back grown by
+  1 / gamma per step, and the longer and faster the run, the likelier.
+- **The head cost is a flat time tax.** `Stage.posture_terms` "head" ((head acc / 5 m/s^2)^2, capped at 4, x 0.1) costs
+  ~-15/s through every lunge, about all the launch pay. Over the run's ramp, walking and stand episodes
+  (`runs/probe/open/head_speed.py`) it's -0.19 a step standing still (29% of steps at its cap), -0.28 to -0.31 from
+  0.3 to 2.2 m/s, -0.37 past 2.2 (79% at the cap): the measure's floor is already near the cap, so it says little about
+  the head and taxes time, a little more at speed. drills_simple met the same in 2026-11 and got `head_window` /
+  `head_allow` (sustained jitter only); the run has neither.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
