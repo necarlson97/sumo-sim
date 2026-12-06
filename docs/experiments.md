@@ -1481,6 +1481,11 @@ gate's 3 m/s^2 is 1.5 m/s at 0.5 s), and 5M steps didn't teach the policy to kee
 0.44). Quicker steps, lower hips and feet set back don't by themselves make the early push harder; what the first
 half second lacks is still the CoM's lead over the feet.
 
+**The acceleration lean, untrained (2026-12-05 20:30).** A lean sized to the asked acceleration (atan(a/g) on trunk and
+pelvis, feet back by height x a / g; docs/running.md "The acceleration lean" has the table). Feet back: speed at 1.2 s
+1.54 -> 1.86 m/s, standing falls 0.18 -> 0.71; trunk alone no faster, falls 0.32; all at half 0.54; none moved the
+speed at 0.5 s. Not A/B'd: far more harm untrained than the launch phase, which lost trained.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.

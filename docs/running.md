@@ -365,6 +365,32 @@ Trained 5M (2026-12-05) it lost: the gate's ramp hold 0.743 x the top against 0.
 standing starts faster from 1.2 s (1.84 vs 1.61 m/s) but not in the first second, shikiri starts falling 0.78 vs
 0.44 (docs/experiments.md "Fifth A/B"). Left in, off by default (`launch_gap` 0).
 
+## The acceleration lean
+
+Built 2026-12-05 after the launch phase lost (gait.py `accel_lean`, `accel_pitch`, `accel_feet`; off by default). A body
+speeding up at a leans with its CoM ahead of its feet by height x a / g. The gait reads the asked acceleration off the
+command: the smoothed rate of the asked speed (`accel_tau` 0.15 s), no more than closes the gap to the body's speed in
+`accel_gap_tau` (0.4 s), capped at `accel_max` (4 m/s^2); `accel_rate=0` takes the gap's alone. Of the lean angle
+atan(a / g), `accel_lean` x it goes on the trunk (the upright helper), `accel_pitch` x it on the pelvis; `accel_feet` x
+height x a / g sets both feet back. It ends as the ask stops rising (0.83 s into the gate's ramp) or the body catches up.
+
+Untrained, on the gate's ramps (60 per variant, the same seeds, the policy of 20:27; `runs/probe/open/accel_probe.sh`):
+
+| variant | stand fell | v@0.5 | v@0.85 | v@1.2 | shikiri fell |
+|---|---|---|---|---|---|
+| off | 0.18 | 0.60 | 1.07 | 1.54 | 0.44 |
+| trunk 1 | 0.32 | 0.59 | 1.10 | 1.50 | 0.59 |
+| feet 1 | 0.71 | 0.59 | 1.22 | 1.86 | 0.75 |
+| trunk, pelvis, feet 1 | 0.89 | 0.59 | 1.04 | 1.82 | 0.88 |
+| all 0.5 | 0.54 | 0.67 | 0.99 | 1.76 | 0.66 |
+| all 1, by the gap (`accel_rate=0`, `accel_until=1.8`) | 1.00 | 0.59 | 1.09 | 1.89 | 0.97 |
+
+The feet set back give the speed (from 0.85 s), and the lean then carries on into a dive (42 deg of trunk by 1.2 s).
+Nothing moves the first half second: the asked acceleration only builds from ~0.3 s, once the command leaves its dead
+zone and the smoothing catches up, while the body's lead is already 0.10 m at 0.1 s (~1 m/s^2). Every variant fell far
+more than the launch phase did untrained (0.29 against 0.25), and that one still lost trained, so this went no further
+than the probe. A lean the gait imposes is one the policy's own footsteps, tuned without it, fight.
+
 ## The lunge (a `run` episode type)
 
 Built 2026-11-23 as `stages.Run`'s "lunge" type (20% of episodes; its docstring has the
