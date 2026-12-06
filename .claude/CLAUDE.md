@@ -722,7 +722,15 @@ on the ladder: not on the live run mid humanization window (docs/capacity.md).
 `docs/gait_exploration.md`: the order of questions for a gait that plateaus below its gate (learner health and
 noise caps, what training asks and pays, the gate's failures split into launch and cruise, asked vs reached, forcing a
 channel on paired seeds), with the tools for each and what the run rung's 2026-12-05 plateau taught (A/B pitfalls
-included). Read it before A/B-ing a reward or help for a gait.
+included). Read it before A/B-ing a reward or help for a gait. Any A/B of a training change goes in three
+phases, each with its own rule written first (`docs/ab_testing.md`): does it bring about the behaviour (run-only
+arms, the target episode type, a metric that counts the behaviour even when the episode then fails, unhelped), what
+it costs the rest (full recipe, a guard against harm), and does it recover (promoted with a rollback point and a
+deadline). Run them through the A/B queue, `scripts\ab_queue.py` (`add SPEC`, `status`, `wait NAME` in the
+background to hear the verdict, `run --dry`): one at a time in the order queued, several sessions each waiting on
+their own; it stops and relaunches the ladder, promotes, and keeps probation. The ladder's `$SUMO_*` switches
+live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads it).
+Don't write new `runs/probe/open/*_ab_run.ps1` pipelines.
 
 ## Can the legs swing a run? (muscle limits)
 
@@ -766,7 +774,12 @@ it ever saw each rung, halfway, and as passed; written once, never overwritten. 
 them as rungs start and pass; `.venv\Scripts\python.exe scripts\milestones.py [--extract [--dry]]`
 lists them and fills in missing ones by tracing the folder line to today's policy (a run's first
 checkpoint has its parent's weights). Before pruning a rung's checkpoints or archived attempts,
-make sure its milestones exist: they are what extraction reads.
+make sure its milestones exist: they are what extraction reads. The montage itself is `res://training_montage.tscn`
+(rung boxes; the task tick under them runs into a border round the screen, the policy tick over
+them curves up to A's card; marks coloured pass / fail; "?" over the head for an ask the policy
+never heard; `-- --tick=passed_stand --task=run:lunge [--shot=F:\abs\out.png --at=S]`), playing
+`scripts\montage.py --record` replays (`runs/montage/<wrestler>/`, idempotent: records what's
+missing; pre-humanization policies run on `body_tune.PAST`).
 
 ## Snapshots (continuing a bout)
 

@@ -1,0 +1,817 @@
+"""The A/B queue: A/Bs of a training change, queued by any session and run one after another on the
+ladder's live run, each decided by a rule written before its results (`docs/ab_testing.md`).
+
+    ab_queue.py add SPEC.json [--front] [--no-start]   queue an A/B (and start the runner if none is)
+    ab_queue.py check SPEC.json                        validate a spec without queueing it
+    ab_queue.py status [NAME]                          the queue, or one A/B's status.json
+    ab_queue.py wait NAME [--final]                    block until NAME is decided (--final: past probation)
+    ab_queue.py cancel NAME                            take a queued A/B out
+    ab_queue.py run [--dry] [--now]                    the runner (`add` starts it; --dry prints the plan)
+    ab_queue.py switches [VAR=VALUE ...] [--env]       show / set the ladder's switches by hand (--env: as
+                                                       VAR=value lines, every switch, for ladder_switches.ps1)
+
+Everything lives in runs/ab_queue/: one folder per A/B (spec.json, its decide scripts, status.json,
+results.json, arm training logs), runner.log, and **switches.json**: the ladder's $SUMO_* switches,
+the one place they are kept (ladder_switches.ps1 reads it, every arm starts from it, a promotion
+writes the winner's changes into it; switches_history.jsonl records each change).
+
+A spec (JSON; paths relative to the spec's folder):
+
+    {"name": "elbow45",                     # [a-z0-9_]+, unique in the queue
+     "phase": "behaviour" | "cost",         # phase 1 (never promotes) or phase 2 (promotes the winner)
+     "question": "...",                     # one line, for the log
+     "control": "c",
+     "arms": {"c": {}, "e": {"switches": {"SUMO_ELBOW_BEND": "45"}, "args": ["--ent-coef", "0.003"]}},
+     "steps": 5000000,                      # per arm (default 5M)
+     "evals": [{"name": "run", "stage": "run"},
+               {"name": "ramp_easy", "stage": "run", "episodes": 30,          # per eval body
+                "set": {"Run.types": {"ramp": 1.0}, "Run.accel": 1.3}}],      # class attrs in sumo.stages
+     "probes": [{"name": "lock", "cmd": ["scripts/lock_check.py", "--model", "{model}", "--stages",
+                 "run", "--n", "6", "--json", "{out}"]}],                      # optional, per row
+     "decide": "decide.py",                 # python decide.py results.json -> {"winner": ARM, "why": ...}
+     "next": "phase2.json",                 # behaviour only: queued right after this one on a pass
+     "probation": {"chunks": 4, "decide": "probation.py", "evals": [...]},    # cost only: phase 3
+     "stage": "run",                        # optional: fail rather than run on another rung
+     "stop": "chunk" | "now"}               # wait for the ladder's chunk to end (default) or not
+
+Phase 1 arms train without rehearsal or the anchor (the ladder's train line stripped), so they are
+never promoted: the A/B passes when the decide script picks an arm other than the control. Phase 2
+arms train on the ladder's full recipe; a winner other than the control is promoted (the live run
+archived as runs/<run>_vN, the arm moved in, its switches written to switches.json). With
+"probation" the promoted change then trains on the ladder for `chunks` chunks while the queue waits;
+then the live policy ("now") is judged against the snapshot from before the promotion ("rollback")
+by the probation decide script ({"keep": bool, "why": ...}), and if not kept the run and switches
+are rolled back.
+
+Every row is evaluated with its own switches (the start and rollback rows with the switches they
+trained under), as the ladder would judge it. Decide scripts read results.json through `sumo.ab`.
+A/Bs run in the order queued (--front: next); a probation blocks the queue until it is judged,
+since later A/Bs would build on a change that may be rolled back."""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import sumo  # noqa: F401,E402  (opts this process and its workers out of power throttling)
+
+Q = os.path.join(ROOT, "runs", "ab_queue")
+SWITCHES_FILE = os.path.join(Q, "switches.json")
+HISTORY_FILE = os.path.join(Q, "switches_history.jsonl")
+RUNNER_FILE = os.path.join(Q, "runner.json")
+RUNNER_LOG = os.path.join(Q, "runner.log")
+LADDER_LOG = os.path.join(ROOT, "runs", "ladder.log")
+LIVE = os.path.join(ROOT, "runs", "_live")
+PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+LADDER_PS1 = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches.ps1")
+OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
+# Cleared in every arm as make_arm.py did (the human schedule's knobs, now at their goal)
+CLEARED = ["SUMO_OPEN_LIMITS", "SUMO_TARGET_FILTER", "SUMO_PD_RAMP", "SUMO_HUMAN_STATE", "SUMO_OPEN_RAMP",
+           "SUMO_OPEN_K", "SUMO_PD_K", "SUMO_TARGET_JITTER", "SUMO_TARGET_FIR"]
+# Switches outside stages.SWITCHES that training reads too
+EXTRA_SWITCHES = ["SUMO_GAIT_SET", "SUMO_NOISE_FEET"]
+REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
+SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
+SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt", "ab_human_copy.json")
+DONE = ("decided", "kept", "rolled_back", "failed", "cancelled", "interrupted")
+POLL = 15
+
+
+# ---------------------------------------------------------------- small helpers
+
+def now() -> str:
+    return dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def say(msg: str):
+    print(f"{now()}  {msg}", flush=True)
+
+
+def read_json(path, default=None):
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=1)
+    os.replace(tmp, path)
+
+
+def note(msg: str):
+    """A NOTE line in runs/ladder.log (where the ladder's history is read)."""
+    with open(LADDER_LOG, "a", encoding="utf-8") as f:
+        f.write(f"{now()}  NOTE: {msg}\n")
+    say("NOTE: " + msg)
+
+
+def switch_names() -> list[str]:
+    """Every $SUMO_* switch: stages.SWITCHES (read from the source: importing stages would apply
+    this process's environment), the extras, and whatever switches.json has."""
+    src = open(os.path.join(CODE, "sumo", "stages.py"), encoding="utf-8").read()
+    block = src[src.index("\nSWITCHES = {"):]
+    block = block[:block.index("\n}")]
+    names = re.findall(r'"(SUMO_[A-Z0-9_]+)":', block)
+    return sorted(set(names) | set(EXTRA_SWITCHES) | set(read_switches()))
+
+
+def read_switches() -> dict:
+    return read_json(SWITCHES_FILE, {}) or {}
+
+
+def write_switches(new: dict, why: str):
+    old = read_switches()
+    new = {k: str(v) for k, v in sorted(new.items()) if str(v) != ""}
+    write_json(SWITCHES_FILE, new)
+    with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": now(), "why": why, "before": old, "after": new}) + "\n")
+
+
+def with_changes(base: dict, changes: dict) -> dict:
+    out = dict(base)
+    for k, v in changes.items():
+        if str(v) == "":
+            out.pop(k, None)
+        else:
+            out[k] = str(v)
+    return out
+
+
+def env_for(switches: dict, wrestler: str | None = None, human: bool = False) -> dict:
+    """This process's environment with every switch cleared and then `switches` set."""
+    env = dict(os.environ)
+    for k in CLEARED + switch_names():
+        env[k] = ""
+    env.update({k: str(v) for k, v in switches.items()})
+    if wrestler:
+        env["SUMO_WRESTLER"] = wrestler
+        hj = os.path.join(LIVE, f"{wrestler}_human.json")
+        if human and os.path.exists(hj):
+            env["SUMO_HUMAN_STATE"] = hj
+    return env
+
+
+# ---------------------------------------------------------------- processes
+
+def procs() -> list[tuple[int, str]]:
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
+                         capture_output=True, text=True).stdout
+    rows = json.loads(out or "[]")
+    return [(int(p["ProcessId"]), p.get("CommandLine") or "") for p in rows if int(p["ProcessId"]) != os.getpid()]
+
+
+def matching(pat: str) -> list[int]:
+    r = re.compile(pat)
+    return [pid for pid, cmd in procs() if r.search(cmd)]
+
+
+def ladder_pids() -> list[int]:
+    return matching(r"ladder\.py|ladder_post_human\.ps1|ladder_switches\.ps1")
+
+
+def train_pids(run: str) -> list[int]:
+    return matching(rf"train\.py.*--run-name {re.escape(run)}(\s|$)")
+
+
+def kill_tree(pid: int):
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+
+
+def launch_detached(cmdline: str, cwd: str = ROOT):
+    """Start a process outside this one's job (WMI), hidden, so it outlives the session that ran us."""
+    ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
+          "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
+          "@{CommandLine=$env:AB_CMD; CurrentDirectory=$env:AB_CWD; ProcessStartupInformation=$si}; "
+          "Write-Output $r.ProcessId")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                         env=dict(os.environ, AB_CMD=cmdline, AB_CWD=cwd))
+    return out.stdout.strip()
+
+
+def runner_alive() -> int | None:
+    r = read_json(RUNNER_FILE)
+    if not r:
+        return None
+    pid = int(r.get("pid", 0))
+    return pid if any(p == pid and "ab_queue.py" in c and " run" in c for p, c in procs()) else None
+
+
+def start_runner():
+    if runner_alive():
+        return
+    pid = launch_detached(f'"{PY}" "{os.path.abspath(__file__)}" run')
+    print(f"runner started (pid {pid}); its log: {RUNNER_LOG}")
+
+
+# ---------------------------------------------------------------- the ladder
+
+def ladder_train_line() -> dict:
+    """The ladder's last `train <stage>:` line: stage, run name, args, wrestler."""
+    last = None
+    for line in open(LADDER_LOG, encoding="utf-8"):
+        m = re.search(r"  train (\S+): (--stage (\S+) --run-name (\S+) .*)$", line)
+        if m:
+            last = m
+    if not last:
+        raise SystemExit("no `train <stage>:` line in runs/ladder.log")
+    args = last.group(2).strip()
+    w = re.search(r"--wrestler (\S+)", args)
+    return {"stage": last.group(3), "run": last.group(4), "args": args, "wrestler": w.group(1) if w else None}
+
+
+def stop_ladder(run: str, mode: str, dry=False) -> bool:
+    """Stop the ladder: after its running chunk ends (mode "chunk") or now. True if it was running."""
+    if not ladder_pids() and not train_pids(run):
+        return False
+    if dry:
+        say(f"[dry] would stop the ladder ({'after its chunk' if mode == 'chunk' else 'now'})")
+        return True
+    if mode == "chunk" and train_pids(run):
+        say(f"waiting for the ladder's chunk ({run}) to end")
+        while train_pids(run):
+            time.sleep(POLL)
+    for pid in ladder_pids():
+        kill_tree(pid)
+    time.sleep(5)
+    for pid in train_pids(run):       # a chunk that started in the gap
+        kill_tree(pid)
+    time.sleep(5)
+    say("ladder stopped")
+    return True
+
+
+def relaunch_ladder():
+    if ladder_pids():
+        return
+    out = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches_out.txt")
+    err = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches_err.txt")
+    pid = launch_detached(f'cmd /c powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File "{LADDER_PS1}" '
+                          f'> "{out}" 2> "{err}"')
+    say(f"ladder relaunched (pid {pid}), switches {read_switches()}")
+
+
+def snapshot(src_dir: str, dst: str):
+    os.makedirs(dst, exist_ok=True)
+    for f in SNAP_FILES:
+        shutil.copy2(os.path.join(src_dir, f), dst)
+
+
+def archive_name(run: str) -> str:
+    base = os.path.join(ROOT, "runs")
+    ns = [int(m.group(1)) for d in os.listdir(base) for m in [re.fullmatch(re.escape(run) + r"_v(\d+)", d)] if m]
+    return os.path.join(base, f"{run}_v{max(ns + [9]) + 1}")
+
+
+# ---------------------------------------------------------------- specs and the queue
+
+def item_dir(name: str) -> str:
+    return os.path.join(Q, name)
+
+
+def validate(spec: dict, here: str, nested=False) -> list[str]:
+    err = []
+    name = spec.get("name", "")
+    if not re.fullmatch(r"[a-z0-9_]+", name or ""):
+        err.append(f"name {name!r}: [a-z0-9_]+")
+    elif not nested and os.path.exists(item_dir(name)):
+        err.append(f"name {name!r} is taken (runs/ab_queue/{name})")
+    if spec.get("phase") not in ("behaviour", "cost"):
+        err.append("phase: behaviour or cost")
+    arms = spec.get("arms") or {}
+    if len(arms) < 2:
+        err.append("arms: at least two")
+    if spec.get("control") not in arms:
+        err.append("control: one of the arms")
+    known = set(switch_names())
+    for a, d in arms.items():
+        if not re.fullmatch(r"[A-Za-z0-9]+", a):
+            err.append(f"arm {a!r}: letters and digits only")
+        for k in (d.get("switches") or {}):
+            if k not in known:
+                err.append(f"arm {a}: unknown switch {k} (stages.SWITCHES, {EXTRA_SWITCHES})")
+        if not isinstance(d.get("args", []), list):
+            err.append(f"arm {a}: args is a list")
+    evs = spec.get("evals") or []
+    if not evs:
+        err.append("evals: at least one")
+    for e in evs + (spec.get("probation") or {}).get("evals", []):
+        if not e.get("name") or not e.get("stage"):
+            err.append(f"eval {e}: name and stage")
+        for k in (e.get("set") or {}):
+            if k.count(".") != 1:
+                err.append(f"eval {e.get('name')}: set key {k!r} is Class.attr")
+    for key in ("decide",):
+        if not spec.get(key) or not os.path.exists(os.path.join(here, spec[key])):
+            err.append(f"{key}: a script beside the spec")
+    if spec.get("next"):
+        if spec["phase"] != "behaviour":
+            err.append("next: only a behaviour A/B queues a next phase")
+        p = os.path.join(here, spec["next"])
+        nxt = read_json(p)
+        if nxt is None:
+            err.append(f"next: {p} unreadable")
+        else:
+            err += [f"next: {e}" for e in validate(nxt, os.path.dirname(p), nested=True)]
+    if spec.get("probation"):
+        pr = spec["probation"]
+        if spec["phase"] != "cost":
+            err.append("probation: only a cost A/B is promoted")
+        if not isinstance(pr.get("chunks"), int) or pr["chunks"] < 1:
+            err.append("probation.chunks: a whole number of ladder chunks")
+        if not pr.get("decide") or not os.path.exists(os.path.join(here, pr["decide"])):
+            err.append("probation.decide: a script beside the spec")
+    if spec.get("stop", "chunk") not in ("chunk", "now"):
+        err.append("stop: chunk or now")
+    return err
+
+
+def install(spec_path: str, order: float, front=False) -> str:
+    """Copy a spec and the scripts it names into runs/ab_queue/<name>/ and queue it."""
+    here = os.path.dirname(os.path.abspath(spec_path))
+    spec = read_json(spec_path)
+    d = item_dir(spec["name"])
+    os.makedirs(d)
+    for key in ("decide",):
+        shutil.copy2(os.path.join(here, spec[key]), d)
+        spec[key] = os.path.basename(spec[key])
+    if spec.get("probation"):
+        shutil.copy2(os.path.join(here, spec["probation"]["decide"]), d)
+        spec["probation"]["decide"] = os.path.basename(spec["probation"]["decide"])
+    if spec.get("next"):
+        nd = os.path.join(d, "next")
+        os.makedirs(nd)
+        src = os.path.join(here, spec["next"])
+        nxt = read_json(src)
+        nh = os.path.dirname(src)
+        for p in [nxt["decide"]] + ([nxt["probation"]["decide"]] if nxt.get("probation") else []):
+            shutil.copy2(os.path.join(nh, p), nd)
+        nxt["decide"] = os.path.basename(nxt["decide"])
+        if nxt.get("probation"):
+            nxt["probation"]["decide"] = os.path.basename(nxt["probation"]["decide"])
+        write_json(os.path.join(nd, "spec.json"), nxt)
+        spec["next"] = "next/spec.json"
+    write_json(os.path.join(d, "spec.json"), spec)
+    write_json(os.path.join(d, "status.json"), {"name": spec["name"], "state": "queued", "queued": now(),
+                                                "order": order, "phase": spec["phase"]})
+    return d
+
+
+def items() -> list[dict]:
+    out = []
+    if not os.path.isdir(Q):
+        return out
+    for n in os.listdir(Q):
+        s = read_json(os.path.join(Q, n, "status.json"))
+        if s:
+            out.append(s)
+    return sorted(out, key=lambda s: s.get("order", 0))
+
+
+def set_status(name: str, **kw) -> dict:
+    p = os.path.join(item_dir(name), "status.json")
+    s = read_json(p, {})
+    s.update(kw)
+    write_json(p, s)
+    return s
+
+
+def next_order(front=False) -> float:
+    os_ = [s.get("order", 0) for s in items()]
+    if not os_:
+        return 1.0
+    if front:
+        queued = [s.get("order", 0) for s in items() if s["state"] == "queued"]
+        return (min(queued) if queued else max(os_) + 1) - 1.0
+    return max(os_) + 1.0
+
+
+# ---------------------------------------------------------------- evaluation
+
+def _eval_job(a):
+    """One eval of one row in its own process (ProcessPoolExecutor, one job per process)."""
+    ev, row, model, env, wrestler, out = a
+    os.environ.update(env)
+    sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
+    os.chdir(ROOT)
+    import ladder
+    from sumo import stages
+    ladder.WRESTLER = wrestler
+    for k, v in (ev.get("set") or {}).items():
+        cls, attr = k.split(".")
+        setattr(getattr(stages, cls), attr, v)
+    res = ladder.rounded(ladder._regress_one((ev["stage"], model, wrestler, False, ev.get("episodes"))))
+    write_json(out, res)
+    return ev["name"], row, res["success"]
+
+
+def evaluate(d: str, evals: list, rows: dict, wrestler: str, workers=12) -> dict:
+    """rows: {row: (model zip, switches)}. Results cached in d/evals/<eval>_<row>.json."""
+    from concurrent.futures import ProcessPoolExecutor
+    od = os.path.join(d, "evals")
+    os.makedirs(od, exist_ok=True)
+    jobs = []
+    for ev in evals:
+        for row, (model, sw) in rows.items():
+            out = os.path.join(od, f"{ev['name']}_{row}.json")
+            if not os.path.exists(out):
+                jobs.append((ev, row, model, env_for(sw, wrestler, human=True), wrestler, out))
+    if jobs:
+        say(f"evaluating {len(jobs)} jobs")
+        with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as ex:
+            for name, row, s in ex.map(_eval_job, jobs):
+                say(f"  {name} {row}: success {s:.3f}")
+    return {ev["name"]: {row: read_json(os.path.join(od, f"{ev['name']}_{row}.json")) for row in rows} for ev in evals}
+
+
+def run_probes(d: str, probes: list, rows: dict, wrestler: str) -> dict:
+    out = {}
+    for pr in probes or []:
+        out[pr["name"]] = {}
+        for row, (model, sw) in rows.items():
+            js = os.path.join(d, "evals", f"probe_{pr['name']}_{row}.json")
+            if not os.path.exists(js):
+                cmd = [c.replace("{model}", model).replace("{out}", js).replace("{row}", row) for c in pr["cmd"]]
+                if cmd[0].endswith(".py"):
+                    cmd = [PY] + cmd
+                say(f"probe {pr['name']} {row}")
+                subprocess.run(cmd, cwd=ROOT, env=env_for(sw, wrestler, human=True))
+            out[pr["name"]][row] = read_json(js)
+    return out
+
+
+def decide(d: str, script: str, results: dict) -> dict:
+    rp = os.path.join(d, "results.json" if "rollback" not in results["rows"] else "probation_results.json")
+    write_json(rp, results)
+    r = subprocess.run([PY, os.path.join(d, script), rp], cwd=ROOT, capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise RuntimeError(f"{script} printed no verdict: {r.stdout[-500:]} {r.stderr[-1500:]}")
+
+
+# ---------------------------------------------------------------- one A/B
+
+def arm_args(line: dict, arm_dir: str, arm_run: str, spec: dict, arm: dict) -> str:
+    src = os.path.join(LIVE, line["run"])
+    args = line["args"].replace(src + "\\", arm_dir + "\\")
+    args = args.replace(f"--run-name {line['run']} ", f"--run-name {arm_run} ")
+    hj = os.path.join(arm_dir, "human.json")
+    args = re.sub(r"--human \S+", lambda m: f"--human {hj} --human-hold", args)
+    args = re.sub(r"--steps \d+", f"--steps {int(spec.get('steps', 5_000_000))}", args)
+    if spec["phase"] == "behaviour":
+        args = re.sub(REHEARSE, "", args)
+    return (args + " " + " ".join(arm.get("args") or [])).strip()
+
+
+def make_arm(line: dict, arm_dir: str):
+    src = os.path.join(LIVE, line["run"])
+    os.makedirs(arm_dir)
+    for f in os.listdir(src):
+        if f in SKIP_COPY:
+            continue
+        p = os.path.join(src, f)
+        (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, os.path.join(arm_dir, f))
+    hj = os.path.join(LIVE, f"{line['wrestler']}_human.json")
+    if os.path.exists(hj):
+        shutil.copy2(hj, os.path.join(arm_dir, "human.json"))
+
+
+def run_ab(name: str, dry=False, stop_now=False) -> bool:
+    """One queued A/B start to finish. Returns whether it stopped the ladder."""
+    d = item_dir(name)
+    spec = read_json(os.path.join(d, "spec.json"))
+    line = ladder_train_line()
+    run, wrestler = line["run"], line["wrestler"]
+    if spec.get("stage") and spec["stage"] != line["stage"]:
+        raise RuntimeError(f"written for the {spec['stage']} rung, but the ladder is on {line['stage']}")
+    base = read_switches()
+    arms = spec["arms"]
+    plan = {a: {"dir": os.path.join(LIVE, f"{run}_{name}_{a}"), "run": f"{run}_{name}_{a}",
+                "switches": with_changes(base, a_.get("switches") or {})} for a, a_ in arms.items()}
+    for a, p in plan.items():
+        p["args"] = arm_args(line, p["dir"], p["run"], spec, arms[a])
+    if dry:
+        say(f"[dry] A/B {name} ({spec['phase']}): {spec.get('question', '')}")
+        say(f"[dry] ladder rung {line['stage']}, live run {run}, wrestler {wrestler}; switches {base}")
+        for a, p in plan.items():
+            say(f"[dry] arm {a}{' (control)' if a == spec['control'] else ''}: {p['dir']}")
+            say(f"[dry]   switches {p['switches']}")
+            say(f"[dry]   train.py {p['args']}")
+        say(f"[dry] evals {[e['name'] for e in spec['evals']]} on rows start + {list(arms)}; probes "
+            f"{[p['name'] for p in spec.get('probes') or []]}; decide {spec['decide']}")
+        say(f"[dry] then: " + ("no promotion (phase 1)" + (f"; on a pass, queue {spec['next']}" if spec.get('next') else "")
+                                if spec["phase"] == "behaviour" else
+                                "promote the winner" + (f", probation {spec['probation']['chunks']} chunks"
+                                                        if spec.get('probation') else "")))
+        stop_ladder(run, "now" if stop_now or spec.get("stop") == "now" else "chunk", dry=True)
+        return False
+
+    for a, p in plan.items():
+        if os.path.exists(p["dir"]):
+            raise RuntimeError(f"{p['dir']} exists")
+    while matching(OLD_PIPELINES):
+        say("an old A/B pipeline (runs/probe/open) is running: waiting")
+        time.sleep(60)
+    set_status(name, state="running", started=now(), run=run, stage=line["stage"], switches=base)
+    stopped = stop_ladder(run, "now" if stop_now or spec.get("stop") == "now" else "chunk")
+    note(f"A/B {name} ({spec['phase']}, runs/ab_queue/{name}): {spec.get('question', '')} Arms "
+         + "; ".join(f"{p['run']} ({'control' if a == spec['control'] else arms[a].get('switches') or arms[a].get('args')})"
+                     for a, p in plan.items())
+         + f", {int(spec.get('steps', 5_000_000)) / 1e6:g}M each from latest.zip"
+         + (", without rehearsal" if spec["phase"] == "behaviour" else "") + ".")
+    snapshot(os.path.join(LIVE, run), os.path.join(d, "start"))
+    for a, p in plan.items():
+        make_arm(line, p["dir"])
+        open(os.path.join(p["dir"], "ab_args.txt"), "w").write(p["args"])
+    say("training the arms")
+    ps = []
+    for a, p in plan.items():
+        log = open(os.path.join(d, f"train_{a}.txt"), "w")
+        ps.append(subprocess.Popen([PY, os.path.join("scripts", "train.py")] + p["args"].split(), cwd=ROOT,
+                                   env=env_for(p["switches"]), stdout=log, stderr=subprocess.STDOUT))
+    codes = [pr.wait() for pr in ps]
+    set_status(name, trained=now(), train_exit=dict(zip(plan, codes)))
+    missing = [a for a, p in plan.items() if not os.path.exists(os.path.join(p["dir"], "latest.zip"))]
+    if missing:
+        raise RuntimeError(f"arms {missing} left no latest.zip (train_<arm>.txt)")
+
+    rows = {"start": (os.path.join(d, "start", "latest.zip"), base)}
+    rows.update({a: (os.path.join(p["dir"], "latest.zip"), p["switches"]) for a, p in plan.items()})
+    results = {"name": name, "phase": spec["phase"], "control": spec["control"], "arms": list(arms),
+               "rows": list(rows), "evals": evaluate(d, spec["evals"], rows, wrestler),
+               "probes": run_probes(d, spec.get("probes"), rows, wrestler)}
+    v = decide(d, spec["decide"], results)
+    win = v.get("winner")
+    if win not in arms:
+        raise RuntimeError(f"{spec['decide']} picked {win!r}, not an arm")
+    changed = win != spec["control"]
+    extra = {k: v_ for k, v_ in v.items() if k not in ("winner", "why")}
+
+    if spec["phase"] == "behaviour":
+        for a, p in plan.items():
+            shutil.move(p["dir"], os.path.join(ROOT, "runs", p["run"]))
+        set_status(name, state="decided", decided=now(), verdict=v, passed=changed)
+        nxt = ""
+        if changed and spec.get("next"):
+            nd = os.path.join(d, "next")
+            nspec = read_json(os.path.join(nd, "spec.json"))
+            st = read_json(os.path.join(d, "status.json"))
+            try:
+                install(os.path.join(nd, "spec.json"), st["order"] + 0.001)   # next in line
+                nxt = f" Queued phase 2: {nspec['name']}."
+            except OSError as e:
+                nxt = f" Could not queue phase 2 {nspec['name']}: {e}."
+        note(f"A/B {name} (phase 1) decided by {spec['decide']} (rule fixed before the results): "
+             f"{'PASS' if changed else 'fail'}, {win}: {v.get('why', '')}. {json.dumps(extra)} No promotion "
+             f"(run-only arms); arms moved to runs/.{nxt}")
+        return stopped
+
+    moved = []
+    probation = None
+    if changed:
+        live = os.path.join(LIVE, run)
+        arch = archive_name(run)
+        if train_pids(run) or ladder_pids():
+            raise RuntimeError("the ladder is running again: not promoting")
+        shutil.move(live, arch)
+        shutil.move(plan[win]["dir"], live)
+        moved.append(f"runs/_live/{run} -> {os.path.relpath(arch, ROOT)}; {plan[win]['run']} -> runs/_live/{run}")
+        write_switches(plan[win]["switches"], f"A/B {name}: {win} promoted")
+        if spec.get("probation"):
+            snapshot(arch, os.path.join(d, "rollback"))
+            probation = {"chunks": spec["probation"]["chunks"], "since": now(), "archive": arch,
+                         "switches_before": base, "switches_after": plan[win]["switches"]}
+    for a, p in plan.items():
+        if os.path.exists(p["dir"]):
+            shutil.move(p["dir"], os.path.join(ROOT, "runs", p["run"]))
+    note(f"A/B {name} (phase 2) decided by {spec['decide']} (rule fixed before the results): {win}, "
+         f"{v.get('why', '')}. {json.dumps(extra)} "
+         + (f"Promoted: {'; '.join(moved)}; switches now {read_switches()}." if changed else "No change.")
+         + (f" On probation for {probation['chunks']} chunks (rollback point runs/ab_queue/{name}/rollback)."
+            if probation else ""))
+    if probation:
+        set_status(name, state="probation", decided=now(), verdict=v, promoted=win, probation=probation)
+    else:
+        set_status(name, state="decided", decided=now(), verdict=v, promoted=win if changed else None)
+    return stopped
+
+
+def chunks_since(stage: str, since: str) -> int:
+    n = 0
+    for line in open(LADDER_LOG, encoding="utf-8"):
+        if line[:19] >= since and f"  train {stage}: " in line:
+            n += 1
+    return n
+
+
+def run_probation(name: str, dry=False) -> bool:
+    """Phase 3: wait for the promoted change's chunks, then keep it or roll it back."""
+    d = item_dir(name)
+    spec = read_json(os.path.join(d, "spec.json"))
+    st = read_json(os.path.join(d, "status.json"))
+    pr = st["probation"]
+    line = ladder_train_line()
+    run, wrestler = st["run"], line["wrestler"]
+    n = chunks_since(st["stage"], pr["since"])
+    if dry:
+        say(f"[dry] probation {name}: {n} of {pr['chunks']} chunks done; then judge live {run} against its rollback point")
+        return False
+    while True:
+        n = chunks_since(st["stage"], pr["since"])
+        if n > pr["chunks"] or (n >= pr["chunks"] and not train_pids(run)):
+            break
+        if ladder_train_line()["stage"] != st["stage"]:
+            say(f"the ladder moved on from {st['stage']} after {n} chunks: judging now")
+            break
+        relaunch_ladder()      # (does nothing while it runs; brings it back if it died)
+        time.sleep(POLL * 4)
+    stop_ladder(run, "now")
+    snapshot(os.path.join(LIVE, run), os.path.join(d, "now"))
+    rows = {"rollback": (os.path.join(d, "rollback", "latest.zip"), pr["switches_before"]),
+            "now": (os.path.join(d, "now", "latest.zip"), pr["switches_after"])}
+    evals = spec["probation"].get("evals") or spec["evals"]
+    pd = os.path.join(d, "probation")
+    os.makedirs(pd, exist_ok=True)
+    results = {"name": name, "phase": "probation", "control": "rollback", "arms": ["now"], "rows": list(rows),
+               "evals": evaluate(pd, evals, rows, wrestler), "probes": run_probes(pd, spec.get("probes"), rows, wrestler)}
+    v = decide(d, spec["probation"]["decide"], results)
+    extra = {k: v_ for k, v_ in v.items() if k not in ("keep", "why")}
+    if v.get("keep"):
+        note(f"A/B {name} probation judged after {n} chunks ({spec['probation']['decide']}): KEPT, {v.get('why', '')}. {json.dumps(extra)}")
+        set_status(name, state="kept", judged=now(), probation_verdict=v)
+        return True
+    live = os.path.join(LIVE, run)
+    arch = archive_name(run)
+    shutil.move(live, arch)
+    shutil.move(pr["archive"], live)
+    # take back only this A/B's switch changes (a hand edit since stays)
+    cur = read_switches()
+    for k in set(pr["switches_before"]) | set(pr["switches_after"]):
+        if cur.get(k, "") == pr["switches_after"].get(k, ""):
+            if pr["switches_before"].get(k, ""):
+                cur[k] = pr["switches_before"][k]
+            else:
+                cur.pop(k, None)
+    write_switches(cur, f"A/B {name}: rolled back after probation")
+    note(f"A/B {name} probation judged after {n} chunks ({spec['probation']['decide']}): ROLLED BACK, {v.get('why', '')}. "
+         f"{json.dumps(extra)} runs/_live/{run} -> {os.path.relpath(arch, ROOT)}; "
+         f"{os.path.relpath(pr['archive'], ROOT)} -> runs/_live/{run}; switches now {read_switches()}.")
+    set_status(name, state="rolled_back", judged=now(), probation_verdict=v)
+    return True
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_run(a):
+    os.makedirs(Q, exist_ok=True)
+    if not a.dry:
+        other = runner_alive()
+        if other:
+            print(f"a runner is already running (pid {other})")
+            return
+        log = open(RUNNER_LOG, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = log
+        write_json(RUNNER_FILE, {"pid": os.getpid(), "started": now()})
+        for s in items():
+            if s["state"] == "running":
+                set_status(s["name"], state="interrupted", why="the runner stopped while it ran: look at it by hand")
+                say(f"{s['name']}: interrupted (was running when the runner died)")
+    say("runner up")
+    was_stopped = False
+    while True:
+        its = items()
+        prob = [s for s in its if s["state"] == "probation"]
+        queued = [s for s in its if s["state"] == "queued"]
+        it = prob[0] if prob else (queued[0] if queued else None)
+        if it is None:
+            break
+        try:
+            if it["state"] == "probation":
+                run_probation(it["name"], a.dry)
+                was_stopped = True
+            else:
+                was_stopped = run_ab(it["name"], a.dry, a.now) or was_stopped
+        except Exception as e:      # noqa: BLE001  (one A/B's failure mustn't hold the queue)
+            import traceback
+            traceback.print_exc()
+            if a.dry:
+                raise
+            set_status(it["name"], state="failed", failed=now(), why=str(e))
+            note(f"A/B {it['name']} failed ({e}); see runs/ab_queue/runner.log. Arms left where they are.")
+        if a.dry:
+            break
+    if not a.dry:
+        if was_stopped:
+            relaunch_ladder()
+        say("queue empty: runner done")
+        try:
+            os.remove(RUNNER_FILE)
+        except OSError:
+            pass
+
+
+def cmd_add(a):
+    spec = read_json(a.spec)
+    if spec is None:
+        raise SystemExit(f"{a.spec}: not readable JSON")
+    err = validate(spec, os.path.dirname(os.path.abspath(a.spec)))
+    if err:
+        raise SystemExit("spec problems:\n  " + "\n  ".join(err))
+    if a.cmd == "check":
+        print("ok")
+        return
+    os.makedirs(Q, exist_ok=True)
+    if not os.path.exists(SWITCHES_FILE):
+        raise SystemExit(f"no {SWITCHES_FILE}: the ladder's switches must be written there first")
+    d = install(a.spec, next_order(a.front))
+    print(f"queued {spec['name']}: {d}")
+    ahead = [s["name"] for s in items() if s["state"] in ("queued", "running", "probation") and s["name"] != spec["name"]
+             and s.get("order", 0) < read_json(os.path.join(d, "status.json"))["order"]]
+    print(f"ahead of it: {', '.join(ahead) or 'nothing'}")
+    if not a.no_start:
+        start_runner()
+
+
+def cmd_status(a):
+    if a.name:
+        print(json.dumps(read_json(os.path.join(item_dir(a.name), "status.json")), indent=1))
+        return
+    alive = runner_alive()
+    print(f"runner: {'pid ' + str(alive) if alive else 'not running'}; switches: {read_switches()}")
+    for s in items():
+        v = s.get("verdict") or {}
+        print(f"  {s['name']:20s} {s['phase']:9s} {s['state']:12s} queued {s.get('queued', '')}"
+              + (f"  -> {v.get('winner')}: {v.get('why', '')}" if v else "")
+              + (f"  ({s.get('why')})" if s.get("why") else ""))
+
+
+def cmd_wait(a):
+    p = os.path.join(item_dir(a.name), "status.json")
+    ends = DONE if a.final else DONE + ("probation",)
+    while True:
+        s = read_json(p)
+        if s is None:
+            raise SystemExit(f"no A/B {a.name}")
+        if s["state"] in ends:
+            print(json.dumps(s, indent=1))
+            sys.exit(0 if s["state"] not in ("failed", "cancelled", "interrupted") else 1)
+        time.sleep(30)
+
+
+def cmd_cancel(a):
+    s = read_json(os.path.join(item_dir(a.name), "status.json"))
+    if not s or s["state"] != "queued":
+        raise SystemExit(f"{a.name}: {s and s['state']}: only a queued A/B can be cancelled")
+    set_status(a.name, state="cancelled", cancelled=now())
+    print("cancelled")
+
+
+def cmd_switches(a):
+    if a.set:
+        cur = read_switches()
+        for kv in a.set:
+            k, _, v = kv.partition("=")
+            if k not in switch_names():
+                raise SystemExit(f"unknown switch {k}")
+            cur = with_changes(cur, {k: v})
+        write_switches(cur, "by hand")
+    if a.env:      # for ladder_switches.ps1: every switch, set or cleared
+        sw = read_switches()
+        for k in switch_names():
+            print(f"{k}={sw.get(k, '')}")
+        return
+    print(json.dumps(read_switches(), indent=1))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    for c in ("add", "check"):
+        p = sp.add_parser(c)
+        p.add_argument("spec")
+        p.add_argument("--front", action="store_true")
+        p.add_argument("--no-start", action="store_true")
+        p.set_defaults(fn=cmd_add)
+    p = sp.add_parser("status"); p.add_argument("name", nargs="?"); p.set_defaults(fn=cmd_status)
+    p = sp.add_parser("wait"); p.add_argument("name"); p.add_argument("--final", action="store_true"); p.set_defaults(fn=cmd_wait)
+    p = sp.add_parser("cancel"); p.add_argument("name"); p.set_defaults(fn=cmd_cancel)
+    p = sp.add_parser("run"); p.add_argument("--dry", action="store_true"); p.add_argument("--now", action="store_true")
+    p.set_defaults(fn=cmd_run)
+    p = sp.add_parser("switches"); p.add_argument("set", nargs="*"); p.add_argument("--env", action="store_true")
+    p.set_defaults(fn=cmd_switches)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

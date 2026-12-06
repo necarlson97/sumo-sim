@@ -1,0 +1,73 @@
+"""Helpers for A/B decide scripts (`scripts/ab_queue.py`, `docs/ab_testing.md`).
+
+A decide script gets the path of the A/B's `results.json` as its one argument and prints one JSON
+object: `{"winner": ARM, "why": ...}` for a phase 1 or 2 A/B (the control's key means "no change";
+in phase 1 any other arm means a pass), `{"keep": true|false, "why": ...}` for a probation check.
+Anything else it prints in that object goes into the A/B's status.json and the ladder.log NOTE.
+
+results.json: {"name", "phase", "control", "arms": [...], "rows": [...] (arms plus "start", or
+"rollback" / "now" for probation), "evals": {eval name: {row: ladder.evaluate's result}},
+"probes": {probe name: {row: whatever the probe's command wrote}}}. Each eval result has
+"success" and "per_ep" {"ok": [...], ...} in seed order (paired across rows) and the gate's numbers
+(ramp_hold_fr, ...)."""
+import json
+import math
+
+
+def load(path: str) -> dict:
+    return json.load(open(path, encoding="utf-8"))
+
+
+def mcnemar(b: int, c: int) -> float:
+    """Two-sided exact McNemar p for b flips one way and c the other."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
+
+
+def paired(x: list, y: list) -> dict:
+    """Paired per-episode values of row x against row y (same seeds): gained (x ok, y not), lost,
+    the mean difference and its standard error, McNemar p (flips count values over 0.5, so they
+    mean something for 0/1 outcomes; for a continuous metric read mean and se). NaN pairs dropped."""
+    xy = [(float(p), float(q)) for p, q in zip(x, y) if p == p and q == q]   # pairs with a NaN dropped
+    b = sum(1 for p, q in xy if p > 0.5 and q <= 0.5)
+    c = sum(1 for p, q in xy if q > 0.5 and p <= 0.5)
+    d = [p - q for p, q in xy]
+    n = len(d)
+    m = sum(d) / n if n else 0.0
+    se = math.sqrt(sum((v - m) ** 2 for v in d) / max(1, n - 1) / n) if n > 1 else 0.0
+    return {"gained": b, "lost": c, "mean": m, "se": se, "p": mcnemar(b, c), "n": n}
+
+
+def values(res: dict, ev: str, row: str, key: str = "ok") -> list:
+    """Eval `ev`'s per-episode `key` of one row, in seed order: "ok" (success), or a gate number
+    the stage keeps per episode (per_ep "m": track, face_hips, ...)."""
+    pe = res["evals"][ev][row]["per_ep"]
+    return pe[key] if key in pe else pe["m"][key]
+
+
+def flips(res: dict, ev: str, x: str, y: str, key: str = "ok") -> dict:
+    """`paired` on eval `ev`'s per-episode `key` (default success) of row x against row y."""
+    return paired(values(res, ev, x, key), values(res, ev, y, key))
+
+
+def pooled(res: dict, x: str, y: str, evals=None, skip=()) -> dict:
+    """Success flips of x against y summed over `evals` (default all but `skip`), McNemar p."""
+    g = l = 0
+    for ev in (evals or res["evals"]):
+        if ev in skip or ev not in res["evals"]:
+            continue
+        f = flips(res, ev, x, y)
+        g += f["gained"]; l += f["lost"]
+    return {"gained": g, "lost": l, "p": mcnemar(g, l)}
+
+
+def worse(f: dict, p: float = 0.05) -> bool:
+    """x significantly worse than y in a `paired` / `pooled` result."""
+    return f["lost"] > f["gained"] and f["p"] < p
+
+
+def metric(res: dict, ev: str, row: str, key: str, default=float("nan")) -> float:
+    """A gate number (eval `ev`'s `key`) of one row."""
+    return float(res["evals"][ev][row].get(key, default))

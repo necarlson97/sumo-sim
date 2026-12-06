@@ -135,6 +135,8 @@ pull-back read at touchdown was part of an offset the stance phase depends on.
 
 ## Running A/Bs on this ladder: what we learned
 
+How to structure one (behaviour first, cost to the rest second, recovery last) is `docs/ab_testing.md`.
+
 - **Fix the decision rule before the results.** Every A/B here had a decide script written beforehand
   (`*_decide.py`) and a pipeline that promotes the winner and relaunches the ladder unattended
   (`runs/probe/open/*_ab_run.ps1`, built on `make_arm.py`).
@@ -149,7 +151,8 @@ pull-back read at touchdown was part of an offset the stance phase depends on.
   A/B's (N0) in every gate number: same snapshot, same recipe, same seeds. A control trained from the same start can be
   reused instead of trained again, and the spread above comes from any change setting off a chaotic divergence, not from
   seed noise.
-- **One A/B at a time on the ladder.** Every pipeline stops the ladder, copies the live run and later
+- **One A/B at a time on the ladder** (since 2026-12-06 the queue, `scripts\ab_queue.py`, sees to that:
+  `docs/ab_testing.md`). Every pipeline stops the ladder, copies the live run and later
   promotes into it, and each skips its promotion if it finds training running. Two at once (the
   noise-cap and feet-noise A/Bs, 2026-12-05) left one's verdict unapplied. Check
   `Get-Content runs\ladder.log -Tail 5` for a running A/B's NOTE first.
