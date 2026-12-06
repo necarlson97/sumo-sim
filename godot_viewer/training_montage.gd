@@ -1,0 +1,671 @@
+extends Node3D
+## The training montage: any policy from the ladder's history asked to do any rung's
+## task (docs/training_montage.md). "This is the wrestler just after it learned to
+## stand, asked to do the run rung's lunge."
+##
+## Along the bottom, a round-cornered box per ladder rung.
+## - Bottom tick: the TASK. It sits under a box at one of the rung's episode types and
+##   runs down into the border round the whole screen (what is being asked).
+## - Top tick: the POLICY, joined by a curve to the bottom of the wrestler's card. It
+##   sits in the gap before a box (the policy before it ever saw that rung), on the
+##   box's middle (halfway through it) or in the gap after (as it passed); born before
+##   the first box. A gap holding one policy under both names has one tick.
+## The marks are coloured by outcome: under the boxes, how the chosen policy does at
+## every task; over them, how every policy does at the chosen task. A "?" over the
+## head: the task moves an input this policy never saw move (it can't hear the ask).
+##
+## Episodes come from scripts/montage.py (runs/montage/<wrestler>/index.json, re-read
+## every few seconds, so a batch being recorded fills in as it goes).
+##
+##   godot --path godot_viewer res://training_montage.tscn -- [--wrestler=median]
+##       [--tick=before_run] [--task=run:lunge] [--shot=/abs/out.png [--at=S]] [--cards=none]
+##
+## Keys: ← → task · Q E (or , .) policy · Space pause · R restart · [ ] speed · C card ·
+## drag orbit · wheel zoom · click a tick's mark to move it there.
+
+const Style = preload("res://style.gd")
+const StatCard = preload("res://stat_card.gd")
+const ReplayScene = preload("res://main.tscn")
+
+const LOOP_PAUSE := 2.0        # s held past the end before looping
+const INSET := 12.0            # the border's distance from the screen's edge
+const BORDER_W := 5.0
+const MARGIN_X := 36.0         # the row of boxes' distance from the border
+const BOX_H := 54.0
+const GAP := 24.0              # between boxes: where before / passed ticks sit
+const BOX_BOTTOM := 58.0       # box bottom above the screen's bottom
+const TICK := 16.0             # a tick's length
+const CARD_TOP := 70.0
+const CARD_H := 330.0
+const POLICY_COLOR := Color("5b7fd6")    # the top tick, its curve and the card's label
+const TASK_COLOR := Color("e2694c")      # the bottom tick and the border
+const PASS_COLOR := Color("4fae84")
+const FAIL_COLOR := Color("e2694c")
+const EMPTY_COLOR := Color(0.62, 0.62, 0.70)
+
+var wrestler := "median"
+var data_dir := ""
+var index := {}
+var index_mtime := 0
+var reload_t := 0.0
+var rungs: Array = []            # [{stage, types}]
+var ticks: Array = []            # index ticks
+var by_key := {}                 # tick key -> tick
+var slots: Array = []            # policy slots: {keys, gap|box, side, label}
+var tasks: Array = []            # [stage, type]
+var slot_i := 0
+var task_i := 0
+var want_tick := ""
+var want_task := ""
+var shot := {}
+var show_card := true
+
+var viewer: Node3D
+var card: Control
+var cell := {}                   # the shown cell's index entry ({} = not recorded)
+var t := 0.0
+var speed := 1.0
+var paused := false
+var status := ""
+
+var cam: Camera3D
+var cam_yaw := 0.9
+var cam_pitch := -0.22
+var cam_dist := 5.2
+var cam_target := Vector3(0, 0.8, 0)
+var dragging := false
+var ui: CanvasLayer
+var overlay: Control
+var card_root: Control
+var font: Font
+var font_bold: Font
+
+
+func _ready() -> void:
+	get_tree().root.theme = Style.theme()
+	font = Style.font(600)
+	font_bold = Style.font(800)
+	for arg in OS.get_cmdline_user_args():
+		var v := arg.get_slice("=", 1) if "=" in arg else ""
+		if arg.begins_with("--wrestler="):
+			wrestler = v
+		elif arg.begins_with("--data="):
+			data_dir = v
+		elif arg.begins_with("--tick="):
+			want_tick = v
+		elif arg.begins_with("--task="):
+			want_task = v
+		elif arg.begins_with("--shot="):
+			shot["path"] = v
+		elif arg.begins_with("--at="):
+			shot["at"] = float(v)
+		elif arg.begins_with("--cards="):
+			show_card = v != "none"
+		elif arg.begins_with("--yaw="):
+			cam_yaw = float(v)
+		elif arg.begins_with("--pitch="):
+			cam_pitch = float(v)
+		elif arg.begins_with("--dist="):
+			cam_dist = float(v)
+	if data_dir == "":
+		data_dir = _repo().path_join("runs/montage").path_join(wrestler)
+	cam = Camera3D.new()
+	cam.fov = 40.0
+	add_child(cam)
+	ui = CanvasLayer.new()
+	add_child(ui)
+	card_root = Control.new()
+	card_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(card_root)
+	overlay = Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.draw.connect(_draw_overlay)
+	ui.add_child(overlay)
+	_load_index(true)
+
+
+func _repo() -> String:
+	return ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+
+
+# ------------------------------------------------------------------ the index
+
+func _load_index(first := false) -> void:
+	var p := data_dir.path_join("index.json")
+	if not FileAccess.file_exists(p):
+		status = "no montage yet: run  .venv\\Scripts\\python.exe scripts\\montage.py --record"
+		return
+	var mt := FileAccess.get_modified_time(p)
+	if mt == index_mtime:
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(p))
+	if not (d is Dictionary) or d.get("type", "") != "training_montage":
+		return                     # (mid-write: next time)
+	index_mtime = mt
+	var keep_tick: Array = slots[slot_i]["keys"] if not slots.is_empty() else []
+	var keep_task: Array = tasks[task_i] if not tasks.is_empty() else []
+	index = d
+	rungs = d["rungs"]
+	ticks = d["ticks"]
+	by_key.clear()
+	for tk in ticks:
+		by_key[tk["key"]] = tk
+	_build_slots()
+	tasks.clear()
+	for r in rungs:
+		for ty in r["types"]:
+			tasks.append([r["stage"], ty])
+	status = ""
+	if first:
+		slot_i = 0
+		task_i = 0
+		for i in slots.size():
+			if want_tick in slots[i]["keys"]:
+				slot_i = i
+		for i in tasks.size():
+			var s: String = tasks[i][0]
+			if want_task == s or want_task == "%s:%s" % [s, tasks[i][1]]:
+				task_i = i
+				if want_task == "%s:%s" % [s, tasks[i][1]]:
+					break
+		_show()
+	else:
+		for i in slots.size():
+			if not keep_tick.is_empty() and keep_tick[0] in slots[i]["keys"]:
+				slot_i = i
+		for i in tasks.size():
+			if tasks[i] == keep_task:
+				task_i = i
+		if cell.is_empty() and not _cell_of(slot_i, task_i).is_empty():
+			_show()                # it has just been recorded
+
+
+func _rung_index(stage) -> int:
+	for i in rungs.size():
+		if rungs[i]["stage"] == stage:
+			return i
+	return -1
+
+
+## One mark per distinct policy place: born in gap 0, before_S on gap i's right half,
+## passed_S on gap i+1's left half (one mark when both are the same policy), mid_S on
+## box i's middle.
+func _build_slots() -> void:
+	slots.clear()
+	var gaps := {}                  # gap index -> [[key, side]]
+	for tk in ticks:
+		var k: String = tk["key"]
+		var i := _rung_index(tk["stage"])
+		match str(tk["kind"]):
+			"born":
+				slots.append({"keys": [k], "gap": 0, "side": 0.0})
+			"mid":
+				if i >= 0:
+					slots.append({"keys": [k], "box": i})
+			"before":
+				if i >= 0:
+					gaps.get_or_add(i, []).append([k, 1.0])
+			"passed":
+				if i >= 0:
+					gaps.get_or_add(i + 1, []).append([k, -1.0])
+	for g in gaps:
+		var items: Array = gaps[g]
+		if items.size() == 2 and _same(items[0][0], items[1][0]):
+			slots.append({"keys": [items[0][0], items[1][0]] if items[0][1] < 0 else [items[1][0], items[0][0]],
+				"gap": g, "side": 0.0})
+		else:
+			for it in items:
+				slots.append({"keys": [it[0]], "gap": g, "side": it[1] if items.size() > 1 else 0.0})
+	slots.sort_custom(func(a, b): return _slot_x(a) < _slot_x(b))
+
+
+func _same(a: String, b: String) -> bool:
+	return _canon(a) == _canon(b)
+
+
+## The tick whose replays a tick uses (itself, or what it is an alias of).
+func _canon(key: String) -> String:
+	var tk: Dictionary = by_key.get(key, {})
+	var al = tk.get("alias_of")
+	return str(al) if al != null else key
+
+
+func _cell_of(si: int, ti: int) -> Dictionary:
+	if slots.is_empty() or tasks.is_empty():
+		return {}
+	var k := "%s|%s|%s" % [_canon(slots[si]["keys"][0]), tasks[ti][0], tasks[ti][1]]
+	return index.get("cells", {}).get(k, {})
+
+
+func _tick_label(key: String) -> String:
+	var tk: Dictionary = by_key.get(key, {})
+	var st := str(tk.get("stage", "")).replace("_", " ")
+	match str(tk.get("kind", "")):
+		"born":
+			return "born (untrained)"
+		"before":
+			return "before %s" % st
+		"mid":
+			return "halfway through %s" % st
+		"passed":
+			return "passed %s" % st
+	return key
+
+
+func _slot_label(s: Dictionary) -> String:
+	var parts: Array[String] = []
+	for k in s["keys"]:
+		parts.append(_tick_label(k))
+	return " = ".join(parts)
+
+
+## Its step count, and the body its episodes ran on (scripts/montage.py: a policy saved
+## before the humanization runs on the body it learned on).
+func _slot_steps(s: Dictionary) -> String:
+	var tk: Dictionary = by_key.get(s["keys"][0], {})
+	var st = tk.get("steps")
+	var out := "" if st == null else ("%.1f M steps" % (float(st) / 1e6) if float(st) > 0 else "0 steps")
+	var body := str(tk.get("body", ""))
+	if body == "past":
+		out += "  ·  on the body it trained on (before 2026-11-26)"
+	elif body == "human":
+		out += "  ·  on today's body"
+	return out
+
+
+# ------------------------------------------------------------------ showing a cell
+
+func _show() -> void:
+	if viewer:
+		remove_child(viewer)
+		viewer.queue_free()
+		viewer = null
+	if card:
+		card.queue_free()
+		card = null
+	cell = _cell_of(slot_i, task_i)
+	t = 0.0
+	if cell.is_empty():
+		return
+	viewer = ReplayScene.instantiate()
+	viewer.embedded = true
+	for n in ["Gyoji", "Gyoji2"]:
+		var g := viewer.get_node_or_null(n)
+		if g:
+			viewer.remove_child(g)
+			g.free()
+	add_child(viewer)
+	# (cells' files are relative to runs/montage, the wrestler's folder's parent)
+	if not viewer.load_replay(data_dir.get_base_dir().path_join(cell["file"])):
+		status = "can't load %s" % cell["file"]
+		remove_child(viewer)
+		viewer.queue_free()
+		viewer = null
+		return
+	cam_target = (viewer.follow_point() as Vector3) + Vector3(0, 0.8, 0)
+	_build_card()
+
+
+## Wrestler A's body-only stat card (replay_viewer.gd's), top left.
+func _build_card() -> void:
+	var data: Dictionary = viewer.replay
+	var info := {}
+	for f in data.get("faces", []):
+		info[f["prefix"]] = f
+	var prefix := ""
+	for b in data["bodies"]:
+		var n: String = b
+		if n.ends_with("_pelvis") and not Style.is_prop(data, n.trim_suffix("pelvis")):
+			prefix = n.trim_suffix("pelvis")
+			break
+	if prefix == "":
+		return
+	card = StatCard.new()
+	card.body_only = true
+	card_root.add_child(card)
+	card.setup(data, prefix, info.get(prefix, {}), true, viewer.wounds.get(prefix))
+	card.fit_height(CARD_H)
+	card.position = Vector2(INSET + MARGIN_X, CARD_TOP)
+	card.visible = show_card
+
+
+func _duration() -> float:
+	if viewer == null or viewer.frames.is_empty():
+		return 0.0
+	return (viewer.frames.size() - 1) * viewer.dt
+
+
+# ------------------------------------------------------------------ frame
+
+func _process(delta: float) -> void:
+	reload_t += delta
+	if reload_t > 3.0:
+		reload_t = 0.0
+		_load_index()
+	var dur := _duration()
+	if viewer and dur > 0.0:
+		if not paused:
+			t += delta * speed
+			if t > dur + LOOP_PAUSE and shot.is_empty():
+				t = 0.0
+		viewer.play_time = minf(t, dur)
+		if card:
+			card.update(minf(t, dur))
+		var f: Vector3 = viewer.follow_point()
+		cam_target = cam_target.lerp(Vector3(f.x, 0.8, f.z), 0.08)
+	var off := Vector3(cos(cam_pitch) * cos(cam_yaw), -sin(cam_pitch), cos(cam_pitch) * sin(cam_yaw)) * cam_dist
+	cam.position = cam_target + off
+	cam.look_at(cam_target, Vector3.UP)
+	overlay.queue_redraw()
+	if shot.has("path") and (dur > 0.0 and t >= float(shot.get("at", 2.0)) or (viewer == null and t > 0.5)):
+		if viewer == null:
+			t += delta
+		await RenderingServer.frame_post_draw
+		if shot.has("path"):
+			get_viewport().get_texture().get_image().save_png(shot["path"])
+			shot.erase("path")
+			get_tree().quit()
+	elif viewer == null:
+		t += delta
+
+
+# ------------------------------------------------------------------ layout
+
+func _screen() -> Vector2:
+	return get_viewport().get_visible_rect().size
+
+
+func _box_w() -> float:
+	var n := maxi(rungs.size(), 1)
+	return (_screen().x - 2 * (INSET + MARGIN_X) - (n + 1) * GAP) / n
+
+
+func _box_rect(i: int) -> Rect2:
+	var w := _box_w()
+	var x := INSET + MARGIN_X + GAP + i * (w + GAP)
+	var y := _screen().y - BOX_BOTTOM - BOX_H
+	return Rect2(x, y, w, BOX_H)
+
+
+func _gap_x(g: int) -> float:
+	return INSET + MARGIN_X + GAP * 0.5 + g * (_box_w() + GAP)
+
+
+func _slot_x(s: Dictionary) -> float:
+	if s.has("box"):
+		return _box_rect(s["box"]).get_center().x
+	return _gap_x(s["gap"]) + float(s.get("side", 0.0)) * GAP * 0.27
+
+
+func _task_x(i: int) -> float:
+	var stage: String = tasks[i][0]
+	var r := _rung_index(stage)
+	var types: Array = rungs[r]["types"]
+	var k := types.find(tasks[i][1])
+	var box := _box_rect(r)
+	return box.position.x + box.size.x * (k + 0.5) / types.size()
+
+
+func _outcome_color(c: Dictionary) -> Color:
+	if c.is_empty():
+		return EMPTY_COLOR
+	return PASS_COLOR if c.get("success", false) else FAIL_COLOR
+
+
+# ------------------------------------------------------------------ drawing
+
+func _draw_overlay() -> void:
+	var sz := _screen()
+	var o := overlay
+	if rungs.is_empty():
+		o.draw_string(font_bold, Vector2(40, sz.y * 0.5), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Style.INK)
+		return
+	# the border: the task's frame round everything
+	var border := Rect2(Vector2(INSET, INSET), sz - Vector2(2 * INSET, 2 * INSET))
+	_round_rect(o, border, 18.0, TASK_COLOR, false, BORDER_W)
+	# the task's tab, top middle
+	var task: Array = tasks[task_i]
+	var title := "TASK  ·  %s  ·  %s" % [str(task[0]).replace("_", " ").to_upper(), str(task[1]).replace("_", " ")]
+	_tab(o, Vector2(sz.x * 0.5, INSET), title, TASK_COLOR)
+	# the boxes
+	for i in rungs.size():
+		var r := _box_rect(i)
+		var has_any := false
+		for s in slots:
+			if s.get("box", -1) == i or s.get("gap", -1) == i + 1:
+				has_any = true
+		_round_rect(o, r, 10.0, Style.PAPER, true)
+		_round_rect(o, r, 10.0, Style.INK if has_any else EMPTY_COLOR, false, 2.0)
+		# the rung's name, a word a line (two lines at most), shrunk to fit
+		var words: PackedStringArray = str(rungs[i]["stage"]).split("_")
+		var lines: Array = [words[0], " ".join(words.slice(1))] if words.size() > 1 else [words[0]]
+		var fs := 14
+		var widest := 0.0
+		while fs > 8:
+			widest = 0.0
+			for ln in lines:
+				widest = maxf(widest, font_bold.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+			if widest <= r.size.x - 10:
+				break
+			fs -= 1
+		for li in lines.size():
+			var lw := font_bold.get_string_size(lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var ly := r.position.y + (14.0 if lines.size() > 1 else 21.0) + li * (fs + 1)
+			o.draw_string(font_bold, Vector2(r.get_center().x - lw * 0.5, ly), lines[li],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Style.INK if has_any else EMPTY_COLOR)
+	# task marks under the boxes: how the chosen policy does at each
+	for i in tasks.size():
+		var r := _box_rect(_rung_index(tasks[i][0]))
+		var x := _task_x(i)
+		var c := _cell_of(slot_i, i)
+		var y := r.end.y - 9.0
+		if i == task_i:
+			o.draw_arc(Vector2(x, y), 7.0, 0, TAU, 24, TASK_COLOR, 2.5, true)
+		if c.is_empty():
+			o.draw_arc(Vector2(x, y), 3.5, 0, TAU, 16, EMPTY_COLOR, 1.5, true)
+		else:
+			o.draw_circle(Vector2(x, y), 4.0, _outcome_color(c))
+	# policy marks over the boxes: how each policy does at the chosen task
+	for si in slots.size():
+		var x := _slot_x(slots[si])
+		var y := _box_rect(0).position.y - 7.0
+		var c := _cell_of(si, task_i)
+		if si == slot_i:
+			o.draw_arc(Vector2(x, y), 7.0, 0, TAU, 24, POLICY_COLOR, 2.5, true)
+		if c.is_empty():
+			o.draw_arc(Vector2(x, y), 3.5, 0, TAU, 16, EMPTY_COLOR, 1.5, true)
+		else:
+			o.draw_circle(Vector2(x, y), 4.0, _outcome_color(c))
+	# the task tick: under its slot, down into the border
+	var tx := _task_x(task_i)
+	var tb := _box_rect(_rung_index(task[0]))
+	o.draw_line(Vector2(tx, tb.end.y + 2), Vector2(tx, sz.y - INSET), TASK_COLOR, BORDER_W, true)
+	o.draw_circle(Vector2(tx, tb.end.y + 2), BORDER_W * 0.5, TASK_COLOR)
+	var tl := str(task[1]).replace("_", " ")
+	var tlw := font_bold.get_string_size(tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var tlx := clampf(tx + 8, INSET + 8, sz.x - INSET - tlw - 8)
+	o.draw_string(font_bold, Vector2(tlx, tb.end.y + 22), tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TASK_COLOR)
+	# the policy tick: over its slot, a curve up to the card's bottom
+	var s: Dictionary = slots[slot_i]
+	var px := _slot_x(s)
+	var py := _box_rect(0).position.y - 16.0     # (clear of its mark)
+	var top := Vector2(px, py - TICK - 8)
+	o.draw_line(Vector2(px, py), top, POLICY_COLOR, BORDER_W, true)
+	o.draw_circle(Vector2(px, py), BORDER_W * 0.5, POLICY_COLOR)
+	var anchor := Vector2(INSET + MARGIN_X + 120, CARD_TOP + CARD_H)
+	if card and card.visible:
+		anchor = card.position + Vector2(card.size.x * card.scale.x * 0.5, card.size.y * card.scale.y + 4)
+	var label_pos := anchor + Vector2(0, 26)
+	_tab_under(o, anchor, "POLICY  ·  " + _slot_label(s).to_upper(), _slot_steps(s), POLICY_COLOR)
+	var start := label_pos + Vector2(0, 30)
+	var pts := PackedVector2Array()
+	for k in 33:
+		var u := k / 32.0
+		pts.append(_bezier(top, top + Vector2(0, -90), start + Vector2(0, 120), start, u))
+	o.draw_polyline(pts, POLICY_COLOR, BORDER_W * 0.7, true)
+	# the outcome, once it's over
+	var dur := _duration()
+	if not cell.is_empty() and dur > 0.0 and t >= dur:
+		var ok: bool = cell.get("success", false)
+		var verdict := "%s  ·  %s" % ["PASS" if ok else "FAIL", str(cell.get("how", ""))]
+		_tab(o, Vector2(sz.x * 0.5, INSET + 44), verdict, PASS_COLOR if ok else FAIL_COLOR)
+	elif cell.is_empty():
+		var msg := "not recorded yet  ·  scripts\\montage.py --record"
+		var w := font_bold.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		o.draw_string(font_bold, Vector2(sz.x * 0.5 - w * 0.5, sz.y * 0.45), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Style.INK_SOFT)
+	# "?" over the head: the task moves an input this policy never saw move
+	_draw_question(o)
+	# keys, bottom right inside the border
+	var keys := "← → task  ·  Q E policy  ·  Space pause  ·  R restart  ·  [ ] ×%s  ·  C card" % str(speed)
+	var kw := font.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	o.draw_string(font, Vector2(sz.x - INSET - kw - 14, INSET + 26), keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Style.INK_SOFT)
+	if status != "":
+		o.draw_string(font, Vector2(INSET + 16, INSET + 26), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.INK_SOFT)
+
+
+func _draw_question(o: Control) -> void:
+	if cell.is_empty() or viewer == null:
+		return
+	var novel: Dictionary = cell.get("novel", {})
+	var heard: Array[String] = []
+	for k in novel:
+		if float(novel[k]) <= t + 0.01:
+			heard.append(str(k))
+	if heard.is_empty():
+		return
+	var head: Node3D = null
+	for b in viewer.bodies:
+		if str(b.name).ends_with("_head"):
+			head = b
+			break
+	if head == null or cam.is_position_behind(head.global_position):
+		return
+	var p := cam.unproject_position(head.global_position + Vector3(0, 0.42, 0))
+	o.draw_circle(p, 22.0, Style.PAPER)
+	o.draw_arc(p, 22.0, 0, TAU, 40, Style.INK, 3.0, true)
+	var q := "?"
+	var qs := font_bold.get_string_size(q, HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
+	o.draw_string(font_bold, p + Vector2(-qs.x * 0.5, 11), q, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Style.INK)
+	var line := "never heard: " + ", ".join(heard)
+	var lw := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var bg := Rect2(p + Vector2(-lw * 0.5 - 8, 28), Vector2(lw + 16, 22))
+	_round_rect(o, bg, 8.0, Style.PAPER, true)
+	o.draw_string(font, bg.position + Vector2(8, 16), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Style.INK)
+
+
+func _bezier(a: Vector2, b: Vector2, c: Vector2, d: Vector2, u: float) -> Vector2:
+	var v := 1.0 - u
+	return a * v * v * v + b * 3 * v * v * u + c * 3 * v * u * u + d * u * u * u
+
+
+func _tab(o: Control, at_top: Vector2, text: String, col: Color) -> void:
+	var w := font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var r := Rect2(at_top + Vector2(-w * 0.5 - 16, -2), Vector2(w + 32, 32))
+	_round_rect(o, r, 10.0, col, true)
+	o.draw_string(font_bold, r.position + Vector2(16, 22), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.PAPER)
+
+
+## A label hung under `at` (the card's bottom): the policy's name and its step count.
+func _tab_under(o: Control, at: Vector2, text: String, sub: String, col: Color) -> void:
+	var w := maxf(font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x,
+		font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var r := Rect2(at + Vector2(-w * 0.5 - 14, 0), Vector2(w + 28, 52 if sub != "" else 32))
+	r.position.x = maxf(r.position.x, INSET + 10)
+	_round_rect(o, r, 10.0, col, true)
+	o.draw_string(font_bold, r.position + Vector2(14, 21), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Style.PAPER)
+	if sub != "":
+		o.draw_string(font, r.position + Vector2(14, 41), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Style.PAPER)
+
+
+func _round_rect(o: Control, r: Rect2, rad: float, col: Color, filled: bool, width := 2.0) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(int(rad))
+	sb.anti_aliasing = true
+	if filled:
+		sb.bg_color = col
+	else:
+		sb.draw_center = false
+		sb.border_color = col
+		sb.set_border_width_all(int(width))
+	o.draw_style_box(sb, r)
+
+
+# ------------------------------------------------------------------ input
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_LEFT:
+				_pick(slot_i, posmod(task_i - 1, tasks.size()))
+			KEY_RIGHT:
+				_pick(slot_i, posmod(task_i + 1, tasks.size()))
+			KEY_Q, KEY_COMMA:
+				_pick(posmod(slot_i - 1, slots.size()), task_i)
+			KEY_E, KEY_PERIOD:
+				_pick(posmod(slot_i + 1, slots.size()), task_i)
+			KEY_SPACE:
+				paused = not paused
+			KEY_R:
+				t = 0.0
+			KEY_BRACKETLEFT:
+				speed = maxf(speed * 0.5, 0.125)
+			KEY_BRACKETRIGHT:
+				speed = minf(speed * 2.0, 4.0)
+			KEY_C:
+				show_card = not show_card
+				if card:
+					card.visible = show_card
+			KEY_ESCAPE:
+				get_tree().quit()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and _click(event.position):
+				return
+			dragging = event.pressed
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			cam_dist = maxf(cam_dist * 0.9, 1.5)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			cam_dist = minf(cam_dist * 1.1, 20.0)
+	elif event is InputEventMouseMotion and dragging:
+		cam_yaw += event.relative.x * 0.008
+		cam_pitch = clampf(cam_pitch - event.relative.y * 0.006, -1.4, 0.3)
+
+
+## A click near a policy mark (over the boxes) or a task mark (in or under them).
+func _click(p: Vector2) -> bool:
+	if rungs.is_empty():
+		return false
+	var top := _box_rect(0).position.y
+	if absf(p.y - (top - 7)) < 16:
+		var best := -1
+		var bd := 14.0
+		for i in slots.size():
+			var d := absf(_slot_x(slots[i]) - p.x)
+			if d < bd:
+				bd = d
+				best = i
+		if best >= 0:
+			_pick(best, task_i)
+			return true
+	if p.y > top and p.y < _screen().y - INSET:
+		var best := -1
+		var bd := 14.0
+		for i in tasks.size():
+			var d := absf(_task_x(i) - p.x)
+			if d < bd:
+				bd = d
+				best = i
+		if best >= 0:
+			_pick(slot_i, best)
+			return true
+	return false
+
+
+func _pick(si: int, ti: int) -> void:
+	if si == slot_i and ti == task_i:
+		return
+	slot_i = si
+	task_i = ti
+	_show()

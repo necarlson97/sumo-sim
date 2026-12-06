@@ -4,41 +4,62 @@ For teaching: show what the wrestler could do at each point of its training by
 asking any past policy to do any rung's task. "This is the policy just after it
 learned to stand, asked to do the run rung's lunge."
 
-## The scene (planned, not built)
+## The scene
+
+`res://training_montage.tscn` (`training_montage.gd`):
+
+```powershell
+& "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer res://training_montage.tscn -- --tick=passed_stand --task=run:lunge
+```
 
 - A row of round-cornered boxes along the bottom, one per ladder rung.
 - **Bottom tick: the task.** It sits under a box, at one of that rung's episode types
-  (`Stage.episode_types()`), and joins a border running round the whole screen: what is
-  being asked.
-- **Top tick: the policy.** A curved connector to the bottom of the wrestler's card. It sits
-  in the gap before a box (the policy before it ever saw that rung), on top of the box's
-  middle (halfway through it), or in the gap after (passed). Before the first box: born.
-- A "?" over the wrestler's head when the task asks for a command input the policy has
-  never had (a stand policy asked to walk: the walk command is zeros to it, `FrozenPolicy`'s
-  layout map knows which inputs are missing). Not being able to hear the ask is a different
-  thing from not being able to do it.
-- Opponent rungs use the opponent the rung normally uses (`stages.find_policy`).
-- One fixed seed per episode type, the same for every policy, so sliding the top tick
-  shows each generation handling the same situation.
+  (`Stage.episode_types()`; "all" for a stage with one kind), and runs down into the border
+  round the whole screen, whose tab names it.
+- **Top tick: the policy.** A curve joins it to the bottom of wrestler A's body card, under which
+  a label names it, its step count and the body it ran on. It sits in the gap before a box (the
+  policy before it ever saw that rung), on the box's middle (halfway through it) or in the gap
+  after (as it passed); born before the first box. When the policy that passed a rung is the
+  one the next rung started from (the usual case), the gap has one mark for both names; a
+  detour gives a gap two (recover: passed harder_perturbed, then before recover, which started
+  from drills_simple).
+- Marks coloured by outcome (green pass, coral fail, hollow not recorded): under the boxes,
+  how the chosen policy does at every task; over them, how every policy does at the chosen
+  task. Sliding the top tick along a row of coral that turns green is the moment it learned.
+- A "?" over the head, with "never heard: ...", from the moment the task moves an input this
+  policy never saw move: one its layout lacks, one its normalizer saw constant (variance ~0),
+  or the opponent for a policy trained without one (`FrozenPolicy.blind` feeds it zeros there).
+  Not hearing the ask is a different failure from not managing it.
+- Keys: ← → task, Q E (or , .) policy, click a mark to jump there, Space pause, R restart,
+  `[ ]` speed, C the card, drag orbit, wheel zoom. `--tick=KEY --task=STAGE[:TYPE]` start
+  there; `--shot=F:\abs\out.png [--at=S]` saves a still; `--cards=none`.
+- It re-reads the index every few seconds, so a batch being recorded fills in as it goes.
 
-## Episodes are recorded ahead (planned)
+## Episodes are recorded ahead
 
-About 40 policies × ~35 task slots ≈ 1,400 episodes at one seed, ~4-5 s each to record:
-well under an hour on a few processes; ~0.5 GB of JSON (much less gzipped). The scene only
-picks replays, so no Python at show time.
+`scripts/montage.py [--record [--procs 4] [--only-stage S] [--only-tick K]] [--stale]`
+(docstring has the details) writes `runs/montage/<wrestler>/<tick>/<stage>__<type>_s<seed>.json`
+and `index.json`. Ticks with the same weights share one folder (later names are aliases).
+Every cell runs at the gate's dials, no hand-hold, the median body, seed 1 for every policy
+(`--seed`), so moving between policies shows the same situation. Opponent rungs use the
+opponent the rung uses (`stages.find_policy`, which moves while the ladder trains). It is
+idempotent: it records only what is missing; delete a replay or a tick's folder to have it
+made again. Each replay's meta "montage" keeps its recipe (policy, opponent and body hashes,
+A's tune, generator version) and the "?" inputs.
 
-The driver (`scripts/montage.py`, to write) is idempotent: it lists what the scene wants
-(milestone × stage × type × seed), what it can make (which milestones exist), and records what
-is missing. Each replay keeps a recipe key in its meta: the policy file's hash, stage / type /
-seed, a hash of the body (compiled model plus muscle and gait constants) and a generator
-version. `--stale` lists replays made on another body than today's; delete a replay to have it
-made again.
+First full batch, 2026-12-06: 28 distinct policies × 50 tasks = 1,400 episodes, ~25 min on 4
+processes beside the ladder.
 
-Every replay is recorded on today's body. Old policies trained on older bodies, so some will
-look worse than they were. Accepted for now: once the ladder and sumo work, a second wrestler
-climbs the whole ladder from scratch on a settled body, and its history makes the final
-montage. Replaying old policies on their own bodies (a clone of the repo at each milestone's
-commit) stays an option.
+**Which body.** Wrestler A runs today on the human body (`body_tune.HUMAN`, since the
+humanization of 2026-11-26 to 12-04). Every milestone so far was saved before it, and on the
+human body they all fell within a second or two (4 passes in the first 636 cells). So a policy
+saved before 2026-11-26 runs on `body_tune.PAST`, the body it learned on, which B already
+uses for frozen policies: then passed_stand stands 4 of 4 and passed_drills_simple wins 2 of 4
+pushes, against 0 on the human body. PAST is only the nearest kept body: the changes before it
+still show (passed_walk_forward, from 2026-11-11, still falls walking). Accepted: once the ladder
+and sumo work, a second wrestler climbs the whole ladder from scratch on a settled body, and its
+history makes the final montage. Replaying old policies on their own bodies (a clone of the
+repo at each milestone's commit) stays an option.
 
 ## Milestones (built)
 
