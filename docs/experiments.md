@@ -1463,6 +1463,24 @@ gait's own command rising at 6 /s rather than 2. Untrained, standing starts reac
 ramp hold speed (after its 3 m/s^2 rise) is up >= 0.04 x the top, the gate's success not down and the other
 stages pooled not significantly worse; the launch probe runs on both arms for the record.
 
+Result (19:39): **L0**, not faster at the gate. Run gate ramp hold 0.738 (L0) vs 0.743 (L1) x the top, success
+0.03 both; ramp_easy hold 0.719 vs 0.713. The start snapshot held 0.803, so 5M more training lowered the gate's hold
+in both arms. Other stages pooled L1 vs L0 73 vs 54 flips (p 0.11): shikiri_rise 0.06 -> 0.32 and recover +0.13,
+walk_perturbed -0.16 and crouch_walk -0.08, the arm-to-arm spread this page warns of. The launch probe (60 gate ramps
+per arm, each on its own gait):
+
+| arm | start | fell | v@0.5 | v@0.85 | v@1.2 | v@1.8 | hold |
+|---|---|---|---|---|---|---|---|
+| L0 | stand | 0.29 | 0.57 | 1.07 | 1.61 | 1.85 | 0.48 |
+| L1 | stand | 0.39 | 0.53 | 0.85 | 1.84 | 1.99 | 0.45 |
+| L0 | shikiri | 0.44 | 0.71 | 1.03 | 1.48 | 1.43 | 0.38 |
+| L1 | shikiri | 0.78 | 0.99 | 0.96 | 1.40 | 1.91 | 0.16 |
+
+Training kept the untrained picture: the launch gait is faster from 1.2 s on but no faster in the first second (the
+gate's 3 m/s^2 is 1.5 m/s at 0.5 s), and 5M steps didn't teach the policy to keep its feet from shikiri (fell 0.78 vs
+0.44). Quicker steps, lower hips and feet set back don't by themselves make the early push harder; what the first
+half second lacks is still the CoM's lead over the feet.
+
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.

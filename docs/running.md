@@ -361,6 +361,9 @@ from shikiri (0.78-0.97 vs 0.66), cadence alone included, which is the old polic
 new gait. The lean (0.35-0.5 rad) fell more everywhere and, before `launch_until`, carried on into the cruise
 as the old dive. Aiming the swing foot under the CoM (`land_launch`) did no better than the fixed set-back. So
 the A/B (`runs/probe/open/launch_ab_run.ps1`, arms abL0 / abL1) trains with the feet back, cadence and crouch.
+Trained 5M (2026-12-05) it lost: the gate's ramp hold 0.743 x the top against 0.738 without, below the 0.04 asked;
+standing starts faster from 1.2 s (1.84 vs 1.61 m/s) but not in the first second, shikiri starts falling 0.78 vs
+0.44 (docs/experiments.md "Fifth A/B"). Left in, off by default (`launch_gap` 0).
 
 ## The lunge (a `run` episode type)
 
