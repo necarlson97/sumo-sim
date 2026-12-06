@@ -71,3 +71,15 @@ def worse(f: dict, p: float = 0.05) -> bool:
 def metric(res: dict, ev: str, row: str, key: str, default=float("nan")) -> float:
     """A gate number (eval `ev`'s `key`) of one row."""
     return float(res["evals"][ev][row].get(key, default))
+
+
+def by_body(res: dict, ev: str, x: str, y: str, key: str) -> dict:
+    """Gate number `key` of row x minus row y on each eval body: {"mean", "up" (bodies where x is
+    higher), "n", "per": {body: diff}}. The bodies are evaluation conditions, so their spread measures
+    the eval, not the arm-to-arm spread from training (docs/experiments.md "Re-reading the run A/Bs")."""
+    bx, by = res["evals"][ev][x].get("bodies", {}), res["evals"][ev][y].get("bodies", {})
+    per = {b: float(bx[b][key]) - float(by[b][key]) for b in bx
+           if b in by and key in bx[b] and key in by[b] and bx[b][key] == bx[b][key] and by[b][key] == by[b][key]}
+    n = len(per)
+    return {"mean": sum(per.values()) / n if n else float("nan"), "up": sum(v > 0 for v in per.values()), "n": n,
+            "per": {b: round(v, 4) for b, v in per.items()}}
