@@ -35,7 +35,11 @@ const MARGIN_X := 36.0
 const BAND_H := 64.0           # the rungs' band along the bottom edge
 const MIN_TYPES := 4           # a rung's section is as wide as its episode types, at least this many
 const SIDE := 9.0              # a boundary's two policies (passed left, before right) this far apart
-const TICK := 16.0             # a tick's length
+const TICK := 16.0             # the connector's straight start, up from the mark
+const LINK_W := 4.0            # the connector's width along its middle
+const FLARE_LABEL := 18.0      # how much wider it gets where it meets the label
+const FLARE_MARK := 7.0        # ... and the mark's ring
+const FLARE_LEN := 26.0        # px over which each flare eases in
 const CARD_TOP := 70.0
 const CARD_H := 330.0
 const POLICY_COLOR := Color("5b7fd6")    # the top tick, its curve and the card's label
@@ -259,11 +263,9 @@ func _tick_label(key: String) -> String:
 	return key
 
 
+## Its first name: "passed X" (that it is also "before" the next rung goes without saying).
 func _slot_label(s: Dictionary) -> String:
-	var parts: Array[String] = []
-	for k in s["keys"]:
-		parts.append(_tick_label(k))
-	return " = ".join(parts)
+	return _tick_label(s["keys"][0])
 
 
 ## Its step count, then what the task asked that it never heard (so far in the episode).
@@ -554,14 +556,9 @@ func _draw_overlay() -> void:
 	# the policy tick: over its slot, a curve up to the card's bottom
 	var s: Dictionary = slots[slot_i]
 	var px := _slot_x(s)
-	var py := pol_y - 9.0     # (clear of its mark)
-	var top := Vector2(px, py - TICK - 8)
-	o.draw_line(Vector2(px, py), top, POLICY_COLOR, BORDER_W, true)
-	o.draw_circle(Vector2(px, py), BORDER_W * 0.5, POLICY_COLOR)
 	var anchor := Vector2(INSET + MARGIN_X + 120, CARD_TOP + CARD_H)
 	if card and card.visible:
 		anchor = card.position + Vector2(card.size.x * card.scale.x * 0.5, card.size.y * card.scale.y + 4)
-	var label_pos := anchor + Vector2(0, 26)
 	policy_rect = _tab_under(o, anchor, "POLICY  ·  " + _slot_label(s).to_upper(), _slot_steps(s), POLICY_COLOR)
 	var body := _slot_body(s)
 	if body != "" and policy_rect.has_point(mouse):     # which body it ran on, on hover
@@ -570,12 +567,17 @@ func _draw_overlay() -> void:
 		_round_rect(o, br, 8.0, Style.PAPER, true)
 		_round_rect(o, br, 8.0, POLICY_COLOR, false, 2.0)
 		o.draw_string(font, br.position + Vector2(10, 20), body, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.INK)
-	var start := label_pos + Vector2(0, 30)
-	var pts := PackedVector2Array()
-	for k in 33:
-		var u := k / 32.0
-		pts.append(_bezier(top, top + Vector2(0, -90), start + Vector2(0, 120), start, u))
-	o.draw_polyline(pts, POLICY_COLOR, BORDER_W * 0.7, true)
+	# the connector: up from the mark's ring, then a curve into the label's bottom,
+	# one stroke flaring smoothly into both
+	var from := Vector2(px, pol_y - 7.0)
+	var bend := from - Vector2(0, TICK)
+	var to := Vector2(clampf(anchor.x, policy_rect.position.x + 30, policy_rect.end.x - 30), policy_rect.end.y - 1.0)
+	var path := PackedVector2Array([from])
+	for k in range(1, 6):
+		path.append(from.lerp(bend, k / 5.0))
+	for k in range(1, 49):
+		path.append(_bezier(bend, bend + Vector2(0, -90), to + Vector2(0, 120), to, k / 48.0))
+	_tapered(o, path, POLICY_COLOR)
 	# the outcome, once it's over
 	var dur := _duration()
 	if not cell.is_empty() and dur > 0.0 and t >= dur:
@@ -602,6 +604,33 @@ func _mark(o: Control, at: Vector2, c: Dictionary) -> void:
 		o.draw_arc(at, 3.5, 0, TAU, 16, EMPTY_COLOR, 1.5, true)
 	else:
 		o.draw_circle(at, 4.5, _outcome_color(c))
+
+
+## A stroke along `path`, LINK_W wide in the middle, flaring out over FLARE_LEN at
+## each end (FLARE_MARK at the start, FLARE_LABEL at the end) on an eased curve, so
+## it melts into what it joins; edges drawn again thin and antialiased.
+func _tapered(o: Control, path: PackedVector2Array, col: Color) -> void:
+	var n := path.size()
+	var along := PackedFloat32Array([0.0])
+	for i in range(1, n):
+		along.append(along[i - 1] + path[i].distance_to(path[i - 1]))
+	var total := along[n - 1]
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	for i in n:
+		var d := (path[mini(i + 1, n - 1)] - path[maxi(i - 1, 0)]).normalized()
+		var nrm := Vector2(-d.y, d.x)
+		var a := 1.0 - clampf(along[i] / FLARE_LEN, 0.0, 1.0)
+		var b := 1.0 - clampf((total - along[i]) / FLARE_LEN, 0.0, 1.0)
+		var w := LINK_W + FLARE_MARK * a * a * a + FLARE_LABEL * b * b * b
+		left.append(path[i] + nrm * w * 0.5)
+		right.append(path[i] - nrm * w * 0.5)
+	var poly := left.duplicate()
+	for i in range(n - 1, -1, -1):
+		poly.append(right[i])
+	o.draw_colored_polygon(poly, col)
+	o.draw_polyline(left, col, 1.0, true)
+	o.draw_polyline(right, col, 1.0, true)
 
 
 func _bezier(a: Vector2, b: Vector2, c: Vector2, d: Vector2, u: float) -> Vector2:
