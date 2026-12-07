@@ -1717,4 +1717,4 @@ was ramp_easy's setting), so the gate's 3 m/s^2 launch is seldom asked. New swit
 a ramp's ask rises, K x the hips' speed paid up to the top, and no tracking mark-down for running ahead) and
 `SUMO_RUN_LUNGE_PULL=SHARE[,K[,FULL,GONE[,WINDOW]]]` (towed lunges: a pull toward a pacer at 3 m/s^2 for the first
 1.2 s, K x 0.07 g, faded out per process). Each 5M, run-only, judged on the unhelped launch speed: +0.10 m/s on 4/5
-bodies, as the acceleration lean was. No phase 2 is chained; promotion is decided once all three are in.
+bodies, as the acceleration lean was. Each pass queues its phase 2 (5M full recipe, launch +0.05 m/s on 3/5, no harm) and probation right after it.
