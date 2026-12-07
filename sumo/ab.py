@@ -83,3 +83,41 @@ def by_body(res: dict, ev: str, x: str, y: str, key: str) -> dict:
     n = len(per)
     return {"mean": sum(per.values()) / n if n else float("nan"), "up": sum(v > 0 for v in per.values()), "n": n,
             "per": {b: round(v, 4) for b, v in per.items()}}
+
+
+def _ep_value(e: dict, key: str):
+    """One episode's number from a launch_speed.py probe row: "step" is the mean footstep, else the key."""
+    if key == "step":
+        return sum(e["steps"]) / len(e["steps"]) if e.get("steps") else None
+    v = e.get(key)
+    return float(v) if v is not None else None
+
+
+def probe_by_body(res: dict, probe: str, x: str, y: str, key: str) -> dict:
+    """A per-episode probe (runs/probe/open/launch_speed.py: a list of {body, seed, ...}) row x minus row y,
+    paired by seed, averaged on each body: {"mean" (of the bodies' means), "up", "n", "per", "pairs"}.
+    Episodes where either row has no value (ended too soon, no footsteps) are left out of the pairing."""
+    px = {(e["body"], e["seed"]): e for e in res["probes"][probe][x]}
+    py = {(e["body"], e["seed"]): e for e in res["probes"][probe][y]}
+    d = {}
+    for k in px.keys() & py.keys():
+        a, b = _ep_value(px[k], key), _ep_value(py[k], key)
+        if a is not None and b is not None:
+            d.setdefault(k[0], []).append(a - b)
+    per = {b: sum(v) / len(v) for b, v in d.items()}
+    n = len(per)
+    return {"mean": sum(per.values()) / n if n else float("nan"), "up": sum(v > 0 for v in per.values()), "n": n,
+            "per": {b: round(v, 4) for b, v in per.items()}, "pairs": sum(len(v) for v in d.values())}
+
+
+def speed_probe(res: dict, rows, probe: str = "speed") -> dict:
+    """launch_speed.py's rows summarised: mean launch speed (0.85-1.2 s), mean footstep (1.2-2.0 s), fell share."""
+    out = {}
+    for r in rows:
+        eps = (res.get("probes") or {}).get(probe, {}).get(r) or []
+        v = [e["v_launch"] for e in eps if e.get("v_launch") is not None]
+        s = [x for e in eps for x in e.get("steps") or []]
+        out[r] = {"v_launch": round(sum(v) / len(v), 3) if v else None,
+                  "step": round(sum(s) / len(s), 3) if s else None,
+                  "fell": round(sum(e["fell"] for e in eps) / len(eps), 3) if eps else None, "n": len(eps)}
+    return out

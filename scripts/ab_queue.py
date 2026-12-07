@@ -250,14 +250,27 @@ def stop_ladder(run: str, mode: str, dry=False) -> bool:
     return True
 
 
-def relaunch_ladder():
+def relaunch_ladder(tries: int = 3, settle: int = 90) -> bool:
+    """Start the ladder (ladder_switches.ps1) detached and check it is up `settle` s later; retry if not.
+    (2026-12-06: one relaunch returned a pid but never ran, so a launch is checked, not assumed.) Each try writes
+    its output to its own runs/ab_queue/ladder_out_<stamp>.txt."""
     if ladder_pids():
-        return
-    out = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches_out.txt")
-    err = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches_err.txt")
-    pid = launch_detached(f'cmd /c powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File "{LADDER_PS1}" '
-                          f'> "{out}" 2> "{err}"')
-    say(f"ladder relaunched (pid {pid}), switches {read_switches()}")
+        return True
+    for k in range(1, tries + 1):
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        out = os.path.join(Q, f"ladder_out_{stamp}.txt")
+        err = os.path.join(Q, f"ladder_err_{stamp}.txt")
+        pid = launch_detached(f'cmd /c powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File "{LADDER_PS1}" '
+                              f'> "{out}" 2> "{err}"')
+        t0 = time.time()
+        while time.time() - t0 < settle and not ladder_pids():
+            time.sleep(5)
+        if ladder_pids():
+            say(f"ladder relaunched (pid {pid}, try {k}; output {os.path.basename(out)}), switches {read_switches()}")
+            return True
+        say(f"ladder relaunch try {k} (pid {pid}) not running after {settle} s; output exists: {os.path.exists(out)}")
+    note(f"the A/B queue could not relaunch the ladder after {tries} tries: start it by hand (runs\\probe\\open\\ladder_switches.ps1)")
+    return False
 
 
 def snapshot(src_dir: str, dst: str):

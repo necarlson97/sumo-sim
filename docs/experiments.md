@@ -1521,3 +1521,200 @@ dial values, randomized bodies) or as the gate does, and splits each episode's o
 **Next, by this reading.** A tracking kernel that pays little for being slow; noise /2 or pink noise judged
 trained (`--noise-beta` was only judged untrained, where more noise always falls more); shoves from behind in
 the ramp hold, or ramps from a running start at the plateau speed, so slowness is the risky choice.
+
+## The run's plateau: what isn't it? (2026-12-06)
+
+The run gate had held at 0.02-0.05 for three days, ramp_hold_fr at 0.72-0.75 since 2026-12-05 11:00 (the gate needs
+0.9, and a 3 m/s^2 launch where the body manages ~1.4). One night of CPU spent ruling things out. Scripts are in
+`runs/probe/open/` (A/B arms via `make_arm.py`, gates paired by episode, McNemar on the pooled flips).
+
+### Is the gait's trunk helper holding the run back? No
+
+`Gait.step` doesn't only add to the foot targets. It also leans the pelvis (`pelvis_pitch_offset`) and the gaze,
+adds the upright helper to the head target (row 4), and feeds `tau_ff`: `support_torque` plus `torso_torque`, a PD
+on the pelvis pitch (mostly the policy's own `w.pelvis_pitch`) with K = `torso_kp*` x weight x pelvis height, through
+the stance hips, added after the joint PD and before the muscles clip to capacity.
+
+**Measured over the run gate's ramp episodes** (48 episodes, the 2026-12-05 policy):
+
+- The torso helper asks the stance hip flexors for ~840-890 Nm against ~265 Nm of capacity, past it 77-79% of the
+  time while running. The PD's own ask is ~470-590 Nm.
+- It fights the PD on about half the steps.
+- The pelvis is commanded to -27 deg and sits at -12 to -15.
+- The upright helper's head offset is at its cap 52-61% of the time.
+
+So the helper saturates the stance hips.
+
+**Softening it, untrained**, made no difference to speed. Every setting reached the same speeds: accel 1.16-1.23 m/s
+against 1.88 asked, cruise ~1.95. Fall counts moved within noise.
+
+| setting | ramp fell / 48 | hold_fr | hip torque past capacity (running) |
+|---|---|---|---|
+| now | 23 | 0.746 | 77% |
+| `torso_kp_jog` 0.92 | 17 | 0.664 | 50-55% |
+| `torso_kp_jog` 0.3 | 29 | 0.619 | 28-40% |
+| `torso_kd` 0.5 | 20 | 0.699 | 42-44% |
+
+**Trained, as a 5M A/B** (abH0 now, abH1 `SUMO_GAIT_SET=torso_kp_jog=0.92`; `torso_ab_report.txt`):
+
+- Run gate: 0.03 against 0.05.
+- ramp_hold_fr: 0.728 against 0.700. Not faster.
+- H1 won the pooled harm guard, 76 against 52 flips (p 0.04): shikiri_rise +0.20, crouch_walk +0.14, stand_perturbed
+  +0.10.
+
+The rule picked H0. The user promoted H1 by hand (2026-12-06 00:17; `ladder_switches.ps1` sets the GAIT_SET).
+
+### Is it interference, plasticity, or the head cost? None of them (round 1)
+
+Four 5M arms from one start, all with the softer helper (`night1_run.ps1`, `night1_report.txt`):
+
+| arm | change | run gate | ramp_hold_fr | top_hold_fr |
+|---|---|---|---|---|
+| R0 | control | 0.06 | 0.745 | 0.654 |
+| R1 | run only: no rehearsal, no anchor | 0.06 | 0.746 | 0.655 |
+| R2 | `--reset-stuck` | 0.04 | 0.761 | 0.687 |
+| R3 | `SUMO_RUN_HEAD=1.5,2.0`: the head cost on sustained jitter only | 0.05 | 0.739 | 0.660 |
+
+The start was 0.04 / 0.746.
+
+- **Not interference.** R1, with nothing rehearsed, is the run rung's ceiling without the other stages pulling, and it
+  matched the control on every run number (while crouch_walk lost 0.16).
+- **Not plasticity loss.** Reviving stuck units each chunk (R2) moved nothing past noise, as in docs/capacity.md.
+- **Not the head cost's time tax.** R3 didn't speed up.
+- R2 and R3 won the pooled harm guards against R0: 80/52 (p 0.02) and 79/39 (p < 0.001). Most of that is goto_opponent,
+  where the control fell 0.21 below the start: an unlucky control more than a gain.
+
+### Why the mocap stride label was dropped
+
+The plan was a label from the running clips' strides. It was set aside before it was built. The open-loop clip guide
+(docs/running.md) fell on every body within ~2 s, and a walk_guide reference was tried and removed earlier, so
+imitating clip strides isn't a stable thing to label toward.
+
+### The lunge's finish line, untrained
+
+`SUMO_RUN_LUNGE=MARGIN` (`Run.lunge_margin_set`, a stage switch, off by default) moves the lunge's finish line in from
+the bales. It changes the gate's line too, so A/Bs judge every arm at the stage's 0.35. Training lunges
+(`lunge_probe_tag.py`, 120 each, the live policy):
+
+| margin | success | time up before the line | ring-out payback | return |
+|---|---|---|---|---|
+| 0.35 m | 0.53 | 22 | -13.5 | -10.6 |
+| 0.8 m | 0.67 | 2 | -4.0 | +3.8 |
+
+The head cost (-39 to -41 a lunge) still outweighs the launch pay (+27 to +31).
+
+### Round 2: the head window helps the other stages, not the run
+
+Three 12M arms from the live latest.zip (`night2_run.ps1`, gates `night2_gates.py`, which also judges the run's lunge
+episodes alone; `night2_report.txt`):
+
+| arm | change | run gate | ramp_hold_fr | lunge d05 (needs 0.386) | lunge cross_v |
+|---|---|---|---|---|---|
+| start | | 0.04 | 0.740 | 0.190 | 1.93 |
+| S0 | control | 0.06 | 0.752 | 0.191 | 1.98 |
+| S1 | `SUMO_RUN_HEAD=1.5,2.0` | 0.04 | 0.738 | 0.186 | 2.09 |
+| S2 | S1 plus `SUMO_RUN_LUNGE=0.8` | 0.05 | 0.742 | 0.193 | 2.07 |
+
+- **12M moved no run number.** The launch (0.19 m by 0.5 s, half the gate's) and the ramp hold are where they were.
+  The lunge's training finish line didn't move the gate's lunges either.
+- **The head window wins the harm guard again.** S1 beat S0 on the pooled flips, 78 against 46 (p 0.005): shikiri_rise
+  0.70 against 0.28 (21 flips to 0), walk_perturbed +0.14, goto_opponent +0.08. Round 1's R3 also won (79/39). That's
+  two rounds out of two.
+- **The lunge line cost that back.** S2 lost to S1, 45 against 82 (p 0.001).
+
+**Reading.** Nothing tried overnight changes how fast the body launches or holds speed: the gait's trunk helper,
+interference, stuck units, the head cost and the lunge's finish line. What's left is the body and its gait at speed:
+"short quick steps" (2026-11-26) and the jog's short strides (2026-12-03). The head window was promoted for its own sake
+(abS1 into the live run by hand, 2026-12-06 09:21; `ladder_switches.ps1` sets `SUMO_RUN_HEAD=1.5,2.0`).
+
+## Re-reading the run A/Bs for behaviour (2026-12-06)
+
+Every run A/B since 2026-12-04 was read again with `docs/ab_testing.md`'s phase 1 question: did the change move the
+behaviour it aimed at, whatever it cost the other stages? Two readings, both from data already on disk.
+
+**The hold speed per eval body** (`runs/probe/open/perbody_reread.py`: arm minus control, each of the 5 eval bodies,
+mean +- se, bodies up). `ramp_hold_fr` averages each episode's hold steps while it is still up, so a fall doesn't pull it
+down. The arm-to-arm spread of changes that did nothing (night rounds, pull, torso, launch) is about +-0.015 on
+ramp_easy and +-0.02 on the run gate. That is the null to beat, not the per-body se, which only measures the eval.
+
+| A/B | ramp_easy hold | run gate hold | read |
+|---|---|---|---|
+| tracking power 2 (T1, kept) | +0.052 +- 0.017 (4/5) | +0.045 +- 0.024 (4/5) | real, ~3 x the null |
+| **free elbow 45 deg (E1, not kept)** | (not run) | **+0.048 +- 0.016 (4/5)** | as big as T1; judged only on elbow bend |
+| feet noise x3 (F1) | +0.019 +- 0.004 (5/5) | -0.019 +- 0.026 | small, near the null |
+| towed ramps (U1) | +0.010 +- 0.019 | -0.023 +- 0.021 | nothing |
+| launch phase (L1) | -0.005 +- 0.013 | +0.005 +- 0.003 | nothing on the hold (see below) |
+| stretch asks (S1) | -0.042 +- 0.014 (0/5) | -0.019 +- 0.031 | slower |
+| head window (R3 / night 2 S1, promoted) | -0.037 +- 0.011 (0/5) / -0.015 +- 0.007 (1/5) | -0.007 / -0.016 | slower, twice |
+
+E1 vs its own start: 0.730 -> 0.765 at the run gate, E0 0.716. The elbow cost's free angle may have let the arms swing in
+the run; lock_check's median bend didn't move, so whatever changed isn't the elbows' resting bend. Not measured yet.
+
+**The launch phase from shikiri** (`runs/probe/launch/arm_abL0|L1/results.json`, 32 shikiri ramps each): the pelvis's
+distance at 0.5 s, all / upright episodes only: L0 0.343 / 0.331 m, L1 0.376 / 0.379 m (the lunge asks 0.386). The
+upright ones gained too, so it isn't a dive. Falls 14 -> 25 of 32, at a median 1.3 s, after the launch, where the gait's
+launch phase hands over to the cruise. The launch A/B was judged on the ramp's hold speed, which the launch phase barely
+touches. Read for its own behaviour, it made the early launch faster and cost falls in the handover, the pattern phase 3
+exists for.
+
+**Candidates for re-evaluation, most promising first:**
+1. **The free elbow (`SUMO_ELBOW_BEND=45`) for run speed.** The largest unexplained gain on file, as big as the one change
+   kept, and a switch to turn on. Phase 1: run-only arms, ramp_easy at 30 episodes per body, and a probe of the arms' swing
+   (shoulder and elbow range over a stride) to find what changed.
+2. **The launch phase (L1's `SUMO_GAIT_SET`) for the lunge.** Phase 1 on the lunge and shikiri ramps: the lunge's d05 and the
+   distance at 0.5 / 1.0 s, falls recorded and not judged, 10-15M steps, since its falls are the handover it has to learn.
+3. **The acceleration lean, trained.** Never trained: untrained, feet back sped the 1.2 s speed 1.54 -> 1.86 m/s and fell
+   0.18 -> 0.71, which is what untrained changes do here. Phase 1, perhaps at half strength (all at half: falls 0.54).
+4. **Tracking power 3.** P 2 is the one kept speed gain; the dose above it is untried and is one switch value.
+5. **Feet noise x3, longer.** Consistent across bodies but near the null; an exploration change may need longer than 5M
+   to show. A stride-length probe would say more than the hold. The pair N0 / F1 is exact (N0 = F0 bit for bit).
+
+Not worth another run as they were: towed ramps (unhelped, nothing), stretch asks (slower), the lunge's finish line,
+`--reset-stuck`, run-only training, the softer trunk helper (no speed either way). The head window, promoted for the other
+stages, made the ramp hold slower in both rounds (-0.037, -0.015). Small, but in the wrong direction for the run.
+
+**Phase 1 result, the free elbow (2026-12-06, `runs/ab_queue/elbow45_run`):** failed. Run-only 5M arms from the
+same snapshot: ramp_easy hold 0.724 (e) vs 0.743 (c) x top, 2/5 bodies up (the rule asked +0.03 on 4/5); run gate
+hold 0.752 vs 0.751; median elbow bend on the run 24.9 vs 25.2 deg. The switch reached the arm (run_info) but neither
+bent the elbows nor sped the run, so E1's +0.048 was the arm-to-arm spread.
+
+**Phase 1 result, the launch phase (2026-12-06, `runs/ab_queue/launch_lunge`):** failed. Run-only 10M arms from the
+same snapshot: lunge distance by 0.5 s 0.143 m (l) vs 0.195 m (c), 1/5 bodies up (the rule asked +0.02 m on 4/5);
+lunge speed at the cross 1.90 vs 2.08 m/s; shikiri ramp hold 0.569 vs 0.600 x top; run gate hold 0.736 vs 0.762,
+success 0.04 vs 0.06. Untrained, the launch gait covered more ground from shikiri (0.376 vs 0.343 m); trained, it
+lunged slower. Its lunges failed 90-95% of the time through training, so the lunge difficulty slid (0.31 -> 0.27
+against the control's 0.35 -> 0.31) and the policy learned to survive the handover to the cruise rather than to push.
+
+**Phase 1 result, tracking power 3 (2026-12-06, `runs/ab_queue/trackpow3_run`):** failed narrowly. Run-only 5M arms:
+ramp_easy hold 0.770 (p) vs 0.743 (c) x top, +0.027 on 5/5 bodies (+0.010 to +0.060; the rule asked +0.03 on 4/5);
+run gate hold +0.004; the speed probe's footsteps (1.2-2.0 s, gate ramps) 0.597 vs 0.557 m, longer on 5/5 bodies;
+launch speed 1.28 vs 1.26 m/s; falls 0.45 both. The control matched the elbow A/B's control (0.743) exactly: same
+snapshot, same recipe, so training stays deterministic and a shared control can be reused. The closest miss so far, and
+the only change that lengthened the footsteps.
+
+**Phase 1 result, the acceleration lean trained (2026-12-06, `runs/ab_queue/accel_lean_run`):** failed. Run-only 10M
+arms, half strength: launch speed (0.85-1.2 s, gate ramps) 1.316 (a) vs 1.292 (c) m/s, +0.022 with 3/5 bodies up
+(giant -0.09, tall_light -0.05; the rule asked +0.10 on 4/5); footsteps 0.617 vs 0.560 m; falls 0.41 vs 0.34;
+ramp_easy hold -0.015; run gate hold 0.721 vs 0.762. Untrained it gained +0.22 m/s at 1.2 s; trained, the policy
+gave most of it back, as with the launch phase. Its 10M control matched the launch A/B's (run gate hold 0.762).
+
+**Phase 1 result, feet noise x 3 at 10M (2026-12-06, `runs/ab_queue/feet_noise_run`):** failed on its own measure.
+Footsteps (1.2-2.0 s, gate ramps) 0.595 (f) vs 0.560 (c) m, but longer on only 2/5 bodies (giant +0.21, median +0.07,
+the rest -0.04 to 0; the rule asked +0.03 m on 4/5). Yet ramp_easy hold was up +0.029 x top on 5/5 (+0.001 to +0.059),
+as big as tracking power 3's: the cruise got faster without the footsteps the rule looked for. Falls 0.45 vs 0.34,
+launch speed even, run gate hold 0.747 vs 0.762. Training dipped early (ramp difficulty 0.52 -> 0.42) and recovered to
+0.50-0.54 by 7.5M. Its control is the lean A/B's (same 10M recipe, identical numbers).
+
+**Phase 1 rerun, tracking power 3 at 10M (2026-12-06, `runs/ab_queue/trackpow3_10m`):** failed again, narrowly: ramp_easy hold 0.758 (p) vs 0.733 (c), +0.024 x top, up on 4/5 bodies (the rule asked +0.03 on 4/5). At 5M it was +0.027 on 5/5, so twice the training didn't grow the gain. Elsewhere the same direction: run gate hold 0.793 vs 0.762 (+0.032), launch speed 1.321 vs 1.292 m/s, footsteps 0.603 vs 0.560 m, but falls 0.41 vs 0.34 (probe) and gate success 0.05 vs 0.06. A steady small speed gain bought with more falls; not promoted.
+
+**Overnight queue (2026-12-06, the user's call).** Power 3 and the feet's noise x 3 each missed phase 1 twice by a
+little, in the same direction both times, so they go to phase 2 together (`pow3_feet_cost`: 5M full-recipe arms, a
+rule that only guards against the pair being slower together or harming the other stages, then 4 chunks' probation).
+Behind it, three phase 1 A/Bs aimed at the launch, which alone fails the run gate (3 m/s^2 asked, ~1.4 reached).
+Training's ramps rise at the accel dial on the shared difficulty, ~1.85 m/s^2 at ramp difficulty 0.54 (not 1.3: that
+was ramp_easy's setting), so the gate's 3 m/s^2 launch is seldom asked. New switches in `stages.Run`, off by default:
+`SUMO_RUN_SPRINT=SHARE[,ACCEL]` (sprint ramps: the gate's accel to the ramp's own top), `SUMO_RUN_ACCEL_PAY=K` (while
+a ramp's ask rises, K x the hips' speed paid up to the top, and no tracking mark-down for running ahead) and
+`SUMO_RUN_LUNGE_PULL=SHARE[,K[,FULL,GONE[,WINDOW]]]` (towed lunges: a pull toward a pacer at 3 m/s^2 for the first
+1.2 s, K x 0.07 g, faded out per process). Each 5M, run-only, judged on the unhelped launch speed: +0.10 m/s on 4/5
+bodies, as the acceleration lean was. No phase 2 is chained; promotion is decided once all three are in.
