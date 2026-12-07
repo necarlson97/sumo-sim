@@ -165,7 +165,8 @@ def main():
         export_replay(env, env.frames, os.path.join(out, name), meta, values=values)
         wins += bool(success)
         falls += bool(info.get("loss"))
-        extra = "  ".join(f"{k} {info[k]:.2f}" for k in ("hands_on", "advancing", "shove", "hand_push", "back_dist")
+        extra = "  ".join(f"{k} {info[k]:.2f}" for k in ("hands_on", "advancing", "shove", "hand_push", "back_dist",
+                                                      "dodge_touch", "dodge_close", "dodge_henka", "dodge_inashi")
                           if isinstance(info.get(k), (int, float)))
         if getattr(env.stage, "recover", False):
             extra += f"  recovers {env.stage._recover_n}"

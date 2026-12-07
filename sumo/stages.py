@@ -4401,8 +4401,8 @@ class Drills(ShikiriStart, OpponentStage):
         d, B = env.data, env.opp
         if self.slot == "pull":       # tipping toward me (their chest's forward axis going down)
             return -float(d.xmat[B.b["chest"]].reshape(3, 3)[2, 0])
-        if self.slot == "dodge":      # once past me: them carrying on along their line
-            if not self.tracker.passed or self.tracker.line is None:
+        if self.slot == "dodge":      # once they got to me: them carrying on along their line
+            if not self.tracker.reached or self.tracker.line is None:
                 return None
             return float(d.xpos[B.b["pelvis"]][:2] @ self.tracker.line) / env.cfg.ring_radius
         return float(np.hypot(*d.xpos[B.b["pelvis"]][:2])) / env.cfg.ring_radius
@@ -4430,8 +4430,6 @@ class Drills(ShikiriStart, OpponentStage):
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
                 r = (self.win_bonus + self._rest(env, self._full_pay())) if win else off * self._rest(env, self._stay_pay())
                 info.update(win=bool(win), loss=False, kimarite=kim)
-                if self.slot == "dodge":
-                    info["dodge_aside"] = float(self.tracker.turned_aside)
             self.terms = {"outcome": r}
             return r, True, info
         bal, binfo = balance_reward(env, height_frac=0.7)

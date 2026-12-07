@@ -143,6 +143,13 @@ finishes (`sumo/strategies.py`); the rest are free slots, unused until the
 discriminator (`docs/strategies.md`). In the drills each slot (and "own", z = 0) is
 an episode type.
 
+**Henka**, **inashi**, **hiwaza**: a finish of the opponent's own (untouched: fumidashi,
+koshikudake, tsukite) is a **hiwaza**, nobody's win, unless they first **got to me**: came level
+with me, my start or where I stood in the last 0.5 s while I was off their line
+(`SlotTracker.reached`, docs/strategies.md "Drill rungs"). After that it is a dodge: a **henka** if
+they got to me at the tachiai, an **inashi** if later in the bout. Neither is a kimarite: the
+finish keeps its own name.
+
 **Teacher**: leans a rung's training toward the episode types it is behind on
 (`sumo/teacher.py`, `train.py --teacher`, on for every ladder rung unless it sets
 `teacher=False`; `runs/<run>/teacher.json`). Every 100 of the rung's own training

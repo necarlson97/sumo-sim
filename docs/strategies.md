@@ -136,12 +136,23 @@ strike and dodge. In dodge episodes B charges: a walking rung's policy
 (`charge_stage`, harder_perturbed) told to walk a fixed world direction, toward A
 at the start and never re-aimed (goto_opponent's policy would follow the dodge),
 at `charge_speed` (0.5-0.8 m/s), from `charge_dist` (2.2-2.8 m) apart so it is up
-to speed when it arrives. Any finish of B's once it has passed A counts, its own
-step-out or fall included (the `SELF_INFLICTED` ones that void other slots' wins),
-and (since 2026-11-23) so does B turned aside before it passed: down or out moving on along its
-line or at least as far sideways as back, with A 0.35 m or more off its line at the finish
-(`strategies.DODGE_FIN_*`, info `dodge_aside`; probe, B aimed 1 m aside, 48 seeds: 11 passed + 14
-turned aside = 25 wins, 19 A lost, 4 other; at the gate 3, none aside). Either way only a clean dodge
+to speed when it arrives. Any finish of B's once it **got to A** counts, its own
+step-out or fall included (the `SELF_INFLICTED` ones that void other slots' wins). Since
+2026-12-07 "got to A" (`SlotTracker.reached`, tracked in every episode) is: B's pelvis came level,
+along its line, with A's, with A's start, or with any spot A stood on in the last 0.5 s
+(`DODGE_TRAIL`, about B's reaction time), the spot within 1.2 m of B's line (`DODGE_NEAR`: the
+hand-hold aims B 1 m beside A) and A 0.35 m or more off it (`DODGE_BESIDE`). An untouched finish
+before that is a hiwaza (fumidashi, koshikudake, tsukite: nobody's); after it, a dodge. At the
+tachiai (before the first touch or within 1 s of it, `TACHIAI_S`) B's line is the charge's and the
+dodge is a **henka**; later it is B's own direction of travel, at 0.3 m/s or more (`DODGE_COMMIT`),
+with A holding no grip, and the dodge an **inashi** (descriptors `dodge_henka`, `dodge_inashi`).
+This replaced "passed" (B's pelvis beyond A's current one) and "turned aside" (`DODGE_FIN_*`,
+2026-11-23 to 2026-12-07). Same 48 seeds on a copy of the live policy: at hand-hold 1, 17 wins
+against the old rule's 18, the one lost a thrust-down before B came level (the old "turned
+aside"), 38 henka + 3 inashi reached; at the gate 0 wins either way. Judged on the charge line
+with no speed bar, 7 gate clinches "came level" 2-10 s in; hence B's own direction and the bar
+after the tachiai (at the tachiai a bar would drop real dodges: B came level at 0.04-1.0 m/s,
+mostly after brushing A). Either way only a clean dodge
 counts (since the same day, after the replays showed those wins were A driving B over): touching B
 0.5 s at most in all and A's mean speed toward B while it came on 0.3 m/s at most
 (`DODGE_TOUCH_MAX`, `DODGE_CLOSE_MAX`; the same 48 seeds: 0 wins). The touch limit is eased at low

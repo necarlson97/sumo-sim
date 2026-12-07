@@ -37,12 +37,9 @@ only for the slot being played, so the slots are pushed apart.
               aside, back or a little forward is free, charging in is not);
               a brief touch is fine (a nudge as they pass helps), a long one costs
               (DODGE_TOUCH_*: each step touching past DODGE_TOUCH_GRACE s). A win is any
-              finish once they have passed me (`passed`: their pelvis beyond mine
-              along their line), their own falls and step-outs included, or before
-              that, them turned aside (DODGE_FIN_*: going down or out sideways or
-              on along their line, not driven back, me beside their line); either
-              way only clean (a touch of DODGE_TOUCH_MAX s at most, my mean speed
-              toward them DODGE_CLOSE_MAX m/s at most); the
+              finish once they got to me (`reached`, below), their own falls and
+              step-outs included, and only clean (a touch of DODGE_TOUCH_MAX s at
+              most, my mean speed toward them DODGE_CLOSE_MAX m/s at most); the
               drill's charging B walks a fixed world direction (stages.Drills)
     pull      drawing them forward off their feet: potential-based (gamma Phi' - Phi,
               Phi = `PULL_PHI` x their capture point's distance past the middle of
@@ -81,7 +78,18 @@ pushes, and one finish can be both). A finish can fit several slots:
     pull      pull (belt holds included)
     belt     belt (or a FINISHES["belt"] name: a throw from the belt)
     lift     a lift finish, or a belt finish while carrying `LIFT_ASSIST`
-    dodge     they passed me (any finish)
+    dodge     they got to me (any finish, theirs included), cleanly
+
+"Got to me" (`reached`, tracked in every episode, any slot): their pelvis came level,
+along their line of travel, with mine, with where I started, or with anywhere I stood in
+the last DODGE_TRAIL s, while that spot is within DODGE_NEAR m of their line and I'm
+DODGE_BESIDE m or more off it. At the tachiai (before we first touched or within
+TACHIAI_S s of it) their line is the stage's charge line when it sets one; later it is
+their own direction of travel, at DODGE_COMMIT m/s or more, and only while I hold no
+grip on them (a clinch's shuffle is no inashi): they went at me, or where I just was, and I wasn't there.
+An untouched finish before that is a hiwaza (SELF_INFLICTED: nobody's); one after it is
+a dodge, a henka if they got to me at the tachiai (before we first touched or within
+TACHIAI_S s of it), an inashi if later (descriptors dodge_henka / dodge_inashi).
 
 FINISHES (kimarite names grouped by the slot whose play they come from) is kept for
 the names' grouping in reports.
@@ -168,19 +176,20 @@ DODGE_SIDE = 0.6        # m off their line (pelvis): the dodge shaping pays in f
 # gate and B aimed 1-2 m aside): A closed at 0.8 m/s on average (peaks ~1.6) in every dodge,
 # wins and losses alike, so the wins were where B happened to be, and A meeting B at speed made
 # the falls and the head-on pushes
-# dodge: a finish before they passed me counts too (since 2026-11-23) when they went down or out
-# moving sideways or on along their line, not driven back: over the last DODGE_FIN_WINDOW s their
-# centre of mass moved at least DODGE_FIN_MOVE m, either no more than DODGE_FIN_BACK m back along
-# their line or at least as far sideways as back (thrown out sideways off a hand on their side), and
-# at the finish I'm DODGE_FIN_BESIDE m or more off their line (beside them, not in their way): a
-# henka / inashi turning them aside. Probe 2026-11-23 (drills_advanced 20M snapshot, B aimed 1 m
-# beside A): 15 of 48 ended that way and counted for nothing, against 13 "passed" wins; with "not
-# back" alone 1 of 48 counted (A meets B obliquely: they go 0.1-0.8 m back as well as aside)
-DODGE_FIN_WINDOW = 0.6  # s
-DODGE_FIN_MOVE = 0.1    # m
-DODGE_FIN_BACK = 0.05   # m
-DODGE_FIN_BESIDE = 0.35  # m
-# and either way only a clean dodge counts (since 2026-11-23, after looking at the replays: A
+# dodge: they "got to me" (since 2026-12-07; it replaced "passed", their pelvis beyond mine, and
+# "turned aside", DODGE_FIN_*, both from 2026-11-23): their pelvis came level, along their line,
+# with mine, my start or any spot on my trail of the last DODGE_TRAIL s (about their reaction time:
+# a spot I left longer ago they could have steered for), the spot within DODGE_NEAR m of their line
+# (the drill aims B up to 1 m beside A's start) and me DODGE_BESIDE m or more off it then (I left)
+DODGE_TRAIL = 0.5       # s
+DODGE_NEAR = 1.2        # m
+DODGE_BESIDE = 0.35     # m
+DODGE_COMMIT = 0.3      # m/s: after the tachiai, their speed as they come level (a lunge, not a clinch's shuffle).
+# Probe 2026-12-07 (drills_advanced, 48 gate seeds): judged on the drill's charge line with no bar, 7 of 48
+# "came level" 2-10 s into a clinch at 0.1-0.4 m/s; at the tachiai the bar would drop real dodges (B came
+# level at 0.04-1.0 m/s with a hand-hold, mostly after brushing A)
+TACHIAI_S = 1.0         # s after our first touch: still the tachiai (a henka), later an inashi
+# and only a clean dodge counts (since 2026-11-23, after looking at the replays: A
 # meeting B at speed and driving it over, aside or after it passed, is no dodge): touching them for
 # no more than DODGE_TOUCH_MAX s in all (a brief touch; a grip let go quickly), and my mean speed
 # toward them while they came on (descriptor dodge_close) no more than DODGE_CLOSE_MAX m/s
@@ -408,17 +417,21 @@ class SlotTracker:
         self._down = False                # went down (pelvis under PUSH_UP x its start)
         self._z0: float | None = None     # their pelvis height at the first step
         # dodge: their line of travel (world xy unit vector; the stage sets it, else
-        # their velocity's direction each step), whether they have passed me, and my
-        # offset off their line when we first met (touched or they passed)
+        # their velocity's direction each step), when they got to me (`reached`) and as
+        # what (henka / inashi), and my offset off their line when we first met (touched
+        # or they got to me)
         self.line: np.ndarray | None = None
-        self.passed = False
+        self.reached_t: float | None = None
+        self.reached_kind: str | None = None
+        self.t_first_touch: float | None = None
+        self._start: np.ndarray | None = None   # my pelvis xy at the first step
+        self._trail: deque = deque()            # (t, my pelvis xy) over the last DODGE_TRAIL s
+        self._their_prev: np.ndarray | None = None
         self.side_at_meet: float | None = None
         self.close_cost = 0.0             # this step's closing-in cost (dodge shaping, DODGE_CLOSE_*)
         self.touch_cost = 0.0             # this step's long-touch cost (dodge shaping, DODGE_TOUCH_*)
         self.touch_max = DODGE_TOUCH_MAX  # a clean dodge's touch limit, s (stages.Drills.dodge_touch eases it)
         self._close_sum, self._close_n = 0.0, 0   # my speed toward them while they came on (descriptor dodge_close)
-        self._fin: deque = deque()        # (t, my centre xy, theirs) over the last DODGE_FIN_WINDOW s
-        self.turned_aside = False         # the last fits(): a dodge win by turning them aside (not passed)
         # lift: the share of their weight I carry (smoothed), its recent history,
         # its peak, and time they spent off the clay held up by me
         self._their_geoms = set(np.asarray(self.them.geoms).tolist())
@@ -452,6 +465,8 @@ class SlotTracker:
         if self.touching:
             self.t_contact += dt
             self.t_last_touch = env.t
+            if self.t_first_touch is None:
+                self.t_first_touch = env.t
         if any(belt):
             self.t_belt += dt
         elif on_body > 0.05 * weight:
@@ -483,11 +498,7 @@ class SlotTracker:
                 self.tips.append(env.t)
         while self._hand_window and env.t - self._hand_window[0][0] > PUSH_KEEP:
             self._hand_window.popleft()
-        side = self._dodge(d, me_c, th_c, touching > 20.0)
-        if self.slot == "dodge":
-            self._fin.append((env.t, me_c[:2].copy(), th_c[:2].copy()))
-            while self._fin and env.t - self._fin[0][0] > DODGE_FIN_WINDOW + 1e-9:
-                self._fin.popleft()
+        side = self._dodge(env.t, d, me_c, th_c, touching > 20.0, any(g[0] >= 0 for g in grips))
         air = self._carry(env, any(belt))
         if self.legs is not None:
             self.legs.step(env)
@@ -547,10 +558,22 @@ class SlotTracker:
         return max((b for t1 in self.tips for t, b in self._blows
                     if t1 - PUSH_WINDOW <= t <= t1 + PUSH_TIP_LATE + 1e-9), default=0.0)
 
-    def _dodge(self, d, me_c, th_c, touching: bool) -> float:
-        """Track their line of travel and whether they have passed me; the dodge
+    @property
+    def reached(self) -> bool:
+        """They got to me (module docstring)."""
+        return self.reached_t is not None
+
+    def _dodge(self, t: float, d, me_c, th_c, touching: bool, gripping: bool = False) -> float:
+        """Track their line of travel and whether they got to me (`_reach`); the dodge
         shaping: 0..1, my offset off their line (DODGE_SIDE pays in full) while they
         are still coming at me (ahead of me on their line, moving along it)."""
+        me, th = me_c[:2].copy(), th_c[:2].copy()
+        if self._start is None:
+            self._start = me
+        self._trail.append((t, me))
+        while self._trail and t - self._trail[0][0] > DODGE_TRAIL + 1e-9:
+            self._trail.popleft()
+        prev, self._their_prev = self._their_prev, th
         vel = d.subtree_linvel[self.them.b["pelvis"]][:2]
         u = self.line
         if u is None:
@@ -558,15 +581,22 @@ class SlotTracker:
             if sp < 0.1:
                 return 0.0
             u = vel / sp
-        rel = (me_c - th_c)[:2]              # me, seen from them
+        u = np.asarray(u, float)[:2]
+        if self.reached_t is None and prev is not None:
+            first = self.t_first_touch
+            if first is None or t - first <= TACHIAI_S:          # the tachiai: their charge
+                self._reach(t, prev, th, me, u, "henka")
+            elif not gripping:                                   # later: where they're going now
+                sp = float(np.linalg.norm(vel))
+                if sp >= DODGE_COMMIT:
+                    self._reach(t, prev, th, me, vel / sp, "inashi")
+        rel = me - th                        # me, seen from them
         ahead = float(rel @ u)               # > 0: I'm still in front of them
         lateral = abs(float(rel[0] * u[1] - rel[1] * u[0]))
-        if ahead < 0.0 and self.line is not None:
-            self.passed = True
-        if self.side_at_meet is None and (touching or self.passed):
+        if self.side_at_meet is None and (touching or self.reached):
             self.side_at_meet = lateral
         self.close_cost = 0.0
-        if self.passed or ahead <= 0.0 or float(vel @ u) < 0.1:
+        if self.reached or ahead <= 0.0 or float(vel @ u) < 0.1:
             return 0.0
         to = -rel / max(float(np.linalg.norm(rel)), 1e-6)      # me -> them
         close = float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ to)
@@ -574,6 +604,21 @@ class SlotTracker:
         self._close_n += 1
         self.close_cost = DODGE_CLOSE_W * float(np.clip((close - DODGE_CLOSE_ALLOW) / DODGE_CLOSE_REF, 0.0, 1.0))
         return float(np.clip(lateral / DODGE_SIDE, 0.0, 1.0))
+
+    def _reach(self, t: float, b0, b1, me, u, kind: str) -> None:
+        """Did their pelvis come level with me, my start or my recent trail this step
+        (b0 -> b1, along u), the spot near their line and me off it? Latches `reached_t`
+        and `reached_kind` (henka at the tachiai, else inashi)."""
+        if float((b1 - b0) @ u) <= 0.0:   # not coming on along their line
+            return
+        n = np.array([-u[1], u[0]])
+        if abs(float((me - b1) @ n)) < DODGE_BESIDE:   # I'm still in their way
+            return
+        for p in (me, self._start, *(q for _, q in self._trail)):
+            if float((p - b0) @ u) > 0.0 >= float((p - b1) @ u) and abs(float((p - b1) @ n)) <= DODGE_NEAR:
+                self.reached_t = t
+                self.reached_kind = kind
+                return
 
     def _carry(self, env, belt: bool) -> float:
         """Update `carried`: the share of their weight held up by something other
@@ -676,9 +721,8 @@ class SlotTracker:
     def fits(self, kimarite: str | None, f: dict | None = None) -> bool:
         """Does a win (named `kimarite`, with kimarite.features `f`) count as playing
         the slot? By its elements (module docstring), not its name."""
-        if self.slot == "dodge":           # whatever finished them, once they went past me, or turned aside
-            self.turned_aside = not self.passed and self._turned_aside()
-            return (self.passed or self.turned_aside) and self.clean_dodge()
+        if self.slot == "dodge":           # whatever finished them, once they got to me
+            return self.reached and self.clean_dodge()
         if self.legs is not None:
             return self.legs.fits(kimarite)
         if kimarite is None or kimarite in SELF_INFLICTED:
@@ -704,22 +748,6 @@ class SlotTracker:
         close = self._close_sum / self._close_n if self._close_n else 0.0
         return self.t_contact <= self.touch_max and close <= DODGE_CLOSE_MAX
 
-    def _turned_aside(self) -> bool:
-        """dodge: they went down / out moving sideways or on along their line (not driven back,
-        or at least as far aside as back) over the last DODGE_FIN_WINDOW s, with me
-        DODGE_FIN_BESIDE m or more off their line."""
-        if self.line is None or len(self._fin) < 2:
-            return False
-        u = np.asarray(self.line, float)[:2]
-        n = np.array([-u[1], u[0]])
-        _, _, b0 = self._fin[0]
-        _, a1, b1 = self._fin[-1]
-        mv = b1 - b0
-        along = float(mv @ u)
-        aside = abs(float(mv @ n))
-        return (float(np.linalg.norm(mv)) >= DODGE_FIN_MOVE and (along >= -DODGE_FIN_BACK or aside >= -along)
-                and abs(float((a1 - b1) @ n)) >= DODGE_FIN_BESIDE)
-
     def descriptors(self, t: float) -> dict:
         """Per-episode numbers (docs/strategies.md's descriptor column)."""
         c = max(self.t_contact, 1e-6)
@@ -733,7 +761,8 @@ class SlotTracker:
                 "blow": round(self.blow(), 1),
                 "dodge_side": round(self.side_at_meet if self.side_at_meet is not None else 0.0, 3),
                 "dodge_close": round(self._close_sum / self._close_n if self._close_n else 0.0, 3),
-                "dodge_aside": float(self.turned_aside),
+                "dodge_henka": float(self.reached_kind == "henka"),
+                "dodge_inashi": float(self.reached_kind == "inashi"),
                 "dodge_touch": round(self.t_contact, 3),
                 "carried_peak": round(self.carried_peak, 3),
                 "lift_s": round(self.t_air, 3)}

@@ -54,7 +54,7 @@ SEED0 = 70_000
 # A's behaviour, per episode (step means of info): what separates one type's play from
 # another's. Not the start (shikiri_start), B's walk (advancing) or the body (height).
 BEHAVIOUR = ["hands_on", "com_off", "under", "hands_body_share", "belt_share", "blows_per_s", "back_dist",
-             "hand_push", "shove", "blow", "dodge_side", "dodge_close", "dodge_aside", "dodge_touch",
+             "hand_push", "shove", "blow", "dodge_side", "dodge_close", "dodge_henka", "dodge_inashi", "dodge_touch",
              "carried_peak", "lift_s", "hands_released", "low_hip", "low_under", "drained"]
 
 # progress labels (difficulty per million steps)
