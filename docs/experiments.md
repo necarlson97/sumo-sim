@@ -1744,3 +1744,13 @@ the accel_pay arms, `runs/probe/launch/accelpay_c|p`, the gate's ramps, 30 per b
 - The muscles aren't the limit: mean strain per leg joint 0.35-0.5 over the launch.
 - Read with care: one pair of arms, and a change sets off a chaotic divergence between arms; the per-body split may
   partly be this pair's, not the bodies'.
+
+**Forcing a quicker launch cadence (2026-12-07, `runs/probe/open/cadence_run.sh`: the live policy untrained, the gait's
+launch blend with only its cadence changed, `launch_gap=0.8,launch_until=1.8,cmd_rate_launch=2,period_launch=P`, the
+gate's ramps, 30 per body, same seeds; `runs/probe/launch/cad_*`).** It doesn't speed the launch. Touchdowns in the first
+1.2 s rose with the cadence (2.7 -> 3.5 / 3.8 / 4.4 at P 0.55 / 0.48 / 0.42, against the jog's 0.645), but footsteps
+shortened more than that (0.32 -> 0.29 / 0.24 / 0.19 m), the CoM's lead fell, and the launch got slower on every body,
+the more so the quicker (all bodies -0.03 to -0.31 m/s). It was steadier: standing starts fell 0.30-0.32 against 0.52,
+and their hold rose 0.355 -> 0.55-0.58. Untrained, the policy's foot offsets are tuned to the jog rhythm, so this is weak
+evidence against cadence trained; but with launch pay's result it points one way: the launch is as fast as the CoM leads
+the feet, and a quicker cadence by itself pulls the feet under the body and the lead back.
