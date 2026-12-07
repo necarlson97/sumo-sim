@@ -4128,3 +4128,17 @@
 2026-12-07 08:14:31  run: best.zip kept (pundit score 0.080 vs its 0.110: -0.030, paired success -0.03 +- 0.03; needs more than 0.05)
 2026-12-07 08:15:55  run: forward check: goto_opponent ok (success 0.41 vs 0.34 at the start, paired +0.07 +- 0.06; gate score 0.33 vs 0.42; vs 0.26 last chunk, paired +0.15 +- 0.05); drills_simple ok (success 0.26 vs 0.32 at the start, paired -0.06 +- 0.09; gate score 0.20 vs 0.40; vs 0.38 last chunk, paired -0.12 +- 0.07); drills_advanced ok (success 0.14 vs 0.08 at the start, paired +0.06 +- 0.08; gate score 0.07 vs 0.00; vs 0.11 last chunk, paired +0.03 +- 0.06)
 2026-12-07 08:15:55  train run: --stage run --run-name median_run --steps 5000000 --init F:\godot\sumo-sim\runs\_live\median_run\latest.zip --rehearse recover,harder_perturbed,strafe,stand_perturbed,shikiri_rise,walk_backward,walk_perturbed,crouch_walk,goto_opponent,drills_simple,drills_advanced --rehearse-teacher --rehearse-remember F:\godot\sumo-sim\runs\_live\median_run\rehearse_remember.json --rehearse-frac 0.4 --anchor 1.0 --rehearse-dials F:\godot\sumo-sim\runs\_live\median_run\rehearse_dials.json --teacher --ent-coef 0.002 --kl-lr 0.01 --mirror 1.0 --mirror-ramp 2000000 --imitate 1.0 --intent-label 0.5 --trunk-floor 0.3 --dials speed=0.2:0.6,accel=0.5:3.0,push=0.0:0.6,lunge=0.1:0.375,body=0.5:1.0 --difficulty 0.555 --difficulty-up 0.5 --difficulty-down 0.25 --backslide 0.2 --difficulty-max 1.5 --no-best --n-envs 12 --torch-threads 4 --noise-shrink 4 --caps 10 --wrestler median
+2026-12-07 09:08:15  NOTE: A/B accel_pay_run_cost (cost, runs/ab_queue/accel_pay_run_cost): Phase 2: the launch pay (SUMO_RUN_ACCEL_PAY=2) on the full recipe: does the launch gain survive rehearsal, and what does it cost the other stages? Arms median_run_accel_pay_run_cost_c (control); median_run_accel_pay_run_cost_p ({'SUMO_RUN_ACCEL_PAY': '2'}), 5M each from latest.zip.
+2026-12-07 10:34:29  NOTE: A/B accel_pay_run_cost (phase 2) decided by cost_decide.py (rule fixed before the results): c, launch speed -0.070, 0/5 up: gain not kept. {"launch_speed_p_minus_c": {"mean": -0.0698820201105364, "up": 0, "n": 5, "per": {"short_heavy": -0.0008, "tall_light": -0.0837, "tiny": -0.2233, "median": -0.0262, "giant": -0.0155}, "pairs": 145}, "speed_probe": {"start": {"v_launch": 1.241, "step": 0.567, "fell": 0.4, "n": 150}, "c": {"v_launch": 1.293, "step": 0.609, "fell": 0.373, "n": 150}, "p": {"v_launch": 1.226, "step": 0.59, "fell": 0.447, "n": 150}}, "pooled": {"gained": 58, "lost": 57, "p": 1.0}, "run_gate_success": {"start": 0.07, "c": 0.09, "p": 0.06}} No change.
+2026-12-07 10:34:30  every chunk: --noise-shrink 4
+2026-12-07 10:34:30  every chunk: --caps 10
+2026-12-07 10:34:30  stand: already passed, skipping
+2026-12-07 10:34:30  shikiri_rise: already passed, skipping
+2026-12-07 10:34:30  stand_perturbed: already passed, skipping
+2026-12-07 10:34:30  walk_forward: already passed, skipping
+2026-12-07 10:34:30  walk_backward: already passed, skipping
+2026-12-07 10:34:30  strafe: already passed, skipping
+2026-12-07 10:34:30  walk_perturbed: already passed, skipping
+2026-12-07 10:34:30  crouch_walk: already passed, skipping
+2026-12-07 10:34:30  harder_perturbed: already passed, skipping
+2026-12-07 10:34:30  recover: already passed, skipping

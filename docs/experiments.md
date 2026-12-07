@@ -1754,3 +1754,8 @@ the more so the quicker (all bodies -0.03 to -0.31 m/s). It was steadier: standi
 and their hold rose 0.355 -> 0.55-0.58. Untrained, the policy's foot offsets are tuned to the jog rhythm, so this is weak
 evidence against cadence trained; but with launch pay's result it points one way: the launch is as fast as the CoM leads
 the feet, and a quicker cadence by itself pulls the feet under the body and the lead back.
+
+**Launch pay, phase 2 (2026-12-07, `runs/ab_queue/accel_pay_run_cost`, the user's call after phase 1's near miss):**
+failed, clearly. On the full recipe the launch was slower, not faster: -0.070 m/s, 0/5 bodies up (tiny -0.22, tall_light
+-0.08, the rest -0.03 to 0), falls 0.45 vs 0.37 (speed probe), run gate success 0.06 vs 0.09; the other stages even (58 /
+57). Phase 1's lean-for-speed on three bodies didn't survive rehearsal. Not promoted.
