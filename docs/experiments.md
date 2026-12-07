@@ -1718,3 +1718,14 @@ a ramp's ask rises, K x the hips' speed paid up to the top, and no tracking mark
 `SUMO_RUN_LUNGE_PULL=SHARE[,K[,FULL,GONE[,WINDOW]]]` (towed lunges: a pull toward a pacer at 3 m/s^2 for the first
 1.2 s, K x 0.07 g, faded out per process). Each 5M, run-only, judged on the unhelped launch speed: +0.10 m/s on 4/5
 bodies, as the acceleration lean was. Each pass queues its phase 2 (5M full recipe, launch +0.05 m/s on 3/5, no harm) and probation right after it.
+
+**Overnight results (2026-12-07, `runs/ab_queue/`).**
+- *Power 3 + feet noise x 3, phase 2:* promoted. ramp_easy hold +0.031 x top on 5/5 bodies (the two together beat either
+  alone); other stages pooled 59 / 59. Launch speed 1.300 vs 1.236 m/s, falls 0.47 vs 0.26 (speed probe). Probation
+  (4 chunks): KEPT, hold +0.082 over the rollback point; the other stages pooled 51 gained / 77 lost (p 0.027, under the
+  rule's 0.01 bar, but the direction to watch). Live run archived before it as `runs/median_run_v20`.
+- On the new base the run gate stood at 0.12 success / 0.816 hold (control arms), from 0.06 / 0.762 the day before.
+- *Sprint ramps:* fail. Launch -0.016 m/s (2/5), ramp_easy hold -0.064.
+- *Launch pay x 2:* fail, the closest. Launch +0.063 m/s (3/5: tall_light +0.20, short_heavy +0.12, giant +0.10, median
+  -0.08, tiny -0.02), falls 0.42 vs 0.56, but ramp_easy hold -0.037 and gate success 0.07 vs 0.12.
+- *Towed lunges:* fail. Launch -0.032 m/s (2/5), hold -0.037: as with towed ramps, the help didn't carry over.
