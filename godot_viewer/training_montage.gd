@@ -13,15 +13,19 @@ extends Node3D
 ## The marks are coloured by outcome: under the boxes, how the chosen policy does at
 ## every task; over them, how every policy does at the chosen task. A "?" over the
 ## head: the task moves an input this policy never saw move (it can't hear the ask).
+## Each task has situations (chips under its tab): typical, and the hardest draws the
+## screening found (hardest shove, steepest tip, fastest ask...), the same seed for
+## every policy; the marks follow the chosen one.
 ##
 ## Episodes come from scripts/montage.py (runs/montage/<wrestler>/index.json, re-read
 ## every few seconds, so a batch being recorded fills in as it goes).
 ##
 ##   godot --path godot_viewer res://training_montage.tscn -- [--wrestler=median]
-##       [--tick=before_run] [--task=run:lunge] [--shot=/abs/out.png [--at=S]] [--cards=none]
+##       [--tick=before_run] [--task=run:lunge] [--situation=N] [--shot=/abs/out.png [--at=S]]
+##       [--cards=none]
 ##
-## Keys: ← → task · Q E (or , .) policy · Space pause · R restart · [ ] speed · C card ·
-## drag orbit · wheel zoom · click a tick's mark to move it there.
+## Keys: ← → task · Q E (or , .) policy · ↑ ↓ (or W S) situation · Space pause · R restart ·
+## [ ] speed · C card · drag orbit · wheel zoom · click a mark or a chip to move there.
 
 const Style = preload("res://style.gd")
 const StatCard = preload("res://stat_card.gd")
@@ -62,6 +66,9 @@ var slot_i := 0
 var task_i := 0
 var want_tick := ""
 var want_task := ""
+var want_sit := 0
+var sit_i := {}                  # task index -> its chosen situation (index into its list)
+var chip_rects: Array = []       # the situation chips drawn, for clicks
 var shot := {}
 var show_card := true
 
@@ -104,6 +111,8 @@ func _ready() -> void:
 			want_tick = v
 		elif arg.begins_with("--task="):
 			want_task = v
+		elif arg.begins_with("--situation="):
+			want_sit = int(v)
 		elif arg.begins_with("--shot="):
 			shot["path"] = v
 		elif arg.begins_with("--at="):
@@ -179,6 +188,7 @@ func _load_index(first := false) -> void:
 				task_i = i
 				if want_task == "%s:%s" % [s, tasks[i][1]]:
 					break
+		sit_i[task_i] = want_sit
 		_show()
 	else:
 		for i in slots.size():
@@ -241,11 +251,24 @@ func _canon(key: String) -> String:
 	return str(al) if al != null else key
 
 
-func _cell_of(si: int, ti: int) -> Dictionary:
+func _cell_of(si: int, ti: int, sit := -1) -> Dictionary:
 	if slots.is_empty() or tasks.is_empty():
 		return {}
-	var k := "%s|%s|%s" % [_canon(slots[si]["keys"][0]), tasks[ti][0], tasks[ti][1]]
-	return index.get("cells", {}).get(k, {})
+	var base := "%s|%s|%s" % [_canon(slots[si]["keys"][0]), tasks[ti][0], tasks[ti][1]]
+	var cells: Dictionary = index.get("cells", {})
+	var k := "%s|%s" % [base, _situations(ti)[_sit_of(ti) if sit < 0 else sit]["key"]]
+	return cells.get(k, cells.get(base, {}) if k.ends_with("|s1") else {})
+
+
+## A task's situations (scripts/montage.py --pick): [{key, seed, label, ...}], typical first.
+func _situations(ti: int) -> Array:
+	var all: Dictionary = index.get("situations", {})
+	var list: Array = all.get("%s|%s" % [tasks[ti][0], tasks[ti][1]], [])
+	return list if not list.is_empty() else [{"key": "s1", "seed": 1, "label": "typical"}]
+
+
+func _sit_of(ti: int) -> int:
+	return clampi(int(sit_i.get(ti, 0)), 0, _situations(ti).size() - 1)
 
 
 func _tick_label(key: String) -> String:
@@ -321,8 +344,17 @@ func _show() -> void:
 			viewer.remove_child(g)
 			g.free()
 	add_child(viewer)
-	# (cells' files are relative to runs/montage, the wrestler's folder's parent)
-	if not viewer.load_replay(data_dir.get_base_dir().path_join(cell["file"])):
+	# (cells' files are relative to runs/montage, the wrestler's folder's parent; the
+	# situations past typical are gzipped)
+	var path := data_dir.get_base_dir().path_join(cell["file"])
+	var ok := false
+	if path.ends_with(".gz"):
+		var raw := FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+		var data = JSON.parse_string(raw.get_string_from_utf8())
+		ok = data is Dictionary and viewer.load_replay_data(data)
+	else:
+		ok = viewer.load_replay(path)
+	if not ok:
 		status = "can't load %s" % cell["file"]
 		remove_child(viewer)
 		viewer.queue_free()
@@ -536,6 +568,7 @@ func _draw_overlay() -> void:
 	# the task's tab, top middle
 	var title := "TASK  ·  %s  ·  %s" % [str(task[0]).replace("_", " ").to_upper(), str(task[1]).replace("_", " ")]
 	_tab(o, Vector2(sz.x * 0.5, BORDER_W), title, TASK_COLOR)
+	_draw_chips(o, sz)
 	# task marks in the band: how the chosen policy does at each
 	var mark_y := sz.y - 15.0
 	for i in tasks.size():
@@ -583,17 +616,47 @@ func _draw_overlay() -> void:
 	if not cell.is_empty() and dur > 0.0 and t >= dur:
 		var ok: bool = cell.get("success", false)
 		var verdict := "%s  ·  %s" % ["PASS" if ok else "FAIL", str(cell.get("how", ""))]
-		_tab(o, Vector2(sz.x * 0.5, BORDER_W + 44), verdict, PASS_COLOR if ok else FAIL_COLOR)
+		_tab(o, Vector2(sz.x * 0.5, BORDER_W + 82), verdict, PASS_COLOR if ok else FAIL_COLOR)
 	elif cell.is_empty():
 		var msg := "not recorded yet  ·  scripts\\montage.py --record"
 		var w := font_bold.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		o.draw_string(font_bold, Vector2(sz.x * 0.5 - w * 0.5, sz.y * 0.45), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Style.INK_SOFT)
 	# keys, bottom right inside the border
-	var keys := "← → task  ·  Q E policy  ·  Space pause  ·  R restart  ·  [ ] ×%s  ·  C card" % str(speed)
+	var keys := "← → task  ·  Q E policy  ·  ↑ ↓ situation  ·  Space pause  ·  R restart  ·  [ ] ×%s  ·  C card" % str(speed)
 	var kw := font.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	o.draw_string(font, Vector2(sz.x - INSET - kw - 14, INSET + 26), keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Style.INK_SOFT)
+	o.draw_string(font, Vector2(sz.x - INSET - kw - 14, BORDER_W + 98), keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
+		Style.INK_SOFT)
 	if status != "":
 		o.draw_string(font, Vector2(INSET + 16, INSET + 26), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.INK_SOFT)
+
+
+## The task's situations as chips under its tab: the chosen one filled, each with a
+## dot for how the chosen policy does there.
+func _draw_chips(o: Control, sz: Vector2) -> void:
+	chip_rects.clear()
+	var list := _situations(task_i)
+	if list.size() < 2:
+		return
+	var fs := 13
+	var widths: Array[float] = []
+	var total := 0.0
+	for it in list:
+		var w := font_bold.get_string_size(str(it["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 40.0
+		widths.append(w)
+		total += w + 8.0
+	var x := sz.x * 0.5 - (total - 8.0) * 0.5
+	var y := BORDER_W + 40.0
+	for k in list.size():
+		var r := Rect2(x, y, widths[k], 28)
+		var on := k == _sit_of(task_i)
+		_round_rect(o, r, 14.0, TASK_COLOR if on else Style.PAPER, true)
+		if not on:
+			_round_rect(o, r, 14.0, TASK_COLOR, false, 2.0)
+		_mark(o, r.position + Vector2(16, 14), _cell_of(slot_i, task_i, k))
+		o.draw_string(font_bold, r.position + Vector2(30, 19), str(list[k]["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+			fs, Style.PAPER if on else Style.INK)
+		chip_rects.append(r)
+		x += widths[k] + 8.0
 
 
 ## A mark: filled pass / fail colour, or hollow (not recorded), on a paper ring so
@@ -684,6 +747,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pick(posmod(slot_i - 1, slots.size()), task_i)
 			KEY_E, KEY_PERIOD:
 				_pick(posmod(slot_i + 1, slots.size()), task_i)
+			KEY_UP, KEY_W:
+				_pick_sit(_sit_of(task_i) - 1)
+			KEY_DOWN, KEY_S:
+				_pick_sit(_sit_of(task_i) + 1)
 			KEY_SPACE:
 				paused = not paused
 			KEY_R:
@@ -718,6 +785,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _click(p: Vector2) -> bool:
 	if rungs.is_empty():
 		return false
+	for k in chip_rects.size():
+		if (chip_rects[k] as Rect2).has_point(p):
+			_pick_sit(k)
+			return true
 	var top := _box_rect(0).position.y
 	if absf(p.y - (top - 10)) < 16:
 		var best := -1
@@ -742,6 +813,14 @@ func _click(p: Vector2) -> bool:
 			_pick(slot_i, best)
 			return true
 	return false
+
+
+func _pick_sit(k: int) -> void:
+	var n := _situations(task_i).size()
+	if n < 2:
+		return
+	sit_i[task_i] = posmod(k, n)
+	_show()
 
 
 func _pick(si: int, ti: int) -> void:

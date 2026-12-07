@@ -30,22 +30,48 @@ learned to stand, asked to do the run rung's lunge."
   policy never saw move: one its layout lacks, one its normalizer saw constant (variance ~0),
   or the opponent for a policy trained without one (`FrozenPolicy.blind` feeds it zeros there).
   Not hearing the ask is a different failure from not managing it.
-- Keys: ← → task, Q E (or , .) policy, click a mark to jump there, Space pause, R restart,
-  `[ ]` speed, C the card, drag orbit, wheel zoom. `--tick=KEY --task=STAGE[:TYPE]` start
-  there; `--shot=F:\abs\out.png [--at=S]` saves a still; `--cards=none`.
+- Situations as chips under the task tab (typical, then the extremes, below), each with a dot
+  for how the chosen policy does there; the marks follow the chosen situation (each task keeps
+  its own).
+- Keys: ← → task, Q E (or , .) policy, ↑ ↓ (or W S) situation, click a mark or chip to jump
+  there, Space pause, R restart, `[ ]` speed, C the card, drag orbit, wheel zoom.
+  `--tick=KEY --task=STAGE[:TYPE] --situation=N` start there; `--shot=F:\abs\out.png [--at=S]` saves a still; `--cards=none`.
 - It re-reads the index every few seconds, so a batch being recorded fills in as it goes.
 
 ## Episodes are recorded ahead
 
-`scripts/montage.py [--record [--procs 4] [--only-stage S] [--only-tick K]] [--stale]`
-(docstring has the details) writes `runs/montage/<wrestler>/<tick>/<stage>__<type>_s<seed>.json`
-and `index.json`. Ticks with the same weights share one folder (later names are aliases).
-Every cell runs at the gate's dials, no hand-hold, the median body, seed 1 for every policy
-(`--seed`), so moving between policies shows the same situation. Opponent rungs use the
-opponent the rung uses (`stages.find_policy`, which moves while the ladder trains). It is
-idempotent: it records only what is missing; delete a replay or a tick's folder to have it
-made again. Each replay's meta "montage" keeps its recipe (policy, opponent and body hashes,
-A's tune, generator version) and the "?" inputs.
+`scripts/montage.py [--all | --screen [--seeds N] | --pick | --record] [--procs 4] [--only-stage S]
+[--only-tick K] [--stale]` (docstring has the details) writes
+`runs/montage/<wrestler>/<tick>/<stage>__<type>_s<seed>.json[.gz]` and `index.json`. Ticks with the
+same weights share one folder (later names are aliases). Every cell runs at the gate's dials, no
+hand-hold, the median body. Opponent rungs use the opponent the rung uses (`stages.find_policy`,
+which moves while the ladder trains). It is idempotent: it records only what is missing; delete a
+replay or a tick's folder to have it made again. Each replay's meta "montage" keeps its recipe
+(policy, opponent and body hashes, A's tune, generator version), the "?" inputs and its asks.
+
+### Situations: the extremes
+
+Each task has a few **situations**, seeds every policy plays, so moving between policies still
+shows the same situation: typical (seed 1, the first batch), then the hardest draws the rung hands
+out at its gate dials. What counts as hard is `ASK_DIMS` per stage, read from outside the stage
+by `Asks` (bigger = harder): the hardest shove and longest lean (`Pushes.push_log`, in body
+weights), the fastest asked walk (`v_cmd`) and deepest asked crouch (`h_goal`), recover's tip and
+its speed (`tip_drawn`, `tip_speed`) and press (`lean_w`), the run's target speed (`v_target`) and
+the lunge's distance (`_x0`), goto_facing's goal distance, and for the opponent rungs, which draw
+nothing at reset, the hardest contact B made (the touch block's force on A). stand and
+shikiri_rise draw nothing, so they keep only typical.
+
+1. `--screen`: each task's `--seeds` seeds (150) played once, no replays, by a **reference policy**
+   that survives it (pushes come every 1-3 s, so a policy that falls at once never draws one):
+   from the first batch's typical episode, one that passed it, the rung's own first, else the one
+   that lasted longest. Kept in `screen/<stage>__<type>.json`.
+2. `--pick`: per ask dimension (in `ASK_DIMS` order, skipped if it never varies), among the top tenth
+   of the draws, the hardest the reference passed and the hardest it failed, so each extreme shows
+   both; at most 4 past typical. Written to `situations.json` (label, seed, value, rank of N).
+3. `--record`: every situation for every policy; past typical gzipped (~1 MB to ~0.15 MB),
+   which the scene unzips itself (`decompress_dynamic`) into `load_replay_data`.
+
+`--all` does the three in turn. A re-pick with new label wording keeps the same seeds.
 
 First full batch, 2026-12-06: 28 distinct policies × 50 tasks = 1,400 episodes, ~25 min on 4
 processes beside the ladder.

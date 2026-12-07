@@ -778,8 +778,10 @@ make sure its milestones exist: they are what extraction reads. The montage itse
 (rung boxes; the task tick under them runs into a border round the screen, the policy tick over
 them curves up to A's card; marks coloured pass / fail; "?" over the head for an ask the policy
 never heard; `-- --tick=passed_stand --task=run:lunge [--shot=F:\abs\out.png --at=S]`), playing
-`scripts\montage.py --record` replays (`runs/montage/<wrestler>/`, idempotent: records what's
-missing; pre-humanization policies run on `body_tune.PAST`).
+`scripts\montage.py --all` replays (`runs/montage/<wrestler>/`, idempotent: records what's
+missing; pre-humanization policies run on `body_tune.PAST`): each task in situations, typical and
+the hardest draws a screening of 150 seeds found (hardest shove, furthest tip, fastest ask, ...), the
+ones a reference policy passed and failed, chips under the task tab, ↑ ↓ to switch.
 
 ## Snapshots (continuing a bout)
 
