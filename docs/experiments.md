@@ -1729,3 +1729,18 @@ bodies, as the acceleration lean was. Each pass queues its phase 2 (5M full reci
 - *Launch pay x 2:* fail, the closest. Launch +0.063 m/s (3/5: tall_light +0.20, short_heavy +0.12, giant +0.10, median
   -0.08, tiny -0.02), falls 0.42 vs 0.56, but ramp_easy hold -0.037 and gate success 0.07 vs 0.12.
 - *Towed lunges:* fail. Launch -0.032 m/s (2/5), hold -0.037: as with towed ramps, the help didn't carry over.
+
+**Why launch pay helped only some bodies (2026-12-07, `runs/probe/open/launch_compare.py` on `launch_probe.py` runs of
+the accel_pay arms, `runs/probe/launch/accelpay_c|p`, the gate's ramps, 30 per body, same seeds).**
+- The launch speed is the CoM's forward lead over the centre of pressure (per height, 0.2-1.0 s): per episode the
+  change in launch speed follows the change in lead at r = 0.82 (142 pairs). Where the pay sped the launch it leaned the
+  body further ahead: tall_light lead +0.045 +- 0.010, speed +0.20 +- 0.07 m/s; short_heavy +0.021, +0.12 +- 0.05;
+  giant +0.016, +0.10 +- 0.07. On median and tiny it leaned a little less (-0.015, -0.008) and was slower (-0.08 +- 0.05,
+  -0.02 +- 0.04), but fell far less (median 0.50 -> 0.23, tiny 0.57 -> 0.40): there it bought staying up, not speed.
+- In the control, more lead fell more (lead terciles: falls 0.48 / 0.56 / 0.64); with the pay the top tercile fell 0.38.
+  The pay taught leaning further without falling as much, unevenly by body.
+- Cadence didn't move: ~2.9 touchdowns in the first 1.2 s on every body, both arms (the gait clock's jog rhythm). The
+  gains came only through longer footsteps (tall_light 0.26 -> 0.36 m, short_heavy 0.31 -> 0.38, giant 0.22 -> 0.29).
+- The muscles aren't the limit: mean strain per leg joint 0.35-0.5 over the launch.
+- Read with care: one pair of arms, and a change sets off a chaotic divergence between arms; the per-body split may
+  partly be this pair's, not the bodies'.
