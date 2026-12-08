@@ -327,6 +327,51 @@ episode. Now `Gait.sprint_for` asks for none below `Gait.walk_run_speed`, from t
 Between the generator's 0.6 m/s and there the policy walks faster on its own footsteps, as v3 is
 learning to. Past it the label jumps to sprint ~0.22, the run's shape ~90% in: a gait switch.
 
+**Pinned at today's level (2026-12-07).** After ~1.37B steps on the rung (2026-11-23 to 12-07; 1022.7M to
+2395.8M) the gate sat at 0.02-0.12 and eight launch / speed A/Bs in two days had failed, so the gate was set to what
+the policy does, to move on and come back with a new idea (the user's call). Where it got to, on the human body:
+
+| | start (11-23 to 11-26, old body) | best (11-29 to 11-30) | 2026-12-07 | the old gate |
+|---|---|---|---|---|
+| hold, asked 2.5 m/s (while up) | 1.18-1.35 m/s | ~1.8 | ~1.96 (0.78 x top) | 2.25 (0.9 x top) |
+| footstep | 0.36-0.45 m | | ~0.60 m | |
+| lunge, by 0.5 s | 0.11 m (~0.9 m/s^2) | 0.27 m (~2.2) | 0.20 m (~1.6) | 0.386 m (3) |
+| lunge, hips at the line | ~1.55 m/s | ~1.7 | ~2.0 | 2.25 |
+
+What's known of why (docs/experiments.md, "The run's plateau" on): the launch is as fast as the CoM leads the centre of
+pressure (r 0.82), and leaning further falls more; not the muscles (strain 0.35-0.5), friction, the command or the
+cadence; the run is the policy's own foot offsets, which explore 1-4 cm. Helps that towed or paid for speed didn't
+carry over unhelped or through rehearsal. Untried, for a return: shoves from behind in the hold or ramps from a running
+start at the plateau (slowness made risky); a gait timed for the launch, not by the body's speed; smaller or colored
+exploration noise judged trained; and the tachiai drill, where the launch is the whole task.
+
+The gate now (`stages.Run`, ladder.py's run rung; scored `pinned-2026-12-07`):
+
+| | was | now |
+|---|---|---|
+| `speed` top | 0.6 (2.5 m/s median) | 0.4 (1.67 m/s) |
+| `accel` top | 3.0 m/s^2 | 1.6 |
+| `lunge` top (`lunge_dist`, m x k by 0.5 s) | 0.375 | 0.15 |
+| `lunge_cross_ok` (x top at the line) | 0.9 | 0.7 |
+| `lunge_margin` (finish line inside the bales) | 0.35 m | 0.6 m |
+| `push` top | 0.6 | 0.3 |
+
+Judged beforehand on the 14:10 latest.zip (30 a body, `runs/probe/run_plateau/gate_at.py`): mean 0.745; median 0.90,
+giant 0.70, tiny 0.77, tall_light 0.77, short_heavy 0.59; tracking 0.64, face_hips 0.96. At speed 0.45 / accel 1.8 it
+was 0.64 with short_heavy 0.48. The heavy bodies and the lunge set it: lunge-only with no distance or line-speed test,
+44% finish (short_heavy 20%), the rest fall or step out first; all three lunge checks loosened, 52%. difficulty.json was
+rescaled so each type asks the same top speed as before (old: `difficulty_before_2026-12-07.json`); types past 1 train
+harder than the gate (speed and accel overshoot), and the body dial goes to its top there.
+
+**The lunge's label (2026-12-07, A/B queued before the pinned gate is judged).** The user saw lunges lift a foot while
+both feet bore weight, lurch sideways and fall. The lunge asks the top from tick 0, so its intent label asks the gait's
+jog from the shikiri crouch, and the gait lifts a swing foot on its clock whatever the load. Untrained
+(`runs/probe/run_plateau/lunge_start.py`, 100 lunges each at the pinned gate): the policy already asks the label's 1.63
+over the first 0.3 s and lifts a foot at 0.24 s with the hips 9 cm on (drift at 1 s 9 cm, giant 16); holding the command
+at 0 for 0.25 / 0.5 s fell more (0.34 -> 0.53 / 0.75) and a foot still lifted by 0.42 s (the policy's own foot targets);
+forcing the label changed little. `$SUMO_RUN_LUNGE_LABEL=ramp` (`Run.lunge_label_ramp`) ramps the label at the accel
+dial as the other types' do; A/B `lunge_label_run2` (`runs/ab_queue/`; the first try trained the old dial ranges and was cancelled), phase 1 10M run-only, judged on lunge success.
+
 ## The launch phase (gait.py, 2026-12-05; off by default)
 
 The tachiai is why the body runs at all, so getting up to speed fast is the point. The run gate's launch

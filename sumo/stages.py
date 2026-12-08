@@ -1962,9 +1962,13 @@ class Run(Pushes, Locomotion):
     walk_start = (0.0, 0.0)          # (the "walking" type sets walk_start_prob itself)
     walk_start_time = (0.8, 1.6)
     types = {"ramp": 0.3, "stand": 0.15, "walking": 0.1, "running": 0.2, "shikiri": 0.1, "lunge": 0.15}
-    speed_top = 0.6                  # x the body's 100% (dial "speed"): 2.5 m/s on the median (1.0, ~4.15, until
-                                     # 2026-11-26). The class values are the gate's: it sets only push and body
-    accel = 3.0                      # m/s^2 the asked speed rises at (dial "accel"): every type's rise rate
+    # Pinned 2026-12-07 at what the policy does (docs/running.md "Pinned at today's level"): after ~1.37B steps on
+    # the rung the gate (2.5 m/s, 3 m/s^2, lunge 0.375 x k by 0.5 s, 0.9 x top at the line 0.35 m in, push 0.6) sat at
+    # 0.02-0.12. The old values, for a return: speed_top 0.6, accel 3.0, lunge_dist 0.375, lunge_cross_ok 0.9,
+    # lunge_margin 0.35 (and ladder.py's run rung: speed (0.2, 0.6), accel (0.5, 3.0), push (0, 0.6), lunge (0.1, 0.375))
+    speed_top = 0.4                  # x the body's 100% (dial "speed"): 1.67 m/s on the median (0.6, 2.5 m/s, until
+                                     # 2026-12-07; 1.0, ~4.15, until 2026-11-26). The class values are the gate's: it sets only push and body
+    accel = 1.6                      # m/s^2 the asked speed rises at (dial "accel"): every type's rise rate (3.0 until 2026-12-07)
     ramp_hold = 3.0                  # s the ramp type holds the top
     ramp_ok = 0.9                    # x the top: the ramp's hold's mean hips speed for a success (0.7 until 2026-11-26)
     running_ok = 0.85                # x the start's speed: a running start's mean hips speed for a success
@@ -1992,7 +1996,7 @@ class Run(Pushes, Locomotion):
     lunge_time = 4.0                 # s, the lunge's episode
     lunge_back = (0.45, 1.9)         # m the hips start behind the ring's centre: fists at the
                                      # shikiri-sen .. heels at the own bales (ring_radius 2.275)
-    lunge_margin = 0.35              # m inside the far bales: the finish line (the hips crossing it)
+    lunge_margin = 0.6               # m inside the far bales: the finish line (the hips crossing it; 0.35 until 2026-12-07)
     # A finish line further in (2026-12-06, $SUMO_RUN_LUNGE=MARGIN m while A/B'd, unset: lunge_margin): at 0.35 the
     # out-of-ring lunges were within 0-0.5 m of the line, a running foot reaching past the bales (a foot lands
     # 0.3-0.5 m ahead of the hips) with the hips drifting sideways; the worst outcome (all the launch pay back),
@@ -2002,8 +2006,8 @@ class Run(Pushes, Locomotion):
     lunge_bonus = 30.0               # paid at the finish (discounting makes sooner worth more)
     lunge_weight = 1.0               # a step at the body's Froude speed
     speed_weight = 1.0               # a step at the body's 100% speed (the speed pay; 0 off)
-    lunge_dist = 0.375               # m x k by 0.5 s for a success (dial "lunge": its top; 0.375 = 3 m/s^2 held)
-    lunge_cross_ok = 0.9             # x the asked top: the hips' speed at the finish line for a success
+    lunge_dist = 0.15                # m x k by 0.5 s for a success (dial "lunge": its top; 0.375 = 3 m/s^2 held, until 2026-12-07)
+    lunge_cross_ok = 0.7             # x the asked top: the hips' speed at the finish line for a success (0.9 until 2026-12-07)
     gamma = 0.99                     # train.py's PPO gamma (the fall's payback)
     DIALS = {**Stage.DIALS, "speed": "speed_top", "lunge": "lunge_dist", "accel": "accel"}
     _ramp_s = None                   # an old run's "ramp" dial (s from 0 to the top), if one was set
@@ -2059,6 +2063,13 @@ class Run(Pushes, Locomotion):
     # capped at the ramp's top rather than the asked speed now, and tracking doesn't mark down going faster than
     # asked (Locomotion.track_free_over): getting ahead of the ask in the launch is worth K times the speed pay.
     accel_pay = float(os.environ.get("SUMO_RUN_ACCEL_PAY", "") or 0.0)
+    # The lunge's intent label ramped (2026-12-07, $SUMO_RUN_LUNGE_LABEL=ramp while A/B'd; off: the label asks the gait's
+    # jog for the top from tick 0, as the lunge asks the top throughout). With it the label asks a speed rising from 0 at
+    # the accel dial, as every other type's does; the lunge's own ask, pay and checks are unchanged. Why: the gait lifts a
+    # swing foot on its clock whatever the command, so a jog command from the shikiri crouch steps before the weight has
+    # gone forward and the body lurches sideways (seen by the user; untrained probe, runs/probe/run_plateau/lunge_start.py:
+    # the policy already asks the label's 1.63, its first lift at 0.24 s with the hips 9 cm on)
+    lunge_label_ramp = os.environ.get("SUMO_RUN_LUNGE_LABEL", "") == "ramp"
     # Towed lunges (2026-12-06, $SUMO_RUN_LUNGE_PULL="SHARE[,K[,FULL,GONE[,WINDOW]]]" while A/B'd, off by default):
     # that share of the lunges training draws get Locomotion's pull toward a pacer that starts at the hips and
     # speeds up at the gate's 3 m/s^2 (`sprint_accel_gate`) to the asked top, for the launch only: none after
@@ -2087,6 +2098,13 @@ class Run(Pushes, Locomotion):
         """This body's asked-speed top at the current dial: speed_top x its 100% (a stretch ask's:
         stretch_top x it)."""
         return float((self.stretch_top if self._stretch or self._pulled else self.speed_top) * self.froude_speed(env))
+
+    def intent_velocity(self, env):
+        v = Stage.intent_velocity(self, env)
+        if v is None or not (self._lunge and self.lunge_label_ramp):
+            return v
+        n = float(np.linalg.norm(v))
+        return v if n <= 1e-6 else v * min(1.0, self.rise_rate(env) * env.t / n)
 
     def rise_rate(self, env) -> float:
         """m/s^2 the asked speed rises at: `accel` (dial "accel"; 2026-11-24..26 the top over the
@@ -4880,6 +4898,7 @@ SWITCHES = {
     "SUMO_RUN_ACCEL_PAY": [(Run, "accel_pay", lambda v: float(v or 0.0))],
     "SUMO_RUN_LUNGE_PULL": [(Run, "lunge_pull_spec", _lunge_pull_spec)],
     "SUMO_RUN_LUNGE": [(Run, "lunge_margin_set", lambda v: float(v or 0.0))],
+    "SUMO_RUN_LUNGE_LABEL": [(Run, "lunge_label_ramp", lambda v: v == "ramp")],
     "SUMO_RUN_HEAD": [(Run, "head_window", lambda v: _run_head(v)[0]), (Run, "head_allow", lambda v: _run_head(v)[1])],
     "SUMO_ELBOW_BEND": [(Stage, "elbow_bend", _elbow_bend)],
 }
