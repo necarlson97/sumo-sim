@@ -152,6 +152,8 @@ func _ready() -> void:
 			cam_fixed["dist"] = float(arg.substr(7))
 	if not embedded:
 		get_tree().root.theme = Style.theme()
+	if interview_path == "" and not embedded:
+		interview_path = SceneSwitcher.newest_interview()      # (none given: the newest built)
 	doc = JSON.parse_string(FileAccess.get_file_as_string(interview_path)) if interview_path != "" else null
 	if not doc is Dictionary:
 		push_error("interview: no --interview=PATH (or it didn't parse): %s" % interview_path)

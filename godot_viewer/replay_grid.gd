@@ -140,10 +140,14 @@ func _ready() -> void:
 		status.text = "no replays: --replays=/abs/a.json,... or --dir=/abs/dir [--match=*_x.json]"
 
 
-## The folder to play when neither --dir nor --replays is given ("": none). Scenes that
-## extend the grid override it.
+## The folder to play when neither --dir nor --replays is given ("": none): the newest
+## replay folder (a probe batch, gate replays, a highlights round), a page at a time.
+## Scenes that extend the grid override it.
 func _default_dir() -> String:
-	return ""
+	var d := SceneSwitcher.newest_replay_dir()
+	if d != "" and page_size <= 0:
+		page_size = SceneSwitcher.GRID_PAGE
+	return d
 
 
 func _abs(p: String) -> String:

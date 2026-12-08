@@ -102,6 +102,16 @@ ropes with `--sagari=auto|stiff|rope|mixed|none` (Z cycles). `auto`, the default
 none on in training replays, and in bouts stiff ones on sanyaku and up (by roster rank)
 and ropes on everyone else.
 
+**F3 in any scene** opens the scene switcher (`scene_switcher.gd`, autoload `Switcher`): a
+filterable menu of the viewer's scenes with their defaults (live training, replay viewer / grid,
+showcase, montage, world map, banzukes, dohyo-iri, parade, the newest interview, announcer
+timelines, every lab), "← Back" to where this window came from (`user://scene_switcher.json`). Picking one
+relaunches Godot on it in the same window spot (live training: `--screen 3`) after the scene's
+close handlers run; it doesn't change scenes in-process, since ~40 scripts read the command
+line and ~30 keep static state. A new scene gets an entry in `_build_entries()`; it should run
+with no args or get a default there (the grid opens `SceneSwitcher.newest_replay_dir()` on its
+own, the interview `newest_interview()`). `-- --switcher-list` prints the entries as JSON and quits.
+
 Don't launch Godot from Git Bash (your Bash tool): it hangs there with no output and
 never writes the `--shot` (the hit lab sometimes gets through, replays don't). Launch it
 from the PowerShell tool instead, with a deadline so a hang can't block you:
