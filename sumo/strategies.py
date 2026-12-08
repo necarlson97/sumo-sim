@@ -25,9 +25,10 @@ only for the slot being played, so the slots are pushed apart.
               start height: a pushed B can buckle without leaning that far). drills_simple 2026-11-19: B tipped ~1 s into contact from one
               shove of 13-37% of my weight, then took 1-1.5 s to land, so the mean
               read 3-8% and no push won
-    strike  each open-hand strike that drained their stamina, paid when the
-              impact ends (draining nothing, e.g. light taps, pays nothing); only
-              while I keep my balance; capped per second. A win: a push / thrust
+    strike  each open-hand strike on their head / trunk / upper arms, paid by its
+              smacking force (full at `STRIKE_BLOW`) when it ends; only while I keep
+              my balance; capped per second; each fist strike costs (STRIKE_FIST,
+              since 2026-12-08; before, the stamina a blow drained paid). A win: a push / thrust
               finish with `STRIKE_DRAIN` of their stamina drained, or one blow of
               `STRIKE_BLOW` before they tipped or went down (as push's shove)
     belt     hands holding their mawashi (more for both, and for inside grips)
@@ -205,8 +206,15 @@ DODGE_CLOSE_W = 1.0
 DODGE_TOUCH_GRACE = 0.3  # s
 DODGE_TOUCH_W = 0.5
 BELT_INSIDE = 0.25     # extra per inside (shitate) belt grip
-STRIKE_SCALE = 8.0    # reward per unit of their body stamina drained by one blow
-STRIKE_CAP = 1.5      # reward per second at most
+# strike's pay (since 2026-12-08): each open-hand blow on their head / trunk / upper arms pays
+# STRIKE_PAY x min(1, smack / STRIKE_BLOW) as it ends, and each fist strike on them costs STRIKE_FIST x
+# the same share. Until then a blow paid STRIKE_SCALE (8) x the stamina it drained, ~0.01 a blow (~0.08):
+# invisible. Probe (live latest, gate dials, unhelped, seeds 7000-7023): 0 wins, 19 knock-overs paid
+# +8-10 of progress each, every one of the policy's 41 strikes a fist (belly, mawashi, thighs), none paid
+STRIKE_PAY = 1.0
+STRIKE_FIST = 0.5
+STRIKE_STALL_MIN = 100.0   # N: an open blow this hard (smack) restarts strike's stall clock (stages.Drills)
+STRIKE_CAP = 1.5      # reward per second at most (the open blows' pay)
 STRIKE_BAL = 0.5      # balance_reward floor below which a blow pays nothing
 STRIKE_DRAIN = 0.12   # their body stamina my blows must drain for a strike win, or ...
 STRIKE_BLOW = 300.0   # ... N: one open-hand blow on their head / trunk / upper arms (STRIKE_ARMS) this hard (smack) in the
@@ -404,6 +412,9 @@ class SlotTracker:
         self._paid_window: deque = deque()               # (t, paid) of the last second
         self.drained = 0.0                # their body stamina my open-hand blows took
         self.blows = 0                    # open-hand blows that drained
+        self.open_blows = 0               # open-hand strikes on their head / trunk / upper arms
+        self.fist_blows = 0               # fist strikes on them (strike's cost, STRIKE_FIST)
+        self.t_last_blow: float | None = None   # my last open blow of STRIKE_STALL_MIN (strike's stall clock)
         self.t_hands_body = 0.0           # s with hands on their trunk/head (no belt)
         self.t_belt = 0.0                 # s with a hand on their mawashi
         self.t_contact = 0.0              # s touching at all
@@ -688,17 +699,27 @@ class SlotTracker:
 
     def _strike(self, env, balance: float) -> float:
         """Count my finished strikes and their impacts that drained; the reward for
-        the ones that ended this step (strike's shaping)."""
+        the ones that ended this step (strike's shaping): open blows by their smack
+        (STRIKE_PAY, while balanced, capped at STRIKE_CAP a second), less fists' (STRIKE_FIST)."""
         if not env.strikes:
             return 0.0
         ev = env.strikes[self.i].events
+        r, cost = 0.0, 0.0
         for s in ev[self._strikes_seen:]:
             open_ = not s["fist"] and s["region"] in ("head", "torso")
             self._strike_ends.append((s["t1"], open_))
+            share = min(1.0, float(s["smack"]) / STRIKE_BLOW)
             if open_ or (not s["fist"] and s.get("part") in STRIKE_ARMS):
                 self._blows.append((s["t1"], float(s["smack"])))
+                self.open_blows += 1
+                if float(s["smack"]) >= STRIKE_STALL_MIN:
+                    self.t_last_blow = env.t
+                if balance >= STRIKE_BAL:
+                    r += STRIKE_PAY * share
+            elif s["fist"]:
+                self.fist_blows += 1
+                cost += STRIKE_FIST * share
         self._strikes_seen = len(ev)
-        r = 0.0
         hits = self.them.hits
         for region, _peak, drain in hits[self._hits_seen:]:
             ok = region in ("head", "torso") and any(
@@ -706,8 +727,6 @@ class SlotTracker:
             if ok and drain > 0.0:
                 self.drained += drain
                 self.blows += 1
-                if balance >= STRIKE_BAL:
-                    r += STRIKE_SCALE * drain
         self._hits_seen = len(hits)
         while self._paid_window and env.t - self._paid_window[0][0] > 1.0:
             self._paid_window.popleft()
@@ -715,7 +734,7 @@ class SlotTracker:
         r = min(r, room)
         if r > 0.0:
             self._paid_window.append((env.t, r))
-        return r                          # paid once, when the impact ends
+        return r - cost                   # paid once, when the strike ends
 
     # ------------------------------------------------------------------ the finish
     def fits(self, kimarite: str | None, f: dict | None = None) -> bool:
@@ -755,6 +774,8 @@ class SlotTracker:
                 "belt_share": round(self.t_belt / c, 3),
                 "blows_per_s": round(self.blows / max(t, 1e-6), 3),
                 "drained": round(self.drained, 3),
+                "open_blows": self.open_blows,
+                "fist_blows": self.fist_blows,
                 "back_dist": round(self.back_dist, 3),
                 "hand_push": round(self.hand_push(), 3),
                 "shove": round(self.shove(), 3),

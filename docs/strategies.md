@@ -201,7 +201,7 @@ touch block and `kimarite.FinishTracker` already measure):
 | slot  | per-step shaping | per-bout descriptor (diagnostics, gate) |
 |-------|------------------|------------------------------------------|
 | push  | steady push from hands / forearms on the opponent's head, trunk or arms (the strike baseline, not spikes); small cost for holding the mawashi | share of contact time hands-on-body vs. on the belt; `hand_push`, mean hand + forearm push on head / trunk / arms over the second before they last touched me (x own weight) |
-| strike | each open-hand strike that drains their stamina, paid when it ends (see below); in the drills no hands-on pay and a cost on a long hand contact (`Drills.long_touch_*`: 0.1 a step past 0.5 s without a break; helped thrusts' contacts ran 0.02-0.5 s, the policy's shoves 0.6-1.8 s) | open-hand strikes landed per second that drained, tsukidashi/tsukitaoshi share |
+| strike | each open-hand strike on their head, trunk or upper arms, paid by its smacking force when it ends, fists costing (see below); in the drills no hands-on pay and a cost on a long hand contact (`Drills.long_touch_*`: 0.1 a step past 0.5 s without a break; helped thrusts' contacts ran 0.02-0.5 s, the policy's shoves 0.6-1.8 s) | open-hand strikes landed per second that drained, tsukidashi/tsukitaoshi share |
 | belt | at least one hand holding their mawashi (more for both, inside grip) | share of time with a belt grip |
 | dodge | lateral offset off their line of travel while they are still coming at me (each step until they pass, so early pays most), less a cost on my speed toward them past 0.2 m/s (full at 0.8 m/s; since 2026-11-23: aside, back, or a little forward is free, charging in is not), and 0.5 a step touching them past 0.3 s of touch in all | `dodge_side`: \|lateral offset\| at first contact (or as they pass); `dodge_close`: my mean speed toward them while they came on; `dodge_touch`: s touching them |
 | pull  | moving backward while they move forward and their capture point leaves their feet; in `drills_advanced`, the larger of that and the yank (my grips pulling them toward me) | backward distance in the last second, hatakikomi/hikiotoshi share |
@@ -234,12 +234,17 @@ touch block and `kimarite.FinishTracker` already measure):
   two apart (spikes over each hand's running average), and the impact model
   (`Wrestler.take_contact_forces`) already turns a blow into the victim's stamina
   drain.
-  - Payment: when one of my strike events ends, the reward is the opponent's
-    stamina drain from the impact it overlapped with. "Solid" means the same thing
-    the stamina model means: spikes below `bruise_force` (500 N) drain nothing and
-    so pay nothing, which rules out fast light tapping.
-  - Open hand only: `fist` strikes pay nothing (a fist to the head is already the
-    punch kinjite, a loss).
+  - Payment (since 2026-12-08): when one of my open-hand strike events on their
+    head, trunk or upper arms ends, `STRIKE_PAY` (1) x its smacking force over
+    `STRIKE_BLOW` (300 N, capped at 1). Until then it paid the stamina the impact
+    drained (x8), ~0.08 a blow: too little to be seen.
+  - Open hand only: each `fist` strike on them costs `STRIKE_FIST` (0.5) x the same
+    share (a fist to the head is already the punch kinjite, a loss). The live
+    policy's unhelped blows were all fists (41 of 41, 2026-12-08).
+  - In the drills, strike's stall clock (`Drills.blow_stall_slots`) runs from my
+    last open blow of `STRIKE_STALL_MIN` (100 N), not my last touch, and strike pays
+    no progress (`Drills.no_progress_slots`), and a finish that doesn't fit takes back the standing pay (`Drills.stand_back_slots`): docs/experiments.md "Strike: knocked
+    over and leaned on".
   - Paid only while I keep my own balance (the existing balance term above a
     floor), so flailing doesn't pay. Capped per second.
   - Only in strike bouts. Draining the opponent is not rewarded in general:

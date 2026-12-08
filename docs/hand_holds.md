@@ -249,10 +249,15 @@ label. Watch `train/imitate_gap_label` (the gap on labelled steps, in stds) besi
 `train/imitate_gap`, and `train/imitate_label_share`. Use labels only for a help that
 wins (`help_check.py gap`) and is the move you want in every state it labels.
 
-A label can cover part of a help. Since 2026-11-23 drills_advanced labels strike's grip
-alone (`Stage.label_grip_only`): open hands wherever the help would act, and the thrusts'
-timing left to the policy. With the help faded, every blow the policy landed was a fist (73
-of 73 in 20 gate episodes, several over 300 N on the chest), so none counted.
+A label can cover part of a help (`Stage.label_grip_only`: the grip alone). From 2026-11-23
+drills_advanced labelled strike's grip alone: open hands wherever the help would act, and the
+thrusts' timing left to the policy. With the help faded, every blow the policy landed was a fist (73
+of 73 in 20 gate episodes, several over 300 N on the chest), so none counted. On 2026-12-08 the
+policy still threw only fists (41 of 41) and no thrusts, at 0 wins of 24 unhelped against 16-17
+helped, so strike now labels the help's whole arm action: hand targets on the beat A sees
+(`env.BEAT_OBS`), effort, open grip (10 dims, weight 0.5). The legs stay the policy's.
+Watch `train/imitate_gap_label`: if the gap doesn't close, the shared net may be holding the
+fists for belt and push.
 
 ## Floors
 

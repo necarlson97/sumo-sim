@@ -1759,3 +1759,46 @@ the feet, and a quicker cadence by itself pulls the feet under the body and the 
 failed, clearly. On the full recipe the launch was slower, not faster: -0.070 m/s, 0/5 bodies up (tiny -0.22, tall_light
 -0.08, the rest -0.03 to 0), falls 0.45 vs 0.37 (speed probe), run gate success 0.06 vs 0.09; the other stages even (58 /
 57). Phase 1's lean-for-speed on three bodies didn't survive rehearsal. Not promoted.
+
+## Strike: knocked over and leaned on (2026-12-08)
+
+The user saw good-ish strikes while the help was on, but unhelped strike episodes mostly
+leaned in and pushed the dummy over, and a few stood still until time ran out.
+
+Probe (live drills_advanced latest, copied to `runs/probe/strike_snap/`; gate dials, unhelped,
+seeds 7000-7023, `runs/probe/strike_now/`): 0 wins, 4 A falls, 19 knock-overs (oshitaoshi,
+tsukitaoshi, yoritaoshi at 2.2-3.4 s), 1 time up. What paid them:
+- the knock-overs: progress +8 to +10 each (a rate, B toward the edge, by any means, never
+  taken back when the finish is off-slot), every other term about 0 net; a fall costs 30;
+- the time up: low stance +74 (task +91) while A leaned on B chest first for 15 s. Touching
+  kept the stall rule (4 s without a touch) away, and the long-touch cost is for hands only;
+- the blows: all 41 of A's strikes were fists (mostly belly, mawashi, thighs), paying nothing,
+  and an open blow would have paid ~0.08 (8 x the stamina it drained).
+
+Changed (strike only): no progress pay (`Drills.no_progress_slots`; the win still pays the rest
+at full); the stall clock runs from my last open blow of 100 N on head / trunk / upper arms
+(`Drills.blow_stall_slots`, `strategies.STRIKE_STALL_MIN`); each open blow pays 1 x min(1,
+smack / 300 N) while balanced (capped 1.5/s), each fist strike on them costs 0.5 x the same
+share (`STRIKE_PAY`, `STRIKE_FIST`).
+
+Same snapshot and seeds after (behaviour unchanged, the pay is what moved): unhelped
+(`runs/probe/strike_fix_off/`) progress 0, the fists' cost -0.1 to -0.8 an episode, task still
++5 to +15 for a knock-over (the stand pay from first touch); helped (`runs/probe/strike_fix_on/`)
+17 wins of 24, 5 A falls, every blow open, open blows paying +0.3 to +0.7 an episode at the
+gate's style (0.3). Still to watch: a knock-over keeps its stand pay (~+10 against -30 for a
+fall), so whether training moves off it is the first chunks' question.
+
+Then (same day, the user's call) a strike finish that doesn't fit also takes back the episode's
+standing pay (alive, face, the low stance), grown by 1 / gamma a step so it nets nothing
+discounted (`Drills.stand_back_slots`, `_stand_owed`). Same snapshot and seeds: unhelped
+(`runs/probe/strike_fix2_off/`) knock-overs now return -13 to -42 (outcome -7 to -32), falls -35
+to -45, nothing positive; helped (`runs/probe/strike_fix2_on/`) 16 wins of 24 returning +95 to
++124. The knock-over is still ~15 better than a fall (the posture costs are the same either way),
+but no longer pays.
+
+Then strike's DAgger label became the help's whole arm action (hand targets on the beat, effort,
+open grip; `DrillsAll.label_grip_only` emptied), not the grip alone: the policy's own timing, which
+the grip-only label left it, never showed up (no thrusts, all fists). Checked on 4 unhelped episodes
+(`runs/probe/strike_label/`): 24-115 labelled steps each, dims 0-5 (hand targets), 15-16 (effort),
+20-21 (grip), weight 0.5, src "label". Not yet trained: the first chunks' `train/imitate_gap_label`
+and an unhelped probe on seeds 7000-7023 say whether it takes.

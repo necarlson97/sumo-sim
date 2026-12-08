@@ -3580,6 +3580,27 @@ class Drills(ShikiriStart, OpponentStage):
     # a finish of theirs that doesn't fit the slot: the rest of the episode at `_stay_pay` x this
     # (types in `off_slot_kept` always 1). 1 here: neither prize nor loss. drills_advanced: 0
     off_slot_rest = 1.0
+    # no touching, no episode (since 2026-12-08; not dodge): `stall_after` s without touching them, from the
+    # start or the last touch (SlotTracker t_last_touch, > 20 N), ends the episode as a loss ("stall", the
+    # loss's pay). The stand pay from first touch let a brush buy a standoff: a pull_still replay (live,
+    # 09:37) touched once by 2 s, then stood 0.7 m off to time up for +208 (task 144, low 83), while
+    # trying lost 63-70% of pull episodes against the resisting dummy; another never touched (-60) but
+    # still out-earned a likely loss. 0: off
+    stall_after = 4.0                # s
+    stall_exempt = ("dodge",)
+    # strike's stall clock runs from my last open-hand blow (strategies.STRIKE_STALL_MIN smack on their head /
+    # trunk / upper arms), not my last touch (since 2026-12-08), and strike pays no progress (`no_progress_slots`:
+    # its win already pays the rest at full). Probe (live latest, gate dials, unhelped, seeds 7000-7023): 19 of 24
+    # walked in and knocked B over for +8-10 of progress (off-slot, nothing taken back), and the one that reached
+    # time up leaned on B in a low-stance episode for +74 low pay (+91 task): touching kept the stall away
+    blow_stall_slots = ("strike",)
+    no_progress_slots = ("strike",)
+    # and a finish of theirs that doesn't fit strike (knocked over without the blows doing it) takes back
+    # the standing pay (alive, face, the low stance) earned in the episode, grown by 1 / gamma a step
+    # (`_stand_owed`), so it nets nothing discounted (since 2026-12-08). With progress gone, the knock-overs
+    # above still kept +5 to +15 of it against -30 for a fall: the safe answer
+    stand_back_slots = ("strike",)
+    _stand_owed = 0.0
     # the per-step standing pay (alive 0.1, face 0.1, the low stance's) only once A has first touched B
     # (any drill but dodge, since 2026-11-23). Before it, a standoff out-earned trying: pull_still probe
     # (latest at 25M, seeds 6000-6023) had 2-3 of 24 never reaching B, 2-3 more holding to time up,
@@ -4176,6 +4197,7 @@ class Drills(ShikiriStart, OpponentStage):
         env.me.height_base = self._a_h
         self._touch_steps, self._under_steps = 0, 0
         self._hand_run = 0.0
+        self._stand_owed = 0.0
         share = float(clamp(self.advance_share, 0.0, 1.0))
         if kind in self.still_types or kind in self.standing_types:    # B standing
             share = 0.0
@@ -4414,6 +4436,11 @@ class Drills(ShikiriStart, OpponentStage):
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
         b_lost = env.fell(1) or env.events["out_of_ring"][1]
         info = {"slot": self.ep_type, "advancing": float(self._advancing)}
+        stalled = False
+        if self.stall_after > 0.0 and self.slot not in self.stall_exempt and not (me_lost or b_lost):
+            last = self.tracker.t_last_blow if self.slot in self.blow_stall_slots else self.tracker.t_last_touch
+            stalled = env.t - (0.0 if last is None else last) > self.stall_after
+            me_lost = stalled
         self._shikiri_info(info)
         if me_lost or b_lost:
             info.update(self.tracker.descriptors(env.t))
@@ -4423,18 +4450,20 @@ class Drills(ShikiriStart, OpponentStage):
                 # full pay (until 2026-11-19 win_bonus alone: under a second of the shaping
                 # A earned while alive, so falling episodes paid as well as standing ones)
                 r = -(self.win_bonus + self._rest(env, self._stay_pay()))
-                info.update(win=False, loss=True, foul=bool(env.fouled(0)))
+                info.update(win=False, loss=True, foul=bool(env.fouled(0)), stall=stalled)
             else:
                 kim, feats = kimarite.classify(env, 0)
                 win = self.tracker.fits(kim, feats)
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
                 r = (self.win_bonus + self._rest(env, self._full_pay())) if win else off * self._rest(env, self._stay_pay())
+                if not win and self.slot in self.stand_back_slots:
+                    r -= self._stand_owed
                 info.update(win=bool(win), loss=False, kimarite=kim)
             self.terms = {"outcome": r}
             return r, True, info
         bal, binfo = balance_reward(env, height_frac=0.7)
         shape = self.tracker.step(env, bal)
-        score = self._progress_score(env)
+        score = None if self.slot in self.no_progress_slots else self._progress_score(env)
         prog = 0.0 if self._prev is None or score is None else float(np.clip((score - self._prev) / env.dt, -1, 1))
         self._prev = score
         # hands on them (until 2026-11-19: 0.2 x exp(-|hands' midpoint - their middle| / 0.5),
@@ -4460,6 +4489,7 @@ class Drills(ShikiriStart, OpponentStage):
         # standing pay (alive, face, the low stance) only from first touch (dodge: always)
         stand = 1.0 if (self.slot == "dodge" or self.tracker.t_contact > 0.0) else 0.0
         low *= stand
+        self._stand_owed = self._stand_owed / self.gamma + stand * (0.1 + 0.1 * face) + low
         r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
         if self._low:
@@ -4522,9 +4552,13 @@ class DrillsAll(Drills):
     # steps labelled too
     # strike's labels are its grip alone (`label_grip_only`, since 2026-11-23, late): open hands
     # whenever the help would act, the thrusts' timing left to the policy. With the help faded
-    # (hand_hold 0 from difficulty 0.5) every blow was a fist (73 of 73, 20 gate episodes at 0.77)
+    # (hand_hold 0 from difficulty 0.5) every blow was a fist (73 of 73, 20 gate episodes at 0.77).
+    # Since 2026-12-08 strike's label is the help's whole arm action (hand targets on the beat A sees,
+    # effort, open grip; the legs stay the policy's): with the grip label alone the live policy still
+    # threw 41 fists of 41 and no thrusts (seeds 7000-7023, gate dials, unhelped, 0 wins), while the
+    # help's arms, which are nearly all the help is at the gate's dials, won 16-17 of 24
     label_types = ("pull", "pull_still", "strike", "dodge", "belt")
-    label_grip_only = ("strike",)
+    label_grip_only: tuple = ()
     label_only_types = ("belt",)
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
     pull_yank = 0.6
