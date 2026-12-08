@@ -255,6 +255,10 @@ LIFT_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s at
 LIFT_DROP = (-0.1, -0.3)
 LIFT_DRIVE = (0.1, 0.35)
 LIFT_FREE = 0.6
+# ... except while their centre of mass rises (LIFT_RISE m/s: none at [0], full at [1]) or their feet are
+# off the clay: a B going up isn't being driven over, so carrying them out while I walk counts (since
+# 2026-12-08; before, a lift walked out as yorikiri read ~0 and failed: saved_drills_advanced_lift_fail_20261208_142924)
+LIFT_RISE = (0.05, 0.15)
 LIFT_PAY_TAU = 0.4
 # and the other sign (since 2026-12-08): my weight on them costs as their weight on me pays. Only I touch
 # them besides the clay, so their ground force past their weight is my weight hung on them, the same
@@ -705,8 +709,8 @@ class SlotTracker:
         c = float(np.clip(self.carried, 0.0, 1.0))
         self.carried_peak = max(self.carried_peak, c)
         # the honest share (`lift_share`): raw counted only while their centre of mass isn't dropping
-        # (LIFT_DROP) and, until I've lifted them once (LIFT_FREE), while I'm not driving in (LIFT_DRIVE),
-        # smoothed over LIFT_PAY_TAU
+        # (LIFT_DROP) and, until I've lifted them once (LIFT_FREE), while I'm not driving in (LIFT_DRIVE)
+        # unless they're rising or off the clay (LIFT_RISE), smoothed over LIFT_PAY_TAU
         me_c, th_c = d.subtree_com[self.me.b["pelvis"]], d.subtree_com[self.them.b["pelvis"]]
         u = (th_c - me_c)[:2]
         u = u / max(float(np.linalg.norm(u)), 1e-6)
@@ -715,6 +719,9 @@ class SlotTracker:
         fall_ok = float(np.clip((vz - hi) / (lo - hi), 0.0, 1.0))
         lo, hi = LIFT_DRIVE
         planted = 1.0 if self._lift_free else float(np.clip((hi - v_in) / (hi - lo), 0.0, 1.0))
+        lo, hi = LIFT_RISE
+        rising = 1.0 if ground <= 0.0 else float(np.clip((vz - lo) / (hi - lo), 0.0, 1.0))
+        planted = max(planted, rising)
         if not first:
             self.lift_share += min(1.0, env.dt / LIFT_PAY_TAU) * (raw * fall_ok * planted - self.lift_share)
         self.lift_share = float(np.clip(self.lift_share, 0.0, 1.0))

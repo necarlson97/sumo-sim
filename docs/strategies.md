@@ -242,7 +242,9 @@ touch block and `kimarite.FinishTracker` already measure):
   The share counts the raw carried share only while their centre of mass isn't dropping
   (`LIFT_DROP`: full above -0.1 m/s, none below -0.3) and, until it has reached 0.6 once,
   while my centre of mass isn't driving at them (`LIFT_DRIVE` 0.1-0.35 m/s, the assist gate's;
-  walking them out after a lift, tsuridashi, still counts), averaged over 0.4 s.
+  walking them out after a lift, tsuridashi, still counts), nor while their centre of mass
+  rises (`LIFT_RISE` 0.05-0.15 m/s) or their feet are off the clay (since the same evening: a
+  lift walked out as yorikiri read ~0 and failed), averaged over 0.4 s.
   **The other sign** (`lift_lean`, `LIFT_LEAN`, same day): my weight on them costs as their
   weight on me pays. Only I touch them besides the clay, so their ground force past their
   weight is my weight hung on them, the same number as my feet bearing less than my own:

@@ -5000,7 +5000,10 @@ class DrillsAll(Drills):
     # the assist's cap (since 2026-12-08): my holds' upward pull plus the assist lift at most
     # `lift_assist_cap` x B's weight, so the help can make them weightless but not throw them.
     # Uncapped at K 4 it pushed 4.3 kN (2.3 x their weight) on its own and launched B, pelvis
-    # 0.4 -> 1.5 m and feet 0.86 m up, still rising at 2 m/s (saved_drills_advanced_lift_fail_20261208_142924)
+    # 0.4 -> 1.5 m and feet 0.86 m up, still rising at 2 m/s (saved_drills_advanced_lift_fail_20261208_142924).
+    # Probe (latest 14:4x, helped, seeds 7000-7023 / 7000-7011): cap 1.0: 0 of 24 (A stands holding
+    # them at ~0.4 to time up); 1.3: 0 of 12; 1.6: 4 of 12 (none a lift); uncapped: 7 of 24, B
+    # thrown within ~1 s. My own net pull on them was <= 0 in every setting: the help did the lifting
     lift_assist_cap = 1.0
     action_help = {k: v for k, v in action_help.items() if k != "lift"}
     no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand

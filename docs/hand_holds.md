@@ -182,6 +182,12 @@ scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.
   7000-7023), B driven over as yoritaoshi 0.9-1.5 s in, before any lift. Wins of 16 helped (seeds
   7000-7015) at brace / K: 1 / 2: 1; 2 / 2: 2; 4 / 2: 4 (B up, A carrying 0.5-0.7 of them to time
   up); 2 / 3: 6; 4 / 3: 7; 4 / 4: 12 (5 tsuriotoshi, 4 tsuridashi, 1 A lost).
+- **the assist's cap** (`lift_assist_cap`, since 2026-12-08): my holds' net upward pull plus the
+  assist lift at most 1 x B's weight. Uncapped at K 4 the assist alone pushed 2.3 x B's weight and
+  threw B (pelvis 0.4 -> 1.5 m, feet 0.86 m up). Capped, the help wins nothing (0 of 24 helped on
+  the 14:4x policy; 1.3 x: 0 of 12; 1.6 x: 4 of 12, none a lift; uncapped 7 of 24, thrown): the
+  policy's own net pull on B is <= 0 in every setting, so an assist that amplifies it has nothing
+  to amplify. Open: a help that teaches the pull itself.
 Probe (20M snapshot, helped, every lift episode): with the belt's sticky holds tearing only the
 snap radius further out (belt's change, same day), K 0 / 1 / 1.5 / 2 won 0 / 13 / 15 / 15 of 16
 (seeds 7000-7015), and K 2 on fresh seeds 46 of 48 (8000-8047; 19 tsuriotoshi, the rest
