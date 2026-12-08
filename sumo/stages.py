@@ -3517,6 +3517,7 @@ class Drills(ShikiriStart, OpponentStage):
     pull_turn_max = 1.57             # rad
     turn_label_types: tuple = ("pull",)
     turn_label_carry = 0.0
+    arm_label_carry = 0.0            # (probes only: pull's arm label carried out, as turn_label_carry)
     _turn_yaw0 = None
     # the hand-hold's start is in the middle for pull (not shifted toward B's bales).
     # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
@@ -4232,6 +4233,10 @@ class Drills(ShikiriStart, OpponentStage):
                 self._imitate = self._with_arm_label(env, a, lab, self._imitate, turn)
             if self._helped and self.hint_local(env) is not None:
                 self.steering = 1.0
+            if self.arm_label_carry and self.ep_type in self.arm_label_types and prior is not None:
+                a = np.array(a, dtype=float)           # (the probe's oracle only: the arm label carried out)
+                on = ~np.isnan(prior)
+                a[on] = prior[on]
             if turn is not None and self.turn_label_carry:     # (the probe's oracle only)
                 a = np.array(a, dtype=float)
                 on = ~np.isnan(turn)
