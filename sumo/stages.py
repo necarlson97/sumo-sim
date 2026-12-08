@@ -4964,8 +4964,8 @@ class DrillsAll(Drills):
     # effort, open grip; the legs stay the policy's): with the grip label alone the live policy still
     # threw 41 fists of 41 and no thrusts (seeds 7000-7023, gate dials, unhelped, 0 wins), while the
     # help's arms, which are nearly all the help is at the gate's dials, won 16-17 of 24
-    label_types = ("pull", "pull_still", "strike", "dodge", "belt")
     turn_label_types = ("pull", "pull_still")     # (Drills.pull_twist_label: pull_still's only arm-side label)
+    label_types = ("pull", "pull_still", "strike", "dodge", "belt", "lift")
     label_grip_only: tuple = ()
     # and at a helped step's full weight (since 2026-12-08, later): at 0.5 the label's pull lost to every type
     # that wants a closed hand (belt, lift, pull's grips). After 3.5M steps of the arm label the gap on strike's
@@ -5019,8 +5019,46 @@ class DrillsAll(Drills):
     # Probe (latest 14:4x, helped, seeds 7000-7023 / 7000-7011): cap 1.0: 0 of 24 (A stands holding
     # them at ~0.4 to time up); 1.3: 0 of 12; 1.6: 4 of 12 (none a lift); uncapped: 7 of 24, B
     # thrown within ~1 s. My own net pull on them was <= 0 in every setting: the help did the lifting
-    lift_assist_cap = 1.0
-    action_help = {k: v for k, v in action_help.items() if k != "lift"}
+    # Revisited the same day: that replay was read on the wrong axis (the viewer's frames are Godot's,
+    # y up): B was driven ~1.1 m back with two real partial lifts (feet 11-14 cm up), not launched.
+    # Probe (16:02 policy, helped, seeds 7000-7015; the brace's window since b4944a0): cap 1.0: 0 of 16
+    # (B off the clay 0.13 s on average); 1.6: 0; 2.5: 2; none: 8 of 16, all tsuriotoshi, B off the
+    # clay 0.54 s, their centre of mass up 3 cm on average, 11 cm at most, A never down; fresh seeds
+    # 8000-8015: 6 of 16. So no cap (0): the help has to win, and lift's pay counts only my own share
+    lift_assist_cap = 0.0            # x B's weight; 0: none
+    # lift's script (since 2026-12-08, `_lift_prior`): an imitated help on the hips, walk, hands,
+    # effort and grip, carried out in helped lift episodes and a DAgger label in unhelped ones,
+    # from the moment both my hands hold their mawashi: the hips sink to `lift_sink_h` (or
+    # `lift_sink_more` under the asked-for height, if lower) over `lift_t_sink` s, stay there
+    # `lift_t_low` s, then rise to `lift_rise_h` over `lift_t_rise` s (the thighs doing the
+    # lift); the walk command stopped meanwhile (the walk-in drove B over); the hands kept on
+    # their holds, drawn `lift_hand_in` m toward me as the hips sink (chest to chest) and
+    # `lift_hand_up` m up as they rise;
+    # hands' and feet's effort full, grips closed. Why: the assist only amplifies my own upward
+    # pull on them, and my net pull was <= 0 in every probe (2026-12-08: helped, capped, 0 of 24),
+    # so it had nothing to amplify
+    # Off (`lift_script` 0) until it wins helped: on the 14:4x policy, helped, seeds 7000-7023, it
+    # won 1 of 24 (A's own net pull on them up from <= 0 to 0.10-0.19 of their weight, but B's honest
+    # share peaking at ~0.33 and A falling in 5-7 of 12); A's hips rose ~0.1 m of the asked 0.25 with
+    # B on its hands (B folding over A's back, their pelvis not rising). Try it with
+    # scripts/lift_check.py --stage-set lift_script=1
+    lift_script = 0.0
+    lift_sink_h = 0.8                # x neutral standing
+    lift_sink_more = 0.05
+    lift_rise_h = 1.05
+    lift_t_sink = 0.35               # s
+    lift_t_low = 0.15
+    lift_t_rise = 0.5
+    lift_t_hold = 0.3                # s at the top, then the script ends (the policy's own: walking them
+                                     # out, stepping to keep its feet; held to the end, A fell in 14 of 24,
+                                     # a thigh down 1-2 s after the rise, walk command pinned at 0)
+    lift_hand_up = 0.12              # m
+    lift_hand_in = 0.08
+    lift_pitch = 0.0                 # pelvis pitch action at the top (< 0 tilts back), ramped in with the rise
+    lift_lean_back = 0.0             # m the head target goes back at the top (ramped in with the rise)
+    _lift_t0 = None
+    _lift_head0 = None
+    _lift_hands0 = None
     no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand
                                      # spots still lift's mawashi ones until the sticky thigh is in)
     snap_types = (*snap_types, "lift")
@@ -5078,10 +5116,96 @@ class DrillsAll(Drills):
     def reset(self, env, rng):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
+        self._lift_t0 = None
         self._hold_first = None
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * np.clip(self.hand_hold_level(), 0.0, 1.0))
             self._close_start(env, rng)
+
+    def shape_action(self, env, a):
+        """Drills' (the arm help, labels, let-go), then lift's script (`_lift_prior`): carried out
+        all the way in helped lift episodes, a label in unhelped ones."""
+        out = super().shape_action(env, a)
+        if self.ep_type != "lift" or not self.lift_script:
+            return out
+        prior = self._lift_prior(env, out)
+        if prior is None:
+            return out
+        if self._helped:
+            out = self.apply_help(env, out, prior, 1.0, full=True, src="lift")
+            self.steering = 1.0
+        else:
+            self.label_help(env, out, prior, "lift")
+        return out
+
+    def _lift_prior(self, env, a):
+        """lift's script now (see `lift_sink_h`), NaN off its dims; None until both my hands
+        hold their mawashi (its clock restarts once neither does)."""
+        from .wrestler import A_EFFORT, A_GRIP, A_TARGETS
+        d, w = env.data, env.me
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        on = [g.active and g.body == body for g in w.grips[:2]]
+        if not all(on):
+            if not any(on):
+                self._lift_t0 = None
+            return None
+        if self._lift_t0 is None:
+            self._lift_t0 = env.t
+            self._lift_head0 = None
+            self._lift_hands0 = None
+        s = env.t - self._lift_t0
+        if s > self.lift_t_sink + self.lift_t_low + self.lift_t_rise + self.lift_t_hold:
+            return None
+        base = float(w.height_base)
+        low = min(self.lift_sink_h, base - self.lift_sink_more)
+        t1 = self.lift_t_sink
+        t2 = t1 + self.lift_t_low
+        rise = float(np.clip((s - t2) / self.lift_t_rise, 0.0, 1.0))
+        if s < t1:
+            h = base + (low - base) * s / t1
+        elif s < t2:
+            h = low
+        else:
+            h = low + (self.lift_rise_h - low) * rise
+        prior = np.full(len(a), np.nan)
+        prior[A_HEIGHT] = height_action(h, base)
+        prior[A_GAIT] = 0.0
+        o, Rh, _ = w.heading(d)
+        u = d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        pull_in = self.lift_hand_in * min(1.0, s / t1)          # in toward my chest from the sink on
+        draw = np.array([-pull_in * u[0], -pull_in * u[1], rise * self.lift_hand_up])
+        t0 = A_TARGETS.start
+        # the hands on their holds until the rise, then fixed in my own frame (heading frame, from the
+        # pelvis) where they were, so my legs carry them up: targets on their belt each step let my arms
+        # straighten down after it as I rose (scripts/lift_rig.py: the holds' pull averaged 0.3-0.8 of
+        # their weight through the rise, and -0.2 to -0.6 while I sank)
+        if s >= t2 and self._lift_hands0 is None:
+            self._lift_hands0 = [(d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local - o) @ Rh
+                                 for g in w.grips[:2]]
+        for h_i, g in enumerate(w.grips[:2]):
+            if self._lift_hands0 is not None:
+                local = self._lift_hands0[h_i] + draw @ Rh
+            else:
+                local = (d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local + draw - o) @ Rh
+            off = local - w.t_center[h_i] - w.target_offset[h_i]
+            off[1] *= w.mirror_y[h_i]
+            prior[t0 + 3 * h_i:t0 + 3 * h_i + 3] = np.clip(
+                np.where(off >= 0, off / w.t_pos[h_i], off / w.t_neg[h_i]), -1.0, 1.0)
+        if self.lift_pitch:
+            from .wrestler import A_PELVIS
+            prior[A_PELVIS] = self.lift_pitch * min(1.0, s / t1 + rise)
+        if self.lift_lean_back:
+            if self._lift_head0 is None:
+                self._lift_head0 = w.targets_local[4].copy()
+            tg = self._lift_head0 + min(1.0, s / t1 + rise) * np.array([-self.lift_lean_back, 0.0, 0.0])
+            off = tg - w.t_center[4] - w.target_offset[4]
+            prior[t0 + 12:t0 + 15] = np.clip(np.where(off >= 0, off / w.t_pos[4], off / w.t_neg[4]), -1.0, 1.0)
+            from .wrestler import A_EFFORT as _E
+            prior[_E.start + 4] = 1.0
+        prior[A_EFFORT.start:A_EFFORT.start + 4] = 1.0     # hands and feet
+        prior[A_GRIP] = 1.0
+        return prior
 
     def _close_start(self, env, rng):
         """The close start (see `lift_close_gap`): the pair moved belly to belly along the
@@ -5122,12 +5246,16 @@ class DrillsAll(Drills):
             return
         holds = [g for g in A.grips if g.active and g.body in B.body_ids]
         pull = -sum(float(g.force[2]) for g in holds)          # my holds' net upward pull on B, N
-        room = self.lift_assist_cap * float(sum(m.body_mass[b] for b in B.body_ids)) * 9.81 - pull
         ups = [-k * float(g.force[2]) if g.force[2] < 0.0 else 0.0 for g in holds]
         total = sum(ups)
-        if total <= 0.0 or room <= 0.0:
+        if total <= 0.0:
             return
-        scale = min(1.0, room / total)
+        scale = 1.0
+        if self.lift_assist_cap > 0.0:
+            room = self.lift_assist_cap * float(sum(m.body_mass[b] for b in B.body_ids)) * 9.81 - pull
+            if room <= 0.0:
+                return
+            scale = min(1.0, room / total)
         for g, up in zip(holds, ups):
             if up > 0.0:
                 p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local

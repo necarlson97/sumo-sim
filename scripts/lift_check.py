@@ -14,6 +14,9 @@ gate's), forced to the lift type. Per episode, over the steps both of my hands h
   2feet    share of held steps with both my feet bearing over 10% of my weight
   carried  (peak) strategies' Newton measure; share (peak) the honest `lift_share` lift now pays on
   lean     mean share of my weight on them (`lift_lean`), lean_c its cost summed (LIFT_LEAN)
+  B_up / B_air  their centre of mass's highest rise over its start while I held them (m), and s with no foot
+           on the clay (one physics substep's contacts per step), held
+  sink_s / legs_s  strategies' lift form (LIFT_SINK, LIFT_LEGS); rise: my pelvis's biggest rise off its low, m
   pay_old / pay_new  lift's carried pay summed over the episode (LIFT_CARRY x rescaled share x held, before
            style), and drop_old: the old pay earned while B's centre of mass dropped faster than 0.1 m/s
 Writes <out>/lift_check.json (every episode's row) and the replays.
@@ -89,7 +92,7 @@ def main():
 
     rows = []
     hdr = ("seed", "help", "adv", "end", "t", "held_s", "pull", "assist", "gate", "v_in", "take", "2feet",
-           "carried", "share", "pay_old", "pay_new", "drop_old", "lean", "lean_c")
+           "carried", "share", "pay_old", "pay_new", "drop_old", "lean", "lean_c", "sink_s", "legs_s", "rise", "B_up", "B_air")
     print(" ".join(f"{h:>8s}" for h in hdr), flush=True)
     for i in range(args.n):
         seed = args.seed + i
@@ -105,6 +108,12 @@ def main():
         pay_old = pay_new = drop_old = lean_cost = 0.0
         values = [policy.value(obs)]
         prev_vz = None
+        z0 = float(d.xpos[A.b["pelvis"]][2])
+        zlo = z0
+        rise_max = 0.0
+        b_geoms = set(np.asarray(B.geoms).tolist())
+        bz0 = float(d.subtree_com[B.b["pelvis"]][2])
+        b_up, b_air = 0.0, 0.0
         while True:
             obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
             values.append(policy.value(obs))
@@ -133,6 +142,13 @@ def main():
                 acc["take"].append((ground - wA - mA * az_a) / wB)
                 acc["two"].append(float(min(feet) > 0.1 * wA))
             prev_vz = float(d.subtree_linvel[A.b["pelvis"]][2])
+            z = float(d.xpos[A.b["pelvis"]][2])
+            zlo = min(zlo, z)
+            rise_max = max(rise_max, z - zlo)
+            if held:
+                b_up = max(b_up, float(d.subtree_com[B.b["pelvis"]][2]) - bz0)
+                if st.ground_force(env, b_geoms) <= 0.0:
+                    b_air += env.dt
             if term or trunc:
                 break
         mean = {k: (float(np.mean(v)) if v else float("nan")) for k, v in acc.items()}
@@ -143,7 +159,9 @@ def main():
                    **{k: round(v, 3) for k, v in mean.items()},
                    carried_peak=info.get("carried_peak"), share_peak=info.get("lift_share_peak"),
                    pay_old=round(pay_old, 1), pay_new=round(pay_new, 1), drop_old=round(drop_old, 1),
-                   lean=info.get("lift_lean"), lean_cost=round(lean_cost, 1))
+                   lean=info.get("lift_lean"), lean_cost=round(lean_cost, 1),
+                   sink_s=info.get("lift_sink_s"), legs_s=info.get("lift_legs_s"),
+                   sink_m=round(z0 - zlo, 3), rise_m=round(rise_max, 3), b_up=round(b_up, 3), b_air=round(b_air, 2))
         rows.append(row)
         name = f"lift_{i:02d}_{'pass' if success else 'fail'}_{end}.json"
         export_replay(env, env.frames, os.path.join(out, name),
@@ -152,7 +170,8 @@ def main():
                       values=values)
         vals = (seed, int(row["helped"]), int(row["advancing"]), end[:8], row["t"], row["held_s"], mean["pull"],
                 mean["assist"], mean["gate"], mean["v_in"], mean["take"], mean["two"], row["carried_peak"],
-                row["share_peak"], row["pay_old"], row["pay_new"], row["drop_old"], row["lean"], row["lean_cost"])
+                row["share_peak"], row["pay_old"], row["pay_new"], row["drop_old"], row["lean"], row["lean_cost"],
+                row["sink_s"], row["legs_s"], row["rise_m"], row["b_up"], row["b_air"])
         print(" ".join(f"{v:8.2f}" if isinstance(v, float) else f"{v!s:>8s}" for v in vals), flush=True)
     with open(os.path.join(out, "lift_check.json"), "w") as f:
         json.dump(rows, f, indent=1)

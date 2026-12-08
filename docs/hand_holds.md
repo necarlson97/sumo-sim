@@ -197,6 +197,27 @@ scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.
   the 14:4x policy; 1.3 x: 0 of 12; 1.6 x: 4 of 12, none a lift; uncapped 7 of 24, thrown): the
   policy's own net pull on B is <= 0 in every setting, so an assist that amplifies it has nothing
   to amplify. Open: a help that teaches the pull itself.
+  **Revisited the same day, and removed** (`lift_assist_cap` 0): the "launch" was misread, the
+  replay's frames being Godot's axes (y up): B was driven ~1.1 m back, with two real partial lifts
+  (feet 11-14 cm off the clay). With the brace's window (b4944a0), helped, 16:02 policy, seeds
+  7000-7015: cap 1: 0 of 16; 1.6: 0; 2.5: 2; none: 8 (all tsuriotoshi, B off the clay 0.54 s on
+  average, centre of mass up 3 cm, 11 cm at most, A never down); seeds 8000-8015 uncapped: 6. The
+  assist amplifies each hold's upward force step by step, and the holds' force swings sign from step
+  to step, so it lifts even when my net pull is ~0; lift's pay counts only my own share, and the
+  help fades with the hand-hold. An assist on the averaged net pull would be the honest one, and wins
+  nothing yet.
+- **the lift script** (`DrillsAll.lift_script`, off; since 2026-12-08): an imitated sink-and-rise
+  (hips to 0.8, then up to 1.05 with the walk stopped, hands drawn in and up, full effort) plus
+  form pay (strategies `LIFT_SINK`, `LIFT_LEGS`, `$SUMO_LIFT_FORM=1`). It got the policy pulling up
+  on its own (net pull 0.10-0.19 of B's weight, from <= 0) but won 0-2 of 12 helped in every
+  variant. `scripts/lift_rig.py` (the script alone, forces averaged over physics substeps) found:
+  hand targets put on B's belt each step let the arms straighten down after it as A rose (fixed:
+  held in A's own frame from the rise); the holds' force swings from -0.6 to +0.8 of B's weight step
+  to step (the sampled `g.force` and the one-substep raw carried share read ~+1.3 and +-1: noise);
+  and under B, A's hips reach 0.83-0.92 of standing against 1.05 asked, with the **ankles and
+  shoulders** at capacity, not the knees or hips. B's centre of mass rose at most 2.5 cm in any
+  variant, a lean back (pelvis pitch -0.6, head 0.15-0.3 m back) included. Open: whether those
+  limits are human (docs/body_pipeline.md) or a technical stage's.
 Probe (20M snapshot, helped, every lift episode): with the belt's sticky holds tearing only the
 snap radius further out (belt's change, same day), K 0 / 1 / 1.5 / 2 won 0 / 13 / 15 / 15 of 16
 (seeds 7000-7015), and K 2 on fresh seeds 46 of 48 (8000-8047; 19 tsuriotoshi, the rest

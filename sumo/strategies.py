@@ -101,6 +101,7 @@ the names' grouping in reports.
 """
 from __future__ import annotations
 
+import os
 from collections import deque
 
 import numpy as np
@@ -270,6 +271,17 @@ LIFT_FREE = 0.6
 # 2026-12-08; before, a lift walked out as yorikiri read ~0 and failed: saved_drills_advanced_lift_fail_20261208_142924)
 LIFT_RISE = (0.05, 0.15)
 LIFT_PAY_TAU = 0.4
+# the lift's form (since 2026-12-08, with the stage's lift script): with both hands on their mawashi,
+# LIFT_SINK a step while my hips are under theirs (full LIFT_SINK_DEPTH m under), for at most LIFT_SINK_S s
+# in all and only until the lift is free (LIFT_FREE); and LIFT_LEGS x my centre of mass's rise speed
+# (full at LIFT_LEGS_V m/s) while I carry over LIFT_FLOOR of their weight (raw, this step): the thighs
+# lifting them. Sinking while holding hangs me on them (LIFT_LEAN), so bobbing doesn't pay
+LIFT_FORM = False      # off with the stage's lift script (stages.DrillsAll.lift_script); $SUMO_LIFT_FORM=1 on
+LIFT_SINK = 0.15
+LIFT_SINK_DEPTH = 0.1
+LIFT_SINK_S = 1.0
+LIFT_LEGS = 0.5
+LIFT_LEGS_V = 0.3
 # and the other sign (since 2026-12-08): my weight on them costs as their weight on me pays. Only I touch
 # them besides the clay, so their ground force past their weight is my weight hung on them, the same
 # number as my feet bearing less than my own (Newton's third law). `lift_lean` is that share of their
@@ -513,6 +525,9 @@ class SlotTracker:
         self.carried = 0.0
         self.carried_peak = 0.0
         self.lift_share = 0.0             # the honest carried share lift pays and wins on (_carry)
+        self._lift_raw = 0.0              # this step's raw carried share (_carry)
+        self.sink_s = 0.0                 # s paid for hips under theirs (LIFT_SINK)
+        self.legs_s = 0.0                 # s of rising while carrying, weighted by speed (LIFT_LEGS)
         self.lift_share_peak = 0.0
         self._lift_free = False           # lifted LIFT_FREE once: driving in no longer voids the share
         self.lift_lean = 0.0              # my weight on them, x their weight, averaged (LIFT_LEAN)
@@ -602,7 +617,8 @@ class SlotTracker:
             held = float(any(belt))
             lift = max(0.0, self.lift_share - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
             lean = max(0.0, self.lift_lean - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
-            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean
+            form = self._lift_form(env, all(belt) and len(belt) > 0)
+            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean + form
         return 0.0
 
     def pushed(self) -> bool:
@@ -699,6 +715,26 @@ class SlotTracker:
                 self.reached_kind = kind
                 return
 
+    def _lift_form(self, env, both: bool) -> float:
+        """lift's form pay (LIFT_SINK, LIFT_LEGS): hips under theirs before the lift, and rising
+        while carrying them; both hands on their mawashi."""
+        if not (both and (LIFT_FORM or os.environ.get("SUMO_LIFT_FORM") == "1")):
+            return 0.0
+        d = env.data
+        me_p, th_p = self.me.b["pelvis"], self.them.b["pelvis"]
+        pay = 0.0
+        if not self._lift_free and self.sink_s < LIFT_SINK_S:
+            under = float(np.clip((d.xpos[th_p][2] - d.xpos[me_p][2]) / LIFT_SINK_DEPTH, 0.0, 1.0))
+            if under > 0.0:
+                self.sink_s += env.dt
+                pay += LIFT_SINK * under
+        vz = float(d.subtree_linvel[me_p][2])
+        if self._lift_raw > LIFT_FLOOR and vz > 0.0:
+            k = min(vz / LIFT_LEGS_V, 1.0)
+            self.legs_s += env.dt * k
+            pay += LIFT_LEGS * k
+        return pay
+
     def _carry(self, env, belt: bool) -> float:
         """Update `carried`: the share of their weight held up by something other
         than the ground (here only me), by Newton on their whole body,
@@ -718,6 +754,7 @@ class SlotTracker:
         # N up on them), which is help, not my lift; the share, the lean and the form pay read this. Probe
         # (helped, the 15:2x policy, seeds 7000-7011): half the carry pay came from the assist (214 of 418)
         own = float(np.clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / mg, -1.0, 2.0))
+        self._lift_raw = own
         if not first:
             self.carried += LIFT_SMOOTH * (raw - self.carried)
         c = float(np.clip(self.carried, 0.0, 1.0))
@@ -905,5 +942,6 @@ class SlotTracker:
                 "dodge_touch": round(self.t_contact, 3),
                 "carried_peak": round(self.carried_peak, 3),
                 "lift_share_peak": round(self.lift_share_peak, 3),
+                "lift_sink_s": round(self.sink_s, 3), "lift_legs_s": round(self.legs_s, 3),
                 "lift_lean": round(self._lean_sum / max(self._lean_n, 1), 3),
                 "lift_s": round(self.t_air, 3)}
