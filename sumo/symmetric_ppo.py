@@ -73,6 +73,8 @@ train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distil
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import torch as th
 from gymnasium import spaces
@@ -91,6 +93,15 @@ CAPS_SAMPLES = 1024        # consecutive-step pairs drawn per minibatch for CAPS
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
 # on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
 IMITATE_STEP = 0.25
+# $SUMO_IMITATE_STD=REF (2026-12-08, A/B; unset / empty = off): the imitation's squared gap measured in
+# the noise's stds and scaled by REF^2, ((mu - target) / sd)^2 * REF^2, rather than in action units. The
+# term was tuned at std ~0.37; --noise-shrink 4 (2026-12-01) took the std to 0.038, and since the target
+# is clipped to IMITATE_STEP stds, the loss (and its pull) fell with the std squared, ~100x (train/imitate
+# 5e-3 -> 5e-5): labels and helped rows barely moved the policy (strike's grip label 0.05 in 2M steps).
+# REF 0.37 gives back the pull the term had when tuned, at any noise.
+def _imitate_std_ref() -> float:
+    v = os.environ.get("SUMO_IMITATE_STD", "").strip()
+    return float(v) if v else 0.0
 COST_NET = (256, 128)      # the cost critic's hidden layers (ELU, as the policy's)
 COST_LR = 3e-4
 
@@ -314,6 +325,9 @@ class SymmetricPPO(PPO):
             act = mu0 + th.maximum(th.minimum(gap, step), -step)
         self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
         self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
+        ref = _imitate_std_ref()
+        if ref > 0:                                # $SUMO_IMITATE_STD: the gap in noise stds, x REF^2
+            return obs, act, mask * th.as_tensor(w, device=dev)[:, None] * (ref / sd) ** 2, mask
         if bool(helped.all()):
             return obs, act, mask                  # (helped steps only: as before labels)
         return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask

@@ -1995,6 +1995,24 @@ a 0.54 fist nets -0.05 a full blow, ~3 more per unit of command opened) and stri
 -72, helped wins 19 of 24. To check after a chunk: the grip on labelled steps (the probe's replays: train "imitate"
 label rows against "action") and open blows unhelped on seeds 7000-7023.
 
+### Imitation has barely pulled since the noise shrink (2026-12-08, evening)
+
+Two million steps into the first chunk with strike's label at weight 1 (the 17:30 checkpoint, same 24 seeds):
+unhelped strike still 0 open blows to 58 fists, the grip action on labelled steps +0.05 (from +0.10) against
+the label's -1, thrust dims unmoved. Not the label being outvoted: the imitation term as a whole. Its target is
+clipped to `IMITATE_STEP` (0.25) noise stds from the mean, and its loss is the squared gap in action units, so
+both scale with the std: since `--noise-shrink 4` (2026-12-01) took the std from 0.37 to 0.038, `train/imitate`
+fell from ~5e-3 to ~5e-5 and has sat there, while PPO's own pull on the mean grew as 1/std. The label gap jumped
+from ~0.8 to ~4.6 stds at the shrink and hasn't fallen in any chunk since: every imitated help and label after
+2026-12-01 has had little effect.
+
+`$SUMO_IMITATE_STD=REF` (symmetric_ppo.py) measures the gap in noise stds, x REF^2: at 0.37 the term pulls as it
+did when tuned, at any noise. Three rollouts from the same checkpoint: `train/imitate` ~5e-3 against ~5e-5,
+approx KL settling as fast as the control's (0.02 vs 0.07 by the third). Queued as `imitate_std` (A/B queue,
+`runs/ab_queue/_specs/imitate_std/`): phase 1 drills_advanced only, 5M a side, judged on 64 unhelped strike
+episodes (`runs/probe/open/strike_open.py`: open-blow episodes +8, or the grip's gap to the label 0.3 smaller);
+phase 2 the full recipe with a harm guard on the rung and the rehearsed stages; probation 4 chunks.
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
