@@ -4976,6 +4976,11 @@ class DrillsAll(Drills):
     # the gait turn alone 17 wins, p 0.36, 62 falls: the turning steps under a B coming on bring A down):
     # pull left out for now
     turn_label_types = ("pull_still",)
+    # pull's arm label off (2026-12-08, the user's call, no A/B: the pull type sat at ~0.1). Carried out on
+    # the turn oracle's seeds it now loses: 8 wins / 62 A falls against 12 / 48 as is (its 66 of 96, 2026-11-23,
+    # was against the old dummy that collapsed under a hold; docs/experiments.md "Pull's turn"). The cues and
+    # their self-distillation stay
+    arm_label_types: tuple = ()
     label_grip_only: tuple = ()
     # and at a helped step's full weight (since 2026-12-08, later): at 0.5 the label's pull lost to every type
     # that wants a closed hand (belt, lift, pull's grips). After 3.5M steps of the arm label the gap on strike's

@@ -2068,3 +2068,6 @@ loses (8 wins against 12, falls 48 -> 62). Its 66 of 96 against 25 (2026-11-23) 
 which collapsed while A held it up; against the resisting runner (2026-12-07) the scripted pull-down (hands
 to the front-top of the shoulders, down 0.35 m and across 0.35 m at full effort) brings A down. The arm label
 is still live on pull (`arm_label_types`), imitated on every pull step within reach.
+
+Kept: pull's arm label off in drills_advanced from 2026-12-08 (`DrillsAll.arm_label_types = ()`, the
+user's call, no A/B since pull sat at ~0.1); pull keeps its cues and their self-distillation.
