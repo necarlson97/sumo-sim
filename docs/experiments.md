@@ -1974,6 +1974,27 @@ the grip-only label left it, never showed up (no thrusts, all fists). Checked on
 20-21 (grip), weight 0.5, src "label". Not yet trained: the first chunks' `train/imitate_gap_label`
 and an unhelped probe on seeds 7000-7023 say whether it takes.
 
+### After a chunk: nothing moved; graded pay, label at weight 1 (2026-12-08, later)
+
+The 14:41 snapshot (3.5M steps on the changes above; the chunk was cut short by a ladder restart), same 24
+seeds, gate dials:
+
+| | before | after 3.5M steps |
+|---|---|---|
+| unhelped open / fist blows | 0 / 66 | 0 / 63 |
+| helped wins (open blows) | 17 (100) | 20 (123) |
+
+On the 2,028 labelled unhelped steps the policy's grip was +0.08 (was +0.12) against the label's -1 and the
+thrust dims -0.07 (was -0.10) against +0.46; `imitate_gap_label` 6.2 stds at the chunk's start and end. Why:
+a blow is open only under grip command 0.2 (action -0.6) and the hand sat at 0.54, about 17 noise stds
+(0.04) away, so no try ever landed an open blow and the new pay and cost never varied between tries; and the
+label, at weight 0.5 and a trust region of 0.25 stds a rollout, lost to every type wanting a closed hand.
+Changed, in place: the pay and cost graded by openness (`strategies.STRIKE_OPEN`, `STRIKE_FIST` 0.5 -> 1.5;
+a 0.54 fist nets -0.05 a full blow, ~3 more per unit of command opened) and strike's label at weight 1
+(`Stage.label_weights`). The same snapshot under it: blows at command 0.51-0.64, unhelped returns -15 to
+-72, helped wins 19 of 24. To check after a chunk: the grip on labelled steps (the probe's replays: train "imitate"
+label rows against "action") and open blows unhelped on seeds 7000-7023.
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)

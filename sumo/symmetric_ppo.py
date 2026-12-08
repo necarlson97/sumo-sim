@@ -299,7 +299,7 @@ class SymmetricPPO(PPO):
         self._imitate_self_share = float(own.mean())
         mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
         w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
-        helped = th.as_tensor(w >= 1.0, device=dev)
+        helped = th.as_tensor((w >= 1.0) & ~np.array([bool(r.get("label")) for _, _, r in rows]), device=dev)
         with th.no_grad():                         # the trust region (IMITATE_STEP)
             dist = [self.policy.get_distribution(c).distribution for c in th.split(obs, 4096)]
             mu0 = th.cat([d.mean for d in dist])

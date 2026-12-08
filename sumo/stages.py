@@ -261,6 +261,7 @@ class Stage:
     label_types: tuple = ()
     label_grip_only: tuple = ()     # of label_types: label only the grip (Drills' strike)
     label_weight = 0.5
+    label_weights: dict = {}        # per episode type, over label_weight (Drills' strike: 1)
 
     def label_help(self, env, a: np.ndarray, prior: np.ndarray | None, src: str = "label"):
         """An unhelped step of a `label_types` episode: the help's action `prior` (NaN where it
@@ -270,7 +271,8 @@ class Stage:
             return
         imi = self.imitation(env, prior, a)
         imi["action"] = np.asarray(imi["action"]).astype(np.float32)
-        imi["weight"] = float(self.label_weight)
+        imi["weight"] = float(self.label_weights.get(self.ep_type, self.label_weight))
+        imi["label"] = True               # (symmetric_ppo: a label, whatever its weight)
         self._imitate = tag_src(imi, src)
 
     def imitation(self, env, prior: np.ndarray, out: np.ndarray) -> dict:
@@ -4957,6 +4959,11 @@ class DrillsAll(Drills):
     label_types = ("pull", "pull_still", "strike", "dodge", "belt")
     turn_label_types = ("pull", "pull_still")     # (Drills.pull_twist_label: pull_still's only arm-side label)
     label_grip_only: tuple = ()
+    # and at a helped step's full weight (since 2026-12-08, later): at 0.5 the label's pull lost to every type
+    # that wants a closed hand (belt, lift, pull's grips). After 3.5M steps of the arm label the gap on strike's
+    # labelled steps hadn't moved (grip +0.12 -> +0.08 against -1, thrust dims -0.10 -> -0.07 against +0.46;
+    # imitate_gap_label 6.2 stds start to end)
+    label_weights = {"strike": 1.0}
     label_only_types = ("belt",)
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
     pull_yank = 0.6

@@ -263,9 +263,15 @@ touch block and `kimarite.FinishTracker` already measure):
     head, trunk or upper arms ends, `STRIKE_PAY` (1) x its smacking force over
     `STRIKE_BLOW` (300 N, capped at 1). Until then it paid the stamina the impact
     drained (x8), ~0.08 a blow: too little to be seen.
-  - Open hand only: each `fist` strike on them costs `STRIKE_FIST` (0.5) x the same
+  - Open hand only: each `fist` strike on them costs `STRIKE_FIST` x the same
     share (a fist to the head is already the punch kinjite, a loss). The live
     policy's unhelped blows were all fists (41 of 41, 2026-12-08).
+  - Graded by how open the hand was (`STRIKE_OPEN`, 2026-12-08, later): openness o
+    runs from 1 at grip command 0.2 (`fist_grip`) to 0 at 1; a blow on their head,
+    trunk or upper arms pays share x (1 x o - 1.5 x (1 - o)), anywhere else costs
+    share x 1.5 x (1 - o). The 0.2 line alone gave PPO nothing: the policy's hand sat
+    at command 0.54, about 17 noise stds from an open blow, so its tries never
+    differed. A fist there nets about -0.05 a full blow; more open pays ~3 per unit.
   - In the drills, strike's stall clock (`Drills.blow_stall_slots`) runs from my
     last open blow of `STRIKE_STALL_MIN` (100 N), not my last touch, and strike pays
     no progress (`Drills.no_progress_slots`), and a finish that doesn't fit takes back the standing pay (`Drills.stand_back_slots`): docs/experiments.md "Strike: knocked

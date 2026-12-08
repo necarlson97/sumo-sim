@@ -273,7 +273,11 @@ policy still threw only fists (41 of 41) and no thrusts, at 0 wins of 24 unhelpe
 helped, so strike now labels the help's whole arm action: hand targets on the beat A sees
 (`env.BEAT_OBS`), effort, open grip (10 dims, weight 0.5). The legs stay the policy's.
 Watch `train/imitate_gap_label`: if the gap doesn't close, the shared net may be holding the
-fists for belt and push.
+fists for belt and push. It didn't close: after 3.5M steps the policy's grip on strike's
+labelled steps was +0.08 against -1 and the thrust dims hadn't moved (`imitate_gap_label` 6.2 stds
+start to end), so strike's labels now weigh as much as a helped step (`Stage.label_weights`,
+`{"strike": 1.0}`). Rows from `label_help` carry `"label"`, so symmetric_ppo still counts them in
+`imitate_gap_label`, not `imitate_gap`, whatever their weight.
 
 ## Floors
 

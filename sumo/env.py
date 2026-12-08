@@ -208,7 +208,8 @@ def imitate_info(imi: dict) -> dict:
     """A stage's helped-step imitation target (stages.Stage.imitation) for the trainer
     (symmetric_ppo.set_imitate): "action", "mask" (N_ACTIONS), and "idx" / "vals", today's
     observation indices and the raw values the unhelped inputs have there; "weight", the
-    row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label).
+    row's share in the loss (1: a helped step; Stage.label_weight: an unhelped step's label), and
+    "label" on a DAgger label (Stage.label_help), whatever its weight.
     A self-distillation row ("self", Drills' pull cues) also has "t_idx" / "t_vals": the
     raw values put into the teacher's observation (empty: the observation as it was), and may
     have "fixed" (N_ACTIONS bools): dims whose target is its "action" instead of the teacher's."""
@@ -224,6 +225,8 @@ def imitate_info(imi: dict) -> dict:
     idx, vals = put(imi["inputs"])
     out = {"action": imi["action"], "mask": imi["mask"], "weight": float(imi.get("weight", 1.0)),
            "idx": idx, "vals": vals}
+    if imi.get("label"):                 # a DAgger label (Stage.label_help), whatever its weight
+        out["label"] = True
     if imi.get("self"):                  # self-distillation (Drills' pull cues): the target is the
         out["self"] = True               # trainer's frozen teacher on the observation with these put in
         out["t_idx"], out["t_vals"] = put(imi.get("teacher_inputs", {}))

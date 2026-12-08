@@ -28,7 +28,8 @@ only for the slot being played, so the slots are pushed apart.
     strike  each open-hand strike on their head / trunk / upper arms, paid by its
               smacking force (full at `STRIKE_BLOW`) when it ends; only while I keep
               my balance; capped per second; each fist strike costs (STRIKE_FIST,
-              since 2026-12-08; before, the stamina a blow drained paid). A win: a push / thrust
+              since 2026-12-08; before, the stamina a blow drained paid); both
+              graded by how open the hand was (STRIKE_OPEN). A win: a push / thrust
               finish with `STRIKE_DRAIN` of their stamina drained, or one blow of
               `STRIKE_BLOW` before they tipped or went down (as push's shove)
     belt     hands holding their mawashi (more for both, and for inside grips)
@@ -215,7 +216,16 @@ BELT_INSIDE = 0.25     # extra per inside (shitate) belt grip
 # invisible. Probe (live latest, gate dials, unhelped, seeds 7000-7023): 0 wins, 19 knock-overs paid
 # +8-10 of progress each, every one of the policy's 41 strikes a fist (belly, mawashi, thighs), none paid
 STRIKE_PAY = 1.0
-STRIKE_FIST = 0.5
+STRIKE_FIST = 1.5
+# graded by how open the hand was (since 2026-12-08, later): a blow's openness o runs from 1 at grip command
+# STRIKE_OPEN[0] (fist_grip: open) to 0 at STRIKE_OPEN[1] (a full fist); on their head / trunk / upper arms it
+# pays share x (STRIKE_PAY x o - STRIKE_FIST x (1 - o)), anywhere else it costs share x STRIKE_FIST x (1 - o).
+# With the 0.2 line alone the pay and cost were flat where the policy's hand sat: after 3.5M steps its grip on
+# strike's labelled steps was still +0.08 (command 0.54, fist), about 17 noise stds (0.04) from the -0.6 an
+# open blow needs, so its own tries never landed one and PPO saw no difference. Graded, a fist at 0.54 nets
+# about -0.05 a full blow (STRIKE_FIST 0.5 -> 1.5 so it stays negative) and every bit more open pays ~3 per
+# unit of command. Probe 14:41 snapshot (seeds 7000-7023, gate dials, unhelped): 0 open blows of 63
+STRIKE_OPEN = (0.2, 1.0)
 STRIKE_STALL_MIN = 100.0   # N: an open blow this hard (smack) restarts strike's stall clock (stages.Drills)
 STRIKE_CAP = 1.5      # reward per second at most (the open blows' pay)
 STRIKE_BAL = 0.5      # balance_reward floor below which a blow pays nothing
@@ -800,7 +810,8 @@ class SlotTracker:
     def _strike(self, env, balance: float) -> float:
         """Count my finished strikes and their impacts that drained; the reward for
         the ones that ended this step (strike's shaping): open blows by their smack
-        (STRIKE_PAY, while balanced, capped at STRIKE_CAP a second), less fists' (STRIKE_FIST)."""
+        (STRIKE_PAY, while balanced, capped at STRIKE_CAP a second), less fists' (STRIKE_FIST),
+        both graded by how open the hand was (STRIKE_OPEN)."""
         if not env.strikes:
             return 0.0
         ev = env.strikes[self.i].events
@@ -809,16 +820,19 @@ class SlotTracker:
             open_ = not s["fist"] and s["region"] in ("head", "torso")
             self._strike_ends.append((s["t1"], open_))
             share = min(1.0, float(s["smack"]) / STRIKE_BLOW)
-            if open_ or (not s["fist"] and s.get("part") in STRIKE_ARMS):
+            g = float(s.get("grip", 1.0 if s["fist"] else 0.0))
+            o = float(np.clip((STRIKE_OPEN[1] - g) / (STRIKE_OPEN[1] - STRIKE_OPEN[0]), 0.0, 1.0))
+            target = s["region"] in ("head", "torso") or s.get("part") in STRIKE_ARMS
+            if not s["fist"] and target:
                 self._blows.append((s["t1"], float(s["smack"])))
                 self.open_blows += 1
                 if float(s["smack"]) >= STRIKE_STALL_MIN:
                     self.t_last_blow = env.t
-                if balance >= STRIKE_BAL:
-                    r += STRIKE_PAY * share
             elif s["fist"]:
                 self.fist_blows += 1
-                cost += STRIKE_FIST * share
+            if target and balance >= STRIKE_BAL:
+                r += STRIKE_PAY * share * o
+            cost += STRIKE_FIST * share * (1.0 - o)
         self._strikes_seen = len(ev)
         hits = self.them.hits
         for region, _peak, drain in hits[self._hits_seen:]:
