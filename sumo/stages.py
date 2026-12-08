@@ -4997,6 +4997,11 @@ class DrillsAll(Drills):
     # 10 cm ahead of my feet (the policy leans in and drives B over backwards): 5 and 3 of 16;
     # the assist matching each hold's whole pull (toward me too), not only its lift: 0 of 16
     lift_assist = 4.0                # 2.0 until 2026-12-08: with B's brace, 4 won 12 of 16 helped, 2 won 4 (`lift_brace`)
+    # the assist's cap (since 2026-12-08): my holds' upward pull plus the assist lift at most
+    # `lift_assist_cap` x B's weight, so the help can make them weightless but not throw them.
+    # Uncapped at K 4 it pushed 4.3 kN (2.3 x their weight) on its own and launched B, pelvis
+    # 0.4 -> 1.5 m and feet 0.86 m up, still rising at 2 m/s (saved_drills_advanced_lift_fail_20261208_142924)
+    lift_assist_cap = 1.0
     action_help = {k: v for k, v in action_help.items() if k != "lift"}
     no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand
                                      # spots still lift's mawashi ones until the sticky thigh is in)
@@ -5024,9 +5029,20 @@ class DrillsAll(Drills):
     # Probe (same snapshot, helped, seeds 7000-7015), wins of 16 at brace / assist K:
     # 0 / 2: 0 (of 24); 1 / 2: 1; 2 / 2: 2; 4 / 2: 4 (B held up, A carrying 0.5-0.7 of them to
     # time up); 2 / 3: 6; 4 / 3: 7; 4 / 4: 12 (5 tsuriotoshi, 4 tsuridashi, 1 A lost)
+    # Bounds (2026-12-08): uncapped and on whatever B's state, the brace spun a lifted, tumbling
+    # or released B (its lean and lean rate, measured to flailing feet, grew without bound):
+    # 8-23 kN m and up to 1.8 MW into B's pelvis after A let go, limbs at 20-200 m/s, one
+    # episode blown up (helped, seeds 7000-7023: 3 of 24 with a B part past 15 m/s, 0 of 24
+    # with the brace off; runs/probe/brace_check). Now it acts in full only while B's feet
+    # carry `lift_brace_load` of their weight and the lean is under `lift_brace_lean[0]`,
+    # fading to nothing at no load / `lift_brace_lean[1]`, and is capped at
+    # `lift_brace_max` x M g N m (held, upright B saw 0.7-3 kN m before)
     lift_brace = 4.0
     lift_brace_band = 0.1            # rad
     lift_brace_damp = 0.15           # s
+    lift_brace_load = 0.3            # of B's weight on their feet for the full brace
+    lift_brace_lean = (0.5, 0.8)     # rad: full below, none past
+    lift_brace_max = 2.0             # x M g N m
     _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
@@ -5075,21 +5091,35 @@ class DrillsAll(Drills):
         k = self._assist_k * self._gate(env)
         if k <= 0.0:
             return
-        for g in A.grips:
-            if g.active and g.body in B.body_ids and g.force[2] < 0.0:
+        holds = [g for g in A.grips if g.active and g.body in B.body_ids]
+        pull = -sum(float(g.force[2]) for g in holds)          # my holds' net upward pull on B, N
+        room = self.lift_assist_cap * float(sum(m.body_mass[b] for b in B.body_ids)) * 9.81 - pull
+        ups = [-k * float(g.force[2]) if g.force[2] < 0.0 else 0.0 for g in holds]
+        total = sum(ups)
+        if total <= 0.0 or room <= 0.0:
+            return
+        scale = min(1.0, room / total)
+        for g, up in zip(holds, ups):
+            if up > 0.0:
                 p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
-                up = -k * float(g.force[2])
-                self._assist_now += up
-                mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up]), np.zeros(3),
+                self._assist_now += up * scale
+                mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up * scale]), np.zeros(3),
                                   p_a, g.body, d.qfrc_applied)
 
     def _brace(self, env):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
-        mass leans past `lift_brace_band` from their feet's midpoint."""
+        mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
+        bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`)."""
         k = self.lift_brace * float(np.clip(self.hand_hold_level(), 0.0, 1.0))
         if k <= 0.0:
             return
         d, m, B = env.data, env.model, env.opp
+        from .strategies import ground_force
+        mg = B.body.mass * 9.81
+        on_feet = ground_force(env, set(int(g) for g in B.foot_geoms)) / mg
+        k *= float(np.clip(on_feet / self.lift_brace_load, 0.0, 1.0))
+        if k <= 0.0:
+            return
         pelvis = B.b["pelvis"]
         c = d.subtree_com[pelvis]
         f = 0.5 * (d.geom_xpos[int(B.foot_geoms[0])] + d.geom_xpos[int(B.foot_geoms[1])])
@@ -5106,8 +5136,9 @@ class DrillsAll(Drills):
         over = lean - self.lift_brace_band
         if over <= 0.0 and rate <= 0.0:
             return
-        mg = B.body.mass * 9.81
-        tq = k * mg * (max(over, 0.0) + self.lift_brace_damp * rate)
+        lo, hi = self.lift_brace_lean
+        k *= float(np.clip((hi - lean) / (hi - lo), 0.0, 1.0))
+        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), self.lift_brace_max * mg)
         if tq <= 0.0:
             return
         mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
