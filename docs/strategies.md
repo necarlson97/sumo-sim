@@ -245,6 +245,10 @@ touch block and `kimarite.FinishTracker` already measure):
   walking them out after a lift, tsuridashi, still counts), nor while their centre of mass
   rises (`LIFT_RISE` 0.05-0.15 m/s) or their feet are off the clay (since the same evening: a
   lift walked out as yorikiri read ~0 and failed), averaged over 0.4 s.
+  The share is **my own** (since 2026-12-08): the raw share less the stage's lift assist
+  (`DrillsAll._assist_now` / their weight), which is help, not my lift; the lean and the form pay
+  read it too. Half the carry pay of helped episodes had been the assist's (214 of 418, seeds
+  7000-7011). `carried` (the diagnostic, Newton on their body) still includes it.
   **The other sign** (`lift_lean`, `LIFT_LEAN`, same day): my weight on them costs as their
   weight on me pays. Only I touch them besides the clay, so their ground force past their
   weight is my weight hung on them, the same number as my feet bearing less than my own:

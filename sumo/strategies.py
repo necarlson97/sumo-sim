@@ -714,6 +714,10 @@ class SlotTracker:
         ground = ground_force(env, self._their_geoms)
         mg = self._their_mass * 9.81
         raw = float(np.clip((mg + self._their_mass * az - ground) / mg, -1.0, 2.0))
+        # my own share (since 2026-12-08): less the stage's lift assist (stages.DrillsAll, `_assist_now`,
+        # N up on them), which is help, not my lift; the share, the lean and the form pay read this. Probe
+        # (helped, the 15:2x policy, seeds 7000-7011): half the carry pay came from the assist (214 of 418)
+        own = float(np.clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / mg, -1.0, 2.0))
         if not first:
             self.carried += LIFT_SMOOTH * (raw - self.carried)
         c = float(np.clip(self.carried, 0.0, 1.0))
@@ -733,13 +737,13 @@ class SlotTracker:
         rising = 1.0 if ground <= 0.0 else float(np.clip((vz - lo) / (hi - lo), 0.0, 1.0))
         planted = max(planted, rising)
         if not first:
-            self.lift_share += min(1.0, env.dt / LIFT_PAY_TAU) * (raw * fall_ok * planted - self.lift_share)
+            self.lift_share += min(1.0, env.dt / LIFT_PAY_TAU) * (own * fall_ok * planted - self.lift_share)
         self.lift_share = float(np.clip(self.lift_share, 0.0, 1.0))
         self.lift_share_peak = max(self.lift_share_peak, self.lift_share)
         self._lift_free = self._lift_free or self.lift_share >= LIFT_FREE
         # the other sign (`lift_lean`): their ground force over their weight, my weight on them (LIFT_LEAN)
         if not first:
-            self.lift_lean += min(1.0, env.dt / LIFT_PAY_TAU) * (max(0.0, -raw) - self.lift_lean)
+            self.lift_lean += min(1.0, env.dt / LIFT_PAY_TAU) * (max(0.0, -own) - self.lift_lean)
         self._lean_sum += self.lift_lean
         self._lean_n += 1
         self._carry_window.append((env.t, self.lift_share))

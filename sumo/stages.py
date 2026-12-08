@@ -3324,8 +3324,9 @@ class Drills(ShikiriStart, OpponentStage):
     sidestep lets it carry on and step out; touching it is not penalized (a nudge as
     it passes helps). dodge's progress is B carrying on along its line once past A.
 
-    Endings: a win that fits the slot pays `win_bonus` plus the most the rest of
-    the episode could have paid (`_full_pay` per step, discounted), so finishing is
+    Endings: a win that fits the slot pays `win_bonus` plus full pay with no end
+    (`_full_pay` per step, discounted; until 2026-12-08 only to max_time, less than a
+    time-up's bootstrapped stall in the last ~5 s), so finishing is
     never worse than staying in contact (before 2026-11-19 a win paid only
     `win_bonus` and ended a stream of ~0.4 a step worth ~35 at gamma 0.99: the
     policy learned to lean on them until time ran out). Any other finish of theirs
@@ -4837,7 +4838,14 @@ class Drills(ShikiriStart, OpponentStage):
                 kim, feats = kimarite.classify(env, 0)
                 win = self.tracker.fits(kim, feats)
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
-                r = (self.win_bonus + self._rest(env, self._full_pay())) if win else off * self._rest(env, self._stay_pay())
+                # a win: win_bonus plus full pay with no end (since 2026-12-08; until then only to max_time).
+                # A time-up is truncated and bootstrapped with the critic's value, which for a stall
+                # (holding them part-lifted, standing on them) is its pay with no end, so a win paying
+                # only to max_time was worth less than stalling in the last seconds (gamma 0.99, full pay
+                # ~1.3: from ~5 s before time-up). Now from any state a win beats every continuation
+                # without one by at least win_bonus, as long as no step pays over `_full_pay`
+                # (scripts/lift_farm_check.py checks both on episodes)
+                r = (self.win_bonus + self._full_pay() / (1.0 - self.gamma)) if win else off * self._rest(env, self._stay_pay())
                 if not win and self.slot in self.stand_back_slots:
                     r -= self._stand_owed
                 info.update(win=bool(win), loss=False, kimarite=kim)
@@ -5053,6 +5061,16 @@ class DrillsAll(Drills):
     lift_brace_load = 0.3            # of B's weight on their feet for the full brace
     lift_brace_lean = (0.5, 0.8)     # rad: full below, none past
     lift_brace_max = 2.0             # x M g N m
+    # Its window (since 2026-12-08): full until `lift_brace_time` s after my first hold on their mawashi
+    # (or `lift_brace_until` s into the episode, whichever is sooner), fading out over `lift_brace_fade` s.
+    # It is there to keep the walk-in from driving B over before a lift can start; held all episode it
+    # kept a farm open, B held part-carried to time up (helped, 15:2x policy, seeds 7000-7011: 4 of 12
+    # timed out at 90-130 pay each, half of it the assist's, a quarter A's chest and forearms pressing
+    # up into the braced B; brace off: 6 pay in all, B over in ~1.4 s)
+    lift_brace_time = 1.5            # s
+    lift_brace_until = 2.5           # s
+    lift_brace_fade = 0.25           # s
+    _hold_first = None               # s: my first hold on their mawashi this episode
     _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
@@ -5060,6 +5078,7 @@ class DrillsAll(Drills):
     def reset(self, env, rng):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
+        self._hold_first = None
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * np.clip(self.hand_hold_level(), 0.0, 1.0))
             self._close_start(env, rng)
@@ -5120,7 +5139,7 @@ class DrillsAll(Drills):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
         mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
         bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`)."""
-        k = self.lift_brace * float(np.clip(self.hand_hold_level(), 0.0, 1.0))
+        k = self.lift_brace * float(np.clip(self.hand_hold_level(), 0.0, 1.0)) * self._brace_window(env)
         if k <= 0.0:
             return
         d, m, B = env.data, env.model, env.opp
@@ -5152,6 +5171,17 @@ class DrillsAll(Drills):
         if tq <= 0.0:
             return
         mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+    def _brace_window(self, env) -> float:
+        """The brace's share by time (see `lift_brace_time`): 1, then fading to 0."""
+        if self._hold_first is None:
+            body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+            if any(g.active and g.body == body for g in env.me.grips):
+                self._hold_first = env.t
+        end = self.lift_brace_until
+        if self._hold_first is not None:
+            end = min(end, self._hold_first + self.lift_brace_time)
+        return float(np.clip(1.0 - (env.t - end) / self.lift_brace_fade, 0.0, 1.0))
 
     def _gate(self, env) -> float:
         """The assist's share let through (its gate): 1 standing or once they have been

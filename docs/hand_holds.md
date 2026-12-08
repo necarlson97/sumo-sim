@@ -182,6 +182,15 @@ scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.
   7000-7023), B driven over as yoritaoshi 0.9-1.5 s in, before any lift. Wins of 16 helped (seeds
   7000-7015) at brace / K: 1 / 2: 1; 2 / 2: 2; 4 / 2: 4 (B up, A carrying 0.5-0.7 of them to time
   up); 2 / 3: 6; 4 / 3: 7; 4 / 4: 12 (5 tsuriotoshi, 4 tsuridashi, 1 A lost).
+  **Its window** (since 2026-12-08, `lift_brace_time`): full until 1.5 s after my first hold on their
+  mawashi (at most 2.5 s into the episode), fading out over 0.25 s. Held all episode it kept a farm
+  open: B held part-carried to time up (helped, 15:2x policy, seeds 7000-7011: 4 of 12 timed out at
+  90-130 carry pay each; by force source half of it the assist's, a quarter A's chest and forearms
+  pressing up into the braced B, a quarter A's grips; brace off, 6 pay in all). The brace adds no
+  vertical force (a torque), so it can't pay by itself; it kept B up while the rest paid. With the
+  window and the assist out of the share (strategies.md "The honest share") no episode timed out
+  (0 of 16; B over as yoritaoshi 2.4-3.7 s in). `scripts/lift_farm_check.py` checks that no stall
+  pays more than a win, from any state (the endless win rest, Drills.evaluate).
 - **the assist's cap** (`lift_assist_cap`, since 2026-12-08): my holds' net upward pull plus the
   assist lift at most 1 x B's weight. Uncapped at K 4 the assist alone pushed 2.3 x B's weight and
   threw B (pelvis 0.4 -> 1.5 m, feet 0.86 m up). Capped, the help wins nothing (0 of 24 helped on
