@@ -52,8 +52,11 @@ only for the slot being played, so the slots are pushed apart.
               plus the yank: the force my grips pull them toward me with (YANK_FORCE x
               my weight, tanh), so reaching, gripping and pulling pay before they move;
               a potential too (YANK_PHI, since 2026-11-23), so holding still pays nothing
+              With `free_lean` (stages.Drills `pull_free_lean`, since 2026-12-07) the lean counts only
+              from first touch and only as far as I'm not holding them up (my contact push on them)
     lift     lifting them by the belt: the share of their weight I carry
-              (`carried`, Newton on their whole body, so their own fall reads 0),
+              (`lift_share`: Newton on their whole body, counted while they aren't
+              dropping and, until a first lift, I'm not driving in; see LIFT_DROP),
               paid while I hold their mawashi, plus a bonus while they are clear of
               the clay. A win is tsuridashi / tsuriotoshi, or a yorikiri /
               yoritaoshi made while carrying `LIFT_ASSIST` of their weight (the
@@ -242,6 +245,24 @@ LIFT_AIR_MIN = 0.9
 LIFT_ASSIST = 0.3      # mean carried share over the last LIFT_WINDOW s for a carried yorikiri
 LIFT_WINDOW = 1.0      # s
 LIFT_SMOOTH = 0.2      # per-step EMA weight on the raw carried share (~0.1 s at 50 Hz)
+# lift's pay and win read `lift_share` (since 2026-12-08), not `carried`: by Newton on their body a fall
+# held up by my belt grip reads as carried (live replay 2026-12-07 23:39: A walked a standing B over
+# backwards, never lifting, carried rising to 0.48 and the step's pay with it), and so does walking them
+# back with the assist pulsing (23:43, yorikiri). The share counts their carried weight only while their
+# centre of mass isn't dropping (full above LIFT_DROP[0] m/s, none below [1]) and, until it has reached
+# LIFT_FREE once (tsuridashi after that), while my centre of mass isn't driving at them (full under
+# LIFT_DRIVE[0] m/s, none over [1]: the stage's assist gate), averaged over LIFT_PAY_TAU s so bursts don't pay
+LIFT_DROP = (-0.1, -0.3)
+LIFT_DRIVE = (0.1, 0.35)
+LIFT_FREE = 0.6
+LIFT_PAY_TAU = 0.4
+# and the other sign (since 2026-12-08): my weight on them costs as their weight on me pays. Only I touch
+# them besides the clay, so their ground force past their weight is my weight hung on them, the same
+# number as my feet bearing less than my own (Newton's third law). `lift_lean` is that share of their
+# weight (averaged over LIFT_PAY_TAU, past LIFT_FLOOR, rescaled), costing LIFT_LEAN a step, held or not.
+# scripts/lift_check.py (latest at 23:32, helped): my feet took -0.29..+0.19 of their weight while
+# holding their belt, under 0 in 19 of 23: leaning on them, the opposite of a lift
+LIFT_LEAN = 0.8
 # legs (planned slot, docs/strategies.md "Legs"; scripts/leg_lab.py): B down off a leg I worked on.
 # Broader than kimarite's trip names (none of the lab's hooks and grabs got one): some leg of theirs
 # was touched by my leg or foot (LEGS_TOUCH N or more) or held by my hand while its foot still bore
@@ -390,13 +411,39 @@ class LegsWatch:
         return kimarite in LEGS_NAMES or (self.off_leg() is not None and not self.belt_or_push())
 
 
+def contact_push(env, mine: set, theirs: set, u) -> float:
+    """N: the contact force bodies `mine` (geom ids) put on `theirs` along `u` (horizontal unit)."""
+    import mujoco
+    d, m = env.data, env.model
+    n = d.ncon
+    f6 = np.zeros(6)
+    out = 0.0
+    g1, g2 = d.contact.geom1[:n], d.contact.geom2[:n]
+    for ci in range(n):
+        a, b = int(g1[ci]), int(g2[ci])
+        if a in mine and b in theirs:
+            s = 1.0                       # (the force on geom2 is +frame.T f)
+        elif b in mine and a in theirs:
+            s = -1.0
+        else:
+            continue
+        mujoco.mj_contactForce(m, d, ci, f6)
+        fw = d.contact.frame[ci].reshape(3, 3).T @ f6[:3]
+        out += s * float(fw[:2] @ u)
+    return out
+
+
 class SlotTracker:
     """Per-episode bookkeeping for wrestler `i` playing `slot` against 1 - i: the
     shaping each step (`step`), the descriptors, and whether a finish fits the slot."""
 
     def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99,
-                 legs: bool = False):
+                 legs: bool = False, free_lean: float = 0.0):
         self.slot = slot
+        # pull's lean potential only on the lean I don't hold up (`free_lean` > 0, stages.Drills
+        # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
+        # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
+        self.free_lean = float(free_lean)
         self._dt = float(env.dt)
         self.gamma = float(gamma)         # the potential-based terms' discount (pull): PPO's gamma
         self._phi = Potential(self.gamma)  # pull's potential (closed at the episode's end: sumo/shaping.py)
@@ -420,6 +467,7 @@ class SlotTracker:
         self.t_contact = 0.0              # s touching at all
         self.touching = False             # touching them this step (> 20 N)
         self.back_dist = 0.0              # m moved away from them while they came on
+        self.back_step = 0.0              # this step's part of it
         self._hand_window: deque = deque()  # (t, push / my weight), last PUSH_KEEP s
         self.t_last_touch: float | None = None   # when they last touched me (> 20 N)
         self.tips: list[float] = []       # push / strike: each time they tipped away from me (PUSH_TIP) or went down (PUSH_UP)
@@ -450,6 +498,11 @@ class SlotTracker:
         self._prev_vz: float | None = None
         self.carried = 0.0
         self.carried_peak = 0.0
+        self.lift_share = 0.0             # the honest carried share lift pays and wins on (_carry)
+        self.lift_share_peak = 0.0
+        self._lift_free = False           # lifted LIFT_FREE once: driving in no longer voids the share
+        self.lift_lean = 0.0              # my weight on them, x their weight, averaged (LIFT_LEAN)
+        self._lean_sum, self._lean_n = 0.0, 0
         self.t_air = 0.0
         self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
         # the legs rule (no shaping yet): offensive_legs, and with `legs` any slot's episode type judged
@@ -490,8 +543,8 @@ class SlotTracker:
         u /= max(np.linalg.norm(u), 1e-6)
         my_back = -float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ u)
         their_on = -float(d.subtree_linvel[self.them.b["pelvis"]][:2] @ u)
-        if my_back > 0.05 and their_on > 0.05:
-            self.back_dist += my_back * dt
+        self.back_step = my_back * dt if (my_back > 0.05 and their_on > 0.05) else 0.0   # (Drills' pull back pay)
+        self.back_dist += self.back_step
 
         self._hand_window.append((env.t, push / weight))
         if self.slot in ("push", "strike"):
@@ -523,7 +576,7 @@ class SlotTracker:
         if s == "belt":
             return 0.5 * sum(belt) + BELT_INSIDE * sum(inside)
         if s == "pull":
-            phi = PULL_PHI * self._lean_toward_me(env)
+            phi = PULL_PHI * self._lean_toward_me(env) * self._free_share(env)
             pull = self._phi.step(env, phi)
             if self.yank > 0.0:
                 pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
@@ -533,8 +586,9 @@ class SlotTracker:
             return side - self.close_cost - self.touch_cost
         if s == "lift":
             held = float(any(belt))
-            lift = max(0.0, self.carried - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
-            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air
+            lift = max(0.0, self.lift_share - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
+            lean = max(0.0, self.lift_lean - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
+            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean
         return 0.0
 
     def pushed(self) -> bool:
@@ -650,7 +704,28 @@ class SlotTracker:
             self.carried += LIFT_SMOOTH * (raw - self.carried)
         c = float(np.clip(self.carried, 0.0, 1.0))
         self.carried_peak = max(self.carried_peak, c)
-        self._carry_window.append((env.t, c))
+        # the honest share (`lift_share`): raw counted only while their centre of mass isn't dropping
+        # (LIFT_DROP) and, until I've lifted them once (LIFT_FREE), while I'm not driving in (LIFT_DRIVE),
+        # smoothed over LIFT_PAY_TAU
+        me_c, th_c = d.subtree_com[self.me.b["pelvis"]], d.subtree_com[self.them.b["pelvis"]]
+        u = (th_c - me_c)[:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        v_in = float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ u)
+        lo, hi = LIFT_DROP
+        fall_ok = float(np.clip((vz - hi) / (lo - hi), 0.0, 1.0))
+        lo, hi = LIFT_DRIVE
+        planted = 1.0 if self._lift_free else float(np.clip((hi - v_in) / (hi - lo), 0.0, 1.0))
+        if not first:
+            self.lift_share += min(1.0, env.dt / LIFT_PAY_TAU) * (raw * fall_ok * planted - self.lift_share)
+        self.lift_share = float(np.clip(self.lift_share, 0.0, 1.0))
+        self.lift_share_peak = max(self.lift_share_peak, self.lift_share)
+        self._lift_free = self._lift_free or self.lift_share >= LIFT_FREE
+        # the other sign (`lift_lean`): their ground force over their weight, my weight on them (LIFT_LEAN)
+        if not first:
+            self.lift_lean += min(1.0, env.dt / LIFT_PAY_TAU) * (max(0.0, -raw) - self.lift_lean)
+        self._lean_sum += self.lift_lean
+        self._lean_n += 1
+        self._carry_window.append((env.t, self.lift_share))
         while self._carry_window and env.t - self._carry_window[0][0] > LIFT_WINDOW:
             self._carry_window.popleft()
         air = belt and ground <= 0.0 and vz > -0.3 and self.carried >= LIFT_AIR_MIN
@@ -660,7 +735,7 @@ class SlotTracker:
         return float(air)
 
     def carry_mean(self) -> float:
-        """Mean carried share over the last LIFT_WINDOW s."""
+        """Mean honest carried share (`lift_share`) over the last LIFT_WINDOW s."""
         return float(np.mean([c for _, c in self._carry_window])) if self._carry_window else 0.0
 
     def _yank(self, env, u: np.ndarray, weight: float) -> float:
@@ -677,6 +752,24 @@ class SlotTracker:
         if y >= 0.5:
             self.t_yank += env.dt
         return y
+
+    def _free_share(self, env) -> float:
+        """0..1: how much of their lean pull's potential counts (`free_lean`; 1 when off)."""
+        if self.free_lean <= 0.0:
+            return 1.0
+        if self.t_contact <= 0.0:
+            return 0.0
+        d = env.data
+        if getattr(self, "_gsets", None) is None:
+            self._gsets = (set(self.me.geoms.tolist()), set(self.them.geoms.tolist()))
+            self._their_w = float(sum(env.model.body_mass[b] for b in self.them.body_ids)) * 9.81
+        u = d.xpos[self.them.b["pelvis"]][:2] - d.xpos[self.me.b["pelvis"]][:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        ids = self.them.body_ids
+        held = contact_push(env, *self._gsets, u) - sum(
+            float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in ids)
+        self.free_now = float(np.clip(1.0 - held / (self.free_lean * self._their_w), 0.0, 1.0))
+        return self.free_now
 
     def _lean_toward_me(self, env) -> float:
         """0..1: how far their capture point is past the middle of their feet, toward
@@ -786,4 +879,6 @@ class SlotTracker:
                 "dodge_inashi": float(self.reached_kind == "inashi"),
                 "dodge_touch": round(self.t_contact, 3),
                 "carried_peak": round(self.carried_peak, 3),
+                "lift_share_peak": round(self.lift_share_peak, 3),
+                "lift_lean": round(self._lean_sum / max(self._lean_n, 1), 3),
                 "lift_s": round(self.t_air, 3)}

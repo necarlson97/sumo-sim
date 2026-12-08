@@ -195,7 +195,8 @@ def tag_src(row: dict | None, name: str, mask=None) -> dict | None:
     replay's "imitate" "src" / ghosts (record only; the trainer never reads it). Names:
     intent (the walk command's intent label), pace (rise pace), help (an imitated hand-hold
     carried out), label (a DAgger label), cue (a self-distilled cue), arm (pull's arm label),
-    grip (strike's grip label), belt (belt's arm label), letgo (dodge's let-go)."""
+    grip (strike's grip label), belt (belt's arm label), letgo (dodge's let-go), strafe (dodge's
+    strafe: the walk command pinned to the cue's), turn (pull's turn label: twist + gait turn)."""
     if row is None:
         return None
     m = np.asarray(row["mask"] if mask is None else mask, dtype=bool).copy()
@@ -557,13 +558,12 @@ class SumoEnv(gym.Env):
         self._geom_friction0 = m.geom_friction.copy()
         self._geom_priority0 = m.geom_priority.copy()
         # the bodies' tunes (sumo/body_tune.py): A the human body, B the past one its frozen policies
-        # learned on, with their joints' damping
+        # learned on, with their joints' damping (a stage may put B on another for an episode:
+        # set_tune; every reset puts it back, `_tune0`)
+        self._dof_damping0 = m.dof_damping.copy()      # (body.py's, before any tune's)
         for i, w in enumerate(self.wrestlers):
-            if i > 0:
-                w.set_tune(PAST)
-            if w.tune.damping:
-                for j, name in enumerate(w.joint_names):
-                    m.dof_damping[w.dadr[j]] = joint_damping(name)
+            self.set_tune(i, PAST if i > 0 else w.tune)
+        self._tune0 = [w.tune for w in self.wrestlers]
         # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
         # summed over the control step's physics steps; geom / body -> which of the two
         self._feel = np.zeros((len(self.wrestlers), 2, 3))
@@ -628,6 +628,9 @@ class SumoEnv(gym.Env):
         self._opp_obs = [self._opp_blocks(i) for i in range(len(self.wrestlers))]
         self.model.geom_friction[:] = self._geom_friction0
         self.model.geom_priority[:] = self._geom_priority0
+        for i, tune in enumerate(self._tune0):          # (a stage's tune for last episode's B undone)
+            if self.wrestlers[i].tune is not tune:
+                self.set_tune(i, tune)
         mujoco.mj_resetData(self.model, self.data)
         self.t = 0.0
         self.frames = []
@@ -744,6 +747,14 @@ class SumoEnv(gym.Env):
             return
         for s in self.stages:
             s.set_progress(steps)
+
+    def set_tune(self, i: int, tune):
+        """Wrestler i on body_tune.BodyTune `tune` (Wrestler.set_tune) with its joints' MuJoCo
+        damping: by group under `tune.damping`, else body.py's."""
+        w, m = self.wrestlers[i], self.model
+        w.set_tune(tune)
+        for j, name in enumerate(w.joint_names):
+            m.dof_damping[w.dadr[j]] = joint_damping(name) if tune.damping else self._dof_damping0[w.dadr[j]]
 
     def set_intent_label(self, weight: float):
         """Intent labels for the walk command at `weight` (0: off); see `intent_label`."""

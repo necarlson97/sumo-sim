@@ -84,7 +84,7 @@ Today:
 | drills_advanced | as drills_simple, plus strike | arms | imitate |
 | drills_advanced | lift | none on the action: a close start, the sticky belt and the lift assist (below) | – |
 | drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`) | imitate (labels only) |
-| drills_advanced | dodge | the let-go (`Drills._let_go`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist`, with A's back near its bales, `hh_dodge_edge` | imitate |
+| drills_advanced | dodge | the strafe cue (since 2026-12-07, `Drills.dodge_strafe`; probes in docs/experiments.md "Dodge: the strafe cue"; `dodge_clear` 1.0 m since 2026-12-08, past the aim below): A's walk input asks a 0.35 m/s side-step (and `dodge_back` 0.35 m/s back) off B's line until A is 1.0 m off it or B came level, self-distilled as pull's cues with the walk command dims pinned to the gait's command for it (source "strafe"; `dodge_gait_force` also carries them out), unhelped steps labelled; the let-go (`Drills._let_go`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist` (not with the runner since 2026-12-08, `runner_far`: it starts `charge_dist` away from rest), with A's back near its bales, `hh_dodge_edge` | imitate |
 | drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues, unhelped steps labelled, so declared "imitate" as the label guard asks) | – |
 | run | - | none (the sprint hand-hold of 2026-11-23 lost helped and was removed with the sprint, 2026-11-24); the walk command's intent label (env `_intent_row`) labels every step | - |
 | run (and its rehearsals) | all | none on the action; the trunk's effort floor (below, "Floors") pulls the policy's mean up to 0.3 on every state | - (a floor, not a help) |
@@ -163,15 +163,25 @@ scripted plan was brittle anyway: the lab's best median-on-median plan scored 0.
 - **sticky belt** (`snap_types` includes lift), as belt's;
 - **lift assist** (`lift_assist`): each hold's upward pull on B is matched by K x it more, at its
   anchor (K = `lift_assist` x the hand-hold). It amplifies what the policy does, so no lift, no
-  assist, and PPO's credit stays right. K 2;
+  assist, and PPO's credit stays right. K 4 (2 until 2026-12-08, raised with the brace);
 - **its gate** (`DrillsAll._gate`, `lift_gate_v`): the assist fades out while I walk at them (my root's speed toward
-  their pelvis 0.1 to 0.35 m/s), until they have been carried 0.6 of their weight; then it is on
+  their pelvis 0.1 to 0.35 m/s), until they have been carried 0.6 of their weight (the honest
+  `lift_share` since 2026-12-08: a fall held by the belt used to open it); then it is on
   for the rest of the episode, walking them out included. Without it the policy (under the
   ladder's dials) walked at them from 0.2 s, carried 0.02, and the full assist made the lift on
   the way; a faded one didn't (B driven over, unlifted): helped, ungated, 27 / 8 / 0 of 32 at
   hand-hold 1 / 0.5 / 0.25. Gated, 15 of 32 at full help: the walk-first wins are gone, so the
   wins left all lifted first. A gate that let go when they sank back under 0.25 / 0.1 carried
   won 10 / 13 (the share dips between holds just as the walk starts), none at all 6.
+- **B's brace** (`DrillsAll._brace`, `lift_brace`, since 2026-12-08): a damped spring on B's pelvis
+  righting B once their centre of mass leans past 0.1 rad from their feet, 4 x M g N m per rad x the
+  hand-hold. It is on the opponent, not the wrestler, so this isn't the springs-on-the-body mistake
+  below: there is no spring for A to hang on, only a B that stays up, and A leaning its weight on
+  that B costs as much as carrying them pays (strategies `LIFT_LEAN`). Why: with the honest
+  `lift_share` (2026-12-08) lift fell to difficulty 0 and won 0 of 24 helped (latest 09:26, seeds
+  7000-7023), B driven over as yoritaoshi 0.9-1.5 s in, before any lift. Wins of 16 helped (seeds
+  7000-7015) at brace / K: 1 / 2: 1; 2 / 2: 2; 4 / 2: 4 (B up, A carrying 0.5-0.7 of them to time
+  up); 2 / 3: 6; 4 / 3: 7; 4 / 4: 12 (5 tsuriotoshi, 4 tsuridashi, 1 A lost).
 Probe (20M snapshot, helped, every lift episode): with the belt's sticky holds tearing only the
 snap radius further out (belt's change, same day), K 0 / 1 / 1.5 / 2 won 0 / 13 / 15 / 15 of 16
 (seeds 7000-7015), and K 2 on fresh seeds 46 of 48 (8000-8047; 19 tsuriotoshi, the rest

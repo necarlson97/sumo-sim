@@ -14,7 +14,7 @@ A snapshot holds three things:
   scan, the touch block), so an mj_forward on a restored qpos would not be the same
   bits. The warm start (qacc_warmstart) comes along with it.
 - The model constants a stage changes for an episode (MODEL_FIELDS: Recover's and
-  Locomotion's lowered gravity, geom friction / priority); everything else in the
+  Locomotion's lowered gravity, geom friction / priority, joint damping: B's tune, Drills' runner); everything else in the
   model is fixed at build.
 - The env's Python state: a deep copy of its __dict__ (wrestlers' grips, muscles,
   last action and gait phase, controller targets, hit trackers; the stage's own
@@ -37,7 +37,7 @@ import mujoco
 import numpy as np
 
 # model constants stages change per episode (grep for "env.model." assignments when adding one)
-MODEL_FIELDS = (("opt", "gravity"), (None, "geom_friction"), (None, "geom_priority"))
+MODEL_FIELDS = (("opt", "gravity"), (None, "geom_friction"), (None, "geom_priority"), (None, "dof_damping"))
 # env attributes never copied (rebuilt or not episode state)
 _SKIP = ("_renderer",)
 

@@ -348,14 +348,15 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # knees (B's head and shin bodies), b_weight (N), rows (per frame, null or {sticky [l, r]
     # (0 none, 1 latched or moved by the sticky belt, 2 held past where it would have torn),
     # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), weak 1}),
-    # charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A))}; only from a drill
+    # charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A), kind, speed (Drills.help_meta))}; only from a drill
     hmeta = env.stage.help_meta(env)
     if hmeta is not None:
         xz = lambda v: [round(float(v[0]), 4), round(float(-v[1]), 4)]   # noqa: E731
         hd = {**hmeta, "b_head": hmeta["b_head"] - 1, "knees": [k - 1 for k in hmeta["knees"]]}
         if "charge" in hmeta:
             ch = hmeta["charge"]
-            hd["charge"] = {"from": xz(ch["from"]), "dir": xz(ch["dir"]), "a_start": xz(ch["a_start"]), "aim": ch["aim"]}
+            hd["charge"] = {"from": xz(ch["from"]), "dir": xz(ch["dir"]), "a_start": xz(ch["a_start"]), "aim": ch["aim"],
+                            **{k: ch[k] for k in ("kind", "speed") if k in ch}}
         hlog = getattr(env, "help_log", None) or []
         if len(hlog) == len(frames) and any(r is not None for r in hlog):
             rows = []

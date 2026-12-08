@@ -173,7 +173,14 @@ has an imitated action help too, the let-go (`Drills._let_go`): in helped episod
 0.3 s in all, its hands open and hold nothing (unhelped steps labelled). With the close start B got past
 A or was turned aside in 36-41 of 48 (13:23 latest), but A's touch ran to a median 1.9 s (arms and body,
 not only grips); clean dodges at a 0.5 / 1.0 / 1.5 s touch limit: 4 / 6 / 11 alone, 3 / 11 / 16 with the
-let-go (A lost 12 -> 7), hence the eased limit. In bouts (`sumo_styles`) dodge meets a real charge. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
+let-go (A lost 12 -> 7), hence the eased limit. Since 2026-12-07 a strafe cue too (`Drills.dodge_strafe`; docs/experiments.md "Dodge: the strafe cue"):
+in helped dodge A's walk input asks a 0.35 m/s side-step (and 0.35 m/s back, `dodge_back`) straight off B's line, on A's side of it,
+while B is still short of A along it and A is under 1.0 m off it (`dodge_clear`, 0.6 until 2026-12-08; state, not a clock), and
+the row imitated is pull's self-distillation (the policy's own answer to the cue, from the free inputs) with
+the walk command dims pinned to the gait's command for that side-step; unhelped dodge steps get it as a
+label. Unlike the 2026-11-23 hints it is imitated, and the policy has the strafe rung and the run rung
+behind it. And since then B is the run rung's policy (`Drills.charge_runner`: walk, run or lunge along
+the same fixed line, on the human body for the episode, from `charge_dist` at rest at any hand-hold, `runner_far`; the old walking B with it off); docs/experiments.md "The runner dummy". In bouts (`sumo_styles`) dodge meets a real charge. The drill's own `C_BOX`-style task one-hot is gone: the slot *is*
 the task, so what the drills teach is asked for in a bout through the same inputs. Every slot is paid for getting the hands on them (since 2026-11-19): potential shaping per hand toward a spot (push / own: their chest, pull: on top of their shoulders, belt / lift: their mawashi) and 0.1 a step per hand touching or gripping, with the hand-hold moving the hand targets all the way there in a hand-hold share of episodes (part way left them short); what the hands then do (push, pull, grip, strike) is the slot's. The per-step standing pay (alive 0.1, facing 0.1, the low stance's) starts only at A's first touch (since 2026-11-23; dodge is exempt). Before that, standing off out-earned trying: in pull_still a standoff was worth ~20 discounted, against ~45 for a win and ~0 for an attempt that knocked B over, with about a third of attempts winning, so 2-3 of 24 episodes never reached B.
 
 The help per slot (`Drills._helped` episodes, all the way, since 2026-11-19): the hands go to the slot's spot (push / own / strike: their chest; pull: on top of their shoulders; belt / lift: their mawashi, lift on its sides) and may hold only that collider (`Wrestler.grip_allow`; strike and pull nothing, open handed). Then the slot's play: push presses in until the hands push 0.6 x my weight, easing off as my own capture point goes behind my feet; strike thrusts the hands in turn to a beat A sees in every strike episode, helped or not (its own input, `env.BEAT_OBS`, since 2026-11-23; before, the help's clock was hidden; shown in the gait clock's input instead, the policy stepped to it and fell) (3 Hz, 2 Hz until 2026-11-23; 0.3 m in, 0.3 m short; 0.15 m short until 2026-11-23, and since then strike's B always stands, `DrillsAll.standing_types`: advancing, it gripped A 59-94% of the time and the help won 5 of 30 against it, 22 of 30 against a standing B; `scripts/strike_lab.py` A/Bs the help against the rung's B, a standing one or one with slack arms); belt closed the hands on the belt (until 2026-11-23; since then belt has no arm help but the sticky belt, a closing hand within `belt_snap` (0.2 m) x the hand-hold of their mawashi latching onto it and the hold tearing only that much further out; 124/128 at full hand-hold: docs/hand_holds.md); lift closed them, sank, then lifted (`scripts/lift_lab.py`'s plan; until 2026-11-23: it won 0 of 10 helped, the hands rarely both on the belt before B went down; since then lift has no arm help but a close start, the sticky belt and a lift assist that matches the policy's own upward pull on the belt: docs/hand_holds.md); pull slaps down (hatakikomi: open hands pressing 0.2 m down on their shoulders, full effort) while stepping straight back at 0.3 m/s; dodge has none on A (its hand-hold aims B beside A). The legs follow through the walk hint (push, strike, belt once on the belt, lift once carrying half their weight). Full-help probe (drills_simple latest, 12 episodes each): push 11 wins, strike 9, belt 5, own 7; lift 0 (carries at most ~0.37), dodge 0 (A falls: the untrained policy runs in). pull: holding the belt of an advancing B and backing off, 0 wins and 11-12 falls in 12; the slap-down, 4 wins and 26 falls / step-outs in 48 (unhelped: 1 win, 3 falls, the rest oshitaoshi); stepping aside as well, capping the step back, or slapping only once they lean in all did no better.
@@ -205,7 +212,7 @@ touch block and `kimarite.FinishTracker` already measure):
 | belt | at least one hand holding their mawashi (more for both, inside grip) | share of time with a belt grip |
 | dodge | lateral offset off their line of travel while they are still coming at me (each step until they pass, so early pays most), less a cost on my speed toward them past 0.2 m/s (full at 0.8 m/s; since 2026-11-23: aside, back, or a little forward is free, charging in is not), and 0.5 a step touching them past 0.3 s of touch in all | `dodge_side`: \|lateral offset\| at first contact (or as they pass); `dodge_close`: my mean speed toward them while they came on; `dodge_touch`: s touching them |
 | pull  | moving backward while they move forward and their capture point leaves their feet; in `drills_advanced`, the larger of that and the yank (my grips pulling them toward me) | backward distance in the last second, hatakikomi/hikiotoshi share |
-| lift | per belt grip a little; with a belt grip, the share of their weight I carry (past a 0.1 floor); a bonus while they are off the clay, carried, not dropping | `carried_peak`, `lift_s` (s held off the clay) |
+| lift | per belt grip a little; with a belt grip, the honest share of their weight I carry (`lift_share`, past a 0.1 floor); a bonus while they are off the clay, carried, not dropping; less a cost on my weight hung on them (`lift_lean`) | `carried_peak`, `lift_share_peak`, `lift_lean`, `lift_s` (s held off the clay) |
 
 - **lift (lifting by the belt)**. The signal is the share of their weight I carry,
   by Newton on their whole body: `carried = (m g + m a_z - F_ground) / (m g)`,
@@ -226,7 +233,23 @@ touch block and `kimarite.FinishTracker` already measure):
   as lifters found nothing (8-26%): the plan's hands don't get round their own bellies.
   The best plans sink deep, take the belt at its sides, then tilt the pelvis and lean
   the head right back while driving the hips up (the belly under them). The carried
-  share stays the main pay; the airborne bonus rewards the rare full lift. Lighter opponents carry far more (tiny: 0.5-0.65); if the rung stalls on
+  share stays the main pay; the airborne bonus rewards the rare full lift.
+  **The honest share** (`lift_share`, since 2026-12-08): pay, the win's 0.3 and the assist's gate
+  read it, not `carried`. A free fall reads 0 by Newton, but a fall held up by my belt grip
+  reads as carried, and so does B toppling against me as I walk in: the live policy (2026-12-07)
+  walked standing B over backwards, never lifting, and was paid more each step as they fell
+  (`scripts/lift_check.py`: most of the old carried pay came while B's centre of mass dropped).
+  The share counts the raw carried share only while their centre of mass isn't dropping
+  (`LIFT_DROP`: full above -0.1 m/s, none below -0.3) and, until it has reached 0.6 once,
+  while my centre of mass isn't driving at them (`LIFT_DRIVE` 0.1-0.35 m/s, the assist gate's;
+  walking them out after a lift, tsuridashi, still counts), averaged over 0.4 s.
+  **The other sign** (`lift_lean`, `LIFT_LEAN`, same day): my weight on them costs as their
+  weight on me pays. Only I touch them besides the clay, so their ground force past their
+  weight is my weight hung on them, the same number as my feet bearing less than my own:
+  "take their weight onto your feet" and "carry them" are one measure. The probe found my
+  feet bearing less than my own weight in 19 of 23 helped holds (down to -0.29 of theirs):
+  leaning on them. Averaged over 0.4 s past the 0.1 floor, 0.8 a step at full, held or not;
+  a footstep costs nothing of itself. Lighter opponents carry far more (tiny: 0.5-0.65); if the rung stalls on
   lift, an opponent-mass dial (light first) is the next lever.
 
 - **strike (open-hand strikes)**, kept apart from push: push is a steady push,

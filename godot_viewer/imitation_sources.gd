@@ -9,16 +9,18 @@ const COLOURS := {
 	"pace": Color("e8a33a"),     # rise pace: the feet's height paced from a shikiri start
 	"help": Color("6b6c80"),     # an imitated hand-hold, carried out
 	"label": Color("8a8fa8"),    # a DAgger label (no more specific name)
-	"cue": Color("a882d8"),      # pull's cues, self-distilled
+	"cue": Color("a882d8"),      # pull's and dodge's cues, self-distilled
 	"arm": Color("e0607e"),      # pull's arm label
 	"grip": Color("4fb3bf"),     # strike's grip label
 	"belt": Color("c78b5a"),     # belt's arm label
 	"letgo": Color("5cc49a"),    # dodge's let-go
+	"strafe": Color("d8c25a"),   # dodge's strafe: the walk command pinned to the cue's
+	"turn": Color("e07b3a"),     # pull's turn label: torso twist + gait turn toward their side
 }
 const NAMES := {
 	"intent": "walk intent", "pace": "rise pace", "help": "hand-hold", "label": "DAgger label",
-	"cue": "pull cue (self-distilled)", "arm": "pull arms", "grip": "strike grip",
-	"belt": "belt arms", "letgo": "dodge let-go",
+	"cue": "cue (self-distilled)", "arm": "pull arms", "grip": "strike grip",
+	"belt": "belt arms", "letgo": "dodge let-go", "strafe": "dodge strafe", "turn": "pull turn",
 }
 const OTHER := Color("8a8fa8")
 
