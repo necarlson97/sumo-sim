@@ -68,7 +68,7 @@ from sumo import run_dirs  # noqa: E402
 from sumo.body import pelvis_height  # noqa: E402
 from sumo.controls import PlayControls, controls_for  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
-from live import current_ladder_run, parse_ok, parse_run, run_info  # noqa: E402
+from live import current_ladder_run, parse_ok, run_info, run_spec  # noqa: E402
 
 RESET_AFTER = 1.5          # s after a fall
 PLAY_STAGE = "crouch_walk"  # play mode's stage: velocity, facing and hip height all in its command
@@ -84,7 +84,7 @@ def list_policies() -> list[dict]:
         run = os.path.basename(os.path.dirname(z))
         if which not in ("best", "latest") or not parse_ok(run):
             continue
-        wrestler, stage = parse_run(run)
+        wrestler, stage, _ = run_spec(run)     # (one-offs by their run_info.json)
         mt = os.path.getmtime(z)
         out.append({"run": run, "which": which, "stage": stage, "wrestler": wrestler or "median",
                     "live": run_dirs.is_live(run), "saved": time.strftime("%Y-%m-%d %H:%M", time.localtime(mt)),
@@ -127,7 +127,7 @@ class Session:
         from sumo.opponent import FrozenPolicy
         from sumo.wrestler import gait_params
         self.run, self.which = run, which
-        self.wrestler, self.own_stage = parse_run(run)
+        self.wrestler, self.own_stage, _ = run_spec(run)
         trained = stages_for(self.own_stage, self.run)
         self.mode_note = ""
         if mode == "play" and PLAY_STAGE not in trained:

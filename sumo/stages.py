@@ -3266,7 +3266,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
 
         # B down or out (A is up: Stage.evaluate checked first): a win, paid as staying pressed
         if env.fell(1) or env.events["out_of_ring"][1]:
-            n = max(0, int(round((self.max_time - env.t) / env.dt)))
+            n = max(0, int(round(min(self.max_time - env.t, 1e6) / env.dt)))   # (showcase: max_time inf)
             bonus = self.win_bonus + self._full_pay() * (1.0 - self.gamma ** n) / (1.0 - self.gamma)
             t["win"] = bonus
             info.update(win=True, task_ok=True)
@@ -4416,7 +4416,7 @@ class Drills(ShikiriStart, OpponentStage):
 
     def _rest(self, env, per_step: float) -> float:
         """`per_step` for the rest of the episode, discounted."""
-        n = max(0, int(round((self.max_time - env.t) / env.dt)))
+        n = max(0, int(round(min(self.max_time - env.t, 1e6) / env.dt)))   # (showcase: max_time inf)
         return per_step * (1.0 - self.gamma ** n) / (1.0 - self.gamma)
 
     def _progress_score(self, env) -> float:
