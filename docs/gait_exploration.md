@@ -159,6 +159,12 @@ How to structure one (behaviour first, cost to the rest second, recovery last) i
 - **Hidden background, never an external window.** Closing an external PowerShell window killed a
   ladder worker once. Launch with `Start-Process -WindowStyle Hidden` (or the internal terminal), and
   write output to files.
+- **An arm trains on the ladder's last `train` line** (`ab_queue.ladder_train_line`), dials included. After a rung's
+  dial ranges change in ladder.py, that line is stale until the ladder has relaunched and trained a chunk: pass the new
+  `--dials` in every arm's `args` (train.py keeps the last). 2026-12-07: lunge_label_run's arms trained the run's old
+  ranges on a rescaled difficulty (asking ~2.7 m/s at ~3.4 m/s^2) for 3.8M steps before it showed (training success ~0).
+- **The queue stops the ladder by command line** (`ladder_pids`: anything matching `ladder\.py`): name no wrapper
+  script `*ladder.py`, or the runner kills its own parent and dies with it.
 - **Probe on a copied snapshot** (`latest.zip`, its `_vecnormalize.pkl`, `rung_start.txt`).
   `latest.zip` changes under the ladder.
 

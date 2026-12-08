@@ -1760,6 +1760,177 @@ failed, clearly. On the full recipe the launch was slower, not faster: -0.070 m/
 -0.08, the rest -0.03 to 0), falls 0.45 vs 0.37 (speed probe), run gate success 0.06 vs 0.09; the other stages even (58 /
 57). Phase 1's lean-for-speed on three bodies didn't survive rehearsal. Not promoted.
 
+## The run rung's review: pinned at today's level (2026-12-07)
+
+After ~1.37B steps the run gate (2.5 m/s, 3 m/s^2) sat at 0.02-0.12. Progress since the rung began: the hold at 2.5 m/s
+asked 1.18-1.35 -> ~1.96 m/s (footsteps 0.4 -> 0.6 m); the lunge's 0.5 s distance 0.11 -> 0.27 (mid-humanization) ->
+0.20 m now, 0.386 asked. Today's policy judged at candidate gates (`runs/probe/run_plateau/gate_at.py`, 30 a body):
+
+| speed / accel / lunge (checks) | mean | worst body | lunge type |
+|---|---|---|---|
+| 0.6 / 3.0 / 0.375 (as it was) | 0.07 | 0.03 | 0.00 |
+| 0.45 / 1.8 / 0.20 | 0.61 | 0.46 giant | 0.25 |
+| 0.45 / 1.8 / 0.15, line 0.7 x top, 0.6 m in | 0.64 | 0.48 short_heavy | 0.50 |
+| 0.43 / 1.95 / same loosened | 0.64 | 0.50 short_heavy | 0.75 |
+| **0.40 / 1.6 / same loosened (pinned)** | **0.75** | **0.59 short_heavy** | 0.60 |
+
+The lunge fails on falls and outs, not its tests: lunge-only with no distance or line-speed test 0.44 (short_heavy 0.20).
+The gate was pinned at the last row (docs/running.md "Pinned at today's level").
+
+
+## Dodge: the strafe cue (2026-12-07)
+
+The idea: B comes on, A is told to strafe until it is out of the way, and imitates that. Built as
+`Drills.dodge_strafe` (stages.py; off by default): in helped dodge episodes A's walk input (C_VEL) asks a
+side-step straight off B's line on A's side of it (and `dodge_back` m/s back along it) while B is short of A
+along its line and A is under `dodge_clear` 0.6 m off it; imitated as pull's cues are (`_cue_row`, the
+policy's own answer to the cue from the free inputs) with the walk command's forward / left pinned to the
+gait's command for that velocity (source "strafe"); unhelped dodge steps labelled. Probe: drills_advanced
+latest copied at 22:07 (`runs/probe/snap_dodge_1207/`), goal dodge, rung dials but hand_hold 0 (no aim beside
+A, the far start), help forced on, seeds 6000-6047 (`runs/probe/dodge_strafe/<arm>`):
+
+| arm | wins / 48 | A fell | B down untouched < 4 s | A's mean closing (m/s) |
+|---|---|---|---|---|
+| no help | 0 | 2 | 4 | |
+| old help (hand_hold 1: aim 1 m aside, close start, edge) | 24 | 2 | 1 | 0.20 |
+| side-step 0.35 m/s | 2 | 14 | | 0.4-0.7 |
+| side-step, gait forced | 4 | 9 | | 0.41 |
+| + back 0.2 | 4 | 13 | | 0.16 |
+| + back 0.35 | 5 | 15 | 12 | 0.07 |
+| + back 0.35, gait forced | 8 | 16 | 8 | 0.10 |
+
+- The cue moves A sideways (0.48 m off B's line at 2 s against 0.17 unhelped) but alone not away: A still
+  walked ~1 m at B in the first 2 s, with the walk command pinned to no forward too (the rest of the action
+  walks it in: goto_opponent's habit). Adding the back component fixes the closing.
+- What's left is mostly the dummy: once A is out of its way, B (harder_perturbed's policy on a fixed world
+  velocity, closing only ~0.25 m/s for a 0.5-0.8 m/s ask) falls over on its own within 4 s in 8-12 of 48,
+  a hiwaza, not a dodge; the old help hid that by starting B close and already moving. And A falls in
+  15-16 of 48 stepping aside and back (6-8 of them in the first 3 s).
+- Next: a dummy that walks, runs or lunges on along its line without falling (the run rung's policy, on
+  `body_tune.HUMAN`), then this cue again.
+
+### The runner dummy (2026-12-07, later)
+
+`Drills.charge_runner`: B is the run rung's policy (`runs/median_run/best.zip`, 20:27)
+on its own body (`body_tune.HUMAN` for the episode, `SumoEnv.set_tune`, joint damping included and snapshotted),
+asked as Run asks, one of walk 0.4 (0.5-0.8 m/s at 1.6 m/s^2) / run 0.4 (0.7-1 x Run.speed_top x B's 100%:
+1.2-1.7 m/s on the median) / lunge 0.2 (from shikiri, the top at once). Same snapshot, goal dodge, 96 seeds
+from 7000 (`runs/probe/dodge_runner/`; reruns of a seed differ a little: 5 vs 7, 32 vs 29 wins):
+
+| arm | wins / 96 | A lost | walk | run | lunge (B down untouched) |
+|---|---|---|---|---|---|
+| runner, no help (hand_hold 0) | 5-7 | 26 | 0/41 | 5/38 | 0/17 (4) |
+| runner, strafe cue (+ back, gait forced), hand_hold 0 | 29-32 | 31-39 | 8/41 | 20/38 | 4/17 (6) |
+| runner, old help (hand_hold 1, no cue) | 59-64 | 10-15 | 12/42 | 38/41 | 9/13 (0) |
+| old walking B, strafe cue, hand_hold 0 | 19 | 35 | | | |
+
+- The runner keeps its line: B down untouched only in lunges (the run rung's lunge is its weak type: its
+  gate sat at 0.02-0.12), none to 2 in walks and runs, against 8-12 of 48 for the old walker.
+- The strafe cue now wins a run charge about half the time; a walking charge is the hard one (A waits ~3 s
+  and falls in 21 of 41 stepping away), as it is for the old help (12 of 42).
+
+Both went in on the ladder without an A/B (2026-12-07, late): dodge's gate sat at 0 on every body, so there was
+nothing to protect. The cue lives beside the old help: at dodge's hand-hold (0.96 then) B is still aimed ~1 m
+aside, the cue acting once that aim drops under `dodge_clear` and labelling unhelped steps meanwhile.
+
+### The runner's start: far, and the cue past the aim (2026-12-08)
+
+The user, watching the live viewer: B spawned right in front of A, no time to strafe even at dodge's low
+difficulty. It was the hand-hold's close start (`hh_charge_dist` 0.8-1.0 m blended in by the hand-hold, B's root
+given k x its charge velocity), built for the old walker against an A that charged it: at dodge's hand-hold 0.72
+B started ~1.35 m away (centres) already moving and came within 0.9 m ~0.6 s in, in unhelped episodes too. After
+8 chunks with the runner and cue dodge's own difficulty had gone 0.02 -> 0.14 in ~3M steps and sat at 0.12-0.14
+for 35M; unhelped dodge 0/5 at every eval. `Drills.runner_far`: the runner starts `charge_dist` (2.2-2.8 m) from
+rest at any hand-hold (B within 0.9 m after ~1.6 s running, ~2.2 s walking). The aim stays (0.72 m then), which
+sat outside the cue's 0.6 m: so `dodge_clear` 0.6 -> 1.0. Probe: drills_advanced latest 2026-12-08 09:41,
+dodge's own difficulty, seeds 7000-7047 (`runs/probe/dodge_far/`):
+
+| arm | wins / 48 | A lost | walk / run / lunge | touch past 0.5 s | A closing on B |
+|---|---|---|---|---|---|
+| close start, helped (before) | 19 | 6 | 3 / 13 / 3 | 28 | -0.11 m/s |
+| far, helped | 9 | 17 | 2 / 5 / 2 | 26 | +0.29 |
+| close + clear 1.0, helped | 22 | 13 | 6 / 14 / 2 | 21 | -0.23 |
+| **far + clear 1.0, helped** (in) | 17 | 15 | 5 / 9 / 3 | 10 | +0.11 |
+| close start, unhelped | 14 | 2 | 1 / 8 / 5 | 36 | -0.02 |
+| far, unhelped | 2 | 11 | 0 / 2 / 0 | 43 | +0.31 |
+
+- Given time, the policy walked at B (the other drills' habit) and fell in the collision; the close start had
+  hidden it, and the gate starts far (no hand-hold), so training never practised the gate's start.
+- With the cue reaching past the aim, far nearly matches the close start's helped wins (17 vs 19) with far
+  cleaner dodges (touch past the limit 10 vs 28). Went in without an A/B (dodge still failing).
+
+## Pull's dummy: the runner, and giving to a pull (2026-12-07)
+
+The user saw pull's B fall on its own or fall back too easily, and asked for one that resists a push but
+not a pull. That B was goto_opponent's 2026-11-21 policy on PAST walking in (pull_still: stand_perturbed's of
+2026-11-10, pressing with goto_opponent's), with `_overcommit` taking 40% off every muscle whenever its capture
+point led its feet toward A after any touch, even while A was holding it up. Untrained probe
+(`runs/probe/pull_b/pull_b_probe.py`: drills_advanced latest at 22:58 copied, ladder dials, seeds 7000-7095,
+96 paired each; B's fall split untouched / unpulled (A's grips never pulled it toward A past 0.1 x its
+weight) / pulled, and forward or back). Wins (+ / - seeds against old), A lost:
+
+| arm | pull unhelped | pull helped | pull_still |
+|---|---|---|---|
+| old | 23, A lost 51 | 33, 52 | 17, 11 |
+| runner (`pull_runner`, old trigger) | **36 (+29/-16)**, 44 | 30 (+17/-20), 58 | **37 (+30/-10)**, 36 |
+| grip trigger, old B (`pull_give` 0.6) | 16, 63 | 28, 63 | 15, 15 |
+| runner + grip trigger 0.6 at 0.25 x weight | 9, 78 | 13, 79 | 12, 73 |
+| runner + grip trigger at 0.1 / 0.08 x weight | 15 / 11 | 16 / 9 | 14 / 15 |
+| runner + unsupported, all muscles 0.4 | 18, 63 | 18, 74 | 15, 65 |
+| runner + unsupported, forward-tip muscles 0.6 | 19, 70 | 20, 69 | 22, 63 |
+
+- The runner (the run rung's policy on HUMAN, asked to walk at A at 0.4-0.7 m/s, facing A; pull_still asked
+  0 until it presses) is the better dummy for this policy: unhelped wins up 13 and 20, no untouched falls (old
+  pull_still: 3), and in pull_still B's falls are no longer mostly backward (old 48 of 58 back, runner 28 of 53).
+  It presses for real: A lost 11 -> 36 in pull_still.
+- Every trigger that keeps B strong while A holds it up ("grip": A's grips pulling B toward A; "unsupported":
+  B committed forward with A's contact push under 0.1 x its weight) cut wins to 9-22 and A lost to 63-79. Grip
+  pulls are weak (median peak 0.1 x B's weight) and the wins are mostly hand contact and stepping away
+  (hikiotoshi with no grip pull). Today's pull leans on B collapsing while A is still under it, which is the
+  "falls on its own" the user saw. A resisting B is the honest drill, but too hard to start from here.
+- Not in the ladder: every switch is off by default (`pull_runner`, `pull_give`, `pull_give_mode`,
+  `pull_give_all`). Replays: `runs/probe/pull_b/replays/<arm>_<goal>_<helped>/` (12 each).
+
+### On, and pull's pay fitted to it (2026-12-07, late)
+
+The user's call: the runner with the resist-push trigger ("unsupported", forward-tip muscles at 0.6) is on
+(`pull_runner`, `pull_give`, `pull_give_mode` defaults), no A/B (the pull type sat at ~0.1). Then the pay
+(`runs/probe/pull_b/pay_probe.py`, 64 paired seeds, pull / pull_still unhelped, against the new dummy):
+
+- The outcome pay is big enough: discounted returns are 30-42 for a win, -1 to -4 for a loss, 8 for standing on B
+  to the time limit, which against a runner walking A out few episodes reach (5-7 of 64).
+- The lean potential paid B's whole lean: its own walk-in before contact (taken back on contact), and leaning on A
+  while A held it up, which the dummy now never gives to. Now (`pull_free_lean` 0.2, SlotTracker `free_lean`) it
+  counts from first touch only, x (1 - A's contact push on B less A's grips' pull / (0.2 x B's weight)). As a
+  potential it nets to ~0 per episode whatever happens (a check by outcome can't show it), but it now pays
+  bringing about the state the dummy gives in.
+- Progress (B's chest tipping toward A, 0.4 x its rate a step: 20 x the tip's change, never closed) paid A-lost
+  episodes more than wins (6.3 vs 4.2 in pull). Scaling only its gains by the free share taxed the jitter (-11 an
+  episode); it is now a closed potential, Phi = `PULL_TIP_PHI` (20) x the tip x the free share. Wins minus losses
+  stays at ~33 (returns: wins 26.5 / 39.5, A lost -6.3 / -4.0, time 6.9 / 7.1).
+
+### Standoffs, and stepping back paid (2026-12-08)
+
+Pull still sat near 0 in the evals over the following chunks. Two live pull_still replays (saved 09:35 and 09:37)
+showed A walking to 0.6-0.7 m from B and standing there for 18 s, with B standing too (a pull_still B presses
+only once touched). One never touched B (return -60). The other brushed it once by 2 s, which turned on the
+from-first-touch stand pay, and banked +208 standing (task 144, low 83). Trying lost 63-70% of pull episodes
+against the resisting dummy, so waiting out the clock beat a likely loss.
+
+- **Stall** (`Drills.stall_after` 4 s, every drill but dodge): 4 s without touching B (> 20 N, from the start or
+  the last touch) ends the episode as a loss, with the loss's pay (`info["stall"]`). Like goto's "stalled". In
+  deterministic play on the 09:41 policy (48 seeds each of pull and pull_still, unhelped) no episode stalled;
+  the standoffs come from sampled play.
+- **Stepping back** (`pull_back_w` 5 per metre, `pull_back_cap` 1 m, term "back", not scaled by style): pull pays
+  for A's movement away from B while B comes on (SlotTracker `back_step`), times the free share, with a hand on
+  B. Before it all of pull's shaping was potentials (lean, tip, yank), which net to nothing over an episode, so
+  only the win paid for stepping back. On the same probe, at 3 per metre, A-lost episodes collected more of it
+  (1.7-2.1) than wins (0.5-1.3): A backs off and then falls or steps out (falls in ~70% of losses, at 2-5 s).
+  It is a hint toward the move; a loss still costs ~50.
+- Still open: time-outs where A keeps hold of B earn a discounted 9-13 (hands-on and stand pay) against 21-40
+  for a win and -1 to -2.5 for a loss. The type difficulties are stepping down (pull 1.44 -> 1.30, pull_still
+  0.70 -> 0.56), which weakens B and brings the hand-hold back.
+
 ## Strike: knocked over and leaned on (2026-12-08)
 
 The user saw good-ish strikes while the help was on, but unhelped strike episodes mostly
@@ -1802,3 +1973,20 @@ the grip-only label left it, never showed up (no thrusts, all fists). Checked on
 (`runs/probe/strike_label/`): 24-115 labelled steps each, dims 0-5 (hand targets), 15-16 (effort),
 20-21 (grip), weight 0.5, src "label". Not yet trained: the first chunks' `train/imitate_gap_label`
 and an unhelped probe on seeds 7000-7023 say whether it takes.
+
+### pull_still's press as a creep (2026-12-08)
+
+Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
+into the runner's walk-in at 0.4-0.7 m/s, so a pressing pull_still played out much like pull once touched, and
+touching was what set B walking into A. `pull_creep` asks the pressing B for 0.5-1 x that speed instead. Probe on
+the 09:41 policy, 96 paired seeds (7000+), every pull_still B pressing, wins counted as pull kimarite:
+
+| B's press | unhelped wins (A lost, time) | helped wins (A lost) | unhelped flips vs walk-in |
+|---|---|---|---|
+| walk-in 0.4-0.7 m/s | 18 (58, 10) | 36 (53) | |
+| creep 0.05-0.1 | 25 (41, 2) | 39 (49) | +18 / -11 |
+| creep 0.1-0.2 (adopted) | 40 (34, 2) | 43 (46) | +29 / -7 |
+| creep 0.15-0.3 | 37 (36, 5) | 46 (45) | +26 / -7 |
+
+The wins are mostly hikiotoshi (26 of 40 at 0.2, unhelped). B now falls backward more (33 of 96 unhelped at 0.2,
+15 with the walk-in): it leans in too little to give, and slides off the pull. Not wins, but A stays up.
