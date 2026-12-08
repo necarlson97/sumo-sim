@@ -48,6 +48,7 @@ const CHART_MAX_H := 230.0  # ... and the most it grows to in a tall one
 const CHART_MIN_W := 240.0  # the charts stretch to the strip's width; this is their floor
 const LEGEND_W := 134.0     # one legend cell; the grid fits as many columns as the width allows
 const LEGEND_SEP := 8
+const GAP_PX := 9.0         # a stretch of steps the run never trained (meta training "gaps"), squeezed to this
 const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: half its old two-column width
 const LADDER_W := 150.0 + 28   # the ladder climb card: one column of rungs, clipped top and bottom
 const SHOW_ACTIONS := false      # the actions card (_actions_panel), shelved for now
@@ -448,7 +449,9 @@ func _card() -> PanelContainer:
 		"when the difficulties are drawn here and one went past it); dashed lines each have\n" + \
 		"their own, with their first and last values at the ends (lines lightly smoothed). The coral line marks where this\n" + \
 		"policy was saved; the legend gives the values there. Hover a name for the real quantity.\n" + \
-		"Ticks along the bottom: gate evaluations (green = passed)."
+		"Ticks along the bottom: gate evaluations (green = passed)." + \
+		("\n\nA dotted grey rule: steps this run never trained, left out of the axis (the ladder was\n" + \
+		"away on a detour and came back with the detour's policy, its step count far on)." if training.has("gaps") else "")
 	col.add_child(head)
 	var chart := _trends(s0, s1, mark, eval_ticks)
 	chart.name = "trends"
@@ -564,6 +567,7 @@ func _trends(s0: float, s1: float, mark: float, ticks: Array) -> Trends:
 	chart.s_hi = s1
 	chart.mark_step = mark
 	chart.evals = ticks
+	chart.gaps = training.get("gaps", [])
 	chart.custom_minimum_size = Vector2(0, CHART_H)
 	chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	charts.append(chart)
@@ -754,6 +758,7 @@ func _mix_card(body := false, rehearse := false) -> PanelContainer:
 	chart.mark_step = mark
 	chart.s0 = s0
 	chart.s1 = maxf(float(pts[-1][0]), mark)
+	chart.gaps = training.get("gaps", [])
 	chart.custom_minimum_size = Vector2(0, 64)
 	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1147,6 +1152,66 @@ static func _norm(v: float, rng: Array) -> float:
 	if rng.size() != 2:
 		return v
 	return clampf((v - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
+
+
+## The gaps (meta training "gaps": [[last step before, first after], ...], the steps this
+## run never trained, e.g. while the ladder was away on a detour) inside s0..s1.
+static func _gaps_in(gaps: Array, s0: float, s1: float) -> Array:
+	var out := []
+	for g in gaps:
+		var a := float(g[0])
+		var b := float(g[1])
+		if b > a and a >= s0 and b <= s1:
+			out.append([a, b])
+	return out
+
+
+## A step's x on a chart `w` wide whose axis runs s0..s1, each of `gaps` squeezed to GAP_PX.
+static func step_x(step: float, s0: float, s1: float, gaps: Array, w: float) -> float:
+	var inside := _gaps_in(gaps, s0, s1)
+	var live := s1 - s0
+	for g in inside:
+		live -= g[1] - g[0]
+	var px := maxf(w - GAP_PX * inside.size(), 1.0) / maxf(live, 1e-9)
+	var x := 0.0
+	var at := s0
+	for g in inside:
+		if step <= g[0]:
+			break
+		x += (g[0] - at) * px
+		if step < g[1]:
+			return x + (step - g[0]) / (g[1] - g[0]) * GAP_PX
+		x += GAP_PX
+		at = g[1]
+	return x + (step - at) * px
+
+
+## step_x's inverse (a gap's pixels spread over its steps).
+static func x_step(x: float, s0: float, s1: float, gaps: Array, w: float) -> float:
+	var inside := _gaps_in(gaps, s0, s1)
+	var live := s1 - s0
+	for g in inside:
+		live -= g[1] - g[0]
+	var px := maxf(w - GAP_PX * inside.size(), 1.0) / maxf(live, 1e-9)
+	var gx := 0.0
+	var at := s0
+	for g in inside:
+		var ga: float = gx + (g[0] - at) * px
+		if x <= ga:
+			break
+		if x < ga + GAP_PX:
+			return g[0] + (x - ga) / GAP_PX * (g[1] - g[0])
+		gx = ga + GAP_PX
+		at = g[1]
+	return at + (x - gx) / px
+
+
+## A dotted grey rule down the middle of each gap: the chart's axis skips steps there.
+static func draw_gaps(c: CanvasItem, s0: float, s1: float, gaps: Array, sz: Vector2) -> void:
+	for g in _gaps_in(gaps, s0, s1):
+		var x := step_x(g[0], s0, s1, gaps, sz.x)
+		c.draw_rect(Rect2(x, 0, GAP_PX, sz.y), Color(Style.PAPER, 0.75))
+		c.draw_dashed_line(Vector2(x + GAP_PX * 0.5, 0), Vector2(x + GAP_PX * 0.5, sz.y), Style.GRAY_3.darkened(0.1), 1.5, 2.0)
 
 
 static func _fmt(v: float) -> String:
@@ -1729,6 +1794,7 @@ class Trends extends Stack:
 	var s_lo := INF          # the step axis (shared with the card's other chart); unset: this chart's series'
 	var s_hi := -INF
 	var evals: Array = []    # [[step, passed?], ...], ticks along the bottom
+	var gaps: Array = []     # [[a, b], ...]: steps never trained, squeezed out of the axis (TrainPanel.step_x)
 	var top := 1.0           # the shared scale's top (_top: past 100% when a difficulty went there)
 
 	func _draw() -> void:
@@ -1754,13 +1820,14 @@ class Trends extends Stack:
 			_stairs(d[0], d[1], s0, s1, pad)
 		for d in type_dials:
 			_stairs(d[0], d[1], s0, s1, pad, false)
+		TrainPanel.draw_gaps(self, s0, s1, gaps, size)
 		var starts := []
 		var ends := []
 		var paths := []
 		for sr in series:
 			var pts: Array = sr[0]
 			if pts.size() < 2:
-				paths.append(PackedVector2Array())
+				paths.append([])
 				continue
 			var rng: Array = sr[2]
 			var own: bool = sr[3]
@@ -1772,34 +1839,40 @@ class Trends extends Stack:
 					hi = maxf(hi, float(p[1]))
 				if hi - lo < 1e-9:
 					hi = lo + 1.0
-			var vals := _smooth(pts)
-			var line := PackedVector2Array()
-			for j in pts.size():
-				var t := (vals[j] - lo) / (hi - lo) if own else clampf((vals[j] - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
-				if not own:
-					t /= top
-				line.append(Vector2((float(pts[j][0]) - s0) / (s1 - s0) * size.x, size.y - pad - t * (size.y - 2.0 * pad)))
-			paths.append(line)
+			# a line per stretch between gaps, each smoothed on its own
+			var pieces := []
+			for seg in _pieces(pts, s0, s1):
+				var vals := _smooth(seg)
+				var line := PackedVector2Array()
+				for j in seg.size():
+					var t := (vals[j] - lo) / (hi - lo) if own else clampf((vals[j] - rng[0]) / (rng[1] - rng[0]), 0.0, 1.0)
+					if not own:
+						t /= top
+					line.append(Vector2(_sx(float(seg[j][0]), s0, s1), size.y - pad - t * (size.y - 2.0 * pad)))
+				pieces.append(line)
+			paths.append(pieces)
 			if own:
 				var c: Color = sr[1].darkened(0.1)
-				starts.append([line[0].y, TrainPanel._fmt(float(pts[0][1])), c])
-				ends.append([line[-1].y, TrainPanel._fmt(float(pts[-1][1])), c])
-		for line in paths:
-			if line.size() >= 2:
-				draw_polyline(line, Color(Style.PAPER, 0.85), 4.0, true)
+				starts.append([pieces[0][0].y, TrainPanel._fmt(float(pts[0][1])), c])
+				ends.append([pieces[-1][-1].y, TrainPanel._fmt(float(pts[-1][1])), c])
+		for pieces in paths:
+			for line in pieces:
+				if line.size() >= 2:
+					draw_polyline(line, Color(Style.PAPER, 0.85), 4.0, true)
 		for i in series.size():
-			if paths[i].size() < 2:
-				continue
-			if series[i][3]:
-				_dashed(paths[i], series[i][1], 1.5, 4.0)
-			else:
-				draw_polyline(paths[i], series[i][1], 2.0, true)
+			for line in paths[i]:
+				if line.size() < 2:
+					continue
+				if series[i][3]:
+					_dashed(line, series[i][1], 1.5, 4.0)
+				else:
+					draw_polyline(line, series[i][1], 2.0, true)
 		for ev in evals:
 			if ev[0] >= s0 and ev[0] <= s1:
-				var ex: float = (ev[0] - s0) / (s1 - s0) * size.x
+				var ex := _sx(ev[0], s0, s1)
 				draw_line(Vector2(ex, size.y - 5.0), Vector2(ex, size.y), Color("2f9e6f") if ev[1] else Style.CORAL.darkened(0.1), 2.0)
 		if mark_step >= s0:
-			var x := clampf((mark_step - s0) / (s1 - s0), 0.0, 1.0) * size.x
+			var x := clampf(_sx(mark_step, s0, s1), 0.0, size.x)
 			draw_line(Vector2(x, 0), Vector2(x, size.y), Style.CORAL, 1.5)
 		var marks := [[Vector2(2, 10), "%d%%" % roundi(100.0 * top)], [Vector2(2, size.y - 1), "0"]]
 		if top > 1.0:
@@ -1809,6 +1882,23 @@ class Trends extends Stack:
 			draw_string(f, at[0], at[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Style.INK_SOFT)
 		_labels(f, starts, 34.0, false)
 		_labels(f, ends, size.x - 3.0, true)
+
+	func _sx(step: float, s0: float, s1: float) -> float:
+		return TrainPanel.step_x(step, s0, s1, gaps, size.x)
+
+	## `pts` cut where a gap falls between two of them (lines break across it).
+	func _pieces(pts: Array, s0: float, s1: float) -> Array:
+		var inside := TrainPanel._gaps_in(gaps, s0, s1)
+		if inside.is_empty():
+			return [pts]
+		var out := [[pts[0]]]
+		for j in range(1, pts.size()):
+			var a := float(pts[j - 1][0])
+			var b := float(pts[j][0])
+			if inside.any(func(g): return a <= g[0] and b >= g[1]):
+				out.append([])
+			out[-1].append(pts[j])
+		return out
 
 	## The value at the top of the chart: 100%, or more when a difficulty went past it
 	## (sumo/difficulty.py DIFFICULTY_MAX), rounded up to the next 10%.
@@ -1828,8 +1918,8 @@ class Trends extends Stack:
 	func _stairs(stairs: Array, c: Color, s0: float, s1: float, pad: float, fill := true) -> void:
 		var edge := PackedVector2Array()
 		for i in stairs.size():
-			var a := clampf((float(stairs[i][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
-			var b := size.x if i == stairs.size() - 1 else clampf((float(stairs[i + 1][0]) - s0) / (s1 - s0), 0.0, 1.0) * size.x
+			var a := clampf(_sx(float(stairs[i][0]), s0, s1), 0.0, size.x)
+			var b := size.x if i == stairs.size() - 1 else clampf(_sx(float(stairs[i + 1][0]), s0, s1), 0.0, size.x)
 			var y := _vy(clampf(float(stairs[i][1]), 0.0, top), pad)
 			if fill and b - a >= 0.5:
 				draw_rect(Rect2(a, y, b - a, size.y - pad - y), Color(c, 0.13))
@@ -1867,9 +1957,10 @@ class MixChart extends Control:
 	var mark_step := -1.0
 	var s0 := 0.0
 	var s1 := 1.0
+	var gaps: Array = []     # steps never trained, squeezed out of the axis (TrainPanel.step_x)
 
 	func _x(step: float) -> float:
-		return clampf((step - s0) / maxf(s1 - s0, 1.0), 0.0, 1.0) * size.x
+		return clampf(TrainPanel.step_x(step, s0, maxf(s1, s0 + 1.0), gaps, size.x), 0.0, size.x)
 
 	func _draw() -> void:
 		for i in pts.size():
@@ -1889,6 +1980,7 @@ class MixChart extends Control:
 				else:
 					draw_rect(Rect2(a, y - h, b - a + 0.5, h), c.lerp(Style.PAPER, 0.2))
 				y -= h
+		TrainPanel.draw_gaps(self, s0, maxf(s1, s0 + 1.0), gaps, size)
 		var y0 := size.y
 		for j in types.size() - 1:
 			y0 -= float(nominal[types[j]]) * size.y
@@ -1905,7 +1997,7 @@ class MixChart extends Control:
 	func _get_tooltip(at: Vector2) -> String:
 		if pts.is_empty():
 			return ""
-		var step := s0 + at.x / maxf(size.x, 1.0) * (s1 - s0)
+		var step := TrainPanel.x_step(at.x, s0, maxf(s1, s0 + 1.0), gaps, size.x)
 		var q: Array = pts[0]
 		for p in pts:
 			if float(p[0]) <= step:

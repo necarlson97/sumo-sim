@@ -8,6 +8,10 @@
                        variance, action std, mean episode return / length ...
   history              a few of those scalars over the whole run, downsampled,
                        for sparklines ({tag: [[step, value], ...]})
+  gaps                 stretches of the step axis this run never trained: [[last step
+                       before, first after], ...] (a rung left for a detour and come back
+                       to adopts the detour's policy, its step count far on); the charts
+                       squeeze each to a few pixels and break their lines there
   gate, evals          the ladder's success threshold for the stage, and every
                        gate evaluation runs/ladder.log recorded for this run
   gate_metric          the rung's extra condition, [info key, threshold] (a
@@ -107,10 +111,30 @@ def _tb_scalars(run_dir: str, clock: list | None = None) -> dict[str, list[tuple
     return {tag: sorted(s.items()) for tag, s in out.items()}
 
 
-def _downsample(series: list[tuple[int, float]], n: int) -> list[list[float]]:
+GAP_SPACING = 50     # a step between logged samples this many times their usual spacing is a gap
+
+
+def _gaps(tb: dict[str, list[tuple[int, float]]]) -> list[list[int]]:
+    """Where the run's steps jump far past their usual spacing (time/fps is logged every
+    rollout): [[last step before, first step after], ...]. A rung left for a detour and come
+    back to trains on from the detour's policy, whose step count is far on."""
+    steps = [s for s, _ in tb.get(CLOCK_TAG) or tb.get("rollout/ep_rew_mean") or []]
+    d = sorted(b - a for a, b in zip(steps, steps[1:]))
+    if not d:
+        return []
+    usual = max(d[len(d) // 2], 1)
+    return [[a, b] for a, b in zip(steps, steps[1:]) if b - a > GAP_SPACING * usual]
+
+
+def _downsample(series: list[tuple[int, float]], n: int, gaps: list | None = None) -> list[list[float]]:
     if len(series) > n:
-        idx = [round(i * (len(series) - 1) / (n - 1)) for i in range(n)]
-        series = [series[i] for i in idx]
+        idx = {round(i * (len(series) - 1) / (n - 1)) for i in range(n)}
+        # keep the samples either side of each gap, so the lines run right up to it
+        for a, b in gaps or []:
+            for i in range(len(series) - 1):
+                if series[i][0] <= a and series[i + 1][0] >= b:
+                    idx |= {i, i + 1}
+        series = [series[i] for i in sorted(idx)]
     return [[s, round(v, 5)] for s, v in series]
 
 
@@ -500,7 +524,10 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
             upto = [v for s, v in series if steps is None or s <= steps] or [series[0][1]]
             last[tag] = round(upto[-1], 5)
         info["scalars"] = last
-        info["history"] = {tag: _downsample(tb[tag], HISTORY_POINTS) for tag in HISTORY_TAGS if tag in tb}
+        gaps = _gaps(tb)
+        info["history"] = {tag: _downsample(tb[tag], HISTORY_POINTS, gaps) for tag in HISTORY_TAGS if tag in tb}
+        if gaps:
+            info["gaps"] = gaps
     if stage:
         info["stage"] = stage
         rung = _rung(stage)
