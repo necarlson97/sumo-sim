@@ -60,7 +60,14 @@ B stands until first touched, then presses back with goto_opponent's policy. A s
 policy never commits its weight forward: pulled, it leans back and falls away from A when the hold
 goes, so no help won (0-1 of 24 with the brake cue). Probe (20M snapshot, gate dials otherwise,
 seeds 6000-6023): B always pressing, helped 16 of 24 pull wins (hikiotoshi / hatakikomi), unhelped
-7; at 0.5, helped 5, unhelped 4. Its help is a brake cue in the inputs (`Drills.still_brake`). There the pull shaping is the lean
+7; at 0.5, helped 5, unhelped 4. Its help is a brake cue in the inputs (`Drills.still_brake`). Since 2026-12-08
+pull_still also has a turn label (`Drills._turn_label`, `turn_label_types`): from the first hold, the
+torso twist and the footstep generator's turn toward B's side as imitation targets (never carried
+out) until A's hips have turned `pull_turn_max` (90 deg). Until then the turn reached the policy only
+through pull's C_FACE cue (`pull_turn` 0.4 rad), self-distilled, and `scripts/turn_probe.py` found that
+cue turns the hips 3-10 deg in the pull's 0.5 s (the twist action: the chest 19-28 deg). Carried out
+(the oracle, gate dials, 96 seeds) it took pull_still 24 -> 32 wins (p 0.15, no falls); in pull it won
+nothing more and A fell more (48 -> 61, the gait turn's doing), so pull keeps the facing cue alone. pull_still's pull shaping is the lean
 potential + `pull_yank` (0.6) x the yank. The lean potential (both rungs; since
 2026-11-19) is gamma Phi' - Phi with Phi = `PULL_PHI` (5) x their capture point's
 distance past the middle of their feet toward me, full at `PULL_REACH` (0.4 m): it

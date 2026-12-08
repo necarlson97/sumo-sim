@@ -2011,3 +2011,43 @@ the 09:41 policy, 96 paired seeds (7000+), every pull_still B pressing, wins cou
 
 The wins are mostly hikiotoshi (26 of 40 at 0.2, unhelped). B now falls backward more (33 of 96 unhelped at 0.2,
 15 with the walk-in): it leans in too little to give, and slides off the pull. Not wins, but A stays up.
+
+## Pull's turn: how hard can we ask for it? (2026-12-08)
+
+The question: pull and pull_still should twist B down, A turning as it pulls. Nothing paid a turn
+(pull's pay is all along the line between us: lean, yank, tip), and the only turn asked for was pull's
+C_FACE cue (`pull_turn` 0.4 rad toward B's side, walking-in pull only), self-distilled, so the policy
+could learn no more turn than its own answer to that cue. pull_still had no turn at all.
+
+**In a vacuum** (`scripts/turn_probe.py`, drills_advanced latest, median, crouch_walk, 12 seeds, no
+falls in 504 episodes; `runs/turn_probe/`): with the pull's legs (back 0.3, strafe 0.2 m/s), degrees
+turned the asked way, hips 1.0 / 0.85:
+
+| asked | hips at 0.5 s | hips at 1.5 s | chest at 0.5 s | chest at 1.5 s |
+|---|---|---|---|---|
+| nothing | 0 / 5 | 1 / 8 | 1 / 1 | 10 / 7 |
+| facing 0.4 rad (pull's cue) | 3 / 10 | 25 / 40 | 8 / 12 | 28 / 46 |
+| facing 0.8 rad | 10 / 12 | 38 / 49 | 13 / 16 | 43 / 57 |
+| A_TWIST full | -4 / 2 | -9 / 0 | 19 / 28 | 16 / 26 |
+| A_GAIT turn full | -1 / 5 | 20 / 24 | 1 / 2 | 24 / 22 |
+| gait turn + facing 0.4 | 4 / 10 | 62 / 56 | 6 / 9 | 69 / 59 |
+| twist + gait + facing 0.4 | 1 / 8 | 38 / 54 | 28 / 34 | 65 / 76 |
+
+The facing turns the body at ~17-27 deg/s, so in the pull's 0.5 s little; the twist is the fast channel
+(the chest, not the hips); the gait turn with the facing turns the whole body furthest, slowly at first.
+
+**Carried out in the drill** (the turn label, `Drills._turn_label`: twist and gait turn at full toward
+`_pull_side` while a hand holds them, until the hips turn 90 deg; `--stage-set turn_label_carry=1`,
+the same snapshot, gate dials, unhelped, seeds 9000-9095, `runs/probe/turn_oracle/`):
+
+| type | arm | wins | A fell |
+|---|---|---|---|
+| pull_still | as is | 24 | 0 |
+| pull_still | twist + gait turn | 32 (p 0.15) | 0 |
+| pull | as is | 12 | 48 |
+| pull | twist + gait turn | 12 | 61 |
+| pull | twist alone | 10 | 52 |
+| pull | gait turn alone | 17 (p 0.36) | 62 |
+
+Kept: the label (imitated, never carried out) on pull_still only (`DrillsAll.turn_label_types`). In
+pull, against a B coming on, the turning steps bring A down; its twist-downs didn't rise either way.

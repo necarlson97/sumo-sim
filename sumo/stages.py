@@ -4964,8 +4964,13 @@ class DrillsAll(Drills):
     # effort, open grip; the legs stay the policy's): with the grip label alone the live policy still
     # threw 41 fists of 41 and no thrusts (seeds 7000-7023, gate dials, unhelped, 0 wins), while the
     # help's arms, which are nearly all the help is at the gate's dials, won 16-17 of 24
-    turn_label_types = ("pull", "pull_still")     # (Drills.pull_twist_label: pull_still's only arm-side label)
     label_types = ("pull", "pull_still", "strike", "dodge", "belt", "lift")
+    # (Drills.pull_twist_label; pull_still's only arm-side label). Oracle 2026-12-08 (the label carried
+    # out, drills_advanced latest, gate dials, unhelped, seeds 9000-9095): pull_still 24 -> 32 of 96 wins
+    # (p 0.15), no falls either way; pull 12 -> 12 wins, A falls 48 -> 61 (the twist alone 10 wins, 52 falls;
+    # the gait turn alone 17 wins, p 0.36, 62 falls: the turning steps under a B coming on bring A down):
+    # pull left out for now
+    turn_label_types = ("pull_still",)
     label_grip_only: tuple = ()
     # and at a helped step's full weight (since 2026-12-08, later): at 0.5 the label's pull lost to every type
     # that wants a closed hand (belt, lift, pull's grips). After 3.5M steps of the arm label the gap on strike's
