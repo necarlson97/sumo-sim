@@ -2013,6 +2013,15 @@ approx KL settling as fast as the control's (0.02 vs 0.07 by the third). Queued 
 episodes (`runs/probe/open/strike_open.py`: open-blow episodes +8, or the grip's gap to the label 0.3 smaller);
 phase 2 the full recipe with a harm guard on the rung and the rehearsed stages; probation 4 chunks.
 
+Phase 1 failed (21:30): after 5M a side, 0 open-blow episodes of 64 in every row (start, c, s); the grip's gap
+to the label 1.03 (start), 1.03 (c), 0.98 (s), thrust dims 2 and 5 a few hundredths closer in s; drills_advanced
+5 gained / 4 lost. The switch did tighten the helped rows (`imitate_gap` 4.38 -> 3.70 stds in s, flat in c) at
+the same approx KL (0.02), but labels hardly moved in either arm. A second brake: the KL-adaptive learning rate
+(`--kl-lr 0.01`) has sat at its 1e-5 floor since the shrink (lr.json; approx KL ~0.02, over its target), and at
+std 0.038 any move of the mean costs ~100x the KL it did, so every update is a small, budgeted step whatever the
+loss weights. Not yet told apart: that budget, or strike's states not being told apart from belt / lift / pull's
+(which want the grip closed).
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
