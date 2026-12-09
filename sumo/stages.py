@@ -4577,8 +4577,9 @@ class Drills(ShikiriStart, OpponentStage):
         self._advancing = self._advancing and self._adv_policy is not None
         # pull_still: in `still_press` of episodes B presses back once touched (_b_presses)
         self._pressing_b = False
-        if kind in self.still_types and self.still_press > 0.0:
-            self._pressing_b = bool(rng.random() < float(clamp(self.still_press, 0.0, 1.0)))
+        press = self.still_press if kind in self.still_types else (getattr(self, "lift_press", 0.0) if kind == "lift" else 0.0)
+        if press > 0.0:
+            self._pressing_b = bool(rng.random() < float(clamp(press, 0.0, 1.0)))
             if self._pressing_b and self._adv_policy is None:
                 from .opponent import FrozenPolicy
                 path = find_policy(self.advance_stage)
@@ -5041,39 +5042,97 @@ class DrillsAll(Drills):
     # clay 0.54 s, their centre of mass up 3 cm on average, 11 cm at most, A never down; fresh seeds
     # 8000-8015: 6 of 16. So no cap (0): the help has to win, and lift's pay counts only my own share
     lift_assist_cap = 0.0            # x B's weight; 0: none
-    # lift's script (since 2026-12-08, `_lift_prior`): an imitated help on the hips, walk, hands,
-    # effort and grip, carried out in helped lift episodes and a DAgger label in unhelped ones,
-    # from the moment both my hands hold their mawashi: the hips sink to `lift_sink_h` (or
-    # `lift_sink_more` under the asked-for height, if lower) over `lift_t_sink` s, stay there
-    # `lift_t_low` s, then rise to `lift_rise_h` over `lift_t_rise` s (the thighs doing the
-    # lift); the walk command stopped meanwhile (the walk-in drove B over); the hands kept on
-    # their holds, drawn `lift_hand_in` m toward me as the hips sink (chest to chest) and
-    # `lift_hand_up` m up as they rise;
-    # hands' and feet's effort full, grips closed. Why: the assist only amplifies my own upward
-    # pull on them, and my net pull was <= 0 in every probe (2026-12-08: helped, capped, 0 of 24),
-    # so it had nothing to amplify
-    # Off (`lift_script` 0) until it wins helped: on the 14:4x policy, helped, seeds 7000-7023, it
-    # won 1 of 24 (A's own net pull on them up from <= 0 to 0.10-0.19 of their weight, but B's honest
-    # share peaking at ~0.33 and A falling in 5-7 of 12); A's hips rose ~0.1 m of the asked 0.25 with
-    # B on its hands (B folding over A's back, their pelvis not rising). Try it with
-    # scripts/lift_check.py --stage-set lift_script=1
+    # lift's script (since 2026-12-08, `_lift_prior`): an imitated help on the hips, walk, hands, pelvis,
+    # head, effort and grip, carried out in helped lift episodes and a DAgger label in unhelped ones, from
+    # the moment both my hands hold their mawashi: a pump of `lift_cycles` cycles, each
+    #   pull  (`lift_t_pull` s): hands drawn toward my chest, trunk tipping back (pelvis pitch `lift_pitch`,
+    #         head `lift_lean_back` m back, both kept from the first pull on): their weight more over me
+    #   sink  (`lift_t_sink` s): hips down to `lift_sink_h` (or `lift_sink_more` under the asked height,
+    #         if lower) while the hands keep their height in the world, so the arms bend and hold instead
+    #         of dragging them down: more under them
+    #   stand (`lift_t_stand` s): hips up to `lift_rise_h` with the hands fixed in my own frame, so the
+    #         legs carry them up on top of the arms
+    # and through all of it the hands' targets `lift_arm_up` m above and `lift_arm_in` m in from where the
+    # hands are (the arms always pulling up and in), effort full, grips closed, the walk stopped; then
+    # `lift_t_hold` s at the top and the policy's own. Why the pump (2026-12-08, user's spec): the one
+    # sink-then-rise script never showed the motion (scripts/lift_rig.py: the hands sank with my hips,
+    # pulling them down, and the single rise stalled); behaviour first, then how much is lifted
+    # Off (`lift_script` 0) until it wins helped. Try it with scripts/lift_rig.py / lift_check.py
+    # --stage-set lift_script=1
     lift_script = 0.0
+    lift_cycles = 3
+    lift_t_pull = 0.3                # s
+    lift_t_sink = 0.3
+    lift_t_stand = 0.4
+    lift_t_hold = 0.3
     lift_sink_h = 0.8                # x neutral standing
     lift_sink_more = 0.05
     lift_rise_h = 1.05
-    lift_t_sink = 0.35               # s
-    lift_t_low = 0.15
-    lift_t_rise = 0.5
-    lift_t_hold = 0.3                # s at the top, then the script ends (the policy's own: walking them
-                                     # out, stepping to keep its feet; held to the end, A fell in 14 of 24,
-                                     # a thigh down 1-2 s after the rise, walk command pinned at 0)
-    lift_hand_up = 0.12              # m
-    lift_hand_in = 0.08
-    lift_pitch = 0.0                 # pelvis pitch action at the top (< 0 tilts back), ramped in with the rise
-    lift_lean_back = 0.0             # m the head target goes back at the top (ramped in with the rise)
+    lift_arm_up = 0.05               # m
+    lift_arm_in = 0.05
+    lift_pull_in = 0.10              # m more in toward me over each pull
+    lift_pitch = -0.5                # pelvis pitch action (< 0 tilts back)
+    lift_lean_back = 0.15            # m the head target goes back
+    # the lean-back follows my balance (`lift_lean_bal` > 0; since 2026-12-08): its share (pelvis pitch
+    # x lift_pitch, head x lift_lean_back) grows while my capture point is ahead of my feet toward them
+    # by more than `lift_lean_bal` m and shrinks while it is behind that, at `lift_lean_gain` per m per s,
+    # from the fixed ramp's 1 at the end of the first pull (from 0 it reacted too late: +4 deg back
+    # by the first sink, where the fixed ramp had +22, and I pitched forward under them).
+    # A fixed lean piled up cycle on cycle (+24 deg to +81 deg) until I sat back onto my knee
+    lift_lean_bal = 0.0              # m; 0: the fixed ramp (< 0: behind my feet, a pinned rig only)
+    lift_lean_gain = 8.0
+    _lean_share = 0.0
+    lift_hips_fwd = 0.0              # m the feet's targets go back (my hips forward, under them) over each stand
+    # the sink and the stand move the hips only while I'm not being pulled forward: my capture point
+    # (centre of mass + velocity / omega) at most `lift_bal` m ahead of my feet toward them; otherwise
+    # the hips hold (sinking while tipping forward drove them over, 2026-12-08 sheets). A phase ends at
+    # its height or after `lift_t_max` x its time
+    lift_bal = 0.06                  # m
+    # the step in (a rig experiment): before the first pull, `lift_t_step` s of the walk command
+    # `lift_step_cmd` forward (my feet in under them, hips in close), the hands holding where they are
+    lift_t_step = 0.0                # s; 0: no step
+    lift_step_cmd = 0.5
+    lift_t_max = 3.0
+    # deeper grip (a rig experiment): over the first pull each hold's anchor is walked `lift_wrap` rad
+    # round their waist toward their back, the hand going with it
+    lift_wrap = 0.0                  # rad
+    # B leaning in (a rig experiment, as pull_still's `still_press`): in this share of lift episodes B
+    # switches to advance_stage's policy once touched and presses into me
+    lift_press = 0.0
+    # B leaning in (a rig experiment): while the lift script runs, a push on B's chest toward my chest,
+    # `lift_lean_in` x B's weight, horizontal (their trunk onto mine, their feet driving at me). The
+    # walking B of `lift_press` moved away from me at up to 1.5 m/s once held (its feet unloaded)
+    # Since the same evening a balance controller, not a fixed push: the push holds their centre of mass
+    # `lift_lean_target` rad ahead of their feet toward me (their lean; + toward me), K `lift_lean_k` x
+    # their weight per rad off it, damped over `lift_lean_d` s, at their centre of mass (a push on the
+    # chest folded them over my back, then the brace snapped them upright, flinging me), within
+    # +-`lift_lean_in` x their weight; the push toward me fades out as my own capture point goes
+    # `lift_lean_guard` m behind my feet (a fixed 0.2-0.35 pushed me over backwards)
+    lift_lean_in = 0.0
+    lift_lean_target = 0.1           # rad
+    lift_lean_k = 3.0
+    lift_lean_d = 0.3                # s
+    lift_lean_guard = (0.05, 0.15)   # m my capture point behind my feet: full push / none
+    # it stops once they are airborne (carried by me) or falling (`lift_lean_off`) and comes back only
+    # after they have stood again, feet bearing `lift_lean_rearm[0]` of their weight and leaning under
+    # `lift_lean_rearm[1]` rad, for `lift_lean_rearm[2]` s: pushing their full lean error the moment a
+    # falling B's feet touched down snapped them forward (rig replays brace_s7000 / s7001, 2026-12-08)
+    lift_lean_rearm = (0.5, 0.3, 0.5)
+    # what counts as airborne / falling: off the clay `lift_lean_off[0]` s running, or leaning past
+    # `lift_lean_off[1]` rad (40 ms off the clay cut it in partial lifts, and B then fell unheld)
+    lift_lean_off = (0.15, 0.5)
+    _lean_off = False
+    _lean_ok_t = 0.0
+    _air_t = 0.0
+    lift_lean_now = 0.0              # N, the push in the last physics step (+ toward me; scripts/lift_rig.py)
+    b_lean = 0.0                     # rad, their lean toward me (scripts/lift_rig.py)
+    lift_balance = 0.0               # my capture point's lead over my feet toward them, m (scripts/lift_rig.py)
     _lift_t0 = None
     _lift_head0 = None
-    _lift_hands0 = None
+    _lift_ph = None                  # (cycle, phase) the script is in
+    _lift_ph0 = None                 # what it caught as that phase began: hip height, hands (world, mine)
+    _lift_h = 1.0                    # the hip height it asked last
+    lift_phase = ""                  # e.g. "2 sink" (scripts/lift_rig.py)
     no_arm_help_types = (*no_arm_help_types, "lift", "leg_grab")   # (leg_grab: no arm help; its hand
                                      # spots still lift's mawashi ones until the sticky thigh is in)
     snap_types = (*snap_types, "lift")
@@ -5132,6 +5191,8 @@ class DrillsAll(Drills):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
         self._lift_t0 = None
+        self._wrap0 = None
+        self._lean_off, self._lean_ok_t, self._air_t = False, 0.0, 0.0
         self._hold_first = None
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * np.clip(self.hand_hold_level(), 0.0, 1.0))
@@ -5154,73 +5215,135 @@ class DrillsAll(Drills):
         return out
 
     def _lift_prior(self, env, a):
-        """lift's script now (see `lift_sink_h`), NaN off its dims; None until both my hands
-        hold their mawashi (its clock restarts once neither does)."""
-        from .wrestler import A_EFFORT, A_GRIP, A_TARGETS
+        """lift's pump now (see `lift_cycles`), NaN off its dims; None until both my hands hold their
+        mawashi (its clock restarts once neither does) and after it ends."""
+        from .wrestler import A_EFFORT, A_GRIP, A_PELVIS, A_TARGETS
         d, w = env.data, env.me
         body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
         on = [g.active and g.body == body for g in w.grips[:2]]
         if not all(on):
             if not any(on):
                 self._lift_t0 = None
-            return None
-        if self._lift_t0 is None:
-            self._lift_t0 = env.t
-            self._lift_head0 = None
-            self._lift_hands0 = None
-        s = env.t - self._lift_t0
-        if s > self.lift_t_sink + self.lift_t_low + self.lift_t_rise + self.lift_t_hold:
+            self.lift_phase = ""
             return None
         base = float(w.height_base)
+        if self._lift_t0 is None:
+            self._lift_t0 = env.t
+            self._lift_head0, self._lift_ph, self._lift_h = None, None, base
+            self._lean_share = 0.0
+        s = env.t - self._lift_t0
+        o, Rh, _ = w.heading(d)
+        hands_w = [d.site_xpos[w.site[e]].copy() for e in ("hand_l", "hand_r")]
+        u = d.subtree_com[env.opp.b["pelvis"]][:2] - d.subtree_com[w.b["pelvis"]][:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        com = d.subtree_com[w.b["pelvis"]]
+        feet = 0.5 * (d.geom_xpos[int(w.foot_geoms[0])] + d.geom_xpos[int(w.foot_geoms[1])])
+        om = float(np.sqrt(9.81 / max(float(com[2] - feet[2]), 0.3)))
+        self.lift_balance = float((com[:2] + d.subtree_linvel[w.b["pelvis"]][:2] / om - feet[:2]) @ u)
+        steady = self.lift_balance <= self.lift_bal
+        n = int(self.lift_cycles)
         low = min(self.lift_sink_h, base - self.lift_sink_more)
-        t1 = self.lift_t_sink
-        t2 = t1 + self.lift_t_low
-        rise = float(np.clip((s - t2) / self.lift_t_rise, 0.0, 1.0))
-        if s < t1:
-            h = base + (low - base) * s / t1
-        elif s < t2:
-            h = low
-        else:
-            h = low + (self.lift_rise_h - low) * rise
+        if self._lift_ph is None:
+            self._lift_ph = (0, "step" if self.lift_t_step > 0.0 else "pull")
+            self._lift_ph_t = env.t
+            self._lift_ph0 = None
+        cycle, phase = self._lift_ph
+        if phase == "hold" and env.t - self._lift_ph_t > self.lift_t_hold:
+            self.lift_phase = ""
+            return None
+        el = env.t - self._lift_ph_t
+        nxt = None
+        if phase == "step" and el >= self.lift_t_step:
+            nxt = (cycle, "pull")
+        elif phase == "pull" and el >= self.lift_t_pull:
+            nxt = (cycle, "sink")
+        elif phase == "sink" and (self._lift_h <= low + 1e-3 or el >= self.lift_t_max * self.lift_t_sink):
+            nxt = (cycle, "stand")
+        elif phase == "stand" and (self._lift_h >= self.lift_rise_h - 1e-3 or el >= self.lift_t_max * self.lift_t_stand):
+            nxt = (cycle + 1, "pull") if cycle + 1 < n else (cycle, "hold")
+        if nxt is not None or self._lift_ph0 is None:
+            if nxt is not None:
+                self._lift_ph, self._lift_ph_t = nxt, env.t
+                cycle, phase = nxt
+            feet_l = [(d.site_xpos[w.site[e]] - o) @ Rh for e in ("foot_l", "foot_r")]
+            self._lift_ph0 = {"h": self._lift_h, "world": hands_w, "mine": [(p - o) @ Rh for p in hands_w],
+                              "feet": feet_l}
+        el = env.t - self._lift_ph_t
+        self.lift_phase = f"{cycle + 1} {phase}"
+        f = min(1.0, el / self.lift_t_pull) if phase == "pull" else 0.0
+        if phase == "sink" and steady:
+            self._lift_h = max(low, self._lift_h - (self._lift_ph0["h"] - low) / self.lift_t_sink * env.dt)
+        elif phase == "stand" and steady:
+            self._lift_h = min(self.lift_rise_h, self._lift_h + (self.lift_rise_h - self._lift_ph0["h"]) / self.lift_t_stand * env.dt)
+        h = self._lift_h
+        if phase == "hold":
+            phase = "stand"
+        if cycle == 0 and phase == "pull" and self.lift_wrap:
+            self._wrap_holds(env, u, f)
         prior = np.full(len(a), np.nan)
         prior[A_HEIGHT] = height_action(h, base)
         prior[A_GAIT] = 0.0
-        o, Rh, _ = w.heading(d)
-        u = d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
-        pull_in = self.lift_hand_in * min(1.0, s / t1)          # in toward my chest from the sink on
-        draw = np.array([-pull_in * u[0], -pull_in * u[1], rise * self.lift_hand_up])
-        t0 = A_TARGETS.start
-        # the hands on their holds until the rise, then fixed in my own frame (heading frame, from the
-        # pelvis) where they were, so my legs carry them up: targets on their belt each step let my arms
-        # straighten down after it as I rose (scripts/lift_rig.py: the holds' pull averaged 0.3-0.8 of
-        # their weight through the rise, and -0.2 to -0.6 while I sank)
-        if s >= t2 and self._lift_hands0 is None:
-            self._lift_hands0 = [(d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local - o) @ Rh
-                                 for g in w.grips[:2]]
-        for h_i, g in enumerate(w.grips[:2]):
-            if self._lift_hands0 is not None:
-                local = self._lift_hands0[h_i] + draw @ Rh
+        if phase == "step":
+            prior[A_GAIT.start] = self.lift_step_cmd
+        f = min(1.0, (env.t - self._lift_ph_t) / self.lift_t_pull) if phase == "pull" else (1.0 if phase == "stand" else 0.0)
+        # hand targets: above and in from the hands (pull: where they are now, drawn in; sink: where they
+        # were in the world as it began; stand: where they were in my frame as it began)
+        lean = 0.0 if phase == "step" else min(1.0, (s - self.lift_t_step) / self.lift_t_pull)
+        if self.lift_lean_bal != 0.0:
+            if cycle == 0 and phase in ("step", "pull"):        # the fixed ramp through the first pull
+                self._lean_share = lean
             else:
-                local = (d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local + draw - o) @ Rh
+                self._lean_share = float(np.clip(
+                    self._lean_share + env.dt * self.lift_lean_gain * (self.lift_balance - self.lift_lean_bal), 0.0, 1.5))
+            lean = self._lean_share
+        t0 = A_TARGETS.start
+        for h_i in range(2):
+            if phase == "stand":
+                local = self._lift_ph0["mine"][h_i] + np.array([-self.lift_arm_in, 0.0, self.lift_arm_up])
+            elif phase == "step":                       # holding where they are, no pull
+                local = (hands_w[h_i] - o) @ Rh
+            else:
+                p = hands_w[h_i] if phase == "pull" else self._lift_ph0["world"][h_i]
+                local = (p - o) @ Rh + np.array([-self.lift_arm_in - (self.lift_pull_in * f if phase == "pull" else 0.0),
+                                                 0.0, self.lift_arm_up])
             off = local - w.t_center[h_i] - w.target_offset[h_i]
             off[1] *= w.mirror_y[h_i]
             prior[t0 + 3 * h_i:t0 + 3 * h_i + 3] = np.clip(
                 np.where(off >= 0, off / w.t_pos[h_i], off / w.t_neg[h_i]), -1.0, 1.0)
-        if self.lift_pitch:
-            from .wrestler import A_PELVIS
-            prior[A_PELVIS] = self.lift_pitch * min(1.0, s / t1 + rise)
-        if self.lift_lean_back:
-            if self._lift_head0 is None:
-                self._lift_head0 = w.targets_local[4].copy()
-            tg = self._lift_head0 + min(1.0, s / t1 + rise) * np.array([-self.lift_lean_back, 0.0, 0.0])
-            off = tg - w.t_center[4] - w.target_offset[4]
-            prior[t0 + 12:t0 + 15] = np.clip(np.where(off >= 0, off / w.t_pos[4], off / w.t_neg[4]), -1.0, 1.0)
-            from .wrestler import A_EFFORT as _E
-            prior[_E.start + 4] = 1.0
-        prior[A_EFFORT.start:A_EFFORT.start + 4] = 1.0     # hands and feet
+        if phase == "stand" and self.lift_hips_fwd:
+            for f_i in range(2):
+                off = self._lift_ph0["feet"][f_i] + np.array([-self.lift_hips_fwd * f, 0.0, 0.0])                     - w.t_center[2 + f_i] - w.target_offset[2 + f_i]
+                off[1] *= w.mirror_y[2 + f_i]
+                prior[t0 + 6 + 3 * f_i:t0 + 9 + 3 * f_i] = np.clip(
+                    np.where(off >= 0, off / w.t_pos[2 + f_i], off / w.t_neg[2 + f_i]), -1.0, 1.0)
+        prior[A_PELVIS] = self.lift_pitch * lean
+        if self._lift_head0 is None:
+            self._lift_head0 = w.targets_local[4].copy()
+        off = self._lift_head0 + lean * np.array([-self.lift_lean_back, 0.0, 0.0]) - w.t_center[4] - w.target_offset[4]
+        prior[t0 + 12:t0 + 15] = np.clip(np.where(off >= 0, off / w.t_pos[4], off / w.t_neg[4]), -1.0, 1.0)
+        prior[A_EFFORT] = 1.0                              # hands, feet, head
         prior[A_GRIP] = 1.0
         return prior
+
+    def _wrap_holds(self, env, u, f):
+        """lift_wrap: each hold's anchor on their mawashi walked round their waist toward their back,
+        `lift_wrap` x f rad from where it was caught (in their pelvis' frame)."""
+        d, B = env.data, env.opp
+        pb, Rb = d.xpos[B.b["pelvis"]], d.xmat[B.b["pelvis"]].reshape(3, 3)
+        if getattr(self, "_wrap0", None) is None or self._wrap0[0] != self._lift_t0:
+            rel = []
+            for g in env.me.grips[:2]:
+                p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
+                rel.append(Rb.T @ (p_a - pb))
+            self._wrap0 = (self._lift_t0, rel)
+        front = Rb.T @ np.array([-u[0], -u[1], 0.0])          # toward me, in their frame
+        for g, r0 in zip(env.me.grips[:2], self._wrap0[1]):
+            side = 1.0 if (front[0] * r0[1] - front[1] * r0[0]) >= 0.0 else -1.0   # away from their front
+            a = side * self.lift_wrap * f
+            c, s_ = np.cos(a), np.sin(a)
+            r = np.array([c * r0[0] - s_ * r0[1], s_ * r0[0] + c * r0[1], r0[2]])
+            p = pb + Rb @ r
+            g.local = d.xmat[g.body].reshape(3, 3).T @ (p - d.xpos[g.body])
 
     def _close_start(self, env, rng):
         """The close start (see `lift_close_gap`): the pair moved belly to belly along the
@@ -5252,10 +5375,16 @@ class DrillsAll(Drills):
         again, at its anchor (a hold pulls B by minus its force on my hand)."""
         super().perturb(env, dt)
         self._assist_now = 0.0
-        if self._assist_k <= 0.0:
+        if not (self.ep_type == "lift" and self._helped):
             return
         d, m, A, B = env.data, env.model, env.me, env.opp
-        self._brace(env)
+        self._brace(env)                 # (the brace: helped lift, whatever the assist; until 2026-12-08 it
+                                         # ran only with the assist on, so lift_assist 0 dropped it too)
+        self.lift_lean_now = 0.0
+        if self.lift_lean_in > 0.0 and self.lift_phase:
+            self._lean_in(env)
+        if self._assist_k <= 0.0:
+            return
         k = self._assist_k * self._gate(env)
         if k <= 0.0:
             return
@@ -5277,6 +5406,42 @@ class DrillsAll(Drills):
                 self._assist_now += up * scale
                 mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up * scale]), np.zeros(3),
                                   p_a, g.body, d.qfrc_applied)
+
+    def _lean_in(self, env):
+        """B's lean-in (see `lift_lean_in`): a horizontal push at their centre of mass holding their
+        lean toward me at `lift_lean_target`, damped, capped, fading as I tip back."""
+        d, m, A, B = env.data, env.model, env.me, env.opp
+        pb = B.b["pelvis"]
+        c, v = d.subtree_com[pb], d.subtree_linvel[pb]
+        feet = 0.5 * (d.geom_xpos[int(B.foot_geoms[0])] + d.geom_xpos[int(B.foot_geoms[1])])
+        u = d.subtree_com[A.b["pelvis"]][:2] - feet[:2]
+        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        h = max(float(c[2] - feet[2]), 0.3)
+        lean = float(np.arctan2(float((c[:2] - feet[:2]) @ u), h))
+        rate = float(v[:2] @ u) / h
+        self.b_lean = lean
+        w = float(sum(m.body_mass[b] for b in B.body_ids)) * 9.81
+        from .strategies import ground_force
+        on_feet = ground_force(env, set(np.asarray(B.geoms).tolist())) / w
+        self._air_t = self._air_t + env.model.opt.timestep if on_feet <= 0.0 else 0.0
+        if self._air_t >= self.lift_lean_off[0] or abs(lean) > self.lift_lean_off[1]:
+            self._lean_off, self._lean_ok_t = True, 0.0
+        elif self._lean_off:
+            ok = on_feet >= self.lift_lean_rearm[0] and abs(lean) < self.lift_lean_rearm[1]
+            self._lean_ok_t = self._lean_ok_t + env.model.opt.timestep if ok else 0.0
+            if self._lean_ok_t >= self.lift_lean_rearm[2]:
+                self._lean_off = False
+        if self._lean_off:
+            return
+        k = self.lift_lean_k * ((self.lift_lean_target - lean) - self.lift_lean_d * rate)
+        k = float(np.clip(k, -self.lift_lean_in, self.lift_lean_in))
+        if k > 0.0:
+            lo, hi = self.lift_lean_guard
+            back = -float(getattr(self, "lift_balance", 0.0))            # my capture point behind my feet, m
+            k *= float(np.clip((hi - back) / (hi - lo), 0.0, 1.0))
+        self.lift_lean_now = k * w
+        mujoco.mj_applyFT(m, d, np.array([k * w * u[0], k * w * u[1], 0.0]), np.zeros(3), c.copy(), pb,
+                          d.qfrc_applied)
 
     def _brace(self, env):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of

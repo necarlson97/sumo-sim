@@ -903,7 +903,7 @@ class Wrestler:
     # ------------------------------------------------------------------ impacts
     def take_contact_forces(self, region_force: np.ndarray, dt: float, region_speed: np.ndarray | None = None):
         """Feed this physics step's external contact force per region (head, torso,
-        limbs), and the fastest closing speed of a contact on each. Spikes above a
+        limbs), and the closing speed its contacts on each meet at (force-weighted). Spikes above a
         slow running average are impact events. Each one's size is its smacking
         force (HitConfig.smack: peak x min(1, closing speed / smack_speed)): the rigid
         colliders give big force spikes for any touch, where flesh's peak grows with

@@ -1031,7 +1031,11 @@ class SumoEnv(gym.Env):
         for w in self.wrestlers:
             w.foot_contact[:] = 0.0
         region_force = [np.zeros(3) for _ in self.wrestlers]
-        # per wrestler and region, the fastest closing speed (m/s) of a contact on it
+        # per wrestler and region, the closing speed (m/s) its contacts meet at, weighted by their
+        # force: summed here as force x speed, divided by the region's force before it is fed on.
+        # (The fastest contact's speed paired a light quick brush, a forearm at 2 m/s and 270 N,
+        # with the 4 kN of a belly lean beside it on the same region, and charged the lean as a
+        # full-speed blow: -41% of a lifter's body stamina, 2026-12-09, scripts/lift_rig.py.)
         region_speed = [np.zeros(3) for _ in self.wrestlers]
         body_vel = {}       # body -> its 6D velocity this step (computed once, for contacts that matter)
         # per wrestler, each hand's force on the opponent and its strongest contact
@@ -1109,11 +1113,11 @@ class SumoEnv(gym.Env):
                 if oa >= 0:
                     r = self.wrestlers[oa].geom_region[int(a)]
                     region_force[oa][r] += fn
-                    region_speed[oa][r] = max(region_speed[oa][r], v)
+                    region_speed[oa][r] += fn * v
                 if ob >= 0:
                     r = self.wrestlers[ob].geom_region[int(b)]
                     region_force[ob][r] += fn
-                    region_speed[ob][r] = max(region_speed[ob][r], v)
+                    region_speed[ob][r] += fn * v
                 if oa >= 0 and ob >= 0:
                     if self.finish is not None:
                         self.finish.add_contact(oa, int(a), int(b), fn, dt)
@@ -1146,7 +1150,7 @@ class SumoEnv(gym.Env):
                 touching[i][h].add(a)
         if dt is not None:
             for w, rf, rs in zip(self.wrestlers, region_force, region_speed):
-                w.take_contact_forces(rf, dt, rs)
+                w.take_contact_forces(rf, dt, rs / np.maximum(rf, 1e-9))
             for s in self.strikes:
                 s.step(hand_force[s.i], hand_best[s.i], dt)
             if self.finish is not None:

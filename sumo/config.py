@@ -140,7 +140,11 @@ class GripConfig:
     # Mawashi: fingers wrapped around a thick cloth belt (a hook grip), limited by
     #   finger-flexor strength rather than friction. Strong adults hang their body
     #   weight (~800-900 N) from one hand on a bar, and a rikishi on a belt is a bit more.
-    max_force_mawashi: float = 1000.0
+    #   1500 N since 2026-12-08 (1000 before): the rig's lifts tore the right hand's hold at 540-1410 N
+    #   (scripts/lift_rig.py). Ballpark (from memory, not yet sourced): a heavy deadlift without straps
+    #   puts ~1200-1500 N on each hand, an elite farmer's walk ~1500-1700 N per hand for seconds; a
+    #   heavyweight's hook grip on a wrapped cloth belt sits near that top. Lower it if it proves too much
+    max_force_mawashi: float = 1500.0
     # Flesh: no wrap, so the hold is friction. Squeeze (~500 N for a strong grip)
     #   times the friction of sweaty skin (mu ~0.3-0.4) gives ~150-200 N.
     max_force_flesh: float = 180.0
@@ -200,8 +204,8 @@ class HitConfig:
     full_drain_limb: float = 16000.0
     baseline_tau: float = 0.2        # s, running average that separates pushes from blows
     # An impact's size is its smacking force: the spike's peak x min(1, v / smack_speed),
-    # v the fastest closing speed (along the normal, at the contact) of a contact on that
-    # region during it. Flesh is a spring: its peak force grows linearly with the speed it
+    # v the closing speed (along the normal, at the contact) its contacts on that region meet at,
+    # weighted by their force (since 2026-12-09; the fastest contact before), its highest during the spike. Flesh is a spring: its peak force grows linearly with the speed it
     # is met at, where the rigid colliders spike for any touch. smack_speed: a committed
     # tachiai (each ~1 m/s), at and above which the spike counts in full.
     smack_speed: float = 2.0         # m/s

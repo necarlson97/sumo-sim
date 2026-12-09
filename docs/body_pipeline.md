@@ -67,6 +67,7 @@ the policy asks past reach, before the clamp (`scripts\lock_check.py`).
 | 18 | Missing: tendons (series elasticity), passive muscle stiffness | none | half the arm's throwing power is elastic (Roach 2013) | an effective vmax stands in |
 | 19 | Sensing delay | none (one control step) | spinal reflex 40-60 ms, postural 60-120 ms, visual 150-200 ms | in our favour; adding it is a choice (open) |
 | 20 | Strength scaling | (mass x height)^0.85 | follows fat-free mass; sumo weaker per kg than other heavy athletes (Kanehisa 1997, 1998); longer fascicles (+44% VL, Kearns 2000) | open: needs a roster change |
+| 21 | Holds (`GripConfig`): mawashi 1500 N per hand at grip 1 for strength 1.5 (1000 until 2026-12-08), flesh 180 N, slipping past 8.5 / 6 cm | | hook grip on a cloth belt: near a strap-less deadlift's ~1200-1500 N per hand, an elite farmer's walk's ~1500-1700 (ballpark, unsourced) | human goal, near its top |
 
 ## Human values, by stage
 
