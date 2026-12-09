@@ -711,12 +711,29 @@ wins helped first (`scripts\help_check.py gap --goal G --model <snapshot>`), and
 `.venv\Scripts\python.exe scripts\help_check.py` (the audit; exits 1 on an undeclared
 or unimitated override). ladder.py and train.py refuse an imitated help without `imitate`.
 
+## What the policy sees of the opponent
+
+The observation layout is documented block by block at the top of `sumo/env.py` (`OBS_LAYOUTS`; a new
+block needs a layout, `observe`, and the mirror map in `sumo/mirror.py`; `scripts\check_layouts.py`,
+`scripts\check_mirror.py --stage drills_advanced`). Until 2026-12-08 the opponent was only their pelvis,
+CoM and effectors (hands, feet, head). Layout `v15_reach` adds two blocks, zero unless switched on (so
+the live policy acts and learns as before): `reach` (`$SUMO_REACH_OBS=1`: per hand, the vector to their
+nearest collider surface, its class belt / trunk / arm / leg / head, and the class held) and `opp_segs`
+(`$SUMO_OPP_SEGS=1`: every segment's joint point and its velocity, in my heading frame), after the
+two-character papers (Won et al. 2021, SMPLOlympics, Zhang et al. 2023, Rhythm 2026). Layout `v16_self_segs`
+adds the same for my own body (`self_segs`, `$SUMO_SELF_SEGS=1`: positions beside the joint angles, which
+Reda et al. 2020 found sped learning). A phase-1 A/B can train on a past rung (`ab_queue.py` spec
+`from_run`, e.g. the run rung from `runs/median_run`).
+
 ## Is the policy full? (capacity check)
 
 `docs/capacity.md` is the writeup: interference vs plasticity loss vs capacity, how to read
 the tools, what was found (the actor's last layer has run on 16 of 128 units since
 crouch_walk; ELU units stuck at -1), and the plan for resets in training. Reach for it when
-a rung stalls, rehearsed stages seesaw, or someone asks whether the net is too small.
+a rung stalls, rehearsed stages seesaw, or someone asks whether the net is too small. It also has
+why new inputs on the old net learn ~nothing (placeholder scale: `rescale_inputs.py`; the trust region
+at the noise cap) and `train.py --input-lr BLOCK=K`; how big a net, against Won, Gopinath & Hodgins
+2021; and the plan, cost and tradeoffs of distilling into a fresh net.
 `.venv\Scripts\python.exe scripts\capacity_check.py [--run R] [--which best|latest | --model Z]
 [--stages a,b] [--steps 2048]` reads a snapshot (stuck / flat units, effective rank, explained
 variance, gradient cosines per stage; reports in `runs/capacity/`, `--history` lines them up).

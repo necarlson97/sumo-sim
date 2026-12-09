@@ -181,3 +181,145 @@ recruit them, and whether that then shows in the gates, this A/B is too short to
 - **If units die again within a chunk or two**, the reset treats a symptom: something drives
   pre-activations negative (learning rate, the anchor, `kl_lr` swings). That needs its own look, or
   a different activation (SiLU, or LayerNorm before ELU) on the next fresh ladder.
+
+## New inputs on an old net: two brakes (2026-12-09)
+
+The opponent and own-skeleton A/Bs (`opp_sense`, `self_segs_run`, `docs/ab_testing.md`) both failed phase 1, and
+neither could have passed: after 5-10 M steps the first layer's weight on the new blocks was ~0.02 per input
+(`runs/probe/open/input_weights.py MODEL OUT`), against 1-15 on the blocks the policy leans on (hands 1.4, the older
+opponent block `opp_body` 0.22). Two causes, both general:
+
+- **Placeholder scale.** VecNormalize's stats average ~2.4e9 samples, so a block added late keeps
+  `widen_obs_rms`'s mean 0 / variance 1 for good. `self_segs` reached the net at ~1/5 of its real scale (median
+  std ratio 0.18). `scripts/rescale_inputs.py --blocks B` fixes it without changing the policy; a policy saved in an
+  older layout must first be rebuilt at today's (`runs/probe/open/widen_snapshot.py RUN/latest.zip`).
+- **The trust region.** KL between old and new policy goes as (change in mean / noise std)^2, so since
+  `--noise-shrink 4` (2026-12-01; std 0.12 on run, 0.038 on drills_advanced) a given change in what the policy does
+  costs ~10-100x the KL it did. `--kl-lr 0.01` answered by taking the learning rate to its 1e-5 floor, where every
+  update still spends its budget (approx KL ~0.012 on run). Every weight learns slowly, not only new ones; the same
+  brake weakened imitation (`docs/experiments.md`, 2026-12-08). See "The trust region since the noise cap" below.
+
+`train.py --input-lr BLOCK=K` gives a block's first-layer weights K times the optimizer's step (the step is scaled
+after Adam, which would cancel a scaled gradient). Smoke runs of 300 k steps on run from the rescaled snapshot, 6
+workers: per-input weight 0.008 / 0.070 / 0.165 at K = 1 / 10 / 30, approx KL 0.024 / 0.027 / 0.040. K = 10 is in
+`self_segs_run2`, whose rule also needs the weight to reach 0.2 before it says anything about the inputs.
+
+## How big a net? Lessons from Won, Gopinath & Hodgins 2021
+
+Their boxing / fencing policies (SIGGRAPH 2021; read from the paper and its Table 1) against ours:
+
+| | Won et al. | ours |
+|---|---|---|
+| actor | mixture of experts: a **motor decoder** of 8 (boxing) / 4 (fencing) experts, each 2 x 64 ReLU on the **body state only**, blended every control step by weights from a **task encoder** on the whole observation (boxing: 2-layer LSTM 128 + 128; fencing: 2 x 128), smoothed in time | one MLP 512-256-128 ELU |
+| size | ~0.75 M (boxing, mostly the LSTM) | ~0.48 M actor, 0.95 M with the critic |
+| observation | 623: every joint's position, orientation, velocities in the facing frame; opponent's parts relative to me, their gloves to my upper body, their targets to my gloves | 603 (575 to the actor; v16 with self_segs / opp_segs on comes close to theirs) |
+| action | 51 (target posture), 30 Hz control, 480 Hz sim | 36 (task-space targets through IK) |
+| prior | ~3 min of CMU boxing mocap (mirrored): the decoder is pre-trained by imitation and reused, so every action is a blend of 8 motion bases; then fine-tuned end to end, alternating with encoder-only phases | none (RL from scratch; mocap only for run starts) |
+| tasks per net | one sport, one net per player | every rung, many episode types, varied bodies |
+| PPO | fixed lr 1e-5, **150 000 samples an update**, minibatch 2000, 20 epochs | KL-adaptive lr (at 1e-5), **6144 samples an update**, minibatch 1536, 5 epochs |
+| budget | imitation 2e8 samples (~1 day), competition 5-7e8 boxing (4-5 days), 2-3e8 fencing; 12 machines x 2 Xeons | ~2.4e9 samples on one net, the whole ladder |
+
+What it says:
+- **A small net suffices when a prior shapes the action space.** Their experts never learn tactics: they are a
+  motor vocabulary from mocap, and the competitive stage mostly learns blend weights. Our one MLP learns motor
+  control, balance, gaits and tactics for every rung and body through a last layer with 16 live units: our function
+  is bigger than theirs, and our usable net much smaller than its nominal size.
+- **Their updates average ~25x more samples** at the same learning rate. Samples per update is a knob we haven't
+  tried for slow learning.
+- **Memory where tactics need it:** boxing got an LSTM, fencing (bouts ~5 s) didn't.
+
+What sets the size, weakest predictor first:
+1. input and output widths (only the first and last layers);
+2. how many distinct behaviours one net must hold (stages x episode types x body regimes the gates ask for);
+3. precision (balance near a fall tells nearby states apart; the noise std is a rough scale);
+4. memory (history the task needs);
+5. **measured:** a distillation width sweep. Distil today's policy into fresh LayerNorm nets at, say, 256 / 512 /
+   1024 width on the same data and plot each stage's copy error (in the teacher's noise stds) against width; take the
+   knee and about 2x headroom (RL learns better with spare width). Recent RL scaling work (SimBa, BRO, 2024) found
+   width helps only with LayerNorm and residual connections; plain MLPs got worse wider.
+
+## Distilling into a fresh net: when, cost, tradeoffs (plan, 2026-12-09)
+
+**When.** Width is the answer only once the other two causes are ruled out: plasticity (a fresh net learns a held-out
+task faster than the snapshot) and interference (negative gradient cosines at 16 k steps). The capacity test is the
+transition itself: distil into a same-size and a 2x wider LayerNorm student; it is capacity if only the wider one
+matches the teacher on every gate. Stronger: fine-tune a specialist per stage until each beats the generalist, distil
+them all; capacity if only the wider student keeps every specialist's skill. Switch only on paired gates (~128 seeds a
+rung, non-inferiority bar written first) plus separate checks of rare states (falls, recoveries, lunges: where the
+unit reset broke). DAgger distillation (the student drives, the teacher labels) covers the student's own mistakes.
+
+**Cost.** Code ~1 day: a custom SB3 policy (MlpPolicy has no LayerNorm) importable wherever a zip loads
+(`FrozenPolicy`, live.py, the showcase, probes, milestones, the montage), a DAgger distiller over the stage mix, and the
+ELU-assuming tools (`capacity_check`'s stuck test, `unit_reset`). Compute ~4-8 h (2-5 M steps a rung over ~15 rungs,
+no exploration, critic distilled or refitted) plus ~2 h of gates; 1.5x for two students; then an RL fine-tune on the
+full recipe (students usually land at 90-100% of the teacher). Running cost, measured with the ladder training
+alongside (rough): one update (20 minibatches of 1536) on the GPU 0.34 s now, 1.2 s at 1024-512-256 LayerNorm + SiLU,
+1.9 s at 1024 x 3; acting a rollout (512 steps x 12) on the CPU 0.18 s now, 0.30 s at 1024-512-256. Against a ~5 s
+rollout cycle that MuJoCo dominates, ~15-25% slower training for a 2x wider net (estimate).
+
+**Tradeoffs.** For: fixes plasticity at its root (dead units, stale normalizers, Adam state), clears layout cruft,
+makes width a measurement, and new inputs start in a net that can learn them. Against: ~1.5-2.5 days before the
+ladder is back where it was, a risk to rare-state skills the gates sample thinly, a heavier loop if wider, old zips
+and frozen opponents on the old architecture for good, and it does **not** lift the trust-region brake above: fix
+that first, or the fresh net learns as slowly. Middle path: plasticity injection (Nikishin et al. 2023), the old net
+frozen plus a fresh one whose output starts at exactly zero: no transition, ~2x the running cost, the old dead units
+bypassed rather than revived.
+
+Order: (1) the trust region (`plasticity_run`, below); (2) if plateaus persist, a distillation pilot on 3-4 rungs (stand, run,
+drills_advanced, recover) into a same-size and a 2x LayerNorm student, judged on gate fit and on learning a held-out
+task against the old snapshot; (3) the full distillation if the pilot says so. The fresh net is also the moment to
+choose the actor's structure (a mixture of experts, for example).
+
+## The trust region since the noise cap (2026-12-09)
+
+PPO's KL and its ratio clip are both measured in noise stds. Since `--noise-shrink 4` (2026-12-01) cut the action
+noise to 0.12 on the run rung (0.038 on drills_advanced), any move of the action mean costs ~10-100x the KL it did, so
+the KL-adaptive rate (`--kl-lr 0.01`) sits at its 1e-5 floor with each update's KL already in band: every weight learns
+slowly, whatever the losses ask.
+
+"Measure the KL at a reference std" comes down to a higher KL target, but that alone doesn't work: the clip binds.
+Smoke runs from the run policy (400 k steps, 12 workers, same snapshot):
+
+| | rate | KL per update | samples clipped |
+|---|---|---|---|
+| the ladder's (`--kl-lr 0.01`, clip 0.2) | 1e-5 | 0.017 | 18% |
+| `--kl-lr 0.03 --target-kl 0.09` (3x) | 1.5e-5 | ~0.02 | (KL already in the wider band at the floor: hardly moves) |
+| `--kl-lr 0.1 --target-kl 0.3` | rose to 5e-5 | 0.12 | 48% (the clip binds) |
+| same, `--clip-range 0.5` | 1-1.5e-5 | 0.08 | 11% |
+
+The last is ~5x the KL per update (~2x the mean's step) with fewer samples clipped. `--target-kl` (PPO's early stop
+at 1.5x it) and `--clip-range` are train.py options (defaults 0.03, 0.2: the ladder unchanged). Matching the
+pre-shrink step in action units would need KL ~0.1 on run (0.01 x (0.37 / 0.12)^2) and ~1 on drills_advanced, so a
+setting found on one rung doesn't carry to another as is.
+
+**Being judged:** `plasticity_run` (A/B queue, `runs/ab_queue/_specs/plasticity_run/`): four arms on the run rung from
+the rescaled run policy, 10 M steps each: c, k (the last row above), r (`--reset-stuck`), kr. k vs c, r vs c, kr vs k,
+on self_segs_run's bars (hard ramps' hold +0.03 x the top, or the lunge +0.02 m by 0.5 s, on 4 of 5 bodies).
+`runs/probe/open/learner_probe.py MODEL OUT` reports each row's final rate, stuck units per layer, effective rank and
+the reset's head share.
+
+**Stuck units depend on the stage mix.** On the run stage alone the run policy's last actor layer has 12 stuck units
+of 128 (effective rank 102), against 112 counted over 12 stages: units silent in one stage's states fire in another's.
+Judge a reset on the rung it runs on.
+
+## Stale normalizers on the live run (2026-12-09)
+
+`rescale_inputs.py --dry` on the live drills_advanced policy, every block, its own mix (drills_advanced and its four
+rehearsals): most blocks within a few % (median std ratio ~1), but the opponent block's velocity columns were divided
+by a std of ~30 where they vary by ~0.5, its spin by ~250 against 2-3, so **the opponent's motion reached the net at
+~1/60 and ~1/100 of its scale** (stats likely from the MuJoCo 4.0.0 blow-ups, which averaging over ~2.4e9 samples
+never forgets). Rescaled in place (`--blocks opp,self,touch,foot,strat`: 85 columns, max action change 8e-7;
+`latest_prerescale.*` kept; ladder.log NOTE). cmd, clock and gait were left: their spread depends on how much walking
+and running the mix holds, and this rung's has almost none, so their stats would fit the wrong mix. Rescaling
+changes no action but does change how fast those columns learn from here.
+
+## Lessons so far (2026-12-09)
+
+1. **Check a new input is learned before judging it.** A failed A/B of new inputs says nothing unless their weights
+   grew (`input_weights.py`); put the precondition in the rule (`self_segs_run2`).
+2. **Rescale every new block before training on it,** and re-check old blocks now and then with `--dry`: running
+   stats over billions of samples freeze, including bad ones.
+3. **The noise cap set the whole net's learning speed.** Shrinking exploration noise also shrinks PPO's trust region
+   (KL and clip in noise units); fix both together or the floor rate holds everything.
+4. **Count stuck units on the stage being trained,** not the ladder's mix.
+5. **Width last:** a fresh, wider net learns no faster under the same trust region (the distillation plan above).

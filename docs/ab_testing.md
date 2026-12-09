@@ -81,6 +81,12 @@ wants to hear the verdict runs `wait NAME` in the background: it exits when the 
 (`--final`: once its probation is judged), printing status.json. `run --dry` prints what the next A/B
 would do (train lines, switches, evals) without touching anything.
 
+A phase-1 spec can train on a past rung rather than the ladder's (`"from_run": {"stage": "run", "dir":
+"runs/median_run", "drop": ["difficulty.json"]}`: that stage's last train line, arms from that folder's
+policy, `drop` restarting its curriculum at `--difficulty`); it can never promote. The runner loads
+`ab_queue.py` once and keeps that code until the queue empties, so a spec using a new option must not be
+queued behind a runner started before the option existed: it would run the spec with the old code.
+
 Why one at a time, in order, and not in parallel:
 - **CPU.** Two A/Bs at once each take twice as long; nothing finishes sooner.
 - **Promotion.** Each A/B starts from the live run as the one before left it, so a later A/B tests its

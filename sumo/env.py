@@ -22,7 +22,7 @@ from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FI
                       Modifiers, feel_noise)
 from .config import SimConfig
 from .dohyo import out_past
-from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker
+from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker, _part
 from .body_tune import PAST, joint_damping
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
@@ -118,6 +118,37 @@ FOOT_OBS = 10
 GRIP_OBS = 5                       # per hand of mine
 HELD_OBS = 4                       # per hand of theirs
 TOUCH_OBS = FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6
+# Reach (added 2026-12-08; SumoEnv._reach_obs): what each of my hands would take hold of. The
+# opponent block shows only their pelvis, CoM and effectors, so where their elbow, thigh or chest
+# is had to be guessed, and the grip block says "belt or not" of a hold. Per hand (l, r), all zero
+# without an opponent:
+#   the vector from my hand's collider centre to the nearest point of their colliders' surface
+#     (my heading frame, m; inside one: the way out);
+#   that nearest collider's class, one-hot over REACH_CLASSES;
+#   the class of what this hand is holding of them, one-hot over REACH_CLASSES[1:] (the belt is
+#     the grip block's "mawashi"; all zero holding nothing).
+# All zero unless $SUMO_REACH_OBS=1 (stages.Stage.reach_obs), so it can be A/B'd.
+REACH_CLASSES = ("belt", "trunk", "arm", "leg", "head")
+REACH_HAND = 3 + len(REACH_CLASSES) + len(REACH_CLASSES) - 1
+REACH_OBS = 2 * REACH_HAND
+# The opponent's skeleton (added 2026-12-08; SumoEnv._opp_seg_obs): the opponent block shows their
+# pelvis, CoM and effectors only (as DeepMind's football did; the two-character papers give the whole
+# body: Won et al. 2021 boxing, SMPLOlympics, Zhang et al. 2023, Rhythm 2026, whose partner-obs
+# ablation lost most contact success). Each of OPP_SEGMENTS' frame origin (where it hangs from its
+# parent: waist root, spine, neck, shoulders, elbows, hips, knees, ankles; with the effectors, their
+# whole skeleton), relative to my heading origin, then 0.3 x each one's velocity, in my heading frame.
+# All zero without an opponent, and unless $SUMO_OPP_SEGS=1 (stages.Stage.opp_segs).
+OPP_SEGMENTS = ("pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
+                "thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r")
+OPP_SEG_OBS = 6 * len(OPP_SEGMENTS)
+# My own skeleton (added 2026-12-08; SumoEnv._self_seg_obs): the same 14 joint points and velocities for my own
+# body, in my heading frame. The self block has every joint angle, so this says nothing new, only says it as
+# positions: Reda et al. 2020 found Cartesian positions added to joint angles sped the Humanoid's learning (same
+# final level); DeepMimic and its line observe per-link positions. All zero unless $SUMO_SELF_SEGS=1
+# (stages.Stage.self_segs).
+SELF_SEG_OBS = OPP_SEG_OBS
+# kimarite.PARTS -> REACH_CLASSES (hands count as the arm, feet as the leg)
+_REACH_OF_PART = {MAWASHI: 0, TORSO: 1, ARM: 2, HAND: 2, LEG: 3, FOOT: 3, HEAD: 4}
 # Strategy code `z` (added for the drill rungs; docs/strategies.md,
 # sumo/strategies.py): a one-hot over STRAT_K slots, constant for the episode
 # (Stage.strategy_obs). All zero = "your call", as in every stage before the
@@ -158,6 +189,7 @@ OBS_BLOCKS = {
     "clock": CLOCK_DIM, "time_left": 1, "body": BODY_OBS, "hand": HAND_OBS, "trait": TRAIT_OBS,
     "height": HEIGHT_OBS, "foot": FOOT_OBS, "touch": TOUCH_OBS, "strat": STRAT_K, "late": LATE_OBS,
     "beat": BEAT_OBS, "priv": PRIV_OBS, "opp_body": OPP_BODY_OBS, "opp_priv": OPP_PRIV_OBS,
+    "reach": REACH_OBS, "opp_segs": OPP_SEG_OBS, "self_segs": SELF_SEG_OBS,
 }
 # Every observation layout a saved policy may have, oldest first; the last is
 # today's. To add or remove inputs: a new block in OBS_BLOCKS (if any), a new
@@ -182,7 +214,9 @@ UNTAGGED_LAYOUTS = list(OBS_LAYOUTS)        # saved before layouts were named: k
 OBS_LAYOUTS["v12_no_box"] = [b for b in _prev if b not in ("box", "cmd_box", "cmd_fight")]
 OBS_LAYOUTS["v13_beat"] = OBS_LAYOUTS["v12_no_box"][:-1] + ["beat", "priv"]   # the actor's last, before priv
 OBS_LAYOUTS["v14_opp_body"] = OBS_LAYOUTS["v13_beat"][:-1] + ["opp_body", "priv", "opp_priv"]
-OBS_LAYOUT = "v14_opp_body"                 # today's
+OBS_LAYOUTS["v15_reach"] = OBS_LAYOUTS["v14_opp_body"][:-2] + ["reach", "opp_segs", "priv", "opp_priv"]
+OBS_LAYOUTS["v16_self_segs"] = OBS_LAYOUTS["v15_reach"][:-2] + ["self_segs", "priv", "opp_priv"]
+OBS_LAYOUT = "v16_self_segs"                # today's
 
 
 def layout_dim(name: str) -> int:
@@ -314,6 +348,8 @@ OPPONENT_COLUMNS = np.concatenate([np.arange(_S["opp"].start, _S["opp"].stop), [
                                    [_S["hand"].start + 1],                # their handedness
                                    np.arange(_S["touch"].start, _S["touch"].stop),
                                    np.arange(_S["opp_body"].start, _S["opp_body"].stop),
+                                   np.arange(_S["reach"].start, _S["reach"].stop),
+                                   np.arange(_S["opp_segs"].start, _S["opp_segs"].stop),
                                    np.arange(_S["opp_priv"].start, _S["opp_priv"].stop)]).astype(int)
 
 
@@ -555,6 +591,15 @@ class SumoEnv(gym.Env):
                         f, r = (gc.max_force_mawashi, gc.reach_mawashi) if x == o.mawashi_geom                             else (gc.max_force_flesh, gc.reach_flesh)
                         g[int(x)] = (int(m.geom_bodyid[x]), f / o.mods.grip_resist, f, r)
             self.grippable.append(g)
+        self._reach_geoms = [self._reach_table(i) for i in range(len(self.wrestlers))]
+        # each wrestler's OPP_SEGMENTS bodies and their kinematic tree roots (for _opp_seg_obs)
+        self._seg_ids = [np.array([m.body(w.p + s).id for s in OPP_SEGMENTS]) for w in self.wrestlers]
+        self._seg_roots = [m.body_rootid[s] for s in self._seg_ids]
+        # body -> REACH_CLASSES index, for the class of a hold (-1: not a wrestler's)
+        self._reach_of_body = np.full(m.nbody, -1)
+        for w in self.wrestlers:
+            for b in w.body_ids:
+                self._reach_of_body[b] = _REACH_OF_PART.get(_part(m.body(b).name[len(w.p):]), -1)
         self._f6 = np.zeros(6)
         # stages may change model constants for an episode (until 2026-11-19 the
         # mannequin's sole friction); every reset starts from the built model's
@@ -1386,6 +1431,7 @@ class SumoEnv(gym.Env):
             self._numb(touch, slice(TOUCH_OBS - 6, TOUCH_OBS), w.mods.touch_feel, FEEL_NOISE["touch"])
         obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
                               height, feet, touch, strategy, self._late_obs[i], beat, self._opp_obs[i][0],
+                              self._reach_obs(i, hv), self._opp_seg_obs(i, hp, hv), self._self_seg_obs(i, hp, hv),
                               self.stage.privileged_obs(self, i), self._hidden_errors(i),
                               self._opp_obs[i][1]]).astype(np.float32)
         return obs
@@ -1422,6 +1468,100 @@ class SumoEnv(gym.Env):
                 grips += [0.0] * HELD_OBS
         feel = self._feel[i] / (self.cfg.frame_skip * w.body.mass * 9.81)
         return np.concatenate([self._balance_obs(u, hp_u, hv), *rates, grips, hv(feel[0]), hv(feel[1])])
+
+    def _reach_table(self, i: int) -> dict:
+        """The opponent's colliders as _reach_obs measures them, for wrestler i: capsules and
+        spheres (a sphere a capsule of half-length 0) and boxes, each with its REACH_CLASSES
+        index. Empty without an opponent."""
+        m = self.model
+        if len(self.wrestlers) < 2:
+            return {}
+        u = self.wrestlers[1 - i]
+        caps, boxes = [], []
+        for g in u.geoms:
+            cls = _REACH_OF_PART.get(_part(m.geom(int(g)).name[len(u.p):]), -1)
+            assert cls >= 0, m.geom(int(g)).name
+            t = m.geom_type[g]
+            if t in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_SPHERE):
+                caps.append((int(g), cls))
+            else:
+                assert t == mujoco.mjtGeom.mjGEOM_BOX, m.geom(int(g)).name
+                boxes.append((int(g), cls))
+        cg, cc = (np.array(x, dtype=int) for x in zip(*caps))
+        bg, bc = (np.array(x, dtype=int) for x in zip(*boxes)) if boxes else (np.zeros(0, int), np.zeros(0, int))
+        is_cap = m.geom_type[cg] == mujoco.mjtGeom.mjGEOM_CAPSULE
+        return {"cap": cg, "cap_cls": cc, "cap_r": m.geom_size[cg, 0].copy(),
+                "cap_half": np.where(is_cap, m.geom_size[cg, 1], 0.0),
+                "box": bg, "box_cls": bc, "box_size": m.geom_size[bg].copy()}
+
+    def _reach_obs(self, i: int, hv) -> np.ndarray:
+        """REACH_OBS for wrestler i (see the layout note at the top)."""
+        out = np.zeros(REACH_OBS)
+        tab = self._reach_geoms[i] if len(self.wrestlers) > 1 else None
+        if not tab or not self.stage.reach_obs:          # off: $SUMO_REACH_OBS (stages.Stage.reach_obs)
+            return out
+        d = self.data
+        w, u = self.wrestlers[i], self.wrestlers[1 - i]
+        cg = tab["cap"]
+        c = d.geom_xpos[cg]
+        ax = d.geom_xmat[cg][:, [2, 5, 8]]                    # each capsule's axis (its z)
+        bg = tab["box"]
+        bc, bR = d.geom_xpos[bg], d.geom_xmat[bg].reshape(-1, 3, 3)
+        size = tab["box_size"]
+        n_cls = len(REACH_CLASSES)
+        for h in range(2):
+            p = d.geom_xpos[w.hand_geoms[h]]
+            # capsules / spheres: the nearest point on the segment, then out by the radius
+            t = np.clip(((p - c) * ax).sum(1), -tab["cap_half"], tab["cap_half"])
+            q = c + ax * t[:, None]
+            v = p - q
+            r = np.linalg.norm(v, axis=1)
+            sd = r - tab["cap_r"]
+            k = int(np.argmin(sd))
+            best, near, cls = sd[k], q[k] + v[k] / max(r[k], 1e-9) * tab["cap_r"][k], tab["cap_cls"][k]
+            # boxes: clamp into the box (inside: out through the nearest face)
+            for j in range(len(bg)):
+                loc = bR[j].T @ (p - bc[j])
+                cl = np.clip(loc, -size[j], size[j])
+                if np.array_equal(cl, loc):
+                    a = int(np.argmin(size[j] - np.abs(loc)))
+                    s = -float(size[j][a] - abs(loc[a]))
+                    cl = loc.copy()
+                    cl[a] = size[j][a] * (1.0 if loc[a] >= 0 else -1.0)
+                else:
+                    s = float(np.linalg.norm(loc - cl))
+                if s < best:
+                    best, near, cls = s, bc[j] + bR[j] @ cl, tab["box_cls"][j]
+            o = h * REACH_HAND
+            out[o:o + 3] = hv(near - p)
+            out[o + 3 + cls] = 1.0
+            g = w.grips[h]
+            if g.active and g.body in u.body_ids:
+                held = self._reach_of_body[g.body]
+                if held >= 1:                                 # the belt is the grip block's
+                    out[o + 3 + n_cls + held - 1] = 1.0
+        return out
+
+    def _opp_seg_obs(self, i: int, hp, hv) -> np.ndarray:
+        """OPP_SEG_OBS for wrestler i (see the layout note at the top)."""
+        if len(self.wrestlers) < 2 or not self.stage.opp_segs:     # off: $SUMO_OPP_SEGS
+            return np.zeros(OPP_SEG_OBS)
+        return self._segs(1 - i, hp, hv)
+
+    def _self_seg_obs(self, i: int, hp, hv) -> np.ndarray:
+        """SELF_SEG_OBS for wrestler i (see the layout note at the top)."""
+        if not self.stage.self_segs:                               # off: $SUMO_SELF_SEGS
+            return np.zeros(SELF_SEG_OBS)
+        return self._segs(i, hp, hv)
+
+    def _segs(self, j: int, hp, hv) -> np.ndarray:
+        """Wrestler j's OPP_SEGMENTS joint points, then 0.3 x their velocities, in the observer's heading frame."""
+        d = self.data
+        ids, roots = self._seg_ids[j], self._seg_roots[j]
+        p = d.xpos[ids]
+        cv = d.cvel[ids]                       # [angular, linear] at the tree's subtree CoM (world)
+        v = cv[:, 3:] + np.cross(cv[:, :3], p - d.subtree_com[roots])
+        return np.concatenate([hp(p).ravel(), 0.3 * hv(v).ravel()])
 
     def _feel_grips(self, i: int):
         """Touch: wrestler i's holds on the opponent, felt by both (the grip spring

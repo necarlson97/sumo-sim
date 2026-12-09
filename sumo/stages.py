@@ -321,6 +321,13 @@ class Stage:
     early_cut = os.environ.get("SUMO_EARLY_CUT", "") == "1"
     # bent elbows ($SUMO_ELBOW_BEND, _elbow_bend): (free angle rad, weight) or None (the 8 deg lock cost)
     elbow_bend = _elbow_bend(os.environ.get("SUMO_ELBOW_BEND", ""))
+    # the reach inputs ($SUMO_REACH_OBS=1, 2026-12-08; env REACH_OBS): off, the block stays zero, so a
+    # policy's (zero) weights on it get no gradient and it acts and learns as before the block existed
+    reach_obs = os.environ.get("SUMO_REACH_OBS", "") == "1"
+    # the opponent's skeleton ($SUMO_OPP_SEGS=1, 2026-12-08; env OPP_SEG_OBS): off, zero, as reach_obs
+    opp_segs = os.environ.get("SUMO_OPP_SEGS", "") == "1"
+    # my own skeleton as positions ($SUMO_SELF_SEGS=1, 2026-12-08; env SELF_SEG_OBS): off, zero, as reach_obs
+    self_segs = os.environ.get("SUMO_SELF_SEGS", "") == "1"
     cut_keep = 0.25
     cut = False
     _cuttable = False
@@ -5703,6 +5710,9 @@ SWITCHES = {
     "SUMO_RUN_LUNGE_LABEL": [(Run, "lunge_label_ramp", lambda v: v == "ramp")],
     "SUMO_RUN_HEAD": [(Run, "head_window", lambda v: _run_head(v)[0]), (Run, "head_allow", lambda v: _run_head(v)[1])],
     "SUMO_ELBOW_BEND": [(Stage, "elbow_bend", _elbow_bend)],
+    "SUMO_REACH_OBS": [(Stage, "reach_obs", lambda v: v == "1")],
+    "SUMO_OPP_SEGS": [(Stage, "opp_segs", lambda v: v == "1")],
+    "SUMO_SELF_SEGS": [(Stage, "self_segs", lambda v: v == "1")],
 }
 
 

@@ -453,7 +453,40 @@ def mask_privileged(model):
     print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
 
 
-NEW_ACTION_LOG_STD = -2.0   # starting noise on actions a widened policy didn't have (std ~0.14,
+def boost_input_lr(model, spec: str):
+    """--input-lr BLOCK=K,...: the first layer's weights on those observation blocks (env.block_slices,
+    actor and critic) take K times the optimizer's step. Adam's step doesn't scale with the gradient,
+    so the step itself is scaled: the columns are kept before each optimizer step and moved K times as
+    far after it. For new inputs (zero weights at the start) under the KL-adaptive rate's 1e-5 floor,
+    which grew them ~0.02 per input in 10M steps (2026-12-09). The actor's privileged columns stay 0
+    (their gradient is masked, so their step is 0 whatever K)."""
+    from sumo.env import block_slices
+    sl = block_slices()
+    cols = []
+    for part in spec.split(","):
+        name, k = part.split("=")
+        if name not in sl:
+            raise SystemExit(f"--input-lr: no observation block {name!r} (blocks: {', '.join(sl)})")
+        cols.append((sl[name], float(k)))
+    ws = [model.policy.mlp_extractor.policy_net[0].weight, model.policy.mlp_extractor.value_net[0].weight]
+    kept = []
+
+    def pre(opt, args, kwargs):
+        kept[:] = [[w.detach()[:, s].clone() for s, _ in cols] for w in ws]
+
+    def post(opt, args, kwargs):
+        with torch.no_grad():
+            for w, olds in zip(ws, kept):
+                for (s, k), old in zip(cols, olds):
+                    w[:, s] = old + k * (w[:, s] - old)
+
+    model.policy.optimizer.register_step_pre_hook(pre)
+    model.policy.optimizer.register_step_post_hook(post)
+    norms = "  ".join(f"{n}={float(ws[0][:, sl[n]].norm(dim=0).mean()):.3f}" for n in (p.split("=")[0] for p in spec.split(",")))
+    print(f"input learning rates: {spec} (actor first-layer weight per input now: {norms})", flush=True)
+
+
+NEW_ACTION_LOG_STD = -2.0  # starting noise on actions a widened policy didn't have (std ~0.14,
                             # mostly inside the walk command's dead zone)
 
 
@@ -664,7 +697,11 @@ def main():
     ap.add_argument("--reset-stuck", action="store_true",
                     help="once this chunk, reset the policy's stuck hidden units without changing what it does "
                          "(sumo/unit_reset.py, docs/capacity.md)")
-    ap.add_argument("--reset-stuck-max-kl", type=float, default=0.03,
+    ap.add_argument("--input-lr", default="", metavar="BLOCK=K,...",
+                    help="the first layer's weights on these observation blocks take K times the optimizer's "
+                         "step (e.g. self_segs=30): for new inputs starting from zero under the KL-adaptive "
+                         "rate's floor (docs/capacity.md)")
+    ap.add_argument("--reset-stuck-max-kl",type=float, default=0.03,
                     help="roll the reset back if the action distribution moves past this KL on any step")
     ap.add_argument("--body-difficulty", "--body-dr", dest="body_difficulty", type=float, default=0.0,
                     help="body randomization: each episode a made-up wrestler spread over this share of the "
@@ -700,6 +737,12 @@ def main():
     ap.add_argument("--kl-lr", type=float, default=None, metavar="KL",
                     help="adapt the learning rate to keep each update's approx KL near KL (sumo/adaptive_lr.py; "
                          "--lr is then the first chunk's start, later chunks resume from runs/<run>/lr.json)")
+    ap.add_argument("--target-kl", type=float, default=0.03,
+                    help="PPO's early stop: an update's epochs stop once a minibatch's approx KL passes 1.5 x this. "
+                         "Raise it with --kl-lr's target (both are in noise-std units, so the noise cap made every "
+                         "move of the mean cost ~10-100x the KL: docs/capacity.md)")
+    ap.add_argument("--clip-range", type=float, default=0.2,
+                    help="PPO's ratio clip (also in noise-std units: see --target-kl)")
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
     ap.add_argument("--noise-beta", type=float, default=0.0,
                     help="colored exploration noise: each worker's action noise correlated in time with power "
@@ -877,8 +920,8 @@ def main():
     n_steps = 512
     ppo_kwargs = dict(
         n_steps=n_steps, batch_size=n_steps * args.n_envs // 4, n_epochs=5,
-        learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=0.2,
-        ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=0.03,
+        learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=args.clip_range,
+        ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=args.target_kl,
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
@@ -923,6 +966,8 @@ def main():
         venv.env_method("set_intent_label", args.intent_label)
         print(f"walk command intent labels at weight {args.intent_label} on every worker", flush=True)
     mask_privileged(model)
+    if args.input_lr:
+        boost_input_lr(model, args.input_lr)
     if args.mirror > 0:
         from sumo.mirror import symmetrize_rms
         symmetrize_rms(venv.obs_rms)       # (again below; freezing needs the symmetric values)

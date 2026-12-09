@@ -31,7 +31,7 @@ import numpy as np
 from .athlete import TRAIT_FIELDS
 from .body import EFFECTORS, joint_list
 from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, CMD_DIM, CMD_MAIN, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM,
-                  OPP_BODY_OBS, OPP_PRIV_OBS, SELF_DIM, block_slices)
+                  OPP_BODY_OBS, OPP_PRIV_OBS, OPP_SEGMENTS, REACH_CLASSES, REACH_HAND, SELF_DIM, block_slices)
 from .stages import C_CLOCK, C_FACE, C_GAZE, C_GOAL, C_VEL
 from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
                        N_ACTIONS)
@@ -263,6 +263,18 @@ def _obs_map() -> SignedPerm:
     b.same("late_traits", LATE_OBS)               # dependent-effect modifiers; arms are dominant / off, no sides
     b.add("beat", [0, 1], [-1, -1], ["sin", "cos"])   # strike's: left hand in while sin > 0, so the mirror is half a beat on
     b.same("opp_body", OPP_BODY_OBS)              # their public modifiers; arms are dominant / off, no sides
+    # reach (env REACH_OBS), per hand: vector to their nearest surface (heading frame, y negates),
+    # its class, the held class (classes have no sides)
+    names = ["x", "y", "z"] + [f"near.{c}" for c in REACH_CLASSES] + [f"held.{c}" for c in REACH_CLASSES[1:]]
+    b.add("reach", [REACH_HAND + k for k in range(REACH_HAND)] + list(range(REACH_HAND)),
+          ([1, -1, 1] + [1] * (REACH_HAND - 3)) * 2, [f"{h}.{n}" for h in "lr" for n in names])
+    # opp_segs (env OPP_SEG_OBS): their segments' points, then velocities, heading frame; _l <-> _r
+    seg_perm = [OPP_SEGMENTS.index(partner(s)) for s in OPP_SEGMENTS]
+    for who in ("opp_segs", "self_segs"):                         # self_segs (env SELF_SEG_OBS): the same, mine
+        for what in ("pos", "vel"):
+            b.add(f"{who}.{what}", [3 * seg_perm[k] + c for k in range(len(OPP_SEGMENTS)) for c in range(3)],
+                  [(-1.0 if c == 1 else 1.0) for _ in OPP_SEGMENTS for c in range(3)],
+                  [f"{s}.{c}" for s in OPP_SEGMENTS for c in "xyz"])
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
     b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
     b.vec("priv.push_point")

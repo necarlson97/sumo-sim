@@ -34,6 +34,12 @@ A spec (JSON; paths relative to the spec's folder):
      "stage": "run",                        # optional: fail rather than run on another rung
      "stop": "chunk" | "now"}               # wait for the ladder's chunk to end (default) or not
 
+A behaviour spec may train its arms on a past rung instead of the ladder's: "from_run": {"stage": "run",
+"dir": "runs/median_run"} takes that stage's last `train` line in ladder.log (rehearsal stripped, as always in
+phase 1) and starts the arms and the "start" row from the folder's latest.zip; "drop": [files] leaves files out
+of the arms' copies (["difficulty.json"]: the curriculum starts afresh at --difficulty). Leave out "stage" then. Such
+an A/B can never promote; a phase 2 for it would have to be written for the ladder's own rung.
+
 Phase 1 arms train without rehearsal or the anchor (the ladder's train line stripped), so they are
 never promoted: the A/B passes when the decide script picks an arm other than the control. Phase 2
 arms train on the ladder's full recipe; a winner other than the control is promoted (the live run
@@ -215,15 +221,15 @@ def start_runner():
 
 # ---------------------------------------------------------------- the ladder
 
-def ladder_train_line() -> dict:
-    """The ladder's last `train <stage>:` line: stage, run name, args, wrestler."""
+def ladder_train_line(stage: str | None = None) -> dict:
+    """The ladder's last `train <stage>:` line (of `stage`, if given): stage, run name, args, wrestler."""
     last = None
     for line in open(LADDER_LOG, encoding="utf-8"):
         m = re.search(r"  train (\S+): (--stage (\S+) --run-name (\S+) .*)$", line)
-        if m:
+        if m and (stage is None or m.group(3) == stage):
             last = m
     if not last:
-        raise SystemExit("no `train <stage>:` line in runs/ladder.log")
+        raise SystemExit(f"no `train {stage or '<stage>'}:` line in runs/ladder.log")
     args = last.group(2).strip()
     w = re.search(r"--wrestler (\S+)", args)
     return {"stage": last.group(3), "run": last.group(4), "args": args, "wrestler": w.group(1) if w else None}
@@ -345,6 +351,19 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
             err.append("probation.decide: a script beside the spec")
     if spec.get("stop", "chunk") not in ("chunk", "now"):
         err.append("stop: chunk or now")
+    fr = spec.get("from_run")
+    if fr:
+        if spec["phase"] != "behaviour":
+            err.append("from_run: only a behaviour A/B (it is never promoted)")
+        if spec.get("stage"):
+            err.append("from_run: leave out stage (the A/B runs whatever rung the ladder is on)")
+        src = os.path.join(ROOT, fr.get("dir", ""))
+        if not all(os.path.exists(os.path.join(src, f)) for f in SNAP_FILES):
+            err.append(f"from_run.dir: {src} lacks {SNAP_FILES}")
+        try:
+            ladder_train_line(fr.get("stage"))
+        except SystemExit as e:
+            err.append(f"from_run.stage: {e}")
     return err
 
 
@@ -486,11 +505,11 @@ def arm_args(line: dict, arm_dir: str, arm_run: str, spec: dict, arm: dict) -> s
     return (args + " " + " ".join(arm.get("args") or [])).strip()
 
 
-def make_arm(line: dict, arm_dir: str):
-    src = os.path.join(LIVE, line["run"])
+def make_arm(line: dict, arm_dir: str, src: str | None = None, drop=()):
+    src = src or os.path.join(LIVE, line["run"])
     os.makedirs(arm_dir)
     for f in os.listdir(src):
-        if f in SKIP_COPY:
+        if f in SKIP_COPY or f in drop:
             continue
         p = os.path.join(src, f)
         (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, os.path.join(arm_dir, f))
@@ -503,10 +522,15 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
     """One queued A/B start to finish. Returns whether it stopped the ladder."""
     d = item_dir(name)
     spec = read_json(os.path.join(d, "spec.json"))
-    line = ladder_train_line()
-    run, wrestler = line["run"], line["wrestler"]
+    ladder = line = ladder_train_line()
     if spec.get("stage") and spec["stage"] != line["stage"]:
         raise RuntimeError(f"written for the {spec['stage']} rung, but the ladder is on {line['stage']}")
+    src = os.path.join(LIVE, line["run"])
+    fr = spec.get("from_run")
+    if fr:                     # a past rung: its last train line, its policy from fr["dir"] (behaviour only)
+        line = ladder_train_line(fr["stage"])
+        src = os.path.join(ROOT, fr["dir"])
+    run, wrestler = line["run"], line["wrestler"]
     base = read_switches()
     arms = spec["arms"]
     plan = {a: {"dir": os.path.join(LIVE, f"{run}_{name}_{a}"), "run": f"{run}_{name}_{a}",
@@ -515,7 +539,8 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
         p["args"] = arm_args(line, p["dir"], p["run"], spec, arms[a])
     if dry:
         say(f"[dry] A/B {name} ({spec['phase']}): {spec.get('question', '')}")
-        say(f"[dry] ladder rung {line['stage']}, live run {run}, wrestler {wrestler}; switches {base}")
+        say(f"[dry] ladder rung {ladder['stage']}" + (f"; arms on the {line['stage']} rung from {src}" if fr else "")
+            + f", run {run}, wrestler {wrestler}; switches {base}")
         for a, p in plan.items():
             say(f"[dry] arm {a}{' (control)' if a == spec['control'] else ''}: {p['dir']}")
             say(f"[dry]   switches {p['switches']}")
@@ -526,7 +551,7 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
                                 if spec["phase"] == "behaviour" else
                                 "promote the winner" + (f", probation {spec['probation']['chunks']} chunks"
                                                         if spec.get('probation') else "")))
-        stop_ladder(run, "now" if stop_now or spec.get("stop") == "now" else "chunk", dry=True)
+        stop_ladder(ladder["run"], "now" if stop_now or spec.get("stop") == "now" else "chunk", dry=True)
         return False
 
     for a, p in plan.items():
@@ -536,15 +561,15 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
         say("an old A/B pipeline (runs/probe/open) is running: waiting")
         time.sleep(60)
     set_status(name, state="running", started=now(), run=run, stage=line["stage"], switches=base)
-    stopped = stop_ladder(run, "now" if stop_now or spec.get("stop") == "now" else "chunk")
+    stopped = stop_ladder(ladder["run"], "now" if stop_now or spec.get("stop") == "now" else "chunk")
     note(f"A/B {name} ({spec['phase']}, runs/ab_queue/{name}): {spec.get('question', '')} Arms "
          + "; ".join(f"{p['run']} ({'control' if a == spec['control'] else arms[a].get('switches') or arms[a].get('args')})"
                      for a, p in plan.items())
          + f", {int(spec.get('steps', 5_000_000)) / 1e6:g}M each from latest.zip"
          + (", without rehearsal" if spec["phase"] == "behaviour" else "") + ".")
-    snapshot(os.path.join(LIVE, run), os.path.join(d, "start"))
+    snapshot(src, os.path.join(d, "start"))
     for a, p in plan.items():
-        make_arm(line, p["dir"])
+        make_arm(line, p["dir"], src, (fr or {}).get("drop", ()))
         open(os.path.join(p["dir"], "ab_args.txt"), "w").write(p["args"])
     say("training the arms")
     ps = []
