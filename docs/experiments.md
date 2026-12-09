@@ -2040,6 +2040,15 @@ inside a sum with PPO and every other row, undone between rollouts. The fitted p
 `runs/probe/strike_fit/latest.zip` (only belt / lift / pull anchored; not checked on push, dodge, own or the
 rehearsed stages).
 
+`scripts\label_fit.py` (2026-12-08, night) does it properly: `fit` on a snapshot of the live policy (16 unhelped strike
+episodes' label rows, every other drill type and the four rehearsed stages anchored, 6 episodes each, all mirrored;
+2000 Adam steps at 1e-5), `check` against that snapshot under a rule fixed first. Held-out grip +0.00 -> -0.94, anchor
+drift 0.01-0.03 action units. Check: unhelped strike (32 seeds) open-blow episodes 13 vs 0, 41 open / 77 fist blows
+vs 0 / 136, 6 wins vs 0; on-policy labelled grip -0.46, thrust +0.20. Gates (fit vs base): drills_advanced 0.26 vs
+0.32 (7 gained / 10 lost), goto_opponent 0.40 / 0.41, recover 0.43 / 0.48 (3 / 8), harder_perturbed 0.27 / 0.24,
+stand_perturbed 0.12 / 0.22 (2 / 7); pooled rehearsals 29 / 37, p 0.39. Passes the rule (nothing worse at p < 0.05),
+but every balance stage but harder_perturbed leans down. In `runs/label_fit/strike/`; not put in the live run.
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
