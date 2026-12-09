@@ -2022,6 +2022,24 @@ std 0.038 any move of the mean costs ~100x the KL it did, so every update is a s
 loss weights. Not yet told apart: that budget, or strike's states not being told apart from belt / lift / pull's
 (which want the grip closed).
 
+Told apart offline the same night (the s arm's policy; a scratch script, `grip_fit.py`: unhelped strike's label
+rows, 12 episodes, and unhelped belt / lift / pull states, 6 each; Adam on the strike label alone, 1024 rows a step,
+no PPO, no trust region):
+- **Not the budget.** At the ladder's lr 1e-5 the grip reaches the label (-1) in ~600 steps, at 1e-4 in ~100.
+- **Not the net.** Fitted alone, belt's grip opened with strike's (-0.96 vs -1.00 by 2000 steps, lift -0.86, pull
+  -0.50), but with belt / lift / pull's actions held where they were (a squared-gap anchor on all dims), strike's
+  grip still went to -0.97 and thrust to +0.40, while belt's ended at 0.00 (from +0.02), lift +0.07 (+0.09),
+  pull +0.30 (+0.30). The strategy one-hot (`Drills.strategy_obs`) is enough to tell them apart.
+- **The label teaches the move.** That fitted policy, unhelped, 32 strike seeds (7000-7031): open-hand blows in
+  15 episodes (43 open, 66 fists), **11 wins**; the s arm as it was: 0 open in 32, 0 wins (108 fists). Its grip
+  on its own labelled states sat at -0.47 (it meets states the fit never saw), thrust +0.25.
+(Both probes ran on another session's uncommitted env / stage edits, a new observation layout mapped through
+FrozenPolicy's columns; fine for this comparison, both under the same code.)
+So the brake is how training applies the label: a target clipped to 0.25 std (0.0095) per rollout, ~20 Adam steps,
+inside a sum with PPO and every other row, undone between rollouts. The fitted policy is
+`runs/probe/strike_fit/latest.zip` (only belt / lift / pull anchored; not checked on push, dodge, own or the
+rehearsed stages).
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
