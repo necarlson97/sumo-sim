@@ -7,7 +7,7 @@ summed with PPO and every other row; with the noise at 0.038 strike's grip label
 offline (Adam on the label rows, the other types' actions anchored) the grip reached the label in ~2000 steps and the
 policy struck open-handed unhelped (11 of 32 wins, from 0).
 
-    label_fit.py fit   [--model Z] [--goal strike] [--n 16] [--anchor-n 6] [--steps 2000] [--lr 1e-5] [--out DIR]
+    label_fit.py fit   [--model Z] [--goal strike] [--n 16] [--anchor-n 6] [--steps 2000] [--lr 1e-5] [--anchor W] [--out DIR]
     label_fit.py check [--out DIR] [--probe-n 32] [--workers 6]
 
 fit: from MODEL (default the live run's latest.zip), runs the rung's episodes (drills_advanced, the run's own body
@@ -175,7 +175,7 @@ def fit(args):
         loss = (((mu - ts[i]) ** 2) * ms[i]).sum() / ms[i].sum()
         for k, (x, keep, tr, ho) in A.items():
             j = th.as_tensor(rng.choice(tr, 256))
-            loss = loss + ANCHOR_TOTAL / len(A) * ((p.get_distribution(x[j]).distribution.mean - keep[j]) ** 2).mean()
+            loss = loss + args.anchor / len(A) * ((p.get_distribution(x[j]).distribution.mean - keep[j]) ** 2).mean()
         opt.zero_grad(); loss.backward(); opt.step()
         if step % max(1, args.steps // 10) == 0:
             report(step)
@@ -191,7 +191,7 @@ def fit(args):
     shutil.copy(args.model, os.path.join(args.out, "base.zip"))
     shutil.copy(base + "_vecnormalize.pkl", os.path.join(args.out, "base_vecnormalize.pkl"))
     json.dump({"model": args.model, "goal": args.goal, "n": args.n, "anchor_n": args.anchor_n, "steps": args.steps,
-               "lr": args.lr, "anchor": ANCHOR_TOTAL, "label_rows": int(len(X)), "sets": {k: len(v) for k, v in sets.items()},
+               "lr": args.lr, "anchor": args.anchor, "label_rows": int(len(X)), "sets": {k: len(v) for k, v in sets.items()},
                "curve": curve}, open(os.path.join(args.out, "fit.json"), "w"), indent=1)
     print("saved", args.out)
 
@@ -245,6 +245,7 @@ def main():
     ap.add_argument("--anchor-n", type=int, default=6, help="episodes per anchor set")
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--lr", type=float, default=1e-5)
+    ap.add_argument("--anchor", type=float, default=ANCHOR_TOTAL, help="the anchors' total weight")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs", "label_fit", "strike"))
     ap.add_argument("--probe-n", type=int, default=32)
     ap.add_argument("--workers", type=int, default=6)

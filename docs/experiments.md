@@ -2049,6 +2049,13 @@ vs 0 / 136, 6 wins vs 0; on-policy labelled grip -0.46, thrust +0.20. Gates (fit
 stand_perturbed 0.12 / 0.22 (2 / 7); pooled rehearsals 29 / 37, p 0.39. Passes the rule (nothing worse at p < 0.05),
 but every balance stage but harder_perturbed leans down. In `runs/label_fit/strike/`; not put in the live run.
 
+Refit, anchors x3 (`--anchor 32.4 --steps 3000`, same snapshot, `runs/label_fit/strike_a3/`): grip -0.97, drift
+0.007-0.016. Check passes again: open-blow episodes 11 vs 0, 36 open / 118 fist blows, 7 wins vs 0. recover (0.49 vs 0.48)
+and harder_perturbed (0.24 / 0.24) now hold, stand_perturbed 0.14 vs 0.22 (2 / 6), goto_opponent 0.37 / 0.41 (15 / 19),
+drills_advanced 0.20 vs 0.32 (4 / 9). By drill type (5 gate episodes each), in both fits: push 3 -> 0 / 1, belt
+3 -> 1; the rest even. The open hand likely leaks into push and belt where the grip matters (contact states the
+unhelped anchor episodes rarely reach); 5 episodes a type can't tell yet.
+
 ### pull_still's press as a creep (2026-12-08)
 
 Making B the runner (above) also turned pull_still's press (`still_press`: B stands until touched, then presses in)
