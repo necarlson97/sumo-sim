@@ -443,14 +443,19 @@ def mask_privileged(model):
     being applied, hidden body errors) are for the critic only. The actor's first
     layer keeps zero weights on them (zeroed here, and their gradient masked, so
     Adam never moves them), so the policy can't depend on what a bout won't show."""
-    lin = model.policy.mlp_extractor.policy_net[0]
-    assert lin.weight.shape[1] == OBS_DIM, lin.weight.shape
-    mask = torch.ones_like(lin.weight)
-    mask[:, ACTOR_OBS_DIM:] = 0.0
-    with torch.no_grad():
-        lin.weight.mul_(mask)
-    lin.weight.register_hook(lambda g: g * mask)
-    print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor", flush=True)
+    from sumo.policy_net import first_layers, is_moe
+    for lin, cols, _ in first_layers(model.policy, roles=("pi",)):
+        priv = np.flatnonzero(cols >= ACTOR_OBS_DIM)
+        if not len(priv):
+            continue          # (the multi-expert actor's column sets leave them out)
+        assert lin.weight.shape[1] == OBS_DIM, lin.weight.shape
+        mask = torch.ones_like(lin.weight)
+        mask[:, priv] = 0.0
+        with torch.no_grad():
+            lin.weight.mul_(mask)
+        lin.weight.register_hook(lambda g, mask=mask: g * mask)
+    print(f"privileged critic: inputs {ACTOR_OBS_DIM}..{OBS_DIM - 1} hidden from the actor"
+          + (" (not in the experts' or gate's columns)" if is_moe(model.policy) else ""), flush=True)
 
 
 def boost_input_lr(model, spec: str):
@@ -461,28 +466,38 @@ def boost_input_lr(model, spec: str):
     which grew them ~0.02 per input in 10M steps (2026-12-09). The actor's privileged columns stay 0
     (their gradient is masked, so their step is 0 whatever K)."""
     from sumo.env import block_slices
+    from sumo.policy_net import first_layers, positions
     sl = block_slices()
-    cols = []
+    blocks = []
     for part in spec.split(","):
         name, k = part.split("=")
         if name not in sl:
             raise SystemExit(f"--input-lr: no observation block {name!r} (blocks: {', '.join(sl)})")
-        cols.append((sl[name], float(k)))
-    ws = [model.policy.mlp_extractor.policy_net[0].weight, model.policy.mlp_extractor.value_net[0].weight]
+        blocks.append((np.arange(OBS_DIM)[sl[name]], float(k)))
+    targets = []        # (weight, its input positions on the block, K)
+    for lin, lcols, _ in first_layers(model.policy):
+        for bcols, k in blocks:
+            pos, _c = positions(lcols, bcols)
+            if len(pos):
+                targets.append((lin.weight, torch.as_tensor(pos, device=lin.weight.device), k))
     kept = []
 
     def pre(opt, args, kwargs):
-        kept[:] = [[w.detach()[:, s].clone() for s, _ in cols] for w in ws]
+        kept[:] = [w.detach()[:, p].clone() for w, p, _ in targets]
 
     def post(opt, args, kwargs):
         with torch.no_grad():
-            for w, olds in zip(ws, kept):
-                for (s, k), old in zip(cols, olds):
-                    w[:, s] = old + k * (w[:, s] - old)
+            for (w, p, k), old in zip(targets, kept):
+                w[:, p] = old + k * (w[:, p] - old)
 
     model.policy.optimizer.register_step_pre_hook(pre)
     model.policy.optimizer.register_step_post_hook(post)
-    norms = "  ".join(f"{n}={float(ws[0][:, sl[n]].norm(dim=0).mean()):.3f}" for n in (p.split("=")[0] for p in spec.split(",")))
+    lin0, c0 = first_layers(model.policy, roles=("pi",))[0][:2]
+    w0 = lin0.weight
+    def _norm(n):
+        pos, _c = positions(c0, np.arange(OBS_DIM)[sl[n]])
+        return float(w0.detach()[:, torch.as_tensor(pos)].norm(dim=0).mean()) if len(pos) else 0.0
+    norms = "  ".join(f"{n}={_norm(n):.3f}" for n in (p.split("=")[0] for p in spec.split(",")))
     print(f"input learning rates: {spec} (actor first-layer weight per input now: {norms})", flush=True)
 
 
@@ -511,6 +526,9 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
         return cls.load(path, env=venv, custom_objects={"action_space": venv.action_space},
                         **ppo_kwargs)
     m = layout_map(layout)
+    from sumo.policy_net import is_moe
+    if is_moe(old.policy):
+        return _widen_moe(old, path, layout, m, venv, ppo_kwargs, cls)
     have = torch.as_tensor(np.flatnonzero(m >= 0))
     cols = torch.as_tensor(m[m >= 0])
     model = cls("MlpPolicy", venv, policy_kwargs=old.policy_kwargs, **ppo_kwargs)
@@ -536,6 +554,49 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     return model
 
 
+def _widen_moe(old, path, layout, m, venv, ppo_kwargs, cls):
+    """load_init for the multi-expert actor (sumo/moe_policy.py): its gate and experts read observation
+    columns by index, so a new layout re-resolves both column sets (new inputs in the experts' blocks
+    join with zero weights) and moves each kept column's weights; the critic's first layer as the MLP's;
+    expert heads widened or cut to today's actions."""
+    kw = dict(old.policy_kwargs)
+    kw["moe"] = {k: v for k, v in kw["moe"].items() if k not in ("gate_cols", "expert_cols")}
+    model = cls(type(old.policy), venv, policy_kwargs=kw, **ppo_kwargs)
+    state, new = old.policy.state_dict(), model.policy.state_dict()
+    oex, nex = old.policy.mlp_extractor, model.policy.mlp_extractor
+    n_old, a_old = old.observation_space.shape[0], old.action_space.shape[0]
+    for key, ocols, ncols in (("mlp_extractor.gate.0.weight", oex.gate_cols.numpy(), nex.gate_cols.numpy()),
+                              ("mlp_extractor.expert_in.weight", oex.expert_cols.numpy(), nex.expert_cols.numpy())):
+        at = {int(c): j for j, c in enumerate(ocols)}
+        w = torch.zeros(new[key].shape, dtype=state[key].dtype)
+        for j, c in enumerate(ncols):
+            oc = int(m[c])
+            if oc >= 0 and oc in at:
+                w[:, j] = state[key][:, at[oc]]
+        state[key] = w
+    for key in ("gate_cols", "expert_cols"):
+        state[f"mlp_extractor.{key}"] = new[f"mlp_extractor.{key}"]
+    k = "mlp_extractor.value_net.0.weight"
+    w = torch.zeros(new[k].shape, dtype=state[k].dtype)
+    w[:, torch.as_tensor(np.flatnonzero(m >= 0))] = state[k][:, torch.as_tensor(m[m >= 0])]
+    state[k] = w
+    n = min(a_old, N_ACTIONS)
+    for k in ("mlp_extractor.w_out", "mlp_extractor.b_out"):
+        w = torch.zeros(new[k].shape, dtype=state[k].dtype)
+        w[..., :n] = state[k][..., :n]
+        state[k] = w
+    if state["log_std"].shape[0] != N_ACTIONS:
+        w = state["log_std"]
+        state["log_std"] = torch.cat([w[:N_ACTIONS], torch.full((max(0, N_ACTIONS - a_old),), NEW_ACTION_LOG_STD,
+                                                                dtype=w.dtype)])
+    model.policy.load_state_dict(state)
+    model.num_timesteps = old.num_timesteps
+    print(f"rebuilt {path} (multi-expert): layout {layout} -> {OBS_LAYOUT} ({n_old} -> {OBS_DIM} inputs; gate "
+          f"{len(oex.gate_cols)} -> {len(nex.gate_cols)}, experts {len(oex.expert_cols)} -> {len(nex.expert_cols)} "
+          f"columns), {a_old} -> {N_ACTIONS} actions", flush=True)
+    return model
+
+
 def silence_unseen_opponent(model, obs_rms):
     """A policy that has never had an opponent (its normalizer never saw the
     opponent block's present flag set) has random, never-trained first-layer
@@ -545,10 +606,13 @@ def silence_unseen_opponent(model, obs_rms):
     on. A no-op on the rungs without an opponent, where the inputs are zero anyway."""
     if float(obs_rms.mean[OPP_PRESENT]) != 0.0:
         return
-    cols = torch.as_tensor(OPPONENT_COLUMNS)
+    from sumo.policy_net import first_layers, positions
+    cols = OPPONENT_COLUMNS
     with torch.no_grad():
-        for net in (model.policy.mlp_extractor.policy_net, model.policy.mlp_extractor.value_net):
-            net[0].weight[:, cols] = 0.0
+        for lin, lcols, _ in first_layers(model.policy):
+            pos, _c = positions(lcols, cols)
+            if len(pos):
+                lin.weight[:, torch.as_tensor(pos)] = 0.0
     print(f"no opponent seen yet: first-layer weights on its {len(cols)} inputs zeroed", flush=True)
 
 
@@ -1049,7 +1113,8 @@ def main():
             model.set_input_gain(zc, args.z_gain)
             print(f"z gain {args.z_gain}: strategy inputs {zc[0]}..{zc[-1]} learn {args.z_gain}x as fast", flush=True)
         marker = os.path.join(run_dir, "z_boost.txt")
-        if args.z_boost != 1.0 and not os.path.exists(marker):
+        from sumo.policy_net import is_moe
+        if args.z_boost != 1.0 and not os.path.exists(marker) and not is_moe(model.policy):   # (an MLP one-off)
             ex = model.policy.mlp_extractor
             wa = ex.policy_net[0].weight.data
             norms = wa[:, zc].norm(dim=0)

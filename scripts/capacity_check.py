@@ -170,6 +170,36 @@ def features(fp, obs):
     import torch
     out = {}
     mlp = fp.model.policy.mlp_extractor
+    from sumo.policy_net import is_moe
+    if is_moe(fp.model.policy):      # the multi-expert actor: the gate's hidden layers, then each expert's
+        import torch.nn.functional as F
+        with torch.no_grad():
+            x = torch.as_tensor(obs)
+            g = x[:, mlp.gate_cols]
+            k = 0
+            for layer in mlp.gate:
+                g = layer(g)
+                if isinstance(layer, torch.nn.SiLU):
+                    out[f"pi_gate{k}"] = g.numpy().copy()
+                    k += 1
+            B = x.shape[0]
+            h = mlp.expert_in(x[:, mlp.expert_cols]).view(B, mlp.E, mlp.hs[0])
+            hs = [F.silu(F.layer_norm(h, (mlp.hs[0],)) * mlp.ln_g[0] + mlp.ln_b[0])]
+            for i, (w, b) in enumerate(zip(mlp.w, mlp.b)):
+                h = torch.einsum("beh,eho->beo", hs[-1], w) + b
+                hs.append(F.silu(F.layer_norm(h, (mlp.hs[i + 1],)) * mlp.ln_g[i + 1] + mlp.ln_b[i + 1]))
+            for i, h in enumerate(hs):
+                for e in range(mlp.E):
+                    out[f"pi_x{e}_{i}"] = h[:, e].numpy().copy()
+            out["pi_weights"] = mlp.weights(x).numpy().copy()     # (last pi: srank of the blend per stage)
+            v = x
+            k = 0
+            for layer in mlp.value_net:
+                v = layer(v)
+                if not isinstance(layer, torch.nn.Linear):
+                    out[f"vf{k}"] = v.numpy().copy()
+                    k += 1
+        return out
     with torch.no_grad():
         for tag, net in (("pi", mlp.policy_net), ("vf", mlp.value_net)):
             x = torch.as_tensor(obs)
@@ -201,14 +231,14 @@ def grads(fp, ro, idx):
     adv = ro["adv"][idx]
     adv = torch.as_tensor(((adv - adv.mean()) / (adv.std() + 1e-8)).astype(np.float32))
     ret = torch.as_tensor(ro["ret"][idx].astype(np.float32))
-    pi_params = list(pol.mlp_extractor.policy_net.parameters()) + list(pol.action_net.parameters()) + [pol.log_std]
-    vf_params = list(pol.mlp_extractor.value_net.parameters()) + list(pol.value_net.parameters())
+    from sumo.policy_net import actor_params, critic_params, first_layers
+    pi_params, vf_params = actor_params(pol), critic_params(pol)
     pol.zero_grad(set_to_none=True)
     values, logp, _ = pol.evaluate_actions(obs, act)
     (-(logp * adv).mean()).backward(retain_graph=True)
-    first = pol.mlp_extractor.policy_net[0].weight
-    if first.grad is not None and first.shape[1] > ACTOR_OBS_DIM:
-        first.grad[:, ACTOR_OBS_DIM:] = 0.0          # (train.py mask_privileged)
+    for lin, lcols, _ in first_layers(pol, roles=("pi",)):
+        if lin.weight.grad is not None and (lcols >= ACTOR_OBS_DIM).any():
+            lin.weight.grad[:, torch.as_tensor(np.flatnonzero(lcols >= ACTOR_OBS_DIM))] = 0.0   # (train.py mask_privileged)
     gp = torch.cat([p.grad.flatten() for p in pi_params if p.grad is not None]).numpy().copy()
     pol.zero_grad(set_to_none=True)
     ((values.flatten() - ret) ** 2).mean().backward()

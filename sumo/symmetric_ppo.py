@@ -188,9 +188,15 @@ class SymmetricPPO(PPO):
         self.gain_cols, self.input_gain = [int(c) for c in cols], float(gain)
 
     def _first_layers(self):
-        ex = self.policy.mlp_extractor
-        return [net[0].weight for net in (ex.policy_net, ex.value_net)
-                if len(net) and isinstance(net[0], th.nn.Linear)]
+        """[(first-layer weight, its input positions reading gain_cols)] (sumo/policy_net.py: the plain MLP's
+        two first layers, or the multi-expert actor's gate, experts and critic)."""
+        from .policy_net import first_layers, positions
+        out = []
+        for lin, lcols, _ in first_layers(self.policy):
+            pos, _c = positions(lcols, getattr(self, "gain_cols", []))
+            if len(pos):
+                out.append((lin.weight, th.as_tensor(pos, device=lin.weight.device)))
+        return out
 
     def set_symmetry(self, coef: float, vf_share: float = 0.5, ramp: float = 2e6, t0: int = 0):
         self.sym_coef, self.sym_vf_share, self.sym_ramp, self.sym_t0 = coef, vf_share, ramp, t0
@@ -457,6 +463,7 @@ class SymmetricPPO(PPO):
         cpool = self._caps_pool()                                                  # caps
         caps_t_losses, caps_s_losses = [], []                                      # caps
         fcoef = getattr(self, "floor_coef", 0.0)                                   # floor
+        balance_losses = []                                                        # moe
         floor_losses, floor_gaps, floor_shares = [], [], []                        # floor
         cc = getattr(self, "cost_critic", None)                                    # cost
         if cc is not None and getattr(self, "_cost_adv", None) is None:            # cost (SB3's own loop runs no cost GAE)
@@ -480,6 +487,7 @@ class SymmetricPPO(PPO):
         clip_fractions = []
 
         continue_training = True
+        w_gate = None                                                              # moe
         for epoch in range(self.n_epochs):
             approx_kl_divs = []
             batches = self._flat_batches(self.batch_size) if cc is not None else \
@@ -490,6 +498,7 @@ class SymmetricPPO(PPO):
                     actions = rollout_data.actions.long().flatten()
 
                 values, log_prob, entropy = self.policy.evaluate_actions(rollout_data.observations, actions)
+                w_gate = getattr(self.policy.mlp_extractor, "last_weights", None)  # moe: this minibatch's gate weights
                 values = values.flatten()
                 advantages = rollout_data.advantages
                 if self.normalize_advantage and len(advantages) > 1:
@@ -554,6 +563,12 @@ class SymmetricPPO(PPO):
                     floor_gaps.append(fgap)                                        # floor
                     floor_shares.append(fshare)                                    # floor
                     loss = loss + fcoef * fl                                       # floor
+                mb = getattr(self, "moe_balance", 0.0)                             # moe
+                if mb > 0 and w_gate is not None:                                  # moe: KL(mean gate weight || uniform)
+                    pw = w_gate.mean(0).clamp_min(1e-8)                            # moe
+                    bl = (pw * (pw * pw.numel()).log()).sum()                      # moe
+                    balance_losses.append(bl.item())                               # moe
+                    loss = loss + mb * bl                                          # moe
 
                 if cc is not None:                                                 # cost: its critic
                     v_c = cc(rollout_data.observations)                            # cost
@@ -579,12 +594,12 @@ class SymmetricPPO(PPO):
                 th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
                 gcols, gain = getattr(self, "gain_cols", []), getattr(self, "input_gain", 1.0)   # z gain
                 if gcols and gain != 1.0:                                          # z gain
-                    before = [w.data[:, gcols].clone() for w in self._first_layers()]
+                    before = [(w, p, w.data[:, p].clone()) for w, p in self._first_layers()]
                 self.policy.optimizer.step()
                 if gcols and gain != 1.0:                                          # z gain
                     with th.no_grad():
-                        for w, w0 in zip(self._first_layers(), before):
-                            w[:, gcols] = w0 + gain * (w[:, gcols] - w0)
+                        for w, p, w0 in before:
+                            w[:, p] = w0 + gain * (w[:, p] - w0)
                 if coef > 0:                                                       # sym
                     self._project_log_std()                                        # sym
                 if cc is not None:                                                 # cost
@@ -641,6 +656,14 @@ class SymmetricPPO(PPO):
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
 
+        if balance_losses:                                                         # moe
+            self.logger.record("train/moe_balance", np.mean(balance_losses))       # moe
+        if w_gate is not None:                                                     # moe: share per expert, entropy
+            pw = w_gate.detach().mean(0).cpu().numpy()                             # moe
+            for e, v in enumerate(pw):                                             # moe
+                self.logger.record(f"moe/share_{e}", float(v))                     # moe
+            ent = -(w_gate.detach() * w_gate.detach().clamp_min(1e-8).log()).sum(-1).mean().item()   # moe
+            self.logger.record("moe/gate_entropy", ent)                            # moe (log E = uniform)
         self.logger.record("train/n_updates", self._n_updates, exclude="tensorboard")
         self.logger.record("train/clip_range", clip_range)
         if self.clip_range_vf is not None:

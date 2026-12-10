@@ -54,6 +54,10 @@ class _FastActorCritic:
                 or not isinstance(policy.pi_features_extractor, FlattenExtractor)
                 or not isinstance(policy.vf_features_extractor, FlattenExtractor)):
             return None
+        if hasattr(policy, "fast_mean"):         # the multi-expert actor (sumo/moe_policy.py): its own torch paths
+            self = cls()
+            self._mean_fn, self._value_fn, self.log_std = policy.fast_mean, policy.fast_value, policy.log_std
+            return self
         nets = []
         for seq in (policy.mlp_extractor.policy_net, policy.mlp_extractor.value_net):
             layers = []
@@ -70,6 +74,14 @@ class _FastActorCritic:
         self.action_net, self.value_net, self.log_std = policy.action_net, policy.value_net, policy.log_std
         return self
 
+    _mean_fn = None
+
+    def _mean(self, obs):
+        import torch.nn.functional as F
+        if self._mean_fn is not None:
+            return self._mean_fn(obs)
+        return F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
+
     @staticmethod
     def _mlp(x, layers):
         import torch.nn.functional as F
@@ -81,8 +93,8 @@ class _FastActorCritic:
         import math
         import torch
         import torch.nn.functional as F
-        mean = F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
-        value = F.linear(self._mlp(obs, self.vf), self.value_net.weight, self.value_net.bias)
+        mean = self._mean(obs)
+        value = self.predict_values(obs)
         std = torch.ones_like(mean) * self.log_std.exp()
         action = torch.normal(mean, std)
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
@@ -90,8 +102,7 @@ class _FastActorCritic:
 
     def mean(self, obs):
         """The deterministic action (before the action box's clip)."""
-        import torch.nn.functional as F
-        return F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
+        return self._mean(obs)
 
     def act(self, obs, eps=None):
         """(action, log_prob) without the critic: the trainer values the whole rollout
@@ -101,7 +112,7 @@ class _FastActorCritic:
         import math
         import torch
         import torch.nn.functional as F
-        mean = F.linear(self._mlp(obs, self.pi), self.action_net.weight, self.action_net.bias)
+        mean = self._mean(obs)
         std = torch.ones_like(mean) * self.log_std.exp()
         action = torch.normal(mean, std) if eps is None else mean + std * torch.as_tensor(eps)
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
@@ -109,6 +120,8 @@ class _FastActorCritic:
 
     def predict_values(self, obs):
         import torch.nn.functional as F
+        if self._mean_fn is not None:
+            return self._value_fn(obs)
         return F.linear(self._mlp(obs, self.vf), self.value_net.weight, self.value_net.bias)
 
 

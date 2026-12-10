@@ -19,9 +19,11 @@ import numpy as np
 
 
 def first_layers(model):
-    """The actor's and critic's first Linear layers (SB3 MlpPolicy, separate nets)."""
-    ext = model.policy.mlp_extractor
-    return [ext.policy_net[0], ext.value_net[0]]
+    """[(Linear, the obs column each input reads)]: every layer reading observations directly (the plain
+    MLP's actor and critic first layers, or the multi-expert actor's gate, experts and critic;
+    sumo/policy_net.py)."""
+    from .policy_net import first_layers as fl
+    return [(lin, cols) for lin, cols, _ in fl(model.policy)]
 
 
 def rescale(model, obs_rms, cols, new_mean, new_var, eps: float = 1e-8) -> dict:
@@ -32,12 +34,20 @@ def rescale(model, obs_rms, cols, new_mean, new_var, eps: float = 1e-8) -> dict:
     cols = np.asarray(cols, dtype=int)
     m0, s0 = obs_rms.mean[cols].copy(), np.sqrt(obs_rms.var[cols] + eps)
     m1, s1 = np.asarray(new_mean, float), np.sqrt(np.asarray(new_var, float) + eps)
-    k = torch.as_tensor(s1 / s0, dtype=torch.float32)                 # weight factor per column
-    shift = torch.as_tensor((m1 - m0) / s0, dtype=torch.float32)      # bias change per unit weight
-    c = torch.as_tensor(cols)
+    from .policy_net import positions
+    k_all = s1 / s0                                                   # weight factor per column
+    shift_all = (m1 - m0) / s0                                        # bias change per unit weight
+    at = {int(c): i for i, c in enumerate(cols)}
     opt = model.policy.optimizer
     with torch.no_grad():
-        for layer in first_layers(model):
+        for layer, lcols in first_layers(model):
+            pos, oc = positions(lcols, cols)
+            if not len(pos):
+                continue
+            idx = [at[int(c)] for c in oc]
+            k = torch.as_tensor(k_all[idx], dtype=torch.float32, device=layer.weight.device)
+            shift = torch.as_tensor(shift_all[idx], dtype=torch.float32, device=layer.weight.device)
+            c = torch.as_tensor(pos, device=layer.weight.device)
             W, b = layer.weight, layer.bias
             b += W[:, c] @ shift
             W[:, c] *= k

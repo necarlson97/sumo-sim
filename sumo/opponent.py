@@ -81,6 +81,8 @@ class FrozenPolicy:
                 or not isinstance(p.pi_features_extractor, FlattenExtractor)
                 or not hasattr(space, "low") or len(self.model.observation_space.shape) != 1):
             return None
+        if hasattr(p, "fast_mean"):            # the multi-expert actor (sumo/moe_policy.py)
+            return ("fn", p.fast_mean), space.low, space.high
         layers = []
         for layer in p.mlp_extractor.policy_net:
             if isinstance(layer, torch.nn.Linear):
@@ -105,8 +107,11 @@ class FrozenPolicy:
         layers, low, high = fast
         with torch.no_grad():
             x = torch.from_numpy(obs)[None]
-            for kind, a, b in layers:
-                x = F.linear(x, a, b) if kind == "lin" else a(x)
+            if layers[0] == "fn":
+                x = layers[1](x)
+            else:
+                for kind, a, b in layers:
+                    x = F.linear(x, a, b) if kind == "lin" else a(x)
         return np.clip(x.numpy()[0], low, high)[:N_ACTIONS]
 
     def value(self, obs: np.ndarray) -> float:

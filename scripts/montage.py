@@ -91,7 +91,7 @@ def weights_key(path: str) -> str:
         sd = torch.load(io.BytesIO(z.read("policy.pth")), map_location="cpu")
     h = hashlib.sha1()
     for k in sorted(sd):
-        if k.startswith(("mlp_extractor.policy_net", "action_net")):
+        if not k.startswith(("mlp_extractor.value_net", "value_net", "log_std")):   # (MLP or multi-expert actor)
             h.update(sd[k].numpy().tobytes())
     return h.hexdigest()[:12]
 

@@ -60,8 +60,10 @@ def fingerprint(zip_path: str) -> tuple | None:
         try:
             with zipfile.ZipFile(zip_path) as z:
                 sd = torch.load(io.BytesIO(z.read("policy.pth")), map_location="cpu")
-            _FP[zip_path] = tuple(hashlib.sha1(sd[k].numpy().tobytes()).digest()
-                                  for k in ("mlp_extractor.policy_net.2.weight", "mlp_extractor.value_net.2.weight"))
+            keys = (("mlp_extractor.policy_net.2.weight", "mlp_extractor.value_net.2.weight")
+                    if "mlp_extractor.policy_net.2.weight" in sd       # (the multi-expert actor: its gate's)
+                    else ("mlp_extractor.gate.3.weight", "mlp_extractor.value_net.2.weight"))
+            _FP[zip_path] = tuple(hashlib.sha1(sd[k].numpy().tobytes()).digest() for k in keys)
         except Exception:
             _FP[zip_path] = None
     return _FP[zip_path]

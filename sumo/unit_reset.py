@@ -35,6 +35,10 @@ STUCK_SHARE = 1.0     # every sample: capacity_check's 99% also caught units tha
 def _layers(policy):
     """Per net ("pi", "vf"): [(linear, next linear)] for each hidden layer, the last one's
     next being the head (action_net / value_net)."""
+    from .policy_net import is_moe
+    if is_moe(policy):
+        raise NotImplementedError("unit_reset: the multi-expert actor isn't supported yet (docs/multi_expert.md "
+                                  "\"Parked\": port it per expert once an expert has stuck units)")
     mlp = policy.mlp_extractor
     out = {}
     for tag, net, head in (("pi", mlp.policy_net, policy.action_net), ("vf", mlp.value_net, policy.value_net)):
