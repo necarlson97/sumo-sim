@@ -4,6 +4,37 @@ The plan for replacing the actor's plain MLP (512-256-128 ELU, SB3 `MlpPolicy`) 
 moving the live policy onto it. Background: `docs/capacity.md` (why the net learns slowly, the Won et al. comparison, the
 distillation plan this builds on). Not built yet; this is what to build and how to judge it.
 
+## Decisions and status (2026-12-10)
+
+Decided with the user before building:
+- **Inputs:** every student sees its own body segments (`self_segs`) from the start. The fresh net doesn't
+  share the old net's trouble learning new inputs (`self_segs_run2` passed once the weights could grow).
+  `opp_segs` and `reach` follow in the first chunk that trains on contact.
+- **Normalizer:** fresh and windowed. Each student measures its own input statistics from the distillation's
+  states and remembers ~1e7 samples (`train.py --obs-window`, `sumo/frozen_rms.py`), so stats can't freeze again.
+  Held columns (the asked speed) keep the teacher's values. Reward scale is the teacher's.
+- **Noise:** re-picked by test, not copied blindly. Students start at the teacher's log-std. `moe_learner_run`
+  tests a wider floor (σ ≥ 0.1, no 4x cap) against it.
+- **Updates:** both bigger batches and bigger steps. A bigger batch gives a less noisy gradient, which is what
+  justifies a bigger step. Tested together on top of the noise arm in `moe_learner_run` (nb: 49k samples per
+  update in 8 minibatches, KL target 0.02), since KL per step depends on the noise.
+
+Built (commits 7a8ce6e, 2f001bf and after):
+- **`sumo/policy_net.py`:** every tool reaches the actor through it. Bit-exact on the MLP.
+- **`sumo/moe_policy.py`:** the multi-expert policy. `train.py --arch moe` and its options; `--n-steps`,
+  `--minibatches`, `--n-epochs`; `--obs-window`.
+- **`sumo/distil.py`:** `train.py --distil-from` / `--distil-also`. Several students share one run's states
+  and take turns driving.
+- **`scripts/distil_accept.py`:** phase 4's gates.
+- **`ab_queue.py`:** per-arm `init_from` / `drop_args` / `drop`, `keep_rehearse`, and `runs/ab_queue/ladder_paused`.
+
+The M student is `--arch moe --experts 1 --expert-hidden 512,256,128 --expert-inputs F`: a LayerNorm + SiLU MLP of
+today's shape, with an idle one-output gate.
+
+**Running:** `distil_v1`: the live policy into xP (main), m, xF and xPC, 30M steps, over drills_advanced plus all 13
+other passed rungs (`runs/probe/open/distil_v1.sh`). Then `distil_accept.py`, then the queued A/Bs
+`moe_fertility_run` and `moe_learner_run` (`runs/ab_queue/_specs/`; their rules are written).
+
 ## Goals and non-goals
 
 **What we want from it:**

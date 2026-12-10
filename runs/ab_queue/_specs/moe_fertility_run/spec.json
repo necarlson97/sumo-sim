@@ -1,0 +1,92 @@
+{
+ "name": "moe_fertility_run",
+ "phase": "behaviour",
+ "question": "Multi-expert migration phase 5 (docs/multi_expert.md): does a distilled student learn the run rung's hard dials faster than its teacher, and is it the experts or just being fresh? c the live policy (teacher), m the fresh LayerNorm MLP student, x the multi-expert student; 12M steps each, the run rung's rehearsal mix kept (no anchor), from runs/fertility_src.",
+ "from_run": {
+  "stage": "run",
+  "dir": "runs/fertility_src",
+  "drop": [
+   "difficulty.json",
+   "anchor_teacher.zip",
+   "anchor_teacher_vecnormalize.pkl"
+  ]
+ },
+ "keep_rehearse": true,
+ "stop": "now",
+ "control": "c",
+ "arms": {
+  "c": {
+   "args": [
+    "--dials",
+    "speed=0.2:0.6,accel=0.5:3.0,push=0.0:0.3,lunge=0.1:0.375,body=0.5:1.0",
+    "--difficulty",
+    "0.8"
+   ],
+   "drop_args": [
+    "--anchor"
+   ]
+  },
+  "m": {
+   "args": [
+    "--dials",
+    "speed=0.2:0.6,accel=0.5:3.0,push=0.0:0.3,lunge=0.1:0.375,body=0.5:1.0",
+    "--difficulty",
+    "0.8"
+   ],
+   "drop_args": [
+    "--anchor"
+   ],
+   "init_from": "runs/distil_v1/students/m"
+  },
+  "x": {
+   "args": [
+    "--dials",
+    "speed=0.2:0.6,accel=0.5:3.0,push=0.0:0.3,lunge=0.1:0.375,body=0.5:1.0",
+    "--difficulty",
+    "0.8"
+   ],
+   "drop_args": [
+    "--anchor"
+   ],
+   "init_from": "runs/distil_v1"
+  }
+ },
+ "steps": 12000000,
+ "evals": [
+  {
+   "name": "ramp_hard",
+   "stage": "run",
+   "episodes": 30,
+   "set": {
+    "Run.types": {
+     "ramp": 1.0
+    },
+    "Run.speed_top": 0.6,
+    "Run.accel": 3.0
+   }
+  },
+  {
+   "name": "lunge_hard",
+   "stage": "run",
+   "episodes": 30,
+   "set": {
+    "Run.types": {
+     "lunge": 1.0
+    },
+    "Run.speed_top": 0.6,
+    "Run.lunge_dist": 0.375,
+    "Run.lunge_cross_ok": 0.9,
+    "Run.lunge_margin": 0.35
+   }
+  },
+  {
+   "name": "run",
+   "stage": "run"
+  },
+  {
+   "name": "recover",
+   "stage": "recover"
+  }
+ ],
+ "decide": "decide.py"
+}

@@ -34,6 +34,13 @@ A spec (JSON; paths relative to the spec's folder):
      "stage": "run",                        # optional: fail rather than run on another rung
      "stop": "chunk" | "now"}               # wait for the ladder's chunk to end (default) or not
 
+Per arm, optional: "init_from": "runs/x/students/m" starts that arm from the folder's latest.zip (and its
+_vecnormalize.pkl) in place of the source's, the rest of the run state copied as usual (a distilled student
+against its teacher, docs/multi_expert.md); "drop_args": ["--noise-shrink"] strips those flags (with their
+value, if any) from the ladder's train line for that arm; "drop": [files] leaves files out of that arm's copy.
+"keep_rehearse": true keeps the rehearsal mix in a behaviour A/B (interference counts). While the file
+runs/ab_queue/ladder_paused exists (its text says why) the runner never starts or relaunches the ladder.
+
 A behaviour spec may train its arms on a past rung instead of the ladder's: "from_run": {"stage": "run",
 "dir": "runs/median_run"} takes that stage's last `train` line in ladder.log (rehearsal stripped, as always in
 phase 1) and starts the arms and the "start" row from the folder's latest.zip; "drop": [files] leaves files out
@@ -256,12 +263,18 @@ def stop_ladder(run: str, mode: str, dry=False) -> bool:
     return True
 
 
+PAUSE = os.path.join(Q, "ladder_paused")
+
+
 def relaunch_ladder(tries: int = 3, settle: int = 90) -> bool:
     """Start the ladder (ladder_switches.ps1) detached and check it is up `settle` s later; retry if not.
     (2026-12-06: one relaunch returned a pid but never ran, so a launch is checked, not assumed.) Each try writes
     its output to its own runs/ab_queue/ladder_out_<stamp>.txt."""
     if ladder_pids():
         return True
+    if os.path.exists(PAUSE):
+        say(f"ladder paused ({open(PAUSE).read().strip()}): not relaunching it")
+        return False
     for k in range(1, tries + 1):
         stamp = time.strftime("%Y%m%d_%H%M%S")
         out = os.path.join(Q, f"ladder_out_{stamp}.txt")
@@ -351,6 +364,10 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
             err.append("probation.decide: a script beside the spec")
     if spec.get("stop", "chunk") not in ("chunk", "now"):
         err.append("stop: chunk or now")
+    for a, arm in (spec.get("arms") or {}).items():
+        f = arm.get("init_from")
+        if f and not all(os.path.exists(os.path.join(ROOT, f, n)) for n in ("latest.zip", "latest_vecnormalize.pkl")):
+            err.append(f"arms.{a}.init_from: {f} lacks latest.zip / latest_vecnormalize.pkl")
     fr = spec.get("from_run")
     if fr:
         if spec["phase"] != "behaviour":
@@ -500,8 +517,10 @@ def arm_args(line: dict, arm_dir: str, arm_run: str, spec: dict, arm: dict) -> s
     hj = os.path.join(arm_dir, "human.json")
     args = re.sub(r"--human \S+", lambda m: f"--human {hj} --human-hold", args)
     args = re.sub(r"--steps \d+", f"--steps {int(spec.get('steps', 5_000_000))}", args)
-    if spec["phase"] == "behaviour":
+    if spec["phase"] == "behaviour" and not spec.get("keep_rehearse"):
         args = re.sub(REHEARSE, "", args)
+    for flag in arm.get("drop_args") or []:
+        args = re.sub(rf" {re.escape(flag)}(?: (?!--)\S+)?(?= |$)", "", args)
     return (args + " " + " ".join(arm.get("args") or [])).strip()
 
 
@@ -569,7 +588,11 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
          + (", without rehearsal" if spec["phase"] == "behaviour" else "") + ".")
     snapshot(src, os.path.join(d, "start"))
     for a, p in plan.items():
-        make_arm(line, p["dir"], src, (fr or {}).get("drop", ()))
+        make_arm(line, p["dir"], src, tuple((fr or {}).get("drop", ())) + tuple(arms[a].get("drop") or ()))
+        if arms[a].get("init_from"):            # another starting policy for this arm (e.g. a distilled student)
+            f = os.path.join(ROOT, arms[a]["init_from"])
+            for nm in ("latest.zip", "latest_vecnormalize.pkl"):
+                shutil.copy2(os.path.join(f, nm), os.path.join(p["dir"], nm))
         open(os.path.join(p["dir"], "ab_args.txt"), "w").write(p["args"])
     say("training the arms")
     ps = []
