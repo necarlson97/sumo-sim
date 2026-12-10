@@ -9,7 +9,10 @@ distillation plan this builds on). Not built yet; this is what to build and how 
 Decided with the user before building:
 - **Inputs:** every student sees its own body segments (`self_segs`) from the start. The fresh net doesn't
   share the old net's trouble learning new inputs (`self_segs_run2` passed once the weights could grow).
-  `opp_segs` and `reach` follow in the first chunk that trains on contact.
+  `opp_segs` and `reach` follow in the first chunk that trains on contact. The students' first-layer weights on
+  them were still random (zero inputs get no gradient), so train.py now silences never-varied inputs on `--init`
+  and measures their scale from the first rollout they vary in (`silence_flat_inputs`, `MeasureSilencedCallback`;
+  checked on xF: no change with the switches off, none in the first actions with them on, gradient flowing).
 - **Normalizer:** fresh and windowed. Each student measures its own input statistics from the distillation's
   states and remembers ~1e7 samples (`train.py --obs-window`, `sumo/frozen_rms.py`), so stats can't freeze again.
   Held columns (the asked speed) keep the teacher's values. Reward scale is the teacher's.

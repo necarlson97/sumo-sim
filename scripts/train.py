@@ -371,6 +371,45 @@ class ImitateCallback(BaseCallback):
         return True
 
 
+class MeasureSilencedCallback(BaseCallback):
+    """Inputs silence_flat_inputs zeroed (never varied before this run) sit at a placeholder
+    mean 0 / variance 1, so once a switch turns them on they reach the network at their raw
+    size (docs/capacity.md: a placeholder scale learns ~nothing, and a running average this
+    long would keep it). Their first-layer weights are zero, so their statistics can be set to
+    anything without changing the policy: at the end of the first rollout in which one varies,
+    its mean and variance become that rollout's (the buffer holds them raw: normalized by 0 / 1),
+    once it is nonzero in at least 50 samples and 0.5% of the rollout (a rare one-hot measured
+    from a handful would be scaled to the clip).
+    Columns that stay flat (switch still off) are checked again each rollout, for nothing."""
+
+    def __init__(self, cols, vn):
+        super().__init__()
+        self.cols = np.asarray(cols, dtype=int)
+        self.vn = vn
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_rollout_end(self) -> None:
+        if not len(self.cols):
+            return
+        buf = self.model.rollout_buffer.observations
+        x = buf.reshape(-1, buf.shape[-1])[:, self.cols].astype(np.float64)
+        var, mean = x.var(0), x.mean(0)
+        seen = (np.abs(x) > 1e-6).sum(0)           # (a sparse one-hot: wait for enough of it to measure)
+        on = (var > 1e-6) & (seen >= max(50, 0.005 * len(x)))
+        if not on.any():
+            return
+        rms, c = self.vn.obs_rms, self.cols[on]
+        rms.mean[c], rms.var[c] = mean[on], var[on]
+        from sumo.env import block_slices
+        names = [f"{b} {int(np.sum((c >= sl.start) & (c < sl.stop)))}" for b, sl in block_slices().items()
+                 if np.any((c >= sl.start) & (c < sl.stop))]
+        print(f"silenced inputs now varying, measured from this rollout ({', '.join(names)}): "
+              f"std {np.sqrt(var[on]).min():.3g} to {np.sqrt(var[on]).max():.3g}", flush=True)
+        self.cols = self.cols[~on]
+
+
 class TeacherCallback(BaseCallback):
     """Per-episode-type training stats for a stage of several types (Stage.episode_types),
     printed every `every` steps: success share, share of episodes and share of steps.
@@ -614,6 +653,35 @@ def silence_unseen_opponent(model, obs_rms):
             if len(pos):
                 lin.weight[:, torch.as_tensor(pos)] = 0.0
     print(f"no opponent seen yet: first-layer weights on its {len(cols)} inputs zeroed", flush=True)
+
+
+def silence_flat_inputs(model, cols):
+    """Zero every first-layer weight (actor and critic: the multi-expert actor's gate and experts
+    too, sumo/policy_net.py) on inputs `cols` that never varied while this policy trained (its
+    normalizer's variance ~0 at mean ~0): an input that is always zero gets no gradient, so those
+    weights are still whatever the network started with. Silent, the input starts as a new input
+    does (load_init) once a switch turns it on ($SUMO_OPP_SEGS, $SUMO_REACH_OBS, ...) and is learned
+    from there; with random weights it would push noise into every action the moment it did.
+    Changes nothing the policy does now (those inputs are zero). silence_unseen_opponent is the
+    older special case (no opponent ever seen)."""
+    cols = np.asarray(cols, dtype=int)
+    if not len(cols):
+        return
+    from sumo.env import block_slices
+    from sumo.policy_net import first_layers, positions
+    n = 0
+    with torch.no_grad():
+        for lin, lcols, _ in first_layers(model.policy):
+            pos, _c = positions(lcols, cols)
+            if len(pos):
+                w = lin.weight[:, torch.as_tensor(pos)]
+                n += int((w != 0).any(0).sum())
+                lin.weight[:, torch.as_tensor(pos)] = 0.0
+    if not n:
+        return
+    names = [f"{b} {int(np.sum((cols >= s.start) & (cols < s.stop)))}" for b, s in block_slices().items()
+             if np.any((cols >= s.start) & (cols < s.stop))]
+    print(f"inputs that never varied: first-layer weights zeroed ({', '.join(names)})", flush=True)
 
 
 def widen_obs_rms(vn):
@@ -1039,6 +1107,7 @@ def main():
                              "--noise-shrink (its update is the distillation)")
         from sumo.distil import with_distil
         algo = with_distil(algo)
+    silenced = np.zeros(0, int)     # (inputs whose weights silence_flat_inputs zeroed: MeasureSilencedCallback)
     if args.init:
         print(f"initialising from {args.init}")
         model = load_init(args.init, venv, ppo_kwargs, algo)
@@ -1053,6 +1122,8 @@ def main():
             flat = (obs_rms.var < 1e-6) & (np.abs(obs_rms.mean) < 1e-6)
             venv.obs_rms.mean[flat], venv.obs_rms.var[flat] = 0.0, 1.0
             silence_unseen_opponent(model, venv.obs_rms)
+            silence_flat_inputs(model, np.flatnonzero(flat))
+            silenced = np.flatnonzero(flat)
         if args.min_log_std is not None:
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)
@@ -1295,6 +1366,8 @@ def main():
         cbs.append(_noise_cap(model, run_dir, args.noise_shrink))
     if args.imitate > 0:
         cbs.append(ImitateCallback())
+    if len(silenced):
+        cbs.append(MeasureSilencedCallback(silenced, venv))
     if args.reset_stuck:
         if args.lockstep:
             raise SystemExit("--reset-stuck doesn't work with --lockstep (its rollouts run on a CPU copy)")

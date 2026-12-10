@@ -723,7 +723,11 @@ nearest collider surface, its class belt / trunk / arm / leg / head, and the cla
 two-character papers (Won et al. 2021, SMPLOlympics, Zhang et al. 2023, Rhythm 2026). Layout `v16_self_segs`
 adds the same for my own body (`self_segs`, `$SUMO_SELF_SEGS=1`: positions beside the joint angles, which
 Reda et al. 2020 found sped learning). A phase-1 A/B can train on a past rung (`ab_queue.py` spec
-`from_run`, e.g. the run rung from `runs/median_run`).
+`from_run`, e.g. the run rung from `runs/median_run`). Switching a block on under a policy that trained with it
+off is safe: on `--init`, train.py zeroes the first-layer weights (gate, experts, critic) of every input that
+never varied (`silence_flat_inputs`: they never got a gradient, so they were still the random start, which moved
+xF's actions 0.26 sigma the moment opp_segs / reach came on), and `MeasureSilencedCallback` sets those inputs'
+normalizer stats from the first rollout where each varies (50+ nonzero samples), free while their weights are 0.
 
 ## Is the policy full? (capacity check)
 
