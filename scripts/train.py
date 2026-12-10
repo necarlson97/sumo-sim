@@ -761,6 +761,24 @@ def main():
     ap.add_argument("--reset-stuck", action="store_true",
                     help="once this chunk, reset the policy's stuck hidden units without changing what it does "
                          "(sumo/unit_reset.py, docs/capacity.md)")
+    ap.add_argument("--arch", choices=["mlp", "moe"], default="mlp",
+                    help="a fresh policy's actor (without --init): the plain MLP, or the multi-expert actor "
+                         "(sumo/moe_policy.py, docs/multi_expert.md). A policy from --init keeps its own")
+    ap.add_argument("--experts", type=int, default=8, help="--arch moe: number of experts")
+    ap.add_argument("--expert-hidden", default="256,256", help="--arch moe: each expert's hidden sizes")
+    ap.add_argument("--expert-inputs", default="P", help="--arch moe: what the experts see (moe_policy.EXPERT_INPUTS: "
+                                                          "P proprioception, PC + the command, F everything)")
+    ap.add_argument("--gate-temp", type=float, default=1.0, help="--arch moe: the gate softmax's temperature")
+    ap.add_argument("--moe-balance", type=float, default=0.01,
+                    help="weight of the gate's balance term (KL of the minibatch's mean gate weight from uniform; "
+                         "multi-expert policies only, needs SymmetricPPO)")
+    ap.add_argument("--n-steps", type=int, default=512,
+                    help="steps per worker per rollout (samples per update = this x --n-envs)")
+    ap.add_argument("--minibatches", type=int, default=4, help="minibatches per epoch")
+    ap.add_argument("--n-epochs", type=int, default=5, help="PPO epochs per update")
+    ap.add_argument("--obs-window", type=float, default=0.0,
+                    help="give the observation and reward normalizers a finite memory of ~this many samples "
+                         "(sumo/frozen_rms.py; saved with them, so later chunks keep it). 0: as saved")
     ap.add_argument("--input-lr", default="", metavar="BLOCK=K,...",
                     help="the first layer's weights on these observation blocks take K times the optimizer's "
                          "step (e.g. self_segs=30): for new inputs starting from zero under the KL-adaptive "
@@ -981,9 +999,9 @@ def main():
     venv = VecNormalize(venv, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
     venv.obs_layout = OBS_LAYOUT     # saved with it (pickled): which inputs the policy has (env.OBS_LAYOUTS)
 
-    n_steps = 512
+    n_steps = args.n_steps
     ppo_kwargs = dict(
-        n_steps=n_steps, batch_size=n_steps * args.n_envs // 4, n_epochs=5,
+        n_steps=n_steps, batch_size=n_steps * args.n_envs // args.minibatches, n_epochs=args.n_epochs,
         learning_rate=args.lr, gamma=0.99, gae_lambda=0.95, clip_range=args.clip_range,
         ent_coef=args.ent_coef, vf_coef=0.5, max_grad_norm=0.5, target_kl=args.target_kl,
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
@@ -1020,10 +1038,31 @@ def main():
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)
             print(f"action noise raised to log-std >= {args.min_log_std}", flush=True)
+    elif args.arch == "moe":
+        from sumo.moe_policy import MoEPolicy, policy_kwargs as moe_kwargs
+        pk = moe_kwargs(dict(experts=args.experts, hidden=[int(h) for h in args.expert_hidden.split(",")],
+                             expert_inputs=args.expert_inputs, temp=args.gate_temp))
+        model = algo(MoEPolicy, venv, policy_kwargs=pk, **ppo_kwargs)
     else:
         policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[512, 256, 128]),
                              activation_fn=torch.nn.ELU, log_std_init=-1.0)
         model = algo("MlpPolicy", venv, policy_kwargs=policy_kwargs, **ppo_kwargs)
+    from sumo.policy_net import describe, is_moe
+    print(f"network: {describe(model.policy)}", flush=True)
+    _ri = os.path.join(run_dir, "run_info.json")
+    with open(_ri) as f:
+        _info = json.load(f)
+    _info["network"] = describe(model.policy)
+    _info["ppo"] = {"n_steps": args.n_steps, "n_envs": args.n_envs, "minibatches": args.minibatches,
+                    "n_epochs": args.n_epochs}
+    with open(_ri, "w") as f:
+        json.dump(_info, f, indent=1)
+    if is_moe(model.policy):
+        if not hasattr(model, "set_symmetry"):
+            raise SystemExit("the multi-expert actor needs SymmetricPPO (its balance term): add --mirror")
+        model.moe_balance = args.moe_balance
+        if args.reset_stuck:
+            raise SystemExit("--reset-stuck: not ported to the multi-expert actor yet (docs/multi_expert.md)")
     if args.intent_label > 0:
         if args.imitate <= 0:
             raise SystemExit("--intent-label needs --imitate (its rows are imitation labels)")
@@ -1040,6 +1079,12 @@ def main():
     # policy it hasn't seen, or a fresh run's, would keep them wrong for good)
     rescaled = getattr(venv.obs_rms, "rescaled", None)
     venv.obs_rms = freeze_obs_stats(venv.obs_rms, FROZEN_OBS if rescaled else FROZEN_CMD_OBS)
+    if args.obs_window:
+        from sumo.frozen_rms import windowed
+        venv.obs_rms = windowed(venv.obs_rms, args.obs_window)
+        venv.ret_rms = windowed(venv.ret_rms, args.obs_window)
+    if getattr(venv.obs_rms, "window", 0):
+        print(f"normalizers remember ~{venv.obs_rms.window:.3g} samples", flush=True)
     if args.init and not rescaled:
         print(f"WARNING: {args.init}'s input normalization was never re-measured; inputs added after the "
               f"first rungs may reach the network at a fraction of their scale: run scripts/rescale_inputs.py "
