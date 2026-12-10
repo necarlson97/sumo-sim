@@ -48,7 +48,7 @@
    "drop_args": [
     "--anchor"
    ],
-   "init_from": "runs/distil_v1"
+   "init_from": "runs/distil_v1/students/xF"
   }
  },
  "steps": 12000000,
