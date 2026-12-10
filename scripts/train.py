@@ -779,6 +779,19 @@ def main():
     ap.add_argument("--obs-window", type=float, default=0.0,
                     help="give the observation and reward normalizers a finite memory of ~this many samples "
                          "(sumo/frozen_rms.py; saved with them, so later chunks keep it). 0: as saved")
+    ap.add_argument("--distil-from", default="", metavar="ZIP",
+                    help="distil this frozen policy into the fresh one (--arch; no --init) instead of PPO "
+                         "(sumo/distil.py, docs/multi_expert.md): its states from these workers, teacher driving "
+                         "first then the student (DAgger), its own normalizer, the student's fresh")
+    ap.add_argument("--distil-beta", default="2e6,8e6", metavar="A,B",
+                    help="the teacher drives every rollout for A steps, then a share falling to 0 at B")
+    ap.add_argument("--distil-also", default="", metavar="NAME:E:HIDDEN:INPUTS;...",
+                    help="more students distilled alongside, sharing the states and taking turns to drive, each "
+                         "a multi-expert actor (E experts of HIDDEN e.g. 256-256, inputs P / PC / F; E 1 with "
+                         "512-256-128 and F is a fresh LayerNorm MLP); saved to <run>/students/NAME/")
+    ap.add_argument("--distil-pool", type=int, default=400_000, help="states kept for distillation (a ring)")
+    ap.add_argument("--distil-lr", type=float, default=3e-4)
+    ap.add_argument("--distil-grad-steps", type=int, default=8, help="minibatches of 4096 per rollout")
     ap.add_argument("--input-lr", default="", metavar="BLOCK=K,...",
                     help="the first layer's weights on these observation blocks take K times the optimizer's "
                          "step (e.g. self_segs=30): for new inputs starting from zero under the KL-adaptive "
@@ -1020,6 +1033,12 @@ def main():
     if args.kl_lr:
         from sumo.adaptive_lr import with_adaptive_lr
         algo = with_adaptive_lr(algo)
+    if args.distil_from:
+        if args.init or args.imitate or args.kl_lr or args.anchor or args.noise_shrink:
+            raise SystemExit("--distil-from: a fresh student (no --init) without --imitate / --kl-lr / --anchor / "
+                             "--noise-shrink (its update is the distillation)")
+        from sumo.distil import with_distil
+        algo = with_distil(algo)
     if args.init:
         print(f"initialising from {args.init}")
         model = load_init(args.init, venv, ppo_kwargs, algo)
@@ -1079,6 +1098,33 @@ def main():
     # policy it hasn't seen, or a fresh run's, would keep them wrong for good)
     rescaled = getattr(venv.obs_rms, "rescaled", None)
     venv.obs_rms = freeze_obs_stats(venv.obs_rms, FROZEN_OBS if rescaled else FROZEN_CMD_OBS)
+    if args.distil_from:      # the student's normalizer: fresh, but held columns as the teacher holds them
+        with open(args.distil_from[:-4] + "_vecnormalize.pkl", "rb") as f:
+            t_vn = pickle.load(f)
+        t_rms = widen_obs_rms(t_vn)
+        fr = venv.obs_rms
+        if hasattr(t_rms, "frozen_cols"):
+            at = {int(c): i for i, c in enumerate(t_rms.frozen_cols)}
+            for i, c in enumerate(fr.frozen_cols):
+                if int(c) in at:
+                    fr.frozen_mean[i], fr.frozen_var[i] = t_rms.frozen_mean[at[int(c)]], t_rms.frozen_var[at[int(c)]]
+            fr.mean[fr.frozen_cols], fr.var[fr.frozen_cols] = fr.frozen_mean, fr.frozen_var
+        import copy as _copy
+        venv.ret_rms = _copy.deepcopy(t_vn.ret_rms)
+        teacher = load_init(args.distil_from, venv, {**ppo_kwargs, "device": args.device}, PPO)
+        a, b = (float(x) for x in args.distil_beta.split(","))
+        from sumo.distil import parse_students
+        from sumo.moe_policy import MoEPolicy, policy_kwargs as moe_kwargs
+        extras = {n: PPO(MoEPolicy, venv, policy_kwargs=moe_kwargs(cfg),
+                         **{k: v for k, v in ppo_kwargs.items() if k != "tensorboard_log"})
+                  for n, cfg in parse_students(args.distil_also).items()}
+        for n, m in extras.items():
+            print(f"  also distilling into {n}: {describe(m.policy)}", flush=True)
+        model.setup_distil(teacher.policy.to(model.device), t_rms, venv.epsilon, venv.clip_obs, (a, b),
+                           pool=args.distil_pool, grad_steps=args.distil_grad_steps, lr=args.distil_lr, seed=args.seed,
+                           extras=extras, run_dir=run_dir)
+        print(f"distilling {args.distil_from} ({describe(teacher.policy)}) into this {describe(model.policy)['arch']}: "
+              f"teacher drives for {a:.3g} steps, none from {b:.3g}; pool {args.distil_pool}", flush=True)
     if args.obs_window:
         from sumo.frozen_rms import windowed
         venv.obs_rms = windowed(venv.obs_rms, args.obs_window)
@@ -1261,6 +1307,8 @@ def main():
     finally:
         if args.kl_lr:
             model.save_lr_state()
+        if args.distil_from:
+            model.save_students()
         save_pair(model, venv, os.path.join(run_dir, "latest"))
         venv.close()
 

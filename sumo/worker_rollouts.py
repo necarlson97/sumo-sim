@@ -297,7 +297,13 @@ class RolloutVecEnv(SubprocVecEnv):
         # and a worker opening it raced the trainer (Windows fatal exception 0xc000070a in
         # torch rebuild_storage_filename, a worker dying at a policy refresh; 2026-11-22)
         state = {k: v.detach().cpu().numpy().copy() for k, v in policy.state_dict().items()}
+        if self._policy_sent and getattr(self, "_sent_id", None) != id(policy):
+            self._policy_sent = False        # another module (sumo/distil.py's driver switch): install it whole
+        self._sent_id = id(policy)
         if not self._policy_sent:
+            for m in policy.modules():       # (the multi-expert gate's last weights: a graph, not copyable)
+                if getattr(m, "last_weights", None) is not None:
+                    m.last_weights = None
             opt, policy.optimizer = getattr(policy, "optimizer", None), None     # (not Adam's state)
             try:
                 import copy
@@ -353,9 +359,13 @@ class WorkerRollouts:
         callback.on_rollout_start()
 
         t_start = time.perf_counter()
-        base.send_policy(self.policy, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps,
+        # (sumo/distil.py: another policy may drive this rollout, reading inputs through its own normalizer)
+        driver = getattr(self, "_driver_policy", None) or self.policy
+        base.send_policy(driver, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps,
                          beta=float(getattr(self, "noise_beta", 0.0) or 0.0))
-        if vn is not None and vn.norm_obs:
+        if getattr(self, "_norm_override", None) is not None:
+            norm = self._norm_override
+        elif vn is not None and vn.norm_obs:
             norm = (vn.obs_rms.mean.copy(), vn.obs_rms.var.copy(), vn.epsilon, vn.clip_obs)
         else:
             norm = (None, None, 0.0, 0.0)
