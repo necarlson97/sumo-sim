@@ -13,6 +13,9 @@ Decided with the user before building:
   them were still random (zero inputs get no gradient), so train.py now silences never-varied inputs on `--init`
   and measures their scale from the first rollout they vary in (`silence_flat_inputs`, `MeasureSilencedCallback`;
   checked on xF: no change with the switches off, none in the first actions with them on, gradient flowing).
+  Decided 2026-12-10: both switches go on (`ab_queue.py switches SUMO_OPP_SEGS=1 SUMO_REACH_OBS=1`) at the
+  switch-over (phase 6), when the ladder resumes on drills_advanced; not in moe_fertility_run / moe_learner_run,
+  which test on the run rung.
 - **Normalizer:** fresh and windowed. Each student measures its own input statistics from the distillation's
   states and remembers ~1e7 samples (`train.py --obs-window`, `sumo/frozen_rms.py`), so stats can't freeze again.
   Held columns (the asked speed) keep the teacher's values. Reward scale is the teacher's.
