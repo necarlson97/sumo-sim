@@ -3706,6 +3706,25 @@ class Drills(ShikiriStart, OpponentStage):
     # still out-earned a likely loss. 0: off
     stall_after = 4.0                # s
     stall_exempt = ("dodge",)
+    # belt's stall clock (`belt_stall_after` s, 0: off): once I've touched them, from my first touch or my
+    # last hold on their mawashi, whichever is later, so holding their belly or arms to time up stalls too
+    # (touching alone kept the touch clock away: a belt probe's time-up held their belly all 20 s for +369)
+    belt_stall_after = 0.0           # s
+    # belt pays hands-on (`hand_on` a hand, a step) only for a hand holding their mawashi (1: on), not for
+    # any touch: a belly hold earned 0.2 a step with both hands, the same as the belt's touch pay
+    belt_hands_only = 0
+    # belt's let-go (`belt_letgo`, 1: on): in helped belt episodes a hand holding them anywhere but the
+    # mawashi, farther from it than the sticky belt's radius (nearer, the sticky belt moves the hold), opens
+    # (its grip dim carried out and imitated). The sticky belt moved every near flesh hold for the policy,
+    # so no helped episode ever let go and grabbed again
+    belt_letgo = 0
+    # belt's B: `belt_stand_stage` (a stage name, "": the stage's own opponent, stand_perturbed) stands in
+    # the standing belt episodes, and with `belt_adv_stop` (1: on) an advancing B stops walking once we
+    # have touched and stands with it (no stage: the stage's own). stand_perturbed's B went over within
+    # 2-3 s in 8 of 12 standing episodes, and goto_opponent's walked A back 1-2.7 m and over in 16 of 20
+    belt_stand_stage = ""
+    belt_adv_stop = 0
+    _sturdy_policy = None
     # strike's stall clock runs from my last open-hand blow (strategies.STRIKE_STALL_MIN smack on their head /
     # trunk / upper arms), not my last touch (since 2026-12-08), and strike pays no progress (`no_progress_slots`:
     # its win already pays the rest at full). Probe (live latest, gate dials, unhelped, seeds 7000-7023): 19 of 24
@@ -4273,6 +4292,7 @@ class Drills(ShikiriStart, OpponentStage):
             # all the way: a part-way blend leaves the hands short of them
             out = self.apply_help(env, a, prior, 1.0, full=True)
         out = self._let_go(env, out, label)
+        out = self._belt_letgo(env, out)
         if self.hint_local(env) is not None:
             self.steering = 1.0
         return out
@@ -4645,6 +4665,15 @@ class Drills(ShikiriStart, OpponentStage):
             step = self.charge_accel * env.dt
             self._charge_v = float(np.clip(top, self._charge_v - step, self._charge_v + step))
             return self.drive_b(env, self._runner_policy)
+        if self.slot == "belt" and (not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)):
+            if self.belt_stand_stage:
+                if self._sturdy_policy is None:
+                    from .opponent import FrozenPolicy
+                    path = find_policy(self.belt_stand_stage)
+                    self._sturdy_policy = FrozenPolicy(path) if path else False
+                if self._sturdy_policy:
+                    return self.drive_b(env, self._sturdy_policy)
+            return super().opponent_action(env)
         if self._advancing or (self._pressing_b and self.tracker.t_contact > 0.0):
             return self.drive_b(env, self._adv_policy)
         return super().opponent_action(env)
@@ -4679,6 +4708,28 @@ class Drills(ShikiriStart, OpponentStage):
             else:
                 out.append(c + along * axis - back * u)
         return np.array(out)
+
+    def _belt_holds(self, env) -> np.ndarray:
+        """(2,) bool: each of A's hands holding B's mawashi."""
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        return np.array([g.active and g.body == body for g in env.me.grips[:2]], dtype=bool)
+
+    def _belt_letgo(self, env, out):
+        """belt's let-go (`belt_letgo`): in helped belt episodes each hand holding them off the
+        mawashi, farther than the sticky belt's radius from it, opens (A_GRIP, through apply_help)."""
+        from .wrestler import A_GRIP
+        if not (self.belt_letgo and self._helped and self.slot == "belt"):
+            return out
+        w = env.me
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        r = self.belt_snap * min(max(self.hand_hold_level(), 0.0), 1.0) if self.ep_type in self.snap_types else 0.0
+        prior = np.full(len(out), np.nan)
+        for h, g in enumerate(w.grips[:2]):
+            if g.active and g.body != body and w._hand_off(env.data, h, body, r) > r:
+                prior[A_GRIP.start + h] = -1.0
+        if np.isnan(prior).all():
+            return out
+        return self.apply_help(env, out, prior, 1.0, full=True, src="letgo")
 
     def _hands_touching(self, env) -> np.ndarray:
         """(2,) bool: each of A's hands touching B (any contact) or gripping them."""
@@ -4836,6 +4887,11 @@ class Drills(ShikiriStart, OpponentStage):
         if self.stall_after > 0.0 and self.slot not in self.stall_exempt and not (me_lost or b_lost):
             last = self.tracker.t_last_blow if self.slot in self.blow_stall_slots else self.tracker.t_last_touch
             stalled = env.t - (0.0 if last is None else last) > self.stall_after
+            first = self.tracker.t_first_touch
+            if self.slot == "belt" and self.belt_stall_after > 0.0 and first is not None:
+                held = self.tracker.t_last_belt
+                since = max(first, -1.0 if held is None else held)
+                stalled = stalled or env.t - since > self.belt_stall_after
             me_lost = stalled
         self._shikiri_info(info)
         if me_lost or b_lost:
@@ -4886,7 +4942,8 @@ class Drills(ShikiriStart, OpponentStage):
         hand_pay = self.slot not in self.no_hands_pay_slots
         reach = self._hand_phi.step(env, phi if self.slot != "dodge" else 0.0)   # (strike keeps the reach)
         on = self._hands_touching(env)
-        hands = self.hand_on * float(on.sum()) * hand_pay
+        paid_on = self._belt_holds(env) if (self.slot == "belt" and self.belt_hands_only) else on
+        hands = self.hand_on * float(paid_on.sum()) * hand_pay
         self._hand_run = self._hand_run + env.dt if on.any() else 0.0
         if self.slot in self.long_touch_slots and self._hand_run > self.long_touch_grace:
             hands -= self.long_touch_w
@@ -4994,8 +5051,22 @@ class DrillsAll(Drills):
     # that wants a closed hand (belt, lift, pull's grips). After 3.5M steps of the arm label the gap on strike's
     # labelled steps hadn't moved (grip +0.12 -> +0.08 against -1, thrust dims -0.10 -> -0.07 against +0.46;
     # imitate_gap_label 6.2 stds start to end)
-    label_weights = {"strike": 1.0}
+    # belt's too (since 2026-12-08): at 0.5 its label's open hand on a belly hold lost to the hands-on pay
+    # for holding it (a belt probe, gate dials, unhelped: flesh held, rarely let go)
+    label_weights = {"strike": 1.0, "belt": 1.0}
     label_only_types = ("belt",)
+    # belt's fixes (2026-12-08; switches on Drills). Probe (live latest 17:4x, 64 paired seeds 9100+, gate dials
+    # unhelped unless said): the base won 10 (standing B 8 / 25, advancing 2 / 39: A walked back and over in 21,
+    # time up holding them in 6). B stopping once touched (`belt_adv_stop`) with harder_perturbed standing
+    # (`belt_stand_stage`): 20 (advancing 10 wins, A fell 4; p 0.04); harder_perturbed alone 12 (standing B still
+    # went over in 13 of 25 either way: the walk-in shoves it over). The let-go, helped at the training dials:
+    # 14 -> 22 (+9 / -1, p 0.02). Belt's stall clock at 5 s ended all 6 time-ups and 4 more held standoffs.
+    # belt_hands_only and the label weight act only in training
+    belt_stall_after = 5.0
+    belt_hands_only = 1
+    belt_letgo = 1
+    belt_stand_stage = "harder_perturbed"
+    belt_adv_stop = 1
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
     pull_yank = 0.6
     low_share = 0.3

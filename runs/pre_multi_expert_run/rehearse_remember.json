@@ -1,0 +1,6 @@
+{
+ "walk_backward": 1.0,
+ "walk_perturbed": 0.8,
+ "crouch_walk": 0.663,
+ "harder_perturbed": 0.744
+}

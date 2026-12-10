@@ -1,0 +1,650 @@
+{
+ "bout.start_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "drill.fail_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "drill.pass_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "drill.timeout_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.break_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.break_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.break_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.release_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.release_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.release_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.slip_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.slip_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.slip_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.strain_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.belt_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.belt_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.belt_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.belt_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.skin_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.skin_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "grip.take.skin_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gunbai.drop_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gunbai.drop_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gyoji.step_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gyoji.step_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gyoji.step_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "gyoji.step_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "hit.body_1.ogg": {
+  "source": "freesound",
+  "id": 860388,
+  "name": "Thigh Slap Percussion - Soft Hit",
+  "author": "Pipira_Piraco",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Pipira_Piraco/sounds/860388/"
+ },
+ "hit.body_2.ogg": {
+  "source": "freesound",
+  "id": 860387,
+  "name": "Thigh Slap Percussion - Medium Hit",
+  "author": "Pipira_Piraco",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Pipira_Piraco/sounds/860387/"
+ },
+ "hit.body_3.ogg": {
+  "source": "freesound",
+  "id": 395350,
+  "name": "Slap 1",
+  "author": "ihitokage",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/ihitokage/sounds/395350/"
+ },
+ "hit.body_4.ogg": {
+  "source": "freesound",
+  "id": 860386,
+  "name": "Thigh Slap Percussion - Hard (One-shot)",
+  "author": "Pipira_Piraco",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Pipira_Piraco/sounds/860386/"
+ },
+ "hit.body_5.ogg": {
+  "source": "freesound",
+  "id": 860386,
+  "name": "Thigh Slap Percussion - Hard (One-shot)",
+  "author": "Pipira_Piraco",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Pipira_Piraco/sounds/860386/"
+ },
+ "hit.clash_1.ogg": {
+  "source": "freesound",
+  "id": 484007,
+  "name": "Body Slap 1_13",
+  "author": "Joao_Janz",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Joao_Janz/sounds/484007/"
+ },
+ "hit.clash_2.ogg": {
+  "source": "freesound",
+  "id": 484004,
+  "name": "Body Slap 1_3",
+  "author": "Joao_Janz",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Joao_Janz/sounds/484004/"
+ },
+ "hit.clash_3.ogg": {
+  "source": "freesound",
+  "id": 484005,
+  "name": "Body Slap 1_2",
+  "author": "Joao_Janz",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Joao_Janz/sounds/484005/"
+ },
+ "hit.daze_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "hit.fist_1.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "piece 4 of 437433_chest_thump.ogg"
+ },
+ "hit.fist_2.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "piece 2 of 437433_chest_thump.ogg"
+ },
+ "hit.fist_3.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "piece 3 of 437433_chest_thump.ogg"
+ },
+ "hit.fist_4.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "piece 5 of 437433_chest_thump.ogg"
+ },
+ "hit.fist_5.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "piece 1 of 437433_chest_thump.ogg"
+ },
+ "hit.foul_1.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "chest thump (as hit.fist) under a generated bowl note"
+ },
+ "hit.foul_2.ogg": {
+  "source": "freesound",
+  "id": 437433,
+  "name": "Chest Thump",
+  "author": "iamaviolin",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/iamaviolin/sounds/437433/",
+  "note": "chest thump (as hit.fist) under a generated bowl note"
+ },
+ "hit.head_1.ogg": {
+  "source": "freesound",
+  "id": 804886,
+  "name": "Snapping fingers",
+  "author": "randbsoundbites",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/randbsoundbites/sounds/804886/"
+ },
+ "hit.head_2.ogg": {
+  "source": "freesound",
+  "id": 235277,
+  "name": "snap2.wav",
+  "author": "Godowan",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Godowan/sounds/235277/"
+ },
+ "hit.head_3.ogg": {
+  "source": "freesound",
+  "id": 789011,
+  "name": "Finger-snap 3 - XY",
+  "author": "Sadiquecat",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Sadiquecat/sounds/789011/"
+ },
+ "hit.head_4.ogg": {
+  "source": "freesound",
+  "id": 235276,
+  "name": "snap1.wav",
+  "author": "Godowan",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Godowan/sounds/235276/"
+ },
+ "hit.knock_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "hit.knock_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "hit.light_1.ogg": {
+  "source": "freesound",
+  "id": 349896,
+  "name": "skin pat 1.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349896/"
+ },
+ "hit.light_2.ogg": {
+  "source": "freesound",
+  "id": 349893,
+  "name": "skin pat 4.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349893/",
+  "note": "piece 1 of 349893_skin_pat_4_wav.ogg"
+ },
+ "hit.light_3.ogg": {
+  "source": "freesound",
+  "id": 349895,
+  "name": "skin pat 2.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349895/"
+ },
+ "hit.light_4.ogg": {
+  "source": "freesound",
+  "id": 349894,
+  "name": "skin pat 3.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349894/",
+  "note": "piece 1 of 349894_skin_pat_3_wav.ogg"
+ },
+ "hit.light_5.ogg": {
+  "source": "freesound",
+  "id": 349897,
+  "name": "skin pat 5.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349897/"
+ },
+ "hit.light_6.ogg": {
+  "source": "freesound",
+  "id": 349894,
+  "name": "skin pat 3.wav",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/349894/",
+  "note": "piece 2 of 349894_skin_pat_3_wav.ogg"
+ },
+ "hit.slap_1.ogg": {
+  "source": "freesound",
+  "id": 561109,
+  "name": "Clap-1.wav",
+  "author": "Sorinious_Genious",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Sorinious_Genious/sounds/561109/"
+ },
+ "hit.slap_2.ogg": {
+  "source": "freesound",
+  "id": 388543,
+  "name": "Clap 02.wav",
+  "author": "totalcult",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/totalcult/sounds/388543/"
+ },
+ "hit.slap_3.ogg": {
+  "source": "freesound",
+  "id": 561106,
+  "name": "Clap-12.wav",
+  "author": "Sorinious_Genious",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Sorinious_Genious/sounds/561106/"
+ },
+ "hit.slap_4.ogg": {
+  "source": "freesound",
+  "id": 561089,
+  "name": "Clap 1.wav",
+  "author": "Sorinious_Genious",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Sorinious_Genious/sounds/561089/"
+ },
+ "hit.slap_5.ogg": {
+  "source": "freesound",
+  "id": 388544,
+  "name": "Clap 03.wav",
+  "author": "totalcult",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/totalcult/sounds/388544/"
+ },
+ "hit.slap_6.ogg": {
+  "source": "freesound",
+  "id": 388546,
+  "name": "Clap 01.wav",
+  "author": "totalcult",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/totalcult/sounds/388546/"
+ },
+ "joint.limit_1.ogg": {
+  "source": "freesound",
+  "id": 804963,
+  "name": "Joint_pops_high-pitched_01",
+  "author": "Vitae-LI",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/Vitae-LI/sounds/804963/",
+  "note": "piece 1 of 804963_joint_pops_high_pitched_01.ogg"
+ },
+ "joint.limit_2.ogg": {
+  "source": "freesound",
+  "id": 93981,
+  "name": "Cracking knuckles.flac",
+  "author": "CGEffex",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/CGEffex/sounds/93981/"
+ },
+ "joint.limit_3.ogg": {
+  "source": "freesound",
+  "id": 389709,
+  "name": "Knuckle Cracking.wav",
+  "author": "suspensiondigital",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/suspensiondigital/sounds/389709/",
+  "note": "piece 4 of 389709_knuckle_cracking_wav.ogg"
+ },
+ "leg.hook_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "leg.hook_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "leg.hook_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "lift.up_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "lift.up_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.creak_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.creak_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.creak_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.creak_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.fire_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.taiko_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.taiko_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "prop.taiko_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "push.drive_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "push.lean_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.bell_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.chime_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.chime_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.chime_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.chime_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.fusa_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.fusa_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.fusa_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.leaves_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.leaves_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "react.leaves_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.clack_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.clack_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.clack_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.clack_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.tear_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.tear_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "sagari.tear_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "slide.foot_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "slide.foot_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.bale_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.bale_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.bale_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.bale_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.out_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.out_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "step.out_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.body_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.body_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.body_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.body_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_5.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.foot_6.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.hand_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.hand_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.hand_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.hand_4.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.knee_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.knee_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.knee_3.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.win_1.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ },
+ "thud.win_2.ogg": {
+  "source": "generated",
+  "by": "sound.modal"
+ }
+}

@@ -1,0 +1,497 @@
+{
+ "about": "Freesound queries per family and clip, for `sound_tool.py source FAMILY`. A list of queries, each searched (CC0 / CC-BY), its hits split into single sounds (one-shots) or cut to a loop, ranked against clips.json and the best put as variants. A clip absent from a family falls back to the default family in the viewer.",
+ "realistic": {
+  "hit.clash": [
+   "body slam impact",
+   "heavy punch body impact",
+   "body collision impact"
+  ],
+  "hit.slap": [
+   "slap skin",
+   "face slap",
+   "hand slap body"
+  ],
+  "hit.fist": [
+   "punch body hit",
+   "punch impact flesh"
+  ],
+  "hit.foul": [
+   "punch face hard",
+   "hard punch impact"
+  ],
+  "hit.body": [
+   "body hit thump",
+   "body impact flesh",
+   "chest thump"
+  ],
+  "hit.head": [
+   "head hit impact",
+   "headbutt"
+  ],
+  "hit.light": [
+   "pat skin",
+   "light slap",
+   "hand pat body"
+  ],
+  "hit.daze": [
+   "ear ringing tinnitus"
+  ],
+  "hit.knock": [
+   "knockout punch",
+   "heavy punch knockout"
+  ],
+  "joint.limit": [
+   "bone crack",
+   "knuckle crack",
+   "joint crack"
+  ],
+  "push.drive": [
+   "feet shuffling",
+   "footsteps scuffle",
+   "struggle feet floor"
+  ],
+  "push.lean": [
+   "leather creak",
+   "body rub skin"
+  ],
+  "thud.foot": [
+   "stomp dirt",
+   "footstep dirt heavy",
+   "stomp sand"
+  ],
+  "thud.hand": [
+   "hand slap ground",
+   "hand hit dirt"
+  ],
+  "thud.knee": [
+   "knee drop floor",
+   "knee thud",
+   "body fall"
+  ],
+  "thud.body": [
+   "bodyfall dirt",
+   "body fall ground",
+   "body fall heavy"
+  ],
+  "thud.win": [
+   "body fall heavy thud",
+   "heavy bodyfall"
+  ],
+  "step.out": [
+   "footstep sand",
+   "footstep dirt"
+  ],
+  "step.bale": [
+   "straw rustle step",
+   "hay footstep",
+   "straw crunch"
+  ],
+  "slide.foot": [
+   "foot slide sand",
+   "shoe scrape dirt",
+   "feet sliding gravel"
+  ],
+  "lift.up": [
+   "cloth whoosh",
+   "fabric whoosh"
+  ],
+  "leg.hook": [
+   "cloth swish fast",
+   "leg swoosh"
+  ],
+  "grip.take.belt": [
+   "grab cloth",
+   "grab fabric",
+   "grab belt"
+  ],
+  "grip.take.skin": [
+   "hand grab",
+   "grab arm skin"
+  ],
+  "grip.strain": [
+   "fabric stretch creak",
+   "canvas strain creak",
+   "leather stretch"
+  ],
+  "grip.slip": [
+   "fabric slide",
+   "cloth slip"
+  ],
+  "grip.release": [
+   "cloth release",
+   "fabric drop soft"
+  ],
+  "grip.break": [
+   "fabric tear quick",
+   "cloth snap"
+  ],
+  "sagari.tear": [
+   "rope snap",
+   "cloth tear"
+  ],
+  "sagari.clack": [
+   "rope hit",
+   "string slap",
+   "cord whip"
+  ],
+  "gyoji.step": [
+   "footstep soft",
+   "footsteps sand",
+   "barefoot footstep"
+  ],
+  "gunbai.drop": [
+   "wooden object drop floor",
+   "wood drop clatter"
+  ],
+  "crowd.knocked": [
+   "fall crash chairs",
+   "body fall furniture",
+   "person falling crash"
+  ],
+  "bout.start": [
+   "hyoshigi",
+   "wooden clappers",
+   "japanese wood clapper"
+  ],
+  "drill.pass": [
+   "small bell ding"
+  ],
+  "drill.fail": [
+   "wood knock",
+   "wood block low"
+  ],
+  "drill.timeout": [
+   "hand bell single"
+  ],
+  "venue.bare": [
+   "room tone large hall",
+   "empty hall room tone"
+  ],
+  "venue.royal_bloods": [
+   "large hall ambience wood",
+   "temple interior ambience"
+  ],
+  "venue.volcanics": [
+   "stadium ambience distant crowd",
+   "wind howling ambience"
+  ],
+  "venue.oceaneers": [
+   "ocean ambience calm sea",
+   "open sea waves calm"
+  ],
+  "venue.ancient_lizards": [
+   "forest ambience birds",
+   "japan forest ambience"
+  ],
+  "venue.lost_spirits": [
+   "night crickets ambience",
+   "japan summer night insects"
+  ],
+  "venue.wind_walkers": [
+   "mountain wind high altitude",
+   "strong wind mountain top"
+  ],
+  "venue.angular_solids": [
+   "large atrium ambience",
+   "indoor dome ambience"
+  ],
+  "prop.fire": [
+   "campfire crackle",
+   "fire crackling close"
+  ],
+  "prop.water_lap": [
+   "water lapping boat",
+   "water lapping dock"
+  ],
+  "prop.creak": [
+   "wooden boat creak",
+   "rope creak"
+  ],
+  "prop.bubbles": [
+   "aquarium bubbles",
+   "bubbles underwater filter"
+  ],
+  "prop.servo": [
+   "servo motor small",
+   "camera motor whirr"
+  ],
+  "prop.taiko": [
+   "taiko drum hit",
+   "taiko single hit"
+  ],
+  "react.fusa": [
+   "tassel swish",
+   "cloth flutter"
+  ],
+  "react.chime": [
+   "glass wind chimes",
+   "wind chime"
+  ],
+  "react.leaves": [
+   "leaves rustle gust",
+   "tree leaves rustle wind"
+  ],
+  "react.whale": [
+   "whale blow spout",
+   "whale breath"
+  ],
+  "react.hawk": [
+   "hawk cry",
+   "black kite bird call"
+  ],
+  "react.bell": [
+   "temple bell japan",
+   "bonsho bell"
+  ],
+  "crowd.murmur.medium": [
+   "crowd murmur arena",
+   "sumo crowd",
+   "indoor crowd walla"
+  ],
+  "crowd.cheer_tachiai.medium": [
+   "crowd cheer short",
+   "crowd excited cheer"
+  ],
+  "crowd.gasp_edge.medium": [
+   "crowd gasp"
+  ],
+  "crowd.ooh_thud.medium": [
+   "crowd ooh",
+   "crowd reaction ooh"
+  ],
+  "crowd.roar_win.medium": [
+   "crowd roar cheer applause",
+   "sumo crowd cheer",
+   "stadium crowd cheer"
+  ],
+  "crowd.murmur.low": [
+   "small audience murmur",
+   "small room people chatter quiet"
+  ],
+  "crowd.murmur.high": [
+   "stadium crowd ambience",
+   "large arena crowd murmur"
+  ],
+  "crowd.cheer_tachiai.low": [
+   "small audience cheer",
+   "few people cheer"
+  ],
+  "crowd.cheer_tachiai.high": [
+   "stadium crowd cheer short",
+   "arena crowd burst cheer"
+  ],
+  "crowd.gasp_edge.low": [
+   "small group gasp",
+   "audience gasp small"
+  ],
+  "crowd.gasp_edge.high": [
+   "large crowd gasp",
+   "stadium crowd gasp"
+  ],
+  "crowd.ooh_thud.low": [
+   "small audience ooh",
+   "group ooh reaction"
+  ],
+  "crowd.ooh_thud.high": [
+   "stadium crowd ooh",
+   "large crowd reaction ooh"
+  ],
+  "crowd.roar_win.low": [
+   "small audience applause cheer",
+   "small crowd clapping cheering"
+  ],
+  "crowd.roar_win.high": [
+   "stadium crowd roar",
+   "arena crowd goal cheer"
+  ]
+ },
+ "cartoon": {
+  "hit.clash": [
+   "cartoon crash impact",
+   "cartoon big punch"
+  ],
+  "hit.slap": [
+   "cartoon slap"
+  ],
+  "hit.fist": [
+   "cartoon punch"
+  ],
+  "hit.foul": [
+   "cartoon bonk",
+   "cartoon punch whistle"
+  ],
+  "hit.body": [
+   "cartoon thump",
+   "cartoon body hit"
+  ],
+  "hit.head": [
+   "cartoon bonk head",
+   "cartoon head hit"
+  ],
+  "hit.light": [
+   "cartoon pop small",
+   "cartoon tap"
+  ],
+  "hit.daze": [
+   "birds tweeting dizzy",
+   "dizzy",
+   "cartoon birds"
+  ],
+  "hit.knock": [
+   "bonk",
+   "frying pan hit",
+   "boxing bell ding"
+  ],
+  "joint.limit": [
+   "cartoon crack",
+   "cartoon creak"
+  ],
+  "push.drive": [
+   "cartoon running feet",
+   "cartoon scramble"
+  ],
+  "push.lean": [
+   "rubber stretch",
+   "cartoon strain"
+  ],
+  "thud.foot": [
+   "cartoon footstep",
+   "cartoon step"
+  ],
+  "thud.hand": [
+   "cartoon slap"
+  ],
+  "thud.knee": [
+   "cartoon thump"
+  ],
+  "thud.body": [
+   "cartoon fall thud",
+   "cartoon crash land"
+  ],
+  "thud.win": [
+   "cartoon big crash",
+   "cartoon fall crash"
+  ],
+  "step.out": [
+   "cartoon boing"
+  ],
+  "step.bale": [
+   "cartoon crunch"
+  ],
+  "slide.foot": [
+   "cartoon skid",
+   "cartoon slide brake"
+  ],
+  "lift.up": [
+   "slide whistle up"
+  ],
+  "leg.hook": [
+   "cartoon zip",
+   "cartoon whoosh"
+  ],
+  "grip.take.belt": [
+   "cartoon grab"
+  ],
+  "grip.take.skin": [
+   "cartoon pinch",
+   "cartoon grab"
+  ],
+  "grip.strain": [
+   "rubber stretch creak",
+   "balloon squeak stretch"
+  ],
+  "grip.slip": [
+   "cartoon slip"
+  ],
+  "grip.release": [
+   "cartoon pop"
+  ],
+  "grip.break": [
+   "rubber band snap"
+  ],
+  "sagari.tear": [
+   "cartoon rip"
+  ],
+  "sagari.clack": [
+   "cartoon click"
+  ],
+  "gyoji.step": [
+   "tiptoe",
+   "footstep funny",
+   "sneaky footsteps"
+  ],
+  "gunbai.drop": [
+   "cartoon clang",
+   "cartoon drop clatter"
+  ],
+  "crowd.knocked": [
+   "cartoon crash fall"
+  ],
+  "bout.start": [
+   "cartoon bell ding"
+  ],
+  "drill.pass": [
+   "tada",
+   "success jingle",
+   "level up"
+  ],
+  "drill.fail": [
+   "cartoon fail trombone",
+   "sad trombone"
+  ],
+  "drill.timeout": [
+   "cartoon cuckoo"
+  ],
+  "react.chime": [
+   "cartoon twinkle"
+  ],
+  "react.whale": [
+   "water spout",
+   "blowhole",
+   "splash funny"
+  ]
+ },
+ "acoustic": {
+  "joint.limit": [
+   "knuckle crack",
+   "knuckles cracking",
+   "cracking knuckles",
+   "finger joint crack"
+  ],
+  "hit.slap": [
+   "single hand clap dry",
+   "hand clap one shot",
+   "clap close dry"
+  ],
+  "hit.fist": [
+   "chest thump",
+   "chest beat",
+   "beating chest",
+   "body percussion chest thump",
+   "punch chest"
+  ],
+  "hit.body": [
+   "thigh slap body percussion",
+   "body percussion thigh",
+   "leg slap hand"
+  ],
+  "hit.head": [
+   "finger snap single",
+   "finger snap one shot",
+   "snap fingers dry"
+  ],
+  "hit.light": [
+   "pat on leg",
+   "patting leg",
+   "light slap skin",
+   "pat skin",
+   "tap on chest"
+  ],
+  "hit.clash": [
+   "body slap",
+   "chest slap",
+   "slap skin loud",
+   "slapping body"
+  ]
+ }
+}

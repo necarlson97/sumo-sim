@@ -206,6 +206,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     #              smack (N, as impacts'), raw_peak, speed}; SumoEnv._note_thuds
     #   touches    {t, part, at (world point), kind "down" (not a foot) / "out" (a
     #              foot outside the ring), outside}
+    #   bales      a part newly on a ring bale (the viewer's step.bale): {t, part, at
+    #              (world), force (peak N that frame), speed (closing m/s)}; from 2026-12-09
     #   hand_strikes  every strike this wrestler's hands landed on the opponent
     #              (sumo/strikes.py): {t0, t1, hand, fist, grip, held, speed, peak,
     #              part, region, body, local, at, kinjite}
@@ -227,6 +229,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                                       "raw_peak": round(th["raw_peak"], 1), "speed": round(th["speed"], 3)}
                                      for th in e.get("thuds", []) if th["smack"] >= w.hit_cfg.ripple_min],
                            "touches": [{**tc, "at": _pos(tc["at"])} for tc in e["touches"]],
+                           "bales": [{**bl, "at": _pos(bl["at"])} for bl in e.get("bales", [])],
                            "hand_strikes": [{**s, "local": _pos(s["local"]), "at": _pos(s["at"])}
                                             for s in (strikes[i].events if strikes else [])],
                            "motion": e["motion"]})

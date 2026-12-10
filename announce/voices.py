@@ -9,10 +9,9 @@ for every word, and the mouth shapes over time. Two voices:
                   script's words; mouth shapes from Rhubarb Lip Sync, given the
                   script text as a hint. Needs `.venv-voice` (WhisperX) and
                   `tools/Rhubarb-Lip-Sync-*/rhubarb.exe`.
-  BebebeseVoice   no recording: synthesises "be-be-be" babble, a blip per
-                  syllable, so the timing and the mouths are known exactly.
-                  Good for drafts, tests, and as the template for any later
-                  generated voice.
+  BebebeseVoice   no recording: synthesises bebebese babble, a boneme per
+                  syllable (sound/speech.py) in every sound family, so the timing
+                  and the mouths are known exactly.
 
 Both cache their slow work under the take's `.cache` folder, keyed by the audio
 (and text) contents, so re-running after editing cues alone is instant.
@@ -51,6 +50,7 @@ class Take:
     words: list[tuple[float, float]]           # per take word, seconds into the audio
     mouth: list[tuple[float, str]]             # (time, shape) changes, sorted
     report: list[str] = field(default_factory=list)   # warnings for the user
+    families: dict = field(default_factory=dict)      # sound family -> WAV (bebebese renders one each)
 
 
 class Voice:
@@ -242,8 +242,13 @@ def _wav_duration(path: Path) -> float:
 # ---------------------------------------------------------------- bebebese
 
 class BebebeseVoice(Voice):
-    """Babble: one blip per syllable, words separated by short gaps, longer at
-    punctuation. Deterministic (seeded by the text)."""
+    """Babble: one syllable per vowel group, words separated by short gaps, longer at
+    punctuation. Deterministic (seeded by the text). The syllables are bonemes
+    (sound/speech.py: each word's units, rendered from the voice's bank like the replay
+    viewer's voices) in every sound family, one WAV each (`Take.families`; `Take.audio` is
+    the default family's); `role` picks the instruments ("wrestler", or "gyoji" for the
+    announcer, who has the gyoji's body). Without numpy / scipy here it runs sound.speech in
+    `.venv-voice`; failing that, the old sine blips."""
 
     RATE = 22050
     SYLLABLE = 0.13      # s per blip
@@ -252,9 +257,10 @@ class BebebeseVoice(Voice):
     STOP_GAP = 0.45
     LEAD = 0.3           # s of silence before and after
 
-    def __init__(self, pitch: float = 190.0, rate: float = 1.0):
+    def __init__(self, pitch: float = 190.0, rate: float = 1.0, role: str = "gyoji"):
         self.pitch = pitch
         self.rate = rate         # speaking speed: syllables and gaps shorter by this factor
+        self.role = role
 
     def make(self, words: list[str], cache: Path) -> Take:
         cache.mkdir(parents=True, exist_ok=True)
@@ -263,13 +269,13 @@ class BebebeseVoice(Voice):
         syll, word_gap, comma_gap, stop_gap = (self.SYLLABLE * k, self.WORD_GAP * k, self.COMMA_GAP * k,
                                                self.STOP_GAP * k)
         key = (text, str(self.pitch)) if self.rate == 1.0 else (text, str(self.pitch), str(self.rate))
-        wav = cache / f"bebebese_{_sha(*key)}.wav"
+        key = key + (self.role, f"bonemes{_speech_version()}")
         t = self.LEAD
         times = []
-        blips = []          # (t0, t1, pitch, vowel shape)
+        blips = []          # (t0, t1, pitch, boneme unit)
         seed = int(_sha(text)[:8], 16)
         for w in words:
-            sylls = _syllables(w)
+            sylls = _units(w)
             t0 = t
             for k, shape in enumerate(sylls):
                 seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
@@ -286,14 +292,22 @@ class BebebeseVoice(Voice):
             elif w[-1:] in ".!?":
                 t += stop_gap
         duration = t + self.LEAD
-        if not wav.exists():
-            _write_blips(wav, blips, duration, self.RATE)
+        sha = _sha(*key)
+        fams = {f: cache / f"bebebese_{sha}_{f}.wav" for f in _families()}
+        report: list[str] = []
+        if not all(p.exists() for p in fams.values()):
+            job = {"sylls": [[b0, b1, u, p / self.pitch] for b0, b1, p, u in blips], "duration": duration,
+                   "pitch": self.pitch, "role": self.role, "out": {f: str(p) for f, p in fams.items()}}
+            err = _render_speech(job, cache / f"bebebese_{sha}.job.json")
+            if err:
+                report.append(f"bebebese: bonemes failed ({err}); sine blips instead")
+                for p in fams.values():
+                    _write_blips(p, [(b0, b1, pp, _VOWEL_SHAPE.get(u.lstrip("BDGHN")[:1].lower(), "e"))
+                                     for b0, b1, pp, u in blips], duration, self.RATE)
+        from sound.speech import mouth_track
         mouth: list[tuple[float, str]] = [(0.0, REST)]
-        for b0, b1, _, shape in blips:
-            mouth.append((b0, "mbp"))
-            mouth.append((b0 + 0.03, shape))
-            mouth.append((b1, REST))
-        return Take(wav, duration, times, _dedupe(mouth), [])
+        mouth += [(t, s) for t, s in mouth_track([u for *_, u in blips], [(b0, b1) for b0, b1, _, _ in blips])]
+        return Take(fams[_default_family()], duration, times, _dedupe(mouth), report, fams)
 
 
 def _dedupe(mouth):
@@ -307,6 +321,46 @@ def _dedupe(mouth):
 
 
 _VOWEL_SHAPE = {"a": "ai", "e": "e", "i": "e", "o": "o", "u": "wq", "y": "e"}
+
+
+def _units(word: str) -> list[str]:
+    """A word's syllables as boneme units (sound/speech.py units_of)."""
+    sys.path.insert(0, str(ROOT)) if str(ROOT) not in sys.path else None
+    from sound.speech import units_of
+    return units_of(word_key(word) or "e")
+
+
+def _speech_version() -> int:
+    from sound.speech import VERSION
+    return VERSION
+
+
+def _families() -> list[str]:
+    m = json.loads((ROOT / "assets" / "sounds" / "clips.json").read_text(encoding="utf-8"))
+    return list(m.get("families", ["realistic"]))
+
+
+def _default_family() -> str:
+    m = json.loads((ROOT / "assets" / "sounds" / "clips.json").read_text(encoding="utf-8"))
+    return str(m.get("default_family", "realistic"))
+
+
+def _render_speech(job: dict, job_path: Path) -> str:
+    """Render a bebebese line's WAVs (sound/speech.py): here if numpy and scipy are, else in
+    .venv-voice. Returns "" or what went wrong."""
+    try:
+        import scipy  # noqa: F401
+        from sound import speech
+        speech.render(job)
+        return ""
+    except ImportError:
+        pass
+    py = ROOT / ".venv-voice" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not py.exists():
+        return f"no {py}"
+    job_path.write_text(json.dumps(job), encoding="utf-8")
+    r = subprocess.run([str(py), "-m", "sound.speech", str(job_path)], cwd=str(ROOT), capture_output=True, text=True)
+    return "" if r.returncode == 0 else (r.stderr.strip().splitlines() or ["failed"])[-1]
 
 
 def _syllables(word: str) -> list[str]:

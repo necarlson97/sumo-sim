@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "run",
+ "wrestler": "median",
+ "steps": 2339116116,
+ "source": "runs/_live/median_run/checkpoints/step_2339116116.zip",
+ "source_mtime": "2026-12-06 23:33:36",
+ "saved": "2026-12-07 20:27:56",
+ "commit_now": "55beba3+dirty",
+ "vecnormalize": true,
+ "found": "checkpoint nearest the midpoint",
+ "attempt_start": 1022668260,
+ "attempt_end": 2404131912,
+ "share": 0.953
+}

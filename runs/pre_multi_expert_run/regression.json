@@ -1,0 +1,1681 @@
+{
+ "model": "F:\\godot\\sumo-sim\\runs\\median_run\\best.zip",
+ "rungs": {
+  "stand": {
+   "passes": true,
+   "gate_score": 1.111,
+   "own_gate_score": 0.0,
+   "forgotten": false,
+   "forgotten_by": "paired +1.00 +- 0.02",
+   "success": 1.0,
+   "height": 0.929,
+   "com_off": 0.036,
+   "success_se": 0.039,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 1.0,
+     "height": 0.927,
+     "com_off": 0.037,
+     "success_se": 0.087
+    },
+    "giant": {
+     "success": 1.0,
+     "height": 0.939,
+     "com_off": 0.025,
+     "success_se": 0.087
+    },
+    "tiny": {
+     "success": 1.0,
+     "height": 0.925,
+     "com_off": 0.046,
+     "success_se": 0.087
+    },
+    "tall_light": {
+     "success": 1.0,
+     "height": 0.917,
+     "com_off": 0.043,
+     "success_se": 0.087
+    },
+    "short_heavy": {
+     "success": 1.0,
+     "height": 0.939,
+     "com_off": 0.031,
+     "success_se": 0.087
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.823,
+    "com_off": 0.237,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.835,
+      "com_off": 0.228,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.817,
+      "com_off": 0.265,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.841,
+      "com_off": 0.222,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.805,
+      "com_off": 0.256,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.815,
+      "com_off": 0.214,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "shikiri_rise": {
+   "passes": false,
+   "gate_score": 0.0,
+   "own_gate_score": 0.0,
+   "forgotten": false,
+   "forgotten_by": "paired +0.52 +- 0.05",
+   "success": 0.52,
+   "height": 0.852,
+   "com_off": 0.216,
+   "hands_released": 0.896,
+   "success_se": 0.058,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 0.4,
+     "height": 0.833,
+     "com_off": 0.266,
+     "hands_released": 0.863,
+     "success_se": 0.156
+    },
+    "giant": {
+     "success": 0.9,
+     "height": 0.919,
+     "com_off": 0.057,
+     "hands_released": 0.98,
+     "success_se": 0.118
+    },
+    "tiny": {
+     "success": 0.9,
+     "height": 0.902,
+     "com_off": 0.09,
+     "hands_released": 0.965,
+     "success_se": 0.118
+    },
+    "tall_light": {
+     "success": 0.4,
+     "height": 0.821,
+     "com_off": 0.305,
+     "hands_released": 0.862,
+     "success_se": 0.156
+    },
+    "short_heavy": {
+     "success": 0.0,
+     "height": 0.787,
+     "com_off": 0.364,
+     "hands_released": 0.811,
+     "success_se": 0.087
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.765,
+    "com_off": 0.368,
+    "hands_released": 0.8,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.772,
+      "com_off": 0.36,
+      "hands_released": 0.802,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.818,
+      "com_off": 0.379,
+      "hands_released": 0.798,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.749,
+      "com_off": 0.391,
+      "hands_released": 0.778,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.712,
+      "com_off": 0.376,
+      "hands_released": 0.81,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.772,
+      "com_off": 0.334,
+      "hands_released": 0.813,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "stand_perturbed": {
+   "passes": false,
+   "gate_score": 0.0,
+   "own_gate_score": 0.0,
+   "forgotten": false,
+   "forgotten_by": "paired +0.10 +- 0.04",
+   "success": 0.1,
+   "height": 0.923,
+   "com_off": 0.09,
+   "success_se": 0.052,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 0.1,
+     "height": 0.924,
+     "com_off": 0.087,
+     "success_se": 0.118
+    },
+    "giant": {
+     "success": 0.2,
+     "height": 0.924,
+     "com_off": 0.109,
+     "success_se": 0.137
+    },
+    "tiny": {
+     "success": 0.0,
+     "height": 0.928,
+     "com_off": 0.071,
+     "success_se": 0.087
+    },
+    "tall_light": {
+     "success": 0.1,
+     "height": 0.911,
+     "com_off": 0.105,
+     "success_se": 0.118
+    },
+    "short_heavy": {
+     "success": 0.1,
+     "height": 0.929,
+     "com_off": 0.076,
+     "success_se": 0.118
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.777,
+    "com_off": 0.47,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.789,
+      "com_off": 0.452,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.779,
+      "com_off": 0.485,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.759,
+      "com_off": 0.426,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.793,
+      "com_off": 0.543,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.763,
+      "com_off": 0.444,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "walk_forward": {
+   "passes": true,
+   "gate_score": 1.207,
+   "own_gate_score": -0.372,
+   "forgotten": false,
+   "forgotten_by": "paired +1.00 +- 0.02",
+   "success": 1.0,
+   "height": 1.0,
+   "com_off": 0.055,
+   "face_hips": 0.997,
+   "track": 0.674,
+   "track_body": 0.677,
+   "track_feet": 0.674,
+   "gait_contact": 0.817,
+   "success_se": 0.039,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.056,
+     "face_hips": 0.997,
+     "track": 0.641,
+     "track_body": 0.656,
+     "track_feet": 0.631,
+     "gait_contact": 0.83,
+     "success_se": 0.087
+    },
+    "giant": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.055,
+     "face_hips": 0.993,
+     "track": 0.603,
+     "track_body": 0.589,
+     "track_feet": 0.626,
+     "gait_contact": 0.753,
+     "success_se": 0.087
+    },
+    "tiny": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.052,
+     "face_hips": 0.999,
+     "track": 0.718,
+     "track_body": 0.719,
+     "track_feet": 0.719,
+     "gait_contact": 0.837,
+     "success_se": 0.087
+    },
+    "tall_light": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.058,
+     "face_hips": 0.998,
+     "track": 0.703,
+     "track_body": 0.707,
+     "track_feet": 0.701,
+     "gait_contact": 0.832,
+     "success_se": 0.087
+    },
+    "short_heavy": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.055,
+     "face_hips": 0.998,
+     "track": 0.704,
+     "track_body": 0.716,
+     "track_feet": 0.694,
+     "gait_contact": 0.835,
+     "success_se": 0.087
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.908,
+    "com_off": 0.256,
+    "face_hips": 0.845,
+    "track": -0.085,
+    "track_body": -0.151,
+    "track_feet": 0.001,
+    "gait_contact": 0.012,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.898,
+      "com_off": 0.258,
+      "face_hips": 0.775,
+      "track": -0.109,
+      "track_body": -0.189,
+      "track_feet": -0.011,
+      "gait_contact": -0.023,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.915,
+      "com_off": 0.265,
+      "face_hips": 0.848,
+      "track": -0.186,
+      "track_body": -0.312,
+      "track_feet": -0.056,
+      "gait_contact": 0.055,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.895,
+      "com_off": 0.235,
+      "face_hips": 0.85,
+      "track": 0.02,
+      "track_body": -0.027,
+      "track_feet": 0.108,
+      "gait_contact": -0.008,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.888,
+      "com_off": 0.272,
+      "face_hips": 0.872,
+      "track": -0.133,
+      "track_body": -0.183,
+      "track_feet": -0.068,
+      "gait_contact": -0.004,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.944,
+      "com_off": 0.248,
+      "face_hips": 0.879,
+      "track": -0.015,
+      "track_body": -0.042,
+      "track_feet": 0.032,
+      "gait_contact": 0.041,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "walk_backward": {
+   "passes": true,
+   "gate_score": 1.11,
+   "own_gate_score": -0.513,
+   "forgotten": false,
+   "forgotten_by": "paired +1.00 +- 0.02",
+   "success": 1.0,
+   "height": 1.0,
+   "com_off": 0.037,
+   "face_hips": 0.997,
+   "track": 0.68,
+   "track_body": 0.633,
+   "track_feet": 0.732,
+   "gait_contact": 0.77,
+   "success_se": 0.039,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.037,
+     "face_hips": 0.998,
+     "track": 0.702,
+     "track_body": 0.644,
+     "track_feet": 0.763,
+     "gait_contact": 0.778,
+     "success_se": 0.087
+    },
+    "giant": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.033,
+     "face_hips": 0.998,
+     "track": 0.555,
+     "track_body": 0.495,
+     "track_feet": 0.616,
+     "gait_contact": 0.723,
+     "success_se": 0.087
+    },
+    "tiny": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.035,
+     "face_hips": 0.998,
+     "track": 0.746,
+     "track_body": 0.716,
+     "track_feet": 0.779,
+     "gait_contact": 0.817,
+     "success_se": 0.087
+    },
+    "tall_light": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.043,
+     "face_hips": 0.995,
+     "track": 0.7,
+     "track_body": 0.656,
+     "track_feet": 0.751,
+     "gait_contact": 0.781,
+     "success_se": 0.087
+    },
+    "short_heavy": {
+     "success": 1.0,
+     "height": 0.999,
+     "com_off": 0.036,
+     "face_hips": 0.993,
+     "track": 0.697,
+     "track_body": 0.653,
+     "track_feet": 0.749,
+     "gait_contact": 0.754,
+     "success_se": 0.087
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.948,
+    "com_off": 0.322,
+    "face_hips": 0.797,
+    "track": -0.155,
+    "track_body": -0.275,
+    "track_feet": -0.029,
+    "gait_contact": 0.128,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.944,
+      "com_off": 0.312,
+      "face_hips": 0.789,
+      "track": -0.072,
+      "track_body": -0.303,
+      "track_feet": 0.165,
+      "gait_contact": 0.145,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.966,
+      "com_off": 0.313,
+      "face_hips": 0.82,
+      "track": -0.181,
+      "track_body": -0.335,
+      "track_feet": -0.015,
+      "gait_contact": 0.13,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.947,
+      "com_off": 0.29,
+      "face_hips": 0.781,
+      "track": -0.11,
+      "track_body": -0.234,
+      "track_feet": 0.024,
+      "gait_contact": 0.147,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.948,
+      "com_off": 0.356,
+      "face_hips": 0.795,
+      "track": -0.156,
+      "track_body": -0.273,
+      "track_feet": -0.038,
+      "gait_contact": 0.137,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.933,
+      "com_off": 0.341,
+      "face_hips": 0.799,
+      "track": -0.256,
+      "track_body": -0.229,
+      "track_feet": -0.283,
+      "gait_contact": 0.081,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "strafe": {
+   "passes": false,
+   "gate_score": 0.458,
+   "own_gate_score": -0.542,
+   "forgotten": false,
+   "forgotten_by": "paired +0.94 +- 0.03",
+   "success": 0.94,
+   "height": 0.998,
+   "com_off": 0.062,
+   "face_hips": 0.991,
+   "track": 0.444,
+   "track_body": 0.348,
+   "track_feet": 0.545,
+   "gait_contact": 0.729,
+   "success_se": 0.047,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.048,
+     "face_hips": 0.998,
+     "track": 0.441,
+     "track_body": 0.349,
+     "track_feet": 0.534,
+     "gait_contact": 0.754,
+     "success_se": 0.087
+    },
+    "giant": {
+     "success": 0.8,
+     "height": 0.993,
+     "com_off": 0.098,
+     "face_hips": 0.976,
+     "track": 0.229,
+     "track_body": 0.119,
+     "track_feet": 0.343,
+     "gait_contact": 0.642,
+     "success_se": 0.137
+    },
+    "tiny": {
+     "success": 0.9,
+     "height": 0.998,
+     "com_off": 0.054,
+     "face_hips": 0.99,
+     "track": 0.523,
+     "track_body": 0.435,
+     "track_feet": 0.614,
+     "gait_contact": 0.749,
+     "success_se": 0.118
+    },
+    "tall_light": {
+     "success": 1.0,
+     "height": 1.0,
+     "com_off": 0.058,
+     "face_hips": 0.996,
+     "track": 0.495,
+     "track_body": 0.416,
+     "track_feet": 0.579,
+     "gait_contact": 0.743,
+     "success_se": 0.087
+    },
+    "short_heavy": {
+     "success": 1.0,
+     "height": 0.999,
+     "com_off": 0.053,
+     "face_hips": 0.996,
+     "track": 0.535,
+     "track_body": 0.42,
+     "track_feet": 0.653,
+     "gait_contact": 0.755,
+     "success_se": 0.087
+    }
+   },
+   "own": {
+    "success": 0.0,
+    "height": 0.939,
+    "com_off": 0.285,
+    "face_hips": 0.796,
+    "track": -0.196,
+    "track_body": -0.23,
+    "track_feet": -0.137,
+    "gait_contact": 0.152,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.937,
+      "com_off": 0.276,
+      "face_hips": 0.787,
+      "track": -0.206,
+      "track_body": -0.186,
+      "track_feet": -0.196,
+      "gait_contact": 0.137,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.96,
+      "com_off": 0.268,
+      "face_hips": 0.842,
+      "track": -0.271,
+      "track_body": -0.37,
+      "track_feet": -0.161,
+      "gait_contact": 0.163,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.938,
+      "com_off": 0.254,
+      "face_hips": 0.785,
+      "track": -0.141,
+      "track_body": -0.215,
+      "track_feet": -0.045,
+      "gait_contact": 0.2,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.928,
+      "com_off": 0.377,
+      "face_hips": 0.74,
+      "track": -0.186,
+      "track_body": -0.189,
+      "track_feet": -0.145,
+      "gait_contact": 0.078,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.93,
+      "com_off": 0.248,
+      "face_hips": 0.827,
+      "track": -0.178,
+      "track_body": -0.19,
+      "track_feet": -0.137,
+      "gait_contact": 0.18,
+      "success_se": 0.087
+     }
+    }
+   }
+  },
+  "walk_perturbed": {
+   "passes": false,
+   "gate_score": 0.833,
+   "own_gate_score": -0.974,
+   "forgotten": false,
+   "forgotten_by": "paired +0.80 +- 0.05",
+   "success": 0.8,
+   "height": 0.996,
+   "com_off": 0.069,
+   "face_hips": 0.966,
+   "track": 0.526,
+   "track_body": 0.525,
+   "track_feet": 0.544,
+   "gait_contact": 0.758,
+   "success_se": 0.058,
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 1.0,
+     "height": 0.999,
+     "com_off": 0.054,
+     "face_hips": 0.988,
+     "track": 0.549,
+     "track_body": 0.553,
+     "track_feet": 0.556,
+     "gait_contact": 0.803,
+     "success_se": 0.087
+    },
+    "giant": {
+     "success": 0.5,
+     "height": 0.995,
+     "com_off": 0.089,
+     "face_hips": 0.93,
+     "track": 0.354,
+     "track_body": 0.335,
+     "track_feet": 0.397,
+     "gait_contact": 0.656,
+     "success_se": 0.158
+    },
+    "tiny": {
+     "success": 0.8,
+     "height": 0.991,
+     "com_off": 0.076,
+     "face_hips": 0.967,
+     "track": 0.575,
+     "track_body": 0.578,
+     "track_feet": 0.591,
+     "gait_contact": 0.755,
+     "success_se": 0.137
+    },
+    "tall_light": {
+     "success": 0.9,
+     "height": 0.999,
+     "com_off": 0.063,
+     "face_hips": 0.974,
+     "track": 0.568,
+     "track_body": 0.567,
+     "track_feet": 0.582,
+     "gait_contact": 0.789,
+     "success_se": 0.118
+    },
+    "short_heavy": {
+     "success": 0.8,
+     "height": 0.998,
+     "com_off": 0.061,
+     "face_hips": 0.975,
+     "track": 0.584,
+     "track_body": 0.593,
+     "track_feet": 0.594,
+     "gait_contact": 0.785,
+     "success_se": 0.137
+    }
+   },
+   "push_difficulty": 0.6,
+   "own": {
+    "success": 0.0,
+    "height": 0.905,
+    "com_off": 0.258,
+    "face_hips": 0.826,
+    "track": -0.339,
+    "track_body": -0.435,
+    "track_feet": -0.231,
+    "gait_contact": 0.241,
+    "success_se": 0.039,
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "height": 0.896,
+      "com_off": 0.24,
+      "face_hips": 0.865,
+      "track": -0.248,
+      "track_body": -0.304,
+      "track_feet": -0.18,
+      "gait_contact": 0.259,
+      "success_se": 0.087
+     },
+     "giant": {
+      "success": 0.0,
+      "height": 0.944,
+      "com_off": 0.263,
+      "face_hips": 0.83,
+      "track": -0.384,
+      "track_body": -0.446,
+      "track_feet": -0.318,
+      "gait_contact": 0.253,
+      "success_se": 0.087
+     },
+     "tiny": {
+      "success": 0.0,
+      "height": 0.885,
+      "com_off": 0.216,
+      "face_hips": 0.856,
+      "track": -0.341,
+      "track_body": -0.403,
+      "track_feet": -0.272,
+      "gait_contact": 0.306,
+      "success_se": 0.087
+     },
+     "tall_light": {
+      "success": 0.0,
+      "height": 0.889,
+      "com_off": 0.321,
+      "face_hips": 0.809,
+      "track": -0.332,
+      "track_body": -0.496,
+      "track_feet": -0.159,
+      "gait_contact": 0.201,
+      "success_se": 0.087
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "height": 0.909,
+      "com_off": 0.249,
+      "face_hips": 0.772,
+      "track": -0.389,
+      "track_body": -0.524,
+      "track_feet": -0.224,
+      "gait_contact": 0.186,
+      "success_se": 0.087
+     }
+    },
+    "push_difficulty": 0.6
+   }
+  },
+  "crouch_walk": {
+   "passes": false,
+   "gate_score": 0.778,
+   "own_gate_score": -1.018,
+   "forgotten": false,
+   "forgotten_by": "paired +0.60 +- 0.08",
+   "success": 0.597,
+   "head_lat": 0.1,
+   "face_hips": 0.971,
+   "track": 0.388,
+   "track_body": 0.314,
+   "track_feet": 0.475,
+   "gait_contact": 0.487,
+   "height": 0.849,
+   "height_cmd": 0.866,
+   "height_err": 0.027,
+   "height_hold": 0.794,
+   "height_err_mean": 0.025,
+   "success_se": 0.069,
+   "types": {
+    "forward": 0.6,
+    "backward": 0.667,
+    "strafe": 0.533,
+    "still": 0.6
+   },
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 0.717,
+     "head_lat": 0.106,
+     "face_hips": 0.956,
+     "track": 0.335,
+     "track_body": 0.257,
+     "track_feet": 0.429,
+     "gait_contact": 0.441,
+     "height": 0.845,
+     "height_cmd": 0.857,
+     "height_err": 0.022,
+     "height_hold": 0.855,
+     "height_err_mean": 0.021,
+     "types": {
+      "forward": 0.667,
+      "backward": 0.667,
+      "strafe": 0.667,
+      "still": 1.0
+     },
+     "success_se": 0.156
+    },
+    "giant": {
+     "success": 0.467,
+     "head_lat": 0.104,
+     "face_hips": 0.975,
+     "track": 0.322,
+     "track_body": 0.222,
+     "track_feet": 0.428,
+     "gait_contact": 0.441,
+     "height": 0.793,
+     "height_cmd": 0.805,
+     "height_err": 0.03,
+     "height_hold": 0.783,
+     "height_err_mean": 0.025,
+     "types": {
+      "forward": 0.667,
+      "backward": 0.667,
+      "strafe": 0.333,
+      "still": 0.0
+     },
+     "success_se": 0.156
+    },
+    "tiny": {
+     "success": 0.7,
+     "head_lat": 0.083,
+     "face_hips": 0.985,
+     "track": 0.423,
+     "track_body": 0.359,
+     "track_feet": 0.494,
+     "gait_contact": 0.53,
+     "height": 0.847,
+     "height_cmd": 0.863,
+     "height_err": 0.021,
+     "height_hold": 0.852,
+     "height_err_mean": 0.018,
+     "types": {
+      "forward": 0.667,
+      "backward": 1.0,
+      "strafe": 0.333,
+      "still": 1.0
+     },
+     "success_se": 0.151
+    },
+    "tall_light": {
+     "success": 0.567,
+     "head_lat": 0.122,
+     "face_hips": 0.957,
+     "track": 0.471,
+     "track_body": 0.416,
+     "track_feet": 0.551,
+     "gait_contact": 0.508,
+     "height": 0.874,
+     "height_cmd": 0.898,
+     "height_err": 0.036,
+     "height_hold": 0.692,
+     "height_err_mean": 0.036,
+     "types": {
+      "forward": 0.333,
+      "backward": 0.667,
+      "strafe": 1.0,
+      "still": 0.0
+     },
+     "success_se": 0.148
+    },
+    "short_heavy": {
+     "success": 0.533,
+     "head_lat": 0.085,
+     "face_hips": 0.981,
+     "track": 0.391,
+     "track_body": 0.315,
+     "track_feet": 0.471,
+     "gait_contact": 0.516,
+     "height": 0.886,
+     "height_cmd": 0.908,
+     "height_err": 0.029,
+     "height_hold": 0.79,
+     "height_err_mean": 0.025,
+     "types": {
+      "forward": 0.667,
+      "backward": 0.333,
+      "strafe": 0.333,
+      "still": 1.0
+     },
+     "success_se": 0.156
+    }
+   },
+   "push_difficulty": 0.6,
+   "own": {
+    "success": 0.0,
+    "head_lat": 0.251,
+    "face_hips": 0.77,
+    "track": -0.319,
+    "track_body": -0.434,
+    "track_feet": -0.198,
+    "gait_contact": 0.157,
+    "height": 0.875,
+    "height_cmd": 0.897,
+    "height_err": 0.102,
+    "height_hold": 0.415,
+    "height_err_mean": 0.053,
+    "success_se": 0.06,
+    "types": {
+     "forward": 0.0,
+     "backward": 0.0,
+     "strafe": 0.0,
+     "still": 0.0
+    },
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "head_lat": 0.215,
+      "face_hips": 0.795,
+      "track": -0.319,
+      "track_body": -0.42,
+      "track_feet": -0.212,
+      "gait_contact": 0.188,
+      "height": 0.873,
+      "height_cmd": 0.87,
+      "height_err": 0.099,
+      "height_hold": 0.375,
+      "height_err_mean": 0.057,
+      "types": {
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.134
+     },
+     "giant": {
+      "success": 0.0,
+      "head_lat": 0.279,
+      "face_hips": 0.854,
+      "track": -0.284,
+      "track_body": -0.38,
+      "track_feet": -0.182,
+      "gait_contact": 0.155,
+      "height": 0.879,
+      "height_cmd": 0.861,
+      "height_err": 0.105,
+      "height_hold": 0.347,
+      "height_err_mean": 0.066,
+      "types": {
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.134
+     },
+     "tiny": {
+      "success": 0.0,
+      "head_lat": 0.232,
+      "face_hips": 0.704,
+      "track": -0.352,
+      "track_body": -0.5,
+      "track_feet": -0.195,
+      "gait_contact": 0.13,
+      "height": 0.861,
+      "height_cmd": 0.888,
+      "height_err": 0.107,
+      "height_hold": 0.402,
+      "height_err_mean": 0.054,
+      "types": {
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.134
+     },
+     "tall_light": {
+      "success": 0.0,
+      "head_lat": 0.328,
+      "face_hips": 0.705,
+      "track": -0.356,
+      "track_body": -0.487,
+      "track_feet": -0.217,
+      "gait_contact": 0.133,
+      "height": 0.887,
+      "height_cmd": 0.928,
+      "height_err": 0.099,
+      "height_hold": 0.465,
+      "height_err_mean": 0.045,
+      "types": {
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.134
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "head_lat": 0.202,
+      "face_hips": 0.79,
+      "track": -0.285,
+      "track_body": -0.382,
+      "track_feet": -0.185,
+      "gait_contact": 0.181,
+      "height": 0.873,
+      "height_cmd": 0.938,
+      "height_err": 0.098,
+      "height_hold": 0.485,
+      "height_err_mean": 0.044,
+      "types": {
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.134
+     }
+    },
+    "push_difficulty": 0.6
+   }
+  },
+  "harder_perturbed": {
+   "passes": false,
+   "gate_score": 0.258,
+   "own_gate_score": -0.922,
+   "forgotten": false,
+   "forgotten_by": "paired +0.28 +- 0.05",
+   "success": 0.279,
+   "head_lat": 0.129,
+   "face_hips": 0.953,
+   "track": 0.375,
+   "track_body": 0.283,
+   "track_feet": 0.478,
+   "gait_contact": 0.323,
+   "height": 0.84,
+   "height_cmd": 0.867,
+   "height_err": 0.037,
+   "height_hold": 0.741,
+   "height_err_mean": 0.025,
+   "hands_released": 0.973,
+   "success_se": 0.046,
+   "types": {
+    "shikiri": 0.28,
+    "forward": 0.32,
+    "backward": 0.25,
+    "strafe": 0.2,
+    "still": 0.4
+   },
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 0.237,
+     "head_lat": 0.134,
+     "face_hips": 0.958,
+     "track": 0.392,
+     "track_body": 0.291,
+     "track_feet": 0.506,
+     "gait_contact": 0.336,
+     "height": 0.839,
+     "height_cmd": 0.864,
+     "height_err": 0.032,
+     "height_hold": 0.784,
+     "height_err_mean": 0.022,
+     "hands_released": 0.971,
+     "types": {
+      "shikiri": 0.4,
+      "forward": 0.4,
+      "backward": 0.25,
+      "strafe": 0.0,
+      "still": 0.0
+     },
+     "success_se": 0.102
+    },
+    "giant": {
+     "success": 0.361,
+     "head_lat": 0.108,
+     "face_hips": 0.968,
+     "track": 0.412,
+     "track_body": 0.337,
+     "track_feet": 0.5,
+     "gait_contact": 0.323,
+     "height": 0.8,
+     "height_cmd": 0.826,
+     "height_err": 0.038,
+     "height_hold": 0.713,
+     "height_err_mean": 0.028,
+     "hands_released": 0.979,
+     "types": {
+      "shikiri": 0.4,
+      "forward": 0.2,
+      "backward": 0.25,
+      "strafe": 0.5,
+      "still": 0.5
+     },
+     "success_se": 0.109
+    },
+    "tiny": {
+     "success": 0.314,
+     "head_lat": 0.12,
+     "face_hips": 0.946,
+     "track": 0.426,
+     "track_body": 0.351,
+     "track_feet": 0.513,
+     "gait_contact": 0.322,
+     "height": 0.867,
+     "height_cmd": 0.891,
+     "height_err": 0.037,
+     "height_hold": 0.774,
+     "height_err_mean": 0.021,
+     "hands_released": 0.977,
+     "types": {
+      "shikiri": 0.4,
+      "forward": 0.2,
+      "backward": 0.0,
+      "strafe": 0.5,
+      "still": 0.5
+     },
+     "success_se": 0.105
+    },
+    "tall_light": {
+     "success": 0.29,
+     "head_lat": 0.151,
+     "face_hips": 0.955,
+     "track": 0.371,
+     "track_body": 0.292,
+     "track_feet": 0.46,
+     "gait_contact": 0.312,
+     "height": 0.829,
+     "height_cmd": 0.862,
+     "height_err": 0.04,
+     "height_hold": 0.702,
+     "height_err_mean": 0.029,
+     "hands_released": 0.974,
+     "types": {
+      "shikiri": 0.2,
+      "forward": 0.4,
+      "backward": 0.5,
+      "strafe": 0.0,
+      "still": 0.5
+     },
+     "success_se": 0.103
+    },
+    "short_heavy": {
+     "success": 0.193,
+     "head_lat": 0.131,
+     "face_hips": 0.941,
+     "track": 0.273,
+     "track_body": 0.145,
+     "track_feet": 0.408,
+     "gait_contact": 0.32,
+     "height": 0.866,
+     "height_cmd": 0.892,
+     "height_err": 0.04,
+     "height_hold": 0.73,
+     "height_err_mean": 0.024,
+     "hands_released": 0.964,
+     "types": {
+      "shikiri": 0.0,
+      "forward": 0.4,
+      "backward": 0.25,
+      "strafe": 0.0,
+      "still": 0.5
+     },
+     "success_se": 0.096
+    }
+   },
+   "push_difficulty": 0.8,
+   "own": {
+    "success": 0.0,
+    "head_lat": 0.239,
+    "face_hips": 0.849,
+    "track": -0.203,
+    "track_body": -0.239,
+    "track_feet": -0.157,
+    "gait_contact": 0.085,
+    "height": 0.874,
+    "height_cmd": 0.875,
+    "height_err": 0.112,
+    "height_hold": 0.36,
+    "height_err_mean": 0.058,
+    "hands_released": 0.889,
+    "success_se": 0.037,
+    "types": {
+     "shikiri": 0.0,
+     "forward": 0.0,
+     "backward": 0.0,
+     "strafe": 0.0,
+     "still": 0.0
+    },
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.0,
+      "head_lat": 0.241,
+      "face_hips": 0.85,
+      "track": -0.144,
+      "track_body": -0.196,
+      "track_feet": -0.081,
+      "gait_contact": 0.095,
+      "height": 0.879,
+      "height_cmd": 0.874,
+      "height_err": 0.114,
+      "height_hold": 0.334,
+      "height_err_mean": 0.067,
+      "hands_released": 0.904,
+      "types": {
+       "shikiri": 0.0,
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.083
+     },
+     "giant": {
+      "success": 0.0,
+      "head_lat": 0.273,
+      "face_hips": 0.862,
+      "track": -0.234,
+      "track_body": -0.255,
+      "track_feet": -0.201,
+      "gait_contact": 0.121,
+      "height": 0.856,
+      "height_cmd": 0.822,
+      "height_err": 0.114,
+      "height_hold": 0.327,
+      "height_err_mean": 0.058,
+      "hands_released": 0.824,
+      "types": {
+       "shikiri": 0.0,
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.083
+     },
+     "tiny": {
+      "success": 0.0,
+      "head_lat": 0.196,
+      "face_hips": 0.796,
+      "track": -0.111,
+      "track_body": -0.142,
+      "track_feet": -0.067,
+      "gait_contact": 0.066,
+      "height": 0.889,
+      "height_cmd": 0.899,
+      "height_err": 0.107,
+      "height_hold": 0.399,
+      "height_err_mean": 0.059,
+      "hands_released": 0.935,
+      "types": {
+       "shikiri": 0.0,
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.083
+     },
+     "tall_light": {
+      "success": 0.0,
+      "head_lat": 0.264,
+      "face_hips": 0.861,
+      "track": -0.323,
+      "track_body": -0.32,
+      "track_feet": -0.322,
+      "gait_contact": 0.093,
+      "height": 0.869,
+      "height_cmd": 0.874,
+      "height_err": 0.117,
+      "height_hold": 0.356,
+      "height_err_mean": 0.058,
+      "hands_released": 0.879,
+      "types": {
+       "shikiri": 0.0,
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.083
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "head_lat": 0.22,
+      "face_hips": 0.875,
+      "track": -0.201,
+      "track_body": -0.28,
+      "track_feet": -0.115,
+      "gait_contact": 0.051,
+      "height": 0.876,
+      "height_cmd": 0.909,
+      "height_err": 0.109,
+      "height_hold": 0.384,
+      "height_err_mean": 0.05,
+      "hands_released": 0.902,
+      "types": {
+       "shikiri": 0.0,
+       "forward": 0.0,
+       "backward": 0.0,
+       "strafe": 0.0,
+       "still": 0.0
+      },
+      "success_se": 0.083
+     }
+    },
+    "push_difficulty": 0.8
+   }
+  },
+  "recover": {
+   "passes": false,
+   "gate_score": 0.498,
+   "own_gate_score": 0.0,
+   "forgotten": false,
+   "forgotten_by": "paired +0.36 +- 0.05",
+   "success": 0.369,
+   "head_lat": 0.258,
+   "face_hips": 0.922,
+   "track": 0.86,
+   "track_body": 0.913,
+   "track_feet": 0.957,
+   "gait_contact": 0.0,
+   "height": 0.788,
+   "height_cmd": 0.86,
+   "height_err": 0.081,
+   "height_hold": 0.586,
+   "height_err_mean": 0.039,
+   "tip_k": -0.124,
+   "xcom_out": 0.306,
+   "success_se": 0.046,
+   "types": {
+    "catch": 0.56,
+    "catch_side": 0.3,
+    "angled": 0.457,
+    "pressed": 0.133
+   },
+   "body_difficulty": 1.0,
+   "bodies": {
+    "median": {
+     "success": 0.347,
+     "head_lat": 0.286,
+     "face_hips": 0.917,
+     "track": 0.869,
+     "track_body": 0.934,
+     "track_feet": 0.965,
+     "gait_contact": 0.0,
+     "height": 0.78,
+     "height_cmd": 0.861,
+     "height_err": 0.09,
+     "height_hold": 0.559,
+     "height_err_mean": 0.042,
+     "tip_k": -0.114,
+     "xcom_out": 0.333,
+     "types": {
+      "catch": 0.6,
+      "catch_side": 0.0,
+      "angled": 0.429,
+      "pressed": 0.167
+     },
+     "success_se": 0.105
+    },
+    "giant": {
+     "success": 0.299,
+     "head_lat": 0.262,
+     "face_hips": 0.949,
+     "track": 0.907,
+     "track_body": 0.938,
+     "track_feet": 0.977,
+     "gait_contact": 0.0,
+     "height": 0.73,
+     "height_cmd": 0.8,
+     "height_err": 0.079,
+     "height_hold": 0.588,
+     "height_err_mean": 0.039,
+     "tip_k": -0.15,
+     "xcom_out": 0.312,
+     "types": {
+      "catch": 0.2,
+      "catch_side": 0.0,
+      "angled": 0.571,
+      "pressed": 0.167
+     },
+     "success_se": 0.103
+    },
+    "tiny": {
+     "success": 0.399,
+     "head_lat": 0.239,
+     "face_hips": 0.89,
+     "track": 0.796,
+     "track_body": 0.88,
+     "track_feet": 0.924,
+     "gait_contact": 0.0,
+     "height": 0.813,
+     "height_cmd": 0.883,
+     "height_err": 0.076,
+     "height_hold": 0.65,
+     "height_err_mean": 0.033,
+     "tip_k": -0.117,
+     "xcom_out": 0.307,
+     "types": {
+      "catch": 0.8,
+      "catch_side": 0.5,
+      "angled": 0.429,
+      "pressed": 0.0
+     },
+     "success_se": 0.099
+    },
+    "tall_light": {
+     "success": 0.45,
+     "head_lat": 0.253,
+     "face_hips": 0.919,
+     "track": 0.846,
+     "track_body": 0.896,
+     "track_feet": 0.95,
+     "gait_contact": 0.0,
+     "height": 0.789,
+     "height_cmd": 0.859,
+     "height_err": 0.078,
+     "height_hold": 0.557,
+     "height_err_mean": 0.043,
+     "tip_k": -0.132,
+     "xcom_out": 0.273,
+     "types": {
+      "catch": 0.6,
+      "catch_side": 0.5,
+      "angled": 0.714,
+      "pressed": 0.0
+     },
+     "success_se": 0.099
+    },
+    "short_heavy": {
+     "success": 0.349,
+     "head_lat": 0.252,
+     "face_hips": 0.934,
+     "track": 0.88,
+     "track_body": 0.916,
+     "track_feet": 0.968,
+     "gait_contact": 0.0,
+     "height": 0.827,
+     "height_cmd": 0.899,
+     "height_err": 0.084,
+     "height_hold": 0.575,
+     "height_err_mean": 0.038,
+     "tip_k": -0.108,
+     "xcom_out": 0.303,
+     "types": {
+      "catch": 0.6,
+      "catch_side": 0.5,
+      "angled": 0.143,
+      "pressed": 0.333
+     },
+     "success_se": 0.104
+    }
+   },
+   "own": {
+    "success": 0.01,
+    "head_lat": 0.406,
+    "face_hips": 0.775,
+    "track": 0.726,
+    "track_body": 0.919,
+    "track_feet": 0.944,
+    "gait_contact": 0.0,
+    "height": 0.82,
+    "height_cmd": 0.861,
+    "height_err": 0.116,
+    "height_hold": 0.399,
+    "height_err_mean": 0.058,
+    "tip_k": -0.124,
+    "xcom_out": 0.417,
+    "success_se": 0.035,
+    "types": {
+     "catch": 0.0,
+     "catch_side": 0.0,
+     "angled": 0.029,
+     "pressed": 0.0
+    },
+    "body_difficulty": 1.0,
+    "bodies": {
+     "median": {
+      "success": 0.05,
+      "head_lat": 0.412,
+      "face_hips": 0.769,
+      "track": 0.707,
+      "track_body": 0.913,
+      "track_feet": 0.943,
+      "gait_contact": 0.0,
+      "height": 0.795,
+      "height_cmd": 0.863,
+      "height_err": 0.129,
+      "height_hold": 0.395,
+      "height_err_mean": 0.058,
+      "tip_k": -0.114,
+      "xcom_out": 0.406,
+      "types": {
+       "catch": 0.0,
+       "catch_side": 0.0,
+       "angled": 0.143,
+       "pressed": 0.0
+      },
+      "success_se": 0.085
+     },
+     "giant": {
+      "success": 0.0,
+      "head_lat": 0.445,
+      "face_hips": 0.815,
+      "track": 0.796,
+      "track_body": 0.97,
+      "track_feet": 0.972,
+      "gait_contact": 0.0,
+      "height": 0.782,
+      "height_cmd": 0.8,
+      "height_err": 0.11,
+      "height_hold": 0.406,
+      "height_err_mean": 0.057,
+      "tip_k": -0.15,
+      "xcom_out": 0.414,
+      "types": {
+       "catch": 0.0,
+       "catch_side": 0.0,
+       "angled": 0.0,
+       "pressed": 0.0
+      },
+      "success_se": 0.077
+     },
+     "tiny": {
+      "success": 0.0,
+      "head_lat": 0.367,
+      "face_hips": 0.772,
+      "track": 0.73,
+      "track_body": 0.917,
+      "track_feet": 0.951,
+      "gait_contact": 0.0,
+      "height": 0.823,
+      "height_cmd": 0.884,
+      "height_err": 0.12,
+      "height_hold": 0.387,
+      "height_err_mean": 0.06,
+      "tip_k": -0.117,
+      "xcom_out": 0.442,
+      "types": {
+       "catch": 0.0,
+       "catch_side": 0.0,
+       "angled": 0.0,
+       "pressed": 0.0
+      },
+      "success_se": 0.077
+     },
+     "tall_light": {
+      "success": 0.0,
+      "head_lat": 0.432,
+      "face_hips": 0.769,
+      "track": 0.676,
+      "track_body": 0.844,
+      "track_feet": 0.889,
+      "gait_contact": 0.0,
+      "height": 0.864,
+      "height_cmd": 0.861,
+      "height_err": 0.111,
+      "height_hold": 0.389,
+      "height_err_mean": 0.059,
+      "tip_k": -0.132,
+      "xcom_out": 0.398,
+      "types": {
+       "catch": 0.0,
+       "catch_side": 0.0,
+       "angled": 0.0,
+       "pressed": 0.0
+      },
+      "success_se": 0.077
+     },
+     "short_heavy": {
+      "success": 0.0,
+      "head_lat": 0.374,
+      "face_hips": 0.748,
+      "track": 0.723,
+      "track_body": 0.949,
+      "track_feet": 0.963,
+      "gait_contact": 0.0,
+      "height": 0.837,
+      "height_cmd": 0.896,
+      "height_err": 0.112,
+      "height_hold": 0.415,
+      "height_err_mean": 0.055,
+      "tip_k": -0.108,
+      "xcom_out": 0.424,
+      "types": {
+       "catch": 0.0,
+       "catch_side": 0.0,
+       "angled": 0.0,
+       "pressed": 0.0
+      },
+      "success_se": 0.077
+     }
+    }
+   }
+  }
+ }
+}

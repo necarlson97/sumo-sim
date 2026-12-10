@@ -579,7 +579,10 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
                                    env=env_for(p["switches"]), stdout=log, stderr=subprocess.STDOUT))
     codes = [pr.wait() for pr in ps]
     set_status(name, trained=now(), train_exit=dict(zip(plan, codes)))
-    missing = [a for a, p in plan.items() if not os.path.exists(os.path.join(p["dir"], "latest.zip"))]
+    crashed = [a for a, c in zip(plan, codes) if c != 0]
+    if crashed:     # (its folder still holds the start's latest.zip: judged, it would pass as an arm that learned nothing)
+        raise RuntimeError(f"arms {crashed} exited with an error (train_<arm>.txt)")
+    missing =[a for a, p in plan.items() if not os.path.exists(os.path.join(p["dir"], "latest.zip"))]
     if missing:
         raise RuntimeError(f"arms {missing} left no latest.zip (train_<arm>.txt)")
 

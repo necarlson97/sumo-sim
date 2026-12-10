@@ -154,8 +154,10 @@ func _ready() -> void:
 		get_tree().root.theme = Style.theme()
 	if interview_path == "" and not embedded:
 		interview_path = SceneSwitcher.newest_interview()      # (none given: the newest built)
-	doc = JSON.parse_string(FileAccess.get_file_as_string(interview_path)) if interview_path != "" else null
-	if not doc is Dictionary:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(interview_path)) if interview_path != "" else null
+	if parsed is Dictionary:
+		doc = parsed
+	else:     # (doc is typed: a failed parse's null can't go in it, which stopped _ready here)
 		push_error("interview: no --interview=PATH (or it didn't parse): %s" % interview_path)
 		doc = {}
 	venue = str(venue_arg) if venue_arg != null else str(doc.get("venue", ""))
@@ -428,14 +430,25 @@ func _build_camera() -> void:
 func _build_audio() -> void:
 	audio = AudioStreamPlayer.new()
 	add_child(audio)
-	var p := str(doc.get("audio", ""))
+	var p := _family_audio(doc)
 	if p != "" and FileAccess.file_exists(p):
 		audio.stream = AudioStreamWAV.load_from_file(p)
 	q_audio = AudioStreamPlayer.new()
 	add_child(q_audio)
-	var qp := str(_q.get("audio", ""))
+	var qp := _family_audio(_q)
 	if use_ann and qp != "" and FileAccess.file_exists(qp):
 		q_audio.stream = AudioStreamWAV.load_from_file(qp)
+
+
+## A line's WAV in the sound family `--sound-family=` names (bebebese renders one per family:
+## "audio_families"), else its "audio" (the default family's).
+static func _family_audio(d: Dictionary) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sound-family="):
+			var p := str(d.get("audio_families", {}).get(a.get_slice("=", 1), ""))
+			if p != "":
+				return p
+	return str(d.get("audio", ""))
 
 
 func _build_ui() -> void:
@@ -593,6 +606,8 @@ func _process(delta: float) -> void:
 			DirAccess.make_dir_recursive_absolute((shot["path"] as String).get_base_dir())
 			get_viewport().get_texture().get_image().save_png(shot["path"])
 			get_tree().quit()
+		return
+	if audio == null or q_audio == null:     # the script reloaded under a running scene: members reset
 		return
 	var t := _t + delta
 	if not _q_playing and t >= _q_start and q_audio.stream:

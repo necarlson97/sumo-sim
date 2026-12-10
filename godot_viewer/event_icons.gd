@@ -402,7 +402,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			sr.free()
 		var dh := DrillHelp.new()
 		var dummy: String = str(data.get("props", [prefixes[0]])[0]) if not (data.get("props", []) as Array).is_empty() else opponent.call(prefixes[0])
-		if dh.setup(data, bodies, Style.gyoji_robe(skins), prefixes[0], colour.call(dummy)):
+		if dh.setup(data, bodies, Style.gyoji_robe(skins), prefixes[0], colour.call(dummy), colour.call(prefixes[0])):
 			add_child(dh)
 			drill_help = dh
 		else:

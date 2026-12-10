@@ -154,6 +154,21 @@ holding it, open farther out (`_belt_label_grip`), so the label doesn't teach cl
 belly on the way in. Labelled: ~96% of steps at hand-hold 1, ~59% at 0 (the rest are past
 `hand_help_dist`). Watch `train/imitate_gap_label` and the hand-hold 0 / gate win rates.
 
+Belt stalled there (gate ~0.25 for days). A probe (live latest, 2026-12-08, gate dials, unhelped,
+seeds 9100-9163) won 10 of 64: an advancing B (goto_opponent) walked A back 1-2.7 m and over in 21 of
+39, a standing B (stand_perturbed) went over off-slot in 13 of 25, and 6 stood holding B's belly to
+time up (+369 return, more than any win: belly holds paid hands-on and touching kept the stall clock
+away). And no helped episode ever let go: the sticky belt moved every near flesh hold onto the belt.
+So, since 2026-12-08 (`DrillsAll` `belt_*`, switches on `Drills`):
+- **the let-go** (`belt_letgo`): in helped belt episodes a hand holding them off the mawashi, farther
+  than the sticky belt's radius, opens (grip carried out through `apply_help`, imitated, "letgo").
+  Helped, training dials: 14 -> 22 of 64 (+9 / -1, p 0.02). Belt labels at weight 1.
+- belt's stall clock (`belt_stall_after` 5 s from first touch or the last belt hold) and hands-on pay
+  only for belt holds (`belt_hands_only`).
+- B: harder_perturbed standing (`belt_stand_stage`), and an advancing B stops and stands once touched
+  (`belt_adv_stop`): 10 -> 20 of 64 at the gate (A falls 25 -> 6, p 0.04). Standing B still goes over
+  in about half of its episodes: the walk-in shoves it over whatever stand policy it runs.
+
 drills_advanced's lift (since 2026-11-23) is the same idea taken further. Its arm help (the lift
 lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, the policy's walk-in
 having B down 0.4-0.9 s after the first hand caught, and the plan needs ~1.4 s from there. A

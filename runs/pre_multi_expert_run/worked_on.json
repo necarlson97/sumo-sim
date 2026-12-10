@@ -1,0 +1,340 @@
+{
+ "from": "median_drills_advanced",
+ "worked_on": {
+  "stand": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "shikiri_rise": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "stand_perturbed": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "walk_forward": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "walk_backward": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "strafe": {
+   "passed": true,
+   "difficulty": 1.0
+  },
+  "walk_perturbed": {
+   "passed": true,
+   "difficulty": 1.0,
+   "values": {
+    "push": 0.6,
+    "body": 1.0
+   }
+  },
+  "crouch_walk": {
+   "passed": true,
+   "difficulty": 1.0,
+   "values": {
+    "push": 0.6,
+    "depth": 0.65,
+    "hand_hold": -1.0,
+    "low_start": 0.0,
+    "press": -0.5,
+    "body": 1.0
+   }
+  },
+  "harder_perturbed": {
+   "passed": true,
+   "difficulty": 1.446,
+   "values": {
+    "push": 0.8892,
+    "body": 1.0
+   },
+   "types": {
+    "shikiri": {
+     "push": 0.9,
+     "body": 1.0
+    },
+    "forward": {
+     "push": 0.872,
+     "body": 1.0
+    },
+    "backward": {
+     "push": 0.876,
+     "body": 1.0
+    },
+    "strafe": {
+     "push": 0.9,
+     "body": 1.0
+    },
+    "still": {
+     "push": 0.9,
+     "body": 1.0
+    }
+   }
+  },
+  "goto_facing": {
+   "passed": true,
+   "difficulty": 1.5,
+   "values": {
+    "hand_hold": -1.0,
+    "body": 1.0
+   }
+  },
+  "goto_opponent": {
+   "passed": true,
+   "difficulty": 1.5,
+   "values": {
+    "hand_hold": -1.0,
+    "move": 1.0,
+    "body": 1.0
+   },
+   "types": {
+    "still": {
+     "hand_hold": -1.0,
+     "move": 1.0,
+     "body": 1.0
+    },
+    "moving": {
+     "hand_hold": -1.0,
+     "move": 1.0,
+     "body": 1.0
+    }
+   }
+  },
+  "drills_simple": {
+   "passed": true,
+   "difficulty": 1.5,
+   "values": {
+    "hand_hold": -1.0,
+    "strength": 1.0,
+    "style": 0.3,
+    "shikiri": 0.4,
+    "advance": 0.5,
+    "body": 1.0
+   },
+   "types": {
+    "push": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "body": 1.0
+    },
+    "pull": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "body": 1.0
+    },
+    "own": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "body": 1.0
+    }
+   }
+  },
+  "recover": {
+   "passed": false,
+   "difficulty": 1.0126,
+   "values": {
+    "tip": 0.35,
+    "lean": 0.3,
+    "angle": 30.0,
+    "reach": 0.3,
+    "release": 0.0076,
+    "hand_hold": 0.0,
+    "body": 1.0
+   },
+   "types": {
+    "catch": {
+     "tip": 0.305,
+     "lean": 0.278,
+     "angle": 28.0,
+     "reach": 0.275,
+     "release": -0.06,
+     "hand_hold": 0.2,
+     "body": 0.95
+    },
+    "angled": {
+     "tip": 0.35,
+     "lean": 0.3,
+     "angle": 30.0,
+     "reach": 0.3,
+     "release": 0.204,
+     "hand_hold": 0.0,
+     "body": 1.0
+    },
+    "pressed": {
+     "tip": 0.287,
+     "lean": 0.2692,
+     "angle": 27.2,
+     "reach": 0.265,
+     "release": -0.084,
+     "hand_hold": 0.28,
+     "body": 0.93
+    },
+    "catch_side": {
+     "tip": 0.179,
+     "lean": 0.2164,
+     "angle": 22.4,
+     "reach": 0.205,
+     "release": -0.228,
+     "hand_hold": 0.76,
+     "body": 0.81
+    }
+   }
+  },
+  "drills_advanced": {
+   "passed": false,
+   "difficulty": 0.7707,
+   "values": {
+    "hand_hold": -0.5414,
+    "strength": 0.9541,
+    "style": 0.4605,
+    "shikiri": 0.3083,
+    "advance": 0.4541,
+    "still_press": 0.6146,
+    "body": 0.8854
+   },
+   "types": {
+    "push": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "still_press": 0.5,
+     "body": 1.0
+    },
+    "pull": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "still_press": 0.5,
+     "body": 1.0
+    },
+    "pull_still": {
+     "hand_hold": -0.52,
+     "strength": 0.952,
+     "style": 0.468,
+     "shikiri": 0.304,
+     "advance": 0.452,
+     "still_press": 0.62,
+     "body": 0.88
+    },
+    "belt": {
+     "hand_hold": 0.16,
+     "strength": 0.884,
+     "style": 0.706,
+     "shikiri": 0.168,
+     "advance": 0.384,
+     "still_press": 0.79,
+     "body": 0.71
+    },
+    "strike": {
+     "hand_hold": 0.32,
+     "strength": 0.868,
+     "style": 0.762,
+     "shikiri": 0.136,
+     "advance": 0.368,
+     "still_press": 0.83,
+     "body": 0.67
+    },
+    "dodge": {
+     "hand_hold": 1.0,
+     "strength": 0.8,
+     "style": 1.0,
+     "shikiri": 0.0,
+     "advance": 0.3,
+     "still_press": 1.0,
+     "body": 0.5
+    },
+    "lift": {
+     "hand_hold": 0.72,
+     "strength": 0.828,
+     "style": 0.902,
+     "shikiri": 0.056,
+     "advance": 0.328,
+     "still_press": 0.93,
+     "body": 0.57
+    },
+    "own": {
+     "hand_hold": -1.0,
+     "strength": 1.0,
+     "style": 0.3,
+     "shikiri": 0.4,
+     "advance": 0.5,
+     "still_press": 0.5,
+     "body": 1.0
+    }
+   }
+  },
+  "run": {
+   "passed": true,
+   "difficulty": 1.2259,
+   "values": {
+    "speed": 0.4452,
+    "accel": 1.8485,
+    "push": 0.3678,
+    "lunge": 0.15,
+    "body": 1.0
+   },
+   "types": {
+    "ramp": {
+     "speed": 0.432,
+     "accel": 1.776,
+     "push": 0.348,
+     "lunge": 0.15,
+     "body": 1.0
+    },
+    "stand": {
+     "speed": 0.456,
+     "accel": 1.908,
+     "push": 0.384,
+     "lunge": 0.15,
+     "body": 1.0
+    },
+    "walking": {
+     "speed": 0.388,
+     "accel": 1.534,
+     "push": 0.282,
+     "lunge": 0.147,
+     "body": 0.97
+    },
+    "running": {
+     "speed": 0.5,
+     "accel": 2.15,
+     "push": 0.45,
+     "lunge": 0.15,
+     "body": 1.0
+    },
+    "shikiri": {
+     "speed": 0.44,
+     "accel": 1.82,
+     "push": 0.36,
+     "lunge": 0.15,
+     "body": 1.0
+    },
+    "lunge": {
+     "speed": 0.4292,
+     "accel": 1.7606,
+     "push": 0.3438,
+     "lunge": 0.15,
+     "body": 1.0
+    }
+   }
+  }
+ },
+ "seq": 18
+}

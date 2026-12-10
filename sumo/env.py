@@ -726,7 +726,7 @@ class SumoEnv(gym.Env):
         # for the replay's event icons: each hand's hold per frame, and every impact
         # (where it landed, who delivered it, and once it ends, how hard it was)
         self.event_log = [{"grips": [], "grip_ends": [], "impacts": [], "ripples": [], "touches": [], "motion": [],
-                           "thuds": []} for _ in self.wrestlers]
+                           "thuds": [], "bales": []} for _ in self.wrestlers]
         self._thuds = [{} for _ in self.wrestlers]              # own geom -> ground spike state (_note_thuds)
         self._impact_new = [[] for _ in self.wrestlers]
         self._impact_open = [{} for _ in self.wrestlers]     # region -> unfinished impact
@@ -737,6 +737,9 @@ class SumoEnv(gym.Env):
         self._ripples_seen = [len(w.ripples) for w in self.wrestlers]
         self._grip_ends = [[None, None] for _ in self.wrestlers]
         self._floor_seen = [set() for _ in self.wrestlers]     # geoms on the floor last step
+        # recording: own geom -> [peak N, closing m/s, point] on a ring bale this frame, and last frame's
+        self._bale_now = [{} for _ in self.wrestlers]
+        self._bale_seen = [set() for _ in self.wrestlers]
         self._floor_at = {}                                     # geom -> latest floor contact point
         self._floor_out = {}                                    # geom -> was that contact outside the ring
         self.result = None
@@ -1142,6 +1145,13 @@ class SumoEnv(gym.Env):
                                 acc[0] += fn
                                 acc[1] = max(acc[1], v)
                                 acc[2] = acc[2] + pos[ci] * fn
+                            if self.is_ring_bale[ground]:     # a part on the ring's bales (the replay's step.bale)
+                                bn = self._bale_now[owner].get(int(other))
+                                if bn is None:
+                                    self._bale_now[owner][int(other)] = [fn, v, pos[ci].copy()]
+                                else:
+                                    bn[0] = max(bn[0], fn)
+                                    bn[1] = max(bn[1], v)
                 continue
             oa, ob = owner_of[a], owner_of[b]
             if oa < 0 and ob < 0:
@@ -1902,6 +1912,14 @@ class SumoEnv(gym.Env):
                     log["touches"].append({"t": t, "part": self.model.geom(geom).name[len(w.p):],
                                            "at": p.copy(), "kind": "out" if foot else "down", "outside": bool(outside)})
             self._floor_seen[i] = set(now)
+            # a part newly on a ring bale: where, how hard (peak N this frame) and how fast it met it
+            bn = self._bale_now[i]
+            for geom in bn.keys() - self._bale_seen[i]:
+                fn, v, p = bn[geom]
+                log["bales"].append({"t": t, "part": self.model.geom(geom).name[len(w.p):], "at": p,
+                                     "force": round(float(fn), 1), "speed": round(float(v), 3)})
+            self._bale_seen[i] = set(bn)
+            self._bale_now[i] = {}
             log["motion"].append(self._motion_row(i))
             for imp in self._impact_new[i]:
                 imp["t"] = t

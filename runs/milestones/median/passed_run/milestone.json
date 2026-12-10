@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "run",
+ "wrestler": "median",
+ "steps": 2404131912,
+ "source": "runs/_live/median_run/latest.zip",
+ "source_mtime": "2026-12-07 20:24:20",
+ "saved": "2026-12-07 20:27:56",
+ "commit_now": "55beba3+dirty",
+ "vecnormalize": true,
+ "found": "ladder, at the pass"
+}

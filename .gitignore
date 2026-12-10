@@ -30,3 +30,9 @@ voiceover/**/.viewer_state.json
 
 # Mixamo clips (licence: no redistribution as files); only derived tables (data/run_guide.json) are kept
 assets/mocap/*.fbx
+
+# Freesound API key (sound/freesound.py)
+sound/.freesound_key
+
+# the policies and ladder state from before the multi-expert migration (docs/multi_expert.md), kept whole
+!runs/pre_multi_expert*/*

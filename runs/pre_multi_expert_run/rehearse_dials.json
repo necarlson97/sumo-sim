@@ -1,0 +1,87 @@
+{
+ "drills_advanced": {
+  "values": {
+   "hand_hold": -0.5414,
+   "strength": 0.9541,
+   "style": 0.4605,
+   "shikiri": 0.3083,
+   "advance": 0.4541,
+   "still_press": 0.6146,
+   "body": 0.8854
+  },
+  "types": {
+   "push": {
+    "hand_hold": -1.0,
+    "strength": 1.0,
+    "style": 0.3,
+    "shikiri": 0.4,
+    "advance": 0.5,
+    "still_press": 0.5,
+    "body": 1.0
+   },
+   "pull": {
+    "hand_hold": -1.0,
+    "strength": 1.0,
+    "style": 0.3,
+    "shikiri": 0.4,
+    "advance": 0.5,
+    "still_press": 0.5,
+    "body": 1.0
+   },
+   "pull_still": {
+    "hand_hold": -0.52,
+    "strength": 0.952,
+    "style": 0.468,
+    "shikiri": 0.304,
+    "advance": 0.452,
+    "still_press": 0.62,
+    "body": 0.88
+   },
+   "belt": {
+    "hand_hold": 0.16,
+    "strength": 0.884,
+    "style": 0.706,
+    "shikiri": 0.168,
+    "advance": 0.384,
+    "still_press": 0.79,
+    "body": 0.71
+   },
+   "strike": {
+    "hand_hold": 0.32,
+    "strength": 0.868,
+    "style": 0.762,
+    "shikiri": 0.136,
+    "advance": 0.368,
+    "still_press": 0.83,
+    "body": 0.67
+   },
+   "dodge": {
+    "hand_hold": 1.0,
+    "strength": 0.8,
+    "style": 1.0,
+    "shikiri": 0.0,
+    "advance": 0.3,
+    "still_press": 1.0,
+    "body": 0.5
+   },
+   "lift": {
+    "hand_hold": 0.72,
+    "strength": 0.828,
+    "style": 0.902,
+    "shikiri": 0.056,
+    "advance": 0.328,
+    "still_press": 0.93,
+    "body": 0.57
+   },
+   "own": {
+    "hand_hold": -1.0,
+    "strength": 1.0,
+    "style": 0.3,
+    "shikiri": 0.4,
+    "advance": 0.5,
+    "still_press": 0.5,
+    "body": 1.0
+   }
+  }
+ }
+}

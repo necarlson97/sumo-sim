@@ -488,6 +488,15 @@ static func _closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 
 # ---------------------------------------------------------------------- simulated spectators
 
+## How many spectators sit now, the shimpan left out (replay_sound.gd's crowd tiers).
+func head_count() -> int:
+	var n := 0
+	for pp in _people:
+		if not pp["shimpan"]:
+			n += 1
+	return n
+
+
 ## Everyone seated, for a camera among them (announcer_cams.gd crowd cameras):
 ## [{head: Vector3 (this node's frame, the still pose's head centre), chest,
 ## shimpan: bool}], in seating order; empty while the crowd is off.

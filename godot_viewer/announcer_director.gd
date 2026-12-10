@@ -583,9 +583,20 @@ func _sync_audio(at: float) -> void:
 	if audio.playing and not movie:
 		drift = absf(audio.get_playback_position() + AudioServer.get_time_since_last_mix() - pos)
 	if not is_same(clip, _clip) or not audio.playing or drift > 0.12:
-		audio.stream = _stream(str(clip["file"]))
+		audio.stream = _stream(_clip_file(clip))
 		audio.play(pos)
 		_clip = clip
+
+
+## A clip's WAV in the sound family `--sound-family=` names (a bebebese take has one per family,
+## "files"), else its "file".
+func _clip_file(clip: Dictionary) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sound-family="):
+			var p := str(clip.get("files", {}).get(a.get_slice("=", 1), ""))
+			if p != "":
+				return p
+	return str(clip["file"])
 
 
 func _stream(path: String) -> AudioStream:

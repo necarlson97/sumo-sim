@@ -579,7 +579,7 @@ def build(replay: str, side: int = 0, wrestler: str | None = None, reason: str |
     out = Path(out_dir) if out_dir else OUT / f"{wrestler}_{Path(replay).stem}_{sit['reason']}"
     out.mkdir(parents=True, exist_ok=True)
     pitch = pitch_of(w, pers)
-    take = BebebeseVoice(pitch, float(pers.get("rate", 1.0))).make(text.split(), out / ".cache")
+    take = BebebeseVoice(pitch, float(pers.get("rate", 1.0)), "wrestler").make(text.split(), out / ".cache")
     q_take = BebebeseVoice(ANNOUNCER_PITCH).make(q_text.split(), out / ".cache")
     doc = {
         "wrestler": wrestler, "shikona": w.get("shikona", wrestler), "stable": w.get("stable"),
@@ -593,10 +593,12 @@ def build(replay: str, side: int = 0, wrestler: str | None = None, reason: str |
         "pose": pers.get("pose", ""), "rest_mouth": pers.get("mouth", {}).get(sit["outcome"], ""),
         "pitch": pitch, "rate": pers.get("rate", 1.0),
         "audio": str(Path(take.audio).resolve()), "duration": round(take.duration, 3),
+        "audio_families": {f: str(Path(p).resolve()) for f, p in take.families.items()},
         "words": [[round(a, 3), round(b, 3)] for a, b in take.words],
         "mouth": [[round(t, 3), s] for t, s in take.mouth],
         # the announcer's question (interview.tscn plays it unless told --announcer=0)
         "question": {"text": q_text, "key": list(q_key), "audio": str(Path(q_take.audio).resolve()),
+                     "audio_families": {f: str(Path(p).resolve()) for f, p in q_take.families.items()},
                      "duration": round(q_take.duration, 3),
                      "words": [[round(a, 3), round(b, 3)] for a, b in q_take.words],
                      "mouth": [[round(t, 3), s] for t, s in q_take.mouth]},

@@ -490,6 +490,7 @@ class SlotTracker:
         self.t_last_blow: float | None = None   # my last open blow of STRIKE_STALL_MIN (strike's stall clock)
         self.t_hands_body = 0.0           # s with hands on their trunk/head (no belt)
         self.t_belt = 0.0                 # s with a hand on their mawashi
+        self.t_last_belt = None           # s: the last step a hand held their mawashi
         self.t_contact = 0.0              # s touching at all
         self.touching = False             # touching them this step (> 20 N)
         self.back_dist = 0.0              # m moved away from them while they came on
@@ -562,6 +563,7 @@ class SlotTracker:
                 self.t_first_touch = env.t
         if any(belt):
             self.t_belt += dt
+            self.t_last_belt = env.t
         elif on_body > 0.05 * weight:
             self.t_hands_body += dt
 

@@ -1,14 +1,16 @@
 extends Node3D
 ## A strategy drill's helpers (sumo/stages.py Drills / DrillsAll), drawn as flat
 ## Memphis marks in the gyoji's robe colour (the stage's doing, as the hint arrow and
-## the press are), each a ribbon with a paper edge like the icons' stickers:
+## the press are; the squiggles and wobbles in the wrestler's own), each a ribbon with a
+## paper edge like the icons' stickers:
 ##   lift      the lift assist pushing B up (DrillsAll.lift_assist): the chevrons
 ##             (assets/icons/chevrons.png) over B's head, bobbing up, bigger the larger a
 ##             share of B's weight it lifts (CHEV_FULL), popping in and out with it
 ##   sticky    a hold the sticky belt made or keeps (Drills.belt_snap, Grip.sticky): a
 ##             squiggle from the hand to the belt's surface under the hold's anchor (a
 ##             snapped hold latches as far off the belt as the hand was); thicker and
-##             tighter while the hold is past where it would have torn without the snap
+##             tighter while the hold is past where it would have torn without the snap;
+##             depth tested (in the world, hidden by bodies in front), unlike the other marks
 ##   charge    dodge's charge line (Drills.hh_aim): a dashed lane on the clay from B's
 ##             start along the way it walks, and a dashed tick from A's start across to
 ##             it with the aim beside A in cm ("aimed 100 cm aside"; none at the gate)
@@ -33,9 +35,10 @@ const CHEV_BOB := 0.05        # m it rises and drops back ...
 const CHEV_HZ := 2.0          # ... this often a second
 const CHEV_EASE := 0.12       # s: its size follows the force over about this long (so it pops, not flickers)
 const SQ_LINE := Vector2(0.012, 0.02)  # m stroke: latched / past its tear reach
-const SQ_WAVE := Vector2(0.035, 0.022) # m wavelength, likewise
+const SQ_WAVE := Vector2(0.07, 0.045)  # m wavelength, likewise
 const SQ_AMP := 0.014         # m
-const SQ_SPEED := 3.0         # waves a second along it (toward the belt)
+const SQ_SPEED := 2.0         # waves a second along it (toward the belt)
+const SQ_LIFT := 0.003        # m the colour sits toward the eye off its paper edge (both depth tested)
 const SQ_MIN := 0.015         # m: closer than this, only a dot on the belt
 const LANE_W := 0.03          # m
 const LANE_DASH := Vector2(0.18, 0.12)   # m dash, gap
@@ -54,6 +57,7 @@ var helped := false
 var rows: Array = []
 var robe := Style.CORAL
 var b_colour := Style.CORAL   # the dummy's own (the wobbly knees are theirs)
+var a_colour := Style.CORAL   # wrestler A's own (the sticky holds' squiggles are theirs)
 var _bodies: Array = []
 var _head: Node3D
 var _head_r := 0.11
@@ -67,6 +71,7 @@ var _dohyo := false
 var _mesh := ImmediateMesh.new()
 var _over_mat: StandardMaterial3D
 var _floor_mat: StandardMaterial3D
+var _world_mat: StandardMaterial3D   # depth tested: the squiggles, hidden by bodies in front
 var _mi: MeshInstance3D
 var _label: Label3D
 var _chev: MeshInstance3D
@@ -76,7 +81,7 @@ var _any_lift := false
 
 ## False if the replay has no drill helpers (then nothing is built). `a_prefix` is
 ## wrestler A's, whose holds the sticky belt helps.
-func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_tint: Color) -> bool:
+func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_tint: Color, a_tint: Color = Style.CORAL) -> bool:
 	var h = data.get("drill_help")
 	if not h is Dictionary:
 		return false
@@ -84,6 +89,7 @@ func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_t
 	_bodies = bodies
 	robe = colour
 	b_colour = b_tint
+	a_colour = a_tint
 	helped = bool(h.get("helped", false))
 	rows = h.get("rows", [])
 	_b_weight = maxf(float(h.get("b_weight", 1500.0)), 1.0)
@@ -111,6 +117,8 @@ func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_t
 		_charge = h["charge"]
 	_over_mat = _material(false)
 	_floor_mat = _material(true)
+	_world_mat = _material(true)
+	_world_mat.render_priority = 0
 	_ease_lift()
 	var art := EventIcons._material("chevrons")
 	if art != null and _head != null and _any_lift:
@@ -191,12 +199,13 @@ func update(t: float) -> void:
 		return
 	var floor_tris: Array = []    # [a, b, c, colour] flat on the clay
 	var over: Array = []          # [polyline (PackedVector3Array), width, colour, closed]
+	var world: Array = []         # the same, depth tested
 	_draw_charge(floor_tris)
 	_draw_lift(t)
 	var r = _row(t)
 	if r is Dictionary:
 		if r.has("sticky"):
-			_draw_sticky(over, r, t, cam)
+			_draw_sticky(world, r, t, cam)
 		if r.has("beat"):
 			_draw_beat(over, r["beat"], cam)
 		if r.has("weak"):
@@ -208,13 +217,21 @@ func update(t: float) -> void:
 				_mesh.surface_set_color(tri[3])
 				_mesh.surface_add_vertex(tri[k])
 		_mesh.surface_end()
-	if not over.is_empty():
-		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _over_mat)
+	for set_i in 2:
+		var lines: Array = over if set_i == 0 else world
+		if lines.is_empty():
+			continue
+		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _over_mat if set_i == 0 else _world_mat)
 		for pass_i in 2:      # the paper edges first, then the colour over them
-			for l in over:
+			for l in lines:
 				var w: float = l[1] + (2.0 * EDGE if pass_i == 0 else 0.0)
 				var c: Color = l[2]
-				_ribbon(l[0], w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam, l.size() > 4 and bool(l[4]))
+				var pts: PackedVector3Array = l[0]
+				if set_i == 1 and pass_i == 1:    # depth tested: lift the colour off its edge
+					pts = pts.duplicate()
+					for i in pts.size():
+						pts[i] += (cam.global_position - pts[i]).normalized() * SQ_LIFT
+				_ribbon(pts, w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam, l.size() > 4 and bool(l[4]))
 		_mesh.surface_end()
 
 
@@ -305,7 +322,7 @@ func _draw_sticky(over: Array, r: Dictionary, t: float, cam: Camera3D) -> void:
 		var anchor: Vector3 = (_bodies[body] as Node3D).global_transform * Vector3(g[o + 4], g[o + 5], g[o + 6])
 		var hand := anchor + Vector3(g[o + 7], g[o + 8], g[o + 9])
 		var to: Vector3 = Vector3(belt[h][0], belt[h][1], belt[h][2]) if h < belt.size() and belt[h] != null 			else _surface(body, anchor)
-		var c := robe if s == 1 else robe.darkened(0.2)
+		var c := a_colour if s == 1 else a_colour.darkened(0.2)
 		var line := SQ_LINE.x if s == 1 else SQ_LINE.y
 		var d := to - hand
 		var length := d.length()

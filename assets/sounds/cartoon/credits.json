@@ -1,0 +1,879 @@
+{
+ "bout.start_1.ogg": {
+  "source": "freesound",
+  "id": 481060,
+  "name": "Cow Bells 02.wav",
+  "author": "LilMati",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/LilMati/sounds/481060/"
+ },
+ "crowd.knocked_1.ogg": {
+  "source": "freesound",
+  "id": 810194,
+  "name": "slip and fall",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810194/",
+  "note": "piece 1 of 810194_slip_and_fall.ogg"
+ },
+ "crowd.knocked_2.ogg": {
+  "source": "freesound",
+  "id": 810194,
+  "name": "slip and fall",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810194/",
+  "note": "piece 2 of 810194_slip_and_fall.ogg"
+ },
+ "drill.fail_1.ogg": {
+  "source": "freesound",
+  "id": 181353,
+  "name": "Fail Jingle (layer 2)",
+  "author": "unfa",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/unfa/sounds/181353/",
+  "note": "piece 1 of 181353_fail_jingle_layer_2.ogg"
+ },
+ "drill.pass_1.ogg": {
+  "source": "freesound",
+  "id": 446114,
+  "name": "Confirm Jingle",
+  "author": "JustInvoke",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/JustInvoke/sounds/446114/"
+ },
+ "drill.timeout_1.ogg": {
+  "source": "freesound",
+  "id": 478670,
+  "name": "Vocal Cuckoos (2x).wav",
+  "author": "se2001",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/se2001/sounds/478670/"
+ },
+ "grip.break_1.ogg": {
+  "source": "freesound",
+  "id": 882279,
+  "name": "Rubber Band Twang",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882279/"
+ },
+ "grip.break_2.ogg": {
+  "source": "freesound",
+  "id": 351373,
+  "name": "TentacleSnap.mp3",
+  "author": "wilhellboy",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/wilhellboy/sounds/351373/"
+ },
+ "grip.break_3.ogg": {
+  "source": "freesound",
+  "id": 187354,
+  "name": "Rubber Band Snap.wav",
+  "author": "baidonovan",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/baidonovan/sounds/187354/"
+ },
+ "grip.release_1.ogg": {
+  "source": "freesound",
+  "id": 463388,
+  "name": "VS Pop_4.mp3",
+  "author": "Vilkas_Sound",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/Vilkas_Sound/sounds/463388/"
+ },
+ "grip.release_2.ogg": {
+  "source": "freesound",
+  "id": 463394,
+  "name": "VS Pop_6.mp3",
+  "author": "Vilkas_Sound",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/Vilkas_Sound/sounds/463394/"
+ },
+ "grip.release_3.ogg": {
+  "source": "freesound",
+  "id": 676000,
+  "name": "S24-24 Comedy cartoon cork pop.wav",
+  "author": "craigsmith",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/craigsmith/sounds/676000/"
+ },
+ "grip.slip_1.ogg": {
+  "source": "freesound",
+  "id": 541506,
+  "name": "Cartoon Quick Zip",
+  "author": "se2001",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/se2001/sounds/541506/"
+ },
+ "grip.slip_2.ogg": {
+  "source": "freesound",
+  "id": 533233,
+  "name": "Slip.wav",
+  "author": "fordps3",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/fordps3/sounds/533233/"
+ },
+ "grip.slip_3.ogg": {
+  "source": "freesound",
+  "id": 541507,
+  "name": "Cartoon Quick Zip 02",
+  "author": "se2001",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/se2001/sounds/541507/"
+ },
+ "grip.strain_1.ogg": {
+  "source": "freesound",
+  "id": 467124,
+  "name": "Chair Squeak.wav",
+  "author": "CalGre",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/CalGre/sounds/467124/"
+ },
+ "grip.take.belt_1.ogg": {
+  "source": "freesound",
+  "id": 828251,
+  "name": "METLImpt_coin toss jingle cartoon_ECG_FCS2",
+  "author": "teffita",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/teffita/sounds/828251/"
+ },
+ "grip.take.belt_2.ogg": {
+  "source": "freesound",
+  "id": 659677,
+  "name": "Shiny Object of Value - Rare Loot Find",
+  "author": "LilMati",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/LilMati/sounds/659677/"
+ },
+ "grip.take.skin_1.ogg": {
+  "source": "freesound",
+  "id": 399094,
+  "name": "Cartoon Pinch",
+  "author": "plasterbrain",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/plasterbrain/sounds/399094/"
+ },
+ "grip.take.skin_2.ogg": {
+  "source": "freesound",
+  "id": 82481,
+  "name": "Meeb Meeb.wav",
+  "author": "Benboncan",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/Benboncan/sounds/82481/"
+ },
+ "grip.take.skin_3.ogg": {
+  "source": "freesound",
+  "id": 828251,
+  "name": "METLImpt_coin toss jingle cartoon_ECG_FCS2",
+  "author": "teffita",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/teffita/sounds/828251/"
+ },
+ "gunbai.drop_1.ogg": {
+  "source": "freesound",
+  "id": 97792,
+  "name": "Metal Impact.wav",
+  "author": "CGEffex",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/CGEffex/sounds/97792/"
+ },
+ "gunbai.drop_2.ogg": {
+  "source": "freesound",
+  "id": 632316,
+  "name": "Cartoony Clang #6.mp3",
+  "author": "AUDACITIER",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/AUDACITIER/sounds/632316/"
+ },
+ "gyoji.step_1.ogg": {
+  "source": "freesound",
+  "id": 368021,
+  "name": "Sneaky Walking.wav",
+  "author": "jimmybombimmy",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/jimmybombimmy/sounds/368021/",
+  "note": "piece 2 of 368021_sneaky_walking_wav.ogg"
+ },
+ "gyoji.step_2.ogg": {
+  "source": "freesound",
+  "id": 684855,
+  "name": "funny foot steps.mp3",
+  "author": "FairCashew",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/FairCashew/sounds/684855/",
+  "note": "piece 1 of 684855_funny_foot_steps_mp3.ogg"
+ },
+ "gyoji.step_3.ogg": {
+  "source": "freesound",
+  "id": 155900,
+  "name": "Spit2.wav",
+  "author": "tiptoe84",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/tiptoe84/sounds/155900/",
+  "note": "piece 2 of 155900_spit2_wav.ogg"
+ },
+ "gyoji.step_4.ogg": {
+  "source": "freesound",
+  "id": 670263,
+  "name": "Tiptoe Perc",
+  "author": "adh.dreaming",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/adh.dreaming/sounds/670263/"
+ },
+ "hit.body_1.ogg": {
+  "source": "freesound",
+  "id": 882265,
+  "name": "Cartoon Plop",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882265/"
+ },
+ "hit.body_2.ogg": {
+  "source": "freesound",
+  "id": 651477,
+  "name": "DCA Mechanical Body Hit.wav",
+  "author": "darcyadam",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/darcyadam/sounds/651477/",
+  "note": "piece 1 of 651477_dca_mechanical_body_hit_wav.ogg"
+ },
+ "hit.body_3.ogg": {
+  "source": "freesound",
+  "id": 810193,
+  "name": "slap face",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810193/"
+ },
+ "hit.body_4.ogg": {
+  "source": "freesound",
+  "id": 812486,
+  "name": "Hard Splat SFX Videogame/video sound",
+  "author": "GameDevSpence",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/GameDevSpence/sounds/812486/"
+ },
+ "hit.body_5.ogg": {
+  "source": "freesound",
+  "id": 620504,
+  "name": "Cartoon Realization Sound Effect.wav",
+  "author": "TismoDito",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/TismoDito/sounds/620504/"
+ },
+ "hit.clash_1.ogg": {
+  "source": "freesound",
+  "id": 97792,
+  "name": "Metal Impact.wav",
+  "author": "CGEffex",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/CGEffex/sounds/97792/"
+ },
+ "hit.clash_2.ogg": {
+  "source": "freesound",
+  "id": 853700,
+  "name": "Breaking Glass 6",
+  "author": "AleXZavesa",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/AleXZavesa/sounds/853700/"
+ },
+ "hit.clash_3.ogg": {
+  "source": "freesound",
+  "id": 853698,
+  "name": "Breaking Glass 4",
+  "author": "AleXZavesa",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/AleXZavesa/sounds/853698/"
+ },
+ "hit.daze_1.ogg": {
+  "source": "freesound",
+  "id": 364640,
+  "name": "Duck Sound",
+  "author": "zevcuk",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/zevcuk/sounds/364640/"
+ },
+ "hit.fist_1.ogg": {
+  "source": "freesound",
+  "id": 817287,
+  "name": "FistHit",
+  "author": "NightDrawr",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/NightDrawr/sounds/817287/"
+ },
+ "hit.fist_2.ogg": {
+  "source": "freesound",
+  "id": 216198,
+  "name": "Cartoon_Punch_02.wav",
+  "author": "RSilveira_88",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/RSilveira_88/sounds/216198/"
+ },
+ "hit.fist_3.ogg": {
+  "source": "freesound",
+  "id": 216200,
+  "name": "Cartoon_Punch_04.wav",
+  "author": "RSilveira_88",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/RSilveira_88/sounds/216200/"
+ },
+ "hit.fist_4.ogg": {
+  "source": "freesound",
+  "id": 216199,
+  "name": "Cartoon_Punch_05.wav",
+  "author": "RSilveira_88",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/RSilveira_88/sounds/216199/"
+ },
+ "hit.fist_5.ogg": {
+  "source": "freesound",
+  "id": 216197,
+  "name": "Cartoon_Punch_03.wav",
+  "author": "RSilveira_88",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/RSilveira_88/sounds/216197/"
+ },
+ "hit.foul_1.ogg": {
+  "source": "freesound",
+  "id": 882289,
+  "name": "Cartoon Bonk Head Hit",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882289/"
+ },
+ "hit.foul_2.ogg": {
+  "source": "freesound",
+  "id": 882272,
+  "name": "Cartoon Boing",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882272/"
+ },
+ "hit.head_1.ogg": {
+  "source": "freesound",
+  "id": 882289,
+  "name": "Cartoon Bonk Head Hit",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882289/"
+ },
+ "hit.head_2.ogg": {
+  "source": "freesound",
+  "id": 845939,
+  "name": "Heavy Kabong Metal Hit.",
+  "author": "craigsmith",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/craigsmith/sounds/845939/"
+ },
+ "hit.head_3.ogg": {
+  "source": "freesound",
+  "id": 882289,
+  "name": "Cartoon Bonk Head Hit",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882289/"
+ },
+ "hit.knock_1.ogg": {
+  "source": "freesound",
+  "id": 772701,
+  "name": "Richcraft - Frying pan hit",
+  "author": "richcraftstudios",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/richcraftstudios/sounds/772701/"
+ },
+ "hit.knock_2.ogg": {
+  "source": "freesound",
+  "id": 262703,
+  "name": "bonk.wav",
+  "author": "xela_sonitus",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/xela_sonitus/sounds/262703/",
+  "note": "piece 1 of 262703_bonk_wav.ogg"
+ },
+ "hit.light_1.ogg": {
+  "source": "freesound",
+  "id": 371704,
+  "name": "Open small lid.wav",
+  "author": "Mrthenoronha",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Mrthenoronha/sounds/371704/",
+  "note": "piece 1 of 371704_open_small_lid_wav.ogg"
+ },
+ "hit.light_2.ogg": {
+  "source": "freesound",
+  "id": 882275,
+  "name": "Cartoon Boink",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882275/"
+ },
+ "hit.light_3.ogg": {
+  "source": "freesound",
+  "id": 362201,
+  "name": "Pop 001",
+  "author": "mjvilches",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/mjvilches/sounds/362201/"
+ },
+ "hit.light_4.ogg": {
+  "source": "freesound",
+  "id": 854271,
+  "name": "Funny pop click",
+  "author": "tosha73",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/tosha73/sounds/854271/",
+  "note": "piece 1 of 854271_funny_pop_click.ogg"
+ },
+ "hit.light_5.ogg": {
+  "source": "freesound",
+  "id": 19305,
+  "name": "cartoon tap tv screen.aiff",
+  "author": "martian",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/martian/sounds/19305/"
+ },
+ "hit.light_6.ogg": {
+  "source": "freesound",
+  "id": 566685,
+  "name": "Tap on Shoulder",
+  "author": "njjjjjjjjjjjjjjjjjjjjjjjj",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/njjjjjjjjjjjjjjjjjjjjjjjj/sounds/566685/"
+ },
+ "hit.slap_1.ogg": {
+  "source": "freesound",
+  "id": 805336,
+  "name": "CLOTHImpt-Blue Snowball Microphone, CU_Glove Slap_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/805336/"
+ },
+ "hit.slap_2.ogg": {
+  "source": "freesound",
+  "id": 817287,
+  "name": "FistHit",
+  "author": "NightDrawr",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/NightDrawr/sounds/817287/"
+ },
+ "hit.slap_3.ogg": {
+  "source": "freesound",
+  "id": 810193,
+  "name": "slap face",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810193/"
+ },
+ "hit.slap_4.ogg": {
+  "source": "freesound",
+  "id": 686316,
+  "name": "String Slap 1",
+  "author": "CJspellsfish",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/CJspellsfish/sounds/686316/"
+ },
+ "hit.slap_5.ogg": {
+  "source": "freesound",
+  "id": 667099,
+  "name": "Slap.m4a",
+  "author": "TheNerdClubBoi",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/TheNerdClubBoi/sounds/667099/"
+ },
+ "hit.slap_6.ogg": {
+  "source": "freesound",
+  "id": 383201,
+  "name": "Slap - Cartoony",
+  "author": "AdminMP",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/AdminMP/sounds/383201/"
+ },
+ "joint.limit_1.ogg": {
+  "source": "freesound",
+  "id": 876672,
+  "name": "Stylized Cracking Knuckles Sounds 01",
+  "author": "MalikArsYasakani",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/MalikArsYasakani/sounds/876672/",
+  "note": "piece 1 of 876672_stylized_cracking_knuckles_sounds_01.ogg"
+ },
+ "joint.limit_2.ogg": {
+  "source": "freesound",
+  "id": 853700,
+  "name": "Breaking Glass 6",
+  "author": "AleXZavesa",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/AleXZavesa/sounds/853700/"
+ },
+ "joint.limit_3.ogg": {
+  "source": "freesound",
+  "id": 800534,
+  "name": "6. Dave Knock on Door",
+  "author": "AlixTwix6",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/AlixTwix6/sounds/800534/"
+ },
+ "leg.hook_1.ogg": {
+  "source": "freesound",
+  "id": 541506,
+  "name": "Cartoon Quick Zip",
+  "author": "se2001",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/se2001/sounds/541506/"
+ },
+ "leg.hook_2.ogg": {
+  "source": "freesound",
+  "id": 325261,
+  "name": "Whoosh.wav",
+  "author": "deleted_user_2104797",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/deleted_user_2104797/sounds/325261/"
+ },
+ "leg.hook_3.ogg": {
+  "source": "freesound",
+  "id": 882287,
+  "name": "Cartoon Zip Run Away",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882287/"
+ },
+ "lift.up_1.ogg": {
+  "source": "freesound",
+  "id": 882280,
+  "name": "Slide Whistle Up",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882280/"
+ },
+ "lift.up_2.ogg": {
+  "source": "freesound",
+  "id": 690068,
+  "name": "Cartoon flute 014.wav",
+  "author": "josefpres",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/josefpres/sounds/690068/"
+ },
+ "push.drive_1.ogg": {
+  "source": "freesound",
+  "id": 805108,
+  "name": "TOONMisc-CU_Agogo Bell Riot, Looped_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/805108/"
+ },
+ "push.lean_1.ogg": {
+  "source": "freesound",
+  "id": 157572,
+  "name": "cartoon strech.wav",
+  "author": "elektroproleter",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/elektroproleter/sounds/157572/"
+ },
+ "react.chime_1.ogg": {
+  "source": "freesound",
+  "id": 882268,
+  "name": "Cartoon Wink Ting",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882268/"
+ },
+ "react.chime_2.ogg": {
+  "source": "freesound",
+  "id": 880770,
+  "name": "Cartoon Wink Sparkle",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/880770/"
+ },
+ "react.whale_1.ogg": {
+  "source": "freesound",
+  "id": 454703,
+  "name": "Chinese Flute Dizi_Loop_Carlos Carty_7_Dm_100BPM.wav",
+  "author": "CarlosCarty",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/CarlosCarty/sounds/454703/"
+ },
+ "sagari.clack_1.ogg": {
+  "source": "freesound",
+  "id": 548547,
+  "name": "Perc_WhistleParty_lo",
+  "author": "LudwigMueller",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/LudwigMueller/sounds/548547/"
+ },
+ "sagari.clack_2.ogg": {
+  "source": "freesound",
+  "id": 548546,
+  "name": "Perc_WhistleParty_hi",
+  "author": "LudwigMueller",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/LudwigMueller/sounds/548546/"
+ },
+ "sagari.clack_3.ogg": {
+  "source": "freesound",
+  "id": 805290,
+  "name": "TOONVox-Samsung Galaxy Smartphone, CU_Mouth Click, Simulated Clock, Cartoon, Looped_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/805290/",
+  "note": "piece 1 of 805290_toonvox_samsung_galaxy_smartphone_cu_mou.ogg"
+ },
+ "sagari.clack_4.ogg": {
+  "source": "freesound",
+  "id": 548548,
+  "name": "Perc_WhistleRef_hi",
+  "author": "LudwigMueller",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/LudwigMueller/sounds/548548/"
+ },
+ "sagari.tear_1.ogg": {
+  "source": "freesound",
+  "id": 469455,
+  "name": "049_ArbolsiendoRasgado-002.wav",
+  "author": "aabbccddee123",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/aabbccddee123/sounds/469455/"
+ },
+ "sagari.tear_2.ogg": {
+  "source": "freesound",
+  "id": 469454,
+  "name": "049_ArbolsiendoRasgado-001.wav",
+  "author": "aabbccddee123",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/aabbccddee123/sounds/469454/"
+ },
+ "sagari.tear_3.ogg": {
+  "source": "freesound",
+  "id": 469457,
+  "name": "049_ArbolsiendoRasgado-004.wav",
+  "author": "aabbccddee123",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/aabbccddee123/sounds/469457/"
+ },
+ "slide.foot_1.ogg": {
+  "source": "freesound",
+  "id": 805261,
+  "name": "TOONVeh-MCU_Skid, Broken_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/805261/"
+ },
+ "slide.foot_2.ogg": {
+  "source": "freesound",
+  "id": 810194,
+  "name": "slip and fall",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810194/"
+ },
+ "step.bale_1.ogg": {
+  "source": "freesound",
+  "id": 531245,
+  "name": "cartoon bite.WAV",
+  "author": "Mikes-MultiMedia",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Mikes-MultiMedia/sounds/531245/",
+  "note": "piece 1 of 531245_cartoon_bite_wav.ogg"
+ },
+ "step.bale_2.ogg": {
+  "source": "freesound",
+  "id": 816237,
+  "name": "Crunch",
+  "author": "qubodup",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/qubodup/sounds/816237/"
+ },
+ "step.bale_3.ogg": {
+  "source": "freesound",
+  "id": 816236,
+  "name": "Chew Sound",
+  "author": "qubodup",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/qubodup/sounds/816236/"
+ },
+ "step.bale_4.ogg": {
+  "source": "freesound",
+  "id": 37414,
+  "name": "crunch_hit.wav",
+  "author": "funkymuskrat",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/funkymuskrat/sounds/37414/"
+ },
+ "step.out_1.ogg": {
+  "source": "freesound",
+  "id": 882277,
+  "name": "Cartoon Bounce Boing Boing",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882277/",
+  "note": "piece 1 of 882277_cartoon_bounce_boing_boing.ogg"
+ },
+ "step.out_2.ogg": {
+  "source": "freesound",
+  "id": 882289,
+  "name": "Cartoon Bonk Head Hit",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882289/"
+ },
+ "step.out_3.ogg": {
+  "source": "freesound",
+  "id": 882275,
+  "name": "Cartoon Boink",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882275/"
+ },
+ "thud.body_1.ogg": {
+  "source": "freesound",
+  "id": 882285,
+  "name": "Cartoon Fall and Thud",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882285/"
+ },
+ "thud.body_2.ogg": {
+  "source": "freesound",
+  "id": 810194,
+  "name": "slip and fall",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810194/",
+  "note": "piece 1 of 810194_slip_and_fall.ogg"
+ },
+ "thud.body_3.ogg": {
+  "source": "freesound",
+  "id": 810194,
+  "name": "slip and fall",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810194/",
+  "note": "piece 2 of 810194_slip_and_fall.ogg"
+ },
+ "thud.foot_1.ogg": {
+  "source": "freesound",
+  "id": 651463,
+  "name": "DCA Cartoon Footsteps.wav",
+  "author": "darcyadam",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/darcyadam/sounds/651463/",
+  "note": "piece 1 of 651463_dca_cartoon_footsteps_wav.ogg"
+ },
+ "thud.foot_2.ogg": {
+  "source": "freesound",
+  "id": 67373,
+  "name": "cartoon_boing2.wav",
+  "author": "NoiseCollector",
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "url": "https://freesound.org/people/NoiseCollector/sounds/67373/"
+ },
+ "thud.foot_3.ogg": {
+  "source": "freesound",
+  "id": 67372,
+  "name": "cartoon_boing1.wav",
+  "author": "NoiseCollector",
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "url": "https://freesound.org/people/NoiseCollector/sounds/67372/"
+ },
+ "thud.foot_4.ogg": {
+  "source": "freesound",
+  "id": 807856,
+  "name": "FEETHors-Samsung Galaxy Smartphone_Horse Galloping, Coconut Shells, Looped 01_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/807856/",
+  "note": "piece 4 of 807856_feethors_samsung_galaxy_smartphone_horse.ogg"
+ },
+ "thud.foot_5.ogg": {
+  "source": "freesound",
+  "id": 825292,
+  "name": "Fail Jingle Party Horn",
+  "author": "qubodup",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/qubodup/sounds/825292/",
+  "note": "piece 1 of 825292_fail_jingle_party_horn.ogg"
+ },
+ "thud.foot_6.ogg": {
+  "source": "freesound",
+  "id": 213451,
+  "name": "small_footsteps.mp3",
+  "author": "Taira Komori",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/Taira%20Komori/sounds/213451/"
+ },
+ "thud.hand_1.ogg": {
+  "source": "freesound",
+  "id": 805336,
+  "name": "CLOTHImpt-Blue Snowball Microphone, CU_Glove Slap_Nicholas Judy_TDC",
+  "author": "designerschoice",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/designerschoice/sounds/805336/"
+ },
+ "thud.hand_2.ogg": {
+  "source": "freesound",
+  "id": 817287,
+  "name": "FistHit",
+  "author": "NightDrawr",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/NightDrawr/sounds/817287/"
+ },
+ "thud.hand_3.ogg": {
+  "source": "freesound",
+  "id": 810193,
+  "name": "slap face",
+  "author": "mokasza",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/mokasza/sounds/810193/"
+ },
+ "thud.hand_4.ogg": {
+  "source": "freesound",
+  "id": 686316,
+  "name": "String Slap 1",
+  "author": "CJspellsfish",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/CJspellsfish/sounds/686316/"
+ },
+ "thud.knee_1.ogg": {
+  "source": "freesound",
+  "id": 882265,
+  "name": "Cartoon Plop",
+  "author": "Qvantor",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/Qvantor/sounds/882265/"
+ },
+ "thud.knee_2.ogg": {
+  "source": "freesound",
+  "id": 812486,
+  "name": "Hard Splat SFX Videogame/video sound",
+  "author": "GameDevSpence",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://freesound.org/people/GameDevSpence/sounds/812486/"
+ },
+ "thud.knee_3.ogg": {
+  "source": "freesound",
+  "id": 620504,
+  "name": "Cartoon Realization Sound Effect.wav",
+  "author": "TismoDito",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/TismoDito/sounds/620504/"
+ },
+ "thud.win_1.ogg": {
+  "source": "freesound",
+  "id": 712550,
+  "name": "hit, punch, crash, cartoon",
+  "author": "FALL-E",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/FALL-E/sounds/712550/",
+  "note": "piece 2 of 712550_hit_punch_crash_cartoon.ogg"
+ },
+ "thud.win_2.ogg": {
+  "source": "freesound",
+  "id": 127903,
+  "name": "Falling_Computer_With_Crash.wav",
+  "author": "-Hero_of_the_Winds-",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/-Hero_of_the_Winds-/sounds/127903/",
+  "note": "piece 1 of 127903_falling_computer_with_crash_wav.ogg"
+ }
+}

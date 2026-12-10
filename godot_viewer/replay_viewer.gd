@@ -43,6 +43,8 @@ extends Node3D
 ## Controls: Space pause | Left/Right step | R restart | +/- speed | O open next file | Ctrl+O pick a file
 ##           drag (left mouse) orbit | middle drag pan (follow off) | wheel zoom | F follow the wrestlers on/off
 ##           Esc quit | C cards: compact / verbose / body only / none | I event icons on/off | T training panel on/off
+##           M sound (or its button): off (the default), acoustic, chiptune, realistic, cartoon
+##           (replay_sound.gd; `--sound-family=NAME` starts on one, `--sound=0` leaves it out)
 ##
 ## The ground is the raised dohyo (dohyo.tscn) for stages that wrestle on it,
 ## otherwise a flat floor with the dohyo's markings (flat_ground.tscn).
@@ -161,6 +163,7 @@ var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
 var venue_button: Button     # dohyo replays: the next venue (V)
+var sound_button: Button     # the next sound family, then off (M; replay_sound.gd)
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -236,7 +239,12 @@ func _ready() -> void:
 	snipper.name = "Snip"
 	snipper.viewer = self
 	add_child(snipper)
-	clean = "--clean" in user_args or "--extra-clean" in user_args
+	# sound on the replay clock (replay_sound.gd, docs/sound.md): not in stills; before the
+	# environment, so its M key reaches the hint bar
+	# (in stills too, silent: it gives the faces their speaking mouths)
+	if not "--sound=0" in user_args:
+		add_child(preload("res://replay_sound.gd").new())
+	clean ="--clean" in user_args or "--extra-clean" in user_args
 	if clean:
 		# the referees hidden, still there for G to bring back (sagari keep their own
 		# --sagari); the crowd is left as it is: off on the bare dohyo, a venue's
@@ -633,7 +641,15 @@ func _build_environment() -> void:
 	save_button = _hint_button("Copy this replay into replays/ so it outlasts the next live one")
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
-	for b in [venue_button, save_button]:
+	var buttons := [venue_button, save_button]
+	if has_node("Sound"):          # replay_sound.gd: M, or this, cycles the sound families
+		var sound: Node = get_node("Sound")
+		sound_button = _hint_button("Sound: off, then each family (acoustic, chiptune, realistic, cartoon)")
+		sound_button.pressed.connect(sound.cycle_family)
+		sound_button.text = sound.button_text()
+		sound.changed.connect(func(): sound_button.text = sound.button_text())
+		buttons.insert(1, sound_button)
+	for b in buttons:
 		var dot := Style.label(" · ", 11, Style.INK_SOFT, 700)
 		dot.visible = b.visible
 		b.visibility_changed.connect(func(): dot.visible = b.visible)
@@ -1044,6 +1060,8 @@ func _build(data: Dictionary, path: String) -> bool:
 		var bout := ClayWear.bout_marks(path, data, icons.slides if icons else null)
 		clay_wear.apply(mound, bout, clay_wear.history(ClayWear.history_days(path, data.get("meta", {}))))
 	shake.plan(thuds)
+	if has_node("Sound") and not streaming:
+		get_node("Sound").plan(data, icons, thuds, win, win_thud)
 	if ground and ground.has_method("plan"):
 		ground.plan(data, win, thuds)
 	for part in bare_parts:

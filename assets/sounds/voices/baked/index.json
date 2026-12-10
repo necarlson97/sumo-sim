@@ -1,0 +1,1178 @@
+{
+ "about": ".venv-voice\\Scripts\\python.exe scripts\\sound_tool.py voices bake [--families f,..] [--only utt,..] [--procs N]",
+ "bands": [
+  80.0,
+  89.8,
+  100.8,
+  113.1,
+  127.0,
+  142.5,
+  160.0,
+  179.6,
+  201.6
+ ],
+ "gyoji": 230.0,
+ "variants": 3,
+ "families": [
+  "realistic",
+  "cartoon",
+  "acoustic",
+  "chiptune"
+ ],
+ "utterances": {
+  "wrestler": [
+   "uh",
+   "ug",
+   "eh",
+   "oof",
+   "hn",
+   "hup",
+   "nngh",
+   "hah",
+   "haa",
+   "ow",
+   "huff"
+  ],
+  "gyoji": [
+   "hakkeyoi",
+   "nokotta",
+   "yoi_hakkeyoi",
+   "shobu_ari",
+   "shobu_atta",
+   "matta",
+   "hansoku",
+   "ow"
+  ]
+ },
+ "mouths": {
+  "wrestler/uh_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.199,
+    "x"
+   ]
+  ],
+  "wrestler/uh_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.211,
+    "x"
+   ]
+  ],
+  "wrestler/uh_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.21,
+    "x"
+   ]
+  ],
+  "wrestler/ug_1": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.165,
+    "x"
+   ]
+  ],
+  "wrestler/ug_2": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.165,
+    "x"
+   ]
+  ],
+  "wrestler/ug_3": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.165,
+    "x"
+   ]
+  ],
+  "wrestler/eh_1": [
+   [
+    0.045,
+    "e"
+   ],
+   [
+    0.204,
+    "x"
+   ]
+  ],
+  "wrestler/eh_2": [
+   [
+    0.045,
+    "e"
+   ],
+   [
+    0.211,
+    "x"
+   ]
+  ],
+  "wrestler/eh_3": [
+   [
+    0.045,
+    "e"
+   ],
+   [
+    0.203,
+    "x"
+   ]
+  ],
+  "wrestler/oof_1": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "wrestler/oof_2": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "wrestler/oof_3": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "wrestler/hn_1": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.375,
+    "mbp"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/hn_2": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.375,
+    "mbp"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/hn_3": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.375,
+    "mbp"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/hup_1": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/hup_2": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/hup_3": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/nngh_1": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "wq"
+   ],
+   [
+    0.365,
+    "mbp"
+   ],
+   [
+    0.485,
+    "x"
+   ]
+  ],
+  "wrestler/nngh_2": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "wq"
+   ],
+   [
+    0.365,
+    "mbp"
+   ],
+   [
+    0.485,
+    "x"
+   ]
+  ],
+  "wrestler/nngh_3": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "wq"
+   ],
+   [
+    0.365,
+    "mbp"
+   ],
+   [
+    0.485,
+    "x"
+   ]
+  ],
+  "wrestler/hah_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/hah_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/hah_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.207,
+    "x"
+   ]
+  ],
+  "wrestler/haa_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/haa_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/haa_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.495,
+    "x"
+   ]
+  ],
+  "wrestler/ow_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.189,
+    "wq"
+   ],
+   [
+    0.348,
+    "x"
+   ]
+  ],
+  "wrestler/ow_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.188,
+    "wq"
+   ],
+   [
+    0.345,
+    "x"
+   ]
+  ],
+  "wrestler/ow_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.168,
+    "wq"
+   ],
+   [
+    0.305,
+    "x"
+   ]
+  ],
+  "wrestler/huff_1": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "wrestler/huff_2": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "wrestler/huff_3": [
+   [
+    0.045,
+    "wq"
+   ],
+   [
+    0.305,
+    "e"
+   ],
+   [
+    0.425,
+    "x"
+   ]
+  ],
+  "gyoji/hakkeyoi_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.178,
+    "tween"
+   ],
+   [
+    0.218,
+    "e"
+   ],
+   [
+    0.312,
+    "o"
+   ],
+   [
+    0.445,
+    "e"
+   ],
+   [
+    0.594,
+    "x"
+   ]
+  ],
+  "gyoji/hakkeyoi_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.194,
+    "tween"
+   ],
+   [
+    0.234,
+    "e"
+   ],
+   [
+    0.342,
+    "o"
+   ],
+   [
+    0.491,
+    "e"
+   ],
+   [
+    0.654,
+    "x"
+   ]
+  ],
+  "gyoji/hakkeyoi_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.193,
+    "tween"
+   ],
+   [
+    0.233,
+    "e"
+   ],
+   [
+    0.341,
+    "o"
+   ],
+   [
+    0.488,
+    "e"
+   ],
+   [
+    0.651,
+    "x"
+   ]
+  ],
+  "gyoji/nokotta_1": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "o"
+   ],
+   [
+    0.169,
+    "tween"
+   ],
+   [
+    0.209,
+    "o"
+   ],
+   [
+    0.292,
+    "l"
+   ],
+   [
+    0.332,
+    "ai"
+   ],
+   [
+    0.431,
+    "x"
+   ]
+  ],
+  "gyoji/nokotta_2": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "o"
+   ],
+   [
+    0.179,
+    "tween"
+   ],
+   [
+    0.219,
+    "o"
+   ],
+   [
+    0.314,
+    "l"
+   ],
+   [
+    0.354,
+    "ai"
+   ],
+   [
+    0.463,
+    "x"
+   ]
+  ],
+  "gyoji/nokotta_3": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "o"
+   ],
+   [
+    0.179,
+    "tween"
+   ],
+   [
+    0.219,
+    "o"
+   ],
+   [
+    0.313,
+    "l"
+   ],
+   [
+    0.353,
+    "ai"
+   ],
+   [
+    0.462,
+    "x"
+   ]
+  ],
+  "gyoji/yoi_hakkeyoi_1": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.217,
+    "e"
+   ],
+   [
+    0.388,
+    "ai"
+   ],
+   [
+    0.56,
+    "tween"
+   ],
+   [
+    0.6,
+    "e"
+   ],
+   [
+    0.732,
+    "o"
+   ],
+   [
+    0.903,
+    "e"
+   ],
+   [
+    1.261,
+    "x"
+   ]
+  ],
+  "gyoji/yoi_hakkeyoi_2": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.189,
+    "e"
+   ],
+   [
+    0.333,
+    "ai"
+   ],
+   [
+    0.476,
+    "tween"
+   ],
+   [
+    0.516,
+    "e"
+   ],
+   [
+    0.62,
+    "o"
+   ],
+   [
+    0.764,
+    "e"
+   ],
+   [
+    1.067,
+    "x"
+   ]
+  ],
+  "gyoji/yoi_hakkeyoi_3": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.203,
+    "e"
+   ],
+   [
+    0.36,
+    "ai"
+   ],
+   [
+    0.518,
+    "tween"
+   ],
+   [
+    0.558,
+    "e"
+   ],
+   [
+    0.676,
+    "o"
+   ],
+   [
+    0.833,
+    "e"
+   ],
+   [
+    1.164,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_ari_1": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.191,
+    "mbp"
+   ],
+   [
+    0.231,
+    "wq"
+   ],
+   [
+    0.337,
+    "ai"
+   ],
+   [
+    0.483,
+    "e"
+   ],
+   [
+    0.644,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_ari_2": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.208,
+    "mbp"
+   ],
+   [
+    0.248,
+    "wq"
+   ],
+   [
+    0.371,
+    "ai"
+   ],
+   [
+    0.534,
+    "e"
+   ],
+   [
+    0.712,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_ari_3": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.187,
+    "mbp"
+   ],
+   [
+    0.227,
+    "wq"
+   ],
+   [
+    0.329,
+    "ai"
+   ],
+   [
+    0.471,
+    "e"
+   ],
+   [
+    0.628,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_atta_1": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.218,
+    "mbp"
+   ],
+   [
+    0.258,
+    "wq"
+   ],
+   [
+    0.391,
+    "ai"
+   ],
+   [
+    0.563,
+    "l"
+   ],
+   [
+    0.603,
+    "ai"
+   ],
+   [
+    0.751,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_atta_2": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.183,
+    "mbp"
+   ],
+   [
+    0.223,
+    "wq"
+   ],
+   [
+    0.321,
+    "ai"
+   ],
+   [
+    0.459,
+    "l"
+   ],
+   [
+    0.499,
+    "ai"
+   ],
+   [
+    0.611,
+    "x"
+   ]
+  ],
+  "gyoji/shobu_atta_3": [
+   [
+    0.045,
+    "o"
+   ],
+   [
+    0.202,
+    "mbp"
+   ],
+   [
+    0.242,
+    "wq"
+   ],
+   [
+    0.359,
+    "ai"
+   ],
+   [
+    0.515,
+    "l"
+   ],
+   [
+    0.555,
+    "ai"
+   ],
+   [
+    0.687,
+    "x"
+   ]
+  ],
+  "gyoji/matta_1": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "ai"
+   ],
+   [
+    0.189,
+    "l"
+   ],
+   [
+    0.229,
+    "ai"
+   ],
+   [
+    0.348,
+    "x"
+   ]
+  ],
+  "gyoji/matta_2": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "ai"
+   ],
+   [
+    0.189,
+    "l"
+   ],
+   [
+    0.229,
+    "ai"
+   ],
+   [
+    0.349,
+    "x"
+   ]
+  ],
+  "gyoji/matta_3": [
+   [
+    0.045,
+    "mbp"
+   ],
+   [
+    0.085,
+    "ai"
+   ],
+   [
+    0.202,
+    "l"
+   ],
+   [
+    0.242,
+    "ai"
+   ],
+   [
+    0.374,
+    "x"
+   ]
+  ],
+  "gyoji/hansoku_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.208,
+    "mbp"
+   ],
+   [
+    0.248,
+    "o"
+   ],
+   [
+    0.37,
+    "tween"
+   ],
+   [
+    0.41,
+    "wq"
+   ],
+   [
+    0.548,
+    "x"
+   ]
+  ],
+  "gyoji/hansoku_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.188,
+    "mbp"
+   ],
+   [
+    0.228,
+    "o"
+   ],
+   [
+    0.331,
+    "tween"
+   ],
+   [
+    0.371,
+    "wq"
+   ],
+   [
+    0.489,
+    "x"
+   ]
+  ],
+  "gyoji/hansoku_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.178,
+    "mbp"
+   ],
+   [
+    0.218,
+    "o"
+   ],
+   [
+    0.311,
+    "tween"
+   ],
+   [
+    0.351,
+    "wq"
+   ],
+   [
+    0.459,
+    "x"
+   ]
+  ],
+  "gyoji/ow_1": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.18,
+    "wq"
+   ],
+   [
+    0.33,
+    "x"
+   ]
+  ],
+  "gyoji/ow_2": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.176,
+    "wq"
+   ],
+   [
+    0.321,
+    "x"
+   ]
+  ],
+  "gyoji/ow_3": [
+   [
+    0.045,
+    "ai"
+   ],
+   [
+    0.18,
+    "wq"
+   ],
+   [
+    0.331,
+    "x"
+   ]
+  ]
+ },
+ "lengths": {
+  "wrestler/uh_1": 0.319,
+  "wrestler/uh_2": 0.331,
+  "wrestler/uh_3": 0.33,
+  "wrestler/ug_1": 0.285,
+  "wrestler/ug_2": 0.285,
+  "wrestler/ug_3": 0.285,
+  "wrestler/eh_1": 0.324,
+  "wrestler/eh_2": 0.331,
+  "wrestler/eh_3": 0.323,
+  "wrestler/oof_1": 0.545,
+  "wrestler/oof_2": 0.545,
+  "wrestler/oof_3": 0.545,
+  "wrestler/hn_1": 0.615,
+  "wrestler/hn_2": 0.615,
+  "wrestler/hn_3": 0.615,
+  "wrestler/hup_1": 0.327,
+  "wrestler/hup_2": 0.327,
+  "wrestler/hup_3": 0.327,
+  "wrestler/nngh_1": 0.605,
+  "wrestler/nngh_2": 0.605,
+  "wrestler/nngh_3": 0.605,
+  "wrestler/hah_1": 0.327,
+  "wrestler/hah_2": 0.327,
+  "wrestler/hah_3": 0.327,
+  "wrestler/haa_1": 0.615,
+  "wrestler/haa_2": 0.615,
+  "wrestler/haa_3": 0.615,
+  "wrestler/ow_1": 0.468,
+  "wrestler/ow_2": 0.465,
+  "wrestler/ow_3": 0.425,
+  "wrestler/huff_1": 0.545,
+  "wrestler/huff_2": 0.545,
+  "wrestler/huff_3": 0.545,
+  "gyoji/hakkeyoi_1": 0.714,
+  "gyoji/hakkeyoi_2": 0.774,
+  "gyoji/hakkeyoi_3": 0.771,
+  "gyoji/nokotta_1": 0.551,
+  "gyoji/nokotta_2": 0.583,
+  "gyoji/nokotta_3": 0.582,
+  "gyoji/yoi_hakkeyoi_1": 1.381,
+  "gyoji/yoi_hakkeyoi_2": 1.187,
+  "gyoji/yoi_hakkeyoi_3": 1.284,
+  "gyoji/shobu_ari_1": 0.764,
+  "gyoji/shobu_ari_2": 0.832,
+  "gyoji/shobu_ari_3": 0.748,
+  "gyoji/shobu_atta_1": 0.871,
+  "gyoji/shobu_atta_2": 0.731,
+  "gyoji/shobu_atta_3": 0.807,
+  "gyoji/matta_1": 0.468,
+  "gyoji/matta_2": 0.469,
+  "gyoji/matta_3": 0.494,
+  "gyoji/hansoku_1": 0.668,
+  "gyoji/hansoku_2": 0.609,
+  "gyoji/hansoku_3": 0.579,
+  "gyoji/ow_1": 0.45,
+  "gyoji/ow_2": 0.441,
+  "gyoji/ow_3": 0.451
+ },
+ "wrestlers": {
+  "ashen_mountain": 114.7,
+  "basking_dragon": 132.3,
+  "breathing_tide": 130.6,
+  "broad_shade": 112.8,
+  "bulging_iguana": 158.8,
+  "bursting_current": 149.7,
+  "dead_newt": 142.0,
+  "deep_wave": 87.4,
+  "drifting_cloud": 140.2,
+  "fearsome_wraith": 137.1,
+  "gilded_throne": 95.0,
+  "hard_whale": 95.9,
+  "hide_bound_lion": 123.8,
+  "hollow_crow": 118.6,
+  "iron_furnace": 117.1,
+  "nimble_jewel": 150.9,
+  "primeval_basilisk": 152.9,
+  "quick_magma": 164.7,
+  "red_crater": 128.3,
+  "regal_duke": 126.3,
+  "restless_falcon": 129.5,
+  "rising_cyclone": 131.9,
+  "rooted_willow": 86.7,
+  "salty_ocean": 98.7,
+  "scaled_crocodile": 100.4,
+  "sharp_pyramid": 163.0,
+  "silent_ember": 125.2,
+  "silver_vertex": 88.8,
+  "smouldering_cinder": 178.2,
+  "solid_cube": 127.0,
+  "stone_headed_prism": 114.6,
+  "sudden_moth": 130.4,
+  "tall_hawk": 132.9,
+  "thunder_thighed_squid": 115.8,
+  "thundering_prince": 124.7,
+  "towering_wedge": 102.2,
+  "unbending_tortoise": 163.2,
+  "unmoving_gale": 120.1,
+  "vice_breeze": 127.2,
+  "wandering_lantern": 109.3,
+  "white_obelisk": 145.7,
+  "wild_banner": 111.7
+ }
+}

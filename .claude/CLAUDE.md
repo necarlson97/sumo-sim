@@ -744,6 +744,10 @@ checks it on held-out steps (exit 1 past KL 0.03 on a step, mean KL 1e-4, value 
 settled rollouts, rolled back past KL 0.03; `<run>/unit_reset.json`); off by default and not
 on the ladder: not on the live run mid humanization window (docs/capacity.md).
 
+The planned move to a mixture-of-experts actor (bootstrappable default for fresh runs; the live policy
+migrated once by distillation, the pre-migration code and policy kept on branch `pre-multi-expert` and in
+`runs/pre_multi_expert/`) is designed in `docs/multi_expert.md`.
+
 ## Why does a gait stall? (gait exploration)
 
 `docs/gait_exploration.md`: the order of questions for a gait that plateaus below its gate (learner health and
@@ -867,6 +871,29 @@ injuries and ages and `wraps.gd areas_now` use it. Change one side, change the
 other and run `.venv\Scripts\python.exe scripts\canon_check.py [--replays GLOB...]`
 (both answer a fixture, and with --replays real replays' conditions and slides;
 exits 1 on a difference).
+
+## Sound
+
+`docs/sound.md` is the plan: the catalog of replay events that can sound (clip ids, triggers,
+emitters), the replay-clock playback rules, and the tooling. Clips are `assets/sounds/<family>/<id>_<n>.ogg`
+(families realistic, cartoon, chiptune, acoustic; same ids in each), specified by `assets/sounds/clips.json`
+(kind, length, attack, loudness, variants). `.venv-voice\Scripts\python.exe scripts\sound_tool.py`
+`report` (coverage, `runs/sound/audition.html` to compare families), `check`, `gen chiptune|acoustic`
+(`sound/chip.py`, `sound/modal.py`), `source realistic|cartoon` (Freesound via `sound/queries.json`, key in
+`sound/.freesound_key`; candidates page `runs/sound/candidates_<family>.html`, `pick` swaps one in), `fetch`, `split`, `put`.
+The replay viewer plays them (`replay_sound.gd`: off by default; M or its button cycles acoustic, chiptune,
+realistic, cartoon, off; crowd clips are tiered `.low` / `.medium` / `.high` by heads seated; `--sound=0`,
+`--sound-family=NAME`, `--sound-volume=DB`, `--sound-log` prints the plan; silent in stills, absent from embedded viewers).
+Voices are bebebese from **bonemes** (the bebebese's crude phonemes, `sound/bonetics.py`;
+docs/sound.md "Voices: bonemes"): the user records `docs/voice_sheets/<voice>.md`, `sound_tool.py bonemes split`
+cuts them, `sound/bebe.py` builds utterances and dresses them per family through `sound/formant.py` (envelope
+transfer onto instrument carriers, Q*bert-style pulse for chiptune); no human words in the world, the gyoji's
+calls included. `sound_tool.py voices bake` (`sound/voices.py`) bakes every utterance per family and pitch band
+into `assets/sounds/voices/baked/` with mouth tracks; `replay_sound.gd _plan_voices` decides who says what when and
+sets the faces' `mouth_spans` (in stills too). The interview's and the announcer's bebebese (`BebebeseVoice`) use the same
+bonemes (`sound/speech.py`), a WAV per family; `interview.tscn` / `announcer.tscn` take `--sound-family=NAME` (default
+realistic). I can't hear: judge by `analyse` / `check` numbers, `--sound-log`, and the envelope of a `--write-movie`
+render's audio; leave taste to the user's audition.
 
 ## The announcer (voice-over scenes)
 

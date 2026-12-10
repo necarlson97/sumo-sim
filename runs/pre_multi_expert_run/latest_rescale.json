@@ -1,0 +1,703 @@
+{
+ "blocks": [
+  "self_segs"
+ ],
+ "moved": [
+  {
+   "col": 494,
+   "label": "self_segs.pos[abdomen.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.026300381722067414,
+   "new_std": 0.01817290520720218
+  },
+  {
+   "col": 495,
+   "label": "self_segs.pos[abdomen.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.017459007337077226
+  },
+  {
+   "col": 496,
+   "label": "self_segs.pos[abdomen.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0734192893760628,
+   "new_std": 0.016344007498742052
+  },
+  {
+   "col": 497,
+   "label": "self_segs.pos[chest.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.04116936717711474,
+   "new_std": 0.06048531469639732
+  },
+  {
+   "col": 498,
+   "label": "self_segs.pos[chest.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.059103725219314535
+  },
+  {
+   "col": 499,
+   "label": "self_segs.pos[chest.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.24849311892926926,
+   "new_std": 0.04827168180871475
+  },
+  {
+   "col": 500,
+   "label": "self_segs.pos[head.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.16855031202813212,
+   "new_std": 0.11895933603769024
+  },
+  {
+   "col": 501,
+   "label": "self_segs.pos[head.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.12300535530816803
+  },
+  {
+   "col": 502,
+   "label": "self_segs.pos[head.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.5002259755851701,
+   "new_std": 0.08698984757431094
+  },
+  {
+   "col": 503,
+   "label": "self_segs.pos[upper_arm_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.14307365142387152,
+   "new_std": 0.13073282207304635
+  },
+  {
+   "col": 504,
+   "label": "self_segs.pos[upper_arm_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.2872749488740933,
+   "new_std": 0.13862415853749757
+  },
+  {
+   "col": 505,
+   "label": "self_segs.pos[upper_arm_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.44987846625423844,
+   "new_std": 0.12032783196484682
+  },
+  {
+   "col": 506,
+   "label": "self_segs.pos[upper_arm_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.14307365142387152,
+   "new_std": 0.13073282207304635
+  },
+  {
+   "col": 507,
+   "label": "self_segs.pos[upper_arm_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.2872749488740933,
+   "new_std": 0.13862415853749757
+  },
+  {
+   "col": 508,
+   "label": "self_segs.pos[upper_arm_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.44987846625423844,
+   "new_std": 0.12032783196484682
+  },
+  {
+   "col": 509,
+   "label": "self_segs.pos[forearm_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.22412517285392175,
+   "new_std": 0.11346299397259775
+  },
+  {
+   "col": 510,
+   "label": "self_segs.pos[forearm_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.2619287054225852,
+   "new_std": 0.10440402134750462
+  },
+  {
+   "col": 511,
+   "label": "self_segs.pos[forearm_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.1819953898153444,
+   "new_std": 0.10539182130720288
+  },
+  {
+   "col": 512,
+   "label": "self_segs.pos[forearm_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.22412517285392175,
+   "new_std": 0.11346299397259775
+  },
+  {
+   "col": 513,
+   "label": "self_segs.pos[forearm_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.2619287054225852,
+   "new_std": 0.10440402134750462
+  },
+  {
+   "col": 514,
+   "label": "self_segs.pos[forearm_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.1819953898153444,
+   "new_std": 0.10539182130720288
+  },
+  {
+   "col": 515,
+   "label": "self_segs.pos[thigh_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.016437743539786717,
+   "new_std": 0.02887873460443228
+  },
+  {
+   "col": 516,
+   "label": "self_segs.pos[thigh_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.14014000900479734,
+   "new_std": 0.04057998250179617
+  },
+  {
+   "col": 517,
+   "label": "self_segs.pos[thigh_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.045887054277375015,
+   "new_std": 0.03947371874881233
+  },
+  {
+   "col": 518,
+   "label": "self_segs.pos[thigh_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.016437743539786717,
+   "new_std": 0.02887873460443228
+  },
+  {
+   "col": 519,
+   "label": "self_segs.pos[thigh_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.14014000900479734,
+   "new_std": 0.04057998250179617
+  },
+  {
+   "col": 520,
+   "label": "self_segs.pos[thigh_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.045887054277375015,
+   "new_std": 0.03947371874881233
+  },
+  {
+   "col": 521,
+   "label": "self_segs.pos[shin_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.18646687668660694,
+   "new_std": 0.12000486116176498
+  },
+  {
+   "col": 522,
+   "label": "self_segs.pos[shin_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.25634443116979677,
+   "new_std": 0.1483048020890486
+  },
+  {
+   "col": 523,
+   "label": "self_segs.pos[shin_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.4001303289253847,
+   "new_std": 0.09941178439533532
+  },
+  {
+   "col": 524,
+   "label": "self_segs.pos[shin_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.18646687668660694,
+   "new_std": 0.12000486116176498
+  },
+  {
+   "col": 525,
+   "label": "self_segs.pos[shin_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.25634443116979677,
+   "new_std": 0.1483048020890486
+  },
+  {
+   "col": 526,
+   "label": "self_segs.pos[shin_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.4001303289253847,
+   "new_std": 0.09941178439533532
+  },
+  {
+   "col": 527,
+   "label": "self_segs.pos[foot_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.006010434324389053,
+   "new_std": 0.1664190847999094
+  },
+  {
+   "col": 528,
+   "label": "self_segs.pos[foot_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.16345724430072095,
+   "new_std": 0.20821603650450682
+  },
+  {
+   "col": 529,
+   "label": "self_segs.pos[foot_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.7425202917292482,
+   "new_std": 0.18553283097983825
+  },
+  {
+   "col": 530,
+   "label": "self_segs.pos[foot_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.006010434324389053,
+   "new_std": 0.1664190847999094
+  },
+  {
+   "col": 531,
+   "label": "self_segs.pos[foot_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.16345724430072095,
+   "new_std": 0.20821603650450682
+  },
+  {
+   "col": 532,
+   "label": "self_segs.pos[foot_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.7425202917292482,
+   "new_std": 0.18553283097983825
+  },
+  {
+   "col": 533,
+   "label": "self_segs.vel[pelvis.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3178934529090657,
+   "new_std": 0.16473846099111134
+  },
+  {
+   "col": 534,
+   "label": "self_segs.vel[pelvis.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.19160157146125348
+  },
+  {
+   "col": 535,
+   "label": "self_segs.vel[pelvis.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0015695178213097733,
+   "new_std": 0.15729824932768455
+  },
+  {
+   "col": 536,
+   "label": "self_segs.vel[abdomen.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3169224617739419,
+   "new_std": 0.17111009880788808
+  },
+  {
+   "col": 537,
+   "label": "self_segs.vel[abdomen.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.2074512444213623
+  },
+  {
+   "col": 538,
+   "label": "self_segs.vel[abdomen.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.003182989730659301,
+   "new_std": 0.18522301385670542
+  },
+  {
+   "col": 539,
+   "label": "self_segs.vel[chest.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.31909036098530125,
+   "new_std": 0.1698297345269518
+  },
+  {
+   "col": 540,
+   "label": "self_segs.vel[chest.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.23753399729241859
+  },
+  {
+   "col": 541,
+   "label": "self_segs.vel[chest.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.003453040785746225,
+   "new_std": 0.19145700668823465
+  },
+  {
+   "col": 542,
+   "label": "self_segs.vel[head.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3214557090788546,
+   "new_std": 0.18104144559371563
+  },
+  {
+   "col": 543,
+   "label": "self_segs.vel[head.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0,
+   "new_std": 0.2653842688423794
+  },
+  {
+   "col": 544,
+   "label": "self_segs.vel[head.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.002090718286060564,
+   "new_std": 0.2545957710165538
+  },
+  {
+   "col": 545,
+   "label": "self_segs.vel[upper_arm_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3209826347197474,
+   "new_std": 0.2438164173538528
+  },
+  {
+   "col": 546,
+   "label": "self_segs.vel[upper_arm_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.004834459852482951,
+   "new_std": 0.2803047893572431
+  },
+  {
+   "col": 547,
+   "label": "self_segs.vel[upper_arm_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.002363204134700922,
+   "new_std": 0.27685065436497347
+  },
+  {
+   "col": 548,
+   "label": "self_segs.vel[upper_arm_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3209826347197474,
+   "new_std": 0.2438164173538528
+  },
+  {
+   "col": 549,
+   "label": "self_segs.vel[upper_arm_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.004834459852482951,
+   "new_std": 0.2803047893572431
+  },
+  {
+   "col": 550,
+   "label": "self_segs.vel[upper_arm_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.002363204134700922,
+   "new_std": 0.27685065436497347
+  },
+  {
+   "col": 551,
+   "label": "self_segs.vel[forearm_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.32836943588693246,
+   "new_std": 0.3132222184926583
+  },
+  {
+   "col": 552,
+   "label": "self_segs.vel[forearm_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.0020492628153425587,
+   "new_std": 0.2813749234803827
+  },
+  {
+   "col": 553,
+   "label": "self_segs.vel[forearm_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.00392006471246492,
+   "new_std": 0.25655783531306126
+  },
+  {
+   "col": 554,
+   "label": "self_segs.vel[forearm_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.32836943588693246,
+   "new_std": 0.3132222184926583
+  },
+  {
+   "col": 555,
+   "label": "self_segs.vel[forearm_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0020492628153425587,
+   "new_std": 0.2813749234803827
+  },
+  {
+   "col": 556,
+   "label": "self_segs.vel[forearm_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.00392006471246492,
+   "new_std": 0.25655783531306126
+  },
+  {
+   "col": 557,
+   "label": "self_segs.vel[thigh_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3185003216050129,
+   "new_std": 0.2014459050299942
+  },
+  {
+   "col": 558,
+   "label": "self_segs.vel[thigh_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.002481614831607857,
+   "new_std": 0.22601116025827897
+  },
+  {
+   "col": 559,
+   "label": "self_segs.vel[thigh_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0005610982616599926,
+   "new_std": 0.1828501133066068
+  },
+  {
+   "col": 560,
+   "label": "self_segs.vel[thigh_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.3185003216050129,
+   "new_std": 0.2014459050299942
+  },
+  {
+   "col": 561,
+   "label": "self_segs.vel[thigh_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.002481614831607857,
+   "new_std": 0.22601116025827897
+  },
+  {
+   "col": 562,
+   "label": "self_segs.vel[thigh_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0005610982616599926,
+   "new_std": 0.1828501133066068
+  },
+  {
+   "col": 563,
+   "label": "self_segs.vel[shin_l.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.31380606371360964,
+   "new_std": 0.30272597348226166
+  },
+  {
+   "col": 564,
+   "label": "self_segs.vel[shin_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.017948312282008317,
+   "new_std": 0.2754168805813899
+  },
+  {
+   "col": 565,
+   "label": "self_segs.vel[shin_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0003175007460181973,
+   "new_std": 0.21932056864722607
+  },
+  {
+   "col": 566,
+   "label": "self_segs.vel[shin_r.x]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.31380606371360964,
+   "new_std": 0.30272597348226166
+  },
+  {
+   "col": 567,
+   "label": "self_segs.vel[shin_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.017948312282008317,
+   "new_std": 0.2754168805813899
+  },
+  {
+   "col": 568,
+   "label": "self_segs.vel[shin_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.0003175007460181973,
+   "new_std": 0.21932056864722607
+  },
+  {
+   "col": 570,
+   "label": "self_segs.vel[foot_l.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": -0.03561408904092149,
+   "new_std": 0.36240091562927434
+  },
+  {
+   "col": 571,
+   "label": "self_segs.vel[foot_l.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.010210469005973237,
+   "new_std": 0.4497005997004001
+  },
+  {
+   "col": 573,
+   "label": "self_segs.vel[foot_r.y]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.03561408904092149,
+   "new_std": 0.36240091562927434
+  },
+  {
+   "col": 574,
+   "label": "self_segs.vel[foot_r.z]",
+   "old_mean": 0.0,
+   "old_std": 1.000000005,
+   "new_mean": 0.010210469005973237,
+   "new_std": 0.4497005997004001
+  }
+ ],
+ "frozen_static": [
+  256,
+  257,
+  258,
+  259,
+  260,
+  261,
+  262,
+  263,
+  264,
+  265,
+  266,
+  267,
+  268,
+  269,
+  270,
+  271,
+  272,
+  273,
+  274,
+  275,
+  276,
+  277,
+  278,
+  279,
+  280,
+  353,
+  354,
+  355,
+  356,
+  357,
+  358,
+  359,
+  360,
+  363,
+  364,
+  365,
+  366,
+  367,
+  368,
+  369,
+  370,
+  371,
+  372,
+  373,
+  374,
+  375,
+  376,
+  377,
+  378,
+  379,
+  380,
+  381,
+  382,
+  596,
+  597,
+  598,
+  599,
+  600,
+  601,
+  602
+ ],
+ "max_action_change": 0.0,
+ "max_value_change": 0.0
+}

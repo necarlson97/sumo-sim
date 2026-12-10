@@ -1,0 +1,626 @@
+{
+ "bout.start_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.cheer_tachiai.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.low_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.gasp_edge.medium_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.knocked_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.knocked_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.knocked_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.murmur.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.low_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.ooh_thud.medium_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "crowd.roar_win.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "drill.fail_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "drill.pass_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "drill.timeout_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.break_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.break_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.break_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.release_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.release_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.release_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.slip_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.slip_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.slip_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.strain_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.belt_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.belt_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.belt_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.belt_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.skin_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.skin_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "grip.take.skin_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gunbai.drop_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gunbai.drop_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gyoji.step_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gyoji.step_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gyoji.step_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "gyoji.step_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.body_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.body_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.body_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.body_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.body_5.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.clash_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.clash_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.clash_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.daze_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.fist_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.fist_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.fist_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.fist_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.fist_5.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.foul_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.foul_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.head_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.head_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.head_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.head_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.knock_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.knock_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_5.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.light_6.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_5.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "hit.slap_6.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "joint.limit_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "joint.limit_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "joint.limit_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "leg.hook_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "leg.hook_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "leg.hook_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "lift.up_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "lift.up_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "prop.fire_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "prop.servo_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "prop.taiko_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "prop.taiko_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "prop.taiko_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "push.drive_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "push.lean_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.bell_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.chime_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.chime_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.chime_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.chime_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "react.whale_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.clack_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.clack_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.clack_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.clack_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.tear_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.tear_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "sagari.tear_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "slide.foot_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "slide.foot_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.bale_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.bale_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.bale_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.bale_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.out_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.out_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "step.out_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.body_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.body_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.body_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.body_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_5.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.foot_6.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.hand_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.hand_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.hand_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.hand_4.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.knee_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.knee_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.knee_3.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.win_1.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ },
+ "thud.win_2.ogg": {
+  "source": "generated",
+  "by": "sound.chip"
+ }
+}

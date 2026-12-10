@@ -1,0 +1,21 @@
+{
+ "stage": "drills_advanced",
+ "wrestler": "median",
+ "dials": "hand_hold=1.0:-1.0,strength=0.8:1.0,style=1.0:0.3,shikiri=0.0:0.4,advance=0.3:0.5,still_press=1.0:0.5,dodge_touch=1.5:0.5,body=0.5:1.0",
+ "stage_set": {},
+ "rehearse": "goto_opponent,recover,harder_perturbed,stand_perturbed",
+ "imitate": 1.0,
+ "intent_label": 0.0,
+ "trunk_floor": 0.0,
+ "switches": {
+  "SUMO_EARLY_CUT": "1",
+  "SUMO_GOTO_CAPTURE": "1",
+  "SUMO_RISE_PACE": "0.7",
+  "SUMO_RUN_TRACK_POW": "3",
+  "SUMO_RUN_HEAD": "1.5,2.0",
+  "SUMO_SELF_SEGS": "1"
+ },
+ "noise_feet": 3.0,
+ "gait_set": "torso_kp_jog=0.92",
+ "started": "2026-12-10 00:17:29"
+}

@@ -305,8 +305,11 @@ class Builder:
             if a < t < b:
                 self.mouth.append((at + t - a, s))
         self.mouth.append((at + b - a, REST))
-        return {"file": str(take.audio.resolve()).replace("\\", "/"),
+        clip = {"file": str(take.audio.resolve()).replace("\\", "/"),
                 "start": round(at, 4), "from": round(a, 4), "to": round(b, 4)}
+        if take.families:       # bebebese: a WAV per sound family (--sound-family= picks one)
+            clip["files"] = {f: str(Path(p).resolve()).replace("\\", "/") for f, p in take.families.items()}
+        return clip
 
     def _breath_len(self, c: Cue) -> float:
         if not c.arg.strip():

@@ -204,6 +204,27 @@ after Adam, which would cancel a scaled gradient). Smoke runs of 300 k steps on 
 workers: per-input weight 0.008 / 0.070 / 0.165 at K = 1 / 10 / 30, approx KL 0.024 / 0.027 / 0.040. K = 10 is in
 `self_segs_run2`, whose rule also needs the weight to reach 0.2 before it says anything about the inputs.
 
+**With both brakes off, the input that "failed" helps (`self_segs_run2`, decided 2026-12-09 15:37).** Same question,
+bars and bodies as `self_segs_run`, 20 M steps per arm on the run rung, both arms from the rescaled snapshot with
+`--input-lr self_segs=10`. The variant's weight reached 0.385 at 10 M and 0.521 at 20 M (last try: 0.02), and it
+passed both bars on every body:
+
+| | start | c | s |
+|---|---|---|---|
+| ramp_hard hold (x the top) | 0.715 | 0.713 | **0.776** (+0.062, 5/5 bodies up) |
+| lunge_hard distance by 0.5 s (m) | 0.209 | 0.202 | **0.226** (+0.024, 5/5) |
+| run gate success / hold | 0.75 / 0.99 | 0.76 / 1.01 | 0.83 / 1.10 |
+| ramp_hard / lunge_hard success | 0 / 0 | 0.007 / 0 | 0.013 / 0 |
+
+So the first verdict was about the brakes, not the inputs. The control barely moved in 20 M steps (0.715 to
+0.713; `plasticity_run`'s control, same start and recipe bar `--input-lr`, reached 0.741 in 10 M, so arm-to-arm spread
+is ~0.03 and s's lead over the best control is ~0.035): the run rung's plateau. The hard episodes still don't succeed: the gain is in
+how far and fast, not yet in passing. One wrinkle: the control's self_segs weights grew too (0.19). Its inputs are
+zero, but after the rescale they are normalised as `(0 - mean) / std`, a constant, so those columns act as an extra
+bias, trained at 10x. Harmless to the comparison (both arms have it), but a switched-off block isn't silent once
+rescaled. Phase 2 (`self_segs_cost`, on drills_advanced's full recipe, the live run's self_segs rescaled first) is
+queued after `plasticity_run`.
+
 ## How big a net? Lessons from Won, Gopinath & Hodgins 2021
 
 Their boxing / fencing policies (SIGGRAPH 2021; read from the paper and its Table 1) against ours:
@@ -268,7 +289,7 @@ bypassed rather than revived.
 Order: (1) the trust region (`plasticity_run`, below); (2) if plateaus persist, a distillation pilot on 3-4 rungs (stand, run,
 drills_advanced, recover) into a same-size and a 2x LayerNorm student, judged on gate fit and on learning a held-out
 task against the old snapshot; (3) the full distillation if the pilot says so. The fresh net is also the moment to
-choose the actor's structure (a mixture of experts, for example).
+choose the actor's structure (a mixture of experts, for example). That migration is designed in `docs/multi_expert.md` (it folds the pilot in as its students).
 
 ## The trust region since the noise cap (2026-12-09)
 
@@ -298,6 +319,30 @@ on self_segs_run's bars (hard ramps' hold +0.03 x the top, or the lunge +0.02 m 
 `runs/probe/open/learner_probe.py MODEL OUT` reports each row's final rate, stuck units per layer, effective rank and
 the reset's head share.
 
+**Decided 2026-12-09 18:58: no arm passed, but the test was weaker than meant.**
+
+| | start | c | k | r | kr |
+|---|---|---|---|---|---|
+| ramp_hard hold (x top) | 0.715 | 0.741 | 0.735 | (void) | 0.751 |
+| lunge_hard d05 (m) | 0.209 | 0.212 | 0.216 | (void) | 0.194 |
+| run gate success / hold | 0.75 / 0.99 | 0.75 / 1.04 | 0.73 / 1.06 | (void) | 0.67 / 1.07 |
+| learning rate at the end | | 1e-5 | 2.25e-5 | | 2.25e-5 |
+| stuck units pi1 / pi2 (of 256 / 128) | 179 / 12 | 159 / 12 | 167 / 13 | | 142 / 3 |
+
+- **k barely widened anything.** Its rate ended at 2.25e-5, ~2x the control's, so the mean moved ~2x faster at most.
+  Nothing changed on the bars (hold -0.006, d05 +0.004). Read as: a 2x faster mean doesn't lift the plateau; it
+  says nothing about the ~10x that matching the pre-shrink step would take (KL ~0.1-1 *per update*, not as target).
+- **r never ran:** train.py died loading the start policy (CUDA out of memory with four arms at once), and the runner
+  judged the untouched start policy (`ab_queue.py` now fails an A/B with a crashed arm).
+  **Parked, not dropped:** the re-run (c vs r) waits for the multi-expert migration; `docs/multi_expert.md` "Parked:
+  the learner's own brakes" has when it matters again and the stronger trust-region test that goes with it.
+- **kr:** the reset worked mechanically (actor 29 + 10 units revived, KL 1e-5, pi2's stuck units 12 to 3, pi1's
+  effective rank 67 to 101), but the revived units carry 0.5% of the head's weight after 10 M steps, and the arm was
+  mixed against k (hold +0.016 on 4/5 bodies, d05 -0.023 on 0/5).
+- Compare `self_segs_run2`: s ended 0.776 against these controls' 0.713-0.741, past the arm-to-arm spread, which no
+  learner change here reached. On this rung the learner's speed (at 2x) is not the main limit; what the policy can see
+  is at least as much of one.
+
 **Stuck units depend on the stage mix.** On the run stage alone the run policy's last actor layer has 12 stuck units
 of 128 (effective rank 102), against 112 counted over 12 stages: units silent in one stage's states fire in another's.
 Judge a reset on the rung it runs on.
@@ -323,3 +368,16 @@ changes no action but does change how fast those columns learn from here.
    (KL and clip in noise units); fix both together or the floor rate holds everything.
 4. **Count stuck units on the stage being trained,** not the ladder's mix.
 5. **Width last:** a fresh, wider net learns no faster under the same trust region (the distillation plan above).
+6. **A null result under a brake is no result.** `self_segs_run` "failed" and `self_segs_run2` passed on every body
+   with the same inputs; the difference was only that the weights could grow. Before dropping an idea that failed
+   since 2026-12-01 (the noise cap), ask whether the policy could have learned anything in that run (the new block's
+   weights, `input_weights.py`).
+7. **The plateau isn't only the task.** Given something new it can use and room to learn it, the run policy gained
+   3.5-6% of the top speed in 20 M steps; a ~2x faster learner alone (`plasticity_run` k) gained nothing.
+8. **Identical controls differ by ~0.03 x top on ramp_hard after 10-20 M** (0.713 vs 0.741). Bars under that are
+   noise; the 4-of-5-bodies rule is what keeps them honest.
+
+**For the multi-expert rewrite** (`docs/multi_expert.md`), start from these: every block normalised from the mix it
+will train on (and re-checked after distillation, whose data sets the stats afresh); the trust region chosen per rung
+in action units, not left to the noise std; `input_weights.py` as a standing check on any new block; stuck units
+counted per expert on the stages it serves. Whatever `plasticity_run` and `self_segs_cost` decide goes here too.
