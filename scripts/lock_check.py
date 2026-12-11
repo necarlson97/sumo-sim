@@ -245,7 +245,8 @@ def fmt(r: dict) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default=os.path.join(ROOT, "runs", "_live", "median_rise", "latest.zip"))
+    from sumo import run_dirs
+    ap.add_argument("--model", default=os.path.join(run_dirs.path("median_rise"), "latest.zip"))
     ap.add_argument("--stages", default=DEFAULT_STAGES)
     ap.add_argument("--n", type=int, default=6)
     ap.add_argument("--seed", type=int, default=1000)

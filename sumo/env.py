@@ -811,8 +811,6 @@ class SumoEnv(gym.Env):
         """Intent labels for the walk command at `weight` (0: off); see `intent_label`."""
         self.intent_label = float(weight)
 
-    set_honest_label = set_intent_label          # (its name until 2026-11-22)
-
     def intent_command(self, i: int = 0) -> np.ndarray | None:
         """The (forward, left) walk command, as the policy outputs it (dead zone included),
         asking wrestler i's gait for the velocity the stage asks of A (Stage.intent_velocity),
@@ -1362,7 +1360,7 @@ class SumoEnv(gym.Env):
 
     # ------------------------------------------------------------------ observations
     def observe(self, i: int) -> np.ndarray:
-        m, d = self.model, self.data
+        d = self.data
         w = self.wrestlers[i]
         o, Rh, yaw = w.heading(d)
 
@@ -1374,7 +1372,7 @@ class SumoEnv(gym.Env):
 
         pel = w.b["pelvis"]
         R_pel = d.xmat[pel].reshape(3, 3)
-        rq, rd = w.root_q, w.root_d
+        rd = w.root_d
         eff_pos = np.array([hp(d.site_xpos[w.site[e]]) for e in EFFECTORS])
         eff_vel = np.array([hv(self._site_vel(w.site[e])) for e in EFFECTORS])
         fc = w.foot_contact

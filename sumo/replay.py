@@ -11,7 +11,6 @@ grips and impacts for the viewer's event icons (godot_viewer/event_icons.gd).
 """
 from __future__ import annotations
 
-import json
 
 import mujoco
 import numpy as np

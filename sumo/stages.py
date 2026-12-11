@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import collections
 import glob
-import json
 import math
 import os
 
@@ -1998,7 +1997,6 @@ class Run(Pushes, Locomotion):
         self.next_change = env.t + rng.uniform(*self.change_every)
 
     def reset(self, env, rng):
-        forced = self.force_type is not None
         kind = self.draw_type(rng) or "stand"
         self._lunge = kind == "lunge"
         self.ring_out_loses = self._lunge   # the flat floor's drawn ring: only the lunge has one
@@ -2542,8 +2540,7 @@ class OpponentStage(Stage):
     opponent_stage: str | None = None
 
     def __init__(self, opponent_path: str | None = None, opponent_pool: str | None = None,
-                 pool_refresh: int = 20, cost_weights: dict[str, float] | None = None,
-                 cost_mode: str = "reward", **kw):
+                 pool_refresh: int = 20, cost_weights: dict[str, float] | None = None, **kw):
         super().__init__(**kw)
         self.opponent_path = opponent_path
         self.opponent_pool = opponent_pool
@@ -2551,36 +2548,26 @@ class OpponentStage(Stage):
         self._policy = None
         self._episodes = 0
         # behaviour costs (sumo/costs.py): metered for both wrestlers on every bout step;
-        # the priced ones (train.py --cost-weights) reach A by `cost_mode`:
-        #   "reward": paid in the reward at these weights ("cost_<name>" terms)
-        #   "critic": left out of the reward and handed over in each step's info["cost_signal"]
-        #             (in costs.priced order) for the cost critic (symmetric_ppo.py set_costs),
-        #             which weighs them into the advantage; the weights here are then unused
+        # the priced ones (train.py --cost-weights) are left out of the reward and handed over in
+        # each step's info["cost_signal"] (in costs.priced order) for the cost critic
+        # (symmetric_ppo.py set_costs), which weighs them into the advantage (paying them in the
+        # reward, the "reward" cost mode, was unused from 2026-11-26 and removed 2026-12-11).
         # A priced "head" replaces the posture cost's own head term, so it isn't paid twice
         from .costs import CostMeter, priced
-        if cost_mode not in ("reward", "critic"):
-            raise ValueError(f"cost_mode {cost_mode!r}: 'reward' or 'critic'")
         self.cost_weights = dict(cost_weights or {})
-        self.cost_mode = cost_mode
         self.cost_names = priced(self.cost_weights)
         self.cost_meter = CostMeter(2)
         if "head" in self.cost_weights:
             self.head_scale = 0.0
 
     def _pay_costs(self, env, r: float, info: dict, done: bool) -> float:
-        """Meter this step's costs; A pays the priced ones (`cost_mode`). At the
-        episode's end info gets A's rate per second of each ("cost_<name>")."""
+        """Meter this step's costs, handing the priced ones to the cost critic (info "cost_signal").
+        At the episode's end info gets A's rate per second of each ("cost_<name>")."""
         if env.t <= env.dt + 1e-9:
             self.cost_meter.reset()
         now = self.cost_meter.step(env)
-        if self.cost_mode == "critic":
-            if self.cost_names:
-                info["cost_signal"] = np.array([now[k][0] for k in self.cost_names], dtype=np.float32)
-        else:
-            for k, w in self.cost_weights.items():
-                c = -w * now[k][0]
-                self.terms[f"cost_{k}"] = c
-                r += c
+        if self.cost_names:
+            info["cost_signal"] = np.array([now[k][0] for k in self.cost_names], dtype=np.float32)
         if done or env.t >= self.max_time - 1e-6:
             info.update({f"cost_{k}": v for k, v in self.cost_meter.rates(0).items()})
         return r
@@ -4517,7 +4504,7 @@ class Drills(ShikiriStart, OpponentStage):
         if self.slot not in self.press_slots:
             self._press = 0.0
             return 0.0
-        d, w, dt = env.data, env.me, env.dt
+        w, dt = env.me, env.dt
         if not self._hands_touching(env).any():
             self._press = max(0.0, self._press - self.press_rate * dt)
             return self._press

@@ -27,8 +27,9 @@ from sumo.opponent import FrozenPolicy  # noqa: E402
 from sumo.replay import build_replay  # noqa: E402
 
 RUNS = os.path.join(ROOT, "runs")
-FIGHT = os.path.join(RUNS, "_live", "median_drills_simple", "best.zip")
-RECOVER = os.path.join(RUNS, "_live", "median_recover", "best.zip")
+from sumo import run_dirs  # noqa: E402
+FIGHT = os.path.join(run_dirs.path("median_drills_simple"), "best.zip")
+RECOVER = os.path.join(run_dirs.path("median_recover"), "best.zip")
 
 
 def _default(o):

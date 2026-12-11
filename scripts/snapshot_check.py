@@ -123,7 +123,7 @@ def check(case: str, args) -> bool:
     obs, _ = env.reset(seed=args.seed)
     run_to(env, obs, pol, args.until, straight)
     ref_replay = replay_json(env)
-    ref, snaps = [], []
+    ref = []
     obs, _ = env.reset(seed=args.seed)
     obs, done = run_to(env, obs, pol, args.at, ref)
     if done:

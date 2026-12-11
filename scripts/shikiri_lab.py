@@ -32,7 +32,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import numpy as np  # noqa: E402
 
 from sumo.athlete import Athlete, body_for  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402

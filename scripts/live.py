@@ -355,9 +355,9 @@ def main():
             env_key = (run, wrestler, stage, past)
         # the run's walk command intent labels (train.py --intent-label; run_info.json, ladder run
         # or not, re-read each episode as each chunk rewrites it), so the replays log them as
-        # training sees them ("train" "imitate": the body card's imitation rings; "honest_label" until v5)
+        # training sees them ("train" "imitate": the body card's imitation rings)
         _ri = run_info(run) or {}
-        env.set_intent_label(float(_ri.get("intent_label", _ri.get("honest_label")) or 0.0))
+        env.set_intent_label(float(_ri.get("intent_label") or 0.0))
         # and its $SUMO_* stage switches (stages.SWITCHES: early cut, goto capture / walk command), so
         # its episodes are cut, commanded and paid as training's; runs from before 2026-12-04 record
         # none, and play with every switch off

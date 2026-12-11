@@ -20,8 +20,7 @@ What differs from SB3's loop: within one rollout the observations are normalized
 the stats from its start (SB3 updates them every step), and callbacks that change the
 envs (dials, teachers, stage weights) take effect from the next rollout (they run in
 the replay, after the workers have played it). Both are slow-moving. Action noise comes
-from each worker's own torch generator (seeded per worker), or with a noise beta
-(train.py --noise-beta) from its sumo/colored_noise.py stream, one sequence per episode.
+from each worker's own torch generator (seeded per worker).
 
 Used by train.py unless --lockstep.
 """
@@ -38,12 +37,13 @@ from stable_baselines3.common.vec_env.patch_gym import _patch_env
 
 
 class _FastActorCritic:
-    """policy(obs[None]) -> (action, value, log_prob) and predict_values, for one
-    observation, as bare torch ops on the policy's own parameters (so load_state_dict
-    refreshes it): SB3's forward costs ~1 ms per call at batch 1, mostly overhead,
-    about 30% of a worker's step. Same math as SB3's DiagGaussian: action = mean +
-    std * N(0, 1), log_prob = the Normal's, summed over the action. None if the policy
-    isn't the plain MLP + diagonal Gaussian shape (then the policy itself is used)."""
+    """The actor's act(obs[None]) -> (action, log_prob) for one observation, as bare torch ops
+    on the policy's own parameters (so load_state_dict refreshes it): SB3's forward costs ~1 ms
+    per call at batch 1, mostly overhead, about 30% of a worker's step. Same math as SB3's
+    DiagGaussian: action = mean + std * N(0, 1), log_prob = the Normal's, summed over the
+    action. None if the policy isn't the plain MLP (or multi-expert) + diagonal Gaussian shape
+    (then the policy itself is used). The critic isn't here: the trainer values the whole
+    rollout in one batch afterwards."""
 
     @classmethod
     def build(cls, policy):
@@ -56,22 +56,19 @@ class _FastActorCritic:
             return None
         if hasattr(policy, "fast_mean"):         # the multi-expert actor (sumo/moe_policy.py): its own torch paths
             self = cls()
-            self._mean_fn, self._value_fn, self.log_std = policy.fast_mean, policy.fast_value, policy.log_std
+            self._mean_fn, self.log_std = policy.fast_mean, policy.log_std
             return self
-        nets = []
-        for seq in (policy.mlp_extractor.policy_net, policy.mlp_extractor.value_net):
-            layers = []
-            for layer in seq:
-                if isinstance(layer, torch.nn.Linear):
-                    layers.append((layer.weight, layer.bias))
-                elif isinstance(layer, (torch.nn.ELU, torch.nn.Tanh, torch.nn.ReLU)):
-                    layers.append((layer, None))
-                else:
-                    return None
-            nets.append(layers)
+        layers = []
+        for layer in policy.mlp_extractor.policy_net:
+            if isinstance(layer, torch.nn.Linear):
+                layers.append((layer.weight, layer.bias))
+            elif isinstance(layer, (torch.nn.ELU, torch.nn.Tanh, torch.nn.ReLU)):
+                layers.append((layer, None))
+            else:
+                return None
         self = cls()
-        self.pi, self.vf = nets
-        self.action_net, self.value_net, self.log_std = policy.action_net, policy.value_net, policy.log_std
+        self.pi = layers
+        self.action_net, self.log_std = policy.action_net, policy.log_std
         return self
 
     _mean_fn = None
@@ -89,45 +86,24 @@ class _FastActorCritic:
             x = a(x) if b is None else F.linear(x, a, b)
         return x
 
-    def __call__(self, obs):
-        import math
-        import torch
-        import torch.nn.functional as F
-        mean = self._mean(obs)
-        value = self.predict_values(obs)
-        std = torch.ones_like(mean) * self.log_std.exp()
-        action = torch.normal(mean, std)
-        lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
-        return action, value, lp.sum(dim=-1)
-
     def mean(self, obs):
         """The deterministic action (before the action box's clip)."""
         return self._mean(obs)
 
-    def act(self, obs, eps=None):
+    def act(self, obs):
         """(action, log_prob) without the critic: the trainer values the whole rollout
         in one batch afterwards (in a busy worker the MLPs are memory-bound, ~5x their
-        standalone cost, so the critic was half the policy's share of a step). `eps`: this
-        step's standard normal noise (colored noise), else drawn here (white)."""
+        standalone cost, so the critic was half the policy's share of a step)."""
         import math
         import torch
-        import torch.nn.functional as F
         mean = self._mean(obs)
         std = torch.ones_like(mean) * self.log_std.exp()
-        action = torch.normal(mean, std) if eps is None else mean + std * torch.as_tensor(eps)
+        action = torch.normal(mean, std)
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
         return action, lp.sum(dim=-1)
 
-    def predict_values(self, obs):
-        import torch.nn.functional as F
-        if self._mean_fn is not None:
-            return self._value_fn(obs)
-        return F.linear(self._mlp(obs, self.vf), self.value_net.weight, self.value_net.bias)
-
-
-def _play(env, obs, policy, n_steps, norm, low, high, noise=None):
-    """One worker's rollout: (arrays, last raw obs). `noise`: a colored_noise.ColoredNoise
-    (the policy must be the fast one)."""
+def _play(env, obs, policy, n_steps, norm, low, high):
+    """One worker's rollout: (arrays, last raw obs)."""
     import torch
     mean, var, eps, clip = norm
 
@@ -136,10 +112,7 @@ def _play(env, obs, policy, n_steps, norm, low, high, noise=None):
             return np.asarray(o, dtype=np.float32)
         return np.clip((o - mean) / np.sqrt(var + eps), -clip, clip).astype(np.float32)
 
-    if noise is not None:
-        def act(o):
-            return policy.act(o, noise.next()[None])
-    elif hasattr(policy, "act"):
+    if hasattr(policy, "act"):
         act = policy.act
     else:
         def act(o):
@@ -170,8 +143,6 @@ def _play(env, obs, policy, n_steps, norm, low, high, noise=None):
         if done:
             info["terminal_observation"] = new
             new, _ = env.reset()
-            if noise is not None:
-                noise.reset()
         busy += time.perf_counter() - t0
         out["obs_n"][t] = o_n
         out["new_raw"][t] = new
@@ -194,7 +165,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
     parent_remote.close()
     env = _patch_env(env_fn_wrapper.var())
     obs = None
-    policy = fast = noise = None
+    policy = fast = None
     reset_info: dict[str, Any] | None = {}
     while True:
         try:
@@ -216,7 +187,7 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
             elif cmd == "policy":
                 import torch
                 torch.set_num_threads(1)
-                blob, state, seed, beta = data
+                blob, state, seed = data
                 if blob is not None:
                     policy = CloudpickleWrapper.__new__(CloudpickleWrapper)
                     policy.__setstate__(blob)
@@ -224,16 +195,12 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                     policy.set_training_mode(False)
                     torch.manual_seed(seed)
                     fast = _FastActorCritic.build(policy)
-                    if beta:
-                        from .colored_noise import ColoredNoise
-                        assert fast is not None, "colored noise needs the plain MLP policy (_FastActorCritic)"
-                        noise = ColoredNoise(beta, policy.action_space.shape[0], seed)
                 if state is not None:          # (numpy arrays: RolloutVecEnv.send_policy)
                     policy.load_state_dict({k: torch.as_tensor(v) for k, v in state.items()})
                 remote.send(None)
             elif cmd == "rollout":
                 n_steps, norm, low, high = data
-                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high, noise)
+                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high)
                 remote.send(out)
             elif cmd == "render":
                 remote.send(env.render())
@@ -288,10 +255,8 @@ class RolloutVecEnv(SubprocVecEnv):
         VecEnv.__init__(self, n_envs, observation_space, action_space)
         self._policy_sent = False
 
-    def send_policy(self, policy, seed: int, beta: float = 0.0):
-        """Install (first call: the whole module) or refresh (its weights) every worker's copy.
-        `beta`: the workers' colored exploration noise (sumo/colored_noise.py; 0 white), fixed
-        at the first call."""
+    def send_policy(self, policy, seed: int):
+        """Install (first call: the whole module) or refresh (its weights) every worker's copy."""
         import torch
         # numpy copies, not tensors: a torch tensor goes through the pipe by shared memory,
         # and a worker opening it raced the trainer (Windows fatal exception 0xc000070a in
@@ -313,11 +278,11 @@ class RolloutVecEnv(SubprocVecEnv):
             blob = CloudpickleWrapper(cpu).__getstate__()
             seeds = np.random.SeedSequence(seed).generate_state(self.num_envs)
             for remote, s in zip(self.remotes, seeds):
-                remote.send(("policy", (blob, None, int(s), float(beta))))
+                remote.send(("policy", (blob, None, int(s))))
             self._policy_sent = True
         else:
             for remote in self.remotes:
-                remote.send(("policy", (None, state, 0, 0.0)))
+                remote.send(("policy", (None, state, 0)))
         for remote in self.remotes:
             remote.recv()
         del torch
@@ -361,8 +326,7 @@ class WorkerRollouts:
         t_start = time.perf_counter()
         # (sumo/distil.py: another policy may drive this rollout, reading inputs through its own normalizer)
         driver = getattr(self, "_driver_policy", None) or self.policy
-        base.send_policy(driver, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps,
-                         beta=float(getattr(self, "noise_beta", 0.0) or 0.0))
+        base.send_policy(driver, seed=int(self.seed or 0) * 1_000_003 + self.num_timesteps)
         if getattr(self, "_norm_override", None) is not None:
             norm = self._norm_override
         elif vn is not None and vn.norm_obs:
@@ -393,7 +357,7 @@ class WorkerRollouts:
                         costs[t, i] = c
             c_values = self.cost_values(obs_n.reshape(-1, obs_n.shape[-1])).reshape(n_rollout_steps, n_envs, K)
 
-        all_rewards, all_infos, cut = [], [], []      # cut: (t, env, normalized terminal obs)
+        all_rewards, cut = [], []      # cut: (t, env, normalized terminal obs)
         for t in range(n_rollout_steps):
             infos = [r["infos"][t] for r in res]
             d = dones[t]
@@ -480,8 +444,7 @@ class WorkerRollouts:
 
 
     def _excluded_save_params(self) -> list[str]:
-        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean",
-                                                  "noise_beta"]
+        return super()._excluded_save_params() + ["_worker_busy", "_worker_play", "_rollout_times", "_cost_mean"]
 
 
 def with_worker_rollouts(cls):

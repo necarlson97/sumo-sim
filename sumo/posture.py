@@ -249,9 +249,7 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
 # bodies' solves averaged, lengths divided by the body's scale k, so any body can
 # take one by scaling back: the training lead-in into a crouched walk (stages.py)
 # and the gait's own trunk lean when crouched (Gait.lean_ref unset) both use it.
-# (SUMO_CROUCH_TABLE: another table file, for trying one out)
-TABLE_PATH = __import__("os").environ.get("SUMO_CROUCH_TABLE") or \
-    __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
+TABLE_PATH = __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
 _TABLE: dict = {}
 
 

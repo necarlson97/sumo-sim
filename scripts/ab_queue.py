@@ -84,14 +84,11 @@ LIVE = os.path.join(ROOT, "runs", "_live")
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 LADDER_PS1 = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches.ps1")
 OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
-# Cleared in every arm as make_arm.py did (the human schedule's knobs, now at their goal)
-CLEARED = ["SUMO_OPEN_LIMITS", "SUMO_TARGET_FILTER", "SUMO_PD_RAMP", "SUMO_HUMAN_STATE", "SUMO_OPEN_RAMP",
-           "SUMO_OPEN_K", "SUMO_PD_K", "SUMO_TARGET_JITTER", "SUMO_TARGET_FIR"]
 # Switches outside stages.SWITCHES that training reads too
-EXTRA_SWITCHES = ["SUMO_GAIT_SET", "SUMO_IMITATE_STD"]
+EXTRA_SWITCHES = ["SUMO_GAIT_SET"]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
-SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt", "ab_human_copy.json")
+SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
 DONE = ("decided", "kept", "rolled_back", "failed", "cancelled", "interrupted")
 POLL = 15
 
@@ -159,17 +156,14 @@ def with_changes(base: dict, changes: dict) -> dict:
     return out
 
 
-def env_for(switches: dict, wrestler: str | None = None, human: bool = False) -> dict:
+def env_for(switches: dict, wrestler: str | None = None) -> dict:
     """This process's environment with every switch cleared and then `switches` set."""
     env = dict(os.environ)
-    for k in CLEARED + switch_names():
+    for k in switch_names():
         env[k] = ""
     env.update({k: str(v) for k, v in switches.items()})
     if wrestler:
         env["SUMO_WRESTLER"] = wrestler
-        hj = os.path.join(LIVE, f"{wrestler}_human.json")
-        if human and os.path.exists(hj):
-            env["SUMO_HUMAN_STATE"] = hj
     return env
 
 
@@ -495,7 +489,7 @@ def evaluate(d: str, evals: list, rows: dict, wrestler: str, workers=12) -> dict
         for row, (model, sw) in rows.items():
             out = os.path.join(od, f"{ev['name']}_{row}.json")
             if not os.path.exists(out):
-                jobs.append((ev, row, model, env_for(sw, wrestler, human=True), wrestler, out))
+                jobs.append((ev, row, model, env_for(sw, wrestler), wrestler, out))
     if jobs:
         say(f"evaluating {len(jobs)} jobs")
         with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as ex:
@@ -515,7 +509,7 @@ def run_probes(d: str, probes: list, rows: dict, wrestler: str) -> dict:
                 if cmd[0].endswith(".py"):
                     cmd = [PY] + cmd
                 say(f"probe {pr['name']} {row}")
-                subprocess.run(cmd, cwd=ROOT, env=env_for(sw, wrestler, human=True))
+                subprocess.run(cmd, cwd=ROOT, env=env_for(sw, wrestler))
             out[pr["name"]][row] = read_json(js)
     return out
 
@@ -536,8 +530,6 @@ def arm_args(line: dict, arm_dir: str, arm_run: str, spec: dict, arm: dict) -> s
     src = os.path.join(LIVE, line["run"])
     args = line["args"].replace(src + "\\", arm_dir + "\\")
     args = args.replace(f"--run-name {line['run']} ", f"--run-name {arm_run} ")
-    hj = os.path.join(arm_dir, "human.json")
-    args = re.sub(r"--human \S+", lambda m: f"--human {hj} --human-hold", args)
     args = re.sub(r"--steps \d+", f"--steps {int(spec.get('steps', 5_000_000))}", args)
     if spec["phase"] == "behaviour" and not spec.get("keep_rehearse"):
         args = re.sub(REHEARSE, "", args)
@@ -554,9 +546,6 @@ def make_arm(line: dict, arm_dir: str, src: str | None = None, drop=()):
             continue
         p = os.path.join(src, f)
         (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, os.path.join(arm_dir, f))
-    hj = os.path.join(LIVE, f"{line['wrestler']}_human.json")
-    if os.path.exists(hj):
-        shutil.copy2(hj, os.path.join(arm_dir, "human.json"))
 
 
 def run_ab(name: str, dry=False, stop_now=False) -> bool:

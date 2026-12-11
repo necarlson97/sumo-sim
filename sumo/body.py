@@ -17,7 +17,6 @@ Dimensions are given for a 1.80 m figure and scaled by BodyConfig.height.
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -240,15 +239,10 @@ TISSUE = {
     "hand":       (0.02,  1.0, (0.9, 0.95, 0.008)),   # knuckles
     "mawashi":    (0.03,  1.0, (0.85, 0.95, 0.01)),   # firm cloth band over the hips
 }
-# SUMO_TISSUE=uniform: every region back to the single FLESH_TIMECONST (models trained before)
-_UNIFORM = (FLESH_TIMECONST, 1.0, (0.9, 0.95, 0.001))
-
-
 def _tissue_defaults() -> str:
-    uniform = os.environ.get("SUMO_TISSUE", "").lower() == "uniform"
     return "\n    ".join(
         f'<default class="t_{name}"><geom solref="{tc:g} {dr:g}" solimp="{_v(*imp)}"/></default>'
-        for name, (tc, dr, imp) in ((n, _UNIFORM if uniform else t) for n, t in TISSUE.items()))
+        for name, (tc, dr, imp) in TISSUE.items())
 
 
 def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = None) -> str:

@@ -42,7 +42,7 @@ from sumo import roster  # noqa: E402
 from sumo.athlete import Athlete, body_for  # noqa: E402
 from sumo.config import PopulationConfig  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
-from sumo.gait import PARAMS_PATH, Gait, GaitParams  # noqa: E402
+from sumo.gait import PARAMS_PATH, GaitParams  # noqa: E402
 from sumo.gait import HEIGHT_RATE  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
 from sumo.wrestler import A_EFFORT, A_GAIT, A_HEIGHT, N_ACTIONS, height_action  # noqa: E402

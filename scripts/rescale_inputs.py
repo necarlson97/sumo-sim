@@ -231,7 +231,7 @@ def main():
             return act, val, clip
 
         a0, v0, c0 = run(model, vn.obs_rms)
-        summary = rescale(model, vn.obs_rms, cols, mean[cols], var[cols], eps=vn.epsilon)
+        rescale(model, vn.obs_rms, cols, mean[cols], var[cols], eps=vn.epsilon)
         vn.obs_rms = freeze_obs_stats(vn.obs_rms, E.FROZEN_OBS)
         vn.obs_rms.rescaled = time.strftime("%Y-%m-%d %H:%M")     # (train.py holds the static blocks from now on)
         a1, v1, c1 = run(model, vn.obs_rms)

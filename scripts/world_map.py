@@ -131,7 +131,6 @@ def render(w: wg.World, px: int = 512) -> Image.Image:
     sea = ca + (cb - ca) * t[..., None]
     sea[L] = LAGOON_RGB
     sea = sea + (REEF_RGB - sea) * _smooth(R, 0.35, 0.6)[..., None]
-    dist = cd * px / 512.0 * 512        # map units -> 'px at 512'
     for k, ring in enumerate((0.012, 0.024, 0.04)):
         lw = 0.0018
         a = _smooth(-np.abs(cd - ring), -lw, -lw * 0.3) * (0.55 - 0.15 * k)

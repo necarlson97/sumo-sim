@@ -820,8 +820,8 @@ a knee's straight stop carrying load, elbows hung straight; measured by
 `scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs (a wider free elbow angle,
 `$SUMO_ELBOW_BEND`, lost two A/Bs and was removed 2026-12-11). Wrestler A's hand targets are
 clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
-"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. `--noise-beta B` makes
-the exploration noise colored (`sumo/colored_noise.py`; untrained it fell more, so off the ladder).
+"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. (Colored exploration
+noise, `--noise-beta`, fell more untrained and was removed 2026-12-11.)
 
 ## Milestones and the training montage
 

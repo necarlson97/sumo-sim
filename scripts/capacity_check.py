@@ -131,7 +131,7 @@ def rollout(env, fp, steps: int, seed: int, gamma=0.99, lam=0.95):
     lo, hi = float(env.action_space.low.min()), float(env.action_space.high.max())  # (older policies' width differs)
     obs, _ = env.reset(seed=seed)
     O, A, R, V, TERM, BOOT, EP = [], [], [], [], [], [], []
-    ep, n_ep, ep_ret, rets = 0, 0, 0.0, []
+    ep, ep_ret, rets = 0, 0.0, []
     with torch.no_grad():
         for _ in range(steps):
             o = fp._norm(obs)
@@ -272,7 +272,7 @@ def analyse(fp, ros: dict) -> dict:
                             "shared": int((n_var == len(stages)).sum()), "private": private,
                             "srank": srank(H)}
     last = {k: [L for L in layers if L.startswith(k)][-1] for k in ("pi", "vf")}
-    halves, gps, gvs = {}, {}, {}
+    gps, gvs = {}, {}
     for s, ro in ros.items():
         n = len(ro["obs"])
         ev = 1.0 - np.var(ro["ret"] - ro["val"]) / max(np.var(ro["ret"]), 1e-12)

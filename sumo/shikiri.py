@@ -403,15 +403,8 @@ def shikiri_pose(w) -> tuple[dict, float] | None:
         sh, sm = max(float(np.ptp(lh)), 1e-6), max(float(np.ptp(lm)), 1e-6)
         d2 = ((lh - np.log(w.body.height)) / sh) ** 2 + ((lm - np.log(w.body.mass)) / sm) ** 2
         b = bodies[int(np.argmin(d2))]
-        if os.environ.get("SUMO_SHIKIRI_IK") == "1":
-            p = {n: v * (w.k if n in LENGTHS else 1.0) for n, v in b["params"].items()}
-            sv = ShikiriSolver.__new__(ShikiriSolver)
-            sv.w = w
-            qv = ShikiriSolver.pose_q(sv, p)
-            _CACHE[key] = (dict(zip(w.joint_names, qv.tolist())), float(p["pitch"]))
-        else:
-            q = {n: float(np.clip(b["q"][n], w.q_lo[i], w.q_hi[i])) for i, n in enumerate(w.joint_names)}
-            _CACHE[key] = (_lift_fists(w, q, float(b["pitch"])), float(b["pitch"]))
+        q = {n: float(np.clip(b["q"][n], w.q_lo[i], w.q_hi[i])) for i, n in enumerate(w.joint_names)}
+        _CACHE[key] = (_lift_fists(w, q, float(b["pitch"])), float(b["pitch"]))
     return _CACHE[key]
 
 

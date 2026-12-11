@@ -63,3 +63,13 @@ def test_live_rung_command_trains():
         assert os.path.exists(os.path.join(out, "latest.zip")), tail
     finally:
         shutil.rmtree(out, ignore_errors=True)
+
+
+@pytest.mark.slow
+@pytest.mark.golden
+@pytest.mark.skipif(not os.path.exists(DRIVER), reason="no pinned policies: tests\\golden.py --pin")
+def test_training_as_golden():
+    """The trainer (PPO's update, workers, callbacks) trains bit for bit as recorded (tests/train_golden.py)."""
+    import train_golden
+    why = train_golden.check()
+    assert why is None, f"{why}  (meant? tests\\train_golden.py --update)"

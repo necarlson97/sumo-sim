@@ -294,7 +294,7 @@ def write_golden(case: dict) -> None:
 def golden_ids() -> list[str]:
     if not os.path.isdir(GOLDEN_DIR):
         return []
-    return sorted(f[:-5] for f in os.listdir(GOLDEN_DIR) if f.endswith(".json"))
+    return sorted(f[:-5] for f in os.listdir(GOLDEN_DIR) if f.endswith(".json") and f != "train.json")
 
 
 def main():

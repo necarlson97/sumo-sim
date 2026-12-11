@@ -162,7 +162,8 @@ OVERLAY = {   # slide aim: (m past B's shin along A -> B, m to its outside, m up
     "sweep": (0.0, 0.06, 0.04, True),     # at the ankle, low, from the outside
     "hookp": (0.1, 0.05, 0.15, False),    # behind the shin, on the side the foot is on (as hook)
 }
-LEG_POLICY = os.environ.get("LEG_POLICY", os.path.join(ROOT, "runs", "snap_da_20M", "latest.zip"))
+from sumo import run_dirs  # noqa: E402
+LEG_POLICY = os.environ.get("LEG_POLICY", os.path.join(run_dirs.path("median_drills_advanced"), "best.zip"))
 _OV = {"gap": (0.6, 1.8, 1.1), "near": (0.6, 1.4, 0.95), "dur": (0.1, 0.6, 0.25), "swing_z": (0.0, 0.3, 0.1),
        "lat": (-0.1, 0.25, 0.08), "z": (0.0, 0.3, 0.08), "reel": (0.0, 0.4, 0.15), "hold_t": (0.2, 1.5, 0.6),
        # the reel's way: 0 back toward me, 1 across their stance (inward, from their leg's outside), -1 outward

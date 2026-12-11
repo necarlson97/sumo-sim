@@ -53,7 +53,6 @@ def main():
     lower_priority()                 # below the ladder's training
     import torch
     torch.set_num_threads(1)
-    import numpy as np
     from sumo import difficulty as difficulty_mod
     from sumo import roster, run_dirs
     from sumo.env import SumoEnv

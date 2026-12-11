@@ -12,7 +12,6 @@ prefers the live copy, so callers don't care which side a run is on.
 from __future__ import annotations
 
 import os
-import shutil
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

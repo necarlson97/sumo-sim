@@ -44,7 +44,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 STAGE = "drills_advanced"
-DEFAULT_MODEL = os.path.join(ROOT, "runs", "snap_da_20M", "latest.zip")
+from sumo import run_dirs  # noqa: E402
+DEFAULT_MODEL = os.path.join(run_dirs.path("median_drills_advanced"), "best.zip")
 DEFAULT_GRID = "thrust_back=0.1,0.2,0.3;thrust_depth=0.15,0.3,0.45;strike_walk=0.4,0.8"
 CLOCK = {}                       # the base setting alone
 BLOW = 300.0                     # strategies.STRIKE_BLOW

@@ -778,7 +778,8 @@ class NoiseCapCallback(BaseCallback):
 # Flags removed from train.py that a ladder started before their removal still passes (it builds every
 # chunk's command in memory) and ab_queue copies from ladder.log's last train line: accepted and ignored,
 # {flag: number of values}. Empty it once the ladder has restarted and logged a train line without them.
-RETIRED_FLAGS = {"--z-boost": 1}     # 2026-12-11 (a no-op on the multi-expert policy)
+RETIRED_FLAGS = {"--z-boost": 1,     # 2026-12-11 (a no-op on the multi-expert policy)
+                 "--noise-beta": 1}  # 2026-12-11 (colored noise: off the ladder since it fell more)
 
 
 def _drop_retired(argv: list[str]) -> list[str]:
@@ -803,15 +804,9 @@ def main():
     ap.add_argument("--init", default=None, help="zip to start from (previous stage or resume)")
     ap.add_argument("--opponent", default=None, help="frozen opponent zip (static_opponent stage)")
     ap.add_argument("--self-play", action="store_true", help="opponent sampled from runs/<run>/pool")
-    ap.add_argument("--opponent-pool", default=None,
-                    help="opponents sampled from this directory of frozen zips (e.g. sumo's champions); "
-                         "no snapshots of the learner are added to it")
     ap.add_argument("--cost-weights", default=None, metavar="NAME=W,...",
                     help="bout stages: behaviour costs wrestler A pays, e.g. head=0.2 (sumo/costs.py; the ladder's "
                          "Lagrange multipliers)")
-    ap.add_argument("--cost-mode", default="critic", choices=("critic", "reward"),
-                    help="how the priced costs reach the learner: 'critic' (default) a cost critic of their own and "
-                         "PPO-Lagrangian advantages (sumo/symmetric_ppo.py set_costs), 'reward' paid in the reward")
     ap.add_argument("--no-best", action="store_true",
                     help="don't write best.zip by mean return (bout stages: the ladder picks it by matches)")
     ap.add_argument("--rehearse", default="",
@@ -834,7 +829,7 @@ def main():
                     help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
                          "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
                          "first chunk's --init); sumo/symmetric_ppo.py set_anchor. 0 = off")
-    ap.add_argument("--intent-label", "--honest-label", dest="intent_label", type=float, default=0.0, metavar="W",
+    ap.add_argument("--intent-label", dest="intent_label", type=float, default=0.0, metavar="W",
                     help="label wrestler A's walk command on every worker's steps (no help's target there) with the "
                          "one asking the gait for the velocity the stage asks (env.SumoEnv.intent_label; stages that "
                          "ask none get none), a label row of weight W in the imitation (needs --imitate). 0 = off")
@@ -843,10 +838,9 @@ def main():
                          "state, the policy's mean pulled up where it sits under E, never down (sumo/symmetric_ppo.py "
                          "set_floor; docs/hand_holds.md \"Floors\"). 0 = off")
     ap.add_argument("--floor-coef", type=float, default=1.0, help="the action floors' weight in the loss")
-    ap.add_argument("--caps", default="", metavar="T[,S[,SIGMA]]",
-                    help="CAPS smoothness on the mean action (sumo/symmetric_ppo.py set_caps): T the weight of the "
-                         "squared step-to-step change, S of the change under an observation nudge of SIGMA (0.05, "
-                         "normalized units). Empty = off")
+    ap.add_argument("--caps", type=float, default=0.0, metavar="T",
+                    help="CAPS smoothness on the mean action (sumo/symmetric_ppo.py set_caps): the weight of the "
+                         "squared step-to-step change. 0 = off")
     ap.add_argument("--rehearse-teacher", action="store_true",
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
@@ -901,10 +895,10 @@ def main():
                          "rate's floor (docs/capacity.md)")
     ap.add_argument("--reset-stuck-max-kl",type=float, default=0.03,
                     help="roll the reset back if the action distribution moves past this KL on any step")
-    ap.add_argument("--body-difficulty", "--body-dr", dest="body_difficulty", type=float, default=0.0,
+    ap.add_argument("--body-difficulty", dest="body_difficulty", type=float, default=0.0,
                     help="body randomization: each episode a made-up wrestler spread over this share of the "
                          "league (0 = off, 1 = all of it); see roster.random_athlete")
-    ap.add_argument("--push-difficulty", "--push-scale", dest="push_difficulty", type=float, default=None,
+    ap.add_argument("--push-difficulty", dest="push_difficulty", type=float, default=None,
                     help="push strength for the shoved stages (the ladder's push difficulty); default: the stage's own")
     ap.add_argument("--dials", default=None,
                     help="adaptive difficulty (sumo/difficulty.py): the dials and their ranges, e.g. "
@@ -942,10 +936,6 @@ def main():
     ap.add_argument("--clip-range", type=float, default=0.2,
                     help="PPO's ratio clip (also in noise-std units: see --target-kl)")
     ap.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy bonus (keeps exploration up)")
-    ap.add_argument("--noise-beta", type=float, default=0.0,
-                    help="colored exploration noise: each worker's action noise correlated in time with power "
-                         "spectrum 1/f^beta, same per-step std (sumo/colored_noise.py); 0 white (SB3's), 0.5 "
-                         "Hollenstein et al. 2024's PPO pick, 1 pink. Not with --lockstep")
     ap.add_argument("--noise-shrink", type=float, default=0.0,
                     help="cap the action noise at the --init policy's std / K, every dim (2026-12-01: at H 0.57 the "
                          "policy falls in every sampled episode of the balance stages at its own noise, and still at "
@@ -995,14 +985,11 @@ def main():
                 shutil.copy(vn, os.path.join(pool, "opp_000000000000_vecnormalize.pkl"))
         stage_kwargs["opponent_pool"] = pool
         pool_every = 1_000_000
-    elif args.opponent_pool:
-        stage_kwargs["opponent_pool"] = os.path.abspath(args.opponent_pool)
     if args.cost_weights:
         from sumo.costs import parse_weights
         stage_kwargs["cost_weights"] = parse_weights(args.cost_weights)
-        stage_kwargs["cost_mode"] = args.cost_mode
-        if args.cost_mode == "critic" and args.lockstep:
-            raise SystemExit("--cost-mode critic needs the worker rollouts (no --lockstep): they run its GAE")
+        if args.lockstep:
+            raise SystemExit("--cost-weights needs the worker rollouts (no --lockstep): they run the cost critic's GAE")
         print("cost weights: " + "  ".join(f"{k} {v:g}" for k, v in stage_kwargs["cost_weights"].items()), flush=True)
     if args.stage_set:
         sset = {}
@@ -1101,8 +1088,6 @@ def main():
         if sd:
             venv.env_method("set_stage_dials", sd, indices=reh_idx)
             print("rehearsing at their own difficulty: " + ", ".join(sd), flush=True)
-    if args.noise_beta and args.lockstep:
-        raise SystemExit("--noise-beta needs the worker rollouts (not --lockstep)")
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
     if adapter is not None:
         adapter.types = types
@@ -1124,7 +1109,7 @@ def main():
         tensorboard_log=os.path.join(run_dir, "tb"), seed=args.seed, device=args.device, verbose=0,
     )
     algo = PPO
-    cost_critic = bool(args.cost_weights) and args.cost_mode == "critic"
+    cost_critic = bool(args.cost_weights)
     if args.mirror > 0 or args.distill > 0 or args.anchor > 0 or args.imitate > 0 or args.trunk_floor > 0 or cost_critic or args.caps:
         from sumo.symmetric_ppo import SymmetricPPO
         algo = SymmetricPPO
@@ -1345,11 +1330,9 @@ def main():
             print(f"helped imitation {args.imitate}: on helped steps, the help's actions from unhelped inputs", flush=True)
 
     if hasattr(model, "set_caps"):               # (every chunk: a loaded zip keeps the last one's)
-        c = [float(x) for x in args.caps.split(",")] if args.caps else [0.0]
-        model.set_caps(c[0], c[1] if len(c) > 1 else 0.0, c[2] if len(c) > 2 else 0.05)
+        model.set_caps(args.caps)
         if args.caps:
-            print(f"CAPS on the mean action: temporal {model.caps_t:g}, spatial {model.caps_s:g} "
-                  f"(sigma {model.caps_sigma:g})", flush=True)
+            print(f"CAPS on the mean action: temporal {model.caps_t:g}", flush=True)
 
     if hasattr(model, "set_floor"):              # (every chunk: a loaded zip keeps the last one's)
         from sumo.wrestler import A_EFFORT
@@ -1392,9 +1375,6 @@ def main():
     bench_cb = bench.callback(bench_venv)
     if bench_cb is not None:
         cbs.append(bench_cb)
-    if args.noise_beta:
-        model.noise_beta = float(args.noise_beta)     # (WorkerRollouts.collect_rollouts -> the workers)
-        print(f"colored exploration noise, beta {args.noise_beta:g}", flush=True)
     if args.noise_shrink:
         cbs.append(_noise_cap(model, run_dir, args.noise_shrink))
     if args.imitate > 0:

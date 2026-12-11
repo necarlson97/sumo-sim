@@ -122,7 +122,6 @@ import mujoco
 import numpy as np
 
 from .body import pelvis_height
-from .shaping import Potential
 
 G = 9.81
 TIP_LO = -0.3           # the smallest overshoot judged (x leg length; under 0: XCoM inside the feet)

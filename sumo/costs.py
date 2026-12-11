@@ -10,11 +10,10 @@ second of bout). docs/rl_techniques.md §15 "Behaviour costs" has the why.
 Each cost here is one entry in COSTS. The bout stages (stages.OpponentStage)
 meter every one of them for both wrestlers in every episode (`CostMeter`), and
 those with a weight (train.py --cost-weights, `Lagrangian.weights`) are paid by
-wrestler A. By default (train.py --cost-mode critic) they stay out of the reward:
-each step's signals go in info["cost_signal"], a cost critic of their own values
-them (sumo/symmetric_ppo.py set_costs) and the weights mix the costs' advantages
-into the policy's, PPO-Lagrangian style. With --cost-mode reward they are paid
-in the reward instead: reward -= weight x signal, the terms' "cost_<name>". At
+wrestler A. They stay out of the reward: each step's signals go in
+info["cost_signal"], a cost critic of their own values them (sumo/symmetric_ppo.py
+set_costs) and the weights mix the costs' advantages into the policy's,
+PPO-Lagrangian style. At
 an episode's end info carries A's rate per second, "cost_<name>", and
 bout.run_bout hands back both sides' rates (BoutResult.costs), which is how the
 ladder measures them in its matches.
@@ -147,8 +146,7 @@ class CostRule:
     """One cost's constraint on a rung (ladder.py rung key `costs`)."""
     budget: float | None = None   # most mean signal per second; None: budget_frac x gen 0's
     budget_frac: float = 0.75
-    # (the scale for the cost critic, train.py --cost-mode critic: a weight prices a unit of
-    # cost advantage against a std of the task's; --cost-mode reward wants ~10x smaller)
+    # (the scale for the cost critic: a weight prices a unit of cost advantage against a std of the task's)
     w0: float = 0.5
     w_min: float = 0.02
     w_max: float = 10.0
