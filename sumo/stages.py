@@ -934,13 +934,6 @@ class Locomotion(Stage):
     air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
     air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
     clock_band = 0.3                 # |sin(phase)| below this blends stance <-> swing (double support)
-    # the clock's swing share from the asked speed as well as the gait's (`clock_swing`; Run
-    # A/B 2026-11-25, --stage-set clock_ask=1,clock_v0=..): m/s x sqrt(k) where it passes 0.5,
-    # where it tops out, the top. People: ~0.6 of the stride in the air per foot by ~3 m/s.
-    clock_ask = False
-    clock_v0 = 1.8
-    clock_v1 = 3.0
-    clock_top = 0.6
     contact_weight = 0.3
     swing_weight = 0.2
     head_ramp = (2e6, 15e6)          # rung steps: no head cost before the first, full after the second
@@ -1224,22 +1217,9 @@ class Locomotion(Stage):
 
     def clock_swing(self, env) -> float:
         """The swing share the gait clock's rewards ask for (stance_weights, footstep_reward):
-        the gait's own (Gait.swing_now, which past 0.5 is a run's flight), or with `clock_ask`
-        at least the asked speed's: 0.5 at clock_v0 x sqrt(k) m/s, rising evenly to
-        clock_top by clock_v1 x sqrt(k), so a run's flight is paid however the policy
-        makes it, the generator's jog engaged or not (docs/experiments.md "Is the run wall
-        the walk/run switch?": the policy keeps the walk command near +1, where the gait's
-        swing share is a walk's, so the clock paid a fast walk and docked flight as hops)."""
-        s = float(getattr(env.me.gait, "swing_now", 0.0))
-        if not self.clock_ask:
-            return s
-        v = self.intent_velocity(env)
-        if v is None:
-            return s
-        f = (float(v[0]) / np.sqrt(env.me.k) - self.clock_v0) / max(self.clock_v1 - self.clock_v0, 1e-6)
-        if f <= 0.0:
-            return s
-        return max(s, 0.5 + min(f, 1.0) * (self.clock_top - 0.5))
+        the gait's own (Gait.swing_now, which past 0.5 is a run's flight). (Asking it from the asked
+        speed instead, `clock_ask`, lost its A/B 2026-11-25: docs/experiments.md.)"""
+        return float(getattr(env.me.gait, "swing_now", 0.0))
 
     def stance_weights(self, env) -> np.ndarray:
         """Per foot (left, right): +1 should be on the clay, -1 should be swinging,
@@ -1320,10 +1300,6 @@ class Locomotion(Stage):
     def balance(self, env) -> tuple[float, dict]:
         return balance_reward(env, height_frac=0.85, moving=True)
 
-    def track_free_over(self) -> bool:
-        """Whether tracking leaves going faster than asked unmarked this step (Run.accel_pay's launch)."""
-        return False
-
     def task_reward(self, env):
         d = env.data
         w = env.me
@@ -1343,8 +1319,6 @@ class Locomotion(Stage):
             along = float(v @ u)
             side = float(np.linalg.norm(v - along * u))
             fit = 1.0 - abs(along - speed) / speed
-            if along > speed and self.track_free_over():   # ahead of a rising ask (Run.accel_pay)
-                fit = 1.0
             if power != 1.0 and 0.0 < along < speed:      # short of the asked speed (track_power)
                 fit = fit ** power
             return float(clamp(fit - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
@@ -1864,31 +1838,6 @@ def _run_head(v: str) -> tuple:
     return (x[0], x[1] if len(x) > 1 else 0.0) if x else (0.0, 0.0)
 
 
-def _pull_spec(v: str) -> tuple:
-    """$SUMO_RUN_PULL "SHARE[,K[,FULL,GONE]]" -> (share, k, full M steps, gone M steps); "" = off."""
-    x = [float(t) for t in str(v or "").split(",") if t.strip()]
-    if not x:
-        return (0.0, 1.0, 2.0, 4.0)
-    share, k = x[0], (x[1] if len(x) > 1 else 1.0)
-    full, gone = (x[2], x[3]) if len(x) > 3 else (2.0, 4.0)
-    return (share, k, full, max(gone, full + 1e-6))
-
-
-def _sprint_spec(v: str) -> tuple:
-    """$SUMO_RUN_SPRINT "SHARE[,ACCEL]" -> (share, accel m/s^2); "" = off."""
-    x = [float(t) for t in str(v or "").split(",") if t.strip()]
-    return (x[0], x[1] if len(x) > 1 else 3.0) if x else (0.0, 3.0)
-
-
-def _lunge_pull_spec(v: str) -> tuple:
-    """$SUMO_RUN_LUNGE_PULL "SHARE[,K[,FULL,GONE[,WINDOW]]]" -> (share, k, full, gone, window s); "" = off."""
-    x = [float(t) for t in str(v or "").split(",") if t.strip()]
-    share, k = (x[0] if x else 0.0), (x[1] if len(x) > 1 else 2.0)
-    full, gone = (x[2], x[3]) if len(x) > 3 else (2.0, 4.0)
-    window = x[4] if len(x) > 4 else 1.2
-    return (share, k, full, max(gone, full + 1e-6), window)
-
-
 class Run(Pushes, Locomotion):
     """Run forward at an asked speed (docs/running.md), at standing height, on the flat floor.
 
@@ -2008,12 +1957,10 @@ class Run(Pushes, Locomotion):
     lunge_time = 4.0                 # s, the lunge's episode
     lunge_back = (0.45, 1.9)         # m the hips start behind the ring's centre: fists at the
                                      # shikiri-sen .. heels at the own bales (ring_radius 2.275)
-    lunge_margin = 0.6               # m inside the far bales: the finish line (the hips crossing it; 0.35 until 2026-12-07)
-    # A finish line further in (2026-12-06, $SUMO_RUN_LUNGE=MARGIN m while A/B'd, unset: lunge_margin): at 0.35 the
-    # out-of-ring lunges were within 0-0.5 m of the line, a running foot reaching past the bales (a foot lands
-    # 0.3-0.5 m ahead of the hips) with the hips drifting sideways; the worst outcome (all the launch pay back),
-    # likelier the faster the run (docs/experiments.md "Why does the lunge stall?")
-    lunge_margin_set = float(os.environ.get("SUMO_RUN_LUNGE", "") or 0.0)
+    # m inside the far bales: the finish line (the hips crossing it). 0.35 until 2026-12-07: the out-of-ring lunges
+    # were within 0-0.5 m of the line, a running foot reaching past the bales with the hips drifting sideways
+    # (docs/experiments.md "Why does the lunge stall?")
+    lunge_margin = 0.6
     lunge_tail = 0.3                 # s it must stay up past the finish line before the bonus
     lunge_bonus = 30.0               # paid at the finish (discounting makes sooner worth more)
     lunge_weight = 1.0               # a step at the body's Froude speed
@@ -2022,7 +1969,6 @@ class Run(Pushes, Locomotion):
     lunge_cross_ok = 0.7             # x the asked top: the hips' speed at the finish line for a success (0.9 until 2026-12-07)
     gamma = 0.99                     # train.py's PPO gamma (the fall's payback)
     DIALS = {**Stage.DIALS, "speed": "speed_top", "lunge": "lunge_dist", "accel": "accel"}
-    _ramp_s = None                   # an old run's "ramp" dial (s from 0 to the top), if one was set
     release_time = ShikiriRise.release_time
     max_hands_down = ShikiriRise.max_hands_down
     _shikiri = False
@@ -2033,65 +1979,11 @@ class Run(Pushes, Locomotion):
     _top_seg = -1                    # which target segment asks the top band (-1: none)
     _seg = 0
     _in_top = False
-    # Stretch asks (2026-12-04, $SUMO_RUN_STRETCH=SHARE while A/B'd, 0 = none): that share of the ramp
-    # episodes training draws (never a forced one: evals and gates) ask `stretch_top` x the body's 100%
-    # (the gate's 2.5 m/s on the median) at the ramp's own accel dial, whatever the difficulty. The rung's
-    # difficulty had come down to ~1.36 m/s asked and the speed pay stops at the asked speed, so nothing
-    # paid going past the ~1.35 m/s plateau; here the speed pay runs on to the top, a graded signal.
-    # Their ep_type is "stretch", which the difficulty controller and the type teacher skip (unknown
-    # types), so they don't drag the ramp's dials; info logs "ramp_hold_fr" as the ramp's.
-    stretch_share = float(os.environ.get("SUMO_RUN_STRETCH", "") or 0.0)
-    stretch_top = 0.6
-    _stretch = False
     track_power = float(os.environ.get("SUMO_RUN_TRACK_POW", "") or 1.0)   # (Locomotion.track_power)
     # The head cost on sustained jitter only (2026-12-06, $SUMO_RUN_HEAD="WINDOW,ALLOW" while A/B'd, off by default;
     # Stage.head_window / head_allow, as drills_simple): the per-step cost's floor standing is ~1.9 of its cap 4
     # (-0.19 a step), ~3.7 past 2.2 m/s, so it taxes time (a lunge's head cost ~ its launch pay) more than jitter
     head_window, head_allow = _run_head(os.environ.get("SUMO_RUN_HEAD", ""))
-    # Towed ramps (2026-12-05, $SUMO_RUN_PULL="SHARE[,K[,FULL,GONE]]" while A/B'd, off by default): that share
-    # of the ramp episodes training draws (never a forced one: evals and gates) ask the gate's top (`stretch_top`,
-    # as a stretch ask) with Locomotion's pull on: a horizontal pull at the centre of mass toward a point running
-    # at the asked speed, growing as the body lags (full at `pull_lag`), never holding it back, K x `pull_max`
-    # (0.07 x M g) at most, so the body meets 2-2.5 m/s strides it can't reach alone yet (assisted overspeed;
-    # Yu, Turk & Liu 2018's assistive-force curriculum). Per training process (each ladder chunk) the pull is
-    # full for FULL M steps, fades to none by GONE, and no towed episodes are drawn after that, so the chunk's
-    # end and its gates are unhelped. ep_type "pulled" (difficulty controller and type teacher skip it); the
-    # critic sees the pull (privileged_obs, as a push); info "pull_fr" = pull / body weight. Force help, not on
-    # the action: nothing to declare (docs/hand_holds.md), though it is the kind its "springs" section warns of.
-    pull_spec = _pull_spec(os.environ.get("SUMO_RUN_PULL", ""))
-    _pulled = False
-    _pull_t0 = None                  # rung steps at this process's first set_progress
-    _pull_now = 1.0                  # the fade's level now
-    # Sprint ramps (2026-12-06, $SUMO_RUN_SPRINT="SHARE[,ACCEL]" while A/B'd, off by default): that share of the
-    # ramp episodes training draws (never a forced one) ask the speed to rise at ACCEL m/s^2 (3, the gate's) to the
-    # ramp's own top at the current difficulty. The accel dial rides the same difficulty as the speed (~1.85 m/s^2 at
-    # ramp difficulty 0.54), so the gate's 3 m/s^2 launch, which alone fails the gate, was hardly ever asked in
-    # training; these ask it without the gate's top speed, where the falls are. ep_type "sprint" (controller and
-    # teacher skip it).
-    sprint_spec = _sprint_spec(os.environ.get("SUMO_RUN_SPRINT", ""))
-    _sprint = False
-    # Pay for the launch (2026-12-06, $SUMO_RUN_ACCEL_PAY=K while A/B'd, 0 = off): in ramp episodes while the
-    # asked speed is still rising, each step also pays K x the hips' speed along the run over the body's 100%,
-    # capped at the ramp's top rather than the asked speed now, and tracking doesn't mark down going faster than
-    # asked (Locomotion.track_free_over): getting ahead of the ask in the launch is worth K times the speed pay.
-    accel_pay = float(os.environ.get("SUMO_RUN_ACCEL_PAY", "") or 0.0)
-    # The lunge's intent label ramped (2026-12-07, $SUMO_RUN_LUNGE_LABEL=ramp while A/B'd; off: the label asks the gait's
-    # jog for the top from tick 0, as the lunge asks the top throughout). With it the label asks a speed rising from 0 at
-    # the accel dial, as every other type's does; the lunge's own ask, pay and checks are unchanged. Why: the gait lifts a
-    # swing foot on its clock whatever the command, so a jog command from the shikiri crouch steps before the weight has
-    # gone forward and the body lurches sideways (seen by the user; untrained probe, runs/probe/run_plateau/lunge_start.py:
-    # the policy already asks the label's 1.63, its first lift at 0.24 s with the hips 9 cm on)
-    lunge_label_ramp = os.environ.get("SUMO_RUN_LUNGE_LABEL", "") == "ramp"
-    # Towed lunges (2026-12-06, $SUMO_RUN_LUNGE_PULL="SHARE[,K[,FULL,GONE[,WINDOW]]]" while A/B'd, off by default):
-    # that share of the lunges training draws get Locomotion's pull toward a pacer that starts at the hips and
-    # speeds up at the gate's 3 m/s^2 (`sprint_accel_gate`) to the asked top, for the launch only: none after
-    # WINDOW s (1.2). K x `pull_max` at most (K 2: ~0.14 g, about the gap between the body's ~1.4 m/s^2 and 3).
-    # Fades per training process as $SUMO_RUN_PULL's (FULL, GONE M steps, then none drawn). ep_type
-    # "pulled_lunge" (controller and teacher skip it); the critic sees the pull. Force help: nothing to declare.
-    lunge_pull_spec = _lunge_pull_spec(os.environ.get("SUMO_RUN_LUNGE_PULL", ""))
-    sprint_accel_gate = 3.0
-    _lpulled = False
-    _lpull_now = 1.0
 
 
     def shape_action(self, env, a):
@@ -2107,31 +1999,12 @@ class Run(Pushes, Locomotion):
         return w.gait.top_speed(w.k)
 
     def top_speed(self, env) -> float:
-        """This body's asked-speed top at the current dial: speed_top x its 100% (a stretch ask's:
-        stretch_top x it)."""
-        return float((self.stretch_top if self._stretch or self._pulled else self.speed_top) * self.froude_speed(env))
-
-    def intent_velocity(self, env):
-        v = Stage.intent_velocity(self, env)
-        if v is None or not (self._lunge and self.lunge_label_ramp):
-            return v
-        n = float(np.linalg.norm(v))
-        return v if n <= 1e-6 else v * min(1.0, self.rise_rate(env) * env.t / n)
+        """This body's asked-speed top at the current dial: speed_top x its 100%."""
+        return float(self.speed_top * self.froude_speed(env))
 
     def rise_rate(self, env) -> float:
-        """m/s^2 the asked speed rises at: `accel` (dial "accel"; 2026-11-24..26 the top over the
-        "ramp" dial's seconds; before that a fixed 3, whatever the difficulty)."""
-        if self._ramp_s is not None:      # (runs from before 2026-11-26)
-            return self.top_speed(env) / max(self._ramp_s, 1e-3)
-        if self._sprint:                  # sprint ramps (sprint_spec)
-            return float(self.sprint_spec[1])
+        """m/s^2 the asked speed rises at: `accel` (dial "accel")."""
         return float(max(self.accel, 1e-3))
-
-    def set_dial(self, name: str, value: float):
-        if name == "ramp":                # runs from before 2026-11-26 (run_info "dials")
-            self._ramp_s = float(value)
-            return
-        Stage.set_dial(self, name, value)
 
     def ramp_time(self, env) -> float:
         """s the ramp type takes from 0 to the top."""
@@ -2157,17 +2030,6 @@ class Run(Pushes, Locomotion):
     def reset(self, env, rng):
         forced = self.force_type is not None
         kind = self.draw_type(rng) or "stand"
-        # (the extra draw only while on, so seeded episodes are as before with it off)
-        self._stretch = (kind == "ramp" and not forced and self.stretch_share > 0.0
-                         and rng.random() < self.stretch_share)
-        self._pulled = (kind == "ramp" and not forced and not self._stretch and self.pull_spec[0] > 0.0
-                        and self._pull_now > 0.0 and rng.random() < self.pull_spec[0])
-        self._sprint = (kind == "ramp" and not forced and not self._stretch and not self._pulled
-                        and self.sprint_spec[0] > 0.0 and rng.random() < self.sprint_spec[0])
-        self._lpulled = (kind == "lunge" and not forced and self.lunge_pull_spec[0] > 0.0
-                         and self._lpull_now > 0.0 and rng.random() < self.lunge_pull_spec[0])
-        self.pull_f = 0.0
-        self._pull_fresh = self._pulled or self._lpulled  # (the pacer starts at the hips, Run.pull)
         self._lunge = kind == "lunge"
         self.ring_out_loses = self._lunge   # the flat floor's drawn ring: only the lunge has one
         self._ramp = kind == "ramp"
@@ -2182,8 +2044,7 @@ class Run(Pushes, Locomotion):
         self.pushing = False
         self.reset_pushes(rng)
         Locomotion.reset(self, env, rng)
-        self.ep_type = ("stretch" if self._stretch else "pulled" if self._pulled else "sprint" if self._sprint
-                        else "pulled_lunge" if self._lpulled else kind)
+        self.ep_type = kind
         w, d = env.me, env.data
         if self._shikiri:
             xy = d.qpos[w.root_q:w.root_q + 2].copy()
@@ -2234,7 +2095,7 @@ class Run(Pushes, Locomotion):
             c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
             self._u = np.array([c, s])
             self._x0 = float(d.subtree_com[w.b["pelvis"]][:2] @ self._u)
-            self._finish_x = env.cfg.ring_radius - (self.lunge_margin_set or self.lunge_margin)   # along u from the centre
+            self._finish_x = env.cfg.ring_radius - self.lunge_margin   # along u from the centre
             self.next_change = float("inf")
             self.v_target = self.v_now = self.top_speed(env)
             self._set_speed(env)
@@ -2298,68 +2159,9 @@ class Run(Pushes, Locomotion):
     def set_progress(self, steps: int):
         super().set_progress(steps)
         self.walk_start_prob = 0.0       # (reset sets it per episode type)
-        if self.pull_spec[0] > 0.0 or self.lunge_pull_spec[0] > 0.0:   # the towed episodes' fade, from this
-            if self._pull_t0 is None:                                   # process's start (pull_spec, lunge_pull_spec)
-                self._pull_t0 = steps
-            m = (steps - self._pull_t0) / 1e6
-            _, _, full, gone = self.pull_spec
-            self._pull_now = float(clamp((gone - m) / (gone - full), 0.0, 1.0))
-            _, _, full, gone, _ = self.lunge_pull_spec
-            self._lpull_now = float(clamp((gone - m) / (gone - full), 0.0, 1.0))
 
     def pull(self, env, dt):
-        if (self._pulled or self._lpulled) and self._pull_fresh:   # the pacer starts where the hips are once posed
-            self.pull_at = env.data.xpos[env.me.b["pelvis"]][:2].copy()
-            self._pull_fresh = False
-        if self._lpulled:
-            self._lunge_pull(env, dt)
-        else:
-            Locomotion.pull(self, env, dt)
-        if self._pulled or self._lpulled:
-            self.pull_logged = self.pull_f / (env.me.body.mass * 9.81)
-
-    def _lunge_pull(self, env, dt):
-        """A towed lunge's pull (lunge_pull_spec): Locomotion.pull's, toward a pacer speeding up at the gate's
-        accel to the asked top, none after the window."""
-        self.pull_f = 0.0
-        k = self.aid_level()
-        if k <= 0.0 or env.t > self.lunge_pull_spec[4]:
-            return
-        m, d, w = env.model, env.data, env.me
-        pelvis = w.b["pelvis"]
-        v_pace = min(self.sprint_accel_gate * env.t, self.v_now)
-        self.pull_at = self.pull_at + v_pace * self.u_cmd * dt
-        lead = float((self.pull_at - d.xpos[pelvis][:2]) @ self.u_cmd)
-        if lead > self.pull_leash:
-            self.pull_at = self.pull_at - (lead - self.pull_leash) * self.u_cmd
-            lead = self.pull_leash
-        f = k * self.pull_max * w.body.mass * 9.81 * float(clamp(lead / self.pull_lag, 0.0, 1.0))
-        self.pull_f = f
-        if f > 0.0:
-            mujoco.mj_applyFT(m, d, np.array([*(f * self.u_cmd), 0.0]), np.zeros(3), d.subtree_com[pelvis],
-                              pelvis, d.qfrc_applied)
-
-    def track_free_over(self) -> bool:
-        return self.accel_pay > 0.0 and self._ramp and self.v_now < self.v_target - 1e-6
-
-    def aid_level(self) -> float:
-        """Locomotion.pull's strength: only in towed ramps (pull_spec) and towed lunges (lunge_pull_spec)."""
-        if self._lpulled:
-            return self.lunge_pull_spec[1] * self._lpull_now
-        return self.pull_spec[1] * self._pull_now if self._pulled else 0.0
-
-    def privileged_obs(self, env, i) -> np.ndarray:
-        """Pushes' critic block, carrying the towed ramp's pull (Locomotion.pull) when there's no push."""
-        out = Pushes.privileged_obs(self, env, i)
-        if i == 0 and (self._pulled or self._lpulled) and getattr(self, "push", None) is None and self.pull_f > 0.0:
-            w, d = env.me, env.data
-            o, Rh, _ = w.heading(d)
-            f = np.array([*(self.pull_f * self.u_cmd), 0.0])
-            out[0:3] = (f @ Rh) / (w.body.mass * 9.81)
-            out[3:6] = d.subtree_com[w.b["pelvis"]] - o
-            out[3:6] = out[3:6] @ Rh
-            out[6], out[7] = 1.0, 1.0
-        return out
+        """No towing in the run (towed ramps and lunges lost their A/Bs, 2026-12-05..06)."""
 
     def allowed_floor(self, env):
         if not self._shikiri:
@@ -2420,8 +2222,6 @@ class Run(Pushes, Locomotion):
             self.hold_sum += fr
             self.hold_n += 1
             info["ramp_hold_fr"] = fr
-        if self._pulled or self._lpulled:
-            info["pull_fr"] = float(getattr(self, "pull_logged", 0.0))
         if self._in_top and self.v_now >= self.v_target - 1e-6:     # the top segment's hold
             _, Rh, _ = w.heading(d)
             v_body = float((d.subtree_linvel[w.b["pelvis"]] @ Rh)[0])
@@ -2438,13 +2238,6 @@ class Run(Pushes, Locomotion):
             pay *= float(info.get("face_hips", 1.0))       # as tracking: only with the hips facing
             self.terms["speed"] = pay
             info["speed_pay"] = pay
-            r += pay
-        if self.accel_pay > 0.0 and self._ramp and self.v_now < self.v_target - 1e-6:     # the launch (accel_pay)
-            along = float(d.subtree_linvel[w.b["pelvis"]][:2] @ self.u_cmd)
-            pay = self.accel_pay * float(clamp(along, 0.0, self.v_target)) / self.froude_speed(env)
-            pay *= float(info.get("face_hips", 1.0))
-            self.terms["launch"] = pay
-            info["launch_pay"] = pay
             r += pay
         if self._lunge:                # only the launch pay and the finish (the docstring): every
             self.terms = {}            # per-step pay above would make a slower lunge worth more
@@ -5858,14 +5651,7 @@ SWITCHES = {
                           (GotoOpponent, "capture", lambda v: v == "1")],
     "SUMO_GOTO_WALK": [(GotoOpponent, "walk_share", lambda v: float(v or 0.0))],
     "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
-    "SUMO_RUN_STRETCH": [(Run, "stretch_share", lambda v: float(v or 0.0))],
     "SUMO_RUN_TRACK_POW": [(Run, "track_power", lambda v: float(v or 1.0))],
-    "SUMO_RUN_PULL": [(Run, "pull_spec", _pull_spec)],
-    "SUMO_RUN_SPRINT": [(Run, "sprint_spec", _sprint_spec)],
-    "SUMO_RUN_ACCEL_PAY": [(Run, "accel_pay", lambda v: float(v or 0.0))],
-    "SUMO_RUN_LUNGE_PULL": [(Run, "lunge_pull_spec", _lunge_pull_spec)],
-    "SUMO_RUN_LUNGE": [(Run, "lunge_margin_set", lambda v: float(v or 0.0))],
-    "SUMO_RUN_LUNGE_LABEL": [(Run, "lunge_label_ramp", lambda v: v == "ramp")],
     "SUMO_RUN_HEAD": [(Run, "head_window", lambda v: _run_head(v)[0]), (Run, "head_allow", lambda v: _run_head(v)[1])],
     "SUMO_ELBOW_BEND": [(Stage, "elbow_bend", _elbow_bend)],
     "SUMO_REACH_OBS": [(Stage, "reach_obs", lambda v: v == "1")],
