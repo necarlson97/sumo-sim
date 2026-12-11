@@ -144,6 +144,7 @@ func _build_entries() -> Array:
 	add.call("Posters & shows", "Picture banzuke (kanji)", "picture_banzuke.tscn", ["--kanji"])
 	add.call("Posters & shows", "Makuuchi dohyo-iri", "makuuchi_dohyo_iri.tscn")
 	add.call("Posters & shows", "Kenshō parade", "sponsor_flag.tscn")
+	add.call("Posters & shows", "Versus", "versus.tscn", [], "Two roster wrestlers at random (N: another pair, M: cards / standing / compact).")
 	var iv := newest_interview()
 	if iv != "":
 		add.call("Posters & shows", "Interview (newest)", "interview.tscn", ["--interview=" + iv], _rel(iv))

@@ -640,13 +640,22 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
-labyrinth for trying the look (no use yet): a ring of HDR SubViewports each runs one
+labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one
 activator-inhibitor step (`turing_step.gdshader`, state stored 0..1 since canvas output clamps
 below 0; each step blurs first so pixel noise dies), the inhibitor's radius and stretch drifting on
 slow noise so it never settles; `turing_show.gdshader` draws ink on paper with a crisp edge.
 `-- [--cell=PX] [--steps=N] [--scale=K] [--ink=HEX] [--paper=HEX] [--set=stretch=0.25;rate=0.1]
 [--shot=F:bs\out.png --at=S]`; space pause, R reseed, `[ ]` pattern size, `- =` drift speed,
 left drag seeds noise, right drag erases.
+
+The versus screen, `res://versus.tscn` (`versus.gd`): two wrestlers' stat cards over a crawling
+Turing labyrinth (`turing_field.gd`) whose ink is A's colour and paper B's (Style.recolor's pair
+skins at the cards' panel tone, `--tone=L,S`; twice the lab's speed, `--speed=K`); fades in from and out to cream, holds `--hold=S` (10), emits
+`finished`, loops alone. Modes (M / Tab cycles, `--mode=`): `cards` (verbose cards, A left, B right,
+a VS badge between), `stand` (the same at the edges, the two roster bodies standing between them,
+posed_wrestler.gd's neutral pose, turned to each other), `compact` (compact cards, A over B, for
+tall screens: `--size=720x1280`). `-- [--a=ID] [--b=ID] [--seed=N] [--scale=K] [--shot=F:\abs\out.png --at=S]`;
+no ids: a random roster pair (N another, space restarts).
 
 The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 (`poses.gd`) on roster wrestlers. Dragging a hand, foot or the belt poses them by IK,
