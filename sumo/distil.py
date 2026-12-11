@@ -189,6 +189,8 @@ class DistilMixin:
                 if getattr(mod, "last_weights", None) is not None:
                     mod.last_weights = None
             m.num_timesteps = self.num_timesteps
+            from sumo.moe_policy import keep_cols
+            keep_cols(m)
             m.save(os.path.join(d, "latest.zip"))
             vn.save(os.path.join(d, "latest_vecnormalize.pkl"))
 

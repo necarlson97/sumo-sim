@@ -750,7 +750,7 @@ Reda et al. 2020 found sped learning). A phase-1 A/B can train on a past rung (`
 off is safe: on `--init`, train.py zeroes the first-layer weights (gate, experts, critic) of every input that
 never varied (`silence_flat_inputs`: they never got a gradient, so they were still the random start, which moved
 xF's actions 0.26 sigma the moment opp_segs / reach came on), and `MeasureSilencedCallback` sets those inputs'
-normalizer stats from the first rollout where each varies (50+ nonzero samples), free while their weights are 0.
+normalizer stats from the first rollout where each varies (50+ nonzero samples), free while their weights are 0. Inputs silenced in an earlier chunk and still zero count too (all-zero weights at mean 0: under a long-memory normalizer their placeholder variance stays ~1). Frozen teachers (goal distill, anchor, self-distilled cues) load through `frozen_teacher`, which treats them the same way.
 
 ## Is the policy full? (capacity check)
 

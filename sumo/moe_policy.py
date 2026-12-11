@@ -188,6 +188,15 @@ class MoEPolicy(ActorCriticPolicy):
         return self.value_net(self.mlp_extractor.value_net(obs))
 
 
+def keep_cols(model) -> None:
+    """Put the resolved `gate_cols` / `expert_cols` into the algorithm's `policy_kwargs`, which is what
+    `model.save` writes (not the policy's constructor parameters): without them a load re-resolved the
+    columns from today's EXPERT_INPUTS and layout, and a changed layout failed in PPO.load before
+    train.py's _widen_moe could move the weights."""
+    if isinstance(getattr(model, "policy", None), MoEPolicy):
+        model.policy_kwargs = {**model.policy_kwargs, "moe": dict(model.policy.moe)}
+
+
 def policy_kwargs(moe: dict | None = None, log_std_init: float = -1.0) -> dict:
     """train.py's policy_kwargs for a fresh multi-expert policy (critic as today's)."""
     return dict(net_arch=dict(pi=[], vf=[512, 256, 128]), activation_fn=th.nn.ELU, log_std_init=log_std_init,

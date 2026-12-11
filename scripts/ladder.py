@@ -1267,8 +1267,9 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--self-play"]
     if rung.get("teacher", True):
         cmd += ["--teacher"]       # (does nothing on a stage of one episode type)
-    if fresh and rung.get("explore_log_std") is not None:
-        cmd += ["--min-log-std", str(rung["explore_log_std"])]
+    floor = [v for v in (MIN_LOG_STD, rung.get("explore_log_std") if fresh else None) if v is not None]
+    if floor:     # a rung's fresh-start raise and the every-chunk floor: the higher
+        cmd += ["--min-log-std", str(max(floor))]
     if rung.get("ent_coef"):
         cmd += ["--ent-coef", str(rung["ent_coef"])]
     if KL_TARGET:
@@ -1637,6 +1638,7 @@ def _climb(rung, prev_best: str | None):
 
 
 ADDITIONAL_ARGS: list[str] = []
+MIN_LOG_STD = None      # --min-log-std: the exploration noise's floor every chunk (docs/multi_expert.md)
 N_WORKERS = 12          # bout-evaluation processes (= --n-envs)
 
 
@@ -1660,6 +1662,9 @@ def main():
     ap.add_argument("--noise-shrink", default=None,
                     help="train.py --noise-shrink for every chunk: action noise capped at the policy's std / K "
                          "(the cap kept in the run folder's noise_cap.json, so chunks don't shrink it again)")
+    ap.add_argument("--min-log-std", type=float, default=None,
+                    help="train.py --min-log-std for every chunk (with a rung's explore_log_std on its fresh start, "
+                         "the higher): the multi-expert policy's sigma >= 0.1 is -2.303 (moe_learner_run)")
     ap.add_argument("--rehearse-frac", type=float, default=None,
                     help="share of the workers rehearsing on rungs that rehearse forward (FORWARD_REHEARSE_FRAC, "
                          "0.4; a rung's own forward_rehearse_frac still wins)")
@@ -1667,7 +1672,10 @@ def main():
                     help="train.py --caps T[,S[,SIGMA]] for every chunk: the mean action's step-to-step change "
                          "in the loss (sumo/symmetric_ppo.py set_caps)")
     args = ap.parse_args()
-    global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES, FORWARD_REHEARSE_FRAC
+    global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES, FORWARD_REHEARSE_FRAC, MIN_LOG_STD
+    if args.min_log_std is not None:
+        MIN_LOG_STD = args.min_log_std
+        log(f"every chunk: --min-log-std {MIN_LOG_STD}")
     if args.rehearse_frac is not None:
         FORWARD_REHEARSE_FRAC = args.rehearse_frac
         log(f"rehearsing forward on {FORWARD_REHEARSE_FRAC} of the workers")

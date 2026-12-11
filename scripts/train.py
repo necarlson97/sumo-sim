@@ -659,7 +659,21 @@ def silence_unseen_opponent(model, obs_rms):
     print(f"no opponent seen yet: first-layer weights on its {len(cols)} inputs zeroed", flush=True)
 
 
-def silence_flat_inputs(model, cols):
+def frozen_teacher(path: str, vn, venv, device):
+    """A frozen copy of the policy at `path` (a teacher: goal distill, anchor, self-distilled cues) and its
+    observation stats (`vn` its saved VecNormalize), with the never-varied inputs treated as --init treats
+    them: unit scale, first-layer weights zeroed. Raw, an input switched on since it trained (opp_segs,
+    reach) would reach it divided by ~1e-4 and clipped to +-10, through random weights (xF's actions moved
+    ~5 noise stds that way)."""
+    m = load_init(path, venv, dict(device=device), PPO)
+    rms = widen_obs_rms(vn)
+    flat = (rms.var < 1e-6) & (np.abs(rms.mean) < 1e-6)
+    rms.mean[flat], rms.var[flat] = 0.0, 1.0
+    silence_flat_inputs(m, np.flatnonzero(flat), quiet=True)
+    return m.policy, rms
+
+
+def silence_flat_inputs(model, cols, quiet: bool = False):
     """Zero every first-layer weight (actor and critic: the multi-expert actor's gate and experts
     too, sumo/policy_net.py) on inputs `cols` that never varied while this policy trained (its
     normalizer's variance ~0 at mean ~0): an input that is always zero gets no gradient, so those
@@ -681,11 +695,24 @@ def silence_flat_inputs(model, cols):
                 w = lin.weight[:, torch.as_tensor(pos)]
                 n += int((w != 0).any(0).sum())
                 lin.weight[:, torch.as_tensor(pos)] = 0.0
-    if not n:
+    if not n or quiet:
         return
     names = [f"{b} {int(np.sum((cols >= s.start) & (cols < s.stop)))}" for b, s in block_slices().items()
              if np.any((cols >= s.start) & (cols < s.stop))]
     print(f"inputs that never varied: first-layer weights zeroed ({', '.join(names)})", flush=True)
+
+
+def silent_inputs(model, n_obs: int) -> np.ndarray:
+    """Input columns no first layer reads (every weight on them zero, in every first layer that takes
+    them: silence_flat_inputs' work, kept by training while the input stayed zero)."""
+    from sumo.policy_net import first_layers, positions
+    live = np.zeros(n_obs, bool)
+    with torch.no_grad():
+        for lin, lcols, _ in first_layers(model.policy):
+            pos, c = positions(lcols, np.arange(n_obs))
+            if len(pos):
+                live[c] |= (lin.weight[:, torch.as_tensor(pos)] != 0).any(0).cpu().numpy()
+    return np.flatnonzero(~live)
 
 
 def widen_obs_rms(vn):
@@ -854,7 +881,7 @@ def main():
                     help="give the observation and reward normalizers a finite memory of ~this many samples "
                          "(sumo/frozen_rms.py; saved with them, so later chunks keep it). 0: as saved")
     ap.add_argument("--obs-count", type=float, default=0.0,
-                    help="treat the saved observation and reward normalizers as measured over this many samples "
+                    help="treat the saved observation normalizer as measured over this many samples "
                          "(count raised to it), so training moves them by that share; with --obs-window the same: "
                          "a long memory (a distilled student's 1e7-sample stats drifted in one rung)")
     ap.add_argument("--distil-from", default="", metavar="ZIP",
@@ -1135,7 +1162,13 @@ def main():
             venv.obs_rms.mean[flat], venv.obs_rms.var[flat] = 0.0, 1.0
             silence_unseen_opponent(model, venv.obs_rms)
             silence_flat_inputs(model, np.flatnonzero(flat))
-            silenced = np.flatnonzero(flat)
+            # and inputs silenced in an earlier chunk that are still zero: after the reset above a long
+            # memory (--obs-count) keeps their placeholder variance ~1, so `flat` misses them; their weights
+            # are still all zero, so measure them when they vary as well
+            quiet = np.zeros(len(flat), bool)
+            quiet[silent_inputs(model, len(flat))] = True
+            quiet &= np.abs(venv.obs_rms.mean) < 1e-6
+            silenced = np.flatnonzero(flat | quiet)
         if args.min_log_std is not None:
             with torch.no_grad():
                 model.policy.log_std.clamp_(min=args.min_log_std)
@@ -1214,9 +1247,10 @@ def main():
         venv.ret_rms = windowed(venv.ret_rms, args.obs_window)
     if args.obs_count:
         from sumo.frozen_rms import trusted
+        # not ret_rms: --init never loads it, so this would pin a fresh one at variance 1 (moe_fertility_drills2
+        # x trained on rewards scaled ~8x c's that way)
         trusted(venv.obs_rms, args.obs_count)
-        trusted(venv.ret_rms, args.obs_count)
-        print(f"normalizers count as {args.obs_count:.3g} samples", flush=True)
+        print(f"observation normalizer counts as {args.obs_count:.3g} samples", flush=True)
     if getattr(venv.obs_rms, "window", 0):
         print(f"normalizers remember ~{venv.obs_rms.window:.3g} samples", flush=True)
     if args.init and not rescaled:
@@ -1259,9 +1293,9 @@ def main():
         with open(teacher_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             t_vn = pickle.load(f)
         # (a teacher saved with another observation layout is moved to today's, as --init is)
-        teacher = load_init(teacher_zip, venv, dict(device=model.device), PPO).policy
+        teacher, t_rms = frozen_teacher(teacher_zip, t_vn, venv, model.device)
         model.set_distill(args.distill, args.distill_fade, t0, teacher=teacher,
-                          teacher_rms=widen_obs_rms(t_vn), teacher_eps=t_vn.epsilon)
+                          teacher_rms=t_rms, teacher_eps=t_vn.epsilon)
         print(f"goal self-distillation {args.distill} toward the frozen {teacher_zip}, fading over "
               f"{args.distill_fade:.0f} steps from step {t0} (now {model.num_timesteps}: "
               f"{model.current_distill_coef():.3f})", flush=True)
@@ -1277,8 +1311,8 @@ def main():
             shutil.copyfile(args.init[:-4] + "_vecnormalize.pkl", a_zip[:-4] + "_vecnormalize.pkl")
         with open(a_zip[:-4] + "_vecnormalize.pkl", "rb") as f:
             a_vn = pickle.load(f)
-        anchor = load_init(a_zip, venv, dict(device=model.device), PPO).policy
-        model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=widen_obs_rms(a_vn),
+        anchor, a_rms = frozen_teacher(a_zip, a_vn, venv, model.device)
+        model.set_anchor(args.anchor, reh_idx, teacher=anchor, teacher_rms=a_rms,
                          teacher_eps=a_vn.epsilon, free=ANCHOR_FREE)
         print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip} "
               f"(action dims {ANCHOR_FREE} free)", flush=True)
@@ -1320,8 +1354,8 @@ def main():
                 raise SystemExit("self-distilled cues need --init: its frozen copy is the self-distillation teacher")
             with open(args.init[:-4] + "_vecnormalize.pkl", "rb") as f:
                 i_vn = pickle.load(f)
-            i_teacher = load_init(args.init, venv, dict(device=model.device), PPO).policy
-            model.set_imitate(args.imitate, teacher=i_teacher, teacher_rms=widen_obs_rms(i_vn), teacher_eps=i_vn.epsilon)
+            i_teacher, i_rms = frozen_teacher(args.init, i_vn, venv, model.device)
+            model.set_imitate(args.imitate, teacher=i_teacher, teacher_rms=i_rms, teacher_eps=i_vn.epsilon)
             print(f"helped imitation {args.imitate}, self-distilled cues: every action toward the frozen {args.init} "
                   f"on the cued inputs, from the unhelped ones", flush=True)
         else:
@@ -1391,6 +1425,8 @@ def main():
         cbs.append(ResetStuckCallback(run_dir, int(args.seed), args.reset_stuck_max_kl))
     cb = CallbackList(cbs)
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
+    from sumo.moe_policy import keep_cols
+    keep_cols(model)            # (a multi-expert policy's columns saved with it)
     try:
         model.learn(total_timesteps=int(args.steps), callback=cb, tb_log_name=args.stage,
                     reset_num_timesteps=not bool(args.init))

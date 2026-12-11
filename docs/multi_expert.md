@@ -55,7 +55,31 @@ other passed rungs (`runs/probe/open/distil_v1.sh`). Then `distil_accept.py`, th
   gate 0.71 against 0.32. nb's bigger batches added nothing over n.
 - `moe_fertility_drills` (drills_advanced, teacher vs xF, both on n): c won. x +0.027 ± 0.028 on drills_advanced,
   but lost recover and harder_perturbed to its windowed normalizer (above).
-- `moe_fertility_drills2`: the same test with the student's normalizer on the long memory; rule unchanged.
+- `moe_fertility_drills2` (2026-12-11): the same test with the student's normalizer on the long memory; rule
+  unchanged. c won by the rule: x +0.040 ± 0.027 on drills_advanced (39 gained, 27 lost of 300; the bar +0.05 at
+  2 se). Retention held: recover 0.488 (c 0.419), harder_perturbed 0.287 (c 0.263), goto_opponent 0.41 (c 0.31),
+  drills_simple 0.44 (c 0.40), run 0.07 (c 0.12); pooled 65 gained / 48 lost against c. c's numbers matched the
+  first drills test exactly (training and evals are deterministic).
+
+**Decided 2026-12-11: switch to xF anyway** (the user's call, over the rule's verdict). xF is level with or ahead
+of the teacher on five of six evals; it is the architecture fresh bootstrap runs use, and its fresh net can still
+learn new inputs (opp_segs, reach), which the old net struggles with (docs/capacity.md). The ladder resumes on
+drills_advanced from `moe_fertility_drills2`'s x arm (12M steps past xF), with `--min-log-std -2.303` every chunk
+and no noise cap (`ladder.py --min-log-std`; `ladder_switches.ps1`), the normalizer's long memory saved with it,
+and `SUMO_OPP_SEGS=1 SUMO_REACH_OBS=1`. The teacher's line is archived as it was.
+
+Reviewed before the switch-over (2026-12-11), and fixed:
+- On resume the new inputs would never have been measured: the x arm's `--init` had reset them to variance 1 and
+  `--obs-count` kept it there, so `flat` missed them. train.py now also measures inputs whose first-layer weights
+  are all zero at mean 0 (`silent_inputs`).
+- Frozen teachers (goal distill, anchor, self-distilled cues) were loaded raw: a switched-on input reached them
+  divided by ~1e-4 through random weights. Now `frozen_teacher` silences them as `--init` does.
+- `--obs-count` pinned the fresh reward normalizer too (`--init` never loads it): the x arm of
+  `moe_fertility_drills2` trained on rewards scaled ~8x c's (return variance 23 against 1435). Now it applies to
+  the observation normalizer only. So on promotion the critic's output is scaled by sqrt(23.1 / 1434.8) to the
+  ladder's settled reward scale.
+- A saved multi-expert zip didn't keep its gate / expert columns (SB3 saves the algorithm's `policy_kwargs`, not
+  the policy's constructor parameters), so a changed layout failed to load. `moe_policy.keep_cols` saves them.
 
 ## Goals and non-goals
 
