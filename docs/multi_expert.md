@@ -80,6 +80,15 @@ Reviewed before the switch-over (2026-12-11), and fixed:
   ladder's settled reward scale.
 - A saved multi-expert zip didn't keep its gate / expert columns (SB3 saves the algorithm's `policy_kwargs`, not
   the policy's constructor parameters), so a changed layout failed to load. `moe_policy.keep_cols` saves them.
+- Found while promoting: every student arm of the three multi-expert A/Bs (moe_fertility_run's m and x,
+  moe_learner_run's x / n / nb, both moe_fertility_drills' x) started from the student's own step count (30M)
+  under the teacher line's `rung_start.txt` / `mirror_start.txt` (~1e9). So for their whole 12M steps the mirror
+  loss's ramp never began (coefficient 0), and the locomotion curricula (`Locomotion.set_progress`) sat at the rung's
+  start: guides and aid fully on, no head-steadiness cost. The teacher arms trained with all of those finished. So
+  the student-vs-teacher verdicts compare different recipes as well as different nets; the learner test's arms
+  (all students) share the confound. `ab_queue.py` init_from now puts the arm's zip on the source's step count
+  (`set_zip_steps`), and the promoted line carries the teacher arm's count (2527657632), so its rung progress
+  (1.55e9) and mirror ramp continue the teacher line's.
 
 ## Goals and non-goals
 

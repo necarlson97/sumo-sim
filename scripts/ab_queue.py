@@ -292,6 +292,28 @@ def relaunch_ladder(tries: int = 3, settle: int = 90) -> bool:
     return False
 
 
+def zip_steps(path: str) -> int:
+    """A saved SB3 model's num_timesteps, read from its zip without loading it."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return int(json.loads(z.read("data"))["num_timesteps"])
+
+
+def set_zip_steps(path: str, n: int) -> None:
+    """Rewrite a saved SB3 model's num_timesteps in its zip (everything else byte for byte)."""
+    import zipfile
+    tmp = path + ".tmp"
+    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "data":
+                d = json.loads(data)
+                d["num_timesteps"] = int(n)
+                data = json.dumps(d, indent=4).encode()
+            zout.writestr(item, data)
+    os.replace(tmp, path)
+
+
 def snapshot(src_dir: str, dst: str):
     os.makedirs(dst, exist_ok=True)
     for f in SNAP_FILES:
@@ -593,6 +615,10 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
             f = os.path.join(ROOT, arms[a]["init_from"])
             for nm in ("latest.zip", "latest_vecnormalize.pkl"):
                 shutil.copy2(os.path.join(f, nm), os.path.join(p["dir"], nm))
+            # on the source's step count: the run's rung_start.txt / mirror_start.txt count from it (the curricula's
+            # progress, the mirror loss's ramp); on the student's own (30M against ~1e9) every student arm of the
+            # multi-expert A/Bs trained with the mirror loss at 0 and the locomotion curricula at their start
+            set_zip_steps(os.path.join(p["dir"], "latest.zip"), zip_steps(os.path.join(src, "latest.zip")))
         open(os.path.join(p["dir"], "ab_args.txt"), "w").write(p["args"])
     say("training the arms")
     ps = []
