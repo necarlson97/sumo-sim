@@ -650,7 +650,7 @@ left drag seeds noise, right drag erases.
 
 The versus screen, `res://versus.tscn` (`versus.gd`): two wrestlers' stat cards over a crawling
 Turing labyrinth (`turing_field.gd`) whose ink is A's colour and paper B's (Style.recolor's pair
-skins at the cards' panel tone, `--tone=L,S`; twice the lab's speed, `--speed=K`); fades in from and out to cream, holds `--hold=S` (10), emits
+skins just paler than the cards' panels, `--tone=L,S` (0.99,0.2); three times the lab's speed, `--speed=K`); fades in from and out to cream, holds `--hold=S` (10), emits
 `finished`, loops alone. Modes (M / Tab cycles, `--mode=`): `cards` (verbose cards, A left, B right,
 a VS badge between), `stand` (the same at the edges, the two roster bodies standing between them,
 posed_wrestler.gd's neutral pose, turned to each other), `compact` (compact cards, A over B, for

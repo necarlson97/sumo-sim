@@ -25,8 +25,8 @@ extends Node
 ## another pair, space restarts.
 ##
 ## --scale / --cell: the labyrinth's size (PATTERN_SCALE, 1.8) and texels (3, as turing_lab.gd's);
-## --tone: lightness, saturation of the two colours (Style.pastel; 0.97,0.22, the
-## cards' panel colour). The labyrinth runs at twice the lab's speed (SPEED: steps a
+## --tone: lightness, saturation of the two colours (Style.pastel; 0.99,0.2, just
+## paler than the cards' panels). The labyrinth runs at three times the lab's speed (SPEED: steps a
 ## frame and drift), `--speed=K` another.
 ## Later the standing wrestlers might shiko; for now they stand (the neutral pose).
 
@@ -50,14 +50,14 @@ const COMPACT_ZIG := 0.1     # compact: A's card this share of its width left of
 const STAND_APART := 0.62    # m from the middle to each standing wrestler
 const STAND_TURN := 25.0     # degrees each turns from the other toward the camera
 const PATTERN_SCALE := 1.8   # the labyrinth coarser than the lab's, to sit behind the cards
-const SPEED := 2.0           # the labyrinth's speed, as a multiple of the lab's
+const SPEED := 3.0           # the labyrinth's speed, as a multiple of the lab's
 const CAM_FOV := 30.0
 const CAM_AT := Vector3(0.0, 1.0, 5.6)
 const CAM_AIM := Vector3(0.0, 0.92, 0.0)
 
 var mode := "cards"
 var hold := HOLD
-var tone := Vector2(0.97, 0.22)    # the cards' own panel colour (stat_card.gd)
+var tone := Vector2(0.99, 0.2)     # a shade paler than the cards' panels (0.97, 0.22, stat_card.gd)
 var a_id := ""
 var b_id := ""
 var bodies := {}             # id -> museum_bodies.json entry
