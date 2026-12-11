@@ -799,7 +799,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="stand", choices=CURRICULUM)
     ap.add_argument("--steps", type=float, default=20e6)
-    ap.add_argument("--n-envs", type=int, default=10)
+    ap.add_argument("--n-envs", type=int, default=12)
     ap.add_argument("--run-name", default=None)
     ap.add_argument("--init", default=None, help="zip to start from (previous stage or resume)")
     ap.add_argument("--opponent", default=None, help="frozen opponent zip (static_opponent stage)")
@@ -841,7 +841,7 @@ def main():
     ap.add_argument("--caps", type=float, default=0.0, metavar="T",
                     help="CAPS smoothness on the mean action (sumo/symmetric_ppo.py set_caps): the weight of the "
                          "squared step-to-step change. 0 = off")
-    ap.add_argument("--rehearse-teacher", action="store_true",
+    ap.add_argument("--rehearse-teacher", action=argparse.BooleanOptionalAction, default=True,
                     help="lean the rehearsal workers toward the stages slipping (sumo/teacher.py SlipTeacher)")
     ap.add_argument("--rehearse-remember", default=None, metavar="JSON",
                     help="a file of {stage: success}: rehearsed stages forgotten earlier and the level they "
@@ -914,11 +914,11 @@ def main():
     ap.add_argument("--difficulty-window", type=int, default=60, help="episodes per decision")
     ap.add_argument("--backslide", type=float, default=0.2,
                     help="the difficulty never falls more than this below its high-water mark")
-    ap.add_argument("--teacher", action="store_true",
+    ap.add_argument("--teacher", action=argparse.BooleanOptionalAction, default=True,
                     help="lean training toward the episode types it is behind on (sumo/teacher.py)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
-    ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--torch-threads", type=int, default=4)
     ap.add_argument("--device", default="cuda",
                     help="where PPO's networks train and act (cuda: the update is ~15x faster than "
                          "on the CPU; falls back to cpu when there is no GPU)")

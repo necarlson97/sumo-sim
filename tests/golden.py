@@ -58,7 +58,7 @@ import numpy as np  # noqa: E402
 
 # the policies a case may need: the driver (wrestler A, and B on the sumo stage) and every
 # stage another stage's B is taken from (find_policy: opponent_stage, advance_stage,
-# runner_stage, charge_stage, belt_stand_stage)
+# runner_stage, belt_stand_stage)
 OPPONENT_STAGES = ("stand_perturbed", "harder_perturbed", "goto_opponent", "run")
 
 

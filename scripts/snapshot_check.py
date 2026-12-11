@@ -83,7 +83,7 @@ def make(case: str, args):
         env = SumoEnv("drills_advanced", record=True)
         env.set_dials({"hand_hold": 0.0})
         env.stage.set_goal("dodge")
-        env.stage.charge_runner, env.stage.dodge_strafe, env.stage.force_helped = True, 0.35, True
+        env.stage.dodge_strafe, env.stage.force_helped = 0.35, True
         return env, FrozenPolicy(args.policy)
     if case == "belt":               # drills_advanced belt at full hand-hold: the sticky belt (Wrestler.grip_snap)
         env = SumoEnv("drills_advanced", record=True)

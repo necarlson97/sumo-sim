@@ -1,7 +1,7 @@
 # Cleanup audit (2026-12-11): Phase 1 of the clean-up
 
 Phases (agreed 2026-12-11): **0** a safety net (pytest, coverage, golden trajectories: done, `tests/README.md`),
-**1** remove switches, orphans and duplication (this audit; nothing removed yet), **2** unit tests with
+**1** remove switches, orphans and duplication (this audit; in progress, see Progress below), **2** unit tests with
 high coverage of the deterministic parts, **3** benchmark training, **4** optimize and confirm.
 
 How to read the verdicts: **BAKE IN** = the live value becomes the only behaviour, the switch goes;
@@ -16,6 +16,25 @@ purpose and rewrites their goldens in their own commit.
 
 The ladder re-imports the code at every chunk, so Phase 1 commits land on main while it climbs only once
 their goldens pass (every commit then provably leaves training as it was).
+
+## Progress (2026-12-11)
+
+- §0: the pull hint's wait is its own `pull_hold_wait` 0.5 s (no golden moved: the hint's wait never decided
+  an episode in them); `$SUMO_NOISE_FEET` and `--z-boost` removed (`train.RETIRED_FLAGS` drops them from the
+  running ladder's command lines).
+- §1-§5 DELETE verdicts: done, but for ladder.py's `--no-body-dr` / `--noise-beta` and its redundant `--teacher`
+  / `--rehearse-teacher`, which wait for a ladder restart (its gate workers re-import ladder.py from disk
+  mid-climb). gate.py's fallback for records without "b" is kept (one line; old runs' records still read).
+- Bake-ins: the eight `$SUMO_*` stage switches (§1) and `SUMO_GAIT_SET`'s torso_kp_jog 0.92
+  (data/gait_params.json); `stages.SWITCHES` keeps the table so older runs replay with them off;
+  `runs/ab_queue/switches.json` is empty. Stage flags (§2): `pull_runner`, `charge_runner`, `runner_far`,
+  `dodge_gait_force` (one golden moved, drills_advanced.dodge.bottom: the old close start's unused draw went).
+- Folds (§4): train.py defaults are now the ladder's `--n-envs 12`, `--torch-threads 4`, `--teacher`,
+  `--rehearse-teacher` (`--no-teacher` / `--no-rehearse-teacher` turn them off). Kept as flags, against the
+  verdict: the never-passed hyperparameters (`--n-epochs`, `--gate-temp`, `--moe-balance`, `--floor-coef`,
+  `--mirror-vf`, `--distil-lr`, `--difficulty-step` / `-window`): they are the knobs an A/B arm passes, not
+  old paths. `--no-best` stays a flag (one-off runs keep best.zip by return).
+- Not yet: DRY helpers (§6) and the stages package (§7).
 
 ---
 

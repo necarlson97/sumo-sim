@@ -206,7 +206,7 @@ DODGE_CLOSE_REF = 0.6    # m/s past the allowance
 DODGE_CLOSE_W = 1.0
 # dodge: a cost on a long touch (since 2026-11-23, late): DODGE_TOUCH_W a step touching them once
 # I've touched them DODGE_TOUCH_GRACE s in all (under DODGE_TOUCH_MAX, so letting go in time costs
-# little). From the close start (stages.Drills.hh_charge_dist) A stopped charging, and most dodges
+# little). From the old close start (0.8-1.0 m, to 2026-12-08) A stopped charging, and most dodges
 # then failed on A grabbing B as it went by and wrestling it down over 1-3 s
 DODGE_TOUCH_GRACE = 0.3  # s
 DODGE_TOUCH_W = 0.5
