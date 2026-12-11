@@ -463,6 +463,8 @@ class SlotTracker:
     """Per-episode bookkeeping for wrestler `i` playing `slot` against 1 - i: the
     shaping each step (`step`), the descriptors, and whether a finish fits the slot."""
 
+    lift_floor = LIFT_FLOOR   # (the carry pay's floor; stages.LiftOnly sets its own, the lean cost keeps LIFT_FLOOR)
+
     def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99,
                  legs: bool = False, free_lean: float = 0.0):
         self.slot = slot
@@ -617,7 +619,7 @@ class SlotTracker:
             return side - self.close_cost - self.touch_cost
         if s == "lift":
             held = float(any(belt))
-            lift = max(0.0, self.lift_share - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
+            lift = max(0.0, self.lift_share - self.lift_floor) / (1.0 - self.lift_floor)
             lean = max(0.0, self.lift_lean - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
             form = self._lift_form(env, all(belt) and len(belt) > 0)
             return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean + form
@@ -731,7 +733,7 @@ class SlotTracker:
                 self.sink_s += env.dt
                 pay += LIFT_SINK * under
         vz = float(d.subtree_linvel[me_p][2])
-        if self._lift_raw > LIFT_FLOOR and vz > 0.0:
+        if self._lift_raw > self.lift_floor and vz > 0.0:
             k = min(vz / LIFT_LEGS_V, 1.0)
             self.legs_s += env.dt * k
             pay += LIFT_LEGS * k

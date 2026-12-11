@@ -314,6 +314,20 @@ def eval_bodies(difficulty: float) -> list[tuple[str, float, float]]:
             ("tall_light", d * 2.0, -d * 1.0), ("short_heavy", -d * 2.0, d * 1.0)]
 
 
+def body_named(name: str) -> Athlete:
+    """An eval body by name (eval_bodies at difficulty 1), or `pNN`: both height and weight at
+    the league's NNth percentile (train.py --bodies, scripts/lift_lab.py)."""
+    from statistics import NormalDist
+    for n, hz, wz in eval_bodies(1.0):
+        if n == name:
+            return size_athlete(hz, wz, name=n)
+    if not (name.startswith("p") and name[1:].isdigit()):
+        raise SystemExit(f"unknown body {name!r}: an eval body or pNN")
+    p, zm = int(name[1:]) / 100.0, POP.z_max
+    z = -zm if p <= 0 else zm if p >= 1 else max(-zm, min(zm, NormalDist().inv_cdf(p)))
+    return size_athlete(z, z, name=name)
+
+
 def body_z(a: Athlete) -> tuple[float, float]:
     """An athlete's (height z, weight z) on the league's scale."""
     return value_to_z(100.0 * a.body.height, POP.height_cm), value_to_z(a.body.mass, POP.weight_kg)

@@ -5551,7 +5551,7 @@ class DrillsAll(Drills):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
         mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
         bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`)."""
-        k = self.lift_brace * float(np.clip(self.hand_hold_level(), 0.0, 1.0)) * self._brace_window(env)
+        k = self.lift_brace * self._brace_level() * self._brace_window(env)
         if k <= 0.0:
             return
         d, m, B = env.data, env.model, env.opp
@@ -5584,6 +5584,10 @@ class DrillsAll(Drills):
             return
         mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
 
+    def _brace_level(self) -> float:
+        """The brace's share by help: the hand-hold (LiftOnly: its own `b_brace`)."""
+        return float(np.clip(self.hand_hold_level(), 0.0, 1.0))
+
     def _brace_window(self, env) -> float:
         """The brace's share by time (see `lift_brace_time`): 1, then fading to 0."""
         if self._hold_first is None:
@@ -5607,6 +5611,62 @@ class DrillsAll(Drills):
         v = float(d.qvel[A.root_d:A.root_d + 2] @ u)
         lo, hi = self.lift_gate_v
         return float(np.clip((hi - v) / (hi - lo), 0.0, 1.0))
+
+
+class LiftOnly(DrillsAll):
+    """Lift alone (2026-12-10, a test, not a rung): does a policy learn to lift a heavier, still
+    opponent, and does it need more strength to? docs/experiments.md "Can every body lift?".
+    drills_advanced's lift episodes only, paid as there (strategies.SlotTracker's lift pay: belt
+    holds, the honest carried share, time off the clay), from its close start (belly to belly) every
+    episode, with no help at all (no assist, brace, sticky belt or script): B a statue (its joint
+    targets held, hands open; scripts/lift_lab.py --dummy statue). Bodies pinned by train.py --bodies
+    (e.g. p75,p85: Tochinoshin, ~175 kg, lifting Kaisei, ~204 kg). `a_strength` scales A's muscle
+    capacity and grip, not the joint PD's stiffness, so the policy's targets act as before until a
+    limit binds."""
+    name = "lift_only"
+    max_time = 8.0
+    low_share = 0.0
+    a_strength = 1.0
+    # the carry pay's floor (strategies.LIFT_FLOOR 0.1 elsewhere): at 0.1 both strengths plateaued at
+    # 0.03-0.09 of B's weight carried (k1 3.25M, k2 2M steps), where trying harder paid nothing and the
+    # belt holds' pay was most of the return; the pay's share is averaged, so contact noise stays small
+    lift_floor = 0.0
+
+    def episode_types(self):
+        return {"lift": 1.0}
+
+    def reset(self, env, rng):
+        super().reset(env, rng)
+        self._close_start(env, rng)
+        self.tracker.lift_floor = float(self.lift_floor)
+        m = env.me.muscles
+        if getattr(m, "_peak_tune", None) != env.me.tune.name:
+            m._peak_full, m._peak_tune = m.peak.copy(), env.me.tune.name
+        m.peak = m._peak_full * float(self.a_strength)
+        env.me.grip_scale = float(self.a_strength)
+
+    # B stands its ground (as a real opponent would, and a statue can't: from the close start the
+    # drills_advanced policy toppled it as yoritaoshi in ~2 s, 4 of 4): drills_advanced's lift brace
+    # all episode at `b_brace` x its strength. It only rights a lean while B's feet bear weight, so it
+    # never holds up a lifted B, and lifts nothing
+    b_brace = 1.0
+
+    def _brace_level(self) -> float:
+        return float(self.b_brace)
+
+    def _brace_window(self, env) -> float:
+        return 1.0
+
+    def perturb(self, env, dt):
+        super().perturb(env, dt)          # (unhelped: no assist, no brace there)
+        if self.b_brace > 0.0:
+            self._brace(env)
+
+    def opponent_action(self, env):
+        from .wrestler import A_GRIP
+        a = env.opp.hold_action()
+        a[A_GRIP] = -1.0
+        return a
 
 
 class Sumo(OpponentStage):
@@ -5746,7 +5806,7 @@ class Recover(HarderPerturbed):
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
     Run,
-    Recover, GotoFacing, GotoOpponent, Drills, DrillsAll,
+    Recover, GotoFacing, GotoOpponent, Drills, DrillsAll, LiftOnly,
     StaticOpponent, Sumo]}
 CURRICULUM = list(STAGES)
 

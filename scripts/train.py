@@ -830,6 +830,8 @@ def main():
     ap.add_argument("--wrestler", default=None,
                     help="train as this body: 'median' or a wrestler id from data/wrestlers "
                          "(default: the BodyConfig defaults, untagged)")
+    ap.add_argument("--bodies", default=None, metavar="A,B",
+                    help="pin both wrestlers' bodies: eval body names or pNN (league percentile), e.g. p75,p85")
     ap.add_argument("--reset-stuck", action="store_true",
                     help="once this chunk, reset the policy's stuck hidden units without changing what it does "
                          "(sumo/unit_reset.py, docs/capacity.md)")
@@ -997,7 +999,7 @@ def main():
     # what this run trains, for anything that follows a run it can't tell from its name
     # (live.py: a run outside the ladder, e.g. scripts/step_apart.py's): rewritten each chunk
     with open(os.path.join(run_dir, "run_info.json"), "w") as f:
-        json.dump({"stage": args.stage, "wrestler": args.wrestler, "dials": args.dials or "",
+        json.dump({"stage": args.stage, "wrestler": args.wrestler, "bodies": args.bodies or "", "dials": args.dials or "",
                    "stage_set": stage_kwargs.get("stage_set", {}), "rehearse": args.rehearse,
                    # (live.py turns the intent labels on too, so its replays log them for the
                    # body card's imitation rings)
@@ -1038,6 +1040,8 @@ def main():
     if args.wrestler:
         env_kwargs["athletes"] = [roster.resolve_athlete(args.wrestler)]
         os.environ["SUMO_WRESTLER"] = args.wrestler     # (workers inherit it) stages.find_policy
+    if args.bodies:                                     # (both wrestlers' bodies pinned: lift_only)
+        env_kwargs["athletes"] = [roster.body_named(n) for n in args.bodies.split(",")]
     if args.body_difficulty > 0:
         env_kwargs["body_difficulty"] = args.body_difficulty
         print(f"body difficulty {args.body_difficulty}", flush=True)

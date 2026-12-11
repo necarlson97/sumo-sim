@@ -114,10 +114,12 @@ def pairs_for(spec: str) -> list[tuple[str, str]]:
 class Lift:
     """One pair in one env: run a plan, score it, optionally record it."""
 
-    def __init__(self, lifter: str, lifted: str, record: bool = False):
+    def __init__(self, lifter: str, lifted: str, record: bool = False, opts: dict | None = None):
         from sumo.env import SumoEnv
         from sumo.stages import Drills
+        from sumo.wrestler import A_GRIP
         self.names = (lifter, lifted)
+        self.opts = opts = dict(opts or {})
         self.env = SumoEnv("drills_advanced", athletes=[body(lifter), body(lifted)], record=record)
         lab = self
 
@@ -135,6 +137,15 @@ class Lift:
                 super().reset(env, rng)
                 lab._place(env)
 
+            def opponent_action(self, env):
+                # --dummy statue: B holds its standing pose, hands open (nothing of its own to muddy
+                # the lift); policy: the drill dummy as the rung has it
+                if lab.opts.get("dummy", "policy") == "statue":
+                    a = env.opp.hold_action()
+                    a[A_GRIP] = -1.0
+                    return a
+                return super().opponent_action(env)
+
         st = LiftStage()
         self.env.stages, self.env.stage = [st], st
         self.knobs = dict(zip(NAMES, START))
@@ -144,6 +155,17 @@ class Lift:
         ra = float(m.geom_size[m.geom(A.p + "mawashi").id][0])
         rb = float(m.geom_size[m.geom(B.p + "mawashi").id][0])
         sep = ra + rb + self.knobs["gap"]
+        k = float(self.opts.get("strength", 1.0))
+        if k != 1.0:
+            # --strength K: A's muscles (peaks, and the PD's stiffness that follows them) and grip x K,
+            # B untouched: how strong the lifter must be, through the real control chain. Set from the
+            # tune's values each episode (the tune is applied once, at the env's build)
+            if not hasattr(self, "_a_peak"):
+                self._a_peak, self._a_kp = A.muscles.peak.copy(), A.kp_full.copy()
+            A.muscles.peak = self._a_peak * k
+            A.muscles.effort_w = A.muscles.peak / A.muscles.peak.sum()
+            A.kp_full = self._a_kp * k
+        A.grip_scale = k
         A.set_pose(d, xy=(-0.5 * sep, 0.0), yaw=0.0)
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi)
 
@@ -217,9 +239,9 @@ class Lift:
 
 # ---------------------------------------------------------------------- search
 def _search_pair(args):
-    lifter, lifted, gens, pop, seed, x0 = args
+    lifter, lifted, gens, pop, seed, x0, opts = args
     import cma
-    lab = Lift(lifter, lifted)
+    lab = Lift(lifter, lifted, opts=opts)
     best = {"score": -9.0}
     t0 = time.time()
     es = cma.CMAEvolutionStrategy(np.clip(x0, 0.02, 0.98), 0.25,
@@ -241,7 +263,7 @@ def _search_pair(args):
     return lifter, lifted, best
 
 
-def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None):
+def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts: dict | None = None):
     """`warm`: another set whose best plan (top score) starts every pair's search,
     else the hand-written START."""
     from multiprocessing import Pool
@@ -253,7 +275,7 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None):
         key = max(other, key=lambda k: other[k]["score"])
         x0 = to_unit(other[key]["knobs"])
         print(f"warm start: {warm} {key} (score {other[key]['score']:.2f})", flush=True)
-    jobs = [(a, b, gens, pop, 1 + i, x0) for i, (a, b) in enumerate(pairs)]
+    jobs = [(a, b, gens, pop, 1 + i, x0, opts or {}) for i, (a, b) in enumerate(pairs)]
     print(f"searching {len(jobs)} pairs, {gens} generations x {pop}, {procs} processes", flush=True)
     with Pool(procs) as pool:
         for a, b, best in pool.imap_unordered(_search_pair, jobs):
@@ -270,7 +292,7 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None):
 
 
 # ---------------------------------------------------------------------- record
-def record(pairs=None):
+def record(pairs=None, opts: dict | None = None):
     from sumo.replay import export_replay
     table = json.load(open(BEST))
     keys = [f"{a}:{b}" for a, b in pairs] if pairs else list(table)
@@ -280,14 +302,17 @@ def record(pairs=None):
             continue
         a, b = key.split(":")
         best = table[key]
-        lab = Lift(a, b, record=True)
+        lab = Lift(a, b, record=True, opts=opts)
         r = lab.run(best["knobs"])
         env = lab.env
         # the replay's frames: one at reset, then one per step
         carried = [0.0] + r["carried"]
         air = [False] + r["air"]
         name = f"{a}__{b}.json"
-        meta = {"stage": "lift lab", "lift_lab": {"lifter": a, "lifted": b, "knobs": best["knobs"],
+        meta = {"stage": "lift lab", "note": f"{a} lifts {b}: carried 1 s {r['carried_1s']:.2f}, peak {r['carried_peak']:.2f}, "
+                f"B off the clay {r['air_s']:.2f} s{' (A fell)' if r['a_fell'] else ''}; {opts or {}}",
+                **({"success": bool(r["air_s"] >= 0.3 and not r["a_fell"])}),
+                "lift_lab": {"opts": opts or {}, "lifter": a, "lifted": b, "knobs": best["knobs"],
                                                    "score": r["score"], "carried": carried, "air": air,
                                                    "carried_1s": r["carried_1s"], "air_s": r["air_s"],
                                                    "masses": [env.me.body.mass, env.opp.body.mass]}}
@@ -313,17 +338,21 @@ def main():
     ap.add_argument("--gens", type=int, default=20)
     ap.add_argument("--pop", type=int, default=12)
     ap.add_argument("--procs", type=int, default=6)
+    ap.add_argument("--strength", type=float, default=1.0, help="A's muscles, PD stiffness and grip x this")
+    ap.add_argument("--dummy", default="policy", choices=["policy", "statue"],
+                    help="B: the drill dummy's policy, or a statue holding its standing pose, hands open")
     a = ap.parse_args()
     use_set(a.set)
+    opts = {"strength": a.strength, "dummy": a.dummy}
     if a.search:
-        search(pairs_for(a.pairs or "core"), a.gens, a.pop, a.procs, a.warm)
+        search(pairs_for(a.pairs or "core"), a.gens, a.pop, a.procs, a.warm, opts)
     if a.record:
-        record(pairs_for(a.pairs) if a.pairs else None)
+        record(pairs_for(a.pairs) if a.pairs else None, opts)
     if a.show:
         l, b = a.show.split(":")
         table = json.load(open(BEST)) if os.path.exists(BEST) else {}
         knobs = table.get(a.show, {}).get("knobs", dict(zip(NAMES, START)))
-        r = Lift(l, b).run(knobs, verbose=True)
+        r = Lift(l, b, opts=opts).run(knobs, verbose=True)
         print({k: v for k, v in r.items() if k not in ("carried", "air")})
 
 

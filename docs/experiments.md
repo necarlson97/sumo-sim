@@ -2132,3 +2132,50 @@ is still live on pull (`arm_label_types`), imitated on every pull step within re
 
 Kept: pull's arm label off in drills_advanced from 2026-12-08 (`DrillsAll.arm_label_types = ()`, the
 user's call, no A/B since pull sat at ~0.1); pull keeps its cues and their self-distillation.
+
+## Can every body lift? The static capacity check (2026-12-10)
+
+The question: can every body lift all but the largest opponents, to the 80th weight percentile, even
+tired? The lift rig's median-on-median lift sank with ankles, knees and hips at their limits, fresh or
+tired (`runs/probe/lift_fresh_n7002`). Is the body the limit, or the control?
+
+`scripts\lift_capacity.py` answers it without a controller: A posed by its own IK (crouch, pelvis pitch,
+lean, stance, where the trunks meet, where the hands hold the belt; searched), B rigid, a share of B's
+weight carried through the hands and A's trunk (pushing along its surface normal, friction to `--mu`),
+inverse dynamics for A's own weight, the feet taking the rest (plus equal and opposite sideways friction
+and torsion from the clay, within the soles' friction), each joint's need against its isometric
+capacity (the HUMAN tune, body stamina's factor, a 10% margin for accelerating B), the grip's cap as
+Wrestler computes it, the centre of pressure on the soles, the two pairs of feet not overlapping until
+B is 8 cm up. Two modes: s* (the largest share A can hold) and `--need-at 1.0` (k: the multiplier on
+every muscle the best posture needs to hold B wholly off the clay; < 1 means strength to spare).
+
+**Retracted (same day): the first tables placed B partly inside A.** B was set against A by each
+trunk's front at one height; the bellies above and below it overlapped, and so did the legs: 12-23 cm in
+every best posture (`runs/lift_capacity/old_overlapping/`). Those tables said every body but tiny held
+p80 at 60% stamina; they were wrong. B is now placed by collision (pushed away until the bodies, A's
+arms aside, overlap by `--touch` at most), and the load goes through that touch's own point and normal.
+
+With honest spacing (`runs/lift_capacity/honest_t*.json`, replays in `replays_touch0.01/` and
+`replays_touch0.06/`), B's centre of mass sits 0.36-0.48 m ahead of A's (two bellies between them), the
+pair's centre of mass lands past A's toes unless A leans far back, and k against p80 at 60% stamina comes
+out 1.3-3.9 for every body (a 6 cm belly squash helps little). But the search's best postures are not
+lifts: A crouches with hips back and leans in, head against B's chest, B upright, the touch (often A's
+head or chest) carrying half or more of B's weight by friction. The search is also unsteady (cells move
+2x between runs). So no strength conclusion yet. To make it a lift test: require the load on A's trunk
+(belly or chest, not the head), A's hips forward of its shoulders (arched back), and allow a staggered
+stance (one foot between B's).
+
+With that form required (`--need-at`, the default now: the touch trunk to trunk, A's hips ahead of
+its shoulders, a staggered stance, each foot's own wrench solved; legs, and a gripping forearm on B's
+belt, may squash 5 cm; `runs/lift_capacity/form_*.json`, replays `replays_form/`), k against p80 at
+60% stamina is 2.7-8.5, and median, p75, tall_light (2 cm) and giant (both) found no posture at all;
+the upper back's extensors bind nearly everywhere. Still not a lift: A squats deep under an upright
+B, the hands carry most of B (the touch -4% to 55%), and the upper back holds it. The search over IK
+targets (crouch, pitch, head, stance) does not reach the posture a tsuri is: standing fairly tall,
+back arched, B leaning onto A's belly. The kimarite museum's authored `tsuridashi` (kimarite_poses.gd:
+the winner at 0.82 of height, feet staggered 0.15 / -0.30, bowed back 12 deg, the loser 28 cm up and
+leaning 18 deg onto them) is that posture; evaluating it statically per body is the next step if this
+route continues. Until then this check gives no strength answer either way.
+
+Optimistic: slow (isometric), the best posture found, no balance control needed. Pessimistic: joint limits
+carry nothing, no step, B a statue, a symmetric stance (no foot stepped between B's).
