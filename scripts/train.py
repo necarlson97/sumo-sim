@@ -847,6 +847,10 @@ def main():
     ap.add_argument("--obs-window", type=float, default=0.0,
                     help="give the observation and reward normalizers a finite memory of ~this many samples "
                          "(sumo/frozen_rms.py; saved with them, so later chunks keep it). 0: as saved")
+    ap.add_argument("--obs-count", type=float, default=0.0,
+                    help="treat the saved observation and reward normalizers as measured over this many samples "
+                         "(count raised to it), so training moves them by that share; with --obs-window the same: "
+                         "a long memory (a distilled student's 1e7-sample stats drifted in one rung)")
     ap.add_argument("--distil-from", default="", metavar="ZIP",
                     help="distil this frozen policy into the fresh one (--arch; no --init) instead of PPO "
                          "(sumo/distil.py, docs/multi_expert.md): its states from these workers, teacher driving "
@@ -1200,6 +1204,11 @@ def main():
         from sumo.frozen_rms import windowed
         venv.obs_rms = windowed(venv.obs_rms, args.obs_window)
         venv.ret_rms = windowed(venv.ret_rms, args.obs_window)
+    if args.obs_count:
+        from sumo.frozen_rms import trusted
+        trusted(venv.obs_rms, args.obs_count)
+        trusted(venv.ret_rms, args.obs_count)
+        print(f"normalizers count as {args.obs_count:.3g} samples", flush=True)
     if getattr(venv.obs_rms, "window", 0):
         print(f"normalizers remember ~{venv.obs_rms.window:.3g} samples", flush=True)
     if args.init and not rescaled:

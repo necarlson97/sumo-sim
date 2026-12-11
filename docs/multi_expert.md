@@ -16,8 +16,15 @@ Decided with the user before building:
   Decided 2026-12-10: both switches go on (`ab_queue.py switches SUMO_OPP_SEGS=1 SUMO_REACH_OBS=1`) at the
   switch-over (phase 6), when the ladder resumes on drills_advanced; not in moe_fertility_run / moe_learner_run,
   which test on the run rung.
-- **Normalizer:** fresh and windowed. Each student measures its own input statistics from the distillation's
-  states and remembers ~1e7 samples (`train.py --obs-window`, `sumo/frozen_rms.py`), so stats can't freeze again.
+- **Normalizer:** fresh, with a long memory. Each student measures its own input statistics from the distillation's
+  states (windowed to ~1e7 samples there, `train.py --obs-window`, `sumo/frozen_rms.py`). Training it on with that
+  window failed (2026-12-11, moe_fertility_drills): in one 12M-step rung the stats re-measured themselves from the
+  rung's mix (median input scale +34%, the 90th percentile mean shift 0.42 sd; the teacher's, counted over 2.5B
+  samples, didn't move) and x lost recover (0.49 to 0.08) and harder_perturbed (0.31 to 0.04). Its weights hadn't
+  forgotten: its end weights with its start normalizer scored recover 0.41 and harder_perturbed 0.24, level with c;
+  its start weights with the end normalizer collapsed (`runs/probe/norm_swap/`). So a student trains on with
+  `--obs-window 1e9 --obs-count 1e9` (`frozen_rms.trusted`: counted as 1e9 samples, so a rung moves it ~1%; saved
+  with it, so later chunks keep it) and stale stats still fade over the ladder.
   Held columns (the asked speed) keep the teacher's values. Reward scale is the teacher's.
 - **Noise:** re-picked by test, not copied blindly. Students start at the teacher's log-std. `moe_learner_run`
   tests a wider floor (σ ≥ 0.1, no 4x cap) against it.
@@ -40,6 +47,15 @@ today's shape, with an idle one-output gate.
 **Running:** `distil_v1`: the live policy into xP (main), m, xF and xPC, 30M steps, over drills_advanced plus all 13
 other passed rungs (`runs/probe/open/distil_v1.sh`). Then `distil_accept.py`, then the queued A/Bs
 `moe_fertility_run` and `moe_learner_run` (`runs/ab_queue/_specs/`; their rules are written).
+
+**Results so far:**
+- `moe_fertility_run` (run rung, 2026-12-10): c (the teacher) won. x beat m on hold but not by the bar; x kept its
+  skills, m didn't. Every arm sat at kl-lr's 1e-5 floor.
+- `moe_learner_run` (from xF, 2026-12-11): n (σ ≥ 0.1, no 4x cap) won: ramp_hard hold 0.674 against x's 0.571, run
+  gate 0.71 against 0.32. nb's bigger batches added nothing over n.
+- `moe_fertility_drills` (drills_advanced, teacher vs xF, both on n): c won. x +0.027 ± 0.028 on drills_advanced,
+  but lost recover and harder_perturbed to its windowed normalizer (above).
+- `moe_fertility_drills2`: the same test with the student's normalizer on the long memory; rule unchanged.
 
 ## Goals and non-goals
 

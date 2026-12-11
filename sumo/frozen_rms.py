@@ -36,6 +36,16 @@ def windowed(rms: RunningMeanStd, window: float) -> RunningMeanStd:
     return rms
 
 
+def trusted(rms: RunningMeanStd, count: float) -> RunningMeanStd:
+    """`rms` treated as measured over `count` samples (its count raised to it, never lowered), so the
+    next samples move it by the share they would have among `count`. A distilled student's normalizer
+    is measured over ~1e7 states: left at that count, one 12M-step rung re-measured it from that rung's
+    mix (median input scale +34%) and the student lost recover and harder_perturbed with its weights
+    intact (docs/multi_expert.md "Normalizer"). With a window of the same size: a long memory."""
+    rms.count = max(float(rms.count), float(count))
+    return rms
+
+
 class FrozenColsRMS(RunningMeanStd):
     """RunningMeanStd whose `frozen_cols` keep `frozen_mean` / `frozen_var`: every update puts
     them back, so a policy reads those inputs on the scale it trained on, whatever new ranges a

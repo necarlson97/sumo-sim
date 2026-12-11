@@ -1,0 +1,10 @@
+12 gate evals: 3 rungs x 4 policies
+
+rung                               start                 final       final_startnorm       start_finalnorm
+recover                      0.45 (0.58)    0.08 (0.00) -0.37!     0.41 (0.41) -0.04    0.06 (0.00) -0.39!
+harder_perturbed             0.29 (0.22)   0.04 (-0.02) -0.24!     0.24 (0.14) -0.04   0.01 (-0.66) -0.28!
+goto_opponent                0.59 (0.83)    0.42 (0.50) -0.17!    0.33 (0.42) -0.26!    0.33 (0.33) -0.26!
+final: lost recover, harder_perturbed, goto_opponent
+final_startnorm: lost goto_opponent
+start_finalnorm: lost recover, harder_perturbed, goto_opponent
+(success (gate score) paired diff vs the teacher; ! = lost by the bar)

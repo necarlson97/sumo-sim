@@ -1,0 +1,68 @@
+{
+ "name": "moe_fertility_drills2",
+ "phase": "behaviour",
+ "question": "Multi-expert migration phase 5b, rerun (docs/multi_expert.md): moe_fertility_drills' x lost recover and harder_perturbed because its windowed normalizer (1e7 samples) re-measured itself in the rung, not its weights (end weights + start normalizer: recover 0.41, harder_perturbed 0.24, level with c). Same test with the student's normalizer on a long memory (x: --obs-window 1e9 --obs-count 1e9, so 12M steps move it ~1%, as the teacher's 2.5B count does). c the teacher, x the xF student, both on moe_learner_run's n (--min-log-std -2.303); 12M steps each, the ladder's drills_advanced recipe with its rehearsal kept. Rule unchanged.",
+ "keep_rehearse": true,
+ "stop": "now",
+ "control": "c",
+ "arms": {
+  "c": {
+   "args": [
+    "--min-log-std",
+    "-2.303"
+   ],
+   "drop_args": [
+    "--noise-shrink"
+   ],
+   "drop": [
+    "noise_cap.json"
+   ]
+  },
+  "x": {
+   "args": [
+    "--min-log-std",
+    "-2.303",
+    "--obs-window",
+    "1e9",
+    "--obs-count",
+    "1e9"
+   ],
+   "init_from": "runs/distil_v1/students/xF",
+   "drop_args": [
+    "--noise-shrink"
+   ],
+   "drop": [
+    "noise_cap.json"
+   ]
+  }
+ },
+ "steps": 12000000,
+ "evals": [
+  {
+   "name": "drills_advanced",
+   "stage": "drills_advanced",
+   "episodes": 60
+  },
+  {
+   "name": "drills_simple",
+   "stage": "drills_simple"
+  },
+  {
+   "name": "goto_opponent",
+   "stage": "goto_opponent"
+  },
+  {
+   "name": "recover",
+   "stage": "recover"
+  },
+  {
+   "name": "harder_perturbed",
+   "stage": "harder_perturbed"
+  },
+  {
+   "name": "run",
+   "stage": "run"
+  }
+ ],
+ "decide": "decide.py"
+}
