@@ -752,28 +752,10 @@ def _noise_cap(model, run_dir: str, k: float):
     else:
         cap = ls.detach().clone() - math.log(k)
         json.dump({"shrink": k, "log_std_cap": cap.cpu().tolist()}, open(path, "w"))
-    feet = _noise_feet()
-    if feet != 1.0:       # $SUMO_NOISE_FEET (2026-12-05 A/B): the feet's target dims' cap raised, their std lifted to it
-        from sumo.wrestler import A_TARGETS
-        dims = list(range(A_TARGETS.start + 6, A_TARGETS.start + 12))     # foot_l, foot_r x / y / z
-        cap = cap.clone()
-        cap[dims] += math.log(feet)
-        with torch.no_grad():
-            ls[dims] = torch.maximum(ls[dims], cap[dims])
-        print(f"feet target noise x {feet:g} ($SUMO_NOISE_FEET): their std now "
-              f"{[round(float(v), 4) for v in cap[dims].exp()]}", flush=True)
     with torch.no_grad():
         ls.copy_(torch.minimum(ls, cap))
     print(f"action noise capped: std mean {cap.exp().mean():.3f} (shrink {k:g})", flush=True)
     return NoiseCapCallback(cap)
-
-
-def _noise_feet() -> float:
-    """$SUMO_NOISE_FEET=K (2026-12-05, the run's stride A/B; 1 / unset = off): the --noise-shrink cap on the
-    feet's six target dims raised by ln K (their std x K) for this process, and their log-std lifted to it, so the
-    feet explore placements K x as far (the run's footsteps are the policy's own foot placement, explored 1-4 cm
-    under the caps: docs/gait_exploration.md). noise_cap.json keeps the shared caps; this rides on them each chunk."""
-    return float(os.environ.get("SUMO_NOISE_FEET", "") or 1.0)
 
 
 class NoiseCapCallback(BaseCallback):
@@ -791,6 +773,25 @@ class NoiseCapCallback(BaseCallback):
 
     def _on_step(self) -> bool:
         return True
+
+
+# Flags removed from train.py that a ladder started before their removal still passes (it builds every
+# chunk's command in memory) and ab_queue copies from ladder.log's last train line: accepted and ignored,
+# {flag: number of values}. Empty it once the ladder has restarted and logged a train line without them.
+RETIRED_FLAGS = {"--z-boost": 1}     # 2026-12-11 (a no-op on the multi-expert policy)
+
+
+def _drop_retired(argv: list[str]) -> list[str]:
+    out, i = [], 0
+    while i < len(argv):
+        flag = argv[i].split("=", 1)[0]
+        if flag in RETIRED_FLAGS:
+            print(f"(ignoring retired {flag})", flush=True)
+            i += 1 + (RETIRED_FLAGS[flag] if "=" not in argv[i] else 0)
+            continue
+        out.append(argv[i])
+        i += 1
+    return out
 
 
 def main():
@@ -829,9 +830,6 @@ def main():
                          "shows; sumo/symmetric_ppo.py set_imitate. 0 = off")
     ap.add_argument("--z-gain", type=float, default=1.0,
                     help="the strategy block's first-layer weights learn this x as fast (SymmetricPPO.set_input_gain)")
-    ap.add_argument("--z-boost", type=float, default=1.0,
-                    help="once per run (marker z_boost.txt in the run): the strategy block's first-layer columns "
-                         "that are trained but weak (actor norm under 0.5) x this, actor and critic")
     ap.add_argument("--anchor", type=float, default=0.0,
                     help="anchor weight: on the rehearsal workers' states, the squared gap between the policy's "
                          "mean action and the run's starting policy's (frozen: anchor_teacher.zip, copied from the "
@@ -969,7 +967,7 @@ def main():
     ap.add_argument("--allow-unimitated", action="store_true",
                     help="train a stage whose hand-hold overrides actions declared \"imitate\" with --imitate 0 "
                          "(an A/B of the imitation itself; stages.help_problems)")
-    args = ap.parse_args()
+    args = ap.parse_args(_drop_retired(sys.argv[1:]))
 
     from sumo.full_speed import opt_out
     opt_out()                     # never parked on the E-cores, however it was launched
@@ -1033,7 +1031,6 @@ def main():
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
                    # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
                    "switches": _stages.switches_now(),
-                   "noise_feet": _noise_feet(),
                    # $SUMO_GAIT_SET, the gait's overrides it trained on (GaitParams.load; live.py applies them)
                    "gait_set": os.environ.get("SUMO_GAIT_SET", ""),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)
@@ -1317,28 +1314,13 @@ def main():
         print(f"anchor {args.anchor} on the {n_reh} rehearsal workers, toward the frozen {a_zip} "
               f"(action dims {ANCHOR_FREE} free)", flush=True)
 
-    if args.z_gain != 1.0 or args.z_boost != 1.0:
+    if args.z_gain != 1.0:
         from sumo.env import block_slices
         zc = list(range(*block_slices()["strat"].indices(OBS_DIM)))
-        if args.z_gain != 1.0:
-            if not hasattr(model, "set_input_gain"):
-                raise SystemExit("--z-gain needs SymmetricPPO (mirror, distill, anchor or imitate on)")
-            model.set_input_gain(zc, args.z_gain)
-            print(f"z gain {args.z_gain}: strategy inputs {zc[0]}..{zc[-1]} learn {args.z_gain}x as fast", flush=True)
-        marker = os.path.join(run_dir, "z_boost.txt")
-        from sumo.policy_net import is_moe
-        if args.z_boost != 1.0 and not os.path.exists(marker) and not is_moe(model.policy):   # (an MLP one-off)
-            ex = model.policy.mlp_extractor
-            wa = ex.policy_net[0].weight.data
-            norms = wa[:, zc].norm(dim=0)
-            weak = [c for c, n in zip(zc, norms.tolist()) if 0.0 < n < 0.5]
-            with torch.no_grad():
-                for net in (ex.policy_net, ex.value_net):
-                    net[0].weight.data[:, weak] *= args.z_boost
-            with open(marker, "w") as f:
-                f.write(f"{args.z_boost} x columns {weak} (actor norms {[round(n, 3) for n in norms.tolist()]})\n")
-            print(f"z boost {args.z_boost}: columns {weak} (actor norms before {[round(n, 3) for n in norms.tolist()]})",
-                  flush=True)
+        if not hasattr(model, "set_input_gain"):
+            raise SystemExit("--z-gain needs SymmetricPPO (mirror, distill, anchor or imitate on)")
+        model.set_input_gain(zc, args.z_gain)
+        print(f"z gain {args.z_gain}: strategy inputs {zc[0]}..{zc[-1]} learn {args.z_gain}x as fast", flush=True)
 
     if args.imitate > 0:
         if args.mirror <= 0 and args.distill <= 0 and not (args.anchor > 0 and n_reh):

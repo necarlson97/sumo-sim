@@ -168,7 +168,7 @@ Each of these reaches into `mlp_extractor.policy_net` / `action_net` directly:
 | where | what it assumes | under the new actor |
 |---|---|---|
 | `train.py` `mask_privileged` | first layer, columns past 575 zeroed | gate's first layer; experts never see `priv` |
-| `train.py` `boost_input_lr`, `silence_unseen_opponent`, `--z-boost`; `symmetric_ppo._first_layers` (`set_input_gain`) | first-layer weights by observation column | every first layer reading that column (gate and/or experts) |
+| `train.py` `boost_input_lr`, `silence_unseen_opponent`; `symmetric_ppo._first_layers` (`set_input_gain`) | first-layer weights by observation column | every first layer reading that column (gate and/or experts) |
 | `train.py` `load_init` (layout widening, action widening) | first layers by in-width; `action_net` by out-width | via expert / gate input maps; each expert head widened alike |
 | `sumo/obs_rescale.py` | first layers | as above (rescaling must stay exactly action-neutral) |
 | `sumo/unit_reset.py`, `scripts/unit_reset_check.py`, `scripts/capacity_check.py` | one hidden stack, ELU, `action_net` as head | per expert and gate; stuck test for SiLU (near-zero output and gradient, not "-1") |

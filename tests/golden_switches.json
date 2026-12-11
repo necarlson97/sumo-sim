@@ -2,7 +2,6 @@
  "SUMO_EARLY_CUT": "1",
  "SUMO_GAIT_SET": "torso_kp_jog=0.92",
  "SUMO_GOTO_CAPTURE": "1",
- "SUMO_NOISE_FEET": "3",
  "SUMO_OPP_SEGS": "1",
  "SUMO_REACH_OBS": "1",
  "SUMO_RISE_PACE": "0.7",

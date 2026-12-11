@@ -229,11 +229,11 @@ LADDER = [
     # standing balance policy never puts its weight forward, so nothing could pull it down)
     # dodge_touch (since 2026-11-23, evening, stages.Drills.dodge_touch): a clean dodge's touch limit,
     # 1.5 s at dodge's difficulty 0 down to strategies.DODGE_TOUCH_MAX (0.5) at 1
-    # z_gain / z_boost (since 2026-11-23, train.py): the strategy inputs learn 4x as fast, and the
-    # new slots' weak columns x3 once. After 20M steps their first-layer weights were 0.17-0.28
+    # z_gain (since 2026-11-23, train.py): the strategy inputs learn 4x as fast (z_boost, the new
+    # slots' weak columns x3 once, went with the MLP actor). After 20M steps their first-layer weights were 0.17-0.28
     # against a typical input's 3.7 (push 1.2, pull 1.9) and every slot played the same knock-over
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, z_boost=3.0,
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
@@ -1284,8 +1284,6 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--intent-label", str(rung["intent_label"])]
     if rung.get("trunk_floor"):
         cmd += ["--trunk-floor", str(rung["trunk_floor"])]
-    if rung.get("z_boost"):
-        cmd += ["--z-boost", str(rung["z_boost"])]
     if rung.get("distill"):
         cmd += ["--distill", str(rung["distill"]), "--distill-fade", str(int(rung.get("distill_fade", 0)))]
     if rung.get("generations"):

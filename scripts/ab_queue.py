@@ -88,7 +88,7 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 CLEARED = ["SUMO_OPEN_LIMITS", "SUMO_TARGET_FILTER", "SUMO_PD_RAMP", "SUMO_HUMAN_STATE", "SUMO_OPEN_RAMP",
            "SUMO_OPEN_K", "SUMO_PD_K", "SUMO_TARGET_JITTER", "SUMO_TARGET_FIR"]
 # Switches outside stages.SWITCHES that training reads too
-EXTRA_SWITCHES = ["SUMO_GAIT_SET", "SUMO_NOISE_FEET", "SUMO_IMITATE_STD"]
+EXTRA_SWITCHES = ["SUMO_GAIT_SET", "SUMO_IMITATE_STD"]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt", "ab_human_copy.json")
