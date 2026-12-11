@@ -30,10 +30,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", default=None, help="run folder (default: the ladder's current rung)")
-    ap.add_argument("--which", default="latest", choices=["best", "latest"])
-    ap.add_argument("--model", default=None, help="a policy zip (with its _vecnormalize.pkl beside it), e.g. a "
-                    "snapshot of latest.zip, so batches compared later run the same policy; --run still picks the stage")
+    from sumo.runs import add_policy_args
+    add_policy_args(ap)       # (--model: a snapshot, so batches compared later run the same policy)
     ap.add_argument("--goal", default=None, help="episode type to force (default: the stage's mix)")
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--seed", type=int, default=1000)
@@ -49,20 +47,19 @@ def main():
                          "whether one came within S s before the end (a trip)")
     args = ap.parse_args()
 
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()                 # below the ladder's training
     import torch
     torch.set_num_threads(1)
     from sumo import difficulty as difficulty_mod
-    from sumo import roster, run_dirs
+    from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
     import ladder
-    from live import current_ladder_run, parse_run
+    from sumo.runs import parse_run, policy_of
 
-    run = args.run or current_ladder_run()
-    zp = os.path.abspath(args.model) if args.model else os.path.join(run_dirs.path(run), f"{args.which}.zip")
+    run, zp = policy_of(args)
     wrestler, stage = parse_run(run)
     if wrestler:
         os.environ["SUMO_WRESTLER"] = wrestler

@@ -174,7 +174,7 @@ def main():
     ap.add_argument("--recover-policy", default=os.path.join(run_dirs.path("median_recover"), "best.zip"))
     args = ap.parse_args()
     try:
-        from live import lower_priority
+        from sumo.full_speed import lower_priority
         lower_priority()             # below a ladder's training
     except Exception:
         pass

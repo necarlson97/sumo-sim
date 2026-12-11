@@ -170,7 +170,7 @@ def main():
     ap.add_argument("--json", help="write every episode's numbers here")
     args = ap.parse_args()
 
-    from live import current_ladder_run, parse_run
+    from sumo.runs import current_ladder_run, parse_run
     run = args.run or current_ladder_run()
     wrestler = args.wrestler
     if args.model:

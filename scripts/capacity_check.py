@@ -68,20 +68,16 @@ def rung_setup(run: str) -> dict:
     """The rung's own stage, its rehearsed stages and its rehearse_dials.json: from the last
     `train` line in ladder.log for this run, else the ladder's rehearse list."""
     import ladder
-    from live import parse_run
+    from sumo.runs import parse_run
     from sumo import run_dirs
     wrestler, stage = parse_run(run)
+    from sumo.ladder_log import last_train
     rehearse, dials_file = None, None
-    log = os.path.join(ROOT, "runs", "ladder.log")
-    if os.path.exists(log):
-        for line in reversed(open(log, encoding="utf-8", errors="replace").read().splitlines()):
-            if f"--run-name {run} " in line and "--stage" in line:
-                toks = line.split()
-                if "--rehearse" in toks:
-                    rehearse = toks[toks.index("--rehearse") + 1].split(",")
-                if "--rehearse-dials" in toks:
-                    dials_file = toks[toks.index("--rehearse-dials") + 1]
-                break
+    line = last_train(run=run)
+    if line is not None:
+        if line.has("--rehearse"):
+            rehearse = line.flag("--rehearse").split(",")
+        dials_file = line.flag("--rehearse-dials")
     if rehearse is None:
         rehearse = list(ladder.BY_STAGE.get(stage, {}).get("rehearse", []))
     if dials_file is None:
@@ -348,10 +344,8 @@ def history():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", default=None, help="run folder (default: the ladder's current rung)")
-    ap.add_argument("--which", default="latest", choices=["best", "latest"])
-    ap.add_argument("--model", default=None, help="a policy zip (its _vecnormalize.pkl beside it); --run still "
-                    "picks the stages")
+    from sumo.runs import add_policy_args
+    add_policy_args(ap)
     ap.add_argument("--stages", default=None, help="comma-separated stages to play (default: the rung's own and "
                     "the ones it rehearses)")
     ap.add_argument("--steps", type=int, default=2048, help="steps per stage")
@@ -362,21 +356,18 @@ def main():
     if args.history:
         return history()
 
-    from live import current_ladder_run, lower_priority
+    from sumo.runs import policy_of
+    from sumo.full_speed import lower_priority
     lower_priority()
     import torch
     torch.set_num_threads(2)
     torch.manual_seed(args.seed)
-    from sumo import run_dirs
     from sumo.opponent import FrozenPolicy
 
-    run = args.run or current_ladder_run()
-    if not run:
-        raise SystemExit("no --run and no ladder run found")
+    run, zp = policy_of(args)
     setup = rung_setup(run)
     if setup["wrestler"]:
         os.environ["SUMO_WRESTLER"] = setup["wrestler"]
-    zp = os.path.abspath(args.model) if args.model else os.path.join(run_dirs.path(run), f"{args.which}.zip")
     fp = FrozenPolicy(zp)
     stages = args.stages.split(",") if args.stages else [setup["stage"]] + [s for s in setup["rehearse"]
                                                                              if s != setup["stage"]]

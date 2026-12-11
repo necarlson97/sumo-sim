@@ -49,6 +49,7 @@ def pin_environment() -> None:
         del os.environ[k]
     os.environ.update(switches)
     os.environ["SUMO_WRESTLER"] = "median"
+    os.environ["SUMO_POLICY_DIR"] = PIN_DIR     # every B a stage looks up (stages.find_policy), here and in subprocesses
 
 
 pin_environment()
@@ -83,6 +84,7 @@ def pin(driver: str | None = None) -> dict:
     every earlier stage) and each OPPONENT_STAGES best.zip into tests/.pinned/."""
     from sumo import run_dirs
     from sumo.stages import find_policy
+    os.environ.pop("SUMO_POLICY_DIR", None)      # (the live runs' best.zip, not the pins)
     driver = driver or os.path.join(run_dirs.path("median_drills_advanced"), "best.zip")
     _copy_policy(driver, "driver")
     for st in OPPONENT_STAGES:
@@ -166,10 +168,6 @@ def _pinned() -> _Pinned:
     global _PINNED
     if _PINNED is None:
         _PINNED = _Pinned()
-        from sumo import stages
-        stages._FOUND.clear()
-        # every B a stage looks up comes from the pins (FrozenPolicy(path) per stage instance)
-        stages.find_policy = lambda st: _PINNED.path(st) if st in OPPONENT_STAGES else None
     return _PINNED
 
 

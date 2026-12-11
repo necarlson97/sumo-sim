@@ -61,5 +61,10 @@
   "policy": "c341c11c4132b8ff",
   "normalizer": "94bd083aeae2d8bb",
   "timesteps": 2527660704
+ },
+ "files": {
+  "--rehearse-remember": {
+   "goto_opponent": 0.76
+  }
  }
 }

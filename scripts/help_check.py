@@ -157,7 +157,7 @@ def audit(args) -> int:
 
 
 def gap(args) -> int:
-    from live import current_ladder_run, parse_run
+    from sumo.runs import current_ladder_run, parse_run
     from sumo.stages import STAGES, Drills
     run = args.run or current_ladder_run()
     _, stage = parse_run(run)
@@ -204,7 +204,7 @@ def main():
     ap.add_argument("--which", default="latest", choices=["best", "latest"])
     args = ap.parse_args()
     if args.mode == "audit":
-        from live import lower_priority
+        from sumo.full_speed import lower_priority
         lower_priority()             # below the ladder's training
         sys.exit(audit(args))
     sys.exit(gap(args))

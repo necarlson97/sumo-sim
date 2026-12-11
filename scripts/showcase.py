@@ -68,7 +68,7 @@ from sumo import run_dirs  # noqa: E402
 from sumo.body import pelvis_height  # noqa: E402
 from sumo.controls import PlayControls, controls_for  # noqa: E402
 from sumo.replay import _pos, _quat, export_replay  # noqa: E402
-from live import current_ladder_run, parse_ok, run_info, run_spec  # noqa: E402
+from sumo.runs import current_ladder_run, parse_ok, run_info, run_spec  # noqa: E402
 
 RESET_AFTER = 1.5          # s after a fall
 PLAY_STAGE = "crouch_walk"  # play mode's stage: velocity, facing and hip height all in its command

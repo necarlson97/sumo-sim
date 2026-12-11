@@ -61,7 +61,7 @@ def _init_worker(model: str, wrestler: str, threads: int):
     import torch
     torch.set_num_threads(threads)
     import sumo  # noqa: F401  (full speed)
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     from sumo import difficulty as difficulty_mod, roster
     from sumo.env import SumoEnv

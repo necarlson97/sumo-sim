@@ -201,7 +201,7 @@ _POL = None
 def _worker_init(model: str, stage: str, wrestler: str | None, priority: str = "below"):
     global _POL, _ARGS
     if priority == "below":
-        from live import lower_priority
+        from sumo.full_speed import lower_priority
         lower_priority()
     import torch
     torch.set_num_threads(1)
@@ -430,7 +430,7 @@ def main():
     args = ap.parse_args()
 
     import ladder
-    from live import current_ladder_run, parse_run
+    from sumo.runs import current_ladder_run, parse_run
     from sumo import run_dirs, teacher as teacher_mod
 
     run = args.run or current_ladder_run()
@@ -592,11 +592,8 @@ def main():
              f"Rung difficulty {diff.get('difficulty', 0):.2f} (high {diff.get('high_water', 0):.2f}); gate {rung.get('gate')} "
              f"on every eval body. Policy: `{os.path.relpath(model, ROOT)}` (copy of `{os.path.relpath(src, ROOT)}`).")
     # the code the probe runs (this checkout) against the code the judged chunk trained on
-    train_starts = []
-    with open(LADDER_LOG, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            if f"--run-name {run} " in line and "  train " in line:
-                train_starts.append(dt.datetime.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))
+    from sumo.ladder_log import train_lines
+    train_starts = [dt.datetime.strptime(line.t, "%Y-%m-%d %H:%M:%S") for line in train_lines() if line.run == run]
     pol_time = dt.datetime.fromtimestamp(os.path.getmtime(src))
     began = max((t for t in train_starts if t < pol_time), default=None)
     newer = sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, "sumo", "*.py"))

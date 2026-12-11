@@ -399,7 +399,7 @@ def record_one(job) -> dict:
 
 
 def _worker_init():
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
 
 

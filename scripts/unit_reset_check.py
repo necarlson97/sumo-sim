@@ -38,10 +38,8 @@ def outputs(policy, obs):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", default=None, help="run folder (default: the ladder's current rung)")
-    ap.add_argument("--which", default="latest", choices=["best", "latest"])
-    ap.add_argument("--model", default=None, help="a policy zip (its _vecnormalize.pkl beside it); --run still "
-                    "picks the stages")
+    from sumo.runs import add_policy_args
+    add_policy_args(ap)
     ap.add_argument("--stages", default=None, help="comma-separated stages (default: the rung's and its rehearsed)")
     ap.add_argument("--steps", type=int, default=1024, help="steps per stage (half to fit, half held out)")
     ap.add_argument("--seed", type=int, default=0)
@@ -54,7 +52,7 @@ def main():
     ap.add_argument("--out", default=None, help="where to save the reset copy (.zip)")
     args = ap.parse_args()
 
-    from live import current_ladder_run, lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     import numpy as np
     import torch
@@ -62,17 +60,15 @@ def main():
     torch.manual_seed(args.seed)
     from stable_baselines3 import PPO
     from capacity_check import make_env, rollout, rung_setup, srank
-    from sumo import run_dirs, unit_reset
+    from sumo import unit_reset
     from sumo.env import ACTOR_OBS_DIM
     from sumo.opponent import FrozenPolicy
 
-    run = args.run or current_ladder_run()
-    if not run:
-        raise SystemExit("no --run and no ladder run found")
+    from sumo.runs import policy_of
+    run, zp = policy_of(args)
     setup = rung_setup(run)
     if setup["wrestler"]:
         os.environ["SUMO_WRESTLER"] = setup["wrestler"]
-    zp = os.path.abspath(args.model) if args.model else os.path.join(run_dirs.path(run), f"{args.which}.zip")
     fp = FrozenPolicy(zp)
     stages = args.stages.split(",") if args.stages else [setup["stage"]] + [s for s in setup["rehearse"]
                                                                              if s != setup["stage"]]

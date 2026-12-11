@@ -12,6 +12,7 @@ A no-op off Windows or where the call isn't available.
 """
 from __future__ import annotations
 
+import os
 import sys
 
 _PROCESS_POWER_THROTTLING = 4             # PROCESS_INFORMATION_CLASS ProcessPowerThrottling
@@ -47,3 +48,20 @@ def opt_out() -> bool:
 
 if __name__ == "__main__":
     print("power throttling off:", opt_out())
+
+
+def lower_priority() -> None:
+    """Run below normal priority so training keeps the CPU (best effort, any OS)."""
+    try:
+        if hasattr(os, "nice"):
+            os.nice(10)
+        elif sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+    except (OSError, AttributeError):
+        pass

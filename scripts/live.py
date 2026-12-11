@@ -63,7 +63,6 @@ second of it starting, moving on or stopping; the viewer's header icon shows it.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import math
 import os
@@ -76,41 +75,12 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from sumo import difficulty as difficulty_mod  # noqa: E402
 from sumo import run_dirs  # noqa: E402
+from sumo.full_speed import lower_priority  # noqa: E402,F401  (importers: sumo.full_speed)
+from sumo.runs import (current_ladder_run, default_run, newest_run, parse_ok, parse_run,  # noqa: E402,F401
+                       run_info, run_spec)
 from sumo.stages import CURRICULUM  # noqa: E402
 
 RUNS = os.path.join(ROOT, "runs")
-
-
-def parse_run(run: str) -> tuple[str | None, str]:
-    """'median_shikiri_rise' -> ('median', 'shikiri_rise'); 'stand' -> (None, 'stand')."""
-    for st in sorted(CURRICULUM, key=len, reverse=True):
-        if run == st:
-            return None, st
-        if run.endswith("_" + st):
-            return run[: -len(st) - 1], st
-    raise ValueError(f"can't tell which stage run '{run}' is")
-
-
-def current_ladder_run() -> str | None:
-    path = os.path.join(RUNS, "ladder.log")
-    if not os.path.exists(path):
-        return None
-    for line in reversed(open(path).read().splitlines()):
-        if "--run-name" in line:
-            return line.split("--run-name", 1)[1].split()[0]
-    return None
-
-
-def run_info(run: str) -> dict | None:
-    """runs/<run>/run_info.json (train.py writes it every chunk: stage, wrestler, dials,
-    stage_set), or None. How a run outside the ladder (its name not <wrestler>_<stage>,
-    e.g. scripts/step_apart.py's "step_apart") is followed."""
-    try:
-        with open(os.path.join(run_dirs.path(run), "run_info.json")) as f:
-            info = json.load(f)
-        return info if info.get("stage") in CURRICULUM else None
-    except (OSError, ValueError, AttributeError):
-        return None
 
 
 def _finite(x):
@@ -122,42 +92,6 @@ def _finite(x):
     if isinstance(x, (list, tuple)):
         return [_finite(v) for v in x]
     return x
-
-
-def run_spec(run: str) -> tuple[str | None, str, dict | None]:
-    """(wrestler, stage, run_info): from a ladder run's name, else its run_info.json.
-    A ladder run (named <wrestler>_<stage>) takes its dials from the ladder's rung; any
-    other from its own run_info and difficulty.json."""
-    try:
-        wrestler, stage = parse_run(run)
-        return wrestler, stage, None
-    except ValueError:
-        info = run_info(run)
-        if info is None:
-            raise
-        return info.get("wrestler") or None, info["stage"], info
-
-
-def newest_run(which: str) -> str | None:
-    zips = glob.glob(os.path.join(RUNS, "*", f"{which}.zip")) + glob.glob(os.path.join(run_dirs.LIVE, "*", f"{which}.zip"))
-    zips = [z for z in zips if parse_ok(os.path.basename(os.path.dirname(z)))]
-    return os.path.basename(os.path.dirname(max(zips, key=os.path.getmtime))) if zips else None
-
-
-def parse_ok(run: str) -> bool:
-    try:
-        run_spec(run)
-        return True
-    except ValueError:
-        return False
-
-
-def default_run(which: str) -> str | None:
-    """The run to follow without --run: the one a live ladder process is climbing; else
-    the run whose policy was saved last (ladder or not: a one-off like step_apart.py's
-    while the ladder is paused); else the ladder's last rung by its log."""
-    from sumo import ladder_pid
-    return ladder_pid.running() or newest_run(which) or current_ladder_run()
 
 
 def watch_ladder(path: str, every: float = 0.5) -> None:
@@ -221,23 +155,6 @@ def shown_goal(stage) -> str:
     if mode == "strafe":
         return "strafe_left" if stage.v_cmd[1] > 0 else "strafe_right"
     return mode
-
-
-def lower_priority() -> None:
-    """Run below normal priority so training keeps the CPU (best effort, any OS)."""
-    try:
-        if hasattr(os, "nice"):
-            os.nice(10)
-        elif sys.platform == "win32":
-            import ctypes
-            from ctypes import wintypes
-            BELOW_NORMAL_PRIORITY_CLASS = 0x4000
-            k32 = ctypes.windll.kernel32
-            k32.GetCurrentProcess.restype = wintypes.HANDLE
-            k32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-            k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
-    except (OSError, AttributeError):
-        pass
 
 
 def main():

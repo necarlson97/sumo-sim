@@ -221,16 +221,11 @@ def start_runner():
 
 def ladder_train_line(stage: str | None = None) -> dict:
     """The ladder's last `train <stage>:` line (of `stage`, if given): stage, run name, args, wrestler."""
-    last = None
-    for line in open(LADDER_LOG, encoding="utf-8"):
-        m = re.search(r"  train (\S+): (--stage (\S+) --run-name (\S+) .*)$", line)
-        if m and (stage is None or m.group(3) == stage):
-            last = m
+    from sumo.ladder_log import last_train
+    last = last_train(stage)
     if not last:
         raise SystemExit(f"no `train {stage or '<stage>'}:` line in runs/ladder.log")
-    args = last.group(2).strip()
-    w = re.search(r"--wrestler (\S+)", args)
-    return {"stage": last.group(3), "run": last.group(4), "args": args, "wrestler": w.group(1) if w else None}
+    return {"stage": last.stage, "run": last.run, "args": last.args, "wrestler": last.wrestler}
 
 
 def stop_ladder(run: str, mode: str, dry=False) -> bool:
@@ -683,11 +678,8 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
 
 
 def chunks_since(stage: str, since: str) -> int:
-    n = 0
-    for line in open(LADDER_LOG, encoding="utf-8"):
-        if line[:19] >= since and f"  train {stage}: " in line:
-            n += 1
-    return n
+    from sumo.ladder_log import train_lines
+    return sum(1 for line in train_lines() if line.stage == stage and line.t >= since)
 
 
 def run_probation(name: str, dry=False) -> bool:

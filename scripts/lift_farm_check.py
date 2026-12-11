@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     import torch
     torch.set_num_threads(1)
@@ -52,7 +52,7 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     import ladder
-    from live import parse_run
+    from sumo.runs import parse_run
 
     stage, run = "drills_advanced", "median_drills_advanced"
     zp = os.path.abspath(args.model) if args.model else os.path.join(run_dirs.path(run), "latest.zip")

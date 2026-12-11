@@ -46,7 +46,7 @@ def main():
             sw = json.load(f)                                 # (runs/pre_multi_expert keeps its own)
     for k, v in sw.items():          # (before sumo reads them: $SUMO_GAIT_SET; the stages' below)
         os.environ[k] = str(v)
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     import numpy as np
     import torch

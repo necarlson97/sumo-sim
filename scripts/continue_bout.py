@@ -140,7 +140,7 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     try:
-        from live import lower_priority
+        from sumo.full_speed import lower_priority
         lower_priority()
     except Exception:
         pass

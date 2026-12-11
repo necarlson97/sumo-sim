@@ -406,18 +406,11 @@ def _ladder(root: str) -> tuple[list[str], str | None, str | None]:
         return [], None, None
     rungs = [r["stage"] for r in lad.LADDER if not r.get("retired")]   # (retired rungs: out of the climb)
     at = run = None
-    path = os.path.join(root, "runs", "ladder.log")
-    try:
-        with open(path) as f:
-            lines = f.read().splitlines()
-        for line in reversed(lines):
-            if "--run-name" in line:
-                run = line.split("--run-name", 1)[1].split()[0]
-                at = next((s for s in sorted(rungs, key=len, reverse=True)
-                           if run == s or run.endswith("_" + s)), None)
-                break
-    except (OSError, IndexError):
-        pass
+    from .ladder_log import last_train
+    line = last_train(path=os.path.join(root, "runs", "ladder.log"))
+    if line is not None and line.run:
+        run = line.run
+        at = next((s for s in sorted(rungs, key=len, reverse=True) if run == s or run.endswith("_" + s)), None)
     return rungs, at, run if at else None
 
 

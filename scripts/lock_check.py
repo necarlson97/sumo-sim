@@ -42,7 +42,7 @@ KINDS = ("knee", "elbow")
 
 
 def run_stage(stage: str, model: str, n: int, seed: int, wrestler: str) -> dict:
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     import torch
     torch.set_num_threads(1)

@@ -51,14 +51,14 @@ def main():
     import json
     import numpy as np
     import sumo  # noqa: F401
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     from sumo import difficulty as difficulty_mod, roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.wrestler import N_ACTIONS
     import ladder
-    from live import parse_run
+    from sumo.runs import parse_run
 
     stage, run = "drills_advanced", "median_drills_advanced"
     wrestler, _ = parse_run(run)

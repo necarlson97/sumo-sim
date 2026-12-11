@@ -45,7 +45,7 @@ def main():
                     help="set a stage attribute (float) for the probe, e.g. lift_brace=2")
     args = ap.parse_args()
 
-    from live import lower_priority
+    from sumo.full_speed import lower_priority
     lower_priority()
     import torch
     torch.set_num_threads(1)
@@ -56,7 +56,7 @@ def main():
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
     import ladder
-    from live import parse_run
+    from sumo.runs import parse_run
 
     stage = "drills_advanced"
     run = "median_drills_advanced"

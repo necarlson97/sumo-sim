@@ -12,8 +12,6 @@ import hashlib
 import json
 import os
 import pickle
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -23,24 +21,37 @@ import golden  # noqa: F401  (pins the environment)
 ROOT = golden.ROOT
 RUN = "_train_golden"
 PATH = os.path.join(golden.GOLDEN_DIR, "train.json")
+# flags naming a file in the live run's folder (rewritten every chunk): their contents are frozen into the golden
+FILE_FLAGS = ("--rehearse-remember", "--rehearse-dials")
 OVERRIDES = (("--run-name", RUN), ("--steps", "3072"), ("--n-steps", "256"), ("--n-envs", "4"),
              ("--torch-threads", "1"), ("--device", "cpu"), ("--seed", "1"), ("--save-every", "1000000"))
 
 
 def ladder_args() -> list[str]:
-    last = None
-    with open(os.path.join(ROOT, "runs", "ladder.log"), encoding="utf-8") as f:
-        for line in f:
-            m = re.search(r"  train \S+: (--stage .*)$", line)
-            if m:
-                last = m.group(1)
+    from sumo.ladder_log import last_train
+    last = last_train()
     if last is None:
         raise SystemExit("no train line in runs/ladder.log")
-    return shlex.split(last, posix=False)
+    return last.argv
 
 
-def command(base: list[str]) -> list[str]:
+def frozen_files(base: list[str]) -> dict:
+    """{flag: the file's JSON} for every FILE_FLAGS flag in `base`, read now."""
+    out = {}
+    for flag in FILE_FLAGS:
+        if flag in base:
+            with open(base[base.index(flag) + 1], encoding="utf-8") as f:
+                out[flag] = json.load(f)
+    return out
+
+
+def command(base: list[str], files: dict | None = None, tmp: str | None = None) -> list[str]:
     args = list(base)
+    for flag, content in (files or {}).items():
+        path = os.path.join(tmp, flag.strip("-") + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(content, f)
+        args[args.index(flag) + 1] = path
     for flag, value in (("--init", os.path.join(golden.PIN_DIR, "driver.zip")), *OVERRIDES):
         if flag in args:
             args[args.index(flag) + 1] = value
@@ -80,18 +91,27 @@ def run(args: list[str]) -> dict:
         shutil.rmtree(out, ignore_errors=True)
 
 
+def run_frozen(base: list[str], files: dict) -> dict:
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        return run(command(base, files, tmp))
+
+
 def check() -> str | None:
     with open(PATH) as f:
         g = json.load(f)
     if golden.pins() != g["pins"]:
         return "pinned policies differ from the golden's: re-pin or --update"
-    got = run(command(g["base"]))
+    if set(g.get("files", {})) != {f for f in FILE_FLAGS if f in g["base"]}:
+        return "the golden's run-folder files aren't frozen: --update"
+    got = run_frozen(g["base"], g["files"])
     return None if got == g["digest"] else f"{got} vs {g['digest']}"
 
 
-def update() -> dict:
-    base = ladder_args()
-    g = {"base": base, "pins": golden.pins(), "digest": run(command(base))}
+def update(base: list[str] | None = None) -> dict:
+    base = base or ladder_args()
+    files = frozen_files(base)
+    g = {"base": base, "files": files, "pins": golden.pins(), "digest": run_frozen(base, files)}
     os.makedirs(golden.GOLDEN_DIR, exist_ok=True)
     with open(PATH, "w") as f:
         json.dump(g, f, indent=1)
@@ -102,8 +122,9 @@ if __name__ == "__main__":
     if "--update" in sys.argv:
         print(update()["digest"])
     elif "--twice" in sys.argv:          # is it deterministic at all?
-        b = command(ladder_args())
-        print(run(b), run(b))
+        b = ladder_args()
+        f = frozen_files(b)
+        print(run_frozen(b, f), run_frozen(b, f))
     else:
         why = check()
         print("as golden" if why is None else "DIFFERS: " + why)

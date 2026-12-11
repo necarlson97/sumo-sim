@@ -2,8 +2,6 @@
 thousand steps, from the pinned driver, into a scratch run: every flag the ladder passes still parses and the
 whole pipeline (workers, rehearsal, teacher, imitation, mirror, CAPS, dials) gets through rollouts and updates."""
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -18,15 +16,11 @@ DRIVER = os.path.join(golden.PIN_DIR, "driver.zip")
 
 
 def _ladder_train_args() -> list[str]:
-    last = None
-    with open(os.path.join(ROOT, "runs", "ladder.log"), encoding="utf-8") as f:
-        for line in f:
-            m = re.search(r"  train \S+: (--stage .*)$", line)
-            if m:
-                last = m.group(1)
+    from sumo.ladder_log import last_train
+    last = last_train()
     if last is None:
         pytest.skip("no train line in runs/ladder.log")
-    return shlex.split(last, posix=False)
+    return last.argv
 
 
 def _set(args: list[str], flag: str, value: str) -> list[str]:

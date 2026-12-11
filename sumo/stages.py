@@ -2497,8 +2497,13 @@ _FOUND: dict = {}
 def find_policy(stage: str) -> str | None:
     """best.zip of `stage`'s run for the wrestler being trained (env SUMO_WRESTLER,
     set by train.py / ladder.py: runs/<wrestler>_<stage>), else of runs/<stage>;
-    None if neither exists (B then stands with a zero action)."""
+    None if neither exists (B then stands with a zero action). With $SUMO_POLICY_DIR set (the tests'
+    pinned policies, tests/golden.py), `<dir>/<stage>.zip` or None, nothing else."""
     from . import run_dirs
+    pinned = os.environ.get("SUMO_POLICY_DIR")
+    if pinned:
+        p = os.path.join(pinned, f"{stage}.zip")
+        return p if os.path.exists(p) else None
     w = os.environ.get("SUMO_WRESTLER")
     key = (w, stage)
     if key not in _FOUND:

@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -34,15 +33,11 @@ PY = sys.executable
 
 
 def ladder_args(stage: str) -> list[str]:
-    line = None
-    with open(os.path.join(ROOT, "runs", "ladder.log"), encoding="utf8") as f:
-        for ln in f:
-            m = re.search(rf"  train {re.escape(stage)}: (.*)$", ln)
-            if m:
-                line = m.group(1)
+    from sumo.ladder_log import last_train
+    line = last_train(stage)
     if line is None:
         raise SystemExit(f"no 'train {stage}:' line in runs/ladder.log")
-    return shlex.split(line, posix=False)
+    return line.argv
 
 
 def set_arg(args: list[str], name: str, value: str | None):
