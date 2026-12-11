@@ -1,0 +1,22 @@
+{
+ "name": "moe_fertility_drills",
+ "phase": "behaviour",
+ "question": "Multi-expert migration phase 5b (docs/multi_expert.md): on the ladder's own rung, drills_advanced, does the multi-expert student xF learn faster than its teacher, both on the learner settings moe_learner_run picked (fill.py copies its winner's arguments into both arms before queuing)? c the live policy (the teacher), x the xF student; 12M steps each, the ladder's drills_advanced recipe with its rehearsal kept.",
+ "keep_rehearse": true,
+ "stop": "now",
+ "control": "c",
+ "arms": {
+  "c": {"args": []},
+  "x": {"args": [], "init_from": "runs/distil_v1/students/xF"}
+ },
+ "steps": 12000000,
+ "evals": [
+  {"name": "drills_advanced", "stage": "drills_advanced", "episodes": 60},
+  {"name": "drills_simple", "stage": "drills_simple"},
+  {"name": "goto_opponent", "stage": "goto_opponent"},
+  {"name": "recover", "stage": "recover"},
+  {"name": "harder_perturbed", "stage": "harder_perturbed"},
+  {"name": "run", "stage": "run"}
+ ],
+ "decide": "decide.py"
+}
