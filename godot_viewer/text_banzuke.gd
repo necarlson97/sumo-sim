@@ -52,6 +52,12 @@ extends Control
 ## `page_size`, then `texture` (mipmapped, the viewport freed) and `columns`
 ## (each wrestler's column on the page, by id, in page pixels) are filled in
 ## and `drawn` is emitted.
+##
+## For transitions (banzuke_shuffle.gd), an embedded sheet can draw only a
+## `part`: "frame" (paper, rules, head, centre, spatters: everything but the
+## wrestlers' columns) or "columns" (only those, on a transparent page), and
+## take its order from `preset` (entries, banzuke_data.entries_from_order)
+## and its basho from `basho_preset`, in place of the wrestler files'.
 
 signal drawn
 
@@ -90,6 +96,9 @@ var seed := 1
 var layout := "stacked"
 var embedded := false
 var columns := {}              # id -> Rect2 of their column on the page
+var part := "all"              # embedded: "all", "frame" (no columns) or "columns" (only those)
+var preset: Array = []         # embedded: the entries to draw, in place of the files'
+var basho_preset := -1         # embedded: the basho fought before this sheet's, in place of the files'
 var texture: Texture2D         # embedded: the finished sheet
 var en_font: Font
 var _wght := Vector2.ZERO      # the face's weight axis (min, max), or zero
@@ -119,9 +128,9 @@ func _ready() -> void:
 			english = false
 	if english:
 		_load_font(font_path)
-	entries = Data.entries(titles)
+	entries = preset if not preset.is_empty() else Data.entries(titles)
 	sides = Data.sides(entries)
-	basho = Data.last_basho()
+	basho = basho_preset if basho_preset >= 0 else Data.last_basho()
 
 	if not embedded:
 		var bg := ColorRect.new()
@@ -132,19 +141,21 @@ func _ready() -> void:
 	vp.size = page_size
 	vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.transparent_bg = part == "columns"
 	add_child(vp)
-	var paper := ColorRect.new()
-	paper.color = Ink.PAPER
-	paper.size = Vector2(page_size)
-	vp.add_child(paper)
-	var grain := ColorRect.new()
-	grain.size = Vector2(page_size)
-	var gm := ShaderMaterial.new()
-	gm.shader = load("res://paper.gdshader")
-	gm.set_shader_parameter("grain", 0.05)
-	gm.set_shader_parameter("vignette", 0.0)
-	grain.material = gm
-	vp.add_child(grain)
+	if part != "columns":
+		var paper := ColorRect.new()
+		paper.color = Ink.PAPER
+		paper.size = Vector2(page_size)
+		vp.add_child(paper)
+		var grain := ColorRect.new()
+		grain.size = Vector2(page_size)
+		var gm := ShaderMaterial.new()
+		gm.shader = load("res://paper.gdshader")
+		gm.set_shader_parameter("grain", 0.05)
+		gm.set_shader_parameter("vignette", 0.0)
+		grain.material = gm
+		vp.add_child(grain)
 	page = Control.new()
 	page.size = Vector2(page_size)
 	page.draw.connect(_draw_page)
@@ -191,9 +202,10 @@ func _draw_page() -> void:
 	var u := W / 1800.0                       # line widths and gaps scale with the sheet
 	var m := W * 0.035
 	var frame := Rect2(m, m, W - 2.0 * m, H - 2.0 * m)
-	Ink.box(page, frame, Ink.INK, 7.0 * u, 1.2 * u, 1)
 	var inner := frame.grow(-14.0 * u)
-	Ink.box(page, inner, Ink.INK, 2.0 * u, 1.0 * u, 2)
+	if part != "columns":
+		Ink.box(page, frame, Ink.INK, 7.0 * u, 1.2 * u, 1)
+		Ink.box(page, inner, Ink.INK, 2.0 * u, 1.0 * u, 2)
 
 	var head_h := inner.size.y * 0.085
 	var body := Rect2(inner.position + Vector2(0, head_h), Vector2(inner.size.x, inner.size.y - head_h))
@@ -203,6 +215,9 @@ func _draw_page() -> void:
 	var center := Rect2(body.position + Vector2(half, 0), Vector2(cw, body.size.y))
 	var east := Rect2(body.position + Vector2(half + cw, 0), Vector2(half, body.size.y))
 
+	if part == "columns":
+		_body(inner, body, center, east, west, frame, m, u)
+		return
 	# the head: 西 and 東 over their halves, 蒙御免 over the centre
 	Ink.rule(page, Vector2(inner.position.x, body.position.y), Vector2(inner.end.x, body.position.y), Ink.INK, 3.0 * u, u, 11)
 	var hp := int(head_h * 0.78)
@@ -231,11 +246,15 @@ func _body(inner: Rect2, body: Rect2, center: Rect2, east: Rect2, west: Rect2, f
 	var ys := [body.position.y]
 	for t in TIERS:
 		ys.append(ys[-1] + body.size.y * t[1])
+	var frame_part := part != "columns"
 	for k in range(1, TIERS.size()):
+		if not frame_part:
+			break
 		for r in [west, east]:
 			Ink.rule(page, Vector2(r.position.x, ys[k]), Vector2(r.end.x, ys[k]), Ink.INK, 3.0 * u, u, 20 + k * 2 + int(r.position.x > center.position.x))
-	Ink.rule(page, center.position, Vector2(center.position.x, center.end.y), Ink.INK, 3.0 * u, u, 31)
-	Ink.rule(page, Vector2(center.end.x, center.position.y), center.end, Ink.INK, 3.0 * u, u, 32)
+	if frame_part:
+		Ink.rule(page, center.position, Vector2(center.position.x, center.end.y), Ink.INK, 3.0 * u, u, 31)
+		Ink.rule(page, Vector2(center.end.x, center.position.y), center.end, Ink.INK, 3.0 * u, u, 32)
 
 	var pad := 10.0 * u
 	for side in ["east", "west"]:
@@ -247,8 +266,9 @@ func _body(inner: Rect2, body: Rect2, center: Rect2, east: Rect2, west: Rect2, f
 			var tr := Rect2(r.position.x + pad, ys[k] + pad, r.size.x - 2.0 * pad, ys[k + 1] - ys[k] - 2.0 * pad)
 			_columns(list.slice(start, end), tr, side == "east")
 			start = end
-	_center(center, ys, u)
-	Ink.spatter(page, frame.grow(m * 0.5), SPATTERS, u, seed)
+	if frame_part:
+		_center(center, ys, u)
+		Ink.spatter(page, frame.grow(m * 0.5), SPATTERS, u, seed)
 
 
 ## One tier of one side: columns from the outer edge in, widths by rank weight.
@@ -265,6 +285,8 @@ func _columns(list: Array, r: Rect2, from_right: bool) -> void:
 		var col := Rect2(x - w if from_right else x, r.position.y, w, r.size.y)
 		columns[e["id"]] = col
 		x += -w if from_right else w
+		if part == "frame":
+			continue
 		var rank := Data.rank_kanji(e, false)
 		if english:
 			rank = str(e["group"]).to_upper()

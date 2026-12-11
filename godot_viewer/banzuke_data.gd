@@ -55,8 +55,6 @@ static func load_roster() -> Dictionary:
 ## with a body in museum_bodies.json); empty keeps all.
 static func entries(demo_titles := [0, 0], only := []) -> Array:
 	var roster := load_roster()
-	var kanji = _json(data_dir().path_join("kanji.json"))
-	var stable_kanji: Dictionary = kanji.get("stables", {}) if kanji is Dictionary else {}
 	var ranked := []
 	var unranked := []
 	for id in roster:
@@ -80,6 +78,17 @@ static func entries(demo_titles := [0, 0], only := []) -> Array:
 			var t: String = {"Y": "yokozuna", "O": "ozeki"}.get(str(roster[id]["rank"])[0], "")
 			if t != "":
 				titles[id] = t
+	return entries_from_order(order, titles, roster, only)
+
+
+## The banzuke `order` (ids, top first) describes, with `titles` (id ->
+## "yokozuna" / "ozeki") at its head, as entries (see entries()). For
+## transitions: a past basho's order, or a made-up one.
+static func entries_from_order(order: Array, titles := {}, roster := {}, only := []) -> Array:
+	if roster.is_empty():
+		roster = load_roster()
+	var kanji = _json(data_dir().path_join("kanji.json"))
+	var stable_kanji: Dictionary = kanji.get("stables", {}) if kanji is Dictionary else {}
 	var labels := rank_labels(order, titles)
 	var out := []
 	for id in labels:
@@ -101,6 +110,29 @@ static func entries(demo_titles := [0, 0], only := []) -> Array:
 	for i in out.size():
 		out[i]["place"] = i
 	return out
+
+
+## The banzuke basho `n` was fought on, from the wrestlers' histories (each
+## entry's "rank" is the one held then): [order (ids, top first), titles].
+## Empty order if no history has basho `n`.
+static func order_at(n: int) -> Array:
+	var roster := load_roster()
+	var held := {}
+	for id in roster:
+		for h in roster[id].get("history", []):
+			if int(h.get("basho", 0)) == n and str(h.get("rank", "")).length() >= 3:
+				held[id] = str(h["rank"])
+	var order: Array = held.keys()
+	order.sort_custom(func(x, y):
+		var kx := sort_key(held[x])
+		var ky := sort_key(held[y])
+		return kx < ky if kx != ky else str(x) < str(y))
+	var titles := {}
+	for id in order:
+		var t: String = {"Y": "yokozuna", "O": "ozeki"}.get(held[id][0], "")
+		if t != "":
+			titles[id] = t
+	return [order, titles]
 
 
 ## As honbasho.rank_labels: id -> "Y1E", "S1W", "M7E", ...

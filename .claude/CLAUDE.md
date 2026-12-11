@@ -435,6 +435,20 @@ foot or cast shadows (they banded the bodies; the shade comes from the side ligh
 is ranked alphabetically, `honbasho.seed_ranks`); `--titles=Y,O` hands the top Y
 yokozuna and O ozeki for a preview.
 
+The banzuke shuffle, `res://banzuke_shuffle.tscn` (`banzuke_shuffle.gd`), animates either banzuke
+from one basho's order to the next. The text sheet draws embedded twice (text_banzuke.gd `part`
+"frame" / "columns", with `columns`, id -> page rect), the frame cross-fades and every wrestler's
+column flies on a paper slip with a hard shadow; `--picture` moves the poster's own figures live
+(`picture_shuffle.gd`, extending picture_banzuke.gd: built once with everyone, each holder moved,
+scaled and turned per frame, names and ranks redrawn by the head, old fading into new, no slips).
+Both follow paths from `shuffle_planner.gd` (generic: id ->
+Rect2 before / after; bowed curves, a dip in size, delays, picked by coordinate descent to overlap
+least; exits off the nearest edge, then moves, then entries; closed form, `set_time`). Before is the
+histories' last basho (`banzuke_data.order_at`), after the files' ranks; `--demo [--seed=N]` (and
+with no history yet) a made-up shuffle with a retiree and a newcomer. `-- [--picture] [--demo]
+[--kanji] [--titles=Y,O] [--length=S] [--hold=S] [--paths] [--shot=F:\abs\out.png --at=S]`; space
+restarts, P the paths.
+
 The walk lab is another scene: `res://walk_lab.tscn`. It needs the Python side
 (`scripts/walk_lab.py --serve`), which the scene starts itself from `.venv` if
 nothing is listening on port 8765, and stops on exit. For a still:
