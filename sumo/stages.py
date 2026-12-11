@@ -3530,8 +3530,9 @@ class Drills(ShikiriStart, OpponentStage):
     # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
     # the start shifted 0.6 m toward B (more room behind A) 40 (p 0.011); giving less ground 33-38;
     # the help's arms carried out (perfect imitation, the probe oracle) 66 (p < 0.001), and with the
-    # pull started sooner (pull_give 0.1, pull_come 0.1) 66 again: the arms are the gap, not the timing
-    pull_give = 0.5                  # s
+    # pull started sooner (pull_hold_wait 0.1, pull_come 0.1) 66 again: the arms are the gap, not the timing
+    # (until 2026-12-11 this was also named `pull_give`, which the give fraction below overrode: it waited 0.6 s)
+    pull_hold_wait = 0.5             # s
     # the strafe and turn only while holding them; A steps back all through the pull (shorter:
     # worse, probe 2026-11-20: 0.6 s 17% wins, 0.3 s 9%, against 34%). (Also tried: helped pull's B
     # the charging walker re-aimed at me; removed 2026-11-24 with the other unused knobs)
@@ -4794,14 +4795,14 @@ class Drills(ShikiriStart, OpponentStage):
         if self.slot == "pull":        # closed hands; once holding, the pull
             prior[A_GRIP] = 1.0
             # the pull starts from a hand on them (touching or holding) once they come on (B's
-            # speed toward me at least `pull_come` m/s), or `pull_give` s after that first touch
+            # speed toward me at least `pull_come` m/s), or `pull_hold_wait` s after that first touch
             # (until 2026-11-19 from the first grip, waiting up to 1 s: A gave ground for 3 s
             # and walked itself out over the bales)
             if self._hold_t0 is None and (any(gr.active for gr in w.grips) or self._hands_touching(env).any()):
                 self._hold_t0 = env.t
             coming = self._b_coming(env)
             if self._pull_t0 is None and self._hold_t0 is not None and (
-                    coming or env.t - self._hold_t0 >= self.pull_give):
+                    coming or env.t - self._hold_t0 >= self.pull_hold_wait):
                 self._pull_t0 = env.t
                 self._pull_kind = "strafe" if coming else "back"
                 self._choose_pull_side(env)
