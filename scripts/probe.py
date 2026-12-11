@@ -52,54 +52,19 @@ def main():
     import torch
     torch.set_num_threads(1)
     from sumo import difficulty as difficulty_mod
-    from sumo import roster
-    from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
-    import ladder
     from sumo.runs import parse_run, policy_of
+
+    from rung_env import worker_env
 
     run, zp = policy_of(args)
     wrestler, stage = parse_run(run)
-    if wrestler:
-        os.environ["SUMO_WRESTLER"] = wrestler
-    ladder.WRESTLER = wrestler
-    rung = ladder.BY_STAGE.get(stage, {})
-    kw = {}
-    if rung.get("opponent"):
-        opp = ladder.best_of(rung["opponent"])
-        if opp:
-            kw["opponent_path"] = opp
-    athletes = [roster.resolve_athlete(wrestler)] if wrestler else None
-    env = SumoEnv(stage, stage_kwargs=kw, record=True, athletes=athletes)
-    if hasattr(env.stage, "full_shikiri_prob"):
-        env.stage.full_shikiri_prob = 1.0
-    policy = FrozenPolicy(zp)
-
     pinned = difficulty_mod.parse_dials(",".join(f"{p}:0" for p in args.set.split(",") if p)) if args.set else {}
     pinned = {k: lo for k, (lo, _) in pinned.items()}
-    difficulty = None
-    randomized = os.path.exists(ladder.dr_state_path(stage)) or \
-        os.path.exists(os.path.join(ladder.run_dir(stage), "difficulty.json"))
-    if rung and not args.median and randomized:
-        difficulty = ladder.body_difficulty(rung)
-    env.set_body_difficulty(difficulty or 0.0)
-    if rung and not args.unassisted:
-        d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
-        if d:
-            env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
-    if pinned:
-        env.set_dials(pinned)
-    per = None if args.unassisted else (difficulty_mod.load(ladder.run_dir(stage)) or {}).get("types")
-    env.set_type_dials({t: {**{k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty},
-                            **pinned} for t, e in per.items()} if per else None)
-    if not args.unassisted:
-        try:
-            from sumo.train_info import _num_timesteps
-            with open(os.path.join(os.path.dirname(zp), "rung_start.txt")) as f:
-                env.set_progress(max(0, _num_timesteps(zp) - int(f.read().strip())))
-        except (OSError, TypeError, ValueError):
-            pass
+    env = worker_env(stage, wrestler, zp, assisted=not args.unassisted, body=not args.median, pinned=pinned,
+                     record=True, full_shikiri=True)
+    policy = FrozenPolicy(zp)
     env.stage.set_goal(args.goal)
     for kv in filter(None, args.stage_set.split(",")):       # numbers as numbers, else strings
         k, v = kv.split("=")

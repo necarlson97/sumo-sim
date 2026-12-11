@@ -63,24 +63,10 @@ def _init_worker(model: str, wrestler: str, threads: int):
     import sumo  # noqa: F401  (full speed)
     from sumo.full_speed import lower_priority
     lower_priority()
-    from sumo import difficulty as difficulty_mod, roster
-    from sumo.env import SumoEnv
+    from sumo import difficulty as difficulty_mod
     from sumo.opponent import FrozenPolicy
-    from sumo.train_info import _num_timesteps
-    import ladder
-    ladder.WRESTLER = wrestler
-    rung = ladder.BY_STAGE["run"]
-    env = SumoEnv("run", stage_kwargs={}, record=False, athletes=[roster.resolve_athlete(wrestler)])
-    env.set_body_difficulty(ladder.body_difficulty(rung))
-    d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
-    env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
-    per = (difficulty_mod.load(ladder.run_dir("run")) or {}).get("types")
-    env.set_type_dials({t: dict(e.get("values", {})) for t, e in per.items()} if per else None)
-    try:
-        with open(os.path.join(os.path.dirname(model), "rung_start.txt")) as f:
-            env.set_progress(max(0, _num_timesteps(model) - int(f.read().strip())))
-    except (OSError, TypeError, ValueError):
-        pass
+    from rung_env import worker_env
+    env = worker_env("run", wrestler, model)
     _W.update(env=env, policy=FrozenPolicy(model), difficulty_mod=difficulty_mod)
 
 

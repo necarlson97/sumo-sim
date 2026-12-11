@@ -47,33 +47,16 @@ def main():
     import torch
     torch.set_num_threads(1)
     import numpy as np
-    from sumo import difficulty as difficulty_mod
-    from sumo import roster, run_dirs, strategies as st
-    from sumo.env import SumoEnv
+    from sumo import run_dirs, strategies as st
     from sumo.opponent import FrozenPolicy
-    import ladder
     from sumo.runs import parse_run
 
     stage, run = "drills_advanced", "median_drills_advanced"
     zp = os.path.abspath(args.model) if args.model else os.path.join(run_dirs.path(run), "latest.zip")
+    from rung_env import worker_env
     wrestler, _ = parse_run(run)
-    if wrestler:
-        os.environ["SUMO_WRESTLER"] = wrestler
-    ladder.WRESTLER = wrestler
-    rung = ladder.BY_STAGE.get(stage, {})
-    env = SumoEnv(stage, record=False, athletes=[roster.resolve_athlete(wrestler)] if wrestler else None)
+    env = worker_env(stage, wrestler, zp)
     policy = FrozenPolicy(zp)
-    env.set_body_difficulty(ladder.body_difficulty(rung))
-    d = {k: v for k, v in ladder.dials(rung).items() if k != "body"}
-    env.set_dials(difficulty_mod.dial_values(d, ladder.rung_difficulty(rung)))
-    per = (difficulty_mod.load(ladder.run_dir(stage)) or {}).get("types")
-    env.set_type_dials({t: dict(e.get("values", {})) for t, e in per.items()} if per else None)
-    try:
-        from sumo.train_info import _num_timesteps
-        with open(os.path.join(os.path.dirname(zp), "rung_start.txt")) as f:
-            env.set_progress(max(0, _num_timesteps(zp) - int(f.read().strip())))
-    except (OSError, TypeError, ValueError):
-        pass
     S = env.stage
     S.set_goal("lift")
     S.force_helped = True
