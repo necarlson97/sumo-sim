@@ -1,5 +1,5 @@
 """The lift-only RL test (2026-12-10; docs/experiments.md "Can every body lift?"): does a policy learn to
-lift a heavier, still opponent, and does it need more strength to? Stage `lift_only` (sumo/stages.py
+lift a heavier, still opponent, and does it need more strength to? Stage `lift_only` (sumo/stages/
 LiftOnly): drills_advanced's lift episodes from the close start, no help, B a statue, bodies pinned
 (train.py --bodies), A's muscle capacity and grip x `a_strength` (--stage-set a_strength=K).
 

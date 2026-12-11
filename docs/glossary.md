@@ -5,7 +5,7 @@ word could mean two things, the one listed here is the one to use.
 
 ## The ladder
 
-**Stage**: a *task*, as a class in `sumo/stages.py` (`Stand`, `WalkForward`,
+**Stage**: a *task*, as a class in `sumo/stages/` (`Stand`, `WalkForward`,
 `Sumo`, ...). It sets up the scene, the command the policy sees, the reward, and
 when an episode ends. It knows nothing about training.
 

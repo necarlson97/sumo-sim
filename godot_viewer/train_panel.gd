@@ -61,7 +61,7 @@ const TERM_COLORS := {
 	"jerk": Color("6f9fe8"), "head": Color("a882d8"), "bound": Color("ff5f4a"),
 }
 const SPARE_COLORS := [Color("4fb3bf"), Color("c78b5a"), Color("8a8fa8"), Color("d26fb0")]
-# Hover text for each reward term in the reward legend (sumo/stages.py names them in
+# Hover text for each reward term in the reward legend (sumo/stages/ names them in
 # `Stage.terms`; a name used by more than one stage is described for all). A new term
 # shows "no description yet" until it's added here.
 const TERM_TIPS := {

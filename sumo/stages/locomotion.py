@@ -1,0 +1,974 @@
+"""sumo.stages.locomotion: the walking stages: Locomotion (gait command, tracking) and WalkForward / WalkBackward / Strafe / WalkPerturbed / CrouchWalk / HarderPerturbed."""
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from ..body import pelvis_height
+from ..env import HEIGHT_OBS
+from ..mathutil import clamp
+from ..wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
+from .base import C_CLOCK, GOALS, Stage, _wrap, _yaw_of, balance_reward, blend_pose, shikiri_for, type_label
+from .standing import Pushes, ShikiriRise
+
+
+class Locomotion(Stage):
+    """Track a planar velocity command (heading frame) while chest faces a fixed yaw.
+
+    Reward: a small alive bonus, velocity tracking (0 standing still, so standing
+    pays little), posture/facing terms scaled up by how well it's tracking, and a
+    touchdown bonus for each swing of one foot while the other stands (legged_gym's
+    "feet air time"), which pays for stepping before tracking does.
+
+    Tracking is half the body's velocity, half the feet's: the midpoint between
+    the feet, smoothed over `feet_tau`, has to move at the commanded velocity too.
+    Leaning or falling moves the body but not the feet, so it only earns half; and
+    the touchdown bonus only pays for a swing that carried the foot `footstep_min`
+    along the command (no kicking a leg back to push the body forward).
+
+    Gait clock: the command carries sin/cos of the stride phase of the wrestler's
+    own footstep generator (sumo/gait.py, started at the episode's `phase0`), which
+    the walk command (actions 32-34) drives. The left foot should swing while
+    sin > 0, the right while sin < 0, with double support around the crossings,
+    which is the generator's own rhythm. Each step pays
+    `contact_weight` for feet matching that pattern (on the clay in stance, off it
+    in swing; standing on both feet averages 0) and `swing_weight` for a swinging
+    foot moving along the command (Siekmann et al.'s periodic reward composition,
+    roughly). The head-steadiness cost is ramped in over the rung (`head_ramp`
+    training steps), since early stepping is anything but smooth.
+
+    Starts: standing still, or (training only) a walking start (`walk_start`). Kicked
+    moving starts (a stagger, or mid-swing on one foot, given a velocity) were tried
+    first and removed 2026-11-24: walking starts do that job with a real walk."""
+    asks_velocity = True             # (Stage.intent_velocity: its C_VEL, 0 = stand still)
+    name = "walk_forward"
+    max_time = 20.0
+    speed = (0.2, 0.8)
+    direction = (1.0, 0.0)       # in the initial heading frame
+    random_sign = False
+
+    # walking starts (jump-start RL, Uchendu et al. 2023, played out inside reset):
+    # in this share of training episodes the footstep generator first walks the wrestler
+    # at the episode's commanded velocity for `walk_start_time` s, with the policy
+    # not yet acting (the posture actions held neutral), so the policy takes over
+    # mid-stride, moving, its last action the walk command. The share falls from
+    # walk_start[0] to walk_start[1] over walk_start_ramp rung steps. Only
+    # set_progress turns it on: training, and the live viewer (as of the policy's
+    # step); ladder evals always start from the stage's own starts.
+    walk_start = (0.7, 0.15)
+    walk_start_ramp = 20e6
+    walk_start_time = (0.6, 2.0)
+    walk_start_prob = 0.0
+    guide_effort = (0.3, 1.0, 0.6)    # hands, legs, head effort while the generator walks alone
+    # still: a zero velocity command (stand where you are, chest to the heading). No
+    # clock (its inputs read 0), no gait or touchdown rewards, and tracking pays for
+    # keeping body and feet within `still_tol` m/s of motionless.
+    still = False
+    still_tol = 0.2
+    alive_bonus = 0.1
+    track_weight = 0.8
+    # Tracking's shape below the asked speed (2026-12-05, Run's track_power P, 1 = linear):
+    # the paid tracking is (1 - shortfall / asked) ** P there, so at P 2 half the asked speed pays a quarter,
+    # not half (the run rung's ~1.35 m/s plateau at 2.5 asked earned over half pay, safely). Above the asked
+    # speed and sideways drift as before; info "track" stays the linear one, so gates compare across arms.
+    track_power = 1.0
+    face_ok, face_none = np.radians(20.0), np.radians(90.0)   # hip yaw error: full pay .. no pay
+    air_min, air_max = 0.15, 0.45    # s of swing: below min earns nothing, above max isn't paid
+    air_weight = 15.0                # per s of swing beyond air_min, paid at touchdown
+    clock_band = 0.3                 # |sin(phase)| below this blends stance <-> swing (double support)
+    contact_weight = 0.3
+    swing_weight = 0.2
+    head_ramp = (2e6, 15e6)          # rung steps: no head cost before the first, full after the second
+    footstep_min = 0.05              # m a swing must carry the foot along the command to be paid
+    feet_tau = 0.4                   # s, smoothing of the feet-midpoint velocity
+    # a foot guide's fade (Run's pay for the feet following the gait): full until
+    # guide_ramp[0] rung steps, gone by guide_ramp[1] (guide_scale, set_progress). (A feet-only
+    # reference reward from a recorded walk, data/walk_guide.json, was tried on the walk
+    # rungs and removed 2026-11-24, never on since.)
+    guide_ramp = (10e6, 30e6)
+    guide_scale = 1.0
+    # WARNING (2026-11-23): DON'T USE THIS FOR NEW HELP, and don't rebuild it under another name
+    # (a "hip-hold", a guide spring pulling the hips or centre of mass to a spot, an upright
+    # spring). The wrestler hangs on the spring and kicks about to rotate itself: the wins come
+    # from the force, with nonsense actions under it. Kept only because crouch_walk's opening
+    # hand-hold (1 s full, gone by 2 s) still runs through it, and even there, held all episode,
+    # the wrestler hung off the lift. The dodge probe of 2026-11-23 (a damped spring on A's centre
+    # of mass to a spot beside B's line, plus this upright spring) "won" 18/24 that way: rejected.
+    # docs/hand_holds.md "Don't: springs on the body".
+    #
+    # training wheels (Yu, Turk & Liu 2018): a spring-damper on the pelvis holds it upright
+    # and props up its height (no push along the walk, so tracking is still earned by the
+    # legs), at `assist_level` (0 here: only crouch_walk's hand-hold turns it on). (The walk
+    # rungs' own ramp of it, `assist_modes` / `assist_ramp`, never on, removed 2026-11-24.)
+    # Both act only past a deadband, so a normal gait (the forward walk leans its
+    # pelvis ~15 deg) feels nothing and only a fall gets caught.
+    assist_band = 0.35               # rad of pelvis lean from vertical before the spring engages
+    assist_tilt = 3.0                # x M g, N m per rad of lean beyond the band
+    assist_tilt_damp = 0.04          # s (more goes unstable: the pelvis alone is light, ~0.55 kg m^2)
+    assist_sag = 0.06                # m below the start height before the lift engages
+    assist_drop = 0.08               # m beyond that at which the lift reaches M g
+    assist_lift_max = 0.9            # x M g (hips can sag, but not to the clay)
+    assist_lift_damp = 0.1           # s
+    # pull + light gravity (training aids): in `aid_modes` episodes, a horizontal pull
+    # at the body's centre of mass toward a point that runs along the command at the
+    # commanded speed. It grows as the body lags behind the point, so standing still
+    # stops being an option (step, or be pulled over), and it never holds the body
+    # back. At full strength until aid_ramp[0] rung steps, gone by aid_ramp[1];
+    # like the assist, only set_progress (training) turns them on.
+    aid_modes: tuple = ()
+    aid_ramp = (2e6, 20e6)
+    aid_scale = 0.0
+    pull_max = 0.07                  # x M g (0.1+ pulls the walk_forward policy over in ~2 s)
+    pull_lag = 0.4                   # m behind the point at which the pull reaches pull_max
+    pull_leash = 0.5                 # m: the point never runs further ahead of the hips than this
+    pull_f = 0.0                     # N: the pull this step (set while pulling)
+    mode = "forward"                 # this stage's own mode
+    # other modes mixed in per episode ({mode: probability}; empty = only `mode`), each
+    # taking that mode's stage's direction and speeds; "still" is the zero command
+    mode_mix: dict = {}
+    # a goal to show instead of the training mix (the live viewer's number keys):
+    # a mode, or "strafe_left" / "strafe_right"
+    force_goal: str | None = None
+
+    def goals(self) -> list[tuple[str, str]]:
+        """(goal, label) for each thing this stage asks for, in a fixed order."""
+        modes = set(self.mode_mix) or {type(self).mode}
+        if "strafe" in modes:
+            modes |= {"strafe_left", "strafe_right"}
+        out = [(g, lbl) for g, lbl in GOALS.items() if g in modes]
+        # episode types that aren't a mode (harder_perturbed's shikiri starts) come first
+        extra = [(t, type_label(t)) for t in self.episode_types() if t not in self.mode_mix]
+        return extra + out
+
+    def set_goal(self, goal: str | None):
+        """A mode (strafe with its side), or another episode type; None: the mix. The
+        type is forced too, so a stage that draws its types first (HarderPerturbed)
+        doesn't draw a different one."""
+        types = self.episode_types()
+        mode = goal.partition("_")[0] if goal else None
+        self.force_goal = goal if goal in GOALS else None
+        self.force_type = goal if goal in types else (mode if mode in types else None)
+
+    _next_mode: str | None = None     # a mode already drawn as this episode's type (CrouchWalk)
+
+    def episode_types(self) -> dict[str, float]:
+        """The modes of mode_mix, at its shares."""
+        tot = sum(self.mode_mix.values())
+        return {m: w / tot for m, w in self.mode_mix.items()} if len(self.mode_mix) > 1 else {}
+
+    def _choose_mode(self, rng) -> int | None:
+        """Pick this episode's mode (forced or from mode_mix); returns the strafe side if forced."""
+        side = None
+        if self.force_goal:
+            mode, _, s = self.force_goal.partition("_")
+            side = {"left": 1, "right": -1}.get(s)
+        else:
+            mode = self._next_mode or self.draw_type(rng)
+        self._next_mode = None
+        self.mode = self.ep_type = mode
+        cls = {"forward": WalkForward, "backward": WalkBackward, "strafe": Strafe}.get(mode, type(self))
+        self.direction, self.speed, self.random_sign = cls.direction, cls.speed, cls.random_sign
+        self.still = mode == "still"
+        return side
+
+    def reset(self, env, rng):
+        side = self._choose_mode(rng) if (self.mode_mix or self.force_goal) else None
+        yaw = rng.uniform(-np.pi, np.pi)
+        v = rng.uniform(*self.speed) * self.speed_scale()
+        sgn = side if side else (rng.choice([-1, 1]) if self.random_sign else 1)
+        self.v_cmd = np.zeros(2) if self.still else np.array(self.direction) * v * sgn
+        c, s = np.cos(yaw), np.sin(yaw)
+        v_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
+        walking = not self.still and rng.random() < self.walk_start_prob   # (from a plain standing pose)
+        env.me.set_pose(env.data, None, xy=rng.uniform(-0.3, 0.3, 2), yaw=yaw, noise=0.04, rng=rng)
+        self.assist_z0 = float(env.data.qpos[env.me.root_q + 2])
+        self.pull_at = env.data.qpos[env.me.root_q:env.me.root_q + 2].copy()
+        self.v_world = v_world
+        if not hasattr(self, "_g0"):
+            self._g0 = env.model.opt.gravity.copy()
+        env.model.opt.gravity[:] = self._g0      # (Recover lowers it after this, for its hand-hold)
+        self.face_yaw = yaw
+        self.cmd_world = {"vel": self.v_cmd, "face_yaw": yaw}
+        # the clock is the footstep generator's (its period is the tuned one)
+        g = env.me.gait
+        self.period = g.p.period
+        # clock: left swings over phase (0, swing), right half a stride later
+        self.phase0 = rng.uniform(0.0, 1.0)
+        g.phase = self.phase0
+        self.air = np.zeros(2)       # s each foot has been off the clay
+        self.seen = np.zeros(2, bool)  # the other foot has stood during this swing
+        self.u_cmd = v_world / max(float(np.linalg.norm(v_world)), 1e-6)   # world unit command direction
+        feet = self._feet_xy(env)
+        self.lift_at = feet.copy()   # where each foot was when it last left the clay
+        self.start_kind = "stand"
+        self.feet_mid = feet.mean(axis=0)
+        self.feet_vel = np.zeros(2)  # smoothed velocity of the feet midpoint
+        self.feet_prev = feet.copy()
+        # for the replay's target marker: a spot that keeps a fixed lead ahead of
+        # the wrestler along the commanded world velocity; kick is the planar
+        # velocity a walking start had reached (zero for a standing start)
+        self.target = {"at": np.array(env.data.qpos[env.me.root_q:env.me.root_q + 2]), "vel": v_world,
+                       "follow": env.me.b["pelvis"], "kick": np.zeros(2)}
+        if walking:
+            self.walking_start(env, rng)
+
+    def speed_scale(self) -> float:
+        """Multiplies the episode's commanded speed (crouch_walk: slower when deep)."""
+        return 1.0
+
+    # walking-start hooks (crouch_walk lowers the hips before the walk starts)
+    def lead_in_pre(self) -> float:
+        """s of lead-in before the walk command starts."""
+        return 0.0
+
+    def lead_in_pose(self, env, a: np.ndarray, t: float):
+        """Write the lead-in's posture into action `a` at lead-in time t (in place)."""
+
+    def lead_in_walks(self) -> bool:
+        """Does the lead-in walk (or only settle into its posture, for `lead_settle` s)?"""
+        return True
+
+    lead_settle = 0.3    # s a lead-in that doesn't walk holds its posture after lead_in_pre
+
+    def lead_in_floor(self) -> float:
+        """The lead-in failed if the hips ended below this x their starting height."""
+        return 0.75
+
+    def lead_in_done(self, env=None):
+        """Bookkeeping after a lead-in that went well."""
+
+    def walk_command(self, env) -> np.ndarray:
+        """The walk command (actions 32-34) that asks the footstep generator for this
+        episode's commanded velocity, in [-1, 1]."""
+        p, k = env.me.gait.p, env.me.k
+        vx, vy = self.v_cmd
+        return np.clip([vx / ((p.v_fwd if vx >= 0 else p.v_back) * k), vy / (p.v_lat * k), 0.0], -1.0, 1.0)
+
+    def walking_start(self, env, rng):
+        """Play the episode's start out as a walk: the generator alone (the walk
+        command for the commanded velocity, every other action neutral) for
+        walk_start_time s, then hand over. If the wrestler went down on the way,
+        start standing instead."""
+        from ..wrestler import A_EFFORT, N_ACTIONS
+        w, d = env.me, env.data
+        a = np.zeros(N_ACTIONS)
+        hands, legs, head = self.guide_effort
+        a[A_EFFORT] = 2.0 * np.array([hands, hands, legs, legs, head]) - 1.0
+        a[A_GAIT] = self.walk_command(env)
+        z0 = float(d.xpos[w.b["pelvis"]][2])
+        snap = (d.qpos.copy(), d.qvel.copy(), w.gait.phase)
+        walk = a[A_GAIT].copy() if self.lead_in_walks() else np.zeros(3)
+        pre = self.lead_in_pre()
+        n = int((pre + (rng.uniform(*self.walk_start_time) if self.lead_in_walks() else self.lead_settle)) / env.dt)
+        for j in range(n):
+            t = j * env.dt
+            a[A_GAIT] = walk if t >= pre else 0.0
+            self.lead_in_pose(env, a, t)
+            env.lead_in_step(a)
+        fell = env.fell(0) or d.xpos[w.b["pelvis"]][2] < self.lead_in_floor() * z0
+        env.events = env._empty_events()
+        if fell:                         # back to the planned (standing) start
+            env.discard_lead_in()
+            d.qpos[:], d.qvel[:] = snap[0], snap[1]
+            mujoco.mj_forward(env.model, d)
+            w.reset_control()
+            w.set_pose(d, None, xy=d.qpos[w.root_q:w.root_q + 2].copy(), yaw=self.face_yaw)
+            w.gait.phase = snap[2]
+            return
+        # the stage's per-episode bookkeeping, from where the walk got to
+        feet = self._feet_xy(env)
+        self.lift_at = feet.copy()
+        self.air = np.zeros(2)
+        self.seen = np.zeros(2, bool)
+        self.feet_mid = feet.mean(axis=0)
+        self.feet_prev = feet.copy()
+        self.feet_vel = np.zeros(2)
+        self.pull_at = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.assist_z0 = z0
+        self.start_kind = "walking" if self.lead_in_walks() else "crouched"
+        self.target["at"] = d.qpos[w.root_q:w.root_q + 2].copy()
+        self.target["kick"] = (d.subtree_linvel[w.b["pelvis"]][:2]).copy()
+        self.lead_in_done(env)
+
+    def set_progress(self, steps: int):
+        a, b = self.head_ramp
+        self.head_scale = float(np.clip((steps - a) / (b - a), 0.0, 1.0))
+        a, b = self.guide_ramp
+        self.guide_scale = float(np.clip((b - steps) / (b - a), 0.0, 1.0))
+        a, b = self.aid_ramp
+        self.aid_scale = float(np.clip((b - steps) / (b - a), 0.0, 1.0))
+        hi, lo = self.walk_start
+        self.walk_start_prob = float(hi + (lo - hi) * np.clip(steps / self.walk_start_ramp, 0.0, 1.0))
+
+    def aid_level(self) -> float:
+        return self.aid_scale if self.mode in self.aid_modes and not self.still else 0.0
+
+    def perturb(self, env, dt):
+        self.pull(env, dt)
+        self.assist(env)
+
+    def pull(self, env, dt):
+        k = self.aid_level()
+        if k <= 0.0:
+            return
+        m, d, w = env.model, env.data, env.me
+        pelvis = w.b["pelvis"]
+        self.pull_at = self.pull_at + self.v_world * dt
+        lead = float((self.pull_at - d.xpos[pelvis][:2]) @ self.u_cmd)
+        if lead > self.pull_leash:
+            self.pull_at = self.pull_at - (lead - self.pull_leash) * self.u_cmd
+            lead = self.pull_leash
+        f = k * self.pull_max * w.body.mass * 9.81 * float(clamp(lead / self.pull_lag, 0.0, 1.0))
+        self.pull_f = f
+        if f > 0.0:
+            mujoco.mj_applyFT(m, d, np.array([*(f * self.u_cmd), 0.0]), np.zeros(3), d.subtree_com[pelvis],
+                              pelvis, d.qfrc_applied)
+
+    def assist(self, env):
+        """The pelvis tilt spring and hip lift. WARNING: not for new help (see the `assist_*`
+        settings): the wrestler hangs on it and kicks about to rotate."""
+        k = self.assist_level()
+        if k <= 0.0:
+            return
+        m, d, w = env.model, env.data, env.me
+        pelvis = w.b["pelvis"]
+        mg = w.body.mass * 9.81
+        vel = np.zeros(6)                       # world frame: angular, linear
+        mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_BODY, pelvis, vel, 0)
+        up = d.xmat[pelvis].reshape(3, 3)[:, 2]
+        axis = np.cross(up, (0.0, 0.0, 1.0))    # horizontal, |axis| = sin(lean); torque along it rights the pelvis
+        s = float(np.linalg.norm(axis))
+        lean = float(np.arctan2(s, up[2]))
+        torque = np.zeros(3)
+        if lean > self.assist_band and s > 1e-9:
+            n = axis / s
+            kp = k * self.assist_tilt * mg
+            falling = -float(np.dot(vel[:3], n))    # rad/s the lean is growing
+            torque = kp * ((lean - self.assist_band) + self.assist_tilt_damp * max(falling, 0.0)) * n
+        drop = self.assist_z0 - self.assist_sag - d.xpos[pelvis][2]
+        lift = 0.0
+        if drop > 0.0:
+            lift = k * mg / self.assist_drop * (drop - self.assist_lift_damp * vel[5])
+            lift = float(clamp(lift, 0.0, k * self.assist_lift_max * mg))
+        if lift > 0.0 or torque.any():
+            mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, lift]), torque, d.xipos[pelvis], pelvis,
+                              d.qfrc_applied)
+
+    def _phase(self, env) -> float:
+        return env.me.gait.phase
+
+    def clock_swing(self, env) -> float:
+        """The swing share the gait clock's rewards ask for (stance_weights, footstep_reward):
+        the gait's own (Gait.swing_now, which past 0.5 is a run's flight). (Asking it from the asked
+        speed instead, `clock_ask`, lost its A/B 2026-11-25: docs/experiments.md.)"""
+        return float(getattr(env.me.gait, "swing_now", 0.0))
+
+    def stance_weights(self, env) -> np.ndarray:
+        """Per foot (left, right): +1 should be on the clay, -1 should be swinging,
+        in between around the double-support crossings. With the clock's swing share
+        past 0.5 (`clock_swing`: a run's flight) the stance windows shrink to
+        1 - swing each, both feet "should swing" around the crossings, and the clock
+        is shifted so each foot's window lines up with the generator's (left swings
+        over phase [0, swing))."""
+        fly = max(0.0, self.clock_swing(env) - 0.5)
+        if fly <= 0.0:
+            s = np.sin(2 * np.pi * self._phase(env))
+            return np.clip(np.array([-s, s]) / self.clock_band, -1.0, 1.0)
+        s = np.sin(2 * np.pi * (self._phase(env) - fly / 2))
+        c = np.sin(np.pi * fly)               # stance where -s > c: a share 1 - swing
+        return np.clip((np.array([-s, s]) - c) / self.clock_band, -1.0, 1.0)
+
+    def command_obs(self, env, i):
+        c = super().command_obs(env, i)
+        if i == 0 and not self.still:
+            ph = 2 * np.pi * self._phase(env)
+            c[C_CLOCK] = (np.sin(ph), np.cos(ph))
+        return c
+
+    def gait_terms(self, env, speed: float) -> tuple[float, float]:
+        """(contact, swing), each ~[-1, 1]: feet matching the clock's stance/swing
+        pattern, and swinging feet moving along the command (at 2x body speed = 1)."""
+        cw = self.stance_weights(env)
+        fc = env.me.foot_contact > 0
+        contact = float(np.mean(cw * np.where(fc, 1.0, -1.0)))
+        feet = self._feet_xy(env)
+        v_feet = (feet - self.feet_prev) / env.dt
+        self.feet_prev = feet
+        fwd = np.clip(v_feet @ self.u_cmd / (2.0 * speed), -1.0, 1.0)
+        swing = float(np.mean(np.maximum(-cw, 0.0) * fwd))
+        return contact, swing
+
+    @staticmethod
+    def _feet_xy(env) -> np.ndarray:
+        w, d = env.me, env.data
+        return np.array([d.site_xpos[w.site["foot_l"]][:2], d.site_xpos[w.site["foot_r"]][:2]])
+
+    def footstep_reward(self, env) -> float:
+        """Touchdown bonus: on landing, air_weight * (swing time - air_min), the
+        swing capped at air_max, never negative (a short tap or contact flicker
+        isn't punished, so lifting a foot to try a footstep costs nothing). Only
+        swings with the other foot down count (no hops), and only a swing that
+        moved the foot `footstep_min` along the command. While the clock asks for
+        flight (`clock_swing` past 0.5) a run's footstep is
+        counted whole: the swing's time with both feet up counts too, if the other
+        foot landed during it (a hop never has it land); air_max grows by the
+        flight's share of the stride."""
+        fc = env.me.foot_contact > 0
+        feet = self._feet_xy(env)
+        g = env.me.gait
+        fly = max(0.0, self.clock_swing(env) - 0.5)
+        if not hasattr(self, "seen"):
+            self.seen = np.zeros(2, bool)
+        air_max = self.air_max + (2.0 * fly * g.p.period_jog if fly > 0.0 else 0.0)
+        r = 0.0
+        for i in range(2):
+            if fc[i]:
+                if (self.air[i] > 0.0 and self.seen[i]
+                        and (feet[i] - self.lift_at[i]) @ self.u_cmd >= self.footstep_min):
+                    r += self.air_weight * max(0.0, min(self.air[i], air_max) - self.air_min)
+                self.air[i] = 0.0
+                self.seen[i] = False
+                self.lift_at[i] = feet[i]   # stays at the last stance spot once the foot lifts
+            elif fc[1 - i]:
+                self.air[i] += env.dt
+                self.seen[i] = True
+            elif fly > 0.0:
+                self.air[i] += env.dt # a run's flight: still this foot's swing
+            else:
+                self.air[i] = 0.0     # both feet up: a hop, not a footstep
+                self.seen[i] = False
+        return r
+
+    def balance(self, env) -> tuple[float, dict]:
+        return balance_reward(env, height_frac=0.85, moving=True)
+
+    def task_reward(self, env):
+        d = env.data
+        w = env.me
+        # command is in the *desired* facing frame, measured in world
+        c, s = np.cos(self.face_yaw), np.sin(self.face_yaw)
+        v_world = d.subtree_linvel[w.b["pelvis"]][:2]
+        v_cmd_world = np.array([c * self.v_cmd[0] - s * self.v_cmd[1], s * self.v_cmd[0] + c * self.v_cmd[1]])
+        # track: 1 at the commanded speed along the commanded direction, falling
+        # linearly to 0 at standing still (or at twice the speed), negative going
+        # the wrong way, minus sideways drift -- so standing earns nothing here
+        speed = max(float(np.linalg.norm(v_cmd_world)), 1e-3)
+        u = v_cmd_world / speed
+
+        def tracking(v, power=1.0):
+            if self.still:
+                return float(clamp(1.0 - np.linalg.norm(v) / self.still_tol, -1.0, 1.0))
+            along = float(v @ u)
+            side = float(np.linalg.norm(v - along * u))
+            fit = 1.0 - abs(along - speed) / speed
+            if power != 1.0 and 0.0 < along < speed:      # short of the asked speed (track_power)
+                fit = fit ** power
+            return float(clamp(fit - 0.5 * min(side / speed, 1.0), -1.0, 1.0))
+
+        mid = self._feet_xy(env).mean(axis=0)
+        a = min(1.0, env.dt / self.feet_tau)
+        self.feet_vel = (1 - a) * self.feet_vel + a * (mid - self.feet_mid) / env.dt
+        self.feet_mid = mid
+        track_body, track_feet = tracking(v_world), tracking(self.feet_vel)
+        track = 0.5 * (track_body + track_feet)
+        info_track = track
+        if self.track_power != 1.0:                      # the paid one (info keeps the linear)
+            track = 0.5 * (tracking(v_world, self.track_power) + tracking(self.feet_vel, self.track_power))
+        # hips must keep the commanded facing while moving: full pay within face_ok of it,
+        # none from face_none on -- so walking backward by turning round and walking
+        # forward (or strafing by turning sideways) earns no tracking, footsteps or gait.
+        # Only the positive part of track is scaled; going the wrong way still costs.
+        hip_err = abs(_wrap(_yaw_of(w, d) - self.face_yaw))
+        hips = float(clamp((self.face_none - hip_err) / (self.face_none - self.face_ok), 0.0, 1.0))
+        track = hips * max(track, 0.0) + min(track, 0.0)
+        info_track = hips * max(info_track, 0.0) + min(info_track, 0.0)
+        chest = d.xmat[w.b["chest"]].reshape(3, 3)[:, 0]
+        face = np.exp(-_wrap(np.arctan2(chest[1], chest[0]) - self.face_yaw) ** 2 / 0.1)
+        bal, info = self.balance(env)
+        # posture only pays in full while tracking, so standing tall and still isn't a living
+        posture = (0.1 * face + 0.2 * bal) * (0.3 + 0.7 * max(track, 0.0))
+        footsteps = hips * self.footstep_reward(env)
+        contact, swing = self.gait_terms(env, speed)
+        contact, swing = hips * contact, hips * swing
+        if self.still:
+            footsteps, contact, swing = 0.0, 0.0, 0.0
+        gait = self.contact_weight * contact + self.swing_weight * swing
+        info["face_hips"] = hips
+        info["track"], info["track_body"], info["track_feet"] = info_track, track_body, track_feet
+        info["gait_contact"] = contact
+        self.terms["track"] = self.track_weight * track      # own colours in the replay's reward chart
+        self.terms["footsteps"] = footsteps
+        self.terms["gait"] = gait
+        return self.alive_bonus + self.track_weight * track + posture + footsteps + gait, False, info
+
+
+class WalkForward(Locomotion):
+    """Walk forward. No pull: walking starts (Locomotion.walk_start) and the walk
+    command's imitation warm start (scripts/warm_start_walk.py) show it how.
+
+    A few still and backward episodes are mixed in. Trained on forward alone, the
+    policy learned to ask the footstep generator for a forward walk whatever the
+    command said (the warm start's command-to-walk mapping wore off), and
+    walk_backward had to unlearn it. The ladder judges the forward walk alone."""
+    name = "walk_forward"
+    mode_mix = {"forward": 0.75, "still": 0.15, "backward": 0.1}
+
+
+class WalkBackward(Locomotion):
+    """Walk backward -- mixed, per episode, with walking forward (at
+    walk_forward's speeds) and standing still on a zero command, so the
+    shared stepping skill isn't bent toward one direction and the forward
+    walk isn't forgotten. The ladder judges the backward walk alone.
+
+    Up to 0.55 m/s: a wrestler gives ground quickly, and the footstep generator's own
+    backward walk (GaitParams *_back) reaches ~0.6 m/s on a median body. No pull,
+    as for walk_forward: a pull backward paid for leaning back on a forward walk
+    instead of using the backward one."""
+    name = "walk_backward"
+    direction = (-1.0, 0.0)
+    speed = (0.15, 0.55)
+    mode = "backward"
+    mode_mix = {"backward": 0.5, "forward": 0.35, "still": 0.15}
+    contact_weight = 0.45            # gait clock terms up from 0.3 / 0.2: they pay for stepping
+    swing_weight = 0.4               # in rhythm and swinging the foot the commanded way
+
+
+class Strafe(Locomotion):
+    """Side-step left or right -- mixed, per episode, with walking forward,
+    walking backward and standing still (each at its own stage's speeds), as
+    walk_backward does, so neither earlier walk is forgotten. Strafe episodes
+    get a training pull (as walk_backward once did). The ladder judges
+    strafing alone."""
+    name = "strafe"
+    direction = (0.0, 1.0)
+    speed = (0.1, 0.5)
+    random_sign = True
+    mode = "strafe"
+    mode_mix = {"strafe": 0.5, "forward": 0.2, "backward": 0.2, "still": 0.1}
+    aid_modes = ("strafe",)
+    contact_weight = 0.45
+    swing_weight = 0.4
+
+
+class WalkPerturbed(Pushes, Locomotion):
+    """Walk forward, backward or sideways (picked per episode, with that
+    stage's speed range) while being shoved, like stand_perturbed but at
+    `push_scale` of its strength."""
+    name = "walk_perturbed"
+    push_scale = 0.6
+    mode_mix = {"forward": 1.0, "backward": 1.0, "strafe": 1.0}
+
+    def reset(self, env, rng):
+        super().reset(env, rng)
+        self.reset_pushes(rng)
+
+
+class CrouchWalk(Pushes, Locomotion):
+    """Everything walk_perturbed asks (walk forward, backward, sideways, stand still,
+    with shoves in `push_share` of episodes) at a commanded hip height: the pelvis
+    at h x its neutral standing height, from deep (`depth_min`) to a little taller
+    than standing (`h_max`). The command is the last two observation inputs
+    (env.HEIGHT_OBS); earlier stages leave them 0, 0, which means "your own height".
+    The policy's hip-height action (wrestler.A_HEIGHT) is relative to the asked-for
+    height (shape_action sets Wrestler.height_base): left at 0, the gait crouches
+    to it with the shared posture, and the policy only corrects.
+
+    The asked-for height moves at `height_rate` /s toward a goal, so a reset (always
+    from the neutral stance) asks the policy to get down first, and in
+    `change_prob` of episodes the goal changes now and then (mid-step too). Reward
+    on top of the walk's: `height_weight` x exp(-(error / height_sigma)^2) on the
+    pelvis height. The walk's balance term pays for the head being centred over the
+    feet side to side and the chest not rolled sideways: dropping the hips, and
+    leaning forward or back, cost nothing (balance_reward's "upright and tall"
+    would punish exactly the crouch). Deeper is slower: the commanded speed
+    x (1 - depth_speed x (1 - h)), at least `speed_floor` of it.
+
+    The height reward is two kernels: a wide one (`height_sigma_wide`), so that
+    standing tall feels a partial crouch pay off, and the narrow one for holding the
+    height closely; info "height_hold" is the narrow one alone (the gate's). An
+    episode only counts as a success (difficulty.episode_success) if, besides not
+    falling, its mean height error ("height_err_mean") stays under `success_err`; and
+    one ends early ("off_height") once the hips stay `off_gap` off the asked-for height
+    for `off_grace` s, so standing tall is no longer a safe choice.
+
+    Difficulty dials (Stage.DIALS; the class defaults are the tops, what evals judge):
+      depth      the lowest goal (the ladder runs it 0.9 -> depth_min)
+      hand_hold  the posture hand-hold: the action's hip height (wrestler.A_HEIGHT,
+                 which puts the shared crouch posture, sumo/posture.py table_posture,
+                 on top of the policy's targets) is blended toward the asked-for
+                 height plus hold_kp x the hips' shortfall below it (a fixed
+                 posture sags ~0.1 under it), that share of the way (clipped to 0..1).
+                 (Before the hip height was an action it blended the feet targets'
+                 heights and the pelvis pitch toward that posture: blending every
+                 slot the posture sets took the feet's placement and the hands away
+                 from balancing.) The
+                 training wheels come with it, at its strength: Locomotion.assist's
+                 pelvis tilt spring and lift (from assist_sag under the asked-for
+                 height), and a press from press_band over it, so the hips are held
+                 near the height either way. (The posture alone sags ~0.1 below:
+                 the footstep generator holds the stance leg at the measured height.)
+                 Only at the start of an episode (hh_time, hh_fade: full for 1 s,
+                 gone by 2 s), as the walking starts help only the opening: held
+                 all episode, the wrestler hung off the lift. The ladder runs it 1 -> -1, so both are gone by
+                 difficulty 0.5
+      press      the downward press's strength (press_down, below; 0 at the top)
+      low_start  the share of episodes that start already at the goal height (the
+                 lead-in below), the rest starting standing (0 at the top: evals
+                 start standing and the policy crouches itself)
+      shikiri    the share of episodes that start in shikiri (`shikiri_share`; 0 here,
+                 harder_perturbed has its own): fists on the clay as in shikiri_rise,
+                 the asked-for height starting at the hips' own and rising to the goal
+                 at `shikiri_rate`, then held standing still. The fists may rest down
+                 only until they lift (ShikiriRise's rule), the off-height cutoff and the
+                 success's mean height error only count from `shikiri_settle` s after the
+                 asked-for height reaches the goal, shoves wait until the fists are up,
+                 and ShikiriRise's leap / airborne costs apply
+    Walking starts (Locomotion.walk_start) and low starts first lower the hips with
+    the shared crouch postures, through the gait's hip height as the walk lab tunes
+    the crouched walk and the policy crouches, then walk. Ladder evals judge the whole mix of modes (`judge_mix`), shoves
+    included."""
+    name = "crouch_walk"
+    push_scale = 0.6
+    push_share = 0.5
+    mode_mix = {"forward": 0.3, "backward": 0.25, "strafe": 0.3, "still": 0.15}
+    judge_mix = True
+    contact_weight = 0.45
+    swing_weight = 0.4
+    h_max = 1.03
+    depth_min = 0.65
+    stand_share = 0.15               # goals of exactly the standing height
+    height_rate = 0.3                # /s the asked-for height moves toward the goal
+    change_prob = 0.5
+    change_every = (3.0, 8.0)        # s between goal changes, when they change
+    # 0.4 paid only ~+0.17/step for dropping from standing (~0.97) to a 0.9 goal, out of
+    # ~1.27/step: the walk's terms outweighed it and 60M+ steps stood tall whatever was asked
+    height_weight = 1.0
+    height_sigma = 0.06              # x standing height
+    height_sigma_wide = 0.2          # the wide kernel's
+    height_wide_share = 0.5          # of height_weight
+    # the off-height cutoff: an episode ends (no penalty beyond the reward it forgoes) once the
+    # hips have stayed more than off_gap (x standing) from the asked-for height for off_grace s
+    # in a row. The weight alone (0.4, then 1.0) never got it off ~0.97: standing tall was a safe,
+    # well-paid choice whatever was asked. A fixed gap: one wide at first (a dial) would let
+    # standing tall pass the shallow goals the climb starts on, where it stalled before.
+    # The grace was 1.5 s: with the cutoff off, the
+    # policy of 2026-11-15 (crouch as a gait input) had 24 excursions past 1.5 s in 30
+    # episodes, all too high and 22 of them came back inside the gap (most within 3.5 s),
+    # still lagging down after a lowered goal; at 3 s, 11 of those 24 were cut
+    off_gap = 0.07
+    off_grace = 3.0
+    # the downward press (dial "press", 0 at the top): all episode, a push straight down on
+    # the pelvis while the hips are more than pd_band over the asked-for height, growing
+    # to press_down x pd_max x M g at pd_full over the band. It never lifts, so it can't
+    # hold up a wrestler who should fall, and it eases off as the hips drop. Each step
+    # costs press_cost x the mean press (x M g), so it is cheaper to crouch than to be
+    # pushed: the press puts the body in the low stances it never visits by itself
+    # (98% of steps at >= 0.95 after the opening), the cost makes it want them unaided
+    press_down = 0.0
+    pd_band = 0.02                   # m
+    pd_full = 0.08                   # m over the band at which the press is at its most
+    pd_max = 1.0                     # x M g: at 0.6 straight legs carried it (hips 0.93-0.97 against
+                                     # a 0.83 goal); at 1.0 within ~0.05, the policy of the time falling
+                                     # 2-3 s later; at 2.5 down to it, but over in ~2 s
+    pd_damp = 0.1                    # s: rising hips are pressed harder, falling ones less
+    press_cost = 1.0                 # reward per step per M g of press
+    _press_imp = 0.0
+    press_now = 0.0                  # N, the press at the last physics step (down_press)
+    success_err = 0.04               # mean height error (x standing) a success may have: at 0.08
+                                     # standing tall (~0.97) passed the shallow 0.9 goals, so the
+                                     # climb paid for not crouching until it hit a wall near 0.45
+    depth_speed = 1.5
+    speed_floor = 0.4
+    lead_rate = 0.4                  # /s the lead-in lowers the hips
+    # the scripted gait's crouched walk falls within a second or two below ~0.8 (its
+    # tune: data/gait_params.json "low"), so deeper lead-ins only crouch and hand over
+    # standing: the policy starts that walk itself
+    lead_walk_min = 0.82
+    lead_pause = 0.4                 # s a walking lead-in holds the crouch before it walks
+    # s a low start (crouch, no walk) holds the posture once at the goal before the policy
+    # takes over; the policy can't act meanwhile, and the posture alone starts to topple.
+    # It was 0.7 (0.4 + 0.3). Latest policy of 2026-11-15, 40 low starts each, no shoves,
+    # fell in the first 5 s after handover / lead-ins that fell first: 0.7 s 17 of 34 / 6,
+    # 0.4 s 19/40 / 0, 0.2 s 15/40, 0.1 s 13/40, 0 s 8/40 / 0: hand over on arrival
+    lead_settle = 0.0
+    DIALS = {**Stage.DIALS, "depth": "depth_lo", "low_start": "low_start",
+             "press": "press_down", "shikiri": "shikiri_share"}
+    depth_lo = depth_min
+    low_start = 0.0
+    assist_band = 0.5                # rad: the crouch pitches the pelvis forward (Locomotion.assist)
+    # the hand-hold is an opening help (Stage.hh_time): full for the first second, gone a
+    # second later. Held all episode, the wrestler learned to hang off the pelvis lift
+    hh_time = 1.0
+    hh_fade = 1.0
+    _ep_t = 0.0
+    assist_sag = 0.02                # m under the asked-for height before the lift engages
+    press_band = 0.02                # m over it before the press does
+    press_max = 0.5                  # x M g
+    hold_kp = 1.0                    # the hand-hold asks the table for the asked-for height plus
+                                     # this x how far the hips are below it (a fixed posture sags)
+    _crouch_only = False
+    # shikiri starts (dial "shikiri"): see the class docstring
+    shikiri_share = 0.0
+    full_shikiri_prob = 0.5          # of them in full shikiri (ladder evals: all), the rest alpha in shikiri_alpha of the way
+    shikiri_alpha = (0.5, 1.0)
+    shikiri_rate = 0.6               # /s the asked-for height rises from the hips' own to the goal
+    shikiri_settle = 1.0             # s after it gets there before the cutoff and the mean error count
+    release_time = ShikiriRise.release_time
+    max_hands_down = ShikiriRise.max_hands_down
+    rise_speed_ok = ShikiriRise.rise_speed_ok
+    rise_speed_weight = ShikiriRise.rise_speed_weight
+    airborne_penalty = ShikiriRise.airborne_penalty
+    _shikiri = False
+
+    def _choose_mode(self, rng):
+        if self._shikiri:               # rise, then stand still
+            self.mode, self.still, self.ep_type = "still", True, "shikiri"
+            return None
+        return super()._choose_mode(rng)
+
+    def episode_types(self) -> dict[str, float]:
+        """The modes, and shikiri starts at shikiri_share (the rest share 1 - it)."""
+        modes = super().episode_types() or {type(self).mode: 1.0}
+        s = float(self.shikiri_share)
+        if s <= 0.0:
+            return modes if len(modes) > 1 else {}
+        return {"shikiri": s, **{m: (1.0 - s) * w for m, w in modes.items()}}
+
+    def _shikiri_start(self, env, rng):
+        """Re-pose the (still, standing) start into shikiri, facing the same way, and
+        ask for the hips' own height to start with."""
+        w, d = env.me, env.data
+        alpha = 1.0 if rng.random() < self.full_shikiri_prob else rng.uniform(*self.shikiri_alpha)
+        xy = d.qpos[w.root_q:w.root_q + 2].copy()
+        q, pitch = shikiri_for(w)
+        w.set_pose(d, blend_pose(w, q, alpha), xy=xy, yaw=self.face_yaw,
+                   pitch=alpha * pitch, noise=0.03, rng=rng)
+        mujoco.mj_forward(env.model, d)
+        self.h_now = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        w.height_base = self.h_now
+        w.gait.h_cmd = float(clamp(self.h_now, HEIGHT_MIN, HEIGHT_MAX))
+        self.assist_z0 = float(d.qpos[w.root_q + 2])
+        self.start_kind = "shikiri"
+        self.hands_released = False
+        self._hands_off_for = 0.0
+        self._rising = True
+        self._settle_at = np.inf
+
+    def allowed_floor(self, env):
+        if not self._shikiri:
+            return None
+        return ShikiriRise.allowed_floor(self, env)
+
+    def _goal(self, rng) -> float:
+        if rng.random() < self.stand_share:
+            return 1.0
+        return float(rng.uniform(self.depth_lo, self.h_max))
+
+    def speed_scale(self) -> float:
+        return float(max(self.speed_floor, 1.0 - self.depth_speed * max(0.0, 1.0 - self.h_goal)))
+
+    def reset(self, env, rng):
+        self.h_goal = self._goal(rng)
+        self.h_now = 1.0
+        kind = self.draw_type(rng)                  # shikiri or a mode
+        self._shikiri = kind == "shikiri"
+        self._next_mode = None if self._shikiri else kind
+        self._rising, self._settle_at = False, 0.0
+        self.next_change = rng.uniform(*self.change_every) if rng.random() < self.change_prob else np.inf
+        self.pushing = False
+        self.reset_pushes(rng)
+        Locomotion.reset(self, env, rng)
+        if self._shikiri:
+            self._shikiri_start(env, rng)
+        elif (self.h_goal != 1.0 and self.start_kind not in ("walking", "crouched")
+                and rng.random() < self.low_start):
+            self._crouch_only = True         # a low start: crouch to the goal, no walk
+            self.walking_start(env, rng)
+            self._crouch_only = False
+        self.pushing = rng.random() < self.push_share
+        self.reset_pushes(rng)
+        self.err_sum, self.err_n = 0.0, 0
+        self.off_t = 0.0
+        self._press_imp = 0.0
+        self.press_now = 0.0
+        self._ep_t = 0.0
+
+    # the hip-height help blends with the dial: all the way at its top (early in the rung),
+    # the policy's own by hand_hold 0 (difficulty 0.5); it passed this way (2026-11)
+    action_help = {**Locomotion.action_help, "*": "blend"}
+
+    def hand_hold_prior(self, env, a):
+        if self.h_now >= 1.0:
+            return None
+        w = env.me
+        z = float(env.data.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        f = self.h_now + self.hold_kp * (self.h_now - z)    # feedback: taller while the hips sit low
+        h = float(clamp(f, self.depth_min - 0.1, 1.0))
+        prior = np.full_like(a, np.nan)        # NaN: the policy's own
+        prior[A_HEIGHT] = height_action(h, w.height_base)    # (the action is relative to h_now)
+        return prior
+
+    def shape_action(self, env, a):
+        # the hip-height action is relative to the asked-for height (Wrestler.height_base):
+        # 0 asks the gait for exactly the height the observation asks for
+        env.me.height_base = self.h_now
+        return super().shape_action(env, a)
+
+    def assist_level(self) -> float:
+        # the training wheels come with the hand-hold, at its strength (and fade with it)
+        return self.hand_hold_level(self._ep_t)
+
+    def perturb(self, env, dt):
+        self._ep_t = env.t
+        if self.pushing and not (self._shikiri and not self.hands_released):   # shoves wait for the rise
+            Pushes.perturb(self, env, dt)
+        w, d = env.me, env.data
+        want = self.h_now * pelvis_height(w.k, w.mods)
+        self.assist_z0 = want      # the wheels' lift props the hips up from assist_sag under the asked-for height
+        Locomotion.perturb(self, env, dt)
+        k = self.assist_level()
+        pel = w.b["pelvis"]
+        over = float(d.xpos[pel][2]) - want - self.press_band
+        if k > 0.0 and over > 0.0:  # ... and a press holds them down to it
+            vz = float(d.subtree_linvel[pel][2])
+            mg = w.body.mass * 9.81
+            press = k * mg / self.assist_drop * (over + self.assist_lift_damp * vz)
+            press = float(clamp(press, 0.0, k * self.press_max * mg))
+            mujoco.mj_applyFT(env.model, d, np.array([0.0, 0.0, -press]), np.zeros(3), d.xipos[pel], pel,
+                              d.qfrc_applied)
+        kd = float(np.clip(self.press_down, 0.0, 1.0))
+        self.press_now = 0.0
+        if kd > 0.0:                # the downward press (never a lift)
+            vz = float(d.subtree_linvel[pel][2])
+            over = float(d.xpos[pel][2]) - want - self.pd_band
+            mg = w.body.mass * 9.81
+            f = kd * self.pd_max * mg * float(np.clip((over + self.pd_damp * vz) / self.pd_full, 0.0, 1.0))
+            if f > 0.0:
+                mujoco.mj_applyFT(env.model, d, np.array([0.0, 0.0, -f]), np.zeros(3), d.xipos[pel], pel,
+                                  d.qfrc_applied)
+                self._press_imp += f / mg * dt
+                self.press_now = f
+
+    # lead-in: lower the hips, then walk
+    def lead_in_pre(self) -> float:
+        if self.h_goal == 1.0:
+            return 0.0
+        return abs(1.0 - self.h_goal) / self.lead_rate + (self.lead_pause if self.lead_in_walks() else 0.0)
+
+    def lead_in_pose(self, env, a, t):
+        if self.h_goal == 1.0:
+            return
+        f = 1.0 + (self.h_goal - 1.0) * min(1.0, t * self.lead_rate / abs(1.0 - self.h_goal))
+        # through the gait's hip height, as the policy (A_HEIGHT 0) and the walk lab crouch:
+        # the hand-over then leaves the posture where it is. The gait's own ramp
+        # (HEIGHT_RATE) is slower than lead_rate, so it is set straight
+        w = env.me
+        w.height_base = f
+        w.gait.h_cmd = f
+        a[A_HEIGHT] = 0.0
+
+    def lead_in_walks(self) -> bool:
+        return self.h_goal >= self.lead_walk_min and not self._crouch_only
+
+    def lead_in_floor(self) -> float:
+        return min(1.0, self.h_goal) - 0.25
+
+    def lead_in_done(self, env=None):
+        # ask for where the hips got to (the posture sags a few cm below its goal);
+        # the asked-for height then moves on to the goal at height_rate
+        w = env.me
+        self.h_now = float(env.data.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        w.height_base = self.h_now
+
+    def height_obs(self, env, i):
+        return np.array([self.h_now - 1.0, 1.0]) if i == 0 else np.zeros(HEIGHT_OBS)
+
+    def down_press(self) -> float:
+        return self.press_now
+
+    def height_goal(self, env):
+        w = env.me
+        return self.h_now * pelvis_height(w.k, w.mods)
+
+    def _change_goal(self, env):
+        old = self.speed_scale()
+        self.h_goal = self._goal(self.rng)
+        k = self.speed_scale() / old
+        self.v_cmd = self.v_cmd * k
+        self.v_world = self.v_world * k
+        self.cmd_world["vel"] = self.v_cmd
+        self.target["vel"] = self.v_world
+        self.next_change = env.t + self.rng.uniform(*self.change_every)
+
+    def balance(self, env):
+        """~[0, 1]: head over the feet side to side, chest not rolled sideways."""
+        w, d = env.me, env.data
+        o, Rh, _ = w.heading(d)
+        mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])
+        lat = float(((d.site_xpos[w.site["head"]] - mid) @ Rh)[1])
+        roll = float((d.xmat[w.b["chest"]].reshape(3, 3)[:, 2] @ Rh)[1])
+        r = 0.6 * np.exp(-(lat / 0.12) ** 2) + 0.4 * np.exp(-(roll / 0.25) ** 2)
+        return float(r), {"head_lat": abs(lat)}
+
+    def task_reward(self, env):
+        if env.t >= self.next_change:
+            self._change_goal(env)
+        step = (self.shikiri_rate if self._rising else self.height_rate) * env.dt
+        self.h_now += float(clamp(self.h_goal - self.h_now, -step, step))
+        if self._rising and abs(self.h_now - self.h_goal) < 1e-9:
+            self._rising, self._settle_at = False, env.t + self.shikiri_settle
+        settled = env.t >= self._settle_at
+        r, done, info = super().task_reward(env)
+        w, d = env.me, env.data
+        z = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        err = z - self.h_now
+        hold = float(np.exp(-(err / self.height_sigma) ** 2))
+        wide = float(np.exp(-(err / self.height_sigma_wide) ** 2))
+        pay = self.height_weight * (self.height_wide_share * wide + (1.0 - self.height_wide_share) * hold)
+        self.terms["height"] = pay
+        if settled:
+            self.err_sum += abs(err)
+            self.err_n += 1
+        info["height"], info["height_cmd"], info["height_err"], info["height_hold"] = z, self.h_now, abs(err), hold
+        info["height_err_mean"] = self.err_sum / max(1, self.err_n)
+        if self._shikiri:                 # ShikiriRise's costs: no leaping up, no leaving the clay
+            vz = float(d.subtree_linvel[w.b["pelvis"]][2])
+            leap = self.rise_speed_weight * max(0.0, vz - self.rise_speed_ok)
+            airborne = self.airborne_penalty if w.foot_contact.sum() == 0 else 0.0
+            self.terms["leap"], self.terms["airborne"] = -leap, -airborne
+            pay -= leap + airborne
+            info["hands_released"] = float(self.hands_released)
+        if self.press_down > 0.0:
+            press = self._press_imp / env.dt          # mean press over the step, x M g
+            self._press_imp = 0.0
+            self.terms["press"] = -self.press_cost * press
+            pay -= self.press_cost * press
+            info["press"] = press
+        self.off_t = self.off_t + env.dt if (settled and abs(err) > self.off_gap) else 0.0
+        if self.off_t >= self.off_grace:
+            done, info["off_height"] = True, True
+        return r + pay, done, info
+
+
+class HarderPerturbed(CrouchWalk):
+    """crouch_walk with harder shoves: stronger (`push_scale` up to 0.8, the ladder's
+    push dial runs 0.6 -> 0.8) and in most episodes (`push_share`), at the whole depth
+    range from the start (crouch_walk has already widened it). Dropping the hips is
+    there to be used against them; the gate asks for more episodes kept up.
+
+    The rung is about staying up: an episode is a success if it survives, whatever its
+    mean height error (`success_err` off), and there is no off-height cutoff (`off_grace`
+    off). crouch_walk already taught it to go to the asked-for heights; the height
+    reward still pays for holding them. With both on (2026-11-17), 18 of 23 failures at
+    difficulty 0 were upright episodes a few cm off the height, so no episode type got
+    near the difficulty's 0.75 and it never left 0."""
+    name = "harder_perturbed"
+    push_scale = 0.8
+    push_share = 0.85
+    shikiri_share = 0.25
+    # no walking starts (Locomotion.walk_start, a 15% floor on the walk rungs): the
+    # policy has walked from a standing start since walk_forward, so a generator lead-in
+    # only hands it states it can reach itself, and episodes it didn't start (2026-11-17)
+    walk_start = (0.0, 0.0)
+    success_err = float("inf")
+    off_grace = float("inf")

@@ -247,7 +247,7 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
 # Solving takes ~1.3 s per height and body, too slow for training (a new body every
 # episode). data/crouch_postures.json (scripts/build_crouch_table.py) keeps a few
 # bodies' solves averaged, lengths divided by the body's scale k, so any body can
-# take one by scaling back: the training lead-in into a crouched walk (stages.py)
+# take one by scaling back: the training lead-in into a crouched walk (sumo/stages/)
 # and the gait's own trunk lean when crouched (Gait.lean_ref unset) both use it.
 TABLE_PATH = __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "data", "crouch_postures.json")
 _TABLE: dict = {}

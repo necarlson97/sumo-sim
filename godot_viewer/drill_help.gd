@@ -1,5 +1,5 @@
 extends Node3D
-## A strategy drill's helpers (sumo/stages.py Drills / DrillsAll), drawn as flat
+## A strategy drill's helpers (sumo/stages/ Drills / DrillsAll), drawn as flat
 ## Memphis marks in the gyoji's robe colour (the stage's doing, as the hint arrow and
 ## the press are; the squiggles and wobbles in the wrestler's own), each a ribbon with a
 ## paper edge like the icons' stickers:

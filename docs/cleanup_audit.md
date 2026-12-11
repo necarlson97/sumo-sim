@@ -34,7 +34,12 @@ their goldens pass (every commit then provably leaves training as it was).
   verdict: the never-passed hyperparameters (`--n-epochs`, `--gate-temp`, `--moe-balance`, `--floor-coef`,
   `--mirror-vf`, `--distil-lr`, `--difficulty-step` / `-window`): they are the knobs an A/B arm passes, not
   old paths. `--no-best` stays a flag (one-off runs keep best.zip by return).
-- Not yet: DRY helpers (§6) and the stages package (§7).
+- §6 so far: `sumo/ladder_log.py` (the train lines, 7 readers), `sumo/runs.py` (live.py's run lookups, 16
+  importers; `add_policy_args` / `policy_of`), `lower_priority` in `sumo/full_speed.py`; `$SUMO_POLICY_DIR`
+  makes the goldens hermetic. Still to do: `make_rung_env` (needs the rung table out of ladder.py), copy_policy,
+  the Godot launch helper, `--stage-set` parsing.
+- §7: `sumo/stages/` is a package (base, standing, locomotion, run, goto, bout, drills, recovery, registry),
+  every name re-exported; goldens unchanged. Not yet: Drills.evaluate per slot, SumoEnv's split.
 
 ---
 
