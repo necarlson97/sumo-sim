@@ -739,12 +739,12 @@ or unimitated override). ladder.py and train.py refuse an imitated help without 
 The observation layout is documented block by block at the top of `sumo/env.py` (`OBS_LAYOUTS`; a new
 block needs a layout, `observe`, and the mirror map in `sumo/mirror.py`; `scripts\check_layouts.py`,
 `scripts\check_mirror.py --stage drills_advanced`). Until 2026-12-08 the opponent was only their pelvis,
-CoM and effectors (hands, feet, head). Layout `v15_reach` adds two blocks, zero unless switched on (so
-the live policy acts and learns as before): `reach` (`$SUMO_REACH_OBS=1`: per hand, the vector to their
+CoM and effectors (hands, feet, head). Layout `v15_reach` adds two blocks (switched on for the live
+policy 2026-12-10; zero for older runs, `stages.SWITCHES`): `reach` (per hand, the vector to their
 nearest collider surface, its class belt / trunk / arm / leg / head, and the class held) and `opp_segs`
-(`$SUMO_OPP_SEGS=1`: every segment's joint point and its velocity, in my heading frame), after the
+(every segment's joint point and its velocity, in my heading frame), after the
 two-character papers (Won et al. 2021, SMPLOlympics, Zhang et al. 2023, Rhythm 2026). Layout `v16_self_segs`
-adds the same for my own body (`self_segs`, `$SUMO_SELF_SEGS=1`: positions beside the joint angles, which
+adds the same for my own body (`self_segs`: positions beside the joint angles, which
 Reda et al. 2020 found sped learning). A phase-1 A/B can train on a past rung (`ab_queue.py` spec
 `from_run`, e.g. the run rung from `runs/median_run`). Switching a block on under a policy that trained with it
 off is safe: on `--init`, train.py zeroes the first-layer weights (gate, experts, critic) of every input that
@@ -787,7 +787,9 @@ it costs the rest (full recipe, a guard against harm), and does it recover (prom
 deadline). Run them through the A/B queue, `scripts\ab_queue.py` (`add SPEC`, `status`, `wait NAME` in the
 background to hear the verdict, `run --dry`): one at a time in the order queued, several sessions each waiting on
 their own; it stops and relaunches the ladder, promotes, and keeps probation. The ladder's `$SUMO_*` switches
-live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads it).
+live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads it); an arm may set the ones in `ab_queue.SWITCHES`.
+A switch that wins is baked in (its value made the code's, the env read removed) and listed in `stages.SWITCHES`, so
+older runs still replay with it off; none are set now (2026-12-11).
 Don't write new `runs/probe/open/*_ab_run.ps1` pipelines.
 
 ## Can the legs swing a run? (muscle limits)

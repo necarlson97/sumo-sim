@@ -58,7 +58,7 @@
   "place_gain_jog": 0.22534733301958326,
   "stance_kv_jog": 0.1516068105221575,
   "support_gain_jog": 1.0713221337665013,
-  "torso_kp_jog": 2.6294447719849816,
+  "torso_kp_jog": 0.92,
   "lean_jog": 0.06313710949944445,
   "pitch_jog": -0.10964294179560895,
   "stride_lead": 0.5300625749731334,
@@ -105,6 +105,7 @@
    1.0
   ],
   "fixed": {},
-  "how": "tune_gait.py --space jog --mode tune --fidelity full --track-weight 2 --workers 14 --restarts 2 --minutes 100"
+  "how": "tune_gait.py --space jog --mode tune --fidelity full --track-weight 2 --workers 14 --restarts 2 --minutes 100",
+  "adopted": "torso_kp_jog 0.92 (was 2.6294) (the softer pelvis helper, A/B arm median_run_abH1, promoted 2026-12-06), run as $SUMO_GAIT_SET until 2026-12-11"
  }
 }

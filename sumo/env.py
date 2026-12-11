@@ -127,7 +127,7 @@ TOUCH_OBS = FOOT_OBS + 3 + 3 * len(EFFECTORS) + 2 * GRIP_OBS + 2 * HELD_OBS + 6
 #   that nearest collider's class, one-hot over REACH_CLASSES;
 #   the class of what this hand is holding of them, one-hot over REACH_CLASSES[1:] (the belt is
 #     the grip block's "mawashi"; all zero holding nothing).
-# All zero unless $SUMO_REACH_OBS=1 (stages.Stage.reach_obs), so it can be A/B'd.
+# All zero when stages.Stage.reach_obs is off (runs from before 2026-12-10: stages.apply_switches).
 REACH_CLASSES = ("belt", "trunk", "arm", "leg", "head")
 REACH_HAND = 3 + len(REACH_CLASSES) + len(REACH_CLASSES) - 1
 REACH_OBS = 2 * REACH_HAND
@@ -137,15 +137,15 @@ REACH_OBS = 2 * REACH_HAND
 # ablation lost most contact success). Each of OPP_SEGMENTS' frame origin (where it hangs from its
 # parent: waist root, spine, neck, shoulders, elbows, hips, knees, ankles; with the effectors, their
 # whole skeleton), relative to my heading origin, then 0.3 x each one's velocity, in my heading frame.
-# All zero without an opponent, and unless $SUMO_OPP_SEGS=1 (stages.Stage.opp_segs).
+# All zero without an opponent, or with stages.Stage.opp_segs off (as reach_obs).
 OPP_SEGMENTS = ("pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
                 "thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r")
 OPP_SEG_OBS = 6 * len(OPP_SEGMENTS)
 # My own skeleton (added 2026-12-08; SumoEnv._self_seg_obs): the same 14 joint points and velocities for my own
 # body, in my heading frame. The self block has every joint angle, so this says nothing new, only says it as
 # positions: Reda et al. 2020 found Cartesian positions added to joint angles sped the Humanoid's learning (same
-# final level); DeepMimic and its line observe per-link positions. All zero unless $SUMO_SELF_SEGS=1
-# (stages.Stage.self_segs).
+# final level); DeepMimic and its line observe per-link positions. All zero with
+# stages.Stage.self_segs off (as reach_obs).
 SELF_SEG_OBS = OPP_SEG_OBS
 # kimarite.PARTS -> REACH_CLASSES (hands count as the arm, feet as the leg)
 _REACH_OF_PART = {MAWASHI: 0, TORSO: 1, ARM: 2, HAND: 2, LEG: 3, FOOT: 3, HEAD: 4}
@@ -1506,7 +1506,7 @@ class SumoEnv(gym.Env):
         """REACH_OBS for wrestler i (see the layout note at the top)."""
         out = np.zeros(REACH_OBS)
         tab = self._reach_geoms[i] if len(self.wrestlers) > 1 else None
-        if not tab or not self.stage.reach_obs:          # off: $SUMO_REACH_OBS (stages.Stage.reach_obs)
+        if not tab or not self.stage.reach_obs:          # off: an older run (stages.Stage.reach_obs)
             return out
         d = self.data
         w, u = self.wrestlers[i], self.wrestlers[1 - i]
@@ -1552,13 +1552,13 @@ class SumoEnv(gym.Env):
 
     def _opp_seg_obs(self, i: int, hp, hv) -> np.ndarray:
         """OPP_SEG_OBS for wrestler i (see the layout note at the top)."""
-        if len(self.wrestlers) < 2 or not self.stage.opp_segs:     # off: $SUMO_OPP_SEGS
+        if len(self.wrestlers) < 2 or not self.stage.opp_segs:     # off: an older run (Stage.opp_segs)
             return np.zeros(OPP_SEG_OBS)
         return self._segs(1 - i, hp, hv)
 
     def _self_seg_obs(self, i: int, hp, hv) -> np.ndarray:
         """SELF_SEG_OBS for wrestler i (see the layout note at the top)."""
-        if not self.stage.self_segs:                               # off: $SUMO_SELF_SEGS
+        if not self.stage.self_segs:                               # off: an older run (Stage.self_segs)
             return np.zeros(SELF_SEG_OBS)
         return self._segs(i, hp, hv)
 

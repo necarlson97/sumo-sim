@@ -21,7 +21,7 @@ A spec (JSON; paths relative to the spec's folder):
      "phase": "behaviour" | "cost",         # phase 1 (never promotes) or phase 2 (promotes the winner)
      "question": "...",                     # one line, for the log
      "control": "c",
-     "arms": {"c": {}, "e": {"switches": {"SUMO_ELBOW_BEND": "45"}, "args": ["--ent-coef", "0.003"]}},
+     "arms": {"c": {}, "e": {"switches": {"SUMO_GAIT_SET": "torso_kp_jog=1.2"}, "args": ["--ent-coef", "0.003"]}},
      "steps": 5000000,                      # per arm (default 5M)
      "evals": [{"name": "run", "stage": "run"},
                {"name": "ramp_easy", "stage": "run", "episodes": 30,          # per eval body
@@ -84,8 +84,10 @@ LIVE = os.path.join(ROOT, "runs", "_live")
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 LADDER_PS1 = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches.ps1")
 OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
-# Switches outside stages.SWITCHES that training reads too
-EXTRA_SWITCHES = ["SUMO_GAIT_SET"]
+# The $SUMO_* switches training reads that an arm may set (the stage switches that won their A/Bs
+# were baked in 2026-12-11: stages.SWITCHES keeps them for replaying older runs). A new switch an
+# A/B tries is read from the environment in the code it changes and listed here.
+SWITCHES = ["SUMO_GAIT_SET"]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
@@ -125,13 +127,8 @@ def note(msg: str):
 
 
 def switch_names() -> list[str]:
-    """Every $SUMO_* switch: stages.SWITCHES (read from the source: importing stages would apply
-    this process's environment), the extras, and whatever switches.json has."""
-    src = open(os.path.join(CODE, "sumo", "stages.py"), encoding="utf-8").read()
-    block = src[src.index("\nSWITCHES = {"):]
-    block = block[:block.index("\n}")]
-    names = re.findall(r'"(SUMO_[A-Z0-9_]+)":', block)
-    return sorted(set(names) | set(EXTRA_SWITCHES) | set(read_switches()))
+    """Every $SUMO_* switch: SWITCHES and whatever switches.json has."""
+    return sorted(set(SWITCHES) | set(read_switches()))
 
 
 def read_switches() -> dict:
@@ -346,7 +343,7 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
             err.append(f"arm {a!r}: letters and digits only")
         for k in (d.get("switches") or {}):
             if k not in known:
-                err.append(f"arm {a}: unknown switch {k} (stages.SWITCHES, {EXTRA_SWITCHES})")
+                err.append(f"arm {a}: unknown switch {k} (ab_queue.SWITCHES: {SWITCHES})")
         if not isinstance(d.get("args", []), list):
             err.append(f"arm {a}: args is a list")
     evs = spec.get("evals") or []
@@ -577,7 +574,7 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
             say(f"[dry]   train.py {p['args']}")
         say(f"[dry] evals {[e['name'] for e in spec['evals']]} on rows start + {list(arms)}; probes "
             f"{[p['name'] for p in spec.get('probes') or []]}; decide {spec['decide']}")
-        say(f"[dry] then: " + ("no promotion (phase 1)" + (f"; on a pass, queue {spec['next']}" if spec.get('next') else "")
+        say("[dry] then: " + ("no promotion (phase 1)" + (f"; on a pass, queue {spec['next']}" if spec.get('next') else "")
                                 if spec["phase"] == "behaviour" else
                                 "promote the winner" + (f", probation {spec['probation']['chunks']} chunks"
                                                         if spec.get('probation') else "")))

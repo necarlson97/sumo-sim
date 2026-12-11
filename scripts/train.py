@@ -678,7 +678,7 @@ def silence_flat_inputs(model, cols, quiet: bool = False):
     too, sumo/policy_net.py) on inputs `cols` that never varied while this policy trained (its
     normalizer's variance ~0 at mean ~0): an input that is always zero gets no gradient, so those
     weights are still whatever the network started with. Silent, the input starts as a new input
-    does (load_init) once a switch turns it on ($SUMO_OPP_SEGS, $SUMO_REACH_OBS, ...) and is learned
+    does (load_init) once a block turns on (opp_segs, reach_obs, ... did 2026-12-10) and is learned
     from there; with random weights it would push noise into every action the moment it did.
     Changes nothing the policy does now (those inputs are zero). silence_unseen_opponent is the
     older special case (no opponent ever seen)."""

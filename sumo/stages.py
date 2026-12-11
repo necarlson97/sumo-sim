@@ -296,27 +296,27 @@ class Stage:
     # set by the ladder's evals (ladder.evaluate): a stage may then draw its starts so every
     # eval body meets the same, evenly spread set (Recover), not luck of the draw
     judging = False
-    # Early cut (2026-12-04, $SUMO_EARLY_CUT=1, training only): a stage whose success is settled
+    # Early cut (2026-12-04, on since; training only): a stage whose success is settled
     # well before max_time sets `cut` in task_reward, and SumoEnv ends the episode there as a
     # timeout (truncated, not terminated), so the rollouts bootstrap the rest with the critic's
     # value (worker_rollouts: as at max_time), no reward of ours standing in for it. `cut_keep` of
     # the episodes (drawn by `cut_draw` at reset) run on to max_time, keeping the critic's value of
     # what comes after grounded in real returns; judged episodes are never cut.
-    early_cut = os.environ.get("SUMO_EARLY_CUT", "") == "1"
-    # the reach inputs ($SUMO_REACH_OBS=1, 2026-12-08; env REACH_OBS): off, the block stays zero, so a
-    # policy's (zero) weights on it get no gradient and it acts and learns as before the block existed
-    reach_obs = os.environ.get("SUMO_REACH_OBS", "") == "1"
-    # the opponent's skeleton ($SUMO_OPP_SEGS=1, 2026-12-08; env OPP_SEG_OBS): off, zero, as reach_obs
-    opp_segs = os.environ.get("SUMO_OPP_SEGS", "") == "1"
-    # my own skeleton as positions ($SUMO_SELF_SEGS=1, 2026-12-08; env SELF_SEG_OBS): off, zero, as reach_obs
-    self_segs = os.environ.get("SUMO_SELF_SEGS", "") == "1"
+    early_cut = True
+    # the reach inputs (2026-12-08; env REACH_OBS): off (runs from before, `apply_switches`), the block
+    # stays zero, so a policy's (zero) weights on it get no gradient and it acts and learns as before it existed
+    reach_obs = True
+    # the opponent's skeleton (2026-12-08; env OPP_SEG_OBS): off, zero, as reach_obs
+    opp_segs = True
+    # my own skeleton as positions (2026-12-08; env SELF_SEG_OBS): off, zero, as reach_obs
+    self_segs = True
     cut_keep = 0.25
     cut = False
     _cuttable = False
     ep_type: str | None = None
     pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
 
-    # Rise pace label (2026-12-04, $SUMO_RISE_PACE=M/S, 0 / unset: off): from a shikiri start
+    # Rise pace label (2026-12-04, 0: off): from a shikiri start
     # (`_paces`), the feet's height targets (heading frame, relative to the pelvis: the legs'
     # extension, so the rise) are labelled toward a track that follows the policy's own command
     # but extends at most `rise_pace` m/s, for `pace_window` s. The policies learned "stand at
@@ -325,7 +325,7 @@ class Stage:
     # A label (weight `pace_weight`, merged into the intent label's row), nothing carried out:
     # the policy's targets still go where it asks. Only steps asking faster than the track are
     # labelled, and only those two dims.
-    rise_pace = float(os.environ.get("SUMO_RISE_PACE", "") or 0.0)
+    rise_pace = 0.7                  # m/s
     pace_window = 1.5                # s from the start
     pace_weight = 1.0                # (0.5 for the retrain's chunks 8-11: the launch slowed only 2.36 -> 2.17 m/s)
     _pace_z = None
@@ -894,7 +894,7 @@ class Locomotion(Stage):
     still_tol = 0.2
     alive_bonus = 0.1
     track_weight = 0.8
-    # Tracking's shape below the asked speed (2026-12-05, Run's $SUMO_RUN_TRACK_POW=P while A/B'd, 1 = linear):
+    # Tracking's shape below the asked speed (2026-12-05, Run's track_power P, 1 = linear):
     # the paid tracking is (1 - shortfall / asked) ** P there, so at P 2 half the asked speed pays a quarter,
     # not half (the run rung's ~1.35 m/s plateau at 2.5 asked earned over half pay, safely). Above the asked
     # speed and sideways drift as before; info "track" stays the linear one, so gates compare across arms.
@@ -1802,7 +1802,7 @@ class HarderPerturbed(CrouchWalk):
 
 
 def _run_head(v: str) -> tuple:
-    """$SUMO_RUN_HEAD "WINDOW,ALLOW" -> (head_window s, head_allow); "" = off (0, 0: the per-step head cost)."""
+    """A run_info "SUMO_RUN_HEAD" "WINDOW,ALLOW" -> (head_window s, head_allow); "" = off (0, 0: the per-step head cost)."""
     x = [float(t) for t in str(v or "").split(",") if t.strip()]
     return (x[0], x[1] if len(x) > 1 else 0.0) if x else (0.0, 0.0)
 
@@ -1948,11 +1948,11 @@ class Run(Pushes, Locomotion):
     _top_seg = -1                    # which target segment asks the top band (-1: none)
     _seg = 0
     _in_top = False
-    track_power = float(os.environ.get("SUMO_RUN_TRACK_POW", "") or 1.0)   # (Locomotion.track_power)
-    # The head cost on sustained jitter only (2026-12-06, $SUMO_RUN_HEAD="WINDOW,ALLOW" while A/B'd, off by default;
+    track_power = 3.0                # (Locomotion.track_power; 2026-12-05, won its A/B)
+    # The head cost on sustained jitter only (2026-12-06, won its A/B; 0, 0 is the per-step cost;
     # Stage.head_window / head_allow, as drills_simple): the per-step cost's floor standing is ~1.9 of its cap 4
     # (-0.19 a step), ~3.7 past 2.2 m/s, so it taxes time (a lunge's head cost ~ its launch pay) more than jitter
-    head_window, head_allow = _run_head(os.environ.get("SUMO_RUN_HEAD", ""))
+    head_window, head_allow = 1.5, 2.0
 
 
     def shape_action(self, env, a):
@@ -2347,14 +2347,14 @@ class GotoFacing(Stage):
     # failed: replays/saved_goto_facing_fail_20261129_104201.json)
     deadline_turn = np.radians(90.0)
     hold_share = 0.9
-    # Capture shaping (2026-12-03, on with $SUMO_GOTO_CAPTURE=1 while A/B'd): Recover's term, a
+    # Capture shaping (2026-12-03, won its A/B): Recover's term, a
     # potential cap_phi x exp(-k+ / cap_scale) on the XCoM's distance past the feet (recover.xcom_k,
     # x leg length), so losing balance costs the step it happens and the footstep that catches it
     # pays it back. Measured on the gate's episodes (H 1): about half of all footsteps were catch
     # steps (XCoM already past the feet at the lift), the policy tipping toward the spot and
     # catching itself. Standing balanced, a potential costs (1 - gamma) x itself a step, so
     # `alive` rises by that much while it is on, keeping every upright step's pay as before.
-    capture = os.environ.get("SUMO_GOTO_CAPTURE", "") == "1"
+    capture = True
     cap_phi = 10.0                   # recover's
     cap_scale = 0.1
 
@@ -2814,11 +2814,11 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     _goal_ep = False                 # this episode gets the goal spot (hand-hold)
     b_height = (0.8, 1.0)            # B's asked-for hip height, x standing
     shikiri_share = 0.25
-    # Capture shaping (2026-12-04, on with $SUMO_GOTO_CAPTURE=1 while A/B'd): GotoFacing's (Recover's
+    # Capture shaping (2026-12-04, won its A/B): GotoFacing's (Recover's
     # term), so tipping past the feet costs the step it happens and the footstep that catches it
     # pays it back; `alive` rises by (1 - gamma) x cap_phi while on (a balanced step pays as before),
     # and _full_pay with it (a win's rest-of-episode pay)
-    capture = os.environ.get("SUMO_GOTO_CAPTURE", "") == "1"
+    capture = True
     cap_phi = 10.0
     cap_scale = 0.1
     # early cut (Stage.early_cut): `cut_after` s after first touching them (success is settled
@@ -5487,33 +5487,34 @@ def help_problems(stage: str, imitate: float, helped: bool = True) -> list[str]:
 
 
 # ======================================================================
-# Environment switches (2026-12-04): stage settings a run turns on through $SUMO_* (read as
-# class attributes at import). train.py records the ones it ran with in run_info.json
+# Former switches (2026-12-04 to 2026-12-11): stage settings that were A/B'd through $SUMO_* and
+# won, now always on (their class attributes). train.py records them in run_info.json
 # ("switches", `switches_now`), and live.py applies a run's to its own stages (`apply_switches`),
-# so the viewer's episodes are trained ones: cut where training cuts them, with the walk command
-# and reward the run trains on. {env var: [(stage class, attribute, parse)]}
+# so a run from before one was on (no "switches" there, or the var absent) plays with it off, as it
+# trained. {var: (value now, [(stage class, attribute, parse)])}
 SWITCHES = {
-    "SUMO_EARLY_CUT": [(Stage, "early_cut", lambda v: v == "1")],
-    "SUMO_GOTO_CAPTURE": [(GotoFacing, "capture", lambda v: v == "1"),
-                          (GotoOpponent, "capture", lambda v: v == "1")],
-    "SUMO_RISE_PACE": [(Stage, "rise_pace", lambda v: float(v or 0.0))],
-    "SUMO_RUN_TRACK_POW": [(Run, "track_power", lambda v: float(v or 1.0))],
-    "SUMO_RUN_HEAD": [(Run, "head_window", lambda v: _run_head(v)[0]), (Run, "head_allow", lambda v: _run_head(v)[1])],
-    "SUMO_REACH_OBS": [(Stage, "reach_obs", lambda v: v == "1")],
-    "SUMO_OPP_SEGS": [(Stage, "opp_segs", lambda v: v == "1")],
-    "SUMO_SELF_SEGS": [(Stage, "self_segs", lambda v: v == "1")],
+    "SUMO_EARLY_CUT": ("1", [(Stage, "early_cut", lambda v: v == "1")]),
+    "SUMO_GOTO_CAPTURE": ("1", [(GotoFacing, "capture", lambda v: v == "1"),
+                                (GotoOpponent, "capture", lambda v: v == "1")]),
+    "SUMO_RISE_PACE": ("0.7", [(Stage, "rise_pace", lambda v: float(v or 0.0))]),
+    "SUMO_RUN_TRACK_POW": ("3", [(Run, "track_power", lambda v: float(v or 1.0))]),
+    "SUMO_RUN_HEAD": ("1.5,2.0", [(Run, "head_window", lambda v: _run_head(v)[0]),
+                                  (Run, "head_allow", lambda v: _run_head(v)[1])]),
+    "SUMO_REACH_OBS": ("1", [(Stage, "reach_obs", lambda v: v == "1")]),
+    "SUMO_OPP_SEGS": ("1", [(Stage, "opp_segs", lambda v: v == "1")]),
+    "SUMO_SELF_SEGS": ("1", [(Stage, "self_segs", lambda v: v == "1")]),
 }
 
 
 def switches_now() -> dict:
-    """The switches set in this process's environment ({var: value}, set ones only)."""
-    return {k: os.environ[k] for k in SWITCHES if os.environ.get(k, "")}
+    """The former switches as this code runs them ({var: value}), for run_info.json."""
+    return {k: v for k, (v, _) in SWITCHES.items()}
 
 
 def apply_switches(stage, switches: dict) -> None:
     """Set `stage`'s switch attributes as `switches` (a run's run_info "switches") has them,
     every switch absent there back to off; before the stage's reset."""
-    for var, targets in SWITCHES.items():
+    for var, (_, targets) in SWITCHES.items():
         v = str(switches.get(var, "") or "")
         for cls, attr, parse in targets:
             if isinstance(stage, cls):
