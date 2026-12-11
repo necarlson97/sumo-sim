@@ -1,0 +1,61 @@
+{
+"case": {
+"id": "recover.catch_side.top",
+"stage": "recover",
+"type": "catch_side",
+"dials": {
+"tip": 0.35,
+"lean": 0.3,
+"angle": 30.0,
+"reach": 0.3,
+"release": 0.0,
+"hand_hold": 0.0,
+"body": 1.0
+}
+},
+"pins": {
+"driver": "0ecec8ec7ff1fb5b",
+"stand_perturbed": "84769d130ce2008b",
+"harder_perturbed": "8592db8a674e7987",
+"goto_opponent": "6bc16a8d7f3def63",
+"run": "6b8ebb912e125abb"
+},
+"steps": 150,
+"seed": 7,
+"lines": [
+"reset 90ed3e729917 recover",
+"756f04302172 0x1.0ce3fa222d280p+1 00 bdf4d3843a47 -",
+"807a16fb545a 0x1.91ce1dab2031cp+0 00 5958448d1d72 -",
+"72eb23a64264 0x1.9efd4d1e2438fp+0 00 479947adb417 -",
+"247f00e5fdaa 0x1.cc906c84417ebp+0 00 31faf1afcd7a -",
+"6e68f9e2838a 0x1.b4fc841aa6084p+0 00 e9ab791fd244 -",
+"f1a9158b3c13 0x1.81cf4b40e56fep+0 00 e365f29b9645 -",
+"89331759c4e4 0x1.8a5bf53c03d88p+0 00 92db47f43d42 -",
+"fd1706adbe55 0x1.cbb435f97c7bcp+0 00 1660a1d8a085 -",
+"1d3a47824b59 0x1.b085b2a493a60p+0 00 3109ac72e572 -",
+"ad226fa37643 0x1.90a3678b3dde8p+0 00 2c529a8a496e -",
+"007b7ab8b220 0x1.926676d16033cp+0 00 4c0f8f08e6ed -",
+"0e71931b3966 0x1.96b0a6a7b4572p+0 00 771800baafd1 -",
+"f5ab6c9089d2 0x1.96fd54acd4320p+0 00 77cceaa170a8 -",
+"3d53eb5a7ad4 0x1.949d20c5f593ap+0 00 d063e946ba8e -",
+"f27d1adc0987 0x1.91f18724eef9dp+0 00 ecab9964cd54 -",
+"13288b80c36c 0x1.8ff910351b37cp+0 00 178faa0c53de -",
+"9ac82772068b 0x1.c02b1dbd08a5ap+0 00 402f8ea0c123 -",
+"aeeb6013ac6a 0x1.848b5252c9faap+0 00 54349535d1b3 -",
+"217535492a57 0x1.85e3b9983e882p+0 00 202a1e2e385d -",
+"342a76bed1fc 0x1.8866d17f7eb02p+0 00 66817bac8400 -",
+"ce48a3dc9726 0x1.86d3b291f900ep+0 00 408c6183b5ba -",
+"99081a3fd8fb 0x1.869989cd91d38p+0 00 7c5fa68df953 -",
+"b763a221e2e5 0x1.84e03ef57bf28p+0 00 e881cc7be7ea -",
+"f5bae187b271 0x1.830e471182daep+0 00 32d18da45683 -",
+"59eaf1ace6f0 0x1.833ce4b8af54bp+0 00 87978886d7e8 -",
+"8d060bd3906c 0x1.84b2d42b9b724p+0 00 20fb4d6c3d7f -",
+"c5123880a619 0x1.86f90a10a7de0p+0 00 3841214b3c3f -",
+"4ee9fea617ab 0x1.88dc9b3830b07p+0 00 f1ea3e65e04c -",
+"cdad47ea63fd 0x1.886c463a8024cp+0 00 35b2085857f5 -",
+"f46ee9de68de 0x1.8682982abe316p+0 00 330a4b3154b4 -",
+"be907abeec07 0x1.83e6d9cbad5b4p+0 00 616bed3ebfeb -",
+"8f32e8336f16 -0x1.4003f3064c409p+3 10 9d06bfe22b64 -",
+"replay 0e51961ae837"
+]
+}

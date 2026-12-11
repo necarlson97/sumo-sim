@@ -36,3 +36,6 @@ sound/.freesound_key
 
 # the policies and ladder state from before the multi-expert migration (docs/multi_expert.md), kept whole
 !runs/pre_multi_expert*/*
+
+# golden trajectories: the policies they were pinned with (tests/golden.py --pin), 10-30 MB each
+tests/.pinned/

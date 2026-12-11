@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=9
+pytest-cov
+coverage>=7.10   # 'patch = subprocess' in .coveragerc
+vulture

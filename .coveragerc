@@ -1,0 +1,17 @@
+# coverage of the training code: .venv\Scripts\python.exe -m coverage run -m pytest; then
+# coverage combine; coverage html (runs/coverage/html). Subprocesses (check scripts, train.py's
+# workers) are followed (`patch = subprocess`, multiprocessing).
+[run]
+source = sumo
+         scripts
+concurrency = multiprocessing,thread
+patch = subprocess
+parallel = true
+data_file = runs/coverage/.coverage
+
+[report]
+skip_empty = true
+precision = 1
+
+[html]
+directory = runs/coverage/html

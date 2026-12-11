@@ -972,3 +972,14 @@ the viewer (same time, paused state and window spot, via `--state`) when
 `godot_viewer/` or `assets/` files change (`--no-restart` to stop that); `--render`
 makes `voiceover/<name>/<name>.webm` instead, `--pick N` skips the menu. The
 service-account key is `voiceover/my-claude-*.json` (gitignored).
+
+## Tests (pytest, goldens, coverage)
+
+`tests/README.md` is the reference. `.venv\Scripts\python.exe -m pytest -m "not slow and not golden"` is quick,
+plain `-m pytest` is everything (~13 min). **Golden trajectories** (`tests/golden.py`): every stage x episode type x
+its rung's bottom / top dials, 3 s from a fixed seed with pinned policies (`tests/.pinned/`, `golden.py --pin`) under
+the pinned switches (`tests/golden_switches.json`), each step's observation, reward, ending, info and imitation
+target digested. A change meant to change nothing (cleanup, a switch baked in at its live value, an optimization)
+must leave them green; a behaviour change rewrites the ones it touches (`golden.py --update -k ID`) in the same
+commit, saying why. Coverage: `.venv\Scripts\python.exe -m coverage run -m pytest` (follows subprocesses), then
+`coverage combine` and `coverage html` (`runs/coverage/html`). The clean-up audit is `docs/cleanup_audit.md`.

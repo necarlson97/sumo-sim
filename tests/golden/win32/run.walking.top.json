@@ -1,0 +1,38 @@
+{
+"case": {
+"id": "run.walking.top",
+"stage": "run",
+"type": "walking",
+"dials": {
+"speed": 0.4,
+"accel": 1.6,
+"push": 0.3,
+"lunge": 0.15,
+"body": 1.0
+},
+"intent_label": 0.5
+},
+"pins": {
+"driver": "0ecec8ec7ff1fb5b",
+"stand_perturbed": "84769d130ce2008b",
+"harder_perturbed": "8592db8a674e7987",
+"goto_opponent": "6bc16a8d7f3def63",
+"run": "6b8ebb912e125abb"
+},
+"steps": 150,
+"seed": 7,
+"lines": [
+"reset 26c6b987f761 run",
+"da65fb661e21 0x1.bcbbfdd4b459ap-3 00 c9fa82f97550 fb6d4077cac0",
+"151f63e368c3 0x1.a951bdb203705p-2 00 7c9531c9ad6d ce77bc935b1d",
+"0407b45a9bf1 0x1.a28d9587ec912p-2 00 3e40041034a6 bad5bb391d88",
+"2748d0cf4378 0x1.b408b677c1866p-2 00 a5d334ba9b24 59c675bc15ec",
+"031a6e70bb30 0x1.21ed91cdfda96p-2 00 168abf7c04b2 6fb2947221f5",
+"990caf26ba62 0x1.772d8b385d530p-2 00 5521cec0fc4a 796a25bd4d2a",
+"a4763d473d3f 0x1.8e994a5375f1ep-2 00 c4ce58c5a420 0e69980aa79e",
+"19b3b0dc4b3a 0x1.ccb57c7734ca9p-2 00 c538c2a1937a 338b72ac674d",
+"da34c4027c2a 0x1.ff54eadccddbbp-2 00 d0d2a6bff2e7 f26e062ed1ca",
+"a7d8e08ff321 -0x1.4000000000000p+3 10 0d116dd8620d 9dc814ca7216",
+"replay 570d1d633561"
+]
+}
