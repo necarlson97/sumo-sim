@@ -64,6 +64,13 @@ def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
     return trunc and not term          # survived to the time limit
 
 
+def no_result(info: dict) -> bool:
+    """An episode that counts neither way (since 2026-12-10): dodge's B finishing itself
+    before it got to me (stages.Drills.evaluate's "hiwaza"). The difficulty adapter and
+    the teachers leave it out; the gate (ladder._episodes) runs another seed in its place."""
+    return bool(info.get("hiwaza"))
+
+
 def dial_values(dials: dict, difficulty: float) -> dict[str, float]:
     """Each dial's value at this difficulty: {name: lo + (hi - lo) x difficulty}, past 1
     for the OVERSHOOT dials only (the rest hold at hi)."""

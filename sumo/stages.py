@@ -3811,6 +3811,12 @@ class Drills(ShikiriStart, OpponentStage):
     # far 9/48 (17), far + clear 1.0 17/48 (15) with touches past the limit 10 vs 21; unhelped far 2/48
     dodge_clear = 1.0                # m off B's line: the side-step's goal
     dodge_back = 0.35                # m/s along B's line, away from B, with the side-step (give ground)
+    # (since 2026-12-10) with my pelvis within `dodge_edge` m of the bales the cue's part toward them is
+    # taken out and it steps along them at `dodge_strafe` m/s at least, the way nearest the side-step: the
+    # back step aimed A at its own bales (the hand-hold starts A `hh_dodge_edge` 0.6 m inside them), and
+    # within 0.5 m of them the cue asked 0.47 of its 0.49 m/s outward (24 helped episodes, 2026-12-10), so
+    # helped and labelled steps walked A out. Taking that part out alone left ~0.14 m/s: standing at the edge
+    dodge_edge = 0.5
     dodge_gait_force = True
     _dodge_sign = 0.0
     charge_dist = (2.2, 2.8)       # m apart at the start, so B is up to speed when it arrives
@@ -3968,8 +3974,18 @@ class Drills(ShikiriStart, OpponentStage):
         s = self._dodge_side(off)
         if s * off >= self.dodge_clear:
             return None
+        w = s * self.dodge_strafe * n + self.dodge_back * u          # world
+        r = float(np.linalg.norm(me))
+        if env.cfg.ring_radius - r <= self.dodge_edge and r > 1e-6:  # at my bales: along them, never out
+            o = me / r
+            w = w - max(0.0, float(w @ o)) * o
+            t = np.array([-o[1], o[0]])
+            side = float(t @ (s * n)) or float(t @ w) or 1.0
+            t = t * np.sign(side)                                    # the bales' way nearest my side-step
+            along = float(w @ t)
+            w = w + (max(along, self.dodge_strafe) - along) * t      # a full side-step's speed along them
         _, Rh, _ = env.me.heading(d)
-        v = Rh.T @ np.array([*(s * self.dodge_strafe * n + self.dodge_back * u), 0.0])
+        v = Rh.T @ np.array([*w, 0.0])
         return v[:2]
 
     def _dodge_side(self, off: float) -> float:
@@ -4878,6 +4894,7 @@ class Drills(ShikiriStart, OpponentStage):
 
     def evaluate(self, env):
         from . import kimarite
+        from .strategies import SELF_INFLICTED
         self.terms = {}
         d = env.data
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
@@ -4907,6 +4924,15 @@ class Drills(ShikiriStart, OpponentStage):
                 kim, feats = kimarite.classify(env, 0)
                 win = self.tracker.fits(kim, feats)
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
+                # dodge: B finished itself before it got to me (a hiwaza, strategies' docstring: an untouched,
+                # SELF_INFLICTED finish before `reached`) is neither prize nor loss (since 2026-12-10): with
+                # off_slot_rest 0 it forfeited dodge's standing pay, and B's walk falls on its own once A is
+                # out of its way (12/48 helped episodes, the strafe probe above)
+                hiwaza = (self.slot == "dodge" and not win and not self.tracker.reached
+                          and kim in SELF_INFLICTED)
+                if hiwaza:
+                    off = 1.0
+                    info["hiwaza"] = True
                 # a win: win_bonus plus full pay with no end (since 2026-12-08; until then only to max_time).
                 # A time-up is truncated and bootstrapped with the critic's value, which for a stall
                 # (holding them part-lifted, standing on them) is its pay with no end, so a win paying

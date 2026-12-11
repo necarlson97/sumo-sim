@@ -206,6 +206,8 @@ class DifficultyCallback(BaseCallback):
             if key not in self.changed_at or began < self.changed_at[key]:
                 continue                    # begun before its difficulty last changed (or unknown type)
             trunc = bool(info.get("TimeLimit.truncated", False))
+            if diff_mod.no_result(info):        # (counts neither way: dodge's B finishing itself)
+                continue
             self.n_eps += 1
             rate = self.adapter.add(diff_mod.episode_success(self.stage, not trunc, trunc, info), kind)
             if rate is None:
@@ -260,7 +262,7 @@ class RehearseTeacherCallback(BaseCallback):
                 continue
             info = infos[i]
             st = info.get("stage")
-            if st is None:
+            if st is None or diff_mod.no_result(info):
                 continue
             trunc = bool(info.get("TimeLimit.truncated", False))
             if self.teacher.add(st, diff_mod.episode_success(st, not trunc, trunc, info)):
@@ -451,6 +453,8 @@ class TeacherCallback(BaseCallback):
                 continue
             info = infos[i]
             kind, ep = info.get(self.key), info.get("episode")
+            if diff_mod.no_result(info):        # (counts neither way: dodge's B finishing itself)
+                continue
             trunc = bool(info.get("TimeLimit.truncated", False))
             ok = diff_mod.episode_success(self.stage, not trunc, trunc, info)
             self.recent.append((kind, ok, ep["l"] if ep else 0))

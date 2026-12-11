@@ -346,6 +346,8 @@ def best_of(stage):
 
 
 success = difficulty.episode_success
+NO_RESULT_TRIES = 4             # _episodes: runs of an eval episode while it ends with no result
+NO_RESULT_RESEED = 1_000_000    # seed step between those runs (past every eval seed)
 
 
 WRESTLER: str | None = None     # body to climb with ('median' or a roster id); None = default body
@@ -457,18 +459,25 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None, keep=(), body
     kinds = list(kinds or [None] * len(seeds))
     nominal = env.stage.episode_types() if any(kinds) else {}
     recs = []
-    for seed, kind in zip(seeds, kinds):
-        if setup:
-            setup(seed)
-        env.stage.force_type = kind
-        obs, _ = env.reset(seed=seed)
-        vals = {}
-        while True:
-            obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
-            for k, v in info.items():
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    vals.setdefault(k, []).append(v)
-            if term or trunc:
+    for seed0, kind in zip(seeds, kinds):
+        # an episode that counts neither way (difficulty.no_result: dodge's B finishing itself) is
+        # run again on another seed of the same type, up to NO_RESULT_TRIES times (the last kept),
+        # so the batch's size and strata stay as planned (gate.paired lines evals up by them)
+        for k_try in range(NO_RESULT_TRIES):
+            seed = seed0 + NO_RESULT_RESEED * k_try
+            if setup:
+                setup(seed)
+            env.stage.force_type = kind
+            obs, _ = env.reset(seed=seed)
+            vals = {}
+            while True:
+                obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
+                for k, v in info.items():
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        vals.setdefault(k, []).append(v)
+                if term or trunc:
+                    break
+            if not difficulty.no_result(info):
                 break
         recs.append((kind, float(success(stage, term, trunc, info)),
                      {k: float(np.mean(v)) for k, v in vals.items()}))
@@ -484,6 +493,8 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None, keep=(), body
 # 3 (2026-11-24): the sequential gate; a body's later batches go on after its first
 # (episode i of body b is seed 10_000 + 1_000 b + i whatever the batch), and every batch
 # is its own stratified type_schedule, so each prefix of batches is a stratified eval.
+# (Not bumped 2026-12-10 for the no-result reruns, _episodes: only dodge episodes whose B finished
+# itself changed, so drills_advanced baselines from before may count a few of those as failures.)
 EVAL_SEEDS = 3
 
 
