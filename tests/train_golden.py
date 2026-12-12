@@ -4,7 +4,10 @@ driver with a fixed seed, and the weights and normalizer it ends with digested. 
 to change nothing (sumo/symmetric_ppo.py, sumo/worker_rollouts.py, scripts/train.py) must leave the digest as
 it was; the environment's goldens (golden.py) don't reach the PPO update.
 
-    .venv\\Scripts\\python.exe tests\\train_golden.py --update | --check
+    .venv\\Scripts\\python.exe tests\\train_golden.py --update | --redigest | --check
+
+--update freezes today's ladder line; --redigest keeps the frozen line and files and only runs it again (a
+behaviour change in the environment or trainer, not in the ladder's command).
 """
 from __future__ import annotations
 
@@ -108,9 +111,9 @@ def check() -> str | None:
     return None if got == g["digest"] else f"{got} vs {g['digest']}"
 
 
-def update(base: list[str] | None = None) -> dict:
+def update(base: list[str] | None = None, files: dict | None = None) -> dict:
     base = base or ladder_args()
-    files = frozen_files(base)
+    files = frozen_files(base) if files is None else files
     g = {"base": base, "files": files, "pins": golden.pins(), "digest": run_frozen(base, files)}
     os.makedirs(golden.GOLDEN_DIR, exist_ok=True)
     with open(PATH, "w") as f:
@@ -121,6 +124,10 @@ def update(base: list[str] | None = None) -> dict:
 if __name__ == "__main__":
     if "--update" in sys.argv:
         print(update()["digest"])
+    elif "--redigest" in sys.argv:
+        with open(PATH) as f:
+            old = json.load(f)
+        print(update(old["base"], old["files"])["digest"])
     elif "--twice" in sys.argv:          # is it deterministic at all?
         b = ladder_args()
         f = frozen_files(b)

@@ -50,6 +50,11 @@
   "--wrestler",
   "median"
  ],
+ "files": {
+  "--rehearse-remember": {
+   "goto_opponent": 0.76
+  }
+ },
  "pins": {
   "driver": "0ecec8ec7ff1fb5b",
   "stand_perturbed": "84769d130ce2008b",
@@ -58,13 +63,8 @@
   "run": "6b8ebb912e125abb"
  },
  "digest": {
-  "policy": "c341c11c4132b8ff",
-  "normalizer": "94bd083aeae2d8bb",
+  "policy": "aea364d9cb417936",
+  "normalizer": "b80e9be2a76d72b4",
   "timesteps": 2527660704
- },
- "files": {
-  "--rehearse-remember": {
-   "goto_opponent": 0.76
-  }
  }
 }
