@@ -17,6 +17,10 @@ Each finished strike is a dict (times are sim seconds):
                 the step before, whichever is more: contact slows it at once)
     peak        N, highest force spike
     smack       N, its smacking force (HitConfig.smack: peak scaled by speed)
+    arm_speed   m/s, the same but relative to my own chest (its frame origin's
+                velocity taken off): what the arm and shoulders put into it, not
+                the whole body running in
+    arm_smack   N, the peak scaled by arm_speed (strike's pay and win use it)
     part        the opponent's geom that took the peak (prefix stripped: "head", ...)
     region      "head" / "torso" / "limb"
     body        that geom's body index - 1 (as in replay frames)
@@ -48,6 +52,7 @@ class StrikeTracker:
         self.baseline = np.zeros(2)
         self.open: list[dict | None] = [None, None]
         self.prev_vel = np.zeros((2, 3))
+        self.prev_rel = np.zeros((2, 3))
         self.events: list[dict] = []        # finished strikes, in order
         self.foul: dict | None = None       # the strike that was a punch kinjite
 
@@ -55,6 +60,12 @@ class StrikeTracker:
         res = np.zeros(6)
         mujoco.mj_objectVelocity(self.env.model, self.env.data, mujoco.mjtObj.mjOBJ_SITE,
                                  self.w.site[("hand_l", "hand_r")[h]], res, 0)
+        return res[3:]
+
+    def _chest_vel(self) -> np.ndarray:
+        res = np.zeros(6)
+        mujoco.mj_objectVelocity(self.env.model, self.env.data, mujoco.mjtObj.mjOBJ_BODY,
+                                 self.w.b["chest"], res, 0)
         return res[3:]
 
     def step(self, force: np.ndarray, best: list, dt: float):
@@ -65,8 +76,10 @@ class StrikeTracker:
         opp = env.wrestlers[1 - self.i]
         spike = force - self.baseline
         self.baseline += (force - self.baseline) * min(1.0, dt / c.baseline_tau)
+        chest = self._chest_vel()
         for h in range(2):
             vel = self._hand_vel(h)
+            rel = vel - chest
             ev = self.open[h]
             if spike[h] > c.strike_min and best[h] is not None:
                 _, geom, p = best[h]
@@ -75,12 +88,15 @@ class StrikeTracker:
                     u = d.xpos[body] - d.site_xpos[self.w.site[("hand_l", "hand_r")[h]]]
                     u /= max(float(np.linalg.norm(u)), 1e-6)
                     speed = max(float(vel @ u), float(self.prev_vel[h] @ u))
+                    arm = max(float(rel @ u), float(self.prev_rel[h] @ u))
                     ev = self.open[h] = {"t0": round(float(d.time), 4), "hand": "lr"[h],
-                                         "speed": round(speed, 2), "peak": 0.0, "smack": 0.0, "kinjite": False}
+                                         "speed": round(speed, 2), "arm_speed": round(arm, 2),
+                                         "peak": 0.0, "smack": 0.0, "arm_smack": 0.0, "kinjite": False}
                 if spike[h] > ev["peak"]:
                     cmd = float(self.w.grip_cmd[h])
                     region = REGIONS[opp.geom_region.get(int(geom), 1)]
-                    ev.update(peak=round(float(spike[h]), 1), smack=round(c.smack(float(spike[h]), ev["speed"]), 1), part=env.model.geom(geom).name[len(opp.p):],
+                    ev.update(peak=round(float(spike[h]), 1), smack=round(c.smack(float(spike[h]), ev["speed"]), 1),
+                              arm_smack=round(c.smack(float(spike[h]), ev["arm_speed"]), 1), part=env.model.geom(geom).name[len(opp.p):],
                               region=region, body=body - 1, grip=round(cmd, 3),
                               fist=cmd > c.fist_grip, held=bool(self.w.grips[h].active),
                               local=d.xmat[body].reshape(3, 3).T @ (p - d.xpos[body]), at=p.copy())
@@ -93,6 +109,7 @@ class StrikeTracker:
                 self.events.append(ev)
                 self.open[h] = None
             self.prev_vel[h] = vel
+            self.prev_rel[h] = rel
 
     def close_all(self):
         """End any strike still open (episode over), so it gets logged."""

@@ -115,7 +115,13 @@ second before they tipped or went down (since 2026-11-19: B went down after 2-4 
 blows, having lost 0.01-0.04), on their head, trunk or, since 2026-11-23, upper arms
 (`STRIKE_ARMS`; not forearms or hands, a guard; only this single-blow test counts the
 arm: the drain and the per-blow shaping are head / trunk only and drain the head ~3x per N,
-so arm < trunk < head still pays); push also needs the hands to have done the pushing,
+so arm < trunk < head still pays). Since 2026-12-12 strike instead needs `STRIKE_WIN_BLOWS`
+(3) open-hand blows of `STRIKE_HIT` (150 N) by their `arm_smack` (`strikes.py`: the hand's speed
+relative to A's own chest, so the body running in adds nothing) on head, trunk or upper arms, not
+the mawashi, landed before B went over; its pay is graded by `arm_smack` too. The one-blow test let
+A run in hands (or head) first and knock the dummy over in one collision: 15 of 24 unhelped gate
+episodes won that way (live snapshot, seeds 7000-7023), 1 of 24 under the new rule, while the
+helped thrusts still won 16 of 24; push also needs the hands to have done the pushing,
 `PUSH_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `PUSH_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until
