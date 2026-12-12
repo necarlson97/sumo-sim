@@ -495,6 +495,7 @@ class SlotTracker:
         self.t_hands_body = 0.0           # s with hands on their trunk/head (no belt)
         self.t_belt = 0.0                 # s with a hand on their mawashi
         self.t_last_belt = None           # s: the last step a hand held their mawashi
+        self.t_first_belt = None          # s: the first
         self.t_contact = 0.0              # s touching at all
         self.touching = False             # touching them this step (> 20 N)
         self.back_dist = 0.0              # m moved away from them while they came on
@@ -539,6 +540,14 @@ class SlotTracker:
         self._lean_sum, self._lean_n = 0.0, 0
         self.t_air = 0.0
         self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
+        # how far I raised them (stages.DrillsAll's lift win): their centre of mass over where it stood at
+        # the first step, its peak while a hand held their mawashi, and when it last reached `rise_mark` m
+        self._z_com0: float | None = None
+        self.rise_peak = 0.0
+        self.rise_mark = 0.0
+        self.t_risen: float | None = None
+        self.t_rise_gain: float | None = None   # s: the last step the held rise passed its peak by 5 mm
+        self._rise_gained = 0.0
         # the legs rule (no shaping yet): offensive_legs, and with `legs` any slot's episode type judged
         # by it (lift's leg_grab: stages.Drills.legs_types)
         self.legs = LegsWatch(env, i) if (legs or slot == "offensive_legs") else None
@@ -568,6 +577,8 @@ class SlotTracker:
         if any(belt):
             self.t_belt += dt
             self.t_last_belt = env.t
+            if self.t_first_belt is None:
+                self.t_first_belt = env.t
         elif on_body > 0.05 * weight:
             self.t_hands_body += dt
 
@@ -792,6 +803,16 @@ class SlotTracker:
         self._carry_window.append((env.t, self.lift_share))
         while self._carry_window and env.t - self._carry_window[0][0] > LIFT_WINDOW:
             self._carry_window.popleft()
+        z = float(th_c[2])
+        if self._z_com0 is None:
+            self._z_com0 = z
+        if belt:
+            rise = z - self._z_com0
+            self.rise_peak = max(self.rise_peak, rise)
+            if self.rise_mark > 0.0 and rise >= self.rise_mark:
+                self.t_risen = env.t
+            if rise > self._rise_gained + 0.005:
+                self._rise_gained, self.t_rise_gain = rise, env.t
         air = belt and ground <= 0.0 and vz > -0.3 and self.carried >= LIFT_AIR_MIN
         if air:
             self.t_air += env.dt
@@ -950,4 +971,4 @@ class SlotTracker:
                 "lift_share_peak": round(self.lift_share_peak, 3),
                 "lift_sink_s": round(self.sink_s, 3), "lift_legs_s": round(self.legs_s, 3),
                 "lift_lean": round(self._lean_sum / max(self._lean_n, 1), 3),
-                "lift_s": round(self.t_air, 3)}
+                "lift_s": round(self.t_air, 3), "lift_rise": round(self.rise_peak, 3)}

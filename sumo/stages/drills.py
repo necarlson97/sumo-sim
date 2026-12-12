@@ -245,6 +245,7 @@ class Drills(ShikiriStart, OpponentStage):
     # the strafe and turn only while holding them; A steps back all through the pull (shorter:
     # worse, probe 2026-11-20: 0.6 s 17% wins, 0.3 s 9%, against 34%). (Also tried: helped pull's B
     # the charging walker re-aimed at me; removed 2026-11-24 with the other unused knobs)
+    _now = 0.0                       # s: env.t at this step's evaluate (`_fits`)
     _weak_now = False                # B weakened this step (for the replay's "drill_help" rows)
     _beat = None                     # helped strike this step: (drive (2,), the hands' spots before the thrust (2, 3))
     _charge_rec = None               # dodge: (B's start, its line, A's start, the aim's offset beside A), world xy
@@ -1538,6 +1539,17 @@ class Drills(ShikiriStart, OpponentStage):
             return float(d.xpos[B.b["pelvis"]][:2] @ self.tracker.line) / env.cfg.ring_radius
         return float(np.hypot(*d.xpos[B.b["pelvis"]][:2])) / env.cfg.ring_radius
 
+    def _stalled(self, env) -> bool:
+        """No touch for `stall_after` s (blows: no blow); belt: no hold for `belt_stall_after` s."""
+        last = self.tracker.t_last_blow if self.slot in self.blow_stall_slots else self.tracker.t_last_touch
+        stalled = env.t - (0.0 if last is None else last) > self.stall_after
+        first = self.tracker.t_first_touch
+        if self.slot == "belt" and self.belt_stall_after > 0.0 and first is not None:
+            held = self.tracker.t_last_belt
+            since = max(first, -1.0 if held is None else held)
+            stalled = stalled or env.t - since > self.belt_stall_after
+        return stalled
+
     def _lifted(self) -> bool:
         """Has this episode's goal been met short of B down or out (DrillsAll's lift)?"""
         return False
@@ -1556,14 +1568,9 @@ class Drills(ShikiriStart, OpponentStage):
         info = {"slot": self.ep_type, "advancing": float(self._advancing)}
         stalled = False
         if self.stall_after > 0.0 and self.slot not in self.stall_exempt and not (me_lost or b_lost):
-            last = self.tracker.t_last_blow if self.slot in self.blow_stall_slots else self.tracker.t_last_touch
-            stalled = env.t - (0.0 if last is None else last) > self.stall_after
-            first = self.tracker.t_first_touch
-            if self.slot == "belt" and self.belt_stall_after > 0.0 and first is not None:
-                held = self.tracker.t_last_belt
-                since = max(first, -1.0 if held is None else held)
-                stalled = stalled or env.t - since > self.belt_stall_after
+            stalled = self._stalled(env)
             me_lost = stalled
+        self._now = env.t
         self._shikiri_info(info)
         lifted = not me_lost and self._lifted()
         if me_lost or b_lost or lifted:
@@ -1817,9 +1824,12 @@ class DrillsAll(Drills):
     # `lift_t_hold` s at the top and the policy's own. Why the pump (2026-12-08, user's spec): the one
     # sink-then-rise script never showed the motion (scripts/lift_rig.py: the hands sank with my hips,
     # pulling them down, and the single rise stalled); behaviour first, then how much is lifted
-    # Off (`lift_script` 0) until it wins helped. Try it with scripts/lift_rig.py / lift_check.py
-    # --stage-set lift_script=1
-    lift_script = 0.0
+    # Off (`lift_script` 0) until it wins helped. On since 2026-12-12: from the clinch against the braced
+    # statue, with the implicit grip and the partial-lift win (`lift_win_rise`), it won 3 of 12 helped
+    # (tsuriotoshi, their centre of mass up 9-14 cm; 3 more raised them ~10 cm and A went down with them),
+    # helped without it 0 of 12 (A holding still, up <= 1.5 cm). (02:37 chunk-1 snapshot, seeds 7300-7311,
+    # runs/lift_plan/chunk2_pump; runs/probe/open/lift_curriculum_h.py)
+    lift_script = 1.0
     # lift's plan (`_plan_prior`, since 2026-12-11): scripts/lift_lab.py's scripted belt lift, searched on the
     # implicit grip against the braced statue (runs/lift_lab/fixed_statue*), an imitated help in helped lift
     # episodes and a label in unhelped ones, from both my hands on their belt. None: off. (`lift_script` wins)
@@ -1977,6 +1987,19 @@ class DrillsAll(Drills):
     # and dropped the same day: lift_lab's plan carried out from the clinch "won" that way 6 of 6, and its stills
     # (runs/lift_plan/shots) showed B tipped over backwards, feet sliding, A diving on top: a push-down)
     lift_win_air = 0.3               # s
+    # ... or by B down or out within `lift_win_within` s of my holds having raised their centre of mass
+    # `lift_win_rise` m over where it stood (since 2026-12-12, the user's call): a partial lift that
+    # unweights them, their feet sliding in toward me, both going over backwards, is a lift won, and the
+    # stepping stone to carrying them. A push-down (tipping them back about the heels) lowers their centre
+    # of mass from the start, so it never counts.
+    lift_win_rise = 0.04             # m
+    lift_win_within = 2.0            # s
+    # lift's stall (since 2026-12-12): holding their mawashi `lift_stall_after` s without raising them a
+    # further 5 mm (strategies.SlotTracker.t_rise_gain) ends the episode as a stall, a loss (Drills'
+    # stall rule), so standing holding them can't collect 20 s of stand / hands / belt pay. Why: at
+    # difficulty ~0 (clinch, statue) 0 of 28 lift episodes won, helped or not, A holding still to the
+    # time-up, and lift took 41% of the chunk's steps on 13% of the episodes (2026-12-12, first chunk)
+    lift_stall_after = 3.0           # s
     _lift_statue = False
     _hold_first = None               # s: my first hold on their mawashi this episode
     _gate_open = False
@@ -2008,6 +2031,8 @@ class DrillsAll(Drills):
                         self._clinch(env)
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
+        if self.ep_type == "lift":
+            self.tracker.rise_mark = self.lift_win_rise
 
     def shape_action(self, env, a):
         """Drills' (the arm help, labels, let-go), then lift's script (`_lift_prior`): carried out
@@ -2261,9 +2286,22 @@ class DrillsAll(Drills):
         return self.ep_type == "lift" and self.tracker.t_air >= self.lift_win_air
 
     def _fits(self, kim, feats) -> bool:
-        if self.ep_type == "lift":       # (see `lift_win_air`)
-            return self.tracker.t_air >= self.lift_win_air
+        if self.ep_type == "lift":       # (see `lift_win_air`, `lift_win_rise`)
+            t = self.tracker
+            raised = t.t_risen is not None and self._now - t.t_risen <= self.lift_win_within
+            return t.t_air >= self.lift_win_air or raised
         return super()._fits(kim, feats)
+
+    def _stalled(self, env) -> bool:
+        """lift: held on their mawashi `lift_stall_after` s without raising them further (`lift_stall_after`)."""
+        if self.ep_type != "lift" or self.lift_stall_after <= 0.0:
+            return super()._stalled(env)
+        t = self.tracker
+        first = t.t_first_belt
+        if first is None:
+            return super()._stalled(env)
+        since = max(first, t.t_rise_gain if t.t_rise_gain is not None else -1.0)
+        return env.t - since > self.lift_stall_after
 
     def _clinch_spots(self, env) -> np.ndarray:
         """(2, 3) world: where the clinch puts my hands: the lift plan's grip (`lift_plan`'s grip_y, grip_wrap,
@@ -2474,6 +2512,10 @@ class LiftOnly(DrillsAll):
     # 0.03-0.09 of B's weight carried (k1 3.25M, k2 2M steps), where trying harder paid nothing and the
     # belt holds' pay was most of the return; the pay's share is averaged, so contact noise stays small
     lift_floor = 0.0
+    # no help: drills_advanced's pump (`lift_script`, on there since 2026-12-12) stays off, as its stall
+    # (`lift_stall_after`); its win counts a partial lift too (`lift_win_rise`)
+    lift_script = 0.0
+    lift_stall_after = 0.0
 
     def episode_types(self):
         return {"lift": 1.0}
