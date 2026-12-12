@@ -1859,6 +1859,32 @@ dodge's own difficulty, seeds 7000-7047 (`runs/probe/dodge_far/`):
 - With the cue reaching past the aim, far nearly matches the close start's helped wins (17 vs 19) with far
   cleaner dodges (touch past the limit 10 vs 28). Went in without an A/B (dodge still failing).
 
+### The runner dummy sees no opponent (2026-12-11)
+
+The user, watching: the dodge dummy kept failing to run out of the ring. With A moved 1.6 m off B's line (so
+only the dummy is judged; `runs/probe/dodge_alone.py`, 40 seeds from 9100, drills_advanced's training dials)
+the runner reached the bales in walk 6/13, run 9/21, lunge 0/6, falling on its own in the rest; in its own
+rung's gate episodes it still passes 32/40, as when it passed. The run rung trains alone, but the runner's
+normalizer (2.4e9 samples, long memory) remembers earlier rungs' opponents: OPP_PRESENT mean 0.09, some
+opponent columns at sd 0.02. FrozenPolicy blanks the opponent only when that mean is exactly 0, so in dodge
+and pull the runner saw A through inputs it had not trained to run with. Fed no opponent (`FrozenPolicy.blind`):
+walk 13/13, run 21/21, lunge 2/6 to the bales.
+
+`Drills.runner_blind` (on): the runner is blind to A in dodge and pull, as in its own rung. Probe on a snapshot
+of the promoted multi-expert latest.zip (2026-12-11, copied in `runs/probe/snap_dodge/`), training's dials, the same 64 seeds from 9300 each,
+`runs/probe/runner_blind/`):
+
+| goal | wins seeing A / blind | A lost | endings |
+|---|---|---|---|
+| dodge | 21 / **45** (+27 / -3 seeds, McNemar p < 0.001) | 7 / 5 | |
+| pull | 4 / 6 | 43 / 29 | time limit 9 / 22 |
+| pull_still | 14 / 8 (+5 / -11, p 0.21) | 25 / 7 | time limit 3 / 24, hikiotoshi wins 8 / 3 |
+
+- In pull the seeing runner collapsed: onto A (A lost 43 and 25) or into free pull-downs. Blind, it stays up, and
+  more episodes run to the time limit. pull_still's lower win count is fewer free wins, not a weaker A.
+- Went in on the ladder without an A/B (dodge's gate at 0; the dummy, not the learner, changed). Goldens
+  `drills_advanced.{dodge,pull,pull_still}.{bottom,top}` rewritten for it.
+
 ## Pull's dummy: the runner, and giving to a pull (2026-12-07)
 
 The user saw pull's B fall on its own or fall back too easily, and asked for one that resists a push but

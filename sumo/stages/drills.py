@@ -524,6 +524,12 @@ class Drills(ShikiriStart, OpponentStage):
     run_speed = (0.7, 1.0)           # x Run.speed_top x B's 100% speed
     _runner = None                   # this dodge episode's kind ("walk", "run", "lunge"), else None
     _runner_policy = None
+    # (since 2026-12-11) the runner is fed no opponent (FrozenPolicy.blind), as in its own rung: the run rung
+    # trains alone, but its normalizer still remembers earlier rungs' opponents (OPP_PRESENT mean 0.09, so
+    # FrozenPolicy's own test, a mean of exactly 0, missed it), and seeing A tripped it. Charging with A moved
+    # off its line (40 seeds, docs/experiments.md "The runner dummy sees no opponent"): to the bales walk 6/13,
+    # run 9/21, lunge 0/6 seeing A; 13/13, 21/21, 2/6 blind. False: it sees A, as before
+    runner_blind = True
     _charge_v = 0.0                  # m/s: B's asked speed now (the runner)
     _charge_top = 0.0                # m/s: what it rises to
     _charging = False
@@ -1210,10 +1216,7 @@ class Drills(ShikiriStart, OpponentStage):
                 env.opp.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
         self._pull_run, self._give, self._back_paid = False, 0.0, 0.0
         if self.slot == "pull":         # pull's B the runner
-            if self._runner_policy is None:
-                from ..opponent import FrozenPolicy
-                path = find_policy(self.runner_stage)
-                self._runner_policy = FrozenPolicy(path) if path else None
+            self._load_runner()
             if self._runner_policy is not None:
                 from ..body_tune import HUMAN
                 env.set_tune(1, HUMAN)
@@ -1273,10 +1276,7 @@ class Drills(ShikiriStart, OpponentStage):
         self._charging = False
         env.opp.height_base = 1.0
         if charge:
-            if self._runner_policy is None:
-                from ..opponent import FrozenPolicy
-                path = find_policy(self.runner_stage)
-                self._runner_policy = FrozenPolicy(path) if path else None
+            self._load_runner()
             self._charging = self._runner_policy is not None
             speed = rng.uniform(*self.charge_speed)
             if self._runner in ("run", "lunge"):
@@ -1294,6 +1294,15 @@ class Drills(ShikiriStart, OpponentStage):
             self._charge_rec = (c + 0.5 * sep * u, line.copy(), c - 0.5 * sep * u, aim_off)
             self._charge_vel = line * speed
             self.tracker.line = line
+
+    def _load_runner(self):
+        """The runner dummy's frozen policy (the run rung's best), once; blind to A with `runner_blind`."""
+        if self._runner_policy is None:
+            from ..opponent import FrozenPolicy
+            path = find_policy(self.runner_stage)
+            self._runner_policy = FrozenPolicy(path) if path else None
+        if self._runner_policy is not None:
+            self._runner_policy.blind = bool(self.runner_blind)
 
     def opponent_action(self, env):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
