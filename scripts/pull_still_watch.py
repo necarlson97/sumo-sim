@@ -129,5 +129,6 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, ROOT)
     import sumo  # noqa: F401  (opts out of EcoQoS throttling)
     main()
