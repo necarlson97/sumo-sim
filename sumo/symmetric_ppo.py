@@ -68,7 +68,7 @@ target dither (foot targets alternating every control step, lag-1 autocorrelatio
 runs/probe/human/dither_split.py), which sank the PD's velocity target and the intent-relative
 reflex (2026-12-01). Each update draws CAPS_SAMPLES pairs.
 
-train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate",
+_train() is SB3 2.9.2's PPO.train with the extra terms (marked "# sym", "# distill", "# anchor", "# imitate",
 "# floor", "# caps", "# cost"); keep it in step with the installed version.
 """
 from __future__ import annotations
@@ -78,6 +78,7 @@ import numpy as np
 import torch as th
 from gymnasium import spaces
 from stable_baselines3 import PPO
+from stable_baselines3.common.type_aliases import RolloutBufferSamples
 from stable_baselines3.common.utils import explained_variance
 from torch.nn import functional as F
 
@@ -94,6 +95,8 @@ CAPS_SAMPLES = 1024        # consecutive-step pairs drawn per minibatch for CAPS
 IMITATE_STEP = 0.25
 COST_NET = (256, 128)      # the cost critic's hidden layers (ELU, as the policy's)
 COST_LR = 3e-4
+_BUF_FIELDS = ("observations", "actions", "values", "log_probs", "advantages", "returns")   # RolloutBufferSamples' order
+_LS_PERM = {}              # device -> ACT.perm there (_project_log_std)
 
 
 class SymmetricPPO(PPO):
@@ -155,18 +158,29 @@ class SymmetricPPO(PPO):
 
     def _flat_batches(self, batch_size: int):
         """RolloutBuffer.get, also yielding each minibatch's flat indices (to pick the
-        cost arrays' rows: same swap-and-flatten order)."""
+        cost arrays' rows: same swap-and-flatten order). The rollout goes to the device
+        once an update and the minibatches are cut there (SB3's _get_samples copies each
+        one from numpy): the same permutation, rows and values."""
         buf = self.rollout_buffer
         n = buf.buffer_size * buf.n_envs
         bs = batch_size or n
         indices = np.random.permutation(n)
         if not buf.generator_ready:
-            for name in ["observations", "actions", "values", "log_probs", "advantages", "returns"]:
+            for name in _BUF_FIELDS:
                 buf.__dict__[name] = buf.swap_and_flatten(buf.__dict__[name])
             buf.generator_ready = True
+        dev = self.__dict__.get("_dev_rollout")
+        if dev is None or dev[0] is not buf.observations:     # (a new rollout)
+            dev = (buf.observations, [th.as_tensor(buf.__dict__[k].astype(np.float32, copy=False)
+                                                   if k == "actions" else buf.__dict__[k], device=self.device)
+                                      for k in _BUF_FIELDS])
+            self.__dict__["_dev_rollout"] = dev
+        obs, act, val, logp, adv, ret = dev[1]
+        perm = th.as_tensor(indices, device=self.device)   # (one upload an epoch: each blocks until the GPU is idle)
         for start in range(0, n, bs):
-            idx = indices[start:start + bs]
-            yield buf._get_samples(idx), th.as_tensor(idx, device=self.device)
+            idx = perm[start:start + bs]
+            yield RolloutBufferSamples(obs[idx], act[idx], val[idx].flatten(), logp[idx].flatten(),
+                                       adv[idx].flatten(), ret[idx].flatten()), idx
 
     def set_input_gain(self, cols=(), gain: float = 1.0):
         """Each update's change to the first layers' weights on input columns `cols` (actor
@@ -274,17 +288,17 @@ class SymmetricPPO(PPO):
         obs = np.stack([buf[t, i] for t, i, _ in rows]).astype(np.float32)
         t_obs = obs.copy()                                               # (self rows' teacher view)
         rms = vn.obs_rms
+        mu_, sd_ = rms.mean, np.sqrt(rms.var + vn.epsilon)               # (elementwise: as per index)
         for k, (_, _, r) in enumerate(rows):
             j = r["idx"]
-            obs[k, j] = np.clip((r["vals"] - rms.mean[j]) / np.sqrt(rms.var[j] + vn.epsilon),
-                                -vn.clip_obs, vn.clip_obs)
+            obs[k, j] = np.clip((r["vals"] - mu_[j]) / sd_[j], -vn.clip_obs, vn.clip_obs)
             if r.get("self") and len(r["t_idx"]):
                 j = r["t_idx"]
-                t_obs[k, j] = np.clip((r["t_vals"] - rms.mean[j]) / np.sqrt(rms.var[j] + vn.epsilon),
-                                      -vn.clip_obs, vn.clip_obs)
+                t_obs[k, j] = np.clip((r["t_vals"] - mu_[j]) / sd_[j], -vn.clip_obs, vn.clip_obs)
         dev = self.device
         obs = th.as_tensor(obs, device=dev)
-        act = th.as_tensor(np.stack([r["action"] for _, _, r in rows]), dtype=th.float32, device=dev)
+        raw = np.stack([np.asarray(r["action"], dtype=np.float32) for _, _, r in rows])
+        act = th.tensor(raw, device=dev)                                 # (a copy: act is written in place)
         own = np.array([bool(r.get("self")) for _, _, r in rows])
         if own.any():                              # self-distillation: the teacher on the cued view
             tv = th.as_tensor(t_obs[own], device=dev)
@@ -298,11 +312,12 @@ class SymmetricPPO(PPO):
                     teach = self.policy
                 tgt = th.cat([teach.get_distribution(c).distribution.mean for c in th.split(tv, 4096)])
             act[th.as_tensor(own, device=dev)] = th.clamp(tgt, -1.0, 1.0)
-            for k, (_, _, r) in enumerate(rows):  # a self row's "fixed" dims keep its own action (pull's arm label)
-                fx = r.get("fixed")
-                if fx is not None and fx.any():
-                    act[k, th.as_tensor(fx, device=dev)] = th.as_tensor(
-                        np.asarray(r["action"], dtype=np.float32)[fx], device=dev)
+            fixed = np.zeros(raw.shape, dtype=bool)   # a self row's "fixed" dims keep its own action (pull's arm label)
+            for k, (_, _, r) in enumerate(rows):
+                if r.get("fixed") is not None:
+                    fixed[k] = r["fixed"]
+            if fixed.any():
+                act = th.where(th.as_tensor(fixed, device=dev), th.as_tensor(raw, device=dev), act)
         self._imitate_self_share = float(own.mean())
         mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
         w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
@@ -389,7 +404,8 @@ class SymmetricPPO(PPO):
                                                   "anchor_teacher", "_a_mean", "_a_std",
                                                   "_imitate_rows", "imitate_teacher", "_i_mean", "_i_std",
                                                   # (the cost critic: <base>_costcritic.pt beside the zip)
-                                                  "cost_critic", "cost_opt", "_cost_adv", "_cost_ret"]
+                                                  "cost_critic", "cost_opt", "_cost_adv", "_cost_ret",
+                                                  "_dev_rollout"]                 # (a device copy of the rollout)
 
     def current_distill_coef(self) -> float:
         c = getattr(self, "distill_coef", 0.0)       # (a loaded model: set_distill never ran)
@@ -417,8 +433,11 @@ class SymmetricPPO(PPO):
     def _project_log_std(self):
         ls = getattr(getattr(self, "policy", None), "log_std", None)   # (none yet inside load())
         if ls is not None and ls.shape[0] == len(ACT):
+            perm = _LS_PERM.get(ls.device)
+            if perm is None:
+                perm = _LS_PERM[ls.device] = th.as_tensor(ACT.perm, device=ls.device)
             with th.no_grad():
-                ls.copy_(0.5 * (ls + ls[th.as_tensor(ACT.perm)]))
+                ls.copy_(0.5 * (ls + ls[perm]))
 
     def _symmetry_loss(self, obs: th.Tensor) -> tuple[th.Tensor, th.Tensor]:
         both = th.cat([obs, OBS(obs)], dim=0)
@@ -430,6 +449,28 @@ class SymmetricPPO(PPO):
         return sym_pi, sym_v
 
     def train(self) -> None:
+        """_train, with two things that only cost speed out of its way: Adam's step counts kept on
+        the CPU (a load maps them to the GPU, and Adam then reads each one back, a sync per tensor
+        a step; the same counts and bias corrections), and torch.distributions' argument checks off
+        (a sync per distribution built; they only raise on NaNs, which the loss would show anyway)."""
+        for opt in (self.policy.optimizer, getattr(self, "cost_opt", None)):
+            for st in (opt.state.values() if opt is not None else ()):
+                step = st.get("step")
+                if isinstance(step, th.Tensor) and step.device.type != "cpu" \
+                        and not any(g.get("capturable") or g.get("fused") for g in opt.param_groups):
+                    st["step"] = step.cpu()
+        check = th.distributions.Distribution._validate_args
+        th.distributions.Distribution.set_default_validate_args(False)
+        try:
+            self._train()
+        finally:
+            th.distributions.Distribution.set_default_validate_args(check)
+        params = list(self.policy.parameters())     # (what the checks stopped: a NaN must not train on)
+        if not bool(th.stack([p.isfinite().all() for p in params]).all()):
+            bad = [n for n, p in self.policy.named_parameters() if not bool(p.isfinite().all())]
+            raise ValueError(f"the update left non-finite weights: {bad[:5]}")
+
+    def _train(self) -> None:
         vn = self.get_vec_normalize_env()                                          # sym
         if vn is not None and vn.norm_obs:                                         # sym
             symmetrize_rms(vn.obs_rms)                                             # sym
@@ -473,9 +514,7 @@ class SymmetricPPO(PPO):
         w_gate = None                                                              # moe
         for epoch in range(self.n_epochs):
             approx_kl_divs = []
-            batches = self._flat_batches(self.batch_size) if cc is not None else \
-                ((d, None) for d in self.rollout_buffer.get(self.batch_size))      # cost
-            for rollout_data, idx in batches:
+            for rollout_data, idx in self._flat_batches(self.batch_size):
                 actions = rollout_data.actions
                 if isinstance(self.action_space, spaces.Discrete):
                     actions = rollout_data.actions.long().flatten()
@@ -496,9 +535,8 @@ class SymmetricPPO(PPO):
                 policy_loss_2 = advantages * th.clamp(ratio, 1 - clip_range, 1 + clip_range)
                 policy_loss = -th.min(policy_loss_1, policy_loss_2).mean()
 
-                pg_losses.append(policy_loss.item())
-                clip_fraction = th.mean((th.abs(ratio - 1) > clip_range).float()).item()
-                clip_fractions.append(clip_fraction)
+                pg_losses.append(policy_loss.detach())
+                clip_fractions.append(th.mean((th.abs(ratio - 1) > clip_range).float()))
 
                 if self.clip_range_vf is None:
                     values_pred = values
@@ -507,41 +545,41 @@ class SymmetricPPO(PPO):
                         values - rollout_data.old_values, -clip_range_vf, clip_range_vf
                     )
                 value_loss = F.mse_loss(rollout_data.returns, values_pred)
-                value_losses.append(value_loss.item())
+                value_losses.append(value_loss.detach())
 
                 if entropy is None:
                     entropy_loss = -th.mean(-log_prob)
                 else:
                     entropy_loss = -th.mean(entropy)
-                entropy_losses.append(entropy_loss.item())
+                entropy_losses.append(entropy_loss.detach())
 
                 loss = policy_loss + self.ent_coef * entropy_loss + self.vf_coef * value_loss
 
                 sym_pi, sym_v = self._symmetry_loss(rollout_data.observations)     # sym
-                sym_pi_losses.append(sym_pi.item())                                # sym
-                sym_v_losses.append(sym_v.item())                                  # sym
+                sym_pi_losses.append(sym_pi.detach())                                # sym
+                sym_v_losses.append(sym_v.detach())                                  # sym
                 if coef > 0:                                                       # sym
                     loss = loss + coef * (sym_pi + self.sym_vf_share * sym_v)      # sym
                 if dcoef > 0:                                                      # distill
                     dl, share = self._distill_loss(rollout_data.observations, vn)  # distill
-                    distill_losses.append(dl.item())                               # distill
+                    distill_losses.append(dl.detach())                               # distill
                     distill_shares.append(share)                                   # distill
                     loss = loss + dcoef * dl                                       # distill
                 if pool is not None:                                               # anchor
                     al = self._anchor_loss(pool)                                   # anchor
-                    anchor_losses.append(al.item())                                # anchor
+                    anchor_losses.append(al.detach())                                # anchor
                     loss = loss + self.anchor_coef * al                            # anchor
                 if ipool is not None:                                              # imitate
                     il = self._imitate_loss(ipool)                                 # imitate
-                    imitate_losses.append(il.item())                               # imitate
+                    imitate_losses.append(il.detach())                               # imitate
                     loss = loss + self.imitate_coef * il                           # imitate
                 if cpool is not None:                                              # caps
                     lt = self._caps_loss(cpool)                                    # caps
-                    caps_losses.append(lt.item())                                  # caps
+                    caps_losses.append(lt.detach())                                  # caps
                     loss = loss + self.caps_t * lt                                 # caps
                 if fcoef > 0:                                                      # floor
                     fl, fgap, fshare = self._floor_loss(rollout_data.observations)  # floor
-                    floor_losses.append(fl.item())                                 # floor
+                    floor_losses.append(fl.detach())                                 # floor
                     floor_gaps.append(fgap)                                        # floor
                     floor_shares.append(fshare)                                    # floor
                     loss = loss + fcoef * fl                                       # floor
@@ -549,23 +587,23 @@ class SymmetricPPO(PPO):
                 if mb > 0 and w_gate is not None:                                  # moe: KL(mean gate weight || uniform)
                     pw = w_gate.mean(0).clamp_min(1e-8)                            # moe
                     bl = (pw * (pw * pw.numel()).log()).sum()                      # moe
-                    balance_losses.append(bl.item())                               # moe
+                    balance_losses.append(bl.detach())                               # moe
                     loss = loss + mb * bl                                          # moe
 
                 if cc is not None:                                                 # cost: its critic
                     v_c = cc(rollout_data.observations)                            # cost
                     c_loss = F.mse_loss(v_c, c_ret[idx])                           # cost
-                    cost_losses.append(c_loss.item())                              # cost
+                    cost_losses.append(c_loss.detach())                              # cost
                     if coef > 0:                                                   # cost (+ sym)
                         c_loss = c_loss + coef * self.sym_vf_share * th.mean(     # cost
                             (cc(OBS(rollout_data.observations)) - v_c) ** 2)       # cost
 
                 with th.no_grad():
                     log_ratio = log_prob - rollout_data.old_log_prob
-                    approx_kl_div = th.mean((th.exp(log_ratio) - 1) - log_ratio).cpu().numpy()
+                    approx_kl_div = th.mean((th.exp(log_ratio) - 1) - log_ratio)
                     approx_kl_divs.append(approx_kl_div)
 
-                if self.target_kl is not None and approx_kl_div > 1.5 * self.target_kl:
+                if self.target_kl is not None and float(approx_kl_div) > 1.5 * self.target_kl:
                     continue_training = False
                     if self.verbose >= 1:
                         print(f"Early stopping at step {epoch} due to reaching max kl: {approx_kl_div:.2f}")
@@ -592,6 +630,20 @@ class SymmetricPPO(PPO):
             self._n_updates += 1
             if not continue_training:
                 break
+
+        # the logged terms stayed on the device through the update (an .item() a minibatch held the CPU
+        # back until the GPU caught up): one transfer each now, the same values (approx KL as float32
+        # arrays, as SB3's .cpu().numpy() gave them, for the same mean)
+        def floats(xs):
+            return th.stack(xs).cpu().tolist() if xs else []
+        approx_kl_divs = list(th.stack(approx_kl_divs).cpu().numpy()) if approx_kl_divs else []
+        entropy_losses, pg_losses, value_losses, clip_fractions = map(
+            floats, (entropy_losses, pg_losses, value_losses, clip_fractions))
+        sym_pi_losses, sym_v_losses, distill_losses, anchor_losses, imitate_losses, caps_losses, \
+            floor_losses, balance_losses = map(floats, (sym_pi_losses, sym_v_losses, distill_losses, anchor_losses,
+                                                        imitate_losses, caps_losses, floor_losses, balance_losses))
+        if cc is not None:
+            cost_losses = floats(cost_losses)
 
         explained_var = explained_variance(self.rollout_buffer.values.flatten(), self.rollout_buffer.returns.flatten())
 

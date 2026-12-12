@@ -255,3 +255,36 @@ slowest main worker ends it). With 4 envs a process the load evens out per proce
 once for four steps. Not yet adopted: 128 steps an env is a shorter rollout per env (more episodes cut at a
 rollout's end and bootstrapped by the critic), a training change, so it goes through the A/B queue's cost phase
 first. The update is now ~20% of an iteration (1.3 s): the next target.
+Adopted 2026-12-12: the envs_per_proc A/B (cost phase: pooled 72 gained / 85 lost, p 0.34; drills_advanced 7 / 4)
+promoted `SUMO_ENVS_PER_PROC=4`, and its 4-chunk probation kept it (73 / 78, p 0.74). Ladder chunks went from
+~2h00 to ~1h35 (rung checks and evals included).
+
+### The PPO update (2026-12-12)
+
+Profiled alone (a scratch harness: train.py on a copy of the live run up to its first update, then
+`SymmetricPPO.train` replayed from a snapshot, timed, under cProfile and the torch profiler): 20 minibatches
+took 1.8-2.1 s, with ~3400 CUDA syncs an update, each stopping the CPU until the GPU caught up, so kernels
+never queued ahead. Where they came from, and the exact fixes (sumo/symmetric_ppo.py):
+
+- Adam's step counts: a load maps them to the GPU, and Adam reads every one back each step (`_get_value`, 58
+  a minibatch, ~0.7 s). `train()` moves them to the CPU (Adam's own default for a fresh optimizer).
+- `torch.distributions` argument checks: a sync per distribution built (~0.55 s). Off during the update;
+  a check after it raises on non-finite weights, which is what those checks stopped before.
+- `.item()` per logged term per minibatch: kept on the device, read once after the update (approx KL as
+  float32 arrays, as SB3's `.cpu().numpy()` gave them, so the KL-adaptive learning rate sees the same mean).
+- Minibatches: SB3 copies each from numpy (a blocking copy each); the rollout goes to the device once an
+  update and each epoch's permutation once, and minibatches are cut there.
+- The imitation pool: the per-row writes of self rows' fixed dims (~600 small GPU writes) became one
+  `th.where`; the per-row normalization reads precomputed mean / std.
+- `_project_log_std`: its permutation index cached on the device.
+
+Syncs an update: ~3400 -> ~120. Update time, same harness, ladder training beside it (so noisy): best
+1.80 -> 1.17 s, median 2.07 -> 1.42-1.46 s. What remains is GPU work (matmuls ~0.55 s, the MoE's bmm
+included): the update is now GPU-bound on the RTX 2070. Bit-exact on the CPU (training golden: same digest
+as HEAD's code, `1a17388b2bf188c1`); on the GPU the update isn't reproducible even against itself (two runs
+of one snapshot differ up to 2.8e-4 in a weight, new vs old code 3.3e-4).
+
+Left, not exact: the symmetry loss recomputes the actor and critic on the minibatch evaluate_actions just
+ran (~20% of the update's GPU work could be shared, but the sums' order changes, so it would need an A/B
+for ~3% of wall time).
+

@@ -177,6 +177,57 @@ def test_imitate_labels_are_weighted(model):
     assert model._imitate_label_share == pytest.approx(1 / (N_STEPS * N_ENVS))
 
 
+def test_imitate_self_rows_keep_their_fixed_dims(model):
+    """A self row aims at the teacher's mean (this policy's: 0) but its "fixed" dims at its own action
+    (pull's arm label), each a trust-region step from the mean."""
+    model.set_imitate(1.0)
+    _set_mean(model, np.zeros(A))
+    model.rollout_buffer.observations = np.zeros((N_STEPS, N_ENVS, D), np.float32)
+    fixed = np.zeros(A, bool)
+    fixed[:2] = True
+    model.note_imitate(0, 0, _row(np.full(A, 0.5), np.ones(A), self=True, t_idx=np.zeros(0, int),
+                                  t_vals=np.zeros(0), fixed=fixed))
+    model.note_imitate(1, 0, _row(np.full(A, 0.5), np.ones(A)))  # a plain row beside it
+    obs, act, _ = model._imitate_pool(_vn())
+    step = S.IMITATE_STEP * model.policy.get_distribution(obs).distribution.stddev
+    assert th.allclose(act[0, :2], step[0, :2]) and th.allclose(act[0, 2:], th.zeros(A - 2))
+    assert th.allclose(act[1], step[1])
+
+
+def test_flat_batches_match_sb3s_sampler(model):
+    """The device-side minibatches: SB3's RolloutBuffer.get's rows and values, the same permutation."""
+    import copy
+    buf = model.rollout_buffer
+    rng = np.random.default_rng(3)
+    for k in S._BUF_FIELDS:
+        setattr(buf, k, rng.standard_normal(getattr(buf, k).shape).astype(np.float32))
+    buf.full, buf.generator_ready = True, False
+    ref = copy.deepcopy(buf)
+    for epoch in range(2):                                        # (the second reuses the device copy)
+        np.random.seed(epoch)
+        want = list(ref.get(5))
+        np.random.seed(epoch)
+        got = list(model._flat_batches(5))
+        assert len(got) == len(want)
+        for (g, idx), w in zip(got, want):
+            assert all(th.equal(x, y) for x, y in zip(g, w))
+            assert th.equal(g.observations, th.as_tensor(buf.observations)[idx])
+
+
+def test_train_moves_adam_steps_to_the_cpu_and_restores_checks(model):
+    model.learn(N_STEPS * N_ENVS)
+    for st in model.policy.optimizer.state.values():
+        st["step"] = st["step"].clone()                           # (as a load to the device leaves them)
+    check = th.distributions.Distribution._validate_args
+    model.train()
+    assert all(st["step"].device.type == "cpu" for st in model.policy.optimizer.state.values())
+    assert th.distributions.Distribution._validate_args == check
+    with th.no_grad():
+        model.policy.log_std.fill_(float("nan"))
+    with pytest.raises(ValueError, match="non-finite"):
+        model.train()
+
+
 def test_imitate_off_collects_nothing(model):
     model.note_imitate(0, 0, _row(np.ones(A), np.ones(A)))
     assert model._imitate_rows == [] and model._imitate_pool(_vn()) is None
