@@ -30,6 +30,11 @@ class BoutSpec:
     replay_meta: dict = field(default_factory=dict)   # extra meta for the replay (any JSON)
     # joint areas each side has wrapped from earlier injuries (conditions.History.wrapped), for the replay
     wraps: tuple[list, list] = ([], [])
+    # viewing only: s the replay plays on past the decision, the fight policies still driving
+    # (continuation.Bout; docs/ceremonies.md "Post-bout"). The result, measurements and
+    # highlights stay the bout's to its decision (canon ignores what comes after); costs a
+    # second run of the bout, so leave it 0 in training, the gate and honbasho results.
+    tail: float = 0.0
 
 
 @dataclass
@@ -97,29 +102,50 @@ def run_bout(env, policies, spec: BoutSpec) -> BoutResult:
     from .replay import build_replay
     # stamina drained per second (highlights' "drain"; kept in the meta for sumo/interview.py)
     drain = tuple(w.muscles.effort_drained / max(env.t, env.dt) for w in env.wrestlers)
-    data = build_replay(env, env.frames,
-                        {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
-                         "kimarite": kimarite, "finish": finish,
-                         "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
-                         "injuries": {"east": injuries[0], "west": injuries[1]},
-                         "drain": [round(float(d), 6) for d in drain],
-                         **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
-                         **spec.replay_meta},
-                        props=())          # a real bout: both wrestlers are themselves
+    meta = {"east": spec.east.name, "west": spec.west.name, "winner": winner, "how": how,
+            "kimarite": kimarite, "finish": finish,
+            "wraps": {"east": list(spec.wraps[0]), "west": list(spec.wraps[1])},
+            "injuries": {"east": injuries[0], "west": injuries[1]},
+            "drain": [round(float(d), 6) for d in drain],
+            **{k: v for k, v in spec.meta.items() if isinstance(v, (str, int, float))},
+            **spec.replay_meta}
+    data = build_replay(env, env.frames, meta, props=())          # a real bout: both wrestlers are themselves
     head = measure(data)
-    if spec.replay:
-        os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
-        write_with_head(data, spec.replay, head)
     strikes = tuple(strike_totals(env, i) for i in range(2))
     meter = getattr(env.stage, "cost_meter", None)
     costs = tuple(meter.rates(i) for i in range(2)) if meter is not None else ({}, {})
+    seconds = round(env.t, 2)      # (before a tail's second run moves env.t)
+    if spec.replay:
+        shown = data
+        if spec.tail > 0:
+            shown = _tail_replay(env, policies, spec, meta, winner)
+        os.makedirs(os.path.dirname(spec.replay) or ".", exist_ok=True)
+        write_with_head(shown, spec.replay, head)      # (the head: the bout to its decision)
     try:
         from .highlights import features
         hl = features(data, head, winner, how, drain, tuple(float(w.body.mass) for w in env.wrestlers))
     except Exception as e:    # never lose a bout over a highlight value
         hl = {"error": repr(e)}
-    return BoutResult(winner, round(env.t, 2), how, spec.meta, kimarite, finish, drain, injuries, strikes, head,
+    return BoutResult(winner, seconds, how, spec.meta, kimarite, finish, drain, injuries, strikes, head,
                       costs, hl)
+
+
+def _tail_replay(env, policies, spec: BoutSpec, meta: dict, winner) -> dict:
+    """The bout again from its seed, played on `spec.tail` s past the decision with the same
+    policies (continuation.Bout, which matches run_bout's loop to the bit up to the decision:
+    scripts/continue_bout.py --check). Called after the bout's own results are taken."""
+    from .continuation import Bout, Driver
+    from .replay import build_replay
+    obs, _ = env.reset(seed=spec.seed)
+    env.stage._policy = policies[1]
+    bout = Bout(env, Driver("fight", policies[0]), Driver("fight", policies[1]), after=spec.tail, obs=obs)
+    while not bout.done:
+        bout.step()
+    bout.end()
+    tail = {"after": spec.tail, "decided_t": round(bout._decided_t, 3) if bout.decided else None}
+    if bout.winner != winner:          # (shouldn't happen: the same seed and policies)
+        tail["mismatch"] = f"played on: winner {bout.winner}, bout: {winner}"
+    return build_replay(env, env.frames, {**meta, **bout.meta(), "tail": tail}, props=())
 
 
 # ---------------------------------------------------------------------- workers
