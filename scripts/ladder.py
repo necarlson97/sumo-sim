@@ -319,7 +319,7 @@ KL_TARGET = 0.01
 # *every* one of roster.eval_bodies(1) (median, giant, tiny, tall-light,
 # short-heavy; `episodes` each). Rehearsal workers are randomized too.
 # Bout rungs train at 1. Off for a rung with body_dr=False, when climbing as a
-# specific roster wrestler, and with --no-body-dr. Kept in
+# specific roster wrestler. Kept in
 # runs/<run>/difficulty.json (older runs: body_dr.json).
 BODY_DR = dict(start=0.5, episodes=10)
 
@@ -351,12 +351,11 @@ NO_RESULT_RESEED = 1_000_000    # seed step between those runs (past every eval 
 
 
 WRESTLER: str | None = None     # body to climb with ('median' or a roster id); None = default body
-NO_BODY_DR = False              # --no-body-dr
 EVAL_EPISODES: int | None = None   # --episodes: overrides every gate's episode count
 
 
 def body_dr_on(rung) -> bool:
-    return rung.get("body_dr", True) and WRESTLER in (None, "median") and not NO_BODY_DR
+    return rung.get("body_dr", True) and WRESTLER in (None, "median")
 
 
 def dr_state_path(stage: str) -> str:
@@ -612,8 +611,8 @@ def _first_batch(rung) -> int:
 
 def _extend_one(job):
     """One body's next batch (a worker process: the ladder's globals passed in)."""
-    global WRESTLER, NO_BODY_DR, EVAL_EPISODES
-    stage, model, opponent, at, only, start, WRESTLER, NO_BODY_DR, EVAL_EPISODES = job
+    global WRESTLER, EVAL_EPISODES
+    stage, model, opponent, at, only, start, WRESTLER, EVAL_EPISODES = job
     if WRESTLER:
         os.environ["SUMO_WRESTLER"] = WRESTLER
     import torch
@@ -651,7 +650,7 @@ def gate_test(rung, res, model: str, opponent: str | None = None) -> tuple[bool,
         if "bodies" in res:
             todo = [k for k, (v, _) in each.items() if v == "open"]
             jobs = [(rung["stage"], model, opponent, {**at, "episodes": size}, [k], total,
-                     WRESTLER, NO_BODY_DR, EVAL_EPISODES) for k in todo]
+                     WRESTLER, EVAL_EPISODES) for k in todo]
             with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), N_WORKERS))) as ex:
                 for more in ex.map(_extend_one, jobs):
                     res = _merge(res, more, nominal)
@@ -798,8 +797,8 @@ FORGOT = 0.1
 
 def _regress_one(job):
     """One earlier rung's gate on `model` (a worker process: the ladder's globals passed in)."""
-    global WRESTLER, NO_BODY_DR, EVAL_EPISODES
-    stage, model, WRESTLER, NO_BODY_DR, EVAL_EPISODES = job
+    global WRESTLER, EVAL_EPISODES
+    stage, model, WRESTLER, EVAL_EPISODES = job
     if WRESTLER:
         os.environ["SUMO_WRESTLER"] = WRESTLER
     import torch
@@ -877,7 +876,7 @@ def regression(rung) -> dict:
             todo.append(r["stage"])
     jobs = [(r["stage"], model) for r in earlier] + [(s, best_of(s)) for s in todo]
     with ProcessPoolExecutor(max_workers=min(len(jobs), N_WORKERS)) as ex:
-        results = list(ex.map(_regress_one, [(s, m, WRESTLER, NO_BODY_DR, EVAL_EPISODES) for s, m in jobs]))
+        results = list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in jobs]))
     mine = dict(zip([r["stage"] for r in earlier], results[:len(earlier)]))
     for s, res in zip(todo, results[len(earlier):]):
         base[s] = res
@@ -924,8 +923,8 @@ def regression(rung) -> dict:
 #   it (its policy's future), those not yet passed at the difficulty they had got to
 #   (train.py --rehearse-dials), on FORWARD_REHEARSE_FRAC of the workers. Its gate also
 #   asks that none of them be forgotten (`forward_check`, against the starting policy).
-# - Every rung's rehearsal leans toward the stages slipping (train.py --rehearse-teacher,
-#   teacher.SlipTeacher).
+# - Every rung's rehearsal leans toward the stages slipping (train.py --rehearse-teacher, on by
+#   default, teacher.SlipTeacher), and its training toward the episode types it is behind on (--teacher).
 # - Rehearse backward (2026-11-21): a rung the regression check finds forgotten gets a
 #   forgotten.json in its run dir (who forgot it, its success then and its own policy's),
 #   and every rung above it rehearses it too, whatever its rehearse list says, until a
@@ -1113,7 +1112,7 @@ def _eval_many(stage_models: list[tuple[str, str]]) -> list[dict]:
     """Gate evals of (stage, model) pairs, each in its own process (as regression)."""
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), N_WORKERS))) as ex:
-        return list(ex.map(_regress_one, [(s, m, WRESTLER, NO_BODY_DR, EVAL_EPISODES) for s, m in stage_models]))
+        return list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in stage_models]))
 
 
 def _own_baseline(stage: str) -> dict:
@@ -1234,23 +1233,21 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
     fwd = [r for r in forward_stages(rung) if r not in reh]
     if reh or fwd:
         cmd += ["--rehearse", ",".join(reh + fwd)]
-        if rung.get("rehearse_teacher", True):
-            cmd += ["--rehearse-teacher"]
-            # the rehearsal teacher leans toward stages slipping from a remembered success: the
-            # forgotten rungs below (regression), and the forward stages the last forward check
-            # found forgotten, at their success before this rung (from 2026-11-24: until then the
-            # forward ones had nothing to slip from and kept their base share, so the run rung's
-            # v3 sat with goto_opponent forgotten chunk after chunk)
-            remember = {s: e["own_success"] for s, e in lost.items()}
-            hist = load_state(os.path.join(run_dir(st), FORWARD_FILE), {}).get("history") or []
-            if hist:
-                remember.update({s: v["baseline_success"] for s, v in hist[-1].get("stages", {}).items()
-                                 if v.get("forgotten") and v.get("baseline_success") is not None and s in reh + fwd})
-            if remember:
-                path = os.path.join(run_dir(st), REMEMBER_FILE)
-                os.makedirs(run_dir(st), exist_ok=True)
-                save_state(path, remember)
-                cmd += ["--rehearse-remember", path]
+        # the rehearsal teacher leans toward stages slipping from a remembered success: the
+        # forgotten rungs below (regression), and the forward stages the last forward check
+        # found forgotten, at their success before this rung (from 2026-11-24: until then the
+        # forward ones had nothing to slip from and kept their base share, so the run rung's
+        # v3 sat with goto_opponent forgotten chunk after chunk)
+        remember = {s: e["own_success"] for s, e in lost.items()}
+        hist = load_state(os.path.join(run_dir(st), FORWARD_FILE), {}).get("history") or []
+        if hist:
+            remember.update({s: v["baseline_success"] for s, v in hist[-1].get("stages", {}).items()
+                             if v.get("forgotten") and v.get("baseline_success") is not None and s in reh + fwd})
+        if remember:
+            path = os.path.join(run_dir(st), REMEMBER_FILE)
+            os.makedirs(run_dir(st), exist_ok=True)
+            save_state(path, remember)
+            cmd += ["--rehearse-remember", path]
     if fwd:
         cmd += ["--rehearse-frac", str(rung.get("forward_rehearse_frac", FORWARD_REHEARSE_FRAC)),
                 "--anchor", str(rung.get("anchor", FORWARD_ANCHOR))]
@@ -1265,8 +1262,6 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             cmd += ["--opponent", opp]
     if rung.get("self_play"):
         cmd += ["--self-play"]
-    if rung.get("teacher", True):
-        cmd += ["--teacher"]       # (does nothing on a stage of one episode type)
     floor = [v for v in (MIN_LOG_STD, rung.get("explore_log_std") if fresh else None) if v is not None]
     if floor:     # a rung's fresh-start raise and the every-chunk floor: the higher
         cmd += ["--min-log-std", str(max(floor))]
@@ -1654,9 +1649,6 @@ def main():
                     help="climb with this body ('median' or a roster id); runs go to runs/<wrestler>_<stage>")
     ap.add_argument("--n-envs", default="12")
     ap.add_argument("--torch-threads", default="4")
-    ap.add_argument("--no-body-dr", action="store_true", help="no body randomization (see BODY_DR)")
-    ap.add_argument("--noise-beta", default=None,
-                    help="train.py --noise-beta for every chunk: colored exploration noise (sumo/colored_noise.py)")
     ap.add_argument("--noise-shrink", default=None,
                     help="train.py --noise-shrink for every chunk: action noise capped at the policy's std / K "
                          "(the cap kept in the run folder's noise_cap.json, so chunks don't shrink it again)")
@@ -1667,10 +1659,10 @@ def main():
                     help="share of the workers rehearsing on rungs that rehearse forward (FORWARD_REHEARSE_FRAC, "
                          "0.4; a rung's own forward_rehearse_frac still wins)")
     ap.add_argument("--caps", default=None,
-                    help="train.py --caps T[,S[,SIGMA]] for every chunk: the mean action's step-to-step change "
+                    help="train.py --caps T for every chunk: the mean action's step-to-step change "
                          "in the loss (sumo/symmetric_ppo.py set_caps)")
     args = ap.parse_args()
-    global WRESTLER, N_WORKERS, NO_BODY_DR, EVAL_EPISODES, FORWARD_REHEARSE_FRAC, MIN_LOG_STD
+    global WRESTLER, N_WORKERS, EVAL_EPISODES, FORWARD_REHEARSE_FRAC, MIN_LOG_STD
     if args.min_log_std is not None:
         MIN_LOG_STD = args.min_log_std
         log(f"every chunk: --min-log-std {MIN_LOG_STD}")
@@ -1680,12 +1672,10 @@ def main():
     WRESTLER = args.wrestler
     if WRESTLER:      # stages.find_policy: the opponent policies a stage looks up (B's)
         os.environ["SUMO_WRESTLER"] = WRESTLER
-    NO_BODY_DR = args.no_body_dr
     EVAL_EPISODES = args.episodes
     N_WORKERS = int(args.n_envs)
     ADDITIONAL_ARGS.extend(["--n-envs", args.n_envs, "--torch-threads", args.torch_threads])
-    for flag, v in (("--noise-beta", args.noise_beta), ("--noise-shrink", args.noise_shrink),
-                    ("--caps", args.caps)):
+    for flag, v in (("--noise-shrink", args.noise_shrink), ("--caps", args.caps)):
         if v is not None:
             ADDITIONAL_ARGS.extend([flag, str(v)])
             log(f"every chunk: {flag} {v}")

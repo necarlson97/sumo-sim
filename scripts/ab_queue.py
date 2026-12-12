@@ -466,7 +466,7 @@ def _eval_job(a):
     for k, v in (ev.get("set") or {}).items():
         cls, attr = k.split(".")
         setattr(getattr(stages, cls), attr, v)
-    res = ladder.rounded(ladder._regress_one((ev["stage"], model, wrestler, False, ev.get("episodes"))))
+    res = ladder.rounded(ladder._regress_one((ev["stage"], model, wrestler, ev.get("episodes"))))
     write_json(out, res)
     return ev["name"], row, res["success"]
 
