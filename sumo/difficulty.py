@@ -15,8 +15,8 @@ At difficulty 0 each dial sits at the low end of its range, at 1 at the top.
 Past 1 (`top`, train.py --difficulty-max; the ladder's DIFFICULTY_MAX): a type
 that keeps passing at 1 goes on, training harder than it is judged. Only the
 OVERSHOOT dials follow it, carried on along their line (push: (0.6, 0.8) at 1.5 is
-0.9; recover's release, -0.6 -> 0, only starts at 1: 0.3 at 1.5; run's speed and accel; drills' push_press,
--2 -> 0, only starts at 1: all of push's standing Bs pressing back at 1.5); the rest stay at their top (body randomization can't draw more than the whole
+0.9; recover's release, -0.6 -> 0, only starts at 1: 0.3 at 1.5; run's speed and accel; drills' push_press and
+belt_press, -2 -> 0, only start at 1: all of push's standing Bs / belt's Bs pressing back at 1.5); the rest stay at their top (body randomization can't draw more than the whole
 league, a hand-hold more than gone). The gate is still judged at 1.
 
 Adapting (`Adapter`, run by train.py's DifficultyCallback), in the spirit of
@@ -58,7 +58,7 @@ STATE_FILE = "difficulty.json"
 REQUEST_FILE = "difficulty_request.json"     # a hand-set difficulty waiting for training (module docstring)
 REQUEST_LOG = "difficulty_requests.jsonl"    # the ones applied
 ALL = "*"                                    # a request for every type (or an untyped rung)
-OVERSHOOT = {"push", "release", "speed", "accel", "push_press"}          # dials carried on past difficulty 1 (module docstring)
+OVERSHOOT = {"push", "release", "speed", "accel", "push_press", "belt_press"}          # dials carried on past difficulty 1 (module docstring)
 
 
 def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:

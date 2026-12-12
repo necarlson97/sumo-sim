@@ -81,7 +81,7 @@ class Drills(ShikiriStart, OpponentStage):
     own_share = 0.2
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
-             "push_press": "push_press"}
+             "push_press": "push_press", "belt_press": "belt_press"}
     strength = 1.0
     # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
     # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
@@ -287,6 +287,13 @@ class Drills(ShikiriStart, OpponentStage):
     # Probe (live latest 09:1x, push, gate dials, unhelped, seeds 9000-9127): standing B won 54 of 59,
     # A fell 1; harder_perturbed standing 55 / 2; pressing 45 / 13 (all push 81 -> 72 wins, +1 / -10, p 0.012)
     push_press = 0.0
+    # belt's B the same way (dial "belt_press", since 2026-12-12; only past difficulty 1, difficulty.OVERSHOOT):
+    # in this share of belt episodes B, standing or advancing, switches to advance_stage's policy once touched
+    # and presses back (rather than belt_stand_stage's standing policy and belt_adv_stop's halt). Probe (live
+    # latest 09:1x, belt, gate dials, unhelped, seeds 9000-9127): 60 -> 29 wins (+6 / -37, p < 0.001), A fell
+    # 3 -> 32. (pull got no such dial: the same probe won 5% of pull, and B giving nothing to the pull,
+    # pull_give 0, 2%: p 0.38)
+    belt_press = 0.0
     _pressing_b = False
     still_brake_dist = 1.0           # m
     # after first touch: walk back at still_back. Probe 2026-11-23 (20M snapshot, B always pressing,
@@ -774,12 +781,12 @@ class Drills(ShikiriStart, OpponentStage):
             row["beat"] = [int(drive[0]), int(drive[1]), spots[0].tolist(), spots[1].tolist()]
         if self._weak_now:
             row["weak"] = 1
-        return row or None
         if self.ep_type == "lift":
             tr = self.tracker
             mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81, 1e-6)
             row["carry"] = [round(float(tr.carried), 3), round(float(tr.lift_share), 3),
                             round(float(tr._lift_raw), 3), round(lift / mg, 3)]
+        return row or None
 
     def help_meta(self, env):
         """The replay's "drill_help" besides its rows: helped (did any help act on the episode:
@@ -795,8 +802,8 @@ class Drills(ShikiriStart, OpponentStage):
         out = {"helped": bool(self._helped or acted or (rec is not None and rec[3] != 0.0)),
                "type": self.ep_type,
                "b_head": int(B.b["head"]),
-               "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                "a_head": int(env.me.b["head"]),
+               "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                "b_weight": round(float(m.body_subtreemass[B.b["pelvis"]]) * 9.81, 1)}
         if rec is not None:
             out["charge"] = {"from": rec[0].tolist(), "dir": rec[1].tolist(), "a_start": rec[2].tolist(),
@@ -1296,6 +1303,8 @@ class Drills(ShikiriStart, OpponentStage):
         press = self.still_press if kind in self.still_types else (getattr(self, "lift_press", 0.0) if kind == "lift" else 0.0)
         if kind == "push" and not self._advancing:
             press = self.push_press
+        elif kind == "belt":
+            press = self.belt_press
         if press > 0.0:
             self._pressing_b = bool(rng.random() < float(clamp(press, 0.0, 1.0)))
             if self._pressing_b and self._adv_policy is None:
@@ -1348,7 +1357,7 @@ class Drills(ShikiriStart, OpponentStage):
             step = self.charge_accel * env.dt
             self._charge_v = float(clip(top, self._charge_v - step, self._charge_v + step))
             return self.drive_b(env, self._runner_policy)
-        if self.slot == "belt" and (not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)):
+        if self.slot == "belt" and not (self._pressing_b and self.tracker.t_contact > 0.0) and (not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)):
             if self.belt_stand_stage:
                 if self._sturdy_policy is None:
                     from ..opponent import FrozenPolicy
