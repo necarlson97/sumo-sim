@@ -80,7 +80,8 @@ class Drills(ShikiriStart, OpponentStage):
     slots = ("push", "pull")
     own_share = 0.2
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
-             "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch"}
+             "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
+             "push_press": "push_press"}
     strength = 1.0
     # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
     # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
@@ -279,6 +280,13 @@ class Drills(ShikiriStart, OpponentStage):
     # helped or not (docs/hand_holds.md rule 3); the ladder tapers the share with pull_still's
     # own difficulty
     still_press = 0.0
+    # push's standing B the same way (dial "push_press", since 2026-12-12; only past difficulty 1,
+    # difficulty.OVERSHOOT): in this share of push episodes whose B stands, it switches to
+    # advance_stage's policy once touched and presses back. Why: a standing balance policy never puts
+    # its weight forward, so a push walked it back and over in ~2 s whichever one stood there.
+    # Probe (live latest 09:1x, push, gate dials, unhelped, seeds 9000-9127): standing B won 54 of 59,
+    # A fell 1; harder_perturbed standing 55 / 2; pressing 45 / 13 (all push 81 -> 72 wins, +1 / -10, p 0.012)
+    push_press = 0.0
     _pressing_b = False
     still_brake_dist = 1.0           # m
     # after first touch: walk back at still_back. Probe 2026-11-23 (20M snapshot, B always pressing,
@@ -1276,6 +1284,8 @@ class Drills(ShikiriStart, OpponentStage):
         # pull_still: in `still_press` of episodes B presses back once touched (_b_presses)
         self._pressing_b = False
         press = self.still_press if kind in self.still_types else (getattr(self, "lift_press", 0.0) if kind == "lift" else 0.0)
+        if kind == "push" and not self._advancing:
+            press = self.push_press
         if press > 0.0:
             self._pressing_b = bool(rng.random() < float(clamp(press, 0.0, 1.0)))
             if self._pressing_b and self._adv_policy is None:
