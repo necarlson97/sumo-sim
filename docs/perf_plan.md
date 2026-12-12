@@ -170,3 +170,53 @@ Scripts and profiles from this investigation (scratchpad, not in the repo): `ste
 `polbench.py` (policy inference paths), py-spy captures of the trainer and workers.
 To re-sample a live worker: `py-spy record --pid <pid> --idle --format raw` (py-spy is now
 in `.venv`).
+
+# Phase 3 re-measure (2026-12-11): the live rung, drills_advanced
+
+Since the numbers above, training moved to two-wrestler drills (every main worker steps B through a frozen
+policy), the multi-expert actor (8 experts, 2.2M actor weights), three more observation blocks (reach,
+opp_segs, self_segs) and the imitation / CAPS / cost terms. Measured while the ladder trained alongside two
+other training jobs (the machine oversubscribed), so absolute times are inflated; the shares hold.
+
+**Throughput.** The live chunk runs at ~580 env-steps/s (TensorBoard `time/fps`), 10.5 s per 6144-step
+iteration; the A/B arms on drills_advanced ran 560-720/s, the run rung's 170-850/s. (recover ran 2229-2367
+on a quiet machine on 2026-11-20.) A clean number needs a quiet machine: `bench_train.py` with nothing else
+training.
+
+**The trainer** (py-spy, 90 s, main thread): rollouts 87% of its wall, almost all waiting on workers; the
+PPO update 13%. Inside the update, `SymmetricPPO._first_layers` (the z-gain's column lookup, rebuilt every
+minibatch with a `.cpu()` GPU sync) ~20% of it and `_imitate_pool` ~24%.
+
+**A worker** (py-spy, 4 of 12): 72-75% playing, 19-23% waiting; a rehearsal worker on a lighter stage plays
+49% and blocks 31% in `send` (its finished rollout waits for the trainer to read it: idle, not work). Of the
+playing time: the env step ~76%, the learner's actor forward ~21% (the MoE, memory-bound at batch 1: each of
+12 processes streams its ~9 MB of weights every step; the plain MLP was 10-15%).
+
+**The env step**, per drills_advanced episode type (`scripts/bench_env.py record --type T` with the live
+policy, then replayed exactly under cProfile; 8.3-10.9 ms a step under that load):
+
+| block | share |
+|---|---|
+| `observe` (A; B's is inside B's turn) | 20-25% |
+| B's turn (`drive_b`: B's observation, its frozen policy ~5%) | 14-18% |
+| `begin_step` / `plan` (IK, both wrestlers) | 12-15% |
+| `Gait.step` | ~11% where the gait runs |
+| `evaluate` (rewards, strategies) | 8-10% |
+| `mj_step` (4 substeps) | 4-5% |
+| grips, actuate, knee stops, muscles | ~12% |
+
+Within observe: `_reach_obs` 5%, `_balance_obs` 4.4%, `_touch_obs` 4.1%, `_segs` 4.0%, `_balance_points`
+3.1%, `foot_pressure` 2.2%. Spread over all of it, numpy's per-call dispatch on 3-vectors: `np.cross` 3.6%
+(8.9k calls), `norm` 3.0% (64k), `clip` 2.4% (43k), `moveaxis` 2.2% (np.cross's), `solve` 2.1%.
+
+## Phase 4 targets (in order; each checked exact before measured)
+
+1. **The update, exact** (~13% of wall): `_first_layers` once per update, not per minibatch; look at
+   `_imitate_pool`. Checked by the training golden.
+2. **Env Python, exact** (plan step 3, never done): scalar `math` for 3-vector `cross` / `norm` / `clip`
+   (same IEEE operations, so bit-identical), then the observe blocks and the IK. Checked by
+   `bench_env.py time` (every observation and reward) and the env goldens. Target ~25% off a step.
+3. **Several envs per worker** (plan step 2's first half): 24 envs on 12 processes batches the actor forward
+   (the weights streamed once for 2 steps) and evens the load (each process a mix of main and rehearsal
+   envs). Changes no PPO semantics; needs a clean `bench_train.py` A/B.
+4. B's frozen policy and observation: B's observation could skip blocks B's policy doesn't read.

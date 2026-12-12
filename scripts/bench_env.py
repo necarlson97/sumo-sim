@@ -4,8 +4,8 @@ Two steps. `record` plays a policy (with exploration-like noise) through one run
 env, as a training worker of that rung builds it, and saves every action, reward,
 observation and episode end:
 
-  python scripts/bench_env.py record --stage crouch_walk --wrestler median \
-      --run median_crouch_walk --policy runs/_live/median_crouch_walk/latest.zip --steps 3000
+  python scripts/bench_env.py record --stage drills_advanced --wrestler median \
+      --policy runs/_live/median_drills_advanced/latest.zip --steps 3000 [--type pull]
 
 `time` replays those actions open-loop (same seed, so the same episodes) with no
 torch in the loop, reports env steps/s, and checks every observation and reward
@@ -34,42 +34,57 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from sumo import difficulty as diff_mod, roster, run_dirs  # noqa: E402
-from sumo.env import SumoEnv  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sumo import run_dirs
+from sumo.env import SumoEnv
 
 
 def make_env(cfg: dict) -> SumoEnv:
-    """The env as train.py builds a main (non-rehearsal) worker of the rung."""
-    env_kwargs = {}
-    if cfg.get("wrestler"):
-        env_kwargs["athletes"] = [roster.resolve_athlete(cfg["wrestler"])]
-    vals = cfg.get("dials", {})
-    stage_kwargs = {"push_scale": vals["push"]} if "push" in vals else {}
-    if vals.get("body", 0) > 0:
-        env_kwargs["body_difficulty"] = vals["body"]
-    env = SumoEnv(cfg["stage"], stage_kwargs=stage_kwargs, **env_kwargs)
-    if vals:
-        env.set_dials(vals)
-    if cfg.get("progress") is not None:
-        env.set_progress(cfg["progress"])
+    """The env as train.py builds a main (non-rehearsal) worker of the rung (rung_env.worker_env:
+    the rung's opponent, body randomization, dials at its difficulty and per type, progress),
+    held to one episode type if the recording asked for one."""
+    import ladder
+    from rung_env import worker_env
+    model = cfg.get("model")
+    run_dir = ladder.run_dir
+    if model:                       # the rung's state as frozen beside the policy (frozen_copy)
+        ladder.run_dir = lambda st: os.path.dirname(model) if st == cfg["stage"] else run_dir(st)
+    try:
+        env = worker_env(cfg["stage"], cfg.get("wrestler"), model)
+    finally:
+        ladder.run_dir = run_dir
+    env.stage.force_type = cfg.get("type")
     return env
 
 
+FROZEN = ("rung_start.txt", "difficulty.json", "body_dr.json", "push.json")   # the rung's state worker_env reads
+
+
+def frozen_copy(policy: str, stage: str) -> str:
+    """The policy zip copied (with its normalizer and its run's state files, FROZEN) to
+    runs/bench/policy_<stage>/, so a live run moving on can't change what the recording and its
+    replays see (make_env reads the rung's state from there)."""
+    import shutil
+    dst = os.path.join(run_dirs.RUNS, "bench", f"policy_{stage}")
+    shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(dst)
+    base, src_dir = policy[:-4], os.path.dirname(policy)
+    pairs = [(policy, "policy.zip"), (base + "_vecnormalize.pkl", "policy_vecnormalize.pkl")]
+    for src, name in pairs + [(os.path.join(src_dir, f), f) for f in FROZEN]:
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(dst, name))
+    return os.path.join(dst, "policy.zip")
+
+
 def cmd_record(args):
-    dials = {}
-    if args.run:
-        state = diff_mod.load(run_dirs.path(args.run)) or {}
-        dials = state.get("values", {})
-    progress = None
-    if args.run and os.path.exists(os.path.join(run_dirs.path(args.run), "rung_start.txt")):
-        progress = 10 ** 12     # well into the rung: every stage curriculum ramp finished
-    cfg = {"stage": args.stage, "wrestler": args.wrestler, "dials": dials, "progress": progress,
+    model = frozen_copy(os.path.abspath(args.policy), args.stage) if args.policy else None
+    cfg = {"stage": args.stage, "wrestler": args.wrestler, "model": model, "type": args.type,
            "seed": args.seed}
     env = make_env(cfg)
     policy = None
-    if args.policy:
+    if model:
         from sumo.opponent import FrozenPolicy
-        policy = FrozenPolicy(args.policy)
+        policy = FrozenPolicy(model)
     rng = np.random.default_rng(args.seed + 1)
     obs, _ = env.reset(seed=args.seed)
     acts, rews, obss, ends = [], [], [obs], []
@@ -139,8 +154,9 @@ def main():
     r = sub.add_parser("record")
     r.add_argument("--stage", required=True)
     r.add_argument("--wrestler", default=None)
-    r.add_argument("--run", default=None, help="take the dials from this run's difficulty.json")
-    r.add_argument("--policy", default=None, help="zip to drive the wrestler (default: zero actions)")
+    r.add_argument("--policy", default=None, help="zip to drive the wrestler (default: zero actions); "
+                   "its run's rung_start.txt gives the progress")
+    r.add_argument("--type", default=None, help="hold every episode to this type")
     r.add_argument("--noise", type=float, default=0.3, help="Gaussian noise on each action (exploration)")
     r.add_argument("--steps", type=int, default=3000)
     r.add_argument("--seed", type=int, default=0)
@@ -153,7 +169,7 @@ def main():
     t.add_argument("--tol", type=float, default=1e-9, help="largest obs / reward difference that passes")
     args = ap.parse_args()
     if args.cmd == "record":
-        args.out = args.out or os.path.join("runs", "bench", f"{args.stage}.npz")
+        args.out = args.out or os.path.join("runs", "bench", f"{args.stage}{'_' + args.type if args.type else ''}.npz")
         cmd_record(args)
     else:
         cmd_time(args)
