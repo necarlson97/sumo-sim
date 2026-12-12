@@ -329,6 +329,11 @@ YANK_FORCE = 0.3
 # all episode: pull_still probes held B for the 20 s, undiscounted returns 290-390 against a pull
 # win's ~160-200 (as a potential, such a hold's style term is 0)
 YANK_PHI = 2.0
+# a pull (pull_still's stall clock, stages.Drills `pull_stall_types`): the yank rising to YANK_PULSE
+# from under YANK_REARM since the last one, so one held pull counts once and only a fresh effort restarts
+# the clock (tanh 0.5: my grips pulling them toward me at ~0.16 x my weight)
+YANK_PULSE = 0.5
+YANK_REARM = 0.25
 # pull's potential: their capture point past the middle of their feet toward me
 PULL_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean off their feet)
 PULL_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
@@ -493,6 +498,9 @@ class SlotTracker:
         self.yank = float(yank)           # pull: weight on the yank term (0: off, as in drills_simple)
         self.yank_now = 0.0               # this step's yank, 0..1 (before the weight)
         self.t_yank = 0.0                 # s yanking at >= half pay (yank_now >= 0.5)
+        self.pulls = 0                    # fresh pulls (YANK_PULSE from under YANK_REARM)
+        self.t_last_pull: float | None = None   # the last one's start (pull_still's stall clock)
+        self._pull_armed = True           # the yank has been under YANK_REARM since the last pull
         self.me, self.them = env.wrestlers[i], env.wrestlers[1 - i]
         self._hits_seen = len(self.them.hits)
         self._strikes_seen = 0
@@ -858,6 +866,12 @@ class SlotTracker:
         self.yank_now = y
         if y >= 0.5:
             self.t_yank += env.dt
+        if y < YANK_REARM:
+            self._pull_armed = True
+        elif y >= YANK_PULSE and self._pull_armed:
+            self._pull_armed = False
+            self.pulls += 1
+            self.t_last_pull = env.t
         return y
 
     def _free_share(self, env) -> float:
@@ -988,6 +1002,7 @@ class SlotTracker:
                 "hit_blows": self.hit_blows,
                 "fist_blows": self.fist_blows,
                 "back_dist": round(self.back_dist, 3),
+                "pulls": self.pulls,
                 "hand_push": round(self.hand_push(), 3),
                 "shove": round(self.shove(), 3),
                 "blow": round(self.blow(), 1),

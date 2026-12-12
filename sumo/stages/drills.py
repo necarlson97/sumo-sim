@@ -407,6 +407,16 @@ class Drills(ShikiriStart, OpponentStage):
     # still out-earned a likely loss. 0: off
     stall_after = 4.0                # s
     stall_exempt = ("dodge",)
+    # the pull stall (since 2026-12-12; episode types in `pull_stall_types`): once I've touched them, `pull_stall_after`
+    # s without a fresh pull (strategies.SlotTracker t_last_pull: my grips' yank rising past YANK_PULSE from under
+    # YANK_REARM), from my first touch or my last pull, whichever is later, stalls too, as strike's clock runs from its
+    # blows. Why: holding them restarted the touch clock every step, and the yank is a potential (a held or repeated pull
+    # nets nothing), so holding a standing B to time up paid best. Probe (live latest 2026-12-12 ~09:45, pull_still,
+    # gate dials, unhelped, seeds 9000-9047): 0 wins, 16 held to time up (+43 to +381, median ~290: hands on 90-95%,
+    # the hands' stretch toward me -2 to +2.5 cm all bout, no pulls), 21 knocked B over off-slot (~0 to +170), 11 fell.
+    # One pull every few seconds keeps it off, so it asks for repeated effort, not a constant one. 0: off
+    pull_stall_types: tuple = ()
+    pull_stall_after = 0.0           # s
     # belt's stall clock (`belt_stall_after` s, 0: off): once I've touched them, from my first touch or my
     # last hold on their mawashi, whichever is later, so holding their belly or arms to time up stalls too
     # (touching alone kept the touch clock away: a belt probe's time-up held their belly all 20 s for +369)
@@ -1550,10 +1560,13 @@ class Drills(ShikiriStart, OpponentStage):
         return float(np.hypot(*d.xpos[B.b["pelvis"]][:2])) / env.cfg.ring_radius
 
     def _stalled(self, env) -> bool:
-        """No touch for `stall_after` s (blows: no blow); belt: no hold for `belt_stall_after` s."""
+        """No touch for `stall_after` s (blows: no blow); belt: no hold for `belt_stall_after` s; pull_stall_types: no pull for `pull_stall_after` s."""
         last = self.tracker.t_last_blow if self.slot in self.blow_stall_slots else self.tracker.t_last_touch
         stalled = env.t - (0.0 if last is None else last) > self.stall_after
         first = self.tracker.t_first_touch
+        if self.ep_type in self.pull_stall_types and self.pull_stall_after > 0.0 and first is not None:
+            pulled = self.tracker.t_last_pull
+            stalled = stalled or env.t - max(first, -1.0 if pulled is None else pulled) > self.pull_stall_after
         if self.slot == "belt" and self.belt_stall_after > 0.0 and first is not None:
             held = self.tracker.t_last_belt
             since = max(first, -1.0 if held is None else held)
@@ -1764,6 +1777,8 @@ class DrillsAll(Drills):
     # 14 -> 22 (+9 / -1, p 0.02). Belt's stall clock at 5 s ended all 6 time-ups and 4 more held standoffs.
     # belt_hands_only and the label weight act only in training
     belt_stall_after = 5.0
+    pull_stall_types = ("pull_still",)
+    pull_stall_after = 4.0
     belt_hands_only = 1
     belt_letgo = 1
     belt_stand_stage = "harder_perturbed"

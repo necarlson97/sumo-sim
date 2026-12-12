@@ -13,6 +13,7 @@
 "dodge_touch": 1.5,
 "lift_apart": -1.0,
 "lift_b": -0.5,
+"push_press": -2.0,
 "body": 0.5
 }
 },
@@ -97,7 +98,7 @@
 "ba6d48a41b38 0x1.32608ddb87960p-1 00 b4a36f7a10e2 -",
 "a3df50b0b0fe 0x1.2a59e1f1b9ea3p-1 00 906639fb60b2 -",
 "590ddad7b89e 0x1.bbeeefd41dce7p-2 00 87920f82bcfe -",
-"a63cfdb8ee09 0x1.dea965f6bbe14p+7 10 16b2722de0b3 -",
-"replay 92a26221e6c6"
+"a63cfdb8ee09 0x1.dea965f6bbe14p+7 10 96416d89a5aa -",
+"replay 2cad85fa3149"
 ]
 }
