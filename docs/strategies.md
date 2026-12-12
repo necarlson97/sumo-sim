@@ -588,6 +588,14 @@ Win-rate posterior per arm, pooled across three levels (hierarchical shrinkage):
 Upgrade path: linear Thompson sampling on opponent features (Δheight, Δweight,
 their traits, their arm frequencies).
 
+The split stays this way under the multi-expert actor (docs/multi_expert.md): the bandit chooses on
+coarse, slow features across bouts (records, rivalries, personality), and the policy executes against
+the opponent's actual body (from the switch-over it sees their every segment and, per hand, the
+nearest surface: `opp_segs`, `reach`). The gate's weights are not a strategy and can't stand in for
+the bandit: the experts are basis functions, unlabelled and spread evenly after distillation, and a
+policy left to choose (`z = 0`) converges on one best response per body pair, the sameness the
+bandit's personality is there to break.
+
 Seed before any basho: `scripts/style_matrix.py` (new) runs bouts of arm × arm
 across eval-body pairs. That gives a payoff table, the PSRO meta-game. It seeds
 the global level and is the best single diagnostic for whether the strategies are
@@ -625,11 +633,14 @@ Where each wrestler crouches is an env setting, as start positions already are
 - Switching mid-bout (plan B when the grip fails): later. Training would re-draw
   `z` with a small chance per second, so the policy learns transitions. A bout-time
   trigger (a lost grip, near the edge) would then switch.
-- Risk: the policy ignores `z`. It is K inputs among ~400 into the first layer,
-  starting at zero weight. Watch per-slot descriptors and discriminator accuracy
-  from the first chunk. If the slots stay the same, feed `z` into every hidden
-  layer as well (a custom SB3 policy with concatenation or FiLM). This is the one
-  place custom network code may be needed.
+- Risk: the policy ignores `z`. It is K inputs among ~600 into the first layer.
+  Watch per-slot descriptors and discriminator accuracy from the first chunk.
+  The multi-expert actor (docs/multi_expert.md) already half-answers the old
+  fallback (feeding `z` into every hidden layer by FiLM or concatenation): the
+  gate reads `z` and routes on it, and with expert inputs "F" (xF, the chosen
+  student) every expert reads it too. If the slots still stay the same, push the
+  gate harder before writing network code: `train.py --input-lr strat=K` on `z`'s
+  columns, or a gate that reads `z` at a larger scale.
 
 ## Order of work
 
