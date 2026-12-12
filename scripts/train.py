@@ -795,6 +795,21 @@ def _drop_retired(argv: list[str]) -> list[str]:
     return out
 
 
+def envs_per_proc(args) -> None:
+    """$SUMO_ENVS_PER_PROC=K (the A/B queue's switch for several envs a worker process, unset: 1): the
+    --n-envs worker processes each play K envs (sumo/worker_rollouts.py), --n-steps / K steps an env a
+    rollout, so the processes and the samples per update stay as the train line has them. An explicit
+    --procs wins (and the switch is ignored)."""
+    k = int(os.environ.get("SUMO_ENVS_PER_PROC") or 1)
+    if k <= 1 or args.procs is not None or args.lockstep:
+        return
+    if args.n_steps % k:
+        raise SystemExit(f"$SUMO_ENVS_PER_PROC={k}: --n-steps {args.n_steps} doesn't split into {k}")
+    args.procs, args.n_envs, args.n_steps = args.n_envs, args.n_envs * k, args.n_steps // k
+    print(f"$SUMO_ENVS_PER_PROC={k}: {args.procs} worker processes x {k} envs, {args.n_steps} steps an env "
+          f"a rollout", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="stand", choices=CURRICULUM)
@@ -963,6 +978,7 @@ def main():
                     help="train a stage whose hand-hold overrides actions declared \"imitate\" with --imitate 0 "
                          "(an A/B of the imitation itself; stages.help_problems)")
     args = ap.parse_args(_drop_retired(sys.argv[1:]))
+    envs_per_proc(args)
 
     from sumo.full_speed import opt_out
     opt_out()                     # never parked on the E-cores, however it was launched

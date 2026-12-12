@@ -1,0 +1,27 @@
+{
+ "name": "envs_per_proc",
+ "phase": "cost",
+ "stage": "drills_advanced",
+ "stop": "chunk",
+ "question": "Phase 4 speed-up (docs/perf_plan.md, 53b76f1): 4 envs per worker process (SUMO_ENVS_PER_PROC=4: the 12 processes play 48 envs, 128 steps an env a rollout, 6144 samples an update as before) runs +23% env-steps/s on the live line. Does the shorter rollout per env cost anything at equal steps? Not a behaviour change, so no phase 1: phase 2 on the full recipe, then probation.",
+ "control": "c",
+ "arms": {
+  "c": {},
+  "p": {"switches": {"SUMO_ENVS_PER_PROC": "4"}}
+ },
+ "steps": 5000000,
+ "evals": [
+  {"name": "drills_advanced", "stage": "drills_advanced"},
+  {"name": "run", "stage": "run"},
+  {"name": "goto_opponent", "stage": "goto_opponent"},
+  {"name": "shikiri_rise", "stage": "shikiri_rise"},
+  {"name": "drills_simple", "stage": "drills_simple"},
+  {"name": "crouch_walk", "stage": "crouch_walk"},
+  {"name": "walk_perturbed", "stage": "walk_perturbed"},
+  {"name": "harder_perturbed", "stage": "harder_perturbed"},
+  {"name": "recover", "stage": "recover"},
+  {"name": "stand_perturbed", "stage": "stand_perturbed"}
+ ],
+ "decide": "decide.py",
+ "probation": {"chunks": 4, "decide": "probation.py"}
+}
