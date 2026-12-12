@@ -8,6 +8,7 @@ import numpy as np
 
 from .env import OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map, layout_of
 from .wrestler import N_ACTIONS
+from .mathutil import clip
 
 
 class FrozenPolicy:
@@ -61,7 +62,7 @@ class FrozenPolicy:
             old[..., have] = obs[..., self.columns[have]]
             obs = old
         if self.obs_rms is not None:
-            obs = np.clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
+            obs = clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
                           -self.clip, self.clip)
         return obs.astype(np.float32)
 
@@ -112,7 +113,7 @@ class FrozenPolicy:
             else:
                 for kind, a, b in layers:
                     x = F.linear(x, a, b) if kind == "lin" else a(x)
-        return np.clip(x.numpy()[0], low, high)[:N_ACTIONS]
+        return clip(x.numpy()[0], low, high)[:N_ACTIONS]
 
     def value(self, obs: np.ndarray) -> float:
         """The critic's estimate V(obs) of the discounted return from here, in raw

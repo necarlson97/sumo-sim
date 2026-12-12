@@ -8,7 +8,7 @@ import numpy as np
 
 from ..body import SceneSpec
 from ..env import CMD_DIM, HEIGHT_OBS
-from ..mathutil import clamp
+from ..mathutil import clamp, clip, norm
 from ..shaping import Potential
 from .base import C_CLOCK, C_FACE, C_GOAL, C_VEL, HeadCentre, Stage, _yaw_of, balance_reward, blend_pose, shikiri_for
 from .standing import ShikiriRise
@@ -161,14 +161,14 @@ class OpponentStage(Stage):
         self._prev_edge = opp_edge
         # face the opponent's face
         to = d.site_xpos[op.site["head"]] - d.site_xpos[me.site["head"]]
-        to /= max(np.linalg.norm(to), 1e-6)
+        to /= max(norm(to), 1e-6)
         look = d.xmat[me.b["head"]].reshape(3, 3)[:, 0]
         facing = float(look @ to)
         op_up = d.xmat[op.b["chest"]].reshape(3, 3)[2, 2]
         # (no pay for own balance on the fighting rungs, since 2026-11-19: many
         # techniques give it up, and falling second still wins; the outcome prices it)
         _, info = balance_reward(env, height_frac=0.7)
-        r = (0.3 * np.clip(prog, -1, 1) + 0.1 * np.tanh(my_edge) - 0.1 * (1 - facing)
+        r = (0.3 * clip(prog, -1, 1) + 0.1 * np.tanh(my_edge) - 0.1 * (1 - facing)
              + 0.1 * (1 - op_up))
         self._task_term(r)
         return self._pay_costs(env, r + self.posture_terms(env), info, False), False, info
@@ -182,7 +182,7 @@ class StaticOpponent(OpponentStage):
 def _toward(env, i: int, p_world) -> np.ndarray:
     """Unit xy vector (world) from wrestler i's pelvis to a world point."""
     v = np.asarray(p_world, float)[:2] - env.data.xpos[env.wrestlers[i].b["pelvis"]][:2]
-    return v / max(float(np.linalg.norm(v)), 1e-6)
+    return v / max(float(norm(v)), 1e-6)
 
 
 def _face_and_gaze(env, i: int = 0) -> tuple[float, float]:
@@ -195,7 +195,7 @@ def _face_and_gaze(env, i: int = 0) -> tuple[float, float]:
     ang = np.arctan2(chest[0] * u[1] - chest[1] * u[0], chest @ u)
     face = float(np.exp(-ang ** 2 / 0.2))
     to = d.site_xpos[them.site["head"]] - d.site_xpos[me.site["head"]]
-    to /= max(float(np.linalg.norm(to)), 1e-6)
+    to /= max(float(norm(to)), 1e-6)
     look = d.xmat[me.b["head"]].reshape(3, 3)[:, 0]
     gaze = float(np.exp(-(1.0 - float(look @ to)) / 0.05))
     return face, gaze
@@ -209,7 +209,7 @@ def _gaze_prior(env, a, i: int = 0):
     _, Rh, _ = w.heading(d)
     to = (d.site_xpos[env.wrestlers[1 - i].site["head"]] - d.site_xpos[w.site["head"]]) @ Rh
     look = np.array([np.arctan2(to[1], to[0]), np.arctan2(to[2], np.hypot(to[0], to[1]))])
-    prior[A_GAZE] = np.clip(look / GAZE_RANGE, -1.0, 1.0)
+    prior[A_GAZE] = clip(look / GAZE_RANGE, -1.0, 1.0)
     return prior
 
 
@@ -365,7 +365,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
             # goto_facing's goal and facing commands: the spot in them, them
             c[C_GOAL] = (*env.heading_xy(0, [*self._spot(env), 0.0])[:2], 1.0)
             to = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-            c[C_FACE] = (*(to / max(float(np.linalg.norm(to)), 1e-6)), 1.0)
+            c[C_FACE] = (*(to / max(float(norm(to)), 1e-6)), 1.0)
         return c
 
     def _spot(self, env):
@@ -392,7 +392,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
 
     def opponent_command(self, env, i):
         c = np.zeros(CMD_DIM)
-        if self._b_vel is not None and np.linalg.norm(self._b_vel) > 1e-6:
+        if self._b_vel is not None and norm(self._b_vel) > 1e-6:
             yaw = _yaw_of(env.opp, env.data)
             cy, sy = np.cos(yaw), np.sin(yaw)
             v = self._b_vel
@@ -419,7 +419,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         bp = env.data.xpos[env.opp.b["pelvis"]][:2]
         a = rng.uniform(-np.pi, np.pi)
         u = np.array([np.cos(a), np.sin(a)])
-        if np.linalg.norm(bp) > env.cfg.ring_radius - 0.8 and u @ bp > 0:
+        if norm(bp) > env.cfg.ring_radius - 0.8 and u @ bp > 0:
             u = -u                                        # not out over the bales
         self._b_vel = u * rng.uniform(0.4, 1.0) * self.move_speed * float(clamp(self.move, 0.0, 1.0))
 
@@ -466,7 +466,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         d = env.data
         me, op = env.me, env.opp
         rel = d.xpos[op.b["pelvis"]][:2] - d.xpos[me.b["pelvis"]][:2]
-        dist = float(np.linalg.norm(rel))
+        dist = float(norm(rel))
         u = rel / max(dist, 1e-6)
         gap = max(0.0, dist - self.touch_dist)
         face, gaze = _face_and_gaze(env)
@@ -483,7 +483,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         contact = float(touching) * face
         press = float(np.tanh(push / (self.press_scale * weight))) * face
         back = float(d.subtree_linvel[op.b["pelvis"]][:2] @ u)     # B moving away from A
-        drive = float(touching) * float(np.clip(back / self.drive_speed, 0.0, 1.0))
+        drive = float(touching) * float(clip(back / self.drive_speed, 0.0, 1.0))
         phi = self.phi_dist * float(np.exp(-gap / self.phi_scale))
         shaping = self._phi.step(env, phi)
         t = self.terms

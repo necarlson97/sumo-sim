@@ -434,6 +434,8 @@ class SymmetricPPO(PPO):
         if vn is not None and vn.norm_obs:                                         # sym
             symmetrize_rms(vn.obs_rms)                                             # sym
         coef = self.current_sym_coef()                                             # sym
+        gain = getattr(self, "input_gain", 1.0)                                    # z gain
+        gain_layers = self._first_layers() if getattr(self, "gain_cols", []) and gain != 1.0 else []   # z gain (once: same tensors all update)
         sym_pi_losses, sym_v_losses = [], []                                       # sym
         dcoef = self.current_distill_coef() if vn is not None and vn.norm_obs else 0.0   # distill
         distill_losses, distill_shares = [], []                                    # distill
@@ -572,11 +574,10 @@ class SymmetricPPO(PPO):
                 self.policy.optimizer.zero_grad()
                 loss.backward()
                 th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
-                gcols, gain = getattr(self, "gain_cols", []), getattr(self, "input_gain", 1.0)   # z gain
-                if gcols and gain != 1.0:                                          # z gain
-                    before = [(w, p, w.data[:, p].clone()) for w, p in self._first_layers()]
+                if gain_layers:                                                    # z gain
+                    before = [(w, p, w.data[:, p].clone()) for w, p in gain_layers]
                 self.policy.optimizer.step()
-                if gcols and gain != 1.0:                                          # z gain
+                if gain_layers:                                                    # z gain
                     with th.no_grad():
                         for w, p, w0 in before:
                             w[:, p] = w0 + gain * (w[:, p] - w0)

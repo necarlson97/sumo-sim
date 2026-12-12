@@ -37,7 +37,7 @@ from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
-from .mathutil import clamp, clip
+from .mathutil import clamp, clip, norm
 from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
@@ -456,7 +456,7 @@ class Wrestler:
         a[A_GAZE.start + 1] -= self.gaze_pitch_offset / GAZE_RANGE[1]
         a[A_GAIT] = self.gait_cmd
         a[A_HEIGHT] = height_action(self.height_cmd, self.height_base)
-        a = np.clip(a, -1.0, 1.0)
+        a = clip(a, -1.0, 1.0)
         a[A_GAIT.start] = self.gait_cmd[0]
         return a
 
@@ -804,7 +804,7 @@ class Wrestler:
                 R = d.xmat[g.body].reshape(3, 3)
                 p_a = d.xpos[g.body] + R @ g.local
                 stretch = p_a - p_h
-                dist = float(np.linalg.norm(stretch))
+                dist = float(norm(stretch))
                 # (a hold on the sticky target tears only the snap's radius further out)
                 extra = snap[2] if snap is not None and snap[3] and g.body == snap[1] else 0.0
                 off = g.reach + cfg.off_margin + extra
@@ -822,13 +822,13 @@ class Wrestler:
                     F = g.k * stretch + g.c * rate
                     cap = cmd * g.max_force * self.body.strength_scale / 1.5 * self.mods.grip_strength * \
                         self.grip_scale * (0.35 + 0.65 * g.stamina) * body_f
-                    fn = float(np.linalg.norm(F))
+                    fn = float(norm(F))
                     if fn > cap:
                         # slip: anchor slides toward the hand so the spring sits at the cap
                         F *= cap / fn
                         if dist > 1e-6:
                             new_a = self._keep_lift(d, g, p_h + stretch * min(1.0, cap / max(g.k * dist, 1e-6)))
-                            g.slid += float(np.linalg.norm(new_a - p_a))
+                            g.slid += float(norm(new_a - p_a))
                             g.local = R.T @ (new_a - d.xpos[g.body])
                     g.force[:] = F
                     g.pull[:] = p_h - (d.xpos[g.body] + R @ g.local)
@@ -863,7 +863,7 @@ class Wrestler:
                 out = np.abs(q) - size
                 if np.any(out > 0):
                     e = np.maximum(out, 0.0) * np.sign(q)
-                    sd = float(np.linalg.norm(e))
+                    sd = float(norm(e))
                     n = R @ (e / max(sd, 1e-9))
                 else:
                     a = int(np.argmax(out))
@@ -872,11 +872,11 @@ class Wrestler:
             else:
                 if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
                     ax = R[:, 2]
-                    c = c + ax * float(np.clip((p - c) @ ax, -size[1], size[1]))
+                    c = c + ax * float(clip((p - c) @ ax, -size[1], size[1]))
                 elif t != mujoco.mjtGeom.mjGEOM_SPHERE:
                     continue
                 v = p - c
-                r = float(np.linalg.norm(v))
+                r = float(norm(v))
                 sd = r - float(size[0])
                 n = v / r if r > 1e-9 else np.array([0.0, 0.0, 1.0])
             if sd < best:
@@ -895,7 +895,7 @@ class Wrestler:
         the hold's max, or a fraction of the squeeze command if that is more."""
         sc, empty = self.muscles.cfg, self.cfg.grip.empty_squeeze
         for h, g in enumerate(self.grips):
-            held = min(1.0, float(np.linalg.norm(g.force)) / g.max_force) if g.active and g.max_force > 0 else 0.0
+            held = min(1.0, float(norm(g.force)) / g.max_force) if g.active and g.max_force > 0 else 0.0
             e = max(held, empty * float(clamp(self.grip_cmd[h], 0.0, 1.0)))
             g.stamina = float(clamp(g.stamina + dt * (sc.joint_recover * (1 - g.stamina) * (1 - e)
                                                          - sc.joint_iso_drain * 1.5 * e * e), 0.0, 1.0))
@@ -973,7 +973,7 @@ class Wrestler:
             q[self.joint_names.index(n)] = v
         if noise and rng is not None:
             q += rng.uniform(-noise, noise, size=q.shape)
-        d.qpos[self.qadr] = np.clip(q, self.q_lo, self.q_hi)
+        d.qpos[self.qadr] = clip(q, self.q_lo, self.q_hi)
         r = self.root_q
         d.qpos[r:r + 3] = (xy[0], xy[1], 2.0)
         qy = np.array([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])
@@ -1003,11 +1003,11 @@ class Wrestler:
         # orientations as yaw/pitch/roll in the heading frame (R = Rz(y) Ry(-p) Rx(r))
         for i, (side, _) in enumerate(SIDES):
             R = Rh.T @ d.xmat[self.b[f"foot_{side}"]].reshape(3, 3)
-            self.foot_rot[i] = (np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1)),
+            self.foot_rot[i] = (np.arctan2(R[1, 0], R[0, 0]), np.arcsin(clip(R[2, 0], -1, 1)),
                                 np.arctan2(R[2, 1], R[2, 2]))
         self.foot_rot_cmd = self.foot_rot.copy()
         R = Rh.T @ d.xmat[self.b["head"]].reshape(3, 3)
-        self.gaze = np.array([np.arctan2(R[1, 0], R[0, 0]), np.arcsin(np.clip(R[2, 0], -1, 1))])
+        self.gaze = np.array([np.arctan2(R[1, 0], R[0, 0]), np.arcsin(clip(R[2, 0], -1, 1))])
         self.gaze_cmd = self.gaze.copy()
         # the shoulders and arm reach from the pose, in the targets' frame, until this episode's first plan
         S, E = d.xanchor[self.arm_jid[:, 0]], d.xanchor[self.arm_jid[:, 1]]

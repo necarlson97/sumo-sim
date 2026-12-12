@@ -30,6 +30,7 @@ import mujoco
 import numpy as np
 
 from .body import EFFECTORS
+from .mathutil import clip
 
 FOOT_L, FOOT_R, HEAD = 2, 3, 4
 TOUCH = 0.006            # m: sole corners this close to the lowest one count as touching
@@ -64,7 +65,7 @@ class Posture:
 
 def gaze_for(lean: float) -> float:
     """Gaze pitch for a trunk leaning `lean` rad forward: half of it, downward."""
-    return float(np.clip(-0.5 * lean, -0.8, 0.0))
+    return float(clip(-0.5 * lean, -0.8, 0.0))
 
 
 def _ry(a: float) -> np.ndarray:
@@ -132,7 +133,7 @@ class PostureSolver:
         x0, x1 = float(touch[:, 0].min()), float(touch[:, 0].max())
         cx = float(com[0])
         ankle_x = 0.5 * float(ik.xpos[self.feet[0]][0] + ik.xpos[self.feet[1]][0])
-        want = float(np.clip(ankle_x + COM_AHEAD * self.w.k, x0 + 0.03, x1 - 0.03)) if x1 - x0 > 0.06 else x0
+        want = float(clip(ankle_x + COM_AHEAD * self.w.k, x0 + 0.03, x1 - 0.03)) if x1 - x0 > 0.06 else x0
         height = -floor
         return {"height": height, "frac": height / self.ref if self.ref else 1.0,
                 "com_at": (cx - x0) / max(x1 - x0, 1e-3),
@@ -221,7 +222,7 @@ class PostureSolver:
         lo = np.floor(frac / step + 1e-9) * step
         hi = lo + step
         a, b = self.solve(lo), self.solve(hi)
-        t = float(np.clip((frac - lo) / step, 0.0, 1.0))
+        t = float(clip((frac - lo) / step, 0.0, 1.0))
         mix = lambda x, y: (1.0 - t) * x + t * y   # noqa: E731
         return Posture(frac=frac, got=mix(a.got, b.got), offset=mix(a.offset, b.offset), pitch=mix(a.pitch, b.pitch),
                        chest=mix(a.chest, b.chest), gaze=mix(a.gaze, b.gaze),                       foot_pitch=mix(a.foot_pitch, b.foot_pitch), com_at=mix(a.com_at, b.com_at),
@@ -236,10 +237,10 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
     off = p.offset.copy()
     off[:, 1] *= w.mirror_y
     a[A_TARGETS] = np.clip(np.where(off >= 0, off / w.t_pos, off / w.t_neg), -1.0, 1.0).ravel()
-    a[A_PELVIS] = np.clip(p.pitch / PELVIS_PITCH_RANGE, -1.0, 1.0)
-    a[A_GAZE.start + 1] = np.clip(p.gaze / GAZE_RANGE[1], -1.0, 1.0)
+    a[A_PELVIS] = clip(p.pitch / PELVIS_PITCH_RANGE, -1.0, 1.0)
+    a[A_GAZE.start + 1] = clip(p.gaze / GAZE_RANGE[1], -1.0, 1.0)
     for i in range(2):
-        a[A_FOOT[i].start + 1] = np.clip(p.foot_pitch / FOOT_RANGE[1], -1.0, 1.0)
+        a[A_FOOT[i].start + 1] = clip(p.foot_pitch / FOOT_RANGE[1], -1.0, 1.0)
     return a
 
 
@@ -306,8 +307,8 @@ def table_posture(w, frac: float) -> Posture:
         d2 = ((lh - np.log(w.body.height)) / sh) ** 2 + ((lm - np.log(w.body.mass)) / sm) ** 2
         t = arrs[int(np.argmin(d2))]
     fr = t["frac"]
-    i = int(np.clip(np.searchsorted(fr, frac) - 1, 0, len(fr) - 2))
-    u = float(np.clip((frac - fr[i]) / (fr[i + 1] - fr[i]), 0.0, 1.0))
+    i = int(clip(np.searchsorted(fr, frac) - 1, 0, len(fr) - 2))
+    u = float(clip((frac - fr[i]) / (fr[i + 1] - fr[i]), 0.0, 1.0))
     f = lambda k: float((1.0 - u) * t[k][i] + u * t[k][i + 1])   # noqa: E731
     off = (1.0 - u) * t["offset"][i] + u * t["offset"][i + 1]
     return Posture(frac=frac, got=f("got"), offset=off * w.k, pitch=f("pitch"), chest=f("chest"), gaze=f("gaze"),

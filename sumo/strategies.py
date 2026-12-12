@@ -109,6 +109,8 @@ import numpy as np
 from .env import STRAT_K
 from .shaping import Potential
 from .kimarite import AWAY, CARRY_ON, HAND, HEAD, MAWASHI, TORSO, onto_front
+from .mathutil import clip, norm
+
 
 def elements(f: dict) -> dict[str, bool]:
     """What a finish (kimarite.features) involved, slot by slot's vocabulary (module
@@ -573,7 +575,7 @@ class SlotTracker:
         me_c = d.subtree_com[self.me.b["pelvis"]]
         th_c = d.subtree_com[self.them.b["pelvis"]]
         u = (th_c - me_c)[:2]
-        u /= max(np.linalg.norm(u), 1e-6)
+        u /= max(norm(u), 1e-6)
         my_back = -float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ u)
         their_on = -float(d.subtree_linvel[self.them.b["pelvis"]][:2] @ u)
         self.back_step = my_back * dt if (my_back > 0.05 and their_on > 0.05) else 0.0   # (Drills' pull back pay)
@@ -676,7 +678,7 @@ class SlotTracker:
         vel = d.subtree_linvel[self.them.b["pelvis"]][:2]
         u = self.line
         if u is None:
-            sp = float(np.linalg.norm(vel))
+            sp = float(norm(vel))
             if sp < 0.1:
                 return 0.0
             u = vel / sp
@@ -686,7 +688,7 @@ class SlotTracker:
             if first is None or t - first <= TACHIAI_S:          # the tachiai: their charge
                 self._reach(t, prev, th, me, u, "henka")
             elif not gripping:                                   # later: where they're going now
-                sp = float(np.linalg.norm(vel))
+                sp = float(norm(vel))
                 if sp >= DODGE_COMMIT:
                     self._reach(t, prev, th, me, vel / sp, "inashi")
         rel = me - th                        # me, seen from them
@@ -697,12 +699,12 @@ class SlotTracker:
         self.close_cost = 0.0
         if self.reached or ahead <= 0.0 or float(vel @ u) < 0.1:
             return 0.0
-        to = -rel / max(float(np.linalg.norm(rel)), 1e-6)      # me -> them
+        to = -rel / max(float(norm(rel)), 1e-6)      # me -> them
         close = float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ to)
         self._close_sum += close
         self._close_n += 1
-        self.close_cost = DODGE_CLOSE_W * float(np.clip((close - DODGE_CLOSE_ALLOW) / DODGE_CLOSE_REF, 0.0, 1.0))
-        return float(np.clip(lateral / DODGE_SIDE, 0.0, 1.0))
+        self.close_cost = DODGE_CLOSE_W * float(clip((close - DODGE_CLOSE_ALLOW) / DODGE_CLOSE_REF, 0.0, 1.0))
+        return float(clip(lateral / DODGE_SIDE, 0.0, 1.0))
 
     def _reach(self, t: float, b0, b1, me, u, kind: str) -> None:
         """Did their pelvis come level with me, my start or my recent trail this step
@@ -728,7 +730,7 @@ class SlotTracker:
         me_p, th_p = self.me.b["pelvis"], self.them.b["pelvis"]
         pay = 0.0
         if not self._lift_free and self.sink_s < LIFT_SINK_S:
-            under = float(np.clip((d.xpos[th_p][2] - d.xpos[me_p][2]) / LIFT_SINK_DEPTH, 0.0, 1.0))
+            under = float(clip((d.xpos[th_p][2] - d.xpos[me_p][2]) / LIFT_SINK_DEPTH, 0.0, 1.0))
             if under > 0.0:
                 self.sink_s += env.dt
                 pay += LIFT_SINK * under
@@ -753,33 +755,33 @@ class SlotTracker:
         self._prev_vz = vz
         ground = ground_force(env, self._their_geoms)
         mg = self._their_mass * 9.81
-        raw = float(np.clip((mg + self._their_mass * az - ground) / mg, -1.0, 2.0))
+        raw = float(clip((mg + self._their_mass * az - ground) / mg, -1.0, 2.0))
         # my own share (since 2026-12-08): less the stage's lift assist (stages.DrillsAll, `_assist_now`,
         # N up on them), which is help, not my lift; the share, the lean and the form pay read this. Probe
         # (helped, the 15:2x policy, seeds 7000-7011): half the carry pay came from the assist (214 of 418)
-        own = float(np.clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / mg, -1.0, 2.0))
+        own = float(clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / mg, -1.0, 2.0))
         self._lift_raw = own
         if not first:
             self.carried += LIFT_SMOOTH * (raw - self.carried)
-        c = float(np.clip(self.carried, 0.0, 1.0))
+        c = float(clip(self.carried, 0.0, 1.0))
         self.carried_peak = max(self.carried_peak, c)
         # the honest share (`lift_share`): raw counted only while their centre of mass isn't dropping
         # (LIFT_DROP) and, until I've lifted them once (LIFT_FREE), while I'm not driving in (LIFT_DRIVE)
         # unless they're rising or off the clay (LIFT_RISE), smoothed over LIFT_PAY_TAU
         me_c, th_c = d.subtree_com[self.me.b["pelvis"]], d.subtree_com[self.them.b["pelvis"]]
         u = (th_c - me_c)[:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         v_in = float(d.subtree_linvel[self.me.b["pelvis"]][:2] @ u)
         lo, hi = LIFT_DROP
-        fall_ok = float(np.clip((vz - hi) / (lo - hi), 0.0, 1.0))
+        fall_ok = float(clip((vz - hi) / (lo - hi), 0.0, 1.0))
         lo, hi = LIFT_DRIVE
-        planted = 1.0 if self._lift_free else float(np.clip((hi - v_in) / (hi - lo), 0.0, 1.0))
+        planted = 1.0 if self._lift_free else float(clip((hi - v_in) / (hi - lo), 0.0, 1.0))
         lo, hi = LIFT_RISE
-        rising = 1.0 if ground <= 0.0 else float(np.clip((vz - lo) / (hi - lo), 0.0, 1.0))
+        rising = 1.0 if ground <= 0.0 else float(clip((vz - lo) / (hi - lo), 0.0, 1.0))
         planted = max(planted, rising)
         if not first:
             self.lift_share += min(1.0, env.dt / LIFT_PAY_TAU) * (own * fall_ok * planted - self.lift_share)
-        self.lift_share = float(np.clip(self.lift_share, 0.0, 1.0))
+        self.lift_share = float(clip(self.lift_share, 0.0, 1.0))
         self.lift_share_peak = max(self.lift_share_peak, self.lift_share)
         self._lift_free = self._lift_free or self.lift_share >= LIFT_FREE
         # the other sign (`lift_lean`): their ground force over their weight, my weight on them (LIFT_LEAN)
@@ -826,17 +828,17 @@ class SlotTracker:
             self._gsets = (set(self.me.geoms.tolist()), set(self.them.geoms.tolist()))
             self._their_w = float(sum(env.model.body_mass[b] for b in self.them.body_ids)) * 9.81
         u = d.xpos[self.them.b["pelvis"]][:2] - d.xpos[self.me.b["pelvis"]][:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         ids = self.them.body_ids
         held = contact_push(env, *self._gsets, u) - sum(
             float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in ids)
-        self.free_now = float(np.clip(1.0 - held / (self.free_lean * self._their_w), 0.0, 1.0))
+        self.free_now = float(clip(1.0 - held / (self.free_lean * self._their_w), 0.0, 1.0))
         return self.free_now
 
     def _lean_toward_me(self, env) -> float:
         """0..1: how far their capture point is past the middle of their feet, toward
         me (full at PULL_REACH m)."""
-        return float(np.clip(self._lean(env) / PULL_REACH, 0.0, 1.0))
+        return float(clip(self._lean(env) / PULL_REACH, 0.0, 1.0))
 
     def _lean(self, env, toward_me: bool = True) -> float:
         """m their capture point is past the middle of their feet, toward me (or,
@@ -848,7 +850,7 @@ class SlotTracker:
         cp = com[:2] + vel[:2] / omega
         mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
         to_me = d.subtree_com[self.me.b["pelvis"]][:2] - mid
-        to_me /= max(np.linalg.norm(to_me), 1e-6)
+        to_me /= max(norm(to_me), 1e-6)
         x = float((cp - mid) @ to_me)
         return x if toward_me else -x
 
@@ -866,7 +868,7 @@ class SlotTracker:
             self._strike_ends.append((s["t1"], open_))
             share = min(1.0, float(s["smack"]) / STRIKE_BLOW)
             g = float(s.get("grip", 1.0 if s["fist"] else 0.0))
-            o = float(np.clip((STRIKE_OPEN[1] - g) / (STRIKE_OPEN[1] - STRIKE_OPEN[0]), 0.0, 1.0))
+            o = float(clip((STRIKE_OPEN[1] - g) / (STRIKE_OPEN[1] - STRIKE_OPEN[0]), 0.0, 1.0))
             target = s["region"] in ("head", "torso") or s.get("part") in STRIKE_ARMS
             if not s["fist"] and target:
                 self._blows.append((s["t1"], float(s["smack"])))

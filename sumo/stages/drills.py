@@ -6,7 +6,7 @@ import numpy as np
 
 from ..body import pelvis_height
 from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, STRAT_K, tag_src
-from ..mathutil import clamp
+from ..mathutil import clamp, clip, cross, norm
 from ..shaping import Potential
 from ..wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
 from .base import C_CLOCK, C_FACE, C_VEL, PULL_TIP_PHI, Stage, _wrap, _yaw_of, balance_reward, shikiri_for
@@ -611,7 +611,7 @@ class Drills(ShikiriStart, OpponentStage):
             return self._dodge_strafe(env)
         tr = self.tracker
         g = env.heading_xy(0, env.data.xpos[env.opp.b["pelvis"]])[:2]
-        dist = float(np.linalg.norm(g))
+        dist = float(norm(g))
         g = g / max(dist, 1e-6)
         side = np.array([-g[1], g[0]])
         if self.ep_type in self.still_types and self.still_brake > 0.0:
@@ -661,7 +661,7 @@ class Drills(ShikiriStart, OpponentStage):
         if s * off >= self.dodge_clear:
             return None
         w = s * self.dodge_strafe * n + self.dodge_back * u          # world
-        r = float(np.linalg.norm(me))
+        r = float(norm(me))
         if env.cfg.ring_radius - r <= self.dodge_edge and r > 1e-6:  # at my bales: along them, never out
             o = me / r
             w = w - max(0.0, float(w @ o)) * o
@@ -695,7 +695,7 @@ class Drills(ShikiriStart, OpponentStage):
         of them under a push, at the drill's strength."""
         d, B = env.data, env.opp
         u = d.xpos[B.b["pelvis"]][:2] - d.xpos[env.me.b["pelvis"]][:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         ids = B.body_ids
         f = sum(float(g.force[:2] @ u) for g in env.me.grips if g.active and g.body in ids)
         # committed forward (capture point past its feet toward me) with my push holding it up under
@@ -813,11 +813,11 @@ class Drills(ShikiriStart, OpponentStage):
         pelvis is within `pull_edge` m of them (backing away walked A out over the edge)."""
         d = env.data
         p = d.xpos[env.me.b["pelvis"]][:2]
-        r = float(np.linalg.norm(p))
+        r = float(norm(p))
         if env.cfg.ring_radius - r > self.pull_edge or r < 1e-6:
             return v
         out = env.heading_xy(0, np.array([*(p * (1.0 + 1.0 / r)), d.xpos[env.me.b["pelvis"]][2]]))[:2]
-        out = out / max(float(np.linalg.norm(out)), 1e-6)          # outward, in my heading frame
+        out = out / max(float(norm(out)), 1e-6)          # outward, in my heading frame
         return v - max(0.0, float(v @ out)) * out
 
     def _on_belt(self, env) -> bool:
@@ -983,7 +983,7 @@ class Drills(ShikiriStart, OpponentStage):
         if row is not None:
             row = dict(row)
             act = np.array(row["action"], dtype=np.float32, copy=True)
-            act[dims] = np.clip(prior[dims], -1.0, 1.0)
+            act[dims] = clip(prior[dims], -1.0, 1.0)
             row["action"], row["fixed"] = act, dims
         else:
             row = self.imitation(env, prior, a)
@@ -1066,7 +1066,7 @@ class Drills(ShikiriStart, OpponentStage):
         pin = np.zeros(len(out), dtype=bool)
         act = np.array(row["action"], dtype=np.float32, copy=True)
         g = slice(A_GAIT.start, A_GAIT.start + 2)     # (forward, left: the turn is left to the policy)
-        act[g] = np.clip(gait, -1.0, 1.0)
+        act[g] = clip(gait, -1.0, 1.0)
         pin[g] = True
         if letgo:
             act[A_GRIP] = -1.0
@@ -1109,7 +1109,7 @@ class Drills(ShikiriStart, OpponentStage):
             d = env.data
             yaw = _yaw_of(env.opp, d)
             g = d.xpos[env.me.b["pelvis"]][:2] - d.xpos[env.opp.b["pelvis"]][:2]
-            g = g / max(float(np.linalg.norm(g)), 1e-6)
+            g = g / max(float(norm(g)), 1e-6)
             v = g * self._charge_v
             cy, sy = np.cos(yaw), np.sin(yaw)
             dy = _wrap(float(np.arctan2(g[1], g[0])) - yaw)
@@ -1122,7 +1122,7 @@ class Drills(ShikiriStart, OpponentStage):
             yaw = _yaw_of(env.opp, env.data)
             cy, sy = np.cos(yaw), np.sin(yaw)
             v = self._charge_vel
-            v = v / max(float(np.linalg.norm(v)), 1e-9) * self._charge_v      # Run's command: the asked speed
+            v = v / max(float(norm(v)), 1e-9) * self._charge_v      # Run's command: the asked speed
             dy = _wrap(float(np.arctan2(self._charge_vel[1], self._charge_vel[0])) - yaw)   # now, facing along the line
             c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
             c[C_VEL] = (cy * v[0] + sy * v[1], -sy * v[0] + cy * v[1])     # world -> B's heading
@@ -1290,7 +1290,7 @@ class Drills(ShikiriStart, OpponentStage):
                 aim_off = k * self.hh_aim * (1.0 if rng.random() < 0.5 else -1.0)
                 aim = (c - 0.5 * sep * u) + aim_off * np.array([-u[1], u[0]])
                 line = aim - (c + 0.5 * sep * u)
-                line = line / np.linalg.norm(line)
+                line = line / norm(line)
             self._charge_rec = (c + 0.5 * sep * u, line.copy(), c - 0.5 * sep * u, aim_off)
             self._charge_vel = line * speed
             self.tracker.line = line
@@ -1316,7 +1316,7 @@ class Drills(ShikiriStart, OpponentStage):
             on = self._advancing or (self._pressing_b and self.tracker.t_contact > 0.0)
             top = self._pull_v_top if on else 0.0
             step = self.charge_accel * env.dt
-            self._charge_v = float(np.clip(top, self._charge_v - step, self._charge_v + step))
+            self._charge_v = float(clip(top, self._charge_v - step, self._charge_v + step))
             return self.drive_b(env, self._runner_policy)
         if self.slot == "belt" and (not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)):
             if self.belt_stand_stage:
@@ -1354,7 +1354,7 @@ class Drills(ShikiriStart, OpponentStage):
         out = []
         spread = self.lift_spread * half if self.slot == "lift" else self.hand_spread
         for s in (spread, -spread):
-            along = float(np.clip(s * (left @ axis), -half, half))
+            along = float(clip(s * (left @ axis), -half, half))
             if self.slot == "pull":
                 r = float(m.geom_size[g][0])
                 out.append(c + along * axis - back * u + np.array([0.0, 0.0, self.pull_up * r]))
@@ -1411,7 +1411,7 @@ class Drills(ShikiriStart, OpponentStage):
         d, w = env.data, env.me
         u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
         self._update_balance(env, u)
-        gap = float(np.linalg.norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]))
+        gap = float(norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]))
         if gap > self.hand_help_dist or self.ep_type in self.no_arm_help_types:
             return None
         o, Rh, _ = w.heading(d)
@@ -1443,7 +1443,7 @@ class Drills(ShikiriStart, OpponentStage):
                 self._pull_kind = "strafe" if coming else "back"
                 self._choose_pull_side(env)
             if self._pull_t0 is not None:
-                pull = float(np.clip((env.t - self._pull_t0) / self.pull_time, 0.0, 1.0))
+                pull = float(clip((env.t - self._pull_t0) / self.pull_time, 0.0, 1.0))
                 left3 = np.array([-u[1], u[0], 0.0])
                 if self._pull_kind == "back":
                     spots = spots + pull * (np.array([0.0, 0.0, -self.still_pull_down]) - self.still_pull_in * u3)
@@ -1482,7 +1482,7 @@ class Drills(ShikiriStart, OpponentStage):
         mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
         back = -float((cp - mid) @ u)                          # > 0: behind my feet, away from B
         lo, hi = self.press_back
-        self.press_level = float(np.clip((hi - back) / max(hi - lo, 1e-6), 0.0, 1.0))
+        self.press_level = float(clip((hi - back) / max(hi - lo, 1e-6), 0.0, 1.0))
 
     def _update_press(self, env, u) -> float:
         """Step the arm help's press (m into B; see `push_goal`) and return it. 0 outside
@@ -1497,8 +1497,8 @@ class Drills(ShikiriStart, OpponentStage):
         fr = env.finish.frames[-1] if env.finish is not None and env.finish.frames else None
         push = 0.0 if fr is None else float(fr["push"][0].sum()) / (w.body.mass * 9.81)
         goal = self.push_goal * self.press_level
-        err = float(np.clip((goal - push) / self.push_goal, -1.0, 1.0))
-        self._press = float(np.clip(self._press + self.press_rate * dt * err, 0.0, self.press_max))
+        err = float(clip((goal - push) / self.push_goal, -1.0, 1.0))
+        self._press = float(clip(self._press + self.press_rate * dt * err, 0.0, self.press_max))
         return self._press
 
     def _full_pay(self) -> float:
@@ -1586,7 +1586,7 @@ class Drills(ShikiriStart, OpponentStage):
         bal, binfo = balance_reward(env, height_frac=0.7)
         shape = self.tracker.step(env, bal)
         score = None if self.slot in self.no_progress_slots else self._progress_score(env)
-        prog = 0.0 if self._prev is None or score is None else float(np.clip((score - self._prev) / env.dt, -1, 1))
+        prog = 0.0 if self._prev is None or score is None else float(clip((score - self._prev) / env.dt, -1, 1))
         if self.slot == "pull" and self.pull_free_lean > 0.0:
             # pull's tipping as a potential (since 2026-12-07, with the dummy that resists a push): the
             # rate paid 0.4 x d(tip)/dt a step, i.e. 20 x the tip's change, never closed at the end, and
@@ -1934,7 +1934,7 @@ class DrillsAll(Drills):
         self._lean_off, self._lean_ok_t, self._air_t = False, 0.0, 0.0
         self._hold_first = None
         if self.ep_type == "lift" and self._helped:
-            self._assist_k = float(self.lift_assist * np.clip(self.hand_hold_level(), 0.0, 1.0))
+            self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
             self._close_start(env, rng)
 
     def shape_action(self, env, a):
@@ -1974,7 +1974,7 @@ class DrillsAll(Drills):
         o, Rh, _ = w.heading(d)
         hands_w = [d.site_xpos[w.site[e]].copy() for e in ("hand_l", "hand_r")]
         u = d.subtree_com[env.opp.b["pelvis"]][:2] - d.subtree_com[w.b["pelvis"]][:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         com = d.subtree_com[w.b["pelvis"]]
         feet = 0.5 * (d.geom_xpos[int(w.foot_geoms[0])] + d.geom_xpos[int(w.foot_geoms[1])])
         om = float(np.sqrt(9.81 / max(float(com[2] - feet[2]), 0.3)))
@@ -2032,7 +2032,7 @@ class DrillsAll(Drills):
             if cycle == 0 and phase in ("step", "pull"):        # the fixed ramp through the first pull
                 self._lean_share = lean
             else:
-                self._lean_share = float(np.clip(
+                self._lean_share = float(clip(
                     self._lean_share + env.dt * self.lift_lean_gain * (self.lift_balance - self.lift_lean_bal), 0.0, 1.5))
             lean = self._lean_share
         t0 = A_TARGETS.start
@@ -2090,7 +2090,7 @@ class DrillsAll(Drills):
         A, B, d, m = env.me, env.opp, env.data, env.model
         pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
         u = pb - pa
-        u /= max(float(np.linalg.norm(u)), 1e-6)
+        u /= max(float(norm(u)), 1e-6)
         mid = 0.5 * (pa + pb)
         yaw = float(np.arctan2(u[1], u[0]))
 
@@ -2146,7 +2146,7 @@ class DrillsAll(Drills):
         c, v = d.subtree_com[pb], d.subtree_linvel[pb]
         feet = 0.5 * (d.geom_xpos[int(B.foot_geoms[0])] + d.geom_xpos[int(B.foot_geoms[1])])
         u = d.subtree_com[A.b["pelvis"]][:2] - feet[:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         h = max(float(c[2] - feet[2]), 0.3)
         lean = float(np.arctan2(float((c[:2] - feet[:2]) @ u), h))
         rate = float(v[:2] @ u) / h
@@ -2165,11 +2165,11 @@ class DrillsAll(Drills):
         if self._lean_off:
             return
         k = self.lift_lean_k * ((self.lift_lean_target - lean) - self.lift_lean_d * rate)
-        k = float(np.clip(k, -self.lift_lean_in, self.lift_lean_in))
+        k = float(clip(k, -self.lift_lean_in, self.lift_lean_in))
         if k > 0.0:
             lo, hi = self.lift_lean_guard
             back = -float(getattr(self, "lift_balance", 0.0))            # my capture point behind my feet, m
-            k *= float(np.clip((hi - back) / (hi - lo), 0.0, 1.0))
+            k *= float(clip((hi - back) / (hi - lo), 0.0, 1.0))
         self.lift_lean_now = k * w
         mujoco.mj_applyFT(m, d, np.array([k * w * u[0], k * w * u[1], 0.0]), np.zeros(3), c.copy(), pb,
                           d.qfrc_applied)
@@ -2185,27 +2185,27 @@ class DrillsAll(Drills):
         from ..strategies import ground_force
         mg = B.body.mass * 9.81
         on_feet = ground_force(env, set(int(g) for g in B.foot_geoms)) / mg
-        k *= float(np.clip(on_feet / self.lift_brace_load, 0.0, 1.0))
+        k *= float(clip(on_feet / self.lift_brace_load, 0.0, 1.0))
         if k <= 0.0:
             return
         pelvis = B.b["pelvis"]
         c = d.subtree_com[pelvis]
         f = 0.5 * (d.geom_xpos[int(B.foot_geoms[0])] + d.geom_xpos[int(B.foot_geoms[1])])
         r = c - f
-        h = float(np.linalg.norm(r))
-        axis = np.cross(r, (0.0, 0.0, 1.0))      # horizontal; a torque along it rights the lean
-        s = float(np.linalg.norm(axis))
+        h = float(norm(r))
+        axis = cross(r, (0.0, 0.0, 1.0))      # horizontal; a torque along it rights the lean
+        s = float(norm(axis))
         if h < 1e-6 or s < 1e-9:
             return
         n = axis / s
         lean = float(np.arctan2(s / h, r[2] / h))
         v = d.subtree_linvel[pelvis]
-        rate = float(np.dot(np.cross(r, v), -n)) / (h * h)   # rad/s the lean is growing
+        rate = float(np.dot(cross(r, v), -n)) / (h * h)   # rad/s the lean is growing
         over = lean - self.lift_brace_band
         if over <= 0.0 and rate <= 0.0:
             return
         lo, hi = self.lift_brace_lean
-        k *= float(np.clip((hi - lean) / (hi - lo), 0.0, 1.0))
+        k *= float(clip((hi - lean) / (hi - lo), 0.0, 1.0))
         tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), self.lift_brace_max * mg)
         if tq <= 0.0:
             return
@@ -2213,7 +2213,7 @@ class DrillsAll(Drills):
 
     def _brace_level(self) -> float:
         """The brace's share by help: the hand-hold (LiftOnly: its own `b_brace`)."""
-        return float(np.clip(self.hand_hold_level(), 0.0, 1.0))
+        return float(clip(self.hand_hold_level(), 0.0, 1.0))
 
     def _brace_window(self, env) -> float:
         """The brace's share by time (see `lift_brace_time`): 1, then fading to 0."""
@@ -2224,7 +2224,7 @@ class DrillsAll(Drills):
         end = self.lift_brace_until
         if self._hold_first is not None:
             end = min(end, self._hold_first + self.lift_brace_time)
-        return float(np.clip(1.0 - (env.t - end) / self.lift_brace_fade, 0.0, 1.0))
+        return float(clip(1.0 - (env.t - end) / self.lift_brace_fade, 0.0, 1.0))
 
     def _gate(self, env) -> float:
         """The assist's share let through (its gate): 1 standing or once they have been
@@ -2234,10 +2234,10 @@ class DrillsAll(Drills):
             return 1.0
         d, A, B = env.data, env.me, env.opp
         u = d.xpos[B.b["pelvis"]][:2] - d.xpos[A.b["pelvis"]][:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         v = float(d.qvel[A.root_d:A.root_d + 2] @ u)
         lo, hi = self.lift_gate_v
-        return float(np.clip((hi - v) / (hi - lo), 0.0, 1.0))
+        return float(clip((hi - v) / (hi - lo), 0.0, 1.0))
 
 
 class LiftOnly(DrillsAll):

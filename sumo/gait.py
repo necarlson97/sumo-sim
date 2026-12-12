@@ -55,7 +55,7 @@ import mujoco
 import numpy as np
 
 from .body import pelvis_height
-from .mathutil import clamp, clip
+from .mathutil import clamp, clip, norm
 from .posture import table_chest, table_posture
 
 HEIGHT_RATE = 0.3       # /s (x standing height): how fast the hip height follows the one asked for
@@ -496,7 +496,7 @@ class Gait:
         stance_t = p.period * (1.0 - p.swing)
         # how far the generator is engaged: 0 on a zero command (nothing at all is
         # added then, so a policy that never uses it is untouched), 1 from lift_full on
-        engaged = float(clamp(float(np.linalg.norm(self.cmd)) / p.lift_full, 0.0, 1.0))
+        engaged = float(clamp(float(norm(self.cmd)) / p.lift_full, 0.0, 1.0))
         S = v * stance_t                                   # stride vector (xy)
         turn = omega * stance_t                            # stride angle (rad)
         helper_k = 1.0 if p.helpers_idle else engaged     # helpers' strength

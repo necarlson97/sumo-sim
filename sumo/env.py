@@ -26,6 +26,7 @@ from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker,
 from .body_tune import PAST, joint_damping
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
+from .mathutil import clip, cross, norm
 
 # The observation, block by block (SumoEnv.observe concatenates them in this order).
 # Each block's size and meaning is below; OBS_LAYOUTS lists every layout a saved
@@ -916,7 +917,7 @@ class SumoEnv(gym.Env):
         mujoco.mj_subtreeVel(m, d)
         for i, w in enumerate(self.wrestlers):      # head acceleration, for the steadiness penalty
             v = self._site_vel(w.site["head"])
-            self.head_acc[i] = float(np.linalg.norm(v - self.head_vel[i])) / self.dt
+            self.head_acc[i] = float(norm(v - self.head_vel[i])) / self.dt
             self.head_vel[i] = v
             if self.record:
                 self._note_head(i)
@@ -1259,7 +1260,7 @@ class SumoEnv(gym.Env):
                 mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_BODY, body, v6, 0)
                 cache[body] = v6
             v6 = cache[body]
-            vel.append(v6[3:] + np.cross(v6[:3], p - d.xpos[body]))
+            vel.append(v6[3:] + cross(v6[:3], p - d.xpos[body]))
         n = d.contact.frame[ci][:3]          # from geom1 (a) toward geom2 (b)
         return max(0.0, float((vel[0] - vel[1]) @ n))
 
@@ -1408,7 +1409,7 @@ class SumoEnv(gym.Env):
             ufwd = hv(Ru[:, 0])
             parts = [
                 [1.0], hp(d.xpos[up]), hv(d.qvel[u.root_d:u.root_d + 3]),
-                ufwd[:2] / max(np.linalg.norm(ufwd[:2]), 1e-6), -Ru[2, :],
+                ufwd[:2] / max(norm(ufwd[:2]), 1e-6), -Ru[2, :],
                 np.array([hp(d.site_xpos[u.site[e]]) for e in EFFECTORS]).ravel(),
                 hp(d.subtree_com[up]), hv(d.subtree_linvel[up]),
                 [R - np.hypot(*d.xpos[up][:2])],
@@ -1520,7 +1521,7 @@ class SumoEnv(gym.Env):
         for h in range(2):
             p = d.geom_xpos[w.hand_geoms[h]]
             # capsules / spheres: the nearest point on the segment, then out by the radius
-            t = np.clip(((p - c) * ax).sum(1), -tab["cap_half"], tab["cap_half"])
+            t = clip(((p - c) * ax).sum(1), -tab["cap_half"], tab["cap_half"])
             q = c + ax * t[:, None]
             v = p - q
             r = np.linalg.norm(v, axis=1)
@@ -1530,14 +1531,14 @@ class SumoEnv(gym.Env):
             # boxes: clamp into the box (inside: out through the nearest face)
             for j in range(len(bg)):
                 loc = bR[j].T @ (p - bc[j])
-                cl = np.clip(loc, -size[j], size[j])
+                cl = clip(loc, -size[j], size[j])
                 if np.array_equal(cl, loc):
                     a = int(np.argmin(size[j] - np.abs(loc)))
                     s = -float(size[j][a] - abs(loc[a]))
                     cl = loc.copy()
                     cl[a] = size[j][a] * (1.0 if loc[a] >= 0 else -1.0)
                 else:
-                    s = float(np.linalg.norm(loc - cl))
+                    s = float(norm(loc - cl))
                 if s < best:
                     best, near, cls = s, bc[j] + bR[j] @ cl, tab["box_cls"][j]
             o = h * REACH_HAND
@@ -1568,7 +1569,7 @@ class SumoEnv(gym.Env):
         ids, roots = self._seg_ids[j], self._seg_roots[j]
         p = d.xpos[ids]
         cv = d.cvel[ids]                       # [angular, linear] at the tree's subtree CoM (world)
-        v = cv[:, 3:] + np.cross(cv[:, :3], p - d.subtree_com[roots])
+        v = cv[:, 3:] + cross(cv[:, :3], p - d.subtree_com[roots])
         return np.concatenate([hp(p).ravel(), 0.3 * hv(v).ravel()])
 
     def _feel_grips(self, i: int):
@@ -1622,7 +1623,7 @@ class SumoEnv(gym.Env):
             u = v = 0.0
             if force[k] > 1e-6:
                 local = d.geom_xmat[g].reshape(3, 3).T @ (cop[k] - d.geom_xpos[g])
-                u, v = (float(np.clip(local[i] / m.geom_size[g][i], -1.0, 1.0)) for i in range(2))
+                u, v = (float(clip(local[i] / m.geom_size[g][i], -1.0, 1.0)) for i in range(2))
             row += [round(float(force[k] / weight), 3), round(u, 3), round(v, 3)]
         return row
 
@@ -1677,7 +1678,7 @@ class SumoEnv(gym.Env):
             u = self.wrestlers[1 - i]
             up = u.b["pelvis"]
             fwd = (d.xmat[up].reshape(3, 3)[:, 0] @ Rh)[:2]
-            ring += [*hp(d.xpos[up]), *(fwd / max(np.linalg.norm(fwd), 1e-6)), 1.0]
+            ring += [*hp(d.xpos[up]), *(fwd / max(norm(fwd), 1e-6)), 1.0]
         else:
             ring += [0.0] * 5
         return balance, r3(ring)
@@ -1715,7 +1716,7 @@ class SumoEnv(gym.Env):
         or rad/s^2, angular; each averaged over the step) passes HEAD_LIN_FLOOR or
         HEAD_ANG_FLOOR is one entry {t, lin, ang} at its peaks."""
         spin = self._site_vel(self.wrestlers[i].site["head"], angular=True)
-        ang = float(np.linalg.norm(spin - self.head_spin[i])) / self.dt
+        ang = float(norm(spin - self.head_spin[i])) / self.dt
         self.head_spin[i] = spin
         lin = self.head_acc[i]
         if lin >= HEAD_LIN_FLOOR or ang >= HEAD_ANG_FLOOR:
@@ -1758,7 +1759,7 @@ class SumoEnv(gym.Env):
         driving along the force through the body's COM first meets one of the
         body's geoms, in the body's frame."""
         w = next((w for w in self.wrestlers if b in w.body_ids), None)
-        n = float(np.linalg.norm(force))
+        n = float(norm(force))
         if w is None or n <= w.hit_cfg.bruise_force:
             return {}
         m, d = self.model, self.data
@@ -1890,7 +1891,7 @@ class SumoEnv(gym.Env):
             for h, g in enumerate(w.grips):
                 held = g.active and g.max_force > 0
                 row.append((g.body - 1 if held else -1,
-                            round(min(1.0, float(np.linalg.norm(g.force)) / g.max_force), 3) if held else 0.0,
+                            round(min(1.0, float(norm(g.force)) / g.max_force), 3) if held else 0.0,
                             round(g.stamina, 3), round(1000.0 * (g.slid - self._slid_seen[i][h]), 1),
                             # where it holds (the held body's frame) and hand minus anchor (world)
                             *(np.round(g.local, 4).tolist() if held else [0.0] * 3),
@@ -1959,7 +1960,7 @@ class SumoEnv(gym.Env):
             return [0.0, 0.0, 1.0, 0.0, -1, -1]
         f, j = tr.frames[-1], 1 - i
         d = f["com"][j, :2] - f["com"][i, :2]
-        d = d / max(float(np.linalg.norm(d)), 1e-6)
+        d = d / max(float(norm(d)), 1e-6)
         pair = f["pair"] if i == 0 else f["pair"].T          # rows: wrestler i's parts
         push = pair[[HEAD, TORSO, ARM, HAND]][:, [HEAD, TORSO, MAWASHI, ARM]].sum()
         leg = pair[[LEG, FOOT]][:, [LEG, FOOT]].sum()

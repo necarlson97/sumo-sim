@@ -17,6 +17,8 @@ from collections import deque
 
 import numpy as np
 
+from .mathutil import clip, norm
+
 PARTS = ("head", "torso", "mawashi", "arm", "hand", "leg", "foot")
 HEAD, TORSO, MAWASHI, ARM, HAND, LEG, FOOT = range(len(PARTS))
 _PART_OF = {"head": HEAD, "abdomen": TORSO, "chest": TORSO, "pelvis": MAWASHI, "mawashi": MAWASHI,
@@ -175,7 +177,7 @@ class FinishTracker:
         their_y = min(same or their, key=lambda y: abs(y - anchor_y))
         mine_y = ((d.xpos[w.b["forearm_l" if h == 0 else "forearm_r"]] - org) @ Rh)[1]
         inside = abs(mine_y) < abs(their_y)
-        return (int(self.body_part[g.body]), bool(inside), float(np.linalg.norm(g.force)))
+        return (int(self.body_part[g.body]), bool(inside), float(norm(g.force)))
 
 
 # ---------------------------------------------------------------------- features
@@ -202,7 +204,7 @@ def _trip_side(env, winner: int, loser: int) -> str:
     for k in ("foot_l", "foot_r"):
         p = (d.xpos[W.b[k]] - org) @ Rh
         for q in lf:
-            dist = np.linalg.norm((p - q)[:2])
+            dist = norm((p - q)[:2])
             if best is None or dist < best[0]:
                 best = (dist, abs(p[1]) > abs(q[1]))
     return "outside" if best and best[1] else "inside"
@@ -213,9 +215,9 @@ def _closest(p1, p2, q1, q2):
     u, v, r = p2 - p1, q2 - q1, p1 - q1
     a, b, c, e, f = u @ u, u @ v, v @ v, u @ r, v @ r
     den = a * c - b * b
-    s = np.clip((b * f - c * e) / den, 0.0, 1.0) if den > 1e-12 else 0.0
-    t = np.clip((b * s + f) / c, 0.0, 1.0) if c > 1e-12 else 0.0
-    s = np.clip((b * t - e) / a, 0.0, 1.0) if a > 1e-12 else 0.0
+    s = clip((b * f - c * e) / den, 0.0, 1.0) if den > 1e-12 else 0.0
+    t = clip((b * s + f) / c, 0.0, 1.0) if c > 1e-12 else 0.0
+    s = clip((b * t - e) / a, 0.0, 1.0) if a > 1e-12 else 0.0
     return p1 + u * s, q1 + v * t
 
 
@@ -253,9 +255,9 @@ def hookers(F: list) -> np.ndarray:
         L = f["legs"]
         P, Q, a, b = min(((*_closest(L[0, a, 0], L[0, a, 1], L[1, b, 0], L[1, b, 1]), a, b)
                           for a in range(2) for b in range(2)),
-                         key=lambda x: np.linalg.norm(x[0] - x[1]))
+                         key=lambda x: norm(x[0] - x[1]))
         u = (f["com"][1] - f["com"][0])[:2]
-        u = u / max(float(np.linalg.norm(u)), 1e-6)
+        u = u / max(float(norm(u)), 1e-6)
         past0 = float((L[0, a, 1] - Q)[:2] @ u)
         past1 = float((L[1, b, 1] - P)[:2] @ -u)
         if past0 > HOOK_PAST and past0 - past1 > HOOK_PAST:
@@ -343,7 +345,7 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
         lift = max(lift, run)
 
     up_l = F[-1]["up"][l]
-    tilt = float(np.linalg.norm(up_l[:2]))
+    tilt = float(norm(up_l[:2]))
     fall_toward = float(-(up_l[:2] @ dir_wl[-1]) / max(tilt, 1e-6))   # +1 onto the winner, -1 away
     # the same fall judged by the loser's own facing before it (+1 onto their front, -1 onto
     # their back), and their speed along that facing at the finish: a slap-down after a
