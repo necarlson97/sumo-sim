@@ -14,7 +14,7 @@ dials for every type (after the ladder's), `--helped on|off` forces a drill's ar
 change can be compared on the same starts.
 
 Files: <out>/<goal>_<NN>_<pass|fail>_<result>.json (the folder's older *.json are removed first), result the kimarite or how it
-ended (fell, out, time). The printed table ends with the counts.
+ended (fell, stall, out, time). The printed table ends with the counts.
 """
 from __future__ import annotations
 
@@ -114,7 +114,8 @@ def main():
         if info.get("kimarite") and getattr(env, "finish", None) is not None:
             from sumo import kimarite
             feats = kimarite.classify(env, 0)[1]
-        how = info.get("kimarite") or ("fell" if info.get("loss") or info.get("fell") else ("time" if trunc else "ended"))
+        how = info.get("kimarite") or ("stall" if info.get("stall") else
+                                       "fell" if info.get("loss") or info.get("fell") else ("time" if trunc else "ended"))
         kind = getattr(env.stage, "ep_type", None) or args.goal or "ep"
         helped = getattr(env.stage, "_helped", None)
         name = f"{kind}_{i:02d}_{'pass' if success else 'fail'}_{how}.json"
@@ -126,7 +127,7 @@ def main():
         export_replay(env, env.frames, os.path.join(out, name), meta, values=values)
         wins += bool(success)
         falls += bool(info.get("loss"))
-        extra = "  ".join(f"{k} {info[k]:.2f}" for k in ("hands_on", "advancing", "shove", "hand_push", "back_dist",
+        extra = "  ".join(f"{k} {info[k]:.2f}" for k in ("hands_on", "pulls", "advancing", "shove", "hand_push", "back_dist",
                                                       "dodge_touch", "dodge_close", "dodge_henka", "dodge_inashi")
                           if isinstance(info.get(k), (int, float)))
         if getattr(env.stage, "recover", False):
