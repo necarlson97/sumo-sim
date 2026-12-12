@@ -16,6 +16,12 @@ saved stats evolve as before), VecMonitor's episode records, the callbacks' on_s
 (infos, dones, num_timesteps), the info buffer, timeout bootstrapping, the rollout
 buffer and the final GAE.
 
+A worker process can hold several envs (RolloutVecEnv `procs`, train.py --procs): it steps them
+together, one batched actor call a step. The multi-expert actor at batch 1 is memory-bound (its ~6.5 MB
+of weights read for every step: ~1 ms, ~21% of a worker's time on drills_advanced), and at batch 3-4
+costs ~0.4 ms an env step; a process's mix of main and rehearsal envs also evens out the load. Env i
+lives in process i % procs; every env index the trainer uses is as before.
+
 What differs from SB3's loop: within one rollout the observations are normalized with
 the stats from its start (SB3 updates them every step), and callbacks that change the
 envs (dials, teachers, stage weights) take effect from the next rollout (they run in
@@ -102,8 +108,9 @@ class _FastActorCritic:
         lp = -((action - mean) ** 2) / (2 * std ** 2) - std.log() - math.log(math.sqrt(2 * math.pi))
         return action, lp.sum(dim=-1)
 
-def _play(env, obs, policy, n_steps, norm, low, high):
-    """One worker's rollout: (arrays, last raw obs)."""
+def _play(envs, obs, policy, n_steps, norm, low, high):
+    """One worker's rollout over its envs, stepped together with one batched actor call a step
+    (the actor's weights read once for all of them): ([arrays per env], [last raw obs per env])."""
     import torch
     mean, var, eps, clip = norm
 
@@ -118,9 +125,10 @@ def _play(env, obs, policy, n_steps, norm, low, high):
         def act(o):
             a, _, lp = policy(o)
             return a, lp
-    dim = obs.shape[0]
+    K = len(envs)
+    dim = obs[0].shape[0]
     n_act = low.shape[0]
-    out = {
+    outs = [{
         "obs_n": np.empty((n_steps, dim), np.float32),       # what the policy saw (the buffer's obs)
         "new_raw": np.empty((n_steps, dim), np.float32),     # the raw obs each step returned (obs_rms)
         "actions": np.empty((n_steps, n_act), np.float32),
@@ -128,62 +136,75 @@ def _play(env, obs, policy, n_steps, norm, low, high):
         "rewards": np.empty(n_steps, np.float64),
         "dones": np.empty(n_steps, bool),
         "infos": [],
-    }
-    o_n = normalize(obs)
-    busy = 0.0
+    } for _ in range(K)]
+    o_n = np.stack([normalize(o) for o in obs])
+    last = list(obs)
+    busy = [0.0] * K
     t_play = time.perf_counter()
     for t in range(n_steps):
         with torch.no_grad():
-            a, lp = act(torch.from_numpy(o_n)[None])
-        a = a.numpy()[0]
-        t0 = time.perf_counter()
-        new, r, term, trunc, info = env.step(np.clip(a, low, high))
-        done = term or trunc
-        info["TimeLimit.truncated"] = trunc and not term
-        if done:
-            info["terminal_observation"] = new
-            new, _ = env.reset()
-        busy += time.perf_counter() - t0
-        out["obs_n"][t] = o_n
-        out["new_raw"][t] = new
-        out["actions"][t] = a
-        out["log_probs"][t] = float(lp[0])
-        out["rewards"][t] = r
-        out["dones"][t] = done
-        out["infos"].append(info)
-        o_n = normalize(new)
-    out["busy"] = busy
-    out["play"] = time.perf_counter() - t_play
-    return out, new
+            a, lp = act(torch.from_numpy(o_n))
+        a, lp = a.numpy(), lp.numpy()
+        nxt = np.empty_like(o_n)
+        for k, env in enumerate(envs):
+            t0 = time.perf_counter()
+            new, r, term, trunc, info = env.step(np.clip(a[k], low, high))
+            done = term or trunc
+            info["TimeLimit.truncated"] = trunc and not term
+            if done:
+                info["terminal_observation"] = new
+                new, _ = env.reset()
+            busy[k] += time.perf_counter() - t0
+            out = outs[k]
+            out["obs_n"][t] = o_n[k]
+            out["new_raw"][t] = new
+            out["actions"][t] = a[k]
+            out["log_probs"][t] = float(lp[k])
+            out["rewards"][t] = r
+            out["dones"][t] = done
+            out["infos"].append(info)
+            last[k] = new
+            nxt[k] = normalize(new)
+        o_n = nxt
+    play = time.perf_counter() - t_play
+    for k, out in enumerate(outs):
+        out["busy"], out["play"] = busy[k], play
+    return outs, last
 
 
-def _worker(remote, parent_remote, env_fn_wrapper) -> None:
-    """SB3's SubprocVecEnv worker, plus "policy" (install / update the policy copy)
-    and "rollout" (play n steps)."""
+def _worker(remote, parent_remote, env_fns_wrapper) -> None:
+    """SB3's SubprocVecEnv worker for a group of envs (commands name the envs by their slot in the
+    group), plus "policy" (install / update the policy copy) and "rollout" (play n steps on every env)."""
     from stable_baselines3.common.env_util import is_wrapped
 
     parent_remote.close()
-    env = _patch_env(env_fn_wrapper.var())
-    obs = None
+    envs = [_patch_env(fn()) for fn in env_fns_wrapper.var]
+    obs = [None] * len(envs)
     policy = fast = None
-    reset_info: dict[str, Any] | None = {}
     while True:
         try:
             cmd, data = remote.recv()
             if cmd == "step":
-                observation, reward, terminated, truncated, info = env.step(data)
-                done = terminated or truncated
-                info["TimeLimit.truncated"] = truncated and not terminated
-                if done:
-                    info["terminal_observation"] = observation
-                    observation, reset_info = env.reset()
-                obs = observation
-                remote.send((observation, reward, done, info, reset_info))
+                res = []
+                for k, (env, action) in enumerate(zip(envs, data, strict=True)):
+                    observation, reward, terminated, truncated, info = env.step(action)
+                    done = terminated or truncated
+                    info["TimeLimit.truncated"] = truncated and not terminated
+                    reset_info = {}
+                    if done:
+                        info["terminal_observation"] = observation
+                        observation, reset_info = env.reset()
+                    obs[k] = observation
+                    res.append((observation, reward, done, info, reset_info))
+                remote.send(res)
             elif cmd == "reset":
-                maybe_options = {"options": data[1]} if data[1] else {}
-                observation, reset_info = env.reset(seed=data[0], **maybe_options)
-                obs = observation
-                remote.send((observation, reset_info))
+                res = []
+                for k, (env, (seed, options)) in enumerate(zip(envs, data, strict=True)):
+                    maybe_options = {"options": options} if options else {}
+                    observation, reset_info = env.reset(seed=seed, **maybe_options)
+                    obs[k] = observation
+                    res.append((observation, reset_info))
+                remote.send(res)
             elif cmd == "policy":
                 import torch
                 torch.set_num_threads(1)
@@ -200,31 +221,36 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
                 remote.send(None)
             elif cmd == "rollout":
                 n_steps, norm, low, high = data
-                out, obs = _play(env, obs, fast or policy, n_steps, norm, low, high)
-                remote.send(out)
+                outs, obs = _play(envs, obs, fast or policy, n_steps, norm, low, high)
+                remote.send(outs)
             elif cmd == "render":
-                remote.send(env.render())
+                remote.send([env.render() for env in envs])
             elif cmd == "close":
-                env.close()
+                for env in envs:
+                    env.close()
                 remote.close()
                 break
             elif cmd == "get_spaces":
-                remote.send((env.observation_space, env.action_space))
+                remote.send((envs[0].observation_space, envs[0].action_space))
             elif cmd == "env_method":
-                method = env.get_wrapper_attr(data[0])
-                remote.send(method(*data[1], **data[2]))
+                slots, name, args, kwargs = data
+                remote.send([envs[k].get_wrapper_attr(name)(*args, **kwargs) for k in slots])
             elif cmd == "get_attr":
-                remote.send(env.get_wrapper_attr(data))
+                slots, name = data
+                remote.send([envs[k].get_wrapper_attr(name) for k in slots])
             elif cmd == "has_attr":
                 try:
-                    env.get_wrapper_attr(data)
+                    for env in envs:
+                        env.get_wrapper_attr(data)
                     remote.send(True)
                 except AttributeError:
                     remote.send(False)
             elif cmd == "set_attr":
-                remote.send(setattr(env, data[0], data[1]))
+                slots, name, value = data
+                remote.send([setattr(envs[k], name, value) for k in slots])
             elif cmd == "is_wrapped":
-                remote.send(is_wrapped(env, data))
+                slots, cls = data
+                remote.send([is_wrapped(envs[k], cls) for k in slots])
             else:
                 raise NotImplementedError(f"`{cmd}` is not implemented in the worker")
         except EOFError:
@@ -234,19 +260,27 @@ def _worker(remote, parent_remote, env_fn_wrapper) -> None:
 
 
 class RolloutVecEnv(SubprocVecEnv):
-    """SubprocVecEnv (one env per process) whose workers can also play whole rollouts."""
+    """SubprocVecEnv whose workers play whole rollouts, each worker process holding one or more envs
+    (`procs`: how many processes; env i lives in process i % procs, so with several envs a process
+    each one holds a mix of the list's main and rehearsal envs). Env indices are as SB3's everywhere."""
 
-    def __init__(self, env_fns, start_method: str | None = None):
+    def __init__(self, env_fns, start_method: str | None = None, procs: int | None = None):
         self.waiting = False
         self.closed = False
         n_envs = len(env_fns)
+        procs = procs or n_envs
+        if n_envs % procs:
+            raise ValueError(f"{n_envs} envs don't split evenly over {procs} worker processes")
+        self.groups = [list(range(p, n_envs, procs)) for p in range(procs)]
+        self.where = {i: (p, k) for p, g in enumerate(self.groups) for k, i in enumerate(g)}
         if start_method is None:
             start_method = "forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn"
         ctx = mp.get_context(start_method)
-        self.remotes, self.work_remotes = zip(*[ctx.Pipe() for _ in range(n_envs)], strict=True)
+        self.remotes, self.work_remotes = zip(*[ctx.Pipe() for _ in range(procs)], strict=True)
         self.processes = []
-        for work_remote, remote, env_fn in zip(self.work_remotes, self.remotes, env_fns, strict=True):
-            process = ctx.Process(target=_worker, args=(work_remote, remote, CloudpickleWrapper(env_fn)), daemon=True)
+        for work_remote, remote, g in zip(self.work_remotes, self.remotes, self.groups, strict=True):
+            fns = CloudpickleWrapper([env_fns[i] for i in g])
+            process = ctx.Process(target=_worker, args=(work_remote, remote, fns), daemon=True)
             process.start()
             self.processes.append(process)
             work_remote.close()
@@ -254,6 +288,68 @@ class RolloutVecEnv(SubprocVecEnv):
         observation_space, action_space = self.remotes[0].recv()
         VecEnv.__init__(self, n_envs, observation_space, action_space)
         self._policy_sent = False
+
+    def _gather(self, per_proc: list[list]) -> list:
+        """Results per process (in group order) -> per env, in env order."""
+        out = [None] * self.num_envs
+        for g, res in zip(self.groups, per_proc, strict=True):
+            for i, r in zip(g, res, strict=True):
+                out[i] = r
+        return out
+
+    def _ask(self, cmd: str, indices, *args) -> list:
+        """`cmd` on the envs `indices` (each process once, with its slots), results in `indices`' order."""
+        indices = list(self._get_indices(indices))
+        by: dict[int, list[int]] = {}
+        for i in indices:
+            p, k = self.where[i]
+            by.setdefault(p, []).append(k)
+        for p, slots in by.items():
+            self.remotes[p].send((cmd, (slots, *args)))
+        got = {p: dict(zip(slots, self.remotes[p].recv(), strict=True)) for p, slots in by.items()}
+        return [got[self.where[i][0]][self.where[i][1]] for i in indices]
+
+    def _get_target_remotes(self, indices) -> list[Any]:
+        """The processes holding the envs `indices`, each once (SB3's base: one per env)."""
+        ps = dict.fromkeys(self.where[i][0] for i in self._get_indices(indices))
+        return [self.remotes[p] for p in ps]
+
+    def step_async(self, actions: np.ndarray) -> None:
+        for remote, g in zip(self.remotes, self.groups, strict=True):
+            remote.send(("step", [actions[i] for i in g]))
+        self.waiting = True
+
+    def step_wait(self):
+        results = self._gather([remote.recv() for remote in self.remotes])
+        self.waiting = False
+        obs, rews, dones, infos, self.reset_infos = zip(*results, strict=True)
+        return np.stack(obs), np.stack(rews), np.stack(dones), infos
+
+    def reset(self):
+        for remote, g in zip(self.remotes, self.groups, strict=True):
+            remote.send(("reset", [(self._seeds[i], self._options[i]) for i in g]))
+        results = self._gather([remote.recv() for remote in self.remotes])
+        obs, self.reset_infos = zip(*results, strict=True)
+        self._reset_seeds()
+        self._reset_options()
+        return np.stack(obs)
+
+    def get_images(self):
+        for remote in self.remotes:
+            remote.send(("render", None))
+        return self._gather([remote.recv() for remote in self.remotes])
+
+    def get_attr(self, attr_name: str, indices=None) -> list[Any]:
+        return self._ask("get_attr", indices, attr_name)
+
+    def set_attr(self, attr_name: str, value: Any, indices=None) -> None:
+        self._ask("set_attr", indices, attr_name, value)
+
+    def env_method(self, method_name: str, *method_args, indices=None, **method_kwargs) -> list[Any]:
+        return self._ask("env_method", indices, method_name, method_args, method_kwargs)
+
+    def env_is_wrapped(self, wrapper_class, indices=None) -> list[bool]:
+        return self._ask("is_wrapped", indices, wrapper_class)
 
     def send_policy(self, policy, seed: int):
         """Install (first call: the whole module) or refresh (its weights) every worker's copy."""
@@ -276,7 +372,7 @@ class RolloutVecEnv(SubprocVecEnv):
             finally:
                 policy.optimizer = opt
             blob = CloudpickleWrapper(cpu).__getstate__()
-            seeds = np.random.SeedSequence(seed).generate_state(self.num_envs)
+            seeds = np.random.SeedSequence(seed).generate_state(len(self.remotes))
             for remote, s in zip(self.remotes, seeds):
                 remote.send(("policy", (blob, None, int(s))))
             self._policy_sent = True
@@ -288,9 +384,10 @@ class RolloutVecEnv(SubprocVecEnv):
         del torch
 
     def rollout(self, n_steps: int, norm, low, high) -> list[dict]:
+        """Every env's rollout, in env order."""
         for remote in self.remotes:
             remote.send(("rollout", (n_steps, norm, low, high)))
-        return [remote.recv() for remote in self.remotes]
+        return self._gather([remote.recv() for remote in self.remotes])
 
 
 def _chain(env):

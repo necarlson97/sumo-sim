@@ -235,3 +235,23 @@ Within observe: `_reach_obs` 5%, `_balance_obs` 4.4%, `_touch_obs` 4.1%, `_segs`
   trainer's batched forward already does), harmless to PPO (the ratio uses the trainer's own forward).
   So several envs per worker (3-4) would cut the actor's ~21% of a worker's time by ~2.5x and even out
   the load; it changes n_steps per env (6144 / n_envs), so it needs a decision and a clean A/B.
+
+### Several envs per worker process (2026-12-11)
+
+`train.py --procs P` (sumo/worker_rollouts.py): P worker processes, each stepping n_envs / P envs together with
+one batched actor call a step; env i in process i % P, so each process holds a mix of main and rehearsal envs.
+With one env a process (the default) the code path is today's, bit for bit (training golden unchanged).
+`bench_train.py` on the live drills_advanced line, ladder paused, nothing else training, alternated twice,
+every layout ~6144 samples an update:
+
+| layout | env-steps/s | rollout / update per iteration |
+|---|---|---|
+| 12 envs, 12 processes, 512 steps (today) | 773 / 777 | 6.6 s / 1.3 s |
+| 36 envs, 12 processes, 171 steps | 896 / 896 (+15%) | 5.6 s / 1.3 s |
+| 48 envs, 12 processes, 128 steps | 947 / 962 (+23%) | 5.1 s / 1.3 s |
+
+Today the main workers were busy 65-69% of a rollout and the rehearsal ones 29-36% (they set nothing: the
+slowest main worker ends it). With 4 envs a process the load evens out per process, and the actor is read
+once for four steps. Not yet adopted: 128 steps an env is a shorter rollout per env (more episodes cut at a
+rollout's end and bootstrapped by the critic), a training change, so it goes through the A/B queue's cost phase
+first. The update is now ~20% of an iteration (1.3 s): the next target.

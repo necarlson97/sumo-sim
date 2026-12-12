@@ -800,6 +800,11 @@ def main():
     ap.add_argument("--stage", default="stand", choices=CURRICULUM)
     ap.add_argument("--steps", type=float, default=20e6)
     ap.add_argument("--n-envs", type=int, default=12)
+    ap.add_argument("--procs", type=int, default=None,
+                    help="worker processes (default: one per env); with fewer, each plays n-envs / procs envs "
+                         "together, its actor batched over them (sumo/worker_rollouts.py; 3-4 a process: the "
+                         "multi-expert actor's weights read once a step for all of them. Avoid 2: a slow torch "
+                         "path at batch 2). Keep --n-steps x --n-envs, the samples per update, as it was")
     ap.add_argument("--run-name", default=None)
     ap.add_argument("--init", default=None, help="zip to start from (previous stage or resume)")
     ap.add_argument("--opponent", default=None, help="frozen opponent zip (static_opponent stage)")
@@ -1074,10 +1079,12 @@ def main():
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
     if args.lockstep:
+        if args.procs and args.procs != args.n_envs:
+            raise SystemExit("--procs needs the worker rollouts (no --lockstep)")
         venv = SubprocVecEnv(env_fns, start_method=MP_START)
     else:
         from sumo.worker_rollouts import RolloutVecEnv
-        venv = RolloutVecEnv(env_fns, start_method=MP_START)
+        venv = RolloutVecEnv(env_fns, start_method=MP_START, procs=args.procs)
     from sumo import bench               # training-speed timing, only with SUMO_BENCH set
     venv = bench.wrap_venv(venv)
     bench_venv = venv
@@ -1171,7 +1178,7 @@ def main():
         _info = json.load(f)
     _info["network"] = describe(model.policy)
     _info["ppo"] = {"n_steps": args.n_steps, "n_envs": args.n_envs, "minibatches": args.minibatches,
-                    "n_epochs": args.n_epochs}
+                    "n_epochs": args.n_epochs, "procs": args.procs or args.n_envs}
     with open(_ri, "w") as f:
         json.dump(_info, f, indent=1)
     if is_moe(model.policy):

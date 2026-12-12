@@ -10,6 +10,7 @@ numbers are only comparable between runs made in the same conditions.
   python scripts/bench_train.py --stage recover --src runs/_live/median_recover_v2 --label baseline
   python scripts/bench_train.py ... --label threads1 --extra="--torch-threads 1"
   python scripts/bench_train.py ... --label old_loop --extra=--lockstep
+  python scripts/bench_train.py ... --label procs12x4 --extra="--n-envs 48 --procs 12 --n-steps 128"
 
 (--extra takes its value after "=", since it starts with dashes.)
 
@@ -29,6 +30,7 @@ import sys
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
 PY = sys.executable
 
 
@@ -84,7 +86,7 @@ def main():
                 targs.append(extra[i])
             i += 1
     n_envs = int(targs[targs.index("--n-envs") + 1]) if "--n-envs" in targs else 10
-    n_steps = 512
+    n_steps = int(targs[targs.index("--n-steps") + 1]) if "--n-steps" in targs else 512
     set_arg(targs, "--steps", str((args.warmup + args.iters + 2) * n_envs * n_steps))
 
     out = os.path.join(dst, "bench.json")

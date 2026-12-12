@@ -42,6 +42,8 @@ The training pipeline's decisions, each on small made-up inputs (seconds in all)
 | `test_difficulty.py` | `sumo/difficulty.py`: dial values and overshoot, the Adapter's steps / hold / backslide floor / top, rate weighting, the per-type adapter, state round trips, episode success / no result |
 | `test_teacher.py` | `sumo/teacher.py`: share clipping, the type teacher's boost (none for a hopeless type), easing, history thinning, state reuse; the rehearsal teacher's slip, remembered floor, lean, old-state restart |
 | `test_ladder.py` | `scripts/ladder.py`'s rung bookkeeping (run folders redirected to tmp): dials, the difficulty now (old state files too), how the gate judges, which policy, eval type schedules, forgotten and forward stages |
+| `test_mathutil.py` | `sumo/mathutil.py`'s hot-path `norm` / `cross` / `clip`: bit-identical to numpy's |
+| `test_worker_rollouts.py` | `RolloutVecEnv` with several envs a process: index-routed calls, seeds, steps and rollouts reach the right env and come back in env order |
 | `test_symmetric_ppo.py` | `sumo/symmetric_ppo.py`'s extra losses on a tiny policy over the real sizes: mirror loss, log_std projection, ramps, floor, CAPS pairs, anchor (free dims), imitation's pool and trust region, label weights, the cost critic's save / load |
 
 ## Check scripts (`test_checks.py`)
