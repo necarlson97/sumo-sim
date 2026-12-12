@@ -38,6 +38,14 @@ The ladder sets up and down (DIFFICULTY_UP / _DOWN in ladder.py). The state, wit
 history for the training panel, is kept in runs/<run>/difficulty.json: "difficulty",
 "high_water", "history" are the rung's (mean); "types" holds each type's
 {"difficulty", "high_water", "history"}.
+
+Setting it by hand (since 2026-12-12): a change to what a type is judged by (strike's
+win rule) can leave its difficulty, and the high water that floors it, earned under the
+old rule. `scripts/difficulty.py set RUN TYPE D [--high-water H]` writes
+runs/<run>/difficulty_request.json (`request`); training picks it up at the next rollout
+(train.py's DifficultyCallback, `take_request`), or the next chunk's start if none is
+running, sets those adapters (high water to D unless given: the floor follows) and
+logs it to difficulty_requests.jsonl beside it. No need to stop the ladder.
 """
 from __future__ import annotations
 
@@ -47,6 +55,9 @@ import os
 from . import run_dirs
 
 STATE_FILE = "difficulty.json"
+REQUEST_FILE = "difficulty_request.json"     # a hand-set difficulty waiting for training (module docstring)
+REQUEST_LOG = "difficulty_requests.jsonl"    # the ones applied
+ALL = "*"                                    # a request for every type (or an untyped rung)
 OVERSHOOT = {"push", "release", "speed", "accel", "push_press"}          # dials carried on past difficulty 1 (module docstring)
 
 
@@ -119,6 +130,53 @@ def save(run_dir: str, state: dict):
     run_dirs.replace(tmp, p)
 
 
+def request(run_dir: str, sets: dict[str, dict]) -> dict:
+    """Ask training to set difficulties: {type (or ALL): {"difficulty": D[, "high_water": H]}},
+    merged into any request still waiting. Returns the whole waiting request."""
+    p = os.path.join(run_dir, REQUEST_FILE)
+    waiting = {}
+    if os.path.exists(p):
+        with open(p) as f:
+            waiting = json.load(f)
+    waiting.update(sets)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(waiting, f, indent=1)
+    run_dirs.replace(tmp, p)
+    return waiting
+
+
+def take_request(run_dir: str) -> dict | None:
+    """The waiting request, removed from the run (None if there is none)."""
+    p = os.path.join(run_dir, REQUEST_FILE)
+    if not os.path.exists(p):
+        return None
+    try:                                  # (request() writes it whole by replace: read it, then remove)
+        with open(p) as f:
+            req = json.load(f)
+        os.remove(p)
+    except (OSError, ValueError) as e:
+        print(f"difficulty request in {run_dir} unreadable, left alone: {e}")
+        return None
+    return req
+
+
+def apply_request(adapter, req: dict) -> dict:
+    """Set `adapter` (Adapter or TypedAdapter) as `req` asks. Returns {key: (difficulty,
+    high_water)} of what was set; key None for an untyped adapter. Unknown types are skipped."""
+    subs = adapter.by if isinstance(adapter, TypedAdapter) else {None: adapter}
+    done = {}
+    for key, want in req.items():
+        targets = list(subs) if key == ALL or (key is not None and None in subs) else [key]
+        for t in targets:
+            if t not in subs:
+                print(f"difficulty request: no type {key!r} here (types: {', '.join(map(str, subs))})")
+                continue
+            subs[t].set(float(want["difficulty"]), want.get("high_water"))
+            done[t] = (subs[t].difficulty, subs[t].high_water)
+    return done
+
+
 class Adapter:
     """The difficulty and its rule (module docstring)."""
 
@@ -131,6 +189,13 @@ class Adapter:
         self.up, self.down, self.step, self.window, self.backslide = up, down, step, window, backslide
         self.top = top                # the most it rises to (past 1: training harder than the gate)
         self.results: list[tuple[bool, str | None]] = []
+
+    def set(self, difficulty: float, high_water: float | None = None):
+        """By hand (`request`): the difficulty, the high water (to the difficulty unless
+        given, so the floor follows it down), and a fresh window."""
+        self.difficulty = round(min(max(float(difficulty), 0.0), self.top), 4)
+        self.high_water = max(self.difficulty, float(high_water if high_water is not None else self.difficulty))
+        self.results = []
 
     @property
     def floor(self) -> float:

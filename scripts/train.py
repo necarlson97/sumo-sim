@@ -186,11 +186,35 @@ class DifficultyCallback(BaseCallback):
             venv.env_method("set_dials", mean, own=False, indices=others)
 
     def _on_training_start(self):
-        self._set_all()
         for t in (self.adapter.by if self.typed else [None]):
             self.changed_at[t] = self.num_timesteps
-        self._note(self.num_timesteps)
+        if not self._take_request():
+            self._set_all()
+            self._note(self.num_timesteps)
+            self._save()
+
+    def _on_rollout_end(self):
+        self._take_request()
+
+    def _take_request(self) -> bool:
+        """A hand-set difficulty waiting in the run (sumo/difficulty.py `request`): apply it."""
+        req = diff_mod.take_request(self.run_dir)
+        if not req:
+            return False
+        n = self.num_timesteps
+        done = diff_mod.apply_request(self.adapter, req)
+        for key in done:
+            self.changed_at[key] = n
+        self._set_all()
+        self._note(n)
         self._save()
+        line = {"step": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "asked": req,
+                "set": {str(k): {"difficulty": d, "high_water": h} for k, (d, h) in done.items()}}
+        with open(os.path.join(self.run_dir, diff_mod.REQUEST_LOG), "a") as f:
+            f.write(json.dumps(line) + "\n")
+        for k, (d, h) in done.items():
+            print(f"[{n:>10d}] {k or 'rung'} difficulty set by hand -> {d:.2f} (high water {h:.2f})")
+        return True
 
     def _on_step(self) -> bool:
         n = self.num_timesteps
