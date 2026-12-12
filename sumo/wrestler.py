@@ -188,7 +188,6 @@ class Grip:
         self.lift = 0.0            # m, the anchor's height above the held body's skin at the latch
         self.local = np.zeros(3)
         self.cooldown = 0.0
-        self.prev_stretch = None
         self.force = np.zeros(3)
         self.stamina = 1.0
         self.slid = 0.0            # m the anchor has slipped, in total (for replays)
@@ -786,13 +785,7 @@ class Wrestler:
                     # prefer the strongest hold among the things this hand touches
                     options = [grippable[x] for x in touching[h] if x in grippable and (allow is None or x in allow)]
                     if options:
-                        g.body, g.max_force, base, g.reach = max(options, key=lambda o: o[1])
-                        g.k = base * self.body.strength_scale / 1.5 / g.reach
-                        g.c = cfg.damping_per_sqrt_k * float(np.sqrt(g.k))
-                        R = d.xmat[g.body].reshape(3, 3)
-                        g.local = R.T @ (p_h - d.xpos[g.body])
-                        g.lift = self._skin(d, g.body, p_h)[0]
-                        g.prev_stretch = None
+                        self.latch(d, h, max(options, key=lambda o: o[1]))
                         g.snapped = snapping and snap is not None and g.body == snap[1]
             elif cmd < cfg.release_threshold or (allow_bodies is not None and g.body not in allow_bodies):
                 g.ended = "release" if cmd < cfg.release_threshold else "refused"
@@ -817,9 +810,7 @@ class Wrestler:
                 else:
                     g.sticky = 0 if extra <= 0.0 else (
                         2 if dist > cfg.break_distance or hoff > off - extra else 1 if g.snapped else 0)
-                    rate = np.zeros(3) if g.prev_stretch is None else (stretch - g.prev_stretch) / dt
-                    g.prev_stretch = stretch.copy()
-                    F = g.k * stretch + g.c * rate
+                    F = self._hold_force(d, g, hand_body, p_h, p_a, stretch, dt)
                     cap = cmd * g.max_force * self.body.strength_scale / 1.5 * self.mods.grip_strength * \
                         self.grip_scale * (0.35 + 0.65 * g.stamina) * body_f
                     fn = float(norm(F))
@@ -835,6 +826,39 @@ class Wrestler:
                     mujoco.mj_applyFT(self.m, d, F, np.zeros(3), p_h, hand_body, d.qfrc_applied)
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
         self._grip_fatigue(dt)
+
+    def latch(self, d: mujoco.MjData, h: int, option: tuple[int, float, float, float]):
+        """Hand h takes hold where it is of `option` (a `grippable` entry: body, max force, base
+        force, reach). update_grips' latch; also a start already holding (DrillsAll's clinch)."""
+        g, cfg = self.grips[h], self.cfg.grip
+        p_h = d.site_xpos[self.site[EFFECTORS[h]]]
+        g.body, g.max_force, base, g.reach = option
+        g.k = base * self.body.strength_scale / 1.5 / g.reach
+        g.c = cfg.damping_per_sqrt_k * float(np.sqrt(g.k))
+        R = d.xmat[g.body].reshape(3, 3)
+        g.local = R.T @ (p_h - d.xpos[g.body])
+        g.lift = self._skin(d, g.body, p_h)[0]
+
+    def _hold_force(self, d: mujoco.MjData, g, hand_body: int, p_h: np.ndarray, p_a: np.ndarray,
+                    stretch: np.ndarray, dt: float) -> np.ndarray:
+        """The hold's spring-damper force on the hand (the anchor gets minus it), integrated implicitly
+        (backward Euler over this physics step, through both points' effective masses): F = (I + dt (c + dt k)
+        A)^-1 (k s + (c + dt k) v), s the stretch (anchor minus hand), v its rate, A the stretch's response to
+        a force (J_h M^-1 J_h' + J_a M^-1 J_a'). The explicit k s + c v rang: at k ~25 kN/m on a forearm's
+        few kg the 5 ms step overshot, the hold's pull swinging +-0.5 of a lifted body's weight at ~28 Hz and
+        the anchor sliding tens of cm (2026-12-11; halving the step calmed it the same)."""
+        nv = self.m.nv
+        J = np.zeros((6, nv))
+        mujoco.mj_jac(self.m, d, J[:3], None, p_h, hand_body)
+        mujoco.mj_jac(self.m, d, J[3:], None, p_a, g.body)
+        MiJ = np.zeros((6, nv))
+        mujoco.mj_solveM(self.m, d, MiJ, J)
+        Jh, Ja = J[:3], J[3:]
+        A = Jh @ MiJ[:3].T + Ja @ MiJ[3:].T
+        v = (Ja - Jh) @ d.qvel
+        s = stretch + dt * v        # (positions are the last mj_step's start, a step behind qvel)
+        ce = g.c + dt * g.k
+        return np.linalg.solve(np.eye(3) + dt * ce * A, g.k * s + ce * v)
 
     def _body_geoms(self, body: int) -> np.ndarray:
         cache = self.__dict__.setdefault("_body_geom_cache", {})

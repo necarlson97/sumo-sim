@@ -13,7 +13,7 @@ Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --pol
 recording, joint loads tracked, as bout.run_bout runs them), `recover` (the recover
 stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist).
 
-    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,ramp,running,lunge] [--at 0.6] [--until 8.0] [--seed 4]
+    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,lift,ramp,running,lunge] [--at 0.6] [--until 8.0] [--seed 4]
 
 Exits 1 on any difference.
 """
@@ -84,6 +84,12 @@ def make(case: str, args):
         env.set_dials({"hand_hold": 0.0})
         env.stage.set_goal("dodge")
         env.stage.dodge_strafe, env.stage.force_helped = 0.35, True
+        return env, FrozenPolicy(args.policy)
+    if case == "lift":               # drills_advanced lift's clinch against the braced statue: hands latched at the start
+        env = SumoEnv("drills_advanced", record=True)
+        env.set_dials({"hand_hold": 0.0, "lift_apart": 0.0, "lift_b": 0.0})
+        env.stage.set_goal("lift")
+        env.stage.force_helped = False
         return env, FrozenPolicy(args.policy)
     if case == "belt":               # drills_advanced belt at full hand-hold: the sticky belt (Wrestler.grip_snap)
         env = SumoEnv("drills_advanced", record=True)

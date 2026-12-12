@@ -232,10 +232,14 @@ LADDER = [
     # z_gain (since 2026-11-23, train.py): the strategy inputs learn 4x as fast (z_boost, the new
     # slots' weak columns x3 once, went with the MLP actor). After 20M steps their first-layer weights were 0.17-0.28
     # against a typical input's 3.7 (push 1.2, pull 1.9) and every slot played the same knock-over
+    # lift_apart, lift_b (since 2026-12-11, stages.DrillsAll.lift_apart): lift's start and dummy by its own
+    # difficulty: the clinch (hands on the belt) up to 0.5, then drawn back to the episode's own start at 1;
+    # B a braced statue up to 1/3, the drill's dummy in a growing share of episodes after, all of them at 1
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
-                         advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5))),
+                         advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
+                         lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against

@@ -8,7 +8,7 @@ from ..body import pelvis_height
 from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, STRAT_K, tag_src
 from ..mathutil import clamp, clip, cross, norm
 from ..shaping import Potential
-from ..wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, height_action
+from ..wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, HEIGHT_RANGE, height_action
 from .base import C_CLOCK, C_FACE, C_VEL, PULL_TIP_PHI, Stage, _wrap, _yaw_of, balance_reward, shikiri_for
 from .run import Run
 from .bout import OpponentStage, ShikiriStart, _face_and_gaze, _toward, find_policy
@@ -1529,6 +1529,14 @@ class Drills(ShikiriStart, OpponentStage):
             return float(d.xpos[B.b["pelvis"]][:2] @ self.tracker.line) / env.cfg.ring_radius
         return float(np.hypot(*d.xpos[B.b["pelvis"]][:2])) / env.cfg.ring_radius
 
+    def _lifted(self) -> bool:
+        """Has this episode's goal been met short of B down or out (DrillsAll's lift)?"""
+        return False
+
+    def _fits(self, kim, feats) -> bool:
+        """Does this finish win the episode (the slot tracker's rule; DrillsAll's lift its own)?"""
+        return self.tracker.fits(kim, feats)
+
     def evaluate(self, env):
         from .. import kimarite
         from ..strategies import SELF_INFLICTED
@@ -1548,7 +1556,8 @@ class Drills(ShikiriStart, OpponentStage):
                 stalled = stalled or env.t - since > self.belt_stall_after
             me_lost = stalled
         self._shikiri_info(info)
-        if me_lost or b_lost:
+        lifted = not me_lost and self._lifted()
+        if me_lost or b_lost or lifted:
             info.update(self.tracker.descriptors(env.t))
             info["hands_on"] = self._hands_on_steps / max(self._steps, 1)
             if me_lost:
@@ -1558,8 +1567,10 @@ class Drills(ShikiriStart, OpponentStage):
                 r = -(self.win_bonus + self._rest(env, self._stay_pay()))
                 info.update(win=False, loss=True, foul=bool(env.fouled(0)), stall=stalled)
             else:
-                kim, feats = kimarite.classify(env, 0)
-                win = self.tracker.fits(kim, feats)
+                kim, feats = kimarite.classify(env, 0) if b_lost else (None, {})
+                win = self._fits(kim, feats)
+                if lifted:
+                    info["lifted"] = True
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
                 # dodge: B finished itself before it got to me (a hiwaza, strategies' docstring: an untouched,
                 # SELF_INFLICTED finish before `reached`) is neither prize nor loss (since 2026-12-10): with
@@ -1653,6 +1664,7 @@ class DrillsAll(Drills):
     And the low stance (Drills.low_share) asked for in a share of episodes, any slot."""
     name = "drills_advanced"
     slots = ("push", "pull", "belt", "strike", "dodge", "lift")
+    DIALS = {**Drills.DIALS, "lift_apart": "lift_apart", "lift_b": "lift_active"}   # (lift's curriculum, `lift_apart`)
     # the new slots' arm help is imitated from the start (docs/hand_holds.md); dodge has none,
     # nor belt since 2026-11-23: its help is the sticky belt (`snap_types`). Its arm help won
     # 5/10 helped (20M snapshot) but the policy's walk-in knocked B over before the hands got
@@ -1799,6 +1811,20 @@ class DrillsAll(Drills):
     # Off (`lift_script` 0) until it wins helped. Try it with scripts/lift_rig.py / lift_check.py
     # --stage-set lift_script=1
     lift_script = 0.0
+    # lift's plan (`_plan_prior`, since 2026-12-11): scripts/lift_lab.py's scripted belt lift, searched on the
+    # implicit grip against the braced statue (runs/lift_lab/fixed_statue*), an imitated help in helped lift
+    # episodes and a label in unhelped ones, from both my hands on their belt. None: off. (`lift_script` wins)
+    # Off: no plan found is a lift yet. The best (median lifting median, runs/lift_lab/fixed_statue, searched on
+    # the implicit grip against the statue) scored carried 0.8-0.9 of B for 1 s, tsuriotoshi in 10 of 10 jittered
+    # starts, but its stills (runs/lift_plan/shots/lab_median_sheet.png) show B tipping over backwards under A:
+    # the lab's carried share counts B's weight leaving their feet as they topple. Carried out in the drill
+    # from the lab's start (`_plan_start`), the same push-down. p75 / p90 lifters got nothing from any search,
+    # at 1.5x and 2x strength too (0.23-0.35)
+    lift_plan: dict | None = None
+    # (only for lifters up to `lift_plan_wz` in weight z, roster.value_to_z: heavier ones fell doing it)
+    lift_plan_wz = 0.0
+    _plan_start = False
+    _plan_hands = None
     lift_cycles = 3
     lift_t_pull = 0.3                # s
     lift_t_sink = 0.3
@@ -1921,6 +1947,28 @@ class DrillsAll(Drills):
     lift_brace_time = 1.5            # s
     lift_brace_until = 2.5           # s
     lift_brace_fade = 0.25           # s
+    # lift's curriculum (since 2026-12-11; dials `lift_apart`, `lift_b`, the user's design): the start and B move
+    # with lift's own difficulty. `lift_apart` (0..1): at 0 the clinch (`_clinch`: belly to belly, both my hands
+    # already holding their belt's sides); above it the pair drawn back toward the episode's own start, the
+    # gap `lift_apart` of the way from the close start's to it, the hands latched in a 1 - 2 x lift_apart
+    # share (so none past 0.5); at 1 the episode's own start (shikiri or standing, the walk-in). `lift_active`
+    # (0..1): the share of lift episodes whose B is the drill's dummy (stand_perturbed's policy, goto_opponent's
+    # when advancing), the rest a statue (its standing pose held, hands open, as LiftOnly's) braced all
+    # episode (`_brace` at full strength: standing its ground without grabbing back). Below the dials' range
+    # (no dials: runs from before) both are 1, the old lift. Why (2026-12-11, docs/experiments.md "Can every
+    # body lift?"): unhelped lift episodes began from shikiri against a dummy that grabbed back and fell
+    # back easily, so they taught reaching the belt more than lifting; the lift-only bench (close start,
+    # statue, brace) learnt no lift either, but there the belt holds rang until the grip went implicit
+    lift_apart = 1.0
+    lift_active = 1.0
+    # and a lift episode is won by a lift (since 2026-12-11): B off the clay, carried by my holds
+    # (strategies.SlotTracker's air time), `lift_win_air` s in all, ends it as a win; B down or out
+    # without that is no win (until then a belt finish after carrying them, often a yoritaoshi of a
+    # dummy that fell back, counted). (Counting a lift's finish, tsuriotoshi, after any time off the clay was tried
+    # and dropped the same day: lift_lab's plan carried out from the clinch "won" that way 6 of 6, and its stills
+    # (runs/lift_plan/shots) showed B tipped over backwards, feet sliding, A diving on top: a push-down)
+    lift_win_air = 0.3               # s
+    _lift_statue = False
     _hold_first = None               # s: my first hold on their mawashi this episode
     _gate_open = False
     _assist_k = 0.0
@@ -1933,17 +1981,32 @@ class DrillsAll(Drills):
         self._wrap0 = None
         self._lean_off, self._lean_ok_t, self._air_t = False, 0.0, 0.0
         self._hold_first = None
+        self._lift_statue = False
+        self._plan_start = False
+        if self.ep_type == "lift":
+            self._lift_statue = bool(rng.random() >= float(clip(self.lift_active, 0.0, 1.0)))
+            if self._lift_statue:
+                self._advancing = self._pressing_b = False
+            v = 0.0 if self._helped else float(clip(self.lift_apart, 0.0, 1.0))
+            if v < 1.0:
+                self._close_start(env, rng, back=v)
+                if rng.random() < float(clip(1.0 - 2.0 * v, 0.0, 1.0)):
+                    # the clinch: a lifter with a plan starts where the plan starts (the lab's placement, the
+                    # hands reaching from there: `_plan_prior`); others with their hands already on (`_clinch`)
+                    if self.lift_plan and self._plan_knobs(env) is not None:
+                        self._plan_start = True
+                    else:
+                        self._clinch(env)
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
-            self._close_start(env, rng)
 
     def shape_action(self, env, a):
         """Drills' (the arm help, labels, let-go), then lift's script (`_lift_prior`): carried out
         all the way in helped lift episodes, a label in unhelped ones."""
         out = super().shape_action(env, a)
-        if self.ep_type != "lift" or not self.lift_script:
+        if self.ep_type != "lift" or not (self.lift_script or self.lift_plan):
             return out
-        prior = self._lift_prior(env, out)
+        prior = self._lift_prior(env, out) if self.lift_script else self._plan_prior(env, out)
         if prior is None:
             return out
         if self._helped:
@@ -2064,6 +2127,75 @@ class DrillsAll(Drills):
         prior[A_GRIP] = 1.0
         return prior
 
+    def _target_action(self, w, e: int, local: np.ndarray) -> np.ndarray:
+        """The target action (3,) that puts effector `e`'s target at `local` (my heading frame)."""
+        off = local - w.t_center[e] - w.target_offset[e]
+        off[1] *= w.mirror_y[e]
+        return np.clip(np.where(off >= 0, off / w.t_pos[e], off / w.t_neg[e]), -1.0, 1.0)
+
+    def _plan_prior(self, env, a):
+        """lift's plan (`lift_plan`, scripts/lift_lab.py's `Lift.action`): `t_gather` s sunk to `sink` with the hands
+        on their belt, then over `lift_time` s the hands `rise` m up and `pull` m in toward me, my head `lean_back` m
+        back, pelvis pitched to `pitch` and hips up to `height_end` (raw actions over base 1), then held; the feet held
+        where they were. From the plan's own start (`_plan_start`: the lab's placement, the hands reaching for
+        the plan's grip and closing after 0.2 s, its clock from the episode's start) or, from any other start,
+        once both my hands hold their belt (None until then, its clock restarting once neither does).
+        Every dim set: the rest held (hold_action)."""
+        from ..wrestler import A_EFFORT, A_GRIP, A_PELVIS, A_TARGETS
+        d, w = env.data, env.me
+        k = self._plan_knobs(env)
+        if k is None:
+            self.lift_phase = ""
+            return None
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        on = [g.active and g.body == body for g in w.grips[:2]]
+        if not self._plan_start and not all(on):
+            if not any(on):
+                self._lift_t0 = None
+            self.lift_phase = ""
+            return None
+        o, Rh, _ = w.heading(d)
+        if self._lift_t0 is None:
+            self._lift_t0 = 0.0 if self._plan_start else env.t
+            self._plan_hands = None
+            self._lift_head0 = w.targets_local[4].copy()
+            self._plan_feet = w.targets_local[2:4].copy()
+        if self._plan_hands is None and all(on):
+            self._plan_hands = [d.site_xpos[w.site[e]].copy() for e in ("hand_l", "hand_r")]
+        s = env.t - self._lift_t0
+        lift = float(clip((s - k["t_gather"]) / k["lift_time"], 0.0, 1.0))
+        self.lift_phase = "reach" if self._plan_hands is None else (
+            "gather" if lift <= 0.0 else ("lift" if lift < 1.0 else "hold"))
+        toward = o - d.xpos[env.opp.b["pelvis"]]
+        toward[2] = 0.0
+        toward /= max(float(norm(toward)), 1e-6)
+        # every other dim held (the lab's hold_action): left to the policy (twist, gaze, the feet's turn), the
+        # plan's A fell in 5 of 6 from the clinch, held 0 of 6 (2026-12-11, runs/probe/open/lift_plan_check.py)
+        prior = w.hold_action().astype(np.float64)
+        t0 = A_TARGETS.start
+        hands = self._clinch_spots(env) if self._plan_hands is None else self._plan_hands
+        for h in range(2):
+            p = hands[h] + lift * (np.array([0.0, 0.0, k["rise"]]) + k["pull"] * toward)
+            prior[t0 + 3 * h:t0 + 3 * h + 3] = self._target_action(w, h, (p - o) @ Rh)
+        for f in range(2):               # (the feet held where they were, as the lab's hold_action holds them)
+            prior[t0 + 6 + 3 * f:t0 + 9 + 3 * f] = self._target_action(w, 2 + f, self._plan_feet[f])
+        prior[t0 + 12:t0 + 15] = self._target_action(w, 4, self._lift_head0 + lift * np.array([-k["lean_back"], 0.0, 0.0]))
+        # (the lab's raw height actions are over base 1: the same heights over this episode's base)
+        raw = k["sink"] + lift * (k["height_end"] - k["sink"])
+        prior[A_HEIGHT] = height_action(1.0 + raw * HEIGHT_RANGE, float(w.height_base))
+        prior[A_PELVIS] = k["pitch"] * lift
+        prior[A_GAIT] = 0.0
+        prior[A_EFFORT] = 1.0
+        prior[A_GRIP] = 1.0 if (not self._plan_start or env.t > 0.2) else -1.0
+        return prior
+
+    def _plan_knobs(self, env) -> dict | None:
+        """`lift_plan`'s knobs for this lifter (None: none for them, `lift_plan_wz`)."""
+        from ..roster import POP, value_to_z
+        if value_to_z(env.me.body.mass, POP.weight_kg) > self.lift_plan_wz:
+            return None
+        return self.lift_plan
+
     def _wrap_holds(self, env, u, f):
         """lift_wrap: each hold's anchor on their mawashi walked round their waist toward their back,
         `lift_wrap` x f rad from where it was caught (in their pelvis' frame)."""
@@ -2084,13 +2216,15 @@ class DrillsAll(Drills):
             p = pb + Rb @ r
             g.local = d.xmat[g.body].reshape(3, 3).T @ (p - d.xpos[g.body])
 
-    def _close_start(self, env, rng):
+    def _close_start(self, env, rng, back: float = 0.0):
         """The close start (see `lift_close_gap`): the pair moved belly to belly along the
-        line between them, `lift_close_gap` m between their trunks' fronts."""
+        line between them, `lift_close_gap` m between their trunks' fronts; `back` (0..1) of the
+        way from there to where they stood (`lift_apart`), standing."""
         A, B, d, m = env.me, env.opp, env.data, env.model
         pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
         u = pb - pa
-        u /= max(float(norm(u)), 1e-6)
+        was = float(norm(u))
+        u /= max(was, 1e-6)
         mid = 0.5 * (pa + pb)
         yaw = float(np.arctan2(u[1], u[0]))
 
@@ -2105,15 +2239,86 @@ class DrillsAll(Drills):
             return max(float((d.geom_xpos[g][:2] - p) @ v) + float(m.geom_size[g][0])
                        for g in (w.mawashi_geom, m.geom(w.p + "abdomen").id, m.geom(w.p + "chest").id))
         place(1.5)          # (apart, to measure the fronts)
-        place(front(A, u) + front(B, -u) + float(rng.uniform(*self.lift_close_gap)))
+        k = self._plan_knobs(env) if (self.lift_plan and self.ep_type == "lift") else None
+        if k is None:
+            close = front(A, u) + front(B, -u) + float(rng.uniform(*self.lift_close_gap))
+        else:               # (the lift lab's placement: its gap between the belts)
+            close = float(m.geom_size[A.mawashi_geom][0] + m.geom_size[B.mawashi_geom][0]) + float(k["gap"])
+        place(close + back * max(was - close, 0.0))
         self.tracker = type(self.tracker)(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                           legs=self.ep_type in self.legs_types, free_lean=self._free_lean())
 
+    def _lifted(self) -> bool:
+        return self.ep_type == "lift" and self.tracker.t_air >= self.lift_win_air
+
+    def _fits(self, kim, feats) -> bool:
+        if self.ep_type == "lift":       # (see `lift_win_air`)
+            return self.tracker.t_air >= self.lift_win_air
+        return super()._fits(kim, feats)
+
+    def _clinch_spots(self, env) -> np.ndarray:
+        """(2, 3) world: where the clinch puts my hands: the lift plan's grip (`lift_plan`'s grip_y, grip_wrap,
+        grip_z on their belt, scripts/lift_lab.py's spot) when this lifter has one, else `_hand_spots`."""
+        k = self._plan_knobs(env) if self.lift_plan else None
+        if k is None:
+            return self._hand_spots(env)
+        d, m, B = env.data, env.model, env.opp
+        g = int(B.mawashi_geom)
+        rad, half = float(m.geom_size[g][0]), float(m.geom_size[g][1])
+        pb, Rb = d.xpos[B.b["pelvis"]], d.xmat[B.b["pelvis"]].reshape(3, 3)
+        w = k["grip_wrap"]
+        return np.array([pb + Rb @ np.array([0.85 * rad * np.cos(w), -s * (k["grip_y"] * half + 0.85 * rad * np.sin(w)),
+                                             -0.02 + k["grip_z"]]) for s in (1.0, -1.0)])
+
+    def opponent_action(self, env):
+        """Drills' dummy, or in lift episodes the statue (`lift_active`): its pose held, hands open."""
+        if self._lift_statue:
+            from ..wrestler import A_GRIP
+            a = env.opp.hold_action()
+            a[A_GRIP] = -1.0
+            return a
+        return super().opponent_action(env)
+
+    def _clinch(self, env):
+        """The clinch (`lift_apart` 0): from the close start, my arms posed by my own IK with the hands
+        at their belt's sides (`_hand_spots`), and each hand within reach of the belt latched onto it."""
+        A, d, m = env.me, env.data, env.model
+        o, Rh, _ = A.heading(d)
+        spots = (self._clinch_spots(env) - o) @ Rh
+        A.targets_local[:2] = spots
+        A.plan(d)                        # (A.shoulder, A.arm_reach)
+        # a spot past the arm's reach (big bellies hold the belt's sides ~1 m from my shoulders) goes to
+        # the belt's surface nearest that shoulder, the hand just outside it
+        g = int(env.opp.mawashi_geom)
+        c, axis = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)[:, 2]
+        half, rad = float(m.geom_size[g][1]), float(m.geom_size[g][0])
+        hand_r = float(m.geom_size[A.hand_geoms[0]][0])
+        for h in range(2):
+            if norm(spots[h] - A.shoulder[h]) <= 0.95 * A.arm_reach[h]:
+                continue
+            sw = o + Rh @ A.shoulder[h]
+            q = c + float(clip((sw - c) @ axis, -half, half)) * axis
+            v = (sw - q) / max(float(norm(sw - q)), 1e-6)
+            A.targets_local[h] = (q + (rad + hand_r) * v - o) @ Rh
+        for _ in range(30):
+            A.plan(d)
+        r = A.root_q
+        quat = d.qpos[r + 3:r + 7].copy()
+        A.set_pose(d, dict(zip(A.joint_names, A.q_des)), xy=d.qpos[r:r + 2].copy(), quat=quat)
+        mujoco.mj_forward(m, d)
+        body = int(m.geom_bodyid[g])
+        for h in range(2):
+            if A._hand_off(d, h, body, 0.05) <= 0.03:
+                A.latch(d, h, env.grippable[0][g])
+
     def perturb(self, env, dt):
         """The lift assist (`lift_assist`): each of my holds on B lifts them K x as much
-        again, at its anchor (a hold pulls B by minus its force on my hand)."""
+        again, at its anchor (a hold pulls B by minus its force on my hand). And the brace
+        (`_brace`) in helped lift episodes and against the statue."""
         super().perturb(env, dt)
         self._assist_now = 0.0
+        if self.ep_type == "lift" and self._lift_statue and not self._helped:
+            self._brace(env)
         if not (self.ep_type == "lift" and self._helped):
             return
         d, m, A, B = env.data, env.model, env.me, env.opp
@@ -2212,11 +2417,13 @@ class DrillsAll(Drills):
         mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
 
     def _brace_level(self) -> float:
-        """The brace's share by help: the hand-hold (LiftOnly: its own `b_brace`)."""
-        return float(clip(self.hand_hold_level(), 0.0, 1.0))
+        """The brace's share by help: the hand-hold; the statue's whole (LiftOnly: its own `b_brace`)."""
+        return 1.0 if self._lift_statue else float(clip(self.hand_hold_level(), 0.0, 1.0))
 
     def _brace_window(self, env) -> float:
-        """The brace's share by time (see `lift_brace_time`): 1, then fading to 0."""
+        """The brace's share by time (see `lift_brace_time`): 1, then fading to 0; the statue's all episode."""
+        if self._lift_statue:
+            return 1.0
         if self._hold_first is None:
             body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
             if any(g.active and g.body == body for g in env.me.grips):

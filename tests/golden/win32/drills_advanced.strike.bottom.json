@@ -11,6 +11,8 @@
 "advance": 0.3,
 "still_press": 1.0,
 "dodge_touch": 1.5,
+"lift_apart": -1.0,
+"lift_b": -0.5,
 "body": 0.5
 }
 },

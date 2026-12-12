@@ -159,8 +159,6 @@ def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
                 name = m.model.body(g.body).name
                 g.body = m.model.body(name[:2] + partner(name[2:])).id if name[:2] in ("a_", "b_") else g.body
                 g.local, g.force = _yflip(g.local), _yflip(g.force)
-                if g.prev_stretch is not None:
-                    g.prev_stretch = _yflip(g.prev_stretch)
     m._feel = _yflip(m._feel)        # touch: world force vectors
     m._built_for = [w.athlete for w in m.wrestlers]     # (handedness negated above)
     m.athletes = list(m._built_for)
