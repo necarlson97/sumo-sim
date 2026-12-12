@@ -32,6 +32,18 @@ machine, pin and write goldens there (they're per platform: MuJoCo and torch nee
 Changing the live switches (`runs/ab_queue/switches.json`) doesn't touch the goldens. Copy them
 into `golden_switches.json` and `--update` when you want the goldens to follow.
 
+## Unit tests
+
+The training pipeline's decisions, each on small made-up inputs (seconds in all):
+
+| file | covers |
+|---|---|
+| `test_gate.py` | `sumo/gate.py`: batch schedule, Bonferroni z, Wilson bounds, a body's pass / miss / open verdict (at the cap too, "at most" metrics, missing metrics), summarize's type weighting, records, pairing |
+| `test_difficulty.py` | `sumo/difficulty.py`: dial values and overshoot, the Adapter's steps / hold / backslide floor / top, rate weighting, the per-type adapter, state round trips, episode success / no result |
+| `test_teacher.py` | `sumo/teacher.py`: share clipping, the type teacher's boost (none for a hopeless type), easing, history thinning, state reuse; the rehearsal teacher's slip, remembered floor, lean, old-state restart |
+| `test_ladder.py` | `scripts/ladder.py`'s rung bookkeeping (run folders redirected to tmp): dials, the difficulty now (old state files too), how the gate judges, which policy, eval type schedules, forgotten and forward stages |
+| `test_symmetric_ppo.py` | `sumo/symmetric_ppo.py`'s extra losses on a tiny policy over the real sizes: mirror loss, log_std projection, ramps, floor, CAPS pairs, anchor (free dims), imitation's pool and trust region, label weights, the cost critic's save / load |
+
 ## Check scripts (`test_checks.py`)
 
 The project's own `scripts/*_check.py` / `check_*.py`, run as by hand: canon (Python and Godot agree),

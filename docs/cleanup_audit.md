@@ -40,6 +40,23 @@ their goldens pass (every commit then provably leaves training as it was).
   the Godot launch helper, `--stage-set` parsing.
 - §7: `sumo/stages/` is a package (base, standing, locomotion, run, goto, bout, drills, recovery, registry),
   every name re-exported; goldens unchanged. Not yet: Drills.evaluate per slot, SumoEnv's split.
+- §8 (Phase 2): unit tests for the pipeline's decisions (`tests/test_gate.py`, `test_difficulty.py`,
+  `test_teacher.py`, `test_ladder.py`, `test_symmetric_ppo.py`; 66 tests, ~25 s, tests/README.md). Coverage
+  with them, the goldens, checks and the training golden (2026-12-11):
+
+  | module | before | now |
+  |---|---|---|
+  | `gate.py` | 0% | 98.7% |
+  | `difficulty.py` | 72% | 100% |
+  | `teacher.py` | | 98.1% |
+  | `symmetric_ppo.py` | 69% | 82.0% (the rest: `train()`'s distill / anchor / cost branches) |
+  | `ladder.py` | 0% | 20.5% (rung bookkeeping; the climb loop, gate runs and regression spawn processes) |
+  | `train.py` | 63% | 64.9% |
+  | `worker_rollouts.py` | 72% | 76.4% |
+  | env side | | env 95%, wrestler 96%, gait 93%, stages 85-97%, strategies 84% |
+
+  Still at 0%: `train_info.py` (the panel's reader), `ab_queue.py`, `sumo/runs.py` (lookups over the real runs
+  folder). Next for tests if wanted: ladder.py's chunk loop on a fake train.py, ab_queue's verdict rules.
 
 ---
 
