@@ -220,3 +220,18 @@ Within observe: `_reach_obs` 5%, `_balance_obs` 4.4%, `_touch_obs` 4.1%, `_segs`
    (the weights streamed once for 2 steps) and evens the load (each process a mix of main and rehearsal
    envs). Changes no PPO semantics; needs a clean `bench_train.py` A/B.
 4. B's frozen policy and observation: B's observation could skip blocks B's policy doesn't read.
+
+## Phase 4 so far (2026-12-11)
+
+- Done, bit-exact (0820f1f): `mathutil.norm` / `cross` / `clip` in place of numpy's 3-vector calls in the hot
+  files (+6-12% env steps/s on drills_advanced: push 141.8 -> 158.8, pull 134.1 -> 142.2, lift 129.3 -> 141.7,
+  HEAD vs new alternated, best of 3), and the z-gain lookup once per update. Goldens, checks, training golden
+  unchanged.
+- The env step's profile is now flat (largest self time: `plan` 5%, `mj_step` 5%, `observe` 4%): more exact
+  micro-work gives a few % per function.
+- The learner's actor at batch 1 is memory-bound: ~6.5 MB of weights read per call (`expert_in` 575 -> 2048
+  alone 4.7 MB, ~0.33 ms), ~1 ms a call on the loaded machine. Per env step: batch 1 1.00 ms, batch 3 0.39,
+  batch 4 0.36 (batch 2 hits a slow kernel path: 1.57). Batched rows differ from batch-1 rows by ~3e-7 (as the
+  trainer's batched forward already does), harmless to PPO (the ratio uses the trainer's own forward).
+  So several envs per worker (3-4) would cut the actor's ~21% of a worker's time by ~2.5x and even out
+  the load; it changes n_steps per env (6144 / n_envs), so it needs a decision and a clean A/B.
