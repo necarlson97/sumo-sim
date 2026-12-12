@@ -739,7 +739,10 @@ class Drills(ShikiriStart, OpponentStage):
         "sticky" [l, r] (the sticky belt's part in each hold: Grip.sticky), "lift" (N, the lift
         assist's push up on B: DrillsAll), "beat" (helped strike's thrust clock: [drive_l,
         drive_r, spot_l, spot_r], the spots world, before the thrust), "weak" (B weakened
-        over its toes: _give_to_pull)."""
+        over its toes: _give_to_pull), and on every frame of a lift episode "carry" (shares of
+        B's weight, strategies.SlotTracker._carry: [carried, all held up off their feet, assist
+        included, smoothed; lift_share, my honest share; my own raw share this step; the
+        assist's], for the viewer's weight gauges, weight_gauge.gd)."""
         row = {}
         st = [int(getattr(g, "sticky", 0)) for g in env.me.grips]
         if any(st):
@@ -753,6 +756,11 @@ class Drills(ShikiriStart, OpponentStage):
         if self._weak_now:
             row["weak"] = 1
         return row or None
+        if self.ep_type == "lift":
+            tr = self.tracker
+            mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81, 1e-6)
+            row["carry"] = [round(float(tr.carried), 3), round(float(tr.lift_share), 3),
+                            round(float(tr._lift_raw), 3), round(lift / mg, 3)]
 
     def help_meta(self, env):
         """The replay's "drill_help" besides its rows: helped (did any help act on the episode:
@@ -769,6 +777,7 @@ class Drills(ShikiriStart, OpponentStage):
                "type": self.ep_type,
                "b_head": int(B.b["head"]),
                "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
+               "a_head": int(env.me.b["head"]),
                "b_weight": round(float(m.body_subtreemass[B.b["pelvis"]]) * 9.81, 1)}
         if rec is not None:
             out["charge"] = {"from": rec[0].tolist(), "dir": rec[1].tolist(), "a_start": rec[2].tolist(),

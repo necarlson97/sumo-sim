@@ -80,6 +80,11 @@ source (`env.tag_src`: intent, pace, help, label, cue, arm, grip, belt, letgo; r
 "src", "ghosts"); the footer's **imitation band** (`imitation_band.gd`, over the progress bar) colours
 each step by source (pale: a label, solid: helped) and names the row at the playhead; the body card's
 tooltip adds "imitating: ...".
+**Weight gauges** (`weight_gauge.gd`, `weight_gauge.gdshader`; lift replays from 2026-12-12, drill_help rows'
+"carry"): the weight icon beside each head as a progress bar of where B's weight is: over B, the share the clay
+carries (1 - `SlotTracker.carried`), in B's colour; over A, A's honest `lift_share` in A's colour with the assist's
+share stacked on it in the robe colour, a solid line at A's own raw share (before the honesty gates) and a dotted one
+at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share). `--weight=0` leaves them out.
 Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
 Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
 hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.

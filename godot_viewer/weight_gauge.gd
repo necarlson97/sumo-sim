@@ -1,0 +1,144 @@
+extends Node3D
+## The lift's weight gauges (DrillsAll's lift episodes): where B's weight is, as a
+## progress bar in the weight icon (assets/icons/weight.png, weight_gauge.gdshader)
+## beside each head, on its outer side on screen (the lift assist's chevrons sit over
+## B's head), with the share in % under it:
+##   B   the share the clay carries (their feet, or whatever touches it; 1 - carried, by Newton on their whole body:
+##       strategies.SlotTracker._carry), in B's colour: drains as they are lifted
+##   A   my honest share (`lift_share`: my own, the assist taken out, counted only while
+##       they aren't dropping or being driven over, smoothed; what lift pays and wins on),
+##       in A's colour, with the assist's share stacked on it in the gyoji's robe colour
+##       (the stage's help, as the chevrons); a solid line at my own raw share (before the
+##       honesty gates: a gap between it and the fill is the gates zeroing it) and a
+##       dotted one at LIFT_MARK (the free lift, strategies.LIFT_FREE, and the assist's
+##       gate, DrillsAll.lift_gate_carried). A's % is the honest share.
+## The two needn't sum to 1: the gates cut A's fill, and B's vertical acceleration is in
+## the carried share. `--weight=0` leaves them out (I, the icons, hides them too).
+##
+## From the replay's "drill_help" rows' "carry" (sumo/replay.py; lift replays since
+## 2026-12-12): [carried, lift_share, my own raw share, the assist's share], and its
+## "a_head" / "b_head".
+
+const Style = preload("res://style.gd")
+
+const SIZE := 0.34            # m, the art's square
+const BESIDE := 0.08          # m between the head's side and the art's
+const UP := -0.04             # m the art's centre sits over the head's centre (under the grip icons)
+const EASE := 0.12            # s: the raw and assist shares follow over about this long
+const LIFT_MARK := 0.6
+const EMPTY := 0.9            # the empty weight: ink this far toward paper (paler than the grey dummy)
+
+var dt := 0.02
+var _heads: Array = []        # [A's head, B's head] (Node3D)
+var _head_r := 0.11
+var _quads: Array = []        # [A's, B's] MeshInstance3D
+var _labels: Array = []
+var _vals: Array = []         # per frame [b_feet, a_honest, a_assist, a_raw]
+var _mat: ShaderMaterial
+
+
+## False if the replay has no lift carry rows (then nothing is built).
+func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colour: Color) -> bool:
+	if "--weight=0" in OS.get_cmdline_user_args():
+		return false
+	var h = data.get("drill_help")
+	if not h is Dictionary or not h.has("a_head") or not h.has("b_head"):
+		return false
+	var rows: Array = h.get("rows", [])
+	if not rows.any(func(r): return r is Dictionary and r.has("carry")):
+		return false
+	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/weight.png").simplify_path()
+	if not FileAccess.file_exists(path):
+		return false
+	dt = data["dt"]
+	_heads = [bodies[int(h["a_head"])], bodies[int(h["b_head"])]]
+	for g in data["geoms"]:
+		if int(g["body"]) == int(h["b_head"]) and str(g["name"]).ends_with("head"):
+			_head_r = float(g["size"][0])
+	_ease(rows)
+	var img := Image.load_from_file(path)
+	img.fix_alpha_edges()
+	img.generate_mipmaps()
+	_mat = ShaderMaterial.new()
+	_mat.shader = load("res://weight_gauge.gdshader")
+	_mat.set_shader_parameter("icon", ImageTexture.create_from_image(img))
+	_mat.render_priority = 11
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var empty := Style.INK.lerp(Style.PAPER, EMPTY)
+	for i in 2:
+		var c: Color = a_colour if i == 0 else b_colour
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		mi.material_override = _mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3.ONE * SIZE
+		mi.set_instance_shader_parameter("bg", empty)
+		mi.set_instance_shader_parameter("fill", c)
+		mi.set_instance_shader_parameter("fill2", robe)
+		mi.set_instance_shader_parameter("line", Style.INK)
+		mi.set_instance_shader_parameter("mark", LIFT_MARK if i == 0 else -1.0)
+		add_child(mi)
+		_quads.append(mi)
+		var l := Label3D.new()
+		l.font = Style.font(800)
+		l.font_size = 26
+		l.pixel_size = 0.0035
+		l.modulate = c.darkened(0.35)
+		l.outline_size = 10
+		l.outline_modulate = Style.PAPER
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.render_priority = 12
+		l.outline_render_priority = 11
+		add_child(l)
+		_labels.append(l)
+	return true
+
+
+## Per frame [B's feet, A's honest, the assist's, A's raw own]: the carried and honest
+## shares are smoothed already (SlotTracker); the raw own and the assist's follow over EASE.
+func _ease(rows: Array) -> void:
+	var a := clampf(dt / EASE, 0.0, 1.0)
+	var raw := 0.0
+	var assist := 0.0
+	var last := [1.0, 0.0, 0.0, 0.0]   # (a lead-in: on their own feet)
+	var seen := false
+	for r in rows:
+		if r is Dictionary and r.has("carry"):
+			var c: Array = r["carry"]
+			if not seen:
+				raw = float(c[2])
+				assist = float(c[3])
+				seen = true
+			raw += (float(c[2]) - raw) * a
+			assist += (float(c[3]) - assist) * a
+			last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
+		_vals.append(last.duplicate())
+
+
+func update(t: float) -> void:
+	if _quads.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var v: Array = _vals[clampi(int(round(maxf(t, 0.0) / dt)), 0, _vals.size() - 1)]
+	var right := cam.global_transform.basis.x
+	var pa: Vector3 = (_heads[0] as Node3D).global_position
+	var pb: Vector3 = (_heads[1] as Node3D).global_position
+	var side := 1.0 if (pa - pb).dot(right) >= 0.0 else -1.0     # A's outer side on screen
+	for i in 2:
+		var head: Vector3 = pa if i == 0 else pb
+		var out := right * (side if i == 0 else -side)
+		var at := head + out * (_head_r + BESIDE + 0.5 * SIZE) + Vector3.UP * UP
+		var mi: MeshInstance3D = _quads[i]
+		mi.global_position = at
+		var shown: float = v[1] if i == 0 else v[0]
+		mi.set_instance_shader_parameter("value", shown)
+		if i == 0:
+			mi.set_instance_shader_parameter("value2", minf(float(v[2]), 1.0 - shown))
+			mi.set_instance_shader_parameter("ghost", clampf(float(v[3]), 0.0, 1.0) if float(v[3]) > 0.005 else -1.0)
+		var l: Label3D = _labels[i]
+		l.text = "%d%%" % roundi(100.0 * shown)
+		l.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03)
