@@ -1885,6 +1885,21 @@ of the promoted multi-expert latest.zip (2026-12-11, copied in `runs/probe/snap_
 - Went in on the ladder without an A/B (dodge's gate at 0; the dummy, not the learner, changed). Goldens
   `drills_advanced.{dodge,pull,pull_still}.{bottom,top}` rewritten for it.
 
+The other dummies, checked the same day (`runs/probe/dummy_inputs.py`: each dummy's normalized inputs as a rung
+feeds them, counted past 4 sd and at the clip by block, against the dummy in its own rung; it flags the seeing
+runner's opponent and touch blocks, 3.3 and 1.3 inputs a step past 4 sd):
+- goto_opponent's (advancing and pressing B, trained with an opponent) and harder_perturbed's (goto_opponent's B,
+  the sturdy belt B; blinded by FrozenPolicy) sit within what they see in their own rungs.
+- stand_perturbed (2026-11-10) and harder_perturbed trained before stamina and grips varied: body stamina, grip
+  stamina (1.0) and grip active (0) had training sd ~2e-6, so today's dips (0.999) reach them clipped at -10.
+  Feeding such flat inputs their training value instead changed nothing measurable: alone (`dummy_alone.py`,
+  A parked outside the ring on a zero action, 10 s) standing B fell 1/13 either way, harder_perturbed 2 vs 1 of 24,
+  drift ~0.1 m. Not adopted.
+- In real episodes (`untouched.py`, the promoted line, drills_advanced 64 + drills_simple 48) B went down before
+  A touched it once in 112 (the runner, before the blind fix).
+- Pitfall: an "alone" test must park A on a zero action. Moved away but still driven by the live policy, A walked
+  back and shoved B (B "fell" 18-20/20 with 1-2 m of drift), which read as the dummies rotting.
+
 ## Pull's dummy: the runner, and giving to a pull (2026-12-07)
 
 The user saw pull's B fall on its own or fall back too easily, and asked for one that resists a push but
