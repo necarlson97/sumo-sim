@@ -96,6 +96,12 @@ def make(case: str, args):
         env.set_dials({"hand_hold": 1.0})
         env.stage.set_goal("belt")
         return env, FrozenPolicy(args.policy)
+    if case == "pull_still":         # drills_advanced pull_still, helped at full hand-hold: the yank (on its beat) and the pull assist
+        env = SumoEnv("drills_advanced", record=True)
+        env.set_dials({"hand_hold": 1.0})
+        env.stage.set_goal("pull_still")
+        env.stage.force_helped = True
+        return env, FrozenPolicy(args.policy)
     if case == "lift":               # drills_advanced lift at full hand-hold: the close start, sticky belt, lift assist
         env = SumoEnv("drills_advanced", record=True)
         env.set_dials({"hand_hold": 1.0})

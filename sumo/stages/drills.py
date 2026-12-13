@@ -235,6 +235,16 @@ class Drills(ShikiriStart, OpponentStage):
     turn_label_types: tuple = ("pull",)
     turn_label_carry = 0.0
     arm_label_carry = 0.0            # (probes only: pull's arm label carried out, as turn_label_carry)
+    # the yank (`yank_types`, DrillsAll: pull_still, since 2026-12-13): each hand that holds them, and only
+    # it, yanks on a beat: while the yank beat (`yank_beat`, `yank_hz` on episode time, A's beat input in
+    # every such episode, as strike's) is in its first `yank_duty`, its target goes `yank_in` m toward me and
+    # `yank_down` m down from where the hand is, at full effort, closed; the rest of the beat and hands not
+    # holding are the policy's (pull's arm script reached for their shoulders and shoved them over). Carried
+    # out in helped episodes (imitated), a label in unhelped ones. With the pull assist (`pull_assist`)
+    yank_types: tuple = ()
+    yank_hz = 1.0 / 0.7
+    yank_duty = 0.3 / 0.7
+    yank_in, yank_down = 0.3, 0.15   # m
     _turn_yaw0 = None
     # the hand-hold's start is in the middle for pull (not shifted toward B's bales).
     # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
@@ -874,6 +884,8 @@ class Drills(ShikiriStart, OpponentStage):
     def beat_obs(self, env, i):
         if i == 0 and self.slot == "strike":
             return self.strike_beat(env)
+        if i == 0 and self.ep_type in self.yank_types:
+            return self.yank_beat(env)
         return np.zeros(BEAT_OBS)
 
     def strike_beat(self, env) -> np.ndarray:
@@ -967,8 +979,15 @@ class Drills(ShikiriStart, OpponentStage):
             turn = self._turn_label(env)
             if turn is not None:
                 lab = turn if lab is None else np.where(np.isnan(turn), lab, turn)
+            yank = self._yank_prior(env, a)
+            if yank is not None:
+                lab = yank if lab is None else np.where(np.isnan(yank), lab, yank)
             if lab is not None:
                 self._imitate = self._with_arm_label(env, a, lab, self._imitate, turn)
+            if self._helped and yank is not None:
+                row = self._imitate          # (the yank's dims are on it, from _with_arm_label)
+                a = self.apply_help(env, a, yank, 1.0, full=True, src="arm")
+                self._imitate = row
             if self._helped and self.hint_local(env) is not None:
                 self.steering = 1.0
             if self.arm_label_carry and self.ep_type in self.arm_label_types and prior is not None:
@@ -1008,6 +1027,37 @@ class Drills(ShikiriStart, OpponentStage):
         if self.hint_local(env) is not None:
             self.steering = 1.0
         return out
+
+    def yank_beat(self, env) -> np.ndarray:
+        """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time."""
+        ph = 2.0 * np.pi * self.yank_hz * env.t
+        return np.array([np.sin(ph), np.cos(ph)])
+
+    def _yank_prior(self, env, a):
+        """The yank now (`yank_types`; NaN but the holding hands' targets, effort and grip), or None:
+        no hand holds them, or the beat is past its yank."""
+        from ..wrestler import A_EFFORT, A_GRIP, A_TARGETS
+        if self.ep_type not in self.yank_types:
+            return None
+        d, w, B = env.data, env.me, env.opp
+        held = [g.active and g.body in B.body_ids for g in w.grips]
+        if not any(held) or (self.yank_hz * env.t) % 1.0 >= self.yank_duty:
+            return None
+        prior = np.full(len(a), np.nan)
+        u = _toward(env, 0, d.xpos[B.b["pelvis"]])
+        u3 = np.array([u[0], u[1], 0.0])
+        o, Rh, _ = w.heading(d)
+        t0 = A_TARGETS.start
+        for h in range(2):
+            if not held[h]:
+                continue
+            p = d.site_xpos[w.site["hand_" + "lr"[h]]] - self.yank_in * u3 - np.array([0.0, 0.0, self.yank_down])
+            off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
+            off[1] *= w.mirror_y[h]
+            prior[t0 + 3 * h:t0 + 3 * h + 3] = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -1.0, 1.0)
+            prior[A_EFFORT.start + h] = 1.0
+            prior[A_GRIP.start + h] = 1.0
+        return prior
 
     def _with_arm_label(self, env, a, prior, row, turn=None):
         """pull's arm label (`arm_label_types`) and turn label (`_turn_label`, `turn`: its
@@ -1839,6 +1889,19 @@ class DrillsAll(Drills):
     # that change, K 1 winning 5): a back-stop pushing my pelvis back once my centre of mass was
     # 10 cm ahead of my feet (the policy leans in and drives B over backwards): 5 and 3 of 16;
     # the assist matching each hold's whole pull (toward me too), not only its lift: 0 of 16
+    # the yank and the pull assist (pull_still, since 2026-12-13): the yank (Drills `yank_types`) and, in
+    # helped episodes, each of my holds' horizontal pull on B toward me (minus its force on my hand) matched by
+    # K x it more at its anchor (K = `pull_assist` x the hand-hold, as lift's). Why: pull_still sat at ~0 at the
+    # gate, A holding B (flesh holds tear at 180 N; one counted pull takes 200-390 N). Probe (00:05 latest, gate
+    # dials, seeds 9000-9047, then fresh 9100-9195; runs/probe/pull_still_arm, pull_assist, pull_yank,
+    # pull_confirm): unhelped 1 / 48 and 3 / 96; the yank alone 2 / 48; the assist alone (K 1 / 2 / 4) 0 / 4 / 2;
+    # both at K 4 8 / 48 and 16 / 96 (+14 / -1, p 0.001; hikiotoshi mostly), A falling 30 / 96 against 4.
+    # Also tried: pull's arm script carried out, 1-2 / 48 (it reaches for their shoulders and shoves them over,
+    # tsukitaoshi 4 -> 12); 3 x flesh holds, alone 1 / 96, with both 24 / 96 (A fell 51; not physical, kept out)
+    yank_types = ("pull_still",)
+    pull_assist = 4.0
+    _pull_k = 0.0
+    _pull_now = 0.0                  # N, the pull assist's push on B toward me in the last physics step
     lift_assist = 4.0                # 2.0 until 2026-12-08: with B's brace, 4 won 12 of 16 helped, 2 won 4 (`lift_brace`)
     # uncapped (2026-12-08): a cap on my holds' upward pull plus the assist lift, so the help could make them
     # weightless but not throw them, was probed and dropped. Uncapped at K 4 it pushed 4.3 kN (2.3 x their weight) on its own and launched B, pelvis
@@ -2067,6 +2130,9 @@ class DrillsAll(Drills):
     def reset(self, env, rng):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
+        self._pull_now = 0.0
+        self._pull_k = (float(self.pull_assist * clip(self.hand_hold_level(), 0.0, 1.0))
+                        if self.ep_type in self.yank_types and self._helped else 0.0)
         self._lift_t0 = None
         self._wrap0 = None
         self._lean_off, self._lean_ok_t, self._air_t = False, 0.0, 0.0
@@ -2424,6 +2490,8 @@ class DrillsAll(Drills):
         (`_brace`) in helped lift episodes and against the statue."""
         super().perturb(env, dt)
         self._assist_now = 0.0
+        if self._pull_k > 0.0:
+            self._pull_help(env)
         if self.ep_type == "lift" and self._lift_statue and not self._helped:
             self._brace(env)
         if not (self.ep_type == "lift" and self._helped):
@@ -2449,6 +2517,25 @@ class DrillsAll(Drills):
                 self._assist_now += up
                 mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up]), np.zeros(3),
                                   p_a, g.body, d.qfrc_applied)
+
+    def _pull_help(self, env):
+        """The pull assist (`pull_assist`, helped `yank_types` episodes): each hold's horizontal pull on B toward
+        me, K x again at its anchor."""
+        self._pull_now = 0.0
+        d, m, A, B = env.data, env.model, env.me, env.opp
+        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
+        u = u / max(float(norm(u)), 1e-6)
+        for g in A.grips:
+            if not (g.active and g.body in B.body_ids):
+                continue
+            pull = -float(g.force[:2] @ u)
+            if pull <= 0.0:
+                continue
+            f = self._pull_k * pull
+            self._pull_now += f
+            p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
+            mujoco.mj_applyFT(m, d, np.array([f * u[0], f * u[1], 0.0]), np.zeros(3), p_a, g.body,
+                              d.qfrc_applied)
 
     def _lean_in(self, env):
         """B's lean-in (see `lift_lean_in`): a horizontal push at their centre of mass holding their
