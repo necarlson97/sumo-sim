@@ -610,6 +610,7 @@ class SumoEnv(gym.Env):
         # learned on, with their joints' damping (a stage may put B on another for an episode:
         # set_tune; every reset puts it back, `_tune0`)
         self._dof_damping0 = m.dof_damping.copy()      # (body.py's, before any tune's)
+        self._jnt_range0 = m.jnt_range.copy()          # (likewise)
         for i, w in enumerate(self.wrestlers):
             self.set_tune(i, PAST if i > 0 else w.tune)
         self._tune0 = [w.tune for w in self.wrestlers]
@@ -805,6 +806,9 @@ class SumoEnv(gym.Env):
         damping: by group under `tune.damping`, else body.py's."""
         w, m = self.wrestlers[i], self.model
         w.set_tune(tune)
+        for j, s in enumerate(w.specs):      # the tune's ranges (BodyTune.ranges), else the built model's (body.py's
+            jid = w.jids[j]                  # MJCF text rounds them: the IK's q_lo / q_hi stay unrounded, as always)
+            m.jnt_range[jid] = (w.q_lo[j], w.q_hi[j]) if s.name in tune.ranges else self._jnt_range0[jid]
         for j, name in enumerate(w.joint_names):
             m.dof_damping[w.dadr[j]] = joint_damping(name) if tune.damping else self._dof_damping0[w.dadr[j]]
 

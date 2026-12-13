@@ -33,8 +33,8 @@ from .body import EFFECTORS, joint_list
 from .env import (LATE_OBS, STRAT_K, ACTOR_OBS_DIM, CMD_DIM, CMD_MAIN, GRIP_OBS, HELD_OBS, MOD_FIELDS, OBS_DIM, OPP_DIM,
                   OPP_BODY_OBS, OPP_PRIV_OBS, OPP_SEGMENTS, REACH_CLASSES, REACH_HAND, SELF_DIM, block_slices)
 from .stages import C_CLOCK, C_FACE, C_GAZE, C_GOAL, C_VEL
-from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_TARGETS, A_TWIST,
-                       N_ACTIONS)
+from .wrestler import (A_EFFORT, A_FOOT, A_GAIT, A_GAZE, A_GRIP, A_HEIGHT, A_PELVIS, A_ROLL, A_TARGETS,
+                       A_TWIST, N_ACTIONS)
 
 M3 = np.diag([1.0, -1.0, 1.0])                 # the reflection itself (y -> -y)
 
@@ -169,6 +169,7 @@ def _action_map() -> SignedPerm:
     sign[A_GAIT.start + 1] = sign[A_GAIT.start + 2] = -1.0          # left, turn
     labels[A_GAIT] = ["walk.fwd", "walk.left", "walk.turn"]
     labels[A_HEIGHT] = "walk.height"                               # (no side: kept, sign +)
+    sign[A_ROLL], labels[A_ROLL] = -1.0, "pelvis_roll"            # about x: the other hip up
     return SignedPerm(perm, sign, labels)
 
 

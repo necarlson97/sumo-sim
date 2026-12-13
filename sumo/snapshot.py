@@ -37,7 +37,8 @@ import mujoco
 import numpy as np
 
 # model constants stages change per episode (grep for "env.model." assignments when adding one)
-MODEL_FIELDS = (("opt", "gravity"), (None, "geom_friction"), (None, "geom_priority"), (None, "dof_damping"))
+MODEL_FIELDS = (("opt", "gravity"), (None, "geom_friction"), (None, "geom_priority"), (None, "dof_damping"),
+                (None, "jnt_range"))
 # env attributes never copied (rebuilt or not episode state)
 _SKIP = ("_renderer",)
 

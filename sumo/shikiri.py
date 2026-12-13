@@ -153,7 +153,8 @@ class ShikiriSolver:
     def pose_q(self, p: dict, iters: int = 8) -> np.ndarray:
         """Joint angles the IK makes for parameters p (scratch data left posed)."""
         w = self.w
-        saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy())
+        saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy(), w.pelvis_roll)
+        w.pelvis_roll = 0.0
         try:
             w.targets_local = self._targets(p)
             w.foot_rot = np.array([[p["yaw"], 0.0, 0.0], [-p["yaw"], 0.0, 0.0]])
@@ -164,7 +165,7 @@ class ShikiriSolver:
                 w.plan(None)
             return w.q_des.copy()
         finally:
-            (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze) = saved
+            (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze, w.pelvis_roll) = saved
 
     def measure(self, p: dict) -> dict:
         w, ik, m = self.w, self.w._ik, self.w.m

@@ -572,6 +572,35 @@ NEW_ACTION_LOG_STD = -2.0  # starting noise on actions a widened policy didn't h
                             # mostly inside the walk command's dead zone)
 
 
+def _carry_adam(old, model):
+    """The saved optimizer's moments into the rebuilt one, for a policy rebuilt only for its action width
+    (the observation layout unchanged): every parameter in the same order, the widened ones (the action
+    head, log_std) padded with zeros on their new outputs, so training goes on as it would have rather
+    than from a fresh Adam (2026-12-12, the pelvis roll's 36 -> 37)."""
+    o_opt, n_opt = old.policy.optimizer, model.policy.optimizer
+    o_ps = [p for g in o_opt.param_groups for p in g["params"]]
+    n_ps = [p for g in n_opt.param_groups for p in g["params"]]
+    if len(o_ps) != len(n_ps) or any(a.ndim != b.ndim for a, b in zip(o_ps, n_ps)):
+        print("optimizer state not carried (the parameters differ)", flush=True)
+        return
+    for po, pn in zip(o_ps, n_ps):
+        st = o_opt.state.get(po)
+        if not st:
+            continue
+        if any(a > b for a, b in zip(po.shape, pn.shape)):
+            continue                                  # (cut down: fresh moments for this one)
+        new = {}
+        for k, v in st.items():
+            if torch.is_tensor(v) and v.shape == po.shape and po.shape != pn.shape:
+                w = torch.zeros(pn.shape, dtype=v.dtype, device=v.device)
+                w[tuple(slice(0, n) for n in po.shape)] = v
+                new[k] = w
+            else:
+                new[k] = v.clone() if torch.is_tensor(v) else v
+        n_opt.state[pn] = new
+    print("optimizer state carried over", flush=True)
+
+
 def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
     """Load a policy to continue from. One saved with another observation layout
     (env.OBS_LAYOUTS) and/or other actions is rebuilt at today's sizes: first-layer
@@ -616,6 +645,8 @@ def load_init(path: str, venv, ppo_kwargs: dict, cls=PPO) -> PPO:
                                                             dtype=w.dtype)])
     model.policy.load_state_dict(state)
     model.num_timesteps = old.num_timesteps
+    if layout == OBS_LAYOUT:
+        _carry_adam(old, model)
     print(f"rebuilt {path}: layout {layout} -> {OBS_LAYOUT} ({n_old} -> {OBS_DIM} inputs, "
           f"{int((m < 0).sum())} retired), {a_old} -> {N_ACTIONS} actions", flush=True)
     return model
@@ -658,6 +689,8 @@ def _widen_moe(old, path, layout, m, venv, ppo_kwargs, cls):
                                                                 dtype=w.dtype)])
     model.policy.load_state_dict(state)
     model.num_timesteps = old.num_timesteps
+    if layout == OBS_LAYOUT:
+        _carry_adam(old, model)
     print(f"rebuilt {path} (multi-expert): layout {layout} -> {OBS_LAYOUT} ({n_old} -> {OBS_DIM} inputs; gate "
           f"{len(oex.gate_cols)} -> {len(nex.gate_cols)}, experts {len(oex.expert_cols)} -> {len(nex.expert_cols)} "
           f"columns), {a_old} -> {N_ACTIONS} actions", flush=True)

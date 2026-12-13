@@ -90,6 +90,7 @@ def mirror_wrestler(w, d):
     w.effort = w.effort[EFF_PERM]
     w.grip_cmd = _swap_rows(w.grip_cmd)
     w.twist = -w.twist
+    w.pelvis_roll = -w.pelvis_roll
     w.gaze = w.gaze * np.array([-1.0, 1.0])
     w.foot_contact = _swap_rows(w.foot_contact)
     w.grips = w.grips[::-1]

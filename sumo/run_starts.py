@@ -280,7 +280,8 @@ def _targets(w, c: dict, pts: dict, mirror: bool):
 
 
 def _solve(w, t, foot_rot, p, q0) -> np.ndarray:
-    saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy())
+    saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy(), w.pelvis_roll)
+    w.pelvis_roll = 0.0
     try:
         w.targets_local, w.foot_rot, w.pelvis_pitch = t, foot_rot, p
         w.twist, w.gaze = 0.0, np.zeros(2)
@@ -289,7 +290,7 @@ def _solve(w, t, foot_rot, p, q0) -> np.ndarray:
             w.plan(None)
         return w.q_des.copy()
     finally:
-        (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze) = saved
+        (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze, w.pelvis_roll) = saved
 
 
 def _legs(w, q, knees, ankles, foot_rot, p) -> np.ndarray:

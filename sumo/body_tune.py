@@ -14,6 +14,7 @@ policy (armature, the PD's velocity target outside the jog, the torque-angle flo
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 
@@ -37,12 +38,25 @@ class BodyTune:
     # exploration noise there moves nothing, so it parked its hands ~15 cm out (2026-12-05: neither a
     # cost on the overreach nor one on straight elbows brought them in; docs/body_pipeline.md "The reach clamp")
     reach_inset: float | None = None
+    # joint -> (lo, hi) rad, its range of motion in place of config's spec (before Supple widens it); the
+    # joints' MuJoCo range and the IK's clamp both (SumoEnv.set_tune)
+    ranges: dict = field(default_factory=dict)
+    # the action's per-dim caps past +-1 and the hip height down to 0.42 (wrestler.A_LO / A_HI, HEIGHT_MIN;
+    # 2026-12-12, the high shiko). Off: +-1 and 0.6, as every policy before it was clipped (the past body's)
+    wide_caps: bool = False
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
 # with the hands' and feet's slew opened to 15 m/s behind an 8 Hz two-pole filter
 PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.0, aux_hz=None,
                 angle_speed=6.0, ik_step=0.15, kd_ratio=0.06, effort_floor=0.2, act_rise=1.0, act_fall=1.0)
+
+# The hips opened to a high shiko's (2026-12-12, docs/ceremonies.md "What the high shiko needs": the
+# foot lifted ~1 m to the side asks ~90 deg of hip_abd and ~57 deg of hip_rot in this body's joint order;
+# sumo wrestlers' hips are famously open, their splits and shiko trained from the first day). Behind
+# $SUMO_HIP_WIDE until its A/B (runs/ab_queue/hip_wide) decides; config's spec is (-0.5, 1.0) / +-0.7.
+HIP_WIDE = {"hip_abd": (-0.50, 1.60), "hip_rot": (-1.00, 1.00)}
+_HIP_RANGES = dict(HIP_WIDE) if os.environ.get("SUMO_HIP_WIDE", "") not in ("", "0") else {}
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -57,6 +71,8 @@ HUMAN = BodyTune(
     peak={"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)},
     damping=True,
     reach_inset=0.005,
+    ranges=_HIP_RANGES,
+    wide_caps=True,
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,

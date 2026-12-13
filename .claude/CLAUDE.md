@@ -469,9 +469,13 @@ from -1 to `GaitParams.c_top` (3.5), +1 the walk's 0.6 m/s, each unit past it `v
 m/s more (~4.1 m/s at the top on the median); past +1 strides are sized for the body's own speed
 plus `stride_lead`, and the jog's own `*_jog` params blend in by that speed up to `v_jog`, while
 the feet's target slew (`RUN_FOOT_SPEED`) and the joint PD's velocity target (`Wrestler.qd_des`)
-open up by the jog share (`Gait.jog`); past `v_fly0` (1.8 m/s x sqrt(k)) the swing share rises into a flight phase (`swing_fly`), the gait clock reward and touchdown bonus following it (`Gait.swing_now`). Below +1 nothing changed. The action vector is 36 wide
+open up by the jog share (`Gait.jog`); past `v_fly0` (1.8 m/s x sqrt(k)) the swing share rises into a flight phase (`swing_fly`), the gait clock reward and touchdown bonus following it (`Gait.swing_now`). Below +1 nothing changed. The action vector is 37 wide
 (the march and the sprint were removed 2026-11-24; older 38-wide policies lose their last two
-outputs on load). In the lab: hold F (or the right trigger) to take the forward command toward
+outputs on load; the pelvis roll, `A_ROLL` 36, came 2026-12-12: 36-wide policies load with a zero row for it
+and their Adam moments carried, `train.py _carry_adam`). Actions are clipped to per-dim caps, +-1 but for the
+high shiko's (`wrestler.A_LO / A_HI`: feet up 2.2 and out 1.8, feet's yaw +-2, roll +-1.7, head sideways +-1.4,
+hip height down to `HEIGHT_MIN` 0.42), on the human body only (`BodyTune.wide_caps`): B's frozen policies ask past
++-1 freely and keep +-1 and the 0.6 floor (docs/ceremonies.md "What the high shiko needs"). In the lab: hold F (or the right trigger) to take the forward command toward
 c_top, `--cmd=2,0`; `walk_lab.py --eval --run`, `tune_gait.py --space jog`. Ghosts in the walk lab
 (G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls). The asked speed past
 1 m/s is compressed in the observation (`env.encode_vel`) and its two VecNormalize columns frozen

@@ -104,7 +104,8 @@ class PostureSolver:
     # ------------------------------------------------------------------ one pose
     def _measure(self, off: np.ndarray, pitch: float, foot_pitch: float, gaze: float = 0.0, iters: int = 6) -> dict:
         w, ik, m = self.w, self.w._ik, self.w.m
-        saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy())
+        saved = (w.targets_local.copy(), w.foot_rot.copy(), w.pelvis_pitch, w.q_des.copy(), w.twist, w.gaze.copy(), w.pelvis_roll)
+        w.pelvis_roll = 0.0
         try:
             w.targets_local = w.t_center + off
             w.foot_rot = np.array([[0.0, foot_pitch, 0.0], [0.0, foot_pitch, 0.0]])
@@ -120,7 +121,7 @@ class PostureSolver:
             reach = float(np.max(np.linalg.norm(ik.site_xpos[[w.site[e] for e in EFFECTORS[2:4]]]
                                                 - w.targets_local[2:4], axis=1)))
         finally:
-            (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze) = saved
+            (w.targets_local, w.foot_rot, w.pelvis_pitch, w.q_des, w.twist, w.gaze, w.pelvis_roll) = saved
         pts = [ik.geom_xpos[g] + c @ ik.geom_xmat[g].reshape(3, 3).T for g, c in zip(self.sole, self.corners)]
         allp = np.concatenate(pts)
         floor = float(allp[:, 2].min())
@@ -236,7 +237,7 @@ def apply_to_action(w, p: Posture, a: np.ndarray) -> np.ndarray:
     from .wrestler import A_FOOT, A_GAZE, A_PELVIS, A_TARGETS, FOOT_RANGE, GAZE_RANGE, PELVIS_PITCH_RANGE
     off = p.offset.copy()
     off[:, 1] *= w.mirror_y
-    a[A_TARGETS] = np.clip(np.where(off >= 0, off / w.t_pos, off / w.t_neg), -1.0, 1.0).ravel()
+    a[A_TARGETS] = np.clip(np.where(off >= 0, off / w.t_pos, off / w.t_neg).ravel(), w.a_lo[A_TARGETS], w.a_hi[A_TARGETS])
     a[A_PELVIS] = clip(p.pitch / PELVIS_PITCH_RANGE, -1.0, 1.0)
     a[A_GAZE.start + 1] = clip(p.gaze / GAZE_RANGE[1], -1.0, 1.0)
     for i in range(2):

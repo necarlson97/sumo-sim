@@ -88,7 +88,8 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 # were baked in 2026-12-11: stages.SWITCHES keeps them for replaying older runs). A new switch an
 # A/B tries is read from the environment in the code it changes and listed here.
 SWITCHES = ["SUMO_GAIT_SET",
-            "SUMO_ENVS_PER_PROC"]                # (train.py envs_per_proc: several envs a worker process)
+            "SUMO_ENVS_PER_PROC",                # (train.py envs_per_proc: several envs a worker process)
+            "SUMO_HIP_WIDE"]                     # (body_tune.HIP_WIDE: wider hips on the human body)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")

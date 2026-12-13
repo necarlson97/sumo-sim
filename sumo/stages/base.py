@@ -9,7 +9,7 @@ from ..body import SceneSpec
 from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K, tag_src
 from ..mathutil import clamp
 from ..shaping import close_all
-from ..wrestler import A_GAIT
+from ..wrestler import A_GAIT, N_ACTIONS_PRE_ROLL
 
 
 # Drills: pull's tip potential at a full tip (the old rate's 0.4 x d/dt at 50 Hz, as a potential)
@@ -536,11 +536,14 @@ class Stage:
 
     def posture_terms(self, env) -> float:
         """Small shared costs: muscle effort, action jerk, head jitter, and
-        actions beyond the [-1, 1] the body actually uses."""
+        actions beyond the caps the body actually uses ([-1, 1] on most dims, wrestler.A_LO / A_HI)."""
         w = env.me
         effort = w.muscles.avg_effort
         prev = getattr(self, "_prev_action", w.action)
-        jerk = float(np.mean((w.action - prev) ** 2))
+        d2 = (w.action - prev) ** 2
+        # (the mean over the 36 dims before the pelvis roll, the roll's added at the same weight: exact for
+        # policies that never move it)
+        jerk = float(np.mean(d2[:N_ACTIONS_PRE_ROLL])) + float(np.sum(d2[N_ACTIONS_PRE_ROLL:])) / N_ACTIONS_PRE_ROLL
         self._prev_action = w.action.copy()
         # steady head: penalise head acceleration (jitter, bobbing, snapping)
         cfg = env.cfg
@@ -551,7 +554,7 @@ class Stage:
             self._head_avg += min(env.dt / self.head_window, 1.0) * (head - self._head_avg)
             head = max(0.0, self._head_avg - self.head_allow)
         raw = env.raw_action
-        excess = np.maximum(np.abs(raw) - 1.0, 0.0)
+        excess = np.maximum(np.maximum(raw - w.a_hi, w.a_lo - raw), 0.0)   # (past the body's caps, wrestler.A_LO / A_HI)
         # (the forward walk command is a speed up to GaitParams.c_top: only its excess past that)
         excess[A_GAIT.start] = max(-raw[A_GAIT.start] - 1.0, raw[A_GAIT.start] - env.me.gait.p.c_top, 0.0)
         bound = ACTION_BOUND_WEIGHT * float(np.sum(excess ** 2))

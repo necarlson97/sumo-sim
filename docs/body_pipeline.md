@@ -47,7 +47,7 @@ the policy asks past reach, before the clamp (`scripts\lock_check.py`).
 
 | # | Stage | Now | Human | Kind |
 |---|---|---|---|---|
-| 1 | Action ranges: hand / foot reach (`t_pos`, `t_neg`), `FOOT_RANGE`, `TWIST_RANGE`, `GAZE_RANGE`, `PELVIS_PITCH_RANGE`, hip height, walk command top `c_top` 3.5 | | the body's reach | technical: must not limit (not audited yet) |
+| 1 | Action ranges: hand / foot reach (`t_pos`, `t_neg`), `FOOT_RANGE`, `TWIST_RANGE`, `GAZE_RANGE`, `PELVIS_PITCH_RANGE`, `PELVIS_ROLL_RANGE` (2026-12-12), hip height (0.42-1.05), walk command top `c_top` 3.5; per-dim caps past +-1 on the human body (`A_LO / A_HI`, `BodyTune.wide_caps`) | | the body's reach | technical: must not limit (the high shiko's audited 2026-12-12, docs/ceremonies.md) |
 | 2 | Gait generator (`sumo/gait.py`): target offsets, foot yaw / pitch, `tau_ff`, the jog share | | none (a scaffold) | technical |
 | 3 | Hands' and feet's target filter (two poles) | 8 Hz | none as such; content of human moves is under ~13 Hz (below) | technical: 8 Hz takes ~30% off a 100 ms punch's peak speed |
 | 4 | Target slews | hands / feet 15 m/s (opened 2026-11-26); head 1.5 m/s; foot angle, twist, gaze, pelvis pitch 6 rad/s (feet +14 x jog) | none | technical: head and angle slews still limit |
@@ -61,7 +61,7 @@ the policy asks past reach, before the clamp (`scripts\lock_check.py`).
 | 12 | Torque-velocity (Hill, `HILL_K` 0.45) | legs vmax 120 / 140 / 100 (an effective curve, 2026-11-24); arms 15-20; spine 6-8; neck 8 rad/s | sport joint speeds (below) | human goal; arms, spine, neck far short |
 | 13 | Eccentric boost | +50% | +20-40% mean, athletes to +50-80% | fine |
 | 14 | Stamina (joint and body) | `StaminaConfig` | | separate question |
-| 15 | Joint ranges, soft limits | `JointSpec.range`, `solreflimit` | adult norms; sumo flexibility unmeasured | human goal (not audited yet) |
+| 15 | Joint ranges, soft limits | `JointSpec.range`, `solreflimit`; `BodyTune.ranges` overrides (hips `HIP_WIDE` behind `$SUMO_HIP_WIDE`, A/B `hip_wide` 2026-12-12) | adult norms; a rikishi's high shiko: hip abduction ~90 deg, rotation ~57 deg (docs/ceremonies.md) | human goal (hips audited 2026-12-12) |
 | 16 | MuJoCo passive joint damping | 3 N m s/rad, every joint | relaxed knee / elbow ~0.15-0.25; a 150 kg body est. 0.3-1 big joints, <=0.1 small | technical where it exceeds human: braking ~100 N m on a 33 rad/s elbow |
 | 17 | MuJoCo armature | 0.05 kg m^2, every joint | none (numerical) | technical, kept: weighs only on the light joints (swing-foot ankle +209% / +586%), where it keeps the explicit joint PD stable; limits no human movement (Deferred, below) |
 | 18 | Missing: tendons (series elasticity), passive muscle stiffness | none | half the arm's throwing power is elastic (Roach 2013) | an effective vmax stands in |
