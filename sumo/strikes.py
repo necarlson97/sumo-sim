@@ -21,6 +21,10 @@ Each finished strike is a dict (times are sim seconds):
                 velocity taken off): what the arm and shoulders put into it, not
                 the whole body running in
     arm_smack   N, the peak scaled by arm_speed (strike's pay and win use it)
+    draw        m, how far the hand was drawn back for it: its distance from my own chest at
+                onset less the nearest it came to my chest since that hand's last strike
+                ended (since the episode began, for its first). A slap, a pull back and a
+                slap again draws ~0.3 m; hands held out fluttering against them, ~0
     part        the opponent's geom that took the peak (prefix stripped: "head", ...)
     region      "head" / "torso" / "limb"
     body        that geom's body index - 1 (as in replay frames)
@@ -53,6 +57,7 @@ class StrikeTracker:
         self.open: list[dict | None] = [None, None]
         self.prev_vel = np.zeros((2, 3))
         self.prev_rel = np.zeros((2, 3))
+        self.near = [None, None]            # per hand: nearest to my chest since its last strike (`draw`)
         self.events: list[dict] = []        # finished strikes, in order
         self.foul: dict | None = None       # the strike that was a punch kinjite
 
@@ -77,9 +82,13 @@ class StrikeTracker:
         spike = force - self.baseline
         self.baseline += (force - self.baseline) * min(1.0, dt / c.baseline_tau)
         chest = self._chest_vel()
+        cpos = d.xpos[self.w.b["chest"]]
         for h in range(2):
             vel = self._hand_vel(h)
             rel = vel - chest
+            reach = float(np.linalg.norm(d.site_xpos[self.w.site[("hand_l", "hand_r")[h]]] - cpos))
+            if self.near[h] is None or (self.open[h] is None and reach < self.near[h]):
+                self.near[h] = reach
             ev = self.open[h]
             if spike[h] > c.strike_min and best[h] is not None:
                 _, geom, p = best[h]
@@ -91,6 +100,7 @@ class StrikeTracker:
                     arm = max(float(rel @ u), float(self.prev_rel[h] @ u))
                     ev = self.open[h] = {"t0": round(float(d.time), 4), "hand": "lr"[h],
                                          "speed": round(speed, 2), "arm_speed": round(arm, 2),
+                                         "draw": round(max(0.0, reach - self.near[h]), 3),
                                          "peak": 0.0, "smack": 0.0, "arm_smack": 0.0, "kinjite": False}
                 if spike[h] > ev["peak"]:
                     cmd = float(self.w.grip_cmd[h])
@@ -108,6 +118,7 @@ class StrikeTracker:
                 ev["t1"] = round(float(d.time), 4)
                 self.events.append(ev)
                 self.open[h] = None
+                self.near[h] = reach
             self.prev_vel[h] = vel
             self.prev_rel[h] = rel
 

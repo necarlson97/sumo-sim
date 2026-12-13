@@ -2070,6 +2070,21 @@ class DrillsAll(Drills):
     # timed out at 90-130 pay each, half of it the assist's, a quarter A's chest and forearms pressing
     # up into the braced B; brace off: 6 pay in all, B over in ~1.4 s)
     lift_brace_time = 1.5            # s
+    # strike's dummy braced too (since 2026-12-13): lift's brace (`_brace`, its band, load, lean and cap), at
+    # `strike_brace` x its strength in every strike episode, helped or not, until I have landed the win's blows
+    # (strategies.STRIKE_WIN_BLOWS drawn blows of STRIKE_HIT), then fading over `lift_brace_fade` s, so the finish
+    # is still mine to make. Without it B went over from the first shove: probe (live latest 2026-12-13, gate dials,
+    # seeds 7000-7023) every episode over by 1.5-2.6 s, helped ones too, 4 of 24 helped with the blows in by then
+    strike_brace = 1.0
+    # its own lean range and cap (lift's fade from 0.5 rad and its 2 x M g N m let a shove through: with them B, leaning
+    # 10-30 deg as A came in, went past 45 deg at the first contacts and over, 6 of 24 helped episodes by 1.6 s), and an
+    # anchor: a spring holding B's pelvis within `strike_anchor_slack` m of where it stood, `strike_anchor` x M g N per m
+    # beyond, damped over `lift_brace_damp` s, capped at `strike_anchor_max` x M g (B slid back 0.5-1 m under the shove)
+    strike_brace_lean = (0.8, 1.2)   # rad
+    strike_brace_max = 4.0           # x M g N m
+    strike_anchor = 4.0
+    strike_anchor_slack = 0.1        # m
+    strike_anchor_max = 1.5          # x M g
     lift_brace_until = 2.5           # s
     lift_brace_fade = 0.25           # s
     # lift's curriculum (since 2026-12-11; dials `lift_apart`, `lift_b`, the user's design): the start and B move
@@ -2123,6 +2138,7 @@ class DrillsAll(Drills):
     hold_unpaid_slots = ("lift",)
     _lift_statue = False
     _hold_first = None               # s: my first hold on their mawashi this episode
+    _anchor_at = None                # strike's anchor: where B's pelvis stood (`_anchor`)
     _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
@@ -2137,6 +2153,7 @@ class DrillsAll(Drills):
         self._wrap0 = None
         self._lean_off, self._lean_ok_t, self._air_t = False, 0.0, 0.0
         self._hold_first = None
+        self._anchor_at = None
         self._lift_statue = False
         self._plan_start = False
         if self.ep_type == "lift":
@@ -2492,6 +2509,11 @@ class DrillsAll(Drills):
         self._assist_now = 0.0
         if self._pull_k > 0.0:
             self._pull_help(env)
+        if self.ep_type == "strike" and self.strike_brace > 0.0:
+            k = self._strike_brace_window(env)
+            if k > 0.0:
+                self._brace(env, self.strike_brace * k, lean_range=self.strike_brace_lean, cap=self.strike_brace_max)
+                self._anchor(env, self.strike_brace * k)
         if self.ep_type == "lift" and self._lift_statue and not self._helped:
             self._brace(env)
         if not (self.ep_type == "lift" and self._helped):
@@ -2573,11 +2595,12 @@ class DrillsAll(Drills):
         mujoco.mj_applyFT(m, d, np.array([k * w * u[0], k * w * u[1], 0.0]), np.zeros(3), c.copy(), pb,
                           d.qfrc_applied)
 
-    def _brace(self, env):
+    def _brace(self, env, level: float | None = None, lean_range: tuple | None = None, cap: float | None = None):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
         mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
-        bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`)."""
-        k = self.lift_brace * self._brace_level() * self._brace_window(env)
+        bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`).
+        `level`, `lean_range`, `cap` (strike's) in place of lift's level and window, lean range, cap."""
+        k = self.lift_brace * (self._brace_level() * self._brace_window(env) if level is None else level)
         if k <= 0.0:
             return
         d, m, B = env.data, env.model, env.opp
@@ -2603,12 +2626,40 @@ class DrillsAll(Drills):
         over = lean - self.lift_brace_band
         if over <= 0.0 and rate <= 0.0:
             return
-        lo, hi = self.lift_brace_lean
+        lo, hi = lean_range if lean_range is not None else self.lift_brace_lean
         k *= float(clip((hi - lean) / (hi - lo), 0.0, 1.0))
-        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), self.lift_brace_max * mg)
+        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), (cap if cap is not None else self.lift_brace_max) * mg)
         if tq <= 0.0:
             return
         mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+    def _anchor(self, env, level: float):
+        """strike's anchor (see `strike_anchor`): a capped, damped horizontal spring on B's pelvis
+        toward where it stood at the start, past `strike_anchor_slack` m."""
+        d, m, B = env.data, env.model, env.opp
+        pelvis = B.b["pelvis"]
+        if self._anchor_at is None:
+            self._anchor_at = d.xipos[pelvis][:2].copy()
+        off = d.xipos[pelvis][:2] - self._anchor_at
+        dist = float(norm(off))
+        v = d.subtree_linvel[pelvis][:2]
+        if dist <= self.strike_anchor_slack:
+            return
+        u = off / dist
+        mg = B.body.mass * 9.81
+        f = level * self.strike_anchor * mg * ((dist - self.strike_anchor_slack) + self.lift_brace_damp * max(float(v @ u), 0.0))
+        f = min(f, self.strike_anchor_max * mg)
+        if f <= 0.0:
+            return
+        mujoco.mj_applyFT(m, d, np.array([-u[0] * f, -u[1] * f, 0.0]), np.zeros(3), d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+    def _strike_brace_window(self, env) -> float:
+        """strike's brace by time (see `strike_brace`): 1 until my win's blows are in, then fading."""
+        from ..strategies import STRIKE_WIN_BLOWS
+        hits = getattr(self.tracker, "_hits", ())
+        if len(hits) < STRIKE_WIN_BLOWS:
+            return 1.0
+        return float(clip(1.0 - (env.t - hits[STRIKE_WIN_BLOWS - 1]) / self.lift_brace_fade, 0.0, 1.0))
 
     def _brace_level(self) -> float:
         """The brace's share by help: the hand-hold; the statue's whole (LiftOnly: its own `b_brace`)."""

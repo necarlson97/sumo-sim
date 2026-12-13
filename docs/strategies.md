@@ -121,7 +121,15 @@ relative to A's own chest, so the body running in adds nothing) on head, trunk o
 the mawashi, landed before B went over; its pay is graded by `arm_smack` too. The one-blow test let
 A run in hands (or head) first and knock the dummy over in one collision: 15 of 24 unhelped gate
 episodes won that way (live snapshot, seeds 7000-7023), 1 of 24 under the new rule, while the
-helped thrusts still won 16 of 24; push also needs the hands to have done the pushing,
+helped thrusts still won 16 of 24. Since 2026-12-13 a blow counts only if the hand was drawn
+back `STRIKE_DRAW` (0.15 m) toward A's chest since that hand's last strike (`strikes.py` `draw`;
+its pay grows with the draw up to that), and strike's dummy is braced until those blows are in
+(`stages.Drills.strike_brace`: lift's righting brace with a wider lean range and cap, plus an
+anchor holding B's pelvis near where it stood), then let go for A's finish. Most blows after
+the first had been contact chatter during one shove (0.00-0.05 m drawn, 0.02-0.09 s apart, so
+12 of 24 unhelped episodes counted 3), and B went over from the first shove helped or not.
+With both (same snapshot and seeds): helped 17 of 24 won, blows ~0.3 s apart; unhelped 1 of 24,
+most ending as stalls; push also needs the hands to have done the pushing,
 `PUSH_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `PUSH_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until
