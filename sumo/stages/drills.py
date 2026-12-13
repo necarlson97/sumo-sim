@@ -455,6 +455,11 @@ class Drills(ShikiriStart, OpponentStage):
     # (`_stand_owed`), so it nets nothing discounted (since 2026-12-08). With progress gone, the knock-overs
     # above still kept +5 to +15 of it against -30 for a fall: the safe answer
     stand_back_slots = ("strike",)
+    # `hold_unpaid_slots` (DrillsAll: lift, since 2026-12-13): no standing pay (alive, face, the low stance),
+    # no hands-on pay and none of the tracker's belt pay (`belt_pay`): nothing for holding on. (Paying them and
+    # taking them back on any end but a win, grown by 1 / gamma, was tried first: a lift failing after 6-8 s
+    # owed 400-1000 at its last step, past the reward normalizer's clip, 10 x its std of ~41)
+    hold_unpaid_slots: tuple = ()
     _stand_owed = 0.0
     GIVE_JOINTS = ("ankle_flex", "hip_flex", "lumbar_flex", "thoracic_flex")
     _pull_run = False                # this episode's B is the runner
@@ -1551,7 +1556,7 @@ class Drills(ShikiriStart, OpponentStage):
 
     def _hands_pay(self) -> float:
         """Both hands on them, a step (none in dodge: evaluate pays no hands-on there)."""
-        return 0.0 if self.slot in self.no_hands_pay_slots else 2 * self.hand_on
+        return 0.0 if self.slot in self.no_hands_pay_slots or self.slot in self.hold_unpaid_slots else 2 * self.hand_on
 
     def _rest(self, env, per_step: float) -> float:
         """`per_step` for the rest of the episode, discounted."""
@@ -1644,6 +1649,8 @@ class Drills(ShikiriStart, OpponentStage):
             return r, True, info
         bal, binfo = balance_reward(env, height_frac=0.7)
         shape = self.tracker.step(env, bal)
+        if self.slot in self.hold_unpaid_slots:
+            shape -= self.tracker.belt_pay
         score = None if self.slot in self.no_progress_slots else self._progress_score(env)
         prog = 0.0 if self._prev is None or score is None else float(clip((score - self._prev) / env.dt, -1, 1))
         if self.slot == "pull" and self.pull_free_lean > 0.0:
@@ -1661,7 +1668,7 @@ class Drills(ShikiriStart, OpponentStage):
         spots = self._hand_spots(env)
         dist = np.linalg.norm(spots - np.array([d.site_xpos[env.me.site[h]] for h in ("hand_l", "hand_r")]), axis=1)
         phi = self.hand_phi * float(np.sum(np.exp(-dist / self.hand_scale)))
-        hand_pay = self.slot not in self.no_hands_pay_slots
+        hand_pay = self.slot not in self.no_hands_pay_slots and self.slot not in self.hold_unpaid_slots
         reach = self._hand_phi.step(env, phi if self.slot != "dodge" else 0.0)   # (strike keeps the reach)
         on = self._hands_touching(env)
         paid_on = self._belt_holds(env) if (self.slot == "belt" and self.belt_hands_only) else on
@@ -1679,6 +1686,8 @@ class Drills(ShikiriStart, OpponentStage):
         # strike's pay in the slot tracker, so flailing blows don't pay)
         # standing pay (alive, face, the low stance) only from first touch (dodge: always)
         stand = 1.0 if (self.slot == "dodge" or self.tracker.t_contact > 0.0) else 0.0
+        if self.slot in self.hold_unpaid_slots:
+            stand = 0.0
         low *= stand
         back = 0.0
         if self.slot == "pull" and self.pull_back_w > 0.0 and on.any() and self._back_paid < self.pull_back_cap:
@@ -2028,12 +2037,27 @@ class DrillsAll(Drills):
     # of mass from the start, so it never counts.
     lift_win_rise = 0.04             # m
     lift_win_within = 2.0            # s
+    # ... or wholly off the clay `lift_win_off` s on end while held, once their centre of mass has risen
+    # `lift_win_off_rise` m (since 2026-12-13, the user's call on replays/saved_drills_advanced_lift_fail_
+    # 20261213_095845.json: the pump heaved B, their centre of mass rose 3.3 cm as they tipped back, their
+    # feet 15-25 cm off the clay for ~0.4 s, both over backwards, A on top: a lift scored a fail). A
+    # push-down never raises their centre of mass, so the small rise still keeps it out
+    lift_win_off = 0.15              # s
+    lift_win_off_rise = 0.015        # m
     # lift's stall (since 2026-12-12): holding their mawashi `lift_stall_after` s without raising them a
     # further 5 mm (strategies.SlotTracker.t_rise_gain) ends the episode as a stall, a loss (Drills'
     # stall rule), so standing holding them can't collect 20 s of stand / hands / belt pay. Why: at
     # difficulty ~0 (clinch, statue) 0 of 28 lift episodes won, helped or not, A holding still to the
     # time-up, and lift took 41% of the chunk's steps on 13% of the episodes (2026-12-12, first chunk)
+    # (and never holding it, touching them all the while, `2 x lift_stall_after` s from the start, since
+    # 2026-12-13: 2 of 16 unhelped episodes stood touching B to the 20 s time-up for ~300 of pay, more than a win)
     lift_stall_after = 3.0           # s
+    # ... and lift pays nothing for holding on (Drills' `hold_unpaid_slots`, since 2026-12-13): no standing,
+    # hands-on or belt pay. A 3 s stall still netted +38 (replays/saved_drills_advanced_lift_fail_20261213_
+    # 095952.json: belt pay 40, hands-on 30, stand 29, the loss -50), more than a heave that ended in a fall of
+    # mine (about -20), so holding still was the safe answer; the clinch starts with the hands on anyway. Carry,
+    # air, form and reach pay are kept: they pay the lifting itself
+    hold_unpaid_slots = ("lift",)
     _lift_statue = False
     _hold_first = None               # s: my first hold on their mawashi this episode
     _gate_open = False
@@ -2067,6 +2091,7 @@ class DrillsAll(Drills):
             self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
         if self.ep_type == "lift":
             self.tracker.rise_mark = self.lift_win_rise
+            self.tracker.off_mark, self.tracker.off_rise = self.lift_win_off, self.lift_win_off_rise
 
     def shape_action(self, env, a):
         """Drills' (the arm help, labels, let-go), then lift's script (`_lift_prior`): carried out
@@ -2327,13 +2352,14 @@ class DrillsAll(Drills):
         return super()._fits(kim, feats)
 
     def _stalled(self, env) -> bool:
-        """lift: held on their mawashi `lift_stall_after` s without raising them further (`lift_stall_after`)."""
+        """lift: held on their mawashi `lift_stall_after` s without raising them further (`lift_stall_after`),
+        or never held it in twice that from the start."""
         if self.ep_type != "lift" or self.lift_stall_after <= 0.0:
             return super()._stalled(env)
         t = self.tracker
         first = t.t_first_belt
         if first is None:
-            return super()._stalled(env)
+            return super()._stalled(env) or env.t > 2.0 * self.lift_stall_after
         since = max(first, t.t_rise_gain if t.t_rise_gain is not None else -1.0)
         return env.t - since > self.lift_stall_after
 
@@ -2550,6 +2576,7 @@ class LiftOnly(DrillsAll):
     # (`lift_stall_after`); its win counts a partial lift too (`lift_win_rise`)
     lift_script = 0.0
     lift_stall_after = 0.0
+    hold_unpaid_slots = ()
 
     def episode_types(self):
         return {"lift": 1.0}

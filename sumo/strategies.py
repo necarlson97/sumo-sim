@@ -560,6 +560,7 @@ class SlotTracker:
         self.lift_lean = 0.0              # my weight on them, x their weight, averaged (LIFT_LEAN)
         self._lean_sum, self._lean_n = 0.0, 0
         self.t_air = 0.0
+        self.belt_pay = 0.0               # lift's pay this step for my hands on their mawashi (LIFT_BELT)
         self._carry_window: deque = deque()   # (t, carried) of the last LIFT_WINDOW s
         # how far I raised them (stages.DrillsAll's lift win): their centre of mass over where it stood at
         # the first step, its peak while a hand held their mawashi, and when it last reached `rise_mark` m
@@ -569,6 +570,12 @@ class SlotTracker:
         self.t_risen: float | None = None
         self.t_rise_gain: float | None = None   # s: the last step the held rise passed its peak by 5 mm
         self._rise_gained = 0.0
+        # ... or, once the held rise has reached `off_rise` m, when they have been wholly off the clay
+        # `off_mark` s on end while a hand held them (their legs swinging up as they tip back over my lift:
+        # the centre of mass rises little, the feet a lot); 0 turns it off
+        self.off_mark = 0.0
+        self.off_rise = 0.0
+        self._off_run = 0.0
         # the legs rule (no shaping yet): offensive_legs, and with `legs` any slot's episode type judged
         # by it (lift's leg_grab: stages.Drills.legs_types)
         self.legs = LegsWatch(env, i) if (legs or slot == "offensive_legs") else None
@@ -656,7 +663,8 @@ class SlotTracker:
             lift = max(0.0, self.lift_share - self.lift_floor) / (1.0 - self.lift_floor)
             lean = max(0.0, self.lift_lean - LIFT_FLOOR) / (1.0 - LIFT_FLOOR)
             form = self._lift_form(env, all(belt) and len(belt) > 0)
-            return LIFT_BELT * sum(belt) + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean + form
+            self.belt_pay = LIFT_BELT * sum(belt)
+            return self.belt_pay + held * LIFT_CARRY * lift + LIFT_AIR * air - LIFT_LEAN * lean + form
         return 0.0
 
     def pushed(self) -> bool:
@@ -843,6 +851,10 @@ class SlotTracker:
                 self.t_risen = env.t
             if rise > self._rise_gained + 0.005:
                 self._rise_gained, self.t_rise_gain = rise, env.t
+        self._off_run = self._off_run + env.dt if belt and ground <= 0.0 else 0.0
+        if (self.off_mark > 0.0 and self._off_run >= self.off_mark
+                and self.rise_peak >= self.off_rise):
+            self.t_risen = env.t
         air = belt and ground <= 0.0 and vz > -0.3 and self.carried >= LIFT_AIR_MIN
         if air:
             self.t_air += env.dt
