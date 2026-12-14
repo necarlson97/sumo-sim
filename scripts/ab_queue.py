@@ -707,7 +707,12 @@ def run_probation(name: str, dry=False) -> bool:
         relaunch_ladder()      # (does nothing while it runs; brings it back if it died)
         time.sleep(POLL * 4)
     stop_ladder(run, "now")
-    snapshot(os.path.join(LIVE, run), os.path.join(d, "now"))
+    live = os.path.join(LIVE, run)
+    passed = not os.path.isdir(live)     # the rung passed: the ladder moved its folder to runs/<run>
+    src = os.path.join(ROOT, "runs", run) if passed else live
+    if passed:
+        say(f"{run} passed during probation: judging its passed policy, runs/{run}")
+    snapshot(src, os.path.join(d, "now"))
     rows = {"rollback": (os.path.join(d, "rollback", "latest.zip"), pr["switches_before"]),
             "now": (os.path.join(d, "now", "latest.zip"), pr["switches_after"])}
     evals = spec["probation"].get("evals") or spec["evals"]
@@ -721,10 +726,10 @@ def run_probation(name: str, dry=False) -> bool:
         note(f"A/B {name} probation judged after {n} chunks ({spec['probation']['decide']}): KEPT, {v.get('why', '')}. {json.dumps(extra)}")
         set_status(name, state="kept", judged=now(), probation_verdict=v)
         return True
-    live = os.path.join(LIVE, run)
-    arch = archive_name(run)
-    shutil.move(live, arch)
-    shutil.move(pr["archive"], live)
+    if not passed:
+        arch = archive_name(run)
+        shutil.move(live, arch)
+        shutil.move(pr["archive"], live)
     # take back only this A/B's switch changes (a hand edit since stays)
     cur = read_switches()
     for k in set(pr["switches_before"]) | set(pr["switches_after"]):
@@ -734,9 +739,12 @@ def run_probation(name: str, dry=False) -> bool:
             else:
                 cur.pop(k, None)
     write_switches(cur, f"A/B {name}: rolled back after probation")
+    moved = (f"runs/{run} passed during probation and the ladder has moved on from its policy, so no folders were "
+             f"moved: only the switches were taken back (the rollback point is {os.path.relpath(pr['archive'], ROOT)})"
+             if passed else
+             f"runs/_live/{run} -> {os.path.relpath(arch, ROOT)}; {os.path.relpath(pr['archive'], ROOT)} -> runs/_live/{run}")
     note(f"A/B {name} probation judged after {n} chunks ({spec['probation']['decide']}): ROLLED BACK, {v.get('why', '')}. "
-         f"{json.dumps(extra)} runs/_live/{run} -> {os.path.relpath(arch, ROOT)}; "
-         f"{os.path.relpath(pr['archive'], ROOT)} -> runs/_live/{run}; switches now {read_switches()}.")
+         f"{json.dumps(extra)} {moved}; switches now {read_switches()}.")
     set_status(name, state="rolled_back", judged=now(), probation_verdict=v)
     return True
 
