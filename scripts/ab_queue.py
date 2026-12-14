@@ -90,7 +90,11 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_ENVS_PER_PROC",                # (train.py envs_per_proc: several envs a worker process)
             "SUMO_ELBOW_SWIVEL",                 # (body_tune: the elbows' swivel, wrestler.A_SWIVEL, on the human body)
-            "SUMO_LEG_IK"]                       # (body_tune: the legs' coupled solve, Wrestler.plan LEG_TOL, on the human body)
+            "SUMO_LEG_IK",                       # (body_tune: the legs' coupled solve, Wrestler.plan LEG_TOL, on the human body)
+            "SUMO_DENSITY_GIRTH",                # (body_density: parts sized from their mass at flesh density, both wrestlers)
+            "SUMO_LONG_ARMS",                    # (body_density.ARM_K: Drillis & Contini's arm, both wrestlers)
+            "SUMO_GIRDLE",                       # (girdle.py, body_tune: the invisible collarbones, on the human body)
+            "SUMO_SHIKIRI_TABLE"]                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
