@@ -135,7 +135,9 @@ frame, rebuilt from the pixel's depth, its scale stepped by powers of two with d
 `--look-set=grain_spread=5;grain_px=16` blows it up to check it holds still);
 a directional light's shadow floor (1 - shadow_opacity) reaches the shader as its `light_specular` (look.gd sets it
 on every DirectionalLight3D; read as SPECULAR_AMOUNT), so full shadows stay solid. **Shade strength**: `look_shade_k` scales every
-look_shade (1 full, 0.5 halfway back to the lit colour; `--shade=K`). **Gradient** (`#define
+look_shade (1 full, 0.5 halfway back to the lit colour; `--shade=K`); on the background (meshes under a venue, the
+crowd, the dohyo or the flat floor: look.gd `BACKGROUND` sets the `look_bg` instance uniform) times `look_bg_k` 0.5 as
+well (`--bg-shade=K`), so wrestlers, gyoji and props keep the stronger shade. **Gradient** (`#define
 LOOK_GRADIENT`: toon, kesho, wraps): each object deepens toward its bottom in OKLab (`look_grad` dL, chroma x(1+y),
 hue turn, curve; measured off the references: ~-0.03 L, +12% chroma, -4° hue at the bottom), over its mesh's box
 (look.gd gives every mesh `look_box_c` / `_h` as it enters the tree) or a whole figure's world height

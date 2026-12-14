@@ -74,7 +74,8 @@ float look_reach_at(float attenuation, bool directional, float amount, float ndl
 //    or fully shaded, so the edge stays two-tone with no blended midtones.
 //    Stuck to the surface (object space, from the pixel's depth), its scale
 //    stepped by powers of two with distance so a speck stays ~look_grain_px.
-//  * look_shade_k scales every shade (0 none .. 1 full): lighter shadows.
+//  * look_shade_k scales every shade (0 none .. 1 full): lighter shadows;
+//    on the background (look_bg: venues, the crowd) times look_bg_k as well.
 //  * gradient (LOOK_GRADIENT, a shader opts in): each object deepens toward its
 //    bottom in OKLab (a little darker, more chroma, hue turned a little), most
 //    of it in the lower part, after Going Under's shirts and chairs. Top and
@@ -87,6 +88,8 @@ global uniform float look_grain;          // 0 the old smooth edge .. 1 all grai
 global uniform float look_grain_px;       // px: a speck's size
 global uniform float look_grain_spread;   // the edge's band, times the shader's softness, when grained
 global uniform float look_shade_k;        // how far shade goes from the lit colour toward the shaded one (1: full)
+global uniform float look_bg_k;           // look_shade_k's share on the background (venues, the crowd)
+instance uniform float look_bg = 0.0;     // 1: a background mesh (look.gd sets it on venue and crowd meshes)
 global uniform vec4 look_grad;            // at an object's bottom: x dL, y chroma (x 1+y), z hue (rad), w curve
 global uniform float look_grad_k;         // the gradient's strength (0 off)
 global uniform vec4 look_flush;           // at the extremities: x da, y db, z dL (OKLab), w curve
@@ -153,7 +156,7 @@ float look_shade_at(vec3 normal, vec3 light, float attenuation, float softness, 
 		a = mix(floor_at, 1.0, sa);
 	}
 	lit *= mix(1.0, a, shadow_depth);
-	return (1.0 - lit) * look_shade_k;
+	return (1.0 - lit) * look_shade_k * mix(1.0, look_bg_k, look_bg);
 }
 #define look_shade(n, l, a, s, d) look_shade_at(n, l, a, s, d, LIGHT_IS_DIRECTIONAL ? SPECULAR_AMOUNT : 1.0, FRAGCOORD, VIEWPORT_SIZE, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, MODEL_MATRIX)
 

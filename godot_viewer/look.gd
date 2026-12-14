@@ -6,12 +6,13 @@ extends Node
 ##    --gradient=K (0 off), --flush=K (0 off), --look-set=name=v;name=a,b,c,d
 ##    (any look_* global, the prefix optional);
 ##  * every mesh gets its own box (look_box_c / look_box_h, for LOOK_GRADIENT
-##    shaders) as it enters the tree, so any object deepens toward its own bottom;
+##    shaders) as it enters the tree, so any object deepens toward its own bottom,
+##    and under a venue or the crowd look_bg (--bg-shade=K: their shade's share);
 ##  * figure(parts): those meshes share one gradient, top to bottom of them all
 ##    in the world each frame (look_span), so a wrestler's parts don't each
 ##    restart it where they overlap.
 
-const PARAMS := ["look_grain", "look_grain_px", "look_grain_spread", "look_shade_k", "look_grad", "look_grad_k",
+const PARAMS := ["look_grain", "look_grain_px", "look_grain_spread", "look_shade_k", "look_bg_k", "look_grad", "look_grad_k",
 	"look_flush", "look_flush_k"]
 
 var _figures: Array = []    # [[MeshInstance3D, ...], ...]
@@ -27,6 +28,8 @@ func _ready() -> void:
 			_set_global("look_grain_px", v)
 		elif a.begins_with("--gradient="):
 			_set_global("look_grad_k", v)
+		elif a.begins_with("--bg-shade="):
+			_set_global("look_bg_k", v)
 		elif a.begins_with("--shade="):
 			_set_global("look_shade_k", v)
 		elif a.begins_with("--flush="):
@@ -82,6 +85,23 @@ func _box(o: Variant) -> void:     # (untyped: it may be freed by now)
 	var b := mesh.get_aabb()
 	gi.set_instance_shader_parameter("look_box_c", b.get_center())
 	gi.set_instance_shader_parameter("look_box_h", b.size / 2.0)
+	if _in_background(gi):
+		gi.set_instance_shader_parameter("look_bg", 1.0)
+
+
+## The scripts whose subtrees are background (lighter shade, look_bg_k): the
+## venues, the crowd and the ground (the dohyo, in a venue or bare, and the
+## flat training floor), so the wrestlers, gyoji and props stand out.
+const BACKGROUND := ["res://venues/venue.gd", "res://crowd.gd", "res://dohyo.gd", "res://flat_ground.gd"]
+
+
+func _in_background(n: Node) -> bool:
+	while n:
+		var s: Script = n.get_script()
+		if s and s.resource_path in BACKGROUND:
+			return true
+		n = n.get_parent()
+	return false
 
 
 ## `parts` (MeshInstance3Ds) share one top-down gradient, a whole figure's.

@@ -54,6 +54,10 @@ look_shade_k={
 "type": "float",
 "value": 0.5
 }
+look_bg_k={
+"type": "float",
+"value": 0.5
+}
 look_grain_spread={
 "type": "float",
 "value": 1.0
