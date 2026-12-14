@@ -238,12 +238,14 @@ LADDER = [
     # push_press (since 2026-12-12, stages.Drills.push_press): past difficulty 1 only (difficulty.OVERSHOOT),
     # push's standing B presses back once touched, in a share rising from 0 at 1 to all at 1.5; belt_press the
     # same for belt's B, standing or advancing
+    # strike_blows (since 2026-12-14, stages.Drills.strike_blows): the blows a strike win takes, 1 up to strike's
+    # difficulty 0.5 (where the hand-hold is gone), 3 at 1
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
-                         belt_press=(-2.0, 0.0))),
+                         belt_press=(-2.0, 0.0), strike_blows=(-1.0, 3.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against

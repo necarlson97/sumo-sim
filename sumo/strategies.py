@@ -270,6 +270,11 @@ STRIKE_WIN_BLOWS = 3
 # of its strokes at 0.3 m, the 1.5 Hz swing 35-44%, its counted blows travelling ~0.8 m. Events without a
 # travel (older replays) use their draw
 STRIKE_TRAVEL = 0.3
+# a blow's pay grows with its travel's share of STRIKE_TRAVEL to this power (since 2026-12-14; 1 until then). Probe
+# (live latest, strike difficulty 0.49, unhelped, 20 episodes): 14.4 short blows (< 0.3 m, median travel 0.08 m)
+# an episode were paid 1.3 in all, the 2.2 wound-up ones 1.5: patting paid as well as striking. Squared, a
+# 0.08 m pat earns 7% of a full blow's pay rather than 27%
+STRIKE_DRAW_POW = 2.0
 # lift. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
 # where both grips latch, 0.3-0.65 of their weight is carried for 0.5 s, the grips
 # alone pull up to ~2x it. scripts/lift_lab.py (CMA-ES over the plan) found full lifts
@@ -509,6 +514,7 @@ class SlotTracker:
     def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99,
                  legs: bool = False, free_lean: float = 0.0):
         self.slot = slot
+        self.win_blows = STRIKE_WIN_BLOWS   # strike: the blows a win takes (stages.Drills.strike_blows, a dial)
         # pull's lean potential only on the lean I don't hold up (`free_lean` > 0, stages.Drills
         # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
         # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
@@ -960,7 +966,7 @@ class SlotTracker:
             self._strike_ends.append((s["t1"], open_))
             arm = float(s.get("arm_smack", s["smack"]))
             drawn = min(1.0, float(s.get("travel", s.get("draw", STRIKE_TRAVEL))) / STRIKE_TRAVEL)
-            share = min(1.0, arm / STRIKE_BLOW) * drawn
+            share = min(1.0, arm / STRIKE_BLOW) * drawn ** STRIKE_DRAW_POW
             fist_share = min(1.0, float(s["smack"]) / STRIKE_BLOW)
             g = float(s.get("grip", 1.0 if s["fist"] else 0.0))
             o = float(clip((STRIKE_OPEN[1] - g) / (STRIKE_OPEN[1] - STRIKE_OPEN[0]), 0.0, 1.0))
@@ -1012,7 +1018,7 @@ class SlotTracker:
         if self.slot == "push":
             return el["push"] and (el["belt"] or self.hand_push() >= PUSH_HAND or self.shove() >= PUSH_SHOVE)
         if self.slot == "strike":
-            return el["push"] and self.hits_before_over() >= STRIKE_WIN_BLOWS
+            return el["push"] and self.hits_before_over() >= self.win_blows
         if self.slot == "pull":
             return el["pull"] or (kimarite in TWIST_DOWNS and not self.pushed())
         if self.slot == "belt":
