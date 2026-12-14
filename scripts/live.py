@@ -412,6 +412,11 @@ def main():
             bars = []
         if bars:
             meta["side_bars"] = bars
+        pool = getattr(env.stage, "opponent_pool", None)
+        if pool:        # self-play: the learner's generation, and which pool snapshot B is (sumo/generations.py)
+            from sumo import generations
+            opp = getattr(env.stage, "_policy", None)
+            meta["gen"] = generations.pool_meta(pool, getattr(opp, "path", None))
         tmp = args.out + ".tmp"
         export_replay(env, env.frames, tmp, meta, values=values)
         replace_retrying(tmp, args.out)         # atomic: the viewer never sees half a file

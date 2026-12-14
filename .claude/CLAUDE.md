@@ -614,6 +614,17 @@ arm, in a style from `assets/body_hair/<style>.png`: straight, curly, ...): `-- 
 [--wrestler=ID] [--hair=STYLE|none] [--amount=A]` (amount scales the patches). Each wrestler starts in their roster style (`"body_hair"` in their
 data file, absent for none; `roster.assign_body_hair` deals them out); H cycles the styles, then none.
 
+The topknot lab, `res://topknot_lab.tscn` (`topknot_lab.gd`), tries stylized sumo hair (`topknot.gd`, not on
+any wrestler yet) for telling self-play's two generations apart: the challenger's plain chonmage left, the
+champion's ōichō (ginkgo fan, white motoyui cord) right, in five interpretations (`Topknot.STYLES`: knot, cap,
+crest, dots, semi). Pieces are smooth closed meshes (lenses bent onto the crown, a cap whose hairline is an exact
+ring), seated past the head's 1 cm outline hull, whose late pass paints over anything nearer the skin.
+`-- [--style=S] [--color=ink|navy|belt|skin] [--cap=0|1] [--wrestler=ID] [--b=ID] [--cam=front|three_quarter|side|high|back]
+[--shot=F:\abs\out.png | --sheet=F:\abs\dir]`; H style, K colour, T cap, N wrestler, 1-5 camera.
+Self-play replays carry meta "gen" (`sumo/generations.py`: per prefix the generation and role, challenger /
+champion / former champion from `ladder.match`, learner / pool from `live.py`), which the stat card shows as a pill
+beside the rank; self-play's B (a stage with an `opponent_pool`) is no longer drawn as a prop.
+
 The post-bout interview, `res://interview.tscn` (`interview.gd`): one wrestler on the floor off a
 corner of the dohyo (a venue with a prop there shifts the spot, `SPOT_SHIFT`: Caldera's slides off
 its corner fire barrel, which then stands between them; ring-side, the venue's empty cushions behind them: crowd at 0%, no shimpan,

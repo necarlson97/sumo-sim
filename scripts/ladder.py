@@ -1328,6 +1328,7 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0, highlights
     scratch folder, "source": name, "bouts": list, "cand_gen": the candidate's
     generation if crowned} writes every bout's replay there and appends its entry
     (sumo/highlights.py)."""
+    from sumo import generations
     from sumo.bout import BoutPool, BoutSpec
     ath = None
     if WRESTLER:
@@ -1342,7 +1343,8 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0, highlights
         if highlights is not None:
             specs[-1].replay = os.path.join(highlights["dir"], f"{highlights['source']}_{k:04d}.json")
             specs[-1].replay_meta = {"stage": "sumo", "source": highlights["source"],
-                                     "cand_side": "east" if east else "west", "opponent": os.path.basename(opp)}
+                                     "cand_side": "east" if east else "west", "opponent": os.path.basename(opp),
+                                     "gen": generations.match_meta(east, opp)}
     with BoutPool(N_WORKERS) as pool:
         results = pool.run_all(specs)
     if highlights is not None:

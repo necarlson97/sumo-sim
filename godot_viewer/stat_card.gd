@@ -75,6 +75,7 @@ var back: Panel
 var info: PanelContainer
 var portrait: Portrait
 var stamina: Control
+var _prefix := ""          # the wrestler this card is for ("a_" / "b_")
 
 
 ## `entry`: the wrestler's replay "faces" entry ({} for old replays). The card
@@ -82,6 +83,7 @@ var stamina: Control
 ## `wounds`: the wrestler's wounds.gd, for the portrait to show too (or null).
 func setup(data: Dictionary, prefix: String, entry: Dictionary, on_left: bool, wounds = null) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prefix = prefix
 	var id := str(entry.get("name", ""))
 	var w := Roster.load_entry("wrestlers", id)
 	var stable := Roster.load_entry("stables", str(w.get("stable", "")))
@@ -254,6 +256,10 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 	row.add_child(_pill(rank.to_upper() if rank != "" else "UNRANKED", Style.CORAL if rank != "" else Style.GRAY_2,
 		Style.PAPER if rank != "" else Style.INK_SOFT, 11))
 	col.add_child(row)
+	var gens = meta.get("gen")     # self-play: which generation this side is (sumo/generations.py)
+	if gens is Dictionary and gens.get(_prefix) is Dictionary:
+		row.add_theme_constant_override("separation", 6)
+		row.add_child(_gen_pill(gens[_prefix]))
 	var shikona := str(w.get("shikona", id.capitalize() if id != "" else "Unknown rikishi"))
 	var name_label := Style.label(shikona, _fit_size(shikona, PORTRAIT_W - STAMINA_TUCK - 2 * PAD - 24, 30, 18))
 	name_label.name = "name"
@@ -608,6 +614,33 @@ func _rule() -> Control:
 	line.add_theme_stylebox_override("separator", sb)
 	line.add_theme_constant_override("separation", 8)
 	return line
+
+
+## Self-play's generation pill (replay meta "gen", sumo/generations.py): the
+## champion in butter, the challenger / learner in sky, the rest grey.
+func _gen_pill(g: Dictionary) -> Control:
+	var role := str(g.get("role", ""))
+	var n = g.get("gen")
+	var gen := "GEN %d" % int(n) if n != null else "GEN ?"
+	match role:
+		"champion":
+			return _tip(_pill(gen + " · CHAMPION", Style.BUTTER, Style.INK, 11),
+				"The reigning champion: generation %s, the one to beat" % _num(n))
+		"former champion":
+			return _tip(_pill(gen + " · FORMER", Style.GRAY_2, Style.INK_SOFT, 11),
+				"An older champion (generation %s): a new one mustn't lose to its predecessors" % _num(n))
+		"challenger":
+			return _tip(_pill(gen + " · CHALLENGER", Style.SKY, Style.INK, 11),
+				"The learner, crowned generation %s if it beats the champion" % _num(n))
+		"learner":
+			return _tip(_pill(gen + " · TRAINING", Style.SKY, Style.INK, 11),
+				"The learner, training to become generation %s" % _num(n))
+		"pool":
+			var steps = g.get("steps")
+			var txt := "POOL · %dM" % roundi(float(steps) / 1e6) if steps != null else "POOL"
+			return _tip(_pill(txt, Style.GRAY_2, Style.INK_SOFT, 11),
+				"A past self from the training pool%s" % ((", saved at %.1fM steps" % (float(steps) / 1e6)) if steps != null else ""))
+	return _pill(gen, Style.GRAY_2, Style.INK_SOFT, 11)
 
 
 func _pill(text: String, bg: Color, fg: Color, font_size := 12) -> PanelContainer:

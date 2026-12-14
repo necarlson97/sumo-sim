@@ -135,12 +135,19 @@ def export_replay(env, frames: list[np.ndarray], path: str, meta: dict | None = 
     return head
 
 
+def _default_props(env) -> range | tuple:
+    if getattr(env.stage, "opponent_pool", None):
+        return ()
+    return range(1, len(env.wrestlers))
+
+
 def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                  values: list[float] | None = None, props=None) -> dict:
     """The replay's data (what a replay file holds). `props`: indices of the
     wrestlers that are props (driven by a frozen policy or held by the stage,
     never trained: the viewer draws them monochrome, with no card). None: everyone
-    but wrestler A, as in any training stage; a bout passes ()."""
+    but wrestler A, as in any training stage, but for self-play (a stage with an
+    `opponent_pool`, the sumo rung: B is a past self, no dummy); a bout passes ()."""
     m = env.model
     nb = m.nbody - 1
     geoms = []
@@ -243,7 +250,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
             "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": result, "meta": meta or {},
-            "props": [env.wrestlers[i].p for i in (range(1, len(env.wrestlers)) if props is None else props)]}
+            "props": [env.wrestlers[i].p for i in (_default_props(env) if props is None else props)]}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
     # world), at (point in the body's frame)}; drawn as arrows by the viewer.
     # One past bruise_force also has hit (where it meets the skin, body frame)
