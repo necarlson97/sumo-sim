@@ -85,6 +85,24 @@ tooltip adds "imitating: ...".
 carries (1 - `SlotTracker.carried`), in B's colour; over A, A's honest `lift_share` in A's colour with the assist's
 share stacked on it in the robe colour, a solid line at A's own raw share (before the honesty gates) and a dotted one
 at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share). `--weight=0` leaves them out.
+**Gate view** (`gate_view.gd`, replays from 2026-12-12 played by a multi-expert policy, `sumo/moe_policy.py`): the
+gate's weights over the experts, recorded per wrestler per frame (replay "gate": `env.note_gate` from `env.drive` /
+`Stage.drive_b`, `FrozenPolicy.gate`), in the footer over the imitation band: a band per wrestler on the progress bar's
+time scale (each step's weights stacked, expert 1 at the bottom, one colour each) and, over the middle of each band, a dial whose octagon is as tall as the band (a disc per expert at an
+E-gon's corner, area its weight now; a dot at the weights' centre with a 1 s trail; beside it in white the leading
+expert's atlas caption, the lead sticky: `sticky_lead`, `LEAD_MARGIN` / `LEAD_HOLD`).
+E toggles it (held across replays), `--gate=0` starts it off; not in embedded viewers. The body card's head shows
+the same rows quietly (`body_stamina.gd` `set_gate`, from `stat_card.gd`): a dot per expert along the crown just inside
+the outline, expert 1 on the left, the card's light shade at or under an even share and white by `GATE_LIT` (2.5x) it,
+the leading one (the same `sticky_lead`) marked by a smaller dot in the wrestler's colour;
+hovering the head adds the shares. **Expert atlas** (`scripts\expert_atlas.py [--run R | --model Z] [--n 24] [--procs 6]
+[--name N]`; docstring has the features): plays the policy on its rung (each episode type) and every rehearsed stage,
+keeps each step's gate weights beside what is happening (support, tilt, hip, speed, contact, grips, distance, edge,
+facing, help, effort, phase), and writes `runs/atlas/<name>/` (`report.md`: per expert its weight by stage / type,
+feature correlations, peak profile; `expert_N/` its top moments as replays, meta "note" saying when it peaks, for the
+replay grid; `labels.json` draft captions to hand-edit, `"edited": true` keeps them). The newest atlas installs its labels
+as `runs/atlas/labels.json` (`--install DIR`, `--no-install`), which the gate view (beside the dial, the leader's)
+and the body card head's tooltip show. `--report DIR` re-analyses saved steps.
 Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
 Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
 hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.

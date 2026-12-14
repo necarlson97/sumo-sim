@@ -95,6 +95,7 @@ extends Node3D
 const PITCH_MIN := -1.55        # rad the orbit camera may look down (just short of straight down, where look_at flips)
 const ReachGhosts = preload("res://reach_ghosts.gd")
 const ImitationBand = preload("res://imitation_band.gd")
+const GateView = preload("res://gate_view.gd")
 const Face = preload("res://face.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
@@ -193,8 +194,11 @@ var dust: Node3D            # dust.gd: clay kicked up by sliding feet and ground
 var shake := ScreenShake.new()   # screen_shake.gd: the view jolted by the thuds (--shake=K)
 var clay_wear               # clay_wear.gd: marks left in the clay (on unless --clay=0), or null
 var show_icons := true
+var dust_off := false          # no clay dust, pellets or win ring (as --dust=0; an embedding scene sets it)
 var reach_mode := ReachGhosts.start_mode()   # reach_ghosts.gd: B cycles none / hands + feet / + head / label ghosts alone, held across replays
 var imi_band: Control         # imitation_band.gd: which imitation source shaped each step, over the progress bar
+var gate_view: Control        # gate_view.gd: the multi-expert gate's weights, band and dial, over the imitation band
+var gate_on := not OS.get_cmdline_user_args().has("--gate=0")   # E toggles it, held across replays
 var train_panel: Control
 var show_train := true
 var shot := {}
@@ -412,7 +416,7 @@ func _apply_snip(user_args: PackedStringArray) -> void:
 const SNIP_OWN := ["--replay=", "--live", "--open", "--shot=", "--at=", "--view=", "--size=", "--yaw=",
 	"--pitch=", "--dist=", "--look=", "--cards=", "--venue=", "--clean", "--extra-clean",
 	"--reach=", "--crowd=", "--sagari=", "--tear-sagari=", "--snip=", "--crop=", "--stamp",
-	"--sheet", "--events", "--hover=", "--gpu-bench=", "--sky-watch=", "--snip-test="]
+	"--sheet", "--events", "--hover=", "--gate=", "--gpu-bench=", "--sky-watch=", "--snip-test="]
 
 
 ## What snip.gd saves with a snip (see its header): enough to render the same
@@ -435,6 +439,7 @@ func snip_state() -> Dictionary:
 			args.append(a)
 	args.append("--cards=" + card_mode)
 	args.append("--reach=%d" % reach_mode)
+	args.append("--gate=%d" % int(gate_on))
 	if not replay.is_empty() and DohyoShape.in_replay(replay):
 		var vid := venue_of(replay)
 		args.append("--venue=" + (vid if vid != "" else "none"))
@@ -616,13 +621,18 @@ func _build_environment() -> void:
 	progress.mouse_filter = Control.MOUSE_FILTER_STOP
 	progress.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	progress.gui_input.connect(_scrub_input)
+	gate_view = GateView.new()
+	gate_view.name = "gate"
+	gate_view.visible = false
+	gate_view.on = gate_on
+	bottom.add_child(gate_view)
 	imi_band = ImitationBand.new()
 	imi_band.name = "imitation"
 	imi_band.visible = false
 	bottom.add_child(imi_band)
 	bottom.add_child(progress)
 	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · B reach · T training · H HUD"
+	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · B reach · T training · H HUD · E experts"
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			keys += " · " + str(c.key_hints())
@@ -1024,7 +1034,7 @@ func _build(data: Dictionary, path: String) -> bool:
 					and absf(float(th["t"]) - float(win["t"])) <= WIN_THUD_DT
 					and (win_thud == null or float(th["smack"]) > float(win_thud["smack"]))):
 				win_thud = th
-	var no_dust := "--dust=0" in OS.get_cmdline_user_args()     # (for stills of what the dust would cover)
+	var no_dust := dust_off or "--dust=0" in OS.get_cmdline_user_args()     # (for stills of what the dust would cover)
 	if not no_dust and ((icons and not (icons.slides.is_empty() and icons.hits.is_empty())) or not thuds.is_empty() or not win.is_empty()):
 		dust = Dust.new()
 		dust.set_meta("replay", true)
@@ -1083,6 +1093,8 @@ func _build(data: Dictionary, path: String) -> bool:
 	_build_cards(data)
 	if imi_band:
 		imi_band.setup(data)
+	if gate_view:
+		gate_view.setup(data, dt)
 	train_panel = TrainPanel.new()
 	train_panel.name = "training"
 	ui.add_child(train_panel)
@@ -1502,6 +1514,8 @@ func _process(delta: float) -> void:
 	progress.value = 100.0 * minf(play_time / maxf(total, 0.001), 1.0)
 	if imi_band and imi_band.visible:
 		imi_band.show_frame(roundi(minf(play_time, total) / dt))
+	if gate_view and gate_view.visible:
+		gate_view.show_frame(roundi(minf(play_time, total) / dt))
 	if shot.has("path"):
 		_take_shot(delta)
 
@@ -1850,6 +1864,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_icons = not show_icons
 				if icons:
 					icons.visible = show_icons
+			KEY_E:
+				gate_on = not gate_on
+				if gate_view:
+					gate_view.set_on(gate_on)
 			KEY_B:
 				reach_mode = (reach_mode + 1) % ReachGhosts.MODES
 				if icons and icons.reach:
@@ -1867,8 +1885,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					_load(replay_files[file_index])
 
 
-## The footer's top edge (y px): the imitation band's when it shows, else the progress bar's.
+## The footer's top edge (y px): the gate view's or the imitation band's when they show, else the progress bar's.
 func _footer_top() -> float:
+	if gate_view and gate_view.visible:
+		return gate_view.get_global_rect().position.y
 	if imi_band and imi_band.visible:
 		return imi_band.get_global_rect().position.y
 	return progress.get_global_rect().position.y

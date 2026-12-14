@@ -90,6 +90,14 @@ Reviewed before the switch-over (2026-12-11), and fixed:
   (`set_zip_steps`), and the promoted line carries the teacher arm's count (2527657632), so its rung progress
   (1.55e9) and mirror ramp continue the teacher line's.
 
+**Seeing the gate (2026-12-12).** Replays now record the gate's weights per step (replay "gate") and the viewer draws
+them (`godot_viewer/gate_view.gd`: a stacked band per wrestler and a dial; CLAUDE.md "Gate view"). First reading, the
+live policy on 6 drills_advanced probe episodes (`runs/probe/gate_test/`): the gate is soft. The top weight averages
+0.23-0.30 (even: 0.125), entropy 1.81-1.95 of ln 8 = 2.08, the summed |Δw| ~0.04-0.07 a step, the top expert changing
+5-37 times an episode. The episode types lean on different mixes (pull on 7 and 3, dodge on 8 and 3, push / belt /
+strike on 2 and 5). So far it is a blend that shifts rather than a switch between experts. What each expert goes with
+(contact, gait phase, falling, body) is the next question: an atlas over a larger probe batch.
+
 ## Goals and non-goals
 
 **What we want from it:**

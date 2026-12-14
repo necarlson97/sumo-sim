@@ -401,6 +401,16 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                            + eff[:4] + [round(x, 3) for x in _pos(at[4])] + _quat(qs[2]) + eff[4:])
             reach.append({"prefix": w.p, "rows": out})
         data["reach"] = reach
+    # a multi-expert policy's gate (sumo/moe_policy.py), for the viewer's gate band and dial
+    # (gate_band.gd, gate_dial.gd): [{prefix, rows (per frame: the E weights, summing to 1, on the
+    # step that led to it; null where no multi-expert policy drove that wrestler)}], only wrestlers
+    # that have any; from 2026-12-12
+    glog = getattr(env, "gate_log", None)
+    if glog and all(len(g) == len(frames) for g in glog):
+        gate = [{"prefix": w.p, "rows": rows} for w, rows in zip(env.wrestlers, glog)
+                if any(r is not None for r in rows)]
+        if gate:
+            data["gate"] = gate
     train = _train_log(env, len(frames), values)
     if train:
         data["train"] = train

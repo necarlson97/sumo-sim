@@ -414,7 +414,9 @@ class Stage:
     @staticmethod
     def drive_b(env, policy) -> np.ndarray:
         """B's action from a frozen policy."""
-        return policy(env.observe(1))
+        a = policy(env.observe(1))
+        env.note_gate(1, policy)
+        return a
 
     # --- command (per observer, converted to their heading frame) -------
     def command_obs(self, env, i) -> np.ndarray:

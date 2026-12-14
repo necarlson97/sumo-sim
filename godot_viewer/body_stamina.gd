@@ -38,6 +38,14 @@ extends Control
 ## Under the feet, above the walk pad, the soles seen from above with their
 ## centres of pressure (foot_prints.gd), if the replay has "feet".
 ##
+## Inside the head's crown, if a multi-expert policy drove this wrestler (the replay's "gate"
+## rows, sumo/moe_policy.py; set_gate): a dot per expert along the top half of the head, just
+## inside its outline, expert 1 on our left (gate_view.gd's numbers). A dot is the card's light
+## shade at or below an even share (1/E) and white by GATE_LIT x that, so only the experts leading
+## now light up; the leading one has a smaller dot of the wrestler's colour in it, moved only once
+## another expert leads by gate_view.gd's LEAD_MARGIN or has led for LEAD_HOLD (the lead changes often between
+## near-equal weights). Hovering the head adds the shares.
+##
 ## Right of the head, the strategy slot the wrestler was asked to play (the
 ## faces entry's "strategy": assets/icons/strategy/<slot>.png, "own-N" ->
 ## meditate-N, "own" ("your call") -> meditate-4), in the card's light shade
@@ -77,6 +85,7 @@ const DirPad = preload("res://dir_pad.gd")
 const CrouchFigure = preload("res://crouch_figure.gd")
 const FootPrints = preload("res://foot_prints.gd")
 const RadarDial = preload("res://radar_dial.gd")
+const GateView = preload("res://gate_view.gd")
 
 const SIZE := Vector2(64, 168)
 const OUTLINE := 2.5            # the white silhouette's width, all round the figure
@@ -133,6 +142,11 @@ const STRAT_LIFT := 0.0         # px between every icon's bottom and the shoulde
 const STANCES := 6              # assets/icons/strategy/crouch-0 (lowest) .. crouch-5 (standing)
 const STANCE_LOW := 0.6         # asked-for hip height (x standing) crouch-0 shows (wrestler.py HEIGHT_MIN)
 const STEPS := 10               # arc points per capsule end
+const GATE_IN := 2.4            # px from the head's edge to the expert dots' centres
+const GATE_DOT := 1.15          # px, an expert dot's radius
+const GATE_MARK := 0.6          # px, the leading expert's inner dot
+const GATE_END := 0.15          # rad the dots' arc stops short of the horizontal at each end
+const GATE_LIT := 2.5           # x the even share (1/E) where a dot is fully white
 const IMI_MIN := 1.0            # px: an imitation ring with no gap left (see the top)
 const IMI_MAX := 3.0            # px: .. at IMI_FULL or more
 const IMI_FULL := 0.5           # action units: the gap that draws the widest ring
@@ -224,6 +238,9 @@ var imi_now := {}                         # .. this frame's
 var imi_log: Array = []                   # the "train" "imitate" rows (for the tooltip's source line)
 var ring_colour := Color.WHITE            # the imitation rings' with no more / less (soft ink)
 var _rings := {}                          # part -> [its capsule grown by OUTLINE + the ring, colour]
+var gate: Array = []                      # per frame the experts' weights (PackedFloat32Array) or null; [] none
+var gate_lead := PackedInt32Array()       # per frame the marked expert (-1 none), hysteresis applied
+var gate_mark := Color.WHITE              # the leading expert's inner dot
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -659,6 +676,66 @@ func update(t: float) -> void:
 	queue_redraw()
 
 
+## The multi-expert gate's weights per frame (the replay's "gate" rows for this wrestler: an
+## array of E weights or null per frame), drawn as the expert dots in the head; `mark` the
+## leading expert's inner dot.
+func set_gate(rows: Array, mark: Color) -> void:
+	gate.clear()
+	gate_mark = mark
+	for r in rows:
+		gate.append(PackedFloat32Array(r) if r is Array and r.size() > 1 else null)
+	# the mark, frame by frame (so scrubbing shows the same), sticky (gate_view.gd sticky_lead)
+	gate_lead = GateView.sticky_lead(gate, dt)
+	queue_redraw()
+
+
+## Where expert `e` of `n`'s dot sits (the head's top half, expert 1 on our left).
+func gate_dot(e: int, n: int) -> Vector2:
+	var head: Array = PARTS["head"]
+	var a := lerpf(PI + GATE_END, TAU - GATE_END, float(e) / maxf(n - 1, 1))
+	return head[2] + Vector2.from_angle(a) * (head[4] - GATE_IN)
+
+
+func _draw_gate() -> void:
+	if gate.is_empty():
+		return
+	var i := clampi(_frame, 0, gate.size() - 1)
+	var w = gate[i]
+	if w == null:
+		return
+	var n: int = w.size()
+	var even := 1.0 / n
+	for e in n:
+		var lit := clampf((w[e] - even) / ((GATE_LIT - 1.0) * even), 0.0, 1.0)
+		var at := gate_dot(e, n)
+		draw_circle(at, GATE_DOT, low_effort.lerp(Color.WHITE, lit), true, -1.0, true)
+	var lead := gate_lead[i]
+	if lead >= 0:
+		draw_circle(gate_dot(lead, n), GATE_MARK, gate_mark, true, -1.0, true)
+
+
+## The experts' shares now, for the head's tooltip ("" without gate rows).
+func gate_text() -> String:
+	if gate.is_empty():
+		return ""
+	var i := clampi(_frame, 0, gate.size() - 1)
+	var w = gate[i]
+	if w == null:
+		return ""
+	var order: Array = range(w.size())
+	order.sort_custom(func(a, b): return w[a] > w[b])
+	var parts_s: Array = []
+	for e in order.slice(0, 3):
+		parts_s.append("%d %d%%" % [e + 1, roundi(100.0 * w[e])])
+	var s := "experts: " + "  ".join(parts_s)
+	if gate_lead[i] >= 0:
+		s += "  (marked: %d)" % (gate_lead[i] + 1)
+		var cap := GateView.label(gate_lead[i])
+		if cap != "":
+			s += "\n%d: %s" % [gate_lead[i] + 1, cap]
+	return s
+
+
 ## 0 below `threshold` (/s of drain from frame `from` to `to`), ramping up to
 ## PULSE_LIGHTEN at twice it.
 func _pulse(series: PackedFloat32Array, from: int, to: int, threshold: float) -> float:
@@ -698,6 +775,7 @@ func _draw() -> void:
 	for p in PARTS:
 		var v: float = parts[p]
 		_fill(_shapes[p], v, colour(v, p).lerp(Color.WHITE, pulse.get(p, 0.0)))
+	_draw_gate()
 
 
 ## An outline of colour `base` at strain `s`: toward STRAIN from STRAIN_FROM to
@@ -767,6 +845,8 @@ func _part_tooltip(at: Vector2) -> String:
 		if strain_series.has(hit):
 			var ss: PackedFloat32Array = strain_series[hit]
 			s += "\nstrain %d%%" % roundi(100.0 * ss[clampi(_frame, 0, ss.size() - 1)])
+		if hit == "head" and gate_text() != "":
+			s += "\n" + gate_text()
 		for g in IMI_PARTS:
 			if hit in IMI_PARTS[g] and imi_now.has(g):
 				var r: Array = imi_now[g]

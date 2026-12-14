@@ -727,6 +727,10 @@ class SumoEnv(gym.Env):
         # centres hand_l, hand_r, foot_l, foot_r, head, then the feet's and the head's quaternions, then
         # each one's effort 0..1, Wrestler.effort), the viewer's reach ghosts
         self.reach_log = [[] for _ in self.wrestlers]
+        # per wrestler, per frame: a multi-expert policy's gate weights on the step that led to it
+        # (sumo/moe_policy.py; None: no multi-expert policy drove that wrestler then), noted by
+        # drive() / Stage.drive_b (note_gate), for the viewer's gate band and dial (gate_band.gd)
+        self.gate_log = [[] for _ in self.wrestlers]
         self.lead_t = 0.0
         self._controlled = None   # the lead-in's action, while recording one of its frames
         self.face_log = [{"stamina": [], "effort": [], "joints": [], "strain": [], "hits": [], "strikes": [], "feet": [],
@@ -857,7 +861,18 @@ class SumoEnv(gym.Env):
         policies through this, not policy(obs) alone."""
         if i == 0 and self.record:  # (self-distillation rows show this policy's answer to the cues: _record)
             self._drive_obs = (policy, obs)
-        return policy(obs)
+        a = policy(obs)
+        self.note_gate(i, policy)
+        return a
+
+    def note_gate(self, i: int, policy) -> None:
+        """When recording: wrestler i's action this step came from `policy`; keep its multi-expert
+        gate weights (FrozenPolicy.gate, None for a plain MLP) for the replay's "gate" rows."""
+        if self.record:
+            g = getattr(policy, "gate", None)
+            w = g() if callable(g) else None
+            if w is not None:
+                self.__dict__.setdefault("_gate_now", {})[i] = w
 
     def _role(self, i: int):
         return self.roles[i] if self.roles and i < len(self.roles) else None
@@ -1048,6 +1063,8 @@ class SumoEnv(gym.Env):
         self.speed_log.clear()
         for rl in self.reach_log:
             rl.clear()
+        for gl in getattr(self, "gate_log", []):
+            gl.clear()
         self.lead_t = 0.0
 
     def advance(self, action):
@@ -1852,6 +1869,10 @@ class SumoEnv(gym.Env):
             if ghosts:
                 row["ghosts"] = ghosts
             sl["imitate"].append(row)
+        gnow = self.__dict__.pop("_gate_now", None) or {}   # (this step's, never left in a snapshot)
+        for i, gl in enumerate(self.gate_log):
+            w = gnow.get(i) if self._controlled is None else None
+            gl.append(None if w is None else [round(float(x), 3) for x in w])
         for w, rl in zip(self.wrestlers, self.reach_log):
             at, quats = w.reach_ghosts(d)
             rl.append(np.concatenate([at.ravel(), quats.ravel(), w.effort[:5]]))

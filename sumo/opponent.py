@@ -115,6 +115,14 @@ class FrozenPolicy:
                     x = F.linear(x, a, b) if kind == "lin" else a(x)
         return clip(x.numpy()[0], low, high)[:N_ACTIONS]
 
+    def gate(self):
+        """The multi-expert gate's weights (E,) on the last call (sumo/moe_policy.py), None for a
+        plain MLP or a batched call."""
+        w = getattr(self.model.policy.mlp_extractor, "last_weights", None)
+        if w is None or w.shape[0] != 1:
+            return None
+        return w[0].detach().cpu().numpy().copy()
+
     def value(self, obs: np.ndarray) -> float:
         """The critic's estimate V(obs) of the discounted return from here, in raw
         reward units (comparable with the stage's rewards)."""
