@@ -525,9 +525,25 @@ def decide(d: str, script: str, results: dict) -> dict:
 
 # ---------------------------------------------------------------- one A/B
 
+def ladder_dials(stage: str) -> str | None:
+    """The rung's --dials as scripts/ladder.py defines them now (None: no such rung or no dials)."""
+    if os.path.join(ROOT, "scripts") not in sys.path:
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import ladder
+    from sumo import difficulty
+    rung = ladder.BY_STAGE.get(stage)
+    d = ladder.dials(rung) if rung else None
+    return difficulty.format_dials(d) if d else None
+
+
 def arm_args(line: dict, arm_dir: str, arm_run: str, spec: dict, arm: dict) -> str:
     src = os.path.join(LIVE, line["run"])
     args = line["args"].replace(src + "\\", arm_dir + "\\")
+    # the dials from ladder.py now, not the last chunk's line: a dial added since (strike_blows,
+    # 2026-12-14) was otherwise left out of the arms, and a promoted arm trained without it
+    now = ladder_dials(line["stage"])
+    if now and re.search(r"--dials \S+", args):
+        args = re.sub(r"--dials \S+", lambda m: f"--dials {now}", args)
     args = args.replace(f"--run-name {line['run']} ", f"--run-name {arm_run} ")
     args = re.sub(r"--steps \d+", f"--steps {int(spec.get('steps', 5_000_000))}", args)
     if spec["phase"] == "behaviour" and not spec.get("keep_rehearse"):
