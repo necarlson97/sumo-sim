@@ -47,6 +47,9 @@ difficulty. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ 
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
 clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", "past_rung").
+The rungs that can be clicked (off the ladder too) are buttons, boxed on hover; the footer's key hints and live goals (number keys, L, K, the
+past rung shown) are buttons too (`footer_chip.gd`, in flows that wrap with the window: each presses its key);
+what was asked for spins a throbber (`throbber.gd`) until its episode arrives.
 Clicking or dragging the viewer's progress bar scrubs (paused while held, playing on after if it was).
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which

@@ -116,6 +116,13 @@ const ScreenShake = preload("res://screen_shake.gd")
 const ReplayNosebleed = preload("res://replay_nosebleed.gd")
 const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is that touch's (dust win ring)
 const TrainPanel = preload("res://train_panel.gd")
+const FooterChip = preload("res://footer_chip.gd")
+const FOOTER_MARGIN := 16.0   # px between the footer and the window's bottom / sides
+## The footer's key buttons: [text, keycode, ctrl?]; the add-ons' key_hints() follow.
+const KEY_HINTS := [["ESC quit", KEY_ESCAPE], ["SPACE pause", KEY_SPACE], ["← back", KEY_LEFT],
+	["→ step", KEY_RIGHT], ["R restart", KEY_R], ["− slower", KEY_MINUS], ["+ faster", KEY_EQUAL],
+	["O next file", KEY_O], ["Ctrl+O open", KEY_O, true], ["F follow", KEY_F], ["C cards", KEY_C],
+	["I icons", KEY_I], ["B reach", KEY_B], ["T training", KEY_T], ["H HUD", KEY_H], ["E experts", KEY_E]]
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
 const Venue = preload("res://venues/venue.gd")
@@ -152,7 +159,8 @@ var live_meta := {}
 var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
 var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
 var status_mtime := -1
-var goal_hint: Label         # live mode: the stage's goals under the key hints
+var key_row: HFlowContainer  # the footer's key buttons, venue / sound / save after them
+var goal_row: HFlowContainer # live mode: the stage's goals and request toggles, under the keys
 var goal_pending := ""       # goal asked for whose replay hasn't arrived yet ("" none)
 var goal_asked := false
 var fails_only := false      # live mode: L, show only failed episodes (synced from meta)
@@ -631,51 +639,61 @@ func _build_environment() -> void:
 	imi_band.visible = false
 	bottom.add_child(imi_band)
 	bottom.add_child(progress)
-	# add-on children (the gyoji) that are present add their own keys
-	var keys := "ESC quit · SPACE pause · ← → step · R restart · +/− speed · O next file · Ctrl+O open · F follow · C cards · I icons · B reach · T training · H HUD · E experts"
+	# the key hints as buttons (each presses its key), then the venue, sound and save
+	# buttons; a flow that wraps onto more lines when the window is too narrow for one
+	key_row = HFlowContainer.new()
+	key_row.name = "key_hints"
+	key_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	key_row.add_theme_constant_override("h_separation", 4)
+	key_row.add_theme_constant_override("v_separation", 4)
+	key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var keys: Array = KEY_HINTS.duplicate()
+	# add-on children (the gyoji, sagari, crowd, snip) that are present add their own keys
 	for c in get_children():
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
-			keys += " · " + str(c.key_hints())
-	# the key hints, then the venue and save buttons on the same line, drawn as
-	# more hint text (darker on hover), each after a dot shown only with it
-	var hint_row := HBoxContainer.new()
-	hint_row.add_theme_constant_override("separation", 0)
-	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var hint := Style.label(keys,
-		11, Style.INK_SOFT, 700)
-	hint.name = "key_hints"
-	hint_row.add_child(hint)
-	venue_button = _hint_button("Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)")
+			for h in str(c.key_hints()).split(" · "):
+				var code := OS.find_keycode_from_string(h.get_slice(" ", 0))
+				if code != KEY_NONE:
+					keys.append([h, code])
+	for k in keys:
+		var chip := FooterChip.new(str(k[0]), "Same as the key: " + str(k[0]).get_slice(" ", 0))
+		chip.pressed.connect(_press_key.bind(int(k[1]), k.size() > 2 and bool(k[2])))
+		key_row.add_child(chip)
+	venue_button = FooterChip.new("", "Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)")
 	venue_button.pressed.connect(cycle_venue)
-	save_button = _hint_button("Copy this replay into replays/ so it outlasts the next live one")
+	save_button = FooterChip.new("", "Copy this replay into replays/ so it outlasts the next live one")
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
 	var buttons := [venue_button, save_button]
 	if has_node("Sound"):          # replay_sound.gd: M, or this, cycles the sound families
 		var sound: Node = get_node("Sound")
-		sound_button = _hint_button("Sound: off, then each family (acoustic, chiptune, realistic, cartoon)")
+		sound_button = FooterChip.new("", "Sound: off, then each family (acoustic, chiptune, realistic, cartoon)")
 		sound_button.pressed.connect(sound.cycle_family)
 		sound_button.text = sound.button_text()
-		sound.changed.connect(func(): sound_button.text = sound.button_text())
+		sound.changed.connect(func(): sound_button.text = sound.button_text(); _fit_footer())
 		buttons.insert(1, sound_button)
 	for b in buttons:
-		var dot := Style.label(" · ", 11, Style.INK_SOFT, 700)
-		dot.visible = b.visible
-		b.visibility_changed.connect(func(): dot.visible = b.visible)
-		hint_row.add_child(dot)
-		hint_row.add_child(b)
-	bottom.add_child(hint_row)
-	goal_hint = Style.label("", 11, Style.INK_SOFT, 700)
-	goal_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	goal_hint.visible = false
-	bottom.add_child(goal_hint)
+		b.visibility_changed.connect(_fit_footer)
+		key_row.add_child(b)
+	bottom.add_child(key_row)
+	# live mode: the stage's goals and the request toggles (L, K, the past rung), as buttons
+	goal_row = HFlowContainer.new()
+	goal_row.name = "goals"
+	goal_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	goal_row.add_theme_constant_override("h_separation", 4)
+	goal_row.add_theme_constant_override("v_separation", 4)
+	goal_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_row.visible = false
+	bottom.add_child(goal_row)
 	if ground and not replay.is_empty():
 		_show_venue_button(DohyoShape.in_replay(replay), venue_of(replay))
 	ui.add_child(bottom)
-	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.minimum_size_changed.connect(_fit_footer_height, CONNECT_DEFERRED)
+	get_viewport().size_changed.connect(_fit_footer)
+	_fit_footer()
 
 
 ## The ground under the replay: the raised dohyo (dohyo.tscn) for stages that
@@ -754,22 +772,51 @@ func cycle_venue() -> void:
 	paused = was_paused
 
 
-## A button that reads as key-hint text: no box, the hints' grey, ink on hover.
-func _hint_button(tip: String) -> Button:
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = tip
-	b.flat = true
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", Style.font(700))
-	b.add_theme_font_size_override("font_size", 11)
-	for c in ["font_color", "font_disabled_color", "font_focus_color"]:
-		b.add_theme_color_override(c, Style.INK_SOFT)
-	for c in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(c, Style.INK)
-	for s in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
-		b.add_theme_stylebox_override(s, StyleBoxEmpty.new())
-	return b
+## A footer key button pressed: send its key through the input as if typed (so the
+## add-ons' own `_unhandled_input` / `_input` take it too).
+func _press_key(code: int, ctrl := false) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.ctrl_pressed = ctrl
+		ev.pressed = down
+		Input.parse_input_event(ev)
+
+
+## The footer as wide as its buttons on one line (never under the progress bar's 440 px),
+## but no wider than the window less its margins; the flows wrap inside that.
+func _fit_footer() -> void:
+	if hud_bottom == null or key_row == null:
+		return
+	var w := progress.custom_minimum_size.x
+	for f in [key_row, goal_row]:
+		if f.visible:
+			w = maxf(w, _line_width(f))
+	w = minf(w, get_viewport().get_visible_rect().size.x - 2.0 * FOOTER_MARGIN)
+	hud_bottom.custom_minimum_size.x = w
+	hud_bottom.offset_left = -w * 0.5
+	hud_bottom.offset_right = w * 0.5
+	_fit_footer_height()
+
+
+## Keep the footer's bottom edge FOOTER_MARGIN up from the window's as its flows wrap or unwrap.
+func _fit_footer_height() -> void:
+	if hud_bottom == null:
+		return
+	hud_bottom.offset_bottom = -FOOTER_MARGIN
+	hud_bottom.offset_top = -FOOTER_MARGIN - hud_bottom.get_combined_minimum_size().y
+
+
+## How wide a flow's visible children are side by side on one line.
+func _line_width(f: FlowContainer) -> float:
+	var w := 0.0
+	var n := 0
+	for c in f.get_children():
+		if c is Control and c.visible:
+			w += c.get_combined_minimum_size().x
+			n += 1
+	return w + maxf(n - 1, 0) * f.get_theme_constant("h_separation")
 
 
 func _show_venue_button(on_dohyo: bool, vid: String) -> void:
@@ -1216,6 +1263,8 @@ func _load_live() -> void:
 	head += (" (%s)." % result) if result != "" else "."
 	set_meta("title", head)
 	var meta_stage := str(live_meta.get("stage_req", ""))
+	if meta_stage == own:      # a request naming the run's own stage (left in live_goal.json) is no past rung
+		meta_stage = ""
 	if not stage_asked:
 		stage_req = meta_stage
 	elif meta_stage == stage_req:
@@ -1264,44 +1313,62 @@ func _clock_12h(hms: String) -> String:
 	return "%d:%s%s" % [(h + 11) % 12 + 1, parts[1], "pm" if h >= 12 else "am"]
 
 
-## "1 stand still · [2 walk forward] · ... · 0 mix": the goals the live replay's
-## stage offers (from its meta, so nothing here knows the ladder), the one being
-## shown in brackets and a requested one still being recorded marked with →.
+## The live goals row: a button per goal the live replay's stage offers (from its meta, so
+## nothing here knows the ladder; 0 the random mix), then L fails only, the past rung shown
+## (click: back to the climb) and K help. The one showing is filled; whatever was asked for
+## and is still being recorded spins a throbber.
 func _update_goal_hint() -> void:
+	if goal_row == null:
+		return
 	var goals: Array = live_meta.get("goals", [])
-	goal_hint.visible = live_path != "" and not live_meta.is_empty()
-	if not goal_hint.visible:
+	var on := live_path != "" and not live_meta.is_empty()
+	for c in goal_row.get_children():
+		goal_row.remove_child(c)
+		c.queue_free()
+	goal_row.visible = on
+	if not on:
+		_fit_footer()
 		return
 	var shown := str(live_meta.get("goal_shown", ""))
-	var parts: Array[String] = []
-	for i in (goals.size() if goals.size() > 1 else 0):
-		var item := "%d %s" % [i + 1, str(goals[i][1])]
-		if goal_asked and str(goals[i][0]) == goal_pending:
-			item = "→ " + item + " …"
-		elif str(goals[i][0]) == shown:
-			item = "[" + item + "]"
-		parts.append(item)
-	var mix := "0 random"
-	if str(live_meta.get("goal", "")) == "" and not goal_asked:
-		mix = "[0 random]"
-	elif goal_asked and goal_pending == "":
-		mix = "→ 0 random …"
+	# a goal's own throbber only when the goal itself is what was asked (L, K and a rung ask set it too)
+	var goal_wait := goal_asked and not (fails_asked or helped_asked or stage_asked)
 	if goals.size() > 1:
-		parts.append(mix)
-	parts.append(_fails_hint())
+		for i in goals.size():
+			var id := str(goals[i][0])
+			var waiting := goal_wait and id == goal_pending
+			_goal_chip("%d %s" % [i + 1, str(goals[i][1])], "Show this goal's episodes (key %d)" % (i + 1),
+				id == shown and not (goal_wait and not waiting), waiting, _ask_goal.bind(i + 1))
+		var mix_wait := goal_wait and goal_pending == ""
+		_goal_chip("0 random", "Show the stage's own mix of goals (key 0)",
+			str(live_meta.get("goal", "")) == "" and not goal_wait, mix_wait, _ask_goal.bind(0))
+	_goal_chip(_fails_hint(), "Failed episodes only, or back to all (key L)", fails_only, fails_asked,
+		_toggle_fails_only)
 	if stage_asked:
-		parts.append("→ rung: %s …" % ("back to the climb" if stage_req == "" else stage_req.replace("_", " ")))
+		_goal_chip("rung: %s" % ("back to the climb" if stage_req == "" else stage_req.replace("_", " ")),
+			"Waiting for this rung's first episode", stage_req != "", true, _ask_stage.bind(stage_req))
 	elif stage_req != "":
-		parts.append("[past rung: %s · click the climbing rung to go back]" % stage_req.replace("_", " "))
+		_goal_chip("past rung: %s  ✕" % stage_req.replace("_", " "),
+			"Showing a past rung with the current policy. Click (or the climbing rung in the ladder card): back to the climb",
+			true, false, _ask_stage.bind(""))
 	if live_meta.get("helped") != null or helped_asked:
-		parts.append(_helped_hint())
-	goal_hint.text = " · ".join(parts)
+		_goal_chip(_helped_hint(), "A drill's arm help: forced on, forced off, as drawn (key K)",
+			helped_req != "", helped_asked, _cycle_helped)
+	if train_panel and train_panel.has_method("show_asked"):
+		train_panel.show_asked(stage_req if stage_asked else null)
+	_fit_footer()
 
 
-## "L fails only", "[L fails only: 12 passes skipped]", "→ L fails only …".
+func _goal_chip(text: String, tip: String, active: bool, pending: bool, act: Callable) -> void:
+	var chip := FooterChip.new(text, tip)
+	chip.set_state(active, pending)
+	chip.pressed.connect(act)
+	goal_row.add_child(chip)
+
+
+## "L fails only", "L fails only: 12 passes skipped", "L all episodes" (asked, on its way).
 func _fails_hint() -> String:
 	if fails_asked:
-		return "→ L fails only …" if fails_only else "→ L all episodes …"
+		return "L fails only" if fails_only else "L all episodes"
 	var info = live_meta.get("fails_only")
 	if not fails_only or not info is Dictionary:
 		return "L fails only"
@@ -1309,17 +1376,15 @@ func _fails_hint() -> String:
 	var note := "%d pass%s skipped" % [n, "" if n == 1 else "es"]
 	if info.get("found") == false:
 		note = "no failure in %d, showing a pass" % (n + 1)
-	return "[L fails only: %s]" % note
+	return "L fails only: %s" % note
 
 
-## "[K help: on]", "[K help: as drawn (off)]", "→ K help: off …".
+## "K help: on", "K help: as drawn (off)".
 func _helped_hint() -> String:
 	var name := "as drawn" if helped_req == "" else helped_req
-	if helped_asked:
-		return "→ K help: %s …" % name
-	if helped_req == "":
+	if helped_req == "" and not helped_asked:
 		name += " (%s)" % ("on" if live_meta.get("helped") else "off")
-	return "[K help: %s]" % name
+	return "K help: %s" % name
 
 
 ## Number key n: ask live.py for goal n (0: the stage's random mix).

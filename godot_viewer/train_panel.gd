@@ -17,7 +17,8 @@ extends Control
 ##   ladder   (bottom)    the ladder's rungs in order, one column, the one it is climbing
 ##            now highlighted and in view (meta training "ladder", "ladder_at"). Live
 ##            (`pick_rungs`), a rung below it (or one above a detour that its policy
-##            worked on) can be clicked: `rung_picked` asks live.py for that stage's
+##            worked on) can be clicked, off the ladder too (a one-off's rungs passed or
+##            ↺ / ◐): `rung_picked` asks live.py for that stage's
 ##            episodes with the same policy; the one shown is ringed. On a
 ##            detour ("ladder_status"), rungs above it already worked on are marked:
 ##            ↺ passed (re-gated on the way back up), ◐ N% worked on (adopts its policy);
@@ -52,6 +53,7 @@ const GAP_PX := 9.0         # a stretch of steps the run never trained (meta tra
 const MIX_W := (2 * LEGEND_W + LEGEND_SEP + 28) / 2.0   # the episode mix card: half its old two-column width
 const LADDER_W := 150.0 + 28   # the ladder climb card: one column of rungs, clipped top and bottom
 const SHOW_ACTIONS := false      # the actions card (_actions_panel), shelved for now
+const Throbber = preload("res://throbber.gd")
 const HIGHLIGHT := Color("e0a92a")   # the ladder's current rung
 const GLYPH_PX := 24.0               # px per metre of the gate's body icons (body_glyph.gd)
 
@@ -243,6 +245,17 @@ var asked_stage = null         # live: a rung clicked whose replay hasn't arrive
 ## Live: a ladder rung clicked, to see its episodes with the current policy ("" = back to the
 ## rung being climbed; replay_viewer writes it to live_goal.json for live.py).
 signal rung_picked(stage: String)
+var rung_spinners := {}        # live: pickable rung ("" the climbing one) -> its Throbber
+
+
+## Live: spin the throbber on the rung whose episodes were asked for and are on their way
+## (null: none; "" the climbing rung, going back to the climb).
+func show_asked(stage) -> void:
+	asked_stage = stage
+	for k in rung_spinners:
+		var t = rung_spinners[k]
+		if is_instance_valid(t):
+			t.visible = stage != null and str(stage) == str(k)
 var dt := 0.02
 var frame := 0
 var card: PanelContainer
@@ -902,57 +915,62 @@ func _ladder_card() -> PanelContainer:
 		# can be shown with it; the one shown now (a past rung's replay) is ringed
 		var shown := str(rungs[i]) == shown_stage and not cur
 		var asked := asked_stage != null and str(asked_stage) == str(rungs[i])
-		var pickable := pick_rungs and side.is_empty() and (cur or state in ["passed", "regate", "worked"])
+		var pickable := pick_rungs and (cur or state in ["passed", "regate", "worked"])
 		if shown:
 			txt = "▶ " + txt
-		elif asked:
-			txt = "→ " + txt + " …"
 		var l := Style.label(txt, 10, ink, 800 if cur or shown else 700)
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		l.mouse_filter = Control.MOUSE_FILTER_PASS
-		l.tooltip_text = "%s%s" % [rungs[i], tip]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tooltip := "%s%s" % [rungs[i], tip]
 		if shown:
-			l.tooltip_text += "
-
-Showing this rung with the current policy, as its rehearsal workers see it
-" + 				"(passed: finished, no hand-hold; worked on: at its own difficulty)."
+			tooltip += "\n\nShowing this rung with the current policy, as its rehearsal workers see it\n" + \
+				"(passed: finished, no hand-hold; worked on: at its own difficulty)."
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 3)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(l)
+		var pick := "" if cur else str(rungs[i])
 		if pickable:
-			l.mouse_filter = Control.MOUSE_FILTER_STOP
-			l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			var pick := "" if cur else str(rungs[i])
+			# a throbber at the row's end while this rung's episodes are on their way
+			var spin := Throbber.new(9.0, Style.INK)
+			spin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			spin.visible = asked or (cur and asked_stage != null and str(asked_stage) == "")
+			line.add_child(spin)
+			rung_spinners[pick] = spin
+		# the row's box: the climbing rung filled, the one shown ringed (pickable rungs
+		# are buttons: filled and outlined on hover)
+		var fill := Color(TrainPanel.HIGHLIGHT, 0.22) if cur else Color(0, 0, 0, 0)
+		var edge := TrainPanel.HIGHLIGHT if shown else Color(0, 0, 0, 0)
+		var normal := Style.box(fill, 5, Vector2(4, 1 if pickable else 0))
+		normal.border_color = edge
+		normal.set_border_width_all(1 if edge.a > 0.0 else 0)
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", normal)
+		box.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.tooltip_text = tooltip
+		box.add_child(line)
+		if pickable:
+			var hover := Style.box(Color(TrainPanel.HIGHLIGHT, 0.34) if cur else Color(Style.GRAY_2, 0.8), 5, Vector2(4, 1))
+			hover.border_color = Style.INK_SOFT
+			hover.set_border_width_all(1)
+			box.mouse_filter = Control.MOUSE_FILTER_STOP
+			box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			box.mouse_entered.connect(func(): box.add_theme_stylebox_override("panel", hover))
+			box.mouse_exited.connect(func(): box.add_theme_stylebox_override("panel", normal))
 			if not cur:
-				l.tooltip_text += "
-
-Click: this rung's episodes with the current policy (its goals on the number keys)."
+				box.tooltip_text += "\n\nClick: this rung's episodes with the current policy (its goals on the number keys)."
 			elif shown_stage != str(rungs[i]):
-				l.tooltip_text += "
-
-Click: back to this rung's own episodes."
-			l.gui_input.connect(func(ev: InputEvent):
+				box.tooltip_text += "\n\nClick: back to this rung's own episodes."
+			box.gui_input.connect(func(ev: InputEvent):
 				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 					rung_picked.emit(pick))
-		if shown:
-			var ring := PanelContainer.new()
-			var sb := Style.box(Color(0, 0, 0, 0), 5, Vector2(4, 0))
-			sb.border_color = TrainPanel.HIGHLIGHT
-			sb.set_border_width_all(1)
-			ring.add_theme_stylebox_override("panel", sb)
-			ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			ring.add_child(l)
-			into.add_child(ring)
-		elif cur:
-			var box := PanelContainer.new()
-			box.add_theme_stylebox_override("panel", Style.box(Color(TrainPanel.HIGHLIGHT, 0.22), 5, Vector2(4, 0)))
-			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			box.add_child(l)
-			into.add_child(box)
-		else:
-			var m := MarginContainer.new()
-			m.add_theme_constant_override("margin_left", 4)
-			m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			m.add_child(l)
-			into.add_child(m)
+		# a 2 px gap under each row, so neighbouring hover boxes stay apart
+		var m := MarginContainer.new()
+		m.add_theme_constant_override("margin_bottom", 2 if pick_rungs else 0)
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		m.add_child(box)
+		into.add_child(m)
 	return p
 
 
