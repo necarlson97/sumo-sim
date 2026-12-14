@@ -12,6 +12,8 @@
 // vertices; obj_pos stays where it was, so bruises ride the skin.
 shader_type spatial;
 render_mode specular_disabled;
+#define LOOK_GRADIENT
+#define LOOK_FLUSH
 #include "res://look.gdshaderinc"
 #include "res://skin.gdshaderinc"
 
@@ -42,7 +44,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 base = albedo;
+	vec3 base = look_flush_at(albedo, obj_pos.y);
 	if (bruise_count > 0) {
 		float d = 1e3;     // signed distance into the nearest bruise's edge (< 0 inside)
 		for (int i = 0; i < bruise_count; i++) {
@@ -55,7 +57,7 @@ void fragment() {
 		}
 		float aa = max(fwidth(d), 1e-5);
 		float e = max(aa, bruise_blur);
-		base = mix(bruise_color, albedo, smoothstep(-e, e, d));
+		base = mix(bruise_color, base, smoothstep(-e, e, d));
 	}
 	if (swell_at.w > 0.0) {
 		float along = dot(obj_pos - swell_at.xyz, swell_dir.xyz);    // < 0 past the joint end
@@ -63,6 +65,7 @@ void fragment() {
 		base = mix(base, swell_color.rgb, k * swell_at.w);
 	}
 	base = skin_tint(base, shade, skin_press);
+	LOOK_GRADIENT_APPLY(base);
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	vec3 c = base * (1.0 + grain * (n - 0.5) * 2.0);
 	ALBEDO = c;

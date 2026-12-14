@@ -387,7 +387,34 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 	var q: Array = g["quat"]
 	var p: Array = g["pos"]
 	mi.transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
+	flush_core(mi, str(g["name"]))
 	return mi
+
+
+## How far out toward a hand or foot each limb geom reaches (0 the core .. 1),
+## at its joint end and its far end: toon.gdshader's skin flush (look_core).
+const FLUSH_CORE := {
+	"upper_arm": Vector2(0.0, 0.45), "forearm": Vector2(0.45, 0.9), "hand": Vector2(1.0, 1.0),
+	"thigh": Vector2(0.0, 0.45), "shin": Vector2(0.45, 0.9), "foot": Vector2(1.0, 1.0),
+}
+
+
+## Hands replay geom `mi` (named like a_forearm_l, in its body's frame, the
+## joint at the body's origin) its flush range along its mesh's Y.
+static func flush_core(mi: MeshInstance3D, gname: String) -> void:
+	var kind := gname.substr(gname.find("_") + 1)
+	for side in ["_l", "_r"]:
+		kind = kind.trim_suffix(side)
+	if not FLUSH_CORE.has(kind):
+		return
+	var r: Vector2 = FLUSH_CORE[kind]
+	if not mi.mesh is CapsuleMesh or r.x == r.y:
+		mi.set_instance_shader_parameter("look_core", Vector4(r.y, r.y, 0, 0))
+		return
+	var h: float = (mi.mesh as CapsuleMesh).height / 2.0
+	var down := (mi.transform * Vector3(0, -h, 0)).length() < (mi.transform * Vector3(0, h, 0)).length()
+	var near := Vector2(r.x, r.y) if down else Vector2(r.y, r.x)    # (-Y end, +Y end)
+	mi.set_instance_shader_parameter("look_core", Vector4(near.x, near.y, h, 0))
 
 
 # ---------------------------------------------------------------------- skin

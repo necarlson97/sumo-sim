@@ -125,6 +125,21 @@ ropes with `--sagari=auto|stiff|rope|mixed|none` (Z cycles). `auto`, the default
 none on in training replays, and in bouts stiff ones on sanyaku and up (by roster rank)
 and ropes on everyone else.
 
+**Gradient and grain** (after Going Under; `look.gdshaderinc` bottom, `look.gd` autoload `Look`): one pass for
+every shader that includes look, its knobs the `look_*` global shader parameters in project.godot. **Grain**:
+`look_shade` is a macro (it adds light()'s FRAGCOORD) whose light / shade edge, and a directional light's cast
+shadow edge, become film-grain specks (each pixel fully lit or shaded, screen space, `look_grain_px` 2.2 px clumps);
+a directional light's shadow floor (1 - shadow_opacity) reaches the shader as its `light_specular` (look.gd sets it
+on every DirectionalLight3D; read as SPECULAR_AMOUNT), so full shadows stay solid. **Gradient** (`#define
+LOOK_GRADIENT`: toon, kesho, wraps): each object deepens toward its bottom in OKLab (`look_grad` dL, chroma x(1+y),
+hue turn, curve; measured off the references: ~-0.03 L, +12% chroma, -4° hue at the bottom), over its mesh's box
+(look.gd gives every mesh `look_box_c` / `_h` as it enters the tree) or a whole figure's world height
+(`Look.figure(parts)`: replay_viewer, posed_wrestler, portrait). **Flush** (`#define LOOK_FLUSH`, toon): skin
+turns pinker toward the hands and feet (`Style.FLUSH_CORE` per limb geom, `look_core`; greys untouched).
+`--grain=K --grain-px=PX --gradient=K --flush=K` (0 off) and `--look-set=grain_spread=1.5;grad=-0.04,0.12,-0.07,1.6`.
+Not yet on: the crowd (MultiMesh, posed in its vertex shader) and venue shaders' gradient (stone, foliage, ...: they
+get the grain only). Stills to compare: `runs/look_pass/`.
+
 **F3 in any scene** opens the scene switcher (`scene_switcher.gd`, autoload `Switcher`): a
 filterable menu of the viewer's scenes with their defaults (live training, replay viewer / grid,
 showcase, montage, world map, banzukes, dohyo-iri, parade, the newest interview, announcer

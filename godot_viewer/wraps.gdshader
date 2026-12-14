@@ -5,6 +5,7 @@
 // constant fract(UV.y * turns + UV.x).
 shader_type spatial;
 render_mode specular_disabled;
+#define LOOK_GRADIENT
 #include "res://look.gdshaderinc"
 #include "res://skin.gdshaderinc"   // rides the skin beneath it
 
@@ -33,6 +34,7 @@ void fragment() {
 	float on_line = 1.0 - smoothstep(line_width - aa, line_width + aa, d);
 	float n = look_noise(obj_pos * 140.0) * 0.6 + look_noise(obj_pos * 30.0) * 0.4;
 	vec3 c = mix(albedo, line, on_line) * (1.0 + grain * (n - 0.5) * 2.0);
+	LOOK_GRADIENT_APPLY(c);
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

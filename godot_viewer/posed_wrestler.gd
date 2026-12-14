@@ -107,6 +107,7 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup(info, TICK, int(LOOP / TICK) + 1, pivots)
+	Look.figure(geoms.values().map(func(e): return e[0]))     # one top-down gradient over the body
 	hair = BodyHair.new()
 	add_child(hair)
 	hair.setup(geoms, BodyHair.style_of(info["name"]))

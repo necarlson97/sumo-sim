@@ -929,6 +929,8 @@ func _build(data: Dictionary, path: String) -> bool:
 			breath_pivots[prefix].append([pivot, Breath.DEPTH[part]])
 		else:
 			bodies[int(g["body"])].add_child(mi)
+	for pre in kinds:     # each wrestler's (or prop's) parts share one top-down gradient
+		Look.figure((kinds[pre] as Dictionary).values().map(func(e): return e[0]))
 	_build_faces(data, breath_pivots)
 	if Style.ink_on and not has_node("InkView"):
 		var iv := InkView.new()     # (it stays across replays: it picks up every inked part as it comes)

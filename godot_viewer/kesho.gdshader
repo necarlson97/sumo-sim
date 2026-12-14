@@ -6,6 +6,7 @@
 // along the hem. Vertex COLOR.r is 1 on the front face, 0 on the back / edges.
 shader_type spatial;
 render_mode specular_disabled, cull_disabled;
+#define LOOK_GRADIENT
 #include "res://look.gdshaderinc"
 
 uniform vec3 belt : source_color = vec3(0.3, 0.3, 0.6);
@@ -62,6 +63,7 @@ void fragment() {
 	}
 	float n = look_noise(obj_pos * 90.0) * 0.6 + look_noise(obj_pos * 14.0) * 0.4;
 	c *= 1.0 + grain * (n - 0.5) * 2.0;
+	LOOK_GRADIENT_APPLY(c);
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.0);

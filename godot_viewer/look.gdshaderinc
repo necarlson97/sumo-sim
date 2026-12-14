@@ -17,14 +17,10 @@ float look_noise(vec3 p) {
 	               mix(look_hash(i + vec3(0, 1, 1)), look_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
-// 0 in full light .. 1 in full shade: a wrapped lambert squeezed into a soft
-// step, darkened further (but never fully) by cast shadows.
-float look_shade(vec3 normal, vec3 light, float attenuation, float softness, float shadow_depth) {
-	float wrap = dot(normal, light) * 0.5 + 0.5;
-	float lit = smoothstep(0.5 - softness, 0.5 + softness, wrap);
-	lit *= mix(1.0, attenuation, shadow_depth);
-	return 1.0 - lit;
-}
+// look_shade(normal, light, attenuation, softness, shadow_depth), 0 in full
+// light .. 1 in full shade: a wrapped lambert squeezed into a soft step,
+// darkened further (but never fully) by cast shadows, its edges grained. A
+// macro for look_shade_at (below), which needs light()'s FRAGCOORD.
 
 // Adds one light's contribution `c` (what would go on DIFFUSE_LIGHT) from a
 // light() function. A local light marked as capped (light_specular 0.25, so
@@ -68,3 +64,131 @@ float look_reach_at(float attenuation, bool directional, float amount, float ndl
 	}
 	return look_reach(attenuation, directional);
 }
+
+// ------------------------------------------------- gradient and grain (look.gd)
+// One pass for every shader that includes this file, its knobs global shader
+// parameters (project.godot [shader_globals]; look.gd sets them from the flags
+// --grain=K --gradient=K --flush=K --look-set=name=v;...):
+//  * grain: look_shade's light / shade edge (and a directional light's cast
+//    shadow edge) becomes a density of film-grain specks, each pixel fully lit
+//    or fully shaded, so the edge stays two-tone with no blended midtones.
+//    Screen space, still: a speck's size never changes with distance.
+//  * gradient (LOOK_GRADIENT, a shader opts in): each object deepens toward its
+//    bottom in OKLab (a little darker, more chroma, hue turned a little), most
+//    of it in the lower part, after Going Under's shirts and chairs. Top and
+//    bottom are the mesh's box in world height (look.gd hands every mesh its
+//    box), or a whole figure's (look.gd figure(): a wrestler's parts share one).
+//  * flush (LOOK_FLUSH, skin): toward the hands and feet the skin turns a
+//    little pinker, by a 0 (core) .. 1 (extremity) value per part (look_core).
+
+global uniform float look_grain;          // 0 the old smooth edge .. 1 all grain
+global uniform float look_grain_px;       // px: a speck's size
+global uniform float look_grain_spread;   // the edge's band, times the shader's softness, when grained
+global uniform vec4 look_grad;            // at an object's bottom: x dL, y chroma (x 1+y), z hue (rad), w curve
+global uniform float look_grad_k;         // the gradient's strength (0 off)
+global uniform vec4 look_flush;           // at the extremities: x da, y db, z dL (OKLab), w curve
+global uniform float look_flush_k;        // the flush's strength (0 off)
+
+float look_grain_at(vec2 frag) {
+	vec2 p = frag / max(look_grain_px, 0.25);
+	// clumps a speck across, with finer ones in them (no per-pixel term: that
+	// reads as a retro dither, not film grain)
+	float n = look_noise(vec3(p, 0.5)) * 0.7 + look_noise(vec3(p * 2.07 + 7.1, 3.5)) * 0.3;
+	return clamp((n - 0.5) * 2.6 + 0.5, 0.002, 0.998);   // stretched toward an even spread
+}
+
+float look_grained(float v, float g) {
+	return mix(v, v > g ? 1.0 : 0.0, look_grain);
+}
+
+// look_shade with the grain: callers write look_shade(NORMAL, LIGHT, ATTENUATION,
+// softness, shadow_depth) in light(), and the macro below adds the pixel, and
+// for a directional light the floor its shadow's attenuation sits on (1 -
+// shadow_opacity, which look.gd hands each directional light as its
+// light_specular, read back here as SPECULAR_AMOUNT (not doubled for a
+// directional light, unlike a local one's; these shaders draw no specular), so only the shadow's edge is grained, between floor and 1. A
+// local light's attenuation is its falloff too, which stays smooth.
+float look_shade_at(vec3 normal, vec3 light, float attenuation, float softness, float shadow_depth, vec2 frag, float floor_at) {
+	float g = look_grain_at(frag);
+	float soft = min(softness * mix(1.0, look_grain_spread, look_grain), 0.5);
+	float wrap = dot(normal, light) * 0.5 + 0.5;
+	float lit = look_grained(smoothstep(0.5 - soft, 0.5 + soft, wrap), g);
+	float a = attenuation;
+	if (floor_at < 0.95) {
+		a = mix(floor_at, 1.0, look_grained(clamp((a - floor_at) / (1.0 - floor_at), 0.0, 1.0), g));
+	}
+	lit *= mix(1.0, a, shadow_depth);
+	return 1.0 - lit;
+}
+#define look_shade(n, l, a, s, d) look_shade_at(n, l, a, s, d, FRAGCOORD.xy, LIGHT_IS_DIRECTIONAL ? SPECULAR_AMOUNT : 1.0)
+
+vec3 look_oklab(vec3 c) {     // linear sRGB -> OKLab
+	vec3 lms = mat3(vec3(0.4122214708, 0.2119034982, 0.0883024619),
+	                vec3(0.5363325363, 0.6806995451, 0.2817188376),
+	                vec3(0.0514459929, 0.1073969566, 0.6299787005)) * max(c, vec3(0.0));
+	lms = pow(lms, vec3(1.0 / 3.0));
+	return mat3(vec3(0.2104542553, 1.9779984951, 0.0259040371),
+	            vec3(0.7936177850, -2.4285922050, 0.7827717876),
+	            vec3(-0.0040720468, 0.4505937099, -0.8086757660)) * lms;
+}
+
+vec3 look_linear(vec3 lab) {  // OKLab -> linear sRGB
+	vec3 lms = mat3(vec3(1.0, 1.0, 1.0),
+	                vec3(0.3963377774, -0.1055613458, -0.0894841775),
+	                vec3(0.2158037573, -0.0638541728, -1.2914855480)) * lab;
+	lms = lms * lms * lms;
+	return max(mat3(vec3(4.0767416621, -1.2684380046, -0.0041960863),
+	                vec3(-3.3077115913, 2.6097574011, -0.7034186147),
+	                vec3(0.2309699292, -0.3413193965, 1.7076147010)) * lms, vec3(0.0));
+}
+
+#ifdef LOOK_GRADIENT
+instance uniform vec3 look_box_c = vec3(0.0);   // the mesh's box (its own frame): centre
+instance uniform vec3 look_box_h = vec3(0.0);   // half size; zero: no gradient
+instance uniform vec2 look_span = vec2(0.0);    // world height of a figure's top, bottom (look.gd figure()); zero: the box
+
+// `c` deepened by how far down its object the point at world height `y` is.
+vec3 look_gradient_at(vec3 c, float y, mat4 model) {
+	float top, bottom;
+	if (look_span.x > look_span.y) {
+		top = look_span.x;
+		bottom = look_span.y;
+	} else {
+		float h = abs(model[0].y) * look_box_h.x + abs(model[1].y) * look_box_h.y + abs(model[2].y) * look_box_h.z;
+		if (h <= 1e-5) {
+			return c;
+		}
+		float mid = (model * vec4(look_box_c, 1.0)).y;
+		top = mid + h;
+		bottom = mid - h;
+	}
+	float k = look_grad_k * pow(clamp((top - y) / max(top - bottom, 1e-4), 0.0, 1.0), look_grad.w);
+	if (k <= 0.0) {
+		return c;
+	}
+	vec3 lab = look_oklab(c);
+	float turn = look_grad.z * k;
+	lab.yz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * lab.yz * (1.0 + look_grad.y * k);
+	lab.x += look_grad.x * k;
+	return look_linear(lab);
+}
+// In fragment(): deepens `c` (an albedo) in place.
+#define LOOK_GRADIENT_APPLY(c) c = look_gradient_at(c, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y, MODEL_MATRIX)
+#endif
+
+#ifdef LOOK_FLUSH
+instance uniform vec4 look_core = vec4(0.0);    // x core at the mesh's -Y end, y at its +Y end, z half length (0: x all over)
+
+// Skin `c` flushed by how far out toward a hand or foot its mesh's point at height `y` (own frame) is.
+vec3 look_flush_at(vec3 c, float y) {
+	float core = look_core.z > 0.0 ? mix(look_core.x, look_core.y, clamp(y / look_core.z * 0.5 + 0.5, 0.0, 1.0)) : look_core.x;
+	float k = look_flush_k * pow(clamp(core, 0.0, 1.0), look_flush.w);
+	if (k <= 0.0) {
+		return c;
+	}
+	vec3 lab = look_oklab(c);
+	k *= smoothstep(0.02, 0.07, length(lab.yz));    // skins with a colour of their own: greys (props) stay grey
+	lab += vec3(look_flush.z, look_flush.x, look_flush.y) * k;
+	return look_linear(lab);
+}
+#endif

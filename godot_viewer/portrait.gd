@@ -158,6 +158,7 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			parts[part].add_child(face)
 	breath = Breath.new()
 	breath.setup({"name": info.get("name", prefix), "prefix": prefix}, TICK, int(LOOP / TICK) + 1, pivots)
+	Look.figure(kinds.values().map(func(e): return e[0]))     # one top-down gradient over the body
 	var hair := BodyHair.new()
 	root.add_child(hair)
 	hair.setup(kinds, BodyHair.style_of(str(info.get("name", ""))))
