@@ -1,4 +1,4 @@
-# Ceremonies: plan (not built)
+# Ceremonies: plan (the pose follower's stage is built, not yet trained)
 
 Pre- and post-bout rituals, for filming. They have nothing to do with winning a
 bout. They could be canned animations, but the point of the project is watching
@@ -70,6 +70,25 @@ over); during a clip the walk command is zero.
 So one policy does every ritual, chaining is two clips joined with a blend, and a new
 ritual is a new clip, not a new observation layout.
 
+**Built (2026-12-12)** (`sumo/choreo.py`, env `POSE_OBS`, layout `v17_pose`): the pose is
+written in the action's own units, the 27 `choreo.POSE_DIMS` (hand / foot / head targets,
+the feet's turn, twist, gaze, pelvis pitch, grips), so it scales to every body as the action
+does and copying it into the action is an identity. The care mask has 8 groups
+(`choreo.GROUPS`: hand l / r, foot l / r, head with gaze, trunk (twist, pelvis pitch), grip
+l / r). Both are shown now and 0.25 and 0.5 s ahead (`LOOKAHEAD`): 105 inputs. Hip height
+goes through the height block and where to stand / face through `C_GOAL` / `C_FACE`, the
+inputs crouch_walk and goto_facing taught. A `choreo.Sequence` is keyframes (a pose on some
+groups, the time it is reached, how long the move into it takes, smoothstep; optional height,
+goal and facing relative to the start); `Sequence.mirrored()` for the mirror check.
+
+The layout is **not yet today's**: `OBS_LAYOUT` stays `v16_self_segs` unless
+`$SUMO_OBS_LAYOUT=v17_pose`, so the live ladder (which re-reads the code every chunk) is
+untouched until the switch lands between A/B verdicts. Training the branch doesn't need the
+switch (`choreo.ps1` sets the variable); running it inside a bout does. At the switch: the default becomes
+v17, the env var goes, the goldens are rewritten (every observation gains the zero block),
+and the live line's next chunk widens with zero weights on the new inputs (behaviour
+unchanged; `check_layouts.py` round-trips every layout into it).
+
 ### Training data: random sequences as well as authored clips
 
 About half the episodes are **random reachable pose sequences** (random targets within
@@ -84,36 +103,68 @@ How closely each masked target is tracked (an exp kernel on the error, per effec
 plus the usual balance terms. Losing as usual (any non-sole touch), except where a clip
 puts the hands down (the end of stand -> shikiri, the salt bucket).
 
+Built (`stages.Choreo`): `alive` 0.2; tracking 1.0 x the mean over masked hands / feet / head
+of exp(-(err / 0.1 m)^2) and exp(-(err / 0.3 m)^2), half each, err from the effector to where
+the pose's target decodes (heading frame, as `Wrestler.set_action` decodes it, the gait's
+offsets included); grips 0.2; hip height 0.3 (crouch_walk's sigma); standing near the start
+spot facing the asked way 0.2; balance and head over the feet 0.1 each; the shared posture
+costs. Twist, gaze, pelvis pitch and the feet's turn are not paid yet: imitation carries them.
+Success: stayed up, and the mean tracking over steps with something masked is at least 0.6.
+The wide kernel is there because the base policy, helped, holds its hands 0.1-0.3 m off the
+targets (its arm effort low, the hands sagging): the narrow kernel alone paid ~0 there.
+
 ### Warm start by imitation
 
-As `scripts/warm_start_walk.py` does for the walk command: clone "copy the command's
-targets into the action" first, through the imitation machinery (`Stage.action_help`
-with "imitate", so the label ghosts show it; docs/hand_holds.md). PPO then only learns
-what can't be copied: staying up through the movement, effort, where the free parts go.
+Through the hand-hold rather than a separate cloning pass: `hand_hold_prior` is the pose
+itself on its masked dims, blended in at the hand-hold dial (full at difficulty 0, gone by
+0.5) and declared "imitate" (`help_check.py` passes), so helped steps leave the pose as the
+imitation target and the label ghosts show it. PPO then only learns what can't be copied:
+staying up through the movement, effort, where the free parts go.
 
 ### Per body
 
-Clips are in the heading frame, scaled per body as `shikiri_for` scales the shikiri
-pose. Shiko's lift height and stance width come per body from a **shiko lab** like the
-shikiri lab (`shikiri_lab.py`): a static solve for a pose each body can hold on one
-foot, so heavy bodies get a lower shiko (as heavy rikishi do), then a physics check.
-The same check flags authored keyframes no body can hold before any training.
+Clips are in the action's units, so in the heading frame and scaled per body as the
+action is (`TARGET_POS` / `TARGET_NEG` x the body's height and limbs). Shiko's lift is a
+dial, `lift` (0.05 -> 1 of `choreo.SHIKO_Z`, the step out growing as its square root), so
+difficulty 0 is lifting a foot a centimetre or two. **No shiko lab** (decided 2026-12-12):
+the care mask leaves the pelvis and standing leg to the policy, so there is no per-body pose
+to solve, and the hard part, a heavy body stamping from height, is dynamic, which a static
+solve doesn't cover. If one body stalls at a lift the others climb past, a static check
+(the shikiri lab's solve) answers "can't" versus "hasn't learned yet" then.
 
 ## Where it trains: a branch, not the ladder
 
-A **branch run** from the policy as it passed `goto_opponent`, just before the drills
-(`runs/milestones/<wrestler>/passed_goto_opponent/`, or a newer live snapshot that still
-holds `goto_opponent`), rehearsing `goto_facing`, `recover` and `crouch_walk` so the walk,
-the catch footstep and the crouch stay. It's a separate policy: the fight line never sees
-it, so no interference and no capacity shared with it.
+A **branch run** rehearsing `goto_facing`, `recover` and `crouch_walk` so the walk, the
+catch footstep and the crouch stay. It's a separate policy: the fight line never sees it,
+so no interference and no capacity shared with it.
+
+Its base is the multi-expert student **xF** (`runs/distil_v1/students/xF/latest.zip`), not
+the `passed_goto_opponent` milestone: that one is from 2026-11-19, before the body was made
+human (`body_tune.HUMAN`), and on the old MLP. xF is the current architecture (fresh
+net, which can still learn new inputs: docs/capacity.md), on the human body, distilled from
+the policy that had passed every rung up to drills_simple and held them (its retention:
+docs/multi_expert.md). Base check (2026-12-12, 6 episodes per type): unhelped it never falls
+and ignores the pose (tracking ~0.05, the block's weights zero); with the pose copied into
+its action it falls in most shiko and random episodes, its balance not yet following the
+moving limbs: what training has to add. **xF has lost goto_facing** (0 of 12, 11 stalled:
+the rung was retired 2026-12-03 and left out of the distillation), whose goal and facing
+inputs choreo uses (the place pay, the salt clip's turn): the recipe rehearses it, which
+should reteach it; watch its rehearsal success in the first block. A training smoke run
+(60k steps, 2026-12-12) ran end to end: xF widened into v17, the pose inputs measured as they
+began to vary, imitation, mirror and per-type dials on.
+
+`scripts\choreo.ps1 [-Steps 10e6] [-Run median_choreo]` trains a block (`train.py --stage
+choreo`, from xF the first time, its own latest.zip after; the live recipe: imitate 1,
+mirror 1, kl-lr 0.01, min-log-std ln 0.1, long-memory normalizers; dials `hand_hold=1:-1,
+amp=0.3:1, lift=0.05:1, speed=0.5:1, body=1:1`, adapted per episode type).
 
 One stage, `choreo`, with difficulty dials rather than separate simple / advanced rungs:
 clip speed, the shiko lift height and hold time, the crouch depth of a reach, the
 authored clips' share. (Split into two rungs only if the dials don't carry it.) The
 post-bout settle is a second rung on the same branch.
 
-Training runs beside the ladder on the same 16 cores: side by side each runs at about
-half speed.
+Training runs on the same 16 cores as the ladder: side by side each runs at about half
+speed, so the branch gets the machine in blocks, between A/B verdicts, the ladder stopped.
 
 ## The choreographer
 
@@ -206,15 +257,219 @@ About a week of calendar time for a first ritual policy without shiko.
 
 ## Order
 
-1. The post-bout play-on with the fight policies (viewing only): see what bouts' ends
-   look like and how much the settle rung matters.
-2. Shiko prototype (the shiko lab, one-leg balance, its difficulty) on the branch.
-3. Clip format, the command block with its care mask, the tracking reward, random
-   sequences; a few clips (stand, arms behind, bow, stand -> shikiri).
-4. Warm start, then PPO on `choreo` from the `goto_opponent` milestone.
-5. The rest of the clips (keyframes saved from the pose library, `pose_library.tscn`);
-   props and fx in the viewer (salt, envelopes, the mawashi slap).
+1. ~~The post-bout play-on with the fight policies (viewing only)~~ (built 2026-12-12).
+2. ~~Clip format, the command block with its care mask, the tracking reward, random
+   sequences; the first clips~~ (built 2026-12-12: shiko, salt, clap, slap, bow,
+   chiri-chozu, arms behind; their values are first guesses, to tune on watching them).
+3. The first block of `choreo` training (`scripts\choreo.ps1`, which sets the layout
+   itself) when the machine is free; shiko's lift and goto_facing's rehearsal the first
+   things to watch.
+4. The switch to layout v17 as today's, between A/B verdicts: needed before the
+   choreographer drives a body inside a bout (the env makes today's layout only).
+5. Tune the clips on replays (the choreo lab, below, first); props and fx in the viewer (salt, envelopes, the mawashi
+   slap); the clip's pose drawn in the viewer (ghosts) on unhelped steps too.
 6. The choreographer and `Ritual` role; pre-bout stitched into a `Bout`, the seam checked.
 7. The settle rung from the bout-end snapshot bank; the `Settle` role.
 8. The prize scene (fade in, envelopes, bow); a showcase adapter, so rituals can be
    called live.
+
+## The choreo lab (watching the clips without a policy)
+
+`scripts\choreo_lab.py --record` plays every clip (and `--random N` random sequences) on a
+puppet that follows each pose exactly: the pose put into the action, decoded with the gait's
+posture for the asked hip height, the wrestler's own IK run to convergence and set straight
+into the joints, the pelvis placed (eased toward the asked spot and facing) and lowered until
+a sole rests on the clay. No physics, so it shows timing and shape, not balance. Each frame
+also records how far the IK fell short of every asked hand, foot and head, the hands' reach
+clamp included. `res://choreo_lab.tscn` plays them (records them itself if there are none)
+with the pose's exact targets as reach ghosts (only the parts it sets; a line from the part to
+its ghost where the IK falls short) and a timeline: a lane per care group (coral where short by over 5 cm, grips dark while
+closed), the keyframes and their moves, and the hip height.
+
+First look (median body, lift 1, 2026-12-12): every clip asks past the body's reach.
+`HANDS_ON_THIGHS` asks the hands ~1 m below the shoulders (45 cm past reach; it should rest
+them on the thighs), the slap's belly and salt's bucket reach likewise, shiko's lifted foot
+is 31 cm short of 0.58 m (the leg rises forward, knee up, not out to the side), and the bow's
+head 32 cm. Retuning the clip values here comes before the first training block, so it
+doesn't learn to chase targets it can't reach.
+
+## Clips from video (motion capture)
+
+Real footage gives what the authored clips lack: reach, timing and holds a body can do.
+`sumo/choreo_mocap.py` turns a video-to-mocap tool's output into a `choreo.TrackSequence` (a
+dense clip: pose values, care mask and hip height at 30 Hz, played by interpolation, saved as
+`data/choreo_mocap/<name>.json`), retargeted by directions as `sumo/run_starts.py` fits its
+starts: legs, arms and neck along the clip's bones over this body's lengths, the trunk's lean
+and twist from the clip's chest frame (half the lean into the pelvis's pitch), hip height
+against the clip's standing height; then into the action with the gait's offsets for that
+height, clipped to -1..1, reporting how much was clipped (what the clip asks past the action's
+range). A foot's group is on only while it is off the clay (plus 0.25 s), as in the authored
+shiko, so the standing foot's balance stays the policy's (`--feet always` sets both).
+
+```
+.venv\Scripts\python.exe scripts\mocap_clip.py FILE.bvh --bones                 # joints found
+.venv\Scripts\python.exe scripts\mocap_clip.py FILE.bvh --name shiko_mocap [--start S --end S] [--mirror]
+.venv\Scripts\python.exe scripts\choreo_lab.py --record --clips shiko --mocap data\choreo_mocap\shiko_mocap.json
+```
+
+FILE is a BVH (any rotation order, position channels on any joint, units and up axis its own;
+names from Mixamo, SMPL / SMPL-X and Blender-style rigs are found, `--map point=joint,...` for
+others) or an FBX's bones dumped by `scripts/mocap_dump.gd --all`. Not taken from the clip:
+gaze (asked straight ahead), foot roll, grips, where to stand (the clip stays on its spot).
+Tested without footage by `--synth OUT.bvh [--body B] [--yup]` (an authored clip played by the
+puppet, written as a BVH) and `--check`: back on the same body the effectors land within
+0.2-1.5 cm (median); the worst moments are where the source pose was itself past the action's
+range (the puppet's lifted foot turned past FOOT_RANGE), which the report flags.
+
+### The shiko pilot (2026-12-12)
+
+Footage: Amita Sumo Dojo's "Shiko - leg lift" (youtu.be/YLvHesbDZUQ), split screen, side view left and
+front view right, in sync; cut with yt-dlp + ffmpeg into `runs/mocap_video/YLvHesbDZUQ/` (gitignored;
+`NOTES.md` there lists the clips: 81-89.5 s one lift, 154.5-173.5 s lifts both sides, no captions).
+
+RGB MoCap is installed at `F:\tools\RGBMoCap` (`tools\git_bootstrap.ps1`, what install.cmd runs, ~13 GB of
+runtimes; its Blender download is refused by blender.org to scripts, so the same zip, hash-checked, came
+from the NLUUG mirror into `.setup\bootstrap-git\support-downloads\blender-4.5.0.zip`). GVHMR's weights
+by `RGBMoCapCLI.cmd models download KEY` (yolo, person_reid, gvhmr, hmr2, vitpose, footmr,
+vitpose_wholebody); YOLO's Google Drive copy hit its quota, so Ultralytics' v8.1.0 `yolov8x.pt` (the pinned
+hash) via `models import yolo`; SMPL-X v1.1 (`models_smplx_v1_1.zip`, registration) via
+`models import smplx ...SMPLX_NEUTRAL.npz` (not AMASS's `smplx_locked_head.tar.bz2`: the app only checks
+the size). PVA-Net (HTD refinement, 3 GB on Google Drive) failed on quota: retry `models download pva`.
+It runs beside the ladder on the 2070 (8 GB). All command line (PowerShell, in `F:\tools\RGBMoCap`):
+
+```
+.\RGBMoCapCLI.cmd reconstruct CLIP.mp4 --model gvhmr --project PROJ --camera static --no-htd --footmr --no-handflow --correction --mode flat --auto-floor --foot-lock --json
+.\RGBMoCapCLI.cmd export PROJ --model gvhmr --format bvh --bvh-profile generic --output OUT.bvh --overwrite
+.\RGBMoCapCLI.cmd preview PROJ --model gvhmr --output PREVIEW.mp4
+```
+
+Results (81-89 clip, median body):
+- **Side view fails** for shiko: the lifted leg is the far one, hidden behind the body, and GVHMR keeps
+  both feet down. Use the front view (or a three-quarter one) for anything moving sideways.
+- **Front view works**: lift, hold and stamp, the hand pressing the standing knee and the lean all
+  read right in the preview. `data/choreo_mocap/shiko_mocap.json`.
+- What the real shiko asks past our action's range: hips down to **0.44** of standing (the action's
+  floor is 0.6), the lifted foot out to **~2x** the foot target's outward range (ankle 1.2 m up,
+  above the hips; the authored `SHIKO_Z` is 0.58 m), the feet's toe-out yaw past `FOOT_RANGE`
+  (0.6 rad) half the time.
+- On the puppet at the lift's peak the mocap shiko reaches its foot and hands (right hand 6 cm
+  short) where the authored one misses hands by 24 / 45 cm and the foot by 31 cm. The head
+  misses by 31 cm: the wrestler leans his trunk sideways over the standing leg, which the action
+  can't ask (twist and pitch only).
+
+Next: the second clip (both sides) and a mirrored copy; decide whether the action should
+reach this far (a deeper hip floor, a wider foot box, more toe-out, a trunk roll) or the clip be
+scaled into it; then a `CLIPS` entry for the track and the lift / speed dials on it.
+
+### What the high shiko needs (2026-12-12)
+
+The high shiko (the lifted ankle above the hips) is the one we want, so both the body and the policy
+have to reach it. `scripts\mocap_reach.py FILE.bvh [--rot-weight W] [--wide joint=lo:hi,...] [--replay DIR]`
+hands the clip's unclipped targets straight to the wrestler's IK (plan()'s solve, run to convergence,
+two starts a frame) on four variants; median body, 81-89 front clip, the lifted (left) foot's worst miss:
+
+| variant | lifted foot | head | what stops it |
+|---|---|---|---|
+| base | 99 cm | 31 cm | the IK solves with the pelvis level; hip abduction (57 deg) |
+| pelvis rolled as the clip's | 46 cm | 2 cm | hip abduction, hip rotation (40 deg) |
+| hips widened, pelvis level | 100 cm | 31 cm | without the roll the hip alone can't lift it |
+| rolled + widened | 18 cm (0 with the feet's turn weighted 0.1) | 2 cm | the feet's toe-out against their place (below) |
+
+The clip's pelvis rolls up to 57 deg (the trunk leans the same way: the head comes with it, no separate
+lean needed). Rolled and widened, it uses hip abduction to 91 deg, hip rotation to 57 deg, flexion to 92 deg,
+knees to 112 deg. So the body needs (1) the pelvis to roll, which is already free physically (it's the
+root): only the IK's frame and the action can't ask for it, and (2) wider hips: abduction 1.0 -> 1.6 rad,
+rotation +-0.7 -> +-1.0 rad. These are this rikishi's own (a measurement of a human); clinical norms are
+lower (~45 deg each), sumo's matawari training is what makes the difference. The last 18 cm (deep squat
+frames only) is plan()'s damped least squares weighing 1 rad of a foot's turn as 1 m of its place: asked
+70 deg of toe-out, it gives up place; with the turn weighted 0.1 every frame lands.
+
+What the live policy does near each limit (drills_advanced + its rehearsals, sampled, 768-1024 steps a
+stage): it never acts past +-1 on the foot targets, the feet's yaw or the hip-height action, so widening
+those is exact for it; it asks a hip height under 0.6 on <=0.1% of steps (recover, 0.59); its IK sits on
+hip abduction's limit 0-5% of steps (pull, lift most) and rotation's 0-8%, while the body itself is at
+those stops 0-0.2% / 1-7%. Pelvis pitch is pinned at -1 15-66% of the time (not needed for shiko: left alone).
+
+**Recommended, in order** (the first two exact for the live policy, checked by the goldens):
+
+1. **Pelvis roll as an action** (`A_ROLL`, 36 -> 37 wide, +-1.0 rad): plan() solves with the commanded
+   pitch *and* roll, as the pitch already works (driving the legs to that shape with the feet planted is
+   what rolls the pelvis); decoded, filtered and slewed like the pitch; its sign flips in the mirror;
+   in the choreo pose's trunk group (layout `v17_pose` isn't live, so `N_POSE` 27 -> 28 is free). Older
+   36-wide policies load with a zero output row for it (mean 0: no roll, exactly today's), the reverse of
+   the 38 -> 36 slice; each MoE expert's head the same.
+2. **Action caps past +-1** where the clip needs them, same scale (so +-1 means what it does now): feet up
+   to +2.2 and outward to +1.8, the feet's yaw +-2.0 (69 deg); `HEIGHT_MIN` 0.6 -> 0.42 with
+   `data/crouch_postures.json` given rows below 0.6 (appended; the rows above unchanged). The policy already
+   outputs up to `ACTION_LIMIT` 4; set_action's `clip(a, -1, 1)` becomes per-dim caps (also hold_action,
+   label ghosts, posture.py, the converter).
+3. **Wider hips** (abduction 1.6, rotation +-1.0 rad): not exact (the IK's limit binds on up to 8% of
+   drills_advanced steps), so through the A/B queue: phase 2 (cost to the rest, full recipe) and probation.
+   Put the ranges in `BodyTune` so B's frozen policies keep `PAST`'s.
+4. Not now: the IK's foot-turn weight (changes every solve; costs only the deep squat's last 18 cm).
+
+Then convert the clip again with the new caps, check it in the choreo lab, and hold its peak pose under
+physics (posed, PD at full effort, as the shikiri lab's refine) before training: whether the stance leg
+can carry a 57 deg roll with the other leg 1.2 m up is strength and balance the puppet doesn't judge.
+
+**Done (2026-12-12):**
+
+1. `A_ROLL` (action 36, `PELVIS_ROLL_RANGE` 0.6 rad a unit, capped at +-1.7: ~58 deg; + lifts the left hip):
+   plan() solves with the pelvis at `rotx(roll) @ roty(pitch)` (the old quaternion to the bit at roll 0),
+   filtered and slewed with the pitch, negated in the mirror (`mirror.ACT`, check_mirror's state), in the
+   choreo trunk group (`N_POSE` 28, `POSE_OBS` 108). posture / run_starts / shikiri hold it at 0 in their solves.
+   The jerk cost keeps its mean over the 36 older dims (the roll's added at the same weight). 36-wide policies
+   load with a zero row and their Adam moments carried (`train.py _carry_adam`); the new dim's noise starts at
+   `NEW_ACTION_LOG_STD` (std 0.135, ~5 deg).
+2. Per-dim caps (`wrestler.A_LO / A_HI`, `cap_action`): feet up 2.2 / out 1.8, the feet's yaw +-2, the roll
+   +-1.7, the head sideways +-1.4 (the trunk over the stance leg asked -1.32), `HEIGHT_MIN` 0.42 (A_HEIGHT down
+   to -1.45); the bound cost charges only past them. Only on the human body (`BodyTune.wide_caps`): the past
+   body keeps +-1 and 0.6, because B's frozen policies ask past +-1 all the time (feet up to 2.9 in
+   drills_simple) and relied on the clip. `data/crouch_postures.json` has rows 0.42-0.55 put in front
+   (`build_crouch_table.py --extend --grid 5`; every body reaches 0.42 statically; the rows from 0.6 up
+   byte for byte as before).
+3. Wider hips: `body_tune.HIP_WIDE` (abduction -0.5..1.6, rotation +-1.0) in `HUMAN.ranges` behind
+   `$SUMO_HIP_WIDE`, setting both the IK's clamp and MuJoCo's `jnt_range` (`SumoEnv.set_tune`, snapshotted);
+   queued as the A/B `hip_wide` (phase 2 and probation, harm rule as envs_per_proc's). The live policy with
+   it switched on goes past the old range on 13% (drills_advanced) to 60% (run) of steps.
+
+Goldens: every step line is as before except where it should differ: the imitation rows and info 37
+wide (exact once the roll column is cut, but for self-distillation's all-dims masks, which now cover the
+roll), and A's own actions past +-1 now honoured (the pinned driver asks a foot yaw of 1.09 in run's
+shikiri start, ...; exact with the caps put back). The replay digests were stale before (other work).
+
+The clip converted again (`mocap_clip.py ... --name shiko_mocap`): nothing clipped but the lifted foot's
+last 7 cm (up 2.27) and 2 deg of its yaw; the roll up to 57 deg within its cap. In the choreo lab with
+`$SUMO_HIP_WIDE=1` the puppet does the high shiko: through the lift (2.4-6 s) the lifted foot lands within
+3-12 cm of its target; misses of 15-25 cm are brief, while the hips drop fast. Not yet: holding the peak under
+physics.
+
+### Two views merged, and the footage in the lab (2026-12-14)
+
+`mocap_clip.py FRONT.bvh --side SIDE.bvh [--lag auto|N]` (`choreo_mocap.fuse`): a monocular fit misjudges
+depth along its camera's axis (the front view had the trunk 3-20 deg forward, the hips 15-26 cm behind the
+ankles, the CoM behind the feet), so forward comes from the side fit, sideways and up from the front one, in
+each fit's own median heading about its hip midpoint, scaled to the front's legs. `data/choreo_mocap/shiko_2view.json`
+(lag 0: the same frames). The clip's own balance check (`choreo_mocap.balance`: its CoM and capture point against
+its planted feet, 5 cm tolerance): out on 81% of frames from the front view alone, 17% merged (none with both
+feet down; 2-9 cm on one foot, worst at lift-off and landing); the trunk now leans 21-53 deg forward.
+
+The footage goes into the clip's info "video" (mocap_clip.py finds it beside the BVH, and the person's box
+from RGB MoCap's `tracking.npz`); `choreo_lab.py --record` cuts it into frames round the person and the lab
+shows each view beside the puppet on the clip's clock, life size (the box at the start as tall as the puppet
+then, its bottom on the clay), facing where its camera stood: 1 / 2 look from the front / side, O overlays.
+
+What the panels and a measure of the puppet's feet (`runs/choreo_lab_video/`) showed, shiko_2view, median body:
+- The planted feet slide 5-7 m over the 9 s clip, though their targets wander only 0.8-1.9 m: about three quarters
+  of it is the IK hopping between leg solutions. In the deep wide squat the leg's chain (hip flexion, abduction,
+  rotation, knee: four joints for three coordinates) sits with the hip's rotation at its stop (0.8), and from one
+  frame to the next the solve lands on another branch (abduction 0.1 -> 1.1, rotation 0.8 -> -0.4), the foot 13-19 cm
+  off its target, on half the frames (2.1-2.4 s is the worst). Not the hip envelope (off: the same) nor too few
+  iterations (12 a pass: the same): the knee's swivel about the hip-ankle line is free, and the clamp after each
+  damped step throws it across. This is the body's own IK (`Wrestler.plan`), which training uses too.
+- The rest of the slide: the puppet pins the pelvis at the centre while the clip's hips travel over the standing
+  foot (its planted foot's target spans 26 x 48 cm), and the planted feet's targets differ in height (the left
+  ~6 cm over the right): the "one foot floating".
+
+Two-wrestler moves (belt grips, lifts) are a harder case for these tools (occlusion, identity
+swaps, interpenetration) and would be start states or statistics, not targets.

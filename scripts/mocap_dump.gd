@@ -6,10 +6,16 @@ extends SceneTree
 ## hand: outside a running tree neither the AnimationPlayer nor the Skeleton3D updates.
 ##
 ##   godot --headless --path godot_viewer -s F:/godot/sumo-sim/scripts/mocap_dump.gd -- --out=F:/godot/sumo-sim/runs/mocap F:/.../assets/mocap/running.fbx ...
+##
+## `--all` dumps every bone by its own name (for scripts/mocap_clip.py, which finds the ones it
+## needs whatever the exporter called them).
 
 const BONES := ["Hips", "Spine", "Head", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase",
 	"RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "LeftHand", "RightHand", "LeftShoulder", "RightShoulder",
 	"Spine1", "Spine2", "Neck", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"]
+
+
+var all_bones := false
 
 
 func _initialize() -> void:
@@ -18,6 +24,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.substr(6)
+		elif a == "--all":
+			all_bones = true
 		else:
 			files.append(a)
 	DirAccess.make_dir_recursive_absolute(out)
@@ -51,7 +59,10 @@ func _dump(path: String, out: String) -> void:
 		print("no player/skeleton in ", path)
 		return
 	var idx := {}
-	for b in BONES:
+	if all_bones:
+		for i in sk.get_bone_count():
+			idx[sk.get_bone_name(i)] = i
+	for b in ([] if all_bones else BONES):
 		for i in sk.get_bone_count():
 			var nm := sk.get_bone_name(i)
 			if nm.ends_with(b) and (nm.length() == b.length() or nm[nm.length() - b.length() - 1] in [":", "_"]):

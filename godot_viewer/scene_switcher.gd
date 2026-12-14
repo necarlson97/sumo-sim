@@ -159,6 +159,7 @@ func _build_entries() -> Array:
 	add.call("Labs", "Shikiri lab", "shikiri_lab.tscn", [], "Records runs/shikiri_lab.json first if it's missing.")
 	add.call("Labs", "Lift lab", "lift_lab.tscn", [], "Records the set's replays first if only best.json exists.")
 	add.call("Labs", "Strike lab", "strike_lab.tscn")
+	add.call("Labs", "Choreo lab", "choreo_lab.tscn", [], "The ritual clips on a puppet; records them first if there are none.")
 	add.call("Labs", "Hit lab", "hit_lab.tscn")
 	add.call("Labs", "Dust lab", "dust_lab.tscn")
 	add.call("Labs", "Hair lab", "hair_lab.tscn")

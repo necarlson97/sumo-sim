@@ -41,9 +41,10 @@ DEFAULTS = dict(experts=8, hidden=[256, 256], gate=[512, 256], temp=1.0, expert_
 def resolve_cols(spec, layout=None) -> tuple[np.ndarray, np.ndarray]:
     """(gate columns, expert columns): observation indices, sorted. `spec` an EXPERT_INPUTS key or a
     list of block names."""
-    from .env import ACTOR_OBS_DIM, block_slices
+    from .env import block_slices
     sl = block_slices(layout) if layout else block_slices()
-    gate = np.arange(ACTOR_OBS_DIM)
+    actor = sl["priv"].start                       # (the layout's actor inputs: everything before priv)
+    gate = np.arange(actor)
     names = EXPERT_INPUTS[spec] if isinstance(spec, str) else spec
     if names is None:
         return gate, gate.copy()
@@ -52,7 +53,7 @@ def resolve_cols(spec, layout=None) -> tuple[np.ndarray, np.ndarray]:
         if n in sl:
             s = sl[n]
             cols.extend(range(*s.indices(10 ** 6)))
-    cols = np.array(sorted(c for c in set(cols) if c < ACTOR_OBS_DIM))
+    cols = np.array(sorted(c for c in set(cols) if c < actor))
     return gate, cols
 
 
@@ -76,7 +77,12 @@ class MoEExtractor(nn.Module):
         gate_cols = np.asarray(cfg.get("gate_cols")) if cfg.get("gate_cols") is not None else None
         expert_cols = np.asarray(cfg.get("expert_cols")) if cfg.get("expert_cols") is not None else None
         if gate_cols is None or expert_cols is None:
-            g, e = resolve_cols(cfg["expert_inputs"])
+            # (a policy saved before keep_cols: resolved for the layout its input width is, which a
+            # load builds it at, not today's: the newest layout of that width)
+            from .env import OBS_DIM, OBS_LAYOUTS, layout_dim
+            layout = None if feature_dim == OBS_DIM else \
+                [n for n in OBS_LAYOUTS if layout_dim(n) == feature_dim][-1]
+            g, e = resolve_cols(cfg["expert_inputs"], layout)
             gate_cols = g if gate_cols is None else gate_cols
             expert_cols = e if expert_cols is None else expert_cols
         self.register_buffer("gate_cols", th.as_tensor(gate_cols, dtype=th.long))

@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from ..body import SceneSpec
-from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, PUSH_PRIV, STRAT_K, tag_src
+from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, POSE_OBS, PUSH_PRIV, STRAT_K, tag_src
 from ..mathutil import clamp
 from ..shaping import close_all
 from ..wrestler import A_GAIT, N_ACTIONS_PRE_ROLL
@@ -457,6 +457,11 @@ class Stage:
         """The beat wrestler i is asked to play to (env.BEAT_OBS: sin, cos of its phase; all
         zero, every stage's default: none). Drills: strike's thrusts."""
         return np.zeros(BEAT_OBS)
+
+    def pose_obs(self, env, i) -> np.ndarray:
+        """The pose wrestler i is asked to follow (env.POSE_OBS, sumo/choreo.py: values and care
+        mask now and ahead; all zero, every stage's default but choreo: none)."""
+        return np.zeros(POSE_OBS)
 
     def asks_strategy(self, env, i) -> bool:
         """Does this stage pick wrestler i's strategy code (so all zero means "your

@@ -11,7 +11,8 @@ extends Node3D
 ## From the replay's "reach" (sumo/replay.py has the row layout): [{prefix, rows (per frame:
 ## hand_l, hand_r, foot_l, foot_r centres, the feet's quaternions, each limb's effort, then the
 ## head's centre, quaternion and effort)}]. Replays from before the effort was logged draw every
-## line at EFFORT_OLD; ones from before the head was (2026-12-01) have no head ghost.
+## line at EFFORT_OLD; ones from before the head was (2026-12-01) have no head ghost. A negative
+## effort hides that part's ghost on that frame (scripts/choreo_lab.py: parts its pose doesn't set).
 ## Shown for every wrestler but props, in one of four modes (`set_mode`): 0 none (the
 ## default), 1 hands and feet, 2 hands, feet and head, 3 label ghosts alone (below). B cycles
 ## them (the choice holds across replays, replay_viewer.gd `reach_mode`), `--reach=N` starts on
@@ -334,6 +335,8 @@ func update(t: float) -> void:
 			var g: Node3D = s["ghosts"][e]
 			var c: int = CENTRE[e]
 			g.visible = c + 3 <= n_row and (e != HEAD or head_on) and not labels_only   # (no head in older replays)
+			if g.visible and EFFORT[e] < n_row and float(r[EFFORT[e]]) < 0.0:
+				g.visible = false        # (a negative effort: no target for this part this frame, the choreo lab's)
 			if not g.visible:
 				continue
 			var at := Vector3(r[c], r[c + 1], r[c + 2])

@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .body import pelvis_height
-from .env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, STRAT_K
+from .env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, POSE_OBS, STRAT_K
 from .mathutil import clamp
 
 
@@ -64,6 +64,9 @@ class Role:
 
     def beat(self, env, i: int) -> np.ndarray:
         return np.zeros(BEAT_OBS)
+
+    def pose(self, env, i: int) -> np.ndarray:
+        return np.zeros(POSE_OBS)
 
     def t_left(self, env, i: int) -> float:
         return max(0.0, 1.0 - (env.t - self.t0) / self.max_time)

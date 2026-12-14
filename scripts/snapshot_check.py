@@ -13,7 +13,7 @@ Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --pol
 recording, joint loads tracked, as bout.run_bout runs them), `recover` (the recover
 stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist).
 
-    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,lift,ramp,running,lunge] [--at 0.6] [--until 8.0] [--seed 4]
+    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,lift,ramp,running,lunge,choreo_shiko,choreo_random] [--at 0.6] [--until 8.0] [--seed 4]
 
 Exits 1 on any difference.
 """
@@ -121,6 +121,11 @@ def make(case: str, args):
         env = SumoEnv("run", record=True)
         env.set_dials({"speed": 0.6})
         env.stage.force_type = "lunge"
+        return env, FrozenPolicy(args.policy)
+    if case.startswith("choreo"):     # choreo (the pose follower): choreo_shiko / choreo_random / choreo_ritual, half helped
+        env = SumoEnv("choreo", record=True)
+        env.set_dials({"hand_hold": 0.5, "lift": 0.5})
+        env.stage.force_type = case.split("_", 1)[1] if "_" in case else "shiko"
         return env, FrozenPolicy(args.policy)
     env = SumoEnv("recover", record=True)
     env.set_dials({"hand_hold": 1.0})

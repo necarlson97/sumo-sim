@@ -278,6 +278,13 @@ def _obs_map() -> SignedPerm:
             b.add(f"{who}.{what}", [3 * seg_perm[k] + c for k in range(len(OPP_SEGMENTS)) for c in range(3)],
                   [(-1.0 if c == 1 else 1.0) for _ in OPP_SEGMENTS for c in range(3)],
                   [f"{s}.{c}" for s in OPP_SEGMENTS for c in "xyz"])
+    if "pose" in block_slices():                  # pose (env POSE_OBS, sumo/choreo.py): the action's mirror, masks l <-> r
+        from .choreo import GROUP_NAMES, LOOKAHEAD, N_GROUPS, N_POSE, POSE_DIMS, mirror_pose_obs_perm
+        perm, sign = mirror_pose_obs_perm()
+        names = [f"{s}.{n}" for s in LOOKAHEAD
+                 for n in [ACT.labels[int(a)] for a in POSE_DIMS] + [f"care.{g}" for g in GROUP_NAMES]]
+        assert len(names) == len(LOOKAHEAD) * (N_POSE + N_GROUPS)
+        b.add("pose", perm, sign, names)
     assert len(b.perm) == ACTOR_OBS_DIM, (len(b.perm), ACTOR_OBS_DIM)
     b.vec("priv.push_force")                      # critic only (env PRIV_OBS)
     b.vec("priv.push_point")

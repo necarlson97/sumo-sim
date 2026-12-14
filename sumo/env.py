@@ -183,6 +183,12 @@ BEAT_OBS = 2
 OPP_BODY_OBS = len(OPP_PUBLIC_FIELDS)
 OPP_PRIV_OBS = len(OPP_PRIVATE_FIELDS)
 
+# The pose to follow (added 2026-12-12 for the pose follower; docs/ceremonies.md, sumo/choreo.py): the
+# choreographer's pose in the action's own units (choreo.POSE_DIMS: hand / foot / head targets, the feet's
+# turn, twist, gaze, pelvis pitch, grips) and its care mask (choreo.GROUPS: which of them the pose sets),
+# now and at choreo.LOOKAHEAD s ahead (Stage.pose_obs). All zero in every stage but choreo.
+from .choreo import POSE_OBS  # noqa: E402
+
 OBS_BLOCKS = {
     "self": SELF_DIM_PRE_GAIT, "gait": GAIT_OBS, "opp": OPP_DIM,
     "box": 17,                                       # retired 2026-11-19
@@ -191,7 +197,7 @@ OBS_BLOCKS = {
     "clock": CLOCK_DIM, "time_left": 1, "body": BODY_OBS, "hand": HAND_OBS, "trait": TRAIT_OBS,
     "height": HEIGHT_OBS, "foot": FOOT_OBS, "touch": TOUCH_OBS, "strat": STRAT_K, "late": LATE_OBS,
     "beat": BEAT_OBS, "priv": PRIV_OBS, "opp_body": OPP_BODY_OBS, "opp_priv": OPP_PRIV_OBS,
-    "reach": REACH_OBS, "opp_segs": OPP_SEG_OBS, "self_segs": SELF_SEG_OBS,
+    "reach": REACH_OBS, "opp_segs": OPP_SEG_OBS, "self_segs": SELF_SEG_OBS, "pose": POSE_OBS,
 }
 # Every observation layout a saved policy may have, oldest first; the last is
 # today's. To add or remove inputs: a new block in OBS_BLOCKS (if any), a new
@@ -218,7 +224,13 @@ OBS_LAYOUTS["v13_beat"] = OBS_LAYOUTS["v12_no_box"][:-1] + ["beat", "priv"]   # 
 OBS_LAYOUTS["v14_opp_body"] = OBS_LAYOUTS["v13_beat"][:-1] + ["opp_body", "priv", "opp_priv"]
 OBS_LAYOUTS["v15_reach"] = OBS_LAYOUTS["v14_opp_body"][:-2] + ["reach", "opp_segs", "priv", "opp_priv"]
 OBS_LAYOUTS["v16_self_segs"] = OBS_LAYOUTS["v15_reach"][:-2] + ["self_segs", "priv", "opp_priv"]
-OBS_LAYOUT = "v16_self_segs"                # today's
+OBS_LAYOUTS["v17_pose"] = OBS_LAYOUTS["v16_self_segs"][:-2] + ["pose", "priv", "opp_priv"]
+# today's. The pose block is built but not yet in it: the live ladder keeps v16 until the pose follower's
+# branch is ready to train and the switch lands between A/B verdicts (docs/ceremonies.md); until then the
+# choreo stage's own processes run with $SUMO_OBS_LAYOUT=v17_pose (a temporary development switch, removed
+# when v17 becomes today's)
+OBS_LAYOUT = os.environ.get("SUMO_OBS_LAYOUT") or "v16_self_segs"
+assert OBS_LAYOUT in OBS_LAYOUTS, OBS_LAYOUT
 
 
 def layout_dim(name: str) -> int:
@@ -333,6 +345,7 @@ def layout_map(old: str, new: str | None = None) -> np.ndarray:
 
 
 _S = block_slices()
+_POSE = "pose" in _S                         # (today's layout has the pose block: observe fills it)
 OBS_DIM = layout_dim(OBS_LAYOUT)
 ACTOR_OBS_DIM = _S["priv"].start
 assert all(_S[b].start >= ACTOR_OBS_DIM for b in ("priv", "opp_priv"))   # the critic's inputs come last
@@ -1461,10 +1474,12 @@ class SumoEnv(gym.Env):
             t_left = [max(0.0, 1.0 - self.t / self.stage.max_time)]
             height, strategy = self.stage.height_obs(self, i), self.stage.strategy_obs(self, i)
             beat = self.stage.beat_obs(self, i)
+            pose = self.stage.pose_obs(self, i) if _POSE else None
         else:
             cmd, t_left = role.command(self, i), [role.t_left(self, i)]
             height, strategy = role.height(self, i), role.strategy(self, i)
             beat = role.beat(self, i)
+            pose = role.pose(self, i) if _POSE else None
         if np.any(np.abs(cmd[:2]) > VEL_LINEAR):              # (stages.C_VEL: the first two)
             cmd = cmd.copy()
             cmd[:2] = encode_vel(cmd[:2])
@@ -1478,6 +1493,7 @@ class SumoEnv(gym.Env):
         obs = np.concatenate([self_obs, opp_obs, cmd, t_left, self._body_obs[i],
                               height, feet, touch, strategy, self._late_obs[i], beat, self._opp_obs[i][0],
                               self._reach_obs(i, hv), self._opp_seg_obs(i, hp, hv), self._self_seg_obs(i, hp, hv),
+                              *([pose] if _POSE else []),
                               self.stage.privileged_obs(self, i), self._hidden_errors(i),
                               self._opp_obs[i][1]]).astype(np.float32)
         return obs

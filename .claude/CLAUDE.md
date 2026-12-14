@@ -790,6 +790,23 @@ never varied (`silence_flat_inputs`: they never got a gradient, so they were sti
 xF's actions 0.26 sigma the moment opp_segs / reach came on), and `MeasureSilencedCallback` sets those inputs'
 normalizer stats from the first rollout where each varies (50+ nonzero samples), free while their weights are 0. Inputs silenced in an earlier chunk and still zero count too (all-zero weights at mean 0: under a long-memory normalizer their placeholder variance stays ~1). Frozen teachers (goal distill, anchor, self-distilled cues) load through `frozen_teacher`, which treats them the same way.
 
+## Rituals: the pose follower (branch off the ladder)
+
+`docs/ceremonies.md` is the plan and what's built: pre-bout rituals (shiko, salt, ...) by a
+pose-following policy trained on the `choreo` stage (`sumo/stages/choreo.py`; poses, care mask, clips
+and random sequences in `sumo/choreo.py`; the observation's `pose` block, layout `v17_pose`, which is
+not yet today's: processes that need it set `$SUMO_OBS_LAYOUT=v17_pose`), trained as a branch run by
+`scripts\choreo.ps1`, never beside the ladder. The **choreo lab** (`res://choreo_lab.tscn`, `scripts\choreo_lab.py
+--record [--clips a,b] [--lift K --speed K] [--wrestler ID | --body NAME]`) plays the clips on a puppet that
+follows the poses exactly (IK into the joints, no physics), the poses' exact targets as reach ghosts (G cycles; parts
+the pose doesn't set hidden: a negative effort in a "reach" row), and a timeline of the care groups, keyframes, hip
+height and where the IK falls short; `-- [--clip=shiko] [--rerecord --lift=0.3] [--shot=F:\abs\out.png --at=S]`.
+Clips from video: `scripts\mocap_clip.py FILE.bvh [--side SIDE.bvh]` (`sumo/choreo_mocap.py`, a `choreo.TrackSequence` in
+`data/choreo_mocap/`; `--side` merges a side-on fit, forward from it; `choreo_lab.py --record --mocap PATH`, which cuts the
+clip's footage (info "video", found beside the BVH) into frames: the lab stands each view beside the puppet on its clock,
+life size, facing where its camera stood (1 front / 2 side / 3 three-quarter views, O overlays them behind it, V hides them); docs/ceremonies.md "Clips from video", the shiko pilot). Post-bout: `scripts\bout_tails.py` (`BoutSpec.tail`)
+records bouts played on past the decision, viewing only (canon ignores what comes after).
+
 ## Is the policy full? (capacity check)
 
 `docs/capacity.md` is the writeup: interference vs plasticity loss vs capacity, how to read

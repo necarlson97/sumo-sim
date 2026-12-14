@@ -147,6 +147,9 @@ def mirror_stage(st):
         st._prev_action = ACT(st._prev_action)
     if isinstance(getattr(st, "face_yaw", None), float):
         st.face_yaw = -st.face_yaw
+    if hasattr(st, "seq") and hasattr(st.seq, "mirrored"):     # choreo: the choreography, its start spot / heading
+        st.seq = st.seq.mirrored()
+        st.o, st.yaw0 = _yflip(st.o), -st.yaw0
 
 
 def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:

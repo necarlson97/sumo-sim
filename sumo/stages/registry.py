@@ -7,6 +7,7 @@ from .standing import ShikiriRise, Stand, StandPerturbed
 from .locomotion import CrouchWalk, HarderPerturbed, Strafe, WalkBackward, WalkForward, WalkPerturbed
 from .run import Run, _run_head
 from .goto import GotoFacing
+from .choreo import Choreo
 from .bout import GotoOpponent, StaticOpponent
 from .drills import Drills, DrillsAll, LiftOnly
 from .recovery import Recover, Sumo
@@ -16,7 +17,7 @@ STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
     Run,
     Recover, GotoFacing, GotoOpponent, Drills, DrillsAll, LiftOnly,
-    StaticOpponent, Sumo]}
+    StaticOpponent, Sumo, Choreo]}
 CURRICULUM = list(STAGES)
 
 

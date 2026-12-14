@@ -20,6 +20,9 @@ Stages, in curriculum order:
   drills_advanced  the same with belt, strike, dodge, lift, and the low stance
   sumo             full self-play bout (behaviour costs as constraints: sumo/costs.py)
 
+  choreo           (a branch off the ladder, docs/ceremonies.md) follow a choreographer's poses:
+                   random sequences, shiko, rituals (sumo/choreo.py)
+
   (no longer on the ladder, kept for older runs: static_opponent (beat a frozen
   standing B, now the drills' "own" episodes). goto_gaze (walk to a point looking at
   a 3-D spot, the only filler of the cmd.gaze inputs) was removed 2026-11-24. Retired 2026-11-19, with their inputs: box_* and
@@ -29,7 +32,7 @@ Rewards are roughly within [-1, 1] per step plus terminal bonuses.
 
 The package (one file until 2026-12-11): base (Stage, the command layout, shared helpers), standing,
 locomotion, run, goto, bout (B's policy, OpponentStage, GotoOpponent), drills, recovery (Sumo, Recover),
-registry (STAGES, make_stage, help_problems, SWITCHES). Every name is offered here as before.
+registry (STAGES, make_stage, help_problems, SWITCHES), choreo (Choreo). Every name is offered here as before.
 """
 from __future__ import annotations
 

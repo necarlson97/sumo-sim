@@ -668,12 +668,14 @@ def _widen_moe(old, path, layout, m, venv, ppo_kwargs, cls):
     state, new = old.policy.state_dict(), model.policy.state_dict()
     oex, nex = old.policy.mlp_extractor, model.policy.mlp_extractor
     n_old, a_old = old.observation_space.shape[0], old.action_space.shape[0]
-    for key, ocols, ncols in (("mlp_extractor.gate.0.weight", oex.gate_cols.numpy(), nex.gate_cols.numpy()),
-                              ("mlp_extractor.expert_in.weight", oex.expert_cols.numpy(), nex.expert_cols.numpy())):
+    inv = np.full(OBS_DIM, -1, dtype=int)            # today's column -> the saved layout's (m is saved -> today's)
+    inv[m[m >= 0]] = np.flatnonzero(m >= 0)
+    for key, ocols, ncols in (("mlp_extractor.gate.0.weight", oex.gate_cols.cpu().numpy(), nex.gate_cols.cpu().numpy()),
+                              ("mlp_extractor.expert_in.weight", oex.expert_cols.cpu().numpy(), nex.expert_cols.cpu().numpy())):
         at = {int(c): j for j, c in enumerate(ocols)}
         w = torch.zeros(new[key].shape, dtype=state[key].dtype)
         for j, c in enumerate(ncols):
-            oc = int(m[c])
+            oc = int(inv[c])
             if oc >= 0 and oc in at:
                 w[:, j] = state[key][:, at[oc]]
         state[key] = w
@@ -681,7 +683,7 @@ def _widen_moe(old, path, layout, m, venv, ppo_kwargs, cls):
         state[f"mlp_extractor.{key}"] = new[f"mlp_extractor.{key}"]
     k = "mlp_extractor.value_net.0.weight"
     w = torch.zeros(new[k].shape, dtype=state[k].dtype)
-    w[:, torch.as_tensor(np.flatnonzero(m >= 0))] = state[k][:, torch.as_tensor(m[m >= 0])]
+    w[:, torch.as_tensor(m[m >= 0])] = state[k][:, torch.as_tensor(np.flatnonzero(m >= 0))]
     state[k] = w
     n = min(a_old, N_ACTIONS)
     for k in ("mlp_extractor.w_out", "mlp_extractor.b_out"):
