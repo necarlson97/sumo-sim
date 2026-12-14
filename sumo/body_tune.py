@@ -54,6 +54,9 @@ class BodyTune:
     # each leg's six joints together, the foot placed by the hip and knee, turned by the ankle and the leg's swing.
     # Off: the IK is as before, to the bit
     leg_ik: bool = False
+    # the shoulder girdle placed from the hands' targets (sumo/girdle.py; 2026-12-14), where the body has one
+    # ($SUMO_GIRDLE builds it into both wrestlers). Off: held at rest, the body as without it
+    girdle: bool = False
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
@@ -69,6 +72,8 @@ PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.
 _ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
 # The legs' coupled solve (2026-12-14, Wrestler.plan LEG_TOL): behind $SUMO_LEG_IK until its A/B decides.
 _LEG_IK = os.environ.get("SUMO_LEG_IK", "") not in ("", "0")
+# The shoulder girdle (2026-12-14, sumo/girdle.py): behind $SUMO_GIRDLE until its A/B decides.
+_GIRDLE = os.environ.get("SUMO_GIRDLE", "") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -87,6 +92,7 @@ HUMAN = BodyTune(
     wide_caps=True,
     elbow_swivel=_ELBOW_SWIVEL,
     leg_ik=_LEG_IK,
+    girdle=_GIRDLE,
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,

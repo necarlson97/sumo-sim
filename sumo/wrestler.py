@@ -35,6 +35,8 @@ import numpy as np
 
 from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list
+from .body_density import arm_k
+from . import body_density, girdle
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip, norm
@@ -315,6 +317,7 @@ class Wrestler:
         self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
                                  for s in "lr"])
         self.upper_arm = [int(m.body_parentid[m.jnt_bodyid[j]]) for j in self.arm_jid[:, 1]]   # (the elbow's body)
+        self._girdle_setup(m, prefix)
         self._jac_elbow = np.zeros((3, m.nv))
         self.overreach = np.zeros(2)     # m each hand's asked target lay past the arm's reach, before the clamp
                                          # (set_action; tune.reach_inset; scripts/lock_check.py reports it)
@@ -370,6 +373,10 @@ class Wrestler:
                                    ("hand_l", "hand_r", "forearm_l", "forearm_r")])
 
         self.q_nom = np.array([s.nominal for s in self.specs])
+        if body_density.ENABLED:     # (narrower shoulders: the hanging arms angle out round the belly)
+            abd = body_density.rest_abduction(m, prefix, dict(zip(self.joint_names, self.q_nom)))
+            for s in "lr":
+                self.q_nom[self.joint_names.index(f"shoulder_abd_{s}")] = abd
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)
@@ -377,11 +384,15 @@ class Wrestler:
         # yaw (wrestler B faces the other way; setting only w left it 90 deg off)
         tmp.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
         tmp.qpos[self.qadr] = self.q_nom
+        if body_density.OLD_ARM_CENTRE:          # (test knob: the hands' box centred on the old arm hang)
+            for s in "lr":
+                tmp.qpos[self.qadr[self.joint_names.index(f"shoulder_abd_{s}")]] = self.specs[
+                    self.joint_names.index(f"shoulder_abd_{s}")].nominal
         mujoco.mj_kinematics(m, tmp)
         pel = tmp.xpos[self.b["pelvis"]]
         self.t_center = np.array([tmp.site_xpos[self.site[e]] - pel for e in EFFECTORS])
         # target box sizes follow the limb they move (Long Reach / Leggy)
-        limb = {"hand": mods.arm_length, "foot": mods.leg_length, "head": 1.0}
+        limb = {"hand": mods.arm_length * arm_k(), "foot": mods.leg_length, "head": 1.0}   # (+ $SUMO_LONG_ARMS)
         self.t_pos = np.array([TARGET_POS[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
         self.t_neg = np.array([TARGET_NEG[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
         self.mirror_y = np.array([1.0, -1.0, 1.0, -1.0, 1.0])
@@ -581,7 +592,10 @@ class Wrestler:
         roll = a[A_ROLL] * PELVIS_ROLL_RANGE
         swivel = a[A_SWIVEL] * SWIVEL_RANGE
         if self.shoulder is not None:  # the hands' targets past reach (from the last plan's shoulders), clamped in
-            v = new_t[:2] - self.shoulder
+            sh = self.shoulder           # (with the girdle: from where it would carry the shoulder for this target)
+            if self.girdle_on and self._chest_pose is not None:
+                sh = self._girdle_for(new_t[:2])[1]
+            v = new_t[:2] - sh
             n = np.linalg.norm(v, axis=1)
             self.overreach = np.maximum(n - self.arm_reach, 0.0)
             inset = self.tune.reach_inset
@@ -589,7 +603,7 @@ class Wrestler:
                 lim = self.arm_reach - inset
                 far = n > lim
                 if far.any():
-                    new_t[:2][far] = self.shoulder[far] + v[far] * (lim[far] / n[far])[:, None]
+                    new_t[:2][far] = sh[far] + v[far] * (lim[far] / n[far])[:, None]
         self.targets_cmd = new_t.copy()          # (asked, before the slew: reach ghosts read it)
         self.foot_rot_cmd = foot_rot.copy()
         self.gaze_cmd = np.array(gaze, dtype=float)
@@ -695,6 +709,39 @@ class Wrestler:
             out.append((e, at, q))
         return out
 
+    def _girdle_setup(self, m, prefix: str):
+        """The shoulder girdle's joints, if the body has them (sumo/girdle.py); else g_qadr is None."""
+        self.g_qadr = self.g_dadr = self.g_act = None
+        self.girdle_on = False                   # (set_tune: BodyTune.girdle)
+        self.girdle_des = np.zeros((2, 2))       # rad, each side's (elev, prot) the PD drives toward
+        self._chest_pose = None                  # the chest's (pos, R) in the targets' frame at the last plan
+        try:
+            jids = np.array([[m.joint(f"{prefix}{n}_{s}").id for n in girdle.NAMES] for s in "lr"])
+        except KeyError:
+            return
+        self.g_qadr, self.g_dadr = m.jnt_qposadr[jids], m.jnt_dofadr[jids]
+        self.g_act = np.array([[m.actuator(f"{prefix}{n}_{s}").id for n in girdle.NAMES] for s in "lr"])
+        mirror = np.array([[1.0, 1.0, 1.0], [1.0, -1.0, 1.0]])      # (each side as the left one)
+        clav = [m.body(f"{prefix}clavicle_{s}").id for s in "lr"]
+        arm = [m.body(f"{prefix}upper_arm_{s}").id for s in "lr"]
+        self.g_sc = m.body_pos[clav] * mirror
+        self.g_clav = m.body_pos[arm] * mirror
+        ss = self.body.strength_scale
+        self.g_kp, self.g_peak = girdle.KP * ss, girdle.PEAK * ss
+
+    def _girdle_for(self, targets: np.ndarray) -> np.ndarray:
+        """Each hand target's (2, 3; the targets' frame) girdle (elev, prot) and the shoulder it puts
+        there: ((2, 2), (2, 3)), from the chest's pose at the last plan."""
+        p, R = self._chest_pose
+        out, sh = np.zeros((2, 2)), np.zeros((2, 3))
+        for k, s in enumerate((1.0, -1.0)):
+            t = R.T @ (targets[k] - p)
+            t[1] *= s
+            e, pr, S = girdle.solve(t, self.g_sc[k], self.g_clav[k], float(self.arm_reach[k]))
+            S[1] *= s
+            out[k], sh[k] = (e, pr), p + R @ S
+        return out, sh
+
     def plan(self, d: mujoco.MjData):
         """IK: effector targets (heading frame) -> desired joint angles self.q_des.
 
@@ -715,7 +762,15 @@ class Wrestler:
             ik.qpos[r + 3:r + 7] = (cr * cp, sr * cp, cr * sp, sr * sp)
         q = np.append(self.q_des, 0.0)            # last slot = dummy for padding
         q[self.twist_i] = self.twist
-        R_des = np.stack([rotz(self.gaze[0]) @ roty(-self.gaze[1])] +
+        if self.g_qadr is not None:      # the girdle first, from the hands' targets; the arms' IK then runs from there
+            if self.girdle_on:
+                ik.qpos[self.qadr] = q[:-1]
+                mujoco.mj_kinematics(m, ik)
+                c = self.b["chest"]
+                self._chest_pose = (ik.xpos[c].copy(), ik.xmat[c].reshape(3, 3).copy())
+                self.girdle_des = self._girdle_for(self.targets_local[:2])[0]
+            ik.qpos[self.g_qadr] = self.girdle_des
+        R_des =np.stack([rotz(self.gaze[0]) @ roty(-self.gaze[1])] +
                          [rotz(fy) @ roty(-fp) @ rotx(fr) for fy, fp, fr in self.foot_rot])
         sites = [self.site[e] for e in EFFECTORS]
         bodies = self._ik_rot_bodies
@@ -899,6 +954,9 @@ class Wrestler:
                 if s.name in wide:
                     self.q_lo[k], self.q_hi[k] = joint_range(n, wide[s.name], self.mods)
             self.hip_env = he.HipEnvelope(self)
+        self.girdle_on = tune.girdle and self.g_qadr is not None
+        if not self.girdle_on:
+            self.girdle_des[:] = 0.0
         self._target_speed = np.asarray(tune.target_speed, float)
         self.ik_step = tune.ik_step
         self.muscles.set_tune(tune)
@@ -991,6 +1049,10 @@ class Wrestler:
     def actuate(self, d: mujoco.MjData, dt: float):
         """Every physics step: PD toward q_des, limited by the muscles."""
         d.ctrl[self.act] = self.muscles.torque(self.compute_torque(d), dt)
+        if self.g_qadr is not None:      # the girdle's PD (held at 0 when off: wrestler B)
+            tau = (self.g_kp * (self.girdle_des - d.qpos[self.g_qadr]) - girdle.KD_RATIO * self.g_kp * d.qvel[self.g_dadr]
+                   + d.qfrc_bias[self.g_dadr])
+            d.ctrl[self.g_act] = np.minimum(np.maximum(tau, -self.g_peak), self.g_peak)
         if self.hip_env is not None:
             self.hip_env.substep(self.m, d, 1.0 / self.cfg.frame_skip)
 
@@ -1265,6 +1327,9 @@ class Wrestler:
         d.qpos[r + 3:r + 7] = quat
         d.qvel[self.root_d:self.root_d + 6] = 0.0
         d.qvel[self.dadr] = 0.0
+        if self.g_qadr is not None:      # (the girdle at rest; plan() places it from the targets)
+            d.qpos[self.g_qadr] = d.qvel[self.g_dadr] = self.girdle_des[:] = 0.0
+            self._chest_pose = None
         mujoco.mj_kinematics(self.m, d)
         # lowest point of any of our geoms (approx via AABB of geom spheres)
         low = min(geom_low(self.m, d, g) for g in self.geoms)

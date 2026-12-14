@@ -97,6 +97,13 @@ def mirror_wrestler(w, d):
         for sd, held in zip(w.hip_env.sides, w.hip_env.held):    # (and the ends it set in the model)
             for j in (0, 1):
                 w.m.jnt_range[sd["jid"][j]] = held[2 * j:2 * j + 2]
+    if getattr(w, "g_qadr", None) is not None:   # the shoulder girdle (sumo/girdle.py): its axes mirror per side,
+        for a, idx in ((d.qpos, w.g_qadr), (d.qvel, w.g_dadr), (d.ctrl, w.g_act)):   # so the sides just swap
+            a[idx] = np.asarray(a[idx])[::-1].copy()
+        w.girdle_des = _swap_rows(w.girdle_des)
+        if w._chest_pose is not None:
+            M = np.diag([1.0, -1.0, 1.0])
+            w._chest_pose = (_yflip(w._chest_pose[0]), M @ w._chest_pose[1] @ M)
     w.gaze = w.gaze * np.array([-1.0, 1.0])
     w.foot_contact = _swap_rows(w.foot_contact)
     w.grips = w.grips[::-1]

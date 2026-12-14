@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import dohyo
+from . import body_density, dohyo, girdle
 from .athlete import Athlete, Modifiers, joint_range
 from .config import ARM, LEG, NECK, SPINE, BodyConfig, JointSpec, SimConfig
 
@@ -119,13 +119,18 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     and Leggy (segment lengths) and Supple (joint ranges)."""
     mods = mods or Modifiers()
     k = cfg.height / 1.80          # length scale
-    ka = k * mods.arm_length       # arm segments
+    ka = k * mods.arm_length * body_density.arm_k()   # arm segments
     kl = k * mods.leg_length       # thigh and shin
-    sg = {key: v * k for key, v in segment_girth(cfg).items()}   # radius scale per segment
-    hips = mods.low_centre ** (1.0 / 3.0)    # the extra hip mass shows as girth
-    sg["mawashi"] *= hips
-    sg["thigh"] *= hips
-    frac = mass_fractions(mods)
+    if body_density.ENABLED:     # parts sized from their mass at flesh density
+        kg = body_density.segment_masses(cfg.height, cfg.mass, MASS_FRAC, mods.low_centre)
+        frac = {key: v / cfg.mass for key, v in kg.items()}
+        sg = body_density.girth(k, ka, kl, segment_girth(cfg), kg)
+    else:
+        sg = {key: v * k for key, v in segment_girth(cfg).items()}   # radius scale per segment
+        hips = mods.low_centre ** (1.0 / 3.0)    # the extra hip mass shows as girth
+        sg["mawashi"] *= hips
+        sg["thigh"] *= hips
+        frac = mass_fractions(mods)
     belly_x = 0.03 * k + BELLY_FORWARD * 0.16 * (sg["abdomen"] - 1.25 * k)
     M = cfg.mass
     p = prefix
@@ -166,7 +171,15 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
             f'<site name="{p}face" pos="{_v(0.12*k, 0, 0.12*k)}" size="0.015"/>',
             '</body>']
     for side, s in SIDES:
-        xml += [f'<body name="{p}upper_arm_{side}" pos="{_v(0, s*0.24*sg["shoulder_spacing"], 0.24*k)}">',
+        shoulder = np.array([0.0, s * 0.24 * sg["shoulder_spacing"], 0.24 * k])
+        if girdle.ENABLED:   # the arm on a collarbone turning about the sternoclavicular point
+            sc = girdle.sc_point(k, s)
+            shoulder = shoulder - sc
+            xml += [f'<body name="{p}clavicle_{side}" pos="{_v(*sc)}">',
+                    f'<inertial pos="0 0 0" mass="{girdle.MASS}" diaginertia="1e-4 1e-4 1e-4"/>',
+                    *[f'<joint name="{p}{n}_{side}" axis="{_v(*np.array(girdle.AXES[n]) * (1, s, 1) * s)}" '
+                      f'range="{_v(*girdle.RANGE[n])}"/>' for n in girdle.NAMES]]
+        xml += [f'<body name="{p}upper_arm_{side}" pos="{_v(*shoulder)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s, mods) for j in ARM[:3]],
                 f'<geom name="{p}upper_arm_{side}" class="t_upper_limb" type="capsule" fromto="{_v(0, 0, 0, 0, 0, -0.27*ka)}" '
                 f'size="{0.06*sg["upper_arm"]:.4g}" {m("upper_arm")} rgba="{col}"/>',
@@ -177,7 +190,7 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
                 f'<geom name="{p}hand_{side}" class="t_hand" type="sphere" pos="{_v(0, 0, -0.29*ka)}" size="{0.055*k:.4g}" '
                 f'{m("hand")} {hand_fr} rgba="{col}"/>',
                 f'<site name="{p}hand_{side}" pos="{_v(0, 0, -0.29*ka)}" size="0.02"/>',
-                '</body></body>']
+                '</body></body>' + ('</body>' if girdle.ENABLED else '')]
     xml += ['</body>', '</body>']  # chest, abdomen
 
     # ---- legs --------------------------------------------------------------
@@ -260,6 +273,9 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
                                       ath.belt, ath.mods.hand_friction, ath.mods.foot_friction, ath.mods))
         acts.append(_actuators(prefix))
         excl.append(_excludes(prefix))
+    if girdle.ENABLED:       # (after everyone's joints' motors, so none of theirs moves)
+        acts += ["\n".join(f'<motor name="{"ab"[i]}_{n}_{side}" joint="{"ab"[i]}_{n}_{side}" gear="1"/>'
+                           for n in girdle.NAMES for side, _ in SIDES) for i in range(spec.n_wrestlers)]
     if spec.dohyo:   # raised clay mound and colliding bales
         meshes = "\n    " + dohyo.assets_xml()
         ground = dohyo.worldbody_xml(R)

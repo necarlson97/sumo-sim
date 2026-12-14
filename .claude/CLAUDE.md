@@ -913,6 +913,25 @@ The hips' rotation and abduction limits move with the hip's flexion and abductio
 baked in 2026-12-14 after its A/B, every stage; docs/hip_envelope.md): the loaded stance leg keeps the old stiff ±0.7 rad rotation end, the
 lifted shiko leg opens to 57°; a capsule toe torque before each moving end, and the stretch pain's units (`stages.base.HIP_PAIN_W`, 0 for now).
 One wider fixed range lost the balance stages (runs/ab_queue/hip_wide); `scripts\hip_sweep.py` measures such changes untrained (`--stops`: what the stops carry).
+Girth: the default body sets part masses (de Leva shares) and capsule radii (`build`) apart, which came out at
+0.56-0.89 kg/L as a whole and 0.35-0.66 in the trunk (2026-12-14; flesh is ~1.0): fat trunks, shoulders spread
+wide, thin limbs, 10-19 kg heads. `$SUMO_DENSITY_GIRTH` (`sumo/body_density.py`, off; both wrestlers) builds each
+part from its mass at 1.0 kg/L instead (an athletic BMI-25 man plus the extra mass laid 55 / 33 / 12 % on trunk / legs
+/ arms; the trunk solved as its capsules' union, the arms' and thighs' overlap given back; ~22 ms a body): the median
+waist 166 -> 146 cm, belly 58 x 44 -> 52 x 37 cm, shoulder joints 3 cm inside the chest's side (`SHOULDER_IN`; 63 ->
+47 cm apart, 0.24-0.30 H over the roster, so a protracted girdle keeps the arm on the chest) with the hanging arms
+angled out round the belly (`rest_abduction`, Wrestler.q_nom: 12-33 deg, 1 cm clear), and in a leaning clinch arms get
+further round the belt (heavy pairs from none to a third of the half belt). `$SUMO_LONG_ARMS` (`body_density.ARM_K`
+1.13, through Long Reach's `ka` and hand box) brings the arm to Drillis & Contini's (shoulder to grip 0.59 -> 0.67 m at
+1.80 m). `$SUMO_GIRDLE` (`sumo/girdle.py`, `BodyTune.girdle`): an invisible collarbone per side turning about the
+sternoclavicular point (`girdle_elev` / `girdle_prot`, ~10 cm up, 9 forward), NOT in joint_list (obs, actions, muscles,
+mirror map unchanged; own PD motors after every other actuator), placed from the hand's target before the arm's IK (a
+rhythm lift with the arm's elevation, then on toward a target past the straight arm; set_action's reach clamp measures
+from that shoulder); B (PAST) holds it at 0. All three on: hands reach 15-19 cm further forward on every body
+(`runs/body_grid/`). check_mirror.py mirrors the girdle's state. The hand targets' range is centred on the new
+resting arm; `$SUMO_OLD_ARM_CENTRE` (test only) puts it back at the old 0.2 rad: untrained, no difference on the gates
+(33 vs 36 of 400 paired) but the arms pressed on the trunk 42% harder (`runs/probe/arm_centre/`), so the new one stays.
+None A/B'd: a big change under the policy (the plan: untrained checks, then the A/B queue's three phases, then bake).
 
 ## Milestones and the training montage
 
