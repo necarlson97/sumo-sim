@@ -38,8 +38,9 @@ continuing from the run's `latest.zip`. The gate is checked after every chunk.
 conditions. Under body randomization it must hold on every eval body. A sequential
 test (`sumo/gate.py`, docs/gate_test.md, since 2026-11-24): each body's episodes run in
 batches whose totals double (10, 20, 40, 80) until every gate number's interval is on one
-side of its line, or the cap, where the point estimate decides (`ladder.gate_test`). A
-passed rung writes `runs/<run>/PASSED`. (Not the gait's **engaged**, its name before
+side of its line, or the cap, where the point estimate decides (`ladder.gate_test`). Each
+**episode type** must also clear the rung's gate on its own (`gate.TYPE_GATE`), pooled over the bodies,
+tested the same way (since 2026-12-14). A passed rung writes `runs/<run>/PASSED`. (Not the gait's **engaged**, its name before
 2026-11-22.)
 
 **Success**: what one evaluation episode counts as (`ladder.success`). This

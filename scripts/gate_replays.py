@@ -82,7 +82,7 @@ def main():
         st.full_shikiri_prob = 1.0
     if getattr(st, "mode_mix", None) and not getattr(st, "judge_mix", False):
         st.mode_mix = {next(iter(st.mode_mix)): 1.0}
-    kinds = ladder.type_schedule(st.episode_types(), n)
+    kinds = ladder.gate_schedule(st.episode_types(), n)
     tags = roster.load_tags()
     rest = env.athletes[1:]
     body_d = at.get("body_difficulty") or 1.0

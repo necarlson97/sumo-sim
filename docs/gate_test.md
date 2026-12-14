@@ -10,6 +10,22 @@ already a decided miss runs no more episodes (the forward check still runs every
 0.9 / 0.8 / 0.75 / 0.7 / one body 0.55, matching the table below. Logged as one line per
 gate: each body's verdict, n and interval.
 
+**Per-type floors (2026-12-14).** drills_advanced passed with every body's interval straddling
+0.45 at the cap (point estimates 0.48-0.55) and strike and lift at 0 of ~47 each: the stratified
+success let push (0.95) and own (0.94) carry them. Now every episode type also has its own floor,
+`gate.TYPE_GATE`: the rung's own gate, so each drill must reach the rung's bar, not only their average
+(a floor of 0.2 was tried first for an hour; a rung's `type_gate` sets a number, None turns it off), tested on its success
+pooled over the bodies (per body a type gets only 6-16 of 80 episodes at nominal shares, too few to
+decide anything), one-sided Wilson at z = Phi^-1(1 - alpha / n_types), decided like a body (an open
+type runs another batch on every body, each from its own count; at the cap the point estimate).
+The gate's episodes go to the types in turn by episode number (`ladder.gate_schedule`), so every
+prefix is even and a type at 0 wins is a decided miss by 0/26 pooled, the 40-episode batch; success
+still weighs the types at their nominal shares. Eval seeds v4 (`EVAL_SEEDS`). Logged after the
+bodies as `type:<name> wins/n = p [lo,hi]`. Passed rungs are re-gated under it only when they come up
+(a newer policy below): at their passes drills_simple's pull (0.45 vs 0.5), harder_perturbed's backward
+(0.55) and still (0.70 vs 0.75), recover's catch_side (0.40) and pressed (0.50 vs 0.6) and run's lunge
+(0.57 vs 0.6) were under their gates.
+
 ## The problem
 
 The ladder already treats its evals as noisy in two places: forgetting (`lost_to`) and
@@ -129,8 +145,8 @@ reported from all the episodes that ran.
 ## Open questions
 
 - **Bonferroni or the exact joint rate?** With five bodies Bonferroni is close enough. A
-  rung with many strata (episode types × bodies, if the gate ever goes per type) would
-  want something better.
+  rung with many strata would want something better. (The per-type floors are pooled over the
+  bodies, a separate Bonferroni family over the types.)
 - **Gates on metrics only.** A rung with `gate: None` never passes now. Leave it that way.
 - **Should the cap scale with the gate?** The Wilson half-width at 80 episodes is about
   0.07 at p 0.9 and about 0.10 at p 0.6, so a fixed cap is looser for low gates. That's

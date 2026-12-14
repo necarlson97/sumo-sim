@@ -460,6 +460,17 @@ def type_schedule(types: dict[str, float], n: int) -> list[str | None]:
     return [t for t in types for _ in range(counts[t])]
 
 
+def gate_schedule(types: dict[str, float], n: int, start: int = 0) -> list[str | None]:
+    """The gate's episode types for episodes start .. start+n-1: the types in turn by episode number,
+    so every prefix of a body's episodes (each batch of the sequential gate) is as even as it can be and
+    each type's own floor (gate.type_verdicts) decides as fast as the others. Success still weighs the
+    types at their nominal shares."""
+    if len(types) < 2:
+        return [None] * n
+    order = list(types)
+    return [order[(start + i) % len(order)] for i in range(n)]
+
+
 def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None, keep=(), body: str = "") -> dict:
     """Run one episode per seed (`setup(seed)` first, if given; of episode type
     kinds[i], if given) and summarise them (gate.summarize: success and mean info
@@ -504,7 +515,8 @@ def _episodes(env, pol, stage: str, seeds, setup=None, kinds=None, keep=(), body
 # is its own stratified type_schedule, so each prefix of batches is a stratified eval.
 # (Not bumped 2026-12-10 for the no-result reruns, _episodes: only dodge episodes whose B finished
 # itself changed, so drills_advanced baselines from before may count a few of those as failures.)
-EVAL_SEEDS = 3
+# 4 (2026-12-14): episodes drawn evenly over the types (gate_schedule) for each type's own floor.
+EVAL_SEEDS = 4
 
 
 def eval_seeds(n: int, body: int = 0, start: int = 0) -> list[int]:
@@ -540,14 +552,14 @@ def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str 
         # (the first mode is always the stage's own; crouch_walk is judged on its whole mix)
         env.stage.mode_mix = {next(iter(env.stage.mode_mix)): 1.0}   # judge the stage's own mode alone
     push = {"push_difficulty": push_difficulty} if push_difficulty is not None else {}
-    types = env.stage.episode_types()     # stratified by episode type, at the nominal shares
+    types = env.stage.episode_types()     # stratified by episode type, evenly (gate_schedule)
     keep = tuple(k for k, _ in gate.gate_numbers(BY_STAGE.get(stage, {})))
     if body_difficulty is None:
-        kinds = type_schedule(types, episodes or 20)
+        kinds = gate_schedule(types, episodes or 20, start)
         res = _episodes(env, pol, stage, eval_seeds(len(kinds), 0, start), kinds=kinds, keep=keep)
         return {**res, **push}
     per_body = episodes or BODY_DR["episodes"]
-    kinds = type_schedule(types, per_body)
+    kinds = gate_schedule(types, per_body, start)
     tags = roster.load_tags()
     rest = env.athletes[1:]
     bodies = {}
@@ -599,11 +611,13 @@ def lost_to(new: dict, old: dict, rung) -> tuple[bool, str]:
 
 def gate_verdict(rung, res, at_cap: bool = False) -> tuple[str, dict]:
     """The sequential gate's verdict on the episodes `res` has so far (gate.body_verdict on
-    each eval body): 'pass' (every body decided above), 'miss' (a body decided below) or
-    'open'; and each body's (verdict, reason)."""
+    each eval body, gate.type_verdicts on each episode type pooled over them): 'pass' (every
+    body and type decided above), 'miss' (one decided below) or 'open'; and each one's
+    (verdict, reason), bodies by name, types as "type:<name>"."""
     bodies = res.get("bodies") or {"": res}
     z = gate.z_for(rung.get("gate_alpha", gate.ALPHA), len(bodies))
     each = {k: gate.body_verdict(rung, b, z, at_cap) for k, b in bodies.items()}
+    each.update({f"type:{t}": v for t, v in gate.type_verdicts(rung, res, at_cap).items()})
     vs = [v for v, _ in each.values()]
     return ("miss" if "miss" in vs else "open" if "open" in vs else "pass"), each
 
@@ -658,8 +672,12 @@ def gate_test(rung, res, model: str, opponent: str | None = None) -> tuple[bool,
             break
         size = totals[i + 1] - total
         if "bodies" in res:
-            todo = [k for k, (v, _) in each.items() if v == "open"]
-            jobs = [(rung["stage"], model, opponent, {**at, "episodes": size}, [k], total,
+            # open bodies run on; an open type runs every body on (each from its own count:
+            # a body decided earlier may be a batch or more behind)
+            type_open = any(v == "open" for k, (v, _) in each.items() if k.startswith("type:"))
+            have = {k: len(b["per_ep"]["ok"]) for k, b in res["bodies"].items()}
+            todo = [k for k in res["bodies"] if (type_open or each[k][0] == "open") and have[k] < totals[i + 1]]
+            jobs = [(rung["stage"], model, opponent, {**at, "episodes": totals[i + 1] - have[k]}, [k], have[k],
                      WRESTLER, EVAL_EPISODES) for k in todo]
             with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), N_WORKERS))) as ex:
                 for more in ex.map(_extend_one, jobs):

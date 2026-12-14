@@ -12,6 +12,12 @@ z = Phi^-1(1 - alpha / n_bodies) (Bonferroni over the bodies, since all must pas
 - straddling: the body runs another batch, until the cap, where the point estimate
   decides (by then the policy is within ~0.1 of the line, the indifference zone).
 
+Each episode type also has a floor of its own (`TYPE_GATE`: the rung's gate; `type_verdicts`): its success
+pooled over the bodies, tested the same way at z = Phi^-1(1 - alpha / n_types). An open
+type runs another batch on every body. The gate draws its episodes evenly over the types
+(ladder.gate_schedule) so no type decides slowest; success still weighs them at their
+nominal shares.
+
 Success uses a Wilson interval on the (type-stratified) share over the body's episodes;
 a metric a normal interval on its per-episode values. `alpha` is per rung
 (`gate_alpha`, default `ALPHA`). This module is statistics only (no env): ladder.py runs
@@ -30,6 +36,11 @@ import numpy as np
 
 ALPHA = 0.05
 MAX_EPISODES = 80          # per eval body: where the point estimate decides
+# every episode type's own floor (type_verdicts): "gate", the rung's own gate, unless a rung's
+# "type_gate" sets a number (None: off). Since 2026-12-14: drills_advanced passed on 0.50 overall with
+# strike and lift at 0 of ~47 each; a floor of 0.2 was tried for an hour, then the rung's gate (each
+# drill to the rung's bar, not only their average).
+TYPE_GATE = "gate"
 
 
 def batch_totals(first: int, cap: int = MAX_EPISODES) -> list[int]:
@@ -105,6 +116,50 @@ def body_verdict(rung, res: dict, z: float, at_cap: bool) -> tuple[str, str]:
     else:
         out = "pass"
     return out, f"{out} at n={n}: " + ", ".join(why)
+
+
+def _kinds(pe: dict) -> list:
+    """Each episode's type from its stratum ("body:type" or "type"; None without types)."""
+    bs = _bodies(pe)
+    out = []
+    for s, b in zip(pe["s"], bs):
+        k = s.split(":", 1)[1] if b else s
+        out.append(None if k in ("None", "") else k)
+    return out
+
+
+def type_verdicts(rung, res: dict, at_cap: bool, alpha: float | None = None) -> dict:
+    """{type: (verdict, reason)} for each episode type's own floor (rung "type_gate", default
+    TYPE_GATE, the rung's gate; None turns it off): its success pooled over every eval body's episodes of that
+    type, a one-sided Wilson interval at z = Phi^-1(1 - alpha / n_types), decided like a body's
+    success (pass / miss / open; at the cap, the point estimate). Empty for a stage of one type.
+    Pooled over bodies because a body sees too few of each type to decide anything (6-16 of 80
+    on drills_advanced at nominal shares); the bodies' own test is the overall success's."""
+    floor = rung.get("type_gate", TYPE_GATE)
+    if floor == "gate":
+        floor = rung.get("gate")
+    pe = res.get("per_ep") or {}
+    if floor is None or not pe.get("ok"):
+        return {}
+    kinds = _kinds(pe)
+    if len(set(k for k in kinds if k is not None)) < 2:
+        return {}
+    wins: dict = {}
+    for k, ok in zip(kinds, pe["ok"]):
+        if k is not None:
+            w = wins.setdefault(k, [0.0, 0])
+            w[0] += ok
+            w[1] += 1
+    z = z_for(rung.get("gate_alpha", ALPHA) if alpha is None else alpha, len(wins))
+    out = {}
+    for k, (won, n) in wins.items():
+        p = won / n
+        lo, hi = wilson(p, n, z)
+        v = _side(lo, hi, floor, False)
+        if v == "open" and at_cap:
+            v = "pass" if p >= floor else "miss"
+        out[k] = (v, f"{k} {int(won)}/{n} = {p:.2f} [{lo:.2f},{hi:.2f}]")
+    return out
 
 
 def summarize(recs: list, nominal: dict, keep: tuple = (), body: str = "") -> dict:

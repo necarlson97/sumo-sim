@@ -177,3 +177,50 @@ def test_bodies_read_from_strata_when_b_is_absent():
     pe = {"ok": [1, 0], "s": ["giant:t", "tiny:t"]}
     assert gate._bodies(pe) == ["giant", "tiny"]
     assert gate._bodies({"ok": [1], "s": ["t"]}) == [""]
+
+
+# ---------------------------------------------------------------------------- each type's own floor
+
+def _bodies_res(per_type, bodies=("a", "b", "c", "d", "e")):
+    """A multi-body eval: per_type {type: (wins, n)} per body, every body alike."""
+    nominal = {t: 1.0 / len(per_type) for t in per_type}
+    out = {}
+    for name in bodies:
+        recs = [(t, 1.0 if i < w else 0.0, {}) for t, (w, n) in per_type.items() for i in range(n)]
+        out[name] = gate.summarize(recs, nominal, body=name)
+    return {**gate.combine_bodies(out), "bodies": out}
+
+
+def test_a_type_at_zero_is_a_decided_miss_however_good_the_rest():
+    # the 2026-12-14 drills_advanced pass: strike 0/~47 pooled while push and own near 1
+    res = _bodies_res({"push": (9, 10), "own": (9, 10), "strike": (0, 10)})
+    v = gate.type_verdicts({"gate": 0.45}, res, at_cap=False)
+    assert v["strike"][0] == "miss"
+    assert v["push"][0] == "pass" and v["own"][0] == "pass"
+
+
+def test_a_type_near_the_floor_is_open_then_the_point_estimate_decides():
+    # the floor is the rung's own gate
+    res = _bodies_res({"push": (9, 10), "pull_still": (3, 6)})     # 15/30 = 0.5, interval straddles 0.45
+    assert gate.type_verdicts({"gate": 0.45}, res, at_cap=False)["pull_still"][0] == "open"
+    assert gate.type_verdicts({"gate": 0.45}, res, at_cap=True)["pull_still"][0] == "pass"
+    res = _bodies_res({"push": (9, 10), "pull_still": (2, 6)})     # 10/30 = 0.33
+    assert gate.type_verdicts({"gate": 0.45}, res, at_cap=True)["pull_still"][0] == "miss"
+    assert gate.type_verdicts({"gate": 0.45, "type_gate": 0.2}, res, at_cap=True)["pull_still"][0] == "pass"
+
+
+def test_type_floor_off_one_type_and_overridden():
+    res = _bodies_res({"push": (9, 10), "strike": (0, 10)})
+    assert gate.type_verdicts({"gate": 0.45, "type_gate": None}, res, at_cap=True) == {}
+    assert gate.type_verdicts({"gate": 0.45}, _res([1, 0] * 10), at_cap=True) == {}
+    v = gate.type_verdicts({"gate": 0.45, "type_gate": 0.95}, res, at_cap=True)
+    assert v["push"][0] == "miss"
+
+
+def test_type_z_is_bonferroni_over_types():
+    # 8/40 = 0.2 exactly sits on the floor: open before the cap with 2 types or 8
+    res = _bodies_res({t: (8 if t == "x" else 40, 40) for t in "xyzwvuts"}, bodies=("a",))
+    lo2 = gate.wilson(0.2, 40, gate.z_for(0.05, 2))[0]
+    lo8 = gate.wilson(0.2, 40, gate.z_for(0.05, 8))[0]
+    assert lo8 < lo2
+    assert gate.type_verdicts({"gate": 0.2}, res, at_cap=False)["x"][1].startswith(f"x 8/40 = 0.20 [{lo8:.2f}")
