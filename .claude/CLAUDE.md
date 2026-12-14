@@ -144,6 +144,8 @@ hue turn, curve; measured off the references: ~-0.03 L, +12% chroma, -4° hue at
 (`Look.figure(parts)`: replay_viewer, posed_wrestler, portrait). **Flush** (`#define LOOK_FLUSH`, toon): skin
 turns pinker toward the hands and feet (`Style.FLUSH_CORE` per limb geom, `look_core`; grey dummies go brownish, wanted).
 `--grain=K --grain-px=PX --shade=K --gradient=K --flush=K` (0 off) and `--look-set=grain_spread=1.5;grad=-0.04,0.12,-0.07,1.6`.
+The mound's corners (0.3 m) and top lip (0.2 m fillet) are rounded in the viewer only (`dohyo.gd`
+`_rounded_mound`, `MOUND_*`; physics and the camera hull keep the sharp frustum), so the grain ramps across them.
 Not yet on: the crowd (MultiMesh, posed in its vertex shader) and venue shaders' gradient (stone, foliage, ...: they
 get the grain only). Stills to compare: `runs/look_pass/`.
 
