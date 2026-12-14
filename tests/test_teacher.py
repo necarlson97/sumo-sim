@@ -46,6 +46,24 @@ def test_a_hopeless_type_without_progress_gets_no_boost():
     assert t.target() == pytest.approx({"a": 0.5, "b": 0.5})
 
 
+def test_a_type_over_the_mean_is_cut_down_to_the_floor():
+    t = _teacher(a=(10, 10), b=(5, 10), c=(0, 10), d=(1, 10))     # (c hopeless: left out of the mean)
+    tgt = t.target()
+    assert tgt["a"] < 0.25 < tgt["d"]
+    assert tgt["a"] >= T.FLOOR * 0.25 - 1e-9
+
+
+def test_the_latest_eval_sets_the_gaps_in_place_of_training_success(tmp_path):
+    t = _teacher(a=(9, 10), b=(3, 10))
+    t.judged = {"a": 0.0, "b": 1.0}                 # the eval says the reverse of training
+    tgt = t.target()
+    assert tgt["a"] > 0.5 > tgt["b"]
+    T.save(str(tmp_path), {"types": {"a": 0.25, "zzz": 1.0}}, T.JUDGED_FILE)
+    j = T.Teacher({"a": 1.0, "b": 1.0}, None, T.load_judged(str(tmp_path)))
+    assert j.judged == {"a": 0.25} and j.success("a") == 0.25 and j.success("b") is None
+    assert T.load_judged(str(tmp_path / "nowhere")) is None
+
+
 def test_no_success_known_means_nominal():
     assert T.Teacher({"a": 3.0, "b": 1.0}).target() == {"a": 0.75, "b": 0.25}
 

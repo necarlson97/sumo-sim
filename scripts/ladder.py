@@ -240,8 +240,9 @@ LADDER = [
     # same for belt's B, standing or advancing
     # strike_blows (since 2026-12-14, stages.Drills.strike_blows): the blows a strike win takes, 1 up to strike's
     # difficulty 0.5 (where the hand-hold is gone), 3 at 1
+    # scored (2026-12-14): own's nominal share 0.2 -> 0.06 (stages.Drills.own_share), which weighs the pooled success
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0,
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-0.06-2026-12-14",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
@@ -753,6 +754,17 @@ def pundit_score(rung, res) -> float:
 
 
 BEST_FILE = "best.json"
+
+
+def note_judged(rung, res, model: str, what: str) -> None:
+    """Keep `res`'s success per episode type (an eval of the rung's policy: unhelped, every dial at
+    its top) in the run's teacher.JUDGED_FILE, where the next chunk's teacher takes its gaps from."""
+    if not res.get("types"):
+        return
+    from sumo import teacher as teacher_mod
+    save_state(os.path.join(run_dir(rung["stage"]), teacher_mod.JUDGED_FILE),
+               {"types": {t: round(float(v), 4) for t, v in res["types"].items()}, "what": what,
+                "model": model, "at": time.strftime("%Y-%m-%d %H:%M:%S")})
 
 
 def keep_best(rung, res, used) -> None:
@@ -1607,9 +1619,11 @@ def _climb(rung, prev_best: str | None):
         res = evaluate(st, judged_model(rung), opponent=opp, **judged_at(rung))
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(shown(res))}")
+        note_judged(rung, res, judged_model(rung), "existing policy eval")
         keep_best(rung, res, "pre-existing")
         if gate_verdict(rung, res)[0] != "miss" and forward_check(rung, judged_model(rung))[0]:
             ok, res = judged_done(rung, res, judged_model(rung), opp)
+            note_judged(rung, res, judged_model(rung), "gate")
             if ok:
                 with open(passed, "w") as f:
                     json.dump({"steps": "pre-existing", **shown(res)}, f, indent=1)
@@ -1642,6 +1656,7 @@ def _climb(rung, prev_best: str | None):
             res["difficulty"] = rung_difficulty(rung)    # where training has got to
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: after {used / 1e6:.0f}M steps eval {json.dumps(shown(res))}")
+        note_judged(rung, res, judged_model(rung) or latest, f"after {used / 1e6:.0f}M steps")
         keep_best(rung, res, used)
         kept, fwd = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
         if gate_verdict(rung, res)[0] == "miss":
@@ -1650,6 +1665,7 @@ def _climb(rung, prev_best: str | None):
             log(f"{st}: gate within reach, but a forward stage is forgotten: training on")
             continue
         ok, res = judged_done(rung, res, judged_model(rung) or latest, opp)
+        note_judged(rung, res, judged_model(rung) or latest, "gate")
         if ok:
             with open(passed, "w") as f:
                 json.dump({"steps": used, **shown(res)}, f, indent=1)

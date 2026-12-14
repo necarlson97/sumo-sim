@@ -7,16 +7,22 @@ teacher watches the rung's own training episodes and, every `EVERY` of them,
 sets new shares (Stage.set_type_weights) on the workers training the rung's
 stage (rehearsal workers are left alone):
 
-  gap_t    = (nominal-weighted mean success over the types) - success_t, if > 0
-  target_t = nominal_t x (1 + GAIN x gap_t), renormalized, each kept within
+  gap_t    = (nominal-weighted mean success over the types) - success_t (< 0: a cut)
+  target_t = nominal_t x max(0, 1 + GAIN x gap_t), renormalized, each kept within
              [FLOOR, CAP] x nominal_t
   shares  <- shares moved EASE of the way to the target
 
-success_t is an EMA over ~FAST of the type's episodes. A type that is failing
-and not getting anywhere (success under HOPELESS, and the fast EMA less than
-PROGRESS over the slow one, ~SLOW episodes) gets no boost: more of a task with no
-gradient yet only takes samples from the others (Teacher-Student Curriculum
-Learning, Matiisen et al. 2017; ALP-GMM, Portelas et al. 2019: sample by
+success_t is what the ladder's latest eval of the rung's policy (its pundit eval: unhelped,
+every dial at its top) measured for the type, `JUDGED_FILE` in the run, written by
+ladder.py after each eval and read at each chunk's start (`judged`); a type the eval
+didn't measure (or no eval yet) falls back to an EMA over ~FAST of the type's training
+episodes. Since 2026-12-14: training's own success is helped and at the rung's difficulty,
+so it saw strike / lift ~0.15 under the mean (a 1.3x boost) while the gate had them 0 of 25
+against push's 24, and push and own kept ~0.86 of their nominal shares.
+A type that is failing in training and not getting anywhere (training's fast EMA under
+HOPELESS and less than PROGRESS over the slow one, ~SLOW episodes) gets no boost: more
+of a task with no gradient yet only takes samples from the others (Teacher-Student
+Curriculum Learning, Matiisen et al. 2017; ALP-GMM, Portelas et al. 2019: sample by
 learning progress, not by failure).
 
 Only training's sampling changes. The difficulty adapts on nominal-weighted
@@ -40,6 +46,7 @@ import os
 from . import run_dirs
 
 STATE_FILE = "teacher.json"
+JUDGED_FILE = "pundit_eval.json"   # {"types": {type: success}, ...}: the ladder's latest eval (ladder.note_judged)
 BODY_FILE = "body_teacher.json"
 FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
 CAP = 2.0           # x nominal: and none rises over twice it (harder_perturbed's shikiri: 0.25 -> 0.5)
@@ -79,7 +86,8 @@ def _clip_shares(nominal: dict, raw: dict) -> dict:
 class Teacher:
     """Episode-type shares from training success (module docstring)."""
 
-    def __init__(self, nominal: dict[str, float], state: dict | None = None):
+    def __init__(self, nominal: dict[str, float], state: dict | None = None,
+                 judged: dict[str, float] | None = None):
         tot = sum(nominal.values())
         self.nominal = {t: w / tot for t, w in nominal.items()}
         st = state if state and set(state.get("nominal", {})) == set(self.nominal) else {}
@@ -95,6 +103,8 @@ class Teacher:
         self.weights = dict(self.nominal if moved else (st.get("weights") or self.nominal))
         self.history: list = list(st.get("history", []))
         self.n = 0
+        # the latest eval's success per type (module docstring), in place of the fast EMA for the gaps
+        self.judged = {t: float(v) for t, v in (judged or {}).items() if t in self.nominal and v is not None}
 
     def add(self, kind: str | None, ok: bool) -> bool:
         """One finished rung-stage episode. True when it is time to update()."""
@@ -111,11 +121,22 @@ class Teacher:
         f, s = self.fast[kind], self.slow[kind]
         return 0.0 if f is None or s is None else f - s
 
+    def success(self, kind: str) -> float | None:
+        """The type's success the gaps go by: the latest eval's, else training's fast EMA."""
+        return self.judged.get(kind, self.fast[kind])
+
+    def learnable(self, kind: str) -> bool:
+        """Known and not hopeless. Hopeless by training's own episodes: a type the eval fails but
+        training still wins some of, helped, has a gradient."""
+        f = self.fast[kind]
+        return self.success(kind) is not None and (f is None or f >= HOPELESS or self.progress(kind) > PROGRESS)
+
     def mean_success(self) -> float | None:
-        known = [t for t in self.nominal if self.fast[t] is not None]
+        """Nominal-weighted over the learnable types (a hopeless one left out, so it cuts no other)."""
+        known = [t for t in self.nominal if self.learnable(t)]
         if not known:
             return None
-        return sum(self.nominal[t] * self.fast[t] for t in known) / sum(self.nominal[t] for t in known)
+        return sum(self.nominal[t] * self.success(t) for t in known) / sum(self.nominal[t] for t in known)
 
     def target(self) -> dict[str, float]:
         mean = self.mean_success()
@@ -123,9 +144,10 @@ class Teacher:
             return dict(self.nominal)
         raw = {}
         for t in self.nominal:
-            f = self.fast[t]
-            learnable = f is not None and (f >= HOPELESS or self.progress(t) > PROGRESS)
-            raw[t] = 1.0 + GAIN * max(0.0, mean - f) if learnable else 1.0
+            s, learnable = self.success(t), self.learnable(t)
+            # (both ways since 2026-12-14: a type over the mean is cut as one under it is boosted,
+            # down to FLOOR; before, only renormalizing took anything from it)
+            raw[t] = max(0.0, 1.0 + GAIN * (mean - s)) if learnable else 1.0
         return _clip_shares(self.nominal, raw)
 
     def update(self, step: int | None = None) -> dict[str, float]:
@@ -145,7 +167,7 @@ class Teacher:
     def state(self) -> dict:
         r = lambda d: {t: (None if v is None else round(v, 4)) for t, v in d.items()}  # noqa: E731
         return {"nominal": r(self.nominal), "weights": self.weights, "fast": r(self.fast), "count": self.count,
-                "slow": r(self.slow), "history": self.history}
+                "slow": r(self.slow), "judged": r(self.judged), "history": self.history}
 
 
 def load(run_dir: str, name: str = STATE_FILE) -> dict | None:
@@ -154,6 +176,12 @@ def load(run_dir: str, name: str = STATE_FILE) -> dict | None:
         return None
     with open(p) as f:
         return json.load(f)
+
+
+def load_judged(run_dir: str) -> dict[str, float] | None:
+    """The latest eval's success per episode type (JUDGED_FILE), or None."""
+    st = load(run_dir, JUDGED_FILE)
+    return (st or {}).get("types") or None
 
 
 def save(run_dir: str, state: dict, name: str = STATE_FILE):

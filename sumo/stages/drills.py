@@ -79,7 +79,9 @@ class Drills(ShikiriStart, OpponentStage):
     max_time = 20.0
     opponent_stage = "stand_perturbed"
     slots = ("push", "pull")
-    own_share = 0.2
+    # episodes with no slot asked (type "own": the policy's own choice); under any slot's share since
+    # 2026-12-14 (was 0.2, the largest type on drills_advanced, though the one it wins most)
+    own_share = 0.06
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
              "push_press": "push_press", "belt_press": "belt_press", "strike_blows": "strike_blows"}

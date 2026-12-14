@@ -155,9 +155,13 @@ finish keeps its own name.
 (`sumo/teacher.py`, `train.py --teacher`, on for every ladder rung unless it sets
 `teacher=False`; `runs/<run>/teacher.json`). Every 100 of the rung's own training
 episodes, each type's share becomes its nominal share x (1 + 2 x how far its
-success trails the nominal-weighted mean), kept within half to twice the nominal
-share, moved halfway there. A type that is failing and not improving (success under
-0.05, no learning progress) gets no boost. Only sampling changes: rehearsal
+success trails the nominal-weighted mean; a type ahead of the mean is cut the same way),
+kept within half to twice the nominal share, moved halfway there. The success it goes
+by is the ladder's latest eval of the rung's policy (unhelped, every dial at its top;
+`runs/<run>/pundit_eval.json`, written after each eval and read at each chunk's start),
+else the type's training success. A type that is failing in training and not improving
+(success under 0.05, no learning progress) gets no boost and is left out of the mean.
+Only sampling changes: rehearsal
 workers, the difficulty, the gate and the pundit score all see the nominal shares.
 The viewer's training panel charts the shares over the run (EPISODE MIX), and
 live mode's number keys pick one episode type to watch (`Stage.goals()`).
