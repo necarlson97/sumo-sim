@@ -137,7 +137,11 @@ the draw, 4% on the giant, whose hand got back only to 0.54 m from its chest), s
 (harite, `Drills.strike_swing`): each hand winds up out to its own side, clear of the belly, and sweeps
 in at the side of B's head (or chest), at 1.5 Hz (`thrust_hz`). strike_lab (live latest, helped, 30
 episodes): 35% of the swing's strokes counted, ~0.8 m of travel and a median ~600 N, 23 of 30 won;
-the 3 Hz thrusts counted 18% at 0.3 m. Push also needs the hands to have done the pushing,
+the 3 Hz thrusts counted 18% at 0.3 m. Since 2026-12-14 the help offers both strokes (`strike_kinds`),
+the policy to learn which work for it when: helped episodes show them at random per hand per stroke,
+and the trainer imitates each shown stroke in full if it landed, at a tenth if not (docs/hand_holds.md
+"Several valid moves"). strike_lab (live snapshot, helped, 30 episodes): 17 of 30 won with both shown,
+16 of 30 with the swing alone. Push also needs the hands to have done the pushing,
 `PUSH_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `PUSH_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until

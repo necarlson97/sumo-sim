@@ -247,7 +247,11 @@ def imitate_info(imi: dict) -> dict:
     "label" on a DAgger label (Stage.label_help), whatever its weight.
     A self-distillation row ("self", Drills' pull cues) also has "t_idx" / "t_vals": the
     raw values put into the teacher's observation (empty: the observation as it was), and may
-    have "fixed" (N_ACTIONS bools): dims whose target is its "action" instead of the teacher's."""
+    have "fixed" (N_ACTIONS bools): dims whose target is its "action" instead of the teacher's.
+    A row with "alts" ((K, N_ACTIONS), Drills' strike strokes) and "alt_groups" (lists of dims) has several
+    valid targets: per group, the trainer imitates whichever is nearest the policy's own mean, or with "shown" the
+    stroke "strokes" names (per group [id, index]), weighted by its outcome, which a later row of the same worker
+    brings ("stroke_done": [id, landed])."""
     sl = block_slices()
 
     def put(inputs):
@@ -262,6 +266,13 @@ def imitate_info(imi: dict) -> dict:
            "idx": idx, "vals": vals}
     if imi.get("label"):                 # a DAgger label (Stage.label_help), whatever its weight
         out["label"] = True
+    if imi.get("alts") is not None:      # several valid targets (Drills' strike strokes): the trainer imitates,
+        out["alts"] = np.asarray(imi["alts"], dtype=np.float32)          # per group of dims, the nearest
+        out["alt_groups"] = [np.asarray(g, dtype=np.int64) for g in imi["alt_groups"]]
+        if imi.get("strokes") is not None:   # each group's stroke [id, index]; "shown": carried out (helped)
+            out["strokes"], out["shown"] = [list(map(int, x)) for x in imi["strokes"]], bool(imi.get("shown"))
+    if imi.get("stroke_done"):           # strokes that ended: [id, landed a counted blow]
+        out["stroke_done"] = [[int(i), bool(ok)] for i, ok in imi["stroke_done"]]
     if imi.get("self"):                  # self-distillation (Drills' pull cues): the target is the
         out["self"] = True               # trainer's frozen teacher on the observation with these put in
         out["t_idx"], out["t_vals"] = put(imi.get("teacher_inputs", {}))

@@ -150,7 +150,7 @@ def _episode(job):
     # the base: the stage's own settings now (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23)
     base = {k: getattr(type(st), k) for k in ("thrust_back", "thrust_depth", "strike_walk", "thrust_hz", "hh_dist",
                                               "strike_swing", "swing_out", "swing_fwd", "swing_up", "swing_side",
-                                              "swing_depth", "swing_head_reach")}
+                                              "swing_depth", "swing_head_reach", "strike_kinds")}
     for k, v in {**base, **setting}.items():
         if k == "thrust_mode":       # (older results' settings)
             continue

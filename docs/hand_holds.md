@@ -325,6 +325,26 @@ start to end), so strike's labels now weigh as much as a helped step (`Stage.lab
 `{"strike": 1.0}`). Rows from `label_help` carry `"label"`, so symmetric_ppo still counts them in
 `imitate_gap_label`, not `imitate_gap`, whatever their weight.
 
+## Several valid moves: show evenly, teach what worked
+
+Where the help knows several valid ways to do the move (strike's strokes, `Drills.strike_kinds`: the
+swing, harite, and the straight jab), it shouldn't teach one route through them or an average of
+them: the policy is to learn which work for it when. Since 2026-12-14 (strike):
+- Every row carries each way's action (`"alts"`, per group of dims `"alt_groups"`: strike's hands).
+- A helped episode carries out one way per hand per stroke, picked at random as its wind-up
+  starts, so each gets shown whatever the policy leans to. Each stroke has an id (`"strokes"`,
+  `"shown"`). Once it lands a counted blow (`strategies.strike_counts`), or the hand's next wind-up
+  starts, its outcome goes out on that step's row (`"stroke_done"`). The trainer imitates the shown
+  stroke's dims at `IMITATE_HIT` (1) if it landed and `IMITATE_MISS` (0.1) if not, or if its outcome
+  hasn't arrived by the rollout's end (`SymmetricPPO._stroke_weights`). Watch
+  `train/imitate_landed`, the share of shown rows whose stroke landed.
+- An unhelped label row is imitated, per group, toward whichever way is nearest the policy's own
+  mean (`_pick_alts`), so it refines the stroke the policy chose. Watch `train/imitate_alt0`, the
+  share of those picks that were the first way (strike: the swing).
+
+Nearest alone, tried first, kept the policy on the jab it leant to: on the live snapshot it picked
+the jab for 70% of strokes, so the swing was never taught.
+
 ## Floors
 
 A floor isn't a help: nothing is carried out and no script judges the state. It says one thing

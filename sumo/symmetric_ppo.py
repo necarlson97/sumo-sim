@@ -36,7 +36,12 @@ help's cues replaced by what an unhelped episode shows (so the move is learnt fr
 policy has without the help). Stages may also label unhelped steps with what the help would
 have done (stages.Stage.label_types, DAgger), each row weighted by its "weight". PPO credits the policy's own sampled action, which the help
 overrode, so without this helped wins never taught the move (2026-11-21: helped pull 35 wins
-in 48, unhelped 4). Each update draws IMITATE_SAMPLES of those steps per minibatch.
+in 48, unhelped 4). Each update draws IMITATE_SAMPLES of those steps per minibatch. A row may carry several valid targets
+("alts", Drills' strike strokes): per group of dims the nearest to the policy's mean is imitated (_pick_alts),
+so the policy is never pulled to an average of two. A row that was shown one of them ("shown", "strokes": per
+group its stroke's id and index) imitates that one instead, its group's dims weighted by how the stroke went
+(_stroke_weights: IMITATE_HIT if it landed, IMITATE_MISS if not, or not known this rollout), each outcome
+arriving on a later row of the same worker ("stroke_done").
 
 Optionally (set_costs, train.py --cost-weights) a cost critic (marked "# cost"): behaviour
 costs (sumo/costs.py) kept out of the reward get a value network of their own, one output per
@@ -93,6 +98,10 @@ CAPS_SAMPLES = 1024        # consecutive-step pairs drawn per minibatch for CAPS
 # mean walks to the help over several rollouts. Smoke test 2026-11-21 (4 envs, help always
 # on): the full target at once spiked the update's approx KL to 3.8 and 10.7 (0.02-0.05 without)
 IMITATE_STEP = 0.25
+# a shown stroke's dims (strike, Drills.strike_kinds): imitated in full if it landed a counted blow, at
+# IMITATE_MISS if not (all strokes are valid; one that missed just isn't taught)
+IMITATE_HIT = 1.0
+IMITATE_MISS = 0.1
 COST_NET = (256, 128)      # the cost critic's hidden layers (ELU, as the policy's)
 COST_LR = 3e-4
 _BUF_FIELDS = ("observations", "actions", "values", "log_probs", "advantages", "returns")   # RolloutBufferSamples' order
@@ -321,11 +330,13 @@ class SymmetricPPO(PPO):
         self._imitate_self_share = float(own.mean())
         mask = th.as_tensor(np.stack([r["mask"] for _, _, r in rows]), dtype=th.float32, device=dev)
         w = np.array([r.get("weight", 1.0) for _, _, r in rows], dtype=np.float32)
+        dw, self._imitate_landed = self._stroke_weights(rows, raw.shape)   # shown strokes: by how they went
         helped = th.as_tensor((w >= 1.0) & ~np.array([bool(r.get("label")) for _, _, r in rows]), device=dev)
         with th.no_grad():                         # the trust region (IMITATE_STEP)
             dist = [self.policy.get_distribution(c).distribution for c in th.split(obs, 4096)]
             mu0 = th.cat([d.mean for d in dist])
             sd = th.cat([d.stddev for d in dist])
+            self._imitate_alt0 = self._pick_alts(rows, act, mu0, sd)     # several valid targets: the nearest
             gap = act - mu0
             z = (gap.abs() / sd) * mask
             self._imitate_gap = float(z[helped].sum() / mask[helped].sum().clamp(min=1.0)) \
@@ -336,9 +347,53 @@ class SymmetricPPO(PPO):
             act = mu0 + th.maximum(th.minimum(gap, step), -step)
         self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
         self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
+        if dw is not None:
+            return obs, act, mask * th.as_tensor(w[:, None] * dw, device=dev), mask
         if bool(helped.all()):
             return obs, act, mask                  # (helped steps only: as before labels)
         return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask
+
+    @staticmethod
+    def _stroke_weights(rows, shape):
+        """Rows shown strokes ("shown", "strokes": per alt group [id, index]): (per-dim weights (`shape`), share of
+        those rows' strokes that landed), or (None, None) with none. A group's weight is IMITATE_HIT if its stroke
+        landed by any row's "stroke_done" ([id, landed], keyed by worker), else IMITATE_MISS."""
+        outcome = {}
+        for _, i, r in rows:
+            for sid, ok in r.get("stroke_done") or ():
+                outcome[(i, int(sid))] = outcome.get((i, int(sid)), False) or bool(ok)
+        dw, landed, n = None, 0, 0
+        for k, (_, i, r) in enumerate(rows):
+            if not r.get("shown") or r.get("strokes") is None:
+                continue
+            if dw is None:
+                dw = np.ones(shape, dtype=np.float32)
+            for (sid, _), g in zip(r["strokes"], r["alt_groups"]):
+                ok = outcome.get((i, int(sid)), False)
+                dw[k, np.asarray(g)] = IMITATE_HIT if ok else IMITATE_MISS
+                landed += ok
+                n += 1
+        return dw, (landed / n if n else None)
+
+    @staticmethod
+    def _pick_alts(rows, act, mu0, sd):
+        """Rows with "alts" (several valid targets, Drills' strike strokes): per group of dims ("alt_groups"), `act`
+        (in place) takes the target nearest the policy's mean `mu0` (summed |gap| in its stds `sd`). Returns the
+        share of picks that were each row's first target (None: no such rows)."""
+        firsts, n = 0, 0
+        for k, (_, _, r) in enumerate(rows):
+            alts = r.get("alts")
+            if alts is None or r.get("self") or r.get("shown"):     # (shown: its own stroke, _stroke_weights)
+                continue
+            alts = th.as_tensor(alts, dtype=act.dtype, device=act.device)
+            for g in r["alt_groups"]:
+                gi = th.as_tensor(g, device=act.device)
+                z = ((alts[:, gi] - mu0[k, gi]).abs() / sd[k, gi]).sum(dim=1)
+                j = int(th.argmin(z))
+                act[k, gi] = alts[j, gi]
+                firsts += j == 0
+                n += 1
+        return firsts / n if n else None
 
     def _imitate_loss(self, pool) -> th.Tensor:
         obs, act, mask = pool[:3]
@@ -668,6 +723,10 @@ class SymmetricPPO(PPO):
             self.logger.record("train/imitate_share", self._imitate_share)         # imitate
             self.logger.record("train/imitate_gap", self._imitate_gap)             # imitate (in stds)
             self.logger.record("train/imitate_self_share", getattr(self, "_imitate_self_share", 0.0))
+            if getattr(self, "_imitate_alt0", None) is not None:                   # imitate: the first of several
+                self.logger.record("train/imitate_alt0", self._imitate_alt0)       # targets' share (strike: swing)
+            if getattr(self, "_imitate_landed", None) is not None:                 # imitate: shown strokes'
+                self.logger.record("train/imitate_landed", self._imitate_landed)   # share that landed
             if getattr(self, "_imitate_gap_label", None) is not None:              # imitate: labels
                 self.logger.record("train/imitate_gap_label", self._imitate_gap_label)
                 self.logger.record("train/imitate_label_share", self._imitate_label_share)

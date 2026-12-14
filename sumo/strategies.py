@@ -353,6 +353,15 @@ PULL_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean o
 PULL_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
 
 
+def strike_counts(s: dict) -> bool:
+    """A strike event (strikes.StrikeTracker) is a counted blow, as strike's win counts them: an open hand on
+    the head, torso or upper arms (not the mawashi), at least STRIKE_HIT by arm_smack, wound up STRIKE_TRAVEL."""
+    target = ((s["region"] in ("head", "torso") or s.get("part") in STRIKE_ARMS) and s.get("part") != "mawashi")
+    arm = float(s.get("arm_smack", s["smack"]))
+    travel = float(s.get("travel", s.get("draw", STRIKE_TRAVEL)))
+    return bool(not s["fist"] and target and arm >= STRIKE_HIT and travel >= STRIKE_TRAVEL)
+
+
 def ground_force(env, geoms: set[int]) -> float:
     """Vertical ground force (N) on `geoms` (one wrestler's), from this step's contacts."""
     import mujoco
@@ -960,7 +969,7 @@ class SlotTracker:
             if not s["fist"] and target:
                 self._blows.append((s["t1"], arm))
                 self.open_blows += 1
-                if arm >= STRIKE_HIT and drawn >= 1.0:
+                if strike_counts(s):
                     self.hit_blows += 1
                     self._hits.append(float(s["t1"]))
                 if arm >= STRIKE_STALL_MIN and drawn >= 1.0:   # (chatter doesn't keep the clock going)

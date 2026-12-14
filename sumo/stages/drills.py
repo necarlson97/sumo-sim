@@ -198,7 +198,28 @@ class Drills(ShikiriStart, OpponentStage):
     # helped, 30 episodes, strategies.STRIKE_TRAVEL 0.3 m, STRIKE_HIT 300 N): the swing counted 35% of its strokes
     # and won 23 of 30; a narrower, lower wind-up (out 0.35, up -0.25, ahead 0.2) kept the elbows lower (over the
     # shoulder on 30% of strokes against 44%) but counted 25% and won 15
+    # Since 2026-12-13 (later) strike's help offers its strokes side by side (`strike_kinds`: "swing", the
+    # harite above; "jab", the straight thrusts), all valid, the policy to learn which work for it when. A helped
+    # episode shows them evenly: per hand, as each stroke's wind-up starts, one at random (the episode's own
+    # stream, `_strike_rng`). Each stroke has an id; once it lands a counted blow (strategies.strike_counts) or
+    # the hand's next wind-up starts, its outcome goes out on that step's row ("stroke_done"), and the trainer
+    # imitates what was shown, weighted by how it went (symmetric_ppo IMITATE_HIT / IMITATE_MISS): a stroke
+    # that missed is not taught. Every row also carries each stroke's arm action ("alts"): an unhelped label
+    # row is imitated toward whichever the policy's own mean is nearest, never pulled to an average of two.
+    # (Nearest alone, tried first, left the policy on the jab it leant to: 70% of its picks.)
+    # `strike_swing` False: the jab alone (the help before 2026-12-13)
     strike_swing = True
+    strike_kinds = ("swing", "jab")
+    _strike_rng = None
+    _stroke_seq = 0                  # stroke ids, never reused in a worker (the trainer keys outcomes by them)
+    _stroke_id = None                # per hand: its stroke now
+    _stroke_t0 = None                # per hand: when that stroke's wind-up started
+    _stroke_hit = None               # per hand: that stroke has landed
+    _stroke_done = None              # outcomes not yet out on a row: [id, landed]
+    _stroke_seen = 0                 # strike events already looked at
+    _strike_pick = None              # per hand: its stroke now (index in strike_kinds)
+    _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
+    _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
     swing_out = 0.5
     swing_fwd = 0.1
     swing_up = 0.05
@@ -1206,8 +1227,17 @@ class Drills(ShikiriStart, OpponentStage):
         target, mask = imi["action"], imi["mask"]
         free_cmd = super().command_obs(env, 0)[C_VEL]          # (Drills' own adds the hint)
         free_h = np.array([self._a_h_free - 1.0, 1.0]) if self._low else np.zeros(HEIGHT_OBS)
-        return {"action": target, "mask": mask,
-                "inputs": {"cmd": (C_VEL, free_cmd), "height": (slice(0, HEIGHT_OBS), free_h)}}
+        row = {"action": target, "mask": mask,
+               "inputs": {"cmd": (C_VEL, free_cmd), "height": (slice(0, HEIGHT_OBS), free_h)}}
+        if self.slot == "strike" and self._strike_alts is not None:
+            # every stroke's arm action, the trainer imitating whichever is nearest (see `strike_kinds`)
+            from ..wrestler import A_TARGETS
+            t0 = A_TARGETS.start
+            row["alts"] = [np.clip(np.where(mask, np.nan_to_num(alt), target), -1.0, 1.0) for alt in self._strike_alts]
+            row["alt_groups"] = [list(range(t0, t0 + 3)), list(range(t0 + 3, t0 + 6))]
+            row["strokes"] = [[int(self._stroke_id[h]), int(self._strike_pick[h])] for h in (0, 1)]
+            row["shown"] = bool(self._helped)
+        return row
 
     def opponent_command(self, env, i):
         """dodge: B's fixed world velocity, in B's heading frame each step, and its
@@ -1284,6 +1314,10 @@ class Drills(ShikiriStart, OpponentStage):
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._pull_kind, self._turn_yaw0 = None, None
         self._weak_now, self._beat, self._charge_rec = False, None, None
+        self._strike_pick, self._strike_drive, self._strike_alts = None, None, None
+        self._stroke_id, self._stroke_t0, self._stroke_hit, self._stroke_done, self._stroke_seen = None, None, None, [], 0
+        if kind == "strike":
+            self._strike_rng = np.random.default_rng(int(rng.integers(2 ** 32)))
         self._dodge_sign = 0.0
         self._pull_rng = rng
         if not self._helped and kind in self.label_types:     # (the label's script: not the episode's stream)
@@ -1531,16 +1565,21 @@ class Drills(ShikiriStart, OpponentStage):
         t0 = A_TARGETS.start
         u3 = np.array([u[0], u[1], 0.0])
         spots = self._hand_spots(env) + self._update_press(env, u) * u3
+        acts = {}                      # (strike: each stroke's hand target actions)
         if self.slot == "strike":      # each hand in turn, half a cycle in
             s = self.strike_beat(env)[0]          # the beat A sees (beat_obs)
             drive = np.array([s, -s]) > 0.0
             if self._helped:
                 self._beat = (np.asarray(drive, dtype=bool).copy(), spots.copy())
-            if self.strike_swing:
-                spots = self._swing_spots(env, drive, u3)
-            else:
-                thrust = np.where(drive, self.thrust_depth, -self.thrust_back)
-                spots = spots + thrust[:, None] * u3
+            kinds = {}
+            for kind in self._kinds():
+                if kind == "swing":
+                    kinds[kind] = self._swing_spots(env, drive, u3)
+                else:
+                    kinds[kind] = spots + np.where(drive, self.thrust_depth, -self.thrust_back)[:, None] * u3
+            acts = {kind: self._spot_actions(w, o, Rh, sp, a) for kind, sp in kinds.items()}
+            pick = self._strike_choose(env, drive, acts, a)
+            spots = np.array([kinds[self._kinds()[pick[h]]][h] for h in (0, 1)])
             prior[A_GRIP] = -1.0         # open hands
         pull = 0.0
         if self.slot == "pull":        # closed hands; once holding, the pull
@@ -1567,12 +1606,7 @@ class Drills(ShikiriStart, OpponentStage):
                                             + self._pull_side * self.pull_across * left3)
         if self.spot_parts.get(self.slot) == "mawashi":
             prior[A_GRIP] = 1.0          # closed: grip_allow keeps it to the belt
-        for h, p in enumerate(spots):
-            off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
-            off[1] *= w.mirror_y[h]
-            spot = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -1.0, 1.0)
-            own = a[t0 + 3 * h:t0 + 3 * h + 3]
-            prior[t0 + 3 * h:t0 + 3 * h + 3] = own + (spot - own)   # (all the way; the form kept from a share's blend)
+        prior[t0:t0 + 6] = self._spot_actions(w, o, Rh, spots, a).ravel()
         # the arms' effort (A_EFFORT hand_l, hand_r; effort = (a + 1) / 2): at least
         # `hand_effort`, so the arms hold the spots up against gravity, and toward full by
         # the press's share of its top x the balance share (a deep target on a slack arm
@@ -1586,7 +1620,83 @@ class Drills(ShikiriStart, OpponentStage):
         goal = 2.0 * (self.hand_effort + (1.0 - self.hand_effort) * k) - 1.0
         e = a[A_EFFORT.start:A_EFFORT.start + 2]
         prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, goal)
+        self._strike_alts = None
+        if self.slot == "strike" and len(acts) > 1:
+            self._strike_alts = []
+            for kind in self._kinds():
+                alt = prior.copy()
+                alt[t0:t0 + 6] = acts[kind].ravel()
+                self._strike_alts.append(alt)
         return prior
+
+    def _kinds(self) -> tuple:
+        """strike's strokes on offer (`strike_kinds`; "a+b" from a lab grid), the jab alone without `strike_swing`."""
+        k = self.strike_kinds
+        k = tuple(k.split("+")) if isinstance(k, str) else tuple(k)
+        return k if self.strike_swing else ("jab",)
+
+    @staticmethod
+    def _spot_actions(w, o, Rh, spots, a) -> np.ndarray:
+        """(2, 3): the hand target actions (A_TARGETS rows hand_l, hand_r) that put each hand at its spot
+        (world), clipped to +-1."""
+        from ..wrestler import A_TARGETS
+        t0 = A_TARGETS.start
+        out = np.empty((2, 3))
+        for h, p in enumerate(spots):
+            off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
+            off[1] *= w.mirror_y[h]
+            spot = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -1.0, 1.0)
+            own = a[t0 + 3 * h:t0 + 3 * h + 3]
+            out[h] = own + (spot - own)   # (all the way; the form kept from a share's blend)
+        return out
+
+    def _strike_choose(self, env, drive, acts: dict, a) -> list:
+        """strike's stroke per hand (index in `_kinds()`): kept through a stroke, picked again as each wind-up
+        starts (and at the first step), a new stroke id each time (the last one's outcome noted, a miss if it
+        never landed): helped, at random; a label, the stroke whose arm action now is nearest the policy's own
+        (`a`)."""
+        from ..wrestler import A_TARGETS
+        kinds = self._kinds()
+        prev = self._strike_drive
+        if self._strike_pick is None:
+            self._strike_pick, self._stroke_id, self._stroke_t0 = [0, 0], [None, None], [0.0, 0.0]
+            self._stroke_hit = [False, False]
+        for h in (0, 1):
+            if prev is None or (prev[h] and not drive[h]):
+                if self._stroke_id[h] is not None and not self._stroke_hit[h]:
+                    self._stroke_done.append([self._stroke_id[h], False])
+                self._stroke_hit[h] = False
+                self._stroke_seq += 1
+                self._stroke_id[h], self._stroke_t0[h] = self._stroke_seq, float(env.t)
+                if len(kinds) > 1:
+                    if self._helped and self._strike_rng is not None:
+                        j = int(self._strike_rng.integers(len(kinds)))
+                    else:
+                        own = np.asarray(a[A_TARGETS.start + 3 * h:A_TARGETS.start + 3 * h + 3], dtype=float)
+                        j = int(np.argmin([float(np.sum(np.abs(acts[k][h] - own))) for k in kinds]))
+                    self._strike_pick[h] = j
+        self._strike_drive = np.asarray(drive, dtype=bool).copy()
+        return self._strike_pick
+
+    def _strokes_note(self, env):
+        """strike: a stroke that landed a counted blow (strategies.strike_counts, by that hand since its wind-up
+        started) is done, landed; the outcomes so far go out on this step's imitation row ("stroke_done")."""
+        from ..strategies import strike_counts
+        if not env.strikes or self._stroke_id is None:
+            return
+        ev = env.strikes[0].events
+        for e in ev[self._stroke_seen:]:
+            h = "lr".index(e["hand"])
+            sid = self._stroke_id[h]
+            if sid is None:
+                continue
+            if not self._stroke_hit[h] and e["t0"] >= self._stroke_t0[h] - 1e-6 and strike_counts(e):
+                self._stroke_done.append([sid, True])
+                self._stroke_hit[h] = True       # (done; its rows keep its id, the next wind-up opens the next)
+        self._stroke_seen = len(ev)
+        if self._stroke_done and self._imitate is not None:
+            self._imitate["stroke_done"] = self._stroke_done
+            self._stroke_done = []
 
     def _swing_spots(self, env, drive, u3) -> np.ndarray:
         """strike's swing (`strike_swing`): (2, 3) world, each hand's spot: wound up out to its own side, or
@@ -1695,6 +1805,8 @@ class Drills(ShikiriStart, OpponentStage):
         from .. import kimarite
         from ..strategies import SELF_INFLICTED
         self.terms = {}
+        if self.slot == "strike":
+            self._strokes_note(env)
         d = env.data
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
         b_lost = env.fell(1) or env.events["out_of_ring"][1]
