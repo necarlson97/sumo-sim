@@ -44,7 +44,8 @@ extends Control
 ## gate keeps the true centre near the middle) and kept inside the head. Near white in the middle,
 ## it takes on the hue of the experts it leans toward (gate_view.gd's colours run round the wheel
 ## in corner order, so its direction is a hue) as it nears the edge; a trail of GATE_TRAIL_S shrinks
-## away behind it, unbroken. Hovering the head adds the shares and the leading expert's caption (sticky_lead).
+## away behind it, unbroken, the two at GATE_ALPHA. Hovering the head adds the shares and the
+## leading expert's caption (sticky_lead).
 ##
 ## Right of the head, the strategy slot the wrestler was asked to play (the
 ## faces entry's "strategy": assets/icons/strategy/<slot>.png, "own-N" ->
@@ -146,6 +147,7 @@ const GATE_IN := 2.4            # px from the head's edge the gate dot's centre 
 const GATE_DOT := 1.6           # px, the gate dot's radius
 const GATE_GAIN := 3.0          # x the gate's weighted centre's offset, so a soft gate's lean shows
 const GATE_TRAIL_S := 1.0       # s of the dot's trail
+const GATE_ALPHA := 0.6         # the dot and trail's opacity, as one shape
 const GATE_SMOOTH := 3          # frames either side the dot's weights are averaged over (triangle)
 const GATE_TAIL := 0.25          # the trail's oldest end, as a share of the dot's radius
 const GATE_LIGHT := Vector2(0.99, 0.86)   # OKLab lightness in the middle, at the edge (full tint)
@@ -241,6 +243,7 @@ var imi_log: Array = []                   # the "train" "imitate" rows (for the 
 var ring_colour := Color.WHITE            # the imitation rings' with no more / less (soft ink)
 var _rings := {}                          # part -> [its capsule grown by OUTLINE + the ring, colour]
 var gate: Array = []                      # per frame the experts' weights (PackedFloat32Array) or null; [] none
+var _gate_canvas: Node2D = null           # the dot's own canvas, in a CanvasGroup at GATE_ALPHA
 var gate_smooth: Array = []               # the same averaged over GATE_SMOOTH frames either side, for the dot
 var gate_lead := PackedInt32Array()       # per frame the leading expert (-1 none), hysteresis applied
 
@@ -610,6 +613,8 @@ func extent() -> Rect2:
 func update(t: float) -> void:
 	var i := int(round(t / dt))
 	_frame = i
+	if _gate_canvas != null:
+		_gate_canvas.queue_redraw()
 	var back := i - int(round(DRAIN_WINDOW / dt))
 	body = _at(body_series, i)
 	var wave := 0.5 - 0.5 * cos(TAU * PULSE_HZ * t)
@@ -687,6 +692,14 @@ func set_gate(rows: Array) -> void:
 	# the tooltip's leader, frame by frame (so scrubbing shows the same), sticky (gate_view.gd sticky_lead)
 	gate_lead = GateView.sticky_lead(gate, dt)
 	gate_smooth = _smoothed(gate, GATE_SMOOTH)
+	if _gate_canvas == null:
+		var group := CanvasGroup.new()
+		group.self_modulate = Color(1, 1, 1, GATE_ALPHA)
+		_gate_canvas = Node2D.new()
+		_gate_canvas.draw.connect(func(): _draw_gate(_gate_canvas))
+		group.add_child(_gate_canvas)
+		add_child(group)
+	_gate_canvas.queue_redraw()
 	queue_redraw()
 
 
@@ -736,7 +749,9 @@ func gate_dot(i: int) -> Array:
 	return [p.limit_length(1.0) * room, col]
 
 
-func _draw_gate() -> void:
+## Draws the dot and its trail onto `ci` (_gate_canvas, inside a CanvasGroup faded to GATE_ALPHA
+## as a whole, so the trail's overlapping dots and joins don't build up where they cross).
+func _draw_gate(ci: CanvasItem) -> void:
 	if gate.is_empty():
 		return
 	var c: Vector2 = PARTS["head"][2]
@@ -752,12 +767,12 @@ func _draw_gate() -> void:
 			continue
 		var r := GATE_DOT * lerpf(GATE_TAIL, 1.0, 1.0 - float(t) / n)
 		if not prev.is_empty() and prev[0].distance_to(d[0]) > 0.01:
-			draw_line(c + prev[0], c + d[0], d[1], 2.0 * minf(r, prev[2]), true)
-		draw_circle(c + d[0], r, d[1], true, -1.0, true)
+			ci.draw_line(c + prev[0], c + d[0], d[1], 2.0 * minf(r, prev[2]), true)
+		ci.draw_circle(c + d[0], r, d[1], true, -1.0, true)
 		prev = [d[0], d[1], r]
 	var now := gate_dot(j)
 	if not now.is_empty():
-		draw_circle(c + now[0], GATE_DOT, now[1], true, -1.0, true)
+		ci.draw_circle(c + now[0], GATE_DOT, now[1], true, -1.0, true)
 
 
 ## The experts' shares now, for the head's tooltip ("" without gate rows).
@@ -820,7 +835,6 @@ func _draw() -> void:
 	for p in PARTS:
 		var v: float = parts[p]
 		_fill(_shapes[p], v, colour(v, p).lerp(Color.WHITE, pulse.get(p, 0.0)))
-	_draw_gate()
 
 
 ## An outline of colour `base` at strain `s`: toward STRAIN from STRAIN_FROM to

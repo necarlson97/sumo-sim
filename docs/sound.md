@@ -141,7 +141,12 @@ mouths follow from the units (`bonetics.mouths`), so no Rhubarb.
   "winner") or `shobu_atta` (training). One utterance per speaker at a time (`_resolve_turns`: a higher
   priority cuts the speaker off, else it's dropped). A player rides each head; the mouth tracks become
   each face's `mouth_spans` (the gyoji's replace its seeded talking), so the mouths move whether the
-  sound is on or not, in stills too. `--sound-log` lists the voices and each speaker's band. Checked
+  sound is on or not, in stills too. Since 2026-12-14: only half the wrestlers' reactions are voiced
+  (`GRUNT_KEEP`; the kiai and the after-result lines always), every utterance's pitch moves up to a
+  semitone either way (`VOICE_JITTER`), and the gyoji's repeats (nokotta, yoi hakkeyoi) are spaced
+  0.7-1.6 x their period at random (`_spread`). The gyoji's calls have six takes each, written as
+  bebebese text in `sound/voices.py` `TAKES` ("NO~ | GO DA": `~` held x1.6, `~~` x2.3, `.` clipped
+  x0.75, `|` a breath), so their timing varies from call to call. `--sound-log` lists the voices and each speaker's band. Checked
   2026-12-09: the gyoji's nokotta stand 10-13 dB over the bed in a `--write-movie` render, and the
   faces' mouth art follows the tracks (ai, tween, e, o through hakkeyoi). Not yet: `matta` (no trigger),
   the gyoji's `ow` when knocked, the shikiri calls.
@@ -176,6 +181,9 @@ would also slow the announcer's own voice; we use per-player `pitch_scale` inste
   ambience beds keep `pitch_scale` 1 (beds) or are muted (voices), since a 5x-stretched voice is mud.
   Speed changes retune what is already playing.
 - **Pause.** In-flight players get `stream_paused`. Loops hold. Resuming carries on.
+- **Beds** (the venue's ambience, the crowd's murmur; at -6 / -9 dB since 2026-12-14, half what they were)
+  run on the replay clock too: each loop's position is a fixed offset plus the playhead, so a scrub or
+  restart seeks them, a pause (or the clock standing at the end) holds them, and the speed retunes them.
 - **Loops** (slides, grip strain, drive, ambience) read their level from the clock each frame and play at
   that gain and pitch. They never fire.
 - **Seek drift.** Long clips (gyoji calls, utterances, the whale's blow) are re-seeked when they drift more

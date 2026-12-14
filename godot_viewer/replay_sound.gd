@@ -41,8 +41,8 @@ const UNIT_SIZE := 4.0        # m at which a 3D sound plays at its own level
 const MAX_DIST := 60.0
 const SPAN_POOL := 10         # loop players for slides, grips, drives, dazes
 const CROWD_DB := -2.0        # the crowd's reactions over their files' level
-const BED_DB := 0.0
-const MURMUR_DB := -3.0
+const BED_DB := -6.0           # the beds at half their files' level (2026-12-14: they sat too loud)
+const MURMUR_DB := -9.0
 # crowd tiers: [fewest heads, dB over the clips' level]
 const TIERS := {"low": [1, -6.0], "medium": [40, -2.0], "high": [300, 0.0]}   # Throne Hall full: 92 heads, Caldera full: 776
 const TIER_ORDER := {"low": ["low", "medium", "high"], "medium": ["medium", "low", "high"], "high": ["high", "medium", "low"]}
@@ -73,7 +73,9 @@ const VOICE_MIN_SPEED := 0.2   # slower than this a voice is mud: muted (docs/so
 const HIT_VOICE := 800.0       # N: a blow taken this hard is voiced
 const FALL_VOICE := 2500.0     # N: a thud of a body part (not a foot) this hard
 const VOICE_GAP := 0.5         # s between one speaker's reactions of a kind
-const NOKOTTA_EVERY := 0.8
+const NOKOTTA_EVERY := 0.8     # s between the gyoji's calls on average: each gap is this x 0.7..1.6 (_spread)
+const GRUNT_KEEP := 0.5        # share of the wrestlers' reactions (blows, strikes, falls, strain, panting) voiced
+const VOICE_JITTER := 1.0      # semitones either way an utterance's pitch is moved, per utterance
 const STALE_AFTER := 1.5       # s of a held stalemate before "yoi hakkeyoi"
 const STALE_EVERY := 2.5
 const DEFAULT_HZ := [125.0, 112.0]   # a / b without a roster pitch (training bodies)
@@ -687,8 +689,17 @@ func _play_bed(b: Dictionary) -> void:
 		return
 	p.stream = s
 	p.volume_db = b["db"] + volume_db + (float(TIERS[b["tier"]][1]) if b["tier"] != "" else 0.0)
-	var len := s.get_length()
-	p.play(fposmod(float(_hash(b["id"], 7) % 1000) / 1000.0 * len, maxf(len, 0.01)))
+	b["off"] = float(_hash(b["id"], 7) % 1000) / 1000.0 * s.get_length()
+	p.play(_bed_pos(b))
+
+
+## Where a bed's loop is at the playhead: the beds run on the replay clock too (a scrub or restart
+## seeks them, a pause holds them, the speed retunes them), from a fixed offset into the loop.
+func _bed_pos(b: Dictionary) -> float:
+	var p: AudioStreamPlayer = b["player"]
+	var len := p.stream.get_length() if p.stream else 0.0
+	var t: float = _viewer.play_time if _viewer and not _viewer.frames.is_empty() else 0.0
+	return fposmod(float(b.get("off", 0.0)) + t, maxf(len, 0.01))
 
 
 # ---------------------------------------------------------------- voices
@@ -734,30 +745,30 @@ func _plan_voices(data: Dictionary, index: Dictionary, frames: Array, dt: float,
 			if float(im.get("peak", 0.0)) < HIT_VOICE or t - last < VOICE_GAP or (clash_t >= 0.0 and absf(t - clash_t) < 0.15):
 				continue
 			var head := str(im.get("region", "")) == "head"
-			_say(t + 0.03, who, (["ow", "eh"] if head else ["oof", "ug"])[_hash(pre, roundi(t * 100)) % 2], 0.0, 4)
+			_say(t + 0.03, who, (["ow", "eh"] if head else ["oof", "ug"])[_hash(pre, roundi(t * 100)) % 2], 0.0, 4, GRUNT_KEEP)
 			last = t
 		last = -INF
 		for st in ev.get("hand_strikes", []):
 			var t := float(st.get("t0", 0.0))
 			if t - last < VOICE_GAP or (clash_t >= 0.0 and absf(t - clash_t) < 0.15):
 				continue
-			_say(t, who, ["hn", "hup"][_hash(pre + "s", roundi(t * 100)) % 2], -2.0, 2)
+			_say(t, who, ["hn", "hup"][_hash(pre + "s", roundi(t * 100)) % 2], -2.0, 2, GRUNT_KEEP)
 			last = t
 		for th in ev.get("thuds", []):
 			if str(th.get("part", "")).begins_with("foot") or float(th.get("smack", 0.0)) < FALL_VOICE:
 				continue
-			_say(float(th["t"]) + 0.05, who, ["uh", "oof"][_hash(pre + "f", roundi(float(th["t"]) * 100)) % 2], 0.0, 4)
+			_say(float(th["t"]) + 0.05, who, ["uh", "oof"][_hash(pre + "f", roundi(float(th["t"]) * 100)) % 2], 0.0, 4, GRUNT_KEEP)
 		for sp in drives[side]:
 			var t: float = sp[0] + 0.3
 			while t < sp[1] - 0.3:
-				_say(t, who, "nngh", -3.0, 1)
+				_say(t, who, "nngh", -3.0, 1, GRUNT_KEEP)
 				t += 1.4
 		var stam: Array = faces.get(pre, {}).get("stamina", [])
 		var next_pant := 0.0
 		for i in stam.size():
 			var t := i * dt
 			if float(stam[i]) < 0.1 and t >= next_pant and t < end_t:
-				_say(t, who, "haa", -4.0, 0)
+				_say(t, who, "haa", -4.0, 0, GRUNT_KEEP)
 				next_pant = t + 1.3
 		if decided:
 			var won: bool = res.get("win", false) == (side == 0)
@@ -784,7 +795,7 @@ func _plan_voices(data: Dictionary, index: Dictionary, frames: Array, dt: float,
 			var pressed := edge or _in_spans(drives[0], t) or _in_spans(drives[1], t)
 			if pressed and t >= next_call:
 				_say(t, gy, "nokotta", -1.0, 2)
-				next_call = t + NOKOTTA_EVERY
+				next_call = t + NOKOTTA_EVERY * _spread(f)
 			var g := maxi(f - 5, 0)
 			var va := (pa - _v3(frames[g]["p"][ka])).length() / maxf((f - g) * dt, dt)
 			var vb := (pb - _v3(frames[g]["p"][kb])).length() / maxf((f - g) * dt, dt)
@@ -792,7 +803,7 @@ func _plan_voices(data: Dictionary, index: Dictionary, frames: Array, dt: float,
 				still += dt
 				if still >= STALE_AFTER and (next_stale == INF or t >= next_stale):
 					_say(t, gy, "yoi_hakkeyoi", -1.0, 1)
-					next_stale = t + STALE_EVERY
+					next_stale = t + STALE_EVERY * _spread(f + 7)
 			else:
 				still = 0.0
 				next_stale = INF
@@ -806,10 +817,14 @@ func _plan_voices(data: Dictionary, index: Dictionary, frames: Array, dt: float,
 	_resolve_turns()
 
 
-func _say(t: float, who: int, utt: String, db: float, prio: int) -> void:
+func _say(t: float, who: int, utt: String, db: float, prio: int, keep: float = 1.0) -> void:
 	if t < 0.0:
 		return
-	var n := 1 + _hash(utt + str(who), roundi(t * 100)) % int(_vindex.get("variants", 3))
+	if keep < 1.0 and _unit(utt + "keep" + str(who), roundi(t * 100)) >= keep:
+		return
+	var vs = _vindex.get("variants", 3)
+	var nv := int(vs.get(_speakers[who]["role"], 3)) if vs is Dictionary else int(vs)
+	var n := 1 + mini(int(_unit(utt + str(who), roundi(t * 100)) * nv), nv - 1)
 	_voices.append([t, who, utt, n, db, prio, INF])
 
 
@@ -833,6 +848,18 @@ func _resolve_turns() -> void:
 		kept.append(v)
 		busy[v[1]] = kept.size() - 1
 	_voices = kept
+
+
+## A gap's factor, 0.7..1.6, hashed from the frame: the gyoji's calls never fall into a beat.
+func _spread(f: int) -> float:
+	return 0.7 + 0.9 * _unit("spread", f)
+
+
+## A number in 0..1 fixed by (key, n), well mixed (a string hash's low digits cluster for near keys).
+static func _unit(key: String, n: int) -> float:
+	var r := RandomNumberGenerator.new()
+	r.seed = _hash(key, n)
+	return r.randf()
 
 
 func _vlen(role: String, utt: String, n: int) -> float:
@@ -970,7 +997,7 @@ func _fire_voice(v: Array, spd: float) -> void:
 	var s := _voice_stream(str(sp["voice"]), str(v[2]), int(v[3]))
 	if s == null:
 		return
-	var jit := float(sp["k"]) * pow(2.0, (float(_hash(str(v[2]), roundi(float(v[0]) * 100)) % 1000) / 1000.0 - 0.5) * 0.6 / 12.0)
+	var jit := float(sp["k"]) * pow(2.0, (_unit(str(v[2]) + "pitch", roundi(float(v[0]) * 100)) - 0.5) * 2.0 * VOICE_JITTER / 12.0)
 	var vdb := float(v[4]) + VOICE_DB + volume_db
 	p.stream = s
 	p.set_meta("jit", jit)
@@ -1018,6 +1045,16 @@ func _process(delta: float) -> void:
 	elif d != 0.0:
 		_stop_one_shots()
 		_seek(t)
+		for b in _beds:
+			var bp: AudioStreamPlayer = b["player"]
+			if bp.stream != null and (bp.playing or bp.stream_paused):
+				bp.play(_bed_pos(b))
+	# the beds: paused with the replay (and while the clock stands, at its end), at its speed
+	for b in _beds:
+		var bp: AudioStreamPlayer = b["player"]
+		if bp.stream != null:
+			bp.pitch_scale = spd
+			bp.stream_paused = paused or d == 0.0
 	_prev_t = t
 	# the one-shots follow the clock's speed; a pause freezes them unless a step just fired them
 	for p in _pool + _flat + _voice_players():

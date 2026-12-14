@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BAKED = ROOT / "assets" / "sounds" / "voices" / "baked"
 STANDIN = "_standin"
 FAMILIES = ["realistic", "cartoon", "acoustic", "chiptune"]
-VARIANTS = 3
+VARIANTS = {"wrestler": 3, "gyoji": 6}     # the gyoji: one a take (TAKES)
 
 PITCH_LO, PITCH_HI = 80.0, 200.0          # interview.PITCH_RANGE
 BANDS = [round(PITCH_LO * 2 ** (k / 6), 1) for k in range(9)]      # 80 .. 201.6, 2 semitones apart
@@ -64,6 +64,38 @@ GYOJI = {
     "hansoku":      R(units=["HA", "NO", "GU"], effort="call", syll=0.16, shape=(1, 2, -1), db=0),
     "ow":           R(units=["A", "U"], effort="plain", syll=0.15, shape=(3, 1, -3), db=-2),
 }
+
+
+# The gyoji's timing varies a lot from call to call, so each of its utterances has takes, written as
+# bebebese text: units by spaces, "~" a held syllable (x1.6, "~~" x2.3), "." a clipped one (x0.75),
+# "|" a short breath between (80 ms). Variant n plays take n (each syllable then +-10% more).
+TAKES = {
+    "nokotta":      ["NO GO DA", "NO~ | GO DA", "NO GO~ DA~", "NO GO DA~~", "NO. GO. DA", "NO~~ GO DA."],
+    "hakkeyoi":     ["HA GE O I", "HA. GE~ | O I~", "HA~ | GE. O. I~", "HA GE. O~ I~~", "HA. GE | O I", "HA GE O | I~~"],
+    "yoi_hakkeyoi": ["O I HA GE O I E", "O~ I | HA GE O I~ E", "O I~ HA. GE. O I~~ E", "O. I. | HA~ GE O I E~",
+                     "O I HA GE~ | O I~ E.", "O~~ I HA GE O. I E~"],
+    "shobu_ari":    ["HO BU A I", "HO~ BU | A I~", "HO. BU. A~ I~", "HO BU~ | A. I~~", "HO BU A~~ I", "HO~ | BU A I"],
+    "shobu_atta":   ["HO BU A DA", "HO~ BU | A DA~", "HO. BU. A~ DA~", "HO BU~ | A. DA~~", "HO BU A~~ DA", "HO~ | BU A DA"],
+    "matta":        ["BA DA", "BA~ DA", "BA. DA~~", "BA | DA~", "BA DA.", "BA~~ DA."],
+    "hansoku":      ["HA NO GU", "HA~ NO GU.", "HA NO~ | GU", "HA. NO. GU~~", "HA | NO GU~", "HA~ NO. GU"],
+    "ow":           ["A U", "A~ U", "A U~", "A. U~~", "A~~ U.", "A | U"],
+}
+HOLD = {"~": 1.6, "~~": 2.3, ".": 0.75}
+BREATH = 0.08
+
+
+def parse_take(text: str) -> list[tuple[str, float, float]]:
+    """[(unit, length factor, breath after s)] from a take's text."""
+    out = []
+    for tok in text.split():
+        if tok == "|":
+            if out:
+                u, k, _ = out[-1]
+                out[-1] = (u, k, BREATH)
+            continue
+        mark = tok.lstrip("ABDEGHIKNOU")
+        out.append((tok[:len(tok) - len(mark)], HOLD.get(mark, 1.0), 0.0))
+    return out
 
 
 def recipes(role: str) -> dict:
@@ -155,21 +187,29 @@ def render(role: str, utt: str, variant: int, voice: str, family: str, f0: float
     rng = np.random.default_rng(bebe.seed_of(role, utt, variant))
     bank, has_effort = _bank(voice, r["effort"])
     syll = r["syll"] * rng.uniform(0.88, 1.12)
-    pieces, times, t = [], [], 0.06
-    for u in r["units"]:
+    takes = TAKES.get(utt) if role == "gyoji" else None
+    plan = parse_take(takes[(variant - 1) % len(takes)]) if takes else [(u, 1.0, 0.0) for u in r["units"]]
+    units = [u for u, _, _ in plan]
+    pieces, times = [], []
+    for u, k, _ in plan:
         s = syllable(bank, u, rng)
         _, end = split_unit(u)
-        keep = int(syll * RATE) if not end else len(s)
+        want = int(syll * k * (rng.uniform(0.9, 1.1) if takes else 1.0) * RATE)
+        if not end and want > len(s):          # held past the take: stretched, pitch kept
+            s = formant.time_stretch(s, want)
+        keep = want if not end else len(s)
         s = audio.fade(s[:max(keep, int(0.05 * RATE))], 0.0, 0.03, RATE)
         pieces.append(s)
     x = np.zeros(int(0.06 * RATE))
-    for s in pieces:
+    for s, (_, _, gap) in zip(pieces, plan):
         n = min(int(0.015 * RATE), len(s) // 3, len(x))
         t0 = len(x) - n
         ramp = np.linspace(0, 1, n)
         x[-n:] = x[-n:] * (1 - ramp) + s[:n] * ramp
         x = np.concatenate([x, s[n:]])
         times.append((t0 / RATE, len(x) / RATE))
+        if gap:
+            x = np.concatenate([x, np.zeros(int(gap * RATE))])
     x = np.concatenate([x, np.zeros(int(0.12 * RATE))])
     semis = 0.0
     if not has_effort:
@@ -181,9 +221,9 @@ def render(role: str, utt: str, variant: int, voice: str, family: str, f0: float
     else:
         vib = 0.0
     curve_semis = shape_curve(len(x), r["shape"]) + vib
-    y = dress_shaped(x, family, role, pitch, curve_semis, r["units"], times)
+    y = dress_shaped(x, family, role, pitch, curve_semis, units, times)
     y = audio.normalise(y, -18.0 + r["db"])[0]
-    return y, mouth_track(r["units"], times)
+    return y, mouth_track(units, times)
 
 
 def dress_shaped(x, family, role, f0, curve_semis, units, times):
@@ -249,7 +289,7 @@ def bake(families=None, only=None, procs: int = 8) -> Path:
     families = families or FAMILIES
     jobs = [(role, voice, f0, fam, utt, n)
             for role, voice, f0 in voices() for fam in families
-            for utt in recipes(role) if not only or utt in only for n in range(1, VARIANTS + 1)]
+            for utt in recipes(role) if not only or utt in only for n in range(1, VARIANTS[role] + 1)]
     print(f"baking {len(jobs)} utterances ({len(families)} families) with {procs} processes")
     idx_p = BAKED / "index.json"
     idx = json.loads(idx_p.read_text(encoding="utf-8")) if idx_p.exists() else {}

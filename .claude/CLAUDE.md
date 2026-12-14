@@ -95,7 +95,7 @@ E toggles it (held across replays), `--gate=0` starts it off; not in embedded vi
 the same rows quietly (`body_stamina.gd` `set_gate`, from `stat_card.gd`): one dot in the head where the weights
 balance, as the dial's centre dot (expert 1 at the top, clockwise), its offset scaled by `GATE_GAIN` (3x) and kept inside
 the head, near white in the middle and taking the hue of the experts it leans toward (the dial's colours by direction, a
-pastel lighter than the fill: `GATE_LIGHT`) toward the edge, an unbroken 1 s trail shrinking away behind it;
+pastel lighter than the fill: `GATE_LIGHT`) toward the edge, an unbroken 1 s trail shrinking away behind it (weights averaged over ±3 frames; both at 0.6 opacity, `GATE_ALPHA`);
 hovering the head adds the shares and the leading expert's (`sticky_lead`) caption. **Expert atlas** (`scripts\expert_atlas.py [--run R | --model Z] [--n 24] [--procs 6]
 [--name N]`; docstring has the features): plays the policy on its rung (each episode type) and every rehearsed stage,
 keeps each step's gate weights beside what is happening (support, tilt, hip, speed, contact, grips, distance, edge,

@@ -33,16 +33,10 @@ func setup(radius: float) -> void:
 	floor_mi.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
 	add_child(floor_mi)
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top := [Vector3(-TOP, 0, -TOP), Vector3(TOP, 0, -TOP), Vector3(TOP, 0, TOP), Vector3(-TOP, 0, TOP)]
 	var foot := [Vector3(-BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, -BASE), Vector3(BASE, -DEPTH, BASE), Vector3(-BASE, -DEPTH, BASE)]
-	_quad(st, top[0], top[1], top[2], top[3])
-	for i in 4:
-		var j := (i + 1) % 4
-		_quad(st, foot[i], foot[j], top[j], top[i])
 	var mound := MeshInstance3D.new()
-	mound.mesh = st.commit()
+	mound.mesh = _rounded_mound(TOP, BASE, DEPTH)
 	mound_material = _dohyo_mat(radius, BALE, false)
 	mound.material_override = mound_material
 	mound.add_to_group("ink_occluders")     # (ink_view.gd draws it as an occluder)
@@ -138,16 +132,84 @@ func _arc_bale(st: SurfaceTool, rc: float, a0: float, a1: float, b: float) -> vo
 					st.add_vertex(v[0])
 
 
-## One flat-shaded quad of the mound, its normal facing up / away from the
-## middle (dohyo.gdshader draws both sides, so winding doesn't matter).
-func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	var n := (b - a).cross(d - a).normalized()
-	var mid := (a + c) * 0.5
-	if n.dot(Vector3(mid.x, 0.01, mid.z)) < 0.0:
-		n = -n
-	for v in [a, b, c, a, c, d]:
-		st.set_normal(n)
-		st.add_vertex(v)
+## The mound's corners and top lip, rounded (the viewer's only: the physics'
+## mound, sumo/dohyo.py, and the camera's hull keep the sharp frustum). Where
+## two faces met at an edge, one lit and one in the shade's grain band, the
+## shade jumped; across a rounded edge the normal sweeps, so the grain's
+## density ramps instead.
+const MOUND_CORNER := 0.3      # m: the slopes' corners, a constant radius in plan
+const MOUND_LIP := 0.2         # m: the fillet where the top meets the slopes
+const MOUND_CORNER_STEPS := 8
+const MOUND_LIP_STEPS := 6
+
+
+## The mound (a square frustum, top half-width `top` at height 0, foot `base`
+## at -`depth`) with its corners and top lip rounded: a stack of rounded-square
+## rings down the profile, normals from the grid's own neighbours.
+func _rounded_mound(top: float, base: float, depth: float) -> ArrayMesh:
+	var r := MOUND_CORNER
+	var f := MOUND_LIP
+	# the profile, (half-width, height) from the top face's edge to the foot
+	var slope := Vector2(base - top, -depth).normalized()
+	var theta := Vector2(0.0, 1.0).angle_to(Vector2(-slope.y, slope.x)) * -1.0   # top normal to slope normal
+	theta = absf(theta)
+	var t := f * tan(theta / 2.0)                  # how far the fillet runs back along each face
+	var centre := Vector2(top - t, -f)
+	var prof: Array = []
+	for i in MOUND_LIP_STEPS + 1:
+		var al := theta * i / MOUND_LIP_STEPS
+		prof.append(centre + f * Vector2(sin(al), cos(al)))
+	prof.append(Vector2(base, -depth))
+	# each ring: a rounded square of half-width u, corners of radius r
+	var grid: Array = []                            # [ring][j] -> Vector3
+	for pr in prof:
+		var u: float = pr.x
+		var ring: Array = []
+		for q in 4:                                 # corners +x+z, -x+z, -x-z, +x-z (anticlockwise seen from above)
+			var a0 := q * PI / 2.0
+			var c := Vector2(cos(a0) - sin(a0), sin(a0) + cos(a0)) * (u - r)
+			for k in MOUND_CORNER_STEPS + 1:
+				var phi := a0 + PI / 2.0 * k / MOUND_CORNER_STEPS
+				ring.append(Vector3(c.x + r * cos(phi), pr.y, c.y + r * sin(phi)))
+		grid.append(ring)
+	var n_ring: int = grid[0].size()
+	var normals: Array = []
+	for i in grid.size():
+		var row: Array = []
+		for j in n_ring:
+			var along: Vector3 = grid[(i + 1) if i + 1 < grid.size() else i][j] - grid[(i - 1) if i > 0 else i][j]
+			var around: Vector3 = grid[i][(j + 1) % n_ring] - grid[i][(j - 1 + n_ring) % n_ring]
+			var n := around.cross(along).normalized()
+			var p: Vector3 = grid[i][j]
+			if n.dot(Vector3(p.x, 0.0, p.z)) < 0.0:
+				n = -n
+			row.append(n if i > 0 else Vector3.UP)  # (the fillet starts tangent to the top)
+		normals.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# each triangle wound front-facing from outside (Godot's front faces wind
+	# clockwise): dohyo.gdshader draws both sides, but a back face's NORMAL is
+	# flipped, which shaded the slopes as if they faced in
+	var tri := func(v: Array) -> void:
+		var p0: Vector3 = v[0][0]
+		var p1: Vector3 = v[1][0]
+		var p2: Vector3 = v[2][0]
+		if (p1 - p0).cross(p2 - p0).dot(v[0][1] + v[1][1] + v[2][1]) > 0.0:
+			v = [v[0], v[2], v[1]]
+		for e in v:
+			st.set_normal(e[1])
+			st.add_vertex(e[0])
+	for j in n_ring:                                # the top: a fan from the middle
+		var k := (j + 1) % n_ring
+		tri.call([[Vector3.ZERO, Vector3.UP], [grid[0][j], Vector3.UP], [grid[0][k], Vector3.UP]])
+	for i in grid.size() - 1:                       # the lip and slopes
+		for j in n_ring:
+			var k := (j + 1) % n_ring
+			var q := [[grid[i][j], normals[i][j]], [grid[i][k], normals[i][k]],
+				[grid[i + 1][k], normals[i + 1][k]], [grid[i + 1][j], normals[i + 1][j]]]
+			tri.call([q[0], q[1], q[2]])
+			tri.call([q[0], q[2], q[3]])
+	return st.commit()
 
 
 func _dohyo_mat(radius: float, bale: float, is_floor: bool) -> ShaderMaterial:

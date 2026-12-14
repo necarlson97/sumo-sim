@@ -41,12 +41,14 @@ void fragment() {
 	vec2 uv = UV;
 	float cells = uv.x / texel.x * wobble_freq;
 	vec4 s = texture(band, fi_edge_uv(uv, texel, wobble.x, wobble_freq));
-	// the edge: alpha scissor with alpha-to-coverage, so the project's MSAA
-	// smooths the cut (a discard would leave it aliased: MSAA only sees triangles)
+	// the edge: a plain alpha scissor, the aura pass softening the cut. Not
+	// alpha-to-coverage (ALPHA_ANTIALIASING_EDGE + ALPHA_TEXTURE_COORDINATE): Godot
+	// scales its alpha by the band's mip level, and with ~1 texel a pixel that
+	// flipped partway across the screen, leaving the land beyond a fixed angle
+	// off-axis half covered (a hard slanted line in the land, the sky showing
+	// through; snip 20261214_121218).
 	ALPHA = s.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	ALPHA_ANTIALIASING_EDGE = 0.5;
-	ALPHA_TEXTURE_COORDINATE = uv * vec2(textureSize(band, 0));
 	float n2 = fi_vnoise(vec2(cells * 1.7, uv.y / texel.y * 0.05 + 21.0));
 	vec4 t = texture(band, uv + vec2(n2 * wobble.y * texel.x * 6.0, 0.0));
 	bool lit = t.g > 0.5;
