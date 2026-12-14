@@ -1,6 +1,6 @@
 // A big impact's ring on the clay (dust.gd): a flat annulus on a quad lying on
 // the ground, its outer radius and width (m) per instance, so one material
-// serves every ring. Hard edged, in the dust's shade with an ink rim outside;
+// serves every ring. Hard edged, in the dust's shade (an ink rim outside if ink_m > 0);
 // a win ring (dust.gd win()) is in the winner's colour instead (`tint`, its alpha
 // > 0) with its own pull toward the clay (`tint_mix`), the ink darkened from it.
 shader_type spatial;
@@ -29,7 +29,7 @@ void fragment() {
 	float r = length(local) * s;
 	// the rim thins with the band once that's under a few rims wide, so a ring
 	// shrinking to nothing takes its outline with it
-	float ink_w = ink_m * clamp(width / (3.0 * ink_m), 0.0, 1.0);
+	float ink_w = ink_m * clamp(width / max(3.0 * ink_m, 1e-6), 0.0, 1.0);
 	float d_out = r - radius;                   // > 0 outside the band
 	float d_in = (radius - width) - r;          // > 0 inside the hole
 	float band = max(d_out, d_in);

@@ -71,6 +71,8 @@ static var clay_mix := 0.35   # how far every colour is mixed toward the dohyo's
 ## s a blow's pellet lasts, shrinking away in the air over its last HIT_SHRINK;
 ## -1: until it lands, lingers and sinks like the dust's (`--hit-life=S`)
 static var hit_life := 0.3
+## m, an ink rim outside the thud and win rings' band (`--ring-ink=M`; 0: none, the default, 0.006 the old rim)
+static var ring_ink := 0.0
 static var _args_read := false
 
 var ground := 0.0             # the clay's height
@@ -87,11 +89,14 @@ func _init() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--hit-life="):
 				hit_life = float(arg.substr(11))
+			elif arg.begins_with("--ring-ink="):
+				ring_ink = float(arg.substr(11))
 	_box.size = Vector3.ONE
 	_ring_mesh.size = Vector2(2.0, 2.0)
 	_ring_mat = ShaderMaterial.new()
 	_ring_mat.shader = load("res://dust_ring.gdshader")
 	_ring_mat.set_shader_parameter("clay_mix", clay_mix)
+	_ring_mat.set_shader_parameter("ink_m", ring_ink)
 
 
 func clear() -> void:

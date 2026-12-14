@@ -411,7 +411,7 @@ paints those replays (name order, via `CanonLedger.from_replays`) under it as th
 bouts, `--clay-per-day=K` (10) bouts a day, each day's sweep fading old marks to the lightest
 tone (`DAY_FADE`, `KEEP`), `--clay-bouts=N` the last N; `--clay-tone=DARK,LIGHT` per-step shares.
 Replays without a head line are read whole (slower; `scripts\measure_replays.py` fixes that).
-`--dust=0` in the replay viewer leaves all of it out (dust, hit pellets, the win ring), e.g. to snip what it would cover. Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); every colour is
+The thud and win rings have no ink rim (`--ring-ink=M` draws one M wide, 0.006 the old). `--dust=0` in the replay viewer leaves all of it out (dust, hit pellets, the win ring), e.g. to snip what it would cover. Impacts raise dust from 2 kN and ring from 8 kN (`IMPACT_MIN`, `RING_FORCE`); every colour is
 mixed 35% toward the dohyo's clay (`clay_mix`, `--clay-mix=K`; `runs/dust_clay_mix.png` compares).
 
 The makuuchi dohyo-iri, `res://makuuchi_dohyo_iri.tscn`, shows each side (east,
