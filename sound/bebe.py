@@ -26,7 +26,7 @@ CARRIERS = ROOT / "assets" / "sounds" / "voices" / "carriers"
 # which instrument voices whom, per family
 INSTRUMENT = {
     "cartoon":  {"wrestler": "trombone", "gyoji": "trumpet", "spectator": "horn"},
-    "acoustic": {"wrestler": "cello", "gyoji": "oboe", "spectator": "violin"},
+    "acoustic": {"wrestler": "cello", "gyoji": "oboe", "spectator": "flute"},   # flutes since 2026-12-14 (violins before)
 }
 # how far each family pushes the recording's envelope onto the carrier
 AMOUNT = {"cartoon": 0.35, "acoustic": 0.35, "chiptune": 0.45}   # 0: the instrument alone (only

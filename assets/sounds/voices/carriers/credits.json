@@ -34,5 +34,11 @@
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
   "url": "https://freesound.org/people/sgossner/sounds/375061/",
   "name": "OldTrombone - G2 (Trombone_Sustain_G2_v1_1.wav)"
+ },
+ "flute_262.5.wav": {
+  "author": "sgossner",
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "url": "https://freesound.org/people/sgossner/sounds/373273/",
+  "name": "Flute - non-vibrato sustain - C4 (LDFlute_susNV_C3_v1_1.wav)"
  }
 }

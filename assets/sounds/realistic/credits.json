@@ -9,96 +9,79 @@
   "note": "piece 6 of 188899_flamenco_clappers_wav.ogg"
  },
  "crowd.cheer_tachiai.high_1.ogg": {
-  "source": "freesound",
-  "id": 481781,
-  "name": "Crowd Cheering - Strong Cheering 2 - Short.wav",
-  "author": "GregorQuendel",
-  "licence": "https://creativecommons.org/licenses/by/4.0/",
-  "url": "https://freesound.org/people/GregorQuendel/sounds/481781/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.cheer_tachiai.low_1.ogg": {
-  "source": "freesound",
-  "id": 806750,
-  "name": "Alien - Cheer 7 Clouck",
-  "author": "Sadiquecat",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Sadiquecat/sounds/806750/",
-  "note": "piece 1 of 806750_alien_cheer_7_clouck.ogg"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.cheer_tachiai.low_2.ogg": {
-  "source": "freesound",
-  "id": 806749,
-  "name": "Alien - Cheer 6 Clouck",
-  "author": "Sadiquecat",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Sadiquecat/sounds/806749/",
-  "note": "piece 1 of 806749_alien_cheer_6_clouck.ogg"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.cheer_tachiai.medium_1.ogg": {
-  "source": "freesound",
-  "id": 884132,
-  "name": "Crowd Applause 12",
-  "author": "CAT-FOX_ALEX",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CAT-FOX_ALEX/sounds/884132/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.cheer_tachiai.medium_2.ogg": {
-  "source": "freesound",
-  "id": 511788,
-  "name": "Crowd Cheering Yahoo",
-  "author": "Kinoton",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Kinoton/sounds/511788/",
-  "note": "piece 1 of 511788_crowd_cheering_yahoo.ogg"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.low_1.ogg": {
-  "source": "freesound",
-  "id": 333402,
-  "name": "Gasp 5.wav",
-  "author": "jayfrosting",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/jayfrosting/sounds/333402/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.low_2.ogg": {
-  "source": "freesound",
-  "id": 437667,
-  "name": "Gasp.mp3",
-  "author": "laft2k",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/laft2k/sounds/437667/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.low_3.ogg": {
-  "source": "freesound",
-  "id": 333396,
-  "name": "Gasp 4.wav",
-  "author": "jayfrosting",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/jayfrosting/sounds/333396/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.medium_1.ogg": {
-  "source": "freesound",
-  "id": 324895,
-  "name": "Crowd gasp.wav",
-  "author": "deleted_user_2104797",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/deleted_user_2104797/sounds/324895/",
-  "note": "piece 1 of 324895_crowd_gasp_wav.ogg"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.medium_2.ogg": {
-  "source": "freesound",
-  "id": 764203,
-  "name": "CRWDReac_Crowd Gasping In Surprise, Quick 02_ShaneVincent_GSC24_MSDEC-MKH435-Spirit.wav",
-  "author": "ShangusBurger",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/ShangusBurger/sounds/764203/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.gasp_edge.medium_3.ogg": {
-  "source": "freesound",
-  "id": 764097,
-  "name": "CRWDReac_Crowd Gasping In Surprise, Quick 05_ShaneVincent_GSC24_FUMA-AmbeoVR.wav",
-  "author": "ShangusBurger",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/ShangusBurger/sounds/764097/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.knocked_1.ogg": {
   "source": "freesound",
@@ -127,157 +110,109 @@
   "note": "piece 3 of 438322_g26_05_wooden_chair_break_wav.ogg"
  },
  "crowd.murmur.high_1.ogg": {
-  "source": "freesound",
-  "id": 212778,
-  "name": "Farmer's market rear",
-  "author": "blaukreuz",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/blaukreuz/sounds/212778/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.murmur.high_2.ogg": {
-  "source": "freesound",
-  "id": 868982,
-  "name": "Norwegian football match / soccer game ambience XY to ORTF, AB and Binaural",
-  "author": "Vogyik",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Vogyik/sounds/868982/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.murmur.low_1.ogg": {
-  "source": "freesound",
-  "id": 333395,
-  "name": "Murmur 1.wav",
-  "author": "jayfrosting",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/jayfrosting/sounds/333395/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.murmur.low_2.ogg": {
-  "source": "freesound",
-  "id": 333415,
-  "name": "Murmur 2.wav",
-  "author": "jayfrosting",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/jayfrosting/sounds/333415/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.murmur.medium_1.ogg": {
-  "source": "freesound",
-  "id": 457605,
-  "name": "Party-People indoor 02 - lively, louder (german)",
-  "author": "Pfannkuchn",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Pfannkuchn/sounds/457605/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.murmur.medium_2.ogg": {
-  "source": "freesound",
-  "id": 844809,
-  "name": "Large Shopping Mall Atrium (Crowd Ambience)",
-  "author": "Funkelfang",
-  "licence": "https://creativecommons.org/licenses/by/4.0/",
-  "url": "https://freesound.org/people/Funkelfang/sounds/844809/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.high_1.ogg": {
-  "source": "freesound",
-  "id": 237675,
-  "name": "Football Crowd - 3 Near miss 2- Southampton Vs Hull at Saint Mary's Stadium.wav",
-  "author": "Quistard",
-  "licence": "http://creativecommons.org/licenses/by/3.0/",
-  "url": "https://freesound.org/people/Quistard/sounds/237675/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.low_1.ogg": {
-  "source": "freesound",
-  "id": 870650,
-  "name": "Group Ooh 1",
-  "author": "CHallSmith",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CHallSmith/sounds/870650/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.low_2.ogg": {
-  "source": "freesound",
-  "id": 870651,
-  "name": "Group Ooh 2",
-  "author": "CHallSmith",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CHallSmith/sounds/870651/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.low_3.ogg": {
-  "source": "freesound",
-  "id": 870652,
-  "name": "Group Ooh Aah",
-  "author": "CHallSmith",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CHallSmith/sounds/870652/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.medium_1.ogg": {
-  "source": "freesound",
-  "id": 870650,
-  "name": "Group Ooh 1",
-  "author": "CHallSmith",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CHallSmith/sounds/870650/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.medium_2.ogg": {
-  "source": "freesound",
-  "id": 870651,
-  "name": "Group Ooh 2",
-  "author": "CHallSmith",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/CHallSmith/sounds/870651/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.ooh_thud.medium_3.ogg": {
-  "source": "freesound",
-  "id": 346682,
-  "name": "Crowd awkward laughter.wav",
-  "author": "deleted_user_2104797",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/deleted_user_2104797/sounds/346682/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.high_1.ogg": {
-  "source": "freesound",
-  "id": 130568,
-  "name": "RoaringCrowd.wav",
-  "author": "benfree",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/benfree/sounds/130568/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.high_2.ogg": {
-  "source": "freesound",
-  "id": 702099,
-  "name": "Hockey arena goal horn with crowd applause",
-  "author": "SEF7",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/SEF7/sounds/702099/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.low_1.ogg": {
-  "source": "freesound",
-  "id": 462362,
-  "name": "Small applause",
-  "author": "Breviceps",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Breviceps/sounds/462362/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.low_2.ogg": {
-  "source": "freesound",
-  "id": 858309,
-  "name": "Small Crowd Applause",
-  "author": "miuziqa",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/miuziqa/sounds/858309/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.medium_1.ogg": {
-  "source": "freesound",
-  "id": 862957,
-  "name": "26.07.12- Applause  - Crowd Clapping in a Cathedral",
-  "author": "Valerie-Vivegnis",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/Valerie-Vivegnis/sounds/862957/",
-  "note": "piece 2 of 862957_26_07_12_applause_crowd_clapping_in_a_ca.ogg"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "crowd.roar_win.medium_2.ogg": {
-  "source": "freesound",
-  "id": 449915,
-  "name": "crowd roar.WAV",
-  "author": "jonsept",
-  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
-  "url": "https://freesound.org/people/jonsept/sounds/449915/"
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "drill.fail_1.ogg": {
   "source": "freesound",

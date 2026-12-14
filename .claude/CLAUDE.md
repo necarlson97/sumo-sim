@@ -1025,7 +1025,7 @@ emitters), the replay-clock playback rules, and the tooling. Clips are `assets/s
 (`sound/chip.py`, `sound/modal.py`), `source realistic|cartoon` (Freesound via `sound/queries.json`, key in
 `sound/.freesound_key`; candidates page `runs/sound/candidates_<family>.html`, `pick` swaps one in), `fetch`, `split`, `put`.
 The replay viewer plays them (`replay_sound.gd`: off by default; M or its button cycles acoustic, chiptune,
-realistic, cartoon, off; crowd clips are tiered `.low` / `.medium` / `.high` by heads seated; `--sound=0`,
+realistic, cartoon, off; crowd clips are tiered `.low` / `.medium` / `.high` by heads seated, and are bebebese walla in every family (`sound/crowd.py`, `sound_tool.py crowd [--install]`); `--sound=0`,
 `--sound-family=NAME`, `--sound-volume=DB`, `--sound-log` prints the plan; silent in stills, absent from embedded viewers).
 Voices are bebebese from **bonemes** (the bebebese's crude phonemes, `sound/bonetics.py`;
 docs/sound.md "Voices: bonemes"): the user records `docs/voice_sheets/<voice>.md`, `sound_tool.py bonemes split`

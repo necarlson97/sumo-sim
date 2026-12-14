@@ -215,6 +215,15 @@ def cmd_voices(a) -> None:
     print(p)
 
 
+def cmd_crowd(a) -> None:
+    from sound import crowd
+    fams = a.families.split(",") if a.families else None
+    if not a.install_only:
+        print(crowd.build(fams, a.only.split(",") if a.only else None, a.procs))
+    if a.install or a.install_only:
+        print(f"installed {len(crowd.install(fams))} crowd clips (the old ones in runs/sound/crowd_replaced/)")
+
+
 def main() -> None:
     for s in (sys.stdout, sys.stderr):      # Freesound names carry any script; the Windows console is cp1252
         s.reconfigure(encoding="utf-8", errors="replace")
@@ -246,6 +255,11 @@ def main() -> None:
     p = sub.add_parser("voices", help="bake every utterance per family and pitch band (sound/voices.py)")
     p.add_argument("what", choices=["bake"]); p.add_argument("--families"); p.add_argument("--only")
     p.add_argument("--procs", type=int, default=12); p.set_defaults(fn=cmd_voices)
+    p = sub.add_parser("crowd", help="the crowd as bebebese, a prototype in runs/sound/crowd_bebe (sound/crowd.py)")
+    p.add_argument("--families"); p.add_argument("--only"); p.add_argument("--procs", type=int, default=4)
+    p.add_argument("--install", action="store_true", help="then put them in the families' folders")
+    p.add_argument("--install-only", action="store_true", help="install what's built, no rebuild")
+    p.set_defaults(fn=cmd_crowd)
     a = ap.parse_args()
     a.fn(a)
 

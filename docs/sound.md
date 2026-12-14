@@ -55,7 +55,7 @@ ffmpeg on PATH reads and writes every format):
   objects stay in modal.py; an udu is kept in mind for something subtle later).
   `runs/sound/acoustic_review.html` compares.
   Each has `RECIPES[clip_id](rng)`; variants are seeded by (seed, family, clip, n), so reruns
-  repeat. Neither covers the voices or the venue beds; the acoustic family leaves the crowd out.
+  repeat. Neither covers the voices or the venue beds; the crowd is `sound/crowd.py`'s (below).
 - `fetch QUERY [--n] [--licence cc0,by] [--min-dur] [--max-dur]`: Freesound search, previews
   and their credits into `runs/sound/fetch/<query>/`. Needs a key in `$FREESOUND_KEY` or
   `sound/.freesound_key` (gitignored).
@@ -103,7 +103,7 @@ mouths follow from the units (`bonetics.mouths`), so no Rhubarb.
     VSCO 2 CE samples, CC0, `credits.json`) read at a varying rate to follow the recording's own
     intonation (`bebe.contour`, `bend`), wearing the recording's spectral envelope
     (`formant.envelope_transfer`, `AMOUNT` per family: 0.35 cartoon and acoustic, 0.45 chiptune since 2026-12-08, down from 0.85 / 0.75 / 1.0, which sounded like speech; the instrument should stay dominant). Cartoon: wrestler trombone, gyoji trumpet, crowd
-    horn (a trombone stands in until a French horn is found); acoustic: cello, oboe, violin (`INSTRUMENT`);
+    horn (a trombone stands in until a French horn is found); acoustic: cello, oboe, flute (`INSTRUMENT`; the spectators had violins until 2026-12-14);
   - chiptune: Q*bert's way (a speech chip fed random phonemes): a pulse wave in coarse pitch steps, its
     duty set by the vowel (`DUTY`), wearing the envelope, crushed to 11 kHz 6 bit by `chip.crush_volume`:
     filtered under 5 kHz before the hold (unfiltered, the pulse's harmonics folded back as a hiss between
@@ -162,6 +162,20 @@ mouths follow from the units (`bonetics.mouths`), so no Rhubarb.
   without either, the old sine blips, with a warning. interview.json carries `audio_families` (line and
   question), timeline clips `files`; `interview.tscn` and `announcer.tscn` play the one `--sound-family=`
   names, else the default (realistic). Cached by text, pitch, rate, role and `speech.VERSION`.
+
+- **The crowd as bebebese** (in use since 2026-12-14, every family; `sound/crowd.py`, `sound_tool.py crowd [--families]
+  [--only murmur,cheer_tachiai,gasp_edge,ooh_thud,roar_win] [--procs 4]`): every crowd clip layered from
+  spectator voices like a film's walla, in every family. A pool of 24 single utterances per family and
+  kind (chat, cheer, gasp, ooh, roar; from the spectator bank, else the stand-in; each its own pitch,
+  95-240 Hz, and vocal tract, a formant shift 0.85-1.2, so one speaker reads as many), dressed like the
+  wrestlers' voices, then layered: low 5, medium 14, high 34 people (the murmur's talkers a third of that)
+  at their own onsets, levels and slight pitch bends, made to the manifest. Written to
+  `runs/sound/crowd_bebe/<family>/` (`index.html` compares) and, with `--install` (or `--install-only`), into
+  the families' folders, the clips they replace moved to `runs/sound/crowd_replaced/<family>/` (realistic's
+  Freesound crowd, chiptune's generated one). Acoustic's spectators are flutes (VSCO 2 CE, CC0, bent down
+  from C4). `crowd.knocked` stays a recording. If it sits too loud: `replay_sound.gd` `CROWD_DB` (reactions),
+  `MURMUR_DB` (the bed). The win roar's attack measures 120-170 ms against "quick".
+  Run with few processes while training runs: 12 ran the machine out of memory.
 
 ## Playback on the replay clock
 

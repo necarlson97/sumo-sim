@@ -7,6 +7,81 @@
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
   "url": "https://freesound.org/people/LilMati/sounds/481060/"
  },
+ "crowd.cheer_tachiai.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.cheer_tachiai.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.low_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.gasp_edge.medium_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
  "crowd.knocked_1.ogg": {
   "source": "freesound",
   "id": 810194,
@@ -24,6 +99,111 @@
   "licence": "https://creativecommons.org/licenses/by/4.0/",
   "url": "https://freesound.org/people/mokasza/sounds/810194/",
   "note": "piece 2 of 810194_slip_and_fall.ogg"
+ },
+ "crowd.murmur.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.murmur.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.murmur.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.murmur.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.murmur.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.murmur.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.high_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.low_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.ooh_thud.medium_3.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.high_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.high_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.low_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.low_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.medium_1.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
+ },
+ "crowd.roar_win.medium_2.ogg": {
+  "source": "generated",
+  "by": "sound.crowd",
+  "note": "bebebese crowd, stand-in speaker"
  },
  "drill.fail_1.ogg": {
   "source": "freesound",
