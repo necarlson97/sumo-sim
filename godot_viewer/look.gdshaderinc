@@ -72,7 +72,9 @@ float look_reach_at(float attenuation, bool directional, float amount, float ndl
 //  * grain: look_shade's light / shade edge (and a directional light's cast
 //    shadow edge) becomes a density of film-grain specks, each pixel fully lit
 //    or fully shaded, so the edge stays two-tone with no blended midtones.
-//    Screen space, still: a speck's size never changes with distance.
+//    Stuck to the surface (object space, from the pixel's depth), its scale
+//    stepped by powers of two with distance so a speck stays ~look_grain_px.
+//  * look_shade_k scales every shade (0 none .. 1 full): lighter shadows.
 //  * gradient (LOOK_GRADIENT, a shader opts in): each object deepens toward its
 //    bottom in OKLab (a little darker, more chroma, hue turned a little), most
 //    of it in the lower part, after Going Under's shirts and chairs. Top and
@@ -84,16 +86,39 @@ float look_reach_at(float attenuation, bool directional, float amount, float ndl
 global uniform float look_grain;          // 0 the old smooth edge .. 1 all grain
 global uniform float look_grain_px;       // px: a speck's size
 global uniform float look_grain_spread;   // the edge's band, times the shader's softness, when grained
+global uniform float look_shade_k;        // how far shade goes from the lit colour toward the shaded one (1: full)
 global uniform vec4 look_grad;            // at an object's bottom: x dL, y chroma (x 1+y), z hue (rad), w curve
 global uniform float look_grad_k;         // the gradient's strength (0 off)
 global uniform vec4 look_flush;           // at the extremities: x da, y db, z dL (OKLab), w curve
 global uniform float look_flush_k;        // the flush's strength (0 off)
 
-float look_grain_at(vec2 frag) {
-	vec2 p = frag / max(look_grain_px, 0.25);
-	// clumps a speck across, with finer ones in them (no per-pixel term: that
-	// reads as a retro dither, not film grain)
-	float n = look_noise(vec3(p, 0.5)) * 0.7 + look_noise(vec3(p * 2.07 + 7.1, 3.5)) * 0.3;
+// Clumps a speck across at `p` (in specks), with finer ones in them (no
+// per-pixel term: that reads as a retro dither, not film grain).
+float look_grain_noise(vec3 p) {
+	return look_noise(p) * 0.7 + look_noise(p * 2.07 + 7.1) * 0.3;
+}
+
+// The pixel `frag` (FRAGCOORD) at depth `depth` as a point in the object's own frame.
+vec3 look_obj_at(vec2 frag, float depth, vec2 size, mat4 inv_proj, mat4 inv_view, mat4 inv_model) {
+	vec4 v = inv_proj * vec4(frag / size * 2.0 - 1.0, depth, 1.0);
+	return (inv_model * (inv_view * vec4(v.xyz / v.w, 1.0))).xyz;
+}
+
+// The grain's threshold (0..1, evenly spread) at pixel `frag`: noise stuck to
+// the surface in its object's frame, so it holds still as the camera moves and
+// rides a moving body. Its scale steps by powers of two with the pixel's size
+// on the surface, blending the two levels either side, so a speck stays about
+// look_grain_px across at any distance.
+float look_grain_at(vec4 frag, vec2 size, mat4 inv_proj, mat4 inv_view, mat4 model) {
+	mat4 inv_model = inverse(model);
+	vec3 p = look_obj_at(frag.xy, frag.z, size, inv_proj, inv_view, inv_model);
+	float px = max(distance(p, look_obj_at(frag.xy + vec2(1.0, 0.0), frag.z, size, inv_proj, inv_view, inv_model)), 1e-7);
+	float lv = log2(px * max(look_grain_px, 0.25));
+	float l0 = floor(lv);
+	float f = lv - l0;
+	float n0 = look_grain_noise(p / exp2(l0));
+	float n1 = look_grain_noise(p / exp2(l0 + 1.0) + 31.7);
+	float n = 0.5 + (mix(n0, n1, f) - 0.5) / sqrt(f * f + (1.0 - f) * (1.0 - f));   // (a blend of two is flatter)
 	return clamp((n - 0.5) * 2.6 + 0.5, 0.002, 0.998);   // stretched toward an even spread
 }
 
@@ -106,21 +131,31 @@ float look_grained(float v, float g) {
 // for a directional light the floor its shadow's attenuation sits on (1 -
 // shadow_opacity, which look.gd hands each directional light as its
 // light_specular, read back here as SPECULAR_AMOUNT (not doubled for a
-// directional light, unlike a local one's; these shaders draw no specular), so only the shadow's edge is grained, between floor and 1. A
-// local light's attenuation is its falloff too, which stays smooth.
-float look_shade_at(vec3 normal, vec3 light, float attenuation, float softness, float shadow_depth, vec2 frag, float floor_at) {
-	float g = look_grain_at(frag);
+// directional light, unlike a local one's; these shaders draw no specular),
+// so only the shadow's edge is grained, between floor and 1. A local light's
+// attenuation is its falloff too, which stays smooth.
+float look_shade_at(vec3 normal, vec3 light, float attenuation, float softness, float shadow_depth, float floor_at,
+		vec4 frag, vec2 size, mat4 inv_proj, mat4 inv_view, mat4 model) {
 	float soft = min(softness * mix(1.0, look_grain_spread, look_grain), 0.5);
 	float wrap = dot(normal, light) * 0.5 + 0.5;
-	float lit = look_grained(smoothstep(0.5 - soft, 0.5 + soft, wrap), g);
+	float lit = smoothstep(0.5 - soft, 0.5 + soft, wrap);
 	float a = attenuation;
-	if (floor_at < 0.95) {
-		a = mix(floor_at, 1.0, look_grained(clamp((a - floor_at) / (1.0 - floor_at), 0.0, 1.0), g));
+	bool shadowed = floor_at < 0.95;
+	float sa = shadowed ? clamp((a - floor_at) / (1.0 - floor_at), 0.0, 1.0) : 1.0;
+	// the noise only where an edge needs it: on the light / shade band or in a
+	// cast shadow's penumbra (most pixels are fully lit or fully shaded)
+	if (look_grain > 0.0 && ((lit > 0.0 && lit < 1.0) || (sa > 0.0 && sa < 1.0))) {
+		float g = look_grain_at(frag, size, inv_proj, inv_view, model);
+		lit = look_grained(lit, g);
+		sa = look_grained(sa, g);
+	}
+	if (shadowed) {
+		a = mix(floor_at, 1.0, sa);
 	}
 	lit *= mix(1.0, a, shadow_depth);
-	return 1.0 - lit;
+	return (1.0 - lit) * look_shade_k;
 }
-#define look_shade(n, l, a, s, d) look_shade_at(n, l, a, s, d, FRAGCOORD.xy, LIGHT_IS_DIRECTIONAL ? SPECULAR_AMOUNT : 1.0)
+#define look_shade(n, l, a, s, d) look_shade_at(n, l, a, s, d, LIGHT_IS_DIRECTIONAL ? SPECULAR_AMOUNT : 1.0, FRAGCOORD, VIEWPORT_SIZE, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, MODEL_MATRIX)
 
 vec3 look_oklab(vec3 c) {     // linear sRGB -> OKLab
 	vec3 lms = mat3(vec3(0.4122214708, 0.2119034982, 0.0883024619),
@@ -187,7 +222,6 @@ vec3 look_flush_at(vec3 c, float y) {
 		return c;
 	}
 	vec3 lab = look_oklab(c);
-	k *= smoothstep(0.02, 0.07, length(lab.yz));    // skins with a colour of their own: greys (props) stay grey
 	lab += vec3(look_flush.z, look_flush.x, look_flush.y) * k;
 	return look_linear(lab);
 }

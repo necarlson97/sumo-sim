@@ -92,10 +92,11 @@ time scale (each step's weights stacked, expert 1 at the bottom, one colour each
 E-gon's corner, area its weight now; a dot at the weights' centre with a 1 s trail; beside it in white the leading
 expert's atlas caption, the lead sticky: `sticky_lead`, `LEAD_MARGIN` / `LEAD_HOLD`).
 E toggles it (held across replays), `--gate=0` starts it off; not in embedded viewers. The body card's head shows
-the same rows quietly (`body_stamina.gd` `set_gate`, from `stat_card.gd`): a dot per expert along the crown just inside
-the outline, expert 1 on the left, the card's light shade at or under an even share and white by `GATE_LIT` (2.5x) it,
-the leading one (the same `sticky_lead`) marked by a smaller dot in the wrestler's colour;
-hovering the head adds the shares. **Expert atlas** (`scripts\expert_atlas.py [--run R | --model Z] [--n 24] [--procs 6]
+the same rows quietly (`body_stamina.gd` `set_gate`, from `stat_card.gd`): one dot in the head where the weights
+balance, as the dial's centre dot (expert 1 at the top, clockwise), its offset scaled by `GATE_GAIN` (3x) and kept inside
+the head, near white in the middle and taking the hue of the experts it leans toward (the dial's colours by direction, a
+pastel lighter than the fill: `GATE_LIGHT`) toward the edge, an unbroken 1 s trail shrinking away behind it;
+hovering the head adds the shares and the leading expert's (`sticky_lead`) caption. **Expert atlas** (`scripts\expert_atlas.py [--run R | --model Z] [--n 24] [--procs 6]
 [--name N]`; docstring has the features): plays the policy on its rung (each episode type) and every rehearsed stage,
 keeps each step's gate weights beside what is happening (support, tilt, hip, speed, contact, grips, distance, edge,
 facing, help, effort, phase), and writes `runs/atlas/<name>/` (`report.md`: per expert its weight by stage / type,
@@ -127,16 +128,20 @@ and ropes on everyone else.
 
 **Gradient and grain** (after Going Under; `look.gdshaderinc` bottom, `look.gd` autoload `Look`): one pass for
 every shader that includes look, its knobs the `look_*` global shader parameters in project.godot. **Grain**:
-`look_shade` is a macro (it adds light()'s FRAGCOORD) whose light / shade edge, and a directional light's cast
-shadow edge, become film-grain specks (each pixel fully lit or shaded, screen space, `look_grain_px` 2.2 px clumps);
+`look_shade` is a macro (it adds light()'s FRAGCOORD and matrices) whose light / shade edge, and a directional light's
+cast shadow edge, become film-grain specks (each pixel fully lit or shaded; noise stuck to the surface in its object's
+frame, rebuilt from the pixel's depth, its scale stepped by powers of two with distance so a speck stays
+`look_grain_px` 1.5 px, worked out only on the light / shade band and in penumbras: ~0.3 ms at 720p saved;
+`--look-set=grain_spread=5;grain_px=16` blows it up to check it holds still);
 a directional light's shadow floor (1 - shadow_opacity) reaches the shader as its `light_specular` (look.gd sets it
-on every DirectionalLight3D; read as SPECULAR_AMOUNT), so full shadows stay solid. **Gradient** (`#define
+on every DirectionalLight3D; read as SPECULAR_AMOUNT), so full shadows stay solid. **Shade strength**: `look_shade_k` scales every
+look_shade (1 full, 0.5 halfway back to the lit colour; `--shade=K`). **Gradient** (`#define
 LOOK_GRADIENT`: toon, kesho, wraps): each object deepens toward its bottom in OKLab (`look_grad` dL, chroma x(1+y),
 hue turn, curve; measured off the references: ~-0.03 L, +12% chroma, -4° hue at the bottom), over its mesh's box
 (look.gd gives every mesh `look_box_c` / `_h` as it enters the tree) or a whole figure's world height
 (`Look.figure(parts)`: replay_viewer, posed_wrestler, portrait). **Flush** (`#define LOOK_FLUSH`, toon): skin
-turns pinker toward the hands and feet (`Style.FLUSH_CORE` per limb geom, `look_core`; greys untouched).
-`--grain=K --grain-px=PX --gradient=K --flush=K` (0 off) and `--look-set=grain_spread=1.5;grad=-0.04,0.12,-0.07,1.6`.
+turns pinker toward the hands and feet (`Style.FLUSH_CORE` per limb geom, `look_core`; grey dummies go brownish, wanted).
+`--grain=K --grain-px=PX --shade=K --gradient=K --flush=K` (0 off) and `--look-set=grain_spread=1.5;grad=-0.04,0.12,-0.07,1.6`.
 Not yet on: the crowd (MultiMesh, posed in its vertex shader) and venue shaders' gradient (stone, foliage, ...: they
 get the grain only). Stills to compare: `runs/look_pass/`.
 
@@ -894,7 +899,11 @@ a knee's straight stop carrying load, elbows hung straight; measured by
 clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
 "The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. The IK (`Wrestler.plan`) re-bends a knee it had straightened once its foot target is back within reach
 (`_unlock_knees`, `KNEE_STRAIGHT` / `KNEE_REACH`; before 2026-12-13 such a leg stayed locked straight, the hips flipping:
-in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). (Colored exploration
+in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). With `$SUMO_LEG_IK` (`BodyTune.leg_ik`,
+behind its A/B, runs/ab_queue/leg_ik) a plan that leaves a foot more than `LEG_TOL` (3 cm) off a target within reach is
+solved again with each leg's six joints together (`_legs_step`): the two blocks (place: hip flex / abd / knee; turn: hip
+rot / ankle) undid each other at the hip's stops, a deep squat's planted feet shaking ~8 cm a frame (docs/ceremonies.md
+"Two views merged"). (Colored exploration
 noise, `--noise-beta`, fell more untrained and was removed 2026-12-11.)
 The hips' rotation and abduction limits move with the hip's flexion and abduction (`sumo/hip_envelope.py`, `BodyTune.hip_envelope`,
 baked in 2026-12-14 after its A/B, every stage; docs/hip_envelope.md): the loaded stance leg keeps the old stiff ±0.7 rad rotation end, the

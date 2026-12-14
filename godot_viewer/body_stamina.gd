@@ -38,13 +38,13 @@ extends Control
 ## Under the feet, above the walk pad, the soles seen from above with their
 ## centres of pressure (foot_prints.gd), if the replay has "feet".
 ##
-## Inside the head's crown, if a multi-expert policy drove this wrestler (the replay's "gate"
-## rows, sumo/moe_policy.py; set_gate): a dot per expert along the top half of the head, just
-## inside its outline, expert 1 on our left (gate_view.gd's numbers). A dot is the card's light
-## shade at or below an even share (1/E) and white by GATE_LIT x that, so only the experts leading
-## now light up; the leading one has a smaller dot of the wrestler's colour in it, moved only once
-## another expert leads by gate_view.gd's LEAD_MARGIN or has led for LEAD_HOLD (the lead changes often between
-## near-equal weights). Hovering the head adds the shares.
+## In the head, if a multi-expert policy drove this wrestler (the replay's "gate" rows,
+## sumo/moe_policy.py; set_gate): one dot where the gate's weights balance, like the centre dot of
+## gate_view.gd's dial (expert 1 at the top, clockwise), its offset scaled by GATE_GAIN (the soft
+## gate keeps the true centre near the middle) and kept inside the head. Near white in the middle,
+## it takes on the hue of the experts it leans toward (gate_view.gd's colours run round the wheel
+## in corner order, so its direction is a hue) as it nears the edge; a trail of GATE_TRAIL_S shrinks
+## away behind it, unbroken. Hovering the head adds the shares and the leading expert's caption (sticky_lead).
 ##
 ## Right of the head, the strategy slot the wrestler was asked to play (the
 ## faces entry's "strategy": assets/icons/strategy/<slot>.png, "own-N" ->
@@ -142,11 +142,13 @@ const STRAT_LIFT := 0.0         # px between every icon's bottom and the shoulde
 const STANCES := 6              # assets/icons/strategy/crouch-0 (lowest) .. crouch-5 (standing)
 const STANCE_LOW := 0.6         # asked-for hip height (x standing) crouch-0 shows (wrestler.py HEIGHT_MIN)
 const STEPS := 10               # arc points per capsule end
-const GATE_IN := 2.4            # px from the head's edge to the expert dots' centres
-const GATE_DOT := 1.15          # px, an expert dot's radius
-const GATE_MARK := 0.6          # px, the leading expert's inner dot
-const GATE_END := 0.15          # rad the dots' arc stops short of the horizontal at each end
-const GATE_LIT := 2.5           # x the even share (1/E) where a dot is fully white
+const GATE_IN := 2.4            # px from the head's edge the gate dot's centre keeps inside
+const GATE_DOT := 1.6           # px, the gate dot's radius
+const GATE_GAIN := 3.0          # x the gate's weighted centre's offset, so a soft gate's lean shows
+const GATE_TRAIL_S := 1.0       # s of the dot's trail
+const GATE_SMOOTH := 3          # frames either side the dot's weights are averaged over (triangle)
+const GATE_TAIL := 0.25          # the trail's oldest end, as a share of the dot's radius
+const GATE_LIGHT := Vector2(0.99, 0.86)   # OKLab lightness in the middle, at the edge (full tint)
 const IMI_MIN := 1.0            # px: an imitation ring with no gap left (see the top)
 const IMI_MAX := 3.0            # px: .. at IMI_FULL or more
 const IMI_FULL := 0.5           # action units: the gap that draws the widest ring
@@ -239,8 +241,8 @@ var imi_log: Array = []                   # the "train" "imitate" rows (for the 
 var ring_colour := Color.WHITE            # the imitation rings' with no more / less (soft ink)
 var _rings := {}                          # part -> [its capsule grown by OUTLINE + the ring, colour]
 var gate: Array = []                      # per frame the experts' weights (PackedFloat32Array) or null; [] none
-var gate_lead := PackedInt32Array()       # per frame the marked expert (-1 none), hysteresis applied
-var gate_mark := Color.WHITE              # the leading expert's inner dot
+var gate_smooth: Array = []               # the same averaged over GATE_SMOOTH frames either side, for the dot
+var gate_lead := PackedInt32Array()       # per frame the leading expert (-1 none), hysteresis applied
 
 
 ## `info`: the wrestler's replay "faces" entry ({} for old replays: full
@@ -677,41 +679,85 @@ func update(t: float) -> void:
 
 
 ## The multi-expert gate's weights per frame (the replay's "gate" rows for this wrestler: an
-## array of E weights or null per frame), drawn as the expert dots in the head; `mark` the
-## leading expert's inner dot.
-func set_gate(rows: Array, mark: Color) -> void:
+## array of E weights or null per frame), drawn as the moving dot in the head.
+func set_gate(rows: Array) -> void:
 	gate.clear()
-	gate_mark = mark
 	for r in rows:
 		gate.append(PackedFloat32Array(r) if r is Array and r.size() > 1 else null)
-	# the mark, frame by frame (so scrubbing shows the same), sticky (gate_view.gd sticky_lead)
+	# the tooltip's leader, frame by frame (so scrubbing shows the same), sticky (gate_view.gd sticky_lead)
 	gate_lead = GateView.sticky_lead(gate, dt)
+	gate_smooth = _smoothed(gate, GATE_SMOOTH)
 	queue_redraw()
 
 
-## Where expert `e` of `n`'s dot sits (the head's top half, expert 1 on our left).
-func gate_dot(e: int, n: int) -> Vector2:
-	var head: Array = PARTS["head"]
-	var a := lerpf(PI + GATE_END, TAU - GATE_END, float(e) / maxf(n - 1, 1))
-	return head[2] + Vector2.from_angle(a) * (head[4] - GATE_IN)
+## `rows` averaged with a triangle window GATE_SMOOTH frames either side (null frames skipped,
+## a null frame stays null), so the dot and its trail drift rather than jitter step to step.
+static func _smoothed(rows: Array, half: int) -> Array:
+	var out: Array = []
+	for i in rows.size():
+		if rows[i] == null:
+			out.append(null)
+			continue
+		var acc := PackedFloat32Array()
+		acc.resize(rows[i].size())
+		var tot := 0.0
+		for k in range(-half, half + 1):
+			var r = rows[i + k] if i + k >= 0 and i + k < rows.size() else null
+			if r == null or r.size() != acc.size():
+				continue
+			var wk := float(half + 1 - absi(k))
+			for e in acc.size():
+				acc[e] += wk * r[e]
+			tot += wk
+		for e in acc.size():
+			acc[e] /= tot
+		out.append(acc)
+	return out
+
+
+## Frame i's gate dot (smoothed weights) as [offset from the head's centre (px), colour], or [] without weights.
+func gate_dot(i: int) -> Array:
+	var w = gate_smooth[i]
+	if w == null:
+		return []
+	var n: int = w.size()
+	var p := Vector2.ZERO
+	var tot := 0.0
+	for e in n:
+		p += float(w[e]) * Vector2.from_angle(-PI / 2.0 + TAU * e / n)
+		tot += float(w[e])
+	if tot <= 0.0:
+		return []
+	var room: float = PARTS["head"][4] - GATE_IN
+	p *= GATE_GAIN / tot                              # 1: a corner
+	var reach := minf(p.length(), 1.0)
+	var hue := fposmod(0.03 + (p.angle() + PI / 2.0) / TAU, 1.0)   # gate_view.gd colour()'s at that angle
+	var col := Color.from_ok_hsl(hue, reach, lerpf(GATE_LIGHT.x, GATE_LIGHT.y, reach))   # a pastel lighter than any fill
+	return [p.limit_length(1.0) * room, col]
 
 
 func _draw_gate() -> void:
 	if gate.is_empty():
 		return
-	var i := clampi(_frame, 0, gate.size() - 1)
-	var w = gate[i]
-	if w == null:
-		return
-	var n: int = w.size()
-	var even := 1.0 / n
-	for e in n:
-		var lit := clampf((w[e] - even) / ((GATE_LIT - 1.0) * even), 0.0, 1.0)
-		var at := gate_dot(e, n)
-		draw_circle(at, GATE_DOT, low_effort.lerp(Color.WHITE, lit), true, -1.0, true)
-	var lead := gate_lead[i]
-	if lead >= 0:
-		draw_circle(gate_dot(lead, n), GATE_MARK, gate_mark, true, -1.0, true)
+	var c: Vector2 = PARTS["head"][2]
+	var j := clampi(_frame, 0, gate.size() - 1)
+	# every frame's dot over the last GATE_TRAIL_S, oldest first, each joined to the next by a
+	# line as wide as the two, so a fast move still leaves one unbroken trail; shrinking, not fading
+	var n := maxi(1, roundi(GATE_TRAIL_S / dt))
+	var prev := []
+	for t in range(n, 0, -1):
+		var d := gate_dot(j - t) if j - t >= 0 else []
+		if d.is_empty():
+			prev = []
+			continue
+		var r := GATE_DOT * lerpf(GATE_TAIL, 1.0, 1.0 - float(t) / n)
+		if not prev.is_empty() and prev[0].distance_to(d[0]) > 0.01:
+			draw_line(c + prev[0], c + d[0], d[1], 2.0 * minf(r, prev[2]), true)
+		draw_circle(c + d[0], r, d[1], true, -1.0, true)
+		prev = [d[0], d[1], r]
+	var now := gate_dot(j)
+	if not now.is_empty():
+		draw_circle(c + now[0], GATE_DOT, now[1], true, -1.0, true)
 
 
 ## The experts' shares now, for the head's tooltip ("" without gate rows).
@@ -729,7 +775,6 @@ func gate_text() -> String:
 		parts_s.append("%d %d%%" % [e + 1, roundi(100.0 * w[e])])
 	var s := "experts: " + "  ".join(parts_s)
 	if gate_lead[i] >= 0:
-		s += "  (marked: %d)" % (gate_lead[i] + 1)
 		var cap := GateView.label(gate_lead[i])
 		if cap != "":
 			s += "\n%d: %s" % [gate_lead[i] + 1, cap]

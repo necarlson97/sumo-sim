@@ -165,9 +165,9 @@ func _add_stamina(data: Dictionary, prefix: String, entry: Dictionary, looks: Di
 	stamina.setup(entry, float(data.get("dt", 0.02)), looks.get("skin", belt), acts,
 		Decor.disc(hue), grips, data.get("grip_fields", []).size(), bases,
 		float(data.get("ring_radius", 2.275)), looks.get("belt", belt), imitate, Style.INK_SOFT)
-	for g in data.get("gate", []):     # a multi-expert policy's gate: the expert dots in the head
+	for g in data.get("gate", []):     # a multi-expert policy's gate: the dot in the head
 		if str(g.get("prefix", "")) == prefix:
-			stamina.set_gate(g.get("rows", []), looks.get("skin", belt))
+			stamina.set_gate(g.get("rows", []))
 
 
 ## Body-only: scale the figure (and its walk pad) to fill at most `h` of

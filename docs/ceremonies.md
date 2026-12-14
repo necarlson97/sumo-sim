@@ -465,8 +465,20 @@ What the panels and a measure of the puppet's feet (`runs/choreo_lab_video/`) sh
   rotation, knee: four joints for three coordinates) sits with the hip's rotation at its stop (0.8), and from one
   frame to the next the solve lands on another branch (abduction 0.1 -> 1.1, rotation 0.8 -> -0.4), the foot 13-19 cm
   off its target, on half the frames (2.1-2.4 s is the worst). Not the hip envelope (off: the same) nor too few
-  iterations (12 a pass: the same): the knee's swivel about the hip-ankle line is free, and the clamp after each
-  damped step throws it across. This is the body's own IK (`Wrestler.plan`), which training uses too.
+  iterations (12 a pass: the same). The cause: the IK solves a foot's place with hip flexion, abduction and knee and
+  its turn with hip rotation and the ankle, each block as if the other's joints held still; where one can't be met
+  the two undo each other. This is the body's own IK (`Wrestler.plan`), which training uses too.
+- The fix, `BodyTune.leg_ik` behind `$SUMO_LEG_IK` (wrestler.py `LEG_TOL`): a plan that leaves a foot more than 3 cm
+  off a target within 0.95 of the leg is solved again from the same start with each leg's six joints together (the
+  place by hip and knee, the turn by the ankle and the leg's swing in what that leaves, joints at a stop held out of
+  the step). On the shiko the planted feet shake 8-13 mm a frame (from 85-120) and slide 1.6-2.2 m (from 5-7; the
+  rest is the pinned pelvis); what's left of the misses is the deep squats past the hip's flexion stop (2.2 rad),
+  the retarget putting the trunk's lean into the pelvis's pitch. Untrained, on the live policy's gate episodes
+  (runs/probe/leg_ik; scratch prototypes): solving every plan this way lost 67 episodes for 28 gained, re-solving
+  every plan with a foot 3 cm off lost 62 for 34 (the policy had learned the old IK's way of falling short, past
+  reach above all), and gated to reachable targets 46 gained vs 43 lost. About 0.2-0.3 ms a plan on average (0.68-0.75 -> 0.93-1.0 ms, two runs beside the A/B training; the
+  check each plan, the re-solve on 3-15% of them). Its A/B is queued (runs/ab_queue/leg_ik: cost, then probation).
+  `runs/choreo_lab_legik/` is the lab recorded with it on.
 - The rest of the slide: the puppet pins the pelvis at the centre while the clip's hips travel over the standing
   foot (its planted foot's target spans 26 x 48 cm), and the planted feet's targets differ in height (the left
   ~6 cm over the right): the "one foot floating".

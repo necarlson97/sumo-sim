@@ -48,7 +48,11 @@ look_grain={
 }
 look_grain_px={
 "type": "float",
-"value": 2.2
+"value": 1.5
+}
+look_shade_k={
+"type": "float",
+"value": 0.5
 }
 look_grain_spread={
 "type": "float",
@@ -60,7 +64,7 @@ look_grad={
 }
 look_grad_k={
 "type": "float",
-"value": 1.0
+"value": 1.5
 }
 look_flush={
 "type": "vec4",

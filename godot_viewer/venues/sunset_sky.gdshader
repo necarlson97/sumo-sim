@@ -64,15 +64,30 @@ uniform vec3 crater_glow : source_color = vec3(1.0, 0.6, 0.4);
 uniform float glow_mix = 0.5;      // clouds fade into the haze below this (sin elevation)
 uniform float seed = 0.0;
 
+// An integer hash (PCG) of a grid cell, exact on any GPU and any build of this
+// shader. (The float one-liner it replaced, fract(p * 456.21 ...), lost ~0.2 of
+// its value to rounding at the horizon's cells: some other build of the shader,
+// rounding a little differently, drew other clouds there for a moment, torn
+// along grid rows: the "cloud flicker", caught on video 2026-12-14.)
+uint pcg(uint v) {
+	uint s = v * 747796405u + 2891336453u;
+	uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+	return (w >> 22u) ^ w;
+}
+
+// 0..1 for cell `p` (floored), `salt` picks an independent value for the same cell
+float hash_s(vec2 p, uint salt) {
+	ivec2 c = ivec2(floor(p));
+	uint h = pcg(uint(c.x) + pcg(uint(c.y) + pcg(salt + uint(int(seed * 1000.0)))));
+	return float(h >> 8u) / 16777216.0;
+}
+
 float hash(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21) + seed);
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
+	return hash_s(p, 0u);
 }
 
 vec2 hash2(vec2 p) {
-	float a = hash(p);
-	return vec2(a, hash(p + a + 17.1));
+	return vec2(hash_s(p, 1u), hash_s(p, 2u));
 }
 
 float vnoise(vec2 p) {
@@ -118,7 +133,7 @@ float puffs(vec2 p) {
 			vec2 g = c + vec2(float(x), float(y));
 			vec2 h = hash2(g);
 			vec2 o = g + 0.2 + 0.6 * h;
-			float r = 0.45 + 0.35 * hash(g + 3.7);
+			float r = 0.45 + 0.35 * hash_s(g, 3u);
 			v = max(v, r - length(p - o));
 		}
 	}

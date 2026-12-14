@@ -11,7 +11,7 @@ extends Node
 ##    in the world each frame (look_span), so a wrestler's parts don't each
 ##    restart it where they overlap.
 
-const PARAMS := ["look_grain", "look_grain_px", "look_grain_spread", "look_grad", "look_grad_k",
+const PARAMS := ["look_grain", "look_grain_px", "look_grain_spread", "look_shade_k", "look_grad", "look_grad_k",
 	"look_flush", "look_flush_k"]
 
 var _figures: Array = []    # [[MeshInstance3D, ...], ...]
@@ -27,6 +27,8 @@ func _ready() -> void:
 			_set_global("look_grain_px", v)
 		elif a.begins_with("--gradient="):
 			_set_global("look_grad_k", v)
+		elif a.begins_with("--shade="):
+			_set_global("look_shade_k", v)
 		elif a.begins_with("--flush="):
 			_set_global("look_flush_k", v)
 		elif a.begins_with("--look-set="):

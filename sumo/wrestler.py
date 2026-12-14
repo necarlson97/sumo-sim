@@ -184,6 +184,22 @@ IK_DAMPING = 0.05
 # Wrestler.plan bends such a knee to the bend that reaches the target before its iterations.
 KNEE_STRAIGHT = 0.05    # rad: a knee this straight (or less) may be trapped
 KNEE_REACH = 0.98       # x the leg's full length: a foot target nearer the hip than this needs a bend
+# The legs' coupled solve (2026-12-14, BodyTune.leg_ik; docs/ceremonies.md "Two views merged"). The IK solves
+# a foot's place with hip flexion, abduction and knee, and its turn with hip rotation and the ankle, each block
+# as if the other's joints held still. Where both can be met they meet; where one can't (a deep wide squat with
+# the hip's flexion or rotation at its stop, the toes asked out past the ankle) the two undo each other from one
+# plan to the next: abduction 0.1 -> 1.1, rotation 0.8 -> -0.4, the foot 13-19 cm off a target well within
+# reach on half a mocap shiko's frames, the puppet's planted feet shaking ~8 cm a frame. With leg_ik a plan
+# that leaves a foot more than LEG_TOL off a target nearer its hip than LEG_REACH x the leg is solved again from
+# the same start with each leg's six joints together: its place first (hip and knee: the ankle only turns the
+# foot), its turn in what that leaves (the ankle and the leg's swing about the hip-foot line), a joint at a stop
+# that the step would push further left out of it (and kept out from one plan to the next until the error
+# pulls it back). Only there: run on every plan (or past reach too) it cost the live policy, untrained, 67
+# gate episodes for 28 (runs/probe/leg_ik); gated, 46 gained vs 43 lost.
+LEG_TOL = 0.03          # m: a foot left this far off its target ...
+LEG_REACH = 0.95        # ... nearer the hip than this x the leg (thigh + shin to the sole site): solved coupled
+LEG_EDGE = 1e-4         # rad: a joint this near a stop is at it
+LEG_POS_COLS = np.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])   # (flex, abd, knee, rot | ankle flex, inv): the place's joints
 GAZE_RANGE = np.array([1.2, 0.8])         # yaw, pitch (rad)
 FOOT_RANGE = np.array([0.6, 0.5, 0.35])   # yaw, pitch, roll (rad)
 TWIST_RANGE = 0.5
@@ -402,6 +418,13 @@ class Wrestler:
         dof = self._ik_dofs[:, None, :]
         self._ik_take = np.where(dof < nv, task * 3 * nv + row * nv + dof, size)    # (8, 3, 4)
         self._eye_lam = IK_DAMPING ** 2 * np.eye(3)
+        # the legs' coupled solve (LEG_TOL): each leg's six joints, its place's Jacobian rows and its turn's
+        leg_dofs = np.array([np.concatenate([self.chains[f"foot_{s}"], self.rot_chains[f"foot_{s}"]]) for s in "lr"])
+        self._leg_loc = np.array([np.concatenate([self.chain_local[f"foot_{s}"], self.rot_local[f"foot_{s}"]])
+                                  for s in "lr"])
+        self._leg_take_pos = np.array([2, 3])[:, None, None] * 3 * nv + row * nv + leg_dofs[:, None, :]
+        self._leg_take_rot = np.array([6, 7])[:, None, None] * 3 * nv + row * nv + leg_dofs[:, None, :]
+        self._leg_held = np.zeros((2, 6), dtype=bool)
 
         # trait modifiers: a bigger stamina pool drains slower, toughness raises the
         # force an impact needs to drain it all, joint endurance slows joint fatigue
@@ -477,6 +500,7 @@ class Wrestler:
             self.hip_env.reset()
         self.foot_contact = np.zeros(2)
         self.q_des = self.q_nom.copy()
+        self._leg_held = np.zeros((2, 6), dtype=bool)
         # the joint PD's velocity target while running (None otherwise: it damps toward
         # standing still, as it always has): run share x how fast q_des moved over the
         # last control step. The PD's damping (kd_ratio x kp) against the joints' own
@@ -697,6 +721,22 @@ class Wrestler:
         bodies = self._ik_rot_bodies
         if q[self.knee_i[0]] < KNEE_STRAIGHT or q[self.knee_i[1]] < KNEE_STRAIGHT:
             self._unlock_knees(q, sites)
+        q0 = q.copy() if self.tune.leg_ik else None
+        self._ik_iterate(q, R_des, sites, bodies, False)
+        self.q_des = q[:-1].copy()
+        # the shoulders where the IK's last pass put them and each arm's reach, for set_action's clamp
+        S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
+        H = ik.site_xpos[sites[:2]]
+        self.shoulder = S.copy()
+        self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+        if q0 is not None and self._legs_missed(q, sites):
+            self._ik_iterate(q0, R_des, sites, bodies, True)
+            self.q_des = q0[:-1].copy()
+
+    def _ik_iterate(self, q: np.ndarray, R_des: np.ndarray, sites: list, bodies: list, legs: bool):
+        """plan()'s IK_ITERS damped least-squares steps on the scratch, q (joints + the padding slot) updated in
+        place; `legs`: each leg's six joints solved together (LEG_TOL, _legs_step) in place of its two blocks."""
+        m, ik = self.m, self._ik
         for _ in range(IK_ITERS):
             ik.qpos[self.qadr] = q[:-1]
             mujoco.mj_kinematics(m, ik)
@@ -716,18 +756,69 @@ class Wrestler:
                 for k in (0, 1):
                     dq[k] += self._swivel_step(k, J[k], sites[k], q)
             # (np.minimum / np.maximum: what np.clip computes, without its dispatch cost)
-            q[self._ik_loc] += np.minimum(np.maximum(dq, -self.ik_step), self.ik_step)
+            step = np.minimum(np.maximum(dq, -self.ik_step), self.ik_step)
+            if legs:
+                L = self._leg_loc
+                dl = self._legs_step(self._jac_flat[self._leg_take_pos], err[2:4], self._jac_flat[self._leg_take_rot],
+                                     err[6:8], q[L], self.q_lo[L], self.q_hi[L])
+                step[[2, 3, 6, 7]] = 0.0              # (the legs' blocks: their joints moved by dl instead)
+                q[self._ik_loc] += step
+                q[L] += dl
+            else:
+                q[self._ik_loc] += step
             q[-1] = 0.0
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
             if self.hip_env is not None:              # (the hips' own ends at the planned flexion / abduction)
                 self.hip_env.clamp_ik(qj)
-        self.q_des = q[:-1].copy()
-        # the shoulders where the IK's last pass put them and each arm's reach, for set_action's clamp
-        S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
-        H = ik.site_xpos[sites[:2]]
-        self.shoulder = S.copy()
-        self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+
+    def _legs_missed(self, q: np.ndarray, sites: list) -> bool:
+        """Does the plan `q` leave a foot more than LEG_TOL off a target within LEG_REACH of its leg? (the scratch
+        posed at q)"""
+        ik = self._ik
+        ik.qpos[self.qadr] = q[:-1]
+        mujoco.mj_kinematics(self.m, ik)
+        for k in (0, 1):
+            site = ik.site_xpos[sites[2 + k]]
+            if np.linalg.norm(self.targets_local[2 + k] - site) <= LEG_TOL:
+                continue
+            hip, knee = ik.xanchor[self.hip_jid[k]], ik.xanchor[self.knee_jid[k]]
+            leg = np.linalg.norm(knee - hip) + np.linalg.norm(site - knee)
+            if np.linalg.norm(self.targets_local[2 + k] - hip) < LEG_REACH * leg:
+                return True
+        return False
+
+    def _legs_step(self, J1, e1, J2, e2, q, lo, hi) -> np.ndarray:
+        """Both legs' joint step (2, 6) toward their foot's place (J1 (2, 3, 6), e1 (2, 3)) and, in what that
+        leaves free, its turn (J2, e2): damped least squares, the place on LEG_POS_COLS. A joint at a stop that the
+        step would push further is held out and the step solved again; held joints stay out from plan to plan
+        (self._leg_held) until the error's gradient pulls them back off the stop."""
+        lam = self._eye_lam
+        at_lo, at_hi = q <= lo + LEG_EDGE, q >= hi - LEG_EDGE
+        held = self._leg_held
+        held &= at_lo | at_hi
+        if held.any():
+            g = ((np.swapaxes(J1, 1, 2) @ e1[..., None])[..., 0] * LEG_POS_COLS
+                 + (np.swapaxes(J2, 1, 2) @ e2[..., None])[..., 0] * (1.0 - LEG_POS_COLS))
+            held &= ~((at_lo & (g > 0.0)) | (at_hi & (g < 0.0)))
+        for _ in range(4):
+            free = 1.0 - held
+            A1 = J1 * (free * LEG_POS_COLS)[:, None, :]
+            A2 = J2 * free[:, None, :]
+            A1T = np.swapaxes(A1, 1, 2)
+            X = np.linalg.solve(A1 @ A1T + lam, np.concatenate([e1[..., None], A1], axis=2))    # (2, 3, 7)
+            dq1 = (A1T @ X[:, :, :1])[..., 0]
+            N = (np.eye(6) - A1T @ X[:, :, 1:]) * free[:, None, :] * free[:, :, None]        # the place's nullspace
+            B = A2 @ N
+            BT = np.swapaxes(B, 1, 2)
+            r = e2 - (A2 @ dq1[..., None])[..., 0]
+            dq = dq1 + (N @ (BT @ np.linalg.solve(B @ BT + lam, r[..., None])))[..., 0]
+            dq = np.minimum(np.maximum(dq, -self.ik_step), self.ik_step)
+            out = ((at_lo & (dq < 0.0)) | (at_hi & (dq > 0.0))) & ~held
+            if not out.any():
+                return dq * free
+            held |= out
+        return dq * (1.0 - held)
 
     def _swivel_step(self, k: int, Jh: np.ndarray, site: int, q: np.ndarray) -> np.ndarray:
         """Arm `k`'s joint step (4: its IK chain's) toward its elbow at the asked swivel (self.swivel[k]),

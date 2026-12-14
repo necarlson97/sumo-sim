@@ -291,6 +291,11 @@ func key_light() -> DirectionalLight3D:
 	s.light_color = Color(1, 1, 1).lerp(tone("gold"), key_warmth * 4.0)
 	s.light_energy = key_energy
 	s.directional_shadow_max_distance = 40.0     # (the far b-roll cameras see the whole hall)
+	# the last cascade starts at split_3 x 40 m; past it its texels (and the bias,
+	# which scales with them) swallow a small overhang's shadow (an eave's 0.3 m on
+	# the wall under it: lit from 20 m on with the default 0.5), so keep it past the
+	# far walls of a ~31 m courtyard seen from inside
+	s.directional_shadow_split_3 = 0.8
 	s.name = "KeyLight"
 	add_child(s)
 	_key = s

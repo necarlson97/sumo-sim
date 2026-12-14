@@ -50,6 +50,10 @@ class BodyTune:
     # the elbows' swivel (wrestler.A_SWIVEL, SWIVEL_RANGE; 2026-12-14): the IK pulls each elbow toward the asked
     # swivel in its arm's nullspace. Off: the swivel dims do nothing and the IK is as before, to the bit
     elbow_swivel: bool = False
+    # the legs solved coupled where the IK left a reachable foot off its target (Wrestler.plan, LEG_TOL; 2026-12-14):
+    # each leg's six joints together, the foot placed by the hip and knee, turned by the ankle and the leg's swing.
+    # Off: the IK is as before, to the bit
+    leg_ik: bool = False
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
@@ -63,6 +67,8 @@ PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.
 # (runs/ab_queue/hip_envelope) kept it through probation; baked in 2026-12-14 (was $SUMO_HIP_ENVELOPE).
 # The elbows' swivel (2026-12-14, wrestler.A_SWIVEL): behind $SUMO_ELBOW_SWIVEL until its A/B decides.
 _ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
+# The legs' coupled solve (2026-12-14, Wrestler.plan LEG_TOL): behind $SUMO_LEG_IK until its A/B decides.
+_LEG_IK = os.environ.get("SUMO_LEG_IK", "") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -80,6 +86,7 @@ HUMAN = BodyTune(
     hip_envelope=True,
     wide_caps=True,
     elbow_swivel=_ELBOW_SWIVEL,
+    leg_ik=_LEG_IK,
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,
