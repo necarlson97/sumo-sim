@@ -43,6 +43,26 @@ elbow (a flexing torque near extension, as tissue gives a relaxed human arm) did
 stiff (effort ~0.8), so the PD pinned the elbow straight anyway. `Wrestler.overreach` still measures how far
 the policy asks past reach, before the clamp (`scripts\lock_check.py`).
 
+## The elbows' swivel (2026-12-14)
+
+An arm's IK chain has 4 joints (shoulder flexion, abduction, rotation, elbow) for its hand's 3 coordinates,
+so the elbow is free to turn about the shoulder-hand line, and nothing chose where: the damped least squares
+(warm-started, no nullspace term) left it wherever its path had put it. In strikes the elbows rose over the
+shoulders on 26-47% of strokes, an odd IK branch with the abduction at 2.55 rad on one helper. The policy now
+asks each elbow's swivel (`wrestler.A_SWIVEL`, dims 37-38, `SWIVEL_RANGE` 1.2 rad a unit, caps +-2 on the human
+body): 0 is down from the line, tilted `SWIVEL_OUT` (0.3) toward its own side, the relaxed arm; + turns the elbow
+out and up, - in. `Wrestler._swivel_step` moves it there in the nullspace of the hand's Jacobian, `SWIVEL_GAIN`
+(0.5) of the elbow's error an iteration, so the hand's target is met as before (to within 5 mm in
+`tests/test_elbow_swivel.py`). A step that would push a joint at its limit further in is dropped: the clamp
+took it out of the nullspace and the hand missed by up to 20 cm. So the shoulder's rotation range (+-1.2 rad)
+bounds the swivel: with the hand high and back, the elbow can't hang down. `BodyTune.elbow_swivel` switches
+it on (`HUMAN`, behind `$SUMO_ELBOW_SWIVEL` until its A/B); off, the dims do nothing and the IK is as before
+to the bit (`PAST`, wrestler B, always). Policies saved 37 wide load with zero rows for the two dims: elbows
+down. Untrained, on the live policy (snapshot 2026-12-13, so every swivel 0): in helped strikes the elbows sat over
+the shoulders 17% of wind-up steps against 32% and 32% of drive steps against 41%; strike_lab won 18 of 30 against
+17, with 101 counted blows against 87 (median travel 0.27 m against 0.17); the drills_advanced gate's episodes
+(144 seeds, unassisted) won 53 either way, 14 seeds gained and 14 lost.
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |
@@ -51,7 +71,7 @@ the policy asks past reach, before the clamp (`scripts\lock_check.py`).
 | 2 | Gait generator (`sumo/gait.py`): target offsets, foot yaw / pitch, `tau_ff`, the jog share | | none (a scaffold) | technical |
 | 3 | Hands' and feet's target filter (two poles) | 8 Hz | none as such; content of human moves is under ~13 Hz (below) | technical: 8 Hz takes ~30% off a 100 ms punch's peak speed |
 | 4 | Target slews | hands / feet 15 m/s (opened 2026-11-26); head 1.5 m/s; foot angle, twist, gaze, pelvis pitch 6 rad/s (feet +14 x jog) | none | technical: head and angle slews still limit |
-| 5 | IK | 4 iterations a control step, 0.15 rad per joint per iteration (30 rad/s) | none | technical: under a pro's elbow (33 rad/s) |
+| 5 | IK (the elbows' swivel in the arms' nullspace, `BodyTune.elbow_swivel`, above) | 4 iterations a control step, 0.15 rad per joint per iteration (30 rad/s) | none | technical: under a pro's elbow (33 rad/s) |
 | 6 | Joint PD: `kp` = 4 x peak / rad, `kd` = 0.06 s x `kp`, velocity target `qd_des` only by the jog share | | a reference moving along the planned path, resisted deviations, modest stiffness (below) | human-like in form; values not; the zero velocity target outside the jog kept (deferred 2026-11-30): a 60 ms lag (30 after `gains`) that caps neither force nor speed, where the obvious velocity target differentiates the policy's target dither (Deferred, below) |
 | 7 | Effort: `kp` floor `EFFORT_FLOOR` 0.2, force cap floor `DRIVE_FLOOR` 0.15 | | co-contraction, neural drive | human in form; floor 5-8x a relaxed human's stiffness; held tension priced from `cocontraction` (H 0.58-0.66), free before |
 | 8 | Internal model: gravity / Coriolis compensation, gait `tau_ff` | | the brain's internal model | fine |

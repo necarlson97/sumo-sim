@@ -170,7 +170,7 @@
 "b603edb3452b 0x1.056e32871763ep+0 00 6bae5c1cb9fe -",
 "9779990a8b9f 0x1.08979f22d533ep+0 00 64dbec428ccd -",
 "3ee5ec6b8ad8 0x1.2322549d1e10dp+0 00 a65e995984b0 -",
-"replay 1420fa1f73d2",
+"replay 4f871ca54af5",
 "reset f09e1156a135 harder_perturbed",
 "b08e62e6a79e 0x1.07acddf826ee0p-1 00 e831582766dd -",
 "032fadb6d3f6 0x1.0ed91b6f06afdp+0 00 e3e9475e6997 -",
@@ -304,7 +304,7 @@
 "02de61eaccfb -0x1.88d8d0f30061ap-1 00 9d969be70678 -",
 "a6c5bc603a38 -0x1.b5bd945d366b2p-1 00 0e4fb3657c8b -",
 "e48ee25eff6b -0x1.4000000000000p+3 10 676e4eb3df81 -",
-"replay ac0a58da3aa9",
+"replay e7d1d1cf3c52",
 "reset b497390f91c3 recover",
 "2a80b614b387 0x1.c897444d5c3c6p+0 00 8b239cf3b66f -",
 "b61cc6da0ead 0x1.aad2e6fce7929p+0 00 0a153ac23fb0 -",
@@ -456,6 +456,6 @@
 "2626ac3f00b4 0x1.b66f1d1afd47cp+0 00 11192768400d -",
 "10be7f290fbb 0x1.b75d830a25280p+0 00 cc60b1f27443 -",
 "3b0f2ac80dbf 0x1.b8096beb8230cp+0 00 c6c0f676ab24 -",
-"replay 8208b1a43c6b"
+"replay 89688588b397"
 ]
 }

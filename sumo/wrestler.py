@@ -41,10 +41,11 @@ from .mathutil import clamp, clip, norm
 from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
-N_ACTIONS = 37
+N_ACTIONS = 39
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
 N_ACTIONS_PRE_HEIGHT = 35   # ... and before the hip height
 N_ACTIONS_PRE_ROLL = 36     # ... and before the pelvis roll (2026-12-12)
+N_ACTIONS_PRE_SWIVEL = 37   # ... and before the elbows' swivel (2026-12-14)
 A_TARGETS = slice(0, 15)
 A_EFFORT = slice(15, 20)
 A_GRIP = slice(20, 22)
@@ -55,6 +56,8 @@ A_PELVIS = 31
 A_GAIT = slice(32, 35)      # walk command: forward (-1 .. GaitParams.c_top: past +1 a jog), left, turn (sumo/gait.py)
 A_HEIGHT = 35               # hip height: base + HEIGHT_RANGE x this (x neutral standing), 0 = as asked
 A_ROLL = 36                 # pelvis roll (sideways tilt about the heading's forward axis): + lifts the left hip
+A_SWIVEL = slice(37, 39)    # each elbow's swivel about its shoulder-hand line (left, right): 0 hangs it down
+                            # (a little out), + swings it out and up, - in (BodyTune.elbow_swivel; Wrestler.plan)
 # (2026-11-24: the march, 36, and the sprint, 37, are gone; docs/locomotion.md. Their history:
 # docs/experiments.md "Step effort apart from the walk command", docs/running.md)
 HEIGHT_RANGE = 0.4
@@ -91,6 +94,7 @@ for _f in (2, 3):                                   # the feet's targets: (forwa
 for _s in (25, 28):                                 # the feet's yaw (A_FOOT[i].start): ~70 deg
     A_LO[_s], A_HI[_s] = -2.0, 2.0
 A_LO[A_ROLL], A_HI[A_ROLL] = -1.7, 1.7              # ~58 deg
+A_LO[A_SWIVEL], A_HI[A_SWIVEL] = -2.0, 2.0          # ~137 deg: an elbow up past the shoulder's height
 A_LO[13], A_HI[13] = -1.4, 1.4                      # the head sideways (plain left, so both ways): ~0.56 m, the trunk
                                                     # leaning ~57 deg over the stance leg
 A_LO[A_HEIGHT] = (HEIGHT_MIN - 1.0) / HEIGHT_RANGE  # down to HEIGHT_MIN from standing (-1.45)
@@ -185,6 +189,16 @@ FOOT_RANGE = np.array([0.6, 0.5, 0.35])   # yaw, pitch, roll (rad)
 TWIST_RANGE = 0.5
 PELVIS_PITCH_RANGE = 0.6                # forward/back pelvis tilt target (rad)
 PELVIS_ROLL_RANGE = 0.6                 # sideways pelvis tilt target (rad), + = left hip up
+# The elbows' swivel (2026-12-14, BodyTune.elbow_swivel): an arm's 4 joints (shoulder flex, abduction,
+# rotation, elbow) for its hand's 3 coordinates leave the elbow free to turn about the shoulder-hand
+# line, and the IK (damped least squares, warm-started) left it wherever its path had put it, so the
+# elbows rose over the shoulders in strikes for no reason the policy chose. With the swivel on, each
+# hand's IK also pulls its elbow toward the asked swivel in that line's nullspace (the hand unmoved):
+# 0 is down from the line, tilted SWIVEL_OUT out to its side (the relaxed arm), + out and up, - in.
+SWIVEL_RANGE = 1.2                      # rad per unit
+SWIVEL_OUT = 0.3                        # the zero's tilt: down + this x outward, before normalizing
+SWIVEL_GAIN = 0.5                       # share of the elbow's error closed per IK iteration (nullspace)
+SWIVEL_EDGE = 0.02                      # rad: a joint this near a limit stops the swivel (its clamp leaves the nullspace)
 
 
 def rotz(a: float) -> np.ndarray:
@@ -284,6 +298,8 @@ class Wrestler:
         self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
         self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
                                  for s in "lr"])
+        self.upper_arm = [int(m.body_parentid[m.jnt_bodyid[j]]) for j in self.arm_jid[:, 1]]   # (the elbow's body)
+        self._jac_elbow = np.zeros((3, m.nv))
         self.overreach = np.zeros(2)     # m each hand's asked target lay past the arm's reach, before the clamp
                                          # (set_action; tune.reach_inset; scripts/lock_check.py reports it)
         self.shoulder = None             # the shoulders in the targets' frame and each arm's reach (shoulder to
@@ -456,6 +472,7 @@ class Wrestler:
         self.foot_rot_cmd = np.zeros((2, 3))     # (asked, before the slew: the replay's reach ghosts)
         self.pelvis_pitch = 0.0
         self.pelvis_roll = 0.0
+        self.swivel = np.zeros(2)                # rad, the elbows' asked swivel (after the slew; A_SWIVEL)
         if getattr(self, "hip_env", None) is not None:
             self.hip_env.reset()
         self.foot_contact = np.zeros(2)
@@ -503,6 +520,7 @@ class Wrestler:
         a[A_GAIT] = self.gait_cmd
         a[A_HEIGHT] = height_action(self.height_cmd, self.height_base)
         a[A_ROLL] = self.pelvis_roll / PELVIS_ROLL_RANGE
+        a[A_SWIVEL] = self.swivel / SWIVEL_RANGE
         a = cap_action(a, self.a_lo, self.a_hi)
         a[A_GAIT.start] = self.gait_cmd[0]
         return a
@@ -537,6 +555,7 @@ class Wrestler:
         gaze = gaze + np.array([0.0, self.gaze_pitch_offset])
         pitch = pitch + self.pelvis_pitch_offset
         roll = a[A_ROLL] * PELVIS_ROLL_RANGE
+        swivel = a[A_SWIVEL] * SWIVEL_RANGE
         if self.shoulder is not None:  # the hands' targets past reach (from the last plan's shoulders), clamped in
             v = new_t[:2] - self.shoulder
             n = np.linalg.norm(v, axis=1)
@@ -550,9 +569,11 @@ class Wrestler:
         self.targets_cmd = new_t.copy()          # (asked, before the slew: reach ghosts read it)
         self.foot_rot_cmd = foot_rot.copy()
         self.gaze_cmd = np.array(gaze, dtype=float)
-        new_t, foot_rot, twist, gaze, pitch, roll = self._filter_targets(new_t, foot_rot, twist, gaze, pitch, roll, dt)
+        new_t, foot_rot, twist, gaze, pitch, roll, swivel = self._filter_targets(new_t, foot_rot, twist, gaze, pitch,
+                                                                                 roll, dt, swivel)
         self.targets_local, self.foot_rot = new_t, foot_rot
         self.twist, self.gaze, self.pelvis_pitch, self.pelvis_roll = float(twist), gaze, float(pitch), float(roll)
+        self.swivel = swivel
         self.effort = 0.5 * (a[A_EFFORT] + 1.0)
         self.grip_cmd = 0.5 * (a[A_GRIP] + 1.0)
 
@@ -690,8 +711,12 @@ class Wrestler:
             err[5:] = orientation_error(ik.xmat[bodies].reshape(3, 3, 3), R_des)
             JT = np.swapaxes(J, 1, 2)
             x = np.linalg.solve(J @ JT + self._eye_lam, err[..., None])
+            dq = (JT @ x)[..., 0]
+            if self.tune.elbow_swivel:                # the elbows toward their swivel, the hands unmoved
+                for k in (0, 1):
+                    dq[k] += self._swivel_step(k, J[k], sites[k], q)
             # (np.minimum / np.maximum: what np.clip computes, without its dispatch cost)
-            q[self._ik_loc] += np.minimum(np.maximum((JT @ x)[..., 0], -self.ik_step), self.ik_step)
+            q[self._ik_loc] += np.minimum(np.maximum(dq, -self.ik_step), self.ik_step)
             q[-1] = 0.0
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
@@ -703,6 +728,46 @@ class Wrestler:
         H = ik.site_xpos[sites[:2]]
         self.shoulder = S.copy()
         self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+
+    def _swivel_step(self, k: int, Jh: np.ndarray, site: int, q: np.ndarray) -> np.ndarray:
+        """Arm `k`'s joint step (4: its IK chain's) toward its elbow at the asked swivel (self.swivel[k]),
+        in the nullspace of its hand's Jacobian `Jh` (3, 4), on the scratch at this iteration's pose `q`. The
+        elbow's goal is on the circle it can lie on with the hand at its target: about the shoulder-target
+        line, at the swivel from the line's down (tilted SWIVEL_OUT outward), + toward out and up. No step
+        that pushes a joint at its limit further in: the clamp would take it out of the nullspace (the hand
+        missed by up to 20 cm), and the nullspace is one line, so that way the elbow can go no further."""
+        ik = self._ik
+        S, E = ik.xanchor[self.arm_jid[k, 0]], ik.xanchor[self.arm_jid[k, 1]]
+        l1 = float(np.linalg.norm(E - S))
+        l2 = float(np.linalg.norm(ik.site_xpos[site] - E))
+        v = self.targets_local[k] - S
+        dist = float(np.linalg.norm(v))
+        if dist < 1e-6 or l1 < 1e-6:
+            return np.zeros(4)
+        u = v / dist
+        dist = min(max(dist, abs(l1 - l2) + 1e-4), l1 + l2 - 1e-4)
+        along = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+        rad = float(np.sqrt(max(l1 * l1 - along * along, 0.0)))
+        s = self.mirror_y[k]                                   # (+1 left, -1 right: out)
+        ref = np.array([0.0, SWIVEL_OUT * s, -1.0])
+        ref -= (ref @ u) * u
+        n = float(np.linalg.norm(ref))
+        if n < 1e-3:
+            return np.zeros(4)
+        ref /= n
+        b = s * np.cross(u, ref)
+        phi = float(self.swivel[k])
+        goal = S + along * u + rad * (np.cos(phi) * ref + np.sin(phi) * b)
+        mujoco.mj_jac(self.m, ik, self._jac_elbow, None, E, self.upper_arm[k])
+        Je = self._jac_elbow[:, self._ik_dofs[k]]
+        de = Je.T @ np.linalg.solve(Je @ Je.T + self._eye_lam, goal - E)
+        null = np.eye(4) - Jh.T @ np.linalg.solve(Jh @ Jh.T + self._eye_lam, Jh)
+        out = SWIVEL_GAIN * (null @ de)
+        loc = self._ik_loc[k]
+        if (((q[loc] <= self.q_lo[loc] + SWIVEL_EDGE) & (out < 0.0)).any()
+                or ((q[loc] >= self.q_hi[loc] - SWIVEL_EDGE) & (out > 0.0)).any()):
+            return np.zeros(4)
+        return out
 
     def _unlock_knees(self, q: np.ndarray, sites: list):
         """Bend a straight knee whose foot target lies within reach (KNEE_STRAIGHT): to the knee
@@ -749,18 +814,21 @@ class Wrestler:
         mu = self.muscles
         self.kp_full = self.base_kp_full * (mu.peak.max(axis=0) / mu.base_peak.max(axis=0))
 
-    def _filter_targets(self, new_t, foot_rot, twist, gaze, pitch, roll, dt):
+    def _filter_targets(self, new_t, foot_rot, twist, gaze, pitch, roll, dt, swivel=None):
         """set_action's filter and slews (self.tune): the hands' and feet's targets through two
         poles at filter_hz, the head's and the angles' at aux_hz (None: unfiltered), then the
-        slews at target_speed (the feet's opened further by the jog) and angle_speed."""
+        slews at target_speed (the feet's opened further by the jog) and angle_speed. The elbows' swivel
+        (`swivel`, rad, 2) is an angle like the others."""
         tn = self.tune
-        ang = np.concatenate([np.ravel(foot_rot), [twist], np.ravel(gaze), [pitch, roll]])
+        if swivel is None:
+            swivel = self.swivel
+        ang = np.concatenate([np.ravel(foot_rot), [twist], np.ravel(gaze), [pitch, roll], swivel])
         if dt is None or self._af1 is None:
             self._af1, self._af2 = ang.copy(), ang.copy()
         if dt is None:
             self._tf1, self._tf2 = new_t.copy(), new_t.copy()
             self._hf1 = self._hf2 = None
-            return new_t, foot_rot, twist, gaze, pitch, roll
+            return new_t, foot_rot, twist, gaze, pitch, roll, np.array(swivel, dtype=float)
         al = 1.0 - np.exp(-2.0 * np.pi * tn.filter_hz * dt)
         self._tf1 = self._tf1 + al * (new_t - self._tf1)
         self._tf2 = self._tf2 + al * (self._tf1 - self._tf2)
@@ -780,6 +848,7 @@ class Wrestler:
             ang = self._af2
             foot_rot = ang[:6].reshape(2, 3)
             twist, gaze, pitch, roll = float(ang[6]), ang[7:9].copy(), float(ang[9]), float(ang[10])
+            swivel = ang[11:13].copy()
         step = new_t - self.targets_local
         n = np.linalg.norm(step, axis=1, keepdims=True)
         jog = self.gait.jog
@@ -792,7 +861,8 @@ class Wrestler:
         gaze = self.gaze + clip(gaze - self.gaze, -da, da)
         pitch = self.pelvis_pitch + clamp(pitch - self.pelvis_pitch, -da, da)
         roll = self.pelvis_roll + clamp(roll - self.pelvis_roll, -da, da)
-        return new_t, foot_rot, twist, gaze, pitch, roll
+        swivel = self.swivel + clip(np.asarray(swivel, dtype=float) - self.swivel, -da, da)
+        return new_t, foot_rot, twist, gaze, pitch, roll, swivel
 
     def compute_torque(self, d: mujoco.MjData) -> np.ndarray:
         """Desired joint torques: joint PD + feed-forward, with stiffness and force

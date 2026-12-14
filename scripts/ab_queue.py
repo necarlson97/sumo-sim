@@ -89,7 +89,8 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 # A/B tries is read from the environment in the code it changes and listed here.
 SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_ENVS_PER_PROC",                # (train.py envs_per_proc: several envs a worker process)
-            "SUMO_HIP_ENVELOPE"]                 # (sumo/hip_envelope.py: the hip's envelope on the human body)
+            "SUMO_HIP_ENVELOPE",                 # (sumo/hip_envelope.py: the hip's envelope on the human body)
+            "SUMO_ELBOW_SWIVEL"]                 # (body_tune: the elbows' swivel, wrestler.A_SWIVEL, on the human body)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")

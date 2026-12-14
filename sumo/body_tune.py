@@ -47,6 +47,9 @@ class BodyTune:
     # the action's per-dim caps past +-1 and the hip height down to 0.42 (wrestler.A_LO / A_HI, HEIGHT_MIN;
     # 2026-12-12, the high shiko). Off: +-1 and 0.6, as every policy before it was clipped (the past body's)
     wide_caps: bool = False
+    # the elbows' swivel (wrestler.A_SWIVEL, SWIVEL_RANGE; 2026-12-14): the IK pulls each elbow toward the asked
+    # swivel in its arm's nullspace. Off: the swivel dims do nothing and the IK is as before, to the bit
+    elbow_swivel: bool = False
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
@@ -59,6 +62,8 @@ PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.
 # (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Behind $SUMO_HIP_ENVELOPE
 # until its A/B decides.
 _HIP_ENVELOPE = os.environ.get("SUMO_HIP_ENVELOPE", "") not in ("", "0")
+# The elbows' swivel (2026-12-14, wrestler.A_SWIVEL): behind $SUMO_ELBOW_SWIVEL until its A/B decides.
+_ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -75,6 +80,7 @@ HUMAN = BodyTune(
     reach_inset=0.005,
     hip_envelope=_HIP_ENVELOPE,
     wide_caps=True,
+    elbow_swivel=_ELBOW_SWIVEL,
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,

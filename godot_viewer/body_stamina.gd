@@ -105,6 +105,7 @@ const EFFORT_PARTS := [["uarm_l", "farm_l"], ["uarm_r", "farm_r"],
 	["thigh_l", "shin_l", "foot_l"], ["thigh_r", "shin_r", "foot_r"], ["head"]]
 const A_HEIGHT := 35            # hip height: base + 0.4 x this (x neutral standing)
 const A_SPRINT := 37            # (replays before 2026-11-24) sprint: the gait's run, max(0, this)
+const OLD_WIDTH := 38           # ... whose actions were this wide (39 since 2026-12-14: 37, 38 the elbows' swivel)
 const C_TOP := 3.5              # the forward command's top (sumo/gait.py GaitParams.c_top)
 ## where the crouch figure's hip sits: under the right hand, by the shin
 const CROUCH_HIP := Vector2(7, 142)
@@ -323,7 +324,7 @@ func setup(info: Dictionary, frame_dt: float, skin_colour: Color, action_log: Ar
 	if not actions.is_empty() and actions[0].size() >= A_GAIT + 2:
 		pad = DirPad.new()
 		add_child(pad)
-		pad.setup(low_effort, Color.WHITE, low_effort, actions[0].size() > A_SPRINT)
+		pad.setup(low_effort, Color.WHITE, low_effort, _sprinted())
 		pad.position = Vector2((SIZE.x - pad.size.x) / 2.0, below)
 	if not actions.is_empty() and actions[0].size() > A_HEIGHT:
 		for b in base_log:
@@ -435,6 +436,8 @@ func _imitation(log: Array) -> void:
 			rings[g] = [clampf(w * sqrt(sq / m) / IMI_FULL, 0.0, 1.0), way.call(pull)]
 		for k in IMI_SINGLE:
 			var d: int = IMI_SINGLE[k]
+			if k == "sprint" and not _sprinted():
+				continue
 			if on.has(d):
 				var pull: float = mean.call(st, d) - mean.call(sa, d)
 				rings[k] = [clampf(w * absf(pull) / IMI_FULL, 0.0, 1.0), way.call(pull)]
@@ -445,6 +448,11 @@ func _imitation(log: Array) -> void:
 				# the pull on what that arrow shows: max(0, its side of the dim)
 				var pull := maxf(0.0, side * mean.call(st, d)) - maxf(0.0, side * mean.call(sa, d))
 				rings[k] = [clampf(w * absf(pull) / IMI_FULL, 0.0, 1.0), way.call(pull)]
+
+
+## The actions are the old layout's with a sprint (A_SPRINT; replays before 2026-11-24).
+func _sprinted() -> bool:
+	return not actions.is_empty() and actions[0].size() == OLD_WIDTH
 
 
 ## A ring's colour for its way (+1 more, -1 less, 0 neither).
@@ -612,7 +620,7 @@ func update(t: float) -> void:
 				halo_colour[p] = low_effort.lerp(Color.WHITE, effort)
 		if pad:
 			var fwd := float(a[A_GAIT])
-			var sprint := maxf(0.0, float(a[A_SPRINT])) if a.size() > A_SPRINT 				else clampf((fwd - 1.0) / (C_TOP - 1.0), 0.0, 1.0)
+			var sprint := maxf(0.0, float(a[A_SPRINT])) if a.size() == OLD_WIDTH 				else clampf((fwd - 1.0) / (C_TOP - 1.0), 0.0, 1.0)
 			pad.set_value(Vector2(-float(a[A_GAIT + 1]), minf(fwd, 1.0)), float(a[A_GAIT + 2]), sprint)
 		if crouch and a.size() > A_HEIGHT:
 			var b := 1.0 if height_base.is_empty() else height_base[clampi(i, 0, height_base.size() - 1)]
