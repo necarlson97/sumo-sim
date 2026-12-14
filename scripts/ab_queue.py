@@ -313,6 +313,29 @@ def snapshot(src_dir: str, dst: str):
         shutil.copy2(os.path.join(src_dir, f), dst)
 
 
+def swap_live(live: str, arch: str, new: str):
+    """Archive the live run folder as `arch` and put `new` in its place.
+
+    Windows refuses to rename a folder some other process holds open (a viewer or live.py
+    on that run: WinError 32, which once left the live folder emptied but in place and the
+    ladder with no run). So a held folder is copied to `arch` and emptied, and `new`'s
+    contents moved into it: the folder stays, what's in it is swapped."""
+    try:
+        os.rename(live, arch)
+    except PermissionError:
+        say(f"{live} is held open by another process: archiving it by copy and refilling it in place")
+        shutil.copytree(live, arch)
+        for f in os.listdir(live):
+            p = os.path.join(live, f)
+            (shutil.rmtree if os.path.isdir(p) and not os.path.islink(p) else os.remove)(p)
+    if os.path.isdir(live):          # the held, now empty, folder
+        for f in os.listdir(new):
+            shutil.move(os.path.join(new, f), os.path.join(live, f))
+        os.rmdir(new)
+    else:
+        shutil.move(new, live)
+
+
 def archive_name(run: str) -> str:
     base = os.path.join(ROOT, "runs")
     ns = [int(m.group(1)) for d in os.listdir(base) for m in [re.fullmatch(re.escape(run) + r"_v(\d+)", d)] if m]
@@ -677,8 +700,7 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
         arch = archive_name(run)
         if train_pids(run) or ladder_pids():
             raise RuntimeError("the ladder is running again: not promoting")
-        shutil.move(live, arch)
-        shutil.move(plan[win]["dir"], live)
+        swap_live(live, arch, plan[win]["dir"])
         moved.append(f"runs/_live/{run} -> {os.path.relpath(arch, ROOT)}; {plan[win]['run']} -> runs/_live/{run}")
         write_switches(plan[win]["switches"], f"A/B {name}: {win} promoted")
         if spec.get("probation"):
@@ -748,8 +770,7 @@ def run_probation(name: str, dry=False) -> bool:
         return True
     if not passed:
         arch = archive_name(run)
-        shutil.move(live, arch)
-        shutil.move(pr["archive"], live)
+        swap_live(live, arch, pr["archive"])
     # take back only this A/B's switch changes (a hand edit since stays)
     cur = read_switches()
     for k in set(pr["switches_before"]) | set(pr["switches_after"]):
