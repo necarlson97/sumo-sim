@@ -37,6 +37,9 @@ uniform float spill_scale = 2.2;     // per metre; lobes ~40 cm apart
 uniform float spill_reach = 0.6;     // m past the foot the last clods lie
 uniform float clod_cell = 0.06;
 uniform float clod_density = 0.5;
+// the spill alone, the rest of the floor see-through (a venue whose own deck replaces
+// the floor: venue.gd `floor_hidden`, Tide Hall)
+uniform bool spill_only = false;
 
 // marks in the clay (clay_wear.gd): dents a step darker, skids a step lighter,
 // one or two flat tones cut from a wear value with a noise-wobbled crisp edge.
@@ -148,6 +151,7 @@ void fragment() {
 		// clay spilled off the mound: a skirt round its foot with a blotchy
 		// crisp edge, and loose clods scattered past it, in the mound's colours
 		float d = spill_dist(p);
+		float spilled = 0.0;
 		if (d < spill_reach) {
 			float lobes = look_noise(vec3(p * spill_scale, 7.0)) * 0.75 + look_noise(vec3(p * spill_scale * 2.7, 9.0)) * 0.25;
 			float skirt = 1.0 - aa_step(spill_width * (lobes * 1.6 - 0.35), d);
@@ -160,11 +164,12 @@ void fragment() {
 			}
 			// matches the mound's own radial gradient where it ends (0.96)
 			vec3 spill = mix(mound_clay, mound_clay_dark, tone_mix) * detail * 0.96;
-			c = mix(c, spill, max(skirt, clods));
+			spilled = max(skirt, clods);
+			c = spill_only ? spill : mix(c, spill, spilled);
 		}
 		// far off, fade out to show the sky itself, so the floor's edge meets
 		// the background exactly from any angle
-		f = smoothstep(fade.x, fade.y, r);
+		f = spill_only ? 1.0 - spilled : smoothstep(fade.x, fade.y, r);
 	} else {
 		// janome: smoother, lighter sand outside the bales
 		// (the inner edge steps out behind the tokudawara, hidden by them; the outer

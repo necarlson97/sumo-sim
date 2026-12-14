@@ -79,7 +79,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export_group("Floor")
 @export var floor_role := "floor"
 @export var floor_fade := Vector2(200.0, 300.0)   # m: the floor fades out to the sky between these (walls, not the sky, end it)
-@export var floor_hidden := false        # no floor plane at all (a venue whose own deck or ground replaces it: Tide Hall); the camera can go below the floor's height then
+@export var floor_hidden := false        # no floor plane (a venue whose own deck or ground replaces it: Tide Hall), only the clay spilled round the mound's foot; the camera can go below the floor's height then
 @export var pitch_max := 1.3             # rad the orbit camera may look up (from below its target: Tide Hall's goes under the sea)
 
 var _hue := -1.0
@@ -231,9 +231,17 @@ func setup(radius: float) -> void:
 			fm.set_shader_parameter("clay_dark", f.darkened(0.04))
 			fm.set_shader_parameter("fade", floor_fade)
 			if floor_hidden:
+				# the floor plane draws only the clay spilled round the mound's foot, a
+				# hair over the deck (flush with the floor's height) so it doesn't fight it
+				fm.set_shader_parameter("spill_only", true)
 				for c in d.get_children():
 					if c is MeshInstance3D and c.material_override == fm:
-						c.visible = false
+						c.position.y += 0.003
+						c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						c.remove_from_group("ink_occluders")    # (no depth-only plane in the ink view over the sea)
+						for o in c.get_children():
+							if o.name == "InkOccluder":
+								o.queue_free()
 					if c is StaticBody3D:     # the camera's floor goes too (the mound's hull stays)
 						for cs in c.get_children():
 							if cs is CollisionShape3D and cs.shape is WorldBoundaryShape3D:
