@@ -20,7 +20,7 @@ extends Control
 ## Keys: Space pause · ← → step · R restart · [ ] speed · F follow · C cards · Esc quit
 ## (or back from a solo cell); click a cell to toggle it full-window; drag orbit,
 ## wheel zoom; the bar at the bottom scrubs.
-## Paging: --page=N shows N replays at a time (the cells sized to the ones on the
+## Paging: --page=N (6 by default, 0 for all on one page) shows N replays at a time (the cells sized to the ones on the
 ## page), PgDn / PgUp step through the pages (Home / End: first / last), and
 ## --start-page=K (1-based) opens on page K. Only the page's replays are loaded.
 ## Each wrestler gets the viewer's body-only stat card (stat_card.gd `body_only`:
@@ -43,7 +43,7 @@ const CARD_TOP := 44.0                 # ... under the name label
 const CARD_FOOT := 42.0                # ... over the reward / verdict tags
 
 var files: PackedStringArray = []
-var page_size := 0                     # replays per page (0: all on one)
+var page_size := 6                     # replays per page (--page=0: all on one)
 var page := 0                          # current page, 0-based
 var cols := 0
 var shrink := 1

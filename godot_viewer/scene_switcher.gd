@@ -18,7 +18,7 @@ const Style = preload("res://style.gd")
 const OPEN_KEY := KEY_F3
 const HISTORY := "user://scene_switcher.json"
 const LIVE_SCREEN := 3          # the live viewer's display (CLAUDE.md: left)
-const GRID_PAGE := 16           # replays a page when the grid opens a folder on its own
+const GRID_PAGE := 6          # replays a page when the grid opens a folder on its own
 
 var _popup: PopupPanel
 var _filter: LineEdit
