@@ -24,6 +24,7 @@ from .config import SimConfig
 from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker, _part
 from .body_tune import PAST, joint_damping
+from .hip_envelope import JOINTS as HIP_ENV_JOINTS
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
 from .mathutil import clip, cross, norm
@@ -819,7 +820,8 @@ class SumoEnv(gym.Env):
         w.set_tune(tune)
         for j, s in enumerate(w.specs):      # the tune's ranges (BodyTune.ranges), else the built model's (body.py's
             jid = w.jids[j]                  # MJCF text rounds them: the IK's q_lo / q_hi stay unrounded, as always)
-            m.jnt_range[jid] = (w.q_lo[j], w.q_hi[j]) if s.name in tune.ranges else self._jnt_range0[jid]
+            own = s.name in tune.ranges or (w.hip_env is not None and s.name in HIP_ENV_JOINTS)
+            m.jnt_range[jid] = (w.q_lo[j], w.q_hi[j]) if own else self._jnt_range0[jid]
         for j, name in enumerate(w.joint_names):
             m.dof_damping[w.dadr[j]] = joint_damping(name) if tune.damping else self._dof_damping0[w.dadr[j]]
 
@@ -904,6 +906,9 @@ class SumoEnv(gym.Env):
         h = self.cfg.timestep
         me = self.wrestlers[0]
         me.knee_stop[:] = 0.0                    # (the locks cost: A's knees' straight stops)
+        for w in self.wrestlers:                 # (the hips' envelope: the stretch pain's sums)
+            if w.hip_env is not None:
+                w.hip_env.begin_step()
         for _ in range(self.cfg.frame_skip):
             d.qfrc_applied[:] = 0.0
             touching = self._scan_contacts(h)

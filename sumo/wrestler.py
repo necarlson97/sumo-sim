@@ -173,6 +173,13 @@ ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis 
 RUN_FOOT_ANGLE_SPEED = 14.0
 IK_ITERS = 4
 IK_DAMPING = 0.05
+# A knee the IK has straightened can't start the leg shortening again (at 0 the foot's distance
+# from the hip doesn't change to first order with the knee), so a foot target that came back
+# within reach after a moment past it stayed out of reach for good: the leg locked straight, the
+# hip angles flipping between frames (2026-12-13, the mocap shiko: right leg stuck 99% of a clip).
+# Wrestler.plan bends such a knee to the bend that reaches the target before its iterations.
+KNEE_STRAIGHT = 0.05    # rad: a knee this straight (or less) may be trapped
+KNEE_REACH = 0.98       # x the leg's full length: a foot target nearer the hip than this needs a bend
 GAZE_RANGE = np.array([1.2, 0.8])         # yaw, pitch (rad)
 FOOT_RANGE = np.array([0.6, 0.5, 0.35])   # yaw, pitch, roll (rad)
 TWIST_RANGE = 0.5
@@ -272,6 +279,8 @@ class Wrestler:
         self.act = np.array([m.actuator(prefix + n).id for n in self.joint_names])
         self.knee_jid = [m.joint(prefix + f"knee_{s}").id for s in "lr"]
         self.knee_q = [int(self.qadr[self.joint_names.index(f"knee_{s}")]) for s in "lr"]
+        self.knee_i = [self.joint_names.index(f"knee_{s}") for s in "lr"]
+        self.hip_jid = [m.joint(prefix + f"hip_flex_{s}").id for s in "lr"]
         self.elbow_idx = [self.joint_names.index(f"elbow_{s}") for s in "lr"]
         self.arm_jid = np.array([[m.joint(prefix + f"shoulder_flex_{s}").id, m.joint(prefix + f"elbow_{s}").id]
                                  for s in "lr"])
@@ -447,6 +456,8 @@ class Wrestler:
         self.foot_rot_cmd = np.zeros((2, 3))     # (asked, before the slew: the replay's reach ghosts)
         self.pelvis_pitch = 0.0
         self.pelvis_roll = 0.0
+        if getattr(self, "hip_env", None) is not None:
+            self.hip_env.reset()
         self.foot_contact = np.zeros(2)
         self.q_des = self.q_nom.copy()
         # the joint PD's velocity target while running (None otherwise: it damps toward
@@ -663,6 +674,8 @@ class Wrestler:
                          [rotz(fy) @ roty(-fp) @ rotx(fr) for fy, fp, fr in self.foot_rot])
         sites = [self.site[e] for e in EFFECTORS]
         bodies = self._ik_rot_bodies
+        if q[self.knee_i[0]] < KNEE_STRAIGHT or q[self.knee_i[1]] < KNEE_STRAIGHT:
+            self._unlock_knees(q, sites)
         for _ in range(IK_ITERS):
             ik.qpos[self.qadr] = q[:-1]
             mujoco.mj_kinematics(m, ik)
@@ -682,12 +695,33 @@ class Wrestler:
             q[-1] = 0.0
             qj = q[:-1]
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
+            if self.hip_env is not None:              # (the hips' own ends at the planned flexion / abduction)
+                self.hip_env.clamp_ik(qj)
         self.q_des = q[:-1].copy()
         # the shoulders where the IK's last pass put them and each arm's reach, for set_action's clamp
         S, E = ik.xanchor[self.arm_jid[:, 0]], ik.xanchor[self.arm_jid[:, 1]]
         H = ik.site_xpos[sites[:2]]
         self.shoulder = S.copy()
         self.arm_reach = np.linalg.norm(E - S, axis=1) + np.linalg.norm(H - E, axis=1)
+
+    def _unlock_knees(self, q: np.ndarray, sites: list):
+        """Bend a straight knee whose foot target lies within reach (KNEE_STRAIGHT): to the knee
+        angle at which thigh and shank span the hip -> target distance (law of cosines), on the
+        scratch at q's pose. plan()'s iterations then place the foot from there."""
+        m, ik = self.m, self._ik
+        ik.qpos[self.qadr] = q[:-1]
+        mujoco.mj_kinematics(m, ik)
+        for k in (0, 1):
+            ki = self.knee_i[k]
+            if q[ki] >= KNEE_STRAIGHT:
+                continue
+            hip, knee = ik.xanchor[self.hip_jid[k]], ik.xanchor[self.knee_jid[k]]
+            l1 = float(np.linalg.norm(knee - hip))
+            l2 = float(np.linalg.norm(ik.site_xpos[sites[2 + k]] - knee))
+            dist = float(np.linalg.norm(self.targets_local[2 + k] - hip))
+            if dist < KNEE_REACH * (l1 + l2):
+                c = (l1 * l1 + l2 * l2 - dist * dist) / (2.0 * l1 * l2)
+                q[ki] = min(max(q[ki], np.pi - np.arccos(min(max(c, -1.0), 1.0))), self.q_hi[ki])
 
     def set_tune(self, tune):
         """Run on sumo/body_tune.py's BodyTune `tune`: its filter, slews, IK step and PD gains here,
@@ -700,6 +734,15 @@ class Wrestler:
                   for n, s in zip(self.joint_names, self.specs)]
         self.q_lo = np.array([r[0] for r in ranges])
         self.q_hi = np.array([r[1] for r in ranges])
+        self.hip_env = None
+        if tune.hip_envelope:                        # (sumo/hip_envelope.py: the generic clamp at the outer ends)
+            from . import hip_envelope as he
+            spec = {s.name: s.range for s in self.specs}
+            wide = he.outer(spec["hip_rot"], spec["hip_abd"])
+            for k, (n, s) in enumerate(zip(self.joint_names, self.specs)):
+                if s.name in wide:
+                    self.q_lo[k], self.q_hi[k] = joint_range(n, wide[s.name], self.mods)
+            self.hip_env = he.HipEnvelope(self)
         self._target_speed = np.asarray(tune.target_speed, float)
         self.ik_step = tune.ik_step
         self.muscles.set_tune(tune)
@@ -787,6 +830,8 @@ class Wrestler:
     def actuate(self, d: mujoco.MjData, dt: float):
         """Every physics step: PD toward q_des, limited by the muscles."""
         d.ctrl[self.act] = self.muscles.torque(self.compute_torque(d), dt)
+        if self.hip_env is not None:
+            self.hip_env.substep(self.m, d, 1.0 / self.cfg.frame_skip)
 
     def end_step(self, dt: float):
         self.muscles.end_step(dt, self.grip_cmd)

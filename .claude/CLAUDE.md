@@ -831,8 +831,14 @@ a knee's straight stop carrying load, elbows hung straight; measured by
 `scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs (a wider free elbow angle,
 `$SUMO_ELBOW_BEND`, lost two A/Bs and was removed 2026-12-11). Wrestler A's hand targets are
 clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
-"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. (Colored exploration
+"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. The IK (`Wrestler.plan`) re-bends a knee it had straightened once its foot target is back within reach
+(`_unlock_knees`, `KNEE_STRAIGHT` / `KNEE_REACH`; before 2026-12-13 such a leg stayed locked straight, the hips flipping:
+in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). (Colored exploration
 noise, `--noise-beta`, fell more untrained and was removed 2026-12-11.)
+The hips' rotation and abduction limits move with the hip's flexion and abduction (`sumo/hip_envelope.py`, `BodyTune.hip_envelope`,
+behind `$SUMO_HIP_ENVELOPE` until its A/B; docs/hip_envelope.md): the loaded stance leg keeps the old stiff ±0.7 rad rotation end, the
+lifted shiko leg opens to 57°; a capsule toe torque before each moving end, and the stretch pain's units (`stages.base.HIP_PAIN_W`, 0 for now).
+One wider fixed range lost the balance stages (runs/ab_queue/hip_wide); `scripts\hip_sweep.py` measures such changes untrained (`--stops`: what the stops carry).
 
 ## Milestones and the training montage
 

@@ -41,6 +41,9 @@ class BodyTune:
     # joint -> (lo, hi) rad, its range of motion in place of config's spec (before Supple widens it); the
     # joints' MuJoCo range and the IK's clamp both (SumoEnv.set_tune)
     ranges: dict = field(default_factory=dict)
+    # the hip's envelope (sumo/hip_envelope.py, docs/hip_envelope.md): hip_rot's and hip_abd's ends moving with the
+    # hip's flexion and abduction, the capsule's toe torque before them, the stretch pain's units
+    hip_envelope: bool = False
     # the action's per-dim caps past +-1 and the hip height down to 0.42 (wrestler.A_LO / A_HI, HEIGHT_MIN;
     # 2026-12-12, the high shiko). Off: +-1 and 0.6, as every policy before it was clipped (the past body's)
     wide_caps: bool = False
@@ -51,12 +54,11 @@ class BodyTune:
 PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.0, aux_hz=None,
                 angle_speed=6.0, ik_step=0.15, kd_ratio=0.06, effort_floor=0.2, act_rise=1.0, act_fall=1.0)
 
-# The hips opened to a high shiko's (2026-12-12, docs/ceremonies.md "What the high shiko needs": the
-# foot lifted ~1 m to the side asks ~90 deg of hip_abd and ~57 deg of hip_rot in this body's joint order;
-# sumo wrestlers' hips are famously open, their splits and shiko trained from the first day). Behind
-# $SUMO_HIP_WIDE until its A/B (runs/ab_queue/hip_wide) decides; config's spec is (-0.5, 1.0) / +-0.7.
-HIP_WIDE = {"hip_abd": (-0.50, 1.60), "hip_rot": (-1.00, 1.00)}
-_HIP_RANGES = dict(HIP_WIDE) if os.environ.get("SUMO_HIP_WIDE", "") not in ("", "0") else {}
+# The hip's envelope (2026-12-13, docs/hip_envelope.md) in place of one wider range: opening the hips everywhere
+# for the high shiko (hip_abd to 1.6, hip_rot to +-1.0, $SUMO_HIP_WIDE) was rolled back after probation
+# (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Behind $SUMO_HIP_ENVELOPE
+# until its A/B decides.
+_HIP_ENVELOPE = os.environ.get("SUMO_HIP_ENVELOPE", "") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -71,7 +73,7 @@ HUMAN = BodyTune(
     peak={"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)},
     damping=True,
     reach_inset=0.005,
-    ranges=_HIP_RANGES,
+    hip_envelope=_HIP_ENVELOPE,
     wide_caps=True,
 )
 

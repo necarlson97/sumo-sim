@@ -100,6 +100,11 @@ COCON_W, COCON_FREE = 0.04, 0.3
 # knee 0.05.
 LOCK_TAU, LOCK_CAP, LOCK_ELBOW_FREE = 50.0, 3.0, math.radians(8.0)
 LOCK_KNEE_W, LOCK_ELBOW_W = 0.05, 0.01
+# The stretch pain (posture_terms "hip_pain", docs/hip_envelope.md part 3): per hip joint and side, the capsule's
+# toe torque over its peak plus the envelope's hard end's torque over LOCK_TAU x mass / 75 kg (capped at
+# LOCK_CAP), hip_envelope.HipEnvelope.pain_units; only on a body with the envelope. 0 until its own A/B, after
+# the envelope's: walking and standing pay to stay off the end, a shiko pays because the move is worth more.
+HIP_PAIN_W = 0.0
 # The hands asked past the arm's reach (which holds an elbow dead straight whatever the action does) had a cost
 # of their own, "lock_reach", 2026-12-04 to 2026-12-05: at 0.005 and then 0.02 a unit (0.2 m), with the hands'
 # dims out of the anchor, it brought the hands from ~20 cm to ~15 cm past reach standing and walking and then
@@ -574,6 +579,9 @@ class Stage:
         t["lock_knee"], t["lock_elbow"] = -LOCK_KNEE_W * knees, -LOCK_ELBOW_W * elbows
         total += t["cocon"]
         total += t["lock_knee"] + t["lock_elbow"]
+        if HIP_PAIN_W > 0.0 and w.hip_env is not None:
+            t["hip_pain"] = -HIP_PAIN_W * w.hip_env.pain_units(w.mass_scale, LOCK_TAU, LOCK_CAP)
+            total += t["hip_pain"]
         return total
 
     # The velocity this stage asks wrestler A for (`intent_velocity`): the walk command's

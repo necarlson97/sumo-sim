@@ -91,6 +91,11 @@ def mirror_wrestler(w, d):
     w.grip_cmd = _swap_rows(w.grip_cmd)
     w.twist = -w.twist
     w.pelvis_roll = -w.pelvis_roll
+    if getattr(w, "hip_env", None) is not None and w.hip_env.held is not None:   # (the hips' envelope's ratchet, per side)
+        w.hip_env.held = w.hip_env.held[::-1]
+        for sd, held in zip(w.hip_env.sides, w.hip_env.held):    # (and the ends it set in the model)
+            for j in (0, 1):
+                w.m.jnt_range[sd["jid"][j]] = held[2 * j:2 * j + 2]
     w.gaze = w.gaze * np.array([-1.0, 1.0])
     w.foot_contact = _swap_rows(w.foot_contact)
     w.grips = w.grips[::-1]

@@ -112,10 +112,11 @@ class JointLoads:
             if f <= 0.0:
                 continue
             q = float(d.qpos[self.qadr[j]])
-            into = -1.0 if q < 0.5 * (self.lo[j] + self.hi[j]) else 1.0     # toward the near stop
+            lo, hi = self.model.jnt_range[j]         # (live: the hips' envelope moves its ends, sumo/hip_envelope.py)
+            into = -1.0 if q < 0.5 * (lo + hi) else 1.0     # toward the near stop
             own = max(0.0, into * float(d.qfrc_actuator[self.dof[j]]))      # own motor pushing into it
             load = max(0.0, f - own)
-            over = max(0.0, self.lo[j] - q, q - self.hi[j])
+            over = max(0.0, lo - q, q - hi)
             s = self._sum.setdefault(j, [0.0, 0.0])
             s[0] += load * h
             s[1] = max(s[1], over)
