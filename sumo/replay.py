@@ -250,7 +250,10 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
             "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": result, "meta": meta or {},
-            "props": [env.wrestlers[i].p for i in (_default_props(env) if props is None else props)]}
+            "props": [env.wrestlers[i].p for i in (_default_props(env) if props is None else props)],
+            # a training stage's episode (props None), not a bout: the viewer puts its wrestlers
+            # in training mawashi (style.gd mawashi_kind)
+            "training": props is None}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
     # world), at (point in the body's frame)}; drawn as arrows by the viewer.
     # One past bruise_force also has hit (where it meets the skin, body frame)

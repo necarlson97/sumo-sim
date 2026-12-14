@@ -478,10 +478,34 @@ static func is_prop(data: Dictionary, prefix: String) -> bool:
 	return prefix in data.get("props", [])
 
 
+## The training mawashi, after real sumo's (black cotton below the sekitori,
+## white for them in practice), tinted by the wrestler's own mawashi hue `belt`:
+## "cream" for every training rung's wrestlers and self-play's past generation,
+## "charcoal" for self-play's new one. Bouts keep the full colour.
+const TRAINING_MAWASHI := {"cream": [0.45, 0.88], "charcoal": [0.3, 0.3]}   # OKHSL saturation, lightness
+static func training_mawashi(belt: Color, kind: String) -> Color:
+	var sl: Array = TRAINING_MAWASHI[kind]
+	return Color.from_ok_hsl(belt.ok_hsl_h, sl[0], sl[1])
+
+
+## Which training mawashi wrestler `prefix` wears in a replay ("" for none, its own
+## colour): self-play's (meta "gen", sumo/generations.py) by generation; any other
+## training episode (top-level "training", sumo/replay.py; before it, a replay with
+## props) cream; a bout (bout.py: neither) none.
+static func mawashi_kind(data: Dictionary, prefix: String) -> String:
+	var gens = data.get("meta", {}).get("gen")
+	if gens is Dictionary and gens.get(prefix) is Dictionary:
+		return "charcoal" if str(gens[prefix].get("role", "")) in ["challenger", "learner"] else "cream"
+	if data.get("training", not data.get("props", []).is_empty()):
+		return "cream"
+	return ""
+
+
 ## Recolour a parsed replay in place: every wrestler's skin geoms get their
-## Memphis tone and the mawashi its complement (a prop: a grey of the skin's
-## lightness and a darker one, and "prop": true). Fills data["looks"]:
-## prefix -> {"skin": Color, "belt": Color}, which cards and icons use.
+## Memphis tone and the mawashi its complement, or in training a training mawashi
+## of that hue (mawashi_kind; a prop: a grey of the skin's lightness and a darker
+## one, and "prop": true). Fills data["looks"]: prefix -> {"skin": Color, "belt":
+## Color}, which cards and icons use.
 static func recolor(data: Dictionary) -> void:
 	var looks := {}
 	var order: Array = []
@@ -508,7 +532,9 @@ static func recolor(data: Dictionary) -> void:
 			continue
 		# keep opponents apart so it's always clear whose hand / icon is whose
 		skin = hue_apart(skin, order.map(func(o): return looks[o]["skin"]))
-		looks[prefix] = {"skin": skin, "belt": complement(skin)}
+		var belt := complement(skin)
+		var kind := mawashi_kind(data, prefix)
+		looks[prefix] = {"skin": skin, "belt": training_mawashi(belt, kind) if kind != "" else belt}
 		order.append(prefix)
 	for g in data["geoms"]:
 		var gname: String = g["name"]

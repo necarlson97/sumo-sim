@@ -162,7 +162,6 @@ func _build_entries() -> Array:
 	add.call("Labs", "Hit lab", "hit_lab.tscn")
 	add.call("Labs", "Dust lab", "dust_lab.tscn")
 	add.call("Labs", "Hair lab", "hair_lab.tscn")
-	add.call("Labs", "Topknot lab", "topknot_lab.tscn")
 	add.call("Labs", "Sea lab", "sea_lab.tscn")
 	add.call("Labs", "Tegata lab", "tegata_lab.tscn")
 	add.call("Labs", "Turing lab", "turing_lab.tscn")
