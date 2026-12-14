@@ -71,3 +71,22 @@ too long. To re-check a launch method:
 
 (`--force-eco` shows the throttled case; without `--no-opt-out` it checks the opt-out; `--json PATH`
 appends a line per run.)
+
+## Memory: numpy's thread buffers (2026-12-14)
+
+Both arms of the leg_ik A/B died ~2 h in with MuJoCo "Could not allocate memory": Windows' commit
+limit (RAM + pagefile, 116 GB) ran out, with two arms of 13 processes at ~26 GB committed each
+beside other jobs. Measured in a fresh worker-like process (private = committed, ws = in RAM):
+
+| step | private | ws |
+|---|---|---|
+| `import numpy` | +492 MB | +13 MB |
+| `import torch` | +717 MB | +457 MB |
+| 4 drills_advanced envs built (B's frozen policies) | +423 MB | +170 MB |
+| 3000 steps each | +185 MB, then flat | +87 MB |
+
+numpy's share is OpenBLAS reserving buffers for 16 threads, which nothing uses. `sumo/__init__.py`
+sets `OPENBLAS_NUM_THREADS=1` (setdefault) before numpy loads, and spawned workers inherit it: numpy's
+import drops to ~10 MB committed, ~12.5 GB over an A/B. drills_advanced and recover stepped
+bit-identically with 16 or 1 threads, at the same speed (within the run-to-run noise of a loaded machine).
+torch's ~720 MB is mostly its DLLs (the thread variables only take ~0 off it); the workers need it.

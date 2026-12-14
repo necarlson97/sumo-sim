@@ -775,6 +775,10 @@ too. Don't pin affinity: P-cores only measured ~10% slower than all 16. A new he
 that doesn't import `sumo` should `import sumo` first. Measurements, and how to tell a running
 job is throttled (per-core load; Windows 10 can't read the state back): `docs/cpu_cores.md`,
 `scripts\core_check.py`.
+Importing `sumo` also sets `OPENBLAS_NUM_THREADS=1` (unless already set) before numpy loads: OpenBLAS
+otherwise commits ~490 MB a process for 16 threads' buffers, ~12.5 GB over an A/B's 26 training
+processes, and running out of commit crashed both leg_ik arms (2026-12-14). Env steps measured
+bit-identical and as fast; a script that loads numpy before `sumo` keeps the 16 threads.
 
 In the user's Terminal panel (`run_in_terminal`, PowerShell 5.1 on Windows 10), a command that has
 printed nothing ~2 s in is taken as never started and gets a Ctrl-C, killing a Python job mid
