@@ -2306,6 +2306,12 @@ class DrillsAll(Drills):
     # mine (about -20), so holding still was the safe answer; the clinch starts with the hands on anyway. Carry,
     # air, form and reach pay are kept: they pay the lifting itself
     hold_unpaid_slots = ("lift",)
+    # lift's statue anchored (since 2026-12-14, `_lift_anchor`): strike's horizontal spring on B's pelvis (`strike_anchor`
+    # x this, its slack and cap) in every statue lift episode, helped or not, scaled by the weight on B's feet and off once
+    # B has been raised. Why: the brace (a righting torque) kept the statue upright but not in place, and unhelped lift
+    # episodes at difficulty 0.06 ended pushed out (22 of 40 yorikiri, 3 yoritaoshi, rise peak 5 mm; runs/probe/lift_diag_train):
+    # driving forward still moved B, so the drill taught the push. Anchored, only a lift moves them. 0: off
+    lift_anchor = 1.0
     _lift_statue = False
     _hold_first = None               # s: my first hold on their mawashi this episode
     _anchor_at = None                # strike's anchor: where B's pelvis stood (`_anchor`)
@@ -2686,6 +2692,8 @@ class DrillsAll(Drills):
                 self._anchor(env, self.strike_brace * k)
         if self.ep_type == "lift" and self._lift_statue and not self._helped:
             self._brace(env)
+        if self.ep_type == "lift" and self._lift_statue and self.lift_anchor > 0.0:
+            self._lift_anchor(env)
         if not (self.ep_type == "lift" and self._helped):
             return
         d, m, A, B = env.data, env.model, env.me, env.opp
@@ -2822,6 +2830,20 @@ class DrillsAll(Drills):
         if f <= 0.0:
             return
         mujoco.mj_applyFT(m, d, np.array([-u[0] * f, -u[1] * f, 0.0]), np.zeros(3), d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+    def _lift_anchor(self, env):
+        """lift's statue anchored (see `lift_anchor`): strike's anchor at `lift_anchor` x its spring, scaled by the
+        share of B's weight on their feet (full at `lift_brace_load`), and off for good once they have been raised
+        (the tracker's `t_risen`) or lifted off the clay: it holds a standing B against a shove, never a lift."""
+        t = self.tracker
+        if t.t_risen is not None or t.t_air > 0.0:
+            return
+        from ..strategies import ground_force
+        B = env.opp
+        on_feet = ground_force(env, set(int(g) for g in B.foot_geoms)) / (B.body.mass * 9.81)
+        k = self.lift_anchor * float(clip(on_feet / self.lift_brace_load, 0.0, 1.0))
+        if k > 0.0:
+            self._anchor(env, k)
 
     def _win_blows(self, rng) -> int:
         """This strike episode's blows to win (`strike_blows`): its whole part, one more at the

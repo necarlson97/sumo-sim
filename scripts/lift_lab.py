@@ -11,6 +11,10 @@ head back by `lean_back` (the belly under them, the spine taking the load).
 Score: how much of B's weight A carries (`strategies.SlotTracker` `carried`:
 Newton on B's whole body, so B's own fall reads 0), the mean over the best 1 s,
 plus the time B spends off the clay held up (capped at 1 s), less 0.3 if A falls.
+`--goal over` scores the drill's own win instead (raise them, they land first, not on their feet:
+DrillsAll's `lift_win_*`), plus 0.5 x their rise (to 15 cm) and 0.3 x how much weight came off their feet,
+less 0.5 if A falls; `--drill` makes B the rung's unhelped lift statue (braced, anchored, no assist) with
+the drill's end rules (stall included).
 
     .venv\\Scripts\\python.exe scripts\\lift_lab.py --search [--set core] [--pairs core|diag|all|A:B,..] [--gens 20] [--procs 6]
     .venv\\Scripts\\python.exe scripts\\lift_lab.py --record          # replays of the best found
@@ -53,7 +57,7 @@ SECONDS = 4.0
 
 # name: (lo, hi, start)
 KNOBS = {
-    "gap": (0.0, 0.2, 0.08),        # m between bellies at the start (pelvis gap past both belts' radii)
+    "gap": (0.0, 0.15, 0.03),       # m between the trunks at the start, past touching (`_place`; before 2026-12-14 past both belts' radii)
     "grip_y": (0.0, 1.0, 0.8),      # along the belt's front, centre (0) to the side (1)
     "grip_wrap": (0.0, 2.2, 0.6),   # rad round the belt's side toward its back
     "grip_z": (-0.08, 0.08, 0.0),   # m up the belt
@@ -64,7 +68,9 @@ KNOBS = {
     "lift_time": (0.3, 2.0, 1.0),   # s the lift takes
     "pitch": (-1.0, 1.0, -0.6),     # pelvis pitch action at the top (< 0 tilts back)
     "height_end": (-0.5, 1.0, 0.8), # hip height action at the top
-    "lean_back": (0.0, 0.4, 0.15),  # m the head target goes back at the top
+    "lean_back": (0.0, 0.6, 0.15),  # m the head target goes back at the top (0.4 until 2026-12-14: the `over` plans sat at it)
+    "reach_pitch": (0.0, 1.0, 0.0), # pelvis pitch action while gathering (> 0 tips forward: shoulders over the belly to reach
+                                    # the belt), easing into `pitch` over the lift (2026-12-14: p90 fell ~20 cm short)
 }
 NAMES = list(KNOBS)
 LO = np.array([KNOBS[k][0] for k in NAMES])
@@ -78,7 +84,8 @@ def to_knobs(u) -> dict:
 
 
 def to_unit(knobs: dict) -> np.ndarray:
-    return (np.array([knobs[k] for k in NAMES]) - LO) / (HI - LO)
+    """(knobs a plan lacks, from before they existed, take their START)"""
+    return (np.array([knobs.get(k, KNOBS[k][2]) for k in NAMES]) - LO) / (HI - LO)
 
 
 def bodies() -> dict:
@@ -116,19 +123,26 @@ class Lift:
 
     def __init__(self, lifter: str, lifted: str, record: bool = False, opts: dict | None = None):
         from sumo.env import SumoEnv
-        from sumo.stages import Drills
+        from sumo.stages import Drills, DrillsAll
         from sumo.wrestler import A_GRIP
         self.names = (lifter, lifted)
         self.opts = opts = dict(opts or {})
         self.env = SumoEnv("drills_advanced", athletes=[body(lifter), body(lifted)], record=record)
         lab = self
+        drill = bool(opts.get("drill"))
+        # --drill: B is drills_advanced's lift statue exactly as unhelped training has it (DrillsAll: braced,
+        # anchored, no assist, no script) and the episode ends by the drill's own rules (`lift_win_*`, stall)
+        Base = DrillsAll if drill else Drills
 
-        class LiftStage(Drills):
+        class LiftStage(Base):
             name = "lift_lab"
             slots = ("lift",)
             own_share = 0.0
             shikiri_share = advance_share = hand_hold = 0.0
             strength = 1.0
+            if drill:
+                lift_active, lift_apart, lift_script, lift_plan = 0.0, 1.0, 0.0, None
+                force_helped = False
 
             def draw_type(self, rng):
                 return "lift"
@@ -140,7 +154,7 @@ class Lift:
             def opponent_action(self, env):
                 # --dummy statue: B holds its standing pose, hands open (nothing of its own to muddy
                 # the lift); policy: the drill dummy as the rung has it
-                if lab.opts.get("dummy", "policy") == "statue":
+                if lab.opts.get("dummy", "policy") == "statue" and not drill:
                     a = env.opp.hold_action()
                     a[A_GRIP] = -1.0
                     return a
@@ -166,6 +180,23 @@ class Lift:
             A.muscles.effort_w = A.muscles.peak / A.muscles.peak.sum()
             A.kp_full = self._a_kp * k
         A.grip_scale = k
+        # placed by contact (2026-12-14): the belts' radii put heavy bodies' bellies inside each other (p90's
+        # wider than its belt), which burst them apart at any gap under ~0.2, so the search parked `gap` at its top.
+        # Now the trunks are pushed apart until no A-B contact is deeper than 1 cm, then `gap` is added
+        import mujoco
+        ga, gb = set(int(g) for g in A.geoms), set(int(g) for g in B.geoms)
+        base = ra + rb - 0.15
+        for _ in range(60):
+            A.set_pose(d, xy=(-0.5 * base, 0.0), yaw=0.0)
+            B.set_pose(d, xy=(0.5 * base, 0.0), yaw=np.pi)
+            mujoco.mj_forward(m, d)
+            deep = any(c.dist < -0.01 and ((c.geom1 in ga and c.geom2 in gb) or (c.geom1 in gb and c.geom2 in ga))
+                       for c in d.contact[:d.ncon])
+            if not deep:
+                break
+            base += 0.01
+        sep = base + self.knobs["gap"]
+        self.touch_sep = base
         A.set_pose(d, xy=(-0.5 * sep, 0.0), yaw=0.0)
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi)
 
@@ -203,7 +234,7 @@ class Lift:
         a[A_EFFORT] = 1.0
         a[A_GRIP] = 1.0 if t > 0.2 else -1.0
         a[A_HEIGHT] = k["sink"] + lift * (k["height_end"] - k["sink"])
-        a[A_PELVIS] = k["pitch"] * lift
+        a[A_PELVIS] = k.get("reach_pitch", 0.0) * (1.0 - lift) + k["pitch"] * lift
         return a
 
     def run(self, knobs: dict, seconds: float = SECONDS, verbose: bool = False) -> dict:
@@ -213,6 +244,11 @@ class Lift:
         self.latched, self.head0 = None, None
         A, tr = env.me, env.stage.tracker
         carried, air, a_fell, b_fell, kim = [], [], False, False, None
+        from sumo.strategies import ground_force
+        B = env.opp
+        b_feet = set(int(g) for g in B.foot_geoms)
+        mg_b = B.body.mass * 9.81
+        feet_load, success = [], False
         for _ in range(int(seconds / env.dt)):
             if self.latched is None and all(g.active for g in A.grips):
                 self.latched = np.array([env.data.site_xpos[A.site[s]].copy() for s in ("hand_l", "hand_r")])
@@ -220,19 +256,33 @@ class Lift:
             _, _, term, trunc, info = env.step(self.action(env.t))
             carried.append(tr.carried)
             air.append(tr.t_air > t_air)
+            feet_load.append(ground_force(env, b_feet) / mg_b)
             if verbose and len(carried) % 10 == 0:
                 print(f"  t={env.t:4.2f} carried={tr.carried:5.2f} grips={sum(g.active for g in A.grips)} "
                       f"air={tr.t_air:.2f}")
             if term or trunc:
                 a_fell, b_fell = bool(info.get("loss")), info.get("win") is not None and not info.get("loss")
                 kim = info.get("kimarite")
+                if self.opts.get("drill"):
+                    from sumo import difficulty as difficulty_mod
+                    success = bool(difficulty_mod.episode_success("drills_advanced", term, trunc, info))
                 break
         c = np.array(carried)
         n1 = int(round(1.0 / env.dt))
         best1 = float(np.convolve(c, np.ones(n1) / n1, "valid").max()) if len(c) >= n1 else float(c.mean())
         air_s = float(tr.t_air)
         score = best1 + min(air_s, 1.0) - (0.3 if a_fell else 0.0)
-        return {"score": round(score, 4), "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
+        # unweighting: 1 - the least share of their weight on their feet over any 0.3 s (mean)
+        n3 = max(1, int(round(0.3 / env.dt)))
+        fl = np.array(feet_load) if feet_load else np.ones(1)
+        unweight = float(np.clip(1.0 - (np.convolve(fl, np.ones(n3) / n3, "valid").min() if len(fl) >= n3 else fl.mean()), 0.0, 1.0))
+        rise = float(tr.rise_peak)
+        if self.opts.get("goal") == "over":
+            # --goal over (2026-12-14, the user's aim for lift): take their weight off their feet, raise them,
+            # and have them land first (not on their feet): the drill's win (B down within lift_win_within s of a
+            # lift_win_rise raise, or lifted off the clay), each part of the way paid so the search has a slope
+            score = (1.0 if success else 0.0) + 0.5 * min(rise, 0.15) / 0.15 + 0.3 * unweight - (0.5 if a_fell else 0.0)
+        return {"score": round(score, 4), "success": success, "rise": round(rise, 3), "unweight": round(unweight, 3), "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
                 "air_s": round(air_s, 3), "a_fell": a_fell, "b_fell": b_fell, "kimarite": kim,
                 "carried": [round(float(x), 3) for x in c], "air": air, "t_end": round(env.t, 3)}
 
@@ -283,7 +333,8 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
             old = table.get(key)
             if old is None or best["score"] >= old["score"]:
                 table[key] = best
-            print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  carried 1s {best['carried_1s']:4.2f}  "
+            print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  won {best.get('success')}  rise {best.get('rise')}  "
+                  f"unweight {best.get('unweight')}  carried 1s {best['carried_1s']:4.2f}  "
                   f"peak {best['carried_peak']:4.2f}  air {best['air_s']:4.2f}s  "
                   f"{'A fell ' if best['a_fell'] else ''}{best['kimarite'] or ''}  ({best['minutes']} min)", flush=True)
             with open(BEST + ".tmp", "w") as fh:
@@ -341,9 +392,14 @@ def main():
     ap.add_argument("--strength", type=float, default=1.0, help="A's muscles, PD stiffness and grip x this")
     ap.add_argument("--dummy", default="policy", choices=["policy", "statue"],
                     help="B: the drill dummy's policy, or a statue holding its standing pose, hands open")
+    ap.add_argument("--drill", action="store_true",
+                    help="B as drills_advanced's unhelped lift statue (braced, anchored, no assist) and the drill's own end rules")
+    ap.add_argument("--goal", default="carry", choices=["carry", "over"],
+                    help="carry: carried share + air time (the old score); over: the drill's win (raise them, they land "
+                         "first) + 0.5 x rise / 15 cm + 0.3 x unweighting - 0.5 if I fall")
     a = ap.parse_args()
     use_set(a.set)
-    opts = {"strength": a.strength, "dummy": a.dummy}
+    opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal}
     if a.search:
         search(pairs_for(a.pairs or "core"), a.gens, a.pop, a.procs, a.warm, opts)
     if a.record:
