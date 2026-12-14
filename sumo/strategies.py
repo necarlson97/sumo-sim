@@ -32,7 +32,7 @@ only for the slot being played, so the slots are pushed apart.
               since 2026-12-08; before, the stamina a blow drained paid); both
               graded by how open the hand was (STRIKE_OPEN). A win: a push / thrust
               finish after `STRIKE_WIN_BLOWS` open blows of `STRIKE_HIT` (arm_smack),
-              each drawn back `STRIKE_DRAW` m (since 2026-12-13), before they went over (since 2026-12-12; one blow, or the stamina
+              each wound up `STRIKE_TRAVEL` m (since 2026-12-13), before they went over (since 2026-12-12; one blow, or the stamina
               drained, was enough before, and a run-in collision passed)
     belt     hands holding their mawashi (more for both, and for inside grips)
     dodge     my sideways offset off their line of travel while they come on (pays
@@ -254,14 +254,22 @@ STRIKE_MATCH = 0.25     # s: an impact ending this soon after my strike ended is
 # STRIKE_DRAIN of their stamina. Probe (live snapshot 2026-12-12, gate dials, unhelped, seeds 7000-7023): 15 wins
 # of 24, all over in 1.5-2.6 s, each from 1-2 "blows" of 400-2100 N at ~2 m/s hand speed while A's pelvis moved
 # 0.1-2.0 m/s: A ran in, hands (or head) first, and the dummy went over from the one collision; some on the mawashi
-STRIKE_HIT = 150.0
+# 300 N since 2026-12-13 (150 until then): what's asked is thunderous hits; the swing help's counted blows land at a
+# median ~600 N (strike_lab, 1.5 Hz)
+STRIKE_HIT = 300.0
 STRIKE_WIN_BLOWS = 3
 # since 2026-12-13 a blow counts (and pays in full) only if the hand was drawn back for it: STRIKE_DRAW m nearer my
 # chest since that hand's last strike (strikes.py `draw`); the pay grows with the draw up to it. Probe (live latest
 # 2026-12-13, gate dials, seeds 7000-7023): most "blows" after the first were contact chatter during one shove, 0.00-
 # 0.05 m drawn and 0.02-0.09 s apart, so 12 of 24 unhelped episodes counted 3 blows of 150 N; with the draw, 1 of 24
-# (helped thrusts, `thrust_back` 0.3 m: draws to 0.45 m). stages.Drills braces strike's dummy until they are in
-STRIKE_DRAW = 0.15
+# (helped thrusts, `thrust_back` 0.3 m: draws to 0.45 m). stages.Drills braces strike's dummy until they are in.
+# Since 2026-12-13 (later) the hand's `travel` in place of the draw (strikes.py: how far it came, in my chest's frame,
+# since its last strike), at least STRIKE_TRAVEL: a straight pull back is caught between my belly and their chest
+# (the giant's hand got back only to 0.54 m from its chest, 4% of its jabs counted), a wind-up out to the side
+# isn't. Real strikes travel ~0.4-0.8 m; strike_lab (live latest, helped, 30 episodes): the 3 Hz jab counted 18%
+# of its strokes at 0.3 m, the 1.5 Hz swing 35-44%, its counted blows travelling ~0.8 m. Events without a
+# travel (older replays) use their draw
+STRIKE_TRAVEL = 0.3
 # lift. scripts/lift_probe.py (a scripted two-hand belt lift across the eval bodies):
 # where both grips latch, 0.3-0.65 of their weight is carried for 0.5 s, the grips
 # alone pull up to ~2x it. scripts/lift_lab.py (CMA-ES over the plan) found full lifts
@@ -515,7 +523,7 @@ class SlotTracker:
         self.drained = 0.0                # their body stamina my open-hand blows took
         self.blows = 0                    # open-hand blows that drained
         self.open_blows = 0               # open-hand strikes on their head / trunk / upper arms
-        self.hit_blows = 0                # of those, not on the mawashi, of STRIKE_HIT (arm_smack), drawn STRIKE_DRAW: a strike win's
+        self.hit_blows = 0                # of those, not on the mawashi, of STRIKE_HIT (arm_smack), wound up STRIKE_TRAVEL: a strike win's
         self._hits: list[float] = []      # t1 of each of those
         self.fist_blows = 0               # fist strikes on them (strike's cost, STRIKE_FIST)
         self.t_last_blow: float | None = None   # my last open blow of STRIKE_STALL_MIN (strike's stall clock)
@@ -706,7 +714,7 @@ class SlotTracker:
                     if t1 - PUSH_WINDOW <= t <= t1 + PUSH_TIP_LATE + 1e-9), default=0.0)
 
     def hits_before_over(self) -> int:
-        """strike: my blows of STRIKE_HIT (arm_smack, drawn back STRIKE_DRAW, not on the
+        """strike: my blows of STRIKE_HIT (arm_smack, wound up STRIKE_TRAVEL, not on the
         mawashi) that ended by PUSH_TIP_LATE s past the last time they tipped away from me or
         went down (`tips`; all of them if they did neither: pushed out upright)."""
         if not self.tips:
@@ -942,7 +950,7 @@ class SlotTracker:
             open_ = not s["fist"] and s["region"] in ("head", "torso")
             self._strike_ends.append((s["t1"], open_))
             arm = float(s.get("arm_smack", s["smack"]))
-            drawn = min(1.0, float(s.get("draw", STRIKE_DRAW)) / STRIKE_DRAW)
+            drawn = min(1.0, float(s.get("travel", s.get("draw", STRIKE_TRAVEL))) / STRIKE_TRAVEL)
             share = min(1.0, arm / STRIKE_BLOW) * drawn
             fist_share = min(1.0, float(s["smack"]) / STRIKE_BLOW)
             g = float(s.get("grip", 1.0 if s["fist"] else 0.0))

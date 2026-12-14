@@ -25,6 +25,11 @@ Each finished strike is a dict (times are sim seconds):
                 onset less the nearest it came to my chest since that hand's last strike
                 ended (since the episode began, for its first). A slap, a pull back and a
                 slap again draws ~0.3 m; hands held out fluttering against them, ~0
+    travel      m, how far the hand came for it: the furthest it had been, in my chest's frame,
+                from where it is at onset, since that hand's last strike ended (since the
+                episode began, for its first). A jab's pull back and a swing's wind-up out to
+                the side both count (strike's win and pay use it since 2026-12-13); hands
+                fluttering against them travel ~0
     part        the opponent's geom that took the peak (prefix stripped: "head", ...)
     region      "head" / "torso" / "limb"
     body        that geom's body index - 1 (as in replay frames)
@@ -45,6 +50,8 @@ import numpy as np
 REGIONS = ("head", "torso", "limb")
 
 
+PATH_STEP = 0.01     # m: a hand's path (`travel`) keeps a point each time it has moved this far
+
 class StrikeTracker:
     def __init__(self, env, i: int):
         self.env, self.i = env, i
@@ -58,6 +65,7 @@ class StrikeTracker:
         self.prev_vel = np.zeros((2, 3))
         self.prev_rel = np.zeros((2, 3))
         self.near = [None, None]            # per hand: nearest to my chest since its last strike (`draw`)
+        self.path = [[], []]                # per hand: its places in my chest's frame since its last strike (`travel`)
         self.events: list[dict] = []        # finished strikes, in order
         self.foul: dict | None = None       # the strike that was a punch kinjite
 
@@ -89,6 +97,9 @@ class StrikeTracker:
             reach = float(np.linalg.norm(d.site_xpos[self.w.site[("hand_l", "hand_r")[h]]] - cpos))
             if self.near[h] is None or (self.open[h] is None and reach < self.near[h]):
                 self.near[h] = reach
+            here = d.xmat[self.w.b["chest"]].reshape(3, 3).T @ (d.site_xpos[self.w.site[("hand_l", "hand_r")[h]]] - cpos)
+            if self.open[h] is None and (not self.path[h] or float(np.linalg.norm(here - self.path[h][-1])) > PATH_STEP):
+                self.path[h].append(here)
             ev = self.open[h]
             if spike[h] > c.strike_min and best[h] is not None:
                 _, geom, p = best[h]
@@ -101,6 +112,8 @@ class StrikeTracker:
                     ev = self.open[h] = {"t0": round(float(d.time), 4), "hand": "lr"[h],
                                          "speed": round(speed, 2), "arm_speed": round(arm, 2),
                                          "draw": round(max(0.0, reach - self.near[h]), 3),
+                                         "travel": round(float(np.max(np.linalg.norm(np.array(self.path[h]) - here, axis=1)))
+                                                         if self.path[h] else 0.0, 3),
                                          "peak": 0.0, "smack": 0.0, "arm_smack": 0.0, "kinjite": False}
                 if spike[h] > ev["peak"]:
                     cmd = float(self.w.grip_cmd[h])
@@ -119,6 +132,7 @@ class StrikeTracker:
                 self.events.append(ev)
                 self.open[h] = None
                 self.near[h] = reach
+                self.path[h] = [here]
             self.prev_vel[h] = vel
             self.prev_rel[h] = rel
 

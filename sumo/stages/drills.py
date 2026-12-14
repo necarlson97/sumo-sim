@@ -175,7 +175,10 @@ class Drills(ShikiriStart, OpponentStage):
     # 2026-11-23; docs/hand_holds.md rule 4). In A's gait clock input (C_CLOCK) it failed (strike_lab,
     # 20M snapshot, same 60 starts): gate 37 wins and 18 A falls against 55 and 3, d0 48 against 56:
     # the policy reads that input as its stride clock (crouch_walk's gait) and stepped to it.
-    thrust_hz = 3.0
+    # 1.5 Hz since 2026-12-13, with the swing (below): a wind-up out to the side needs the time (strike_lab, live
+    # latest, helped, 20 episodes, 0.3 m travel rule: counted strokes 26% at 3 Hz, 36% at 2, 44% at 1.5, 51% at 1;
+    # 1.5 hit hardest, a median ~600 N, and won most, 17 of 20)
+    thrust_hz = 1.5
     # (strike's spots tried raised up their chest or narrowed, `strike_up` / `strike_spread`,
     # strike_lab 2026-11-23: no better, B's arms cover it all; removed 2026-11-24, in git before then)
     thrust_depth = 0.3               # m into them on the thrust
@@ -187,6 +190,21 @@ class Drills(ShikiriStart, OpponentStage):
     # "state", strike_lab 2026-11-23: every setting 8-20 wins in 60 against the clock's 27; what
     # decides a helped strike is the start, B standing. Removed 2026-11-24, in git before then)
     strike_walk = None               # m/s, strike's walk in while striking (None: push_walk)
+    # strike's swing (harite, since 2026-12-13; `strike_swing` False: the straight thrusts above): each hand winds up
+    # out to its own side (`swing_out` m beside its shoulder, `swing_fwd` m ahead, `swing_up` m up), clear of my belly,
+    # and sweeps in and across at the side of their head (`swing_side` x its radius toward that hand), `swing_depth` m
+    # through; at their chest's side when the head is past `swing_head_reach` x the arm's reach. The thrusts' pull
+    # back got caught between my belly and their chest (giant: 4% of strokes counted); strike_lab (live latest,
+    # helped, 30 episodes, strategies.STRIKE_TRAVEL 0.3 m, STRIKE_HIT 300 N): the swing counted 35% of its strokes
+    # and won 23 of 30; a narrower, lower wind-up (out 0.35, up -0.25, ahead 0.2) kept the elbows lower (over the
+    # shoulder on 30% of strokes against 44%) but counted 25% and won 15
+    strike_swing = True
+    swing_out = 0.5
+    swing_fwd = 0.1
+    swing_up = 0.05
+    swing_side = 0.7
+    swing_depth = 0.25
+    swing_head_reach = 0.85
     # lift: the hands on the belt's sides (`lift_spread` of its half length: the hands-on
     # shaping's spots); the walk-in only once carrying `lift_walk` of their weight (before that
     # it made yoritaoshi). (lift_lab's scripted arm plan as a help won 0 of 10 helped; lift's help
@@ -1518,8 +1536,11 @@ class Drills(ShikiriStart, OpponentStage):
             drive = np.array([s, -s]) > 0.0
             if self._helped:
                 self._beat = (np.asarray(drive, dtype=bool).copy(), spots.copy())
-            thrust = np.where(drive, self.thrust_depth, -self.thrust_back)
-            spots = spots + thrust[:, None] * u3
+            if self.strike_swing:
+                spots = self._swing_spots(env, drive, u3)
+            else:
+                thrust = np.where(drive, self.thrust_depth, -self.thrust_back)
+                spots = spots + thrust[:, None] * u3
             prior[A_GRIP] = -1.0         # open hands
         pull = 0.0
         if self.slot == "pull":        # closed hands; once holding, the pull
@@ -1566,6 +1587,31 @@ class Drills(ShikiriStart, OpponentStage):
         e = a[A_EFFORT.start:A_EFFORT.start + 2]
         prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, goal)
         return prior
+
+    def _swing_spots(self, env, drive, u3) -> np.ndarray:
+        """strike's swing (`strike_swing`): (2, 3) world, each hand's spot: wound up out to its own side, or
+        (driving) through the side of their head, or of their chest when the head is out of reach."""
+        d, m, w, B = env.data, env.model, env.me, env.opp
+        left3 = np.array([-u3[1], u3[0], 0.0])
+        up = np.array([0.0, 0.0, 1.0])
+        rh = float(m.geom_size[w.hand_geoms[0]][0])
+        out = []
+        for h, (n, side) in enumerate((("upper_arm_l", 1.0), ("upper_arm_r", -1.0))):
+            sh = d.xpos[m.body(w.p + n).id]
+            if not drive[h]:
+                out.append(sh + side * self.swing_out * left3 + self.swing_fwd * u3 + self.swing_up * up)
+                continue
+            tgt = None
+            for part in ("head", "chest"):
+                g = m.geom(B.p + part).id
+                r = float(m.geom_size[g][0])
+                p = d.geom_xpos[g] - (r + rh) * u3 + side * self.swing_side * r * left3
+                if part == "chest" or float(norm(p - sh)) <= self.swing_head_reach * float(w.arm_reach[h]):
+                    tgt = p
+                    break
+            across = 0.8 * u3 - 0.6 * side * left3          # the sweep: in, and across toward their middle
+            out.append(tgt + self.swing_depth * across)
+        return np.array(out)
 
     def _update_balance(self, env, u):
         """`press_level`: 1 while my capture point is over my feet, easing to 0 as it
@@ -2072,7 +2118,7 @@ class DrillsAll(Drills):
     lift_brace_time = 1.5            # s
     # strike's dummy braced too (since 2026-12-13): lift's brace (`_brace`, its band, load, lean and cap), at
     # `strike_brace` x its strength in every strike episode, helped or not, until I have landed the win's blows
-    # (strategies.STRIKE_WIN_BLOWS drawn blows of STRIKE_HIT), then fading over `lift_brace_fade` s, so the finish
+    # (strategies.STRIKE_WIN_BLOWS wound-up blows of STRIKE_HIT), then fading over `lift_brace_fade` s, so the finish
     # is still mine to make. Without it B went over from the first shove: probe (live latest 2026-12-13, gate dials,
     # seeds 7000-7023) every episode over by 1.5-2.6 s, helped ones too, 4 of 24 helped with the blows in by then
     strike_brace = 1.0

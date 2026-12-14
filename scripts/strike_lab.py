@@ -1,8 +1,9 @@
 """Strike lab: which strike help lands blows for our bodies. Runs drills_advanced "strike"
 episodes with the help forced on (Drills._helped), at the gate's dials, on the eval bodies,
-for a grid of the help's settings (stages.Drills `thrust_*`, `strike_walk`, `hh_dist`), and scores each
-setting on what the strike win reads: open-hand blows on their head / trunk (smack N,
-strikes.StrikeTracker), the hardest, the share over STRIKE_BLOW (300 N), and wins.
+for a grid of the help's settings (stages.Drills `thrust_*`, `strike_swing`, `swing_*`, `strike_walk`, `hh_dist`),
+and scores each setting on what the strike win reads: the counted blows (strategies STRIKE_HIT by the arm, wound up
+STRIKE_TRAVEL, since 2026-12-13), how far the open blows travelled, the gaps between counted blows, and wins. The
+base setting is the stage's own (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23). "none" in a grid is None.
 
   .venv\\Scripts\\python.exe scripts\\strike_lab.py --search [--set core] [--seeds 6] [--procs 6]
   .venv\\Scripts\\python.exe scripts\\strike_lab.py --search --grid "thrust_back=0.1,0.3;thrust_depth=0.3" --seed0 9000
@@ -74,6 +75,8 @@ def _num(v: str):
     v = v.strip()
     if "~" in v:
         return tuple(float(x) for x in v.split("~"))
+    if v.lower() == "none":
+        return None
     try:
         return float(v)
     except ValueError:
@@ -144,7 +147,10 @@ def _episode(job):
     hz, wz = bodies[body]
     real, shown = roster.random_mods(np.random.default_rng(seed), body_d, roster.load_tags(), hz, wz)
     env.set_athletes([roster.size_athlete(hz, wz, real, body)] + env.athletes[1:], shown={0: shown})
-    base = {"thrust_back": 0.15, "thrust_depth": 0.3, "strike_walk": None, "thrust_hz": 2.0, "hh_dist": type(st).hh_dist}
+    # the base: the stage's own settings now (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23)
+    base = {k: getattr(type(st), k) for k in ("thrust_back", "thrust_depth", "strike_walk", "thrust_hz", "hh_dist",
+                                              "strike_swing", "swing_out", "swing_fwd", "swing_up", "swing_side",
+                                              "swing_depth", "swing_head_reach")}
     for k, v in {**base, **setting}.items():
         if k == "thrust_mode":       # (older results' settings)
             continue
@@ -174,12 +180,18 @@ def _episode(job):
            "max_smack": round(max(opn, default=0.0)), "first_hard": next((round(float(e["t1"]), 2) for e in on
                                                                            if not e.get("fist") and e["smack"] >= BLOW), None),
            "drained": round(float(info.get("drained", 0.0) or 0.0), 3)}
+    # the win's blows (since 2026-12-13): STRIKE_HIT by the arm, wound up STRIKE_TRAVEL (strategies)
+    hits = [float(h) for h in getattr(st.tracker, "_hits", ())]
+    res["hits"] = len(hits)
+    res["hit_gaps"] = [round(b - a, 3) for a, b in zip(hits, hits[1:])]
+    res["travels"] = [round(float(e.get("travel", 0.0)), 3) for e in ev if not e.get("fist")
+                      and (e.get("region") in ("head", "torso")) and e.get("part") != "mawashi"]
     if path:
         from sumo.replay import export_replay
         os.makedirs(os.path.dirname(path), exist_ok=True)
         export_replay(env, env.frames, path, {"stage": STAGE, "eval_body": body, "seed": seed, "success": ok,
                                               "setting": setting, "note": f"{res['setting']}  {body}  "
-                                              f"{'PASS' if ok else 'FAIL'}  hardest {res['max_smack']} N"},
+                                              f"{'PASS' if ok else 'FAIL'}  {res['hits']} counted blows  hardest {res['max_smack']} N"},
                       values=values)
         res["file"] = os.path.basename(path)
     return res
@@ -193,6 +205,16 @@ def summarize(rows: list[dict]) -> dict:
            "hard_share": round(sum(r["hard"] for r in rows) / blows, 3) if blows else 0.0,
            "median_max": float(sorted(r["max_smack"] for r in rows)[n // 2]) if n else 0.0,
            "fist": sum(r["fist"] for r in rows), "arm_hard": sum(r.get("arm_hard", 0) for r in rows)}
+    if rows and "hits" in rows[0]:
+        from sumo.strategies import STRIKE_TRAVEL
+        tr = sorted(x for r in rows for x in r.get("travels", []))
+        gaps = sorted(x for r in rows for x in r["hit_gaps"])
+        out["hits3"] = sum(r["hits"] >= 3 for r in rows)
+        out["hits"] = sum(r["hits"] for r in rows)
+        out["travel_med"] = tr[len(tr) // 2] if tr else 0.0
+        out["travel_share"] = round(sum(x >= STRIKE_TRAVEL for x in tr) / len(tr), 3) if tr else 0.0
+        out["gap_med"] = gaps[len(gaps) // 2] if gaps else None
+        out["t_med"] = sorted(r["t"] for r in rows)[n // 2]
     adv = [r for r in rows if r.get("advancing")]
     if adv:                          # B walking in vs standing (older results lack the flag)
         out["adv"] = [sum(r["win"] for r in adv), len(adv)]
@@ -201,6 +223,16 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def table(results: dict):
+    if any("hits3" in r["all"] for r in results.values()):     # the counted blows' columns (since 2026-12-13)
+        print(f"{'setting':60s} {'wins':>7s} {'3 hits':>7s} {'hits':>5s} {'wound%':>7s} {'travel':>7s} {'gap s':>6s} {'t':>5s} {'lost':>5s}")
+        for name, r in sorted(results.items(), key=lambda kv: (-kv[1]["all"]["wins"], -kv[1]["all"].get("hits3", 0))):
+            a = r["all"]
+            if "hits3" not in a:
+                continue
+            print(f"{name:60s} {a['wins']:>3d}/{a['n']:<3d} {a['hits3']:>7d} {a['hits']:>5d} {100 * a['travel_share']:>6.0f}% "
+                  f"{a['travel_med']:>7.2f} {a['gap_med'] if a['gap_med'] is not None else '-':>6} {a['t_med']:>5} {a['lost']:>5d}  "
+                  + " ".join(f"{b} {v['wins']}/{v['n']}" for b, v in sorted(r["bodies"].items())))
+        return
     print(f"{'setting':34s} {'wins':>8s} {'A lost':>7s} {'hard>0':>7s} {'hard%':>6s} {'med max':>8s} {'blows':>6s}")
     for name, r in sorted(results.items(), key=lambda kv: (-kv[1]["all"]["wins"], -kv[1]["all"]["with_hard"])):
         a = r["all"]
