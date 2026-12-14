@@ -69,7 +69,6 @@ def apply_row(row):
     from sumo import wrestler as wmod
     from sumo.athlete import joint_range
     os.environ.pop("SUMO_HIP_WIDE", None)
-    os.environ.pop("SUMO_HIP_ENVELOPE", None)
     spec = {s.name: s.range for s in config.LEG}
     clamp = {j: _lerp_range(spec[j], f, j) for j, f in row["clamp"].items() if f}
     stop = {j: _lerp_range(spec[j], f, j) for j, f in row["stop"].items()}

@@ -1,6 +1,9 @@
 # The hip's envelope: a range of motion that depends on where the leg is
 
-Design, 2026-12-13. Built the same day behind `$SUMO_HIP_ENVELOPE` (`sumo/hip_envelope.py`); results of checks 1–4 below. This follows from the wide-hips A/B (`runs/ab_queue/hip_wide`, rolled
+Design, 2026-12-13. Built the same day behind `$SUMO_HIP_ENVELOPE` (`sumo/hip_envelope.py`); results of checks 1–4 below. Its A/B
+(`runs/ab_queue/hip_envelope`) promoted it (pooled 79 gained vs 58 lost) and probation kept it (78 vs 60;
+drills_advanced 8 vs 3); baked in 2026-12-14: on for wrestler A's body (`body_tune.HUMAN`) in every stage, so a
+fresh ladder climb from the first rung trains with it. Wrestler B (`PAST`, frozen policies) stays without. This follows from the wide-hips A/B (`runs/ab_queue/hip_wide`, rolled
 back after probation). It replaces the plan to widen the hips on a schedule, whose first step was the sweep in
 `scripts/hip_sweep.py`.
 
@@ -123,7 +126,7 @@ module, `sumo/hip_envelope.py`, works them out; Supple scales them as `joint_ran
   range, so "past the end" means past the moving hard end. The energy measure is unchanged.
 - **Goldens:** A's hips change wherever the leg is flexed or abducted. Rewrite them in the same commit.
 - **`body_tune.HIP_WIDE` and `$SUMO_HIP_WIDE` are removed.** The envelope replaces them.
-- **`ab_queue.SWITCHES`:** the new switch for the A/B, `$SUMO_HIP_ENVELOPE`, until it's baked in.
+- **`ab_queue.SWITCHES`:** the new switch for the A/B, `$SUMO_HIP_ENVELOPE`, until it's baked in (2026-12-14: done).
 
 ## Checks before any training
 

@@ -59,9 +59,8 @@ PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.
 
 # The hip's envelope (2026-12-13, docs/hip_envelope.md) in place of one wider range: opening the hips everywhere
 # for the high shiko (hip_abd to 1.6, hip_rot to +-1.0, $SUMO_HIP_WIDE) was rolled back after probation
-# (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Behind $SUMO_HIP_ENVELOPE
-# until its A/B decides.
-_HIP_ENVELOPE = os.environ.get("SUMO_HIP_ENVELOPE", "") not in ("", "0")
+# (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Its A/B
+# (runs/ab_queue/hip_envelope) kept it through probation; baked in 2026-12-14 (was $SUMO_HIP_ENVELOPE).
 # The elbows' swivel (2026-12-14, wrestler.A_SWIVEL): behind $SUMO_ELBOW_SWIVEL until its A/B decides.
 _ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
 
@@ -78,7 +77,7 @@ HUMAN = BodyTune(
     peak={"elbow": (90.0, 70.0), "shoulder_abd": (85.0, 110.0)},
     damping=True,
     reach_inset=0.005,
-    hip_envelope=_HIP_ENVELOPE,
+    hip_envelope=True,
     wide_caps=True,
     elbow_swivel=_ELBOW_SWIVEL,
 )

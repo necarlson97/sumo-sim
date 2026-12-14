@@ -7,7 +7,7 @@ toward external rotation when the hip is flexed and abducted (the shiko's lifted
 N m, p90 ~200, on the loaded leg's external-rotation end) or let the shiko's leg turn out (57 deg flexed and
 abducted), not both: opening it for the shiko cost the balance stages (runs/ab_queue/hip_wide).
 
-Three parts, for a body whose BodyTune has `hip_envelope` (wrestler A's HUMAN behind $SUMO_HIP_ENVELOPE):
+Three parts, for a body whose BodyTune has `hip_envelope` (wrestler A's HUMAN, every stage, since 2026-12-14):
 
 1. The hard end moves with the leg: MuJoCo's jnt_range for hip_rot and hip_abd is set every physics step from
    that hip's flexion and abduction (`ends`), a constraint solved implicitly, so a stiff end stays stable at
