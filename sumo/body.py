@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import body_density, dohyo, girdle
+from . import body_density, dohyo, girdle, limb_shape
 from .athlete import Athlete, Modifiers, joint_range
 from .config import ARM, LEG, NECK, SPINE, BodyConfig, JointSpec, SimConfig
 
@@ -130,10 +130,11 @@ def _joint_xml(prefix: str, name: str, spec: JointSpec, sign: float, mods: Modif
 
 def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
                  rgba=(0.85, 0.65, 0.5, 1), belt_rgb=None, hand_friction: float = 1.0,
-                 foot_friction: float = 1.0, mods: Modifiers | None = None) -> str:
+                 foot_friction: float = 1.0, mods: Modifiers | None = None, extra: dict | None = None) -> str:
     """XML for one wrestler's body tree (goes inside <worldbody>). `mods` shape
     it: Low Centre (mass toward the hips, which thicken a little), Long Reach
-    and Leggy (segment lengths) and Supple (joint ranges)."""
+    and Leggy (segment lengths) and Supple (joint ranges). `extra`: lists "asset" and "custom" that the
+    scene's <asset> and <custom> take ($SUMO_CONE_LIMBS' meshes and their shapes)."""
     mods = mods or Modifiers()
     k = length_scale(cfg.height, mods)   # length scale
     ka = k * mods.arm_length * body_density.arm_k()   # arm segments
@@ -161,6 +162,24 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
         belt_rgb = (0.25, 0.15, 0.4) if prefix == "a_" else (0.1, 0.3, 0.2)
     belt = _v(*belt_rgb, 1)
     hand_fr = f'friction="{_v(hand_friction, 0.02, 0.005)}"'
+    cones = None
+    if limb_shape.enabled(prefix):     # tapered limbs (limb_shape.py): their radii, and the meshes go to `extra`
+        cones = limb_shape.radii(cfg.height, cfg.mass, 0.06 * sg["upper_arm"], 0.12 * sg["hip_spacing"],
+                                 0.10 * k + 0.14 * sg["mawashi"])
+        assert extra is not None, "tapered limbs need the scene's asset list"
+        segs = {"thigh": (-0.02 * k, -0.40 * kl), "shin": (-0.02 * k, -0.38 * kl), "forearm": (0.0, -0.22 * ka)}
+        for part, (z0, z1) in segs.items():
+            extra["asset"].append(limb_shape.asset_xml(f"{prefix}{part}_cone", z0, z1, *cones[part]))
+        frac = limb_shape.follow_mass(frac, cfg.mass, cones, segs)
+
+    def limb(part, side, cls, z0, z1, r, mass):
+        """A limb's collider: the capsule, or with tapered limbs its cone mesh (same segment)."""
+        name = f"{p}{part}_{side}"
+        if cones is None:
+            return (f'<geom name="{name}" class="{cls}" type="capsule" fromto="{_v(0, 0, z0, 0, 0, z1)}" '
+                    f'size="{r:.4g}" {mass} rgba="{col}"/>')
+        extra["custom"].append(limb_shape.numeric_xml(name, z0, z1, *cones[part], r))
+        return f'<geom name="{name}" class="{cls}" type="mesh" mesh="{p}{part}_cone" {mass} rgba="{col}"/>'
     foot_fr = f'friction="{_v(foot_friction, 0.02, 0.005)}"'
 
     def m(part):
@@ -209,8 +228,7 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
                 f'size="{0.06*sg["upper_arm"]:.4g}" {m("upper_arm")} rgba="{col}"/>',
                 f'<body name="{p}forearm_{side}" pos="{_v(0, 0, -0.30*ka)}">',
                 _joint_xml(p, f"{ARM[3].name}_{side}", ARM[3], s, mods),
-                f'<geom name="{p}forearm_{side}" class="t_lower_limb" type="capsule" fromto="{_v(0, 0, 0, 0, 0, -0.22*ka)}" '
-                f'size="{0.05*sg["forearm"]:.4g}" {m("forearm")} rgba="{col}"/>',
+                limb("forearm", side, "t_lower_limb", 0.0, -0.22 * ka, 0.05 * sg["forearm"], m("forearm")),
                 f'<geom name="{p}hand_{side}" class="t_hand" type="sphere" pos="{_v(0, 0, -0.29*ka)}" size="{0.055*k:.4g}" '
                 f'{m("hand")} {hand_fr} rgba="{col}"/>',
                 f'<site name="{p}hand_{side}" pos="{_v(0, 0, -0.29*ka)}" size="0.02"/>',
@@ -221,12 +239,10 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     for side, s in SIDES:
         xml += [f'<body name="{p}thigh_{side}" pos="{_v(0, s*0.12*sg["hip_spacing"], -0.05*k)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s, mods) for j in LEG[:3]],
-                f'<geom name="{p}thigh_{side}" class="t_upper_limb" type="capsule" fromto="{_v(0, 0, -0.02*k, 0, 0, -0.40*kl)}" '
-                f'size="{0.09*sg["thigh"]:.4g}" {m("thigh")} rgba="{col}"/>',
+                limb("thigh", side, "t_upper_limb", -0.02 * k, -0.40 * kl, 0.09 * sg["thigh"], m("thigh")),
                 f'<body name="{p}shin_{side}" pos="{_v(0, 0, -0.43*kl)}">',
                 _joint_xml(p, f"{LEG[3].name}_{side}", LEG[3], s, mods),
-                f'<geom name="{p}shin_{side}" class="t_lower_limb" type="capsule" fromto="{_v(0, 0, -0.02*k, 0, 0, -0.38*kl)}" '
-                f'size="{0.06*sg["shin"]:.4g}" {m("shin")} rgba="{col}"/>',
+                limb("shin", side, "t_lower_limb", -0.02 * k, -0.38 * kl, 0.06 * sg["shin"], m("shin")),
                 f'<body name="{p}foot_{side}" pos="{_v(0, 0, -0.42*kl)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s, mods) for j in LEG[4:]],
                 f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
@@ -289,6 +305,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
     cfg.body, no modifiers)."""
     R = cfg.ring_radius
     wrestlers, acts, excl = [], [], []
+    extra = {"asset": [], "custom": []}
     for i in range(spec.n_wrestlers):
         prefix = "ab"[i] + "_"
         x = -1.0 if i == 0 else 1.0
@@ -296,7 +313,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
         ath = athletes[i] if athletes else Athlete(body=cfg.body)
         rgba = (*ath.skin, 1) if ath.skin else (0.85, 0.65, 0.5, 1) if i == 0 else (0.7, 0.55, 0.45, 1)
         wrestlers.append(wrestler_xml(prefix, ath.body, (x if spec.n_wrestlers > 1 else 0, 0, 0), yaw, rgba,
-                                      ath.belt, ath.mods.hand_friction, ath.mods.foot_friction, ath.mods))
+                                      ath.belt, ath.mods.hand_friction, ath.mods.foot_friction, ath.mods, extra))
         acts.append(_actuators(prefix))
         excl.append(_excludes(prefix))
     if girdle.ENABLED:       # (after everyone's joints' motors, so none of theirs moves)
@@ -329,8 +346,8 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
   </default>
   <asset>
     <texture name="clay" type="2d" builtin="flat" rgb1="0.75 0.62 0.45" width="16" height="16"/>
-    <material name="clay" texture="clay"/>{meshes}
-  </asset>
+    <material name="clay" texture="clay"/>{meshes}{"".join(chr(10) + "    " + a for a in extra["asset"])}
+  </asset>{("<custom>" + "".join(extra["custom"]) + "</custom>") if extra["custom"] else ""}
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
     {ground}

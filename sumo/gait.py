@@ -54,6 +54,7 @@ from dataclasses import dataclass, field, fields
 import mujoco
 import numpy as np
 
+from . import limb_shape
 from .body import pelvis_height
 from .mathutil import clamp, clip, norm
 from .posture import table_chest, table_posture
@@ -657,7 +658,9 @@ class Gait:
         thighs), plus a little room."""
         g = getattr(w, "_thigh_gap", None)
         if g is None:
-            g = w._thigh_gap = 2.0 * float(w.m.geom_size[w.m.geom(w.p + "thigh_l").id][0]) + 0.03 * w.k
+            gid = w.m.geom(w.p + "thigh_l").id
+            c = limb_shape.cone(w.m, gid)            # a tapered thigh: the capsule radius it replaced (same gait)
+            g = w._thigh_gap = 2.0 * (c[4] if c else float(w.m.geom_size[gid][0])) + 0.03 * w.k
         return g
 
     def _shares(self, w, d, swinging) -> np.ndarray:

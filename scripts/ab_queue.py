@@ -98,6 +98,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_KEEP_HEIGHT",                  # (body.length_scale: Leggy / stumpy legs hold the stated height)
             "SUMO_NECK_EXT",                     # (body_tune.HUMAN ranges: the neck extends to 80 deg)
             "SUMO_HIP_NARROW",                   # (body_density.HIP_HALF: hip joints 0.10 H apart, feet where they stood)
+            "SUMO_CONE_LIMBS",                   # (limb_shape: thighs, shins, forearms as cones; 1 = A, both)
             "SUMO_LONG_ARMS",                    # (body_density.ARM_K: Drillis & Contini's arm, both wrestlers)
             "SUMO_GIRDLE",                       # (girdle.py, body_tune: the invisible collarbones, on the human body)
             "SUMO_SHIKIRI_TABLE"]                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)

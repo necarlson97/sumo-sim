@@ -152,4 +152,30 @@ There is no wrist or toes. The neck and head nod are one joint.
    neutral hip abduction (3-6°), own thigh-thigh contact off (a 1 cm gap between the thigh tops would need knees wider
    than the hips, 77 cm on the median, and still touch near the knee). Look checked only (runs/body_grid/taper/stance_*.png).
 6. Built: `$SUMO_NECK_EXT` (`body_tune.HUMAN.ranges`, wrestler A only): neck_flex -1.40 .. 0.90 rad (80° extension).
-7. Forearms: open (see the session's options: the mass split, a tapered collider, a tapered look).
+7. Forearms, and the thighs and shins with them: built, `$SUMO_CONE_LIMBS` (see "Tapered limbs" below). The mass
+   split stays open.
+
+## Tapered limbs
+
+(2026-12-15) `$SUMO_CONE_LIMBS` (`sumo/limb_shape.py`, off; "1" wrestler A, "both" B too) makes thighs, shins and
+forearms straight round cones (convex meshes in MuJoCo, a `<numeric>` per geom holding the cone, read by the reach
+observation, grips' skin, the bruise ray, `geom_low`, glyph and the replay export, which sends a capsule of the mean
+radius plus a lathe "profile" the viewer draws). Radii: forearm elbow = upper arm, wrist from ANSUR II; shin knee =
+ANSUR calf, ankle = ANSUR ankle; thigh knee = shin knee, hip end 1.21 x ANSUR thigh capped 1 cm inside the belt's side.
+Chosen by look over a tapered-look-only variant and a thigh sized by ANSUR alone (runs/body_grid/taper/,
+runs/body_grid/cones/front.png). Masses: shins and forearms weigh their cone at 1.0 kg/L, the trunk
+(pelvis, abdomen, chest) taking up the difference; thighs keep the girth model's mass, since 45-64% of a thigh cone lies
+inside the pelvis and belly colliders. Per side, shin 3.4 -> 3.7 kg (lightest), 4.7 -> 5.8 (median), 6.6 -> 9.6
+(Konishiki); forearm 1.8 -> 1.65, 3.2 -> 2.9, 6.4 -> 5.7; trunk -0.4, -1.6, -4.6 kg. The leg's swing inertia about the
+hip rises 5% (lightest), 11% (median), 20% (Konishiki). The gait's thigh gap uses the capsule radius
+it replaced, so foot spacing is unchanged.
+
+| body (candidate switches) | thigh girth hip -> knee | shin knee -> ankle | forearm elbow -> wrist |
+|---|---|---|---|
+| lightest 168 cm 97 kg | 82 -> 42 cm | 42 -> 24 | 34 -> 18 |
+| median 184 cm 160 kg | 103 -> 50 | 50 -> 27 | 43 -> 20 |
+| Akebono 204 cm 230 kg | 119 -> 57 | 57 -> 30 | 50 -> 22 |
+| Konishiki 184 cm 285 kg | 137 -> 64 | 64 -> 32 | 59 -> 23 |
+
+Checks: the 24 x 6 mesh lies within 2.7 mm of the analytic cone (mean 1.0); env step +5% (5.3 -> 5.6 ms);
+check_mirror and snapshot_check pass. Not A/B'd.

@@ -15,6 +15,7 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
+from . import limb_shape
 from .body import pelvis_height
 
 _GEOM_TYPES = {
@@ -152,6 +153,16 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     nb = m.nbody - 1
     geoms = []
     for g in range(m.ngeom):
+        cone = limb_shape.cone(m, g)
+        if cone is not None and m.geom_bodyid[g] != 0:     # a tapered limb: a capsule frame with the cone's profile
+            z0, z1, r0, r1 = cone[:4]
+            r = 0.5 * (r0 + r1)
+            geoms.append({"body": int(m.geom_bodyid[g]) - 1, "type": "capsule",
+                          "size": [round(r, 4), round(abs(z1 - z0) + 2 * r, 4)],
+                          "pos": _pos(np.array([0.0, 0.0, 0.5 * (z0 + z1)])), "quat": _quat(np.array([1.0, 0.0, 0.0, 0.0])),
+                          "rgba": [round(float(c), 3) for c in m.geom_rgba[g]],
+                          "name": m.geom(g).name, "profile": limb_shape.profile(z0, z1, r0, r1)})
+            continue
         t = _GEOM_TYPES.get(int(m.geom_type[g]))
         if t is None or m.geom_bodyid[g] == 0:
             continue

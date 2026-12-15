@@ -16,7 +16,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-from . import roster
+from . import limb_shape, roster
 from .body import EFFECTORS, scene_xml
 from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FIELDS, TRAIT_FIELDS, Athlete,
                       Modifiers, feel_noise)
@@ -1542,13 +1542,15 @@ class SumoEnv(gym.Env):
         if len(self.wrestlers) < 2:
             return {}
         u = self.wrestlers[1 - i]
-        caps, boxes = [], []
+        caps, boxes, cones = [], [], []
         for g in u.geoms:
             cls = _REACH_OF_PART.get(_part(m.geom(int(g)).name[len(u.p):]), -1)
             assert cls >= 0, m.geom(int(g)).name
             t = m.geom_type[g]
             if t in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_SPHERE):
                 caps.append((int(g), cls))
+            elif limb_shape.cone(m, int(g)) is not None:      # a tapered limb ($SUMO_CONE_LIMBS)
+                cones.append((int(m.geom_bodyid[g]), *limb_shape.cone(m, int(g))[:4], cls))
             else:
                 assert t == mujoco.mjtGeom.mjGEOM_BOX, m.geom(int(g)).name
                 boxes.append((int(g), cls))
@@ -1557,7 +1559,7 @@ class SumoEnv(gym.Env):
         is_cap = m.geom_type[cg] == mujoco.mjtGeom.mjGEOM_CAPSULE
         return {"cap": cg, "cap_cls": cc, "cap_r": m.geom_size[cg, 0].copy(),
                 "cap_half": np.where(is_cap, m.geom_size[cg, 1], 0.0),
-                "box": bg, "box_cls": bc, "box_size": m.geom_size[bg].copy()}
+                "box": bg, "box_cls": bc, "box_size": m.geom_size[bg].copy(), "cones": cones}
 
     def _reach_obs(self, i: int, hv) -> np.ndarray:
         """REACH_OBS for wrestler i (see the layout note at the top)."""
@@ -1597,6 +1599,12 @@ class SumoEnv(gym.Env):
                     s = float(norm(loc - cl))
                 if s < best:
                     best, near, cls = s, bc[j] + bR[j] @ cl, tab["box_cls"][j]
+            # tapered limbs: round cones
+            for b, z0, z1, r0, r1, c_cls in tab["cones"]:
+                Rz, pb = d.xmat[b][[2, 5, 8]], d.xpos[b]
+                s, n = limb_shape.signed_distance(pb + Rz * z0, pb + Rz * z1, r0, r1, p)
+                if s < best:
+                    best, near, cls = s, p - n * s, c_cls
             o = h * REACH_HAND
             out[o:o + 3] = hv(near - p)
             out[o + 3 + cls] = 1.0
@@ -1824,7 +1832,10 @@ class SumoEnv(gym.Env):
         start = com - u * 2.0            # well outside the body, coming in along the push
         best, region = np.inf, 1
         for g in np.flatnonzero(m.geom_bodyid == b):
-            dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb ($SUMO_CONE_LIMBS)
+                dist = mujoco.mj_rayMesh(m, d, int(g), start, u)
+            else:
+                dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])
             if 0.0 <= dist < best:
                 best, region = dist, w.geom_region.get(int(g), 1)
         p = start + u * best if np.isfinite(best) else com

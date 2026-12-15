@@ -36,7 +36,7 @@ import numpy as np
 from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list, length_scale
 from .body_density import arm_k
-from . import body_density, girdle
+from . import body_density, girdle, limb_shape
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip, norm
@@ -1212,8 +1212,8 @@ class Wrestler:
 
     def _skin(self, d: mujoco.MjData, body: int, p: np.ndarray) -> tuple[float, np.ndarray]:
         """Signed distance (m, + outside) from point `p` to the nearest collider
-        surface of `body`, and the outward normal there. Spheres, capsules and
-        boxes (all a wrestler's grippable colliders are)."""
+        surface of `body`, and the outward normal there. Spheres, capsules, boxes and
+        tapered limbs' cones (all a wrestler's grippable colliders are)."""
         best, n_best = np.inf, np.array([0.0, 0.0, 1.0])
         for gi in self._body_geoms(body):
             t, size = self.m.geom_type[gi], self.m.geom_size[gi]
@@ -1229,6 +1229,11 @@ class Wrestler:
                     a = int(np.argmax(out))
                     sd = float(out[a])
                     n = R[:, a] * (1.0 if q[a] >= 0 else -1.0)
+            elif t == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb ($SUMO_CONE_LIMBS)
+                e = limb_shape.ends(self.m, d, int(gi))
+                if e is None:
+                    continue
+                sd, n = limb_shape.signed_distance(*e[:2], e[2], e[3], p)
             else:
                 if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
                     ax = R[:, 2]
@@ -1381,7 +1386,10 @@ class Wrestler:
 
 
 def geom_low(m, d, g) -> float:
-    """Lowest world z of a box / capsule / sphere geom."""
+    """Lowest world z of a box / capsule / sphere geom, or a tapered limb's cone."""
+    e = limb_shape.ends(m, d, g) if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH else None
+    if e is not None:
+        return float(min(e[0][2] - e[2], e[1][2] - e[3]))
     R = d.geom_xmat[g].reshape(3, 3)
     z, size, t = d.geom_xpos[g][2], m.geom_size[g], m.geom_type[g]
     if t == mujoco.mjtGeom.mjGEOM_BOX:
