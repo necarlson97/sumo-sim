@@ -366,12 +366,24 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 			s.height = 2.0 * size[0]
 			mi.mesh = s
 		"capsule":
-			var c := CapsuleMesh.new()
-			c.radius = size[0]
-			c.height = size[1]
-			c.radial_segments = 48     # fine enough for the skin's dents (skin.gd)
-			c.rings = 24
-			mi.mesh = c
+			var k := taper_k()
+			if g.has("profile"):        # [[z, r], ...] from the joint end's centre (a comparison replay's)
+				mi.mesh = lathe_profile(g["profile"], float(size[1]) - 2.0 * float(size[0]), _joint_down(g))
+				mi.set_meta("cap_h", float(size[1]))
+			elif g.has("taper"):        # [joint end radius, far end radius] (a comparison replay's)
+				var tp: Array = g["taper"]
+				mi.mesh = round_cone_ends(float(tp[0]), float(tp[1]), float(size[1]) - 2.0 * float(size[0]), _joint_down(g))
+				mi.set_meta("cap_h", float(size[1]))
+			elif k > 0.0 and _tapered(str(g["name"])):
+				mi.mesh = round_cone(size[0], size[1], k, _joint_down(g))
+				mi.set_meta("cap_h", float(size[1]))
+			else:
+				var c := CapsuleMesh.new()
+				c.radius = size[0]
+				c.height = size[1]
+				c.radial_segments = 48     # fine enough for the skin's dents (skin.gd)
+				c.rings = 24
+				mi.mesh = c
 		"box":
 			var full := Vector3(size[0], size[1], size[2])
 			var gname: String = g["name"]
@@ -391,6 +403,120 @@ static func geom_mesh(g: Dictionary) -> MeshInstance3D:
 	return mi
 
 
+## `--taper=K` (a look to compare, 2026-12-15; off by default, physics untouched): forearms and shins drawn as
+## round cones, the joint end's radius (1 + K) r and the far end's (1 - K) r, scaled to the capsule's volume.
+static var _taper := -1.0
+
+
+static func taper_k() -> float:
+	if _taper < 0.0:
+		_taper = 0.0
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--taper="):
+				_taper = maxf(0.0, a.get_slice("=", 1).to_float())
+	return _taper
+
+
+static func _tapered(gname: String) -> bool:
+	for kind in ["_forearm_", "_shin_"]:
+		if (gname + "_").contains(kind) or gname.ends_with(kind.trim_suffix("_")):
+			return true
+	return false
+
+
+## Whether the geom's joint end (its body's origin) is its mesh's -Y end.
+static func _joint_down(g: Dictionary) -> bool:
+	var q: Array = g["quat"]
+	var p: Array = g["pos"]
+	var t := Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
+	var h := float(g["size"][1]) / 2.0
+	return (t * Vector3(0, -h, 0)).length() < (t * Vector3(0, h, 0)).length()
+
+
+## A round cone along Y standing in for a capsule of radius r and height h: spheres at the segment's ends
+## (radii (1 + k) r at the joint end, (1 - k) r at the other, both scaled so the volume stays the capsule's,
+## near enough) joined by their tangent cone.
+static func round_cone(r: float, h: float, k: float, joint_down: bool, seg := 48, rings := 12) -> ArrayMesh:
+	var sc := 1.0 / sqrt(1.0 + k * k / 3.0)
+	return round_cone_ends(r * (1.0 + k) * sc, r * (1.0 - k) * sc, maxf(h - 2.0 * r, 0.0), joint_down, seg, rings)
+
+
+## A solid of revolution along Y, centred on its segment of length L: `prof` is [[z, r], ...], z measured from
+## the joint end's sphere centre toward the far end's (beyond both at the caps, r 0 at the poles).
+static func lathe_profile(prof: Array, L: float, joint_down: bool, seg := 48) -> ArrayMesh:
+	var yj := -L / 2.0 if joint_down else L / 2.0
+	var dir := -signf(yj) if yj != 0.0 else 1.0
+	var pts: Array[Vector2] = []        # (r, y)
+	for p in prof:
+		pts.append(Vector2(float(p[1]), yj + dir * float(p[0])))
+	var nrm: Array[Vector2] = []        # outward (radial, y)
+	for i in range(pts.size()):
+		var a: Vector2 = pts[maxi(i - 1, 0)]
+		var b: Vector2 = pts[mini(i + 1, pts.size() - 1)]
+		var t := (b - a).normalized()   # along the profile
+		var n := Vector2(t.y, -t.x)
+		if n.x < 0.0 or (absf(n.x) < 1e-6 and n.y * (pts[i].y - yj) < 0.0):
+			n = -n
+		nrm.append(n)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(pts.size() - 1):
+		for j in range(seg):
+			var a0 := TAU * j / seg
+			var a1 := TAU * (j + 1) / seg
+			var quad := [[i, a0], [i + 1, a0], [i + 1, a1], [i, a1]]
+			var vs: Array[Vector3] = []
+			var ns: Array[Vector3] = []
+			for c in quad:
+				var k: int = c[0]
+				var an: float = c[1]
+				vs.append(Vector3(pts[k].x * cos(an), pts[k].y, pts[k].x * sin(an)))
+				ns.append(Vector3(nrm[k].x * cos(an), nrm[k].y, nrm[k].x * sin(an)).normalized())
+			var order := [0, 2, 1, 0, 3, 2] if dir > 0.0 else [0, 1, 2, 0, 2, 3]   # (round_cone_ends: limbs hang, dir < 0)
+			for idx in order:
+				st.set_normal(ns[idx])
+				st.add_vertex(vs[idx])
+	return st.commit()
+
+
+## A round cone along Y, centred: spheres of radius ra (the joint end) and rb, L apart, and their tangent cone.
+static func round_cone_ends(ra: float, rb: float, L: float, joint_down: bool, seg := 48, rings := 12) -> ArrayMesh:
+	var half := L / 2.0
+	var ya := -half if joint_down else half
+	var yb := -ya
+	var dir := signf(yb - ya)       # from the joint end toward the other
+	var s := clampf((ra - rb) / maxf(L, 1e-6), -0.99, 0.99)
+	var phi := asin(s)              # the cone's normal tilts toward the thin end by phi; both spheres meet it there
+	# profile, from the pole beyond the joint end to the far end's pole: (radius, y, normal radial, normal y)
+	var prof: Array[Vector4] = []
+	for i in range(rings + 1):      # joint end's cap: angle from its outer pole to the tangent latitude
+		var th := lerpf(-PI / 2.0, phi, float(i) / rings)
+		prof.append(Vector4(ra * cos(th), ya + dir * ra * sin(th), cos(th), dir * sin(th)))
+	for i in range(rings + 1):      # far end's cap: from the tangent latitude to its outer pole
+		var th := lerpf(phi, PI / 2.0, float(i) / rings)
+		prof.append(Vector4(rb * cos(th), yb + dir * rb * sin(th), cos(th), dir * sin(th)))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(prof.size() - 1):
+		var p0: Vector4 = prof[i]
+		var p1: Vector4 = prof[i + 1]
+		for j in range(seg):
+			var a0 := TAU * j / seg
+			var a1 := TAU * (j + 1) / seg
+			var quad := [[p0, a0], [p1, a0], [p1, a1], [p0, a1]]
+			var vs: Array[Vector3] = []
+			var ns: Array[Vector3] = []
+			for c in quad:
+				var pp: Vector4 = c[0]
+				var an: float = c[1]
+				vs.append(Vector3(pp.x * cos(an), pp.y, pp.x * sin(an)))
+				ns.append(Vector3(pp.z * cos(an), pp.w, pp.z * sin(an)).normalized())
+			for idx in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(ns[idx])
+				st.add_vertex(vs[idx])
+	return st.commit()
+
+
 ## How far out toward a hand or foot each limb geom reaches (0 the core .. 1),
 ## at its joint end and its far end: toon.gdshader's skin flush (look_core).
 const FLUSH_CORE := {
@@ -408,10 +534,10 @@ static func flush_core(mi: MeshInstance3D, gname: String) -> void:
 	if not FLUSH_CORE.has(kind):
 		return
 	var r: Vector2 = FLUSH_CORE[kind]
-	if not mi.mesh is CapsuleMesh or r.x == r.y:
+	if not (mi.mesh is CapsuleMesh or mi.has_meta("cap_h")) or r.x == r.y:
 		mi.set_instance_shader_parameter("look_core", Vector4(r.y, r.y, 0, 0))
 		return
-	var h: float = (mi.mesh as CapsuleMesh).height / 2.0
+	var h: float = (float(mi.get_meta("cap_h")) if mi.has_meta("cap_h") else (mi.mesh as CapsuleMesh).height) / 2.0
 	var down := (mi.transform * Vector3(0, -h, 0)).length() < (mi.transform * Vector3(0, h, 0)).length()
 	var near := Vector2(r.x, r.y) if down else Vector2(r.y, r.x)    # (-Y end, +Y end)
 	mi.set_instance_shader_parameter("look_core", Vector4(near.x, near.y, h, 0))

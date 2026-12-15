@@ -17,6 +17,7 @@ Dimensions are given for a 1.80 m figure and scaled by BodyConfig.height.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -63,6 +64,22 @@ def segment_girth(cfg: BodyConfig) -> dict[str, float]:
 
 PELVIS_HEIGHT = 0.98   # m, waist root above ground in neutral stance (for 1.80 m)
 LEG_SEGMENTS = 0.85    # m, thigh + shin of that, the part Leggy lengthens
+
+
+# $SUMO_KEEP_HEIGHT (2026-12-15, docs/body_audit.md): Leggy's longer legs (and Low Centre's stumpy shorter ones) no longer
+# change the wrestler's height: every other length shrinks (grows) by the same share, so the trait is a proportion and
+# the stated height holds. Off: the legs add 0.85 k (leg - 1) to it (+4 cm for Leggy, -10 cm for the stumpy dependent)
+KEEP_HEIGHT = os.environ.get("SUMO_KEEP_HEIGHT", "") not in ("", "0")
+MODEL_HEIGHT = PELVIS_HEIGHT + 0.81   # m, sole to crown for 1.80 m: the waist root, then trunk, neck and the head's top
+
+
+def length_scale(height: float, mods: Modifiers | None = None) -> float:
+    """The body's length scale k (1 for 1.80 m), with $SUMO_KEEP_HEIGHT's share for the legs' trait."""
+    k = height / 1.80
+    leg = mods.leg_length if mods else 1.0
+    if KEEP_HEIGHT and leg != 1.0:
+        k *= MODEL_HEIGHT / (MODEL_HEIGHT + LEG_SEGMENTS * (leg - 1.0))
+    return k
 
 
 def pelvis_height(k: float, mods: Modifiers | None = None) -> float:
@@ -118,19 +135,24 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     it: Low Centre (mass toward the hips, which thicken a little), Long Reach
     and Leggy (segment lengths) and Supple (joint ranges)."""
     mods = mods or Modifiers()
-    k = cfg.height / 1.80          # length scale
+    k = length_scale(cfg.height, mods)   # length scale
     ka = k * mods.arm_length * body_density.arm_k()   # arm segments
     kl = k * mods.leg_length       # thigh and shin
-    if body_density.ENABLED:     # parts sized from their mass at flesh density
+    sg = {key: v * k for key, v in segment_girth(cfg).items()}   # radius scale per segment
+    hips = mods.low_centre ** (1.0 / 3.0)    # the extra hip mass shows as girth
+    sg["mawashi"] *= hips
+    sg["thigh"] *= hips
+    frac = mass_fractions(mods)
+    blend = body_density.blend_for(prefix)
+    stance_y = 0.12 * sg["hip_spacing"]     # where the hip joints stood before $SUMO_HIP_NARROW: the feet still do
+    if blend > 0.0:     # parts sized from their mass at flesh density (blended toward it)
         kg = body_density.segment_masses(cfg.height, cfg.mass, MASS_FRAC, mods.low_centre)
-        frac = {key: v / cfg.mass for key, v in kg.items()}
-        sg = body_density.girth(k, ka, kl, segment_girth(cfg), kg)
-    else:
-        sg = {key: v * k for key, v in segment_girth(cfg).items()}   # radius scale per segment
-        hips = mods.low_centre ** (1.0 / 3.0)    # the extra hip mass shows as girth
-        sg["mawashi"] *= hips
-        sg["thigh"] *= hips
-        frac = mass_fractions(mods)
+        dfrac = {key: v / cfg.mass for key, v in kg.items()}
+        dsg = body_density.girth(k, ka, kl, segment_girth(cfg), kg, body_density.shoulder_z(prefix))
+        sg = {key: (1 - blend) * sg[key] + blend * dsg[key] for key in sg}
+        frac = {key: (1 - blend) * frac[key] + blend * dfrac[key] for key in frac}
+        stance_y = 0.12 * ((1 - blend) * stance_y / 0.12 + blend * body_density.wide_hip_spacing(k, dsg["thigh"]))
+    sg["hip_spacing"] = body_density.hip_spacing(k, sg["hip_spacing"])
     belly_x = 0.03 * k + BELLY_FORWARD * 0.16 * (sg["abdomen"] - 1.25 * k)
     M = cfg.mass
     p = prefix
@@ -149,6 +171,8 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     xml = [f'<body name="{p}pelvis" pos="{_v(x, y, pelvis_height(k, mods))}" quat="{quat}" childclass="flesh">',
            f'<freejoint name="{p}root"/>',
            f'<site name="{p}waist" size="0.02"/>',
+           *([f'<site name="{p}stance_{side}" pos="{_v(0, sgn * stance_y, -0.05*k)}" size="0.01"/>' for side, sgn in SIDES]
+             if body_density.HIP_HALF else []),
            # hips wrapped in the mawashi: this collider IS the belt, and hands that
            # grab it get the strong (wrapped-finger) grip; everything else is flesh
            f'<geom name="{p}mawashi" class="t_mawashi" type="capsule" fromto="{_v(0, -0.10*k, -0.02*k, 0, 0.10*k, -0.02*k)}" '
@@ -171,7 +195,7 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
             f'<site name="{p}face" pos="{_v(0.12*k, 0, 0.12*k)}" size="0.015"/>',
             '</body>']
     for side, s in SIDES:
-        shoulder = np.array([0.0, s * 0.24 * sg["shoulder_spacing"], 0.24 * k])
+        shoulder = np.array([0.0, s * 0.24 * sg["shoulder_spacing"], body_density.shoulder_z(prefix) * k])
         if girdle.ENABLED:   # the arm on a collarbone turning about the sternoclavicular point
             sc = girdle.sc_point(k, s)
             shoulder = shoulder - sc
@@ -223,6 +247,8 @@ def _excludes(prefix: str) -> str:
     p = prefix
     pairs = [("abdomen", "thigh_l"), ("abdomen", "thigh_r"), ("pelvis", "chest"),
              ("chest", "upper_arm_l"), ("chest", "upper_arm_r")]
+    if body_density.HIP_HALF:     # human hip spacing: heavy thighs overlap (flesh squashed together)
+        pairs.append(("thigh_l", "thigh_r"))
     return "\n".join(f'<exclude body1="{p}{a}" body2="{p}{b}"/>' for a, b in pairs)
 
 

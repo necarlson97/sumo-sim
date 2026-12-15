@@ -937,7 +937,7 @@ One wider fixed range lost the balance stages (runs/ab_queue/hip_wide); `scripts
 Girth: the default body sets part masses (de Leva shares) and capsule radii (`build`) apart, which came out at
 0.56-0.89 kg/L as a whole and 0.35-0.66 in the trunk (2026-12-14; flesh is ~1.0): fat trunks, shoulders spread
 wide, thin limbs, 10-19 kg heads. `$SUMO_DENSITY_GIRTH` (`sumo/body_density.py`, off; both wrestlers) builds each
-part from its mass at 1.0 kg/L instead (an athletic BMI-25 man plus the extra mass laid 55 / 33 / 12 % on trunk / legs
+part from its mass at 1.0 kg/L instead (an athletic BMI-25 man plus the extra mass laid 52 / 33 / 15 % on trunk / legs
 / arms; the trunk solved as its capsules' union, the arms' and thighs' overlap given back; ~22 ms a body): the median
 waist 166 -> 146 cm, belly 58 x 44 -> 52 x 37 cm, shoulder joints 3 cm inside the chest's side (`SHOULDER_IN`; 63 ->
 47 cm apart, 0.24-0.30 H over the roster, so a protracted girdle keeps the arm on the chest) with the hanging arms
@@ -952,7 +952,11 @@ from that shoulder); B (PAST) holds it at 0. All three on: hands reach 15-19 cm 
 (`runs/body_grid/`). check_mirror.py mirrors the girdle's state. The hand targets' range is centred on the new
 resting arm; `$SUMO_OLD_ARM_CENTRE` (test only) puts it back at the old 0.2 rad: untrained, no difference on the gates
 (33 vs 36 of 400 paired) but the arms pressed on the trunk 42% harder (`runs/probe/arm_centre/`), so the new one stays.
-None A/B'd: a big change under the policy (the plan: untrained checks, then the A/B queue's three phases, then bake).
+`$SUMO_KEEP_HEIGHT` (`body.length_scale`): Leggy's / stumpy Low Centre's legs no longer change the height, the rest of the
+body scaling instead; `$SUMO_HIP_NARROW` (`body_density.HIP_HALF`, both wrestlers): hip joints at the human 0.10 H apart (the girth solve put them a thigh's radius + 3 cm out, 0.14-0.20 H, which hid the belt behind the thighs), the neutral hip abduction opened 3-6 deg so the feet (and the foot targets' centre) stand where they did (pelvis sites `stance_l/r`), and a wrestler's own two thighs don't collide (they overlap at the crotch as heavy thighs do; shins, knees and feet still collide); `$SUMO_NECK_EXT`: the human body's neck extends to 80° (`body_tune.HUMAN.ranges`; docs/body_audit.md,
+`scripts\body_audit.py` measures a body against the human form). None A/B'd: a big change under the policy (the plan: untrained checks, then the A/B queue's three phases, then bake).
+After any body change, `docs/body_change_checklist.md` lists everything built or tuned on the body (tables, lab plans,
+helps, costs, viewer poses, checks) with how to rebuild and judge each.
 
 ## Milestones and the training montage
 

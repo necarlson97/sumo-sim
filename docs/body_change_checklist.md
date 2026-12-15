@@ -1,0 +1,94 @@
+# After a body change: what to regenerate
+
+Many tables, plans, poses and constants were built or tuned on the body as it was. After a change to the body
+(`sumo/body.py`, `sumo/body_density.py`, `sumo/girdle.py`, `sumo/body_tune.py`, segment lengths, masses, joint ranges,
+the resting pose) go down this list. Written 2026-12-15 for the new body (flesh-density girth, long arms, girdle,
+shoulder drop, IK-solved resting arm); keep it current when something new is built from the body.
+
+Rules that hold for every item:
+
+- **Build under the new body's switches.** Until a body is baked, every tool below runs with its switches set
+  (`$SUMO_DENSITY_GIRTH`, `$SUMO_LONG_ARMS`, `$SUMO_GIRDLE`, `$SUMO_SHOULDER_DROP`, ...: `ab_queue.py switches` lists
+  the ladder's; an arm's are in its spec). A table built without them describes the old body.
+- **Write beside, swap after.** Write new tables next to the old (`data/shikiri_postures_dense.json`) and point the
+  switch at them (`$SUMO_SHIKIRI_TABLE`), so the old body keeps working until the bake.
+- **Wrestler B.** B's frozen policies learned on `body_tune.PAST`. Decide per item whether B gets the new body
+  (`$SUMO_GIRTH_B`, the shoulder drop's `both`, the girdle held at 0) and build B's side to match.
+- **Judge by numbers and stills**, not by the tool finishing: each item says what to compare.
+
+Each item can go to its own session; they don't share files except where noted.
+
+## 1. Tables built from the body (rebuild)
+
+| what | file | rebuild | judge by |
+|---|---|---|---|
+| Shikiri crouch per body | `data/shikiri_postures.json` | `scripts\shikiri_lab.py --build` (docstring: `--grid`, `--depths`) | `--check --roster`: crouches held of 376 (today's body 347; new body on the old table 247, rebuilt 303); `res://shikiri_lab.tscn` |
+| Crouch postures (posture.py's static postures at hip heights) | `data/crouch_postures.json` | `scripts\build_crouch_table.py` (docstring) | its own checks; crouch_walk untrained, paired seeds |
+| Museum bodies (every viewer scene that poses roster bodies: kimarite museum, banzuke posters, dohyo-iri, interview, versus, hair / hit labs, pose library) | `data/museum_bodies.json` | `scripts\museum_bodies.py` | the scenes' stills (section 5) |
+| Gait parameters (walk, back walk, jog) | `data/gait_params.json` | `scripts\tune_gait.py` (scripted gait), `scripts\tune_gait_policy.py` (the jog with the policy in the loop; `--validate`, `--write`) | `walk_lab.py --eval`; the run rung untrained; A/B a retune before adopting it |
+
+## 2. Fitted at run time (verify, nothing to rebuild)
+
+| what | where | verify |
+|---|---|---|
+| Running starts (mocap strides fitted to each body's lengths) | `sumo/run_starts.py` `pose_state` | starts on the eval bodies: hands and arms not inside the belly, feet on the clay; run rung untrained |
+| Choreo clips from video (retargeted by directions) and their curves | `sumo/choreo_mocap.py`, `data/choreo_mocap/` | `choreo_lab.py --record` on the eval bodies; the lab's IK-shortfall track; re-run `mocap_clip.py` if hands now land inside the body (`hands_on_body`) |
+| Belt drill's side-grab spots | `sumo/belt_spots.py` (from B's mawashi and A's reach) | `belt_probe.py` before / after |
+| Hand-target box centre, reach clamp | `Wrestler.t_center` (from `q_nom`), `BodyTune.reach_inset` | `lock_check.py`; hands' rest in the body grid |
+| Resting arm | `body_density.rest_arm` / `rest_abduction` (`Wrestler.q_nom`) | the body grid stills (section 6) |
+
+## 3. Scripted plans and helps searched on the body (re-search)
+
+| what | output | re-search | judge by |
+|---|---|---|---|
+| Belt lift (the lift drill's plan prior, `Drills._plan_prior`) | `runs/lift_lab/<set>/best.json` (`fixed_statue*` feeds the drill) | `scripts\lift_lab.py --search --set S [--warm ...]`, then `--record` | carried share and time off the clay vs the old set; `res://lift_lab.tscn` |
+| Leg hook / thigh grab and their sticky helps | `runs/leg_lab/<set>/best.json` | `scripts\leg_lab.py --search`, `--levels` | wins at help 1 / 0.5 / 0 vs the old plans |
+| Strike help settings (`Drills.thrust_*`, `strike_walk`, `hh_dist`) | `runs/strike_lab/<set>/results.json` | `scripts\strike_lab.py --search` on the current settings | wins, A falls, blows on B's arms vs before; drills.py comments record the old numbers |
+| Hand-holds in general | `Stage.apply_help` targets in body units | `scripts\help_check.py gap --goal G --model <snapshot>`, and the audit `help_check.py` | helped wins hold |
+
+## 4. Costs and limits tuned on the body (re-check)
+
+| what | where | re-check |
+|---|---|---|
+| Locked joints / held tension (elbows "hung straight" is measured against the rest pose) | `stages.base` `LOCK_*`, `COCON_W` | `scripts\lock_check.py --model Z` before / after: a bent resting elbow must not read as locked or newly paid |
+| Muscle capacity against the limbs' new masses | `sumo/muscles.py`, `config.LEG` / `ARM` | `scripts\swing_check.py --need --body all`; `$SUMO_MUSCLE_SAT` on a gate eval |
+| Hip envelope, stops | `sumo/hip_envelope.py` | `scripts\hip_sweep.py --stops` |
+| Grip reach (where holds slip) | `GripConfig.reach_*` | grips per episode in drills_advanced belt / lift, belt_probe |
+| Collision excludes (pairs that start inside each other) | `body.py _excludes` | contacts at rest in the stand pose: none between a wrestler's own parts except where wanted |
+
+## 5. Viewer (Godot)
+
+Regenerate `data/museum_bodies.json` first (section 1); then stills of:
+
+- stat-card portrait poses (`poses.gd`, pose library `--mode=roster`): hands placed by IK on roster bodies, so a
+  longer arm or lower shoulder moves them; re-save poses that now reach through the belly
+- kimarite museum `--sheet` (`kimarite_poses.gd`)
+- kesho-mawashi and its fringe (`kesho_mawashi.gd`, sized from the body), makuuchi dohyo-iri `--shot`
+- body hair patches (`body_hair.gd`, on back and upper-arm geoms), wraps (`wraps.gd`), skin jiggle zones (`skin.gd`)
+- picture banzuke, versus `--mode=stand`, interview (posed waist-up)
+- the training montage's replays (`scripts\montage.py --all`) play post-humanization policies on today's `HUMAN`
+  body: after a bake they would re-record on the new one (pre-humanization ones stay on `PAST`)
+
+## 6. Checks and tests
+
+- Against the human form: `scripts\body_audit.py --out runs\body_audit\NAME.json` under the new switches, and
+  compare it with `docs/body_audit.md`'s tables (heights, segments, spans, girths, mass shares, ranges, traits).
+- Identity: with the switches off the model is byte-identical to before (hash every eval body's `wrestler_xml`,
+  both prefixes, against HEAD: `git archive HEAD sumo data` into a scratch dir, `PYTHONPATH` there).
+- `scripts\check_mirror.py --stage drills_advanced` with the switches on (the step-1 mismatch it prints is B's
+  unmirrored motion and shows with every switch off too).
+- `scripts\snapshot_check.py` (new state such as the girdle's must snapshot).
+- Body grid: standing replays of the five reference bodies before / after (`runs/body_grid/`, the replay grid
+  `--cols=5 --page=10`, front / three-quarter / side).
+- Untrained paired evals on the stages that feel the body most (run, drills_simple, walk_perturbed,
+  harder_perturbed, drills_advanced): `runs/probe/new_body_split/run.py` is the pattern (one row per switch, the
+  trained arm back on the old body, B's girth apart).
+- Goldens: rewrite at the bake (`tests/golden.py --update`), saying why, in the bake's commit.
+
+## 7. Bringing the policy onto it
+
+A big body change under a trained policy is eased in (docs/body_pipeline.md "The schedule"; the girth's blend,
+`$SUMO_DENSITY_GIRTH=0.5`). The new body (2026-12-15): phase 2 failed on harm (run 8 vs 31); the cost was there
+untrained and mostly girth; plan: a detour to the run rung with the girth stepped up, a rollback point and a
+deadline, then re-gate upward. Bake once it holds: the switches' values made the code's, listed in
+`stages.SWITCHES`, the tables above swapped in, the goldens rewritten, docs/body_pipeline.md updated.

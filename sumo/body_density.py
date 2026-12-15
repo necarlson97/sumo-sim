@@ -12,9 +12,11 @@ This model (`$SUMO_DENSITY_GIRTH`, off by default) builds the body from the mass
 
 - An athletic man of the same height (BMI `LEAN_BMI`) gets de Leva's shares; that
   is head, hands and feet whole, and the base of every other part.
-- The rest of the mass (`mass - lean`) is laid on as `EXTRA_SHARE`: trunk 55 %,
-  legs 33 %, arms 12 %, roughly where DXA puts fat in heavy men (a judgement:
-  no published segment masses for sumo).
+- The rest of the mass (`mass - lean`) is laid on as `EXTRA_SHARE`: trunk 52 %,
+  legs 33 %, arms 15 %, roughly where DXA puts fat in heavy men (a judgement:
+  no published segment masses for sumo), with the forearms' share raised for a sumo
+  wrestler's grip-trained forearms (2026-12-15, docs/body_audit.md: at 1 % a side they
+  came out 29 cm round on the median, a lean man's forearm with a little fat).
 - Each limb capsule's radius is solved so it holds its part's mass at `RHO`; the
   three trunk capsules (belt, belly, chest) keep the lean / massive proportions
   `build` picks and are scaled together until their union holds the trunk's mass.
@@ -31,10 +33,61 @@ import os
 
 import numpy as np
 
-ENABLED = os.environ.get("SUMO_DENSITY_GIRTH", "") not in ("", "0")
+def _blend(var: str, default: float = 0.0) -> float:
+    v = os.environ.get(var, "")
+    return default if v == "" else min(1.0, max(0.0, float(v)))
+
+
+# `$SUMO_DENSITY_GIRTH` is a blend K in [0, 1] (1: this model; 0.5: radii and masses halfway from the default
+# body's), for easing the girth in under a trained policy. `$SUMO_GIRTH_B` sets wrestler B's apart (default: A's):
+# B's frozen policies learned on the default body.
+BLEND = _blend("SUMO_DENSITY_GIRTH")
+BLEND_B = _blend("SUMO_GIRTH_B", BLEND)
+ENABLED = BLEND > 0.0 or BLEND_B > 0.0
+
+
+# Shoulder height (`$SUMO_SHOULDER_DROP`, off by default): the default body's shoulder joints sit 0.24 k over
+# the chest body's origin, 0.833 H standing, while a person's glenohumeral centre is ~0.80-0.81 H (acromion
+# 0.818 H, Drillis & Contini; the joint a few cm under it; the neck, chin and sternoclavicular point already
+# match). Dropped, they sit at 0.19 k (0.806 H), the collarbone (girdle.SC at 0.22 k) running a little down to
+# them, and with the girth model SHOULDER_IN is measured from the chest capsule's side at the joint's own height
+# (from its middle the joint sat 0.3-2.5 cm outside the rounded chest). "1": wrestler A only (B's frozen policies
+# learned on the old shoulders, as B holds its girdle at 0); "both": B too.
+_DROP = os.environ.get("SUMO_SHOULDER_DROP", "")
+SHOULDER_Z, SHOULDER_Z_DROP = 0.24, 0.19     # x k, over the chest body's origin
+CHEST_AXIS_Z = 0.13                          # x k, the chest capsule's axis over that origin (body.py)
+
+
+def shoulder_dropped(prefix: str) -> bool:
+    return _DROP not in ("", "0") and (prefix != "b_" or _DROP == "both")
+
+
+def shoulder_z(prefix: str) -> float:
+    """The shoulder joint's height over the chest body's origin, per unit k."""
+    return SHOULDER_Z_DROP if shoulder_dropped(prefix) else SHOULDER_Z
+
+
+def blend_for(prefix: str) -> float:
+    """The girth blend of the wrestler whose geoms start with `prefix` ("b_": wrestler B)."""
+    return BLEND_B if prefix == "b_" else BLEND
 # test knob (2026-12-14, the arm-centre comparison): the hands' target box stays centred where the old
 # resting arm hang (config's shoulder_abd nominal) put the hands, though the arms rest at rest_abduction
 OLD_ARM_CENTRE = os.environ.get("SUMO_OLD_ARM_CENTRE", "") not in ("", "0")
+# test knob (2026-12-15, look only so far): hip joints at a human spacing, ~0.10 H apart (each HIP_HALF of the
+# 1.80 m model's height from the midline, times k) whatever the thighs' girth; heavy thighs then overlap, and
+# body.py stops the two thighs colliding. `$SUMO_HIP_NARROW=1` (or the half spacing as a share of H, e.g. 0.055)
+_HN = os.environ.get("SUMO_HIP_NARROW", "")
+HIP_HALF = 0.0 if _HN in ("", "0") else (0.05 if _HN == "1" else float(_HN))
+
+
+def wide_hip_spacing(k: float, sg_thigh: float) -> float:
+    """The girth solve's hip spacing (sg units): the hip joint a thigh's radius plus 3 cm out, 12.6 cm at least."""
+    return max(0.126 * k, 0.09 * sg_thigh + 0.03 * k) / 0.12
+
+
+def hip_spacing(k: float, default: float) -> float:
+    """sg["hip_spacing"] (the hip joint's offset is 0.12 times it): `default` unless $SUMO_HIP_NARROW."""
+    return HIP_HALF * 1.80 * k / 0.12 if HIP_HALF else default
 
 # Arm length (`$SUMO_LONG_ARMS`, off by default; both wrestlers). The default arm, shoulder joint to
 # elbow 0.30 m and elbow to the hand sphere's centre 0.29 m at 1.80 m, is ~12 % short of the human
@@ -52,15 +105,16 @@ def arm_k() -> float:
 RHO = 1000.0          # kg/m^3, whole-body density of heavy athletes (fat 0.9, muscle 1.06)
 LEAN_BMI = 25.0       # the athletic man under the extra mass
 EXTRA_SHARE = {       # share of (mass - lean) per segment; limbs per side
-    "pelvis": 0.17, "abdomen": 0.25, "chest": 0.13,
-    "thigh": 0.15, "shin": 0.015, "upper_arm": 0.05, "forearm": 0.01,
+    "pelvis": 0.17, "abdomen": 0.22, "chest": 0.13,
+    "thigh": 0.15, "shin": 0.015, "upper_arm": 0.05, "forearm": 0.025,
 }
 _TRUNK = ("pelvis", "abdomen", "chest")
 _LIMB = ("upper_arm", "forearm", "thigh", "shin")
 # base radii (m, for 1.80 m) of the trunk capsules, as body.py draws them
 _TRUNK_R = {"mawashi": 0.14, "abdomen": 0.16, "chest": 0.15}
 SHOULDER_IN = 0.03    # m (for 1.80 m): the shoulder joint inside the chest capsule's side
-ARM_CLEAR = 0.01      # m: a hanging arm's gap to its own belly at rest (rest_abduction)
+ARM_CLEAR = 0.01      # m: a hanging arm's gap to its own belly at rest (rest_abduction; rest_arm's forearm and hand)
+ARM_PRESS = 0.01      # m: how far rest_arm lets the upper arm rest pressed into the belly's flesh
 
 
 def segment_masses(height: float, mass: float, mass_frac: dict, low_centre: float = 1.0) -> dict[str, float]:
@@ -132,14 +186,14 @@ _N_SLICE = 64     # trunk_volume's grid at build time (0.3 % off the fine one)
 _N_OVERLAP = 36   # limb_overlap's (the overlap is ~10 % of the body; ~2 % off the fine one)
 
 
-def limb_overlap(sg: dict, k: float, ka: float, kl: float, n: int = _N_OVERLAP) -> float:
+def limb_overlap(sg: dict, k: float, ka: float, kl: float, n: int = _N_OVERLAP, sz: float = SHOULDER_Z) -> float:
     """Volume (m^3) the arms and thighs share with the trunk in the neutral pose
     (counted in both, so the trunk is grown by it): a grid over the trunk's box."""
     rm, ra, rc = (_TRUNK_R[s] * sg[s] for s in ("mawashi", "abdomen", "chest"))
     bx = belly_x(ra, k)
     trunk = ((0.0, -0.02 * k, 0.10 * k, rm), (bx, 0.16 * k, 0.07 * k, ra), (0.0, 0.41 * k, 0.09 * k, rc))
     y_sh, y_hip = 0.24 * sg["shoulder_spacing"], 0.12 * sg["hip_spacing"]
-    z_sh = 0.52 * k
+    z_sh = 0.52 * k if sz == SHOULDER_Z else (0.28 + sz) * k
     limbs = []    # vertical capsules: (y, z_top, z_bottom, r), both sides
     for y in (y_sh, -y_sh):
         limbs += [(y, z_sh, z_sh - 0.27 * ka, 0.06 * sg["upper_arm"]),
@@ -163,9 +217,9 @@ def limb_overlap(sg: dict, k: float, ka: float, kl: float, n: int = _N_OVERLAP) 
     return float((in_trunk & in_limb).sum() * dv)
 
 
-def girth(k: float, ka: float, kl: float, shape: dict, masses: dict) -> dict[str, float]:
+def girth(k: float, ka: float, kl: float, shape: dict, masses: dict, sz: float = SHOULDER_Z) -> dict[str, float]:
     """body.py's `sg` (radius multipliers, height scale included) for these masses.
-    `shape` is body.segment_girth's (the trunk's proportions and the foot)."""
+    `shape` is body.segment_girth's (the trunk's proportions and the foot); `sz` shoulder_z's."""
     gm, ga, gc = shape["mawashi"], shape["abdomen"], shape["chest"]
     sg = {"foot": shape["foot"] * k}
     lengths = {"upper_arm": 0.27 * ka, "forearm": 0.22 * ka, "thigh": 0.40 * kl - 0.02 * k, "shin": 0.38 * kl - 0.02 * k}
@@ -178,10 +232,66 @@ def girth(k: float, ka: float, kl: float, shape: dict, masses: dict) -> dict[str
         s = _trunk_scale(gm, ga, gc, k, vol + shared, s)
         sg.update(mawashi=s * k * gm, abdomen=s * k * ga, chest=s * k * gc)
         r_chest = _TRUNK_R["chest"] * sg["chest"]
-        sg["shoulder_spacing"] = (0.09 * k + r_chest - SHOULDER_IN * k) / 0.24
-        sg["hip_spacing"] = max(0.126 * k, 0.09 * sg["thigh"] + 0.03 * k) / 0.12
-        shared = limb_overlap(sg, k, ka, kl)
+        if sz == SHOULDER_Z:
+            sg["shoulder_spacing"] = (0.09 * k + r_chest - SHOULDER_IN * k) / 0.24
+        else:            # the chest's side at the joint's own height
+            dz = (sz - CHEST_AXIS_Z) * k
+            side = 0.09 * k + math.sqrt(max(r_chest * r_chest - dz * dz, 0.0))
+            sg["shoulder_spacing"] = (side - SHOULDER_IN * k) / 0.24
+        sg["hip_spacing"] = hip_spacing(k, wide_hip_spacing(k, sg["thigh"]))
+        shared = limb_overlap(sg, k, ka, kl, sz=sz)
     return sg
+
+
+REST_ARM = ("shoulder_flex", "shoulder_abd", "shoulder_rot", "elbow")
+# rest_arm's weights (residuals in m): the hand's height and fore-aft place, its pull in toward the plain hang, the
+# clearances, and each joint's pull toward its nominal angle per rad (abduction dearest, so the elbow and the
+# upper arm's turn carry the hand round the belly before the whole arm swings out)
+REST_W = {"hand": 1.0, "hand_in": 0.3, "clear": 10.0,
+          "shoulder_flex": 0.05, "shoulder_abd": 0.12, "shoulder_rot": 0.03, "elbow": 0.02}
+
+
+def rest_arm(m, prefix: str, nominal: dict[str, float]) -> dict[str, float]:
+    """The resting arm's joint angles (left; the right mirrors them: flex and elbow as they are, abd and rot through
+    their mirrored axes) for a body whose belly is in the plain hang's way. The hand rests where the nominal arm
+    hangs it, as high and as far forward, pulled in only until it and the forearm are ARM_CLEAR off the belly,
+    belt and chest, the upper arm lying at most ARM_PRESS into the belly (the elbow hangs at the belly's widest, so
+    an upper arm held clear swung the whole arm out: Konishiki 46 deg, 33 pressed 2 cm); the arm's four joints are
+    solved for that by least squares (`mujoco.minimize`), every other joint at `nominal` and the girdle at 0. Light
+    bodies get the nominal arm."""
+    import mujoco
+    from mujoco import minimize
+    d = mujoco.MjData(m)
+    d.qpos[:] = m.qpos0
+    for n, v in nominal.items():
+        d.qpos[m.joint(prefix + n).qposadr] = v
+    adr = [int(m.joint(prefix + n + "_l").qposadr[0]) for n in REST_ARM]
+    q0 = np.array([nominal[n + "_l"] for n in REST_ARM])
+    lo = np.array([m.jnt_range[m.joint(prefix + n + "_l").id][0] for n in REST_ARM])
+    hi = np.array([m.jnt_range[m.joint(prefix + n + "_l").id][1] for n in REST_ARM])
+    hand = m.site(prefix + "hand_l").id
+    G = {g: m.geom(prefix + g).id for g in ("upper_arm_l", "forearm_l", "hand_l", "abdomen", "mawashi", "chest")}
+    pairs = [(a, b) for a in ("upper_arm_l", "forearm_l", "hand_l") for b in ("abdomen", "mawashi")]
+    pairs += [("forearm_l", "chest"), ("hand_l", "chest")]
+    need = np.array([-ARM_PRESS if a == "upper_arm_l" else ARM_CLEAR for a, _ in pairs])
+    ft = np.zeros(6)
+    mujoco.mj_kinematics(m, d)
+    h0 = d.site_xpos[hand].copy()
+    w = np.array([REST_W[n] for n in REST_ARM])
+
+    def one(q):
+        d.qpos[adr] = q
+        mujoco.mj_kinematics(m, d)
+        h = d.site_xpos[hand]
+        gaps = [mujoco.mj_geomDistance(m, d, G[a], G[b], 1.0, ft) for a, b in pairs]
+        return np.concatenate([REST_W["hand"] * (h[[0, 2]] - h0[[0, 2]]), [REST_W["hand_in"] * (h[1] - h0[1])],
+                               REST_W["clear"] * np.maximum(0.0, need - np.array(gaps)), w * (q - q0)])
+
+    if (one(q0)[3:3 + len(pairs)] == 0.0).all():
+        return dict(zip(REST_ARM, q0))
+    x, _ = minimize.least_squares(q0, lambda X: np.stack([one(c) for c in X.T], axis=1),
+                                  bounds=(lo, hi), verbose=0, max_iter=200)
+    return dict(zip(REST_ARM, (float(v) for v in x)))
 
 
 def rest_abduction(m, prefix: str, nominal: dict[str, float], top: float = 1.2) -> float:

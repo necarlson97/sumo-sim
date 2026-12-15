@@ -34,7 +34,7 @@ import mujoco
 import numpy as np
 
 from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
-from .body import EFFECTORS, SIDES, joint_list
+from .body import EFFECTORS, SIDES, joint_list, length_scale
 from .body_density import arm_k
 from . import body_density, girdle
 from .config import SimConfig
@@ -297,7 +297,7 @@ class Wrestler:
         # it, and one holding something else there moves its hold to it (update_grips); with
         # `hold` true a hold on it tears only the radius further out. SumoEnv.reset puts it back to None
         self.grip_snap: tuple | None = None
-        self.k = self.body.height / 1.80
+        self.k = length_scale(self.body.height, mods)   # (body.py; $SUMO_KEEP_HEIGHT)
         self.mass_scale = self.body.mass / 75.0
 
         jl = joint_list()
@@ -373,10 +373,27 @@ class Wrestler:
                                    ("hand_l", "hand_r", "forearm_l", "forearm_r")])
 
         self.q_nom = np.array([s.nominal for s in self.specs])
-        if body_density.ENABLED:     # (narrower shoulders: the hanging arms angle out round the belly)
+        if body_density.shoulder_dropped(prefix):   # (the resting arm solved round the belly: hand beside it, elbow bent)
+            arm = body_density.rest_arm(m, prefix, dict(zip(self.joint_names, self.q_nom)))
+            for s in "lr":
+                for n, v in arm.items():
+                    self.q_nom[self.joint_names.index(f"{n}_{s}")] = v
+        elif body_density.blend_for(prefix) > 0.0:     # (narrower shoulders: the hanging arms angle out round the belly)
             abd = body_density.rest_abduction(m, prefix, dict(zip(self.joint_names, self.q_nom)))
             for s in "lr":
                 self.q_nom[self.joint_names.index(f"shoulder_abd_{s}")] = abd
+
+        if body_density.HIP_HALF:      # human hip spacing: the legs angle out so the feet stand where they did
+            st = mujoco.MjData(m)
+            st.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
+            st.qpos[self.qadr] = self.q_nom
+            mujoco.mj_kinematics(m, st)
+            pel = st.xpos[self.b["pelvis"]]
+            for s in "lr":
+                hip = st.xpos[m.body(f"{prefix}thigh_{s}").id] - pel
+                leg = np.linalg.norm(st.xpos[m.body(f"{prefix}foot_{s}").id] - pel - hip)
+                out = abs(st.site_xpos[m.site(f"{prefix}stance_{s}").id][1] - pel[1]) - abs(hip[1])
+                self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += float(np.arcsin(np.clip(out / leg, -1, 1)))
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)

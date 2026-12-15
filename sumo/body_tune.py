@@ -74,6 +74,9 @@ _ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
 _LEG_IK = os.environ.get("SUMO_LEG_IK", "") not in ("", "0")
 # The shoulder girdle (2026-12-14, sumo/girdle.py): behind $SUMO_GIRDLE until its A/B decides.
 _GIRDLE = os.environ.get("SUMO_GIRDLE", "") not in ("", "0")
+# The neck's extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the
+# opponent from a deep crouch): behind $SUMO_NECK_EXT until the new body's A/B decides.
+_NECK_EXT = os.environ.get("SUMO_NECK_EXT", "") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -93,6 +96,7 @@ HUMAN = BodyTune(
     elbow_swivel=_ELBOW_SWIVEL,
     leg_ik=_LEG_IK,
     girdle=_GIRDLE,
+    ranges={"neck_flex": (-1.40, 0.90)} if _NECK_EXT else {},
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,
