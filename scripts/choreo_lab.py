@@ -125,7 +125,7 @@ def video_frames(info: dict, out: str, name: str, length: float) -> dict:
             os.remove(os.path.join(folder, f))
         scale = VIDEO_H / (y1 - y0)
         cmd = [ff, "-v", "error", "-ss", f"{t0:.4f}", "-i", v["path"], "-frames:v", str(n),
-               "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0},scale=-2:{VIDEO_H}", "-vsync", "0",
+               "-vf", f"fps={fps:.6f},crop={x1 - x0}:{y1 - y0}:{x0}:{y0},scale=-2:{VIDEO_H}", "-vsync", "0",
                "-q:v", "3", os.path.join(folder, "%04d.jpg")]
         r = subprocess.run(cmd, capture_output=True, text=True)
         got = len([f for f in os.listdir(folder) if f.endswith(".jpg")])
