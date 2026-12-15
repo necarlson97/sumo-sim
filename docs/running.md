@@ -518,6 +518,11 @@ launch a run from a standstill then uses.
   or three footsteps of launch. Either the lunge runs a much faster ramp, or the
   generator only keeps the rhythm and the policy's own foot targets launch.
 
+**A real launch to aim at (2026-12-14)**: a side-on clip of a wrestler's launch from the crouch, fitted from video
+(docs/ceremonies.md "The launch, and the encode's gait"; `data/choreo_mocap/launch_mocap.json`, with its path):
+0.46 m by 0.5 s after the launch and 1.5 m by 1 s, 2.5 m/s peak in the first second, against the gate's ~0.2 m and
+~1.3 m/s. Candidate uses: start states from its moments (as `run_starts`), a fading reference.
+
 ## The tachiai drill (later)
 
 An episode type in the drills (beside `pull_still`), on the drill dummy at a bout's

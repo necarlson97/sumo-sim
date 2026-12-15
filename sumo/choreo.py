@@ -172,15 +172,19 @@ class TrackSequence(Sequence):
     """A dense clip (from motion capture, sumo/choreo_mocap.py): pose values, care mask and hip
     height sampled at `rate` Hz, played by linear interpolation (the mask and height: the nearest
     sample's, the height interpolated too). `keys` are sparse stand-ins (one per `KEY_EVERY` s and
-    at every mask change) for the choreo lab's timeline only. Stays on the spot it started at.
+    at every mask change) for the choreo lab's timeline only. Without `places` it stays on the spot
+    it started at; with them (a clip that travels, `mocap_clip.py --travel`: per sample the spot
+    asked, x forward / y left in m, and the facing, rad, both in the start's heading frame, as
+    Key.goal / Key.face) `place` plays the clip's own path, interpolated.
     `save` / `load` keep it as JSON (data/choreo_mocap/<name>.json)."""
     KEY_EVERY = 0.5
 
     def __init__(self, vals, masks, heights, rate: float, name: str = "mocap", stand_after: float = 1.0,
-                 info: dict | None = None):
+                 info: dict | None = None, places=None):
         self.vals = np.asarray(vals, dtype=float)
         self.masks = np.asarray(masks, dtype=float)
         self.heights = np.asarray(heights, dtype=float)
+        self.places = None if places is None else np.asarray(places, dtype=float)   # (n, 3): x, y, face
         self.rate = float(rate)
         self.info = info or {}
         n = len(self.vals)
@@ -211,15 +215,20 @@ class TrackSequence(Sequence):
         return float((1.0 - a) * self.heights[i] + a * self.heights[j])
 
     def place(self, t: float) -> tuple[tuple | None, float | None]:
-        return None, None
+        if self.places is None:
+            return None, None
+        i, j, a = self._ix(t)
+        x, y, face = (1.0 - a) * self.places[i] + a * self.places[j]     # (faces stored unwrapped)
+        return (float(x), float(y)), float(face)
 
     def mirrored(self) -> "TrackSequence":
         perm, sign = mirror_pose_obs_perm()
         block = N_POSE + N_GROUPS
         pv, sv = perm[:N_POSE], sign[:N_POSE]
         pm = perm[N_POSE:block] - N_POSE
+        places = None if self.places is None else self.places * np.array([1.0, -1.0, -1.0])
         out = TrackSequence(sv * self.vals[:, pv], self.masks[:, pm], self.heights, self.rate,
-                            self.name + "_mirrored", 0.0, self.info)
+                            self.name + "_mirrored", 0.0, self.info, places)
         out.length = self.length
         return out
 
@@ -228,7 +237,9 @@ class TrackSequence(Sequence):
         with open(path, "w") as fh:
             json.dump({"name": self.name, "rate": self.rate, "groups": list(GROUP_NAMES), "info": self.info,
                        "vals": np.round(self.vals, 4).tolist(), "masks": self.masks.astype(int).tolist(),
-                       "heights": np.round(self.heights, 4).tolist()}, fh, separators=(",", ":"))
+                       "heights": np.round(self.heights, 4).tolist(),
+                       **({} if self.places is None else {"places": np.round(self.places, 4).tolist()})},
+                      fh, separators=(",", ":"))
 
     @classmethod
     def load(cls, path: str) -> "TrackSequence":
@@ -236,7 +247,8 @@ class TrackSequence(Sequence):
         with open(path) as fh:
             d = json.load(fh)
         assert d["groups"] == list(GROUP_NAMES), "the clip's groups differ from GROUP_NAMES"
-        return cls(d["vals"], d["masks"], d["heights"], d["rate"], d["name"], info=d.get("info"))
+        return cls(d["vals"], d["masks"], d["heights"], d["rate"], d["name"], info=d.get("info"),
+                   places=d.get("places"))
 
 
 # ---------------------------------------------------------------------- random sequences

@@ -3,7 +3,7 @@
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py FILE.bvh|FILE.json [--name shiko_mocap] [--start S --end S]
         [--map point=joint,...] [--smooth 0.04] [--feet lifted|always] [--groups hand_l,hand_r,foot_l,foot_r,head,trunk]
         [--body median | --wrestler ID] [--mirror] [--out data\\choreo_mocap] [--side SIDE.bvh [--lag auto|N]]
-        [--video FRONT.mp4] [--side-video SIDE.mp4]
+        [--video FRONT.mp4] [--side-video SIDE.mp4] [--travel]
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py FILE --bones          # the file's joints and the points found
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py --synth OUT.bvh [--clip shiko] [--body giant] [--yup]
 
@@ -200,7 +200,7 @@ def convert(args):
     env = _env(args)
     name = args.name or os.path.splitext(os.path.basename(args.file))[0]
     seq, rep = cm.retarget(P, ftime, env, args.smooth, args.feet, tuple(args.groups.split(",")),
-                           args.start, args.end if args.end > 0 else None, name)
+                           args.start, args.end if args.end > 0 else None, name, args.travel)
     if args.mirror:
         seq = seq.mirrored()
         seq.name = name
@@ -208,7 +208,10 @@ def convert(args):
         rep["views"] = fused
     lag = fused["lag"] if fused else 0
     video = {}
-    for view, bvh, given, skip in (("front", args.file, args.video, max(0, -lag)), ("side", args.side, args.side_video, max(0, lag))):
+    # FILE's footage is the front view, unless it is a lone side-on fit (`<prefix>_side.bvh`, no --side)
+    lone_side = not args.side and os.path.splitext(os.path.basename(args.file))[0].lower().endswith("_side")
+    for view, bvh, given, skip in (("side" if lone_side else "front", args.file, args.video, max(0, -lag)),
+                                   ("side", args.side, args.side_video, max(0, lag))):
         v = _video(bvh, given, view, 1.0 / ftime, args.start + skip * ftime) if bvh else None
         if v:
             video[view] = v
@@ -277,6 +280,8 @@ def main():
     ap.add_argument("--body", default="median")
     ap.add_argument("--wrestler", default="")
     ap.add_argument("--mirror", action="store_true", help="left / right swapped")
+    ap.add_argument("--travel", action="store_true",
+                    help="keep the clip's own path and turning (TrackSequence.places), not its spot")
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--bones", action="store_true")
     ap.add_argument("--synth", default="", help="write a BVH of --clip played by the puppet here")

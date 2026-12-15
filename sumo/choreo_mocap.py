@@ -42,6 +42,7 @@ PELVIS_SHARE = 0.5      # of the trunk's lean taken by the pelvis's pitch (run_s
 FOOT_PAD = 0.25         # s a foot's group stays on before it leaves / after it lands
 CONTACT = 0.08          # x leg length: a foot this far over its own planted level (10th percentile) is lifted
 RATE = 30.0             # Hz the track is kept at
+HAND_TOUCH = 0.03       # m: a fingertip this near the clay (the clip's) puts the fist on the clay
 POINTS = ("hips", "hip_l", "hip_r", "knee_l", "knee_r", "ankle_l", "ankle_r", "toe_l", "toe_r",
           "sh_l", "sh_r", "elbow_l", "elbow_r", "hand_l", "hand_r", "neck", "head")
 # accepted joint names per point (lowercased, namespace "x:" and "mixamorig" stripped). Order
@@ -59,6 +60,11 @@ ALIASES = {
     "neck": ["neck", "neck1", "neck_01"],
     "head": ["head", "head_top", "headtop_end"],
 }
+# optional points, used when the file has them: a fingertip per hand (the middle finger's last
+# joint), for the hands' touches on the clay (`retarget`)
+OPTIONAL = ("tip_l", "tip_r")
+ALIASES["tip_l"] = ["lefthandmiddle3", "lefthandmiddle4", "left_middle3", "l_middle3", "lefthandindex3", "left_index3",
+                    "l_index3"]
 for _l in [k for k in ALIASES if k.endswith("_l")]:
     ALIASES[_l[:-2] + "_r"] = [re.sub(r"left|^l_|^l(?=[a-z])|\.l$|_l$", lambda m: {"left": "right", "l_": "r_", "l": "r", ".l": ".r", "_l": "_r"}[m.group(0)], n)
                               for n in ALIASES[_l]]
@@ -174,6 +180,14 @@ def find_points(joints: dict, overrides: dict | None = None) -> dict:
                 break
     if "hips" not in out and "hip_l" in out and "hip_r" in out:
         out["hips"] = None                          # (the hip joints' midpoint stands in)
+    for p in OPTIONAL:
+        if overrides and p in overrides:
+            out[p] = overrides[p]
+            continue
+        for a in ALIASES[p]:
+            if a in by_norm:
+                out[p] = by_norm[a]
+                break
     missing = [p for p in POINTS if p not in out]
     if missing:
         raise KeyError(f"no joint for {missing}; the file has: {sorted(joints)} "
@@ -421,7 +435,7 @@ def fuse(front: dict, side: dict, lag: int | None = None) -> tuple[dict, dict]:
     hip[:, 0] = hs[:, 0]
     hip_w = np.median(hm_f, axis=0) + hip @ Rf.T
     out = {}
-    for k in front:
+    for k in (k for k in front if k in side):
         a = (front[k] - hm_f) @ Rf
         b = (side[k] - hm_s) @ Rs * (lf / ls)
         a[:, 0] = b[:, 0]
@@ -433,9 +447,15 @@ def fuse(front: dict, side: dict, lag: int | None = None) -> tuple[dict, dict]:
 # ---------------------------------------------------------------------- retargeting
 def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lifted",
              groups=("hand_l", "hand_r", "foot_l", "foot_r", "head", "trunk"),
-             start: float = 0.0, end: float | None = None, name: str = "mocap") -> tuple["cg.TrackSequence", dict]:
+             start: float = 0.0, end: float | None = None, name: str = "mocap",
+             travel: bool = False) -> tuple["cg.TrackSequence", dict]:
     """The clip's points (POINTS -> (frames, 3), z up) as a TrackSequence on env's wrestler A,
-    with a report (what was clipped, the clip's scale, ...)."""
+    with a report (what was clipped, the clip's scale, ...). `travel`: the sequence carries the
+    clip's own path (its hip midpoint over the clay, scaled by this body's legs over the clip's)
+    and heading as `places`, both from the first frame's (else it stays on its spot).
+    With fingertips (OPTIONAL) a hand whose fingertip is within HAND_TOUCH of the clip's clay has
+    its fist's target put on this body's clay (its planted sole's level, from the feet's targets):
+    the wrist, which the arm is scaled to, sits a hand's length up."""
     from .wrestler import A_FOOT, A_GAZE, A_HI, A_LO, A_PELVIS, A_ROLL, A_TWIST, FOOT_RANGE, GAZE_RANGE, \
         N_ACTIONS, PELVIS_PITCH_RANGE, PELVIS_ROLL_RANGE, SIDES, TWIST_RANGE, height_of
     n0 = len(next(iter(P.values())))
@@ -504,6 +524,31 @@ def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lift
         neck = hm + Rt[i] @ neck_o0
         targets[i, 4] = neck + (loc["head"][i] - loc["neck"][i]) * (neck_len_o / max(neck_len_c, 1e-9))
     height = (hip_mid[:, 2] - clay) / stand_c
+    # the hands on the clay where the clip's fingertips touch it
+    touch = {}
+    if all(f"tip_{s}" in Q for s in ("l", "r")):
+        import mujoco
+        m_ = env.model
+        fist_r = float(m_.geom_size[m_.geom(w.p + "hand_l").id][0])
+        tmp = mujoco.MjData(m_)
+        tmp.qpos[w.root_q + 3:w.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
+        tmp.qpos[w.qadr] = w.q_nom
+        mujoco.mj_kinematics(m_, tmp)
+        gf = m_.geom(w.p + "foot_l").id
+        sole_h = float(tmp.site_xpos[w.site["foot_l"]][2] - (tmp.geom_xpos[gf][2] - m_.geom_size[gf][2]))
+        clay_o = np.minimum(targets[:, 2, 2], targets[:, 3, 2]) - sole_h      # this body's clay, targets' frame
+        for k, s in enumerate(("l", "r")):
+            on = Q[f"tip_{s}"][:, 2] - clay < HAND_TOUCH
+            touch[f"hand_{s}"] = on
+            dz = np.where(on, clay_o + fist_r - targets[:, k, 2], 0.0)
+            targets[:, k, 2] += _smooth(dz[:, None], smooth * RATE)[:, 0]
+    # the clip's own path, if asked: the hip midpoint's ground track and heading from the first frame's
+    places = None
+    if travel:
+        yaw_u = np.unwrap(yaw_h)
+        R0 = _rotz(float(yaw_u[0]))
+        path = (hip_mid - hip_mid[0]) @ R0                       # (first frame's heading: x forward, y left)
+        places = np.stack([path[:, 0] * (leg_o / leg_c), path[:, 1] * (leg_o / leg_c), yaw_u - yaw_u[0]], axis=1)
     # the feet off the clay
     def lifted_of(s):          # (each foot against its own planted level: a fit's loaded foot can sit a few cm up)
         h = np.maximum(Q[f"toe_{s}"][:, 2], Q[f"ankle_{s}"][:, 2] - ankle_h)
@@ -523,12 +568,23 @@ def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lift
     vals = np.zeros((n, cg.N_POSE))
     masks = np.zeros((n, cg.N_GROUPS))
     raw_t = np.zeros((n, 5, 3))
-    h_asked = np.zeros(n)
+    h_asked = np.array([float(height_of(0.0, float(x))) for x in height])
+    # The gait eases its own hip height toward the asked one (gait.HEIGHT_RATE) and every target carries
+    # that height's posture offset, so the offsets depend on the path the asked height took. Step it as the
+    # stage (and the choreo lab's puppet) will: every env.dt from the reset, the asked height interpolated
+    # between frames as TrackSequence.height plays it, no step at t = 0. (Once per clip frame, the gait's
+    # height ran at RATE x dt of the stage's pace: 0.6x, and up to 37 cm of head offset apart.)
+    t_rel = t - t[0]
+    k_done = 0
     for i in range(n):
-        h = float(height_of(0.0, float(height[i])))
-        h_asked[i] = h
+        h = float(h_asked[i])
+        k_i = int(round(t_rel[i] / env.dt))
+        while k_done < k_i:
+            k_done += 1
+            hk = float(np.interp(k_done * env.dt, t_rel, h_asked))
+            w.height_base = hk
+            w.gait.step(w, d, env.dt, np.array([0.0, 0.0, 0.0, float(height_of(0.0, hk))]))
         w.height_base = h
-        w.gait.step(w, d, env.dt, np.array([0.0, 0.0, 0.0, h]))
         off = targets[i] - w.t_center - w.target_offset
         off[:, 1] *= w.mirror_y
         a_t = np.where(off >= 0, off / w.t_pos, off / w.t_neg)
@@ -571,7 +627,12 @@ def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lift
     # the balance check, in metres on this body's scale (the clip's legs as long as ours)
     bal = balance(Q, {"l": ~up_l, "r": ~up_r}, RATE, leg_o / leg_c)
     report["balance"] = balance_report(bal)
-    seq = cg.TrackSequence(vals, masks, h_asked, RATE, name)
+    report["hands_down_s"] = {k: round(float(v.sum()) / RATE, 2) for k, v in touch.items()}
+    if places is not None:
+        sp = np.linalg.norm(np.gradient(places[:, :2], 1.0 / RATE, axis=0), axis=1)
+        report["travel"] = {"m": round(float(np.linalg.norm(places[-1, :2])), 2), "top_mps": round(float(sp.max()), 2),
+                            "turn_deg": round(float(np.degrees(places[-1, 2])), 1)}
+    seq = cg.TrackSequence(vals, masks, h_asked, RATE, name, places=places)
     seq.raw = {"targets": targets, "foot_rot": foot_rot, "twist": twist, "pitch": pitch, "height": height,
                "roll": roll, "balance": bal,
                "lat": np.arctan2(-up[:, 1], up[:, 2])}            # trunk's sideways lean, + toward the right

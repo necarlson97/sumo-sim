@@ -308,14 +308,21 @@ shiko, so the standing foot's balance stays the policy's (`--feet always` sets b
 
 ```
 .venv\Scripts\python.exe scripts\mocap_clip.py FILE.bvh --bones                 # joints found
-.venv\Scripts\python.exe scripts\mocap_clip.py FILE.bvh --name shiko_mocap [--start S --end S] [--mirror]
+.venv\Scripts\python.exe scripts\mocap_clip.py FILE.bvh --name shiko_mocap [--start S --end S] [--mirror] [--travel]
 .venv\Scripts\python.exe scripts\choreo_lab.py --record --clips shiko --mocap data\choreo_mocap\shiko_mocap.json
 ```
 
 FILE is a BVH (any rotation order, position channels on any joint, units and up axis its own;
 names from Mixamo, SMPL / SMPL-X and Blender-style rigs are found, `--map point=joint,...` for
 others) or an FBX's bones dumped by `scripts/mocap_dump.gd --all`. Not taken from the clip:
-gaze (asked straight ahead), foot roll, grips, where to stand (the clip stays on its spot).
+gaze (asked straight ahead), foot roll, grips. Where to stand is per clip: by default the clip
+stays on its spot; `--travel` keeps its own path and turning (`TrackSequence.places`: the hip
+midpoint's ground track scaled by this body's legs over the clip's, and the heading, from the
+first frame's), which `place()` hands the stage as its moving goal and facing, as authored keys'
+`goal` / `face` do; the choreo lab puts the puppet on that path, centred on the ring. With
+fingertips in the file (`OPTIONAL` points: the middle finger's last joint) a hand whose fingertip
+comes within 3 cm of the clip's clay (`HAND_TOUCH`) has its fist put on this body's clay (the
+planted sole's level, from the feet's targets): the arm is scaled to the wrist, a hand's length up.
 Tested without footage by `--synth OUT.bvh [--body B] [--yup]` (an authored clip played by the
 puppet, written as a BVH) and `--check`: back on the same body the effectors land within
 0.2-1.5 cm (median); the worst moments are where the source pose was itself past the action's
@@ -482,6 +489,36 @@ What the panels and a measure of the puppet's feet (`runs/choreo_lab_video/`) sh
 - The rest of the slide: the puppet pins the pelvis at the centre while the clip's hips travel over the standing
   foot (its planted foot's target spans 26 x 48 cm), and the planted feet's targets differ in height (the left
   ~6 cm over the right): the "one foot floating".
+
+### The launch, and the encode's gait (2026-12-14)
+
+Footage: Amita's Sumo Channel's "Suriashi" (youtu.be/Gp4Gmj-Lz8g), 137.75-140.65 s: one static side camera,
+a crouch (half off frame at first, fingertips on the clay), the launch, ~1 s of drive, then suriashi out of
+frame (`runs/mocap_video/Gp4Gmj-Lz8g/NOTES.md`). A side view is the right one for a run forward: the fit's
+unsure axis is sideways. `data/choreo_mocap/launch_mocap.json` (`--travel`). A lone fit named `*_side.bvh`
+labels its footage a side view (the lab's panel then stands behind the puppet, life size from the person's box, so
+the wrestler on screen runs with it); the lab cuts footage at the fit's frame rate (a 59.94 fps video played at half
+speed before).
+
+The fit's own hips (clip leg 0.684 m): the launch (forward speed past 0.3 m/s) 0.9 s in; by +0.5 s 0.46 m
+(0.66 leg), by +1 s 1.52 m, 2.5 m/s at the first second's peak, 2.7 at +1.2 s, the hips rising ~0.27 m out of the
+crouch. The lunge's gate episodes cover ~0.2 m by 0.5 s and peak ~1.3 m/s (docs/running.md "The lunge").
+
+What the puppet showed, and the fixes:
+- **The head asked ~30 cm out along the trunk** (0.8-1.3 s): the encode's targets disagreed with the decode's.
+  Every target carries the gait's posture offset for *its own* hip height, which eases toward the asked one at
+  `HEIGHT_RATE` 0.3/s, and between 0.7 and 0.8 of standing the posture moves the head 0.37 m forward. `retarget`
+  stepped the gait once per clip frame (1/30 s) with a 0.02 s step, its height at 0.6x the stage's pace, so
+  encode and decode sat on different offsets. Now it steps every env.dt along the interpolated height as the
+  stage and the puppet do: head p90 29 -> 3.5 cm, hands p90 7-12 -> 1.3 cm on this clip (shiko_2view: hands
+  p50 2-3 -> 1 cm, frames past 5 cm 43 -> 31-34%; both shiko clips rebuilt).
+- **The feet 15-20 cm off on half the frames**: the old IK's two blocks; with `$SUMO_LEG_IK` within 1.5 cm (p90).
+- **The hands on the clay**: the fit's wrists sit 10-13 cm up while the fingertips touch; now the fists are put
+  down (0.47 / 0.63 s). The old body's arm then falls 12-18 cm short of the clay at this crouch (hips 0.45 of
+  standing): the human reaches it with the fingers, a hand's length past the wrist. The new body's long arms
+  (`$SUMO_LONG_ARMS`, girdle) have the reach (overreach at most 2 cm), but its arm IK stops 14-28 cm out to the
+  side of fists asked down and inward in front of the feet, and the hands sit 3-4 cm off elsewhere (the girdle
+  moves the shoulders from where the retarget assumes them): to look at before the new body leans on clips.
 
 Two-wrestler moves (belt grips, lifts) are a harder case for these tools (occlusion, identity
 swaps, interpenetration) and would be start states or statistics, not targets.

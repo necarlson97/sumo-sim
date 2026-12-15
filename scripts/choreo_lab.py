@@ -156,6 +156,8 @@ def puppet(env, seq: cg.Sequence, turn: float, walk: float, all_groups: bool = T
     st, w, m, d = env.stage, env.me, env.model, env.data
     st.seq, st.max_time = seq, float(seq.length)
     st.o, st.yaw0 = np.zeros(2), 0.0                     # at the centre, facing +x (the lab's camera knows where)
+    if getattr(seq, "places", None) is not None:         # a clip that travels: its path centred on the ring
+        st.o = -0.5 * (seq.places[:, :2].min(axis=0) + seq.places[:, :2].max(axis=0))
     st.cmd_world = {"goal": st.o.copy(), "face_yaw": 0.0}   # (reset's, at its random spot: moved with it)
     dt = env.dt
     r = w.root_q
@@ -185,16 +187,20 @@ def puppet(env, seq: cg.Sequence, turn: float, walk: float, all_groups: bool = T
         exact = w.t_center + off + w.target_offset
         for _ in range(IK_PASSES):
             w.plan(d)
-        # where the pelvis stands and faces: eased toward the asked spot and facing
+        # where the pelvis stands and faces: eased toward the asked spot and facing; a clip that
+        # travels (TrackSequence.places) is put on its own path
         goal = np.asarray(st.cmd_world["goal"], dtype=float)
-        step = goal - pos
-        dist = float(np.linalg.norm(step))
-        if dist > 1e-9:
-            pos = pos + step * min(1.0, walk * dt / dist)
-        dy = _wrap(float(st.cmd_world["face_yaw"]) - yaw)
-        yaw += float(np.clip(dy, -turn * dt, turn * dt)) if k > 0 else 0.0
-        if k == 0:
-            yaw = float(st.cmd_world["face_yaw"])
+        if getattr(seq, "places", None) is not None:
+            pos, yaw = goal.copy(), float(st.cmd_world["face_yaw"])
+        else:
+            step = goal - pos
+            dist = float(np.linalg.norm(step))
+            if dist > 1e-9:
+                pos = pos + step * min(1.0, walk * dt / dist)
+            dy = _wrap(float(st.cmd_world["face_yaw"]) - yaw)
+            yaw += float(np.clip(dy, -turn * dt, turn * dt)) if k > 0 else 0.0
+            if k == 0:
+                yaw = float(st.cmd_world["face_yaw"])
         qy = np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)])
         h, g = 0.5 * w.pelvis_pitch, 0.5 * w.pelvis_roll        # (as plan(): rotx(roll) @ roty(pitch))
         qp = np.array([np.cos(g) * np.cos(h), np.sin(g) * np.cos(h), np.cos(g) * np.sin(h), np.sin(g) * np.sin(h)])
