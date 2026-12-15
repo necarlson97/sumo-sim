@@ -19,6 +19,7 @@ extends Node3D
 ## L (or `--look-at=0`) toggles the two looking at each other: each head turned on its
 ## neck toward the other's (posed_wrestler.gd look_toward), over the posed head angle,
 ## which off shows (the library always edits and saves the posed angle).
+## Outlines are ink (ink_view.gd, added by ink_auto.gd as in every scene), --ink=0 plain hulls.
 
 const Style = preload("res://style.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -72,6 +73,7 @@ func _ready() -> void:
 			cam_target = Vector3(float(v[0]), float(v[1]), float(v[2]))
 		elif arg == "--side":
 			side = true
+
 		elif arg.begins_with("--look-at="):
 			look_on = arg.substr(10) not in ["0", "off", "false"]
 		elif arg == "--reload-test":

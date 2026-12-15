@@ -147,7 +147,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 		var set_rid := UniformSetCacheRD.get_cache(_shader, 0, uniforms)
 		var push := PackedFloat32Array([sz.x, sz.y, float(mode), stride, proj.z.z, proj.w.z,
 			absf(proj.y.y), WIDTH * Style.ink_width, RHO_FRAC, BRIDGE, fade.x, fade.y,
-			1.0 if has_owner else 0.0, 0.0, 0.0, 0.0])
+			1.0 if has_owner else 0.0, 1.0 if proj.is_orthogonal() else 0.0, 0.0, 0.0])
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipe)
 		_rd.compute_list_bind_uniform_set(cl, set_rid, 0)

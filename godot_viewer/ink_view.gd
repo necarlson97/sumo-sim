@@ -1,7 +1,8 @@
 extends Node
 ## The bodies' hull outlines (wrestlers, props, the gyoji: every Style.body_part) drawn in
-## a view of their own, opened there and laid back into the main view (the standalone
-## replay viewer's, Style.ink_on; embedded viewers keep plain hulls). The opening (ink_fx.gd, ink_open.comp)
+## a view of their own, opened there and laid back into the main view: one ink view per
+## world that draws inked parts (Style.ink_on; ink_auto.gd adds them, the replay viewer
+## makes its own). The opening (ink_fx.gd, ink_open.comp)
 ## takes away every part of a line thinner than about half its width (the sharp tapers
 ## where a line runs into another part, and thin necks) and rounds the ends it cuts: what
 ## is left is the union of discs that fit in the line.
@@ -24,6 +25,7 @@ extends Node
 const Style = preload("res://style.gd")
 const InkFx = preload("res://ink_fx.gd")
 
+const GROUP := "ink_views"        # every ink view: one per world that draws inked parts (ink_auto.gd)
 const INK_LAYER := 20             # render layer (1-based): the ink view's own
 const OWNER_LAYER := 18           # the owner view's: hulls' front faces (ink_owner.gdshader; only 20 layers, 19 is venue.gd's soft one)
 const WIDTH := 0.010              # m: the hull's
@@ -45,21 +47,44 @@ var _hull_m: ShaderMaterial
 var _occ_m: ShaderMaterial        # the dohyo's, depth only (ink_occluder.gdshader)
 var _seam_m: ShaderMaterial       # where a body meets the dohyo (ink_seam.gdshader)
 var _back_shader: Shader = preload("res://ink_backing.gdshader")
+var _back_m: ShaderMaterial       # this view's backing (ink_backing.gdshader: its ink_out, its height)
 var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1, its owner dup or null]
 var _owner_vp: SubViewport        # who owns each line pixel: the part whose hull is in front (--ink-owner=0: off)
 var _owner_cam: Camera3D
 var _owner_m: ShaderMaterial
 
 
+## An inked part drawn with its own plain hull again (where no ink view draws its world).
+static func plain_hull(mi: MeshInstance3D) -> void:
+	var own := mi.material_override as ShaderMaterial
+	if own and own.get_shader_parameter("albedo") is Color:
+		mi.material_override = Style.toon(own.get_shader_parameter("albedo"), WIDTH, true)
+
+
+## The ink view drawing `world`, or null.
+static func view_for(tree: SceneTree, world: World3D) -> Node:
+	for v in tree.get_nodes_in_group(GROUP):
+		if is_instance_valid(v) and v.is_inside_tree() and not v.is_queued_for_deletion() \
+				and v.get_viewport().find_world_3d() == world:
+			return v
+	return null
+
+
+## The main camera this view follows (ink_auto.gd swaps the view when a scene changes cameras).
+func main_camera() -> Camera3D:
+	return _main_cam
+
+
 ## `main_cam`: the main view's camera.
 func setup(main_cam: Camera3D) -> void:
+	add_to_group(GROUP)
 	_main_cam = main_cam
 	main_cam.set_cull_mask_value(INK_LAYER, false)
 	main_cam.set_cull_mask_value(OWNER_LAYER, false)
 	if not "--ink-owner=0" in OS.get_cmdline_user_args():
 		# drawn before the ink view (added first), MSAA off: one owner a pixel
 		_owner_vp = SubViewport.new()
-		_owner_vp.world_3d = get_viewport().world_3d
+		_owner_vp.world_3d = get_viewport().find_world_3d()
 		_owner_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		_owner_vp.size = get_viewport().size
 		add_child(_owner_vp)
@@ -79,7 +104,7 @@ func setup(main_cam: Camera3D) -> void:
 		_owner_m.shader = load("res://ink_owner.gdshader")
 		_owner_m.set_shader_parameter("width", WIDTH * Style.ink_width)
 	_vp = SubViewport.new()
-	_vp.world_3d = get_viewport().world_3d
+	_vp.world_3d = get_viewport().find_world_3d()     # (a SubViewport's own world, or the window's)
 	_vp.msaa_3d = Viewport.MSAA_8X
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp.size = get_viewport().size
@@ -124,7 +149,9 @@ func setup(main_cam: Camera3D) -> void:
 	_cm.set_shader_parameter("soft", Style.ink_soft)     # a blur of the lines, px (--ink-soft=PX, replay_viewer.gd)
 	_quad.material_override = _cm
 	main_cam.add_child(_quad)
-	RenderingServer.global_shader_parameter_set("ink_out", _fx.out_tex)     # (ink_backing.gdshader)
+	_back_m = ShaderMaterial.new()
+	_back_m.shader = _back_shader
+	_back_m.set_shader_parameter("ink_out", _fx.out_tex)
 	RenderingServer.frame_pre_draw.connect(_sync)
 
 
@@ -186,17 +213,12 @@ func pick_up() -> void:
 		var mi := n as MeshInstance3D
 		if mi == null or mi.has_meta("inked") or not mi.is_inside_tree():
 			continue
+		if mi.get_world_3d() != _vp.world_3d:
+			continue     # another world's (a stat card portrait's SubViewport): its own view's, or ink_auto.gd's plain hull
 		mi.set_meta("inked", true)
 		var toon := mi.material_override as ShaderMaterial
 		if toon == null or toon.get_shader_parameter("albedo") == null:
 			continue     # no longer drawn as a toon body (a drive echo's copy, drive_echo.gd): not inked
-		if mi.get_world_3d() != _vp.world_3d:
-			# another world's (a stat card portrait's SubViewport): its camera sees every
-			# layer and there is no ink view there, so its plain hull back
-			var own := mi.material_override as ShaderMaterial
-			if own and own.get_shader_parameter("albedo") is Color:
-				mi.material_override = Style.toon(own.get_shader_parameter("albedo"), WIDTH, true)
-			continue
 		var c := Color(0.5, 0.5, 0.5)
 		var mat := mi.material_override as ShaderMaterial
 		if mat and mat.get_shader_parameter("albedo") is Color:   # (a shader without albedo: grey)
@@ -223,10 +245,8 @@ func pick_up() -> void:
 		back.mesh = mi.mesh
 		back.layers = mi.layers
 		back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var bm := ShaderMaterial.new()
-		bm.shader = _back_shader
-		bm.set_shader_parameter("color", line)
-		back.material_override = bm
+		back.material_override = _back_m
+		back.set_instance_shader_parameter("color", line)
 		mi.add_child(back)
 		var own: MeshInstance3D = null
 		if _owner_m:
@@ -294,7 +314,7 @@ func _glows() -> void:
 	for n in get_tree().get_nodes_in_group("ink_lens"):
 		var mi := n as MeshInstance3D
 		var lm := mi.material_override as ShaderMaterial if mi else null
-		if lm == null or not mi.is_visible_in_tree():
+		if lm == null or not mi.is_visible_in_tree() or mi.get_world_3d() != _vp.world_3d:
 			continue
 		if lm.get_shader_parameter("ink_tex") != _fx.out_tex:
 			lm.set_shader_parameter("ink_tex", _fx.out_tex)
@@ -315,7 +335,7 @@ func _sync() -> void:
 	var want: Vector2i = get_viewport().size
 	if _vp.size != want:
 		_vp.size = want
-	RenderingServer.global_shader_parameter_set("ink_view_h", float(want.y))     # (ink_backing.gdshader)
+	_back_m.set_shader_parameter("ink_view_h", float(want.y))
 	if _owner_vp and _owner_vp.size != want:
 		_owner_vp.size = want
 	for c in [_cam, _owner_cam]:

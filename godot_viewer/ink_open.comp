@@ -40,7 +40,7 @@ layout(push_constant, std430) uniform Params {
 	float fade_full;    // px: a line this thick on screen or more is drawn fully ...
 	float fade_gone;    // ... this thin or less not at all (both 0: no fade)
 	float has_owner;    // 1: line pixels take the owner view's colour
-	float pad0;
+	float ortho;        // 1: an orthographic camera (a stat card portrait's): a line's width doesn't shrink with depth
 	float pad1;
 	float pad2;
 } p;
@@ -64,6 +64,9 @@ float index_at(ivec2 q, out bool clean) {
 }
 
 float line_px(float stored) {
+	if (p.ortho > 0.5) {
+		return p.width * p.p11 * p.size.y * 0.5;     // (p11: 2 / the view's height in metres)
+	}
 	float z = p.pwz / (stored + p.pzz);
 	return p.width * p.p11 * p.size.y * 0.5 / max(z, 0.01);
 }

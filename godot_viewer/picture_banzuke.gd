@@ -166,6 +166,10 @@ func _ready() -> void:
 	_build_page()
 	world = Node3D.new()
 	fig_vp.add_child(world)
+	# the print look draws its own outlines (_flatten pulls the hulls toward the ink), so
+	# its figures are built with plain hulls rather than ink (ink_auto.gd)
+	var ink_was := Style.ink_on
+	Style.ink_on = Style.ink_on and not inked
 	var height := _populate(entries, bodies)
 	# the gyoji down the middle, the last level with the bottom row, ROW_H
 	# apart as the rows are; the arena fills the column above them. English:
@@ -178,6 +182,7 @@ func _ready() -> void:
 		var y := g_low + (gyoji.size() - 1 - i) * g_step
 		var name := str(g["name"]).to_upper() if english else str(g["kanji"])
 		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name)
+	Style.ink_on = ink_was
 	if inked:
 		_flatten(world)
 

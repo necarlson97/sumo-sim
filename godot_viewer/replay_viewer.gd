@@ -236,18 +236,9 @@ func _ready() -> void:
 		return
 	get_tree().root.theme = Style.theme()
 	var user_args := OS.get_cmdline_user_args()
-	# bodies' outlines opened in a view of their own (ink_view.gd); embedded viewers (the
-	# replay grid's cells, the announcer's, the labs') keep plain hulls
-	Style.ink_on = RenderingServer.get_rendering_device() != null
-	for a in user_args:
-		if a.begins_with("--ink-soft="):     # the ink's blur, px (0 none)
-			Style.ink_soft = float(a.get_slice("=", 1))
-		elif a.begins_with("--ink-width="):     # the ink's width, times the hull's
-			Style.ink_width = float(a.get_slice("=", 1))
-		elif a.begins_with("--ink-tone="):     # the ink's colour toward the part's own, 0..1
-			Style.ink_tone = float(a.get_slice("=", 1))
-		elif a.begins_with("--ink-rim="):     # inked bodies' pale rim (toon.gdshader rim)
-			Style.ink_rim = float(a.get_slice("=", 1))
+	# bodies' outlines opened in a view of their own (ink_view.gd): ink_auto.gd turns it on
+	# (and reads the --ink* flags); every replay viewer, embedded ones too, makes its world's
+	# ink view itself (below), so its parts' ink dups exist before skin.gd looks for them
 	var snipper := preload("res://snip.gd").new()     # F8: snip a region (snip.gd); there in stills too, for its key hint
 	snipper.name = "Snip"
 	snipper.viewer = self
@@ -980,7 +971,7 @@ func _build(data: Dictionary, path: String) -> bool:
 	for pre in kinds:     # each wrestler's (or prop's) parts share one top-down gradient
 		Look.figure((kinds[pre] as Dictionary).values().map(func(e): return e[0]))
 	_build_faces(data, breath_pivots)
-	if Style.ink_on and not has_node("InkView"):
+	if Style.ink_on and cam != null and not has_node("InkView") and InkView.view_for(get_tree(), get_viewport().find_world_3d()) == null:
 		var iv := InkView.new()     # (it stays across replays: it picks up every inked part as it comes)
 		iv.name = "InkView"
 		add_child(iv)
