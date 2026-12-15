@@ -76,7 +76,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from sumo import difficulty as difficulty_mod  # noqa: E402
 from sumo import run_dirs  # noqa: E402
 from sumo.full_speed import lower_priority  # noqa: E402,F401  (importers: sumo.full_speed)
-from sumo.runs import (current_ladder_run, default_run, newest_run, parse_ok, parse_run,  # noqa: E402,F401
+from sumo.runs import (current_ladder_run, default_run, env_names, env_now, newest_run, parse_ok, parse_run, run_env,  # noqa: E402,F401
                        run_info, run_spec)
 from sumo.stages import CURRICULUM  # noqa: E402
 
@@ -157,6 +157,42 @@ def shown_goal(stage) -> str:
     return mode
 
 
+# The body, the leg IK, the crouch table, ... are $SUMO_* switches read once at import (sumo/runs.py
+# env_names), so the episodes are played in a child process started with the followed run's own
+# (runs.run_env): the child exits with RESTART when the run it follows wants others, and this one,
+# the supervisor (the pid live.ps1 knows), starts it again under them.
+CHILD = "SUMO_LIVE_PARENT"
+RESTART = 75
+
+
+def supervise(args) -> None:
+    import subprocess
+    from sumo import ladder_pid
+    names = env_names()
+    me = f"{os.getpid()}:{ladder_pid.start_token(os.getpid())}"
+    while True:
+        run = args.run or default_run(args.which)
+        want = run_env(run, names) if run else {}
+        env = {k: v for k, v in os.environ.items() if k not in names}
+        env.update(want)
+        env[CHILD] = me
+        print(f"{time.strftime('%H:%M:%S')}  playing {run or '(no run yet)'} under "
+              f"{' '.join(f'{k}={v}' for k, v in want.items()) or 'no switches'}", flush=True)
+        code = subprocess.call([sys.executable, "-u", os.path.abspath(__file__)] + sys.argv[1:], env=env)
+        if code != RESTART:
+            sys.exit(code)
+
+
+def parent_alive() -> bool:
+    from sumo import ladder_pid
+    try:
+        pid, tok = os.environ[CHILD].split(":")
+        now = ladder_pid.start_token(int(pid))
+        return now is not None and (tok == "None" or str(now) == tok)
+    except (KeyError, ValueError):
+        return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default=None, help="run folder to follow (default: a running ladder's rung, else the "
@@ -175,6 +211,8 @@ def main():
     ap.add_argument("--fail-search", type=float, default=90.0,
                     help="fails-only mode: seconds to look for a failure before sending a pass anyway")
     args = ap.parse_args()
+    if not os.environ.get(CHILD):
+        return supervise(args)
 
     lower_priority()
     import torch
@@ -200,6 +238,8 @@ def main():
     episode = 0
     search = None                  # fails only: {"t0": start, "skipped": passes thrown away}
     seeds = random.Random()
+    env_keys = env_names()
+    env_mine = env_now(env_keys)
     while True:
         run = args.run or default_run(args.which)
         zp = os.path.join(run_dirs.path(run), f"{args.which}.zip") if run else None
@@ -209,6 +249,11 @@ def main():
             alt = os.path.join(os.path.dirname(zp), "latest.zip")
             if os.path.exists(alt):
                 zp = alt
+        if not parent_alive():
+            return                       # the supervisor was killed (live.ps1's Stop-Process): go too
+        if run and run_env(run, env_keys) != env_mine:
+            print(f"{run} trained under {run_env(run, env_keys) or 'no switches'}: restarting under them", flush=True)
+            sys.exit(RESTART)
         if not zp or not os.path.exists(zp):
             print(f"waiting for {zp or 'a run'} ...", flush=True)
             time.sleep(10)
