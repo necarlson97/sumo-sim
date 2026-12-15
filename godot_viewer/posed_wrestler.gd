@@ -181,6 +181,50 @@ func reach(other) -> void:
 			# else keep the shin's orientation (a hooking foot)
 
 
+## Turn the head on its neck so the face looks at `tgt` (world), as far as the neck
+## allows: the shortest turn from where the pose had the face (so the head never rolls
+## over), then held to the neck's range in the chest's frame (NECK_*, config.py NECK's
+## joints in poses.gd's angles), widened to take in the posed angle: a pose already past
+## the range is never pulled back, the look only kept from going further. Only the head
+## moves, so hands placed on the body stay.
+const NECK_FLEX := Vector2(-51.6, 45.8)    # degrees, + tips the head back (chin up): -neck_flex's range
+const NECK_LAT := 34.4                     # degrees either way, neck_lat
+const NECK_TWIST := 68.8                   # degrees either way, neck_twist
+
+func look_toward(tgt: Vector3) -> void:
+	var head: Node3D = parts.get("head")
+	if head == null or not geoms.has("head"):
+		return
+	var ball: Node3D = geoms["head"][0]
+	var b0 := head.global_basis.orthonormalized()
+	var f0 := b0.x.normalized()
+	var posed := _neck_angles(head.basis)
+	for i in 4:     # the face's centre swings with the head, so aim again from where it went
+		var dir := (tgt - ball.global_position).normalized()
+		if f0.dot(dir) < -0.999:
+			return
+		head.global_basis = Basis(Quaternion(f0, dir)) * b0
+		head.basis = _neck_clamped(head.basis, posed)
+
+
+## A head's rotation in the chest's frame as poses.gd's (flex, lat, twist) degrees:
+## Rz(flex) Rx(lat) Ry(twist), read back as pose_library.gd _angles_of does.
+static func _neck_angles(m: Basis) -> Vector3:
+	m = m.orthonormalized()
+	return Vector3(rad_to_deg(atan2(-m.y.x, m.y.y)), rad_to_deg(asin(clampf(m.y.z, -1.0, 1.0))),
+		rad_to_deg(atan2(-m.x.z, m.z.z)))
+
+
+## `m` held to the neck's range, each limit widened to take in `posed`'s angle.
+static func _neck_clamped(m: Basis, posed: Vector3) -> Basis:
+	var a := _neck_angles(m)
+	var flex := clampf(a.x, minf(NECK_FLEX.x, posed.x), maxf(NECK_FLEX.y, posed.x))
+	var lat := clampf(a.y, minf(-NECK_LAT, posed.y), maxf(NECK_LAT, posed.y))
+	var twist := clampf(a.z, minf(-NECK_TWIST, posed.z), maxf(NECK_TWIST, posed.z))
+	return Basis(Vector3(0, 0, 1), deg_to_rad(flex)) * Basis(Vector3(1, 0, 0), deg_to_rad(lat)) \
+		* Basis(Vector3(0, 1, 0), deg_to_rad(twist))
+
+
 ## The joint rotation for `part`: from the spec's "j", or the neutral pose.
 func _joint(joints: Dictionary, part: String) -> Basis:
 	var side := 0.0

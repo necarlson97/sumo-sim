@@ -16,6 +16,9 @@ extends Node3D
 ## the lens and dollies to keep the anchor's framing (a dolly zoom: only the perspective
 ## changes), Home resets the camera, H hides the readout, P prints its flags (and copies them).
 ## R reloads the poses from poses.gd (after a Save in the library).
+## L (or `--look-at=0`) toggles the two looking at each other: each head turned on its
+## neck toward the other's (posed_wrestler.gd look_toward), over the posed head angle,
+## which off shows (the library always edits and saves the posed angle).
 
 const Style = preload("res://style.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -40,6 +43,7 @@ var cam_focal := 98.0          # mm, full-frame equivalent (vertical fov 14°)
 var cam_target := Vector3(0.35, 0.82, 0.0)
 var _home := []
 var readout: Label
+var look_on := true            # heads turned to look at each other
 
 const FRAME_H := 24.0           # mm, a full-frame sensor's height
 const FOCAL_RANGE := Vector2(12.0, 1200.0)
@@ -68,6 +72,8 @@ func _ready() -> void:
 			cam_target = Vector3(float(v[0]), float(v[1]), float(v[2]))
 		elif arg == "--side":
 			side = true
+		elif arg.begins_with("--look-at="):
+			look_on = arg.substr(10) not in ["0", "off", "false"]
 		elif arg == "--reload-test":
 			_reload()
 	if side:
@@ -119,6 +125,18 @@ func _pose_all() -> void:
 				j[part] = pose[part]
 		var stand: float = bodies[id]["p"][0][1]     # the pelvis's standing height (the export's frame)
 		figures[id].place({"at": SPOTS[id][0], "yaw": SPOTS[id][1], "y": stand + shift.y, "shift": shift, "j": j})
+	if look_on:
+		_look_at_each_other()
+
+
+## Each head turned toward the other's; a second round settles the pair (each aim
+## moves the head the other aims at).
+func _look_at_each_other() -> void:
+	var ids: Array = figures.keys()
+	for round in 2:
+		for i in ids.size():
+			var other = figures[ids[1 - i]]
+			figures[ids[i]].look_toward((other.geoms["head"][0] as Node3D).global_position)
 
 
 ## Read poses.gd again (the pose library saved it) and re-pose.
@@ -157,8 +175,8 @@ func _update_camera() -> void:
 	cam.position = cam_target + Vector3(cos(p) * sin(y), sin(p), cos(p) * cos(y)) * cam_dist
 	cam.look_at(cam_target, Vector3.UP)
 	if readout:
-		readout.text = "%d mm  ·  %.1f m  ·  %s\nmiddle drag: anchor   ctrl+wheel: lens   shift+wheel: dolly zoom   P: copy flags   Home: reset" \
-			% [roundi(cam_focal), cam_dist, _flags()]
+		readout.text = "%d mm  ·  %.1f m  ·  %s\nmiddle drag: anchor   ctrl+wheel: lens   shift+wheel: dolly zoom   P: copy flags   Home: reset   L: look at each other (%s)" \
+			% [roundi(cam_focal), cam_dist, _flags(), "on" if look_on else "off"]
 
 
 ## The command-line flags that put the camera where it is now.
@@ -222,6 +240,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_R:
 				_reload()
+			KEY_L:
+				look_on = not look_on
+				_pose_all()
+				_update_camera()      # (the readout)
 			KEY_HOME:
 				cam_yaw = _home[0]
 				cam_pitch = _home[1]
