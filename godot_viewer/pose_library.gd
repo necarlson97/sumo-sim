@@ -13,12 +13,13 @@ extends Control
 ##           "pose", else one picked from their id)
 ## Click a portrait in either grid to open it in the pose view.
 ##
-## Drag a hand, foot, the head, elbow or knee hint (the see-through balls) or the belt
+## Drag a hand, foot, the head, elbow, knee or shoulder hint (the see-through balls) or the belt
 ## (mawashi) in the big portrait: it lights up
 ## under the pointer, follows it across a plane facing the camera (two-bone IK
 ## bends the arm or leg; the belt shifts the pelvis while the feet stay
 ## planted; a hint swings its elbow / knee round to face it, the hand or
-## ankle held still; a foot pushed into the clay is laid flat on it), and
+## ankle held still; a shoulder hint swings the collarbone (poses.gd "clavicle",
+## sumo/girdle.py: lift and forward, within its range), the hand held still; a foot pushed into the clay is laid flat on it), and
 ## letting go rounds the angles and saves poses.gd.
 ##
 ## Editing works on a copy of poses.gd's POSES (Poses.live), so every portrait
@@ -45,9 +46,10 @@ const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
 const AnnouncerEditor = preload("res://announcer_editor.gd")
 
-const PARTS := ["pelvis_shift", "pelvis", "abdomen", "chest", "head", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
+const PARTS := ["pelvis_shift", "pelvis", "abdomen", "chest", "head", "clavicle_l", "clavicle_r", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
 	"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]
-const GROUPS := [["pelvis_shift", "pelvis", "abdomen", "chest", "head"], ["upper_arm", "forearm"], ["thigh", "shin", "foot"]]
+const GROUPS := [["pelvis_shift", "pelvis", "abdomen", "chest", "head"], ["clavicle", "upper_arm", "forearm"], ["thigh", "shin", "foot"]]
+const ARM := ["clavicle", "upper_arm", "forearm"]     # what an arm drag mirrors
 const TORSO := ["pelvis_shift", "pelvis", "abdomen", "chest", "head"]   # no sides
 const AXES := ["flex", "abduct", "twist"]
 const CARD_PX := Vector2i(300, 372)        # stat_card.gd PORTRAIT_SIZE
@@ -97,6 +99,14 @@ func _ready() -> void:
 	bodies = _read_json("../data/museum_bodies.json")["wrestlers"]
 	ids = bodies.keys()
 	ids.sort()
+	# posed scenes' bodies (scripts/scene_bodies.py), listed after the roster
+	var scene = _read_json("../data/scene_bodies.json")
+	if scene is Dictionary:
+		var extra: Array = scene["wrestlers"].keys()
+		extra.sort()
+		for id in extra:
+			bodies[id] = scene["wrestlers"][id]
+			ids.append(id)
 	Poses.live = Poses.POSES.duplicate(true)
 	saved = Poses.POSES.duplicate(true)
 	pose = Poses.names()[0]
@@ -196,6 +206,11 @@ func _show() -> void:
 		announcer.visible = false
 		spectators.open("sheet" if mode == "spectators_sheet" else "pose", shot)
 		return
+	# a scene's pose ("scene_<body id>") is edited on its own body
+	var own := Poses.scene_body(pose)
+	if mode == "pose" and bodies.has(own) and wid != own:
+		wid = own
+		_sync_pickers()
 	_row.visible = true
 	announcer.visible = false
 	spectators.visible = false
@@ -209,6 +224,8 @@ func _show() -> void:
 		"roster":
 			var cells: Array = []
 			for id in ids:
+				if bodies[id].get("scene", false):
+					continue
 				var a := _card_pose(id)
 				var b := _card_pose(id, "b_")
 				var sub := a.capitalize() + ("" if a == b else "  (b_: %s)" % b.capitalize())
@@ -318,6 +335,7 @@ const GRABS := {
 	"hand_l": ["upper_arm_l", "forearm_l"], "hand_r": ["upper_arm_r", "forearm_r"],
 	"foot_l": ["thigh_l", "shin_l"], "foot_r": ["thigh_r", "shin_r"],
 	"elbow_l": ["upper_arm_l", "forearm_l"], "elbow_r": ["upper_arm_r", "forearm_r"],
+	"shoulder_l": ["clavicle_l", "upper_arm_l"], "shoulder_r": ["clavicle_r", "upper_arm_r"],
 	"knee_l": ["thigh_l", "shin_l"], "knee_r": ["thigh_r", "shin_r"],
 	"head": ["chest", "head"],
 	"mawashi": [],
@@ -398,12 +416,15 @@ func _add_ground() -> void:
 
 
 ## See-through spheres on the elbows and knees, drawn over the body so they
-## show even behind it, riding on the forearm / shin.
+## show even behind it, riding on the forearm / shin; and on the shoulders,
+## riding on the upper arm at the joint the collarbone carries.
 func _add_hints() -> void:
 	_hints = {}
-	for kind in ["elbow_l", "elbow_r", "knee_l", "knee_r"]:
+	for kind in ["elbow_l", "elbow_r", "knee_l", "knee_r", "shoulder_l", "shoulder_r"]:
 		var lower: String = GRABS[kind][1]
-		var r: float = float(big.geoms[lower][1]["size"][0]) * 1.25
+		if not big.parts.has(lower):
+			continue
+		var r: float = float(big.geoms[lower][1]["size"][0]) * (0.8 if kind.begins_with("shoulder") else 1.25)
 		var mat := StandardMaterial3D.new()
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -549,6 +570,15 @@ func _drag_to(px: Vector2) -> void:
 		var s := kind.substr(4)
 		_solve_leg(p, s, _drag["ankle" + s], (_drag["held"] as Vector3) + delta)
 		_mirror(p, ["thigh", "shin", "foot"], s)
+	elif kind.begins_with("shoulder"):
+		var s := kind.substr(8)
+		_swing_clavicle(p, s, (_drag["held"] as Vector3) + delta)
+		var hand: MeshInstance3D = big.geoms["hand" + s][0]
+		_ik(big.parts["upper_arm" + s], big.parts["forearm" + s], func() -> Vector3: return hand.global_position,
+			_drag["hand" + s], Vector3(-1, -0.3, -0.4 if s == "_l" else 0.4))   # the hand stays put
+		for part in ["upper_arm" + s, "forearm" + s]:
+			_set_part(p, part, _angles_of(big.parts[part], part))
+		_mirror(p, ARM, s)
 	elif kind.begins_with("elbow"):
 		var s := kind.substr(5)
 		var chain: Array = GRABS[kind]
@@ -557,7 +587,7 @@ func _drag_to(px: Vector2) -> void:
 			_drag["hand" + s], Vector3(-1, -0.3, -0.4 if s == "_l" else 0.4), (_drag["held"] as Vector3) + delta)
 		for part in chain:
 			_set_part(p, part, _angles_of(big.parts[part], part))
-		_mirror(p, ["upper_arm", "forearm"], s)
+		_mirror(p, ARM, s)
 	elif kind == "head":
 		_bend_spine((_drag["held"] as Vector3) + delta)
 		for part in GRABS[kind]:
@@ -570,14 +600,44 @@ func _drag_to(px: Vector2) -> void:
 			(_drag["held"] as Vector3) + delta, Vector3(-1, -0.3, -0.4 if s == "_l" else 0.4))   # elbows back, out
 		for part in chain:
 			_set_part(p, part, _angles_of(big.parts[part], part))
-		_mirror(p, ["upper_arm", "forearm"], s)
+		_mirror(p, ARM, s)
 	big.repose()
-	if not (kind.begins_with("hand") or kind.begins_with("elbow") or kind == "head"):
+	if not (kind.begins_with("hand") or kind.begins_with("elbow") or kind.begins_with("shoulder") or kind == "head"):
 		for s in ["_l", "_r"]:
 			_floor(p, s)
 		big.repose()
 	_load_editor(false)
 	_titles()
+
+
+## Swing collarbone `s` so its shoulder joint comes as near `tgt` as its range lets it
+## (girdle.solve's Gauss-Newton on lift / forward, clamped), and store its angles.
+func _swing_clavicle(p: Dictionary, s: String, tgt: Vector3) -> void:
+	var clav: Node3D = big.parts["clavicle" + s]
+	var arm: Node3D = big.parts["upper_arm" + s]
+	var x := Poses.clamp_clavicle(_angles(p, "clavicle" + s))
+	var at := func(v: Vector3) -> Vector3:
+		_set_part(p, "clavicle" + s, v)
+		clav.basis = Poses.clavicle_basis_in(p, "clavicle" + s)
+		return arm.global_position
+	var eps := 0.05
+	for i in 8:
+		var f: Vector3 = at.call(x)
+		var r := tgt - f
+		var j0: Vector3 = (at.call(x + Vector3(eps, 0, 0)) - at.call(x - Vector3(eps, 0, 0))) / (2.0 * eps)
+		var j1: Vector3 = (at.call(x + Vector3(0, eps, 0)) - at.call(x - Vector3(0, eps, 0))) / (2.0 * eps)
+		# 2x2 normal equations, damped (an angle at its limit has no gradient)
+		var a := j0.dot(j0) + 1e-7
+		var b := j0.dot(j1)
+		var d := j1.dot(j1) + 1e-7
+		var det := a * d - b * b
+		var g0 := j0.dot(r)
+		var g1 := j1.dot(r)
+		var step := Vector3((d * g0 - b * g1) / det, (a * g1 - b * g0) / det, 0)
+		x = Poses.clamp_clavicle(x + step)
+		if step.length() < 0.05:
+			break
+	at.call(x.round())
 
 
 ## Bend leg `s` ("_l" / "_r") to put its ankle at `ankle`, the foot keeping the
@@ -999,9 +1059,13 @@ wheel zoom  ·  Home reset view", 12, Style.INK_SOFT, 600))
 	editor = _panel(row, 360)
 	var ev := VBoxContainer.new()
 	ev.add_theme_constant_override("separation", 4)
-	editor.add_child(ev)
+	ev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ev_scroll := ScrollContainer.new()        # the rows outgrow a short window
+	ev_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	editor.add_child(ev_scroll)
+	ev_scroll.add_child(ev)
 	ev.add_child(Style.label("Joints  (degrees)", 18))
-	var drag_help := Style.label("Drag a hand, foot, the head or the belt in the portrait, or a blue ball to turn an elbow / knee; letting go saves to poses.gd. Dragging the belt keeps the feet planted.", 12, Style.INK_SOFT, 600)
+	var drag_help := Style.label("Drag a hand, foot, the head or the belt in the portrait, or a blue ball to turn an elbow / knee or move a shoulder; letting go saves to poses.gd. Dragging the belt keeps the feet planted.", 12, Style.INK_SOFT, 600)
 	drag_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	drag_help.custom_minimum_size.x = 330
 	ev.add_child(drag_help)
@@ -1025,6 +1089,11 @@ The feet stay planted."
 		elif part == "pelvis":
 			l.tooltip_text = "Turns the hips, in degrees. The feet stay planted."
 			l.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif part.begins_with("clavicle"):
+			l.tooltip_text = "The collarbone (sumo/girdle.py), in degrees: the shoulder lifted, then brought forward,
+about the sternoclavicular point. Range: lift %d..%d, forward %d..%d. The upper arm's angles are in its frame." \
+				% [Poses.CLAV_LIFT.x, Poses.CLAV_LIFT.y, Poses.CLAV_FWD.x, Poses.CLAV_FWD.y]
+			l.mouse_filter = Control.MOUSE_FILTER_STOP
 		l.custom_minimum_size.x = 92
 		grid.add_child(l)
 		var row_spins: Array = []
@@ -1037,6 +1106,12 @@ The feet stay planted."
 			s.select_all_on_focus = true
 			if part == "pelvis_shift":
 				s.tooltip_text = ["forward (m)", "up (m)", "to the wrestler's right (m)"][i]
+			elif part.begins_with("clavicle"):
+				var lim: Vector2 = [Poses.CLAV_LIFT, Poses.CLAV_FWD, Vector2.ZERO][i]
+				s.min_value = lim.x
+				s.max_value = lim.y
+				s.editable = i < 2
+				s.tooltip_text = ["lift (°)", "forward (°)", "(none)"][i]
 			var pn: String = part
 			s.value_changed.connect(func(v: float) -> void: _on_spin(pn, v))
 			grid.add_child(s)
@@ -1107,6 +1182,8 @@ func _button(parent: Control, text: String, f: Callable) -> void:
 func _fill_pose_list() -> void:
 	var count := {}
 	for id in ids:
+		if bodies[id].get("scene", false):
+			continue
 		var p := _card_pose(id)
 		count[p] = count.get(p, 0) + 1
 	pose_list.clear()

@@ -104,6 +104,8 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 		if not n.begins_with(prefix):
 			continue
 		var part := n.trim_prefix(prefix)
+		if part.begins_with("clavicle"):     # a girdle replay's collarbones: posed by add_clavicles below
+			continue
 		var q: Array = frame0["q"][i]
 		var p: Array = frame0["p"][i]
 		world[part] = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(p[0], p[1], p[2]))
@@ -123,6 +125,10 @@ func _build_body(data: Dictionary, prefix: String, info: Dictionary, root: Node3
 			root.add_child(node)
 			node.position = Poses.offset(pose_name)
 			node.basis = Poses.basis(pose_name, part)
+	Poses.add_clavicles(parts)
+	for side in ["_l", "_r"]:
+		if parts.has("clavicle" + side):
+			parts["clavicle" + side].basis = Poses.clavicle_basis(pose_name, "clavicle" + side)
 
 	var pivots: Array = []
 	var kinds := geoms        # geom kind -> [MeshInstance3D, geom], for the hair
@@ -256,6 +262,8 @@ func repose(pose := "") -> void:
 	for part in parts:
 		if PARENT.has(part) and part != "abdomen":   # the abdomen is posed every frame
 			parts[part].basis = Poses.basis(pose_name, part)
+		elif part.begins_with("clavicle"):
+			parts[part].basis = Poses.clavicle_basis(pose_name, part)
 	if parts.has("pelvis"):
 		parts["pelvis"].position = Poses.offset(pose_name)
 		parts["pelvis"].basis = Poses.basis(pose_name, "pelvis")

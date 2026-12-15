@@ -745,6 +745,19 @@ unless the wrestler's roster file sets `"pose"`, so one wrestler can show two.
 The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
 seeded archipelago with each stable's dot and the subway, seen tilted: land
 `world_terrain.gdshader`, sea `world_ocean.gdshader`, everything drawn over it
+Poses named `scene_<body id>` belong to a posed scene's body (`data/scene_bodies.json`, from
+`scripts\scene_bodies.py`, which builds them under the new-body switches): cards never pick them, the
+library lists those bodies after the roster (not in its roster grid) and opens such a pose on its own body.
+The first is the stare-down, `res://stare_down.tscn` (`stare_down.gd`: a 1.81 m 287 kg wrestler crouched
+over his knees glaring at a 1.86 m 127 kg one with his fists down, after the famous shikiri photo), which
+only places `scene_stare_heavy` / `scene_stare_lean` at its `SPOTS` (R re-reads poses.gd after a Save;
+`-- --side` a profile; `--shot= --yaw= --pitch= --dist= --look= --focal=MM` (full-frame equivalent; or
+`--fov=`); middle drag moves the anchor, Ctrl+wheel the lens, Shift+wheel a dolly zoom, P copies the camera's flags). posed_wrestler.gd takes a
+poses.gd pose as `"j"` (its `pelvis` too) plus `"shift"` (the pelvis_shift).
+Poses can lift and bring forward the collarbone (`"clavicle"` / `_l` / `_r`: Vector3(lift, forward, 0)
+degrees, `sumo/girdle.py`'s joints and range; the upper arm's angles are then in its frame, as in the
+physics): `Poses.add_clavicles` puts the pivot into portrait.gd's and posed_wrestler.gd's bodies, and the
+pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls.
 (lines, rides, rings, dots, smoke, clouds, boat wakes, whale spouts, island and sea names curved
 along paths from `sumo/worldlabels.py` (English names like "Fire Turtle" over each island, kanji under
 it; the sea's English up top, kanji below, off-white; sans live, Yuji Syuku on the print), islands in a shade of the sea's blue, rippled as if under the

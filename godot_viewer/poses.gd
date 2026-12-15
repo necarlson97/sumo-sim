@@ -113,6 +113,19 @@ const POSES := {
 		"thigh_l": Vector3(144, 65, 92), "shin_l": Vector3(25, 0, 0), "foot_l": Vector3(41, 26, -159),
 		"thigh_r": Vector3(63, 51, -45), "shin_r": Vector3(-74, 0, 0), "foot_r": Vector3(36, 2, -18),
 	},
+	"scene_stare_heavy": {
+		"pelvis_shift": Vector3(-0.001, -0.425, 0.003), "pelvis": Vector3(-42, 0, 0), "abdomen": Vector3(-8, 0, 0), "chest": Vector3(2, -7, -4), "head": Vector3(40, 1, 5),
+		"clavicle_l": Vector3(3, 0, 0), "upper_arm_l": Vector3(-22, 73, -2), "forearm_l": Vector3(100, 0, 0),
+		"clavicle_r": Vector3(23, -14, 0), "upper_arm_r": Vector3(23, 43, -69), "forearm_r": Vector3(72, 0, 0),
+		"shin": Vector3(-97, 0, 0),
+		"thigh_l": Vector3(124, 55, -2), "foot_l": Vector3(12, -9, -25),
+		"thigh_r": Vector3(125, 55, -1), "foot_r": Vector3(11, -7, -25),
+	},
+	"scene_stare_lean": {
+		"pelvis_shift": Vector3(0, -0.513, 0), "pelvis": Vector3(-62, 0, 0), "abdomen": Vector3(-14, 0, 0), "chest": Vector3(-11, 2, 0), "head": Vector3(80, 1, 0),
+		"clavicle": Vector3(-2, 12, 0), "upper_arm": Vector3(90, 51, -88), "forearm": Vector3(88, 0, 0),
+		"thigh": Vector3(135, 38, 5), "shin": Vector3(-124, 0, 0), "foot": Vector3(48, -5, -17),
+	},
 }
 
 
@@ -129,11 +142,73 @@ static func names() -> Array:
 	return table().keys()
 
 
+## The collarbone (sumo/girdle.py, $SUMO_GIRDLE): "clavicle" / "clavicle_l" / "clavicle_r" is
+## Vector3(lift, forward, 0) in degrees: the shoulder joint swung about the sternoclavicular
+## point, up (girdle_elev) and forward (girdle_prot), within girdle.RANGE. The upper arm's
+## angles are then in the collarbone's frame, as in the physics. add_clavicles() puts the
+## pivot into a posed body (portrait.gd, posed_wrestler.gd).
+const SC := Vector3(0.08, 0.22, -0.03)        # girdle.SC in Godot's chest frame (left side), x k
+const CLAV_LIFT := Vector2(-5.7, 22.9)        # degrees, girdle.RANGE["girdle_elev"]
+const CLAV_FWD := Vector2(-14.3, 22.9)        # degrees, girdle.RANGE["girdle_prot"]
+const HEAD_OVER_CHEST := 0.30                 # x k: the head body's offset over the chest's (body.py)
+
+
+static func clamp_clavicle(v: Vector3) -> Vector3:
+	return Vector3(clampf(v.x, CLAV_LIFT.x, CLAV_LIFT.y), clampf(v.y, CLAV_FWD.x, CLAV_FWD.y), 0.0)
+
+
+## The collarbone's turn for `part` ("clavicle_l" / "clavicle_r") in a pose's dictionary.
+static func clavicle_basis_in(pose: Dictionary, part: String) -> Basis:
+	var s := 1.0 if part.ends_with("_l") else -1.0
+	var v: Vector3 = clamp_clavicle(pose.get(part, pose.get("clavicle", Vector3.ZERO)))
+	return Basis(Vector3(1, 0, 0), deg_to_rad(v.x) * s) * Basis(Vector3(0, 1, 0), -deg_to_rad(v.y) * s)
+
+
+static func clavicle_basis(pose_name: String, part: String) -> Basis:
+	return clavicle_basis_in(table().get(pose_name, {}), part)
+
+
+## Hang each upper arm in `parts` (part name -> Node3D, the arms children of the chest)
+## from a new "clavicle_l" / "_r" node at the sternoclavicular point. Unturned, nothing moves.
+static func add_clavicles(parts: Dictionary) -> void:
+	if not (parts.has("chest") and parts.has("head")) or parts.has("clavicle_l"):
+		return
+	var k: float = (parts["head"] as Node3D).position.length() / HEAD_OVER_CHEST
+	for side in ["_l", "_r"]:
+		var arm: Node3D = parts.get("upper_arm" + side)
+		if arm == null:
+			continue
+		var sc := Vector3(SC.x, SC.y, SC.z * (1.0 if side == "_l" else -1.0)) * k
+		var clav := Node3D.new()
+		clav.name = "clavicle" + side
+		(parts["chest"] as Node3D).add_child(clav)
+		clav.position = sc
+		arm.get_parent().remove_child(arm)
+		clav.add_child(arm)
+		arm.position -= sc
+		parts["clavicle" + side] = clav
+
+
+## Poses named "scene_<body id>" belong to a posed scene's body (data/scene_bodies.json,
+## e.g. stare_down.tscn's): the pose library edits them on that body, and cards never
+## pick them.
+const SCENE := "scene_"
+
+
+static func scene_body(pose_name: String) -> String:
+	return pose_name.trim_prefix(SCENE) if pose_name.begins_with(SCENE) else ""
+
+
+## The poses a card can pick from (every pose but the scenes').
+static func card_names() -> Array:
+	return names().filter(func(n: String) -> bool: return not n.begins_with(SCENE))
+
+
 static func for_wrestler(w: Dictionary, id: String) -> String:
 	var p = w.get("pose")
 	if p is String and table().has(p):
 		return p
-	var all := names()
+	var all := card_names()
 	return all[absi(hash(id)) % all.size()]
 
 

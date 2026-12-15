@@ -63,6 +63,8 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 	var world := {}
 	var names: Array = entry["bodies"]
 	for i in names.size():
+		if str(names[i]).trim_prefix("a_").begins_with("clavicle"):   # posed by add_clavicles below
+			continue
 		var q: Array = entry["q"][i]
 		var pos: Array = entry["p"][i]
 		world[str(names[i]).trim_prefix("a_")] = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3])), Vector3(pos[0], pos[1], pos[2]))
@@ -79,6 +81,7 @@ func build(entry: Dictionary, p: String, geom_list: Array) -> void:
 			add_child(node)
 			node.position = (world[part] as Transform3D).origin
 	pelvis = parts["pelvis"]
+	Poses.add_clavicles(parts)
 
 	var pivots: Array = []
 	for g in geom_list:
@@ -135,7 +138,8 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------------- posing
 
-## Pass 1: root, joint angles, and (unless "y" is given) rest on the clay.
+## Pass 1: root, joint angles, and (unless "y" is given) rest on the clay. A poses.gd
+## pose fits in as "j" (its "pelvis" too) with "shift" its pelvis_shift (x, z used here).
 func place(s: Dictionary) -> void:
 	spec = s
 	var at: Vector2 = s.get("at", Vector2.ZERO)
@@ -146,8 +150,14 @@ func place(s: Dictionary) -> void:
 		* Basis(Vector3(0, 1, 0), deg_to_rad(s.get("turn", 0.0)))
 	var joints: Dictionary = s.get("j", {})
 	for part in parts:
-		if part != "pelvis":
+		if part.begins_with("clavicle"):
+			parts[part].basis = Poses.clavicle_basis_in(joints, part)
+		elif part != "pelvis":
 			parts[part].basis = _joint(joints, part)
+	if joints.has("pelvis"):           # a poses.gd pose's hip turn, on top of lean / roll / turn
+		pelvis.basis = pelvis.basis * _joint(joints, "pelvis")
+	var shift: Vector3 = s.get("shift", Vector3.ZERO)    # (forward, -, -left): a poses.gd pelvis_shift's level part
+	pelvis.position += Vector3(shift.x, 0, shift.z)
 	if not s.has("y"):
 		var skip := []
 		for eff in s.get("reach", {}):
