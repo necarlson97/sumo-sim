@@ -1,6 +1,8 @@
 """sumo.stages.drills: the strategy drills: Drills (the slots, their helps and judging), DrillsAll, LiftOnly."""
 from __future__ import annotations
 
+import os
+
 import mujoco
 import numpy as np
 
@@ -235,9 +237,18 @@ class Drills(ShikiriStart, OpponentStage):
     rhythm_w = 0.05
     rhythm_v = 1.0
     _rhythm_prev = None              # the hands' spots a step ago (rhythm pay)
-    swing_out = 0.5
+    # strike's elbows (since 2026-12-14): the help asks each elbow's swivel (wrestler.A_SWIVEL, action units: 0 hangs it
+    # down a little out, + out and up, - in) at `strike_swivel` while it strikes, and it's in the label; None leaves it
+    # to the policy. The swivel moves the elbow little (helped, 23 starts' worth of arm-steps near B: asked -1.2 rad ->
+    # elbow 15 cm under the shoulder, +1.2 -> 10 cm; the policy's own sat at ~0); what raised the elbows was the
+    # wind-up, the hand out at shoulder height. So the wind-up is lower and closer since then (`swing_up` 0.05 -> -0.1,
+    # `swing_out` 0.5 -> 0.35). Helped, the 23:00 checkpoint, eval bodies x 12 seeds: elbow over the shoulder on 23% of
+    # arm-steps near B before (37 / 60 wins), 16-17% after (41 / 60; 43 / 60 on fresh seeds); the swivel at -0.5
+    # changed nothing more (16%), the sweep held at chest height little (18 against 20%)
+    strike_swivel = 0.0
+    swing_out = 0.35
     swing_fwd = 0.1
-    swing_up = 0.05
+    swing_up = -0.1
     swing_side = 0.7
     swing_depth = 0.25
     swing_head_reach = 0.85
@@ -289,6 +300,7 @@ class Drills(ShikiriStart, OpponentStage):
     turn_label_types: tuple = ("pull",)
     turn_label_carry = 0.0
     arm_label_carry = 0.0            # (probes only: pull's arm label carried out, as turn_label_carry)
+    belt_label_carry = 0.0           # (probes only: belt's arm and grip label carried out)
     # the yank (`yank_types`, DrillsAll: pull_still, since 2026-12-13): each hand that holds them, and only
     # it, yanks on a beat: while the yank beat (`yank_beat`, `yank_hz` on episode time, A's beat input in
     # every such episode, as strike's) is in its first `yank_duty`, its target goes `yank_in` m toward me and
@@ -500,6 +512,12 @@ class Drills(ShikiriStart, OpponentStage):
     # (its grip dim carried out and imitated). The sticky belt moved every near flesh hold for the policy,
     # so no helped episode ever let go and grabbed again
     belt_letgo = 0
+    # belt's side grab (`belt_side`, $SUMO_BELT_SIDE until its A/B; sumo/belt_spots.py has the why): the hands'
+    # spots round the belt's side where B's belly, thighs and arms leave it clear, the label going round when
+    # the straight path is blocked; the grip label open on any hold off the belt, the let-go opening any such
+    # hold, and the sticky belt latching only free hands (no moving a flesh hold: the hand lets go, goes round)
+    belt_side = os.environ.get("SUMO_BELT_SIDE", "") not in ("", "0")
+    _belt_side = None
     # belt's B: `belt_stand_stage` (a stage name, "": the stage's own opponent, stand_perturbed) stands in
     # the standing belt episodes, and with `belt_adv_stop` (1: on) an advancing B stops walking once we
     # have touched and stands with it (no stage: the stage's own). stand_perturbed's B went over within
@@ -1066,6 +1084,10 @@ class Drills(ShikiriStart, OpponentStage):
                 prior[A_GRIP] = grip
                 src = "grip"
             self.label_help(env, a, prior, src)
+            if self.belt_label_carry and src == "belt" and prior is not None:
+                out = np.array(a, dtype=float)       # (the probe's oracle only: belt's label carried out)
+                on = ~np.isnan(prior)
+                out[on] = prior[on]
             prior = None
         if prior is None:
             env.me.grip_allow = None
@@ -1175,6 +1197,8 @@ class Drills(ShikiriStart, OpponentStage):
         prior = prior.copy()
         for h, g in enumerate(w.grips):
             near = g.body == body or w._hand_off(env.data, h, body, self.label_grip_near) <= self.label_grip_near
+            if self.belt_side and g.active and g.body != body:
+                near = False             # (side grab: a hold off the belt opens, however near it)
             prior[A_GRIP.start + h] = 1.0 if near else -1.0
         return prior
 
@@ -1395,7 +1419,11 @@ class Drills(ShikiriStart, OpponentStage):
         self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
-            env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True)
+            env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True,
+                                not self.belt_side)       # (side grab: no moving a flesh hold)
+        if self.belt_side:
+            from ..belt_spots import BeltSide
+            self._belt_side = BeltSide()
         self.cmd_world = {}
         self._prev = None
         self._hand_phi = Potential(self.gamma)
@@ -1503,7 +1531,10 @@ class Drills(ShikiriStart, OpponentStage):
         `hand_spread` m to A's left / right of B's midline (held within the capsule),
         then stepped back toward A by the capsule's radius and the hand's, less
         `hand_press`: a hand there just touches B's surface, not inside them. pull: raised
-        `pull_up` x the capsule's radius (the front-top of their shoulders)."""
+        `pull_up` x the capsule's radius (the front-top of their shoulders). belt with
+        `belt_side`: sumo/belt_spots.py's spots round the belt's side."""
+        if self.belt_side and self.slot == "belt" and self._belt_side is not None:
+            return self._belt_side.spots(env, self.hand_press)
         d, m = env.data, env.model
         g = self._spot_geom(env)
         c = d.geom_xpos[g].copy()
@@ -1540,7 +1571,7 @@ class Drills(ShikiriStart, OpponentStage):
         r = self.belt_snap * min(max(self.hand_hold_level(), 0.0), 1.0) if self.ep_type in self.snap_types else 0.0
         prior = np.full(len(out), np.nan)
         for h, g in enumerate(w.grips[:2]):
-            if g.active and g.body != body and w._hand_off(env.data, h, body, r) > r:
+            if g.active and g.body != body and (self.belt_side or w._hand_off(env.data, h, body, r) > r):
                 prior[A_GRIP.start + h] = -1.0
         if np.isnan(prior).all():
             return out
@@ -1581,6 +1612,8 @@ class Drills(ShikiriStart, OpponentStage):
         t0 = A_TARGETS.start
         u3 = np.array([u[0], u[1], 0.0])
         spots = self._hand_spots(env) + self._update_press(env, u) * u3
+        if self.belt_side and self.slot == "belt" and self._belt_side is not None:
+            spots = self._belt_side.approach(env, spots)      # (round B when the straight path is blocked)
         acts = {}                      # (strike: each stroke's hand target actions)
         if self.slot == "strike":      # each hand in turn, half a cycle in
             s = self.strike_beat(env)[0]          # the beat A sees (beat_obs)
@@ -1597,6 +1630,9 @@ class Drills(ShikiriStart, OpponentStage):
             pick = self._strike_choose(env, drive, acts, a)
             spots = np.array([kinds[self._kinds()[pick[h]]][h] for h in (0, 1)])
             prior[A_GRIP] = -1.0         # open hands
+            if self.strike_swivel is not None:
+                from ..wrestler import A_SWIVEL
+                prior[A_SWIVEL] = float(self.strike_swivel)
         pull = 0.0
         if self.slot == "pull":        # closed hands; once holding, the pull
             prior[A_GRIP] = 1.0
