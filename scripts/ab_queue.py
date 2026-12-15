@@ -73,6 +73,7 @@ import time
 ROOT = CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import sumo  # noqa: F401,E402  (opts this process and its workers out of power throttling)
+from sumo import ladder_pid  # noqa: E402  (job(): live.py / the viewer see the evals as work, not a dead ladder)
 
 Q = os.path.join(ROOT, "runs", "ab_queue")
 SWITCHES_FILE = os.path.join(Q, "switches.json")
@@ -501,6 +502,14 @@ def _eval_job(a):
     return ev["name"], row, res["success"]
 
 
+def ab_label(d: str) -> str:
+    """"A/B name" (or "A/B name probation") for runs/ab_queue/<name>[/probation]."""
+    d = os.path.normpath(d)
+    if os.path.basename(d) == "probation":
+        return f"A/B {os.path.basename(os.path.dirname(d))} probation"
+    return f"A/B {os.path.basename(d)}"
+
+
 def evaluate(d: str, evals: list, rows: dict, wrestler: str, workers=12) -> dict:
     """rows: {row: (model zip, switches)}. Results cached in d/evals/<eval>_<row>.json."""
     from concurrent.futures import ProcessPoolExecutor
@@ -514,9 +523,13 @@ def evaluate(d: str, evals: list, rows: dict, wrestler: str, workers=12) -> dict
                 jobs.append((ev, row, model, env_for(sw, wrestler), wrestler, out))
     if jobs:
         say(f"evaluating {len(jobs)} jobs")
-        with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as ex:
-            for name, row, s in ex.map(_eval_job, jobs):
+        what = f"{ab_label(d)}: evals {', '.join(e['name'] for e in evals)} on {', '.join(rows)}"
+        with ladder_pid.job("ab", f"{what} (0 of {len(jobs)})", runs=[os.path.basename(os.path.dirname(m))
+                                                                       for m, _ in rows.values()]) as jb, \
+                ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as ex:
+            for k, (name, row, s) in enumerate(ex.map(_eval_job, jobs), 1):
                 say(f"  {name} {row}: success {s:.3f}")
+                jb.update(what=f"{what} ({k} of {len(jobs)})")
     return {ev["name"]: {row: read_json(os.path.join(od, f"{ev['name']}_{row}.json")) for row in rows} for ev in evals}
 
 
@@ -531,7 +544,8 @@ def run_probes(d: str, probes: list, rows: dict, wrestler: str) -> dict:
                 if cmd[0].endswith(".py"):
                     cmd = [PY] + cmd
                 say(f"probe {pr['name']} {row}")
-                subprocess.run(cmd, cwd=ROOT, env=env_for(sw, wrestler))
+                with ladder_pid.job("ab", f"{ab_label(d)}: probe {pr['name']} on {row}"):
+                    subprocess.run(cmd, cwd=ROOT, env=env_for(sw, wrestler))
             out[pr["name"]][row] = read_json(js)
     return out
 
@@ -539,7 +553,8 @@ def run_probes(d: str, probes: list, rows: dict, wrestler: str) -> dict:
 def decide(d: str, script: str, results: dict) -> dict:
     rp = os.path.join(d, "results.json" if "rollback" not in results["rows"] else "probation_results.json")
     write_json(rp, results)
-    r = subprocess.run([PY, os.path.join(d, script), rp], cwd=ROOT, capture_output=True, text=True)
+    with ladder_pid.job("ab", f"{ab_label(d)}: deciding ({script})"):
+        r = subprocess.run([PY, os.path.join(d, script), rp], cwd=ROOT, capture_output=True, text=True)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):

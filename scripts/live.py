@@ -58,7 +58,9 @@ the run's, "stage_req" the request.
 
 live_status.json beside the replay says which run a ladder process is climbing
 right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
-second of it starting, moving on or stopping; the viewer's header icon shows it.
+second of it starting, moving on or stopping, and any evals running with no training
+behind them (ladder_pid.jobs(): the A/B queue's, the ladder's gate evals, probe.py); the
+viewer's header icon shows it (ring: training, hourglass: evaluating, skull: neither).
 """
 from __future__ import annotations
 
@@ -98,7 +100,8 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     """In a thread: keep `path` (live_status.json beside live.json) saying which run
     a live ladder process is climbing ({"ladder_run": run}, null with no ladder
     running; sumo/ladder_pid.py) and which runs any train.py is training now
-    ("training_runs", ladder or not), rewritten the moment that changes. The viewer
+    ("training_runs", ladder or not), and what else is busy without either ("jobs":
+    ladder_pid.job(), e.g. an A/B's evals), rewritten the moment that changes. The viewer
     compares them with the run its replay came from for the header icon."""
     import atexit
     import threading
@@ -108,12 +111,13 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
         last = ...
         while True:
             # the ladder's run, and every run a train.py is training now (ladder or not)
-            now = (ladder_pid.running(), ladder_pid.training_runs())
+            # and any other work with neither behind it (A/B evals, gate evals, probes: ladder_pid.job)
+            now = (ladder_pid.running(), ladder_pid.training_runs(), ladder_pid.jobs())
             if now != last:
                 tmp = path + ".tmp"
                 try:
                     with open(tmp, "w") as f:
-                        json.dump({"ladder_run": now[0], "training_runs": now[1]}, f)
+                        json.dump({"ladder_run": now[0], "training_runs": now[1], "jobs": now[2]}, f)
                     replace_retrying(tmp, path)
                     last = now
                 except OSError:

@@ -158,6 +158,7 @@ var live_poll := 0.0
 var live_meta := {}
 var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
 var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
+var live_jobs: Array = []      # live_status.json: evals etc. running without training (ladder_pid.job: kind, what, runs, since)
 var status_mtime := -1
 var key_row: HFlowContainer  # the footer's key buttons, venue / sound / save after them
 var goal_row: HFlowContainer # live mode: the stage's goals and request toggles, under the keys
@@ -1481,6 +1482,7 @@ func _read_live_status() -> void:
 	status_mtime = mtime
 	ladder_run = null
 	training_runs = []
+	live_jobs = []
 	if mtime == 0:
 		return
 	var json := JSON.new()
@@ -1489,6 +1491,8 @@ func _read_live_status() -> void:
 		ladder_run = json.data.get("ladder_run")
 		var tr = json.data.get("training_runs", [])
 		training_runs = tr if tr is Array else []
+		var jb = json.data.get("jobs", [])
+		live_jobs = jb if jb is Array else []
 	else:
 		status_mtime = -1          # caught mid-swap: read it again next poll
 
@@ -1560,7 +1564,16 @@ func _process(delta: float) -> void:
 	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
 	if live_path == "":
 		hud_icon.state = hud_icon.REPLAY
-	elif (ladder_run != null and str(ladder_run) == shown_run) or shown_run in training_runs:
+	elif shown_run in training_runs:
+		hud_icon.state = hud_icon.LIVE_TRAINING
+	elif live_jobs.size() > 0:     # not training, but evals are running (an A/B's, the gate's between chunks, a probe)
+		hud_icon.state = hud_icon.LIVE_BUSY
+		var lines := PackedStringArray()
+		for j in live_jobs:
+			if j is Dictionary:
+				lines.append("%s (since %s)" % [str(j.get("what", "?")), str(j.get("since", "?"))])
+		hud_icon.detail = "\n".join(lines)
+	elif ladder_run != null and str(ladder_run) == shown_run:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	else:
 		hud_icon.state = hud_icon.LIVE_IDLE
@@ -1568,6 +1581,7 @@ func _process(delta: float) -> void:
 		hud_icon.state = int(snip["status"])     # as the snip's window had it (its copy's folder has no live_status.json)
 	# the header pill's paper tinted by it: near-white green training, near-white red idle
 	var pill_bg: Color = {hud_icon.LIVE_TRAINING: Style.PAPER.lerp(Style.MINT, 0.3),
+		hud_icon.LIVE_BUSY: Style.PAPER.lerp(Style.BUTTER, 0.3),
 		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16)}.get(hud_icon.state, Style.PAPER)
 	(hud_pill.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = pill_bg
 	hud.text ="%.2f / %.2f s" % [minf(play_time, total), total]

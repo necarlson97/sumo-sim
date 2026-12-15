@@ -171,4 +171,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from sumo import ladder_pid      # (live.py / the viewer: a probe batch running, not nothing)
+    with ladder_pid.job("probe", "probe.py " + " ".join(sys.argv[1:])):
+        main()

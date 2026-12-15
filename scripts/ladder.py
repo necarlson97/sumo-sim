@@ -526,9 +526,19 @@ def eval_seeds(n: int, body: int = 0, start: int = 0) -> list[int]:
     return [10_000 + 1_000 * body + start + i for i in range(n)]
 
 
-def evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
-             body_difficulty: float | None = None, push_difficulty: float | None = None,
-             only: list[str] | None = None, start: int = 0) -> dict:
+def _model_run(model: str) -> str:
+    return os.path.basename(os.path.dirname(os.path.abspath(model)))
+
+
+def evaluate(stage: str, model: str, *a, **kw) -> dict:
+    """_evaluate() marked as work for live.py / the viewer (ladder_pid.job; a no-op in pool workers)."""
+    with ladder_pid.job("eval", f"{stage}: gate eval of {_model_run(model)}", runs=[_model_run(model)]):
+        return _evaluate(stage, model, *a, **kw)
+
+
+def _evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
+              body_difficulty: float | None = None, push_difficulty: float | None = None,
+              only: list[str] | None = None, start: int = 0) -> dict:
     """One batch of the gate's episodes for `model` on `stage`: `episodes` (default 20),
     from episode number `start` (later batches of a sequential gate, gate_test). With a
     body randomization `body_difficulty`: `episodes` (default `BODY_DR['episodes']`) per
@@ -915,7 +925,8 @@ def regression(rung) -> dict:
         else:
             todo.append(r["stage"])
     jobs = [(r["stage"], model) for r in earlier] + [(s, best_of(s)) for s in todo]
-    with ProcessPoolExecutor(max_workers=min(len(jobs), N_WORKERS)) as ex:
+    with ladder_pid.job("eval", f"{st}: regression check on {', '.join(r['stage'] for r in earlier)}",
+                        runs=[_model_run(model)]), ProcessPoolExecutor(max_workers=min(len(jobs), N_WORKERS)) as ex:
         results = list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in jobs]))
     mine = dict(zip([r["stage"] for r in earlier], results[:len(earlier)]))
     for s, res in zip(todo, results[len(earlier):]):
@@ -1151,7 +1162,9 @@ def adopt(rung, src: str):
 def _eval_many(stage_models: list[tuple[str, str]]) -> list[dict]:
     """Gate evals of (stage, model) pairs, each in its own process (as regression)."""
     from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), N_WORKERS))) as ex:
+    with ladder_pid.job("eval", "gate evals: " + ", ".join(f"{s} ({_model_run(m)})" for s, m in stage_models),
+                        runs=sorted({_model_run(m) for _, m in stage_models})), \
+            ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), N_WORKERS))) as ex:
         return list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in stage_models]))
 
 

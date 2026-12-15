@@ -144,3 +144,90 @@ def training_runs() -> list[str]:
         if trainer_alive(d):
             out.append(os.path.basename(d))
     return sorted(set(out))
+
+
+# ---------------------------------------------------------------------- other jobs
+# Work with no train.py and no ladder behind it that live.py should still report (the
+# viewer's header icon: "evaluating" rather than "nothing running"): the A/B queue's evals,
+# probes and decisions, the ladder's gate evals between chunks, probe.py batches.
+# runs/_live/jobs/<pid>_<n>.json ({"pid", "started", "kind", "what", "runs", "since"}),
+# written on entering job() and removed on leaving it (a killed process's file is dropped by
+# the next jobs() that finds the process gone).
+JOBS = os.path.join(run_dirs.LIVE, "jobs")
+_job_n = 0
+
+
+class Job:
+    """job()'s handle: update(what=...) rewrites the line the viewer shows (e.g. progress)."""
+
+    def __init__(self, path: str, d: dict):
+        self.path, self.d = path, d
+
+    def update(self, **kw) -> None:
+        self.d.update(kw)
+        self._write()
+
+    def _write(self) -> None:
+        tmp = self.path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(tmp, "w") as f:
+                json.dump(self.d, f)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass                  # a nicety: never stop the work for it
+
+    def remove(self) -> None:
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
+class job:
+    """`with job("ab", "A/B x: evals", runs=[...]) as j:` marks this process busy with that
+    work until the block ends. A no-op in a pool worker (multiprocessing child): the parent
+    that farmed the work out registers it once."""
+
+    def __init__(self, kind: str, what: str, runs=()):
+        self.kind, self.what, self.runs = kind, what, list(runs)
+        self.j = None
+
+    def __enter__(self) -> Job:
+        global _job_n
+        import multiprocessing
+        import time
+        if multiprocessing.parent_process() is not None:
+            return Job(os.devnull, {})
+        _job_n += 1
+        self.j = Job(os.path.join(JOBS, f"{os.getpid()}_{_job_n}.json"),
+                     {"pid": os.getpid(), "started": start_token(os.getpid()), "kind": self.kind,
+                      "what": self.what, "runs": self.runs, "since": time.strftime("%H:%M")})
+        self.j._write()
+        return self.j
+
+    def __exit__(self, *exc) -> None:
+        if self.j:
+            self.j.remove()
+
+
+def jobs() -> list[dict]:
+    """Every job() a live process is in now, oldest first ({"kind", "what", "runs", "since", "pid"})."""
+    import glob
+    out = []
+    for f in glob.glob(os.path.join(JOBS, "*.json")):
+        try:
+            with open(f) as fh:
+                d = json.load(fh)
+            pid = int(d["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue              # (caught mid-write)
+        tok = start_token(pid)
+        if tok is None or (d.get("started") is not None and tok != 0 and tok != d["started"]):
+            try:
+                os.remove(f)      # its process is gone
+            except OSError:
+                pass
+            continue
+        out.append({k: d.get(k) for k in ("kind", "what", "runs", "since", "pid")})
+    return sorted(out, key=lambda d: (d["since"] or "", d["pid"]))
