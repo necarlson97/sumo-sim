@@ -84,7 +84,7 @@ class Drills(ShikiriStart, OpponentStage):
     own_share = 0.06
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
-             "push_press": "push_press", "belt_press": "belt_press", "strike_blows": "strike_blows"}
+             "push_press": "push_press", "belt_press": "belt_press"}
     strength = 1.0
     # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
     # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
@@ -339,13 +339,6 @@ class Drills(ShikiriStart, OpponentStage):
     # Probe (live latest 09:1x, push, gate dials, unhelped, seeds 9000-9127): standing B won 54 of 59,
     # A fell 1; harder_perturbed standing 55 / 2; pressing 45 / 13 (all push 81 -> 72 wins, +1 / -10, p 0.012)
     push_press = 0.0
-    # the blows a strike win takes (dial "strike_blows", since 2026-12-14; SlotTracker.win_blows): a fraction
-    # is drawn per strike episode (2.4: 2 or 3, 3 in 40%), at least 1. The ladder runs it -1 -> 3, so 1 while
-    # the help fades (hand_hold gone by difficulty 0.5) and STRIKE_WIN_BLOWS (3) at the gate. Why: strike's
-    # difficulty sat at its floor (~0.45) where the help runs out, unhelped episodes winning 1 of 20 while
-    # landing ~1.1 counted blows each (helped 3.4, 14 of 20 won; live latest, difficulty 0.49, seeds 7000+):
-    # one counted blow short of 3 earned no win, so nothing unhelped won
-    strike_blows = float(STRIKE_WIN_BLOWS)
     # belt's B the same way (dial "belt_press", since 2026-12-12; only past difficulty 1, difficulty.OVERSHOOT):
     # in this share of belt episodes B, standing or advancing, switches to advance_stage's policy once touched
     # and presses back (rather than belt_stand_stage's standing policy and belt_adv_stop's halt). Probe (live
@@ -1387,8 +1380,6 @@ class Drills(ShikiriStart, OpponentStage):
         self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                    legs=kind in self.legs_types, free_lean=self._free_lean())
         self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
-        if self.ep_type == "strike":
-            self.tracker.win_blows = self._win_blows(rng)
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
             env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True)
@@ -2005,7 +1996,13 @@ class DrillsAll(Drills):
     # imitate_gap_label 6.2 stds start to end)
     # belt's too (since 2026-12-08): at 0.5 its label's open hand on a belly hold lost to the hands-on pay
     # for holding it (a belt probe, gate dials, unhelped: flesh held, rarely let go)
-    label_weights = {"strike": 1.0, "belt": 1.0}
+    # strike's at 4 (since 2026-12-14): at 1 the policy's own (deterministic) strokes still didn't wind up a week on.
+    # Live latest, strike difficulty 0.95, unhelped, 12 episodes: the label (nearest stroke) swings the hands' targets
+    # with std 0.36 against the policy's 0.11, 0.33 action units (~3.3 of its stds) off on every labelled step, and
+    # played deterministically as the gate plays it the strokes travel ~0.09 m (0 of 40 won); sampled, the noise
+    # winds them up (0.14 m, 36 of 120 won). The trust region (IMITATE_STEP) keeps each update's pull small, and
+    # PPO, paid by the sampled pats, held the mean where it was
+    label_weights = {"strike": 4.0, "belt": 1.0}
     label_only_types = ("belt",)
     # belt's fixes (2026-12-08; switches on Drills). Probe (live latest 17:4x, 64 paired seeds 9100+, gate dials
     # unhelped unless said): the base won 10 (standing B 8 / 25, advancing 2 / 39: A walked back and over in 21,
@@ -2845,22 +2842,12 @@ class DrillsAll(Drills):
         if k > 0.0:
             self._anchor(env, k)
 
-    def _win_blows(self, rng) -> int:
-        """This strike episode's blows to win (`strike_blows`): its whole part, one more at the
-        fraction's odds (drawn only for a fraction), at least 1."""
-        v = max(float(self.strike_blows), 1.0)
-        n = int(np.floor(v))
-        if v > n:
-            n += int(rng.random() < v - n)
-        return n
-
     def _strike_brace_window(self, env) -> float:
         """strike's brace by time (see `strike_brace`): 1 until my win's blows are in, then fading."""
         hits = getattr(self.tracker, "_hits", ())
-        need = int(getattr(self.tracker, "win_blows", STRIKE_WIN_BLOWS))
-        if len(hits) < need:
+        if len(hits) < STRIKE_WIN_BLOWS:
             return 1.0
-        return float(clip(1.0 - (env.t - hits[need - 1]) / self.lift_brace_fade, 0.0, 1.0))
+        return float(clip(1.0 - (env.t - hits[STRIKE_WIN_BLOWS - 1]) / self.lift_brace_fade, 0.0, 1.0))
 
     def _brace_level(self) -> float:
         """The brace's share by help: the hand-hold; the statue's whole (LiftOnly: its own `b_brace`)."""

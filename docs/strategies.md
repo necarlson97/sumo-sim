@@ -141,13 +141,7 @@ the 3 Hz thrusts counted 18% at 0.3 m. Since 2026-12-14 the help offers both str
 the policy to learn which work for it when: helped episodes show them at random per hand per stroke,
 and the trainer imitates each shown stroke in full if it landed, at a tenth if not (docs/hand_holds.md
 "Several valid moves"). strike_lab (live snapshot, helped, 30 episodes): 17 of 30 won with both shown,
-16 of 30 with the swing alone. Also since 2026-12-14 the blows a win takes are a dial on strike's
-difficulty (`Drills.strike_blows`, ladder -1 -> 3, a fraction drawn per episode, at least 1): 1 until the
-hand-hold is gone (difficulty 0.5), 3 at the gate's dials; and a blow's pay grows with the square of its
-travel's share of `STRIKE_TRAVEL` (`STRIKE_DRAW_POW`), not in proportion. Why: strike's difficulty sat at its
-floor (~0.45) right where the help runs out; unhelped (live latest, difficulty 0.49, 40 episodes) it won 2,
-landing ~1.1 counted blows each and patting ~14 times (median travel 0.08 m), the pats paid as much as its real
-strokes. With 1 blow to win, the same seeds won 28 of 40 untrained. Push also needs the hands to have done the pushing,
+16 of 30 with the swing alone. Since 2026-12-14 a blow's pay grows with the square of its travel's share of `STRIKE_TRAVEL` (`STRIKE_DRAW_POW`), not in proportion: unhelped (live latest, difficulty 0.49, 40 episodes) the policy patted ~14 times an episode (median travel 0.08 m), the pats paid as much as its real strokes. (A dial on the blows a win takes, 1 while the help faded, ran for a day and was removed: the difficulty climbed 0.43 -> 0.95 on it in 2M steps but the policy learnt nothing it lacked; 120 paired seeds at 0.95, sampled: 44 wins before it, 36 after, p 0.28, and 0 of 40 either way played as the gate plays it, deterministic, its strokes' mean travelling ~0.09 m.) Strike's DAgger label (unhelped steps imitate the help's arms, nearest stroke) weighs 4 since then, not 1: its targets swing ~3x the policy's and sit ~3.3 of its stds off on every labelled step, unmoved in a week. Push also needs the hands to have done the pushing,
 `PUSH_HAND` (0.15) x my weight of force from my hands and forearms on their head,
 trunk or arms, on average over the `PUSH_WINDOW` (1 s) up to the last moment they
 touched me (not the finish, so a backward fall's airtime isn't averaged in; until

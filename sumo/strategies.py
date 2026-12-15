@@ -514,7 +514,6 @@ class SlotTracker:
     def __init__(self, env, slot: str | None, i: int = 0, yank: float = 0.0, gamma: float = 0.99,
                  legs: bool = False, free_lean: float = 0.0):
         self.slot = slot
-        self.win_blows = STRIKE_WIN_BLOWS   # strike: the blows a win takes (stages.Drills.strike_blows, a dial)
         # pull's lean potential only on the lean I don't hold up (`free_lean` > 0, stages.Drills
         # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
         # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
@@ -1018,7 +1017,7 @@ class SlotTracker:
         if self.slot == "push":
             return el["push"] and (el["belt"] or self.hand_push() >= PUSH_HAND or self.shove() >= PUSH_SHOVE)
         if self.slot == "strike":
-            return el["push"] and self.hits_before_over() >= self.win_blows
+            return el["push"] and self.hits_before_over() >= STRIKE_WIN_BLOWS
         if self.slot == "pull":
             return el["pull"] or (kimarite in TWIST_DOWNS and not self.pushed())
         if self.slot == "belt":
