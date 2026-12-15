@@ -986,6 +986,9 @@ class SumoEnv(gym.Env):
             info["stage"] = self.stage.name
         if self.stage._imitate is not None:
             info["imitate"] = imitate_info(self.stage._imitate)
+        free = self.stage.caps_free(self)
+        if free:
+            info["caps_free"] = free                  # dims CAPS leaves alone this step (Stage.caps_free)
         self._last_reward, self._last_terms = float(reward), getattr(self.stage, "terms", {})
         truncated = (not terminated) and (self.t >= self.stage.max_time - 1e-6 or self.stage.cut)
         if truncated and self.stage.cut:

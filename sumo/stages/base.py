@@ -232,6 +232,12 @@ class Stage:
         imi["label"] = True               # (symmetric_ppo: a label, whatever its weight)
         self._imitate = tag_src(imi, src)
 
+    def caps_free(self, env) -> tuple | None:
+        """Action dims CAPS's smoothness term leaves alone on this step (info["caps_free"], train.py's
+        ImitateCallback -> SymmetricPPO.note_caps_free), or None for none: a move that must change fast
+        (Drills' strike strokes)."""
+        return None
+
     def imitation(self, env, prior: np.ndarray, out: np.ndarray) -> dict:
         """One helped step's imitation target (for an "imitate" help, see `action_help`):
         "action" (what the help asked for on its dims, clipped), "mask" (the dims it set),

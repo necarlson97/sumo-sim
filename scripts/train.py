@@ -385,7 +385,8 @@ class ResetStuckCallback(BaseCallback):
 
 class ImitateCallback(BaseCallback):
     """Hands each helped step's info["imitate"] (stages.Stage.imitation) to the model
-    (SymmetricPPO.note_imitate) with its rollout step, for the helped imitation."""
+    (SymmetricPPO.note_imitate) with its rollout step, for the helped imitation, and each
+    step's info["caps_free"] (Stage.caps_free) to SymmetricPPO.note_caps_free."""
 
     def _on_step(self) -> bool:
         t = self.locals.get("n_steps")
@@ -395,6 +396,9 @@ class ImitateCallback(BaseCallback):
             row = info.get("imitate")
             if row is not None:
                 self.model.note_imitate(int(t), i, row)
+            free = info.get("caps_free")
+            if free is not None and hasattr(self.model, "note_caps_free"):
+                self.model.note_caps_free(int(t), i, free)
         return True
 
 
@@ -1468,7 +1472,7 @@ def main():
         cbs.append(bench_cb)
     if args.noise_shrink:
         cbs.append(_noise_cap(model, run_dir, args.noise_shrink))
-    if args.imitate > 0:
+    if args.imitate > 0 or args.caps:             # (also hands CAPS each step's info["caps_free"])
         cbs.append(ImitateCallback())
     if len(silenced):
         cbs.append(MeasureSilencedCallback(silenced, venv))

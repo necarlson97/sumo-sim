@@ -118,11 +118,12 @@ def test_caps_pairs_stay_within_episodes(model):
     buf.observations = np.arange(N_STEPS * N_ENVS * D, dtype=np.float32).reshape(N_STEPS, N_ENVS, D)
     buf.episode_starts = np.zeros((N_STEPS, N_ENVS), np.float32)
     buf.episode_starts[3, 0] = 1                                  # env 0 restarts at step 3
-    a, b = model._caps_pool()
+    a, b, w = model._caps_pool()
+    assert w is None                                              # no caps_free rows
     assert len(a) == (N_STEPS - 1) * N_ENVS - 1
     assert th.all(b[:, 0] - a[:, 0] == N_ENVS * D)                # every pair is t -> t + 1
     _set_mean(model, np.full(A, 0.2))
-    assert model._caps_loss((a, b)).item() == pytest.approx(0.0, abs=1e-12)
+    assert model._caps_loss((a, b, w)).item() == pytest.approx(0.0, abs=1e-12)
 
 
 # ---------------------------------------------------------------------------- anchor

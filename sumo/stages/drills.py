@@ -245,6 +245,14 @@ class Drills(ShikiriStart, OpponentStage):
     # `swing_out` 0.5 -> 0.35). Helped, the 23:00 checkpoint, eval bodies x 12 seeds: elbow over the shoulder on 23% of
     # arm-steps near B before (37 / 60 wins), 16-17% after (41 / 60; 43 / 60 on fresh seeds); the swivel at -0.5
     # changed nothing more (16%), the sweep held at chest height little (18 against 20%)
+    # strike's arms free of CAPS (since 2026-12-15; Stage.caps_free): with noise on its actions the
+    # policy won 30-50% of unhelped strike episodes in training, with its mean (the gate) 0-20%: its
+    # mean held the arms out still and the noise struck. CAPS taxes exactly the mean's step-to-step
+    # change, ~0.0009 x 10 a batch against imitation's whole ~0.0008, and a beat-following stroke
+    # (label swing 0.67 at 1.5 Hz) would add about as much as imitation's pull. So on strike episodes
+    # the hand targets and the elbows' swivel are left out of it; the feet (its reason, the 25 Hz
+    # dither) and every other type keep it.
+    strike_caps_free = (0, 1, 2, 3, 4, 5, 37, 38)
     strike_swivel = 0.0
     swing_out = 0.35
     swing_fwd = 0.1
@@ -1844,6 +1852,9 @@ class Drills(ShikiriStart, OpponentStage):
             since = max(first, -1.0 if held is None else held)
             stalled = stalled or env.t - since > self.belt_stall_after
         return stalled
+
+    def caps_free(self, env):
+        return self.strike_caps_free if self.slot == "strike" and self.strike_caps_free else None
 
     def _rhythm(self, env) -> float:
         """strike's rhythm pay this step (`rhythm_w`, `rhythm_v`): the hands moving in and out with the beat."""

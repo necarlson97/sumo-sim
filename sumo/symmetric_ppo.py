@@ -407,8 +407,17 @@ class SymmetricPPO(PPO):
         """CAPS's temporal term at weight `t_coef`; 0: off."""
         self.caps_t = float(t_coef)
 
+    def note_caps_free(self, t: int, env_i: int, dims):
+        """Rollout step `t`, worker `env_i`: CAPS leaves action `dims` alone (its info["caps_free"])."""
+        if getattr(self, "caps_t", 0.0) > 0:
+            if not hasattr(self, "_caps_free_rows"):
+                self._caps_free_rows = []
+            self._caps_free_rows.append((t, env_i, tuple(dims)))
+
     def _caps_pool(self):
-        """(observations at t, at t + 1) for every consecutive pair within one episode of this rollout."""
+        """(observations at t, at t + 1, per-dim weights or None) for every consecutive pair within one
+        episode of this rollout; a dim either step marked caps_free weighs 0 in that pair. Clears the rows."""
+        rows, self._caps_free_rows = getattr(self, "_caps_free_rows", []), []
         if getattr(self, "caps_t", 0.0) <= 0:
             return None
         obs = self.rollout_buffer.observations                      # (steps, envs, dim), normalized, not flattened
@@ -417,14 +426,23 @@ class SymmetricPPO(PPO):
         if len(a) == 0:
             return None
         dev = self.device
-        return th.as_tensor(a, dtype=th.float32, device=dev), th.as_tensor(b, dtype=th.float32, device=dev)
+        w = None
+        if rows:
+            n_act = self.action_space.shape[0]
+            free = np.ones(obs.shape[:2] + (n_act,), dtype=np.float32)
+            for t, i, dims in rows:
+                if 0 <= t < free.shape[0]:
+                    free[t, i, [d for d in dims if d < n_act]] = 0.0
+            w = th.as_tensor(np.minimum(free[:-1], free[1:])[keep], device=dev)
+        return th.as_tensor(a, dtype=th.float32, device=dev), th.as_tensor(b, dtype=th.float32, device=dev), w
 
     def _caps_loss(self, pool) -> th.Tensor:
-        a, b = pool
+        a, b, w = pool
         idx = th.randint(0, a.shape[0], (min(CAPS_SAMPLES, a.shape[0]),), device=a.device)
         n = len(idx)
         mu = self.policy.get_distribution(th.cat([a[idx], b[idx]])).distribution.mean
-        return th.mean((mu[:n] - mu[n:]) ** 2)
+        d2 = (mu[:n] - mu[n:]) ** 2
+        return th.mean(d2 if w is None else d2 * w[idx])            # (freed dims count as 0: the rest unchanged)
 
     def _anchor_pool(self, vn):
         """(the anchored workers' normalized observations from this rollout, the frozen
@@ -457,7 +475,7 @@ class SymmetricPPO(PPO):
         # the frozen teachers live in the run (distill_teacher.zip, anchor_teacher.zip), not in every save
         return super()._excluded_save_params() + ["distill_teacher", "_t_mean", "_t_std",
                                                   "anchor_teacher", "_a_mean", "_a_std",
-                                                  "_imitate_rows", "imitate_teacher", "_i_mean", "_i_std",
+                                                  "_imitate_rows", "_caps_free_rows", "imitate_teacher", "_i_mean", "_i_std",
                                                   # (the cost critic: <base>_costcritic.pt beside the zip)
                                                   "cost_critic", "cost_opt", "_cost_adv", "_cost_ret",
                                                   "_dev_rollout"]                 # (a device copy of the rollout)
