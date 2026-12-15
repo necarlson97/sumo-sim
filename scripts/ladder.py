@@ -239,8 +239,10 @@ LADDER = [
     # push's standing B presses back once touched, in a share rising from 0 at 1 to all at 1.5; belt_press the
     # same for belt's B, standing or advancing
     # scored (2026-12-14): own's nominal share 0.2 -> 0.06 (stages.Drills.own_share), which weighs the pooled success
+    # input_lr (train.py --input-lr, since 2026-12-14): the beat's first-layer weights step 10x, so strike's label and
+    # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
-         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-0.06-2026-12-14",
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-0.06-2026-12-14", input_lr="beat=10",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
@@ -1313,6 +1315,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
         cmd += ["--imitate", str(rung["imitate"])]
     if rung.get("z_gain"):
         cmd += ["--z-gain", str(rung["z_gain"])]
+    if rung.get("input_lr"):
+        cmd += ["--input-lr", str(rung["input_lr"])]
     if rung.get("intent_label"):
         cmd += ["--intent-label", str(rung["intent_label"])]
     if rung.get("trunk_floor"):

@@ -223,6 +223,18 @@ class Drills(ShikiriStart, OpponentStage):
     _strike_pick = None              # per hand: its stroke now (index in strike_kinds)
     _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
     _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
+    # strike's rhythm pay (since 2026-12-14), unhelped strike episodes within `hand_help_dist` of B: each hand's speed
+    # toward B (horizontal) while the beat drives it in, away from B while it pulls back (left in while the beat's
+    # sin > 0, right while < 0: strike_beat, the help's clock), clipped to `rhythm_v` m/s, `rhythm_w` a step at full
+    # (both hands), against it as much below. Still arms earn 0, jitter averages 0. Why: the label (weight 4) never
+    # moved the deterministic policy, whose arms sat held out ~0.75 forward whatever the beat (label: 0.22 <-> 0.9;
+    # the beat explained 1-3% of its hands' movement, 70% of the label's; sweeping the beat input moved its hand
+    # targets 0.03): PPO pays for the motion itself now. Not in helped episodes (the help moves the arms).
+    # Scored on the 23:00 checkpoint (eval bodies, 12 episodes each, at 0.03): the help's strokes earned 0.42/s near B,
+    # the policy's held arms 0.11/s (full: 1.5/s); 0.05 so that gap is ~1.5 a strike episode beside the win's 10
+    rhythm_w = 0.05
+    rhythm_v = 1.0
+    _rhythm_prev = None              # the hands' spots a step ago (rhythm pay)
     swing_out = 0.5
     swing_fwd = 0.1
     swing_up = 0.05
@@ -1318,6 +1330,7 @@ class Drills(ShikiriStart, OpponentStage):
         self._pull_kind, self._turn_yaw0 = None, None
         self._weak_now, self._beat, self._charge_rec = False, None, None
         self._strike_pick, self._strike_drive, self._strike_alts = None, None, None
+        self._rhythm_prev = None
         self._stroke_id, self._stroke_t0, self._stroke_hit, self._stroke_done, self._stroke_seen = None, None, None, [], 0
         if kind == "strike":
             self._strike_rng = np.random.default_rng(int(rng.integers(2 ** 32)))
@@ -1796,6 +1809,22 @@ class Drills(ShikiriStart, OpponentStage):
             stalled = stalled or env.t - since > self.belt_stall_after
         return stalled
 
+    def _rhythm(self, env) -> float:
+        """strike's rhythm pay this step (`rhythm_w`, `rhythm_v`): the hands moving in and out with the beat."""
+        d, w = env.data, env.me
+        now = np.array([d.site_xpos[w.site[h]] for h in ("hand_l", "hand_r")])
+        prev, self._rhythm_prev = self._rhythm_prev, now
+        if prev is None or self._helped or self.rhythm_w <= 0.0:
+            return 0.0
+        gap = float(norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2]))
+        if gap > self.hand_help_dist:
+            return 0.0
+        u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
+        s = self.strike_beat(env)[0]
+        sign = np.where(np.array([s, -s]) > 0.0, 1.0, -1.0)
+        v = (now - prev)[:, :2] @ u / env.dt
+        return self.rhythm_w * float(np.mean(clip(sign * v / self.rhythm_v, -1.0, 1.0)))
+
     def _lifted(self) -> bool:
         """Has this episode's goal been met short of B down or out (DrillsAll's lift)?"""
         return False
@@ -1907,8 +1936,11 @@ class Drills(ShikiriStart, OpponentStage):
             self._back_paid += m
             back = self.pull_back_w * m
         self._stand_owed = self._stand_owed / self.gamma + stand * (0.1 + 0.1 * face) + low
-        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back
+        rhythm = self._rhythm(env) if self.slot == "strike" else 0.0
+        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
+        if self.slot == "strike":
+            self.terms["rhythm"] = rhythm
         if self.slot == "pull":
             self.terms["back"] = back
         if self._low:
