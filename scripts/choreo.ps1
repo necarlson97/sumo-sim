@@ -20,6 +20,12 @@ if (-not $Init) {
     $latest = Join-Path $runDir "latest.zip"
     $Init = if (Test-Path $latest) { $latest } else { Join-Path $root "runs\distil_v1\students\xF\latest.zip" }
 }
+# The ladder's body and switches (runs/ab_queue/switches.json, as runs/probe/open/ladder_switches.ps1 reads them):
+# the branch must train on exactly the body the ladder does (2026-12-16: it had been left on the old one).
+$lines = & $py (Join-Path $root "scripts\ab_queue.py") switches --env
+if ($LASTEXITCODE -ne 0 -or -not $lines) { throw "could not read runs/ab_queue/switches.json" }
+foreach ($l in $lines) { $k, $v = $l -split '=', 2; Set-Item -Path "env:$k" -Value $v }
+Write-Host "switches: $($lines -join '; ')"
 $env:SUMO_OBS_LAYOUT = "v17_pose"
 Write-Host "choreo: $Steps steps into runs\$Run from $Init"
 & $py (Join-Path $root "scripts\train.py") `

@@ -72,6 +72,8 @@ SWITCHES = {
     "SUMO_REACH_OBS": ("1", [(Stage, "reach_obs", lambda v: v == "1")]),
     "SUMO_OPP_SEGS": ("1", [(Stage, "opp_segs", lambda v: v == "1")]),
     "SUMO_SELF_SEGS": ("1", [(Stage, "self_segs", lambda v: v == "1")]),
+    # (never an env switch: a mirror fix, 2026-12-16; listed so runs from before it replay the full-rate beat)
+    "SUMO_YANK_BEAT_HALF": ("1", [(Drills, "yank_beat_half", lambda v: v == "1")]),
 }
 
 

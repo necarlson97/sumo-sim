@@ -57,6 +57,11 @@ LEG_JOINTS = ("hip_flex", "hip_abd", "hip_rot", "knee", "ankle_flex", "ankle_inv
 LEG_ITERS = 40           # _legs' damped least-squares steps per leg
 LEG_DAMP = 1e-3          # its damping (m^2)
 LEG_ROT_W = 0.1          # m per radian: the foot's orientation against the knee and ankle positions
+ARM_CLEAR = 0.005        # m: forearms and hands kept this far outside the rest of the body (_arms_out)
+ARM_ROUNDS = 20          # its push-and-resolve rounds
+ARM_LEVER = 0.1          # a forearm point's share of the elbow -> hand way below which the push stops growing (x 1 / share)
+ARM_PARTS = ("forearm", "hand")
+ARM_SKIP = ("foot", "head", "neck", "upper_arm", "shin", "forearm", "hand")   # not pushed out of (the arm's own chain, ...)
 KNEE_BEND = 0.15        # clip leg lengths: the knee's offset from the hip-ankle line from which its plane sets the foot's yaw
 CLIPS = ("jogging", "jog_forward", "running")
 PTS = ("hip_l", "hip_r", "knee_l", "knee_r", "ankle_l", "ankle_r", "toe_l", "toe_r",
@@ -339,6 +344,51 @@ def _place(w, d, q, p, xy, yaw, lift):
     return d.qpos.copy()
 
 
+def _arms_out(w, d, t, fr, p, q, knees, ankles, xy, yaw, lift) -> np.ndarray:
+    """The pose q with each forearm and hand at least ARM_CLEAR outside the rest of the body: the clip's arm swing,
+    scaled to this body, put them inside a deep belly or thigh (2026-12-16 on the new body: median 3 cm, worst
+    19 cm). Each round measures them (mj_geomDistance: own-body pairs are excluded from contacts), moves that hand's
+    target along the deepest pair's separating direction to the nearest point outside, and solves the pose again."""
+    m = w.m
+    mine = [g for g in range(m.ngeom) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith(w.p)]
+    name = lambda g: mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g)[len(w.p):]
+    body = [g for g in mine if not any(name(g).startswith(k) for k in ARM_SKIP)]
+    arms = [[m.geom(w.p + f"{a}_{x}").id for a in ARM_PARTS] for x in "lr"]
+    elbow = [m.body(w.p + f"forearm_{x}").id for x in "lr"]
+    hand = [w.site[f"hand_{x}"] for x in "lr"]
+    c_, s_ = np.cos(yaw), np.sin(yaw)
+    to_heading = np.array([[c_, s_, 0.0], [-s_, c_, 0.0], [0.0, 0.0, 1.0]])
+    ft = np.zeros(6)
+    t = t.copy()
+    for _ in range(ARM_ROUNDS):
+        _place(w, d, q, p, xy, yaw, lift)
+        moved = False
+        for j in range(2):
+            push, need = np.zeros(3), 0.0
+            for ga in arms[j]:
+                for gb in body:
+                    dist = mujoco.mj_geomDistance(m, d, ga, gb, ARM_CLEAR, ft)
+                    if dist >= ARM_CLEAR:
+                        continue
+                    # the hand moves the forearm's point by its share of the way from the elbow (the elbow stays)
+                    e, h = d.xpos[elbow[j]], d.site_xpos[hand[j]]
+                    share = float(np.clip(np.dot(ft[:3] - e, h - e) / max(np.dot(h - e, h - e), 1e-9), ARM_LEVER, 1.0))
+                    gap = (ARM_CLEAR - dist) / share
+                    if gap > need:
+                        v = ft[3:] - ft[:3]                     # from the arm part's nearest (deepest) point to the other's
+                        n = np.linalg.norm(v)
+                        if n < 1e-9:
+                            continue
+                        need, push = gap, (v if dist < 0 else -v) / n
+            if need > 0.0:
+                t[j] += to_heading @ (push * need)
+                moved = True
+        if not moved:
+            break
+        q = _legs(w, _solve(w, t, fr, p, q), knees, ankles, fr, p)
+    return q
+
+
 def gait_phase(c: dict, u: float, mirror: bool, swing: float) -> float:
     """The generator's clock for clip stride share u: its left foot swings over [0, swing), so
     a foot partway through the clip's swing (or stance) is that far through the clock's."""
@@ -369,6 +419,7 @@ def apply(env, rng, v: float, xy=None, yaw: float | None = None) -> dict:
         pts, sole = _frame(c, uu, mirror)
         t, fr, p, lean, knees, ankles = _targets(w, c, pts, mirror)
         q0 = _legs(w, _solve(w, t, fr, p, q0), knees, ankles, fr, p)
+        q0 = _arms_out(w, d, t, fr, p, q0, knees, ankles, xy, yaw, float(min(sole)) * B.leg)
         qs.append(q0)
         ps.append(p)
         lifts.append(float(min(sole)) * B.leg)

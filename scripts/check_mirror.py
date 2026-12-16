@@ -85,6 +85,28 @@ def mirror_wrestler(w, d):
     fr[:, 0] *= -1
     fr[:, 2] *= -1
     w.foot_rot = fr
+    # set_action's filter states and the commanded (unfiltered) targets (before 2026-12-16 left out: the copy's
+    # targets slewed from the original's, ~1.5 cm off by the first IK)
+    for k in ("_tf1", "_tf2", "targets_cmd"):
+        if getattr(w, k, None) is not None:
+            setattr(w, k, _yflip(getattr(w, k)[EFF_PERM]))
+    for k in ("_hf1", "_hf2"):
+        if getattr(w, k, None) is not None:
+            setattr(w, k, _yflip(getattr(w, k)))
+    if getattr(w, "foot_rot_cmd", None) is not None:
+        frc = _swap_rows(w.foot_rot_cmd)
+        frc[:, 0] *= -1
+        frc[:, 2] *= -1
+        w.foot_rot_cmd = frc
+    for k in ("_af1", "_af2"):         # (foot_rot (2, 3), twist, gaze (2), pitch, roll, swivel (2)), as _filter_targets
+        v = getattr(w, k, None)
+        if v is not None:
+            fr_ = _swap_rows(v[:6].reshape(2, 3))
+            fr_[:, 0] *= -1
+            fr_[:, 2] *= -1
+            setattr(w, k, np.concatenate([fr_.ravel(), [-v[6]], [-v[7], v[8]], [v[9], -v[10]], v[11:13][::-1]]))
+    if getattr(w, "shoulder", None) is not None:     # the last plan's shoulders (targets' frame), per side
+        w.shoulder = _yflip(_swap_rows(w.shoulder))
     w.action = ACT(w.action)
     w.gait_cmd = w.gait_cmd * np.array([1.0, -1.0, -1.0])
     w.effort = w.effort[EFF_PERM]
@@ -114,6 +136,8 @@ def mirror_wrestler(w, d):
         w.kp_full = w.kp_full[JOINTS.perm].copy()
         w.athlete = replace(w.athlete, handedness=-w.athlete.handedness)
     mus.tau = JOINTS(mus.tau)
+    mus.act = joints2(mus.act)         # the +q / -q groups' activations (split muscles; before 2026-12-16 left out:
+    mus.strain = mus.strain[JOINTS.perm].copy()   # the copy then diverged from its first substep, 0.2-5 rad/s)
     mus.joint_stamina = joints2(mus.joint_stamina)
     mus.effort = joints2(mus.effort)
     if getattr(mus, "_cap", None) is not None:

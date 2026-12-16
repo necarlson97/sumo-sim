@@ -317,6 +317,11 @@ class Drills(ShikiriStart, OpponentStage):
     # out in helped episodes (imitated), a label in unhelped ones. With the pull assist (`pull_assist`)
     yank_types: tuple = ()
     yank_hz = 1.0 / 0.7
+    # the yank's beat at half `yank_hz` (2026-12-16): both held hands yank together, so the mirror image yanks at
+    # the same moment, but the beat input's mirror map (sumo/mirror.py "beat", made for strike's alternating
+    # hands) shifts it by half a period; at half the rate that half period is one whole yank, the same moment.
+    # Before, mirror training taught the mirrored state that its yank was half a beat off. (registry.SWITCHES)
+    yank_beat_half = True
     yank_duty = 0.3 / 0.7
     yank_in, yank_down = 0.3, 0.15   # m
     _turn_yaw0 = None
@@ -1113,8 +1118,8 @@ class Drills(ShikiriStart, OpponentStage):
         return out
 
     def yank_beat(self, env) -> np.ndarray:
-        """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time."""
-        ph = 2.0 * np.pi * self.yank_hz * env.t
+        """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time (half of it: `yank_beat_half`)."""
+        ph = (np.pi if self.yank_beat_half else 2.0 * np.pi) * self.yank_hz * env.t
         return np.array([np.sin(ph), np.cos(ph)])
 
     def _yank_prior(self, env, a):

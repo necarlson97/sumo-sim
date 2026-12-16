@@ -156,7 +156,8 @@ began to vary, imitation, mirror and per-type dials on.
 `scripts\choreo.ps1 [-Steps 10e6] [-Run median_choreo]` trains a block (`train.py --stage
 choreo`, from xF the first time, its own latest.zip after; the live recipe: imitate 1,
 mirror 1, kl-lr 0.01, min-log-std ln 0.1, long-memory normalizers; dials `hand_hold=1:-1,
-amp=0.3:1, lift=0.05:1, speed=0.5:1, body=1:1`, adapted per episode type).
+amp=0.3:1, lift=0.05:1, speed=0.5:1, body=1:1`, adapted per episode type); on the ladder's body: it loads
+`runs/ab_queue/switches.json` as the ladder does, so the branch trains exactly the body the ladder does).
 
 One stage, `choreo`, with difficulty dials rather than separate simple / advanced rungs:
 clip speed, the shiko lift height and hold time, the crouch depth of a reach, the

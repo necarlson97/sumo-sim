@@ -105,3 +105,6 @@ B's frozen policies for new-body ones the policy learned, give B the new body (`
 `both`, `$SUMO_CONE_LIMBS=both`, the girdle unheld), check each drill's dummy still does its job (a drill judged
 before / after on paired seeds), and then remove `PAST` from training. What still reads `PAST` then is history:
 pre-humanization milestones and the montage's replays of them; keep the body definition for those or let them go.
+
+After B's swap (the user's call, 2026-12-16): re-record the training montage (`scripts\montage.py --all`; its
+post-humanization replays play on today's body and B's dummies), so it shows the new body throughout.
