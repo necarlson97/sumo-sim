@@ -239,6 +239,7 @@ var training: Dictionary = {}
 var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
 var side_bars: Array = []      # live only: one-off schedules the run is in (train_info.side_bars)
 var pick_rungs := false        # live only: ladder rungs can be clicked (rung_picked); set before setup()
+var gate_type := ""            # the episode type the gate block shows ("" all: the mix the gate judges); meta "goal"
 var shown_stage := ""          # the stage this replay is of (meta "stage"; a past rung's when live.py shows one)
 var asked_stage = null         # live: a rung clicked whose replay hasn't arrived yet (null: none)
 
@@ -246,6 +247,23 @@ var asked_stage = null         # live: a rung clicked whose replay hasn't arrive
 ## rung being climbed; replay_viewer writes it to live_goal.json for live.py).
 signal rung_picked(stage: String)
 var rung_spinners := {}        # live: pickable rung ("" the climbing one) -> its Throbber
+var shown_body := ""           # live: the body region asked for (meta "body_req"), "" all
+var pick_bodies := false       # live, body-randomized: the gate block's bodies can be clicked (body_picked)
+var asked_body = null          # live: a body clicked whose replay hasn't arrived yet (null: none; "" all)
+var body_spinners := {}        # body region ("" the A cell) -> its Throbber
+
+## Live: a test body clicked in the gate block, to draw wrestler A's body only in its region
+## ("" = all bodies; replay_viewer writes it to live_goal.json "body" for live.py).
+signal body_picked(body: String)
+
+
+## Live: spin the throbber on the body cell asked for (null: none).
+func show_body_asked(body) -> void:
+	asked_body = body
+	for k in body_spinners:
+		var t = body_spinners[k]
+		if is_instance_valid(t):
+			t.visible = body != null and str(body) == str(k)
 
 
 ## Live: spin the throbber on the rung whose episodes were asked for and are on their way
@@ -279,6 +297,9 @@ func setup(data: Dictionary) -> void:
 	chunk = data.get("meta", {}).get("chunk", {})
 	side_bars = data.get("meta", {}).get("side_bars", [])
 	shown_stage = str(data.get("meta", {}).get("stage", ""))
+	gate_type = str(data.get("meta", {}).get("goal", ""))
+	shown_body = str(data.get("meta", {}).get("body_req", ""))
+	pick_bodies = pick_rungs and (data.get("meta", {}).get("body", {}) as Dictionary).get("difficulty") != null
 	dt = data.get("dt", 0.02)
 	var col := VBoxContainer.new()
 	col.position = Vector2(LEFT, CARD_TOP)
@@ -380,17 +401,30 @@ func _card() -> PanelContainer:
 
 	var evals: Array = training.get("evals", [])
 	var gate = training.get("gate")
+	# the goal shown (live: the number keys) narrows the block to that episode type's tests, where
+	# the evaluations broke success down by type and this replay is of the run's own stage
+	var typed := gate_type if not evals.is_empty() and shown_stage == str(training.get("stage", shown_stage)) \
+		and (evals[-1].get("types", {}) as Dictionary).has(gate_type) else ""
+	if typed != "":
+		evals = evals.map(func(e): return _typed_eval(e, typed))
 	if not evals.is_empty():
 		col.add_child(_rule())
 		var last: Dictionary = evals[-1]
+		var whole: Dictionary = training["evals"][-1]
 		var conds := _gate_conds(training)
-		var head := Style.label("GATE TO THE NEXT STAGE", 10, Style.INK_SOFT, 800)
+		var head := Style.label("GATE TO THE NEXT STAGE" + ("  ·  %s ONLY" % typed.replace("_", " ").to_upper()
+			if typed != "" else ""), 10, Style.INK_SOFT, 800)
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
-		head.tooltip_text = _gate_tip(gate, conds) + "\n\nLatest evaluation:" + _eval_text(last)
+		head.tooltip_text = _gate_tip(gate, conds) + "\n\nLatest evaluation:" + _eval_text(whole)
+		if typed != "":
+			head.tooltip_text += "\n\nShowing the %s episodes alone (the goal on screen; 0 random shows them all).\n" % typed + \
+				"The gate itself judges the whole mix (%.2f now), each type weighted by its share;\n" % \
+				float(whole.get("success", 0.0)) + "the rows below hold this type to the same bar as a guide."
 		col.add_child(head)
 		var bodies: Dictionary = last.get("bodies", {})
 		var success_ok: bool = gate is float and float(last.get("success", 0.0)) >= gate
-		col.add_child(_gate_row("passed tests" + (" (mean)" if not bodies.is_empty() else ""),
+		col.add_child(_gate_row(("passed %s tests" % typed.replace("_", " ") if typed != "" else "passed tests") +
+			(" (mean)" if not bodies.is_empty() else ""),
 			"%.2f" % float(last.get("success", 0.0)),
 			" / %.2f" % gate if gate is float else "", success_ok and _bodies_ok(last, gate, []),
 			"success: the share of the test episodes that %s.\n" % _success_meaning() +
@@ -399,16 +433,18 @@ func _card() -> PanelContainer:
 			"\n\nThe gate (the whole block) is the exam: every training chunk the ladder replays\n" +
 			"test episodes with the noise off and promotes the policy only when every row passes."))
 		if not bodies.is_empty():
-			col.add_child(_bodies_row(bodies, gate, _gate_conds(training)))
+			col.add_child(_bodies_row(bodies, gate, _gate_conds(training), float(last.get("success", 0.0))))
 		for c in conds:
 			# the rung's extra conditions, e.g. mean track >= 0.5: the gate needs them all
 			var key := str(c[0])
 			var thr := float(c[1])
 			var names: Array = GATE_TERMS.get(key, [key, key])
-			col.add_child(_gate_row(names[0], "%.2f" % float(last[key]) if last.has(key) else "—",
+			col.add_child(_gate_row(names[0] + (" (all types)" if typed != "" else ""),
+				"%.2f" % float(last[key]) if last.has(key) else "—",
 				" / %s%.2f" % ["" if thr >= 0.0 else "≤ ", absf(thr)], _conds_ok(last, [c]),
 				names[1] + "\n\nThis is the mean over the test episodes; the gate needs it %s %.2f." % \
-					["at least" if thr >= 0.0 else "at most", absf(thr)]))
+					["at least" if thr >= 0.0 else "at most", absf(thr)] + \
+				("\nThe evaluations keep it for the whole mix only, not per episode type." if typed != "" else "")))
 		_forward_rows(col)
 		var bars := EvalBars.new()
 		bars.name = "gate_bars"
@@ -417,7 +453,8 @@ func _card() -> PanelContainer:
 		bars.conds = conds
 		bars.custom_minimum_size = Vector2(0, 28)
 		bars.mouse_filter = Control.MOUSE_FILTER_PASS
-		bars.tooltip_text = "One bar per gate evaluation of this run, oldest first: its passed-tests share,\n" + \
+		bars.tooltip_text = ("Only the %s tests (green: they reached the gate's bar).\n" % typed if typed != "" else "") + \
+			"One bar per gate evaluation of this run, oldest first: its passed-tests share,\n" + \
 			"the dashed line at the gate, the dark tick its weakest test body's share.\n" + \
 			"Green = every condition passed on every body" + \
 			(", and nothing forgotten above the detour." if training.has("forward") else ".")
@@ -1004,10 +1041,10 @@ func _gate_row(name: String, val: String, thr: String, ok: bool, tip: String) ->
 
 ## The gate per test body (body-randomized rungs judge each one: ladder.py passes):
 ## every body's passed-tests share, red where that body fails its gate.
-func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
+func _bodies_row(bodies: Dictionary, gate, conds: Array, mean := 0.0) -> Control:
 	var flow := HFlowContainer.new()
 	flow.mouse_filter = Control.MOUSE_FILTER_PASS
-	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("h_separation", 4 if pick_bodies else 8)   # buttons pad themselves
 	var tip := "Each test body's own passed-tests share. The gate is judged on every body\n" + \
 		"separately (its other conditions too): the stage passes only when every one\n" + \
 		"of these is green. Each is ~10-20 episodes, so one body can swing by 0.1-0.2\n" + \
@@ -1022,6 +1059,22 @@ func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
 		var lk: Dictionary = looks.get(n, {})
 		return Vector2(float(lk.get("height_cm", INF)), float(lk.get("weight_kg", INF)))
 	names.sort_custom(func(a, b): return key.call(a) < key.call(b))
+	if pick_bodies:
+		# "A": every body (the mean over them), the default pick
+		var a_ok: bool = gate is float and mean >= float(gate)
+		var a_ink := Color("2f9e6f") if a_ok else Style.CORAL.darkened(0.15)
+		var a := Style.label("A", 15, Style.INK, 800)
+		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var a_val := Style.label("%.2f" % mean, 11, a_ink, 700 if a_ok else 800)
+		a_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var a_cell := VBoxContainer.new()
+		a_cell.alignment = BoxContainer.ALIGNMENT_END
+		a_cell.add_theme_constant_override("separation", 0)
+		a_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		a_cell.add_child(a)
+		a_cell.add_child(a_val)
+		flow.add_child(_body_button(a_cell, "", "All bodies: the mean of the test bodies' shares, %.2f.\n" % mean +
+			"Click: wrestler A's body drawn anywhere, as training draws it (the default)."))
 	for name in names:
 		var b: Dictionary = bodies[name]
 		var ok: bool = gate is float and _body_ok(b, gate, conds)
@@ -1039,10 +1092,14 @@ func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
 		var icon := BodyGlyph.make(look["glyph"], GLYPH_PX, Style.size_skin(float(st[0]), float(st[1])))
 		icon.fill = success / float(gate) if gate is float and float(gate) > 0.0 else success
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var cell := HBoxContainer.new()
+		# picking (live): the number under the icon, so the A cell fits on the row too
+		var cell: BoxContainer = VBoxContainer.new() if pick_bodies else HBoxContainer.new()
 		cell.size_flags_vertical = Control.SIZE_SHRINK_END
-		cell.add_theme_constant_override("separation", 3)
-		cell.alignment = BoxContainer.ALIGNMENT_BEGIN
+		cell.add_theme_constant_override("separation", 0 if pick_bodies else 3)
+		cell.alignment = BoxContainer.ALIGNMENT_END if pick_bodies else BoxContainer.ALIGNMENT_BEGIN
+		if pick_bodies:
+			icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		cell.tooltip_text = "%s: %.0f cm, %.0f kg. Passed %.2f of its tests%s.\n\n%s" % [
 			str(name).replace("_", " "), float(look.get("height_cm", 0.0)), float(look.get("weight_kg", 0.0)),
@@ -1052,8 +1109,62 @@ func _bodies_row(bodies: Dictionary, gate, conds: Array) -> Control:
 		icon.size_flags_vertical = Control.SIZE_SHRINK_END
 		cell.add_child(icon)
 		cell.add_child(l)
-		flow.add_child(cell)
+		if pick_bodies:
+			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			flow.add_child(_body_button(cell, str(name), cell.tooltip_text + "\n\nClick: wrestler A's body drawn only " +
+				"where %s is the nearest test body (its region of the size plane)." % str(name).replace("_", " ")))
+		else:
+			flow.add_child(cell)
 	return flow
+
+
+## A test body's cell as a button (live, body-randomized): filled when it is the body asked
+## for ("" the A cell: all), boxed on hover, a throbber while its episode is on its way.
+func _body_button(cell: Control, body: String, tip: String) -> Control:
+	var on := body == shown_body and asked_body == null
+	var normal := Style.box(Color(TrainPanel.HIGHLIGHT, 0.30) if on else Color(0, 0, 0, 0), 5, Vector2(4, 1))
+	var hover := Style.box(Color(TrainPanel.HIGHLIGHT, 0.42) if on else Color(Style.GRAY_2, 0.8), 5, Vector2(4, 1))
+	hover.border_color = Style.INK_SOFT
+	hover.set_border_width_all(1)
+	var spin := Throbber.new(9.0, Style.INK)
+	spin.size_flags_horizontal = Control.SIZE_SHRINK_END      # over the cell's top right corner
+	spin.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	spin.visible = asked_body != null and str(asked_body) == body
+	body_spinners[body] = spin
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", normal)
+	box.size_flags_vertical = Control.SIZE_SHRINK_END
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	box.tooltip_text = tip
+	box.mouse_entered.connect(func(): box.add_theme_stylebox_override("panel", hover))
+	box.mouse_exited.connect(func(): box.add_theme_stylebox_override("panel", normal))
+	box.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			body_picked.emit(body))
+	box.add_child(cell)
+	box.add_child(spin)
+	return box
+
+
+## An evaluation narrowed to one episode type: its success (overall and each body's) that
+## type's alone, the rest (the conditions' means) still the whole mix's; {} when it has no
+## per-type breakdown for `t` (older evaluations).
+static func _typed_eval(ev: Dictionary, t: String) -> Dictionary:
+	var types: Dictionary = ev.get("types", {})
+	if not types.has(t):
+		return {}
+	var out := ev.duplicate()
+	out["success"] = types[t]
+	var bodies := {}
+	for name in (ev.get("bodies", {}) as Dictionary):
+		var b: Dictionary = ev["bodies"][name]
+		if (b.get("types", {}) as Dictionary).has(t):
+			bodies[name] = b.duplicate()
+			bodies[name]["success"] = b["types"][t]
+	out["bodies"] = bodies
+	return out
 
 
 static func _body_ok(b: Dictionary, gate: float, conds: Array) -> bool:
@@ -1581,6 +1692,8 @@ class EvalBars extends Control:
 		var n := evals.size()
 		var w := minf(26.0, size.x / maxf(n, 1))
 		for i in n:
+			if (evals[i] as Dictionary).is_empty():     # no breakdown for the type shown
+				continue
 			var s := float(evals[i].get("success", 0.0))
 			var h := s * (size.y - 2.0)
 			var ok := gate >= 0.0 and TrainPanel._gate_ok(evals[i], gate, conds)

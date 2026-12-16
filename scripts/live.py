@@ -46,6 +46,12 @@ K key, which cycles live_goal.json's "helped" through on / off / "" (as drawn, o
 --helped if given). The replay's meta "helped" says what the episode had (null: the
 stage has no such help), "helped_forced" whether it was forced.
 
+Bodies: on a body-randomized rung, the viewer's gate block (a test body clicked; "A" all)
+writes "body" into live_goal.json, a body region (roster.body_region, the nearest eval
+body's name): wrestler A's size is then drawn only in it (SumoEnv.set_body_weights, the
+body teacher's lever). The replay's meta "body_req" is the request, "body_region" where
+A's body fell.
+
 Past rungs: the viewer's ladder card (click a rung below the one being climbed, or
 one above a detour its policy worked on) writes "stage" into live_goal.json. Episodes
 are then that rung's stage, played by the same policy (best / latest of the run being
@@ -134,19 +140,23 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     atexit.register(stop)
 
 
-def read_goal(path: str) -> tuple[float, str, bool, str, str]:
-    """(mtime, requested goal, fails only, helped, stage) from the viewer's request file;
-    goal '' = random, helped "on" / "off" / '' = as drawn, stage '' = the run's own."""
+def read_goal(path: str) -> tuple[float, str, bool, str, str, str]:
+    """(mtime, requested goal, fails only, helped, stage, body) from the viewer's request file;
+    goal '' = random, helped "on" / "off" / '' = as drawn, stage '' = the run's own, body a
+    body region (roster.body_region: the nearest eval body's name) or '' = all."""
+    from sumo import roster
     try:
         mtime = os.path.getmtime(path)
         with open(path) as f:
             req = json.load(f)
         helped = str(req.get("helped") or "")
         stage = str(req.get("stage") or "")
+        body = str(req.get("body") or "")
         return (mtime, str(req.get("goal") or ""), bool(req.get("fails_only")),
-                helped if helped in ("on", "off") else "", stage if stage in CURRICULUM else "")
+                helped if helped in ("on", "off") else "", stage if stage in CURRICULUM else "",
+                body if body in {b[0] for b in roster.body_regions()} else "")
     except (OSError, ValueError, AttributeError):
-        return 0.0, "", False, "", ""
+        return 0.0, "", False, "", "", ""
 
 
 def shown_goal(stage) -> str:
@@ -368,6 +378,10 @@ def main():
         if not difficulty and env.body_difficulty:   # randomization just ended: back to the run's own body
             env.set_athletes([roster.resolve_athlete(wrestler)] if wrestler else [])
         env.set_body_difficulty(difficulty or 0.0)
+        # a body region asked for (the viewer's gate block: a test body clicked): A's size drawn
+        # only there, as the body teacher steers training's draws; nothing to pick on the own body
+        body_req = goal_seen[5] if env.body_difficulty > 0 else ""
+        env.set_body_weights({body_req: 1.0} if body_req else None)
         if info is not None:
             per = (difficulty_mod.load(run_dirs.path(run)) or {}).get("types") if not args.unassisted else None
             env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
@@ -448,7 +462,8 @@ def main():
                 "goals": [list(g) for g in goals], "goal": goal, "goal_shown": shown_goal(env.stage),
                 "helped": bool(env.stage._helped) if has_help else None,
                 "helped_forced": bool(helped_req) and has_help, "helped_req": goal_seen[3],
-                "body": body_meta(env, difficulty)}
+                "body": body_meta(env, difficulty), "body_req": goal_seen[5],
+                "body_region": env.body_region}
         try:            # when the ladder's chunk underway should end (the training card shows it)
             ch = chunk_eta(run, own_stage)
         except Exception:

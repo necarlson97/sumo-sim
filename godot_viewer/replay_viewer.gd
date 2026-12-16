@@ -168,6 +168,8 @@ var fails_only := false      # live mode: L, show only failed episodes (synced f
 var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
 var helped_req := ""         # live mode: K, a drill's arm help forced "on" / "off", "" as drawn (synced from meta)
 var helped_asked := false    # a help request whose replay hasn't arrived yet
+var body_req := ""           # live mode: a test body's region clicked in the gate block, "" all (synced from meta)
+var body_asked := false      # a body request whose replay hasn't arrived yet
 var stage_req := ""          # live mode: a past rung clicked in the ladder card, "" the run's own (synced from meta)
 var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
@@ -1143,6 +1145,8 @@ func _build(data: Dictionary, path: String) -> bool:
 		train_panel.pick_rungs = true
 		train_panel.asked_stage = stage_req if stage_asked and stage_req != "" else null
 		train_panel.rung_picked.connect(_ask_stage)
+		train_panel.asked_body = body_req if body_asked else null
+		train_panel.body_picked.connect(_ask_body)
 	train_panel.setup(data)
 	train_panel.visible = show_train
 	return true
@@ -1268,6 +1272,11 @@ func _load_live() -> void:
 		fails_only = meta_fails          # e.g. a viewer opened while live.py is in the mode
 	elif meta_fails == fails_only:
 		fails_asked = false
+	var meta_body := str(live_meta.get("body_req", ""))
+	if not body_asked:
+		body_req = meta_body
+	elif meta_body == body_req:
+		body_asked = false
 	var meta_helped := str(live_meta.get("helped_req", ""))
 	if not helped_asked:
 		helped_req = meta_helped
@@ -1323,7 +1332,7 @@ func _update_goal_hint() -> void:
 		return
 	var shown := str(live_meta.get("goal_shown", ""))
 	# a goal's own throbber only when the goal itself is what was asked (L, K and a rung ask set it too)
-	var goal_wait := goal_asked and not (fails_asked or helped_asked or stage_asked)
+	var goal_wait := goal_asked and not (fails_asked or helped_asked or stage_asked or body_asked)
 	if goals.size() > 1:
 		for i in goals.size():
 			var id := str(goals[i][0])
@@ -1342,11 +1351,18 @@ func _update_goal_hint() -> void:
 		_goal_chip("past rung: %s  ✕" % stage_req.replace("_", " "),
 			"Showing a past rung with the current policy. Click (or the climbing rung in the ladder card): back to the climb",
 			true, false, _ask_stage.bind(""))
+	if body_req != "":
+		_goal_chip("body: %s  ✕" % body_req.replace("_", " "),
+			"Wrestler A's body drawn only where %s is the nearest test body. Click (or A in the gate block): all bodies" % \
+			body_req.replace("_", " "), not body_asked, body_asked, _ask_body.bind(""))
+	elif body_asked:
+		_goal_chip("body: all", "Waiting for an episode on any body", false, true, _ask_body.bind(""))
 	if live_meta.get("helped") != null or helped_asked:
 		_goal_chip(_helped_hint(), "A drill's arm help: forced on, forced off, as drawn (key K)",
 			helped_req != "", helped_asked, _cycle_helped)
 	if train_panel and train_panel.has_method("show_asked"):
 		train_panel.show_asked(stage_req if stage_asked else null)
+		train_panel.show_body_asked(body_req if body_asked else null)
 	_fit_footer()
 
 
@@ -1425,12 +1441,25 @@ func _ask_stage(stage: String) -> void:
 	_write_goal_request()
 
 
-## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped", "stage"}).
+## A test body clicked in the gate block: ask live.py to draw wrestler A's body only in that
+## body's region ("" = all bodies).
+func _ask_body(body: String) -> void:
+	if live_path == "" or live_meta.is_empty() or (body == body_req and not body_asked):
+		return
+	body_req = body
+	body_asked = true
+	if not goal_asked:
+		goal_pending = str(live_meta.get("goal", ""))
+	goal_asked = true                 # so the next replay cuts in at once
+	_write_goal_request()
+
+
+## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped", "stage", "body"}).
 func _write_goal_request() -> void:
 	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only, "helped": helped_req,
-			"stage": stage_req}))
+			"stage": stage_req, "body": body_req}))
 		f.close()
 	_update_goal_hint()
 
