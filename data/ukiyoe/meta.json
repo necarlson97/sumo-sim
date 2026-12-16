@@ -1,0 +1,472 @@
+{
+ "size": [
+  1080,
+  1440
+ ],
+ "px_per_cm": 6.450970632155301,
+ "ground": 1382.3999999999999,
+ "wrestlers": {
+  "ashen_mountain": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 183.9,
+   "figure": [
+    150,
+    196,
+    919,
+    1383
+   ]
+  },
+  "basking_dragon": {
+   "pose": "philosopher",
+   "template": "median",
+   "stands_cm": 179.4,
+   "figure": [
+    254,
+    225,
+    859,
+    1383
+   ]
+  },
+  "breathing_tide": {
+   "pose": "crouched",
+   "template": "median",
+   "stands_cm": 127.9,
+   "figure": [
+    199,
+    557,
+    1040,
+    1383
+   ]
+  },
+  "broad_shade": {
+   "pose": "crouched",
+   "template": "median",
+   "stands_cm": 131.8,
+   "figure": [
+    185,
+    532,
+    1061,
+    1384
+   ]
+  },
+  "bulging_iguana": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 180.2,
+   "figure": [
+    161,
+    220,
+    910,
+    1383
+   ]
+  },
+  "bursting_current": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 180.3,
+   "figure": [
+    96,
+    219,
+    877,
+    1383
+   ]
+  },
+  "dead_newt": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 170.7,
+   "figure": [
+    178,
+    281,
+    892,
+    1383
+   ]
+  },
+  "deep_wave": {
+   "pose": "salt",
+   "template": "heavy",
+   "stands_cm": 193.5,
+   "figure": [
+    62,
+    134,
+    966,
+    1383
+   ]
+  },
+  "drifting_cloud": {
+   "pose": "salt",
+   "template": "heavy",
+   "stands_cm": 182.4,
+   "figure": [
+    94,
+    206,
+    936,
+    1383
+   ]
+  },
+  "fearsome_wraith": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 186.5,
+   "figure": [
+    81,
+    179,
+    888,
+    1383
+   ]
+  },
+  "gilded_throne": {
+   "pose": "philosopher",
+   "template": "heavy",
+   "stands_cm": 188.7,
+   "figure": [
+    191,
+    165,
+    970,
+    1383
+   ]
+  },
+  "hard_whale": {
+   "pose": "salt",
+   "template": "heavy",
+   "stands_cm": 184.5,
+   "figure": [
+    80,
+    192,
+    951,
+    1383
+   ]
+  },
+  "hide_bound_lion": {
+   "pose": "crouched",
+   "template": "heavy",
+   "stands_cm": 126.1,
+   "figure": [
+    177,
+    569,
+    980,
+    1382
+   ]
+  },
+  "hollow_crow": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 179.4,
+   "figure": [
+    97,
+    225,
+    876,
+    1383
+   ]
+  },
+  "iron_furnace": {
+   "pose": "philosopher",
+   "template": "median",
+   "stands_cm": 183.3,
+   "figure": [
+    244,
+    200,
+    871,
+    1383
+   ]
+  },
+  "nimble_jewel": {
+   "pose": "philosopher",
+   "template": "light",
+   "stands_cm": 175.4,
+   "figure": [
+    306,
+    251,
+    875,
+    1383
+   ]
+  },
+  "primeval_basilisk": {
+   "pose": "crouched",
+   "template": "light",
+   "stands_cm": 123.3,
+   "figure": [
+    189,
+    587,
+    1079,
+    1383
+   ]
+  },
+  "quick_magma": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 184.2,
+   "figure": [
+    151,
+    194,
+    919,
+    1385
+   ]
+  },
+  "red_crater": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 182.5,
+   "figure": [
+    156,
+    205,
+    915,
+    1383
+   ]
+  },
+  "regal_duke": {
+   "pose": "crouched",
+   "template": "median",
+   "stands_cm": 128.4,
+   "figure": [
+    197,
+    554,
+    1043,
+    1383
+   ]
+  },
+  "restless_falcon": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 186.9,
+   "figure": [
+    77,
+    177,
+    892,
+    1383
+   ]
+  },
+  "rising_cyclone": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 175.5,
+   "figure": [
+    106,
+    250,
+    869,
+    1383
+   ]
+  },
+  "rooted_willow": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 198.0,
+   "figure": [
+    42,
+    105,
+    928,
+    1384
+   ]
+  },
+  "salty_ocean": {
+   "pose": "philosopher",
+   "template": "heavy",
+   "stands_cm": 188.3,
+   "figure": [
+    195,
+    168,
+    963,
+    1383
+   ]
+  },
+  "scaled_crocodile": {
+   "pose": "salt",
+   "template": "heavy",
+   "stands_cm": 185.6,
+   "figure": [
+    87,
+    185,
+    942,
+    1383
+   ]
+  },
+  "sharp_pyramid": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 182.4,
+   "figure": [
+    198,
+    206,
+    988,
+    1383
+   ]
+  },
+  "silent_ember": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 177.1,
+   "figure": [
+    101,
+    240,
+    874,
+    1383
+   ]
+  },
+  "silver_vertex": {
+   "pose": "salt",
+   "template": "heavy",
+   "stands_cm": 191.4,
+   "figure": [
+    74,
+    148,
+    953,
+    1383
+   ]
+  },
+  "smouldering_cinder": {
+   "pose": "crouched",
+   "template": "light",
+   "stands_cm": 117.1,
+   "figure": [
+    21,
+    627,
+    872,
+    1383
+   ]
+  },
+  "solid_cube": {
+   "pose": "salt",
+   "template": "light",
+   "stands_cm": 181.4,
+   "figure": [
+    156,
+    212,
+    913,
+    1383
+   ]
+  },
+  "stone_headed_prism": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 183.1,
+   "figure": [
+    89,
+    201,
+    882,
+    1383
+   ]
+  },
+  "sudden_moth": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 181.7,
+   "figure": [
+    84,
+    210,
+    893,
+    1384
+   ]
+  },
+  "tall_hawk": {
+   "pose": "crouched",
+   "template": "median",
+   "stands_cm": 128.3,
+   "figure": [
+    199,
+    555,
+    1039,
+    1383
+   ]
+  },
+  "thunder_thighed_squid": {
+   "pose": "philosopher",
+   "template": "median",
+   "stands_cm": 188.3,
+   "figure": [
+    240,
+    168,
+    875,
+    1383
+   ]
+  },
+  "thundering_prince": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 184.1,
+   "figure": [
+    78,
+    195,
+    899,
+    1384
+   ]
+  },
+  "towering_wedge": {
+   "pose": "crouched",
+   "template": "heavy",
+   "stands_cm": 134.9,
+   "figure": [
+    150,
+    512,
+    1013,
+    1383
+   ]
+  },
+  "unbending_tortoise": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 179.4,
+   "figure": [
+    202,
+    225,
+    983,
+    1383
+   ]
+  },
+  "unmoving_gale": {
+   "pose": "philosopher",
+   "template": "median",
+   "stands_cm": 183.9,
+   "figure": [
+    211,
+    196,
+    833,
+    1383
+   ]
+  },
+  "vice_breeze": {
+   "pose": "philosopher",
+   "template": "median",
+   "stands_cm": 183.6,
+   "figure": [
+    249,
+    198,
+    865,
+    1383
+   ]
+  },
+  "wandering_lantern": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 183.3,
+   "figure": [
+    87,
+    200,
+    884,
+    1383
+   ]
+  },
+  "white_obelisk": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 179.7,
+   "figure": [
+    96,
+    223,
+    877,
+    1383
+   ]
+  },
+  "wild_banner": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 179.3,
+   "figure": [
+    94,
+    226,
+    882,
+    1384
+   ]
+  }
+ }
+}

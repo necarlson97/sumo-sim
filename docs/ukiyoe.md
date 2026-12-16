@@ -155,8 +155,33 @@ cached in `runs/ukiyoe/crowd/<pose>/figures/` (cutout + head), redrawn when a dr
 wrestler's file changes (`--refresh` after changing the cutout code itself; ~2.5 min for 42 on 6
 processes); laying out the crowd from the cache takes seconds. Writes `runs/ukiyoe/crowd/<pose>/crowd.png`.
 
+## The portrait in Godot
+
+`godot_viewer/ukiyoe_portrait.gd` is one wrestler's print as a Control (like `tegata.gd`: `setup(id)`, `CARD`
+360 x 480, scale it as any Control); `res://ukiyoe_lab.tscn` lays them out (`-- [--wrestler=ID] | [--sheet
+[--only=a,b] [--cols=N]] [--zoom=Z] [--shot=F:\abs\out.png]`, arrows step, F3 "Ukiyo-e lab").
+
+Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [--procs 6]` (~3 min for 42)
+writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'
+own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
+the paper grain; `data/ukiyoe/bg/<id>.webp`, the background (`ukiyoe_bg.background` at the canvas size);
+`data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas and
+the figure's box). About 0.65 MB a wrestler. Each wrestler stands in their personality's pose
+(`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher philosopher; stoic,
+showman and submissive stand in `FALLBACK_POSE` salt until their poses are drawn). Re-export after changing a
+drawing or a wrestler.
+
+The layers, bottom up, as a print's blocks:
+
+| layer | what |
+|---|---|
+| background | the exported webp as it is (paper, bokashi sky, clouds, ground, already printed) |
+| name | the English shikona across the top in spaced capitals, paper-coloured: left bare in the sky block, so under the figure (`NAME_RECT`, `NAME_TRACK`; `banzuke_ink.gdshader` with the distance-field sans) |
+| figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the baren's weave and worms, paper fibre, a roughened silhouette; noise in the print's own pixels, so it stays put at any size |
+| symbol | the stable's icon (`BanzukeInk.stable_icon`) bottom left over the ground (`SYMBOL`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
+| seal | top right (`SEAL_AT`), red (`SEAL_RED`), as tall as the shikona kanji need, the kanji cut out of it down one column; set on last, a little turned |
+
 ## Not yet
 
 Drawn faces (the 3D art stands in) and the topknot; blending neighbouring templates (they share no paths, so for now
-the nearest is used); more poses; the print look beyond flat blocks (bokashi bands, key-block texture via
-`banzuke_print.gdshader`); a Godot side and a woodblock banzuke.
+the nearest is used); more poses; a woodblock banzuke in Godot; the portrait's figure layer from more than one pose per wrestler.

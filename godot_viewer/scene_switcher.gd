@@ -165,6 +165,7 @@ func _build_entries() -> Array:
 	add.call("Labs", "Hair lab", "hair_lab.tscn")
 	add.call("Labs", "Sea lab", "sea_lab.tscn")
 	add.call("Labs", "Tegata lab", "tegata_lab.tscn")
+	add.call("Labs", "Ukiyo-e lab", "ukiyoe_lab.tscn", ["--sheet", "--zoom=0.6"])
 	add.call("Labs", "Turing lab", "turing_lab.tscn")
 	add.call("Labs", "Unfurl lab", "unfurl_lab.tscn", [], "Paper unrolling (unfurl.gd): 1-4 style, P page, [ ] wear.")
 	add.call("Labs", "Pose library", "pose_library.tscn")

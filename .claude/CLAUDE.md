@@ -110,7 +110,12 @@ facing, help, effort, phase), and writes `runs/atlas/<name>/` (`report.md`: per 
 feature correlations, peak profile; `expert_N/` its top moments as replays, meta "note" saying when it peaks, for the
 replay grid; `labels.json` draft captions to hand-edit, `"edited": true` keeps them). The newest atlas installs its labels
 as `runs/atlas/labels.json` (`--install DIR`, `--no-install`), which the gate view (beside the dial, the leader's)
-and the body card head's tooltip show. `--report DIR` re-analyses saved steps.
+and the body card head's tooltip show. `--report DIR` re-analyses saved steps. Each atlas also keeps `bank.npz` (every
+8th step's raw observation, `--bank-every`; `--bank DIR` plays an older atlas's episodes again for one), which
+**gate drift** (`scripts\gate_drift.py [--atlas DIR] [--model Z | --models a,b | --checkpoints DIR --stride N]`) runs
+later policies' gates over (one batched pass, seconds): per expert its share then / now, its identity `r` (its weights'
+correlation then vs now over the bank's states) and swaps, the mean JSD and where it moved; exit 1 (RE-ATLAS) past the
+thresholds at its top, each result appended to `DIR/drift.jsonl` (docs/multi_expert.md "When to re-atlas").
 Ground thuds jolt the view a little, in proportion to their smacking force (`screen_shake.gd`:
 Camera3D h / v offset, closed form in the replay clock, feet at a third; ~7 px at 1080p for the
 hardest falls); `--shake=K` scales it, 0 off; off in `--shot` stills unless `--shake` is given.
@@ -722,7 +727,7 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
-Ukiyo-e portraits (spike, all 2D, no Godot yet; `docs/ukiyoe.md` has the drawing conventions): the user's
+Ukiyo-e portraits (`docs/ukiyoe.md` has the drawing conventions): the user's
 Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fill boundaries, small filled
 circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by
 `scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material] [--size WxH] [--hair STYLE] [--lines dark|hair|all] [--hair-mix T] [--line-mix T]`,
@@ -735,18 +740,26 @@ and ground for the roster, heights checked), which writes `runs/ukiyoe/<pose>/` 
 `check_<template>.png`: bones, skinning, line ends). The crowd banzuke, `scripts\ukiyoe_crowd.py [--drawing salt] [--per-row 6]
 [--seed N] [--refresh]`: the roster as one mass in rank rows (top ranks front), heads never covered (placed front to
 back), a stable-tinted kanji box on each shoulder and the boxes with stacked English along the top;
-`runs/ukiyoe/crowd/<pose>/crowd.png`, figures cached beside it.
+`runs/ukiyoe/crowd/<pose>/crowd.png`, figures cached beside it. In Godot: `ukiyoe_portrait.gd` (a Control like `tegata.gd`,
+`setup(id)`): the wrestler in their personality's pose (`ukiyoe.py POSE_FOR`, else salt) over their background, the
+English name across the top left bare in the sky, a red seal of the shikona kanji top right, the stable's symbol near
+charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`; its pictures from `scripts\ukiyoe.py
+--export` (`data/ukiyoe/<id>.png` clear-backed, `bg/<id>.webp`, `meta.json`; re-export after a drawing changes);
+`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--shot=F:\abs\out.png]`.
 
 The unfurl (`unfurl.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print, portrait) as
 paper unrolling flat or rolling back up, a Control drawing in its own SubViewport world so 2D scenes can lay it
 over themselves (`texture`, `style`, `wear`; `unfurl()` / `furl()` in real time, `set_time(t)` from a show clock,
-or `progress` 0 rolled .. 1 flat). Closed form: the rolled part on an Archimedean spiral (`core`, `thickness`),
+or `progress` 0 rolled .. 1 flat). Live pages: `set_page(node, px[, live])` draws a Control (sized outright) or a
+whole show (world_map.tscn `embedded`, driven by its `set_show_time`) into a SubViewport every frame and unrolls that
+(no mipmaps: render it near the size it shows at). Closed form: the rolled part on an Archimedean spiral (`core`, `thickness`),
 rolling without slipping toward the viewer, so its back shows. Styles: `kakejiku` (hanging scroll: down from a
-top stick, mount border, rod with knobs), `makimono` (hand scroll, rightward), `split` (from the middle out),
+top stick, rod with knobs; `mount` adds a silk border round the art, none by default), `makimono` (hand scroll, rightward), `split` (from the middle out),
 `curl` (a loose curl, for cards). `wear` frays the edges with a crisp noise cut, bites and a darker band.
-Lab: `res://unfurl_lab.tscn` `-- [--page=banzuke|kanji|tegata|ukiyoe|F:\abs\img.png] [--style=] [--wear=W]
-[--progress=P] [--tilt=P,Y] [--set=uniform=v;...] [--clean] [--shot=F:\abs\out.png --at=S]`; space unfurl / furl,
-1-4 style, P page, `[ ]` wear, `, .` step. Not yet wired into the banzuke / tegata / map scenes.
+Lab: `res://unfurl_lab.tscn` `-- [--page=banzuke|kanji|focus|map|tegata|ukiyoe|F:\abs\img.png] [--style=] [--wear=W]
+[--mount=M] [--progress=P] [--tilt=P,Y] [--set=uniform=v;...] [--clean] [--shot=F:\abs\out.png --at=S]`; space unfurl / furl,
+1-4 style, P page, `[ ]` wear, `, .` step; `focus` is live (the dohyo-iri's highlight sliding over the banzuke),
+`map` the world map's print on its show clock. Not yet wired into the banzuke / tegata / map scenes.
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
 labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one

@@ -33,6 +33,10 @@ printed slightly off register.
 which has the Drive client). --drawing names a pose (its templates) or one drawing. Writes
 runs/ukiyoe/<pose>/: <wrestler>.png, sheet.png (each labelled with its template), check_<variant>.png
 (bones, the skinning's dominant bone per point, ends: green snapped, blue joined, red free).
+
+--export [--wrestlers all|id,..] [--procs 6] writes the Godot portrait's pictures (ukiyoe_portrait.gd) instead:
+data/ukiyoe/<id>.png (each wrestler in their personality's pose, POSE_FOR, on a clear background),
+data/ukiyoe/bg/<id>.webp (ukiyoe_bg.py's background) and data/ukiyoe/meta.json.
 """
 from __future__ import annotations
 
@@ -1093,8 +1097,9 @@ def line_owners(lines, lab: np.ndarray, names: list[str], scale: float) -> list[
 
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
            problems: list[str], leaks: list | None = None, frame=None, hair: str | None = None,
-           lines_mode: str = "all") -> Image.Image:
-    """frame: (W, H, offset): that many pixels, the drawing moved by offset (drawing units); else the
+           lines_mode: str = "all", alpha: bool = False) -> Image.Image:
+    """alpha: RGBA, the background region clear (but for the figure's outer line, and blocks misregistered
+    over it). frame: (W, H, offset): that many pixels, the drawing moved by offset (drawing units); else the
     page with a margin round it, so a taller body's outstretched fist stays on it. hair: a body hair style,
     drawn over the drawing's hair patches (their points skinned after the ovals'). lines_mode: LINES: "dark" every
     line in INK (ukiyo-e's own), "hair" the body hair in the replays' tone, "all" the outlines and face too."""
@@ -1137,6 +1142,8 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     grain = 1 + 0.025 * np.sin(xx * 0.9 + np.sin(yy * 0.05) * 3) * np.sin(yy * 0.13) \
         + 0.02 * (rng.random((H, W)) - 0.5)
     img = np.ones((H, W, 3)) * paper
+    bgc = names.index("bg") if "bg" in names else -1
+    cover = np.zeros((H, W), bool)                  # printed by a block other than the background's
     for code, mat in enumerate(names):
         m = lab == code
         if not m.any():
@@ -1146,7 +1153,10 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         # leaves no paper slivers; later blocks print over earlier ones
         m = m | np.roll(m, tuple(off), axis=(0, 1))
         img[m] = colours[mat] if mat in colours else hex_rgb(mat)
-    img *= grain[..., None]
+        if code != bgc:
+            cover |= m
+    if not alpha:                                   # an export's paper grain is the viewer's (ukiyoe_figure.gdshader)
+        img *= grain[..., None]
     skin3 = colours.get("skin_3d", colours["skin"])
     fink = shade(skin3, LINE_MIX) if lines_mode == "all" else None
     if ovals:
@@ -1162,6 +1172,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,
                    fink)
     a = np.asarray(ink).astype(float) / 255
+    a_line, line_rgb = a.copy(), np.broadcast_to(hex_rgb(INK), (H, W, 3))
     if lines_mode == "all":                     # each line a near-black shade of its owner
         own = Image.new("L", (W * ss, H * ss), 0)
         do = ImageDraw.Draw(own)
@@ -1174,6 +1185,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         base = lambda m: three.get(m, colours.get(m, hex_rgb(m) if m.startswith("#") else hex_rgb(INK)))
         table = np.array([hex_rgb(INK)] + [shade(base(m), LINE_MIX) for m in names])
         img = img * (1 - a[..., None]) + table[own] * a[..., None]
+        line_rgb = table[own]
         a = np.zeros_like(a)
     hl = None
     if hair and dr.hair:
@@ -1191,6 +1203,11 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     img = img * (1 - a) + hex_rgb(INK) * a
     if hl is not None:                          # the body hair a lighter shade of the skin
         img = img * (1 - hl[..., None]) + shade(skin3, HAIR_MIX) * hl[..., None]
+    if alpha:
+        out = (lab == bgc) & ~cover                 # the background: clear, but for the lines' edge over it
+        img[out] = line_rgb[out]
+        rgba = np.concatenate([np.clip(img, 0, 1), np.where(out, a_line, 1.0)[..., None]], axis=2)
+        return Image.fromarray((rgba * 255).round().astype(np.uint8), "RGBA"), lab
     return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)), lab
 
 
@@ -1274,6 +1291,165 @@ def nearest_template(variants, weight_kg: float) -> str:
     return min(variants, key=lambda v: abs(TEMPLATE_BODIES[v][1] - weight_kg))
 
 
+# the pose each personality's portrait stands in (data/personalities.json, sumo/interview.py personality_of); a
+# personality whose pose isn't drawn yet stands in FALLBACK_POSE
+POSE_FOR = {"grump": "salt", "worrier": "crouched", "philosopher": "philosopher"}
+FALLBACK_POSE = "salt"
+EXPORT = os.path.join(ROOT, "data", "ukiyoe")
+
+
+def pose_for(w: dict) -> str:
+    from sumo.interview import personality_of
+    p = POSE_FOR.get(personality_of(w), FALLBACK_POSE)
+    return p if templates(p) and os.path.exists(os.path.join(SRC, next(iter(templates(p).values())) + ".svg")) \
+        else FALLBACK_POSE
+
+
+def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, verbose: bool = True) -> dict:
+    """A pose's templates, normalised and skinned: {loaded: variant -> (drawing, skin, extra seeds, units per cm
+    as drawn), share, per_cm}. `out`: write each template's check image there."""
+    say = print if verbose else (lambda *a, **k: None)
+    tpl = templates(pose)
+    say(f"{pose}: templates " + ", ".join(f"{v} ({n}, drawn for {TEMPLATE_BODIES[v][0]:.0f} cm "
+                                          f"{TEMPLATE_BODIES[v][1]:.0f} kg)" for v, n in tpl.items()))
+    share = POSE_STAND.get(pose.rsplit("_", 1)[0] if pose not in POSE_STAND else pose)
+    if share is None:
+        print(f"  ! {pose} not in POSE_STAND: taken as standing tall (1.0)")
+        share = 1.0
+    loaded = {}
+    for v, name in tpl.items():
+        dr = Drawing(os.path.join(SRC, name + ".svg"), stand_cm=TEMPLATE_BODIES[v][0] * share)
+        extra = []
+        for s in seeds:
+            sv, _, rest = s.rpartition(":")
+            if sv and sv != v:
+                continue
+            xy, mat = rest.split("=")
+            extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
+        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair)
+        skin = Skin(dr, pts)
+        n_free = sum(1 for *_, st in dr.ends if st == "free")
+        n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
+        say(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
+            f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, {len(dr.hair)} hair patches "
+            f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
+        say("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
+        bs = dr.bone_share()
+        say(f"  stands {share:.0%} of standing height (POSE_STAND); the bones say {bs:.0%}"
+            + (f"\n  ! the bones disagree by more than {BONE_TOL:.0%}: is the pose's share right, or the drawing's height?"
+               if abs(bs - share) > BONE_TOL else ""))
+        mats = materials(dr, extra)
+        if "mawashi" not in {m for _, m in dr.seeds + extra}:
+            print("  ! no mawashi seed: the belt prints as skin (add a small cyan circle in it)")
+        problems: list[str] = []
+        leaks: list = []
+        ref = TEMPLATE_BODIES[v]
+        _, lab = render(dr, skin, body_pose(dr, *ref, ref=ref), looks(None), scale, np.random.default_rng(0),
+                        extra, problems, leaks)
+        if out:
+            ox, oy = int(round(PAD * dr.size[0] * scale)), int(round(PAD * dr.size[1] * scale))
+            lab = lab[oy:oy + int(dr.size[1] * scale), ox:ox + int(dr.size[0] * scale)]
+            check_image(dr, skin, scale, lab, mats, leaks).save(os.path.join(out, f"check_{v}.png"))
+        if problems or verbose:
+            print(f"  {name} as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
+        top = min(float(p[:, 1].min()) for p in dr.ink)
+        loaded[v] = (dr, skin, extra, (dr.ground - top) / ref[0])     # drawing units per cm, as drawn
+    # every template on the median's (else the first's) units per cm (all UNIT_PER_CM * share, normalised)
+    per_cm = loaded.get("median", next(iter(loaded.values())))[3]
+    return {"loaded": loaded, "share": share, "per_cm": per_cm}
+
+
+def canvas(size: str, scale: float) -> dict:
+    """The portraits' canvas: one scale and ground for the whole roster."""
+    CW, CH = (int(v) for v in size.lower().split("x"))
+    px_cm = TALLEST_AT * CH / max(w["height_cm"] for w in roster())      # one scale for the whole roster
+    f = px_cm / (scale * UNIT_PER_CM)                                   # drawn big, then shrunk by this
+    return {"size": (CW, CH), "ground": GROUND_AT * CH, "px_cm": px_cm, "f": f, "scale": scale,
+            "drawn": (int(round(CW / f)), int(round(CH / f)))}
+
+
+def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "all", alpha: bool = False):
+    """Wrestler `w` in pose P (load_pose) on canvas cv: (image, template variant, cm it stands, problems).
+    alpha: RGBA, the background clear (the figure's outer line and misregistered blocks kept)."""
+    v = nearest_template(P["loaded"], w["weight_kg"])
+    dr, skin, extra, own = P["loaded"][v]
+    problems: list[str] = []
+    rng = np.random.default_rng(zlib.crc32(w["id"].encode()))   # hash() changes every process
+    pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=P["per_cm"] / own)
+    joints = pose_j[0]
+    (CW, CH), (RW, RH), scale, f = cv["size"], cv["drawn"], cv["scale"], cv["f"]
+    feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
+    offset = (RW / 2 / scale - feet_x, cv["ground"] / f / scale - dr.ground)   # feet centred, on the ground
+    img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems, frame=(RW, RH, offset),
+                    hair=w.get("body_hair") or hair, lines_mode=lines, alpha=alpha)
+    img = img.resize((CW, CH), Image.LANCZOS)
+    if w.get("handedness") == "left":
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
+    # the check: the figure's height on the canvas against its body's
+    a = np.asarray(img).astype(int)
+    fig = a[..., 3] > 128 if alpha else np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60   # off the bg
+    rows = np.where(fig.any(1))[0]
+    got = (cv["ground"] - rows.min()) / cv["px_cm"] if len(rows) else 0.0
+    want = w["height_cm"] * P["share"]
+    off = got / want - 1
+    if abs(off) > HEIGHT_TOL:
+        problems.append(f"stands {got:.0f} cm on the canvas, {off:+.0%} off its {want:.0f} cm")
+    cut = [d for d, hit in (("top", rows.min() < 2 if len(rows) else False),) if hit]
+    cols = np.where(fig.any(0))[0]
+    if len(cols) and (cols.min() < 2 or cols.max() > CW - 3):
+        cut.append("side")
+    if cut:
+        problems.append("runs off the canvas (" + ", ".join(cut) + ")")
+    return img, v, got, problems
+
+
+_POSES: dict = {}
+
+
+def _export_one(job) -> tuple[str, dict, str]:
+    """One wrestler's export (a worker process: poses loaded once per process)."""
+    from ukiyoe_bg import background
+    w, args = job
+    t0 = time.time()
+    cv = canvas(args.size, args.scale)
+    pose = pose_for(w)
+    if pose not in _POSES:
+        _POSES[pose] = load_pose(pose, args.seed, args.scale, verbose=False)
+    img, v, got, problems = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True)
+    img.save(os.path.join(EXPORT, f"{w['id']}.png"), optimize=True)
+    background(w, cv["size"]).save(os.path.join(EXPORT, "bg", f"{w['id']}.webp"), quality=90, method=6)
+    a = np.asarray(img)[..., 3]
+    cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
+    entry = {"pose": pose, "template": v, "stands_cm": round(got, 1),
+             "figure": [int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())]}
+    line = (f"  {w['id']:<18} {pose:<11} from {v:<6} stands {got:5.1f} cm  {time.time() - t0:.1f} s"
+            + "".join(f"\n    ! {p}" for p in problems))
+    return w["id"], entry, line
+
+
+def export(args) -> None:
+    """--export: every wrestler's portrait for Godot (ukiyoe_portrait.gd): data/ukiyoe/<id>.png, the figure in
+    their personality's pose (POSE_FOR) on a clear background, without the paper grain; data/ukiyoe/bg/<id>.webp,
+    their background (ukiyoe_bg.background, the same size); data/ukiyoe/meta.json (canvas, px per cm, ground, and
+    per wrestler the pose, template, height on the canvas and the figure's box). --procs workers."""
+    from multiprocessing import Pool
+    os.makedirs(os.path.join(EXPORT, "bg"), exist_ok=True)
+    cv = canvas(args.size, args.scale)
+    meta = {"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"], "wrestlers": {}}
+    who = pick(args.wrestlers if args.wrestlers != "extremes" else "all")
+    with Pool(max(1, min(args.procs, len(who)))) as pool:
+        for wid, entry, line in pool.imap_unordered(_export_one, [(w, args) for w in who]):
+            meta["wrestlers"][wid] = entry
+            print(line, flush=True)
+    path = os.path.join(EXPORT, "meta.json")
+    if os.path.exists(path) and len(who) < len(roster()):     # a partial export keeps the others
+        old = json.load(open(path, encoding="utf-8"))
+        meta["wrestlers"] = {**old.get("wrestlers", {}), **meta["wrestlers"]}
+    meta["wrestlers"] = dict(sorted(meta["wrestlers"].items()))
+    json.dump(meta, open(path, "w", encoding="utf-8"), indent=1)
+    print("wrote", os.path.relpath(EXPORT, ROOT))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pull", action="store_true", help="fetch the Drive drawings first")
@@ -1291,6 +1467,10 @@ def main() -> None:
     ap.add_argument("--hair-mix", type=float, default=None,
                     help=f"--lines hair / all: the hair, from black (0) to the skin (1) ({HAIR_MIX})")
     ap.add_argument("--size", default=f"{CANVAS[0]}x{CANVAS[1]}", help="the portraits' WxH")
+    ap.add_argument("--export", action="store_true",
+                    help="write every wrestler (or --wrestlers) in their personality's pose, clear background, and "
+                         "their background, to data/ukiyoe/ for Godot")
+    ap.add_argument("--procs", type=int, default=6, help="--export: worker processes")
     args = ap.parse_args()
     g = globals()
     for name, v in (("LINE_MIX", args.line_mix), ("HAIR_MIX", args.hair_mix)):
@@ -1298,93 +1478,26 @@ def main() -> None:
             g[name] = v
     if args.pull:
         pull()
-    tpl = templates(args.drawing)
+    if args.export:
+        export(args)
+        return
     pose = args.drawing
     out = os.path.join(OUT, pose)
     os.makedirs(out, exist_ok=True)
-    print(f"{pose}: templates " + ", ".join(f"{v} ({n}, drawn for {TEMPLATE_BODIES[v][0]:.0f} cm "
-                                            f"{TEMPLATE_BODIES[v][1]:.0f} kg)" for v, n in tpl.items()))
-    share = POSE_STAND.get(pose.rsplit("_", 1)[0] if pose not in POSE_STAND else pose)
-    if share is None:
-        print(f"  ! {pose} not in POSE_STAND: taken as standing tall (1.0)")
-        share = 1.0
-    loaded = {}
-    for v, name in tpl.items():
-        dr = Drawing(os.path.join(SRC, name + ".svg"), stand_cm=TEMPLATE_BODIES[v][0] * share)
-        extra = []
-        for s in args.seed:
-            sv, _, rest = s.rpartition(":")
-            if sv and sv != v:
-                continue
-            xy, mat = rest.split("=")
-            extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
-        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair)
-        skin = Skin(dr, pts)
-        n_free = sum(1 for *_, st in dr.ends if st == "free")
-        n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
-        print(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
-              f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, {len(dr.hair)} hair patches "
-              f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
-        print("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
-        bs = dr.bone_share()
-        print(f"  stands {share:.0%} of standing height (POSE_STAND); the bones say {bs:.0%}"
-              + (f"\n  ! the bones disagree by more than {BONE_TOL:.0%}: is the pose's share right, or the drawing's height?"
-                 if abs(bs - share) > BONE_TOL else ""))
-        mats = materials(dr, extra)
-        if "mawashi" not in {m for _, m in dr.seeds + extra}:
-            print("  ! no mawashi seed: the belt prints as skin (add a small cyan circle in it)")
-        problems: list[str] = []
-        leaks: list = []
-        ref = TEMPLATE_BODIES[v]
-        _, lab = render(dr, skin, body_pose(dr, *ref, ref=ref), looks(None), args.scale, np.random.default_rng(0),
-                        extra, problems, leaks)
-        ox, oy = int(round(PAD * dr.size[0] * args.scale)), int(round(PAD * dr.size[1] * args.scale))
-        lab = lab[oy:oy + int(dr.size[1] * args.scale), ox:ox + int(dr.size[0] * args.scale)]
-        check_image(dr, skin, args.scale, lab, mats, leaks).save(os.path.join(out, f"check_{v}.png"))
-        print("  the drawing as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
-        top = min(float(p[:, 1].min()) for p in dr.ink)
-        loaded[v] = (dr, skin, extra, (dr.ground - top) / ref[0])     # drawing units per cm, as drawn
-    # every template on the median's (else the first's) units per cm (all UNIT_PER_CM * share, normalised)
-    per_cm = loaded.get("median", next(iter(loaded.values())))[3]
-    CW, CH = (int(v) for v in args.size.lower().split("x"))
-    ground_px = GROUND_AT * CH
-    px_cm = TALLEST_AT * CH / max(w["height_cm"] for w in roster())      # one scale for the whole roster
-    f = px_cm / (args.scale * UNIT_PER_CM)                              # drawn big, then shrunk by this
-    RW, RH = int(round(CW / f)), int(round(CH / f))
-    print(f"  canvas {CW}x{CH}: {px_cm:.2f} px per cm, ground {ground_px:.0f} px down; drawn at {RW}x{RH}")
+    P = load_pose(pose, args.seed, args.scale, out)
+    share = P["share"]
+    cv = canvas(args.size, args.scale)
+    CW, CH = cv["size"]
+    ground_px, px_cm = cv["ground"], cv["px_cm"]
+    print(f"  canvas {CW}x{CH}: {px_cm:.2f} px per cm, ground {ground_px:.0f} px down; drawn at "
+          f"{cv['drawn'][0]}x{cv['drawn'][1]}")
     tiles = []
     for w in pick(args.wrestlers):
         t0 = time.time()
-        v = nearest_template(loaded, w["weight_kg"])
-        dr, skin, extra, own = loaded[v]
-        problems: list[str] = []
-        rng = np.random.default_rng(zlib.crc32(w["id"].encode()))   # hash() changes every process
-        pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=per_cm / own)
-        joints = pose_j[0]
-        feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
-        offset = (RW / 2 / args.scale - feet_x, ground_px / f / args.scale - dr.ground)   # feet centred, on the ground
-        img, _ = render(dr, skin, pose_j, looks(w), args.scale, rng, extra, problems, frame=(RW, RH, offset),
-                        hair=w.get("body_hair") or args.hair, lines_mode=args.lines)
-        img = img.resize((CW, CH), Image.LANCZOS)
-        if w.get("handedness") == "left":
-            img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
-        # the check: the figure's height on the canvas against its body's
-        a = np.asarray(img).astype(int)
-        fig = np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60       # off the background
-        rows = np.where(fig.any(1))[0]
-        got = (ground_px - rows.min()) / px_cm if len(rows) else 0.0
-        want = w["height_cm"] * share
-        off = got / want - 1
-        if abs(off) > HEIGHT_TOL:
-            problems.append(f"stands {got:.0f} cm on the canvas, {off:+.0%} off its {want:.0f} cm")
-        cut = [d for d, hit in (("top", rows.min() < 2 if len(rows) else False),) if hit]
-        cols = np.where(fig.any(0))[0]
-        if len(cols) and (cols.min() < 2 or cols.max() > CW - 3):
-            cut.append("side")
-        if cut:
-            problems.append("runs off the canvas (" + ", ".join(cut) + ")")
+        img, v, got, problems = portrait(w, P, cv, args.hair, args.lines)
         img.save(os.path.join(out, f"{w['id']}.png"))
         tiles.append((w, v, img, got))
+        off = got / (w["height_cm"] * share) - 1
         print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} stands {got:5.1f} cm"
               f" ({off:+.1%})  {time.time() - t0:.1f} s" + "".join(f"\n    ! {p}" for p in problems))
     # the sheet: side by side on the canvases' one scale and ground, each cropped to its figure, ruled every 10 cm
