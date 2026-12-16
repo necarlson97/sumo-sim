@@ -102,7 +102,7 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.67}
+POSE_STAND = {"salt": 1.0, "crouched": 0.67, "philosopher": 1.0}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
@@ -438,7 +438,7 @@ class Drawing:
             self.ovals = [(g, o * k) for g, o in self.ovals]
             self.hair = [p * k for p in self.hair]
             self.size = (self.size[0] * k, self.size[1] * k)
-        self.chains = name_chains(bones)
+        self.chains = name_chains([merge_clicks(b) for b in bones])
         self.snap_ends()
         self.ground = max(float(p[:, 1].max()) for p in self.ink)
         self.centre = float(self.chains["spine"][0][0])
@@ -540,6 +540,18 @@ def oval_points(P: np.ndarray) -> np.ndarray:
     ex = ex if ex[0] >= 0 else -ex
     ey = ey if ey[1] >= 0 else -ey
     return np.array([c, c + ex, c - ex, c + ey, c - ey])
+
+
+def merge_clicks(poly: np.ndarray, near: float = 5 * UNIT_PER_CM) -> np.ndarray:
+    """A bone chain without vertices clicked twice: one closer than `near` (5 cm) to the last kept is dropped
+    (an end vertex is kept, its near neighbour dropped instead)."""
+    keep = [poly[0]]
+    for q in poly[1:]:
+        if np.linalg.norm(q - keep[-1]) >= near:
+            keep.append(q)
+    if np.linalg.norm(poly[-1] - keep[-1]) > 0:
+        keep[-1 if len(keep) > 1 else len(keep):] = [poly[-1]]
+    return np.array(keep)
 
 
 def nearest_material(c: np.ndarray) -> str:

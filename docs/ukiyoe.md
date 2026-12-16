@@ -41,12 +41,12 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.67; a pose not listed is taken as 1.0 with a
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.67, philosopher 1.0; a pose not listed is taken as 1.0 with a
 warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
 `STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
 warning past `BONE_TOL` (10%) off the pose's (the bones are clicked loosely, about ±5% apart on salt, too loose
-to set the scale from; in a crouch the thighs and shins are foreshortened, so they read tall: crouched_light's say 87%).
+to set the scale from; in a crouch the thighs and shins are foreshortened, so they read tall: crouched_light's say 87%; philosopher_heavy's neck-to-head bone is clicked twice salt's length, so they read 89% though its hips sit as high as salt's). A bone vertex within 5 cm of the one before is taken as a double click and dropped (`merge_clicks`).
 
 **The canvas.** Every portrait is `--size` (1080x1440) at one scale for the whole roster: the tallest roster
 wrestler standing reaches `TALLEST_AT` (0.9) of the height, the ground at `GROUND_AT` (0.96), feet (the two
