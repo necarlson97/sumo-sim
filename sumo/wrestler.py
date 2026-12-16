@@ -295,7 +295,8 @@ class Wrestler:
         # a hand-hold's "sticky" target (Drills.belt_snap): (geoms, their body, radius m, hold)
         # or None. A closing hand within the radius of that body latches onto it as if touching
         # it, and one holding something else there moves its hold to it (update_grips); with
-        # `hold` true a hold on it tears only the radius further out. SumoEnv.reset puts it back to None
+        # `hold` true a hold on it tears only the radius further out. An optional fifth item `move` (default
+        # true), false: a hold on something else stays put (Drills.belt_side). SumoEnv.reset puts it back to None
         self.grip_snap: tuple | None = None
         self.k = length_scale(self.body.height, mods)   # (body.py; $SUMO_KEEP_HEIGHT)
         self.mass_scale = self.body.mass / 75.0
@@ -1109,7 +1110,7 @@ class Wrestler:
             hand_body = self.b["forearm_l" if h == 0 else "forearm_r"]
             p_h = d.site_xpos[self.site[EFFECTORS[h]]]
             if (snap is not None and cmd > cfg.engage_threshold and g.body != snap[1]
-                    and (g.active or g.cooldown <= 0.0)
+                    and (g.cooldown <= 0.0 if not g.active else (len(snap) < 5 or snap[4]))
                     and self._hand_off(d, h, snap[1], snap[2]) <= snap[2]):
                 was_on = bool(touching[h] & snap[0])
                 touching[h] |= snap[0]           # sticky: as if touching it

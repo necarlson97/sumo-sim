@@ -84,7 +84,7 @@ Today:
 | drills_advanced | as drills_simple, plus strike | arms | imitate |
 | drills_advanced | pull | as drills_simple, but no arm label since 2026-12-08 (`DrillsAll.arm_label_types` empty: carried out it lost against the resisting runner, 8 wins / 62 A falls against 12 / 48; docs/experiments.md "Pull's turn") | imitate (cues self-distilled) |
 | drills_advanced | lift | none on the action: a close start, the sticky belt and the lift assist (below) | – |
-| drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`) | imitate (labels only) |
+| drills_advanced | belt | none on the action: the sticky belt (`Drills.belt_snap`, below); its arm script labels every step (`label_only_types`; with `belt_side` round the belt's side, below) | imitate (labels only) |
 | drills_advanced | dodge | the strafe cue (since 2026-12-07, `Drills.dodge_strafe`; probes in docs/experiments.md "Dodge: the strafe cue"; `dodge_clear` 1.0 m since 2026-12-08, past the aim below): A's walk input asks a 0.35 m/s side-step (and `dodge_back` 0.35 m/s back) off B's line until A is 1.0 m off it or B came level, self-distilled as pull's cues with the walk command dims pinned to the gait's command for it (source "strafe"; `dodge_gait_force` also carries them out), unhelped steps labelled; the let-go (`Drills._let_go`): hands open and holding nothing once A has touched B 0.3 s in all, unhelped steps labelled; and the world's: B's charge aimed beside A, `hh_aim`, from close and already moving, `hh_charge_dist` (not with the runner since 2026-12-08, `runner_far`: it starts `charge_dist` away from rest), with A's back near its bales, `hh_dodge_edge` | imitate |
 | drills_advanced | pull_still | none on the action (a brake cue in the inputs, `Drills.still_brake`, self-distilled with pull's cues; since 2026-12-08 a turn label too, `Drills._turn_label`: twist and gait turn toward B's side while holding, never carried out; unhelped steps labelled, so declared "imitate" as the label guard asks); since 2026-12-13 the yank (`Drills.yank_types`): each hand holding B draws in toward A and down at full effort for the first 0.3 s of every 0.7 s on a beat A sees (`yank_beat`, `env.BEAT_OBS`, as strike's), carried out in helped episodes, labelled in unhelped ones; and a world help, the pull assist (`DrillsAll.pull_assist`): each hold's pull on B toward A matched K x more at its anchor, K = 4 x the hand-hold (helped 11 of 96 against 3 unhelped; probes in the code's comment) | imitate |
 | run | - | none (the sprint hand-hold of 2026-11-23 lost helped and was removed with the sprint, 2026-11-24); the walk command's intent label (env `_intent_row`) labels every step | - |
@@ -168,6 +168,22 @@ So, since 2026-12-08 (`DrillsAll` `belt_*`, switches on `Drills`):
 - B: harder_perturbed standing (`belt_stand_stage`), and an advancing B stops and stands once touched
   (`belt_adv_stop`): 10 -> 20 of 64 at the gate (A falls 25 -> 6, p 0.04). Standing B still goes over
   in about half of its episodes: the walk-in shoves it over whatever stand policy it runs.
+
+**The side grab** (`Drills.belt_side`, `$SUMO_BELT_SIDE`, off until its A/B; 2026-12-14; `sumo/belt_spots.py`).
+The label's spot was the front of the mawashi's end on the line toward A. On a big belly that spot is
+inside B's abdomen (a hand sphere there, B upright: giant 12-15 cm in, short_heavy 4-6, median 1-2), and
+B's own arms held forward cover the front on any body; the side and rear side (120-150 degrees round
+from the front) were clear on every eval body. With the switch each hand's spot is picked every step
+round the belt on its side (0-150 degrees, at the axis height or 30 degrees up), clear of B's other
+colliders where they are now, the most frontal reachable one, kept while still clear (30 degrees of
+hysteresis); the label goes `WIDE` (15 cm) out to the side first while the straight path runs through B.
+The grip label opens any hold off the belt however near, the let-go opens every such hold, and the
+sticky belt only latches free hands (`grip_snap`'s fifth item `move` false: a flesh hold is no longer
+moved onto the belt for the policy, so helped episodes let go and go round). The hands-on shaping
+follows the new spots. Untrained check (live latest 2026-12-14 23:4x, gate dials, unhelped, the label
+carried out as an oracle, `belt_label_carry`, 96 paired seeds 9000-9095): 62 -> 81 wins (+22 / -3);
+B of 190 kg and up 14 -> 27 of 36; share of hand-steps holding flesh 0.13 -> 0.02. The spots chosen
+(each hand's median over its episode): 0 degrees in 27%, 90-120 in 46%.
 
 drills_advanced's lift (since 2026-11-23) is the same idea taken further. Its arm help (the lift
 lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, the policy's walk-in
