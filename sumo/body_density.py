@@ -33,8 +33,10 @@ import os
 
 import numpy as np
 
+from . import baked
+
 def _blend(var: str, default: float = 0.0) -> float:
-    v = os.environ.get(var, "")
+    v = baked.get(var)
     return default if v == "" else min(1.0, max(0.0, float(v)))
 
 
@@ -53,7 +55,7 @@ ENABLED = BLEND > 0.0 or BLEND_B > 0.0
 # them, and with the girth model SHOULDER_IN is measured from the chest capsule's side at the joint's own height
 # (from its middle the joint sat 0.3-2.5 cm outside the rounded chest). "1": wrestler A only (B's frozen policies
 # learned on the old shoulders, as B holds its girdle at 0); "both": B too.
-_DROP = os.environ.get("SUMO_SHOULDER_DROP", "")
+_DROP = baked.get("SUMO_SHOULDER_DROP")
 SHOULDER_Z, SHOULDER_Z_DROP = 0.24, 0.19     # x k, over the chest body's origin
 CHEST_AXIS_Z = 0.13                          # x k, the chest capsule's axis over that origin (body.py)
 
@@ -76,7 +78,7 @@ OLD_ARM_CENTRE = os.environ.get("SUMO_OLD_ARM_CENTRE", "") not in ("", "0")
 # test knob (2026-12-15, look only so far): hip joints at a human spacing, ~0.10 H apart (each HIP_HALF of the
 # 1.80 m model's height from the midline, times k) whatever the thighs' girth; heavy thighs then overlap, and
 # body.py stops the two thighs colliding. `$SUMO_HIP_NARROW=1` (or the half spacing as a share of H, e.g. 0.055)
-_HN = os.environ.get("SUMO_HIP_NARROW", "")
+_HN = baked.get("SUMO_HIP_NARROW")
 HIP_HALF = 0.0 if _HN in ("", "0") else (0.05 if _HN == "1" else float(_HN))
 # With the hips narrowed the legs angle out to keep the feet where they stood (Wrestler.q_nom, 3-6 deg), which put the
 # wide stance that much nearer the abduction stop: untrained, stand_perturbed leaned on it 6.7 % of leg-steps (1.3 %
@@ -99,7 +101,7 @@ def hip_spacing(k: float, default: float) -> float:
 # one: Drillis & Contini's upper arm 0.186 H (0.335 m) and forearm 0.146 H (0.263 m) plus ~0.07 m
 # on to a fist's grip centre (0.333 m). ARM_K lengthens both, through the same `ka` and hand-target
 # box that Long Reach's arm_length scales, so it stacks with the trait.
-LONG_ARMS = os.environ.get("SUMO_LONG_ARMS", "") not in ("", "0")
+LONG_ARMS = baked.get("SUMO_LONG_ARMS") not in ("", "0")
 ARM_K = 1.13
 
 
@@ -122,7 +124,7 @@ BELLY_HL_KEEP = 0.8   # at most this share of the half length goes (MuJoCo refus
 
 
 def _belly_depth():
-    v = os.environ.get("SUMO_BELLY_DEPTH", "")
+    v = baked.get("SUMO_BELLY_DEPTH")
     if v in ("", "0"):
         return 0.0, 1.0
     parts = [float(x) for x in v.split(",")]

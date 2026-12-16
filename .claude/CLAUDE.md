@@ -522,7 +522,7 @@ open up by the jog share (`Gait.jog`); past `v_fly0` (1.8 m/s x sqrt(k)) the swi
 (the march and the sprint were removed 2026-11-24; older 38-wide policies lose their last two
 outputs on load; the pelvis roll, `A_ROLL` 36, came 2026-12-12: 36-wide policies load with a zero row for it
 and their Adam moments carried, `train.py _carry_adam`; the elbows' swivel, `A_SWIVEL` 37-38, came 2026-12-14,
-inert unless `BodyTune.elbow_swivel`, behind `$SUMO_ELBOW_SWIVEL` until its A/B: docs/body_pipeline.md "The elbows'
+inert unless `BodyTune.elbow_swivel`, on since the new body's bake (2026-12-16): docs/body_pipeline.md "The elbows'
 swivel"). Actions are clipped to per-dim caps, +-1 but for the
 high shiko's (`wrestler.A_LO / A_HI`: feet up 2.2 and out 1.8, feet's yaw +-2, roll +-1.7, head sideways +-1.4,
 hip height down to `HEIGHT_MIN` 0.42), on the human body only (`BodyTune.wide_caps`): B's frozen policies ask past
@@ -955,7 +955,7 @@ lifted shiko leg opens to 57°; a capsule toe torque before each moving end, and
 One wider fixed range lost the balance stages (runs/ab_queue/hip_wide); `scripts\hip_sweep.py` measures such changes untrained (`--stops`: what the stops carry).
 Girth: the default body sets part masses (de Leva shares) and capsule radii (`build`) apart, which came out at
 0.56-0.89 kg/L as a whole and 0.35-0.66 in the trunk (2026-12-14; flesh is ~1.0): fat trunks, shoulders spread
-wide, thin limbs, 10-19 kg heads. `$SUMO_DENSITY_GIRTH` (`sumo/body_density.py`, off; both wrestlers) builds each
+wide, thin limbs, 10-19 kg heads. `$SUMO_DENSITY_GIRTH` (`sumo/body_density.py`; both wrestlers) builds each
 part from its mass at 1.0 kg/L instead (an athletic BMI-25 man plus the extra mass laid 52 / 33 / 15 % on trunk / legs
 / arms; the trunk solved as its capsules' union, the arms' and thighs' overlap given back; ~22 ms a body): the median
 waist 166 -> 146 cm, belly 58 x 44 -> 52 x 37 cm, shoulder joints 3 cm inside the chest's side (`SHOULDER_IN`; 63 ->
@@ -973,7 +973,7 @@ resting arm; `$SUMO_OLD_ARM_CENTRE` (test only) puts it back at the old 0.2 rad:
 (33 vs 36 of 400 paired) but the arms pressed on the trunk 42% harder (`runs/probe/arm_centre/`), so the new one stays.
 `$SUMO_KEEP_HEIGHT` (`body.length_scale`): Leggy's / stumpy Low Centre's legs no longer change the height, the rest of the
 body scaling instead; `$SUMO_HIP_NARROW` (`body_density.HIP_HALF`, both wrestlers): hip joints at the human 0.10 H apart (the girth solve put them a thigh's radius + 3 cm out, 0.14-0.20 H, which hid the belt behind the thighs), the neutral hip abduction opened 3-6 deg so the feet (and the foot targets' centre) stand where they did (pelvis sites `stance_l/r`), and a wrestler's own two thighs don't collide (they overlap at the crotch as heavy thighs do; shins, knees and feet still collide); `$SUMO_CONE_LIMBS` (`sumo/limb_shape.py`, "1" A, "both" B too): thighs, shins and forearms as straight round cones (convex meshes plus a `<numeric>` per geom that `limb_shape.cone` reads; radii from ANSUR II fits, the thigh's hip end capped 1 cm inside the belt; shins and forearms weigh their cone at 1.0 kg/L, the trunk taking up the difference, thighs keep their mass, half their cone being inside the trunk's colliders; the replay sends a lathe "profile"; +5% env step; docs/body_audit.md "Tapered limbs"); `$SUMO_NECK_EXT`: the human body's neck extends to 80° (`body_tune.HUMAN.ranges`; docs/body_audit.md,
-`scripts\body_audit.py` measures a body against the human form). None A/B'd: a big change under the policy (the plan: untrained checks, then the A/B queue's three phases, then bake).
+`scripts\body_audit.py` measures a body against the human form). **Baked in 2026-12-16** (`sumo/baked.py`, after the run rung and drills_simple passed on them): these switches and `$SUMO_BELT_CLOTH` (1 cm of cloth over the belt), `$SUMO_BELLY_DEPTH` (1.2), `$SUMO_SHOULDER_DROP`, `$SUMO_ELBOW_SWIVEL`, `$SUMO_LEG_IK`, `$SUMO_GIRTH_B` (0: B keeps the old body) and the new body's crouch and shikiri tables (`crouch_postures_new_body.json`, `shikiri_postures_newbody3.json`) are the code's defaults: unset or empty is the new body, "0" turns one off. `runs.run_env` fills in a run's missing ones at their value before, so older runs replay on their own body (`baked.before`); `runs/ab_queue/switches.json` no longer lists them.
 After any body change, `docs/body_change_checklist.md` lists everything built or tuned on the body (tables, lab plans,
 helps, costs, viewer poses, checks) with how to rebuild and judge each.
 

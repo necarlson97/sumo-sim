@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
+from . import baked
+
 
 @dataclass(frozen=True)
 class BodyTune:
@@ -69,14 +71,14 @@ PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.
 # (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Its A/B
 # (runs/ab_queue/hip_envelope) kept it through probation; baked in 2026-12-14 (was $SUMO_HIP_ENVELOPE).
 # The elbows' swivel (2026-12-14, wrestler.A_SWIVEL): behind $SUMO_ELBOW_SWIVEL until its A/B decides.
-_ELBOW_SWIVEL = os.environ.get("SUMO_ELBOW_SWIVEL", "") not in ("", "0")
+_ELBOW_SWIVEL = baked.get("SUMO_ELBOW_SWIVEL") not in ("", "0")
 # The legs' coupled solve (2026-12-14, Wrestler.plan LEG_TOL): behind $SUMO_LEG_IK until its A/B decides.
-_LEG_IK = os.environ.get("SUMO_LEG_IK", "") not in ("", "0")
+_LEG_IK = baked.get("SUMO_LEG_IK") not in ("", "0")
 # The shoulder girdle (2026-12-14, sumo/girdle.py): behind $SUMO_GIRDLE until its A/B decides.
-_GIRDLE = os.environ.get("SUMO_GIRDLE", "") not in ("", "0")
+_GIRDLE = baked.get("SUMO_GIRDLE") not in ("", "0")
 # The neck's extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the
 # opponent from a deep crouch): behind $SUMO_NECK_EXT until the new body's A/B decides.
-_NECK_EXT = os.environ.get("SUMO_NECK_EXT", "") not in ("", "0")
+_NECK_EXT = baked.get("SUMO_NECK_EXT") not in ("", "0")
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,

@@ -121,9 +121,27 @@ def env_names() -> list[str]:
 
 
 def env_now(names=None) -> dict:
-    """This process's switches among `names` (env_names()), off ones ("" / "0") left out."""
+    """This process's switches among `names` (env_names()), off ones ("" / "0") left out, but for the baked ones
+    (sumo/baked.py), each at its value here, "0" too (unset is on for them now)."""
+    from .baked import BAKED, get
     names = env_names() if names is None else names
-    return {k: os.environ[k] for k in names if os.environ.get(k, "") not in ("", "0")}
+    out = {k: os.environ[k] for k in names if k not in BAKED and os.environ.get(k, "") not in ("", "0")}
+    out.update({k: get(k) for k in BAKED if k in names})
+    return out
+
+
+def _complete(d: dict, names, started: str | None = None) -> dict:
+    """A run's recorded switches in env_now's form: the baked ones it lacks (recorded before they were baked,
+    or "" / "0" dropped from the record) at their value before (sumo/baked.py `before`)."""
+    from .baked import BAKED, before
+    out = {k: str(v) for k, v in (d or {}).items()
+           if k in names and str(v) != "" and (k in BAKED or str(v) != "0")}
+    for k in BAKED:
+        if k in names and k not in out and k != "SUMO_GIRTH_B":
+            out[k] = before(k, out, started)
+    if "SUMO_GIRTH_B" in names and "SUMO_GIRTH_B" not in out:
+        out["SUMO_GIRTH_B"] = before("SUMO_GIRTH_B", out, started)
+    return out
 
 
 def _read_json(path):
@@ -137,9 +155,9 @@ def _read_json(path):
 def run_env(run: str, names=None) -> dict:
     """The switches `run`'s policy trained under (env_now's form)."""
     names = env_names() if names is None else names
-    keep = lambda d: {k: str(v) for k, v in (d or {}).items() if k in names and str(v) not in ("", "0")}
     d = run_dirs.path(run)
     info = _read_json(os.path.join(d, "run_info.json")) or {}
+    keep = lambda rec: _complete(rec, names, info.get("started"))
     if "env" in info:
         return keep(info["env"])
     q = os.path.join(RUNS, "ab_queue")
@@ -158,5 +176,6 @@ def run_env(run: str, names=None) -> dict:
                             out[k] = str(v)
                     return keep(out)
     if os.path.dirname(os.path.abspath(d)) == os.path.abspath(run_dirs.LIVE):   # a ladder run, today's
-        return keep(_read_json(os.path.join(q, "switches.json")))
-    return {}
+        from .baked import BAKED            # (switches.json leaves the baked ones out: today's values)
+        return keep({**{k: v[0] for k, v in BAKED.items()}, **(_read_json(os.path.join(q, "switches.json")) or {})})
+    return keep({})

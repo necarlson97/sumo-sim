@@ -29,7 +29,9 @@ import os
 
 import numpy as np
 
-_V = os.environ.get("SUMO_CONE_LIMBS", "")
+from . import baked
+
+_V = baked.get("SUMO_CONE_LIMBS")
 PARTS = ("thigh", "shin", "forearm")
 
 # log(girth m) = a + b log(height m) + c log(mass kg), ANSUR II men (rmse 0.03-0.04 in log)

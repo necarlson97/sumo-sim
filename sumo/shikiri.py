@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 import mujoco
 import numpy as np
 
+from . import baked
 from .posture import ANKLE_MARGIN, COM_AHEAD, TOUCH, _ry
 
 HAND_L, HAND_R, FOOT_L, FOOT_R, HEAD = range(5)
@@ -65,7 +66,7 @@ CREEP_Z = 0.01                 # m
 CREEP_PITCH = 0.03             # rad
 REFINE_OK = 0.5                # refine stops at a candidate whose static cost is under this and holds every start
 
-TABLE_PATH = os.environ.get("SUMO_SHIKIRI_TABLE") or \
+TABLE_PATH = baked.get("SUMO_SHIKIRI_TABLE") or \
     os.path.join(os.path.dirname(__file__), "..", "data", "shikiri_postures.json")
 
 

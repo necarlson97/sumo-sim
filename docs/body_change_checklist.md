@@ -97,6 +97,21 @@ train 20M steps before its gate may pass (`MIN_STEPS` in the rung's run dir, scr
 upward. Bake once it holds: the switches' values made the code's, listed in `stages.SWITCHES`, the tables above
 swapped in, the goldens rewritten, docs/body_pipeline.md updated.
 
+## The new body's bake (2026-12-16)
+
+Baked once the run rung and drills_simple had passed on it (the user's call: drills_advanced was still in flux on the
+old body, so it was no yardstick): `sumo/baked.py` holds each former switch's value, now the code's (unset or empty:
+the new body; "0" off), and its value before, which `runs.run_env` fills in for older runs' replays. Checked: every
+eval body built and stepped bit for bit the same as under the switches, and the old values the same as the code before
+with nothing set; goldens rewritten on it. Done before the bake: section 1's tables (crouch, newbody3 shikiri, museum);
+section 2's run starts (hands and forearms kept 5 mm outside the body); section 3's lab re-searches
+(`runs/body_change/labs/`: strike's best setting held only 43 vs 38 of 80 on fresh seeds, not adopted; lift and leg
+plans re-searched, the drill uses neither); section 5's stills (`runs/body_change/stills/`); section 6's mirror (two
+test bugs and the yank beat fixed) and snapshot checks; section 4 in `runs/body_change/checks/sec4/`. Found and left
+open: with the girdle on, the elbows' swivel leaves a tightly folded arm's hand 16 cm off its target
+(`tests/test_elbow_swivel.py`, xfail); the resting upper arm presses up to 2 cm into the heaviest bellies, as
+`body_density.rest_arm` intends. Not yet: the choreo clips and belt spots on the eval bodies (section 2).
+
 ## 8. Wrestler B and the old body
 
 B (drills' dummies, frozen stage opponents, the self-play pool) keeps `body_tune.PAST` while its frozen policies are

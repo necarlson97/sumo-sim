@@ -14,6 +14,8 @@ step). The sections below on the schedule, its pacing and its code are its histo
 `train.py --human`, `ladder.py`'s brake and `runs/_live/<wrestler>_human.json` are in git before
 that date.
 
+**The new body (2026-12-16):** girth from mass at flesh density, a deeper belly, 1 cm of belt cloth, the arm's human length, a collarbone (the girdle), shoulders dropped, hips narrowed, tapered limbs, the stated height kept, the neck to 80 deg, the elbows' swivel and the legs' coupled IK, with the crouch and shikiri tables built on it, are baked in for wrestler A (`sumo/baked.py`: each former `$SUMO_*` switch's value is the code's, "0" turns one off, older runs replay at their own; docs/body_change_checklist.md). B keeps `PAST` and the old girth until its swap (the checklist's section 8).
+
 **The rule** (2026-11-26):
 - Where we can, match a human sumo athlete: the model must manage anything one can.
 - Where the sim has a technical stage with no human counterpart (a slew, a filter, IK, solver
@@ -56,7 +58,7 @@ out and up, - in. `Wrestler._swivel_step` moves it there in the nullspace of the
 `tests/test_elbow_swivel.py`). A step that would push a joint at its limit further in is dropped: the clamp
 took it out of the nullspace and the hand missed by up to 20 cm. So the shoulder's rotation range (+-1.2 rad)
 bounds the swivel: with the hand high and back, the elbow can't hang down. `BodyTune.elbow_swivel` switches
-it on (`HUMAN`, behind `$SUMO_ELBOW_SWIVEL` until its A/B); off, the dims do nothing and the IK is as before
+it on (`HUMAN`, on since the new body's bake, 2026-12-16); off, the dims do nothing and the IK is as before
 to the bit (`PAST`, wrestler B, always). Policies saved 37 wide load with zero rows for the two dims: elbows
 down. Untrained, on the live policy (snapshot 2026-12-13, so every swivel 0): in helped strikes the elbows sat over
 the shoulders 17% of wind-up steps against 32% and 32% of drive steps against 41%; strike_lab won 18 of 30 against

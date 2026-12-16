@@ -30,7 +30,9 @@ import os
 
 import numpy as np
 
-ENABLED = os.environ.get("SUMO_GIRDLE", "") not in ("", "0")
+from . import baked
+
+ENABLED = baked.get("SUMO_GIRDLE") not in ("", "0")
 
 # the sternoclavicular point in the chest body's frame, left side (y mirrored on the right),
 # for a 1.80 m body: ahead of the shoulder joint (the collarbone runs ~20 deg back from the

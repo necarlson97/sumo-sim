@@ -76,10 +76,14 @@ DEEP = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--deep"]
 def main():
     with open(SWITCHES) as fh:
         live = json.load(fh)
-    # the new body as the ladder has it, plus the belt's cloth ($SUMO_BELT_CLOTH, expected canon; here only)
-    envs = {"new": {**os.environ, **live, "SUMO_BELT_CLOTH": "1"},
+    # the new body as the ladder has it (baked in 2026-12-16: unset is the new body), and the old one, every baked
+    # switch at its value before (sumo/baked.py)
+    sys.path.insert(0, ROOT)
+    from sumo.baked import BAKED
+    old = {k: (v[1] or "0") for k, v in BAKED.items()}
+    envs = {"new": {**os.environ, **live},
             "old": {**{k: v for k, v in os.environ.items() if k not in NEW_BODY},
-                    **{k: v for k, v in live.items() if k not in NEW_BODY}}}
+                    **{k: v for k, v in live.items() if k not in NEW_BODY}, **old}}
     for spec in DEEP:     # candidates: the new body with a deeper belly ($SUMO_BELLY_DEPTH=K[,LIFT])
         envs[f"deep {spec}"] = {**envs["new"], "SUMO_BELLY_DEPTH": spec}
     bodies = {}

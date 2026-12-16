@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import body_density, dohyo, girdle, limb_shape
+from . import baked, body_density, dohyo, girdle, limb_shape
 from .athlete import Athlete, Modifiers, joint_range
 from .config import ARM, LEG, NECK, SPINE, BodyConfig, JointSpec, SimConfig
 
@@ -68,7 +68,7 @@ def segment_girth(cfg: BodyConfig) -> dict[str, float]:
 # (median 18.6 -> 16.4 cm radius, belly 21.8 -> 19.3), so the belly stood 1-3 cm proud of its front and the belt
 # hid from the front and low angles (open to a hand 24-46% of its surface vs 33-59% before; docs/body_audit.md)
 # "1,0.01" / "both,0.01": another thickness (m; 2026-12-15: 2 cm cost the drills 13-15 points untrained).
-_BELT_CLOTH, _, _BC_THICK = os.environ.get("SUMO_BELT_CLOTH", "").partition(",")
+_BELT_CLOTH, _, _BC_THICK = baked.get("SUMO_BELT_CLOTH").partition(",")
 BELT_CLOTH = float(_BC_THICK) if _BC_THICK else 0.02      # m
 
 
@@ -83,7 +83,7 @@ LEG_SEGMENTS = 0.85    # m, thigh + shin of that, the part Leggy lengthens
 # $SUMO_KEEP_HEIGHT (2026-12-15, docs/body_audit.md): Leggy's longer legs (and Low Centre's stumpy shorter ones) no longer
 # change the wrestler's height: every other length shrinks (grows) by the same share, so the trait is a proportion and
 # the stated height holds. Off: the legs add 0.85 k (leg - 1) to it (+4 cm for Leggy, -10 cm for the stumpy dependent)
-KEEP_HEIGHT = os.environ.get("SUMO_KEEP_HEIGHT", "") not in ("", "0")
+KEEP_HEIGHT = baked.get("SUMO_KEEP_HEIGHT") not in ("", "0")
 MODEL_HEIGHT = PELVIS_HEIGHT + 0.81   # m, sole to crown for 1.80 m: the waist root, then trunk, neck and the head's top
 
 
