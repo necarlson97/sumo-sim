@@ -178,7 +178,7 @@ The layers, bottom up, as a print's blocks:
 | background | the exported webp as it is (paper, bokashi sky, clouds, ground, already printed) |
 | name | the English shikona across the top in spaced capitals, paper-coloured: left bare in the sky block, so under the figure (`NAME_RECT`, `NAME_TRACK`; `banzuke_ink.gdshader` with the distance-field sans) |
 | figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the baren's weave and worms, paper fibre, a roughened silhouette; noise in the print's own pixels, so it stays put at any size |
-| symbol | the stable's icon (`BanzukeInk.stable_icon`) bottom left over the ground (`SYMBOL`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
+| symbol | the stable's icon (`BanzukeInk.stable_icon`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
 | seal | top right (`SEAL_AT`), red (`SEAL_RED`), as tall as the shikona kanji need, the kanji cut out of it down one column; set on last, a little turned |
 
 ## Not yet
