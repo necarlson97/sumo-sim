@@ -631,7 +631,7 @@ Each wrestler (props aside) has the viewer's body-only stat card in the cell, A 
 fitted to its height, off by default (hard to read at grid size): C toggles them, `--cards=body` starts with them on.
 `-- --replays=F:\abs\a.json,F:\abs\b.json` or `-- --dir=F:\abs\dir [--match=*_hiki_*.json]`
 (comma-separated globs, sorted by name), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
-(cells at 1/K resolution), `[--page=N [--start-page=K]]` (N at a time, cells sized to the page's;
+(cells at 1/K resolution), `[--page=N [--start-page=K]]` (N at a time, 6 by default, rounded up to whole rows when `--cols` is given: 8 for 4 cols, 10 for 5; cells sized to the page's;
 PgDn / PgUp, Home / End step pages, only the page's replays loaded), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
 `all`, which is ~11 fps at 24 cells against a steady 60), one camera for all with the usual
 `--yaw= --pitch= --dist= --look=`. Space pause, arrows step, R restart, `[ ]` speed, F follow,
@@ -985,7 +985,7 @@ a knee's straight stop carrying load, elbows hung straight; measured by
 clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
 "The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. The IK (`Wrestler.plan`) re-bends a knee it had straightened once its foot target is back within reach
 (`_unlock_knees`, `KNEE_STRAIGHT` / `KNEE_REACH`; before 2026-12-13 such a leg stayed locked straight, the hips flipping:
-in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). With `$SUMO_LEG_IK` (`BodyTune.leg_ik`,
+in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). With the girdle on, an arm folding a hand up past the face could jam at its elbow and shoulder stops ~16 cm off a reachable target for good; `$SUMO_ARM_RESEED=1` (`BodyTune.arm_reseed`, `Wrestler._arm_reseed`, HUMAN only, on trial) solves such an arm again from forward-folded seeds (docs/body_pipeline.md "The arms' re-seed"; `runs/swivel_bug/`). With `$SUMO_LEG_IK` (`BodyTune.leg_ik`,
 behind its A/B, runs/ab_queue/leg_ik) a plan that leaves a foot more than `LEG_TOL` (3 cm) off a target within reach is
 solved again with each leg's six joints together (`_legs_step`): the two blocks (place: hip flex / abd / knee; turn: hip
 rot / ankle) undid each other at the hip's stops, a deep squat's planted feet shaking ~8 cm a frame (docs/ceremonies.md
