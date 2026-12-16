@@ -878,6 +878,22 @@ def mark_forgotten(stage: str, by: str, model: str, res: dict, own: dict, rung: 
     save_state(os.path.join(run_dir(stage), FORGOTTEN_FILE), e)
 
 
+def mark_relearned(stage: str):
+    """A forgotten rung that has just passed again (a detour back to it) keeps its mark, so the
+    rungs above go on rehearsing it until their regression check finds it remembered (the rung
+    above forgot it once without), but notes when and how well it passed: the mark's own
+    numbers are from before (2026-12-16: run showed "forgotten, 1%" the morning it passed at 95%)."""
+    path = os.path.join(run_dir(stage), FORGOTTEN_FILE)
+    e = load_state(path, None)
+    res = load_state(os.path.join(run_dir(stage), "PASSED"), {})
+    if not e or "success" not in res:
+        return
+    e["relearned"] = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "success": round(float(res["success"]), 3)}
+    save_state(path, e)
+    log(f"{stage}: passed again after {e.get('by', '?')} forgot it: still rehearsed above until a regression "
+        f"check finds it remembered")
+
+
 def unmark_forgotten(stage: str, by: str):
     path = os.path.join(run_dir(stage), FORGOTTEN_FILE)
     if os.path.exists(path):
@@ -1614,6 +1630,7 @@ def climb(rung, prev_best: str | None):
             adopt(rung, src)         # an unpassed rung with an older policy of its own
         _climb(rung, prev_best)      # returns only once PASSED is written
         refresh_worked(rung)
+        mark_relearned(st)
         climbed = True
     if run_dirs.is_live(run_name(st)):
         run_dirs.finish(run_name(st))

@@ -46,8 +46,9 @@
                        detour's policy) | "ahead", "difficulty", "regate": {ok, gate_score,
                        own_gate_score} once re-gated with this climb's policy,
                        "forgotten": {by, success, own_success, gate_score, own_gate_score,
-                       bodies, t} on a rung below found forgotten (its forgotten.json:
-                       rehearsed by every rung above it until remembered again)}}
+                       bodies, t, relearned: {t, success} once it passed again} on a rung
+                       below found forgotten (its forgotten.json: rehearsed by every rung
+                       above it until remembered again)}}
   side_run             a run outside the ladder (its name not a rung's; run_info.json):
                        {"run", "note"}; ladder_at is then the stage it trains, and its
                        gate evals / chunks come from its own runs/<run>/ladder.log
@@ -457,7 +458,7 @@ def _ladder_status(rungs: list[str], at: str | None, run: str | None, prefix: st
         lost = _read_json(os.path.join(d, "forgotten.json"))
         if lost and i < here:                     # rehearsed by every rung above it
             e["forgotten"] = {k: lost.get(k) for k in ("by", "success", "own_success", "gate_score",
-                                                       "own_gate_score", "bodies", "t")}
+                                                       "own_gate_score", "bodies", "t", "relearned")}
         out[st] = e
     return out
 

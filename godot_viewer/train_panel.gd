@@ -23,7 +23,8 @@ extends Control
 ##            detour ("ladder_status"), rungs above it already worked on are marked:
 ##            ↺ passed (re-gated on the way back up), ◐ N% worked on (adopts its policy);
 ##            ⚠ N% a passed rung the regression check found forgotten (its success then),
-##            rehearsed by every rung above it until found remembered again;
+##            rehearsed by every rung above it until found remembered again (↻ N% once
+##            it has passed again since, on a detour: its success then);
 ##            the card's gate then adds NOT FORGOTTEN rows (meta training "forward").
 ##   actions  (left)      (shelved: SHOW_ACTIONS) the raw policy outputs (35; 32 in older replays) at the playhead, grouped as
 ##            in README "How a wrestler is controlled"; the body only uses
@@ -929,7 +930,15 @@ func _ladder_card() -> PanelContainer:
 			tip = "  (passed before this detour; re-gated with its policy on the way back up%s)" % (
 				"" if rg.is_empty() else ": %s, gate score %.2f" % ["holds" if rg.get("ok") else "LOST",
 					float(rg.get("gate_score", 0.0))])
-		if e.has("forgotten"):
+		if e.has("forgotten") and (e["forgotten"] as Dictionary).get("relearned") is Dictionary:
+			var fg: Dictionary = e["forgotten"]
+			var rl: Dictionary = fg["relearned"]
+			txt += "  ↻ %d%%" % roundi(100.0 * float(rl.get("success", 0.0)))
+			tip = ("  (passed, forgotten when %s passed (%d%% here), then passed again at %d%% (%s).\n" +
+				"   Every rung above still rehearses it until a regression check finds it remembered.)") % [
+				str(fg.get("by", "?")), roundi(100.0 * float(fg.get("success", 0.0))),
+				roundi(100.0 * float(rl.get("success", 0.0))), str(rl.get("t", "?"))]
+		elif e.has("forgotten"):
 			var fg: Dictionary = e["forgotten"]
 			txt += "  ⚠ %d%%" % roundi(100.0 * float(fg.get("success", 0.0)))
 			ink = Style.CORAL.darkened(0.15)
