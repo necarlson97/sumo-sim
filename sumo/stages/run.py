@@ -107,9 +107,10 @@ class Run(Pushes, Locomotion):
     # the rung the gate (2.5 m/s, 3 m/s^2, lunge 0.375 x k by 0.5 s, 0.9 x top at the line 0.35 m in, push 0.6) sat at
     # 0.02-0.12. The old values, for a return: speed_top 0.6, accel 3.0, lunge_dist 0.375, lunge_cross_ok 0.9,
     # lunge_margin 0.35 (and ladder.py's run rung: speed (0.2, 0.6), accel (0.5, 3.0), push (0, 0.6), lunge (0.1, 0.375))
-    speed_top = 0.4                  # x the body's 100% (dial "speed"): 1.67 m/s on the median (0.6, 2.5 m/s, until
+    speed_top = 0.45                 # x the body's 100% (dial "speed"): 1.88 m/s on the median (0.4, 1.67, from
+                                     # 2026-12-07 to 2026-12-16; 0.6, 2.5 m/s, until
                                      # 2026-12-07; 1.0, ~4.15, until 2026-11-26). The class values are the gate's: it sets only push and body
-    accel = 1.6                      # m/s^2 the asked speed rises at (dial "accel"): every type's rise rate (3.0 until 2026-12-07)
+    accel = 1.8                      # m/s^2 the asked speed rises at (dial "accel"): every type's rise rate (1.6 from 2026-12-07 to 2026-12-16, 3.0 before)
     ramp_hold = 3.0                  # s the ramp type holds the top
     ramp_ok = 0.9                    # x the top: the ramp's hold's mean hips speed for a success (0.7 until 2026-11-26)
     running_ok = 0.85                # x the start's speed: a running start's mean hips speed for a success

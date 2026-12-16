@@ -363,6 +363,16 @@ was 0.64 with short_heavy 0.48. The heavy bodies and the lunge set it: lunge-onl
 rescaled so each type asks the same top speed as before (old: `difficulty_before_2026-12-07.json`); types past 1 train
 harder than the gate (speed and accel overshoot), and the body dial goes to its top there.
 
+**Raised a step on the new body (2026-12-16).** The run rung was reopened for the new body on 2026-12-15 (ladder.log
+19:13; `MIN_STEPS`). After its first chunk, `runs/probe/run_newbody/gate_at.py` (30 a body) judged its best.zip beside
+the 12-07 snapshot on the same settings: the old gate 0.18 (old body 0.07); speed 0.45 / accel 1.8 with the old lunge
+checks 0.73 (0.61); with the pinned lunge checks 0.81, gate score 0.98 (0.64); the pinned gate 0.84 (0.75). The heavy
+bodies gained most (short_heavy 0.59 -> 0.96 at the pinned gate) and the lunge (~0.6 -> ~0.92); tiny fell behind
+(0.44 at speed 0.45, old checks) and tracking dropped (0.63 -> 0.53, its bar 0.5). After 20M on the new body at the
+pinned dials, `raise_after.py` raised the gate to speed top 0.45 (1.88 m/s median), accel 1.8, push 0.35, lunge checks
+as pinned, scored `raised-2026-12-16`, and rescaled difficulty.json the same way (old kept as
+`difficulty_before_2026-12-16.json`); the last 5M of `MIN_STEPS` trained at the raised dials before the gate could pass.
+
 **The lunge's label (2026-12-07, A/B queued before the pinned gate is judged).** The user saw lunges lift a foot while
 both feet bore weight, lurch sideways and fall. The lunge asks the top from tick 0, so its intent label asks the gait's
 jog from the shikiri crouch, and the gait lifts a swing foot on its clock whatever the load. Untrained
