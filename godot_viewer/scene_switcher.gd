@@ -169,6 +169,7 @@ func _build_entries() -> Array:
 	add.call("Labs", "Pose library", "pose_library.tscn")
 	add.call("Labs", "Kimarite museum", "kimarite_museum.tscn")
 	add.call("Labs", "Stare-down", "stare_down.tscn", [], "The shikiri photo: scene_stare_* poses (pose library); L look at each other.")
+	add.call("Labs", "Girth check", "girth_compare.tscn", [], "Real wrestlers' photos beside our bodies at their height and weight; N old / new body, M overlay.")
 	add.call("Tools", "Spectator clips", "spectator_bake.tscn", [], "Plays the baked crowd clips (no --rebake).")
 	return e
 
