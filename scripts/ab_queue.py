@@ -108,7 +108,9 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_GIRDLE",                       # (girdle.py, body_tune: the invisible collarbones, on the human body)
             "SUMO_SHIKIRI_TABLE",                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)
             "SUMO_CROUCH_TABLE",                 # (posture.TABLE_PATH: the crouch postures by hip height, e.g. the new body's)
-            "SUMO_BELT_SIDE"]                    # (Drills.belt_side, sumo/belt_spots.py: the belt drill's side grab)
+            "SUMO_BELT_SIDE",
+            "SUMO_DUMMY_STILL",
+            "SUMO_B_NEW_BODY"]                   # (body_density.B_NEW: wrestler B built and tuned as A, for new-body dummies)                    # (Drills.belt_side, sumo/belt_spots.py: the belt drill's side grab)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
@@ -187,10 +189,15 @@ def env_for(switches: dict, wrestler: str | None = None) -> dict:
 
 # ---------------------------------------------------------------- processes
 
+# Helper shells get no console of their own: from a windowless caller (pythonw, a WMI-launched runner) each
+# one would otherwise open a PowerShell window, every POLL seconds while waiting (2026-12-16).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def procs() -> list[tuple[int, str]]:
     out = subprocess.run(["powershell", "-NoProfile", "-Command",
                           "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, creationflags=NO_WINDOW).stdout
     rows = json.loads(out or "[]")
     return [(int(p["ProcessId"]), p.get("CommandLine") or "") for p in rows if int(p["ProcessId"]) != os.getpid()]
 
@@ -209,7 +216,7 @@ def train_pids(run: str) -> list[int]:
 
 
 def kill_tree(pid: int):
-    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, creationflags=NO_WINDOW)
 
 
 def launch_detached(cmdline: str, cwd: str = ROOT):
@@ -218,7 +225,7 @@ def launch_detached(cmdline: str, cwd: str = ROOT):
           "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
           "@{CommandLine=$env:AB_CMD; CurrentDirectory=$env:AB_CWD; ProcessStartupInformation=$si}; "
           "Write-Output $r.ProcessId")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=NO_WINDOW,
                          env=dict(os.environ, AB_CMD=cmdline, AB_CWD=cwd))
     return out.stdout.strip()
 

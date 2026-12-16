@@ -865,6 +865,16 @@ kills a chunk whose beat is 20 min old (`$SUMO_STALL_S`) with its workers and ru
 ladder.log naming the dumps); live.py reports runs silent 10 min (a ladder: 30 min) as live_status.json "stalled",
 which the viewer shows as a stopped coral clock (status_icon.gd `LIVE_HUNG`). A/B arms beat and dump too, unwatched.
 
+**No visible windows.** The user works on this PC while jobs run, and every console window that opens grabs
+focus. Start background jobs (probes, batches, waiters, detached launchers) with no window, their output to
+a file: PowerShell `Start-Process ... -WindowStyle Hidden -RedirectStandardOutput ... -RedirectStandardError ...`
+(or `-NoNewWindow` from a tool call), Python `subprocess` with `creationflags=subprocess.CREATE_NO_WINDOW`
+(`ab_queue.NO_WINDOW`), `ab_queue.launch_detached` for jobs that must outlive the session. Never run a waiter
+under `pythonw.exe`: with no console of its own, every console program it starts (`powershell`, `python`,
+`taskkill`) opens a new window unless started with CREATE_NO_WINDOW (2026-12-16: a pythonw waiter polling
+through ab_queue opened a PowerShell window every 15 s; a probe batch opened a dozen python windows).
+Godot launches for shots are the exception (they open on `--screen 0`, off the main monitor).
+
 In the user's Terminal panel (`run_in_terminal`, PowerShell 5.1 on Windows 10), a command that has
 printed nothing ~2 s in is taken as never started and gets a Ctrl-C, killing a Python job mid
 import. Start every command that runs longer than a moment with `Write-Host`:
