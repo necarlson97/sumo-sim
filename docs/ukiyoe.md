@@ -17,7 +17,7 @@ What the pipeline reads from a drawing:
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
 | yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
-| a seed's own outline | ignored on a material seed (skin, mawashi, hair, bg may be drawn outlined); kept on a seed of its own colour (a salt grain's outline prints) |
+| a seed's own outline (a line lying on its circle) | ignored on a material seed (skin, mawashi, hair, bg may be drawn outlined; short lines merely near a seed are ink); kept on a seed of its own colour (a salt grain's outline prints) |
 | light purple filled shape (#ead1dc) | a body hair patch (see Body hair): chest, belly trail, ... |
 | anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
 
@@ -41,7 +41,7 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.67, philosopher 1.0; a pose not listed is taken as 1.0 with a
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70 (set by eye: a body's head and trunk the same size in every pose); a pose not listed is taken as 1.0 with a
 warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
 `STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
@@ -174,7 +174,7 @@ drawing or a wrestler.
 The background is Godot's (`scripts/ukiyoe_bg.py` made it as stills until 2026-12-16; git history):
 `ukiyoe_bg.gd` plans it from the wrestler's id (seeded) and the stable's hue: OKLab sky and ground inks, two or
 three clouds of overlapping lenses, the ground's dome strokes, slivers and streaks; `ukiyoe_bg.gdshader` prints
-it. `drift` (0 still, 1 `WIND` 4 print px/s) moves each cloud sideways at its own speed, wrapping round, its lenses
+it. `drift` (0 still, 1 `WIND` 10 print px/s) moves each cloud sideways at its own speed, wrapping round, its lenses
 meandering a little in height and length; `time` sets the clock outright (stills). Both background and figure
 include `ukiyoe_print.gdshaderinc`, the print's shared texture (baren coverage: worms and weave; paper fibre and
 specks), on one seed per wrestler, so the weave runs on through both. Background inks are transparent
@@ -188,8 +188,8 @@ The layers, bottom up, as a print's blocks:
 |---|---|
 | background | `ukiyoe_bg.gdshader`: paper, bokashi sky (lightening downward), drifting clouds left bare, the ground's strokes, the block's rough chipped edge inside a margin |
 | name | the English shikona across the top in spaced capitals, paper-coloured: left bare in the sky block, so under the figure (`NAME_RECT`, `NAME_TRACK`; `banzuke_ink.gdshader` with the distance-field sans) |
-| figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the shared baren and paper texture, a roughened silhouette; noise in the print's own pixels, so it stays put at any size |
-| symbol | the stable's icon (`BanzukeInk.stable_icon`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
+| figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the shared baren and paper texture, a fine grain (`grain`), the whole picture cut a little unevenly like the block margin's edge at 1/5 its strength (`warp_wander`, `warp_rag`: looked up a wandering px away, so every line and the silhouette wobble and rag alike), the silhouette alone bitten in at the margin's 1/4 as the stamps (`bite_wander`, `bite_rag`: the alpha looked up a px either side, the lowest kept, so it only moves in), a roughened silhouette, and a veil: broad soft patches where the ink is a little see-through (`veil` 0.05 at most, `veil_scale`), the sky and clouds faint through it; noise in the print's own pixels, so it stays put at any size |
+| symbol | the stable's icon (`BanzukeInk.stable_icon`) in a paper-coloured stamp box (as the seal, a little turned; both stamps' edges as rough as the block margin's at `STAMP_ROUGH` 1/4, `draw_rough_box`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), the box raised until it is `SYMBOL_CLEAR` (8 card px) from the figure's silhouette where they would touch (`symbol_rect_for`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
 | seal | top right (`SEAL_AT`), red (`SEAL_RED`), as tall as the shikona kanji need, the kanji cut out of it down one column; set on last, a little turned |
 
 ## Not yet

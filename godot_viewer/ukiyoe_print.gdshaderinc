@@ -39,6 +39,14 @@ float up_noise(vec2 p, float cell, float s) {
 	           mix(up_hash(i + vec2(0.0, 1.0)), up_hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+// broad soft noise (0..1) without value noise's square cells: three octaves, each on a turned grid
+float up_soft(vec2 p, float cell, float s) {
+	mat2 r1 = mat2(vec2(0.825, 0.565), vec2(-0.565, 0.825));
+	mat2 r2 = mat2(vec2(0.362, -0.932), vec2(0.932, 0.362));
+	return up_noise(r1 * p, cell, s) * 0.5 + up_noise(r2 * p, cell * 0.53, s + 0.37) * 0.3
+		+ up_noise(p, cell * 0.29, s + 0.71) * 0.2;
+}
+
 // noise along one axis (-1..1), for edges that wander
 float up_noise1(float x, float cell, float s) {
 	float xs = x / cell + s * 23.7;

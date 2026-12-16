@@ -119,8 +119,8 @@ float clouds(vec2 p, float u) {
 			continue;
 		}
 		float ph = q.z;
-		vec2 centre = vec2(c.x + cloud_shift[k], c.y + meander * c.w * 0.10 * sin(t * 0.09 + ph));
-		float a = c.z * (1.0 + meander * 0.05 * sin(t * 0.07 + ph * 1.7));
+		vec2 centre = vec2(c.x + cloud_shift[k], c.y + meander * c.w * 0.10 * sin(t * 0.225 + ph));
+		float a = c.z * (1.0 + meander * 0.05 * sin(t * 0.175 + ph * 1.7));
 		float di = lens_sdf(p, centre, a, c.w, q.x);
 		d[k] = d[k] > 9e4 ? di : smin(d[k], di, cloud_k[k]);
 	}

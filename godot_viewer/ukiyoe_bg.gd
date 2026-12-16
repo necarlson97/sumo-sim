@@ -11,7 +11,7 @@ const PAPER := Color(0.886, 0.761, 0.592)    # sRGB, measured off the reference'
 const SKY_INK := Vector2(0.34, 0.062)        # OKLab lightness, chroma of the sky's ink at full strength
 const GROUND_INK := Vector3(0.50, 0.035, 65) # OKLab lightness, chroma, hue (degrees): a warm grey
 const CLOUD_CLOSE := 0.8                     # the smooth union's reach between tiers, in tier half heights
-const WIND := 4.0                            # px a second (at 1080 wide) the clouds drift, on average
+const WIND := 10.0                           # px a second (at 1080 wide) the clouds drift, on average
 const MAX_LENS := 48
 const MAX_SLIVER := 18
 
