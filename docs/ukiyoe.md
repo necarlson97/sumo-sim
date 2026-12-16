@@ -16,6 +16,7 @@ What the pipeline reads from a drawing:
 | red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles; legs hip -> knee -> ankle -> toe. Told apart by position; either direction |
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
+| yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
 | anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
 
 Bone points closer than `MIN_BONE` (8 units) to the one before are a doubled click and merge. A chain with
@@ -61,6 +62,15 @@ stay on that spot of it on every body.
    so the offset leaves no paper slivers.
    Colours: the wrestler's Memphis skin (as their card) toward the paper, the mawashi its complement.
 
+5. **Face.** For now the 3D faces' art (`assets/eyes`, `assets/mouths`: the wrestler's own resting `eyes` and
+   `mouth`). Each yellow oval in the drawing is an eye, the green one the mouth: its centre and axis ends are
+   skinned like the ink, and the art's whole frame is mapped (affine) so its canonical ellipse lands on the
+   posed oval: `EYE_CANON` the image-left eye's opening (242, 290; 230 x 115 art px), on the screen-left oval,
+   mirrored on the other; `MOUTH_CANON` a small mouth (360, 516; 250 x 120). So bigger art (wide eyes, a broad
+   flat mouth) stays bigger than the oval, as on the 3D face. Draw the far eye's oval narrower for a turned
+   head. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
+   head bone's top joint, a circle refitted without the ear and jaw). Black prints in the ink, white in the paper.
+
 `check_<template>.png` shows the drawing's fills (faint), the bones with their half widths, each point coloured by its
 dominant bone, the line ends (green snapped, blue joined, red free) and the bridges in magenta. A wrong
 bridge: move that line's end, or draw a blue boundary.
@@ -72,6 +82,6 @@ an embedded reference print easily is.
 
 ## Not yet
 
-The face (eyes, brows, mouth, topknot); blending neighbouring templates (they share no paths, so for now
+Drawn faces (the 3D art stands in) and the topknot; blending neighbouring templates (they share no paths, so for now
 the nearest is used); more poses; the print look beyond flat blocks (bokashi bands, key-block texture via
 `banzuke_print.gdshader`); a Godot side and a woodblock banzuke.

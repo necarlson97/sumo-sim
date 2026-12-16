@@ -9,6 +9,7 @@ reference print. Drawing conventions (see docs/ukiyoe.md):
                             each leg (hip -> knee -> ankle -> toe); told apart by position, either
                             direction
     blue line               a fill boundary, never printed
+    yellow / green oval     an eye / the mouth: the face art is laid on it (EYE_CANON / MOUTH_CANON)
     small filled circle     a region seed: a preset colour picks a material (MATERIALS: magenta or
                             orange skin, cyan mawashi, black hair, white background); any other
                             colour is a region printed in that colour (light grey salt)
@@ -70,6 +71,13 @@ SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
 REACH = 15.0         # skinning: drawing units, the most a bone's pull spreads past its flesh per unit
 MIN_BONE = 8         # bone points closer than this (a doubled click) merge
 PAD = 0.15           # share of the drawing's width (each side) and height (on top) added round the page
+FACE_YAW = 0.45      # rad, how far the drawn heads turn toward the viewer's right (three-quarter-ish)
+FACE_PITCH = 0.12    # rad, nodding down
+FACE_HALF = 0.78     # the face art's half width in head radii (face.gd HALF_SIZE is 0.7; a little bigger on these heads)
+FACE_DROP = 0.12     # head radii the face sits below the cranium circle's centre
+EYE_CANON = (242.0, 290.0, 230.0, 115.0)     # the art's image-left eye opening: centre x, y, width, height (art px)
+MOUTH_CANON = (360.0, 516.0, 250.0, 120.0)   # a small mouth's
+FACE_FIT_TOL = 0.12  # head radii: a ray's hit this far off the circle (an ear, the jaw) is left out of the fit
 MISREG = 0.5         # drawing units, each colour block's register offset
 
 PAPER = "#efe5cf"
@@ -138,7 +146,122 @@ def looks(w: dict | None) -> dict[str, np.ndarray]:
     rgb = (w or {}).get("skin_rgb") or [0.84, 0.74, 0.59]
     skin = memphis_skin(monk_t(rgb))
     return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
-            "hair": hex_rgb(INK), "bg": hex_rgb(BG)}
+            "hair": hex_rgb(INK), "bg": hex_rgb(BG),
+            "eyes": (w or {}).get("eyes") or "beady", "mouth": (w or {}).get("mouth") or "flat"}
+
+
+# ------------------------------------------------------------------ the face
+
+_ART: dict[str, np.ndarray] = {}
+
+
+def face_art(kind: str, name: str) -> np.ndarray:
+    """assets/<kind>/<name>.png as float RGBA (720 x 720, the 3D face's frame); missing art: face.gd's fallback."""
+    key = f"{kind}/{name}"
+    if key not in _ART:
+        f = os.path.join(ROOT, "assets", kind, name + ".png")
+        if not os.path.exists(f):
+            f = os.path.join(ROOT, "assets", kind, {"eyes": "beady", "mouths": "flat"}[kind] + ".png")
+        _ART[key] = np.asarray(Image.open(f).convert("RGBA")).astype(float) / 255
+    return _ART[key]
+
+
+def face_layers(eyes: str, mouth: str) -> np.ndarray:
+    """The whole face as one RGBA frame: the mouth, the image-left eye (the wrestler's right) and it mirrored."""
+    out = np.zeros((720, 720, 4))
+    e = face_art("eyes", eyes)
+    for layer in (face_art("mouths", mouth), e, e[:, ::-1]):
+        a = layer[..., 3:4]
+        out[..., :3] = layer[..., :3] * a + out[..., :3] * (1 - a)
+        out[..., 3:4] = a + out[..., 3:4] * (1 - a)
+    return out
+
+
+def sample(art: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Bilinear RGBA at art pixel (u, v) (inside 0..718)."""
+    i, j = np.floor(v).astype(int), np.floor(u).astype(int)
+    fv, fu = (v - i)[:, None], (u - j)[:, None]
+    return (art[i, j] * (1 - fu) * (1 - fv) + art[i, j + 1] * fu * (1 - fv)
+            + art[i + 1, j] * (1 - fu) * fv + art[i + 1, j + 1] * fu * fv)
+
+
+def lay(img: np.ndarray, at: tuple, smp: np.ndarray) -> None:
+    """Art samples over img at the index `at`: black in INK, white in the paper."""
+    lum = smp[:, :3].mean(1, keepdims=True)
+    col = hex_rgb(INK) * (1 - lum) + hex_rgb(PAPER) * lum
+    a = smp[:, 3:4]
+    img[at] = img[at] * (1 - a) + col * a
+
+
+def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple) -> None:
+    """One piece of face art (an eye or the mouth, its whole 720 frame) laid so its canonical ellipse
+    `canon` (centre x, y, width, height in art pixels) lands on the drawn oval (centre, x axis ends, y axis
+    ends, in image pixels)."""
+    c = oval[0]
+    M = np.stack([(oval[1] - oval[2]) / canon[2], (oval[3] - oval[4]) / canon[3]], 1)   # art px -> image px
+    Mi = np.linalg.inv(M)
+    corners = np.array([[0, 0], [720, 0], [0, 720], [720, 720]], float) - canon[:2]
+    ext = corners @ M.T + c
+    H, W = img.shape[:2]
+    x0, y0 = np.clip(np.floor(ext.min(0)).astype(int), 0, [W, H])
+    x1, y1 = np.clip(np.ceil(ext.max(0)).astype(int) + 1, 0, [W, H])
+    if x1 <= x0 or y1 <= y0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    q = (np.stack([xx + 0.5, yy + 0.5], -1) - c) @ Mi.T + canon[:2] - 0.5
+    u, v = q[..., 0], q[..., 1]
+    ok = (u > 0) & (u < 718) & (v > 0) & (v < 718)
+    if ok.any():
+        yi, xi = np.where(ok)
+        lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]))
+
+
+def head_circle(lines: list[np.ndarray], top: np.ndarray, neck: np.ndarray) -> tuple[np.ndarray, float]:
+    """The cranium as a circle: rays from the head bone's top joint to the ink over the half away from the
+    neck, a least-squares circle through the hits, refitted without the ones far off it (an ear)."""
+    S = np.array([np.stack([a, b], 0) for p in lines for a, b in zip(p[:-1], p[1:])])
+    up = (top - neck) / np.linalg.norm(top - neck)
+    base = math.atan2(up[1], up[0])
+    hits = []
+    for t in np.linspace(-1.75, 1.75, 41):
+        r = np.array([math.cos(base + t), math.sin(base + t)])
+        h = ray_hit(top, r, S)
+        if h < 400:
+            hits.append(top + r * h)
+    P = np.array(hits)
+    keep = np.ones(len(P), bool)
+    for _ in range(3):
+        A = np.c_[2 * P[keep], np.ones(keep.sum())]
+        sol, *_ = np.linalg.lstsq(A, (P[keep] ** 2).sum(1), rcond=None)
+        c = sol[:2]
+        R = math.sqrt(sol[2] + c @ c)
+        keep = np.abs(np.linalg.norm(P - c, axis=1) - R) < FACE_FIT_TOL * R
+    return c, R
+
+
+def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: float, pitch: float) -> None:
+    """The face frame painted on a sphere (centre c, radius R, in pixels) turned `yaw` toward the viewer's right
+    and `pitch` down, seen straight on: as face.gd lays it on the 3D head (HALF_SIZE 0.7 radii), so the far eye
+    foreshortens. Black is drawn in INK, white in the paper."""
+    H, W = img.shape[:2]
+    x0, x1 = max(int(c[0] - R), 0), min(int(c[0] + R) + 1, W)
+    y0, y1 = max(int(c[1] - R), 0), min(int(c[1] + R) + 1, H)
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    x, y = (xx + 0.5 - c[0]) / R, (yy + 0.5 - c[1]) / R
+    rr = x * x + y * y
+    inside = rr < 1
+    z = np.sqrt(np.clip(1 - rr, 0, 1))
+    cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+    xh, zh = x * cy - z * sy, x * sy + z * cy                 # undo the turn
+    yh, zh = y * cp - zh * sp, y * sp + zh * cp               # and the nod
+    yh = yh - FACE_DROP
+    u = (xh / FACE_HALF + 1) * 360 - 0.5
+    v = (yh / FACE_HALF + 1) * 360 - 0.5
+    ok = inside & (zh > 0) & (u > 0) & (u < 718) & (v > 0) & (v < 718)
+    if not ok.any():
+        return
+    yi, xi = np.where(ok)
+    lay(img, (yi + y0, xi + x0), sample(face, u[ok], v[ok]))
 
 
 # ------------------------------------------------------------------ drawing
@@ -228,6 +351,7 @@ class Drawing:
         self.walls: list[np.ndarray] = []
         bones: list[np.ndarray] = []
         self.seeds: list[tuple[np.ndarray, str]] = []
+        self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth", 5 points: centre, x axis ends, y axis ends)
         for tag in re.findall(r"<path [^>]*>", src):
             m = re.search(r' d="([^"]+)"', tag)
             if not m:
@@ -240,7 +364,10 @@ class Drawing:
             subs = [s for s in subs if len(s) >= 2 and 0 <= s[:, 0].mean() <= vb[2] and 0 <= s[:, 1].mean() <= vb[3]]
             if not subs:
                 continue
-            if stroke:
+            guide = feature_kind(hex_rgb((stroke or fill).group(1))) if (stroke or fill) else None
+            if guide:
+                self.ovals.append((guide, oval_points(np.concatenate(subs))))
+            elif stroke:
                 col = hex_rgb(stroke.group(1))
                 width = float((re.search(r'stroke-width="([\d.]+)"', tag) or [0, 1])[1])
                 if (col < 0.25).all():
@@ -321,6 +448,29 @@ class Drawing:
                         hits.append(h)
             out[(name, k)] = float(np.median(hits)) if hits else 30.0
         return out
+
+
+def feature_kind(c: np.ndarray) -> str | None:
+    """Yellow: an eye's oval; green: the mouth's."""
+    if c[0] > 0.8 and c[1] > 0.8 and c[2] < 0.3:
+        return "eye"
+    if c[0] < 0.3 and c[1] > 0.7 and c[2] < 0.3:
+        return "mouth"
+    return None
+
+
+def oval_points(P: np.ndarray) -> np.ndarray:
+    """An oval outline as its centre and the ends of its two half axes (the more level one first, pointing
+    right; the other pointing down), from the outline's spread (a point evenly round an ellipse has
+    variance half the half axis squared along it)."""
+    c = P.mean(0)
+    lam, vec = np.linalg.eigh(np.cov((P - c).T))
+    axes = [vec[:, i] * math.sqrt(2 * max(lam[i], 1e-9)) for i in (0, 1)]
+    axes.sort(key=lambda a: -abs(a[0]) / np.linalg.norm(a))
+    ex, ey = axes
+    ex = ex if ex[0] >= 0 else -ex
+    ey = ey if ey[1] >= 0 else -ey
+    return np.array([c, c + ex, c - ex, c + ey, c - ey])
 
 
 def nearest_material(c: np.ndarray) -> str:
@@ -691,7 +841,8 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     counts = np.cumsum([0] + [len(p) for p in dr.ink] + [len(p) for p in dr.walls] + [1] * len(dr.seeds + seeds_extra))
     lines = dr.pin_ends([allpts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
     walls = [allpts[counts[len(dr.ink) + i]:counts[len(dr.ink) + i + 1]] for i in range(len(dr.walls))]
-    seed_at = allpts[counts[len(dr.ink) + len(dr.walls)]:]
+    seed_at = allpts[counts[len(dr.ink) + len(dr.walls)]:counts[-1]]
+    ovals = [(kind, allpts[counts[-1] + 5 * i:counts[-1] + 5 * i + 5]) for i, (kind, _) in enumerate(dr.ovals)]
     seeds = [(seed_at[i] * scale, m) for i, (_, m) in enumerate(dr.seeds + seeds_extra)]
 
     W, H = int((dr.size[0] + 2 * pad[0]) * scale), int((dr.size[1] + pad[1]) * scale)
@@ -730,6 +881,18 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         m = m | np.roll(m, tuple(off), axis=(0, 1))
         img[m] = colours[mat] if mat in colours else hex_rgb(mat)
     img *= grain[..., None]
+    if ovals:
+        eyes = sorted([o for k, o in ovals if k == "eye"], key=lambda o: o[0][0])
+        for i, o in enumerate(eyes):
+            # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
+            art = face_art("eyes", colours["eyes"])
+            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale,
+                          EYE_CANON if i == 0 else (720 - EYE_CANON[0], *EYE_CANON[1:]))
+        for o in (o for k, o in ovals if k == "mouth"):
+            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON)
+    else:
+        c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
+        paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH)
     a = (np.asarray(ink).astype(float) / 255)[..., None]
     img = img * (1 - a) + hex_rgb(INK) * a
     return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)), lab
@@ -755,6 +918,9 @@ def check_image(dr: Drawing, skin: Skin, scale: float, lab: np.ndarray, names: l
         d.ellipse((q[0] - 1.5, q[1] - 1.5, q[0] + 1.5, q[1] + 1.5), fill=cols[j])
     for j, (name, k, a, b) in enumerate(skin.segs):
         d.line([tuple(a * scale), tuple(b * scale)], fill=cols[j], width=3)
+    for kind, o in dr.ovals:
+        ring = [o[0] + (o[1] - o[0]) * math.cos(t) + (o[3] - o[0]) * math.sin(t) for t in np.linspace(0, 2 * math.pi, 33)]
+        d.line([tuple(q * scale) for q in ring], fill=(230, 200, 0) if kind == "eye" else (0, 170, 0), width=2)
         for e in (a, b):
             d.ellipse((e[0] * scale - 4, e[1] * scale - 4, e[0] * scale + 4, e[1] * scale + 4), outline="black")
         m = (a + b) / 2 * scale
@@ -839,11 +1005,12 @@ def main() -> None:
                 continue
             xy, mat = rest.split("=")
             extra.append((np.array([float(c) for c in xy.split(",")]), mat))
-        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra])
+        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals])
         skin = Skin(dr, pts)
         n_free = sum(1 for *_, st in dr.ends if st == "free")
         n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
-        print(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds "
+        print(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
+              f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals "
               f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
         print("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
         mats = materials(dr, extra)

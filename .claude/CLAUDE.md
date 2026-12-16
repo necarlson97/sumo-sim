@@ -723,7 +723,8 @@ Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fi
 circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by
 `scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material]`,
 each wrestler from the pose's template nearest their weight (`<pose>_light` / `_median` / `_heavy`, drawn for the
-lightest, median and heaviest roster bodies), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png`,
+lightest, median and heaviest roster bodies; faces are the 3D art, `assets/eyes` / `mouths`, mapped onto the
+drawing's yellow eye ovals and green mouth oval, skinned with the head), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png`,
 `check_<template>.png`: bones, skinning, line ends).
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
