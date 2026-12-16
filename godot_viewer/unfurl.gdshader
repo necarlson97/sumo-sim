@@ -1,0 +1,121 @@
+shader_type spatial;
+// A page rolled up and unrolling (unfurl.gd). The mesh is just a UV grid: every
+// vertex's place comes from its UV and `progress`, so the roll is closed form.
+//
+// Page frame: centred on the origin, x right, y up, the front facing +z, `page`
+// (W, H) metres; UV (0, 0) top left. The paper unrolls along `axis` (0: down,
+// from the top edge, a hanging scroll; 1: right, from the left edge, a hand
+// scroll), or with `split` from the middle out both ways. The part still rolled
+// lies on an Archimedean spiral round the roll's centre, a layer `thickness`
+// further out each turn from a core of `core` radius: paper at q from the free
+// end sits at radius r = sqrt(core^2 + thickness q / pi) (its arc length from
+// the core), at angle phi = 2 q / (core + r). The roll rolls without slipping,
+// curling toward the viewer, so the back of the paper is what shows on it.
+render_mode cull_disabled, specular_disabled;
+
+#include "res://look.gdshaderinc"
+
+uniform sampler2D art : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec2 page = vec2(0.75, 1.0);       // m: the whole sheet, mount included
+uniform float progress = 1.0;              // 0 rolled up .. 1 flat
+uniform int axis = 0;                      // 0 unrolls downward, 1 rightward
+uniform bool split = false;                // from the middle out, two rolls
+uniform float core = 0.012;                // m: the roll's innermost radius (the rod's)
+uniform float thickness = 0.003;           // m: paper, layer to layer
+uniform vec3 paper : source_color = vec3(0.984, 0.973, 0.953);   // under the art (Style.PAPER)
+uniform vec3 back : source_color = vec3(0.90, 0.87, 0.81);        // the paper's back
+uniform float mount = 0.0;                 // m: a border of mount_color round the art
+uniform vec3 mount_color : source_color = vec3(0.55, 0.47, 0.42);
+// Worn edges: crisp (a hard cut, no fade), wobbled by low-detail noise.
+uniform float wear = 0.0;                  // 0 clean .. 1 ragged
+uniform float wear_depth = 0.022;          // m: how far in the ragged edge reaches at wear 1
+uniform float wear_freq = 9.0;             // 1/m: the edge's wobble scale
+uniform float nicks = 0.6;                 // share of the wear that is small bites and tears
+uniform float wear_band = 0.006;           // m: a band a shade darker inside the worn edge
+uniform float wear_dark = 0.06;            // how much darker that band is
+uniform int wear_seed = 0;
+// Shade (toon.gdshader's): crisp light / shade, grained edge.
+uniform vec3 shade : source_color = vec3(0.80, 0.78, 0.88);
+uniform float softness = 0.10;
+uniform float shadow_depth = 0.6;
+
+varying vec2 pg;       // m: the point on the flat page, from the top left (x right, y down)
+
+void vertex() {
+	vec2 uv = UV;
+	pg = uv * page;
+	vec3 flat_pos = vec3((uv.x - 0.5) * page.x, (0.5 - uv.y) * page.y, 0.0);
+	float span = axis == 0 ? page.y : page.x;
+	float c = axis == 0 ? uv.y : uv.x;
+	vec3 dir = axis == 0 ? vec3(0.0, -1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	float s = c * span;
+	float L = span;
+	if (split) {
+		float side = c < 0.5 ? -1.0 : 1.0;
+		s = abs(c - 0.5) * span;
+		L = 0.5 * span;
+		dir *= side;
+	}
+	float f = clamp(progress, 0.0, 1.0) * L;        // how much lies flat
+	vec3 n = vec3(0.0, 0.0, 1.0);
+	vec3 pos = flat_pos;
+	if (s > f) {
+		float h = max(thickness, 1e-6);
+		float qf = L - f;                           // the roll's whole length
+		float q = L - s;
+		float rf = sqrt(core * core + h * qf / PI);
+		float r = sqrt(core * core + h * q / PI);
+		float a = 2.0 * qf / (core + rf) - 2.0 * q / (core + r);   // round from where it leaves the flat
+		vec3 base = flat_pos - (s - f) * dir;      // the leaving line, level with this point
+		vec3 centre = base + vec3(0.0, 0.0, rf);
+		pos = centre + r * (-cos(a) * vec3(0.0, 0.0, 1.0) + sin(a) * dir);
+		n = cos(a) * vec3(0.0, 0.0, 1.0) - sin(a) * dir;
+	}
+	VERTEX = pos;
+	NORMAL = n;
+}
+
+float wear_noise(vec2 p) {
+	vec3 q = vec3(p, float(wear_seed) * 7.31);
+	return look_noise(q) * 0.65 + look_noise(q * 2.07 + 11.0) * 0.35;
+}
+
+void fragment() {
+	// How far in from the nearest edge, against where the worn edge lies there.
+	float e = min(min(pg.x, page.x - pg.x), min(pg.y, page.y - pg.y));
+	float worn = 0.0;
+	if (wear > 0.0) {
+		float rough = wear_noise(pg * wear_freq);
+		float bite = smoothstep(0.62, 0.9, wear_noise(pg * wear_freq * 4.3 + 37.0));
+		worn = wear * wear_depth * ((1.0 - nicks) * rough * 0.55 + nicks * bite * 1.4 + 0.08);
+		if (e < worn) {
+			discard;
+		}
+	}
+	vec3 c = paper;
+	vec2 inner = page - 2.0 * mount;
+	vec2 auv = (pg - mount) / inner;
+	if (any(lessThan(auv, vec2(0.0))) || any(greaterThan(auv, vec2(1.0)))) {
+		c = mount_color;
+	} else {
+		vec4 t = texture(art, auv);
+		if (t.a < 0.5 && mount <= 0.0) {
+			discard;                                // the art's own shape (a tegata's corners)
+		}
+		c = mix(c, t.rgb, t.a);
+	}
+	if (!FRONT_FACING) {
+		c = back;
+	}
+	if (wear > 0.0 && e < worn + wear_band * wear) {
+		c *= 1.0 - wear_dark;
+	}
+	ALBEDO = c;
+	ROUGHNESS = 1.0;
+}
+
+void light() {
+	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
+	vec3 k = mix(vec3(1.0), shade, s);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * k;     // lit: the art's own colours exactly (one white light, energy 1)
+}

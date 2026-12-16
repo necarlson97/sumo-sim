@@ -737,6 +737,17 @@ and ground for the roster, heights checked), which writes `runs/ukiyoe/<pose>/` 
 back), a stable-tinted kanji box on each shoulder and the boxes with stacked English along the top;
 `runs/ukiyoe/crowd/<pose>/crowd.png`, figures cached beside it.
 
+The unfurl (`unfurl.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print, portrait) as
+paper unrolling flat or rolling back up, a Control drawing in its own SubViewport world so 2D scenes can lay it
+over themselves (`texture`, `style`, `wear`; `unfurl()` / `furl()` in real time, `set_time(t)` from a show clock,
+or `progress` 0 rolled .. 1 flat). Closed form: the rolled part on an Archimedean spiral (`core`, `thickness`),
+rolling without slipping toward the viewer, so its back shows. Styles: `kakejiku` (hanging scroll: down from a
+top stick, mount border, rod with knobs), `makimono` (hand scroll, rightward), `split` (from the middle out),
+`curl` (a loose curl, for cards). `wear` frays the edges with a crisp noise cut, bites and a darker band.
+Lab: `res://unfurl_lab.tscn` `-- [--page=banzuke|kanji|tegata|ukiyoe|F:\abs\img.png] [--style=] [--wear=W]
+[--progress=P] [--tilt=P,Y] [--set=uniform=v;...] [--clean] [--shot=F:\abs\out.png --at=S]`; space unfurl / furl,
+1-4 style, P page, `[ ]` wear, `, .` step. Not yet wired into the banzuke / tegata / map scenes.
+
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
 labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one
 activator-inhibitor step (`turing_step.gdshader`, state stored 0..1 since canvas output clamps
