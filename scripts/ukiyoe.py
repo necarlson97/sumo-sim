@@ -1,0 +1,846 @@
+"""Ukiyo-e portraits from a 2D line drawing, fitted to each wrestler's body (spike).
+
+The drawings live in the Google Drive folder sumo-sim/ukiyo-e (Google Drawings), traced over a
+reference print. Drawing conventions (see docs/ukiyoe.md):
+
+    black line, width W     ink line, weight W; free ends taper, ends that meet a line stay full
+    red polyline            a bone chain, its vertices the joints: the spine (pelvis -> chest ->
+                            neck -> head), each arm (shoulder -> elbow -> wrist -> knuckles) and
+                            each leg (hip -> knee -> ankle -> toe); told apart by position, either
+                            direction
+    blue line               a fill boundary, never printed
+    small filled circle     a region seed: a preset colour picks a material (MATERIALS: magenta or
+                            orange skin, cyan mawashi, black hair, white background); any other
+                            colour is a region printed in that colour (light grey salt)
+    anything else           ignored (the reference image)
+
+Every point of the drawing is skinned to the bones (weights by distance in units of each bone's
+own half width, measured off the ink). A wrestler's drawing scales lengths by height and each
+bone's widths by its girth (body.py's BUILD_LEAN / BUILD_MASSIVE against the median build); arms
+and legs move out with the shoulders and hips. Then the ink is drawn as tapered strokes, and the
+colour blocks are flood-filled from the ink (each free end bridged to a line within 2 CLOSE), each
+printed slightly off register.
+
+    .venv\\Scripts\\python.exe scripts\\ukiyoe.py [--pull] [--drawing median_test]
+        [--wrestlers extremes | all | id,id] [--seed X,Y=material ...] [--scale 3]
+
+--pull fetches every drawing in the Drive folder as SVG into runs/ukiyoe/src/ (through .venv-voice,
+which has the Drive client). Writes runs/ukiyoe/<drawing>/: <wrestler>.png, sheet.png, check.png
+(bones, the skinning's dominant bone per point, ends: green snapped, blue joined, red free).
+"""
+from __future__ import annotations
+
+import argparse
+import colorsys
+import glob
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import sumo  # noqa: E402,F401  (full-speed cores, OpenBLAS threads)
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
+from sumo.body import BUILD_LEAN, BUILD_MASSIVE  # noqa: E402
+from sumo.config import PopulationConfig  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+SRC = os.path.join(ROOT, "runs", "ukiyoe", "src")
+OUT = os.path.join(ROOT, "runs", "ukiyoe")
+DRIVE_FOLDER = "ukiyo-e"
+
+INK_W = 1.5          # drawing units, a width-1 line
+TAPER = 14.0         # drawing units, a free end's taper (at most 35% of the line)
+TAPER_TIP = 0.12     # share of the width left at a free end's tip
+SNAP = 3.0           # drawing units: an end this near another line is moved onto it
+JOINED = 0.75        # drawing units: an end this near another line counts as meeting it
+CLOSE = 4.0          # drawing units: a free end bridges a gap up to twice this to the nearest line, for the fills
+SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
+REACH = 15.0         # skinning: drawing units, the most a bone's pull spreads past its flesh per unit
+PAD = 0.15           # share of the drawing's width (each side) and height (on top) added round the page
+MISREG = 0.5         # drawing units, each colour block's register offset
+
+PAPER = "#efe5cf"
+INK = "#26211d"
+BG = "#c9ccc4"
+MONK = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
+        "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]      # Style.MONK
+MEMPHIS_SKIN = ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
+                "#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]          # Style.MEMPHIS_SKIN
+SKIN_TO_PAPER = 0.35  # the Memphis skin mixed this far toward the paper
+BELT_TO_PAPER = 0.10
+# a seed's fill colour (as drawn) -> material; the nearest one wins
+MATERIALS = [("mawashi", "#00ffff"), ("hair", "#000000"), ("bg", "#ffffff"), ("skin", "#ff00ff"),
+             ("skin", "#ff9900")]
+BASE = ["bg", "skin", "mawashi", "hair"]   # label order; seeds of other colours follow, as "#rrggbb"
+
+# girth key per bone segment: spine (pelvis->chest, chest->neck, neck->head), arm, leg
+SPINE_KEYS = ["abdomen", "chest", None]
+ARM_KEYS = ["upper_arm", "forearm", None]
+LEG_KEYS = ["thigh", "shin", "foot"]
+
+
+# ------------------------------------------------------------------ colour
+
+def hex_rgb(h: str) -> np.ndarray:
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
+
+
+def mix(a, b, t):
+    return np.asarray(a) * (1 - t) + np.asarray(b) * t
+
+
+def monk_t(c) -> float:
+    """Style.monk_t: where a skin colour sits along the Monk scale, 0..1."""
+    best, best_t = 1e9, 0.5
+    for i in range(len(MONK) - 1):
+        a, b = hex_rgb(MONK[i]), hex_rgb(MONK[i + 1])
+        ab, ac = b - a, np.asarray(c) - a
+        u = float(np.clip(ac @ ab / max(ab @ ab, 1e-9), 0, 1))
+        d = float(((ac - ab * u) ** 2).sum())
+        if d < best:
+            best, best_t = d, (i + u) / (len(MONK) - 1)
+    return best_t
+
+
+def memphis_skin(t: float) -> np.ndarray:
+    x = float(np.clip(t, 0, 1)) * (len(MEMPHIS_SKIN) - 1)
+    i = min(int(x), len(MEMPHIS_SKIN) - 2)
+    return mix(hex_rgb(MEMPHIS_SKIN[i]), hex_rgb(MEMPHIS_SKIN[i + 1]), x - i)
+
+
+def complement(skin) -> np.ndarray:
+    """Style.complement: the mawashi for a skin."""
+    h, s, v = colorsys.rgb_to_hsv(*skin)
+    return np.array(colorsys.hsv_to_rgb((h + 0.5) % 1.0, 0.62, 0.66))
+
+
+def looks(w: dict | None) -> dict[str, np.ndarray]:
+    paper = hex_rgb(PAPER)
+    rgb = (w or {}).get("skin_rgb") or [0.84, 0.74, 0.59]
+    skin = memphis_skin(monk_t(rgb))
+    return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
+            "hair": hex_rgb(INK), "bg": hex_rgb(BG)}
+
+
+# ------------------------------------------------------------------ drawing
+
+def pull() -> None:
+    """Every Google Drawing in the Drive folder sumo-sim/ukiyo-e, as SVG into runs/ukiyoe/src/."""
+    code = f"""
+import sys; sys.path.insert(0, 'scripts')
+import voiceover as v
+d = v.drive()
+ps = {{f['id'] for f in v._list(d, "mimeType='{{}}' and name='sumo-sim'".format(v.FOLDER))}}
+fs = [f for f in v._list(d, "mimeType='{{}}' and name='{DRIVE_FOLDER}'".format(v.FOLDER)) if f['parents'][0] in ps]
+if not fs: sys.exit('No Drive folder sumo-sim/{DRIVE_FOLDER} shared with the service account')
+for g in v.folder_files(d, fs[0]['id']):
+    if g['mimeType'] != 'application/vnd.google-apps.drawing': continue
+    name = v.slug(g['name']).replace('-', '_')
+    # the export link, not files.export: that refuses anything over 10 MB (an embedded reference print)
+    link = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']['image/svg+xml']
+    resp, data = d._http.request(link)
+    if resp.status != 200: sys.exit('export of ' + g['name'] + ' failed: ' + str(resp.status))
+    open(r'{SRC}/' + name + '.svg', 'wb').write(data)
+    print('pulled', name, g['modifiedTime'])
+"""
+    os.makedirs(SRC, exist_ok=True)
+    py = os.path.join(ROOT, ".venv-voice", "Scripts", "python.exe")
+    subprocess.run([py, "-c", code], cwd=ROOT, check=True)
+
+
+def flatten(d: str, per_curve: int = 16) -> list[list[tuple[float, float]]]:
+    """An SVG path's subpaths as polylines (Google Drawings writes m / l / c / z, relative or absolute)."""
+    toks = re.findall(r"[a-zA-Z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?", d)
+    i, cur, start, cmd = 0, (0.0, 0.0), (0.0, 0.0), None
+    subs: list[list[tuple[float, float]]] = []
+
+    def num():
+        nonlocal i
+        i += 1
+        return float(toks[i - 1])
+
+    while i < len(toks):
+        if re.match("[a-zA-Z]", toks[i]):
+            cmd = toks[i]
+            i += 1
+            if cmd in "zZ":
+                subs[-1].append(start)
+                cur = start
+                continue
+        rel = cmd.islower()
+        ox, oy = cur if rel else (0.0, 0.0)
+        c = cmd.lower()
+        if c == "m":
+            cur = (ox + num(), oy + num())
+            start = cur
+            subs.append([cur])
+            cmd = "l" if rel else "L"
+        elif c == "l":
+            cur = (ox + num(), oy + num())
+            subs[-1].append(cur)
+        elif c == "c":
+            a = [num() for _ in range(6)]
+            p0 = np.array(cur)
+            p1, p2, p3 = (np.array([ox + a[j], oy + a[j + 1]]) for j in (0, 2, 4))
+            for k in range(1, per_curve + 1):
+                t = k / per_curve
+                u = 1 - t
+                q = u ** 3 * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t ** 3 * p3
+                subs[-1].append((float(q[0]), float(q[1])))
+            cur = (float(p3[0]), float(p3[1]))
+        else:
+            raise ValueError(f"path command {cmd!r} not handled")
+    return subs
+
+
+def _dedupe(p: np.ndarray) -> np.ndarray:
+    keep = np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-6]
+    return p[keep]
+
+
+class Drawing:
+    def __init__(self, path: str):
+        src = open(path, encoding="utf-8").read()
+        self.name = os.path.splitext(os.path.basename(path))[0]
+        vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', src).group(1).split()]
+        self.size = (vb[2], vb[3])
+        self.ink: list[np.ndarray] = []
+        self.weight: list[float] = []
+        self.walls: list[np.ndarray] = []
+        bones: list[np.ndarray] = []
+        self.seeds: list[tuple[np.ndarray, str]] = []
+        for tag in re.findall(r"<path [^>]*>", src):
+            m = re.search(r' d="([^"]+)"', tag)
+            if not m:
+                continue
+            stroke = re.search(r'stroke="(#[0-9a-fA-F]{6})"', tag)
+            fill = re.search(r'fill="(#[0-9a-fA-F]{6})"', tag)
+            fill_op = re.search(r'fill-opacity="([\d.]+)"', tag)
+            subs = [_dedupe(np.array(s)) for s in flatten(m.group(1))]
+            subs = [s for s in subs if len(s) >= 2]
+            if stroke:
+                col = hex_rgb(stroke.group(1))
+                width = float((re.search(r'stroke-width="([\d.]+)"', tag) or [0, 1])[1])
+                if (col < 0.25).all():
+                    self.ink += subs
+                    self.weight += [width] * len(subs)
+                elif col[0] > 0.7 and col[1] < 0.3 and col[2] < 0.3:
+                    bones += subs
+                elif col[2] > 0.7 and col[0] < 0.3 and col[1] < 0.5:
+                    self.walls += subs
+            elif fill and (not fill_op or float(fill_op.group(1)) > 0.5):
+                # a small filled shape is a seed
+                pts = np.concatenate(subs)
+                if np.ptp(pts, axis=0).max() < 25:
+                    self.seeds.append((pts.mean(0), nearest_material(hex_rgb(fill.group(1)))))
+        self.chains = name_chains(bones)
+        self.snap_ends()
+        self.ground = max(float(p[:, 1].max()) for p in self.ink)
+        self.centre = float(self.chains["spine"][0][0])
+        self.radii = self.bone_radii()
+
+    def snap_ends(self) -> None:
+        """Ends within SNAP of another line move onto it; each end is then free or joined. A joined
+        end remembers where (line, segment, fraction), so a posed body keeps it there."""
+        self.ends = []           # (line, which end, state)
+        self.attach = {}         # (line, which end) -> (other line, segment, fraction)
+        for i, p in enumerate(self.ink):
+            for e in (0, -1):
+                best, at = 1e9, None
+                for j, q in enumerate(self.ink):
+                    if j == i:
+                        continue
+                    d, k, u = nearest_seg(q, p[e])
+                    if d < best:
+                        best, at = d, (j, k, u)
+                # an end meeting its own line far along it (a loop) also counts
+                half = len(p) // 2
+                own_far = p[half:] if e == 0 else p[:half]
+                if len(own_far) >= 2 and np.linalg.norm(p[0] - p[-1]) < SNAP:
+                    d, k, u = nearest_seg(own_far, p[e])
+                    if d < best:
+                        best, at = d, (i, k + (half if e == 0 else 0), u)
+                if best < SNAP:
+                    j, k, u = at
+                    q = self.ink[j]
+                    p[e] = q[k] + (q[k + 1] - q[k]) * u
+                    self.attach[(i, e)] = at
+                    state = "joined" if best < JOINED else "snapped"
+                else:
+                    state = "free"
+                self.ends.append((i, e, state))
+        self.free = {(i, e) for i, e, s in self.ends if s == "free"}
+
+    def pin_ends(self, lines: list[np.ndarray]) -> list[np.ndarray]:
+        """Posed lines with each joined end put back on its spot on the line it met."""
+        lines = [p.copy() for p in lines]
+        for (i, e), (j, k, u) in self.attach.items():
+            q = lines[j]
+            lines[i][e] = q[k] + (q[k + 1] - q[k]) * u
+        return lines
+
+    def bone_segments(self) -> list[tuple[str, int, np.ndarray, np.ndarray]]:
+        return [(name, k, c[k], c[k + 1]) for name, c in self.chains.items() for k in range(len(c) - 1)]
+
+    def bone_radii(self) -> dict[tuple[str, int], float]:
+        """Each bone segment's half width: rays square to it out to the nearest ink, median."""
+        segs = [np.stack([a, b], 0) for p in self.ink for a, b in zip(p[:-1], p[1:])]
+        S = np.array(segs)                                   # (M, 2, 2)
+        out = {}
+        for name, k, a, b in self.bone_segments():
+            v = (b - a) / np.linalg.norm(b - a)
+            n = np.array([-v[1], v[0]])
+            hits = []
+            for t in (0.25, 0.4, 0.55, 0.7):
+                o = a + (b - a) * t
+                for sgn in (1, -1):
+                    h = ray_hit(o, n * sgn, S)
+                    if h < 250:
+                        hits.append(h)
+            out[(name, k)] = float(np.median(hits)) if hits else 30.0
+        return out
+
+
+def nearest_material(c: np.ndarray) -> str:
+    """A preset's material if the colour is (all but) exactly it, else the colour itself."""
+    name, d = min(((m, float(np.abs(hex_rgb(h) - c).max())) for m, h in MATERIALS), key=lambda x: x[1])
+    return name if d < 0.02 else "#" + "".join(f"{round(v * 255):02x}" for v in c)
+
+
+def nearest_on(poly: np.ndarray, x: np.ndarray) -> tuple[float, np.ndarray]:
+    a, b = poly[:-1], poly[1:]
+    ab = b - a
+    t = np.clip(((x - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+    q = a + ab * t[:, None]
+    d = np.linalg.norm(q - x, axis=1)
+    j = int(d.argmin())
+    return float(d[j]), q[j].copy()
+
+
+def nearest_seg(poly: np.ndarray, x: np.ndarray) -> tuple[float, int, float]:
+    """Distance from x to polyline poly, and where: segment index and fraction along it."""
+    a, b = poly[:-1], poly[1:]
+    ab = b - a
+    t = np.clip(((x - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+    d = np.linalg.norm(a + ab * t[:, None] - x, axis=1)
+    k = int(d.argmin())
+    return float(d[k]), k, float(t[k])
+
+
+def ray_hit(o: np.ndarray, r: np.ndarray, S: np.ndarray) -> float:
+    """Distance along ray o + s r to the nearest of segments S (M, 2, 2)."""
+    p, q = S[:, 0], S[:, 1]
+    e = q - p
+    den = r[0] * e[:, 1] - r[1] * e[:, 0]
+    ok = np.abs(den) > 1e-9
+    w = p - o
+    s = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / np.where(ok, den, 1)
+    u = (w[:, 0] * r[1] - w[:, 1] * r[0]) / np.where(ok, den, 1)
+    good = ok & (s > 1.0) & (u >= 0) & (u <= 1)
+    return float(s[good].min()) if good.any() else 1e9
+
+
+def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
+    """The five red chains by position: spine (nearest the middle), arms (higher), legs; screen
+    left / right ("_l" is the figure's right side, drawn on the left). Each starts at its root."""
+    if len(bones) != 5:
+        raise SystemExit(f"expected 5 red bone chains (spine, 2 arms, 2 legs), found {len(bones)}")
+    mid = float(np.mean([b[:, 0].mean() for b in bones]))
+    bones = sorted(bones, key=lambda b: abs(b[:, 0].mean() - mid))
+    spine, limbs = bones[0], bones[1:]
+    if spine[0, 1] < spine[-1, 1]:
+        spine = spine[::-1]                                 # pelvis first
+    limbs = sorted(limbs, key=lambda b: b[:, 1].mean())
+    out = {"spine": spine}
+    for kind, pair in (("arm", limbs[:2]), ("leg", limbs[2:])):
+        for b in pair:
+            if b[0, 1] > b[-1, 1]:
+                b = b[::-1]                                 # shoulder / hip first
+            side = "l" if b[:, 0].mean() < spine[:, 0].mean() else "r"
+            out[f"{kind}_{side}"] = b
+    if len(out) != 5:
+        raise SystemExit("couldn't tell the bone chains apart (two arms, two legs either side of the spine)")
+    return out
+
+
+# ------------------------------------------------------------------ skinning
+
+class Skin:
+    """Each point's place along / across every bone segment, and its weights."""
+
+    def __init__(self, dr: Drawing, pts: np.ndarray):
+        self.segs = dr.bone_segments()
+        n = len(self.segs)
+        self.t = np.zeros((len(pts), n))
+        self.s = np.zeros((len(pts), n))
+        dn = np.zeros((len(pts), n))
+        for j, (name, k, a, b) in enumerate(self.segs):
+            ab = b - a
+            L2 = float(ab @ ab)
+            t = ((pts - a) @ ab) / L2
+            nrm = np.array([-ab[1], ab[0]]) / math.sqrt(L2)
+            self.t[:, j] = t
+            self.s[:, j] = (pts - a) @ nrm
+            q = a + np.clip(t, 0, 1)[:, None] * ab
+            # in units of the bone's half width inside its flesh; outside it, from its surface in
+            # units of at most REACH, so a fat bone's pull doesn't reach far (the thumb by the hip
+            # goes with the hand, not the pelvis). Past a joint the flesh thins to the thinner bone's
+            # over that bone's half width (the collarbones just over the neck joint go with the chest,
+            # the ears further up with the head)
+            r0 = dr.radii[(name, k)]
+            L = math.sqrt(L2)
+            r = np.full(len(pts), r0)
+            for nb, past in ((dr.radii.get((name, k - 1), r0), -t * L), (dr.radii.get((name, k + 1), r0), (t - 1) * L)):
+                rn = min(r0, nb)
+                r = np.where(past > 0, r0 + (rn - r0) * np.clip(past / rn, 0, 1), r)
+            d = np.linalg.norm(pts - q, axis=1)
+            dn[:, j] = np.where(d < r, d / r, 1 + (d - r) / np.minimum(r, REACH))
+        w = (dn + 0.05) ** -SHARP
+        self.w = w / w.sum(1, keepdims=True)
+
+    def apply(self, joints: dict[str, np.ndarray], widths: dict[tuple[str, int], float]) -> np.ndarray:
+        out = 0
+        for j, (name, k, _, _) in enumerate(self.segs):
+            a, b = joints[name][k], joints[name][k + 1]
+            ab = b - a
+            nrm = np.array([-ab[1], ab[0]]) / np.linalg.norm(ab)
+            p = a + self.t[:, j:j + 1] * ab + (self.s[:, j:j + 1] * widths[(name, k)]) * nrm
+            out = out + self.w[:, j:j + 1] * p
+        return out
+
+
+def girth(build: float) -> dict[str, float]:
+    t = float(np.clip(build, 0, 1))
+    return {k: (1 - t) * BUILD_LEAN[k] + t * BUILD_MASSIVE[k] for k in BUILD_LEAN}
+
+
+def body_pose(dr: Drawing, height_cm: float, weight_kg: float, ref=(183.5, 155.6)):
+    """Joints and per-bone width scales for a body, the drawing being the reference body `ref`."""
+    lo, _, hi = PopulationConfig().weight_kg
+    g, g0 = girth((weight_kg - lo) / (hi - lo)), girth((ref[1] - lo) / (hi - lo))
+    ratio = {k: g[k] / g0[k] for k in g}
+    k = height_cm / ref[0]
+    origin = np.array([dr.centre, dr.ground])
+    sc = lambda p: origin + (p - origin) * k
+    joints = {"spine": sc(dr.chains["spine"])}
+    pelvis_x = joints["spine"][0, 0]
+    for name, spacing in (("arm_l", "shoulder_spacing"), ("arm_r", "shoulder_spacing"),
+                          ("leg_l", "hip_spacing"), ("leg_r", "hip_spacing")):
+        c = sc(dr.chains[name])
+        root = c[0].copy()
+        root[0] = pelvis_x + (root[0] - pelvis_x) * ratio[spacing]
+        joints[name] = c + (root - c[0])
+    widths = {}
+    for name, chain in dr.chains.items():
+        keys = SPINE_KEYS if name == "spine" else ARM_KEYS if name.startswith("arm") else LEG_KEYS
+        for i in range(len(chain) - 1):
+            widths[(name, i)] = k * (ratio[keys[i]] if keys[i] else 1.0)
+    return joints, widths
+
+
+# ------------------------------------------------------------------ rendering
+
+def stroke_polygon(p: np.ndarray, width: float, free0: bool, free1: bool, rng) -> np.ndarray:
+    """A tapered stroke round polyline p: full width where it meets a line, tapering at free ends."""
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    s = np.r_[0, np.cumsum(seg)]
+    L = s[-1]
+    taper = min(TAPER, 0.35 * L)
+    w = np.full(len(p), width)
+    for free, d in ((free0, s), (free1, L - s)):
+        if free:
+            u = np.clip(d / taper, 0, 1)
+            w *= TAPER_TIP + (1 - TAPER_TIP) * np.sin(u * math.pi / 2) ** 0.8
+    # a slow swell along the line, as a brush's pressure
+    ph = rng.uniform(0, 2 * math.pi, 2)
+    w *= 1 + 0.08 * np.sin(s / 23 + ph[0]) + 0.05 * np.sin(s / 9 + ph[1])
+    tang = np.gradient(p, axis=0)
+    tang /= np.maximum(np.linalg.norm(tang, axis=1, keepdims=True), 1e-9)
+    nrm = np.stack([-tang[:, 1], tang[:, 0]], 1)
+    left, right = p + nrm * (w / 2)[:, None], p - nrm * (w / 2)[:, None]
+    cap0 = [p[0] - tang[0] * w[0] / 2] if not free0 else []
+    cap1 = [p[-1] + tang[-1] * w[-1] / 2] if not free1 else []
+    return np.concatenate([left, np.array(cap1).reshape(-1, 2), right[::-1], np.array(cap0).reshape(-1, 2)])
+
+
+def dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    """Square dilation by r pixels (doubling shifts)."""
+    out = mask.copy()
+    for axis in (0, 1):
+        done = 0
+        while done < r:
+            step = min(max(done, 1), r - done)
+            a = out.copy()
+            if axis == 0:
+                a[step:] |= out[:-step]
+                a[:-step] |= out[step:]
+            else:
+                a[:, step:] |= out[:, :-step]
+                a[:, :-step] |= out[:, step:]
+            out = a
+            done += step
+    return out
+
+
+def bridges(lines: list[np.ndarray], free: set) -> list[np.ndarray]:
+    """For each free end, a segment to the nearest line within 2 CLOSE (its own line only well
+    along it): the gaps the fills close, as a paint program's "close gaps" does."""
+    out = []
+    for i, p in enumerate(lines):
+        seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+        s = np.r_[0, np.cumsum(seg)]
+        for e in (0, -1):
+            if (i, e) not in free:
+                continue
+            end = p[e]
+            far = (s > 3 * CLOSE) if e == 0 else (s < s[-1] - 3 * CLOSE)
+            best, at = 2 * CLOSE, None
+            for j, q in enumerate(lines):
+                if j == i:
+                    q = p[far]
+                if len(q) < 2:
+                    continue
+                d, x = nearest_on(q, end)
+                if d < best:
+                    best, at = d, x
+            if at is not None:
+                out.append(np.stack([end, at]))
+    return out
+
+
+def leak_point(mask: np.ndarray, a: tuple, b: tuple) -> tuple | None:
+    """The narrowest point (fewest clear pixels around it) on a shortest path from a to b in mask."""
+    ys, xs = np.nonzero(mask)
+    y0, x0 = ys.min(), xs.min()
+    m = mask[y0:ys.max() + 1, x0:xs.max() + 1]
+    dist = np.full(m.shape, -1, np.int32)
+    ax, ay, bx, by = a[0] - x0, a[1] - y0, b[0] - x0, b[1] - y0
+    dist[ay, ax] = 0
+    front = np.zeros_like(m)
+    front[ay, ax] = True
+    n = 0
+    while dist[by, bx] < 0 and front.any():
+        n += 1
+        grown = front.copy()
+        grown[1:] |= front[:-1]
+        grown[:-1] |= front[1:]
+        grown[:, 1:] |= front[:, :-1]
+        grown[:, :-1] |= front[:, 1:]
+        front = grown & m & (dist < 0)
+        dist[front] = n
+    if dist[by, bx] < 0:
+        return None
+    path, (y, x) = [], (by, bx)
+    while dist[y, x] > 0:
+        path.append((y, x))
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            yy, xx = y + dy, x + dx
+            if 0 <= yy < m.shape[0] and 0 <= xx < m.shape[1] and dist[yy, xx] == dist[y, x] - 1:
+                y, x = yy, xx
+                break
+    best, at = 1e9, None
+    for y, x in path[3:-3]:
+        win = m[max(y - 8, 0):y + 9, max(x - 8, 0):x + 9]
+        c = int(win.sum())
+        if c < best:
+            best, at = c, (x + x0, y + y0)
+    return at
+
+
+def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list[tuple[np.ndarray, str]],
+          names: list[str], problems: list[str], scale: float, leaks: list | None = None,
+          origin=(0.0, 0.0)) -> np.ndarray:
+    """Labels per pixel, indices into names (BASE, then the drawing's own colours). Regions are
+    bounded by the ink, the blue boundaries and the bridges; a region with no seed is skin, unless a
+    bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that)."""
+    br = np.asarray(bridge) > 127
+    barrier = dilate((np.asarray(ink) > 127) | br, 1) | (np.asarray(walls) > 127)
+    img = Image.fromarray(np.where(barrier, 255, 0).astype(np.uint8)).copy()   # fromarray shares (read-only) memory
+    W, H = img.size
+    FREE, BGV = 0, 10
+    px = img.load()
+    for x in range(0, W, 7):
+        for y in (0, H - 1):
+            if px[x, y] == FREE:
+                ImageDraw.floodfill(img, (x, y), BGV)
+    for y in range(0, H, 7):
+        for x in (0, W - 1):
+            if px[x, y] == FREE:
+                ImageDraw.floodfill(img, (x, y), BGV)
+    R = 6
+    spots = []                                  # (pixel, material, seed position) per seed
+    for at, mat in seeds:
+        x, y = int(round(at[0])), int(round(at[1]))
+        if not (0 <= x < W and 0 <= y < H):
+            continue
+        if px[x, y] == 255:                     # on a line: the nearest open pixel
+            a = np.asarray(img)
+            x0, y0 = max(x - R, 0), max(y - R, 0)
+            yy, xx = np.nonzero(a[y0:y + R, x0:x + R] != 255)
+            if not len(xx):
+                problems.append(f"seed {mat} at ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f}) is buried in lines")
+                continue
+            j = int(((xx + x0 - x) ** 2 + (yy + y0 - y) ** 2).argmin())
+            x, y = int(xx[j]) + x0, int(yy[j]) + y0
+        spots.append(((x, y), mat, at))
+    # seeds of two materials in one region: a gap leaks between them; find its narrowest point
+    reg = Image.fromarray(np.asarray(img).astype(np.int32), mode="I").copy()
+    for k, ((x, y), mat, at) in enumerate(spots):
+        if reg.getpixel((x, y)) == FREE:
+            ImageDraw.floodfill(reg, (x, y), 1000 + k)
+    rg = np.asarray(reg)
+    groups: dict[int, list] = {}
+    for (x, y), mat, at in spots:
+        groups.setdefault(int(rg[y, x]), []).append(((x, y), mat, at))
+    for g, members in groups.items():
+        mats = {m for _, m, _ in members} | ({"bg"} if g == BGV else set())
+        if len(mats) < 2:
+            continue
+        first = members[0]
+        other = next((m for m in members if m[1] != first[1]), None)
+        b_at = other[0] if other else tuple(int(v) for v in np.argwhere(rg == BGV)[0][::-1])
+        b_mat = other[1] if other else "the page edge"
+        at = leak_point(rg == g, first[0], b_at) if leaks is not None else None   # slow: the drawing only
+        problems.append(f"seeds {first[1]} at ({(first[2][0] - origin[0]) / scale:.0f},{(first[2][1] - origin[1]) / scale:.0f}) and {b_mat}"
+                        + (f" at ({(other[2][0] - origin[0]) / scale:.0f},{(other[2][1] - origin[1]) / scale:.0f})" if other else "")
+                        + " share a region: it leaks" + (f" near ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f})" if at else ""))
+        if at is not None and leaks is not None:
+            leaks.append((np.array(at) - origin) / scale)
+    for (x, y), mat, at in spots:
+        if px[x, y] == BGV and mat != "bg":
+            problems.append(f"seed {mat} at ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f}) is in a region open to the page edge: a gap leaks")
+        ImageDraw.floodfill(img, (x, y), 10 + 10 * names.index(mat))
+    # unseeded regions: across a bridge from a mawashi / hair region, that; else skin
+    near_bridge = dilate(br, 4)
+    tmp = 250                                   # labels are 10 + 10 i (i < 24), the barrier 255
+    while True:
+        a = np.asarray(img)
+        left = np.flatnonzero(a == FREE)
+        if not len(left):
+            break
+        y, x = divmod(int(left[0]), W)
+        ImageDraw.floodfill(img, (x, y), tmp)
+        a = np.asarray(img)
+        m = a == tmp
+        ys, xs = np.nonzero(m)
+        y0, y1, x0, x1 = max(ys.min() - 6, 0), ys.max() + 7, max(xs.min() - 6, 0), xs.max() + 7
+        ring = dilate(m[y0:y1, x0:x1], 5) & near_bridge[y0:y1, x0:x1]
+        got = a[y0:y1, x0:x1][ring]
+        votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(2, len(names))}
+        c = max(votes, key=votes.get)
+        ImageDraw.floodfill(img, (x, y), c if votes[c] > 0 else 20)
+    a = np.asarray(img).astype(int)
+    lab = np.where(a == 255, -1, a // 10 - 1)
+    # grow the regions in under the lines and bridges
+    for _ in range(64):
+        changed = False
+        for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nb = np.roll(lab, sh, axis=(0, 1))
+            take = (lab < 0) & (nb >= 0)
+            if take.any():
+                lab[take] = nb[take]
+                changed = True
+        if not changed:
+            break
+    lab[lab < 0] = 1
+    return lab
+
+
+def materials(dr: "Drawing", extra) -> list[str]:
+    """Label order: BASE, then every other colour the seeds name, sorted."""
+    return BASE + sorted({m for _, m in dr.seeds + list(extra)} - set(BASE))
+
+
+def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
+           problems: list[str], leaks: list | None = None) -> Image.Image:
+    joints, widths = pose
+    # a margin round the page, so a taller body's outstretched fist stays on it
+    pad = np.array([PAD * dr.size[0], PAD * dr.size[1]])
+    allpts = skin_pts.apply(joints, widths) + pad
+    counts = np.cumsum([0] + [len(p) for p in dr.ink] + [len(p) for p in dr.walls] + [1] * len(dr.seeds + seeds_extra))
+    lines = dr.pin_ends([allpts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
+    walls = [allpts[counts[len(dr.ink) + i]:counts[len(dr.ink) + i + 1]] for i in range(len(dr.walls))]
+    seed_at = allpts[counts[len(dr.ink) + len(dr.walls)]:]
+    seeds = [(seed_at[i] * scale, m) for i, (_, m) in enumerate(dr.seeds + seeds_extra)]
+
+    W, H = int((dr.size[0] + 2 * pad[0]) * scale), int((dr.size[1] + pad[1]) * scale)
+    ss = 3                                                        # supersampling for the ink
+    ink = Image.new("L", (W * ss, H * ss), 0)
+    d = ImageDraw.Draw(ink)
+    for i, p in enumerate(lines):
+        poly = stroke_polygon(p, INK_W * dr.weight[i], (i, 0) in dr.free, (i, -1) in dr.free, rng)
+        d.polygon([tuple(q) for q in poly * scale * ss], fill=255)
+    ink_hi = ink
+    ink = ink.resize((W, H), Image.LANCZOS)
+    wall = Image.new("L", (W, H), 0)
+    dw = ImageDraw.Draw(wall)
+    for p in walls:
+        dw.line([tuple(q) for q in p * scale], fill=255, width=max(1, int(scale)))
+    bridge = Image.new("L", (W, H), 0)
+    db = ImageDraw.Draw(bridge)
+    for p in bridges(lines, dr.free):
+        db.line([tuple(q) for q in p * scale], fill=255, width=max(1, int(round(scale))))
+    names = materials(dr, seeds_extra)
+    lab = fills(ink.point(lambda v: 255 if v > 60 else 0), wall, bridge, seeds, names, problems, scale, leaks,
+                pad * scale)
+
+    paper = hex_rgb(PAPER)
+    yy, xx = np.mgrid[0:H, 0:W]
+    grain = 1 + 0.025 * np.sin(xx * 0.9 + np.sin(yy * 0.05) * 3) * np.sin(yy * 0.13) \
+        + 0.02 * (rng.random((H, W)) - 0.5)
+    img = np.ones((H, W, 3)) * paper
+    for code, mat in enumerate(names):
+        m = lab == code
+        if not m.any():
+            continue
+        off = rng.normal(0, MISREG * scale, 2).round().astype(int)
+        # the block where it belongs and where the offset put it (a printer's trap), so the offset
+        # leaves no paper slivers; later blocks print over earlier ones
+        m = m | np.roll(m, tuple(off), axis=(0, 1))
+        img[m] = colours[mat] if mat in colours else hex_rgb(mat)
+    img *= grain[..., None]
+    a = (np.asarray(ink).astype(float) / 255)[..., None]
+    img = img * (1 - a) + hex_rgb(INK) * a
+    return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)), lab
+
+
+def check_image(dr: Drawing, skin: Skin, scale: float, lab: np.ndarray, names: list[str],
+                leaks: list = ()) -> Image.Image:
+    """Bones, each point's dominant bone, line ends, seeds, and the fills (faint) of the drawing as
+    drawn; magenta segments are the bridges the fills closed gaps with (a wrong one: move the line
+    end, or draw a blue boundary)."""
+    W, H = int(dr.size[0] * scale), int(dr.size[1] * scale)
+    tint = np.array([[214, 220, 226], [255, 226, 205], [200, 238, 240], [150, 150, 150]]
+                    + [list((mix(hex_rgb(m), np.ones(3), 0.4) * 255).astype(int)) for m in names[4:]], np.uint8)
+    img = Image.fromarray(tint[lab])
+    d = ImageDraw.Draw(img)
+    cols = {}
+    hues = np.linspace(0, 1, len(skin.segs), endpoint=False)
+    for j, h in enumerate(hues):
+        cols[j] = tuple(int(255 * c) for c in colorsys.hsv_to_rgb(h, 0.85, 0.85))
+    pts = np.concatenate(dr.ink)
+    dom = skin.w[:len(pts)].argmax(1)
+    for q, j in zip(pts * scale, dom):
+        d.ellipse((q[0] - 1.5, q[1] - 1.5, q[0] + 1.5, q[1] + 1.5), fill=cols[j])
+    for j, (name, k, a, b) in enumerate(skin.segs):
+        d.line([tuple(a * scale), tuple(b * scale)], fill=cols[j], width=3)
+        for e in (a, b):
+            d.ellipse((e[0] * scale - 4, e[1] * scale - 4, e[0] * scale + 4, e[1] * scale + 4), outline="black")
+        m = (a + b) / 2 * scale
+        d.text((m[0] + 6, m[1]), f"{name}.{k} r{dr.radii[(name, k)]:.0f}", fill="black")
+    state_col = {"free": (220, 0, 0), "snapped": (0, 170, 0), "joined": (40, 90, 255)}
+    for i, e, s in dr.ends:
+        q = dr.ink[i][e] * scale
+        d.ellipse((q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5), outline=state_col[s], width=2)
+    for b in bridges(dr.ink, dr.free):
+        d.line([tuple(q) for q in b * scale], fill=(230, 0, 200), width=3)
+    for q in leaks:                             # where a region holding two materials' seeds leaks
+        q = q * scale
+        d.ellipse((q[0] - 22, q[1] - 22, q[0] + 22, q[1] + 22), outline=(255, 120, 0), width=5)
+    for at, m in dr.seeds:
+        q = at * scale
+        d.rectangle((q[0] - 6, q[1] - 6, q[0] + 6, q[1] + 6), outline="black", width=2)
+        d.text((q[0] + 8, q[1] - 6), m, fill="black")
+    return img
+
+
+# ------------------------------------------------------------------ roster
+
+def roster() -> list[dict]:
+    return [json.load(open(f, encoding="utf-8")) for f in sorted(glob.glob(os.path.join(ROOT, "data", "wrestlers", "*.json")))]
+
+
+def pick(spec: str) -> list[dict]:
+    r = roster()
+    if spec == "all":
+        return r
+    if spec == "extremes":
+        bmi = lambda w: w["weight_kg"] / (w["height_cm"] / 100) ** 2
+        chosen = [min(r, key=lambda w: w["height_cm"]), max(r, key=lambda w: w["height_cm"]),
+                  min(r, key=bmi), sorted(r, key=bmi)[len(r) // 2], max(r, key=lambda w: w["weight_kg"])]
+        out = []
+        for w in chosen:
+            if w not in out:
+                out.append(w)
+        return out
+    ids = spec.split(",")
+    by = {w["id"]: w for w in r}
+    return [by[i] for i in ids]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pull", action="store_true", help="fetch the Drive drawings first")
+    ap.add_argument("--drawing", default="median_test")
+    ap.add_argument("--wrestlers", default="extremes")
+    ap.add_argument("--seed", action="append", default=[], help="X,Y=material, in drawing units (extra seeds)")
+    ap.add_argument("--scale", type=float, default=3.0, help="pixels per drawing unit")
+    args = ap.parse_args()
+    if args.pull:
+        pull()
+    path = os.path.join(SRC, args.drawing + ".svg")
+    dr = Drawing(path)
+    extra = []
+    for s in args.seed:
+        xy, mat = s.split("=")
+        extra.append((np.array([float(v) for v in xy.split(",")]), mat))
+    out = os.path.join(OUT, dr.name)
+    os.makedirs(out, exist_ok=True)
+    pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra])
+    skin = Skin(dr, pts)
+    n_free = sum(1 for *_, s in dr.ends if s == "free")
+    n_snap = sum(1 for *_, s in dr.ends if s == "snapped")
+    print(f"{dr.name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds "
+          f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
+    print("bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
+    if not dr.seeds and not extra:
+        print("no seeds: everything enclosed prints as skin (add small filled circles, e.g. cyan for the mawashi)")
+
+    problems: list[str] = []
+    leaks: list = []
+    _, lab = render(dr, skin, body_pose(dr, 183.5, 155.6), looks(None), args.scale, np.random.default_rng(0), extra,
+                    problems, leaks)
+    ox, oy = int(round(PAD * dr.size[0] * args.scale)), int(round(PAD * dr.size[1] * args.scale))
+    lab = lab[oy:oy + int(dr.size[1] * args.scale), ox:ox + int(dr.size[0] * args.scale)]
+    check_image(dr, skin, args.scale, lab, materials(dr, extra), leaks).save(os.path.join(out, "check.png"))
+    print("the drawing as drawn:" + ("".join(f"\n  ! {p}" for p in problems) or " no leaks"))
+    tiles = []
+    for w in pick(args.wrestlers):
+        t0 = time.time()
+        problems: list[str] = []
+        rng = np.random.default_rng(abs(hash(w["id"])) % 2 ** 32)
+        img, _ = render(dr, skin, body_pose(dr, w["height_cm"], w["weight_kg"]), looks(w), args.scale, rng, extra, problems)
+        img.save(os.path.join(out, f"{w['id']}.png"))
+        tiles.append((w, img))
+        print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  {time.time() - t0:.1f} s"
+              + "".join(f"\n    ! {p}" for p in problems))
+    # the sheet: side by side on one scale and ground, each cropped to its figure
+    crops = []
+    for w, img in tiles:
+        a = np.asarray(img).astype(int)
+        bg = np.asarray(img.getpixel((2, 2)))
+        cols = np.where((np.abs(a - bg).sum(2) > 40).any(0))[0]
+        x0, x1 = max(cols.min() - 30, 0), min(cols.max() + 30, img.width)
+        crops.append((w, img.crop((x0, 0, x1, img.height))))
+    sheet = Image.new("RGB", (sum(c.width for _, c in crops), crops[0][1].height + 40), PAPER)
+    d = ImageDraw.Draw(sheet)
+    x = 0
+    for w, c in crops:
+        sheet.paste(c, (x, 0))
+        d.text((x + 10, c.height + 6), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK,
+               font=ImageFont.load_default(size=26))
+        x += c.width
+    sheet.save(os.path.join(out, "sheet.png"))
+    print("wrote", os.path.relpath(out, ROOT))
+
+
+if __name__ == "__main__":
+    main()

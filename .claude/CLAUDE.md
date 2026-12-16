@@ -718,6 +718,12 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
+Ukiyo-e portraits (spike, all 2D, no Godot yet; `docs/ukiyoe.md` has the drawing conventions): the user's
+Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fill boundaries, small filled
+circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by
+`scripts\ukiyoe.py [--pull] [--drawing NAME] [--wrestlers extremes|all|id,..] [--seed X,Y=material]`,
+which writes `runs/ukiyoe/<drawing>/` (per wrestler, `sheet.png`, `check.png`: bones, skinning, line ends).
+
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
 labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one
 activator-inhibitor step (`turing_step.gdshader`, state stored 0..1 since canvas output clamps
