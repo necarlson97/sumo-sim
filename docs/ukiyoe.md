@@ -17,6 +17,7 @@ What the pipeline reads from a drawing:
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
 | yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
+| light purple filled shape (#ead1dc) | a body hair patch (see Body hair): chest, belly trail, ... |
 | anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
 
 Bone points closer than `MIN_BONE` (8 units) to the one before are a doubled click and merge. A chain with
@@ -88,6 +89,31 @@ stay on that spot of it on every body.
    stays bigger, as on the 3D face. Draw the far eye's oval narrower for a turned
    head. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
    head bone's top joint, a circle refitted without the ear and jaw). Black prints in the ink, white in the paper.
+
+**Body hair.** Wrestlers with a roster `"body_hair"` style (straight, wavy, curly, stubble: the 3D's
+`assets/body_hair` styles; `--hair STYLE` gives everyone else one, to try them) get hair over the drawing's light
+purple patches, after the woodblock prints' chest hair: each hair a tapered ink stroke as thick as the outlines
+(`HAIR` width 1.0 of `INK_W`), drawn with the ink. The patches' outlines are skinned with the body (after the ovals' points); roots
+are a staggered, jittered grid (`HAIR` spacing, cm) inside the posed patch, kept by depth, `HAIR_EDGE` (15%) at the
+edge rising to all from `HAIR_CORE` (0.6) of the deepest point's depth, so a patch is dense in the middle and
+thins out. Each hair grows away from the patch's centre leaning down, or, for a patch centred below the middle of
+the abdomen bone (a belly trail), downward and drawn in a little; its shape by style: straight (a slight bend),
+wavy (an S), curly (an open hook curling tighter), stubble (a short tick); lengths `HAIR` (cm, ±20%). A hair is
+dropped unless it lies wholly on skin and `HAIR_CLEAR` (2 px) clear of the outlines, so none cross a contour or
+the belt. Hairs are drawn on a layer of their own, after the fills (as ink they would wall the regions in).
+
+**Line colours (`--lines`).** `all` (the default): the outlines and face art each a near-black shade of what they
+outline, dark as a print's but in its hue, and the body hair a lighter shade of the skin, the way prints draw fine
+hair in a lighter line. `hair`: the hair alone shaded, every other line in `INK`. `dark`: every line in `INK`, as
+ukiyo-e prints keep their outlines dark whatever the subject. A shade
+(`shade`) is a point on the mix from black (0) to the colour it matches (1), in sRGB (the colour times t): its hue,
+and as saturated for its brightness, never more vivid than the colour (HSL lightness was tried: past ~30% it
+turned electric, 50% being HSL's most saturated). `HAIR_MIX` (0.5), `LINE_MIX` (0.16); `--hair-mix T` /
+`--line-mix T` try others. The colours are the unpapered ones (the skin as the 3D's, the mawashi its complement),
+not the print's paler blocks. A line's owner (`line_owners`) is read off the fills `LINE_SIDE` (4 px) either side:
+one region both sides, that; between two, the side the line curves round (an edge in front wraps its own body: the
+belly's lower edge over the belt is the belly's), by its total turn past `LINE_TURN` (0.3 rad); too straight to
+tell, the skin.
 
 Left-handed wrestlers (`"handedness": "left"`) get their portrait mirrored, for variety (in `main()`, after
 `render()`, so its coordinates stay unmirrored).

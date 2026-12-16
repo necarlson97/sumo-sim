@@ -52,7 +52,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import sumo  # noqa: E402,F401  (full-speed cores, OpenBLAS threads)
 import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 
 from sumo.body import BUILD_LEAN, BUILD_MASSIVE  # noqa: E402
 from sumo.config import PopulationConfig  # noqa: E402
@@ -153,11 +153,24 @@ def complement(skin) -> np.ndarray:
     return np.array(colorsys.hsv_to_rgb((h + 0.5) % 1.0, 0.62, 0.66))
 
 
+# --lines: hue-matched shades of our own, a point on the mix from black (0) to the colour they match (1)
+LINE_MIX = 0.16         # outlines and face art: near black, in their owner's hue
+HAIR_MIX = 0.50         # body hair: halfway, lighter than the outlines, in the skin's hue
+LINES = ("all", "hair", "dark")  # all (the default): outlines and hair shaded; hair: the hair alone; dark: all in INK
+
+
+def shade(c, t: float) -> np.ndarray:
+    """Black mixed toward colour c by t (sRGB): its hue, and as saturated relative to its brightness, never more
+    vivid than c."""
+    return np.asarray(c, float) * t
+
+
 def looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
     rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
     skin = memphis_skin(memphis_t(rgb))
     return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
+            "skin_3d": skin, "mawashi_3d": complement(skin),     # unpapered, for --lines' hues
             "hair": hex_rgb(INK), "bg": hex_rgb(BG),
             "eyes": (w or {}).get("eyes") or "beady", "mouth": (w or {}).get("mouth") or "flat"}
 
@@ -197,15 +210,15 @@ def sample(art: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
             + art[i + 1, j] * (1 - fu) * fv + art[i + 1, j + 1] * fu * fv)
 
 
-def lay(img: np.ndarray, at: tuple, smp: np.ndarray) -> None:
-    """Art samples over img at the index `at`: black in INK, white in the paper."""
+def lay(img: np.ndarray, at: tuple, smp: np.ndarray, ink=None) -> None:
+    """Art samples over img at the index `at`: black in INK (or `ink`), white in the paper."""
     lum = smp[:, :3].mean(1, keepdims=True)
-    col = hex_rgb(INK) * (1 - lum) + hex_rgb(PAPER) * lum
+    col = (hex_rgb(INK) if ink is None else np.asarray(ink)) * (1 - lum) + hex_rgb(PAPER) * lum
     a = smp[:, 3:4]
     img[at] = img[at] * (1 - a) + col * a
 
 
-def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple, k: float) -> None:
+def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple, k: float, ink=None) -> None:
     """One piece of face art (an eye or the mouth, its whole 720 frame) laid on the drawn oval (centre, x axis
     ends, y axis ends, in image pixels): the art's centre of area (alpha-weighted) on the oval's centre, and
     `canon` (width, height in art px) spanning the oval's axes times k."""
@@ -231,7 +244,7 @@ def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tup
     ok = (u > 0) & (u < 718) & (v > 0) & (v < 718)
     if ok.any():
         yi, xi = np.where(ok)
-        lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]))
+        lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]), ink)
 
 
 def head_circle(lines: list[np.ndarray], top: np.ndarray, neck: np.ndarray) -> tuple[np.ndarray, float]:
@@ -257,7 +270,8 @@ def head_circle(lines: list[np.ndarray], top: np.ndarray, neck: np.ndarray) -> t
     return c, R
 
 
-def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: float, pitch: float) -> None:
+def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: float, pitch: float,
+               ink=None) -> None:
     """The face frame painted on a sphere (centre c, radius R, in pixels) turned `yaw` toward the viewer's right
     and `pitch` down, seen straight on: as face.gd lays it on the 3D head (HALF_SIZE 0.7 radii), so the far eye
     foreshortens. Black is drawn in INK, white in the paper."""
@@ -279,7 +293,7 @@ def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: 
     if not ok.any():
         return
     yi, xi = np.where(ok)
-    lay(img, (yi + y0, xi + x0), sample(face, u[ok], v[ok]))
+    lay(img, (yi + y0, xi + x0), sample(face, u[ok], v[ok]), ink)
 
 
 # ------------------------------------------------------------------ drawing
@@ -372,6 +386,7 @@ class Drawing:
         bones: list[np.ndarray] = []
         self.seeds: list[tuple[np.ndarray, str]] = []
         self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth", 5 points: centre, x axis ends, y axis ends)
+        self.hair: list[np.ndarray] = []                  # body hair patches (light purple fills), outlines
         for tag in re.findall(r"<path [^>]*>", src):
             m = re.search(r' d="([^"]+)"', tag)
             if not m:
@@ -383,6 +398,9 @@ class Drawing:
             # only what is on the page: spare copies parked off it are left out
             subs = [s for s in subs if len(s) >= 2 and 0 <= s[:, 0].mean() <= vb[2] and 0 <= s[:, 1].mean() <= vb[3]]
             if not subs:
+                continue
+            if fill and hair_zone(hex_rgb(fill.group(1))):
+                self.hair += [s for s in subs if len(s) >= 3]
                 continue
             guide = feature_kind(hex_rgb((stroke or fill).group(1))) if (stroke or fill) else None
             if guide:
@@ -411,6 +429,7 @@ class Drawing:
             bones = [p * k for p in bones]
             self.seeds = [(a * k, m) for a, m in self.seeds]
             self.ovals = [(g, o * k) for g, o in self.ovals]
+            self.hair = [p * k for p in self.hair]
             self.size = (self.size[0] * k, self.size[1] * k)
         self.chains = name_chains(bones)
         self.snap_ends()
@@ -486,6 +505,11 @@ class Drawing:
                         hits.append(h)
             out[(name, k)] = float(np.median(hits)) if hits else 30.0
         return out
+
+
+def hair_zone(c: np.ndarray) -> bool:
+    """Light purple (Google's #ead1dc and near it): a body hair patch."""
+    return bool(c.min() > 0.7 and c[0] > 0.85 and c[2] > 0.78 and c[1] < min(c[0], c[2]) - 0.04)
 
 
 def feature_kind(c: np.ndarray) -> str | None:
@@ -922,10 +946,139 @@ def materials(dr: "Drawing", extra) -> list[str]:
     return BASE + sorted({m for _, m in dr.seeds + list(extra)} - set(BASE))
 
 
+# ------------------------------------------------------------------ body hair
+
+# per style (the roster's "body_hair", assets/body_hair): cm for a hair's length and the spacing of their roots,
+# width a share of an outline's (INK_W: the hairs as thick as the bodywork's lines)
+HAIR = {"straight": {"length": 2.2, "spacing": 1.14, "width": 1.0},
+        "wavy": {"length": 2.4, "spacing": 1.27, "width": 1.0},
+        "curly": {"length": 2.3, "spacing": 1.47, "width": 1.0},
+        "stubble": {"length": 0.4, "spacing": 0.73, "width": 1.0}}
+HAIR_EDGE = 0.15        # the chance of a root at a patch's edge; 1 from HAIR_CORE (of the deepest point's depth) in
+HAIR_CORE = 0.6
+HAIR_CLEAR = 2.0        # render px a hair keeps from the outlines
+
+
+def inside(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    """Even-odd rule, pts (n, 2) against a closed polygon."""
+    a, b = poly, np.roll(poly, -1, axis=0)
+    x, y = pts[:, :1], pts[:, 1:]
+    cross = ((a[:, 1] > y) != (b[:, 1] > y)) & \
+        (x < (b[:, 0] - a[:, 0]) * (y - a[:, 1]) / np.where(b[:, 1] == a[:, 1], 1e-9, b[:, 1] - a[:, 1]) + a[:, 0])
+    return cross.sum(1) % 2 == 1
+
+
+def edge_dist(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    a, b = poly, np.roll(poly, -1, axis=0)
+    ab = b - a
+    t = np.clip(((pts[:, None] - a) * ab).sum(2) / np.maximum((ab * ab).sum(1), 1e-9), 0, 1)
+    return np.linalg.norm(pts[:, None] - (a + t[..., None] * ab), axis=2).min(1)
+
+
+def hair_strokes(poly: np.ndarray, style: str, rng, trail: bool = False) -> list[np.ndarray]:
+    """Hairs over a posed patch (drawing units): roots on a jittered grid, many in the middle and few toward the
+    edge; each grows away from the patch's centre (a trail, below the belly's middle: downward, drawn in a little),
+    in the style's shape."""
+    h = HAIR.get(style, HAIR["straight"])
+    L, sp = h["length"] * UNIT_PER_CM, h["spacing"] * UNIT_PER_CM
+    lo, hi = poly.min(0), poly.max(0)
+    gx, gy = np.meshgrid(np.arange(lo[0], hi[0], sp), np.arange(lo[1], hi[1], sp * 0.87))
+    gx = gx + (np.arange(gx.shape[0])[:, None] % 2) * sp / 2               # staggered rows
+    roots = np.stack([gx.ravel(), gy.ravel()], 1) + rng.uniform(-0.35, 0.35, (gx.size, 2)) * sp
+    roots = roots[inside(poly, roots)]
+    if not len(roots):
+        return []
+    depth = edge_dist(poly, roots)
+    t = np.clip(depth / (HAIR_CORE * max(depth.max(), 1e-6)), 0, 1)
+    roots = roots[rng.random(len(roots)) < HAIR_EDGE + (1 - HAIR_EDGE) * t * t * (3 - 2 * t)]
+    c = poly.mean(0)
+    w = hi[0] - lo[0]
+    out = []
+    for r in roots:
+        v = r - c
+        if trail:            # down, drawn in a little toward the trail's middle line
+            d = np.array([-0.35 * v[0] / max(w / 2, 1e-6), 1.0])
+        else:                # out from the middle, leaning down
+            d = v / max(np.linalg.norm(v), 1e-6) + np.array([0.0, 0.45])
+        ang = math.atan2(d[1], d[0]) + rng.normal(0, 0.25)
+        d = np.array([math.cos(ang), math.sin(ang)])
+        n = np.array([-d[1], d[0]])
+        l = L * rng.uniform(0.7, 1.2)
+        tt = np.linspace(0, 1, 12)[:, None]
+        if style == "wavy":
+            q = r + d * l * tt + n * 0.13 * l * np.sin(2 * math.pi * 1.1 * tt + rng.uniform(0, 2 * math.pi))
+        elif style == "curly":            # an open hook, curling tighter as it goes
+            turn = rng.uniform(0.9, 1.5) * math.pi * rng.choice([-1, 1])
+            th = ang + turn * tt[:, 0]
+            step = l / len(th) * (1.15 - 0.5 * tt[:, 0])
+            q = r + np.cumsum(np.stack([np.cos(th), np.sin(th)], 1) * step[:, None], 0)
+        elif style == "stubble":
+            q = r + d * l * np.linspace(0, 1, 3)[:, None]
+        else:
+            q = r + d * l * tt + n * rng.uniform(-0.15, 0.15) * l * tt ** 2
+        out.append(q)
+    return out
+
+
+def hair_layer(polys, style: str, lab: np.ndarray, skin_code: int, ink: Image.Image, scale: float, ss: int,
+               rng, belly_y: float) -> Image.Image:
+    """The hairs as ink coverage (W x H), each kept only if it lies wholly on skin, clear of the outlines."""
+    H, W = lab.shape
+    clear = ~dilate(np.asarray(ink) > 60, int(math.ceil(HAIR_CLEAR))) & (lab == skin_code)
+    layer = Image.new("L", (W * ss, H * ss), 0)
+    d = ImageDraw.Draw(layer)
+    width = INK_W * HAIR.get(style, HAIR["straight"])["width"]
+    for poly in polys:
+        for q in hair_strokes(poly, style, rng, trail=float(poly[:, 1].mean()) > belly_y):
+            px = np.round(q * scale).astype(int)
+            if (px < 0).any() or (px[:, 0] >= W).any() or (px[:, 1] >= H).any() or not clear[px[:, 1], px[:, 0]].all():
+                continue
+            d.polygon([tuple(v) for v in stroke_polygon(q, width, True, True, rng) * scale * ss], fill=255)
+    return layer.resize((W, H), Image.LANCZOS)
+
+
+LINE_SIDE = 4.0         # render px either side of a line where its two regions are read
+LINE_TURN = 0.3         # rad: a line turning less than this is too straight to say which side it wraps
+
+
+def line_owners(lines, lab: np.ndarray, names: list[str], scale: float) -> list[int]:
+    """Each line's owner (a label), whose hue it takes: the region on both its
+    sides; between two, the side it curves round (a contour wraps the body in front: the belly's lower edge over
+    the belt is the belly's); too straight to tell, the skin. Background never owns a line."""
+    H, W = lab.shape
+    skin = names.index("skin")
+    out = []
+    for p in lines:
+        q = p * scale
+        if len(q) < 2:
+            out.append(skin)
+            continue
+        t = np.gradient(q, axis=0)
+        t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+        n = np.stack([-t[:, 1], t[:, 0]], 1)
+        sides = []
+        for sgn in (1, -1):
+            sp = np.round(q + sgn * n * LINE_SIDE).astype(int)
+            ok = (sp[:, 0] >= 0) & (sp[:, 0] < W) & (sp[:, 1] >= 0) & (sp[:, 1] < H)
+            v = lab[sp[ok, 1], sp[ok, 0]]
+            v = v[v > 0]                                   # 0: the background
+            sides.append(int(np.bincount(v).argmax()) if len(v) else None)
+        a, b = sides
+        if a is None or b is None or a == b:
+            out.append(a if a is not None else b if b is not None else skin)
+            continue
+        turn = float((t[:-1, 0] * t[1:, 1] - t[:-1, 1] * t[1:, 0]).sum())   # > 0: bending toward +n (a's side)
+        out.append(a if turn > LINE_TURN else b if turn < -LINE_TURN else skin if skin in (a, b) else a)
+    return out
+
+
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
-           problems: list[str], leaks: list | None = None, frame=None) -> Image.Image:
+           problems: list[str], leaks: list | None = None, frame=None, hair: str | None = None,
+           lines_mode: str = "all") -> Image.Image:
     """frame: (W, H, offset): that many pixels, the drawing moved by offset (drawing units); else the
-    page with a margin round it, so a taller body's outstretched fist stays on it."""
+    page with a margin round it, so a taller body's outstretched fist stays on it. hair: a body hair style,
+    drawn over the drawing's hair patches (their points skinned after the ovals'). lines_mode: LINES: "dark" every
+    line in INK (ukiyo-e's own), "hair" the body hair in the replays' tone, "all" the outlines and face too."""
     joints, widths = pose
     if frame:
         pad = np.asarray(frame[2], float)
@@ -975,19 +1128,50 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         m = m | np.roll(m, tuple(off), axis=(0, 1))
         img[m] = colours[mat] if mat in colours else hex_rgb(mat)
     img *= grain[..., None]
+    skin3 = colours.get("skin_3d", colours["skin"])
+    fink = shade(skin3, LINE_MIX) if lines_mode == "all" else None
     if ovals:
         eyes = sorted([o for k, o in ovals if k == "eye"], key=lambda o: o[0][0])
         for i, o in enumerate(eyes):
             # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
             art = face_art("eyes", colours["eyes"])
-            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale, EYE_CANON, EYE_SCALE)
+            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale, EYE_CANON, EYE_SCALE, fink)
         for o in (o for k, o in ovals if k == "mouth"):
-            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON, MOUTH_SCALE)
+            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON, MOUTH_SCALE, fink)
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
-        paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH)
-    a = (np.asarray(ink).astype(float) / 255)[..., None]
+        paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,
+                   fink)
+    a = np.asarray(ink).astype(float) / 255
+    if lines_mode == "all":                     # each line a near-black shade of its owner
+        own = Image.new("L", (W * ss, H * ss), 0)
+        do = ImageDraw.Draw(own)
+        for i, (p, o) in enumerate(zip(lines, line_owners(lines, lab, names, scale))):
+            poly = stroke_polygon(p, INK_W * dr.weight[i] * 1.6, True, True, np.random.default_rng(0))
+            do.polygon([tuple(q) for q in poly * scale * ss], fill=o + 1)
+        own = own.resize((W, H), Image.NEAREST)
+        own = np.where(np.asarray(own) > 0, np.asarray(own), np.asarray(own.filter(ImageFilter.MaxFilter(5))))
+        three = {"skin": skin3, "mawashi": colours.get("mawashi_3d", colours["mawashi"])}
+        base = lambda m: three.get(m, colours.get(m, hex_rgb(m) if m.startswith("#") else hex_rgb(INK)))
+        table = np.array([hex_rgb(INK)] + [shade(base(m), LINE_MIX) for m in names])
+        img = img * (1 - a[..., None]) + table[own] * a[..., None]
+        a = np.zeros_like(a)
+    hl = None
+    if hair and dr.hair:
+        i = counts[-1] + 5 * len(dr.ovals)
+        polys = []
+        for p in dr.hair:
+            polys.append(allpts[i:i + len(p)])
+            i += len(p)
+        sp = joints["spine"] + pad                     # a patch centred below the abdomen bone's middle: a trail
+        hl = np.asarray(hair_layer(polys, hair, lab, names.index("skin"), ink, scale, ss, rng,
+                                   float(sp[0][1] + sp[1][1]) / 2)).astype(float) / 255
+        if lines_mode == "dark":
+            a, hl = np.maximum(a, hl), None
+    a = a[..., None]
     img = img * (1 - a) + hex_rgb(INK) * a
+    if hl is not None:                          # the body hair a lighter shade of the skin
+        img = img * (1 - hl[..., None]) + shade(skin3, HAIR_MIX) * hl[..., None]
     return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)), lab
 
 
@@ -1079,8 +1263,20 @@ def main() -> None:
     ap.add_argument("--seed", action="append", default=[],
                     help="[VARIANT:]X,Y=material, in drawing units (extra seeds; no variant: every template)")
     ap.add_argument("--scale", type=float, default=3.0, help="pixels per drawing unit, drawn at (then shrunk)")
+    ap.add_argument("--hair", default=None, help="a body hair style for everyone without one (to try the styles)")
+    ap.add_argument("--lines", choices=LINES, default="all",
+                    help="dark: every line in ink (ukiyo-e's own); hair: body hair a shade of the skin (HAIR_MIX); "
+                         "all: outlines and face too, near-black shades of what they outline (LINE_MIX)")
+    ap.add_argument("--line-mix", type=float, default=None,
+                    help=f"--lines all: the outlines, from black (0) to their owner's colour (1) ({LINE_MIX})")
+    ap.add_argument("--hair-mix", type=float, default=None,
+                    help=f"--lines hair / all: the hair, from black (0) to the skin (1) ({HAIR_MIX})")
     ap.add_argument("--size", default=f"{CANVAS[0]}x{CANVAS[1]}", help="the portraits' WxH")
     args = ap.parse_args()
+    g = globals()
+    for name, v in (("LINE_MIX", args.line_mix), ("HAIR_MIX", args.hair_mix)):
+        if v is not None:
+            g[name] = v
     if args.pull:
         pull()
     tpl = templates(args.drawing)
@@ -1103,12 +1299,12 @@ def main() -> None:
                 continue
             xy, mat = rest.split("=")
             extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
-        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals])
+        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair)
         skin = Skin(dr, pts)
         n_free = sum(1 for *_, st in dr.ends if st == "free")
         n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
         print(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
-              f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals "
+              f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, {len(dr.hair)} hair patches "
               f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
         print("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
         bs = dr.bone_share()
@@ -1148,7 +1344,8 @@ def main() -> None:
         joints = pose_j[0]
         feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
         offset = (RW / 2 / args.scale - feet_x, ground_px / f / args.scale - dr.ground)   # feet centred, on the ground
-        img, _ = render(dr, skin, pose_j, looks(w), args.scale, rng, extra, problems, frame=(RW, RH, offset))
+        img, _ = render(dr, skin, pose_j, looks(w), args.scale, rng, extra, problems, frame=(RW, RH, offset),
+                        hair=w.get("body_hair") or args.hair, lines_mode=args.lines)
         img = img.resize((CW, CH), Image.LANCZOS)
         if w.get("handedness") == "left":
             img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
