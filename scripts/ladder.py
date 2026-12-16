@@ -243,7 +243,8 @@ LADDER = [
     # scored (2026-12-14): own's nominal share 0.2 -> 0.06 (stages.Drills.own_share), which weighs the pooled success
     # input_lr (train.py --input-lr, since 2026-12-14): the beat's first-layer weights step 10x, so strike's label and
     # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
-    dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed"],
+    # run (2026-12-16): drills_advanced forgot it once unrehearsed (2026-12-14, 1%), so it stays in the mix.
+    dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-0.06-2026-12-14", input_lr="beat=10",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
