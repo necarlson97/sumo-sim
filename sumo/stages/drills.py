@@ -337,6 +337,7 @@ class Drills(ShikiriStart, OpponentStage):
     # the charging walker re-aimed at me; removed 2026-11-24 with the other unused knobs)
     _now = 0.0                       # s: env.t at this step's evaluate (`_fits`)
     _weak_now = False                # B weakened this step (for the replay's "drill_help" rows)
+    _weak_share = 0.0                # ... by this share of strength (the row's "weak")
     _beat = None                     # helped strike this step: (drive (2,), the hands' spots before the thrust (2, 3))
     _charge_rec = None               # dodge: (B's start, its line, A's start, the aim's offset beside A), world xy
     # the help answers B's motion (since 2026-11-22): from contact it
@@ -812,6 +813,7 @@ class Drills(ShikiriStart, OpponentStage):
         """B's strength this step: in pull episodes it gives to the pull (_give_to_pull); in the others it
         stays at the drill's strength (set at reset)."""
         self._weak_now = False
+        self._weak_share = 0.0
         if self.slot == "pull" and self.pull_give > 0.0:
             self._give_to_pull(env)
 
@@ -843,6 +845,7 @@ class Drills(ShikiriStart, OpponentStage):
             peak = peak.copy()
             peak[1, cols] *= 1.0 - self.pull_give * self._give
             self._weak_now = self._give > 0.2
+            self._weak_share = float(self.pull_give * self._give)
         m.peak = peak
 
     def _push_on_b(self, env, u) -> float:
@@ -865,7 +868,8 @@ class Drills(ShikiriStart, OpponentStage):
         "sticky" [l, r] (the sticky belt's part in each hold: Grip.sticky), "lift" (N, the lift
         assist's push up on B: DrillsAll), "beat" (helped strike's thrust clock: [drive_l,
         drive_r, spot_l, spot_r], the spots world, before the thrust), "weak" (B weakened
-        over its toes: _give_to_pull), and on every frame of a lift episode "carry" (shares of
+        over its toes, _give_to_pull: the share of strength taken off its giving muscles, from 0.01;
+        replays before 2026-12-16 have 1 while it was over a fifth of the way), and on every frame of a lift episode "carry" (shares of
         B's weight, strategies.SlotTracker._carry: [carried, all held up off their feet, assist
         included, smoothed; lift_share, my honest share; my own raw share this step; the
         assist's], for the viewer's weight gauges, weight_gauge.gd)."""
@@ -879,8 +883,8 @@ class Drills(ShikiriStart, OpponentStage):
         if self._beat is not None:
             drive, spots = self._beat
             row["beat"] = [int(drive[0]), int(drive[1]), spots[0].tolist(), spots[1].tolist()]
-        if self._weak_now:
-            row["weak"] = 1
+        if self._weak_share >= 0.01:
+            row["weak"] = round(self._weak_share, 3)
         if self.ep_type == "lift":
             tr = self.tracker
             mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81, 1e-6)
@@ -1365,7 +1369,7 @@ class Drills(ShikiriStart, OpponentStage):
             self._helped = bool(self.force_helped)            # reset, so reset-time helps follow it)
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._pull_kind, self._turn_yaw0 = None, None
-        self._weak_now, self._beat, self._charge_rec = False, None, None
+        self._weak_now, self._weak_share, self._beat, self._charge_rec = False, 0.0, None, None
         self._strike_pick, self._strike_drive, self._strike_alts = None, None, None
         self._rhythm_prev = None
         self._stroke_id, self._stroke_t0, self._stroke_hit, self._stroke_done, self._stroke_seen = None, None, None, [], 0
