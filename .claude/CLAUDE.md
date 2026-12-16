@@ -757,8 +757,9 @@ rolling without slipping toward the viewer, so its back shows. Styles: `kakejiku
 top stick, rod with knobs; `mount` adds a silk border round the art, none by default), `makimono` (hand scroll, rightward), `split` (from the middle out),
 `curl` (a loose curl, for cards). `wear` frays the edges with a crisp noise cut, bites and a darker band.
 Lab: `res://unfurl_lab.tscn` `-- [--page=banzuke|kanji|focus|map|tegata|ukiyoe|F:\abs\img.png] [--style=] [--wear=W]
-[--mount=M] [--progress=P] [--tilt=P,Y] [--set=uniform=v;...] [--clean] [--shot=F:\abs\out.png --at=S]`; space unfurl / furl,
-1-4 style, P page, `[ ]` wear, `, .` step; `focus` is live (the dohyo-iri's highlight sliding over the banzuke),
+[--mount=M] [--progress=P] [--tilt=P,Y] [--yaw=RAD --pitch=RAD --zoom=K] [--set=uniform=v;...] [--clean]
+[--shot=F:\abs\out.png --at=S]`; space unfurl / furl, 1-4 style, P page, `[ ]` wear, `, .` step, drag orbit,
+middle-drag pan, wheel zoom, C resets the view (unfurl.gd `view_*`, `place_view`); `focus` is live (the dohyo-iri's highlight sliding over the banzuke),
 `map` the world map's print on its show clock. Not yet wired into the banzuke / tegata / map scenes.
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion

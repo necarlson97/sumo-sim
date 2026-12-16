@@ -25,13 +25,13 @@ const Style = preload("res://style.gd")
 
 const STYLES := {
 	"kakejiku": {"axis": 0, "split": false, "core": 0.014, "thickness": 0.0025, "rods": true,
-		"top": true, "mount": 0.045, "duration": 1.6, "settle": 0.025},
+		"top": true, "duration": 1.6, "settle": 0.025},
 	"makimono": {"axis": 1, "split": false, "core": 0.012, "thickness": 0.0025, "rods": true,
-		"top": false, "mount": 0.0, "duration": 2.0, "settle": 0.015},
+		"top": false, "duration": 2.0, "settle": 0.015},
 	"split": {"axis": 1, "split": true, "core": 0.011, "thickness": 0.0025, "rods": true,
-		"top": false, "mount": 0.0, "duration": 1.6, "settle": 0.015},
+		"top": false, "duration": 1.6, "settle": 0.015},
 	"curl": {"axis": 1, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
-		"top": false, "mount": 0.0, "duration": 0.7, "settle": 0.0},
+		"top": false, "duration": 0.7, "settle": 0.0},
 }
 const STRIPS := 480          # mesh rows along the roll
 const FOV := 22.0
@@ -62,6 +62,7 @@ var progress := 0.0:
 		if _mat:
 			_place()
 var tilt := Vector2(0.0, 0.0)          # degrees: pitch, yaw of the paper (a little 3D)
+var mount := 0.0                       # share of the page height: a border of mount_color round the art (a kakejiku's silk); 0 none
 var mount_color := Color("8c7a6b")
 var back_color := Color(0.90, 0.87, 0.81)
 var page_height := 1.0                 # m; the width follows the texture's aspect (plus the mount)
@@ -70,6 +71,16 @@ var playing := false
 var play_from := 0.0                   # set_time's clock when the current play started
 var furling := false
 var overrides := {}                    # shader uniform -> value, on top of the style
+
+var source: SubViewport               # set_page()'s: the page drawn live
+# The view, on top of the fitted one (the flat page filling it): orbit round the
+# page's centre, zoom (2: twice as close), pan (m, in the view's plane). place_view().
+var view_yaw := 0.0
+var view_pitch := 0.0
+var view_zoom := 1.0
+var view_pan := Vector2.ZERO
+var _home_look := Vector3.ZERO
+var _home_dist := 3.0
 
 var _vp: SubViewport
 var _cam: Camera3D
@@ -127,6 +138,42 @@ func _ready() -> void:
 	_root.add_child(_paper)
 	_apply_style()
 	resized.connect(_fit)
+
+
+## A live page: `node` (a Control, laid over the whole page, or a whole scene, a
+## Node3D show such as world_map.tscn with `embedded`) drawn into a SubViewport of
+## `px` pixels, its texture the paper's, so the page moves as it unrolls (a
+## highlight sliding over the banzuke, the map's rides). `live` false: drawn a few
+## frames, then held. Render near the size it shows at: the paper samples it
+## without mipmaps, so a much bigger page shimmers when shrunk.
+func set_page(node: Node, px: Vector2i, live := true) -> SubViewport:
+	if source:
+		source.get_parent().queue_free()
+	var holder := Node.new()       # (not under the container itself: that would show it flat)
+	holder.name = "PageSource"
+	add_child(holder)
+	source = SubViewport.new()
+	source.size = px
+	source.transparent_bg = true
+	source.own_world_3d = true
+	source.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	holder.add_child(source)
+	if node is Control:     # sized outright: anchored to a SubViewport it came out at the window's stretch
+		node.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		node.position = Vector2.ZERO
+		node.size = Vector2(px)
+	source.add_child(node)
+	texture = source.get_texture()
+	if not live:
+		_hold_later(source)
+	return source
+
+
+func _hold_later(vp: SubViewport) -> void:
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	if is_instance_valid(vp):
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 ## Play from rolled up to flat (or from where it is now, if mid-furl).
@@ -192,7 +239,7 @@ func _fit() -> void:
 	var aspect := 0.75
 	if texture:
 		aspect = float(texture.get_width()) / maxf(1.0, texture.get_height())
-	var m: float = _cfg["mount"] * page_height
+	var m: float = mount * page_height
 	var art_h := page_height - 2.0 * m
 	_page = Vector2(art_h * aspect + 2.0 * m, page_height)
 	var axis: int = _cfg["axis"]
@@ -231,7 +278,9 @@ func _fit() -> void:
 			shift = Vector2(0.0, -reach / 2.0) if axis == 0 else Vector2(reach / 2.0, 0.0)
 	var box := _page + extra
 	var need_h := maxf(box.y, box.x * vs.y / maxf(vs.x, 1.0)) * MARGIN
-	_cam.position = Vector3(shift.x, shift.y, need_h / 2.0 / half_v)
+	_home_look = Vector3(shift.x, shift.y, 0.0)
+	_home_dist = need_h / 2.0 / half_v
+	place_view()
 	_place()
 
 
@@ -279,6 +328,26 @@ func _build_rods() -> void:
 		_top.position = Vector3(0, _page.y / 2.0 - 0.011, 0.007)
 		_top.material_override = Style.toon(WOOD, 0.004)
 		_root.add_child(_top)
+
+
+## The camera from view_yaw / pitch / zoom / pan round the fitted home.
+func place_view() -> void:
+	if _cam == null:
+		return
+	var d := _home_dist / maxf(view_zoom, 0.01)
+	var off := Vector3(cos(view_pitch) * sin(view_yaw), -sin(view_pitch), cos(view_pitch) * cos(view_yaw)) * d
+	var basis := Basis.looking_at(-off, Vector3.UP)
+	var look := _home_look + basis.x * view_pan.x + basis.y * view_pan.y
+	_cam.position = look + off
+	_cam.look_at(look, Vector3.UP)
+
+
+func reset_view() -> void:
+	view_yaw = 0.0
+	view_pitch = 0.0
+	view_zoom = 1.0
+	view_pan = Vector2.ZERO
+	place_view()
 
 
 ## The roll's centre for the current progress (unfurl.gdshader's maths).
