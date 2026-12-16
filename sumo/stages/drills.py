@@ -2326,6 +2326,13 @@ class DrillsAll(Drills):
     # 10-30 deg as A came in, went past 45 deg at the first contacts and over, 6 of 24 helped episodes by 1.6 s), and an
     # anchor: a spring holding B's pelvis within `strike_anchor_slack` m of where it stood, `strike_anchor` x M g N per m
     # beyond, damped over `lift_brace_damp` s, capped at `strike_anchor_max` x M g (B slid back 0.5-1 m under the shove)
+    # the brace as forces over B's whole body, not a torque on the pelvis (`_brace`; since 2026-12-16): the torque's
+    # rate term hit its cap on a fast tip and the pelvis alone took it, B's legs whipping up behind and the body
+    # flipping round the pelvis (822 deg/s, a live strike replay). Probe (08:58 policy, unhelped strike, 60 paired
+    # seeds): B's fastest body turn 507 -> 135 deg/s at the gate's dials, 345 -> 149 at training's; A's wins 1 -> 0
+    # and 2 -> 2; B down 4 -> 0 (runs/probe/brace_jk)
+    brace_spread = True
+    _brace_ids = None
     strike_brace_lean = (0.8, 1.2)   # rad
     strike_brace_max = 4.0           # x M g N m
     strike_anchor = 4.0
@@ -2885,7 +2892,23 @@ class DrillsAll(Drills):
         tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), (cap if cap is not None else self.lift_brace_max) * mg)
         if tq <= 0.0:
             return
-        mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
+        if not self.brace_spread:
+            mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
+            return
+        # spread (`brace_spread`): the same torque about the feet as forces on every one of B's bodies,
+        # each m_i (n x r_i), r_i from the feet: a rigid tip of the whole body back, nothing for the pelvis to whip
+        ids = self._brace_ids
+        if ids is None:
+            root = m.body_rootid[pelvis]
+            ids = self._brace_ids = np.array([i for i in range(m.nbody) if m.body_rootid[i] == root and m.body_mass[i] > 0])
+        r = d.xipos[ids] - f
+        mass = m.body_mass[ids]
+        lever = float(np.sum(mass * (np.einsum("ij,ij->i", r, r) - (r @ n) ** 2)))
+        if lever <= 1e-9:
+            return
+        forces = (tq / lever) * mass[:, None] * np.cross(n, r)
+        for i, b in enumerate(ids):
+            mujoco.mj_applyFT(m, d, forces[i], np.zeros(3), d.xipos[b], int(b), d.qfrc_applied)
 
     def _anchor(self, env, level: float):
         """strike's anchor (see `strike_anchor`): a capped, damped horizontal spring on B's pelvis
