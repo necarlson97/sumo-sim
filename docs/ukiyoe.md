@@ -80,6 +80,26 @@ on the path between them, which the check image rings in orange.
 `--pull` downloads through each drawing's export link: Drive's export API refuses anything over 10 MB, which
 an embedded reference print easily is.
 
+## The crowd banzuke
+
+`scripts/ukiyoe_crowd.py` (docstring has the flags) packs the whole roster into one mass, after the Meiji
+group prints of a banzuke: rows of `--per-row` (7) in rank order, the top ranks in the front row at the
+bottom, each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over,
+every spot jittered (`JITTER`, `--seed`). Bodies hide each other, heads never do: figures are placed front to
+back, each spot tried until its head (out to `HEAD_GUARD` radii) and its name box land on paper no figure
+already placed covers (a warning names any that can't), then drawn back to front. The mass is clipped to a
+ruled frame, the top just above the highest head.
+
+Names: a box in a pale tint of the stable's hue (`data/stables/<id>.json` "hue") on the shoulder away from
+the face (`TAG_AT`), the shikona kanji stacked in Yuji Syuku. Along the top the same boxes in rank order,
+each with the English name under it, a word a column left to right, letters stacked, at most
+`HEADER_STACK` (4) box heights.
+
+Figures are rendered at the portraits' scale (lower, gaps open and fills leak) and shrunk to `FIG_SCALE`,
+cached in `runs/ukiyoe/crowd/<pose>/figures/` (cutout + head), redrawn when a drawing, `ukiyoe.py` or the
+wrestler's file changes (`--refresh` after changing the cutout code itself; ~2.5 min for 42 on 6
+processes); laying out the crowd from the cache takes seconds. Writes `runs/ukiyoe/crowd/<pose>/crowd.png`.
+
 ## Not yet
 
 Drawn faces (the 3D art stands in) and the topknot; blending neighbouring templates (they share no paths, so for now

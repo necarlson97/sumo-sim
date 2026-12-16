@@ -725,7 +725,10 @@ circles as colour seeds), skinned to the bones and fitted to each wrestler's hei
 each wrestler from the pose's template nearest their weight (`<pose>_light` / `_median` / `_heavy`, drawn for the
 lightest, median and heaviest roster bodies; faces are the 3D art, `assets/eyes` / `mouths`, mapped onto the
 drawing's yellow eye ovals and green mouth oval, skinned with the head), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png`,
-`check_<template>.png`: bones, skinning, line ends).
+`check_<template>.png`: bones, skinning, line ends). The crowd banzuke, `scripts\ukiyoe_crowd.py [--drawing salt] [--per-row 7]
+[--seed N] [--refresh]`: the roster as one mass in rank rows (top ranks front), heads never covered (placed front to
+back), a stable-tinted kanji box on each shoulder and the boxes with stacked English along the top;
+`runs/ukiyoe/crowd/<pose>/crowd.png`, figures cached beside it.
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
 labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one
