@@ -13,7 +13,8 @@ Newton on B's whole body, so B's own fall reads 0), the mean over the best 1 s,
 plus the time B spends off the clay held up (capped at 1 s), less 0.3 if A falls.
 `--goal over` scores the drill's own win instead (raise them, they land first, not on their feet:
 DrillsAll's `lift_win_*`), plus 0.5 x their rise (to 15 cm) and 0.3 x how much weight came off their feet,
-less 0.5 if A falls; `--drill` makes B the rung's unhelped lift statue (braced, anchored, no assist) with
+plus 0.5 x the hands' share on the belt from the gather's end (a win holding no belt, under 0.25, counts 0.3
+not 1), less 0.5 if A falls; every result names what the hands held ("NO BELT (arm 0.89)"); `--drill` makes B the rung's unhelped lift statue (braced, anchored, no assist) with
 the drill's end rules (stall included).
 
     .venv\\Scripts\\python.exe scripts\\lift_lab.py --search [--set core] [--pairs core|diag|all|A:B,..] [--gens 20] [--procs 6]
@@ -249,6 +250,14 @@ class Lift:
         b_feet = set(int(g) for g in B.foot_geoms)
         mg_b = B.body.mass * 9.81
         feet_load, success = [], False
+        # what each hand holds (kimarite's PARTS by B's body), counted from the gather's end (t_gather), when the
+        # lift starts: 2026-12-15, p90 lifting p0 on the new body won nothing holding B's upper arms, and nothing
+        # in the score told the search it had missed the belt
+        from sumo.kimarite import PARTS, _part
+        m = env.model
+        part_of = {}
+        held = {}                                   # part name (or "none") -> hand-steps
+        lift_steps = 0
         for _ in range(int(seconds / env.dt)):
             if self.latched is None and all(g.active for g in A.grips):
                 self.latched = np.array([env.data.site_xpos[A.site[s]].copy() for s in ("hand_l", "hand_r")])
@@ -257,6 +266,18 @@ class Lift:
             carried.append(tr.carried)
             air.append(tr.t_air > t_air)
             feet_load.append(ground_force(env, b_feet) / mg_b)
+            if env.t >= self.knobs["t_gather"]:
+                lift_steps += 1
+                for g in A.grips[:2]:
+                    if g.active and g.body >= 0:
+                        if g.body not in part_of:
+                            nm = m.body(g.body).name
+                            k_ = _part(nm[len(B.p):]) if nm.startswith(B.p) else -1
+                            part_of[g.body] = PARTS[k_] if k_ >= 0 else "other"
+                        name = part_of[g.body]
+                    else:
+                        name = "none"
+                    held[name] = held.get(name, 0) + 1
             if verbose and len(carried) % 10 == 0:
                 print(f"  t={env.t:4.2f} carried={tr.carried:5.2f} grips={sum(g.active for g in A.grips)} "
                       f"air={tr.t_air:.2f}")
@@ -277,14 +298,32 @@ class Lift:
         fl = np.array(feet_load) if feet_load else np.ones(1)
         unweight = float(np.clip(1.0 - (np.convolve(fl, np.ones(n3) / n3, "valid").min() if len(fl) >= n3 else fl.mean()), 0.0, 1.0))
         rise = float(tr.rise_peak)
+        hand_steps = max(2 * lift_steps, 1)
+        holds = {k_: round(v / hand_steps, 3) for k_, v in sorted(held.items(), key=lambda kv: -kv[1])}
+        belt = float(holds.get("mawashi", 0.0))     # share of hand-steps on the belt through the lift
         if self.opts.get("goal") == "over":
             # --goal over (2026-12-14, the user's aim for lift): take their weight off their feet, raise them,
             # and have them land first (not on their feet): the drill's win (B down within lift_win_within s of a
             # lift_win_rise raise, or lifted off the clay), each part of the way paid so the search has a slope
-            score = (1.0 if success else 0.0) + 0.5 * min(rise, 0.15) / 0.15 + 0.3 * unweight - (0.5 if a_fell else 0.0)
-        return {"score": round(score, 4), "success": success, "rise": round(rise, 3), "unweight": round(unweight, 3), "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
+            # + 0.5 x the belt share (both hands on it all lift long: 0.5), and a win only counts as one with a
+            # hand on the belt (belt >= 0.25): the lift the drill teaches is by the mawashi
+            won = success and belt >= 0.25
+            score = ((1.0 if won else 0.3 if success else 0.0) + 0.5 * min(rise, 0.15) / 0.15 + 0.3 * unweight
+                     + 0.5 * belt - (0.5 if a_fell else 0.0))
+        return {"score": round(score, 4), "success": success, "rise": round(rise, 3), "unweight": round(unweight, 3), "belt": round(belt, 3), "holds": holds, "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
                 "air_s": round(air_s, 3), "a_fell": a_fell, "b_fell": b_fell, "kimarite": kim,
                 "carried": [round(float(x), 3) for x in c], "air": air, "t_end": round(env.t, 3)}
+
+
+def _holds_txt(r: dict) -> str:
+    """'belt 0.92' or, missing it, 'NO BELT (upper arm 0.89)': what the hands held through the lift."""
+    h = r.get("holds")
+    if h is None:
+        return "holds ?"
+    top = ", ".join(f"{k} {v:.2f}" for k, v in h.items() if k not in ("mawashi", "none"))
+    if r.get("belt", 0.0) >= 0.25:
+        return f"belt {r['belt']:.2f}" + (f" ({top})" if top else "")
+    return f"NO BELT ({top or 'nothing held'})"
 
 
 # ---------------------------------------------------------------------- search
@@ -334,7 +373,7 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
             if old is None or best["score"] >= old["score"]:
                 table[key] = best
             print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  won {best.get('success')}  rise {best.get('rise')}  "
-                  f"unweight {best.get('unweight')}  carried 1s {best['carried_1s']:4.2f}  "
+                  f"unweight {best.get('unweight')}  {_holds_txt(best)}  carried 1s {best['carried_1s']:4.2f}  "
                   f"peak {best['carried_peak']:4.2f}  air {best['air_s']:4.2f}s  "
                   f"{'A fell ' if best['a_fell'] else ''}{best['kimarite'] or ''}  ({best['minutes']} min)", flush=True)
             with open(BEST + ".tmp", "w") as fh:
@@ -361,7 +400,7 @@ def record(pairs=None, opts: dict | None = None):
         air = [False] + r["air"]
         name = f"{a}__{b}.json"
         meta = {"stage": "lift lab", "note": f"{a} lifts {b}: carried 1 s {r['carried_1s']:.2f}, peak {r['carried_peak']:.2f}, "
-                f"B off the clay {r['air_s']:.2f} s{' (A fell)' if r['a_fell'] else ''}; {opts or {}}",
+                f"B off the clay {r['air_s']:.2f} s{' (A fell)' if r['a_fell'] else ''}; {_holds_txt(r)}; {opts or {}}",
                 **({"success": bool(r["air_s"] >= 0.3 and not r["a_fell"])}),
                 "lift_lab": {"opts": opts or {}, "lifter": a, "lifted": b, "knobs": best["knobs"],
                                                    "score": r["score"], "carried": carried, "air": air,
@@ -370,8 +409,8 @@ def record(pairs=None, opts: dict | None = None):
         export_replay(env, env.frames, os.path.join(OUT, name), meta=meta)
         index.append({"file": name, "lifter": a, "lifted": b, "score": r["score"], "carried_1s": r["carried_1s"],
                       "carried_peak": r["carried_peak"], "air_s": r["air_s"], "a_fell": r["a_fell"],
-                      "kimarite": r["kimarite"], "masses": [round(env.me.body.mass), round(env.opp.body.mass)]})
-        print(f"recorded {name}: score {r['score']:.2f} (search said {best['score']:.2f})", flush=True)
+                      "kimarite": r["kimarite"], "belt": r["belt"], "holds": r["holds"], "masses": [round(env.me.body.mass), round(env.opp.body.mass)]})
+        print(f"recorded {name}: score {r['score']:.2f} (search said {best['score']:.2f}), {_holds_txt(r)}", flush=True)
     index.sort(key=lambda e: (e["lifter"], e["lifted"]))
     with open(os.path.join(OUT, "index.json"), "w") as fh:
         json.dump({"type": "lift_lab", "pairs": index}, fh, indent=1)
@@ -396,7 +435,8 @@ def main():
                     help="B as drills_advanced's unhelped lift statue (braced, anchored, no assist) and the drill's own end rules")
     ap.add_argument("--goal", default="carry", choices=["carry", "over"],
                     help="carry: carried share + air time (the old score); over: the drill's win (raise them, they land "
-                         "first) + 0.5 x rise / 15 cm + 0.3 x unweighting - 0.5 if I fall")
+                         "first; 0.3 only without a hand on the belt) + 0.5 x rise / 15 cm + 0.3 x unweighting + 0.5 x the "
+                         "hands' share on the belt through the lift - 0.5 if I fall")
     a = ap.parse_args()
     use_set(a.set)
     opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal}
