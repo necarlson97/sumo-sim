@@ -53,7 +53,7 @@ what was asked for spins a throbber (`throbber.gd`) until its episode arrives.
 Clicking or dragging the viewer's progress bar scrubs (paused while held, playing on after if it was).
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
-O and `--replay=` then find.
+O and `--replay=` then find; its path is copied to the clipboard.
 F8 snips (`snip.gd`): pauses, freezes the camera, then drag a region (Enter: the whole frame);
 it writes `runs/snips/<stamp>/` (`full.png`, `region.png`, `snip.json`: replay, clock, the
 camera's exact transform and shake offsets, render size, region, the look; `cmd.txt`; in live

@@ -1437,7 +1437,8 @@ func _write_goal_request() -> void:
 
 ## S / the Save button: write the live replay on screen (as loaded, not
 ## whatever live.py has put in live.json since) to
-## ../replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json.
+## ../replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json,
+## its absolute path copied to the clipboard.
 func _save_live() -> void:
 	if live_text == "" or save_button.disabled:
 		return
@@ -1460,7 +1461,11 @@ func _save_live() -> void:
 	save_button.text = "Saved replays/%s" % path.get_file()
 	save_button.disabled = true      # until the next replay loads
 	replay_files = _find_replays()
-	print("saved live replay: ", path)
+	var abs_path := ProjectSettings.globalize_path(path).simplify_path()
+	if OS.get_name() == "Windows":
+		abs_path = abs_path.replace("/", "\\")
+	DisplayServer.clipboard_set(abs_path)    # as snip.gd does its folder
+	print("saved live replay: ", abs_path)
 
 
 ## live_status.json (written by live.py) -> ladder_run, training_runs, re-read when it changes.
