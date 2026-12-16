@@ -50,6 +50,9 @@ clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", 
 The rungs that can be clicked (off the ladder too) are buttons, boxed on hover; the footer's key hints and live goals (number keys, L, K, the
 past rung shown) are buttons too (`footer_chip.gd`, in flows that wrap with the window: each presses its key);
 what was asked for spins a throbber (`throbber.gd`) until its episode arrives.
+The goal buttons are progress bars (`footer_chip.gd` `set_progress`, `replay_viewer.gd` `_goal_progress`; on the
+run's own stage): filled to the episode type's own difficulty (full from 100%; "0 random" the rung's), green when its
+tests pass every gate row, else coral to butter by its weakest body's passed share over the gate.
 The gate block shows the goal on screen's episode type alone ("0 random": the whole mix the gate judges;
 `_typed_eval`). On a body-randomized rung its test bodies are buttons too, "A" (all, the default) first: one asks
 live.py to draw wrestler A only in that body's region (live_goal.json "body", `SumoEnv.set_body_weights`; meta

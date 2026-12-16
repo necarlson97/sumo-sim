@@ -1338,10 +1338,10 @@ func _update_goal_hint() -> void:
 			var id := str(goals[i][0])
 			var waiting := goal_wait and id == goal_pending
 			_goal_chip("%d %s" % [i + 1, str(goals[i][1])], "Show this goal's episodes (key %d)" % (i + 1),
-				id == shown and not (goal_wait and not waiting), waiting, _ask_goal.bind(i + 1))
+				id == shown and not (goal_wait and not waiting), waiting, _ask_goal.bind(i + 1), _goal_progress(id))
 		var mix_wait := goal_wait and goal_pending == ""
 		_goal_chip("0 random", "Show the stage's own mix of goals (key 0)",
-			str(live_meta.get("goal", "")) == "" and not goal_wait, mix_wait, _ask_goal.bind(0))
+			str(live_meta.get("goal", "")) == "" and not goal_wait, mix_wait, _ask_goal.bind(0), _goal_progress(""))
 	_goal_chip(_fails_hint(), "Failed episodes only, or back to all (key L)", fails_only, fails_asked,
 		_toggle_fails_only)
 	if stage_asked:
@@ -1366,11 +1366,51 @@ func _update_goal_hint() -> void:
 	_fit_footer()
 
 
-func _goal_chip(text: String, tip: String, active: bool, pending: bool, act: Callable) -> void:
+func _goal_chip(text: String, tip: String, active: bool, pending: bool, act: Callable, prog := []) -> void:
 	var chip := FooterChip.new(text, tip)
 	chip.set_state(active, pending)
+	if not prog.is_empty():
+		chip.set_progress(prog[0], prog[1])
+		chip.tooltip_text += "\n\n" + prog[2]
 	chip.pressed.connect(act)
 	goal_row.add_child(chip)
+
+
+const GOAL_PASS := Color("9fe0c4")     # Style.MINT: every gate row passes
+const GOAL_NEAR := Color("ffe08a")     # Style.BUTTER: just short of the gate
+const GOAL_FAR := Color("ff8a6b")      # Style.CORAL: nothing passed
+
+
+## A goal chip's progress bar, [fill 0..1, colour, tooltip line] ([] for none): the episode type's
+## own difficulty now (sumo/difficulty.py TypedAdapter; "" the rung's), full from 100% on;
+## green when its tests pass every gate row (the type held to the gate's bar, as the train panel's
+## typed gate block; "" the gate itself), else coral to butter by its weakest body's passed share
+## over the gate. Only on the run's own stage (a past rung's dials and tests aren't in the meta).
+func _goal_progress(t: String) -> Array:
+	var tr: Dictionary = live_meta.get("training", {})
+	if tr.is_empty() or str(tr.get("stage", "")) != str(live_meta.get("stage", "")):
+		return []
+	var diff: Dictionary = tr.get("difficulty", {})
+	var stairs: Array = diff.get("difficulty", []) if t == "" else (diff.get("by_type", {}) as Dictionary).get(t, [])
+	if stairs.is_empty():
+		return []
+	var d := float(stairs[-1][1])
+	var line := "difficulty %d%%" % roundi(100.0 * d)
+	var evals: Array = tr.get("evals", [])
+	var gate = tr.get("gate")
+	var ev: Dictionary = {} if evals.is_empty() else (evals[-1] if t == "" else TrainPanel._typed_eval(evals[-1], t))
+	if ev.is_empty() or not gate is float or float(gate) <= 0.0:
+		return [d, Style.GRAY_3, line + ", no gate score for it yet"]
+	var conds := TrainPanel._gate_conds(tr)
+	var worst := TrainPanel._worst_success(ev)
+	line += ", passed %.2f of its tests (gate %.2f" % [float(ev.get("success", 0.0)), float(gate)]
+	if not (ev.get("bodies", {}) as Dictionary).is_empty():
+		line += ", weakest body %.2f" % worst
+	line += ")"
+	if TrainPanel._gate_ok(ev, gate, conds):
+		return [d, GOAL_PASS, line + ": passes every gate row"]
+	var k := clampf(worst / float(gate), 0.0, 1.0)
+	return [d, GOAL_FAR.lerp(GOAL_NEAR, k), line + ": short of the gate"]
 
 
 ## "L fails only", "L fails only: 12 passes skipped", "L all episodes" (asked, on its way).
