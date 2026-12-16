@@ -41,6 +41,8 @@ extends Control
 ##       [--size=1800x2400] [--titles=Y,O] [--kanji] [--inked|--no-inked] [--seed=N]
 ##
 ## --titles as text_banzuke.gd (a preview of the top of the order with titles).
+## Shown, it hangs as a scroll that unrolls (unfurl.gd, kakejiku); --flat shows
+## the page flat instead.
 ##
 ## Embedded (`embedded`, set before adding it; picture_shuffle.gd extends
 ## it): no command line, nothing shown (the page is `vp`'s texture); `preset`
@@ -203,6 +205,12 @@ func _ready() -> void:
 	if embedded:
 		return
 
+	if not "--flat" in OS.get_cmdline_user_args():     # hung as a scroll that unrolls (unfurl.gd)
+		var scroll = load("res://unfurl.gd").new()
+		scroll.style = "kakejiku"
+		add_child(scroll)
+		scroll.poster_from(vp, 9)
+		return
 	var show := TextureRect.new()
 	show.texture = vp.get_texture()
 	show.set_anchors_preset(Control.PRESET_FULL_RECT)

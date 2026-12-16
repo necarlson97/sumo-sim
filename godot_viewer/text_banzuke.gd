@@ -46,6 +46,8 @@ extends Control
 ##
 ## --titles gives the top of the order Y yokozuna and O ozeki, as a preview. The sheet is drawn at --size in its own viewport and shown fitted to
 ## the window; --shot saves it at that size and quits.
+## Shown, it hangs as a scroll that unrolls (unfurl.gd, kakejiku); --flat shows
+## the page flat instead.
 ##
 ## Embedded (`embedded`, set before adding it; makuuchi_dohyo_iri.gd's banzuke
 ## card): no command line, nothing shown; the sheet is drawn once at
@@ -165,6 +167,12 @@ func _ready() -> void:
 	page.material = ink
 	vp.add_child(page)
 	if embedded:
+		return
+	if not "--flat" in OS.get_cmdline_user_args():     # hung as a scroll that unrolls (unfurl.gd)
+		var scroll = load("res://unfurl.gd").new()
+		scroll.style = "kakejiku"
+		add_child(scroll)
+		scroll.poster_from(vp, 5)
 		return
 	var show := TextureRect.new()
 	show.texture = vp.get_texture()

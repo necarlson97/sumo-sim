@@ -10,7 +10,17 @@ extends Node3D
 ## Sponsors are "ENGLISH=漢字" (or just "ENGLISH"); with none given, `count`
 ## made-up ones from sponsors.gd, picked by the seed.
 ##
-##   godot --path godot_viewer res://sponsor_flag.tscn -- [--flags="KUMO SAKE=雲酒|CARP RICE|..."]
+## By default (`banners` "posters") they carry the league's posters instead,
+## each a hanging scroll on the crossbar (unfurl_paper.gd, kakejiku) that
+## unrolls after the fade in, one after another, and rolls up before the fade
+## out: the world map's print, the English banzuke, the kanji banzuke, the
+## picture banzuke, the ukiyo-e crowd banzuke (if scripts\ukiyoe_crowd.py has
+## made one) and the ukiyo-e portrait of the top of the order (poster_pages.gd
+## draws them as the scene starts). `--banners=sponsors` (or any --flags) for
+## the sponsors' banners.
+##
+##   godot --path godot_viewer res://sponsor_flag.tscn -- [--banners=posters|sponsors]
+##       [--flags="KUMO SAKE=雲酒|CARP RICE|..."]
 ##       [--count=N] [--length=S] [--venue=ID|none] [--seed=N] [--crowd=...]
 ##       [--shot=F:\abs\out.png --at=S] [--yaw=RAD --pitch=RAD --dist=M]
 ##
@@ -41,6 +51,8 @@ const Yobidashi = preload("res://yobidashi.gd")
 const Rig = preload("res://announcer_rig.gd")
 const CrowdScript = preload("res://crowd.gd")
 const Sponsors = preload("res://sponsors.gd")
+const UnfurlPaper = preload("res://unfurl_paper.gd")
+const PosterPages = preload("res://poster_pages.gd")
 const FONT_FILE := preload("res://fonts/YujiSyuku-Regular.ttf")
 const EMBOLDEN := 0.9          # the brush face's Latin is thin: thickened (FontVariation)
 
@@ -75,9 +87,12 @@ const CAM_DIST := 7.0          # m from the ring's centre
 const AIM := Vector3(0.0, 1.55, 0.0)
 const CAM_TURN := -0.55        # rad the camera drifts round over the scene (against the walkers)
 const COUNT := 6              # made-up sponsors when none are given
+const POSTER_W := 0.8          # m: a poster scroll at most this wide (a landscape one shorter instead)
+const POSTER_STAGGER := 0.3    # s between one scroll unrolling and the next's
 
 @export var flags: PackedStringArray = PackedStringArray()    # "ENGLISH=漢字" or "ENGLISH" each
 @export var count := COUNT
+@export var banners := "posters"    # "posters": the league's posters as scrolls; "sponsors": the flags
 @export var length := LENGTH
 @export var venue := ""        # venues/<id>.tscn, "" or "none": the bare dohyo
 
@@ -106,13 +121,18 @@ var _seed := 3
 var _t := 0.0
 var _clocked := false
 var _shot_frames := 0
+var _pages: PosterPages        # posters: drawing them
+var _pending := 0              # posters still being drawn
 var start_deg := NAN           # --start: the first walker's bearing (degrees from +x toward +z); else random
 
 
 func _ready() -> void:
 	var args := show_args if embedded else OS.get_cmdline_user_args()
 	for arg in args:
-		if arg.begins_with("--flags="):
+		if arg.begins_with("--banners="):
+			banners = arg.substr(10)
+		elif arg.begins_with("--flags="):
+			banners = "sponsors"
 			flags = PackedStringArray(Array(arg.substr(8).split("|", false)).map(func(s): return s.strip_edges()))
 		elif arg.begins_with("--count="):
 			count = int(arg.substr(8))
@@ -137,7 +157,12 @@ func _ready() -> void:
 		elif arg.begins_with("--look="):
 			var v := arg.substr(7).split(",")
 			cam_fixed["look"] = Vector3(float(v[0]), float(v[1]), float(v[2]))
+	if banners == "posters" and flags.is_empty():
+		for k in PosterPages.KINDS:
+			if PosterPages.available(k):
+				flags.append(k)
 	if flags.is_empty():
+		banners = "sponsors"
 		for p in Sponsors.pick(maxi(count, 1), _seed):
 			flags.append("%s=%s" % p)
 	length = maxf(length, 2.0 * (FADE + HOLD + RAMP))
@@ -228,9 +253,67 @@ func _build_walkers() -> void:
 		fig.dress(_seed * 101 + i)
 		node.add_child(fig)
 		fig.blink_until(length + 10.0)
-		var pole := _build_banner(node, flags[i], hues[(i + off) % hues.size()])
+		var pole := _build_poster(node) if banners == "posters" else _build_banner(node, flags[i], hues[(i + off) % hues.size()])
 		walkers.append({"node": node, "fig": fig, "pole": pole, "hinge": pole.get_node("Hinge"),
-			"a0": a_start + TAU * i / n, "phase": rng.randf() * TAU})
+			"a0": a_start + TAU * i / n, "phase": rng.randf() * TAU, "i": i, "kind": flags[i],
+			"paper": pole.get_node_or_null("Hinge/Paper")})
+	if banners == "posters":
+		_pages = PosterPages.new()
+		add_child(_pages)
+		_pages.made.connect(_on_page)
+		_pending = n
+		for k in flags:
+			_pages.make(k)
+
+
+## A poster drawn: onto its scroll.
+func _on_page(kind: String, tex: Texture2D) -> void:
+	_pending -= 1
+	for w in walkers:
+		if w["kind"] == kind and w["paper"] and tex:
+			w["paper"].texture = tex
+			w["paper"].visible = true
+
+
+## The pole and crossbar, with a hanging scroll (unfurl_paper.gd) under the bar,
+## its page to come (_on_page). Returns the pole node.
+func _build_poster(parent: Node3D) -> Node3D:
+	var pole := Node3D.new()
+	parent.add_child(pole)
+	var stick := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = POLE_R
+	cyl.bottom_radius = POLE_R
+	cyl.height = POLE_BELOW + POLE_ABOVE
+	cyl.radial_segments = 10
+	stick.mesh = cyl
+	stick.material_override = Style.toon(POLE_COLOR)
+	stick.position.y = (POLE_ABOVE - POLE_BELOW) * 0.5
+	pole.add_child(stick)
+	var hinge := Node3D.new()
+	hinge.name = "Hinge"
+	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + HINGE_OUT)
+	pole.add_child(hinge)
+	var bar := MeshInstance3D.new()
+	var bar_mesh := CylinderMesh.new()
+	bar_mesh.top_radius = POLE_R * 0.8
+	bar_mesh.bottom_radius = POLE_R * 0.8
+	bar_mesh.height = POSTER_W + 2.0 * BAR_OUT
+	bar_mesh.radial_segments = 8
+	bar.mesh = bar_mesh
+	bar.material_override = Style.toon(POLE_COLOR)
+	bar.rotation.z = PI * 0.5
+	hinge.add_child(bar)
+	var paper := UnfurlPaper.new()
+	paper.name = "Paper"
+	paper.style = "kakejiku"
+	paper.page_height = CLOTH.y
+	paper.max_width = POSTER_W
+	paper.top_stick = false        # the crossbar holds it
+	paper.visible = false          # till its page is drawn
+	paper.refit.connect(func(): paper.position = Vector3(0.0, -paper.page.y * 0.5 - POLE_R, POLE_R))
+	hinge.add_child(paper)
+	return pole
 
 
 ## The pole, crossbar and cloth for `text`, under the walker's node; the pole
@@ -398,6 +481,11 @@ func set_time(t: float) -> void:
 		var hinge: Node3D = k["hinge"]
 		# (about x only ever negative: the cloth's foot swings out, away from the pole)
 		hinge.rotation = Vector3(-FLUTTER * (0.5 + 0.5 * sin(1.3 * t + ph)), 0.0, trail + FLUTTER * 0.6 * sin(0.9 * t + 2.0 * ph))
+		var paper = k["paper"]
+		if paper:     # unrolling one after another after the fade in, rolling up before the fade out
+			var i: int = k["i"]
+			paper.progress = paper.progress_at(t, FADE + 0.3 + POSTER_STAGGER * i,
+				length - FADE - HOLD - 0.5 - POSTER_STAGGER * 0.5 * i)
 	_place_camera(t)
 	if fade_rect:
 		var a := 0.0
@@ -436,6 +524,8 @@ func _process(delta: float) -> void:
 	if not shot.is_empty():
 		# straight to the moment, then a few frames there (the crowd, a venue's fog settle)
 		set_time(float(shot.get("at", length * 0.5)))
+		if _pending > 0:      # (the posters still drawing)
+			return
 		_shot_frames += 1
 		if _shot_frames >= 12:
 			DirAccess.make_dir_recursive_absolute((shot["path"] as String).get_base_dir())

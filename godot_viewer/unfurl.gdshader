@@ -1,5 +1,5 @@
 shader_type spatial;
-// A page rolled up and unrolling (unfurl.gd). The mesh is just a UV grid: every
+// A page rolled up and unrolling (unfurl_paper.gd; unfurl.gd shows one over 2D). The mesh is just a UV grid: every
 // vertex's place comes from its UV and `progress`, so the roll is closed form.
 //
 // Page frame: centred on the origin, x right, y up, the front facing +z, `page`
@@ -117,5 +117,7 @@ void fragment() {
 void light() {
 	float s = look_shade(NORMAL, LIGHT, ATTENUATION, softness, shadow_depth);
 	vec3 k = mix(vec3(1.0), shade, s);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * k;     // lit: the art's own colours exactly (one white light, energy 1)
+	// toon.gdshader's: a directional light whole (one white light at energy 1, the
+	// unfurl's own view: the art's own colours exactly), a venue's lamps to their reach
+	look_light(DIFFUSE_LIGHT, SPECULAR_LIGHT, ALBEDO, look_reach_at(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, dot(NORMAL, LIGHT)) * LIGHT_COLOR / PI * k, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT);
 }

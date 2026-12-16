@@ -23,7 +23,9 @@ extends Node3D
 ## shows on the right, swapping as the camera goes round. On the left, the
 ## banzuke card: the English text banzuke (text_banzuke.gd, embedded), a little
 ## darkened but for a lit box that slides and resizes onto the same wrestler's
-## column (banzuke_focus.gdshader), and their tegata (tegata.gd) above it.
+## column (banzuke_focus.gdshader), hung as a scroll (unfurl.gd, kakejiku) that
+## unrolls as each side fades in and rolls up as it fades out, and their tegata
+## (tegata.gd) above it.
 ##
 ## Still: `-- --shot=/abs/out.png [--at=S] [--side=east|west]` saves the frame
 ## at S seconds into that side (default 5) and quits; --view=DEG
@@ -49,6 +51,7 @@ const CameraCollide = preload("res://camera_collide.gd")
 const StatCard = preload("res://stat_card.gd")
 const TextBanzuke = preload("res://text_banzuke.gd")
 const Tegata = preload("res://tegata.gd")
+const Unfurl = preload("res://unfurl.gd")
 const BanzukeData = preload("res://banzuke_data.gd")
 const KANJI_FONT := preload("res://fonts/YujiSyuku-Regular.ttf")
 
@@ -89,6 +92,7 @@ var _old_cards: Array = []   # cards fading out
 var cards_ui: CanvasLayer
 var banzuke: Control         # text_banzuke.gd, drawing the sheet off screen
 var banzuke_view: TextureRect
+var banzuke_scroll: Unfurl     # the sheet as a hanging scroll, unrolling as each side fades in
 var focus_mat: ShaderMaterial
 var focus_now := Rect2()     # the lit box, in UV of the sheet ...
 var focus_goal := Rect2()    # ... and where it's heading
@@ -316,6 +320,8 @@ func _advance(delta: float) -> void:
 	elif _t > end:
 		a = clampf((_t - end) / FADE, 0.0, 1.0)
 	fade_rect.color.a = a
+	if banzuke_scroll:
+		banzuke_scroll.show_at(_t, FADE * 0.5, end)
 	var ta := clampf((_t - FADE * 0.5) / FADE, 0.0, 1.0) * clampf((FADE + hold + 3.0 - _t) / 1.5, 0.0, 1.0)
 	title.modulate.a = ta
 	title_kanji.modulate.a = ta
@@ -385,19 +391,10 @@ func _set_card(id: String, data := {}) -> void:
 func _build_banzuke_card() -> void:
 	var sheet_w := LEFT_W - 2.0 * LEFT_PAD
 	var sheet_h := sheet_w * BANZUKE_PAGE.y / BANZUKE_PAGE.x
-	var panel := Panel.new()
-	var box := Style.with_shadow(Style.box(Style.PAPER, 14), Vector2(0, 8), 0.16)
-	box.set_border_width_all(3)
-	box.border_color = Style.INK
-	panel.add_theme_stylebox_override("panel", box)
-	panel.size = Vector2(LEFT_W, sheet_h + 2.0 * LEFT_PAD)
+	var panel := Rect2(Vector2.ZERO, Vector2(LEFT_W, sheet_h + 2.0 * LEFT_PAD))   # where the sheet hangs
 	var screen_h := get_viewport().get_visible_rect().size.y
 	panel.position = Vector2(CARD_MARGIN, screen_h - LEFT_TOP - panel.size.y)   # at the foot
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cards_ui.add_child(panel)
 	banzuke_view = TextureRect.new()
-	banzuke_view.position = Vector2.ONE * LEFT_PAD
-	banzuke_view.size = Vector2(sheet_w, sheet_h)
 	banzuke_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	banzuke_view.stretch_mode = TextureRect.STRETCH_SCALE
 	banzuke_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -407,7 +404,15 @@ func _build_banzuke_card() -> void:
 	focus_mat.set_shader_parameter("aspect", float(BANZUKE_PAGE.x) / BANZUKE_PAGE.y)
 	focus_mat.set_shader_parameter("focus", Vector4(0, 0, 1, 1))
 	banzuke_view.material = focus_mat
-	panel.add_child(banzuke_view)
+	# drawn live (the lit box moves) at twice its size on screen, the mipmapped sheet shrunk into it
+	banzuke_scroll = Unfurl.new()
+	banzuke_scroll.style = "kakejiku"
+	cards_ui.add_child(banzuke_scroll)
+	banzuke_scroll.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	var grow := panel.size * 0.06
+	banzuke_scroll.position = panel.position - grow
+	banzuke_scroll.size = panel.size + grow * 2.0
+	banzuke_scroll.set_page(banzuke_view, Vector2i(Vector2(sheet_w, sheet_h) * 2.0))
 
 	banzuke = TextBanzuke.new()
 	banzuke.english = true

@@ -443,7 +443,8 @@ icon on the top section in a near-white tint of the wrestler's hue.
 The stat card of the wrestler nearest the camera is on the right; on the left, the
 English text banzuke (`text_banzuke.gd` with `embedded`: drawn once off screen, column
 rects in `columns`) dimmed but for a box sliding onto that wrestler's column
-(`banzuke_focus.gdshader`, ringed in their tegata hue), and their tegata above it.
+(`banzuke_focus.gdshader`, ringed in their tegata hue), hung as a scroll (`unfurl.gd` kakejiku, drawn live
+with `set_page`) that unrolls as each side fades in and rolls up as it fades out, and their tegata above it.
 
 The kenshō parade, `res://sponsor_flag.tscn` (`sponsor_flag.gd`): one yobidashi per
 sponsor string, evenly round a circle just outside the bales, facing out and
@@ -462,10 +463,15 @@ Ground as the replay viewer's: bare dohyo, or `--venue=ID` with its light and cr
 figure and rig (`announcer_figure.gd`), kinematic: skin a random point on the wrestlers'
 gradient (`Style.memphis_skin`), cream robe, poses stand / move 1 / move 2 with the pole
 held to their right, `walk_pose(dist, dir, stride)` planting each foot as the other steps.
+By default (`--banners=posters`; `--banners=sponsors` or any `--flags` for the sponsors' banners above) they carry
+the league's posters as hanging scrolls on the crossbar (`unfurl_paper.gd`, unrolling one after another after the
+fade in, rolling up before the fade out): the world map's print, the English, kanji and picture banzuke, the ukiyo-e
+crowd banzuke (if `runs/ukiyoe/crowd/<pose>/crowd.png` exists) and the top of the order's ukiyo-e portrait, drawn
+off screen as the scene starts by `poster_pages.gd` (`make(kind)`, `made`); a `--shot` waits for them.
 
 Two banzuke posters, each drawn at a fixed page size in its own viewport
-(`--size=1800x2400`) and fitted to the window; `-- --shot=F:\abs\out.png` saves the
-page. `res://text_banzuke.tscn` is the printed sheet, in English by default; `-- --kanji` gives
+(`--size=1800x2400`) and hung as a scroll that unrolls (`unfurl.gd` kakejiku, `poster_from`; `--flat`: the
+page fitted flat to the window); `-- --shot=F:\abs\out.png` saves the page. `res://text_banzuke.tscn` is the printed sheet, in English by default; `-- --kanji` gives
 the kanji sheet: kanji only, East right / West
 left, top ranks at the outer edges, three tiers, column width, size and stroke weight
 (`banzuke_ink.gd`, FontVariation embolden) by rank; stable kanji (`kanji.json`
@@ -726,7 +732,7 @@ museum_bodies.json wrestler (the line, question and marks stay the interviewed s
 
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,
 print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]]
-[--zoom=Z] [--shot=F:\abs\out.png]`. The prints are per-band 2D signed distance PNGs in
+[--zoom=Z] [--shot=F:\abs\out.png] [--flat]`; one card curls in (`unfurl.gd` curl, `--flat` not). The prints are per-band 2D signed distance PNGs in
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
@@ -752,9 +758,11 @@ charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`;
 the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
 
-The unfurl (`unfurl.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print, portrait) as
-paper unrolling flat or rolling back up, a Control drawing in its own SubViewport world so 2D scenes can lay it
-over themselves (`texture`, `style`, `wear`; `unfurl()` / `furl()` in real time, `set_time(t)` from a show clock,
+The unfurl (`unfurl.gd`, `unfurl_paper.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print,
+portrait) as paper unrolling flat or rolling back up. `unfurl_paper.gd` is the paper, a Node3D for any world (the
+kenshō parade's scrolls; `progress_at(t, open_at[, close_at])` closed form, `max_width`, `top_stick`), lit as toon is;
+`unfurl.gd` a Control drawing one in its own SubViewport world so 2D scenes can lay it over themselves (`show_at`,
+`poster_from(vp)`: a scene's page copied mipmapped, then unrolled) (`texture`, `style`, `wear`; `unfurl()` / `furl()` in real time, `set_time(t)` from a show clock,
 or `progress` 0 rolled .. 1 flat). Live pages: `set_page(node, px[, live])` draws a Control (sized outright) or a
 whole show (world_map.tscn `embedded`, driven by its `set_show_time`) into a SubViewport every frame and unrolls that
 (no mipmaps: render it near the size it shows at). Closed form: the rolled part on an Archimedean spiral (`core`, `thickness`),
@@ -765,7 +773,8 @@ Lab: `res://unfurl_lab.tscn` `-- [--page=banzuke|kanji|focus|map|tegata|ukiyoe|F
 [--mount=M] [--progress=P] [--tilt=P,Y] [--yaw=RAD --pitch=RAD --zoom=K] [--set=uniform=v;...] [--clean]
 [--shot=F:\abs\out.png --at=S]`; space unfurl / furl, 1-4 style, P page, `[ ]` wear, `, .` step, drag orbit,
 middle-drag pan, wheel zoom, C resets the view (unfurl.gd `view_*`, `place_view`); `focus` is live (the dohyo-iri's highlight sliding over the banzuke),
-`map` the world map's print on its show clock. Not yet wired into the banzuke / tegata / map scenes.
+`map` the world map's print on its show clock. Used by the dohyo-iri, the banzukes, the map's print, the tegata lab
+and the kenshō parade.
 
 The Turing lab, `res://turing_lab.tscn` (`turing_lab.gd`), is an animated reaction-diffusion
 labyrinth for trying the look (the sim is `turing_field.gd`, which the versus screen uses too): a ring of HDR SubViewports each runs one
@@ -822,7 +831,10 @@ mouth, `world_props.gd` `portals`, a flat arch on the print), `--tunnel=HEIGHT[,
 `--paper` (P toggles) is the print: straight down (ortho), the map drawn by `world_paper.gdshader`
 as riso spot inks overprinted on paper (blue sea and shade, yellow / green / coral land, a
 navy key plate for contours, hatching and the frame), each off register, wobbled, thinned
-and starved as `banzuke_ink` / `tegata`, and the overlay through `banzuke_ink.gdshader`.
+and starved as `banzuke_ink` / `tegata`, and the overlay through `banzuke_ink.gdshader`. Started
+with `--paper` (no `--flat`) the print hangs as a hand scroll opening from the middle (`unfurl.gd` split), rolling up
+as each showing fades and opening on the next: the scene holds an embedded copy of itself drawn live (an embedded
+map never does this, so nothing nests); P, space and the arrows reach it.
 It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 (`sumo/worldgen.py` terrain, `sumo/worldnet.py` stables + subway):
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),

@@ -3,7 +3,7 @@ extends Control
 ##
 ##   -- [--wrestler=ID] | [--sheet [--only=a,b,...] [--cols=N]]
 ##      [--titles=Y,O] [--name-font=sans|brush] [--zoom=Z]
-##      [--shot=F:\abs\out.png]
+##      [--shot=F:\abs\out.png] [--flat]
 ##
 ## One card (the first roster wrestler by default), or `--sheet` for a grid of
 ## every roster wrestler (or `--only`). Prints come from data/tegata/ (run
@@ -11,9 +11,11 @@ extends Control
 ## step through wrestlers in single-card mode. The window fits the cards;
 ## `--zoom` scales it (default 2 for one card, 1 for a sheet). Ranks are the
 ## wrestler files' (banzuke_data.gd); `--titles` makes the top Y yokozuna and
-## next O ozeki, to see their seals.
+## next O ozeki, to see their seals. One card curls in as it is shown (unfurl.gd
+## "curl"; --flat: laid flat, as the sheet's are).
 
 const Style = preload("res://style.gd")
+const Unfurl = preload("res://unfurl.gd")
 const Roster = preload("res://roster_data.gd")
 const Tegata = preload("res://tegata.gd")
 
@@ -27,6 +29,7 @@ var _index := 0
 var _sheet := false
 var _cols := 6
 var _zoom := 0.0
+var _flat := false
 
 
 func _ready() -> void:
@@ -49,6 +52,8 @@ func _ready() -> void:
 			Tegata.name_face = arg.substr(12)
 		elif arg.begins_with("--zoom="):
 			_zoom = float(arg.substr(7))
+		elif arg == "--flat":
+			_flat = true
 		elif arg.begins_with("--cols="):
 			_cols = maxi(1, int(arg.substr(7)))
 	_ids = Array(only.split(",", false)) if only != "" else _roster()
@@ -96,6 +101,20 @@ func _build() -> void:
 	win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	win.content_scale_size = Vector2i(want)
 	win.size = Vector2i(want * zoom)
+	if not _sheet and not _flat:      # the one card curls in (unfurl.gd), drawn at the window's scale
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED     # its 3D view at the window's own pixels
+		var holder := Control.new()
+		holder.scale = Vector2.ONE * zoom
+		var t := Tegata.new()
+		holder.add_child(t)
+		var scroll := Unfurl.new()
+		scroll.style = "curl"
+		add_child(scroll)
+		scroll.set_page(holder, Vector2i(Tegata.CARD * zoom), false)
+		t.setup(str(ids[0]))
+		scroll.unfurl()
+		_shot_wait = maxf(_shot_wait, 1.6)
+		return
 	for i in ids.size():
 		var t := Tegata.new()
 		add_child(t)

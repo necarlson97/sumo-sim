@@ -7,7 +7,11 @@ extends Node3D
 ##
 ## --paper (P toggles) shows the print instead of the live view: the map seen
 ## straight down as a riso sheet in spot inks (world_paper.gdshader), the
-## overlay through banzuke_ink.gdshader.
+## overlay through banzuke_ink.gdshader. Started with --paper (and no --flat),
+## the print hangs as a hand scroll opening from the middle (unfurl.gd "split"),
+## rolling up as each showing fades and opening on the next: this scene then
+## only holds the scroll, the map inside it a second, embedded copy (an embedded
+## map never does this, so no copy within a copy); P, space and the arrows reach it.
 ##
 ## --param sets shader uniforms on the land and the sea (where they have one),
 ## e.g. --param=shadow_alpha=0,shade_alpha=0 to see what draws what.
@@ -38,6 +42,7 @@ signal finished
 const Style = preload("res://style.gd")
 const BanzukeData = preload("res://banzuke_data.gd")
 const Overlay = preload("res://world_map_overlay.gd")
+const Unfurl = preload("res://unfurl.gd")
 const Props = preload("res://world_props.gd")
 
 const MAP_SIZE := 100.0
@@ -86,6 +91,8 @@ var sheet: MeshInstance3D
 var props: Props
 var env: WorldEnvironment
 var paper := false
+var _scroll: Unfurl                # standalone --paper: the print as a scroll ...
+var _inner: Node3D                 # ... showing this, an embedded world_map
 var _ink_mat: ShaderMaterial
 
 const PAPER_SIZE := MAP_SIZE * 1.12      # the ortho camera's view height on the print
@@ -131,6 +138,10 @@ func _ready() -> void:
 				var p := kv.split("=")
 				if p.size() == 2:
 					params[p[0]] = float(p[1])
+	var args := show_args if embedded else OS.get_cmdline_user_args()
+	if not embedded and paper and not "--flat" in args:
+		_hold_scroll(args)
+		return
 	stables = BanzukeData.load_stables()
 	for st in stables:
 		stable_by_id[st["id"]] = st
@@ -363,7 +374,72 @@ func set_show_time(at: float) -> void:
 	_apply()
 
 
+## Standalone --paper: a scroll (unfurl.gd "split") holding an embedded copy of
+## this scene, the print, drawn live at the window's size; _process clocks both.
+func _hold_scroll(args: PackedStringArray) -> void:
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	var bg := ColorRect.new()
+	bg.color = Color("3b3637")
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(bg)
+	_scroll = Unfurl.new()
+	_scroll.style = "split"
+	ui.add_child(_scroll)
+	_inner = load("res://world_map.tscn").instantiate()
+	_inner.embedded = true
+	var keep := PackedStringArray()
+	for a in args:
+		if not (a.begins_with("--shot=") or a.begins_with("--at=")):
+			keep.append(a)
+	_inner.show_args = keep
+	_scroll.set_page(_inner, get_window().size)
+	if shot != "" and shot_at < 0.0:
+		shot_at = IDLE * 0.5
+
+
+## When the showing starts fading out (the scroll rolls up then).
+func fade_start() -> float:
+	return zoom_at() + ZOOM_TIME - FADE_TIME * 0.6
+
+
+## The next host (step -1: the one before), its showing from the start.
+func next_host(step := 1) -> void:
+	var i := 0
+	for k in stables.size():
+		if stables[k]["id"] == host_id:
+			i = k
+	host_id = str(stables[posmod(i + step, stables.size())]["id"])
+	overlay.start(host_id)
+	t = 0.0
+
+
+func _process_scroll(delta: float) -> void:
+	if _inner.overlay == null:
+		return
+	if shot_at >= 0.0:
+		t = shot_at
+	else:
+		t += delta * speed
+	if t >= _inner.show_length():
+		if _inner.fixed_host:
+			_inner.overlay.start(_inner.host_id)
+		else:
+			_inner.next_host()
+		t = 0.0
+	_inner.set_show_time(t)
+	_scroll.show_at(t, 0.0, _inner.fade_start())
+	if shot != "":
+		_shot_frames += 1
+		if _shot_frames == 8:
+			get_viewport().get_texture().get_image().save_png(shot)
+			get_tree().quit()
+
+
 func _process(delta: float) -> void:
+	if _inner:
+		_process_scroll(delta)
+		return
 	if embedded:
 		return
 	if shot_at < 0.0:
@@ -371,13 +447,10 @@ func _process(delta: float) -> void:
 	if t >= show_length() and shot_at < 0.0:
 		finished.emit()
 		if not fixed_host and not stables.is_empty():
-			var i := 0
-			for k in stables.size():
-				if stables[k]["id"] == host_id:
-					i = k
-			host_id = str(stables[(i + 1) % stables.size()]["id"])
-		overlay.start(host_id)
-		t = 0.0
+			next_host()
+		else:
+			overlay.start(host_id)
+			t = 0.0
 	_apply()
 	if shot != "":
 		_shot_frames += 1
@@ -398,6 +471,15 @@ func _apply() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _inner:
+		if event is InputEventKey and event.pressed:
+			match event.keycode:
+				KEY_SPACE: t = 0.0
+				KEY_P: _inner.set_paper(not _inner.paper)
+				KEY_RIGHT, KEY_LEFT:
+					_inner.next_host(1 if event.keycode == KEY_RIGHT else -1)
+					t = 0.0
+		return
 	if embedded:
 		return
 	if event is InputEventKey and event.pressed:
