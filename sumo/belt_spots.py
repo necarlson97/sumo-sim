@@ -27,22 +27,26 @@ import os
 import mujoco
 import numpy as np
 
+from sumo import limb_shape
+
 ENABLED = os.environ.get("SUMO_BELT_SIDE", "") not in ("", "0")
 
 THETAS = np.radians(np.arange(0.0, 151.0, 15.0))   # round the belt from the direction toward A
 LIFTS = np.radians([0.0, 30.0])                     # up from the belt's axis height
-CLEAR = 0.01        # m, a spot's hand sphere this clear of B's other colliders
+CLEAR = -0.02       # m, a spot's hand sphere this clear of B's other colliders (into flesh by 2 cm: at 1 cm clear B's new body
+                    # left the front shut whenever it moved, the label sent hands 120 deg round, 73 vs 83 of 120 won)
 KEEP = np.radians(30.0)
 LIFT_COST = 0.5     # x the lift (rad) added to a candidate's turn: the axis height preferred
 REACH_COST = np.pi  # a spot past A's arm reach: after every reachable one
 WIDE = 0.15         # m, the approach's waypoint out from the spot
 PATH_N = 6          # points tested along the hand's straight path
+CONE_SPLIT = 6      # capsules per cone limb (B on the new body)
 
 _CAPSULE, _SPHERE = int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_SPHERE)
 
 
 def colliders(env, skip_body: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """B's capsules and spheres (segment ends A, B (G, 3), radius R (G,)) but `skip_body`'s (the belt's)."""
+    """B's capsules, spheres and cone limbs (in CONE_SPLIT capsules) (segment ends A, B (G, 3), radius R (G,)) but `skip_body`'s (the belt's)."""
     m, d = env.model, env.data
     a, b, r = [], [], []
     for g in env.opp.geoms:
@@ -58,7 +62,16 @@ def colliders(env, skip_body: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         elif t == _SPHERE:
             a.append(c)
             b.append(c)
-        else:            # (boxes: the feet, far below the belt)
+        else:
+            e = limb_shape.ends(m, d, g)      # (a cone limb: thighs, shins, forearms; boxes, the feet, skipped)
+            if e is None:
+                continue
+            p0, p1, r0, r1 = e
+            for i in range(CONE_SPLIT):      # as capsules, each with the larger of its ends' radii
+                u0, u1 = i / CONE_SPLIT, (i + 1) / CONE_SPLIT
+                a.append(p0 + (p1 - p0) * u0)
+                b.append(p0 + (p1 - p0) * u1)
+                r.append(max(r0 + (r1 - r0) * u0, r0 + (r1 - r0) * u1))
             continue
         r.append(float(m.geom_size[g][0]))
     return np.array(a), np.array(b), np.array(r)

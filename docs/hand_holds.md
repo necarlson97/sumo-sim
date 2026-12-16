@@ -183,7 +183,12 @@ moved onto the belt for the policy, so helped episodes let go and go round). The
 follows the new spots. Untrained check (live latest 2026-12-14 23:4x, gate dials, unhelped, the label
 carried out as an oracle, `belt_label_carry`, 96 paired seeds 9000-9095): 62 -> 81 wins (+22 / -3);
 B of 190 kg and up 14 -> 27 of 36; share of hand-steps holding flesh 0.13 -> 0.02. The spots chosen
-(each hand's median over its episode): 0 degrees in 27%, 90-120 in 46%.
+(each hand's median over its episode): 0 degrees in 27%, 90-120 in 46%. Against B on the new body (2026-12-16;
+B's thighs, shins and forearms cones, read as `CONE_SPLIT` capsules each) the front had only 1-2 cm to spare and
+shut whenever B moved, so at the first `CLEAR` (1 cm) the label sent hands ~120 degrees round: 64 -> 73 of 120
+(each eval body as A, 24 seeds, B the gate's standing dummy). `CLEAR` -2 cm (the hand may sink 2 cm into B's
+flesh at the spot) brings the aim back to ~30 degrees: 64 -> 83 (+32 / -13), every body up, belt share up on
+every body, flesh 0.07-0.15 -> 0.01-0.02.
 
 drills_advanced's lift (since 2026-11-23) is the same idea taken further. Its arm help (the lift
 lab's plan, imitated) won 0 of 10 helped: both hands held the belt in 1 of 10, the policy's walk-in

@@ -6,7 +6,7 @@ behaviour A/B (runs/ab_queue/new_body: flesh-density girth, long arms, girdle), 
 
 Per episode (paired across models by body, type and seed): ok (the drill's success), ever (a hand held the belt
 at some step), t_belt (s to the first hold; the episode's length if never), share (steps with a hand on the
-belt), both (steps with both), press (N: A's own arms pressing on A's own trunk, mean over steps). The
+belt), both (steps with both), flesh (hand-steps holding B anywhere but the belt, of both hands'), press (N: A's own arms pressing on A's own trunk, mean over steps). The
 switches are the environment's ($SUMO_*), as the A/B queue sets them per row."""
 import argparse
 import json
@@ -52,7 +52,7 @@ def _body(a):
         arm = {m.geom(f"a_{g}_{s}").id for g in ("upper_arm", "forearm", "hand") for s in "lr"}
         trunk = {m.geom(f"a_{g}").id for g in ("abdomen", "mawashi", "chest")}
         belt = int(m.geom_bodyid[env.opp.mawashi_geom])
-        steps = on = both = 0
+        steps = on = both = flesh = 0
         t_first = None
         press = 0.0
         while True:
@@ -62,6 +62,7 @@ def _body(a):
             steps += 1
             on += any(held)
             both += all(held)
+            flesh += sum(g.active and g.body != belt for g in env.me.grips[:2])
             if any(held) and t_first is None:
                 t_first = env.t
             for c in range(d.ncon):
@@ -73,7 +74,8 @@ def _body(a):
                 break
         out.append({"body": name, "type": kind, "seed": int(seed), "ok": float(ladder.success(stage, term, trunc, info)),
                     "ever": float(t_first is not None), "t_belt": round(t_first if t_first is not None else env.t, 3),
-                    "share": round(on / steps, 4), "both": round(both / steps, 4), "press": round(press / steps, 2),
+                    "share": round(on / steps, 4), "both": round(both / steps, 4),
+                    "flesh": round(flesh / (2 * steps), 4), "press": round(press / steps, 2),
                     "helped": bool(getattr(st, "_helped", False))})
     return out
 
@@ -95,7 +97,7 @@ def main():
     jobs = [(b, name, hz, wz, a.model, a.n, types, a.wrestler) for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
     with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
         eps = [e for part in pool.map(_body, jobs) for e in part]
-    keys = ("ok", "ever", "t_belt", "share", "both", "press")
+    keys = ("ok", "ever", "t_belt", "share", "both", "flesh", "press")
     summary = {k: round(sum(e[k] for e in eps) / len(eps), 4) for k in keys}
     by = {}
     for e in eps:
