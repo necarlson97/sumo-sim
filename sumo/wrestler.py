@@ -1341,7 +1341,11 @@ class Wrestler:
         (w, x, y, z) sets the pelvis's whole orientation instead of yaw and pitch
         (the controller's pelvis pitch is still `pitch`): recover's leaned starts."""
         q = self.q_nom.copy()
+        g_set = {}                       # the shoulder girdle's angles, if given ("girdle_elev_l", ...: a shikiri start)
         for n, v in (joint_angles or {}).items():
+            if n.startswith("girdle_"):
+                g_set[n] = v
+                continue
             q[self.joint_names.index(n)] = v
         if noise and rng is not None:
             q += rng.uniform(-noise, noise, size=q.shape)
@@ -1356,8 +1360,11 @@ class Wrestler:
         d.qpos[r + 3:r + 7] = quat
         d.qvel[self.root_d:self.root_d + 6] = 0.0
         d.qvel[self.dadr] = 0.0
-        if self.g_qadr is not None:      # (the girdle at rest; plan() places it from the targets)
+        if self.g_qadr is not None:      # (the girdle at rest, or as given; plan() places it from the targets after)
             d.qpos[self.g_qadr] = d.qvel[self.g_dadr] = self.girdle_des[:] = 0.0
+            if g_set and self.girdle_on:
+                self.girdle_des[:] = [[g_set.get(f"{n}_{s}", 0.0) for n in girdle.NAMES] for s in "lr"]
+                d.qpos[self.g_qadr] = self.girdle_des
             self._chest_pose = None
         mujoco.mj_kinematics(self.m, d)
         # lowest point of any of our geoms (approx via AABB of geom spheres)

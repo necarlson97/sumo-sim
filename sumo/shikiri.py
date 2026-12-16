@@ -54,9 +54,24 @@ OTHER_CLEAR = 0.05             # m: anything else (knees, mawashi, forearms) at 
 # muscles are weakest for its weight). A wrestler about to spring is braced.
 HOLD_EFFORT = 1.0
 MARGIN = 0.03                  # m: centre of mass at least this far inside the soles' hull
+KNEE_OUT = 0.03                # m: each knee at least this far further out than its fist's surface (the common
+                               # shikiri: fists down in front between the knees; 2026-12-16, the user's call, after
+                               # the new body's narrow hips left fists ~47 cm out beside knees ~12 cm out)
 
 TABLE_PATH = os.environ.get("SUMO_SHIKIRI_TABLE") or \
     os.path.join(os.path.dirname(__file__), "..", "data", "shikiri_postures.json")
+
+
+
+def girdle_of(w, d) -> dict:
+    """The shoulder girdle's angles in d as set_pose's joint_angles keys ("girdle_elev_l", ...), {} without
+    one (switched off: B's PAST body). The table keeps them beside joint_list's angles: the arms' IK leans on
+    a protracted collarbone, and a start with it at rest put the fists ~15 cm wider (2026-12-16)."""
+    from . import girdle
+    if getattr(w, "g_qadr", None) is None or not w.girdle_on:
+        return {}
+    return {f"{n}_{s}": float(d.qpos[w.g_qadr[k][j]]) for k, s in enumerate("lr") for j, n in enumerate(girdle.NAMES)}
+
 
 # parameter vector: name, lo, hi (lengths x k)
 PARAMS = [("fx", -0.15, 0.45), ("fy", 0.0, 0.35), ("fz", 0.2, 0.75), ("yaw", 0.0, 0.6),
@@ -79,12 +94,13 @@ class Shikiri:
     com_ahead: float = 0.0          # m, centre of mass ahead of the ankles
     hand_clear: float = 0.0         # m, fists off the clay
     other_clear: float = 0.0        # m, lowest other non-sole geom off the clay
+    knee_out: float = 0.0           # m, knees further out than the fists' outer surfaces (KNEE_OUT)
     cost: float = 0.0
 
     def as_dict(self, k: float = 1.0) -> dict:
         return {"depth": self.depth, "got": round(self.got, 3), "margin": round(self.margin, 3),
                 "com_ahead": round(self.com_ahead, 3), "hand_clear": round(self.hand_clear, 3),
-                "other_clear": round(self.other_clear, 3), "pitch": round(self.pitch, 3),
+                "other_clear": round(self.other_clear, 3), "knee_out": round(self.knee_out, 3), "pitch": round(self.pitch, 3),
                 "params": {n: round(v / k if n in LENGTHS else v, 4) for n, v in self.params.items()},
                 "q": {n: round(v, 4) for n, v in self.q.items()}}
 
@@ -124,6 +140,9 @@ class ShikiriSolver:
         self.hands = [int(g) for g in w.arm_geoms[:2]]
         self.others = [int(g) for g in w.geoms if int(g) not in self.sole and int(g) not in self.hands]
         self.ankles = [w.joint_names.index(f"ankle_flex_{s}") for s in ("l", "r")]
+        self.knees = [int(w.jids[w.joint_names.index(f"knee_{s}")]) for s in ("l", "r")]
+        self.hand_r = float(max(m.geom_rbound[g] if m.geom_type[g] != mujoco.mjtGeom.mjGEOM_SPHERE
+                                else m.geom_size[g][0] for g in self.hands))
         self.ankle_hi = float(w.q_hi[self.ankles[0]])
         self.pel = w.b["pelvis"]
         self.feet = [w.b["foot_l"], w.b["foot_r"]]
@@ -187,7 +206,9 @@ class ShikiriSolver:
         pinned = float(np.sum(np.maximum(0.0, 0.05 - np.minimum(q - w.q_lo, w.q_hi - q))))
         reach = float(np.max(np.linalg.norm(ik.site_xpos[[w.site[e] for e in ("foot_l", "foot_r")]]
                                             - self._targets(p)[[FOOT_L, FOOT_R]], axis=1)))
-        return {"q": q, "height": -floor, "frac": -floor / self.ref if self.ref else 1.0, "lift": lift,
+        knee_y = min(abs(float(ik.xanchor[j][1])) for j in self.knees)        # (the pelvis is at y 0, yaw 0)
+        hand_y = max(abs(float(ik.geom_xpos[g][1])) for g in self.hands)
+        return {"q": q, "girdle": girdle_of(w, ik), "knee_out": knee_y - hand_y - self.hand_r, "height": -floor, "frac": -floor / self.ref if self.ref else 1.0, "lift": lift,
                 "margin": _hull_margin(sole[:, :2], com[:2]), "com_ahead": float(com[0]) - ankle_x,
                 "hand_clear": low(self.hands), "other_clear": low(self.others), "pinned": pinned,
                 "ankle": float(max(q[self.ankles])), "reach": reach}
@@ -204,6 +225,7 @@ class ShikiriSolver:
         lo, hi = HAND_CLEAR
         c += 40.0 * (max(0.0, lo - r["hand_clear"]) + max(0.0, r["hand_clear"] - hi))
         c += 40.0 * max(0.0, OTHER_CLEAR - r["other_clear"])
+        c += 40.0 * max(0.0, KNEE_OUT - r["knee_out"])           # fists inside the knees
         c += 20.0 * max(0.0, r["ankle"] - (self.ankle_hi - ANKLE_MARGIN))
         c += 20.0 * max(0.0, r["reach"] - 0.01)
         c += 10.0 * r["pinned"]
@@ -245,9 +267,9 @@ class ShikiriSolver:
         return self._make(depth, p, r, f)
 
     def _make(self, depth: float, p: dict, r: dict, f: float) -> Shikiri:
-        return Shikiri(depth=depth, params=p, q=dict(zip(self.w.joint_names, r["q"].tolist())),
+        return Shikiri(depth=depth, params=p, q={**dict(zip(self.w.joint_names, r["q"].tolist())), **r["girdle"]},
                        pitch=p["pitch"], got=r["frac"], margin=r["margin"], com_ahead=r["com_ahead"],
-                       hand_clear=r["hand_clear"], other_clear=r["other_clear"], cost=f)
+                       hand_clear=r["hand_clear"], other_clear=r["other_clear"], knee_out=r["knee_out"], cost=f)
 
     def refine(self, env, s: Shikiri, evals: int = 600, seconds: float = 3.0, seeds=(None, 0, 1, 2),
                seed: int = 0, verbose: bool = False) -> Shikiri:
@@ -405,6 +427,7 @@ def shikiri_pose(w) -> tuple[dict, float] | None:
         d2 = ((lh - np.log(w.body.height)) / sh) ** 2 + ((lm - np.log(w.body.mass)) / sm) ** 2
         b = bodies[int(np.argmin(d2))]
         q = {n: float(np.clip(b["q"][n], w.q_lo[i], w.q_hi[i])) for i, n in enumerate(w.joint_names)}
+        q.update({n: float(v) for n, v in b["q"].items() if n.startswith("girdle_")})   # (set_pose applies them)
         _CACHE[key] = (_lift_fists(w, q, float(b["pitch"])), float(b["pitch"]))
     return _CACHE[key]
 
@@ -418,6 +441,9 @@ def _lift_fists(w, q: dict, pitch: float) -> dict:
     elbows = [w.joint_names.index(f"elbow_{s}") for s in ("l", "r")]
     qv = np.array([q[n] for n in w.joint_names])
     r, h = w.root_q, 0.5 * pitch
+    if getattr(w, "g_qadr", None) is not None:        # the girdle as set_pose will put it
+        from . import girdle
+        ik.qpos[w.g_qadr] = [[q.get(f"{n}_{s}", 0.0) if w.girdle_on else 0.0 for n in girdle.NAMES] for s in "lr"]
     for _ in range(30):
         ik.qpos[r:r + 3] = 0.0
         ik.qpos[r + 3:r + 7] = (np.cos(h), 0.0, np.sin(h), 0.0)
@@ -427,4 +453,4 @@ def _lift_fists(w, q: dict, pitch: float) -> dict:
         if min(_geom_low(m, ik, g) for g in hands) - floor >= HAND_CLEAR[0] or                 qv[elbows[0]] >= w.q_hi[elbows[0]] - 0.05:
             break
         qv[elbows] += 0.05
-    return dict(zip(w.joint_names, qv.tolist()))
+    return {**q, **dict(zip(w.joint_names, qv.tolist()))}

@@ -105,7 +105,9 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_BELLY_DEPTH",                  # (body_density.BELLY_DEPTH: a deeper belly, the width kept; K[,LIFT], A only)
             "SUMO_LONG_ARMS",                    # (body_density.ARM_K: Drillis & Contini's arm, both wrestlers)
             "SUMO_GIRDLE",                       # (girdle.py, body_tune: the invisible collarbones, on the human body)
-            "SUMO_SHIKIRI_TABLE"]                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)
+            "SUMO_SHIKIRI_TABLE",                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)
+            "SUMO_CROUCH_TABLE",                 # (posture.TABLE_PATH: the crouch postures by hip height, e.g. the new body's)
+            "SUMO_BELT_SIDE"]                    # (Drills.belt_side, sumo/belt_spots.py: the belt drill's side grab)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")

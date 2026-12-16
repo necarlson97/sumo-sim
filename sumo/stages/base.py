@@ -53,9 +53,9 @@ def shikiri_for(w) -> tuple[dict, float]:
 
 
 def blend_pose(w, pose: dict, alpha: float) -> dict:
-    """Joint angles alpha of the way from the neutral stance to `pose`."""
+    """Joint angles alpha of the way from the neutral stance to `pose` (a shikiri's girdle angles from 0, rest)."""
     nominal = dict(zip(w.joint_names, w.q_nom))
-    return {n: (1 - alpha) * nominal[n] + alpha * v for n, v in pose.items()}
+    return {n: (1 - alpha) * nominal.get(n, 0.0) + alpha * v for n, v in pose.items()}
 
 
 # everything a locomotion stage can ask for, in the order the live viewer numbers them
