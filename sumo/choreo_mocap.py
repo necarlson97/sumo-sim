@@ -704,8 +704,11 @@ PROXY_ITERS = 40        #   segment or along a crease rather than tunnelling thr
 
 
 def _geom_sd(typ: int, size, R, c, x):
-    """Signed distance from x to a sphere / capsule / box geom's surface, and the outward
-    normal there (world)."""
+    """Signed distance from x to a sphere / capsule / box geom's surface, or a cone limb's (type 7, size its
+    limb_shape.cone, R / c its body's frame), and the outward normal there (world)."""
+    if typ == 7:                                            # cone limb (limb_shape: thighs, shins, forearms)
+        from . import limb_shape
+        return limb_shape.signed_distance(c + R[:, 2] * size[0], c + R[:, 2] * size[1], size[2], size[3], x)
     v = R.T @ (x - c)
     if typ == 2:                                            # sphere
         n = v
@@ -760,6 +763,10 @@ def _frame_geoms(m, fr, gids):
         Rb = np.zeros(9)
         mujoco.mju_quat2Mat(Rb, xquat[b])
         Rb = Rb.reshape(3, 3)
+        if int(m.geom_type[g]) == 7:                        # a cone limb: its limb_shape.cone in its body's frame
+            from . import limb_shape
+            out.append((7, np.array(limb_shape.cone(m, g)[:4]), Rb, xpos[b].copy()))
+            continue
         Rg = np.zeros(9)
         mujoco.mju_quat2Mat(Rg, m.geom_quat[g])
         out.append((int(m.geom_type[g]), m.geom_size[g].copy(), Rb @ Rg.reshape(3, 3), xpos[b] + Rb @ m.geom_pos[g]))
@@ -826,6 +833,7 @@ def hands_on_body(env, seq: "cg.TrackSequence", poser, sink: float = HAND_SINK, 
     per hand the share of frames inside, the deepest (cm), the stretches, and how far it moved
     the targets (cm, largest)."""
     import mujoco
+    from . import limb_shape
     m, w = env.model, env.me
     nb = m.nbody - 1
     env.reset(seed=0)
@@ -841,7 +849,7 @@ def hands_on_body(env, seq: "cg.TrackSequence", poser, sink: float = HAND_SINK, 
     for k, s in enumerate(("l", "r")):
         o = "r" if s == "l" else "l"
         skip = {m.geom(w.p + n).id for n in (f"hand_{s}", f"forearm_{s}", f"upper_arm_{s}", f"hand_{o}")}
-        gids = [g for g in w.geoms if g not in skip and int(m.geom_type[g]) in (2, 3, 6)]
+        gids = [g for g in w.geoms if g not in skip and (int(m.geom_type[g]) in (2, 3, 6) or limb_shape.cone(m, g))]
         G = [_frame_geoms(m, fr, gids) for fr in frames]
         at = np.array([r[3 * k:3 * k + 3] for r in reach])
         gap = np.array([min(_geom_sd(*g, at[t])[0] for g in G[t]) - clear for t in range(T)])

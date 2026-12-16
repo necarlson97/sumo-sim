@@ -110,7 +110,16 @@ plans re-searched, the drill uses neither); section 5's stills (`runs/body_chang
 test bugs and the yank beat fixed) and snapshot checks; section 4 in `runs/body_change/checks/sec4/`. Found and left
 open: with the girdle on, the elbows' swivel leaves a tightly folded arm's hand 16 cm off its target
 (`tests/test_elbow_swivel.py`, xfail); the resting upper arm presses up to 2 cm into the heaviest bellies, as
-`body_density.rest_arm` intends. Not yet: the choreo clips and belt spots on the eval bodies (section 2).
+`body_density.rest_arm` intends. Section 2's choreo clips (`runs/body_change/choreo/`, `measure.py`, `table.txt`: tiny / median / giant, old body
+against new): the three clips from video had been built on the old body (arm 0.603 m) and on the new one sent the head 41 cm
+and a hand 35-48 cm off in the shiko's crouch (the head from the new crouch table, the hand from the elbows' swivel); rebuilt
+on the new body (`mocap_clip.py`, shiko_2view's keys from its curves) and `hands_on_body` now counts the cone limbs (it
+skipped them: hands sank into the thighs unseen), the hands' targets now sit 0-4 cm in (12 cm at most, giant shiko_2view's
+left hand) and the feet land closer than on the old body; shiko_2view's head within 4-9 cm. Left: the front-only
+`shiko_mocap`'s head misses 26-53 cm in its deep crouch (its fit leans the trunk 3-20 deg, the new crouch table 66 deg at
+that depth; the merged shiko_2view is the clip to use); the built-in clips' hand targets overshoot reach 5-10 cm more
+(their pose units scale with the longer arm's box) and chiri's hands sit inside a quarter of the time (3-8 cm). No stage
+trains on the video clips yet. The belt spots are another session's (B on the new body).
 
 ## 8. Wrestler B and the old body
 
