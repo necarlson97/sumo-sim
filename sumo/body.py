@@ -329,7 +329,7 @@ def scene_xml(cfg: SimConfig, spec: SceneSpec, athletes: list[Athlete] | None = 
         x = -1.0 if i == 0 else 1.0
         yaw = 0.0 if i == 0 else np.pi
         ath = athletes[i] if athletes else Athlete(body=cfg.body)
-        rgba = (*ath.skin, 1) if ath.skin else (0.85, 0.65, 0.5, 1) if i == 0 else (0.7, 0.55, 0.45, 1)
+        rgba = (*ath.skin, 1) if ath.skin else (1.0, 0.671, 0.541, 1) if i == 0 else (0.722, 0.588, 0.918, 1)  # Memphis skins
         wrestlers.append(wrestler_xml(prefix, ath.body, (x if spec.n_wrestlers > 1 else 0, 0, 0), yaw, rgba,
                                       ath.belt, ath.mods.hand_friction, ath.mods.foot_friction, ath.mods, extra))
         acts.append(_actuators(prefix))

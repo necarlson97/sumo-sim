@@ -394,9 +394,10 @@ def assign_ages(rng, wrestlers: list[dict]):
         w.clear()
         w.update(items[:at] + [("starting_age", draw_starting_age(rng)), ("sim_years", 0.0)] + items[at:])
 
-# Monk Skin Tone scale (Google / Ellis Monk), light to dark.
-SKIN_GRADIENT = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
-                 "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
+# The wrestlers' Memphis skin hues (godot_viewer/style.gd MEMPHIS_SKIN, kept the same): a new
+# wrestler's "skin_rgb" is a point along it, which the viewer draws as is.
+SKIN_GRADIENT = ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
+                 "#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]
 
 
 # ---------------------------------------------------------------------- career stats

@@ -26,11 +26,8 @@ const SKY_TOP := Color(0.80, 0.84, 0.95)
 const FONT_NAMES := ["Poppins", "Montserrat", "Nunito Sans", "Nunito", "Lato", "Inter", "Liberation Sans", "DejaVu Sans"]
 const TRAIT_HUES := [LILAC, MINT, PEACH, SKY, BUTTER]
 
-# Skin: each wrestler's tone from the roster (a point t along the Monk scale,
-# MONK below mirrors SKIN_GRADIENT in sumo/roster.py) is redrawn at the same t
-# along a Memphis gradient of hues; their mawashi is its complement.
-const MONK := ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
-	"#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
+# Skin: each wrestler's tone from the roster is a point along this Memphis gradient of
+# hues (SKIN_GRADIENT in sumo/roster.py mirrors it); their mawashi is its complement.
 const MEMPHIS_SKIN := ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
 	"#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]
 const MIN_HUE_GAP := 0.12     # hue turns kept between two wrestlers in a bout
@@ -545,20 +542,22 @@ static func flush_core(mi: MeshInstance3D, gname: String) -> void:
 
 # ---------------------------------------------------------------------- skin
 
-## Where along the Monk scale `c` lies, 0 (lightest) .. 1 (darkest).
-static func monk_t(c: Color) -> float:
+## Where along the Memphis skin gradient `c` lies (its nearest point), 0 .. 1. A roster
+## skin sits on it exactly; any other colour (a replay recorded before 2026-12-16, when
+## skins were realistic tones) lands on its nearest Memphis hue.
+static func memphis_t(c: Color) -> float:
 	var best := INF
 	var best_t := 0.5
-	for i in MONK.size() - 1:
-		var a := Color(MONK[i])
-		var b := Color(MONK[i + 1])
+	for i in MEMPHIS_SKIN.size() - 1:
+		var a := Color(MEMPHIS_SKIN[i])
+		var b := Color(MEMPHIS_SKIN[i + 1])
 		var ab := Vector3(b.r - a.r, b.g - a.g, b.b - a.b)
 		var ac := Vector3(c.r - a.r, c.g - a.g, c.b - a.b)
 		var u := clampf(ac.dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
 		var d := (ac - ab * u).length_squared()
 		if d < best:
 			best = d
-			best_t = (i + u) / (MONK.size() - 1)
+			best_t = (i + u) / (MEMPHIS_SKIN.size() - 1)
 	return best_t
 
 
@@ -675,7 +674,7 @@ static func recolor(data: Dictionary) -> void:
 			continue
 		var prefix := gname.trim_suffix("head")
 		var rgba: Array = g["rgba"]
-		var skin := memphis_skin(monk_t(Color(rgba[0], rgba[1], rgba[2])))
+		var skin := memphis_skin(memphis_t(Color(rgba[0], rgba[1], rgba[2])))
 		if sized.has(prefix):
 			skin = sized[prefix]
 		if is_prop(data, prefix):

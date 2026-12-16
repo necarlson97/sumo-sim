@@ -10,9 +10,9 @@
   "height_z": 0.682,
   "weight_z": 1.814,
   "skin_rgb": [
-    0.956,
-    0.912,
-    0.867
+    1.0,
+    0.709,
+    0.542
   ],
   "tags": {
     "height": "height_tall",

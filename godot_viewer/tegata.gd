@@ -91,7 +91,7 @@ static func hue_for(w: Dictionary) -> Color:
 	var rgb: Array = w.get("skin_rgb", [])
 	if rgb.size() < 3:
 		return Style.CORAL
-	return Style.memphis_skin(Style.monk_t(Color(rgb[0], rgb[1], rgb[2])))
+	return Style.memphis_skin(Style.memphis_t(Color(rgb[0], rgb[1], rgb[2])))
 
 
 func setup(id: String) -> void:
