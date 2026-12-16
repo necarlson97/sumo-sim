@@ -29,7 +29,7 @@ import os
 
 import numpy as np
 
-from . import baked
+from . import baked, body_density
 
 _V = baked.get("SUMO_CONE_LIMBS")
 PARTS = ("thigh", "shin", "forearm")
@@ -48,7 +48,7 @@ _RINGS, _AROUND = 6, 24   # the mesh: rings per end's hemisphere, points round e
 
 
 def enabled(prefix: str) -> bool:
-    return _V not in ("", "0") and (prefix != "b_" or _V == "both")
+    return _V not in ("", "0") and (prefix != "b_" or _V == "both" or body_density.B_NEW)
 
 
 def ansur_r(what: str, height: float, mass: float) -> float:

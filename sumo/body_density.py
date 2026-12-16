@@ -44,7 +44,11 @@ def _blend(var: str, default: float = 0.0) -> float:
 # body's), for easing the girth in under a trained policy. `$SUMO_GIRTH_B` sets wrestler B's apart (default: A's):
 # B's frozen policies learned on the default body.
 BLEND = _blend("SUMO_DENSITY_GIRTH")
-BLEND_B = _blend("SUMO_GIRTH_B", BLEND)
+# `$SUMO_B_NEW_BODY` (2026-12-16, docs/body_change_checklist.md section 8; off until B's dummies are judged on it):
+# wrestler B built and tuned exactly as A (girth, belly, shoulder drop, belt cloth, cone limbs; body_tune.HUMAN, the
+# girdle free), for B's dummies learned on the new body (runs/dummies/new_body). Off: B the old body, PAST.
+B_NEW = os.environ.get("SUMO_B_NEW_BODY", "") not in ("", "0")
+BLEND_B = BLEND if B_NEW else _blend("SUMO_GIRTH_B", BLEND)
 ENABLED = BLEND > 0.0 or BLEND_B > 0.0
 
 
@@ -61,7 +65,7 @@ CHEST_AXIS_Z = 0.13                          # x k, the chest capsule's axis ove
 
 
 def shoulder_dropped(prefix: str) -> bool:
-    return _DROP not in ("", "0") and (prefix != "b_" or _DROP == "both")
+    return _DROP not in ("", "0") and (prefix != "b_" or _DROP == "both" or B_NEW)
 
 
 def shoulder_z(prefix: str) -> float:

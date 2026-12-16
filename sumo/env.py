@@ -16,7 +16,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-from . import limb_shape, roster
+from . import body_density, limb_shape, roster
 from .body import EFFECTORS, scene_xml
 from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FIELDS, TRAIT_FIELDS, Athlete,
                       Modifiers, feel_noise)
@@ -637,7 +637,7 @@ class SumoEnv(gym.Env):
         self._dof_damping0 = m.dof_damping.copy()      # (body.py's, before any tune's)
         self._jnt_range0 = m.jnt_range.copy()          # (likewise)
         for i, w in enumerate(self.wrestlers):
-            self.set_tune(i, PAST if i > 0 else w.tune)
+            self.set_tune(i, PAST if i > 0 and not body_density.B_NEW else w.tune)   # ($SUMO_B_NEW_BODY: B as A)
         self._tune0 = [w.tune for w in self.wrestlers]
         # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
         # summed over the control step's physics steps; geom / body -> which of the two

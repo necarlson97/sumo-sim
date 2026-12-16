@@ -73,7 +73,7 @@ BELT_CLOTH = float(_BC_THICK) if _BC_THICK else 0.02      # m
 
 
 def belt_cloth(prefix: str) -> float:
-    return BELT_CLOTH if _BELT_CLOTH not in ("", "0") and (prefix != "b_" or _BELT_CLOTH == "both") else 0.0
+    return BELT_CLOTH if _BELT_CLOTH not in ("", "0") and (prefix != "b_" or _BELT_CLOTH == "both" or body_density.B_NEW) else 0.0
 
 
 PELVIS_HEIGHT = 0.98   # m, waist root above ground in neutral stance (for 1.80 m)
