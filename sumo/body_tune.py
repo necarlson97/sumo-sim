@@ -56,6 +56,9 @@ class BodyTune:
     # each leg's six joints together, the foot placed by the hip and knee, turned by the ankle and the leg's swing.
     # Off: the IK is as before, to the bit
     leg_ik: bool = False
+    # an arm folded onto its elbow's stop and left more than ARM_TOL off its hand's target is solved again from forward-folded
+    # starts (Wrestler._arm_reseed; 2026-12-16): the girdle's lift held such arms at their stops. Off: the IK as before, to the bit
+    arm_reseed: bool = False
     # the shoulder girdle placed from the hands' targets (sumo/girdle.py; 2026-12-14), where the body has one
     # ($SUMO_GIRDLE builds it into both wrestlers). Off: held at rest, the body as without it
     girdle: bool = False
@@ -76,6 +79,8 @@ _ELBOW_SWIVEL = baked.get("SUMO_ELBOW_SWIVEL") not in ("", "0")
 _LEG_IK = baked.get("SUMO_LEG_IK") not in ("", "0")
 # The shoulder girdle (2026-12-14, sumo/girdle.py): behind $SUMO_GIRDLE until its A/B decides.
 _GIRDLE = baked.get("SUMO_GIRDLE") not in ("", "0")
+# the arms' re-seed (Wrestler._arm_reseed; docs/body_pipeline.md "The arms' re-seed")
+_ARM_RESEED = baked.get("SUMO_ARM_RESEED") not in ("", "0")
 # The neck's extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the
 # opponent from a deep crouch): behind $SUMO_NECK_EXT until the new body's A/B decides.
 _NECK_EXT = baked.get("SUMO_NECK_EXT") not in ("", "0")
@@ -98,6 +103,7 @@ HUMAN = BodyTune(
     elbow_swivel=_ELBOW_SWIVEL,
     leg_ik=_LEG_IK,
     girdle=_GIRDLE,
+    arm_reseed=_ARM_RESEED,
     ranges={"neck_flex": (-1.40, 0.90)} if _NECK_EXT else {},
 )
 

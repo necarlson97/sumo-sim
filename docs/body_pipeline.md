@@ -65,6 +65,23 @@ the shoulders 17% of wind-up steps against 32% and 32% of drive steps against 41
 17, with 101 counted blows against 87 (median travel 0.27 m against 0.17); the drills_advanced gate's episodes
 (144 seeds, unassisted) won 53 either way, 14 seeds gained and 14 lost.
 
+## The arms' re-seed (2026-12-16)
+
+With the girdle on, a hand asked up past the face folds its arm onto two stops as the target passes close by the
+shoulder (elbow 2.6, shoulder flex -1.0: the arm swung back), and the girdle's lift toward the hand keeps the target
+too near for the IK's gradient ever to swing the arm forward again: the hand stays ~16 cm off a target it can reach,
+for good, at any swivel (without the girdle the distance grows back and the arm escapes). `runs/swivel_bug/` has it
+with the pelvis pinned (replays e / f / g: girdle on, off, on with the re-seed; `record.py --pin | --reseed`).
+`BodyTune.arm_reseed` (`Wrestler._arm_reseed`, after the plan): an arm with its elbow within `ARM_FOLD_EDGE` of the
+stop and its hand more than `ARM_TOL` (3 cm) off is solved again, its four joints alone, from each of `ARM_SEEDS`
+(forward folds and an arm up), and of the solves that reach the target the one nearest the planned arm is kept;
+none reaching, the plan stands. Keeping any solve that came nearer reshuffled arms whose target lay inside the folded
+arm's reach and switched between far-apart solves plan to plan (82 re-seeds in one episode). It fires on ~0.2-0.5%
+of the live policy's plans, ~0.3% of the run time. Untrained (drills_advanced snapshot 2026-12-16, the gates of nine
+stages, 650 paired episodes, `runs/probe/arm_reseed`): 2 gained, none lost, 169 episodes re-seeded. Baked in the same
+day without an A/B (`sumo/baked.py` `SUMO_ARM_RESEED`, "0" turns it off; runs from before it replay without): on the
+`HUMAN` tune (wrestler A, and B where it is built on the new body), never on `PAST`.
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |

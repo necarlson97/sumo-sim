@@ -27,6 +27,7 @@ BAKED = {
     "SUMO_ELBOW_SWIVEL": ("1", "0"),             # body_tune.HUMAN.elbow_swivel
     "SUMO_LEG_IK": ("1", "0"),                   # body_tune.HUMAN.leg_ik
     "SUMO_NECK_EXT": ("1", "0"),                 # body_tune.HUMAN ranges: the neck to 80 deg
+    "SUMO_ARM_RESEED": ("1", "0"),               # body_tune.HUMAN.arm_reseed (baked on its own 2026-12-16, no trial)
     "SUMO_SHIKIRI_TABLE": (os.path.join(_DATA, "shikiri_postures_newbody3.json"),
                            os.path.join(_DATA, "shikiri_postures.json")),
     "SUMO_CROUCH_TABLE": (os.path.join(_DATA, "crouch_postures_new_body.json"),

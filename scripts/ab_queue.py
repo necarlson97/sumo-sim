@@ -97,6 +97,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_SHOULDER_DROP",                # (body_density.shoulder_z: shoulders at 0.806 H; 1: A only, both)
             "SUMO_KEEP_HEIGHT",                  # (body.length_scale: Leggy / stumpy legs hold the stated height)
             "SUMO_NECK_EXT",                     # (body_tune.HUMAN ranges: the neck extends to 80 deg)
+            "SUMO_ARM_RESEED",                   # (body_tune.HUMAN.arm_reseed: the arms re-seeded off a folded stop, Wrestler._arm_reseed)
             "SUMO_HIP_NARROW",                   # (body_density.HIP_HALF: hip joints 0.10 H apart, feet where they stood)
             "SUMO_DUMMY_DIR",                    # (stages.bout.find_policy: B's dummies from frozen copies, <dir>/<stage>.zip)
             "SUMO_HIP_ABD_SHIFT",                # (body_density.HIP_ABD_SHIFT: narrow hips' abduction end opened by their neutral offset)

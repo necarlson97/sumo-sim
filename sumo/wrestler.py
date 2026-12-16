@@ -217,6 +217,19 @@ SWIVEL_RANGE = 1.2                      # rad per unit
 SWIVEL_OUT = 0.3                        # the zero's tilt: down + this x outward, before normalizing
 SWIVEL_GAIN = 0.5                       # share of the elbow's error closed per IK iteration (nullspace)
 SWIVEL_EDGE = 0.02                      # rad: a joint this near a limit stops the swivel (its clamp leaves the nullspace)
+# The arms' re-seed (2026-12-16, BodyTune.arm_reseed). With the girdle on, a hand asked up past the face folds its arm
+# onto two stops (elbow 2.6, shoulder flex -1.0, the arm swung back) as the target passes close by the shoulder, and
+# the girdle's lift toward the hand keeps the target too near for the gradient ever to swing the arm forward again:
+# the hand stays ~16 cm off a target it can reach for good (runs/swivel_bug: pinned replays e / f, seeds.py). Without
+# the girdle the distance grows back and the arm escapes. So an arm with its elbow at the stop and its hand more than
+# ARM_TOL off is solved again (its four joints alone, ARM_ITERS damped steps) from each of ARM_SEEDS, and of the solves
+# that reach the target the one nearest the planned arm kept; the plans after it track from there. (Keeping any solve
+# that came nearer reshuffled arms whose target was inside the folded arm's reach, unreachable from any start, and
+# switched between far-apart solves plan to plan: 82 re-seeds in one drills_advanced episode, runs/probe/arm_reseed.)
+ARM_TOL = 0.03          # m: a hand this far off its target ...
+ARM_FOLD_EDGE = 0.05    # rad: ... with its elbow this near its folded stop is re-seeded
+ARM_ITERS = 20
+ARM_SEEDS = np.array([(1.2, 0.6, -0.8, 2.2), (1.2, 0.6, 0.8, 2.2), (2.0, 1.0, 0.0, 1.6)])   # flex, abd, rot, elbow
 
 
 def rotz(a: float) -> np.ndarray:
@@ -809,6 +822,8 @@ class Wrestler:
         if q0 is not None and self._legs_missed(q, sites):
             self._ik_iterate(q0, R_des, sites, bodies, True)
             self.q_des = q0[:-1].copy()
+        if self.tune.arm_reseed:
+            self._arm_reseed(sites)
 
     def _ik_iterate(self, q: np.ndarray, R_des: np.ndarray, sites: list, bodies: list, legs: bool):
         """plan()'s IK_ITERS damped least-squares steps on the scratch, q (joints + the padding slot) updated in
@@ -848,6 +863,50 @@ class Wrestler:
             np.minimum(np.maximum(qj, self.q_lo, out=qj), self.q_hi, out=qj)
             if self.hip_env is not None:              # (the hips' own ends at the planned flexion / abduction)
                 self.hip_env.clamp_ik(qj)
+
+    def _arm_reseed(self, sites: list):
+        """Each arm folded onto its elbow's stop and its hand more than ARM_TOL off: its four joints solved again from
+        ARM_SEEDS on the scratch (the rest of q_des and the girdle as planned); of the solves that bring the hand within
+        ARM_TOL, the one nearest the arm's planned joints is kept (none: the plan stands, a target nearer the shoulder
+        than the folded arm reaches being out of reach whatever the start)."""
+        m, ik = self.m, self._ik
+        q = self.q_des
+        hit = False
+        for k in (0, 1):
+            loc = self._ik_loc[k][:4]
+            if q[loc[3]] < self.q_hi[loc[3]] - ARM_FOLD_EDGE:
+                continue
+            if not hit:
+                ik.qpos[self.qadr] = q
+                mujoco.mj_kinematics(m, ik)
+                hit = True
+            miss = float(np.linalg.norm(self.targets_local[k] - ik.site_xpos[sites[k]]))
+            if miss <= ARM_TOL:
+                continue
+            lo, hi, adr, dofs = self.q_lo[loc], self.q_hi[loc], self.qadr[loc], self._ik_dofs[k][:4]
+            best, best_q = np.inf, None
+            for seed in ARM_SEEDS:
+                qa = np.minimum(np.maximum(seed, lo), hi)
+                for _ in range(ARM_ITERS):
+                    ik.qpos[adr] = qa
+                    mujoco.mj_kinematics(m, ik)
+                    mujoco.mj_comPos(m, ik)
+                    mujoco.mj_jacSite(m, ik, self._jac_buf[k], None, sites[k])
+                    J = self._jac_buf[k][:, dofs]
+                    e = self.targets_local[k] - ik.site_xpos[sites[k]]
+                    dq = J.T @ np.linalg.solve(J @ J.T + self._eye_lam, e)
+                    qa = np.minimum(np.maximum(qa + np.minimum(np.maximum(dq, -self.ik_step), self.ik_step), lo), hi)
+                ik.qpos[adr] = qa
+                mujoco.mj_kinematics(m, ik)
+                if float(np.linalg.norm(self.targets_local[k] - ik.site_xpos[sites[k]])) <= ARM_TOL:
+                    gap = float(np.abs(qa - q[loc]).sum())       # (the nearest of the solves: no jumping between them)
+                    if gap < best:
+                        best, best_q = gap, qa
+            if best_q is not None:
+                q[loc] = best_q
+            ik.qpos[adr] = q[loc]
+        if hit:
+            mujoco.mj_kinematics(m, ik)
 
     def _legs_missed(self, q: np.ndarray, sites: list) -> bool:
         """Does the plan `q` leave a foot more than LEG_TOL off a target within LEG_REACH of its leg? (the scratch
