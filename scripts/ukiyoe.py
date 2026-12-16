@@ -12,20 +12,25 @@ reference print. Drawing conventions (see docs/ukiyoe.md):
     small filled circle     a region seed: a preset colour picks a material (MATERIALS: magenta or
                             orange skin, cyan mawashi, black hair, white background); any other
                             colour is a region printed in that colour (light grey salt)
-    anything else           ignored (the reference image)
+    anything else           ignored (the reference image, and anything off the page: spare copies)
+
+A pose comes in up to three drawings, <pose>_light, <pose>_median and <pose>_heavy, each drawn for one
+roster body (TEMPLATE_BODIES: the lightest, the median, the heaviest wrestler). Each wrestler is fitted
+from the template nearest their weight, so no body is stretched further than halfway to the next one.
 
 Every point of the drawing is skinned to the bones (weights by distance in units of each bone's
 own half width, measured off the ink). A wrestler's drawing scales lengths by height and each
-bone's widths by its girth (body.py's BUILD_LEAN / BUILD_MASSIVE against the median build); arms
+bone's widths by its girth (body.py's BUILD_LEAN / BUILD_MASSIVE against the template's body); arms
 and legs move out with the shoulders and hips. Then the ink is drawn as tapered strokes, and the
 colour blocks are flood-filled from the ink (each free end bridged to a line within 2 CLOSE), each
 printed slightly off register.
 
-    .venv\\Scripts\\python.exe scripts\\ukiyoe.py [--pull] [--drawing median_test]
-        [--wrestlers extremes | all | id,id] [--seed X,Y=material ...] [--scale 3]
+    .venv\\Scripts\\python.exe scripts\\ukiyoe.py [--pull] [--drawing salt | salt_median]
+        [--wrestlers extremes | all | id,id] [--seed [VARIANT:]X,Y=material ...] [--scale 3]
 
 --pull fetches every drawing in the Drive folder as SVG into runs/ukiyoe/src/ (through .venv-voice,
-which has the Drive client). Writes runs/ukiyoe/<drawing>/: <wrestler>.png, sheet.png, check.png
+which has the Drive client). --drawing names a pose (its templates) or one drawing. Writes
+runs/ukiyoe/<pose>/: <wrestler>.png, sheet.png (each labelled with its template), check_<variant>.png
 (bones, the skinning's dominant bone per point, ends: green snapped, blue joined, red free).
 """
 from __future__ import annotations
@@ -63,6 +68,7 @@ JOINED = 0.75        # drawing units: an end this near another line counts as me
 CLOSE = 4.0          # drawing units: a free end bridges a gap up to twice this to the nearest line, for the fills
 SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
 REACH = 15.0         # skinning: drawing units, the most a bone's pull spreads past its flesh per unit
+MIN_BONE = 8         # bone points closer than this (a doubled click) merge
 PAD = 0.15           # share of the drawing's width (each side) and height (on top) added round the page
 MISREG = 0.5         # drawing units, each colour block's register offset
 
@@ -79,6 +85,11 @@ BELT_TO_PAPER = 0.10
 MATERIALS = [("mawashi", "#00ffff"), ("hair", "#000000"), ("bg", "#ffffff"), ("skin", "#ff00ff"),
              ("skin", "#ff9900")]
 BASE = ["bg", "skin", "mawashi", "hair"]   # label order; seeds of other colours follow, as "#rrggbb"
+
+# the body each template of a pose is drawn for (roster wrestlers: lightest, median, heaviest)
+TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
+                   "median": (183.5, 155.6),      # the roster's median
+                   "heavy": (188.5, 235.6)}       # gilded_throne
 
 # girth key per bone segment: spine (pelvis->chest, chest->neck, neck->head), arm, leg
 SPINE_KEYS = ["abdomen", "chest", None]
@@ -225,7 +236,10 @@ class Drawing:
             fill = re.search(r'fill="(#[0-9a-fA-F]{6})"', tag)
             fill_op = re.search(r'fill-opacity="([\d.]+)"', tag)
             subs = [_dedupe(np.array(s)) for s in flatten(m.group(1))]
-            subs = [s for s in subs if len(s) >= 2]
+            # only what is on the page: spare copies parked off it are left out
+            subs = [s for s in subs if len(s) >= 2 and 0 <= s[:, 0].mean() <= vb[2] and 0 <= s[:, 1].mean() <= vb[3]]
+            if not subs:
+                continue
             if stroke:
                 col = hex_rgb(stroke.group(1))
                 width = float((re.search(r'stroke-width="([\d.]+)"', tag) or [0, 1])[1])
@@ -366,6 +380,13 @@ def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
                 b = b[::-1]                                 # shoulder / hip first
             side = "l" if b[:, 0].mean() < spine[:, 0].mean() else "r"
             out[f"{kind}_{side}"] = b
+    for k, c in out.items():
+        # a point within MIN_BONE of the one before is a doubled click, not a bone
+        keep = [c[0]]
+        for q in c[1:]:
+            if np.linalg.norm(q - keep[-1]) >= MIN_BONE:
+                keep.append(q)
+        out[k] = np.array(keep) if len(keep) >= 2 else c[[0, -1]]
     if len(out) != 5:
         raise SystemExit("couldn't tell the bone chains apart (two arms, two legs either side of the spine)")
     return out
@@ -422,12 +443,13 @@ def girth(build: float) -> dict[str, float]:
     return {k: (1 - t) * BUILD_LEAN[k] + t * BUILD_MASSIVE[k] for k in BUILD_LEAN}
 
 
-def body_pose(dr: Drawing, height_cm: float, weight_kg: float, ref=(183.5, 155.6)):
-    """Joints and per-bone width scales for a body, the drawing being the reference body `ref`."""
+def body_pose(dr: Drawing, height_cm: float, weight_kg: float, ref=TEMPLATE_BODIES["median"], unit: float = 1.0):
+    """Joints and per-bone width scales for a body, the drawing being the reference body `ref`; `unit`
+    scales the whole figure (templates drawn at different sizes put on one scale)."""
     lo, _, hi = PopulationConfig().weight_kg
     g, g0 = girth((weight_kg - lo) / (hi - lo)), girth((ref[1] - lo) / (hi - lo))
     ratio = {k: g[k] / g0[k] for k in g}
-    k = height_cm / ref[0]
+    k = height_cm / ref[0] * unit
     origin = np.array([dr.centre, dr.ground])
     sc = lambda p: origin + (p - origin) * k
     joints = {"spine": sc(dr.chains["spine"])}
@@ -442,7 +464,8 @@ def body_pose(dr: Drawing, height_cm: float, weight_kg: float, ref=(183.5, 155.6
     for name, chain in dr.chains.items():
         keys = SPINE_KEYS if name == "spine" else ARM_KEYS if name.startswith("arm") else LEG_KEYS
         for i in range(len(chain) - 1):
-            widths[(name, i)] = k * (ratio[keys[i]] if keys[i] else 1.0)
+            key = keys[min(i, len(keys) - 1)]       # a chain with more points: the last key goes on
+            widths[(name, i)] = k * (ratio[key] if key else 1.0)
     return joints, widths
 
 
@@ -776,67 +799,100 @@ def pick(spec: str) -> list[dict]:
     return [by[i] for i in ids]
 
 
+def templates(name: str) -> dict[str, str]:
+    """variant -> drawing name: a pose's templates, or the one drawing named (as its median)."""
+    found = {v: f"{name}_{v}" for v in TEMPLATE_BODIES if os.path.exists(os.path.join(SRC, f"{name}_{v}.svg"))}
+    if found:
+        return found
+    m = re.match(r"(.+)_(" + "|".join(TEMPLATE_BODIES) + ")$", name)
+    return {m.group(2) if m else "median": name}
+
+
+def nearest_template(variants, weight_kg: float) -> str:
+    return min(variants, key=lambda v: abs(TEMPLATE_BODIES[v][1] - weight_kg))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pull", action="store_true", help="fetch the Drive drawings first")
-    ap.add_argument("--drawing", default="median_test")
+    ap.add_argument("--drawing", default="salt", help="a pose (its _light / _median / _heavy) or one drawing")
     ap.add_argument("--wrestlers", default="extremes")
-    ap.add_argument("--seed", action="append", default=[], help="X,Y=material, in drawing units (extra seeds)")
+    ap.add_argument("--seed", action="append", default=[],
+                    help="[VARIANT:]X,Y=material, in drawing units (extra seeds; no variant: every template)")
     ap.add_argument("--scale", type=float, default=3.0, help="pixels per drawing unit")
     args = ap.parse_args()
     if args.pull:
         pull()
-    path = os.path.join(SRC, args.drawing + ".svg")
-    dr = Drawing(path)
-    extra = []
-    for s in args.seed:
-        xy, mat = s.split("=")
-        extra.append((np.array([float(v) for v in xy.split(",")]), mat))
-    out = os.path.join(OUT, dr.name)
+    tpl = templates(args.drawing)
+    pose = args.drawing
+    out = os.path.join(OUT, pose)
     os.makedirs(out, exist_ok=True)
-    pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra])
-    skin = Skin(dr, pts)
-    n_free = sum(1 for *_, s in dr.ends if s == "free")
-    n_snap = sum(1 for *_, s in dr.ends if s == "snapped")
-    print(f"{dr.name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds "
-          f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
-    print("bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
-    if not dr.seeds and not extra:
-        print("no seeds: everything enclosed prints as skin (add small filled circles, e.g. cyan for the mawashi)")
-
-    problems: list[str] = []
-    leaks: list = []
-    _, lab = render(dr, skin, body_pose(dr, 183.5, 155.6), looks(None), args.scale, np.random.default_rng(0), extra,
-                    problems, leaks)
-    ox, oy = int(round(PAD * dr.size[0] * args.scale)), int(round(PAD * dr.size[1] * args.scale))
-    lab = lab[oy:oy + int(dr.size[1] * args.scale), ox:ox + int(dr.size[0] * args.scale)]
-    check_image(dr, skin, args.scale, lab, materials(dr, extra), leaks).save(os.path.join(out, "check.png"))
-    print("the drawing as drawn:" + ("".join(f"\n  ! {p}" for p in problems) or " no leaks"))
+    print(f"{pose}: templates " + ", ".join(f"{v} ({n}, drawn for {TEMPLATE_BODIES[v][0]:.0f} cm "
+                                            f"{TEMPLATE_BODIES[v][1]:.0f} kg)" for v, n in tpl.items()))
+    loaded = {}
+    for v, name in tpl.items():
+        dr = Drawing(os.path.join(SRC, name + ".svg"))
+        extra = []
+        for s in args.seed:
+            sv, _, rest = s.rpartition(":")
+            if sv and sv != v:
+                continue
+            xy, mat = rest.split("=")
+            extra.append((np.array([float(c) for c in xy.split(",")]), mat))
+        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra])
+        skin = Skin(dr, pts)
+        n_free = sum(1 for *_, st in dr.ends if st == "free")
+        n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
+        print(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds "
+              f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
+        print("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
+        mats = materials(dr, extra)
+        if "mawashi" not in {m for _, m in dr.seeds + extra}:
+            print("  ! no mawashi seed: the belt prints as skin (add a small cyan circle in it)")
+        problems: list[str] = []
+        leaks: list = []
+        ref = TEMPLATE_BODIES[v]
+        _, lab = render(dr, skin, body_pose(dr, *ref, ref=ref), looks(None), args.scale, np.random.default_rng(0),
+                        extra, problems, leaks)
+        ox, oy = int(round(PAD * dr.size[0] * args.scale)), int(round(PAD * dr.size[1] * args.scale))
+        lab = lab[oy:oy + int(dr.size[1] * args.scale), ox:ox + int(dr.size[0] * args.scale)]
+        check_image(dr, skin, args.scale, lab, mats, leaks).save(os.path.join(out, f"check_{v}.png"))
+        print("  the drawing as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
+        top = min(float(p[:, 1].min()) for p in dr.ink)
+        loaded[v] = (dr, skin, extra, (dr.ground - top) / ref[0])     # drawing units per cm, as drawn
+    # every template on the median's (else the first's) units per cm
+    per_cm = loaded.get("median", next(iter(loaded.values())))[3]
     tiles = []
     for w in pick(args.wrestlers):
         t0 = time.time()
+        v = nearest_template(loaded, w["weight_kg"])
+        dr, skin, extra, own = loaded[v]
         problems: list[str] = []
         rng = np.random.default_rng(abs(hash(w["id"])) % 2 ** 32)
-        img, _ = render(dr, skin, body_pose(dr, w["height_cm"], w["weight_kg"]), looks(w), args.scale, rng, extra, problems)
+        img, _ = render(dr, skin, body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=per_cm / own),
+                        looks(w),
+                        args.scale, rng, extra, problems)
         img.save(os.path.join(out, f"{w['id']}.png"))
-        tiles.append((w, img))
-        print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  {time.time() - t0:.1f} s"
+        tiles.append((w, v, img))
+        print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} {time.time() - t0:.1f} s"
               + "".join(f"\n    ! {p}" for p in problems))
     # the sheet: side by side on one scale and ground, each cropped to its figure
     crops = []
-    for w, img in tiles:
+    for w, v, img in tiles:
         a = np.asarray(img).astype(int)
         bg = np.asarray(img.getpixel((2, 2)))
         cols = np.where((np.abs(a - bg).sum(2) > 40).any(0))[0]
         x0, x1 = max(cols.min() - 30, 0), min(cols.max() + 30, img.width)
-        crops.append((w, img.crop((x0, 0, x1, img.height))))
-    sheet = Image.new("RGB", (sum(c.width for _, c in crops), crops[0][1].height + 40), PAPER)
+        crops.append((w, v, img.crop((x0, 0, x1, img.height))))
+    H = max(c.height for *_, c in crops)
+    sheet = Image.new("RGB", (sum(c.width for *_, c in crops), H + 70), PAPER)
     d = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=26)
     x = 0
-    for w, c in crops:
-        sheet.paste(c, (x, 0))
-        d.text((x + 10, c.height + 6), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK,
-               font=ImageFont.load_default(size=26))
+    for w, v, c in crops:
+        sheet.paste(c, (x, H - c.height))
+        d.text((x + 10, H + 6), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK, font=font)
+        d.text((x + 10, H + 36), f"from {v}", fill=INK, font=font)
         x += c.width
     sheet.save(os.path.join(out, "sheet.png"))
     print("wrote", os.path.relpath(out, ROOT))

@@ -2,7 +2,7 @@
 
 A wrestler portrait in the style of a sumo woodblock print, built entirely in 2D: one line drawing per
 pose, traced over a reference print, fitted to each wrestler's body. `scripts/ukiyoe.py` (docstring has
-the flags) does it all in Python for now; the outputs are PNGs in `runs/ukiyoe/<drawing>/`.
+the flags) does it all in Python for now; the outputs are PNGs in `runs/ukiyoe/<pose>/`.
 
 ## Drawings
 
@@ -16,7 +16,26 @@ What the pipeline reads from a drawing:
 | red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles; legs hip -> knee -> ankle -> toe. Told apart by position; either direction |
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
-| anything else | ignored (the reference image) |
+| anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
+
+Bone points closer than `MIN_BONE` (8 units) to the one before are a doubled click and merge. A chain with
+more points than the usual joints puts its last girth on the extra segments.
+
+## Templates
+
+A pose is up to three drawings, `<pose>_light`, `<pose>_median`, `<pose>_heavy` (each drawn freely: folds
+and shapes may come and go), each drawn for one roster body (`TEMPLATE_BODIES`):
+
+| template | drawn for |
+|---|---|
+| light | bulging_iguana, 180 cm / 131.7 kg (the lightest) |
+| median | the roster median, 183.5 cm / 155.6 kg |
+| heavy | gilded_throne, 188.5 cm / 235.6 kg (the heaviest) |
+
+Each wrestler is fitted from the template nearest their weight (light below 143.6 kg, heavy from 195.6 kg),
+so the whole roster is covered and no body is stretched further than halfway to the next drawing. Templates
+drawn at different sizes on the page are put on one scale (the median's drawing units per cm, measured
+ground to the top of the ink). `--drawing salt` runs the pose; `--drawing salt_light` one drawing alone.
 
 Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from); anything
 reaching the page edge is background. Ends within `SNAP` (3 units) of another line are moved onto it, and
@@ -30,9 +49,9 @@ stay on that spot of it on every body.
    pull doesn't carry far (the thumb by the hip goes with the hand). Past a joint the flesh thins to the
    next bone's over that bone's half width (collarbones just over the neck joint go with the chest, ears
    with the head).
-2. **Fitting a body.** Lengths scale with height (the drawing is the roster median, 183.5 cm / 155.6 kg),
-   about the ground under the spine. Widths across each bone scale by body.py's `BUILD_LEAN` /
-   `BUILD_MASSIVE` girth for that segment against the median build; the shoulders and hips spread by its
+2. **Fitting a body.** Lengths scale with height (against the template's body), about the ground under the
+   spine. Widths across each bone scale by body.py's `BUILD_LEAN` / `BUILD_MASSIVE` girth for that segment
+   against the template body's build; the shoulders and hips spread by its
    `shoulder_spacing` / `hip_spacing`, the arms and legs moving out rigidly with them.
 3. **Ink.** Each line a polygon: tapered at free ends, a slow brush swell along it, supersampled.
 4. **Colour blocks.** Each free end is bridged to the nearest line within 2 x `CLOSE` (8 units; a paint
@@ -42,18 +61,17 @@ stay on that spot of it on every body.
    so the offset leaves no paper slivers.
    Colours: the wrestler's Memphis skin (as their card) toward the paper, the mawashi its complement.
 
-`check.png` shows the drawing's fills (faint), the bones with their half widths, each point coloured by its
+`check_<template>.png` shows the drawing's fills (faint), the bones with their half widths, each point coloured by its
 dominant bone, the line ends (green snapped, blue joined, red free) and the bridges in magenta. A wrong
 bridge: move that line's end, or draw a blue boundary.
 Seeds of two materials in one region mean a gap leaks: the run prints both seeds and the narrowest point
-on the path between them, which `check.png` rings in orange.
+on the path between them, which the check image rings in orange.
 
 `--pull` downloads through each drawing's export link: Drive's export API refuses anything over 10 MB, which
 an embedded reference print easily is.
 
 ## Not yet
 
-Seeds and boundary lines in the drawing (the first test passes the mawashi seeds on the command line); the
-face (eyes, brows, mouth, topknot); lean / heavy templates (same paths, points moved) for folds that come
-and go with weight; more poses; the print look beyond flat blocks (bokashi bands, key-block texture via
+The face (eyes, brows, mouth, topknot); blending neighbouring templates (they share no paths, so for now
+the nearest is used); more poses; the print look beyond flat blocks (bokashi bands, key-block texture via
 `banzuke_print.gdshader`); a Godot side and a woodblock banzuke.
