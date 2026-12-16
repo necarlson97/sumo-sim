@@ -64,12 +64,17 @@ stay on that spot of it on every body.
 
 5. **Face.** For now the 3D faces' art (`assets/eyes`, `assets/mouths`: the wrestler's own resting `eyes` and
    `mouth`). Each yellow oval in the drawing is an eye, the green one the mouth: its centre and axis ends are
-   skinned like the ink, and the art's whole frame is mapped (affine) so its canonical ellipse lands on the
-   posed oval: `EYE_CANON` the image-left eye's opening (242, 290; 230 x 115 art px), on the screen-left oval,
-   mirrored on the other; `MOUTH_CANON` a small mouth (360, 516; 250 x 120). So bigger art (wide eyes, a broad
-   flat mouth) stays bigger than the oval, as on the 3D face. Draw the far eye's oval narrower for a turned
+   skinned like the ink, and the art's whole frame is mapped (affine) with its centre of area (alpha-weighted;
+   each piece of art has its own) on the posed oval's centre and `EYE_CANON` (230 x 115 art px, the image-left
+   eye's opening) / `MOUTH_CANON` (250 x 120, a small mouth) spanning the oval's axes times `EYE_SCALE` (1.4) /
+   `MOUTH_SCALE` (1.2): the ovals give placement and the drawings' relative sizes, the art is drawn bigger. The
+   screen-left oval takes the eye as drawn, the other it mirrored. Bigger art (wide eyes, a broad flat mouth)
+   stays bigger, as on the 3D face. Draw the far eye's oval narrower for a turned
    head. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
    head bone's top joint, a circle refitted without the ear and jaw). Black prints in the ink, white in the paper.
+
+Left-handed wrestlers (`"handedness": "left"`) get their portrait mirrored, for variety (after `render()`, so
+its coordinates stay unmirrored).
 
 `check_<template>.png` shows the drawing's fills (faint), the bones with their half widths, each point coloured by its
 dominant bone, the line ends (green snapped, blue joined, red free) and the bridges in magenta. A wrong
@@ -83,16 +88,18 @@ an embedded reference print easily is.
 ## The crowd banzuke
 
 `scripts/ukiyoe_crowd.py` (docstring has the flags) packs the whole roster into one mass, after the Meiji
-group prints of a banzuke: rows of `--per-row` (7) in rank order, the top ranks in the front row at the
+group prints of a banzuke: rows of `--per-row` (6) in rank order, the top ranks in the front row at the
 bottom, each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over,
 every spot jittered (`JITTER`, `--seed`). Bodies hide each other, heads never do: figures are placed front to
 back, each spot tried until its head (out to `HEAD_GUARD` radii) and its name box land on paper no figure
-already placed covers (a warning names any that can't), then drawn back to front. The mass is clipped to a
-ruled frame, the top just above the highest head.
+already placed covers (a warning names any that can't), then drawn back to front. No frame: the mass is laid
+out on a canvas a figure wider each side, so the edge figures stay whole, and cropped to the figures.
 
 Names: a box in a pale tint of the stable's hue (`data/stables/<id>.json` "hue") on the shoulder away from
 the face (`TAG_AT`), the shikona kanji stacked in Yuji Syuku. Along the top the same boxes in rank order,
-each with the English name under it, a word a column left to right, letters stacked, at most
+each with the English name under it in bold (an ink stroke round Yuji Syuku's letters), letters stacked in
+at most two columns left to right (three words: two joined where the columns come out most even), a name's
+columns close together (`ENG_COL_GAP`) and held to its box's width so names stand apart, at most
 `HEADER_STACK` (4) box heights.
 
 Figures are rendered at the portraits' scale (lower, gaps open and fills leak) and shrunk to `FIG_SCALE`,

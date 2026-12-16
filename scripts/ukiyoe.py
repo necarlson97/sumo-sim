@@ -75,16 +75,16 @@ FACE_YAW = 0.45      # rad, how far the drawn heads turn toward the viewer's rig
 FACE_PITCH = 0.12    # rad, nodding down
 FACE_HALF = 0.78     # the face art's half width in head radii (face.gd HALF_SIZE is 0.7; a little bigger on these heads)
 FACE_DROP = 0.12     # head radii the face sits below the cranium circle's centre
-EYE_CANON = (242.0, 290.0, 230.0, 115.0)     # the art's image-left eye opening: centre x, y, width, height (art px)
-MOUTH_CANON = (360.0, 516.0, 250.0, 120.0)   # a small mouth's
+EYE_CANON = (230.0, 115.0)     # art px the oval's width / height stand for: the image-left eye's opening
+MOUTH_CANON = (250.0, 120.0)   # a small mouth's
+EYE_SCALE = 1.4                # the eyes drawn this much bigger than their ovals (the ovals give placement and
+MOUTH_SCALE = 1.2              # relative size between drawings), the mouth this much
 FACE_FIT_TOL = 0.12  # head radii: a ray's hit this far off the circle (an ear, the jaw) is left out of the fit
 MISREG = 0.5         # drawing units, each colour block's register offset
 
 PAPER = "#efe5cf"
 INK = "#26211d"
 BG = "#c9ccc4"
-MONK = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
-        "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]      # Style.MONK
 MEMPHIS_SKIN = ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
                 "#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]          # Style.MEMPHIS_SKIN
 SKIN_TO_PAPER = 0.35  # the Memphis skin mixed this far toward the paper
@@ -116,16 +116,16 @@ def mix(a, b, t):
     return np.asarray(a) * (1 - t) + np.asarray(b) * t
 
 
-def monk_t(c) -> float:
-    """Style.monk_t: where a skin colour sits along the Monk scale, 0..1."""
+def memphis_t(c) -> float:
+    """Style.memphis_t: where a skin colour sits along the Memphis skin gradient (its nearest point), 0..1."""
     best, best_t = 1e9, 0.5
-    for i in range(len(MONK) - 1):
-        a, b = hex_rgb(MONK[i]), hex_rgb(MONK[i + 1])
+    for i in range(len(MEMPHIS_SKIN) - 1):
+        a, b = hex_rgb(MEMPHIS_SKIN[i]), hex_rgb(MEMPHIS_SKIN[i + 1])
         ab, ac = b - a, np.asarray(c) - a
         u = float(np.clip(ac @ ab / max(ab @ ab, 1e-9), 0, 1))
         d = float(((ac - ab * u) ** 2).sum())
         if d < best:
-            best, best_t = d, (i + u) / (len(MONK) - 1)
+            best, best_t = d, (i + u) / (len(MEMPHIS_SKIN) - 1)
     return best_t
 
 
@@ -143,8 +143,8 @@ def complement(skin) -> np.ndarray:
 
 def looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
-    rgb = (w or {}).get("skin_rgb") or [0.84, 0.74, 0.59]
-    skin = memphis_skin(monk_t(rgb))
+    rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
+    skin = memphis_skin(memphis_t(rgb))
     return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
             "hair": hex_rgb(INK), "bg": hex_rgb(BG),
             "eyes": (w or {}).get("eyes") or "beady", "mouth": (w or {}).get("mouth") or "flat"}
@@ -193,14 +193,20 @@ def lay(img: np.ndarray, at: tuple, smp: np.ndarray) -> None:
     img[at] = img[at] * (1 - a) + col * a
 
 
-def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple) -> None:
-    """One piece of face art (an eye or the mouth, its whole 720 frame) laid so its canonical ellipse
-    `canon` (centre x, y, width, height in art pixels) lands on the drawn oval (centre, x axis ends, y axis
-    ends, in image pixels)."""
+def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple, k: float) -> None:
+    """One piece of face art (an eye or the mouth, its whole 720 frame) laid on the drawn oval (centre, x axis
+    ends, y axis ends, in image pixels): the art's centre of area (alpha-weighted) on the oval's centre, and
+    `canon` (width, height in art px) spanning the oval's axes times k."""
+    alpha = art[..., 3]
+    tot = alpha.sum()
+    if tot <= 0:
+        return
+    yy0, xx0 = np.mgrid[0:720, 0:720]
+    ac = np.array([(alpha * (xx0 + 0.5)).sum(), (alpha * (yy0 + 0.5)).sum()]) / tot
     c = oval[0]
-    M = np.stack([(oval[1] - oval[2]) / canon[2], (oval[3] - oval[4]) / canon[3]], 1)   # art px -> image px
+    M = k * np.stack([(oval[1] - oval[2]) / canon[0], (oval[3] - oval[4]) / canon[1]], 1)   # art px -> image px
     Mi = np.linalg.inv(M)
-    corners = np.array([[0, 0], [720, 0], [0, 720], [720, 720]], float) - canon[:2]
+    corners = np.array([[0, 0], [720, 0], [0, 720], [720, 720]], float) - ac
     ext = corners @ M.T + c
     H, W = img.shape[:2]
     x0, y0 = np.clip(np.floor(ext.min(0)).astype(int), 0, [W, H])
@@ -208,7 +214,7 @@ def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tup
     if x1 <= x0 or y1 <= y0:
         return
     yy, xx = np.mgrid[y0:y1, x0:x1]
-    q = (np.stack([xx + 0.5, yy + 0.5], -1) - c) @ Mi.T + canon[:2] - 0.5
+    q = (np.stack([xx + 0.5, yy + 0.5], -1) - c) @ Mi.T + ac - 0.5
     u, v = q[..., 0], q[..., 1]
     ok = (u > 0) & (u < 718) & (v > 0) & (v < 718)
     if ok.any():
@@ -886,10 +892,9 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         for i, o in enumerate(eyes):
             # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
             art = face_art("eyes", colours["eyes"])
-            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale,
-                          EYE_CANON if i == 0 else (720 - EYE_CANON[0], *EYE_CANON[1:]))
+            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale, EYE_CANON, EYE_SCALE)
         for o in (o for k, o in ovals if k == "mouth"):
-            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON)
+            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON, MOUTH_SCALE)
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH)
@@ -1039,6 +1044,8 @@ def main() -> None:
         img, _ = render(dr, skin, body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=per_cm / own),
                         looks(w),
                         args.scale, rng, extra, problems)
+        if w.get("handedness") == "left":
+            img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
         img.save(os.path.join(out, f"{w['id']}.png"))
         tiles.append((w, v, img))
         print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} {time.time() - t0:.1f} s"

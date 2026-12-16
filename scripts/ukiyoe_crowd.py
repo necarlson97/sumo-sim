@@ -10,7 +10,7 @@ Names: a small box in a pale tint of the stable's hue on the shoulder away from 
 in it; along the top the same boxes in rank order, each with the English name under it, a word a column, letters
 stacked, at most HEADER_STACK times the box's height.
 
-    .venv\\Scripts\\python.exe scripts\\ukiyoe_crowd.py [--drawing salt] [--per-row 7] [--seed 1]
+    .venv\\Scripts\\python.exe scripts\\ukiyoe_crowd.py [--drawing salt] [--per-row 6] [--seed 1]
         [--refresh] [--procs 6]
 
 Figures are rendered once per wrestler into runs/ukiyoe/crowd/<pose>/figures/ (an RGBA cutout and its head),
@@ -50,6 +50,8 @@ TAG_W = 0.78           # name box width, head radii
 TAG_CHAR = 0.68        # name box height per kanji, head radii
 TAG_AT = (-0.80, 0.15) # name box's top right corner from the head's centre, head radii (the face turns right)
 HEADER_STACK = 4.0     # the English under a header box: at most this many box heights
+ENG_COL_GAP = 0.15     # the gap between one name's two English columns, in letter sizes (names stand apart)
+ENG_BOLD = 0.045       # the English's bold: an ink stroke this share of the letter size
 FRAME = 40             # px of paper round the mass
 INK = U.hex_rgb(U.INK)
 
@@ -174,21 +176,38 @@ def kanji_box(text: str, tint: tuple, w: int, char_h: int) -> Image.Image:
     return box
 
 
-def english_stack(name: str, w: int, max_h: int) -> Image.Image:
-    """The English name a word a column (left to right), letters stacked, the size chosen so the longest word
-    fits max_h and every column fits w."""
+def name_columns(name: str) -> list[str]:
+    """The English name's words as at most two columns: three or more words join (a space between) where the two
+    columns come out most even."""
     words = name.upper().replace("-", " ").split()
-    longest = max(len(x) for x in words)
-    size = max(6, min(int(max_h / (longest * 1.02)), int(w / (len(words) * 1.05))))
+    if len(words) <= 2:
+        return words
+    best = min(range(1, len(words)), key=lambda k: max(len(" ".join(words[:k])), len(" ".join(words[k:]))))
+    return [" ".join(words[:best]), " ".join(words[best:])]
+
+
+def english_stack(name: str, w: int, max_h: int) -> Image.Image:
+    """The English name in at most two columns side by side (left to right), letters stacked, bold (an ink
+    stroke round each letter, as Yuji Syuku has no bold); the columns close together (ENG_COL_GAP of a letter),
+    the size chosen so the longest column fits max_h and both fit w."""
+    cols = name_columns(name)
+    longest = max(len(c) for c in cols)
+    pitch = 1.0                                              # letter pitch down a column, in sizes
+    size = max(6, min(int(max_h / (longest * pitch)), int(w / (len(cols) + ENG_COL_GAP * (len(cols) - 1)))))
     font = ImageFont.truetype(FONT_LATIN, size)
-    col_w = w / len(words)
-    img = Image.new("RGBA", (w, int(size * 1.02 * longest) + 2), (0, 0, 0, 0))
+    stroke = max(1, round(size * ENG_BOLD))
+    col_w = size * (1 + ENG_COL_GAP)
+    img = Image.new("RGBA", (w, int(size * pitch * longest) + 2 * stroke + 2), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    for i, word in enumerate(words):
-        x = (i + 0.5) * col_w
-        for j, ch in enumerate(word):
+    x0 = w / 2 - col_w * (len(cols) - 1) / 2
+    for i, col in enumerate(cols):
+        x = x0 + i * col_w
+        for j, ch in enumerate(col):
+            if ch == " ":
+                continue
             l, t, r, b = d.textbbox((0, 0), ch, font=font)
-            d.text((x - (r - l) / 2 - l, j * size * 1.02 - t + (size - (b - t)) / 2), ch, font=font, fill=U.INK)
+            d.text((x - (r - l) / 2 - l, stroke + j * size * pitch - t + (size - (b - t)) / 2), ch, font=font,
+                   fill=U.INK, stroke_width=stroke, stroke_fill=U.INK)
     return img
 
 
@@ -203,16 +222,18 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
     rows = [roster[i:i + per_row] for i in range(0, len(roster), per_row)]
     slot = SLOT * fig_w
     width = int(slot * per_row + fig_w * 0.2)
+    M = int(fig_w)                                           # working margin: the edge figures stay whole
     row_step = ROW_STEP * fig_h
     # the canvas: the front row's feet at the bottom, the back row's heads near the top
     H = int(fig_h + row_step * (len(rows) - 1) + fig_h * 0.15)
-    covered = np.zeros((H, width), bool)
+    W = width + 2 * M
+    covered = np.zeros((H, W), bool)
     placed = []                                              # front to back
     for ri, row in enumerate(rows):
         k = DEPTH_SHRINK ** ri
         ground = H - fig_h * 0.04 - row_step * ri
         # odd rows sit half a slot over, and short rows are centred
-        x_first = width / 2 - slot * (len(row) - 1) / 2 + (slot * 0.5 if ri % 2 else 0) * (len(row) == per_row)
+        x_first = M + width / 2 - slot * (len(row) - 1) / 2 + (slot * 0.5 if ri % 2 else 0) * (len(row) == per_row)
         order = sorted(range(len(row)), key=lambda i: abs(i - (len(row) - 1) / 2))   # middle out
         for i in order:
             w = row[i]
@@ -230,11 +251,11 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
                 oy = ground + dy - gy
                 c = (ox + hx, oy + hy)
                 tx1, ty0 = c[0] + TAG_AT[0] * hr, c[1] + TAG_AT[1] * hr
-                if c[1] - hr * HEAD_GUARD < 0 or not (0 <= c[0] < width):
+                if c[1] - hr * HEAD_GUARD < 0 or not (M <= c[0] < M + width):
                     continue
                 g = hr * HEAD_GUARD
                 wx0, wy0 = max(int(min(c[0] - g, tx1 - tag_w)), 0), max(int(c[1] - g), 0)
-                wx1, wy1 = min(int(c[0] + g) + 1, width), min(int(max(c[1] + g, ty0 + tag_h)) + 1, H)
+                wx1, wy1 = min(int(c[0] + g) + 1, W), min(int(max(c[1] + g, ty0 + tag_h)) + 1, H)
                 win = covered[wy0:wy1, wx0:wx1]
                 yy, xx = np.ogrid[wy0:wy1, wx0:wx1]
                 need = ((xx - c[0]) ** 2 + (yy - c[1]) ** 2 <= g * g) | \
@@ -253,11 +274,11 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
             x0, y0 = int(round(ox)), int(round(oy))
             ys, xs = np.nonzero(a)
             ys, xs = ys + y0, xs + x0
-            ok = (ys >= 0) & (ys < H) & (xs >= 0) & (xs < width)
+            ok = (ys >= 0) & (ys < H) & (xs >= 0) & (xs < W)
             covered[ys[ok], xs[ok]] = True
             placed.append((w, sim, (x0, y0), c, hr, tag_at, (int(tag_w), int(TAG_CHAR * hr))))
     # draw back to front on paper, then the name boxes (which nothing covers)
-    paper = Image.new("RGBA", (width, H), U.PAPER)
+    paper = Image.new("RGBA", (W, H), U.PAPER)
     for w, sim, at, *_ in reversed(placed):
         paper.alpha_composite(sim, at) if at[0] >= 0 and at[1] >= 0 else paper.alpha_composite(
             sim.crop((max(-at[0], 0), max(-at[1], 0), sim.width, sim.height)), (max(at[0], 0), max(at[1], 0)))
@@ -265,8 +286,9 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
         box = kanji_box(w.get("shikona_kanji") or "?", stable_tint(w["stable"]), tw, ch)
         paper.alpha_composite(box, (int(tag_at[0]), int(tag_at[1])))
     top_head = min(c[1] - hr * HEAD_GUARD for _, _, _, c, hr, _, _ in placed)
-    mass = paper.crop((0, max(int(top_head) - FRAME, 0), width, H))
-    H = mass.height
+    cols_used = np.nonzero(covered.any(0))[0]
+    mass = paper.crop((int(cols_used.min()), max(int(top_head) - FRAME, 0), int(cols_used.max()) + 1, H))
+    width, H = mass.size
 
     # the header: every name box in rank order, the English under each
     col = width / len(roster)
@@ -274,19 +296,15 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
     hb_ch = int(hb_w / TAG_W * TAG_CHAR)
     boxes = [kanji_box(w.get("shikona_kanji") or "?", stable_tint(w["stable"]), hb_w, hb_ch) for w in roster]
     box_h = max(b.height for b in boxes)
-    stacks = [english_stack(w["shikona"], int(col * 0.96), int(HEADER_STACK * b.height)) for w, b in zip(roster, boxes)]
+    stacks = [english_stack(w["shikona"], hb_w, int(HEADER_STACK * b.height)) for w, b in zip(roster, boxes)]
     head_h = max(b.height + 8 + s.height for b, s in zip(boxes, stacks)) + 16
     sheet = Image.new("RGBA", (width + 2 * FRAME, head_h + H + 3 * FRAME), U.PAPER)
-    d = ImageDraw.Draw(sheet)
-    ink = tuple(int(v * 255) for v in INK)
     for i, (b, s) in enumerate(zip(boxes, stacks)):
         x = FRAME + int((i + 0.5) * col - hb_w / 2)
         sheet.alpha_composite(b, (x, FRAME))
         sheet.alpha_composite(s, (FRAME + int((i + 0.5) * col - s.width / 2), FRAME + b.height + 8))
     top = FRAME * 2 + head_h
     sheet.paste(mass, (FRAME, top))
-    d.rectangle([FRAME - 6, top - 6, FRAME + width + 5, top + H + 5], outline=ink, width=4)
-    d.rectangle([FRAME - 6, FRAME - 6, FRAME + width + 5, FRAME + head_h - 10], outline=ink, width=4)
     out = os.path.join(OUT, pose)
     sheet.convert("RGB").save(os.path.join(out, "crowd.png"))
     print("wrote", os.path.relpath(os.path.join(out, "crowd.png"), ROOT), sheet.size)
@@ -295,7 +313,7 @@ def crowd(pose: str, per_row: int, seed: int, refresh: bool, procs: int) -> None
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--drawing", default="salt", help="the pose (its templates)")
-    ap.add_argument("--per-row", type=int, default=7)
+    ap.add_argument("--per-row", type=int, default=6)
     ap.add_argument("--seed", type=int, default=1, help="the jitter's seed")
     ap.add_argument("--refresh", action="store_true", help="render every figure again")
     ap.add_argument("--procs", type=int, default=6)
