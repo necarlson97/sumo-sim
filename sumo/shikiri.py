@@ -58,6 +58,13 @@ KNEE_OUT = 0.03                # m: each knee at least this far further out than
                                # shikiri: fists down in front between the knees; 2026-12-16, the user's call, after
                                # the new body's narrow hips left fists ~47 cm out beside knees ~12 cm out)
 
+# statically balanced (hold(still=True)): after the settle, the hips sink less than this and the pelvis pitches
+# less than this. Off balance, a frozen pose tips like an inverted pendulum (e-folding ~0.3 s), so a second
+# after settling shows it; how long it would stand alone is the policy's business, not the pose's (2026-12-16).
+CREEP_Z = 0.01                 # m
+CREEP_PITCH = 0.03             # rad
+REFINE_OK = 0.5                # refine stops at a candidate whose static cost is under this and holds every start
+
 TABLE_PATH = os.environ.get("SUMO_SHIKIRI_TABLE") or \
     os.path.join(os.path.dirname(__file__), "..", "data", "shikiri_postures.json")
 
@@ -271,8 +278,8 @@ class ShikiriSolver:
                        pitch=p["pitch"], got=r["frac"], margin=r["margin"], com_ahead=r["com_ahead"],
                        hand_clear=r["hand_clear"], other_clear=r["other_clear"], knee_out=r["knee_out"], cost=f)
 
-    def refine(self, env, s: Shikiri, evals: int = 600, seconds: float = 3.0, seeds=(None, 0, 1, 2),
-               seed: int = 0, verbose: bool = False) -> Shikiri:
+    def refine(self, env, s: Shikiri, evals: int = 200, seconds: float = 2.0, seeds=(None, 0, 1, 2),
+               seed: int = 0, verbose: bool = False, settle: float = 1.0) -> Shikiri:
         """The static solve sits near a cliff: the PD gives a few cm under the load,
         and a centre of mass a little ahead of the ankles (right when standing) ends
         up behind the heels in a crouch this deep. So search again from it with the
@@ -282,8 +289,8 @@ class ShikiriSolver:
         es = cma.CMAEvolutionStrategy((self.vec(s.params) - LO) / scale, 0.06,
                                       {"bounds": [0.0, 1.0], "maxfevals": evals, "seed": seed + 1,
                                        "verbose": -9, "tolfun": 0.0, "tolfunhist": 0.0, "tolx": 1e-4})
-        best = None
-        while not es.stop():
+        best, done = None, False
+        while not es.stop() and not done:
             xs = es.ask()
             fs = []
             for u in xs:
@@ -291,10 +298,13 @@ class ShikiriSolver:
                 r = self.measure(p)
                 f0 = self.cost(r, s.depth, com=False)
                 cand = self._make(s.depth, p, r, f0)
-                f = f0 + (hold_cost(hold(env, cand, seconds, seeds), seconds) if f0 < 3.0 else 30.0)
+                h = hold(env, cand, seconds, seeds, settle=settle, still=True) if f0 < 3.0 else None
+                f = f0 + (hold_cost(h, seconds) if h is not None else 30.0)
                 fs.append(f)
                 if best is None or f < best[0]:
                     best = (f, cand)
+                    # good enough: the static terms met and every start statically balanced (early stop)
+                    done = done or (f0 < REFINE_OK and h["held"] == h["of"])
             es.tell(xs, fs)
             if verbose:
                 print(f"  refine it {es.countiter} evals {es.countevals} best {best[0]:.3f}", flush=True)
@@ -309,12 +319,14 @@ def _geom_low(m, d, g) -> float:
 
 # ---------------------------------------------------------------- physics check
 def hold(env, s: Shikiri, seconds: float = 5.0, seeds=(None, 0, 1, 2), noise: float = 0.03,
-         effort: float | None = None, on_step=None) -> dict:
+         effort: float | None = None, on_step=None, settle: float = 1.0, still: bool = False) -> dict:
     """Pose wrestler 0 of `env` in `s`, freeze its joint targets (no policy, no IK)
     and run `seconds`. Per start (None = no noise): did anything but the soles touch
     the clay, and how far the hips, pelvis pitch and centre of mass drifted.
     `on_step(seed, k, touched)` is called before each control step k (the lab's
-    recorder) and once more after the last."""
+    recorder) and once more after the last. `settle` s: when the creep (drift after the PD has taken
+    the load) starts counting; `still`: a held start must also have crept under CREEP_Z / CREEP_PITCH
+    (statically balanced, not just not yet fallen: the short checks the build uses)."""
     m, d, w = env.model, env.data, env.me
     plan = w.plan
     out = []
@@ -332,11 +344,11 @@ def hold(env, s: Shikiri, seconds: float = 5.0, seeds=(None, 0, 1, 2), noise: fl
             names = {int(g) for g in w.geoms} - {int(g) for g in w.foot_geoms}
             touched, at = set(), None
             steps = int(round(seconds / env.dt))
-            settle = int(round(1.0 / env.dt))
+            settle_k = int(round(settle / env.dt))
             for k in range(steps):
                 if on_step is not None:
                     on_step(sd, k, touched)
-                if k == settle:
+                if k == settle_k:
                     mujoco.mj_forward(m, d)
                     z1, p1 = float(d.xpos[pel][2]), _pitch(d, pel)
                 w.begin_step(d)
@@ -368,6 +380,7 @@ def hold(env, s: Shikiri, seconds: float = 5.0, seeds=(None, 0, 1, 2), noise: fl
     # joint targets are frozen at a middling effort, so this is a start a policy
     # can stay in without catching a fall, not one that would stand forever alone.
     ok = [not r["touched"] and abs(r["dpitch"]) < 0.15 and abs(r["dz"]) < 0.05 and r["v_end"] < 0.05
+          and (not still or (abs(r["creep_z"]) < CREEP_Z and abs(r["creep_pitch"]) < CREEP_PITCH))
           for r in out]
     return {"held": sum(ok), "of": len(out), "runs": out}
 
