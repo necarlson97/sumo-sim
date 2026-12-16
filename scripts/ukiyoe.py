@@ -102,7 +102,7 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0}
+POSE_STAND = {"salt": 1.0, "crouched": 0.67}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
@@ -420,6 +420,13 @@ class Drawing:
                 pts = np.concatenate(subs)
                 if np.ptp(pts, axis=0).max() < 25:
                     self.seeds.append((pts.mean(0), nearest_material(hex_rgb(fill.group(1)))))
+        # a material seed drawn with an outline: the outline is the seed's, not ink (a seed of its own colour,
+        # a salt grain, keeps its outline: it is printed)
+        keep = [not (np.ptp(p, axis=0).max() < 25 and any(np.linalg.norm(p.mean(0) - a) < 2
+                                                         for a, m in self.seeds if not m.startswith("#")))
+                for p in self.ink]
+        self.ink = [p for p, k in zip(self.ink, keep) if k]
+        self.weight = [w for w, k in zip(self.weight, keep) if k]
         self.norm = 1.0
         if stand_cm:
             ys = np.concatenate(self.ink)[:, 1]

@@ -17,6 +17,7 @@ What the pipeline reads from a drawing:
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
 | yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
+| a seed's own outline | ignored on a material seed (skin, mawashi, hair, bg may be drawn outlined); kept on a seed of its own colour (a salt grain's outline prints) |
 | light purple filled shape (#ead1dc) | a body hair patch (see Body hair): chest, belly trail, ... |
 | anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
 
@@ -40,12 +41,12 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0; a crouch might be 0.6; a pose not listed is taken as 1.0
-with a warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.67; a pose not listed is taken as 1.0 with a
+warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
 `STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
 warning past `BONE_TOL` (10%) off the pose's (the bones are clicked loosely, about ±5% apart on salt, too loose
-to set the scale from).
+to set the scale from; in a crouch the thighs and shins are foreshortened, so they read tall: crouched_light's say 87%).
 
 **The canvas.** Every portrait is `--size` (1080x1440) at one scale for the whole roster: the tallest roster
 wrestler standing reaches `TALLEST_AT` (0.9) of the height, the ground at `GROUND_AT` (0.96), feet (the two
