@@ -33,6 +33,9 @@ uniform float edge_rag = 3.0;           // px at 1122: the fine ragged fibre of 
 uniform float cloud_rag = 5.0;          // px at 1122: the scale of a cloud's cut edge
 uniform float cloud_rag_k = 0.8;        // how far it moves in and out, in cloud_rag
 uniform float meander = 1.0;            // the lenses' wandering, a share of what's planned
+uniform vec4 sky_rect = vec4(0.0);      // the sky block's rect (px; zero: the whole print), its margin inside it
+uniform vec4 sky_pigment = vec4(0.0);   // a > 0: the sky printed as this opaque pigment (as the figures' colours),
+                                        // not a see-through ink (a pale blue or green can't print over warm paper)
 
 // clouds: lens_c (centre x, centre y, half length, half height), lens_p (tip sharpness, cloud, phase, -)
 uniform int lens_n = 0;
@@ -174,17 +177,22 @@ float ground(vec2 p, vec2 size, float u) {
 void fragment() {
 	vec2 size = print_px;
 	vec2 p = UV * size;
-	float u = min(size.x, size.y) / 1122.0;
+	float u = up_u(size);
 	vec3 paper_lin = up_lin(paper);
 	vec3 img = up_paper(p, u, seed, paper_lin);
 
 	// the sky: bokashi from the top, clouds left bare
-	float ty = clamp(p.y / (sky_fade * size.y), 0.0, 1.0);
+	vec4 sr = sky_rect.z > 0.0 ? sky_rect : vec4(0.0, 0.0, size);
+	float ty = clamp((p.y - sr.y) / (sky_fade * sr.w), 0.0, 1.0);
 	float dens = 1.0 - pow(ty, sky_curve);
 	dens = clamp(dens + (up_noise(p, 260.0 * u, seed + 51.0) - 0.5) * 0.10 * sin(PI * ty), 0.0, 1.0);
 	float sky = dens > 0.0 ? dens * (1.0 - clouds(p, u)) : 0.0;
-	sky = sky > 0.0 ? sky * block_edge(p, size, u, seed + 61.0) : 0.0;
-	if (sky > 0.0) {
+	sky = sky > 0.0 ? sky * block_edge(p - sr.xy, sr.zw, u, seed + 61.0) : 0.0;
+	if (sky > 0.0 && sky_pigment.a > 0.0) {
+		float cov = sky * up_baren(p, u, seed + 71.0);
+		vec3 pig = up_lin(sky_pigment.rgb) * up_paper(p, u, seed, vec3(1.0));
+		img = mix(img, pig, clamp(cov, 0.0, 1.0)) * (1.0 - 0.3 * max(cov - 1.0, 0.0));
+	} else if (sky > 0.0) {
 		img *= pow(sky_transmit, vec3(sky * up_baren(p, u, seed + 71.0)));
 	}
 

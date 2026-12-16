@@ -12,6 +12,13 @@ uniform float print_worms = 0.28;       // how much the baren's worms lift the i
 uniform float print_worms_dark = 0.18;  // and how much ink pools along the others
 uniform float print_weave = 0.17;       // the faint grid in the ink
 uniform float print_paper_grain = 0.12; // the worms darkening bare paper
+uniform float print_u = 0.0;            // the print's scale `u` given outright (a page of many pictures,
+                                        // ukiyoe_crowd.gd, keeps one grain over all); 0: from its size
+
+// the print's scale: px per px at 1122 (print_u, else its short side over 1122)
+float up_u(vec2 size) {
+	return print_u > 0.0 ? print_u : min(size.x, size.y) / 1122.0;
+}
 
 vec3 up_lin(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));

@@ -14,8 +14,8 @@ extends Node3D
 ## each a hanging scroll on the crossbar (unfurl_paper.gd, kakejiku) that
 ## unrolls after the fade in, one after another, and rolls up before the fade
 ## out: the world map's print, the English banzuke, the kanji banzuke, the
-## picture banzuke, the ukiyo-e crowd banzuke (if scripts\ukiyoe_crowd.py has
-## made one) and the ukiyo-e portrait of the top of the order (poster_pages.gd
+## picture banzuke, the ukiyo-e crowd banzuke (ukiyoe_crowd.gd) and the
+## ukiyo-e portrait of the top of the order (poster_pages.gd
 ## draws them as the scene starts). `--banners=sponsors` (or any --flags) for
 ## the sponsors' banners.
 ##

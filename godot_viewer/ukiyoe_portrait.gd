@@ -24,6 +24,7 @@ const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 const UkiyoeBg = preload("res://ukiyoe_bg.gd")
+const Stamp = preload("res://ukiyoe_stamp.gd")
 
 const CARD := Vector2(360, 480)             # the print's 1080 x 1440 at a third
 const PAPER := UkiyoeBg.PAPER
@@ -40,8 +41,6 @@ const SYMBOL_CLEAR := 8.0                   # the box moved up until this far (c
 const SYMBOL_LIGHT := 0.22                  # its OKLab lightness: near charcoal
 const SYMBOL_CHROMA := 0.45                 # its OK HSL saturation: just enough to carry the hue
 const SHADOW := 0.14
-const STAMP_ROUGH := 0.25                   # the stamps' edges: the block margin's roughness times this
-const STAMP_STEP := 0.2                     # px between their edge's points
 
 var wrestler_id := ""
 var _w := {}
@@ -255,83 +254,16 @@ func _fill(c: Control) -> void:
 
 
 func _ink_material(thin: float, skip: float, rough: float, thin_ink: Color) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://banzuke_ink.gdshader")
-	m.set_shader_parameter("thin", thin)
-	m.set_shader_parameter("skip", skip)
-	m.set_shader_parameter("rough", rough)
-	m.set_shader_parameter("thin_ink", thin_ink)
+	var m := Stamp.ink_material(thin, skip, rough, thin_ink)
 	ink_mats.append(m)
 	return m
 
 
-## The ink noise is in screen pixels: keep its grain the same on the print at
-## any zoom (1 at a print 900 px tall, as the tegata).
+## The ink noise is in screen pixels: keep its grain the same on the print at any zoom.
 func _update_ink_scale(ci: CanvasItem) -> void:
-	var screen := (ci.get_viewport().get_final_transform() * ci.get_global_transform_with_canvas()).x.length()
+	var k := Stamp.ink_scale(ci, Stamp.CARD_U)
 	for m in ink_mats:
-		(m as ShaderMaterial).set_shader_parameter("scale", screen * CARD.y / 900.0)
-
-
-## A stamp's box (rounded, 3 px corners) with an edge as rough as the block margin's (ukiyoe_bg.gdshader
-## block_edge, the same noise scales in card px) at STAMP_ROUGH of its strength, the odd chip out of it.
-func draw_rough_box(ci: CanvasItem, sz: Vector2, colour: Color, sd: int) -> void:
-	var rad := 3.0
-	var s := float(sd % 10007) * 0.37
-	var pts := PackedVector2Array()
-	var corners := [Vector2(sz.x - rad, rad), Vector2(sz.x - rad, sz.y - rad), Vector2(rad, sz.y - rad), Vector2(rad, rad)]
-	var along := 0.0
-	var prev := Vector2.INF
-	for c in 4:                 # each corner's quarter arc, then the side to the next (by joining the points)
-		var a0 := -PI * 0.5 + c * PI * 0.5
-		var centre: Vector2 = corners[c]
-		var nxt: Vector2 = corners[(c + 1) % 4]
-		var side: Array[Vector2] = []
-		for i in 7:
-			var a := a0 + PI * 0.5 * i / 6.0
-			side.append(centre + Vector2(cos(a), sin(a)) * rad)
-		var end := nxt + Vector2(cos(a0 + PI * 0.5), sin(a0 + PI * 0.5)) * rad
-		var n := maxi(int(side[6].distance_to(end) / STAMP_STEP), 1)
-		for i in range(1, n):
-			side.append(side[6].lerp(end, float(i) / n))
-		for q in side:
-			if prev != Vector2.INF:
-				along += prev.distance_to(q)
-			prev = q
-			var inward := (Vector2(clampf(q.x, rad, sz.x - rad), clampf(q.y, rad, sz.y - rad)) - q).normalized()
-			pts.append(q + inward * _edge_wob(along, s))
-	ci.draw_colored_polygon(pts, colour)
-	var ring := pts.duplicate()
-	ring.append(pts[0])
-	ci.draw_polyline(ring, colour, 0.35, true)
-
-
-## The margin's wander at `along` (card px), scaled by STAMP_ROUGH: + is inward.
-static func _edge_wob(along: float, s: float) -> float:
-	var r := 0.0045 * 1080.0 / 3.0          # the margin's edge_rough, in card px
-	var u := 1080.0 / 1122.0 / 3.0          # its unit, in card px
-	var w := r * (0.45 * _noise1(along / (140.0 * u), s) + 0.35 * _noise1(along / (28.0 * u), s + 1.1)) \
-		+ 3.0 * u * (0.6 * _noise1(along / (5.0 * u), s + 2.2) + 0.4 * _noise1(along / (2.0 * u), s + 3.3))
-	var half_w := 3.0 * u
-	var cell := floorf(along / (half_w * 2.0))
-	var h := _hash1(cell + s * 4.4)
-	if h < 0.012:
-		var off := (along / (half_w * 2.0) - cell - 0.5) * 2.0
-		w += sqrt(clampf(1.0 - off * off, 0.0, 1.0)) * lerpf(0.5, 1.2, h / 0.012) * r
-	return w * STAMP_ROUGH
-
-
-static func _hash1(x: float) -> float:
-	return fposmod(sin(x * 127.1 + 311.7) * 43758.5453, 1.0)
-
-
-## 1D value noise, -1..1.
-static func _noise1(x: float, s: float) -> float:
-	var xs := x + s * 23.7
-	var i := floorf(xs)
-	var f := xs - i
-	f = f * f * (3.0 - 2.0 * f)
-	return lerpf(_hash1(i), _hash1(i + 1.0), f) * 2.0 - 1.0
+		(m as ShaderMaterial).set_shader_parameter("scale", k)
 
 
 ## The English shikona across the top, in spaced capitals, paper-coloured.
@@ -366,7 +298,7 @@ class Symbol extends Control:
 
 	func _draw() -> void:
 		card._update_ink_scale(self)
-		card.draw_rough_box(self, size, card.PAPER, hash(card.wrestler_id + str(size)))
+		Stamp.rough_box(self, size, card.PAPER, hash(card.wrestler_id + str(size)))
 		var icon: Texture2D = BanzukeInk.stable_icon(str(card._stable.get("id", "")))
 		if icon:
 			var r := Rect2(Vector2.ZERO, size).grow(-size.x * card.SYMBOL_PAD)
@@ -381,6 +313,6 @@ class Seal extends Control:
 	var kanji := ""
 
 	func _draw() -> void:
-		card.draw_rough_box(self, size, card.SEAL_RED, hash(card.wrestler_id + str(size)))
+		Stamp.rough_box(self, size, card.SEAL_RED, hash(card.wrestler_id + str(size)))
 		var inner := Rect2(Vector2.ZERO, size).grow(-size.x * 0.12)
 		BanzukeInk.vertical(self, kanji, inner, card.PAPER, 0.6, 0.98, 1.6, 0.5, -0.06, true)

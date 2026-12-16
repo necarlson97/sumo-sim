@@ -466,7 +466,7 @@ held to their right, `walk_pose(dist, dir, stride)` planting each foot as the ot
 By default (`--banners=posters`; `--banners=sponsors` or any `--flags` for the sponsors' banners above) they carry
 the league's posters as hanging scrolls on the crossbar (`unfurl_paper.gd`, unrolling one after another after the
 fade in, rolling up before the fade out): the world map's print, the English, kanji and picture banzuke, the ukiyo-e
-crowd banzuke (if `runs/ukiyoe/crowd/<pose>/crowd.png` exists) and the top of the order's ukiyo-e portrait, drawn
+crowd banzuke (`ukiyoe_crowd.gd`) and the top of the order's ukiyo-e portrait, drawn
 off screen as the scene starts by `poster_pages.gd` (`make(kind)`, `made`); a `--shot` waits for them.
 
 Two banzuke posters, each drawn at a fixed page size in its own viewport
@@ -746,10 +746,7 @@ drawing's yellow eye ovals and green mouth oval, skinned with the head; body hai
 outlines, as shades mixed from black toward their colour); drawn at any size: each drawing is put on one scale by its
 body's height times the pose's share of standing height, `POSE_STAND`, and every portrait is a `--size` 1080x1440 canvas, one scale
 and ground for the roster, heights checked), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png` ruled in cm,
-`check_<template>.png`: bones, skinning, line ends). The crowd banzuke, `scripts\ukiyoe_crowd.py [--drawing salt] [--per-row 6]
-[--seed N] [--refresh]`: the roster as one mass in rank rows (top ranks front), heads never covered (placed front to
-back), a stable-tinted kanji box on each shoulder and the boxes with stacked English along the top;
-`runs/ukiyoe/crowd/<pose>/crowd.png`, figures cached beside it. In Godot: `ukiyoe_portrait.gd` (a Control like `tegata.gd`,
+`check_<template>.png`: bones, skinning, line ends). In Godot: `ukiyoe_portrait.gd` (a Control like `tegata.gd`,
 `setup(id)`): the wrestler in their personality's pose (`ukiyoe.py POSE_FOR`, else salt) over their background, the
 English name across the top left bare in the sky, a red seal of the shikona kanji top right, the stable's symbol near
 charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`; its pictures from `scripts\ukiyoe.py
@@ -757,6 +754,12 @@ charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`;
 (`ukiyoe_bg.gd` plans it per wrestler, `ukiyoe_bg.gdshader`; `drift` moves the clouds, `time` sets their clock), sharing
 the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
+The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
+(N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
+`head` circles), heads never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
+through `ukiyoe_figure.gdshader` at `page_at`) over a #cedbcf panel (`ukiyoe_bg.gdshader` `sky_rect` / `sky_pigment`), a
+stable-tinted kanji stamp on each shoulder (`ukiyoe_stamp.gd`, shared with the portrait's seal) and the stamps with bold
+stacked English along the top; alone it hangs as a scroll (`--flat`: not).
 
 The unfurl (`unfurl.gd`, `unfurl_paper.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print,
 portrait) as paper unrolling flat or rolling back up. `unfurl_paper.gd` is the paper, a Node3D for any world (the

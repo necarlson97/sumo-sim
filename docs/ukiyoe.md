@@ -133,28 +133,6 @@ on the path between them, which the check image rings in orange.
 `--pull` downloads through each drawing's export link: Drive's export API refuses anything over 10 MB, which
 an embedded reference print easily is.
 
-## The crowd banzuke
-
-`scripts/ukiyoe_crowd.py` (docstring has the flags) packs the whole roster into one mass, after the Meiji
-group prints of a banzuke: rows of `--per-row` (6) in rank order, the top ranks in the front row at the
-bottom, each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over,
-every spot jittered (`JITTER`, `--seed`). Bodies hide each other, heads never do: figures are placed front to
-back, each spot tried until its head (out to `HEAD_GUARD` radii) and its name box land on paper no figure
-already placed covers (a warning names any that can't), then drawn back to front. No frame: the mass is laid
-out on a canvas a figure wider each side, so the edge figures stay whole, and cropped to the figures.
-
-Names: a box in a pale tint of the stable's hue (`data/stables/<id>.json` "hue") on the shoulder away from
-the face (`TAG_AT`), the shikona kanji stacked in Yuji Syuku. Along the top the same boxes in rank order,
-each with the English name under it in bold (an ink stroke round Yuji Syuku's letters), letters stacked in
-at most two columns left to right (three words: two joined where the columns come out most even), a name's
-columns close together (`ENG_COL_GAP`) and held to its box's width so names stand apart, at most
-`HEADER_STACK` (4) box heights.
-
-Figures are rendered at the portraits' scale (lower, gaps open and fills leak) and shrunk to `FIG_SCALE`,
-cached in `runs/ukiyoe/crowd/<pose>/figures/` (cutout + head), redrawn when a drawing, `ukiyoe.py` or the
-wrestler's file changes (`--refresh` after changing the cutout code itself; ~2.5 min for 42 on 6
-processes); laying out the crowd from the cache takes seconds. Writes `runs/ukiyoe/crowd/<pose>/crowd.png`.
-
 ## The portrait in Godot
 
 `godot_viewer/ukiyoe_portrait.gd` is one wrestler's print as a Control (like `tegata.gd`: `setup(id)`, `CARD`
@@ -165,8 +143,8 @@ the drift, F3 "Ukiyo-e lab").
 Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [--procs 6]` (~3 min for 42)
 writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'
 own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
-the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas and
-the figure's box). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
+the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas,
+the figure's box and its head's circle, centre and radius, for the crowd banzuke). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
 (`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher philosopher; stoic,
 showman and submissive stand in `FALLBACK_POSE` salt until their poses are drawn). Re-export after changing a
 drawing or a wrestler.
@@ -189,10 +167,44 @@ The layers, bottom up, as a print's blocks:
 | background | `ukiyoe_bg.gdshader`: paper, bokashi sky (lightening downward), drifting clouds left bare, the ground's strokes, the block's rough chipped edge inside a margin |
 | name | the English shikona across the top in spaced capitals, paper-coloured: left bare in the sky block, so under the figure (`NAME_RECT`, `NAME_TRACK`; `banzuke_ink.gdshader` with the distance-field sans) |
 | figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the shared baren and paper texture, a fine grain (`grain`), the whole picture cut a little unevenly like the block margin's edge at 1/5 its strength (`warp_wander`, `warp_rag`: looked up a wandering px away, so every line and the silhouette wobble and rag alike), the silhouette alone bitten in at the margin's 1/4 as the stamps (`bite_wander`, `bite_rag`: the alpha looked up a px either side, the lowest kept, so it only moves in), a roughened silhouette, and a veil: broad soft patches where the ink is a little see-through (`veil` 0.05 at most, `veil_scale`), the sky and clouds faint through it; noise in the print's own pixels, so it stays put at any size |
-| symbol | the stable's icon (`BanzukeInk.stable_icon`) in a paper-coloured stamp box (as the seal, a little turned; both stamps' edges as rough as the block margin's at `STAMP_ROUGH` 1/4, `draw_rough_box`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), the box raised until it is `SYMBOL_CLEAR` (8 card px) from the figure's silhouette where they would touch (`symbol_rect_for`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
+| symbol | the stable's icon (`BanzukeInk.stable_icon`) in a paper-coloured stamp box (as the seal, a little turned; both stamps' edges as rough as the block margin's at 1/4, `ukiyoe_stamp.gd` `rough_box`, `ROUGH`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), the box raised until it is `SYMBOL_CLEAR` (8 card px) from the figure's silhouette where they would touch (`symbol_rect_for`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
 | seal | top right (`SEAL_AT`), red (`SEAL_RED`), as tall as the shikona kanji need, the kanji cut out of it down one column; set on last, a little turned |
+
+## The crowd banzuke
+
+`godot_viewer/ukiyoe_crowd.gd` (`res://ukiyoe_crowd.tscn -- [--seed=N] [--per-row=N] [--flat]
+[--shot=F:\abs\out.png]`, F3 "Ukiyo-e crowd banzuke"; N / B step the seed) packs the whole roster into one
+mass, after the Meiji group prints of a banzuke, from the portraits' exported pictures, so everyone stands in
+their personality's pose: rows of `per_row` (6) in rank order, the top ranks in the front row at the bottom,
+each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over, every spot
+jittered (`JITTER`, the seed). Bodies hide each other, heads never do: figures are placed front to back, each
+spot tried until its head (meta.json's circle, out to `HEAD_GUARD` radii) and its name stamp land where no
+figure already placed reaches (a coarse mask of their alpha, `GRID` px cells; a warning names any that can't),
+then drawn back to front. The mass is laid out a figure wider each side, so the edge figures stay whole, and
+the page cropped round it. (A Python spike, `scripts/ukiyoe_crowd.py`, made it as a still until 2026-12-16;
+git history.)
+
+Printed as the portraits are, as one sheet (one seed, and `print_u` in `ukiyoe_print.gdshaderinc` keeps one
+grain over the page, the figures' as on their portraits at `FIG_K` 0.6 page px per portrait px): the paper, and
+behind the crowd a panel in `PANEL` (#cedbcf), the background shader's sky block (`sky_rect`) printed as an
+opaque pigment (`sky_pigment`: a pale green-blue can't print as a see-through ink over the warm paper), a bokashi
+lightening downward (`PANEL_FADE`) inside the block's rough chipped edge; every figure through
+`ukiyoe_figure.gdshader` at its place on the page (`page_at`), so the thinning, grain, warp, bitten edge and
+veil (the panel and the figures behind faintly through) are the portraits'.
+
+Names are stamps (`ukiyoe_stamp.gd`, shared with the portrait's seal and symbol box: the block margin's rough
+edge at 1/4, `banzuke_ink.gdshader`'s thinning and specks): a pale tint of the stable's hue (`TINT`) on the
+shoulder away from the face (`TAG_AT`, mirrored for left-handers, whose figures are), a little turned, the
+shikona kanji down it near charcoal in the stable's hue. Along the top the same stamps in rank order, each over
+the English name in bold stacked capitals (Yuji Syuku emboldened, `ENG_WEIGHT`), at most two columns left to
+right (three words: two joined where the columns come out most even), a name's columns close together
+(`ENG_COL_GAP`) and held to its stamp's width so names stand apart, at most `HEADER_STACK` (4) stamp heights.
+
+The page is drawn in its own viewport (`vp`; ~2150 x 2450 px) and, alone, hung as a scroll that unrolls
+(`unfurl.gd`; `--flat` and `--shot` show it flat); `poster_pages.gd` "crowd" draws it embedded for the kenshō
+parade's scrolls. Laying it out takes about a second.
 
 ## Not yet
 
 Drawn faces (the 3D art stands in) and the topknot; blending neighbouring templates (they share no paths, so for now
-the nearest is used); more poses; a woodblock banzuke in Godot; the portrait's figure layer from more than one pose per wrestler.
+the nearest is used); more poses; the portrait's figure layer from more than one pose per wrestler.

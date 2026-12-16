@@ -1387,8 +1387,16 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems, frame=(RW, RH, offset),
                     hair=w.get("body_hair") or hair, lines_mode=lines, alpha=alpha)
     img = img.resize((CW, CH), Image.LANCZOS)
+    # the head on the canvas (the crowd banzuke keeps heads uncovered), as render() poses the lines
+    pts = skin.apply(*pose_j) + np.asarray(offset)
+    counts = np.cumsum([0] + [len(p) for p in dr.ink])
+    lines = dr.pin_ends([pts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
+    hc, hr = head_circle(lines, joints["spine"][-1] + offset, joints["spine"][-2] + offset)
+    k = scale * CW / RW
+    head = [float(hc[0] * k), float(hc[1] * k), float(hr * k)]
     if w.get("handedness") == "left":
         img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
+        head[0] = CW - head[0]
     # the check: the figure's height on the canvas against its body's
     a = np.asarray(img).astype(int)
     fig = a[..., 3] > 128 if alpha else np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60   # off the bg
@@ -1404,7 +1412,7 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
         cut.append("side")
     if cut:
         problems.append("runs off the canvas (" + ", ".join(cut) + ")")
-    return img, v, got, problems
+    return img, v, got, problems, head
 
 
 _POSES: dict = {}
@@ -1418,12 +1426,13 @@ def _export_one(job) -> tuple[str, dict, str]:
     pose = pose_for(w)
     if pose not in _POSES:
         _POSES[pose] = load_pose(pose, args.seed, args.scale, verbose=False)
-    img, v, got, problems = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True)
+    img, v, got, problems, head = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True)
     img.save(os.path.join(EXPORT, f"{w['id']}.png"), optimize=True)
     a = np.asarray(img)[..., 3]
     cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
     entry = {"pose": pose, "template": v, "stands_cm": round(got, 1),
-             "figure": [int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())]}
+             "figure": [int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())],
+             "head": [round(v, 1) for v in head]}
     line = (f"  {w['id']:<18} {pose:<11} from {v:<6} stands {got:5.1f} cm  {time.time() - t0:.1f} s"
             + "".join(f"\n    ! {p}" for p in problems))
     return w["id"], entry, line
@@ -1496,7 +1505,7 @@ def main() -> None:
     tiles = []
     for w in pick(args.wrestlers):
         t0 = time.time()
-        img, v, got, problems = portrait(w, P, cv, args.hair, args.lines)
+        img, v, got, problems, _ = portrait(w, P, cv, args.hair, args.lines)
         img.save(os.path.join(out, f"{w['id']}.png"))
         tiles.append((w, v, img, got))
         off = got / (w["height_cm"] * share) - 1

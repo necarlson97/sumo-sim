@@ -11,7 +11,8 @@ shader_type canvas_item;
 #include "res://look.gdshaderinc"
 #include "res://ukiyoe_print.gdshaderinc"
 
-uniform vec2 print_px = vec2(1080.0, 1440.0);
+uniform vec2 print_px = vec2(1080.0, 1440.0);   // the picture's size, in the print's px
+uniform vec2 page_at = vec2(0.0);   // its top left on a page of many (ukiyoe_crowd.gd), so their noise is one sheet's
 uniform vec3 paper : source_color = vec3(0.886, 0.761, 0.592);
 uniform float seed = 0.0;
 uniform float thin = 0.25;          // a block's ink lost, at most, in the broad patches
@@ -27,8 +28,8 @@ uniform float bite_wander = 1.0;    // px at 1122: the silhouette bitten in on t
 uniform float bite_rag = 0.75;      // ... and finely
 
 void fragment() {
-	vec2 p = UV * print_px;
-	float u = min(print_px.x, print_px.y) / 1122.0;
+	vec2 p = page_at + UV * print_px;
+	float u = up_u(print_px);
 	// the whole block cut a little unevenly, as the margin's edge (ukiyoe_bg.gdshader block_edge, at 1/5): the
 	// picture looked up a wandering px away, so every line and the silhouette wobble and rag alike
 	vec2 wv = vec2(up_noise(p, 140.0 * u, seed + 151.0), up_noise(p, 140.0 * u, seed + 152.0)) * 0.6

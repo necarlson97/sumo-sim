@@ -148,6 +148,7 @@ func _build_entries() -> Array:
 	add.call("Posters & shows", "Banzuke (kanji)", "text_banzuke.tscn", ["--kanji"])
 	add.call("Posters & shows", "Picture banzuke (English)", "picture_banzuke.tscn")
 	add.call("Posters & shows", "Picture banzuke (kanji)", "picture_banzuke.tscn", ["--kanji"])
+	add.call("Posters & shows", "Ukiyo-e crowd banzuke", "ukiyoe_crowd.tscn", [], "The roster as one ukiyo-e mass (N / B: another seed).")
 	add.call("Posters & shows", "Makuuchi dohyo-iri", "makuuchi_dohyo_iri.tscn")
 	add.call("Posters & shows", "Kenshō parade", "sponsor_flag.tscn")
 	add.call("Posters & shows", "Kenshō parade: sponsors", "sponsor_flag.tscn", ["--banners=sponsors"])

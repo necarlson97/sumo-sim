@@ -1,0 +1,497 @@
+extends Control
+## The crowd banzuke: the whole roster as one ukiyo-e mass, after the Meiji group prints of a whole banzuke
+## (docs/ukiyoe.md "The crowd banzuke"), printed as the portraits are (ukiyoe_portrait.gd).
+##
+## Figures are the portraits' (data/ukiyoe/<id>.png from `scripts\ukiyoe.py --export`: each wrestler in their
+## personality's pose, on the roster's one scale; meta.json gives each one's box and head), packed into one
+## rectangle in rows of `per_row`, top ranks in the front row at the bottom and the rest stacked up behind,
+## each row a little smaller and jittered off any grid. Bodies may hide each other; heads may not: figures are
+## placed front to back, each moved about its spot until its head (out to HEAD_GUARD) and its name stamp land
+## where no figure already placed (in front of it) reaches, then drawn back to front.
+##
+## Printed as one sheet (ukiyoe_print.gdshaderinc, one seed, one grain over the page: `print_u`): the paper,
+## a panel behind the crowd in PANEL (ukiyoe_bg.gdshader's sky block as an opaque pigment, a bokashi
+## lightening downward, inside its rough margin), every figure through ukiyoe_figure.gdshader (thinning,
+## grain, warp, bitten edge, veil) at its place on the page. Names: a stamp (ukiyoe_stamp.gd, the portrait's
+## seal and symbol box) in a pale tint of the stable's hue on the shoulder away from the face, the shikona
+## kanji down it near charcoal in the stable's hue; along the top the same stamps in rank order, each over
+## the English name in bold stacked capitals, at most two columns (three words or more join where the two
+## come out most even), held to the stamp's width so names stand apart.
+##
+##   res://ukiyoe_crowd.tscn -- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]
+##
+## The page is drawn in its own viewport (`vp`, `page_size` set by the layout) and, alone, hung as a scroll
+## that unrolls (unfurl.gd; `--flat` shows it flat); N / B step the seed. Embedded (`embedded` set before
+## adding it; poster_pages.gd): just the page, in `vp`.
+
+const Roster = preload("res://roster_data.gd")
+const Data = preload("res://banzuke_data.gd")
+const BanzukeInk = preload("res://banzuke_ink.gd")
+const UkiyoeBg = preload("res://ukiyoe_bg.gd")
+const Portrait = preload("res://ukiyoe_portrait.gd")
+const Stamp = preload("res://ukiyoe_stamp.gd")
+const Style = preload("res://style.gd")
+
+const FIG_K := 0.6             # page px per portrait px (the portraits' 1080 x 1440 canvas)
+const U := FIG_K * 1080.0 / 1122.0   # the page's print scale: the figures' grain as on their portraits
+const CROP_PAD := 8            # portrait px kept round a figure's box (its soft edge)
+const ROW_STEP := 0.30         # rows rise by this share of a figure's height (about head and shoulders)
+const DEPTH_SHRINK := 0.97     # each row back is this much smaller
+const SLOT := 0.58             # figures in a row this share of a figure's width apart
+const JITTER := Vector2(0.22, 0.25)   # a spot wanders up to this share of the slot (x) / row step (y) either way
+const ATTEMPTS := 300          # spots tried per figure, the search widening as they fail
+const HEAD_GUARD := 1.12       # the head kept clear out to this many head radii
+const TAG_W := 0.78            # name stamp's width, head radii
+const TAG_AT := Vector2(-0.80, 0.15)  # its top right from the head's centre, head radii, for a face turned right
+const TAG_TURN := 0.05         # radians a stamp turns at most
+const TINT := Vector2(0.5, 0.87)      # the stamps' OK HSL saturation, lightness: a pale tint of the stable's hue
+const KANJI_LIGHT := 0.24      # the kanji's OKLab lightness (near charcoal) ...
+const KANJI_CHROMA := 0.45     # ... and OK HSL saturation, in the stable's hue
+const HEADER_STACK := 4.0      # the English under a header stamp: at most this many stamp heights
+const ENG_COL_GAP := 0.15      # the gap between one name's two columns, in letter sizes
+const ENG_WEIGHT := 0.9        # the English's bold (FontVariation embolden)
+const HEADER_SHARE := 0.78     # a header stamp's width, a share of its column
+const FRAME := 56.0            # page px round everything
+const PANEL := Color("cedbcf") # the panel's pigment
+const PANEL_FADE := 1.8        # the bokashi: ink 1 - y^curve over this share of the panel's height (> 1: never gone)
+const PANEL_IN := 0.45         # the panel's edge, this share of FRAME in from the page's
+const GRID := 4.0              # page px per cell of the placement mask
+
+var seed := 1
+var per_row := 6
+var embedded := false
+var page_size := Vector2i(1800, 2400)
+var vp: SubViewport            # the page
+var page: Control
+var shot := ""
+var flat := false
+var placed: Array = []         # front to back: {id, rect (page), head (centre, r), tag (Rect2), turn}
+var _frames := 0
+var _ink_mats: Array = []
+var _scroll: Node
+
+
+func _ready() -> void:
+	for arg in (PackedStringArray() if embedded else OS.get_cmdline_user_args()):
+		if arg.begins_with("--shot="):
+			shot = arg.substr(7)
+		elif arg.begins_with("--seed="):
+			seed = int(arg.substr(7))
+		elif arg.begins_with("--per-row="):
+			per_row = maxi(1, int(arg.substr(10)))
+		elif arg == "--flat":
+			flat = true
+	if not embedded:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		var bg := ColorRect.new()
+		bg.color = Color("3b3637")
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(bg)
+	vp = SubViewport.new()
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	_build()
+
+
+func _build() -> void:
+	for c in vp.get_children():
+		c.queue_free()
+	_ink_mats.clear()
+	page = Control.new()
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp.add_child(page)
+	_lay_out()
+	vp.size = page_size
+	page.size = Vector2(page_size)
+	_frames = 0
+	if embedded:
+		return
+	if _scroll:
+		_scroll.queue_free()
+		_scroll = null
+	for c in get_children():
+		if c is TextureRect:
+			c.queue_free()
+	if not flat and shot == "":
+		_scroll = load("res://unfurl.gd").new()
+		_scroll.style = "kakejiku"
+		add_child(_scroll)
+		_scroll.poster_from(vp, 6)
+		return
+	var show := TextureRect.new()
+	show.texture = vp.get_texture()
+	show.set_anchors_preset(Control.PRESET_FULL_RECT)
+	show.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	show.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	show.offset_left = 16
+	show.offset_top = 16
+	show.offset_right = -16
+	show.offset_bottom = -16
+	add_child(show)
+
+
+func _process(_delta: float) -> void:
+	_frames += 1
+	if shot != "" and _frames == 6:
+		vp.get_texture().get_image().save_png(shot)
+		get_tree().quit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if embedded or not (event is InputEventKey and event.pressed):
+		return
+	if event.keycode == KEY_N or event.keycode == KEY_B:
+		seed += 1 if event.keycode == KEY_N else -1
+		print("ukiyoe_crowd: seed %d" % seed)
+		_build()
+
+
+# ---------------------------------------------------------------------- figures
+
+## Each wrestler's figure, cropped to its box and at FIG_K: {id: {img, head (centre, r), ground, centre}}.
+static func figures(ids: Array) -> Dictionary:
+	var meta := Portrait.meta()
+	var ws: Dictionary = meta.get("wrestlers", {})
+	var canvas_w := float(meta.get("size", [1080, 1440])[0])
+	var ground := float(meta.get("ground", 1382.4))
+	var out := {}
+	for id in ids:
+		var e: Dictionary = ws.get(id, {})
+		var img := Portrait._image(Roster.dir().path_join("ukiyoe/%s.png" % id))
+		if img == null or not e.has("head"):
+			push_warning("ukiyoe_crowd: no figure or head for %s (run scripts\\ukiyoe.py --export)" % id)
+			continue
+		var box: Array = e["figure"]
+		var r := Rect2i(Vector2i(int(box[0]) - CROP_PAD, int(box[1]) - CROP_PAD),
+			Vector2i(int(box[2]) - int(box[0]) + 1 + 2 * CROP_PAD, int(box[3]) - int(box[1]) + 1 + 2 * CROP_PAD))
+		r = r.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+		var fig := img.get_region(r)
+		fig.convert(Image.FORMAT_RGBA8)
+		# the clear background is black: shrinking bleeds it only into the dark outline
+		fig.resize(maxi(1, roundi(r.size.x * FIG_K)), maxi(1, roundi(r.size.y * FIG_K)), Image.INTERPOLATE_LANCZOS)
+		var h: Array = e["head"]
+		out[id] = {"img": fig, "head": (Vector2(float(h[0]), float(h[1])) - Vector2(r.position)) * FIG_K,
+			"r": float(h[2]) * FIG_K, "ground": (ground - r.position.y) * FIG_K,
+			"centre": (canvas_w * 0.5 - r.position.x) * FIG_K}
+	return out
+
+
+## The stamp's size for `n` kanji at width `w` (the portrait seal's proportions).
+static func stamp_size(w: float, n: int) -> Vector2:
+	return Vector2(w, w * (0.18 + 0.86 * maxi(n, 1)))
+
+
+## A pale tint of the stable's hue (the stamps) and the kanji's near charcoal in it.
+static func stamp_colours(stable: Dictionary) -> Array:
+	var h := Color.from_hsv(fposmod(float(stable.get("hue", 0.1)), 1.0), 0.8, 0.9).ok_hsl_h
+	return [Color.from_ok_hsl(h, TINT.x, TINT.y), Color.from_ok_hsl(h, KANJI_CHROMA, KANJI_LIGHT)]
+
+
+# ---------------------------------------------------------------------- layout
+
+func _lay_out() -> void:
+	var entries := Data.entries()
+	var roster := Data.load_roster()
+	var ids: Array = []
+	for e in entries:
+		ids.append(e["id"])
+	var figs := figures(ids)
+	entries = entries.filter(func(e): return figs.has(e["id"]))
+	if entries.is_empty():
+		push_warning("ukiyoe_crowd: no figures (run scripts\\ukiyoe.py --export)")
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var hs: Array = []
+	var ws: Array = []
+	for id in figs:
+		hs.append(figs[id]["ground"])
+		ws.append(figs[id]["img"].get_width())
+	hs.sort()
+	ws.sort()
+	var fig_h: float = hs[hs.size() / 2]
+	var fig_w: float = ws[ws.size() / 2]
+	var rows: Array = []
+	for i in range(0, entries.size(), per_row):
+		rows.append(entries.slice(i, i + per_row))
+	var slot := SLOT * fig_w
+	var width := slot * per_row + fig_w * 0.2
+	var M := fig_w                      # working margin: the edge figures stay whole
+	var row_step := ROW_STEP * fig_h
+	var H := fig_h + row_step * (rows.size() - 1) + fig_h * 0.15
+	var W := width + 2.0 * M
+	var gw := ceili(W / GRID)
+	var gh := ceili(H / GRID)
+	var covered := PackedByteArray()
+	covered.resize(gw * gh)
+	placed.clear()
+	for ri in rows.size():
+		var row: Array = rows[ri]
+		var k := pow(DEPTH_SHRINK, ri)
+		var ground := H - fig_h * 0.04 - row_step * ri
+		# odd rows sit half a slot over, and a short row is centred
+		var x_first := M + width / 2.0 - slot * (row.size() - 1) / 2.0 \
+			+ (slot * 0.5 if ri % 2 == 1 and row.size() == per_row else 0.0)
+		var order := range(row.size())
+		order.sort_custom(func(a, b): return absf(a - (row.size() - 1) / 2.0) < absf(b - (row.size() - 1) / 2.0))
+		for i in order:
+			var e: Dictionary = row[i]
+			var f: Dictionary = figs[e["id"]]
+			var w: Dictionary = roster.get(e["id"], {})
+			var hr: float = f["r"] * k
+			var face := -1.0 if str(w.get("handedness", "")) == "left" else 1.0   # left-handers are drawn mirrored
+			var tag := stamp_size(TAG_W * hr, str(e["kanji"]).length())
+			var size: Vector2 = Vector2(f["img"].get_size()) * k
+			var best := []
+			for attempt in ATTEMPTS:
+				var spread := 1.0 + attempt / 60.0      # widen the search the longer it fails
+				var dx := rng.randf_range(-1, 1) * JITTER.x * slot * spread
+				var dy := rng.randf_range(-1, 1) * JITTER.y * row_step * spread
+				var at := Vector2(x_first + i * slot + dx - f["centre"] * k, ground + dy - f["ground"] * k)
+				var c: Vector2 = at + f["head"] * k
+				var g := hr * HEAD_GUARD
+				if c.y - g < 0.0 or c.x < M or c.x >= M + width:
+					continue
+				# the stamp on the shoulder away from the face
+				var corner := c + Vector2(TAG_AT.x * face, TAG_AT.y) * hr
+				var t_rect := Rect2(Vector2(corner.x - tag.x if face > 0.0 else corner.x, corner.y), tag)
+				var clash := _clash(covered, gw, gh, c, g, t_rect)
+				var score := clash * 10.0 + Vector2(dx / slot, dy / row_step).length()
+				if best.is_empty() or score < best[0]:
+					best = [score, at, c, t_rect]
+				if clash == 0 and attempt > 20:
+					break
+			if best.is_empty():
+				push_warning("ukiyoe_crowd: no spot for %s" % e["id"])
+				continue
+			if best[0] >= 10.0:
+				push_warning("ukiyoe_crowd: %s's head or stamp partly covered (%d cells)" % [e["id"], int(best[0] / 10.0)])
+			_cover(covered, gw, gh, f["img"], best[1], k)
+			placed.append({"entry": e, "fig": f, "rect": Rect2(best[1], size), "head": best[2], "r": hr,
+				"tag": best[3], "turn": rng.randf_range(-TAG_TURN, TAG_TURN)})
+	# the mass's extent: the columns any figure covers, the top head's guard to the bottom
+	var x0 := gw
+	var x1 := 0
+	for y in gh:
+		for x in gw:
+			if covered[y * gw + x]:
+				x0 = mini(x0, x)
+				x1 = maxi(x1, x)
+	var top := INF
+	for p in placed:
+		top = minf(top, p["head"].y - p["r"] * HEAD_GUARD)
+	var mass := Rect2(Vector2(x0 * GRID, top), Vector2((x1 + 1 - x0) * GRID, H - top))
+
+	# the header: every stamp in rank order, the English under each
+	var col := mass.size.x / entries.size()
+	var hb_w := col * HEADER_SHARE
+	var head_h := 0.0
+	var header: Array = []
+	for e in entries:
+		var b := stamp_size(hb_w, str(e["kanji"]).length())
+		var eng := english_layout(str(e["shikona"]), hb_w, HEADER_STACK * b.y)
+		header.append([e, b, eng])
+		head_h = maxf(head_h, b.y + 0.2 * hb_w + eng["height"])
+	var crowd_top := FRAME + head_h + 2.0 * FRAME * PANEL_IN    # the panel's edge halfway between header and heads
+	var shift := Vector2(FRAME, crowd_top) - mass.position
+	page_size = Vector2i(ceili(mass.size.x + 2.0 * FRAME), ceili(crowd_top + mass.size.y + FRAME))
+	for p in placed:
+		p["rect"].position += shift
+		p["head"] += shift
+		p["tag"].position += shift
+
+	# paper and the panel: one sheet
+	var sheet_seed := float(hash("ukiyoe_crowd/%d" % seed) % 10000) / 100.0
+	var bg := ColorRect.new()
+	bg.size = Vector2(page_size)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bm := ShaderMaterial.new()
+	bm.shader = load("res://ukiyoe_bg.gdshader")
+	var inset := FRAME * PANEL_IN
+	var panel := Rect2(inset, crowd_top - inset, page_size.x - 2.0 * inset, page_size.y - crowd_top)
+	bm.set_shader_parameter("print_px", Vector2(page_size))
+	bm.set_shader_parameter("print_u", U)
+	bm.set_shader_parameter("seed", sheet_seed)
+	bm.set_shader_parameter("paper", UkiyoeBg.PAPER)
+	bm.set_shader_parameter("sky_rect", Vector4(panel.position.x, panel.position.y, panel.size.x, panel.size.y))
+	bm.set_shader_parameter("sky_pigment", Vector4(PANEL.r, PANEL.g, PANEL.b, 1.0))
+	bm.set_shader_parameter("sky_fade", PANEL_FADE)
+	bm.set_shader_parameter("margin", 0.0)
+	bg.material = bm
+	page.add_child(bg)
+
+	# the figures, back to front
+	for j in range(placed.size() - 1, -1, -1):
+		var p: Dictionary = placed[j]
+		var r := TextureRect.new()
+		r.texture = ImageTexture.create_from_image(p["fig"]["img"])
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_SCALE
+		r.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		r.position = p["rect"].position
+		r.size = p["rect"].size
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var fm := ShaderMaterial.new()
+		fm.shader = load("res://ukiyoe_figure.gdshader")
+		fm.set_shader_parameter("paper", UkiyoeBg.PAPER)
+		fm.set_shader_parameter("print_px", p["rect"].size)
+		fm.set_shader_parameter("page_at", p["rect"].position)
+		fm.set_shader_parameter("print_u", U)
+		fm.set_shader_parameter("seed", sheet_seed)
+		r.material = fm
+		page.add_child(r)
+
+	# the name stamps, over every figure
+	var stamp_mat := _ink_material(0.1, 0.22, 0.55, UkiyoeBg.PAPER.darkened(0.08))
+	for p in placed:
+		var e: Dictionary = p["entry"]
+		var s := NameStamp.new()
+		s.crowd = self
+		s.kanji = str(e["kanji"])
+		s.colours = stamp_colours(Roster.load_entry("stables", str(e["stable_id"])))
+		s.sd = hash(str(e["id"]) + "/stamp")
+		s.position = p["tag"].position
+		s.size = p["tag"].size
+		s.pivot_offset = p["tag"].size * 0.5
+		s.rotation = p["turn"]
+		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s.material = stamp_mat
+		page.add_child(s)
+
+	# the header: the stamps over their columns, the English under each
+	for i in header.size():
+		var e: Dictionary = header[i][0]
+		var b: Vector2 = header[i][1]
+		var cx := FRAME + (i + 0.5) * col
+		var s := NameStamp.new()
+		s.crowd = self
+		s.kanji = str(e["kanji"])
+		s.colours = stamp_colours(Roster.load_entry("stables", str(e["stable_id"])))
+		s.sd = hash(str(e["id"]) + "/header")
+		s.position = Vector2(cx - b.x / 2.0, FRAME)
+		s.size = b
+		s.pivot_offset = b * 0.5
+		s.rotation = rng.randf_range(-TAG_TURN, TAG_TURN) * 0.5
+		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s.material = stamp_mat
+		page.add_child(s)
+	var eng := English.new()
+	eng.crowd = self
+	eng.size = Vector2(page_size)
+	eng.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in header.size():
+		var b: Vector2 = header[i][1]
+		eng.names.append([header[i][2], Vector2(FRAME + (i + 0.5) * col, FRAME + b.y + 0.2 * hb_w)])
+	eng.material = _ink_material(0.12, 0.2, 0.5, UkiyoeBg.PAPER.darkened(0.08))
+	page.add_child(eng)
+
+
+## Covered cells under head disc (c, g) or rect `t`.
+static func _clash(covered: PackedByteArray, gw: int, gh: int, c: Vector2, g: float, t: Rect2) -> int:
+	var n := 0
+	var lo := Vector2(minf(c.x - g, t.position.x), minf(c.y - g, t.position.y))
+	var hi := Vector2(maxf(c.x + g, t.end.x), maxf(c.y + g, t.end.y))
+	for y in range(maxi(int(lo.y / GRID), 0), mini(int(hi.y / GRID) + 1, gh)):
+		for x in range(maxi(int(lo.x / GRID), 0), mini(int(hi.x / GRID) + 1, gw)):
+			if not covered[y * gw + x]:
+				continue
+			var q := Vector2((x + 0.5) * GRID, (y + 0.5) * GRID)
+			if q.distance_squared_to(c) <= g * g or t.has_point(q):
+				n += 1
+	return n
+
+
+## Marks the cells figure `img` at `at`, scaled by k, covers.
+static func _cover(covered: PackedByteArray, gw: int, gh: int, img: Image, at: Vector2, k: float) -> void:
+	var m := img.duplicate() as Image
+	var mw := maxi(1, roundi(img.get_width() * k / GRID))
+	var mh := maxi(1, roundi(img.get_height() * k / GRID))
+	m.resize(mw, mh, Image.INTERPOLATE_BILINEAR)
+	var data := m.get_data()
+	var ox := roundi(at.x / GRID)
+	var oy := roundi(at.y / GRID)
+	for y in mh:
+		var gy := oy + y
+		if gy < 0 or gy >= gh:
+			continue
+		for x in mw:
+			var gx := ox + x
+			if gx >= 0 and gx < gw and data[(y * mw + x) * 4 + 3] > 127:
+				covered[gy * gw + gx] = 1
+
+
+## The English name's columns (at most two: three words or more join where the two come out most even),
+## letters stacked, sized so the longest column fits `max_h` and both fit `w`:
+## {cols, px (letter size), height}.
+static func english_layout(name: String, w: float, max_h: float) -> Dictionary:
+	var words := Array(name.to_upper().replace("-", " ").split(" ", false))
+	var cols: Array = words
+	if words.size() > 2:
+		var best := 1
+		var best_len := INF
+		for k in range(1, words.size()):
+			var l := maxf(" ".join(PackedStringArray(words.slice(0, k))).length(),
+				" ".join(PackedStringArray(words.slice(k))).length())
+			if l < best_len:
+				best_len = l
+				best = k
+		cols = [" ".join(PackedStringArray(words.slice(0, best))), " ".join(PackedStringArray(words.slice(best)))]
+	var longest := 1
+	for c in cols:
+		longest = maxi(longest, str(c).length())
+	var px := maxi(6, int(minf(max_h / longest, w / (cols.size() + ENG_COL_GAP * (cols.size() - 1)))))
+	return {"cols": cols, "px": px, "height": px * longest}
+
+
+func _ink_material(thin: float, skip: float, rough: float, thin_ink: Color) -> ShaderMaterial:
+	var m := Stamp.ink_material(thin, skip, rough, thin_ink)
+	_ink_mats.append(m)
+	return m
+
+
+## banzuke_ink's grain in screen px, kept to the page's print.
+func update_ink_scale(ci: CanvasItem) -> void:
+	var k := Stamp.ink_scale(ci, U)
+	for m in _ink_mats:
+		(m as ShaderMaterial).set_shader_parameter("scale", k)
+
+
+## A name stamp: the stable-tinted box, the kanji down it.
+class NameStamp extends Control:
+	var crowd
+	var kanji := ""
+	var colours: Array = [Color.WHITE, Color.BLACK]
+	var sd := 0
+
+	func _draw() -> void:
+		crowd.update_ink_scale(self)
+		Stamp.rough_box(self, size, colours[0], sd, crowd.U)
+		var inner := Rect2(Vector2.ZERO, size).grow(-size.x * 0.12)
+		BanzukeInk.vertical(self, kanji, inner, colours[1], 0.6, 0.98, 1.6, 0.5, -0.06, true)
+
+
+## The header's English names: [layout, top centre] each, bold stacked capitals.
+class English extends Control:
+	var crowd
+	var names: Array = []
+
+	func _draw() -> void:
+		crowd.update_ink_scale(self)
+		var f := BanzukeInk.font(crowd.ENG_WEIGHT)
+		var cap := BanzukeInk.cap_height(f)
+		for n in names:
+			var lay: Dictionary = n[0]
+			var at: Vector2 = n[1]
+			var px: int = lay["px"]
+			var cols: Array = lay["cols"]
+			var col_w: float = px * (1.0 + crowd.ENG_COL_GAP)
+			var x0: float = at.x - col_w * (cols.size() - 1) / 2.0
+			for i in cols.size():
+				var col := str(cols[i])
+				for j in col.length():
+					if col[j] == " ":
+						continue
+					var cw := f.get_char_size(col.unicode_at(j), px).x
+					var base := at.y + j * px + (px + cap * px) / 2.0
+					draw_char(f, Vector2(x0 + i * col_w - cw / 2.0, base), col[j], px, BanzukeInk.INK)

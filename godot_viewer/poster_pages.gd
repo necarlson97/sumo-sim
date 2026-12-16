@@ -8,8 +8,8 @@ extends Node
 ##   "banzuke"  the English text banzuke (text_banzuke.gd)
 ##   "kanji"    the kanji text banzuke
 ##   "picture"  the picture banzuke (picture_banzuke.gd, English)
-##   "crowd"    the ukiyo-e crowd banzuke, runs/ukiyoe/crowd/<pose>/crowd.png
-##              (scripts\ukiyoe_crowd.py); null if none has been made
+##   "crowd"    the ukiyo-e crowd banzuke (ukiyoe_crowd.gd); needs the portraits'
+##              pictures (scripts\ukiyoe.py --export)
 ##   "portrait" the ukiyo-e portrait (ukiyoe_portrait.gd) of the top of the order
 ##
 ## Embedded copies never show scrolls of their own, so nothing nests.
@@ -21,25 +21,12 @@ const TextBanzuke = preload("res://text_banzuke.gd")
 const PictureBanzuke = preload("res://picture_banzuke.gd")
 const BanzukeData = preload("res://banzuke_data.gd")
 const Style = preload("res://style.gd")
+const Roster = preload("res://roster_data.gd")
 
 
-## Whether `kind` can be made here (the crowd print is a file that may not exist).
+## Whether `kind` can be made here (the crowd needs the portraits' exported pictures).
 static func available(kind: String) -> bool:
-	return kind != "crowd" or crowd_path() != ""
-
-
-static func crowd_path() -> String:
-	var root := ProjectSettings.globalize_path("res://").path_join("../runs/ukiyoe/crowd").simplify_path()
-	var poses := Array(DirAccess.get_directories_at(root))
-	poses.sort()
-	if poses.has("salt"):
-		poses.erase("salt")
-		poses.push_front("salt")
-	for pose in poses:
-		var f: String = root.path_join(pose).path_join("crowd.png")
-		if FileAccess.file_exists(f):
-			return f
-	return ""
+	return kind != "crowd" or FileAccess.file_exists(Roster.dir().path_join("ukiyoe/meta.json"))
 
 
 static func top_wrestler() -> String:
@@ -78,11 +65,11 @@ func make(kind: String) -> void:
 			tex = await _grab(vp, 8)
 			vp.queue_free()
 		"crowd":
-			var path := crowd_path()
-			var img := Image.load_from_file(path) if path != "" else null
-			if img:
-				img.generate_mipmaps()
-				tex = ImageTexture.create_from_image(img)
+			var c = load("res://ukiyoe_crowd.gd").new()
+			c.embedded = true
+			add_child(c)
+			tex = await _grab(c.vp, 6)
+			c.queue_free()
 		"portrait":
 			var Portrait = load("res://ukiyoe_portrait.gd")
 			var vp := _viewport(Vector2i(Portrait.CARD * 2.0))
