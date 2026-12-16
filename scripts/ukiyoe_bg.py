@@ -42,12 +42,16 @@ SKY_INK = (0.34, 0.062)          # OKLab lightness, chroma of the sky ink at ful
 SKY_FADE = 0.83                  # share of the height where the sky's bokashi has wiped to nothing
 SKY_CURVE = 1.7                  # the bokashi: ink 1 - t ** SKY_CURVE (t = 1 at SKY_FADE): holds, then wipes
 GROUND_INK = (0.50, 0.035, 65)   # OKLab lightness, chroma, hue (degrees): a warm grey
-MARGIN = 0.010                   # share of the short side: bare paper round every block
-EDGE_ROUGH = 0.0022              # share of the short side: how far the block edge wanders
+EDGE_RAG = 3.0                   # px (at 1122 wide): the fine ragged fibre of the block's edge
+MARGIN = 0.013                   # share of the short side: bare paper round every block
+EDGE_ROUGH = 0.0045              # share of the short side: how far the block edge wanders
 WORMS = 0.28                     # how much the baren's curly worms lift the ink
 WORMS_DARK = 0.18                # and how much ink pools along the others
+CLOUD_CLOSE = 0.35               # cloud smoothing: the closing disc's radius, in tier half heights
+CLOUD_RAG = 5.0                  # px (at 1122 wide): the disc the cloud's ragged edge is cut from (bigger: rougher)
+SS = 2                           # cloud supersampling
 PAPER_GRAIN = 0.12               # the squiggles darkening bare paper (the clouds)
-WEAVE = 0.10                    # the faint grid in the ink
+WEAVE = 0.17                    # the faint grid in the ink
 
 
 # ------------------------------------------------------------------ colour
@@ -138,7 +142,7 @@ def baren(H, W, rng, scale) -> np.ndarray:
     """Ink coverage left by the baren (can pass 1 where ink pooled): the worms and a faint weave."""
     sq = squiggles(H, W, rng, scale)
     yy, xx = np.mgrid[0:H, 0:W]
-    p = 7.5 * scale
+    p = 11.25 * scale
     weave = (0.5 + 0.5 * np.sin(xx * 2 * np.pi / p)) * (0.6 + 0.4 * np.sin(yy * 2 * np.pi / p))
     patchy = value_noise(H, W, 30 * scale, rng)                         # the rubbing was uneven
     cov = 1 + np.where(sq < 0, WORMS * (0.6 + 0.8 * patchy), WORMS_DARK) * sq - WEAVE * weave
@@ -153,9 +157,13 @@ def block_edge(H, W, rng, scale) -> np.ndarray:
     inside = np.ones((H, W), bool)
     for axis, n, other in ((0, W, H), (1, H, W)):
         for far in (False, True):
-            wob = m + r * (0.6 * noise_1d(n, 60 * scale, rng) + 0.4 * noise_1d(n, 4 * scale, rng))
-            nick = rng.random(n) < 0.01                     # the odd chip out of the block's edge
-            wob = wob + nick * r * 2.5
+            wob = m + r * (0.45 * noise_1d(n, 140 * scale, rng) + 0.35 * noise_1d(n, 28 * scale, rng)) \
+                + EDGE_RAG * scale * (0.6 * noise_1d(n, 5 * scale, rng) + 0.4 * noise_1d(n, 2 * scale, rng))
+            # the odd chip out of the block's edge: a small rounded bite, not a one-pixel scratch
+            half = max(int(3 * scale), 2)
+            bump = np.sqrt(np.clip(1 - (np.arange(-half, half + 1) / half) ** 2, 0, 1))
+            chips = np.convolve((rng.random(n) < 0.002) * rng.uniform(0.5, 1.2, n), bump, mode="same")
+            wob = wob + np.minimum(chips, 2.0) * r
             if axis == 0:
                 v = yy if not far else (H - 1 - yy)
                 inside &= v > wob[None, :]
@@ -197,43 +205,99 @@ def lens_sdf(px, py, c, a, b, tip=1.5):
 
 
 def cloud_mask(H, W, rng, scale, side: str, y_centre: float, r: float) -> np.ndarray:
-    """One kumo: 2-3 long lenses stacked nearly touching, each offset sideways from the last, joined where they
-    are fat and parting toward their tips, so wedges of sky reach in between. "left" / "right" root it past
-    that edge of the block (the tiers reaching in), "free" floats it."""
-    n = int(rng.integers(2, 4))
-    gap = r * rng.uniform(1.6, 1.85)
-    ys = y_centre + (np.arange(n) - (n - 1) / 2) * gap + rng.uniform(-0.2, 0.2, n) * r
-    lens = rng.uniform(4, 11, n) * r
-    lens[rng.integers(0, n)] *= 1.35                     # one tier reaches furthest
-    parts = []                                           # (centre, half length, half height, tip)
-    if side == "free":
-        cx = W * rng.uniform(0.25, 0.75)
-        for k in range(n):
-            parts.append(((cx + rng.uniform(-0.3, 0.3) * lens[k], ys[k]), lens[k] * 0.45,
-                          r * rng.uniform(0.95, 1.15), rng.uniform(1.3, 1.7)))
-    else:
-        d = 1 if side == "left" else -1
-        root = -0.01 * W if side == "left" else 1.01 * W
-        for k in range(n):
-            tip_x = root + d * lens[k]
-            half = lens[k] * rng.uniform(0.6, 0.75)      # its far end out at tip_x, its near end past the edge
-            parts.append(((tip_x - d * half, ys[k]), half, r * rng.uniform(0.85, 1.1), rng.uniform(1.2, 1.5)))
-    x0 = int(max(min(p[0][0] - p[1] for p in parts) - 2 * r, 0))
-    x1 = int(min(max(p[0][0] + p[1] for p in parts) + 2 * r, W))
-    y0, y1 = int(max(ys.min() - 3 * r, 0)), int(min(ys.max() + 3 * r, H))
+    """One kumo: 3-6 lenses of mixed sizes stacked so they only just overlap, each offset sideways from the last,
+    some with a smaller lens running on past their tip; joined by a closing (the smoothing: wedges of sky
+    between them end round), then its edge roughened like the block's. "left" / "right" root it past that edge
+    of the block (the tiers reaching in), "free" floats it."""
+    n = int(rng.integers(3, 7))
+    bs = r * rng.uniform(0.5, 1.1, n) * (3.5 / n) ** 0.5  # each tier's half height (more tiers: smaller ones)
+    ys = np.zeros(n)
+    for k in range(1, n):
+        ys[k] = ys[k - 1] + (bs[k - 1] + bs[k]) * rng.uniform(0.72, 0.9)   # just overlapping
+    ys += y_centre - ys.mean()
+    reach = rng.uniform(2.5, 10, n) * r * (0.5 + bs / r) / 1.3            # smaller lenses reach less far
+    reach[rng.integers(0, n)] *= 1.3                      # one tier reaches furthest
+    parts = []                                            # (centre, half length, half height, tip)
+    d = 1 if side == "left" else -1
+    root = -0.01 * W if side == "left" else 1.01 * W
+    cx = W * rng.uniform(0.25, 0.75)
+    for k in range(n):
+        tip = rng.uniform(1.2, 1.55)
+        if side == "free":
+            half = reach[k] * 0.45
+            c = cx + rng.uniform(-0.35, 0.35) * reach[k]
+            ends = [(c - half, -1), (c + half, 1)]
+        else:
+            tip_x = root + d * reach[k]
+            half = reach[k] * rng.uniform(0.6, 0.75)      # its far end out at tip_x, its near end past the edge
+            c = tip_x - d * half
+            ends = [(tip_x, d)]
+        parts.append(((c, ys[k]), half, bs[k], tip))
+        for end_x, e in ends:                             # sometimes a smaller lens runs on past the tip
+            if rng.random() < 0.35:
+                b2 = bs[k] * rng.uniform(0.45, 0.75)
+                a2 = b2 * rng.uniform(2.0, 4.0)
+                parts.append(((end_x + e * a2 * rng.uniform(0.55, 0.8), ys[k] + rng.uniform(-0.4, 0.4) * bs[k]),
+                              a2, b2, rng.uniform(1.2, 1.55)))
+    pad = 2 * r + CLOUD_RAG * scale * 3
+    x0 = int(max(min(p[0][0] - p[1] for p in parts) - pad, 0))
+    x1 = int(min(max(p[0][0] + p[1] for p in parts) + pad, W))
+    y0 = int(max(min(p[0][1] - p[2] for p in parts) - pad, 0))
+    y1 = int(min(max(p[0][1] + p[2] for p in parts) + pad, H))
     mask = np.zeros((H, W), np.float32)
     if x1 <= x0 or y1 <= y0:
         return mask
-    py, px = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    # worked at SS x the resolution, so the hard edges come out antialiased
+    h, w = y1 - y0, x1 - x0
+    py, px = (np.mgrid[0:h * SS, 0:w * SS].astype(np.float32) + 0.5) / SS - 0.5
+    py += y0
+    px += x0
     dist = None
     for c, a, b, tip in parts:
         di = lens_sdf(px, py, c, a, b, tip)
-        dist = di if dist is None else smin(dist, di, r * 0.35)
-    dist = dist + (value_noise(y1 - y0, x1 - x0, 10 * scale, rng) - 0.5) * 1.6 * scale    # a cut, not a compass line
-    m = np.clip(0.5 - dist, 0, 1)
-    # a tip pinched off by the wobble would leave a stray dot: keep only the cloud's main piece
+        dist = di if dist is None else np.minimum(dist, di)
+    # the smoothing: a closing (grow by a disc, shrink back) joins the lenses and fills any indent narrower than
+    # the disc, leaving a round end where it stops, as the ink outlines' opening rounds thin parts
+    solid = closing(dist < 0, CLOUD_CLOSE * r * SS)
+    # then a cut edge, not a compass line: the shape's edge moved in and out by ragged noise at two scales
+    # (the block edge's look), by thresholding a disc average of it off its middle
+    rad = CLOUD_RAG * scale * SS
+    soft = _disc_mean(solid, rad)
+    rag = (0.5 * value_noise(h * SS, w * SS, 30 * scale * SS, rng) + 0.3 * value_noise(h * SS, w * SS, 6 * scale * SS, rng)
+           + 0.2 * value_noise(h * SS, w * SS, 2 * scale * SS, rng)) - 0.5
+    cut = soft > 0.5 + 0.8 * rag
+    m = cut.reshape(h, SS, w, SS).mean((1, 3))
+    # a tip pinched off by the roughening would leave a stray dot: keep only the cloud's main piece
     mask[y0:y1, x0:x1] = m * _largest(m > 0.5)
     return mask
+
+
+def _disc_mean(b: np.ndarray, rad: float) -> np.ndarray:
+    """The share of a disc of radius `rad` (px) round each pixel that boolean image b covers, by FFT."""
+    k = int(math.ceil(rad))
+    yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
+    disc = (xx * xx + yy * yy <= rad * rad).astype(np.float32)
+    H, W = b.shape
+    fh, fw = H + 2 * k + 1, W + 2 * k + 1
+    conv = np.fft.irfft2(np.fft.rfft2(b.astype(np.float32), (fh, fw)) * np.fft.rfft2(disc, (fh, fw)), (fh, fw))
+    return conv[k:k + H, k:k + W] / disc.sum()
+
+
+def _disc_hits(b: np.ndarray, rad: float) -> np.ndarray:
+    """Where a disc of radius `rad` centred there covers any of boolean image b (a dilation)."""
+    k = int(math.ceil(rad))
+    area = float((np.mgrid[-k:k + 1, -k:k + 1] ** 2).sum(0).__le__(rad * rad).sum())
+    return _disc_mean(b, rad) * area > 0.5
+
+
+def closing(b: np.ndarray, rad: float) -> np.ndarray:
+    """Morphological closing of boolean image b by a disc: gaps and indents narrower than 2 rad fill in."""
+    if rad < 1:
+        return b
+    k = int(math.ceil(rad)) + 1
+    pad = np.pad(b, k, mode="edge")                       # what runs off the crop carries on, not stops
+    grown = _disc_hits(pad, rad)
+    return ~_disc_hits(~grown, rad)[k:-k, k:-k]
 
 
 def _largest(b: np.ndarray) -> np.ndarray:
@@ -269,7 +333,8 @@ def ground_mask(H, W, rng, scale) -> np.ndarray:
     mask = np.zeros((H, W), np.float32)
     fibre = np.asarray(Image.fromarray(value_noise(H, W // 12 + 2, 1.0, rng), "F").resize((W, H), Image.BILINEAR))
     n = int(rng.integers(2, 4))
-    cuts = np.sort(rng.uniform(0.35, 0.65, n - 1)) * W if n > 1 else np.array([])
+    # where strokes hand over, kept apart so no stroke is a short stub
+    cuts = (np.array([rng.uniform(0.35, 0.65)]) if n == 2 else np.array([rng.uniform(0.28, 0.4), rng.uniform(0.6, 0.72)])) * W
     edges = [-0.02 * W, *cuts, 1.02 * W]
     bottom = H * 0.992 + noise_1d(W, 40 * scale, rng)[None, :] * H * 0.003
     for i in range(n):
