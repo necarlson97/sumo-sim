@@ -520,5 +520,114 @@ What the puppet showed, and the fixes:
   side of fists asked down and inward in front of the feet, and the hands sit 3-4 cm off elsewhere (the girdle
   moves the shoulders from where the retarget assumes them): to look at before the new body leans on clips.
 
+### The hands on the body (2026-12-14)
+
+The retarget places each hand off its shoulder by the clip's direction times this arm's length, blind to the
+flesh, so a hand resting on a knee or a belt lands inside a thigh or belly thicker than the person filmed. On
+shiko_2view (median body, `$SUMO_LEG_IK`) the hand targets sat inside a segment (the fist past `HAND_SINK` 1 cm
+into it) on 76-80% of frames, p90 9-11 cm deep, at most 15.5 cm, all in the thighs; shiko_mocap 27% / 2%, at most
+6.5 cm. `choreo_mocap.hands_on_body` (run by `mocap_clip.py` by default, `--no-hands-on` to skip; the report's
+"hands_on_body") plays the clip on the lab's puppet, finds each stretch a hand's target spends inside (stretches
+under `MERGE_GAP` 0.1 s apart joined) and moves it onto the surface, then writes the change back into the clip's
+hand columns (two passes: the arm's IK moves a little with its target):
+- Not the nearest surface point: that flips sides as the asked point crosses a limb's axis, as it does in the
+  leg lift (the left hand goes into the lifted thigh at its back and comes out at its front).
+- A stretch spent in one capsule (every one so far): the target rides the surface along the capsule where the
+  asked point is, and round it at an angle that holds where the hand went in, follows the asked point's own
+  angle while that is shallow (under half the radius deep), and over the last `EXIT_EASE` 0.3 s turns to where
+  the hand comes out; at most `HAND_SLIDE` 2 m/s round it.
+- Otherwise a proxy (haptics' god-object): from where the hand went in, carried with the segment it rests on, it
+  walks 1 cm steps toward the asked point (drawn toward the exit point over the stretch), sliding along any
+  surface it rests on and pushed back out of every segment, at most `HAND_SLIDE` a frame.
+Afterwards (shiko_2view): p90 0.1-0.2 cm in, at most 0.4-1.5 cm; shiko_mocap at most 0.2 cm; launch_mocap had no
+hand inside. Only the hand columns change. The clips are fixed for the body they were built on (median, today's
+body); the new body's thicker thighs need a rebuild on it. `runs/choreo_lab_hands/` (with `_before`, and
+`before_after_*.png`): in the deep squat the fists sit on top of the thighs by the knees, as in the footage,
+rather than inside them.
+
+Found on the way: with `$SUMO_LEG_IK` the puppet's legs still jump to another solution for a single frame now and
+then (2-4 frames per shiko clip with a leg joint moving over 0.3 rad in one frame, against 43-44 without it). The
+old two-block solve runs first and is kept when its foot lands within `LEG_TOL`; from the coupled solve's knees-out
+pose (abduction 57 deg) it can wander, within that tolerance, to the knee-forward one (-2 deg), and the next frame
+returns. A re-solve whenever the block solve swings a leg joint past ~0.3 rad in one plan would close it.
+
+### Curves to edit a clip (2026-12-14)
+
+A clip from video is a best guess; to correct it by hand, `mocap_clip.py` also writes
+`data/choreo_mocap/<name>.curves.json` (`sumo/choreo_curves.py`): the retarget's layer, after the hands are
+put on the body, as a few keys per group. The groups are the points one would move: each hand, each foot
+(position, yaw, pitch) and the head in metres in the heading frame from the pelvis (x forward, y left, z
+up), the trunk (the pelvis's pitch and roll, the trunk's twist) in radians, the asked hip height. A key is
+`[t, [value per channel], [slope per channel, per second]]`, a cubic Hermite spline between keys; a
+group's channels share their key times, so a key is one point to move. The care masks are kept as
+stretches (`masks`), a travelling clip's path dense (`places`).
+
+The fit is the decimation animation tools use (Blender's Decimate, Maya's Simplify Curve): keys every
+third frame, each least-squares fitted (values and slopes) to every frame, then rounds of taking out the
+keys whose removal costs least while every frame stays within the tolerance (1.5 cm, 2 deg, 0.01 of
+standing; `TOL`). (Adding keys at the worst frame instead was greedy and not monotone: looser tolerances
+sometimes needed more keys.) shiko_2view (8.4 s, 254 frames): 95 keys in all, 8-25 per group (the left hand
+most), the left hand's one miss 1.9 cm at the leg IK's one-frame flip (1.52 s) the spline smooths over;
+9 s to fit.
+
+`scripts\choreo_curves.py NAME [--build [--check]]` prints the keys and fit, builds the clip back
+(`<name>_keys.json`, through the retarget's own encode, `choreo_mocap.encode`), and checks it on the lab's
+puppet against the dense clip: shiko_2view_keys' hands, feet and head land 0.5-0.7 cm from the dense clip's
+(median; p95 1.2-2.5 cm), a few frames 4-7 cm (the dense clip's knee flip at 1.52 s; the left foot as it lifts,
+2.26 s; the head about 2.6 s). The choreo lab ticks a keyed clip's keys as diamonds in each group's lane
+(`runs/choreo_lab_curves/`). Edit the file by hand, set `"edited": true` (a new mocap_clip.py run then
+writes `<name>.curves_mocap.json` beside it rather than over it) and build again.
+
+Or edit in the lab: `-- --edit=NAME` (res://choreo_lab.tscn) starts `scripts\choreo_edit.py NAME --serve`
+(port 8767; `--body` / `--wrestler` pass through), which loads the curves file, plays its clip on the
+puppet and re-poses the whole clip after every edit (2-4 s for shiko_2view), answering with the replay, the
+curves and the puppet's heading frame per frame. Click a diamond to select its key (the playhead jumps
+there and pauses); a point key (a hand, foot or head) gets a coral ball at its target with the group's path
+over the clip and its other keys as dots, and the ball drags in the plane facing the camera (Shift: up and
+down only); drag a diamond sideways to move its key in time (snapped to frames, kept inside its
+neighbours; the first and last stay put). The panel has the key's channels (cm, degrees, x standing) as
+spin boxes, add (K: a key on the curve as it is at the playhead, nothing moves: within 0.15 mm), delete
+(Del), flat / smooth slopes (F / S), undo (Ctrl+Z, 50 steps) and save (Ctrl+S: the curves with
+`"edited": true`, the mocap fit kept the first time as `<name>.curves_mocap.json`, and `<name>_keys.json`).
+The server sets the ladder's switches (`runs/ab_queue/switches.json`), so the puppet has the live body.
+`choreo_edit.py NAME --try OPS.json` applies a list of ops without the lab; `--edit-ops=` /
+`--select=group:i` do the same in the lab for stills (tested: a left hand key moved 35 cm up, the arm
+reaches it 8 cm short).
+
+**Grounded (2026-12-14).** In that first format every point was measured from the pelvis, so a foot planted
+on the clay was a moving curve (the hips sink and rise 0.56-1.04 m and sway 40 cm in a shiko), and a foot
+given two keys rode the hips. The curves are now grounded (`"frame": "ground"`): the hands, feet (and their
+yaw) and head are points in a ground frame (the clay under the pelvis at the first frame, facing its way), and
+the pelvis is a group of its own (x, y, z, yaw: the clip's hip path scaled to the body, its height the one that
+stands the lower foot target on the clay; `choreo_mocap.ground_track`). The asked hip height is read off the
+pelvis's height (over the standing one, plus `h_offset`, -0.036 for shiko_2view: the retarget's asked height
+and the pelvis's agree to a correlation of 0.9995, within 0.024 of standing). `build` turns the points back
+into what the policy sees, from the pelvis turned by its yaw (exact on the round trip), and keeps the pelvis's
+track in the clip's info "pelvis", where the lab's puppet now stands its pelvis (rather than lowering it onto
+the lower sole). On the puppet every part lands on its ground target (median 0-2 cm; p95 to 8 cm where the
+left hand is past reach in the lift). The fit is 97 keys (the pelvis 11). In the ground frame the video's
+planted right foot still skates 23 cm forward and turns 20 deg over the clip (the fit's drift): the editor's
+**hold** (H: the key takes the one before's values, both slopes flat) pins it; with its middle keys deleted and
+the last held it stays within 3 cm across, lifting up to 6 cm where the pelvis track stands higher than that leg
+reaches (lower the pelvis keys there). `choreo_curves.py --check` judges a grounded clip against its ground
+targets. The first-format file and the experiment saved into it are kept as
+`shiko_2view.curves_v1_mocap.json` / `_v1_edited.json`. The edit server now re-poses in 4-7 s (the ladder's
+leg IK and elbow swivel on).
+
+**The heading and the IK disagree under pitch and roll together.** `Wrestler.plan` places the limbs with the
+pelvis at rotx(roll) @ roty(pitch) under the heading (no yaw), but `Wrestler.heading` reads the heading's yaw
+off the pelvis's forward axis, which a pelvis both pitched and rolled turns: in shiko_2view's leg lift (roll to
+57 deg, pitch to 27) by up to 23 deg. So `targets_world`, the reach ghosts and whatever rewards measure through
+them sit up to 23 deg round from where the IK sends the limbs (the lab flagged the lift's feet and head 20-31 cm
+"short" that are within 6 cm). The choreo lab now measures in the IK's frame (the pelvis's own yaw, its hip
+line's); the wrestler itself is unchanged (its heading feeds every stage's observation: a change wants goldens
+and an A/B; small wherever roll or pitch is near 0, as in the bouts).
+
+Next: edits kept as offsets from the mocap fit so they carry to another body.
+
+The front fit `runs/mocap_video/YLvHesbDZUQ/shiko_081_front.bvh` was overwritten by mistake on 2026-12-14
+and restored from its RGB MoCap project (`proj_081_front/gvhmr/motion.bvh`, which the export shifts by a
+constant height, as the side's by 3.7 cm): the retarget from it is identical to the bit.
+
 Two-wrestler moves (belt grips, lifts) are a harder case for these tools (occlusion, identity
 swaps, interpenetration) and would be start states or statistics, not targets.

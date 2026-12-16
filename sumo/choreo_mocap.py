@@ -445,6 +445,52 @@ def fuse(front: dict, side: dict, lag: int | None = None) -> tuple[dict, dict]:
     return out, info
 
 # ---------------------------------------------------------------------- retargeting
+def encode(env, t_rel, targets, foot_rot, twist, pitch, roll, h_asked) -> tuple[np.ndarray, np.ndarray]:
+    """The retarget's layer (per frame at times `t_rel` from 0: the five targets in the heading frame from
+    the pelvis (n, 5, 3), the feet's yaw / pitch / roll (n, 2, 3), the trunk's twist, the pelvis's pitch
+    and roll, the asked hip height) as the pose's values (n, N_POSE, clipped to the action's caps) and the
+    targets' unclipped action (n, 5, 3), with the gait's offsets for each frame's hip height."""
+    from .wrestler import A_FOOT, A_GAZE, A_HI, A_LO, A_PELVIS, A_ROLL, A_TWIST, FOOT_RANGE, GAZE_RANGE, \
+        N_ACTIONS, PELVIS_PITCH_RANGE, PELVIS_ROLL_RANGE, SIDES, height_of, TWIST_RANGE
+    n = len(targets)
+    w = env.me
+    env.reset(seed=0)
+    d = env.data
+    vals = np.zeros((n, cg.N_POSE))
+    raw_t = np.zeros((n, 5, 3))
+    # The gait eases its own hip height toward the asked one (gait.HEIGHT_RATE) and every target carries
+    # that height's posture offset, so the offsets depend on the path the asked height took. Step it as the
+    # stage (and the choreo lab's puppet) will: every env.dt from the reset, the asked height interpolated
+    # between frames as TrackSequence.height plays it, no step at t = 0. (Once per clip frame, the gait's
+    # height ran at RATE x dt of the stage's pace: 0.6x, and up to 37 cm of head offset apart.)
+    k_done = 0
+    for i in range(n):
+        h = float(h_asked[i])
+        k_i = int(round(t_rel[i] / env.dt))
+        while k_done < k_i:
+            k_done += 1
+            hk = float(np.interp(k_done * env.dt, t_rel, h_asked))
+            w.height_base = hk
+            w.gait.step(w, d, env.dt, np.array([0.0, 0.0, 0.0, float(height_of(0.0, hk))]))
+        w.height_base = h
+        off = targets[i] - w.t_center - w.target_offset
+        off[:, 1] *= w.mirror_y
+        a_t = np.where(off >= 0, off / w.t_pos, off / w.t_neg)
+        raw_t[i] = a_t
+        a = np.zeros(N_ACTIONS)
+        a[0:15] = a_t.ravel()
+        for k, (side, sg) in enumerate(SIDES):
+            y, p, r = foot_rot[i, k]
+            a[A_FOOT[k]] = np.array([sg * (y - w.foot_yaw_offset[k]), p - w.foot_pitch_offset[k], sg * r]) / FOOT_RANGE
+        a[A_TWIST] = twist[i] / TWIST_RANGE
+        a[A_PELVIS] = (pitch[i] - w.pelvis_pitch_offset) / PELVIS_PITCH_RANGE
+        a[A_ROLL] = roll[i] / PELVIS_ROLL_RANGE
+        a[A_GAZE.start] = 0.0
+        a[A_GAZE.start + 1] = -w.gaze_pitch_offset / GAZE_RANGE[1]
+        vals[i] = np.clip(a[cg.POSE_DIMS], A_LO[cg.POSE_DIMS], A_HI[cg.POSE_DIMS])
+    return vals, raw_t
+
+
 def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lifted",
              groups=("hand_l", "hand_r", "foot_l", "foot_r", "head", "trunk"),
              start: float = 0.0, end: float | None = None, name: str = "mocap",
@@ -563,43 +609,10 @@ def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lift
         return y
     lifted = {"foot_l": padded(up_l), "foot_r": padded(up_r)}
     # into the action, with the gait's offsets for each frame's hip height (as the puppet gets them)
-    env.reset(seed=0)
-    d = env.data
-    vals = np.zeros((n, cg.N_POSE))
-    masks = np.zeros((n, cg.N_GROUPS))
-    raw_t = np.zeros((n, 5, 3))
     h_asked = np.array([float(height_of(0.0, float(x))) for x in height])
-    # The gait eases its own hip height toward the asked one (gait.HEIGHT_RATE) and every target carries
-    # that height's posture offset, so the offsets depend on the path the asked height took. Step it as the
-    # stage (and the choreo lab's puppet) will: every env.dt from the reset, the asked height interpolated
-    # between frames as TrackSequence.height plays it, no step at t = 0. (Once per clip frame, the gait's
-    # height ran at RATE x dt of the stage's pace: 0.6x, and up to 37 cm of head offset apart.)
-    t_rel = t - t[0]
-    k_done = 0
+    vals, raw_t = encode(env, t - t[0], targets, foot_rot, twist, pitch, roll, h_asked)
+    masks = np.zeros((n, cg.N_GROUPS))
     for i in range(n):
-        h = float(h_asked[i])
-        k_i = int(round(t_rel[i] / env.dt))
-        while k_done < k_i:
-            k_done += 1
-            hk = float(np.interp(k_done * env.dt, t_rel, h_asked))
-            w.height_base = hk
-            w.gait.step(w, d, env.dt, np.array([0.0, 0.0, 0.0, float(height_of(0.0, hk))]))
-        w.height_base = h
-        off = targets[i] - w.t_center - w.target_offset
-        off[:, 1] *= w.mirror_y
-        a_t = np.where(off >= 0, off / w.t_pos, off / w.t_neg)
-        raw_t[i] = a_t
-        a = np.zeros(N_ACTIONS)
-        a[0:15] = a_t.ravel()
-        for k, (side, sg) in enumerate(SIDES):
-            y, p, r = foot_rot[i, k]
-            a[A_FOOT[k]] = np.array([sg * (y - w.foot_yaw_offset[k]), p - w.foot_pitch_offset[k], sg * r]) / FOOT_RANGE
-        a[A_TWIST] = twist[i] / TWIST_RANGE
-        a[A_PELVIS] = (pitch[i] - w.pelvis_pitch_offset) / PELVIS_PITCH_RANGE
-        a[A_ROLL] = roll[i] / PELVIS_ROLL_RANGE
-        a[A_GAZE.start] = 0.0
-        a[A_GAZE.start + 1] = -w.gaze_pitch_offset / GAZE_RANGE[1]
-        vals[i] = np.clip(a[cg.POSE_DIMS], A_LO[cg.POSE_DIMS], A_HI[cg.POSE_DIMS])
         for g in groups:
             on = lifted[g][i] if (g in lifted and feet == "lifted") else True
             masks[i, cg.GROUP_NAMES.index(g)] = float(on)
@@ -634,6 +647,297 @@ def retarget(P: dict, ftime: float, env, smooth: float = 0.04, feet: str = "lift
                             "turn_deg": round(float(np.degrees(places[-1, 2])), 1)}
     seq = cg.TrackSequence(vals, masks, h_asked, RATE, name, places=places)
     seq.raw = {"targets": targets, "foot_rot": foot_rot, "twist": twist, "pitch": pitch, "height": height,
-               "roll": roll, "balance": bal,
-               "lat": np.arctan2(-up[:, 1], up[:, 2])}            # trunk's sideways lean, + toward the right
+               "roll": roll, "balance": bal, "h_asked": h_asked, "t_rel": t - t[0],
+               "lat": np.arctan2(-up[:, 1], up[:, 2]),            # trunk's sideways lean, + toward the right
+               **ground_track(env, hip_mid, yaw_h, roll, pitch, targets, leg_o / leg_c)}
     return seq, report
+
+
+def sole_height(env) -> float:
+    """How far wrestler A's foot site sits above its sole's bottom (neutral)."""
+    import mujoco
+    w, m = env.me, env.model
+    tmp = mujoco.MjData(m)
+    tmp.qpos[w.root_q + 3:w.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
+    tmp.qpos[w.qadr] = w.q_nom
+    mujoco.mj_kinematics(m, tmp)
+    gf = m.geom(w.p + "foot_l").id
+    return float(tmp.site_xpos[w.site["foot_l"]][2] - (tmp.geom_xpos[gf][2] - m.geom_size[gf][2]))
+
+
+def ground_track(env, hip_mid, yaw_h, roll, pitch, targets, scale) -> dict:
+    """The pelvis on the ground (sumo/choreo_curves.py's grounded curves): per frame its origin and facing
+    in the ground frame G (the clay under the pelvis origin at the first frame, x its facing, y left, z
+    up): "pelvis_g" (n, 4) x, y, z, yaw. Across, the clip's hip path scaled to this body's legs (as
+    `places`); up, the height that puts the lower foot target's sole on the clay (as the lab's puppet
+    stands). "sole_h", "z_stand": the foot site over its sole, the pelvis origin over the clay standing."""
+    n = len(targets)
+    sole_h = sole_height(env)
+    ours = body_points(env)["pts"]
+    hipmid_o0 = 0.5 * (ours["hip_l"] + ours["hip_r"])
+    yaw = np.unwrap(yaw_h) - float(np.unwrap(yaw_h)[0])
+    R0 = _rotz(float(np.unwrap(yaw_h)[0]))
+    path = (hip_mid - hip_mid[0]) @ R0 * scale                   # the hip midpoint, first frame's heading
+    hm = np.array([_rotx(roll[i]) @ _roty(pitch[i]) @ hipmid_o0 for i in range(n)])   # hip mid from the pelvis origin
+    hm_g = np.array([_rotz(yaw[i]) @ hm[i] for i in range(n)])
+    xy = path[:, :2] - hm_g[:, :2] + hm_g[0, :2]
+    z = sole_h - np.minimum(targets[:, 2, 2], targets[:, 3, 2])
+    return {"pelvis_g": np.column_stack([xy, z, yaw]), "sole_h": sole_h,
+            "z_stand": float(sole_h - 0.5 * (ours["foot_l"][2] + ours["foot_r"][2]))}
+
+
+# ---------------------------------------------------------------------- the hands on the body
+# A fit's hand resting on a knee or a belt lands inside this body's thigh or belly whenever
+# this body is thicker there than the person filmed (the hand is placed by arm length off the
+# shoulder, blind to the flesh). `hands_on_body` plays the clip on the puppet, finds each
+# stretch where a hand's target sits inside a segment (its fist sunk deeper than HAND_SINK) and
+# puts it on the surface instead. Not the nearest surface point, which flips sides as the asked
+# point crosses a limb's middle: a proxy (haptics' god-object, Zilles & Salisbury 1995) starts
+# where the hand went in and each frame walks from where it was, carried along with the segment
+# it rests on, toward the asked point, never into a segment; and over the stretch it is drawn
+# toward where the hand will come out (the target the frame after, carried with its segment),
+# so it leaves where the clip leaves. The change goes back into the clip's hand targets.
+HAND_SINK = 0.01        # m a fist may sit into a segment (flesh gives) before it counts as inside
+PROXY_STEP = 0.01       # m the proxy walks at a time (then pushed back out): short, so it slides round a
+PROXY_ITERS = 40        #   segment or along a crease rather than tunnelling through; at most this many a frame
+                        #   and HAND_SLIDE fast
+
+
+def _geom_sd(typ: int, size, R, c, x):
+    """Signed distance from x to a sphere / capsule / box geom's surface, and the outward
+    normal there (world)."""
+    v = R.T @ (x - c)
+    if typ == 2:                                            # sphere
+        n = v
+        d = float(np.linalg.norm(v)) - size[0]
+    elif typ == 3:                                          # capsule (z the axis)
+        n = v.copy()
+        n[2] -= np.clip(v[2], -size[1], size[1])
+        d = float(np.linalg.norm(n)) - size[0]
+    elif typ == 6:                                          # box
+        q = np.abs(v) - size[:3]
+        out = np.maximum(q, 0.0)
+        if out.any():
+            n = np.sign(v) * out
+            d = float(np.linalg.norm(out))
+        else:
+            ax = int(np.argmax(q))
+            n = np.zeros(3)
+            n[ax] = 1.0 if v[ax] >= 0 else -1.0
+            d = float(q[ax])
+    else:
+        raise ValueError(f"geom type {typ}: no distance for it")
+    ln = float(np.linalg.norm(n))
+    n = n / ln if ln > 1e-9 else np.array([0.0, 0.0, 1.0])
+    return d, R @ n
+
+
+def _push_out(G, x, clear: float, iters: int = 6):
+    """x moved out of every geom in G to `clear` off its surface (along each one's normal)."""
+    x = np.array(x, dtype=float)
+    for _ in range(iters):
+        moved = False
+        for typ, size, R, c in G:
+            d, n = _geom_sd(typ, size, R, c, x)
+            if d < clear - 1e-6:
+                x = x + n * (clear - d)
+                moved = True
+        if not moved:
+            break
+    return x
+
+
+def _frame_geoms(m, fr, gids):
+    """Each geom's (type, size, R, centre) in a puppet frame (choreo_lab.puppet's rows: t, every
+    body's xpos, then xquat, bodies from 1)."""
+    import mujoco
+    nb = m.nbody - 1
+    xpos = np.asarray(fr[1:1 + 3 * nb]).reshape(nb, 3)
+    xquat = np.asarray(fr[1 + 3 * nb:1 + 7 * nb]).reshape(nb, 4)
+    out = []
+    for g in gids:
+        b = int(m.geom_bodyid[g]) - 1
+        Rb = np.zeros(9)
+        mujoco.mju_quat2Mat(Rb, xquat[b])
+        Rb = Rb.reshape(3, 3)
+        Rg = np.zeros(9)
+        mujoco.mju_quat2Mat(Rg, m.geom_quat[g])
+        out.append((int(m.geom_type[g]), m.geom_size[g].copy(), Rb @ Rg.reshape(3, 3), xpos[b] + Rb @ m.geom_pos[g]))
+    return out
+
+
+def _nearest(G, x):
+    """Index of the geom in G whose surface x is nearest (signed)."""
+    return int(np.argmin([abs(_geom_sd(*g, x)[0]) for g in G]))
+
+
+CYL_SHALLOW = 0.5       # x the capsule's radius: an asked point this deep or deeper no longer pulls the angle
+EXIT_EASE = 0.3         # s before a stretch ends that the target eases round to where it comes out
+HAND_SLIDE = 2.0        # m/s the target may slide round a capsule
+MERGE_GAP = 0.1         # s outside between two stretches that still makes them one
+
+
+def _round_capsule(G, gc, at, tf, a, b, clear: float):
+    """The fixed targets for frames a..b, inside capsule G[t][gc] (hands_on_body): on its surface
+    (`clear` off it), along it where the asked point is, and round it at an angle that stays
+    where it was (from where the target went in, the frame before), follows the asked point's
+    own angle while that is shallow (under CYL_SHALLOW x the radius deep), and over the last
+    EXIT_EASE s turns to where the target comes out (the frame after); at most HAND_SLIDE fast.
+    A frame of the stretch outside the capsule keeps the asked point's own distance. Then out of
+    every other geom."""
+    def local(t, x):
+        _, size, R, c = G[t][gc]
+        return R.T @ (x - c), size
+
+    def ang(v):
+        return float(np.arctan2(v[1], v[0]))
+
+    def wrap(x):
+        return (x + np.pi) % (2.0 * np.pi) - np.pi
+    T = len(G)
+    th = ang(local(a - 1 if a > 0 else a, at[a - 1 if a > 0 else a])[0])
+    th_out = ang(local(b + 1, at[b + 1])[0]) if b + 1 < T else None
+    t_end = tf[b + 1] if b + 1 < T else None
+    out = np.zeros((b - a + 1, 3))
+    for t in range(a, b + 1):
+        v, size = local(t, at[t])
+        r, h = size[0], size[1]
+        rho = float(np.hypot(v[0], v[1]))
+        z = float(np.clip(v[2], -h, h))
+        dist = float(np.linalg.norm([v[0], v[1], v[2] - z]))
+        wa = float(np.clip(1.0 - (r - dist) / (CYL_SHALLOW * r), 0.0, 1.0))
+        goal = th + (wa * wrap(ang(v) - th) if rho > 1e-6 else 0.0)
+        if th_out is not None:
+            u = float(np.clip((tf[t] - (t_end - EXIT_EASE)) / EXIT_EASE, 0.0, 1.0))
+            goal = goal + u * u * (3.0 - 2.0 * u) * wrap(th_out - goal)
+        lim = HAND_SLIDE * (tf[t] - tf[t - 1] if t > 0 else 0.0) / (r + clear)
+        th = th + float(np.clip(wrap(goal - th), -lim, lim)) if t > a or a > 0 else goal
+        d = np.array([np.cos(th) * max(rho, 1e-3), np.sin(th) * max(rho, 1e-3), v[2] - z])
+        d = d / np.linalg.norm(d)
+        _, _, R, c = G[t][gc]
+        out[t - a] = _push_out(G[t], c + R @ (np.array([0.0, 0.0, z]) + d * max(r + clear, dist)), clear)
+    return out
+
+
+def hands_on_body(env, seq: "cg.TrackSequence", poser, sink: float = HAND_SINK, apply: bool = True) -> dict:
+    """Put a clip's hand targets that sit inside this body on its surface (the section's comment);
+    `poser(env, seq)` plays it (choreo_lab.puppet: frames, and env.reach_log's asked targets).
+    Changes seq.vals' hand columns in place unless `apply` is False; returns what it found:
+    per hand the share of frames inside, the deepest (cm), the stretches, and how far it moved
+    the targets (cm, largest)."""
+    import mujoco
+    m, w = env.model, env.me
+    nb = m.nbody - 1
+    env.reset(seed=0)
+    frames, _ = poser(env, seq)
+    reach = env.reach_log[0]
+    T = len(frames)
+    fist = float(m.geom_size[m.geom(w.p + "hand_l").id][0])
+    clear = fist - sink
+    tf = np.array([fr[0] for fr in frames])
+    report = {}
+    delta = np.zeros((T, 2, 3))                                       # heading frame, per puppet frame
+    pel = w.b["pelvis"] - 1
+    for k, s in enumerate(("l", "r")):
+        o = "r" if s == "l" else "l"
+        skip = {m.geom(w.p + n).id for n in (f"hand_{s}", f"forearm_{s}", f"upper_arm_{s}", f"hand_{o}")}
+        gids = [g for g in w.geoms if g not in skip and int(m.geom_type[g]) in (2, 3, 6)]
+        G = [_frame_geoms(m, fr, gids) for fr in frames]
+        at = np.array([r[3 * k:3 * k + 3] for r in reach])
+        gap = np.array([min(_geom_sd(*g, at[t])[0] for g in G[t]) - clear for t in range(T)])
+        inside = gap < 0
+        runs, t = [], 0
+        while t < T:
+            if inside[t]:
+                a = t
+                while t + 1 < T and inside[t + 1]:
+                    t += 1
+                if runs and tf[a] - tf[runs[-1][1]] <= MERGE_GAP + 1e-9:
+                    runs[-1] = (runs[-1][0], t)
+                else:
+                    runs.append((a, t))
+            t += 1
+        out = at.copy()
+        for a, b in runs:
+            # a stretch spent in one capsule (a thigh, nearly always): round its axis from the
+            # side it went in to the side it comes out
+            deep = [int(np.argmin([_geom_sd(*g, at[t])[0] for g in G[t]])) for t in range(a, b + 1) if inside[t]]
+            gc = max(set(deep), key=deep.count)
+            if G[a][gc][0] == 3 and deep.count(gc) >= 0.8 * len(deep):
+                out[a:b + 1] = _round_capsule(G, gc, at, tf, a, b, clear)
+                continue
+            # where it comes out: the target the frame after, carried with the segment it is nearest
+            ex = None
+            if b + 1 < T:
+                ge = _nearest(G[b + 1], at[b + 1])
+                _, _, Re, ce = G[b + 1][ge]
+                ex = (ge, Re.T @ (at[b + 1] - ce))
+            # the proxy: from the target the frame before (outside), else the surface point nearest
+            p = at[a - 1] if a > 0 else _push_out(G[a], at[a], clear)
+            src = a - 1 if a > 0 else a
+            for t in range(a, b + 1):
+                gp = _nearest(G[src], p)                         # carried with the segment it rests on
+                _, _, Rp, cp = G[src][gp]
+                _, _, Rn, cn = G[t][gp]
+                p = _push_out(G[t], cn + Rn @ (Rp.T @ (p - cp)), clear)
+                goal = at[t]
+                if ex is not None:                               # drawn toward where it comes out
+                    u = (t - a + 1) / (b - a + 2)
+                    sm = u * u * (3.0 - 2.0 * u)
+                    _, _, Re, ce = G[t][ex[0]]
+                    goal = (1.0 - sm) * goal + sm * (ce + Re @ ex[1])
+                budget = HAND_SLIDE * (tf[t] - tf[t - 1]) if t > 0 else np.inf
+                for _ in range(PROXY_ITERS):
+                    if budget <= 1e-6:
+                        break
+                    step = goal - p
+                    for typ, size, R, c in G[t]:                 # sliding: no step into a surface it rests on
+                        d, nrm = _geom_sd(typ, size, R, c, p)
+                        if d < clear + 1e-3:
+                            step = step - min(0.0, float(step @ nrm)) * nrm
+                    ln = float(np.linalg.norm(step))
+                    if ln < 1e-3:                                # (over the asked point: arrived)
+                        break
+                    p_new = _push_out(G[t], p + step * min(1.0, min(PROXY_STEP, budget) / ln), clear)
+                    budget -= float(np.linalg.norm(p_new - p))
+                    p = p_new
+                out[t] = p
+                src = t
+        for t in range(T):
+            R = np.zeros(9)
+            mujoco.mju_quat2Mat(R, np.asarray(frames[t][1 + 3 * nb:1 + 7 * nb]).reshape(nb, 4)[pel])
+            R = R.reshape(3, 3)
+            yaw = float(np.arctan2(R[1, 0], R[0, 0]))
+            c, sn = np.cos(yaw), np.sin(yaw)
+            Rh = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]])
+            delta[t, k] = Rh.T @ (out[t] - at[t])
+        moved = np.linalg.norm(out - at, axis=1)
+        report[f"hand_{s}"] = {"inside_share": round(float(inside.mean()), 3),
+                               "deepest_cm": round(float(-gap.min() * 100) if inside.any() else 0.0, 1),
+                               "p90_cm": round(float(np.percentile(-gap[inside], 90) * 100) if inside.any() else 0.0, 1),
+                               "stretches": [[round(float(tf[a]), 2), round(float(tf[b]), 2)] for a, b in runs],
+                               "moved_cm": round(float(moved.max() * 100), 1)}
+    if apply:
+        n = len(seq.vals)
+        ti = np.arange(n) / seq.rate
+        tp, tn = np.asarray(w.t_pos)[:2], np.asarray(w.t_neg)[:2]
+        my = np.asarray(w.mirror_y)[:2]
+        for k in range(2):
+            dk = np.stack([np.interp(ti, tf, delta[:, k, j]) for j in range(3)], axis=1)
+            a = seq.vals[:, 3 * k:3 * k + 3]
+            off = np.where(a >= 0, a * tp[k], a * tn[k])                 # (after the mirror: the target's frame)
+            off[:, 1] *= my[k]
+            off = off + dk
+            off[:, 1] *= my[k]
+            a_new = np.where(off >= 0, off / tp[k], off / tn[k])
+            lo, hi = _pose_caps()
+            seq.vals[:, 3 * k:3 * k + 3] = np.clip(a_new, lo[3 * k:3 * k + 3], hi[3 * k:3 * k + 3])
+            if getattr(seq, "raw", None) is not None:                    # (the retarget's layer follows)
+                seq.raw["targets"][:, k] += dk
+    return report
+
+
+def _pose_caps():
+    """The action's caps on the pose's dims (wrestler.A_LO / A_HI at choreo.POSE_DIMS)."""
+    from .wrestler import A_HI, A_LO
+    return A_LO[cg.POSE_DIMS], A_HI[cg.POSE_DIMS]

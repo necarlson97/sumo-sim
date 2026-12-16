@@ -3,7 +3,7 @@
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py FILE.bvh|FILE.json [--name shiko_mocap] [--start S --end S]
         [--map point=joint,...] [--smooth 0.04] [--feet lifted|always] [--groups hand_l,hand_r,foot_l,foot_r,head,trunk]
         [--body median | --wrestler ID] [--mirror] [--out data\\choreo_mocap] [--side SIDE.bvh [--lag auto|N]]
-        [--video FRONT.mp4] [--side-video SIDE.mp4] [--travel]
+        [--video FRONT.mp4] [--side-video SIDE.mp4] [--travel] [--no-hands-on] [--no-curves]
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py FILE --bones          # the file's joints and the points found
   .venv\\Scripts\\python.exe scripts\\mocap_clip.py --synth OUT.bvh [--clip shiko] [--body giant] [--yup]
 
@@ -12,6 +12,14 @@ FILE is a BVH (RGB MoCap's "Generic" export, or any) or scripts/mocap_dump.gd's 
 asked past the action's range on this body; then watch it beside the authored clips:
 
   .venv\\Scripts\\python.exe scripts\\choreo_lab.py --record --clips shiko --mocap data\\choreo_mocap\\shiko_mocap.json
+
+Hand targets that land inside this body (a hand on a knee, in a thicker thigh than the person
+filmed) are put on its surface (`choreo_mocap.hands_on_body`, played on the choreo lab's puppet;
+the report's "hands_on_body"); `--no-hands-on` leaves them.
+
+It also writes `<name>.curves.json`: the clip as a few keys per point to edit by hand
+(sumo/choreo_curves.py; scripts/choreo_curves.py builds the clip back from it); an edited one
+(`"edited": true`) is left alone and the fresh fit goes to `<name>.curves_mocap.json`.
 
 `--side` merges a second, side-on fit of the same take (choreo_mocap.fuse): a fit is unsure
 along its camera's axis, so forward comes from the side view, sideways and up from FILE (front on).
@@ -206,6 +214,16 @@ def convert(args):
         seq.name = name
     if fused:
         rep["views"] = fused
+    if not args.no_hands_on:                       # hand targets inside the body put on it (up to two passes)
+        lab = _lab()
+        pose = lambda e, s: lab.puppet(e, s, 2.5, 0.6)       # noqa: E731
+        found = cm.hands_on_body(env, seq, pose)
+        if max(v["deepest_cm"] for v in found.values()) > 0:
+            cm.hands_on_body(env, seq, pose)
+        left = cm.hands_on_body(env, seq, pose, apply=False)
+        rep["hands_on_body"] = {h: {"inside_share": v["inside_share"], "p90_cm": v["p90_cm"], "deepest_cm": v["deepest_cm"],
+                                    "moved_cm": v["moved_cm"], "after_p90_cm": left[h]["p90_cm"],
+                                    "after_deepest_cm": left[h]["deepest_cm"]} for h, v in found.items()}
     lag = fused["lag"] if fused else 0
     video = {}
     # FILE's footage is the front view, unless it is a lone side-on fit (`<prefix>_side.bvh`, no --side)
@@ -223,8 +241,25 @@ def convert(args):
     seq.save(path)
     print(json.dumps(rep, indent=1))
     print(f"wrote {path}")
+    if not args.no_curves and getattr(seq, "raw", None) is None:
+        print("no curves file: the layer isn't mirrored (--mirror)")
+    elif not args.no_curves:                       # the curves to edit it by (sumo/choreo_curves.py)
+        from sumo import choreo_curves as cc
+        curves = cc.from_clip(seq, seq.raw)
+        cpath = cc.save(curves, args.out)
+        print(f"wrote {cpath}: " + ", ".join(f"{g} {r['keys']}" for g, r in curves["fit"].items()) + " keys"
+              + ("" if cpath.endswith(".curves.json") else "  (the edited curves file left as it is)"))
     if args.check:
         check(args, env, seq)
+
+
+def _lab():
+    """scripts/choreo_lab.py as a module (its puppet)."""
+    from importlib import util
+    spec = util.spec_from_file_location("choreo_lab", os.path.join(ROOT, "scripts", "choreo_lab.py"))
+    lab = util.module_from_spec(spec)
+    spec.loader.exec_module(lab)
+    return lab
 
 
 def check(args, env, seq):
@@ -280,6 +315,9 @@ def main():
     ap.add_argument("--body", default="median")
     ap.add_argument("--wrestler", default="")
     ap.add_argument("--mirror", action="store_true", help="left / right swapped")
+    ap.add_argument("--no-curves", action="store_true", help="no <name>.curves.json (sumo/choreo_curves.py)")
+    ap.add_argument("--no-hands-on", action="store_true",
+                    help="leave hand targets inside the body where the fit put them (choreo_mocap.hands_on_body)")
     ap.add_argument("--travel", action="store_true",
                     help="keep the clip's own path and turning (TrackSequence.places), not its spot")
     ap.add_argument("--out", default=OUT)
