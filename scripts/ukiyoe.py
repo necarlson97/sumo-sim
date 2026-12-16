@@ -106,7 +106,7 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.67, "philosopher": 1.0, "chiri": 0.63}
+POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
