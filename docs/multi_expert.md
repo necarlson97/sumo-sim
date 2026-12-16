@@ -98,6 +98,58 @@ live policy on 6 drills_advanced probe episodes (`runs/probe/gate_test/`): the g
 strike on 2 and 5). So far it is a blend that shifts rather than a switch between experts. What each expert goes with
 (contact, gait phase, falling, body) is the next question: an atlas over a larger probe batch.
 
+**When to re-atlas (2026-12-16).** An atlas's captions say what each expert goes with; training moves that.
+`scripts/gate_drift.py` measures how far: the atlas keeps a bank of raw observations (`bank.npz`, every 8th step,
+~12k states, ~17 MB), and a later policy's gate is run over the same states with its own normalizer (one batched
+pass, ~2 s a policy, no simulation). Per expert: its **share** then and now, its **identity** `r` (the correlation of
+its weight then vs now across the bank: does it still rise and fall in the same situations?), and whether it now
+correlates better with another (loaded) old expert than with itself (a **swap**); overall the mean JSD and where it
+moved by stage / episode type. It says RE-ATLAS (exit 1) when an expert past a quarter of the even share has r < 0.8,
+swaps, or its share moves past x1.5.
+
+First calibration, the 12-12 atlas (`runs/atlas/live_20261212`, its bank played again on today's body) against the
+lineage since:
+
+| policy | JSD | same lead | r min | flagged |
+|---|---|---|---|---|
+| the atlas's own | 0 | 1.00 | 1.00 | |
+| v14 (12-12 23:15) | 0.011 | 0.78 | 0.80 | |
+| v15 (12-13) | 0.016 | 0.65 | 0.78 | 6 |
+| v16 / v17 (12-14) | 0.019 | 0.64 | 0.74 | 6, 8 |
+| live, 12-14 to 12-15 | 0.018-0.020 | 0.61-0.66 | 0.72-0.79 | one or two of 4, 5, 8 |
+| live, 12-16 (new body) | 0.023 | 0.56 | 0.60 | 2, 4, 5, 7, 8 |
+
+One checkpoint apart (500k steps) is r ≥ 0.996 (JSD ~0.0003); four apart r ≥ 0.988. Shares hardly moved (0.69-1.32
+of even then, 0.75-1.32 now; none past x1.5) and nothing swapped: the experts keep their loads and drift in *where*
+they fire, so identity is the measure that moves. On the live ladder it crossed 0.8 within about a day of training,
+and the body's move to the new one (12-16) was the biggest single step (0.74-0.79 to 0.60). The JSD moved most on the
+rung's own belt, lift and strike types, least on stand_perturbed. So: check drift whenever (seconds), re-atlas
+when it flags or on the events (a body change, a rung passed, a new rehearsed stage, new experts).
+
+Checked against a fresh atlas (`runs/atlas/live_20261216`, same seeds; it also has the run rung, now rehearsed): per
+expert, the similarity of its two profiles (feature correlations, peak profile, weight by the groups both have)
+against its drift r. Pearson 0.82 over the 8 experts, so r tracks how much an expert's atlas changed:
+
+| expert | r | profile similarity | 12-12 draft | 12-16 draft |
+|---|---|---|---|---|
+| 1 | 0.93 | 0.80 | moving fast, turning, airborne / one foot | turning, moving fast, hips low |
+| 3 | 0.91 | 0.85 | turned away, far from them, low effort | the same |
+| 6 | 0.88 | 0.64 | moving fast, high effort, late | hips low, hands on them, close (stand_perturbed 44%) |
+| 5 | 0.80 | 0.57 | high effort, helped, moving fast | moving fast, leaning far, high effort |
+| 7 | 0.78 | 0.50 | the start, high effort, moving fast | moving fast, airborne / one foot, turning |
+| 2 | 0.77 | 0.68 | high effort, moving fast, airborne / one foot | high effort, moving fast, late |
+| 4 | 0.68 | 0.30 | gripping, standing tall | leaning far, far from them, hips low |
+| 8 | 0.60 | 0.47 | hands on them, close, in contact (lift 74%) | in contact, hands on them, close (no type leads) |
+
+The one plainly stale caption (4, its peak profile reversed) is the flagged one with the lowest r but one; 8 at the
+lowest kept *what* it goes with and changed *where* (it left the lift drill). 6 changed caption unflagged at 0.88,
+but much of its new profile is stand_perturbed, which this atlas weighs differently. So r < 0.8 stays the trigger;
+treat 0.8-0.9 as "glance at the drafts". The atlas's own seed noise (12 episodes a job) is not measured yet.
+
+Cost: an atlas plays 150-290 episodes (48-85k steps): ~3 min on 6 processes with the cores free, 14 min for the
+12-16 one beside the ladder and an A/B, 45 min for the 12-12 bank's replay when a 6-worker gate eval ran too
+(below-normal priority yields to all of them).
+
 ## Goals and non-goals
 
 **What we want from it:**

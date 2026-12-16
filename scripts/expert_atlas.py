@@ -28,6 +28,9 @@ a draft caption from the peak profile, and its top moments (re-recorded as repla
 each meta "note" saying when it peaks, for the replay grid). Files in `runs/atlas/<name>/`:
 
   steps.npz     every step: weights, features, stage / type / episode / time
+  bank.npz      every 8th step's raw observation (--bank-every), for scripts/gate_drift.py: has a later
+                policy's gate moved far enough that these captions are stale? (--bank DIR makes one for an
+                older atlas by playing its episodes again)
   atlas.json    the numbers below, per expert, and the draft captions
   report.md     the same as tables
   labels.json   {"model", "made", "experts": {"1": caption, ...}}: hand-edit the captions; the viewer
@@ -66,6 +69,7 @@ WORDS = {
 EARLY_S = 0.5
 PEAK_Q = 0.95
 OPP_FEATURES = ["touch", "hands_on", "grips", "dist", "facing"]   # undefined (NaN) without an opponent
+BANK_EVERY = 8           # steps between the drift bank's observations (85k steps -> ~10k)
 MOMENT_AFTER = 0.2       # s: top moments from here on (the first steps' gate says little)
 
 
@@ -174,12 +178,14 @@ def _collect(job) -> dict:
     from sumo.full_speed import lower_priority
     lower_priority()
     from sumo.opponent import FrozenPolicy
-    stage, goal, own, wrestler, zp, n, seed0 = job
+    stage, goal, own, wrestler, zp, n, seed0, *rest = job
+    bank_every = rest[0] if rest else 0
     env = _stage_env(stage, wrestler, zp, own)
     policy = FrozenPolicy(zp)
     env.stage.set_goal(goal)
     probe = _Probe(env)
     W, X, T, EP = [], [], [], []
+    O, OI = [], []                                 # the drift bank: raw observations every bank_every steps
     types, seeds = [], []
     for k in range(n):
         seed = seed0 + k
@@ -187,6 +193,9 @@ def _collect(job) -> dict:
         probe.reset()
         rows = []
         while True:
+            if bank_every and len(rows) % bank_every == 0:
+                O.append(np.asarray(obs, np.float32).copy())
+                OI.append(len(W) + len(rows))
             a = policy(obs)
             w = policy.gate()
             obs, r, term, trunc, info = env.step(a)
@@ -205,7 +214,8 @@ def _collect(job) -> dict:
         types.append(str(getattr(env.stage, "ep_type", None) or goal or "-"))
         seeds.append(seed)
     return {"stage": stage, "goal": goal, "own": own, "W": np.array(W, np.float32), "X": np.array(X, np.float32),
-            "T": np.array(T, np.float32), "EP": np.array(EP, np.int32), "types": types, "seeds": seeds}
+            "T": np.array(T, np.float32), "EP": np.array(EP, np.int32), "types": types, "seeds": seeds,
+            "O": np.array(O, np.float32), "OI": np.array(OI, np.int64)}
 
 
 def collect(args, run, zp, out) -> str:
@@ -231,24 +241,8 @@ def collect(args, run, zp, out) -> str:
             goals = [g for g, _ in probe_env.stage.goals() if g] or [None]
             probe_env.close()
         for j, g in enumerate(goals):
-            jobs.append((st, g, own, wrestler, zp, args.n, args.seed + 1000 * (10 * i + j)))
-    print(f"{os.path.relpath(zp, ROOT)}: {len(jobs)} jobs x {args.n} episodes "
-          f"({', '.join(f'{s}:{g}' if g else s for s, g, *_ in jobs)}) on {args.procs} processes", flush=True)
-    t0 = time.time()
-    if args.procs > 1:
-        import multiprocessing as mp
-        with mp.get_context("spawn").Pool(args.procs) as pool:
-            parts = []
-            for p in pool.imap_unordered(_collect, jobs):
-                parts.append(p)
-                print(f"  {p['stage']}{':' + p['goal'] if p['goal'] else ''}: {len(p['W'])} steps "
-                      f"({time.time() - t0:.0f} s)", flush=True)
-    else:
-        parts = []
-        for j in jobs:
-            parts.append(_collect(j))
-            print(f"  {j[0]}{':' + j[1] if j[1] else ''}: {len(parts[-1]['W'])} steps ({time.time() - t0:.0f} s)", flush=True)
-    parts.sort(key=lambda p: (p["stage"], p["goal"] or ""))
+            jobs.append((st, g, own, wrestler, zp, args.n, args.seed + 1000 * (10 * i + j), args.bank_every))
+    parts, t0 = _play(jobs, args.procs, zp)
     W, X, T, ST, TY, EPG, SEED = [], [], [], [], [], [], []
     jobs_meta = []
     ep_base = 0
@@ -272,7 +266,64 @@ def collect(args, run, zp, out) -> str:
         json.dump({"model": os.path.relpath(zp, ROOT), "run": run, "jobs": jobs_meta,
                    "made": time.strftime("%Y-%m-%d %H:%M")}, f, indent=1)
     print(f"{sum(len(w) for w in W)} steps in {time.time() - t0:.0f} s -> {os.path.relpath(path, ROOT)}", flush=True)
+    if args.bank_every:
+        _save_bank(parts, out)
     return path
+
+
+def _play(jobs, procs, zp):
+    """Plays the jobs (on `procs` processes), parts sorted by stage and goal."""
+    print(f"{os.path.relpath(zp, ROOT)}: {len(jobs)} jobs x {jobs[0][5]} episodes "
+          f"({', '.join(f'{s}:{g}' if g else s for s, g, *_ in jobs)}) on {procs} processes", flush=True)
+    t0 = time.time()
+    if procs > 1:
+        import multiprocessing as mp
+        with mp.get_context("spawn").Pool(procs) as pool:
+            parts = []
+            for p in pool.imap_unordered(_collect, jobs):
+                parts.append(p)
+                print(f"  {p['stage']}{':' + p['goal'] if p['goal'] else ''}: {len(p['W'])} steps "
+                      f"({time.time() - t0:.0f} s)", flush=True)
+    else:
+        parts = []
+        for j in jobs:
+            parts.append(_collect(j))
+            print(f"  {j[0]}{':' + j[1] if j[1] else ''}: {len(parts[-1]['W'])} steps ({time.time() - t0:.0f} s)", flush=True)
+    parts.sort(key=lambda p: (p["stage"], p["goal"] or ""))
+    return parts, t0
+
+
+def _save_bank(parts, out, replayed: bool = False):
+    """bank.npz: the raw observations every --bank-every steps, with the stage / type / step they came from, for
+    scripts/gate_drift.py (a later policy's gate on the same states). Rows index steps.npz's steps, unless
+    `replayed` (--bank: the episodes played again, maybe on a changed env, so not the steps.npz ones)."""
+    from sumo.env import OBS_LAYOUT
+    O, I, ST, TY = [], [], [], []
+    base = 0
+    for p in parts:
+        O.append(p["O"])
+        I.append(p["OI"] + base)
+        ST += [p["stage"]] * len(p["O"])
+        TY += [p["types"][e] for e in p["EP"][p["OI"]]] if len(p["OI"]) else []
+        base += len(p["W"])
+    path = os.path.join(out, "bank.npz")
+    np.savez_compressed(path, obs=np.concatenate(O), step=np.concatenate(I), stage=np.array(ST), type=np.array(TY),
+                        layout=np.array(OBS_LAYOUT), replayed=np.array(replayed))
+    print(f"bank: {sum(len(o) for o in O)} observations ({OBS_LAYOUT}) -> {os.path.relpath(path, ROOT)}", flush=True)
+
+
+def bank_for(out, procs):
+    """Plays an existing atlas's episodes again (its policy.zip, jobs.json's seeds) for a bank only."""
+    from sumo.runs import parse_run
+    with open(os.path.join(out, "jobs.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    wrestler, _ = parse_run(meta["run"])
+    zp = os.path.join(out, "policy.zip")
+    every = BANK_EVERY
+    jobs = [(j["stage"], j["goal"], j["own"], wrestler, zp, len(j["seeds"]), j["seeds"][0], every) for j in meta["jobs"]]
+    parts, t0 = _play(jobs, procs, zp)
+    print(f"played in {time.time() - t0:.0f} s", flush=True)
+    _save_bank(parts, out, replayed=True)
 
 
 # ---------------------------------------------------------------------------- analysis
@@ -466,6 +517,10 @@ def main():
     ap.add_argument("--report", default=None, metavar="DIR", help="re-analyse an atlas folder's steps.npz, no playing")
     ap.add_argument("--moments", type=int, default=None,
                     help="top moments per expert to record as replays (default 3 when playing, none with --report; 0: none)")
+    ap.add_argument("--bank-every", type=int, default=BANK_EVERY,
+                    help="keep every Nth step's raw observation in bank.npz for gate_drift.py (0: none)")
+    ap.add_argument("--bank", default=None, metavar="DIR",
+                    help="play an existing atlas's episodes again for its bank.npz alone, and quit")
     ap.add_argument("--install", default=None, metavar="DIR", help="copy DIR/labels.json to runs/atlas/labels.json and quit")
     ap.add_argument("--no-install", action="store_true", help="don't make this atlas's labels the viewer's")
     args = ap.parse_args()
@@ -474,6 +529,9 @@ def main():
     if args.install:
         shutil.copyfile(os.path.join(args.install, "labels.json"), installed)
         print(f"installed {os.path.join(args.install, 'labels.json')} -> {os.path.relpath(installed, ROOT)}")
+        return
+    if args.bank:
+        bank_for(os.path.abspath(args.bank), args.procs)
         return
     if args.report:
         out = os.path.abspath(args.report)
