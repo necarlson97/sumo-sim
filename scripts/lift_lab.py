@@ -58,7 +58,8 @@ SECONDS = 4.0
 
 # name: (lo, hi, start)
 KNOBS = {
-    "gap": (0.0, 0.15, 0.03),       # m between the trunks at the start, past touching (`_place`; before 2026-12-14 past both belts' radii)
+    "gap": (-0.10, 0.15, 0.03),     # m between the trunks at the start, past touching (`_place`; before 2026-12-14 past both belts' radii);
+                                    # < 0 (2026-12-16): starts them pressed belly to belly, that far into each other
     "grip_y": (0.0, 1.0, 0.8),      # along the belt's front, centre (0) to the side (1)
     "grip_wrap": (0.0, 2.2, 0.6),   # rad round the belt's side toward its back
     "grip_z": (-0.08, 0.08, 0.0),   # m up the belt
@@ -162,8 +163,60 @@ class Lift:
                 return super().opponent_action(env)
 
         st = LiftStage()
+        for key, val in (opts.get("stage_set") or {}).items():   # --stage-set attr=value (a try-out on the stage)
+            setattr(st, key, type(getattr(st, key))(val) if not isinstance(getattr(st, key), bool) else val in ("1", "true", "True"))
         self.env.stages, self.env.stage = [st], st
+        k = float(opts.get("plush", 1.0))
+        if k != 1.0:
+            # --plush K (2026-12-16, try-out, not the body's): both wrestlers' belly and chest contacts K times as soft
+            # (timeconst x K) and K times as deep before they firm up (solimp width x K), so trunks can press into
+            # each other; a contact mixes its two geoms' values, so belly on belly gets all of it
+            m = self.env.model
+            for w in self.env.wrestlers:
+                for part in ("abdomen", "chest"):
+                    g = m.geom(w.p + part).id
+                    m.geom_solref[g, 0] *= k
+                    m.geom_solimp[g, 2] *= k
+        self._fat_base = None
+        m = self.env.model
+        trunk = ("abdomen", "chest", "mawashi")
+        self._trunks = [set(m.geom(w.p + n).id for n in trunk) for w in self.env.wrestlers]
         self.knobs = dict(zip(NAMES, START))
+
+    def _fat_numbers(self) -> dict:
+        """Per wrestler and FAT_PARTS part: (fat layer m, effective contact mass kg toward the other one)."""
+        env = self.env
+        m, d = env.model, env.data
+        out = {}
+        for i, w in enumerate(env.wrestlers):
+            o = env.wrestlers[1 - i]
+            u = d.xpos[o.b["pelvis"]] - d.xpos[w.b["pelvis"]]
+            u[2] = 0.0
+            u /= max(np.linalg.norm(u), 1e-9)
+            h = fat_layer(m, w)
+            out[w.p] = {part: (h[part], contact_mass(m, d, w, part, u)) for part in FAT_PARTS}
+        return out
+
+    def _fat_soften(self):
+        """--fat-soft: each wrestler's belly and chest solref / solimp from their fat layer (see FAT_RHO's note),
+        set from the tissue table's values (kept on first use) at each placement."""
+        m = self.env.model
+        if self._fat_base is None:
+            self._fat_base = {g: (m.geom_solref[g].copy(), m.geom_solimp[g].copy())
+                              for w in self.env.wrestlers for g in (m.geom(w.p + p).id for p in FAT_PARTS)}
+        ref = _fat_ref()["a_"]
+        nums = self._fat_numbers()
+        self.fat_info = {}
+        for w in self.env.wrestlers:
+            for part in FAT_PARTS:
+                g = m.geom(w.p + part).id
+                (h, me), (h0, m0) = nums[w.p][part], ref[part]
+                s_ = h / h0
+                sr, si = self._fat_base[g]
+                m.geom_solref[g, 0] = max(0.01, sr[0] * float(np.sqrt(s_ * me / m0)))
+                m.geom_solimp[g, 2] = max(0.004, si[2] * s_)
+                self.fat_info[w.p + part] = {"fat_cm": round(100 * h, 1), "mass": round(me, 1), "s": round(s_, 2),
+                                             "tc": round(float(m.geom_solref[g, 0]), 4), "width": round(float(m.geom_solimp[g, 2]), 4)}
 
     def _place(self, env):
         A, B, d, m = env.me, env.opp, env.data, env.model
@@ -198,6 +251,11 @@ class Lift:
             base += 0.01
         sep = base + self.knobs["gap"]
         self.touch_sep = base
+        if self.opts.get("fat_soft"):
+            A.set_pose(d, xy=(-0.5 * base, 0.0), yaw=0.0)
+            B.set_pose(d, xy=(0.5 * base, 0.0), yaw=np.pi)
+            mujoco.mj_forward(m, d)
+            self._fat_soften()
         A.set_pose(d, xy=(-0.5 * sep, 0.0), yaw=0.0)
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi)
 
@@ -258,6 +316,8 @@ class Lift:
         part_of = {}
         held = {}                                   # part name (or "none") -> hand-steps
         lift_steps = 0
+        press = 0.0                                 # m, the deepest trunk-into-trunk contact (A's belly, chest or belt in B's)
+        ta, tb = self._trunks
         for _ in range(int(seconds / env.dt)):
             if self.latched is None and all(g.active for g in A.grips):
                 self.latched = np.array([env.data.site_xpos[A.site[s]].copy() for s in ("hand_l", "hand_r")])
@@ -266,6 +326,10 @@ class Lift:
             carried.append(tr.carried)
             air.append(tr.t_air > t_air)
             feet_load.append(ground_force(env, b_feet) / mg_b)
+            dd = env.data
+            for c in dd.contact[:dd.ncon]:
+                if (c.geom1 in ta and c.geom2 in tb) or (c.geom1 in tb and c.geom2 in ta):
+                    press = max(press, -float(c.dist))
             if env.t >= self.knobs["t_gather"]:
                 lift_steps += 1
                 for g in A.grips[:2]:
@@ -310,7 +374,7 @@ class Lift:
             won = success and belt >= 0.25
             score = ((1.0 if won else 0.3 if success else 0.0) + 0.5 * min(rise, 0.15) / 0.15 + 0.3 * unweight
                      + 0.5 * belt - (0.5 if a_fell else 0.0))
-        return {"score": round(score, 4), "success": success, "rise": round(rise, 3), "unweight": round(unweight, 3), "belt": round(belt, 3), "holds": holds, "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
+        return {"score": round(score, 4), "success": success, "rise": round(rise, 3), "unweight": round(unweight, 3), "belt": round(belt, 3), "holds": holds, "press": round(press, 3), "carried_1s": round(best1, 3), "carried_peak": round(float(c.max()), 3),
                 "air_s": round(air_s, 3), "a_fell": a_fell, "b_fell": b_fell, "kimarite": kim,
                 "carried": [round(float(x), 3) for x in c], "air": air, "t_end": round(env.t, 3)}
 
@@ -324,6 +388,65 @@ def _holds_txt(r: dict) -> str:
     if r.get("belt", 0.0) >= 0.25:
         return f"belt {r['belt']:.2f}" + (f" ({top})" if top else "")
     return f"NO BELT ({top or 'nothing held'})"
+
+
+# ---------------------------------------------------------------------- fat-scaled softness (prototype)
+# MuJoCo's contact force is mass-normalised: at rest a contact r deep holds F = k r d / ((1 - d) A), k from
+# solref (1 / (dmax tc zeta)^2), A the contact's inverse effective mass. One solref for everyone therefore makes a
+# heavy body's belly stiffer in N per cm, while real fat goes the other way: a thicker layer gives more for the same
+# push. --fat-soft (2026-12-16, try-out) sets each wrestler's belly and chest contacts from their fat layer: depth
+# for a given force scales with the layer's thickness h (the same strain at the same stress), relative to the
+# median body, whose softness stays the tissue table's. So with s = h / h_median and m the segment's effective
+# mass at the contact (1 / A): width x s and timeconst x sqrt(s m / m_median).
+FAT_RHO = 900.0        # kg/m^3
+LEAN_FAT = 0.12        # body fat share of the athletic man under the extra mass (body_density.LEAN_BMI)
+FAT_PARTS = ("abdomen", "chest")
+_FAT_REF = {}
+
+
+def fat_layer(m, w) -> dict:
+    """m of fat over each FAT_PARTS capsule of wrestler `w`: body_density's extra mass on that segment (fat) plus
+    the lean man's LEAN_FAT share of its lean mass, as an outer shell of the capsule's volume."""
+    from sumo import body_density as bd
+    from sumo.body import MASS_FRAC
+    H, M = w.body.height, w.body.mass
+    lean = min(M, bd.LEAN_BMI * H ** 2)
+    out = {}
+    for part in FAT_PARTS:
+        fat = (M - lean) * bd.EXTRA_SHARE.get(part, 0.0) + LEAN_FAT * lean * MASS_FRAC[part]
+        g = m.geom(w.p + part).id
+        r, hl = float(m.geom_size[g][0]), float(m.geom_size[g][1])
+        L = 2.0 * hl + 4.0 / 3.0 * r                       # length of the cylinder with the capsule's volume
+        v = fat / FAT_RHO
+        out[part] = r - float(np.sqrt(max(r * r - v / (np.pi * L), (0.3 * r) ** 2)))
+    return out
+
+
+def contact_mass(m, d, w, part: str, toward: np.ndarray) -> float:
+    """kg: the effective mass of wrestler `w` pushed at its `part` geom's surface point facing `toward` (unit,
+    world) along that direction: 1 / (J M^-1 J^T) for that body alone."""
+    import mujoco
+    g = m.geom(w.p + part).id
+    b = int(m.geom_bodyid[g])
+    p = d.geom_xpos[g] + toward * float(m.geom_size[g][0])
+    jacp = np.zeros((3, m.nv))
+    mujoco.mj_jac(m, d, jacp, None, p, b)
+    J = toward @ jacp
+    x = np.zeros(m.nv)
+    mujoco.mj_solveM(m, d, x.reshape(1, -1), J.reshape(1, -1))
+    return 1.0 / float(J @ x)
+
+
+def _fat_ref() -> dict:
+    """The median body's fat layers and contact masses (a median-median pair placed touching), cached."""
+    if not _FAT_REF:
+        lab = Lift("median", "median", opts={"drill": True, "dummy": "statue"})
+        lab.env.reset(seed=0)
+        lab._place(lab.env)
+        import mujoco
+        mujoco.mj_forward(lab.env.model, lab.env.data)
+        _FAT_REF.update(lab._fat_numbers())
+    return _FAT_REF
 
 
 # ---------------------------------------------------------------------- search
@@ -364,7 +487,8 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
         key = max(other, key=lambda k: other[k]["score"])
         x0 = to_unit(other[key]["knobs"])
         print(f"warm start: {warm} {key} (score {other[key]['score']:.2f})", flush=True)
-    jobs = [(a, b, gens, pop, 1 + i, x0, opts or {}) for i, (a, b) in enumerate(pairs)]
+    seed0 = int((opts or {}).get("cma_seed", 1))
+    jobs = [(a, b, gens, pop, seed0 + i, x0, opts or {}) for i, (a, b) in enumerate(pairs)]
     print(f"searching {len(jobs)} pairs, {gens} generations x {pop}, {procs} processes", flush=True)
     with Pool(procs) as pool:
         for a, b, best in pool.imap_unordered(_search_pair, jobs):
@@ -373,7 +497,7 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
             if old is None or best["score"] >= old["score"]:
                 table[key] = best
             print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  won {best.get('success')}  rise {best.get('rise')}  "
-                  f"unweight {best.get('unweight')}  {_holds_txt(best)}  carried 1s {best['carried_1s']:4.2f}  "
+                  f"unweight {best.get('unweight')}  press {best.get('press', 0):.3f}  {_holds_txt(best)}  carried 1s {best['carried_1s']:4.2f}  "
                   f"peak {best['carried_peak']:4.2f}  air {best['air_s']:4.2f}s  "
                   f"{'A fell ' if best['a_fell'] else ''}{best['kimarite'] or ''}  ({best['minutes']} min)", flush=True)
             with open(BEST + ".tmp", "w") as fh:
@@ -433,13 +557,22 @@ def main():
                     help="B: the drill dummy's policy, or a statue holding its standing pose, hands open")
     ap.add_argument("--drill", action="store_true",
                     help="B as drills_advanced's unhelped lift statue (braced, anchored, no assist) and the drill's own end rules")
+    ap.add_argument("--plush", type=float, default=1.0,
+                    help="both wrestlers' belly and chest contacts this many times as soft and as deep (try-out)")
+    ap.add_argument("--fat-soft", action="store_true",
+                    help="each wrestler's belly and chest contacts as soft as their fat layer (the median's: the tissue table's)")
+    ap.add_argument("--cma-seed", type=int, default=1, help="the search's first seed (pair i gets this + i)")
+    ap.add_argument("--stage-set", default="", help="attr=value,... set on the stage (e.g. brace_spread=0)")
     ap.add_argument("--goal", default="carry", choices=["carry", "over"],
                     help="carry: carried share + air time (the old score); over: the drill's win (raise them, they land "
                          "first; 0.3 only without a hand on the belt) + 0.5 x rise / 15 cm + 0.3 x unweighting + 0.5 x the "
                          "hands' share on the belt through the lift - 0.5 if I fall")
     a = ap.parse_args()
     use_set(a.set)
-    opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal}
+    opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal, **({"plush": a.plush} if a.plush != 1.0 else {}),
+            **({"fat_soft": True} if a.fat_soft else {}),
+            **({"cma_seed": a.cma_seed} if a.cma_seed != 1 else {}),
+            **({"stage_set": dict(kv.split("=", 1) for kv in a.stage_set.split(","))} if a.stage_set else {})}
     if a.search:
         search(pairs_for(a.pairs or "core"), a.gens, a.pop, a.procs, a.warm, opts)
     if a.record:
