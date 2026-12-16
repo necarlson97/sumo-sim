@@ -64,6 +64,14 @@ def test_the_latest_eval_sets_the_gaps_in_place_of_training_success(tmp_path):
     assert T.load_judged(str(tmp_path / "nowhere")) is None
 
 
+def test_the_body_teacher_takes_the_eval_bodies_success(tmp_path):
+    T.save(str(tmp_path), {"types": {"a": 0.5}, "bodies": {"median": 0.9, "giant": 0.1}}, T.JUDGED_FILE)
+    j = T.Teacher({"median": 1.0, "giant": 1.0}, None, T.load_judged(str(tmp_path), "bodies"))
+    assert j.judged == {"median": 0.9, "giant": 0.1}
+    T.save(str(tmp_path), {"types": {"a": 0.5}}, T.JUDGED_FILE)     # (written before 2026-12-16)
+    assert T.load_judged(str(tmp_path), "bodies") is None
+
+
 def test_no_success_known_means_nominal():
     assert T.Teacher({"a": 3.0, "b": 1.0}).target() == {"a": 0.75, "b": 0.25}
 

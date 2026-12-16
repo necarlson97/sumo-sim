@@ -240,6 +240,8 @@ LADDER = [
     # push_press (since 2026-12-12, stages.Drills.push_press): past difficulty 1 only (difficulty.OVERSHOOT),
     # push's standing B presses back once touched, in a share rising from 0 at 1 to all at 1.5; belt_press the
     # same for belt's B, standing or advancing
+    # pull_give (since 2026-12-16, stages.Drills.pull_give): pull's B gives to a pull (its forward-tip muscles weakened
+    # once it overcommits and I'm not holding it up) by 0.6 at a pull type's difficulty 0, fading to none at 1 (the gate)
     # scored (2026-12-14): own's nominal share 0.2 -> 0.06 (stages.Drills.own_share), which weighs the pooled success
     # input_lr (train.py --input-lr, since 2026-12-14): the beat's first-layer weights step 10x, so strike's label and
     # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
@@ -249,7 +251,7 @@ LADDER = [
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
-                         belt_press=(-2.0, 0.0))),
+                         belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
@@ -317,7 +319,7 @@ BACKSLIDE = 0.2
 DIFFICULTY_UP = 0.5
 DIFFICULTY_DOWN = 0.25
 # A type that keeps passing at difficulty 1 goes on to this, training harder than it
-# is judged: only push, recover's release and drills' push_press / belt_press follow past 1 (difficulty.OVERSHOOT), e.g. harder_perturbed's
+# is judged: only push, recover's release and drills' push_press / belt_press / strength follow past 1 (difficulty.OVERSHOOT), e.g. harder_perturbed's
 # (0.6, 0.8) to 0.9. From 2026-11-17, when every harder_perturbed type had reached 1 and
 # the gate (0.75 on each body) was still short on three bodies.
 DIFFICULTY_MAX = 1.5
@@ -773,14 +775,19 @@ BEST_FILE = "best.json"
 
 
 def note_judged(rung, res, model: str, what: str) -> None:
-    """Keep `res`'s success per episode type (an eval of the rung's policy: unhelped, every dial at
-    its top) in the run's teacher.JUDGED_FILE, where the next chunk's teacher takes its gaps from."""
-    if not res.get("types"):
+    """Keep `res`'s success per episode type and per eval body (an eval of the rung's policy:
+    unhelped, every dial at its top) in the run's teacher.JUDGED_FILE, where the next chunk's
+    teachers (episode-type and body) take their gaps from."""
+    bodies = {k: round(float(b["success"]), 4) for k, b in (res.get("bodies") or {}).items()
+              if b.get("success") is not None}
+    if not res.get("types") and not bodies:
         return
     from sumo import teacher as teacher_mod
-    save_state(os.path.join(run_dir(rung["stage"]), teacher_mod.JUDGED_FILE),
-               {"types": {t: round(float(v), 4) for t, v in res["types"].items()}, "what": what,
-                "model": model, "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+    st = {"types": {t: round(float(v), 4) for t, v in (res.get("types") or {}).items()}, "what": what,
+          "model": model, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    if bodies:
+        st["bodies"] = bodies
+    save_state(os.path.join(run_dir(rung["stage"]), teacher_mod.JUDGED_FILE), st)
 
 
 def keep_best(rung, res, used) -> None:

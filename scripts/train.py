@@ -460,8 +460,9 @@ class TeacherCallback(BaseCallback):
         self.what = "body region" if body else "episode-type"
         self.tag = "by body" if body else "by type"
         self.main = [i for i, st in enumerate(env_stages) if st == stage]
-        # (episode types: the gaps go by the ladder's latest eval of this run, teacher.JUDGED_FILE)
-        judged = teacher_mod.load_judged(run_dir) if adapt and not body else None
+        # (the gaps go by the ladder's latest eval of this run, teacher.JUDGED_FILE: per episode
+        # type, or per eval body for the body teacher, whose regions are named after them)
+        judged = teacher_mod.load_judged(run_dir, "bodies" if body else "types") if adapt else None
         self.teacher = teacher_mod.Teacher(types, teacher_mod.load(run_dir, self.file) if adapt else None, judged)
         self.recent = collections.deque(maxlen=400)    # (type, success, length)
         self.last_print = 0

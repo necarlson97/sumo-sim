@@ -35,7 +35,10 @@ The body teacher is a second Teacher, on body-randomized rungs: its "types" are
 body regions (roster.body_region: the size plane split by the nearest eval body),
 at their nominal shares of the size draws (roster.region_shares: even since roster.REGION_EVEN), and its shares
 pick the region of each training episode's wrestler A (SumoEnv.set_body_weights),
-within the same limits. The gate still judges every eval body alike. State in
+within the same limits. The gate still judges every eval body alike. Its gaps, like the
+type teacher's, go by the latest eval: JUDGED_FILE's "bodies" (each eval body's success, the
+regions being named after them; since 2026-12-16, before which it went by training's helped
+EMA, which hid how far the gate's failing bodies were behind). State in
 runs/<run>/body_teacher.json (BODY_FILE).
 """
 from __future__ import annotations
@@ -46,7 +49,7 @@ import os
 from . import run_dirs
 
 STATE_FILE = "teacher.json"
-JUDGED_FILE = "pundit_eval.json"   # {"types": {type: success}, ...}: the ladder's latest eval (ladder.note_judged)
+JUDGED_FILE = "pundit_eval.json"   # {"types": {type: success}, "bodies": {body: success}, ...}: the ladder's latest eval (ladder.note_judged)
 BODY_FILE = "body_teacher.json"
 FLOOR = 0.5         # x nominal: no type's share falls under half its nominal one
 CAP = 2.0           # x nominal: and none rises over twice it (harder_perturbed's shikiri: 0.25 -> 0.5)
@@ -178,10 +181,11 @@ def load(run_dir: str, name: str = STATE_FILE) -> dict | None:
         return json.load(f)
 
 
-def load_judged(run_dir: str) -> dict[str, float] | None:
-    """The latest eval's success per episode type (JUDGED_FILE), or None."""
+def load_judged(run_dir: str, key: str = "types") -> dict[str, float] | None:
+    """The latest eval's success per episode type (`key` "types") or per eval body ("bodies",
+    the body teacher's regions) from JUDGED_FILE, or None."""
     st = load(run_dir, JUDGED_FILE)
-    return (st or {}).get("types") or None
+    return (st or {}).get(key) or None
 
 
 def save(run_dir: str, state: dict, name: str = STATE_FILE):

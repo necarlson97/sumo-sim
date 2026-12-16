@@ -86,7 +86,7 @@ class Drills(ShikiriStart, OpponentStage):
     own_share = 0.06
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
-             "push_press": "push_press", "belt_press": "belt_press"}
+             "push_press": "push_press", "belt_press": "belt_press", "pull_give": "pull_give"}
     strength = 1.0
     # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
     # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
@@ -473,6 +473,8 @@ class Drills(ShikiriStart, OpponentStage):
     # A lost 58 -> 34, standing off to time 10 -> 2
     pull_creep = 0.2                 # m/s (the B asked 0.1-0.2)
     pull_walk = (0.4, 0.7)           # m/s
+    # a dial on drills_advanced (since 2026-12-16, the user's call: ladder 0.6 -> 0, DrillsAll's 0, the gate's): the
+    # give fades with each pull type's difficulty and is gone at 1, so the gate's B holds itself up as it would
     pull_give = 0.6
     pull_give_tau = 0.15             # s
     # B gives when committed forward (capture point `overcommit_cp` m past its feet toward me, after first touch)
@@ -532,6 +534,20 @@ class Drills(ShikiriStart, OpponentStage):
     # hold, and the sticky belt latching only free hands (no moving a flesh hold: the hand lets go, goes round)
     belt_side = os.environ.get("SUMO_BELT_SIDE", "") not in ("", "0")
     _belt_side = None
+    # the standing dummies told to stand still (`dummy_still`, $SUMO_DUMMY_STILL until judged; 2026-12-16): B's
+    # command in the episodes it stands in (push, strike, pull_still, own, the belt's sturdy stand) was all zero,
+    # which stand_perturbed's own dummy read as "stand" but a dummy that has learned drills reads as an own
+    # episode, "your call", and fights. "face": C_VEL 0 and facing A, Locomotion's still command; "h" adds
+    # the asked hip height at standing (1.0), as crouch_walk asks it. Advancing, the runner: as before.
+    dummy_still = os.environ.get("SUMO_DUMMY_STILL", "")
+    # the standing dummy's arms give once touched (`stand_give`, probe 2026-12-16; as pull_give gives to a pull): from
+    # first touch, while B is a standing dummy (`_b_stands`), its arm muscles and its grips' hold lose `stand_give`
+    # of their strength, so a dummy that has learned to fight can't throw or drag A down; legs and trunk keep the
+    # drill's strength, so it still stands and resists a push.
+    stand_give = 0.0
+    # probe only (2026-12-16): the standing dummy as a statue (its pose held, hands open, as lift's), to tell B's body
+    # from its policy
+    stand_statue = False
     # belt's B: `belt_stand_stage` (a stage name, "": the stage's own opponent, stand_perturbed) stands in
     # the standing belt episodes, and with `belt_adv_stop` (1: on) an advancing B stops walking once we
     # have touched and stands with it (no stage: the stage's own). stand_perturbed's B went over within
@@ -816,6 +832,16 @@ class Drills(ShikiriStart, OpponentStage):
         self._weak_share = 0.0
         if self.slot == "pull" and self.pull_give > 0.0:
             self._give_to_pull(env)
+        elif self.stand_give > 0.0 and self.tracker.t_contact > 0.0 and self._b_stands():
+            m, B = env.opp.muscles, env.opp
+            cols = getattr(m, "_arm_cols", None)
+            if cols is None:
+                cols = m._arm_cols = np.array([n.startswith(("shoulder", "elbow")) for n in m.names])
+            peak = m._peak_full * max(float(self.strength), 0.05)
+            peak[:, cols] *= 1.0 - self.stand_give
+            m.peak, B.grip_scale = peak, 1.0 - self.stand_give
+            self._weak_now = True
+            self._weak_share = float(self.stand_give)
 
     def _give_to_pull(self, env):
         """`pull_give`: B's muscles that hold off a forward tip lose up to pull_give of their
@@ -896,7 +922,8 @@ class Drills(ShikiriStart, OpponentStage):
         """The replay's "drill_help" besides its rows: helped (did any help act on the episode:
         the slot's help drawn on, `_helped`, a hold the sticky belt made or kept, or dodge's aim
         beside A), type (the episode type), b_head, knees (B's head and shin bodies), b_weight
-        (N), and for dodge charge (world xy: B's start "from", its line "dir", A's start, the
+        (N), strength (the `strength` dial, B's muscles' share, only under 1: the viewer's flex
+        gauge, flex_gauge.gd), and for dodge charge (world xy: B's start "from", its line "dir", A's start, the
         aim's offset beside A, m, signed, "kind": the runner's walk / run / lunge or "walker", the old
         walking B, and "speed": what B is asked to reach, m/s)."""
         m, B = env.model, env.opp
@@ -909,6 +936,8 @@ class Drills(ShikiriStart, OpponentStage):
                "a_head": int(env.me.b["head"]),
                "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                "b_weight": round(float(m.body_subtreemass[B.b["pelvis"]]) * 9.81, 1)}
+        if float(self.strength) < 1.0:
+            out["strength"] = round(float(self.strength), 3)
         if rec is not None:
             out["charge"] = {"from": rec[0].tolist(), "dir": rec[1].tolist(), "a_start": rec[2].tolist(),
                              "aim": round(float(rec[3]), 3), "kind": self._runner,
@@ -1312,6 +1341,11 @@ class Drills(ShikiriStart, OpponentStage):
             ph = 2 * np.pi * env.opp.gait.phase
             c[C_CLOCK] = (np.sin(ph), np.cos(ph))
             return c
+        if self.dummy_still and self._b_stands():   # stand still, facing me
+            g = env.data.xpos[env.me.b["pelvis"]][:2] - env.data.xpos[env.opp.b["pelvis"]][:2]
+            dy = _wrap(float(np.arctan2(g[1], g[0])) - _yaw_of(env.opp, env.data))
+            c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
+            return c
         if self._charging:
             yaw = _yaw_of(env.opp, env.data)
             cy, sy = np.cos(yaw), np.sin(yaw)
@@ -1327,6 +1361,8 @@ class Drills(ShikiriStart, OpponentStage):
     def height_obs(self, env, i):
         if i == 1 and self._charging:
             return np.zeros(HEIGHT_OBS)
+        if i == 1 and "h" in self.dummy_still and self._b_stands():
+            return np.array([0.0, 1.0])
         if i == 0 and (self._low or self._a_h < 1.0):
             return np.array([self._a_h - 1.0, 1.0])
         return super().height_obs(env, i)
@@ -1430,6 +1466,7 @@ class Drills(ShikiriStart, OpponentStage):
             m._peak_full, m._peak_tune = m.peak.copy(), env.opp.tune.name
         # over 1 (probes only: the dial tops out at 1) B is stronger than its full muscles
         m.peak = m._peak_full * max(float(self.strength), 0.05)
+        env.opp.grip_scale = 1.0        # (stand_give lowers it once touched)
         env.me.grip_scale = 1.0         # (A's holds at their full cap: the `grip` dial, never moved, went 2026-11-24)
         self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                    legs=kind in self.legs_types, free_lean=self._free_lean())
@@ -1515,6 +1552,11 @@ class Drills(ShikiriStart, OpponentStage):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
         its own no-goal episodes: it finds A from the opponent inputs), else
         stand_perturbed's; in dodge episodes the runner charging (opponent_command)."""
+        if self.stand_statue and self._b_stands():
+            from ..wrestler import A_GRIP
+            a = env.opp.hold_action()
+            a[A_GRIP] = -1.0
+            return a
         if self._charging:
             if self._runner != "lunge":     # the asked speed rising at charge_accel
                 self._charge_v = min(self._charge_top, self._charge_v + self.charge_accel * env.dt)
@@ -1537,6 +1579,16 @@ class Drills(ShikiriStart, OpponentStage):
         if self._advancing or (self._pressing_b and self.tracker.t_contact > 0.0):
             return self.drive_b(env, self._adv_policy)
         return super().opponent_action(env)
+
+    def _b_stands(self) -> bool:
+        """B is one of the standing dummies this step (opponent_action's stand_perturbed or the belt's sturdy
+        stand): not charging, not pull's runner, not advancing on me or pressing (goto_opponent's policy)."""
+        if self._charging or self._pull_run:
+            return False
+        pressing = self._pressing_b and self.tracker.t_contact > 0.0
+        if self.slot == "belt" and not pressing:
+            return not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)
+        return not (self._advancing or pressing)
 
     def _spot_geom(self, env) -> int:
         """B's geom the hands are sent to (`spot_parts`): their mawashi or chest."""
@@ -2107,6 +2159,7 @@ class DrillsAll(Drills):
     belt_stand_stage = "harder_perturbed"
     belt_adv_stop = 1
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
+    pull_give = 0.0                  # no give to a pull; the gate's (the dial's top: ladder 0.6 -> 0, Drills.pull_give)
     pull_yank = 0.6
     low_share = 0.3
     # off-slot finishes pay nothing more (since 2026-11-23) but in push and own. Gate replays
@@ -2341,6 +2394,12 @@ class DrillsAll(Drills):
     # seeds): B's fastest body turn 507 -> 135 deg/s at the gate's dials, 345 -> 149 at training's; A's wins 1 -> 0
     # and 2 -> 2; B down 4 -> 0 (runs/probe/brace_jk)
     brace_spread = True
+    # lift keeps the torque on the pelvis (`lift_brace_spread` False; 2026-12-16, the user's call): spread, the brace
+    # pushes B's whole mass back upright about their feet, which is the very tip a lift loads B with: lift lab
+    # searches of median lifting median (the unhelped drill statue) rose 0-2.3 cm in five searches with it, 5.8 and
+    # 6.1 cm in two with the pelvis torque (11.8 cm on the pre-bake body; runs/lift_lab/bisect_*). Lift's tips are
+    # slow; the whip the spread fixed was strike's
+    lift_brace_spread = False
     _brace_ids = None
     strike_brace_lean = (0.8, 1.2)   # rad
     strike_brace_max = 4.0           # x M g N m
@@ -2901,7 +2960,7 @@ class DrillsAll(Drills):
         tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), (cap if cap is not None else self.lift_brace_max) * mg)
         if tq <= 0.0:
             return
-        if not self.brace_spread:
+        if not self.brace_spread or (self.ep_type == "lift" and not self.lift_brace_spread):
             mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
             return
         # spread (`brace_spread`): the same torque about the feet as forces on every one of B's bodies,
