@@ -66,7 +66,8 @@ live_status.json beside the replay says which run a ladder process is climbing
 right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half a
 second of it starting, moving on or stopping, and any evals running with no training
 behind them (ladder_pid.jobs(): the A/B queue's, the ladder's gate evals, probe.py); the
-viewer's header icon shows it (ring: training, hourglass: evaluating, skull: neither).
+viewer's header icon shows it (ring: training, hourglass: evaluating, skull: neither, stopped clock:
+"stalled", a trainer or ladder alive but making no progress: sumo/hang_watch.py).
 """
 from __future__ import annotations
 
@@ -111,19 +112,26 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     compares them with the run its replay came from for the header icon."""
     import atexit
     import threading
-    from sumo import ladder_pid
+    from sumo import hang_watch, ladder_pid
 
     def loop():
         last = ...
         while True:
             # the ladder's run, and every run a train.py is training now (ladder or not)
             # and any other work with neither behind it (A/B evals, gate evals, probes: ladder_pid.job)
+            # and which of them have gone silent: a trainer alive with no progress beat for 10 min, or a
+            # ladder with neither a log line nor a chunk for 30 min ("stalled": sumo/hang_watch.py)
             now = (ladder_pid.running(), ladder_pid.training_runs(), ladder_pid.jobs())
+            try:
+                hung = hang_watch.stalled(now[1], now[0])
+            except Exception:       # (a nicety: never stop the status for it)
+                hung = []
+            now = now + (hung,)
             if now != last:
                 tmp = path + ".tmp"
                 try:
                     with open(tmp, "w") as f:
-                        json.dump({"ladder_run": now[0], "training_runs": now[1], "jobs": now[2]}, f)
+                        json.dump({"ladder_run": now[0], "training_runs": now[1], "jobs": now[2], "stalled": now[3]}, f)
                     replace_retrying(tmp, path)
                     last = now
                 except OSError:

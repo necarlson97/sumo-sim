@@ -7,12 +7,15 @@ extends Control
 ##   LIVE_BUSY      hourglass  live view, its run not training, but evals are running
 ##                        (an A/B's, the ladder's gate evals, probe.py: live_status.json "jobs",
 ##                        sumo/ladder_pid.py job()); `detail` lists them in the tooltip
+##   LIVE_HUNG      stopped clock  live view, its run's train.py (or the ladder) alive but making no
+##                        progress: no heartbeat for 10 min (live_status.json "stalled", sumo/hang_watch.py;
+##                        the ladder kills such a chunk at 20 min and runs it again); `detail` says since when
 ## replay_viewer.gd picks the state from live_status.json (scripts/live.py
 ## watch_ladder(), by the ladder's pid: sumo/ladder_pid.py).
 
 const Style = preload("res://style.gd")
 
-enum { NONE, LIVE_TRAINING, LIVE_IDLE, REPLAY, LIVE_BUSY }
+enum { NONE, LIVE_TRAINING, LIVE_IDLE, REPLAY, LIVE_BUSY, LIVE_HUNG }
 
 const SIZE := 18.0
 
@@ -23,7 +26,7 @@ var state := NONE:
 			visible = v != NONE
 			_tip()
 			queue_redraw()
-var detail := "":            # LIVE_BUSY: what is running, a line each
+var detail := "":            # LIVE_BUSY: what is running, a line each; LIVE_HUNG: what is silent, since when
 	set(v):
 		if v != detail:
 			detail = v
@@ -40,8 +43,8 @@ func _ready() -> void:
 
 func _tip() -> void:
 	tooltip_text = ["", "Live: training now", "Live: no training running", "Replay",
-		"Live: not training, evaluating"][state]
-	if state == LIVE_BUSY and detail != "":
+		"Live: not training, evaluating", "Live: training looks hung (no progress)"][state]
+	if (state == LIVE_BUSY or state == LIVE_HUNG) and detail != "":
 		tooltip_text += "\n" + detail
 
 
@@ -63,6 +66,8 @@ func _draw() -> void:
 			_draw_skull(c)
 		LIVE_BUSY:
 			_draw_hourglass(c)
+		LIVE_HUNG:
+			_draw_stopped_clock(c)
 		REPLAY:
 			var pts := PackedVector2Array()
 			for i in 10:
@@ -115,3 +120,16 @@ func _draw_hourglass(c: Vector2) -> void:
 		draw_polyline(p, Style.INK, 1.5, true)
 	for y in [-h, h]:       # the end caps
 		draw_line(rot * Vector2(-w * 1.25, y), rot * Vector2(w * 1.25, y), Style.INK, 2.0, true)
+
+
+## A stopped clock: coral face, hands frozen, a still (no animation: nothing is moving).
+func _draw_stopped_clock(c: Vector2) -> void:
+	var r := SIZE * 0.42
+	draw_circle(c, r + 1.0, Style.INK)
+	draw_circle(c, r - 0.5, Style.CORAL)
+	for i in 4:      # ticks at 12, 3, 6, 9
+		var d := Vector2.from_angle(i * PI / 2.0)
+		draw_line(c + d * r * 0.72, c + d * r * 0.92, Style.INK, 1.2, true)
+	draw_line(c, c + Vector2.from_angle(-PI / 2.0) * r * 0.72, Style.INK, 1.6, true)          # minute hand at 12
+	draw_line(c, c + Vector2.from_angle(-PI / 2.0 + PI / 6.0) * r * 0.5, Style.INK, 2.0, true)  # hour hand at 1
+	draw_circle(c, 1.3, Style.INK)

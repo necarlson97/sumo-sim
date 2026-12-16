@@ -159,6 +159,7 @@ var live_meta := {}
 var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
 var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
 var live_jobs: Array = []      # live_status.json: evals etc. running without training (ladder_pid.job: kind, what, runs, since)
+var live_stalled: Array = []   # live_status.json: trainers / the ladder alive but silent (sumo/hang_watch.py: run, phase, since)
 var status_mtime := -1
 var key_row: HFlowContainer  # the footer's key buttons, venue / sound / save after them
 var goal_row: HFlowContainer # live mode: the stage's goals and request toggles, under the keys
@@ -1538,6 +1539,24 @@ func _save_live() -> void:
 	print("saved live replay: ", abs_path)
 
 
+## live_status.json "stalled" entries for `run` (its trainer silent) or for the ladder climbing it, as tooltip
+## lines ("" for none): what went quiet, in what phase, how long ago.
+func _stalled_for(run: String) -> String:
+	var lines := PackedStringArray()
+	var now := Time.get_unix_time_from_system()
+	for e in live_stalled:
+		if not (e is Dictionary):
+			continue
+		var r := str(e.get("run", ""))
+		var ladder := str(e.get("phase", "")) == "ladder"
+		if r != run and not (ladder and ladder_run != null and str(ladder_run) == run):
+			continue
+		var mins := (now - float(e.get("since", now))) / 60.0
+		lines.append("%s: no progress for %d min (last: %s)" % ["the ladder" if ladder else r, roundi(mins),
+			str(e.get("phase", "?"))])
+	return "\n".join(lines)
+
+
 ## live_status.json (written by live.py) -> ladder_run, training_runs, re-read when it changes.
 ## No file: no live.py running, so nothing says a ladder is.
 func _read_live_status() -> void:
@@ -1549,6 +1568,7 @@ func _read_live_status() -> void:
 	ladder_run = null
 	training_runs = []
 	live_jobs = []
+	live_stalled = []
 	if mtime == 0:
 		return
 	var json := JSON.new()
@@ -1559,6 +1579,8 @@ func _read_live_status() -> void:
 		training_runs = tr if tr is Array else []
 		var jb = json.data.get("jobs", [])
 		live_jobs = jb if jb is Array else []
+		var st = json.data.get("stalled", [])
+		live_stalled = st if st is Array else []
 	else:
 		status_mtime = -1          # caught mid-swap: read it again next poll
 
@@ -1628,8 +1650,12 @@ func _process(delta: float) -> void:
 	hud_title.text = get_meta("title", "")
 	# the replay's run: runs/[_live/]<run>/best.zip
 	var shown_run := str(live_meta.get("model", "")).replace("\\", "/").get_base_dir().get_file()
+	var hung := _stalled_for(shown_run)
 	if live_path == "":
 		hud_icon.state = hud_icon.REPLAY
+	elif hung != "":               # alive but no progress (a hung chunk: the ladder kills it at 20 min)
+		hud_icon.state = hud_icon.LIVE_HUNG
+		hud_icon.detail = hung
 	elif shown_run in training_runs:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	elif live_jobs.size() > 0:     # not training, but evals are running (an A/B's, the gate's between chunks, a probe)
@@ -1648,7 +1674,8 @@ func _process(delta: float) -> void:
 	# the header pill's paper tinted by it: near-white green training, near-white red idle
 	var pill_bg: Color = {hud_icon.LIVE_TRAINING: Style.PAPER.lerp(Style.MINT, 0.3),
 		hud_icon.LIVE_BUSY: Style.PAPER.lerp(Style.BUTTER, 0.3),
-		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16)}.get(hud_icon.state, Style.PAPER)
+		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16),
+		hud_icon.LIVE_HUNG: Style.PAPER.lerp(Style.CORAL, 0.4)}.get(hud_icon.state, Style.PAPER)
 	(hud_pill.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = pill_bg
 	hud.text ="%.2f / %.2f s" % [minf(play_time, total), total]
 	hud.custom_minimum_size.x = _widest(hud, "%.2f / %.2f s" % [total, total])

@@ -858,6 +858,13 @@ otherwise commits ~490 MB a process for 16 threads' buffers, ~12.5 GB over an A/
 processes, and running out of commit crashed both leg_ik arms (2026-12-14). Env steps measured
 bit-identical and as fast; a script that loads numpy before `sumo` keeps the 16 threads.
 
+**Hangs** (`sumo/hang_watch.py`, after a chunk sat 5 h blocked starting its workers on 2026-12-16): train.py
+beats `<run>/heartbeat.json` as it moves on (phase, steps); with no beat for 15 min every thread's stack goes to
+`<run>/hang/train_<pid>.txt`, and a worker command running 10 min to `hang/worker_<pid>.txt` (the "where"). ladder.py
+kills a chunk whose beat is 20 min old (`$SUMO_STALL_S`) with its workers and runs it again (`HANG_RETRIES` 2, a NOTE in
+ladder.log naming the dumps); live.py reports runs silent 10 min (a ladder: 30 min) as live_status.json "stalled",
+which the viewer shows as a stopped coral clock (status_icon.gd `LIVE_HUNG`). A/B arms beat and dump too, unwatched.
+
 In the user's Terminal panel (`run_in_terminal`, PowerShell 5.1 on Windows 10), a command that has
 printed nothing ~2 s in is taken as never started and gets a Ctrl-C, killing a Python job mid
 import. Start every command that runs longer than a moment with `Write-Host`:

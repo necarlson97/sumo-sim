@@ -266,6 +266,15 @@ def stop_ladder(run: str, mode: str, dry=False) -> bool:
     for pid in train_pids(run):       # a chunk that started in the gap
         kill_tree(pid)
     time.sleep(5)
+    # and one relaunched just after (2026-12-16 12:08: a session relaunched the ladder 2 s after this stopped it,
+    # so its chunk trained beside both arms, which ran out of memory, and that chunk sat hung for 5 h)
+    for _ in range(6):
+        time.sleep(5)
+        back = ladder_pids() + train_pids(run)
+        if back:
+            say("the ladder came back up just after it was stopped: stopping it again")
+            for pid in back:
+                kill_tree(pid)
     say("ladder stopped")
     return True
 
@@ -681,6 +690,13 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
         log = open(os.path.join(d, f"train_{a}.txt"), "w")
         ps.append(subprocess.Popen([PY, os.path.join("scripts", "train.py")] + p["args"].split(), cwd=ROOT,
                                    env=env_for(p["switches"]), stdout=log, stderr=subprocess.STDOUT))
+    while any(pr.poll() is None for pr in ps):   # nothing else trains beside the arms (the ladder relaunched
+        time.sleep(POLL)                         # by hand meanwhile: stopped again; this runner relaunches it after)
+        back = ladder_pids() + train_pids(run)
+        if back:
+            note(f"A/B {name}: the ladder was started while the arms train; stopped it (the runner relaunches it after)")
+            for pid in back:
+                kill_tree(pid)
     codes = [pr.wait() for pr in ps]
     set_status(name, trained=now(), train_exit=dict(zip(plan, codes)))
     crashed = [a for a, c in zip(plan, codes) if c != 0]

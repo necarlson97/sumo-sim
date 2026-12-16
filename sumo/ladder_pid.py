@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 from sumo import run_dirs
 
@@ -64,8 +65,35 @@ def write(run: str | None) -> None:
     os.makedirs(os.path.dirname(PATH), exist_ok=True)
     tmp = PATH + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"pid": os.getpid(), "started": start_token(os.getpid()), "run": run}, f)
+        json.dump({"pid": os.getpid(), "started": start_token(os.getpid()), "run": run, "beat": time.time()}, f)
     os.replace(tmp, PATH)
+
+
+def beat() -> None:
+    """This ladder is still moving (each log line, and while it watches a chunk): "beat" in its file, which
+    sumo/hang_watch.py stalled() reads for the viewer's hung icon."""
+    try:
+        with open(PATH) as f:
+            d = json.load(f)
+        if d.get("pid") != os.getpid():
+            return
+        d["beat"] = time.time()
+        tmp = PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, PATH)
+    except (OSError, ValueError):
+        pass
+
+
+def last_beat() -> float | None:
+    """The running ladder's last beat (time.time()), None without one."""
+    try:
+        with open(PATH) as f:
+            b = json.load(f).get("beat")
+        return float(b) if b is not None else None
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def remove() -> None:

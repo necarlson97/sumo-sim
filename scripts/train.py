@@ -1097,6 +1097,10 @@ def main():
     # live.py tells the viewer, whose header then shows the run as training, ladder or not)
     from sumo import ladder_pid
     ladder_pid.write_trainer(run_dir)
+    # progress beats (<run>/heartbeat.json) for the ladder's watchdog and the viewer's hung icon; a main thread
+    # stuck past hang_watch.DUMP_S dumps its stacks to <run>/hang/ (sumo/hang_watch.py)
+    from sumo import hang_watch
+    beat = hang_watch.Beat(run_dir)
     dials, adapter, diff_state = None, None, {}
     # what this run trains, for anything that follows a run it can't tell from its name
     # (live.py: a run outside the ladder, e.g. scripts/step_apart.py's): rewritten each chunk
@@ -1164,6 +1168,7 @@ def main():
         main = i < args.n_envs - n_reh
         env_fns += make_env_fns(st, 1, args.seed + i, stage_kwargs if main else None,
                                 env_kwargs if main else {**env_kwargs, "rehearsal": True})
+    beat.beat("starting workers")
     print("workers:", {args.stage: args.n_envs - n_reh}, f"+ {n_reh} rehearsing {reh} (drawn per episode)"
           if n_reh else "", flush=True)
     if args.lockstep:
@@ -1183,6 +1188,7 @@ def main():
         if sd:
             venv.env_method("set_stage_dials", sd, indices=reh_idx)
             print("rehearsing at their own difficulty: " + ", ".join(sd), flush=True)
+    beat.beat("workers up")
     types = venv.env_method("episode_types", indices=[0])[0]    # worker 0 trains the rung's stage
     if adapter is not None:
         adapter.types = types
@@ -1480,7 +1486,9 @@ def main():
         if args.lockstep:
             raise SystemExit("--reset-stuck doesn't work with --lockstep (its rollouts run on a CPU copy)")
         cbs.append(ResetStuckCallback(run_dir, int(args.seed), args.reset_stuck_max_kl))
+    cbs.append(hang_watch.beat_callback(beat))
     cb = CallbackList(cbs)
+    beat.beat("first rollout")
     print(f"training stage '{args.stage}' -> {run_dir} with {args.n_envs} envs", flush=True)
     from sumo.moe_policy import keep_cols
     keep_cols(model)            # (a multi-expert policy's columns saved with it)
@@ -1492,8 +1500,10 @@ def main():
             model.save_lr_state()
         if args.distil_from:
             model.save_students()
+        beat.beat("saving")
         save_pair(model, venv, os.path.join(run_dir, "latest"))
         venv.close()
+    beat.close()
 
 
 if __name__ == "__main__":

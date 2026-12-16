@@ -177,13 +177,21 @@ def _worker(remote, parent_remote, env_fns_wrapper) -> None:
     group), plus "policy" (install / update the policy copy) and "rollout" (play n steps on every env)."""
     from stable_baselines3.common.env_util import is_wrapped
 
+    from sumo.hang_watch import worker_guard
+
     parent_remote.close()
-    envs = [_patch_env(fn()) for fn in env_fns_wrapper.var]
+    # each command (and building the envs) running past hang_watch.WORKER_DUMP_S dumps this worker's stacks
+    # to $SUMO_HANG_DIR (train.py's <run>/hang/); waiting for the next command is never timed
+    guard = worker_guard()
+    with guard:
+        envs = [_patch_env(fn()) for fn in env_fns_wrapper.var]
     obs = [None] * len(envs)
     policy = fast = None
     while True:
         try:
+            guard.idle()
             cmd, data = remote.recv()
+            guard.busy()
             if cmd == "step":
                 res = []
                 for k, (env, action) in enumerate(zip(envs, data, strict=True)):
@@ -229,6 +237,7 @@ def _worker(remote, parent_remote, env_fns_wrapper) -> None:
                 for env in envs:
                     env.close()
                 remote.close()
+                guard.close()
                 break
             elif cmd == "get_spaces":
                 remote.send((envs[0].observation_space, envs[0].action_space))

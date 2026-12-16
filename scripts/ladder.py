@@ -36,7 +36,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 PY = sys.executable
 
-from sumo import difficulty, gate, ladder_pid, milestones, run_dirs  # noqa: E402
+from sumo import difficulty, gate, hang_watch, ladder_pid, milestones, run_dirs  # noqa: E402
 from sumo.full_speed import opt_out  # noqa: E402
 
 # explore_log_std: when the rung starts from the previous rung's policy, raise its
@@ -325,6 +325,8 @@ DIFFICULTY_MAX = 1.5
 # (sumo/adaptive_lr.py, train.py --kl-lr; None: a fixed 3e-4). From 2026-11-17: at the
 # fixed rate harder_perturbed ran at KL ~0.02, ~23% clipped, and its gate score was flat.
 KL_TARGET = 0.01
+# A chunk killed for making no progress (sumo/hang_watch.py) is run again this many times before the ladder stops.
+HANG_RETRIES = 2
 #
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
@@ -343,6 +345,7 @@ def log(msg: str):
     print(line, flush=True)
     with open(os.path.join(ROOT, "runs", "ladder.log"), "a") as f:
         f.write(line + "\n")
+    ladder_pid.beat()          # still moving (the viewer's hung icon: sumo/hang_watch.py stalled)
 
 
 def run_name(stage):
@@ -1372,8 +1375,23 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
     cmd += (extra or []) + ADDITIONAL_ARGS
     log(f"train {st}: {' '.join(cmd[2:])}")
-    with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
-        subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, check=True)
+    # watched (sumo/hang_watch.py): a chunk with no progress for STALL_S (20 min) is killed with its workers and
+    # run again from the same init, HANG_RETRIES times (2026-12-16: one sat blocked starting its workers for 5 h)
+    for attempt in range(HANG_RETRIES + 1):
+        try:
+            with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
+                hang_watch.run_watched(cmd, run_dir(st), on_poll=ladder_pid.beat,
+                                       cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+            return
+        except hang_watch.Hung as e:
+            where = "; stacks in " + ", ".join(os.path.relpath(p, ROOT) for p in e.dumps) if e.dumps else \
+                "; no stack dump (none written before the kill)"
+            again = attempt < HANG_RETRIES
+            log(f"NOTE: train {st} hung: {e}; killed{where}. "
+                + (f"Running the chunk again from {os.path.basename(init)} ({attempt + 1}/{HANG_RETRIES})."
+                   if again else "Giving up."))
+            if not again:
+                raise
 
 
 # ---------------------------------------------------------------------- bout-decided rungs
