@@ -891,7 +891,8 @@ func stream_pose(f: Dictionary, t: float) -> void:
 func _load(path: String) -> bool:
 	var json := JSON.new()      # not JSON.parse_string: a live file caught mid-swap shouldn't log an error
 	var text := FileAccess.get_file_as_string(path)
-	if json.parse(text) != OK or not json.data is Dictionary:
+	if json.parse(text) != OK or not json.data is Dictionary \
+			or not (json.data.has("frames") and json.data.has("dt")):   # (a spec or summary isn't a replay)
 		if hud:
 			hud.text = "Could not parse " + path
 		else:

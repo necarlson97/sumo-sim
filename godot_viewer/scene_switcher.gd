@@ -70,13 +70,19 @@ static func newest(patterns: Array, keep := Callable()) -> PackedStringArray:
 	return out
 
 
-static func _has_json(dir: String) -> bool:
+## True if `dir` holds a replay: a .json (not index.json) opening as one does, `{"head"` (or
+## `{"dt"`, before head lines). A probe's result lists and an A/B's specs aren't replays.
+static func _has_replay(dir: String) -> bool:
 	var d := DirAccess.open(dir)
 	if d == null:
 		return false
 	for f in d.get_files():
 		if f.ends_with(".json") and f != "index.json":
-			return true
+			var fa := FileAccess.open(dir.path_join(f), FileAccess.READ)
+			if fa:
+				var start := fa.get_buffer(8).get_string_from_utf8()
+				if start.begins_with('{"head"') or start.begins_with('{"dt"'):
+					return true
 	return false
 
 
@@ -84,7 +90,7 @@ static func _has_json(dir: String) -> bool:
 ## round ("" if none).
 static func newest_replay_dir() -> String:
 	var dirs := newest(["runs/probe/*", "runs/gate_replays/*/*", "runs/highlights/*/*"],
-			func(p: String) -> bool: return DirAccess.dir_exists_absolute(p) and _has_json(p))
+			func(p: String) -> bool: return DirAccess.dir_exists_absolute(p) and _has_replay(p))
 	return dirs[0] if not dirs.is_empty() else ""
 
 

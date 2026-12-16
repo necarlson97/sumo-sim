@@ -296,8 +296,9 @@ func _load_next() -> void:
 			g.free()
 	c["sv"].add_child(viewer)
 	if not viewer.load_replay(c["path"]):
-		c["note"].text = "can't read this file"
+		c["note"].text = "can't read this file (not a replay, or still being written)"
 		c["note"].visible = true
+		viewer.queue_free()                # (nothing to draw: the cell keeps its label)
 		return
 	# the heavy add-ons, unless asked for (--fx)
 	if not fx.has("skin"):
@@ -494,7 +495,11 @@ func _process(delta: float) -> void:
 		_load_next()
 		return
 	var span := _span()
-	if span <= 0.0:
+	if span <= 0.0:                        # nothing on this page could be read
+		if not cells.is_empty() and status.text == "":
+			status.text = "no readable replays on this page"
+		if not shot.is_empty():
+			_take_shot()                   # (still saves, so a --shot never hangs)
 		return
 	if not shot.is_empty():
 		_take_shot()
