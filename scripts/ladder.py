@@ -1625,6 +1625,33 @@ def climb(rung, prev_best: str | None):
             log(f"{st}: regression check failed ({e.__class__.__name__}: {e})")
 
 
+# A rung's MIN_STEPS file (steps, by hand) makes it train that many steps before its gate may pass,
+# the existing-policy check skipped: for a detour whose policy may already hold the gate but should
+# adapt first (2026-12-15: the run rung reopened on the new body). Counted down per chunk, then removed.
+MIN_STEPS_FILE = "MIN_STEPS"
+
+
+def min_steps_file(st: str) -> str:
+    return os.path.join(run_dir(st), MIN_STEPS_FILE)
+
+
+def min_steps_left(st: str) -> float:
+    with open(min_steps_file(st)) as f:
+        return float(f.read().strip() or 0)
+
+
+def min_steps_trained(st: str, steps: float):
+    if not os.path.exists(min_steps_file(st)):
+        return
+    left = min_steps_left(st) - steps
+    if left <= 0:
+        os.remove(min_steps_file(st))
+        log(f"{st}: {MIN_STEPS_FILE} trained off: the gate may pass")
+    else:
+        with open(min_steps_file(st), "w") as f:
+            f.write(f"{left:.0f}\n")
+
+
 def _climb(rung, prev_best: str | None):
     st = rung["stage"]
     passed = os.path.join(run_dir(st), "PASSED")
@@ -1632,7 +1659,9 @@ def _climb(rung, prev_best: str | None):
         return climb_generations(rung, prev_best)
     used = 0.0
     opp = best_of(rung["opponent"]) if rung.get("opponent") else None
-    if judged_model(rung):      # already has a policy (earlier run): maybe it's good enough
+    if os.path.exists(min_steps_file(st)):
+        log(f"{st}: {min_steps_left(st) / 1e6:.0f}M steps to train before the gate can pass ({MIN_STEPS_FILE})")
+    elif judged_model(rung):    # already has a policy (earlier run): maybe it's good enough
         res = evaluate(st, judged_model(rung), opponent=opp, **judged_at(rung))
         res["pundit_score"] = pundit_score(rung, res)
         log(f"{st}: existing policy eval {json.dumps(shown(res))}")
@@ -1667,6 +1696,7 @@ def _climb(rung, prev_best: str | None):
         train_chunk(rung, rung["chunk"], init, fresh)
         refresh_worked(rung)
         used += rung["chunk"]
+        min_steps_trained(st, rung["chunk"])
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         res = evaluate(st, judged_model(rung) or latest, opponent=opp, **judged_at(rung))
         if dials(rung):
@@ -1678,6 +1708,9 @@ def _climb(rung, prev_best: str | None):
         kept, fwd = forward_check(rung, judged_model(rung) or latest)    # (every chunk: the forgetting curve)
         if gate_verdict(rung, res)[0] == "miss":
             continue                 # decided on the first batch: no more episodes needed
+        if os.path.exists(min_steps_file(st)):
+            log(f"{st}: gate within reach, but {min_steps_left(st) / 1e6:.0f}M steps still to train ({MIN_STEPS_FILE})")
+            continue
         if not kept:
             log(f"{st}: gate within reach, but a forward stage is forgotten: training on")
             continue

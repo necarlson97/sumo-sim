@@ -88,7 +88,20 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 ## 7. Bringing the policy onto it
 
 A big body change under a trained policy is eased in (docs/body_pipeline.md "The schedule"; the girth's blend,
-`$SUMO_DENSITY_GIRTH=0.5`). The new body (2026-12-15): phase 2 failed on harm (run 8 vs 31); the cost was there
-untrained and mostly girth; plan: a detour to the run rung with the girth stepped up, a rollback point and a
-deadline, then re-gate upward. Bake once it holds: the switches' values made the code's, listed in
-`stages.SWITCHES`, the tables above swapped in, the goldens rewritten, docs/body_pipeline.md updated.
+`$SUMO_DENSITY_GIRTH=0.5`) when it costs the policy; measure first which parts do (untrained, paired, leave one out:
+`runs/probe/new_body_factors/run.py`, `analyze.py`). The new body (2026-12-15): phase 2 of its A/B failed on harm,
+but the leave-one-out found nothing worth ramping (full new body vs old pooled over five gate stages -0.9 +- 0.9
+points; narrow hips +3.3 and the neck +2.5 help, girth trades the run, -13, for the drills, +6), so every switch went
+on at full and the run rung was reopened as a detour from drills_advanced's policy (`runs/ladder.log` 19:13), held to
+train 20M steps before its gate may pass (`MIN_STEPS` in the rung's run dir, scripts/ladder.py), then re-gating
+upward. Bake once it holds: the switches' values made the code's, listed in `stages.SWITCHES`, the tables above
+swapped in, the goldens rewritten, docs/body_pipeline.md updated.
+
+## 8. Wrestler B and the old body
+
+B (drills' dummies, frozen stage opponents, the self-play pool) keeps `body_tune.PAST` while its frozen policies are
+ones that learned on it. Once the policy is back to its old level on the new body (drills_advanced as before), swap
+B's frozen policies for new-body ones the policy learned, give B the new body (`$SUMO_GIRTH_B`, the shoulder drop's
+`both`, `$SUMO_CONE_LIMBS=both`, the girdle unheld), check each drill's dummy still does its job (a drill judged
+before / after on paired seeds), and then remove `PAST` from training. What still reads `PAST` then is history:
+pre-humanization milestones and the montage's replays of them; keep the body definition for those or let them go.

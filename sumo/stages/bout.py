@@ -22,12 +22,17 @@ def find_policy(stage: str) -> str | None:
     """best.zip of `stage`'s run for the wrestler being trained (env SUMO_WRESTLER,
     set by train.py / ladder.py: runs/<wrestler>_<stage>), else of runs/<stage>;
     None if neither exists (B then stands with a zero action). With $SUMO_POLICY_DIR set (the tests'
-    pinned policies, tests/golden.py), `<dir>/<stage>.zip` or None, nothing else."""
+    pinned policies, tests/golden.py), `<dir>/<stage>.zip` or None, nothing else. With $SUMO_DUMMY_DIR set (B's
+    frozen dummies, 2026-12-15: a reopened rung's best.zip moves under the drills that play it, e.g. the run
+    rung's under the pull drills' runner), `<dir>/<stage>.zip` where there is one, else as without it."""
     from .. import run_dirs
     pinned = os.environ.get("SUMO_POLICY_DIR")
     if pinned:
         p = os.path.join(pinned, f"{stage}.zip")
         return p if os.path.exists(p) else None
+    dummies = os.environ.get("SUMO_DUMMY_DIR")
+    if dummies and os.path.exists(os.path.join(dummies, f"{stage}.zip")):
+        return os.path.join(dummies, f"{stage}.zip")
     w = os.environ.get("SUMO_WRESTLER")
     key = (w, stage)
     if key not in _FOUND:

@@ -62,6 +62,20 @@ def segment_girth(cfg: BodyConfig) -> dict[str, float]:
     return {key: (1 - t) * BUILD_LEAN[key] + t * BUILD_MASSIVE[key] for key in BUILD_LEAN}
 
 
+# $SUMO_BELT_CLOTH (2026-12-15; "1" wrestler A, "both" B too): the mawashi collider is the hips' flesh (the girth
+# model's belt capsule) plus BELT_CLOTH of cloth wrapped over it, added after the girth solve (no mass: the
+# pelvis' mass is spread over it as before). With $SUMO_DENSITY_GIRTH the belt had shrunk more than the belly
+# (median 18.6 -> 16.4 cm radius, belly 21.8 -> 19.3), so the belly stood 1-3 cm proud of its front and the belt
+# hid from the front and low angles (open to a hand 24-46% of its surface vs 33-59% before; docs/body_audit.md)
+# "1,0.01" / "both,0.01": another thickness (m; 2026-12-15: 2 cm cost the drills 13-15 points untrained).
+_BELT_CLOTH, _, _BC_THICK = os.environ.get("SUMO_BELT_CLOTH", "").partition(",")
+BELT_CLOTH = float(_BC_THICK) if _BC_THICK else 0.02      # m
+
+
+def belt_cloth(prefix: str) -> float:
+    return BELT_CLOTH if _BELT_CLOTH not in ("", "0") and (prefix != "b_" or _BELT_CLOTH == "both") else 0.0
+
+
 PELVIS_HEIGHT = 0.98   # m, waist root above ground in neutral stance (for 1.80 m)
 LEG_SEGMENTS = 0.85    # m, thigh + shin of that, the part Leggy lengthens
 
@@ -155,6 +169,10 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
         stance_y = 0.12 * ((1 - blend) * stance_y / 0.12 + blend * body_density.wide_hip_spacing(k, dsg["thigh"]))
     sg["hip_spacing"] = body_density.hip_spacing(k, sg["hip_spacing"])
     belly_x = 0.03 * k + BELLY_FORWARD * 0.16 * (sg["abdomen"] - 1.25 * k)
+    r_belly, hl_belly, z_belly = 0.16 * sg["abdomen"], 0.07 * k, 0.08 * k
+    if blend > 0.0 and body_density.BELLY_DEPTH > 0.0:   # a deeper belly, the width kept (body_density.belly_deepen)
+        r_belly, belly_x, hl_belly, rise = body_density.belly_deepen(r_belly, belly_x, k, cfg.height, cfg.mass)
+        z_belly += rise
     M = cfg.mass
     p = prefix
     col = _v(*rgba)
@@ -195,13 +213,13 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
            # hips wrapped in the mawashi: this collider IS the belt, and hands that
            # grab it get the strong (wrapped-finger) grip; everything else is flesh
            f'<geom name="{p}mawashi" class="t_mawashi" type="capsule" fromto="{_v(0, -0.10*k, -0.02*k, 0, 0.10*k, -0.02*k)}" '
-           f'size="{0.14*sg["mawashi"]:.4g}" {m("pelvis")} rgba="{belt}"/>']
+           f'size="{0.14*sg["mawashi"] + belt_cloth(prefix):.4g}" {m("pelvis")} rgba="{belt}"/>']
 
     # ---- trunk -------------------------------------------------------------
     xml += [f'<body name="{p}abdomen" pos="{_v(0, 0, 0.08*k)}">',
             *[_joint_xml(p, j.name, j, 1, mods) for j in SPINE[:3]],
-            f'<geom name="{p}abdomen" class="t_belly" type="capsule" fromto="{_v(belly_x, -0.07*k, 0.08*k, belly_x, 0.07*k, 0.08*k)}" '
-            f'size="{0.16*sg["abdomen"]:.4g}" {m("abdomen")} rgba="{col}"/>',
+            f'<geom name="{p}abdomen" class="t_belly" type="capsule" fromto="{_v(belly_x, -hl_belly, z_belly, belly_x, hl_belly, z_belly)}" '
+            f'size="{r_belly:.4g}" {m("abdomen")} rgba="{col}"/>',
             f'<body name="{p}chest" pos="{_v(0, 0, 0.20*k)}">',
             *[_joint_xml(p, j.name, j, 1, mods) for j in SPINE[3:]],
             f'<geom name="{p}chest" class="t_chest" type="capsule" fromto="{_v(0, -0.09*k, 0.13*k, 0, 0.09*k, 0.13*k)}" '

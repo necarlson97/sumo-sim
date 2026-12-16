@@ -113,6 +113,7 @@ class HipEnvelope:
                 "q": (int(m.jnt_qposadr[jr]), int(m.jnt_qposadr[ja])),
                 "q_flex": int(w.qadr[names.index(f"hip_flex_{s}")]),
             })
+        self.shifts = [np.array([0.0, 0.0, 0.0, float(w.abd_shift[k])]) for k in range(2)]   # ($SUMO_HIP_ABD_SHIFT)
         self.reset()
 
     def reset(self):
@@ -125,17 +126,18 @@ class HipEnvelope:
         self.stop_sum = np.zeros((2, 2))   # side, joint: the hard end's constraint torque x share
         self._n = 0
 
-    def target(self, flex: float, abd: float) -> np.ndarray:
-        return self.scale * np.array(ends(flex, abd, self.rot0, self.abd0))
+    def target(self, flex: float, abd: float, k: int = 0) -> np.ndarray:
+        """Side k's ends (k: 0 left, 1 right; the abduction end opened by Wrestler.abd_shift)."""
+        return self.scale * np.array(ends(flex, abd, self.rot0, self.abd0)) + self.shifts[k]
 
     def clamp_ik(self, qj: np.ndarray):
         """The IK's clamp for both hips at its planned flexion and abduction (in place)."""
-        for sd in self.sides:
-            lo_r, hi_r, lo_a, hi_a = self.target(float(qj[sd["i_flex"]]), float(qj[sd["i_abd"]]))
+        for k, sd in enumerate(self.sides):
+            lo_r, hi_r, lo_a, hi_a = self.target(float(qj[sd["i_flex"]]), float(qj[sd["i_abd"]]), k)
             i = sd["i_abd"]
             qj[i] = min(max(qj[i], lo_a), hi_a)
             # (rotation from the abduction just clamped: the planned leg's own envelope)
-            lo_r, hi_r, _, _ = self.target(float(qj[sd["i_flex"]]), float(qj[i]))
+            lo_r, hi_r, _, _ = self.target(float(qj[sd["i_flex"]]), float(qj[i]), k)
             i = sd["i_rot"]
             qj[i] = min(max(qj[i], lo_r), hi_r)
 
@@ -150,7 +152,7 @@ class HipEnvelope:
         if self.held is None:
             self.held = [None, None]
         for k, sd in enumerate(self.sides):
-            t = self.target(float(d.qpos[sd["q_flex"]]), float(d.qpos[sd["q"][1]]))
+            t = self.target(float(d.qpos[sd["q_flex"]]), float(d.qpos[sd["q"][1]]), k)
             qr, qa = float(d.qpos[sd["q"][0]]), float(d.qpos[sd["q"][1]])
             q2 = (qr, qr, qa, qa)
             prev = self.held[k]

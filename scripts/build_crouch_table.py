@@ -69,7 +69,7 @@ def _lean_grows(new_rows, old_rows):
 
 def extend(n: int, procs: int, path: str):
     from multiprocessing import Pool
-    with open(TABLE_PATH) as fh:
+    with open(path if os.path.exists(path) else TABLE_PATH) as fh:     # (--out: built beside, step by step)
         out = json.load(fh)
     low = min(r["frac"] for r in out["rows"])
     fracs = [f for f in FRACS_LOW if f < low - 1e-9]
@@ -110,7 +110,7 @@ def per_body(n: int, procs: int, path: str):
     cells = L.grid_sizes(n)
     with Pool(procs) as pool:
         bodies = pool.map(_solve_body, cells)
-    with open(TABLE_PATH) as fh:
+    with open(path if os.path.exists(path) else TABLE_PATH) as fh:     # (--out: built beside, step by step)
         out = json.load(fh)
     out["per_body"] = bodies
     out["per_body_how"] = f"scripts/build_crouch_table.py --grid {n} (each body's own solves, lengths / k)"
@@ -152,7 +152,7 @@ def main():
         lean = r["chest"] = max(lean, r["chest"])
     out = {"bodies": [c[0] for c in cells], "rows": rows,
            "how": "scripts/build_crouch_table.py (sumo/posture.py solves, averaged, lengths / k)"}
-    with open(TABLE_PATH, "w") as fh:
+    with open(args.out, "w") as fh:
         json.dump(out, fh, indent=1)
     for r in rows:
         print(f"{r['frac']:.2f}: chest {r['chest']:+.3f} pitch {r['pitch']:+.3f} feet {np.round(r['offset'][2], 3)}")

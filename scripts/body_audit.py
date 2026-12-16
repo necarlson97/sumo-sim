@@ -24,6 +24,7 @@ import numpy as np  # noqa: E402
 
 import sumo  # noqa: E402,F401
 from sumo.athlete import Athlete, Modifiers, body_for  # noqa: E402
+from sumo import limb_shape  # noqa: E402
 from sumo.env import SumoEnv  # noqa: E402
 
 BODIES = [  # (name, height m, mass kg, modifiers)
@@ -55,6 +56,13 @@ def geom_points_inside(m, d, gid, P):
         return ((L / s[:3]) ** 2).sum(1) < 1
     if t == mujoco.mjtGeom.mjGEOM_CYLINDER:
         return (L[:, 0] ** 2 + L[:, 1] ** 2 < s[0] ** 2) & (np.abs(L[:, 2]) < s[1])
+    e = limb_shape.ends(m, d, gid)          # a cone limb ($SUMO_CONE_LIMBS): its round cone, as spheres along it
+    if e is not None:
+        a, b, ra, rb = e
+        ins = np.zeros(len(P), bool)
+        for u in np.linspace(0.0, 1.0, 81):
+            ins |= ((P - (a + u * (b - a))) ** 2).sum(1) < (ra + u * (rb - ra)) ** 2
+        return ins
     return np.zeros(len(P), bool)
 
 
@@ -207,10 +215,13 @@ def measure(name, h, kg, mods):
         girths[k] = hull_perim(P[ins])
     ua = m.geom(p + "upper_arm_l").id
     th = m.geom(p + "thigh_l").id
+    def limb_r(g, at):                  # a capsule's radius; a cone's at `at` of the way from its joint end
+        c = limb_shape.cone(m, g)
+        return m.geom_size[g][0] if c is None else c[2] + at * (c[3] - c[2])
     girths["upper_arm"] = 2 * math.pi * m.geom_size[ua][0]
-    girths["thigh"] = 2 * math.pi * m.geom_size[th][0]
-    girths["forearm"] = 2 * math.pi * m.geom_size[fa][0]
-    girths["calf"] = 2 * math.pi * m.geom_size[m.geom(p + "shin_l").id][0]
+    girths["thigh"] = 2 * math.pi * limb_r(th, 0.0)            # cones: the widest, at the hip end
+    girths["forearm"] = 2 * math.pi * limb_r(fa, 0.0)          # at the elbow end
+    girths["calf"] = 2 * math.pi * limb_r(m.geom(p + "shin_l").id, 0.25)   # the calf's widest, a quarter down
     out["girths_m"] = girths
     out["breadths"] = {"chest_outer": widest(J["shoulder"] - 0.05) / H,
                        "belly_depth": depth(zs["waist"]) / H, "chest_depth": depth(zs["chest"]) / H}

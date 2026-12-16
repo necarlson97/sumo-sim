@@ -2,6 +2,7 @@
 kimarite museum (godot_viewer/kimarite_museum.gd).
 
     python scripts/museum_bodies.py            # -> data/museum_bodies.json
+    python scripts/museum_bodies.py --out F    # -> F (beside, under a new body's switches)
 
 Each entry is that wrestler alone in the replay format the viewer already reads
 (sumo/replay.py): "bodies", "geoms" and one frame "p" / "q", with prefix "a_",
@@ -26,6 +27,8 @@ from sumo.env import SumoEnv  # noqa: E402
 from sumo.replay import export_replay  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "data", "museum_bodies.json")
+if "--out" in sys.argv:          # write beside (a body change: docs/body_change_checklist.md)
+    OUT = sys.argv[sys.argv.index("--out") + 1]
 
 
 def one(athlete) -> dict:

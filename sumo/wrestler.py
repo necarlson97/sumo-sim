@@ -383,6 +383,7 @@ class Wrestler:
             for s in "lr":
                 self.q_nom[self.joint_names.index(f"shoulder_abd_{s}")] = abd
 
+        self.abd_shift = np.zeros(2)   # (l, r) rad the abduction end opens by ($SUMO_HIP_ABD_SHIFT)
         if body_density.HIP_HALF:      # human hip spacing: the legs angle out so the feet stand where they did
             st = mujoco.MjData(m)
             st.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
@@ -393,7 +394,10 @@ class Wrestler:
                 hip = st.xpos[m.body(f"{prefix}thigh_{s}").id] - pel
                 leg = np.linalg.norm(st.xpos[m.body(f"{prefix}foot_{s}").id] - pel - hip)
                 out = abs(st.site_xpos[m.site(f"{prefix}stance_{s}").id][1] - pel[1]) - abs(hip[1])
-                self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += float(np.arcsin(np.clip(out / leg, -1, 1)))
+                off = float(np.arcsin(np.clip(out / leg, -1, 1)))
+                self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += off
+                if body_density.HIP_ABD_SHIFT:
+                    self.abd_shift["lr".index(s)] = off
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)
@@ -971,6 +975,8 @@ class Wrestler:
                 if s.name in wide:
                     self.q_lo[k], self.q_hi[k] = joint_range(n, wide[s.name], self.mods)
             self.hip_env = he.HipEnvelope(self)
+        for k, s in enumerate("lr"):                 # ($SUMO_HIP_ABD_SHIFT: the narrow hips' neutral offset)
+            self.q_hi[self.joint_names.index(f"hip_abd_{s}")] += self.abd_shift[k]
         self.girdle_on = tune.girdle and self.g_qadr is not None
         if not self.girdle_on:
             self.girdle_des[:] = 0.0

@@ -78,6 +78,11 @@ OLD_ARM_CENTRE = os.environ.get("SUMO_OLD_ARM_CENTRE", "") not in ("", "0")
 # body.py stops the two thighs colliding. `$SUMO_HIP_NARROW=1` (or the half spacing as a share of H, e.g. 0.055)
 _HN = os.environ.get("SUMO_HIP_NARROW", "")
 HIP_HALF = 0.0 if _HN in ("", "0") else (0.05 if _HN == "1" else float(_HN))
+# With the hips narrowed the legs angle out to keep the feet where they stood (Wrestler.q_nom, 3-6 deg), which put the
+# wide stance that much nearer the abduction stop: untrained, stand_perturbed leaned on it 6.7 % of leg-steps (1.3 %
+# before; runs/body_change/hip_stops_*.txt). `$SUMO_HIP_ABD_SHIFT` (2026-12-15) opens each hip's abduction end by its
+# own neutral offset (Wrestler.abd_shift: q_hi, the hip envelope, the model's range); to fold into the narrow hips.
+HIP_ABD_SHIFT = bool(HIP_HALF) and os.environ.get("SUMO_HIP_ABD_SHIFT", "") not in ("", "0")
 
 
 def wide_hip_spacing(k: float, sg_thigh: float) -> float:
@@ -101,6 +106,39 @@ ARM_K = 1.13
 def arm_k() -> float:
     """Base arm length on top of the trait's (1 with the switch off)."""
     return ARM_K if LONG_ARMS else 1.0
+
+# Belly depth (`$SUMO_BELLY_DEPTH=K[,LIFT]`, off by default; A only, with the girth model on). The girth solve keeps
+# the trunk's lean / massive proportions, which gives heavy bodies a belly as wide as a sumo wrestler's but much
+# shallower: Akebono's front 0.27 m ahead of the abdomen's axis against the default body's 0.40 and the photos'
+# (res://girth_compare.tscn, 2026-12-15). The belly deepens with the BMI past BELLY_BMI0, BELLY_DR a BMI unit (x K;
+# m at 1.80 m), the width kept: the capsule's radius grows by dr while its half length shrinks by dr, its back stays
+# put (it moves forward dr), so the front comes 2 dr forward; and it rises LIFT x dr (1: its bottom stays where it
+# was, off the belt). K 1 takes Akebono's front about halfway to the default body's and gives the short heavy ones
+# (Takakeisho, 54 BMI) as much (the default body's own depth followed height, so it barely deepened them). The
+# extra volume is not taken off elsewhere: the trunk drops below RHO (~0.93 kg/L on the heaviest; a judgement).
+BELLY_BMI0 = 35.0     # kg/m^2: lighter bodies keep the girth model's belly
+BELLY_DR = 0.0015     # m of radius per BMI unit past BELLY_BMI0, at 1.80 m
+BELLY_HL_KEEP = 0.8   # at most this share of the half length goes (MuJoCo refuses a zero-length capsule: BMI ~74+ at K 1.2)
+
+
+def _belly_depth():
+    v = os.environ.get("SUMO_BELLY_DEPTH", "")
+    if v in ("", "0"):
+        return 0.0, 1.0
+    parts = [float(x) for x in v.split(",")]
+    return parts[0], (parts[1] if len(parts) > 1 else 1.0)
+
+
+BELLY_DEPTH, BELLY_LIFT = _belly_depth()
+
+
+def belly_deepen(r: float, x: float, k: float, height: float, mass: float) -> tuple[float, float, float, float]:
+    """(radius, forward shift, half length, rise) of the abdomen capsule under `$SUMO_BELLY_DEPTH`, from its
+    radius `r` and forward shift `x`."""
+    hl = 0.07 * k
+    dr = min(BELLY_HL_KEEP * hl, BELLY_DEPTH * BELLY_DR * k * max(0.0, mass / height ** 2 - BELLY_BMI0))
+    return r + dr, x + dr, hl - dr, BELLY_LIFT * dr
+
 
 RHO = 1000.0          # kg/m^3, whole-body density of heavy athletes (fat 0.9, muscle 1.06)
 LEAN_BMI = 25.0       # the athletic man under the extra mass
