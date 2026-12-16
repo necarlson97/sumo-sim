@@ -725,10 +725,12 @@ wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata
 Ukiyo-e portraits (spike, all 2D, no Godot yet; `docs/ukiyoe.md` has the drawing conventions): the user's
 Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fill boundaries, small filled
 circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by
-`scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material]`,
+`scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material] [--size WxH]`,
 each wrestler from the pose's template nearest their weight (`<pose>_light` / `_median` / `_heavy`, drawn for the
 lightest, median and heaviest roster bodies; faces are the 3D art, `assets/eyes` / `mouths`, mapped onto the
-drawing's yellow eye ovals and green mouth oval, skinned with the head), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png`,
+drawing's yellow eye ovals and green mouth oval, skinned with the head; drawn at any size: each drawing is put on one scale by its
+body's height times the pose's share of standing height, `POSE_STAND`, and every portrait is a `--size` 1080x1440 canvas, one scale
+and ground for the roster, heights checked), which writes `runs/ukiyoe/<pose>/` (per wrestler, `sheet.png` ruled in cm,
 `check_<template>.png`: bones, skinning, line ends). The crowd banzuke, `scripts\ukiyoe_crowd.py [--drawing salt] [--per-row 6]
 [--seed N] [--refresh]`: the roster as one mass in rank rows (top ranks front), heads never covered (placed front to
 back), a stable-tinted kanji box on each shoulder and the boxes with stacked English along the top;

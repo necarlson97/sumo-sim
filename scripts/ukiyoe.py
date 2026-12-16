@@ -46,6 +46,7 @@ import re
 import subprocess
 import sys
 import time
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -98,6 +99,17 @@ BASE = ["bg", "skin", "mawashi", "hair"]   # label order; seeds of other colours
 TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
                    "median": (183.5, 155.6),      # the roster's median
                    "heavy": (188.5, 235.6)}       # gilded_throne
+
+# how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
+# UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
+POSE_STAND = {"salt": 1.0}
+UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
+STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
+BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
+CANVAS = (1080, 1440)   # the portraits' size, every wrestler on one scale and ground
+GROUND_AT = 0.96        # the ground line, as a share of the canvas height down
+TALLEST_AT = 0.90       # the roster's tallest wrestler, standing, reaches this share of the canvas height
+HEIGHT_TOL = 0.03       # warn when a figure's measured height is off what it should be by more than this
 
 # girth key per bone segment: spine (pelvis->chest, chest->neck, neck->head), arm, leg
 SPINE_KEYS = ["abdomen", "chest", None]
@@ -347,7 +359,9 @@ def _dedupe(p: np.ndarray) -> np.ndarray:
 
 
 class Drawing:
-    def __init__(self, path: str):
+    def __init__(self, path: str, stand_cm: float | None = None):
+        """stand_cm: how tall the figure as drawn should be (its body's height times the pose's share);
+        given, every coordinate is scaled to UNIT_PER_CM (`norm`), so the page size doesn't matter."""
         src = open(path, encoding="utf-8").read()
         self.name = os.path.splitext(os.path.basename(path))[0]
         vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', src).group(1).split()]
@@ -388,11 +402,29 @@ class Drawing:
                 pts = np.concatenate(subs)
                 if np.ptp(pts, axis=0).max() < 25:
                     self.seeds.append((pts.mean(0), nearest_material(hex_rgb(fill.group(1)))))
+        self.norm = 1.0
+        if stand_cm:
+            ys = np.concatenate(self.ink)[:, 1]
+            k = self.norm = UNIT_PER_CM * stand_cm / float(ys.max() - ys.min())
+            self.ink = [p * k for p in self.ink]
+            self.walls = [p * k for p in self.walls]
+            bones = [p * k for p in bones]
+            self.seeds = [(a * k, m) for a, m in self.seeds]
+            self.ovals = [(g, o * k) for g, o in self.ovals]
+            self.size = (self.size[0] * k, self.size[1] * k)
         self.chains = name_chains(bones)
         self.snap_ends()
         self.ground = max(float(p[:, 1].max()) for p in self.ink)
         self.centre = float(self.chains["spine"][0][0])
         self.radii = self.bone_radii()
+
+    def bone_share(self) -> float:
+        """The figure's height (head top to ground) as a share of standing height, judged from the
+        skeleton: legs (hip to ankle) plus spine, times STAND_PER_BONE. Loose: a cross-check."""
+        seg = lambda c: np.linalg.norm(np.diff(c, axis=0), axis=1)
+        legs = np.mean([seg(self.chains[n])[:2].sum() for n in ("leg_l", "leg_r")])
+        top = min(float(p[:, 1].min()) for p in self.ink)
+        return (self.ground - top) / (STAND_PER_BONE * (legs + seg(self.chains["spine"]).sum()))
 
     def snap_ends(self) -> None:
         """Ends within SNAP of another line move onto it; each end is then free or joined. A joined
@@ -734,90 +766,142 @@ def leak_point(mask: np.ndarray, a: tuple, b: tuple) -> tuple | None:
     return at
 
 
+class Regions:
+    """The 4-connected regions of a mask's True pixels, labelled in one pass: each row's runs found
+    with numpy, runs overlapping the row above joined (union-find over runs, not pixels). `ids` per
+    pixel (0 off the mask, 1..n in order of each region's first pixel, row by row); per region its
+    first pixel (`first_x`, `first_y`) and bounding box (`y0`, `y1`, `x0`, `x1`, inclusive)."""
+
+    def __init__(self, mask: np.ndarray):
+        H, W = mask.shape
+        f = np.zeros((H, W + 2), np.int8)
+        f[:, 1:-1] = mask
+        d = np.diff(f, axis=1)
+        rr, s = np.nonzero(d == 1)              # run starts, row-major
+        _, e = np.nonzero(d == -1)              # run ends (exclusive), paired with the starts
+        n = len(rr)
+        K = W + 1
+        gs, ge = rr * K + s, rr * K + e
+        # runs in the row above overlapping each run: s_a < e_b and e_a > s_b
+        up = rr - 1
+        lo = np.searchsorted(ge, up * K + s, "right")
+        hi = np.searchsorted(gs, up * K + e, "left")
+        cnt = np.maximum(hi - lo, 0)
+        b = np.repeat(np.arange(n), cnt)
+        a = np.repeat(lo, cnt) + (np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt))
+        parent = list(range(n))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for i, j in zip(a.tolist(), b.tolist()):
+            ri, rj = find(i), find(j)
+            if ri != rj:
+                parent[max(ri, rj)] = min(ri, rj)   # the root is the region's first run
+        root = np.array([find(i) for i in range(n)], np.int64) if n else np.zeros(0, np.int64)
+        firsts = np.flatnonzero(root == np.arange(n))     # in raster order already
+        rid = np.zeros(n, np.int64)
+        rid[firsts] = np.arange(1, len(firsts) + 1)
+        run_id = rid[root]
+        self.n = len(firsts)
+        ln = e - s
+        ids = np.zeros(H * W, np.int32)
+        if n:
+            pos = np.repeat(rr * W + s - (np.cumsum(ln) - ln), ln) + np.arange(ln.sum())
+            ids[pos] = np.repeat(run_id, ln)
+        self.ids = ids.reshape(H, W)
+        self.first_x, self.first_y = np.r_[0, s[firsts]], np.r_[0, rr[firsts]]
+        big = np.iinfo(np.int64).max
+        self.y0, self.x0 = np.full(self.n + 1, big), np.full(self.n + 1, big)
+        self.y1, self.x1 = np.full(self.n + 1, -1), np.full(self.n + 1, -1)
+        np.minimum.at(self.y0, run_id, rr)
+        np.maximum.at(self.y1, run_id, rr)
+        np.minimum.at(self.x0, run_id, s)
+        np.maximum.at(self.x1, run_id, e - 1)
+
+
 def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list[tuple[np.ndarray, str]],
           names: list[str], problems: list[str], scale: float, leaks: list | None = None,
           origin=(0.0, 0.0)) -> np.ndarray:
     """Labels per pixel, indices into names (BASE, then the drawing's own colours). Regions are
     bounded by the ink, the blue boundaries and the bridges; a region with no seed is skin, unless a
-    bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that)."""
+    bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that).
+    Every region is found once (`Regions`) and coloured whole: a value per region, BARRIER on lines."""
     br = np.asarray(bridge) > 127
     barrier = dilate((np.asarray(ink) > 127) | br, 1) | (np.asarray(walls) > 127)
-    img = Image.fromarray(np.where(barrier, 255, 0).astype(np.uint8)).copy()   # fromarray shares (read-only) memory
-    W, H = img.size
-    FREE, BGV = 0, 10
-    px = img.load()
-    for x in range(0, W, 7):
-        for y in (0, H - 1):
-            if px[x, y] == FREE:
-                ImageDraw.floodfill(img, (x, y), BGV)
-    for y in range(0, H, 7):
-        for x in (0, W - 1):
-            if px[x, y] == FREE:
-                ImageDraw.floodfill(img, (x, y), BGV)
+    H, W = barrier.shape
+    reg = Regions(~barrier)
+    ids = reg.ids
+    FREE, BGV, BARRIER = 0, 10, 255
+    col = np.zeros(reg.n + 1, np.int32)          # each region's value: FREE, BGV, or 10 + 10 * label
+    edge = np.r_[ids[0, ::7], ids[H - 1, ::7], ids[::7, 0], ids[::7, W - 1]]
+    col[edge[edge > 0]] = BGV                     # open to the page edge: background
     R = 6
-    spots = []                                  # (pixel, material, seed position) per seed
+    spots = []                                  # (pixel, material, seed position, region) per seed
     for at, mat in seeds:
         x, y = int(round(at[0])), int(round(at[1]))
         if not (0 <= x < W and 0 <= y < H):
             continue
-        if px[x, y] == 255:                     # on a line: the nearest open pixel
-            a = np.asarray(img)
+        if barrier[y, x]:                       # on a line: the nearest open pixel
             x0, y0 = max(x - R, 0), max(y - R, 0)
-            yy, xx = np.nonzero(a[y0:y + R, x0:x + R] != 255)
+            yy, xx = np.nonzero(~barrier[y0:y + R, x0:x + R])
             if not len(xx):
                 problems.append(f"seed {mat} at ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f}) is buried in lines")
                 continue
             j = int(((xx + x0 - x) ** 2 + (yy + y0 - y) ** 2).argmin())
             x, y = int(xx[j]) + x0, int(yy[j]) + y0
-        spots.append(((x, y), mat, at))
+        spots.append(((x, y), mat, at, int(ids[y, x])))
     # seeds of two materials in one region: a gap leaks between them; find its narrowest point
-    reg = Image.fromarray(np.asarray(img).astype(np.int32), mode="I").copy()
-    for k, ((x, y), mat, at) in enumerate(spots):
-        if reg.getpixel((x, y)) == FREE:
-            ImageDraw.floodfill(reg, (x, y), 1000 + k)
-    rg = np.asarray(reg)
     groups: dict[int, list] = {}
-    for (x, y), mat, at in spots:
-        groups.setdefault(int(rg[y, x]), []).append(((x, y), mat, at))
+    for sp in spots:
+        groups.setdefault(sp[3], []).append(sp)
     for g, members in groups.items():
-        mats = {m for _, m, _ in members} | ({"bg"} if g == BGV else set())
+        bg = col[g] == BGV
+        mats = {m for _, m, _, _ in members} | ({"bg"} if bg else set())
         if len(mats) < 2:
             continue
         first = members[0]
         other = next((m for m in members if m[1] != first[1]), None)
-        b_at = other[0] if other else tuple(int(v) for v in np.argwhere(rg == BGV)[0][::-1])
-        b_mat = other[1] if other else "the page edge"
-        at = leak_point(rg == g, first[0], b_at) if leaks is not None else None   # slow: the drawing only
+        if other:
+            b_at, b_mat = other[0], other[1]
+        else:                                   # the first background pixel, row by row
+            fb = (col[1:] == BGV).nonzero()[0]
+            ys, xs = np.nonzero(np.isin(ids, fb + 1)) if len(fb) else ([0], [0])
+            b_at, b_mat = (int(xs[0]), int(ys[0])), "the page edge"
+        at = leak_point(ids == g, first[0], b_at) if leaks is not None else None   # slow: the drawing only
         problems.append(f"seeds {first[1]} at ({(first[2][0] - origin[0]) / scale:.0f},{(first[2][1] - origin[1]) / scale:.0f}) and {b_mat}"
                         + (f" at ({(other[2][0] - origin[0]) / scale:.0f},{(other[2][1] - origin[1]) / scale:.0f})" if other else "")
                         + " share a region: it leaks" + (f" near ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f})" if at else ""))
         if at is not None and leaks is not None:
             leaks.append((np.array(at) - origin) / scale)
-    for (x, y), mat, at in spots:
-        if px[x, y] == BGV and mat != "bg":
+    edge_bg = col == BGV
+    for (x, y), mat, at, g in spots:
+        if edge_bg[g] and mat != "bg":
             problems.append(f"seed {mat} at ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f}) is in a region open to the page edge: a gap leaks")
-        ImageDraw.floodfill(img, (x, y), 10 + 10 * names.index(mat))
-    # unseeded regions: across a bridge from a mawashi / hair region, that; else skin
+        col[g] = 10 + 10 * names.index(mat)     # the last seed in a region wins
+    # unseeded regions, in order of their first pixel: across a bridge from a mawashi / hair region,
+    # that (votes counted on what is coloured so far); else skin
     near_bridge = dilate(br, 4)
-    tmp = 250                                   # labels are 10 + 10 i (i < 24), the barrier 255
-    while True:
-        a = np.asarray(img)
-        left = np.flatnonzero(a == FREE)
-        if not len(left):
-            break
-        y, x = divmod(int(left[0]), W)
-        ImageDraw.floodfill(img, (x, y), tmp)
-        a = np.asarray(img)
-        m = a == tmp
-        ys, xs = np.nonzero(m)
-        y0, y1, x0, x1 = max(ys.min() - 6, 0), ys.max() + 7, max(xs.min() - 6, 0), xs.max() + 7
-        ring = dilate(m[y0:y1, x0:x1], 5) & near_bridge[y0:y1, x0:x1]
-        got = a[y0:y1, x0:x1][ring]
-        votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(2, len(names))}
-        c = max(votes, key=votes.get)
-        ImageDraw.floodfill(img, (x, y), c if votes[c] > 0 else 20)
-    a = np.asarray(img).astype(int)
-    lab = np.where(a == 255, -1, a // 10 - 1)
+    for g in np.flatnonzero(col[1:] == FREE) + 1:
+        y0, y1 = max(reg.y0[g] - 6, 0), reg.y1[g] + 7
+        x0, x1 = max(reg.x0[g] - 6, 0), reg.x1[g] + 7
+        nb = near_bridge[y0:y1, x0:x1]
+        c = 20
+        if nb.any():
+            sub = ids[y0:y1, x0:x1]
+            ring = dilate(sub == g, 5) & nb
+            got = np.where(sub[ring] > 0, col[sub[ring]], BARRIER)
+            votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(2, len(names))}
+            if votes:
+                best = max(votes, key=votes.get)
+                if votes[best] > 0:
+                    c = best
+        col[g] = c
+    col[0] = BARRIER
+    a = col[ids]
+    lab = np.where(a == BARRIER, -1, a // 10 - 1)
     # grow the regions in under the lines and bridges
     for _ in range(64):
         changed = False
@@ -839,10 +923,14 @@ def materials(dr: "Drawing", extra) -> list[str]:
 
 
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
-           problems: list[str], leaks: list | None = None) -> Image.Image:
+           problems: list[str], leaks: list | None = None, frame=None) -> Image.Image:
+    """frame: (W, H, offset): that many pixels, the drawing moved by offset (drawing units); else the
+    page with a margin round it, so a taller body's outstretched fist stays on it."""
     joints, widths = pose
-    # a margin round the page, so a taller body's outstretched fist stays on it
-    pad = np.array([PAD * dr.size[0], PAD * dr.size[1]])
+    if frame:
+        pad = np.asarray(frame[2], float)
+    else:
+        pad = np.array([PAD * dr.size[0], PAD * dr.size[1]])
     allpts = skin_pts.apply(joints, widths) + pad
     counts = np.cumsum([0] + [len(p) for p in dr.ink] + [len(p) for p in dr.walls] + [1] * len(dr.seeds + seeds_extra))
     lines = dr.pin_ends([allpts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
@@ -851,7 +939,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     ovals = [(kind, allpts[counts[-1] + 5 * i:counts[-1] + 5 * i + 5]) for i, (kind, _) in enumerate(dr.ovals)]
     seeds = [(seed_at[i] * scale, m) for i, (_, m) in enumerate(dr.seeds + seeds_extra)]
 
-    W, H = int((dr.size[0] + 2 * pad[0]) * scale), int((dr.size[1] + pad[1]) * scale)
+    W, H = frame[:2] if frame else (int((dr.size[0] + 2 * pad[0]) * scale), int((dr.size[1] + pad[1]) * scale))
     ss = 3                                                        # supersampling for the ink
     ink = Image.new("L", (W * ss, H * ss), 0)
     d = ImageDraw.Draw(ink)
@@ -990,7 +1078,8 @@ def main() -> None:
     ap.add_argument("--wrestlers", default="extremes")
     ap.add_argument("--seed", action="append", default=[],
                     help="[VARIANT:]X,Y=material, in drawing units (extra seeds; no variant: every template)")
-    ap.add_argument("--scale", type=float, default=3.0, help="pixels per drawing unit")
+    ap.add_argument("--scale", type=float, default=3.0, help="pixels per drawing unit, drawn at (then shrunk)")
+    ap.add_argument("--size", default=f"{CANVAS[0]}x{CANVAS[1]}", help="the portraits' WxH")
     args = ap.parse_args()
     if args.pull:
         pull()
@@ -1000,16 +1089,20 @@ def main() -> None:
     os.makedirs(out, exist_ok=True)
     print(f"{pose}: templates " + ", ".join(f"{v} ({n}, drawn for {TEMPLATE_BODIES[v][0]:.0f} cm "
                                             f"{TEMPLATE_BODIES[v][1]:.0f} kg)" for v, n in tpl.items()))
+    share = POSE_STAND.get(pose.rsplit("_", 1)[0] if pose not in POSE_STAND else pose)
+    if share is None:
+        print(f"  ! {pose} not in POSE_STAND: taken as standing tall (1.0)")
+        share = 1.0
     loaded = {}
     for v, name in tpl.items():
-        dr = Drawing(os.path.join(SRC, name + ".svg"))
+        dr = Drawing(os.path.join(SRC, name + ".svg"), stand_cm=TEMPLATE_BODIES[v][0] * share)
         extra = []
         for s in args.seed:
             sv, _, rest = s.rpartition(":")
             if sv and sv != v:
                 continue
             xy, mat = rest.split("=")
-            extra.append((np.array([float(c) for c in xy.split(",")]), mat))
+            extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
         pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals])
         skin = Skin(dr, pts)
         n_free = sum(1 for *_, st in dr.ends if st == "free")
@@ -1018,6 +1111,10 @@ def main() -> None:
               f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals "
               f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
         print("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
+        bs = dr.bone_share()
+        print(f"  stands {share:.0%} of standing height (POSE_STAND); the bones say {bs:.0%}"
+              + (f"\n  ! the bones disagree by more than {BONE_TOL:.0%}: is the pose's share right, or the drawing's height?"
+                 if abs(bs - share) > BONE_TOL else ""))
         mats = materials(dr, extra)
         if "mawashi" not in {m for _, m in dr.seeds + extra}:
             print("  ! no mawashi seed: the belt prints as skin (add a small cyan circle in it)")
@@ -1032,41 +1129,75 @@ def main() -> None:
         print("  the drawing as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
         top = min(float(p[:, 1].min()) for p in dr.ink)
         loaded[v] = (dr, skin, extra, (dr.ground - top) / ref[0])     # drawing units per cm, as drawn
-    # every template on the median's (else the first's) units per cm
+    # every template on the median's (else the first's) units per cm (all UNIT_PER_CM * share, normalised)
     per_cm = loaded.get("median", next(iter(loaded.values())))[3]
+    CW, CH = (int(v) for v in args.size.lower().split("x"))
+    ground_px = GROUND_AT * CH
+    px_cm = TALLEST_AT * CH / max(w["height_cm"] for w in roster())      # one scale for the whole roster
+    f = px_cm / (args.scale * UNIT_PER_CM)                              # drawn big, then shrunk by this
+    RW, RH = int(round(CW / f)), int(round(CH / f))
+    print(f"  canvas {CW}x{CH}: {px_cm:.2f} px per cm, ground {ground_px:.0f} px down; drawn at {RW}x{RH}")
     tiles = []
     for w in pick(args.wrestlers):
         t0 = time.time()
         v = nearest_template(loaded, w["weight_kg"])
         dr, skin, extra, own = loaded[v]
         problems: list[str] = []
-        rng = np.random.default_rng(abs(hash(w["id"])) % 2 ** 32)
-        img, _ = render(dr, skin, body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=per_cm / own),
-                        looks(w),
-                        args.scale, rng, extra, problems)
+        rng = np.random.default_rng(zlib.crc32(w["id"].encode()))   # hash() changes every process
+        pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=per_cm / own)
+        joints = pose_j[0]
+        feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
+        offset = (RW / 2 / args.scale - feet_x, ground_px / f / args.scale - dr.ground)   # feet centred, on the ground
+        img, _ = render(dr, skin, pose_j, looks(w), args.scale, rng, extra, problems, frame=(RW, RH, offset))
+        img = img.resize((CW, CH), Image.LANCZOS)
         if w.get("handedness") == "left":
             img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
-        img.save(os.path.join(out, f"{w['id']}.png"))
-        tiles.append((w, v, img))
-        print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} {time.time() - t0:.1f} s"
-              + "".join(f"\n    ! {p}" for p in problems))
-    # the sheet: side by side on one scale and ground, each cropped to its figure
-    crops = []
-    for w, v, img in tiles:
+        # the check: the figure's height on the canvas against its body's
         a = np.asarray(img).astype(int)
-        bg = np.asarray(img.getpixel((2, 2)))
-        cols = np.where((np.abs(a - bg).sum(2) > 40).any(0))[0]
-        x0, x1 = max(cols.min() - 30, 0), min(cols.max() + 30, img.width)
-        crops.append((w, v, img.crop((x0, 0, x1, img.height))))
-    H = max(c.height for *_, c in crops)
-    sheet = Image.new("RGB", (sum(c.width for *_, c in crops), H + 70), PAPER)
+        fig = np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60       # off the background
+        rows = np.where(fig.any(1))[0]
+        got = (ground_px - rows.min()) / px_cm if len(rows) else 0.0
+        want = w["height_cm"] * share
+        off = got / want - 1
+        if abs(off) > HEIGHT_TOL:
+            problems.append(f"stands {got:.0f} cm on the canvas, {off:+.0%} off its {want:.0f} cm")
+        cut = [d for d, hit in (("top", rows.min() < 2 if len(rows) else False),) if hit]
+        cols = np.where(fig.any(0))[0]
+        if len(cols) and (cols.min() < 2 or cols.max() > CW - 3):
+            cut.append("side")
+        if cut:
+            problems.append("runs off the canvas (" + ", ".join(cut) + ")")
+        img.save(os.path.join(out, f"{w['id']}.png"))
+        tiles.append((w, v, img, got))
+        print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} stands {got:5.1f} cm"
+              f" ({off:+.1%})  {time.time() - t0:.1f} s" + "".join(f"\n    ! {p}" for p in problems))
+    # the sheet: side by side on the canvases' one scale and ground, each cropped to its figure, ruled every 10 cm
+    crops = []
+    for w, v, img, got in tiles:
+        a = np.asarray(img).astype(int)
+        cols = np.where((np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60).any(0))[0]
+        x0, x1 = (max(cols.min() - 20, 0), min(cols.max() + 20, img.width)) if len(cols) else (0, img.width)
+        crops.append((w, v, img.crop((x0, 0, x1, img.height)), got))
+    rule = 90
+    sheet = Image.new("RGB", (rule + sum(c.width for _, _, c, _ in crops), CH + 50), PAPER)
+    sheet.paste(Image.new("RGB", (rule, CH), PAPER), (0, 0))
+    x = rule
+    for w, v, c, got in crops:
+        sheet.paste(c, (x, 0))
+        x += c.width
     d = ImageDraw.Draw(sheet)
-    font = ImageFont.load_default(size=26)
-    x = 0
-    for w, v, c in crops:
-        sheet.paste(c, (x, H - c.height))
-        d.text((x + 10, H + 6), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK, font=font)
-        d.text((x + 10, H + 36), f"from {v}", fill=INK, font=font)
+    font = ImageFont.load_default(size=16)
+    for cm in range(0, int(ground_px / px_cm) + 1, 10):
+        y = ground_px - cm * px_cm
+        d.line([(0, y), (sheet.width, y)], fill=(150, 150, 150) if cm % 50 else (90, 90, 90), width=1)
+        if cm % 50 == 0:
+            d.text((6, y - 18), f"{cm} cm", fill=INK, font=font)
+    x = rule
+    for w, v, c, got in crops:
+        y = ground_px - w["height_cm"] * share * px_cm       # where its head should reach
+        d.line([(x + 6, y), (x + c.width - 6, y)], fill=(200, 40, 40), width=2)
+        d.text((x + 6, CH + 4), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK, font=font)
+        d.text((x + 6, CH + 24), f"from {v}, stands {got:.0f} cm", fill=INK, font=font)
         x += c.width
     sheet.save(os.path.join(out, "sheet.png"))
     print("wrote", os.path.relpath(out, ROOT))

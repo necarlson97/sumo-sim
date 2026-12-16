@@ -34,9 +34,25 @@ and shapes may come and go), each drawn for one roster body (`TEMPLATE_BODIES`):
 | heavy | gilded_throne, 188.5 cm / 235.6 kg (the heaviest) |
 
 Each wrestler is fitted from the template nearest their weight (light below 143.6 kg, heavy from 195.6 kg),
-so the whole roster is covered and no body is stretched further than halfway to the next drawing. Templates
-drawn at different sizes on the page are put on one scale (the median's drawing units per cm, measured
-ground to the top of the ink). `--drawing salt` runs the pose; `--drawing salt_light` one drawing alone.
+so the whole roster is covered and no body is stretched further than halfway to the next drawing.
+`--drawing salt` runs the pose; `--drawing salt_light` one drawing alone.
+
+**Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
+loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
+share of standing height (`POSE_STAND`: salt 1.0; a crouch might be 0.6; a pose not listed is taken as 1.0
+with a warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
+...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
+`STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
+warning past `BONE_TOL` (10%) off the pose's (the bones are clicked loosely, about ±5% apart on salt, too loose
+to set the scale from).
+
+**The canvas.** Every portrait is `--size` (1080x1440) at one scale for the whole roster: the tallest roster
+wrestler standing reaches `TALLEST_AT` (0.9) of the height, the ground at `GROUND_AT` (0.96), feet (the two
+ankles' middle) centred. It is drawn at `--scale` (3 px per unit, 1507 x 2009 at 1080 x 1440: smaller, gaps
+between lines open and fills leak) and shrunk. Each figure's height on the canvas (ground to the first row off
+the background) is printed against its body's height times the share, with a warning past `HEIGHT_TOL` (3%) or
+when it runs off the canvas. `sheet.png` lays the portraits side by side on that scale, ruled every 10 cm, a red
+tick where each head should reach.
 
 Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from); anything
 reaching the page edge is background. Ends within `SNAP` (3 units) of another line are moved onto it, and
@@ -73,8 +89,13 @@ stay on that spot of it on every body.
    head. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
    head bone's top joint, a circle refitted without the ear and jaw). Black prints in the ink, white in the paper.
 
-Left-handed wrestlers (`"handedness": "left"`) get their portrait mirrored, for variety (after `render()`, so
-its coordinates stay unmirrored).
+Left-handed wrestlers (`"handedness": "left"`) get their portrait mirrored, for variety (in `main()`, after
+`render()`, so its coordinates stay unmirrored).
+
+Regions are labelled in one pass (`Regions`: each row's runs, joined to the runs they touch in the row above):
+PIL's flood fill, pixel by pixel in Python, was 85% of a render. A portrait takes ~3 s, the roster ~2.5 min.
+Each wrestler's randomness (brush swell, register offsets, grain) is seeded by their id (crc32), so a portrait is
+the same every run.
 
 `check_<template>.png` shows the drawing's fills (faint), the bones with their half widths, each point coloured by its
 dominant bone, the line ends (green snapped, blue joined, red free) and the bridges in magenta. A wrong
