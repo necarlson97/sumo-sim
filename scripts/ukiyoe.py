@@ -35,8 +35,8 @@ runs/ukiyoe/<pose>/: <wrestler>.png, sheet.png (each labelled with its template)
 (bones, the skinning's dominant bone per point, ends: green snapped, blue joined, red free).
 
 --export [--wrestlers all|id,..] [--procs 6] writes the Godot portrait's pictures (ukiyoe_portrait.gd) instead:
-data/ukiyoe/<id>.png (each wrestler in their personality's pose, POSE_FOR, on a clear background),
-data/ukiyoe/bg/<id>.webp (ukiyoe_bg.py's background) and data/ukiyoe/meta.json.
+data/ukiyoe/<id>.png (each wrestler in their personality's pose, POSE_FOR, on a clear background) and
+data/ukiyoe/meta.json; the background is drawn in Godot (ukiyoe_bg.gd / ukiyoe_bg.gdshader).
 """
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.67, "philosopher": 1.0}
+POSE_STAND = {"salt": 1.0, "crouched": 0.67, "philosopher": 1.0, "chiri": 0.63}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
@@ -389,6 +389,7 @@ class Drawing:
         self.walls: list[np.ndarray] = []
         bones: list[np.ndarray] = []
         self.seeds: list[tuple[np.ndarray, str]] = []
+        seed_r: list[float] = []
         self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth", 5 points: centre, x axis ends, y axis ends)
         self.hair: list[np.ndarray] = []                  # body hair patches (light purple fills), outlines
         for tag in re.findall(r"<path [^>]*>", src):
@@ -424,11 +425,14 @@ class Drawing:
                 pts = np.concatenate(subs)
                 if np.ptp(pts, axis=0).max() < 25:
                     self.seeds.append((pts.mean(0), nearest_material(hex_rgb(fill.group(1)))))
-        # a material seed drawn with an outline: the outline is the seed's, not ink (a seed of its own colour,
-        # a salt grain, keeps its outline: it is printed)
-        keep = [not (np.ptp(p, axis=0).max() < 25 and any(np.linalg.norm(p.mean(0) - a) < 2
-                                                         for a, m in self.seeds if not m.startswith("#")))
-                for p in self.ink]
+                    seed_r.append(np.ptp(pts, axis=0).max() / 2)
+        # a material seed drawn with an outline: the outline (every point on the seed's own circle) is the seed's,
+        # not ink; a seed of its own colour, a salt grain, keeps its outline: it is printed. Short lines that only
+        # pass near a seed are ink.
+        def outline(p):
+            return any(np.abs(np.linalg.norm(p - a, axis=1) - r).max() < max(1.0, 0.35 * r)
+                       for (a, m), r in zip(self.seeds, seed_r) if not m.startswith("#"))
+        keep = [not outline(p) for p in self.ink]
         self.ink = [p for p, k in zip(self.ink, keep) if k]
         self.weight = [w for w, k in zip(self.weight, keep) if k]
         self.norm = 1.0
@@ -1408,7 +1412,6 @@ _POSES: dict = {}
 
 def _export_one(job) -> tuple[str, dict, str]:
     """One wrestler's export (a worker process: poses loaded once per process)."""
-    from ukiyoe_bg import background
     w, args = job
     t0 = time.time()
     cv = canvas(args.size, args.scale)
@@ -1417,7 +1420,6 @@ def _export_one(job) -> tuple[str, dict, str]:
         _POSES[pose] = load_pose(pose, args.seed, args.scale, verbose=False)
     img, v, got, problems = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True)
     img.save(os.path.join(EXPORT, f"{w['id']}.png"), optimize=True)
-    background(w, cv["size"]).save(os.path.join(EXPORT, "bg", f"{w['id']}.webp"), quality=90, method=6)
     a = np.asarray(img)[..., 3]
     cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
     entry = {"pose": pose, "template": v, "stands_cm": round(got, 1),
@@ -1429,11 +1431,11 @@ def _export_one(job) -> tuple[str, dict, str]:
 
 def export(args) -> None:
     """--export: every wrestler's portrait for Godot (ukiyoe_portrait.gd): data/ukiyoe/<id>.png, the figure in
-    their personality's pose (POSE_FOR) on a clear background, without the paper grain; data/ukiyoe/bg/<id>.webp,
-    their background (ukiyoe_bg.background, the same size); data/ukiyoe/meta.json (canvas, px per cm, ground, and
+    their personality's pose (POSE_FOR) on a clear background, without the paper grain (the
+    background and the print's texture are Godot's: ukiyoe_bg.gd, ukiyoe_print.gdshaderinc); data/ukiyoe/meta.json (canvas, px per cm, ground, and
     per wrestler the pose, template, height on the canvas and the figure's box). --procs workers."""
     from multiprocessing import Pool
-    os.makedirs(os.path.join(EXPORT, "bg"), exist_ok=True)
+    os.makedirs(EXPORT, exist_ok=True)
     cv = canvas(args.size, args.scale)
     meta = {"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"], "wrestlers": {}}
     who = pick(args.wrestlers if args.wrestlers != "extremes" else "all")

@@ -4,12 +4,15 @@ extends Control
 ## across the top, a red seal with their shikona kanji in the top right, and
 ## their stable's symbol at the bottom left.
 ##
-## The pictures come from Python (`scripts\ukiyoe.py --export`, docs/ukiyoe.md):
-## data/ukiyoe/<id>.png, the figure (flat blocks and lines, clear background,
-## fitted to the wrestler's height and girth on the roster's one scale), and
-## data/ukiyoe/bg/<id>.webp, its background (scripts/ukiyoe_bg.py: paper, sky,
-## clouds, ground, already printed). The figure gets its print texture here
-## (ukiyoe_figure.gdshader); the name, seal and symbol are printed like the
+## The figure comes from Python (`scripts\ukiyoe.py --export`, docs/ukiyoe.md):
+## data/ukiyoe/<id>.png (flat blocks and lines, clear background, fitted to the
+## wrestler's height and girth on the roster's one scale). The background is
+## drawn here (ukiyoe_bg.gdshader, planned by ukiyoe_bg.gd: paper, a bokashi
+## sky in the stable's hue, clouds, ground strokes), and both are printed on one
+## sheet (ukiyoe_print.gdshaderinc: the same paper and baren, the same seed;
+## the figure through ukiyoe_figure.gdshader). `drift` > 0 animates the clouds
+## (they drift with the wind and meander), `time` sets their moment for a
+## still. The name, seal and symbol are printed like the
 ## banzuke and the tegata (banzuke_ink.gdshader): the name left bare in the sky
 ## block, paper-coloured; the seal red, its kanji cut out of it; the symbol a
 ## charcoal stamp in the stable's hue.
@@ -20,9 +23,10 @@ extends Control
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
+const UkiyoeBg = preload("res://ukiyoe_bg.gd")
 
 const CARD := Vector2(360, 480)             # the print's 1080 x 1440 at a third
-const PAPER := Color(0.886, 0.761, 0.592)   # the background's paper (ukiyoe_bg.py PAPER)
+const PAPER := UkiyoeBg.PAPER
 const NAME_RECT := Rect2(20, 13, 0, 22)     # left, top, (width: up to the seal), cap height at most
 const NAME_TRACK := 0.12                    # letter spacing, a share of the size
 const SEAL_W := 30.0                        # the seal's width; its height follows the kanji
@@ -41,6 +45,16 @@ var _stable := {}
 var symbol_colour := Style.INK
 var seal_rect := Rect2()
 var ink_mats: Array = []        # every material with print noise in screen pixels: kept at one grain scale
+var bg_plan := {}
+var bg_mat: ShaderMaterial = null
+## Clouds' speed (1: ukiyoe_bg.gd WIND); 0 holds them still. Set before or after setup.
+var drift := 0.0
+## The clouds' moment (seconds of drift); advanced by `drift` each frame.
+var time := 0.0:
+	set(v):
+		time = v
+		if bg_mat:
+			UkiyoeBg.drift(bg_mat, bg_plan, time)
 
 
 ## The pictures' meta (canvas, px per cm, per wrestler pose and figure box), {} if not exported.
@@ -92,13 +106,19 @@ func setup(id: String) -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(card)
 
-	var dir := Roster.dir().path_join("ukiyoe")
-	var bg_tex := _texture(dir.path_join("bg/%s.webp" % id))
-	var fig_tex := _texture(dir.path_join("%s.png" % id))
-	if bg_tex == null or fig_tex == null:
-		push_warning("ukiyoe_portrait: no pictures for %s (run scripts/ukiyoe.py --export)" % id)
-	if bg_tex:
-		card.add_child(_rect(bg_tex))
+	var fig_tex := _texture(Roster.dir().path_join("ukiyoe/%s.png" % id))
+	if fig_tex == null:
+		push_warning("ukiyoe_portrait: no figure for %s (run scripts/ukiyoe.py --export)" % id)
+	var print_px := Vector2(fig_tex.get_size()) if fig_tex else Vector2(1080, 1440)
+	bg_plan = UkiyoeBg.plan(id, float(_stable.get("hue", 0.6)), print_px)
+	var bg := ColorRect.new()
+	_fill(bg)
+	bg_mat = ShaderMaterial.new()
+	bg_mat.shader = load("res://ukiyoe_bg.gdshader")
+	UkiyoeBg.apply(bg_mat, bg_plan)
+	UkiyoeBg.drift(bg_mat, bg_plan, time)
+	bg.material = bg_mat
+	card.add_child(bg)
 
 	# the name: paper left bare in the sky block, so under the figure
 	var letters := Lettering.new()
@@ -115,8 +135,8 @@ func setup(id: String) -> void:
 		var fm := ShaderMaterial.new()
 		fm.shader = load("res://ukiyoe_figure.gdshader")
 		fm.set_shader_parameter("paper", PAPER)
-		fm.set_shader_parameter("print_px", Vector2(fig_tex.get_size()))
-		fm.set_shader_parameter("seed", rng.randf() * 50.0)
+		fm.set_shader_parameter("print_px", print_px)
+		fm.set_shader_parameter("seed", bg_plan["seed"])     # the background's: one sheet
 		fig.material = fm
 		card.add_child(fig)
 
@@ -143,6 +163,11 @@ func setup(id: String) -> void:
 		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		seal.material = _ink_material(0.1, 0.22, 0.55, SEAL_RED.darkened(0.25))
 		card.add_child(seal)
+
+
+func _process(delta: float) -> void:
+	if drift != 0.0 and bg_mat:
+		time += delta * drift
 
 
 func _rect(tex: Texture2D) -> TextureRect:

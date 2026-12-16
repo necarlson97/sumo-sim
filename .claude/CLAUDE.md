@@ -744,8 +744,10 @@ back), a stable-tinted kanji box on each shoulder and the boxes with stacked Eng
 `setup(id)`): the wrestler in their personality's pose (`ukiyoe.py POSE_FOR`, else salt) over their background, the
 English name across the top left bare in the sky, a red seal of the shikona kanji top right, the stable's symbol near
 charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`; its pictures from `scripts\ukiyoe.py
---export` (`data/ukiyoe/<id>.png` clear-backed, `bg/<id>.webp`, `meta.json`; re-export after a drawing changes);
-`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--shot=F:\abs\out.png]`.
+--export` (`data/ukiyoe/<id>.png` clear-backed, `meta.json`; re-export after a drawing changes); the background is drawn in Godot
+(`ukiyoe_bg.gd` plans it per wrestler, `ukiyoe_bg.gdshader`; `drift` moves the clouds, `time` sets their clock), sharing
+the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
+`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
 
 The unfurl (`unfurl.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print, portrait) as
 paper unrolling flat or rolling back up, a Control drawing in its own SubViewport world so 2D scenes can lay it

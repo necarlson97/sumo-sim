@@ -159,25 +159,36 @@ processes); laying out the crowd from the cache takes seconds. Writes `runs/ukiy
 
 `godot_viewer/ukiyoe_portrait.gd` is one wrestler's print as a Control (like `tegata.gd`: `setup(id)`, `CARD`
 360 x 480, scale it as any Control); `res://ukiyoe_lab.tscn` lays them out (`-- [--wrestler=ID] | [--sheet
-[--only=a,b] [--cols=N]] [--zoom=Z] [--shot=F:\abs\out.png]`, arrows step, F3 "Ukiyo-e lab").
+[--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]`, arrows step, D toggles
+the drift, F3 "Ukiyo-e lab").
 
 Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [--procs 6]` (~3 min for 42)
 writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'
 own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
-the paper grain; `data/ukiyoe/bg/<id>.webp`, the background (`ukiyoe_bg.background` at the canvas size);
-`data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas and
-the figure's box). About 0.65 MB a wrestler. Each wrestler stands in their personality's pose
+the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas and
+the figure's box). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
 (`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher philosopher; stoic,
 showman and submissive stand in `FALLBACK_POSE` salt until their poses are drawn). Re-export after changing a
 drawing or a wrestler.
+
+The background is Godot's (`scripts/ukiyoe_bg.py` made it as stills until 2026-12-16; git history):
+`ukiyoe_bg.gd` plans it from the wrestler's id (seeded) and the stable's hue: OKLab sky and ground inks, two or
+three clouds of overlapping lenses, the ground's dome strokes, slivers and streaks; `ukiyoe_bg.gdshader` prints
+it. `drift` (0 still, 1 `WIND` 4 print px/s) moves each cloud sideways at its own speed, wrapping round, its lenses
+meandering a little in height and length; `time` sets the clock outright (stills). Both background and figure
+include `ukiyoe_print.gdshaderinc`, the print's shared texture (baren coverage: worms and weave; paper fibre and
+specks), on one seed per wrestler, so the weave runs on through both. Background inks are transparent
+(paper x transmit^cover); the figure's colours are opaque pigments over the paper (`mix(paper, colour, cover) x
+fibre`), so blue and purple skins keep their hue on the warm paper. A single portrait runs at 60 fps, the lab's
+42-sheet at ~30 (≈3 M px).
 
 The layers, bottom up, as a print's blocks:
 
 | layer | what |
 |---|---|
-| background | the exported webp as it is (paper, bokashi sky, clouds, ground, already printed) |
+| background | `ukiyoe_bg.gdshader`: paper, bokashi sky (lightening downward), drifting clouds left bare, the ground's strokes, the block's rough chipped edge inside a margin |
 | name | the English shikona across the top in spaced capitals, paper-coloured: left bare in the sky block, so under the figure (`NAME_RECT`, `NAME_TRACK`; `banzuke_ink.gdshader` with the distance-field sans) |
-| figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the baren's weave and worms, paper fibre, a roughened silhouette; noise in the print's own pixels, so it stays put at any size |
+| figure | the exported png through `ukiyoe_figure.gdshader`: thinning toward the paper (not the sky: under a block is bare paper) in broad patches and fine specks, the lines holding better, the shared baren and paper texture, a roughened silhouette; noise in the print's own pixels, so it stays put at any size |
 | symbol | the stable's icon (`BanzukeInk.stable_icon`) bottom left, in the faded sky just above the ground's strokes (`SYMBOL`), near charcoal in the stable's hue (OK HSL lightness `SYMBOL_LIGHT` 0.22, saturation `SYMBOL_CHROMA`) |
 | seal | top right (`SEAL_AT`), red (`SEAL_RED`), as tall as the shikona kanji need, the kanji cut out of it down one column; set on last, a little turned |
 
