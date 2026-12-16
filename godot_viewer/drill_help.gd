@@ -18,7 +18,7 @@ extends Node3D
 ##             swelling and filled while that hand drives, small and empty while it reloads
 ##   weak      pull's dummy weakened over its toes (Drills.pull_overcommit): a wobble line
 ##             with round ends either side of each of B's knees, a progress bar of how much:
-##             a ghostly track the whole length, filled from the bottom in B's own colour by the
+##             a paper-white track the whole length, filled from the bottom in B's own colour by the
 ##             share of strength taken off its giving muscles (row "weak"; 1 fills it: no
 ##             muscle left, and replays before 2026-12-16, which only said that it was)
 ## The verdict's thumbs (event_icons.gd `helped`) also come from here: `helped`.
@@ -53,8 +53,7 @@ const BEAT_OUT := 0.03        # m toward A off B's surface, so it isn't inside t
 const WOBBLE_LEN := 0.2       # m, each wobble line end to end (round caps included): the bar's full length
 const WOBBLE_W := 0.02        # m, its stroke
 const WOBBLE_OFF := 0.13      # m either side of the knee, along the screen
-const WOBBLE_HZ := 1.2        # waves a second
-const WOBBLE_TRACK := 0.3     # the empty track's opacity (a ghost of the fill, edge and all)
+const WOBBLE_HZ := 0.6        # waves a second
 const WOBBLE_FILL_L := 0.6    # the fill no lighter than this OKLab L (pale prop greys darkened), so it reads
 
 var dt := 0.02
@@ -385,14 +384,13 @@ func _draw_weak(over: Array, share: float, t: float, cam: Camera3D) -> void:
 	var full := b_colour
 	if full.ok_hsl_l > WOBBLE_FILL_L:
 		full.ok_hsl_l = WOBBLE_FILL_L
-	var track := Color(full, WOBBLE_TRACK)
 	# (the caps add half the stroke at each end: the centre line is that much shorter)
 	var half := 0.5 * WOBBLE_LEN - 0.5 * WOBBLE_W
 	for knee in _knees:
 		var at: Vector3 = (knee as Node3D).global_position
 		for s in [-1.0, 1.0]:
 			var base: Vector3 = at + bx * s * WOBBLE_OFF       # one wavy bar a side
-			for part in 2:      # the whole track, then the fill up to `fill`
+			for part in 2:      # the whole track in paper, then the fill rising in it up to `fill`
 				var top := 1.0 if part == 0 else fill
 				var n := maxi(2, ceili(12.0 * top) + 1)
 				var pts := PackedVector3Array()
@@ -402,7 +400,7 @@ func _draw_weak(over: Array, share: float, t: float, cam: Camera3D) -> void:
 					pts.append(base + by * lerpf(-half, half, u) + bx * s * 0.012 * sin(ph))
 				if part == 1 and top <= 0.0:
 					break
-				over.append([pts, WOBBLE_W, track if part == 0 else full, false, true])
+				over.append([pts, WOBBLE_W, Style.PAPER if part == 0 else full, false, true])
 
 
 ## Dodge's charge lane on the clay, and the aim's tick across from A's start.

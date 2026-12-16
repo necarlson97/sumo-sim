@@ -372,7 +372,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # (0 none, 1 latched or moved by the sticky belt, 2 held past where it would have torn),
     # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), weak (the share of strength B gave, 0..1; 1 in replays before 2026-12-16),
     # carry [carried, lift_share, my raw own share, assist share] on lift episodes' frames}), a_head (A's head body),
-    # charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A), kind, speed (Drills.help_meta))}; only from a drill
+    # strength (B's muscles' share, the `strength` dial, when under 1), charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A), kind, speed (Drills.help_meta))}; only from a drill
     hmeta = env.stage.help_meta(env)
     if hmeta is not None:
         xz = lambda v: [round(float(v[0]), 4), round(float(-v[1]), 4)]   # noqa: E731

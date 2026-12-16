@@ -4,7 +4,7 @@
 // then on up by `value2` more in `fill2` (a stacked share), a solid line across at
 // `ghost` and a dotted one at `mark` (each < 0: none), and a paper outline all round.
 // 0..1 runs from the base to the top of the weight's body; the ring on top fills only
-// when the whole body is full.
+// when the whole body is full. Also the flex gauge's (flex_gauge.gd).
 shader_type spatial;
 render_mode unshaded, depth_test_disabled, cull_disabled, shadows_disabled;
 
