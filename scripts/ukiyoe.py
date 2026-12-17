@@ -106,13 +106,15 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96, "flex": 0.70,
+POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96, "flex": 0.70, "thinking": 1.0,
               "flex_light": 0.88}   # a template in a posture of its own: its own share
 # a pose whose head is bowed: (squash, gaze): the face art's height times squash (foreshortened), the pupils moved
 # gaze of the way down to the bottom of the eye's white (looking down)
 POSE_FACE = {"humble": (0.8, 0.85)}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
+BG_GROW = 4.0           # a background seed's region may grow this much over its area as drawn, else (a pocket of
+                        # air a heavier body closed, its seed now in the body) the seed is dropped
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
 CANVAS = (1080, 1440)   # the portraits' size, every wrestler on one scale and ground
 GROUND_AT = 0.96        # the ground line, as a share of the canvas height down
@@ -917,11 +919,13 @@ class Regions:
 
 def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list[tuple[np.ndarray, str]],
           names: list[str], problems: list[str], scale: float, leaks: list | None = None,
-          origin=(0.0, 0.0)) -> np.ndarray:
+          origin=(0.0, 0.0), caps: list | None = None, areas: list | None = None) -> np.ndarray:
     """Labels per pixel, indices into names (BASE, then the drawing's own colours). Regions are
     bounded by the ink, the blue boundaries and the bridges; a region with no seed is skin, unless a
     bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that).
-    Every region is found once (`Regions`) and coloured whole: a value per region, BARRIER on lines."""
+    Every region is found once (`Regions`) and coloured whole: a value per region, BARRIER on lines.
+    caps: per seed, the most pixels its region may have for a background seed to count (a pocket of air
+    that a heavier body closed is skin); areas: filled with each seed's region's pixels."""
     br = np.asarray(bridge) > 127
     barrier = dilate((np.asarray(ink) > 127) | br, 1) | (np.asarray(walls) > 127)
     H, W = barrier.shape
@@ -932,8 +936,8 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
     edge = np.r_[ids[0, ::7], ids[H - 1, ::7], ids[::7, 0], ids[::7, W - 1]]
     col[edge[edge > 0]] = BGV                     # open to the page edge: background
     R = 6
-    spots = []                                  # (pixel, material, seed position, region) per seed
-    for at, mat in seeds:
+    spots, sidx = [], []                        # (pixel, material, seed position, region) per seed; its index
+    for si, (at, mat) in enumerate(seeds):
         x, y = int(round(at[0])), int(round(at[1]))
         if not (0 <= x < W and 0 <= y < H):
             continue
@@ -946,6 +950,16 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
             j = int(((xx + x0 - x) ** 2 + (yy + y0 - y) ** 2).argmin())
             x, y = int(xx[j]) + x0, int(yy[j]) + y0
         spots.append(((x, y), mat, at, int(ids[y, x])))
+        sidx.append(si)
+    size = np.bincount(ids.ravel(), minlength=reg.n + 1) if caps is not None or areas is not None else None
+    if areas is not None:
+        areas[:] = [None] * len(seeds)
+        for (_, _, _, g), si in zip(spots, sidx):
+            areas[si] = int(size[g])
+    if caps is not None:                        # a pocket of air a heavier body closed: no longer background
+        keep = [not (m == "bg" and si < len(caps) and caps[si] is not None and size[g] > caps[si])
+                for (_, m, _, g), si in zip(spots, sidx)]
+        spots = [sp for sp, k in zip(spots, keep) if k]
     # seeds of two materials in one region: a gap leaks between them; find its narrowest point
     groups: dict[int, list] = {}
     for sp in spots:
@@ -1196,8 +1210,13 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     for p in bridges(lines, dr.free):
         db.line([tuple(q) for q in p * scale], fill=255, width=max(1, int(round(scale))))
     names = materials(dr, seeds_extra)
+    drawn = getattr(dr, "seed_area", None)      # each seed's region as drawn (drawing units^2), once measured
+    caps = [None if a is None else a * scale ** 2 * BG_GROW for a in drawn] if drawn else None
+    areas = [] if leaks is not None else None   # as drawn (load_pose): measure them
     lab = fills(ink.point(lambda v: 255 if v > 60 else 0), wall, bridge, seeds, names, problems, scale, leaks,
-                pad * scale)
+                pad * scale, caps, areas)
+    if areas is not None:
+        dr.seed_area = [None if a is None else a / scale ** 2 for a in areas]
 
     paper = hex_rgb(PAPER)
     yy, xx = np.mgrid[0:H, 0:W]
@@ -1363,7 +1382,8 @@ def nearest_template(variants, weight_kg: float) -> str:
 
 # the pose each personality's portrait stands in (data/personalities.json, sumo/interview.py personality_of); a
 # personality whose pose isn't drawn yet stands in FALLBACK_POSE
-POSE_FOR = {"grump": "salt", "worrier": "crouched", "philosopher": "philosopher"}
+POSE_FOR = {"grump": "salt", "worrier": "crouched", "philosopher": "thinking", "stoic": "chiri",
+            "submissive": "humble", "showman": "flex"}
 FALLBACK_POSE = "salt"
 EXPORT = os.path.join(ROOT, "data", "ukiyoe")
 

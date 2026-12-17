@@ -41,7 +41,7 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96, flex 0.70 (set by eye: a body's head and trunk the same size in every pose); a template
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96, flex 0.70, thinking 1.0 (set by eye: a body's head and trunk the same size in every pose); a template
 drawn in a posture of its own can have its own key, `flex_light` 0.88 (it stands more upright than the other two); a pose not listed is taken as 1.0 with a
 warning; a template without its bones yet is skipped with a warning, the pose's others standing in), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
@@ -58,7 +58,9 @@ when it runs off the canvas. `sheet.png` lays the portraits side by side on that
 tick where each head should reach.
 
 Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from, if that outvotes the skin
-across its bridges); anything
+across its bridges). A background seed (a pocket of air, as between an arm and the belly) counts only while its
+region stays within `BG_GROW` (4x) its area as drawn: on a heavier body the pocket can close and its seed land in
+the body, which would print as background; anything
 reaching the page edge is background. Ends within `SNAP` (3 units) of another line are moved onto it, and
 stay on that spot of it on every body.
 
@@ -147,8 +149,8 @@ writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background 
 own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
 the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas,
 the figure's box and its head's circle, centre and radius, for the crowd banzuke). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
-(`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher philosopher; stoic,
-showman and submissive stand in `FALLBACK_POSE` salt until their poses are drawn). Re-export after changing a
+(`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher thinking (the earlier
+philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise). Re-export after changing a
 drawing or a wrestler.
 
 The background is Godot's (`scripts/ukiyoe_bg.py` made it as stills until 2026-12-16; git history):
