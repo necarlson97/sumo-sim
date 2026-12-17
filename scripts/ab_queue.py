@@ -110,6 +110,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_CROUCH_TABLE",                 # (posture.TABLE_PATH: the crouch postures by hip height, e.g. the new body's)
             "SUMO_BELT_SIDE",
             "SUMO_DUMMY_STILL",
+            "SUMO_SOFT_BELLY",                   # (body_density.soft_belly: belly and chest as soft as their fat; 1 = A (B too with B_NEW), both)
             "SUMO_B_NEW_BODY"]                   # (body_density.B_NEW: wrestler B built and tuned as A, for new-body dummies)                    # (Drills.belt_side, sumo/belt_spots.py: the belt drill's side grab)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
