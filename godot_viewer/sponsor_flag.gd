@@ -6,7 +6,9 @@ extends Node3D
 ## a banner (a pastel from Style.TRAIT_HUES). On its face, out to the crowd,
 ## the English in stacked capitals down the left (Yuji Syuku, ink; a word a
 ## column), the kanji down the right edge when there is any; the back is plain
-## backing cloth, cream inside a BACK_BORDER of the banner's colour.
+## backing cloth, cream inside a BACK_BORDER of the banner's colour. (The face
+## is drawn once into a texture, `_face`, and hung as paper like the posters,
+## so it sways the same way.)
 ## Sponsors are "ENGLISH=漢字" (or just "ENGLISH"); with none given, `count`
 ## made-up ones from sponsors.gd, picked by the seed.
 ##
@@ -23,6 +25,14 @@ extends Node3D
 ##       [--flags="KUMO SAKE=雲酒|CARP RICE|..."]
 ##       [--count=N] [--length=S] [--venue=ID|none] [--seed=N] [--crowd=...]
 ##       [--shot=F:\abs\out.png --at=S] [--yaw=RAD --pitch=RAD --dist=M]
+##
+## The banners sway (banner_sway.gd): each hangs from its crossbar, carried
+## rigidly, its bottom bar pulled plumb by gravity, swinging and twisting a
+## little with the walk's starts and stops, its trail through the air and a
+## light breeze, against the pole at most; the page bends along it
+## (UnfurlPaper.set_sway). Simulated once at the start (and when a poster's page
+## arrives) and looked up, so it too lands anywhere in the clock. `--sway=0`
+## hangs them straight off the crossbar.
 ##
 ## Like the dohyo-iri: fade in, a still moment, the lap (easing in and out),
 ## a still moment, fade out, then `finished`. `length` (--length, default
@@ -52,6 +62,7 @@ const Rig = preload("res://announcer_rig.gd")
 const CrowdScript = preload("res://crowd.gd")
 const Sponsors = preload("res://sponsors.gd")
 const UnfurlPaper = preload("res://unfurl_paper.gd")
+const BannerSway = preload("res://banner_sway.gd")
 const PosterPages = preload("res://poster_pages.gd")
 const FONT_FILE := preload("res://fonts/YujiSyuku-Regular.ttf")
 const EMBOLDEN := 0.9          # the brush face's Latin is thin: thickened (FontVariation)
@@ -68,7 +79,6 @@ const POLE_BELOW := 0.45       # m of pole under the low hand
 const POLE_ABOVE := 2.3        # m over it (the cloth's foot clears the head)
 const BAR_OUT := 0.04          # m the crossbar reaches past each side of the cloth
 const CLOTH := Vector2(0.62, 1.45)    # m wide, tall
-const CLOTH_T := 0.012         # m thick
 const HINGE_OUT := 0.03        # m between the pole and the cloth (the cloth only ever swings further out)
 const BACK_BORDER := 0.06      # m of the banner's colour round the backing on the rear
 const BACKING := Color("f3ead3")    # the rear's cream backing cloth
@@ -80,8 +90,7 @@ const FONT_PX := 96            # the letters' drawn size (Label3D font_size)
 const ROW_TIGHT := 0.32        # share of a line's height taken out between rows (capitals, no descenders)
 const KANJI_TIGHT := 0.12      # the same for the kanji column
 const SPLIT_GAP := 0.6         # the least gap between the English and the kanji, in English columns
-const TRAIL := 0.07            # rad the cloth trails at full speed
-const FLUTTER := 0.025         # rad of idle sway
+const FACE_PX := 800.0        # px a metre: the sponsor banner's face texture
 const CAM_H := 3.0            # m: over the front rows' heads in a venue
 const CAM_DIST := 7.0          # m from the ring's centre
 const AIM := Vector3(0.0, 1.55, 0.0)
@@ -124,6 +133,8 @@ var _clocked := false
 var _shot_frames := 0
 var _pages: PosterPages        # posters: drawing them
 var _pending := 0              # posters still being drawn
+var sway := true               # --sway=0: hanging straight off the crossbar
+var _pole_cache: Array = []    # the pole's transform in its walker's frame, every BannerSway.DT s
 var start_deg := NAN           # --start: the first walker's bearing (degrees from +x toward +z); else random
 
 
@@ -153,6 +164,8 @@ func _ready() -> void:
 			cam_fixed["pitch"] = float(arg.substr(8))
 		elif arg.begins_with("--dist="):
 			cam_fixed["dist"] = float(arg.substr(7))
+		elif arg == "--sway=0":
+			sway = false
 		elif arg.begins_with("--start="):
 			start_deg = float(arg.substr(8))
 		elif arg.begins_with("--look="):
@@ -257,7 +270,7 @@ func _build_walkers() -> void:
 		var pole := _build_poster(node, flags[i]) if banners == "posters" else _build_banner(node, flags[i], hues[(i + off) % hues.size()])
 		walkers.append({"node": node, "fig": fig, "pole": pole, "hinge": pole.get_node("Hinge"),
 			"a0": a_start + TAU * i / n, "phase": rng.randf() * TAU, "i": i, "kind": flags[i],
-			"paper": pole.get_node_or_null("Hinge/Paper")})
+			"paper": pole.get_node_or_null("Hinge/Paper"), "sway": null})
 	if banners == "posters":
 		_pages = PosterPages.new()
 		add_child(_pages)
@@ -265,6 +278,9 @@ func _build_walkers() -> void:
 		_pending = n
 		for k in flags:
 			_pages.make(k)
+	else:
+		for k in walkers:
+			_simulate(k)
 
 
 ## A poster drawn: onto its scroll.
@@ -274,6 +290,8 @@ func _on_page(kind: String, tex: Texture2D) -> void:
 		if w["kind"] == kind and w["paper"] and tex:
 			w["paper"].texture = tex
 			w["paper"].visible = true
+			_simulate(w)
+	set_time(_t)
 
 
 ## The pole and crossbar, with a hanging scroll (unfurl_paper.gd) under the bar,
@@ -296,16 +314,23 @@ func _build_poster(parent: Node3D, kind: String) -> Node3D:
 	bar.material_override = Style.toon(POLE_COLOR)
 	bar.rotation.z = PI * 0.5
 	hinge.add_child(bar)
+	var paper := _hang_paper(hinge, maxf(CLOTH.y, w), w)
+	paper.visible = false          # till its page is drawn
+	return pole
+
+
+## A kakejiku's paper hung under the crossbar (`hinge`), its top centre at
+## (0, -POLE_R, POLE_R) there (what BannerSway's pivot follows).
+func _hang_paper(hinge: Node3D, tall: float, wide: float) -> Node3D:
 	var paper := UnfurlPaper.new()
 	paper.name = "Paper"
 	paper.style = "kakejiku"
-	paper.page_height = maxf(CLOTH.y, w)
-	paper.max_width = w
+	paper.page_height = tall
+	paper.max_width = wide
 	paper.top_stick = false        # the crossbar holds it
-	paper.visible = false          # till its page is drawn
 	paper.refit.connect(func(): paper.position = Vector3(0.0, -paper.page.y * 0.5 - POLE_R, POLE_R))
 	hinge.add_child(paper)
-	return pole
+	return paper
 
 
 ## The pole, crossbar and cloth for `text`, under the walker's node; the pole
@@ -320,34 +345,69 @@ func _build_banner(parent: Node3D, text: String, bg: Color) -> Node3D:
 	pole.add_child(stick)
 	var hinge := Node3D.new()
 	hinge.name = "Hinge"
-	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + CLOTH_T * 0.5 + HINGE_OUT)
+	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + HINGE_OUT)
 	pole.add_child(hinge)
 	var bar := MeshInstance3D.new()
 	bar.mesh = Style.round_cylinder(POLE_R * 0.8, CLOTH.x + 2.0 * BAR_OUT, 0.0, 8)
 	bar.material_override = Style.toon(POLE_COLOR)
 	bar.rotation.z = PI * 0.5
 	hinge.add_child(bar)
-	var cloth := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(CLOTH.x, CLOTH.y, CLOTH_T)
-	cloth.mesh = box
-	cloth.material_override = Style.toon(bg)
-	cloth.position.y = -CLOTH.y * 0.5
-	hinge.add_child(cloth)
-	# the face's lettering; the rear, plain backing cloth inside a border
+	# the face drawn once, then hung as paper; the rear, plain backing cloth inside a border
+	var paper := _hang_paper(hinge, CLOTH.y, CLOTH.x)
+	paper.overrides = {"back_edge": bg, "back_border": BACK_BORDER}
+	paper.back_color = BACKING
+	paper.progress = 1.0
 	var parts := text.split("=", true, 1)
-	for l in _lettering(parts[0].strip_edges(), parts[1].strip_edges() if parts.size() > 1 else ""):
-		l.position.z = CLOTH_T * 0.5 + 0.002
-		cloth.add_child(l)
-	var back := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = CLOTH - Vector2.ONE * 2.0 * BACK_BORDER
-	back.mesh = quad
-	back.material_override = Style.toon(BACKING, 0.0)
-	back.rotation.y = PI
-	back.position.z = -(CLOTH_T * 0.5 + 0.001)
-	cloth.add_child(back)
+	paper.texture = _face(bg, parts[0].strip_edges(), parts[1].strip_edges() if parts.size() > 1 else "")
 	return pole
+
+
+## The banner's face, `bg` with the lettering on it, CLOTH sized: drawn once in
+## a viewport of its own (an orthographic camera on the Label3Ds).
+func _face(bg: Color, english: String, kanji: String) -> Texture2D:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(roundi(CLOTH.x * FACE_PX), roundi(CLOTH.y * FACE_PX))
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(vp)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = bg
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+	var c := Camera3D.new()
+	c.projection = Camera3D.PROJECTION_ORTHOGONAL
+	c.keep_aspect = Camera3D.KEEP_HEIGHT
+	c.size = CLOTH.y
+	c.position = Vector3(0, 0, 1)
+	vp.add_child(c)
+	for l in _lettering(english, kanji):
+		vp.add_child(l)
+	return vp.get_texture()
+
+
+## Steps walker `k`'s banner sway over the whole scene (BannerSway), its paper
+## as it is now (a poster's once its page is in).
+func _simulate(k: Dictionary) -> void:
+	var paper = k["paper"]
+	if not sway or paper == null:
+		return
+	var hinge: Node3D = k["hinge"]
+	var a0: float = k["a0"]
+	var top := hinge.transform * Transform3D(Basis(), Vector3(0.0, -POLE_R, POLE_R))
+	var pivot := func(t: float) -> Transform3D: return _node_xf(a0, t) * _pole_at(t) * top
+	var clear := POLE_R + HINGE_OUT - 0.003
+	var t0 := Time.get_ticks_usec()
+	k["sway"] = BannerSway.simulate(pivot, length, paper.page.y, paper.page.x, clear, float(k["phase"]))
+	if "--sway-log" in OS.get_cmdline_user_args():
+		print("sway %d simulated in %.0f ms" % [k["i"], (Time.get_ticks_usec() - t0) / 1000.0])
+	if "--sway-log" in OS.get_cmdline_user_args():     # each walker's sway, every second
+		for i in int(length) + 1:
+			var r: Array = k["sway"].at(float(i))
+			print("sway %d t=%d u1=%s u2=%s tw=%.3f" % [k["i"], i, r[0], r[1], r[2]])
 
 
 ## The face's lettering, centred on the cloth (+Z face): the English as
@@ -444,27 +504,19 @@ func set_time(t: float) -> void:
 	var w := _walked(t)
 	var dir := -1.0            # round the way the angle grows: to their right
 	var pose := Yobidashi.walk_pose(w.x, dir, stride)
-	var trail := dir * TRAIL * w.y / maxf(v_max, 1e-3)
 	for k in walkers:
-		var a: float = k["a0"] + w.x / ring_r
-		var out := Vector3(cos(a), 0.0, sin(a))
 		var node: Node3D = k["node"]
-		node.transform = Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), out * ring_r)
+		node.transform = _node_xf(k["a0"], t)
 		var fig = k["fig"]
 		fig.set_pose(pose)
 		if fig.face:
 			fig.face.update(t)
-		var g: Array = fig.grips()
-		var axis: Vector3 = ((g[1] as Vector3) - (g[0] as Vector3)).normalized().lerp(Vector3.UP, 0.6).normalized()
-		var x := axis.cross(Vector3.BACK).normalized()     # +X (their left), square to the pole
 		var pole: Node3D = k["pole"]
-		pole.transform = Transform3D(Basis(x, axis, x.cross(axis)), g[0])
-		var ph: float = k["phase"]
-		var hinge: Node3D = k["hinge"]
-		# (about x only ever negative: the cloth's foot swings out, away from the pole)
-		hinge.rotation = Vector3(-FLUTTER * (0.5 + 0.5 * sin(1.3 * t + ph)), 0.0, trail + FLUTTER * 0.6 * sin(0.9 * t + 2.0 * ph))
+		pole.transform = _pole_from(fig.grips())
 		var paper = k["paper"]
-		if paper:     # unrolling one after another after the fade in, rolling up before the fade out
+		if paper and k["sway"]:
+			paper.set_sway(k["sway"].at(t))
+		if paper and banners == "posters":     # unrolling one after another after the fade in, rolling up before the fade out
 			var i: int = k["i"]
 			paper.progress = paper.progress_at(t, FADE + 0.3 + POSTER_STAGGER * i,
 				length - FADE - HOLD - 0.5 - POSTER_STAGGER * 0.5 * i)
@@ -478,6 +530,37 @@ func set_time(t: float) -> void:
 		fade_rect.color.a = a
 	if ground and ground.has_method("update"):
 		ground.update(t)
+
+
+## Walker frame at `t` (out from the ring's centre on z, up y) for a walker
+## that started at bearing `a0`.
+func _node_xf(a0: float, t: float) -> Transform3D:
+	var a := a0 + _walked(t).x / ring_r
+	var out := Vector3(cos(a), 0.0, sin(a))
+	return Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), out * ring_r)
+
+
+## The pole in its walker's frame from the grips [low, high]: from the low hand,
+## leaning toward the high one, +X (their left) square to it.
+static func _pole_from(g: Array) -> Transform3D:
+	var axis: Vector3 = ((g[1] as Vector3) - (g[0] as Vector3)).normalized().lerp(Vector3.UP, 0.6).normalized()
+	var x := axis.cross(Vector3.BACK).normalized()
+	return Transform3D(Basis(x, axis, x.cross(axis)), g[0])
+
+
+## The pole in its walker's frame at `t` (the walk's pose is everyone's), from a
+## cache at BannerSway's step.
+func _pole_at(t: float) -> Transform3D:
+	if _pole_cache.is_empty():
+		var fig = walkers[0]["fig"]
+		var keep: PackedVector3Array = fig.pose
+		var n := int(ceil(length / BannerSway.DT)) + 2
+		_pole_cache.resize(n)
+		for i in n:
+			fig.pose = Yobidashi.walk_pose(_walked(i * BannerSway.DT).x, -1.0, stride)
+			_pole_cache[i] = _pole_from(fig.grips())
+		fig.pose = keep
+	return _pole_cache[clampi(roundi(t / BannerSway.DT), 0, _pole_cache.size() - 1)]
 
 
 func _place_camera(t: float) -> void:

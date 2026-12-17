@@ -91,6 +91,9 @@ var page := Vector2(0.75, 1.0)         # m, as fitted
 var cfg := {}                          # the style's STYLES entry
 var core := 0.014                      # m, as fitted
 
+var sway := []                         # [u1, u2, twist] (banner_sway.gd's at()), or empty: hanging straight
+var sway_len := 0.0                    # m: the sway's line (0: the page's height)
+
 var _mesh: MeshInstance3D
 var _mat: ShaderMaterial
 var _rods: Array = []                  # [Node3D per roll]
@@ -113,6 +116,44 @@ func _ready() -> void:
 func refresh() -> void:
 	if _mat:
 		_fit()
+
+
+## Bends a hanging page (kakejiku) along a banner_sway.gd shape, `s` its at(t)
+## (u1, u2: the upper and lower halves' directions in this node's frame, twist
+## rad at the bottom), the line `len_m` m long (0: the page's height); [] hangs
+## it straight again.
+func set_sway(s: Array, len_m := 0.0) -> void:
+	sway = s
+	sway_len = len_m
+	if _mat:
+		_mat.set_shader_parameter("sway", not s.is_empty())
+		if not s.is_empty():
+			_mat.set_shader_parameter("sway_u1", s[0])
+			_mat.set_shader_parameter("sway_u2", s[1])
+			_mat.set_shader_parameter("sway_twist", s[2])
+			_mat.set_shader_parameter("sway_len", len_m if len_m > 0.0 else page.y)
+		_place()
+
+
+## The frame `sl` m down the swaying page's middle line (unfurl.gdshader's sway):
+## origin on the line, x across the page (along the bar, as its rows stay), y up
+## the page square to x, z out of its face.
+func sway_frame(sl: float) -> Transform3D:
+	var top := Vector3(0.0, page.y * 0.5, 0.0)
+	if sway.is_empty():
+		return Transform3D(Basis(), top + Vector3.DOWN * sl)
+	var L := sway_len if sway_len > 0.0 else page.y
+	var M: Vector3 = top + (sway[0] as Vector3) * 0.5 * L
+	var P: Vector3 = M + (sway[1] as Vector3) * 0.5 * L
+	var K := 2.0 * M - 0.5 * (top + P)
+	var q := sl / L
+	var c := (1.0 - q) * (1.0 - q) * top + 2.0 * q * (1.0 - q) * K + q * q * P
+	var tg := (2.0 * (1.0 - q) * (K - top) + 2.0 * q * (P - K)).normalized()
+	var N := tg.cross(Vector3.RIGHT).normalized()
+	var a: float = float(sway[2]) * q
+	var ac := cos(a) * Vector3.RIGHT - sin(a) * N          # (rows along the bar: the page shears)
+	var z := tg.cross(ac).normalized()
+	return Transform3D(Basis(ac, z.cross(ac), z), c)
 
 
 ## The style's unroll time (s).
@@ -237,6 +278,10 @@ func _place() -> void:
 			var side := -1.0 if i == 0 else 1.0
 			var rr := sqrt(core * core + h * (w - f + scroll_pad + (roll_l if i == 0 else roll_r)) / PI)
 			_rods[i].position = Vector3(side * f, 0, rr)
+		return
+	if not sway.is_empty() and axis == 0 and not split:
+		var fr := sway_frame(f)
+		_rods[0].transform = Transform3D(fr.basis * Basis(Vector3.BACK, PI / 2.0), fr * Vector3(0, 0, rf))
 		return
 	for i in _rods.size():
 		var dir := Vector3(0, -1, 0) if axis == 0 else Vector3(1, 0, 0)

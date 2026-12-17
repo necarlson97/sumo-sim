@@ -42,6 +42,19 @@ uniform float nicks = 0.6;                 // share of the wear that is small bi
 uniform float wear_band = 0.006;           // m: a band a shade darker inside the worn edge
 uniform float wear_dark = 0.06;            // how much darker that band is
 uniform int wear_seed = 0;
+uniform vec3 back_edge : source_color = vec3(0.90, 0.87, 0.81);   // the back's border (back_border m wide)
+uniform float back_border = 0.0;
+// A hanging page's sway (kakejiku only; banner_sway.gd, UnfurlPaper.set_sway): the
+// middle line a quadratic from the top centre through the middle (u1, the upper half's
+// direction) to the bottom (u2 the lower half's), sway_len m long in all, the page
+// across it along the bar (sheared, not turned, by a swing along it), turned by
+// sway_twist at the bottom (none at the top), the rolled part
+// riding the line where it leaves the flat.
+uniform bool sway = false;
+uniform vec3 sway_u1 = vec3(0.0, -1.0, 0.0);
+uniform vec3 sway_u2 = vec3(0.0, -1.0, 0.0);
+uniform float sway_twist = 0.0;
+uniform float sway_len = 1.0;
 // Shade (toon.gdshader's): crisp light / shade, grained edge.
 uniform vec3 shade : source_color = vec3(0.80, 0.78, 0.88);
 uniform float softness = 0.10;
@@ -87,6 +100,27 @@ void vertex() {
 		pos = centre + r * (-cos(a) * vec3(0.0, 0.0, 1.0) + sin(a) * dir);
 		n = cos(a) * vec3(0.0, 0.0, 1.0) - sin(a) * dir;
 	}
+	if (sway && axis == 0 && !split) {
+		float top = 0.5 * page.y;
+		float sl = min(s, f);                       // along the middle line
+		float down = (top - pos.y) - sl;            // and on down from there (the roll)
+		vec3 T = vec3(0.0, top, 0.0);
+		vec3 M = T + sway_u1 * 0.5 * sway_len;
+		vec3 P = M + sway_u2 * 0.5 * sway_len;
+		vec3 K = 2.0 * M - 0.5 * (T + P);           // (so the curve passes through M)
+		float q = sl / sway_len;
+		vec3 cl = (1.0 - q) * (1.0 - q) * T + 2.0 * q * (1.0 - q) * K + q * q * P;
+		vec3 tg = normalize(2.0 * (1.0 - q) * (K - T) + 2.0 * q * (P - K));
+		// Rows stay along the bar (the top edge is pinned to it): a swing along the bar
+		// shears the page rather than turning it, so the top corners stay on the bar.
+		vec3 X = vec3(1.0, 0.0, 0.0);
+		vec3 N = normalize(cross(tg, X));
+		float a = sway_twist * q;
+		vec3 ac = cos(a) * X - sin(a) * N;
+		vec3 nn = normalize(cross(tg, ac));
+		pos = cl + pos.x * ac + down * tg + pos.z * nn;
+		n = n.x * ac - n.y * tg + n.z * nn;
+	}
 	VERTEX = pos;
 	NORMAL = n;
 }
@@ -121,7 +155,7 @@ void fragment() {
 		c = mix(c, t.rgb, t.a);
 	}
 	if (!FRONT_FACING) {
-		c = back;
+		c = e < back_border ? back_edge : back;
 	}
 	if (wear > 0.0 && e < worn + wear_band * wear) {
 		c *= 1.0 - wear_dark;

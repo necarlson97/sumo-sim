@@ -456,6 +456,13 @@ just English); none given, `--count=N` (6) made-up ones from `sponsors.gd` `PROD
 picked by the seed. Fade in,
 hold, the lap (eased; its speed comes from `--length`, default 40 s), hold, fade out,
 `finished` (loops alone). Closed form in time (`set_time`, `set_show_time` for shows).
+The banners sway (`banner_sway.gd`): the cloth's middle line as two point masses from the
+crossbar (carried rigidly) with gravity, a bending spring, air drag (strong across the cloth),
+a light breeze and the pole as a stop, the bottom bar's twist a bifilar pendulum; stepped at
+120 Hz over the whole scene as it starts (a poster's again when its page arrives) and looked up,
+so scrubbing and stills hold; `unfurl.gdshader` `sway_*` (`UnfurlPaper.set_sway`) bends the page (its rows kept along the bar, a swing along it shearing the page, so the top corners stay on the bar)
+along it and the bottom rod follows. The sponsors' faces are drawn once into a texture (`_face`)
+and hung as paper too. `--sway=0` hangs them straight, `--sway-log` prints each one's.
 Ground as the replay viewer's: bare dohyo, or `--venue=ID` with its light and crowd
 (the scene hands crowd.gd an empty `replay`). `-- [--flags="KUMO SAKE=雲酒|CARP RICE"]
 [--count=N] [--length=S] [--venue=ID] [--seed=N] [--start=DEG] [--shot=F:\abs\out.png --at=S]
