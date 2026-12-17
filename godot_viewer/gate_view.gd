@@ -1,6 +1,7 @@
 extends Control
 ## The multi-expert gate (sumo/moe_policy.py), in the replay viewer's footer just over the
-## imitation band and the progress bar (replay_viewer.gd; E toggles it, `--gate=0` starts it off).
+## imitation band and the progress bar (replay_viewer.gd; apart from the HUD, which H hides: E cycles
+## `mode`, the wrestlers' bands only / every band, props' too / none; `--gate=1|2|0` starts on one).
 ## The policy is E small experts, each proposing a whole action; every step a gate weighs them
 ## (weights summing to 1) and the wrestler does the weighted blend. The replay's "gate" rows
 ## (sumo/replay.py: per wrestler, per frame, the E weights) are drawn two ways:
@@ -15,6 +16,9 @@ extends Control
 ##   own strip, centred on it, the octagon as tall as the strip (a leading expert's disc reaching
 ##   past it; hiding a stretch of the strip), to save the
 ##   footer's height; the experts' numbers are in the tooltip and the shares beside it.
+##
+## Modes (E): 1 the wrestlers' bands alone (a drill dummy's or other prop's, Style.is_prop, left out:
+## one band against a dummy, two in a bout), 2 every band, 0 none. `start_mode()`: `--gate=N`, default 1.
 ##
 ## Captions: the expert atlas's (scripts/expert_atlas.py, runs/atlas/labels.json, `labels()`), the
 ## leading expert's beside the dial and every expert's in the tooltip; none without an atlas.
@@ -38,9 +42,18 @@ var sides: Array = []         # [{label, rows: Array (per frame: PackedFloat32Ar
 var experts := 0
 var frame := 0
 var dt := 0.02
-var on := true
+const MODES := 3
+var mode := 1                 # 0 none, 1 the wrestlers' bands (not props': drill dummies, ...), 2 every band
+var shown: Array = []         # the sides drawn in this mode
 
 static var _labels = null
+
+
+static func start_mode() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--gate="):
+			return posmod(a.trim_prefix("--gate=").to_int(), MODES)
+	return 1
 
 
 ## The installed expert atlas's captions ({"1": "...", ...}; {} without one), read once.
@@ -112,13 +125,13 @@ func setup(data: Dictionary, frame_dt: float) -> bool:
 				experts = maxi(experts, r.size())
 			else:
 				rows.append(null)
-		var label := str(g.get("prefix", "?")).trim_suffix("_").to_upper()
-		sides.append({"label": label, "rows": rows, "tex": null})
+		var prefix := str(g.get("prefix", "?"))
+		sides.append({"label": prefix.trim_suffix("_").to_upper(), "rows": rows, "tex": null,
+			"prop": Style.is_prop(data, prefix)})
 	for s in sides:
 		s["tex"] = _strip_texture(s["rows"])
 		s["lead"] = sticky_lead(s["rows"], dt)
-	visible = on and not sides.is_empty()
-	custom_minimum_size = Vector2(0, _strips_h())
+	_pick()
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	tooltip_text = ("The policy is %d experts, each proposing a whole action; every step a gate weighs\n" +
@@ -126,7 +139,7 @@ func setup(data: Dictionary, frame_dt: float) -> bool:
 		"Bands: each step's weights stacked, expert 1 at the bottom.\n" +
 		"Dial: a disc per expert, its area that expert's weight now; the dot sits at the\n" +
 		"weights' centre (the middle: shared evenly; a corner: one expert has it all).\n" +
-		"E hides this.") % experts
+		"E: the wrestlers' bands, every band (props' too), none.") % experts
 	if not labels().is_empty():
 		var lines: Array = ["", "What each goes with (the expert atlas, runs/atlas/labels.json):"]
 		for e in experts:
@@ -136,9 +149,17 @@ func setup(data: Dictionary, frame_dt: float) -> bool:
 	return not sides.is_empty()
 
 
-func set_on(v: bool) -> void:
-	on = v
-	visible = on and not sides.is_empty()
+func set_mode(m: int) -> void:
+	mode = posmod(m, MODES)
+	_pick()
+
+
+## The sides this mode draws, the view's height for them, hidden when none.
+func _pick() -> void:
+	shown = [] if mode == 0 else sides.filter(func(s): return mode == 2 or not s["prop"])
+	visible = not shown.is_empty()
+	custom_minimum_size = Vector2(0, _strips_h())
+	queue_redraw()
 
 
 ## The playhead at frame `i` (of the replay's frames).
@@ -151,7 +172,7 @@ func show_frame(i: int) -> void:
 ## The strips' height (each side's strip and the gap under it), at the view's bottom; the dials sit
 ## over them, so the view is only as tall as the dials.
 func _strips_h() -> float:
-	return sides.size() * (STRIP_H + STRIP_GAP)
+	return shown.size() * (STRIP_H + STRIP_GAP)
 
 
 func _strip_texture(rows: Array) -> ImageTexture:
@@ -177,26 +198,26 @@ func _strip_texture(rows: Array) -> ImageTexture:
 
 
 func _draw() -> void:
-	if sides.is_empty():
+	if shown.is_empty():
 		return
 	var f := Style.font(700)
 	var w := size.x
 	# strips, on the progress bar's time scale
 	var y0 := size.y - _strips_h()
 	var y := y0
-	for s in sides:
+	for s in shown:
 		var r := Rect2(0, y, w, STRIP_H)
 		draw_rect(r, Color(Style.GRAY_2, 0.5))
 		if s["tex"] != null:
 			draw_texture_rect(s["tex"], r, false)
 		y += STRIP_H + STRIP_GAP
-	var n: int = sides[0]["rows"].size()
+	var n: int = shown[0]["rows"].size()
 	if n > 1:
 		var x := clampf(float(frame) / (n - 1), 0.0, 1.0) * w
 		draw_line(Vector2(x, y0 - 2.0), Vector2(x, y - STRIP_GAP + 2.0), Style.INK, 2.0)
 	# each side's dial over the middle of its own strip, centred on it
-	for k in sides.size():
-		_draw_dial(sides[k], Vector2(0.5 * w - 80.0, y0 + k * (STRIP_H + STRIP_GAP) + 0.5 * STRIP_H), f)
+	for k in shown.size():
+		_draw_dial(shown[k], Vector2(0.5 * w - 80.0, y0 + k * (STRIP_H + STRIP_GAP) + 0.5 * STRIP_H), f)
 
 
 func _draw_dial(s: Dictionary, c: Vector2, f: Font) -> void:

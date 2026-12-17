@@ -60,12 +60,12 @@ extends Node3D
 ## `--look=X,Y,Z` fixes its target (follow off).
 ##
 ## Diagnosis stills (shot_plan.gd has the moments and views):
-##   --clean              starts with no HUD, cards, panel or gyoji (a venue keeps its
-##                        crowd); the event icons in the scene stay (hand-hold arrows,
-##                        holds, verdicts, ...)
+##   --clean              starts with no HUD, cards, panel, expert bands (unless --gate= says) or
+##                        gyoji (a venue keeps its crowd); the event icons in the scene stay
+##                        (hand-hold arrows, holds, verdicts, ...)
 ##   --extra-clean        --clean without the event icons too: the wrestlers alone
 ##                        (only the starting state: H HUD, C cards, T panel, G gyoji,
-##                        A crowd, I icons bring each back)
+##                        A crowd, I icons, E expert bands bring each back)
 ##   --bare               no HUD, cards or panel, but the world whole (venue stills)
 ##   --empty              --bare, and no wrestlers, sagari, icons, dust or gyoji either:
 ##                        the venue and its crowd alone (scripts/venue_value.py)
@@ -212,14 +212,15 @@ var dust_off := false          # no clay dust, pellets or win ring (as --dust=0;
 var reach_mode := ReachGhosts.start_mode()   # reach_ghosts.gd: B cycles none / hands + feet / + head / label ghosts alone, held across replays
 var imi_band: Control         # imitation_band.gd: which imitation source shaped each step, over the progress bar
 var gate_view: Control        # gate_view.gd: the multi-expert gate's weights, band and dial, over the imitation band
-var gate_on := not OS.get_cmdline_user_args().has("--gate=0")   # E toggles it, held across replays
+var gate_mode := GateView.start_mode()   # E cycles the wrestlers' bands / every band / none, held across replays
 var train_panel: Control
 var show_train := true
 var shot := {}
 var snip := {}               # --snip=snip.json (snip.gd): the look and camera a snip was taken with
 var pinned_cam = null        # Transform3D: --snip's camera, placed exactly (no orbit, no collision slide)
 var pinned_offset := Vector2.ZERO    # its h / v offsets (the screen shake there)
-var hud_bottom: Control       # the progress bar, key hints and save button (H hides them with the header)
+var hud_bottom: Control       # the footer: the gate view, then hud_rest
+var hud_rest: Control         # the imitation band, progress bar, key hints and buttons (H hides them with the header; not the gate view, which E has)
 var clean := false           # --clean / --extra-clean (see the header)
 var stamp: Label             # --stamp: what each still shows, top left
 var ground: Node3D          # dohyo.tscn, flat_ground.tscn or a venue, see _build_ground
@@ -350,6 +351,10 @@ func _ready() -> void:
 		cards_toggled = true
 	if clean:
 		_show_hud(false)
+		if not Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--gate=")):
+			gate_mode = 0               # the gate view stays up without the HUD (E), so off for clean stills
+			if gate_view:
+				gate_view.set_mode(0)
 		show_icons = not "--extra-clean" in OS.get_cmdline_user_args()
 		show_train = false
 		card_mode = "none"
@@ -444,7 +449,7 @@ func snip_state() -> Dictionary:
 			args.append(a)
 	args.append("--cards=" + card_mode)
 	args.append("--reach=%d" % reach_mode)
-	args.append("--gate=%d" % int(gate_on))
+	args.append("--gate=%d" % gate_mode)
 	if not replay.is_empty() and DohyoShape.in_replay(replay):
 		var vid := venue_of(replay)
 		args.append("--venue=" + (vid if vid != "" else "none"))
@@ -629,7 +634,7 @@ func _build_environment() -> void:
 	gate_view = GateView.new()
 	gate_view.name = "gate"
 	gate_view.visible = false
-	gate_view.on = gate_on
+	gate_view.mode = gate_mode
 	bottom.add_child(gate_view)
 	imi_band = ImitationBand.new()
 	imi_band.name = "imitation"
@@ -684,6 +689,17 @@ func _build_environment() -> void:
 	bottom.add_child(goal_row)
 	if ground and not replay.is_empty():
 		_show_venue_button(DohyoShape.in_replay(replay), venue_of(replay))
+	# everything but the gate view in one box, which H hides (the gate view keeps E's mode)
+	var rest := VBoxContainer.new()
+	hud_rest = rest
+	rest.name = "hud"
+	rest.add_theme_constant_override("separation", 8)
+	rest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in bottom.get_children():
+		if c != gate_view:
+			bottom.remove_child(c)
+			rest.add_child(c)
+	bottom.add_child(rest)
 	ui.add_child(bottom)
 	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1967,10 +1983,10 @@ func _nudge_portraits() -> void:
 	_prev_cam_q = q
 
 
-## H: the header and the bottom bar (cards and the training panel keep C / T).
+## H: the header and the bottom bar (cards and the training panel keep C / T, the gate view E).
 func _show_hud(on: bool) -> void:
 	hud_pill.visible = on
-	hud_bottom.visible = on
+	hud_rest.visible = on
 
 
 ## Middle drag: slide the camera's target in its own view plane, so the point
@@ -2075,9 +2091,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if icons:
 					icons.visible = show_icons
 			KEY_E:
-				gate_on = not gate_on
+				gate_mode = (gate_mode + 1) % GateView.MODES
 				if gate_view:
-					gate_view.set_on(gate_on)
+					gate_view.set_mode(gate_mode)
 			KEY_B:
 				reach_mode = (reach_mode + 1) % ReachGhosts.MODES
 				if icons and icons.reach:

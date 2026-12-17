@@ -104,7 +104,9 @@ gate's weights over the experts, recorded per wrestler per frame (replay "gate":
 time scale (each step's weights stacked, expert 1 at the bottom, one colour each) and, over the middle of each band, a dial whose octagon is as tall as the band (a disc per expert at an
 E-gon's corner, area its weight now; a dot at the weights' centre with a 1 s trail; beside it in white the leading
 expert's atlas caption, the lead sticky: `sticky_lead`, `LEAD_MARGIN` / `LEAD_HOLD`).
-E toggles it (held across replays), `--gate=0` starts it off; not in embedded viewers. The body card's head shows
+Apart from the HUD (H leaves it up), E cycles it (held across replays): the wrestlers' bands only (a drill dummy's or
+other prop's left out, `Style.is_prop`), every band, none; `--gate=1|2|0` starts on one (1 by default, 0 with `--clean`
+unless `--gate=` is given); not in embedded viewers. The body card's head shows
 the same rows quietly (`body_stamina.gd` `set_gate`, from `stat_card.gd`): one dot in the head where the weights
 balance, as the dial's centre dot (expert 1 at the top, clockwise), its offset scaled by `GATE_GAIN` (3x) and kept inside
 the head, near white in the middle and taking the hue of the experts it leans toward (the dial's colours by direction, a
@@ -194,9 +196,9 @@ with "miss  +pay", or an X and "dropped".
 
 Diagnosis stills (`shot_plan.gd`; use these to check what a reward, hand-hold or
 fix actually does, rather than reading logs alone): `--clean` drops the HUD, cards,
-panel and gyoji (a venue keeps its crowd, cheering) but keeps the event icons in the scene (hand-hold arrows, holds,
+panel, expert bands and gyoji (a venue keeps its crowd, cheering) but keeps the event icons in the scene (hand-hold arrows, holds,
 verdicts); `--extra-clean` drops those too. Both only set how it starts: H brings
-the HUD back, C cards, T the training panel, G gyoji, A crowd, I icons; `--at=` takes seconds,
+the HUD back, C cards, T the training panel, G gyoji, A crowd, I icons, E the expert bands; `--at=` takes seconds,
 moments (`start end result contact grip a_grip b_grip a_tilt b_tilt a_fall b_fall a_down
 b_down a_out b_out win plan plan_lift plan_land plan_drop`, offsets `contact+0.3`) and ranges (`a_tilt..end:4`); `--view=`
 `side,far_side,above,three_quarter,a,b` is placed from the pelvises at each still (A on the
