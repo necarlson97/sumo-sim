@@ -14,8 +14,8 @@ extends Node3D
 ##
 ## By default (`banners` "posters") they carry the league's posters instead,
 ## each a hanging scroll on the crossbar (unfurl_paper.gd, kakejiku) that
-## unrolls after the fade in, one after another, and rolls up before the fade
-## out: the world map's print, the English banzuke, the kanji banzuke, the
+## unrolls as its walker comes in front of the camera (the first during the
+## opening hold), and rolls up, staggered, before the fade out: the world map's print, the English banzuke, the kanji banzuke, the
 ## picture banzuke, the ukiyo-e crowd banzuke (ukiyoe_crowd.gd) and the
 ## ukiyo-e portrait of the top of the order (poster_pages.gd
 ## draws them as the scene starts). `--banners=sponsors` (or any --flags) for
@@ -36,9 +36,14 @@ extends Node3D
 ##
 ## Like the dohyo-iri: fade in, a still moment, the lap (easing in and out),
 ## a still moment, fade out, then `finished`. `length` (--length, default
-## LENGTH) is the whole scene, and the walking speed comes from it: one lap in
-## what's left after the fades and holds, the stride stretched a little so the
-## lap is a whole number of sidesteps (they stop with their feet together).
+## LENGTH) is the whole scene, and the walking speed comes from it. The walk
+## pulses: all slow to PULSE_SLOW as each walker passes in front of the camera,
+## quicker between, the quick speed found so the walk fills what's left after
+## the fades and holds (_build_walk). The first walker starts in front of the
+## camera (--start=DEG elsewhere) and the walk is about one lap, set so a walker
+## stands in front at the end too; the stride is stretched a little so it is a
+## whole number of sidesteps (they stop with their feet together).
+## `--pulse-log` prints the walk and each walker's pass.
 ## Everything is closed form in the scene's clock (set_time), so stills and
 ## the announcer's clocked shows (set_show_time) land anywhere.
 ##
@@ -98,7 +103,11 @@ const CAM_TURN := -0.55        # rad the camera drifts round over the scene (aga
 const COUNT := 6              # made-up sponsors when none are given
 const POSTER_W := 0.8          # m: a poster scroll at most this wide (a landscape one shorter instead) ...
 const POSTER_WIDE := {"map": 1.6}    # ... times this for these (the map's square, shown large)
-const POSTER_STAGGER := 0.3    # s between one scroll unrolling and the next's
+const POSTER_STAGGER := 0.3    # s between one scroll rolling up and the next's (/ 2)
+const PULSE_SLOW := 0.35       # the walk's speed, as a share of its quick one, with a walker dead in front of the camera ...
+const PULSE_CORE := 0.1        # ... within this many m of the front ...
+const PULSE_W := 0.8           # ... back to quick by this far (at most half the spacing)
+const TABLE_DT := 1.0 / 120.0  # s between the walk table's rows
 
 @export var flags: PackedStringArray = PackedStringArray()    # "ENGLISH=漢字" or "ENGLISH" each
 @export var count := COUNT
@@ -118,10 +127,13 @@ var show_args := PackedStringArray()
 var walkers: Array = []        # {node, fig, hinge, a0}
 var ring_r := 2.9
 var stride := Yobidashi.STRIDE
-var lap := 0.0                 # m walked in all
-var v_max := 0.0
+var lap := 0.0                 # m walked in all (about once round: see _build_walk)
+var v_max := 0.0               # m/s: the quick speed between the slow passes
 var cam: Camera3D
-var cam_yaw0 := 0.0
+var cam_yaw0 := PI * 0.5       # looking from +z, toward -z (north)
+var a_start := 0.0             # the first walker's bearing at the start
+var _walk_s := PackedFloat32Array()    # m walked, every TABLE_DT s of the scene ...
+var _walk_v := PackedFloat32Array()    # ... and the speed, m/s
 var cam_fixed := {}            # --yaw / --pitch / --dist
 var fade_rect: ColorRect
 var shot := {}
@@ -135,7 +147,7 @@ var _pages: PosterPages        # posters: drawing them
 var _pending := 0              # posters still being drawn
 var sway := true               # --sway=0: hanging straight off the crossbar
 var _pole_cache: Array = []    # the pole's transform in its walker's frame, every BannerSway.DT s
-var start_deg := NAN           # --start: the first walker's bearing (degrees from +x toward +z); else random
+var start_deg := NAN           # --start: the first walker's bearing (degrees from +x toward +z); else in front of the camera
 
 
 func _ready() -> void:
@@ -226,7 +238,6 @@ func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	add_child(cam)
-	cam_yaw0 = PI * 0.5        # looking from +z, toward -z (north)
 
 
 func _build_fade() -> void:
@@ -252,14 +263,13 @@ func _build_walkers() -> void:
 	var bale_out := DohyoShape.value("ring_radius") + 2.0 * DohyoShape.value("bale_radius") + DohyoShape.value("tokudawara_out")
 	ring_r = clampf(n * SPACING / TAU, bale_out + OUT, DohyoShape.value("clay_top_half") - EDGE_IN)
 	ring_r = maxf(ring_r, bale_out + OUT)
-	lap = TAU * ring_r
-	stride = lap / maxf(round(lap / Yobidashi.STRIDE), 1.0)
-	v_max = lap / (_walk_time() - RAMP)
 	var hues: Array = Style.TRAIT_HUES.duplicate()
 	var off := rng.randi() % hues.size()
-	var a_start := rng.randf() * TAU
+	rng.randf()                # (was the random start: drawn still, so the hues and sway phases stay as they were)
+	a_start = _cam_yaw(0.0)    # the first walker in front of the camera
 	if not is_nan(start_deg):
 		a_start = deg_to_rad(start_deg)
+	_build_walk(n)
 	for i in n:
 		var node := Node3D.new()
 		add_child(node)
@@ -271,6 +281,12 @@ func _build_walkers() -> void:
 		walkers.append({"node": node, "fig": fig, "pole": pole, "hinge": pole.get_node("Hinge"),
 			"a0": a_start + TAU * i / n, "phase": rng.randf() * TAU, "i": i, "kind": flags[i],
 			"paper": pole.get_node_or_null("Hinge/Paper"), "sway": null})
+	var unroll: float = UnfurlPaper.STYLES["kakejiku"]["duration"]
+	for k in walkers:          # a scroll unrolls as its walker comes in front of the camera, across the slow pass
+		k["front"] = _front_time(k["a0"])
+		k["open"] = maxf(k["front"] - 0.5 * unroll, FADE + 0.3)
+	if "--pulse-log" in OS.get_cmdline_user_args():
+		_log_walk()
 	if banners == "posters":
 		_pages = PosterPages.new()
 		add_child(_pages)
@@ -475,22 +491,129 @@ func _column(s: String, px: float, spacing: float, tall: float) -> Label3D:
 
 # ---------------------------------------------------------------------- clock
 
-## s of the lap walked (and speed, m/s) at `t` into the scene: still, eased up
-## to v_max, steady, eased down, still.
+## m walked (and speed, m/s) at `t` into the scene, from the walk table.
 func _walked(t: float) -> Vector2:
-	var tw := _walk_time()
-	var tau := clampf(t - FADE - HOLD, 0.0, tw)
-	if tau < RAMP:
-		var x := tau / RAMP
-		return Vector2(v_max * RAMP * (x * x * x - 0.5 * x * x * x * x), v_max * smoothstep(0.0, 1.0, x))
-	if tau > tw - RAMP:
-		var y := (tw - tau) / RAMP
-		return Vector2(lap - v_max * RAMP * (y * y * y - 0.5 * y * y * y * y), v_max * smoothstep(0.0, 1.0, y))
-	return Vector2(v_max * (tau - 0.5 * RAMP), v_max)
+	var x := clampf(t / TABLE_DT, 0.0, _walk_s.size() - 1.0)
+	var i := mini(int(x), _walk_s.size() - 2)
+	var f := x - i
+	return Vector2(lerpf(_walk_s[i], _walk_s[i + 1], f), lerpf(_walk_v[i], _walk_v[i + 1], f))
 
 
 func _walk_time() -> float:
 	return length - 2.0 * (FADE + HOLD)
+
+
+## The camera's yaw at `t` (its bearing from the ring's centre): drifting
+## against the walkers over the scene.
+func _cam_yaw(t: float) -> float:
+	return float(cam_fixed.get("yaw", cam_yaw0 + CAM_TURN * smoothstep(0.0, 1.0, clampf(t / length, 0.0, 1.0))))
+
+
+## The walk, `n` walkers evenly round: still, easing up, a pulse (slowing to
+## PULSE_SLOW as each walker passes in front of the camera, quicker between),
+## easing down, still. The quick speed is found so the walk ends when it did,
+## and the distance is about one lap, set so a walker stands in front of the
+## camera at the end too (the camera's drift counted). Integrated once into
+## _walk_s / _walk_v; everything after looks it up.
+func _build_walk(n: int) -> void:
+	var gap := TAU / maxf(n, 1.0)
+	var t0 := FADE + HOLD
+	var t1 := length - FADE - HOLD
+	var u0 := a_start - _cam_yaw(t0)                  # the first walker's bearing from the front as the walk starts
+	var drift := _cam_yaw(t0) - _cam_yaw(t1)          # the front's turn against them over the walk
+	var turn := gap * roundf((u0 + TAU + drift) / gap) - u0 - drift
+	if turn <= 0.0:
+		turn += gap
+	lap = turn * ring_r
+	stride = lap / maxf(round(lap / Yobidashi.STRIDE), 1.0)
+	# the quick speed (bisected: the distance walked grows with it)
+	var lo := 0.0
+	var hi := lap / _walk_time()
+	while _integrate(hi, n, 1.0 / 60.0, false) < lap:
+		hi *= 2.0
+	for _k in 24:
+		var mid := 0.5 * (lo + hi)
+		if _integrate(mid, n, 1.0 / 60.0, false) < lap:
+			lo = mid
+		else:
+			hi = mid
+	v_max = 0.5 * (lo + hi)
+	var got := _integrate(v_max, n, TABLE_DT, true)
+	var k := lap / got                                # the last trim, so the lap ends exactly
+	for i in _walk_s.size():
+		_walk_s[i] *= k
+		_walk_v[i] *= k
+	v_max *= k
+
+
+## Steps the walk at quick speed `v` (midpoint rule, `dt`); m walked in all.
+## `keep`: into the table.
+func _integrate(v: float, n: int, dt: float, keep: bool) -> float:
+	var steps := int(ceil(length / dt)) + 1
+	if keep:
+		_walk_s.resize(steps)
+		_walk_v.resize(steps)
+	var s := 0.0
+	for i in steps:
+		var t := i * dt
+		var sv := v * _pace(t, s, n)
+		if keep:
+			_walk_s[i] = s
+			_walk_v[i] = sv
+		var mid := v * _pace(t + 0.5 * dt, s + 0.5 * dt * sv, n)
+		s += mid * dt
+	return _walk_s[steps - 1] if keep else s
+
+
+## The walk's speed at `t`, `s` m walked, as a share of the quick speed: the
+## ease up and down times the pulse.
+func _pace(t: float, s: float, n: int) -> float:
+	var tw := _walk_time()
+	var tau := t - FADE - HOLD
+	if tau <= 0.0 or tau >= tw:
+		return 0.0
+	var ease := smoothstep(0.0, 1.0, minf(minf(tau, tw - tau) / RAMP, 1.0))
+	var gap := TAU / maxf(n, 1.0)
+	var u := a_start + s / ring_r - _cam_yaw(t)     # the first walker's bearing from the front
+	var m := absf(u - gap * roundf(u / gap)) * ring_r # m from the front to the nearest walker
+	var w := minf(PULSE_W, 0.5 * gap * ring_r)
+	var core := minf(PULSE_CORE, 0.5 * w)
+	return ease * lerpf(PULSE_SLOW, 1.0, smoothstep(core, w, m))
+
+
+## s into the scene when the walker who started at bearing `a0` first stands
+## in front of the camera (0: there from the start); never: when it comes
+## nearest.
+func _front_time(a0: float) -> float:
+	var u_start := a0 - _cam_yaw(0.0)
+	var target := TAU * ceilf((u_start - 1e-4) / TAU)
+	var best := 0.0
+	var best_c := -2.0
+	var prev := u_start
+	for i in _walk_s.size():
+		var t := i * TABLE_DT
+		var u := a0 + _walk_s[i] / ring_r - _cam_yaw(t)
+		if u >= target:
+			if i == 0:
+				return 0.0
+			return (i - 1 + (target - prev) / maxf(u - prev, 1e-9)) * TABLE_DT
+		if cos(u) > best_c:
+			best_c = cos(u)
+			best = t
+		prev = u
+	return best
+
+
+## --pulse-log: the walk's numbers and each walker's pass in front.
+func _log_walk() -> void:
+	print("walk: %d walkers, r %.2f m, %.2f m (%.3f laps), stride %.3f m, quick %.2f m/s" % [
+		walkers.size(), ring_r, lap, lap / (TAU * ring_r), stride, v_max])
+	for k in walkers:
+		print("  walker %d: in front at %.2f s, unrolls at %.2f s" % [k["i"], k["front"], k["open"]])
+	var line := ""
+	for i in int(length) + 1:
+		line += "%.2f " % _walked(float(i)).y
+	print("  speed each s: ", line)
 
 
 func show_length() -> float:
@@ -516,9 +639,9 @@ func set_time(t: float) -> void:
 		var paper = k["paper"]
 		if paper and k["sway"]:
 			paper.set_sway(k["sway"].at(t))
-		if paper and banners == "posters":     # unrolling one after another after the fade in, rolling up before the fade out
+		if paper and banners == "posters":     # unrolling as each comes in front of the camera, rolling up before the fade out
 			var i: int = k["i"]
-			paper.progress = paper.progress_at(t, FADE + 0.3 + POSTER_STAGGER * i,
+			paper.progress = paper.progress_at(t, float(k["open"]),
 				length - FADE - HOLD - 0.5 - POSTER_STAGGER * 0.5 * i)
 	_place_camera(t)
 	if fade_rect:
@@ -564,8 +687,7 @@ func _pole_at(t: float) -> Transform3D:
 
 
 func _place_camera(t: float) -> void:
-	var k := clampf(t / length, 0.0, 1.0)
-	var yaw: float = cam_fixed.get("yaw", cam_yaw0 + CAM_TURN * smoothstep(0.0, 1.0, k))
+	var yaw := _cam_yaw(t)
 	var dir := Vector3(cos(yaw), 0.0, sin(yaw))
 	var eye := dir * CAM_DIST + Vector3.UP * CAM_H
 	var aim: Vector3 = cam_fixed.get("look", AIM)

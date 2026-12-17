@@ -464,7 +464,9 @@ and the kanji down the right edge, Yuji Syuku emboldened, ink; the rear plain cr
 backing inside a 6 cm border of the banner's colour). Sponsors are `ENGLISH=漢字` (or
 just English); none given, `--count=N` (6) made-up ones from `sponsors.gd` `PRODUCTS`,
 picked by the seed. Fade in,
-hold, the lap (eased; its speed comes from `--length`, default 40 s), hold, fade out,
+hold, the lap (eased; its speed comes from `--length`, default 40 s; pulsed: everyone slows as each
+walker passes in front of the camera, `PULSE_*`, the quick speed fitted so the length holds; the
+first walker starts in front and one stands there at the end, `--pulse-log`), hold, fade out,
 `finished` (loops alone). Closed form in time (`set_time`, `set_show_time` for shows).
 The banners sway (`banner_sway.gd`): the cloth's middle line as two point masses from the
 crossbar (carried rigidly) with gravity, a bending spring, air drag (strong across the cloth),
@@ -481,8 +483,8 @@ figure and rig (`announcer_figure.gd`), kinematic: skin a random point on the wr
 gradient (`Style.memphis_skin`), cream robe, poses stand / move 1 / move 2 with the pole
 held to their right, `walk_pose(dist, dir, stride)` planting each foot as the other steps.
 By default (`--banners=posters`; `--banners=sponsors` or any `--flags` for the sponsors' banners above) they carry
-the league's posters as hanging scrolls on the crossbar (`unfurl_paper.gd`, unrolling one after another after the
-fade in, rolling up before the fade out): the world map's print (borderless and square, `--borderless`, 1.6x as wide: `POSTER_WIDE`), the English, kanji and picture banzuke, the ukiyo-e
+the league's posters as hanging scrolls on the crossbar (`unfurl_paper.gd`, each unrolling as its walker comes in front of the
+camera, rolling up staggered before the fade out): the world map's print (borderless and square, `--borderless`, 1.6x as wide: `POSTER_WIDE`), the English, kanji and picture banzuke, the ukiyo-e
 crowd banzuke (`ukiyoe_crowd.gd`) and the top of the order's ukiyo-e portrait, drawn
 off screen as the scene starts by `poster_pages.gd` (`make(kind)`, `made`); a `--shot` waits for them.
 
