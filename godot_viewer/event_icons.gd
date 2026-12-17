@@ -132,6 +132,8 @@ extends Node3D
 ##                     the assist's stacked on it
 ##   flex              the dummy's strength under the difficulty's `strength` dial, a flex icon
 ##                     filled to it beside B's head (flex_gauge.gd), under the weight gauge on lifts
+##   brace             the dummy's brace (strike, lift) as a rounded rectangle round B's hips,
+##                     thicker and deeper the harder it rights them, an arrow the way (brace_frame.gd)
 ##   capture           a translucent footprint on the ground at each wrestler's
 ##                     capture point (CoM + CoM velocity / omega: where a step
 ##                     would stop the body), toes along their heading, from the
@@ -159,6 +161,7 @@ const ReachGhosts = preload("res://reach_ghosts.gd")
 const DrillHelp = preload("res://drill_help.gd")
 const WeightGauge = preload("res://weight_gauge.gd")
 const FlexGauge = preload("res://flex_gauge.gd")
+const BraceFrame = preload("res://brace_frame.gd")
 const DoNot = preload("res://do_not.gd")
 const KnockStars = preload("res://knock_stars.gd")
 const Face = preload("res://face.gd")
@@ -307,6 +310,7 @@ var reach: Node3D       # reach_ghosts.gd: where the hands and feet are asked to
 var drill_help: Node3D  # drill_help.gd, if a strategy drill's helpers acted
 var weight: Node3D      # weight_gauge.gd, if a lift episode logged where B's weight is
 var flex: Node3D        # flex_gauge.gd, if the drill's dummy was weakened by the difficulty
+var brace: Node3D       # brace_frame.gd, if the dummy's brace was on
 var goal_spot: Node3D   # carries the moving ground target (the replay's "goal"), if any
 var _goal_at: Array = []    # per frame, world [x, z] or null
 var press_label: Label3D  # the overhead press's "N" label, beside its hand
@@ -428,6 +432,12 @@ func setup(data: Dictionary, bodies: Array) -> void:
 			flex = fg
 		else:
 			fg.free()
+		var bf := BraceFrame.new()
+		if bf.setup(data, bodies, Style.gyoji_robe(skins)):
+			add_child(bf)
+			brace = bf
+		else:
+			bf.free()
 		var spm := FootstepPlan.new()
 		if spm.setup(data, bodies, _material("foot", true), _material("x", true), _mesh(FLOOR), colour.call(prefixes[0])):
 			add_child(spm)
@@ -1559,6 +1569,8 @@ func update(t: float) -> void:
 		weight.update(t)
 	if flex:
 		flex.update(t)
+	if brace:
+		brace.update(t)
 	var dazed := {}
 	var won := {}
 	var pressed := {}

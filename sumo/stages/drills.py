@@ -893,7 +893,9 @@ class Drills(ShikiriStart, OpponentStage):
         """This frame's helpers, for the replay's "drill_help" rows (only keys that acted):
         "sticky" [l, r] (the sticky belt's part in each hold: Grip.sticky), "lift" (N, the lift
         assist's push up on B: DrillsAll), "beat" (helped strike's thrust clock: [drive_l,
-        drive_r, spot_l, spot_r], the spots world, before the thrust), "weak" (B weakened
+        drive_r, spot_l, spot_r], the spots world, before the thrust), "brace" (B's brace, DrillsAll._brace: [armed
+        share, its push / its cap] and, while it pushes, the way it pushes B's centre of mass [x, y], world:
+        back over the feet), "weak" (B weakened
         over its toes, _give_to_pull: the share of strength taken off its giving muscles, from 0.01;
         replays before 2026-12-16 have 1 while it was over a fifth of the way), and on every frame of a lift episode "carry" (shares of
         B's weight, strategies.SlotTracker._carry: [carried, all held up off their feet, assist
@@ -906,6 +908,11 @@ class Drills(ShikiriStart, OpponentStage):
         lift = float(getattr(self, "_assist_now", 0.0))
         if lift > 0.0:
             row["lift"] = round(lift, 1)
+        br = getattr(self, "_brace_now", None)
+        if br is not None:
+            # (the way it pushes B's centre of mass, back over the feet: n's horizontal turn, n = lean x up)
+            row["brace"] = [round(float(br[0]), 3), round(float(br[1]), 3)] + (
+                [round(float(br[2][1]), 3), round(float(-br[2][0]), 3)] if br[2] is not None else [])
         if self._beat is not None:
             drive, spots = self._beat
             row["beat"] = [int(drive[0]), int(drive[1]), spots[0].tolist(), spots[1].tolist()]
@@ -921,7 +928,7 @@ class Drills(ShikiriStart, OpponentStage):
     def help_meta(self, env):
         """The replay's "drill_help" besides its rows: helped (did any help act on the episode:
         the slot's help drawn on, `_helped`, a hold the sticky belt made or kept, or dodge's aim
-        beside A), type (the episode type), b_head, knees (B's head and shin bodies), b_weight
+        beside A), type (the episode type), b_head, b_pelvis, knees (B's head and shin bodies), b_weight
         (N), strength (the `strength` dial, B's muscles' share, only under 1: the viewer's flex
         gauge, flex_gauge.gd), and for dodge charge (world xy: B's start "from", its line "dir", A's start, the
         aim's offset beside A, m, signed, "kind": the runner's walk / run / lunge or "walker", the old
@@ -933,6 +940,7 @@ class Drills(ShikiriStart, OpponentStage):
         out = {"helped": bool(self._helped or acted or (rec is not None and rec[3] != 0.0)),
                "type": self.ep_type,
                "b_head": int(B.b["head"]),
+               "b_pelvis": int(B.b["pelvis"]),
                "a_head": int(env.me.b["head"]),
                "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                "b_weight": round(float(m.body_subtreemass[B.b["pelvis"]]) * 9.81, 1)}
@@ -2469,10 +2477,12 @@ class DrillsAll(Drills):
     _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
+    _brace_now = None                # the brace in the last physics step: (armed share, its push / its cap, n) (replay rows)
 
     def reset(self, env, rng):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
+        self._brace_now = None
         self._pull_now = 0.0
         self._pull_k = (float(self.pull_assist * clip(self.hand_hold_level(), 0.0, 1.0))
                         if self.ep_type in self.yank_types and self._helped else 0.0)
@@ -2834,6 +2844,7 @@ class DrillsAll(Drills):
         (`_brace`) in helped lift episodes and against the statue."""
         super().perturb(env, dt)
         self._assist_now = 0.0
+        self._brace_now = None
         if self._pull_k > 0.0:
             self._pull_help(env)
         if self.ep_type == "strike" and self.strike_brace > 0.0:
@@ -2932,6 +2943,7 @@ class DrillsAll(Drills):
         k = self.lift_brace * (self._brace_level() * self._brace_window(env) if level is None else level)
         if k <= 0.0:
             return
+        self._brace_now = (k / self.lift_brace, 0.0, None)     # armed; what it pushes, below
         d, m, B = env.data, env.model, env.opp
         from ..strategies import ground_force
         mg = B.body.mass * 9.81
@@ -2957,9 +2969,11 @@ class DrillsAll(Drills):
             return
         lo, hi = lean_range if lean_range is not None else self.lift_brace_lean
         k *= float(clip((hi - lean) / (hi - lo), 0.0, 1.0))
-        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), (cap if cap is not None else self.lift_brace_max) * mg)
+        top = (cap if cap is not None else self.lift_brace_max) * mg
+        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), top)
         if tq <= 0.0:
             return
+        self._brace_now = (self._brace_now[0], tq / top, n)
         if not self.brace_spread or (self.ep_type == "lift" and not self.lift_brace_spread):
             mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
             return

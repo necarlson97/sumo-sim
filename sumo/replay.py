@@ -370,13 +370,14 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # (godot_viewer/drill_help.gd): {helped (any help acted: the verdict's thumbs), type, b_head,
     # knees (B's head and shin bodies), b_weight (N), rows (per frame, null or {sticky [l, r]
     # (0 none, 1 latched or moved by the sticky belt, 2 held past where it would have torn),
-    # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), weak (the share of strength B gave, 0..1; 1 in replays before 2026-12-16),
+    # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), brace [armed share, push / its cap, (while pushing: the way it pushes, Godot [x, z])], weak (the share of strength B gave, 0..1; 1 in replays before 2026-12-16),
     # carry [carried, lift_share, my raw own share, assist share] on lift episodes' frames}), a_head (A's head body),
     # strength (B's muscles' share, the `strength` dial, when under 1), charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A), kind, speed (Drills.help_meta))}; only from a drill
     hmeta = env.stage.help_meta(env)
     if hmeta is not None:
         xz = lambda v: [round(float(v[0]), 4), round(float(-v[1]), 4)]   # noqa: E731
-        hd = {**hmeta, "b_head": hmeta["b_head"] - 1, "a_head": hmeta["a_head"] - 1, "knees": [k - 1 for k in hmeta["knees"]]}
+        hd = {**hmeta, "b_head": hmeta["b_head"] - 1, "a_head": hmeta["a_head"] - 1,
+              **({"b_pelvis": hmeta["b_pelvis"] - 1} if "b_pelvis" in hmeta else {}), "knees": [k - 1 for k in hmeta["knees"]]}
         if "charge" in hmeta:
             ch = hmeta["charge"]
             hd["charge"] = {"from": xz(ch["from"]), "dir": xz(ch["dir"]), "a_start": xz(ch["a_start"]), "aim": ch["aim"],
@@ -388,6 +389,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                 if r is not None and "beat" in r:
                     b = r["beat"]
                     r = {**r, "beat": [b[0], b[1], _pos(b[2]), _pos(b[3])]}
+                if r is not None and len(r.get("brace", ())) == 4:
+                    b = r["brace"]
+                    r = {**r, "brace": [b[0], b[1], *xz(b[2:])]}
                 if r is not None and "belt" in r:
                     r = {**r, "belt": [None if p is None else _pos(p) for p in r["belt"]]}
                 rows.append(r)
