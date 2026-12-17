@@ -3,8 +3,9 @@ extends Node
 ## (the kenshō parade's scrolls): each drawn once off screen, mipmapped, and
 ## handed over by `made`. Add this node, then `make(kind)` for each.
 ##
-##   "map"      the world map's print (world_map.tscn embedded, --paper) at the
-##              moment the rides have all filled in, before the zoom
+##   "map"      the world map's print, borderless and square (world_map.tscn
+##              embedded, --paper --borderless) at the moment the rides have all
+##              filled in, before the zoom
 ##   "banzuke"  the English text banzuke (text_banzuke.gd)
 ##   "kanji"    the kanji text banzuke
 ##   "picture"  the picture banzuke (picture_banzuke.gd, English)
@@ -54,10 +55,10 @@ func make(kind: String) -> void:
 			tex = await _grab(p.vp, 10)
 			p.queue_free()
 		"map":
-			var vp := _viewport(Vector2i(1600, 900))
+			var vp := _viewport(Vector2i(1400, 1400))
 			var m = load("res://world_map.tscn").instantiate()
 			m.embedded = true
-			m.show_args = PackedStringArray(["--paper"])
+			m.show_args = PackedStringArray(["--paper", "--borderless"])
 			vp.add_child(m)
 			await RenderingServer.frame_post_draw
 			if m.overlay:

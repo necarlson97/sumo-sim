@@ -465,7 +465,7 @@ gradient (`Style.memphis_skin`), cream robe, poses stand / move 1 / move 2 with 
 held to their right, `walk_pose(dist, dir, stride)` planting each foot as the other steps.
 By default (`--banners=posters`; `--banners=sponsors` or any `--flags` for the sponsors' banners above) they carry
 the league's posters as hanging scrolls on the crossbar (`unfurl_paper.gd`, unrolling one after another after the
-fade in, rolling up before the fade out): the world map's print, the English, kanji and picture banzuke, the ukiyo-e
+fade in, rolling up before the fade out): the world map's print (borderless and square, `--borderless`, 1.6x as wide: `POSTER_WIDE`), the English, kanji and picture banzuke, the ukiyo-e
 crowd banzuke (`ukiyoe_crowd.gd`) and the top of the order's ukiyo-e portrait, drawn
 off screen as the scene starts by `poster_pages.gd` (`make(kind)`, `made`); a `--shot` waits for them.
 
@@ -837,7 +837,7 @@ navy key plate for contours, hatching and the frame), each off register, wobbled
 and starved as `banzuke_ink` / `tegata`, and the overlay through `banzuke_ink.gdshader`. Started
 with `--paper` (no `--flat`) the print hangs as a hand scroll opening from the middle (`unfurl.gd` split), rolling up
 as each showing fades and opening on the next: the scene holds an embedded copy of itself drawn live (an embedded
-map never does this, so nothing nests); P, space and the arrows reach it.
+map never does this, so nothing nests); P, space and the arrows reach it. `--borderless` (with `--paper`) leaves the frame's rules off and frames the map's square alone (the parade's scroll).
 It reads `data/world/<seed>/` (default `data/world/canon.json`), made by Python
 (`sumo/worldgen.py` terrain, `sumo/worldnet.py` stables + subway):
 `.venv\Scripts\python.exe scripts\world_map.py --sheet 24` (contact sheet to pick from),

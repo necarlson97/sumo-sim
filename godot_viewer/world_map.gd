@@ -7,7 +7,9 @@ extends Node3D
 ##
 ## --paper (P toggles) shows the print instead of the live view: the map seen
 ## straight down as a riso sheet in spot inks (world_paper.gdshader), the
-## overlay through banzuke_ink.gdshader. Started with --paper (and no --flat),
+## overlay through banzuke_ink.gdshader. --borderless (with --paper): the map's
+## square alone, no rules round it, the camera framing exactly it (square in a
+## square viewport: the kenshō parade's scroll, poster_pages.gd). Started with --paper (and no --flat),
 ## the print hangs as a hand scroll opening from the middle (unfurl.gd "split"),
 ## rolling up as each showing fades and opening on the next: this scene then
 ## only holds the scroll, the map inside it a second, embedded copy (an embedded
@@ -91,6 +93,7 @@ var sheet: MeshInstance3D
 var props: Props
 var env: WorldEnvironment
 var paper := false
+var borderless := false            # --borderless: the print without its frame, framed to the map's edge
 var _scroll: Unfurl                # standalone --paper: the print as a scroll ...
 var _inner: Node3D                 # ... showing this, an embedded world_map
 var _ink_mat: ShaderMaterial
@@ -133,6 +136,8 @@ func _ready() -> void:
 			tunnel_args = arg.substr(9).split_floats(",")
 		elif arg == "--paper":
 			paper = true
+		elif arg == "--borderless":
+			borderless = true
 		elif arg.begins_with("--param="):
 			for kv in arg.substr(8).split(","):
 				var p := kv.split("=")
@@ -204,6 +209,7 @@ func _load() -> bool:
 		m.set_shader_parameter("map_size", MAP_SIZE)
 	terrain_mat.set_shader_parameter("rivers", rtex)
 	paper_mat.set_shader_parameter("rivers", rtex)
+	paper_mat.set_shader_parameter("frame_on", not borderless)
 	terrain_mat.set_shader_parameter("height_scale", HEIGHT)
 	terrain_mat.set_shader_parameter("texel", 1.0 / n)
 	ocean_mat.set_shader_parameter("map_size", MAP_SIZE)
@@ -321,10 +327,15 @@ func set_paper(on: bool) -> void:
 	overlay.paper = on
 
 
+## The ortho camera's view height on the print's overview.
+func _paper_size() -> float:
+	return MAP_SIZE if borderless else PAPER_SIZE
+
+
 ## How much nearer than the overview the camera is (1 there), for line widths.
 func zoom_scale() -> float:
 	if paper:
-		return PAPER_SIZE / maxf(cam.size, 1e-3)
+		return _paper_size() / maxf(cam.size, 1e-3)
 	return view_dist / maxf(cam.position.distance_to(cam_target), 1.0)
 
 
@@ -348,7 +359,7 @@ func _place_camera() -> void:
 	if paper:
 		target.y = 0.0
 		var yaw_p := lerpf(view_yaw, view_yaw + zoom_yaw * 0.5, z)
-		cam.size = lerpf(PAPER_SIZE, PAPER_ZOOM_SIZE, z)
+		cam.size = lerpf(_paper_size(), PAPER_ZOOM_SIZE, z)
 		cam.position = target + Vector3.UP * 300.0
 		cam.look_at(target, Vector3(sin(yaw_p), 0.0, -cos(yaw_p)))
 		cam_target = target

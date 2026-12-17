@@ -26,6 +26,7 @@ uniform float key_rough = 0.45;     // ... on the key plate's fine lines
 uniform float thin = 0.22;          // ink lost at most in the broad patches
 uniform float skip = 0.3;           // ... and in the fine specks
 uniform float frame_gap = 0.018;    // the frame's outer rule, beyond the map (map units)
+uniform bool frame_on = true;       // false: no rules (world_map.gd --borderless, the map's square alone)
 
 uniform vec3 paper : source_color = vec3(0.965, 0.937, 0.886);
 uniform vec3 ink_blue : source_color = vec3(0.384, 0.659, 0.898);     // riso cornflower
@@ -207,7 +208,7 @@ void fragment() {
 	float in_rule = 1.0 - smoothstep(0.0, fw * 1.2, abs(edge_d) - 0.7 / page_px);
 	float outer = edge_d + frame_gap;      // > 0 inside the outer rule
 	float out_rule = 1.0 - smoothstep(0.0, fw * 1.2, abs(outer) - 1.8 / page_px);
-	float frame = 0.9 * max(in_rule, out_rule);
+	float frame = frame_on ? 0.9 * max(in_rule, out_rule) : 0.0;
 	if (edge_d < 0.0)
 		col = paper;
 	key = max(key, frame);

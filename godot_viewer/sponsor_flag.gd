@@ -87,7 +87,8 @@ const CAM_DIST := 7.0          # m from the ring's centre
 const AIM := Vector3(0.0, 1.55, 0.0)
 const CAM_TURN := -0.55        # rad the camera drifts round over the scene (against the walkers)
 const COUNT := 6              # made-up sponsors when none are given
-const POSTER_W := 0.8          # m: a poster scroll at most this wide (a landscape one shorter instead)
+const POSTER_W := 0.8          # m: a poster scroll at most this wide (a landscape one shorter instead) ...
+const POSTER_WIDE := {"map": 1.6}    # ... times this for these (the map's square, shown large)
 const POSTER_STAGGER := 0.3    # s between one scroll unrolling and the next's
 
 @export var flags: PackedStringArray = PackedStringArray()    # "ENGLISH=漢字" or "ENGLISH" each
@@ -253,7 +254,7 @@ func _build_walkers() -> void:
 		fig.dress(_seed * 101 + i)
 		node.add_child(fig)
 		fig.blink_until(length + 10.0)
-		var pole := _build_poster(node) if banners == "posters" else _build_banner(node, flags[i], hues[(i + off) % hues.size()])
+		var pole := _build_poster(node, flags[i]) if banners == "posters" else _build_banner(node, flags[i], hues[(i + off) % hues.size()])
 		walkers.append({"node": node, "fig": fig, "pole": pole, "hinge": pole.get_node("Hinge"),
 			"a0": a_start + TAU * i / n, "phase": rng.randf() * TAU, "i": i, "kind": flags[i],
 			"paper": pole.get_node_or_null("Hinge/Paper")})
@@ -277,7 +278,8 @@ func _on_page(kind: String, tex: Texture2D) -> void:
 
 ## The pole and crossbar, with a hanging scroll (unfurl_paper.gd) under the bar,
 ## its page to come (_on_page). Returns the pole node.
-func _build_poster(parent: Node3D) -> Node3D:
+func _build_poster(parent: Node3D, kind: String) -> Node3D:
+	var w: float = POSTER_W * float(POSTER_WIDE.get(kind, 1.0))
 	var pole := Node3D.new()
 	parent.add_child(pole)
 	var stick := MeshInstance3D.new()
@@ -290,15 +292,15 @@ func _build_poster(parent: Node3D) -> Node3D:
 	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + HINGE_OUT)
 	pole.add_child(hinge)
 	var bar := MeshInstance3D.new()
-	bar.mesh = Style.round_cylinder(POLE_R * 0.8, POSTER_W + 2.0 * BAR_OUT, 0.0, 8)
+	bar.mesh = Style.round_cylinder(POLE_R * 0.8, w + 2.0 * BAR_OUT, 0.0, 8)
 	bar.material_override = Style.toon(POLE_COLOR)
 	bar.rotation.z = PI * 0.5
 	hinge.add_child(bar)
 	var paper := UnfurlPaper.new()
 	paper.name = "Paper"
 	paper.style = "kakejiku"
-	paper.page_height = CLOTH.y
-	paper.max_width = POSTER_W
+	paper.page_height = maxf(CLOTH.y, w)
+	paper.max_width = w
 	paper.top_stick = false        # the crossbar holds it
 	paper.visible = false          # till its page is drawn
 	paper.refit.connect(func(): paper.position = Vector3(0.0, -paper.page.y * 0.5 - POLE_R, POLE_R))
