@@ -5,7 +5,7 @@ stables and monikers, written to data/wrestlers/ and data/stables/.
   python scripts/make_roster.py --seed 7 --force  # replace the whole roster
   python scripts/make_roster.py --show            # print the current roster
   python scripts/make_roster.py --fill --seed 7   # give existing wrestlers any fields added since
-                                                  # (starting_age, sim_years, injuries, handedness)
+                                                  # (born, debut, injuries, handedness)
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def show(wrestlers: dict, tags: dict, stables: dict):
         print(f"\n{stables[sid]['name'] if sid in stables else sid}")
         for w in members:
             t = w["tags"]
-            print(f"  {w['shikona']:<26} {roster.age(w):4.1f} y {w['height_cm']:5.1f} cm {w['weight_kg']:5.1f} kg  "
+            print(f"  {w['shikona']:<26} {roster.age(w):3d} y {w['height_cm']:5.1f} cm {w['weight_kg']:5.1f} kg  "
                   f"{tags[t['height']]['name']:<8} {tags[t['weight']]['name']:<8} "
                   f"{' + '.join(tags[s]['name'] for s in t['special']):<36} rank {w.get('rank') or '-'}")
 
@@ -52,8 +52,6 @@ def main():
         roster.assign_handedness(rng, ws)
         for w in ws:
             w.setdefault("injuries", [])
-            if not w.get("sim_years"):      # basho already fought count too
-                w["sim_years"] = round(len(w.get("history", [])) / roster.BASHO_PER_YEAR, 4)
             roster.save("wrestlers", w)
         show(existing, roster.load_tags(), roster.load_stables())
         return

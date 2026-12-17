@@ -279,7 +279,7 @@ func _info_body(w: Dictionary, stable: Dictionary, id: String, hue: Color, meta:
 	var stable_col := Color(belt[0], belt[1], belt[2]) if belt.size() == 3 else hue.darkened(0.25)
 	st.add_child(_stable_dot(str(w.get("stable", "")), stable_col))
 	st.add_child(Style.label(str(stable.get("name", "No stable")), 14, Style.INK_SOFT, 700))
-	if w.has("starting_age"):
+	if w.has("born") or w.has("starting_age"):
 		st.add_child(Style.label("·", 14, Style.GRAY_3, 800))
 		var led = Ledger.shared()      # their canon age on the replay's day (canon_time.gd)
 		var age := Style.label("%d yrs" % led.cal.age_at(id, w, led.at_meta(meta)), 14, Style.INK_SOFT, 700)

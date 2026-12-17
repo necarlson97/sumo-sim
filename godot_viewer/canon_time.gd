@@ -166,7 +166,7 @@ static func nth_weekday(y: int, m: int, wd: int, k: int) -> int:
 	return first + posmod(wd - weekday(first), 7) + 7 * (k - 1)
 
 
-## No "born" anywhere: starting_age years before 0-01-01, on a day of the year
+## No "born" anywhere (old files): starting_age years before 0-01-01, on a day of the year
 ## from the id (sum of its code points x 37, mod 365).
 static func birth_fallback(wid: String, starting_age: float) -> int:
 	var s := 0
@@ -239,6 +239,17 @@ func born(wid: String, w: Dictionary) -> int:
 
 func age_at(wid: String, w: Dictionary, t: Vector2) -> int:
 	return years_between(born(wid, w), int(t.x))
+
+
+## Day number wrestler `wid` (file `w`) joined the makuuchi on: the calendar's
+## "debuts", else the file's "debut", else 1 January of first_year (the founding).
+func debut(wid: String, w: Dictionary) -> int:
+	var debuts: Dictionary = data.get("debuts", {})
+	if debuts.has(wid):
+		return parse(str(debuts[wid]))
+	if w.has("debut"):
+		return parse(str(w["debut"]))
+	return days_from_civil(int(defaults["first_year"]), 1, 1)
 
 
 func events() -> Array:

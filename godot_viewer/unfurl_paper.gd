@@ -12,7 +12,12 @@ extends Node3D
 ## Styles (`STYLES`): "kakejiku" a hanging scroll, unrolling downward from a top
 ## stick (`top_stick`), a wooden rod with knobs at the roll's core; "makimono" a
 ## hand scroll, unrolling rightward; "split" a hand scroll from the middle out
-## both ways; "curl" one loose curl springing flat (a card, a tegata). `wear`
+## both ways; "scroll" split's two rolls held open on a window of a page longer
+## than the view (the canon timeline): the texture is the window plus `scroll_pad`
+## m each side (what shows on the rolls), and `roll_l` / `roll_r` m more paper are
+## wound on each roll, so scrolling (the page source drawing a later window, the
+## viewer setting the rolls) feeds one roll and draws off the other;
+## "curl" one loose curl springing flat (a card, a tegata). `wear`
 ## (0..1) frays the edges: a crisp cut wobbled by low-detail noise, bites, tears.
 ##
 ## Timing, closed form: progress_at(t, open_at[, close_at]) unrolls from
@@ -29,6 +34,8 @@ const STYLES := {
 	"makimono": {"axis": 1, "split": false, "core": 0.012, "thickness": 0.0025, "rods": true,
 		"top": false, "duration": 2.0, "settle": 0.015},
 	"split": {"axis": 1, "split": true, "core": 0.011, "thickness": 0.0025, "rods": true,
+		"top": false, "duration": 1.6, "settle": 0.015},
+	"scroll": {"axis": 1, "split": true, "scroll": true, "core": 0.011, "thickness": 0.0009, "rods": true,
 		"top": false, "duration": 1.6, "settle": 0.015},
 	"curl": {"axis": 1, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
 		"top": false, "duration": 0.7, "settle": 0.0},
@@ -68,6 +75,17 @@ var max_width := 0.0                   # m: the page no wider than this (shorter
 var top_stick := true                  # a kakejiku's top stick (off where something else holds it: a crossbar)
 var rod_scale := 1.0                   # the rods and knobs' thickness
 var overrides := {}                    # shader uniform -> value, on top of the style
+var scroll_pad := 0.0                  # m: "scroll": the texture's margin past each side of the window
+var roll_l := 0.0:                     # m: "scroll": paper wound on the left roll beyond the pad
+	set(v):
+		roll_l = v
+		if _mat:
+			_place()
+var roll_r := 0.0:
+	set(v):
+		roll_r = v
+		if _mat:
+			_place()
 
 var page := Vector2(0.75, 1.0)         # m, as fitted
 var cfg := {}                          # the style's STYLES entry
@@ -148,6 +166,7 @@ func _fit() -> void:
 		"page": page, "axis": axis, "split": cfg["split"], "core": core,
 		"thickness": cfg["thickness"], "mount": m, "mount_color": mount_color,
 		"back": back_color, "progress": progress,
+		"scroll": cfg.get("scroll", false), "pad": scroll_pad,
 	}
 	for k in overrides:
 		u[k] = overrides[k]
@@ -209,6 +228,16 @@ func _place() -> void:
 	var f := clampf(progress, 0.0, 1.0) * L
 	var h: float = _mat.get_shader_parameter("thickness")
 	var rf := sqrt(core * core + h * (L - f) / PI)
+	if cfg.get("scroll", false):
+		_mat.set_shader_parameter("roll_l", roll_l)
+		_mat.set_shader_parameter("roll_r", roll_r)
+		var w := page.x / 2.0 - scroll_pad
+		f = clampf(progress, 0.0, 1.0) * w
+		for i in _rods.size():
+			var side := -1.0 if i == 0 else 1.0
+			var rr := sqrt(core * core + h * (w - f + scroll_pad + (roll_l if i == 0 else roll_r)) / PI)
+			_rods[i].position = Vector3(side * f, 0, rr)
+		return
 	for i in _rods.size():
 		var dir := Vector3(0, -1, 0) if axis == 0 else Vector3(1, 0, 0)
 		var start := Vector3(0, page.y / 2.0, 0) if axis == 0 else Vector3(-page.x / 2.0, 0, 0)

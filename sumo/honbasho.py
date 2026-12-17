@@ -345,9 +345,9 @@ def next_banzuke(banzuke: dict, result: dict, wrestlers: dict, log=print) -> dic
 
 
 def record_history(result: dict, wrestlers: dict):
-    """Add the basho to each wrestler's history; a basho's worth of sim_years passes."""
+    """Add the basho to each wrestler's history (ages follow from their "born"
+    dates through the calendar: nothing to count up)."""
     for wid, label in result["banzuke"].items():
-        roster.add_sim_years(wrestlers[wid])
         r = result["records"][wid]
         wrestlers[wid]["history"].append({"basho": result["basho"], "rank": label, "wins": r["wins"],
                                           "losses": r["losses"], "draws": r["draws"],

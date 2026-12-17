@@ -86,12 +86,13 @@ const STYLE_MIN_WINS := 8
 const STYLE_SECOND := 0.6
 const STRIKER_SHARE := 0.2
 const STRIKER_MIN_BOUTS := 10
-const START_AGE := 24.0
 
 
-## Age now in years (starting_age + sim_years).
-static func age(w: Dictionary) -> float:
-	return float(w.get("starting_age", START_AGE)) + float(w.get("sim_years", 0.0))
+## Age in whole years at canon instant `t` (default: the ledger's now()),
+## from their "born" date (canon_time.gd): ages are never stored.
+static func age(id: String, t = null) -> int:
+	var led = load("res://canon_ledger.gd").shared()
+	return led.age_at(id, led.now() if t == null else t)
 
 
 ## Every wrestler file, id -> dict.

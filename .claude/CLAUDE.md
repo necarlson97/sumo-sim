@@ -1082,7 +1082,10 @@ off a snapshot repeat.
 
 ## Canon time, measurements and conditions
 
-When things happened in the story is apart from when they were simulated. Events
+When things happened in the story is apart from when they were simulated. Nothing
+time-dependent is stored as a running number: a wrestler file has `born` and `debut`
+dates (the old `starting_age` / `sim_years` are gone; ages are worked out at any instant),
+and the story's present is the calendar's `today` (unset: just after the latest basho). Events
 keep sim keys (basho, day, bout index); `data/canon/calendar.json` maps them to
 dates (year 0 the league's first; defaults: six basho a year, odd months, starting
 the second Sunday; per basho `start`, `name`, `omit`, `days` swaps, `slots` moves a
@@ -1113,6 +1116,24 @@ injuries and ages and `wraps.gd areas_now` use it. Change one side, change the
 other and run `.venv\Scripts\python.exe scripts\canon_check.py [--replays GLOB...]`
 (both answer a fixture, and with --replays real replays' conditions and slides;
 exits 1 on a difference).
+
+**The canon timeline**, `res://timeline.tscn` (`timeline_viewer.gd`; the layout is
+`canon_timeline.gd`, derived on load from the ledger, calendar and files, nothing stored):
+time left to right by month, basho banded on the axis with their host's icon, and lines held
+level in slots that swap in an S-bend when a banzuke takes effect (13 days before day 1; the
+riser drawn over): **stables** (7 thick lines by the mean banzuke place of their members) or
+**wrestlers** (one line each in their colour, slotted by banzuke place, from debut or their first
+banzuke to a calendar `retire...` / `death...` event or a banzuke without them). Bubbles are
+events (birth, debut, host, yusho, host + yusho as one, promotion / demotion, kinboshi, joint
+injury, retirement, calendar notes), merged with a count when they would overlap; hover a bubble
+or line. Everything stops at today, running lines fading after it, nothing later shown unless
+`--future` (F). It is drawn on a hand scroll (unfurl.gd style "scroll": the two rolls hold the
+canon either side of the window, their girth following the scroll; `--flat` draws it straight).
+`-- [--view=stables|wrestlers] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]
+[--months=M] [--flat] [--shot=F:\abs\out.png [--hover=X,Y]]`; wheel / drag scroll, ctrl+wheel or
++ - zoom, Home today, Tab / V view. `--demo` is a made-up canon (`canon_timeline_demo.gd`, a retiree
+and a newcomer included) for while the real one has no basho. A new kind of event is a function in
+canon_timeline.gd's `_init` list.
 
 ## Sound
 

@@ -34,10 +34,23 @@ The calendar (every key optional):
              index that day) another slot (any number, -1 to go first, 2.5 to sit
              between the 3rd and 4th).
   "births":  {"wrestler_id": "Y-MM-DD"} overrides a wrestler file's "born", which
-             overrides the fallback: starting_age years before 0-01-01, on a
-             day of the year from the id (birth_fallback).
+             overrides the fallback (old files): starting_age years before
+             0-01-01, on a day of the year from the id (birth_fallback).
+  "debuts":  {"wrestler_id": "Y-MM-DD"} overrides a wrestler file's "debut" (the
+             day they joined the makuuchi), which overrides the fallback: 1
+             January of first_year, the league's founding.
   "events":  [{"date": "Y-MM-DD", "what": "...", "who": ["id", ...]}] canon-only
-             happenings (a retirement, a death).
+             happenings: "what" starting "retire" or "death" ends a wrestler's
+             time in the league (the timeline viewer reads them so); anything
+             else is shown as told.
+  "today":   "Y-MM-DD", the story's present: what cards, the timeline viewer
+             and the like open on and count up to. Unset, it follows the sim: the
+             morning after the latest basho with a result file, else the first
+             basho's first morning (Calendar.today, canon_ledger.gd now()).
+
+Nothing time-dependent about a wrestler is stored as a number that has to be
+kept up: their age comes from "born", their time in the league from "debut"
+(and a retirement or death event), so moving a date moves everything after it.
 
 Injuries and the like are conditions (sumo/conditions.py): derived from the
 bouts' measurements at their instants here, never stored.
@@ -243,6 +256,29 @@ class Calendar:
 
     def age_at(self, wid: str, w: dict, t: tuple) -> int:
         return years_between(self.born(wid, w), t[0])
+
+    def debut(self, wid: str, w: dict) -> int:
+        """Day number wrestler `wid` (file `w`) joined the makuuchi on."""
+        if wid in self.data.get("debuts", {}):
+            return parse(self.data["debuts"][wid])
+        if "debut" in w:
+            return parse(w["debut"])
+        return days_from_civil(self.defaults["first_year"], 1, 1)
+
+    def today(self, results_dir: str | None = None) -> int:
+        """The story's present (a day number): the calendar's "today", else the
+        morning after the latest (not omitted) basho with a result file
+        (data/honbasho/basho_NNN.json), else the first basho's first day. As
+        canon_ledger.gd now(), which also counts basho known only from histories."""
+        if "today" in self.data:
+            return parse(self.data["today"])
+        d = results_dir or os.path.join(DATA_DIR, "honbasho")
+        fought = [int(f[6:-5]) for f in (os.listdir(d) if os.path.isdir(d) else [])
+                  if f.startswith("basho_") and f.endswith(".json") and f[6:-5].isdigit()]
+        fought = [b for b in fought if not self.omitted(b)]
+        if not fought:
+            return self.basho_start(1)
+        return self.day(max(fought), BASHO_DAYS) + 1
 
     def events(self) -> list[dict]:
         return list(self.data.get("events", []))

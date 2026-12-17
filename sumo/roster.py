@@ -8,7 +8,8 @@
                             hue (0..1), master (the stablemaster's english name, + _kanji),
                             arena (its hall, + _kanji; the hosts rotate, banzuke_data.gd host)
   data/kanji.json           kanji for every moniker word (shikona_kanji)
-  data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, age (starting_age + sim_years),
+  data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, born and debut (canon dates,
+                            "Y-MM-DD": ages are always worked out from them, sumo/canon_time.py),
                             size, skin, tags, face (eyes, mouth),
                             body hair (a style from assets/body_hair; no key: none),
                             handedness ("right" / "left", for their tegata print),
@@ -31,6 +32,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from . import canon_time
 from .athlete import Athlete, Modifiers, apply_effect, body_for
 from .config import PopulationConfig
 
@@ -360,7 +362,7 @@ OUTTIE_SHARE = 0.10   # of people with an outie belly button (the rest are innie
 LEFT_SHARE = 0.10     # of people who are left-handed
 BODY_HAIR_SHARE = 0.25   # of wrestlers with back hair, split evenly over the styles
 BODY_HAIR_DIR = os.path.join(os.path.dirname(DATA_DIR), "assets", "body_hair")
-# age at the first basho: normal, median 24, kept to 17..30 (makuuchi debuts run
+# age at debut: normal, median 24, kept to 17..30 (makuuchi debuts run
 # early 20s, the odd teenager, a few late starters out of university / amateur ranks)
 START_AGE = {"median": 24.0, "sd": 3.0, "min": 17, "max": 30}
 BASHO_PER_YEAR = 6
@@ -373,26 +375,33 @@ def draw_starting_age(rng) -> int:
             return a
 
 
-def age(w: dict) -> float:
-    """Wrestler file `w`'s age now, in years."""
-    return w.get("starting_age", START_AGE["median"]) + w.get("sim_years", 0.0)
+def age(w: dict, day: int | None = None) -> int:
+    """Wrestler file `w`'s age in whole years on canon day `day` (default: the
+    calendar's today, canon_time.Calendar.today)."""
+    cal = canon_time.calendar()
+    return canon_time.years_between(cal.born(w["id"], w), cal.today() if day is None else day)
 
 
-def add_sim_years(w: dict, years: float = 1.0 / BASHO_PER_YEAR):
-    """Time passes for `w`: one basho's worth by default."""
-    w["sim_years"] = round(w.get("sim_years", 0.0) + years, 4)
-
-
-def assign_ages(rng, wrestlers: list[dict]):
-    """Give every wrestler without one a starting_age (and sim_years 0), placed
-    after "stable"."""
+def assign_ages(rng, wrestlers: list[dict], debut: str = "0-01-01"):
+    """Give every wrestler without one a "born" date (a starting age drawn from
+    START_AGE, years before their debut, on a day of the year from the id) and a
+    "debut" (the day they joined the makuuchi), placed after "stable". A file
+    still carrying the old "starting_age" keeps the birthday it implied."""
     for w in wrestlers:
-        if "starting_age" in w:
+        if "born" in w and "debut" in w:
             continue
-        items = [(k, v) for k, v in w.items() if k != "sim_years"]
+        d0 = canon_time.parse(w.get("debut", debut))
+        if "born" in w:
+            born = w["born"]
+        elif "starting_age" in w:
+            born = canon_time.fmt(canon_time.birth_fallback(w["id"], w["starting_age"]))
+        else:
+            y = canon_time.civil_from_days(d0)[0] - draw_starting_age(rng)
+            born = canon_time.fmt(canon_time.birth_fallback(w["id"], -y))
+        items = [(k, v) for k, v in w.items() if k not in ("starting_age", "sim_years", "born", "debut")]
         at = next((j + 1 for j, (key, _) in enumerate(items) if key == "stable"), len(items))
         w.clear()
-        w.update(items[:at] + [("starting_age", draw_starting_age(rng)), ("sim_years", 0.0)] + items[at:])
+        w.update(items[:at] + [("born", born), ("debut", canon_time.fmt(d0))] + items[at:])
 
 # The wrestlers' Memphis skin hues (godot_viewer/style.gd MEMPHIS_SKIN, kept the same): a new
 # wrestler's "skin_rgb" is a point along it, which the viewer draws as is.

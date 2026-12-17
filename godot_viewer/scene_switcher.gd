@@ -142,6 +142,8 @@ func _build_entries() -> Array:
 	add.call("Viewers", "Policy showcase: play", "policy_showcase.tscn", [], "The ladder's best policy under your control (starts scripts/showcase.py).")
 	add.call("Viewers", "Policy showcase: rung", "policy_showcase.tscn", ["--mode=rung"], "The current rung's own command.")
 	add.call("Viewers", "Training montage", "training_montage.tscn")
+	add.call("Viewers", "Canon timeline", "timeline.tscn", [], "Stables and wrestlers through the canon, up to today (Tab: the other view).")
+	add.call("Viewers", "Canon timeline: demo", "timeline.tscn", ["--demo"], "A made-up canon of 12 basho, for while the real one has none.")
 	add.call("Posters & shows", "World map", "world_map.tscn")
 	add.call("Posters & shows", "World map: print", "world_map.tscn", ["--paper"])
 	add.call("Posters & shows", "Banzuke (English)", "text_banzuke.tscn")

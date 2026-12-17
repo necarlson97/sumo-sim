@@ -20,6 +20,14 @@ uniform vec2 page = vec2(0.75, 1.0);       // m: the whole sheet, mount included
 uniform float progress = 1.0;              // 0 rolled up .. 1 flat
 uniform int axis = 0;                      // 0 unrolls downward, 1 rightward
 uniform bool split = false;                // from the middle out, two rolls
+// Scroll (split's two rolls, held open on a window of a long page): the mesh and
+// art run `pad` m past each side of the window (the rolls' visible turns), and
+// each roll holds that much more paper again (roll_l, roll_r m: the rest of the
+// page, wound on), so its radius follows how far the page is scrolled.
+uniform bool scroll = false;
+uniform float pad = 0.0;
+uniform float roll_l = 0.0;
+uniform float roll_r = 0.0;
 uniform float core = 0.012;                // m: the roll's innermost radius (the rod's)
 uniform float thickness = 0.003;           // m: paper, layer to layer
 uniform vec3 paper : source_color = vec3(0.984, 0.973, 0.953);   // under the art (Style.PAPER)
@@ -57,12 +65,20 @@ void vertex() {
 		dir *= side;
 	}
 	float f = clamp(progress, 0.0, 1.0) * L;        // how much lies flat
+	if (scroll) {      // page.x is the window plus a pad each side; s from the window's middle
+		float side = c < 0.5 ? -1.0 : 1.0;
+		float w = 0.5 * page.x - pad;
+		s = abs(c - 0.5) * page.x;
+		L = w + pad + (side < 0.0 ? roll_l : roll_r);   // this side's paper: flat half, pad, the rest wound
+		f = clamp(progress, 0.0, 1.0) * w;
+		dir = vec3(side, 0.0, 0.0);
+	}
 	vec3 n = vec3(0.0, 0.0, 1.0);
 	vec3 pos = flat_pos;
 	if (s > f) {
 		float h = max(thickness, 1e-6);
 		float qf = L - f;                           // the roll's whole length
-		float q = L - s;
+		float q = max(L - s, 0.0);
 		float rf = sqrt(core * core + h * qf / PI);
 		float r = sqrt(core * core + h * q / PI);
 		float a = 2.0 * qf / (core + rf) - 2.0 * q / (core + r);   // round from where it leaves the flat

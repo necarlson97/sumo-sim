@@ -33,7 +33,8 @@ func _init() -> void:
 		out["instants"].append(null if not CanonTime.is_valid(t) else [CanonTime.fmt(int(t.x)), _slot(t.y)])
 	for id in f["wrestlers"]:
 		var w: Dictionary = f["wrestlers"][id]
-		out["births"].append([CanonTime.fmt(cal.born(id, w)), cal.age_at(id, w, CanonTime.start_of(CanonTime.parse(f["age_on"])))])
+		out["births"].append([CanonTime.fmt(cal.born(id, w)), cal.age_at(id, w, CanonTime.start_of(CanonTime.parse(f["age_on"]))),
+			CanonTime.fmt(cal.debut(id, w))])
 	var results := {}
 	for b in f["results"]:
 		results[int(b)] = f["results"][b]

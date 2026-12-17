@@ -48,6 +48,7 @@ var play_from := 0.0                   # set_time's clock when the current play 
 var furling := false
 
 var source: SubViewport               # set_page()'s: the page drawn live
+var scroll_reach := 0.06               # m: "scroll": room framed for each roll past the window
 # The view, on top of the fitted one (the flat page filling it): orbit round the
 # page's centre, zoom (2: twice as close), pan (m, in the view's plane). place_view().
 var view_yaw := 0.0
@@ -218,6 +219,8 @@ func _frame() -> void:
 		if not cfg["split"]:
 			shift = Vector2(0.0, -reach / 2.0) if axis == 0 else Vector2(reach / 2.0, 0.0)
 	var box := paper.page + extra
+	if cfg.get("scroll", false):     # the window and its two rolls, not the pads
+		box.x = paper.page.x - 2.0 * paper.scroll_pad + 2.0 * scroll_reach
 	var need_h := maxf(box.y, box.x * vs.y / maxf(vs.x, 1.0)) * MARGIN
 	_home_look = Vector3(shift.x, shift.y, 0.0)
 	_home_dist = need_h / 2.0 / half_v
@@ -239,6 +242,35 @@ func place_view() -> void:
 	var look := _home_look + b.x * view_pan.x + b.y * view_pan.y
 	_cam.position = look + off
 	_cam.look_at(look, Vector3.UP)
+
+
+## The page texture's pixel under screen point `p` (this Control's coordinates),
+## on the paper's plane as it lies flat (the flat part's: on a roll it is off);
+## Vector2(-1, -1) off the page.
+func page_point(p: Vector2) -> Vector2:
+	if _cam == null or texture == null:
+		return Vector2(-1, -1)
+	var vp_p := p * Vector2(_vp.size) / size
+	var o := _cam.project_ray_origin(vp_p)
+	var d := _cam.project_ray_normal(vp_p)
+	var plane := Plane(paper.global_transform.basis.z, paper.global_position)
+	var hit = plane.intersects_ray(o, d)
+	if hit == null:
+		return Vector2(-1, -1)
+	var l: Vector3 = paper.to_local(hit)
+	var uv := Vector2(l.x / paper.page.x + 0.5, 0.5 - l.y / paper.page.y)
+	if uv.x < 0.0 or uv.x > 1.0 or uv.y < 0.0 or uv.y > 1.0:
+		return Vector2(-1, -1)
+	return uv * Vector2(texture.get_width(), texture.get_height())
+
+
+## Where page texture pixel `px` lies on screen (this Control's coordinates), flat.
+func screen_point(px: Vector2) -> Vector2:
+	if _cam == null or texture == null:
+		return px
+	var uv := px / Vector2(texture.get_width(), texture.get_height())
+	var l := Vector3((uv.x - 0.5) * paper.page.x, (0.5 - uv.y) * paper.page.y, 0.0)
+	return _cam.unproject_position(paper.to_global(l)) * size / Vector2(_vp.size)
 
 
 func reset_view() -> void:

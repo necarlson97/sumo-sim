@@ -79,6 +79,7 @@ FIXTURE = {
                         "slots": {"1": {"1": -1}}},
                   "3": {"omit": True}},
         "births": {"newt": "-23-02-01"},
+        "debuts": {"crab": "0-03-15"},
     },
     "conditions": COND_DEFS,
     "dates": ["0-01-01", "-1-12-31", "-23-02-01", "-400-02-29", "1-03-01", "2-02-29", "-100-03-01", "99-12-31"],
@@ -92,7 +93,7 @@ FIXTURE = {
                              {"basho": 2, "rank": "M2W", "wins": 1, "losses": 3, "draws": 0},
                              {"basho": 3, "rank": "M1W", "wins": 1, "losses": 0, "draws": 0}]},
         "crab": {"starting_age": 30.4, "history": [{"basho": 1, "rank": "M1W", "wins": 1, "losses": 1, "draws": 1}]},
-        "eel": {"starting_age": 20, "born": "-19-12-31",
+        "eel": {"starting_age": 20, "born": "-19-12-31", "debut": "-1-06-01",
                 "history": [{"basho": 1, "rank": "M2E", "wins": 2, "losses": 1, "draws": 0},
                             {"basho": 4, "rank": "M1E", "wins": 9, "losses": 6, "draws": 0}]},
     },
@@ -172,7 +173,8 @@ def python_answers(f) -> dict:
         t = cal.instant(b, d, None if i < 0 else i)
         out["instants"].append(None if t is None else [ct.fmt(t[0]), slot(t[1])])
     for wid, w in f["wrestlers"].items():
-        out["births"].append([ct.fmt(cal.born(wid, w)), cal.age_at(wid, w, ct.start_of(ct.parse(f["age_on"])))])
+        out["births"].append([ct.fmt(cal.born(wid, w)), cal.age_at(wid, w, ct.start_of(ct.parse(f["age_on"]))),
+                              ct.fmt(cal.debut(wid, w))])
     known = sorted({int(b) for b in f["results"]} | {int(b) for b in f["calendar"].get("basho", {})}
                    | {h["basho"] for w in f["wrestlers"].values() for h in w.get("history", [])})
 
