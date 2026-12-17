@@ -355,9 +355,13 @@ d = v.drive()
 ps = {{f['id'] for f in v._list(d, "mimeType='{{}}' and name='sumo-sim'".format(v.FOLDER))}}
 fs = [f for f in v._list(d, "mimeType='{{}}' and name='{DRIVE_FOLDER}'".format(v.FOLDER)) if f['parents'][0] in ps]
 if not fs: sys.exit('No Drive folder sumo-sim/{DRIVE_FOLDER} shared with the service account')
+newest = {{}}                                     # two drawings of one name (a rename): the newest wins
 for g in v.folder_files(d, fs[0]['id']):
     if g['mimeType'] != 'application/vnd.google-apps.drawing': continue
     name = v.slug(g['name']).replace('-', '_')
+    if name in newest: print('! two drawings named', name, '- keeping the newer')
+    if name not in newest or g['modifiedTime'] > newest[name]['modifiedTime']: newest[name] = g
+for name, g in sorted(newest.items()):
     # the export link, not files.export: that refuses anything over 10 MB (an embedded reference print)
     link = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']['image/svg+xml']
     resp, data = d._http.request(link)
