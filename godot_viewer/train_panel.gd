@@ -238,7 +238,7 @@ const EFFECTORS := ["hand L", "hand R", "foot L", "foot R", "head"]
 var train: Dictionary = {}
 var training: Dictionary = {}
 var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
-var side_bars: Array = []      # live only: one-off schedules the run is in (train_info.side_bars)
+var side_bars: Array = []      # live only: one-off schedules the run is in, the running A/B's (train_info.side_bars)
 var pick_rungs := false        # live only: ladder rungs can be clicked (rung_picked); set before setup()
 var gate_type := ""            # the episode type the gate block shows ("" all: the mix the gate judges); meta "goal"
 var shown_stage := ""          # the stage this replay is of (meta "stage"; a past rung's when live.py shows one)
@@ -389,7 +389,7 @@ func _card() -> PanelContainer:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(name_row)
 	name_row.add_child(Style.label(str(training.get("run", "?")), 16, Style.INK, 800))
-	if not chunk.is_empty() or not side_bars.is_empty():
+	if not chunk.is_empty() or side_bars.any(func(sb): return str(sb.get("label", "")) == ""):
 		name_row.add_child(_progress_bars())
 	var steps = training.get("steps")
 	var saved = training.get("saved")
@@ -399,6 +399,13 @@ func _card() -> PanelContainer:
 	col.add_child(Style.label(sub, 11, Style.INK_SOFT, 700))
 	if not chunk.is_empty():
 		col.add_child(_chunk_label())
+	for sb in side_bars:          # a labelled side bar (the A/B's): its line of text, its bar full width under it
+		if str(sb.get("label", "")) != "":
+			var sl := Style.label(str(sb["label"]), 11, Style.INK_SOFT, 700)
+			sl.mouse_filter = Control.MOUSE_FILTER_PASS
+			sl.tooltip_text = str(sb.get("tip", ""))
+			col.add_child(sl)
+			col.add_child(_side_bar(sb))
 
 	var evals: Array = training.get("evals", [])
 	var gate = training.get("gate")
@@ -1401,7 +1408,8 @@ An estimate: the rate changes with whatever else the machine is running."
 
 ## Live: small bars beside the run's name, the chunk underway and the rung's
 ## step budget (where the ladder calls it: stops for a human look without a pass),
-## then any side bars (one-off schedules the run is in, e.g. the body's humanization).
+## then any side bars without a label (one-off schedules the run is in, e.g. the body's humanization; labelled
+## ones, the running A/B's, sit full width under their own line).
 func _progress_bars() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
@@ -1411,11 +1419,15 @@ func _progress_bars() -> Control:
 	if not chunk.is_empty():
 		_chunk_bars(box)
 	for sb in side_bars:
-		var bar := _mini_bar(float(sb.get("frac", 0.0)), _bar_color(str(sb.get("color", "mint"))),
-			str(sb.get("tip", "")))
-		bar.ticks = sb.get("ticks", [])
-		box.add_child(bar)
+		if str(sb.get("label", "")) == "":     # (labelled ones go under their line: _card)
+			box.add_child(_side_bar(sb))
 	return box
+
+
+func _side_bar(sb: Dictionary) -> MiniBar:
+	var bar := _mini_bar(float(sb.get("frac", 0.0)), _bar_color(str(sb.get("color", "mint"))), str(sb.get("tip", "")))
+	bar.ticks = sb.get("ticks", [])
+	return bar
 
 
 func _chunk_bars(box: VBoxContainer) -> void:

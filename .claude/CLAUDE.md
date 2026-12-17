@@ -45,7 +45,8 @@ the ladder (one-offs) are read from the `run_info.json`
 train.py writes into every run (stage, wrestler, dials, stage_set) and shown at their own
 difficulty. The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
 pulsing mint ring the ladder training the shown run, a mint / lilac split disc an A/B's arms (`ab_arms`,
-`ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header), an
+`ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header; the training card then has the A/B's line and lilac
+bar, `train_info.ab_bar`: arms' training, a tick, then evals timed by the last A/Bs, verdict ETA), an
 hourglass evals only, a skull nothing, a stopped clock a hung trainer. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ above a detour) has
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
@@ -771,7 +772,9 @@ The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] 
 `head` circles), heads never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
 through `ukiyoe_figure.gdshader` at `page_at`) over a #cedbcf panel (`ukiyoe_bg.gdshader` `sky_rect` / `sky_pigment`), a
 stable-tinted kanji stamp on each shoulder (`ukiyoe_stamp.gd`, shared with the portrait's seal) and the stamps with bold
-stacked English along the top; alone it hangs as a scroll (`--flat`: not).
+stacked English in two strips (first half of the order on top, the rest along the bottom, English over the stamps); the
+page lightly inked (figures washed toward grey and the paper, `WASH` / `WASH_GREY`, paper and panel washed to match);
+alone it hangs as a scroll (`--flat`: not).
 
 The unfurl (`unfurl.gd`, `unfurl_paper.gd`, `unfurl.gdshader`): any page texture (banzuke sheet, tegata, map print,
 portrait) as paper unrolling flat or rolling back up. `unfurl_paper.gd` is the paper, a Node3D for any world (the
@@ -1133,15 +1136,23 @@ exits 1 on a difference).
 `canon_timeline.gd`, derived on load from the ledger, calendar and files, nothing stored):
 time left to right by month, basho banded on the axis with their host's icon, and lines held
 level in slots that swap in an S-bend when a banzuke takes effect (13 days before day 1; the
-riser drawn over): **stables** (7 thick lines by the mean banzuke place of their members) or
-**wrestlers** (one line each in their colour, slotted by banzuke place, from debut or their first
-banzuke to a calendar `retire...` / `death...` event or a banzuke without them). Bubbles are
+riser drawn over): **stables** (7 thick lines in the map's subway colours, `world_map_overlay.gd
+stable_colour`, by the mean banzuke place of their members), **wrestlers** (one line each in their
+colour, slotted by banzuke place, from debut or their first banzuke to a calendar `retire...` /
+`death...` event or a banzuke without them) or **top** (the top of the banzuke: every sanyaku, made up
+with maegashira to `TOP_MIN` 10, `--top=N` another count; a wrestler further down sits in an off slot
+just under the bottom, so lines rise in and drop out fading, `slot_alpha`). Lines fill their slots with
+no gap; from `CASED_PITCH` 40 px a slot they get a white outline and their bends are drawn as bands of
+fixed vertical height (a thick polyline folds inside a tight bend), each banzuke's swaps as long as
+keeps `BEND_KEEP` 80% of a band's height across the curve at the current zoom, capped by the room to
+the next banzuke (`_bend_for`); thin lines swap in `BEND_WRESTLERS` 9 days. Bubbles (line-sized, a
+white rim, the line's colour darkened, white icons) are
 events (birth, debut, host, yusho, host + yusho as one, promotion / demotion, kinboshi, joint
 injury, retirement, calendar notes), merged with a count when they would overlap; hover a bubble
 or line. Everything stops at today, running lines fading after it, nothing later shown unless
 `--future` (F). It is drawn on a hand scroll (unfurl.gd style "scroll": the two rolls hold the
 canon either side of the window, their girth following the scroll; `--flat` draws it straight).
-`-- [--view=stables|wrestlers] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]
+`-- [--view=stables|wrestlers|top] [--top=N] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]
 [--months=M] [--flat] [--shot=F:\abs\out.png [--hover=X,Y]]`; wheel / drag scroll, ctrl+wheel or
 + - zoom, Home today, Tab / V view. `--demo` is a made-up canon (`canon_timeline_demo.gd`, a retiree
 and a newcomer included) for while the real one has no basho. A new kind of event is a function in

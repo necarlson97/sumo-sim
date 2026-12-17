@@ -594,16 +594,115 @@ def _epoch(t: str) -> float:
 def side_bars(run: str) -> list[dict]:
     """Extra progress bars the live viewer draws under the chunk / budget ones, for one-off
     schedules a run takes part in, each {"key", "frac" 0..1, "color" (a Style name or hex),
-    "tip", optional "ticks" (fractions)}. A source reads the run's run_info.json and returns
-    None unless the run is in it; add one by adding it here. None now (the body schedule's,
-    sumo/human.py, went with it on 2026-12-04)."""
-    try:
-        with open(os.path.join(run_dirs.path(run), "run_info.json")) as f:
-            info = json.load(f)
-    except (OSError, ValueError):
-        return []
+    "tip", optional "ticks" (fractions), optional "label" (a line of text under the run's name, as
+    the chunk's)}. A source returns None unless the run is in it; add one by adding it here.
+    Now: the running A/B's (ab_bar)."""
     bars = []
+    try:
+        bars.append(ab_bar(run))
+    except Exception:       # (a nicety: never stop live.py for it)
+        pass
     return [b for b in bars if b]
+
+
+AB_EVAL_DEFAULT = 15 * 60   # an A/B's evals, probes and decision, when no earlier A/B says how long they take
+
+
+def _ab_eval_s(phase: str, stage: str | None) -> float:
+    """How long an A/B's evals, probes and decision took ("trained" to "decided" in status.json), the median of the
+    last 5 decided A/Bs of this phase (on this stage if any)."""
+    rows = []
+    for f in glob.glob(os.path.join(run_dirs.RUNS, "ab_queue", "*", "status.json")):
+        try:
+            with open(f) as fh:
+                st = json.load(fh)
+            if st.get("phase") == phase and st.get("trained") and st.get("decided"):
+                rows.append((st["decided"], st.get("stage") == stage, _epoch(st["decided"]) - _epoch(st["trained"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    same = [r for r in rows if r[1]] or rows
+    last = [r[2] for r in sorted(same)[-5:] if r[2] > 0]
+    return sorted(last)[len(last) // 2] if last else AB_EVAL_DEFAULT
+
+
+def _spec_name(path: str) -> str:
+    try:
+        with open(path) as f:
+            return json.load(f)["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "phase 2"
+
+
+def ab_bar(run: str) -> dict | None:
+    """The running A/B's progress (scripts/ab_queue.py run_ab) when `run` is one of its arms or the ladder run it
+    paused: one lilac bar over the whole A/B, its arms' training (the slowest arm's checkpoints since its
+    ab_args.txt was written, as chunk_eta reads a chunk's) then the evals, probes and decision (timed by the last
+    A/Bs of its phase, _ab_eval_s), a tick where training ends; "label" says where it is and when the verdict is
+    due. None otherwise."""
+    from sumo import ladder_pid
+    arms = ladder_pid.ab_arms()
+    if not arms:
+        return None
+    info = arms.get(run) or next((a for a in arms.values() if a.get("run") == run), None)
+    if info is None:
+        return None
+    name = info["ab"]
+    d = os.path.join(run_dirs.RUNS, "ab_queue", name)
+    with open(os.path.join(d, "spec.json")) as f:
+        spec = json.load(f)
+    with open(os.path.join(d, "status.json")) as f:
+        st = json.load(f)
+    steps = int(spec.get("steps", 5_000_000))
+    now = time.time()
+    t_eval = _ab_eval_s(spec.get("phase", ""), spec.get("stage"))
+    done, rate, t0 = [], [], None
+    for r, a in arms.items():
+        if a["ab"] != name:
+            continue
+        rd = run_dirs.path(r)
+        try:
+            start = os.path.getmtime(os.path.join(rd, "ab_args.txt"))
+            cps = sorted((e.stat().st_mtime, int(m.group(1))) for e in os.scandir(os.path.join(rd, "checkpoints"))
+                         if (m := re.fullmatch(r"step_(\d+)\.zip", e.name)) and e.stat().st_mtime >= start)
+        except OSError:
+            start, cps = now, []
+        t0 = start if t0 is None else min(t0, start)
+        done.append(min(steps, cps[-1][1] - cps[0][1]) if cps else 0)
+        recent = cps[-RATE_CHECKPOINTS:]
+        if len(recent) >= 2 and recent[-1][0] > recent[0][0]:
+            rate.append((recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0]))
+    if not done:
+        return None
+    clock = lambda e: time.strftime("%H:%M", time.localtime(e))
+    slow = min(done)
+    trained = st.get("trained")
+    if trained:              # training over: the evals, probes and decision
+        t_train = _epoch(trained) - (t0 or _epoch(trained))
+        t_end = _epoch(trained) + t_eval
+        frac = (t_train + min(now - _epoch(trained), 0.97 * t_eval)) / max(t_train + t_eval, 1.0)
+        where = "evaluating"
+    else:
+        r = min(rate) if rate else None
+        left = (steps - slow) / r if r else None
+        t_train = (now - (t0 or now)) + (left or 0.0)
+        t_end = now + left + t_eval if left is not None else None
+        frac = (slow / steps) * t_train / max(t_train + t_eval, 1.0)
+        where = f"arms {100 * slow // steps}%"
+    tick = t_train / max(t_train + t_eval, 1.0)
+    label = f"A/B {name}  ·  {where}" + (f"  ·  verdict ~{clock(t_end)}" if t_end else "  ·  timing it")
+    arm_txt = ", ".join(f"{a['arm']}{' (control)' if a['control'] else ''}" for a in arms.values() if a["ab"] == name)
+    tip = (f"A/B {name} ({spec.get('phase')}, runs/ab_queue/{name}), arms {arm_txt}, {steps / 1e6:g}M steps each"
+           + (f" from {clock(t0)}" if t0 else "") + ".\n"
+           + ("Training done; evals, probes and the decision running" if trained else
+              f"Training: the slowest arm {slow / 1e6:.2f}M of {steps / 1e6:g}M"
+              + (f" at {int(min(rate))} steps/s, done ~{clock(now + (steps - slow) / min(rate))}" if rate else ""))
+           + f".\nThen evals, probes and the decision: ~{round(t_eval / 60)} min (the last A/Bs of its phase; the tick)."
+           + (f"\nOn a pass, its phase 2 ({_spec_name(os.path.join(d, spec['next']))}) runs next, before the ladder."
+              if spec.get("next") and spec.get("phase") == "behaviour" else "")
+           + ("" if run in arms else f"\nThe ladder ({run}) is paused for it.")
+           + "\nAn estimate: the rate changes with whatever else the machine is running.")
+    return {"key": "ab", "frac": max(0.0, min(1.0, frac)), "color": "lilac", "ticks": [round(tick, 4)],
+            "tip": tip, "label": label}
 
 
 def chunk_eta(run: str, stage: str, root: str | None = None) -> dict | None:
