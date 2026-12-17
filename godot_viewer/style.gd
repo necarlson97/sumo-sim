@@ -317,6 +317,46 @@ static func rounded_box(half: Vector3, radius: float, steps := 4) -> ArrayMesh:
 	return mesh
 
 
+## A cylinder along y (CylinderMesh's frame) whose ink outline wraps its caps.
+## CylinderMesh gives the cap and the side their own vertices at the rim, so the
+## inverted hull (pushed out along the normals) splits there: the side's shell
+## grows outward, the cap's along the axis, and the ends get no line seen side on.
+## Here each rim is a fillet of `fillet` (0: the edge stays sharp) swept through
+## `steps` normals from the cap's to the side's, so the hull rounds the edge.
+static func round_cylinder(radius: float, height: float, fillet := 0.0, segments := 12, steps := 4) -> ArrayMesh:
+	var r := clampf(fillet, 0.0, minf(radius, height / 2.0))
+	var h := height / 2.0
+	# the profile, bottom centre up the outside to the top centre: [radius, y, normal]
+	var prof: Array = [[0.0, -h, Vector2(0, -1)]]
+	for k in steps + 1:
+		var a := PI / 2.0 * k / steps
+		prof.append([radius - r + r * sin(a), -h + r - r * cos(a), Vector2(sin(a), -cos(a))])
+	for k in steps + 1:
+		var a := PI / 2.0 * k / steps
+		prof.append([radius - r + r * cos(a), h - r + r * sin(a), Vector2(cos(a), sin(a))])
+	prof.append([0.0, h, Vector2(0, 1)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := segments + 1
+	for i in prof.size():
+		var p: Array = prof[i]
+		var n: Vector2 = p[2]
+		for j in cols:
+			var phi := TAU * j / segments
+			var c := cos(phi)
+			var s := sin(phi)
+			st.set_normal(Vector3(n.x * c, n.y, n.x * s).normalized())
+			st.set_uv(Vector2(float(j) / segments, float(i) / (prof.size() - 1)))
+			st.add_vertex(Vector3(p[0] * c, p[1], p[0] * s))
+	# clockwise seen from outside, as Godot's front faces wind (rounded_box)
+	for i in prof.size() - 1:
+		for j in segments:
+			var q := i * cols + j
+			for idx in [q, q + 1, q + cols, q + 1, q + cols + 1, q + cols]:
+				st.add_index(idx)
+	return st.commit()
+
+
 ## The arena's sky, ambient light and soft sun, for a world or a portrait.
 ## `transparent`: clear to alpha (portraits) instead of drawing the sky.
 static func environment(transparent := false) -> Environment:

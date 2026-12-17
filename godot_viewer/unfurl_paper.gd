@@ -174,20 +174,12 @@ func _build_rods() -> void:
 	for i in (2 if cfg["split"] else 1):
 		var rod := Node3D.new()
 		var bar := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = r * 0.92
-		cm.bottom_radius = r * 0.92
-		cm.height = across + 0.02
-		bar.mesh = cm
+		bar.mesh = Style.round_cylinder(r * 0.92, across + 0.02, 0.0, 16)     # (its hull wraps the caps)
 		bar.material_override = Style.toon(WOOD, 0.004)
 		rod.add_child(bar)
 		for end in [-1.0, 1.0]:
 			var knob := MeshInstance3D.new()
-			var km := CylinderMesh.new()
-			km.top_radius = r * 1.5
-			km.bottom_radius = r * 1.5
-			km.height = 0.035
-			knob.mesh = km
+			knob.mesh = Style.round_cylinder(r * 1.5, 0.035, 0.0, 16)
 			knob.position = Vector3(0, end * (across / 2.0 + 0.0275), 0)
 			knob.material_override = Style.toon(KNOB, 0.004)
 			rod.add_child(knob)

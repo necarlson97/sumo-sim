@@ -674,12 +674,7 @@ func _build_body(looks: Dictionary) -> void:
 	add_child(_gunbai_mi)
 	_staff_mi = MeshInstance3D.new()
 	_staff_mi.name = "staff"
-	var staff := CylinderMesh.new()
-	staff.top_radius = STAFF_R
-	staff.bottom_radius = STAFF_R
-	staff.height = STAFF_LEN
-	staff.radial_segments = 12
-	_staff_mi.mesh = staff
+	_staff_mi.mesh = Style.round_cylinder(STAFF_R, STAFF_LEN, 0.0, 12)     # (its hull wraps the caps)
 	Style.body_part(_staff_mi, EventIcons.PUSH_COLOR)
 	add_child(_staff_mi)
 	_winner_tint = GUNBAI_TINT

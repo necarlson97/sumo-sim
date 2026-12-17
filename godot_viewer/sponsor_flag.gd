@@ -281,12 +281,7 @@ func _build_poster(parent: Node3D) -> Node3D:
 	var pole := Node3D.new()
 	parent.add_child(pole)
 	var stick := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = POLE_R
-	cyl.bottom_radius = POLE_R
-	cyl.height = POLE_BELOW + POLE_ABOVE
-	cyl.radial_segments = 10
-	stick.mesh = cyl
+	stick.mesh = Style.round_cylinder(POLE_R, POLE_BELOW + POLE_ABOVE, 0.0, 10)     # (its hull wraps the caps)
 	stick.material_override = Style.toon(POLE_COLOR)
 	stick.position.y = (POLE_ABOVE - POLE_BELOW) * 0.5
 	pole.add_child(stick)
@@ -295,12 +290,7 @@ func _build_poster(parent: Node3D) -> Node3D:
 	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + HINGE_OUT)
 	pole.add_child(hinge)
 	var bar := MeshInstance3D.new()
-	var bar_mesh := CylinderMesh.new()
-	bar_mesh.top_radius = POLE_R * 0.8
-	bar_mesh.bottom_radius = POLE_R * 0.8
-	bar_mesh.height = POSTER_W + 2.0 * BAR_OUT
-	bar_mesh.radial_segments = 8
-	bar.mesh = bar_mesh
+	bar.mesh = Style.round_cylinder(POLE_R * 0.8, POSTER_W + 2.0 * BAR_OUT, 0.0, 8)
 	bar.material_override = Style.toon(POLE_COLOR)
 	bar.rotation.z = PI * 0.5
 	hinge.add_child(bar)
@@ -322,12 +312,7 @@ func _build_banner(parent: Node3D, text: String, bg: Color) -> Node3D:
 	var pole := Node3D.new()
 	parent.add_child(pole)
 	var stick := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = POLE_R
-	cyl.bottom_radius = POLE_R
-	cyl.height = POLE_BELOW + POLE_ABOVE
-	cyl.radial_segments = 10
-	stick.mesh = cyl
+	stick.mesh = Style.round_cylinder(POLE_R, POLE_BELOW + POLE_ABOVE, 0.0, 10)     # (its hull wraps the caps)
 	stick.material_override = Style.toon(POLE_COLOR)
 	stick.position.y = (POLE_ABOVE - POLE_BELOW) * 0.5
 	pole.add_child(stick)
@@ -336,12 +321,7 @@ func _build_banner(parent: Node3D, text: String, bg: Color) -> Node3D:
 	hinge.position = Vector3(0, POLE_ABOVE - 0.05, POLE_R + CLOTH_T * 0.5 + HINGE_OUT)
 	pole.add_child(hinge)
 	var bar := MeshInstance3D.new()
-	var bar_mesh := CylinderMesh.new()
-	bar_mesh.top_radius = POLE_R * 0.8
-	bar_mesh.bottom_radius = POLE_R * 0.8
-	bar_mesh.height = CLOTH.x + 2.0 * BAR_OUT
-	bar_mesh.radial_segments = 8
-	bar.mesh = bar_mesh
+	bar.mesh = Style.round_cylinder(POLE_R * 0.8, CLOTH.x + 2.0 * BAR_OUT, 0.0, 8)
 	bar.material_override = Style.toon(POLE_COLOR)
 	bar.rotation.z = PI * 0.5
 	hinge.add_child(bar)
