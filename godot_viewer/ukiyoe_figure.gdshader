@@ -26,6 +26,15 @@ uniform float warp_wander = 1.0;    // px at 1122: how far every line and edge w
 uniform float warp_rag = 0.6;       // ... and finely, the ragged fibre
 uniform float bite_wander = 1.0;    // px at 1122: the silhouette bitten in on top, broadly (the margin's 1/4, as the stamps)
 uniform float bite_rag = 0.75;      // ... and finely
+uniform float wash = 0.0;           // a lightly inked page (ukiyoe_crowd.gd): every colour this share toward the paper ...
+uniform float wash_grey = 0.0;      // ... and this share toward its own grey, first (the dark lines washed WASH_LINES as much)
+const float WASH_LINES = 0.6;
+
+varying vec4 modulate;
+
+void vertex() {
+	modulate = COLOR;   // fragment()'s COLOR comes multiplied by the texture: the deepening below is that, made explicit
+}
 
 void fragment() {
 	vec2 p = page_at + UV * print_px;
@@ -54,7 +63,20 @@ void fragment() {
 	// each keeps its hue, and where the baren left less of it the paper shows through (where it pooled,
 	// it prints a little deeper)
 	vec3 fibre = up_paper(p, u, seed, vec3(1.0));
-	vec3 rgb = mix(paper_lin, up_lin(c.rgb), clamp(cov, 0.0, 1.0)) * fibre * (1.0 - 0.3 * max(cov - 1.0, 0.0));
+	vec3 pig = up_lin(c.rgb);
+	if (wash > 0.0 || wash_grey > 0.0) {
+		float k = mix(WASH_LINES, 1.0, smoothstep(0.08, 0.3, lum));
+		pig = mix(pig, vec3(dot(pig, vec3(0.2126, 0.7152, 0.0722))), wash_grey * k);
+		pig = mix(pig, paper_lin, wash * k);
+	}
+	// each colour printed over itself once more (the portraits were tuned with this deepening), washed as well
+	vec4 deep = texture(TEXTURE, UV);
+	if (wash > 0.0 || wash_grey > 0.0) {
+		float k = mix(WASH_LINES, 1.0, smoothstep(0.08, 0.3, lum));
+		deep.rgb = mix(deep.rgb, vec3(dot(deep.rgb, vec3(0.299, 0.587, 0.114))), wash_grey * k);
+		deep.rgb = mix(deep.rgb, vec3(1.0), wash * k);
+	}
+	vec3 rgb = mix(paper_lin, pig, clamp(cov, 0.0, 1.0)) * fibre * (1.0 - 0.3 * max(cov - 1.0, 0.0));
 	// grain: a fine speckle of lighter and darker over the pigments
 	float g = up_noise(p, 1.3 * u, seed + 141.0) * 0.6 + up_noise(p, 3.1 * u, seed + 142.0) * 0.4;
 	rgb *= 1.0 + grain * (g - 0.5) * 2.0;
@@ -73,5 +95,5 @@ void fragment() {
 	// the veil: large, soft patches where the ink is a little see-through (lines a little less so)
 	float v = up_soft(p, veil_scale * u, seed + 131.0);
 	a *= 1.0 - veil * smoothstep(0.3, 0.8, v) * mix(1.0, 0.6, 1.0 - hold);
-	COLOR = vec4(up_srgb(rgb), a) * COLOR;
+	COLOR = vec4(up_srgb(rgb) * deep.rgb, a * deep.a) * modulate;
 }

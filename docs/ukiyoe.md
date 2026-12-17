@@ -190,17 +190,24 @@ Printed as the portraits are, as one sheet (one seed, and `print_u` in `ukiyoe_p
 grain over the page, the figures' as on their portraits at `FIG_K` 0.6 page px per portrait px): the paper, and
 behind the crowd a panel in `PANEL` (#cedbcf), the background shader's sky block (`sky_rect`) printed as an
 opaque pigment (`sky_pigment`: a pale green-blue can't print as a see-through ink over the warm paper), a bokashi
-lightening downward (`PANEL_FADE`) inside the block's rough chipped edge; every figure through
+(`PANEL_FADE`: the pigment's cover thinning from full at the top to 66% at the bottom, the paper showing through) inside the block's chipped edge, torn rougher than the portraits' margin
+(`PANEL_ROUGH`: `edge_rough`, `edge_rag`); every figure through
 `ukiyoe_figure.gdshader` at its place on the page (`page_at`), so the thinning, grain, warp, bitten edge and
-veil (the panel and the figures behind faintly through) are the portraits'.
+veil (the panel and the figures behind faintly through) are the portraits'. The page is lightly inked: the
+figures washed out (the shader's `wash_grey` `WASH_GREY` toward each colour's own grey, then `wash` `WASH` toward
+the paper, 35%; the dark lines 0.6 as much; the shader's deepening, each colour printed over itself, washed alike),
+the paper (`PAPER_WASH`) greyer and lighter to match, and the panel (`PANEL_WASH`) as saturated and a little lighter (OKLab
+lightness ~0.87), a pale sage the figures stand off.
 
 Names are stamps (`ukiyoe_stamp.gd`, shared with the portrait's seal and symbol box: the block margin's rough
 edge at 1/4, `banzuke_ink.gdshader`'s thinning and specks): a pale tint of the stable's hue (`TINT`) on the
 shoulder away from the face (`TAG_AT`, mirrored for left-handers, whose figures are), a little turned, the
-shikona kanji down it near charcoal in the stable's hue. Along the top the same stamps in rank order, each over
-the English name in bold stacked capitals (Yuji Syuku emboldened, `ENG_WEIGHT`), at most two columns left to
+shikona kanji down it near charcoal in the stable's hue. Round the crowd the same stamps in rank order in two
+strips, the first half of the order along the top (each stamp over its English) and the rest along the bottom
+(the English over each stamp, its columns bottom-aligned on it), the English in bold stacked capitals (Yuji Syuku emboldened, `ENG_WEIGHT`), at most two columns left to
 right (three words: two joined where the columns come out most even), a name's columns close together
-(`ENG_COL_GAP`) and held to its stamp's width so names stand apart, at most `HEADER_STACK` (4) stamp heights.
+(`ENG_COL_GAP`) and held to its stamp's width so names stand apart, and any name taller than the tallest
+stamp squished down to it (its letters keep their width).
 
 The page is drawn in its own viewport (`vp`; ~2150 x 2450 px) and, alone, hung as a scroll that unrolls
 (`unfurl.gd`; `--flat` and `--shot` show it flat); `poster_pages.gd` "crowd" draws it embedded for the kenshō

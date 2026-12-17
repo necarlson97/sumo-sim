@@ -47,13 +47,19 @@ const TAG_TURN := 0.05         # radians a stamp turns at most
 const TINT := Vector2(0.5, 0.87)      # the stamps' OK HSL saturation, lightness: a pale tint of the stable's hue
 const KANJI_LIGHT := 0.24      # the kanji's OKLab lightness (near charcoal) ...
 const KANJI_CHROMA := 0.45     # ... and OK HSL saturation, in the stable's hue
-const HEADER_STACK := 4.0      # the English under a header stamp: at most this many stamp heights
+const HEADER_STACK := 4.0      # the English by a strip's stamp: at most this many stamp heights
 const ENG_COL_GAP := 0.15      # the gap between one name's two columns, in letter sizes
 const ENG_WEIGHT := 0.9        # the English's bold (FontVariation embolden)
-const HEADER_SHARE := 0.78     # a header stamp's width, a share of its column
+const HEADER_SHARE := 0.78     # a strip's stamp's width, a share of its column
+const STRIP_GAP := 0.2         # between a strip's stamp and its English, stamp widths
 const FRAME := 56.0            # page px round everything
-const PANEL := Color("cedbcf") # the panel's pigment
-const PANEL_FADE := 1.8        # the bokashi: ink 1 - y^curve over this share of the panel's height (> 1: never gone)
+const PANEL := Color("cedbcf") # the panel's pigment, before the wash
+const WASH := 0.35           # the figures: every colour this share toward the paper (a lightly inked page) ...
+const WASH_GREY := 0.45        # ... and this share toward its own grey first (ukiyoe_figure.gdshader wash)
+const PAPER_WASH := Vector2(0.5, 0.1)   # the paper to match: OK HSL saturation times x, lightness + y
+const PANEL_WASH := Vector2(1.0, 0.01)    # the panel's: as saturated, lightness + this (capped at 0.97: near white)
+const PANEL_ROUGH := Vector2(0.014, 8.0)  # its edge: how far it wanders (share of its short side), its rag (px at 1122)
+const PANEL_FADE := 1.89        # the bokashi: ink 1 - y^curve over this share of the panel's height (> 1: never gone)
 const PANEL_IN := 0.45         # the panel's edge, this share of FRAME in from the page's
 const GRID := 4.0              # page px per cell of the placement mask
 
@@ -283,25 +289,55 @@ func _lay_out() -> void:
 		top = minf(top, p["head"].y - p["r"] * HEAD_GUARD)
 	var mass := Rect2(Vector2(x0 * GRID, top), Vector2((x1 + 1 - x0) * GRID, H - top))
 
-	# the header: every stamp in rank order, the English under each
-	var col := mass.size.x / entries.size()
+	# the names in two strips: the first half of the order along the top (stamps over their English), the rest
+	# along the bottom (English over the stamps, bottom-aligned on them), each stamp over its column
+	var half := ceili(entries.size() / 2.0)
+	var strips := [entries.slice(0, half), entries.slice(half)]
+	var col := mass.size.x / half
 	var hb_w := col * HEADER_SHARE
-	var head_h := 0.0
-	var header: Array = []
+	var strip_h: Array = [0.0, 0.0]
+	var names: Array = [[], []]         # per strip: [entry, stamp size, English layout]
+	var tallest := 0.0                  # the tallest stamp: English any taller is squished to it
 	for e in entries:
-		var b := stamp_size(hb_w, str(e["kanji"]).length())
-		var eng := english_layout(str(e["shikona"]), hb_w, HEADER_STACK * b.y)
-		header.append([e, b, eng])
-		head_h = maxf(head_h, b.y + 0.2 * hb_w + eng["height"])
-	var crowd_top := FRAME + head_h + 2.0 * FRAME * PANEL_IN    # the panel's edge halfway between header and heads
+		tallest = maxf(tallest, stamp_size(hb_w, str(e["kanji"]).length()).y)
+	for k in 2:
+		for e in strips[k]:
+			var b := stamp_size(hb_w, str(e["kanji"]).length())
+			var eng := english_layout(str(e["shikona"]), hb_w, HEADER_STACK * b.y, tallest)
+			names[k].append([e, b, eng])
+			strip_h[k] = maxf(strip_h[k], b.y + STRIP_GAP * hb_w + eng["height"])
+	var gap := 2.0 * FRAME * PANEL_IN       # the panel's edge halfway between a strip and the crowd
+	var crowd_top: float = FRAME + strip_h[0] + gap
+	var crowd_bottom := crowd_top + mass.size.y
 	var shift := Vector2(FRAME, crowd_top) - mass.position
-	page_size = Vector2i(ceili(mass.size.x + 2.0 * FRAME), ceili(crowd_top + mass.size.y + FRAME))
+	page_size = Vector2i(ceili(mass.size.x + 2.0 * FRAME), ceili(crowd_bottom + gap + strip_h[1] + FRAME))
 	for p in placed:
 		p["rect"].position += shift
 		p["head"] += shift
 		p["tag"].position += shift
+	var strip_rng := RandomNumberGenerator.new()
+	strip_rng.seed = seed + 7
+	var stamps: Array = []              # [entry, rect, turn, salt] for the strips' stamps
+	var english: Array = []             # [layout, top centre]
+	var odd: float = (half - strips[1].size()) * 0.5 * col    # a shorter bottom strip is centred
+	for k in 2:
+		for i in names[k].size():
+			var e: Dictionary = names[k][i][0]
+			var b: Vector2 = names[k][i][1]
+			var eng: Dictionary = names[k][i][2]
+			var cx: float = FRAME + (i + 0.5) * col + (odd if k == 1 else 0.0)
+			var gap_e := STRIP_GAP * hb_w
+			if k == 0:
+				stamps.append([e, Rect2(Vector2(cx - b.x / 2.0, FRAME), b), strip_rng.randf_range(-TAG_TURN, TAG_TURN) * 0.5, "/top"])
+				english.append([eng, Vector2(cx, FRAME + b.y + gap_e), 0.0])
+			else:
+				var bottom := page_size.y - FRAME
+				stamps.append([e, Rect2(Vector2(cx - b.x / 2.0, bottom - b.y), b), strip_rng.randf_range(-TAG_TURN, TAG_TURN) * 0.5, "/bottom"])
+				english.append([eng, Vector2(cx, bottom - b.y - gap_e - eng["height"]), 1.0])
 
-	# paper and the panel: one sheet
+	# paper and the panel: one sheet, both washed to match the figures
+	var paper := washed(UkiyoeBg.PAPER, PAPER_WASH)
+	var panel_ink := washed(PANEL, PANEL_WASH)
 	var sheet_seed := float(hash("ukiyoe_crowd/%d" % seed) % 10000) / 100.0
 	var bg := ColorRect.new()
 	bg.size = Vector2(page_size)
@@ -309,15 +345,17 @@ func _lay_out() -> void:
 	var bm := ShaderMaterial.new()
 	bm.shader = load("res://ukiyoe_bg.gdshader")
 	var inset := FRAME * PANEL_IN
-	var panel := Rect2(inset, crowd_top - inset, page_size.x - 2.0 * inset, page_size.y - crowd_top)
+	var panel := Rect2(inset, crowd_top - inset, page_size.x - 2.0 * inset, crowd_bottom - crowd_top + 2.0 * inset)
 	bm.set_shader_parameter("print_px", Vector2(page_size))
 	bm.set_shader_parameter("print_u", U)
 	bm.set_shader_parameter("seed", sheet_seed)
-	bm.set_shader_parameter("paper", UkiyoeBg.PAPER)
+	bm.set_shader_parameter("paper", paper)
 	bm.set_shader_parameter("sky_rect", Vector4(panel.position.x, panel.position.y, panel.size.x, panel.size.y))
-	bm.set_shader_parameter("sky_pigment", Vector4(PANEL.r, PANEL.g, PANEL.b, 1.0))
+	bm.set_shader_parameter("sky_pigment", Vector4(panel_ink.r, panel_ink.g, panel_ink.b, 1.0))
 	bm.set_shader_parameter("sky_fade", PANEL_FADE)
 	bm.set_shader_parameter("margin", 0.0)
+	bm.set_shader_parameter("edge_rough", PANEL_ROUGH.x)
+	bm.set_shader_parameter("edge_rag", PANEL_ROUGH.y)
 	bg.material = bm
 	page.add_child(bg)
 
@@ -334,7 +372,9 @@ func _lay_out() -> void:
 		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var fm := ShaderMaterial.new()
 		fm.shader = load("res://ukiyoe_figure.gdshader")
-		fm.set_shader_parameter("paper", UkiyoeBg.PAPER)
+		fm.set_shader_parameter("paper", paper)
+		fm.set_shader_parameter("wash", WASH)
+		fm.set_shader_parameter("wash_grey", WASH_GREY)
 		fm.set_shader_parameter("print_px", p["rect"].size)
 		fm.set_shader_parameter("page_at", p["rect"].position)
 		fm.set_shader_parameter("print_u", U)
@@ -343,7 +383,7 @@ func _lay_out() -> void:
 		page.add_child(r)
 
 	# the name stamps, over every figure
-	var stamp_mat := _ink_material(0.1, 0.22, 0.55, UkiyoeBg.PAPER.darkened(0.08))
+	var stamp_mat := _ink_material(0.1, 0.22, 0.55, paper.darkened(0.08))
 	for p in placed:
 		var e: Dictionary = p["entry"]
 		var s := NameStamp.new()
@@ -359,20 +399,19 @@ func _lay_out() -> void:
 		s.material = stamp_mat
 		page.add_child(s)
 
-	# the header: the stamps over their columns, the English under each
-	for i in header.size():
-		var e: Dictionary = header[i][0]
-		var b: Vector2 = header[i][1]
-		var cx := FRAME + (i + 0.5) * col
+	# the strips: their stamps and English
+	for st in stamps:
+		var e: Dictionary = st[0]
+		var r: Rect2 = st[1]
 		var s := NameStamp.new()
 		s.crowd = self
 		s.kanji = str(e["kanji"])
 		s.colours = stamp_colours(Roster.load_entry("stables", str(e["stable_id"])))
-		s.sd = hash(str(e["id"]) + "/header")
-		s.position = Vector2(cx - b.x / 2.0, FRAME)
-		s.size = b
-		s.pivot_offset = b * 0.5
-		s.rotation = rng.randf_range(-TAG_TURN, TAG_TURN) * 0.5
+		s.sd = hash(str(e["id"]) + st[3])
+		s.position = r.position
+		s.size = r.size
+		s.pivot_offset = r.size * 0.5
+		s.rotation = st[2]
 		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		s.material = stamp_mat
 		page.add_child(s)
@@ -380,11 +419,14 @@ func _lay_out() -> void:
 	eng.crowd = self
 	eng.size = Vector2(page_size)
 	eng.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in header.size():
-		var b: Vector2 = header[i][1]
-		eng.names.append([header[i][2], Vector2(FRAME + (i + 0.5) * col, FRAME + b.y + 0.2 * hb_w)])
-	eng.material = _ink_material(0.12, 0.2, 0.5, UkiyoeBg.PAPER.darkened(0.08))
+	eng.names = english
+	eng.material = _ink_material(0.12, 0.2, 0.5, paper.darkened(0.08))
 	page.add_child(eng)
+
+
+## `c` washed as the page is: OK HSL saturation times w.x, lightness + w.y.
+static func washed(c: Color, w: Vector2) -> Color:
+	return Color.from_ok_hsl(c.ok_hsl_h, c.ok_hsl_s * w.x, minf(c.ok_hsl_l + w.y, 0.97))
 
 
 ## Covered cells under head disc (c, g) or rect `t`.
@@ -422,9 +464,9 @@ static func _cover(covered: PackedByteArray, gw: int, gh: int, img: Image, at: V
 
 
 ## The English name's columns (at most two: three words or more join where the two come out most even),
-## letters stacked, sized so the longest column fits `max_h` and both fit `w`:
-## {cols, px (letter size), height}.
-static func english_layout(name: String, w: float, max_h: float) -> Dictionary:
+## letters stacked, sized so the longest column fits `max_h` and both fit `w`, then squished down to `squish_h`
+## if taller (the letters keep their width): {cols, px (letter size), sy (vertical scale), height}.
+static func english_layout(name: String, w: float, max_h: float, squish_h := INF) -> Dictionary:
 	var words := Array(name.to_upper().replace("-", " ").split(" ", false))
 	var cols: Array = words
 	if words.size() > 2:
@@ -441,7 +483,8 @@ static func english_layout(name: String, w: float, max_h: float) -> Dictionary:
 	for c in cols:
 		longest = maxi(longest, str(c).length())
 	var px := maxi(6, int(minf(max_h / longest, w / (cols.size() + ENG_COL_GAP * (cols.size() - 1)))))
-	return {"cols": cols, "px": px, "height": px * longest}
+	var sy := minf(1.0, squish_h / (px * longest))
+	return {"cols": cols, "px": px, "sy": sy, "height": px * longest * sy}
 
 
 func _ink_material(thin: float, skip: float, rough: float, thin_ink: Color) -> ShaderMaterial:
@@ -471,7 +514,8 @@ class NameStamp extends Control:
 		BanzukeInk.vertical(self, kanji, inner, colours[1], 0.6, 0.98, 1.6, 0.5, -0.06, true)
 
 
-## The header's English names: [layout, top centre] each, bold stacked capitals.
+## The strips' English names: [layout, top centre, align] each, bold stacked capitals; a shorter column
+## sits at the top (align 0) or the bottom (1) of the name's longest.
 class English extends Control:
 	var crowd
 	var names: Array = []
@@ -487,11 +531,19 @@ class English extends Control:
 			var cols: Array = lay["cols"]
 			var col_w: float = px * (1.0 + crowd.ENG_COL_GAP)
 			var x0: float = at.x - col_w * (cols.size() - 1) / 2.0
+			var longest := 0
+			for c in cols:
+				longest = maxi(longest, str(c).length())
 			for i in cols.size():
 				var col := str(cols[i])
+				var sy: float = lay.get("sy", 1.0)
+				var drop: float = (longest - col.length()) * px * sy * float(n[2])
 				for j in col.length():
 					if col[j] == " ":
 						continue
 					var cw := f.get_char_size(col.unicode_at(j), px).x
-					var base := at.y + j * px + (px + cap * px) / 2.0
-					draw_char(f, Vector2(x0 + i * col_w - cw / 2.0, base), col[j], px, BanzukeInk.INK)
+					# each letter drawn round its cell's centre, squished by sy
+					var mid: float = at.y + drop + (j + 0.5) * px * sy
+					draw_set_transform(Vector2(x0 + i * col_w, mid), 0.0, Vector2(1.0, sy))
+					draw_char(f, Vector2(-cw / 2.0, cap * px / 2.0), col[j], px, BanzukeInk.INK)
+				draw_set_transform(Vector2.ZERO)
