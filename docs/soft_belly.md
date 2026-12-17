@@ -54,7 +54,7 @@ measured), so that depth for a given force follows the fat:
 | 2 | Lift lab runs the real body by default (reads `runs/ab_queue/switches.json`); `--plush` / `--fat-soft` stay as try-out dials until the bake, then go | done |
 | 3 | Untrained checks (`docs/body_change_checklist.md`): blow peaks, bruises and ripples (same tissue table); pushing (yorikiri / oshi on paired seeds); `rest_arm`'s press into the belly, shikiri and crouch tables; `snapshot_check.py`; goldens rewritten for the cases it changes | done but the goldens, rewritten at the bake (below) |
 | 4 | Viewer: bellies 5-10 cm into each other must read as squash, not clipping: a sustained press-dent in `skin.gd` from the contact depth | done (below) |
-| 5 | A/B through the queue: phase 1 drills_advanced unhelped (belt reach, clinch, lift), phase 2 the full recipe's cost; promotable on human accuracy if not too punishing | |
+| 5 | A/B through the queue: phase 1 drills_advanced unhelped (belt reach, clinch, lift), phase 2 the full recipe's cost; promotable on human accuracy if not too punishing | queued 2026-12-17 (`runs/ab_queue/_specs/soft_belly/`: phase 1 passes unless belt reach down > 2 se or drills_advanced worse at p<0.01; phase 2 promotes unless pooled harm p<0.01 or drills_advanced p<0.05; 4-chunk probation on the same rule) |
 | 6 | Bake it (`sumo/baked.py`), drop the lab's try-out flags | |
 
 ## Lift lab findings so far
