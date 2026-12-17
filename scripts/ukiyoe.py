@@ -106,7 +106,10 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70}
+POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96}
+# a pose whose head is bowed: (squash, gaze): the face art's height times squash (foreshortened), the pupils moved
+# gaze of the way down to the bottom of the eye's white (looking down)
+POSE_FACE = {"humble": (0.8, 0.85)}
 UNIT_PER_CM = 3.0       # drawing units per cm of standing height, once a drawing is normalised
 STAND_PER_BONE = 1.233  # standing height / (leg + spine bone length), from the salt templates: a cross-check
 BONE_TOL = 0.10         # only (the bones are clicked loosely, +-5%): warn past this share off the pose's
@@ -193,6 +196,44 @@ def face_art(kind: str, name: str) -> np.ndarray:
             f = os.path.join(ROOT, "assets", kind, {"eyes": "beady", "mouths": "flat"}[kind] + ".png")
         _ART[key] = np.asarray(Image.open(f).convert("RGBA")).astype(float) / 255
     return _ART[key]
+
+
+def look_down(art: np.ndarray, k: float) -> np.ndarray:
+    """Eye art with its pupils (dark blobs wholly inside the white) moved k of the way to the white's bottom: a
+    downward gaze. A pupil touching the outline (under a lid) stays where it is."""
+    key = (id(art), k)
+    if key in _GAZE:
+        return _GAZE[key]
+    a = art[..., 3] > 0.5
+    lum = art[..., :3].mean(-1)
+    dark = a & (lum < 0.5)
+    out_ = np.pad(~a, 1, constant_values=True)
+    near_out = (out_[:-2, 1:-1] | out_[2:, 1:-1] | out_[1:-1, :-2] | out_[1:-1, 2:])
+    reg = Regions(dark)
+    touching = set(np.unique(reg.ids[near_out & dark]).tolist())
+    res = art.copy()
+    inside = a & (lum > 0.5)                    # the white
+    for i in range(1, int(reg.ids.max()) + 1):
+        if i in touching:
+            continue
+        pm = reg.ids == i
+        for _ in range(2):                      # its anti-aliased rim
+            pm = pm | (np.roll(pm, 1, 0) | np.roll(pm, -1, 0) | np.roll(pm, 1, 1) | np.roll(pm, -1, 1)) & a & (lum < 0.95)
+        room = inside | pm
+        dy = 0
+        while dy < 300 and room[np.roll(pm, dy + 1, 0)].all() and not np.roll(pm, dy + 1, 0)[-1].any():
+            dy += 1
+        d = int(round(k * dy))
+        if d <= 0:
+            continue
+        res[pm] = [1.0, 1.0, 1.0, 1.0]
+        tgt = np.roll(pm, d, 0)
+        res[tgt] = art[np.roll(tgt, -d, 0)]
+    _GAZE[key] = res
+    return res
+
+
+_GAZE: dict = {}
 
 
 def face_layers(eyes: str, mouth: str) -> np.ndarray:
@@ -983,7 +1024,10 @@ HAIR = {"straight": {"length": 2.2, "spacing": 1.14, "width": 1.0},
         "stubble": {"length": 0.4, "spacing": 0.73, "width": 1.0}}
 HAIR_EDGE = 0.15        # the chance of a root at a patch's edge; 1 from HAIR_CORE (of the deepest point's depth) in
 HAIR_CORE = 0.6
+HAIR_FULL = 5.0         # cm deep: a patch this deep (a chest) fades over HAIR_CORE of it; a smaller one (a tuft by
+                        # the belt) over that share times its depth / HAIR_FULL, so it fills nearly to its edge
 HAIR_CLEAR = 2.0        # render px a hair keeps from the outlines
+HAIR_KEEP = 0.4         # a hair meeting an outline is cut there, kept if this share of its length is left
 
 
 def inside(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
@@ -1016,7 +1060,8 @@ def hair_strokes(poly: np.ndarray, style: str, rng, trail: bool = False) -> list
     if not len(roots):
         return []
     depth = edge_dist(poly, roots)
-    t = np.clip(depth / (HAIR_CORE * max(depth.max(), 1e-6)), 0, 1)
+    dmax = max(depth.max(), 1e-6)
+    t = np.clip(depth / (HAIR_CORE * dmax * min(1.0, dmax / (HAIR_FULL * UNIT_PER_CM))), 0, 1)
     roots = roots[rng.random(len(roots)) < HAIR_EDGE + (1 - HAIR_EDGE) * t * t * (3 - 2 * t)]
     c = poly.mean(0)
     w = hi[0] - lo[0]
@@ -1057,9 +1102,21 @@ def hair_layer(polys, style: str, lab: np.ndarray, skin_code: int, ink: Image.Im
     width = INK_W * HAIR.get(style, HAIR["straight"])["width"]
     for poly in polys:
         for q in hair_strokes(poly, style, rng, trail=float(poly[:, 1].mean()) > belly_y):
-            px = np.round(q * scale).astype(int)
-            if (px < 0).any() or (px[:, 0] >= W).any() or (px[:, 1] >= H).any() or not clear[px[:, 1], px[:, 0]].all():
+            # cut where it first meets an outline (or leaves the skin): hairs run up to a line, not over it
+            seg = np.linalg.norm(np.diff(q, axis=0), axis=1)
+            s_ = np.concatenate([[0], np.cumsum(seg)])
+            if s_[-1] <= 0:
                 continue
+            fine = np.linspace(0, s_[-1], 32)
+            qf = np.stack([np.interp(fine, s_, q[:, 0]), np.interp(fine, s_, q[:, 1])], 1)
+            px = np.round(qf * scale).astype(int)
+            ok = (px[:, 0] >= 0) & (px[:, 1] >= 0) & (px[:, 0] < W) & (px[:, 1] < H)
+            ok[ok] = clear[px[ok, 1], px[ok, 0]]
+            k = len(ok) if ok.all() else int(np.argmin(ok))
+            if k < len(ok):
+                if fine[max(k - 1, 0)] < HAIR_KEEP * s_[-1]:
+                    continue
+                q = qf[:k]
             d.polygon([tuple(v) for v in stroke_polygon(q, width, True, True, rng) * scale * ss], fill=255)
     return layer.resize((W, H), Image.LANCZOS)
 
@@ -1165,12 +1222,20 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     fink = shade(skin3, LINE_MIX) if lines_mode == "all" else None
     if ovals:
         eyes = sorted([o for k, o in ovals if k == "eye"], key=lambda o: o[0][0])
+        squash, gaze = POSE_FACE.get(dr.name.rsplit("_", 1)[0], (1.0, 0.0))
+
+        def bowed(o):                           # the oval's height times squash, about its centre
+            o = o.copy()
+            o[3:5] = o[0] + (o[3:5] - o[0]) * squash
+            return o
         for i, o in enumerate(eyes):
             # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
             art = face_art("eyes", colours["eyes"])
-            paint_feature(img, art if i == 0 else art[:, ::-1], o * scale, EYE_CANON, EYE_SCALE, fink)
+            if gaze:
+                art = look_down(art, gaze)
+            paint_feature(img, art if i == 0 else art[:, ::-1], bowed(o) * scale, EYE_CANON, EYE_SCALE, fink)
         for o in (o for k, o in ovals if k == "mouth"):
-            paint_feature(img, face_art("mouths", colours["mouth"]), o * scale, MOUTH_CANON, MOUTH_SCALE, fink)
+            paint_feature(img, face_art("mouths", colours["mouth"]), bowed(o) * scale, MOUTH_CANON, MOUTH_SCALE, fink)
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,

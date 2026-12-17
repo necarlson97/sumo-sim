@@ -13,7 +13,7 @@ What the pipeline reads from a drawing:
 | drawn | means |
 |---|---|
 | black line, width W | ink, weight W x `INK_W`; free ends taper, ends that meet a line keep full width |
-| red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles; legs hip -> knee -> ankle -> toe. Told apart by position; either direction |
+| red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles (or stopping short where the arm goes out of sight, as humble's behind the back); legs hip -> knee -> ankle -> toe. Told apart by position; either direction |
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
 | yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
@@ -41,7 +41,7 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70 (set by eye: a body's head and trunk the same size in every pose); a pose not listed is taken as 1.0 with a
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96 (set by eye: a body's head and trunk the same size in every pose); a pose not listed is taken as 1.0 with a
 warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
 `STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
@@ -88,7 +88,7 @@ stay on that spot of it on every body.
    `MOUTH_SCALE` (1.2): the ovals give placement and the drawings' relative sizes, the art is drawn bigger. The
    screen-left oval takes the eye as drawn, the other it mirrored. Bigger art (wide eyes, a broad flat mouth)
    stays bigger, as on the 3D face. Draw the far eye's oval narrower for a turned
-   head. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
+   head. A bowed head (`POSE_FACE`, humble: 0.8, 0.85) flattens the features to 0.8 of their height and moves each eye's pupils (dark blobs wholly inside the white; one touching a lid stays) 0.85 of the way to the white's bottom, `look_down`. Body hair: a root density fading toward a patch's edge over `HAIR_CORE` of its depth, scaled down for a patch shallower than `HAIR_FULL` (5 cm) so small tufts fill to their edge; a hair meeting an outline is cut there (kept if `HAIR_KEEP` 0.4 of it is left), so hairs run up to a line rather than vanish. A drawing without ovals falls back to a sphere fitted to the cranium, turned `FACE_YAW` (rays from the
    head bone's top joint, a circle refitted without the ear and jaw). Black prints in the ink, white in the paper.
 
 **Body hair.** Wrestlers with a roster `"body_hair"` style (straight, wavy, curly, stubble: the 3D's
