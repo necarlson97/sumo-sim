@@ -246,8 +246,10 @@ LADDER = [
     # input_lr (train.py --input-lr, since 2026-12-14): the beat's first-layer weights step 10x, so strike's label and
     # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
     # run (2026-12-16): drills_advanced forgot it once unrehearsed (2026-12-14, 1%), so it stays in the mix.
+    # gate_b (2026-12-17): the gate's dummy the eval body's own size (gate_opponents); scored bumped with it
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
-         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-0.06-2026-12-14", input_lr="beat=10",
+         chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",
+         input_lr="beat=10",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
@@ -432,10 +434,12 @@ def body_difficulty(rung) -> float | None:
 
 def judged_at(rung) -> dict:
     """evaluate()'s arguments for the gate: every dial at its top, and the rung's
-    `eval_episodes` (per eval body) if it sets them."""
+    `eval_episodes` (per eval body) if it sets them; `b_size` with the rung's gate_b "own_size"."""
     d = dials(rung)
     out = dict(body_difficulty=1.0 if "body" in d else body_difficulty(rung),
                push_difficulty=d["push"][1] if "push" in d else None)
+    if rung.get("gate_b") == "own_size":
+        out["b_size"] = True
     if rung.get("eval_episodes"):
         out["episodes"] = rung["eval_episodes"]
     if EVAL_EPISODES:
@@ -544,14 +548,31 @@ def evaluate(stage: str, model: str, *a, **kw) -> dict:
         return _evaluate(stage, model, *a, **kw)
 
 
+# A rung's `gate_b` "own_size" (drills_advanced since 2026-12-17, the user's call): its gate meets every eval
+# body with a dummy (wrestler B) of that body's own size, default modifiers, rather than the default body
+# (1.80 m, 130 kg, strength 1.5) for all. The drills test technique; whether a size should use a move is the
+# sumo rung's question (strategy choice, the trait tinkerer). Training is unchanged (A and B drawn apart).
+# Probe 2026-12-17 (30 seeds a cell, the gate's dials, push / belt / own pooled; default dummy -> own size):
+# median 0.73 -> 0.60, giant 0.78 -> 0.58, short_heavy 0.83 -> 0.53, tall_light 0.64 -> 0.58, tiny 0.36 -> 0.68:
+# the policy's technique is about even over the bodies, the default dummy's scores mostly the mass ratio.
+def gate_opponents(rest: list, hz: float, wz: float, name: str, b_size: bool) -> list:
+    """Wrestler B (and any after) for an eval body's gate episodes: `rest` (the env's own), or with `b_size`
+    a default-modifier wrestler of the eval body's size."""
+    if not b_size:
+        return list(rest)      # (usually empty: B is then the default body, SumoEnv._resolve_athletes)
+    from sumo import roster
+    return [roster.size_athlete(hz, wz, name=f"b_{name}")] + list(rest[1:])
+
+
 def _evaluate(stage: str, model: str, episodes: int | None = None, opponent: str | None = None,
               body_difficulty: float | None = None, push_difficulty: float | None = None,
-              only: list[str] | None = None, start: int = 0) -> dict:
+              only: list[str] | None = None, start: int = 0, b_size: bool = False) -> dict:
     """One batch of the gate's episodes for `model` on `stage`: `episodes` (default 20),
     from episode number `start` (later batches of a sequential gate, gate_test). With a
     body randomization `body_difficulty`: `episodes` (default `BODY_DR['episodes']`) per
     eval body (seeded random tags and nuisance errors; `only`: just those bodies), the
-    overall numbers plus each body's under 'bodies'."""
+    overall numbers plus each body's under 'bodies'. `b_size`: wrestler B the eval body's
+    size too (gate_opponents)."""
     from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
@@ -588,7 +609,8 @@ def _evaluate(stage: str, model: str, episodes: int | None = None, opponent: str
 
         def setup(seed, hz=hz, wz=wz, name=name):
             real, shown = roster.random_mods(np.random.default_rng(seed), body_difficulty, tags, hz, wz)
-            env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
+            env.set_athletes([roster.size_athlete(hz, wz, real, name)] + gate_opponents(rest, hz, wz, name, b_size),
+                             shown={0: shown})
         bodies[name] = _episodes(env, pol, stage, eval_seeds(len(kinds), b, start), setup, kinds, keep, name)
     return {**gate.combine_bodies(bodies), "body_difficulty": body_difficulty, "bodies": bodies, **push}
 

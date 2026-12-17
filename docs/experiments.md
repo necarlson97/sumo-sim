@@ -2220,3 +2220,23 @@ route continues. Until then this check gives no strength answer either way.
 
 Optimistic: slow (isometric), the best posture found, no balance control needed. Pessimistic: joint limits
 carry nothing, no step, B a statue, a symmetric stance (no foot stepped between B's).
+## Is the light body behind on push, belt and own? (2026-12-17)
+
+The drills_advanced policy of 2026-12-17 07:35, on the gate's dials and setup (`judging`, the eval bodies' seeded
+modifiers), 30 seeds a cell, against the gate's dummy then (the default body: 1.80 m, 130 kg, strength 1.5,
+lighter than every eval body but tiny and tall_light) and against a dummy the eval body's own size:
+
+| body (kg) | push: default / own size | belt | own | pooled |
+|---|---|---|---|---|
+| median (160) | 27 / 24 | 14 / 12 | 25 / 18 | 0.73 / 0.60 |
+| giant (285) | 25 / 19 | 15 / 12 | 30 / 21 | 0.78 / 0.58 |
+| short_heavy (202) | 29 / 20 | 18 / 8 | 28 / 20 | 0.83 / 0.53 |
+| tall_light (139) | 20 / 20 | 14 / 13 | 24 / 19 | 0.64 / 0.58 |
+| tiny (97) | 8 / 23 | 6 / 14 | 18 / 24 | 0.36 / 0.68 |
+
+Only tiny was behind, and against its own size it was the best body: the technique is about even over the
+bodies and the default dummy's scores were mostly the mass ratio. So the drills_advanced gate now meets each eval
+body with a dummy of its own size (rung `gate_b` "own_size", `ladder.gate_opponents`, the user's call): the drills
+test technique, and whether a body should use a move is the sumo rung's question (strategy choice, the trait
+tinkerer). Training is unchanged (A and B drawn apart over the league). drills_simple, passed, keeps the default
+dummy (re-gating it on a new rule could reopen it for nothing). The heavier bodies' bar rises (short_heavy's belt 8/30).

@@ -129,7 +129,8 @@ def play(stage_name, model, row, wrestler="median", only=None, record_dir=None, 
             if only is not None and (name, i) not in only:
                 continue
             real, shown = roster.random_mods(np.random.default_rng(seed), body_d, tags, hz, wz)
-            env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
+            env.set_athletes([roster.size_athlete(hz, wz, real, name)]
+                             + ladder.gate_opponents(rest, hz, wz, name, at.get("b_size", False)), shown={0: shown})
             st.force_type = kind
             obs, _ = env.reset(seed=seed)
             w = env.wrestlers[0]

@@ -35,7 +35,9 @@ continuing from the run's `latest.zip`. The gate is checked after every chunk.
 
 **Gate**: the test a rung must pass to be done: the evaluation episodes'
 **success** share against the rung's `gate`, plus any `metric` / `also`
-conditions. Under body randomization it must hold on every eval body. A sequential
+conditions. Under body randomization it must hold on every eval body (the opponent: the default body, 1.80 m
+130 kg, or with the rung's `gate_b` "own_size" one of the eval body's own size, drills_advanced since
+2026-12-17, `ladder.gate_opponents`). A sequential
 test (`sumo/gate.py`, docs/gate_test.md, since 2026-11-24): each body's episodes run in
 batches whose totals double (10, 20, 40, 80) until every gate number's interval is on one
 side of its line, or the cap, where the point estimate decides (`ladder.gate_test`). Each

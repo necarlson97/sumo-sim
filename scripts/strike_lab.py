@@ -84,6 +84,7 @@ def _num(v: str):
 
 
 _env = _pol = _bodies = None
+_b_size = False             # the rung's gate dummy at the eval body's size (ladder.gate_opponents)
 _dummy = "rung"
 DUMMIES = ("rung", "still", "limp")
 
@@ -100,7 +101,7 @@ def _limp(stage, env):
 
 
 def _init(model: str, dummy: str = "rung", difficulty: float | None = None):
-    global _env, _pol, _bodies, _dummy
+    global _env, _pol, _bodies, _dummy, _b_size
     _dummy = dummy
     try:
         import psutil
@@ -133,6 +134,7 @@ def _init(model: str, dummy: str = "rung", difficulty: float | None = None):
         st = _env.stage
         st.opponent_action = lambda env: _limp(st, env)
     at = ladder.judged_at(rung)
+    _b_size = bool(at.get("b_size", False))
     _bodies = (at.get("body_difficulty") or 1.0, {n: (hz, wz) for n, hz, wz in roster.eval_bodies(at.get("body_difficulty") or 1.0)})
 
 
@@ -146,7 +148,8 @@ def _episode(job):
     body_d, bodies = _bodies
     hz, wz = bodies[body]
     real, shown = roster.random_mods(np.random.default_rng(seed), body_d, roster.load_tags(), hz, wz)
-    env.set_athletes([roster.size_athlete(hz, wz, real, body)] + env.athletes[1:], shown={0: shown})
+    env.set_athletes([roster.size_athlete(hz, wz, real, body)]
+                     + ladder.gate_opponents(env.athletes[1:], hz, wz, body, _b_size), shown={0: shown})
     # the base: the stage's own settings now (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23)
     base = {k: getattr(type(st), k) for k in ("thrust_back", "thrust_depth", "strike_walk", "thrust_hz", "hh_dist",
                                               "strike_swing", "swing_out", "swing_fwd", "swing_up", "swing_side",
