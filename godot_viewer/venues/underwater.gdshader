@@ -31,7 +31,7 @@ uniform float lift = 0.06;            // toward the up-colour in the shadows
 uniform float barrel = 0.18;          // distortion: + bows out
 uniform vec2 vignette = vec2(0.45, 1.05);   // radius (of the half-diagonal) where it starts and is full
 uniform float vignette_amount = 0.65;
-uniform sampler2D ink_tex : filter_nearest;     // ink_fx.gd's out_tex (palette index, cover, nearest depth, depth)
+uniform sampler2D ink_tex : filter_nearest;     // ink_fx.gd's out_tex (palette index, cover, nearest depth, notch fill)
 uniform vec4 ink_palette[32];
 uniform bool ink_on = false;
 

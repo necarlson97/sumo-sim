@@ -2,7 +2,7 @@
 ## drawn the wrestlers' hulls (ink_hull.gdshader) and bodies, an opening of the ink
 ## (ink_open.comp): every part of a line thinner than RHO_FRAC of its width taken away,
 ## the rest kept as it was, cut ends rounded. The result (`out_tex`: palette index,
-## cover, the nearest depth the ink view has round it, the line's stored depth) is what ink_composite.gdshader lays into the main
+## cover, the nearest depth the ink view has round it, the notch fill: ink_open.comp) is what ink_composite.gdshader lays into the main
 ## view. The compute shader is plain GLSL read as text, compiled here.
 extends CompositorEffect
 
@@ -17,6 +17,10 @@ var out_tex := Texture2DRD.new()
 ## --ink-fade=FULL,GONE (px): lines fade by their own thickness on screen, full at FULL
 ## wide, gone at GONE (ink_open.comp); off (0,0) by default, 2,0.75 was tried
 var fade := Vector2.ZERO
+## --ink-notch=0: no notch fill (ink_open.comp `fill_notch`, ink_composite.gdshader `notch_far`):
+## the line's spike into a concave corner of the body (the neck) left cut, the background
+## showing between the line and the skin
+var notch := true
 ## the owner view's (ink_owner_fx.gd; null: colours from the ink view alone): each line
 ## pixel takes its frontmost hull's colour from there
 var owner = null
@@ -39,6 +43,8 @@ func _init() -> void:
 		if a.begins_with("--ink-fade="):
 			var v := a.get_slice("=", 1).split(",")
 			fade = Vector2(float(v[0]), float(v[1]) if v.size() > 1 else 0.0)
+		elif a.begins_with("--ink-notch="):
+			notch = a.get_slice("=", 1) != "0"
 	RenderingServer.call_on_render_thread(_setup)
 
 
@@ -147,7 +153,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 		var set_rid := UniformSetCacheRD.get_cache(_shader, 0, uniforms)
 		var push := PackedFloat32Array([sz.x, sz.y, float(mode), stride, proj.z.z, proj.w.z,
 			absf(proj.y.y), WIDTH * Style.ink_width, RHO_FRAC, BRIDGE, fade.x, fade.y,
-			1.0 if has_owner else 0.0, 1.0 if proj.is_orthogonal() else 0.0, 0.0, 0.0])
+			1.0 if has_owner else 0.0, 1.0 if proj.is_orthogonal() else 0.0, 1.0 if notch else 0.0, 0.0])
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipe)
 		_rd.compute_list_bind_uniform_set(cl, set_rid, 0)

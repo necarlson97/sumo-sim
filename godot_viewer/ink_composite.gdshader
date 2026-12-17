@@ -11,10 +11,40 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always, shadows_disabled, fog_disabled;
 
 uniform sampler2D ink_tex : filter_nearest;
-uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;     // (for its size only)
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;     // (its size, and what stands behind a notch fill)
 uniform vec4 palette[32];        // sRGB in: Godot linearises a Color on its way into a vec4 uniform
 uniform bool ink_set = false;
 uniform float soft = 1.1;        // px: a Gaussian blur of the lines, sigma soft / 2 (--ink-soft=PX; 0 none)
+// m: the notch fill (ink_open.comp, out w: a line's spike into a concave corner of the body,
+// the neck, that the opening cut) is drawn where the main view shows something this much
+// further than the nearest surface round it: the background, not more of a body
+uniform float notch_far = 0.5;
+
+float view_z(vec2 uv, float d, mat4 inv_proj) {
+	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, d, 1.0);
+	return -v.z / v.w;
+}
+
+// the pixel's cover with its notch fill where the background shows behind it
+float cover_at(vec4 n, ivec2 mp, vec2 main_size, mat4 inv_proj) {
+	if (n.w <= 0.0) {
+		return n.y;
+	}
+	// the farthest surface round it (reverse z: the least), so the body's anti-aliased edge
+	// pixel at the notch's apex, half background, is filled too
+	ivec2 m = clamp(mp, ivec2(0), ivec2(main_size) - 1);
+	float d = 1.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			d = min(d, texelFetch(depth_tex, clamp(m + ivec2(x, y), ivec2(0), ivec2(main_size) - 1), 0).r);
+		}
+	}
+	vec2 uv = (vec2(m) + 0.5) / main_size;
+	if (d > 0.0 && view_z(uv, d, inv_proj) - view_z(uv, n.z, inv_proj) < notch_far) {
+		return n.y;
+	}
+	return min(n.y + n.w, 1.0);
+}
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -44,7 +74,11 @@ void fragment() {
 				float w = exp(-float(x * x + y * y) / (2.0 * sig * sig));
 				wsum += w;
 				vec4 n = texelFetch(ink_tex, clamp(ii + ivec2(x, y), ivec2(0), ink_size - 1), 0);
-				if (n.y <= 0.0 || n.x < 0.0) {
+				if (n.x < 0.0) {
+					continue;
+				}
+				n.y = cover_at(n, ip + ivec2(x, y), main_size, INV_PROJECTION_MATRIX);
+				if (n.y <= 0.0) {
 					continue;
 				}
 				cover += w * n.y;
@@ -57,9 +91,9 @@ void fragment() {
 		}
 		col /= max(cover, 1e-5);
 		cover /= wsum;
-	} else if (o.y > 0.0 && o.x >= 0.0) {
+	} else if (o.x >= 0.0) {
 		col = palette[clamp(int(o.x + 0.5), 0, 31)].rgb;
-		cover = o.y;
+		cover = cover_at(o, ip, main_size, INV_PROJECTION_MATRIX);
 	}
 	if (cover <= 0.002) {
 		discard;

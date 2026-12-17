@@ -14,7 +14,8 @@
 //   mode 3  jump flood step: the disc whose edge is nearest (|p - c| - r_c least)
 //   mode 4  out: cover = the pixel's own ink coverage, but no more than its nearest
 //           disc covers it (r_c - d + 0.5), unless it bridges a short break; its own
-//           index (clean: mode 0), the nearest depth round it and its depth
+//           index (clean: mode 0), the nearest depth round it and the notch fill (what
+//           was cut where the line runs into a concave corner of the body: below)
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -41,7 +42,7 @@ layout(push_constant, std430) uniform Params {
 	float fade_gone;    // ... this thin or less not at all (both 0: no fade)
 	float has_owner;    // 1: line pixels take the owner view's colour
 	float ortho;        // 1: an orthographic camera (a stat card portrait's): a line's width doesn't shrink with depth
-	float pad1;
+	float fill_notch;   // 1: a cut notch tip is offered back (out w) for the composite to fill
 	float pad2;
 } p;
 
@@ -236,8 +237,40 @@ void main() {
 		}
 		cover *= smoothstep(p.fade_gone, p.fade_full, sum / max(n, 1.0));
 	}
+	// a notch's tip (the neck between head and shoulder): the line's spike into a concave
+	// corner of the body is too narrow for a disc, so the opening cut it and the inner edge
+	// pulled away from the skin. Where the cut ink touches nothing behind the hull, only the
+	// kept line and the body in front of it, it is offered back as `fill`, which
+	// ink_composite.gdshader draws only where the main view shows something far behind
+	// there (the background, not more of a body: a line tapering over the chest stays cut).
+	// A taper or neck on the silhouette touches the background in this view: never filled.
+	float fill = 0.0;
+	if (p.fill_notch > 0.5 && me.y < 15.5 && me.x - cover > 0.01) {
+		float z_me = p.ortho > 0.5 ? me.w : p.pwz / (me.w + p.pzz);
+		bool shut = true;
+		for (int y = -1; y <= 1 && shut; y++) {
+			for (int x = -1; x <= 1; x++) {
+				vec4 nb = imageLoad(info, clamp(q + ivec2(x, y), ivec2(0), HI));
+				if (nb.x >= 0.5) {
+					continue;
+				}
+				// a body in front of the hull (reverse z: larger), or behind it (smaller: the
+				// background, the floor, a far part)
+				float zn = p.ortho > 0.5 ? nb.w : p.pwz / (nb.w + p.pzz);
+				if (nb.w <= 0.0 || (p.ortho > 0.5 ? zn < me.w - 1e-4 : zn > z_me + 0.01)) {
+					shut = false;
+					break;
+				}
+			}
+		}
+		if (shut) {
+			// to full cover: the pixels at the body's edge are part ink, part body, and the
+			// main view's body edge there half background (a pale point at the apex)
+			fill = 1.0 - cover;
+		}
+	}
 	// the colour and depth the pixel's own (the opening only takes ink away: from the
 	// nearest disc's centre, where two lines overlapped, the other line's colour showed
-	// in blocks)
-	imageStore(out_img, q, vec4(me.y, cover, me.z, me.w));
+	// in blocks); w the notch fill
+	imageStore(out_img, q, vec4(me.y, cover, me.z, fill));
 }
