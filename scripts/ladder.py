@@ -217,7 +217,10 @@ LADDER = [
          # imitate (2026-11-21, train.py --imitate): helped pull steps teach the help's arms,
          # walk and hips from unhelped inputs (stages.Drills.action_help): helped pull won 35
          # of 48, unhelped 4, and pull's difficulty sat at 0.3 for 7M steps
-         chunk=5e6, max_steps=40e6, gate=0.5, scored="elements-2026-11-20", imitate=1.0,
+         # gate_b own_size (2026-12-17, the user's call, with drills_advanced's): probed on drills_advanced's
+         # policy, the own-size dummy left one body short (tall_light .42) against two with the default
+         # (giant .35, short_heavy .49), pull .44 against .21; so a fresh climb is nearer passing
+         chunk=5e6, max_steps=40e6, gate=0.5, scored="own-size-b-2026-12-17", gate_b="own_size", imitate=1.0,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5))),
     # drills_advanced: drills_simple's slots plus belt, strike, dodge, lift (stages.DrillsAll).
@@ -548,7 +551,7 @@ def evaluate(stage: str, model: str, *a, **kw) -> dict:
         return _evaluate(stage, model, *a, **kw)
 
 
-# A rung's `gate_b` "own_size" (drills_advanced since 2026-12-17, the user's call): its gate meets every eval
+# A rung's `gate_b` "own_size" (drills_simple and drills_advanced since 2026-12-17, the user's call): its gate meets every eval
 # body with a dummy (wrestler B) of that body's own size, default modifiers, rather than the default body
 # (1.80 m, 130 kg, strength 1.5) for all. The drills test technique; whether a size should use a move is the
 # sumo rung's question (strategy choice, the trait tinkerer). Training is unchanged (A and B drawn apart).

@@ -2238,5 +2238,9 @@ Only tiny was behind, and against its own size it was the best body: the techniq
 bodies and the default dummy's scores were mostly the mass ratio. So the drills_advanced gate now meets each eval
 body with a dummy of its own size (rung `gate_b` "own_size", `ladder.gate_opponents`, the user's call): the drills
 test technique, and whether a body should use a move is the sumo rung's question (strategy choice, the trait
-tinkerer). Training is unchanged (A and B drawn apart over the league). drills_simple, passed, keeps the default
-dummy (re-gating it on a new rule could reopen it for nothing). The heavier bodies' bar rises (short_heavy's belt 8/30).
+tinkerer). Training is unchanged (A and B drawn apart over the league). drills_simple got the same gate (48
+episodes a body, its push / pull / own): on drills_advanced's policy, the default dummy left giant .35, short_heavy
+.49 and pull .21 short; the own-size one only tall_light .42, pull .44 (pull most: giant 0 -> .44, short_heavy .06
+-> .50). So a fresh climb (bootstrap) is nearer passing it. median_run's policy, which the ladder re-gates it with,
+fails it with either dummy (0.23-0.51 a body): the re-gate holds only because drills_simple's own best.zip scores 0
+today, and nothing passes its real gate at today's B (new body, still dummies), pull the blocker. The heavier bodies' bar rises (short_heavy's belt 8/30).
