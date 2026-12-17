@@ -1,6 +1,6 @@
 // Skin that moves without the physics knowing (skin.gd): dents and rings where
-// blows land, the pull toward a gripping hand (and its snap back), and soft parts
-// jiggling. Included by everything drawn on a wrestler's skin (toon, its outline,
+// blows land, the pull toward a gripping hand (and its snap back), soft parts
+// jiggling, and the belly and chest squashed flat where another body presses in. Included by everything drawn on a wrestler's skin (toon, its outline,
 // toon_mark, wraps), which all get the same uniforms per body part, so the marks,
 // hair and bandages ride the skin beneath them. Everything is in world space.
 //
@@ -25,6 +25,15 @@ uniform vec4 jiggle = vec4(0.0);      // xyz offset (m, world), w mode: 0 none, 
 uniform vec4 jiggle_c = vec4(0.0);    // xyz the soft geom's centre, w its half length along its axis
 uniform vec4 jiggle_ax = vec4(0.0, 1.0, 0.0, 0.0);   // xyz the geom's axis
 uniform vec4 jiggle_f = vec4(1.0, 0.0, 0.0, 0.0);    // xyz the body's front (torso)
+// Squash (soft parts: belly, chest): where another body presses in, the skin goes flat against it.
+//   squash_a  xyz a point, w kind: 1 a plane (another soft part: the interface the two share), 2 a capsule
+//             (a firm part: the skin takes its shape)
+//   squash_b  plane: xyz its normal, out of this part; capsule: xyz the segment's other end, w its radius
+//   squash_c  x the bulge's band (m): skin this close outside the press swells out, y by at most this much (m)
+uniform int squash_count = 0;
+uniform vec4 squash_a[4];
+uniform vec4 squash_b[4];
+uniform vec4 squash_c[4];
 
 // Dents, rings and pulls at world point p with surface normal n.
 vec3 skin_sources(vec3 p, vec3 n) {
@@ -66,14 +75,50 @@ vec3 skin_jiggle(vec3 p) {
 	return o;
 }
 
+// Point p (already dented and jiggled; n its normal before) pressed out of whatever presses into the part,
+// the skin just outside swelling a little (the flesh pushed aside).
+vec3 skin_squash(vec3 p, vec3 n) {
+	for (int i = 0; i < squash_count; i++) {
+		float band = squash_c[i].x;
+		float amp = squash_c[i].y;
+		if (squash_a[i].w < 1.5) {
+			vec3 nn = squash_b[i].xyz;
+			float h = dot(p - squash_a[i].xyz, nn);           // > 0 past the interface
+			if (h < 0.0 && h > -band) {
+				p += n * (amp * sin(3.14159 * -h / band));
+				h = dot(p - squash_a[i].xyz, nn);
+			}
+			if (h > 0.0) {
+				p -= nn * h;
+			}
+		} else {
+			vec3 a = squash_a[i].xyz;
+			vec3 ab = squash_b[i].xyz - a;
+			float r = squash_b[i].w;
+			vec3 q = a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+			vec3 v = p - q;
+			float d = length(v) - r;
+			if (d > 0.0 && d < band) {
+				p += n * (amp * sin(3.14159 * d / band));
+				v = p - q;
+				d = length(v) - r;
+			}
+			if (d < 0.0) {
+				p = q + v * (r / max(length(v), 1e-5));
+			}
+		}
+	}
+	return p;
+}
+
 vec3 skin_offset(vec3 p, vec3 n) {
-	return skin_sources(p, n) + skin_jiggle(p);
+	return skin_squash(p + skin_sources(p, n) + skin_jiggle(p), n) - p;
 }
 
 // Move VERTEX (and bend NORMAL with it) in the mesh's own frame. Returns how
 // far (m) the skin moved out along its normal (< 0 pressed in), for shading.
 float skin_displace(inout vec3 vertex, inout vec3 normal, mat4 model) {
-	if (skin_count == 0 && jiggle.w < 0.5) {
+	if (skin_count == 0 && jiggle.w < 0.5 && squash_count == 0) {
 		return 0.0;
 	}
 	mat3 B = mat3(model);
@@ -84,7 +129,7 @@ float skin_displace(inout vec3 vertex, inout vec3 normal, mat4 model) {
 	vec3 t2 = cross(n, t1);
 	const float SKIN_EPS = 0.004;
 	vec3 dent = skin_sources(p, n);
-	vec3 p0 = p + dent + skin_jiggle(p);
+	vec3 p0 = skin_squash(p + dent + skin_jiggle(p), n);
 	vec3 p1 = p + SKIN_EPS * t1 + skin_offset(p + SKIN_EPS * t1, n);
 	vec3 p2 = p + SKIN_EPS * t2 + skin_offset(p + SKIN_EPS * t2, n);
 	vec3 nn = normalize(cross(p1 - p0, p2 - p0));

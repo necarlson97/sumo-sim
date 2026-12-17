@@ -176,6 +176,12 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     M = cfg.mass
     p = prefix
     col = _v(*rgba)
+    soft = {"abdomen": "", "chest": ""}
+    if body_density.soft_belly(prefix):   # belly and chest as soft as this body's fat ($SUMO_SOFT_BELLY, docs/soft_belly.md)
+        for part, (r_, hl_) in (("abdomen", (r_belly, hl_belly)), ("chest", (0.15 * sg["chest"], 0.09 * k))):
+            sr, si = body_density.soft_tissue(cfg.height, cfg.mass, part, r_, hl_)
+            soft[part] = f' solref="{_v(*sr)}" solimp="{_v(*si)}"'
+
     if belt_rgb is None:
         belt_rgb = (0.25, 0.15, 0.4) if prefix == "a_" else (0.1, 0.3, 0.2)
     belt = _v(*belt_rgb, 1)
@@ -218,11 +224,11 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
     # ---- trunk -------------------------------------------------------------
     xml += [f'<body name="{p}abdomen" pos="{_v(0, 0, 0.08*k)}">',
             *[_joint_xml(p, j.name, j, 1, mods) for j in SPINE[:3]],
-            f'<geom name="{p}abdomen" class="t_belly" type="capsule" fromto="{_v(belly_x, -hl_belly, z_belly, belly_x, hl_belly, z_belly)}" '
+            f'<geom name="{p}abdomen" class="t_belly"{soft["abdomen"]} type="capsule" fromto="{_v(belly_x, -hl_belly, z_belly, belly_x, hl_belly, z_belly)}" '
             f'size="{r_belly:.4g}" {m("abdomen")} rgba="{col}"/>',
             f'<body name="{p}chest" pos="{_v(0, 0, 0.20*k)}">',
             *[_joint_xml(p, j.name, j, 1, mods) for j in SPINE[3:]],
-            f'<geom name="{p}chest" class="t_chest" type="capsule" fromto="{_v(0, -0.09*k, 0.13*k, 0, 0.09*k, 0.13*k)}" '
+            f'<geom name="{p}chest" class="t_chest"{soft["chest"]} type="capsule" fromto="{_v(0, -0.09*k, 0.13*k, 0, 0.09*k, 0.13*k)}" '
             f'size="{0.15*sg["chest"]:.4g}" {m("chest")} rgba="{col}"/>',
             # head + neck
             f'<body name="{p}head" pos="{_v(0, 0, 0.30*k)}">',

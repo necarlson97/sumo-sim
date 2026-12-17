@@ -17,7 +17,7 @@ Record every roster wrestler (--eval: the eval bodies instead) holding the table
 pose and the old one, for the viewer (res://shikiri_lab.tscn, which runs this
 itself when it has no recording):
 
-  .venv\Scripts\python.exe scripts\shikiri_lab.py --record runs\shikiri_lab.json [--eval] [--seconds 6]
+  .venv\Scripts\python.exe scripts\shikiri_lab.py --record runs\shikiri_lab.json [--eval] [--seconds 6] [--min-mass KG]
 
 One body, one depth, for probing (height m, mass kg):
 
@@ -167,7 +167,7 @@ def check(roster: bool, old: bool, effort: float | None):
     print(f"total held {tot}/{len(cases) * len(VERIFY)}")
 
 
-def record(path: str, eval_only: bool, seconds: float):
+def record(path: str, eval_only: bool, seconds: float, min_mass: float = 0.0):
     """Each wrestler's noise-free start under both poses, frames at ~25 /s, and its
     held count over the 8 checked starts, as the viewer reads it."""
     import mujoco
@@ -182,6 +182,7 @@ def record(path: str, eval_only: bool, seconds: float):
         cases = [(wd.get("shikona", wid), wid, R.athlete(wd, tags), wd.get("skin_rgb"),
                   stables.get(wd.get("stable"), {}).get("belt_rgb"))
                  for wid, wd in R.load_wrestlers().items()]
+    cases = [c for c in cases if c[2].body.mass >= min_mass]
     cases.sort(key=lambda c: (c[2].body.mass, c[2].body.height))
     out = []
     for name, wid, ath, skin, belt in cases:
@@ -235,10 +236,11 @@ def main():
     ap.add_argument("--record", help="write a recording for the viewer")
     ap.add_argument("--eval", action="store_true", help="--record the eval bodies, not the roster")
     ap.add_argument("--seconds", type=float, default=6.0)
+    ap.add_argument("--min-mass", type=float, default=0.0, help="--record only the wrestlers this heavy and up (kg)")
     a = ap.parse_args()
     depths = [float(x) for x in a.depths.split(",")]
     if a.record:
-        record(a.record, a.eval, a.seconds)
+        record(a.record, a.eval, a.seconds, a.min_mass)
     elif a.build:
         build(a.grid, depths, a.procs, a.out)
     elif a.check:

@@ -393,7 +393,11 @@ if its shader includes it, calls `skin_displace` in `vertex()` and its mesh hang
 part node, where `skin.gd` finds it): a dent and ring per blow (size from the smacking force, sharpness from the
 closing speed; replays log every one from `HitConfig.ripple_force` up as "ripples"), the skin
 pulled toward a gripping hand and snapping back (grip rows carry the anchor and pull), and
-soft parts jiggling from the body's acceleration. All closed-form in the replay clock, so
+soft parts jiggling from the body's acceleration, and the belly and chest **squashed** where a body presses in
+(`skin_squash`, read off the posed capsules each frame, no replay data: two soft parts meet on a flat face halfway
+through their overlap, a firm part leaves its shape, the skin round it swells by ~0.6 of the depth, `BULGE_*`; the
+other wrestler's Skin from `Skin.link`, own parts only where the physics lets them collide; `--squash=0` off to
+compare; docs/soft_belly.md). All closed-form in the replay clock, so
 slowmo and scrubbing work; spreads through joints (`MAX_HOPS`, `HOP_FADE`). In the hit lab:
 `TAPS` / `GRABS` / `JOLTS`, G + drag grabs, J jolts, `[ ]` or `--slow=K` slow the clock,
 `--skin=K` scales it (0 off), `--cam=side` shows it in profile, holds slide and tear as the

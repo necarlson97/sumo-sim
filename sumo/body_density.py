@@ -367,3 +367,45 @@ def rest_abduction(m, prefix: str, nominal: dict[str, float], top: float = 1.2) 
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if gap(mid) < ARM_CLEAR else (lo, mid)
     return hi
+
+
+# ---------------------------------------------------------------------- soft bellies (docs/soft_belly.md)
+# `$SUMO_SOFT_BELLY` (2026-12-17, off by default; "1" wrestler A, "both" B too, as does $SUMO_B_NEW_BODY): each
+# wrestler's belly and chest contacts as soft as their own fat. MuJoCo's contact force is mass-normalised (at rest a
+# contact r deep holds F = k r / R, R ~ (1 - d) / d / m, k = 1 / (dmax tc zeta)^2), so the tissue table's one solref
+# made heavy bellies the stiffer ones. Here depth for a given force follows the fat layer h: with s = h / h_ref and m
+# the part's contact mass, width x s and timeconst x sqrt(s m / m_ref), from the median body's values, which the data
+# sets (two median bellies ~6 cm at 1 kN, firming at the abdomen's depth; the chest half the belly's give).
+_SOFT = os.environ.get("SUMO_SOFT_BELLY", "")
+FAT_RHO = 900.0        # kg/m^3
+LEAN_FAT = 0.12        # body fat share of the athletic man under the extra mass
+# the part's effective mass at its front, pushed straight in (measured 2026-12-17 on the eval and pNN bodies, both
+# wrestlers, the pair placed touching: belly 0.381-0.406 x body mass, chest 0.265-0.310)
+CONTACT_MASS = {"abdomen": 0.385, "chest": 0.285}
+# the median body (1.84 m, 160 kg): its fat layer (m), and the part's solref (timeconst, dampratio) / solimp at it
+SOFT_REF = {"abdomen": {"h": 0.043, "mass": 160.0, "solref": (0.15, 0.8), "solimp": (0.7, 0.95, 0.10)},
+            "chest":   {"h": 0.031, "mass": 160.0, "solref": (0.106, 1.0), "solimp": (0.8, 0.95, 0.05)}}
+
+
+def soft_belly(prefix: str) -> bool:
+    return _SOFT not in ("", "0") and (prefix != "b_" or _SOFT == "both" or B_NEW)
+
+
+def fat_layer(height: float, mass: float, part: str, r: float, hl: float) -> float:
+    """m of fat over the `part` capsule (radius r, half length hl): the extra mass this model lays on the segment
+    (fat) plus LEAN_FAT of the lean man's share there, as an outer shell of the capsule's volume."""
+    from .body import MASS_FRAC
+    lean = min(mass, LEAN_BMI * height ** 2)
+    fat = (mass - lean) * EXTRA_SHARE.get(part, 0.0) + LEAN_FAT * lean * MASS_FRAC[part]
+    L = 2.0 * hl + 4.0 / 3.0 * r                     # the cylinder with the capsule's volume
+    return r - float(np.sqrt(max(r * r - fat / FAT_RHO / (np.pi * L), (0.3 * r) ** 2)))
+
+
+def soft_tissue(height: float, mass: float, part: str, r: float, hl: float) -> tuple[tuple, tuple]:
+    """(solref, solimp) for wrestler `part` ("abdomen" / "chest") of this body, its capsule r, hl."""
+    ref = SOFT_REF[part]
+    s = fat_layer(height, mass, part, r, hl) / ref["h"]
+    m = mass / ref["mass"]                           # contact masses are a fixed share of the body's
+    tc, zeta = ref["solref"]
+    dmin, dmax, w = ref["solimp"]
+    return (max(0.01, tc * float(np.sqrt(s * m))), zeta), (dmin, dmax, max(0.004, w * s))

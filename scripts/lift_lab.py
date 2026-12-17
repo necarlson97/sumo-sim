@@ -46,7 +46,15 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-OUT = os.path.join(ROOT, "runs", "lift_lab", "core")
+# The ladder's body by default: its $SUMO_* switches (runs/ab_queue/switches.json), read before any sumo
+# import since body modules read them at import; a variable already set in the environment wins.
+_SW = os.path.join(ROOT, "runs", "ab_queue", "switches.json")
+if os.path.exists(_SW):
+    with open(_SW) as _fh:
+        for _k, _v in json.load(_fh).items():
+            os.environ.setdefault(_k, str(_v))
+
+OUT =os.path.join(ROOT, "runs", "lift_lab", "core")
 BEST = os.path.join(OUT, "best.json")
 
 
@@ -58,14 +66,14 @@ SECONDS = 4.0
 
 # name: (lo, hi, start)
 KNOBS = {
-    "gap": (-0.10, 0.15, 0.03),     # m between the trunks at the start, past touching (`_place`; before 2026-12-14 past both belts' radii);
+    "gap": (-0.15, 0.15, 0.03),     # m between the trunks at the start, past touching (`_place`; before 2026-12-14 past both belts' radii);
                                     # < 0 (2026-12-16): starts them pressed belly to belly, that far into each other
     "grip_y": (0.0, 1.0, 0.8),      # along the belt's front, centre (0) to the side (1)
     "grip_wrap": (0.0, 2.2, 0.6),   # rad round the belt's side toward its back
     "grip_z": (-0.08, 0.08, 0.0),   # m up the belt
     "sink": (-1.0, 0.3, -0.5),      # hip height action while taking the belt
     "t_gather": (0.4, 1.5, 0.9),    # s before the lift starts
-    "rise": (0.0, 0.6, 0.35),       # m the hands rise over the lift
+    "rise": (0.0, 0.8, 0.35),       # m the hands rise over the lift (to 0.6 until 2026-12-17: the plans sat at it)
     "pull": (-0.1, 0.35, 0.1),      # m the hands come in toward my chest
     "lift_time": (0.3, 2.0, 1.0),   # s the lift takes
     "pitch": (-1.0, 1.0, -0.6),     # pelvis pitch action at the top (< 0 tilts back)
@@ -73,6 +81,8 @@ KNOBS = {
     "lean_back": (0.0, 0.6, 0.15),  # m the head target goes back at the top (0.4 until 2026-12-14: the `over` plans sat at it)
     "reach_pitch": (0.0, 1.0, 0.0), # pelvis pitch action while gathering (> 0 tips forward: shoulders over the belly to reach
                                     # the belt), easing into `pitch` over the lift (2026-12-14: p90 fell ~20 cm short)
+    "thrust": (0.0, 0.3, 0.0),      # m the feet targets go back under me over the lift (2026-12-17): the hips driven forward
+                                    # over the feet, my belly under theirs as the fulcrum (a tsuri's hip thrust)
 }
 NAMES = list(KNOBS)
 LO = np.array([KNOBS[k][0] for k in NAMES])
@@ -286,6 +296,9 @@ class Lift:
         if self.head0 is None:
             self.head0 = A.targets_local[4].copy()
         tg[4] = self.head0 + lift * np.array([-k["lean_back"], 0.0, 0.0])
+        if self.feet0 is None:
+            self.feet0 = A.targets_local[2:4].copy()
+        tg[2:4] = self.feet0 + lift * np.array([-k.get("thrust", 0.0), 0.0, 0.0])
         saved = A.targets_local
         A.targets_local = tg
         a = A.hold_action()
@@ -296,11 +309,11 @@ class Lift:
         a[A_PELVIS] = k.get("reach_pitch", 0.0) * (1.0 - lift) + k["pitch"] * lift
         return a
 
-    def run(self, knobs: dict, seconds: float = SECONDS, verbose: bool = False) -> dict:
+    def run(self, knobs: dict, seconds: float = SECONDS, verbose: bool = False, seed: int = 0) -> dict:
         self.knobs = dict(knobs)
         env = self.env
-        env.reset(seed=0)
-        self.latched, self.head0 = None, None
+        env.reset(seed=seed)
+        self.latched, self.head0, self.feet0 = None, None, None
         A, tr = env.me, env.stage.tracker
         carried, air, a_fell, b_fell, kim = [], [], False, False, None
         from sumo.strategies import ground_force
@@ -464,6 +477,13 @@ def _search_pair(args):
         for x in xs:
             k = to_knobs(x)
             r = lab.run(k)
+            n_s = int(opts.get("seeds", 1))
+            if n_s > 1:
+                # --seeds N (2026-12-17): the plan's score is its mean over starts 0..N-1 (one start flatters a lucky plan);
+                # the rest of the result is start 0's, "wins" counts the starts won
+                rs = [r] + [lab.run(k, seed=sd) for sd in range(1, n_s)]
+                r = {**r, "score": round(float(np.mean([x["score"] for x in rs])), 4),
+                     "wins": sum(bool(x["success"]) for x in rs), "score_min": round(min(x["score"] for x in rs), 4)}
             fs.append(-r["score"])
             if r["score"] > best["score"]:
                 best = {**{kk: v for kk, v in r.items() if kk not in ("carried", "air")}, "knobs": k}
@@ -488,7 +508,11 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
         x0 = to_unit(other[key]["knobs"])
         print(f"warm start: {warm} {key} (score {other[key]['score']:.2f})", flush=True)
     seed0 = int((opts or {}).get("cma_seed", 1))
-    jobs = [(a, b, gens, pop, seed0 + i, x0, opts or {}) for i, (a, b) in enumerate(pairs)]
+    x0s = {}
+    if warm and (opts or {}).get("warm_own"):
+        # --warm-own: each pair starts from its own plan in the warm set where it has one
+        x0s = {tuple(k.split(":")): to_unit(v["knobs"]) for k, v in other.items()}
+    jobs = [(a, b, gens, pop, seed0 + i, x0s.get((a, b), x0), opts or {}) for i, (a, b) in enumerate(pairs)]
     print(f"searching {len(jobs)} pairs, {gens} generations x {pop}, {procs} processes", flush=True)
     with Pool(procs) as pool:
         for a, b, best in pool.imap_unordered(_search_pair, jobs):
@@ -497,7 +521,7 @@ def search(pairs, gens: int, pop: int, procs: int, warm: str | None = None, opts
             if old is None or best["score"] >= old["score"]:
                 table[key] = best
             print(f"{a:>12} lifts {b:<12} score {best['score']:5.2f}  won {best.get('success')}  rise {best.get('rise')}  "
-                  f"unweight {best.get('unweight')}  press {best.get('press', 0):.3f}  {_holds_txt(best)}  carried 1s {best['carried_1s']:4.2f}  "
+                  f"{'wins %d/%d  ' % (best['wins'], (opts or {}).get('seeds', 1)) if 'wins' in best else ''}unweight {best.get('unweight')}  press {best.get('press', 0):.3f}  {_holds_txt(best)}  carried 1s {best['carried_1s']:4.2f}  "
                   f"peak {best['carried_peak']:4.2f}  air {best['air_s']:4.2f}s  "
                   f"{'A fell ' if best['a_fell'] else ''}{best['kimarite'] or ''}  ({best['minutes']} min)", flush=True)
             with open(BEST + ".tmp", "w") as fh:
@@ -563,6 +587,8 @@ def main():
                     help="each wrestler's belly and chest contacts as soft as their fat layer (the median's: the tissue table's)")
     ap.add_argument("--cma-seed", type=int, default=1, help="the search's first seed (pair i gets this + i)")
     ap.add_argument("--stage-set", default="", help="attr=value,... set on the stage (e.g. brace_spread=0)")
+    ap.add_argument("--seeds", type=int, default=1, help="score each plan on this many starts (mean)")
+    ap.add_argument("--warm-own", action="store_true", help="with --warm: each pair from its own plan there, if it has one")
     ap.add_argument("--goal", default="carry", choices=["carry", "over"],
                     help="carry: carried share + air time (the old score); over: the drill's win (raise them, they land "
                          "first; 0.3 only without a hand on the belt) + 0.5 x rise / 15 cm + 0.3 x unweighting + 0.5 x the "
@@ -571,6 +597,7 @@ def main():
     use_set(a.set)
     opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal, **({"plush": a.plush} if a.plush != 1.0 else {}),
             **({"fat_soft": True} if a.fat_soft else {}),
+            **({"seeds": a.seeds} if a.seeds > 1 else {}), **({"warm_own": True} if a.warm_own else {}),
             **({"cma_seed": a.cma_seed} if a.cma_seed != 1 else {}),
             **({"stage_set": dict(kv.split("=", 1) for kv in a.stage_set.split(","))} if a.stage_set else {})}
     if a.search:

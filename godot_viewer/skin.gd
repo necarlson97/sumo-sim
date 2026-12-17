@@ -25,6 +25,13 @@ extends RefCounted
 ##   jiggle  each soft geom's centre per `dt` (track_frames from a replay up
 ##           front, or record(t) as it plays): the soft mass is a damped spring
 ##           driven by the acceleration, plus a kick from blows landing on it.
+##   squash  the belly and chest go flat where another body presses into them (no
+##           state: read off the posed bodies each update, so it needs no replay data):
+##           two soft parts (bellies, chests: the other wrestler's Skin in `others`,
+##           link()) meet on a shared flat face halfway through their overlap; a firm
+##           part (arm, head, belt, ...) leaves its own shape pressed in; the skin just
+##           round the press swells a little. A wrestler's own parts press only where
+##           the physics lets them collide (body.py _excludes, no parent / child).
 ##
 ## A source spreads past its own part through the joints (the child part's
 ## origin), its distance counted along the way, so it reaches the forearm by
@@ -87,6 +94,20 @@ const JIGGLE_FADED := 4.6      # decay lengths (1/(zeta w)) summed over: the ker
 const JIGGLE_REST := 1e-4      # m below which a part's jiggle is drawn as none
 const KICK := 0.5              # m/s the soft mass is knocked at SMACK_FULL
 
+## Squash.
+const SQUASH := ["abdomen", "chest"]      # the soft parts (bodies' contact softness, docs/soft_belly.md)
+const SQUASH_OWN_SKIP := {                # a wrestler's own parts that never press into them
+	"abdomen": ["abdomen", "pelvis", "chest", "thigh_l", "thigh_r"],
+	"chest": ["chest", "abdomen", "head", "upper_arm_l", "upper_arm_r"],
+}
+const SQUASH_MAX := 4          # presses a part shows at once (skin.gdshaderinc's arrays)
+const SQUASH_MIN := 0.002      # m of overlap before it shows
+const BULGE_K := 0.6           # the swell round a press, of its depth (the pressed cap's volume, spread over the band)
+const BULGE_BAND := Vector2(0.04, 2.5)    # m wide at least, else this many times the depth
+
+## The squash on or off (--squash=0 off, to compare).
+static var squash := true
+
 ## Scales everything (hit lab --skin=K; 0 turns it off).
 static var strength := 1.0
 static var grip_max := 0.07    # m, the most a grip pulls the skin: past GripConfig.reach_flesh, under
@@ -106,6 +127,8 @@ var _paths := {}               # "from>to" -> [parts on the way], within MAX_HOP
 var _was_on := {}              # part -> whether last update set anything
 var _t0 := 0.0                 # record(): the clock at sample 0
 var _uses_skin := {}           # Shader -> has skin_count
+var others: Array = []         # the other wrestlers' Skins (link()), whose parts press into this one's
+var _squash_on := {}           # part -> whether last update set any squash
 
 
 ## `geoms`: geom kind -> [MeshInstance3D, replay geom] for this wrestler (kinds
@@ -184,6 +207,15 @@ func _path(a: String, b: String) -> Array:
 			down.reverse()
 			return p + down
 	return []
+
+
+## Each Skin in `all` presses into the others (call once they're set up).
+static func link(all: Array) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--squash="):
+			squash = arg.get_slice("=", 1) != "0"
+	for sk in all:
+		sk.others = all.filter(func(o): return o != sk)
 
 
 func reset() -> void:
@@ -329,6 +361,8 @@ func _update(t: float) -> int:
 			b.append(Vector4(dent.x, dent.y, dent.z, s[4]))
 			c.append(Vector4(float(s[5]) * w0, s[6], s[7], s[8]))
 			d.append(Vector4(fade, HOP_FADE_LEN, 0.0, 0.0))
+		if part in SQUASH:
+			_set_squash(part, mats)
 		var jg: Array = jig.get(part, [])
 		var on := not a.is_empty() or not jg.is_empty()
 		if not on and not _was_on.get(part, true):
@@ -350,6 +384,75 @@ func _update(t: float) -> int:
 				sm.set_shader_parameter("jiggle_ax", jg[2])
 				sm.set_shader_parameter("jiggle_f", jg[3])
 	return sources.size()
+
+
+## A shape's segment in the world now: [end, end, radius].
+static func _seg(sh: Array) -> Array:
+	var xf: Transform3D = (sh[0] as MeshInstance3D).global_transform
+	var axis := xf.basis.y.normalized() * float(sh[3])
+	return [xf.origin - axis, xf.origin + axis, float(sh[2])]
+
+
+## The presses into soft `part` now, deepest first: [depth, a, b, c] (skin.gdshaderinc's squash_*).
+func _squashes(part: String) -> Array:
+	var out: Array = []
+	if strength <= 0.0 or not squash:
+		return out
+	var firm: Array = []        # [shape, soft]
+	var skip: Array = SQUASH_OWN_SKIP.get(part, [])
+	for q in _shapes:
+		if not q in skip:
+			for sh in _shapes[q]:
+				firm.append([sh, false])
+	for o in others:
+		for q in o._shapes:
+			for sh in o._shapes[q]:
+				firm.append([sh, q in SQUASH])
+	for mine in _shapes.get(part, []):
+		var A := _seg(mine)
+		for f in firm:
+			var B := _seg(f[0])
+			var cp := Geometry3D.get_closest_points_between_segments(A[0], A[1], B[0], B[1])
+			var v: Vector3 = cp[1] - cp[0]
+			var d := v.length()
+			var pen: float = float(A[2]) + float(B[2]) - d
+			if pen < SQUASH_MIN or d < 1e-5:
+				continue
+			var n := v / d
+			var depth: float = pen * 0.5 if f[1] else pen      # two soft parts share it
+			var c := Vector4(maxf(BULGE_BAND.x, BULGE_BAND.y * depth), BULGE_K * depth * strength, 0.0, 0.0)
+			if f[1]:
+				var at: Vector3 = cp[0] + n * (float(A[2]) - depth)
+				out.append([depth, Vector4(at.x, at.y, at.z, 1.0), Vector4(n.x, n.y, n.z, 0.0), c])
+			else:
+				var b0: Vector3 = B[0]
+				var b1: Vector3 = B[1]
+				out.append([depth, Vector4(b0.x, b0.y, b0.z, 2.0), Vector4(b1.x, b1.y, b1.z, float(B[2])), c])
+	out.sort_custom(func(x, y): return x[0] > y[0])
+	if out.size() > SQUASH_MAX:
+		out.resize(SQUASH_MAX)
+	return out
+
+
+func _set_squash(part: String, mats: Array) -> void:
+	var sq := _squashes(part)
+	if sq.is_empty() and not _squash_on.get(part, true):
+		return
+	_squash_on[part] = not sq.is_empty()
+	var a := PackedVector4Array()
+	var b := PackedVector4Array()
+	var c := PackedVector4Array()
+	for e in sq:
+		a.append(e[1])
+		b.append(e[2])
+		c.append(e[3])
+	for m in mats:
+		var sm: ShaderMaterial = m
+		sm.set_shader_parameter("squash_count", sq.size())
+		if not sq.is_empty():
+			sm.set_shader_parameter("squash_a", a)
+			sm.set_shader_parameter("squash_b", b)
+			sm.set_shader_parameter("squash_c", c)
 
 
 ## Where parts `a` and `b` (next to each other) meet: the child's origin.

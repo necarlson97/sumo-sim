@@ -1068,6 +1068,7 @@ func _build(data: Dictionary, path: String) -> bool:
 		by_prefix[pre] = sk
 		skins.append(sk)
 		bruise_views.append(sk)
+	SkinFx.link(skins)          # bellies and chests squash where the other wrestler presses in
 	if streaming:
 		for sk in skins:
 			sk.track_dt = dt
