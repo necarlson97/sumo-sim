@@ -94,7 +94,11 @@ def main():
     st.lift_script = 1.0
     for kv in args.stage_set:
         k, v = kv.split("=", 1)
-        setattr(st, k, float(v))
+        try:
+            v = float(v)
+        except ValueError:
+            pass                  # (a string setting, e.g. lift_legs_from=start)
+        setattr(st, k, v)
     names = env.me.muscles.names
     from sumo.strategies import ground_force
     acc = {"pull": 0.0, "feet": 0.0, "a_ground": 0.0, "n": 0}
@@ -341,6 +345,7 @@ def main():
                        t=round(env.t, 2), carry_legs=round(carry_best, 3), b_off=round(off_best, 2),
                        bound_balanced_s=round(bound_bal, 2), bal_max=round(bal_max, 2), bal_min=round(bal_min, 2),
                        b_lean_max=round(b_lean_max, 2), cycles=cycles_done, grip_snaps=len(grip_log),
+                       b_rise=round(peak_com, 3), b_air=round(float(st.tracker.t_air), 2), catches=int(getattr(st, "_catches", 0)),
                        a_body=f"{A.athlete.name} {A.body.mass:.0f}kg", b_body=f"{B.athlete.name} {B.body.mass:.0f}kg")
         if args.pin_feet or args.weld_feet:
             summary["pin_drift_m"] = round(pin["max"], 3)

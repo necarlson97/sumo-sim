@@ -250,13 +250,17 @@ LADDER = [
     # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
     # run (2026-12-16): drills_advanced forgot it once unrehearsed (2026-12-14, 1%), so it stays in the mix.
     # gate_b (2026-12-17): the gate's dummy the eval body's own size (gate_opponents); scored bumped with it
+    # lift_weight (2026-12-17, stages.DrillsAll.lift_b_weight, the user's call): lift's B held up to weigh 40 % of
+    # themselves at lift's difficulty 0, all of it at 1; with it lift lost its brace and every statue stands on the
+    # dummy's legs (lift_legs, from the start), so B catches itself and I pump again. Probe (unhelped, the clinch):
+    # 18 of 48 won at 40 %, 3 at 60 %, 0 at 100 % (the braced statue: 0, 42 hangs to the stall)
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",
          input_lr="beat=10",
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
-                         belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0))),
+                         belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0), lift_weight=(0.4, 1.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against

@@ -1969,6 +1969,8 @@ class Drills(ShikiriStart, OpponentStage):
         if me_lost or b_lost or lifted:
             info.update(self.tracker.descriptors(env.t))
             info["hands_on"] = self._hands_on_steps / max(self._steps, 1)
+            if getattr(self, "_lift_legs", False):
+                info["lift_catches"] = int(self._catches)     # (the statue's legs on: B caught themselves, `_watch_catch`)
             if me_lost:
                 # and the rest of the episode's stay pay, as a win collects the rest at
                 # full pay (until 2026-11-19 win_bonus alone: under a second of the shaping
@@ -2065,6 +2067,8 @@ class Drills(ShikiriStart, OpponentStage):
         info.update(binfo)
         if env.t >= self.max_time - 1e-6:
             info.update(win=False, loss=False, **self.tracker.descriptors(env.t))
+            if getattr(self, "_lift_legs", False):
+                info["lift_catches"] = int(self._catches)
         return r + self.posture_terms(env), False, info
 
 
@@ -2080,7 +2084,8 @@ class DrillsAll(Drills):
     And the low stance (Drills.low_share) asked for in a share of episodes, any slot."""
     name = "drills_advanced"
     slots = ("push", "pull", "belt", "strike", "dodge", "lift")
-    DIALS = {**Drills.DIALS, "lift_apart": "lift_apart", "lift_b": "lift_active"}   # (lift's curriculum, `lift_apart`)
+    DIALS = {**Drills.DIALS, "lift_apart": "lift_apart", "lift_b": "lift_active",
+             "lift_legs": "lift_legs", "lift_weight": "lift_b_weight"}   # (lift's curriculum, `lift_apart`; the statue's legs, `lift_legs`)
     # the new slots' arm help is imitated from the start (docs/hand_holds.md); dodge has none,
     # nor belt since 2026-11-23: its help is the sticky belt (`snap_types`). Its arm help won
     # 5/10 helped (20M snapshot) but the policy's walk-in knocked B over before the hands got
@@ -2471,7 +2476,40 @@ class DrillsAll(Drills):
     # episodes at difficulty 0.06 ended pushed out (22 of 40 yorikiri, 3 yoritaoshi, rise peak 5 mm; runs/probe/lift_diag_train):
     # driving forward still moved B, so the drill taught the push. Anchored, only a lift moves them. 0: off
     lift_anchor = 1.0
+    # the statue's legs (`lift_legs`, dial `lift_legs`; 2026-12-17, the user's design): in that share of the statue's
+    # lift episodes B's legs and trunk are the drill's standing dummy (stand_perturbed's policy, standing still facing
+    # me: `dummy_still`), its arms still the statue's (hands held where they were, open, never grabbing back), so B
+    # stands its ground and catches itself with its own feet, not a righting torque. `lift_legs_from`: "lift" (the
+    # legs come on once B has been lifted, the tracker's `t_risen` / `t_air`: set down again they step and catch
+    # themselves, and I must lift again) or "start" (on all episode: no brace, no anchor, the legs do their work).
+    # Why: the brace's fictitious torque taught leaning on / hanging off a B that could not fall, and one heave from
+    # the clinch that won or stalled; the general lift is a pump (grab, lift; sink, lift with legs and arms; again
+    # until they are off the clay), which only an opponent that recovers between heaves asks for. In these episodes
+    # the stall clock also restarts when B is caught (`_caught`): a fresh heave from where they stand again counts
+    # Since 2026-12-17 (the weight curriculum, the user's call) every statue has them, from the start, and lift has
+    # no brace (`lift_braced`): probe (A/B arm s latest, unhelped, lift's clinch, seeds 5000-5047, runs/probe/lift_weight):
+    # wins of 48 by B's weight (`lift_b_weight`) 100 / 80 / 60 / 40 %: legs on 0 / 1 / 3 / 18 (catches in 46 of 48 at 40 %),
+    # the braced statue at 100 % 0 (42 stalls: the hang), the unbraced statue 0 / 0 / 1 / 20 (toppled, yoritaoshi)
+    lift_legs = 1.0
+    lift_legs_from = "start"
+    # lift's brace (`_brace` with no `level`: the statue's, and helped lift episodes'); off since 2026-12-17 (above).
+    # strike's brace is its own (`strike_brace`) and stays
+    lift_braced = False
+    # a lighter B (`lift_b_weight`, dial `lift_weight`; 2026-12-17, probe): in lift episodes every one of B's bodies is
+    # held up by (1 - this) x its own weight, whatever I do, so B weighs this share of themselves all episode: the drill
+    # made easier honestly, in place of the assist (which multiplies my own pull up, so a heave and a hang collect it) and
+    # the brace (a torque a lean or a hang can push on). 1: off
+    lift_b_weight = 1.0
+    _b_ids = None
+    lift_catch_off = 0.1             # of B's weight on their feet: below, set off (carried or falling)
+    lift_catch_on = 0.6              # ... and back to this: caught
+    lift_catch_dwell = 0.1           # s held off their feet (under lift_catch_off) before a landing counts (not foot chatter)
+    _off_t = 0.0
     _lift_statue = False
+    _lift_legs = False
+    _b_off = False
+    _caught_t = None                 # s: when B last caught themselves after a lift (`lift_legs`)
+    _catches = 0
     _hold_first = None               # s: my first hold on their mawashi this episode
     _anchor_at = None                # strike's anchor: where B's pelvis stood (`_anchor`)
     _gate_open = False
@@ -2492,9 +2530,13 @@ class DrillsAll(Drills):
         self._hold_first = None
         self._anchor_at = None
         self._lift_statue = False
+        self._lift_legs = False
+        self._b_off, self._caught_t, self._catches, self._off_t = False, None, 0, 0.0
         self._plan_start = False
         if self.ep_type == "lift":
             self._lift_statue = bool(rng.random() >= float(clip(self.lift_active, 0.0, 1.0)))
+            if self._lift_statue and self.lift_legs > 0.0:      # (drawn only when on: the stream stays as before)
+                self._lift_legs = bool(rng.random() < float(clip(self.lift_legs, 0.0, 1.0)))
             if self._lift_statue:
                 self._advancing = self._pressing_b = False
             v = 0.0 if self._helped else float(clip(self.lift_apart, 0.0, 1.0))
@@ -2781,6 +2823,8 @@ class DrillsAll(Drills):
         if first is None:
             return super()._stalled(env) or env.t > 2.0 * self.lift_stall_after
         since = max(first, t.t_rise_gain if t.t_rise_gain is not None else -1.0)
+        if self._caught_t is not None:
+            since = max(since, self._caught_t)
         return env.t - since > self.lift_stall_after
 
     def _clinch_spots(self, env) -> np.ndarray:
@@ -2798,13 +2842,79 @@ class DrillsAll(Drills):
                                              -0.02 + k["grip_z"]]) for s in (1.0, -1.0)])
 
     def opponent_action(self, env):
-        """Drills' dummy, or in lift episodes the statue (`lift_active`): its pose held, hands open."""
+        """Drills' dummy, or in lift episodes the statue (`lift_active`): its pose held, hands open; with its legs
+        on (`lift_legs`) everything but the arms the standing dummy's."""
         if self._lift_statue:
             from ..wrestler import A_GRIP
             a = env.opp.hold_action()
             a[A_GRIP] = -1.0
+            if self._legs_on():
+                from ..env import _pad_action
+                p = _pad_action(super().opponent_action(env))    # (an older dummy's shorter action, padded as env does)
+                keep = self._arm_dims()
+                a = np.where(keep, a, p)
             return a
         return super().opponent_action(env)
+
+    _ARMS = None
+
+    @classmethod
+    def _arm_dims(cls) -> np.ndarray:
+        """(N_ACTIONS,) bool: B's arm dims (hand targets, the hands' efforts, grips, elbow swivels)."""
+        if cls._ARMS is None:
+            from ..wrestler import A_EFFORT, A_GRIP, A_SWIVEL, A_TARGETS, N_ACTIONS
+            k = np.zeros(N_ACTIONS, dtype=bool)
+            k[A_TARGETS.start:A_TARGETS.start + 6] = True        # hand_l, hand_r (body.EFFECTORS)
+            k[A_EFFORT.start:A_EFFORT.start + 2] = True
+            k[A_GRIP] = True
+            k[A_SWIVEL] = True
+            cls._ARMS = k
+        return cls._ARMS
+
+    def _lighten(self, env):
+        """`lift_b_weight`: each of B's bodies pushed up by (1 - K) x its weight, at its centre of mass."""
+        d, m, B = env.data, env.model, env.opp
+        ids = self._b_ids
+        if ids is None:
+            root = m.body_rootid[B.b["pelvis"]]
+            ids = self._b_ids = [i for i in range(m.nbody) if m.body_rootid[i] == root and m.body_mass[i] > 0]
+        up = (1.0 - float(clip(self.lift_b_weight, 0.0, 1.0))) * 9.81
+        for b in ids:
+            mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up * float(m.body_mass[b])]), np.zeros(3), d.xipos[b].copy(), b,
+                              d.qfrc_applied)
+
+    def _b_lifted(self) -> bool:
+        """B has been lifted this episode (the tracker's `t_risen`, or any time held off the clay, `t_air`)."""
+        t = self.tracker
+        return getattr(t, "t_risen", None) is not None or getattr(t, "t_air", 0.0) > 0.0
+
+    def _legs_on(self) -> bool:
+        """The statue's legs are the dummy's now (`lift_legs`, `lift_legs_from`)."""
+        return self._lift_legs and (self.lift_legs_from == "start" or self._b_lifted())
+
+    def _watch_catch(self, env):
+        """`lift_legs`: B set off their feet (under `lift_catch_off` of their weight on them) and back to
+        `lift_catch_on`: caught. Restarts the stall clock and the rise the tracker counts gains from."""
+        if not self._legs_on():
+            return
+        from ..strategies import ground_force
+        B = env.opp
+        mg = B.body.mass * 9.81
+        on = ground_force(env, set(int(g) for g in B.foot_geoms)) / mg
+        if on < self.lift_catch_off:
+            body = int(env.model.geom_bodyid[B.mawashi_geom])
+            if any(g.active and g.body == body for g in env.me.grips):     # (held up by me: not a fall)
+                self._off_t += env.model.opt.timestep
+                self._b_off = self._b_off or self._off_t >= self.lift_catch_dwell
+        elif on >= self.lift_catch_on:
+            self._off_t = 0.0
+        if self._b_off and on >= self.lift_catch_on:
+            self._b_off, self._caught_t = False, env.t
+            self._catches += 1
+            t = self.tracker
+            z0 = getattr(t, "_z_com0", None)
+            if z0 is not None:
+                t._rise_gained = float(env.data.subtree_com[B.b["pelvis"]][2]) - z0
 
     def _clinch(self, env):
         """The clinch (`lift_apart` 0): from the close start, my arms posed by my own IK with the hands
@@ -2852,14 +2962,19 @@ class DrillsAll(Drills):
             if k > 0.0:
                 self._brace(env, self.strike_brace * k, lean_range=self.strike_brace_lean, cap=self.strike_brace_max)
                 self._anchor(env, self.strike_brace * k)
-        if self.ep_type == "lift" and self._lift_statue and not self._helped:
+        if self.ep_type == "lift" and self._lift_statue and not self._helped and self.lift_braced:
             self._brace(env)
         if self.ep_type == "lift" and self._lift_statue and self.lift_anchor > 0.0:
             self._lift_anchor(env)
+        if self._lift_legs:
+            self._watch_catch(env)
+        if self.ep_type == "lift" and self.lift_b_weight < 1.0:
+            self._lighten(env)
         if not (self.ep_type == "lift" and self._helped):
             return
         d, m, A, B = env.data, env.model, env.me, env.opp
-        self._brace(env)                 # (the brace: helped lift, whatever the assist; until 2026-12-08 it
+        if self.lift_braced:
+            self._brace(env)             # (the brace: helped lift, whatever the assist; until 2026-12-08 it
                                          # ran only with the assist on, so lift_assist 0 dropped it too)
         self.lift_lean_now = 0.0
         if self.lift_lean_in > 0.0 and self.lift_phase:
@@ -2939,10 +3054,17 @@ class DrillsAll(Drills):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
         mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
         bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`).
-        `level`, `lean_range`, `cap` (strike's) in place of lift's level and window, lean range, cap."""
+        `level`, `lean_range`, `cap` (strike's) in place of lift's level and window, lean range, cap.
+        Lift's (no `level`) is off for good once B has been lifted (the tracker's `t_risen`, or any time held off
+        the clay, `t_air`), as `_lift_anchor`: a B set down again, on their feet or on the bales (ground too), and
+        falling back is the lift's point, not a lean to right (2026-12-16: the brace re-armed as B landed on the bales
+        leaning back ~20-30 deg and pushed them into A at ~1 x M g m until A's knee went down,
+        replays/saved_drills_advanced_lift_fail_20261216_234041.json)."""
         k = self.lift_brace * (self._brace_level() * self._brace_window(env) if level is None else level)
         if k <= 0.0:
             return
+        if level is None and (self._b_lifted() or (self._lift_legs and self.lift_legs_from == "start")):
+            return                       # (lifted, or the statue's legs stand on their own: `lift_legs`)
         self._brace_now = (k / self.lift_brace, 0.0, None)     # armed; what it pushes, below
         d, m, B = env.data, env.model, env.opp
         from ..strategies import ground_force
@@ -3017,7 +3139,7 @@ class DrillsAll(Drills):
         share of B's weight on their feet (full at `lift_brace_load`), and off for good once they have been raised
         (the tracker's `t_risen`) or lifted off the clay: it holds a standing B against a shove, never a lift."""
         t = self.tracker
-        if t.t_risen is not None or t.t_air > 0.0:
+        if t.t_risen is not None or t.t_air > 0.0 or (self._lift_legs and self.lift_legs_from == "start"):
             return
         from ..strategies import ground_force
         B = env.opp

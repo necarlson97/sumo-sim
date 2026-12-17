@@ -11,9 +11,9 @@ all, and that taking a snapshot doesn't disturb it.
 
 Cases: `sumo` (a two-wrestler bout on the sumo stage, both sides driven by --policy,
 recording, joint loads tracked, as bout.run_bout runs them), `recover` (the recover
-stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist).
+stage, at full hand-hold so its lowered gravity is in play, driven by --recover-policy), `drills` (helped pull) and `belt` (drills_advanced belt at full hand-hold: the sticky belt), `lift` (drills_advanced lift at full hand-hold: the close start, sticky belt and lift assist). `lift_legs`: lift's clinch against the statue with its legs on (`lift_legs`, from the start), weighing 0.7 of itself (`lift_b_weight`).
 
-    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,lift,ramp,running,lunge,choreo_shiko,choreo_random] [--at 0.6] [--until 8.0] [--seed 4]
+    .venv\\Scripts\\python.exe scripts\\snapshot_check.py [--cases sumo,recover,drills,dodge,lift,lift_legs,ramp,running,lunge,choreo_shiko,choreo_random] [--at 0.6] [--until 8.0] [--seed 4]
 
 Exits 1 on any difference.
 """
@@ -90,6 +90,14 @@ def make(case: str, args):
         env.set_dials({"hand_hold": 0.0, "lift_apart": 0.0, "lift_b": 0.0})
         env.stage.set_goal("lift")
         env.stage.force_helped = False
+        return env, FrozenPolicy(args.policy)
+    if case == "lift_legs":          # lift's clinch against the statue with its legs on (DrillsAll.lift_legs): the dummy's legs, catches
+        env = SumoEnv("drills_advanced", record=True)
+        env.set_dials({"hand_hold": 0.0, "lift_apart": 0.0, "lift_b": 0.0, "lift_legs": 1.0})
+        env.stage.set_goal("lift")
+        env.stage.force_helped = False
+        env.stage.lift_legs_from = "start"
+        env.stage.lift_b_weight = 0.7       # (and lighter: DrillsAll.lift_b_weight)
         return env, FrozenPolicy(args.policy)
     if case == "belt":               # drills_advanced belt at full hand-hold: the sticky belt (Wrestler.grip_snap)
         env = SumoEnv("drills_advanced", record=True)
