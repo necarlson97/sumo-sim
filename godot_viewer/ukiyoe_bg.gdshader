@@ -6,8 +6,8 @@
 //   clouds  kumo: tiers of long lenses stacked and offset, smooth-unioned so the sky reaches in between
 //           tiers as tongues with round tips, their edges cut ragged; drifting with the wind (cloud_shift)
 //           and each lens meandering a little (t)
-//   ground  2-3 dry-brush strokes along the bottom: humped tops, dry slivers flicking out at the ends, the
-//           odd paper streak, a horizontal fibre
+//   ground  2-3 dry-brush strokes along the bottom: humped tops, dry slivers flicking out at the ends (cut
+//           short where they would shut paper in: one region of ink), a horizontal fibre
 //   print   each block stops short of the paper's edge by a rough margin, the odd chip out of it; the
 //           baren's worms and weave in the ink
 //
@@ -45,13 +45,11 @@ uniform vec4 cloud_shift = vec4(0.0);   // each cloud's drift (px)
 uniform vec4 cloud_k = vec4(12.0);      // each cloud's smoothing (px): the round tips between tiers
 uniform vec4 cloud_y0 = vec4(0.0);      // each cloud's band (px, meander and smoothing included): outside
 uniform vec4 cloud_y1 = vec4(0.0);      // it, its lenses aren't looked at
-// ground: strokes (a, b, thickness, peak share), slivers (x0, y, x1, half width), streaks (x, y, length, -)
+// ground: strokes (a, b, thickness, peak share), slivers (x0, y, x1, half width)
 uniform int stroke_n = 0;
 uniform vec4 strokes[3];
 uniform int sliver_n = 0;
 uniform vec4 slivers[18];
-uniform int streak_n = 0;
-uniform vec4 streaks[2];
 
 float lens_sdf(vec2 p, vec2 c, float a, float b, float tip) {
 	float q = pow(abs(p.x - c.x) / a, tip) + pow((p.y - c.y) / b, 2.0);
@@ -67,12 +65,6 @@ float capsule_sdf(vec2 p, vec2 a, vec2 b, float r) {
 	vec2 d = b - a;
 	float h = clamp(dot(p - a, d) / max(dot(d, d), 1e-9), 0.0, 1.0);
 	return length(p - a - h * d) - r;
-}
-
-float cone_sdf(vec2 p, vec2 a, vec2 b, float ra, float rb) {
-	vec2 d = b - a;
-	float h = clamp(dot(p - a, d) / max(dot(d, d), 1e-9), 0.0, 1.0);
-	return length(p - a - h * d) - mix(ra, rb, h);
 }
 
 // 1 inside the printed area, a rough margin of bare paper round it (antialiased)
@@ -160,14 +152,6 @@ float ground(vec2 p, vec2 size, float u) {
 		}
 		vec4 sl = slivers[i];
 		mask = max(mask, clamp(0.5 - capsule_sdf(p, sl.xy, vec2(sl.z, sl.y), sl.w), 0.0, 1.0));
-	}
-	for (int i = 0; i < 2; i++) {
-		if (i >= streak_n) {
-			break;
-		}
-		vec4 sk = streaks[i];
-		float d = cone_sdf(p, sk.xy, sk.xy + vec2(sk.z, H * 0.001), H * 0.0022, H * 0.0006);
-		mask = min(mask, clamp(d + 0.5, 0.0, 1.0));
 	}
 	// a horizontal fibre: the brush's hairs
 	float fibre = up_noise(vec2(p.x / 12.0, p.y), u, seed + 44.0);

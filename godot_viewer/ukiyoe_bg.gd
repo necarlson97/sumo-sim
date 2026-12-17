@@ -59,7 +59,7 @@ static func plan(id: String, stable_hue: float, size: Vector2) -> Dictionary:
 		speeds.append(wind * rng.randf_range(0.7, 1.3))
 	var g := _ground(rng, W, H, u)
 	return {"size": size, "seed": rng.randf() * 100.0, "lenses": lenses, "k": ks, "y0": y0s, "y1": y1s, "spans": spans,
-		"speeds": speeds, "strokes": g[0], "slivers": g[1], "streaks": g[2],
+		"speeds": speeds, "strokes": g[0], "slivers": g[1],
 		"sky": transmit(oklch(SKY_INK.x, SKY_INK.y, stable_hue_rad(stable_hue))),
 		"ground": transmit(oklch(GROUND_INK.x, GROUND_INK.y, deg_to_rad(GROUND_INK.z)))}
 
@@ -111,8 +111,8 @@ static func _cloud(rng: RandomNumberGenerator, W: float, side: String, y_centre:
 	return parts
 
 
-## 2-3 overlapping strokes along the bottom, dry slivers flicking out past their ends, a paper streak or
-## two: [strokes (a, b, thickness, peak), slivers (x0, y, x1, half width), streaks (x, y, length, 0)].
+## 2-3 overlapping strokes along the bottom, dry slivers flicking out past their ends, all one region of
+## ink (no paper caught inside it): [strokes (a, b, thickness, peak), slivers (x0, y, x1, half width)].
 static func _ground(rng: RandomNumberGenerator, W: float, H: float, u: float) -> Array:
 	var n := rng.randi_range(2, 3)
 	var cuts: Array = [rng.randf_range(0.35, 0.65) * W] if n == 2 \
@@ -120,7 +120,7 @@ static func _ground(rng: RandomNumberGenerator, W: float, H: float, u: float) ->
 	var edges: Array = [-0.02 * W] + cuts + [1.02 * W]
 	var bottom := H * 0.992
 	var strokes: Array = []
-	var slivers: Array = []
+	var flicks: Array = []                                  # [x_in, y, x_out, half width]
 	for i in n:
 		var a: float = edges[i] - rng.randf_range(0.04, 0.14) * W
 		var b: float = edges[i + 1] + rng.randf_range(0.04, 0.14) * W
@@ -131,14 +131,53 @@ static func _ground(rng: RandomNumberGenerator, W: float, H: float, u: float) ->
 				var y := bottom - thick * rng.randf_range(0.05, 0.4)
 				var ln := W * rng.randf_range(0.02, 0.07)
 				var x_in: float = e[0] - e[1] * W * rng.randf_range(0.0, 0.08)
-				var x_out: float = x_in + e[1] * ln
-				if slivers.size() < MAX_SLIVER:
-					slivers.append(Vector4(minf(x_in, x_out), y, maxf(x_in, x_out), H * rng.randf_range(0.002, 0.005)))
-	var streaks: Array = []
-	for _i in rng.randi_range(1, 2):
-		streaks.append(Vector4(W * rng.randf_range(0.3, 0.6), H * rng.randf_range(0.96, 0.985),
-			W * rng.randf_range(0.04, 0.09), 0))
-	return [strokes, slivers, streaks]
+				if flicks.size() < MAX_SLIVER:
+					flicks.append([x_in, y, x_in + e[1] * ln, H * rng.randf_range(0.002, 0.005)])
+	var slivers: Array = []
+	for f in flicks:
+		var s := _open_flick(f, strokes, bottom, H)
+		if s.z != s.x:
+			slivers.append(s)
+	return [strokes, slivers]
+
+
+## The strokes' top at x (the shader's, less its wobble); bottom where none reaches.
+static func _ground_top(x: float, strokes: Array, bottom: float) -> float:
+	var top := bottom
+	for st in strokes:
+		var uu: float = (x - st.x) / (st.y - st.x)
+		if uu < 0.0 or uu > 1.0:
+			continue
+		var v: float = (st.w - uu) / st.w if uu < st.w else (uu - st.w) / (1.0 - st.w)
+		top = minf(top, bottom - st.z * pow(sqrt(clampf(1.0 - v * v, 0.0, 1.0)), 0.8))
+	return top
+
+
+## A flick cut short where, past a gap of paper under it, the strokes rise back toward it: the paper under it
+## would be shut in. Vector4(x0, y, x1, half width), x0 == x1 when nothing is left.
+static func _open_flick(f: Array, strokes: Array, bottom: float, H: float) -> Vector4:
+	var x_in: float = f[0]
+	var y: float = f[1]
+	var x_out: float = f[2]
+	var w: float = f[3]
+	var dir := signf(x_out - x_in)
+	var reach := y + w + H * 0.008                          # ink this high could meet it, with the shader's wobbles
+	var steps := 64
+	var gap := false
+	var end := x_out
+	var prev := INF
+	for j in steps + 1:
+		var x := lerpf(x_in, x_out, float(j) / steps)
+		var top := _ground_top(x, strokes, bottom)
+		if top > y + w:
+			gap = true
+		if gap and top < reach and top < prev:
+			end = x - dir * (w + H * 0.006)                   # stop short by its round end and the wobble
+			if (end - x_in) * dir < 0.0:
+				end = x_in
+			break
+		prev = top
+	return Vector4(minf(x_in, end), y, maxf(x_in, end), w)
 
 
 ## Hands the plan to the background's material.
@@ -163,8 +202,6 @@ static func apply(m: ShaderMaterial, p: Dictionary) -> void:
 	m.set_shader_parameter("strokes", _pad(PackedVector4Array(p["strokes"]), 3))
 	m.set_shader_parameter("sliver_n", p["slivers"].size())
 	m.set_shader_parameter("slivers", _pad(PackedVector4Array(p["slivers"]), MAX_SLIVER))
-	m.set_shader_parameter("streak_n", p["streaks"].size())
-	m.set_shader_parameter("streaks", _pad(PackedVector4Array(p["streaks"]), 2))
 	drift(m, p, 0.0)
 
 

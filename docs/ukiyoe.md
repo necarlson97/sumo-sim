@@ -155,7 +155,7 @@ drawing or a wrestler.
 
 The background is Godot's (`scripts/ukiyoe_bg.py` made it as stills until 2026-12-16; git history):
 `ukiyoe_bg.gd` plans it from the wrestler's id (seeded) and the stable's hue: OKLab sky and ground inks, two or
-three clouds of overlapping lenses, the ground's dome strokes, slivers and streaks; `ukiyoe_bg.gdshader` prints
+three clouds of overlapping lenses, the ground's dome strokes and slivers (one region of ink: a sliver is cut short where it would shut paper in under it, `_open_flick`); `ukiyoe_bg.gdshader` prints
 it. `drift` (0 still, 1 `WIND` 10 print px/s) moves each cloud sideways at its own speed, wrapping round, its lenses
 meandering a little in height and length; `time` sets the clock outright (stills). Both background and figure
 include `ukiyoe_print.gdshaderinc`, the print's shared texture (baren coverage: worms and weave; paper fibre and
