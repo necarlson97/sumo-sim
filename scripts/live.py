@@ -67,7 +67,8 @@ right now (watch_ladder(), by the ladder's pid: sumo/ladder_pid.py), within half
 second of it starting, moving on or stopping, and any evals running with no training
 behind them (ladder_pid.jobs(): the A/B queue's, the ladder's gate evals, probe.py); the
 viewer's header icon shows it (ring: training, hourglass: evaluating, skull: neither, stopped clock:
-"stalled", a trainer or ladder alive but making no progress: sumo/hang_watch.py).
+"stalled", a trainer or ladder alive but making no progress: sumo/hang_watch.py; split A/B disc: an A/B's
+arms training, "ab_arms" from the queue's running A/B, ladder_pid.ab_arms()).
 """
 from __future__ import annotations
 
@@ -108,7 +109,8 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     a live ladder process is climbing ({"ladder_run": run}, null with no ladder
     running; sumo/ladder_pid.py) and which runs any train.py is training now
     ("training_runs", ladder or not), and what else is busy without either ("jobs":
-    ladder_pid.job(), e.g. an A/B's evals), rewritten the moment that changes. The viewer
+    ladder_pid.job(), e.g. an A/B's evals), and the running A/B's arm runs ("ab_arms",
+    ladder_pid.ab_arms()), rewritten the moment that changes. The viewer
     compares them with the run its replay came from for the header icon."""
     import atexit
     import threading
@@ -126,12 +128,17 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
                 hung = hang_watch.stalled(now[1], now[0])
             except Exception:       # (a nicety: never stop the status for it)
                 hung = []
-            now = now + (hung,)
+            try:
+                arms = ladder_pid.ab_arms()   # the running A/B's arms (the viewer's A/B icon)
+            except Exception:
+                arms = {}
+            now = now + (hung, arms)
             if now != last:
                 tmp = path + ".tmp"
                 try:
                     with open(tmp, "w") as f:
-                        json.dump({"ladder_run": now[0], "training_runs": now[1], "jobs": now[2], "stalled": now[3]}, f)
+                        json.dump({"ladder_run": now[0], "training_runs": now[1], "jobs": now[2], "stalled": now[3],
+                                   "ab_arms": now[4]}, f)
                     replace_retrying(tmp, path)
                     last = now
                 except OSError:

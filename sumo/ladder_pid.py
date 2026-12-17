@@ -259,3 +259,28 @@ def jobs() -> list[dict]:
             continue
         out.append({k: d.get(k) for k in ("kind", "what", "runs", "since", "pid")})
     return sorted(out, key=lambda d: (d["since"] or "", d["pid"]))
+
+
+# ---------------------------------------------------------------------- A/B arms
+def ab_arms() -> dict[str, dict]:
+    """The A/B queue's running A/B's arms (scripts/ab_queue.py run_ab: runs/ab_queue/<name>/status.json
+    "running", its arms' runs named <run>_<name>_<arm>): {arm run: {"ab", "arm", "control", "run"}}, "run" the
+    ladder run the arms came from (paused meanwhile). Whether they train now is training_runs()'s to say (a
+    runner that died leaves "running" until the next one marks it interrupted)."""
+    import glob
+    out = {}
+    for f in glob.glob(os.path.join(run_dirs.RUNS, "ab_queue", "*", "status.json")):
+        try:
+            with open(f) as fh:
+                st = json.load(fh)
+            if st.get("state") != "running" or not st.get("run"):
+                continue
+            with open(os.path.join(os.path.dirname(f), "spec.json")) as fh:
+                spec = json.load(fh)
+            name = spec["name"]
+            for arm in spec.get("arms") or {}:
+                out[f"{st['run']}_{name}_{arm}"] = {"ab": name, "arm": arm, "control": arm == spec.get("control"),
+                                                   "phase": spec.get("phase"), "run": st["run"]}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue              # (caught mid-write)
+    return out

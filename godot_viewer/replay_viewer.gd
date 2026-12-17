@@ -24,7 +24,8 @@ extends Node3D
 ## (O and `--replay=` find it there), before live.py overwrites it.
 ## The icon before the title (status_icon.gd): a pulsing ring while a ladder process
 ## is climbing the rung the live replay came from (live_status.json beside live.json,
-## which live.py keeps current from the ladder's pid), a skull when not (live.py just
+## which live.py keeps current from the ladder's pid), a split disc while an A/B's arms
+## train (the shown arm's half pulsing), a skull when nothing trains (live.py just
 ## keeps replaying the last saved weights), a star for a replay file.
 ##
 ## Each wrestler gets a cartoon face (face.gd) from the art in ../assets, and
@@ -160,6 +161,7 @@ var ladder_run = null         # live_status.json: the run a ladder process climb
 var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
 var live_jobs: Array = []      # live_status.json: evals etc. running without training (ladder_pid.job: kind, what, runs, since)
 var live_stalled: Array = []   # live_status.json: trainers / the ladder alive but silent (sumo/hang_watch.py: run, phase, since)
+var ab_arms: Dictionary = {}   # live_status.json: the running A/B's arm runs -> {ab, arm, control, phase, run} (ladder_pid.ab_arms)
 var status_mtime := -1
 var key_row: HFlowContainer  # the footer's key buttons, venue / sound / save after them
 var goal_row: HFlowContainer # live mode: the stage's goals and request toggles, under the keys
@@ -1557,6 +1559,34 @@ func _stalled_for(run: String) -> String:
 	return "\n".join(lines)
 
 
+## The header icon for an A/B (live_status.json "ab_arms" with its arms training): the shown run one of its
+## arms, or the ladder run it paused. Sets hud_icon and returns true then; false leaves the icon to the rest.
+func _ab_icon(shown_run: String) -> bool:
+	var training := PackedStringArray()
+	for r in ab_arms:
+		if r in training_runs:
+			training.append(str(r))
+	if training.is_empty():
+		return false
+	var info: Dictionary = ab_arms[training[0]]
+	var arms := PackedStringArray()
+	for r in training:
+		var a: Dictionary = ab_arms[r]
+		arms.append(str(a.get("arm", "?")) + (" (control)" if a.get("control", false) else ""))
+	var head := "A/B %s (%s): arms %s" % [str(info.get("ab", "?")), str(info.get("phase", "?")), ", ".join(arms)]
+	if ab_arms.has(shown_run) and shown_run in training_runs:
+		var me: Dictionary = ab_arms[shown_run]
+		hud_icon.ab_side = -1 if me.get("control", false) else 1
+		hud_icon.detail = "%s\nshowing arm %s" % [head, str(me.get("arm", "?"))]
+	elif shown_run == str(info.get("run", "")):
+		hud_icon.ab_side = 0
+		hud_icon.detail = "%s\nthe ladder (%s) is paused for it" % [head, shown_run]
+	else:
+		return false
+	hud_icon.state = hud_icon.LIVE_AB
+	return true
+
+
 ## live_status.json (written by live.py) -> ladder_run, training_runs, re-read when it changes.
 ## No file: no live.py running, so nothing says a ladder is.
 func _read_live_status() -> void:
@@ -1569,6 +1599,7 @@ func _read_live_status() -> void:
 	training_runs = []
 	live_jobs = []
 	live_stalled = []
+	ab_arms = {}
 	if mtime == 0:
 		return
 	var json := JSON.new()
@@ -1581,6 +1612,8 @@ func _read_live_status() -> void:
 		live_jobs = jb if jb is Array else []
 		var st = json.data.get("stalled", [])
 		live_stalled = st if st is Array else []
+		var ab = json.data.get("ab_arms", {})
+		ab_arms = ab if ab is Dictionary else {}
 	else:
 		status_mtime = -1          # caught mid-swap: read it again next poll
 
@@ -1656,6 +1689,8 @@ func _process(delta: float) -> void:
 	elif hung != "":               # alive but no progress (a hung chunk: the ladder kills it at 20 min)
 		hud_icon.state = hud_icon.LIVE_HUNG
 		hud_icon.detail = hung
+	elif _ab_icon(shown_run):      # an A/B's arm training, or the ladder run it paused (status_icon.gd LIVE_AB)
+		pass
 	elif shown_run in training_runs:
 		hud_icon.state = hud_icon.LIVE_TRAINING
 	elif live_jobs.size() > 0:     # not training, but evals are running (an A/B's, the gate's between chunks, a probe)
@@ -1674,6 +1709,7 @@ func _process(delta: float) -> void:
 	# the header pill's paper tinted by it: near-white green training, near-white red idle
 	var pill_bg: Color = {hud_icon.LIVE_TRAINING: Style.PAPER.lerp(Style.MINT, 0.3),
 		hud_icon.LIVE_BUSY: Style.PAPER.lerp(Style.BUTTER, 0.3),
+		hud_icon.LIVE_AB: Style.PAPER.lerp(Style.LILAC, 0.35),
 		hud_icon.LIVE_IDLE: Style.PAPER.lerp(Style.CORAL, 0.16),
 		hud_icon.LIVE_HUNG: Style.PAPER.lerp(Style.CORAL, 0.4)}.get(hud_icon.state, Style.PAPER)
 	(hud_pill.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = pill_bg

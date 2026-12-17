@@ -10,12 +10,16 @@ extends Control
 ##   LIVE_HUNG      stopped clock  live view, its run's train.py (or the ladder) alive but making no
 ##                        progress: no heartbeat for 10 min (live_status.json "stalled", sumo/hang_watch.py;
 ##                        the ladder kills such a chunk at 20 min and runs it again); `detail` says since when
+##   LIVE_AB        split disc  live view, an A/B's arms training (live_status.json "ab_arms", the A/B queue's
+##                        running A/B: sumo/ladder_pid.py ab_arms()): left half the control arm, right the other(s);
+##                        the shown arm's half pulses (`ab_side` -1 control / 1 other), neither when the view
+##                        shows the ladder's run the A/B paused (`ab_side` 0); `detail` names the A/B and arms
 ## replay_viewer.gd picks the state from live_status.json (scripts/live.py
 ## watch_ladder(), by the ladder's pid: sumo/ladder_pid.py).
 
 const Style = preload("res://style.gd")
 
-enum { NONE, LIVE_TRAINING, LIVE_IDLE, REPLAY, LIVE_BUSY, LIVE_HUNG }
+enum { NONE, LIVE_TRAINING, LIVE_IDLE, REPLAY, LIVE_BUSY, LIVE_HUNG, LIVE_AB }
 
 const SIZE := 18.0
 
@@ -26,7 +30,12 @@ var state := NONE:
 			visible = v != NONE
 			_tip()
 			queue_redraw()
-var detail := "":            # LIVE_BUSY: what is running, a line each; LIVE_HUNG: what is silent, since when
+var ab_side := 0:            # LIVE_AB: the shown run's half, -1 the control arm, 1 another arm, 0 neither (the paused ladder)
+	set(v):
+		if v != ab_side:
+			ab_side = v
+			queue_redraw()
+var detail := "":            # LIVE_BUSY: what is running, a line each; LIVE_HUNG: what is silent, since when; LIVE_AB: the A/B
 	set(v):
 		if v != detail:
 			detail = v
@@ -43,13 +52,13 @@ func _ready() -> void:
 
 func _tip() -> void:
 	tooltip_text = ["", "Live: training now", "Live: no training running", "Replay",
-		"Live: not training, evaluating", "Live: training looks hung (no progress)"][state]
-	if (state == LIVE_BUSY or state == LIVE_HUNG) and detail != "":
+		"Live: not training, evaluating", "Live: training looks hung (no progress)", "Live: an A/B is training"][state]
+	if (state == LIVE_BUSY or state == LIVE_HUNG or state == LIVE_AB) and detail != "":
 		tooltip_text += "\n" + detail
 
 
 func _process(delta: float) -> void:
-	if state == LIVE_TRAINING or state == LIVE_BUSY:
+	if state == LIVE_TRAINING or state == LIVE_BUSY or (state == LIVE_AB and ab_side != 0):
 		t += delta
 		queue_redraw()
 
@@ -68,6 +77,8 @@ func _draw() -> void:
 			_draw_hourglass(c)
 		LIVE_HUNG:
 			_draw_stopped_clock(c)
+		LIVE_AB:
+			_draw_ab(c)
 		REPLAY:
 			var pts := PackedVector2Array()
 			for i in 10:
@@ -133,3 +144,25 @@ func _draw_stopped_clock(c: Vector2) -> void:
 	draw_line(c, c + Vector2.from_angle(-PI / 2.0) * r * 0.72, Style.INK, 1.6, true)          # minute hand at 12
 	draw_line(c, c + Vector2.from_angle(-PI / 2.0 + PI / 6.0) * r * 0.5, Style.INK, 2.0, true)  # hour hand at 1
 	draw_circle(c, 1.3, Style.INK)
+
+
+## An A/B: a disc split down the middle, the control arm's half mint (left), the other arm's lilac (right),
+## the shown arm's half pulsing out as the training ring does; both still when the paused ladder run is shown.
+func _draw_ab(c: Vector2) -> void:
+	var r := SIZE * 0.36
+	var pulse := 0.5 + 0.5 * sin(t * TAU / 1.6)
+	for side in [-1, 1]:
+		var col: Color = Style.MINT if side < 0 else Style.LILAC
+		if side == ab_side:
+			_half_disc(c, r + SIZE * 0.12 * pulse, side, Color(col, 0.45 * (1.0 - pulse)))
+		_half_disc(c, r, side, col if ab_side == 0 or side == ab_side else col.lerp(Style.PAPER, 0.45))
+	draw_arc(c, r, 0.0, TAU, 32, Style.INK, 2.0, true)
+	draw_line(c + Vector2(0, -r), c + Vector2(0, r), Style.INK, 1.5, true)
+
+
+func _half_disc(c: Vector2, r: float, side: int, col: Color) -> void:
+	var pts := PackedVector2Array([c])
+	for i in 17:
+		var a := PI / 2.0 + side * (-PI * i / 16.0)     # from the bottom, round the side's half to the top
+		pts.append(c + Vector2.from_angle(a) * r)
+	draw_colored_polygon(pts, col)

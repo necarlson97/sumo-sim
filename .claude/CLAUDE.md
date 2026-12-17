@@ -43,7 +43,10 @@ live viewer (`--live`, `scripts\live.ps1`), which belongs on the left: `--screen
 whichever run saved a policy last, ladder or not (`--run NAME` picks one). Runs outside
 the ladder (one-offs) are read from the `run_info.json`
 train.py writes into every run (stage, wrestler, dials, stage_set) and shown at their own
-difficulty. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ above a detour) has
+difficulty. The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
+pulsing mint ring the ladder training the shown run, a mint / lilac split disc an A/B's arms (`ab_arms`,
+`ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header), an
+hourglass evals only, a skull nothing, a stopped clock a hung trainer. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ above a detour) has
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
 clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", "past_rung").
