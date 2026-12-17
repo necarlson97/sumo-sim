@@ -41,8 +41,9 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96 (set by eye: a body's head and trunk the same size in every pose); a pose not listed is taken as 1.0 with a
-warning), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96, flex 0.70 (set by eye: a body's head and trunk the same size in every pose); a template
+drawn in a posture of its own can have its own key, `flex_light` 0.88 (it stands more upright than the other two); a pose not listed is taken as 1.0 with a
+warning; a template without its bones yet is skipped with a warning, the pose's others standing in), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
 `STAND_PER_BONE` (1.233, from the salt templates) gives the share the bones imply, printed per template, with a
 warning past `BONE_TOL` (10%) off the pose's (the bones are clicked loosely, about ±5% apart on salt, too loose
@@ -56,7 +57,8 @@ the background) is printed against its body's height times the share, with a war
 when it runs off the canvas. `sheet.png` lays the portraits side by side on that scale, ruled every 10 cm, a red
 tick where each head should reach.
 
-Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from); anything
+Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from, if that outvotes the skin
+across its bridges); anything
 reaching the page edge is background. Ends within `SNAP` (3 units) of another line are moved onto it, and
 stay on that spot of it on every body.
 

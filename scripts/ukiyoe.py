@@ -106,7 +106,8 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
-POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96}
+POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96, "flex": 0.70,
+              "flex_light": 0.88}   # a template in a posture of its own: its own share
 # a pose whose head is bowed: (squash, gaze): the face art's height times squash (foreshortened), the pupils moved
 # gaze of the way down to the bottom of the eye's white (looking down)
 POSE_FACE = {"humble": (0.8, 0.85)}
@@ -973,8 +974,8 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
         if edge_bg[g] and mat != "bg":
             problems.append(f"seed {mat} at ({(at[0] - origin[0]) / scale:.0f},{(at[1] - origin[1]) / scale:.0f}) is in a region open to the page edge: a gap leaks")
         col[g] = 10 + 10 * names.index(mat)     # the last seed in a region wins
-    # unseeded regions, in order of their first pixel: across a bridge from a mawashi / hair region,
-    # that (votes counted on what is coloured so far); else skin
+    # unseeded regions, in order of their first pixel: across a bridge from a mawashi / hair region, that,
+    # if it outvotes the skin across bridges (votes counted on what is coloured so far); else skin
     near_bridge = dilate(br, 4)
     for g in np.flatnonzero(col[1:] == FREE) + 1:
         y0, y1 = max(reg.y0[g] - 6, 0), reg.y1[g] + 7
@@ -988,7 +989,7 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
             votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(2, len(names))}
             if votes:
                 best = max(votes, key=votes.get)
-                if votes[best] > 0:
+                if votes[best] > int((got == 20).sum()):
                     c = best
         col[g] = c
     col[0] = BARRIER
@@ -1385,13 +1386,19 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
     if share is None:
         print(f"  ! {pose} not in POSE_STAND: taken as standing tall (1.0)")
         share = 1.0
-    loaded = {}
+    loaded, shares = {}, {}
     for v, name in tpl.items():
-        dr = Drawing(os.path.join(SRC, name + ".svg"), stand_cm=TEMPLATE_BODIES[v][0] * share)
+        sv = POSE_STAND.get(name, share)        # a template drawn in a posture of its own may have its own share
+        shares[v] = sv
+        try:
+            dr = Drawing(os.path.join(SRC, name + ".svg"), stand_cm=TEMPLATE_BODIES[v][0] * sv)
+        except (ValueError, SystemExit) as e:  # unfinished (no bones yet): the pose goes on without it
+            print(f"  ! {name} skipped: {e}")
+            continue
         extra = []
         for s in seeds:
-            sv, _, rest = s.rpartition(":")
-            if sv and sv != v:
+            sk, _, rest = s.rpartition(":")
+            if sk and sk != v:
                 continue
             xy, mat = rest.split("=")
             extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
@@ -1404,9 +1411,9 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
             f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
         say("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
         bs = dr.bone_share()
-        say(f"  stands {share:.0%} of standing height (POSE_STAND); the bones say {bs:.0%}"
+        say(f"  stands {sv:.0%} of standing height (POSE_STAND); the bones say {bs:.0%}"
             + (f"\n  ! the bones disagree by more than {BONE_TOL:.0%}: is the pose's share right, or the drawing's height?"
-               if abs(bs - share) > BONE_TOL else ""))
+               if abs(bs - sv) > BONE_TOL else ""))
         mats = materials(dr, extra)
         if "mawashi" not in {m for _, m in dr.seeds + extra}:
             print("  ! no mawashi seed: the belt prints as skin (add a small cyan circle in it)")
@@ -1423,9 +1430,7 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
             print(f"  {name} as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
         top = min(float(p[:, 1].min()) for p in dr.ink)
         loaded[v] = (dr, skin, extra, (dr.ground - top) / ref[0])     # drawing units per cm, as drawn
-    # every template on the median's (else the first's) units per cm (all UNIT_PER_CM * share, normalised)
-    per_cm = loaded.get("median", next(iter(loaded.values())))[3]
-    return {"loaded": loaded, "share": share, "per_cm": per_cm}
+    return {"loaded": loaded, "share": share, "shares": shares}
 
 
 def canvas(size: str, scale: float) -> dict:
@@ -1444,7 +1449,8 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     dr, skin, extra, own = P["loaded"][v]
     problems: list[str] = []
     rng = np.random.default_rng(zlib.crc32(w["id"].encode()))   # hash() changes every process
-    pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v], unit=P["per_cm"] / own)
+    # every drawing is normalised (UNIT_PER_CM per cm of its body standing), so its own scale is the canvas's
+    pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v])
     joints = pose_j[0]
     (CW, CH), (RW, RH), scale, f = cv["size"], cv["drawn"], cv["scale"], cv["f"]
     feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
@@ -1467,7 +1473,7 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     fig = a[..., 3] > 128 if alpha else np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60   # off the bg
     rows = np.where(fig.any(1))[0]
     got = (cv["ground"] - rows.min()) / cv["px_cm"] if len(rows) else 0.0
-    want = w["height_cm"] * P["share"]
+    want = w["height_cm"] * P["shares"][v]
     off = got / want - 1
     if abs(off) > HEIGHT_TOL:
         problems.append(f"stands {got:.0f} cm on the canvas, {off:+.0%} off its {want:.0f} cm")
@@ -1573,7 +1579,7 @@ def main() -> None:
         img, v, got, problems, _ = portrait(w, P, cv, args.hair, args.lines)
         img.save(os.path.join(out, f"{w['id']}.png"))
         tiles.append((w, v, img, got))
-        off = got / (w["height_cm"] * share) - 1
+        off = got / (w["height_cm"] * P["shares"][v]) - 1
         print(f"  {w['id']:<18} {w['height_cm']:.0f} cm {w['weight_kg']:.0f} kg  from {v:<6} stands {got:5.1f} cm"
               f" ({off:+.1%})  {time.time() - t0:.1f} s" + "".join(f"\n    ! {p}" for p in problems))
     # the sheet: side by side on the canvases' one scale and ground, each cropped to its figure, ruled every 10 cm
@@ -1599,7 +1605,7 @@ def main() -> None:
             d.text((6, y - 18), f"{cm} cm", fill=INK, font=font)
     x = rule
     for w, v, c, got in crops:
-        y = ground_px - w["height_cm"] * share * px_cm       # where its head should reach
+        y = ground_px - w["height_cm"] * P["shares"][v] * px_cm       # where its head should reach
         d.line([(x + 6, y), (x + c.width - 6, y)], fill=(200, 40, 40), width=2)
         d.text((x + 6, CH + 4), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK, font=font)
         d.text((x + 6, CH + 24), f"from {v}, stands {got:.0f} cm", fill=INK, font=font)
