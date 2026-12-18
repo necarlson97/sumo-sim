@@ -99,6 +99,11 @@ policy, `drop` restarting its curriculum at `--difficulty`); it can never promot
 `ab_queue.py` once and keeps that code until the queue empties, so a spec using a new option must not be
 queued behind a runner started before the option existed: it would run the spec with the old code.
 
+A failed A/B counts as having stopped the ladder, so the runner relaunches it once the queue empties (before
+2026-12-18 one that stopped it and then failed left it idle: 4 h after soft_belly). A change can also go on probation
+without arms (`soft_belly_live`, 2026-12-18): a status.json in state "probation" with its rollback snapshot, when the
+user promotes a change on other grounds.
+
 Why one at a time, in order, and not in parallel:
 - **CPU.** Two A/Bs at once each take twice as long; nothing finishes sooner.
 - **Promotion.** Each A/B starts from the live run as the one before left it, so a later A/B tests its

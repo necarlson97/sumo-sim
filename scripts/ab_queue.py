@@ -945,6 +945,9 @@ def cmd_run(a):
             if a.dry:
                 raise
             set_status(it["name"], state="failed", failed=now(), why=str(e))
+            was_stopped = True      # (it may have stopped the ladder before failing: 2026-12-18 soft_belly's did, and
+            #                          the ladder then sat idle 4 h after the queue emptied; relaunch_ladder is a no-op
+            #                          if it is up or paused)
             note(f"A/B {it['name']} failed ({e}); see runs/ab_queue/runner.log. Arms left where they are.")
         if a.dry:
             break
