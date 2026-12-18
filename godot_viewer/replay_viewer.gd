@@ -120,7 +120,7 @@ const TrainPanel = preload("res://train_panel.gd")
 const FooterChip = preload("res://footer_chip.gd")
 const FooterMenu = preload("res://footer_menu.gd")
 const FOOTER_MARGIN := 16.0   # px between the footer and the window's bottom / sides
-const BIG_STEP := 30            # ticks Shift+← / → steps at once
+const BIG_STEP := 10            # ticks Shift+← / → steps at once
 ## The footer's key buttons: [text, keycode, ctrl?]; the add-ons' key_hints() follow.
 const KEY_HINTS := [["ESC quit", KEY_ESCAPE], ["SPACE pause", KEY_SPACE], ["← back", KEY_LEFT],
 	["→ step", KEY_RIGHT], ["R restart", KEY_R], ["− slower", KEY_MINUS], ["+ faster", KEY_EQUAL],
