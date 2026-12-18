@@ -15,6 +15,8 @@
 "lift_b": -0.5,
 "push_press": -2.0,
 "belt_press": -2.0,
+"pull_give": 0.6,
+"lift_weight": 0.4,
 "body": 0.5
 }
 },
@@ -128,6 +130,6 @@
 "338051c1a045 0x1.5435b95155cafp-3 00 c701d547b884 -",
 "e25143f26adc 0x1.a20d0f7c8096bp-3 00 a88e8c39fb95 -",
 "fa05d5918aed 0x1.dc87a2739e0fep+7 10 b84e96e05213 -",
-"replay d3563729af78"
+"replay 34bc590a7f8e"
 ]
 }
