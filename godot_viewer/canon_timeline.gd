@@ -34,6 +34,7 @@ const Roster = preload("res://roster_data.gd")
 const BanzukeData = preload("res://banzuke_data.gd")
 const Tegata = preload("res://tegata.gd")
 const Conditions = preload("res://conditions.gd")
+const MapOverlay = preload("res://world_map_overlay.gd")
 
 const BANZUKE_LEAD := 13          # days before day 1 a banzuke takes effect
 const LEAVE_WORDS := ["retire", "death", "died"]
@@ -50,6 +51,7 @@ var standings := []         # per banzuke: [stable ids, best first]
 var events := []            # see the top
 var first_day := 0          # the earliest thing on the timeline
 var last_day := 0           # the latest (past today only with future)
+var _sanyaku_n := -1        # sanyaku_slots(), once worked out
 
 
 ## From data/ (the shared calendar and ledger, read again). `today_s`: "Y-MM-DD"
@@ -94,8 +96,7 @@ func _init(ledger, today_s := "", show_future := false) -> void:
 # ------------------------------------------------------------------ reading
 func _read_stables() -> void:
 	for st in BanzukeData.load_stables():
-		var rgb: Array = st.get("belt_rgb", [])
-		var col := Color(rgb[0], rgb[1], rgb[2]) if rgb.size() == 3 else Color.from_ok_hsl(float(st.get("hue", 0.0)), 0.6, 0.5)
+		var col: Color = MapOverlay.stable_colour(st)      # the subway's: every hue at one value
 		stable_index[str(st["id"])] = stables.size()
 		stables.append({"id": str(st["id"]), "name": str(st.get("name", st["id"])), "color": col,
 			"arena": str(st.get("arena", ""))})
@@ -261,6 +262,49 @@ func label_at(id: String, day: float) -> String:
 		if z["labels"].has(id):
 			return z["labels"][id]
 	return ""
+
+
+## Sanyaku and up (yokozuna, ozeki, sekiwake, komusubi): a label above maegashira.
+static func is_sanyaku(label: String) -> bool:
+	return label != "" and "YOSK".contains(label[0])
+
+
+## How many of banzuke `z` are sanyaku and up (its order puts them first).
+static func sanyaku_count(z: Dictionary) -> int:
+	if not z.has("sanyaku"):
+		var n := 0
+		for id in z["order"]:
+			if is_sanyaku(str(z["labels"].get(id, ""))):
+				n += 1
+		z["sanyaku"] = n
+	return z["sanyaku"]
+
+
+## The most sanyaku any banzuke has.
+func sanyaku_slots() -> int:
+	if _sanyaku_n < 0:
+		_sanyaku_n = 1
+		for z in banzukes:
+			_sanyaku_n = maxi(_sanyaku_n, sanyaku_count(z))
+	return _sanyaku_n
+
+
+## [[day, slot]] for a wrestler in the top view: their place while in the top `n`, else `n`
+## (just under the bottom, where the line fades out); [] if never in the top `n`.
+func top_track(id: String, n: int) -> Array:
+	var out := []
+	var ever := false
+	for z in banzukes:
+		var p: int = z["order"].find(id)
+		if p < 0:
+			continue
+		if p >= n:
+			p = n
+		else:
+			ever = true
+		if out.is_empty() or out[-1][1] != p:
+			out.append([-INF if out.is_empty() else z["day"], p])
+	return out if ever else []
 
 
 func slots() -> int:

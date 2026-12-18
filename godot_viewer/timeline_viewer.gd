@@ -6,11 +6,14 @@ extends Control
 ## the middle, each held level in its slot and swapping slots in a short S-bend
 ## when a new banzuke takes effect (the one rising drawn over the one falling).
 ##
-##   stables    seven thick lines in the stables' belt colours, slotted by their
+##   stables    seven thick lines in the stables' subway colours (the map's), slotted by their
 ##              standing (the mean banzuke place of their members, best on top)
 ##   wrestlers  one thin line per wrestler in their colour, slotted by banzuke
 ##              place (42 slots); a line starts when they join the banzuke and
 ##              ends when they leave it (retire, die, or drop off)
+##   top        the top of the banzuke: every sanyaku (yokozuna, ozeki, sekiwake,
+##              komusubi), made up with the upper maegashira to TOP_MIN (--top=N
+##              another count); lines rise in from below and drop out, fading
 ##
 ## Bubbles on the lines are events (births, debuts, hosts, yusho, promotions,
 ## kinboshi, injuries, retirements, calendar notes); bubbles too close to tell
@@ -22,7 +25,7 @@ extends Control
 ## event or retirement) unless `--future`, which draws on past today, today
 ## marked by a line.
 ##
-##   godot --path godot_viewer res://timeline.tscn -- [--view=stables|wrestlers]
+##   godot --path godot_viewer res://timeline.tscn -- [--view=stables|wrestlers|top] [--top=N]
 ##       [--today=Y-MM-DD] [--future] [--demo[=SEED]] [--basho=N] [--at=Y-MM-DD]
 ##       [--months=M] [--size=WxH] [--shot=F:\abs\out.png [--hover=X,Y]]
 ##
@@ -38,18 +41,21 @@ const Demo = preload("res://canon_timeline_demo.gd")
 const Roster = preload("res://roster_data.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 
-const VIEWS := ["stables", "wrestlers"]
+const VIEWS := ["stables", "wrestlers", "top"]
+const TOP_MIN := 10           # the top view shows every sanyaku, made up with maegashira to at least this many
 const HEADER := 70.0          # px over the lines
 const AXIS := 96.0            # px under them: months, years, basho
 const GUTTER := 210.0         # px on the left for the lines' names
-const BEND_DAYS := 9.0        # a slot swap's S-bend runs this many days either side of the banzuke's day
+const BEND_WRESTLERS := 9.0   # days either side of a banzuke a wrestler line's S-bend runs (thin lines: short)
+const BEND_KEEP := 0.8        # a stable band keeps at least this share of its height through a swap, room allowing
+const BEND_LEVEL := 4.0       # days a stable band stays level at least between one banzuke's swap and the next's
+const BEND_MIN := 2.0         # days, the shortest a stable swap's half runs
 const FADE_DAYS := 45.0       # lines running at today fade out over this many days after it
 const DAYS_PER_MONTH := 30.4375
-const BUBBLE_STABLE := 15.0   # px radius
-const BUBBLE_WRESTLER := 10.0
-const LINE_STABLE := 22.0     # px line width (at most: less when slots are tight)
-const LINE_WRESTLER := 8.0
-const CASING := 3.0           # px of paper either side of a line
+const BUBBLE_RIM := 2.0       # px white rim of a bubble on an unoutlined line (an outlined line's: CASING)
+const BUBBLE_DARK := 0.4      # a bubble's fill: its line's colour darkened this much
+const CASING := 3.0           # px of white outline either side of a line, when it has one
+const CASED_PITCH := 40.0     # px slot pitch from which lines are outlined (stables); thinner fill their slot bare
 const DIM := 0.22             # other lines' alpha while one is hovered
 
 var tl                        # canon_timeline.gd
@@ -60,6 +66,7 @@ var today_s := ""
 var future := false
 var demo := -1
 var demo_basho := 12
+var top_n := 0                # --top=N: the top view's places (0: _top_n's default)
 var months := 15.0
 var at_s := ""
 var shot := ""
@@ -83,6 +90,8 @@ var _tip_box: VBoxContainer
 var _font: Font
 var _font_b: Font
 var _frames := 0
+var _bends := {}              # stables view: banzuke day -> its swaps' half length in days (_bend_for)
+var _bends_key := ""
 
 
 func _ready() -> void:
@@ -102,6 +111,7 @@ func _ready() -> void:
 			"future": future = v != "0"
 			"demo": demo = v.to_int() if v != "" else 1
 			"basho": demo_basho = maxi(1, v.to_int())
+			"top": top_n = maxi(1, v.to_int())
 			"at": at_s = v
 			"months": months = maxf(1.0, v.to_float())
 			"flat": scroll = v == "0"
@@ -172,11 +182,35 @@ func day_of(x: float) -> float:
 
 
 func _slots() -> int:
-	return tl.stables.size() if view == "stables" else maxi(1, tl.slots())
+	if view == "stables":
+		return tl.stables.size()
+	return _top_n() if view == "top" else maxi(1, tl.slots())
+
+
+## The top view's places: --top=N, else every sanyaku (the most any banzuke has), at least TOP_MIN.
+func _top_n() -> int:
+	return top_n if top_n > 0 else maxi(tl.sanyaku_slots(), TOP_MIN)
 
 
 func _pitch() -> float:
 	return (size.y - HEADER - AXIS) / _slots()
+
+
+## Lines fill their slots, stacked with no gap; thick ones get a white outline inside the slot.
+func _cased() -> bool:
+	return _pitch() >= CASED_PITCH
+
+
+func _line_width() -> float:
+	return _pitch() - 2.0 * CASING if _cased() else _pitch()
+
+
+## A line's alpha at slot `s`: in the top view, below the last slot it fades out over one slot
+## (the off slot, _top_n(), just under the bottom: a wrestler gone down the banzuke).
+func slot_alpha(s: float) -> float:
+	if view != "top":
+		return 1.0
+	return clampf(float(_slots()) - s, 0.0, 1.0)
 
 
 func y_of_slot(s: float) -> float:
@@ -193,8 +227,9 @@ func _lines() -> Array:
 			out.append({"key": st["id"], "color": st["color"], "track": tl.stable_track(st["id"]),
 				"start": tl.first_day - 60.0, "end": shown_end, "fade": true, "cap": false})
 	else:
+		var top := view == "top"
 		for id in tl.wrestlers:
-			var tr: Array = tl.wrestler_track(id)
+			var tr: Array = tl.top_track(id, _top_n()) if top else tl.wrestler_track(id)
 			if tr.is_empty():
 				continue
 			var sp: Vector2 = tl.span(id)
@@ -202,7 +237,7 @@ func _lines() -> Array:
 				continue
 			var ends_here := sp.y <= shown_end
 			out.append({"key": id, "color": tl.wrestlers[id]["color"], "track": tr, "start": sp.x,
-				"end": sp.y if ends_here else shown_end, "fade": not ends_here, "cap": true})
+				"end": sp.y if ends_here else shown_end, "fade": not ends_here, "cap": not top})
 	for l in out:      # slot changes after the drawn end never show
 		l["track"] = l["track"].filter(func(p): return p[0] <= l["end"])
 	return out
@@ -213,14 +248,62 @@ static func _smooth(u: float) -> float:
 	return u * u * (3.0 - 2.0 * u)
 
 
+## Days either side of the banzuke on `day` its slot swaps run. Stable bands are drawn with a fixed
+## height up and down, so a steep stretch thins them: across the curve a band keeps cos(slope) of its
+## height. Smoothstep's steepest slope is 1.5x its mean, so keeping BEND_KEEP of it needs a half
+## length of at least jump_px / ppd * 1.5 / (2 tan(acos(BEND_KEEP))) days (with 0.8: jump_px / ppd).
+## Every band moving at one banzuke shares one length (else a slot lies empty while one has left and
+## the other not yet come), the longest any of its swaps needs, at most half the room to the nearest
+## banzuke less BEND_LEVEL. It follows the zoom: zoomed out, swaps run longer (up to that room).
+func _bend_for(day: float) -> float:
+	if not _cased():
+		return BEND_WRESTLERS
+	var key := "%s|%f|%f|%d" % [view, ppd, _pitch(), tl.banzukes.size()]
+	if key != _bends_key:
+		_bends_key = key
+		_bends.clear()
+		var keep_k := 1.5 / (2.0 * tan(acos(BEND_KEEP)))
+		var need := {}
+		for l in _lines():
+			var tr: Array = l["track"]
+			for i in range(1, tr.size()):
+				var d := roundi(tr[i][0])
+				var px := absf(tr[i][1] - tr[i - 1][1]) * _pitch()
+				need[d] = maxf(need.get(d, 0.0), px / ppd * keep_k)
+		var days := []
+		for b in tl.banzukes:
+			days.append(int(b["day"]))
+		days.sort()
+		for k in days.size():
+			var room := INF
+			if k > 0:
+				room = minf(room, (days[k] - days[k - 1] - BEND_LEVEL) * 0.5)
+			if k < days.size() - 1:
+				room = minf(room, (days[k + 1] - days[k] - BEND_LEVEL) * 0.5)
+			if need.has(days[k]):
+				_bends[days[k]] = clampf(need[days[k]], BEND_MIN, maxf(room, BEND_MIN))
+	return _bends.get(roundi(day), BEND_MIN)
+
+
+## The slot of a track's banzuke in force at `day` (no bend): where the gutter names it.
+static func slot_held(track: Array, day: float) -> int:
+	var s: int = roundi(track[0][1])
+	for i in range(1, track.size()):
+		if day < track[i][0]:
+			break
+		s = roundi(track[i][1])
+	return s
+
+
 ## The slot (fractional in a bend) of a track at `day`.
-static func slot_at(track: Array, day: float) -> float:
+func slot_at(track: Array, day: float) -> float:
 	var s: float = track[0][1]
 	for i in range(1, track.size()):
 		var d: float = track[i][0]
-		if day <= d - BEND_DAYS:
+		var bd := _bend_for(d)
+		if day <= d - bd:
 			break
-		s = lerpf(track[i - 1][1], track[i][1], _smooth((day - (d - BEND_DAYS)) / (2.0 * BEND_DAYS)))
+		s = lerpf(track[i - 1][1], track[i][1], _smooth((day - (d - bd)) / (2.0 * bd)))
 	return s
 
 
@@ -241,7 +324,7 @@ func _pieces(l: Dictionary, alpha: float) -> Array:
 		return []
 	var cuts := [lo]
 	for i in range(1, tr.size()):
-		for d in [tr[i][0] - BEND_DAYS, tr[i][0] + BEND_DAYS]:
+		for d in [tr[i][0] - _bend_for(tr[i][0]), tr[i][0] + _bend_for(tr[i][0])]:
 			if d > lo and d < hi:
 				cuts.append(d)
 	if l["fade"] and l["end"] > lo and l["end"] < hi:
@@ -261,15 +344,20 @@ func _pieces(l: Dictionary, alpha: float) -> Array:
 		if absf(sa - sb) > 1e-3 or absf(mid - sa) > 1e-3:
 			bend = 1 if sb < sa else -1
 		var fading: bool = l["fade"] and a >= l["end"] - 1e-3
-		var n := 24 if bend != 0 else (16 if fading else 1)
+		var n := 40 if bend != 0 else (16 if fading else 1)
 		var pts := PackedVector2Array()
 		var cols := PackedColorArray()
+		var seen := false
 		for j in n + 1:
 			var d := lerpf(a, b, float(j) / n)
-			pts.append(Vector2(x_of(d), y_of_slot(slot_at(tr, d))))
+			var s := slot_at(tr, d)
+			pts.append(Vector2(x_of(d), y_of_slot(s)))
 			var c: Color = l["color"]
-			c.a = alpha * _alpha_at(l, d)
+			c.a = alpha * _alpha_at(l, d) * slot_alpha(s)
+			seen = seen or c.a > 0.0
 			cols.append(c)
+		if not seen:
+			continue
 		out.append({"pts": pts, "cols": cols, "bend": bend})
 	return out
 
@@ -282,7 +370,8 @@ func _draw() -> void:
 	_draw_basho_bands()
 	var lines := _lines()
 	var pitch := _pitch()
-	var width := minf(LINE_STABLE if view == "stables" else LINE_WRESTLER, pitch * 0.5)
+	var cased := _cased()
+	var width := _line_width()
 	var flats := []
 	var bends := []
 	var caps := []
@@ -294,15 +383,20 @@ func _draw() -> void:
 			caps.append([l, a])
 	bends.sort_custom(func(p, q): return p["bend"] < q["bend"])      # falling under rising
 	for p in flats + bends:
-		var paper := PackedColorArray()
-		for c in p["cols"]:
-			paper.append(Color(Style.PAPER, c.a))
-		if p["pts"].size() == 2:
-			draw_line(p["pts"][0], p["pts"][1], paper[0], width + 2.0 * CASING)
-			draw_line(p["pts"][0], p["pts"][1], p["cols"][0], width)
-		else:
-			draw_polyline_colors(p["pts"], paper, width + 2.0 * CASING, true)
-			draw_polyline_colors(p["pts"], p["cols"], width, true)
+		if p["bend"] == 0:
+			if cased:
+				var white := PackedColorArray()
+				for c in p["cols"]:
+					white.append(Color(Color.WHITE, c.a))
+				draw_polyline_colors(p["pts"], white, width + 2.0 * CASING)
+			draw_polyline_colors(p["pts"], p["cols"], width)      # a fading flat: alpha graded along it
+			continue
+		if cased:
+			_bend_band(p["pts"], p["cols"], width)
+			continue
+		# a thin bend runs on flat past both ends, its butt ends square to the flats it meets and 4 px
+		# over them (its own colour), so the ends' antialiasing leaves no seam
+		_bend_line(p["pts"], p["cols"], width, 4.0)
 	for ca in caps:      # round ends where a wrestler joins and leaves
 		var l: Dictionary = ca[0]
 		var c: Color = l["color"]
@@ -317,6 +411,41 @@ func _draw() -> void:
 	_draw_axis()
 	_draw_header()
 	_draw_today_label()
+
+
+## An outlined bend as a band of the slot's height measured up and down (as an alluvial chart's),
+## not across the curve: a thick polyline folds back on the inside of a tight bend, its rim showing
+## inside the line and the lines under it through the gaps. The band ends square on its flats; its
+## rim is a white line along each edge, CASING across the curve, so steep stretches keep a full rim.
+func _bend_band(pts: PackedVector2Array, cols: PackedColorArray, width: float) -> void:
+	var half := width * 0.5 + CASING
+	var poly := PackedVector2Array()
+	var pc := PackedColorArray()
+	for k in pts.size():
+		poly.append(pts[k] - Vector2(0, half))
+		pc.append(cols[k])
+	for k in range(pts.size() - 1, -1, -1):
+		poly.append(pts[k] + Vector2(0, half))
+		pc.append(cols[k])
+	draw_polygon(poly, pc)
+	var white := PackedColorArray()
+	for c in cols:
+		white.append(Color(Color.WHITE, c.a))
+	for sgn in [-1.0, 1.0]:
+		var edge := PackedVector2Array()
+		for q in pts:
+			edge.append(q + Vector2(0, sgn * (half - CASING * 0.5)))
+		draw_polyline_colors(edge, white, CASING, true)
+
+
+func _bend_line(pts: PackedVector2Array, cols: PackedColorArray, w: float, lead: float) -> void:
+	var q := pts.duplicate()
+	var c := cols.duplicate()
+	q.insert(0, q[0] - Vector2(lead, 0))
+	c.insert(0, c[0])
+	q.append(q[q.size() - 1] + Vector2(lead, 0))
+	c.append(c[c.size() - 1])
+	draw_polyline_colors(q, c, w, true)
 
 
 func _draw_today_label() -> void:
@@ -357,7 +486,7 @@ func _draw_bubbles(lines: Array) -> void:
 	var by_key := {}
 	for l in lines:
 		by_key[l["key"]] = l
-	var r := BUBBLE_STABLE if view == "stables" else minf(BUBBLE_WRESTLER, _pitch() * 0.48)
+	var r := _line_width() * 0.5 + (CASING if _cased() else 0.0)      # the line's, its outline included
 	var per_line := {}
 	for e in tl.events:
 		var key: String = e["stable"] if view == "stables" else e["wrestler"]
@@ -382,10 +511,10 @@ func _draw_bubbles(lines: Array) -> void:
 			if it[1] != null and it[0] - gx < 2.0 * r + 3.0:
 				group.append(it[1])
 				continue
-			if not group.is_empty():
+			if not group.is_empty() and slot_alpha(slot_at(l["track"], day_of(gx))) >= 0.5:
 				var d := day_of(gx)
 				_bubbles.append({"pos": Vector2(gx, y_of_slot(slot_at(l["track"], d))), "r": r,
-					"events": group, "line": key})
+					"events": group, "line": key, "color": l["color"]})
 			group = [it[1]]
 			gx = it[0]
 	for i in _bubbles.size():
@@ -401,10 +530,11 @@ func _draw_bubble(bb: Dictionary, a: float, hot: bool) -> void:
 	var p: Vector2 = bb["pos"]
 	var w := r * (icons.size() - 1) * 1.5
 	var rect := Rect2(p - Vector2(r, r), Vector2(2.0 * r + w, 2.0 * r))
+	var rim := CASING if _cased() else BUBBLE_RIM      # on an outlined line, its outline carried round
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(Style.PAPER, a)
-	box.border_color = Color(Style.INK, a)
-	box.set_border_width_all(2)
+	box.bg_color = Color(bb["color"].darkened(BUBBLE_DARK), a)
+	box.border_color = Color(Color.WHITE, a)
+	box.set_border_width_all(int(round(rim)))
 	box.set_corner_radius_all(int(r))
 	box.anti_aliasing = true
 	draw_style_box(box, rect)
@@ -413,16 +543,8 @@ func _draw_bubble(bb: Dictionary, a: float, hot: bool) -> void:
 		if tex == null:
 			continue
 		var c := Vector2(p.x + k * r * 1.5, p.y)
-		var s := r * 1.35
-		var tint: Color = Style.INK
-		if str(icons[k]).begins_with("stable:"):
-			var sid := str(icons[k]).trim_prefix("stable:")
-			tint = tl.stables[tl.stable_index[sid]]["color"].darkened(0.1) if tl.stable_index.has(sid) else Style.INK
-		elif str(icons[k]) in ["trophy icon", "star"]:
-			tint = Color("c9962b")
-		elif str(icons[k]) in ["hit", "skull"]:
-			tint = Style.CORAL.darkened(0.2)
-		draw_texture_rect(tex, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(tint, a))
+		var s := (r - rim) * 1.3
+		draw_texture_rect(tex, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(Color.WHITE, a))
 	var n: int = bb["events"].size()
 	if n > 1:
 		var bp := Vector2(rect.end.x - 2.0, rect.position.y + 2.0)
@@ -440,20 +562,20 @@ func _draw_gutter(lines: Array) -> void:
 	var named := {}      # slot -> true: lines running at the edge first, then ones starting further on
 	var todo := []
 	for l in lines:
-		if d >= l["start"] and d <= l["end"]:
+		if d >= l["start"] and d <= l["end"] and slot_held(l["track"], d) < _slots():
 			todo.append([l, d])
-			named[roundi(slot_at(l["track"], d))] = true
+			named[slot_held(l["track"], d)] = true
 	for l in lines:
 		var dl := maxf(d, l["start"])
 		if d < l["start"] and dl <= l["end"] and x_of(dl) < _win_r():
-			var k := roundi(slot_at(l["track"], dl))
-			if not named.has(k):
+			var k := slot_held(l["track"], dl)
+			if k < _slots() and not named.has(k):
 				named[k] = true
 				todo.append([l, dl])
 	for item in todo:
 		var l: Dictionary = item[0]
 		var dl: float = item[1]
-		var y := y_of_slot(slot_at(l["track"], dl))
+		var y := y_of_slot(slot_held(l["track"], dl))
 		var a := 1.0 if _hover_line == "" or _hover_line == l["key"] else 0.35
 		if view == "stables":
 			var st: Dictionary = tl.stables[tl.stable_index[l["key"]]]
@@ -468,8 +590,11 @@ func _draw_gutter(lines: Array) -> void:
 			var lab: String = tl.label_at(l["key"], dl)
 			draw_string(_font, Vector2(g0 + 22, y + fs * 0.36), lab, HORIZONTAL_ALIGNMENT_LEFT, 44, fs - 1,
 				Color(Style.INK_SOFT, a))
+			var nfs := fs      # a long shikona shrinks to fit rather than being cut
+			while nfs > 9 and _font_b.get_string_size(w["shikona"], HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > GUTTER - 76:
+				nfs -= 1
 			draw_string(_font_b, Vector2(g0 + 64, y + fs * 0.36), w["shikona"], HORIZONTAL_ALIGNMENT_LEFT,
-				GUTTER - 76, fs, Color(Style.INK, a))
+				GUTTER - 76, nfs, Color(Style.INK, a))
 	draw_line(Vector2(g0 + GUTTER - 8.0, HEADER - 12.0), Vector2(g0 + GUTTER - 8.0, size.y - AXIS), Style.GRAY_2, 2.0)
 
 
@@ -518,10 +643,11 @@ func _draw_axis() -> void:
 
 func _draw_header() -> void:
 	draw_rect(Rect2(0, 0, size.x, HEADER - 14.0), Style.PAPER)
-	var title := "Stables by standing" if view == "stables" else "Wrestlers by banzuke"
+	var title: String = {"stables": "Stables by standing", "wrestlers": "Wrestlers by banzuke",
+		"top": "Top of the banzuke"}[view]
 	draw_string(_font_b, Vector2(pad_px + 18, 38), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Style.INK)
 	var note := "Tab: %s   F: %s   Home: today%s" % [
-		"wrestlers" if view == "stables" else "stables", "hide the future" if future else "show the future",
+		VIEWS[(VIEWS.find(view) + 1) % VIEWS.size()], "hide the future" if future else "show the future",
 		"   (demo canon, seed %d)" % demo if demo >= 0 else ""]
 	var nw := _font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	draw_string(_font, Vector2(_win_r() - 18 - nw, 38), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Style.INK_SOFT)
@@ -589,7 +715,10 @@ func _update_hover(p: Vector2, screen := Vector2(-1, -1)) -> void:
 			var stop: float = l["end"] + (FADE_DAYS if l["fade"] else 0.0)
 			if d < l["start"] or d > stop:
 				continue
-			var dy := absf(y_of_slot(slot_at(l["track"], d)) - p.y)
+			var sl := slot_at(l["track"], d)
+			if slot_alpha(sl) < 0.5:
+				continue
+			var dy := absf(y_of_slot(sl) - p.y)
 			if dy < best:
 				best = dy
 				lines_hit = l["key"]
