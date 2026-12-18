@@ -141,8 +141,11 @@ an embedded reference print easily is.
 
 `godot_viewer/ukiyoe_portrait.gd` is one wrestler's print as a Control (like `tegata.gd`: `setup(id)`, `CARD`
 360 x 480, scale it as any Control); `res://ukiyoe_lab.tscn` lays them out (`-- [--wrestler=ID] | [--sheet
-[--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]`, arrows step, D toggles
-the drift, F3 "Ukiyo-e lab").
+[--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]`,
+D toggles the drift, F3 "Ukiyo-e lab"). One portrait hangs as a kakejiku (`unfurl.gd`): left / right arrows
+(or space) step through the roster, the scroll rolling up to its top stick, the next rising rolled from below
+the screen as the old roll lifts off the top, then unrolling (`FURL_SECS`, `RISE_*`, `LIFT_*`, `OPEN_FROM`;
+presses mid-swap queue); `--flat` the plain card, `--step` steps at those seconds for stills.
 
 Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [--procs 6]` (~3 min for 42)
 writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'

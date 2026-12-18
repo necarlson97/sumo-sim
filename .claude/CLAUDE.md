@@ -773,7 +773,7 @@ charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`;
 (`ukiyoe_bg.gd` plans it per wrestler, `ukiyoe_bg.gdshader`; `drift` moves the clouds, `time` sets their clock), sharing
 the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
 Face features are drawn too (Drive drawings `eyes` / `mouths`, a named box each; `scripts\ukiyoe_faces.py [--drawing eyes|mouths]` parses them into a preview sheet: tapered ink, the pupil moving within the white; docs/ukiyoe.md "Faces"); the portraits draw their eyes and mouths from them (`ukiyoe.py --faces sheet|art`), and noses and brows from Drive `noses` / `eyebrows` (a pose drawing's light-green nose box places the nose and the brows; a wrestler file's `"nose"` picks a set of their own; docs/ukiyoe.md "Noses and brows").
-`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
+`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a kakejiku, arrows / space roll it up and unroll the next wrestler's, `--flat` the plain card).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
 `head` circles and `chin`s), heads and faces never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
