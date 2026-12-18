@@ -832,11 +832,17 @@ class SlotTracker:
         self._prev_vz = vz
         ground = ground_force(env, self._their_geoms)
         mg = self._their_mass * 9.81
-        raw = float(clip((mg + self._their_mass * az - ground) / mg, -1.0, 2.0))
+        # a lightened B (stages.DrillsAll.lift_b_weight, `_lighten_now`: N held up on them whatever I do): that force is
+        # left out, and every share is of the weight they have left, so carrying a 40 % B fully reads 1 (2026-12-18:
+        # counted as mine it read 0.54 of a 46 % B's weight as my lift, paid standing still and hid my weight hung on
+        # them, the lean, until it passed that: A learnt to fall forward onto B, legs straight, runs/snips/20261218_172703)
+        lit = float(getattr(env.stage, "_lighten_now", 0.0))
+        w = max(mg - lit, 0.05 * mg)
+        raw = float(clip((mg + self._their_mass * az - ground - lit) / w, -1.0, 2.0))
         # my own share (since 2026-12-08): less the stage's lift assist (stages.DrillsAll, `_assist_now`,
         # N up on them), which is help, not my lift; the share, the lean and the form pay read this. Probe
         # (helped, the 15:2x policy, seeds 7000-7011): half the carry pay came from the assist (214 of 418)
-        own = float(clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / mg, -1.0, 2.0))
+        own = float(clip(raw - float(getattr(env.stage, "_assist_now", 0.0)) / w, -1.0, 2.0))
         self._lift_raw = own
         if not first:
             self.carried += LIFT_SMOOTH * (raw - self.carried)

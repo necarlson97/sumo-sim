@@ -931,7 +931,7 @@ class Drills(ShikiriStart, OpponentStage):
             row["weak"] = round(self._weak_share, 3)
         if self.ep_type == "lift":
             tr = self.tracker
-            mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81, 1e-6)
+            mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81 - self._lighten_now, 1e-6)   # (the weight they have)
             row["carry"] = [round(float(tr.carried), 3), round(float(tr.lift_share), 3),
                             round(float(tr._lift_raw), 3), round(lift / mg, 3)]
         return row or None
@@ -2528,6 +2528,7 @@ class DrillsAll(Drills):
     _gate_open = False
     _assist_k = 0.0
     _assist_now = 0.0                # N, the assist's push up on B in the last physics step (replay rows)
+    _lighten_now = 0.0               # N, `_lighten`'s push up on B (the tracker leaves it out of my share: SlotTracker._carry)
     _brace_now = None                # the brace in the last physics step: (armed share, its push / its cap, n) (replay rows)
 
     def reset(self, env, rng):
@@ -2892,6 +2893,7 @@ class DrillsAll(Drills):
             root = m.body_rootid[B.b["pelvis"]]
             ids = self._b_ids = [i for i in range(m.nbody) if m.body_rootid[i] == root and m.body_mass[i] > 0]
         up = (1.0 - float(clip(self.lift_b_weight, 0.0, 1.0))) * 9.81
+        self._lighten_now = up * float(sum(m.body_mass[b] for b in ids))
         for b in ids:
             mujoco.mj_applyFT(m, d, np.array([0.0, 0.0, up * float(m.body_mass[b])]), np.zeros(3), d.xipos[b].copy(), b,
                               d.qfrc_applied)
@@ -2912,7 +2914,7 @@ class DrillsAll(Drills):
             return
         from ..strategies import ground_force
         B = env.opp
-        mg = B.body.mass * 9.81
+        mg = max(B.body.mass * 9.81 - self._lighten_now, 1e-6)      # (the weight they have: `_lighten`)
         on = ground_force(env, set(int(g) for g in B.foot_geoms)) / mg
         if on < self.lift_catch_off:
             body = int(env.model.geom_bodyid[B.mawashi_geom])
@@ -2967,6 +2969,7 @@ class DrillsAll(Drills):
         (`_brace`) in helped lift episodes and against the statue."""
         super().perturb(env, dt)
         self._assist_now = 0.0
+        self._lighten_now = 0.0
         self._brace_now = None
         if self._pull_k > 0.0:
             self._pull_help(env)
