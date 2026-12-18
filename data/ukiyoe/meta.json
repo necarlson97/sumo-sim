@@ -102,6 +102,22 @@
     72.9
    ]
   },
+  "cold_monitor": {
+   "pose": "thinking",
+   "template": "median",
+   "stands_cm": 181.3,
+   "figure": [
+    249,
+    213,
+    859,
+    1383
+   ],
+   "head": [
+    504.6,
+    290.9,
+    75.6
+   ]
+  },
   "dead_newt": {
    "pose": "salt",
    "template": "light",
@@ -150,6 +166,38 @@
     71.1
    ]
   },
+  "drowned_reef": {
+   "pose": "humble",
+   "template": "median",
+   "stands_cm": 176.0,
+   "figure": [
+    237,
+    247,
+    843,
+    1383
+   ],
+   "head": [
+    547.6,
+    313.6,
+    65.0
+   ]
+  },
+  "exalted_crown": {
+   "pose": "chiri",
+   "template": "median",
+   "stands_cm": 130.4,
+   "figure": [
+    105,
+    541,
+    984,
+    1383
+   ],
+   "head": [
+    542.8,
+    605.7,
+    64.1
+   ]
+  },
   "fearsome_wraith": {
    "pose": "flex",
    "template": "median",
@@ -164,6 +212,22 @@
     543.0,
     619.6,
     75.2
+   ]
+  },
+  "forgotten_echo": {
+   "pose": "crouched",
+   "template": "light",
+   "stands_cm": 116.0,
+   "figure": [
+    210,
+    634,
+    1054,
+    1383
+   ],
+   "head": [
+    693.5,
+    711.4,
+    75.3
    ]
   },
   "gilded_throne": {
@@ -230,6 +294,22 @@
     61.1
    ]
   },
+  "howling_storm": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 188.3,
+   "figure": [
+    75,
+    168,
+    893,
+    1383
+   ],
+   "head": [
+    541.0,
+    232.9,
+    64.1
+   ]
+  },
   "iron_furnace": {
    "pose": "thinking",
    "template": "median",
@@ -246,6 +326,22 @@
     76.5
    ]
   },
+  "molten_obsidian": {
+   "pose": "flex",
+   "template": "median",
+   "stands_cm": 129.0,
+   "figure": [
+    138,
+    550,
+    927,
+    1384
+   ],
+   "head": [
+    544.3,
+    627.8,
+    74.0
+   ]
+  },
   "nimble_jewel": {
    "pose": "thinking",
    "template": "light",
@@ -260,6 +356,22 @@
     553.4,
     325.0,
     72.0
+   ]
+  },
+  "perfect_monolith": {
+   "pose": "salt",
+   "template": "median",
+   "stands_cm": 191.2,
+   "figure": [
+    60,
+    149,
+    912,
+    1384
+   ],
+   "head": [
+    540.0,
+    214.6,
+    65.2
    ]
   },
   "primeval_basilisk": {

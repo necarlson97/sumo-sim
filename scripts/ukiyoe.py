@@ -184,6 +184,15 @@ def looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
     rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
     skin = memphis_skin(memphis_t(rgb))
+    # what a wrestler's file doesn't know is the unknown's (a prior wrestler, data/wrestlers/prior/):
+    # no skin_rgb, the dummy's greys; no eyes or mouth, the face in shadow
+    if w and not w.get("skin_rgb") and not w.get("anon"):
+        lum = float(skin @ [0.2126, 0.7152, 0.0722])
+        grey = np.full(3, lum)
+        faceless = not (w.get("eyes") or w.get("mouth"))
+        return {"skin": mix(grey, paper, SKIN_TO_PAPER), "mawashi": mix(grey * 0.45, paper, BELT_TO_PAPER),
+                "skin_3d": grey, "mawashi_3d": grey * 0.45, "hair": hex_rgb(INK), "bg": hex_rgb(BG),
+                "anon": faceless, "eyes": w.get("eyes") or "beady", "mouth": w.get("mouth") or "flat"}
     if (w or {}).get("anon"):                   # a drill dummy's greys (style.gd recolor's props): the skin's
         lum = float(skin @ [0.2126, 0.7152, 0.0722])   # luminance as a grey, the belt that darkened by 0.55
         grey = np.full(3, lum)
@@ -1420,6 +1429,17 @@ def roster() -> list[dict]:
     return [json.load(open(f, encoding="utf-8")) for f in sorted(glob.glob(os.path.join(ROOT, "data", "wrestlers", "*.json")))]
 
 
+def prior() -> list[dict]:
+    """The prior wrestlers (data/wrestlers/prior/: the stablemasters), what their files don't know
+    filled in from the unknown's (UNKNOWN: the median body; their pose from their personality, else humble)."""
+    out = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "data", "wrestlers", "prior", "*.json"))):
+        w = json.load(open(f, encoding="utf-8"))
+        out.append({"height_cm": UNKNOWN["height_cm"], "weight_kg": UNKNOWN["weight_kg"],
+                    **({} if w.get("personality") else {"pose": UNKNOWN["pose"]}), **w})
+    return out
+
+
 def pick(spec: str) -> list[dict]:
     r = roster()
     if spec == "all":
@@ -1434,7 +1454,7 @@ def pick(spec: str) -> list[dict]:
                 out.append(w)
         return out
     ids = spec.split(",")
-    by = {w["id"]: w for w in r} | {"unknown": UNKNOWN}
+    by = {w["id"]: w for w in r + prior()} | {"unknown": UNKNOWN}
     return [by[i] for i in ids]
 
 
@@ -1613,13 +1633,13 @@ def export(args) -> None:
     meta = {"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"], "wrestlers": {}}
     who = pick(args.wrestlers if args.wrestlers != "extremes" else "all")
     if args.wrestlers in ("all", "extremes"):
-        who = who + [UNKNOWN]                   # the anonymous portrait goes with every full export
+        who = who + prior() + [UNKNOWN]         # the prior wrestlers and the anonymous portrait go with every full export
     with Pool(max(1, min(args.procs, len(who)))) as pool:
         for wid, entry, line in pool.imap_unordered(_export_one, [(w, args) for w in who]):
             meta["wrestlers"][wid] = entry
             print(line, flush=True)
     path = os.path.join(EXPORT, "meta.json")
-    if os.path.exists(path) and len(who) < len(roster()):     # a partial export keeps the others
+    if os.path.exists(path) and len(who) < len(roster()) + len(prior()) + 1:     # a partial export keeps the others
         old = json.load(open(path, encoding="utf-8"))
         meta["wrestlers"] = {**old.get("wrestlers", {}), **meta["wrestlers"]}
     meta["wrestlers"] = dict(sorted(meta["wrestlers"].items()))

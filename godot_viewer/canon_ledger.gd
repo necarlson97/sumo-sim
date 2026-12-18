@@ -356,3 +356,26 @@ func dohyo_at(t: Vector2) -> Array:
 
 func age_at(id: String, t: Vector2) -> int:
 	return cal.age_at(id, wrestler(id), t)
+
+
+## Who ran stable `stable_id` at instant t: the wrestler id of the latest of its file's
+## `masters` ([{"wrestler", "from": "Y-MM-DD"}]) to have taken over by then, else its
+## first one (a moment before the records start); "" for a stable with none. Their file
+## (wrestler(id)) is a prior wrestler's, data/wrestlers/prior/.
+func stablemaster_at(stable_id: String, t: Vector2) -> String:
+	var ms = Roster.load_entry("stables", stable_id).get("masters", [])
+	if not ms is Array or ms.is_empty():
+		return ""
+	var best := ""
+	var best_from := -INF
+	for m in ms:
+		var from := float(CanonTime.parse(str(m.get("from", "-9999-01-01"))))
+		if CanonTime.start_of(int(from)) <= t and from > best_from:
+			best = str(m.get("wrestler", ""))
+			best_from = from
+	return best if best != "" else str(ms[0].get("wrestler", ""))
+
+
+## Stable `stable_id`'s master today (now()), as stablemaster_at.
+func stablemaster(stable_id: String) -> String:
+	return stablemaster_at(stable_id, now())

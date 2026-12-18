@@ -44,11 +44,14 @@ static func dir() -> String:
 	return ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
 
 
-## data/<kind>/<id>.json, or {} if it isn't there.
+## data/<kind>/<id>.json, or {} if it isn't there. A wrestler not on the roster may be a
+## prior one (data/wrestlers/prior/<id>.json: a retired wrestler, a stablemaster), found too.
 static func load_entry(kind: String, id: String) -> Dictionary:
 	if id == "":
 		return {}
 	var path := dir().path_join(kind).path_join(id + ".json")
+	if not FileAccess.file_exists(path) and kind == "wrestlers":
+		path = dir().path_join("wrestlers/prior").path_join(id + ".json")
 	if not FileAccess.file_exists(path):
 		return {}
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -93,6 +96,15 @@ const STRIKER_MIN_BOUTS := 10
 static func age(id: String, t = null) -> int:
 	var led = load("res://canon_ledger.gd").shared()
 	return led.age_at(id, led.now() if t == null else t)
+
+
+## Stable `stable_id`'s master at instant t (null: today), as their wrestler file (a prior
+## wrestler's: shikona, shikona_kanji, height, weight, personality, ...), {} for none. Who it
+## was then is the canon's question (canon_ledger.gd stablemaster_at: the stable file's `masters`).
+static func stablemaster(stable_id: String, t = null) -> Dictionary:
+	var led = load("res://canon_ledger.gd").shared()
+	var id: String = led.stablemaster(stable_id) if t == null else led.stablemaster_at(stable_id, t)
+	return load_entry("wrestlers", id)
 
 
 ## Every wrestler file, id -> dict.

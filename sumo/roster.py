@@ -5,11 +5,16 @@
                             effect (value and range, tuned by the Tag Tinkerer,
                             sumo/tinkerer.py) and its balance record
   data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members,
-                            hue (0..1), master (the stablemaster's english name, + _kanji;
-                            master_wrestler: the retired wrestler's id once a master is one, null
-                            until then: the canon timeline shows the unknown portrait),
+                            hue (0..1), masters ([{wrestler, from: "Y-MM-DD"}]: who ran it from
+                            when; canon_ledger.gd stablemaster_at, roster_data.gd stablemaster),
                             arena (its hall, + _kanji; the hosts rotate, banzuke_data.gd host)
   data/kanji.json           kanji for every moniker word (shikona_kanji)
+  data/wrestlers/prior/<id>.json  a prior wrestler, off the roster (retired; the stablemasters):
+                            shikona (+ kanji), stable, born, debut, retired, and whatever is
+                            known of height_cm, weight_kg, personality (a data/personalities.json
+                            id, in place of the traits that pick one), skin_rgb, eyes, mouth;
+                            no rank, tags or record. Lookups by id find them (roster_data.gd
+                            load_entry, load_prior here); listings of the roster don't.
   data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, born and debut (canon dates,
                             "Y-MM-DD": ages are always worked out from them, sumo/canon_time.py),
                             size, skin, tags, face (eyes, mouth),
@@ -72,6 +77,11 @@ def save(kind: str, item: dict):
 
 def load_tags():
     return load_all("tags")
+
+
+def load_prior() -> dict[str, dict]:
+    """The prior wrestlers (data/wrestlers/prior/: retired, off the roster; the stablemasters)."""
+    return load_all(os.path.join("wrestlers", "prior"))
 
 
 def load_stables():

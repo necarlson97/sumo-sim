@@ -12,6 +12,7 @@ extends Control
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
+const CanonTime = preload("res://canon_time.gd")
 const BanzukeInk = preload("res://banzuke_ink.gd")
 const StatCard = preload("res://stat_card.gd")
 const Tegata = preload("res://tegata.gd")
@@ -120,6 +121,12 @@ func _body(st: Dictionary, col: Color, members: Array, ctx: Dictionary) -> Contr
 		v.add_child(d)
 	v.add_child(_rule())
 
+	# the master then (the canon's stablemaster_at, at ctx "day"; else today's), from their file
+	var t = CanonTime.start_of(int(floor(float(ctx["day"])))) if ctx.has("day") else null
+	var mw := Roster.stablemaster(str(st.get("id", "")), t)
+	st = st.duplicate()
+	st["master"] = str(mw.get("shikona", "—"))
+	st["master_kanji"] = str(mw.get("shikona_kanji", ""))
 	for pair in [["MASTER", "master"], ["HALL", "arena"]]:
 		var r := HBoxContainer.new()
 		r.add_theme_constant_override("separation", 8)

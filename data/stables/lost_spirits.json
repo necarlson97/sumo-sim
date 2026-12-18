@@ -8,9 +8,12 @@
     0.8
   ],
   "hue": 0.13,
-  "master": "Forgotten Echo",
-  "master_kanji": "忘響",
-  "master_wrestler": null,
+  "masters": [
+    {
+      "wrestler": "forgotten_echo",
+      "from": "-26-09-01"
+    }
+  ],
   "arena": "Lantern Hall",
   "arena_kanji": "灯籠館",
   "epithets": [

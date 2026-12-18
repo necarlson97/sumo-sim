@@ -32,7 +32,7 @@ static func stable_line(w: Dictionary, stable: Dictionary) -> Control:
 		var k := Style.label(kanji, 18, Style.INK, 400)
 		k.add_theme_font_override("font", KANJI_FONT)
 		h.add_child(k)
-	var master := str(stable.get("master", ""))
+	var master := str(Roster.stablemaster(str(stable.get("id", ""))).get("shikona", ""))
 	if master != "":
 		var m := Style.label("Master " + master, 12, Style.INK_SOFT, 700)
 		m.size_flags_vertical = Control.SIZE_SHRINK_CENTER

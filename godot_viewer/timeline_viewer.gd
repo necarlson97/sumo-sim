@@ -837,7 +837,7 @@ func stable_ctx(sid: String, day: float) -> Dictionary:
 	for id in z["order"]:
 		if tl.wrestlers[id]["stable"] == sid:
 			members.append([id, str(z["labels"].get(id, ""))])
-	var ctx := {"members": members}
+	var ctx := {"members": members, "day": day}
 	if not tl.standings.is_empty():
 		ctx["standing"] = "%s of %d" % [_ordinal(tl.standings[k]["order"].find(sid) + 1), tl.stables.size()]
 	return ctx

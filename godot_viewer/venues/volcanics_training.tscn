@@ -1,0 +1,32 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/training_room.gd" id="room"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "volcanics"
+crowd_mode = "off"
+shimpan_seats = false
+background = "shade"
+ambient_energy = 0.5
+sun_time = "12:00"
+sun_date = "06-21"
+key_min_elevation = 72.0
+key_energy = 0.82
+key_warmth = 0.06
+key_tint = 0.08
+fog_begin = 8.0
+fog_end = 30.0
+fog_amount = 0.2
+floor_fade = Vector2(60, 90)
+roles = {"concrete": [0.8, 0.04, null], "concrete_floor": [0.86, 0.04, null], "steel": [0.4, 0.12, null], "shade": [0.42, 0.12, null], "tint": [0.86, 0.06, null], "paper": [1.0, 0.04, null]}
+
+[node name="Room" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("room")
+wall = "steel_tube"
+ceiling = "steel_x"
+floor_kind = "concrete"
+wall_role = "concrete"
+steel_role = "steel"
+floor_role = "concrete_floor"

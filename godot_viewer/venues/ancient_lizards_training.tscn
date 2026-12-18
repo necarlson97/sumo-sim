@@ -1,0 +1,30 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/training_room.gd" id="room"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "ancient_lizards"
+crowd_mode = "off"
+shimpan_seats = false
+background = "shade"
+ambient_energy = 0.6
+sun_time = "12:00"
+sun_date = "06-21"
+key_min_elevation = 72.0
+key_energy = 0.7
+key_warmth = 0.02
+key_tint = 0.08
+fog_begin = 8.0
+fog_end = 30.0
+fog_amount = 0.2
+floor_fade = Vector2(60, 90)
+roles = {"earth": [0.6, 0.05, [0.12, 0.5]], "earth_dark": [0.5, 0.05, [0.12, 0.5]], "stone": [0.76, 0.07, [0.15, 0.6]], "stone_joint": [0.6, 0.07, [0.15, 0.6]], "stone_light": [0.88, 0.06, [0.15, 0.6]], "moss": [0.6, 0.3, null], "moss_light": [0.72, 0.34, [0.3, 0.3]], "wood": [0.3, 0.12, [0.08, 0.45]]}
+
+[node name="Room" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("room")
+wall = "earth"
+ceiling = "earth"
+floor_kind = "paving"
+frame_role = "wood"

@@ -88,8 +88,10 @@ def pair_key(a: str, b: str) -> str:
 
 
 def personality_of(wrestler: dict, table: dict | None = None) -> str:
+    if wrestler.get("personality"):         # a prior wrestler's, given outright (no traits)
+        return wrestler["personality"]
     table = table or load_personalities()
-    sp = list(wrestler["tags"]["special"])
+    sp = list(wrestler.get("tags", {}).get("special", []))
     if len(sp) >= 2:
         p = table["pairs"].get(pair_key(sp[0], sp[1]))
         if p:

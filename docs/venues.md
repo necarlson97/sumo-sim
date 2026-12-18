@@ -217,6 +217,46 @@ aquarium among the stands. Built: see Status.)
   sweeps the floor over the replay as a clock.
 - **Cameras**: mostly open; the mobile and its strings are what to check.
 
+## Training halls
+
+Each stable also has a training hall, `venues/<stable>_training.tscn` (the keikoba), for
+training bouts rather than honbasho: highlight replays from self-play, drills, the live view.
+Each is one part, `parts/training_room.gd` (its docstring has the settings), on the dohyo:
+
+- **A closed room, no windows**: walls ~2.25 m past the mound's foot (`half` 6.25 m), a
+  3.8 m ceiling (raise `height` if the camera needs it), no crowd and no shimpan
+  (`crowd_mode = "off"`, venue.gd `shimpan_seats = false`).
+- **One doorway**, mid south wall, with a wall `baffle` m behind it so the view out stops
+  there (as Lantern Hall's torii gap does, closer).
+- **The stablemaster's shrine** on the north wall: their ukiyo-e portrait as a kakejiku and
+  one incense cup smoking on the floor under it. North because a kamidana or butsudan is set
+  on a north (or west) wall facing south (or east), the ruler faces south, and the honbasho's
+  shōmen is north. The master is the canon's at the replay's instant
+  (`canon_ledger.gd stablemaster_at`, the stable file's `masters`), their portrait once
+  exported (`scripts\ukiyoe.py --export`), else the unknown figure under their name.
+- **The showtime hall's surfaces, none of its props**: Royal Bloods Throne Hall's walls,
+  closer, under a plain gable; Lost Spirits the tsuijibei panels, clay floor, coffered
+  ceiling; Ancient Lizards a cellar of bumpy grey earth in the clay's texture, a little
+  darker (`room_clay.gdshader`, the dohyo's clay on any face), Sunstone's paving on the
+  floor; Angular Solids concrete behind steel I-beams, a ceiling of beams both ways with
+  square node plates; Oceaneers Tide Hall's dock planks, clay floor, the coffered ceiling;
+  Volcanics concrete behind Caldera's round columns, X braces over the ceiling; Wind Walkers
+  the pagoda's cream plank walls and posts, a concrete pad, a ceiling of the summit's gravel.
+  Angular Solids and Volcanics have concrete floors (not in the brief).
+- **Fast to load**: none of the showtime effects (no wind, glare, sky, particles, fog
+  banks, moths, flames); the incense threads are a closed-form shader. The same pendant
+  lamps everywhere; the key light comes from above (`key_min_elevation` 72), leaning to each
+  stable's hue by `key_tint`.
+- **Cutaway always**: the room is small, so a wall hides while the camera is outside it and
+  the ceiling (with the lamps) while the camera is above it, whatever `--cutaway` says.
+
+In the viewer the venue dropdown (V) picks the stable, and the hall button beside it
+(Shift+V) switches between its training and showtime halls; both stick across replays.
+`--venue=royal_bloods_training` asks for one directly. A training episode (top-level
+"training"; older replays: any props) that names no venue opens in wrestler A's stable's
+training hall, so an episode whose A is made up ("random", every training replay so far)
+stays on the bare dohyo.
+
 ## Decisions
 
 1. **Which venue**: a honbasho bout's replay names its venue (the host's;

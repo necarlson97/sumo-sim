@@ -23,8 +23,10 @@ extends Control
 ## `setup(UNKNOWN_ID)` is the anonymous portrait, for a wrestler not yet known: a grey dummy in the humble
 ## pose with its face in shadow (ukiyoe.py UNKNOWN, exported with the roster), "Unknown" across the top, a
 ## 不明 seal, no stable's symbol, a grey sky. `who` overrides the wrestler's entry (shikona, shikona_kanji)
-## and `stable` gives the stable (its symbol, its hue's sky): the canon timeline's stablemasters are the
-## unknown figure under their own name and stable until each is a retired wrestler.
+## and `stable` gives the stable (its symbol, its hue's sky): a stablemaster whose figure isn't exported yet
+## is the unknown figure under their own name and stable. A prior wrestler (data/wrestlers/prior/, the
+## stablemasters) is set up by id like anyone: ukiyoe.py exports them with the unknown's defaults for what
+## their file doesn't know (the dummy's greys, the face in shadow, the median body), in their own size and pose.
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")

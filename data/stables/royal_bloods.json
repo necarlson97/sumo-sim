@@ -8,9 +8,12 @@
     0.45
   ],
   "hue": 0.77,
-  "master": "Exalted Crown",
-  "master_kanji": "尊冠",
-  "master_wrestler": null,
+  "masters": [
+    {
+      "wrestler": "exalted_crown",
+      "from": "-25-01-01"
+    }
+  ],
   "arena": "Throne Hall",
   "arena_kanji": "玉座館",
   "epithets": [

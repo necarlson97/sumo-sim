@@ -94,8 +94,17 @@ float spill_dist(vec2 p) {
 	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
 }
 
+#ifdef DOHYO_FACE_P
+// (room_clay.gdshader: the clay on any face, walls and ceilings too, each face mapped
+// along its own world axis; no spill or fade: only the clay itself)
+varying vec3 wnrm;
+#endif
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#ifdef DOHYO_FACE_P
+	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#endif
 }
 
 // 1 above `edge`, 0 below, antialiased over one pixel
@@ -130,6 +139,10 @@ float grains(vec2 p, float cell, float density, float seed, out float tone) {
 
 void fragment() {
 	vec2 p = wpos.xz;
+#ifdef DOHYO_FACE_P
+	vec3 an = abs(wnrm);
+	p = an.y >= max(an.x, an.z) ? wpos.xz : (an.x > an.z ? wpos.zy : wpos.xy);
+#endif
 	float r = length(p);
 	float blot = look_noise(vec3(p * 1.1, 0.5));
 	// fine speckle, faded out where it would shimmer (far away / grazing)
@@ -147,6 +160,7 @@ void fragment() {
 	float peb = grains(p, pebble_cell, pebble_density, 29.0, tone);
 	detail *= 1.0 + peb * pebble_contrast * (tone > 0.0 ? 0.5 : -1.0);
 	vec3 c = mix(clay, clay_dark, tone_mix) * detail;
+#ifndef DOHYO_FACE_P
 	if (is_floor) {
 		// clay spilled off the mound: a skirt round its foot with a blotchy
 		// crisp edge, and loose clods scattered past it, in the mound's colours
@@ -196,6 +210,7 @@ void fragment() {
 		// soft radial gradient, lighter in the middle
 		c *= mix(1.03, 0.96, smoothstep(0.0, ring_radius + 1.2, r));
 	}
+#endif
 	ALBEDO = c;
 #ifdef DOHYO_FADES
 	ALPHA = 1.0 - f;     // only the floor: ALPHA anywhere makes the material transparent

@@ -286,7 +286,7 @@ Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the do
 `venues/<stable_id>.tscn` inheriting `venue_base.tscn` (venue.gd: palette by role from the
 stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
 parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
-`-- --venue=royal_bloods` (`none`: the bare dohyo); V cycles the bare dohyo and every venue on a dohyo replay, keeping the moment (the footer's venue dropdown picks one; it, the sound's and the crowd's are `footer_menu.gd`), `--venue-hue=H` recolours it, `--sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]` moves its sun (venue.gd `sun_time` / `sun_date`: solar time by the dohyo's compass, north -Z; key light and sky follow it), `--bare`
+`-- --venue=royal_bloods` (`none`: the bare dohyo); V cycles the bare dohyo and every venue on a dohyo replay, keeping the moment (the footer's venue dropdown picks one; it, the sound's and the crowd's are `footer_menu.gd`), and each stable has a **training hall** too (`venues/<stable>_training.tscn`, one `parts/training_room.gd`: a closed keikoba with the showtime hall's wall / ceiling / floor styling and none of its props or effects, no crowd or shimpan, one south doorway with a baffle wall behind it, the stablemaster's portrait as a kakejiku on the north wall over a smoking incense cup, walls and ceiling always cut away round the camera; docs/venues.md "Training halls"): Shift+V (the footer's hall button) switches a stable's training and showtime halls, `--venue=royal_bloods_training` asks for one, and a training episode naming no venue opens in wrestler A's stable's (none for a made-up A: the bare dohyo), `--venue-hue=H` recolours it, `--sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]` moves its sun (venue.gd `sun_time` / `sun_date`: solar time by the dohyo's compass, north -Z; key light and sky follow it), `--bare`
 hides the UI but keeps crowd and gyoji (for venue stills), `--empty` drops the wrestlers,
 gyoji, sagari and icons too, `--cutaway` hides walls, stands and roofs between the camera and
 the ring (off by default, so shots can stand amongst the crowd). A venue must match the bare dohyo's overall lightness:
@@ -1164,8 +1164,12 @@ canon either side of the window, their girth following the scroll; `--flat` draw
 (`WIDTH_K` 0.4 of the height), its own 3D world (ortho camera, the unfurl's sun, a backdrop plane taking the
 shadows), where the lit line's face hangs: a wrestler's ukiyo-e portrait uncurls from the top down
 (unfurl_paper.gd "curl_down", no rods) and their stat card slides in under it as a paper card (a flat "curl"); a
-stable's stablemaster uncurls (its file's `master_wrestler`, null for now: the unknown figure under the
-master's name and kanji with the stable's symbol, `ukiyoe_portrait.gd setup(id, who, stable)`) over the stable's
+stable's stablemaster then uncurls (**stablemasters** are prior wrestlers, `data/wrestlers/prior/<id>.json`: off the
+roster, no rank, traits or record, with whatever is known (height, weight, `personality`, no skin or face yet); the stable
+file's `masters` [{wrestler, from}] says who ran it when, `canon_ledger.gd stablemaster_at(stable, t)` / `stablemaster`,
+`roster_data.gd stablemaster(stable[, t])`, and `load_entry("wrestlers", id)` finds prior ones too; `scripts\ukiyoe.py --export`
+draws them with the unknown's defaults for what their file lacks: the dummy's greys without `skin_rgb`, the face in shadow
+without eyes / mouth, the median body without a size, their personality's pose) over the stable's
 card (`stable_card.gd`: icon, name and kanji, description, master, hall, members by rank at the hovered day,
 their record together). The lit line is the one hovered (on the scroll only: the host maps the pointer onto
 the page, the embedded page ignores raw input) or the one **pinned**: a click (moving under `CLICK_SLOP` px) pins

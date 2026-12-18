@@ -98,6 +98,7 @@ const ReachGhosts = preload("res://reach_ghosts.gd")
 const ImitationBand = preload("res://imitation_band.gd")
 const GateView = preload("res://gate_view.gd")
 const Face = preload("res://face.gd")
+const Roster = preload("res://roster_data.gd")
 const BodyMarks = preload("res://body_marks.gd")
 const BodyHair = preload("res://body_hair.gd")
 const Wraps = preload("res://wraps.gd")
@@ -180,6 +181,7 @@ var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
 var venue_button: Button     # dohyo replays: the venue dropdown (V cycles; footer_menu.gd)
+var hall_button: Button      # dohyo replays in a stable's venue: its training hall or its showtime one (Shift+V)
 var sound_button: Button     # the sound family dropdown (M cycles; replay_sound.gd)
 var crowd_button: Button     # the crowd dropdown (A cycles; crowd.gd)
 
@@ -230,6 +232,7 @@ var ground: Node3D          # dohyo.tscn, flat_ground.tscn or a venue, see _buil
 var bare_parts: Array = []  # venue parts laid on the bare dohyo: ground_fog.gd (`--ground-fog=1`), smoke_trails.gd (`--smoke=1`)
 var ground_key := []
 var venue := ""             # --venue=ID: this venue (venues/<ID>.tscn) whatever the replay names; "none": the bare dohyo
+var venue_hall := ""        # "training" / "showtime": that hall of whichever stable's venue is shown (the hall toggle, Shift+V); "": as picked
 var world_env: WorldEnvironment   # the default sky and sun, swapped out while a venue lights its own world
 var sun_node: DirectionalLight3D
 
@@ -670,13 +673,15 @@ func _build_environment() -> void:
 	# venue, sound and crowd: dropdowns (their keys still cycle them)
 	venue_button = FooterMenu.new("The venue round the dohyo (V: the next one)",
 		func(): return venue_ids().map(func(v): return [v, _venue_label(v)]),
-		func(): return _venue_shown() if _venue_shown() != "" else "none",
+		func(): return _venue_shown().trim_suffix(TRAINING) if _venue_shown() != "" else "none",
 		set_venue,
 		func(): return "V venue: " + _venue_label(_venue_shown()))
+	hall_button = FooterChip.new("", "The stable's training hall (its keikoba: training bouts) or its showtime hall (honbasho) (Shift+V)")
+	hall_button.pressed.connect(toggle_hall)
 	save_button = FooterChip.new("", "Copy this replay into replays/ so it outlasts the next live one")
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
-	var buttons := [venue_button, save_button]
+	var buttons := [venue_button, hall_button, save_button]
 	if has_node("Sound"):          # replay_sound.gd: M cycles the sound families
 		var sound: Node = get_node("Sound")
 		sound_button = FooterMenu.new("Sound: off or a family (M: the next one)",
@@ -776,28 +781,51 @@ func _build_ground(data: Dictionary) -> void:
 
 
 ## The venues V cycles through: "none" (the bare dohyo), then every
-## venues/<id>.tscn but the base and the labs (`*_lab`).
+## venues/<id>.tscn but the base, the labs (`*_lab`) and the training halls
+## (`<stable>_training`: the hall toggle picks those, training_id()).
 static func venue_ids() -> Array:
 	var ids := ["none"]
 	var found: Array = []
 	for f in DirAccess.get_files_at("res://venues"):
 		f = f.trim_suffix(".remap")
-		if f.ends_with(".tscn") and f != "venue_base.tscn" and not f.ends_with("_lab.tscn"):
+		if f.ends_with(".tscn") and f != "venue_base.tscn" and not f.ends_with("_lab.tscn") and not f.ends_with(TRAINING + ".tscn"):
 			found.append(f.get_basename())
 	found.sort()
 	ids.append_array(found)
 	return ids
 
 
+const TRAINING := "_training"
+
+
+## A stable venue's training hall (venues/<stable>_training.tscn: training_room.gd).
+static func training_id(vid: String) -> String:
+	return vid.trim_suffix(TRAINING) + TRAINING
+
+
 ## Show the replay in the next venue, staying at the same moment (V, or the
-## button under the progress bar). Sticks for later replays, like --venue.
+## button under the progress bar), in the same hall (training or showtime).
+## Sticks for later replays, like --venue.
 func cycle_venue() -> void:
 	if replay.is_empty() or not DohyoShape.in_replay(replay):
 		return
 	var ids := venue_ids()
-	var now_id := venue_of(replay)
+	var now_id := venue_of(replay).trim_suffix(TRAINING)
 	var i := ids.find(now_id if now_id != "" else "none")
 	set_venue(ids[(i + 1) % ids.size()])
+
+
+## Switch the stable's venue shown between its training hall and its showtime
+## hall (Shift+V, or the footer's hall button), staying at the same moment. Sticks
+## for later replays and every stable V or the dropdown moves to.
+func toggle_hall() -> void:
+	if replay.is_empty() or not DohyoShape.in_replay(replay):
+		return
+	var now_id := venue_of(replay)
+	if now_id == "":
+		return
+	venue_hall = "showtime" if now_id.ends_with(TRAINING) else "training"
+	set_venue(now_id.trim_suffix(TRAINING))
 
 
 ## Show the replay in venue `vid` ("none": the bare dohyo), staying at the same moment
@@ -805,6 +833,8 @@ func cycle_venue() -> void:
 func set_venue(vid: String) -> void:
 	if replay.is_empty() or not DohyoShape.in_replay(replay):
 		return
+	if venue_hall == "" and _venue_shown() != "":     # a stable picked keeps the hall shown
+		venue_hall = "training" if _venue_shown().ends_with(TRAINING) else "showtime"
 	venue = vid
 	var t := play_time
 	var was_paused := paused
@@ -865,6 +895,12 @@ func _show_venue_button(on_dohyo: bool, vid: String) -> void:
 		return
 	venue_button.visible = on_dohyo and not embedded
 	venue_button.refresh()
+	if hall_button:
+		hall_button.visible = on_dohyo and not embedded and vid != "" \
+			and ResourceLoader.exists("res://venues/%s.tscn" % training_id(vid))
+		hall_button.text = "Shift+V hall: " + ("training" if vid.ends_with(TRAINING) else "showtime")
+		hall_button.tooltip_text = "Now the %s hall; Shift+V for its %s one" % [
+			"training" if vid.ends_with(TRAINING) else "showtime", "showtime" if vid.ends_with(TRAINING) else "training"]
 
 
 ## The venue the ground was built as ("" the bare dohyo or none).
@@ -873,7 +909,7 @@ func _venue_shown() -> String:
 
 
 func _venue_label(vid: String) -> String:
-	return "bare dohyo" if vid == "" or vid == "none" else vid.replace("_", " ")
+	return "bare dohyo" if vid == "" or vid == "none" else vid.trim_suffix(TRAINING).replace("_", " ")
 
 
 ## The mound's material (dohyo.gd's, or a venue's Dohyo child's), null off the dohyo.
@@ -884,16 +920,38 @@ func _mound_material() -> ShaderMaterial:
 	return d.get("mound_material") if d else null
 
 
-## The venue a replay is shown in: --venue's, else its meta's "venue", if that
-## scene exists ("" for none: the bare dohyo).
+## The venue a replay is shown in: --venue's, else its meta's "venue", else for a
+## training episode (top-level "training"; older replays: any props) wrestler A's
+## stable's training hall (none for a made-up wrestler: the bare dohyo); then the
+## hall toggle's hall of it (venue_hall), if that scene exists ("" for none: the
+## bare dohyo).
 func venue_of(data: Dictionary) -> String:
 	var vid := venue if venue != "" else str(data.get("meta", {}).get("venue", ""))
+	if vid == "":
+		vid = _training_hall(data)
 	if vid == "none" or vid == "":
 		return ""
+	if venue_hall == "training" and ResourceLoader.exists("res://venues/%s.tscn" % training_id(vid)):
+		vid = training_id(vid)
+	elif venue_hall == "showtime":
+		vid = vid.trim_suffix(TRAINING)
 	if not ResourceLoader.exists("res://venues/%s.tscn" % vid):
 		push_warning("no venue %s" % vid)
 		return ""
 	return vid
+
+
+## A training episode's hall: wrestler A's stable's training hall ("" for a bout, or
+## when A is made up, "random", or the stable has none).
+static func _training_hall(data: Dictionary) -> String:
+	var training: bool = data.get("training", not data.get("props", []).is_empty())
+	var faces: Array = data.get("faces", [])
+	if not training or faces.is_empty():
+		return ""
+	var stable := str(Roster.load_entry("wrestlers", str(faces[0].get("name", ""))).get("stable", ""))
+	if stable == "" or not ResourceLoader.exists("res://venues/%s.tscn" % training_id(stable)):
+		return ""
+	return training_id(stable)
 
 
 ## The ground's own light (a venue's environment and key light) or the default.
@@ -2121,7 +2179,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_S:
 				_save_live()
 			KEY_V:
-				cycle_venue()
+				if event.shift_pressed:
+					toggle_hall()
+				else:
+					cycle_venue()
 			KEY_H:
 				_show_hud(not hud_pill.visible)
 			KEY_I:

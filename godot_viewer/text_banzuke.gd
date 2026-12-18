@@ -17,8 +17,8 @@ extends Control
 ##     the first maegashira of a tier 前頭, the rest 同, "the same"), and the
 ##     shikona filling the rest, stretched or squashed to fit.
 ##   * The centre column: 蒙御免 above; the four gyoji (data/gyoji.json, banzuke_data.gyoji)
-##     in the top tier; the elders (年寄: each stable's master, data/stables
-##     "master_kanji") in the middle, the hosting stable's first; at the foot
+##     in the top tier; the elders (年寄: each stable's master, roster_data.gd
+##     stablemaster's shikona_kanji) in the middle, the hosting stable's first; at the foot
 ##     千穐万歳大々叶 between the basho with its host's hall (第N場所於...,
 ##     banzuke_data.host) and 吉日, "an auspicious day", the date a real one gives.
 ##   * Printed by hand: lettering and rules go through banzuke_ink.gdshader (ink
@@ -65,6 +65,7 @@ signal drawn
 
 const Data = preload("res://banzuke_data.gd")
 const Ink = preload("res://banzuke_ink.gd")
+const Roster = preload("res://roster_data.gd")
 
 ## Each tier: [share of a side's wrestlers down to its end, share of the body's height].
 const TIERS := [[0.29, 0.38], [0.62, 0.33], [1.0, 0.29]]
@@ -446,7 +447,7 @@ func _center_en(rows: Array) -> void:
 
 # ---------------------------------------------------------------------- the elders, the closing
 
-## The stablemasters (data/stables "master"), under 年寄 / ELDERS: one column
+## The stablemasters (Roster.stablemaster: today's, from the stable's "masters"), under 年寄 / ELDERS: one column
 ## each, the host stable's first (on the right) and heaviest; in English each
 ## topped by its stable's icon.
 func _elders(r: Rect2) -> void:
@@ -479,9 +480,9 @@ func _elders(r: Rect2) -> void:
 			if icon:
 				page.draw_texture_rect(icon, Rect2(col.get_center().x - side / 2.0, col.position.y, side, side), false, Ink.INK)
 			col = Rect2(col.position.x, col.position.y + side * 1.15, col.size.x, col.size.y - side * 1.15)
-			Ink.vertical(page, str(st.get("master", "")).to_upper(), col, Ink.INK, 0.0, 0.86, 3.0, 0.0, -0.18, true, _face(heavy))
+			Ink.vertical(page, str(Roster.stablemaster(str(st["id"])).get("shikona", "")).to_upper(), col, Ink.INK, 0.0, 0.86, 3.0, 0.0, -0.18, true, _face(heavy))
 		else:
-			Ink.vertical(page, str(st.get("master_kanji", "")), col.grow_individual(-cw * 0.08, -rh * 0.04, -cw * 0.08, -rh * 0.04), Ink.INK, heavy, 0.9, 1.8, 0.5, 0.1, true)
+			Ink.vertical(page, str(Roster.stablemaster(str(st["id"])).get("shikona_kanji", "")), col.grow_individual(-cw * 0.08, -rh * 0.04, -cw * 0.08, -rh * 0.04), Ink.INK, heavy, 0.9, 1.8, 0.5, 0.1, true)
 
 
 ## The foot of the centre: the closing words (千穐万歳大々叶 / FULL HOUSES

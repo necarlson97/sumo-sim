@@ -8,9 +8,12 @@
     0.05
   ],
   "hue": 0.03,
-  "master": "Molten Obsidian",
-  "master_kanji": "熔黒曜",
-  "master_wrestler": null,
+  "masters": [
+    {
+      "wrestler": "molten_obsidian",
+      "from": "-16-07-01"
+    }
+  ],
   "arena": "Caldera Hall",
   "arena_kanji": "火口館",
   "epithets": [

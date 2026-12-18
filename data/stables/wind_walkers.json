@@ -8,9 +8,12 @@
     0.85
   ],
   "hue": 0.47,
-  "master": "Howling Storm",
-  "master_kanji": "吼嵐",
-  "master_wrestler": null,
+  "masters": [
+    {
+      "wrestler": "howling_storm",
+      "from": "-22-11-01"
+    }
+  ],
   "arena": "Cyclone Hall",
   "arena_kanji": "旋風館",
   "epithets": [

@@ -4,8 +4,8 @@ extends SubViewportContainer
 ## face hangs. A wrestler's ukiyo-e portrait (ukiyoe_portrait.gd) unrolls as a
 ## loose curl springing flat (unfurl_paper.gd "curl") and their stat card (stat_card.gd)
 ## slides in under it as a paper card lying on the backdrop; a stable's
-## stablemaster unrolls (the stable file's `master_wrestler` once that is a
-## retired wrestler; until then the unknown figure under the master's name and the
+## stablemaster then unrolls (Roster.stablemaster at the hovered day: a prior wrestler's
+## file; their own portrait once exported, else the unknown figure under their name and the
 ## stable's symbol) over the stable's card (stable_card.gd). Hovering another
 ## line rolls the portrait up and slides the card away before the next comes;
 ## with no line lit (hovered or pinned) it clears.
@@ -19,6 +19,7 @@ const UkiyoePortrait = preload("res://ukiyoe_portrait.gd")
 const StatCard = preload("res://stat_card.gd")
 const StableCard = preload("res://stable_card.gd")
 const Roster = preload("res://roster_data.gd")
+const CanonTime = preload("res://canon_time.gd")
 const Style = preload("res://style.gd")
 
 const WIDTH_K := 0.4          # the panel's width, a share of its height
@@ -175,9 +176,14 @@ func _build(it: Dictionary, view: String, key: String, prev_close: float) -> voi
 	var card: Control
 	if view == "stables":
 		var st := Roster.load_entry("stables", key)
-		var master := str(st.get("master_wrestler", "")) if st.get("master_wrestler") != null else ""
+		# the master then (ctx "day", the hovered day; else today's): their own portrait once
+		# exported (a prior wrestler's, scripts\ukiyoe.py --export), else the unknown figure under their name
+		var ctx: Dictionary = it.get("ctx", {})
+		var t = CanonTime.start_of(int(floor(float(ctx["day"])))) if ctx.has("day") else null
+		var mw := Roster.stablemaster(key, t)
+		var master := str(mw.get("id", ""))
 		var shown := master != "" and FileAccess.file_exists(Roster.dir().path_join("ukiyoe/%s.png" % master))
-		var who := {} if shown else {"shikona": str(st.get("master", "Unknown")), "shikona_kanji": str(st.get("master_kanji", ""))}
+		var who := {} if shown else {"shikona": str(mw.get("shikona", "Unknown")), "shikona_kanji": str(mw.get("shikona_kanji", ""))}
 		portrait.ready.connect(func(): portrait.setup(master if shown else UkiyoePortrait.UNKNOWN_ID, who, st), CONNECT_ONE_SHOT)
 		card = StableCard.new()
 		card.ready.connect(func(): card.setup(key, it.get("ctx", {})), CONNECT_ONE_SHOT)

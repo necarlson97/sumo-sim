@@ -43,6 +43,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 		_rebuild_all()
 @export var crowd_mode := "50%"          # crowd.gd's mode when the command line names none
 @export var shimpan_pillow_role := ""     # a role for the shimpan's cushions (none: crowd.gd's grey)
+@export var shimpan_seats := true        # the five shimpan's cushions round the mound (a training hall has none)
 @export var band := Vector2(0.70, 0.92):  # OK-HSL lightness of the darkest and lightest roles (see ROLES)
 	set(v):
 		band = v
@@ -71,6 +72,7 @@ static var fog_override := Vector3(-1, -1, -1)     # --venue-fog=BEGIN,END,AMOUN
 @export var soft_share := 0.0             # >0: the sun split in two, this share of it a faint light whose shadows only parts on SOFT_LAYER cast (soft_layer()): a structure's shadows that much lighter, the wrestlers' at full depth
 @export var key_energy := 0.85
 @export var key_warmth := 0.06           # how far the key light leans to the gold
+@export var key_tint := 0.0              # how far it leans to the stable's own hue ("light"), after the gold (a training hall's lamps)
 @export_group("Fog")
 @export var fog_role := "haze"
 @export var fog_begin := 4.0             # m from the camera
@@ -296,7 +298,7 @@ func key_light() -> DirectionalLight3D:
 	# a DirectionalLight3D shines down its -Z: pitch down by the elevation, then
 	# yaw so it points away from the bearing (compass az: yaw = 180 - az)
 	var s := Style.sun(-c.y, 180.0 - c.x)
-	s.light_color = Color(1, 1, 1).lerp(tone("gold"), key_warmth * 4.0)
+	s.light_color = Color(1, 1, 1).lerp(tone("gold"), key_warmth * 4.0).lerp(tone("light"), key_tint)
 	s.light_energy = key_energy
 	s.directional_shadow_max_distance = 40.0     # (the far b-roll cameras see the whole hall)
 	# the last cascade starts at split_3 x 40 m; past it its texels (and the bias,
@@ -427,7 +429,7 @@ func seats(floor_y: float) -> Dictionary:
 			for pl in p.pillows(group):
 				pillows.append(pl)
 			group += 1
-	return {"pillows": pillows, "shimpan": Pillows.dohyo(floor_y)["shimpan"]}
+	return {"pillows": pillows, "shimpan": Pillows.dohyo(floor_y)["shimpan"] if shimpan_seats else []}
 
 
 ## The crowd's colours (spectator_seater.gd options).

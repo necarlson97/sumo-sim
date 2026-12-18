@@ -1,0 +1,28 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://venues/venue_base.tscn" id="base"]
+[ext_resource type="Script" path="res://venues/parts/training_room.gd" id="room"]
+
+[node name="Venue" instance=ExtResource("base")]
+stable_id = "royal_bloods"
+crowd_mode = "off"
+shimpan_seats = false
+background = "shade"
+ambient_energy = 0.55
+sun_time = "12:00"
+sun_date = "06-21"
+key_min_elevation = 72.0
+key_energy = 0.8
+key_warmth = 0.05
+key_tint = 0.1
+fog_begin = 8.0
+fog_end = 30.0
+fog_amount = 0.25
+floor_fade = Vector2(60, 90)
+
+[node name="Room" type="Node3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("room")
+wall = "hall"
+ceiling = "gable"
+floor_kind = "clay"
