@@ -253,6 +253,11 @@ class Drills(ShikiriStart, OpponentStage):
     # the hand targets and the elbows' swivel are left out of it; the feet (its reason, the 25 Hz
     # dither) and every other type keep it.
     strike_caps_free = (0, 1, 2, 3, 4, 5, 37, 38)
+    # strike's hand targets imitated with a wider trust region (since 2026-12-18; the row's "step",
+    # symmetric_ppo.IMITATE_STEP x this): with CAPS off the arms the 12-18 16:02 checkpoint followed the beat at
+    # last (hand-forward swing over a beat 0.18 / 0.21, was 0.04-0.07; beat input's effect 0.15, was 0.03) but at a
+    # third of the label's 0.53, mean |label - mean| 0.28 against 0.25 sd (~0.03) a step; strike still 0/10
+    strike_imitate_step = 3.0
     strike_swivel = 0.0
     swing_out = 0.35
     swing_fwd = 0.1
@@ -1336,6 +1341,8 @@ class Drills(ShikiriStart, OpponentStage):
             row["alt_groups"] = [list(range(t0, t0 + 3)), list(range(t0 + 3, t0 + 6))]
             row["strokes"] = [[int(self._stroke_id[h]), int(self._strike_pick[h])] for h in (0, 1)]
             row["shown"] = bool(self._helped)
+            if self.strike_imitate_step != 1.0:
+                row["step"] = (list(range(t0, t0 + 6)), float(self.strike_imitate_step))
         return row
 
     def opponent_command(self, env, i):

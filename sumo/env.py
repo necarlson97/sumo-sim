@@ -264,7 +264,7 @@ def imitate_info(imi: dict) -> dict:
     A row with "alts" ((K, N_ACTIONS), Drills' strike strokes) and "alt_groups" (lists of dims) has several
     valid targets: per group, the trainer imitates whichever is nearest the policy's own mean, or with "shown" the
     stroke "strokes" names (per group [id, index]), weighted by its outcome, which a later row of the same worker
-    brings ("stroke_done": [id, landed])."""
+    brings ("stroke_done": [id, landed]). "step" ((dims, k)): the trust region on those dims is k x IMITATE_STEP."""
     sl = block_slices()
 
     def put(inputs):
@@ -284,6 +284,8 @@ def imitate_info(imi: dict) -> dict:
         out["alt_groups"] = [np.asarray(g, dtype=np.int64) for g in imi["alt_groups"]]
         if imi.get("strokes") is not None:   # each group's stroke [id, index]; "shown": carried out (helped)
             out["strokes"], out["shown"] = [list(map(int, x)) for x in imi["strokes"]], bool(imi.get("shown"))
+    if imi.get("step") is not None:      # a wider (or narrower) trust region on some dims (Drills' strike hands)
+        out["step"] = (np.asarray(imi["step"][0], dtype=np.int64), float(imi["step"][1]))
     if imi.get("stroke_done"):           # strokes that ended: [id, landed a counted blow]
         out["stroke_done"] = [[int(i), bool(ok)] for i, ok in imi["stroke_done"]]
     if imi.get("self"):                  # self-distillation (Drills' pull cues): the target is the

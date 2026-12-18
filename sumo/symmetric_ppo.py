@@ -343,7 +343,7 @@ class SymmetricPPO(PPO):
                 if bool(helped.any()) else float("nan")     # (no helped step this rollout)
             self._imitate_gap_label = float(z[~helped].sum() / mask[~helped].sum().clamp(min=1.0)) \
                 if bool((~helped).any()) else None
-            step = IMITATE_STEP * sd
+            step = IMITATE_STEP * sd * th.as_tensor(self._step_scale(rows, raw.shape), device=dev)
             act = mu0 + th.maximum(th.minimum(gap, step), -step)
         self._imitate_share = float(helped.sum()) / float(buf.shape[0] * buf.shape[1])
         self._imitate_label_share = float((~helped).sum()) / float(buf.shape[0] * buf.shape[1])
@@ -352,6 +352,15 @@ class SymmetricPPO(PPO):
         if bool(helped.all()):
             return obs, act, mask                  # (helped steps only: as before labels)
         return obs, act, mask * th.as_tensor(w, device=dev)[:, None], mask
+
+    @staticmethod
+    def _step_scale(rows, shape):
+        """Per row and dim, the trust region's multiple of IMITATE_STEP: 1, or a row's "step" (dims, k) there."""
+        k = np.ones(shape, dtype=np.float32)
+        for j, (_, _, r) in enumerate(rows):
+            if r.get("step") is not None:
+                k[j, r["step"][0]] = r["step"][1]
+        return k
 
     @staticmethod
     def _stroke_weights(rows, shape):

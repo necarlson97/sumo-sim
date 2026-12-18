@@ -43,3 +43,13 @@ def test_loss_ignores_free_dims():
     m = SimpleNamespace(policy=pol)
     assert float(SymmetricPPO._caps_loss(m, (a, b, w))) == 0.0
     assert float(SymmetricPPO._caps_loss(m, (a, b, None))) > 0.0
+
+
+def test_step_scale_widens_only_named_dims():
+    """A row's "step" (dims, k) widens the imitation's trust region there alone (Drills' strike hands)."""
+    import numpy as np
+    from sumo.symmetric_ppo import SymmetricPPO
+    rows = [(0, 0, {"step": (np.array([0, 1, 2, 3, 4, 5]), 3.0)}), (1, 0, {})]
+    k = SymmetricPPO._step_scale(rows, (2, 8))
+    assert k[0, :6].tolist() == [3.0] * 6 and k[0, 6:].tolist() == [1.0, 1.0]
+    assert k[1].tolist() == [1.0] * 8
