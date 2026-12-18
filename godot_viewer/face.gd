@@ -7,13 +7,15 @@ extends Node3D
 ## look at them face on); the wrestler's left eye is the same image mirrored.
 ##
 ## Expressions follow the replay clock, so pause / step / restart all work:
-##   eyes   knocked       -> both closed for KNOCK_SHUT s after a head blow that
+## Closed eyes come in two: closed_soft (a blink, worn out: lids resting shut) and
+## closed_hard (screwed shut: knocked, wincing, hit). "closed" is read as closed_soft.
+##   eyes   knocked       -> both closed_hard for KNOCK_SHUT s after a head blow that
 ##                           drained KNOCK_DRAIN or more of stamina (`knock_t`,
 ##                           from knocks(); event_icons.gd swaps the daze spiral
 ##                           for a ring of stars on the same blows)
-##          stamina < 5%  -> both closed
-##          blinking      -> both closed (every 2-6 s, like a person)
-##          wincing       -> each eye on its own: shut while its side of the body is
+##          stamina < 5%  -> both closed_soft
+##          blinking      -> both closed_soft (every 2-6 s, like a person)
+##          wincing       -> each eye on its own: closed_hard while its side of the body is
 ##                           pressed or struck hard (the replay's "winces", from
 ##                           SumoEnv's WINCE_FORCE) and WINCE_HOLD s after, so force
 ##                           on both sides shuts both. Replays recorded before
@@ -43,6 +45,9 @@ const KNOCK_DRAIN := 0.8     # share of stamina a head blow takes to knock them 
 const KNOCK_SHUT := 1.0      # s both eyes stay shut after it
 const DEFAULT_FACE := ["beady", "flat"]
 const FALLBACK := {"eyes": "beady", "mouths": "flat"}   # for art that isn't drawn yet
+const CLOSED_SOFT := "closed_soft"     # lids resting shut: a blink, worn out
+const CLOSED_HARD := "closed_hard"     # screwed shut: knocked, wincing, hit
+const ALIAS := {"eyes/closed": CLOSED_SOFT}   # older names (announcer scripts' [eyes: closed])
 
 # patch shape, in head radii: half-width, how far in front of the head it floats,
 # and how much it bends toward the head (0 flat card, 1 painted onto the sphere)
@@ -138,19 +143,22 @@ func update(t: float) -> void:
 
 	var eye_l := eyes_override if eyes_override != "" else eyes_rest
 	var eye_r := eye_l
-	if knocked or st < CLOSED_BELOW or blinking:
-		eye_l = "closed"
-		eye_r = "closed"
+	if knocked:
+		eye_l = CLOSED_HARD
+		eye_r = CLOSED_HARD
+	elif st < CLOSED_BELOW or blinking:
+		eye_l = CLOSED_SOFT
+		eye_r = CLOSED_SOFT
 	elif has_winces:
 		if _wincing(wince_l0, wince_l1, t):
-			eye_l = "closed"
+			eye_l = CLOSED_HARD
 		if _wincing(wince_r0, wince_r1, t):
-			eye_r = "closed"
+			eye_r = CLOSED_HARD
 	elif hit_on:
 		if hit_side[hi] == "l":
-			eye_l = "closed"
+			eye_l = CLOSED_HARD
 		else:
-			eye_r = "closed"
+			eye_r = CLOSED_HARD
 
 	var mouth := mouth_rest
 	if st < WAVY_BELOW:
@@ -200,6 +208,7 @@ func _show(mi: MeshInstance3D, kind: String, art: String) -> void:
 	if mi.get_meta("art", "") == art:
 		return
 	mi.set_meta("art", art)
+	art = ALIAS.get(kind + "/" + art, art)
 	var tex := _texture(kind, art)
 	if tex == null:
 		tex = _texture(kind, FALLBACK[kind])

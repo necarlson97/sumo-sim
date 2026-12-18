@@ -367,6 +367,25 @@ for name, g in sorted(newest.items()):
     resp, data = d._http.request(link)
     if resp.status != 200: sys.exit('export of ' + g['name'] + ' failed: ' + str(resp.status))
     open(r'{SRC}/' + name + '.svg', 'wb').write(data)
+    if name.split('_')[0] in ('faces', 'eyes', 'mouths'):  # face sheets (ukiyoe_faces.py): the box names, which the SVG turns into
+        import io, json                       # letter outlines, from the PDF; the PNG to compare against
+        from pypdf import PdfReader
+        L = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']
+        resp, pdf = d._http.request(L['application/pdf'])
+        page = PdfReader(io.BytesIO(pdf)).pages[0]
+        W, H = float(page.mediabox.width), float(page.mediabox.height)
+        import re
+        k = float(re.search(rb'viewBox="[\\d.]+ [\\d.]+ ([\\d.]+)', data).group(1)) / W
+        out = []
+        def visit(text, cm, tm, fd, fs):
+            if text.strip():
+                x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+                y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+                out.append((text.strip(), x * k, (H - y) * k))
+        page.extract_text(visitor_text=visit)
+        json.dump(out, open(r'{SRC}/' + name + '.labels.json', 'w', encoding='utf-8'), indent=0)
+        resp, png = d._http.request(L['image/png'])
+        open(r'{SRC}/' + name + '.png', 'wb').write(png)
     print('pulled', name, g['modifiedTime'])
 """
     os.makedirs(SRC, exist_ok=True)

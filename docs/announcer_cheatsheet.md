@@ -361,7 +361,8 @@ Announcer tab (`res://pose_library.tscn`). The source is
 
 ## Eye art
 
-For `[eyes:]`: `beady`, `closed`, `glare`, `gyoji`, `half_lidded`, `hollow`,
+For `[eyes:]`: `beady`, `closed_soft` (a blink; `closed` is the same), `closed_hard`
+(screwed shut), `glare`, `gyoji`, `half_lidded`, `hollow`,
 `less wide`, `small squint`, `squint`, `thin beady`, `tired beady`,
 `tired squint`, `tired wide`, `wide` (any `assets/eyes/*.png`).
 

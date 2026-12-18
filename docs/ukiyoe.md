@@ -215,7 +215,33 @@ The page is drawn in its own viewport (`vp`; ~2150 x 2450 px) and, alone, hung a
 (`unfurl.gd`; `--flat` and `--shot` show it flat); `poster_pages.gd` "crowd" draws it embedded for the kenshō
 parade's scrolls. Laying it out takes about a second.
 
+## Faces (eyes, mouths)
+
+Two drawings in the same Drive folder, `eyes` and `mouths`: one box per feature (a thin black rectangle, width 1),
+named by a text inside it, which is its art id slugged ("Closed soft" is `assets/eyes/closed_soft.png`'s). A box named
+`todo` is skipped. In a box:
+
+- black lines are ink; their widths are relative (a lid drawn 3x the others stays 3x at any target weight)
+- in an eye, the one filled circle is the pupil (pupil and iris in one); the white is the region round its centre,
+  closed by the ink and by white lines (never drawn); no circle: an eye drawn shut or empty (`closed_soft`,
+  `closed_hard`, `hollow`)
+- in a mouth, filled black shapes are solid ink (the dark inside an open mouth)
+- raster images are references
+
+The pull exports these as SVG and also as PDF, whose text gives the box names (the SVG turns text into letter
+outlines; `pypdf` in `.venv-voice`), and PNG, to compare. `scripts\ukiyoe_faces.py [--drawing eyes|mouths]` parses them
+and writes `runs/ukiyoe/faces/<drawing>_sheet.png`: each feature as drawn, the checks (tapered ends, the pupil's
+room), the ukiyo-e and replay line weights (`TARGETS`), and the pupil looking left / right / up / down. It also lists
+the `assets/<kind>/` art not drawn yet. Every open line's ends taper (`ends`), meeting another line or not; a closed
+loop is drawn at full width. The pupil's centre may go anywhere in the white, and the pupil is masked by the white,
+so the lids cover what falls outside it.
+
+The 3D faces shut their eyes two ways (`face.gd`): `closed_soft` for a blink or being worn out, `closed_hard` when
+knocked, wincing or hit. For now both use the old `closed.png` art.
+
+Not wired in yet: the portraits (still the 3D art mapped onto the drawing's ovals), the replays, gaze.
+
 ## Not yet
 
-Drawn faces (the 3D art stands in) and the topknot; blending neighbouring templates (they share no paths, so for now
+Drawn faces in the portraits (the 3D art stands in; the face sheets above are parsed, not yet used) and the topknot; blending neighbouring templates (they share no paths, so for now
 the nearest is used); more poses; the portrait's figure layer from more than one pose per wrestler.
