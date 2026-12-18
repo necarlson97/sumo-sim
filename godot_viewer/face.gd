@@ -33,6 +33,7 @@ extends Node3D
 ## close overridden eyes.
 
 const Style = preload("res://style.gd")
+const Uk = preload("res://face_ukiyoe.gd")   # `--faces=ukiyoe`: the drawn features, looking pupils, moving brows
 
 const HIT_TIME := 0.5
 const WINCE_HOLD := 0.25     # s an eye stays shut past the end of its wince span
@@ -84,6 +85,17 @@ var _eye_r: MeshInstance3D   # image as drawn
 var _eye_l: MeshInstance3D   # mirrored
 var _mouth: MeshInstance3D
 
+# the drawn faces (face_ukiyoe.gd, `--faces=ukiyoe`)
+var look_target: Node3D = null           # where the pupils look (the other wrestler's head); null: ahead
+var outcome := 0                         # +1 won, -1 lost, 0 neither (the brows after `outcome_t`)
+var outcome_t := 0.0
+var _info := {}
+var _seed := 0
+var _brow := {}                          # Uk.brow_for: build, rest
+var _brow_r: MeshInstance3D = null       # the wrestler's right (image-left), as drawn
+var _brow_l: MeshInstance3D = null
+var _tracks = null                       # Uk.tracks, built on the first update
+
 
 ## `info`: a replay "faces" entry (or {} for a replay recorded before faces).
 ## `center` / `radius`: the head sphere, in the head body's frame.
@@ -118,12 +130,38 @@ func setup(info: Dictionary, replay_dt: float, duration: float, center: Vector3,
 	_mouth = _layer(0, false)
 	_eye_r = _layer(1, false)
 	_eye_l = _layer(1, true)
+	if Uk.on:
+		_info = info
+		_seed = hash(str(info.get("name", "")) + str(info.get("prefix", "")))
+		_brow = Uk.brow_for(str(info.get("name", "")))
+		if not _brow.is_empty():
+			_brow_r = _brow_layer(false)
+			_brow_l = _brow_layer(true)
 	update(0.0)
+
+
+## The drawn brow's layer (the build's texture, placed over the eye; the shader poses it).
+func _brow_layer(mirrored: bool) -> MeshInstance3D:
+	var mi := _layer(2, mirrored)
+	var m := mi.material_override as ShaderMaterial
+	var meta: Dictionary = Uk.meta()
+	var b: Dictionary = meta["brows"][_brow["build"]]
+	var place: Dictionary = meta["brow_place"]
+	m.set_shader_parameter("mode", 2)
+	m.set_shader_parameter("mask", Uk.texture("brows", _brow["build"]))
+	m.set_shader_parameter("place", Vector2(place["inner"][0], place["inner"][1]))
+	m.set_shader_parameter("brow_inner", Vector2(b["inner"][0], b["inner"][1]))
+	m.set_shader_parameter("brow_size", Vector2(b["size"][0], b["size"][1]))
+	m.set_shader_parameter("brow_scale", Uk.BROW_LEN * float(place["eye_w"]) / float(b["length"]))
+	m.set_shader_parameter("brow_half", float(b["length"]) / 2.0)
+	return mi
 
 
 ## The art's black drawn as a dark shade of skin `skin` (Style.face_ink); call after setup.
 func tint(skin: Color) -> void:
-	for mi in [_mouth, _eye_r, _eye_l]:
+	for mi in [_mouth, _eye_r, _eye_l, _brow_r, _brow_l]:
+		if mi == null:
+			continue
 		(mi.material_override as ShaderMaterial).set_shader_parameter("ink", Style.face_ink(skin))
 
 
@@ -176,6 +214,42 @@ func update(t: float) -> void:
 	_show(_eye_l, "eyes", eye_l)
 	_show(_eye_r, "eyes", eye_r)
 	_show(_mouth, "mouths", mouth)
+	if Uk.on:
+		_drawn_update(t)
+
+
+## The drawn faces' moving parts: the pupils look, the brows follow the bout.
+func _drawn_update(t: float) -> void:
+	var lk := Uk.look(self, look_target, t, _seed)
+	for pair in [[_eye_r, 1.0], [_eye_l, -1.0]]:
+		var mi: MeshInstance3D = pair[0]
+		var info: Dictionary = mi.get_meta("drawn", {})
+		if not info.has("pupil"):
+			continue
+		var p: Array = info["pupil"]
+		var c := Uk.pupil_at(Vector2(p[0], p[1]), info.get("room", []), Vector2(lk.x * pair[1], lk.y))
+		(mi.material_override as ShaderMaterial).set_shader_parameter("pupil", Vector3(c.x, c.y, p[2]))
+	if _brow_r == null:
+		return
+	if _tracks == null:
+		var n := stamina.size()
+		_tracks = Uk.tracks(_info, dt, n, outcome, outcome_t) if n > 0 else {}
+	var i := clampi(int(round(t / dt)), 0, stamina.size() - 1)
+	var rest: Vector4 = _brow["rest"]
+	var eye_w := float(Uk.meta()["brow_place"]["eye_w"])
+	for pair in [[_brow_r, "r", rest.w], [_brow_l, "l", 0.0]]:
+		var raise := rest.x + float(pair[2])
+		var tilt := rest.y
+		var arch := rest.z
+		var tr = _tracks.get(pair[1]) if _tracks is Dictionary else null
+		if tr != null and i >= 0:
+			raise += tr[0][i]
+			tilt += tr[1][i]
+			arch += tr[2][i]
+		var m := (pair[0] as MeshInstance3D).material_override as ShaderMaterial
+		m.set_shader_parameter("lift", raise * eye_w)
+		m.set_shader_parameter("tilt", deg_to_rad(clampf(tilt, -Uk.TILT_MAX, Uk.TILT_MAX)))
+		m.set_shader_parameter("arch", arch)
 
 
 ## Is an eye with wince spans t0..t1 shut at t? (One side's spans don't
@@ -209,17 +283,27 @@ func _show(mi: MeshInstance3D, kind: String, art: String) -> void:
 		return
 	mi.set_meta("art", art)
 	art = ALIAS.get(kind + "/" + art, art)
+	var m := mi.material_override as ShaderMaterial
+	if Uk.on:
+		var drawn := Uk.texture(kind, art)
+		mi.set_meta("drawn", Uk.eye_info(art) if drawn != null and kind == "eyes" else {})
+		if drawn != null:
+			m.set_shader_parameter("mode", 1 if kind == "eyes" else 0)
+			m.set_shader_parameter("mask" if kind == "eyes" else "art", drawn)
+			m.set_shader_parameter("pupil", Vector3.ZERO)
+			return
+		m.set_shader_parameter("mode", 0)     # not drawn: the 3D art stands in
 	var tex := _texture(kind, art)
 	if tex == null:
 		tex = _texture(kind, FALLBACK[kind])
-	(mi.material_override as ShaderMaterial).set_shader_parameter("art", tex)
+	m.set_shader_parameter("art", tex)
 
 
 func _layer(depth: int, mirrored: bool) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh(depth, mirrored)
 	var m := ShaderMaterial.new()
-	m.shader = _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
+	m.shader = Uk.shader if Uk.on else _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
 	m.render_priority = depth
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

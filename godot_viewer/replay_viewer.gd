@@ -1332,12 +1332,50 @@ func _build_faces(data: Dictionary, breath_pivots: Dictionary) -> void:
 		face.tint(Color(g["rgba"][0], g["rgba"][1], g["rgba"][2]))
 		face.knock_t = Face.knocks(data, gname.trim_suffix("head"))
 		bodies[int(g["body"])].add_child(face)
+		face.set_meta("prefix", gname.trim_suffix("head"))
 		faces.append(face)
+	if Face.Uk.on:
+		_drawn_face_links(data)
 	for prefix in breath_pivots:
 		var breath := Breath.new()
 		breath.setup(info.get(prefix, {}), dt, int(STREAM_SPAN / dt) if streaming else frames.size(),
 			breath_pivots[prefix])
 		breaths.append(breath)
+
+
+## The drawn faces (`--faces=ukiyoe`): each face's pupils look at the nearest other head, and its brows know how
+## the bout ended for it (the result's winner, as event_icons.gd _winner reads it).
+func _drawn_face_links(data: Dictionary) -> void:
+	for face in faces:
+		var best: Node3D = null
+		var bd := INF
+		for other in faces:
+			if other == face:
+				continue
+			var d: float = face.get_parent().position.distance_to(other.get_parent().position)
+			if d < bd:
+				bd = d
+				best = other
+		face.look_target = best
+	var result = data.get("result")
+	var prefixes: Array = []
+	for f in data.get("faces", []):
+		prefixes.append(str(f["prefix"]))
+	if not result is Dictionary or prefixes.size() < 2 or result.get("truncated", false):
+		return
+	var meta: Dictionary = data.get("meta", {})
+	var w := ""
+	if meta.get("winner") is float and int(meta["winner"]) < prefixes.size():
+		w = prefixes[int(meta["winner"])]
+	elif result.get("win") != result.get("loss"):
+		w = prefixes[0] if result.get("win") else prefixes[1]
+	if w == "":
+		return
+	for face in faces:
+		var pre := str(face.get_meta("prefix", ""))
+		if pre in prefixes:
+			face.outcome = 1 if pre == w else -1
+			face.outcome_t = float(result.get("t", 0.0))
 
 
 func _load_live() -> void:
