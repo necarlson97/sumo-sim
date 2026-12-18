@@ -7,7 +7,11 @@ behaviour A/B (runs/ab_queue/new_body: flesh-density girth, long arms, girdle), 
 Per episode (paired across models by body, type and seed): ok (the drill's success), ever (a hand held the belt
 at some step), t_belt (s to the first hold; the episode's length if never), share (steps with a hand on the
 belt), both (steps with both), flesh (hand-steps holding B anywhere but the belt, of both hands'), press (N: A's own arms pressing on A's own trunk, mean over steps). The
-switches are the environment's ($SUMO_*), as the A/B queue sets them per row."""
+switches are the environment's ($SUMO_*), as the A/B queue sets them per row.
+
+`--record DIR` writes each episode's replay to DIR (`<body>_<type>_s<seed>_<pass|fail>.json`, meta "note" its
+belt numbers, for the replay grid); `--only body:type:seed,...` plays just those episodes (the same draw as in
+the full probe, so a pair of models' flipped episodes can be seen side by side)."""
 import argparse
 import json
 import os
@@ -17,7 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _body(a):
-    b, name, hz, wz, model, n, types, wrestler = a
+    b, name, hz, wz, model, n, types, wrestler, *rest = a
+    record, only = rest if rest else (None, None)
     sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
     import sumo  # noqa: F401
     import numpy as np
@@ -31,7 +36,7 @@ def _body(a):
     ladder.WRESTLER = wrestler
     stage = "drills_advanced"
     pol = FrozenPolicy(model)
-    env = SumoEnv(stage, athletes=[roster.resolve_athlete(wrestler)])
+    env = SumoEnv(stage, athletes=[roster.resolve_athlete(wrestler)], record=bool(record))
     for s in env.stages:
         s.judging = True
     st = env.stage
@@ -42,6 +47,8 @@ def _body(a):
     out = []
     f6 = np.zeros(6)
     for i, (seed, kind) in enumerate(zip(ladder.eval_seeds(len(kinds), b), kinds)):
+        if only is not None and (name, kind, int(seed)) not in only:
+            continue
         real, shown = roster.random_mods(np.random.default_rng(seed), 1.0, tags, hz, wz)
         env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
         st.force_type = kind
@@ -77,6 +84,15 @@ def _body(a):
                     "share": round(on / steps, 4), "both": round(both / steps, 4),
                     "flesh": round(flesh / (2 * steps), 4), "press": round(press / steps, 2),
                     "helped": bool(getattr(st, "_helped", False))})
+        if record:
+            from sumo.replay import export_replay
+            e = out[-1]
+            ok = bool(e["ok"])
+            meta = {"stage": stage, "model": model, "seed": int(seed), "success": ok, "goal_shown": kind,
+                    "note": (f"{name} {kind} seed {seed}: belt " + (f"at {e['t_belt']:.2f} s, share {e['share']:.2f}"
+                             if e["ever"] else "never") + f", flesh {e['flesh']:.2f}, press {e['press']:.0f} N")}
+            export_replay(env, env.frames, os.path.join(record, f"{name}_{kind}_s{seed}_{'pass' if ok else 'fail'}.json"),
+                          meta)
     return out
 
 
@@ -88,17 +104,23 @@ def main():
     ap.add_argument("--types", default="belt,lift")
     ap.add_argument("--procs", type=int, default=5)
     ap.add_argument("--wrestler", default=os.environ.get("SUMO_WRESTLER") or "median")
+    ap.add_argument("--record", default=None, help="write each episode's replay to this folder")
+    ap.add_argument("--only", default="", help="body:type:seed,... plays only these episodes")
     a = ap.parse_args()
     sys.path.insert(0, ROOT)
     import sumo  # noqa: F401
     from sumo import roster
     import multiprocessing as mp
     types = a.types.split(",")
-    jobs = [(b, name, hz, wz, a.model, a.n, types, a.wrestler) for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
+    only = {(o.split(":")[0], o.split(":")[1], int(o.split(":")[2])) for o in a.only.split(",") if o} or None
+    if a.record:
+        os.makedirs(a.record, exist_ok=True)
+    jobs = [(b, name, hz, wz, a.model, a.n, types, a.wrestler, a.record, only)
+            for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0)) if only is None or name in {o[0] for o in only}]
     with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
         eps = [e for part in pool.map(_body, jobs) for e in part]
     keys = ("ok", "ever", "t_belt", "share", "both", "flesh", "press")
-    summary = {k: round(sum(e[k] for e in eps) / len(eps), 4) for k in keys}
+    summary = {k: round(sum(e[k] for e in eps) / max(len(eps), 1), 4) for k in keys}
     by = {}
     for e in eps:
         by.setdefault(f"{e['body']}:{e['type']}", []).append(e)
