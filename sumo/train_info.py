@@ -635,8 +635,9 @@ def _spec_name(path: str) -> str:
 
 def ab_bar(run: str) -> dict | None:
     """The running A/B's progress (scripts/ab_queue.py run_ab) when `run` is one of its arms or the ladder run it
-    paused: one lilac bar over the whole A/B, its arms' training (the slowest arm's checkpoints since its
-    ab_args.txt was written, as chunk_eta reads a chunk's) then the evals, probes and decision (timed by the last
+    paused: one lilac bar over the whole A/B, its arms' training (all the arms' steps together, each arm's
+    checkpoints since its ab_args.txt was written as chunk_eta reads a chunk's, timed by the rate of the arms still
+    training: one at a time since ab_queue.ARM_SERIAL, or all at once) then the evals, probes and decision (timed by the last
     A/Bs of its phase, _ab_eval_s), a tick where training ends; "label" says where it is and when the verdict is
     due. None otherwise."""
     from sumo import ladder_pid
@@ -669,12 +670,12 @@ def ab_bar(run: str) -> dict | None:
         t0 = start if t0 is None else min(t0, start)
         done.append(min(steps, cps[-1][1] - cps[0][1]) if cps else 0)
         recent = cps[-RATE_CHECKPOINTS:]
-        if len(recent) >= 2 and recent[-1][0] > recent[0][0]:
+        if done[-1] < steps and len(recent) >= 2 and recent[-1][0] > recent[0][0]:     # (a finished arm adds none)
             rate.append((recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0]))
     if not done:
         return None
     clock = lambda e: time.strftime("%H:%M", time.localtime(e))
-    slow = min(done)
+    total, got = steps * len(done), sum(done)
     trained = st.get("trained")
     if trained:              # training over: the evals, probes and decision
         t_train = _epoch(trained) - (t0 or _epoch(trained))
@@ -682,20 +683,20 @@ def ab_bar(run: str) -> dict | None:
         frac = (t_train + min(now - _epoch(trained), 0.97 * t_eval)) / max(t_train + t_eval, 1.0)
         where = "evaluating"
     else:
-        r = min(rate) if rate else None
-        left = (steps - slow) / r if r else None
+        r = sum(rate) if rate else None
+        left = (total - got) / r if r else None
         t_train = (now - (t0 or now)) + (left or 0.0)
         t_end = now + left + t_eval if left is not None else None
-        frac = (slow / steps) * t_train / max(t_train + t_eval, 1.0)
-        where = f"arms {100 * slow // steps}%"
+        frac = (got / total) * t_train / max(t_train + t_eval, 1.0)
+        where = f"arms {100 * got // total}%"
     tick = t_train / max(t_train + t_eval, 1.0)
     label = f"A/B {name}  ·  {where}" + (f"  ·  verdict ~{clock(t_end)}" if t_end else "  ·  timing it")
     arm_txt = ", ".join(f"{a['arm']}{' (control)' if a['control'] else ''}" for a in arms.values() if a["ab"] == name)
     tip = (f"A/B {name} ({spec.get('phase')}, runs/ab_queue/{name}), arms {arm_txt}, {steps / 1e6:g}M steps each"
            + (f" from {clock(t0)}" if t0 else "") + ".\n"
            + ("Training done; evals, probes and the decision running" if trained else
-              f"Training: the slowest arm {slow / 1e6:.2f}M of {steps / 1e6:g}M"
-              + (f" at {int(min(rate))} steps/s, done ~{clock(now + (steps - slow) / min(rate))}" if rate else ""))
+              f"Training: the arms {', '.join(f'{x / 1e6:.2f}M' for x in done)} of {steps / 1e6:g}M each"
+              + (f" at {int(sum(rate))} steps/s, done ~{clock(now + (total - got) / sum(rate))}" if rate else ""))
            + f".\nThen evals, probes and the decision: ~{round(t_eval / 60)} min (the last A/Bs of its phase; the tick)."
            + (f"\nOn a pass, its phase 2 ({_spec_name(os.path.join(d, spec['next']))}) runs next, before the ladder."
               if spec.get("next") and spec.get("phase") == "behaviour" else "")

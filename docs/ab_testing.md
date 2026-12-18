@@ -81,8 +81,13 @@ wants to hear the verdict runs `wait NAME` in the background: it exits when the 
 (`--final`: once its probation is judged), printing status.json. `run --dry` prints what the next A/B
 would do (train lines, switches, evals) without touching anything.
 
+The arms train one after the other, in the spec's order (`ARM_SERIAL`, since 2026-12-18): two side by side
+ran at ~239 steps/s each against ~481 for one alone (the CPU is the limit), so nothing finished sooner, while each
+arm commits ~22 GB and two of them beside Godot ran Windows out of commit (soft_belly2's arms both died at
+01:21 on 12-18, "low virtual memory" in the System log). Training counts steps, so the order changes no result.
+
 An arm whose train.py crashes is run again from its own `latest.zip` (saved every 500k steps) for the
-steps it has left, while the other arms train on (`ARM_RETRIES` 2 times, a NOTE in ladder.log each, the
+steps it has left, before the next arm starts (`ARM_RETRIES` 2 times, a NOTE in ladder.log each, the
 log appended to `train_<arm>.txt`, status.json "resumed"); only if it saved past its last start, so an
 error that recurs at startup still fails the A/B. One that exits with an error after saving all its
 steps (dying at close) counts as trained. Before 2026-12-17 a crash failed the A/B and threw away both

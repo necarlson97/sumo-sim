@@ -121,6 +121,11 @@ POLL = 15
 # latest.zip for the steps it has left, this many times; only if it got further than its last start, so an error
 # that recurs at startup still fails the A/B. (Otherwise one crash threw away both arms' training.)
 ARM_RETRIES = 2
+# arms train one after the other (2026-12-18): two at once ran each at ~239 steps/s against ~481 alone (the CPU is
+# the limit, all 16 threads busy), so nothing is gained side by side, while each arm commits ~22 GB and two of them
+# beside Godot ran Windows out of commit (soft_belly2's arms died with it, 12-18 01:21). Training goes by step count,
+# so the order changes no result.
+ARM_SERIAL = True
 
 
 # ---------------------------------------------------------------- small helpers
@@ -645,8 +650,9 @@ def _latest_steps(arm_dir: str) -> int | None:
 
 
 def train_arms(name: str, d: str, plan: dict, steps: int, run: str) -> tuple[dict, dict]:
-    """Train every arm at once; an arm that crashes is run again from its own latest.zip for the steps it has
-    left (ARM_RETRIES; see there), the others training on. Returns ({arm: exit code}, {arm: resumes})."""
+    """Train the arms, one after the other in the plan's order (ARM_SERIAL; else all at once); an arm that crashes
+    is run again from its own latest.zip for the steps it has left (ARM_RETRIES; see there), the others training on.
+    Returns ({arm: exit code}, {arm: resumes})."""
     def launch(a, args, mode):
         log = open(os.path.join(d, f"train_{a}.txt"), mode)
         if mode == "a":
@@ -657,8 +663,12 @@ def train_arms(name: str, d: str, plan: dict, steps: int, run: str) -> tuple[dic
 
     start = {a: _latest_steps(p["dir"]) for a, p in plan.items()}      # the arms' own step counts at their start
     last = dict(start)
-    live = {a: launch(a, p["args"], "w") for a, p in plan.items()}
+    waiting = list(plan)
+    live = {}
     codes, resumed = {}, {}
+    while waiting and not (ARM_SERIAL and live):
+        a = waiting.pop(0)
+        live[a] = launch(a, plan[a]["args"], "w")
     while live:                                  # nothing else trains beside the arms (the ladder relaunched
         time.sleep(POLL)                         # by hand meanwhile: stopped again; this runner relaunches it after)
         back = ladder_pids() + train_pids(run)
@@ -692,6 +702,10 @@ def train_arms(name: str, d: str, plan: dict, steps: int, run: str) -> tuple[dic
                 live[a] = launch(a, args, "a")
             else:
                 codes[a] = c
+        if waiting and not live:                 # the arm before has finished (trained or given up): the next one
+            a = waiting.pop(0)
+            say(f"training arm {a}")
+            live[a] = launch(a, plan[a]["args"], "w")
     return {a: codes[a] for a in plan}, resumed
 
 
