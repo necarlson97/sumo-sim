@@ -46,6 +46,7 @@ var _driven := false
 func _make(v: Node) -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = BallShader
+	_mat.render_priority = -100     # first of the transparent pass (cloud_balls.gdshader): what's drawn after depth-tests against it
 	var cy := -below - ball_d * 0.5                     # (local) the balls' origins
 	var half_h := ball_d * 0.5 * (1.0 + size_var) + waver + 1.0
 	# the slab from the origins' level (solid) up past the tallest tops

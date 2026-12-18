@@ -10,8 +10,13 @@
 // which bounds the march at grazing angles far out, so the field can reach past
 // the far peaks' band (far_islands.gd, 3.6 km) and the same balls cover their
 // feet. Unshaded; the venue's fog still hazes it. Closed form in `now`.
+// Drawn in the transparent pass at full opacity (ALPHA 1, depth_draw_always,
+// cloud_layer.gd puts it first there), so the march runs once a frame: as an
+// opaque it also ran in the depth prepass, and where the two runs' hit depths
+// differed by a hair (a build of either pass rounding differently) the colour
+// pass lost the depth test pixel by pixel: the clouds' static (2026-12-18).
 shader_type spatial;
-render_mode unshaded, cull_front, depth_draw_opaque, shadows_disabled;
+render_mode unshaded, cull_front, depth_draw_always, shadows_disabled;
 
 uniform float now = 0.0;
 uniform vec3 box_min = vec3(-600.0, -40.0, -600.0);    // world
@@ -110,4 +115,5 @@ void fragment() {
 	vec4 clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(p, 1.0);
 	DEPTH = clip.z / clip.w;
 	ALBEDO = mix(shade, lit, step(shade_at, dot(n, normalize(sun_dir))));
+	ALPHA = 1.0;
 }
