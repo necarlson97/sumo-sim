@@ -153,6 +153,14 @@ the figure's box and its head's circle, centre and radius, for the crowd banzuke
 philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise). Re-export after changing a
 drawing or a wrestler.
 
+**The unknown portrait** (`ukiyoe_portrait.gd` `setup(UNKNOWN_ID)`, "unknown"; for a wrestler not yet known): the
+median body in the humble pose (`ukiyoe.py UNKNOWN`, exported with every full export, or `--wrestlers unknown`) in a
+drill dummy's greys (skin a grey of the median skin's luminance, the belt that darkened, as `style.gd` colours props),
+no face, and the head in shadow (`head_shadow`: the head's region and its ears darkened `ANON_DARK` toward the ink,
+full from the crown to about the middle of the face, fading out over `ANON_FADE` (0.48 of chin to crown) to nothing at `ANON_END`, just above the chin, measured along the head's own
+axis, so a bowed head is shaded as it is turned); "Unknown" across the top, a 不明 (fumei) seal, no stable's symbol,
+and a grey sky (`UkiyoeBg.plan` `sky_chroma` 0). `ukiyoe_lab.tscn -- --wrestler=unknown`.
+
 The background is Godot's (`scripts/ukiyoe_bg.py` made it as stills until 2026-12-16; git history):
 `ukiyoe_bg.gd` plans it from the wrestler's id (seeded) and the stable's hue: OKLab sky and ground inks, two or
 three clouds of overlapping lenses, the ground's dome strokes and slivers (one region of ink: a sliver is cut short where it would shut paper in under it, `_open_flick`); `ukiyoe_bg.gdshader` prints

@@ -16,7 +16,8 @@ const MAX_LENS := 48
 const MAX_SLIVER := 18
 
 
-static func plan(id: String, stable_hue: float, size: Vector2) -> Dictionary:
+## sky_chroma: the sky ink's chroma, SKY_INK's by default; 0 a grey sky (the unknown portrait's).
+static func plan(id: String, stable_hue: float, size: Vector2, sky_chroma := -1.0) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("ukiyoe_bg/" + id)
 	var W := size.x
@@ -60,7 +61,7 @@ static func plan(id: String, stable_hue: float, size: Vector2) -> Dictionary:
 	var g := _ground(rng, W, H, u)
 	return {"size": size, "seed": rng.randf() * 100.0, "lenses": lenses, "k": ks, "y0": y0s, "y1": y1s, "spans": spans,
 		"speeds": speeds, "strokes": g[0], "slivers": g[1],
-		"sky": transmit(oklch(SKY_INK.x, SKY_INK.y, stable_hue_rad(stable_hue))),
+		"sky": transmit(oklch(SKY_INK.x, SKY_INK.y if sky_chroma < 0.0 else sky_chroma, stable_hue_rad(stable_hue))),
 		"ground": transmit(oklch(GROUND_INK.x, GROUND_INK.y, deg_to_rad(GROUND_INK.z)))}
 
 

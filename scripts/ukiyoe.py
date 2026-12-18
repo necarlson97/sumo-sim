@@ -90,6 +90,11 @@ MISREG = 0.5         # drawing units, each colour block's register offset
 PAPER = "#efe5cf"
 INK = "#26211d"
 BG = "#c9ccc4"
+ANON_DARK = 0.72      # the unknown figure's face in shadow: how far toward the ink
+ANON_END = 0.12       # where the shadow ends, a share of the way from the chin (0) to the crown (1)
+ANON_FADE = 0.48      # how far above that it is at full strength (a share of chin to crown)
+UNKNOWN = {"id": "unknown", "shikona": "Unknown", "height_cm": 183.5, "weight_kg": 155.6, "pose": "humble",
+           "anon": True}     # the anonymous portrait (ukiyoe_portrait.gd UNKNOWN): the median body, humble, faceless
 MEMPHIS_SKIN = ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
                 "#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]          # Style.MEMPHIS_SKIN
 SKIN_TO_PAPER = 0.35  # the Memphis skin mixed this far toward the paper
@@ -179,6 +184,12 @@ def looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
     rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
     skin = memphis_skin(memphis_t(rgb))
+    if (w or {}).get("anon"):                   # a drill dummy's greys (style.gd recolor's props): the skin's
+        lum = float(skin @ [0.2126, 0.7152, 0.0722])   # luminance as a grey, the belt that darkened by 0.55
+        grey = np.full(3, lum)
+        return {"skin": mix(grey, paper, SKIN_TO_PAPER), "mawashi": mix(grey * 0.45, paper, BELT_TO_PAPER),
+                "skin_3d": grey, "mawashi_3d": grey * 0.45, "hair": hex_rgb(INK), "bg": hex_rgb(BG),
+                "anon": True, "eyes": "beady", "mouth": "flat"}
     return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
             "skin_3d": skin, "mawashi_3d": complement(skin),     # unpapered, for --lines' hues
             "hair": hex_rgb(INK), "bg": hex_rgb(BG),
@@ -293,6 +304,39 @@ def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tup
     if ok.any():
         yi, xi = np.where(ok)
         lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]), ink)
+
+
+def head_shadow(img: np.ndarray, open_: np.ndarray, c: np.ndarray, R: float, up: np.ndarray) -> None:
+    """The head darkened toward ink, an anonymous figure's face in shadow. The head is the region (between the
+    lines, `open_`) under its circle's centre, with the small regions round it (ears); along the head's own axis
+    (`up`: neck to crown, so a bowed head is shaded as it is turned) the shadow is full (ANON_DARK) from the crown
+    down to ANON_END + ANON_FADE of the way from the chin, then fades out over ANON_FADE. The lines stay ink."""
+    u = np.asarray(up, float)
+    u = u / (np.linalg.norm(u) + 1e-9)
+    x0, x1 = int(max(c[0] - 1.6 * R, 0)), int(min(c[0] + 1.6 * R, img.shape[1]))
+    y0, y1 = int(max(c[1] - 1.6 * R, 0)), int(min(c[1] + 1.6 * R, img.shape[0]))
+    reg = Regions(open_[y0:y1, x0:x1])
+    ids = reg.ids
+    head = ids[int(c[1]) - y0, int(c[0]) - x0]
+    if head == 0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    t = (xx - c[0]) * u[0] + (yy - c[1]) * u[1]
+    hm = ids == head
+    lo, hi = float(t[hm].min()), float(t[hm].max())     # chin, crown
+    size = np.bincount(ids.ravel())
+    keep = np.zeros(len(size), bool)
+    keep[head] = True
+    for g in range(1, len(size)):               # the ears: small regions whose middle is beside the head
+        m = ids == g
+        if g != head and size[g] < 0.25 * size[head] and not (m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any()):
+            mid = np.array([xx[m].mean(), yy[m].mean()])
+            keep[g] = np.linalg.norm(mid - c) < 1.3 * R
+    q = (t - lo) / max(hi - lo, 1e-6)           # 0 the chin, 1 the crown
+    k = np.clip((q - ANON_END) / ANON_FADE, 0, 1)
+    k = k * k * (3 - 2 * k) * keep[ids]
+    sub = img[y0:y1, x0:x1]
+    img[y0:y1, x0:x1] = sub * (1 - ANON_DARK * k[..., None]) + hex_rgb(INK) * (ANON_DARK * k[..., None])
 
 
 def head_circle(lines: list[np.ndarray], top: np.ndarray, neck: np.ndarray) -> tuple[np.ndarray, float]:
@@ -1263,7 +1307,11 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         img *= grain[..., None]
     skin3 = colours.get("skin_3d", colours["skin"])
     fink = shade(skin3, LINE_MIX) if lines_mode == "all" else None
-    if ovals:
+    if colours.get("anon"):                     # no face: the head in shadow
+        c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
+        head_shadow(img, (lab != bgc) & (np.asarray(ink) < 100), c * scale, R * scale,
+                    joints["spine"][-1] - joints["spine"][-2])
+    elif ovals:
         eyes = sorted([o for k, o in ovals if k == "eye"], key=lambda o: o[0][0])
         squash, gaze = POSE_FACE.get(dr.name.rsplit("_", 1)[0], (1.0, 0.0))
 
@@ -1386,7 +1434,7 @@ def pick(spec: str) -> list[dict]:
                 out.append(w)
         return out
     ids = spec.split(",")
-    by = {w["id"]: w for w in r}
+    by = {w["id"]: w for w in r} | {"unknown": UNKNOWN}
     return [by[i] for i in ids]
 
 
@@ -1412,6 +1460,8 @@ EXPORT = os.path.join(ROOT, "data", "ukiyoe")
 
 
 def pose_for(w: dict) -> str:
+    if w.get("pose"):
+        return w["pose"]
     from sumo.interview import personality_of
     p = POSE_FOR.get(personality_of(w), FALLBACK_POSE)
     return p if templates(p) and os.path.exists(os.path.join(SRC, next(iter(templates(p).values())) + ".svg")) \
@@ -1562,6 +1612,8 @@ def export(args) -> None:
     cv = canvas(args.size, args.scale)
     meta = {"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"], "wrestlers": {}}
     who = pick(args.wrestlers if args.wrestlers != "extremes" else "all")
+    if args.wrestlers in ("all", "extremes"):
+        who = who + [UNKNOWN]                   # the anonymous portrait goes with every full export
     with Pool(max(1, min(args.procs, len(who)))) as pool:
         for wid, entry, line in pool.imap_unordered(_export_one, [(w, args) for w in who]):
             meta["wrestlers"][wid] = entry

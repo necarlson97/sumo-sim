@@ -19,6 +19,10 @@ extends Control
 ##
 ## Use: `var p := UkiyoePortrait.new(); add_child(p); p.setup(id)`; it is CARD
 ## big (scale it as any Control). res://ukiyoe_lab.tscn shows them.
+##
+## `setup(UNKNOWN_ID)` is the anonymous portrait, for a wrestler not yet known: a grey dummy in the humble
+## pose with its face in shadow (ukiyoe.py UNKNOWN, exported with the roster), "Unknown" across the top, a
+## 不明 seal, no stable's symbol, a grey sky.
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
@@ -41,6 +45,8 @@ const SYMBOL_CLEAR := 8.0                   # the box moved up until this far (c
 const SYMBOL_LIGHT := 0.22                  # its OKLab lightness: near charcoal
 const SYMBOL_CHROMA := 0.45                 # its OK HSL saturation: just enough to carry the hue
 const SHADOW := 0.14
+const UNKNOWN_ID := "unknown"
+const UNKNOWN := {"shikona": "Unknown", "shikona_kanji": "不明"}     # fumei: unknown
 
 var wrestler_id := ""
 var _w := {}
@@ -143,8 +149,9 @@ static func symbol_rect_for(fig: Image) -> Rect2:
 
 func setup(id: String) -> void:
 	wrestler_id = id
-	_w = Roster.load_entry("wrestlers", id)
-	_stable = Roster.load_entry("stables", str(_w.get("stable", "")))
+	var anon := id == UNKNOWN_ID
+	_w = UNKNOWN.duplicate() if anon else Roster.load_entry("wrestlers", id)
+	_stable = {} if anon else Roster.load_entry("stables", str(_w.get("stable", "")))
 	symbol_colour = symbol_colour_for(_stable)
 	custom_minimum_size = CARD
 	size = CARD
@@ -173,7 +180,7 @@ func setup(id: String) -> void:
 	else:
 		push_warning("ukiyoe_portrait: no figure for %s (run scripts/ukiyoe.py --export)" % id)
 	var print_px := Vector2(fig_tex.get_size()) if fig_tex else Vector2(1080, 1440)
-	bg_plan = UkiyoeBg.plan(id, float(_stable.get("hue", 0.6)), print_px)
+	bg_plan = UkiyoeBg.plan(id, float(_stable.get("hue", 0.6)), print_px, 0.0 if anon else -1.0)
 	var bg := ColorRect.new()
 	_fill(bg)
 	bg_mat = ShaderMaterial.new()
@@ -203,8 +210,9 @@ func setup(id: String) -> void:
 		fig.material = fm
 		card.add_child(fig)
 
-	# the stable's symbol, in a paper-coloured stamp box (as the seal, but paper)
+	# the stable's symbol, in a paper-coloured stamp box (as the seal, but paper); none for the unknown
 	var stamp := Symbol.new()
+	stamp.visible = not anon
 	stamp.card = self
 	stamp.position = symbol_rect.position + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * SEAL_JITTER
 	stamp.size = symbol_rect.size
