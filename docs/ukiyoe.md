@@ -231,8 +231,8 @@ named by a text inside it, which is its art id slugged ("Closed soft" is `assets
 
 - black lines are ink; their widths are relative (a lid drawn 3x the others stays 3x at any target weight)
 - in an eye, the one filled circle is the pupil (pupil and iris in one); the white is the region round its centre,
-  closed by the ink and by white lines (never drawn); no circle: an eye drawn shut or empty (`closed_soft`,
-  `closed_hard`, `hollow`)
+  closed by the ink and by white lines (never drawn); no circle: an eye drawn shut (`closed_soft`, `closed_hard`:
+  no white) or without a pupil (`hollow`: its largest closed region is the white, `WHITE_MIN`)
 - in a mouth, filled black shapes are solid ink (the dark inside an open mouth)
 - raster images are references
 
@@ -247,9 +247,35 @@ so the lids cover what falls outside it.
 The 3D faces shut their eyes two ways (`face.gd`): `closed_soft` for a blink or being worn out, `closed_hard` when
 knocked, wincing or hit. For now both use the old `closed.png` art.
 
-Not wired in yet: the portraits (still the 3D art mapped onto the drawing's ovals), the replays, gaze.
+The portraits use them (`ukiyoe.py --faces sheet`, the default; `--faces art` the 3D art): each feature drawn into its
+own image (`ukiyoe_faces.feature_art`, black ink and white on a clear ground) and laid on the drawing's ovals as the 3D
+art was, at one scale per sheet (`ART_SCALE`, the median of drawn / 3D art size over the shared features, so the
+portraits keep their sizes and the drawn features keep theirs relative to each other) times `ART_SIZE` (1.0), at line
+weight `TARGETS["ukiyoe"]` 1.2 (picked from a grid of weights and sizes; 2.2 clogs a squint). A pose's downward
+look (`POSE_FACE`) moves the pupil that share of the way to the white's bottom. A feature not drawn yet falls back to
+the 3D art. Not wired in yet: the replays (the 3D faces), gaze beyond the pose's look.
+
+**Noses and brows** (2D only; `ukiyoe.py nose_and_brows`). The `noses` drawing has a box per build and angle
+(`Lt` / `Md` / `Hv` times `fr` front, `tq` three-quarter, `tqb` three-quarter from below; a turned nose drawn for a
+face turned to the screen's right, mirrored for the other way), the `eyebrows` drawing a brow per build (`light`,
+`median`, `heavy`, drawn for the screen-left eye: inner end, the hook, on the right; `brow_art` mirrors it for the
+screen-right eye, then each is mirrored for its side). The build is the template's. The nose's angle: `POSE_NOSE`
+(thinking and salt: `tqb`, the raised heads), else `tq` when the eyes' midpoint sits more
+than `NOSE_TURN` head radii off the head circle's centre, else `fr`. A pose drawing can place the nose outright: a **nose box** in light green (Google's `#b6d7a8`; grouped with the nose traced in it, which is left out), the same shape as the noses sheet's boxes (every nose's box there is the same size). The chosen nose's whole box is laid on it, skinned with the head like the eye and mouth ovals, so the nose sits in it as it sits in its sheet box, whatever the angle. The brows hang from the box alone (its top edge's middle, `BOX_BRIDGE` 0.12 of its height down, about where the sheet's noses start), so changing the nose leaves them where they are. Each nose on the sheet can have a white shape drawn under its lines: its skin, painted in the face's skin colour (with the paper's grain) after the eyes, so a nose overlapping an eye covers it; the brows go on after. It doesn't count toward the nose's bridge or base. A wrestler file's `"nose"` (like `"eyes"` / `"mouth"`) picks a set of their own, boxes named `<set> <angle>` (thin: Tall Hawk, hog: Gilded Throne, boxer: Stone-Headed Prism, one each, none with exotic eyes or mouth), else the build's. Without a box, each nose is fitted on its own: its bridge's top
+(the topmost ink; a front nose's two bridge strokes, the middle of their tops) between the eyes at the top of the eyes
+(`NOSE_TOP` painted eye half heights over the line between their centres), its bottom `NOSE_BOTTOM` of the way from
+that line to the mouth (the drawn mouth oval moved down the face by `MOUTH_DROP` of its distance below the
+eyes' line first, the mouths' own placement too), its base (the bottom quarter of its ink, centred across) sheared
+`NOSE_SKEW` (0.5) of the way toward over the mouth's centre: the nose runs along the face's own axis, which a turned head (thinking) bends off square to the eyes. Each brow's inner end sits at the bridge's top, `BROW_GAP` of the
+eye's painted width out to its side, and runs out `BROW_W` (1.58) of that width, raised `BROW_RAISE` of it; posed by `ukiyoe_faces.brow_look`:
+raise, tilt (inner end up: worry; down: a scowl) and arch from the eyes' style (`BROW_EYES`), plus the personality's
+(`BROW_PERSONALITY`, with `cock`: one brow raised, the showman's and the philosopher's), plus a little of the
+wrestler's own (`BROW_JITTER`, seeded by id). A brow whose body runs further than `BROW_DIP` eye half heights below
+its inner end (a worried one) is lifted by the rest, so it never comes down over the eye. The brow's outline is turned
+and bent before it is drawn, so the ink stays crisp. Anchor marks in the nose boxes (eye centres, the brows' inner
+ends) would override the fit if a nose ever needs it; not needed so far.
 
 ## Not yet
 
-Drawn faces in the portraits (the 3D art stands in; the face sheets above are parsed, not yet used) and the topknot; blending neighbouring templates (they share no paths, so for now
+The topknot; blending neighbouring templates (they share no paths, so for now
 the nearest is used); more poses; the portrait's figure layer from more than one pose per wrestler.

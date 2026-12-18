@@ -180,7 +180,19 @@ def shade(c, t: float) -> np.ndarray:
     return np.asarray(c, float) * t
 
 
-def looks(w: dict | None) -> dict[str, np.ndarray]:
+def looks(w: dict | None) -> dict:
+    """The materials' colours, the face's art ids, and (for the brows) the wrestler's id and personality."""
+    out = _looks(w)
+    out["id"] = (w or {}).get("id")
+    try:
+        from sumo.interview import personality_of
+        out["personality"] = personality_of(w) if w and not w.get("anon") else None
+    except Exception:
+        out["personality"] = None
+    return out
+
+
+def _looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
     rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
     skin = memphis_skin(memphis_t(rgb))
@@ -202,12 +214,26 @@ def looks(w: dict | None) -> dict[str, np.ndarray]:
     return {"skin": mix(skin, paper, SKIN_TO_PAPER), "mawashi": mix(complement(skin), paper, BELT_TO_PAPER),
             "skin_3d": skin, "mawashi_3d": complement(skin),     # unpapered, for --lines' hues
             "hair": hex_rgb(INK), "bg": hex_rgb(BG),
-            "eyes": (w or {}).get("eyes") or "beady", "mouth": (w or {}).get("mouth") or "flat"}
+            "eyes": (w or {}).get("eyes") or "beady", "mouth": (w or {}).get("mouth") or "flat",
+            "nose": (w or {}).get("nose")}         # a nose set of its own (thin, hog, boxer), else the build's
 
 
 # ------------------------------------------------------------------ the face
 
 _ART: dict[str, np.ndarray] = {}
+FACES = os.environ.get("UKIYOE_FACES", "sheet")   # sheet: the eyes / mouths drawings (ukiyoe_faces.py), the 3D art
+                                                  # where a feature isn't drawn; art: the 3D art alone (--faces)
+
+
+def feature(kind: str, name: str, down: float = 0.0) -> tuple[np.ndarray, float]:
+    """(art, its px per 3D art px) for an eye or mouth: drawn on the face sheet, else the 3D art."""
+    if FACES == "sheet":
+        import ukiyoe_faces                     # imports this module: not at the top
+        got = ukiyoe_faces.feature_art(kind, name, down=down)
+        if got is not None:
+            return got
+    art = face_art(kind, name)
+    return (look_down(art, down) if down else art), 1.0
 
 
 def face_art(kind: str, name: str) -> np.ndarray:
@@ -278,28 +304,33 @@ def sample(art: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
             + art[i + 1, j] * (1 - fu) * fv + art[i + 1, j + 1] * fu * fv)
 
 
-def lay(img: np.ndarray, at: tuple, smp: np.ndarray, ink=None) -> None:
-    """Art samples over img at the index `at`: black in INK (or `ink`), white in the paper."""
+def lay(img: np.ndarray, at: tuple, smp: np.ndarray, ink=None, light=None) -> None:
+    """Art samples over img at the index `at`: black in INK (or `ink`), white in the paper (or `light`: a colour, or
+    an image the size of img, as the skin with its grain)."""
     lum = smp[:, :3].mean(1, keepdims=True)
-    col = (hex_rgb(INK) if ink is None else np.asarray(ink)) * (1 - lum) + hex_rgb(PAPER) * lum
+    lit = hex_rgb(PAPER) if light is None else np.asarray(light)[at] if np.ndim(light) == 3 else np.asarray(light)
+    col = (hex_rgb(INK) if ink is None else np.asarray(ink)) * (1 - lum) + lit * lum
     a = smp[:, 3:4]
     img[at] = img[at] * (1 - a) + col * a
 
 
-def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple, k: float, ink=None) -> None:
-    """One piece of face art (an eye or the mouth, its whole 720 frame) laid on the drawn oval (centre, x axis
-    ends, y axis ends, in image pixels): the art's centre of area (alpha-weighted) on the oval's centre, and
-    `canon` (width, height in art px) spanning the oval's axes times k."""
+def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tuple, k: float, ink=None,
+                  res: float = 1.0, anchor=None, light=None) -> None:
+    """One piece of face art (an eye or the mouth: the 3D art's whole 720 frame, or a drawn feature) laid on the
+    drawn oval (centre, x axis ends, y axis ends, in image pixels): the art's centre of area (alpha-weighted) on the
+    oval's centre, and `canon` (width, height in 3D art px; res of art's px each) spanning the oval's axes times k."""
     alpha = art[..., 3]
     tot = alpha.sum()
     if tot <= 0:
         return
-    yy0, xx0 = np.mgrid[0:720, 0:720]
-    ac = np.array([(alpha * (xx0 + 0.5)).sum(), (alpha * (yy0 + 0.5)).sum()]) / tot
+    AH, AW = alpha.shape
+    yy0, xx0 = np.mgrid[0:AH, 0:AW]
+    ac = np.array([(alpha * (xx0 + 0.5)).sum(), (alpha * (yy0 + 0.5)).sum()]) / tot if anchor is None \
+        else np.asarray(anchor, float)          # anchor: this art px on the oval's centre instead
     c = oval[0]
-    M = k * np.stack([(oval[1] - oval[2]) / canon[0], (oval[3] - oval[4]) / canon[1]], 1)   # art px -> image px
+    M = k * np.stack([(oval[1] - oval[2]) / (canon[0] * res), (oval[3] - oval[4]) / (canon[1] * res)], 1)   # art px -> image px
     Mi = np.linalg.inv(M)
-    corners = np.array([[0, 0], [720, 0], [0, 720], [720, 720]], float) - ac
+    corners = np.array([[0, 0], [AW, 0], [0, AH], [AW, AH]], float) - ac
     ext = corners @ M.T + c
     H, W = img.shape[:2]
     x0, y0 = np.clip(np.floor(ext.min(0)).astype(int), 0, [W, H])
@@ -309,10 +340,98 @@ def paint_feature(img: np.ndarray, art: np.ndarray, oval: np.ndarray, canon: tup
     yy, xx = np.mgrid[y0:y1, x0:x1]
     q = (np.stack([xx + 0.5, yy + 0.5], -1) - c) @ Mi.T + ac - 0.5
     u, v = q[..., 0], q[..., 1]
-    ok = (u > 0) & (u < 718) & (v > 0) & (v < 718)
+    ok = (u > 0) & (u < AW - 2) & (v > 0) & (v < AH - 2)
     if ok.any():
         yi, xi = np.where(ok)
-        lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]), ink)
+        lay(img, (yi + y0, xi + x0), sample(art, u[ok], v[ok]), ink, light)
+
+
+NOSE_TOP = 1.0       # the nose's top (the bridge's top, where the brows' inner ends sit) this many of the eyes'
+                     # painted half heights over the line between their centres
+NOSE_BOTTOM = 0.68   # its bottom this share of the way from that line to the mouth's centre
+NOSE_SKEW = 0.5      # how far its base is sheared toward over the mouth's centre (0: square to the eyes' line, 1: over it)
+NOSE_TURN = 0.10     # head radii the eyes' midpoint sits off the head's centre, sideways, for a three-quarter nose
+BROW_GAP = 0.10      # a brow's inner end this share of its eye's painted width out from the bridge's top
+BROW_DIP = 0.35      # how far a brow may run below the bridge's top, in eye half heights (then it is lifted)
+BROW_W = 1.58        # a brow as wide as this share of its eye's painted width (ukiyo-e brows run long: out, not in)
+# a pose's nose angle (fr, tq, tqb) where the head's turn alone doesn't say: tqb (from below) for thinking's and salt's raised heads
+POSE_NOSE = {"thinking": "tqb", "salt": "tqb"}
+NOSE_FORCE = None    # an angle for every nose (tests)
+BOX_BRIDGE = 0.12    # with a nose box, the brows' inner ends hang from its top edge's middle this share of its height
+                     # down (about where the sheet's noses start), whichever nose is drawn in it
+BROW_RAISE = 0.10    # every brow raised this share of its eye's painted width (over brow_look's own raise)
+MOUTH_DROP = 0.07    # the drawn mouth oval moved down the face this share of its distance below the eyes' line
+
+
+def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink, box=None, skin=None) -> None:
+    """The 2D portraits' nose (from the noses sheet: the build's, at the head's angle) from the top of the eyes down
+    close to the mouth, its bridge's top between the eyes; a brow over each eye (the eyebrows sheet's build, posed by
+    brow_look), its inner end at the bridge's top, running out. The nose's white shape (drawn under its lines on the
+    sheet) is painted in `skin` (an image, the skin with its grain), covering the eyes where it overlaps them."""
+    import ukiyoe_faces as uf
+    if len(eyes) != 2:
+        return
+    pose, build = dr.name.rsplit("_", 1) if "_" in dr.name else (dr.name, "median")
+    build = build if build in uf.BUILD else "median"
+    e0, e1 = eyes[0][0], eyes[1][0]
+    ex = (e1 - e0) / (np.linalg.norm(e1 - e0) + 1e-9)
+    ey = np.array([-ex[1], ex[0]])
+    mid = (e0 + e1) / 2
+    eye_h = np.mean([np.linalg.norm(o[3] - o[0]) for o in eyes]) * EYE_SCALE    # painted half height
+    top = mid - ey * eye_h * NOSE_TOP                                          # the bridge's top
+    hc, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
+    turn = float((mid - hc * scale) @ ex) / (R * scale)
+    if mouth is not None or box is not None:
+        angle = NOSE_FORCE or POSE_NOSE.get(pose) or ("tq" if abs(turn) > NOSE_TURN else "fr")
+        got = uf.nose_art(build, angle, nose_set=colours.get("nose"))
+        if got is not None:
+            art, res, (tx, ty, h), (bx, by) = got      # art px: the bridge's top, the base's centre; page units: height
+            if angle != "fr" and turn < 0:
+                art, tx, bx = art[:, ::-1], art.shape[1] - tx, art.shape[1] - bx
+        if got is not None and box is not None:
+            # the drawing's nose box: the sheet's box (the whole art) laid on it, the nose as drawn in its box
+            AH, AW = art.shape[:2]
+            M = np.stack([(box[1] - box[2]) / AW, (box[3] - box[4]) / AH], 1)     # art px -> image px
+            paint_feature(img, art, np.array([box[0], box[0] + M[:, 0] / 2, box[0] - M[:, 0] / 2, box[0] + M[:, 1] / 2,
+                                              box[0] - M[:, 1] / 2]), (1.0, 1.0), 1.0, ink, 1.0, (AW / 2, AH / 2), skin)
+        elif got is not None:
+            bottom = float((mouth[0] - mid) @ ey) * NOSE_BOTTOM
+            s = (bottom + eye_h * NOSE_TOP) / h / res   # image px per art px
+            # sheared so the base sits over the mouth's centre: the nose runs along the face's own axis (bridge
+            # between the eyes, base over the mouth), not square to the eye line, which a turned head bends
+            dx, dy = bx - tx, by - ty
+            over = float((mouth[0] - top) @ ex)
+            want = ex * (dx * s + NOSE_SKEW * (over - dx * s)) + ey * dy * s
+            col_y = (want - ex * dx * s) / dy
+            M = np.stack([ex * s, col_y], 1)
+            paint_feature(img, art, np.array([top, top + M[:, 0] / 2, top - M[:, 0] / 2, top + M[:, 1] / 2,
+                                              top - M[:, 1] / 2]), (1.0, 1.0), 1.0, ink, 1.0, (tx, ty), skin)
+    if box is not None:
+        top = box[4] + (box[3] - box[4]) * BOX_BRIDGE   # the box alone places the brows, not the nose in it
+    raise_, tilt, arch, cock = uf.brow_look(colours.get("eyes", "beady"), colours.get("personality"), colours.get("id"))
+    got = uf.brow_art(build, tilt, arch)
+    if got is None:
+        return
+    art, res, bw, (ix, iy), drop = got                  # the inner end's art px (drawn for the screen-right eye)
+    for i, o in enumerate(eyes):
+        w = 2 * float(np.linalg.norm(o[1] - o[0])) * EYE_SCALE
+        side = 1 if i == 1 else -1
+        # never down over the eye: a brow whose body runs further below its inner end than BROW_DIP eye half
+        # heights (a worried one, inner end up) is lifted by the rest
+        lift = max(0.0, drop * BROW_W * w / bw - BROW_DIP * eye_h)
+        at = top + ex * side * BROW_GAP * w - ey * ((BROW_RAISE + raise_ + (cock if i == 0 else 0.0)) * w + lift)
+        a, ax = (art, ix) if i == 1 else (art[:, ::-1], art.shape[1] - ix)
+        paint_at(img, a, res, at, ex, BROW_W * w / bw, ink, (ax, iy))
+
+
+def paint_at(img, art, res, c, ex, s, ink=None, anchor=None) -> None:
+    """Art (res art px per page unit) with its centre of ink (or `anchor`, art px) on c, s image px per page unit,
+    its x along ex."""
+    ex = ex / (np.linalg.norm(ex) + 1e-9)
+    ey = np.array([-ex[1], ex[0]])
+    h = s / 2
+    paint_feature(img, art, np.array([c, c + ex * h, c - ex * h, c + ey * h, c - ey * h]), (1.0, 1.0), 1.0, ink, res,
+                  anchor)
 
 
 def head_shadow(img: np.ndarray, open_: np.ndarray, c: np.ndarray, R: float, up: np.ndarray) -> None:
@@ -399,8 +518,9 @@ def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: 
 
 # ------------------------------------------------------------------ drawing
 
-def pull() -> None:
-    """Every Google Drawing in the Drive folder sumo-sim/ukiyo-e, as SVG into runs/ukiyoe/src/."""
+def pull(only: str = "") -> None:
+    """Every Google Drawing in the Drive folder sumo-sim/ukiyo-e (or those whose name starts with `only`), as SVG
+    into runs/ukiyoe/src/."""
     code = f"""
 import sys; sys.path.insert(0, 'scripts')
 import voiceover as v
@@ -415,12 +535,13 @@ for g in v.folder_files(d, fs[0]['id']):
     if name in newest: print('! two drawings named', name, '- keeping the newer')
     if name not in newest or g['modifiedTime'] > newest[name]['modifiedTime']: newest[name] = g
 for name, g in sorted(newest.items()):
+    if not name.startswith({only!r}): continue
     # the export link, not files.export: that refuses anything over 10 MB (an embedded reference print)
     link = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']['image/svg+xml']
     resp, data = d._http.request(link)
     if resp.status != 200: sys.exit('export of ' + g['name'] + ' failed: ' + str(resp.status))
     open(r'{SRC}/' + name + '.svg', 'wb').write(data)
-    if name.split('_')[0] in ('faces', 'eyes', 'mouths'):  # face sheets (ukiyoe_faces.py): the box names, which the SVG turns into
+    if name.split('_')[0] in ('faces', 'eyes', 'mouths', 'noses', 'nose', 'eyebrows', 'brows'):  # face sheets (ukiyoe_faces.py): the box names, which the SVG turns into
         import io, json                       # letter outlines, from the PDF; the PNG to compare against
         from pypdf import PdfReader
         L = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']
@@ -510,7 +631,8 @@ class Drawing:
         bones: list[np.ndarray] = []
         self.seeds: list[tuple[np.ndarray, str]] = []
         seed_r: list[float] = []
-        self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth", 5 points: centre, x axis ends, y axis ends)
+        self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth" | "nose", 5 points: centre, x axis ends,
+                                                          # y axis ends; a nose's: its placement box's half sides)
         self.hair: list[np.ndarray] = []                  # body hair patches (light purple fills), outlines
         for tag in re.findall(r"<path [^>]*>", src):
             m = re.search(r' d="([^"]+)"', tag)
@@ -519,7 +641,10 @@ class Drawing:
             stroke = re.search(r'stroke="(#[0-9a-fA-F]{6})"', tag)
             fill = re.search(r'fill="(#[0-9a-fA-F]{6})"', tag)
             fill_op = re.search(r'fill-opacity="([\d.]+)"', tag)
-            subs = [_dedupe(np.array(s)) for s in flatten(m.group(1))]
+            try:
+                subs = [_dedupe(np.array(s)) for s in flatten(m.group(1))]
+            except ValueError:                  # a text label's letters (curves we don't read): not part of the figure
+                continue
             # only what is on the page: spare copies parked off it are left out
             subs = [s for s in subs if len(s) >= 2 and 0 <= s[:, 0].mean() <= vb[2] and 0 <= s[:, 1].mean() <= vb[3]]
             if not subs:
@@ -528,6 +653,11 @@ class Drawing:
                 self.hair += [s for s in subs if len(s) >= 3]
                 continue
             guide = feature_kind(hex_rgb((stroke or fill).group(1))) if (stroke or fill) else None
+            if guide == "nose":                 # light green: a nose placement box (and the nose traced in it, left out)
+                box = nose_box(subs)
+                if box is not None:
+                    self.ovals.append(("nose", box))
+                continue
             if guide:
                 self.ovals.append((guide, oval_points(np.concatenate(subs))))
             elif stroke:
@@ -648,11 +778,30 @@ def hair_zone(c: np.ndarray) -> bool:
 
 
 def feature_kind(c: np.ndarray) -> str | None:
-    """Yellow: an eye's oval; green: the mouth's."""
+    """Yellow: an eye's oval; green: the mouth's; light green (Google's #b6d7a8 and near it): the nose's box."""
     if c[0] > 0.8 and c[1] > 0.8 and c[2] < 0.3:
         return "eye"
     if c[0] < 0.3 and c[1] > 0.7 and c[2] < 0.3:
         return "mouth"
+    if c.min() > 0.5 and c[1] > c[0] + 0.08 and c[1] > c[2] + 0.08:
+        return "nose"
+    return None
+
+
+def nose_box(subs: list[np.ndarray]) -> np.ndarray | None:
+    """A nose placement box (a closed four-cornered outline; anything else in its colour, the nose traced in it, is
+    not) as centre and half sides: the more level side pointing right, the other down. The box stands where the
+    noses sheet's box (every nose's the same size) goes, its nose drawn in it as on the sheet."""
+    for q in subs:
+        q = q[:-1] if len(q) == 5 and np.allclose(q[0], q[-1], atol=0.5) else q
+        if len(q) != 4:
+            continue
+        c = q.mean(0)
+        a, b = (q[1] - q[0]) / 2, (q[3] - q[0]) / 2
+        ex, ey = (a, b) if abs(a[0]) * np.linalg.norm(b) >= abs(b[0]) * np.linalg.norm(a) else (b, a)
+        ex = ex if ex[0] >= 0 else -ex
+        ey = ey if ey[1] >= 0 else -ey
+        return np.array([c, c + ex, c - ex, c + ey, c - ey])
     return None
 
 
@@ -1328,14 +1477,23 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             o = o.copy()
             o[3:5] = o[0] + (o[3:5] - o[0]) * squash
             return o
+        art, res = feature("eyes", colours["eyes"], gaze)
         for i, o in enumerate(eyes):
             # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
-            art = face_art("eyes", colours["eyes"])
-            if gaze:
-                art = look_down(art, gaze)
-            paint_feature(img, art if i == 0 else art[:, ::-1], bowed(o) * scale, EYE_CANON, EYE_SCALE, fink)
-        for o in (o for k, o in ovals if k == "mouth"):
-            paint_feature(img, face_art("mouths", colours["mouth"]), bowed(o) * scale, MOUTH_CANON, MOUTH_SCALE, fink)
+            paint_feature(img, art if i == 0 else art[:, ::-1], bowed(o) * scale, EYE_CANON, EYE_SCALE, fink, res)
+        mouths = [o for k, o in ovals if k == "mouth"]
+        if len(eyes) == 2 and MOUTH_DROP:       # down the face, square to the eyes' line
+            e0, e1 = eyes[0][0], eyes[1][0]
+            ey = np.array([-(e1 - e0)[1], (e1 - e0)[0]]) / (np.linalg.norm(e1 - e0) + 1e-9)
+            mouths = [o + ey * float((o[0] - (e0 + e1) / 2) @ ey) * MOUTH_DROP for o in mouths]
+        art, res = feature("mouths", colours["mouth"])
+        for o in mouths:
+            paint_feature(img, art, bowed(o) * scale, MOUTH_CANON, MOUTH_SCALE, fink, res)
+        if FACES == "sheet":
+            nose_and_brows(img, dr, lines, joints, pad, [bowed(o) * scale for o in eyes],
+                           bowed(mouths[0]) * scale if mouths else None, colours, scale, fink,
+                           next((o * scale for k, o in ovals if k == "nose"), None),
+                           np.asarray(colours["skin"]) * grain[..., None] if not alpha else colours["skin"])
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,
@@ -1668,8 +1826,13 @@ def main() -> None:
                     help="write every wrestler (or --wrestlers) in their personality's pose, clear background, and "
                          "their background, to data/ukiyoe/ for Godot")
     ap.add_argument("--procs", type=int, default=6, help="--export: worker processes")
+    ap.add_argument("--faces", choices=("sheet", "art"), default=None,
+                    help="eyes and mouths from the drawn face sheets (ukiyoe_faces.py; the default, the 3D art where "
+                         "one isn't drawn) or the 3D art alone")
     args = ap.parse_args()
     g = globals()
+    if args.faces:
+        g["FACES"] = os.environ["UKIYOE_FACES"] = args.faces
     for name, v in (("LINE_MIX", args.line_mix), ("HAIR_MIX", args.hair_mix)):
         if v is not None:
             g[name] = v

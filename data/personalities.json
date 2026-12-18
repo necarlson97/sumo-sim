@@ -28,7 +28,7 @@
    "semitones": 1.0,
    "rate": 1.1,
    "mouth": {
-    "win": "grin open",
+    "win": "open grin",
     "loss": "smirk",
     "draw": "grin"
    },
