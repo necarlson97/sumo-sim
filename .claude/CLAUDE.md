@@ -1162,12 +1162,12 @@ the pointer leaves it, so moving line to line leaves the rest dim). Everything s
 canon either side of the window, their girth following the scroll; `--flat` draws it straight).
 **Portraits** (`timeline_panel.gd`, on unless `--portraits=0`): a strip of the backdrop left of the scroll
 (`WIDTH_K` 0.4 of the height), its own 3D world (ortho camera, the unfurl's sun, a backdrop plane taking the
-shadows), where the hovered line's face hangs: a wrestler's ukiyo-e portrait unrolls as a kakejiku (silk mount
-in the stable's hue) and their stat card slides in under it as a paper card (unfurl_paper.gd "curl", flat); a
-stable's stablemaster unrolls (its file's `master_wrestler`, null for now: the unknown figure under the
+shadows), where the hovered line's face hangs: a wrestler's ukiyo-e portrait uncurls (unfurl_paper.gd "curl",
+no rods) and their stat card slides in under it as a paper card (a flat "curl"); a
+stable's stablemaster uncurls (its file's `master_wrestler`, null for now: the unknown figure under the
 master's name and kanji with the stable's symbol, `ukiyoe_portrait.gd setup(id, who, stable)`) over the stable's
 card (`stable_card.gd`: icon, name and kanji, description, master, hall, members by rank at the hovered day,
-their record together). Another line rolls it up and skids the card away first (a line must stay hovered
+their record together). Another line curls it back up and skids the card away first (a line must stay hovered
 `SWITCH_DELAY`); the last stays while nothing is hovered; a new view clears it. Pages are drawn once at
 `PAGE_RES`, cropped and mipmapped.
 `-- [--view=stables|wrestlers|top] [--top=N] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]

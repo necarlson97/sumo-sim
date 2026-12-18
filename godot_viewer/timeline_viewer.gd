@@ -26,7 +26,7 @@ extends Control
 ## marked by a line.
 ##
 ## Portraits (timeline_panel.gd; --portraits=0 leaves them out): the hovered line's
-## ukiyo-e portrait unrolls left of the scroll over its stat card (a stable: its
+## ukiyo-e portrait uncurls left of the scroll over its stat card (a stable: its
 ## stablemaster over the stable's card, stable_card.gd).
 ##
 ##   godot --path godot_viewer res://timeline.tscn -- [--view=stables|wrestlers|top] [--top=N]

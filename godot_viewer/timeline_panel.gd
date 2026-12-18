@@ -2,7 +2,7 @@ extends SubViewportContainer
 ## The canon timeline's portrait panel (timeline_viewer.gd `--portraits`, on by
 ## default): a strip of the backdrop left of the scroll where the hovered line's
 ## face hangs. A wrestler's ukiyo-e portrait (ukiyoe_portrait.gd) unrolls as a
-## hanging scroll (unfurl_paper.gd kakejiku) and their stat card (stat_card.gd)
+## loose curl springing flat (unfurl_paper.gd "curl") and their stat card (stat_card.gd)
 ## slides in under it as a paper card lying on the backdrop; a stable's
 ## stablemaster unrolls (the stable file's `master_wrestler` once that is a
 ## retired wrestler; until then the unknown figure under the master's name and the
@@ -24,16 +24,11 @@ const Style = preload("res://style.gd")
 const WIDTH_K := 0.4          # the panel's width, a share of its height
 const SCROLL_MIN := 0.34      # m: the scroll at least this tall (the card narrower if it must be)
 const MARGIN := 0.045         # m round the papers (the panel is 1 m tall)
-const MOUNT := 0.035          # the scroll's silk border, a share of its height
-const MOUNT_SAT := 0.3        # ... in the stable's hue, muted
-const MOUNT_VALUE := 0.5
-const KNOB_ROOM := 0.03       # m more each side for the scroll's rod knobs
 const GAP := 0.03             # m between the scroll's foot and the card
-const ROD_ROOM := 0.03        # m over the scroll for its stick and under it for its rod
 const PAGE_RES := 1.5         # page render px per px of the page's own size
 const SWITCH_DELAY := 0.15    # s a hovered line must stay hovered before the panel turns to it
-const OPEN_SECS := 1.1        # the scroll unrolling
-const CLOSE_SECS := 0.35      # ... and rolling up
+const OPEN_SECS := 0.8        # the portrait uncurling
+const CLOSE_SECS := 0.35      # ... and curling back up
 const CARD_DELAY := 0.35      # s after the scroll starts that the card starts sliding in
 const SLIDE_SECS := 0.55
 const LEAVE_SECS := 0.3
@@ -177,10 +172,8 @@ func _drop(it: Dictionary) -> void:
 func _build(it: Dictionary, view: String, key: String, prev_close: float) -> void:
 	var portrait := UkiyoePortrait.new()
 	var card: Control
-	var home := Roster.load_entry("stables", key if view == "stables" else
-		str(Roster.load_entry("wrestlers", key).get("stable", "")))
 	if view == "stables":
-		var st := home
+		var st := Roster.load_entry("stables", key)
 		var master := str(st.get("master_wrestler", "")) if st.get("master_wrestler") != null else ""
 		var shown := master != "" and FileAccess.file_exists(Roster.dir().path_join("ukiyoe/%s.png" % master))
 		var who := {} if shown else {"shikona": str(st.get("master", "Unknown")), "shikona_kanji": str(st.get("master_kanji", ""))}
@@ -219,16 +212,13 @@ func _build(it: Dictionary, view: String, key: String, prev_close: float) -> voi
 	var aspect_p := float(ptex.get_width()) / ptex.get_height()
 	var aspect_c := float(ctex.get_width()) / ctex.get_height()
 	var half_w := 0.5 * size.x / maxf(size.y, 1.0)
-	var avail := 1.0 - 2.0 * MARGIN - GAP - 2.0 * ROD_ROOM
+	var avail := 1.0 - 2.0 * MARGIN - GAP
 	var chm := minf((2.0 * half_w - 2.0 * MARGIN) / aspect_c, avail - SCROLL_MIN)
-	var ph := minf(avail - chm, (2.0 * half_w - 2.0 * (MARGIN + KNOB_ROOM)) / aspect_p)
-	var top := 0.5 * (ph + chm + GAP + 2.0 * ROD_ROOM) - ROD_ROOM      # the stack centred
+	var ph := minf(avail - chm, (2.0 * half_w - 2.0 * MARGIN) / aspect_p)
+	var top := 0.5 * (ph + chm + GAP)      # the stack centred
 	var sc := UnfurlPaper.new()
-	sc.style = "kakejiku"
+	sc.style = "curl"      # one loose curl springing flat, no rods
 	sc.page_height = ph
-	sc.mount = MOUNT      # silk round the print: the top stick would hide the name along its top
-	if home.has("hue"):
-		sc.mount_color = Color.from_hsv(float(home["hue"]), MOUNT_SAT, MOUNT_VALUE)     # in the stable's hue
 	sc.texture = ptex
 	sc.position = Vector3(0.0, top - ph * 0.5, SCROLL_Z)
 	_world.add_child(sc)
@@ -238,7 +228,7 @@ func _build(it: Dictionary, view: String, key: String, prev_close: float) -> voi
 	cp.texture = ctex
 	cp.progress = 1.0
 	cp.visible = false
-	var card_at := Vector3(0.0, top - ph - ROD_ROOM - GAP - chm * 0.5, CARD_Z)
+	var card_at := Vector3(0.0, top - ph - GAP - chm * 0.5, CARD_Z)
 	cp.position = card_at
 	_world.add_child(cp)
 	it["scroll"] = sc
