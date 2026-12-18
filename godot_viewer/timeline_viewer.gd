@@ -27,7 +27,8 @@ extends Control
 ##
 ## Portraits (timeline_panel.gd; --portraits=0 leaves them out): the hovered line's
 ## ukiyo-e portrait uncurls left of the scroll over its stat card (a stable: its
-## stablemaster over the stable's card, stable_card.gd).
+## stablemaster over the stable's card, stable_card.gd). A click pins a line (lit
+## and shown whatever is hovered); a click on it or off the lines lets go.
 ##
 ##   godot --path godot_viewer res://timeline.tscn -- [--view=stables|wrestlers|top] [--top=N]
 ##       [--today=Y-MM-DD] [--future] [--demo[=SEED]] [--basho=N] [--at=Y-MM-DD] [--portraits=0]
@@ -62,6 +63,7 @@ const BUBBLE_RIM := 2.0       # px white rim of a bubble on an unoutlined line (
 const BUBBLE_DARK := 0.4      # a bubble's fill: its line's colour darkened this much
 const CASING := 3.0           # px of white outline either side of a line, when it has one
 const CASED_PITCH := 40.0     # px slot pitch from which lines are outlined (stables); thinner fill their slot bare
+const CLICK_SLOP := 4.0      # px a click may move and still pin (more: a drag)
 const HOVER_STEP := 1.5      # s each --hover point is held in a still
 const DIM := 0.22             # other lines' alpha while one is hovered
 const FADE_SECS := 0.18       # a line's dimming / brightening eases over this long (_line_a)
@@ -82,6 +84,7 @@ var at_s := ""
 var shot := ""
 var hover_at := Vector2(-1, -1)
 var hover_path: Array = []    # --hover=X,Y[;X,Y...]: each held HOVER_STEP s in turn before a still
+var hover_click: Array = []   # ... a point written cX,Y is clicked there too
 var hover_wait := -1.0        # --hover-wait=S: s after the last before the still (-1: 2.6 with portraits, else 0)
 var _hover_i := -1
 var _hover_t0 := 0.0
@@ -106,6 +109,9 @@ var _lit_hold := 0.0
 var _line_a := {}             # line key -> its eased alpha (1, or DIM while another is lit)
 var _hover_bubble := -1
 var _dragging := false
+var _press_at := Vector2.ZERO
+var _drag_px := 0.0           # how far the pointer moved since the button went down (a click: hardly)
+var pinned := ""              # a line clicked: lit (fade, portrait) until clicked again
 var _tip: PanelContainer
 var _tip_box: VBoxContainer
 var _font: Font
@@ -140,9 +146,10 @@ func _ready() -> void:
 			"shot": shot = v
 			"hover":
 				for pt in v.split(";"):
-					var p := pt.split(",")
+					var p := pt.trim_prefix("c").split(",")
 					if p.size() == 2:
 						hover_path.append(Vector2(p[0].to_float(), p[1].to_float()))
+						hover_click.append(pt.begins_with("c"))
 				if not hover_path.is_empty():
 					hover_at = hover_path[0]
 			"hover-wait": hover_wait = v.to_float()
@@ -671,7 +678,8 @@ func _draw_header() -> void:
 	var title: String = {"stables": "Stables by standing", "wrestlers": "Wrestlers by banzuke",
 		"top": "Top of the banzuke"}[view]
 	draw_string(_font_b, Vector2(pad_px + 18, 38), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Style.INK)
-	var note := "Tab: %s   F: %s   Home: today%s" % [
+	var note := "%sTab: %s   F: %s   Home: today%s" % [
+		"Pinned: click to let go   " if pinned != "" else "Click a line: pin   ",
 		VIEWS[(VIEWS.find(view) + 1) % VIEWS.size()], "hide the future" if future else "show the future",
 		"   (demo canon, seed %d)" % demo if demo >= 0 else ""]
 	var nw := _font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -857,6 +865,8 @@ func _ease_lines(delta: float) -> void:
 	else:
 		_lit_hold -= delta
 	var lit := _hover_line if _hover_line != "" else (_lit if _lit_hold > 0.0 else "")
+	if pinned != "":
+		lit = pinned
 	if lit != _lit:
 		_lit = lit
 		lit_changed.emit(view, _lit)
@@ -889,6 +899,8 @@ func _lit_was_dim() -> bool:
 
 # ------------------------------------------------------------------ input
 func _gui_input(event: InputEvent) -> void:
+	if embedded:
+		return      # the host forwards its events, mapped onto the page (the scroll's viewport passes the raw ones too)
 	if shot != "" and hover_at.x >= 0.0 and event is InputEventMouse:
 		return      # a still with --hover: the real pointer (it may be over the window) doesn't move it
 	if _page:
@@ -902,6 +914,7 @@ func handle(event: InputEvent, screen := Vector2(-1, -1)) -> void:
 	if event is InputEventMouseMotion:
 		if _dragging:
 			left_day -= event.relative.x / ppd
+			_drag_px += event.relative.length()
 			_clamp()
 		_update_hover(event.position, screen)
 	elif event is InputEventMouseButton and event.pressed:
@@ -911,7 +924,9 @@ func handle(event: InputEvent, screen := Vector2(-1, -1)) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN: step = 1.0
 			MOUSE_BUTTON_WHEEL_LEFT: step = -1.0
 			MOUSE_BUTTON_WHEEL_RIGHT: step = 1.0
-			MOUSE_BUTTON_LEFT: _dragging = true
+			MOUSE_BUTTON_LEFT:
+				_dragging = true
+				_drag_px = 0.0
 		if step != 0.0:
 			if event.ctrl_pressed:
 				_zoom(1.15 if step < 0.0 else 1.0 / 1.15, event.position.x)
@@ -920,7 +935,17 @@ func handle(event: InputEvent, screen := Vector2(-1, -1)) -> void:
 				_clamp()
 			_update_hover(event.position, screen)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		if _dragging and _drag_px < CLICK_SLOP:
+			click(event.position, screen)
 		_dragging = false
+
+
+## A click: pins the line under it (lit, its portrait held, whatever is hovered), or unpins: on the
+## pinned line or off any line. Another line while one is pinned pins that one.
+func click(p: Vector2, screen := Vector2(-1, -1)) -> void:
+	_update_hover(p, screen)
+	pinned = "" if _hover_line == "" or _hover_line == pinned else _hover_line
+	queue_redraw()
 
 
 func _zoom(k: float, about_x: float) -> void:
@@ -950,6 +975,7 @@ func key(event: InputEvent) -> void:
 			_hover_line = ""
 			_hover_bubble = -1
 			_lit = ""
+			pinned = ""
 			_line_a.clear()
 			lit_changed.emit(view, "")
 			queue_redraw()
@@ -989,9 +1015,11 @@ func _process(delta: float) -> void:
 		_hover_i += 1
 		hover_at = hover_path[_hover_i]
 		if _page:
-			_forward_motion(hover_at)
+			_forward_motion(hover_at, hover_click[_hover_i])
 		else:
 			_update_hover(hover_at)
+			if hover_click[_hover_i]:
+				click(hover_at)
 	if _frames == 8 and not hover_path.is_empty():      # held: the last hover's fade, the panel's papers
 		var wait := hover_wait if hover_wait >= 0.0 else (2.6 if _panel else 0.3)
 		if _t < _hover_t0 + (hover_path.size() - 1) * HOVER_STEP + wait:
@@ -1079,16 +1107,14 @@ func _add_panel() -> float:
 	return pw
 
 
-## The page's lit line changed: the panel turns to it (a line left keeps it; a new view clears it).
+## The page's lit line changed (hovered or pinned): the panel turns to it, or clears with none.
 func _on_lit(v: String, key: String) -> void:
 	if _panel == null:
 		return
 	if v != _panel_view:
 		_panel_view = v
 		_panel.show_line(v, "")
-	if key == "":
-		return
-	_panel.show_line(v, key, _page.stable_ctx(key, _page._hover_day) if v == "stables" else {})
+	_panel.show_line(v, key, _page.stable_ctx(key, _page._hover_day) if v == "stables" and key != "" else {})
 
 
 ## The rolls hold the canon before and after the window (capped at ROLL_CAP).
@@ -1108,7 +1134,8 @@ func _feed_rolls() -> void:
 func _forward(event: InputEvent) -> void:
 	if not (event is InputEventMouse):
 		return
-	var p: Vector2 = _unfurl.page_point(event.position) if _unfurl else event.position - _page.position
+	var at: Vector2 = event.position - (_unfurl.position if _unfurl else _page.position)      # right of the panel
+	var p: Vector2 = _unfurl.page_point(at) if _unfurl else at
 	var e: InputEventMouse = event.duplicate()
 	if p.x < 0.0:      # off the flat page: wheel and drags still scroll; no hover
 		p = Vector2(-1000, -1000)
@@ -1116,7 +1143,14 @@ func _forward(event: InputEvent) -> void:
 	_page.handle(e, event.position)
 
 
-func _forward_motion(at: Vector2) -> void:
+func _forward_motion(at: Vector2, and_click := false) -> void:
 	var e := InputEventMouseMotion.new()
 	e.position = at
 	_forward(e)
+	if and_click:
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			_forward(b)

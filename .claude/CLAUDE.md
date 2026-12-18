@@ -1162,17 +1162,20 @@ the pointer leaves it, so moving line to line leaves the rest dim). Everything s
 canon either side of the window, their girth following the scroll; `--flat` draws it straight).
 **Portraits** (`timeline_panel.gd`, on unless `--portraits=0`): a strip of the backdrop left of the scroll
 (`WIDTH_K` 0.4 of the height), its own 3D world (ortho camera, the unfurl's sun, a backdrop plane taking the
-shadows), where the hovered line's face hangs: a wrestler's ukiyo-e portrait uncurls (unfurl_paper.gd "curl",
-no rods) and their stat card slides in under it as a paper card (a flat "curl"); a
+shadows), where the lit line's face hangs: a wrestler's ukiyo-e portrait uncurls from the top down
+(unfurl_paper.gd "curl_down", no rods) and their stat card slides in under it as a paper card (a flat "curl"); a
 stable's stablemaster uncurls (its file's `master_wrestler`, null for now: the unknown figure under the
 master's name and kanji with the stable's symbol, `ukiyoe_portrait.gd setup(id, who, stable)`) over the stable's
 card (`stable_card.gd`: icon, name and kanji, description, master, hall, members by rank at the hovered day,
-their record together). Another line curls it back up and skids the card away first (a line must stay hovered
-`SWITCH_DELAY`); the last stays while nothing is hovered; a new view clears it. Pages are drawn once at
+their record together). The lit line is the one hovered (on the scroll only: the host maps the pointer onto
+the page, the embedded page ignores raw input) or the one **pinned**: a click (moving under `CLICK_SLOP` px) pins
+the line under it, lit and shown whatever is hovered; a click on it or off any line lets go, on another line pins
+that. Another line curls it back up and skids the card away first (`SWITCH_DELAY`); with none lit it clears
+after `CLEAR_DELAY`; a new view clears it and the pin. Pages are drawn once at
 `PAGE_RES`, cropped and mipmapped.
 `-- [--view=stables|wrestlers|top] [--top=N] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]
 [--months=M] [--flat] [--portraits=0] [--shot=F:\abs\out.png [--hover=X,Y[;X,Y...] [--hover-wait=S]]]` (hover points
-in the 1280x720 canvas's px, each held 1.5 s, the still `--hover-wait` after the last); wheel / drag scroll, ctrl+wheel or
+in the 1280x720 canvas's px, each held 1.5 s, the still `--hover-wait` after the last; `cX,Y` clicks there); wheel / drag scroll, ctrl+wheel or
 + - zoom, Home today, Tab / V view. `--demo` is a made-up canon (`canon_timeline_demo.gd`, a retiree
 and a newcomer included) for while the real one has no basho. A new kind of event is a function in
 canon_timeline.gd's `_init` list.

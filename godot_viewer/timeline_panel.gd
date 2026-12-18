@@ -8,7 +8,7 @@ extends SubViewportContainer
 ## retired wrestler; until then the unknown figure under the master's name and the
 ## stable's symbol) over the stable's card (stable_card.gd). Hovering another
 ## line rolls the portrait up and slides the card away before the next comes;
-## the last one stays while nothing is hovered.
+## with no line lit (hovered or pinned) it clears.
 ##
 ## Its own 3D world (an orthographic camera straight on, the unfurl's sun, a
 ## backdrop plane that takes the papers' shadows); each page is drawn once in a
@@ -27,6 +27,7 @@ const MARGIN := 0.045         # m round the papers (the panel is 1 m tall)
 const GAP := 0.03             # m between the scroll's foot and the card
 const PAGE_RES := 1.5         # page render px per px of the page's own size
 const SWITCH_DELAY := 0.15    # s a hovered line must stay hovered before the panel turns to it
+const CLEAR_DELAY := 0.35     # s with no line lit before the panel clears (crossing a gap doesn't)
 const OPEN_SECS := 0.8        # the portrait uncurling
 const CLOSE_SECS := 0.35      # ... and curling back up
 const CARD_DELAY := 0.35      # s after the scroll starts that the card starts sliding in
@@ -121,7 +122,7 @@ func show_line(view: String, key: String, ctx := {}) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _want != _shown and _clock - _want_t >= SWITCH_DELAY:
+	if _want != _shown and _clock - _want_t >= (SWITCH_DELAY if _want[1] != "" else CLEAR_DELAY):
 		_switch()
 	var half_w := 0.5 * size.x / maxf(size.y, 1.0)
 	for it in _items.duplicate():
@@ -217,7 +218,7 @@ func _build(it: Dictionary, view: String, key: String, prev_close: float) -> voi
 	var ph := minf(avail - chm, (2.0 * half_w - 2.0 * MARGIN) / aspect_p)
 	var top := 0.5 * (ph + chm + GAP)      # the stack centred
 	var sc := UnfurlPaper.new()
-	sc.style = "curl"      # one loose curl springing flat, no rods
+	sc.style = "curl_down"      # one loose curl springing flat from the top down, no rods
 	sc.page_height = ph
 	sc.texture = ptex
 	sc.position = Vector3(0.0, top - ph * 0.5, SCROLL_Z)

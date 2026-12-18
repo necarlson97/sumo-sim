@@ -17,7 +17,8 @@ extends Node3D
 ## m each side (what shows on the rolls), and `roll_l` / `roll_r` m more paper are
 ## wound on each roll, so scrolling (the page source drawing a later window, the
 ## viewer setting the rolls) feeds one roll and draws off the other;
-## "curl" one loose curl springing flat (a card, a tegata). `wear`
+## "curl" one loose curl springing flat (a card, a tegata), "curl_down" the same from the
+## top down (the canon timeline's portraits). `wear`
 ## (0..1) frays the edges: a crisp cut wobbled by low-detail noise, bites, tears.
 ##
 ## Timing, closed form: progress_at(t, open_at[, close_at]) unrolls from
@@ -38,6 +39,8 @@ const STYLES := {
 	"scroll": {"axis": 1, "split": true, "scroll": true, "core": 0.011, "thickness": 0.0009, "rods": true,
 		"top": false, "duration": 1.6, "settle": 0.015},
 	"curl": {"axis": 1, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
+		"top": false, "duration": 0.7, "settle": 0.0},
+	"curl_down": {"axis": 0, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
 		"top": false, "duration": 0.7, "settle": 0.0},
 }
 const STRIPS := 480          # mesh rows along the roll
