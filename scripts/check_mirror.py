@@ -12,7 +12,13 @@ Tests:
      stage state) observes OBS(the original's observation).
   3. dynamics: both copies then step on, one with actions a, the other with
      ACT(a); their observations should stay mirror images (they drift apart
-     slowly: contact solving is not exactly mirror-symmetric).
+     slowly: contact solving is not exactly mirror-symmetric). Wrestler B's frozen
+     policy isn't mirror-symmetric, so the mirror copy's B is driven with the mirror
+     of the original B's action (its stage still runs opponent_action, for its state),
+     rather than choosing its own; before 2026-12-18 that difference swamped every
+     two-wrestler stage from the first step. Judged over the first DYN_STEPS steps
+     (under DYN_TOL); an episode ending before MIN_COMPARE steps is tried again on the
+     next seed.
 With --handed, wrestler A is right-handed (data/tags/handedness.json: a stronger
 right arm); its mirror image is then a lefty with the stronger left arm.
 With --model, also the policy's asymmetry over its own episodes:
@@ -163,12 +169,22 @@ def mirror_stage(st):
     for k in ("v_cmd", "v_world", "u_cmd", "pull_at", "goal"):
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
-    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev", "_b_vel"):  # world xy (goto_opponent: B's walk)
+    for k in ("feet_mid", "feet_vel", "_off0", "_off_prev", "_b_vel",   # world xy (goto_opponent: B's walk;
+              "_charge_vel"):                                            # drills' dodge: B's charge)
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(getattr(st, k)))
     for k in ("feet_prev", "lift_at"):              # per foot, world xy
         if isinstance(getattr(st, k, None), np.ndarray):
             setattr(st, k, _yflip(_swap_rows(getattr(st, k))))
+    if getattr(st, "_charge_rec", None) is not None:   # dodge: (B's start, its line, A's start, world xy; the aim's
+        b0, line, a0, aim_off = st._charge_rec          # offset beside A, signed to A's left)
+        st._charge_rec = (_yflip(b0), _yflip(line), _yflip(a0), -aim_off)
+    if isinstance(getattr(st, "_pull_side", None), float):   # pull: +1 with B on my left
+        st._pull_side = -st._pull_side
+    tr = getattr(st, "tracker", None)
+    for k in ("line", "_start", "_their_prev"):          # drills' SlotTracker: world xy
+        if isinstance(getattr(tr, k, None), np.ndarray):
+            setattr(tr, k, _yflip(getattr(tr, k)))
     if isinstance(getattr(st, "air", None), np.ndarray):
         st.air = _swap_rows(st.air)
     if isinstance(getattr(st, "target", None), dict):
@@ -178,9 +194,14 @@ def mirror_stage(st):
         st._prev_action = ACT(st._prev_action)
     if isinstance(getattr(st, "face_yaw", None), float):
         st.face_yaw = -st.face_yaw
+    if hasattr(st, "lead"):                # drills: the beat's lead hand (strike / yank: its mirror is the other hand)
+        st.lead = 1 - st.lead
     if hasattr(st, "seq") and hasattr(st.seq, "mirrored"):     # choreo: the choreography, its start spot / heading
         st.seq = st.seq.mirrored()
         st.o, st.yaw0 = _yflip(st.o), -st.yaw0
+
+
+DYN_STEPS, DYN_TOL, MIN_COMPARE = 10, 1e-3, 25
 
 
 def mirrored_copy(env: SumoEnv, mirror: bool = True) -> SumoEnv:
@@ -257,6 +278,18 @@ def run_pair(stage: str, policy, warm: int, steps: int, seed: int):
         obs, *_ = env.step(act(obs))
     twin = mirrored_copy(env, mirror=False)
     mir = mirrored_copy(env)
+    from sumo.env import _pad_action
+    b_act = {}
+    orig_b, mir_b = env.stage.opponent_action, mir.stage.opponent_action
+
+    def rec_b(e):                          # the original B's action, as the env pads it
+        b_act["a"] = _pad_action(orig_b(e))
+        return b_act["a"]
+
+    def mirrored_b(e):                     # the mirror copy's B plays its mirror (its stage's state still steps)
+        mir_b(e)
+        return ACT(b_act["a"])
+    env.stage.opponent_action, mir.stage.opponent_action = rec_b, mirrored_b
     obs = env.observe(0)
     o2 = mir.observe(0)
     e0 = np.abs(o2 - OBS(obs))
@@ -278,6 +311,12 @@ def run_pair(stage: str, policy, warm: int, steps: int, seed: int):
             m_, w_, r1, r2, tw = errs[t]
             print(f"  step {t + 1:4d}: max obs mismatch {m_:.2e} (unmirrored twin {tw:.1e})"
                   f"  reward {r1:+.3f} vs {r2:+.3f}  ({w_})")
+    if len(errs) >= MIN_COMPARE:
+        dyn = max(e[0] for e in errs[:DYN_STEPS])
+        print(f"dynamics: max mismatch over the first {DYN_STEPS} steps {dyn:.2e} "
+              f"({'ok' if dyn < DYN_TOL else 'FAIL'}; {len(errs)} steps compared)")
+    else:
+        print(f"dynamics: the episode ended after {len(errs)} steps, too few to judge (< {MIN_COMPARE})")
     return e0.max(), errs
 
 
@@ -349,7 +388,13 @@ def main():
         policy = FrozenPolicy(args.model)
     if not args.asym_only:
         test_kinematics()
-        run_pair(args.stage, policy, args.warm, args.steps, args.seed)
+        # a seed whose episode lasts long enough to compare (random actions topple most drill episodes within
+        # the default warm-up: then shorter ones)
+        tries = [(w, args.seed + k) for w in (args.warm, args.warm // 4, 5) for k in range(4)]
+        for warm, seed in tries:
+            _, errs = run_pair(args.stage, policy, warm, args.steps, seed)
+            if len(errs) >= MIN_COMPARE:
+                break
     if policy:
         policy_asymmetry(args.stage, policy, args.episodes, args.seed)
 

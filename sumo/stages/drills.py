@@ -322,6 +322,12 @@ class Drills(ShikiriStart, OpponentStage):
     # hands) shifts it by half a period; at half the rate that half period is one whole yank, the same moment.
     # Before, mirror training taught the mirrored state that its yank was half a beat off. (registry.SWITCHES)
     yank_beat_half = True
+    # The beat's lead hand (2026-12-18): 0 left, 1 right. Both beats' phases (strike_beat, yank_beat) run half a turn on
+    # when the right leads, so strike's right hand goes in while the left would have. The beat input's mirror map
+    # (sumo/mirror.py "beat": sin, cos negated) is then exactly flipping the lead, a state the episode can really be in,
+    # which check_mirror's mirror copy takes on (`mirror_stage`); before, a left-first drill had no mirror image in the
+    # env and the map stood for one. Always 0 in training, so nothing the policy sees or does changed.
+    lead = 0
     yank_duty = 0.3 / 0.7
     yank_in, yank_down = 0.3, 0.15   # m
     _turn_yaw0 = None
@@ -1019,7 +1025,7 @@ class Drills(ShikiriStart, OpponentStage):
         time): A's in every strike episode, helped or not (since 2026-11-23), so the helped
         thrusts (left hand in while sin > 0, right while sin < 0, hand_hold_prior) are a function
         of what the policy sees (docs/hand_holds.md rule 4)."""
-        ph = 2.0 * np.pi * self.thrust_hz * env.t
+        ph = 2.0 * np.pi * self.thrust_hz * env.t + np.pi * self.lead
         return np.array([np.sin(ph), np.cos(ph)])
 
     def _apply_cues(self, env, c, force: bool = False) -> bool:
@@ -1160,7 +1166,7 @@ class Drills(ShikiriStart, OpponentStage):
 
     def yank_beat(self, env) -> np.ndarray:
         """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time (half of it: `yank_beat_half`)."""
-        ph = (np.pi if self.yank_beat_half else 2.0 * np.pi) * self.yank_hz * env.t
+        ph = (np.pi if self.yank_beat_half else 2.0 * np.pi) * self.yank_hz * env.t + np.pi * self.lead
         return np.array([np.sin(ph), np.cos(ph)])
 
     def _yank_prior(self, env, a):
