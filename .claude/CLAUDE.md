@@ -776,10 +776,10 @@ Face features are drawn too (Drive drawings `eyes` / `mouths`, a named box each;
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
-`head` circles), heads never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
+`head` circles and `chin`s), heads and faces never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
 through `ukiyoe_figure.gdshader` at `page_at`) over a #cedbcf panel (`ukiyoe_bg.gdshader` `sky_rect` / `sky_pigment`), a
 stable-tinted kanji stamp on each shoulder (`ukiyoe_stamp.gd`, shared with the portrait's seal) and the stamps with bold
-stacked English in two strips (first half of the order on top, the rest along the bottom, English over the stamps); the
+stacked English in two strips (the upper half of the heads' names on top, the rest along the bottom, English over the stamps; each strip in rank order); the
 page lightly inked (figures washed toward grey and the paper, `WASH` / `WASH_GREY`, paper and panel washed to match);
 alone it hangs as a scroll (`--flat`: not).
 

@@ -6,7 +6,7 @@ extends Control
 ## personality's pose, on the roster's one scale; meta.json gives each one's box and head), packed into one
 ## rectangle in rows of `per_row`, top ranks in the front row at the bottom and the rest stacked up behind,
 ## each row a little smaller and jittered off any grid. Bodies may hide each other; heads may not: figures are
-## placed front to back, each moved about its spot until its head (out to HEAD_GUARD) and its name stamp land
+## placed front to back, each moved about its spot until its head (cranium to chin, out to HEAD_GUARD) and its name stamp land
 ## where no figure already placed (in front of it) reaches, then drawn back to front.
 ##
 ## Printed as one sheet (ukiyoe_print.gdshaderinc, one seed, one grain over the page: `print_u`): the paper,
@@ -14,8 +14,8 @@ extends Control
 ## lightening downward, inside its rough margin), every figure through ukiyoe_figure.gdshader (thinning,
 ## grain, warp, bitten edge, veil) at its place on the page. Names: a stamp (ukiyoe_stamp.gd, the portrait's
 ## seal and symbol box) in a pale tint of the stable's hue on the shoulder away from the face, the shikona
-## kanji down it near charcoal in the stable's hue; along the top the same stamps in rank order, each over
-## the English name in bold stacked capitals, at most two columns (three words or more join where the two
+## kanji down it near charcoal in the stable's hue; in two strips the same stamps in rank order (the upper
+## half of the heads' along the top, the rest along the bottom), each with the English name in bold stacked capitals, at most two columns (three words or more join where the two
 ## come out most even), held to the stamp's width so names stand apart.
 ##
 ##   res://ukiyoe_crowd.tscn -- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]
@@ -40,7 +40,8 @@ const DEPTH_SHRINK := 0.97     # each row back is this much smaller
 const SLOT := 0.58             # figures in a row this share of a figure's width apart
 const JITTER := Vector2(0.22, 0.25)   # a spot wanders up to this share of the slot (x) / row step (y) either way
 const ATTEMPTS := 300          # spots tried per figure, the search widening as they fail
-const HEAD_GUARD := 1.12       # the head kept clear out to this many head radii
+const HEAD_GUARD := 1.12       # the head kept clear out to this many head radii, from the cranium to the chin
+const CHIN_MAX := 1.7          # the chin (meta.json "chin") at most this many head radii below the cranium's centre
 const TAG_W := 0.78            # name stamp's width, head radii
 const TAG_AT := Vector2(-0.80, 0.15)  # its top right from the head's centre, head radii, for a face turned right
 const TAG_TURN := 0.05         # radians a stamp turns at most
@@ -177,7 +178,10 @@ static func figures(ids: Array) -> Dictionary:
 		# the clear background is black: shrinking bleeds it only into the dark outline
 		fig.resize(maxi(1, roundi(r.size.x * FIG_K)), maxi(1, roundi(r.size.y * FIG_K)), Image.INTERPOLATE_LANCZOS)
 		var h: Array = e["head"]
-		out[id] = {"img": fig, "head": (Vector2(float(h[0]), float(h[1])) - Vector2(r.position)) * FIG_K,
+		var hc := Vector2(float(h[0]), float(h[1]))
+		var ch: Array = e.get("chin", [h[0], h[1]])
+		var chin := (Vector2(float(ch[0]), float(ch[1])) - hc).limit_length(CHIN_MAX * float(h[2]))
+		out[id] = {"img": fig, "head": (hc - Vector2(r.position)) * FIG_K, "chin": chin * FIG_K,
 			"r": float(h[2]) * FIG_K, "ground": (ground - r.position.y) * FIG_K,
 			"centre": (canvas_w * 0.5 - r.position.x) * FIG_K}
 	return out
@@ -262,7 +266,7 @@ func _lay_out() -> void:
 				# the stamp on the shoulder away from the face
 				var corner := c + Vector2(TAG_AT.x * face, TAG_AT.y) * hr
 				var t_rect := Rect2(Vector2(corner.x - tag.x if face > 0.0 else corner.x, corner.y), tag)
-				var clash := _clash(covered, gw, gh, c, g, t_rect)
+				var clash := _clash(covered, gw, gh, c, c + f["chin"] * k, g, t_rect)
 				var score := clash * 10.0 + Vector2(dx / slot, dy / row_step).length()
 				if best.is_empty() or score < best[0]:
 					best = [score, at, c, t_rect]
@@ -289,10 +293,17 @@ func _lay_out() -> void:
 		top = minf(top, p["head"].y - p["r"] * HEAD_GUARD)
 	var mass := Rect2(Vector2(x0 * GRID, top), Vector2((x1 + 1 - x0) * GRID, H - top))
 
-	# the names in two strips: the first half of the order along the top (stamps over their English), the rest
-	# along the bottom (English over the stamps, bottom-aligned on them), each stamp over its column
-	var half := ceili(entries.size() / 2.0)
-	var strips := [entries.slice(0, half), entries.slice(half)]
+	# the names in two strips, each in the order: the upper half of the heads along the top (stamps over their
+	# English), the rest along the bottom (English over the stamps, bottom-aligned on them), a stamp per column
+	var half := ceili(placed.size() / 2.0)
+	var by_y := placed.duplicate()
+	by_y.sort_custom(func(a, b): return a["head"].y < b["head"].y)
+	var upper := {}
+	for p in by_y.slice(0, half):
+		upper[p["entry"]["id"]] = true
+	var strips := [[], []]
+	for e in entries:
+		strips[0 if upper.has(e["id"]) else 1].append(e)
 	var col := mass.size.x / half
 	var hb_w := col * HEADER_SHARE
 	var strip_h: Array = [0.0, 0.0]
@@ -429,17 +440,17 @@ static func washed(c: Color, w: Vector2) -> Color:
 	return Color.from_ok_hsl(c.ok_hsl_h, c.ok_hsl_s * w.x, minf(c.ok_hsl_l + w.y, 0.97))
 
 
-## Covered cells under head disc (c, g) or rect `t`.
-static func _clash(covered: PackedByteArray, gw: int, gh: int, c: Vector2, g: float, t: Rect2) -> int:
+## Covered cells within `g` of the head's segment (cranium centre `c` to `chin`) or in rect `t`.
+static func _clash(covered: PackedByteArray, gw: int, gh: int, c: Vector2, chin: Vector2, g: float, t: Rect2) -> int:
 	var n := 0
-	var lo := Vector2(minf(c.x - g, t.position.x), minf(c.y - g, t.position.y))
-	var hi := Vector2(maxf(c.x + g, t.end.x), maxf(c.y + g, t.end.y))
+	var lo := Vector2(minf(minf(c.x, chin.x) - g, t.position.x), minf(minf(c.y, chin.y) - g, t.position.y))
+	var hi := Vector2(maxf(maxf(c.x, chin.x) + g, t.end.x), maxf(maxf(c.y, chin.y) + g, t.end.y))
 	for y in range(maxi(int(lo.y / GRID), 0), mini(int(hi.y / GRID) + 1, gh)):
 		for x in range(maxi(int(lo.x / GRID), 0), mini(int(hi.x / GRID) + 1, gw)):
 			if not covered[y * gw + x]:
 				continue
 			var q := Vector2((x + 0.5) * GRID, (y + 0.5) * GRID)
-			if q.distance_squared_to(c) <= g * g or t.has_point(q):
+			if q.distance_squared_to(Geometry2D.get_closest_point_to_segment(q, c, chin)) <= g * g or t.has_point(q):
 				n += 1
 	return n
 

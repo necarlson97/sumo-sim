@@ -148,7 +148,7 @@ Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [
 writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'
 own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
 the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas,
-the figure's box and its head's circle, centre and radius, for the crowd banzuke). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
+the figure's box, its head's circle, centre and radius, and its chin, where a ray from the circle's centre down the head's axis meets the first line, for the crowd banzuke). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
 (`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher thinking (the earlier
 philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise). Re-export after changing a
 drawing or a wrestler.
@@ -190,7 +190,7 @@ mass, after the Meiji group prints of a banzuke, from the portraits' exported pi
 their personality's pose: rows of `per_row` (6) in rank order, the top ranks in the front row at the bottom,
 each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over, every spot
 jittered (`JITTER`, the seed). Bodies hide each other, heads never do: figures are placed front to back, each
-spot tried until its head (meta.json's circle, out to `HEAD_GUARD` radii) and its name stamp land where no
+spot tried until its head (meta.json's circle and the face below it: out to `HEAD_GUARD` radii from the line from the circle's centre to the chin, at most `CHIN_MAX` 1.7 radii long, as a salt pose's ray misses the jaw) and its name stamp land where no
 figure already placed reaches (a coarse mask of their alpha, `GRID` px cells; a warning names any that can't),
 then drawn back to front. The mass is laid out a figure wider each side, so the edge figures stay whole, and
 the page cropped round it. (A Python spike, `scripts/ukiyoe_crowd.py`, made it as a still until 2026-12-16;
@@ -213,8 +213,8 @@ Names are stamps (`ukiyoe_stamp.gd`, shared with the portrait's seal and symbol 
 edge at 1/4, `banzuke_ink.gdshader`'s thinning and specks): a pale tint of the stable's hue (`TINT`) on the
 shoulder away from the face (`TAG_AT`, mirrored for left-handers, whose figures are), a little turned, the
 shikona kanji down it near charcoal in the stable's hue. Round the crowd the same stamps in rank order in two
-strips, the first half of the order along the top (each stamp over its English) and the rest along the bottom
-(the English over each stamp, its columns bottom-aligned on it), the English in bold stacked capitals (Yuji Syuku emboldened, `ENG_WEIGHT`), at most two columns left to
+strips, each name in the strip nearer its head: the upper half of the heads along the top (each stamp over its
+English) and the rest along the bottom (the English over each stamp, its columns bottom-aligned on it), the English in bold stacked capitals (Yuji Syuku emboldened, `ENG_WEIGHT`), at most two columns left to
 right (three words: two joined where the columns come out most even), a name's columns close together
 (`ENG_COL_GAP`) and held to its stamp's width so names stand apart, and any name taller than the tallest
 stamp squished down to it (its letters keep their width).

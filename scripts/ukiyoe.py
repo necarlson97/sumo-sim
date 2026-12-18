@@ -1733,12 +1733,19 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     pts = skin.apply(*pose_j) + np.asarray(offset)
     counts = np.cumsum([0] + [len(p) for p in dr.ink])
     lines = dr.pin_ends([pts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
-    hc, hr = head_circle(lines, joints["spine"][-1] + offset, joints["spine"][-2] + offset)
+    top, neck = joints["spine"][-1] + offset, joints["spine"][-2] + offset
+    hc, hr = head_circle(lines, top, neck)
+    # the chin: from the cranium's centre down the head's axis to the first line (the jaw), so the crowd keeps
+    # the face clear too, not just the cranium (a heavy jaw hangs ~2 radii below its centre)
+    down = (neck - top) / np.linalg.norm(neck - top)
+    S = np.array([np.stack([a, b], 0) for p in lines for a, b in zip(p[:-1], p[1:])])
+    chin = hc + down * min(ray_hit(hc, down, S), 3.0 * hr)
     k = scale * CW / RW
-    head = [float(hc[0] * k), float(hc[1] * k), float(hr * k)]
+    head = [float(hc[0] * k), float(hc[1] * k), float(hr * k), float(chin[0] * k), float(chin[1] * k)]
     if w.get("handedness") == "left":
         img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
         head[0] = CW - head[0]
+        head[3] = CW - head[3]
     # the check: the figure's height on the canvas against its body's
     a = np.asarray(img).astype(int)
     fig = a[..., 3] > 128 if alpha else np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60   # off the bg
@@ -1774,7 +1781,7 @@ def _export_one(job) -> tuple[str, dict, str]:
     cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
     entry = {"pose": pose, "template": v, "stands_cm": round(got, 1),
              "figure": [int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())],
-             "head": [round(v, 1) for v in head]}
+             "head": [round(v, 1) for v in head[:3]], "chin": [round(v, 1) for v in head[3:]]}
     line = (f"  {w['id']:<18} {pose:<11} from {v:<6} stands {got:5.1f} cm  {time.time() - t0:.1f} s"
             + "".join(f"\n    ! {p}" for p in problems))
     return w["id"], entry, line
