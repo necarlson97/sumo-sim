@@ -1198,14 +1198,17 @@ func _unhandled_input(event: InputEvent) -> void:
 ## The next family, then off, then the first again.
 func cycle_family() -> void:
 	if not enabled:
-		enabled = true
-		family = families[0] if not families.is_empty() else default_family
+		select(families[0] if not families.is_empty() else default_family)
 	else:
 		var i := families.find(family)
-		if i + 1 >= families.size():
-			enabled = false
-		else:
-			family = families[i + 1]
+		select("" if i + 1 >= families.size() else families[i + 1])
+
+
+## Play family `fam` ("": off); the footer's sound dropdown.
+func select(fam: String) -> void:
+	enabled = fam != ""
+	if enabled:
+		family = fam
 	_stop_all()
 	# carry on from the playhead: nothing behind it fires
 	if _viewer and not _viewer.frames.is_empty():

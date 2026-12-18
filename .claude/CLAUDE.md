@@ -234,7 +234,7 @@ can confirm the reading:
 & "F:\Program Files (x86)\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --screen 0 --path F:\godot\sumo-sim\godot_viewer -- --replay=F:\abs\r.json --clean --shot=F:\abs\out.png --at=contact,a_tilt..end:3 --view=side,above --sheet
 ```
 
-The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles off / shimpan only /
+The crowd (`crowd.gd`, main.tscn's Crowd, off by default): A cycles (its footer dropdown picks) off / shimpan only /
 10% / 50% / 100% of the cushions, `-- --crowd=off|shimpan|N%|N` (N: a head count) starts
 on one, `--crowd-faces` gives them faces. Cushions are `spectator_pillows.gd` (venue
 layout; dohyo: three single rows then a ring of masu boxes, hanamichi gaps east and west,
@@ -286,7 +286,7 @@ Venues (`docs/venues.md`, `godot_viewer/venues/`): a stable's arena round the do
 `venues/<stable_id>.tscn` inheriting `venue_base.tscn` (venue.gd: palette by role from the
 stable's hue, environment / key light / fog, seats, replay-clock reactions; props are @tool
 parts in `venues/parts/`). The viewer shows one when the replay's meta has "venue" or with
-`-- --venue=royal_bloods` (`none`: the bare dohyo); V (or the button under the progress bar) cycles the bare dohyo and every venue on a dohyo replay, keeping the moment, `--venue-hue=H` recolours it, `--sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]` moves its sun (venue.gd `sun_time` / `sun_date`: solar time by the dohyo's compass, north -Z; key light and sky follow it), `--bare`
+`-- --venue=royal_bloods` (`none`: the bare dohyo); V cycles the bare dohyo and every venue on a dohyo replay, keeping the moment (the footer's venue dropdown picks one; it, the sound's and the crowd's are `footer_menu.gd`), `--venue-hue=H` recolours it, `--sun-time=HH:MM --sun-date=MM-DD [--latitude=DEG]` moves its sun (venue.gd `sun_time` / `sun_date`: solar time by the dohyo's compass, north -Z; key light and sky follow it), `--bare`
 hides the UI but keeps crowd and gyoji (for venue stills), `--empty` drops the wrestlers,
 gyoji, sagari and icons too, `--cutaway` hides walls, stands and roofs between the camera and
 the ring (off by default, so shots can stand amongst the crowd). A venue must match the bare dohyo's overall lightness:
@@ -772,7 +772,7 @@ charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`;
 --export` (`data/ukiyoe/<id>.png` clear-backed, `meta.json`; re-export after a drawing changes); the background is drawn in Godot
 (`ukiyoe_bg.gd` plans it per wrestler, `ukiyoe_bg.gdshader`; `drift` moves the clouds, `time` sets their clock), sharing
 the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
-Face features are drawn too (Drive drawings `eyes` / `mouths`, a named box each; `scripts\ukiyoe_faces.py [--drawing eyes|mouths]` parses them into a preview sheet: tapered ink, the pupil moving within the white; docs/ukiyoe.md "Faces"); not yet used.
+Face features are drawn too (Drive drawings `eyes` / `mouths`, a named box each; `scripts\ukiyoe_faces.py [--drawing eyes|mouths]` parses them into a preview sheet: tapered ink, the pupil moving within the white; docs/ukiyoe.md "Faces"); the portraits draw their eyes and mouths from them (`ukiyoe.py --faces sheet|art`).
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--shot=F:\abs\out.png]` (D toggles the drift).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
@@ -1186,7 +1186,7 @@ emitters), the replay-clock playback rules, and the tooling. Clips are `assets/s
 `report` (coverage, `runs/sound/audition.html` to compare families), `check`, `gen chiptune|acoustic`
 (`sound/chip.py`, `sound/modal.py`), `source realistic|cartoon` (Freesound via `sound/queries.json`, key in
 `sound/.freesound_key`; candidates page `runs/sound/candidates_<family>.html`, `pick` swaps one in), `fetch`, `split`, `put`.
-The replay viewer plays them (`replay_sound.gd`: off by default; M or its button cycles acoustic, chiptune,
+The replay viewer plays them (`replay_sound.gd`: off by default; M cycles (its footer dropdown picks) acoustic, chiptune,
 realistic, cartoon, off; crowd clips are tiered `.low` / `.medium` / `.high` by heads seated, and are bebebese walla in every family (`sound/crowd.py`, `sound_tool.py crowd [--install]`); `--sound=0`,
 `--sound-family=NAME`, `--sound-volume=DB`, `--sound-log` prints the plan; silent in stills, absent from embedded viewers).
 Voices are bebebese from **bonemes** (the bebebese's crude phonemes, `sound/bonetics.py`;

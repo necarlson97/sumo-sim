@@ -118,6 +118,7 @@ const ReplayNosebleed = preload("res://replay_nosebleed.gd")
 const WIN_THUD_DT := 0.15     # s: a thud this near the bout-ending touch is that touch's (dust win ring)
 const TrainPanel = preload("res://train_panel.gd")
 const FooterChip = preload("res://footer_chip.gd")
+const FooterMenu = preload("res://footer_menu.gd")
 const FOOTER_MARGIN := 16.0   # px between the footer and the window's bottom / sides
 ## The footer's key buttons: [text, keycode, ctrl?]; the add-ons' key_hints() follow.
 const KEY_HINTS := [["ESC quit", KEY_ESCAPE], ["SPACE pause", KEY_SPACE], ["← back", KEY_LEFT],
@@ -177,8 +178,9 @@ var stage_req := ""          # live mode: a past rung clicked in the ladder card
 var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
-var venue_button: Button     # dohyo replays: the next venue (V)
-var sound_button: Button     # the next sound family, then off (M; replay_sound.gd)
+var venue_button: Button     # dohyo replays: the venue dropdown (V cycles; footer_menu.gd)
+var sound_button: Button     # the sound family dropdown (M cycles; replay_sound.gd)
+var crowd_button: Button     # the crowd dropdown (A cycles; crowd.gd)
 
 var cam: Camera3D
 var cam_yaw := 0.6
@@ -651,7 +653,10 @@ func _build_environment() -> void:
 	key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var keys: Array = KEY_HINTS.duplicate()
 	# add-on children (the gyoji, sagari, crowd, snip) that are present add their own keys
+	var crowd: Node = get_node_or_null("Crowd")
 	for c in get_children():
+		if c == crowd:
+			continue                   # a dropdown of its own, below
 		if c.has_method("key_hints") and str(c.key_hints()) != "":
 			for h in str(c.key_hints()).split(" · "):
 				var code := OS.find_keycode_from_string(h.get_slice(" ", 0))
@@ -661,21 +666,35 @@ func _build_environment() -> void:
 		var chip := FooterChip.new(str(k[0]), "Same as the key: " + str(k[0]).get_slice(" ", 0))
 		chip.pressed.connect(_press_key.bind(int(k[1]), k.size() > 2 and bool(k[2])))
 		key_row.add_child(chip)
-	venue_button = FooterChip.new("", "Show this replay in the next venue (the bare dohyo, then each venues/*.tscn)")
-	venue_button.pressed.connect(cycle_venue)
+	# venue, sound and crowd: dropdowns (their keys still cycle them)
+	venue_button = FooterMenu.new("The venue round the dohyo (V: the next one)",
+		func(): return venue_ids().map(func(v): return [v, _venue_label(v)]),
+		func(): return _venue_shown() if _venue_shown() != "" else "none",
+		set_venue,
+		func(): return "V venue: " + _venue_label(_venue_shown()))
 	save_button = FooterChip.new("", "Copy this replay into replays/ so it outlasts the next live one")
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
 	var buttons := [venue_button, save_button]
-	if has_node("Sound"):          # replay_sound.gd: M, or this, cycles the sound families
+	if has_node("Sound"):          # replay_sound.gd: M cycles the sound families
 		var sound: Node = get_node("Sound")
-		sound_button = FooterChip.new("", "Sound: off, then each family (acoustic, chiptune, realistic, cartoon)")
-		sound_button.pressed.connect(sound.cycle_family)
-		sound_button.text = sound.button_text()
-		sound.changed.connect(func(): sound_button.text = sound.button_text(); _fit_footer())
+		sound_button = FooterMenu.new("Sound: off or a family (M: the next one)",
+			func(): return [["", "off"]] + sound.families.map(func(f): return [f, f]),
+			func(): return sound.family if sound.enabled else "",
+			sound.select,
+			sound.button_text)
 		buttons.insert(1, sound_button)
+	if crowd:                      # crowd.gd: A cycles its modes
+		crowd_button = FooterMenu.new("The crowd: how many of the cushions are filled (A: the next setting)",
+			func(): return crowd.MODES.map(func(m): return [m, "shimpan only" if m == "shimpan" else m]),
+			func(): return crowd.mode,
+			crowd.pick,
+			func(): return "A crowd: " + ("shimpan only" if crowd.mode == "shimpan" else str(crowd.mode)))
+		buttons.insert(1, crowd_button)
 	for b in buttons:
 		b.visibility_changed.connect(_fit_footer)
+		if b.has_signal("relabelled"):
+			b.relabelled.connect(_fit_footer)
 		key_row.add_child(b)
 	bottom.add_child(key_row)
 	# live mode: the stage's goals and the request toggles (L, K, the past rung), as buttons
@@ -777,7 +796,15 @@ func cycle_venue() -> void:
 	var ids := venue_ids()
 	var now_id := venue_of(replay)
 	var i := ids.find(now_id if now_id != "" else "none")
-	venue = ids[(i + 1) % ids.size()]
+	set_venue(ids[(i + 1) % ids.size()])
+
+
+## Show the replay in venue `vid` ("none": the bare dohyo), staying at the same moment
+## (the footer's venue dropdown). Sticks for later replays, like --venue.
+func set_venue(vid: String) -> void:
+	if replay.is_empty() or not DohyoShape.in_replay(replay):
+		return
+	venue = vid
 	var t := play_time
 	var was_paused := paused
 	_build(replay, loaded_path)
@@ -836,7 +863,16 @@ func _show_venue_button(on_dohyo: bool, vid: String) -> void:
 	if venue_button == null:
 		return
 	venue_button.visible = on_dohyo and not embedded
-	venue_button.text = "V venue: %s" %(vid.replace("_", " ") if vid != "" else "bare dohyo")
+	venue_button.refresh()
+
+
+## The venue the ground was built as ("" the bare dohyo or none).
+func _venue_shown() -> String:
+	return str(ground_key[2]) if ground_key.size() > 2 else ""
+
+
+func _venue_label(vid: String) -> String:
+	return "bare dohyo" if vid == "" or vid == "none" else vid.replace("_", " ")
 
 
 ## The mound's material (dohyo.gd's, or a venue's Dohyo child's), null off the dohyo.

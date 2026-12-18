@@ -169,6 +169,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## A mode picked by hand (the footer's crowd dropdown): venues don't change it then, as with A.
+func pick(m: String) -> void:
+	set_mode(m)
+	_chosen = true
+
+
 func set_mode(m: String) -> void:
 	mode = m
 	_built_key = []
