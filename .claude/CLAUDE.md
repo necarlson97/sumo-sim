@@ -1156,11 +1156,23 @@ the next banzuke (`_bend_for`); thin lines swap in `BEND_WRESTLERS` 9 days. Bubb
 white rim, the line's colour darkened, white icons) are
 events (birth, debut, host, yusho, host + yusho as one, promotion / demotion, kinboshi, joint
 injury, retirement, calendar notes), merged with a count when they would overlap; hover a bubble
-or line. Everything stops at today, running lines fading after it, nothing later shown unless
+or line (the other lines ease down to `DIM` over `FADE_SECS`, the hovered one held `HOVER_LINGER` after
+the pointer leaves it, so moving line to line leaves the rest dim). Everything stops at today, running lines fading after it, nothing later shown unless
 `--future` (F). It is drawn on a hand scroll (unfurl.gd style "scroll": the two rolls hold the
 canon either side of the window, their girth following the scroll; `--flat` draws it straight).
+**Portraits** (`timeline_panel.gd`, on unless `--portraits=0`): a strip of the backdrop left of the scroll
+(`WIDTH_K` 0.4 of the height), its own 3D world (ortho camera, the unfurl's sun, a backdrop plane taking the
+shadows), where the hovered line's face hangs: a wrestler's ukiyo-e portrait unrolls as a kakejiku (silk mount
+in the stable's hue) and their stat card slides in under it as a paper card (unfurl_paper.gd "curl", flat); a
+stable's stablemaster unrolls (its file's `master_wrestler`, null for now: the unknown figure under the
+master's name and kanji with the stable's symbol, `ukiyoe_portrait.gd setup(id, who, stable)`) over the stable's
+card (`stable_card.gd`: icon, name and kanji, description, master, hall, members by rank at the hovered day,
+their record together). Another line rolls it up and skids the card away first (a line must stay hovered
+`SWITCH_DELAY`); the last stays while nothing is hovered; a new view clears it. Pages are drawn once at
+`PAGE_RES`, cropped and mipmapped.
 `-- [--view=stables|wrestlers|top] [--top=N] [--today=Y-MM-DD] [--future] [--demo[=SEED] [--basho=N]] [--at=Y-MM-DD]
-[--months=M] [--flat] [--shot=F:\abs\out.png [--hover=X,Y]]`; wheel / drag scroll, ctrl+wheel or
+[--months=M] [--flat] [--portraits=0] [--shot=F:\abs\out.png [--hover=X,Y[;X,Y...] [--hover-wait=S]]]` (hover points
+in the 1280x720 canvas's px, each held 1.5 s, the still `--hover-wait` after the last); wheel / drag scroll, ctrl+wheel or
 + - zoom, Home today, Tab / V view. `--demo` is a made-up canon (`canon_timeline_demo.gd`, a retiree
 and a newcomer included) for while the real one has no basho. A new kind of event is a function in
 canon_timeline.gd's `_init` list.

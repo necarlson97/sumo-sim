@@ -5,7 +5,9 @@
                             effect (value and range, tuned by the Tag Tinkerer,
                             sumo/tinkerer.py) and its balance record
   data/stables/<id>.json    a heya: name, theme words for monikers, belt colour, members,
-                            hue (0..1), master (the stablemaster's english name, + _kanji),
+                            hue (0..1), master (the stablemaster's english name, + _kanji;
+                            master_wrestler: the retired wrestler's id once a master is one, null
+                            until then: the canon timeline shows the unknown portrait),
                             arena (its hall, + _kanji; the hosts rotate, banzuke_data.gd host)
   data/kanji.json           kanji for every moniker word (shikona_kanji)
   data/wrestlers/<id>.json  a rikishi: shikona (and its kanji), stable, born and debut (canon dates,

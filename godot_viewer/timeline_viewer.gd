@@ -25,14 +25,20 @@ extends Control
 ## event or retirement) unless `--future`, which draws on past today, today
 ## marked by a line.
 ##
+## Portraits (timeline_panel.gd; --portraits=0 leaves them out): the hovered line's
+## ukiyo-e portrait unrolls left of the scroll over its stat card (a stable: its
+## stablemaster over the stable's card, stable_card.gd).
+##
 ##   godot --path godot_viewer res://timeline.tscn -- [--view=stables|wrestlers|top] [--top=N]
-##       [--today=Y-MM-DD] [--future] [--demo[=SEED]] [--basho=N] [--at=Y-MM-DD]
-##       [--months=M] [--size=WxH] [--shot=F:\abs\out.png [--hover=X,Y]]
+##       [--today=Y-MM-DD] [--future] [--demo[=SEED]] [--basho=N] [--at=Y-MM-DD] [--portraits=0]
+##       [--months=M] [--size=WxH] [--shot=F:\abs\out.png [--hover=X,Y[;X,Y...] [--hover-wait=S]]]
 ##
 ## --demo: a made-up canon (canon_timeline_demo.gd) for while the real one has no
 ## basho; --basho=N its basho count (12). --at centres that day; --months the
 ## months on screen (15). Wheel / shift-wheel / drag / arrows scroll, ctrl+wheel
 ## or + - zoom, Home back to today, Tab or V switches the view, F toggles the future.
+
+signal lit_changed(view: String, key: String)    # the line the fade follows ("" none): portraits
 
 const Style = preload("res://style.gd")
 const CanonTime = preload("res://canon_time.gd")
@@ -56,7 +62,11 @@ const BUBBLE_RIM := 2.0       # px white rim of a bubble on an unoutlined line (
 const BUBBLE_DARK := 0.4      # a bubble's fill: its line's colour darkened this much
 const CASING := 3.0           # px of white outline either side of a line, when it has one
 const CASED_PITCH := 40.0     # px slot pitch from which lines are outlined (stables); thinner fill their slot bare
+const HOVER_STEP := 1.5      # s each --hover point is held in a still
 const DIM := 0.22             # other lines' alpha while one is hovered
+const FADE_SECS := 0.18       # a line's dimming / brightening eases over this long (_line_a)
+const HOVER_LINGER := 0.12    # s the last hovered line keeps the others dim after the pointer leaves it,
+                              # so moving from one line to the next leaves the rest dim
 
 var tl                        # canon_timeline.gd
 var view := "stables"
@@ -71,18 +81,29 @@ var months := 15.0
 var at_s := ""
 var shot := ""
 var hover_at := Vector2(-1, -1)
+var hover_path: Array = []    # --hover=X,Y[;X,Y...]: each held HOVER_STEP s in turn before a still
+var hover_wait := -1.0        # --hover-wait=S: s after the last before the still (-1: 2.6 with portraits, else 0)
+var _hover_i := -1
+var _hover_t0 := 0.0
 var scroll := true            # drawn on a hand scroll (unfurl.gd "scroll"); --flat: straight on screen
+var portraits := true         # the portrait panel on the left (timeline_panel.gd); --portraits=0 leaves it out
 var embedded := false         # the page a scroll host draws: no shot, input forwarded
 var pad_px := 0.0             # px of page past each side of the window (on the rolls)
 var tip_host: Control         # where the hover tip goes (the host's screen, embedded)
 
-var _unfurl                   # the host's unfurl.gd
+var _unfurl                   # the host's unfurl.gd (null: flat, the page laid straight on the host)
 var _page                     # the host's embedded timeline_viewer.gd
+var _panel                    # the host's timeline_panel.gd
+var _panel_view := ""
+var _hover_day := 0.0         # the day under the pointer (the panel's stable card is of then)
 var _t := 0.0
 
 var _icons := {}
 var _bubbles := []            # this frame's: [{pos, r, events, line}]
 var _hover_line := ""
+var _lit := ""                # the line the fade follows: _hover_line, held HOVER_LINGER past it
+var _lit_hold := 0.0
+var _line_a := {}             # line key -> its eased alpha (1, or DIM while another is lit)
 var _hover_bubble := -1
 var _dragging := false
 var _tip: PanelContainer
@@ -115,19 +136,24 @@ func _ready() -> void:
 			"at": at_s = v
 			"months": months = maxf(1.0, v.to_float())
 			"flat": scroll = v == "0"
+			"portraits": portraits = v != "0"
 			"shot": shot = v
 			"hover":
-				var p := v.split(",")
-				if p.size() == 2:
-					hover_at = Vector2(p[0].to_float(), p[1].to_float())
+				for pt in v.split(";"):
+					var p := pt.split(",")
+					if p.size() == 2:
+						hover_path.append(Vector2(p[0].to_float(), p[1].to_float()))
+				if not hover_path.is_empty():
+					hover_at = hover_path[0]
+			"hover-wait": hover_wait = v.to_float()
 			"size":
 				var p := v.split("x")
 				if p.size() == 2 and not embedded:
 					get_window().size = Vector2i(p[0].to_int(), p[1].to_int())
 	if embedded:
 		shot = ""
-	elif scroll:
-		_host_scroll()
+	elif scroll or portraits:
+		_host_scroll() if scroll else _host_flat()
 		return
 	_build_tip()
 	_load()
@@ -364,7 +390,7 @@ func _pieces(l: Dictionary, alpha: float) -> Array:
 
 # ------------------------------------------------------------------ drawing
 func _draw() -> void:
-	if tl == null:      # a scroll's host: the page draws itself
+	if tl == null or size.y < HEADER + AXIS + 20.0:      # a host (the page draws itself), or not laid out yet
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Style.PAPER)
 	_draw_basho_bands()
@@ -376,7 +402,7 @@ func _draw() -> void:
 	var bends := []
 	var caps := []
 	for l in lines:
-		var a := 1.0 if _hover_line == "" or _hover_line == l["key"] else DIM
+		var a := line_alpha(l["key"])
 		for p in _pieces(l, a):
 			(flats if p["bend"] == 0 else bends).append(p)
 		if l["cap"]:
@@ -519,8 +545,7 @@ func _draw_bubbles(lines: Array) -> void:
 			gx = it[0]
 	for i in _bubbles.size():
 		var bb: Dictionary = _bubbles[i]
-		var a := 1.0 if _hover_line == "" or _hover_line == bb["line"] else DIM
-		_draw_bubble(bb, a, i == _hover_bubble)
+		_draw_bubble(bb, line_alpha(bb["line"]), i == _hover_bubble)
 
 
 func _draw_bubble(bb: Dictionary, a: float, hot: bool) -> void:
@@ -576,7 +601,7 @@ func _draw_gutter(lines: Array) -> void:
 		var l: Dictionary = item[0]
 		var dl: float = item[1]
 		var y := y_of_slot(slot_held(l["track"], dl))
-		var a := 1.0 if _hover_line == "" or _hover_line == l["key"] else 0.35
+		var a := remap(line_alpha(l["key"]), DIM, 1.0, 0.35, 1.0)      # names dim less
 		if view == "stables":
 			var st: Dictionary = tl.stables[tl.stable_index[l["key"]]]
 			var tex := _icon("stable:" + l["key"])
@@ -708,6 +733,7 @@ func _update_hover(p: Vector2, screen := Vector2(-1, -1)) -> void:
 			_hover_bubble = i
 			break
 	var lines_hit := ""
+	_hover_day = day_of(maxf(p.x, _gx()))
 	if _hover_bubble < 0 and p.y > HEADER - 8.0 and p.y < size.y - AXIS and p.x >= pad_px and p.x <= _win_r():
 		var d := day_of(maxf(p.x, _gx()))
 		var best := _pitch() * 0.5
@@ -792,6 +818,23 @@ func _fill_tip(p: Vector2, screen: Vector2) -> void:
 	_tip.position = at
 
 
+## A stable at `day` for its card (stable_card.gd ctx): its members on the banzuke then, in
+## banzuke order, with their ranks, and its standing.
+func stable_ctx(sid: String, day: float) -> Dictionary:
+	if tl == null or tl.banzukes.is_empty():
+		return {}
+	var k: int = tl.banzuke_at(day)
+	var z: Dictionary = tl.banzukes[k]
+	var members := []
+	for id in z["order"]:
+		if tl.wrestlers[id]["stable"] == sid:
+			members.append([id, str(z["labels"].get(id, ""))])
+	var ctx := {"members": members}
+	if not tl.standings.is_empty():
+		ctx["standing"] = "%s of %d" % [_ordinal(tl.standings[k]["order"].find(sid) + 1), tl.stables.size()]
+	return ctx
+
+
 static func _ordinal(n: int) -> String:
 	var suf := "th"
 	if n % 100 < 11 or n % 100 > 13:
@@ -799,8 +842,55 @@ static func _ordinal(n: int) -> String:
 	return "%d%s" % [n, suf]
 
 
+# ------------------------------------------------------------------ hover fade
+## A line's alpha as eased: 1, or DIM while another line is lit.
+func line_alpha(key: String) -> float:
+	return _line_a.get(key, 1.0 if _lit == "" or _lit == key else DIM)
+
+
+## Eases every line toward its alpha for the lit line. The lit line is the hovered one, held
+## HOVER_LINGER after the pointer leaves it, so crossing the gap to the next line doesn't brighten
+## the rest for a moment: lines dim already stay dim, the old one dims, the new one brightens.
+func _ease_lines(delta: float) -> void:
+	if _hover_line != "":
+		_lit_hold = HOVER_LINGER
+	else:
+		_lit_hold -= delta
+	var lit := _hover_line if _hover_line != "" else (_lit if _lit_hold > 0.0 else "")
+	if lit != _lit:
+		_lit = lit
+		lit_changed.emit(view, _lit)
+		for l in _lines():
+			if not _line_a.has(l["key"]):
+				_line_a[l["key"]] = 1.0 if lit == l["key"] else (DIM if _lit_was_dim() else 1.0)
+	if _line_a.is_empty():
+		return
+	var step := delta * (1.0 - DIM) / FADE_SECS
+	var moving := false
+	for k in _line_a:
+		var target := 1.0 if _lit == "" or _lit == k else DIM
+		var a: float = _line_a[k]
+		if a != target:
+			_line_a[k] = move_toward(a, target, step)
+			moving = true
+	if moving:
+		queue_redraw()
+	elif _lit == "":
+		_line_a.clear()      # all at 1: nothing to track
+
+
+## Whether lines were dim before this change (a line not tracked yet then starts dim).
+func _lit_was_dim() -> bool:
+	for k in _line_a:
+		if _line_a[k] < 1.0:
+			return true
+	return false
+
+
 # ------------------------------------------------------------------ input
 func _gui_input(event: InputEvent) -> void:
+	if shot != "" and hover_at.x >= 0.0 and event is InputEventMouse:
+		return      # a still with --hover: the real pointer (it may be over the window) doesn't move it
 	if _page:
 		_forward(event)
 		return
@@ -859,6 +949,9 @@ func key(event: InputEvent) -> void:
 			view = VIEWS[(VIEWS.find(view) + 1) % VIEWS.size()]
 			_hover_line = ""
 			_hover_bubble = -1
+			_lit = ""
+			_line_a.clear()
+			lit_changed.emit(view, "")
 			queue_redraw()
 		KEY_F:
 			future = not future
@@ -882,17 +975,28 @@ func _process(delta: float) -> void:
 	_t += delta
 	if _page:
 		_feed_rolls()
+	if tl != null:
+		_ease_lines(delta)
 	if shot == "":
 		return
 	_frames += 1
-	if _page:      # a scroll: once it has opened
-		if _t < _unfurl.paper.duration() + 1.0:
-			_frames = 0
-			return
-		if _frames == 3 and hover_at.x >= 0.0:
+	if _page and _unfurl and _t < _unfurl.paper.duration() + 1.0:      # a scroll: once it has opened
+		_frames = 0
+		return
+	if _frames == 3 and not hover_path.is_empty():
+		_hover_t0 = _t
+	if _frames >= 3 and _hover_i + 1 < hover_path.size() and _t >= _hover_t0 + (_hover_i + 1) * HOVER_STEP:
+		_hover_i += 1
+		hover_at = hover_path[_hover_i]
+		if _page:
 			_forward_motion(hover_at)
-	if _frames == 3 and hover_at.x >= 0.0 and not _page:
-		_update_hover(hover_at)
+		else:
+			_update_hover(hover_at)
+	if _frames == 8 and not hover_path.is_empty():      # held: the last hover's fade, the panel's papers
+		var wait := hover_wait if hover_wait >= 0.0 else (2.6 if _panel else 0.3)
+		if _t < _hover_t0 + (hover_path.size() - 1) * HOVER_STEP + wait:
+			_frames = 7
+			return
 	if _frames == 8:
 		DirAccess.make_dir_recursive_absolute(shot.get_base_dir())
 		get_viewport().get_texture().get_image().save_png(shot)
@@ -902,6 +1006,7 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ the scroll
 const Unfurl = preload("res://unfurl.gd")
+const PanelScene = preload("res://timeline_panel.gd")
 const PAGE_HEIGHT := 1.0      # m: the paper's height (unfurl_paper.gd page_height)
 const ROLL_CAP := 6.0         # m: at most this much paper counted on a roll (its girth), however long the canon
 const BACKDROP := Color("e4ddd2")
@@ -915,12 +1020,16 @@ func _host_scroll() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
+	var pw := _add_panel()
 	_unfurl = Unfurl.new()
 	_unfurl.style = "scroll"
 	add_child(_unfurl)
+	_unfurl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_unfurl.offset_left = pw
 	_page = load("res://timeline_viewer.gd").new()
 	_page.embedded = true
 	_page.tip_host = self
+	_page.lit_changed.connect(_on_lit)
 	var h := maxf(size.y, 400.0)
 	var px_per_m := h / PAGE_HEIGHT
 	var paper = _unfurl.paper
@@ -931,14 +1040,61 @@ func _host_scroll() -> void:
 	_page.pad_px = roundf(pad_m * px_per_m)
 	paper.scroll_pad = _page.pad_px / px_per_m
 	_unfurl.scroll_reach = r_max * 1.4
-	_unfurl.set_page(_page, Vector2i(int(size.x + 2.0 * _page.pad_px), int(h)))
+	_unfurl.set_page(_page, Vector2i(int(size.x - pw + 2.0 * _page.pad_px), int(h)))
 	paper.refresh()
 	_unfurl.unfurl()
 	_feed_rolls()
 
 
+## Flat with portraits: the page laid straight on the host, right of the panel.
+func _host_flat() -> void:
+	var bg := ColorRect.new()
+	bg.color = BACKDROP
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+	var pw := _add_panel()
+	_page = load("res://timeline_viewer.gd").new()
+	_page.embedded = true
+	_page.tip_host = self
+	_page.lit_changed.connect(_on_lit)
+	add_child(_page)
+	_page.mouse_filter = Control.MOUSE_FILTER_IGNORE      # the host forwards (the tip is the host's)
+	_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page.offset_left = pw
+	_page.clip_contents = true      # lines left of the gutter stay off the panel
+	_page.call_deferred("_home")
+
+
+## The portrait panel down the left (if `portraits`); its width.
+func _add_panel() -> float:
+	if not portraits:
+		return 0.0
+	var pw: float = PanelScene.width_for(maxf(size.y, 400.0))
+	_panel = PanelScene.new()
+	_panel.backdrop = BACKDROP
+	add_child(_panel)
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	_panel.offset_right = pw
+	return pw
+
+
+## The page's lit line changed: the panel turns to it (a line left keeps it; a new view clears it).
+func _on_lit(v: String, key: String) -> void:
+	if _panel == null:
+		return
+	if v != _panel_view:
+		_panel_view = v
+		_panel.show_line(v, "")
+	if key == "":
+		return
+	_panel.show_line(v, key, _page.stable_ctx(key, _page._hover_day) if v == "stables" else {})
+
+
 ## The rolls hold the canon before and after the window (capped at ROLL_CAP).
 func _feed_rolls() -> void:
+	if _unfurl == null:
+		return
 	var tl2 = _page.tl
 	if tl2 == null or _page.size.y <= 0.0:
 		return
@@ -952,7 +1108,7 @@ func _feed_rolls() -> void:
 func _forward(event: InputEvent) -> void:
 	if not (event is InputEventMouse):
 		return
-	var p: Vector2 = _unfurl.page_point(event.position)
+	var p: Vector2 = _unfurl.page_point(event.position) if _unfurl else event.position - _page.position
 	var e: InputEventMouse = event.duplicate()
 	if p.x < 0.0:      # off the flat page: wheel and drags still scroll; no hover
 		p = Vector2(-1000, -1000)

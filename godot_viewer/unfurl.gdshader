@@ -145,6 +145,9 @@ void fragment() {
 	vec3 c = paper;
 	vec2 inner = page - 2.0 * mount;
 	vec2 auv = (pg - mount) / inner;
+	if (mount <= 0.0) {
+		auv = clamp(auv, 0.0, 1.0);     // an edge pixel (MSAA) samples just off the page: the art's edge, not mount_color
+	}
 	if (any(lessThan(auv, vec2(0.0))) || any(greaterThan(auv, vec2(1.0)))) {
 		c = mount_color;
 	} else {
