@@ -81,6 +81,13 @@ wants to hear the verdict runs `wait NAME` in the background: it exits when the 
 (`--final`: once its probation is judged), printing status.json. `run --dry` prints what the next A/B
 would do (train lines, switches, evals) without touching anything.
 
+An arm whose train.py crashes is run again from its own `latest.zip` (saved every 500k steps) for the
+steps it has left, while the other arms train on (`ARM_RETRIES` 2 times, a NOTE in ladder.log each, the
+log appended to `train_<arm>.txt`, status.json "resumed"); only if it saved past its last start, so an
+error that recurs at startup still fails the A/B. One that exits with an error after saving all its
+steps (dying at close) counts as trained. Before 2026-12-17 a crash failed the A/B and threw away both
+arms (rollout workers dying in ntdll, 0xc000070a; their stacks now go to `<arm>/hang/worker_<pid>.txt`).
+
 A phase-1 spec can train on a past rung rather than the ladder's (`"from_run": {"stage": "run", "dir":
 "runs/median_run", "drop": ["difficulty.json"]}`: that stage's last train line, arms from that folder's
 policy, `drop` restarting its curriculum at `--difficulty`); it can never promote. The runner loads

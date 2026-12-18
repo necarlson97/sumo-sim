@@ -117,6 +117,10 @@ SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
 DONE = ("decided", "kept", "rolled_back", "failed", "cancelled", "interrupted")
 POLL = 15
+# an arm whose train.py crashed (2026-12-17: rollout workers dying in ntdll, 0xc000070a) is run again from its own
+# latest.zip for the steps it has left, this many times; only if it got further than its last start, so an error
+# that recurs at startup still fails the A/B. (Otherwise one crash threw away both arms' training.)
+ARM_RETRIES = 2
 
 
 # ---------------------------------------------------------------- small helpers
@@ -631,6 +635,66 @@ def make_arm(line: dict, arm_dir: str, src: str | None = None, drop=()):
         (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, os.path.join(arm_dir, f))
 
 
+def _latest_steps(arm_dir: str) -> int | None:
+    """An arm's latest.zip step count (None: missing or unreadable)."""
+    import zipfile
+    try:
+        return zip_steps(os.path.join(arm_dir, "latest.zip"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def train_arms(name: str, d: str, plan: dict, steps: int, run: str) -> tuple[dict, dict]:
+    """Train every arm at once; an arm that crashes is run again from its own latest.zip for the steps it has
+    left (ARM_RETRIES; see there), the others training on. Returns ({arm: exit code}, {arm: resumes})."""
+    def launch(a, args, mode):
+        log = open(os.path.join(d, f"train_{a}.txt"), mode)
+        if mode == "a":
+            log.write(f"\n===== {now()} resumed: train.py {args}\n")
+            log.flush()
+        return subprocess.Popen([PY, os.path.join("scripts", "train.py")] + args.split(), cwd=ROOT,
+                                env=env_for(plan[a]["switches"]), stdout=log, stderr=subprocess.STDOUT)
+
+    start = {a: _latest_steps(p["dir"]) for a, p in plan.items()}      # the arms' own step counts at their start
+    last = dict(start)
+    live = {a: launch(a, p["args"], "w") for a, p in plan.items()}
+    codes, resumed = {}, {}
+    while live:                                  # nothing else trains beside the arms (the ladder relaunched
+        time.sleep(POLL)                         # by hand meanwhile: stopped again; this runner relaunches it after)
+        back = ladder_pids() + train_pids(run)
+        if back:
+            note(f"A/B {name}: the ladder was started while the arms train; stopped it (the runner relaunches it after)")
+            for pid in back:
+                kill_tree(pid)
+        for a, pr in list(live.items()):
+            c = pr.poll()
+            if c is None:
+                continue
+            del live[a]
+            if c == 0:
+                codes[a] = 0
+                continue
+            p = plan[a]
+            got = _latest_steps(p["dir"])
+            own_init = f"--init {os.path.join(p['dir'], 'latest.zip')}" in p["args"]
+            left = None if got is None or start[a] is None else start[a] + steps - got
+            if left is not None and left <= 0 and own_init:
+                note(f"A/B {name}: arm {a}'s train.py exited {c} after its last save, all {steps / 1e6:g}M steps in; "
+                     f"taken as trained")
+                codes[a] = 0
+            elif (own_init and left is not None and got > last[a] and resumed.get(a, 0) < ARM_RETRIES):
+                resumed[a] = resumed.get(a, 0) + 1
+                last[a] = got
+                args = re.sub(r"--steps \d+", f"--steps {left}", p["args"])
+                note(f"A/B {name}: arm {a}'s train.py crashed (exit {c}, train_{a}.txt) at {got - start[a]:,} of "
+                     f"{steps:,} steps saved; running it again from its latest.zip for the {left:,} left "
+                     f"({resumed[a]}/{ARM_RETRIES})")
+                live[a] = launch(a, args, "a")
+            else:
+                codes[a] = c
+    return {a: codes[a] for a in plan}, resumed
+
+
 def run_ab(name: str, dry=False, stop_now=False) -> bool:
     """One queued A/B start to finish. Returns whether it stopped the ladder."""
     d = item_dir(name)
@@ -693,21 +757,9 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
             set_zip_steps(os.path.join(p["dir"], "latest.zip"), zip_steps(os.path.join(src, "latest.zip")))
         open(os.path.join(p["dir"], "ab_args.txt"), "w").write(p["args"])
     say("training the arms")
-    ps = []
-    for a, p in plan.items():
-        log = open(os.path.join(d, f"train_{a}.txt"), "w")
-        ps.append(subprocess.Popen([PY, os.path.join("scripts", "train.py")] + p["args"].split(), cwd=ROOT,
-                                   env=env_for(p["switches"]), stdout=log, stderr=subprocess.STDOUT))
-    while any(pr.poll() is None for pr in ps):   # nothing else trains beside the arms (the ladder relaunched
-        time.sleep(POLL)                         # by hand meanwhile: stopped again; this runner relaunches it after)
-        back = ladder_pids() + train_pids(run)
-        if back:
-            note(f"A/B {name}: the ladder was started while the arms train; stopped it (the runner relaunches it after)")
-            for pid in back:
-                kill_tree(pid)
-    codes = [pr.wait() for pr in ps]
-    set_status(name, trained=now(), train_exit=dict(zip(plan, codes)))
-    crashed = [a for a, c in zip(plan, codes) if c != 0]
+    codes, resumed = train_arms(name, d, plan, int(spec.get("steps", 5_000_000)), run)
+    set_status(name, trained=now(), train_exit=codes, **({"resumed": resumed} if resumed else {}))
+    crashed = [a for a, c in codes.items() if c != 0]
     if crashed:     # (its folder still holds the start's latest.zip: judged, it would pass as an arm that learned nothing)
         raise RuntimeError(f"arms {crashed} exited with an error (train_<arm>.txt)")
     missing =[a for a, p in plan.items() if not os.path.exists(os.path.join(p["dir"], "latest.zip"))]

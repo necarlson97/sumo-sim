@@ -15,6 +15,10 @@ nothing noticed: its process was alive, so the ladder waited and the viewer show
 - `run_watched()` (ladder.py's train_chunk): runs train.py and kills its process tree once the beat is
   `STALL_S` old (default 20 min; `$SUMO_STALL_S`), raising `Hung` (the ladder notes it and runs the chunk again).
 
+Both files also take a fatal crash's Python stacks (`faulthandler.enable`, every thread): on 2026-12-17 rollout
+workers died in ntdll with 0xc000070a (STATUS_THREADPOOL_HANDLE_EXCEPTION: a thread-pool wait on a closed handle; three
+workers of two A/B arms in one second at 15:29, two of one arm at 17:22) and left nothing to say where.
+
 `stalled()` is what live.py reports to the viewer (live_status.json "stalled": the header's hung icon), from
 `WARN_S` (10 min) on: the run's trainer alive but its beat that old, or a ladder alive whose own beat
 (ladder_pid.beat(), each log line and while it watches a chunk) is `LADDER_WARN_S` old with no chunk running.
@@ -78,6 +82,7 @@ class Beat:
         os.makedirs(self.dir, exist_ok=True)
         os.environ["SUMO_HANG_DIR"] = self.dir    # spawned workers inherit it (worker_guard)
         self.dump = open(os.path.join(self.dir, f"train_{os.getpid()}.txt"), "w")
+        faulthandler.enable(file=self.dump, all_threads=True)    # a fatal crash's stacks too
         self.last = 0.0
         self.phase = ""
         self.beat("start", force=True)
@@ -99,6 +104,7 @@ class Beat:
         faulthandler.cancel_dump_traceback_later()
         self.beat("done", force=True)
         faulthandler.cancel_dump_traceback_later()
+        faulthandler.disable()
         try:
             self.dump.close()
         except OSError:
@@ -136,6 +142,8 @@ class worker_guard:
                 self.f = open(os.path.join(d, f"worker_{os.getpid()}.txt"), "w")
             except OSError:
                 self.f = None
+        if self.f is not None:
+            faulthandler.enable(file=self.f, all_threads=True)    # a fatal crash's stacks too
 
     def busy(self) -> None:
         """A command starts: armed."""
@@ -159,6 +167,7 @@ class worker_guard:
         if self.f is None:
             return
         faulthandler.cancel_dump_traceback_later()
+        faulthandler.disable()
         path = self.f.name
         try:
             self.f.close()
