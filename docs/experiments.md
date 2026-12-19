@@ -2244,3 +2244,44 @@ episodes a body, its push / pull / own): on drills_advanced's policy, the defaul
 -> .50). So a fresh climb (bootstrap) is nearer passing it. median_run's policy, which the ladder re-gates it with,
 fails it with either dummy (0.23-0.51 a body): the re-gate holds only because drills_simple's own best.zip scores 0
 today, and nothing passes its real gate at today's B (new body, still dummies), pull the blocker. The heavier bodies' bar rises (short_heavy's belt 8/30).
+
+## Why can't strike's help win on the new body? (2026-12-19)
+
+The strike gate sat at 0 from the new body's swap (2026-12-16). A hand-hold teaches only if it wins helped
+(docs/hand_holds.md), and strike's no longer does. The live policy of 2026-12-19 02:19 (`runs/probe/strike_snap8`),
+helped, at the gate's dials (`probe.py --goal strike --unassisted --helped on --seed 9300`, 30 episodes each):
+
+| B | wins | A fell | B's pelvis moved | episodes reaching 3 counted blows |
+|---|---|---|---|---|
+| new body, its dummy (live today) | 1 | 26 | 0.15 m | 7 |
+| old body, the same dummy policy | 14 | 16 | 0.71 m | 18 |
+| new body, no soft belly | 1 | | 0.19 m | 15 |
+| new body as a statue (`stand_statue`) | 6 | | 0.11 m | 6 |
+| old body as a statue | 9 | | 0.22 m | 15 |
+| new body, no brace or anchor (`strike_brace=0`) | 1 | 15 (14 B over unstruck) | 1.45 m | |
+
+- **B stands too well.** Strike's B is braced and anchored until A lands `STRIKE_WIN_BLOWS` (3) counted blows. On
+  the new body far fewer episodes get there. Blows smack about half as hard (B's chest 350 N against 509, belly
+  209 against 439, median), and the soft belly is part of it. Once released, a statue falls: every statue episode
+  that reached 3 won. The new-body dummy policy rights itself: 1 win out of the 15 no-soft-belly episodes that
+  reached 3. The counting rule isn't what limits it: `STRIKE_HIT` 150-300 N or `STRIKE_TRAVEL` 0.1-0.3 m moves
+  those counts by 1-3 of 30.
+- **A falls first.** Helped A goes down by 3 s in 20 of 30 episodes, unhelped in 13 of 60. It falls forward onto B,
+  head on their chest, feet skidding back (`runs/probe/strike_statue_new/shots/ep03_sheet.png`). Its posture in
+  strike is push's: feet back (x -0.47 / -0.34), head forward (+0.67), pelvis pitched (-0.68).
+- **None of the help's settings change this:**
+  - beat `thrust_hz` 0.8-1.5, `strike_kinds` swing / jab / both, `thrust_depth` 0.15-0.45, `thrust_back` 0.2-0.45,
+    `strike_walk` 0-0.4, with or without the IK cap: 1-6 wins of 30
+    (`runs/strike_lab/nb2_nocap`, `nb2_cap`, `nb2_beat`, `nb2_still_arms`);
+  - arms held still at B's surface: 1 of 30;
+  - a spacing walk cue (hold the pelvis 0.75 / 0.9 m off; the policy didn't back off with its hands on B): 1-3;
+  - a neutral stance carried out (feet, head target, pelvis at 0): 0-1.
+
+  Whenever the help has the arms, A falls. The likely reason: its push stance leans on B through its own hands.
+- The per-step pay doesn't reward staying up. The head cost (allowance 0.5 under the new body's walking floor of
+  ~2.0) cancelled the standing pay. A full blow paid +0.3 (`style` 0.3). Both changed through switches from ik_cap's
+  phase 2 on (`$SUMO_DRILL_HEAD_ALLOW=2.0`, `$SUMO_STRIKE_PAY_FULL=1`, 2de50fd).
+
+Open, for a decision: strike's B as the statue (it falls once the brace lets go), and something that keeps
+helped A up long enough to land the blows (a brace for A in helped episodes, fading with the hand-hold, as B's
+is), so that the help wins again.
