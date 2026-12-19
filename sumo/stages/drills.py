@@ -2178,7 +2178,10 @@ class DrillsAll(Drills):
     # 14 -> 22 (+9 / -1, p 0.02). Belt's stall clock at 5 s ended all 6 time-ups and 4 more held standoffs.
     # belt_hands_only and the label weight act only in training
     belt_stall_after = 5.0
-    pull_stall_types = ("pull_still",)
+    # pull too since 2026-12-19: holding the walking B up to time up paid ~0.4 a step (hands on, standing) and
+    # never ended (the touch clock restarts every step); a saved gate-body replay held it 20 s, hands on 91%,
+    # 0 pulls, +263. Only seen since pull_give fades with difficulty: before, B collapsed under the hold
+    pull_stall_types = ("pull_still", "pull")
     pull_stall_after = 4.0
     belt_hands_only = 1
     belt_letgo = 1
