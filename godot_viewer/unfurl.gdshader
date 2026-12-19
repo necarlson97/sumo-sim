@@ -15,7 +15,7 @@ render_mode cull_disabled, specular_disabled;
 
 #include "res://look.gdshaderinc"
 
-uniform sampler2D art : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D art : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 page = vec2(0.75, 1.0);       // m: the whole sheet, mount included
 uniform float progress = 1.0;              // 0 rolled up .. 1 flat
 uniform int axis = 0;                      // 0 unrolls downward, 1 rightward

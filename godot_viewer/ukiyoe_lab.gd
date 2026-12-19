@@ -36,7 +36,7 @@ const RISE_SECS := 0.95
 const LIFT_FROM := 0.75
 const LIFT_SECS := 0.7
 const OPEN_FROM := 1.3
-const PAGE_K := 2.0          # page px per portrait px (sharp at the window's zoom)
+const PAGE_K := 2.5          # page px per portrait px (sharp at the window's zoom and a little past it)
 
 var shot := ""
 var _shot_wait := 0.6

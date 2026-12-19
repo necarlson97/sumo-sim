@@ -65,17 +65,32 @@ var _dur := 1.0
 
 
 func _init() -> void:
-	stretch = true
+	stretch = false     # the view is sized to screen pixels below, not to this Control's own units
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## The view's SubViewport hangs under a TextureRect that draws it over this Control: sized
+## to the screen pixels the Control covers (`_fit_px`), so a window stretched by its content
+## scale (the labs' 2x) shows the scroll at full resolution rather than its own units blown up.
+var _view: TextureRect
+
+
 func _ready() -> void:
+	_view = TextureRect.new()
+	_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_view.stretch_mode = TextureRect.STRETCH_SCALE
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_view)
 	_vp = SubViewport.new()
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
 	_vp.msaa_3d = Viewport.MSAA_4X
-	add_child(_vp)
+	_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_PARENT_VISIBLE
+	_view.add_child(_vp)
+	_view.texture = _vp.get_texture()
+	_fit_px()
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_CLEAR_COLOR
@@ -187,7 +202,19 @@ func _play(back: bool, secs: float) -> void:
 	set_time(0.0)
 
 
+## The view's pixels: this Control's size times every scale over it (its own and its parents',
+## the canvas's, the window's content scale).
+func _fit_px() -> void:
+	if _vp == null:
+		return
+	var k := (get_viewport().get_final_transform() * get_global_transform_with_canvas()).get_scale().abs()
+	var px := Vector2i((size * k).round()).max(Vector2i.ONE)
+	if px != _vp.size:
+		_vp.size = px
+
+
 func _process(delta: float) -> void:
+	_fit_px()
 	if not playing:
 		return
 	_clock += delta
