@@ -403,8 +403,22 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
         err.append(f"name {name!r}: [a-z0-9_]+")
     elif not nested and os.path.exists(item_dir(name)):
         err.append(f"name {name!r} is taken (runs/ab_queue/{name})")
-    if spec.get("phase") not in ("behaviour", "cost"):
-        err.append("phase: behaviour or cost")
+    if spec.get("phase") not in ("behaviour", "cost", "live"):
+        err.append("phase: behaviour, cost or live")
+    if spec.get("phase") == "live":     # (no arms: the switches put on the ladder, straight on probation)
+        for k in (spec.get("switches") or {}):
+            if k not in set(switch_names()):
+                err.append(f"switches: unknown switch {k} (ab_queue.SWITCHES: {SWITCHES})")
+        if not spec.get("switches"):
+            err.append("switches: a live item sets at least one")
+        pr = spec.get("probation") or {}
+        if not isinstance(pr.get("chunks"), int) or pr["chunks"] < 1:
+            err.append("probation.chunks: a whole number of ladder chunks")
+        if not pr.get("decide") or not os.path.exists(os.path.join(here, pr["decide"])):
+            err.append("probation.decide: a script beside the spec")
+        if not spec.get("evals"):
+            err.append("evals: at least one")
+        return err
     arms = spec.get("arms") or {}
     if len(arms) < 2:
         err.append("arms: at least two")
@@ -476,7 +490,7 @@ def install(spec_path: str, order: float, front=False) -> str:
     spec = read_json(spec_path)
     d = item_dir(spec["name"])
     os.makedirs(d)
-    for key in ("decide",):
+    for key in (("decide",) if spec.get("decide") else ()):     # (a live item has only its probation's)
         shutil.copy2(os.path.join(here, spec[key]), d)
         spec[key] = os.path.basename(spec[key])
     if spec.get("probation"):
@@ -731,6 +745,8 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
         src = os.path.join(ROOT, fr["dir"])
     run, wrestler = line["run"], line["wrestler"]
     base = read_switches()
+    if spec["phase"] == "live":
+        return run_live(name, d, spec, line, base, dry)
     arms = spec["arms"]
     plan = {a: {"dir": os.path.join(LIVE, f"{run}_{name}_{a}"), "run": f"{run}_{name}_{a}",
                 "switches": with_changes(base, a_.get("switches") or {})} for a, a_ in arms.items()}
@@ -846,6 +862,33 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
     else:
         set_status(name, state="decided", decided=now(), verdict=v, promoted=win if changed else None)
     return stopped
+
+
+def run_live(name: str, d: str, spec: dict, line: dict, base: dict, dry=False) -> bool:
+    """A live item (phase "live"): no arms. Its switches go on the ladder after the running chunk, the live run
+    copied (no checkpoints / tb) as the rollback point, and it goes straight on probation (soft_belly_live's way,
+    2026-12-18, now queued: it waits its turn, so no A/B's arms or probation run on top of it)."""
+    run = line["run"]
+    after = with_changes(base, spec["switches"])
+    if dry:
+        say(f"[dry] live {name}: {spec.get('question', '')}")
+        say(f"[dry] switches {base} -> {after}; probation {spec['probation']['chunks']} chunks")
+        stop_ladder(run, "now" if spec.get("stop") == "now" else "chunk", dry=True)
+        return False
+    set_status(name, state="running", started=now(), run=run, stage=line["stage"], switches=base)
+    stopped = stop_ladder(run, "now" if spec.get("stop") == "now" else "chunk")
+    live = os.path.join(LIVE, run)
+    arch = archive_name(run)
+    shutil.copytree(live, arch, ignore=shutil.ignore_patterns("checkpoints", "tb"))
+    snapshot(live, os.path.join(d, "rollback"))
+    write_switches(after, f"live {name}")
+    probation = {"chunks": spec["probation"]["chunks"], "since": now(), "archive": arch,
+                 "switches_before": base, "switches_after": after}
+    note(f"live {name} (runs/ab_queue/{name}): {spec.get('question', '')} Switches now {read_switches()}; "
+         f"rollback point {os.path.relpath(arch, ROOT)}. On probation for {probation['chunks']} chunks.")
+    set_status(name, state="probation", decided=now(), promoted="live (no arms)", probation=probation)
+    relaunch_ladder()
+    return stopped or True
 
 
 def chunks_since(stage: str, since: str) -> int:
@@ -982,6 +1025,9 @@ def cmd_add(a):
     os.makedirs(Q, exist_ok=True)
     if not os.path.exists(SWITCHES_FILE):
         raise SystemExit(f"no {SWITCHES_FILE}: the ladder's switches must be written there first")
+    if a.when_idle:        # (a runner keeps the code it started with: wait it out, so a new option runs on new code)
+        while runner_alive() or any(s_["state"] in ("queued", "running", "probation") for s_ in items()):
+            time.sleep(POLL * 4)
     d = install(a.spec, next_order(a.front))
     print(f"queued {spec['name']}: {d}")
     ahead = [s["name"] for s in items() if s["state"] in ("queued", "running", "probation") and s["name"] != spec["name"]
@@ -1050,6 +1096,8 @@ def main():
         p.add_argument("spec")
         p.add_argument("--front", action="store_true")
         p.add_argument("--no-start", action="store_true")
+        p.add_argument("--when-idle", action="store_true", help="wait until no runner and nothing queued, running or "
+                       "on probation, then queue it (a running runner keeps its own code)")
         p.set_defaults(fn=cmd_add)
     p = sp.add_parser("status"); p.add_argument("name", nargs="?"); p.set_defaults(fn=cmd_status)
     p = sp.add_parser("wait"); p.add_argument("name"); p.add_argument("--final", action="store_true"); p.set_defaults(fn=cmd_wait)

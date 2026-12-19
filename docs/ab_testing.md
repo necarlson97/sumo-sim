@@ -102,7 +102,11 @@ queued behind a runner started before the option existed: it would run the spec 
 A failed A/B counts as having stopped the ladder, so the runner relaunches it once the queue empties (before
 2026-12-18 one that stopped it and then failed left it idle: 4 h after soft_belly). A change can also go on probation
 without arms (`soft_belly_live`, 2026-12-18): a status.json in state "probation" with its rollback snapshot, when the
-user promotes a change on other grounds.
+user promotes a change on other grounds. Since 2026-12-19 that is queued like an A/B: a spec with `"phase": "live"`,
+its `switches` and a `probation` (`evals`, no arms, no `decide`; `head_scale_live`) waits its turn, then goes on after
+the ladder's running chunk with the live run copied as the rollback point, and the runner judges it after its chunks.
+`add --when-idle` waits for the queue and its runner to finish first (a running runner keeps the code it started with,
+so it couldn't run a spec using a newer option).
 
 Why one at a time, in order, and not in parallel:
 - **CPU.** Two A/Bs at once each take twice as long; nothing finishes sooner.
