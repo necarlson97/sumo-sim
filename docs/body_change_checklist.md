@@ -121,6 +121,14 @@ that depth; the merged shiko_2view is the clip to use); the built-in clips' hand
 (their pose units scale with the longer arm's box) and chiri's hands sit inside a quarter of the time (3-8 cm). No stage
 trains on the video clips yet. The belt spots are another session's (B on the new body).
 
+## Soft bellies' bake (2026-12-19)
+
+`$SUMO_SOFT_BELLY` (belly and chest contacts as soft as each body's fat, `body_density.soft_tissue`) and its shikiri
+table (`data/shikiri_postures_soft.json`, the four heaviest grid bodies rebuilt) baked into `sumo/baked.py` after a
+4-chunk probation on the ladder (docs/soft_belly.md). A later body change that moves the belly's or chest's capsules, the
+body's mass split or `EXTRA_SHARE` changes their softness too (it is read off them): re-check the shikiri table's heavy
+cells and the lift lab.
+
 ## 8. Wrestler B and the old body
 
 B (drills' dummies, frozen stage opponents, the self-play pool) keeps `body_tune.PAST` while its frozen policies are

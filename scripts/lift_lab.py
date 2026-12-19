@@ -176,57 +176,10 @@ class Lift:
         for key, val in (opts.get("stage_set") or {}).items():   # --stage-set attr=value (a try-out on the stage)
             setattr(st, key, type(getattr(st, key))(val) if not isinstance(getattr(st, key), bool) else val in ("1", "true", "True"))
         self.env.stages, self.env.stage = [st], st
-        k = float(opts.get("plush", 1.0))
-        if k != 1.0:
-            # --plush K (2026-12-16, try-out, not the body's): both wrestlers' belly and chest contacts K times as soft
-            # (timeconst x K) and K times as deep before they firm up (solimp width x K), so trunks can press into
-            # each other; a contact mixes its two geoms' values, so belly on belly gets all of it
-            m = self.env.model
-            for w in self.env.wrestlers:
-                for part in ("abdomen", "chest"):
-                    g = m.geom(w.p + part).id
-                    m.geom_solref[g, 0] *= k
-                    m.geom_solimp[g, 2] *= k
-        self._fat_base = None
         m = self.env.model
         trunk = ("abdomen", "chest", "mawashi")
         self._trunks = [set(m.geom(w.p + n).id for n in trunk) for w in self.env.wrestlers]
         self.knobs = dict(zip(NAMES, START))
-
-    def _fat_numbers(self) -> dict:
-        """Per wrestler and FAT_PARTS part: (fat layer m, effective contact mass kg toward the other one)."""
-        env = self.env
-        m, d = env.model, env.data
-        out = {}
-        for i, w in enumerate(env.wrestlers):
-            o = env.wrestlers[1 - i]
-            u = d.xpos[o.b["pelvis"]] - d.xpos[w.b["pelvis"]]
-            u[2] = 0.0
-            u /= max(np.linalg.norm(u), 1e-9)
-            h = fat_layer(m, w)
-            out[w.p] = {part: (h[part], contact_mass(m, d, w, part, u)) for part in FAT_PARTS}
-        return out
-
-    def _fat_soften(self):
-        """--fat-soft: each wrestler's belly and chest solref / solimp from their fat layer (see FAT_RHO's note),
-        set from the tissue table's values (kept on first use) at each placement."""
-        m = self.env.model
-        if self._fat_base is None:
-            self._fat_base = {g: (m.geom_solref[g].copy(), m.geom_solimp[g].copy())
-                              for w in self.env.wrestlers for g in (m.geom(w.p + p).id for p in FAT_PARTS)}
-        ref = _fat_ref()["a_"]
-        nums = self._fat_numbers()
-        self.fat_info = {}
-        for w in self.env.wrestlers:
-            for part in FAT_PARTS:
-                g = m.geom(w.p + part).id
-                (h, me), (h0, m0) = nums[w.p][part], ref[part]
-                s_ = h / h0
-                sr, si = self._fat_base[g]
-                m.geom_solref[g, 0] = max(0.01, sr[0] * float(np.sqrt(s_ * me / m0)))
-                m.geom_solimp[g, 2] = max(0.004, si[2] * s_)
-                self.fat_info[w.p + part] = {"fat_cm": round(100 * h, 1), "mass": round(me, 1), "s": round(s_, 2),
-                                             "tc": round(float(m.geom_solref[g, 0]), 4), "width": round(float(m.geom_solimp[g, 2]), 4)}
 
     def _place(self, env):
         A, B, d, m = env.me, env.opp, env.data, env.model
@@ -261,11 +214,6 @@ class Lift:
             base += 0.01
         sep = base + self.knobs["gap"]
         self.touch_sep = base
-        if self.opts.get("fat_soft"):
-            A.set_pose(d, xy=(-0.5 * base, 0.0), yaw=0.0)
-            B.set_pose(d, xy=(0.5 * base, 0.0), yaw=np.pi)
-            mujoco.mj_forward(m, d)
-            self._fat_soften()
         A.set_pose(d, xy=(-0.5 * sep, 0.0), yaw=0.0)
         B.set_pose(d, xy=(0.5 * sep, 0.0), yaw=np.pi)
 
@@ -403,65 +351,6 @@ def _holds_txt(r: dict) -> str:
     return f"NO BELT ({top or 'nothing held'})"
 
 
-# ---------------------------------------------------------------------- fat-scaled softness (prototype)
-# MuJoCo's contact force is mass-normalised: at rest a contact r deep holds F = k r d / ((1 - d) A), k from
-# solref (1 / (dmax tc zeta)^2), A the contact's inverse effective mass. One solref for everyone therefore makes a
-# heavy body's belly stiffer in N per cm, while real fat goes the other way: a thicker layer gives more for the same
-# push. --fat-soft (2026-12-16, try-out) sets each wrestler's belly and chest contacts from their fat layer: depth
-# for a given force scales with the layer's thickness h (the same strain at the same stress), relative to the
-# median body, whose softness stays the tissue table's. So with s = h / h_median and m the segment's effective
-# mass at the contact (1 / A): width x s and timeconst x sqrt(s m / m_median).
-FAT_RHO = 900.0        # kg/m^3
-LEAN_FAT = 0.12        # body fat share of the athletic man under the extra mass (body_density.LEAN_BMI)
-FAT_PARTS = ("abdomen", "chest")
-_FAT_REF = {}
-
-
-def fat_layer(m, w) -> dict:
-    """m of fat over each FAT_PARTS capsule of wrestler `w`: body_density's extra mass on that segment (fat) plus
-    the lean man's LEAN_FAT share of its lean mass, as an outer shell of the capsule's volume."""
-    from sumo import body_density as bd
-    from sumo.body import MASS_FRAC
-    H, M = w.body.height, w.body.mass
-    lean = min(M, bd.LEAN_BMI * H ** 2)
-    out = {}
-    for part in FAT_PARTS:
-        fat = (M - lean) * bd.EXTRA_SHARE.get(part, 0.0) + LEAN_FAT * lean * MASS_FRAC[part]
-        g = m.geom(w.p + part).id
-        r, hl = float(m.geom_size[g][0]), float(m.geom_size[g][1])
-        L = 2.0 * hl + 4.0 / 3.0 * r                       # length of the cylinder with the capsule's volume
-        v = fat / FAT_RHO
-        out[part] = r - float(np.sqrt(max(r * r - v / (np.pi * L), (0.3 * r) ** 2)))
-    return out
-
-
-def contact_mass(m, d, w, part: str, toward: np.ndarray) -> float:
-    """kg: the effective mass of wrestler `w` pushed at its `part` geom's surface point facing `toward` (unit,
-    world) along that direction: 1 / (J M^-1 J^T) for that body alone."""
-    import mujoco
-    g = m.geom(w.p + part).id
-    b = int(m.geom_bodyid[g])
-    p = d.geom_xpos[g] + toward * float(m.geom_size[g][0])
-    jacp = np.zeros((3, m.nv))
-    mujoco.mj_jac(m, d, jacp, None, p, b)
-    J = toward @ jacp
-    x = np.zeros(m.nv)
-    mujoco.mj_solveM(m, d, x.reshape(1, -1), J.reshape(1, -1))
-    return 1.0 / float(J @ x)
-
-
-def _fat_ref() -> dict:
-    """The median body's fat layers and contact masses (a median-median pair placed touching), cached."""
-    if not _FAT_REF:
-        lab = Lift("median", "median", opts={"drill": True, "dummy": "statue"})
-        lab.env.reset(seed=0)
-        lab._place(lab.env)
-        import mujoco
-        mujoco.mj_forward(lab.env.model, lab.env.data)
-        _FAT_REF.update(lab._fat_numbers())
-    return _FAT_REF
-
-
 # ---------------------------------------------------------------------- search
 def _search_pair(args):
     lifter, lifted, gens, pop, seed, x0, opts = args
@@ -581,10 +470,6 @@ def main():
                     help="B: the drill dummy's policy, or a statue holding its standing pose, hands open")
     ap.add_argument("--drill", action="store_true",
                     help="B as drills_advanced's unhelped lift statue (braced, anchored, no assist) and the drill's own end rules")
-    ap.add_argument("--plush", type=float, default=1.0,
-                    help="both wrestlers' belly and chest contacts this many times as soft and as deep (try-out)")
-    ap.add_argument("--fat-soft", action="store_true",
-                    help="each wrestler's belly and chest contacts as soft as their fat layer (the median's: the tissue table's)")
     ap.add_argument("--cma-seed", type=int, default=1, help="the search's first seed (pair i gets this + i)")
     ap.add_argument("--stage-set", default="", help="attr=value,... set on the stage (e.g. brace_spread=0)")
     ap.add_argument("--seeds", type=int, default=1, help="score each plan on this many starts (mean)")
@@ -595,8 +480,7 @@ def main():
                          "hands' share on the belt through the lift - 0.5 if I fall")
     a = ap.parse_args()
     use_set(a.set)
-    opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal, **({"plush": a.plush} if a.plush != 1.0 else {}),
-            **({"fat_soft": True} if a.fat_soft else {}),
+    opts = {"strength": a.strength, "dummy": a.dummy, "drill": a.drill, "goal": a.goal,
             **({"seeds": a.seeds} if a.seeds > 1 else {}), **({"warm_own": True} if a.warm_own else {}),
             **({"cma_seed": a.cma_seed} if a.cma_seed != 1 else {}),
             **({"stage_set": dict(kv.split("=", 1) for kv in a.stage_set.split(","))} if a.stage_set else {})}

@@ -370,13 +370,13 @@ def rest_abduction(m, prefix: str, nominal: dict[str, float], top: float = 1.2) 
 
 
 # ---------------------------------------------------------------------- soft bellies (docs/soft_belly.md)
-# `$SUMO_SOFT_BELLY` (2026-12-17, off by default; "1" wrestler A, "both" B too, as does $SUMO_B_NEW_BODY): each
+# `$SUMO_SOFT_BELLY` (2026-12-17; baked in 2026-12-19, "0" off; "1" wrestler A, "both" B too, as does $SUMO_B_NEW_BODY): each
 # wrestler's belly and chest contacts as soft as their own fat. MuJoCo's contact force is mass-normalised (at rest a
 # contact r deep holds F = k r / R, R ~ (1 - d) / d / m, k = 1 / (dmax tc zeta)^2), so the tissue table's one solref
 # made heavy bellies the stiffer ones. Here depth for a given force follows the fat layer h: with s = h / h_ref and m
 # the part's contact mass, width x s and timeconst x sqrt(s m / m_ref), from the median body's values, which the data
 # sets (two median bellies ~6 cm at 1 kN, firming at the abdomen's depth; the chest half the belly's give).
-_SOFT = os.environ.get("SUMO_SOFT_BELLY", "")
+_SOFT = baked.get("SUMO_SOFT_BELLY")
 FAT_RHO = 900.0        # kg/m^3
 LEAN_FAT = 0.12        # body fat share of the athletic man under the extra mass
 # the part's effective mass at its front, pushed straight in (measured 2026-12-17 on the eval and pNN bodies, both

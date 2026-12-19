@@ -1,4 +1,4 @@
-"""The new body's switches, baked in (2026-12-16; docs/body_change_checklist.md, docs/body_pipeline.md).
+"""The new body's switches, baked in (2026-12-16; soft bellies 2026-12-19, docs/soft_belly.md; docs/body_change_checklist.md, docs/body_pipeline.md).
 
 Each was an import-time `$SUMO_*` switch, off unless set; the new body (every one at the value below) trained
 through the run rung and drills_simple, so its values are now the code's: unset means today's value, and the
@@ -28,7 +28,9 @@ BAKED = {
     "SUMO_LEG_IK": ("1", "0"),                   # body_tune.HUMAN.leg_ik
     "SUMO_NECK_EXT": ("1", "0"),                 # body_tune.HUMAN ranges: the neck to 80 deg
     "SUMO_ARM_RESEED": ("1", "0"),               # body_tune.HUMAN.arm_reseed (baked on its own 2026-12-16, no trial)
-    "SUMO_SHIKIRI_TABLE": (os.path.join(_DATA, "shikiri_postures_newbody3.json"),
+    "SUMO_SOFT_BELLY": ("1", "0"),               # body_density.soft_belly: belly and chest as soft as their fat (2026-12-19)
+    # the soft bellies' table since 2026-12-19 (newbody3 from 2026-12-16 to then: those runs record it)
+    "SUMO_SHIKIRI_TABLE": (os.path.join(_DATA, "shikiri_postures_soft.json"),
                            os.path.join(_DATA, "shikiri_postures.json")),
     "SUMO_CROUCH_TABLE": (os.path.join(_DATA, "crouch_postures_new_body.json"),
                           os.path.join(_DATA, "crouch_postures.json")),
