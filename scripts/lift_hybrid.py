@@ -45,6 +45,11 @@ OUT_MAX = float(os.environ.get("LIFT_OUT_MAX", 0.12))
 # the drop (2026-12-19 overnight): median_v3's clean lifts kept the belt, so B's fall pulled A down on top; the ideal
 # lets go once the lift is clean and stays up. DROP_S of play after the release, UP its weight in the score
 DROP_S, UP = 1.5, 1.0
+# when A lets go. "clean": after CLEAN_S of clean lift (median_v4-v7). "gone" (the user, 2026-12-19): once B is past
+# recovering on their own (their capture point, velocity in, more than B_GONE m behind their own feet, away from me),
+# provided they have been off the clay LIFT_AIR s first (a lift, not a push over); then A must stay up DROP_S
+RELEASE = os.environ.get("LIFT_RELEASE", "clean")
+B_GONE, LIFT_AIR = 0.03, 0.1
 UP_HIP, UP_LEAN = 0.6, 60.0
 # the drop's own knobs (not the stage's): drop_wait s more of clean lift before letting go; drop_hold > 0.5: the plan
 # holds A's pelvis pitch at drop_pitch and asks the hips to drop_h x standing through the drop (else all the policy's)
@@ -141,6 +146,7 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
     release_t = None
     up = None
     low, bent = 9.0, 0.0
+    gone_max, air_pre = -9.0, None
     from sumo.wrestler import A_GRIP, A_PELVIS
     while True:
         a = np.array(env.drive(0, pol, obs), dtype=float)
@@ -196,16 +202,23 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         btip = float(np.degrees(np.arccos(np.clip(bc[2] / max(np.linalg.norm(bc), 1e-9), -1, 1))))
         is_air = ground_force(env, b_geoms) <= 0.0
         air += env.dt * is_air
+        if RELEASE == "gone":
+            gone = b_back(env)
+            gone_max = max(gone_max, gone)
+            if drop > 0 and release_t is None and air >= LIFT_AIR and gone > B_GONE:
+                release_t = env.t
+                air_pre = air
         planted = ground_force(env, a_rest) <= 0.0 and ground_force(env, a_feet) > 0.0
         if is_air and btip < B_TIP and planted and lean < UPRIGHT and over:
             run += env.dt
             if run >= CLEAN_S and clean_t is None:
                 clean_t = round(env.t, 2)
-            if drop > 0 and clean_t is not None and release_t is None and run >= CLEAN_S + dk["drop_wait"]:
+            if RELEASE == "clean" and drop > 0 and clean_t is not None and release_t is None and \
+                    run >= CLEAN_S + dk["drop_wait"]:
                 release_t = env.t
         else:
             run = 0.0
-            if drop > 0 and clean_t is not None and release_t is None:
+            if RELEASE == "clean" and drop > 0 and clean_t is not None and release_t is None:
                 release_t = env.t              # (the clean run broke before drop_wait: let go now)
         best = max(best, run)
         if release_t is None and (term or trunc or env.t >= until):
@@ -217,7 +230,10 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         env.end_recording()
         env.play_on = False
     return dict(seed=seed, weight=weight, clean=clean_t is not None, clean_t=clean_t, best_run=round(best, 3),
-                up=up, b_down=bool(env.fell(1)), up_hip_min=round(low, 3) if release_t else None,
+                up=up, b_down=bool(env.fell(1)), released=release_t is not None,
+                release_at=round(release_t, 2) if release_t else None, air_pre=round(air_pre, 2) if air_pre else None,
+                b_back_max=round(gone_max, 3),
+                drop_win=bool(release_t is not None and up and env.fell(1)), up_hip_min=round(low, 3) if release_t else None,
                 up_lean_max=round(bent, 1) if release_t else None,
                 air=round(air, 2), how=how, t=round(env.t, 2), plan_s=round(plan_on, 2),
                 rise=round(float(st.tracker.rise_peak), 3),
@@ -229,12 +245,40 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
 
 
 def score(rows_by_w):
+    if RELEASE == "gone":
+        return score_gone(rows_by_w)
     """per weight: clean share + PART x partial runs, and with the drop on, + UP x the share clean and still up"""
     s = 0.0
     for rows in rows_by_w:
         s += sum(r["clean"] for r in rows) / len(rows) + PART * sum(min(r["best_run"] / CLEAN_S, 1.0) for r in rows) / len(rows)
         s += UP * sum(bool(r.get("up")) for r in rows) / len(rows)
     return s
+
+
+def score_gone(rows_by_w):
+    """per weight: share of drop wins (lifted, let go once B is gone, A up, B down) + 0.3 x share let go (lifted and
+    gone) + PART x mean air time on the way (to LIFT_AIR x 2.5)"""
+    s = 0.0
+    for rows in rows_by_w:
+        n = len(rows)
+        s += sum(r["drop_win"] for r in rows) / n + 0.3 * sum(r["released"] for r in rows) / n
+        s += PART * sum(min((r["air_pre"] if r["released"] else min(r["air"], LIFT_AIR)) / (2.5 * LIFT_AIR), 1.0)
+                        for r in rows) / n
+    return s
+
+
+def b_back(env):
+    """How far B's capture point (their own CoM and velocity) is behind their own feet, away from me (m; < 0: not)."""
+    import numpy as np
+    import recover_probe as RP
+    d, A, B = env.data, env.me, env.opp
+    ca, cb, vb = d.subtree_com[A.b["pelvis"]], d.subtree_com[B.b["pelvis"]], d.subtree_linvel[B.b["pelvis"]]
+    u = (cb - ca)[:2]; u = u / max(np.linalg.norm(u), 1e-6)
+    corners = [c for f in B.foot_geoms for c in RP._sole_corners(env, int(f))]
+    floor = min(float(d.geom_xpos[int(f)][2]) for f in B.foot_geoms) - 0.03
+    om = np.sqrt(9.81 / max(float(cb[2]) - floor, 0.3))
+    cp = cb[:2] + vb[:2] / om
+    return float(cp @ u) - max(float(np.asarray(c) @ u) for c in corners)
 
 
 def _init(model, height, bodies=None):
@@ -250,7 +294,10 @@ def _eval(job):
     for w in weights:
         rows = [episode(_W["env"], _W["pol"], knobs, w, s, _W["height"]) for s in seeds]
         out.append(rows)
-        if not any(r["clean"] for r in rows) and max(r["best_run"] for r in rows) < 0.1 * CLEAN_S:
+        if RELEASE == "gone":
+            if not any(r["released"] for r in rows) and max(r["air"] for r in rows) < 0.25 * LIFT_AIR:
+                break
+        elif not any(r["clean"] for r in rows) and max(r["best_run"] for r in rows) < 0.1 * CLEAN_S:
             break
     return score(out), out
 
@@ -272,13 +319,17 @@ def main():
     ap.add_argument("--sigma", type=float, default=0.25)
     ap.add_argument("--procs", type=int, default=6)
     ap.add_argument("--warm", default=None, metavar="NAME", help="--search: start from that search's best.json")
+    ap.add_argument("--release", choices=["clean", "gone"], default=None, help="when A lets go (default RELEASE)")
     ap.add_argument("--out-max", type=float, default=None, help="the balance cut (default OUT_MAX)")
     ap.add_argument("--bodies", default=None, help="lifter:lifted, lift_lab names or pNN (default: median both)")
     ap.add_argument("--plan", default=None, metavar="NAME", help="--record: that search's best plan (default: NAME's own)")
     ap.add_argument("--set", default="", help="--track: knobs, e.g. lift_bal=1,lift_sink_h=0.7")
     args = ap.parse_args()
+    global RELEASE, OUT_MAX
+    if args.release:
+        RELEASE = args.release
+        os.environ["LIFT_RELEASE"] = args.release
     if args.out_max is not None:
-        global OUT_MAX
         OUT_MAX = args.out_max
         os.environ["LIFT_OUT_MAX"] = str(args.out_max)    # (spawned search workers)
     import numpy as np
@@ -303,10 +354,12 @@ def main():
         for w in weights:
             for i in range(args.n):
                 r = episode(env, pol, best["knobs"], w, args.seed0 + 500 + i, best.get("height", args.height))
-                name = f"w{int(round(w * 100)):03d}_s{args.seed0 + 500 + i}_{'pass' if r['clean'] else 'fail'}_{r['how']}.json"
+                ok = r["drop_win"] if RELEASE == "gone" else r["clean"]
+                name = f"w{int(round(w * 100)):03d}_s{args.seed0 + 500 + i}_{'pass' if ok else 'fail'}_{r['how']}.json"
                 export_replay(env, env.frames, os.path.join(rdir, name),
-                              {"stage": "drills_advanced", "success": r["clean"], "seed": r["seed"],
-                               "note": f"hybrid lift, B at {w:.0%}: {r['how']}, clean {r['clean_t']}, best run {r['best_run']} s"})
+                              {"stage": "drills_advanced", "success": ok, "seed": r["seed"],
+                               "note": f"hybrid lift, B at {w:.0%}: {r['how']}, clean {r['clean_t']}, best run "
+                                       f"{r['best_run']} s, let go at {r['release_at']}, A up {r['up']}"})
                 print(json.dumps(r), flush=True)
         return
 
