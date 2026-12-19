@@ -127,7 +127,8 @@ var _paths := {}               # "from>to" -> [parts on the way], within MAX_HOP
 var _was_on := {}              # part -> whether last update set anything
 var _t0 := 0.0                 # record(): the clock at sample 0
 var _uses_skin := {}           # Shader -> has skin_count
-var others: Array = []         # the other wrestlers' Skins (link()), whose parts press into this one's
+var others: Array = []         # the other wrestlers' Skins (link()), whose parts press into this one's, as WeakRefs:
+                               # held outright, two linked Skins kept each other (and their materials) alive for good
 var _squash_on := {}           # part -> whether last update set any squash
 
 
@@ -215,7 +216,7 @@ static func link(all: Array) -> void:
 		if arg.begins_with("--squash="):
 			squash = arg.get_slice("=", 1) != "0"
 	for sk in all:
-		sk.others = all.filter(func(o): return o != sk)
+		sk.others = all.filter(func(o): return o != sk).map(func(o): return weakref(o))
 
 
 func reset() -> void:
@@ -404,7 +405,10 @@ func _squashes(part: String) -> Array:
 		if not q in skip:
 			for sh in _shapes[q]:
 				firm.append([sh, false])
-	for o in others:
+	for w in others:
+		var o = w.get_ref()
+		if o == null:
+			continue
 		for q in o._shapes:
 			for sh in o._shapes[q]:
 				firm.append([sh, q in SQUASH])

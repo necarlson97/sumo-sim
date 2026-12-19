@@ -62,6 +62,10 @@ The gate block shows the goal on screen's episode type alone ("0 random": the wh
 live.py to draw wrestler A only in that body's region (live_goal.json "body", `SumoEnv.set_body_weights`; meta
 "body_req", "body_region").
 Clicking or dragging the viewer's progress bar scrubs (paused while held, playing on after if it was).
+`-- --replay=F --reload-bench=N` (`reload_bench.gd`) loads a replay N times as live mode does and prints object
+counts and video memory every 10 loads, with any node's or script static's Array / Dictionary that grew: a climb is
+a leak (until 2026-12-19 two linked `Skin`s kept each other alive, ~200 objects an episode, and a long live session
+ran out of RIDs and crashed).
 In `--live` mode, S (or the button under the progress bar) keeps the replay on screen:
 a byte copy to `replays/saved_<stage>_<goal>_<pass|fail>_<YYYYMMDD_HHMMSS>.json`, which
 O and `--replay=` then find; its path is copied to the clipboard.

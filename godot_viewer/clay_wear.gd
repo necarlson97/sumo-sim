@@ -198,6 +198,8 @@ static func marks_of_file(path: String) -> Array:
 	var m: Array = []
 	if data is Dictionary and DohyoShape.in_replay(data) and data.has("frames"):
 		m = marks_of(data)
+	if _cache.size() >= 16:
+		_cache.clear()     # (live mode: every episode's live.json is a new key)
 	_cache[key] = m
 	return m
 

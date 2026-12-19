@@ -37,6 +37,7 @@ const MSDF_PX_RANGE := 16       # distance-field fonts' range (px in their atlas
 
 static var _fonts := {}
 static var _materials := {}
+const MATERIALS_MAX := 256     # toon()'s cache is emptied past this many
 static var _shaders := {}
 static var _theme: Theme
 
@@ -144,6 +145,8 @@ static func shader(name: String) -> Shader:
 static func toon(c: Color, outline_width := 0.010, body := false) -> ShaderMaterial:
 	var key := "%s/%.4f/%s/%s" % [c.to_html(), outline_width, body, body and ink_route]
 	if not _materials.has(key):
+		if _materials.size() >= MATERIALS_MAX:
+			_materials.clear()     # (live mode: every body-randomized episode brings new colours; parts keep theirs)
 		var m := ShaderMaterial.new()
 		m.shader = shader("toon")
 		m.set_shader_parameter("albedo", c)

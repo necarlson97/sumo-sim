@@ -279,7 +279,11 @@ func _ready() -> void:
 			var bench: Node = load("res://gpu_bench.gd").new()
 			bench.seconds = float(arg.get_slice("=", 1))
 			add_child(bench)
-		if arg.begins_with("--sky-watch="):      # the sky flicker diagnostic (sky_watch.gd)
+		if arg.begins_with("--reload-bench="):  # load the replay again N times, counting what's left behind
+			var rb: Node = load("res://reload_bench.gd").new()
+			rb.loads = int(arg.get_slice("=", 1))
+			add_child(rb)
+		if arg.begins_with("--sky-watch="):     # the sky flicker diagnostic (sky_watch.gd)
 			var sw := Node.new()
 			sw.set_script(load("res://sky_watch.gd"))
 			var parts := arg.substr(12).split(",")
@@ -432,7 +436,7 @@ func _apply_snip(user_args: PackedStringArray) -> void:
 const SNIP_OWN := ["--replay=", "--live", "--open", "--shot=", "--at=", "--view=", "--size=", "--yaw=",
 	"--pitch=", "--dist=", "--look=", "--cards=", "--venue=", "--clean", "--extra-clean",
 	"--reach=", "--crowd=", "--sagari=", "--tear-sagari=", "--snip=", "--crop=", "--stamp",
-	"--sheet", "--events", "--hover=", "--gate=", "--gpu-bench=", "--sky-watch=", "--snip-test="]
+	"--sheet", "--events", "--hover=", "--gate=", "--gpu-bench=", "--reload-bench=", "--sky-watch=", "--snip-test="]
 
 
 ## What snip.gd saves with a snip (see its header): enough to render the same
