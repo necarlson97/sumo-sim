@@ -2290,5 +2290,7 @@ Measured and then taken out (rule: docs/hand_holds.md "Don't: springs on the bod
 pelvis in helped episodes. From first touch (all episode, it held the walk in back), with the statue, the help won
 19 of 30 (13 tsukitaoshi; `runs/probe/strike_abrace_statue_touch`). Against the dummy policy it won 4: B pulled A
 down. That says what the help lacks is A's balance while its arms are taken. It is not a help to adopt: the
-wrestler would learn to hang on the spring. Something within the rules that keeps helped A up is still open, e.g.
-a stance or leg label.
+wrestler would learn to hang on the spring. Something within the rules that keeps helped A up is still open. A
+neutral stance carried out with the arms (feet under the hips, no walk, head target and pelvis at 0, hips as asked
+or lowered by half) made it worse against the statue: 0 and 1 of 30, every other episode a fall. The policy's own
+leg actions are what keep it up at all (`runs/probe/strike_stance_statue_h*`).
