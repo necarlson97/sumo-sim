@@ -545,6 +545,23 @@ class Drills(ShikiriStart, OpponentStage):
     # hold, and the sticky belt latching only free hands (no moving a flesh hold: the hand lets go, goes round)
     belt_side = os.environ.get("SUMO_BELT_SIDE", "") not in ("", "0")
     _belt_side = None
+    # lift's drop (`lift_drop`, $SUMO_LIFT_DROP until its A/B; 2026-12-19, runs/lift_hybrid/OVERNIGHT.md): the drill
+    # teaches lift, let go, stay up. A lift finish (B down or out, `_fits`) no longer ends the episode, nor does the
+    # air time alone (`_lifted`): A has to stay up `lift_drop_s` more (only feet on the clay, hips over
+    # `lift_drop_hip` x standing, trunk within `lift_drop_lean` deg; lying on B is down too), else it is a loss. And
+    # the lift script lets go (grips -1, carried out helped, a label unhelped) once B is past recovering: lifted
+    # (`_b_lifted`) and their own capture point more than `lift_drop_gone` m behind their own feet, away from me.
+    # Why: after the share fix (fafcf8f) the policy won lift 46-48 of 48 by diving onto B (trunk 60-84 deg, no legs);
+    # the hybrid search found arm plans that lift, but after letting go the policy walks after B and falls on them
+    # (1 of 24 up, runs/lift_hybrid/v6_gone): staying up has to be paid
+    lift_drop = os.environ.get("SUMO_LIFT_DROP", "") not in ("", "0")
+    lift_drop_s = 1.0                # s
+    lift_drop_hip = 0.6
+    lift_drop_lean = 60.0            # deg
+    lift_drop_gone = 0.03            # m
+    _drop_down_t = None
+    _drop_kim = None
+    _drop_gone_t = None
     # the standing dummies told to stand still (`dummy_still`, $SUMO_DUMMY_STILL until judged; 2026-12-16): B's
     # command in the episodes it stands in (push, strike, pull_still, own, the belt's sturdy stand) was all zero,
     # which stand_perturbed's own dummy read as "stand" but a dummy that has learned drills reads as an own
@@ -1979,6 +1996,25 @@ class Drills(ShikiriStart, OpponentStage):
         self._now = env.t
         self._shikiri_info(info)
         lifted = not me_lost and self._lifted()
+        drop_win = False
+        if self.lift_drop and self.ep_type == "lift":
+            # (`lift_drop`): a lift finish opens the stay-up window; the episode ends at its close (a win) or
+            # when A goes down in it (a loss)
+            lifted = False
+            if self._drop_down_t is None and b_lost and not me_lost:
+                kim0, feats0 = kimarite.classify(env, 0)
+                if self._fits(kim0, feats0):
+                    self._drop_down_t, self._drop_kim = env.t, (kim0, feats0)
+            if self._drop_down_t is not None:
+                info["drop_t"] = round(env.t - self._drop_down_t, 3)
+                if not me_lost and not self._drop_up(env):
+                    me_lost = True
+                    info["drop_fell"] = True
+                if not me_lost:
+                    if env.t - self._drop_down_t < self.lift_drop_s:
+                        b_lost = False             # (the window runs on)
+                    else:
+                        drop_win = True
         if me_lost or b_lost or lifted:
             info.update(self.tracker.descriptors(env.t))
             info["hands_on"] = self._hands_on_steps / max(self._steps, 1)
@@ -1991,8 +2027,12 @@ class Drills(ShikiriStart, OpponentStage):
                 r = -(self.win_bonus + self._rest(env, self._stay_pay()))
                 info.update(win=False, loss=True, foul=bool(env.fouled(0)), stall=stalled)
             else:
-                kim, feats = kimarite.classify(env, 0) if b_lost else (None, {})
-                win = self._fits(kim, feats)
+                if drop_win:
+                    (kim, feats), win = self._drop_kim, True
+                    info["dropped"] = True
+                else:
+                    kim, feats = kimarite.classify(env, 0) if b_lost else (None, {})
+                    win = self._fits(kim, feats)
                 if lifted:
                     info["lifted"] = True
                 off = 1.0 if self.ep_type in self.off_slot_kept else float(self.off_slot_rest)
@@ -2550,6 +2590,7 @@ class DrillsAll(Drills):
         self._lift_legs = False
         self._b_off, self._caught_t, self._catches, self._off_t = False, None, 0, 0.0
         self._plan_start = False
+        self._drop_down_t = self._drop_kim = self._drop_gone_t = None
         if self.ep_type == "lift":
             self._lift_statue = bool(rng.random() >= float(clip(self.lift_active, 0.0, 1.0)))
             if self._lift_statue and self.lift_legs > 0.0:      # (drawn only when on: the stream stays as before)
@@ -2581,6 +2622,13 @@ class DrillsAll(Drills):
         prior = self._lift_prior(env, out) if self.lift_script else self._plan_prior(env, out)
         if prior is None:
             return out
+        if self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env)):
+            # (`lift_drop`): B is past recovering: the script lets go and leaves the rest to me
+            from ..wrestler import A_GRIP
+            if self._drop_gone_t is None:
+                self._drop_gone_t = env.t
+            prior[:] = np.nan
+            prior[A_GRIP] = -1.0
         if self._helped:
             out = self.apply_help(env, out, prior, 1.0, full=True, src="lift")
             self.steering = 1.0
@@ -2822,6 +2870,34 @@ class DrillsAll(Drills):
 
     def _lifted(self) -> bool:
         return self.ep_type == "lift" and self.tracker.t_air >= self.lift_win_air
+
+    def _drop_up(self, env) -> bool:
+        """(`lift_drop`) A still up: hips over lift_drop_hip x standing, trunk within lift_drop_lean deg."""
+        d, w = env.data, env.me
+        ch = d.xpos[w.b["chest"]] - d.xpos[w.b["pelvis"]]
+        lean = float(np.degrees(np.arccos(clip(ch[2] / max(float(norm(ch)), 1e-9), -1.0, 1.0))))
+        hip = float(d.xpos[w.b["pelvis"]][2]) / pelvis_height(w.k, w.mods)
+        return hip >= self.lift_drop_hip and lean <= self.lift_drop_lean
+
+    def _b_gone(self, env) -> bool:
+        """(`lift_drop`) B lifted (`_b_lifted`) and past recovering: their own capture point more than
+        lift_drop_gone m behind their own feet, away from me."""
+        if not self._b_lifted():
+            return False
+        d, m, A, B = env.data, env.model, env.me, env.opp
+        cb, vb = d.subtree_com[B.b["pelvis"]], d.subtree_linvel[B.b["pelvis"]]
+        u = (cb - d.subtree_com[A.b["pelvis"]])[:2]
+        u = u / max(float(norm(u)), 1e-6)
+        back, floor = -1e9, 1e9
+        for g in B.foot_geoms:
+            g = int(g)
+            c, R, h = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3), m.geom_size[g]
+            floor = min(floor, float(c[2]) - 0.03)
+            for sx in (-1.0, 1.0):
+                for sy in (-1.0, 1.0):
+                    back = max(back, float((c + R @ np.array([sx * h[0], sy * h[1], 0.0]))[:2] @ u))
+        om = np.sqrt(9.81 / max(float(cb[2]) - floor, 0.3))
+        return float((cb[:2] + vb[:2] / om) @ u) - back > self.lift_drop_gone
 
     def _fits(self, kim, feats) -> bool:
         if self.ep_type == "lift":       # (see `lift_win_air`, `lift_win_rise`)
