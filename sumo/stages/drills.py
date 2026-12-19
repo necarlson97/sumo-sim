@@ -2526,7 +2526,7 @@ class DrillsAll(Drills):
     # seeds 7000-7023) every episode over by 1.5-2.6 s, helped ones too, 4 of 24 helped with the blows in by then
     strike_brace = 1.0
     # `$SUMO_STRIKE_A_BRACE` K (2026-12-19, off: 0): helped strike braces me too, B's strike brace at K on my pelvis
-    # (`_brace_me`), all episode. Helped, the new body fell onto B before landing the blows whatever the arms did
+    # (`_brace_me`), from first touch. Helped, the new body fell onto B before landing the blows whatever the arms did
     # (docs/experiments.md "Why can't strike's help win on the new body?"): braced at 1, 7 falls in 30 against 26
     strike_a_brace = float(os.environ.get("SUMO_STRIKE_A_BRACE", "") or 0.0)
     # `$SUMO_STRIKE_STATUE` (2026-12-19, off): strike's standing B is the statue (`stand_statue`: its pose held, hands
@@ -3137,8 +3137,8 @@ class DrillsAll(Drills):
             if k > 0.0:
                 self._brace(env, self.strike_brace * k, lean_range=self.strike_brace_lean, cap=self.strike_brace_max)
                 self._anchor(env, self.strike_brace * k)
-        if self.strike_a_brace > 0.0 and self.ep_type == "strike" and self._helped:
-            self._brace_me(env, self.strike_a_brace)
+        if self.strike_a_brace > 0.0 and self.ep_type == "strike" and self._helped and self.tracker.t_contact > 0.0:
+            self._brace_me(env, self.strike_a_brace)     # (from first touch: before it, it held the walk in back)
         if self.ep_type == "lift" and self._lift_statue and not self._helped and self.lift_braced:
             self._brace(env)
         if self.ep_type == "lift" and self._lift_statue and self.lift_anchor > 0.0:
