@@ -49,6 +49,7 @@ def pin_environment() -> None:
         del os.environ[k]
     os.environ.update(switches)
     os.environ["SUMO_WRESTLER"] = "median"
+    os.environ["SUMO_SWITCHES_FIXED"] = "1"       # (sumo/__init__.py: no ladder switches filled in)
     os.environ["SUMO_POLICY_DIR"] = PIN_DIR     # every B a stage looks up (stages.find_policy), here and in subprocesses
 
 

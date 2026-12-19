@@ -192,6 +192,7 @@ def env_for(switches: dict, wrestler: str | None = None) -> dict:
     for k in switch_names():
         env[k] = ""
     env.update({k: str(v) for k, v in switches.items()})
+    env["SUMO_SWITCHES_FIXED"] = "1"                 # exactly these (sumo/__init__.py)
     if wrestler:
         env["SUMO_WRESTLER"] = wrestler
     return env

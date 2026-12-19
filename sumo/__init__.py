@@ -12,3 +12,33 @@ import os as _os
 _os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 _opt_out()
+
+# The ladder's $SUMO_* switches (runs/ab_queue/switches.json, the one place they are kept) for any process that
+# didn't set its own (2026-12-19): probes, labs, the showcase, gate replays, ... see the body and opponent the
+# ladder trains on (B on the new body, B's dummies) with nothing to keep in step by hand. A variable already in
+# the environment wins ("0" or "" too); a process that sets its switches on purpose (golden.pin_environment,
+# live.py's replays of a run under its own) sets $SUMO_SWITCHES_FIXED and gets none. A/B arms and the ladder's
+# launcher set every switch, so this fills nothing in for them. Read before any body module, which read
+# their switches at import.
+FIXED = "SUMO_SWITCHES_FIXED"
+LADDER_SWITCHES = {}
+
+
+def _ladder_switches() -> None:
+    if _os.environ.get(FIXED, "") not in ("", "0"):
+        return
+    import json
+    path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                         "runs", "ab_queue", "switches.json")
+    try:
+        with open(path) as f:
+            sw = json.load(f)
+    except (OSError, ValueError):
+        return
+    for k, v in sw.items():
+        if k not in _os.environ:
+            _os.environ[k] = str(v)
+            LADDER_SWITCHES[k] = str(v)
+
+
+_ladder_switches()

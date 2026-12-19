@@ -46,13 +46,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-# The ladder's body by default: its $SUMO_* switches (runs/ab_queue/switches.json), read before any sumo
-# import since body modules read them at import; a variable already set in the environment wins.
-_SW = os.path.join(ROOT, "runs", "ab_queue", "switches.json")
-if os.path.exists(_SW):
-    with open(_SW) as _fh:
-        for _k, _v in json.load(_fh).items():
-            os.environ.setdefault(_k, str(_v))
+# The ladder's body by default: importing sumo fills in its $SUMO_* switches (sumo/__init__.py).
 
 OUT =os.path.join(ROOT, "runs", "lift_lab", "core")
 BEST = os.path.join(OUT, "best.json")

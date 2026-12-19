@@ -44,12 +44,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_SW = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runs", "ab_queue", "switches.json")
-if os.path.exists(_SW):                 # the ladder's body (its $SUMO_* switches; the environment's own win)
-    with open(_SW) as _fh:
-        for _k, _v in json.load(_fh).items():
-            os.environ.setdefault(_k, str(_v))
-import sumo  # noqa: E402,F401  (full speed on Windows)
+import sumo  # noqa: E402,F401  (full speed on Windows; the ladder's body: its switches, sumo/__init__.py)
 import mujoco  # noqa: E402
 
 from sumo import choreo_curves as cc  # noqa: E402

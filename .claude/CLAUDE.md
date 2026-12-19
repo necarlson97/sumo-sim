@@ -879,6 +879,10 @@ too. Don't pin affinity: P-cores only measured ~10% slower than all 16. A new he
 that doesn't import `sumo` should `import sumo` first. Measurements, and how to tell a running
 job is throttled (per-core load; Windows 10 can't read the state back): `docs/cpu_cores.md`,
 `scripts\core_check.py`.
+Importing `sumo` also fills in the ladder's `$SUMO_*` switches (`runs/ab_queue/switches.json`; `sumo/__init__.py`) where the
+environment has none, so every probe, lab, showcase and gate replay sees the ladder's body and opponent (B's new body, its
+dummies) with nothing kept by hand; a variable already set wins, and `$SUMO_SWITCHES_FIXED=1` (the goldens, live.py's
+replays under a run's own switches, A/B arms) turns it off.
 Importing `sumo` also sets `OPENBLAS_NUM_THREADS=1` (unless already set) before numpy loads: OpenBLAS
 otherwise commits ~490 MB a process for 16 threads' buffers, ~12.5 GB over an A/B's 26 training
 processes, and running out of commit crashed both leg_ik arms (2026-12-14). Env steps measured

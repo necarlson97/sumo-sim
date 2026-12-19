@@ -205,6 +205,7 @@ def supervise(args) -> None:
         env = {k: v for k, v in os.environ.items() if k not in names}
         env.update(want)
         env[CHILD] = me
+        env["SUMO_SWITCHES_FIXED"] = "1"              # the run's own switches only (sumo/__init__.py)
         print(f"{time.strftime('%H:%M:%S')}  playing {run or '(no run yet)'} under "
               f"{' '.join(f'{k}={v}' for k, v in want.items()) or 'no switches'}", flush=True)
         code = subprocess.call([sys.executable, "-u", os.path.abspath(__file__)] + sys.argv[1:], env=env)
