@@ -80,7 +80,10 @@ def _num(v: str):
     try:
         return float(v)
     except ValueError:
-        return v
+        pass
+    if "+" in v:                # a tuple of names, e.g. strike_kinds=swing+jab (one: "swing+")
+        return tuple(x for x in v.split("+") if x)
+    return v
 
 
 _env = _pol = _bodies = None
