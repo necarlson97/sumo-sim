@@ -2282,6 +2282,10 @@ helped, at the gate's dials (`probe.py --goal strike --unassisted --helped on --
   ~2.0) cancelled the standing pay. A full blow paid +0.3 (`style` 0.3). Both changed through switches from ik_cap's
   phase 2 on (`$SUMO_DRILL_HEAD_ALLOW=2.0`, `$SUMO_STRIKE_PAY_FULL=1`, 2de50fd).
 
-Open, for a decision: strike's B as the statue (it falls once the brace lets go), and something that keeps
-helped A up long enough to land the blows (a brace for A in helped episodes, fading with the hand-hold, as B's
-is), so that the help wins again.
+Both built behind switches, off (ddf0686), for a decision:
+- `$SUMO_STRIKE_STATUE`: strike's standing B is the statue. A statue falls once its brace lets go. This makes the
+  gate's B a statue too.
+- `$SUMO_STRIKE_A_BRACE` K: in helped strike, A gets B's strike brace on its own pelvis.
+
+Helped, with both: 12 wins of 30, 0 falls and 14 stalls (`runs/probe/strike_abrace_statue`). A braced but B the
+dummy policy: 3 wins, 7 falls, and B pulled A down in 12 (`runs/probe/strike_abrace`). Live today: 1 win, 26 falls.
