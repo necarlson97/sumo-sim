@@ -517,8 +517,13 @@ class Drills(ShikiriStart, OpponentStage):
     # point rises toward me while my grips pull (strategies.SlotTracker._moved; yank_now >= YANK_REARM), x the free
     # share, up to `pull_move_cap` m an episode: a pull that moves them pays, a yank that leaves them standing doesn't
     # pull's B the runner (True, since 2026-12-07), or (False, probes only for now) goto_opponent's dummy walking in
-    # as push's advancing B: a B that leans into the walk, for the pull to have forward weight to take
+    # as push's advancing B: a B that leans into the walk, for the pull to have forward weight to take.
+    # `pull_runner_share` of pull's episodes (not pull_still's) keep the runner, the rest goto_opponent's dummy
+    # (DrillsAll 0.5 since 2026-12-19, runs/probe/pull_leanb: at the gate's full strength the runner won 2-4 of 48
+    # helped or not, every help tried; the leaning B 8 unhelped, 11 helped with the yank, real hikiotoshi; it
+    # also drives A back to the bales far more, 35-40 falls of 48, the half it costs)
     pull_runner = True
+    pull_runner_share = 1.0
     pull_free_tau = 0.0              # s
     pull_move_w = 0.0                # per metre
     pull_move_cap = 1.0              # m
@@ -598,6 +603,7 @@ class Drills(ShikiriStart, OpponentStage):
     # probe only (2026-12-16): the standing dummy as a statue (its pose held, hands open, as lift's), to tell B's body
     # from its policy
     stand_statue = False
+    strike_statue = False            # (DrillsAll's switch; here so drills_simple has it too)
     # belt's B: `belt_stand_stage` (a stage name, "": the stage's own opponent, stand_perturbed) stands in
     # the standing belt episodes, and with `belt_adv_stop` (1: on) an advancing B stops walking once we
     # have touched and stands with it (no stage: the stage's own). stand_perturbed's B went over within
@@ -1540,7 +1546,11 @@ class Drills(ShikiriStart, OpponentStage):
                 env.opp.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
         self._pull_run, self._give, self._back_paid = False, 0.0, 0.0
         self._move_paid = 0.0
-        if self.slot == "pull" and self.pull_runner:         # pull's B the runner
+        runner = self.slot == "pull" and self.pull_runner
+        if runner and self.pull_runner_share < 1.0 and self.ep_type not in self.still_types:
+            runner = bool(rng.random() < self.pull_runner_share)
+        self.pull_leaner = self.slot == "pull" and not runner
+        if runner:                                           # pull's B the runner
             self._load_runner()
             if self._runner_policy is not None:
                 from ..body_tune import HUMAN
@@ -2043,6 +2053,8 @@ class Drills(ShikiriStart, OpponentStage):
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
         b_lost = env.fell(1) or env.events["out_of_ring"][1]
         info = {"slot": self.ep_type, "advancing": float(self._advancing)}
+        if self.slot == "pull":
+            info["pull_leaner"] = bool(getattr(self, "pull_leaner", False))
         stalled = False
         if self.stall_after > 0.0 and self.slot not in self.stall_exempt and not (me_lost or b_lost):
             stalled = self._stalled(env)
@@ -2301,6 +2313,7 @@ class DrillsAll(Drills):
     # pull sat at 1 of 15 on the gate (the user's rule for a failing rung)
     pull_free_tau = 0.3
     pull_move_w = 10.0
+    pull_runner_share = 0.5          # half of pull's B the runner, half goto_opponent's leaning dummy (Drills)
     low_share = 0.3
     # off-slot finishes pay nothing more (since 2026-11-23) but in push and own. Gate replays
     # (latest at 20M, 120 episodes): whatever the slot, the policy walked in and knocked B over
