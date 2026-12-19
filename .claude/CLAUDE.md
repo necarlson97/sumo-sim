@@ -51,7 +51,7 @@ hourglass evals only, a skull nothing, a stopped clock a hung trainer. Clicking 
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;
 clicking the climbing rung goes back (live_goal.json "stage"; meta "own_stage", "past_rung").
-The rungs that can be clicked (off the ladder too) are buttons, boxed on hover; the footer's key hints and live goals (number keys, L, K, the
+The rungs that can be clicked (off the ladder too) are buttons, boxed on hover; the footer's key hints and live goals (number keys, L, K, D, the
 past rung shown) are buttons too (`footer_chip.gd`, in flows that wrap with the window: each presses its key);
 what was asked for spins a throbber (`throbber.gd`) until its episode arrives.
 The goal buttons are progress bars (`footer_chip.gd` `set_progress`, `replay_viewer.gd` `_goal_progress`; on the
@@ -61,6 +61,10 @@ The gate block shows the goal on screen's episode type alone ("0 random": the wh
 `_typed_eval`). On a body-randomized rung its test bodies are buttons too, "A" (all, the default) first: one asks
 live.py to draw wrestler A only in that body's region (live_goal.json "body", `SumoEnv.set_body_weights`; meta
 "body_req", "body_region").
+D cycles the difficulty (live_goal.json "difficulty"): every episode type at the stage's dials at 100% (their
+tops, as the gate plays them: pull's B at full strength with no give, no hand-hold drawn), at 0%, or as drawn; the replay's meta
+"difficulty_req" says what was asked and "dials" what the episode ran at (the chip's tooltip lists them). B's 82% flex
+and wobbly knees in a pull drill are these dials (`strength`, `pull_give`), not the help (K).
 Clicking or dragging the viewer's progress bar scrubs (paused while held, playing on after if it was).
 `-- --replay=F --reload-bench=N` (`reload_bench.gd`) loads a replay N times as live mode does and prints object
 counts and video memory every 10 loads, with any node's or script static's Array / Dictionary that grew: a climb is

@@ -139,7 +139,7 @@ extends Node3D
 ##                     would stop the body), toes along their heading, from the
 ##                     replay's "faces" "balance" rows, fading in as the capture
 ##                     point strays from the centre of pressure (unbalanced);
-##                     the wrestler's colour
+##                     the wrestler's colour; not a drill's dummy's, but for pull's (pull, pull_still)
 ##   winner            the gunbai over the winner's head, with the guessed
 ##                     kimarite ("Yorikiri?") above it in the winner's colour
 ##                     (the ? because the guess can be wrong)
@@ -363,9 +363,12 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		feet[f["prefix"]] = f.get("feet", [])
 	for p in prefixes:
 		_add_foot_slides(p, feet.get(p, []))
+	# a drill's dummy has none, but for pull's (pull, pull_still), whose drawing forward over its feet is the point
+	var help_meta = data.get("drill_help")
+	var pull_drill: bool = help_meta is Dictionary and str(help_meta.get("type", "")) in ["pull", "pull_still"]
 	for f in data.get("faces", []):
 		var cp := str(f["prefix"])
-		if cp in prefixes and not Style.is_prop(data, cp):
+		if cp in prefixes and (not Style.is_prop(data, cp) or pull_drill):
 			_add_capture(data, cp, f.get("balance", []), f.get("feet", []), colour.call(cp))
 	_add_trips(data, events, colour)
 	for p in prefixes:

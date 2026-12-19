@@ -21,10 +21,17 @@ extends Node3D
 ##             a paper-white track the whole length, filled from the bottom in B's own colour by the
 ##             share of strength taken off its giving muscles (row "weak"; 1 fills it: no
 ##             muscle left, and replays before 2026-12-16, which only said that it was)
+##   pull      pull / pull_still: an arrow from each hold on B toward A, flat along the ground's
+##             direction, as long and wide as that hand's pull on B (row "pull": minus the grip's force
+##             on A's hand along B -> A, what the yank reward and the pull assist measure), in A's
+##             colour (solid, and wide enough that its paper edge never outweighs it: a pale or thin one read as
+##             white, as the help's marks); the pull assist's push on top of it
+##             dashed in the robe colour, stacked on the arrow's end (dashed: help, whatever A's colour);
+##             each fresh pull (the tracker's count going up) bursts a ring of ticks at the hold
 ## The verdict's thumbs (event_icons.gd `helped`) also come from here: `helped`.
 ##
 ## From the replay's "drill_help" (sumo/replay.py): {helped, type, b_head, knees, b_weight,
-## rows (per frame null or {sticky, belt, lift, beat, weak}), charge}.
+## rows (per frame null or {sticky, belt, lift, beat, weak, pull}), charge}.
 
 const Style = preload("res://style.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
@@ -55,6 +62,14 @@ const WOBBLE_W := 0.02        # m, its stroke
 const WOBBLE_OFF := 0.13      # m either side of the knee, along the screen
 const WOBBLE_HZ := 0.6        # waves a second
 const WOBBLE_FILL_L := 0.6    # the fill no lighter than this OKLab L (pale prop greys darkened), so it reads
+const PULL_LEN := 0.8         # m of arrow per B's weight of pull (a counted pull, ~0.16 x A's weight, ~0.15 m)
+const PULL_MAX := 0.9         # m: the longest arrow (own and assist together)
+const PULL_MIN := 20.0        # N: a hold pulling less draws no arrow
+const PULL_W := Vector2(0.024, 0.04)   # m stroke: a light pull / one of B's weight (2 x EDGE at least)
+const PULL_HEAD := 0.045      # m, the arrowhead's barbs
+const PULL_DASH := Vector2(0.05, 0.035)   # m dash, gap of the assist's part
+const PULL_BURST := 0.35      # s a fresh pull's ring of ticks lasts
+const PULL_BURST_R := Vector2(0.05, 0.13)   # m: the ticks' ring at its start / end
 
 var dt := 0.02
 var helped := false
@@ -81,6 +96,7 @@ var _label: Label3D
 var _chev: MeshInstance3D
 var _chev_k := PackedFloat32Array()   # per frame, the chevrons' size share (0: none), eased
 var _any_lift := false
+var _pull_t := PackedFloat32Array()   # the replay times of each fresh pull (the "pull" rows' count going up)
 
 
 ## False if the replay has no drill helpers (then nothing is built). `a_prefix` is
@@ -124,6 +140,7 @@ func setup(data: Dictionary, bodies: Array, colour: Color, a_prefix: String, b_t
 	_world_mat = _material(true)
 	_world_mat.render_priority = 0
 	_ease_lift()
+	_find_pulls()
 	var art := EventIcons._material("chevrons")
 	if art != null and _head != null and _any_lift:
 		_chev = MeshInstance3D.new()
@@ -214,6 +231,8 @@ func update(t: float) -> void:
 			_draw_beat(over, r["beat"], cam)
 		if r.has("weak"):
 			_draw_weak(over, float(r["weak"]), t, cam)
+		if r.has("pull"):
+			_draw_pull(over, r["pull"], t, cam)
 	if not floor_tris.is_empty():
 		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _floor_mat)
 		for tri in floor_tris:
@@ -401,6 +420,69 @@ func _draw_weak(over: Array, share: float, t: float, cam: Camera3D) -> void:
 				if part == 1 and top <= 0.0:
 					break
 				over.append([pts, WOBBLE_W, Style.PAPER if part == 0 else full, false, true])
+
+
+## The times the "pull" rows' count of fresh pulls goes up.
+func _find_pulls() -> void:
+	var last := -1
+	for i in rows.size():
+		var r = rows[i]
+		if not (r is Dictionary and r.has("pull")):
+			continue
+		var n := int(r["pull"][4])
+		if last >= 0 and n > last:
+			_pull_t.append(i * dt)
+		last = n
+
+
+## Each hold's pull on B: an arrow from the hold toward A (flat, B -> A), A's own pull solid in A's colour,
+## the assist's stacked on its end, dashed in the robe colour; a ring of
+## ticks bursting at the holds on a fresh pull.
+func _draw_pull(over: Array, p: Array, t: float, cam: Camera3D) -> void:
+	var dir := Vector3(float(p[2][0]), 0.0, float(p[2][1])).normalized()
+	var own_c := a_colour
+	var burst := -1.0
+	for pt in _pull_t:
+		if t >= pt and t - pt < PULL_BURST:
+			burst = (t - pt) / PULL_BURST
+	var bx := cam.global_transform.basis.x
+	var by := cam.global_transform.basis.y
+	for h in 2:
+		var hd = p[h]
+		if hd == null:
+			continue
+		var at := Vector3(hd[2][0], hd[2][1], hd[2][2])
+		var own := maxf(float(hd[0]), 0.0)
+		var assist := maxf(float(hd[1]), 0.0)
+		if burst >= 0.0:
+			var rad := lerpf(PULL_BURST_R.x, PULL_BURST_R.y, burst)
+			var c := Color(a_colour, 1.0 - burst)
+			for i in 8:
+				var a := TAU * i / 8.0
+				var v := bx * cos(a) + by * sin(a)
+				over.append([PackedVector3Array([at + v * rad, at + v * (rad + 0.04)]), 0.014, c, false, true])
+		if own + assist < PULL_MIN:
+			continue
+		var total := minf((own + assist) / _b_weight * PULL_LEN, PULL_MAX)
+		var share := own / (own + assist)
+		var w := lerpf(PULL_W.x, PULL_W.y, clampf((own + assist) / _b_weight, 0.0, 1.0))
+		var mid := at + dir * total * share
+		var tip := at + dir * total
+		if own > 0.0:
+			over.append([PackedVector3Array([at, mid]), w, own_c, false, true])
+		if assist > 0.0:      # dashed from the own part's end, the last dash ending at the tip
+			var seg := (tip - mid).length()
+			var s0 := 0.0
+			while s0 < seg:
+				var s1 := minf(s0 + PULL_DASH.x, seg)
+				over.append([PackedVector3Array([mid + dir * s0, mid + dir * s1]), w, robe, false, true])
+				s0 = s1 + PULL_DASH.y
+		# the arrowhead: two barbs back from the tip, across the arrow as the camera sees it
+		var side := dir.cross(cam.global_position - tip).normalized()
+		var head_c := robe if assist > 0.0 else own_c
+		var back := dir * PULL_HEAD
+		over.append([PackedVector3Array([tip - back + side * PULL_HEAD * 0.8, tip, tip - back - side * PULL_HEAD * 0.8]),
+			w, head_c, false, true])
 
 
 ## Dodge's charge lane on the clay, and the aim's tick across from A's start.

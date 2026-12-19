@@ -46,6 +46,12 @@ K key, which cycles live_goal.json's "helped" through on / off / "" (as drawn, o
 --helped if given). The replay's meta "helped" says what the episode had (null: the
 stage has no such help), "helped_forced" whether it was forced.
 
+Difficulty: the viewer's D key cycles live_goal.json's "difficulty" through "1" / "0" / ""
+(as drawn): every episode type at the stage's dials at difficulty 1 (their tops, as the gate
+plays them: B at full strength, no give, no hand-hold drawn) or 0 (their bottoms), the body
+left as drawn; "" back to where training has got to. The replay's meta "difficulty_req" says
+what was asked, "dials" the stage's dials the episode ran at.
+
 Bodies: on a body-randomized rung, the viewer's gate block (a test body clicked; "A" all)
 writes "body" into live_goal.json, a body region (roster.body_region, the nearest eval
 body's name): wrestler A's size is then drawn only in it (SumoEnv.set_body_weights, the
@@ -155,10 +161,11 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
     atexit.register(stop)
 
 
-def read_goal(path: str) -> tuple[float, str, bool, str, str, str]:
-    """(mtime, requested goal, fails only, helped, stage, body) from the viewer's request file;
-    goal '' = random, helped "on" / "off" / '' = as drawn, stage '' = the run's own, body a
-    body region (roster.body_region: the nearest eval body's name) or '' = all."""
+def read_goal(path: str) -> tuple[float, str, bool, str, str, str, str]:
+    """(mtime, requested goal, fails only, helped, stage, body, difficulty) from the viewer's
+    request file; goal '' = random, helped "on" / "off" / '' = as drawn, stage '' = the run's
+    own, body a body region (roster.body_region: the nearest eval body's name) or '' = all,
+    difficulty "1" / "0" (every type's dials at it) or '' = as drawn."""
     from sumo import roster
     try:
         mtime = os.path.getmtime(path)
@@ -167,11 +174,13 @@ def read_goal(path: str) -> tuple[float, str, bool, str, str, str]:
         helped = str(req.get("helped") or "")
         stage = str(req.get("stage") or "")
         body = str(req.get("body") or "")
+        diff = str(req.get("difficulty") or "")
         return (mtime, str(req.get("goal") or ""), bool(req.get("fails_only")),
                 helped if helped in ("on", "off") else "", stage if stage in CURRICULUM else "",
-                body if body in {b[0] for b in roster.body_regions()} else "")
+                body if body in {b[0] for b in roster.body_regions()} else "",
+                diff if diff in ("0", "1") else "")
     except (OSError, ValueError, AttributeError):
-        return 0.0, "", False, "", "", ""
+        return 0.0, "", False, "", "", "", ""
 
 
 def shown_goal(stage) -> str:
@@ -325,7 +334,10 @@ def main():
             stage, info = goal_seen[4], None
             ladder.WRESTLER = wrestler
             passed = os.path.exists(os.path.join(ladder.run_dir(stage), "PASSED"))
-        if env_key != (run, wrestler, stage, past):
+        # a new env when the difficulty request changes too, so forced dials never linger on a
+        # stage whose own dials aren't set again each episode (a passed past rung keeps its tops)
+        diff_req = goal_seen[6]
+        if env_key != (run, wrestler, stage, past, diff_req):
             kw = {"stage_set": dict(info.get("stage_set") or {})} if info else {}
             # stages.find_policy reads this to pick wrestler B's policy (an opponent
             # stage's opponent_stage, e.g. goto_opponent's harder_perturbed) from
@@ -344,7 +356,7 @@ def main():
             env = SumoEnv(stage, stage_kwargs=kw, record=True, athletes=athletes, rehearsal=past)
             if hasattr(env.stage, "full_shikiri_prob"):
                 env.stage.full_shikiri_prob = 1.0      # show the real task
-            env_key = (run, wrestler, stage, past)
+            env_key = (run, wrestler, stage, past, diff_req)
         # the run's walk command intent labels (train.py --intent-label; run_info.json, ladder run
         # or not, re-read each episode as each chunk rewrites it), so the replays log them as
         # training sees them ("train" "imitate": the body card's imitation rings)
@@ -421,6 +433,13 @@ def main():
             env.set_type_dials({t: {k: v for k, v in e.get("values", {}).items() if k != "body" or difficulty}
                                 for t, e in per.items()} if per else None)
 
+        # the viewer's difficulty request (D): every type at the stage's dials at 1 or 0, the body as drawn
+        dial_set = {k: v for k, v in (difficulty_mod.parse_dials(info.get("dials") or "") if info is not None
+                                      else ladder.dials(ladder.BY_STAGE.get(stage, {}))).items() if k != "body"}
+        if diff_req and dial_set:
+            env.set_type_dials(None)
+            env.set_dials(difficulty_mod.dial_values(dial_set, float(diff_req)))
+
         goals = env.stage.goals()
         goal = goal_seen[1] if goal_seen[1] in dict(goals) else ""
         env.stage.set_goal(goal or None)
@@ -431,14 +450,16 @@ def main():
             search = None
         elif search is None:
             search = {"t0": time.time(), "skipped": 0}
-        # a fresh seed each episode: a fails-only search can start several a second
-        obs, _ = env.reset(seed=seeds.randrange(2**31))
-        # forced arm help: the viewer's request, else --helped (drawn at reset; set
-        # before the first step, as probe.py does)
+        # forced arm help: the viewer's request, else --helped, set before the reset as
+        # probe.py does (Drills.reset reads it): reset-time helps follow it too (pull_still's
+        # pull assist, lift's close start and assist). Until 2026-12-19 it was set after the
+        # reset, so "help off" on an episode drawn helped kept those on
         helped_req = goal_seen[3] or args.helped or ""
         has_help = hasattr(env.stage, "_helped")
-        if helped_req and has_help:
-            env.stage._helped = helped_req == "on"
+        if has_help:
+            env.stage.force_helped = (helped_req == "on") if helped_req else None
+        # a fresh seed each episode: a fails-only search can start several a second
+        obs, _ = env.reset(seed=seeds.randrange(2**31))
         ret = 0.0
         values = [policy.value(obs)]
         cut = False
@@ -479,7 +500,9 @@ def main():
                 "helped": bool(env.stage._helped) if has_help else None,
                 "helped_forced": bool(helped_req) and has_help, "helped_req": goal_seen[3],
                 "body": body_meta(env, difficulty), "body_req": goal_seen[5],
-                "body_region": env.body_region}
+                "body_region": env.body_region, "difficulty_req": diff_req,
+                "dials": {k: round(float(getattr(env.stage, env.stage.DIALS[k])), 4)
+                          for k in dial_set if k in env.stage.DIALS}}
         try:            # when the ladder's chunk underway should end (the training card shows it)
             ch = chunk_eta(run, own_stage)
         except Exception:

@@ -928,7 +928,12 @@ class Drills(ShikiriStart, OpponentStage):
         replays before 2026-12-16 have 1 while it was over a fifth of the way), and on every frame of a lift episode "carry" (shares of
         B's weight, strategies.SlotTracker._carry: [carried, all held up off their feet, assist
         included, smoothed; lift_share, my honest share; my own raw share this step; the
-        assist's], for the viewer's weight gauges, weight_gauge.gd)."""
+        assist's], for the viewer's weight gauges, weight_gauge.gd), and on a pull-slot episode's frames
+        while a hand holds them "pull" ([hand_l, hand_r, dir, yank, pulls]: each hand null, or [my pull on
+        them toward me, N (minus the grip's force on my hand along B -> me, as the yank and the pull assist
+        measure it; negative: pushing), the pull assist's, N, the hold's anchor, world]; dir B -> me, world
+        xy, unit; the tracker's yank, 0..1, and its count of fresh pulls (strategies.YANK_PULSE), for the
+        viewer's pull arrows, drill_help.gd)."""
         row = {}
         st = [int(getattr(g, "sticky", 0)) for g in env.me.grips]
         if any(st):
@@ -946,12 +951,36 @@ class Drills(ShikiriStart, OpponentStage):
             row["beat"] = [int(drive[0]), int(drive[1]), spots[0].tolist(), spots[1].tolist()]
         if self._weak_share >= 0.01:
             row["weak"] = round(self._weak_share, 3)
+        if self.slot == "pull":
+            pull = self._pull_row(env)
+            if pull is not None:
+                row["pull"] = pull
         if self.ep_type == "lift":
             tr = self.tracker
             mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81 - self._lighten_now, 1e-6)   # (the weight they have)
             row["carry"] = [round(float(tr.carried), 3), round(float(tr.lift_share), 3),
                             round(float(tr._lift_raw), 3), round(lift / mg, 3)]
         return row or None
+
+    def _pull_row(self, env):
+        """help_row's "pull" (see there), or None: no hand holds them."""
+        d, A, B = env.data, env.me, env.opp
+        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
+        u = u / max(float(norm(u)), 1e-6)
+        assist = getattr(self, "_pull_hand", (0.0, 0.0))
+        hands = []
+        for i, g in enumerate(A.grips[:2]):
+            if not (g.active and g.body in B.body_ids):
+                hands.append(None)
+                continue
+            p = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
+            hands.append([round(-float(g.force[:2] @ u), 1), round(float(assist[i]), 1),
+                          [round(float(x), 4) for x in p]])
+        if all(h is None for h in hands):
+            return None
+        tr = self.tracker
+        return [*hands, [round(float(u[0]), 4), round(float(u[1]), 4)],
+                round(float(getattr(tr, "yank_now", 0.0)), 3), int(getattr(tr, "pulls", 0))]
 
     def help_meta(self, env):
         """The replay's "drill_help" besides its rows: helped (did any help act on the episode:
@@ -2279,6 +2308,7 @@ class DrillsAll(Drills):
     pull_assist = 4.0
     _pull_k = 0.0
     _pull_now = 0.0                  # N, the pull assist's push on B toward me in the last physics step
+    _pull_hand = (0.0, 0.0)          # N, ... per hand (help_row's "pull")
     lift_assist = 4.0                # 2.0 until 2026-12-08: with B's brace, 4 won 12 of 16 helped, 2 won 4 (`lift_brace`)
     # uncapped (2026-12-08): a cap on my holds' upward pull plus the assist lift, so the help could make them
     # weightless but not throw them, was probed and dropped. Uncapped at K 4 it pushed 4.3 kN (2.3 x their weight) on its own and launched B, pelvis
@@ -2578,7 +2608,7 @@ class DrillsAll(Drills):
         super().reset(env, rng)
         self._assist_k, self._assist_now, self._gate_open = 0.0, 0.0, False
         self._brace_now = None
-        self._pull_now = 0.0
+        self._pull_now, self._pull_hand = 0.0, [0.0, 0.0]
         self._pull_k = (float(self.pull_assist * clip(self.hand_hold_level(), 0.0, 1.0))
                         if self.ep_type in self.yank_types and self._helped else 0.0)
         self._lift_t0 = None
@@ -3094,10 +3124,11 @@ class DrillsAll(Drills):
         """The pull assist (`pull_assist`, helped `yank_types` episodes): each hold's horizontal pull on B toward
         me, K x again at its anchor."""
         self._pull_now = 0.0
+        self._pull_hand = [0.0, 0.0]
         d, m, A, B = env.data, env.model, env.me, env.opp
         u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
         u = u / max(float(norm(u)), 1e-6)
-        for g in A.grips:
+        for i, g in enumerate(A.grips):
             if not (g.active and g.body in B.body_ids):
                 continue
             pull = -float(g.force[:2] @ u)
@@ -3105,6 +3136,8 @@ class DrillsAll(Drills):
                 continue
             f = self._pull_k * pull
             self._pull_now += f
+            if i < 2:
+                self._pull_hand[i] = f
             p_a = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
             mujoco.mj_applyFT(m, d, np.array([f * u[0], f * u[1], 0.0]), np.zeros(3), p_a, g.body,
                               d.qfrc_applied)

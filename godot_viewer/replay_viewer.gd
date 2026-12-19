@@ -16,6 +16,9 @@ extends Node3D
 ## L toggles fails only: live.py throws away episodes the gate would pass and sends
 ## only failures (of the picked goal, or the mix), with how many passes it skipped.
 ## K cycles a drill's arm help (live.py `--helped`): forced on, forced off, as drawn.
+## D cycles the difficulty: every episode type at the stage's dials at 100% (their tops, as the
+## gate plays them), at 0%, or as drawn (where training has got to); the chip's tooltip lists the
+## dials the episode on screen ran at (meta "dials").
 ## Clicking a past rung in the training panel's ladder card asks live.py for that rung's
 ## episodes with the same policy (its goals then on the number keys); clicking the rung
 ## being climbed goes back.
@@ -174,6 +177,8 @@ var fails_only := false      # live mode: L, show only failed episodes (synced f
 var fails_asked := false     # a fails-only toggle whose replay hasn't arrived yet
 var helped_req := ""         # live mode: K, a drill's arm help forced "on" / "off", "" as drawn (synced from meta)
 var helped_asked := false    # a help request whose replay hasn't arrived yet
+var diff_req := ""           # live mode: D, the dials forced to difficulty "1" / "0", "" as drawn (synced from meta)
+var diff_asked := false      # a difficulty request whose replay hasn't arrived yet
 var body_req := ""           # live mode: a test body's region clicked in the gate block, "" all (synced from meta)
 var body_asked := false      # a body request whose replay hasn't arrived yet
 var stage_req := ""          # live mode: a past rung clicked in the ladder card, "" the run's own (synced from meta)
@@ -1440,6 +1445,11 @@ func _load_live() -> void:
 		helped_req = meta_helped
 	elif meta_helped == helped_req:
 		helped_asked = false
+	var meta_diff := str(live_meta.get("difficulty_req", ""))
+	if not diff_asked:
+		diff_req = meta_diff
+	elif meta_diff == diff_req:
+		diff_asked = false
 	_update_goal_hint()
 
 
@@ -1490,7 +1500,7 @@ func _update_goal_hint() -> void:
 		return
 	var shown := str(live_meta.get("goal_shown", ""))
 	# a goal's own throbber only when the goal itself is what was asked (L, K and a rung ask set it too)
-	var goal_wait := goal_asked and not (fails_asked or helped_asked or stage_asked or body_asked)
+	var goal_wait := goal_asked and not (fails_asked or helped_asked or stage_asked or body_asked or diff_asked)
 	if goals.size() > 1:
 		for i in goals.size():
 			var id := str(goals[i][0])
@@ -1518,6 +1528,8 @@ func _update_goal_hint() -> void:
 	if live_meta.get("helped") != null or helped_asked:
 		_goal_chip(_helped_hint(), "A drill's arm help: forced on, forced off, as drawn (key K)",
 			helped_req != "", helped_asked, _cycle_helped)
+	if live_meta.get("dials") is Dictionary and not (live_meta["dials"] as Dictionary).is_empty() or diff_asked:
+		_goal_chip(_diff_hint(), _diff_tip(), diff_req != "", diff_asked, _cycle_diff)
 	if train_panel and train_panel.has_method("show_asked"):
 		train_panel.show_asked(stage_req if stage_asked else null)
 		train_panel.show_body_asked(body_req if body_asked else null)
@@ -1593,6 +1605,24 @@ func _helped_hint() -> String:
 	return "K help: %s" % name
 
 
+## "D difficulty: as drawn", "D difficulty: 100%".
+func _diff_hint() -> String:
+	return "D difficulty: %s" % {"": "as drawn", "1": "100%", "0": "0%"}.get(diff_req, diff_req)
+
+
+## The chip's tooltip: what D does, and the dials the episode on screen ran at (from its meta).
+func _diff_tip() -> String:
+	var tip := "Every episode type at the stage's dials at 100% (as the gate plays them), at 0%, or as drawn (key D)"
+	var dials = live_meta.get("dials")
+	if dials is Dictionary and not dials.is_empty():
+		tip += "\n\nThis episode ran at:"
+		var keys: Array = dials.keys()
+		keys.sort()
+		for k in keys:
+			tip += "\n  %s  %s" % [k, String.num(float(dials[k]), 3)]
+	return tip
+
+
 ## Number key n: ask live.py for goal n (0: the stage's random mix).
 func _ask_goal(n: int) -> void:
 	var goals: Array = live_meta.get("goals", [])
@@ -1627,6 +1657,18 @@ func _cycle_helped() -> void:
 	_write_goal_request()
 
 
+## D: cycle the dials, as drawn -> 100% -> 0% -> as drawn.
+func _cycle_diff() -> void:
+	if live_path == "" or live_meta.is_empty() or not live_meta.get("dials") is Dictionary:
+		return
+	diff_req = {"": "1", "1": "0", "0": ""}[diff_req]
+	diff_asked = true
+	if not goal_asked:
+		goal_pending = str(live_meta.get("goal", ""))
+	goal_asked = true                 # so the next replay cuts in at once
+	_write_goal_request()
+
+
 ## A rung clicked in the ladder card: ask live.py for that stage's episodes with the same
 ## policy ("" = the rung being climbed). The goal goes back to the new stage's random mix.
 func _ask_stage(stage: String) -> void:
@@ -1652,12 +1694,12 @@ func _ask_body(body: String) -> void:
 	_write_goal_request()
 
 
-## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped", "stage", "body"}).
+## live_goal.json: what live.py should record next ({"goal", "fails_only", "helped", "stage", "body", "difficulty"}).
 func _write_goal_request() -> void:
 	var f := FileAccess.open(live_path.get_base_dir().path_join("live_goal.json"), FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"goal": goal_pending, "fails_only": fails_only, "helped": helped_req,
-			"stage": stage_req, "body": body_req}))
+			"stage": stage_req, "body": body_req, "difficulty": diff_req}))
 		f.close()
 	_update_goal_hint()
 
@@ -2218,6 +2260,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_fails_only()
 			KEY_K:
 				_cycle_helped()
+			KEY_D:
+				_cycle_diff()
 			KEY_S:
 				_save_live()
 			KEY_V:
