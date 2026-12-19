@@ -71,11 +71,24 @@ stay on that spot of it on every body.
    inside that flesh, and from its surface in units of at most `REACH` (15) outside it, so a fat bone's
    pull doesn't carry far (the thumb by the hip goes with the hand). Past a joint the flesh thins to the
    next bone's over that bone's half width (collarbones just over the neck joint go with the chest, ears
-   with the head).
+   with the head). The **head zone** (`HEAD_ZONE`): an ellipse round the cranium circle (1.3 radii across,
+   1.6 down the head's axis, its centre 0.25 radii below the circle's, so it takes in the jaw and chin) whose
+   points go with the head bone alone, and past 1.3 times it nothing goes with the head (a blend between): on a
+   tall light body the arms narrow and the head doesn't, so half of chiri's jaw, which the wide upper arm had
+   reached, was dragged off the face, and flex's upper trapezius stayed up on the head as the shoulder came in.
+   The upper arm's flesh past its shoulder end (deltoid, upper trapezius) comes in toward the joint by the
+   arm's slimming as well as across the bone (`Skin.apply`), so the trapezius slopes down with a slimmer shoulder.
+   Where a drawing roots the trapezius high on the head's side (humble, flex) the root stays there.
 2. **Fitting a body.** Lengths scale with height (against the template's body), about the ground under the
    spine. Widths across each bone scale by body.py's `BUILD_LEAN` / `BUILD_MASSIVE` girth for that segment
    against the template body's build; the shoulders and hips spread by its
-   `shoulder_spacing` / `hip_spacing`, the arms and legs moving out rigidly with them.
+   `shoulder_spacing` / `hip_spacing`, the arms and legs moving out rigidly with them. The build is read at the
+   weight the body would have at the template's height with the same build (weight x (template height / height)²),
+   and then the soft parts (`GIRTH_SOFT`: belt, belly, thighs, arms, shins) are scaled together so the mean width
+   of belt, belly and thighs (`GIRTH_CORE`) is √((m / h) / (m₀ / h₀)) of the template's: a body's width for its
+   weight per height. So a tall light body's curves come in toward the bones (204 cm, 97 kg: ~0.8 of the
+   template's width, where weight alone drew it ~1.05). The chest, shoulders, hips and feet are the frame and
+   keep the build's own ratio (narrowing the chest under the neck's full width kinked the trapezius lines).
 3. **Ink.** Each line a polygon: tapered at free ends, a slow brush swell along it, supersampled.
 4. **Colour blocks.** Each free end is bridged to the nearest line within 2 x `CLOSE` (8 units; a paint
    program's "close gaps"), and the ink, bridges and blue lines are flood-filled from the page edge and the

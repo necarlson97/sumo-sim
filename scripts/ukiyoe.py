@@ -21,7 +21,7 @@ from the template nearest their weight, so no body is stretched further than hal
 
 Every point of the drawing is skinned to the bones (weights by distance in units of each bone's
 own half width, measured off the ink). A wrestler's drawing scales lengths by height and each
-bone's widths by its girth (body.py's BUILD_LEAN / BUILD_MASSIVE against the template's body); arms
+bone's widths by its girth for its weight per height (body.py's BUILD_LEAN / BUILD_MASSIVE against the template's body); arms
 and legs move out with the shoulders and hips. Then the ink is drawn as tapered strokes, and the
 colour blocks are flood-filled from the ink (each free end bridged to a line within 2 CLOSE), each
 printed slightly off register.
@@ -73,6 +73,10 @@ SNAP = 3.0           # drawing units: an end this near another line is moved ont
 JOINED = 0.75        # drawing units: an end this near another line counts as meeting it
 CLOSE = 4.0          # drawing units: a free end bridges a gap up to twice this to the nearest line, for the fills
 SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
+# the head zone (Skin): an ellipse round the cranium circle, in its radii: half width across, half length down the
+# head's axis, its centre this far down from the circle's (to take in the jaw and chin); all head inside, none past
+# the last (that many times the ellipse), a blend between
+HEAD_ZONE = (1.3, 1.6, 0.25, 1.3)
 REACH = 15.0         # skinning: drawing units, the most a bone's pull spreads past its flesh per unit
 MIN_BONE = 8         # bone points closer than this (a doubled click) merge
 PAD = 0.15           # share of the drawing's width (each side) and height (on top) added round the page
@@ -933,17 +937,47 @@ class Skin:
             d = np.linalg.norm(pts - q, axis=1)
             dn[:, j] = np.where(d < r, d / r, 1 + (d - r) / np.minimum(r, REACH))
         w = (dn + 0.05) ** -SHARP
-        self.w = w / w.sum(1, keepdims=True)
+        w = w / w.sum(1, keepdims=True)
+        # the head zone: the cranium, ears, jaw and chin go with the head bone alone, and nothing far beside it
+        # does (a tall light body's arms narrow while its head doesn't: a jaw half on the upper arm was dragged
+        # off the face, chiri; the upper trapezius on the head stayed up as the shoulder under it came in, flex)
+        jh = next(j for j, (name, k, _, _) in enumerate(self.segs) if name == "spine" and k == len(dr.chains["spine"]) - 2)
+        top, neck = dr.chains["spine"][-1], dr.chains["spine"][-2]
+        hc, R = head_circle(dr.ink, top, neck)
+        down = (neck - top) / np.linalg.norm(neck - top)
+        rel = pts - (hc + down * HEAD_ZONE[2] * R)
+        ax, lat = rel @ down, rel @ np.array([-down[1], down[0]])
+        q = np.sqrt((lat / (HEAD_ZONE[0] * R)) ** 2 + (ax / (HEAD_ZONE[1] * R)) ** 2)
+        a = np.clip((HEAD_ZONE[3] - q) / (HEAD_ZONE[3] - 1.0), 0, 1)[:, None]
+        rest = w.copy()
+        rest[:, jh] = 0
+        rest_sum = rest.sum(1, keepdims=True)
+        rest = np.where(rest_sum > 1e-12, rest / np.maximum(rest_sum, 1e-12), w)
+        own = np.zeros_like(w)
+        own[:, jh] = 1
+        self.w = a * own + (1 - a) * rest
 
     def apply(self, joints: dict[str, np.ndarray], widths: dict[tuple[str, int], float]) -> np.ndarray:
         out = 0
-        for j, (name, k, _, _) in enumerate(self.segs):
+        for j, (name, k, a0, b0) in enumerate(self.segs):
             a, b = joints[name][k], joints[name][k + 1]
             ab = b - a
             nrm = np.array([-ab[1], ab[0]]) / np.linalg.norm(ab)
-            p = a + self.t[:, j:j + 1] * ab + (self.s[:, j:j + 1] * widths[(name, k)]) * nrm
+            t = self.t[:, j:j + 1]
+            if name.startswith("arm") and k == 0:
+                # the shoulder's flesh past the upper arm's top (deltoid, upper trapezius) is that arm's flesh
+                # too: it comes in toward the joint as the arm slims, not only across the bone
+                slim = widths[(name, k)] / (np.linalg.norm(ab) / np.linalg.norm(b0 - a0))
+                t = np.where(t < 0, t * slim, t)
+            p = a + t * ab + (self.s[:, j:j + 1] * widths[(name, k)]) * nrm
             out = out + self.w[:, j:j + 1] * p
         return out
+
+
+GIRTH_CORE = ("mawashi", "abdomen", "thigh")     # the parts whose mean width follows weight per height
+# the soft parts that factor narrows; chest, shoulders, hips and feet are the frame, which a thin body keeps
+# (narrowing the chest under the neck's full width kinked the trapezius lines into lumps beside the head)
+GIRTH_SOFT = ("mawashi", "abdomen", "thigh", "upper_arm", "forearm", "shin")
 
 
 def girth(build: float) -> dict[str, float]:
@@ -955,9 +989,16 @@ def body_pose(dr: Drawing, height_cm: float, weight_kg: float, ref=TEMPLATE_BODI
     """Joints and per-bone width scales for a body, the drawing being the reference body `ref`; `unit`
     scales the whole figure (templates drawn at different sizes put on one scale)."""
     lo, _, hi = PopulationConfig().weight_kg
-    g, g0 = girth((weight_kg - lo) / (hi - lo)), girth((ref[1] - lo) / (hi - lo))
+    # the build's shape (where the weight goes) at the weight this body's build would have at the template's
+    # height; then one factor brings the trunk's mean width to the width a body of this weight and height has
+    # against the template's, sqrt((m / h) / (m0 / h0)): a tall light body's curves come in toward the bones
+    w_eff = weight_kg * (ref[0] / height_cm) ** 2
+    g, g0 = girth((w_eff - lo) / (hi - lo)), girth((ref[1] - lo) / (hi - lo))
     ratio = {k: g[k] / g0[k] for k in g}
     k = height_cm / ref[0] * unit
+    want = math.sqrt((weight_kg / height_cm) / (ref[1] / ref[0]))
+    have = height_cm / ref[0] * float(np.mean([ratio[c] for c in GIRTH_CORE]))
+    ratio = {c: r * (want / have if c in GIRTH_SOFT else 1.0) for c, r in ratio.items()}
     origin = np.array([dr.centre, dr.ground])
     sc = lambda p: origin + (p - origin) * k
     joints = {"spine": sc(dr.chains["spine"])}
