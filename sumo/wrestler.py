@@ -179,6 +179,12 @@ ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis 
 RUN_FOOT_ANGLE_SPEED = 14.0
 IK_ITERS = 4
 IK_DAMPING = 0.05
+# `$SUMO_IK_CAP` (m, unset or "0": off; 2026-12-19, being probed): each effector's position error capped at this length
+# per IK pass (clamped-error damped least squares). The policy asks the head 30-50 cm past where the trunk's joints can
+# put it on most steps; uncapped, each pass swung the trunk 0.4 rad (ik_step) one way and the next back, and the arms,
+# solved for the shoulders the trunk had just moved, ended ~10 cm off their targets on every step (strike and push
+# alike; 0.05 untrained: 2-3 cm)
+IK_CAP = float(os.environ.get("SUMO_IK_CAP", "") or 0.0)
 # A knee the IK has straightened can't start the leg shortening again (at 0 the foot's distance
 # from the hip doesn't change to first order with the knee), so a foot target that came back
 # within reach after a moment past it stayed out of reach for good: the leg locked straight, the
@@ -844,6 +850,9 @@ class Wrestler:
             err = np.empty((8, 3))
             err[:5] = self.targets_local - ik.site_xpos[sites]
             err[5:] = orientation_error(ik.xmat[bodies].reshape(3, 3, 3), R_des)
+            if IK_CAP > 0.0:
+                n = np.sqrt(np.einsum("ij,ij->i", err[:5], err[:5]))
+                err[:5] *= np.minimum(1.0, IK_CAP / np.maximum(n, 1e-9))[:, None]
             JT = np.swapaxes(J, 1, 2)
             x = np.linalg.solve(J @ JT + self._eye_lam, err[..., None])
             dq = (JT @ x)[..., 0]
