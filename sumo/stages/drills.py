@@ -1644,7 +1644,7 @@ class Drills(ShikiriStart, OpponentStage):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
         its own no-goal episodes: it finds A from the opponent inputs), else
         stand_perturbed's; in dodge episodes the runner charging (opponent_command)."""
-        if self.stand_statue and self._b_stands():
+        if (self.stand_statue or (self.strike_statue and self.slot == "strike")) and self._b_stands():
             from ..wrestler import A_GRIP
             a = env.opp.hold_action()
             a[A_GRIP] = -1.0
@@ -2525,6 +2525,14 @@ class DrillsAll(Drills):
     # is still mine to make. Without it B went over from the first shove: probe (live latest 2026-12-13, gate dials,
     # seeds 7000-7023) every episode over by 1.5-2.6 s, helped ones too, 4 of 24 helped with the blows in by then
     strike_brace = 1.0
+    # `$SUMO_STRIKE_A_BRACE` K (2026-12-19, off: 0): helped strike braces me too, B's strike brace at K on my pelvis
+    # (`_brace_me`), all episode. Helped, the new body fell onto B before landing the blows whatever the arms did
+    # (docs/experiments.md "Why can't strike's help win on the new body?"): braced at 1, 7 falls in 30 against 26
+    strike_a_brace = float(os.environ.get("SUMO_STRIKE_A_BRACE", "") or 0.0)
+    # `$SUMO_STRIKE_STATUE` (2026-12-19, off): strike's standing B is the statue (`stand_statue`: its pose held, hands
+    # open) in place of its dummy policy, which righted itself once the brace let go and, with me braced, pulled me
+    # down (hatakikomi / hikiotoshi 12 in 30). Helped, braced at 1: 12 wins in 30 against the policy's 3
+    strike_statue = os.environ.get("SUMO_STRIKE_STATUE", "") not in ("", "0")
     # its own lean range and cap (lift's fade from 0.5 rad and its 2 x M g N m let a shove through: with them B, leaning
     # 10-30 deg as A came in, went past 45 deg at the first contacts and over, 6 of 24 helped episodes by 1.6 s), and an
     # anchor: a spring holding B's pelvis within `strike_anchor_slack` m of where it stood, `strike_anchor` x M g N per m
@@ -3129,6 +3137,8 @@ class DrillsAll(Drills):
             if k > 0.0:
                 self._brace(env, self.strike_brace * k, lean_range=self.strike_brace_lean, cap=self.strike_brace_max)
                 self._anchor(env, self.strike_brace * k)
+        if self.strike_a_brace > 0.0 and self.ep_type == "strike" and self._helped:
+            self._brace_me(env, self.strike_a_brace)
         if self.ep_type == "lift" and self._lift_statue and not self._helped and self.lift_braced:
             self._brace(env)
         if self.ep_type == "lift" and self._lift_statue and self.lift_anchor > 0.0:
@@ -3283,6 +3293,38 @@ class DrillsAll(Drills):
         forces = (tq / lever) * mass[:, None] * np.cross(n, r)
         for i, b in enumerate(ids):
             mujoco.mj_applyFT(m, d, forces[i], np.zeros(3), d.xipos[b], int(b), d.qfrc_applied)
+
+    def _brace_me(self, env, k):
+        """My brace in helped strike (`strike_a_brace`): strike's brace on B (`_brace`: its band, load, damping, lean
+        range and cap) on me, a righting torque on my pelvis."""
+        from ..strategies import ground_force
+        d, m, W = env.data, env.model, env.me
+        mg = W.body.mass * 9.81
+        on_feet = ground_force(env, set(int(g) for g in W.foot_geoms)) / mg
+        k *= float(clip(on_feet / self.lift_brace_load, 0.0, 1.0))
+        if k <= 0.0:
+            return
+        pelvis = W.b["pelvis"]
+        c = d.subtree_com[pelvis]
+        f = 0.5 * (d.geom_xpos[int(W.foot_geoms[0])] + d.geom_xpos[int(W.foot_geoms[1])])
+        r = c - f
+        h = float(norm(r))
+        axis = cross(r, (0.0, 0.0, 1.0))
+        s = float(norm(axis))
+        if h < 1e-6 or s < 1e-9:
+            return
+        n = axis / s
+        lean = float(np.arctan2(s / h, r[2] / h))
+        rate = float(np.dot(cross(r, d.subtree_linvel[pelvis]), -n)) / (h * h)
+        over = lean - self.lift_brace_band
+        if over <= 0.0 and rate <= 0.0:
+            return
+        lo, hi = self.strike_brace_lean
+        k *= float(clip((hi - lean) / (hi - lo), 0.0, 1.0))
+        top = self.strike_brace_max * mg
+        tq = min(k * mg * (max(over, 0.0) + self.lift_brace_damp * rate), top)
+        if tq > 0.0:
+            mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
 
     def _anchor(self, env, level: float):
         """strike's anchor (see `strike_anchor`): a capped, damped horizontal spring on B's pelvis
