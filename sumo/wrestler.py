@@ -217,6 +217,9 @@ SWIVEL_RANGE = 1.2                      # rad per unit
 SWIVEL_OUT = 0.3                        # the zero's tilt: down + this x outward, before normalizing
 SWIVEL_GAIN = 0.5                       # share of the elbow's error closed per IK iteration (nullspace)
 SWIVEL_EDGE = 0.02                      # rad: a joint this near a limit stops the swivel (its clamp leaves the nullspace)
+SWIVEL_STILL = 1e-9                     # rad: a joint step this small counts as none at the edge (2026-12-19: one copy
+                                        # of a mirrored pair stepped a ~1e-17 rounding residue into its stop, which
+                                        # cancelled the whole swivel step; the other copy's residue had the other sign)
 # The arms' re-seed (2026-12-16, BodyTune.arm_reseed). With the girdle on, a hand asked up past the face folds its arm
 # onto two stops (elbow 2.6, shoulder flex -1.0, the arm swung back) as the target passes close by the shoulder, and
 # the girdle's lift toward the hand keeps the target too near for the gradient ever to swing the arm forward again:
@@ -991,8 +994,8 @@ class Wrestler:
         null = np.eye(4) - Jh.T @ np.linalg.solve(Jh @ Jh.T + self._eye_lam, Jh)
         out = SWIVEL_GAIN * (null @ de)
         loc = self._ik_loc[k]
-        if (((q[loc] <= self.q_lo[loc] + SWIVEL_EDGE) & (out < 0.0)).any()
-                or ((q[loc] >= self.q_hi[loc] - SWIVEL_EDGE) & (out > 0.0)).any()):
+        if (((q[loc] <= self.q_lo[loc] + SWIVEL_EDGE) & (out < -SWIVEL_STILL)).any()
+                or ((q[loc] >= self.q_hi[loc] - SWIVEL_EDGE) & (out > SWIVEL_STILL)).any()):
             return np.zeros(4)
         return out
 
