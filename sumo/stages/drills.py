@@ -583,6 +583,17 @@ class Drills(ShikiriStart, OpponentStage):
     # (1 of 24 up, runs/lift_hybrid/v6_gone): staying up has to be paid
     lift_drop = os.environ.get("SUMO_LIFT_DROP", "") not in ("", "0")
     lift_drop_s = 1.0                # s
+    # lift's reward fixes (`lift_reward`, $SUMO_LIFT_REWARD; 2026-12-19, docs/reward_audit.md "lift"): the audit found
+    # lift paying the drive (progress, B toward the edge: 36% of lift's gate reward) and an early off-slot finish ending
+    # the cost stream at 0, so knocking B over beat staying; and the help's sink hanging me on B, which the lean cost
+    # charged on the very steps it was imitated. With it: progress pays in lift only by the share of B's weight I carry
+    # past the floor (a carry-out still pays, a push doesn't); a lift episode ending without a win is charged
+    # `lift_off_cost` a step for the rest of the episode (the posture costs staying would have paid, ~0.06 a step);
+    # the drop's stay-up window pays the standing pay (so staying up is paid as it happens, not only 1 s on); and the
+    # script's sink holds the hands where they are (no pull on the belt while I sink) and its stand leans back and lifts
+    # with the arms more (DrillsAll's lift_pitch / lift_lean_back / lift_arm_up)
+    lift_reward = os.environ.get("SUMO_LIFT_REWARD", "") not in ("", "0")
+    lift_off_cost = 0.06
     lift_drop_hip = 0.6
     lift_drop_lean = 60.0            # deg
     lift_drop_gone = 0.03            # m
@@ -2121,6 +2132,8 @@ class Drills(ShikiriStart, OpponentStage):
                 r = (self.win_bonus + self._full_pay() / (1.0 - self.gamma)) if win else off * self._rest(env, self._stay_pay())
                 if not win and self.slot in self.stand_back_slots:
                     r -= self._stand_owed
+                if not win and self.lift_reward and self.slot == "lift":
+                    r -= self._rest(env, self.lift_off_cost)
                 info.update(win=bool(win), loss=False, kimarite=kim)
             self.terms = {"outcome": r}
             return r, True, info
@@ -2130,6 +2143,9 @@ class Drills(ShikiriStart, OpponentStage):
             shape -= self.tracker.belt_pay
         score = None if self.slot in self.no_progress_slots else self._progress_score(env)
         prog = 0.0 if self._prev is None or score is None else float(clip((score - self._prev) / env.dt, -1, 1))
+        if self.lift_reward and self.slot == "lift":
+            fl = float(self.tracker.lift_floor)
+            prog *= float(clip((self.tracker.lift_share - fl) / (1.0 - fl), 0.0, 1.0))
         if self.slot == "pull" and self.pull_free_lean > 0.0:
             # pull's tipping as a potential (since 2026-12-07, with the dummy that resists a push): the
             # rate paid 0.4 x d(tip)/dt a step, i.e. 20 x the tip's change, never closed at the end, and
@@ -2167,6 +2183,8 @@ class Drills(ShikiriStart, OpponentStage):
         stand = 1.0 if (self.slot == "dodge" or self.tracker.t_contact > 0.0) else 0.0
         if self.slot in self.hold_unpaid_slots:
             stand = 0.0
+        if self.lift_reward and self._drop_down_t is not None:
+            stand = 1.0                            # (the drop's stay-up window: staying up is paid)
         low *= stand
         back = 0.0
         if self.slot == "pull" and self.pull_back_w > 0.0 and on.any() and self._back_paid < self.pull_back_cap:
@@ -2435,6 +2453,11 @@ class DrillsAll(Drills):
     lift_lean_gain = 8.0
     _lean_share = 0.0
     lift_hips_fwd = 0.0              # m the feet's targets go back (my hips forward, under them) over each stand
+    # (`lift_reward`, 2026-12-19): the script leans back further and lifts with the arms more. Helped lift episodes
+    # (training dials, seeds 11000-11031, 22 helped) had the stand phase hang me on B at 0.51 of their weight (lean),
+    # shaping -0.32 a step on imitated steps; with these 0.23 and -0.09 (the sink -0.10 -> -0.02). Each alone halved it
+    if os.environ.get("SUMO_LIFT_REWARD", "") not in ("", "0"):
+        lift_pitch, lift_lean_back, lift_arm_up = -1.0, 0.3, 0.15
     # the sink and the stand move the hips only while I'm not being pulled forward: my capture point
     # (centre of mass + velocity / omega) at most `lift_bal` m ahead of my feet toward them; otherwise
     # the hips hold (sinking while tipping forward drove them over, 2026-12-08 sheets). A phase ends at
@@ -2811,7 +2834,7 @@ class DrillsAll(Drills):
         for h_i in range(2):
             if phase == "stand":
                 local = self._lift_ph0["mine"][h_i] + np.array([-self.lift_arm_in, 0.0, self.lift_arm_up])
-            elif phase == "step":                       # holding where they are, no pull
+            elif phase == "step" or (phase == "sink" and self.lift_reward):   # holding where they are, no pull
                 local = (hands_w[h_i] - o) @ Rh
             else:
                 p = hands_w[h_i] if phase == "pull" else self._lift_ph0["world"][h_i]

@@ -90,6 +90,7 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 # A/B tries is read from the environment in the code it changes and listed here.
 SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_LIFT_DROP",                    # (drills: lift's drop, let go once B is gone and stay up, Drills.lift_drop)
+            "SUMO_LIFT_REWARD",                  # (drills: lift pays progress only while carrying, charges a non-win end, Drills.lift_reward)
             "SUMO_ENVS_PER_PROC",                # (train.py envs_per_proc: several envs a worker process)
             "SUMO_ELBOW_SWIVEL",                 # (body_tune: the elbows' swivel, wrestler.A_SWIVEL, on the human body)
             "SUMO_LEG_IK",                       # (body_tune: the legs' coupled solve, Wrestler.plan LEG_TOL, on the human body)
