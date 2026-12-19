@@ -94,6 +94,9 @@ var _seed := 0
 var _brow := {}                          # Uk.brow_for: build, rest
 var _brow_r: MeshInstance3D = null       # the wrestler's right (image-left), as drawn
 var _brow_l: MeshInstance3D = null
+var _nose: MeshInstance3D = null       # the drawn front nose (Y's first drawn mode)
+var _built_mode := -1                    # the Uk.mode the layers were built for
+var _skin = null                         # tint's, kept for a rebuild
 var _tracks = null                       # Uk.tracks, built on the first update
 
 
@@ -127,22 +130,46 @@ func setup(info: Dictionary, replay_dt: float, duration: float, center: Vector3,
 
 	position = center
 	scale = Vector3.ONE * radius
+	_info = info
+	_seed = hash(str(info.get("name", "")) + str(info.get("prefix", "")))
+	_build_layers()
+	update(0.0)
+
+
+## The patches for the face mode now (Uk.mode); again whenever it changes (update), so every face follows the
+## replay viewer's Y, the gyoji's and the cards' too.
+func _build_layers() -> void:
+	for mi in [_mouth, _eye_r, _eye_l, _brow_r, _brow_l, _nose]:
+		if mi != null:
+			remove_child(mi)
+			mi.queue_free()
+	_brow_r = null
+	_brow_l = null
+	_nose = null
+	_tracks = null
+	_built_mode = Uk.mode
 	_mouth = _layer(0, false)
 	_eye_r = _layer(1, false)
 	_eye_l = _layer(1, true)
 	if Uk.on:
-		_info = info
-		_seed = hash(str(info.get("name", "")) + str(info.get("prefix", "")))
-		_brow = Uk.brow_for(str(info.get("name", "")))
+		var info := _info
+		_brow = Uk.brow_for(str(info.get("name", ""))) if Uk.brows() else {}
 		if not _brow.is_empty():
 			_brow_r = _brow_layer(false)
 			_brow_l = _brow_layer(true)
-	update(0.0)
+		var nose := Uk.nose_for(str(info.get("name", ""))) if Uk.nose() else null
+		if nose != null:
+			_nose = _layer(2, false)          # over the eyes (its skin shape covers them), under the brows
+			var m := _nose.material_override as ShaderMaterial
+			m.set_shader_parameter("mode", 3)
+			m.set_shader_parameter("art", nose)
+	if _skin != null:
+		tint(_skin)
 
 
 ## The drawn brow's layer (the build's texture, placed over the eye; the shader poses it).
 func _brow_layer(mirrored: bool) -> MeshInstance3D:
-	var mi := _layer(2, mirrored)
+	var mi := _layer(3, mirrored)
 	var m := mi.material_override as ShaderMaterial
 	var meta: Dictionary = Uk.meta()
 	var b: Dictionary = meta["brows"][_brow["build"]]
@@ -159,13 +186,18 @@ func _brow_layer(mirrored: bool) -> MeshInstance3D:
 
 ## The art's black drawn as a dark shade of skin `skin` (Style.face_ink); call after setup.
 func tint(skin: Color) -> void:
-	for mi in [_mouth, _eye_r, _eye_l, _brow_r, _brow_l]:
+	_skin = skin
+	for mi in [_mouth, _eye_r, _eye_l, _brow_r, _brow_l, _nose]:
 		if mi == null:
 			continue
 		(mi.material_override as ShaderMaterial).set_shader_parameter("ink", Style.face_ink(skin))
+		if mi == _nose:
+			(mi.material_override as ShaderMaterial).set_shader_parameter("skin", skin)
 
 
 func update(t: float) -> void:
+	if _built_mode != Uk.mode:
+		_build_layers()
 	var st := 1.0
 	if not stamina.is_empty():
 		st = stamina[clampi(int(round(t / dt)), 0, stamina.size() - 1)]
@@ -303,7 +335,9 @@ func _layer(depth: int, mirrored: bool) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh(depth, mirrored)
 	var m := ShaderMaterial.new()
-	m.shader = Uk.shader if Uk.on else _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
+	m.shader = Uk.shader() if Uk.on else _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
+	if Uk.on:
+		m.set_shader_parameter("face_scale", Uk.scale)
 	m.render_priority = depth
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

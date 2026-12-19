@@ -781,6 +781,12 @@ charcoal in its hue bottom left, the figure printed by `ukiyoe_figure.gdshader`;
 (`ukiyoe_bg.gd` plans it per wrestler, `ukiyoe_bg.gdshader`; `drift` moves the clouds, `time` sets their clock), sharing
 the print's texture with the figure (`ukiyoe_print.gdshaderinc`, one seed);
 Face features are drawn too (Drive drawings `eyes` / `mouths`, a named box each; `scripts\ukiyoe_faces.py [--drawing eyes|mouths]` parses them into a preview sheet: tapered ink, the pupil moving within the white; docs/ukiyoe.md "Faces"); the portraits draw their eyes and mouths from them (`ukiyoe.py --faces sheet|art`), and noses and brows from Drive `noses` / `eyebrows` (a pose drawing's light-green nose box places the nose and the brows; a wrestler file's `"nose"` picks a set of their own; docs/ukiyoe.md "Noses and brows").
+Every face (replay wrestlers, gyoji, announcer, interview, cards, crowd: all `face.gd`) is drawn ukiyo-e with brows and no
+nose by default (`face_ukiyoe.gd` `DEFAULT_MODE`, `face_ukiyoe.gdshader`; in the replay viewer Y or the footer's "faces" button
+cycles cartoon (the 3D art) / ukiyo-e with brows and nose / without the nose / plain, `--faces=cartoon|ukiyoe|ukiyoe-brows|ukiyoe-plain`
+starts on one in any scene, `--face-scale=K` their size over the 3D art's frame, 1.3 by default): the sheets' eyes and mouths
+(`scripts\ukiyoe_face3d.py` exports them to `assets/ukiyoe_face/`), pupils looking at the other head, the portrait brows
+moved by effort, balance, stamina, hits and the result, and the noses sheet's front noses (`fr`, a wrestler's own set or their build's).
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a kakejiku, arrows / space roll it up and unroll the next wrestler's, `--flat` the plain card).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's

@@ -10,11 +10,15 @@ face.gd lays them on its patches as it lays the art:
                    for the image-left eye (the wrestler's right), as the 3D art is; the pupil itself is drawn by the
                    shader (face_ukiyoe.gdshader) from faces.json, masked by the white, under the lines
   mouths/<id>.png  the mouth as drawn: black lines and dark fills, white teeth, its coloured fills
+  noses/<key>.png  a front nose (the noses sheet's `fr` boxes: per build, lt_fr / md_fr / hv_fr, and the sets, thin_fr
+                   ...) placed as the portraits place it: its bridge's top between the eyes at the top of beady's eye
+                   (NOSE_TOP), its bottom NOSE_BOTTOM of the way down to flat's mouth; lines black, its skin shape white
   brows/<build>.png  a brow as drawn on its own small canvas (the image-left eye's: inner end on the right), which
                    the shader turns, bends and raises about its inner end
 faces.json: per eye its pupil (centre, radius, frame px) and its room's outline (to hold the pupil in), per brow its
 inner end and length (its own px), where the brows sit in the frame, and per wrestler (roster and prior) their brow's
-build and resting look (ukiyoe_faces.brow_look: raise, tilt, arch, cock).
+build and resting look (ukiyoe_faces.brow_look: raise, tilt, arch, cock), and their nose (their own set's, else
+their build's).
 """
 from __future__ import annotations
 
@@ -124,13 +128,35 @@ def export_brow(build: str, weight: float) -> dict | None:
             "length": float((inner[0] - outer[0]) * BROW_PX)}
 
 
+def export_nose(key: str, weight: float) -> bool:
+    """The nose box `key` ("md_fr") in the frame, as the portraits place a front nose (ukiyoe.py nose_and_brows)."""
+    build, angle = key.rsplit("_", 1)
+    got = uf.nose_art(build, angle, weight=weight, nose_set=build) if uf.sheet_feature("noses", key) else None
+    if got is None:
+        return False
+    art, res, (tx, ty, h), _ = got
+    ec, mc = art_centre("eyes", "beady"), art_centre("mouths", "flat")
+    top = ec[1] - EYE_HH * ukiyoe.NOSE_TOP
+    bottom = ec[1] + (mc[1] - ec[1]) * ukiyoe.NOSE_BOTTOM
+    s = (bottom - top) / (h * res) * SS               # SS-fine frame px per art px
+    im = Image.fromarray((art * 255).round().astype(np.uint8), "RGBA")
+    im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
+    (arr,), _ = into_frame([im], np.array([tx, ty]) * s, np.array([FRAME / 2, top]))
+    # centred on the face by its whole shape: the anchor (the bridge's top) is off the middle on some drawings
+    xs = np.nonzero(arr[..., 3].max(axis=0) > 0.15)[0]
+    if xs.size:
+        arr = np.roll(arr, round(FRAME / 2 - (xs[0] + xs[-1] + 1) / 2), axis=1)
+    Image.fromarray((arr * 255).round().astype(np.uint8), "RGBA").save(os.path.join(OUT, "noses", key + ".png"))
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--weight", type=float, default=WEIGHT, help="line weight (the drawing's widths times)")
     args = ap.parse_args()
-    for d in ("eyes", "mouths", "brows"):
+    for d in ("eyes", "mouths", "brows", "noses"):
         os.makedirs(os.path.join(OUT, d), exist_ok=True)
-    meta = {"frame": FRAME, "eyes": {}, "mouths": [], "brows": {}, "wrestlers": {}}
+    meta = {"frame": FRAME, "eyes": {}, "mouths": [], "brows": {}, "noses": [], "wrestlers": {}}
     eyes, _ = uf.parse("eyes")
     for f in eyes:
         meta["eyes"][f.key] = export_eye(f, args.weight)
@@ -145,6 +171,10 @@ def main() -> None:
         if got:
             meta["brows"][build] = got
     print(f"brows: {', '.join(meta['brows'])}")
+    for f in uf.parse("noses")[0]:
+        if f.key.endswith("_fr") and export_nose(f.key, args.weight):
+            meta["noses"].append(f.key)
+    print(f"noses: {', '.join(meta['noses'])}")
     # the brows' place in the frame (the image-left one; the other mirrored): over an eye centred where beady's is
     ec = art_centre("eyes", "beady")
     top = ec[1] - EYE_HH * ukiyoe.NOSE_TOP
@@ -156,7 +186,10 @@ def main() -> None:
         build = ukiyoe.nearest_template(ukiyoe.TEMPLATE_BODIES, w.get("weight_kg", 155.6))
         pers = personality_of(w, table)
         look = uf.brow_look(w.get("eyes") or "beady", pers, w["id"])
-        meta["wrestlers"][w["id"]] = {"build": build, "personality": pers, "brow": [round(float(v), 4) for v in look]}
+        own = uf.slug(w["nose"]) + "_fr" if w.get("nose") else ""
+        nose = own if own in meta["noses"] else uf.BUILD.get(build, "md") + "_fr"
+        meta["wrestlers"][w["id"]] = {"build": build, "personality": pers, "nose": nose,
+                                      "brow": [round(float(v), 4) for v in look]}
     json.dump(meta, open(os.path.join(OUT, "faces.json"), "w"), indent=1)
     print("wrote", OUT, f"({len(meta['wrestlers'])} wrestlers)")
 

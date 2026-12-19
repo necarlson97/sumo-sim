@@ -186,6 +186,7 @@ var stage_asked := false     # a rung request whose replay hasn't arrived yet
 var live_text := ""          # live mode: the replay on screen as loaded, for S to save
 var save_button: Button      # live mode: saves live_text (S)
 var venue_button: Button     # dohyo replays: the venue dropdown (V cycles; footer_menu.gd)
+var faces_button: Button     # the faces: the 3D art or the drawn ukiyo-e ones (Y cycles; face_ukiyoe.gd MODES)
 var hall_button: Button      # dohyo replays in a stable's venue: its training hall or its showtime one (Shift+V)
 var sound_button: Button     # the sound family dropdown (M cycles; replay_sound.gd)
 var crowd_button: Button     # the crowd dropdown (A cycles; crowd.gd)
@@ -690,7 +691,10 @@ func _build_environment() -> void:
 	save_button = FooterChip.new("", "Copy this replay into replays/ so it outlasts the next live one")
 	save_button.pressed.connect(_save_live)
 	save_button.visible = false
-	var buttons := [venue_button, hall_button, save_button]
+	faces_button = FooterChip.new("", "The faces: the 3D art, or the drawn ukiyo-e ones with brows and nose, brows alone, or neither (Y: the next)")
+	faces_button.pressed.connect(toggle_faces)
+	_label_faces()
+	var buttons := [venue_button, hall_button, faces_button, save_button]
 	if has_node("Sound"):          # replay_sound.gd: M cycles the sound families
 		var sound: Node = get_node("Sound")
 		sound_button = FooterMenu.new("Sound: off or a family (M: the next one)",
@@ -835,6 +839,24 @@ func toggle_hall() -> void:
 		return
 	venue_hall = "showtime" if now_id.ends_with(TRAINING) else "training"
 	set_venue(now_id.trim_suffix(TRAINING))
+
+
+## Y: the next face mode (face_ukiyoe.gd MODES: cartoon, ukiyo-e with brows and nose, without the nose, plain), rebuilt at the same moment; held for later replays.
+func toggle_faces() -> void:
+	Face.Uk.set_mode(Face.Uk.mode + 1)
+	_label_faces()
+	if replay.is_empty():
+		return
+	var t := play_time
+	var was_paused := paused
+	_build(replay, loaded_path)
+	play_time = t
+	paused = was_paused
+
+
+func _label_faces() -> void:
+	if faces_button:
+		faces_button.text = "Y faces: " + Face.Uk.MODE_LABELS[Face.Uk.mode]
 
 
 ## Show the replay in venue `vid` ("none": the bare dohyo), staying at the same moment
@@ -2269,6 +2291,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					toggle_hall()
 				else:
 					cycle_venue()
+			KEY_Y:
+				toggle_faces()
 			KEY_H:
 				_show_hud(not hud_pill.visible)
 			KEY_I:

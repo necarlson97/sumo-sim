@@ -7335,10 +7335,19 @@
    "length": 922.354644088037
   }
  },
+ "noses": [
+  "hv_fr",
+  "lt_fr",
+  "md_fr",
+  "thin_fr",
+  "hog_fr",
+  "boxer_fr"
+ ],
  "wrestlers": {
   "ashen_mountain": {
    "build": "light",
    "personality": "grump",
+   "nose": "lt_fr",
    "brow": [
     0.0107,
     -5.7352,
@@ -7349,6 +7358,7 @@
   "basking_dragon": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     -0.0215,
     -6.0016,
@@ -7359,6 +7369,7 @@
   "breathing_tide": {
    "build": "median",
    "personality": "worrier",
+   "nose": "md_fr",
    "brow": [
     0.0466,
     7.974,
@@ -7369,6 +7380,7 @@
   "broad_shade": {
    "build": "median",
    "personality": "worrier",
+   "nose": "md_fr",
    "brow": [
     0.0674,
     19.4307,
@@ -7379,6 +7391,7 @@
   "bulging_iguana": {
    "build": "light",
    "personality": "showman",
+   "nose": "lt_fr",
    "brow": [
     0.1443,
     -3.0236,
@@ -7389,6 +7402,7 @@
   "bursting_current": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.1593,
     -5.0823,
@@ -7399,6 +7413,7 @@
   "dead_newt": {
    "build": "light",
    "personality": "grump",
+   "nose": "lt_fr",
    "brow": [
     -0.0511,
     -2.6694,
@@ -7409,6 +7424,7 @@
   "deep_wave": {
    "build": "heavy",
    "personality": "stoic",
+   "nose": "hv_fr",
    "brow": [
     0.0493,
     8.6644,
@@ -7419,6 +7435,7 @@
   "drifting_cloud": {
    "build": "heavy",
    "personality": "submissive",
+   "nose": "hv_fr",
    "brow": [
     0.018,
     6.9687,
@@ -7429,6 +7446,7 @@
   "fearsome_wraith": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.0977,
     6.361,
@@ -7439,6 +7457,7 @@
   "gilded_throne": {
    "build": "heavy",
    "personality": "philosopher",
+   "nose": "hog_fr",
    "brow": [
     0.0876,
     -0.4232,
@@ -7449,6 +7468,7 @@
   "hard_whale": {
    "build": "heavy",
    "personality": "stoic",
+   "nose": "hv_fr",
    "brow": [
     -0.0227,
     -0.4711,
@@ -7459,6 +7479,7 @@
   "hide_bound_lion": {
    "build": "heavy",
    "personality": "worrier",
+   "nose": "hv_fr",
    "brow": [
     0.0288,
     5.3168,
@@ -7469,6 +7490,7 @@
   "hollow_crow": {
    "build": "median",
    "personality": "grump",
+   "nose": "md_fr",
    "brow": [
     -0.0427,
     -8.0777,
@@ -7479,6 +7501,7 @@
   "iron_furnace": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     -0.0223,
     -5.6762,
@@ -7489,6 +7512,7 @@
   "nimble_jewel": {
    "build": "light",
    "personality": "philosopher",
+   "nose": "lt_fr",
    "brow": [
     0.1471,
     2.4967,
@@ -7499,6 +7523,7 @@
   "primeval_basilisk": {
    "build": "light",
    "personality": "worrier",
+   "nose": "lt_fr",
    "brow": [
     0.0616,
     23.478,
@@ -7509,6 +7534,7 @@
   "quick_magma": {
    "build": "light",
    "personality": "submissive",
+   "nose": "lt_fr",
    "brow": [
     -0.046,
     3.3719,
@@ -7519,6 +7545,7 @@
   "red_crater": {
    "build": "light",
    "personality": "stoic",
+   "nose": "lt_fr",
    "brow": [
     -0.1035,
     -11.3831,
@@ -7529,6 +7556,7 @@
   "regal_duke": {
    "build": "median",
    "personality": "worrier",
+   "nose": "md_fr",
    "brow": [
     -0.016,
     1.1767,
@@ -7539,6 +7567,7 @@
   "restless_falcon": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.138,
     -6.6734,
@@ -7549,6 +7578,7 @@
   "rising_cyclone": {
    "build": "median",
    "personality": "stoic",
+   "nose": "md_fr",
    "brow": [
     0.0553,
     1.9586,
@@ -7559,6 +7589,7 @@
   "rooted_willow": {
    "build": "median",
    "personality": "stoic",
+   "nose": "md_fr",
    "brow": [
     -0.0235,
     3.5218,
@@ -7569,6 +7600,7 @@
   "salty_ocean": {
    "build": "heavy",
    "personality": "philosopher",
+   "nose": "hv_fr",
    "brow": [
     -0.0375,
     -8.949,
@@ -7579,6 +7611,7 @@
   "scaled_crocodile": {
    "build": "heavy",
    "personality": "stoic",
+   "nose": "hv_fr",
    "brow": [
     -0.0313,
     0.3554,
@@ -7589,6 +7622,7 @@
   "sharp_pyramid": {
    "build": "median",
    "personality": "submissive",
+   "nose": "md_fr",
    "brow": [
     0.0119,
     9.6471,
@@ -7599,6 +7633,7 @@
   "silent_ember": {
    "build": "median",
    "personality": "stoic",
+   "nose": "md_fr",
    "brow": [
     0.0846,
     12.4968,
@@ -7609,6 +7644,7 @@
   "silver_vertex": {
    "build": "heavy",
    "personality": "grump",
+   "nose": "hv_fr",
    "brow": [
     0.0368,
     -7.145,
@@ -7619,6 +7655,7 @@
   "smouldering_cinder": {
    "build": "light",
    "personality": "worrier",
+   "nose": "lt_fr",
    "brow": [
     0.0972,
     9.4902,
@@ -7629,6 +7666,7 @@
   "solid_cube": {
    "build": "light",
    "personality": "stoic",
+   "nose": "lt_fr",
    "brow": [
     -0.0331,
     -1.3748,
@@ -7639,6 +7677,7 @@
   "stone_headed_prism": {
    "build": "median",
    "personality": "grump",
+   "nose": "boxer_fr",
    "brow": [
     -0.0971,
     -15.9011,
@@ -7649,6 +7688,7 @@
   "sudden_moth": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.0483,
     -8.1445,
@@ -7659,6 +7699,7 @@
   "tall_hawk": {
    "build": "median",
    "personality": "worrier",
+   "nose": "thin_fr",
    "brow": [
     0.0362,
     11.6212,
@@ -7669,6 +7710,7 @@
   "thunder_thighed_squid": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     -0.0033,
     2.8472,
@@ -7679,6 +7721,7 @@
   "thundering_prince": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.0563,
     6.0294,
@@ -7689,6 +7732,7 @@
   "towering_wedge": {
    "build": "heavy",
    "personality": "worrier",
+   "nose": "hv_fr",
    "brow": [
     -0.0506,
     -3.085,
@@ -7699,6 +7743,7 @@
   "unbending_tortoise": {
    "build": "median",
    "personality": "submissive",
+   "nose": "md_fr",
    "brow": [
     0.0155,
     14.7241,
@@ -7709,6 +7754,7 @@
   "unmoving_gale": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     -0.0657,
     -4.6736,
@@ -7719,6 +7765,7 @@
   "vice_breeze": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     -0.0097,
     -1.3164,
@@ -7729,6 +7776,7 @@
   "wandering_lantern": {
    "build": "median",
    "personality": "grump",
+   "nose": "md_fr",
    "brow": [
     0.0139,
     1.0914,
@@ -7739,6 +7787,7 @@
   "white_obelisk": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.0664,
     -3.6217,
@@ -7749,6 +7798,7 @@
   "wild_banner": {
    "build": "median",
    "personality": "grump",
+   "nose": "md_fr",
    "brow": [
     0.0796,
     -10.9227,
@@ -7759,6 +7809,7 @@
   "cold_monitor": {
    "build": "median",
    "personality": "philosopher",
+   "nose": "md_fr",
    "brow": [
     0.0039,
     2.163,
@@ -7769,6 +7820,7 @@
   "drowned_reef": {
    "build": "median",
    "personality": "submissive",
+   "nose": "md_fr",
    "brow": [
     0.0168,
     11.0879,
@@ -7779,6 +7831,7 @@
   "exalted_crown": {
    "build": "median",
    "personality": "stoic",
+   "nose": "md_fr",
    "brow": [
     -0.0104,
     2.557,
@@ -7789,6 +7842,7 @@
   "forgotten_echo": {
    "build": "light",
    "personality": "worrier",
+   "nose": "lt_fr",
    "brow": [
     0.0786,
     16.7083,
@@ -7799,6 +7853,7 @@
   "howling_storm": {
    "build": "median",
    "personality": "grump",
+   "nose": "md_fr",
    "brow": [
     -0.0181,
     -12.3816,
@@ -7809,6 +7864,7 @@
   "molten_obsidian": {
    "build": "median",
    "personality": "showman",
+   "nose": "md_fr",
    "brow": [
     0.0497,
     -2.0607,
@@ -7819,6 +7875,7 @@
   "perfect_monolith": {
    "build": "median",
    "personality": "grump",
+   "nose": "md_fr",
    "brow": [
     -0.015,
     -10.7251,

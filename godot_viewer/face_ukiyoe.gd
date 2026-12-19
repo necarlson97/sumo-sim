@@ -1,5 +1,5 @@
 extends RefCounted
-## The drawn (ukiyo-e) faces on face.gd's patches, a trial: `--faces=ukiyoe` in any scene. The features come from
+## The drawn (ukiyo-e) faces on face.gd's patches, every scene's default (with brows, no nose; `--faces=NAME` another). The features come from
 ## assets/ukiyoe_face/ (scripts/ukiyoe_face3d.py: the Drive `eyes`, `mouths` and `eyebrows` drawings put in the 3D
 ## art's face frame), drawn by face_ukiyoe.gdshader. A feature not drawn falls back to the 3D art.
 ##
@@ -38,10 +38,54 @@ const SMOOTH := 0.18                    # s, the levels' easing
 const OUTCOME_RISE := 0.6               # s
 const TILT_MAX := 28.0
 
-static var on := "--faces=ukiyoe" in OS.get_cmdline_user_args()
-static var shader: Shader = load("res://face_ukiyoe.gdshader") if on else null
+const SCALE := 1.3                      # the drawn features this much bigger than the 3D art, about the frame's centre
+
+## The faces shown, in the order the replay viewer's Y cycles them (`--faces=NAME` starts on one):
+## 0 the 3D art (cartoon), 1 drawn with brows and a nose, 2 drawn with brows (the default), 3 drawn eyes and mouth alone.
+const MODES := ["cartoon", "ukiyoe", "ukiyoe-brows", "ukiyoe-plain"]
+const DEFAULT_MODE := 2
+const MODE_LABELS := ["cartoon", "ukiyo-e", "ukiyo-e, no nose", "ukiyo-e, plain"]
+
+static var mode := _start_mode()
+static var on := mode > 0               # drawn features at all
+static var scale := _arg_float("--face-scale=", SCALE)
+static var _shader: Shader = null
 static var _meta := {}
 static var _tex := {}
+
+
+static func _start_mode() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--faces="):
+			var m := MODES.find(a.trim_prefix("--faces="))
+			return m if m >= 0 else DEFAULT_MODE
+	return DEFAULT_MODE
+
+
+static func set_mode(m: int) -> void:
+	mode = posmod(m, MODES.size())
+	on = mode > 0
+
+
+static func brows() -> bool:
+	return mode == 1 or mode == 2
+
+
+static func nose() -> bool:
+	return mode == 1
+
+
+static func shader() -> Shader:
+	if _shader == null:
+		_shader = load("res://face_ukiyoe.gdshader")
+	return _shader
+
+
+static func _arg_float(prefix: String, fallback: float) -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return a.trim_prefix(prefix).to_float()
+	return fallback
 
 
 static func meta() -> Dictionary:
@@ -56,7 +100,8 @@ static func meta() -> Dictionary:
 
 ## The drawn texture for kind/art, or null.
 static func texture(kind: String, art: String) -> Texture2D:
-	var key := kind + "/" + art.replace(" ", "_").to_lower()
+	# the talking shapes (face.gd mouth_spans, "rhubarb/ai") are drawn beside the rest (mouths/ai.png)
+	var key := kind + "/" + art.trim_prefix("rhubarb/").replace(" ", "_").to_lower()
 	if not _tex.has(key):
 		var path := ProjectSettings.globalize_path("res://").path_join("%s/%s.png" % [DIR, key]).simplify_path()
 		var img: Image = Image.load_from_file(path) if FileAccess.file_exists(path) else null
@@ -99,6 +144,12 @@ static func look(face: Node3D, target: Node3D, t: float, seed: int) -> Vector2:
 	var h := hash(Vector2i(k, seed))
 	out += Vector2(float(h & 1023) / 1023.0 - 0.5, float((h >> 10) & 1023) / 1023.0 - 0.5) * 2.0 * JITTER
 	return out
+
+
+## A wrestler's front nose's texture (their own set's, else their build's), or null.
+static func nose_for(name: String) -> Texture2D:
+	var w: Dictionary = meta()["wrestlers"].get(name, {})
+	return texture("noses", str(w.get("nose", "md_fr")))
 
 
 ## A wrestler's brow: {build, rest: Vector4(raise, tilt, arch, cock)}, {} without a drawn brow.
