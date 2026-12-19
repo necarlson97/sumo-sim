@@ -116,6 +116,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_B_NEW_BODY",                   # (body_density.B_NEW: wrestler B built and tuned as A, for new-body dummies)
             "SUMO_IK_CAP",                       # (wrestler.IK_CAP: each effector's IK error capped per pass, m)
             "SUMO_DRILL_HEAD_ALLOW",             # (Drills.head_allow: the head cost's allowance, 0.5)
+            "SUMO_DRILL_HEAD_SCALE",             # (Drills.head_acc_scale: the head cost's scale, the config's 5 m/s^2)
             "SUMO_STRIKE_PAY_FULL",              # (Drills.strike_pay_full: strike's blows paid K x, not faded by style)
             "SUMO_STRIKE_STATUE"]                # (Drills.strike_statue: strike's standing B the statue)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"

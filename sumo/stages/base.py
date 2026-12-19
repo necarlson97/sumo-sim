@@ -136,6 +136,7 @@ class Stage:
     # averages away and only sustained bobbing or jitter costs
     head_window = 0.0         # s
     head_allow = 0.0          # of the per-step cost, (head acc / head_jitter_scale)^2 capped at 4
+    head_acc_scale = 0.0      # m/s^2: over 0, this stage's head_jitter_scale in place of the config's
     _head_avg = 0.0
 
     def __init__(self, **kw):
@@ -565,7 +566,7 @@ class Stage:
         self._prev_action = w.action.copy()
         # steady head: penalise head acceleration (jitter, bobbing, snapping)
         cfg = env.cfg
-        head = min((env.head_acc[0] / cfg.head_jitter_scale) ** 2, 4.0)
+        head = min((env.head_acc[0] / (self.head_acc_scale or cfg.head_jitter_scale)) ** 2, 4.0)
         if self.head_window > 0.0:
             if env.t <= env.dt + 1e-9:        # a new episode
                 self._head_avg = 0.0

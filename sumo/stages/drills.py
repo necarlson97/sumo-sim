@@ -99,6 +99,12 @@ class Drills(ShikiriStart, OpponentStage):
     # still 0.34), so 0.5 taxed every step ~-0.15, as much as strike's standing pay; the run rung allows 2.0
     if os.environ.get("SUMO_DRILL_HEAD_ALLOW", ""):
         head_allow = float(os.environ["SUMO_DRILL_HEAD_ALLOW"])
+    # `$SUMO_DRILL_HEAD_SCALE` (2026-12-19, off: the config's 5 m/s^2): the head cost's scale. At 5 its cap (4, at
+    # 10 m/s^2) sat under the new body's walk (13-15 m/s^2), so 68-75% of the driving drills' steps paid the cap and a
+    # smooth walk cost as much as a slam; at 14 the cap is at 28 m/s^2 (~p90) and a jolt is charged by its size. Set
+    # with the allowance in the new units (`$SUMO_DRILL_HEAD_ALLOW` 1.2, the walk's floor): every type's cost a step
+    # then comes out lower than at 5 / 2.0 (docs/reward_audit.md, the head cost).
+    head_acc_scale = float(os.environ.get("SUMO_DRILL_HEAD_SCALE", "") or 0.0)
     # `$SUMO_STRIKE_PAY_FULL` K (2026-12-19, off: 0): strike's blows paid K x their pay, not faded by `style` (at
     # the rung's top 0.3: a full wound-up blow paid +0.3 against an episode's standing pay of ~35 and outcome 30)
     strike_pay_full = float(os.environ.get("SUMO_STRIKE_PAY_FULL", "") or 0.0)
