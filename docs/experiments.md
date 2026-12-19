@@ -2282,10 +2282,13 @@ helped, at the gate's dials (`probe.py --goal strike --unassisted --helped on --
   ~2.0) cancelled the standing pay. A full blow paid +0.3 (`style` 0.3). Both changed through switches from ik_cap's
   phase 2 on (`$SUMO_DRILL_HEAD_ALLOW=2.0`, `$SUMO_STRIKE_PAY_FULL=1`, 2de50fd).
 
-Both built behind switches, off (ddf0686), for a decision:
-- `$SUMO_STRIKE_STATUE`: strike's standing B is the statue. A statue falls once its brace lets go. This makes the
-  gate's B a statue too.
-- `$SUMO_STRIKE_A_BRACE` K: in helped strike, A gets B's strike brace on its own pelvis.
+Built behind a switch, off: `$SUMO_STRIKE_STATUE` makes strike's standing B the statue. A statue falls once its
+brace lets go. This makes the gate's B a statue too. Unhelped, today's policy wins 0 of 30 against either B (statue:
+14 fell, 16 stalled; dummy: 10 fell, 20 stalled), so the statue alone doesn't lower the gate's bar.
 
-Helped, with both: 12 wins of 30, 0 falls and 14 stalls (`runs/probe/strike_abrace_statue`). A braced but B the
-dummy policy: 3 wins, 7 falls, and B pulled A down in 12 (`runs/probe/strike_abrace`). Live today: 1 win, 26 falls.
+Measured and then taken out (rule: docs/hand_holds.md "Don't: springs on the body"): B's strike brace on A's own
+pelvis in helped episodes. From first touch (all episode, it held the walk in back), with the statue, the help won
+19 of 30 (13 tsukitaoshi; `runs/probe/strike_abrace_statue_touch`). Against the dummy policy it won 4: B pulled A
+down. That says what the help lacks is A's balance while its arms are taken. It is not a help to adopt: the
+wrestler would learn to hang on the spring. Something within the rules that keeps helped A up is still open, e.g.
+a stance or leg label.

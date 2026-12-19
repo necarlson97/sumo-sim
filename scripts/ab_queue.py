@@ -116,7 +116,6 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_IK_CAP",                       # (wrestler.IK_CAP: each effector's IK error capped per pass, m)
             "SUMO_DRILL_HEAD_ALLOW",             # (Drills.head_allow: the head cost's allowance, 0.5)
             "SUMO_STRIKE_PAY_FULL",              # (Drills.strike_pay_full: strike's blows paid K x, not faded by style)
-            "SUMO_STRIKE_A_BRACE",               # (Drills.strike_a_brace: helped strike braces me too, K x B's brace)
             "SUMO_STRIKE_STATUE"]                # (Drills.strike_statue: strike's standing B the statue)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
