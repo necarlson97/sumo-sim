@@ -509,6 +509,20 @@ class Drills(ShikiriStart, OpponentStage):
     # nothing now. Measured on the old shaping (64 paired seeds, pull / pull_still unhelped): it paid the losses
     # as much as the wins (style -0.8 / -1.9 in A-lost episodes, -0.6 / -0.7 in wins). 0: B's whole lean
     pull_free_lean = 0.2
+    # pull's reward noise (probe 2026-12-19, runs/probe/pull_reward): the free share above flips 0 <-> 1 step to step
+    # as my contact push on their shoulders flickers about pull_free_lean x their weight, so the tip potential
+    # (PULL_TIP_PHI 20) jumped up to +16 / -19 a step: per-step sd 1.9 against 0.16 for the yank and lean, 71 such
+    # steps a median episode, wins summing it negative. `pull_free_tau` s low-passes the share (0: off).
+    # And a pull paid nothing that lasted (the yank and the lean are potentials): `pull_move_w` a metre their capture
+    # point rises toward me while my grips pull (strategies.SlotTracker._moved; yank_now >= YANK_REARM), x the free
+    # share, up to `pull_move_cap` m an episode: a pull that moves them pays, a yank that leaves them standing doesn't
+    # pull's B the runner (True, since 2026-12-07), or (False, probes only for now) goto_opponent's dummy walking in
+    # as push's advancing B: a B that leans into the walk, for the pull to have forward weight to take
+    pull_runner = True
+    pull_free_tau = 0.0              # s
+    pull_move_w = 0.0                # per metre
+    pull_move_cap = 1.0              # m
+    _move_paid = 0.0
     # pull: stepping back from them once my hands are on (since 2026-12-08): `pull_back_w` per metre I move
     # away while they come on (strategies.SlotTracker back_step), x the free share (none while I hold them up),
     # only with a hand on them, the first `pull_back_cap` m of an episode; not scaled by style. Before it pull's
@@ -1525,7 +1539,8 @@ class Drills(ShikiriStart, OpponentStage):
                 h = float(d.xpos[env.opp.b["pelvis"]][2]) / pelvis_height(env.opp.k, env.opp.mods)
                 env.opp.gait.h_cmd = float(clamp(h, HEIGHT_MIN, HEIGHT_MAX))
         self._pull_run, self._give, self._back_paid = False, 0.0, 0.0
-        if self.slot == "pull":         # pull's B the runner
+        self._move_paid = 0.0
+        if self.slot == "pull" and self.pull_runner:         # pull's B the runner
             self._load_runner()
             if self._runner_policy is not None:
                 from ..body_tune import HUMAN
@@ -1546,6 +1561,8 @@ class Drills(ShikiriStart, OpponentStage):
         self.tracker = SlotTracker(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                    legs=kind in self.legs_types, free_lean=self._free_lean())
         self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
+        if self.slot == "pull":
+            self.tracker.free_tau = float(self.pull_free_tau)
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
             env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True,
@@ -2145,14 +2162,22 @@ class Drills(ShikiriStart, OpponentStage):
             m = min(float(self.tracker.back_step) * free, self.pull_back_cap - self._back_paid)
             self._back_paid += m
             back = self.pull_back_w * m
+        move = 0.0
+        if self.slot == "pull" and self.pull_move_w > 0.0 and self._move_paid < self.pull_move_cap:
+            free = float(getattr(self.tracker, "free_now", 1.0)) if self.pull_free_lean > 0.0 else 1.0
+            m = min(float(self.tracker.move_step) * free, self.pull_move_cap - self._move_paid)
+            self._move_paid += m
+            move = self.pull_move_w * m
         self._stand_owed = self._stand_owed / self.gamma + stand * (0.1 + 0.1 * face) + low
         rhythm = self._rhythm(env) if self.slot == "strike" else 0.0
-        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm
+        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm + move
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
         if self.slot == "strike":
             self.terms["rhythm"] = rhythm
         if self.slot == "pull":
             self.terms["back"] = back
+            if self.pull_move_w > 0.0:
+                self.terms["move"] = move
         if self._low:
             self.terms["low"] = low
         self._task_term(r)
@@ -2269,6 +2294,13 @@ class DrillsAll(Drills):
     still_press = 0.5                # B presses back once touched; the gate's (the dial's top: ladder 1 -> 0.5)
     pull_give = 0.0                  # no give to a pull; the gate's (the dial's top: ladder 0.6 -> 0, Drills.pull_give)
     pull_yank = 0.6
+    # pull's reward fixes (2026-12-19, probe runs/probe/pull_reward: 48 gate seeds, live snapshot, B at full strength):
+    # the free share low-passed over 0.3 s took the tip potential's per-step sd 1.96 -> 0.30 and its jumps over 1 a
+    # step 78 -> 1 a median episode, sums unchanged (a potential); the move pay (B's capture point rising toward me
+    # while my grips pull, 10 a metre to 1 m) paid wins 5.8 (helped 10), stalls 2.0, A falls 2.9. Straight in, no A/B:
+    # pull sat at 1 of 15 on the gate (the user's rule for a failing rung)
+    pull_free_tau = 0.3
+    pull_move_w = 10.0
     low_share = 0.3
     # off-slot finishes pay nothing more (since 2026-11-23) but in push and own. Gate replays
     # (latest at 20M, 120 episodes): whatever the slot, the policy walked in and knocked B over

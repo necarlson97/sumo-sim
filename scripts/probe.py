@@ -73,6 +73,8 @@ def main():
             v = v.lower() in ("1", "true", "on", "yes")
         elif isinstance(old, (int, float)):
             v = type(old)(v)
+        elif isinstance(old, tuple) and old and all(isinstance(x, (int, float)) for x in old):
+            v = tuple(float(x) for x in v.split("+"))        # numbers joined by "+" (pull_walk=1.0+1.4)
         elif isinstance(old, tuple):                         # a tuple: names joined by "+" ("" for none)
             v = tuple(filter(None, v.split("+")))
         setattr(env.stage, k, v)

@@ -518,6 +518,11 @@ class SlotTracker:
         # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
         # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
         self.free_lean = float(free_lean)
+        self.free_tau = 0.0               # s: the free share's low-pass (stages.Drills `pull_free_tau`; 0 off)
+        self._free_lp: float | None = None
+        self.move_step = 0.0              # pull: m their capture point rose toward me this step while I pulled (`_moved`)
+        self.move_dist = 0.0
+        self._move_prev: float | None = None
         self._dt = float(env.dt)
         self.gamma = float(gamma)         # the potential-based terms' discount (pull): PPO's gamma
         self._phi = Potential(self.gamma)  # pull's potential (closed at the episode's end: sumo/shaping.py)
@@ -682,6 +687,7 @@ class SlotTracker:
             pull = self._phi.step(env, phi)
             if self.yank > 0.0:
                 pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
+            self._moved(env)
             return pull
         if s == "dodge":
             self.touch_cost = DODGE_TOUCH_W * float(self.touching and self.t_contact > DODGE_TOUCH_GRACE)
@@ -935,8 +941,24 @@ class SlotTracker:
         ids = self.them.body_ids
         held = contact_push(env, *self._gsets, u) - sum(
             float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in ids)
-        self.free_now = float(clip(1.0 - held / (self.free_lean * self._their_w), 0.0, 1.0))
+        raw = float(clip(1.0 - held / (self.free_lean * self._their_w), 0.0, 1.0))
+        if self.free_tau > 0.0:          # low-passed (stages.Drills `pull_free_tau`): contact forces flicker step to step
+            a = self._dt / (self.free_tau + self._dt)
+            self.free_now = raw if self._free_lp is None else self._free_lp + a * (raw - self._free_lp)
+            self._free_lp = self.free_now
+        else:
+            self.free_now = raw
         return self.free_now
+
+    def _moved(self, env) -> float:
+        """m: this step's rise in their capture point toward me (`_lean`) while my grips pull them (yank_now at
+        least YANK_REARM), else 0; sets `move_step`, adds to `move_dist` (stages.Drills `pull_move_w` pays it)."""
+        x = self._lean(env)
+        prev, self._move_prev = self._move_prev, x
+        rise = 0.0 if prev is None else x - prev
+        self.move_step = rise if (rise > 0.0 and self.yank_now >= YANK_REARM) else 0.0
+        self.move_dist += self.move_step
+        return self.move_step
 
     def _lean_toward_me(self, env) -> float:
         """0..1: how far their capture point is past the middle of their feet, toward
