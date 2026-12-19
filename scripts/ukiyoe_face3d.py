@@ -15,8 +15,8 @@ face.gd lays them on its patches as it lays the art:
                    (NOSE_TOP), its bottom NOSE_BOTTOM of the way down to flat's mouth; lines black, its skin shape white
   brows/<build>.png  a brow as drawn on its own small canvas (the image-left eye's: inner end on the right), which
                    the shader turns, bends and raises about its inner end
-faces.json: per eye its pupil (centre, radius, frame px) and its room's outline (to hold the pupil in), per brow its
-inner end and length (its own px), where the brows sit in the frame, and per wrestler (roster and prior) their brow's
+faces.json: per eye its pupil (centre, radius, frame px) and its room's outline (to hold the pupil in) and its top edge, per brow its
+inner end, length and underside (its own px; face_ukiyoe.gd brow_clear keeps it over the eye), where the brows sit in the frame, and per wrestler (roster and prior) their brow's
 build and resting look (ukiyoe_faces.brow_look: raise, tilt, arch, cock), and their nose (their own set's, else
 their build's).
 """
@@ -103,7 +103,19 @@ def export_eye(f, weight: float) -> dict:
         q = to_frame(pts)
         keep = np.unique(np.round(q / 3).astype(int), axis=0, return_index=True)[1]   # ~3 px apart
         info["room"] = np.round(q[np.sort(keep)], 1).tolist()
+    info["top"] = outline(rgba[..., 3], top=True)
     return info
+
+
+def outline(alpha: np.ndarray, top: bool, x0: int = 0, x1: int | None = None, step: int = 6) -> list:
+    """[x, y] every `step` px across x0..x1: the topmost (or bottom-most) y where `alpha` is over half, for the brows'
+    clearance over the eyes (face_ukiyoe.gd brow_clear)."""
+    out = []
+    for x in range(max(0, x0), min(alpha.shape[1], x1 if x1 is not None else alpha.shape[1]), step):
+        ys = np.nonzero(alpha[:, x] > 0.5)[0]
+        if ys.size:
+            out.append([x, int(ys[0] if top else ys[-1])])
+    return out
 
 
 def export_mouth(f, weight: float) -> None:
@@ -124,8 +136,10 @@ def export_brow(build: str, weight: float) -> dict | None:
     inner = pts[np.argmax(pts[:, 0])]                                 # the inner end: the rightmost ink
     outer = pts[np.argmin(pts[:, 0])]
     Image.fromarray((a * 255).round().astype(np.uint8), "RGBA").save(os.path.join(OUT, "brows", build + ".png"))
+    ix, length = (inner[0] - f.box[0]) * BROW_PX, (inner[0] - outer[0]) * BROW_PX
+    ink = a[..., 3] * (1.0 - a[..., :3].mean(-1))                      # as the shader draws it
     return {"inner": ((inner - f.box[:2]) * BROW_PX).round(1).tolist(), "size": list(im.size),
-            "length": float((inner[0] - outer[0]) * BROW_PX)}
+            "length": float(length), "bottom": outline(ink, False, int(ix - length) - 2, int(ix) + 3, max(1, int(length / 32)))}
 
 
 def export_nose(key: str, weight: float) -> bool:

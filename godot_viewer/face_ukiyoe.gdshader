@@ -25,6 +25,8 @@ uniform vec2 brow_inner = vec2(0.0);           // ... in the brow texture's px
 uniform vec2 brow_size = vec2(1.0);            // the brow texture's px
 uniform float brow_scale = 1.0;                // frame px per brow texture px
 uniform float brow_half = 100.0;               // half the brow's length, brow texture px
+uniform float brow_keep = 1e6;                 // frame px from the inner end drawn as is; past it the brow is
+uniform float brow_stretch = 1.0;              // ... stretched along its length this much (longer, as thick)
 uniform float tilt = 0.0;
 uniform float arch = 0.0;
 uniform float lift = 0.0;
@@ -52,6 +54,9 @@ void fragment() {
 		float ct = cos(tilt), st = sin(tilt);
 		// the brow turned by -tilt in the image (inner end up: its outer end, to the left, goes down); undo it
 		q = vec2(ct * q.x - st * q.y, st * q.x + ct * q.y);
+		if (-q.x > brow_keep) {
+			q.x = -(brow_keep + (-q.x - brow_keep) / brow_stretch);
+		}
 		q /= brow_scale;
 		float u = clamp((-q.x - brow_half) / brow_half, -1.0, 1.0);   // -1 at the inner end, 1 at the outer
 		q.y += arch * brow_half * (1.0 - u * u);

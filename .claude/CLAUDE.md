@@ -786,7 +786,8 @@ nose by default (`face_ukiyoe.gd` `DEFAULT_MODE`, `face_ukiyoe.gdshader`; in the
 cycles cartoon (the 3D art) / ukiyo-e with brows and nose / without the nose / plain, `--faces=cartoon|ukiyoe|ukiyoe-brows|ukiyoe-plain`
 starts on one in any scene, `--face-scale=K` their size over the 3D art's frame, 1.3 by default): the sheets' eyes and mouths
 (`scripts\ukiyoe_face3d.py` exports them to `assets/ukiyoe_face/`), pupils looking at the other head, the portrait brows
-moved by effort, balance, stamina, hits and the result, and the noses sheet's front noses (`fr`, a wrestler's own set or their build's).
+moved by effort, balance, stamina, hits and the result (kept 12 px over their eye's top edge, `brow_clear`; the outer part
+stretched so they run 1.25 eye widths outward, `--brow-run=K`), and the noses sheet's front noses (`fr`, a wrestler's own set or their build's).
 `res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a kakejiku, arrows / space roll it up and unroll the next wrestler's, `--flat` the plain card).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's

@@ -23,7 +23,9 @@ const LOOK_YAW := deg_to_rad(40.0)      # the target this far to a side takes th
 const LOOK_PITCH := deg_to_rad(28.0)
 const JITTER := 0.12                    # the fixed jumps, as a share of the way to the edge
 const JUMP_GAP := 0.6                   # s between them (~ a person's fixations)
-const BROW_LEN := 0.9                   # a brow this many eye widths long (the portraits' run longer: 1.58)
+const BROW_LEN := 0.9                   # a brow's drawing scaled to this many eye widths long (sets its thickness)
+const BROW_KEEP := 0.3                  # ... this share of it from the inner end drawn as is,
+const BROW_RUN := 1.25                  # ... the rest stretched outward to make it this many eye widths long
 # what moves the brows: (raise, tilt deg, arch) at full level
 const KNIT := Vector3(-0.05, -10.0, -0.02)
 const ALARM := Vector3(0.11, 14.0, 0.04)
@@ -37,6 +39,8 @@ const STRIKE_DECAY := 0.35
 const SMOOTH := 0.18                    # s, the levels' easing
 const OUTCOME_RISE := 0.6               # s
 const TILT_MAX := 28.0
+const BROW_GAP := 12.0                  # frame px a brow keeps over the top of its eye (brow_clear)
+const TOP_STEP := 6.0                   # faces.json eyes' "top": a sample every this many frame px
 
 const SCALE := 1.3                      # the drawn features this much bigger than the 3D art, about the frame's centre
 
@@ -49,9 +53,11 @@ const MODE_LABELS := ["cartoon", "ukiyo-e", "ukiyo-e, no nose", "ukiyo-e, plain"
 static var mode := _start_mode()
 static var on := mode > 0               # drawn features at all
 static var scale := _arg_float("--face-scale=", SCALE)
+static var brow_run := _arg_float("--brow-run=", BROW_RUN)
 static var _shader: Shader = null
 static var _meta := {}
 static var _tex := {}
+static var _tops := {}
 
 
 static func _start_mode() -> int:
@@ -150,6 +156,57 @@ static func look(face: Node3D, target: Node3D, t: float, seed: int) -> Vector2:
 static func nose_for(name: String) -> Texture2D:
 	var w: Dictionary = meta()["wrestlers"].get(name, {})
 	return texture("noses", str(w.get("nose", "md_fr")))
+
+
+## How much further up (frame px) a brow of `build` posed (lift px, tilt rad, arch) must go to stay BROW_GAP over the
+## top of the eye `eye` (the resting style: a blink or wince doesn't move it): the eyes sit at different heights in the
+## frame (glare's lid rises ~130 px over beady's) and the brows are placed for beady's. Inverts the shader's mode 2 on
+## the brow's underside (faces.json brows' "bottom", eyes' "top", from ukiyoe_face3d.py). 0 when it clears.
+static func brow_clear(build: String, eye: String, lift: float, tilt: float, arch: float) -> float:
+	var m := meta()
+	var b: Dictionary = m["brows"].get(build, {})
+	var top := _eye_top(eye.replace(" ", "_").to_lower())
+	if not b.has("bottom") or top.is_empty():
+		return 0.0
+	var place: Dictionary = m["brow_place"]
+	var pl := Vector2(place["inner"][0], place["inner"][1])
+	var inner := Vector2(b["inner"][0], b["inner"][1])
+	var half := float(b["length"]) / 2.0
+	var sc := BROW_LEN * float(place["eye_w"]) / float(b["length"])
+	var ks := brow_keep_stretch()
+	var ct := cos(tilt)
+	var st := sin(tilt)
+	var need := 0.0
+	for s in b["bottom"]:
+		var q := Vector2(s[0], s[1]) - inner
+		var u := clampf((-q.x - half) / half, -1.0, 1.0)
+		q.y -= arch * half * (1.0 - u * u)
+		q *= sc
+		if -q.x > ks.x:
+			q.x = -(ks.x + (-q.x - ks.x) * ks.y)
+		var p := pl + Vector2(ct * q.x + st * q.y, -st * q.x + ct * q.y) - Vector2(0.0, lift)
+		var k := int(round(p.x / TOP_STEP))
+		if top.has(k):
+			need = maxf(need, p.y + BROW_GAP - float(top[k]))
+	return need
+
+
+## The brows' (keep, stretch): frame px from the inner end drawn as is, and how much the rest is stretched to run
+## brow_run eye widths (shader brow_keep / brow_stretch).
+static func brow_keep_stretch() -> Vector2:
+	var eye_w := float(meta()["brow_place"]["eye_w"])
+	var keep := BROW_KEEP * BROW_LEN * eye_w
+	return Vector2(keep, maxf(brow_run * eye_w - keep, 1.0) / (BROW_LEN * eye_w - keep))
+
+
+## An eye style's top edge, frame x / TOP_STEP -> y (cached).
+static func _eye_top(eye: String) -> Dictionary:
+	if not _tops.has(eye):
+		var d := {}
+		for xy in meta()["eyes"].get(eye, {}).get("top", []):
+			d[int(round(float(xy[0]) / TOP_STEP))] = float(xy[1])
+		_tops[eye] = d
+	return _tops[eye]
 
 
 ## A wrestler's brow: {build, rest: Vector4(raise, tilt, arch, cock)}, {} without a drawn brow.

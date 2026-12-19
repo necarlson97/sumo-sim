@@ -53,6 +53,7 @@ const ALIAS := {"eyes/closed": CLOSED_SOFT}   # older names (announcer scripts' 
 # patch shape, in head radii: half-width, how far in front of the head it floats,
 # and how much it bends toward the head (0 flat card, 1 painted onto the sphere)
 const HALF_SIZE := 0.7
+const BROW_HALF := 0.95     # the drawn brows' patches reach further round the head (a long brow runs outward)
 const GAP := 1.03
 const BEND := 0.8
 const LAYER_STEP := 0.006
@@ -169,7 +170,7 @@ func _build_layers() -> void:
 
 ## The drawn brow's layer (the build's texture, placed over the eye; the shader poses it).
 func _brow_layer(mirrored: bool) -> MeshInstance3D:
-	var mi := _layer(3, mirrored)
+	var mi := _layer(3, mirrored, BROW_HALF)
 	var m := mi.material_override as ShaderMaterial
 	var meta: Dictionary = Uk.meta()
 	var b: Dictionary = meta["brows"][_brow["build"]]
@@ -180,6 +181,9 @@ func _brow_layer(mirrored: bool) -> MeshInstance3D:
 	m.set_shader_parameter("brow_inner", Vector2(b["inner"][0], b["inner"][1]))
 	m.set_shader_parameter("brow_size", Vector2(b["size"][0], b["size"][1]))
 	m.set_shader_parameter("brow_scale", Uk.BROW_LEN * float(place["eye_w"]) / float(b["length"]))
+	var ks := Uk.brow_keep_stretch()
+	m.set_shader_parameter("brow_keep", ks.x)
+	m.set_shader_parameter("brow_stretch", ks.y)
 	m.set_shader_parameter("brow_half", float(b["length"]) / 2.0)
 	return mi
 
@@ -279,8 +283,11 @@ func _drawn_update(t: float) -> void:
 			tilt += tr[1][i]
 			arch += tr[2][i]
 		var m := (pair[0] as MeshInstance3D).material_override as ShaderMaterial
-		m.set_shader_parameter("lift", raise * eye_w)
-		m.set_shader_parameter("tilt", deg_to_rad(clampf(tilt, -Uk.TILT_MAX, Uk.TILT_MAX)))
+		var a := deg_to_rad(clampf(tilt, -Uk.TILT_MAX, Uk.TILT_MAX))
+		var lift := raise * eye_w
+		lift += Uk.brow_clear(_brow["build"], eyes_override if eyes_override != "" else eyes_rest, lift, a, arch)
+		m.set_shader_parameter("lift", lift)
+		m.set_shader_parameter("tilt", a)
 		m.set_shader_parameter("arch", arch)
 
 
@@ -331,9 +338,9 @@ func _show(mi: MeshInstance3D, kind: String, art: String) -> void:
 	m.set_shader_parameter("art", tex)
 
 
-func _layer(depth: int, mirrored: bool) -> MeshInstance3D:
+func _layer(depth: int, mirrored: bool, half := HALF_SIZE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = _mesh(depth, mirrored)
+	mi.mesh = _mesh(depth, mirrored, half)
 	var m := ShaderMaterial.new()
 	m.shader = Uk.shader() if Uk.on else _art_shader      # flat ink, like the UI; rides the skin (skin.gd)
 	if Uk.on:
@@ -361,9 +368,10 @@ static func _texture(kind: String, art: String) -> Texture2D:
 
 
 ## The bent patch for a unit head centred on the origin, facing +x (head-local
-## forward; up is +y and the wrestler's left is -z). Image left -> wrestler's right.
-static func _mesh(depth: int, mirrored: bool) -> ArrayMesh:
-	var key := "%d_%s" % [depth, mirrored]
+## forward; up is +y and the wrestler's left is -z). Image left -> wrestler's right. `half` past HALF_SIZE reaches
+## further with the same art scale (its UVs run past 0..1: only the brows' shader, which discards outside its art).
+static func _mesh(depth: int, mirrored: bool, half := HALF_SIZE) -> ArrayMesh:
+	var key := "%d_%s_%.3f" % [depth, mirrored, half]
 	if _meshes.has(key):
 		return _meshes[key]
 	var r := GAP + depth * LAYER_STEP
@@ -373,10 +381,13 @@ static func _mesh(depth: int, mirrored: bool) -> ArrayMesh:
 		for i in GRID + 1:
 			var u := float(i) / GRID
 			var v := float(j) / GRID
-			var side := (u - 0.5) * 2.0 * HALF_SIZE      # + = toward the wrestler's left
-			var up := (0.5 - v) * 2.0 * HALF_SIZE
+			var side := (u - 0.5) * 2.0 * half      # + = toward the wrestler's left
+			var up := (0.5 - v) * 2.0 * half
 			var on_sphere := sqrt(maxf(r * r - side * side - up * up, 0.0))
 			var p := Vector3(lerpf(r, on_sphere, BEND), up, -side)
+			var k := half / HALF_SIZE
+			u = 0.5 + (u - 0.5) * k
+			v = 0.5 + (v - 0.5) * k
 			st.set_uv(Vector2(1.0 - u if mirrored else u, v))
 			st.set_normal(Vector3(maxf(p.x, 0.2), p.y, p.z).normalized())
 			st.add_vertex(p)
