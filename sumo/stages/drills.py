@@ -86,7 +86,8 @@ class Drills(ShikiriStart, OpponentStage):
     own_share = 0.06
     DIALS = {**Stage.DIALS, "strength": "strength", "style": "style", "shikiri": "shikiri_share",
              "advance": "advance_share", "still_press": "still_press", "dodge_touch": "dodge_touch",
-             "push_press": "push_press", "belt_press": "belt_press", "pull_give": "pull_give"}
+             "push_press": "push_press", "belt_press": "belt_press", "pull_give": "pull_give",
+             "strike_statue": "strike_statue_share"}
     strength = 1.0
     # head cost on sustained jitter only (Stage.head_window). Probe 2026-11-19: the per-step
     # cost took -5 to -6.7/s (as much as hands on paid, +2 to +8.4/s), and drills_simple's
@@ -621,6 +622,14 @@ class Drills(ShikiriStart, OpponentStage):
     # from its policy
     stand_statue = False
     strike_statue = False            # (DrillsAll's switch; here so drills_simple has it too)
+    # strike's statue share (dial "strike_statue", since 2026-12-19; the user's call): in this share of strike
+    # episodes B is the statue (`stand_statue`: its pose held, hands open) in place of its dummy policy, drawn per
+    # episode. The ladder runs it 1 -> 0, so all statue at strike's difficulty 0 and the dummy at the gate. Why: on
+    # the new body the dummy righted itself once its brace let go (after my 3rd counted blow) or pulled me down,
+    # so helped strike won 1 of 30; the statue, which stays down, 6 of 30 (docs/experiments.md "Why can't
+    # strike's help win on the new body?")
+    strike_statue_share = 0.0
+    _statue_ep = False
     # belt's B: `belt_stand_stage` (a stage name, "": the stage's own opponent, stand_perturbed) stands in
     # the standing belt episodes, and with `belt_adv_stop` (1: on) an advancing B stops walking once we
     # have touched and stands with it (no stage: the stage's own). stand_perturbed's B went over within
@@ -1590,6 +1599,9 @@ class Drills(ShikiriStart, OpponentStage):
         self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
         if self.slot == "pull":
             self.tracker.free_tau = float(self.pull_free_tau)
+        self._statue_ep = False
+        if self.slot == "strike" and float(self.strike_statue_share) > 0.0:     # (no draw at 0: the gate's rng unchanged)
+            self._statue_ep = bool(rng.random() < float(self.strike_statue_share))
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
             env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True,
@@ -1671,7 +1683,7 @@ class Drills(ShikiriStart, OpponentStage):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
         its own no-goal episodes: it finds A from the opponent inputs), else
         stand_perturbed's; in dodge episodes the runner charging (opponent_command)."""
-        if (self.stand_statue or (self.strike_statue and self.slot == "strike")) and self._b_stands():
+        if (self.stand_statue or (self.slot == "strike" and (self.strike_statue or self._statue_ep))) and self._b_stands():
             from ..wrestler import A_GRIP
             a = env.opp.hold_action()
             a[A_GRIP] = -1.0

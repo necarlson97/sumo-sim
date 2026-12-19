@@ -2294,3 +2294,13 @@ wrestler would learn to hang on the spring. Something within the rules that keep
 neutral stance carried out with the arms (feet under the hips, no walk, head target and pelvis at 0, hips as asked
 or lowered by half) made it worse against the statue: 0 and 1 of 30, every other episode a fall. The policy's own
 leg actions are what keep it up at all (`runs/probe/strike_stance_statue_h*`).
+
+Why the statue wins (helped, the 6 seeds it won against the dummy's 1, `runs/probe/statue_vs_dummy`, pairs side by
+side for the replay grid): it doesn't make A strike better, it stays down. Past the third counted blow its tilt
+runs to 64-93° and it is shoved ~1 m over (tsukitaoshi); the dummy rights itself (seed 28: 5 counted blows, B's
+tilt peaking at 42°), pulls A down (seeds 4, 8: hikiotoshi, hatakikomi), or outlasts A, who falls before the third
+blow (25, 26). So the statue goes in as a curriculum, not at the gate: dial `strike_statue`
+(`Drills.strike_statue_share`, ladder 1 -> 0), all statue at strike's difficulty 0, the dummy at 1. Strike's own
+difficulty is at 1.3 on the live run (12-19), so it bites only once strike's difficulty drops below 1. Pinned at 1
+(helped, seeds 9300+): 3 of 30 won, B's tilt and motion the switch's to the decimal (the share's draw moves the
+episodes' later randomness, so not the same 6 seeds).

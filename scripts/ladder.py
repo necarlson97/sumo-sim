@@ -250,6 +250,9 @@ LADDER = [
     # rhythm pay can teach the arms to follow it (the policy's hand targets moved 0.03 over a whole beat; Drills.rhythm_w)
     # run (2026-12-16): drills_advanced forgot it once unrehearsed (2026-12-14, 1%), so it stays in the mix.
     # gate_b (2026-12-17): the gate's dummy the eval body's own size (gate_opponents); scored bumped with it
+    # strike_statue (2026-12-19, stages.Drills.strike_statue_share, the user's call): strike's B the statue (its pose
+    # held, staying down once its brace lets go) in all strike episodes at strike's difficulty 0, the dummy policy in a
+    # growing share after, all of them at 1 (the gate)
     # lift_weight (2026-12-17, stages.DrillsAll.lift_b_weight, the user's call): lift's B held up to weigh 40 % of
     # themselves at lift's difficulty 0, all of it at 1; with it lift lost its brace and every statue stands on the
     # dummy's legs (lift_legs, from the start), so B catches itself and I pump again. Probe (unhelped, the clinch):
@@ -260,7 +263,8 @@ LADDER = [
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
-                         belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0), lift_weight=(0.4, 1.0))),
+                         belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0), lift_weight=(0.4, 1.0),
+                         strike_statue=(1.0, 0.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
