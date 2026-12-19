@@ -94,6 +94,14 @@ class Drills(ShikiriStart, OpponentStage):
     # 90th percentile 2.3-4); the allowance is a calm head's (~0.5), so that still costs
     head_window = 1.5
     head_allow = 0.5
+    # `$SUMO_DRILL_HEAD_ALLOW` (2026-12-19, off: 0.5): the new body's walk alone runs the head cost's 1.5 s average
+    # at ~2.0-2.2 (gate episodes, frames: before the first touch 2.5-2.9 raw in strike / push / own / belt; standing
+    # still 0.34), so 0.5 taxed every step ~-0.15, as much as strike's standing pay; the run rung allows 2.0
+    if os.environ.get("SUMO_DRILL_HEAD_ALLOW", ""):
+        head_allow = float(os.environ["SUMO_DRILL_HEAD_ALLOW"])
+    # `$SUMO_STRIKE_PAY_FULL` K (2026-12-19, off: 0): strike's blows paid K x their pay, not faded by `style` (at
+    # the rung's top 0.3: a full wound-up blow paid +0.3 against an episode's standing pay of ~35 and outcome 30)
+    strike_pay_full = float(os.environ.get("SUMO_STRIKE_PAY_FULL", "") or 0.0)
     style = 0.3
     shikiri_share = 0.4
     advance_stage = "goto_opponent"  # B's policy in advancing episodes (find_policy)
@@ -2121,6 +2129,8 @@ class Drills(ShikiriStart, OpponentStage):
         info["hands_on"] = self._hands_on_steps / self._steps
         face, _ = _face_and_gaze(env)
         style = float(clamp(self.style, 0.0, 2.0)) * shape
+        if self.slot == "strike" and self.strike_pay_full > 0.0:     # (strike's shape is its blows' pay alone)
+            style = self.strike_pay_full * shape
         low = float(clamp(self.style, 0.0, 2.0)) * self._low_terms(env, info)
         # (0.2 x bal until 2026-11-19: see OpponentStage.evaluate; bal still gates
         # strike's pay in the slot tracker, so flailing blows don't pay)

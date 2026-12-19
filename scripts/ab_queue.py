@@ -113,7 +113,9 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_DUMMY_STILL",
             "SUMO_SOFT_BELLY",                   # (body_density.soft_belly: belly and chest as soft as their fat; 1 = A (B too with B_NEW), both)
             "SUMO_B_NEW_BODY",                   # (body_density.B_NEW: wrestler B built and tuned as A, for new-body dummies)
-            "SUMO_IK_CAP"]                       # (wrestler.IK_CAP: each effector's IK error capped per pass, m)
+            "SUMO_IK_CAP",                       # (wrestler.IK_CAP: each effector's IK error capped per pass, m)
+            "SUMO_DRILL_HEAD_ALLOW",             # (Drills.head_allow: the head cost's allowance, 0.5)
+            "SUMO_STRIKE_PAY_FULL"]              # (Drills.strike_pay_full: strike's blows paid K x, not faded by style)
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")
