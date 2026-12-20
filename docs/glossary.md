@@ -67,6 +67,9 @@ depends on the stage:
   held a 0.85 m stand-off from them);
 - `drills_simple`, `drills_advanced`: won by the asked-for strategy slot's play (`win`; "own" episodes: any win
   they didn't lose on their own), without falling or going out;
+- `carry`: holding the stone dummy (A starts gripping it), held it off the clay (over 95% of its weight)
+  within 0.2 m of the goal for 1.5 s, or, with the goal at the ring's edge, let it go out (`win`);
+  dropped or fallen fails (`stages.Carry`);
 - `mannequin_*` (retired): felled or pushed out the mannequin as commanded (`win`), without falling or going out;
 - `box_*` (retired): finished the task without falling or going out;
 - bout stages (`static_opponent`, `sumo`): won.

@@ -57,8 +57,8 @@ stage plus a recipe (rehearsal list, chunk size, step budget, mirror weight,
 difficulty dials) and a **gate**. Today's rungs:
 
 stand → shikiri_rise → stand_perturbed → walk_forward → walk_backward → strafe →
-walk_perturbed → crouch_walk → harder_perturbed → goto_facing → goto_opponent →
-drills_simple → drills_advanced → sumo (self-play).
+walk_perturbed → crouch_walk → harder_perturbed → recover → run → goto_opponent →
+drills_simple → carry → drills_advanced → sumo (self-play) (goto_facing retired 2026-12-03).
 
 How a rung is climbed:
 

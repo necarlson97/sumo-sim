@@ -257,8 +257,9 @@ LADDER = [
     # themselves at lift's difficulty 0, all of it at 1; with it lift lost its brace and every statue stands on the
     # dummy's legs (lift_legs, from the start), so B catches itself and I pump again. Probe (unhelped, the clinch):
     # 18 of 48 won at 40 %, 3 at 60 %, 0 at 100 % (the braced statue: 0, 42 hangs to the stall)
-    # carry (2026-12-20, the user's call; stages.Carry, a detour below drills_advanced, started from its policy and
-    # rehearsing it forward): hold a stone dummy off the clay by its belt (A starts holding it), walk it to the goal
+    # carry (2026-12-20, the user's call; stages.Carry, a rung before drills_advanced: balance and walk under a hung
+    # load, so the lift has it to build on; this ladder climbed it as a detour, from drills_advanced's policy and
+    # rehearsing it forward, a fresh climb from drills_simple's): hold a stone dummy off the clay by its belt (A starts holding it), walk it to the goal
     # and at the ring's edge let it go out: the lift's second half, which drills_advanced's lift fails (the legs tip
     # forward under the load). Dials: the weight full by difficulty 0.5 (carry_weight 0 -> 1, then clipped), the goal
     # out from under the feet over 0.5-0.75 (carry_goal), at the edge from 0.75 on (drop episodes); the release help
