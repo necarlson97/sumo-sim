@@ -130,9 +130,9 @@ def make(case: str, args):
         env.set_dials({"speed": 0.6})
         env.stage.force_type = "lunge"
         return env, FrozenPolicy(args.policy)
-    if case == "carry":              # carry (stages.Carry): the stone dummy (B's ranges locked, its tune copied), light, the edge goal, the release help
+    if case == "carry":              # carry (stages.Carry): the stone dummy (B's ranges locked, its tune copied), light, the edge goal, the release help, the jolts
         env = SumoEnv("carry", record=True)
-        env.set_dials({"hand_hold": 1.0, "carry_weight": 0.0, "carry_goal": 1.0})
+        env.set_dials({"hand_hold": 1.0, "carry_weight": 0.0, "carry_goal": 1.0, "carry_jolt": 1.0})
         return env, FrozenPolicy(args.policy)
     if case.startswith("choreo"):     # choreo (the pose follower): choreo_shiko / choreo_random / choreo_ritual, half helped
         env = SumoEnv("choreo", record=True)

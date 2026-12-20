@@ -266,7 +266,11 @@ LADDER = [
     # carried out only there, fading from full at 0.75 to none at 1 (hand_hold 4 -> 0), its DAgger label always
     dict(stage="carry", rehearse=["goto_opponent", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=40e6, gate=0.5, imitate=1.0,
-         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_goal=(-2.0, 2.0))),
+         # carry_jolt (2026-12-20, the user's call: the holds well formed but fragile, a narrow stance): the dummy jolted
+         # (shoves and sways on its bodies, sized by its weight now) from difficulty 0.2, all at 1 (the gate), carried on
+         # past it (difficulty.OVERSHOOT) to ~1.6 at 1.5. Probe (latest policy, weight dial 0.3, 12 seeds): 12 / 10 / 8 pass
+         # at 0 / 1 / 1.6, no grip torn
+         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_goal=(-2.0, 2.0), carry_jolt=(-0.25, 1.0))),
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",
          input_lr="beat=10",

@@ -7,6 +7,7 @@
 "hand_hold": 4.0,
 "carry_weight": 0.0,
 "carry_goal": -2.0,
+"carry_jolt": -0.25,
 "body": 0.5
 }
 },

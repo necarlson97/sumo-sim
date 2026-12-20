@@ -42,6 +42,10 @@ out over 0.5-0.75 and at the edge after, the release help fading from 0.75 to 1)
 - `carry_goal` (0..1): the goal spot (goto_facing's C_GOAL input, which the policy knows) runs
   from under A's feet to the ring's edge, straight ahead along A's facing at the start. At 1 it is
   `edge_in` m inside the bales, and the episode is a **drop**: at the spot (within `drop_r`), let go.
+- `carry_jolt` (0..1, on past 1 to ~1.6 at difficulty 1.5: difficulty.OVERSHOOT, training harder than the gate judges): the dummy jolts (2026-12-20: the holds came out well formed but fragile, a narrow stance
+  only a still load allows): from 0.3-1.2 s in and every 0.5-2 s after, a shove (0.1-0.25 s) or a slower sway (1-3 s) on one of B's bodies, the
+  force up to `jolt_shove` / `jolt_sway` x B's weight now at 1 (so light dummies jolt lightly), passed to A through
+  the grips; an arm's or a leg's twists B. The critic sees it (privileged_obs, as Pushes'); the policy feels it.
 
 Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while carrying, and -1
 (open) once A is at the edge goal in a drop episode. At hand-hold > 0 the release is carried out
@@ -78,7 +82,7 @@ import mujoco
 import numpy as np
 
 from ..body import SceneSpec
-from ..env import CMD_DIM
+from ..env import CMD_DIM, PUSH_PRIV
 from ..mathutil import clip, norm
 from ..shaping import Potential
 from .base import C_FACE, C_GOAL, HeadCentre, Stage, balance_reward
@@ -96,9 +100,10 @@ class Carry(OpponentStage):
     # round a belly as big as its own (2026-12-20: A 1.79 m 262 kg finds none against 262 or 160 kg, clean from
     # 140 kg; 1.68 m 175 kg from 140; 1.85 m 200 kg from 160): BMI 43 keeps every pair clean
     b_own_size = 43.0
-    DIALS = {**Stage.DIALS, "carry_weight": "carry_weight", "carry_goal": "carry_goal"}
+    DIALS = {**Stage.DIALS, "carry_weight": "carry_weight", "carry_goal": "carry_goal", "carry_jolt": "carry_jolt"}
     carry_weight = 1.0
     carry_goal = 1.0
+    carry_jolt = 0.0                  # 0 unless the rung turns it up (no draws at 0, so older episodes replay)
     w_light = 0.15                    # x B's own weight at carry_weight 0
     w_cap = 1.0                       # x B's own weight at carry_weight 1, if the grips allow
     grip_share = 0.85                 # of the two grips' most: the weight's ceiling
@@ -144,6 +149,14 @@ class Carry(OpponentStage):
     hold_s = 1.5                      # s held there: success
     drop_r = 0.15                     # m: at the edge goal, let go
     cut_after = 1.0                   # s after success
+    # the dummy's jolts (carry_jolt; the force x B's weight now, so a light dummy's are light too): a shove or a
+    # slower sway on one of B's bodies at its centre of mass (an arm's or a leg's twists it), one at a time
+    jolt_shove = (0.10, 0.25)         # x B's weight, at carry_jolt 1 ...
+    jolt_shove_s = (0.1, 0.25)        # ... for this long (s)
+    jolt_sway = (0.04, 0.10)
+    jolt_sway_s = (1.0, 3.0)
+    jolt_first = (0.3, 1.2)           # s to the first: inside the 1.5 s hold a pass needs, so every pass rides one
+    jolt_gap = (0.5, 2.0)             # s between one's end and the next
     # help
     action_help = {"carry": "imitate"}
     label_types = ("carry",)
@@ -182,6 +195,11 @@ class Carry(OpponentStage):
         self._low_t = 0.0
         self._feet = None                 # the last drop_dwell s of the share of B's weight on its feet (a ring)
         self._feet_i = 0
+        self._jolt = None                 # (body, force N, s left)
+        self._jolt_rng = None
+        if self.carry_jolt > 0.0:          # draws only when on: off, every episode is as before
+            self._jolt_rng = np.random.default_rng(int(rng.integers(2 ** 63)))
+            self._jolt_next = float(self._jolt_rng.uniform(*self.jolt_first))
         r = self.start_r * np.sqrt(rng.random())
         c = r * np.array([np.cos(a := rng.uniform(-np.pi, np.pi)), np.sin(a)])
         yaw = float(rng.uniform(-np.pi, np.pi))
@@ -332,6 +350,48 @@ class Carry(OpponentStage):
     def perturb(self, env, dt):
         super().perturb(env, dt)
         self._lighten(env)
+        if self._jolt_rng is not None:
+            self._jolt_step(env, dt)
+
+    def _jolt_step(self, env, dt):
+        """The dummy's jolts (carry_jolt): applied each physics step at the body's centre of mass, as _lighten."""
+        d, m = env.data, env.model
+        if self._jolt is None:
+            self._jolt_next -= dt
+            if self._jolt_next > 0.0:
+                return
+            r = self._jolt_rng
+            k = float(clip(self.carry_jolt, 0.0, 2.0)) * self._w * self._mb * 9.81   # past 1: difficulty.OVERSHOOT
+            ang = r.uniform(-np.pi, np.pi)
+            v = np.array([np.cos(ang), np.sin(ang), r.uniform(-0.3, 0.3)])
+            v /= float(norm(v))
+            if r.random() < 0.5:
+                f, s = r.uniform(*self.jolt_shove) * k, r.uniform(*self.jolt_shove_s)
+            else:
+                f, s = r.uniform(*self.jolt_sway) * k, r.uniform(*self.jolt_sway_s)
+            self._jolt = (int(r.choice(self._b_ids)), v * f, float(s))
+        b, f, left = self._jolt
+        mujoco.mj_applyFT(m, d, f, np.zeros(3), d.xipos[b].copy(), b, d.qfrc_applied)
+        left -= dt
+        if left <= 0.0:
+            self._jolt = None
+            self._jolt_next = float(self._jolt_rng.uniform(*self.jolt_gap))
+        else:
+            self._jolt = (b, f, left)
+
+    def privileged_obs(self, env, i) -> np.ndarray:
+        """For the critic (env.PUSH_PRIV, as Pushes'): the jolt on B now, in A's heading frame: force / A's weight,
+        point relative to A's waist root, s left, on. Zeros without one."""
+        out = np.zeros(PUSH_PRIV)
+        if i != 0 or getattr(self, "_jolt", None) is None:
+            return out
+        b, f, left = self._jolt
+        w, d = env.me, env.data
+        o, Rh, _ = w.heading(d)
+        out[0:3] = (f @ Rh) / (w.body.mass * 9.81)
+        out[3:6] = (d.xipos[b] - o) @ Rh
+        out[6], out[7] = left, 1.0
+        return out
 
     def _lighten(self, env):
         """B's weight to `_w` x its own: each body pushed up by the rest, at its centre of mass."""
