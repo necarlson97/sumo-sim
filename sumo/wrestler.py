@@ -36,7 +36,7 @@ import numpy as np
 from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list, length_scale
 from .body_density import arm_k
-from . import body_density, girdle, limb_shape
+from . import baked, body_density, girdle, limb_shape
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip, norm
@@ -179,12 +179,12 @@ ANGLE_SPEED = 6.0          # rad/s for gaze / foot orientation / twist / pelvis 
 RUN_FOOT_ANGLE_SPEED = 14.0
 IK_ITERS = 4
 IK_DAMPING = 0.05
-# `$SUMO_IK_CAP` (m, unset or "0": off; 2026-12-19, being probed): each effector's position error capped at this length
-# per IK pass (clamped-error damped least squares). The policy asks the head 30-50 cm past where the trunk's joints can
-# put it on most steps; uncapped, each pass swung the trunk 0.4 rad (ik_step) one way and the next back, and the arms,
-# solved for the shoulders the trunk had just moved, ended ~10 cm off their targets on every step (strike and push
-# alike; 0.05 untrained: 2-3 cm)
-IK_CAP = float(os.environ.get("SUMO_IK_CAP", "") or 0.0)
+# Each effector's position error capped at this length (m) per IK pass (clamped-error damped least squares; the
+# targets themselves unchanged). The policy asks the head 30-50 cm past where the trunk's joints can put it on most
+# steps; uncapped, each pass swung the trunk 0.4 rad (ik_step) one way and the next back, and the arms, solved for the
+# shoulders the trunk had just moved, ended ~10 cm off their targets on every step (strike and push alike; capped: 2-3
+# cm). Baked 2026-12-20 (`$SUMO_IK_CAP`, sumo/baked.py; "0" uncapped, as runs from before it trained)
+IK_CAP = float(baked.get("SUMO_IK_CAP"))
 # A knee the IK has straightened can't start the leg shortening again (at 0 the foot's distance
 # from the hip doesn't change to first order with the knee), so a foot target that came back
 # within reach after a moment past it stayed out of reach for good: the leg locked straight, the

@@ -28,6 +28,7 @@ BAKED = {
     "SUMO_LEG_IK": ("1", "0"),                   # body_tune.HUMAN.leg_ik
     "SUMO_NECK_EXT": ("1", "0"),                 # body_tune.HUMAN ranges: the neck to 80 deg
     "SUMO_TRUNK_SERVO": ("2,1.6", "0"),          # body_tune.HUMAN.trunk_servo: the trunk joints' PD stiffness x2, damping x1.6 more (2026-12-20)
+    "SUMO_IK_CAP": ("0.05", "0"),                # wrestler.IK_CAP: each effector's IK error capped per pass, m (2026-12-20)
     "SUMO_ARM_RESEED": ("1", "0"),               # body_tune.HUMAN.arm_reseed (baked on its own 2026-12-16, no trial)
     "SUMO_SOFT_BELLY": ("1", "0"),               # body_density.soft_belly: belly and chest as soft as their fat (2026-12-19)
     # the soft bellies' table since 2026-12-19 (newbody3 from 2026-12-16 to then: those runs record it)
@@ -40,6 +41,9 @@ BAKED = {
 # the ladder set $SUMO_GIRTH_B=0 from the new body's start (runs/ladder.log 2026-12-15 19:13), but records then
 # left "0" out; the new-body A/B arms before it ran with B's girth following A's
 GIRTH_B_FROM = "2026-12-15 19:13"
+# baked before its var was among the recorded switches (ab_queue.SWITCHES): a run (re)started since then lacks it in its
+# record but trained with today's value (the trunk's servo, commit c3dfdbd)
+RECORDED_FROM = {"SUMO_TRUNK_SERVO": "2026-12-20 01:01:48"}
 
 
 def get(var: str) -> str:
@@ -53,4 +57,6 @@ def before(var: str, rec: dict, started: str | None = None) -> str:
     if var == "SUMO_GIRTH_B":
         girth = rec.get("SUMO_DENSITY_GIRTH", "0")
         return "0" if girth in ("", "0") or (started or "") >= GIRTH_B_FROM else girth
+    if var in RECORDED_FROM and (started or "") >= RECORDED_FROM[var]:
+        return BAKED[var][0]
     return BAKED[var][1]

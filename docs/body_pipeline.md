@@ -82,6 +82,19 @@ stages, 650 paired episodes, `runs/probe/arm_reseed`): 2 gained, none lost, 169 
 day without an A/B (`sumo/baked.py` `SUMO_ARM_RESEED`, "0" turns it off; runs from before it replay without): on the
 `HUMAN` tune (wrestler A, and B where it is built on the new body), never on `PAST`.
 
+## The IK's error cap (2026-12-20)
+
+`Wrestler.plan`'s damped least squares caps each effector's position error at `wrestler.IK_CAP` (5 cm) per pass
+before solving (clamped-error DLS); the targets themselves are unchanged. The policy asks the head 30-50 cm past where
+the trunk's joints can put it on most steps. Uncapped, each of the four passes swung the trunk ~0.4 rad one way and
+the next pass back, and the arms, solved for the shoulders the trunk had just moved, ended ~10 cm off their targets on
+every step (strike and push alike; capped: 2-3 cm; `scripts\ik_probe.py`). Its phase-1 A/B (runs/ab_queue/ik_cap)
+cut the IK's miss by 6.9 cm but lost drills_advanced 0 vs 12: the policy had used the uncapped solver's trunk
+see-saw for its strike wind-ups. The user chose to continue from the capped arm rather than ease it in (swapped in as
+the live policy 2026-12-19, the old one archived as `runs/median_drills_advanced_v19`); drills_advanced's eval went
+0.30 -> 0.39 over the next chunks and the head cap's probation on top of it was kept. Baked in 2026-12-20
+(`sumo/baked.py` `SUMO_IK_CAP`, "0" uncapped): runs from before it replay uncapped, on both wrestlers' tunes.
+
 ## The trunk's servo (2026-12-20)
 
 Chasing why strikes look slow and their reach ghosts sit far from the hands (live policy, 2026-12-19 after a chunk under

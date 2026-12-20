@@ -25,9 +25,9 @@
   "--input-lr",
   "beat=10",
   "--dials",
-  "hand_hold=1.0:-1.0,strength=0.8:1.0,style=1.0:0.3,shikiri=0.0:0.4,advance=0.3:0.5,still_press=1.0:0.5,dodge_touch=1.5:0.5,lift_apart=-1.0:1.0,lift_b=-0.5:1.0,push_press=-2.0:0.0,belt_press=-2.0:0.0,pull_give=0.6:0.0,lift_weight=0.4:1.0,strike_statue=1.0:0.0,body=0.5:1.0",
+  "hand_hold=1.0:-1.0,strength=0.8:1.0,style=1.0:0.3,shikiri=0.0:0.4,advance=0.3:0.5,still_press=1.0:0.5,dodge_touch=1.5:0.5,lift_apart=-1.0:1.0,lift_b=-0.5:1.0,push_press=-2.0:0.0,belt_press=-2.0:0.0,body=0.5:1.0",
   "--difficulty",
-  "0.8013",
+  "1.2681",
   "--difficulty-up",
   "0.45",
   "--difficulty-down",
@@ -55,8 +55,8 @@
   "run": "6b8ebb912e125abb"
  },
  "digest": {
-  "policy": "730f4288bed542f2",
-  "normalizer": "e0b9cf86bf23c8c9",
+  "policy": "aeb3528a22b782bb",
+  "normalizer": "e22453796b0b0e28",
   "timesteps": 2527660704
  }
 }
