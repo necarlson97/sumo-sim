@@ -11,13 +11,14 @@ from .choreo import Choreo
 from .bout import GotoOpponent, StaticOpponent
 from .drills import Drills, DrillsAll, LiftOnly
 from .recovery import Recover, Sumo
+from .carry import Carry
 
 
 STAGES = {cls.name: cls for cls in [
     Stand, ShikiriRise, StandPerturbed, WalkForward, WalkBackward, Strafe, WalkPerturbed, CrouchWalk, HarderPerturbed,
     Run,
     Recover, GotoFacing, GotoOpponent, Drills, DrillsAll, LiftOnly,
-    StaticOpponent, Sumo, Choreo]}
+    StaticOpponent, Sumo, Choreo, Carry]}
 CURRICULUM = list(STAGES)
 
 

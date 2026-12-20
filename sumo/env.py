@@ -698,6 +698,16 @@ class SumoEnv(gym.Env):
                     d = max(self.body_difficulty, 1e-6)
                     self.body_region = roster.body_region(hz / d, wz / d)
             self.athletes = a
+        if n > 1 and getattr(self.stage, "b_own_size", None):
+            # (stages.Carry: B a default-modifier wrestler of A's height and A's weight up to a BMI of b_own_size,
+            # in training and at the gate alike; any draw above still made, so the stream is as it was)
+            a = self._resolve_athletes()
+            h, kg = a[0].body.height, min(a[0].body.mass, float(self.stage.b_own_size) * a[0].body.height ** 2)
+            if a[1].name != "b_own" or abs(a[1].body.height - h) > 1e-6 or abs(a[1].body.mass - kg) > 1e-3:
+                a[1] = roster.size_athlete(roster.value_to_z(100.0 * h, roster.POP.height_cm),
+                                           roster.value_to_z(kg, roster.POP.weight_kg), name="b_own")
+                self._shown[1] = a[1].mods
+                self.athletes = a
         if self._resolve_athletes() != self._built_for:
             self._build()
         self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]

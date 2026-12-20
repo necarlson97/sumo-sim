@@ -116,6 +116,9 @@ from .recovery import (  # noqa: F401
     Recover,
     Sumo,
 )
+from .carry import (  # noqa: F401
+    Carry,
+)
 from .registry import (  # noqa: F401
     CURRICULUM,
     HELP_KINDS,

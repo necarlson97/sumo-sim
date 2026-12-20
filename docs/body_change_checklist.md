@@ -34,6 +34,7 @@ Each item can go to its own session; they don't share files except where noted.
 | Running starts (mocap strides fitted to each body's lengths) | `sumo/run_starts.py` `pose_state` | starts on the eval bodies: hands and arms not inside the belly, feet on the clay; run rung untrained |
 | Choreo clips from video (retargeted by directions) and their curves | `sumo/choreo_mocap.py`, `data/choreo_mocap/` | `choreo_lab.py --record` on the eval bodies; the lab's IK-shortfall track; re-run `mocap_clip.py` if hands now land inside the body (`hands_on_body`) |
 | Belt drill's side-grab spots | `sumo/belt_spots.py` (from B's mawashi and A's reach) | `belt_probe.py` before / after |
+| Carry drill's start (A's IK hands on the stone dummy's belt; the dummy's BMI cap) | `stages.Carry` `_place`, `TRIALS`, `b_lean`, `b_own_size` (BMI 43: the heaviest dummy a heavy A's arms got round, 2026-12-20) | `SumoEnv("carry")` resets at body difficulty 1: info `start_shift` / `start_cut` near 0 on every pair (a fatter belly may need a lower cap or other trials) |
 | Hand-target box centre, reach clamp | `Wrestler.t_center` (from `q_nom`), `BodyTune.reach_inset` | `lock_check.py`; hands' rest in the body grid |
 | Resting arm | `body_density.rest_arm` / `rest_abduction` (`Wrestler.q_nom`) | the body grid stills (section 6) |
 
