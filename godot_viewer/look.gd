@@ -16,6 +16,7 @@ const PARAMS := ["look_grain", "look_grain_px", "look_grain_spread", "look_shade
 	"look_flush", "look_flush_k"]
 
 var _figures: Array = []    # [[MeshInstance3D, ...], ...]
+var _spans: Array = []      # each figure's span last set and parts measured (look_span is only written when they change)
 
 
 func _ready() -> void:
@@ -107,14 +108,18 @@ func _in_background(n: Node) -> bool:
 ## `parts` (MeshInstance3Ds) share one top-down gradient, a whole figure's.
 func figure(parts: Array) -> void:
 	_figures.append(parts)
+	_spans.append(Vector3.INF)
 
 
 func _process(_delta: float) -> void:
 	var kept: Array = []
-	for parts in _figures:
+	var kept_spans: Array = []
+	for fi in _figures.size():
+		var parts: Array = _figures[fi]
 		var top := -INF
 		var bottom := INF
 		var live: Array = []
+		var measured := 0
 		for mi in parts:
 			if not is_instance_valid(mi):
 				continue
@@ -124,10 +129,16 @@ func _process(_delta: float) -> void:
 			var b: AABB = (mi as Node3D).global_transform * (mi as MeshInstance3D).get_aabb()
 			top = maxf(top, b.end.y)
 			bottom = minf(bottom, b.position.y)
+			measured += 1
 		if live.is_empty():
 			continue
-		kept.append(live)
-		if top > bottom:
+		var key := Vector3(top, bottom, measured)
+		var last: Vector3 = _spans[fi]
+		if top > bottom and key != last:
 			for mi in live:
 				(mi as GeometryInstance3D).set_instance_shader_parameter("look_span", Vector2(top, bottom))
+			last = key
+		kept.append(live)
+		kept_spans.append(last)
 	_figures = kept
+	_spans = kept_spans

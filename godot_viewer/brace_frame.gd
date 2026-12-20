@@ -34,7 +34,7 @@ var _pelvis: Node3D
 var _hip_geoms: Array = []          # [[body, transform in it, radius, length tip to tip (0: sphere)]]: B's mawashi, abdomen
 var _half := Vector2.ZERO           # fitted at the first update (the bodies posed)
 var _xray: StandardMaterial3D
-var _mesh := ImmediateMesh.new()
+var _tubes := {}                    # tube radius (0.5 mm steps) -> its ArrayMesh, in the frame's own space
 var _mi: MeshInstance3D
 var _mat: StandardMaterial3D
 var _arrow: Node3D
@@ -66,17 +66,15 @@ func setup(data: Dictionary, bodies: Array, colour: Color) -> bool:
 				float(g["size"][0]), float(g["size"][1]) if str(g["type"]) == "capsule" else 0.0])
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat.vertex_color_use_as_albedo = true
 	_xray = StandardMaterial3D.new()
 	_xray.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_xray.vertex_color_use_as_albedo = true
 	_xray.no_depth_test = true
 	_xray.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_xray.render_priority = -1
 	_mat.next_pass = _xray
 	_mi = MeshInstance3D.new()
-	_mi.mesh = _mesh
 	_mi.material_override = _mat
+	_mi.visible = false
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mi)
 	_build_arrow()
@@ -144,13 +142,50 @@ func _path() -> PackedVector2Array:
 	return pts
 
 
+## The tube `tube` m thick round the rounded rectangle, in its own frame (x forward, y up, z
+## sideways): built once per radius (0.5 mm steps; it only changes while the brace pushes).
+func _tube(tube: float) -> ArrayMesh:
+	var key := roundi(tube * 2000.0)
+	if _tubes.has(key):
+		return _tubes[key]
+	tube = key / 2000.0
+	var path := _path()
+	var n := path.size()
+	var rings: Array = []
+	for i in n:
+		var p := path[i]
+		var d := path[(i + 1) % n] - path[(i - 1 + n) % n]
+		var out2 := Vector2(d.y, -d.x).normalized()      # outward in the plane (the path runs anticlockwise)
+		var centre := Vector3(p.x, 0.0, p.y)
+		var out := Vector3(out2.x, 0.0, out2.y)
+		var ring := PackedVector3Array()
+		for k in SIDES:
+			var a := TAU * k / SIDES
+			ring.append(centre + (out * cos(a) + Vector3.UP * sin(a)) * tube)
+		rings.append(ring)
+	var verts := PackedVector3Array()
+	for i in n:
+		var r0: PackedVector3Array = rings[i]
+		var r1: PackedVector3Array = rings[(i + 1) % n]
+		for k in SIDES:
+			var k1 := (k + 1) % SIDES
+			verts.append_array([r0[k], r1[k], r0[k1], r0[k1], r1[k], r1[k1]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_tubes[key] = m
+	return m
+
+
 func update(t: float) -> void:
 	if _mi == null:
 		return
-	_mesh.clear_surfaces()
 	var r = _row(t)
 	var on: bool = r is Dictionary and r.has("brace")
 	_arrow.visible = false
+	_mi.visible = on
 	if not on:
 		return
 	var b: Array = r["brace"]
@@ -167,30 +202,12 @@ func update(t: float) -> void:
 	var side := fwd.cross(Vector3.UP)
 	if _half == Vector2.ZERO:
 		_half = _fit(fwd, side)
-	var path := _path()
-	var n := path.size()
-	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _mat)
-	var rings: Array = []
-	for i in n:
-		var p := path[i]
-		var d := path[(i + 1) % n] - path[(i - 1 + n) % n]
-		var out2 := Vector2(d.y, -d.x).normalized()      # outward in the plane (the path runs anticlockwise)
-		var centre := hips + fwd * p.x + side * p.y
-		var out := fwd * out2.x + side * out2.y
-		var ring := PackedVector3Array()
-		for k in SIDES:
-			var a := TAU * k / SIDES
-			ring.append(centre + (out * cos(a) + Vector3.UP * sin(a)) * tube)
-		rings.append(ring)
-	for i in n:
-		var r0: PackedVector3Array = rings[i]
-		var r1: PackedVector3Array = rings[(i + 1) % n]
-		for k in SIDES:
-			var k1 := (k + 1) % SIDES
-			for v in [r0[k], r1[k], r0[k1], r0[k1], r1[k], r1[k1]]:
-				_mesh.surface_set_color(Color(colour, XRAY))   # (alpha only read by the x-ray pass)
-				_mesh.surface_add_vertex(v)
-	_mesh.surface_end()
+	_mi.mesh = _tube(tube)
+	_mi.global_transform = Transform3D(Basis(fwd, Vector3.UP, side), hips)
+	# (as the vertex colours it was drawn with before 2026-12-19, which the material read as linear)
+	var lin := colour.linear_to_srgb()
+	_mat.albedo_color = Color(lin, 1.0)
+	_xray.albedo_color = Color(lin, XRAY)
 	if push <= 0.0 or b.size() < 4:
 		return
 	var way := Vector3(float(b[2]), 0.0, float(b[3]))

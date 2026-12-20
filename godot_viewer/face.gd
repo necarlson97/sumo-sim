@@ -99,6 +99,8 @@ var _nose: MeshInstance3D = null       # the drawn front nose (Y's first drawn m
 var _built_mode := -1                    # the Uk.mode the layers were built for
 var _skin = null                         # tint's, kept for a rebuild
 var _tracks = null                       # Uk.tracks, built on the first update
+var _brow_pose := {}                     # "side frame eye" -> Vector3(lift, tilt, arch): brow_clear walks every
+                                         # underside sample, so each frame's pose is worked out once (loops, pauses)
 
 
 ## `info`: a replay "faces" entry (or {} for a replay recorded before faces).
@@ -148,6 +150,7 @@ func _build_layers() -> void:
 	_brow_l = null
 	_nose = null
 	_tracks = null
+	_brow_pose.clear()
 	_built_mode = Uk.mode
 	_mouth = _layer(0, false)
 	_eye_r = _layer(1, false)
@@ -273,22 +276,33 @@ func _drawn_update(t: float) -> void:
 	var i := clampi(int(round(t / dt)), 0, stamina.size() - 1)
 	var rest: Vector4 = _brow["rest"]
 	var eye_w := float(Uk.meta()["brow_place"]["eye_w"])
+	var eye := eyes_override if eyes_override != "" else eyes_rest
 	for pair in [[_brow_r, "r", rest.w], [_brow_l, "l", 0.0]]:
-		var raise := rest.x + float(pair[2])
-		var tilt := rest.y
-		var arch := rest.z
-		var tr = _tracks.get(pair[1]) if _tracks is Dictionary else null
-		if tr != null and i >= 0:
-			raise += tr[0][i]
-			tilt += tr[1][i]
-			arch += tr[2][i]
 		var m := (pair[0] as MeshInstance3D).material_override as ShaderMaterial
-		var a := deg_to_rad(clampf(tilt, -Uk.TILT_MAX, Uk.TILT_MAX))
-		var lift := raise * eye_w
-		lift += Uk.brow_clear(_brow["build"], eyes_override if eyes_override != "" else eyes_rest, lift, a, arch)
-		m.set_shader_parameter("lift", lift)
-		m.set_shader_parameter("tilt", a)
-		m.set_shader_parameter("arch", arch)
+		var key := "%s %d %s" % [pair[1], i, eye]
+		var pose: Vector3 = _brow_pose.get(key, Vector3(INF, 0, 0))
+		if pose.x == INF:
+			pose = _brow_at(pair[1], float(pair[2]), i, rest, eye_w, eye)
+			_brow_pose[key] = pose
+		m.set_shader_parameter("lift", pose.x)
+		m.set_shader_parameter("tilt", pose.y)
+		m.set_shader_parameter("arch", pose.z)
+
+
+## One brow's (lift px, tilt rad, arch) at frame i, kept clear of eye style `eye`.
+func _brow_at(side: String, cock: float, i: int, rest: Vector4, eye_w: float, eye: String) -> Vector3:
+	var raise := rest.x + cock
+	var tilt := rest.y
+	var arch := rest.z
+	var tr = _tracks.get(side) if _tracks is Dictionary else null
+	if tr != null and i >= 0:
+		raise += tr[0][i]
+		tilt += tr[1][i]
+		arch += tr[2][i]
+	var a := deg_to_rad(clampf(tilt, -Uk.TILT_MAX, Uk.TILT_MAX))
+	var lift := raise * eye_w
+	lift += Uk.brow_clear(_brow["build"], eye, lift, a, arch)
+	return Vector3(lift, a, arch)
 
 
 ## Is an eye with wince spans t0..t1 shut at t? (One side's spans don't

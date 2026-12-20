@@ -27,7 +27,7 @@ extends Control
 ## the stamina figure and walk pad), A on the left and B on the right, fitted to
 ## the cell's height: off by default (hard to read at grid size), C toggles them,
 ## --cards=body starts with them on. --solo=N opens with cell N full-window;
-## --bench=S prints the mean frame time over S s once the page has loaded, then quits.
+## --bench=S prints frame, script, render and GPU time medians over S s once the page has loaded, then quits.
 ## Still: `-- --shot=/abs/out.png [--at=S]` saves the whole grid and quits.
 
 const Style = preload("res://style.gd")
@@ -56,9 +56,10 @@ var cells: Array = []                  # {path, root, container, sv, cam, viewer
 var to_load := 0                       # next file to load (one per frame)
 var solo := -1
 var solo_start := -1                   # --solo=N (1-based): cell N full-window once the page has loaded
-var bench := 0.0                       # --bench=S: print the mean frame time over S s once loaded, then quit
+var bench := 0.0                       # --bench=S: frame time medians over S s once loaded, then quit (_bench_step)
 var bench_t := 0.0
-var bench_frames := 0
+var bench_rows := []                   # per frame: frame, process, physics, render cpu, gpu ms, draw calls
+var bench_vps := []
 var t := 0.0
 var speed := 1.0
 var paused := false
@@ -493,6 +494,39 @@ func _show_cell(i: int, on: bool, r: Rect2) -> void:
 		_fit_cards(c)
 
 
+## --bench: a second to settle, then medians over `bench` s of the frame, the scripts'
+## process time, physics, the render thread's CPU time and every viewport's GPU time.
+func _bench_step(delta: float) -> void:
+	bench_t += delta
+	if bench_t < 1.0:
+		return
+	if bench_rows.is_empty():
+		bench_vps = [get_viewport()]
+		bench_vps.append_array(get_tree().root.find_children("*", "SubViewport", true, false))
+		for v in bench_vps:
+			RenderingServer.viewport_set_measure_render_time(v.get_viewport_rid(), true)
+	var gpu := 0.0
+	var rcpu := 0.0
+	for v in bench_vps:
+		if is_instance_valid(v):
+			gpu += RenderingServer.viewport_get_measured_render_time_gpu(v.get_viewport_rid())
+			rcpu += RenderingServer.viewport_get_measured_render_time_cpu(v.get_viewport_rid())
+	bench_rows.append([delta * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, rcpu, gpu,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	if bench_t >= 1.0 + bench:
+		var med := []
+		for k in 6:
+			var col := []
+			for r in bench_rows:
+				col.append(r[k])
+			col.sort()
+			med.append(col[col.size() / 2])
+		print("replay grid bench: %d cells, solo %d, %d frames, median ms: frame %.2f  process %.2f  physics %.2f  render cpu %.2f  gpu %.2f (%d viewports)  draw calls %d" % [
+			cells.size(), solo + 1, bench_rows.size(), med[0], med[1], med[2], med[3], med[4], bench_vps.size(), med[5]])
+		get_tree().quit()
+
+
 func _cell_at(p: Vector2) -> int:
 	for i in cells.size():
 		var root: Control = cells[i]["root"]
@@ -519,12 +553,7 @@ func _process(delta: float) -> void:
 		solo_start = -1
 		_layout()
 	if bench > 0.0:
-		bench_t += delta
-		bench_frames += 1
-		if bench_t >= bench:
-			print("replay grid bench: %d cells, solo %d, %.2f ms a frame (%.1f fps) over %.1f s" % [
-				cells.size(), solo + 1, 1000.0 * bench_t / bench_frames, bench_frames / bench_t, bench_t])
-			get_tree().quit()
+		_bench_step(delta)
 	if not shot.is_empty():
 		_take_shot()
 	elif not paused:

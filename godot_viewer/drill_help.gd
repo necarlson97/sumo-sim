@@ -37,6 +37,8 @@ const Style = preload("res://style.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 
 const EDGE := 0.012           # m of paper edge round every overlay ribbon
+const CAP_COS := [1.0, 0.8660254, 0.5, 0.0, -0.5, -0.8660254, -1.0, -0.8660254, -0.5, 0.0, 0.5, 0.8660254, 1.0]   # a round cap's 12 steps
+const CAP_SIN := [0.0, 0.5, 0.8660254, 1.0, 0.8660254, 0.5, 0.0, -0.5, -0.8660254, -1.0, -0.8660254, -0.5, 0.0]
 const EventIcons = preload("res://event_icons.gd")
 const CHEV_FULL := 1.0        # x B's weight lifted: the chevrons at full size
 const CHEV_SIZE := Vector2(0.2, 0.42)   # m, the art's square at none / CHEV_FULL
@@ -87,7 +89,10 @@ var _gf := 10                 # fields per hand
 var _shapes := {}             # body -> [[geom transform in the body, radius, capsule height (0: sphere)]]
 var _charge := {}
 var _dohyo := false
-var _mesh := ImmediateMesh.new()
+var _mesh := ArrayMesh.new()
+var _v := PackedVector3Array()     # the surface being built: its vertices ...
+var _c := PackedColorArray()       # ... and their colours
+var _charge_tris: Array = []       # the charge lane's triangles on the clay (it never moves): built once
 var _over_mat: StandardMaterial3D
 var _floor_mat: StandardMaterial3D
 var _world_mat: StandardMaterial3D   # depth tested: the squiggles, hidden by bodies in front
@@ -218,10 +223,11 @@ func update(t: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var floor_tris: Array = []    # [a, b, c, colour] flat on the clay
 	var over: Array = []          # [polyline (PackedVector3Array), width, colour, closed]
 	var world: Array = []         # the same, depth tested
-	_draw_charge(floor_tris)
+	if _charge_tris.is_empty():
+		_draw_charge(_charge_tris)
+	var floor_tris := _charge_tris     # [a, b, c, colour] flat on the clay
 	_draw_lift(t)
 	var r = _row(t)
 	if r is Dictionary:
@@ -234,64 +240,89 @@ func update(t: float) -> void:
 		if r.has("pull"):
 			_draw_pull(over, r["pull"], t, cam)
 	if not floor_tris.is_empty():
-		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _floor_mat)
+		_begin()
 		for tri in floor_tris:
-			for k in 3:
-				_mesh.surface_set_color(tri[3])
-				_mesh.surface_add_vertex(tri[k])
-		_mesh.surface_end()
+			_v.append_array([tri[0], tri[1], tri[2]])
+			_c.append_array([tri[3], tri[3], tri[3]])
+		_end(_floor_mat)
 	for set_i in 2:
 		var lines: Array = over if set_i == 0 else world
 		if lines.is_empty():
 			continue
-		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _over_mat if set_i == 0 else _world_mat)
+		_begin()
+		var eye := cam.global_position
+		var sides: Array = []     # each line's unit side vectors, shared by both passes
+		for l in lines:
+			sides.append(_sides(l[0], l[3], eye))
 		for pass_i in 2:      # the paper edges first, then the colour over them
-			for l in lines:
+			for li in lines.size():
+				var l: Array = lines[li]
 				var w: float = l[1] + (2.0 * EDGE if pass_i == 0 else 0.0)
 				var c: Color = l[2]
 				var pts: PackedVector3Array = l[0]
 				if set_i == 1 and pass_i == 1:    # depth tested: lift the colour off its edge
 					pts = pts.duplicate()
 					for i in pts.size():
-						pts[i] += (cam.global_position - pts[i]).normalized() * SQ_LIFT
-				_ribbon(pts, w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam, l.size() > 4 and bool(l[4]))
-		_mesh.surface_end()
+						pts[i] += (eye - pts[i]).normalized() * SQ_LIFT
+				_ribbon(pts, sides[li], w, Color(Style.PAPER, c.a) if pass_i == 0 else c, l[3], cam, l.size() > 4 and bool(l[4]))
+		_end(_over_mat if set_i == 0 else _world_mat)
 
 
-## A camera-facing strip `w` m wide along `pts` (world), into the open surface; with
-## `round`, an open one gets a round cap (a disc w across) on each end.
-func _ribbon(pts: PackedVector3Array, w: float, c: Color, closed: bool, cam: Camera3D, round := false) -> void:
+## A new surface's vertices go into _v / _c, and _end adds them to the mesh in one go
+## (until 2026-12-19, an ImmediateMesh call per vertex).
+func _begin() -> void:
+	_v = PackedVector3Array()
+	_c = PackedColorArray()
+
+
+func _end(mat: Material) -> void:
+	if _v.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _v
+	arrays[Mesh.ARRAY_COLOR] = _c
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_mesh.surface_set_material(_mesh.get_surface_count() - 1, mat)
+
+
+## The unit vectors across a camera-facing strip along `pts` (world), seen from `eye`.
+func _sides(pts: PackedVector3Array, closed: bool, eye: Vector3) -> PackedVector3Array:
+	var n := pts.size()
+	var sides := PackedVector3Array()
+	sides.resize(n)
+	for i in n:
+		var a := pts[(i - 1 + n) % n] if (closed or i > 0) else pts[i]
+		var b := pts[(i + 1) % n] if (closed or i < n - 1) else pts[i]
+		sides[i] = (b - a).normalized().cross(eye - pts[i]).normalized()
+	return sides
+
+
+## A camera-facing strip `w` m wide along `pts` (world; `sides` from _sides), into the open
+## surface; with `round`, an open one gets a round cap (a disc w across) on each end.
+func _ribbon(pts: PackedVector3Array, sides: PackedVector3Array, w: float, c: Color, closed: bool, cam: Camera3D, round := false) -> void:
 	var n := pts.size()
 	if n < 2:
 		return
+	var start := _v.size()
 	if round and not closed:
 		var bx := cam.global_transform.basis.x * 0.5 * w
 		var by := cam.global_transform.basis.y * 0.5 * w
 		for end in [pts[0], pts[n - 1]]:
 			for i in 12:
-				var a0 := TAU * i / 12.0
-				var a1 := TAU * (i + 1) / 12.0
-				for v in [end, end + bx * cos(a0) + by * sin(a0), end + bx * cos(a1) + by * sin(a1)]:
-					_mesh.surface_set_color(c)
-					_mesh.surface_add_vertex(v)
-	var eye := cam.global_position
-	var sides := PackedVector3Array()
-	for i in n:
-		var a := pts[(i - 1 + n) % n] if (closed or i > 0) else pts[i]
-		var b := pts[(i + 1) % n] if (closed or i < n - 1) else pts[i]
-		var along := (b - a).normalized()
-		var side := along.cross(eye - pts[i]).normalized()
-		sides.append(side * 0.5 * w)
+				_v.append_array([end, end + bx * CAP_COS[i] + by * CAP_SIN[i], end + bx * CAP_COS[i + 1] + by * CAP_SIN[i + 1]])
+	var h := 0.5 * w
 	var last := n if closed else n - 1
 	for i in last:
 		var j := (i + 1) % n
-		var p0 := pts[i] + sides[i]
-		var p1 := pts[i] - sides[i]
-		var q0 := pts[j] + sides[j]
-		var q1 := pts[j] - sides[j]
-		for v in [p0, p1, q0, q0, p1, q1]:
-			_mesh.surface_set_color(c)
-			_mesh.surface_add_vertex(v)
+		var p0 := pts[i] + sides[i] * h
+		var p1 := pts[i] - sides[i] * h
+		var q0 := pts[j] + sides[j] * h
+		var q1 := pts[j] - sides[j] * h
+		_v.append_array([p0, p1, q0, q0, p1, q1])
+	_c.resize(_v.size())
+	for i in range(start, _v.size()):
+		_c[i] = c
 
 
 ## The chevrons over B's head, sized by the share of B's weight the assist lifts.

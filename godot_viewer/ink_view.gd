@@ -48,6 +48,7 @@ var _occ_m: ShaderMaterial        # the dohyo's, depth only (ink_occluder.gdshad
 var _seam_m: ShaderMaterial       # where a body meets the dohyo (ink_seam.gdshader)
 var _back_shader: Shader = preload("res://ink_backing.gdshader")
 var _back_m: ShaderMaterial       # this view's backing (ink_backing.gdshader: its ink_out, its height)
+var _scan_key := Vector3i(-1, -1, -1)   # _tree_key() at the last scan for new parts
 var _parts: Array = []            # [MeshInstance3D, its ink dup, line colour, own glow slot or -1, its owner dup or null]
 var _owner_vp: SubViewport        # who owns each line pixel: the part whose hull is in front (--ink-owner=0: off)
 var _owner_cam: Camera3D
@@ -153,6 +154,12 @@ func setup(main_cam: Camera3D) -> void:
 	_back_m.shader = _back_shader
 	_back_m.set_shader_parameter("ink_out", _fx.out_tex)
 	RenderingServer.frame_pre_draw.connect(_sync)
+
+
+func _tree_key() -> Vector3i:
+	var tree := get_tree()
+	return Vector3i(tree.get_node_count(), tree.get_node_count_in_group(Style.INK_GROUP),
+		tree.get_node_count_in_group("ink_occluders"))
 
 
 ## A free palette slot (freeing those no live part uses when none is left), or -1.
@@ -339,8 +346,12 @@ func _sync() -> void:
 			_owner_vp.render_target_update_mode = mode
 	if mode == SubViewport.UPDATE_DISABLED:
 		return
-	pick_up()
-	_pick_up_occluders()
+	# new parts only come with new nodes: scan the groups again only when the tree's node count or theirs
+	# changed (each of the replay grid's cells' views scanned every cell's parts every frame)
+	if _scan_key != _tree_key():
+		pick_up()
+		_pick_up_occluders()
+		_scan_key = _tree_key()
 	_glows()
 	# the main view's own pixels (its visible rect is in canvas units, which a resized
 	# window's stretch makes differ: the lines came out shifted and scaled)
