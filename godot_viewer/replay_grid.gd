@@ -26,7 +26,8 @@ extends Control
 ## Each wrestler gets the viewer's body-only stat card (stat_card.gd `body_only`:
 ## the stamina figure and walk pad), A on the left and B on the right, fitted to
 ## the cell's height: off by default (hard to read at grid size), C toggles them,
-## --cards=body starts with them on.
+## --cards=body starts with them on. --solo=N opens with cell N full-window;
+## --bench=S prints the mean frame time over S s once the page has loaded, then quits.
 ## Still: `-- --shot=/abs/out.png [--at=S]` saves the whole grid and quits.
 
 const Style = preload("res://style.gd")
@@ -54,6 +55,10 @@ var shot := {}
 var cells: Array = []                  # {path, root, container, sv, cam, viewer, name, note, tag, tag_label, frame, end_t, dur, target, aimed}
 var to_load := 0                       # next file to load (one per frame)
 var solo := -1
+var solo_start := -1                   # --solo=N (1-based): cell N full-window once the page has loaded
+var bench := 0.0                       # --bench=S: print the mean frame time over S s once loaded, then quit
+var bench_t := 0.0
+var bench_frames := 0
 var t := 0.0
 var speed := 1.0
 var paused := false
@@ -107,6 +112,10 @@ func _ready() -> void:
 				fx = {"icons": true, "dust": true, "skin": true, "gyoji": true, "sagari": true}
 		elif arg.begins_with("--cards="):
 			show_cards = v != "none"
+		elif arg.begins_with("--solo="):
+			solo_start = int(v) - 1
+		elif arg.begins_with("--bench="):
+			bench = float(v)
 		elif arg.begins_with("--shot="):
 			shot["path"] = v
 		elif arg.begins_with("--at="):
@@ -121,6 +130,8 @@ func _ready() -> void:
 			var xyz := v.split(",")
 			look = Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
 			follow = false
+	if bench > 0.0:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	if cols > 0 and not page_given and page_size > 0:
 		page_size = ceili(float(page_size) / cols) * cols   # whole rows: 6 for 2-3 cols, 8 for 4, 10 for 5
 	if dir == "" and files.is_empty():
@@ -474,6 +485,8 @@ func _show_cell(i: int, on: bool, r: Rect2) -> void:
 	c["sv"].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	if c["viewer"]:
 		c["viewer"].process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	if not on:
+		return                             # (keeps its size: a hidden cell grown to the window reallocated every target)
 	c["root"].position = r.position
 	c["root"].size = r.size
 	if on and not c["cards"].is_empty():
@@ -501,6 +514,17 @@ func _process(delta: float) -> void:
 		if not shot.is_empty():
 			_take_shot()                   # (still saves, so a --shot never hangs)
 		return
+	if solo_start >= 0 and solo_start < cells.size():
+		solo = solo_start
+		solo_start = -1
+		_layout()
+	if bench > 0.0:
+		bench_t += delta
+		bench_frames += 1
+		if bench_t >= bench:
+			print("replay grid bench: %d cells, solo %d, %.2f ms a frame (%.1f fps) over %.1f s" % [
+				cells.size(), solo + 1, 1000.0 * bench_t / bench_frames, bench_frames / bench_t, bench_t])
+			get_tree().quit()
 	if not shot.is_empty():
 		_take_shot()
 	elif not paused:

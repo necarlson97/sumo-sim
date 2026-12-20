@@ -662,7 +662,10 @@ fitted to its height, off by default (hard to read at grid size): C toggles them
 PgDn / PgUp, Home / End step pages, only the page's replays loaded), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
 `all`, which is ~11 fps at 24 cells against a steady 60), one camera for all with the usual
 `--yaw= --pitch= --dist= --look=`. Space pause, arrows step, R restart, `[ ]` speed, F follow,
-the bottom bar scrubs, click a cell to toggle it full-window (Esc back), drag orbit, wheel zoom.
+the bottom bar scrubs, click a cell to toggle it full-window (Esc back; `--solo=N` opens on cell N), drag orbit, wheel zoom.
+`--bench=S` prints the mean frame time (vsync off) over S s once the page has loaded, then quits. A hidden cell's
+SubViewport stops drawing and its ink view follows (`ink_view.gd` mirrors its host's update mode): before
+2026-12-19 the hidden cells' ink kept drawing, grown to the full window, so a solo cell was slower than the grid.
 `-- --shot=F:\abs\out.png [--at=S]` saves the whole grid. For example:
 
 ```powershell

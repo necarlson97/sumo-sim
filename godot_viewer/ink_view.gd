@@ -327,6 +327,18 @@ func _glows() -> void:
 func _sync() -> void:
 	if not is_instance_valid(_main_cam) or _vp == null:
 		return
+	# a host SubViewport that stopped drawing (the replay grid's hidden cells) stops its ink too:
+	# these views draw always, and a hidden cell's kept drawing (8x MSAA) to nothing
+	var host := get_viewport()
+	var mode := SubViewport.UPDATE_ALWAYS
+	if host is SubViewport and (host as SubViewport).render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		mode = SubViewport.UPDATE_DISABLED
+	if _vp.render_target_update_mode != mode:
+		_vp.render_target_update_mode = mode
+		if _owner_vp:
+			_owner_vp.render_target_update_mode = mode
+	if mode == SubViewport.UPDATE_DISABLED:
+		return
 	pick_up()
 	_pick_up_occluders()
 	_glows()
