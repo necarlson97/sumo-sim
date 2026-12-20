@@ -107,6 +107,12 @@ tooltip adds "imitating: ...".
 carries (1 - `SlotTracker.carried`), in B's colour; over A, A's honest `lift_share` in A's colour with the assist's
 share stacked on it in the robe colour, a solid line at A's own raw share (before the honesty gates) and a dotted one
 at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share). `--weight=0` leaves them out.
+The carry rung's replays (from 2026-12-20, `Carry.help_row` / `help_meta`) fill the same gauges (A's fill the carried
+share, no assist, the dotted line at the hold's 0.95) and add **carry marks** (`carry_marks.gd`): "39 of 63 kg" over
+the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when `carry_weight` lightened B, coral with
+"feet down 0.4 / 1.0 s" while the drop clock runs) and A's balance on the clay: the loaded soles' hull in ink, a ring
+at A's own extrapolated centre of mass, a dashed line to a disc at the pair's (the capture shaping's `pair_xcom`:
+mint inside, butter at the soles' edge, coral past), shown faintly through the legs; `--carry-balance=0` drops those.
 **Gate view** (`gate_view.gd`, replays from 2026-12-12 played by a multi-expert policy, `sumo/moe_policy.py`): the
 gate's weights over the experts, recorded per wrestler per frame (replay "gate": `env.note_gate` from `env.drive` /
 `Stage.drive_b`, `FrozenPolicy.gate`), in the footer over the imitation band: a band per wrestler on the progress bar's

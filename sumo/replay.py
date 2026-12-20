@@ -371,7 +371,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     # knees (B's head and shin bodies), b_weight (N), rows (per frame, null or {sticky [l, r]
     # (0 none, 1 latched or moved by the sticky belt, 2 held past where it would have torn),
     # belt [l, r] (Godot axes: the belt's surface under each sticky hold's anchor, or null), lift (N up on B), beat [drive_l, drive_r, spot_l, spot_r] (spots in Godot axes), brace [armed share, push / its cap, (while pushing: the way it pushes, Godot [x, z])], weak (the share of strength B gave, 0..1; 1 in replays before 2026-12-16),
-    # carry [carried, lift_share, my raw own share, assist share] on lift episodes' frames, pull [hand_l, hand_r
+    # carry [carried, lift_share, my raw own share, assist share] on lift episodes' frames (and the carry rung's, with
+    # kg [kg I bear, drop clock 0..1] and bal [k, pair xcom, my xcom, soles' hull..., Godot [x, z] pairs]: Carry.help_row), pull [hand_l, hand_r
     # (each null or [my pull toward me N, the pull assist's N, the hold's anchor (Godot axes)]), dir (B -> me, Godot
     # [x, z]), yank 0..1, fresh pulls so far] on pull-slot frames while a hand holds them}), a_head (A's head body),
     # strength (B's muscles' share, the `strength` dial, when under 1), charge (dodge: from, dir, a_start (Godot [x, z]), aim (m beside A), kind, speed (Drills.help_meta))}; only from a drill
@@ -396,6 +397,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                     r = {**r, "brace": [b[0], b[1], *xz(b[2:])]}
                 if r is not None and "belt" in r:
                     r = {**r, "belt": [None if p is None else _pos(p) for p in r["belt"]]}
+                if r is not None and "bal" in r:      # (carry: [k, then world xy pairs] -> Godot [x, z] pairs)
+                    b = r["bal"]
+                    r = {**r, "bal": [b[0]] + [v if i % 2 == 0 else round(-v, 4) for i, v in enumerate(b[1:])]}
                 if r is not None and "pull" in r:
                     q = r["pull"]
                     r = {**r, "pull": [None if h is None else [h[0], h[1], _pos(h[2])] for h in q[:2]]

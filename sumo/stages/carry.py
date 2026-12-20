@@ -163,6 +163,7 @@ class Carry(OpponentStage):
         self._phi = Potential(self.gamma)
         self._cap = Potential(self.gamma) if self.capture else None
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
+        self._helped = False
         self.cut_draw(rng)
         A, B, d, m = env.me, env.opp, env.data, env.model
         g = int(B.mawashi_geom)
@@ -375,6 +376,7 @@ class Carry(OpponentStage):
         prior = self._grip_prior(env, a)
         k = self.hand_hold_level(env.t)
         if k > 0.0 and self._released:          # the help carries out the release alone
+            self._helped = True
             return self.apply_help(env, a, prior, 1.0, full=True, src="letgo")
         self.label_help(env, a, prior, "letgo" if self._released else "grip")
         return a
@@ -389,6 +391,13 @@ class Carry(OpponentStage):
 
     def _pair_xcom(self, env, borne: float) -> float:
         """The pair's extrapolated centre of mass (A plus the weight of B it bears) past A's soles, x leg."""
+        return self._balance(env, borne)["k"]
+
+    def _balance(self, env, borne: float, mine: bool = False) -> dict:
+        """A's balance under the load: "k" the pair's extrapolated centre of mass (A plus the weight of B
+        it bears) past A's soles along the way it strays, x leg (what the capture shaping pays on; < 0
+        inside), "x" that point (world xy), "corners" the loaded soles' corners (world xy), and with `mine`
+        "x_a", A's own extrapolated centre of mass, the load left out (for the viewer: the gap is the load's)."""
         from .. import recover
         from ..wrestler import geom_low
         from ..body import pelvis_height
@@ -397,28 +406,66 @@ class Carry(OpponentStage):
         ground = min(lows.values())
         feet = [g for g, z in lows.items() if z <= ground + recover.CAP_LIFT]
         centre, corners = recover.support(env, A, feet)
-        ma = A.body.mass
-        mb = borne / 9.81
         ca, cb = d.subtree_com[A.b["pelvis"]], d.subtree_com[B.b["pelvis"]]
         va, vb = d.subtree_linvel[A.b["pelvis"]], d.subtree_linvel[B.b["pelvis"]]
-        com = (ma * ca + mb * cb) / (ma + mb)
-        vel = (ma * va + mb * vb) / (ma + mb)
-        h = max(0.3, float(com[2] - ground))
-        x = com[:2] + vel[:2] / np.sqrt(9.81 / h)
+
+        def xcom(mb):
+            ma = A.body.mass
+            com = (ma * ca + mb * cb) / (ma + mb)
+            vel = (ma * va + mb * vb) / (ma + mb)
+            h = max(0.3, float(com[2] - ground))
+            return com[:2] + vel[:2] / np.sqrt(9.81 / h)
+
+        x = xcom(borne / 9.81)
         off = x - centre
         n = float(norm(off))
         uu = off / n if n > 1e-6 else np.array([1.0, 0.0])
         edge = max(float((cc - centre) @ uu) for cc in corners)
-        return (n - edge) / pelvis_height(A.k, A.mods)
+        out = {"k": (n - edge) / pelvis_height(A.k, A.mods), "x": x, "corners": corners}
+        if mine:
+            out["x_a"] = xcom(0.0)
+        return out
+
+    def _borne(self, env) -> tuple[float, float]:
+        """(B's scaled weight, N; the part of it A bears, N: what the clay doesn't)."""
+        from ..strategies import ground_force
+        weight = self._w * self._mb * 9.81
+        on_clay = ground_force(env, set(np.asarray(env.opp.geoms).tolist()))
+        return weight, float(clip(weight - on_clay, 0.0, weight))
+
+    # ------------------------------------------------------------------ the replay's marks
+    def help_meta(self, env):
+        """The replay's "drill_help" (sumo/replay.py) besides its rows: Drills.help_meta's bodies, helped
+        (the release help acted), type, and "carry" {b_kg: B's own mass, w: the share of it it weighs
+        (carry_weight), mark: the carried share the hold at the goal needs, drop_share, drop_dwell}: the
+        viewer's weight gauges and kg label (weight_gauge.gd, carry_marks.gd)."""
+        m, B = env.model, env.opp
+        return {"helped": bool(getattr(self, "_helped", False)), "type": self.ep_type,
+                "b_head": int(B.b["head"]), "b_pelvis": int(B.b["pelvis"]), "a_head": int(env.me.b["head"]),
+                "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
+                "b_weight": round(self._w * self._mb * 9.81, 1),
+                "carry": {"b_kg": round(self._mb, 1), "w": round(self._w, 3), "mark": 0.95,
+                          "drop_share": self.drop_share, "drop_dwell": self.drop_dwell}}
+
+    def help_row(self, env):
+        """This frame's "carry" [carried, carried, 0, 0] (weight_gauge.gd's lift row: no assist, no raw
+        share apart), "kg" [kg A bears, the drop clock's share: B's feet bearing `drop_share` of its
+        weight this long / drop_dwell], and "bal" [k, x, y, x_a, y_a, hull x0, y0, ...] (_balance: k x leg
+        past the soles, the pair's and A's own extrapolated centre of mass and the loaded soles' convex
+        hull, world xy; sumo/replay.py turns them into Godot's [x, z]), for carry_marks.gd."""
+        weight, borne = self._borne(env)
+        carried = round(borne / max(weight, 1e-6), 3)
+        bal = self._balance(env, borne, mine=True)
+        hull = _hull(bal["corners"])
+        return {"carry": [carried, carried, 0.0, 0.0],
+                "kg": [round(borne / 9.81, 1), round(min(self._low_t / self.drop_dwell, 1.0), 3)],
+                "bal": [round(float(bal["k"]), 3), *[round(float(v), 4) for p in [bal["x"], bal["x_a"], *hull] for v in p]]}
 
     def task_reward(self, env):
-        from ..strategies import ground_force
         from ..wrestler import geom_low
         d, A, B = env.data, env.me, env.opp
         t = self.terms
-        weight = self._w * self._mb * 9.81
-        on_clay = ground_force(env, set(np.asarray(B.geoms).tolist()))
-        borne = float(clip(weight - on_clay, 0.0, weight))
+        weight, borne = self._borne(env)
         carried = borne / max(weight, 1e-6)
         bal, info = balance_reward(env, height_frac=0.7, moving=True)
         head, info["head_lat"] = self.head.step(env)
@@ -462,3 +509,20 @@ class Carry(OpponentStage):
             info.update(dropped=True, task_ok=False)
             return float(r - self.drop_penalty), True, info
         return float(r), False, info
+
+
+def _hull(pts) -> list:
+    """The convex hull of world xy points, counter-clockwise (Andrew's monotone chain)."""
+    p = sorted({(float(x), float(y)) for x, y in pts})
+    if len(p) < 3:
+        return p
+
+    def half(seq):
+        out = []
+        for q in seq:
+            while len(out) >= 2 and ((out[-1][0] - out[-2][0]) * (q[1] - out[-2][1])
+                                     - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0])) <= 0.0:
+                out.pop()
+            out.append(q)
+        return out[:-1]
+    return half(p) + half(p[::-1])

@@ -18,6 +18,10 @@ extends Node3D
 ## From the replay's "drill_help" rows' "carry" (sumo/replay.py; lift replays since
 ## 2026-12-12): [carried, lift_share, my own raw share, the assist's share], and its
 ## "a_head" / "b_head".
+## The carry rung (Carry.help_row, replays from 2026-12-20) writes the same rows with no assist
+## and no raw share apart (A's fill is the carried share itself: all of it A's, nothing gates it);
+## its meta "carry" "mark" (the share the hold at the goal needs) moves the dotted line there, and
+## both fills are eased (its carried share is this step's, not smoothed).
 
 const Style = preload("res://style.gd")
 
@@ -35,6 +39,8 @@ var _quads: Array = []        # [A's, B's] MeshInstance3D
 var _labels: Array = []
 var _vals: Array = []         # per frame [b_feet, a_honest, a_assist, a_raw]
 var _mat: ShaderMaterial
+var _mark := LIFT_MARK
+var _carry := false       # the carry rung's rows (see above)
 
 
 ## False if the replay has no lift carry rows (then nothing is built).
@@ -51,6 +57,9 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 	if not FileAccess.file_exists(path):
 		return false
 	dt = data["dt"]
+	if h.get("carry") is Dictionary:
+		_carry = true
+		_mark = float(h["carry"].get("mark", LIFT_MARK))
 	_heads = [bodies[int(h["a_head"])], bodies[int(h["b_head"])]]
 	for g in data["geoms"]:
 		if int(g["body"]) == int(h["b_head"]) and str(g["name"]).ends_with("head"):
@@ -77,7 +86,7 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 		mi.set_instance_shader_parameter("fill", c)
 		mi.set_instance_shader_parameter("fill2", robe)
 		mi.set_instance_shader_parameter("line", Style.INK)
-		mi.set_instance_shader_parameter("mark", LIFT_MARK if i == 0 else -1.0)
+		mi.set_instance_shader_parameter("mark", _mark if i == 0 else -1.0)
 		add_child(mi)
 		_quads.append(mi)
 		var l := Label3D.new()
@@ -102,6 +111,8 @@ func _ease(rows: Array) -> void:
 	var a := clampf(dt / EASE, 0.0, 1.0)
 	var raw := 0.0
 	var assist := 0.0
+	var feet := 1.0
+	var mine := 0.0
 	var last := [1.0, 0.0, 0.0, 0.0]   # (a lead-in: on their own feet)
 	var seen := false
 	for r in rows:
@@ -110,10 +121,17 @@ func _ease(rows: Array) -> void:
 			if not seen:
 				raw = float(c[2])
 				assist = float(c[3])
+				feet = 1.0 - float(c[0])
+				mine = float(c[1])
 				seen = true
 			raw += (float(c[2]) - raw) * a
 			assist += (float(c[3]) - assist) * a
-			last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
+			if _carry:
+				feet += (1.0 - float(c[0]) - feet) * a
+				mine += (float(c[1]) - mine) * a
+				last = [clampf(feet, 0.0, 1.0), clampf(mine, 0.0, 1.0), 0.0, 0.0]
+			else:
+				last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
 		_vals.append(last.duplicate())
 
 
