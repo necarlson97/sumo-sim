@@ -137,6 +137,7 @@ const FlatGroundScene = preload("res://flat_ground.tscn")
 const CameraCollide = preload("res://camera_collide.gd")
 const ShotPlan = preload("res://shot_plan.gd")
 const END_HOLD := 1.5     # s the last frame is held, for the icons
+const PARKED := 8.0       # m from the ring's centre: a pelvis further out is parked, not followed (follow_point)
 
 @export var embedded := false
 @export var embedded_environment := true
@@ -1948,12 +1949,21 @@ func _process(delta: float) -> void:
 		_take_shot(delta)
 
 
-## Midway between the wrestlers' pelvises (the origin with none).
+## Midway between the wrestlers' pelvises (the origin with none), leaving out one parked
+## past PARKED from the ring's centre (a rig's "B away" at 30 m, which left the camera
+## on empty ground halfway) unless they all are.
 func follow_point() -> Vector3:
 	var tgt := Vector3.ZERO
+	var n := 0
 	for b in pelvises:
-		tgt += b.position
-	return tgt / maxf(pelvises.size(), 1)
+		if Vector2(b.position.x, b.position.z).length() <= PARKED:
+			tgt += b.position
+			n += 1
+	if n == 0:
+		for b in pelvises:
+			tgt += b.position
+		n = pelvises.size()
+	return tgt / maxf(n, 1)
 
 
 ## Every body, face, breath, bruise and icon at `play_time`.
