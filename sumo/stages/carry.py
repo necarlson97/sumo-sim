@@ -63,13 +63,13 @@ Endings:
 
 - A falls or steps out: Stage.evaluate's fall penalty.
 - B **dropped** inside the ring: anything but its feet on the clay, or its feet bearing `drop_share` of
-  its weight for `drop_dwell` s (until then feet down only cut the carried pay, so pumping it back up
+  its weight on average over the last `drop_dwell` s (until then feet down only cut the carried pay, so pumping it back up
   pays): `drop_penalty`, the episode ends.
 - B touches outside the ring while A is up and in: **out**. In a drop episode this is a win
   (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
   goal it counts as dropped.
 - Success (task_ok): drop episodes, B out. Otherwise A holds B off the clay within `goal_r` of the
-  goal for `hold_s` s, which then cuts the episode early (training only).
+  goal for `hold_s` s unbroken, which then cuts the episode early (training only).
 
 A rung since 2026-12-20 (scripts/ladder.py): a detour below drills_advanced, rehearsing it forward."""
 from __future__ import annotations
@@ -180,6 +180,8 @@ class Carry(OpponentStage):
         # B starts this far off the clay: its weight shared by the two grips' springs, plus b_clear
         self._clear = self.b_clear + 0.5 * self._w * mb * 9.81 / (float(hold[1]) / float(hold[3]))
         self._low_t = 0.0
+        self._feet = None                 # the last drop_dwell s of the share of B's weight on its feet (a ring)
+        self._feet_i = 0
         r = self.start_r * np.sqrt(rng.random())
         c = r * np.array([np.cos(a := rng.uniform(-np.pi, np.pi)), np.sin(a)])
         yaw = float(rng.uniform(-np.pi, np.pi))
@@ -489,17 +491,29 @@ class Carry(OpponentStage):
         info.update(carried=carried, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
                     drop=float(self._drop), **{f"start_{k}": v for k, v in self._start.items()
                                                if not isinstance(v, list)})
+        # success: held at the goal unbroken (any dip under 0.95 or step off the spot starts over: pulsing the
+        # dummy off the clay a moment at a time added up to a pass, 2026-12-20)
         if self._ok_t is None and dist <= self.goal_r and carried > 0.95 and not self._drop:
             self._held_t += env.dt
             if self._held_t >= self.hold_s:
                 self._ok, self._ok_t = True, env.t
+        elif self._ok_t is None:
+            self._held_t = 0.0
         info["task_ok"] = self._ok
         if self._ok_t is not None and self._cuttable:
             self.cut = env.t - self._ok_t >= self.cut_after
         # B on the clay: out (a win at the edge goal) or dropped (anything but its feet down, or its
-        # feet bearing `drop_share` of its weight for `drop_dwell` s)
+        # feet bearing `drop_share` of its weight on average over the last `drop_dwell` s: a running mean, since a
+        # clock that started over on any step above the share was beaten by pulsing B up a moment at a time,
+        # 2026-12-20). _low_t: the window's sum of feet shares / drop_share, in s (dropped at drop_dwell)
         touched = env.events["floor_geoms"][1]
-        self._low_t = self._low_t + env.dt if carried < 1.0 - self.drop_share else 0.0
+        if self._feet is None:
+            self._feet = np.zeros(max(1, int(round(self.drop_dwell / env.dt))))
+        self._feet[self._feet_i % len(self._feet)] = 1.0 - carried
+        self._feet_i += 1
+        self._low_t = float(self._feet.sum()) * env.dt / max(self.drop_share, 1e-6)
+        if self._feet_i < len(self._feet):              # not a whole drop_dwell s seen yet
+            self._low_t = min(self._low_t, self.drop_dwell * (1.0 - 1e-6))
         if touched and (env.events["out_of_ring"][1] or self._low_t >= self.drop_dwell
                         or any(g not in B.foot_geoms for g in touched)):
             if env.events["out_of_ring"][1] and self._drop and self._released:
