@@ -56,7 +56,8 @@ Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
   just bearing most of it);
 - capture shaping (GotoOpponent's, on the **pair's** extrapolated centre of mass over A's feet):
   the pair tipping past A's soles costs the step it happens, and is paid back when a step catches it;
-- goal: potential shaping on the distance to the goal (as goto_facing), plus `at_weight` near it.
+- goal: potential shaping on the distance to the goal (as goto_facing), plus `at_weight` near it, times
+  the carried share cubed (standing at the goal with B resting on the clay pays nothing for it).
 
 Endings:
 
@@ -135,7 +136,8 @@ class Carry(OpponentStage):
     cap_scale = 0.1
     win_bonus = 10.0
     drop_penalty = 5.0
-    drop_share = 0.5                  # of B's weight on its feet on the clay ...
+    drop_share = 0.25                 # of B's weight on its feet on the clay ... (0.5 until 2026-12-20: B rested on the
+                                      # clay bearing just under half, A paid half the full pay for standing at the goal)
     drop_dwell = 1.0                  # ... this long (s): dropped (anything but its feet touching: at once); until
                                       # then its feet down only cut the carried pay, so getting it back up pays
     goal_r = 0.2                      # m: at the goal
@@ -474,9 +476,10 @@ class Carry(OpponentStage):
         at = float(np.exp(-(dist / self.at_scale) ** 2))
         b_low = max(0.0, min(geom_low(env.model, d, g) for g in B.geoms))
         lift = float(clip(b_low / self.lift_h, 0.0, 1.0))
-        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * carried ** 3
-             + self.lift_pay * lift + self.at_weight * at + shaping)
-        t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * carried ** 3, self.lift_pay * lift, self.at_weight * at, shaping
+        c3 = carried ** 3
+        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * c3
+             + self.lift_pay * lift + self.at_weight * at * c3 + shaping)
+        t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * c3, self.lift_pay * lift, self.at_weight * at * c3, shaping
         if self._cap is not None:
             k = self._pair_xcom(env, borne)
             t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
