@@ -62,6 +62,11 @@ class BodyTune:
     # the shoulder girdle placed from the hands' targets (sumo/girdle.py; 2026-12-14), where the body has one
     # ($SUMO_GIRDLE builds it into both wrestlers). Off: held at rest, the body as without it
     girdle: bool = False
+    # the trunk joints' (lumbar, thoracic) PD: (stiffness x, damping x on top of kd_ratio x the raised stiffness). At
+    # (1, 1) the trunk was a 1.9-2.3 Hz spring with a damping ratio ~0.2 under its 63 kg (full effort), wobbling 5-9 deg
+    # round its own targets with the arms still; people's measure ~2.5 Hz (extension) to ~4.4 Hz (side-bending) at a
+    # ratio ~0.3-0.5 (system identification: Moorhouse & Granata 2005; docs/body_pipeline.md "The trunk's servo")
+    trunk_servo: tuple = (1.0, 1.0)
 
 
 # 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
@@ -84,6 +89,10 @@ _ARM_RESEED = baked.get("SUMO_ARM_RESEED") not in ("", "0")
 # The neck's extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the
 # opponent from a deep crouch): behind $SUMO_NECK_EXT until the new body's A/B decides.
 _NECK_EXT = baked.get("SUMO_NECK_EXT") not in ("", "0")
+# the trunk's servo (2026-12-20; "kp,kd" multipliers, "0" off): baked straight in after an untrained check helped every
+# stage it touched (runs/probe/trunk_probe.json) and the user's call to skip the A/B
+_TRUNK = baked.get("SUMO_TRUNK_SERVO")
+_TRUNK_SERVO = (1.0, 1.0) if _TRUNK in ("", "0") else tuple(float(x) for x in _TRUNK.split(","))
 
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
@@ -104,6 +113,7 @@ HUMAN = BodyTune(
     leg_ik=_LEG_IK,
     girdle=_GIRDLE,
     arm_reseed=_ARM_RESEED,
+    trunk_servo=_TRUNK_SERVO,
     ranges={"neck_flex": (-1.40, 0.90)} if _NECK_EXT else {},
 )
 

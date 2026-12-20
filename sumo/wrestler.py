@@ -1057,6 +1057,11 @@ class Wrestler:
         self.muscles.set_tune(tune)
         mu = self.muscles
         self.kp_full = self.base_kp_full * (mu.peak.max(axis=0) / mu.base_peak.max(axis=0))
+        # the trunk's servo (BodyTune.trunk_servo): its joints' stiffness and their damping on top of kd_ratio
+        trunk = np.array([n.startswith(("lumbar", "thoracic")) for n in self.joint_names])
+        kp_k, kd_k = tune.trunk_servo
+        self.kp_full = self.kp_full * np.where(trunk, kp_k, 1.0)
+        self._kd_k = np.where(trunk, kd_k, 1.0)
 
     def _filter_targets(self, new_t, foot_rot, twist, gaze, pitch, roll, dt, swivel=None):
         """set_action's filter and slews (self.tune): the hands' and feet's targets through two
@@ -1135,7 +1140,7 @@ class Wrestler:
         effort = self.effort[self.joint_effort_src]
         ef, kdr = self.tune.effort_floor, self.tune.kd_ratio
         self._kp = self.kp_full * (ef + (1.0 - ef) * effort)
-        self._kd = kdr * self._kp
+        self._kd = kdr * self._kp * self._kd_k
         drive = DRIVE_FLOOR + (1.0 - DRIVE_FLOOR) * effort
         self._drive = drive
         cap = self.muscles._cap

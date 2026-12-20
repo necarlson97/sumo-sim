@@ -27,6 +27,7 @@ BAKED = {
     "SUMO_ELBOW_SWIVEL": ("1", "0"),             # body_tune.HUMAN.elbow_swivel
     "SUMO_LEG_IK": ("1", "0"),                   # body_tune.HUMAN.leg_ik
     "SUMO_NECK_EXT": ("1", "0"),                 # body_tune.HUMAN ranges: the neck to 80 deg
+    "SUMO_TRUNK_SERVO": ("2,1.6", "0"),          # body_tune.HUMAN.trunk_servo: the trunk joints' PD stiffness x2, damping x1.6 more (2026-12-20)
     "SUMO_ARM_RESEED": ("1", "0"),               # body_tune.HUMAN.arm_reseed (baked on its own 2026-12-16, no trial)
     "SUMO_SOFT_BELLY": ("1", "0"),               # body_density.soft_belly: belly and chest as soft as their fat (2026-12-19)
     # the soft bellies' table since 2026-12-19 (newbody3 from 2026-12-16 to then: those runs record it)

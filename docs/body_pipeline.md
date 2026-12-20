@@ -82,6 +82,29 @@ stages, 650 paired episodes, `runs/probe/arm_reseed`): 2 gained, none lost, 169 
 day without an A/B (`sumo/baked.py` `SUMO_ARM_RESEED`, "0" turns it off; runs from before it replay without): on the
 `HUMAN` tune (wrestler A, and B where it is built on the new body), never on `PAST`.
 
+## The trunk's servo (2026-12-20)
+
+Chasing why strikes look slow and their reach ghosts sit far from the hands (live policy, 2026-12-19 after a chunk under
+`$SUMO_IK_CAP`): the asked hand -> slewed target was 1 cm, the IK's miss 3 cm, but the real hand ~30 cm off, two thirds
+of it the trunk not where its joint targets put it (lumbar / thoracic 6-12 deg off, up to ~30). An arm rig (the policy's
+recorded joint targets played back with A's pelvis pinned, feet clear, B away; scratch scripts, results in
+`runs/probe/arm_rig_fixed/`, `runs/probe/trunk_servo_rig/`) showed the trunk wobbling 5-9 deg round its own slowly moving
+targets with the arms held still and few joints at their force cap: at full effort its PD made a 1.9-2.3 Hz spring with
+a damping ratio ~0.2 under the 63 kg above it (`kp` 4 x peak / rad, `kd_ratio` 0.03 s: the limbs' measured values, never
+checked for the trunk). People's trunks by system identification: ~2.5 Hz in extension at a ratio ~0.5 (effective
+stiffness ~4.8 kN/m on ~20 kg, damping ~314 N s/m: Moorhouse & Granata 2005 [Abs]; CDC-hosted reliability study [FT]),
+~4.4 Hz side-bending standing (~15 kN/m; recurrent-LBP study's controls, 2009 [Abs]). Arm strength x2, arm damping x3 and
+smoothing the policy's targets each closed little; the trunk's damping did most.
+
+`BodyTune.trunk_servo` (stiffness x, damping x on top of `kd_ratio` x the raised stiffness) on the lumbar and thoracic
+joints (`Wrestler.set_tune`: `kp_full`, `_kd_k`): `HUMAN` (2, 1.6), ~2.7-3.2 Hz at a ratio ~0.45; `PAST` (1, 1). In the
+rig the trunk's error 11 -> 7 deg, the hand's gap from the trunk 15 -> 11 cm. Untrained (`runs/probe/trunk_probe.json`,
+the 2026-12-19 policy, 120 gate-like episodes a stage, paired): drills_advanced 0.33 -> 0.39 (17 gained, 9 lost), run
+0.62 -> 0.70 (23 / 13), recover 0.66 -> 0.66 (7 / 7), pooled 47 / 29 (p 0.05); damping x2.2 alone pooled 42 / 24.
+Baked in without an A/B (the user's call: no harm untrained): `sumo/baked.py` `SUMO_TRUNK_SERVO` ("kp,kd", "0" off; runs
+from before it replay without). Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
+posture tables are static and a stiffer, better damped trunk only holds them better.
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |
