@@ -22,8 +22,9 @@ The start (from the carry check's reach and stability tests):
   press and spot are tried per pair (`TRIALS`) and the first clean one is kept: the IK reaches within
   `ik_tol`, and no part of A cuts into B past `cut_tol` (bellies aside). The choice is cached per
   body pair.
-- B **off the clay** by `b_clear` m. B is moved to A's hands (not A to B), so the hands hold it
-  from the first step.
+- B **off the clay** by `b_clear` m (7 cm since 2026-12-20: at 1 cm any sag of A's arms put B's toes
+  down, and the policy settled for holding ~75% of a 39% dummy standing straight). B is moved to A's
+  hands (not A to B), so the hands hold it from the first step.
 
 Clean grips exist only where A is about B's size or bigger (carry check, KIN grid): tiny:tiny every
 spot; median:tiny 90-120 deg; median:median 105-135 deg with 10-20 cm press; none with a giant on
@@ -49,7 +50,10 @@ Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while c
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
 - `alive`, plus upright (`balance_reward`, moving) and the head centred (HeadCentre);
-- carried: the share of B's (scaled) weight A bears, B off the clay;
+- carried: `carry_pay` x the cube of the share of B's (scaled) weight A bears (steep near all of it:
+  holding three quarters with B's toes on the clay pays under half);
+- lift: `lift_pay` x the height of B's lowest point off the clay, full at `lift_h` (A keeping B up, not
+  just bearing most of it);
 - capture shaping (GotoOpponent's, on the **pair's** extrapolated centre of mass over A's feet):
   the pair tipping past A's soles costs the step it happens, and is paid back when a step catches it;
 - goal: potential shaping on the distance to the goal (as goto_facing), plus `at_weight` near it.
@@ -102,7 +106,7 @@ class Carry(OpponentStage):
     spot_phi = 30.0                   # deg up from the belt's axis
     press = 0.10                      # m, bellies pressed along the line
     swivel = 1.0                      # x SWIVEL_RANGE: the elbows out, so the forearms clear B's hips
-    b_clear = 0.01                    # m, B's lowest point over the clay, once the grips have stretched under it
+    b_clear = 0.07                    # m, B's lowest point over the clay, once the grips have stretched under it
     b_lean = 0.1                      # rad, B pitched toward A: its feet back off A's, its chest off A's chest
     ik_tol = 0.02                     # m: B moved this far at most to meet the hands (the IK's miss)
     cut_tol = 0.015                   # m, A into B (bellies aside)
@@ -118,7 +122,9 @@ class Carry(OpponentStage):
     alive = 0.2
     bal_weight = 0.1
     head_weight = 0.1
-    carry_pay = 0.3
+    carry_pay = 0.3                   # x carried ** 3
+    lift_pay = 0.2                    # x B's lowest point off the clay / lift_h, at most 1
+    lift_h = 0.08                     # m
     at_weight = 0.3
     at_scale = 0.15                   # m
     phi_dist = 20.0
@@ -378,7 +384,7 @@ class Carry(OpponentStage):
         return Stage.evaluate(self, env)
 
     def _full_pay(self) -> float:
-        return (self.alive + self.bal_weight + self.head_weight + self.carry_pay + self.at_weight
+        return (self.alive + self.bal_weight + self.head_weight + self.carry_pay + self.lift_pay + self.at_weight
                 + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
 
     def _pair_xcom(self, env, borne: float) -> float:
@@ -407,6 +413,7 @@ class Carry(OpponentStage):
 
     def task_reward(self, env):
         from ..strategies import ground_force
+        from ..wrestler import geom_low
         d, A, B = env.data, env.me, env.opp
         t = self.terms
         weight = self._w * self._mb * 9.81
@@ -418,16 +425,18 @@ class Carry(OpponentStage):
         dist = self._goal_dist(env)
         shaping = self._phi.step(env, self.phi_dist * float(np.exp(-dist / self.phi_scale)))
         at = float(np.exp(-(dist / self.at_scale) ** 2))
-        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * carried
-             + self.at_weight * at + shaping)
-        t["carried"], t["at_goal"], t["shaping"] = self.carry_pay * carried, self.at_weight * at, shaping
+        b_low = max(0.0, min(geom_low(env.model, d, g) for g in B.geoms))
+        lift = float(clip(b_low / self.lift_h, 0.0, 1.0))
+        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * carried ** 3
+             + self.lift_pay * lift + self.at_weight * at + shaping)
+        t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * carried ** 3, self.lift_pay * lift, self.at_weight * at, shaping
         if self._cap is not None:
             k = self._pair_xcom(env, borne)
             t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
             info["pair_xcom"] = k
             r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
         grips = sum(int(g.active and g.body in B.body_ids) for g in A.grips[:2])
-        info.update(carried=carried, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
+        info.update(carried=carried, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
                     drop=float(self._drop), **{f"start_{k}": v for k, v in self._start.items()
                                                if not isinstance(v, list)})
         if self._ok_t is None and dist <= self.goal_r and carried > 0.95 and not self._drop:
