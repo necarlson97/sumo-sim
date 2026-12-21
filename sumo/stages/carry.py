@@ -141,8 +141,10 @@ class Carry(OpponentStage):
     cap_scale = 0.1
     win_bonus = 10.0
     drop_penalty = 5.0
-    drop_share = 0.25                 # of B's weight on its feet on the clay ... (0.5 until 2026-12-20: B rested on the
-                                      # clay bearing just under half, A paid half the full pay for standing at the goal)
+    drop_share = 0.15                 # of B's weight on its feet on the clay ... (0.5 until 2026-12-20: B rested on the
+                                      # clay bearing just under half, A paid half the full pay for standing at the goal;
+                                      # then 0.25 until 21:27: A stood holding ~80% for 2-6 s before the drop, while no
+                                      # pass put over 11% on the toes in any 1 s, 24 + 24 seeds at weight 0.69)
     drop_dwell = 1.0                  # ... this long (s): dropped (anything but its feet touching: at once); until
                                       # then its feet down only cut the carried pay, so getting it back up pays
     goal_r = 0.2                      # m: at the goal
