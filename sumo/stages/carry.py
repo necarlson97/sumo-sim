@@ -74,7 +74,7 @@ Endings:
   (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
   goal it counts as dropped.
 - Success (task_ok): drop episodes, B out. Otherwise A holds B off the clay within `goal_r` of the
-  goal for `hold_s` s unbroken, which then cuts the episode early (training only).
+  goal for `hold_s` s unbroken (the carried share's mean over `hold_mean_s` over 0.95), which then cuts the episode early (training only).
 
 A rung since 2026-12-20 (scripts/ladder.py): a detour below drills_advanced, rehearsing it forward."""
 from __future__ import annotations
@@ -151,6 +151,8 @@ class Carry(OpponentStage):
                                       # then its feet down only cut the carried pay, so getting it back up pays
     goal_r = 0.2                      # m: at the goal
     hold_s = 1.5                      # s held there: success
+    hold_mean_s = 0.25                # s: the hold judges the carried share's running mean over this long
+                                      # (one step's dip under 0.95 from exploration noise restarted it, 2026-12-21)
     drop_r = 0.15                     # m: at the edge goal, let go
     cut_after = 1.0                   # s after success
     # the dummy's jolts (carry_jolt; the force x B's weight now, so a light dummy's are light too): a shove or a
@@ -182,6 +184,7 @@ class Carry(OpponentStage):
         self._phi = Potential(self.gamma)
         self._cap = Potential(self.gamma) if self.capture else None
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
+        self._carr, self._carr_i = None, 0      # the last hold_mean_s s of the carried share (a ring)
         self._low_geoms = None
         self._helped = False
         self.cut_draw(rng)
@@ -581,9 +584,15 @@ class Carry(OpponentStage):
         info.update(carried=carried, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
                     drop=float(self._drop), **{f"start_{k}": v for k, v in self._start.items()
                                                if not isinstance(v, list)})
-        # success: held at the goal unbroken (any dip under 0.95 or step off the spot starts over: pulsing the
-        # dummy off the clay a moment at a time added up to a pass, 2026-12-20)
-        if self._ok_t is None and dist <= self.goal_r and carried > 0.95 and not self._drop:
+        # success: held at the goal unbroken (the carried share's mean over the last hold_mean_s s under 0.95, or a
+        # step off the spot, starts over: pulsing the dummy off the clay a moment at a time added up to a pass,
+        # 2026-12-20; judging each step alone failed every training episode on exploration noise's dips, 2026-12-21)
+        if self._carr is None:
+            self._carr = np.zeros(max(1, int(round(self.hold_mean_s / env.dt))))
+        self._carr[self._carr_i % len(self._carr)] = carried
+        self._carr_i += 1
+        carr_mean = float(self._carr[:min(self._carr_i, len(self._carr))].mean())
+        if self._ok_t is None and dist <= self.goal_r and carr_mean > 0.95 and not self._drop:
             self._held_t += env.dt
             if self._held_t >= self.hold_s:
                 self._ok, self._ok_t = True, env.t
