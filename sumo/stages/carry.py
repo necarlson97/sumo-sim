@@ -68,7 +68,7 @@ Endings:
 
 - A falls or steps out: Stage.evaluate's fall penalty.
 - B **dropped** inside the ring: anything but its feet on the clay, or its feet bearing `drop_share` of
-  its weight on average over the last `drop_dwell` s (until then feet down only cut the carried pay, so pumping it back up
+  its weight (on the clay or on A's shins and feet) on average over the last `drop_dwell` s (until then feet down only cut the carried pay, so pumping it back up
   pays): `drop_penalty`, the episode ends.
 - B touches outside the ring while A is up and in: **out**. In a drop episode this is a win
   (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
@@ -131,7 +131,8 @@ class Carry(OpponentStage):
     bal_weight = 0.1
     head_weight = 0.1
     carry_pay = 0.3                   # x carried ** 3
-    lift_pay = 0.2                    # x B's lowest point off the clay / lift_h, at most 1
+    lift_pay = 0.5                    # x B's lowest point off the clay / lift_h, at most 1 (0.2 until 2026-12-21:
+                                      # B held 0.5-4 cm up, its toes flicking the clay as the arms tired)
     lift_h = 0.08                     # m
     at_weight = 0.3
     at_scale = 0.15                   # m
@@ -639,8 +640,10 @@ class Carry(OpponentStage):
         self._low_t = float(self._feet.sum()) * env.dt / max(self.drop_share, 1e-6)
         if self._feet_i < len(self._feet):              # not a whole drop_dwell s seen yet
             self._low_t = min(self._low_t, self.drop_dwell * (1.0 - 1e-6))
-        if touched and (env.events["out_of_ring"][1] or self._low_t >= self.drop_dwell
-                        or any(g not in B.foot_geoms for g in touched)):
+        # (the drop clock trips with B off the clay too: weight on A's shins and feet feeds it, and B stood
+        # there ran the clock out undropped, 2026-12-21)
+        if (touched and (env.events["out_of_ring"][1] or any(g not in B.foot_geoms for g in touched))
+                or self._low_t >= self.drop_dwell):
             if env.events["out_of_ring"][1] and self._drop and self._released:
                 n = max(0, int(round(min(self.max_time - env.t, 1e6) / env.dt)))
                 bonus = self.win_bonus + self._full_pay() * (1.0 - self.gamma ** n) / (1.0 - self.gamma)
