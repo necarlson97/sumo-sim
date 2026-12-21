@@ -54,7 +54,8 @@ Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while c
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
 - `alive`, plus upright (`balance_reward`, moving) and the head centred (HeadCentre);
-- carried: `carry_pay` x the cube of the share of B's (scaled) weight A bears (steep near all of it:
+- carried: `carry_pay` x the cube of the share of B's (scaled) weight A bears, weight resting on A's shins
+  and feet counting as on the clay (`legs_ground`, 2026-12-20: B stood on A's feet was no lift) (steep near all of it:
   holding three quarters with B's toes on the clay pays under half);
 - lift: `lift_pay` x the height of B's lowest point off the clay, full at `lift_h` (A keeping B up, not
   just bearing most of it);
@@ -117,6 +118,7 @@ class Carry(OpponentStage):
     ik_tol = 0.02                     # m: B moved this far at most to meet the hands (the IK's miss)
     cut_tol = 0.015                   # m, A into B (bellies aside)
     ik_iters = 40
+    legs_ground = True                # B's weight on A's shins and feet counts as on the clay (see _borne)
     lock_slack = 1e-3                 # rad: B's joints' locked range either side of the start angle
     # (press m, theta deg) tried in order; the first clean one wins, else the least bad. Median pair,
     # B leaning 0.1 rad (2026-12-20 grid): clean at press 0-5 cm, 105-135 deg; 10 cm puts the chests
@@ -180,6 +182,7 @@ class Carry(OpponentStage):
         self._phi = Potential(self.gamma)
         self._cap = Potential(self.gamma) if self.capture else None
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
+        self._low_geoms = None
         self._helped = False
         self.cut_draw(rng)
         A, B, d, m = env.me, env.opp, env.data, env.model
@@ -493,11 +496,36 @@ class Carry(OpponentStage):
         return out
 
     def _borne(self, env) -> tuple[float, float]:
-        """(B's scaled weight, N; the part of it A bears, N: what the clay doesn't)."""
+        """(B's scaled weight, N; the part of it A bears, N: what neither the clay nor A's shins and feet
+        hold up). Weight B rests on A's lower legs counts as on the ground: a rigid B stood on A's feet
+        (2026-12-20) was "carried" with no lift, which a real opponent's knees would never allow."""
         from ..strategies import ground_force
         weight = self._w * self._mb * 9.81
-        on_clay = ground_force(env, set(np.asarray(env.opp.geoms).tolist()))
+        b_geoms = set(np.asarray(env.opp.geoms).tolist())
+        on_clay = ground_force(env, b_geoms)
+        if self.legs_ground:
+            on_clay += self._on_low_legs(env, b_geoms)
         return weight, float(clip(weight - on_clay, 0.0, weight))
+
+    def _on_low_legs(self, env, b_geoms: set[int]) -> float:
+        """Upward force (N) A's shins and feet put on B this step."""
+        import mujoco
+        m, d = env.model, env.data
+        if self._low_geoms is None:
+            self._low_geoms = {int(g) for g in env.me.geoms
+                               if m.geom(int(g)).name[len(env.me.p):].startswith(("shin", "foot"))}
+        low, f6, up = self._low_geoms, np.zeros(6), 0.0
+        for ci in range(d.ncon):
+            g1, g2 = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
+            if g1 in low and g2 in b_geoms:
+                sign = 1.0                   # the force on geom2 is +f along the normal, geom1 to geom2
+            elif g2 in low and g1 in b_geoms:
+                sign = -1.0
+            else:
+                continue
+            mujoco.mj_contactForce(m, d, ci, f6)
+            up += sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
+        return max(up, 0.0)
 
     # ------------------------------------------------------------------ the replay's marks
     def help_meta(self, env):
