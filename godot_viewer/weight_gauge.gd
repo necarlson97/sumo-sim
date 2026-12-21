@@ -21,9 +21,15 @@ extends Node3D
 ## The carry rung (Carry.help_row, replays from 2026-12-20) writes the same rows with no assist
 ## and no raw share apart (A's fill is the carried share itself: all of it A's, nothing gates it);
 ## its meta "carry" "mark" (the share the hold at the goal needs) moves the dotted line there, and
-## both fills are eased (its carried share is this step's, not smoothed).
+## both fills are eased (its carried share is this step's, not smoothed). From 2026-12-21's replays (rows' "hold"),
+## each gauge's solid line is the running mean the rule judges against its dotted one: A's the carried share's
+## over `hold_mean_s` against the hold's mark, B's the share not carried over `drop_dwell` (the drop meter x
+## `drop_share`) against `drop_share` (dropped there, if B touches the clay); and B's fill splits into what
+## the clay bears and, stacked on it in a pale A's colour (CarryMarks.legs_colour), what A's shins and feet bear
+## (rows' "legs": counted as on the clay, never as carried).
 
 const Style = preload("res://style.gd")
+const CarryMarks = preload("res://carry_marks.gd")
 
 const SIZE := 0.34            # m, the art's square
 const BESIDE := 0.08          # m between the head's side and the art's
@@ -41,6 +47,10 @@ var _vals: Array = []         # per frame [b_feet, a_honest, a_assist, a_raw]
 var _mat: ShaderMaterial
 var _mark := LIFT_MARK
 var _carry := false       # the carry rung's rows (see above)
+var _judged := false      # ... with "hold" rows: the judged means as the gauges' lines
+var _drop_share := -1.0
+var _cvals: Array = []
+var _meta: Dictionary = {}    # carry, per frame [A fill, A line, B clay, B on A's legs, B line]
 
 
 ## False if the replay has no lift carry rows (then nothing is built).
@@ -60,6 +70,10 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 	if h.get("carry") is Dictionary:
 		_carry = true
 		_mark = float(h["carry"].get("mark", LIFT_MARK))
+		_judged = rows.any(func(r): return r is Dictionary and r.has("hold"))
+		if _judged:
+			_drop_share = float(h["carry"].get("drop_share", -1.0))
+	_meta = h["carry"] if _carry else {}
 	_heads = [bodies[int(h["a_head"])], bodies[int(h["b_head"])]]
 	for g in data["geoms"]:
 		if int(g["body"]) == int(h["b_head"]) and str(g["name"]).ends_with("head"):
@@ -84,9 +98,9 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 		mi.scale = Vector3.ONE * SIZE
 		mi.set_instance_shader_parameter("bg", empty)
 		mi.set_instance_shader_parameter("fill", c)
-		mi.set_instance_shader_parameter("fill2", robe)
+		mi.set_instance_shader_parameter("fill2", robe if not _carry or i == 0 else CarryMarks.legs_colour(a_colour))
 		mi.set_instance_shader_parameter("line", Style.INK)
-		mi.set_instance_shader_parameter("mark", _mark if i == 0 else -1.0)
+		mi.set_instance_shader_parameter("mark", _mark if i == 0 else _drop_share)
 		add_child(mi)
 		_quads.append(mi)
 		var l := Label3D.new()
@@ -105,33 +119,56 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 	return true
 
 
+## The carry rung's per-frame gauges (_cvals): the shares eased, the judged means as recorded.
+func _ease_carry(rows: Array, a: float) -> void:
+	var meta: Dictionary = _meta
+	var weight := maxf(float(meta.get("b_kg", 1.0)) * float(meta.get("w", 1.0)), 1e-3)
+	var feet := 1.0
+	var mine := 0.0
+	var legs := 0.0
+	var seen := false
+	var last := [0.0, -1.0, 1.0, 0.0, -1.0]
+	for r in rows:
+		if r is Dictionary and r.has("carry"):
+			var c: Array = r["carry"]
+			var lg := minf(float(r["legs"][0]) / weight, 1.0) if r.has("legs") else 0.0
+			if not seen:
+				feet = 1.0 - float(c[0])
+				mine = float(c[1])
+				legs = lg
+				seen = true
+			feet += (1.0 - float(c[0]) - feet) * a
+			mine += (float(c[1]) - mine) * a
+			legs += (lg - legs) * a
+			var f := clampf(feet, 0.0, 1.0)
+			var on_legs := clampf(legs, 0.0, f)
+			var a_line := float(r["hold"][0]) if r.has("hold") else -1.0
+			var b_line := clampf(float(r["kg"][1]) * _drop_share, 0.0, 1.0) if _judged and r.has("kg") else -1.0
+			last = [clampf(mine, 0.0, 1.0), a_line, f - on_legs, on_legs, b_line]
+		_cvals.append(last.duplicate())
+
+
 ## Per frame [B's feet, A's honest, the assist's, A's raw own]: the carried and honest
 ## shares are smoothed already (SlotTracker); the raw own and the assist's follow over EASE.
 func _ease(rows: Array) -> void:
 	var a := clampf(dt / EASE, 0.0, 1.0)
 	var raw := 0.0
 	var assist := 0.0
-	var feet := 1.0
-	var mine := 0.0
 	var last := [1.0, 0.0, 0.0, 0.0]   # (a lead-in: on their own feet)
 	var seen := false
+	if _carry:
+		_ease_carry(rows, a)
+		return
 	for r in rows:
 		if r is Dictionary and r.has("carry"):
 			var c: Array = r["carry"]
 			if not seen:
 				raw = float(c[2])
 				assist = float(c[3])
-				feet = 1.0 - float(c[0])
-				mine = float(c[1])
 				seen = true
 			raw += (float(c[2]) - raw) * a
 			assist += (float(c[3]) - assist) * a
-			if _carry:
-				feet += (1.0 - float(c[0]) - feet) * a
-				mine += (float(c[1]) - mine) * a
-				last = [clampf(feet, 0.0, 1.0), clampf(mine, 0.0, 1.0), 0.0, 0.0]
-			else:
-				last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
+			last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
 		_vals.append(last.duplicate())
 
 
@@ -141,7 +178,8 @@ func update(t: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var v: Array = _vals[clampi(int(round(maxf(t, 0.0) / dt)), 0, _vals.size() - 1)]
+	var src: Array = _cvals if _carry else _vals
+	var v: Array = src[clampi(int(round(maxf(t, 0.0) / dt)), 0, src.size() - 1)]
 	var right := cam.global_transform.basis.x
 	var pa: Vector3 = (_heads[0] as Node3D).global_position
 	var pb: Vector3 = (_heads[1] as Node3D).global_position
@@ -153,8 +191,14 @@ func update(t: float) -> void:
 		var mi: MeshInstance3D = _quads[i]
 		mi.global_position = at
 		var shown: float = v[1] if i == 0 else v[0]
-		mi.set_instance_shader_parameter("value", shown)
-		if i == 0:
+		if _carry:
+			shown = float(v[0]) if i == 0 else float(v[2]) + float(v[3])    # (B's %: all it isn't carried)
+			mi.set_instance_shader_parameter("value", float(v[0]) if i == 0 else float(v[2]))
+			mi.set_instance_shader_parameter("value2", 0.0 if i == 0 else float(v[3]))
+			mi.set_instance_shader_parameter("ghost", float(v[1]) if i == 0 else float(v[4]))
+		else:
+			mi.set_instance_shader_parameter("value", shown)
+		if i == 0 and not _carry:
 			mi.set_instance_shader_parameter("value2", minf(float(v[2]), 1.0 - shown))
 			mi.set_instance_shader_parameter("ghost", clampf(float(v[3]), 0.0, 1.0) if float(v[3]) > 0.005 else -1.0)
 		var l: Label3D = _labels[i]

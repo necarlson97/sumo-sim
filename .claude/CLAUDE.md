@@ -109,8 +109,14 @@ share stacked on it in the robe colour, a solid line at A's own raw share (befor
 at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share). `--weight=0` leaves them out.
 The carry rung's replays (from 2026-12-20, `Carry.help_row` / `help_meta`) fill the same gauges (A's fill the carried
 share, no assist, the dotted line at the hold's 0.95) and add **carry marks** (`carry_marks.gd`): "39 of 63 kg" over
-the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when `carry_weight` lightened B, coral with
-"feet down 0.4 / 1.0 s" while the drop clock runs) and A's balance on the clay: the loaded soles' hull in ink, a ring
+the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when `carry_weight` lightened B; from
+2026-12-21's replays, rows' "hold" / "legs": "grounded 9% of 15%", the drop meter (the share not carried over the last
+1 s against `drop_share`), coral from 0.7 of it, "18 kg on A's legs" (`legs_ground`) with a disc where B rests on them,
+"hold 0.8 of 1.5 s"; each gauge's solid line the running mean the rule judges against its dotted one, B's fill split
+into clay and, stacked in a pale A's colour, A's legs; a **hold ring** of `goal_r` at the goal filling as the hold runs,
+mint when passed, a coral flash on a break, `--carry-hold=0`; older replays: coral with "feet down 0.4 / 1.0 s"). The
+dummy's jolts (`carry_jolt`) are the replay's "pushes" (`Stage.outside_forces`, no bruise), so the gyoji's staff, else
+an arrow, gives them. And A's balance on the clay: the loaded soles' hull in ink, a ring
 at A's own extrapolated centre of mass, a dashed line to a disc at the pair's (the capture shaping's `pair_xcom`:
 mint inside, butter at the soles' edge, coral past), shown faintly through the legs; `--carry-balance=0` drops those.
 **Gate view** (`gate_view.gd`, replays from 2026-12-12 played by a multi-expert policy, `sumo/moe_policy.py`): the

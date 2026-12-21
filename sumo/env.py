@@ -1815,6 +1815,11 @@ class SumoEnv(gym.Env):
         """Open / extend / close a push_log entry per body under an outside force."""
         t = round(self.rec_t, 3)
         f = self.data.xfrc_applied[:, :3]
+        extra = self.stage.outside_forces(self)     # (a stage's own through qfrc_applied: Carry's jolts; no bruise)
+        if extra:
+            f = f.copy()
+            for b, fb in extra.items():
+                f[b] += fb
         now = {int(b) for b in np.flatnonzero(np.linalg.norm(f, axis=1) > 1e-6)}
         for b in list(self._push_open):
             e = self._push_open[b]
@@ -1825,7 +1830,8 @@ class SumoEnv(gym.Env):
             if b not in self._push_open:
                 e = {"t0": t, "t1": None, "body": b - 1, "force": f[b].copy(),
                      "at": self.model.body_ipos[b].copy()}
-                e.update(self._push_bruise(b, f[b]))
+                if b not in extra:
+                    e.update(self._push_bruise(b, f[b]))
                 self.push_log.append(e)
                 self._push_open[b] = e
 

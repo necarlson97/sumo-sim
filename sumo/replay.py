@@ -381,6 +381,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         xz = lambda v: [round(float(v[0]), 4), round(float(-v[1]), 4)]   # noqa: E731
         hd = {**hmeta, "b_head": hmeta["b_head"] - 1, "a_head": hmeta["a_head"] - 1,
               **({"b_pelvis": hmeta["b_pelvis"] - 1} if "b_pelvis" in hmeta else {}), "knees": [k - 1 for k in hmeta["knees"]]}
+        if isinstance(hmeta.get("carry"), dict) and "goal" in hmeta["carry"]:
+            hd["carry"] = {**hmeta["carry"], "goal": xz(hmeta["carry"]["goal"])}
         if "charge" in hmeta:
             ch = hmeta["charge"]
             hd["charge"] = {"from": xz(ch["from"]), "dir": xz(ch["dir"]), "a_start": xz(ch["a_start"]), "aim": ch["aim"],
@@ -397,6 +399,8 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                     r = {**r, "brace": [b[0], b[1], *xz(b[2:])]}
                 if r is not None and "belt" in r:
                     r = {**r, "belt": [None if p is None else _pos(p) for p in r["belt"]]}
+                if r is not None and "legs" in r:     # (carry: [kg, world xyz] -> [kg, Godot xyz])
+                    r = {**r, "legs": [r["legs"][0], *_pos(r["legs"][1:])]}
                 if r is not None and "bal" in r:      # (carry: [k, then world xy pairs] -> Godot [x, z] pairs)
                     b = r["bal"]
                     r = {**r, "bal": [b[0]] + [v if i % 2 == 0 else round(-v, 4) for i, v in enumerate(b[1:])]}

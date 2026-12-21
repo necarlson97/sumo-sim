@@ -521,6 +521,12 @@ class Stage:
         """The replay's "drill_help" besides its rows (Drills.help_meta); None for none."""
         return None
 
+    def outside_forces(self, env) -> dict:
+        """Outside forces this stage puts on bodies through qfrc_applied (which the env's push log, reading
+        xfrc_applied, can't see): {body id: world force at the body's centre of mass}, logged as the replay's
+        "pushes" (the gyoji's staff, else an arrow). Only called when recording."""
+        return {}
+
     # --- reward --------------------------------------------------------
     def evaluate(self, env):
         """Return (reward, terminated, info). `self.terms` is left holding the

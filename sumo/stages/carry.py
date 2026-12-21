@@ -185,6 +185,7 @@ class Carry(OpponentStage):
         self._cap = Potential(self.gamma) if self.capture else None
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
         self._carr, self._carr_i = None, 0      # the last hold_mean_s s of the carried share (a ring)
+        self._carr_mean = 0.0
         self._low_geoms = None
         self._helped = False
         self.cut_draw(rng)
@@ -387,6 +388,12 @@ class Carry(OpponentStage):
         else:
             self._jolt = (b, f, left)
 
+    def outside_forces(self, env) -> dict:
+        """The jolt on B now (Stage.outside_forces): the replay's "pushes", so the gyoji's staff (else an arrow)
+        shows it."""
+        j = getattr(self, "_jolt", None)
+        return {} if j is None else {int(j[0]): np.array(j[1], float)}
+
     def privileged_obs(self, env, i) -> np.ndarray:
         """For the critic (env.PUSH_PRIV, as Pushes'): the jolt on B now, in A's heading frame: force / A's weight,
         point relative to A's waist root, s left, on. Zeros without one."""
@@ -510,14 +517,15 @@ class Carry(OpponentStage):
             on_clay += self._on_low_legs(env, b_geoms)
         return weight, float(clip(weight - on_clay, 0.0, weight))
 
-    def _on_low_legs(self, env, b_geoms: set[int]) -> float:
-        """Upward force (N) A's shins and feet put on B this step."""
+    def _on_low_legs(self, env, b_geoms: set[int], where: bool = False):
+        """Upward force (N) A's shins and feet put on B this step; with `where`, (that, the contacts' point
+        weighted by it, world xyz, or None)."""
         import mujoco
         m, d = env.model, env.data
         if self._low_geoms is None:
             self._low_geoms = {int(g) for g in env.me.geoms
                                if m.geom(int(g)).name[len(env.me.p):].startswith(("shin", "foot"))}
-        low, f6, up = self._low_geoms, np.zeros(6), 0.0
+        low, f6, up, at = self._low_geoms, np.zeros(6), 0.0, np.zeros(3)
         for ci in range(d.ncon):
             g1, g2 = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
             if g1 in low and g2 in b_geoms:
@@ -527,35 +535,52 @@ class Carry(OpponentStage):
             else:
                 continue
             mujoco.mj_contactForce(m, d, ci, f6)
-            up += sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
-        return max(up, 0.0)
+            u = sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
+            up += u
+            if where and u > 0.0:
+                at += u * d.contact.pos[ci]
+        if not where:
+            return max(up, 0.0)
+        return max(up, 0.0), (at / up if up > 1e-6 else None)
 
     # ------------------------------------------------------------------ the replay's marks
     def help_meta(self, env):
         """The replay's "drill_help" (sumo/replay.py) besides its rows: Drills.help_meta's bodies, helped
         (the release help acted), type, and "carry" {b_kg: B's own mass, w: the share of it it weighs
-        (carry_weight), mark: the carried share the hold at the goal needs, drop_share, drop_dwell}: the
-        viewer's weight gauges and kg label (weight_gauge.gd, carry_marks.gd)."""
+        (carry_weight), mark: the carried share the hold at the goal needs, drop_share, drop_dwell, goal (world
+        xy; sumo/replay.py turns it to Godot's [x, z]), goal_r, hold_s, hold_mean_s, drop (a drop episode: no
+        hold)}: the viewer's weight gauges, kg label and hold ring (weight_gauge.gd, carry_marks.gd)."""
         m, B = env.model, env.opp
         return {"helped": bool(getattr(self, "_helped", False)), "type": self.ep_type,
                 "b_head": int(B.b["head"]), "b_pelvis": int(B.b["pelvis"]), "a_head": int(env.me.b["head"]),
                 "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                 "b_weight": round(self._w * self._mb * 9.81, 1),
                 "carry": {"b_kg": round(self._mb, 1), "w": round(self._w, 3), "mark": 0.95,
-                          "drop_share": self.drop_share, "drop_dwell": self.drop_dwell}}
+                          "drop_share": self.drop_share, "drop_dwell": self.drop_dwell,
+                          "goal": [round(float(v), 4) for v in self._goal[:2]], "goal_r": self.goal_r,
+                          "hold_s": self.hold_s, "hold_mean_s": self.hold_mean_s, "drop": bool(self._drop)}}
 
     def help_row(self, env):
         """This frame's "carry" [carried, carried, 0, 0] (weight_gauge.gd's lift row: no assist, no raw
-        share apart), "kg" [kg A bears, the drop clock's share: B's feet bearing `drop_share` of its
-        weight this long / drop_dwell], and "bal" [k, x, y, x_a, y_a, hull x0, y0, ...] (_balance: k x leg
-        past the soles, the pair's and A's own extrapolated centre of mass and the loaded soles' convex
-        hull, world xy; sumo/replay.py turns them into Godot's [x, z]), for carry_marks.gd."""
+        share apart), "kg" [kg A bears, the drop meter: the share of B's weight its feet bore over the last
+        drop_dwell s / drop_share, dropped at 1 (before 2026-12-21's replays: the old clock's share)], "hold"
+        [the carried share's mean over hold_mean_s (what the hold judges against "mark"), the hold's time / hold_s],
+        "legs" [kg B rests on A's shins and feet (counted as on the clay), where (world xyz; replay.py: Godot's)]
+        when over 0.5 kg, and "bal" [k, x, y, x_a, y_a, hull x0, y0, ...] (_balance: k x leg past the soles, the
+        pair's and A's own extrapolated centre of mass and the loaded soles' convex hull, world xy; sumo/replay.py
+        turns them into Godot's [x, z]), for weight_gauge.gd and carry_marks.gd."""
         weight, borne = self._borne(env)
         carried = round(borne / max(weight, 1e-6), 3)
+        legs, at = (self._on_low_legs(env, set(np.asarray(env.opp.geoms).tolist()), where=True)
+                    if self.legs_ground else (0.0, None))
         bal = self._balance(env, borne, mine=True)
         hull = _hull(bal["corners"])
+        held = 1.0 if self._ok else min(self._held_t / self.hold_s, 1.0)
         return {"carry": [carried, carried, 0.0, 0.0],
                 "kg": [round(borne / 9.81, 1), round(min(self._low_t / self.drop_dwell, 1.0), 3)],
+                "hold": [round(self._carr_mean, 3), round(held, 3)],
+                **({"legs": [round(legs / 9.81, 1), *[round(float(v), 4) for v in at]]}
+                   if at is not None and legs / 9.81 > 0.5 else {}),
                 "bal": [round(float(bal["k"]), 3), *[round(float(v), 4) for p in [bal["x"], bal["x_a"], *hull] for v in p]]}
 
     def task_reward(self, env):
@@ -592,6 +617,7 @@ class Carry(OpponentStage):
         self._carr[self._carr_i % len(self._carr)] = carried
         self._carr_i += 1
         carr_mean = float(self._carr[:min(self._carr_i, len(self._carr))].mean())
+        self._carr_mean = carr_mean
         if self._ok_t is None and dist <= self.goal_r and carr_mean > 0.95 and not self._drop:
             self._held_t += env.dt
             if self._held_t >= self.hold_s:
