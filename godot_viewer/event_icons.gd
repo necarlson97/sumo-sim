@@ -434,7 +434,7 @@ func setup(data: Dictionary, bodies: Array) -> void:
 		else:
 			wg.free()
 		var cm := CarryMarks.new()
-		if cm.setup(data, bodies, colour.call(prefixes[0])):
+		if cm.setup(data, bodies, colour.call(prefixes[0]), colour.call(dummy), _material("foot", true), _mesh(FLOOR)):
 			add_child(cm)
 			carry = cm
 		else:

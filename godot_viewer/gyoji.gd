@@ -91,7 +91,15 @@ extends Node3D
 ## is over they head (round the orbit, changing its radius as needed) for where
 ## the next one's staff will be: along the push, its tip at the arrow's tip,
 ## tilted up or down about the tip (up to STAFF_TILT) if the grips would
-## otherwise be out of reach. A second gyoji (which = 1, main.tscn's Gyoji2)
+## otherwise be out of reach. Held at its butt the staff puts them ~2.1 m back
+## from the contact, past the bales for a pair near the middle of the ring (the
+## carry rung's jolts nearly all fell back to the arrow), so where that won't do
+## they choke up on it (the butt sticking out behind, grips down to
+## STAFF_GRIP_MIN from the contact), then poke off the push's line (up to
+## STAFF_YAW round the contact, with the side of the push still on the spot),
+## then stand out past the bales; the staff kept off the other wrestler, the
+## gyoji off both (_push_place, _HOLDS). `--staff-log` prints per push how
+## much of it the staff was home, the hold picked and why not. A second gyoji (which = 1, main.tscn's Gyoji2)
 ## joins in, starting opposite the first; each push goes to whichever was
 ## nearer its spot (_assign_pushes), so one can get ready while the other
 ## pushes. They don't avoid each other. They level the staff READY_LEAD before it, jab it home as the push starts,
@@ -192,6 +200,14 @@ const STAFF_LOW := 0.3                 # m: a grip lower than this can't be held
 const STAFF_HIGH := 1.85               # ... nor higher than this (head + arm)
 const STAFF_TILT := 55.0               # degrees the staff may be tilted up / down (about its tip) to bring its grips into reach
 const STAFF_MARGIN := 0.05             # m the tilt keeps the grips inside STAFF_LOW .. STAFF_HIGH
+const STAFF_GRIP_MIN := 1.0            # m: choked up, the rear grip comes no nearer the contact than this ...
+const STAFF_CHOKE_STEP := 0.15         # ... in these steps
+const STAFF_YAW := 50.0                # degrees the poke may turn off the push's line, round the contact ...
+const STAFF_YAW_STEPS := 5             # ... in this many steps each way
+const STAFF_CHOKE_COST := 0.5          # a choke step costs this many yaw steps (choking up is tried first)
+const STAFF_CLEAR := 0.04              # m the shaft keeps off the other wrestler's capsules (the pushed one's own it may lie on)
+const STAFF_BODY_CLEAR := 0.3          # m the gyoji's root column keeps off them
+const RETRY_HOLD := 0.1                # s between looks for another hold while the kept one fails
 const STAFF_CROUCH := Vector2(1.05, 0.45)  # m: rear grip heights from no crouch .. full crouch
 const STAFF_ORBIT := 1.8               # m from the orbit point, when not pushing
 const STAFF_ORBIT_MIN := 1.0
@@ -305,6 +321,10 @@ var _rad := STAFF_ORBIT
 var _rad_v := 0.0
 var _staff_w := 0.0                    # 0 carried .. 1 levelled at the push
 var _staff_free := false
+var _staff_log := "--staff-log" in OS.get_cmdline_user_args()
+var _slog := {}                        # --staff-log's tallies, by push t0
+var _slog_done := false
+var _staff_lim := 0.0                  # m from the ring centre the gyoji may stand (past the bales for a "wide" hold)
 var _aim := {}                         # the push being planned for (see _staff_aim)
 var _spot := Vector3.ZERO              # its spot, smoothed
 var _spot_t0 := NAN                    # the push _spot is for
@@ -370,6 +390,45 @@ func _restart() -> void:
 func _record_step() -> void:
 	_step()
 	_rec.push(_snap())
+	if _staff_log:
+		_log_staff_step()
+
+
+## --staff-log: once the recording reaches the end, a line per push this gyoji
+## owns: the share of it the staff was home, the hold picked (yaw off the push's
+## line, rear grip back from the contact, out past the bales), how the holds
+## fare at its start, and why the staff wasn't home when it wasn't. Read only:
+## it changes nothing the simulation does.
+func _log_staff_step() -> void:
+	var t := _sim_t
+	for p in _pushes:
+		if p["owner"] != which or t < float(p["t0"]) or t > float(p["t1"]):
+			continue
+		var k: float = p["t0"]
+		if not _slog.has(k):
+			_slog[k] = {"n": 0, "held": 0, "why": {}, "p": p}
+		var e: Dictionary = _slog[k]
+		e["n"] += 1
+		if not _b.knocked and _staff_w >= 0.5 and not _aim.is_empty() and float(_aim["t0"]) == k:
+			e["held"] += 1
+			e["hold"] = p.get("hold")
+		else:
+			var pl := _place_held(p, t, _frame_at(t), p.get("hold", _holds()[0]))
+			var why: String = pl["why"] if not pl["ok"] else ("knocked" if _b.knocked else "not there")
+			e["why"][why] = int(e["why"].get(why, 0)) + 1
+	if not _slog_done and t >= (_frames.size() - 1) * _dt:
+		_slog_done = true
+		for k in _slog:
+			var e: Dictionary = _slog[k]
+			var p: Dictionary = e["p"]
+			var fares := {}
+			for h in _holds():
+				var r: String = _place_held(p, k, _frame_at(k), h)["why"]
+				fares[r] = int(fares.get(r, 0)) + 1
+			var h = e.get("hold")
+			var hs := "-" if h == null else "yaw %d grip %.2f%s" % [roundi(rad_to_deg(h.x)), h.y, " wide" if h.z > 0.0 else ""]
+			print("staff-log g%d t0=%.2f %.2f s home %d%% hold %s; holds at t0 %s; not home: %s" % [which, k,
+				float(p["t1"]) - k, 100 * e["held"] / maxi(e["n"], 1), hs, str(fares), str(e["why"])])
 
 
 ## What drawing needs of the state after a step.
@@ -867,6 +926,10 @@ func _cache_wrestlers(fr: Array, t: float) -> void:
 
 func _reset() -> void:
 	_sim_t = 0.0
+	_staff_lim = _orbit_in
+	for p in _pushes:      # the holds picked (_push_place) are picked again, as on the first run
+		p.erase("hold")
+		p.erase("retry")
 	_b.knocked = false
 	_b.hit = {}
 	_b.contact = {}
@@ -946,10 +1009,19 @@ func _orbit_pos(a: float) -> Vector3:
 ## A ground point pulled in to the ring's orbit circle if beyond it (any point
 ## on a flat floor).
 func _inside(p: Vector3) -> Vector3:
+	return _inside_r(p, _orbit_r)
+
+
+func _inside_r(p: Vector3, r: float) -> Vector3:
 	p.y = 0.0
-	if not _flat and p.length() > _orbit_r:
-		p = p.normalized() * _orbit_r
+	if not _flat and p.length() > r:
+		p = p.normalized() * r
 	return p
+
+
+## Staff mode's furthest out: the wide circle, past the bales.
+func _staff_out() -> float:
+	return _ring + 2.0 * BALE + WIDE_OUT
 
 
 func _root_xf() -> Transform3D:
@@ -1359,9 +1431,77 @@ func _staff_aim(t: float, fr: Array) -> Dictionary:
 ##              back RETRACT except while jabbed home (see the header)
 ##   rear, front  where the right / left hand hold it
 ##   spot, fwd  where the gyoji's root should be to hold it, facing fwd (flat)
-##   ok         holdable: the tilt was enough, and the spot is inside the bales
+##   ok         holdable: the tilt was enough, the spot is inside the bales and
+##              the staff clear of the other wrestler (STAFF_CLEAR), the gyoji of both
+##   why        if not, the first reason ("vertical", "tilt", "outside", "blocked")
 ##   level      time to have it levelled (READY_LEAD before to RELEASE_AIM after)
+## When the full-length hold won't do (most often: its spot, ~2.1 m back from the
+## contact, is past the bales), the gyoji chokes up on the staff (the butt
+## sticking out behind, the grips down to STAFF_GRIP_MIN from the contact) and
+## then pokes off the push's line, turned up to STAFF_YAW round it (the tip still
+## on the spot): the first of _HOLDS that works, picked once per push (at its
+## start) and kept while it still works, so the staff doesn't flick between them.
 func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
+	if not p.has("hold"):
+		p["hold"] = _pick_hold(p, p["t0"], _frame_at(p["t0"]))
+	var place := _place_held(p, t, fr, p["hold"])
+	if not place["ok"] and t >= float(p.get("retry", -INF)):
+		# the kept hold stopped working: look again (every RETRY_HOLD at most), keeping a new one that works
+		p["retry"] = t + RETRY_HOLD
+		var other := _pick_hold(p, t, fr)
+		if other != p["hold"]:
+			var again := _place_held(p, t, fr, other)
+			if again["ok"]:
+				p["hold"] = other
+				return again
+	return place
+
+
+## The holds to try, as (yaw, rear grip's distance back from the contact, 1 if
+## standing out past the bales), in order: on the clay first.
+static var _HOLDS: Array = []
+static func _holds() -> Array:
+	if _HOLDS.is_empty():
+		var g_full := RETRACT * 0.5 + STAFF_LEN - STAFF_GRIP_END
+		var gs: Array = []
+		var g := g_full
+		while g > STAFF_GRIP_MIN - 1e-6:
+			gs.append(g)
+			g -= STAFF_CHOKE_STEP
+		var cands: Array = []
+		for yi in range(0, STAFF_YAW_STEPS + 1):
+			for gi in gs.size():
+				for sgn in ([1.0] if yi == 0 else [1.0, -1.0]):
+					var yaw: float = sgn * deg_to_rad(STAFF_YAW) * yi / STAFF_YAW_STEPS
+					cands.append([yi + gi * STAFF_CHOKE_COST, yaw, gs[gi]])
+		cands.sort_custom(func(x, y): return x[0] < y[0])
+		for wide in [0.0, 1.0]:
+			for c in cands:
+				_HOLDS.append(Vector3(c[1], c[2], wide))
+	return _HOLDS
+
+
+## The first hold that works for push p at t (the full one if none does, for its arrow and reason).
+func _pick_hold(p: Dictionary, t: float, fr: Array) -> Vector3:
+	var holds := _holds()
+	var caps := _staff_caps(p, fr)
+	for h in holds:
+		if _place_held(p, t, fr, h, caps)["ok"]:
+			return h
+	return holds[0]
+
+
+## Every wrestler's capsules at fr, [a, b, r, the pushed one's?].
+func _staff_caps(p: Dictionary, fr: Array) -> Array:
+	var out: Array = []
+	for w in _wrestlers:
+		var own := str(_data["bodies"][int(p["body"])]).begins_with(w["prefix"])
+		for c in ReplayGeoms.world(w["geoms"], _frames, fr):
+			out.append([c[0], c[1], c[2], own])
+	return out
+
+
+func _place_held(p: Dictionary, t: float, fr: Array, hold: Vector3, caps = null) -> Dictionary:
 	var t0: float = p["t0"]
 	var t1: float = p["t1"]
 	var push: Vector3 = p["dir"]
@@ -1370,14 +1510,16 @@ func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
 		back = RETRACT * (1.0 - smoothstep(t0 - THRUST, t0, t))
 	elif t > t1:
 		back = RETRACT * smoothstep(t1, t1 + 2.0 * THRUST, t)
-	var contact := _body_xf(p["body"], fr[0], fr[1], fr[2]) * (p["at"] as Vector3) - push * EventIcons.PUSH_GAP
 	var fwd := Vector3(push.x, 0, push.z)
-	var dir := push
 	var ok := fwd.length() > 0.1
-	# grips half way through the jab (the spot is set for them, so the jab is in the arms)
-	var g_rear := RETRACT * 0.5 + STAFF_LEN - STAFF_GRIP_END
+	var why := "ok" if ok else "vertical"
+	var g_rear := hold.y      # grips half way through the jab (the spot is set for them, so the jab is in the arms)
+	var dir := push
+	var surface := _body_xf(p["body"], fr[0], fr[1], fr[2]) * (p["at"] as Vector3)
+	var contact := surface - push * EventIcons.PUSH_GAP
 	if ok:
-		fwd = fwd.normalized()
+		fwd = fwd.normalized().rotated(Vector3.UP, hold.x)
+		var rise := push.y if hold.x == 0.0 else push.y * cos(hold.x)
 		# the staff's rise dir.y allowed by both grips (height = contact.y - g * dir.y)
 		var lo := -sin(deg_to_rad(STAFF_TILT))
 		var hi := -lo
@@ -1385,21 +1527,45 @@ func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
 			lo = maxf(lo, (contact.y - STAFF_HIGH + STAFF_MARGIN) / g)
 			hi = minf(hi, (contact.y - STAFF_LOW - STAFF_MARGIN) / g)
 		if lo <= hi:
-			var dy := clampf(push.y, lo, hi)
+			var dy := clampf(rise, lo, hi)
 			dir = fwd * sqrt(1.0 - dy * dy) + Vector3.UP * dy
+			contact = surface - dir * EventIcons.PUSH_GAP
 		else:
 			ok = false
+			why = "tilt"
 	else:
 		fwd = Vector3.FORWARD
 	var tip := contact - dir * back
-	var rear := tip - dir * (STAFF_LEN - STAFF_GRIP_END)
+	var rear := tip - dir * (g_rear - RETRACT * 0.5)
 	var g := contact - dir * g_rear
 	var left := Vector3.UP.cross(fwd)
 	var spot := Vector3(g.x, 0, g.z) + left * STAFF_SIDE - fwd * STAFF_FWD
+	if ok and _inside_r(spot, _staff_out() if hold.z > 0.0 else _orbit_in).distance_to(spot) >= 0.05:
+		ok = false
+		why = "outside"
+	if ok:
+		# the staff (short of its tip on the pushed wrestler) and the gyoji clear of the wrestlers
+		if caps == null:
+			caps = _staff_caps(p, fr)
+		var butt := contact - dir * STAFF_LEN
+		var root_a := spot + Vector3.UP * 0.3
+		var root_b := spot + Vector3.UP * 1.5
+		var near: PackedVector3Array
+		for c in caps:
+			if not c[3]:
+				near = Geometry3D.get_closest_points_between_segments(butt, contact, c[0], c[1])
+				if near[0].distance_to(near[1]) < float(c[2]) + STAFF_CLEAR:
+					ok = false
+			near = Geometry3D.get_closest_points_between_segments(root_a, root_b, c[0], c[1])
+			if near[0].distance_to(near[1]) < float(c[2]) + STAFF_BODY_CLEAR:
+				ok = false
+			if not ok:
+				why = "blocked"
+				break
 	return {"t0": t0, "t1": t1, "tip": tip, "butt": tip - dir * STAFF_LEN, "rear": rear,
 		"front": rear + dir * STAFF_HAND_GAP, "spot": spot, "fwd": fwd,
 		"level": t >= t0 - READY_LEAD and t < t1 + RELEASE_AIM,
-		"ok": ok and _inside(spot).distance_to(spot) < 0.05}
+		"ok": ok, "why": why, "wide": hold.z > 0.0}
 
 
 ## Staff mode's "where to be": round the smoothed orbit point, heading for
@@ -1447,7 +1613,9 @@ func _staff_orbit(t: float, fr: Array) -> Vector3:
 		want_r = 0.0
 	_rad_v = move_toward(_rad_v, want_r, STAFF_ACCEL * H)
 	_rad = clampf(_rad + _rad_v * H, STAFF_ORBIT_MIN, STAFF_ORBIT_MAX)
-	_root_p = _inside(_center + _orbit_u(_orbit_a) * _rad)
+	# kept on the clay inside the bales, unless the push's hold stands out past them
+	_staff_lim = move_toward(_staff_lim, _staff_out() if has_spot and _aim["wide"] else _orbit_in, RADIAL_SPEED * H)
+	_root_p = _inside_r(_center + _orbit_u(_orbit_a) * _rad, _staff_lim)
 	# level the staff once there; give up if left too far behind
 	var engage := false
 	if has_spot and _aim["level"]:

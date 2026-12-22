@@ -110,15 +110,17 @@ at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share)
 The carry rung's replays (from 2026-12-20, `Carry.help_row` / `help_meta`) fill the same gauges (A's fill the carried
 share, no assist, the dotted line at the hold's 0.95) and add **carry marks** (`carry_marks.gd`): "39 of 63 kg" over
 the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when `carry_weight` lightened B; from
-2026-12-21's replays, rows' "hold" / "legs": "grounded 9% of 15%", the drop meter (the share not carried over the last
-1 s against `drop_share`), coral from 0.7 of it, "18 kg on A's legs" (`legs_ground`) with a disc where B rests on them,
+2026-12-21's replays, rows' "hold" / "legs": a bar under it, the drop meter (the share not carried over the last
+1 s against `drop_share`; full: dropped), mint going to coral as it fills (`meter_bar.gdshader`), "18 kg on A's legs" (`legs_ground`) with a disc where B rests on them,
 "hold 0.8 of 1.5 s"; each gauge's solid line the running mean the rule judges against its dotted one, B's fill split
 into clay and, stacked in a pale A's colour, A's legs; a **hold ring** of `goal_r` at the goal filling as the hold runs,
 mint when passed, a coral flash on a break, `--carry-hold=0`; older replays: coral with "feet down 0.4 / 1.0 s"). The
 dummy's jolts (`carry_jolt`) are the replay's "pushes" (`Stage.outside_forces`, no bruise), so the gyoji's staff, else
-an arrow, gives them. And A's balance on the clay: the loaded soles' hull in ink, a ring
-at A's own extrapolated centre of mass, a dashed line to a disc at the pair's (the capture shaping's `pair_xcom`:
-mint inside, butter at the soles' edge, coral past), shown faintly through the legs; `--carry-balance=0` drops those.
+an arrow, gives them (choking up on it, poking up to 50 deg off the push's line, or standing out past the bales where
+the full-length hold can't reach from inside them: `gyoji.gd _push_place`; `--staff-log` prints per push how much the
+staff held it and why not). And A's balance on the clay: the loaded soles' hull in ink, a ring
+at A's own extrapolated centre of mass, a dashed line to two half-size footprints at the pair's (the capture shaping's `pair_xcom`;
+A's left foot and B's right in their colours, the line mint inside, butter at the soles' edge, coral past), shown faintly through the legs; `--carry-balance=0` drops those.
 **Gate view** (`gate_view.gd`, replays from 2026-12-12 played by a multi-expert policy, `sumo/moe_policy.py`): the
 gate's weights over the experts, recorded per wrestler per frame (replay "gate": `env.note_gate` from `env.drive` /
 `Stage.drive_b`, `FrozenPolicy.gate`), in the footer over the imitation band: a band per wrestler on the progress bar's

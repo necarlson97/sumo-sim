@@ -3,9 +3,9 @@ extends Node3D
 ##   kg        "62 of 140 kg" over the pair: the kg of B A bears (what the clay doesn't) of what B
 ##             weighs in this episode, in A's colour; a smaller "stone 200 kg" under it when the
 ##             `carry_weight` dial has lightened B (so a light carry doesn't read as a strong one).
-##             From 2026-12-21's replays (rows' "hold"), "grounded 9% of 15%" under it once the drop meter
-##             passes METER_SHOW: the share of B's weight not carried over the last `drop_dwell` s (on the clay or
-##             A's legs) against `drop_share` (dropped there, once B touches the clay), coral from METER_WARN; and
+##             From 2026-12-21's replays (rows' "hold"), the drop meter as a bar under it (meter_bar.gdshader):
+##             the share of B's weight not carried over the last `drop_dwell` s (on the clay or A's legs)
+##             against `drop_share` (full: dropped, once B touches the clay), mint going to coral as it fills; and
 ##             "18 kg on A's legs" (from 1 kg) while B rests on A's shins or feet (Carry.legs_ground: counted as on the clay),
 ##             with a disc where it rests, in the pale A's colour the gauge stacks it in (legs_colour). Older carry
 ##             replays: coral with "feet down 0.4 / 1.0 s" while their drop clock ran
@@ -13,9 +13,10 @@ extends Node3D
 ##             A's colour as the hold runs (and "hold 0.8 of 1.5 s" in the label, since the pair stand over the ring) (rows' "hold" [1]: hold_s unbroken, the carried share's hold_mean_s
 ##             mean over the mark), mint once passed; a break flashes the band coral and empties it
 ##   balance   on the clay under A: the soles bearing weight as one ink outline (their convex hull); a ring at A's own extrapolated centre of mass (the load left out), a
-##             dashed ink line from it to a disc at the pair's (A plus the weight of B it bears:
-##             what the capture shaping pays on), the line being what the load costs A's balance.
-##             The disc is mint while it is well inside the soles, butter at their edge, coral
+##             dashed line from it to two small footprints at the pair's (A plus the weight of B it bears:
+##             what the capture shaping pays on; the capture footprint's art at half size, a left in A's colour
+##             and a right in B's, side by side along A's heading), the line being what the load costs A's balance.
+##             The line is mint while the pair's is well inside the soles, butter at their edge, coral
 ##             past it (K_SAFE .. K_PAST x leg, the reward's own `pair_xcom`). What the legs hide
 ##             of them shows faintly through (XRAY)
 ## From the replay's "drill_help": "carry" {b_kg, w, drop_share, drop_dwell, goal, goal_r, drop}, "a_head" / "b_head",
@@ -36,13 +37,16 @@ const LINK_W := 0.012
 const LINK_DASH := Vector2(0.05, 0.035)
 const MINE_R := 0.045         # m: A's own ring, centre to the stroke's middle
 const MINE_W := 0.014
-const PAIR_R := 0.055         # m: the pair's disc
+const PAIR_R := 0.06          # m: the pair's feet, the line stopping short of their middle by this
+const FOOT_SIZE := 0.17       # m: each foot's art square (half event_icons' CAPTURE_SIZE)
+const FOOT_GAP := 0.045       # m: each foot's centre off the pair's point, sideways
 const K_SAFE := -0.1          # x leg past the soles: mint at or inside this ...
 const K_PAST := 0.1           # ... butter at 0, coral from this on
 const SEGS := 20
 const XRAY := 0.6             # opacity of what bodies in front hide of them
-const METER_SHOW := 0.3       # drop meter: shown from here ...
-const METER_WARN := 0.7       # ... coral from here
+const BAR := Vector2(0.42, 0.055)  # m: the drop meter's bar
+const BAR_BORDER := 0.009     # m of ink round it
+const BAR_GAP := 0.02         # m between it and the lines over / under it
 const LEGS_R := Vector2(0.025, 0.06)   # m: the legs disc's radius at none .. LEGS_FULL of B's weight
 const LEGS_FULL := 0.5
 const RING_W := 0.012         # m: the hold ring's ink
@@ -62,6 +66,8 @@ var _dwell := 1.0
 var _colour := Style.CORAL
 var _label: Label3D
 var _sub: Label3D
+var _bar: MeshInstance3D
+var _bar_mat: ShaderMaterial
 var _mi: MeshInstance3D
 var _mesh := ArrayMesh.new()
 var _mat: StandardMaterial3D
@@ -77,12 +83,17 @@ var _goal_r := 0.2
 var _hold_s := 1.5
 var _legs_mi: MeshInstance3D
 var _legs_c := Color.WHITE
+var _feet: Array = []                # [A's left, B's right] footprints at the pair's capture point
+var _pelvis: Node3D                  # A's, for the feet's heading
+var _fwd := Vector3.RIGHT
 var _v := PackedVector3Array()
 var _c := PackedColorArray()
 
 
 ## False if the replay isn't a carry with these rows (then nothing is built).
-func setup(data: Dictionary, bodies: Array, a_colour: Color) -> bool:
+## `foot` is event_icons' floor footprint material (null: no feet), `plane` its unit floor mesh.
+func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.WHITE,
+		foot: ShaderMaterial = null, plane: Mesh = null) -> bool:
 	var h = data.get("drill_help")
 	if not h is Dictionary or not h.get("carry") is Dictionary or not h.has("a_head") or not h.has("b_head"):
 		return false
@@ -144,6 +155,22 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color) -> bool:
 	if want_kg:
 		_label = _make_label(30, 0.0036)
 		_sub = _make_label(22, 0.0032)
+		if _judged:
+			_bar_mat = ShaderMaterial.new()
+			_bar_mat.shader = preload("res://meter_bar.gdshader")
+			_bar_mat.set_shader_parameter("size", BAR)
+			_bar_mat.set_shader_parameter("border", BAR_BORDER)
+			_bar_mat.set_shader_parameter("ink", Style.INK)
+			_bar_mat.set_shader_parameter("paper", Style.PAPER)
+			_bar_mat.render_priority = 12
+			var q := QuadMesh.new()
+			q.size = BAR
+			_bar = MeshInstance3D.new()
+			_bar.mesh = q
+			_bar.material_override = _bar_mat
+			_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_bar.extra_cull_margin = 1.0
+			add_child(_bar)
 	if want_kg and _judged:
 		var dm := StandardMaterial3D.new()
 		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -183,6 +210,29 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color) -> bool:
 		_mi.mesh = _mesh
 		_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_mi)
+	if want_bal and foot != null and plane != null:
+		var names: Array = data["bodies"]
+		var a_head := str(names[int(h["a_head"])])
+		var pi := names.find(a_head.substr(0, a_head.length() - "head".length()) + "pelvis")
+		_pelvis = bodies[pi] if pi >= 0 else bodies[int(h["a_head"])]
+		var fm: ShaderMaterial = foot.duplicate()
+		fm.render_priority = _mat.render_priority + 1     # over the clay marks' line
+		var xr := ShaderMaterial.new()
+		xr.shader = preload("res://icon_decal_xray.gdshader")
+		for u in ["icon", "outline", "pad", "outline_color"]:
+			xr.set_shader_parameter(u, foot.get_shader_parameter(u))
+		xr.set_shader_parameter("xray", XRAY)
+		xr.render_priority = 14
+		fm.next_pass = xr
+		for c in [a_colour, b_colour]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = plane
+			mi.material_override = fm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.set_instance_shader_parameter("tint", c)
+			mi.visible = false
+			add_child(mi)
+			_feet.append(mi)
 	return true
 
 
@@ -221,6 +271,8 @@ func update(t: float) -> void:
 	if _mi:
 		_v = PackedVector3Array()
 		_c = PackedColorArray()
+		for ft in _feet:
+			ft.visible = false
 		if _bal.size() > 0:
 			_update_balance(_bal[i0], _bal[i1], u)
 		if _goal != null:
@@ -247,7 +299,7 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 	var pa: Vector3 = (_heads[0] as Node3D).global_position
 	var pb: Vector3 = (_heads[1] as Node3D).global_position
 	var at := Vector3(0.5 * (pa.x + pb.x), maxf(pa.y, pb.y) + _head_r + ABOVE, 0.5 * (pa.z + pb.z))
-	var down := clock >= METER_WARN if _judged else clock > 0.0
+	var down := clock > 0.0 and not _judged     # (older replays: coral while their drop clock ran)
 	var c := Style.CORAL.darkened(0.15) if down else _colour.darkened(0.35)
 	_label.text = "%d of %d kg" % [roundi(minf(kg, _of)), roundi(_of)]
 	_label.modulate = c
@@ -256,8 +308,6 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 	if _own - _of > 0.5:
 		lines.append("stone %d kg" % roundi(_own))
 	if _judged:
-		if clock >= METER_SHOW:
-			lines.append("grounded %d%% of %d%%" % [roundi(100.0 * clock * _share), roundi(100.0 * _share)])
 		if legs >= 1.0:
 			lines.append("%d kg on A's legs" % roundi(legs))
 		if _goal != null and held > 0.0:
@@ -267,8 +317,20 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 	_sub.visible = not lines.is_empty()
 	_sub.text = "\n".join(lines)
 	_sub.modulate = c
-	var under := 0.5 * 30 * 0.0036 + 0.5 * 22 * 0.0032 * lines.size() + 0.01
-	_sub.global_position = at - cam.global_transform.basis.y * under
+	var up := cam.global_transform.basis.y
+	var under := 0.5 * 30 * 0.0036 + 0.01
+	if _bar:
+		var f := clampf(clock, 0.0, 1.0)
+		_bar.global_position = at - up * (under + BAR_GAP * 0.5 + 0.5 * BAR.y)
+		_bar_mat.set_shader_parameter("fill", f)
+		_bar_mat.set_shader_parameter("fill_color", meter_colour(f))
+		under += BAR_GAP + BAR.y
+	_sub.global_position = at - up * (under + 0.5 * 22 * 0.0032 * lines.size())
+
+
+## The drop meter's fill: mint while low, through butter, coral as it fills.
+static func meter_colour(f: float) -> Color:
+	return Style.MINT.lerp(Style.BUTTER, clampf(2.0 * f, 0.0, 1.0)) if f < 0.5 else Style.BUTTER.lerp(Style.CORAL, clampf(2.0 * f - 1.0, 0.0, 1.0))
 
 
 ## The pair's disc colour: mint inside, butter at the soles' edge, coral past it.
@@ -298,6 +360,7 @@ func _update_balance(b0, b1, u: float) -> void:
 	if hull.size() >= 2:
 		_strip(hull, HULL_W + 2.0 * EDGE, Style.PAPER, hull.size() > 2, 0)
 		_strip(hull, HULL_W, hull_c, hull.size() > 2, 1)
+	var link_c := balance_colour(k).darkened(0.15)
 	if pair.distance_to(mine) > MINE_R + PAIR_R:
 		var d := pair - mine
 		var along := d.normalized()
@@ -306,15 +369,35 @@ func _update_balance(b0, b1, u: float) -> void:
 		while s < end:
 			var e := minf(s + LINK_DASH.x, end)
 			_strip([mine + along * s, mine + along * e], LINK_W + 2.0 * EDGE, Style.PAPER, false, 2)
-			_strip([mine + along * s, mine + along * e], LINK_W, Style.INK, false, 3)
+			_strip([mine + along * s, mine + along * e], LINK_W, link_c, false, 3)
 			s += LINK_DASH.x + LINK_DASH.y
 	var ring: Array = []
 	for j in SEGS:
 		ring.append(mine + MINE_R * Vector2.from_angle(TAU * j / SEGS))
 	_strip(ring, MINE_W + 2.0 * EDGE, Style.PAPER, true, 2)
 	_strip(ring, MINE_W, _colour, true, 3)
-	_disc(pair, PAIR_R + EDGE, Style.PAPER, 4)
-	_disc(pair, PAIR_R, balance_colour(k), 5)
+	if _feet.is_empty():
+		_disc(pair, PAIR_R + EDGE, Style.PAPER, 4)
+		_disc(pair, PAIR_R, balance_colour(k), 5)
+	else:
+		_place_feet(pair)
+
+
+## The pair's capture point as two footprints side by side, A's left foot and B's right, toes along A's heading
+## (as event_icons' capture footprint lays its art).
+func _place_feet(at: Vector2) -> void:
+	var f := _pelvis.global_transform.basis.x
+	f.y = 0.0
+	if f.length() > 1e-4:
+		_fwd = f.normalized()
+	var left := Vector3.UP.cross(_fwd)
+	for j in 2:
+		var side := 1.0 if j == 0 else -1.0     # (the art is a left foot; x flipped, a right one)
+		var p2 := at + Vector2(left.x, left.z) * FOOT_GAP * side
+		var b := Basis(Vector3.UP.cross(-_fwd) * side, Vector3.UP, -_fwd).scaled(Vector3.ONE * FOOT_SIZE)
+		var mi: MeshInstance3D = _feet[j]
+		mi.global_transform = Transform3D(b, _ground(p2.x, p2.y, 6))
+		mi.visible = true
 
 
 ## The hold ring at the goal: ink round goal_r, the band inside filling clockwise from the far side as the hold
