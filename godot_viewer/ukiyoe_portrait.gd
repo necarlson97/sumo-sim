@@ -93,6 +93,22 @@ static func _image(path: String) -> Image:
 	return Image.load_from_file(path)
 
 
+## A wrestler's exported figure (data/ukiyoe/<id>.png), null if none. The export draws a figure wider than the canvas
+## whole (meta.json "frame": the canvas's top left in the picture); `whole` false (the card) cuts it at the canvas,
+## as a print's frame would, true keeps all of it (the canvas then at `frame` in it). `meta`: meta() if at hand.
+static func figure_image(id: String, whole := false, meta := {}) -> Image:
+	var img := _image(Roster.dir().path_join("ukiyoe/%s.png" % id))
+	if img == null or whole:
+		return img
+	var m: Dictionary = meta if not meta.is_empty() else meta()
+	var sz: Array = m.get("size", [img.get_width(), img.get_height()])
+	var f: Array = m.get("wrestlers", {}).get(id, {}).get("frame", [0, 0])
+	var r := Rect2i(int(f[0]), int(f[1]), int(sz[0]), int(sz[1]))
+	if r == Rect2i(Vector2i.ZERO, img.get_size()):
+		return img
+	return img.get_region(r.intersection(Rect2i(Vector2i.ZERO, img.get_size())))
+
+
 ## The symbol box's rect: SYMBOL, or raised until it is SYMBOL_CLEAR from the figure's silhouette.
 static func symbol_rect_for(fig: Image) -> Rect2:
 	if fig == null:
@@ -179,7 +195,7 @@ func setup(id: String, who := {}, stable := {}) -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(card)
 
-	var fig_img := _image(Roster.dir().path_join("ukiyoe/%s.png" % id))
+	var fig_img := figure_image(id)
 	var fig_tex: Texture2D = null
 	if fig_img:
 		symbol_rect = symbol_rect_for(fig_img)

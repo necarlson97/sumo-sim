@@ -18,7 +18,8 @@ extends Node3D
 ## wound on each roll, so scrolling (the page source drawing a later window, the
 ## viewer setting the rolls) feeds one roll and draws off the other;
 ## "curl" one loose curl springing flat (a card, a tegata), "curl_down" the same from the
-## top down (the canon timeline's portraits). `wear`
+## top down (the canon timeline's portraits), "curl_up" from the bottom up (held at the
+## bottom edge, rolling up to the top). `wear`
 ## (0..1) frays the edges: a crisp cut wobbled by low-detail noise, bites, tears.
 ##
 ## Timing, closed form: progress_at(t, open_at[, close_at]) unrolls from
@@ -42,6 +43,8 @@ const STYLES := {
 		"top": false, "duration": 0.7, "settle": 0.0},
 	"curl_down": {"axis": 0, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
 		"top": false, "duration": 0.7, "settle": 0.0},
+	"curl_up": {"axis": 0, "split": false, "core": -1.0, "thickness": 0.0015, "rods": false,
+		"top": false, "duration": 0.7, "settle": 0.0, "from_bottom": true},
 }
 const STRIPS := 480          # mesh rows along the roll
 const WOOD := Color("8a5a3c")
@@ -210,7 +213,7 @@ func _fit() -> void:
 		"page": page, "axis": axis, "split": cfg["split"], "core": core,
 		"thickness": cfg["thickness"], "mount": m, "mount_color": mount_color,
 		"back": back_color, "progress": progress,
-		"scroll": cfg.get("scroll", false), "pad": scroll_pad,
+		"scroll": cfg.get("scroll", false), "pad": scroll_pad, "from_bottom": cfg.get("from_bottom", false),
 	}
 	for k in overrides:
 		u[k] = overrides[k]

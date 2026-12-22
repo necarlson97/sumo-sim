@@ -13,12 +13,13 @@ What the pipeline reads from a drawing:
 | drawn | means |
 |---|---|
 | black line, width W | ink, weight W x `INK_W`; free ends taper, ends that meet a line keep full width |
-| red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles (or stopping short where the arm goes out of sight, as humble's behind the back); legs hip -> knee -> ankle -> toe. Told apart by position; either direction |
+| red polyline (5) | bone chains, vertices = joints: spine pelvis -> chest -> neck -> head; arms shoulder -> elbow -> wrist -> knuckles (or stopping short where the arm goes out of sight, as humble's behind the back); an arm wholly hidden (crossed's far arm) may be left out, and the drawn arm mirrored across the spine stands in for it; legs hip -> knee -> ankle -> toe. Told apart by position (spine nearest the middle, arms higher), checked against how they join (legs' roots at the spine's pelvis end, arms' by its chest and neck, head up): a reading that joins far better wins (ceremonial, both arms reaching one way); either direction |
 | blue line | a fill boundary, never printed (close a gap, or split two colours with no ink between) |
 | small filled circle (< 25 units) | a region seed. A preset colour is a material: cyan mawashi, black hair, white background, magenta or orange skin (printed in the wrestler's skin). Any other colour is a region printed in that very colour (light grey #efefef: salt) |
 | yellow / green oval (stroked or filled) | an eye / the mouth: where the face art goes and how big (see Face) |
 | a seed's own outline (a line lying on its circle) | ignored on a material seed (skin, mawashi, hair, bg may be drawn outlined; short lines merely near a seed are ink); kept on a seed of its own colour (a salt grain's outline prints) |
 | light purple filled shape (#ead1dc) | a body hair patch (see Body hair): chest, belly trail, ... |
+| orange filled shape (#ff9900), bigger than a seed | a cover patch: skin in front of the face (nauseous's hand over the mouth). Skinned with the body; the eyes, mouth, nose and brows painted inside it are taken back out, so only the ink over it shows. A feature wholly hidden needs no oval (nauseous has no mouth oval) |
 | anything else | ignored (the reference image, and anything off the page: spare copies parked beside it) |
 
 Bone points closer than `MIN_BONE` (8 units) to the one before are a doubled click and merge. A chain with
@@ -41,7 +42,7 @@ so the whole roster is covered and no body is stretched further than halfway to 
 
 **Scale is the pipeline's, not the drawing's.** Draw at any size on any page, following the references. On
 loading, each drawing is scaled so its ink, ground to top, is its template body's height times the pose's
-share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96, flex 0.70, thinking 1.0 (set by eye: a body's head and trunk the same size in every pose); a template
+share of standing height (`POSE_STAND`: salt 1.0, crouched 0.65, philosopher 1.0, chiri 0.70, humble 0.96, flex 0.70, thinking 1.0, rushing 0.75 (launching at the camera: at 1.0 its head came out ~30% larger than the other poses'), stargazing 1.0, crossed 1.0, nauseous 0.60 (the lowest), rigid 1.0, ceremonial 0.68 (between crouched and chiri) (set by eye: a body's head and trunk the same size in every pose); a template
 drawn in a posture of its own can have its own key, `flex_light` 0.88 (it stands more upright than the other two); a pose not listed is taken as 1.0 with a
 warning; a template without its bones yet is skipped with a warning, the pose's others standing in), at `UNIT_PER_CM` (3) drawing units per cm, so the tolerances below (`SNAP`, `CLOSE`, `REACH`,
 ...) mean the same on every drawing. The skeleton cross-checks the share: legs (hip to ankle) plus spine times
@@ -54,7 +55,9 @@ wrestler standing reaches `TALLEST_AT` (0.9) of the height, the ground at `GROUN
 ankles' middle) centred. It is drawn at `--scale` (3 px per unit, 1507 x 2009 at 1080 x 1440: smaller, gaps
 between lines open and fills leak) and shrunk. Each figure's height on the canvas (ground to the first row off
 the background) is printed against its body's height times the share, with a warning past `HEIGHT_TOL` (3%) or
-when it runs off the canvas. `sheet.png` lays the portraits side by side on that scale, ruled every 10 cm, a red
+when it runs off the canvas. A figure wider than the canvas (ceremonial's outstretched arm on the heaviest bodies) is drawn
+whole on a wider page (noted, not an error). The sheets and checks crop it at the canvas, so the frame cuts the limb as a print's frame
+would; `--export` keeps it whole (below) and leaves that choice to Godot. `sheet.png` lays the portraits side by side on that scale, ruled every 10 cm, a red
 tick where each head should reach.
 
 Unseeded enclosed areas print as skin (or as the mawashi / hair a bridge cut them off from, if that outvotes the skin
@@ -155,16 +158,18 @@ an embedded reference print easily is.
 `godot_viewer/ukiyoe_portrait.gd` is one wrestler's print as a Control (like `tegata.gd`: `setup(id)`, `CARD`
 360 x 480, scale it as any Control); `res://ukiyoe_lab.tscn` lays them out (`-- [--wrestler=ID] | [--sheet
 [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]`,
-D toggles the drift, F3 "Ukiyo-e lab"). One portrait hangs as a kakejiku (`unfurl.gd`): left / right arrows
-(or space) step through the roster, the scroll rolling up to its top stick, the next rising rolled from below
-the screen as the old roll lifts off the top, then unrolling (`FURL_SECS`, `RISE_*`, `LIFT_*`, `OPEN_FROM`;
-presses mid-swap queue); `--flat` the plain card, `--step` steps at those seconds for stills.
+D toggles the drift, F3 "Ukiyo-e lab"). One portrait hangs as a loose curl (`unfurl_paper.gd` "curl_up",
+held at its bottom edge, no rods): the arrows (right / down / space on, left / up back) step through the
+roster, the portrait curling up to its top edge ("curl_down" backwards) as the next rises rolled from below
+the screen, starts uncurling upward with the old half curled, and opens as the old curl lifts off the top
+(the leaving page drawn `FRONT` in front, scaled to look unmoved, so the curls never cut through each other;
+`FURL_SECS`, `RISE_SECS`, `OPEN_*`, `LIFT_*`; presses mid-swap queue); `--flat` the plain card, `--step` steps at those seconds for stills.
 
 Its pictures are Python's: `scripts\ukiyoe.py --export [--wrestlers all|id,..] [--procs 6]` (~3 min for 42)
 writes `data/ukiyoe/<id>.png`, the figure on a clear background (the background region's alpha is the lines'
 own coverage, so the outer line's soft edge is kept, and a block misregistered past the line stays), without
 the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas,
-the figure's box, its head's circle, centre and radius, and its chin, where a ray from the circle's centre down the head's axis meets the first line, for the crowd banzuke). About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
+the figure's box, its head's circle, centre and radius, and its chin, where a ray from the circle's centre down the head's axis meets the first line, for the crowd banzuke; all in the canvas's px, and `frame`: where the canvas's top left sits in the picture). A figure wider than the canvas is exported whole: its picture is wider by the same margin either side, `frame` [margin, 0], so its box can run below 0 or past the canvas's width. What to do with it is each scene's choice, through `ukiyoe_portrait.gd figure_image(id, whole)`: the card cuts it at the canvas (`whole` false, the default: today's look), the crowd banzuke keeps it whole. About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
 (`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher thinking (the earlier
 philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise). Re-export after changing a
 drawing or a wrestler.
@@ -276,8 +281,8 @@ the 3D art. Not wired in yet: the replays (the 3D faces), gaze beyond the pose's
 face turned to the screen's right, mirrored for the other way), the `eyebrows` drawing a brow per build (`light`,
 `median`, `heavy`, drawn for the screen-left eye: inner end, the hook, on the right; `brow_art` mirrors it for the
 screen-right eye, then each is mirrored for its side). The build is the template's. The nose's angle: `POSE_NOSE`
-(thinking and salt: `tqb`, the raised heads), else `tq` when the eyes' midpoint sits more
-than `NOSE_TURN` head radii off the head circle's centre, else `fr`. A pose drawing can place the nose outright: a **nose box** in light green (Google's `#b6d7a8`; grouped with the nose traced in it, which is left out), the same shape as the noses sheet's boxes (every nose's box there is the same size). The chosen nose's whole box is laid on it, skinned with the head like the eye and mouth ovals, so the nose sits in it as it sits in its sheet box, whatever the angle. The brows hang from the box alone (its top edge's middle, `BOX_BRIDGE` 0.12 of its height down, about where the sheet's noses start), so changing the nose leaves them where they are. Each nose on the sheet can have a white shape drawn under its lines: its skin, painted in the face's skin colour (with the paper's grain) after the eyes, so a nose overlapping an eye covers it; the brows go on after. It doesn't count toward the nose's bridge or base. A wrestler file's `"nose"` (like `"eyes"` / `"mouth"`) picks a set of their own, boxes named `<set> <angle>` (thin: Tall Hawk, hog: Gilded Throne, boxer: Stone-Headed Prism, one each, none with exotic eyes or mouth), else the build's. Without a box, each nose is fitted on its own: its bridge's top
+(thinking and salt: `tqb`, the raised heads; crossed and stargazing: `tqb`, the back views' heads turned over the shoulder), else `tq` when the eyes' midpoint sits more
+than `NOSE_TURN` head radii off the head circle's centre, else `fr`. A pose drawing can place the nose outright: a **nose box** in light green (Google's `#b6d7a8`; grouped with the nose traced in it, which is left out), the same shape as the noses sheet's boxes (every nose's box there is the same size). The chosen nose's whole box is laid on it, skinned with the head like the eye and mouth ovals, so the nose sits in it as it sits in its sheet box, whatever the angle. The brows hang from the box alone (its top edge's middle, `BOX_BRIDGE` 0.12 of its height down, about where the sheet's noses start), so changing the nose leaves them where they are. Each nose on the sheet can have a white shape drawn under its lines: its skin, painted in the face's skin colour (with the paper's grain) after the eyes, so a nose overlapping an eye covers it; the brows go on after. A turned nose also hides the far eye (`hide_far_eye`, worked in the nose art's own frame, so any turn or tilt of the head): wherever the far eye lies on the near side of the nose's profile line (each art row's furthest ink toward the side it faces), it goes; and a far eye that runs into the face's outline past it (the outline nearer than `FAR_EYE_HIDE` 0.7 of the eye's reach that way: crossed and stargazing ~0.54, salt's, which shows, 0.9) is hidden whole, the head turned so far the bridge covers it. It doesn't count toward the nose's bridge or base. A wrestler file's `"nose"` (like `"eyes"` / `"mouth"`) picks a set of their own, boxes named `<set> <angle>` (thin: Tall Hawk, hog: Gilded Throne, boxer: Stone-Headed Prism, one each, none with exotic eyes or mouth), else the build's. Without a box, each nose is fitted on its own: its bridge's top
 (the topmost ink; a front nose's two bridge strokes, the middle of their tops) between the eyes at the top of the eyes
 (`NOSE_TOP` painted eye half heights over the line between their centres), its bottom `NOSE_BOTTOM` of the way from
 that line to the mouth (the drawn mouth oval moved down the face by `MOUTH_DROP` of its distance below the

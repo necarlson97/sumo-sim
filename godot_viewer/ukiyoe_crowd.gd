@@ -165,12 +165,14 @@ static func figures(ids: Array) -> Dictionary:
 	var out := {}
 	for id in ids:
 		var e: Dictionary = ws.get(id, {})
-		var img := Portrait._image(Roster.dir().path_join("ukiyoe/%s.png" % id))
+		var img := Portrait.figure_image(id, true)      # whole: a crowd shows the arm a card's frame cuts
 		if img == null or not e.has("head"):
 			push_warning("ukiyoe_crowd: no figure or head for %s (run scripts\\ukiyoe.py --export)" % id)
 			continue
-		var box: Array = e["figure"]
-		var r := Rect2i(Vector2i(int(box[0]) - CROP_PAD, int(box[1]) - CROP_PAD),
+		var box: Array = e["figure"]             # the canvas's px; the picture's are `fr` on
+		var f: Array = e.get("frame", [0, 0])
+		var fr := Vector2(float(f[0]), float(f[1]))
+		var r := Rect2i(Vector2i(int(box[0]) + int(fr.x) - CROP_PAD, int(box[1]) + int(fr.y) - CROP_PAD),
 			Vector2i(int(box[2]) - int(box[0]) + 1 + 2 * CROP_PAD, int(box[3]) - int(box[1]) + 1 + 2 * CROP_PAD))
 		r = r.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
 		var fig := img.get_region(r)
@@ -178,12 +180,12 @@ static func figures(ids: Array) -> Dictionary:
 		# the clear background is black: shrinking bleeds it only into the dark outline
 		fig.resize(maxi(1, roundi(r.size.x * FIG_K)), maxi(1, roundi(r.size.y * FIG_K)), Image.INTERPOLATE_LANCZOS)
 		var h: Array = e["head"]
-		var hc := Vector2(float(h[0]), float(h[1]))
+		var hc := Vector2(float(h[0]), float(h[1])) + fr
 		var ch: Array = e.get("chin", [h[0], h[1]])
-		var chin := (Vector2(float(ch[0]), float(ch[1])) - hc).limit_length(CHIN_MAX * float(h[2]))
+		var chin := (Vector2(float(ch[0]), float(ch[1])) + fr - hc).limit_length(CHIN_MAX * float(h[2]))
 		out[id] = {"img": fig, "head": (hc - Vector2(r.position)) * FIG_K, "chin": chin * FIG_K,
-			"r": float(h[2]) * FIG_K, "ground": (ground - r.position.y) * FIG_K,
-			"centre": (canvas_w * 0.5 - r.position.x) * FIG_K}
+			"r": float(h[2]) * FIG_K, "ground": (ground + fr.y - r.position.y) * FIG_K,
+			"centre": (canvas_w * 0.5 + fr.x - r.position.x) * FIG_K}
 	return out
 
 

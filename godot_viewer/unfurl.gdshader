@@ -20,6 +20,7 @@ uniform vec2 page = vec2(0.75, 1.0);       // m: the whole sheet, mount included
 uniform float progress = 1.0;              // 0 rolled up .. 1 flat
 uniform int axis = 0;                      // 0 unrolls downward, 1 rightward
 uniform bool split = false;                // from the middle out, two rolls
+uniform bool from_bottom = false;          // axis 0: held at the bottom edge, unrolling upward (the roll mirrored top to bottom)
 // Scroll (split's two rolls, held open on a window of a long page): the mesh and
 // art run `pad` m past each side of the window (the rolls' visible turns), and
 // each roll holds that much more paper again (roll_l, roll_r m: the rest of the
@@ -65,6 +66,10 @@ varying vec2 pg;       // m: the point on the flat page, from the top left (x ri
 void vertex() {
 	vec2 uv = UV;
 	pg = uv * page;
+	bool up = from_bottom && axis == 0 && !split && !scroll;
+	if (up) {
+		uv.y = 1.0 - uv.y;     // rolled as if hanging, then mirrored top to bottom below
+	}
 	vec3 flat_pos = vec3((uv.x - 0.5) * page.x, (0.5 - uv.y) * page.y, 0.0);
 	float span = axis == 0 ? page.y : page.x;
 	float c = axis == 0 ? uv.y : uv.x;
@@ -100,7 +105,11 @@ void vertex() {
 		pos = centre + r * (-cos(a) * vec3(0.0, 0.0, 1.0) + sin(a) * dir);
 		n = cos(a) * vec3(0.0, 0.0, 1.0) - sin(a) * dir;
 	}
-	if (sway && axis == 0 && !split) {
+	if (up) {
+		pos.y = -pos.y;
+		n.y = -n.y;
+	}
+	if (sway && axis == 0 && !split && !up) {
 		float top = 0.5 * page.y;
 		float sl = min(s, f);                       // along the middle line
 		float down = (top - pos.y) - sl;            // and on down from there (the roll)
@@ -157,7 +166,7 @@ void fragment() {
 		}
 		c = mix(c, t.rgb, t.a);
 	}
-	if (!FRONT_FACING) {
+	if (!FRONT_FACING) {       // (from_bottom's two mirrors, uv and position, keep the winding)
 		c = e < back_border ? back_edge : back;
 	}
 	if (wear > 0.0 && e < worn + wear_band * wear) {

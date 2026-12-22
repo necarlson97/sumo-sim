@@ -10,6 +10,10 @@
    "pose": "salt",
    "template": "light",
    "stands_cm": 183.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     152,
     196,
@@ -30,6 +34,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 179.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     252,
     226,
@@ -50,6 +58,10 @@
    "pose": "crouched",
    "template": "median",
    "stands_cm": 124.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     211,
     582,
@@ -70,6 +82,10 @@
    "pose": "crouched",
    "template": "median",
    "stands_cm": 127.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     199,
     557,
@@ -90,6 +106,10 @@
    "pose": "flex",
    "template": "light",
    "stands_cm": 158.6,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     164,
     359,
@@ -110,6 +130,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 126.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     152,
     567,
@@ -130,6 +154,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 181.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     249,
     213,
@@ -150,6 +178,10 @@
    "pose": "salt",
    "template": "light",
    "stands_cm": 170.7,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     172,
     281,
@@ -170,6 +202,10 @@
    "pose": "chiri",
    "template": "heavy",
    "stands_cm": 135.5,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     73,
     508,
@@ -190,6 +226,10 @@
    "pose": "humble",
    "template": "heavy",
    "stands_cm": 175.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     207,
     253,
@@ -210,6 +250,10 @@
    "pose": "humble",
    "template": "median",
    "stands_cm": 176.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     237,
     247,
@@ -230,6 +274,10 @@
    "pose": "chiri",
    "template": "median",
    "stands_cm": 130.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     106,
     541,
@@ -250,6 +298,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 130.6,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     141,
     540,
@@ -270,6 +322,10 @@
    "pose": "crouched",
    "template": "light",
    "stands_cm": 116.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     209,
     634,
@@ -290,6 +346,10 @@
    "pose": "thinking",
    "template": "heavy",
    "stands_cm": 188.7,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     193,
     165,
@@ -310,6 +370,10 @@
    "pose": "chiri",
    "template": "heavy",
    "stands_cm": 129.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     86,
     548,
@@ -330,6 +394,10 @@
    "pose": "crouched",
    "template": "heavy",
    "stands_cm": 122.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     188,
     593,
@@ -350,6 +418,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 179.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     96,
     225,
@@ -370,6 +442,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 188.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     77,
     168,
@@ -390,6 +466,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 183.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     244,
     200,
@@ -410,6 +490,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 129.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     139,
     550,
@@ -430,6 +514,10 @@
    "pose": "thinking",
    "template": "light",
    "stands_cm": 175.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     302,
     251,
@@ -450,6 +538,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 191.2,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     63,
     149,
@@ -470,6 +562,10 @@
    "pose": "crouched",
    "template": "light",
    "stands_cm": 119.7,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     200,
     610,
@@ -490,6 +586,10 @@
    "pose": "humble",
    "template": "light",
    "stands_cm": 176.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     273,
     241,
@@ -510,6 +610,10 @@
    "pose": "chiri",
    "template": "light",
    "stands_cm": 127.8,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     70,
     558,
@@ -530,6 +634,10 @@
    "pose": "crouched",
    "template": "median",
    "stands_cm": 124.5,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     209,
     579,
@@ -550,6 +658,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 130.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     138,
     538,
@@ -570,6 +682,10 @@
    "pose": "chiri",
    "template": "median",
    "stands_cm": 123.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     130,
     589,
@@ -590,6 +706,10 @@
    "pose": "chiri",
    "template": "median",
    "stands_cm": 138.6,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     80,
     488,
@@ -610,6 +730,10 @@
    "pose": "thinking",
    "template": "heavy",
    "stands_cm": 188.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     197,
     168,
@@ -630,6 +754,10 @@
    "pose": "chiri",
    "template": "heavy",
    "stands_cm": 130.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     91,
     544,
@@ -650,6 +778,10 @@
    "pose": "humble",
    "template": "median",
    "stands_cm": 175.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     245,
     253,
@@ -670,6 +802,10 @@
    "pose": "chiri",
    "template": "median",
    "stands_cm": 124.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     126,
     582,
@@ -690,6 +826,10 @@
    "pose": "salt",
    "template": "heavy",
    "stands_cm": 191.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     76,
     148,
@@ -710,6 +850,10 @@
    "pose": "crouched",
    "template": "light",
    "stands_cm": 113.7,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     30,
     649,
@@ -730,6 +874,10 @@
    "pose": "chiri",
    "template": "light",
    "stands_cm": 127.0,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     71,
     563,
@@ -750,6 +898,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 183.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     89,
     201,
@@ -770,6 +922,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 127.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     142,
     561,
@@ -790,6 +946,10 @@
    "pose": "crouched",
    "template": "median",
    "stands_cm": 124.4,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     211,
     580,
@@ -810,6 +970,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 188.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     240,
     168,
@@ -830,6 +994,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 128.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     137,
     551,
@@ -850,6 +1018,10 @@
    "pose": "crouched",
    "template": "heavy",
    "stands_cm": 130.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     167,
     538,
@@ -870,6 +1042,10 @@
    "pose": "humble",
    "template": "median",
    "stands_cm": 172.1,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     242,
     272,
@@ -890,6 +1066,10 @@
    "pose": "humble",
    "template": "median",
    "stands_cm": 176.5,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     242,
     244,
@@ -910,6 +1090,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 183.9,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     215,
     196,
@@ -930,6 +1114,10 @@
    "pose": "thinking",
    "template": "median",
    "stands_cm": 183.6,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     248,
     198,
@@ -950,6 +1138,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 183.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     87,
     200,
@@ -970,6 +1162,10 @@
    "pose": "flex",
    "template": "median",
    "stands_cm": 125.8,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     152,
     571,
@@ -990,6 +1186,10 @@
    "pose": "salt",
    "template": "median",
    "stands_cm": 179.3,
+   "frame": [
+    0,
+    0
+   ],
    "figure": [
     92,
     226,

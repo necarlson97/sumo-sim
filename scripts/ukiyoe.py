@@ -45,6 +45,7 @@ import colorsys
 import glob
 import json
 import math
+import itertools
 import os
 import re
 import subprocess
@@ -116,6 +117,7 @@ TEMPLATE_BODIES = {"light": (180.0, 131.7),       # bulging_iguana
 # how tall each pose stands (head top to ground) as a share of standing height: each drawing is put on
 # UNIT_PER_CM by it, so a pose can be drawn at any size on any page; a pose not listed stands tall (1.0)
 POSE_STAND = {"salt": 1.0, "crouched": 0.65, "philosopher": 1.0, "chiri": 0.70, "humble": 0.96, "flex": 0.70, "thinking": 1.0,
+              "rushing": 0.75, "stargazing": 1.0, "crossed": 1.0, "nauseous": 0.60, "rigid": 1.0, "ceremonial": 0.68,
               "flex_light": 0.88}   # a template in a posture of its own: its own share
 # a pose whose head is bowed: (squash, gaze): the face art's height times squash (foreshortened), the pupils moved
 # gaze of the way down to the bottom of the eye's white (looking down)
@@ -359,15 +361,64 @@ BROW_GAP = 0.10      # a brow's inner end this share of its eye's painted width 
 BROW_DIP = 0.35      # how far a brow may run below the bridge's top, in eye half heights (then it is lifted)
 BROW_W = 1.58        # a brow as wide as this share of its eye's painted width (ukiyo-e brows run long: out, not in)
 # a pose's nose angle (fr, tq, tqb) where the head's turn alone doesn't say: tqb (from below) for thinking's and salt's raised heads
-POSE_NOSE = {"thinking": "tqb", "salt": "tqb"}
+POSE_NOSE = {"thinking": "tqb", "salt": "tqb", "stargazing": "tqb", "crossed": "tqb"}
 NOSE_FORCE = None    # an angle for every nose (tests)
+FAR_EYE_LOG = False  # print hide_far_eye's measures (tests)
+FAR_EYE_HIDE = 0.7   # the far eye hidden whole when the face's outline is nearer it than this share of its reach
+                     # (crossed, stargazing ~0.54; salt's, which shows, 0.9)
 BOX_BRIDGE = 0.12    # with a nose box, the brows' inner ends hang from its top edge's middle this share of its height
                      # down (about where the sheet's noses start), whichever nose is drawn in it
 BROW_RAISE = 0.10    # every brow raised this share of its eye's painted width (over brow_look's own raise)
 MOUTH_DROP = 0.07    # the drawn mouth oval moved down the face this share of its distance below the eyes' line
 
 
-def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink, box=None, skin=None) -> None:
+def hide_far_eye(img, art, at, anchor, M, eyes, eye_marks, lines=None, scale=1.0) -> None:
+    """A turned nose hides the far eye on its near side: wherever the far eye was painted (eye_marks: per eye, the
+    image before it and where it changed it) on the near side of the nose's profile line, the image goes back to
+    before it. All in the nose art's own frame (`at`: image px of art px `anchor`, M: art px -> image px), so it holds
+    for any turn or tilt of the head: the profile is each art row's furthest ink toward the art's right (the side a
+    three-quarter nose faces; flipped art arrives flipped), carried on up from its top row and down from its bottom,
+    and the far eye is the one further toward that side. A far eye whose reach that way passes the drawing's next line
+    out past it (`lines`, drawing units, `scale` image px each: the face's outline) by FAR_EYE_HIDE is hidden whole: a head turned so
+    far that the nose meets its own outline hides the far eye behind the bridge (crossed, stargazing)."""
+    if not eye_marks or len(eyes) != 2:
+        return
+    a = art[..., 3]
+    ink_px = (a > 0.5) & (art[..., :3].max(-1) < 0.35)
+    rows = np.where(ink_px.any(1))[0]
+    if not len(rows):
+        return
+    ridge = np.full(art.shape[0], np.nan)
+    for r in rows:
+        ridge[r] = np.where(ink_px[r])[0].max()
+    ys = np.arange(art.shape[0])
+    ridge = np.interp(ys, rows, ridge[rows])            # gaps filled, carried past the ends
+    Mi = np.linalg.inv(M)
+    to_art = lambda p: (np.asarray(p, float) - at) @ Mi.T + anchor
+    far = int(np.argmax([to_art(o[0])[0] for o in eyes]))
+    before, mark = eye_marks[far]
+    yi, xi = np.where(mark)
+    if not len(yi):
+        return
+    if lines is not None:
+        d = M[:, 0] / (np.linalg.norm(M[:, 0]) + 1e-9)    # the way the nose faces, in the image
+        c = np.asarray(eyes[far][0], float)
+        reach = float(((np.stack([xi + 0.5, yi + 0.5], 1) - c) @ d).max())
+        S = np.array([np.stack([a, b], 0) for p in lines for a, b in zip(p[:-1], p[1:])])
+        edge = ray_hit(c / scale, d, S) * scale
+        if FAR_EYE_LOG:
+            print(f"    far eye reaches {reach:.1f} px, the outline {edge:.1f} px out")
+        if edge < FAR_EYE_HIDE * reach:
+            img[yi, xi] = before[yi, xi]
+            return
+    q = to_art(np.stack([xi + 0.5, yi + 0.5], 1))
+    r = np.clip(np.round(q[:, 1]).astype(int), 0, art.shape[0] - 1)
+    near = q[:, 0] < ridge[r]
+    img[yi[near], xi[near]] = before[yi[near], xi[near]]
+
+
+def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink, box=None, skin=None,
+                   eye_marks=None) -> None:
     """The 2D portraits' nose (from the noses sheet: the build's, at the head's angle) from the top of the eyes down
     close to the mouth, its bridge's top between the eyes; a brow over each eye (the eyebrows sheet's build, posed by
     brow_look), its inner end at the bridge's top, running out. The nose's white shape (drawn under its lines on the
@@ -396,6 +447,8 @@ def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink
             # the drawing's nose box: the sheet's box (the whole art) laid on it, the nose as drawn in its box
             AH, AW = art.shape[:2]
             M = np.stack([(box[1] - box[2]) / AW, (box[3] - box[4]) / AH], 1)     # art px -> image px
+            if angle != "fr":
+                hide_far_eye(img, art, box[0], np.array([AW / 2, AH / 2]), M, eyes, eye_marks, lines, scale)
             paint_feature(img, art, np.array([box[0], box[0] + M[:, 0] / 2, box[0] - M[:, 0] / 2, box[0] + M[:, 1] / 2,
                                               box[0] - M[:, 1] / 2]), (1.0, 1.0), 1.0, ink, 1.0, (AW / 2, AH / 2), skin)
         elif got is not None:
@@ -408,6 +461,8 @@ def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink
             want = ex * (dx * s + NOSE_SKEW * (over - dx * s)) + ey * dy * s
             col_y = (want - ex * dx * s) / dy
             M = np.stack([ex * s, col_y], 1)
+            if angle != "fr":
+                hide_far_eye(img, art, top, np.array([tx, ty]), M, eyes, eye_marks, lines, scale)
             paint_feature(img, art, np.array([top, top + M[:, 0] / 2, top - M[:, 0] / 2, top + M[:, 1] / 2,
                                               top - M[:, 1] / 2]), (1.0, 1.0), 1.0, ink, 1.0, (tx, ty), skin)
     if box is not None:
@@ -638,6 +693,8 @@ class Drawing:
         self.ovals: list[tuple[str, np.ndarray]] = []     # ("eye" | "mouth" | "nose", 5 points: centre, x axis ends,
                                                           # y axis ends; a nose's: its placement box's half sides)
         self.hair: list[np.ndarray] = []                  # body hair patches (light purple fills), outlines
+        self.cover: list[np.ndarray] = []                 # cover patches (orange fills bigger than a seed): skin in
+                                                          # front of the face (nauseous's hand), the features under it hidden
         for tag in re.findall(r"<path [^>]*>", src):
             m = re.search(r' d="([^"]+)"', tag)
             if not m:
@@ -655,6 +712,10 @@ class Drawing:
                 continue
             if fill and hair_zone(hex_rgb(fill.group(1))):
                 self.hair += [s for s in subs if len(s) >= 3]
+                continue
+            if fill and cover_zone(hex_rgb(fill.group(1))) and \
+                    np.ptp(np.concatenate(subs), axis=0).max() >= 25 and (not fill_op or float(fill_op.group(1)) > 0.5):
+                self.cover += [s for s in subs if len(s) >= 3]
                 continue
             guide = feature_kind(hex_rgb((stroke or fill).group(1))) if (stroke or fill) else None
             if guide == "nose":                 # light green: a nose placement box (and the nose traced in it, left out)
@@ -699,6 +760,7 @@ class Drawing:
             self.seeds = [(a * k, m) for a, m in self.seeds]
             self.ovals = [(g, o * k) for g, o in self.ovals]
             self.hair = [p * k for p in self.hair]
+            self.cover = [p * k for p in self.cover]
             self.size = (self.size[0] * k, self.size[1] * k)
         self.chains = name_chains([merge_clicks(b) for b in bones])
         self.snap_ends()
@@ -779,6 +841,11 @@ class Drawing:
 def hair_zone(c: np.ndarray) -> bool:
     """Light purple (Google's #ead1dc and near it): a body hair patch."""
     return bool(c.min() > 0.7 and c[0] > 0.85 and c[2] > 0.78 and c[1] < min(c[0], c[2]) - 0.04)
+
+
+def cover_zone(c: np.ndarray) -> bool:
+    """Orange (Google's #ff9900 and near it), filled bigger than a seed: a cover patch."""
+    return bool(c[0] > 0.85 and 0.4 < c[1] < 0.8 and c[2] < 0.3)
 
 
 def feature_kind(c: np.ndarray) -> str | None:
@@ -874,23 +941,68 @@ def ray_hit(o: np.ndarray, r: np.ndarray, S: np.ndarray) -> float:
     return float(s[good].min()) if good.any() else 1e9
 
 
+JOIN_SLACK = 0.25    # a position reading of the bone chains stands unless another joins better by this share of the figure
+
+
+def _join_cost(spine, arms, legs, size: float) -> float:
+    """How badly a reading of the chains joins up (figure units): the legs' nearer ends from the spine's pelvis end,
+    the arms' from its upper part (chest to head), the head below the pelvis, a leg running up; the better spine end."""
+    def seg_dist(q, a, c):
+        t = np.clip((q - a) @ (c - a) / max((c - a) @ (c - a), 1e-9), 0, 1)
+        return float(np.linalg.norm(q - (a + t * (c - a))))
+    best = None
+    for sp in (spine, spine[::-1]):
+        pelvis, head = sp[0], sp[-1]
+        cost = 0.0 if head[1] < pelvis[1] else size
+        for b in legs:
+            near, far = (b[0], b[-1]) if np.linalg.norm(b[0] - pelvis) <= np.linalg.norm(b[-1] - pelvis) else (b[-1], b[0])
+            cost += float(np.linalg.norm(near - pelvis)) + (0.0 if far[1] > near[1] else size / 2)
+        upper = sp[max(1, len(sp) - 3):]
+        for b in arms:
+            cost += min(min(seg_dist(q, a, c) for a, c in zip(upper[:-1], upper[1:])) for q in (b[0], b[-1]))
+        best = cost if best is None else min(best, cost)
+    return best
+
+
 def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
-    """The five red chains by position: spine (nearest the middle), arms (higher), legs; screen
-    left / right ("_l" is the figure's right side, drawn on the left). Each starts at its root."""
-    if len(bones) != 5:
-        raise SystemExit(f"expected 5 red bone chains (spine, 2 arms, 2 legs), found {len(bones)}")
+    """The five red chains: spine, arms, legs; screen left / right ("_l" is the figure's right side, drawn on the left).
+    Each starts at its root (limbs: their higher end). By position first: the spine nearest the middle, the arms
+    higher. That misreads a pose with both arms reaching to one side (ceremonial: a leg came out its spine), so the
+    reading is checked against how the chains join (`_join_cost`: the legs' roots at the spine's pelvis end, the arms'
+    by its chest and neck, the head up) and, if another reading joins far better, that one is taken. Four chains: an
+    arm wholly hidden (crossed's far arm, behind the body) is left out, and stands in as the drawn arm mirrored across
+    the spine."""
+    if len(bones) not in (4, 5):
+        raise SystemExit(f"expected 5 red bone chains (spine, 2 arms, 2 legs; 4 with a hidden arm), "
+                         f"found {len(bones)}")
+    size = float(max(np.ptp(np.concatenate(bones), axis=0)))
     mid = float(np.mean([b[:, 0].mean() for b in bones]))
-    bones = sorted(bones, key=lambda b: abs(b[:, 0].mean() - mid))
-    spine, limbs = bones[0], bones[1:]
+    order = sorted(range(len(bones)), key=lambda i: abs(bones[i][:, 0].mean() - mid))
+    s0, lim = order[0], sorted(order[1:], key=lambda i: bones[i][:, 1].mean())
+    na = len(bones) - 3
+    by_place = (s0, lim[:na], lim[na:])
+    readings = [(i, [r for r in rest if r not in legs], list(legs))
+                for i in range(len(bones)) for rest in [[j for j in range(len(bones)) if j != i]]
+                for legs in itertools.combinations(rest, 2)]
+    cost = lambda r: _join_cost(bones[r[0]], [bones[j] for j in r[1]], [bones[j] for j in r[2]], size)
+    best = min(readings, key=cost)
+    si, ai, li = by_place if cost(by_place) <= cost(best) + JOIN_SLACK * size else best
+    spine = bones[si]
     if spine[0, 1] < spine[-1, 1]:
         spine = spine[::-1]                                 # pelvis first
-    limbs = sorted(limbs, key=lambda b: b[:, 1].mean())
+    root = lambda b: b if b[0, 1] <= b[-1, 1] else b[::-1]  # shoulder / hip first
+    arms, legs = [root(bones[j]) for j in ai], [root(bones[j]) for j in li]
+    if len(arms) == 1:                                      # the hidden arm: the drawn one mirrored
+        arm = arms[0].copy()
+        arm[:, 0] = 2.0 * spine[:, 0].mean() - arm[:, 0]
+        arms = [arms[0], arm]
     out = {"spine": spine}
-    for kind, pair in (("arm", limbs[:2]), ("leg", limbs[2:])):
-        for b in pair:
-            if b[0, 1] > b[-1, 1]:
-                b = b[::-1]                                 # shoulder / hip first
-            side = "l" if b[:, 0].mean() < spine[:, 0].mean() else "r"
+    sx = spine[:, 0].mean()
+    for kind, pair in (("arm", arms), ("leg", legs)):
+        sides = ["l" if b[:, 0].mean() < sx else "r" for b in pair]
+        if sides[0] == sides[1]:                            # both one side of the spine: by their roots
+            sides = ["l", "r"] if pair[0][0][0] < pair[1][0][0] else ["r", "l"]
+        for b, side in zip(pair, sides):
             out[f"{kind}_{side}"] = b
     for k, c in out.items():
         # a point within MIN_BONE of the one before is a doubled click, not a bone
@@ -1511,6 +1623,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         head_shadow(img, (lab != bgc) & (np.asarray(ink) < 100), c * scale, R * scale,
                     joints["spine"][-1] - joints["spine"][-2])
     elif ovals:
+        before = img.copy()                     # the cover patches put back over the features (below)
         eyes = sorted([o for k, o in ovals if k == "eye"], key=lambda o: o[0][0])
         squash, gaze = POSE_FACE.get(dr.name.rsplit("_", 1)[0], (1.0, 0.0))
 
@@ -1519,9 +1632,12 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             o[3:5] = o[0] + (o[3:5] - o[0]) * squash
             return o
         art, res = feature("eyes", colours["eyes"], gaze)
+        eye_marks = []                          # per eye: the image before it, where it painted (hide_far_eye)
         for i, o in enumerate(eyes):
             # the art's eye is the image-left one, on the screen left; the screen-right eye is it mirrored
+            pre = img.copy()
             paint_feature(img, art if i == 0 else art[:, ::-1], bowed(o) * scale, EYE_CANON, EYE_SCALE, fink, res)
+            eye_marks.append((pre, (img != pre).any(-1)))
         mouths = [o for k, o in ovals if k == "mouth"]
         if len(eyes) == 2 and MOUTH_DROP:       # down the face, square to the eyes' line
             e0, e1 = eyes[0][0], eyes[1][0]
@@ -1534,7 +1650,17 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             nose_and_brows(img, dr, lines, joints, pad, [bowed(o) * scale for o in eyes],
                            bowed(mouths[0]) * scale if mouths else None, colours, scale, fink,
                            next((o * scale for k, o in ovals if k == "nose"), None),
-                           np.asarray(colours["skin"]) * grain[..., None] if not alpha else colours["skin"])
+                           np.asarray(colours["skin"]) * grain[..., None] if not alpha else colours["skin"],
+                           eye_marks)
+        if dr.cover:                            # skin in front of the face: what the features painted there goes
+            i = counts[-1] + 5 * len(dr.ovals) + sum(len(p) for p in dr.hair)
+            cov = Image.new("L", (W, H), 0)
+            dc = ImageDraw.Draw(cov)
+            for p in dr.cover:
+                dc.polygon([tuple(q) for q in allpts[i:i + len(p)] * scale], fill=255)
+                i += len(p)
+            m = np.asarray(cov) > 0
+            img[m] = before[m]
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,
@@ -1714,12 +1840,13 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
                 continue
             xy, mat = rest.split("=")
             extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
-        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair)
+        pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair
+                             + dr.cover)
         skin = Skin(dr, pts)
         n_free = sum(1 for *_, st in dr.ends if st == "free")
         n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
         say(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
-            f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, {len(dr.hair)} hair patches "
+            f"{sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, {len(dr.hair)} hair patches, {len(dr.cover)} cover patches "
             f"(+{len(extra)} given); ends {n_free} free, {n_snap} snapped, {len(dr.ends) - n_free - n_snap} joined")
         say("  bone half widths:", ", ".join(f"{n}.{k} {r:.0f}" for (n, k), r in dr.radii.items()))
         bs = dr.bone_share()
@@ -1754,9 +1881,12 @@ def canvas(size: str, scale: float) -> dict:
             "drawn": (int(round(CW / f)), int(round(CH / f)))}
 
 
-def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "all", alpha: bool = False):
-    """Wrestler `w` in pose P (load_pose) on canvas cv: (image, template variant, cm it stands, problems).
-    alpha: RGBA, the background clear (the figure's outer line and misregistered blocks kept)."""
+def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "all", alpha: bool = False,
+             whole: bool = False):
+    """Wrestler `w` in pose P (load_pose) on canvas cv: (image, template variant, cm it stands, problems, head
+    [x, y, r, chin x, chin y] in the canvas's px). alpha: RGBA, the background clear (the figure's outer line and
+    misregistered blocks kept). whole: a figure wider than the canvas comes whole, on an image that much wider, the
+    canvas in its middle (the same margin either side: see frame_x); else the canvas alone, the frame cutting it."""
     v = nearest_template(P["loaded"], w["weight_kg"])
     dr, skin, extra, own = P["loaded"][v]
     problems: list[str] = []
@@ -1767,11 +1897,22 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     (CW, CH), (RW, RH), scale, f = cv["size"], cv["drawn"], cv["scale"], cv["f"]
     feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
     offset = (RW / 2 / scale - feet_x, cv["ground"] / f / scale - dr.ground)   # feet centred, on the ground
-    img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems, frame=(RW, RH, offset),
-                    hair=w.get("body_hair") or hair, lines_mode=lines, alpha=alpha)
-    img = img.resize((CW, CH), Image.LANCZOS)
-    # the head on the canvas (the crowd banzuke keeps heads uncovered), as render() poses the lines
     pts = skin.apply(*pose_j) + np.asarray(offset)
+    # a figure wider than the canvas (ceremonial's outstretched arm on a heavy body) is drawn whole on a wider page
+    # and cropped, so the frame cuts the limb as a print's would: drawn on the canvas alone, the cut limb's inside
+    # met the page edge and printed as background
+    xs = pts[:, 0] * scale
+    M = int(np.ceil(max(0.0, -xs.min(), xs.max() - RW))) + (int(8 * scale) if xs.min() < 0 or xs.max() > RW else 0)
+    img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems,
+                    frame=(RW + 2 * M, RH, (offset[0] + M / scale, offset[1])),
+                    hair=w.get("body_hair") or hair, lines_mode=lines, alpha=alpha)
+    if M and whole:                                     # the canvas's own scale on the wider page
+        img = img.resize((CW + 2 * frame_x(M, CW, RW), CH), Image.LANCZOS)
+    else:
+        if M:
+            img = img.crop((M, 0, M + RW, RH))
+        img = img.resize((CW, CH), Image.LANCZOS)
+    # the head on the canvas (the crowd banzuke keeps heads uncovered), as render() poses the lines
     counts = np.cumsum([0] + [len(p) for p in dr.ink])
     lines = dr.pin_ends([pts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
     top, neck = joints["spine"][-1] + offset, joints["spine"][-2] + offset
@@ -1789,6 +1930,8 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
         head[3] = CW - head[3]
     # the check: the figure's height on the canvas against its body's
     a = np.asarray(img).astype(int)
+    x0 = (img.size[0] - CW) // 2                        # the canvas's left edge on a whole figure's page
+    a = a[:, x0:x0 + CW]
     fig = a[..., 3] > 128 if alpha else np.abs(a - np.median(a[:3].reshape(-1, 3), 0)).sum(2) > 60   # off the bg
     rows = np.where(fig.any(1))[0]
     got = (cv["ground"] - rows.min()) / cv["px_cm"] if len(rows) else 0.0
@@ -1798,11 +1941,17 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
         problems.append(f"stands {got:.0f} cm on the canvas, {off:+.0%} off its {want:.0f} cm")
     cut = [d for d, hit in (("top", rows.min() < 2 if len(rows) else False),) if hit]
     cols = np.where(fig.any(0))[0]
-    if len(cols) and (cols.min() < 2 or cols.max() > CW - 3):
-        cut.append("side")
     if cut:
         problems.append("runs off the canvas (" + ", ".join(cut) + ")")
+    if len(cols) and (cols.min() < 2 or cols.max() > CW - 3):
+        problems.append(f"wider than the canvas: {x0} px a side past it, whole in the export" if whole else
+                        "cropped by the canvas's side (drawn whole, the frame cuts it)")
     return img, v, got, problems, head
+
+
+def frame_x(M: int, CW: int, RW: int) -> int:
+    """A whole figure's margin either side of the canvas, in the canvas's px, for M drawn px."""
+    return int(round(M * CW / RW))
 
 
 _POSES: dict = {}
@@ -1816,12 +1965,13 @@ def _export_one(job) -> tuple[str, dict, str]:
     pose = pose_for(w)
     if pose not in _POSES:
         _POSES[pose] = load_pose(pose, args.seed, args.scale, verbose=False)
-    img, v, got, problems, head = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True)
+    img, v, got, problems, head = portrait(w, _POSES[pose], cv, args.hair, args.lines, alpha=True, whole=True)
     img.save(os.path.join(EXPORT, f"{w['id']}.png"), optimize=True)
+    x0 = (img.size[0] - cv["size"][0]) // 2             # the canvas's left edge in the picture (a whole figure's)
     a = np.asarray(img)[..., 3]
     cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
-    entry = {"pose": pose, "template": v, "stands_cm": round(got, 1),
-             "figure": [int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())],
+    entry = {"pose": pose, "template": v, "stands_cm": round(got, 1), "frame": [x0, 0],
+             "figure": [int(cols.min()) - x0, int(rows.min()), int(cols.max()) - x0, int(rows.max())],
              "head": [round(v, 1) for v in head[:3]], "chin": [round(v, 1) for v in head[3:]]}
     line = (f"  {w['id']:<18} {pose:<11} from {v:<6} stands {got:5.1f} cm  {time.time() - t0:.1f} s"
             + "".join(f"\n    ! {p}" for p in problems))
@@ -1832,7 +1982,10 @@ def export(args) -> None:
     """--export: every wrestler's portrait for Godot (ukiyoe_portrait.gd): data/ukiyoe/<id>.png, the figure in
     their personality's pose (POSE_FOR) on a clear background, without the paper grain (the
     background and the print's texture are Godot's: ukiyoe_bg.gd, ukiyoe_print.gdshaderinc); data/ukiyoe/meta.json (canvas, px per cm, ground, and
-    per wrestler the pose, template, height on the canvas and the figure's box). --procs workers."""
+    per wrestler the pose, template, height on the canvas, the figure's box, head and chin, all in the canvas's px, and
+    "frame": where the canvas's top left sits in their picture). A figure wider than the canvas is exported whole, its
+    picture wider by the same margin either side (frame [margin, 0]); what to do with it (crop at the canvas, shift
+    it, keep it whole) is the Godot side's choice: ukiyoe_portrait.gd `figure_image`. --procs workers."""
     from multiprocessing import Pool
     os.makedirs(EXPORT, exist_ok=True)
     cv = canvas(args.size, args.scale)

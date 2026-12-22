@@ -7,10 +7,11 @@ extends Control
 ## One portrait (the first roster wrestler by default), or `--sheet` for a grid
 ## of every roster wrestler (or `--only`). Pictures come from data/ukiyoe/ (run
 ## `scripts\ukiyoe.py --export` after changing a drawing). One portrait hangs as a
-## kakejiku (unfurl.gd), unrolling as the lab opens; left / right arrows (or space)
-## step through the wrestlers: the scroll rolls up to its top stick, the next one
-## rises rolled up from below the screen as the old roll lifts off the top, and it
-## unrolls (steps pressed mid-swap queue up). `--flat` shows the plain portrait instead
+## loose curl (unfurl.gd "curl_up", no rods), uncurling upward as the lab opens; the
+## arrows (right / down / space on, left / up back) step through the wrestlers: the
+## portrait curls up to its top edge as the next rises rolled from below the screen and
+## uncurls upward behind it, the old curl lifting off the top as the new one opens
+## (steps pressed mid-swap queue up). `--flat` shows the plain portrait instead
 ## (the arrows swap it outright). `--step=T,...` steps right at those seconds, `--at=S`
 ## takes the `--shot` then (0.6 s by default; a scroll starts flat for a still unless
 ## steps are asked). The window fits the portraits;
@@ -27,15 +28,18 @@ const UnfurlPaper = preload("res://unfurl_paper.gd")
 
 const GAP := 28.0
 const MARGIN := 40.0
-# The swap (s from the key): the old scroll rolls up, the new one rises rolled from
-# below the screen (overlapping the roll-up), the old roll lifts off the top, then the
-# new one unrolls.
+# The swap (s from the key): the old portrait curls up to its top edge ("curl_down" run
+# backwards) as the new one, rolled at its bottom edge ("curl_up"), rises from below the
+# screen; the new one starts uncurling upward with the old half curled, and as the old
+# curl lifts off the top the new one finishes, both at OPEN_FROM + OPEN_SECS.
 const FURL_SECS := 0.8
-const RISE_FROM := 0.35
-const RISE_SECS := 0.95
-const LIFT_FROM := 0.75
-const LIFT_SECS := 0.7
-const OPEN_FROM := 1.3
+const RISE_SECS := 0.55
+const OPEN_FROM := 0.4
+const OPEN_SECS := 0.9
+const LIFT_FROM := 0.8
+const LIFT_SECS := 0.5
+const FRONT := 0.3           # the leaving page this far in front (x its height), scaled to look unmoved:
+                             # clear of the new one's curl, which stands out of its page
 const PAGE_K := 2.5          # page px per portrait px (sharp at the window's zoom and a little past it)
 
 var shot := ""
@@ -161,9 +165,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _sheet:
 		return
-	if event.keycode in [KEY_RIGHT, KEY_SPACE]:
+	if event.keycode in [KEY_RIGHT, KEY_DOWN, KEY_SPACE]:
 		_step(1)
-	elif event.keycode == KEY_LEFT:
+	elif event.keycode in [KEY_LEFT, KEY_UP]:
 		_step(-1)
 
 
@@ -179,9 +183,11 @@ func _step(d: int) -> void:
 	_old = _cur
 	# the view's own paper (it frames the camera) when it is the spare, else a new one
 	_cur = _scroll(str(_ids[_index]), _u.paper if _old["paper"] != _u.paper else null)
+	_old["paper"].style = "curl_down"     # flat it looks the same; it rolls up to its top edge
+	_cur["paper"].style = "curl_up"
 	_cur["paper"].progress = 0.0
-	_old["paper"].position.z = 0.0
-	_cur["paper"].position.z = 0.01       # in front: its rising roll passes over the old page
+	_cur["paper"].position = Vector3.ZERO
+	_cur["paper"].scale = Vector3.ONE
 	_swap_t = 0.0
 	_place_swap()
 
@@ -191,7 +197,7 @@ func _step(d: int) -> void:
 ## One view (unfurl.gd) holding the shown scroll; a swap adds the next to its world.
 func _build_scroll() -> void:
 	_u = Unfurl.new()
-	_u.style = "kakejiku"
+	_u.style = "curl_up"
 	add_child(_u)
 	_cur = _scroll(str(_ids[_index]), _u.paper)
 	_open_t = 1e3 if shot != "" and _steps.is_empty() else 0.0     # a still: flat
@@ -215,11 +221,10 @@ func _scroll(id: String, paper: UnfurlPaper = null) -> Dictionary:
 	p.time = _time
 	if paper == null:
 		paper = UnfurlPaper.new()
-		paper.style = "kakejiku"
+		paper.style = _u.style
 		paper.page_height = _u.paper.page_height
-		paper.position.z = 0.01          # just in front: the rising roll passes over the old page
 		_u.paper.get_parent().add_child(paper)
-	paper.position = Vector3(0, 0, paper.position.z)
+	paper.position = Vector3.ZERO
 	paper.texture = vp.get_texture()
 	return {"paper": paper, "vp": vp, "portrait": p}
 
@@ -231,27 +236,32 @@ func _off() -> float:
 
 func _place_swap() -> void:
 	var t := _swap_t
-	var off := _off()
 	var op: UnfurlPaper = _old["paper"]
 	op.progress = 1.0 - UnfurlPaper.ease_in_out(clampf(t / FURL_SECS, 0.0, 1.0))
-	op.position.y = off * UnfurlPaper.ease_in_out(clampf((t - LIFT_FROM) / LIFT_SECS, 0.0, 1.0))
+	# in front of the new page by FRONT, shrunk about the view's axis so it looks where it was
+	var cam_z: float = _u._cam.global_position.z
+	var z := FRONT * op.page.y
+	var s := (cam_z - z) / cam_z
+	op.scale = Vector3.ONE * s
+	op.position = Vector3(0.0, _off() * s * UnfurlPaper.ease_in_out(clampf((t - LIFT_FROM) / LIFT_SECS, 0.0, 1.0)), z)
 	var np: UnfurlPaper = _cur["paper"]
-	var rise := UnfurlPaper.ease_in_out(clampf((t - RISE_FROM) / RISE_SECS, 0.0, 1.0))
-	np.position.y = -off * (1.0 - rise)
-	np.progress = np.progress_at(t, OPEN_FROM)
+	var rise := clampf(t / RISE_SECS, 0.0, 1.0)
+	np.position.y = -_off() * pow(1.0 - rise, 3.0)          # eased out: arriving as it starts to open
+	np.progress = np.progress_at(t, OPEN_FROM, INF, OPEN_SECS)
 
 
 func _process_scroll(delta: float) -> void:
 	if _swap_t < 0.0:
 		_open_t += delta
-		_cur["paper"].progress = _cur["paper"].progress_at(_open_t, 0.0)
+		_cur["paper"].progress = _cur["paper"].progress_at(_open_t, 0.0, INF, OPEN_SECS)
 		return
 	_swap_t += delta
 	_place_swap()
-	if _swap_t >= LIFT_FROM + LIFT_SECS and _swap_t >= OPEN_FROM:
+	if _swap_t >= LIFT_FROM + LIFT_SECS:
 		_old["vp"].queue_free()
 		if _old["paper"] == _u.paper:     # the view's own paper frames the camera: keep it, as the next spare
-			_old["paper"].position = Vector3(0, -_off(), 0.01)
+			_old["paper"].position = Vector3(0, _off(), 0.0)
+			_old["paper"].scale = Vector3.ONE
 			_old["paper"].texture = null
 		else:
 			_old["paper"].queue_free()
