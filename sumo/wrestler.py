@@ -35,8 +35,7 @@ import numpy as np
 
 from .athlete import TWITCH_VMAX_POW, Athlete, joint_range
 from .body import EFFECTORS, SIDES, joint_list, length_scale
-from .body_density import arm_k
-from . import baked, body_density, girdle, limb_shape
+from . import body_density, girdle, limb_shape
 from .config import SimConfig
 from .gait import PARAMS_PATH, Gait, GaitParams
 from .mathutil import clamp, clip, norm
@@ -86,8 +85,8 @@ def height_action(h: float, base: float = 1.0) -> float:
 # a foot lifted high and out to the side, turned far out, the pelvis rolled to it, the trunk over the
 # stance leg, the hips low.
 # Past +-1 the policy's mean only goes there if it learns to: training's noise is the same.
-# Only on the human body (BodyTune.wide_caps): the past one (wrestler B's frozen policies) keeps +-1 and
-# its 0.6 floor, since those policies ask past +-1 freely (feet up to ~2.9) and relied on the clip.
+# Only under BodyTune.wide_caps (HUMAN): without it +-1 and the 0.6 floor, as every policy before 2026-12-12 was clipped
+# (the old B body's frozen policies asked past +-1 freely, feet up to ~2.9, and relied on the clip).
 A_LO = -np.ones(N_ACTIONS)
 A_HI = np.ones(N_ACTIONS)
 for _f in (2, 3):                                   # the feet's targets: (forward, outward, up)
@@ -183,8 +182,8 @@ IK_DAMPING = 0.05
 # targets themselves unchanged). The policy asks the head 30-50 cm past where the trunk's joints can put it on most
 # steps; uncapped, each pass swung the trunk 0.4 rad (ik_step) one way and the next back, and the arms, solved for the
 # shoulders the trunk had just moved, ended ~10 cm off their targets on every step (strike and push alike; capped: 2-3
-# cm). Baked 2026-12-20 (`$SUMO_IK_CAP`, sumo/baked.py; "0" uncapped, as runs from before it trained)
-IK_CAP = float(baked.get("SUMO_IK_CAP"))
+# cm). Since 2026-12-20; runs from before it trained uncapped.
+IK_CAP = 0.05
 # A knee the IK has straightened can't start the leg shortening again (at 0 the foot's distance
 # from the hip doesn't change to first order with the knee), so a foot target that came back
 # within reach after a moment past it stayed out of reach for good: the leg locked straight, the
@@ -320,7 +319,7 @@ class Wrestler:
         # `hold` true a hold on it tears only the radius further out. An optional fifth item `move` (default
         # true), false: a hold on something else stays put (Drills.belt_side). SumoEnv.reset puts it back to None
         self.grip_snap: tuple | None = None
-        self.k = length_scale(self.body.height, mods)   # (body.py; $SUMO_KEEP_HEIGHT)
+        self.k = length_scale(self.body.height, mods)   # (body.py)
         self.mass_scale = self.body.mass / 75.0
 
         jl = joint_list()
@@ -396,31 +395,27 @@ class Wrestler:
                                    ("hand_l", "hand_r", "forearm_l", "forearm_r")])
 
         self.q_nom = np.array([s.nominal for s in self.specs])
-        if body_density.shoulder_dropped(prefix):   # (the resting arm solved round the belly: hand beside it, elbow bent)
-            arm = body_density.rest_arm(m, prefix, dict(zip(self.joint_names, self.q_nom)))
-            for s in "lr":
-                for n, v in arm.items():
-                    self.q_nom[self.joint_names.index(f"{n}_{s}")] = v
-        elif body_density.blend_for(prefix) > 0.0:     # (narrower shoulders: the hanging arms angle out round the belly)
-            abd = body_density.rest_abduction(m, prefix, dict(zip(self.joint_names, self.q_nom)))
-            for s in "lr":
-                self.q_nom[self.joint_names.index(f"shoulder_abd_{s}")] = abd
+        # the resting arm solved round the belly: hand beside it, elbow bent
+        arm = body_density.rest_arm(m, prefix, dict(zip(self.joint_names, self.q_nom)))
+        for s in "lr":
+            for n, v in arm.items():
+                self.q_nom[self.joint_names.index(f"{n}_{s}")] = v
 
         self.abd_shift = np.zeros(2)   # (l, r) rad the abduction end opens by ($SUMO_HIP_ABD_SHIFT)
-        if body_density.HIP_HALF:      # human hip spacing: the legs angle out so the feet stand where they did
-            st = mujoco.MjData(m)
-            st.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
-            st.qpos[self.qadr] = self.q_nom
-            mujoco.mj_kinematics(m, st)
-            pel = st.xpos[self.b["pelvis"]]
-            for s in "lr":
-                hip = st.xpos[m.body(f"{prefix}thigh_{s}").id] - pel
-                leg = np.linalg.norm(st.xpos[m.body(f"{prefix}foot_{s}").id] - pel - hip)
-                out = abs(st.site_xpos[m.site(f"{prefix}stance_{s}").id][1] - pel[1]) - abs(hip[1])
-                off = float(np.arcsin(np.clip(out / leg, -1, 1)))
-                self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += off
-                if body_density.HIP_ABD_SHIFT:
-                    self.abd_shift["lr".index(s)] = off
+        # human hip spacing: the legs angle out so the feet stand where they did
+        st = mujoco.MjData(m)
+        st.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
+        st.qpos[self.qadr] = self.q_nom
+        mujoco.mj_kinematics(m, st)
+        pel = st.xpos[self.b["pelvis"]]
+        for s in "lr":
+            hip = st.xpos[m.body(f"{prefix}thigh_{s}").id] - pel
+            leg = np.linalg.norm(st.xpos[m.body(f"{prefix}foot_{s}").id] - pel - hip)
+            out = abs(st.site_xpos[m.site(f"{prefix}stance_{s}").id][1] - pel[1]) - abs(hip[1])
+            off = float(np.arcsin(np.clip(out / leg, -1, 1)))
+            self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += off
+            if body_density.HIP_ABD_SHIFT:
+                self.abd_shift["lr".index(s)] = off
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)
@@ -428,15 +423,11 @@ class Wrestler:
         # yaw (wrestler B faces the other way; setting only w left it 90 deg off)
         tmp.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
         tmp.qpos[self.qadr] = self.q_nom
-        if body_density.OLD_ARM_CENTRE:          # (test knob: the hands' box centred on the old arm hang)
-            for s in "lr":
-                tmp.qpos[self.qadr[self.joint_names.index(f"shoulder_abd_{s}")]] = self.specs[
-                    self.joint_names.index(f"shoulder_abd_{s}")].nominal
         mujoco.mj_kinematics(m, tmp)
         pel = tmp.xpos[self.b["pelvis"]]
         self.t_center = np.array([tmp.site_xpos[self.site[e]] - pel for e in EFFECTORS])
         # target box sizes follow the limb they move (Long Reach / Leggy)
-        limb = {"hand": mods.arm_length * arm_k(), "foot": mods.leg_length, "head": 1.0}   # (+ $SUMO_LONG_ARMS)
+        limb = {"hand": mods.arm_length * body_density.ARM_K, "foot": mods.leg_length, "head": 1.0}
         self.t_pos = np.array([TARGET_POS[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
         self.t_neg = np.array([TARGET_NEG[e.split("_")[0]] * self.k * limb[e.split("_")[0]] for e in EFFECTORS])
         self.mirror_y = np.array([1.0, -1.0, 1.0, -1.0, 1.0])
@@ -1312,7 +1303,7 @@ class Wrestler:
                     a = int(np.argmax(out))
                     sd = float(out[a])
                     n = R[:, a] * (1.0 if q[a] >= 0 else -1.0)
-            elif t == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb ($SUMO_CONE_LIMBS)
+            elif t == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb (limb_shape.py)
                 e = limb_shape.ends(self.m, d, int(gi))
                 if e is None:
                     continue

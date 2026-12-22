@@ -2,8 +2,8 @@ extends Control
 ## Girth check: real wrestlers' front-on photos beside our bodies built at their height and weight.
 ##
 ## Data: data/girth_compare.json (scripts/girth_compare.py: the photos' landmarks, each wrestler's
-## height and weight, and two bodies per wrestler, "new" under the ladder's switches and "old" with
-## every new-body switch off). Photos: assets/girth_photos/ (Wikimedia Commons; credits.json, and each
+## height and weight, and the body per wrestler, "new", the code's; exports from before 2026-12-16 have
+## "old" too, the body before). Photos: assets/girth_photos/ (Wikimedia Commons; credits.json, and each
 ## cell's footnote). Each cell: the photo with the body over it at half opacity, the body front on, and in
 ## profile (facing the photo), standing neutral: feet apart, arms hanging clear of the sides (--stance /
 ## --arms: degrees of hip and shoulder abduction). Every cell shares one scale (metres to pixels) and one floor line, so heights compare

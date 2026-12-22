@@ -5,10 +5,10 @@
 Each entry: the photo (assets/girth_photos/<id>.jpg, Wikimedia Commons; credits.json has artist and
 licence), its landmarks (fractions of the photo: the top of the head, without the topknot; the floor,
 or where it's out of frame a knee or nipple line at KNEE / NIPPLE of the height; the body's centre line),
-the wrestler's height and weight at about the photo's date, and two bodies built for that size: "new",
-the code's own body (sumo/baked.py's values, with the ladder's other switches) and "old", every baked
-switch at its value before, each museum_bodies.py's export (standing, the replay format). The bodies are built in a child
-process per variant, since the switches are read when sumo is imported.
+the wrestler's height and weight at about the photo's date, and the body built for that size: "new", the code's own
+(with the ladder's switches), plus any `--deep` candidates, each museum_bodies.py's export (standing, the replay
+format). The bodies are built in a child process per variant, since the switches are read when sumo is imported.
+(The body before 2026-12-16, "old", is in the export made before then: git history of data/girth_compare.json.)
 """
 from __future__ import annotations
 
@@ -70,7 +70,10 @@ def build(variant: str):
     sys.path.insert(0, HERE)
     sys.path.insert(0, ROOT)
     import museum_bodies
-    from sumo import roster
+    from sumo import body_density, roster
+    if variant.startswith("deep "):     # a candidate: the belly deepened K[,LIFT] (body_density.BELLY_DEPTH, BELLY_LIFT)
+        k, _, lift = variant[5:].partition(",")
+        body_density.BELLY_DEPTH, body_density.BELLY_LIFT = float(k), float(lift or 1.0)
     tags = roster.load_tags()
     out = {}
     for wid, (name, h, w, *_rest) in WRESTLERS.items():
@@ -81,23 +84,16 @@ def build(variant: str):
     sys.stdout.write(json.dumps(out, separators=(",", ":")))
 
 
-# `--deep K[,LIFT]` (repeatable): extra variants, the new body under $SUMO_BELLY_DEPTH=K[,LIFT]
+# `--deep K[,LIFT]` (repeatable): extra variants, the new body with body_density's BELLY_DEPTH, BELLY_LIFT at K, LIFT
 DEEP = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--deep"]
 
 
 def main():
     with open(SWITCHES) as fh:
         live = json.load(fh)
-    # the new body: the code's (no baked switch set here, whatever this shell has), and the old one, every baked
-    # switch at its value before (sumo/baked.py)
-    sys.path.insert(0, ROOT)
-    from sumo.baked import BAKED
-    base = {k: v for k, v in os.environ.items() if k not in BAKED}
-    live = {k: v for k, v in live.items() if k not in BAKED}
-    envs = {"new": {**base, **live, "SUMO_SWITCHES_FIXED": "1"},
-            "old": {**base, **live, "SUMO_SWITCHES_FIXED": "1", **{k: (v[1] or "0") for k, v in BAKED.items()}}}
-    for spec in DEEP:     # candidates: the new body with a deeper belly ($SUMO_BELLY_DEPTH=K[,LIFT])
-        envs[f"deep {spec}"] = {**envs["new"], "SUMO_BELLY_DEPTH": spec}
+    envs = {"new": {**os.environ, **live, "SUMO_SWITCHES_FIXED": "1"}}
+    for spec in DEEP:     # candidates: the new body with a deeper belly
+        envs[f"deep {spec}"] = envs["new"]
     bodies = {}
     for variant, env in envs.items():
         r = subprocess.run([sys.executable, os.path.abspath(__file__), "--build", variant], env=env,

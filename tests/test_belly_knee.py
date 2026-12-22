@@ -1,4 +1,4 @@
-"""The belly's knee (`$SUMO_BELLY_RMAX`, baked 2026-12-20; sumo/body_density.py `belly_deepen`): heavier is always
+"""The belly's knee (BELLY_RMAX, 2026-12-20; sumo/body_density.py `belly_deepen`): heavier is always
 deeper, smoothly (no jump, no kink) in weight and height, BMI 60 and under untouched, the back, width and bottom kept."""
 import numpy as np
 
@@ -8,7 +8,7 @@ from sumo import body_density as bd
 
 def _deepen(height, mass, rmax=None):
     """belly_deepen from a girth-model radius that grows with the BMI as the girth solve's does (fitted to its
-    Takakeisho and Ichinojo), with the knee at its baked value or `rmax` (R, S) or none (0, 0)."""
+    Takakeisho and Ichinojo), with the knee at its value or `rmax` (R, S); NO_KNEE puts it past any belly."""
     k = height / 1.8
     r0 = (0.118 + 0.00166 * (mass / height ** 2)) * k
     old = bd.BELLY_RMAX, bd.BELLY_RMAX_SLOPE
@@ -20,7 +20,10 @@ def _deepen(height, mass, rmax=None):
         bd.BELLY_RMAX, bd.BELLY_RMAX_SLOPE = old
 
 
-def test_baked():
+NO_KNEE = (10.0, 0.3)
+
+
+def test_value():
     assert (bd.BELLY_RMAX, bd.BELLY_RMAX_SLOPE) == (0.275, 0.3)
 
 
@@ -36,11 +39,11 @@ def test_monotone_and_smooth():
         assert np.abs(d2).max() < 0.02 * d1.max(), f"{h} m: a kink of {np.abs(d2).max() / d1.max():.3f}"
 
 
-def test_light_untouched():   # (exactly: the bends are exactly 0 below their bands)
+def test_light_untouched():   # (to rounding: the bends are exactly 0 below their bands)
     for h in (1.68, 1.84, 2.04):
-        for bmi, tol in ((25.0, 0.0), (34.0, 0.0), (45.0, 0.0), (55.0, 0.0), (60.0, 1e-3)):
+        for bmi, tol in ((25.0, 1e-12), (34.0, 1e-12), (45.0, 1e-12), (55.0, 1e-12), (60.0, 1e-3)):
             m = bmi * h * h
-            got, was = _deepen(h, m)[1][0], _deepen(h, m, (0.0, 0.0))[1][0]
+            got, was = _deepen(h, m)[1][0], _deepen(h, m, NO_KNEE)[1][0]
             assert abs(got - was) <= tol, (h, bmi, got - was)
 
 

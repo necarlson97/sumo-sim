@@ -1,12 +1,10 @@
 """The control and muscle values a wrestler's body runs on (docs/body_pipeline.md).
 
-`HUMAN` is the human sumo athlete's body: every wrestler A, and anything a current policy drives.
-It was reached gradually by a schedule that moved the trained policy from the body of 2026-11-26
-to this one, a factor at a time (2026-11-26 to 2026-12-04; `sumo/human.py` and its pacer in git
-history before its removal, docs/body_pipeline.md "The schedule", docs/experiments.md).
-
-`PAST` is the body of 2026-11-26, which wrestler B keeps: the frozen policies that drive B (drill
-dummies, opponents) learned on it. `Wrestler.set_tune` applies one; `SumoEnv` gives B `PAST`.
+`HUMAN` is the human sumo athlete's body: both wrestlers (B since 2026-12-16, its dummies trained on it;
+the 2026-11-26 body B kept until then, `PAST`, is in git history). It was reached gradually by a schedule
+that moved the trained policy from the body of 2026-11-26 to this one, a factor at a time (2026-11-26 to
+2026-12-04; `sumo/human.py` and its pacer in git history before its removal, docs/body_pipeline.md "The
+schedule", docs/experiments.md). `Wrestler.set_tune` applies one.
 
 Values left as they were on 2026-11-26 because changing them limits no human movement or broke the
 policy (armature, the PD's velocity target outside the jog, the torque-angle floor): docs/body_pipeline.md
@@ -14,10 +12,7 @@ policy (armature, the PD's velocity target outside the jog, the torque-angle flo
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
-
-from . import baked
 
 
 @dataclass(frozen=True)
@@ -60,7 +55,7 @@ class BodyTune:
     # starts (Wrestler._arm_reseed; 2026-12-16): the girdle's lift held such arms at their stops. Off: the IK as before, to the bit
     arm_reseed: bool = False
     # the shoulder girdle placed from the hands' targets (sumo/girdle.py; 2026-12-14), where the body has one
-    # ($SUMO_GIRDLE builds it into both wrestlers). Off: held at rest, the body as without it
+    # (body.py builds it into every wrestler). Off: held at rest, the body as without it
     girdle: bool = False
     # the trunk joints' (lumbar, thoracic) PD: (stiffness x, damping x on top of kd_ratio x the raised stiffness). At
     # (1, 1) the trunk was a 1.9-2.3 Hz spring with a damping ratio ~0.2 under its 63 kg (full effort), wobbling 5-9 deg
@@ -69,31 +64,13 @@ class BodyTune:
     trunk_servo: tuple = (1.0, 1.0)
 
 
-# 2026-11-26's values (wrestler.py's own constants: ANGLE_SPEED, IK_MAX_STEP, KD_RATIO, EFFORT_FLOOR),
-# with the hands' and feet's slew opened to 15 m/s behind an 8 Hz two-pole filter
-PAST = BodyTune("past", target_speed=(15.0, 15.0, 15.0, 15.0, 1.5), filter_hz=8.0, aux_hz=None,
-                angle_speed=6.0, ik_step=0.15, kd_ratio=0.06, effort_floor=0.2, act_rise=1.0, act_fall=1.0)
-
 # The hip's envelope (2026-12-13, docs/hip_envelope.md) in place of one wider range: opening the hips everywhere
-# for the high shiko (hip_abd to 1.6, hip_rot to +-1.0, $SUMO_HIP_WIDE) was rolled back after probation
-# (runs/ab_queue/hip_wide: the rotation stop had been holding the stance leg). Its A/B
-# (runs/ab_queue/hip_envelope) kept it through probation; baked in 2026-12-14 (was $SUMO_HIP_ENVELOPE).
-# The elbows' swivel (2026-12-14, wrestler.A_SWIVEL): behind $SUMO_ELBOW_SWIVEL until its A/B decides.
-_ELBOW_SWIVEL = baked.get("SUMO_ELBOW_SWIVEL") not in ("", "0")
-# The legs' coupled solve (2026-12-14, Wrestler.plan LEG_TOL): behind $SUMO_LEG_IK until its A/B decides.
-_LEG_IK = baked.get("SUMO_LEG_IK") not in ("", "0")
-# The shoulder girdle (2026-12-14, sumo/girdle.py): behind $SUMO_GIRDLE until its A/B decides.
-_GIRDLE = baked.get("SUMO_GIRDLE") not in ("", "0")
-# the arms' re-seed (Wrestler._arm_reseed; docs/body_pipeline.md "The arms' re-seed")
-_ARM_RESEED = baked.get("SUMO_ARM_RESEED") not in ("", "0")
-# The neck's extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the
-# opponent from a deep crouch): behind $SUMO_NECK_EXT until the new body's A/B decides.
-_NECK_EXT = baked.get("SUMO_NECK_EXT") not in ("", "0")
-# the trunk's servo (2026-12-20; "kp,kd" multipliers, "0" off): baked straight in after an untrained check helped every
-# stage it touched (runs/probe/trunk_probe.json) and the user's call to skip the A/B
-_TRUNK = baked.get("SUMO_TRUNK_SERVO")
-_TRUNK_SERVO = (1.0, 1.0) if _TRUNK in ("", "0") else tuple(float(x) for x in _TRUNK.split(","))
-
+# for the high shiko (hip_abd to 1.6, hip_rot to +-1.0) was rolled back after probation (runs/ab_queue/hip_wide: the
+# rotation stop had been holding the stance leg); its A/B (runs/ab_queue/hip_envelope) kept it (2026-12-14).
+# The elbows' swivel, the legs' coupled solve and the shoulder girdle (2026-12-14), the arms' re-seed and the neck's
+# extension to 80 deg (2026-12-15, docs/body_audit.md: a human's is 70-85; 46 before, short of seeing the opponent
+# from a deep crouch) came with the new body (2026-12-16). The trunk's servo (2026-12-20): an untrained check helped
+# every stage it touched (runs/probe/trunk_probe.json).
 HUMAN = BodyTune(
     "human", target_speed=(15.0, 15.0, 15.0, 15.0, 15.0), filter_hz=18.0, aux_hz=18.0,
     angle_speed=30.0, ik_step=0.4,
@@ -109,12 +86,12 @@ HUMAN = BodyTune(
     reach_inset=0.005,
     hip_envelope=True,
     wide_caps=True,
-    elbow_swivel=_ELBOW_SWIVEL,
-    leg_ik=_LEG_IK,
-    girdle=_GIRDLE,
-    arm_reseed=_ARM_RESEED,
-    trunk_servo=_TRUNK_SERVO,
-    ranges={"neck_flex": (-1.40, 0.90)} if _NECK_EXT else {},
+    elbow_swivel=True,
+    leg_ik=True,
+    girdle=True,
+    arm_reseed=True,
+    trunk_servo=(2.0, 1.6),
+    ranges={"neck_flex": (-1.40, 0.90)},
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,

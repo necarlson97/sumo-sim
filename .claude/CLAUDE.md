@@ -580,8 +580,8 @@ and their Adam moments carried, `train.py _carry_adam`; the elbows' swivel, `A_S
 inert unless `BodyTune.elbow_swivel`, on since the new body's bake (2026-12-16): docs/body_pipeline.md "The elbows'
 swivel"). Actions are clipped to per-dim caps, +-1 but for the
 high shiko's (`wrestler.A_LO / A_HI`: feet up 2.2 and out 1.8, feet's yaw +-2, roll +-1.7, head sideways +-1.4,
-hip height down to `HEIGHT_MIN` 0.42), on the human body only (`BodyTune.wide_caps`): B's frozen policies ask past
-+-1 freely and keep +-1 and the 0.6 floor (docs/ceremonies.md "What the high shiko needs"). In the lab: hold F (or the right trigger) to take the forward command toward
+hip height down to `HEIGHT_MIN` 0.42), under `BodyTune.wide_caps` (HUMAN, both wrestlers; without it +-1 and the 0.6
+floor, as policies before 2026-12-12 were clipped: docs/ceremonies.md "What the high shiko needs"). In the lab: hold F (or the right trigger) to take the forward command toward
 c_top, `--cmd=2,0`; `walk_lab.py --eval --run`, `tune_gait.py --space jog`. Ghosts in the walk lab
 (G, `--ghosts=0`): where the gait sends each foot (discs) and hand (balls). The asked speed past
 1 m/s is compressed in the observation (`env.encode_vel`) and its two VecNormalize columns frozen
@@ -923,8 +923,8 @@ that doesn't import `sumo` should `import sumo` first. Measurements, and how to 
 job is throttled (per-core load; Windows 10 can't read the state back): `docs/cpu_cores.md`,
 `scripts\core_check.py`.
 Importing `sumo` also fills in the ladder's `$SUMO_*` switches (`runs/ab_queue/switches.json`; `sumo/__init__.py`) where the
-environment has none, so every probe, lab, showcase and gate replay sees the ladder's body and opponent (B's new body, its
-dummies) with nothing kept by hand; a variable already set wins, and `$SUMO_SWITCHES_FIXED=1` (the goldens, live.py's
+environment has none, so every probe, lab, showcase and gate replay sees the ladder's opponent (its dummies) and open
+experiments with nothing kept by hand; a variable already set wins, and `$SUMO_SWITCHES_FIXED=1` (the goldens, live.py's
 replays under a run's own switches, A/B arms) turns it off.
 Importing `sumo` also sets `OPENBLAS_NUM_THREADS=1` (unless already set) before numpy loads: OpenBLAS
 otherwise commits ~490 MB a process for 16 threads' buffers, ~12.5 GB over an A/B's 26 training
@@ -1042,8 +1042,11 @@ deadline). Run them through the A/B queue, `scripts\ab_queue.py` (`add SPEC`, `s
 background to hear the verdict, `run --dry`): one at a time in the order queued, several sessions each waiting on
 their own; it stops and relaunches the ladder, promotes, and keeps probation. The ladder's `$SUMO_*` switches
 live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads it); an arm may set the ones in `ab_queue.SWITCHES`.
-A switch that wins is baked in (its value made the code's, the env read removed) and listed in `stages.SWITCHES`, so
-older runs still replay with it off; none are set now (2026-12-11).
+A switch lives only while its A/B or probation is open. Once decided it is baked: its value made the code's and, in
+the same commit, the env read, the losing branch and its entry in `ab_queue.SWITCHES` deleted (the body's were,
+2026-12-22). Older runs then play under today's code; to replay one exactly, check out its run_info.json "commit"
+(train.py records it). `stages.SWITCHES` still keeps nine stage switches baked 2026-12-11 for older runs (to go the
+same way).
 Don't write new `runs/probe/open/*_ab_run.ps1` pipelines.
 
 ## Can the legs swing a run? (muscle limits)
@@ -1066,49 +1069,43 @@ A rounded sole was tried and removed (docs/experiments.md "Box sole or a rounded
 (filters, slews, IK, PD, effort, activation, muscle curves, MuJoCo damping) with its value now,
 the measured human one and its source. The rule: match a human sumo athlete where we can, and
 let no technical stage limit a movement a human could make; no special cases to lower a limit.
-The body's values are `sumo/body_tune.py`: `HUMAN` for wrestler A (and anything a current policy
-drives), `PAST` (the 2026-11-26 body) for wrestler B, whose frozen policies learned on it
-(`Wrestler.set_tune`, `SumoEnv` gives B `PAST`). The policy was moved there gradually by a schedule
-(`sumo/human.py`, `train.py --human`, a pacer and a ladder brake; 2026-11-26 to 2026-12-04, removed once
-done: git history, body_pipeline.md "The schedule"). A big change to the body under a trained policy
-is worth easing in the same way. Held tension (`stages.COCON_W`) and locked joints (`LOCK_*`, `lock_units`:
-a knee's straight stop carrying load, elbows hung straight; measured by
-`scripts\lock_check.py [--model Z | zero]`) are plain `Stage.posture_terms` costs (a wider free elbow angle,
-`$SUMO_ELBOW_BEND`, lost two A/Bs and was removed 2026-12-11). Wrestler A's hand targets are
-clamped to just inside the arm's reach (`BodyTune.reach_inset`, `Wrestler.set_action`; docs/body_pipeline.md
-"The reach clamp"): past reach the exploration noise moved nothing, so the policy parked its hands there. The IK (`Wrestler.plan`) re-bends a knee it had straightened once its foot target is back within reach
-(`_unlock_knees`, `KNEE_STRAIGHT` / `KNEE_REACH`; before 2026-12-13 such a leg stayed locked straight, the hips flipping:
-in the gate's episodes ~1 plan in 3000, 9 episodes gained vs 1 lost by the fix, untrained). With the girdle on, an arm folding a hand up past the face could jam at its elbow and shoulder stops ~16 cm off a reachable target for good; the arms' re-seed (`BodyTune.arm_reseed`, `Wrestler._arm_reseed`, the HUMAN tune; baked 2026-12-16, `$SUMO_ARM_RESEED=0` off) solves such an arm again from forward-folded seeds (docs/body_pipeline.md "The arms' re-seed"; `runs/swivel_bug/`). With `$SUMO_LEG_IK` (`BodyTune.leg_ik`,
-behind its A/B, runs/ab_queue/leg_ik) a plan that leaves a foot more than `LEG_TOL` (3 cm) off a target within reach is
-solved again with each leg's six joints together (`_legs_step`): the two blocks (place: hip flex / abd / knee; turn: hip
-rot / ankle) undid each other at the hip's stops, a deep squat's planted feet shaking ~8 cm a frame (docs/ceremonies.md
-"Two views merged"). (Colored exploration
-noise, `--noise-beta`, fell more untrained and was removed 2026-12-11.)
-The hips' rotation and abduction limits move with the hip's flexion and abduction (`sumo/hip_envelope.py`, `BodyTune.hip_envelope`,
-baked in 2026-12-14 after its A/B, every stage; docs/hip_envelope.md): the loaded stance leg keeps the old stiff ±0.7 rad rotation end, the
-lifted shiko leg opens to 57°; a capsule toe torque before each moving end, and the stretch pain's units (`stages.base.HIP_PAIN_W`, 0 for now).
-One wider fixed range lost the balance stages (runs/ab_queue/hip_wide); `scripts\hip_sweep.py` measures such changes untrained (`--stops`: what the stops carry).
-Girth: the default body sets part masses (de Leva shares) and capsule radii (`build`) apart, which came out at
-0.56-0.89 kg/L as a whole and 0.35-0.66 in the trunk (2026-12-14; flesh is ~1.0): fat trunks, shoulders spread
-wide, thin limbs, 10-19 kg heads. `$SUMO_DENSITY_GIRTH` (`sumo/body_density.py`; both wrestlers) builds each
-part from its mass at 1.0 kg/L instead (an athletic BMI-25 man plus the extra mass laid 52 / 33 / 15 % on trunk / legs
-/ arms; the trunk solved as its capsules' union, the arms' and thighs' overlap given back; ~22 ms a body): the median
-waist 166 -> 146 cm, belly 58 x 44 -> 52 x 37 cm, shoulder joints 3 cm inside the chest's side (`SHOULDER_IN`; 63 ->
-47 cm apart, 0.24-0.30 H over the roster, so a protracted girdle keeps the arm on the chest) with the hanging arms
-angled out round the belly (`rest_abduction`, Wrestler.q_nom: 12-33 deg, 1 cm clear), and in a leaning clinch arms get
-further round the belt (heavy pairs from none to a third of the half belt). `$SUMO_LONG_ARMS` (`body_density.ARM_K`
-1.13, through Long Reach's `ka` and hand box) brings the arm to Drillis & Contini's (shoulder to grip 0.59 -> 0.67 m at
-1.80 m). `$SUMO_GIRDLE` (`sumo/girdle.py`, `BodyTune.girdle`): an invisible collarbone per side turning about the
-sternoclavicular point (`girdle_elev` / `girdle_prot`, ~10 cm up, 9 forward), NOT in joint_list (obs, actions, muscles,
-mirror map unchanged; own PD motors after every other actuator), placed from the hand's target before the arm's IK (a
-rhythm lift with the arm's elevation, then on toward a target past the straight arm; set_action's reach clamp measures
-from that shoulder); B (PAST) holds it at 0. All three on: hands reach 15-19 cm further forward on every body
-(`runs/body_grid/`). check_mirror.py mirrors the girdle's state. The hand targets' range is centred on the new
-resting arm; `$SUMO_OLD_ARM_CENTRE` (test only) puts it back at the old 0.2 rad: untrained, no difference on the gates
-(33 vs 36 of 400 paired) but the arms pressed on the trunk 42% harder (`runs/probe/arm_centre/`), so the new one stays.
-`$SUMO_KEEP_HEIGHT` (`body.length_scale`): Leggy's / stumpy Low Centre's legs no longer change the height, the rest of the
-body scaling instead; `$SUMO_HIP_NARROW` (`body_density.HIP_HALF`, both wrestlers): hip joints at the human 0.10 H apart (the girth solve put them a thigh's radius + 3 cm out, 0.14-0.20 H, which hid the belt behind the thighs), the neutral hip abduction opened 3-6 deg so the feet (and the foot targets' centre) stand where they did (pelvis sites `stance_l/r`), and a wrestler's own two thighs don't collide (they overlap at the crotch as heavy thighs do; shins, knees and feet still collide); `$SUMO_CONE_LIMBS` (`sumo/limb_shape.py`, "1" A, "both" B too): thighs, shins and forearms as straight round cones (convex meshes plus a `<numeric>` per geom that `limb_shape.cone` reads; radii from ANSUR II fits, the thigh's hip end capped 1 cm inside the belt; shins and forearms weigh their cone at 1.0 kg/L, the trunk taking up the difference, thighs keep their mass, half their cone being inside the trunk's colliders; the replay sends a lathe "profile"; +5% env step; docs/body_audit.md "Tapered limbs"); `$SUMO_NECK_EXT`: the human body's neck extends to 80° (`body_tune.HUMAN.ranges`; docs/body_audit.md,
-`scripts\body_audit.py` measures a body against the human form). **Baked in 2026-12-16** (`sumo/baked.py`, after the run rung and drills_simple passed on them): these switches and `$SUMO_BELT_CLOTH` (1 cm of cloth over the belt), `$SUMO_BELLY_DEPTH` (1.2), `$SUMO_SHOULDER_DROP`, `$SUMO_ELBOW_SWIVEL`, `$SUMO_LEG_IK`, `$SUMO_GIRTH_B` (0: B keeps the old body) and the new body's crouch and shikiri tables (`crouch_postures_new_body.json`, `shikiri_postures_newbody3.json`) are the code's defaults: unset or empty is the new body, "0" turns one off. `runs.run_env` fills in a run's missing ones at their value before, so older runs replay on their own body (`baked.before`); `runs/ab_queue/switches.json` no longer lists them. **Soft bellies baked in 2026-12-19** the same way (after a 4-chunk probation on the ladder, docs/soft_belly.md): `$SUMO_SOFT_BELLY` ("1": A, and B with `$SUMO_B_NEW_BODY`; "0" off) and the shikiri table's default then `shikiri_postures_soft.json`. **The belly's knee baked in 2026-12-20** the same way (`$SUMO_BELLY_RMAX` 0.275,0.3, `body_density.belly_deepen`: past a radius of 0.275 m at 1.80 m the belly grows at 0.3 of its rate, smoothly, its back, width and bottom kept, so the deepest no longer rise past the chest: Konishiki 0.67 -> 0.59 m deep, BMI 60 and under untouched; res://girth_compare.tscn, docs/body_change_checklist.md), with its shikiri table `shikiri_postures_slope.json`. Every body (training, replays, labs, museum and scene exports, girth check) takes these from `sumo/baked.py` alone: never set a baked switch in a tool to get today's body.
+The body's values are `sumo/body_tune.py`'s `HUMAN`, both wrestlers' (B's since 2026-12-16, its dummies in
+`runs/dummies/new_body`, `stages.bout.find_policy`; the old B body, `PAST`, is in git history). The policy was moved there
+gradually by a schedule (`sumo/human.py`, `train.py --human`, a pacer and a ladder brake; 2026-11-26 to 2026-12-04, removed
+once done: git history, body_pipeline.md "The schedule"). A big change to the body under a trained policy is worth easing
+in the same way. Held tension (`stages.COCON_W`) and locked joints (`LOCK_*`, `lock_units`: a knee's straight stop
+carrying load, elbows hung straight; measured by `scripts\lock_check.py [--model Z | zero]`) are plain
+`Stage.posture_terms` costs. Hand targets are clamped to just inside the arm's reach (`BodyTune.reach_inset`,
+`Wrestler.set_action`; docs/body_pipeline.md "The reach clamp"): past reach the exploration noise moved nothing, so the
+policy parked its hands there. The IK (`Wrestler.plan`) re-bends a knee it had straightened once its foot target is back
+within reach (`_unlock_knees`, `KNEE_STRAIGHT` / `KNEE_REACH`); re-seeds an arm jammed at its elbow and shoulder stops
+from forward-folded seeds (`BodyTune.arm_reseed`, `Wrestler._arm_reseed`; docs/body_pipeline.md "The arms' re-seed");
+solves a leg whose foot is left more than `LEG_TOL` (3 cm) off a reachable target again with its six joints together
+(`BodyTune.leg_ik`, `_legs_step`; docs/ceremonies.md "Two views merged"); and caps each effector's error per pass
+(`wrestler.IK_CAP`, 5 cm). The hips' rotation and abduction limits move with the hip's flexion and abduction
+(`sumo/hip_envelope.py`, `BodyTune.hip_envelope`; docs/hip_envelope.md): the loaded stance leg keeps the stiff ±0.7 rad
+rotation end, the lifted shiko leg opens to 57°; one wider fixed range lost the balance stages (runs/ab_queue/hip_wide);
+`scripts\hip_sweep.py` measures such changes untrained. The trunk's PD is a human servo (`BodyTune.trunk_servo`).
+**Girth** (`sumo/body_density.py`): each part built from its mass at 1.0 kg/L (an athletic BMI-25 man plus the extra
+mass laid 52 / 33 / 15 % on trunk / legs / arms; the trunk solved as its capsules' union, the arms' and thighs' overlap
+given back; ~22 ms a body), where the old body set masses (de Leva) and radii (`build`) apart and came out at 0.56-0.89
+kg/L: the median waist 166 -> 146 cm; shoulder joints `SHOULDER_IN` 3 cm inside the chest's side at their own height,
+dropped to 0.806 H (`SHOULDER_Z`); the resting arm solved round the belly (`rest_arm`, Wrestler.q_nom); the arm at Drillis
+& Contini's length (`ARM_K` 1.13, through Long Reach's `ka` and hand box); hip joints at the human 0.10 H apart (`HIP_HALF`;
+the neutral hip abduction opened 3-6 deg so the feet stand where they did, pelvis sites `stance_l/r`; a wrestler's own
+thighs don't collide); the belly deepened with the BMI (`BELLY_DEPTH` 1.2) and eased past a knee (`BELLY_RMAX` 0.275,
+slope 0.3: Konishiki 0.67 -> 0.59 m deep; res://girth_compare.tscn); belly and chest as soft as their fat
+(`soft_tissue`, docs/soft_belly.md); 1 cm of cloth over the belt (`body.BELT_CLOTH`); Leggy's / Low Centre's legs a
+proportion, the stated height kept (`body.length_scale`). **Tapered limbs** (`sumo/limb_shape.py`): thighs, shins and
+forearms as straight round cones (convex meshes plus a `<numeric>` per geom that `limb_shape.cone` reads; radii from
+ANSUR II fits, the thigh's hip end capped 1 cm inside the belt; the replay sends a lathe "profile"; docs/body_audit.md
+"Tapered limbs"). **The girdle** (`sumo/girdle.py`, `BodyTune.girdle`): an invisible collarbone per side turning about
+the sternoclavicular point (`girdle_elev` / `girdle_prot`), NOT in joint_list (obs, actions, muscles, mirror map
+unchanged; own PD motors after every other actuator), placed from the hand's target before the arm's IK; hands reach
+15-19 cm further forward than on the old body (`runs/body_grid/`). The neck extends to 80° (`HUMAN.ranges`).
+`scripts\body_audit.py` measures the body against the human form (docs/body_audit.md). The crouch and shikiri tables
+are `data/crouch_postures.json` / `data/shikiri_postures.json`, the body's own (a new body's are built beside and moved
+over them). Every tool builds this body; there is no switch back to an old one (a checkout of an older commit is).
 After any body change, `docs/body_change_checklist.md` lists everything built or tuned on the body (tables, lab plans,
 helps, costs, viewer poses, checks) with how to rebuild and judge each.
 
@@ -1125,7 +1122,7 @@ make sure its milestones exist: they are what extraction reads. The montage itse
 them curves up to A's card; marks coloured pass / fail; "?" over the head for an ask the policy
 never heard; `-- --tick=passed_stand --task=run:lunge [--shot=F:\abs\out.png --at=S]`), playing
 `scripts\montage.py --all` replays (`runs/montage/<wrestler>/`, idempotent: records what's
-missing; pre-humanization policies run on `body_tune.PAST`): each task in situations, typical and
+missing): each task in situations, typical and
 the hardest draws a screening of 150 seeds found (hardest shove, furthest tip, fastest ask, ...), the
 ones a reference policy passed and failed, chips under the task tab, ↑ ↓ to switch.
 

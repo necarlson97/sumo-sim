@@ -1,4 +1,4 @@
-"""Tapered limbs (`$SUMO_CONE_LIMBS`, off by default): thighs, shins and forearms as straight round cones (the convex
+"""Tapered limbs (every wrestler's body since 2026-12-16): thighs, shins and forearms as straight round cones (the convex
 hull of a sphere at each end of the segment) rather than capsules, their radii from human measurements.
 
 The radii (2026-12-15, docs/body_audit.md "Tapered limbs"):
@@ -14,8 +14,7 @@ thigh widest at the buttock crease (ANSUR's thigh girth) would show, measured on
 Masses: shins and forearms weigh their cone at DENSITY (they overlap nothing), the trunk (pelvis, abdomen, chest, by
 their shares) taking up the difference so the whole body's mass stands; thighs keep the girth model's mass, as half or
 more of a thigh cone lies inside the pelvis and belly colliders (space the trunk's mass already fills). Inertia
-follows each cone's shape at its mass. Off ("" / "0"): capsules. "1": wrestler A only (B's frozen policies learned on
-capsules, as B keeps the PAST body); "both": B too.
+follows each cone's shape at its mass.
 
 In MuJoCo each cone is a convex mesh (`<mesh>` asset per wrestler and part, vertices in the limb body's frame, so
 the geom sits where the capsule did) plus a `<numeric name="{geom}_cone">` of (z joint end, z far end, r joint
@@ -25,13 +24,9 @@ end, r far end, the capsule radius it replaced): `cone(m, g)` reads it, so code 
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
 
-from . import baked, body_density
-
-_V = baked.get("SUMO_CONE_LIMBS")
 PARTS = ("thigh", "shin", "forearm")
 
 # log(girth m) = a + b log(height m) + c log(mass kg), ANSUR II men (rmse 0.03-0.04 in log)
@@ -45,10 +40,6 @@ MASS_PARTS = ("shin", "forearm")     # weighed by their cone; the thigh keeps it
 TRUNK = ("pelvis", "abdomen", "chest")
 THIGH_CLEAR = 0.01        # m: the thigh's side inside the belt's
 _RINGS, _AROUND = 6, 24   # the mesh: rings per end's hemisphere, points round each ring (facets within ~2 mm of the cone)
-
-
-def enabled(prefix: str) -> bool:
-    return _V not in ("", "0") and (prefix != "b_" or _V == "both" or body_density.B_NEW)
 
 
 def ansur_r(what: str, height: float, mass: float) -> float:

@@ -7,13 +7,17 @@ shoulder drop, IK-solved resting arm); keep it current when something new is bui
 
 Rules that hold for every item:
 
-- **Build under the new body's switches.** Until a body is baked, every tool below runs with its switches set
-  (`$SUMO_DENSITY_GIRTH`, `$SUMO_LONG_ARMS`, `$SUMO_GIRDLE`, `$SUMO_SHOULDER_DROP`, ...: `ab_queue.py switches` lists
-  the ladder's; an arm's are in its spec). A table built without them describes the old body.
-- **Write beside, swap after.** Write new tables next to the old (`data/shikiri_postures_dense.json`) and point the
-  switch at them (`$SUMO_SHIKIRI_TABLE`), so the old body keeps working until the bake.
-- **Wrestler B.** B's frozen policies learned on `body_tune.PAST`. Decide per item whether B gets the new body
-  (`$SUMO_GIRTH_B`, the shoulder drop's `both`, the girdle held at 0) and build B's side to match.
+- **Build under the change's switches.** While a body change is on trial it lives behind its `$SUMO_*` switches
+  (`ab_queue.py switches` lists the ladder's; an arm's are in its spec), and every tool below runs with them set. A
+  table built without them describes the body as it was.
+- **Write beside, swap after.** Write new tables next to the old (`data/shikiri_postures_<name>.json`) and point a
+  trial switch at them, so the body as it was keeps working until the bake.
+- **Bake by deleting.** Once decided, the switch's value becomes the code's and the switch goes: its env read, the
+  losing branch, its `ab_queue.SWITCHES` entry, the old table (the new one renamed over it), all in one commit with
+  the goldens rewritten. Older runs then play on today's body; one is replayed exactly by checking out its
+  run_info.json "commit".
+- **Wrestler B** is built as A (`body_tune.HUMAN`), its frozen policies in `runs/dummies/new_body`. A change to the
+  body changes B's too: check the drills' dummies still do their job (section 8).
 - **Judge by numbers and stills**, not by the tool finishing: each item says what to compare.
 
 Each item can go to its own session; they don't share files except where noted.
@@ -68,7 +72,8 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 - body hair patches (`body_hair.gd`, on back and upper-arm geoms), wraps (`wraps.gd`), skin jiggle zones (`skin.gd`)
 - picture banzuke, versus `--mode=stand`, interview (posed waist-up)
 - the training montage's replays (`scripts\montage.py --all`) play post-humanization policies on today's `HUMAN`
-  body: after a bake they would re-record on the new one (pre-humanization ones stay on `PAST`)
+  body: after a body change they re-record on it (pre-humanization policies on today's body too: the old one is in
+  git history)
 
 ## 6. Checks and tests
 
@@ -88,21 +93,22 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 
 ## 7. Bringing the policy onto it
 
-A big body change under a trained policy is eased in (docs/body_pipeline.md "The schedule"; the girth's blend,
-`$SUMO_DENSITY_GIRTH=0.5`) when it costs the policy; measure first which parts do (untrained, paired, leave one out:
+A big body change under a trained policy is eased in (docs/body_pipeline.md "The schedule"; the girth was once
+blended in halfway) when it costs the policy; measure first which parts do (untrained, paired, leave one out:
 `runs/probe/new_body_factors/run.py`, `analyze.py`). The new body (2026-12-15): phase 2 of its A/B failed on harm,
 but the leave-one-out found nothing worth ramping (full new body vs old pooled over five gate stages -0.9 +- 0.9
 points; narrow hips +3.3 and the neck +2.5 help, girth trades the run, -13, for the drills, +6), so every switch went
 on at full and the run rung was reopened as a detour from drills_advanced's policy (`runs/ladder.log` 19:13), held to
 train 20M steps before its gate may pass (`MIN_STEPS` in the rung's run dir, scripts/ladder.py), then re-gating
-upward. Bake once it holds: the switches' values made the code's, listed in `stages.SWITCHES`, the tables above
-swapped in, the goldens rewritten, docs/body_pipeline.md updated.
+upward. Baked 2026-12-22 (the rules at the top): the
+switches deleted, the tables swapped in, docs/body_pipeline.md updated.
 
 ## The new body's bake (2026-12-16)
 
 Baked once the run rung and drills_simple had passed on it (the user's call: drills_advanced was still in flux on the
-old body, so it was no yardstick): `sumo/baked.py` holds each former switch's value, now the code's (unset or empty:
-the new body; "0" off), and its value before, which `runs.run_env` fills in for older runs' replays. Checked: every
+old body, so it was no yardstick): `sumo/baked.py` held each former switch's value, now the code's (unset or empty:
+the new body; "0" off), and its value before, which `runs.run_env` filled in for older runs' replays (deleted
+2026-12-22 with the switches, section 8). Checked: every
 eval body built and stepped bit for bit the same as under the switches, and the old values the same as the code before
 with nothing set; goldens rewritten on it. Done before the bake: section 1's tables (crouch, newbody3 shikiri, museum);
 section 2's run starts (hands and forearms kept 5 mm outside the body); section 3's lab re-searches
@@ -125,14 +131,14 @@ trains on the video clips yet. The belt spots are another session's (B on the ne
 ## Soft bellies' bake (2026-12-19)
 
 `$SUMO_SOFT_BELLY` (belly and chest contacts as soft as each body's fat, `body_density.soft_tissue`) and its shikiri
-table (`data/shikiri_postures_soft.json`, the four heaviest grid bodies rebuilt) baked into `sumo/baked.py` after a
+table (`data/shikiri_postures_soft.json`, the four heaviest grid bodies rebuilt) baked after a
 4-chunk probation on the ladder (docs/soft_belly.md). A later body change that moves the belly's or chest's capsules, the
 body's mass split or `EXTRA_SHARE` changes their softness too (it is read off them): re-check the shikiri table's heavy
 cells and the lift lab.
 
 ## The belly's knee (2026-12-20)
 
-`$SUMO_BELLY_RMAX` 0.275,0.3 (`body_density.belly_deepen`), baked into `sumo/baked.py` straight away (the user's call:
+`$SUMO_BELLY_RMAX` 0.275,0.3 (`body_density.belly_deepen`), baked straight away (the user's call:
 a small change, only the heaviest bodies). A capsule's depth is its height, so the deepest bellies (BELLY_DEPTH 1.2)
 rose past the chest: Konishiki's (184 cm, 285 kg) 0.67 m deep, its top over his chest's axis (res://girth_compare.tscn,
 his side photo). Past a radius of 0.275 m (at 1.80 m) the belly grows at 0.3 of its rate, bending smoothly (a parabola over ±1.7 cm, `_smooth_max0`, exactly zero clear of it;
@@ -144,13 +150,18 @@ depth), an ellipsoid with its height eased (+9% MuJoCo step, +2% env step; the k
 Downstream: masses and BMI unchanged (segment masses come from height and weight alone); the belly's centre of mass
 moves back (Konishiki's abdomen ~4 cm, the whole body's under 1 cm), its fat layer thicker so its contact a little softer
 (solref 0.229 -> 0.24), the resting arms 1.5 deg less abducted. Rebuilt: the shikiri table's heavy cells
-(`data/shikiri_postures_slope.json`, its "how"): roster 302 / 376 held against 291 without the knee, the giant 5 -> 8.
+(now `data/shikiri_postures.json`, its "how"): roster 302 / 376 held against 291 without the knee, the giant 5 -> 8.
 Not rebuilt: the crouch table (posture.py's grid search doesn't reproduce its own heavy rows on the unchanged body, off
 by up to 0.6 rad of lean, so a rebuild would be noise). Regenerated: museum, scene and girth-check bodies.
 
 ## 8. Wrestler B and the old body
 
-B (drills' dummies, frozen stage opponents, the self-play pool) keeps `body_tune.PAST` while its frozen policies are
+**Done 2026-12-16 / 2026-12-22.** B's frozen policies were swapped for new-body ones (`runs/dummies/new_body`) on
+2026-12-16 and B built as A; on 2026-12-22 `PAST`, `$SUMO_B_NEW_BODY` and every baked body switch were deleted
+(goldens: the new code's defaults matched the old code under `SUMO_B_NEW_BODY=1` on all 109). What follows is how it
+was planned.
+
+B (drills' dummies, frozen stage opponents, the self-play pool) kept `body_tune.PAST` while its frozen policies were
 ones that learned on it. Once the policy is back to its old level on the new body (drills_advanced as before), swap
 B's frozen policies for new-body ones the policy learned, give B the new body (`$SUMO_GIRTH_B`, the shoulder drop's
 `both`, `$SUMO_CONE_LIMBS=both`, the girdle unheld), check each drill's dummy still does its job (a drill judged

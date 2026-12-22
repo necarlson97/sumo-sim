@@ -4,8 +4,7 @@ body-shape trait does to them.
 
     .venv\\Scripts\\python.exe scripts\\body_audit.py [--out runs\\body_audit\\NAME.json]
 
-Run it under the body's switches ($SUMO_DENSITY_GIRTH, $SUMO_LONG_ARMS, $SUMO_GIRDLE, $SUMO_SHOULDER_DROP) to
-measure that body. Each body stands straight (every joint at 0, the arms in their rest pose, Wrestler.q_nom) with the pelvis upright; lengths are in m
+It measures the code's body. Each body stands straight (every joint at 0, the arms in their rest pose, Wrestler.q_nom) with the pelvis upright; lengths are in m
 and as a share of the standing height H measured off the model (sole to the top of the head), which a trait like
 Leggy moves away from the body's stated height. docs/body_audit.md compares the numbers with the references.
 """
@@ -56,7 +55,7 @@ def geom_points_inside(m, d, gid, P):
         return ((L / s[:3]) ** 2).sum(1) < 1
     if t == mujoco.mjtGeom.mjGEOM_CYLINDER:
         return (L[:, 0] ** 2 + L[:, 1] ** 2 < s[0] ** 2) & (np.abs(L[:, 2]) < s[1])
-    e = limb_shape.ends(m, d, gid)          # a cone limb ($SUMO_CONE_LIMBS): its round cone, as spheres along it
+    e = limb_shape.ends(m, d, gid)          # a cone limb (limb_shape.py): its round cone, as spheres along it
     if e is not None:
         a, b, ra, rb = e
         ins = np.zeros(len(P), bool)

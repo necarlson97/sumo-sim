@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sumo import difficulty as diff_mod, roster, run_dirs, teacher as teacher_mod  # noqa: E402
 from sumo import stages as _stages  # noqa: E402
 from sumo.runs import env_now as _runs_env_now  # noqa: E402
+from sumo.runs import git_commit as _runs_git_commit  # noqa: E402
 from sumo.frozen_rms import freeze_obs_stats  # noqa: E402
 from sumo.env import (ACTOR_OBS_DIM, FROZEN_CMD_OBS, FROZEN_OBS, OBS_DIM, OBS_LAYOUT, OPP_PRESENT, OPPONENT_COLUMNS, layout_map,  # noqa: E402
                       saved_layout)
@@ -1113,9 +1114,11 @@ def main():
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
                    # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
                    "switches": _stages.switches_now(),
-                   # and the import-time $SUMO_* ones (body, IK, crouch table: runs.env_names; live.py
-                   # restarts itself under them)
+                   # and the import-time $SUMO_* ones (an open A/B's: runs.env_names; live.py restarts itself
+                   # under them)
                    "env": _runs_env_now(),
+                   # the code it trains on (a checkout of it replays the run on its own body: runs.git_commit)
+                   "commit": _runs_git_commit(),
                    # $SUMO_GAIT_SET, the gait's overrides it trained on (GaitParams.load; live.py applies them)
                    "gait_set": os.environ.get("SUMO_GAIT_SET", ""),
                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=1)

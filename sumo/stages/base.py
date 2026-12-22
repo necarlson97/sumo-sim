@@ -45,8 +45,7 @@ def shikiri_for(w) -> tuple[dict, float]:
     """(joint angles, pelvis pitch) of wrestler w's shikiri: its body's balanced one
     from data/shikiri_postures.json (sumo/shikiri.py, scripts/shikiri_lab.py: soles
     flat, fists just off the clay), else the old fixed SHIKIRI_POSE (on its toes and
-    fists, it rolls back onto the mawashi within ~1 s). SUMO_SHIKIRI_TABLE=none for
-    the old one."""
+    fists, it rolls back onto the mawashi within ~1 s) without a table."""
     from ..shikiri import shikiri_pose
     got = shikiri_pose(w)
     return got if got is not None else (SHIKIRI_POSE, SHIKIRI_PITCH)

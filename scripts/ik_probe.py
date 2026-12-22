@@ -1,6 +1,6 @@
 """Hand IK: how far wrestler A's arm IK leaves each hand from its target, in drills_advanced's strike and push
 episodes, unhelped, as the gate judges them (eval bodies, judging, the gate's seeds). For the IK error cap's A/B
-(`$SUMO_IK_CAP`, wrestler.IK_CAP; runs/ab_queue/ik_cap), but any model and switches.
+(wrestler.IK_CAP; runs/ab_queue/ik_cap), but any model and switches.
 
     .venv\\Scripts\\python.exe scripts\\ik_probe.py --model Z --json OUT [--n 12] [--types strike,push] [--procs 5]
 

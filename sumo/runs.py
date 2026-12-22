@@ -102,11 +102,12 @@ def policy_of(args) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ a run's process switches
-# The $SUMO_* switches the A/B queue sets on training processes (scripts/ab_queue.py SWITCHES: the
-# body's girth, arms and girdle, the leg IK, the elbows' swivel, the crouch table, ...) are read once,
-# at import, so a process that plays a run's policy (live.py) must be started with that run's own:
-# run_env() says which. train.py records them in run_info.json "env"; for runs from before that,
-# an A/B arm's come from its queue folder and a ladder run's from runs/ab_queue/switches.json.
+# The $SUMO_* switches the A/B queue sets on training processes (scripts/ab_queue.py SWITCHES: the ones an
+# open experiment tries) are read once, at import, so a process that plays a run's policy (live.py) must be
+# started with that run's own: run_env() says which. train.py records them in run_info.json "env"; for runs
+# from before that, an A/B arm's come from its queue folder and a ladder run's from runs/ab_queue/switches.json.
+# A switch that is decided is baked in and removed, so older runs then play under today's code (the body
+# included); replaying one exactly is a checkout of its run_info "commit".
 NOT_PLAYED = ("SUMO_ENVS_PER_PROC",)     # only shapes training's worker processes
 
 
@@ -121,27 +122,29 @@ def env_names() -> list[str]:
 
 
 def env_now(names=None) -> dict:
-    """This process's switches among `names` (env_names()), off ones ("" / "0") left out, but for the baked ones
-    (sumo/baked.py), each at its value here, "0" too (unset is on for them now)."""
-    from .baked import BAKED, get
+    """This process's switches among `names` (env_names()), off ones ("" / "0") left out."""
     names = env_names() if names is None else names
-    out = {k: os.environ[k] for k in names if k not in BAKED and os.environ.get(k, "") not in ("", "0")}
-    out.update({k: get(k) for k in BAKED if k in names})
-    return out
+    return {k: os.environ[k] for k in names if os.environ.get(k, "") not in ("", "0")}
 
 
-def _complete(d: dict, names, started: str | None = None) -> dict:
-    """A run's recorded switches in env_now's form: the baked ones it lacks (recorded before they were baked,
-    or "" / "0" dropped from the record) at their value before (sumo/baked.py `before`)."""
-    from .baked import BAKED, before
-    out = {k: str(v) for k, v in (d or {}).items()
-           if k in names and str(v) != "" and (k in BAKED or str(v) != "0")}
-    for k in BAKED:
-        if k in names and k not in out and k != "SUMO_GIRTH_B":
-            out[k] = before(k, out, started)
-    if "SUMO_GIRTH_B" in names and "SUMO_GIRTH_B" not in out:
-        out["SUMO_GIRTH_B"] = before("SUMO_GIRTH_B", out, started)
-    return out
+def git_commit() -> str:
+    """HEAD's commit, "+" after it when the working tree has changes to tracked files; "" outside git."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
+                              timeout=20, creationflags=flags).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,
+                               capture_output=True, text=True, timeout=20, creationflags=flags).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return head + ("+" if head and dirty else "")
+
+
+def _complete(d: dict, names) -> dict:
+    """A run's recorded switches in env_now's form: today's (`names`) that are on."""
+    return {k: str(v) for k, v in (d or {}).items() if k in names and str(v) not in ("", "0")}
 
 
 def _read_json(path):
@@ -157,7 +160,7 @@ def run_env(run: str, names=None) -> dict:
     names = env_names() if names is None else names
     d = run_dirs.path(run)
     info = _read_json(os.path.join(d, "run_info.json")) or {}
-    keep = lambda rec: _complete(rec, names, info.get("started"))
+    keep = lambda rec: _complete(rec, names)
     if "env" in info:
         return keep(info["env"])
     q = os.path.join(RUNS, "ab_queue")
@@ -176,6 +179,5 @@ def run_env(run: str, names=None) -> dict:
                             out[k] = str(v)
                     return keep(out)
     if os.path.dirname(os.path.abspath(d)) == os.path.abspath(run_dirs.LIVE):   # a ladder run, today's
-        from .baked import BAKED            # (switches.json leaves the baked ones out: today's values)
-        return keep({**{k: v[0] for k, v in BAKED.items()}, **(_read_json(os.path.join(q, "switches.json")) or {})})
+        return keep(_read_json(os.path.join(q, "switches.json")) or {})
     return keep({})

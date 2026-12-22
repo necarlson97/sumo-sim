@@ -23,7 +23,7 @@ from .athlete import (FEEL_NOISE, LATE_FIELDS, OPP_PRIVATE_FIELDS, OPP_PUBLIC_FI
 from .config import SimConfig
 from .dohyo import out_past
 from .kimarite import ARM, FOOT, HAND, HEAD, LEG, MAWASHI, TORSO, FinishTracker, _part
-from .body_tune import PAST, joint_damping
+from .body_tune import joint_damping
 from .hip_envelope import JOINTS as HIP_ENV_JOINTS
 from .strikes import StrikeTracker
 from .wrestler import A_GAIT, N_ACTIONS, Wrestler
@@ -633,13 +633,12 @@ class SumoEnv(gym.Env):
         # mannequin's sole friction); every reset starts from the built model's
         self._geom_friction0 = m.geom_friction.copy()
         self._geom_priority0 = m.geom_priority.copy()
-        # the bodies' tunes (sumo/body_tune.py): A the human body, B the past one its frozen policies
-        # learned on, with their joints' damping (a stage may put B on another for an episode:
-        # set_tune; every reset puts it back, `_tune0`)
+        # the bodies' tunes (sumo/body_tune.py): both the human body, with their joints' damping (a stage
+        # may put B on another for an episode: set_tune; every reset puts it back, `_tune0`)
         self._dof_damping0 = m.dof_damping.copy()      # (body.py's, before any tune's)
         self._jnt_range0 = m.jnt_range.copy()          # (likewise)
         for i, w in enumerate(self.wrestlers):
-            self.set_tune(i, PAST if i > 0 and not body_density.B_NEW else w.tune)   # ($SUMO_B_NEW_BODY: B as A)
+            self.set_tune(i, w.tune)
         self._tune0 = [w.tune for w in self.wrestlers]
         # touch block: per wrestler, the opponent's force on (head and trunk, limbs),
         # summed over the control step's physics steps; geom / body -> which of the two
@@ -1562,7 +1561,7 @@ class SumoEnv(gym.Env):
             t = m.geom_type[g]
             if t in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_SPHERE):
                 caps.append((int(g), cls))
-            elif limb_shape.cone(m, int(g)) is not None:      # a tapered limb ($SUMO_CONE_LIMBS)
+            elif limb_shape.cone(m, int(g)) is not None:      # a tapered limb (limb_shape.py)
                 cones.append((int(m.geom_bodyid[g]), *limb_shape.cone(m, int(g))[:4], cls))
             else:
                 assert t == mujoco.mjtGeom.mjGEOM_BOX, m.geom(int(g)).name
@@ -1851,7 +1850,7 @@ class SumoEnv(gym.Env):
         start = com - u * 2.0            # well outside the body, coming in along the push
         best, region = np.inf, 1
         for g in np.flatnonzero(m.geom_bodyid == b):
-            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb ($SUMO_CONE_LIMBS)
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:          # a tapered limb (limb_shape.py)
                 dist = mujoco.mj_rayMesh(m, d, int(g), start, u)
             else:
                 dist = mujoco.mju_rayGeom(d.geom_xpos[g], d.geom_xmat[g], m.geom_size[g], start, u, m.geom_type[g])

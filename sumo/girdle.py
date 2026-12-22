@@ -1,6 +1,6 @@
 """The shoulder girdle: the shoulder joint carried on a collarbone that turns about the
 sternoclavicular point, so the shoulder itself can move forward / back and up / down
-($SUMO_GIRDLE, off by default).
+(every wrestler's body since 2026-12-16).
 
 Without it the arm hangs from a point fixed to the chest, so a hand gets only as far as
 the arm's length from there; a person's shoulder blade slides ~8-10 cm forward reaching
@@ -21,18 +21,13 @@ the arm's length from there; a person's shoulder blade slides ~8-10 cm forward r
   SLACK, as far as the limits allow. Wrestler.plan solves it before the arm's IK, which
   then runs as before from the moved shoulder; set_action's reach clamp measures from
   the shoulder solve() gives the asked target.
-- Wrestler B (body_tune.PAST, `BodyTune.girdle` off) holds its girdle at 0.
+- A body tune with `BodyTune.girdle` off holds it at 0.
 """
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
-
-from . import baked
-
-ENABLED = baked.get("SUMO_GIRDLE") not in ("", "0")
 
 # the sternoclavicular point in the chest body's frame, left side (y mirrored on the right),
 # for a 1.80 m body: ahead of the shoulder joint (the collarbone runs ~20 deg back from the

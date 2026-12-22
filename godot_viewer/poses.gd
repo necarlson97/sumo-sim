@@ -144,7 +144,7 @@ static func names() -> Array:
 	return table().keys()
 
 
-## The collarbone (sumo/girdle.py, $SUMO_GIRDLE): "clavicle" / "clavicle_l" / "clavicle_r" is
+## The collarbone (sumo/girdle.py): "clavicle" / "clavicle_l" / "clavicle_r" is
 ## Vector3(lift, forward, 0) in degrees: the shoulder joint swung about the sternoclavicular
 ## point, up (girdle_elev) and forward (girdle_prot), within girdle.RANGE. The upper arm's
 ## angles are then in the collarbone's frame, as in the physics. add_clavicles() puts the

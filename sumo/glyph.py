@@ -47,7 +47,7 @@ def front_capsules(a: Athlete) -> list[list[float]]:
             ends, r = (pos + e, pos - e), size[0]
         elif t == mujoco.mjtGeom.mjGEOM_SPHERE:
             ends, r = (pos, pos), size[0]
-        elif t == mujoco.mjtGeom.mjGEOM_MESH:        # a tapered limb ($SUMO_CONE_LIMBS): its axis, mean radius
+        elif t == mujoco.mjtGeom.mjGEOM_MESH:        # a tapered limb (limb_shape.py): its axis, mean radius
             from sumo import limb_shape
             e = limb_shape.ends(m, d, g)
             if e is None:

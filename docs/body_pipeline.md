@@ -7,14 +7,15 @@ schedule that moved the trained policy from the one to the other.
 **Now (2026-12-04):** the schedule reached its end (H 1.08) and was taken out of the code. The
 human body is baked in: `sumo/body_tune.py` `HUMAN` (filter, slews, IK step, PD gains, muscle top
 speeds and peaks, activation, joint damping) for every wrestler A, `PAST` (the 2026-11-26 body)
-for wrestler B, whose frozen policies learned on it; the cocontraction and locks costs are plain
+for wrestler B, whose frozen policies learned on it (until 2026-12-16: B is built as A since, and `PAST` was deleted
+2026-12-22); the cocontraction and locks costs are plain
 `Stage.posture_terms` terms with constant weights (`stages.COCON_W`, `LOCK_*`, `lock_units`).
 Baked values matched the schedule at H 1.08 to float rounding (8 stages, the live policy, step by
 step). The sections below on the schedule, its pacing and its code are its history: `sumo/human.py`,
 `train.py --human`, `ladder.py`'s brake and `runs/_live/<wrestler>_human.json` are in git before
 that date.
 
-**The new body (2026-12-16):** girth from mass at flesh density, a deeper belly, 1 cm of belt cloth, the arm's human length, a collarbone (the girdle), shoulders dropped, hips narrowed, tapered limbs, the stated height kept, the neck to 80 deg, the elbows' swivel and the legs' coupled IK, with the crouch and shikiri tables built on it, are baked in for wrestler A (`sumo/baked.py`: each former `$SUMO_*` switch's value is the code's, "0" turns one off, older runs replay at their own; docs/body_change_checklist.md). B keeps `PAST` and the old girth until its swap (the checklist's section 8).
+**The new body (2026-12-16):** girth from mass at flesh density, a deeper belly, 1 cm of belt cloth, the arm's human length, a collarbone (the girdle), shoulders dropped, hips narrowed, tapered limbs, the stated height kept, the neck to 80 deg, the elbows' swivel and the legs' coupled IK, with the crouch and shikiri tables built on it, are baked in for both wrestlers (B since its swap, 2026-12-16). Since 2026-12-22 the switches that brought them in are gone from the code (docs/body_change_checklist.md, the rules at its top): older runs play on today's body, and one is replayed exactly by checking out its run_info.json "commit".
 
 **The rule** (2026-11-26):
 - Where we can, match a human sumo athlete: the model must manage anything one can.
@@ -31,8 +32,7 @@ before leaning on it.
 ## The reach clamp (2026-12-05)
 
 Wrestler A's hand targets are clamped to within the arm's reach less `BodyTune.reach_inset` (5 mm on
-`HUMAN`), measured from the shoulder as the last IK pass left it (`Wrestler.set_action`; `PAST`, wrestler
-B, unclamped). Why: a target past reach gives a dead straight elbow whatever the action does, and there
+`HUMAN`), measured from the shoulder as the last IK pass left it (`Wrestler.set_action`). Why: a target past reach gives a dead straight elbow whatever the action does, and there
 the policy's exploration noise (~11-13 cm a hand a step per axis) moves nothing. The H 1.08 policy hung its
 hands ~20 cm past reach standing, walking and rising, elbows within 3 deg of straight 70-95% of the time.
 A cost on straight elbows moved nothing (no nearby action was cheaper); a cost on the overreach, at 0.02 a
@@ -59,7 +59,7 @@ out and up, - in. `Wrestler._swivel_step` moves it there in the nullspace of the
 took it out of the nullspace and the hand missed by up to 20 cm. So the shoulder's rotation range (+-1.2 rad)
 bounds the swivel: with the hand high and back, the elbow can't hang down. `BodyTune.elbow_swivel` switches
 it on (`HUMAN`, on since the new body's bake, 2026-12-16); off, the dims do nothing and the IK is as before
-to the bit (`PAST`, wrestler B, always). Policies saved 37 wide load with zero rows for the two dims: elbows
+to the bit. Policies saved 37 wide load with zero rows for the two dims: elbows
 down. Untrained, on the live policy (snapshot 2026-12-13, so every swivel 0): in helped strikes the elbows sat over
 the shoulders 17% of wind-up steps against 32% and 32% of drive steps against 41%; strike_lab won 18 of 30 against
 17, with 101 counted blows against 87 (median travel 0.27 m against 0.17); the drills_advanced gate's episodes
@@ -79,8 +79,7 @@ none reaching, the plan stands. Keeping any solve that came nearer reshuffled ar
 arm's reach and switched between far-apart solves plan to plan (82 re-seeds in one episode). It fires on ~0.2-0.5%
 of the live policy's plans, ~0.3% of the run time. Untrained (drills_advanced snapshot 2026-12-16, the gates of nine
 stages, 650 paired episodes, `runs/probe/arm_reseed`): 2 gained, none lost, 169 episodes re-seeded. Baked in the same
-day without an A/B (`sumo/baked.py` `SUMO_ARM_RESEED`, "0" turns it off; runs from before it replay without): on the
-`HUMAN` tune (wrestler A, and B where it is built on the new body), never on `PAST`.
+day without an A/B (`BodyTune.arm_reseed`, on in `HUMAN`, both wrestlers).
 
 ## The IK's error cap (2026-12-20)
 
@@ -93,7 +92,7 @@ cut the IK's miss by 6.9 cm but lost drills_advanced 0 vs 12: the policy had use
 see-saw for its strike wind-ups. The user chose to continue from the capped arm rather than ease it in (swapped in as
 the live policy 2026-12-19, the old one archived as `runs/median_drills_advanced_v19`); drills_advanced's eval went
 0.30 -> 0.39 over the next chunks and the head cap's probation on top of it was kept. Baked in 2026-12-20
-(`sumo/baked.py` `SUMO_IK_CAP`, "0" uncapped): runs from before it replay uncapped, on both wrestlers' tunes.
+(`wrestler.IK_CAP`), on both wrestlers.
 
 ## The trunk's servo (2026-12-20)
 
@@ -110,12 +109,11 @@ stiffness ~4.8 kN/m on ~20 kg, damping ~314 N s/m: Moorhouse & Granata 2005 [Abs
 smoothing the policy's targets each closed little; the trunk's damping did most.
 
 `BodyTune.trunk_servo` (stiffness x, damping x on top of `kd_ratio` x the raised stiffness) on the lumbar and thoracic
-joints (`Wrestler.set_tune`: `kp_full`, `_kd_k`): `HUMAN` (2, 1.6), ~2.7-3.2 Hz at a ratio ~0.45; `PAST` (1, 1). In the
+joints (`Wrestler.set_tune`: `kp_full`, `_kd_k`): `HUMAN` (2, 1.6), ~2.7-3.2 Hz at a ratio ~0.45 (the body before, (1, 1)). In the
 rig the trunk's error 11 -> 7 deg, the hand's gap from the trunk 15 -> 11 cm. Untrained (`runs/probe/trunk_probe.json`,
 the 2026-12-19 policy, 120 gate-like episodes a stage, paired): drills_advanced 0.33 -> 0.39 (17 gained, 9 lost), run
 0.62 -> 0.70 (23 / 13), recover 0.66 -> 0.66 (7 / 7), pooled 47 / 29 (p 0.05); damping x2.2 alone pooled 42 / 24.
-Baked in without an A/B (the user's call: no harm untrained): `sumo/baked.py` `SUMO_TRUNK_SERVO` ("kp,kd", "0" off; runs
-from before it replay without). Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
+Baked in without an A/B (the user's call: no harm untrained): `HUMAN.trunk_servo`. Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
 posture tables are static and a stiffer, better damped trunk only holds them better.
 
 ## The pipeline (policy 50 Hz, physics 200 Hz)
