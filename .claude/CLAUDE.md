@@ -113,7 +113,7 @@ the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when
 2026-12-21's replays, rows' "hold" / "legs": a bar under it, the drop meter (the share not carried over the last
 1 s against `drop_share`; full: dropped), mint going to coral as it fills (`meter_bar.gdshader`), "18 kg on A's legs" (`legs_ground`) with a disc where B rests on them,
 "hold 0.8 of 1.5 s"; each gauge's solid line the running mean the rule judges against its dotted one, B's fill split
-into clay and, stacked in a pale A's colour, A's legs; a **hold ring** of `goal_r` at the goal filling as the hold runs,
+into clay and, stacked in a pale A's colour, A's legs; under A's % a short capsule bar (`meter_bar.gdshader`; rows' "belly", from 2026-12-22): the share of B's weight A's trunk holds up, dotted at `belly_cap`; a **hold ring** of `goal_r` at the goal filling as the hold runs,
 mint when passed, a coral flash on a break, `--carry-hold=0`; older replays: coral with "feet down 0.4 / 1.0 s"). The
 dummy's jolts (`carry_jolt`) are the replay's "pushes" (`Stage.outside_forces`, no bruise), so the gyoji's staff, else
 an arrow, gives them (choking up on it, poking up to 50 deg off the push's line, or standing out past the bales where

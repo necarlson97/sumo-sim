@@ -27,6 +27,9 @@ extends Node3D
 ## `drop_share`) against `drop_share` (dropped there, if B touches the clay); and B's fill splits into what
 ## the clay bears and, stacked on it in a pale A's colour (CarryMarks.legs_colour), what A's shins and feet bear
 ## (rows' "legs": counted as on the clay, never as carried).
+## From 2026-12-22's replays (rows' "belly"), a short capsule bar under A's % (meter_bar.gdshader): the share of B's
+## weight A's trunk (belt, belly, chest) holds up, 0 .. all of it, in A's colour, a dotted line at meta "belly_cap"
+## (where the belly pay is full: no more past it).
 
 const Style = preload("res://style.gd")
 const CarryMarks = preload("res://carry_marks.gd")
@@ -36,6 +39,8 @@ const BESIDE := 0.08          # m between the head's side and the art's
 const UP := -0.04             # m the art's centre sits over the head's centre (under the grip icons)
 const EASE := 0.12            # s: the raw and assist shares follow over about this long
 const LIFT_MARK := 0.6
+const BELLY := Vector2(0.2, 0.05)   # m: the belly bar
+const BELLY_BORDER := 0.008
 const EMPTY := 0.9            # the empty weight: ink this far toward paper (paler than the grey dummy)
 
 var dt := 0.02
@@ -50,7 +55,9 @@ var _carry := false       # the carry rung's rows (see above)
 var _judged := false      # ... with "hold" rows: the judged means as the gauges' lines
 var _drop_share := -1.0
 var _cvals: Array = []
-var _meta: Dictionary = {}    # carry, per frame [A fill, A line, B clay, B on A's legs, B line]
+var _meta: Dictionary = {}    # carry, per frame [A fill, A line, B clay, B on A's legs, B line, belly]
+var _belly: MeshInstance3D
+var _belly_mat: ShaderMaterial
 
 
 ## False if the replay has no lift carry rows (then nothing is built).
@@ -116,6 +123,24 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 		l.outline_render_priority = 11
 		add_child(l)
 		_labels.append(l)
+	if _carry and rows.any(func(r): return r is Dictionary and r.has("belly")):
+		_belly_mat = ShaderMaterial.new()
+		_belly_mat.shader = preload("res://meter_bar.gdshader")
+		_belly_mat.set_shader_parameter("size", BELLY)
+		_belly_mat.set_shader_parameter("border", BELLY_BORDER)
+		_belly_mat.set_shader_parameter("ink", Style.INK)
+		_belly_mat.set_shader_parameter("paper", empty)
+		_belly_mat.set_shader_parameter("fill_color", a_colour)
+		_belly_mat.set_shader_parameter("mark", float(_meta.get("belly_cap", -1.0)))
+		_belly_mat.render_priority = 12
+		var bq := QuadMesh.new()
+		bq.size = BELLY
+		_belly = MeshInstance3D.new()
+		_belly.mesh = bq
+		_belly.material_override = _belly_mat
+		_belly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_belly.extra_cull_margin = 1.0
+		add_child(_belly)
 	return true
 
 
@@ -127,7 +152,8 @@ func _ease_carry(rows: Array, a: float) -> void:
 	var mine := 0.0
 	var legs := 0.0
 	var seen := false
-	var last := [0.0, -1.0, 1.0, 0.0, -1.0]
+	var belly := -1.0
+	var last := [0.0, -1.0, 1.0, 0.0, -1.0, 0.0]
 	for r in rows:
 		if r is Dictionary and r.has("carry"):
 			var c: Array = r["carry"]
@@ -140,11 +166,13 @@ func _ease_carry(rows: Array, a: float) -> void:
 			feet += (1.0 - float(c[0]) - feet) * a
 			mine += (float(c[1]) - mine) * a
 			legs += (lg - legs) * a
+			var bl := float(r["belly"][0]) if r.has("belly") else 0.0
+			belly = bl if belly < 0.0 else belly + (bl - belly) * a
 			var f := clampf(feet, 0.0, 1.0)
 			var on_legs := clampf(legs, 0.0, f)
 			var a_line := float(r["hold"][0]) if r.has("hold") else -1.0
 			var b_line := clampf(float(r["kg"][1]) * _drop_share, 0.0, 1.0) if _judged and r.has("kg") else -1.0
-			last = [clampf(mine, 0.0, 1.0), a_line, f - on_legs, on_legs, b_line]
+			last = [clampf(mine, 0.0, 1.0), a_line, f - on_legs, on_legs, b_line, clampf(belly, 0.0, 1.0)]
 		_cvals.append(last.duplicate())
 
 
@@ -204,3 +232,6 @@ func update(t: float) -> void:
 		var l: Label3D = _labels[i]
 		l.text = "%d%%" % roundi(100.0 * shown)
 		l.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03)
+		if i == 0 and _belly:
+			_belly.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03 + 0.06 + 0.5 * BELLY.y)
+			_belly_mat.set_shader_parameter("fill", float(v[5]))

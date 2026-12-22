@@ -758,7 +758,7 @@ class Carry(OpponentStage):
         (the release help acted), type, and "carry" {b_kg: B's own mass, w: the share of it it weighs
         (carry_weight), mark: the carried share the hold at the goal needs, drop_share, drop_dwell, goal (world
         xy; sumo/replay.py turns it to Godot's [x, z]), goal_r, hold_s, hold_mean_s, drop (a drop episode: no
-        hold)}: the viewer's weight gauges, kg label and hold ring (weight_gauge.gd, carry_marks.gd)."""
+        hold), belly_cap}: the viewer's weight gauges, kg label and hold ring (weight_gauge.gd, carry_marks.gd)."""
         m, B = env.model, env.opp
         return {"helped": bool(getattr(self, "_helped", False)), "type": self.ep_type,
                 "b_head": int(B.b["head"]), "b_pelvis": int(B.b["pelvis"]), "a_head": int(env.me.b["head"]),
@@ -768,7 +768,7 @@ class Carry(OpponentStage):
                           "drop_share": self.drop_share, "drop_dwell": self.drop_dwell,
                           "goal": [round(float(v), 4) for v in self._goal[:2]], "goal_r": self.goal_r,
                           "hold_s": self.hold_s, "hold_mean_s": self.hold_mean_s, "hold_clear": self.hold_clear,
-                          "drop": bool(self._drop)}}
+                          "drop": bool(self._drop), "belly_cap": self.belly_cap}}
 
     def help_row(self, env):
         """This frame's "carry" [carried, carried, 0, 0] (weight_gauge.gd's lift row: no assist, no raw
@@ -778,9 +778,11 @@ class Carry(OpponentStage):
         "legs" [kg B rests on A's shins and feet (counted as on the clay), where (world xyz; replay.py: Godot's)]
         when over 0.5 kg, and "bal" [k, x, y, x_a, y_a, hull x0, y0, ...] (_balance: k x leg past the soles, the
         pair's and A's own extrapolated centre of mass and the loaded soles' convex hull, world xy; sumo/replay.py
-        turns them into Godot's [x, z]), for weight_gauge.gd and carry_marks.gd."""
+        turns them into Godot's [x, z]), and "belly" [the share of B's weight A's trunk holds up: what the belly
+        pay is on, full at belly_cap], for weight_gauge.gd and carry_marks.gd."""
         weight, borne = self._borne(env)
         carried = round(borne / max(weight, 1e-6), 3)
+        belly = self._on_trunk(env, set(np.asarray(env.opp.geoms).tolist())) / max(weight, 1e-6)
         legs, at = (self._on_low_legs(env, set(np.asarray(env.opp.geoms).tolist()), where=True)
                     if self.legs_ground else (0.0, None))
         bal = self._balance(env, borne, mine=True)
@@ -789,6 +791,7 @@ class Carry(OpponentStage):
         return {"carry": [carried, carried, 0.0, 0.0],
                 "kg": [round(borne / 9.81, 1), round(min(self._low_t / self.drop_dwell, 1.0), 3)],
                 "hold": [round(self._carr_mean, 3), round(held, 3)],
+                "belly": [round(float(belly), 3)],
                 **({"legs": [round(legs / 9.81, 1), *[round(float(v), 4) for v in at]]}
                    if at is not None and legs / 9.81 > 0.5 else {}),
                 "bal": [round(float(bal["k"]), 3), *[round(float(v), 4) for p in [bal["x"], bal["x_a"], *hull] for v in p]]}
