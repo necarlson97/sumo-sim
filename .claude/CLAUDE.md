@@ -348,7 +348,7 @@ venue.gd `sun_dir()`, a flat tone under the horizon; the cloud is `parts/cloud_l
 two-tone near-white metaballs in the stable's hue (~20 m, sizes varied) 10 m under the floor, wavering and drifting with the wind,
 out past the far peak's band so they cover its foot, `cloud_balls.gdshader`); twisters (`parts/twisters.gd`: incense threads
 in the shader's twist mode, two strands wound round each other, orbiting the venue slowly); the far peak from
-`scriptsar_islands.py --stable wind_walkers --summit --peak-power 1.0 --below-deg 10` (the map's highest
+`scripts\far_islands.py --stable wind_walkers --summit --peak-power 1.0 --below-deg 10` (the map's highest
 point, cloud at 5000 m, its own massif left out; far_islands.gd greens its foot and tucks it into the cloud); `parts/cairn.gd` (cairn, a dozen small ones, and a
 signpost to every other hall by map bearing), `parts/hawks.gd`, `parts/lens_flare.gd` (octagonal ghosts along sun-centre, hidden when the
 depth says the sun is covered; `--flare=0`), snowflakes (drifting_ash.gd `upwind`, `corner`) and wind streaks
@@ -381,7 +381,7 @@ lamps here) lie faint while the wrestlers' keep full depth.
 The sea lab, `res://sea_lab.tscn` (`sea_lab.gd`, a bare venue: Tide Hall's `calm_sea.gd`,
 sky and light round one square pillar, `sea_lab_pillar.gd`, on a real-time clock), is for A/B-ing
 the water's surface and the underwater look: `-- [--sea-set=k=v;...] [--under-set=k=v;...]
-[--shot=F:bs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`; drag orbit, middle-drag
+[--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`; drag orbit, middle-drag
 pan, wheel zoom, U dives / surfaces, space pause, `[ ]` speed, R resets the camera.
 
 The kimarite museum is a second scene in the same project: append
@@ -596,7 +596,7 @@ convergence/`--patience`, `--restarts N` for BIPOP restarts, `--minutes`/`--max-
 probes and never writes `data/gait_params.json` by default.
 On the human-goal body (H 1.0) the scripted gait alone no longer stands (passive damping, gains and the
 damping ratio each sink it; docs/experiments.md "What keeps the run slow on the human body?"), so
-tune the jog with the policy in the loop: `scripts	une_gait_policy.py --name N [--seeds 12] [--gens 25]
+tune the jog with the policy in the loop: `scripts\tune_gait_policy.py --name N [--seeds 12] [--gens 25]
 [--workers 6]` (CMA-ES over tune_gait.py's JOG_SPACE, each candidate scored by the frozen humanized
 policy's run rung episodes: success + hold speed / asked; `runs/gait_tune_policy/<name>/`), then
 `--validate --seed0 1000` on fresh seeds, and `--write` to merge best.json into data/gait_params.json
@@ -671,7 +671,9 @@ until then a counter bottom left sums its "train" "reward" up to the clock.
 Each wrestler (props aside) has the viewer's body-only stat card in the cell, A left, B right,
 fitted to its height, off by default (hard to read at grid size): C toggles them, `--cards=body` starts with them on.
 `-- --replays=F:\abs\a.json,F:\abs\b.json` or `-- --dir=F:\abs\dir [--match=*_hiki_*.json]`
-(comma-separated globs, sorted by name), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
+(comma-separated globs, sorted by path; a glob with a `/` matches the path under `--dir`, so `--match=*/w100_*.json`
+takes every subfolder's, and `--recurse` makes name-only globs search subfolders too; such cells are labelled
+`sub/name`), `[--cols=N]` (default: biggest cells), `[--shrink=K]`
 (cells at 1/K resolution), `[--page=N [--start-page=K]]` (N at a time, 6 by default, rounded up to whole rows when `--cols` is given: 8 for 4 cols, 10 for 5; cells sized to the page's;
 PgDn / PgUp, Home / End step pages, only the page's replays loaded), `[--fx=icons,sagari]` (the default; add `dust`, `skin`, `gyoji`, or
 `all`, which is ~11 fps at 24 cells against a steady 60), one camera for all with the usual
@@ -806,7 +808,7 @@ starts on one in any scene, `--face-scale=K` their size over the 3D art's frame,
 (`scripts\ukiyoe_face3d.py` exports them to `assets/ukiyoe_face/`), pupils looking at the other head, the portrait brows
 moved by effort, balance, stamina, hits and the result (kept 12 px over their eye's top edge, `brow_clear`; the outer part
 stretched so they run 1.25 eye widths outward, `--brow-run=K`), and the noses sheet's front noses (`fr`, a wrestler's own set or their build's).
-`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a kakejiku, arrows / space roll it up and unroll the next wrestler's, `--flat` the plain card).
+`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a loose curl, the arrows / space curl it up and away while the next wrestler's rises from below and uncurls upward behind it, `--flat` the plain card).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
 `head` circles and `chin`s), heads and faces never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
@@ -840,7 +842,7 @@ activator-inhibitor step (`turing_step.gdshader`, state stored 0..1 since canvas
 below 0; each step blurs first so pixel noise dies), the inhibitor's radius and stretch drifting on
 slow noise so it never settles; `turing_show.gdshader` draws ink on paper with a crisp edge.
 `-- [--cell=PX] [--steps=N] [--scale=K] [--ink=HEX] [--paper=HEX] [--set=stretch=0.25;rate=0.1]
-[--shot=F:bs\out.png --at=S]`; space pause, R reseed, `[ ]` pattern size, `- =` drift speed,
+[--shot=F:\abs\out.png --at=S]`; space pause, R reseed, `[ ]` pattern size, `- =` drift speed,
 left drag seeds noise, right drag erases.
 
 The versus screen, `res://versus.tscn` (`versus.gd`): two wrestlers' stat cards over a crawling
@@ -1094,7 +1096,7 @@ resting arm; `$SUMO_OLD_ARM_CENTRE` (test only) puts it back at the old 0.2 rad:
 (33 vs 36 of 400 paired) but the arms pressed on the trunk 42% harder (`runs/probe/arm_centre/`), so the new one stays.
 `$SUMO_KEEP_HEIGHT` (`body.length_scale`): Leggy's / stumpy Low Centre's legs no longer change the height, the rest of the
 body scaling instead; `$SUMO_HIP_NARROW` (`body_density.HIP_HALF`, both wrestlers): hip joints at the human 0.10 H apart (the girth solve put them a thigh's radius + 3 cm out, 0.14-0.20 H, which hid the belt behind the thighs), the neutral hip abduction opened 3-6 deg so the feet (and the foot targets' centre) stand where they did (pelvis sites `stance_l/r`), and a wrestler's own two thighs don't collide (they overlap at the crotch as heavy thighs do; shins, knees and feet still collide); `$SUMO_CONE_LIMBS` (`sumo/limb_shape.py`, "1" A, "both" B too): thighs, shins and forearms as straight round cones (convex meshes plus a `<numeric>` per geom that `limb_shape.cone` reads; radii from ANSUR II fits, the thigh's hip end capped 1 cm inside the belt; shins and forearms weigh their cone at 1.0 kg/L, the trunk taking up the difference, thighs keep their mass, half their cone being inside the trunk's colliders; the replay sends a lathe "profile"; +5% env step; docs/body_audit.md "Tapered limbs"); `$SUMO_NECK_EXT`: the human body's neck extends to 80° (`body_tune.HUMAN.ranges`; docs/body_audit.md,
-`scripts\body_audit.py` measures a body against the human form). **Baked in 2026-12-16** (`sumo/baked.py`, after the run rung and drills_simple passed on them): these switches and `$SUMO_BELT_CLOTH` (1 cm of cloth over the belt), `$SUMO_BELLY_DEPTH` (1.2), `$SUMO_SHOULDER_DROP`, `$SUMO_ELBOW_SWIVEL`, `$SUMO_LEG_IK`, `$SUMO_GIRTH_B` (0: B keeps the old body) and the new body's crouch and shikiri tables (`crouch_postures_new_body.json`, `shikiri_postures_newbody3.json`) are the code's defaults: unset or empty is the new body, "0" turns one off. `runs.run_env` fills in a run's missing ones at their value before, so older runs replay on their own body (`baked.before`); `runs/ab_queue/switches.json` no longer lists them. **Soft bellies baked in 2026-12-19** the same way (after a 4-chunk probation on the ladder, docs/soft_belly.md): `$SUMO_SOFT_BELLY` ("1": A, and B with `$SUMO_B_NEW_BODY`; "0" off) and the shikiri table's default now `shikiri_postures_soft.json`.
+`scripts\body_audit.py` measures a body against the human form). **Baked in 2026-12-16** (`sumo/baked.py`, after the run rung and drills_simple passed on them): these switches and `$SUMO_BELT_CLOTH` (1 cm of cloth over the belt), `$SUMO_BELLY_DEPTH` (1.2), `$SUMO_SHOULDER_DROP`, `$SUMO_ELBOW_SWIVEL`, `$SUMO_LEG_IK`, `$SUMO_GIRTH_B` (0: B keeps the old body) and the new body's crouch and shikiri tables (`crouch_postures_new_body.json`, `shikiri_postures_newbody3.json`) are the code's defaults: unset or empty is the new body, "0" turns one off. `runs.run_env` fills in a run's missing ones at their value before, so older runs replay on their own body (`baked.before`); `runs/ab_queue/switches.json` no longer lists them. **Soft bellies baked in 2026-12-19** the same way (after a 4-chunk probation on the ladder, docs/soft_belly.md): `$SUMO_SOFT_BELLY` ("1": A, and B with `$SUMO_B_NEW_BODY`; "0" off) and the shikiri table's default then `shikiri_postures_soft.json`. **The belly's knee baked in 2026-12-20** the same way (`$SUMO_BELLY_RMAX` 0.275,0.3, `body_density.belly_deepen`: past a radius of 0.275 m at 1.80 m the belly grows at 0.3 of its rate, smoothly, its back, width and bottom kept, so the deepest no longer rise past the chest: Konishiki 0.67 -> 0.59 m deep, BMI 60 and under untouched; res://girth_compare.tscn, docs/body_change_checklist.md), with its shikiri table `shikiri_postures_slope.json`. Every body (training, replays, labs, museum and scene exports, girth check) takes these from `sumo/baked.py` alone: never set a baked switch in a tool to get today's body.
 After any body change, `docs/body_change_checklist.md` lists everything built or tuned on the body (tables, lab plans,
 helps, costs, viewer poses, checks) with how to rebuild and judge each.
 

@@ -11,7 +11,10 @@ extends Control
 ##   godot --path godot_viewer res://replay_grid.tscn -- --replays=/abs/a.json,/abs/b.json
 ##   godot --path godot_viewer res://replay_grid.tscn -- --dir=/abs/runs/hand_probe --match=*_pull_*.json
 ##
-## --match takes comma-separated globs (default *.json); files are sorted by name.
+## --match takes comma-separated globs (default *.json); files are sorted by path. A glob
+## with a "/" matches the path under --dir, so it descends (`--match=*/w100_*.json`: every
+## subfolder's); --recurse makes name-only globs search subfolders too. A cell from a
+## subfolder is labelled "sub/name".
 ## --cols=N (default: whatever makes the cells biggest), --shrink=K renders each
 ## cell at 1/K resolution (default 1), --fx=icons,dust,skin,gyoji,sagari picks the
 ## add-ons per cell (default icons,sagari; `all`, or `none`).
@@ -43,7 +46,11 @@ const CARD_MARGIN := 8.0               # body cards: clear of the cell's sides
 const CARD_TOP := 44.0                 # ... under the name label
 const CARD_FOOT := 42.0                # ... over the reward / verdict tags
 
+const MAX_DEPTH := 8                   # subfolder levels --dir descends at most
+
 var files: PackedStringArray = []
+var base_dir := ""                     # --dir: a cell's label names its subfolder under it
+var recurse := false                   # --recurse: name-only --match globs search subfolders too
 var page_size := 6                     # replays per page (--page=0: all on one)
 var page_given := false                # --page was given (else --cols rounds page_size up to whole rows)
 var page := 0                          # current page, 0-based
@@ -96,6 +103,8 @@ func _ready() -> void:
 			dir = _abs(v)
 		elif arg.begins_with("--match="):
 			globs = v
+		elif arg == "--recurse":
+			recurse = true
 		elif arg.begins_with("--cols="):
 			cols = maxi(int(v), 1)
 		elif arg.begins_with("--page="):
@@ -138,22 +147,44 @@ func _ready() -> void:
 	if dir == "" and files.is_empty():
 		dir = _default_dir()           # (a scene built on the grid: mocap_lab.gd)
 	if dir != "":
-		var found: Array = []
-		var d := DirAccess.open(dir)
-		if d:
-			for f in d.get_files():
-				for g in globs.split(",", false):
-					if f.match(g.strip_edges()):
-						found.append(dir.path_join(f))
-						break
+		base_dir = dir
+		var gs: Array = []
+		for g in globs.split(",", false):
+			gs.append(g.strip_edges())
+		var deep := recurse
+		for g in gs:
+			deep = deep or g.contains("/")
+		var found := _find(dir, "", gs, deep)
 		found.sort()
 		for f in found:
-			files.append(f)
+			files.append(dir.path_join(f))
 	_build_ui()
 	_show_page(page)
 	resized.connect(_layout)
 	if files.is_empty():
 		status.text = "no replays: --replays=/abs/a.json,... or --dir=/abs/dir [--match=*_x.json]"
+
+
+## The files under `root`/`rel` (paths relative to `root`, "/" between folders) that a glob
+## matches: a glob with a "/" against the relative path ("*" spans folders, so
+## `*/w100_*.json` is any subfolder's), one without against the file name. `deep`
+## descends into subfolders (hidden ones skipped), down to MAX_DEPTH.
+func _find(root: String, rel: String, gs: Array, deep: bool, depth := 0) -> Array:
+	var out: Array = []
+	var d := DirAccess.open(root.path_join(rel) if rel != "" else root)
+	if d == null:
+		return out
+	for f in d.get_files():
+		var r := rel.path_join(f) if rel != "" else f
+		for g in gs:
+			if (r if g.contains("/") else f).match(g):
+				out.append(r)
+				break
+	if deep and depth < MAX_DEPTH:
+		for sub in d.get_directories():
+			if not sub.begins_with("."):
+				out.append_array(_find(root, rel.path_join(sub) if rel != "" else sub, gs, deep, depth + 1))
+	return out
 
 
 ## The folder to play when neither --dir nor --replays is given ("": none): the newest
@@ -244,7 +275,12 @@ func _add_cell(path: String) -> void:
 	head.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", -3)
-	var name_label := Style.label(path.get_file().get_basename(), 12, Style.INK, 800)
+	var shown := path.get_file().get_basename()
+	if base_dir != "" and path.begins_with(base_dir + "/"):
+		var rel := path.substr(base_dir.length() + 1)
+		if rel.contains("/"):
+			shown = rel.get_base_dir().path_join(shown)
+	var name_label := Style.label(shown, 12, Style.INK, 800)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var note := Style.label("", 10, Style.INK_SOFT, 600)
