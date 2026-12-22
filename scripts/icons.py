@@ -1,5 +1,6 @@
 """The icons from Google Drawings: the Drive folder sumo-sim/icons (subfolders strategies, stables) rendered into
-assets/icons/, assets/icons/strategy/ and assets/stables/, one PNG per drawing at the drawing's page size (720 or
+assets/icons/, assets/icons/strategy/ and assets/stables/, and sumo-sim/body hair into assets/body_hair/ (the
+styles; its "single hair" is assets/icons/single hair.png), one PNG per drawing at the drawing's page size (720 or
 1080 px), in the drawing's own colours (#b7b7b7 the tinted body, white / #999999 outlines, ...).
 
 Rendering is resvg (pip resvg-py) on Drive's own SVG export, with one rule laid over it, the corporate-Memphis
@@ -16,9 +17,9 @@ edges' anti-aliasing (mean alpha within 1/255).
     .venv\\Scripts\\python.exe scripts\\icons.py --circles         # the hand-placed end circles the round ends made redundant
     .venv\\Scripts\\python.exe scripts\\icons.py --watch [--every 20]   # pull and render as drawings change on Drive
 
-NAME is the drawing's path in the folder ("whoosh", "stables/volcanics", "strategies/"). A drawing new on Drive is
-rendered to its folder's assets directory under its own name (spaces kept: the viewer looks icons up by it);
-SKIP lists the drawings that aren't icons (sheets, scratch). The pull runs in .venv-voice (the Drive client,
+NAME is the drawing's path in the folder ("whoosh", "stables/volcanics", "strategies/", "body hair/"). A drawing new
+on Drive is rendered to its folder's assets directory under its own name (spaces kept: the viewer looks icons up by
+it); AS writes a few under other names, SKIP lists the drawings that aren't icons (sheets, scratch). The pull runs in .venv-voice (the Drive client,
 scripts/drive_drawings.py); it keeps runs/icons/src/<name>.svg, Drive's own <name>.png beside it (what --check
 compares against) and manifest.json (each drawing's modifiedTime, so --pull fetches only what changed).
 """
@@ -27,13 +28,13 @@ from __future__ import annotations
 import argparse
 import glob
 import io
-import json
 import math
 import os
 import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -41,19 +42,28 @@ from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "runs", "icons", "src")
 MANIFEST = os.path.join(SRC, "manifest.json")
-DRIVE_FOLDER = "icons"
-OUT = {"": "assets/icons", "strategies": "assets/icons/strategy", "stables": "assets/stables"}   # Drive subfolder -> assets
+DRIVE_FOLDERS = {"icons": "", "body hair": "body hair/"}   # Drive folder under sumo-sim -> its drawings' path prefix
+OUT = {"": "assets/icons", "strategies": "assets/icons/strategy", "stables": "assets/stables",   # folder -> assets
+       "body hair": "assets/body_hair"}
+AS = {                            # drawings written under another name
+    "strategies/sprint": "assets/icons/sprint.png",
+    "body hair/single hair": "assets/icons/single hair.png",
+    **{f"body hair/body hair {s}": f"assets/body_hair/{s}.png" for s in ("curly", "straight", "stubble", "wavy")},
+}
 SKIP = {
     "sumo icons",                 # a sheet of drafts
     "strategies/little guys",     # a sheet of the strategy figures
     "strategies/meditate",        # meditate-1 .. -4 are the ones used
-    "strategies/sprint",          # assets/icons/sprint.png is an older draft of it (not centred); not swapped yet
 }
 
 
 def out_path(rel: str) -> str | None:
+    if rel in SKIP:
+        return None
+    if rel in AS:
+        return os.path.join(ROOT, AS[rel])
     sub, name = os.path.split(rel)
-    return os.path.join(ROOT, OUT[sub], name + ".png") if sub in OUT and rel not in SKIP else None
+    return os.path.join(ROOT, OUT[sub], name + ".png") if sub in OUT else None
 
 
 def sources() -> list[str]:
@@ -84,7 +94,9 @@ import drive_drawings as dd
 d = dd.drive()
 src, man = {SRC!r}, {MANIFEST!r}
 seen = json.load(open(man)) if os.path.exists(man) else {{}}
-got = dd.drawings(d, dd.folder(d, {DRIVE_FOLDER!r}))
+got = {{}}
+for name, prefix in {DRIVE_FOLDERS!r}.items():
+    got.update({{prefix + rel: g for rel, g in dd.drawings(d, dd.folder(d, name)).items()}})
 for rel, g in sorted(got.items()):
     if not rel.startswith({only!r}) or (not {every!r} and seen.get(rel) == g['modifiedTime']
                                         and os.path.exists(os.path.join(src, rel + '.svg'))): continue
@@ -92,31 +104,31 @@ for rel, g in sorted(got.items()):
     open(os.path.join(src, rel + '.svg'), 'wb').write(dd.export(d, g, 'image/svg+xml'))
     open(os.path.join(src, rel + '.png'), 'wb').write(dd.export(d, g, 'image/png'))
     seen[rel] = g['modifiedTime']
-    print('PULLED', rel, g['modifiedTime'], flush=True)
+    print('PULLED\t' + rel, flush=True)
 for rel in sorted(set(seen) - set(got)): print('! gone from Drive:', rel, '(its icon is kept)')
 json.dump(seen, open(man, 'w'), indent=1, sort_keys=True)
 """
     py = os.path.join(ROOT, ".venv-voice", "Scripts", "python.exe")
     r = subprocess.run([py, "-c", code], cwd=ROOT, capture_output=True, text=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sys.stdout.write("".join(ln + "\n" for ln in r.stdout.splitlines() if not ln.startswith("PULLED ")))
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+    sys.stdout.write("".join(ln + "\n" for ln in r.stdout.splitlines() if not ln.startswith("PULLED\t")))
     if r.returncode:
         sys.exit(r.stderr.strip() or f"pull failed ({r.returncode})")
-    return [ln.split(" ")[1] for ln in r.stdout.splitlines() if ln.startswith("PULLED ")]
+    return [ln.split("\t")[1] for ln in r.stdout.splitlines() if ln.startswith("PULLED\t")]
 
 
 # ------------------------------------------------------------------ render
 
 def prepared(rel: str) -> str:
     """The drawing's SVG with the house rules: round ends on every stroke, no reference prints."""
-    svg = open(os.path.join(SRC, rel + ".svg"), encoding="utf-8").read()
-    svg = re.sub(r"<image\b[^>]*?(/>|>.*?</image>)", "", svg, flags=re.S)
+    svg = Path(SRC, rel + ".svg").read_text(encoding="utf-8")
+    svg = re.sub(r"<image\b[^>]*?(/>|>.*?</image>)", "", svg, flags=re.DOTALL)
     return re.sub(r'stroke-linecap="\w+"', 'stroke-linecap="round"', svg)
 
 
 def render(rel: str, round_ends: bool = True) -> bytes:
     import resvg_py
-    svg = prepared(rel) if round_ends else open(os.path.join(SRC, rel + ".svg"), encoding="utf-8").read()
+    svg = prepared(rel) if round_ends else Path(SRC, rel + ".svg").read_text(encoding="utf-8")
     return bytes(resvg_py.svg_to_bytes(svg_string=svg))
 
 
@@ -131,10 +143,10 @@ def build(rels: list[str]) -> None:
         png = render(rel)
         old = alpha(dest) if os.path.exists(dest) else None
         new = alpha(png)
-        if old is not None and old.shape == new.shape and open(dest, "rb").read() == png:
+        if old is not None and old.shape == new.shape and Path(dest).read_bytes() == png:
             continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        open(dest, "wb").write(png)
+        Path(dest).write_bytes(png)
         what = "new" if old is None else ("resized" if old.shape != new.shape else
                                           f"{int((np.abs(old - new) > 64).sum())} px changed")
         print(f"  {rel:30s} -> {os.path.relpath(dest, ROOT)}  ({new.shape[1]} px, {what})")
@@ -216,7 +228,7 @@ def circles(rels: list[str]) -> None:
     ends."""
     total = 0
     for rel in rels:
-        svg = open(os.path.join(SRC, rel + ".svg"), encoding="utf-8").read()
+        svg = Path(SRC, rel + ".svg").read_text(encoding="utf-8")
         ends, discs = [], []
         vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', svg).group(1).split()]
         for tag in re.findall(r"<path\b[^>]*>", svg):

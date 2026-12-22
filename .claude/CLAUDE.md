@@ -783,16 +783,16 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
-Icons (`assets/icons/`, `assets/icons/strategy/`, `assets/stables/`) are the user's Google Drawings in Drive
-`sumo-sim/icons` (subfolders `strategies`, `stables`), rendered by `scripts\icons.py` (`--pull` fetches what changed
+Icons (`assets/icons/`, `assets/icons/strategy/`, `assets/stables/`, `assets/body_hair/`) are the user's Google
+Drawings in Drive `sumo-sim/icons` (subfolders `strategies`, `stables`) and `sumo-sim/body hair`, rendered by `scripts\icons.py` (`--pull` fetches what changed
 and renders it, `--pull --all` everything, `NAME ...` renders from the pulled copies, `--watch [--every S]` follows
 Drive; docstring has the rest): resvg (`resvg-py`) on Drive's SVG export at the page's size (720 / 1080 px) in the
 drawing's own colours, with every stroked line given round ends (Drawings exports them flat; the corporate-Memphis
 look); joins and corners are the drawing's own. Otherwise it matches Drive's PNG export, which the icons were before
 2026-12-22, to the edges' anti-aliasing (`--check`: per icon, and `runs/icons/compare.png` for those the round ends
 change). `--circles` lists the hand-placed end circles the round ends made redundant. A new drawing becomes
-`<its folder's assets dir>/<name>.png`; `SKIP` names the drawings that aren't icons. `question`, `single hair` and
-`sprint` (an older draft of `strategies/sprint`) have no drawing and are kept as they are. The Drive side
+`<its folder's assets dir>/<name>.png`; `AS` writes a few elsewhere (`strategies/sprint` is `icons/sprint.png`, the
+body hair styles drop their "body hair " prefix), `SKIP` names the drawings that aren't icons. The Drive side
 (`scripts\drive_drawings.py`, run in `.venv-voice`) is shared with `ukiyoe.py --pull`.
 
 Ukiyo-e portraits (`docs/ukiyoe.md` has the drawing conventions): the user's
@@ -1111,7 +1111,8 @@ helps, costs, viewer poses, checks) with how to rebuild and judge each.
 
 ## Milestones and the training montage
 
-`runs/milestones/<wrestler>/{before,mid,passed}_<stage>/policy.zip` (`sumo/milestones.py`) are the
+`runs/milestones/<wrestler>/{before,mid,passed}_<stage>/policy.zip` (and events saved by hand, `humanized`, `new_body`:
+`milestones.EVENTS`, placed inside their rung's box) (`sumo/milestones.py`) are the
 ladder's history for the planned training montage (`docs/training_montage.md`): the policy before
 it ever saw each rung, halfway, and as passed; written once, never overwritten. ladder.py writes
 them as rungs start and pass; `.venv\Scripts\python.exe scripts\milestones.py [--extract [--dry]]`
@@ -1122,7 +1123,9 @@ make sure its milestones exist: they are what extraction reads. The montage itse
 them curves up to A's card; marks coloured pass / fail; "?" over the head for an ask the policy
 never heard; `-- --tick=passed_stand --task=run:lunge [--shot=F:\abs\out.png --at=S]`), playing
 `scripts\montage.py --all` replays (`runs/montage/<wrestler>/`, idempotent: records what's
-missing): each task in situations, typical and
+missing, only for ticks on today's body: `BODIES` names each tick's body era by when it was saved, and an
+older era's cells come from a throwaway checkout of an old commit, docs/training_montage.md "Which body";
+which cells to redo after a body change is picked by hand, moving their files aside): each task in situations, typical and
 the hardest draws a screening of 150 seeds found (hardest shove, furthest tip, fastest ask, ...), the
 ones a reference policy passed and failed, chips under the task tab, ↑ ↓ to switch.
 
