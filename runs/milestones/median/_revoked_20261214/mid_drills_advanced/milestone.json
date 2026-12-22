@@ -1,0 +1,15 @@
+{
+ "kind": "mid",
+ "stage": "drills_advanced",
+ "wrestler": "median",
+ "steps": 2655192432,
+ "source": "runs/_live/median_drills_advanced/checkpoints/step_2655192432.zip",
+ "source_mtime": "2026-12-14 04:05:56",
+ "saved": "2026-12-14 09:07:17",
+ "commit_now": "823634c+dirty",
+ "vecnormalize": true,
+ "found": "checkpoint nearest the midpoint",
+ "attempt_start": 978158472,
+ "attempt_end": 2665194816,
+ "share": 0.994
+}

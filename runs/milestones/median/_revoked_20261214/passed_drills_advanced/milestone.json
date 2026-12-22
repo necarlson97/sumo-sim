@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "drills_advanced",
+ "wrestler": "median",
+ "steps": 2665194816,
+ "source": "runs/_live/median_drills_advanced/latest.zip",
+ "source_mtime": "2026-12-14 09:03:55",
+ "saved": "2026-12-14 09:07:16",
+ "commit_now": "823634c+dirty",
+ "vecnormalize": true,
+ "found": "ladder, at the pass"
+}

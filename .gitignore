@@ -42,3 +42,7 @@ tests/.pinned/
 
 # MuJoCo writes its warnings here wherever a process runs
 MUJOCO_LOG.TXT
+
+# A/B arms (ab_queue.py: <run>_<name>_<arm letter>): the winner is promoted into the live run, so the
+# arms' own weights stay on disk only
+runs/*_[a-z]/

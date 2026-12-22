@@ -1,0 +1,13 @@
+{
+ "kind": "before",
+ "stage": "carry",
+ "wrestler": "median",
+ "steps": 2773719648,
+ "source": "runs/_live/median_drills_advanced/latest.zip",
+ "source_mtime": "2026-12-20 00:55:34",
+ "saved": "2026-12-20 01:24:23",
+ "commit_now": "c3dfdbd+dirty",
+ "vecnormalize": true,
+ "found": "ladder, at the rung's first start",
+ "from_stage": "drills_advanced"
+}
