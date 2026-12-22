@@ -37,7 +37,8 @@ var header: Label
 
 class PhotoPanel extends Control:
 	var tex: Texture2D
-	var e: Dictionary
+	var e: Dictionary            # top, floor, height, and cx (centre line) or back (a side photo's belt rear)
+	var back_m := 0.15           # a side photo's body: its belt's rear behind the pelvis (m)
 	const VIEW := Vector2(-0.05, 2.20)
 	const HALF_W := 1.15
 	func _draw() -> void:
@@ -48,8 +49,13 @@ class PhotoPanel extends Control:
 		var ih := float(tex.get_height())
 		var k := (float(e["floor"]) - float(e["top"])) * ih / float(e["height"])   # image px per metre
 		var view_h: float = VIEW.y - VIEW.x
+		var flip: bool = e.get("flip", false)
+		# a side photo's centre: the pelvis, back_m ahead of the belt's rear (ahead: right in a photo to flip)
+		var cx: float = float(e["cx"]) * iw if e.has("cx") else float(e["back"]) * iw + (1.0 if flip else -1.0) * back_m * k
+		if flip:
+			draw_set_transform(Vector2(size.x, 0), 0.0, Vector2(-1, 1))
 		# the source rect for the cell's metres: x round the centre line, y down to VIEW.x under the floor
-		var src := Rect2(float(e["cx"]) * iw - HALF_W * 0.5 * k,
+		var src := Rect2(cx - HALF_W * 0.5 * k,
 				float(e["floor"]) * ih - VIEW.y * k, HALF_W * k, view_h * k)
 		var clip := src.intersection(Rect2(0, 0, iw, ih))
 		if clip.size.x <= 0 or clip.size.y <= 0:
@@ -125,7 +131,27 @@ func _add_cell(id: String, root: String) -> void:
 	photo.add_child(credit)
 	credit.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	cells.append({"id": id, "photo": photo, "views": [over, front, side], "label": label, "credit": credit})
+	var cell := {"id": id, "photo": photo, "views": [over, front, side], "label": label, "credit": credit}
+	if e.has("side"):    # a side-on photo, turned to face the profile, the profile over it
+		var sp := PhotoPanel.new()
+		sp.e = e["side"].merged({"height": e["height"]})
+		var simg := Image.load_from_file(root.path_join("assets").path_join(e["side"]["photo"]))
+		if simg:
+			sp.tex = ImageTexture.create_from_image(simg)
+		add_child(sp)
+		cell["side_photo"] = sp
+		cell["views"].append(_view())
+		var sc := Label.new()
+		sc.add_theme_font_size_override("font_size", 6)
+		sc.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+		sc.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+		sc.add_theme_constant_override("outline_size", 2)
+		sc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sc.text = "photo: %s; %s" % [e["side"]["credit"], e["side"]["note"]]
+		sp.add_child(sc)
+		sc.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		sc.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	cells.append(cell)
 
 
 ## One body view: its own world (so each gets its own ink view), an orthographic camera looking down -X
@@ -157,8 +183,10 @@ func _view() -> Dictionary:
 func _build_bodies() -> void:
 	for c in cells:
 		var entry: Dictionary = data[c["id"]][variant]
-		# over the photo and front on, then in profile facing screen left (toward the photo)
-		for k in 3:
+		# over the photo and front on, then in profile facing screen left (toward the photo), and in profile
+		# again over a side photo
+		var views: Array = c["views"]
+		for k in views.size():
 			var v: Dictionary = c["views"][k]
 			if v["fig"]:
 				v["fig"].queue_free()
@@ -169,8 +197,13 @@ func _build_bodies() -> void:
 			var w := Posed.new()
 			w.build(entry, "a_", geoms)
 			v["vp"].add_child(w)
-			w.place({"at": Vector2.ZERO, "yaw": -90.0 if k == 2 else 0.0, "j": _neutral()})
+			w.place({"at": Vector2.ZERO, "yaw": -90.0 if k >= 2 else 0.0, "j": _neutral()})
 			v["fig"] = w
+		if c.has("side_photo"):
+			for g in entry["geoms"]:
+				if str(g["name"]).ends_with("mawashi"):
+					c["side_photo"].back_m = float(g["size"][0]) - float(g["pos"][0])
+			c["side_photo"].queue_redraw()
 	_update_text()
 
 
@@ -195,8 +228,12 @@ func _ppm(n: int, win: Vector2, top: float, halves: float) -> float:
 	return min(((win.y - top) / rows - LABEL_H) / (VIEW.y - VIEW.x), (win.x / n - 8.0) / (HALF_W * halves))
 
 
-## Panels across a cell: the photo (the body over it), front, profile.
+## Panels across a cell: the photo (the body over it), front, profile, and a side photo (the profile over it)
+## where any cell shown has one.
 func _halves() -> float:
+	for c in cells:
+		if c.has("side_photo"):
+			return 4.0
 	return 3.0
 
 
@@ -229,6 +266,15 @@ func _layout() -> void:
 			var b: Control = c["views"][k]["box"]
 			b.position = Vector2(left + half.x * k, y)
 			b.size = half
+		if c.has("side_photo"):
+			c["side_photo"].position = Vector2(left + half.x * 3, y)
+			c["side_photo"].size = half
+			c["side_photo"].queue_redraw()
+			var sb: Control = c["views"][3]["box"]
+			sb.position = Vector2(left + half.x * 3, y)
+			sb.size = half
+			sb.modulate.a = alpha
+			sb.visible = overlay
 		c["views"][0]["box"].modulate.a = alpha
 		c["views"][0]["box"].visible = overlay
 		c["label"].position = Vector2(o.x + 4, o.y + body_h + 2)

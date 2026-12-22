@@ -5,9 +5,9 @@
 Each entry: the photo (assets/girth_photos/<id>.jpg, Wikimedia Commons; credits.json has artist and
 licence), its landmarks (fractions of the photo: the top of the head, without the topknot; the floor,
 or where it's out of frame a knee or nipple line at KNEE / NIPPLE of the height; the body's centre line),
-the wrestler's height and weight at about the photo's date, and two bodies built for that size: "new"
-under the ladder's switches (runs/ab_queue/switches.json: the new body) and "old" with every new-body
-switch off, each museum_bodies.py's export (standing, the replay format). The bodies are built in a child
+the wrestler's height and weight at about the photo's date, and two bodies built for that size: "new",
+the code's own body (sumo/baked.py's values, with the ladder's other switches) and "old", every baked
+switch at its value before, each museum_bodies.py's export (standing, the replay format). The bodies are built in a child
 process per variant, since the switches are read when sumo is imported.
 """
 from __future__ import annotations
@@ -21,8 +21,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 OUT = os.path.join(ROOT, "data", "girth_compare.json")
 SWITCHES = os.path.join(ROOT, "runs", "ab_queue", "switches.json")
-NEW_BODY = ("SUMO_BELT_CLOTH", "SUMO_BELLY_DEPTH", "SUMO_DENSITY_GIRTH", "SUMO_GIRTH_B", "SUMO_LONG_ARMS", "SUMO_GIRDLE", "SUMO_SHOULDER_DROP",
-            "SUMO_KEEP_HEIGHT", "SUMO_NECK_EXT", "SUMO_HIP_NARROW", "SUMO_CONE_LIMBS", "SUMO_SHIKIRI_TABLE")
 # landmark heights as shares of standing height: the knee's middle, and the nipple line (0.70 measured on
 # this set's full-length photos: Hakuho 0.705, Asashoryu 0.709, Kakuryu 0.69; sumo chests sit lower than
 # the general population's ~0.72)
@@ -42,6 +40,20 @@ WRESTLERS = {
     "baruto": ("Baruto", 198, 187, "Sep 2011", {"top": 0.035, "nipple": 0.36, "cx": 0.52}),
     "ichinojo": ("Ichinojō", 192, 215, "Nov 2017; head bowed", {"top": 0.075, "nipple": 0.405, "cx": 0.48}),
     "akebono": ("Akebono", 203, 225, "1990s; tallest", {"top": 0.06, "floor": 0.955, "cx": 0.50}),
+    "konishiki": ("Konishiki", 184, 285, "1990s; heaviest (body_audit's Konishiki)", {"top": 0.045, "floor": 0.925, "cx": 0.50}),
+}
+# Side-on photos (a fourth panel: the photo turned to face the profile, the profile over it). `back`: the rear of
+# the belt across the photo, lined up with the body's (the belt capsule's radius behind the pelvis); `flip` when
+# the wrestler faces right. Konishiki's walks with his head bowed and knees bent, so his head-to-floor is short of
+# his height: `top` is put where it makes his belt's top 0.63 of his height over the floor, as in the front photo
+# (belt top 0.37 there; here 0.40, floor 0.965), and his bent legs still make him look a little big.
+SIDE = {
+    "konishiki": {"photo": "girth_photos/konishiki_side.jpg", "top": 0.068, "floor": 0.965, "back": 0.06,
+                  "flip": True, "note": "walking, head bowed: scaled by the belt's height"},
+    "takakeisho": {"photo": "girth_photos/takakeisho_side.jpg", "top": 0.10, "floor": 0.875, "back": 0.29,
+                   "flip": True, "note": "standing, near profile"},
+    "mitakeumi": {"photo": "girth_photos/mitakeumi_side.jpg", "top": 0.09, "floor": 0.93, "back": 0.875,
+                  "flip": False, "note": "three-quarter view from low down: depth and scale rough"},
 }
 
 
@@ -76,14 +88,14 @@ DEEP = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--deep"]
 def main():
     with open(SWITCHES) as fh:
         live = json.load(fh)
-    # the new body as the ladder has it (baked in 2026-12-16: unset is the new body), and the old one, every baked
+    # the new body: the code's (no baked switch set here, whatever this shell has), and the old one, every baked
     # switch at its value before (sumo/baked.py)
     sys.path.insert(0, ROOT)
     from sumo.baked import BAKED
-    old = {k: (v[1] or "0") for k, v in BAKED.items()}
-    envs = {"new": {**os.environ, **live},
-            "old": {**{k: v for k, v in os.environ.items() if k not in NEW_BODY},
-                    **{k: v for k, v in live.items() if k not in NEW_BODY}, **old}}
+    base = {k: v for k, v in os.environ.items() if k not in BAKED}
+    live = {k: v for k, v in live.items() if k not in BAKED}
+    envs = {"new": {**base, **live, "SUMO_SWITCHES_FIXED": "1"},
+            "old": {**base, **live, "SUMO_SWITCHES_FIXED": "1", **{k: (v[1] or "0") for k, v in BAKED.items()}}}
     for spec in DEEP:     # candidates: the new body with a deeper belly ($SUMO_BELLY_DEPTH=K[,LIFT])
         envs[f"deep {spec}"] = {**envs["new"], "SUMO_BELLY_DEPTH": spec}
     bodies = {}
@@ -101,7 +113,9 @@ def main():
         c = credits[wid]
         out[wid] = {"name": name, "height": h / 100.0, "weight": w, "note": note, "photo": f"girth_photos/{wid}.jpg",
                     "top": lm["top"], "floor": round(floor_of(lm), 4), "cx": lm["cx"],
-                    "credit": f"{c['artist']}, {c['license']} (Wikimedia Commons)",
+                    "credit": f"{c['artist']}, {c['license']}" + ("" if "source" in c else " (Wikimedia Commons)"),
+                    **({"side": {**SIDE[wid], "credit": f"{credits[wid + '_side']['artist']}, "
+                                                        f"{credits[wid + '_side']['license']}"}} if wid in SIDE else {}),
                     **{v: bodies[v][wid] for v in envs}}
         print(f"{wid:12s} {h} cm {w} kg  floor at {out[wid]['floor']:.3f} of the photo")
     with open(OUT, "w", encoding="utf-8") as fh:

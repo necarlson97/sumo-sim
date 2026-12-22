@@ -148,5 +148,49 @@
    650,
    582
   ]
+ },
+ "konishiki": {
+  "file": "",
+  "page": "",
+  "artist": "Nihon Sumo Kyokai",
+  "license": "pasted by the user, reference only",
+  "source": "JSA portrait",
+  "size": [
+   270,
+   474
+  ]
+ },
+ "konishiki_side": {
+  "file": "",
+  "page": "",
+  "artist": "Bridgeman Images",
+  "license": "pasted by the user, reference only",
+  "source": "Bridgeman Images",
+  "size": [
+   777,
+   1023
+  ]
+ },
+ "takakeisho_side": {
+  "file": "",
+  "page": "",
+  "artist": "Alamy",
+  "license": "pasted by the user, reference only",
+  "source": "Alamy",
+  "size": [
+   801,
+   1390
+  ]
+ },
+ "mitakeumi_side": {
+  "file": "",
+  "page": "",
+  "artist": "unknown press photo",
+  "license": "pasted by the user, reference only",
+  "source": "press",
+  "size": [
+   433,
+   708
+  ]
  }
 }
