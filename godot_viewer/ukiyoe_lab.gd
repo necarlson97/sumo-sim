@@ -1,11 +1,13 @@
 extends Control
 ## Ukiyo-e lab: wrestlers' ukiyo-e portraits (ukiyoe_portrait.gd) laid out on a table.
 ##
-##   -- [--wrestler=ID] | [--sheet [--only=a,b,...] [--cols=N]] [--zoom=Z]
+##   -- [--wrestler=ID] | [--sheet [--only=a,b,...] [--cols=N]] [--gyoji[=ID,..]] [--zoom=Z]
 ##      [--drift[=K]] [--time=S] [--flat] [--step=T[,T...]] [--shot=F:\abs\out.png [--at=S]]
 ##
 ## One portrait (the first roster wrestler by default), or `--sheet` for a grid
-## of every roster wrestler (or `--only`). Pictures come from data/ukiyoe/ (run
+## of every roster wrestler (or `--only`). `--gyoji` steps through the gyoji instead: today's four most senior
+## (as the banzukes), or the ids given (with `--sheet`, side by side), from data/ukiyoe/gyoji/
+## (`scripts\ukiyoe.py --gyoji top --export`). Pictures come from data/ukiyoe/ (run
 ## `scripts\ukiyoe.py --export` after changing a drawing). One portrait hangs as a
 ## loose curl (unfurl.gd "curl_up", no rods), uncurling upward as the lab opens; the
 ## arrows (right / down / space on, left / up back) step through the wrestlers: the
@@ -22,6 +24,7 @@ extends Control
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
 const Portrait = preload("res://ukiyoe_portrait.gd")
+const GyojiDress = preload("res://gyoji_dress.gd")
 
 const Unfurl = preload("res://unfurl.gd")
 const UnfurlPaper = preload("res://unfurl_paper.gd")
@@ -66,6 +69,7 @@ var _queued := 0              # steps pressed mid-swap
 func _ready() -> void:
 	var only := ""
 	var single := ""
+	var gyoji := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot="):
 			shot = arg.substr(7)
@@ -90,10 +94,18 @@ func _ready() -> void:
 			_flat = true
 		elif arg.begins_with("--at="):
 			_at = float(arg.substr(5))
+		elif arg == "--gyoji":
+			gyoji = "top"
+		elif arg.begins_with("--gyoji="):
+			gyoji = arg.substr(8)
 		elif arg.begins_with("--step="):
 			for t in arg.substr(7).split(",", false):
 				_steps.append(float(t))
 	_ids = Array(only.split(",", false)) if only != "" else _roster()
+	if gyoji != "":
+		_ids = []
+		for g in (GyojiDress.top(4) if gyoji == "top" else Array(gyoji.split(",", false))):
+			_ids.append(Portrait.GYOJI + str(g["id"] if g is Dictionary else g))
 	if single != "":
 		_index = maxi(_ids.find(single), 0)
 		if not _ids.has(single):

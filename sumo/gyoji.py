@@ -15,14 +15,16 @@ none, and the viewer draws its anonymous gyoji for them.
 
 The seat also dresses them in the viewer (godot_viewer/gyoji_dress.gd, the twin
 of this file's ranks): the robe's pattern bolder the higher the seat, the
-gunbai's rim in the rank's tassel colours.
+gunbai's rim in the rank's tassel colours; `robe_shades` is the twin of its
+pattern colours (the ukiyo-e portraits' secondary shade, scripts/ukiyoe.py).
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 
-from . import canon_time
+from . import canon_time, okhsl
 
 PATH = os.path.join(canon_time.DATA_DIR, "gyoji.json")
 TATE = 2              # seats 0 .. TATE - 1
@@ -31,6 +33,33 @@ SANYAKU = 3           # the next SANYAKU seats
 # seat 0 the boldest, solid for no seat (training's anonymous gyoji)
 PATTERNS = ("solid", "small_dots", "triangles", "chevrons", "squiggles", "large_dots",
             "seigaiha", "ichimatsu", "confetti")
+
+
+# the pattern's colour (gyoji_dress.gd look(): pat_dl, pat_turn, CONFETTI_STEP)
+PAT_DL = 0.09           # OK lightness between the robe and its pattern (lighter on a dark robe, darker on a light one)
+PAT_TURN = 0.06         # turns of hue the pattern drifts, head to toe, toward the tertiary
+CONFETTI_STEP = 1.4
+
+
+def tertiary(skin, robe) -> float:
+    """The hue (OK, turns) furthest from skin and robe (gyoji_dress.gd tertiary)."""
+    hs, hr = okhsl.to_okhsl(skin)[0], okhsl.to_okhsl(robe)[0]
+    x = math.cos(2 * math.pi * hs) + math.cos(2 * math.pi * hr)
+    y = math.sin(2 * math.pi * hs) + math.sin(2 * math.pi * hr)
+    h = math.atan2(y, x) / (2 * math.pi) + 0.5 if math.hypot(x, y) > 0.3 else hr + 0.25
+    return h % 1.0
+
+
+def robe_shades(skin, robe) -> dict:
+    """The robe pattern's colours as the viewer draws them (gyoji_dress.gd look(), whatever the seat's pattern):
+    "pat_top" at the head, "pat_bottom" at the feet, "pat_alt" confetti's bolder shade; sRGB 0..1 tuples."""
+    h, s, l = okhsl.to_okhsl(robe)
+    up = 1.0 if l < 0.6 else -1.0
+    toward = (tertiary(skin, robe) - h + 0.5) % 1.0 - 0.5
+    lp = min(max(l + up * PAT_DL, 0.05), 0.95)
+    return {"pat_top": okhsl.from_okhsl(h, s, lp),
+            "pat_bottom": okhsl.from_okhsl((h + math.copysign(min(abs(toward), PAT_TURN), toward)) % 1.0, s, lp),
+            "pat_alt": okhsl.from_okhsl(h, s, min(max(l + up * PAT_DL * CONFETTI_STEP, 0.05), 0.95))}
 
 
 def load(path: str | None = None) -> list[dict]:

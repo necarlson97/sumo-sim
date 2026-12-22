@@ -816,9 +816,11 @@ body hair styles drop their "body hair " prefix), `SKIP` names the drawings that
 (`scripts\drive_drawings.py`, run in `.venv-voice`) is shared with `ukiyoe.py --pull`.
 
 Ukiyo-e portraits (`docs/ukiyoe.md` has the drawing conventions): the user's
-Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fill boundaries, small filled
+Google Drawings in Drive `sumo-sim/ukiyo-e` (face sheets at the top, poses in `wrestlers/`, gyoji poses in `gyoji/`:
+`ukiyoe.py --gyoji top|all|ID,.. [--export]`, boneless, cyan robe / blue its pattern shade / red gunbai, unseeded
+regions robe, docs/ukiyoe.md "Gyoji") (black ink, red bone chains, blue fill boundaries, small filled
 circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by
-`scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material] [--size WxH] [--hair STYLE] [--lines dark|hair|all] [--hair-mix T] [--line-mix T]`,
+`scripts\ukiyoe.py [--pull] [--drawing POSE|NAME] [--wrestlers extremes|all|id,..] [--seed [VARIANT:]X,Y=material] [--size WxH] [--hair STYLE] [--lines dark|hair|all] [--hair-mix T] [--line-mix T] [--look K]` (the replay's look pass printed in: skin and robes deepening toward the feet, a wrestler's skin flushing toward hands and feet by region along the bones; `--look 0` off),
 each wrestler from the pose's template nearest their weight (`<pose>_light` / `_median` / `_heavy`, drawn for the
 lightest, median and heaviest roster bodies; faces are the 3D art, `assets/eyes` / `mouths`, mapped onto the
 drawing's yellow eye ovals and green mouth oval, skinned with the head; body hair, the roster's style, as tapered ink strokes over the drawing's light purple patches (`--lines`: hair, or hair and
@@ -840,7 +842,8 @@ starts on one in any scene, `--face-scale=K` their size over the 3D art's frame,
 (`scripts\ukiyoe_face3d.py` exports them to `assets/ukiyoe_face/`), pupils looking at the other head, the portrait brows
 moved by effort, balance, stamina, hits and the result (kept 12 px over their eye's top edge, `brow_clear`; the outer part
 stretched so they run 1.25 eye widths outward, `--brow-run=K`), and the noses sheet's front noses (`fr`, a wrestler's own set or their build's).
-`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a loose curl, the arrows / space curl it up and away while the next wrestler's rises from below and uncurls upward behind it, `--flat` the plain card).
+`res://ukiyoe_lab.tscn` `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]] [--gyoji[=ID,..]] (today's top four
+gyoji, `setup("gyoji:" + id)`, their rank's robe pattern laid flat on the exported `<id>_robe.png` mask) [--zoom=Z] [--drift[=K]] [--time=S] [--flat] [--step=T,..] [--shot=F:\abs\out.png [--at=S]]` (D toggles the drift; one portrait hangs as a loose curl, the arrows / space curl it up and away while the next wrestler's rises from below and uncurls upward behind it, `--flat` the plain card).
 The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] [--per-row=N] [--flat] [--shot=F:\abs\out.png]`
 (N / B step the seed): the roster as one mass in rank rows (top ranks front) from the same exported pictures (meta.json's
 `head` circles and `chin`s), heads and faces never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures

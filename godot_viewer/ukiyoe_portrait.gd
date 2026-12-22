@@ -27,6 +27,11 @@ extends Control
 ## is the unknown figure under their own name and stable. A prior wrestler (data/wrestlers/prior/, the
 ## stablemasters) is set up by id like anyone: ukiyoe.py exports them with the unknown's defaults for what
 ## their file doesn't know (the dummy's greys, the face in shadow, the median body), in their own size and pose.
+##
+## `setup("gyoji:" + id)` is a gyoji (data/gyoji.json): their figure from data/ukiyoe/gyoji/ (`ukiyoe.py --gyoji
+## top --export`), their name and kanji seal, a sky in their robe's hue, no symbol, and the robe's pattern for the
+## rank they hold today (gyoji_dress.gd look(): as the replay viewer dresses them), laid flat on the robe
+## (ukiyoe_figure.gdshader, <id>_robe.png).
 
 const Style = preload("res://style.gd")
 const Roster = preload("res://roster_data.gd")
@@ -51,6 +56,10 @@ const SYMBOL_CHROMA := 0.45                 # its OK HSL saturation: just enough
 const SHADOW := 0.14
 const UNKNOWN_ID := "unknown"
 const UNKNOWN := {"shikona": "Unknown", "shikona_kanji": "不明"}     # fumei: unknown
+const GYOJI := "gyoji:"                     # an id with this prefix is a gyoji's
+const GyojiDress = preload("res://gyoji_dress.gd")
+const PATTERN_TO_PAPER := 0.10              # the pattern's colours toward the paper as ukiyoe.py's robe (BELT_TO_PAPER)
+const PY_PAPER := Color("efe5cf")           # ukiyoe.py PAPER
 
 var wrestler_id := ""
 var _w := {}
@@ -71,9 +80,15 @@ var time := 0.0:
 			UkiyoeBg.drift(bg_mat, bg_plan, time)
 
 
-## The pictures' meta (canvas, px per cm, per wrestler pose and figure box), {} if not exported.
-static func meta() -> Dictionary:
-	var path := Roster.dir().path_join("ukiyoe/meta.json")
+## A picture's path under data/ (without ".png"): ukiyoe/<id>, a gyoji's ukiyoe/gyoji/<id>.
+static func picture(id: String) -> String:
+	return "ukiyoe/gyoji/" + id.substr(GYOJI.length()) if id.begins_with(GYOJI) else "ukiyoe/" + id
+
+
+## The pictures' meta (canvas, px per cm, per wrestler pose and figure box), {} if not exported; `gyoji` the
+## gyoji's (data/ukiyoe/gyoji/meta.json, their entries under "gyoji").
+static func meta(gyoji := false) -> Dictionary:
+	var path := Roster.dir().path_join("ukiyoe/gyoji/meta.json" if gyoji else "ukiyoe/meta.json")
 	if not FileAccess.file_exists(path):
 		return {}
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -96,13 +111,16 @@ static func _image(path: String) -> Image:
 ## A wrestler's exported figure (data/ukiyoe/<id>.png), null if none. The export draws a figure wider than the canvas
 ## whole (meta.json "frame": the canvas's top left in the picture); `whole` false (the card) cuts it at the canvas,
 ## as a print's frame would, true keeps all of it (the canvas then at `frame` in it). `meta`: meta() if at hand.
-static func figure_image(id: String, whole := false, meta := {}) -> Image:
-	var img := _image(Roster.dir().path_join("ukiyoe/%s.png" % id))
+## `suffix` another picture of theirs cut the same way (a gyoji's "_robe" mask).
+static func figure_image(id: String, whole := false, meta := {}, suffix := "") -> Image:
+	var img := _image(Roster.dir().path_join(picture(id) + suffix + ".png"))
 	if img == null or whole:
 		return img
-	var m: Dictionary = meta if not meta.is_empty() else meta()
+	var gy := id.begins_with(GYOJI)
+	var m: Dictionary = meta if not meta.is_empty() else meta(gy)
 	var sz: Array = m.get("size", [img.get_width(), img.get_height()])
-	var f: Array = m.get("wrestlers", {}).get(id, {}).get("frame", [0, 0])
+	var key := id.substr(GYOJI.length()) if gy else id
+	var f: Array = m.get("gyoji" if gy else "wrestlers", {}).get(key, {}).get("frame", [0, 0])
 	var r := Rect2i(int(f[0]), int(f[1]), int(sz[0]), int(sz[1]))
 	if r == Rect2i(Vector2i.ZERO, img.get_size()):
 		return img
@@ -170,7 +188,11 @@ static func symbol_rect_for(fig: Image) -> Rect2:
 func setup(id: String, who := {}, stable := {}) -> void:
 	wrestler_id = id
 	var anon := id == UNKNOWN_ID
-	_w = UNKNOWN.duplicate() if anon else Roster.load_entry("wrestlers", id)
+	var gy := _gyoji_of(id)                 # {} unless a gyoji
+	if not gy.is_empty():
+		_w = {"shikona": str(gy.get("name", id)), "shikona_kanji": str(gy.get("kanji", ""))}
+	else:
+		_w = UNKNOWN.duplicate() if anon else Roster.load_entry("wrestlers", id)
 	_w.merge(who, true)
 	if not stable.is_empty():
 		_stable = stable
@@ -204,7 +226,10 @@ func setup(id: String, who := {}, stable := {}) -> void:
 	else:
 		push_warning("ukiyoe_portrait: no figure for %s (run scripts/ukiyoe.py --export)" % id)
 	var print_px := Vector2(fig_tex.get_size()) if fig_tex else Vector2(1080, 1440)
-	bg_plan = UkiyoeBg.plan(id, float(_stable.get("hue", 0.6)), print_px, 0.0 if _stable.is_empty() else -1.0)
+	if not gy.is_empty():                   # a gyoji's sky: their robe's hue
+		bg_plan = UkiyoeBg.plan(id, Color(str(gy.get("robe", "#3d4f7a"))).h, print_px, -1.0)
+	else:
+		bg_plan = UkiyoeBg.plan(id, float(_stable.get("hue", 0.6)), print_px, 0.0 if _stable.is_empty() else -1.0)
 	var bg := ColorRect.new()
 	_fill(bg)
 	bg_mat = ShaderMaterial.new()
@@ -231,6 +256,8 @@ func setup(id: String, who := {}, stable := {}) -> void:
 		fm.set_shader_parameter("paper", PAPER)
 		fm.set_shader_parameter("print_px", print_px)
 		fm.set_shader_parameter("seed", bg_plan["seed"])     # the background's: one sheet
+		if not gy.is_empty():
+			_robe_pattern(fm, id, gy, print_px)
 		fig.material = fm
 		card.add_child(fig)
 
@@ -262,6 +289,45 @@ func setup(id: String, who := {}, stable := {}) -> void:
 		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		seal.material = _ink_material(0.1, 0.22, 0.55, SEAL_RED.darkened(0.25))
 		card.add_child(seal)
+
+
+## The gyoji (with "seat" from today's active list; -1 not serving) an id names, {} for a wrestler's id.
+static func _gyoji_of(id: String) -> Dictionary:
+	if not id.begins_with(GYOJI):
+		return {}
+	var gid := id.substr(GYOJI.length())
+	var led = load("res://canon_ledger.gd").shared()
+	for g in GyojiDress.active(int(led.now().x)):
+		if g["id"] == gid:
+			return g
+	for g in GyojiDress.roster():
+		if g["id"] == gid:
+			var c: Dictionary = (g as Dictionary).duplicate()
+			c["seat"] = -1
+			return c
+	return {"id": gid, "seat": -1}
+
+
+## A gyoji figure's robe pattern: their look's pattern, colours (papered as the robe is), cell and stroke, at the
+## print's px per metre, coloured head to toe over the figure's box.
+func _robe_pattern(fm: ShaderMaterial, id: String, g: Dictionary, print_px: Vector2) -> void:
+	var lk := GyojiDress.look(g)
+	var mask := figure_image(id, false, {}, "_robe")
+	if int(lk["pattern"]) == 0 or mask == null:
+		return
+	var m := meta(true)
+	var e: Dictionary = m.get("gyoji", {}).get(str(g["id"]), {})
+	var box: Array = e.get("figure", [0, 0, 0, print_px.y])
+	mask.generate_mipmaps()
+	fm.set_shader_parameter("robe_mask", ImageTexture.create_from_image(mask))
+	fm.set_shader_parameter("robe_pattern", int(lk["pattern"]))
+	for k in ["pat_top", "pat_bottom", "pat_alt"]:
+		fm.set_shader_parameter("robe_" + k, (lk[k] as Color).lerp(PY_PAPER, PATTERN_TO_PAPER))
+	fm.set_shader_parameter("robe_cell", float(lk["cell"]))
+	fm.set_shader_parameter("robe_stroke", float(lk["stroke"]))
+	fm.set_shader_parameter("robe_seed", float(lk["seed"]))
+	fm.set_shader_parameter("robe_px_m", float(m.get("px_per_cm", 6.45)) * 100.0)
+	fm.set_shader_parameter("robe_span", Vector2(float(box[1]), float(box[3])) / print_px.y)
 
 
 func _process(delta: float) -> void:

@@ -37,6 +37,14 @@ runs/ukiyoe/<pose>/: <wrestler>.png, sheet.png (each labelled with its template)
 --export [--wrestlers all|id,..] [--procs 6] writes the Godot portrait's pictures (ukiyoe_portrait.gd) instead:
 data/ukiyoe/<id>.png (each wrestler in their personality's pose, POSE_FOR, on a clear background) and
 data/ukiyoe/meta.json; the background is drawn in Godot (ukiyoe_bg.gd / ukiyoe_bg.gdshader).
+
+--gyoji top|all|ID,.. [--drawing POSE] draws gyoji (data/gyoji.json; top: today's four most senior) from Drive's
+ukiyo-e/gyoji drawings (no bones, drawn at GYOJI_CM; seeds: cyan robe, blue its secondary shade, orange skin, red
+gunbai; unseeded regions robe) into runs/ukiyoe/gyoji/<pose>/, or with --export data/ukiyoe/gyoji/ (docs/ukiyoe.md
+"Gyoji").
+
+The replay's look pass is printed in (look_grade, flush_core): skin and robes deepen toward the feet, a wrestler's
+skin flushes toward the hands and feet; --look K scales both (0 off, to compare).
 """
 from __future__ import annotations
 
@@ -132,6 +140,18 @@ GROUND_AT = 0.96        # the ground line, as a share of the canvas height down
 TALLEST_AT = 0.90       # the roster's tallest wrestler, standing, reaches this share of the canvas height
 HEIGHT_TOL = 0.03       # warn when a figure's measured height is off what it should be by more than this
 
+# gyoji (data/gyoji.json; sumo/gyoji.py): drawings in Drive's ukiyo-e/gyoji (runs/ukiyoe/src/gyoji/), no bones: drawn
+# once at GYOJI_CM, no body fitting. Seeds: cyan the robe, blue its secondary shade (the viewer's pattern colour,
+# gyoji.robe_shades), orange skin, red the gunbai, black hair (an eboshi); a region with no seed is robe
+GYOJI_DIR = "gyoji"
+GYOJI_POSE = "hold_forward"   # the default (--gyoji without --drawing)
+GYOJI_CM = 168.0              # every gyoji's standing height
+GYOJI_STAND = {"hold_forward": 1.0}    # POSE_STAND for gyoji poses
+GYOJI_NOSE = "thin"           # every gyoji's nose set (ukiyoe_faces.py)
+POCKET_CM2 = 12.0             # a gyoji's unseeded region smaller than this takes the material it borders most
+GYOJI_TOP = 4                 # --gyoji top: today's most senior four
+GYOJI_EXPORT = os.path.join(ROOT, "data", "ukiyoe", "gyoji")
+
 # girth key per bone segment: spine (pelvis->chest, chest->neck, neck->head), arm, leg
 SPINE_KEYS = ["abdomen", "chest", None]
 ARM_KEYS = ["upper_arm", "forearm", None]
@@ -143,6 +163,80 @@ LEG_KEYS = ["thigh", "shin", "foot"]
 def hex_rgb(h: str) -> np.ndarray:
     h = h.lstrip("#")
     return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
+
+
+# The replay's look pass (look.gdshaderinc): each figure deepens toward its bottom in OKLab (the gradient) and a
+# wrestler's skin turns pinker toward the hands and feet (the flush). Read from project.godot's look_* globals, so the
+# portraits follow the viewer's tuning; printed only on these blocks (the gyoji's pattern, drawn in Godot, follows the
+# same gradient in ukiyoe_figure.gdshader)
+GRADED = ("skin", "robe", "robe2")
+# Style.FLUSH_CORE: how far out a limb's bone runs, root to end, per segment (upper arm / thigh, forearm / shin,
+# hand / foot); past the last segment's end it keeps rising to 1 by FLUSH_PAST of that segment's length
+FLUSH_CORE = [(0.0, 0.45), (0.45, 0.9), (1.0, 1.0)]
+FLUSH_PAST = 0.22
+
+
+def _look_globals() -> dict[str, list[float]]:
+    out = {"look_grad": [-0.04, 0.12, -0.07, 1.6], "look_grad_k": [1.5],
+           "look_flush": [0.025, 0.006, -0.008, 1.5], "look_flush_k": [1.0]}
+    try:
+        txt = open(os.path.join(ROOT, "godot_viewer", "project.godot"), encoding="utf-8").read()
+    except OSError:
+        return out
+    for k in out:
+        m = re.search(rf'^{k}=\{{\s*"type":\s*"\w+",\s*"value":\s*(?:Vector4\()?([-\d.,\s]+)\)?\s*\}}', txt, re.M)
+        if m:
+            out[k] = [float(v) for v in m.group(1).split(",") if v.strip()]
+    return out
+
+
+LOOK = _look_globals()
+LOOK_K = float(os.environ.get("UKIYOE_LOOK", "1"))    # --look: both scaled (0 off), to compare
+
+
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c: np.ndarray) -> np.ndarray:
+    c = np.clip(c, 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+_M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                [0.0883024619, 0.2817188376, 0.6299787005]])
+_M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+                [0.0259040371, 0.7827717876, -0.8086757660]])
+
+
+def oklab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB (..., 3) -> OKLab (look_oklab, from sRGB)."""
+    return np.cbrt(srgb_to_linear(rgb) @ _M1.T) @ _M2.T
+
+
+def from_oklab(lab: np.ndarray) -> np.ndarray:
+    return linear_to_srgb((np.asarray(lab) @ np.linalg.inv(_M2).T) ** 3 @ np.linalg.inv(_M1).T)
+
+
+def look_grade(rgb: np.ndarray, t: np.ndarray, core: np.ndarray | None = None) -> np.ndarray:
+    """sRGB colours (..., 3) as the look pass would leave them: t (...) how far down the figure (0 its top, 1 its
+    bottom), core (...) how far out toward a hand or foot (the flush), or None."""
+    g, gk = LOOK["look_grad"], LOOK["look_grad_k"][0] * LOOK_K
+    lab = oklab(rgb)
+    k = gk * np.clip(t, 0, 1) ** g[3]
+    turn = g[2] * k
+    c, s = np.cos(turn), np.sin(turn)
+    a, b = lab[..., 1].copy(), lab[..., 2].copy()
+    lab[..., 1] = (c * a - s * b) * (1 + g[1] * k)
+    lab[..., 2] = (s * a + c * b) * (1 + g[1] * k)
+    lab[..., 0] += g[0] * k
+    if core is not None:
+        f, fk = LOOK["look_flush"], LOOK["look_flush_k"][0] * LOOK_K
+        kf = fk * np.clip(core, 0, 1) ** f[3]
+        lab[..., 0] += f[2] * kf
+        lab[..., 1] += f[0] * kf
+        lab[..., 2] += f[1] * kf
+    return from_oklab(lab)
 
 
 def mix(a, b, t):
@@ -200,6 +294,15 @@ def looks(w: dict | None) -> dict:
 
 def _looks(w: dict | None) -> dict[str, np.ndarray]:
     paper = hex_rgb(PAPER)
+    if (w or {}).get("gyoji"):                  # a gyoji (gyoji_entry): their own colours, the robe's pattern shade
+        from sumo.gyoji import robe_shades
+        skin, robe, gunbai = hex_rgb(w["skin"]), hex_rgb(w["robe"]), hex_rgb(w["gunbai"])
+        robe2 = np.array(robe_shades(skin, robe)["pat_top"])
+        return {"skin": mix(skin, paper, SKIN_TO_PAPER), "robe": mix(robe, paper, BELT_TO_PAPER),
+                "robe2": mix(robe2, paper, BELT_TO_PAPER), "gunbai": mix(gunbai, paper, BELT_TO_PAPER),
+                "skin_3d": skin, "robe_3d": robe, "robe2_3d": robe2, "gunbai_3d": gunbai,
+                "hair": hex_rgb(INK), "bg": hex_rgb(BG), "eyes": w.get("eyes") or "gyoji",
+                "mouth": w.get("mouth") or "gyoji", "nose": GYOJI_NOSE}
     rgb = (w or {}).get("skin_rgb") or hex_rgb(MEMPHIS_SKIN[1])
     skin = memphis_skin(memphis_t(rgb))
     # what a wrestler's file doesn't know is the unknown's (a prior wrestler, data/wrestlers/prior/):
@@ -578,16 +681,22 @@ def paint_face(img: np.ndarray, face: np.ndarray, c: np.ndarray, R: float, yaw: 
 # ------------------------------------------------------------------ drawing
 
 def pull(only: str = "") -> None:
-    """Every Google Drawing in the Drive folder sumo-sim/ukiyo-e (or those whose name starts with `only`), as SVG
-    into runs/ukiyoe/src/."""
+    """Every Google Drawing in the Drive folder sumo-sim/ukiyo-e and its subfolders (or those whose name starts with
+    `only`), as SVG into runs/ukiyoe/src/: the face sheets at the top, wrestlers/<pose> flat as <pose>, gyoji/<pose>
+    as gyoji/<pose>."""
     code = f"""
 import sys; sys.path.insert(0, 'scripts')
 import voiceover as v
 import drive_drawings as dd
 d = dd.drive()
-newest = dd.drawings(d, dd.folder(d, '{DRIVE_FOLDER}'), recurse=False, key=lambda n: v.slug(n).replace('-', '_'))
-for name, g in sorted(newest.items()):
-    if not name.startswith({only!r}): continue
+import os
+newest = dd.drawings(d, dd.folder(d, '{DRIVE_FOLDER}'), recurse=True, key=lambda n: v.slug(n).replace('-', '_'))
+for rel, g in sorted(newest.items()):
+    sub, _, name = rel.rpartition('/')
+    sub = sub if sub.startswith('gyoji') else ''          # wrestlers/<pose> lands flat; gyoji/<pose> keeps its folder
+    name = (sub + '/' if sub else '') + name
+    if not name.startswith({only!r}) and not rel.startswith({only!r}): continue
+    os.makedirs(os.path.dirname(r'{SRC}/' + name), exist_ok=True)
     data = dd.export(d, g, 'image/svg+xml')
     open(r'{SRC}/' + name + '.svg', 'wb').write(data)
     if name.split('_')[0] in ('faces', 'eyes', 'mouths', 'noses', 'nose', 'eyebrows', 'brows'):  # face sheets (ukiyoe_faces.py): the box names, which the SVG turns into
@@ -665,9 +774,10 @@ def _dedupe(p: np.ndarray) -> np.ndarray:
 
 
 class Drawing:
-    def __init__(self, path: str, stand_cm: float | None = None):
+    def __init__(self, path: str, stand_cm: float | None = None, gyoji: bool = False):
         """stand_cm: how tall the figure as drawn should be (its body's height times the pose's share);
-        given, every coordinate is scaled to UNIT_PER_CM (`norm`), so the page size doesn't matter."""
+        given, every coordinate is scaled to UNIT_PER_CM (`norm`), so the page size doesn't matter. gyoji: a gyoji
+        drawing (no bones; seeds read as gyoji_material; a region with no seed is robe)."""
         src = open(path, encoding="utf-8").read()
         self.name = os.path.splitext(os.path.basename(path))[0]
         vb = [float(x) for x in re.search(r'viewBox="([^"]+)"', src).group(1).split()]
@@ -729,6 +839,9 @@ class Drawing:
                 if np.ptp(pts, axis=0).max() < 25:
                     self.seeds.append((pts.mean(0), nearest_material(hex_rgb(fill.group(1)))))
                     seed_r.append(np.ptp(pts, axis=0).max() / 2)
+        if gyoji:
+            self.seeds = [(a, gyoji_material(m)) for a, m in self.seeds]
+        self.default_fill = "robe" if gyoji else "skin"   # what a region with no seed is
         # a material seed drawn with an outline: the outline (every point on the seed's own circle) is the seed's,
         # not ink; a seed of its own colour, a salt grain, keeps its outline: it is printed. Short lines that only
         # pass near a seed are ink.
@@ -750,11 +863,16 @@ class Drawing:
             self.hair = [p * k for p in self.hair]
             self.cover = [p * k for p in self.cover]
             self.size = (self.size[0] * k, self.size[1] * k)
-        self.chains = name_chains([merge_clicks(b) for b in bones])
         self.snap_ends()
         self.ground = max(float(p[:, 1].max()) for p in self.ink)
-        self.centre = float(self.chains["spine"][0][0])
-        self.radii = self.bone_radii()
+        if gyoji:                               # no bones: a head axis from the face (head_circle's rays, the face)
+            self.chains = {"spine": face_axis(self.ovals)}
+            self.centre = float(np.concatenate(self.ink)[:, 0].mean())
+            self.radii = {}
+        else:
+            self.chains = name_chains([merge_clicks(b) for b in bones])
+            self.centre = float(self.chains["spine"][0][0])
+            self.radii = self.bone_radii()
 
     def bone_share(self) -> float:
         """The figure's height (head top to ground) as a share of standing height, judged from the
@@ -894,6 +1012,38 @@ def nearest_material(c: np.ndarray) -> str:
     """A preset's material if the colour is (all but) exactly it, else the colour itself."""
     name, d = min(((m, float(np.abs(hex_rgb(h) - c).max())) for m, h in MATERIALS), key=lambda x: x[1])
     return name if d < 0.02 else "#" + "".join(f"{round(v * 255):02x}" for v in c)
+
+
+def gyoji_material(m: str) -> str:
+    """A gyoji drawing's seed material: cyan (mawashi's) the robe, blue its secondary shade, red the gunbai; skin,
+    hair and background as a wrestler's."""
+    if m == "mawashi":
+        return "robe"
+    if m.startswith("#"):
+        c = hex_rgb(m)
+        if c[2] > 0.6 and c[0] < 0.5:
+            return "robe2"
+        if c[0] > 0.7 and c[1] < 0.3 and c[2] < 0.3:
+            return "gunbai"
+    return m
+
+
+def face_axis(ovals) -> np.ndarray:
+    """A boneless drawing's head "bone" [neck, top] from its face: the top at the eyes' midpoint (inside the cranium,
+    where head_circle casts its rays from), the neck two eye-to-mouth lengths below it along the face's axis."""
+    eyes = [o[0] for k, o in ovals if k == "eye"]
+    mouth = next((o[0] for k, o in ovals if k == "mouth"), None)
+    if not eyes:
+        raise SystemExit("a gyoji drawing needs its eye ovals (they place the head)")
+    mid = np.mean(eyes, axis=0)
+    if mouth is not None:
+        down = mouth - mid
+    elif len(eyes) == 2:
+        e = eyes[1] - eyes[0]
+        down = np.array([-e[1], e[0]]) * (1 if e[0] >= 0 else -1)
+    else:
+        down = np.array([0.0, 20.0])
+    return np.array([mid + 2 * down, mid])
 
 
 def nearest_on(poly: np.ndarray, x: np.ndarray) -> tuple[float, np.ndarray]:
@@ -1072,6 +1222,18 @@ class Skin:
             p = a + t * ab + (self.s[:, j:j + 1] * widths[(name, k)]) * nrm
             out = out + self.w[:, j:j + 1] * p
         return out
+
+
+class Rigid:
+    """A boneless drawing's "skin": every point stays where it is drawn (a gyoji; no body fitting)."""
+
+    def __init__(self, dr: Drawing, pts: np.ndarray):
+        self.segs = dr.bone_segments()
+        self.pts = pts
+        self.w = np.ones((len(pts), 1))
+
+    def apply(self, joints=None, widths=None) -> np.ndarray:
+        return self.pts.copy()
 
 
 GIRTH_CORE = ("mawashi", "abdomen", "thigh")     # the parts whose mean width follows weight per height
@@ -1285,10 +1447,10 @@ class Regions:
 
 def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list[tuple[np.ndarray, str]],
           names: list[str], problems: list[str], scale: float, leaks: list | None = None,
-          origin=(0.0, 0.0), caps: list | None = None, areas: list | None = None) -> np.ndarray:
+          origin=(0.0, 0.0), caps: list | None = None, areas: list | None = None, default: str = "skin") -> np.ndarray:
     """Labels per pixel, indices into names (BASE, then the drawing's own colours). Regions are
-    bounded by the ink, the blue boundaries and the bridges; a region with no seed is skin, unless a
-    bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that).
+    bounded by the ink, the blue boundaries and the bridges; a region with no seed is `default` (skin; a gyoji's
+    robe), unless a bridge cut it off a seeded region of another material (mawashi, hair, salt, ...: then that).
     Every region is found once (`Regions`) and coloured whole: a value per region, BARRIER on lines.
     caps: per seed, the most pixels its region may have for a background seed to count (a pocket of air
     that a heavier body closed is skin); areas: filled with each seed's region's pixels."""
@@ -1357,21 +1519,39 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
     # unseeded regions, in order of their first pixel: across a bridge from a mawashi / hair region, that,
     # if it outvotes the skin across bridges (votes counted on what is coloured so far); else skin
     near_bridge = dilate(br, 4)
+    dv = 10 + 10 * names.index(default)
     for g in np.flatnonzero(col[1:] == FREE) + 1:
         y0, y1 = max(reg.y0[g] - 6, 0), reg.y1[g] + 7
         x0, x1 = max(reg.x0[g] - 6, 0), reg.x1[g] + 7
         nb = near_bridge[y0:y1, x0:x1]
-        c = 20
+        c = dv
         if nb.any():
             sub = ids[y0:y1, x0:x1]
             ring = dilate(sub == g, 5) & nb
             got = np.where(sub[ring] > 0, col[sub[ring]], BARRIER)
-            votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(2, len(names))}
+            votes = {10 + 10 * i: int((got == 10 + 10 * i).sum()) for i in range(1, len(names))
+                     if names[i] not in ("bg", "skin", default)}
             if votes:
                 best = max(votes, key=votes.get)
-                if votes[best] > int((got == 20).sum()):
+                if votes[best] > int((got == dv).sum()):
                     c = best
         col[g] = c
+    if default != "skin":                       # a gyoji: small pockets with no seed (between toes, by an ear, a
+        size = np.bincount(ids.ravel(), minlength=reg.n + 1)    # fingertip) take what they border most, not robe
+        small = POCKET_CM2 * (scale * UNIT_PER_CM) ** 2
+        seeded = {sp[3] for sp in spots}
+        for g in sorted(np.flatnonzero((size[1:] < small) & (col[1:] == dv)) + 1, key=lambda g: -size[g]):
+            if g in seeded:
+                continue
+            y0, y1 = max(reg.y0[g] - 14, 0), reg.y1[g] + 15
+            x0, x1 = max(reg.x0[g] - 14, 0), reg.x1[g] + 15
+            sub = ids[y0:y1, x0:x1]
+            ring = dilate(sub == g, 12) & (sub != g) & (sub > 0)   # across the line round it
+            got = col[sub[ring]]
+            got = got[(got != BGV) & (got != FREE)]
+            if len(got):
+                vals, n = np.unique(got, return_counts=True)
+                col[g] = int(vals[n.argmax()])
     col[0] = BARRIER
     a = col[ids]
     lab = np.where(a == BARRIER, -1, a // 10 - 1)
@@ -1391,8 +1571,8 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
 
 
 def materials(dr: "Drawing", extra) -> list[str]:
-    """Label order: BASE, then every other colour the seeds name, sorted."""
-    return BASE + sorted({m for _, m in dr.seeds + list(extra)} - set(BASE))
+    """Label order: BASE, then every other colour the seeds name (and the drawing's default fill), sorted."""
+    return BASE + sorted(({m for _, m in dr.seeds + list(extra)} | {dr.default_fill}) - set(BASE))
 
 
 # ------------------------------------------------------------------ body hair
@@ -1537,14 +1717,58 @@ def line_owners(lines, lab: np.ndarray, names: list[str], scale: float) -> list[
     return out
 
 
+def flush_core(dr: Drawing, pose, pad, scale: float, ys: np.ndarray, xs: np.ndarray,
+               regions: np.ndarray | None = None) -> np.ndarray | None:
+    """Each pixel (ys, xs: render px) its flush core (FLUSH_CORE): how far out along its limb's posed bones it lies.
+    Nearness is in units of each bone's half width, as Skin weighs them. Each drawn region (`regions`: each pixel's,
+    0 on a line) takes one owner, the bone chain most of it lies nearest: the spine's regions are the trunk's (core
+    0: the belly by a resting hand stays the belly's), a limb's are measured along that limb alone (fingers laid over
+    a thigh stay the hand's). A pixel on a line goes by itself. None for a drawing without limbs (gyoji)."""
+    joints, widths = pose
+    names = list(joints)
+    if not dr.radii or not any(n.startswith(("arm", "leg")) for n in names):
+        return None
+    p = np.stack([xs, ys], 1).astype(float) / scale - pad
+    dist = np.full((len(names), len(p)), np.inf)     # per chain: its nearest bone, in half widths
+    along = np.zeros((len(names), len(p)))           # ... and the core there
+    for ci, name in enumerate(names):
+        c = joints[name]
+        limb = name.startswith(("arm", "leg"))
+        for k in range(len(c) - 1):
+            a, b = c[k], c[k + 1]
+            ab = b - a
+            L2 = float(ab @ ab)
+            if L2 < 1e-9:
+                continue
+            t = ((p - a) @ ab) / L2
+            d = np.linalg.norm(p - (a + np.clip(t, 0, 1)[:, None] * ab), axis=1)
+            dn = d / max(dr.radii.get((name, k), 1.0) * widths.get((name, k), 1.0), 1e-6)
+            near = dn < dist[ci]
+            dist[ci] = np.where(near, dn, dist[ci])
+            if limb:
+                c0, c1 = FLUSH_CORE[min(k, len(FLUSH_CORE) - 1)]
+                v = c0 + (c1 - c0) * np.clip(t, 0, 1)
+                if k == len(c) - 2:                  # past the chain's end: on toward the fingertips / toes
+                    v = np.maximum(v, np.clip(c1 + (1 - c1) * (t - 1) / FLUSH_PAST, c1, 1))
+                along[ci] = np.where(near, v, along[ci])
+    own = dist.argmin(0)
+    if regions is not None:
+        n = int(regions.max()) + 1
+        votes = np.stack([np.bincount(regions, own == ci, n) for ci in range(len(names))])
+        own = np.where(regions > 0, votes.argmax(0)[regions], own)
+    return along[own, np.arange(len(p))]
+
+
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
            problems: list[str], leaks: list | None = None, frame=None, hair: str | None = None,
-           lines_mode: str = "all", alpha: bool = False) -> Image.Image:
+           lines_mode: str = "all", alpha: bool = False, masks: dict | None = None) -> Image.Image:
     """alpha: RGBA, the background region clear (but for the figure's outer line, and blocks misregistered
     over it). frame: (W, H, offset): that many pixels, the drawing moved by offset (drawing units); else the
     page with a margin round it, so a taller body's outstretched fist stays on it. hair: a body hair style,
     drawn over the drawing's hair patches (their points skinned after the ovals'). lines_mode: LINES: "dark" every
-    line in INK (ukiyo-e's own), "hair" the body hair in the replays' tone, "all" the outlines and face too."""
+    line in INK (ukiyo-e's own), "hair" the body hair in the replays' tone, "all" the outlines and face too. masks: a
+    dict to fill with "robe" (a gyoji's main robe block, an L image: 255 on it, the lines over it taken out), for the
+    viewer's robe pattern."""
     joints, widths = pose
     if frame:
         pad = np.asarray(frame[2], float)
@@ -1580,7 +1804,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     caps = [None if a is None else a * scale ** 2 * BG_GROW for a in drawn] if drawn else None
     areas = [] if leaks is not None else None   # as drawn (load_pose): measure them
     lab = fills(ink.point(lambda v: 255 if v > 60 else 0), wall, bridge, seeds, names, problems, scale, leaks,
-                pad * scale, caps, areas)
+                pad * scale, caps, areas, dr.default_fill)
     if areas is not None:
         dr.seed_area = [None if a is None else a / scale ** 2 for a in areas]
 
@@ -1591,6 +1815,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     img = np.ones((H, W, 3)) * paper
     bgc = names.index("bg") if "bg" in names else -1
     cover = np.zeros((H, W), bool)                  # printed by a block other than the background's
+    src = np.full((H, W), -1)                       # which block printed each pixel last
     for code, mat in enumerate(names):
         m = lab == code
         if not m.any():
@@ -1600,8 +1825,29 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         # leaves no paper slivers; later blocks print over earlier ones
         m = m | np.roll(m, tuple(off), axis=(0, 1))
         img[m] = colours[mat] if mat in colours else hex_rgb(mat)
+        src[m] = code
         if code != bgc:
             cover |= m
+    # the look pass: down the figure (its printed top to its foot) and, on a wrestler's skin, out along the limbs
+    rows = np.nonzero((cover | (np.asarray(ink) > 60)).any(1))[0]
+    top, bottom = (rows.min(), rows.max()) if len(rows) else (0, H - 1)
+    skin_field = None
+    for mat in GRADED:
+        if mat not in names or mat not in colours:
+            continue
+        m = src == names.index(mat)
+        ys, xs = np.nonzero(m)
+        if not len(ys):
+            continue
+        t = (ys - top) / max(bottom - top, 1)
+        core = None
+        if mat == "skin":                           # the drawn regions, bounded as fills() bounds them
+            barrier = dilate((np.asarray(ink) > 127) | (np.asarray(bridge) > 127), 1) | (np.asarray(wall) > 127)
+            core = flush_core(dr, pose, pad, scale, ys, xs, Regions(m & ~barrier).ids[ys, xs])
+        img[ys, xs] = look_grade(np.broadcast_to(colours[mat], (len(ys), 3)), t, core)
+        if mat == "skin":                           # the nose's fill (on the head: no flush)
+            skin_field = look_grade(np.broadcast_to(colours[mat], (H, 3)),
+                                    (np.arange(H) - top) / max(bottom - top, 1))[:, None, :]
     if not alpha:                                   # an export's paper grain is the viewer's (ukiyoe_figure.gdshader)
         img *= grain[..., None]
     skin3 = colours.get("skin_3d", colours["skin"])
@@ -1638,7 +1884,8 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             nose_and_brows(img, dr, lines, joints, pad, [bowed(o) * scale for o in eyes],
                            bowed(mouths[0]) * scale if mouths else None, colours, scale, fink,
                            next((o * scale for k, o in ovals if k == "nose"), None),
-                           np.asarray(colours["skin"]) * grain[..., None] if not alpha else colours["skin"],
+                           np.broadcast_to(skin_field if skin_field is not None else np.asarray(colours["skin"]),
+                                           (H, W, 3)) * (grain[..., None] if not alpha else 1.0),
                            eye_marks)
         if dr.cover:                            # skin in front of the face: what the features painted there goes
             i = counts[-1] + 5 * len(dr.ovals) + sum(len(p) for p in dr.hair)
@@ -1663,7 +1910,7 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             do.polygon([tuple(q) for q in poly * scale * ss], fill=o + 1)
         own = own.resize((W, H), Image.NEAREST)
         own = np.where(np.asarray(own) > 0, np.asarray(own), np.asarray(own.filter(ImageFilter.MaxFilter(5))))
-        three = {"skin": skin3, "mawashi": colours.get("mawashi_3d", colours["mawashi"])}
+        three = {m: colours[m + "_3d"] for m in names if m + "_3d" in colours} | {"skin": skin3}
         base = lambda m: three.get(m, colours.get(m, hex_rgb(m) if m.startswith("#") else hex_rgb(INK)))
         table = np.array([hex_rgb(INK)] + [shade(base(m), LINE_MIX) for m in names])
         img = img * (1 - a[..., None]) + table[own] * a[..., None]
@@ -1685,12 +1932,18 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
     img = img * (1 - a) + hex_rgb(INK) * a
     if hl is not None:                          # the body hair a lighter shade of the skin
         img = img * (1 - hl[..., None]) + shade(skin3, HAIR_MIX) * hl[..., None]
+    if masks is not None and "robe" in names:
+        m = (lab == names.index("robe")) * (1 - a_line)
+        masks["robe"] = Image.fromarray((np.clip(m, 0, 1) * 255).round().astype(np.uint8), "L")
     if alpha:
         out = (lab == bgc) & ~cover                 # the background: clear, but for the lines' edge over it
         img[out] = line_rgb[out]
         rgba = np.concatenate([np.clip(img, 0, 1), np.where(out, a_line, 1.0)[..., None]], axis=2)
         return Image.fromarray((rgba * 255).round().astype(np.uint8), "RGBA"), lab
     return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)), lab
+
+
+CHECK_TINT = {"robe": "#2aa6a6", "robe2": "#4a86e8", "gunbai": "#d03030"}   # a gyoji's materials in the check
 
 
 def check_image(dr: Drawing, skin: Skin, scale: float, lab: np.ndarray, names: list[str],
@@ -1700,7 +1953,8 @@ def check_image(dr: Drawing, skin: Skin, scale: float, lab: np.ndarray, names: l
     end, or draw a blue boundary)."""
     W, H = int(dr.size[0] * scale), int(dr.size[1] * scale)
     tint = np.array([[214, 220, 226], [255, 226, 205], [200, 238, 240], [150, 150, 150]]
-                    + [list((mix(hex_rgb(m), np.ones(3), 0.4) * 255).astype(int)) for m in names[4:]], np.uint8)
+                    + [list((mix(hex_rgb(m) if m.startswith("#") else hex_rgb(CHECK_TINT.get(m, "#888888")),
+                                 np.ones(3), 0.4) * 255).astype(int)) for m in names[4:]], np.uint8)
     img = Image.fromarray(tint[lab])
     d = ImageDraw.Draw(img)
     cols = {}
@@ -1719,7 +1973,8 @@ def check_image(dr: Drawing, skin: Skin, scale: float, lab: np.ndarray, names: l
         for e in (a, b):
             d.ellipse((e[0] * scale - 4, e[1] * scale - 4, e[0] * scale + 4, e[1] * scale + 4), outline="black")
         m = (a + b) / 2 * scale
-        d.text((m[0] + 6, m[1]), f"{name}.{k} r{dr.radii[(name, k)]:.0f}", fill="black")
+        d.text((m[0] + 6, m[1]), f"{name}.{k}" + (f" r{dr.radii[(name, k)]:.0f}" if (name, k) in dr.radii else ""),
+               fill="black")
     state_col = {"free": (220, 0, 0), "snapped": (0, 170, 0), "joined": (40, 90, 255)}
     for i, e, s in dr.ends:
         q = dr.ink[i][e] * scale
@@ -1860,6 +2115,94 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
     return {"loaded": loaded, "share": share, "shares": shares}
 
 
+def load_gyoji(pose: str, scale: float = 3.0, out: str | None = None, verbose: bool = True) -> dict:
+    """A gyoji pose (runs/ukiyoe/src/gyoji/<pose>.svg), normalised to GYOJI_CM and not skinned (Rigid), in
+    load_pose's shape (one template, "median"). `out`: its check image there."""
+    say = print if verbose else (lambda *a, **k: None)
+    share = GYOJI_STAND.get(pose)
+    if share is None:
+        print(f"  ! {pose} not in GYOJI_STAND: taken as standing tall (1.0)")
+        share = 1.0
+    dr = Drawing(os.path.join(SRC, GYOJI_DIR, pose + ".svg"), stand_cm=GYOJI_CM * share, gyoji=True)
+    pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds] + [o for _, o in dr.ovals] + dr.hair
+                         + dr.cover)
+    skin = Rigid(dr, pts)
+    n_free = sum(1 for *_, st in dr.ends if st == "free")
+    say(f"gyoji/{pose}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds ("
+        + ", ".join(f"{m} {n}" for m, n in sorted({m: sum(1 for _, x in dr.seeds if x == m) for _, m in dr.seeds}.items()))
+        + f"), {sum(k == 'eye' for k, _ in dr.ovals)} eye / {sum(k == 'mouth' for k, _ in dr.ovals)} mouth ovals, "
+        f"{sum(k == 'nose' for k, _ in dr.ovals)} nose box; ends {n_free} free")
+    problems: list[str] = []
+    leaks: list = []
+    _, lab = render(dr, skin, (dr.chains, {}), looks(gyoji_entry(load_gyoji_file()[0], 0)), scale,
+                    np.random.default_rng(0), [], problems, leaks)
+    if out:
+        ox, oy = int(round(PAD * dr.size[0] * scale)), int(round(PAD * dr.size[1] * scale))
+        lab = lab[oy:oy + int(dr.size[1] * scale), ox:ox + int(dr.size[0] * scale)]
+        check_image(dr, skin, scale, lab, materials(dr, []), leaks).save(os.path.join(out, "check_median.png"))
+    if problems or verbose:
+        print(f"  {pose} as drawn:" + ("".join(f"\n    ! {p}" for p in problems) or " no leaks"))
+    top = min(float(p[:, 1].min()) for p in dr.ink)
+    return {"loaded": {"median": (dr, skin, [], (dr.ground - top) / GYOJI_CM)}, "share": share,
+            "shares": {"median": share}}
+
+
+def load_gyoji_file() -> list[dict]:
+    from sumo import gyoji
+    return gyoji.load()
+
+
+def gyoji_entry(g: dict, seat: int) -> dict:
+    """A data/gyoji.json entry as portrait() takes a wrestler: GYOJI_CM tall, `gyoji` set (looks() dresses them),
+    their seat (-1: not serving today)."""
+    return {**g, "gyoji": True, "seat": seat, "shikona": g.get("name", g["id"]), "height_cm": GYOJI_CM,
+            "weight_kg": TEMPLATE_BODIES["median"][1]}
+
+
+def pick_gyoji(spec: str) -> list[dict]:
+    """top: today's GYOJI_TOP most senior (canon today); all: everyone in data/gyoji.json; or ids."""
+    from sumo import canon_time, gyoji
+    today = gyoji.active(canon_time.Calendar().today())
+    seat = {g["id"]: i for i, g in enumerate(today)}
+    if spec == "top":
+        chosen = today[:GYOJI_TOP]
+    elif spec == "all":
+        chosen = gyoji.load()
+    else:
+        by = {g["id"]: g for g in gyoji.load()}
+        chosen = [by[i] for i in spec.split(",")]
+    return [gyoji_entry(g, seat.get(g["id"], -1)) for g in chosen]
+
+
+def export_gyoji(args, pose: str) -> None:
+    """--export --gyoji: data/ukiyoe/gyoji/<id>.png (clear background, as the wrestlers' export), <id>_robe.png (the
+    main robe block, lines taken out: where ukiyoe_figure.gdshader lays the rank's pattern) and meta.json
+    (canvas as data/ukiyoe/meta.json's; per gyoji the pose, seat, height, the figure's box, head and chin)."""
+    os.makedirs(GYOJI_EXPORT, exist_ok=True)
+    cv = canvas(args.size, args.scale)
+    P = load_gyoji(pose, args.scale, verbose=False)
+    path = os.path.join(GYOJI_EXPORT, "meta.json")
+    meta = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+    meta.update({"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"]})
+    meta.setdefault("gyoji", {})
+    for g in pick_gyoji(args.gyoji):
+        masks: dict = {}
+        img, v, got, problems, head = portrait(g, P, cv, None, args.lines, alpha=True, whole=True, masks=masks)
+        img.save(os.path.join(GYOJI_EXPORT, f"{g['id']}.png"), optimize=True)
+        if "robe" in masks:                             # where the viewer lays the rank's robe pattern
+            masks["robe"].save(os.path.join(GYOJI_EXPORT, f"{g['id']}_robe.png"), optimize=True)
+        x0 = (img.size[0] - cv["size"][0]) // 2
+        a = np.asarray(img)[..., 3]
+        cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
+        meta["gyoji"][g["id"]] = {"pose": pose, "seat": g["seat"], "stands_cm": round(got, 1), "frame": [x0, 0],
+                                  "figure": [int(cols.min()) - x0, int(rows.min()), int(cols.max()) - x0, int(rows.max())],
+                                  "head": [round(q, 1) for q in head[:3]], "chin": [round(q, 1) for q in head[3:]]}
+        print(f"  {g['id']:<18} seat {g['seat']:>2}  stands {got:5.1f} cm" + "".join(f"\n    ! {p}" for p in problems))
+    meta["gyoji"] = dict(sorted(meta["gyoji"].items()))
+    json.dump(meta, open(path, "w", encoding="utf-8"), indent=1)
+    print("wrote", os.path.relpath(GYOJI_EXPORT, ROOT))
+
+
 def canvas(size: str, scale: float) -> dict:
     """The portraits' canvas: one scale and ground for the whole roster."""
     CW, CH = (int(v) for v in size.lower().split("x"))
@@ -1870,7 +2213,7 @@ def canvas(size: str, scale: float) -> dict:
 
 
 def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "all", alpha: bool = False,
-             whole: bool = False):
+             whole: bool = False, masks: dict | None = None):
     """Wrestler `w` in pose P (load_pose) on canvas cv: (image, template variant, cm it stands, problems, head
     [x, y, r, chin x, chin y] in the canvas's px). alpha: RGBA, the background clear (the figure's outer line and
     misregistered blocks kept). whole: a figure wider than the canvas comes whole, on an image that much wider, the
@@ -1880,10 +2223,15 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     problems: list[str] = []
     rng = np.random.default_rng(zlib.crc32(w["id"].encode()))   # hash() changes every process
     # every drawing is normalised (UNIT_PER_CM per cm of its body standing), so its own scale is the canvas's
-    pose_j = body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v])
+    rigid = isinstance(skin, Rigid)             # a gyoji: drawn as it is, at the height it was normalised to
+    pose_j = (dr.chains, {}) if rigid else body_pose(dr, w["height_cm"], w["weight_kg"], ref=TEMPLATE_BODIES[v])
     joints = pose_j[0]
     (CW, CH), (RW, RH), scale, f = cv["size"], cv["drawn"], cv["scale"], cv["f"]
-    feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
+    if rigid:                                   # the ink within 5 cm of the ground: the feet
+        ink_pts = np.concatenate(dr.ink)
+        feet_x = float(ink_pts[ink_pts[:, 1] > dr.ground - 5 * UNIT_PER_CM, 0].mean())
+    else:
+        feet_x = np.mean([joints[n][min(2, len(joints[n]) - 1)][0] for n in ("leg_l", "leg_r")])
     offset = (RW / 2 / scale - feet_x, cv["ground"] / f / scale - dr.ground)   # feet centred, on the ground
     pts = skin.apply(*pose_j) + np.asarray(offset)
     # a figure wider than the canvas (ceremonial's outstretched arm on a heavy body) is drawn whole on a wider page
@@ -1891,15 +2239,16 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     # met the page edge and printed as background
     xs = pts[:, 0] * scale
     M = int(np.ceil(max(0.0, -xs.min(), xs.max() - RW))) + (int(8 * scale) if xs.min() < 0 or xs.max() > RW else 0)
-    img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems,
+    img, _ = render(dr, skin, pose_j, looks(w), scale, rng, extra, problems, masks=masks,
                     frame=(RW + 2 * M, RH, (offset[0] + M / scale, offset[1])),
                     hair=w.get("body_hair") or hair, lines_mode=lines, alpha=alpha)
-    if M and whole:                                     # the canvas's own scale on the wider page
-        img = img.resize((CW + 2 * frame_x(M, CW, RW), CH), Image.LANCZOS)
-    else:
-        if M:
-            img = img.crop((M, 0, M + RW, RH))
-        img = img.resize((CW, CH), Image.LANCZOS)
+    def fit(im):                                        # the picture (and any mask) onto the canvas
+        if M and whole:                                 # the canvas's own scale on the wider page
+            return im.resize((CW + 2 * frame_x(M, CW, RW), CH), Image.LANCZOS)
+        return (im.crop((M, 0, M + RW, RH)) if M else im).resize((CW, CH), Image.LANCZOS)
+    img = fit(img)
+    for k in list(masks or {}):
+        masks[k] = fit(masks[k])
     # the head on the canvas (the crowd banzuke keeps heads uncovered), as render() poses the lines
     counts = np.cumsum([0] + [len(p) for p in dr.ink])
     lines = dr.pin_ends([pts[counts[i]:counts[i + 1]] for i in range(len(dr.ink))])
@@ -1914,6 +2263,8 @@ def portrait(w: dict, P: dict, cv: dict, hair: str | None = None, lines: str = "
     head = [float(hc[0] * k), float(hc[1] * k), float(hr * k), float(chin[0] * k), float(chin[1] * k)]
     if w.get("handedness") == "left":
         img = img.transpose(Image.FLIP_LEFT_RIGHT)          # left-handers face the other way, for variety
+        for k in list(masks or {}):
+            masks[k] = masks[k].transpose(Image.FLIP_LEFT_RIGHT)
         head[0] = CW - head[0]
         head[3] = CW - head[3]
     # the check: the figure's height on the canvas against its body's
@@ -2015,11 +2366,20 @@ def main() -> None:
                     help="write every wrestler (or --wrestlers) in their personality's pose, clear background, and "
                          "their background, to data/ukiyoe/ for Godot")
     ap.add_argument("--procs", type=int, default=6, help="--export: worker processes")
+    ap.add_argument("--gyoji", default=None, metavar="top|all|ID,..",
+                    help="gyoji instead of wrestlers (data/gyoji.json; top: today's four most senior), in --drawing's "
+                         f"gyoji pose (default {GYOJI_POSE}); runs/ukiyoe/gyoji/<pose>/, or with --export data/ukiyoe/gyoji/")
     ap.add_argument("--faces", choices=("sheet", "art"), default=None,
                     help="eyes and mouths from the drawn face sheets (ukiyoe_faces.py; the default, the 3D art where "
                          "one isn't drawn) or the 3D art alone")
+    ap.add_argument("--look", type=float, default=None,
+                    help="the replay's look pass (gradient down the figure, the flush toward hands and feet) times K; "
+                         "0 off, to compare")
     args = ap.parse_args()
     g = globals()
+    if args.look is not None:
+        g["LOOK_K"] = args.look
+        os.environ["UKIYOE_LOOK"] = str(args.look)
     if args.faces:
         g["FACES"] = os.environ["UKIYOE_FACES"] = args.faces
     for name, v in (("LINE_MIX", args.line_mix), ("HAIR_MIX", args.hair_mix)):
@@ -2027,13 +2387,16 @@ def main() -> None:
             g[name] = v
     if args.pull:
         pull()
+    gyoji_pose = None
+    if args.gyoji:
+        gyoji_pose = GYOJI_POSE if args.drawing == ap.get_default("drawing") else args.drawing.removeprefix("gyoji/")
     if args.export:
-        export(args)
+        export_gyoji(args, gyoji_pose) if gyoji_pose else export(args)
         return
     pose = args.drawing
-    out = os.path.join(OUT, pose)
+    out = os.path.join(OUT, GYOJI_DIR, gyoji_pose) if gyoji_pose else os.path.join(OUT, pose)
     os.makedirs(out, exist_ok=True)
-    P = load_pose(pose, args.seed, args.scale, out)
+    P = load_gyoji(gyoji_pose, args.scale, out) if gyoji_pose else load_pose(pose, args.seed, args.scale, out)
     share = P["share"]
     cv = canvas(args.size, args.scale)
     CW, CH = cv["size"]
@@ -2041,7 +2404,7 @@ def main() -> None:
     print(f"  canvas {CW}x{CH}: {px_cm:.2f} px per cm, ground {ground_px:.0f} px down; drawn at "
           f"{cv['drawn'][0]}x{cv['drawn'][1]}")
     tiles = []
-    for w in pick(args.wrestlers):
+    for w in (pick_gyoji(args.gyoji) if gyoji_pose else pick(args.wrestlers)):
         t0 = time.time()
         img, v, got, problems, _ = portrait(w, P, cv, args.hair, args.lines)
         img.save(os.path.join(out, f"{w['id']}.png"))
@@ -2074,7 +2437,8 @@ def main() -> None:
     for w, v, c, got in crops:
         y = ground_px - w["height_cm"] * P["shares"][v] * px_cm       # where its head should reach
         d.line([(x + 6, y), (x + c.width - 6, y)], fill=(200, 40, 40), width=2)
-        d.text((x + 6, CH + 4), f"{w['shikona']}  {w['height_cm']:.0f} cm  {w['weight_kg']:.0f} kg", fill=INK, font=font)
+        d.text((x + 6, CH + 4), f"{w['shikona']}  {w['height_cm']:.0f} cm" + (f"  seat {w['seat']}" if w.get("gyoji")
+               else f"  {w['weight_kg']:.0f} kg"), fill=INK, font=font)
         d.text((x + 6, CH + 24), f"from {v}, stands {got:.0f} cm", fill=INK, font=font)
         x += c.width
     sheet.save(os.path.join(out, "sheet.png"))

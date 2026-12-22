@@ -7,7 +7,9 @@ the flags) does it all in Python for now; the outputs are PNGs in `runs/ukiyoe/<
 ## Drawings
 
 Google Drawings in the Drive folder `sumo-sim/ukiyo-e` (shared with the voiceover service account;
-`--pull` exports them as SVG into `runs/ukiyoe/src/`, through `.venv-voice`, which has the Drive client).
+`--pull` exports them as SVG into `runs/ukiyoe/src/`, through `.venv-voice`, which has the Drive client): the face
+sheets (eyes, mouths, noses, eyebrows) at its top, the wrestlers' poses in `wrestlers/` (pulled flat, `<pose>.svg`),
+the gyoji's in `gyoji/` (pulled to `src/gyoji/`; see Gyoji).
 What the pipeline reads from a drawing:
 
 | drawn | means |
@@ -99,6 +101,14 @@ stay on that spot of it on every body.
    whole. Each block is printed a little off register on grained paper, trapped (also kept where it was),
    so the offset leaves no paper slivers.
    Colours: the wrestler's Memphis skin (as their card) toward the paper, the mawashi its complement.
+   **The look pass**, as the replay's (`look.gdshaderinc`; its `look_grad` / `look_flush` values read from
+   project.godot, so the portraits follow the viewer's tuning): the skin and a gyoji's robe blocks deepen toward the
+   figure's foot in OKLab (`look_grade`: darker, more chroma, hue turned, over the printed figure's top to its
+   ground), and a wrestler's skin flushes toward the hands and feet (`flush_core`: `Style.FLUSH_CORE`'s 0 at the
+   shoulder / hip, 0.45 at the elbow / knee, 0.9 at the wrist / ankle, 1 on the hand / foot). The flush follows the
+   drawing: each region the lines enclose belongs to the bone chain most of it lies nearest (in bone half widths,
+   as the skinning), the spine's regions none (the belly under a resting hand stays the belly's), a limb's measured
+   along that limb alone (fingers over a thigh stay the hand's). `--look K` scales both (0 off, to compare).
 
 5. **Face.** For now the 3D faces' art (`assets/eyes`, `assets/mouths`: the wrestler's own resting `eyes` and
    `mouth`). Each yellow oval in the drawing is an eye, the green one the mouth: its centre and axis ends are
@@ -295,6 +305,38 @@ wrestler's own (`BROW_JITTER`, seeded by id). A brow whose body runs further tha
 its inner end (a worried one) is lifted by the rest, so it never comes down over the eye. The brow's outline is turned
 and bent before it is drawn, so the ink stays crisp. Anchor marks in the nose boxes (eye centres, the brows' inner
 ends) would override the fit if a nose ever needs it; not needed so far.
+
+## Gyoji
+
+The gyoji (data/gyoji.json) have poses of their own in Drive's `ukiyo-e/gyoji` (the first, `hold_forward`: the gunbai
+held out). `scripts\ukiyoe.py --gyoji top|all|ID,.. [--drawing POSE]` draws them into `runs/ukiyoe/gyoji/<pose>/`
+(sheet, check image); `top` is today's four most senior (canon today, `sumo/gyoji.py active`), as the banzukes show.
+With `--export` they go to `data/ukiyoe/gyoji/<id>.png` and its `meta.json` (the wrestlers' canvas and scale; per gyoji
+pose, seat, height, figure box, head and chin) and `<id>_robe.png` (the main robe block, the lines over it cut out),
+for the portraits and the crowd sheet's edges.
+
+In Godot `UkiyoePortrait.setup("gyoji:" + id)` is a gyoji's portrait (`res://ukiyoe_lab.tscn -- --gyoji[=ID,..]`):
+their name and kanji seal, a sky in their robe's hue, no symbol, and **the robe pattern of the rank they hold today**,
+as the replay viewer dresses them (`gyoji_dress.gd look()`: motif, colours, cell and stroke in metres, per-gyoji
+seed). `ukiyoe_figure.gdshader` lays it flat on the robe mask, in print px at `px_per_cm` (so the cells are their
+size on the 3D robe), coloured head to toe over the figure, the colours mixed toward the paper as the robe's are, and deepened by the
+look pass's gradient as the robe block under it (`look_down`, the same `look_grad` globals); it doesn't follow the
+folds. The shapes are `robe_pattern_sdf.gdshaderinc`, shared with the 3D robe
+(`robe_pattern.gdshaderinc`).
+
+A gyoji drawing is read as a wrestler's, but:
+
+- **No bones.** Every gyoji is drawn as the drawing is, normalised to `GYOJI_CM` (168 cm) times the pose's
+  `GYOJI_STAND` share, with no body fitting (`Rigid`). The head, for the face fit, is found from the eye and mouth
+  ovals (`face_axis`: head_circle's rays cast from between the eyes).
+- **Seeds**: cyan the robe (their `robe`), blue (#4a86e8, any blue) the robe's secondary shade, orange skin, red the
+  gunbai (their `gunbai`), black hair (an eboshi, if one is traced). The secondary shade is the viewer's pattern
+  colour at the head (`gyoji.robe_shades`, the twin of `gyoji_dress.gd look()`'s `pat_top`, via `sumo/okhsl.py`, a
+  port of Godot's OK HSL).
+- **A region with no seed is robe**, not skin; but an unseeded pocket under `POCKET_CM2` (12 cm²: a toe, a
+  fingertip, a sliver by the ear) takes the material it borders most. A bigger skin region cut off by a line (a foot
+  under its ankle line) needs its own orange seed.
+- **Face**: their own `eyes` / `mouth`; every gyoji's nose is the `thin` set (`GYOJI_NOSE`).
 
 ## Not yet
 

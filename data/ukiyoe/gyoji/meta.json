@@ -1,0 +1,106 @@
+{
+ "size": [
+  1080,
+  1440
+ ],
+ "px_per_cm": 6.450970632155301,
+ "ground": 1382.3999999999999,
+ "gyoji": {
+  "kimura_kite": {
+   "pose": "hold_forward",
+   "seat": 2,
+   "stands_cm": 168.3,
+   "frame": [
+    0,
+    0
+   ],
+   "figure": [
+    138,
+    297,
+    894,
+    1383
+   ],
+   "head": [
+    610.4,
+    355.4,
+    59.7
+   ],
+   "chin": [
+    613.1,
+    446.3
+   ]
+  },
+  "kimura_lantern": {
+   "pose": "hold_forward",
+   "seat": 0,
+   "stands_cm": 168.3,
+   "frame": [
+    0,
+    0
+   ],
+   "figure": [
+    138,
+    297,
+    894,
+    1383
+   ],
+   "head": [
+    610.4,
+    355.4,
+    59.7
+   ],
+   "chin": [
+    613.1,
+    446.3
+   ]
+  },
+  "shikimori_moss": {
+   "pose": "hold_forward",
+   "seat": 3,
+   "stands_cm": 168.3,
+   "frame": [
+    0,
+    0
+   ],
+   "figure": [
+    138,
+    297,
+    894,
+    1383
+   ],
+   "head": [
+    610.4,
+    355.4,
+    59.7
+   ],
+   "chin": [
+    613.1,
+    446.3
+   ]
+  },
+  "shikimori_pine": {
+   "pose": "hold_forward",
+   "seat": 1,
+   "stands_cm": 168.3,
+   "frame": [
+    0,
+    0
+   ],
+   "figure": [
+    138,
+    297,
+    894,
+    1385
+   ],
+   "head": [
+    610.4,
+    355.4,
+    59.7
+   ],
+   "chin": [
+    613.1,
+    446.3
+   ]
+  }
+ }
+}

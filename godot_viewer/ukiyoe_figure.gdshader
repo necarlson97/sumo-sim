@@ -7,9 +7,14 @@
 // paper, not the sky) in broad soft patches and fine specks, the lines holding their ink better than the
 // flat blocks, and the silhouette's edge is roughened. Over it all a veil: in broad soft patches the ink
 // isn't quite opaque, so the sky and clouds show faintly through (`veil`, at `veil_scale`).
+// A gyoji's figure (data/ukiyoe/gyoji/) has its rank's robe pattern laid on flat where `robe_mask` (its
+// <id>_robe.png: the main robe block, lines cut out) says, before the printing: the replay viewer's shapes
+// and colours (robe_pattern_sdf.gdshaderinc, set from gyoji_dress.gd look()) at their size in metres
+// (`robe_px_m` print px a metre), running head to toe over `robe_span`, not following the folds.
 shader_type canvas_item;
 #include "res://look.gdshaderinc"
 #include "res://ukiyoe_print.gdshaderinc"
+#include "res://robe_pattern_sdf.gdshaderinc"
 
 uniform vec2 print_px = vec2(1080.0, 1440.0);   // the picture's size, in the print's px
 uniform vec2 page_at = vec2(0.0);   // its top left on a page of many (ukiyoe_crowd.gd), so their noise is one sheet's
@@ -29,6 +34,37 @@ uniform float bite_rag = 0.75;      // ... and finely
 uniform float wash = 0.0;           // a lightly inked page (ukiyoe_crowd.gd): every colour this share toward the paper ...
 uniform float wash_grey = 0.0;      // ... and this share toward its own grey, first (the dark lines washed WASH_LINES as much)
 const float WASH_LINES = 0.6;
+uniform sampler2D robe_mask : hint_default_black, filter_linear;
+uniform float robe_px_m = 645.0;    // print px a metre (meta.json px_per_cm x 100)
+uniform vec2 robe_span = vec2(0.0, 1.0);    // UV.y of the figure's top and bottom: the pattern's colour top to bottom
+
+// sRGB `c` deepened as the replay's look pass deepens a figure `t` of the way down it (look.gdshaderinc
+// look_gradient_at), as ukiyoe.py's look_grade prints the robe under it: robe_span is the printed figure's top and foot
+vec3 look_down(vec3 c, float t) {
+	float k = look_grad_k * pow(clamp(t, 0.0, 1.0), look_grad.w);
+	if (k <= 0.0) {
+		return c;
+	}
+	vec3 lab = look_oklab(up_lin(c));
+	float turn = look_grad.z * k;
+	lab.yz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * lab.yz * (1.0 + look_grad.y * k);
+	lab.x += look_grad.x * k;
+	return up_srgb(look_linear(lab));
+}
+
+// The robe pattern at print px `p` (its colour in rgb, its cover in a), flat on the picture.
+vec4 robe_flat(vec2 p, float y) {
+	float cell = robe_cell * robe_px_m;
+	vec2 uv = p / cell;
+	vec3 w = vec3(uv * 0.7, 0.0) + robe_seed;
+	uv += (vec2(look_noise(w), look_noise(w + 31.7)) - 0.5) * 2.0 * robe_wobble;
+	float px = max(fwidth(uv.x), fwidth(uv.y));
+	float which;
+	float d = robe_sdf(uv, 0.0, 0.5 * robe_stroke / robe_cell, which);
+	float t = clamp((y - robe_span.x) / max(robe_span.y - robe_span.x, 1e-4), 0.0, 1.0);
+	vec3 col = mix(robe_pat_top, robe_pat_bottom, t) + (robe_pat_alt - robe_pat_top) * which;
+	return vec4(look_down(col, t), clamp(0.5 - d / max(px, 1e-5), 0.0, 1.0));
+}
 
 varying vec4 modulate;
 
@@ -51,6 +87,12 @@ void fragment() {
 	if (a <= 0.0) {
 		discard;
 	}
+	vec4 pat = vec4(0.0);           // the robe's pattern, a block cut with the robe's (the same wander)
+	if (robe_pattern > 0) {
+		pat = robe_flat(p, UV.y);
+		pat.a *= texture(robe_mask, UV + off / print_px).r;
+		c.rgb = mix(c.rgb, pat.rgb, pat.a);
+	}
 	vec3 paper_lin = up_lin(paper);
 	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
 	float hold = mix(1.0, 1.0 - line_hold, 1.0 - smoothstep(0.08, 0.3, lum));   // dark lines hold
@@ -71,6 +113,7 @@ void fragment() {
 	}
 	// each colour printed over itself once more (the portraits were tuned with this deepening), washed as well
 	vec4 deep = texture(TEXTURE, UV);
+	deep.rgb = mix(deep.rgb, pat.rgb, pat.a);
 	if (wash > 0.0 || wash_grey > 0.0) {
 		float k = mix(WASH_LINES, 1.0, smoothstep(0.08, 0.3, lum));
 		deep.rgb = mix(deep.rgb, vec3(dot(deep.rgb, vec3(0.299, 0.587, 0.114))), wash_grey * k);
