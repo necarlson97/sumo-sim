@@ -44,6 +44,7 @@ const Incense = preload("res://venues/incense.gd")
 const UnfurlPaper = preload("res://unfurl_paper.gd")
 const RoomClay = preload("res://venues/room_clay.gdshader")
 const Roster = preload("res://roster_data.gd")
+const Moss = preload("res://venues/parts/moss.gd")
 
 @export var half := Vector2(6.25, 6.25):     # m: to the walls' inner faces (x, z)
 	set(v):
@@ -97,10 +98,14 @@ const Roster = preload("res://roster_data.gd")
 @export var floor_role := "concrete"         # the concrete floor
 @export var lamp_role := "paper"
 @export_group("Shrine")
-@export var scroll_height := 1.15            # m: the portrait's page
-@export var scroll_top := 2.85               # m over the floor: the top stick
+@export var scroll_height := 2.3             # m: the portrait's page (the whole scroll: no mount)
+@export var scroll_top := 3.45               # m over the floor: the top stick
+@export var scroll_wash := 0.5               # how far the portrait is mixed toward the wall's colour (washed, quieter)
 @export var cup_size := 1.6
 @export var smoke_role := "paper"
+@export_group("Moss")
+@export var moss_threshold := 0.0            # >0: moss.gd's carpets on earth walls, this its threshold (higher: less)
+@export var moss_cell := 0.32
 
 var _sides: Array = []      # [Node3D, inward normal, a point on its face] (local)
 var _ceiling: Node3D = null
@@ -139,6 +144,7 @@ func _make(v: Node) -> void:
 	put(_ceiling, Transform3D(Basis(), Vector3(0, height, 0)))
 	_make_ceiling(v)
 	_lamps(v)
+	_no_shadow(_ceiling)
 	_floor(v)
 	_shrine(v)
 
@@ -183,6 +189,8 @@ func _wall(v: Node, side: Node3D, a: float, b: float, gap: float, name: String) 
 	if gap > 0.0:
 		_span(v, side, -gap, gap, door.y, top)
 		_door_frame(v, side, gap)
+	if wall == "earth" and moss_threshold > 0.0:
+		_moss(v, side)
 	# posts / columns, in the style's own way
 	for x in posts:
 		if gap > 0.0 and absf(x) < gap + 0.2:
@@ -215,7 +223,9 @@ func _span(v: Node, side: Node3D, a: float, b: float, y0: float, y1: float) -> v
 				y += pitch
 		"earth":
 			_box(v, side, Vector3(w, h, t * 0.5), clay_roles[1], Vector3(cx, (y0 + y1) * 0.5, -t * 0.75), 0.0)
-			_bumpy(side, Vector2(a, y0), Vector2(b, y1), Transform3D.IDENTITY, 0.13, _clay_mat(v, clay_roles))
+			var mi := _bumpy(side, Vector2(a, y0), Vector2(b, y1), Transform3D.IDENTITY, 0.13, _clay_mat(v, clay_roles))
+			mi.set_meta("mossy", true)
+			mi.set_meta("moss_any", true)
 		"pagoda":
 			_box(v, side, Vector3(w, h, t * 0.5), wall_role, Vector3(cx, (y0 + y1) * 0.5, -t * 0.25), 0.01)
 			if y0 < 0.3:
@@ -262,19 +272,22 @@ func _post(v: Node, side: Node3D, x: float, top: float) -> void:
 			pass
 
 
-## The doorway's frame (posts and a head) in the style's frame role.
+## The doorway's frame (posts and a head) in the style's frame role. It stands
+## proud of the wall's faces (of an earth wall's bumps too) and a little into the
+## opening, so no face of it lies on one of the wall's (they fought).
 func _door_frame(v: Node, side: Node3D, gap: float) -> void:
 	var role := steel_role if wall in ["steel_i", "steel_tube"] else frame_role
 	if wall == "earth":
 		role = "wood"
-	for x in [-gap - 0.1, gap + 0.1]:
-		_box(v, side, Vector3(0.2, door.y + 0.2, _t() + 0.08), role, Vector3(x, (door.y + 0.2) * 0.5, -_t() * 0.5), 0.012)
-	_box(v, side, Vector3(2.0 * gap + 0.4, 0.2, _t() + 0.08), role, Vector3(0, door.y + 0.1, -_t() * 0.5), 0.012)
+	var depth := _t() + (0.4 if wall == "earth" else 0.08)
+	for x in [-gap - 0.08, gap + 0.08]:
+		_box(v, side, Vector3(0.2, door.y + 0.18, depth), role, Vector3(x, (door.y + 0.18) * 0.5, -_t() * 0.5), 0.012)
+	_box(v, side, Vector3(2.0 * gap + 0.4, 0.2, depth), role, Vector3(0, door.y + 0.08, -_t() * 0.5), 0.012)
 
 
 ## Over a tsuiji doorway: a beam and the wall's plaster above it.
 func _lintel(v: Node, side: Node3D, gap: float, top: float) -> void:
-	_box(v, side, Vector3(2.0 * gap + 0.4, top - door.y, _t() - 0.1), "plaster", Vector3(0, (door.y + top) * 0.5, -_t() * 0.5), 0.0)
+	_box(v, side, Vector3(2.0 * gap + 0.4, top - door.y - 0.1, _t() - 0.1), "plaster", Vector3(0, (door.y + 0.1 + top) * 0.5, -_t() * 0.5), 0.0)
 	_box(v, side, Vector3(2.0 * gap + 0.5, 0.22, _t() + 0.06), frame_role, Vector3(0, door.y + 0.11, -_t() * 0.5), 0.012)
 
 
@@ -391,16 +404,18 @@ func _ibeam(v: Node, n: Node3D, at: Vector3, along: Vector3, d: float) -> void:
 	_box(v, n, Vector3(0.025, d, L), steel_role, at, 0.0, b)
 
 
-## The pendant lamps: the same fixture in every hall, four over the ring.
+## The pendant lamps: the same fixture in every hall, four over the ring, each on a
+## short cord. They only show where the light comes from: the light itself is the
+## venue's key light from above (the ceiling casts no shadow, so it reaches the room).
 func _lamps(v: Node) -> void:
-	var shade_m := _toon(v, "deep", 0.01)
+	var shade_m := Style.toon(v.tone("deep").lerp(v.tone("paper"), 0.5), 0.01)
 	var bulb: Material = v.glow_mat(lamp_role, 1.15)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			var at := Vector3(sx * 2.3, -0.75, sz * 2.3)
 			var roof := 0.0
 			if ceiling == "gable":
-				roof = gable_rise * (1.0 - absf(at.z) / (half.y + _t()))
+				roof = gable_rise * (1.0 - 2.3 / (half.y + _t())) - 0.1
+			var at := Vector3(sx * 2.3, roof - 0.18 - 0.06, sz * 2.3)     # 6 cm of cord
 			var cord := MeshInstance3D.new()
 			var len := roof - at.y - 0.18
 			cord.mesh = Style.rounded_box(Vector3(0.008, len * 0.5, 0.008), 0.004)
@@ -465,7 +480,7 @@ func _floor(v: Node) -> void:
 ## The stablemaster's shrine on the north wall: their portrait as a hanging scroll,
 ## an incense cup smoking on the floor under it.
 func _shrine(v: Node) -> void:
-	var wall_z := -half.y + (0.06 if wall in ["hall", "steel_i", "steel_tube", "earth"] else 0.1)
+	var wall_z := -half.y + (0.24 if wall == "earth" else 0.06 if wall in ["hall", "steel_i", "steel_tube"] else 0.1)
 	_scroll = Node3D.new()
 	_scroll.name = "Shrine"
 	put(_scroll, Transform3D(Basis(), Vector3(0, 0, wall_z)))
@@ -497,6 +512,24 @@ func _shrine(v: Node) -> void:
 	_hang(v, _master)
 
 
+## Nothing under `n` casts a shadow (the ceiling: else it shades the whole room from the key light).
+static func _no_shadow(n: Node) -> void:
+	for c in n.get_children():
+		if c is GeometryInstance3D:
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_no_shadow(c)
+
+
+## Moss carpets (moss.gd) on this wall's earth, cut away with it.
+func _moss(v: Node, side: Node3D) -> void:
+	var m := Moss.new()
+	m.root = side
+	m.threshold = moss_threshold
+	m.cell = moss_cell
+	side.add_child(m)
+	m.build(v)
+
+
 func _put_into(n: Node3D, mesh: Mesh, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -515,8 +548,7 @@ func _hang(v: Node, id: String) -> void:
 	paper.name = "Scroll"
 	paper.style = "kakejiku"
 	paper.page_height = scroll_height
-	paper.mount = 0.07
-	paper.mount_color = v.tone("deep")
+	paper.mount = 0.0
 	paper.progress = 1.0
 	paper.position = Vector3(0, scroll_top - scroll_height * 0.5, 0.0)
 	_scroll.add_child(paper)
@@ -545,6 +577,13 @@ func _portrait(v: Node, id: String, paper: Node3D) -> void:
 	else:
 		pt.setup(Portrait.UNKNOWN_ID, {"shikona": str(mw.get("shikona", "Unknown")),
 			"shikona_kanji": str(mw.get("shikona_kanji", "不明"))}, stable)
+	# washed toward the wall's colour, so it hangs quietly in the room
+	if scroll_wash > 0.0:
+		var wash := ColorRect.new()
+		var c: Color = v.tone(clay_roles[0] if wall == "earth" else wall_role)
+		wash.color = Color(c, scroll_wash)
+		wash.size = Portrait.CARD
+		holder.add_child(wash)
 	for i in 8:
 		await RenderingServer.frame_post_draw
 	if not is_instance_valid(paper) or not is_instance_valid(vp):
@@ -578,7 +617,7 @@ func _clay_mat(v: Node, roles: PackedStringArray) -> ShaderMaterial:
 ## A bumpy sheet over [lo, hi] in a frame (`xf`: its u along X, v along Y, bumps along
 ## +Z, toward the room), bowed by `bow` m toward -Z in its middle (a vault), bumps `amp`
 ## m, the noise sampled in world space so neighbouring sheets agree.
-func _bumpy(n: Node3D, lo: Vector2, hi: Vector2, xf: Transform3D, amp: float, m: Material, bow := 0.0) -> void:
+func _bumpy(n: Node3D, lo: Vector2, hi: Vector2, xf: Transform3D, amp: float, m: Material, bow := 0.0) -> MeshInstance3D:
 	var noise := FastNoiseLite.new()
 	noise.seed = seed
 	noise.frequency = 0.9
@@ -622,6 +661,7 @@ func _bumpy(n: Node3D, lo: Vector2, hi: Vector2, xf: Transform3D, amp: float, m:
 	mi.mesh = st.commit()
 	mi.material_override = m
 	n.add_child(mi)
+	return mi
 
 
 # --------------------------------------------------------- replay clock

@@ -229,7 +229,9 @@ Each is one part, `parts/training_room.gd` (its docstring has the settings), on 
 - **One doorway**, mid south wall, with a wall `baffle` m behind it so the view out stops
   there (as Lantern Hall's torii gap does, closer).
 - **The stablemaster's shrine** on the north wall: their ukiyo-e portrait as a kakejiku and
-  one incense cup smoking on the floor under it. North because a kamidana or butsudan is set
+  one incense cup smoking on the floor under it. The portrait is the scroll's whole
+  page (no mount), `scroll_height` 2.3 m tall, washed `scroll_wash` (0.5) toward the wall's
+  colour so it sits back into the room (the cellar's: its earth). North because a kamidana or butsudan is set
   on a north (or west) wall facing south (or east), the ruler faces south, and the honbasho's
   shōmen is north. The master is the canon's at the replay's instant
   (`canon_ledger.gd stablemaster_at`, the stable file's `masters`), their portrait once
@@ -238,15 +240,20 @@ Each is one part, `parts/training_room.gd` (its docstring has the settings), on 
   closer, under a plain gable; Lost Spirits the tsuijibei panels, clay floor, coffered
   ceiling; Ancient Lizards a cellar of bumpy grey earth in the clay's texture, a little
   darker (`room_clay.gdshader`, the dohyo's clay on any face), Sunstone's paving on the
-  floor; Angular Solids concrete behind steel I-beams, a ceiling of beams both ways with
+  floor, thick moss over ~30% of its walls in patches (`moss_threshold`, moss.gd on the
+  earth meshes, `moss_any` / `root`); Angular Solids concrete behind steel I-beams, a ceiling of beams both ways with
   square node plates; Oceaneers Tide Hall's dock planks, clay floor, the coffered ceiling;
   Volcanics concrete behind Caldera's round columns, X braces over the ceiling; Wind Walkers
   the pagoda's cream plank walls and posts, a concrete pad, a ceiling of the summit's gravel.
   Angular Solids and Volcanics have concrete floors (not in the brief).
 - **Fast to load**: none of the showtime effects (no wind, glare, sky, particles, fog
   banks, moths, flames); the incense threads are a closed-form shader. The same pendant
-  lamps everywhere; the key light comes from above (`key_min_elevation` 72), leaning to each
-  stable's hue by `key_tint`.
+  lamps everywhere, on 6 cm cords. They are fixtures, not lights: the room is lit by the
+  venue's key from above (`key_min_elevation` 72, leaning to each stable's hue by `key_tint`)
+  and the ambient, and the ceiling and lamps cast no shadow (else the ceiling shades the
+  whole room). So wrestlers' shadows fall nearly straight down, under them, as on the bare
+  dohyo. Each hall's lightness is within 0.011 of the bare dohyo's (`venue_value.py`,
+  2026-12-18).
 - **Cutaway always**: the room is small, so a wall hides while the camera is outside it and
   the ceiling (with the lamps) while the camera is above it, whatever `--cutaway` says.
 

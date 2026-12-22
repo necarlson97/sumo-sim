@@ -28,3 +28,4 @@ wall = "earth"
 ceiling = "earth"
 floor_kind = "paving"
 frame_role = "wood"
+moss_threshold = 1.15

@@ -14,6 +14,10 @@ extends "res://venues/venue_part.gd"
 ## edge), the lower ones its side. The stone's own painted moss (stone.gdshader) is turned off
 ## under it, but for the mortar's (`moss_side`), which stays. Still: moss
 ## doesn't sway. Put it after the parts it covers (the venue builds in order).
+## `root` (set from code) keeps it to the meshes under one node, its shells under
+## this node (a training room's wall, so they cut away with it), and a mesh marked
+## "moss_any" is covered whatever its material (room_clay.gdshader's earth),
+## the moss settings the stone's material would carry at their defaults.
 
 const Kit = preload("res://venues/forest_kit.gd")
 const StoneShader = preload("res://venues/stone.gdshader")
@@ -50,12 +54,14 @@ const ShellShader = preload("res://venues/moss_shell.gdshader")
 @export var role := "moss_light"
 @export var side_role := "moss"
 
+var root: Node = null       # only the meshes under this node (null: the whole venue)
+
 
 func _make(v: Node) -> void:
 	if v == null:
 		return
 	var meshes: Array = []
-	_mossy(v, meshes)
+	_mossy(root if root else v, meshes)
 	var shells := {}            # source material -> the shell material chain
 	var cache := {}             # source mesh -> its shell mesh
 	var inv := global_transform.affine_inverse()
@@ -63,7 +69,8 @@ func _make(v: Node) -> void:
 		var src: ShaderMaterial = mi.material_override
 		if _param(src, "moss_side", 0.0) > 0.0:
 			continue            # (the mortar keeps its painted moss)
-		src.set_shader_parameter("moss_paint", 0.0)
+		if src.shader == StoneShader:
+			src.set_shader_parameter("moss_paint", 0.0)
 		if not shells.has(src):
 			shells[src] = _chain(v, src)
 		if not cache.has(mi.mesh):
@@ -135,6 +142,6 @@ func _mossy(n: Node, out: Array) -> void:
 			continue
 		if c is MeshInstance3D and c.has_meta("mossy"):
 			var m = c.material_override
-			if m is ShaderMaterial and (m as ShaderMaterial).shader == StoneShader:
+			if m is ShaderMaterial and ((m as ShaderMaterial).shader == StoneShader or c.has_meta("moss_any")):
 				out.append(c)
 		_mossy(c, out)
