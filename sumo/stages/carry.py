@@ -26,6 +26,13 @@ The start (from the carry check's reach and stability tests):
   down, and the policy settled for holding ~75% of a 39% dummy standing straight). B is moved to A's
   hands (not A to B), so the hands hold it from the first step.
 
+**The tilt start** (since 2026-12-21, `start_tilt`; the above is the old one, `start_tilt = None`): B pitched toward
+A by a drawn tilt, resting on A's trunk; A leaned back to match, its pelvis set back from its feet until the pair's
+centre of mass at the episode's weight is over the middle of its soles (`_tilt_build`).
+
+**Two episode types** (2026-12-22): `carry` (all of the above) and `pickup` (`pick_low`): the tilt start lowered
+toward B standing on the clay, then lift it and hold it where it stood; see `pick_low`.
+
 Clean grips exist only where A is about B's size or bigger (carry check, KIN grid): tiny:tiny every
 spot; median:tiny 90-120 deg; median:median 105-135 deg with 10-20 cm press; none with a giant on
 either side. So B is A's height and A's weight up to a BMI of `b_own_size` (SumoEnv.reset sets it so, in training and
@@ -57,6 +64,8 @@ Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 - carried: `carry_pay` x the cube of the share of B's (scaled) weight A bears, weight resting on A's shins
   and feet counting as on the clay (`legs_ground`, 2026-12-20: B stood on A's feet was no lift) (steep near all of it:
   holding three quarters with B's toes on the clay pays under half);
+- belly: `belly_pay` x the share of B's weight A's trunk holds up, full at `belly_cap` (no more past it), x the
+  carried share cubed;
 - lift: `lift_pay` x the height of B's lowest point off the clay, full at `lift_h` (A keeping B up, not
   just bearing most of it);
 - capture shaping (GotoOpponent's, on the **pair's** extrapolated centre of mass over A's feet):
@@ -74,7 +83,8 @@ Endings:
   (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
   goal it counts as dropped.
 - Success (task_ok): drop episodes, B out. Otherwise A holds B off the clay within `goal_r` of the
-  goal for `hold_s` s unbroken (the carried share's mean over `hold_mean_s` over 0.95), which then cuts the episode early (training only).
+  goal for `hold_s` s unbroken (the carried share's mean over `hold_mean_s` over 0.95, and B's lowest point's
+  mean over the same window at least `hold_clear` off the clay), which then cuts the episode early (training only).
 
 A rung since 2026-12-20 (scripts/ladder.py): a detour below drills_advanced, rehearsing it forward."""
 from __future__ import annotations
@@ -101,10 +111,21 @@ class Carry(OpponentStage):
     # round a belly as big as its own (2026-12-20: A 1.79 m 262 kg finds none against 262 or 160 kg, clean from
     # 140 kg; 1.68 m 175 kg from 140; 1.85 m 200 kg from 160): BMI 43 keeps every pair clean
     b_own_size = 43.0
-    DIALS = {**Stage.DIALS, "carry_weight": "carry_weight", "carry_goal": "carry_goal", "carry_jolt": "carry_jolt"}
+    DIALS = {**Stage.DIALS, "carry_weight": "carry_weight", "carry_goal": "carry_goal", "carry_jolt": "carry_jolt",
+             "pick_low": "pick_low"}
     carry_weight = 1.0
     carry_goal = 1.0
     carry_jolt = 0.0                  # 0 unless the rung turns it up (no draws at 0, so older episodes replay)
+    # the pick-up (episode type "pickup", 2026-12-22): the carry's tilt start lowered by `pick_low` (0..1) toward B
+    # standing upright on the clay, belly to belly, A gripping its belt (_tilt_build's `low`: B's tilt, its height
+    # off the clay and A's sit-back all x (1 - low)); past 1 (difficulty.OVERSHOOT, training only) B also stands
+    # apart, up to `pick_gap` m at 1.5, its belt where A's hands reach for it (grips latched only if they get there).
+    # The goal stays under A's feet (no walk, no drop): lift B and hold it, as the carry's hold. B's feet on the clay
+    # are never a drop here (B starts on them; setting it down again only loses the hold and the pay), anything else
+    # touching is. info "lifted": B has been held as the hold judges it (carried >= 0.95, `hold_clear` up) at least once
+    pick_low = 1.0
+    pick_share = 0.5                  # of the episodes
+    pick_gap = 0.15                   # m at pick_low 1.5
     w_light = 0.15                    # x B's own weight at carry_weight 0
     w_cap = 1.0                       # x B's own weight at carry_weight 1, if the grips allow
     grip_share = 0.85                 # of the two grips' most: the weight's ceiling
@@ -124,6 +145,18 @@ class Carry(OpponentStage):
     # B leaning 0.1 rad (2026-12-20 grid): clean at press 0-5 cm, 105-135 deg; 10 cm puts the chests
     # 5 cm into each other; 135 deg unpressed, A's forearms 1.5 cm into B's belly
     TRIALS = ((0.05, 120.0), (0.05, 135.0), (0.0, 120.0), (0.05, 105.0), (0.0, 105.0), (0.0, 90.0))
+    # the tilt start (2026-12-21; _place_tilt): B pitched toward A by a tilt drawn from `start_tilt` (rad), A's trunk
+    # leaned back to match (`tilt_fit` x it), B slid in until trunk presses trunk `tilt_press` m, and A's pelvis set
+    # back from its feet (`tilt_crouch` m of knee bend) until the pair's centre of mass at this episode's weight sits
+    # over the middle of A's soles. The policy's hold at 56% weight served this start as well as the old one; at
+    # full weight only a sat-back posture centres the pair (the old start had it 11-19 cm ahead of the soles' middle,
+    # their half length 12-15 cm). None: the old start (B leaning b_lean, pressed by TRIALS)
+    start_tilt = (0.1, 0.3)
+    tilt_fit = 1.0
+    tilt_press = 0.02
+    tilt_crouch = 0.05
+    tilt_tol = 0.035                  # m: the hands' miss a tilt trial may leave (the grips latch within 0.03 of the belt)
+    TILT_THETAS = (120.0, 105.0, 135.0, 90.0)
     start_r = 0.8                     # m: the start within this of the centre
     edge_in = 0.35                    # m: the edge goal's distance inside the ring (A's pelvis)
     # the reward
@@ -134,6 +167,12 @@ class Carry(OpponentStage):
     lift_pay = 0.5                    # x B's lowest point off the clay / lift_h, at most 1 (0.2 until 2026-12-21:
                                       # B held 0.5-4 cm up, its toes flicking the clay as the arms tired)
     lift_h = 0.08                     # m
+    # belly: `belly_pay` x the share of B's weight A's trunk (belt, belly, chest) holds up, full at `belly_cap`, x the
+    # carried share cubed (a belly pressed into a B standing on the clay earns nothing). Capped: the belly test
+    # (2026-12-21, X of B's weight moved onto A's belly) carried 0.59 / 0.86 / 0.87 at X 0 / 0.4 / 0.8, so past
+    # ~0.4 the belly buys nothing, and a belly-only lift is no aim
+    belly_pay = 0.3
+    belly_cap = 0.35
     at_weight = 0.3
     at_scale = 0.15                   # m
     phi_dist = 20.0
@@ -154,6 +193,10 @@ class Carry(OpponentStage):
     hold_s = 1.5                      # s held there: success
     hold_mean_s = 0.25                # s: the hold judges the carried share's running mean over this long
                                       # (one step's dip under 0.95 from exploration noise restarted it, 2026-12-21)
+    hold_clear = 0.03                 # m: B's lowest point's mean over hold_mean_s, at least (0 until 2026-12-21: B
+                                      # carried 93% at d 0.3 but held ~2 cm up, settling from 9.5 cm in 0.5 s; lift_pay
+                                      # 0.2 -> 0.5 raised it none; the 18:55 policy's holds at 0 / 1 / 2 / 3 / 4 cm:
+                                      # 13 / 9 / 8 / 5 / 2 of 32 at d 0.3, 31 at every one at d 0)
     drop_r = 0.15                     # m: at the edge goal, let go
     cut_after = 1.0                   # s after success
     # the dummy's jolts (carry_jolt; the force x B's weight now, so a light dummy's are light too): a shove or a
@@ -165,8 +208,8 @@ class Carry(OpponentStage):
     jolt_first = (0.3, 1.2)           # s to the first: inside the 1.5 s hold a pass needs, so every pass rides one
     jolt_gap = (0.5, 2.0)             # s between one's end and the next
     # help
-    action_help = {"carry": "imitate"}
-    label_types = ("carry",)
+    action_help = {"carry": "imitate", "pickup": "imitate"}
+    label_types = ("carry", "pickup")
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -174,7 +217,7 @@ class Carry(OpponentStage):
         self.cmd_world = {}
 
     def episode_types(self):
-        return {"carry": 1.0}
+        return {"carry": 1.0 - self.pick_share, "pickup": self.pick_share}
 
     # ------------------------------------------------------------------ the start
     def reset(self, env, rng):
@@ -187,8 +230,13 @@ class Carry(OpponentStage):
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
         self._carr, self._carr_i = None, 0      # the last hold_mean_s s of the carried share (a ring)
         self._carr_mean = 0.0
+        self._lows = None                       # the last hold_mean_s s of B's lowest point (a ring, with _carr's index)
+        self._low_mean = 0.0
         self._low_geoms = None
+        self._trunk_geoms = None
         self._helped = False
+        self._pick_ep = self.ep_type == "pickup"
+        self._lifted = not self._pick_ep
         self.cut_draw(rng)
         A, B, d, m = env.me, env.opp, env.data, env.model
         g = int(B.mawashi_geom)
@@ -216,19 +264,24 @@ class Carry(OpponentStage):
         u = np.array([np.cos(yaw), np.sin(yaw)])
         key = (tuple(getattr(env, "athletes", []) or []), env._built_for if hasattr(env, "_built_for") else None)
         key = repr(key)
-        picks = [self._pick[key]] if key in self._pick else list(self.TRIALS)
-        best = None
-        for press, th in picks:
-            got = self._place(env, c, yaw, press, th)
-            score = max(0.0, got["shift"] - self.ik_tol) + max(0.0, got["cut"] - self.cut_tol)
-            if best is None or score < best[0]:
-                best = (score, press, th)
-            if score <= 0.0:
-                break
-        if (best[1], best[2]) != (press, th):
-            got = self._place(env, c, yaw, best[1], best[2])
-        self._pick[key] = (best[1], best[2])
-        self._start = dict(press=best[1], theta=best[2], shift=round(got["shift"], 3), cut=round(got["cut"], 3))
+        if self._pick_ep:
+            self._place_tilted(env, rng, c, yaw, key, low=float(clip(self.pick_low, 0.0, 1.5)))
+        elif self.start_tilt is not None:
+            self._place_tilted(env, rng, c, yaw, key)
+        else:
+            picks = [self._pick[key]] if key in self._pick else list(self.TRIALS)
+            best = None
+            for press, th in picks:
+                got = self._place(env, c, yaw, press, th)
+                score = max(0.0, got["shift"] - self.ik_tol) + max(0.0, got["cut"] - self.cut_tol)
+                if best is None or score < best[0]:
+                    best = (score, press, th)
+                if score <= 0.0:
+                    break
+            if (best[1], best[2]) != (press, th):
+                got = self._place(env, c, yaw, best[1], best[2])
+            self._pick[key] = (best[1], best[2])
+            self._start = dict(press=best[1], theta=best[2], shift=round(got["shift"], 3), cut=round(got["cut"], 3))
         # the stone: each of B's joints' range closed to its angle now. B gets its own copy of its tune
         # first, so the next episode's reset (any stage) finds a tune other than the built one and puts
         # B's ranges back (SumoEnv.reset -> set_tune). jnt_range is a snapshot MODEL_FIELD
@@ -251,7 +304,7 @@ class Carry(OpponentStage):
         b_ = float(p0 @ u)
         s = -b_ + np.sqrt(max(b_ * b_ - (float(p0 @ p0) - R * R), 0.0))
         edge = p0 + s * u
-        f = float(clip(self.carry_goal, 0.0, 1.0))
+        f = 0.0 if self._pick_ep else float(clip(self.carry_goal, 0.0, 1.0))
         self._drop = f >= 1.0 - 1e-6
         self._goal = p0 + f * (edge - p0)
         self._face = u.copy()
@@ -311,6 +364,143 @@ class Carry(OpponentStage):
             if low < self._clear:
                 self._lift_b(env, self._clear - low)
         return {"shift": float(norm(shift)), "cut": self._cut(env)}
+
+    def _place_tilted(self, env, rng, c, yaw, key, low: float = 0.0):
+        """The tilt start (`start_tilt`): one tilt drawn, the belt spots tried in TILT_THETAS order until the hands'
+        miss is within `tilt_tol` (the spot that fit cached per body pair), else the least bad. `low` (0..1) lowers
+        it toward B standing on the clay (the pick-up's start)."""
+        tilt = float(rng.uniform(*self.start_tilt))
+        thetas = [self._pick[key]] if key in self._pick else list(self.TILT_THETAS)
+        if low > 1.0:                            # (B apart: the hands miss it whatever the spot)
+            thetas = thetas[:1]
+        best = None
+        for th in thetas:
+            got = self._tilt_build(env, c, yaw, th, tilt, low)
+            score = max(0.0, got["miss"] - self.tilt_tol)
+            if best is None or score < best[0]:
+                best = (score, th)
+            if score <= 0.0:
+                break
+        if best[1] != th:
+            got = self._tilt_build(env, c, yaw, best[1], tilt, low)
+        if len(self._pick) > 512:
+            self._pick.clear()
+        self._pick[key] = best[1]
+        self._start = dict(theta=best[1], tilt=round(tilt, 3), back=round(got["back"], 3), off=round(got["off"], 3),
+                           shift=round(got["miss"], 3), cut=round(self._cut(env), 3), low=round(low, 3),
+                           gap=round(got["gap"], 3))
+
+    def _tilt_build(self, env, c, yaw, theta, tilt, low) -> dict:
+        """Pose the pair for the tilt start (see `start_tilt`): B pitched `tilt` x (1 - low) toward A, its lowest
+        point `_clear` x (1 - low) off the clay, slid along the line between them until the trunks press
+        `tilt_press`; A's trunk leaned back with it and its pelvis set back from its feet (Newton steps on the
+        pair's centre of mass, fore-aft, over the soles' middle at this episode's weight; x (1 - low)); A's hands
+        by its IK to the belt spot `theta`. B is not moved to the hands: "miss" is how far they are off."""
+        from ..wrestler import SWIVEL_RANGE, PELVIS_PITCH_RANGE, geom_low
+        from .. import girdle, recover
+        A, B, d, m = env.me, env.opp, env.data, env.model
+        k = 1.0 - float(clip(low, 0.0, 1.0))
+        gap = self.pick_gap * float(clip((low - 1.0) / 0.5, 0.0, 1.0))
+        tilt *= k
+        clear = self._clear * k
+        u = np.array([np.cos(yaw), np.sin(yaw)])
+        phi = min(self.tilt_fit * tilt, PELVIS_PITCH_RANGE)
+        th, ph = np.radians(theta), np.radians(self.spot_phi)
+        rh = float(m.geom_size[A.hand_geoms[0]][0])
+        ga = {m.geom(A.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        gb = {m.geom(B.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        arms = {f"shoulder_flex_{s}": 0.0 for s in "lr"} | {f"shoulder_abd_{s}": 1.5 for s in "lr"}
+        A.set_pose(d, xy=c, yaw=yaw)
+        B.set_pose(d, arms, xy=c + 1.5 * u, yaw=yaw + np.pi, pitch=tilt)
+        mujoco.mj_forward(m, d)
+        f0, h0, hands0 = A.targets_local[2:4].copy(), A.targets_local[4].copy(), A.targets_local[:2].copy()
+        L = float(-f0[0, 2])
+        hx, hz = float(h0[0]), float(h0[2])
+        head = np.array([hx * np.cos(phi) - hz * np.sin(phi), h0[1], hx * np.sin(phi) + hz * np.cos(phi)])
+
+        def pose_a(back, pts, iters):
+            o, Rh, _ = A.heading(d)
+            A.targets_local[:2] = hands0 if pts is None else (pts - o) @ Rh
+            for i in range(2):
+                A.targets_local[2 + i] = f0[i] + np.array(
+                    [back, 0.0, L - np.sqrt(max(L * L - back * back, 0.01)) + self.tilt_crouch])
+            A.targets_local[4] = head
+            A.pelvis_pitch = -phi + A.pelvis_pitch_offset
+            A.swivel = np.full(2, self.swivel * SWIVEL_RANGE)
+            for _ in range(iters):
+                A.plan(d)
+            Rw = Rh @ A._ik.xmat[A.b["pelvis"]].reshape(3, 3)
+            q4 = np.zeros(4)
+            mujoco.mju_mat2Quat(q4, Rw.ravel())
+            pose = dict(zip(A.joint_names, A.q_des))
+            if A.g_qadr is not None:
+                for i, s in enumerate("lr"):
+                    for j, n in enumerate(girdle.NAMES):
+                        pose[f"{n}_{s}"] = float(A.girdle_des[i][j])
+            A.set_pose(d, pose, xy=c, quat=q4)
+            if A.g_qadr is not None and not A.girdle_on:
+                d.qpos[A.g_qadr] = A.girdle_des
+            mujoco.mj_forward(m, d)
+
+        def depth():
+            worst = -1.0
+            for i in range(d.ncon):
+                g1, g2 = int(d.contact.geom1[i]), int(d.contact.geom2[i])
+                if (g1 in ga and g2 in gb) or (g2 in ga and g1 in gb):
+                    worst = max(worst, -float(d.contact.dist[i]))
+            return worst
+
+        def place_b():
+            def at(s):
+                B.set_pose(d, arms, xy=c + s * u, yaw=yaw + np.pi, pitch=tilt)
+                mujoco.mj_forward(m, d)
+                self._lift_b(env, clear - min(geom_low(m, d, g) for g in B.geoms))
+                return depth()
+            lo, hi = 0.0, 1.6                    # depth(lo) > press > depth(hi)
+            for _ in range(16):
+                mid = 0.5 * (lo + hi)
+                if at(mid) > self.tilt_press:
+                    lo = mid
+                else:
+                    hi = mid
+            at(hi + (gap + self.tilt_press if gap > 0.0 else 0.0))
+
+        def offset():
+            lows = {int(g): geom_low(m, d, g) for g in A.foot_geoms}
+            ground = min(lows.values())
+            feet = [g for g, z in lows.items() if z <= ground + recover.CAP_LIFT]
+            centre, _ = recover.support(env, A, feet)
+            ma, mb = A.body.mass, self._w * self._mb * k     # (a B standing on the clay: not on A at all)
+            com = (ma * d.subtree_com[A.b["pelvis"]] + mb * d.subtree_com[B.b["pelvis"]]) / (ma + mb)
+            return float((com[:2] - centre) @ u)
+
+        # the pelvis back: Newton steps from 0.15 m (the full-load median), the slope taken as A's upper body and
+        # B moving back with the pelvis; then the hands to the spots (twice: B rests on A's trunk, the spots move)
+        back, pts = 0.15 * k, None
+        ma, mb = A.body.mass, self._w * self._mb * k
+        slope = -(0.75 * ma + mb) / (ma + mb)
+        pose_a(back, None, self.ik_iters)
+        place_b()
+        if k > 0.0:
+            for _ in range(3):
+                off = offset()
+                if abs(off) < 0.01:
+                    break
+                back = float(clip(back - off / slope, -0.1, 0.45))
+                pose_a(back, None, 15)
+                place_b()
+        for i in range(3):
+            if i == 2:                           # (the arms on the belt moved the centre a little: once more)
+                off = offset()
+                if k <= 0.0 or abs(off) < 0.01:
+                    break
+                back = float(clip(back - off / slope, -0.1, 0.45))
+            pts = self._spots(env, th, ph, rh)
+            pose_a(back, pts, self.ik_iters)
+            place_b()
+        pts = self._spots(env, th, ph, rh)
+        hands = np.array([d.geom_xpos[A.hand_geoms[h]] for h in range(2)])
+        return {"miss": float(np.linalg.norm(hands - pts, axis=1).max()), "back": back, "off": offset(), "gap": gap}
 
     def _lift_b(self, env, dz):
         r = env.opp.root_q
@@ -467,7 +657,7 @@ class Carry(OpponentStage):
 
     def _full_pay(self) -> float:
         return (self.alive + self.bal_weight + self.head_weight + self.carry_pay + self.lift_pay + self.at_weight
-                + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
+                + self.belly_pay + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
 
     def _pair_xcom(self, env, borne: float) -> float:
         """The pair's extrapolated centre of mass (A plus the weight of B it bears) past A's soles, x leg."""
@@ -518,6 +708,24 @@ class Carry(OpponentStage):
             on_clay += self._on_low_legs(env, b_geoms)
         return weight, float(clip(weight - on_clay, 0.0, weight))
 
+    def _on_trunk(self, env, b_geoms: set[int]) -> float:
+        """Upward force (N) A's trunk (belt, belly, chest) puts on B this step."""
+        m, d = env.model, env.data
+        if self._trunk_geoms is None:
+            self._trunk_geoms = {m.geom(env.me.p + n).id for n in ("mawashi", "abdomen", "chest")}
+        tg, f6, up = self._trunk_geoms, np.zeros(6), 0.0
+        for ci in range(d.ncon):
+            g1, g2 = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
+            if g1 in tg and g2 in b_geoms:
+                sign = 1.0
+            elif g2 in tg and g1 in b_geoms:
+                sign = -1.0
+            else:
+                continue
+            mujoco.mj_contactForce(m, d, ci, f6)
+            up += sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
+        return max(up, 0.0)
+
     def _on_low_legs(self, env, b_geoms: set[int], where: bool = False):
         """Upward force (N) A's shins and feet put on B this step; with `where`, (that, the contacts' point
         weighted by it, world xyz, or None)."""
@@ -559,7 +767,8 @@ class Carry(OpponentStage):
                 "carry": {"b_kg": round(self._mb, 1), "w": round(self._w, 3), "mark": 0.95,
                           "drop_share": self.drop_share, "drop_dwell": self.drop_dwell,
                           "goal": [round(float(v), 4) for v in self._goal[:2]], "goal_r": self.goal_r,
-                          "hold_s": self.hold_s, "hold_mean_s": self.hold_mean_s, "drop": bool(self._drop)}}
+                          "hold_s": self.hold_s, "hold_mean_s": self.hold_mean_s, "hold_clear": self.hold_clear,
+                          "drop": bool(self._drop)}}
 
     def help_row(self, env):
         """This frame's "carry" [carried, carried, 0, 0] (weight_gauge.gd's lift row: no assist, no raw
@@ -598,8 +807,10 @@ class Carry(OpponentStage):
         b_low = max(0.0, min(geom_low(env.model, d, g) for g in B.geoms))
         lift = float(clip(b_low / self.lift_h, 0.0, 1.0))
         c3 = carried ** 3
+        belly = self._on_trunk(env, set(np.asarray(B.geoms).tolist())) / max(weight, 1e-6)
+        t["belly"] = self.belly_pay * float(clip(belly / self.belly_cap, 0.0, 1.0)) * c3
         r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * c3
-             + self.lift_pay * lift + self.at_weight * at * c3 + shaping)
+             + self.lift_pay * lift + self.at_weight * at * c3 + shaping + t["belly"])
         t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * c3, self.lift_pay * lift, self.at_weight * at * c3, shaping
         if self._cap is not None:
             k = self._pair_xcom(env, borne)
@@ -607,7 +818,7 @@ class Carry(OpponentStage):
             info["pair_xcom"] = k
             r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
         grips = sum(int(g.active and g.body in B.body_ids) for g in A.grips[:2])
-        info.update(carried=carried, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
+        info.update(carried=carried, belly=belly, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
                     drop=float(self._drop), **{f"start_{k}": v for k, v in self._start.items()
                                                if not isinstance(v, list)})
         # success: held at the goal unbroken (the carried share's mean over the last hold_mean_s s under 0.95, or a
@@ -615,11 +826,19 @@ class Carry(OpponentStage):
         # 2026-12-20; judging each step alone failed every training episode on exploration noise's dips, 2026-12-21)
         if self._carr is None:
             self._carr = np.zeros(max(1, int(round(self.hold_mean_s / env.dt))))
+            self._lows = np.zeros_like(self._carr)
         self._carr[self._carr_i % len(self._carr)] = carried
+        self._lows[self._carr_i % len(self._lows)] = b_low
         self._carr_i += 1
-        carr_mean = float(self._carr[:min(self._carr_i, len(self._carr))].mean())
-        self._carr_mean = carr_mean
-        if self._ok_t is None and dist <= self.goal_r and carr_mean > 0.95 and not self._drop:
+        n = min(self._carr_i, len(self._carr))
+        carr_mean = float(self._carr[:n].mean())
+        self._carr_mean, self._low_mean = carr_mean, float(self._lows[:n].mean())
+        info["low_mean"] = self._low_mean
+        if not self._lifted and carried >= 0.95 and b_low >= self.hold_clear:
+            self._lifted = True
+        info["lifted"] = float(self._lifted)
+        if (self._ok_t is None and dist <= self.goal_r and carr_mean > 0.95 and self._low_mean >= self.hold_clear
+                and not self._drop):
             self._held_t += env.dt
             if self._held_t >= self.hold_s:
                 self._ok, self._ok_t = True, env.t
@@ -635,7 +854,7 @@ class Carry(OpponentStage):
         touched = env.events["floor_geoms"][1]
         if self._feet is None:
             self._feet = np.zeros(max(1, int(round(self.drop_dwell / env.dt))))
-        self._feet[self._feet_i % len(self._feet)] = 1.0 - carried
+        self._feet[self._feet_i % len(self._feet)] = 0.0 if self._pick_ep else 1.0 - carried
         self._feet_i += 1
         self._low_t = float(self._feet.sum()) * env.dt / max(self.drop_share, 1e-6)
         if self._feet_i < len(self._feet):              # not a whole drop_dwell s seen yet

@@ -270,7 +270,12 @@ LADDER = [
          # (shoves and sways on its bodies, sized by its weight now) from difficulty 0.2, all at 1 (the gate), carried on
          # past it (difficulty.OVERSHOOT) to ~1.6 at 1.5. Probe (latest policy, weight dial 0.3, 12 seeds): 12 / 10 / 8 pass
          # at 0 / 1 / 1.6, no grip torn
-         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_goal=(-2.0, 2.0), carry_jolt=(-0.25, 1.0))),
+         # pickup (2026-12-22, the user's call; stages.Carry episode type, half the episodes): the carry's tilt start
+         # lowered with difficulty toward B standing on the clay at 1 (pick_low 0 -> 1), apart from A past it (to 15 cm at
+         # 1.5, training only); lift it and hold it there. The live policy at weight 0.48: no drop, holds 0.8-0.98 of it
+         # from every height, never 3 cm up (no pass, as its carries)
+         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_goal=(-2.0, 2.0), carry_jolt=(-0.25, 1.0),
+                         pick_low=(0.0, 1.0))),
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",
          input_lr="beat=10",
