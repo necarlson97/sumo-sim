@@ -142,8 +142,41 @@ def belly_deepen(r: float, x: float, k: float, height: float, mass: float) -> tu
     """(radius, forward shift, half length, rise) of the abdomen capsule under `$SUMO_BELLY_DEPTH`, from its
     radius `r` and forward shift `x`."""
     hl = 0.07 * k
-    dr = min(BELLY_HL_KEEP * hl, BELLY_DEPTH * BELLY_DR * k * max(0.0, mass / height ** 2 - BELLY_BMI0))
+    dr = BELLY_DEPTH * BELLY_DR * k * max(0.0, mass / height ** 2 - BELLY_BMI0)
+    if BELLY_RMAX <= 0.0:
+        dr = min(BELLY_HL_KEEP * hl, dr)
+    else:                           # the stop eased (no kink in the body), then past the knee BELLY_RMAX_SLOPE of the rate
+        dr -= _smooth_max0(dr - BELLY_HL_KEEP * hl, BELLY_HL_SOFT * k)
+        past = r + dr - BELLY_RMAX * k
+        dr = BELLY_RMAX * k + past - (1.0 - BELLY_RMAX_SLOPE) * _smooth_max0(past, BELLY_RMAX_SOFT * k) - r
     return r + dr, x + dr, hl - dr, BELLY_LIFT * dr
+
+
+# The belly's knee (`$SUMO_BELLY_RMAX=R,S`, baked 2026-12-20: 0.275,0.3; "0" off, sumo/baked.py). A capsule's
+# cross-section is a circle, so the deepest bellies were as tall as deep: Konishiki's (184 cm, 285 kg) 0.67 m deep,
+# rising past his chest's axis (his side photo: the fold under the breasts ~1.30 m; res://girth_compare.tscn).
+# Past a knee at R m of radius (at 1.80 m) the belly's whole radius (girth model plus deepening) grows at S of its
+# rate, bending smoothly (`_smooth_max0` over ±BELLY_RMAX_SOFT), its back, width and bottom kept as the deepening keeps
+# them: Konishiki 0.59 m deep, the roster's heaviest (BMI 66-68) 2.4-2.8 cm shallower, BMI 60 and under untouched, and
+# heavier still means deeper. (Tried and dropped the same day: a hard ceiling, which made every body past BMI ~75 at a
+# height the same; an ellipsoid with the height eased, +9% MuJoCo step, which the knee made unnecessary.)
+def _belly_rmax():
+    v = baked.get("SUMO_BELLY_RMAX")
+    if v in ("", "0"):
+        return 0.0, 0.0
+    parts = [float(x) for x in v.split(",")]
+    return parts[0], (parts[1] if len(parts) > 1 else 0.0)
+
+
+BELLY_RMAX, BELLY_RMAX_SLOPE = _belly_rmax()
+BELLY_RMAX_SOFT = 0.0166  # m (at 1.80 m): the knee's bend, ± round it (as soft as a 6 mm softplus: 4 ln 2 x 6 mm)
+BELLY_HL_SOFT = 0.005     # m (at 1.80 m): the half length's stop (BELLY_HL_KEEP) bent the same way, ± round it
+
+
+def _smooth_max0(x: float, h: float) -> float:
+    """max(x, 0) with its corner rounded over |x| < h by a parabola: value and slope continuous, and exactly 0 below
+    -h and exactly x above h (so bodies clear of a bend are built to the bit as without it)."""
+    return 0.0 if x <= -h else x if x >= h else (x + h) ** 2 / (4.0 * h)
 
 
 RHO = 1000.0          # kg/m^3, whole-body density of heavy athletes (fat 0.9, muscle 1.06)

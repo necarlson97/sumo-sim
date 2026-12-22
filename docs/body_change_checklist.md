@@ -130,6 +130,24 @@ table (`data/shikiri_postures_soft.json`, the four heaviest grid bodies rebuilt)
 body's mass split or `EXTRA_SHARE` changes their softness too (it is read off them): re-check the shikiri table's heavy
 cells and the lift lab.
 
+## The belly's knee (2026-12-20)
+
+`$SUMO_BELLY_RMAX` 0.275,0.3 (`body_density.belly_deepen`), baked into `sumo/baked.py` straight away (the user's call:
+a small change, only the heaviest bodies). A capsule's depth is its height, so the deepest bellies (BELLY_DEPTH 1.2)
+rose past the chest: Konishiki's (184 cm, 285 kg) 0.67 m deep, its top over his chest's axis (res://girth_compare.tscn,
+his side photo). Past a radius of 0.275 m (at 1.80 m) the belly grows at 0.3 of its rate, bending smoothly (a parabola over ±1.7 cm, `_smooth_max0`, exactly zero clear of it;
+and the half length's stop eased the same way, so the depth has no kink in weight or height); its back, width and bottom
+kept. Depths: Konishiki 0.666 -> 0.593, giant (204 / 285) 0.657 -> 0.633, short_heavy 0.568 -> 0.541, hard_whale 0.602 ->
+0.574, gilded_throne 0.608 -> 0.583; Takakeisho, Ichinojo, Akebono and everyone at BMI 60 and under untouched
+(`tests/test_belly_knee.py`). Tried first and dropped: a hard ceiling (every body past BMI ~75 at a height the same
+depth), an ellipsoid with its height eased (+9% MuJoCo step, +2% env step; the knee made it unnecessary).
+Downstream: masses and BMI unchanged (segment masses come from height and weight alone); the belly's centre of mass
+moves back (Konishiki's abdomen ~4 cm, the whole body's under 1 cm), its fat layer thicker so its contact a little softer
+(solref 0.229 -> 0.24), the resting arms 1.5 deg less abducted. Rebuilt: the shikiri table's heavy cells
+(`data/shikiri_postures_slope.json`, its "how"): roster 302 / 376 held against 291 without the knee, the giant 5 -> 8.
+Not rebuilt: the crouch table (posture.py's grid search doesn't reproduce its own heavy rows on the unchanged body, off
+by up to 0.6 rad of lean, so a rebuild would be noise). Regenerated: museum, scene and girth-check bodies.
+
 ## 8. Wrestler B and the old body
 
 B (drills' dummies, frozen stage opponents, the self-play pool) keeps `body_tune.PAST` while its frozen policies are

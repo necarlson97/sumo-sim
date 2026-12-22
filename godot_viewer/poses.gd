@@ -114,12 +114,11 @@ const POSES := {
 		"thigh_r": Vector3(63, 51, -45), "shin_r": Vector3(-74, 0, 0), "foot_r": Vector3(36, 2, -18),
 	},
 	"scene_stare_heavy": {
-		"pelvis_shift": Vector3(-0.001, -0.425, 0.003), "pelvis": Vector3(-42, 0, 0), "abdomen": Vector3(-8, 0, 0), "chest": Vector3(2, -7, -4), "head": Vector3(40, 1, 5),
-		"clavicle_l": Vector3(3, 0, 0), "upper_arm_l": Vector3(-22, 73, -2), "forearm_l": Vector3(100, 0, 0),
-		"clavicle_r": Vector3(23, -14, 0), "upper_arm_r": Vector3(23, 43, -69), "forearm_r": Vector3(72, 0, 0),
-		"shin": Vector3(-97, 0, 0),
-		"thigh_l": Vector3(124, 55, -2), "foot_l": Vector3(12, -9, -25),
-		"thigh_r": Vector3(125, 55, -1), "foot_r": Vector3(11, -7, -25),
+		"pelvis_shift": Vector3(0.083, -0.449, -0.018), "pelvis": Vector3(-42, 0, 0), "abdomen": Vector3(30, 0, 0), "chest": Vector3(-13, -3, 8), "head": Vector3(30, 7, 0),
+		"clavicle_l": Vector3(3, 0, 0), "upper_arm_l": Vector3(19, 42, -71), "forearm_l": Vector3(40, 0, 0),
+		"clavicle_r": Vector3(23, -14, 0), "upper_arm_r": Vector3(20, 12, -75), "forearm_r": Vector3(34, 0, 0),
+		"thigh_l": Vector3(125, 68, -1), "shin_l": Vector3(-105, 0, 0), "foot_l": Vector3(18, -8, -38),
+		"thigh_r": Vector3(125, 55, -12), "shin_r": Vector3(-101, 0, 0), "foot_r": Vector3(15, -18, -26),
 	},
 	"scene_stare_lean": {
 		"pelvis_shift": Vector3(0.004, -0.678, -0.020), "pelvis": Vector3(-62, 0, 0), "abdomen": Vector3(-14, 0, 0), "chest": Vector3(-10, -1, -1), "head": Vector3(81, 0, 2),

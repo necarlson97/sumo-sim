@@ -1,4 +1,4 @@
-"""The new body's switches, baked in (2026-12-16; soft bellies 2026-12-19, docs/soft_belly.md; docs/body_change_checklist.md, docs/body_pipeline.md).
+"""The new body's switches, baked in (2026-12-16; soft bellies 2026-12-19, docs/soft_belly.md; the belly's knee 2026-12-20; docs/body_change_checklist.md, docs/body_pipeline.md).
 
 Each was an import-time `$SUMO_*` switch, off unless set; the new body (every one at the value below) trained
 through the run rung and drills_simple, so its values are now the code's: unset means today's value, and the
@@ -20,6 +20,7 @@ BAKED = {
     "SUMO_SHOULDER_DROP": ("1", "0"),            # body_density.shoulder_z, A only
     "SUMO_HIP_NARROW": ("1", "0"),               # body_density.HIP_HALF
     "SUMO_BELLY_DEPTH": ("1.2", "0"),            # body_density.BELLY_DEPTH, A only
+    "SUMO_BELLY_RMAX": ("0.275,0.3", "0"),       # body_density.BELLY_RMAX: the belly's knee, the deepest eased (2026-12-20)
     "SUMO_KEEP_HEIGHT": ("1", "0"),              # body.length_scale
     "SUMO_BELT_CLOTH": ("1,0.01", "0"),          # body.belt_cloth, A only, 1 cm
     "SUMO_CONE_LIMBS": ("1", "0"),               # limb_shape, A only
@@ -31,8 +32,8 @@ BAKED = {
     "SUMO_IK_CAP": ("0.05", "0"),                # wrestler.IK_CAP: each effector's IK error capped per pass, m (2026-12-20)
     "SUMO_ARM_RESEED": ("1", "0"),               # body_tune.HUMAN.arm_reseed (baked on its own 2026-12-16, no trial)
     "SUMO_SOFT_BELLY": ("1", "0"),               # body_density.soft_belly: belly and chest as soft as their fat (2026-12-19)
-    # the soft bellies' table since 2026-12-19 (newbody3 from 2026-12-16 to then: those runs record it)
-    "SUMO_SHIKIRI_TABLE": (os.path.join(_DATA, "shikiri_postures_soft.json"),
+    # the belly knee's table since 2026-12-20 (soft from 2026-12-19, newbody3 from 2026-12-16: those runs record theirs)
+    "SUMO_SHIKIRI_TABLE": (os.path.join(_DATA, "shikiri_postures_slope.json"),
                            os.path.join(_DATA, "shikiri_postures.json")),
     "SUMO_CROUCH_TABLE": (os.path.join(_DATA, "crouch_postures_new_body.json"),
                           os.path.join(_DATA, "crouch_postures.json")),

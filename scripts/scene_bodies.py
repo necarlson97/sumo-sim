@@ -3,8 +3,8 @@
     python scripts/scene_bodies.py            # -> data/scene_bodies.json
 
 Each entry is museum_bodies.py's (the wrestler alone, standing, in the replay
-format) plus "scene": true, built under the new-body switches (flesh-density girth,
-long arms, dropped shoulders) unless the environment already sets them. The pose
+format) plus "scene": true, on the code's default body (the new body, baked 2026-12-16:
+tapered limbs, flesh-density girth, long arms, ...). The pose
 library (pose_library.gd) lists them beside the roster, and a poses.gd pose named
 "scene_<id>" is that body's (picking the pose there shows it on its body).
 """
@@ -13,9 +13,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-
-for var in ("SUMO_DENSITY_GIRTH", "SUMO_LONG_ARMS", "SUMO_SHOULDER_DROP"):
-    os.environ.setdefault(var, "1")
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)

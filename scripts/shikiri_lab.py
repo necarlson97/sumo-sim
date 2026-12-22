@@ -7,6 +7,12 @@ that holds; each body starts from its nearest finished neighbour's solves, saved
 
   .venv\Scripts\python.exe scripts\shikiri_lab.py --build [--grid 5] [--depths 0.45,0.5,0.55] [--procs 4]
 
+After a body change, --from OLD_TABLE first holds each cell's old crouch on today's body and keeps it unchanged
+if it holds as well as when it was built, within one (or PASS of 8), so a trained policy keeps the same starts where they still
+work; the others are re-solved seeded from their own old solves, keeping whichever holds more (each body's "from"):
+
+  .venv\Scripts\python.exe scripts\shikiri_lab.py --build --from data\shikiri_postures_soft.json --out data\new.json
+
 Check the table (or the old fixed pose, --old) on the eval bodies, and with
 --roster on every roster wrestler, through the same path the stages use
 (stages.shikiri_for):
@@ -41,6 +47,9 @@ from sumo import shikiri as S  # noqa: E402
 VERIFY = (None, 10, 11, 12, 13, 14, 15, 16)    # starts the refine never saw
 PASS = 7                                       # of 8
 VERIFY_SECONDS = 2.0       # each verify start's length: statically balanced (shikiri.hold still) after...
+# --from: an unchanged body's entry holds within one of its built count from run to run (the table's angles are
+# rounded to 1e-4 rad and the noisy starts are chaotic: 2026-12-20, 3 of 25 unchanged cells one short)
+KEEP_SLACK = 1
 SETTLE = 1.0               # ...the first SETTLE s, while the PD takes the load (at 0.5 s it still rebounds ~2 cm)
 
 
@@ -86,15 +95,46 @@ def _solve_cell(args):
     return b
 
 
-def build(grid: int, depths: list[float], procs: int, path: str):
+def hold_entry(height: float, mass: float, b: dict, label: str = "lab") -> dict:
+    """A table entry's crouch (its joint angles and pitch) held on today's body, as the build's verify holds a solve."""
+    env = _env(height, mass, label)
+    return S.hold(env, S.Shikiri(depth=b["depth"], params={}, q=b["q"], pitch=b["pitch"]),
+                  seconds=VERIFY_SECONDS, seeds=VERIFY, settle=SETTLE, still=True)
+
+
+def _keep_or_solve(args):
+    """--from: the old table's entry held on today's body first; kept as it was if it holds as well as it did when
+    built, within KEEP_SLACK (or reaches PASS), else the cell re-solved, seeded from its own old solves, and the new
+    one kept only if it holds more."""
+    (lbl, h, m, _, _), depths, prior = args
+    now = hold_entry(h, m, prior, lbl)["held"]
+    if now >= min(PASS, prior["held"] - KEEP_SLACK):
+        print(f"kept {lbl}: depth {prior['depth']} held {now}/{len(VERIFY)} (built {prior['held']})", flush=True)
+        return {**prior, "held": now, "from": f"kept (held {prior['held']} when built)"}
+    seeds = {t["depth"]: t["params"] for t in prior.get("tried", ()) if "params" in t}
+    b = solve_body(h, m, depths, lbl, seeds=seeds)
+    if b["held"] <= now:
+        print(f"kept {lbl}: re-solve held {b['held']}, the old {now}/{len(VERIFY)}", flush=True)
+        return {**prior, "held": now, "from": f"kept, re-solve held {b['held']} (held {prior['held']} when built)"}
+    print(f"re-solved {lbl}: depth {b['depth']} held {b['held']}/{b['of']} (the old {now}, {prior['held']} when built)",
+          flush=True)
+    return {**b, "from": f"re-solved: the old held {now} (held {prior['held']} when built)"}
+
+
+def build(grid: int, depths: list[float], procs: int, path: str, prior_path: str | None = None):
     """Every grid body, `procs` at a time, the middle of the grid first and outward, each starting from
     the nearest finished body's solves (per depth). Each finished body is saved to <path>.partial.json
-    at once, and a rerun picks up from there."""
+    at once, and a rerun picks up from there. With `prior_path` (--from, after a body change) each cell first
+    holds that table's entry on today's body and keeps it if it still holds (_keep_or_solve)."""
     import walk_lab as L
     from multiprocessing import Pool
     cells = L.grid_sizes(grid)
     mid = (len({c[3] for c in cells}) - 1) / 2
     queue = sorted(cells, key=lambda c: (max(abs(c[3] - mid), abs(c[4] - mid)), abs(c[3] - mid) + abs(c[4] - mid)))
+    prior = {}
+    if prior_path:
+        with open(prior_path) as fh:
+            prior = {b["label"]: b for b in json.load(fh)["bodies"]}
     partial = path + ".partial.json"
     done = {}                                    # label -> (cell, body)
     if os.path.exists(partial):
@@ -127,7 +167,10 @@ def build(grid: int, depths: list[float], procs: int, path: str):
         while queue or running:
             while queue and len(running) < procs:
                 c = queue.pop(0)
-                running[c[0]] = (c, pool.apply_async(_solve_cell, ((c, depths, seeds_for(c)),)))
+                if c[0] in prior:
+                    running[c[0]] = (c, pool.apply_async(_keep_or_solve, ((c, depths, prior[c[0]]),)))
+                else:
+                    running[c[0]] = (c, pool.apply_async(_solve_cell, ((c, depths, seeds_for(c)),)))
             time.sleep(1.0)
             for lbl in [k for k, (_, r) in running.items() if r.ready()]:
                 c, r = running.pop(lbl)
@@ -138,6 +181,10 @@ def build(grid: int, depths: list[float], procs: int, path: str):
                   f"(hold at effort {S.HOLD_EFFORT}, pass {PASS}/{len(VERIFY)} statically balanced over "
                   f"{VERIFY_SECONDS} s, settle {SETTLE} s; deepest first, neighbour-seeded)",
            "bodies": bodies}
+    if prior:
+        kept = [b["label"] for b in bodies if b.get("from", "").startswith("kept")]
+        out["how"] += (f"; --from {os.path.basename(prior_path)}: kept where it still held "
+                       f"({len(kept)} of {len(bodies)}), the rest re-solved (each body's \"from\")")
     with open(path, "w") as fh:
         json.dump(out, fh, indent=1)
     os.remove(partial)
@@ -228,6 +275,7 @@ def main():
     ap.add_argument("--depths", default="0.45,0.5,0.55")
     ap.add_argument("--procs", type=int, default=4)
     ap.add_argument("--out", default=S.TABLE_PATH)
+    ap.add_argument("--from", dest="prior", help="--build after a body change: keep this table's entries that still hold")
     ap.add_argument("--roster", action="store_true")
     ap.add_argument("--old", action="store_true", help="check the old fixed SHIKIRI_POSE instead")
     ap.add_argument("--effort", type=float, default=None)
@@ -242,7 +290,7 @@ def main():
     if a.record:
         record(a.record, a.eval, a.seconds, a.min_mass)
     elif a.build:
-        build(a.grid, depths, a.procs, a.out)
+        build(a.grid, depths, a.procs, a.out, a.prior)
     elif a.check:
         check(a.roster, a.old, a.effort)
     elif a.body:

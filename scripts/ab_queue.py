@@ -106,6 +106,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_CONE_LIMBS",                   # (limb_shape: thighs, shins, forearms as cones; 1 = A, both)
             "SUMO_BELT_CLOTH",                   # (body.belt_cloth: the mawashi collider over the hips' flesh; 1 = A, both; ",T" its thickness, 0.02 m)
             "SUMO_BELLY_DEPTH",                  # (body_density.BELLY_DEPTH: a deeper belly, the width kept; K[,LIFT], A only)
+            "SUMO_BELLY_RMAX",                   # (body_density.BELLY_RMAX: the belly's knee, R,S: the deepest bellies eased)
             "SUMO_LONG_ARMS",                    # (body_density.ARM_K: Drillis & Contini's arm, both wrestlers)
             "SUMO_GIRDLE",                       # (girdle.py, body_tune: the invisible collarbones, on the human body)
             "SUMO_SHIKIRI_TABLE",                # (shikiri.TABLE_PATH: the crouch table, e.g. the new body's)
