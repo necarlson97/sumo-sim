@@ -25,6 +25,7 @@ signal back                # to the wrestlers' tabs
 const Style = preload("res://style.gd")
 const Rig = preload("res://announcer_rig.gd")
 const Figure = preload("res://announcer_figure.gd")
+const GyojiDress = preload("res://gyoji_dress.gd")
 
 const HINT := Color(0.66, 0.79, 1.0, 0.55)
 const LOOK_HINT := Color(0.62, 0.92, 0.72, 0.7)
@@ -401,6 +402,29 @@ func _apply_cam() -> void:
 	_cam.transform = Transform3D(b, target + b * Vector3(0, 0, _dist))
 
 
+## A "gyoji" pose holds the gunbai as the picture banzuke draws it (GyojiDress.hold_gunbai),
+## in the colours of the gyoji the banzuke gives that pose (GyojiDress.BANZUKE_POSES).
+func _gunbai(fig: Node3D, name: String, e: Dictionary) -> void:
+	var g: Node3D = fig.get_node_or_null("Gunbai")
+	if not "gyoji" in e["tags"]:
+		if g != null:
+			g.visible = false
+		return
+	if g != null and g.get_meta("for", "") != name:    # another gyoji's colours
+		fig.remove_child(g)
+		g.queue_free()
+		g = null
+	if g == null:
+		var i := GyojiDress.BANZUKE_POSES.find(name)
+		var top := GyojiDress.top(4)
+		g = GyojiDress.posed_gunbai(GyojiDress.look(top[i]) if i >= 0 and i < top.size() else {})
+		g.name = "Gunbai"
+		g.set_meta("for", name)
+		fig.add_child(g)
+	g.visible = true
+	GyojiDress.hold_gunbai(g, e["p"], name)
+
+
 ## Put the figure and the handles where the pose says.
 func _refresh() -> void:
 	if _fig == null:
@@ -408,6 +432,7 @@ func _refresh() -> void:
 	var e: Dictionary = all[pose]
 	var p: PackedVector3Array = e["p"]
 	_fig.set_pose(p, e["look"], "desk" in e["tags"])
+	_gunbai(_fig, pose, e)
 	for kind in _handles:
 		var mi: MeshInstance3D = _handles[kind][0]
 		mi.position = _handle_at(kind, p, e)
@@ -497,6 +522,7 @@ func _show_sheet() -> void:
 			card.add_child(vp)
 			var fig: Node3D = _world(vp)
 			fig.set_pose(e["p"], e["look"], "desk" in e["tags"])
+			_gunbai(fig, n, e)
 			var cam := Camera3D.new()
 			cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 			cam.size = 2.2

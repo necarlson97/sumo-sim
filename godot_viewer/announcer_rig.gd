@@ -264,7 +264,7 @@ static func rounded(p: PackedVector3Array) -> PackedVector3Array:
 ## Write `all` into announcer_poses.gd's POSES block, keeping the rest of the file.
 static func save(all: Dictionary, path := "res://announcer_poses.gd") -> String:
 	var full := ProjectSettings.globalize_path(path)
-	var src := FileAccess.get_file_as_string(full)
+	var src := FileAccess.get_file_as_string(full).replace("\r\n", "\n")   # a Windows checkout's line ends
 	var a := src.find("const POSES := {\n")
 	var b := src.find("\n}\n", a)
 	if a < 0 or b < 0:

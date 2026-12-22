@@ -1,5 +1,23 @@
 {
-  "_doc": "The gyoji (referees). name / kanji: house (Kimura or Shikimori) and given name, as written on the banzuke. debut: the day they joined (canon date, Y-MM-DD); retired: optional, the day they left. Rank is never stored: the active gyoji at an instant, by seniority (earliest debut first; ties in file order), hold seats 0, 1, ..., seats 0-1 tate, 2-4 sanyaku, the rest makuuchi (sumo/gyoji.py, twin godot_viewer/gyoji_dress.gd). skin / robe: their colours (the figure's body and robe); gunbai: the war fan's middle. The seat sets the robe's pattern and the gunbai's rim; the banzukes show the top four.",
+  "_doc": "The gyoji (referees). name / kanji: house (Kimura or Shikimori) and given name, as written on the banzuke. debut: the day they joined (canon date, Y-MM-DD); retired: optional, the day they left. Rank is never stored: the active gyoji at an instant, by seniority (earliest debut first; ties in file order), hold seats 0, 1, ..., seats 0-1 tate, 2-4 sanyaku, the rest makuuchi (sumo/gyoji.py, twin godot_viewer/gyoji_dress.gd). skin / robe: their colours (the figure's body and robe); gunbai: the war fan's middle. The seat sets the robe's pattern and the gunbai's rim; the banzukes show the top four. eyes / mouth: their face art (assets/eyes, assets/mouths names), from face_pool: the reserved ones, close to the anonymous gyoji's own (\"gyoji\"), which the training gyoji keeps.",
+  "face_pool": {
+    "eyes": [
+      "gyoji",
+      "thin beady",
+      "half_lidded",
+      "tired beady",
+      "small squint",
+      "less wide"
+    ],
+    "mouths": [
+      "gyoji",
+      "flat",
+      "small flat",
+      "flat frown",
+      "wavy",
+      "small smile"
+    ]
+  },
   "gyoji": [
     {
       "id": "kimura_lantern",
@@ -8,7 +26,9 @@
       "debut": "-38-05-01",
       "skin": "#b896ea",
       "robe": "#6b4a9e",
-      "gunbai": "#2e2f45"
+      "gunbai": "#2e2f45",
+      "eyes": "half_lidded",
+      "mouth": "flat"
     },
     {
       "id": "shikimori_pine",
@@ -17,7 +37,9 @@
       "debut": "-36-01-12",
       "skin": "#ffc98b",
       "robe": "#3f6e8a",
-      "gunbai": "#8a3d4a"
+      "gunbai": "#8a3d4a",
+      "eyes": "thin beady",
+      "mouth": "small flat"
     },
     {
       "id": "kimura_kite",
@@ -26,7 +48,9 @@
       "debut": "-33-03-10",
       "skin": "#6fc79a",
       "robe": "#c8553d",
-      "gunbai": "#3b3a52"
+      "gunbai": "#3b3a52",
+      "eyes": "gyoji",
+      "mouth": "gyoji"
     },
     {
       "id": "shikimori_moss",
@@ -35,7 +59,9 @@
       "debut": "-31-09-08",
       "skin": "#f78f9b",
       "robe": "#5a7a3a",
-      "gunbai": "#c99a3b"
+      "gunbai": "#c99a3b",
+      "eyes": "tired beady",
+      "mouth": "flat frown"
     },
     {
       "id": "kimura_cedar",
@@ -44,7 +70,9 @@
       "debut": "-28-01-14",
       "skin": "#6fb6e6",
       "robe": "#b5813a",
-      "gunbai": "#4a2f3a"
+      "gunbai": "#4a2f3a",
+      "eyes": "small squint",
+      "mouth": "small smile"
     },
     {
       "id": "shikimori_reed",
@@ -53,7 +81,9 @@
       "debut": "-26-05-11",
       "skin": "#ffab8a",
       "robe": "#2f5f5a",
-      "gunbai": "#d8c9a3"
+      "gunbai": "#d8c9a3",
+      "eyes": "less wide",
+      "mouth": "wavy"
     },
     {
       "id": "kimura_heron",
@@ -62,7 +92,9 @@
       "debut": "-23-09-12",
       "skin": "#e48dc6",
       "robe": "#3d4f7a",
-      "gunbai": "#b84a3a"
+      "gunbai": "#b84a3a",
+      "eyes": "half_lidded",
+      "mouth": "small smile"
     },
     {
       "id": "shikimori_pebble",
@@ -71,7 +103,9 @@
       "debut": "-20-01-15",
       "skin": "#5fc4c0",
       "robe": "#7a3d5a",
-      "gunbai": "#e0b84a"
+      "gunbai": "#e0b84a",
+      "eyes": "less wide",
+      "mouth": "gyoji"
     }
   ]
 }

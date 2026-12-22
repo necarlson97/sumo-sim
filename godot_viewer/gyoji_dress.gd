@@ -119,7 +119,8 @@ static func look(g: Dictionary) -> Dictionary:
 	var skin := Color(str(g.get("skin", "#ffab8a")))
 	var robe := Color(str(g.get("robe", "#3d4f7a")))
 	var seat := int(g.get("seat", -1))
-	var out := {"skin": skin, "robe": robe, "gunbai": Color(str(g.get("gunbai", "#ffe08a"))), "pattern": pattern_of(seat)}
+	var out := {"skin": skin, "robe": robe, "gunbai": Color(str(g.get("gunbai", "#ffe08a"))), "pattern": pattern_of(seat),
+		"eyes": str(g.get("eyes", "gyoji")), "mouth": str(g.get("mouth", "gyoji"))}   # face art: data/gyoji.json's face_pool
 	var rank := rank_of(seat)
 	if out["pattern"] == 0:
 		return out
@@ -244,6 +245,51 @@ static func gunbai_rim(mi: GeometryInstance3D, lk: Dictionary) -> void:
 	if on:
 		mi.set_instance_shader_parameter("rim_color", lk["rim"])
 		mi.set_instance_shader_parameter("rim_alt", lk["rim_alt"])
+
+
+## Posed figures' gunbai (announcer_figure.gd: the banzukes, the pose library): the
+## banzuke's four gyoji poses, most senior first (announcer_poses.gd "gyoji_*", tagged
+## "gyoji", edited in the pose library's Announcer tab, which draws the fan too), and how
+## each holds the fan: [the forearm's share of the tip's direction, the rest of it] in
+## the figure's frame, its face turned to the viewer (+Z), so a hand moved carries it.
+const BANZUKE_POSES := ["gyoji_declare", "gyoji_hakkeyoi", "gyoji_ready", "gyoji_bow"]
+const GUNBAI_HOLD := {
+	"gyoji_declare": [0.6, Vector3.UP],              # the winner's name called: raised high to their side
+	"gyoji_hakkeyoi": [0.4, Vector3.UP],             # arm out level, the fan swept up and out
+	"gyoji_ready": [0.0, Vector3(-0.3, 1.0, 0.2)],   # held up by the shoulder, as before the charge
+	"gyoji_bow": [0.0, Vector3(-0.35, -1.0, 0.2)],   # a bow, the fan hanging from the hand
+}
+const POSED_GUNBAI := 0.5       # m, the card's size
+const POSED_GRIP := 0.31        # share of the art from its centre down to the grip (gyoji.gd)
+
+
+## A posed figure's gunbai card, in `lk`'s colours (GyojiDress.look; {}: plain).
+static func posed_gunbai(lk: Dictionary) -> MeshInstance3D:
+	var g := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * POSED_GUNBAI
+	g.mesh = quad
+	var gm := gunbai_material(POSED_GUNBAI, POSED_GRIP)
+	gm.set_shader_parameter("outline", 0.0)
+	g.material_override = gm
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.set_instance_shader_parameter("tint", lk.get("gunbai", Color("ffe08a")))
+	gunbai_rim(g, lk)
+	return g
+
+
+## Put `g` (posed_gunbai) in the right hand of pose points `p` held as pose `name`
+## holds it (GUNBAI_HOLD; others: upright). Returns the fan's top, in `g`'s parent's frame.
+static func hold_gunbai(g: Node3D, p: PackedVector3Array, name: String) -> Vector3:
+	const Rig = preload("res://announcer_rig.gd")
+	var hold: Array = GUNBAI_HOLD.get(name, [0.0, Vector3.UP])
+	var k: float = hold[0]
+	var fore := (p[Rig.HAND_R] - p[Rig.ELB_R]).normalized()
+	var tip: Vector3 = (fore * k + (hold[1] as Vector3).normalized() * (1.0 - k)).normalized()
+	var normal: Vector3 = (Vector3.BACK - tip * tip.dot(Vector3.BACK)).normalized()
+	var centre: Vector3 = p[Rig.HAND_R] + tip * POSED_GUNBAI * POSED_GRIP + normal * 0.05
+	g.transform = Transform3D(Basis(tip.cross(normal), tip, normal), centre)
+	return centre + tip * POSED_GUNBAI * 0.5
 
 
 ## The gunbai art as a two-sided flat card (gunbai.gdshader: icon_decal's look, depth

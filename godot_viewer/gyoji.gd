@@ -778,7 +778,7 @@ func _build_face(skin: Color) -> void:
 	var end := minf(_result_t, duration)
 	_face = Face.new()
 	pivot.add_child(_face)
-	_face.setup({"eyes": "gyoji", "mouth": "gyoji", "name": "gyoji"}, _dt, duration + 30.0, Vector3.ZERO, RADIUS[HEAD])
+	_face.setup({"eyes": _dress.get("eyes", "gyoji"), "mouth": _dress.get("mouth", "gyoji"), "name": "gyoji"}, _dt, duration + 30.0, Vector3.ZERO, RADIUS[HEAD])
 	_face.tint(skin)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("gyoji") + _frames.size() + 97 * which

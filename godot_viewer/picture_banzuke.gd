@@ -76,8 +76,6 @@ const NAME_W := 0.17           # m, the shikona's column width at scale 1 ...
 const NAME_OUT := 0.34         # ... its middle this far out from the head
 const OUTER_PAD := 0.22       # m each row keeps clear at its outer end, for the outermost name
 const GYOJI_HEIGHT := 0.9     # a gyoji's head height, of an unscaled wrestler's (~1.68 m against ~1.85)
-const GUNBAI_SIZE := 0.5       # m
-const GUNBAI_GRIP := 0.31      # share of the art from its centre down to the grip (gyoji.gd)
 ## Hands low on the back of the belt (makuuchi_dohyo_iri.gd).
 const HANDS_BEHIND := {
 	"hand_l": ["self", "mawashi", 142.0, -0.45, 0.07],
@@ -184,7 +182,7 @@ func _ready() -> void:
 		var g: Dictionary = gyoji[i]
 		var y := g_low + (gyoji.size() - 1 - i) * g_step
 		var name := str(g["name"]).to_upper() if english else str(g["kanji"])
-		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name)
+		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name, i)
 	Style.ink_on = ink_was
 	if inked:
 		_flatten(world)
@@ -352,40 +350,36 @@ func _label_for(e: Dictionary, head: Vector3, s: float, sign: float, at: Vector3
 	return [head, e["kanji"], Data.rank_kanji(e), s, sign, 0.0, at, slot, alpha]
 
 
-## One gyoji (a data/gyoji.json entry) standing at `at`.
-func _add_gyoji(into: Node3D, at: Vector3, gy: Dictionary, name: String) -> void:
+## One gyoji (a data/gyoji.json entry) standing at `at`, in the `slot`th pose.
+func _add_gyoji(into: Node3D, at: Vector3, gy: Dictionary, name: String, slot := -1) -> void:
 	var holder := Node3D.new()
 	into.add_child(holder)
 	var lk := GyojiDress.look(gy)     # their rank's robe pattern and gunbai rim
 	var f = Figure.new()
 	f.skin = lk["skin"]
 	f.robe = lk["robe"]
+	f.face_info = {"eyes": lk["eyes"], "mouth": lk["mouth"], "name": "gyoji"}
 	holder.add_child(f)
 	var poses := Rig.load_all(GyojiPoses.POSES)
-	var p: PackedVector3Array = poses["stand"]["p"]
-	f.set_pose(p)
+	var kind: String = GyojiDress.BANZUKE_POSES[slot % 4] if slot >= 0 else "stand"
+	if not poses.has(kind):
+		kind = "stand"
+	var p: PackedVector3Array = poses[kind]["p"]
+	f.set_pose(p, poses[kind]["look"])
 	f.dress(lk)
-	# the gunbai upright in the right hand (gunbai.gdshader, as in replays, its paper outline off)
-	var g := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * GUNBAI_SIZE
-	g.mesh = quad
-	var gm := GyojiDress.gunbai_material(GUNBAI_SIZE, GUNBAI_GRIP)
-	gm.set_shader_parameter("outline", 0.0)
-	g.material_override = gm
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	g.set_instance_shader_parameter("tint", lk["gunbai"])
-	GyojiDress.gunbai_rim(g, lk)
-	g.position = p[Rig.HAND_R] + Vector3(-0.02, GUNBAI_SIZE * GUNBAI_GRIP, 0.05)
+	# the gunbai in the right hand (gunbai.gdshader, as in replays, its paper outline off),
+	# its face to the viewer, held as the pose holds it
+	var g := GyojiDress.posed_gunbai(lk)
 	f.add_child(g)
+	var fan_top := GyojiDress.hold_gunbai(g, p, kind)
 	# sized against the wrestlers (their mean head height at scale 1)
 	var mean := 1.6
 	if not _head_heights.is_empty():
 		mean = _head_heights.reduce(func(a, b): return a + b, 0.0) / _head_heights.size()
-	var gs := GYOJI_HEIGHT * mean / maxf(p[Rig.HEAD].y, 0.1)
+	var gs := GYOJI_HEIGHT * mean / maxf((poses["stand"]["p"] as PackedVector3Array)[Rig.HEAD].y, 0.1)   # one size, whatever the pose
 	holder.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * gs), at)
 	var head: Vector3 = holder.transform * p[Rig.HEAD]
-	gyoji_top = maxf(gyoji_top, head.y + 0.16 * gs)
+	gyoji_top = maxf(gyoji_top, maxf(head.y + 0.16 * gs, (holder.transform * fan_top).y))
 	# the name on the side away from the gunbai (in the right hand: screen left)
 	labels.append([head, name, "", gs, 1.0, 0.0, at, CENTER_W])
 	feet.append([at, gs * 0.7, true])

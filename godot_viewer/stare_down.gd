@@ -143,7 +143,7 @@ func _look_at_each_other() -> void:
 
 ## Read poses.gd again (the pose library saved it) and re-pose.
 func _reload() -> void:
-	var src := FileAccess.get_file_as_string("res://poses.gd")
+	var src := FileAccess.get_file_as_string("res://poses.gd").replace("\r\n", "\n")
 	var a := src.find("const POSES := {")
 	var b := src.find("\n}\n", a)
 	if a < 0 or b < 0:

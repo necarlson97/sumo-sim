@@ -906,7 +906,7 @@ func _copy_pose() -> void:
 
 func _save() -> void:
 	var path := ProjectSettings.globalize_path("res://poses.gd")
-	var src := FileAccess.get_file_as_string(path)
+	var src := FileAccess.get_file_as_string(path).replace("\r\n", "\n")
 	var a := src.find("const POSES := {\n")
 	var b := src.find("\n}\n", a)
 	if a < 0 or b < 0:

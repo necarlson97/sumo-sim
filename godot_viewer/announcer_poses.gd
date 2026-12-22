@@ -396,6 +396,28 @@ const POSES := {
 		"p": {
 			"ELB_R": Vector3(-0.089, 1.225, 0.347), "HAND_R": Vector3(0.080, 1.360, 0.560),
 		}},
+	"gyoji_declare": {"tags": ["gyoji", "banzuke"], "look": Vector3(-0.78, 0.62, 0.12),
+		"p": {
+			"ELB_R": Vector3(-0.520, 1.439, 0.053), "HAND_R": Vector3(-0.651, 1.712, 0.072),
+		}},
+	"gyoji_hakkeyoi": {"tags": ["gyoji", "banzuke"], "look": Vector3(-0.35, 0.05, 0.94),
+		"p": {
+			"ELB_L": Vector3(0.278, 0.973, -0.009), "HAND_L": Vector3(0.240, 0.980, 0.260), "ELB_R": Vector3(-0.513, 1.195, 0.051),
+			"HAND_R": Vector3(-0.783, 1.328, 0.092),
+		}},
+	"gyoji_ready": {"tags": ["gyoji", "banzuke"],
+		"p": {
+			"ELB_L": Vector3(0.320, 0.993, -0.057), "HAND_L": Vector3(0.240, 0.740, 0.000), "ELB_R": Vector3(-0.256, 0.967, 0.011),
+			"HAND_R": Vector3(-0.170, 1.000, 0.300),
+		}},
+	"gyoji_bow": {"tags": ["gyoji", "banzuke"], "look": Vector3(0.00, -0.60, 0.80),
+		"p": {
+			"HIP_L": Vector3(0.100, 0.820, -0.070), "HIP_R": Vector3(-0.100, 0.820, -0.070), "SH_L": Vector3(0.170, 1.194, 0.243),
+			"SH_R": Vector3(-0.170, 1.194, 0.243), "CHEST": Vector3(0.000, 1.026, 0.200), "HEAD": Vector3(0.000, 1.338, 0.408),
+			"ELB_L": Vector3(0.312, 0.871, 0.126), "HAND_L": Vector3(0.130, 0.670, 0.110), "ELB_R": Vector3(-0.342, 0.887, 0.124),
+			"HAND_R": Vector3(-0.130, 0.670, 0.110), "KNEE_L": Vector3(0.123, 0.449, 0.059), "TOE_L": Vector3(0.145, 0.037, 0.125),
+			"KNEE_R": Vector3(-0.123, 0.449, 0.059), "TOE_R": Vector3(-0.145, 0.037, 0.125),
+		}},
 }
 
 

@@ -35,3 +35,18 @@ def test_top_bout_gets_senior_tate():
     pairs = [("w4", "w5"), ("w0", "w1"), ("w2", "w3")]
     ids = gyoji.for_bouts(pairs, order, canon_time.parse("0-01-01"), ROSTER)
     assert ids == ["young", "old", "mid"]
+
+
+def test_faces_from_the_pool():
+    """Every gyoji's eyes and mouth come from data/gyoji.json's face_pool, and the art exists."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    data = json.loads((root / "data" / "gyoji.json").read_text(encoding="utf8"))
+    pool = data["face_pool"]
+    for kind, folder in (("eyes", "eyes"), ("mouths", "mouths")):
+        for name in pool[kind]:
+            assert (root / "assets" / folder / f"{name}.png").exists(), name
+    for g in data["gyoji"]:
+        assert g["eyes"] in pool["eyes"], g["id"]
+        assert g["mouth"] in pool["mouths"], g["id"]

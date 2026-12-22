@@ -788,9 +788,13 @@ toe, every line one weight (2 cm and up, a gyoji's own), projected as a garment 
 running on across elbows and knees, `GyojiDress.limb_bases` turning each limb capsule about its axis to the bend; the
 torso wrapped round its outline; joins only at shoulders, hips and the back centre), and the gunbai's rim and handle
 in the rank's tassel colours (`gunbai.gdshader` `rim_*`: purple, purple and white, red, red and white) as its outline,
-two colours split left / right (the default), along the contour (`GyojiDress.gunbai_dashes`, baked from the icon), or radially. The
-banzukes show today's top four, dressed. `res://gyoji_lab.tscn` stands them all in seat order with the anonymous
-one: `-- [--only=0,3,anon] [--pattern=N] [--front] [--yaw=DEG] [--day=Y-MM-DD] [--dist=M] [--dl=L] [--turn=T]
+two colours split left / right (the default), along the contour (`GyojiDress.gunbai_dashes`, baked from the icon), or radially. Each has
+their own eyes and mouth (`eyes` / `mouth`, from the file's `face_pool`: the reserved ones near the anonymous gyoji's own "gyoji",
+which training keeps). The banzukes show today's top four, dressed; the picture banzuke poses them as announcer_poses.gd's
+`gyoji_*` (tagged "gyoji": the announcer never picks them; `GyojiDress.BANZUKE_POSES`, most senior first), each fan held as
+`GyojiDress.GUNBAI_HOLD` says (part along the forearm, so moving the hand carries it), and the pose library's Announcer tab draws
+that fan on any "gyoji" pose (`--mode=announcer --pose=gyoji_declare`). `res://gyoji_lab.tscn` stands them all in seat order with the anonymous
+one: `-- [--only=0,3,anon] [--pattern=N] [--front] [--yaw=DEG] [--day=Y-MM-DD] [--dist=M] [--look-y=M] [--dl=L] [--turn=T]
 [--stroke=M] [--rim=out|in] [--rim-split=contour|side|radial] [--dashes=N] [--shot=F:\abs\out.png]`.
 
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,

@@ -6,7 +6,7 @@ extends Node3D
 ## their order of boldness.
 ##
 ## `-- [--day=Y-MM-DD] [--only=0,3,anon] [--pattern=N] [--front] [--yaw=DEG]
-## [--dist=M] [--dl=L] [--turn=T] [--stroke=M] [--rim=out|in] [--rim-split=contour|side|radial] [--dashes=N] [--shot=F:\abs\out.png]`: --pattern puts every gyoji in one pattern
+## [--dist=M] [--look-y=M] [--dl=L] [--turn=T] [--stroke=M] [--rim=out|in] [--rim-split=contour|side|radial] [--dashes=N] [--shot=F:\abs\out.png]`: --pattern puts every gyoji in one pattern
 ## (PATTERNS index) to compare it across colours; --front faces them square on
 ## (default a three-quarter turn); --dl / --turn / --stroke / --rim try other
 ## GyojiDress knobs (pattern lightness gap, head-to-toe hue drift, line weight in m,
@@ -30,6 +30,7 @@ var _yaw := 0.0
 var _pitch := -0.12
 var _dist := 0.0
 var _center := Vector3.ZERO
+var _look_y := 0.7         # m, the height the camera looks at (`--look-y=1.5`: the faces)
 var _drag := false
 
 
@@ -51,6 +52,8 @@ func _ready() -> void:
 			_yaw = deg_to_rad(float(arg.substr(6)))
 		elif arg.begins_with("--dist="):
 			_dist = float(arg.substr(7))
+		elif arg.begins_with("--look-y="):
+			_look_y = float(arg.substr(9))
 		elif arg.begins_with("--dl="):
 			GyojiDress.pat_dl = float(arg.substr(5))
 		elif arg.begins_with("--turn="):
@@ -98,6 +101,7 @@ func _ready() -> void:
 		var f = Figure.new()
 		f.skin = lk["skin"]
 		f.robe = lk["robe"]
+		f.face_info = {"eyes": lk["eyes"], "mouth": lk["mouth"], "name": "gyoji"}
 		holder.add_child(f)
 		f.set_pose(p)
 		f.dress(lk)
@@ -123,7 +127,7 @@ func _ready() -> void:
 		label.position = Vector3((i - (n - 1) * 0.5) * SPACING, 0.02, 0.75)
 		label.rotation.x = -1.2
 		add_child(label)
-	_center = Vector3(0.0, 0.7, 0.2)
+	_center = Vector3(0.0, _look_y, 0.2)
 	if _dist <= 0.0:
 		_dist = 1.5 + n * 0.7
 	_cam = Camera3D.new()
