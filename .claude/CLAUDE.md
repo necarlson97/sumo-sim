@@ -783,6 +783,18 @@ print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [
 `data/tegata/` from `scripts\tegata_lab.py --export` (a capsule hand SDF, warped per
 wrestler); `tegata_lab.py` alone writes slice/print/noise sheets to `runs/tegata/`.
 
+Icons (`assets/icons/`, `assets/icons/strategy/`, `assets/stables/`) are the user's Google Drawings in Drive
+`sumo-sim/icons` (subfolders `strategies`, `stables`), rendered by `scripts\icons.py` (`--pull` fetches what changed
+and renders it, `--pull --all` everything, `NAME ...` renders from the pulled copies, `--watch [--every S]` follows
+Drive; docstring has the rest): resvg (`resvg-py`) on Drive's SVG export at the page's size (720 / 1080 px) in the
+drawing's own colours, with every stroked line given round ends (Drawings exports them flat; the corporate-Memphis
+look); joins and corners are the drawing's own. Otherwise it matches Drive's PNG export, which the icons were before
+2026-12-22, to the edges' anti-aliasing (`--check`: per icon, and `runs/icons/compare.png` for those the round ends
+change). `--circles` lists the hand-placed end circles the round ends made redundant. A new drawing becomes
+`<its folder's assets dir>/<name>.png`; `SKIP` names the drawings that aren't icons. `question`, `single hair` and
+`sprint` (an older draft of `strategies/sprint`) have no drawing and are kept as they are. The Drive side
+(`scripts\drive_drawings.py`, run in `.venv-voice`) is shared with `ukiyoe.py --pull`.
+
 Ukiyo-e portraits (`docs/ukiyoe.md` has the drawing conventions): the user's
 Google Drawings in Drive `sumo-sim/ukiyo-e` (black ink, red bone chains, blue fill boundaries, small filled
 circles as colour seeds), skinned to the bones and fitted to each wrestler's height and girth by

@@ -583,28 +583,17 @@ def pull(only: str = "") -> None:
     code = f"""
 import sys; sys.path.insert(0, 'scripts')
 import voiceover as v
-d = v.drive()
-ps = {{f['id'] for f in v._list(d, "mimeType='{{}}' and name='sumo-sim'".format(v.FOLDER))}}
-fs = [f for f in v._list(d, "mimeType='{{}}' and name='{DRIVE_FOLDER}'".format(v.FOLDER)) if f['parents'][0] in ps]
-if not fs: sys.exit('No Drive folder sumo-sim/{DRIVE_FOLDER} shared with the service account')
-newest = {{}}                                     # two drawings of one name (a rename): the newest wins
-for g in v.folder_files(d, fs[0]['id']):
-    if g['mimeType'] != 'application/vnd.google-apps.drawing': continue
-    name = v.slug(g['name']).replace('-', '_')
-    if name in newest: print('! two drawings named', name, '- keeping the newer')
-    if name not in newest or g['modifiedTime'] > newest[name]['modifiedTime']: newest[name] = g
+import drive_drawings as dd
+d = dd.drive()
+newest = dd.drawings(d, dd.folder(d, '{DRIVE_FOLDER}'), recurse=False, key=lambda n: v.slug(n).replace('-', '_'))
 for name, g in sorted(newest.items()):
     if not name.startswith({only!r}): continue
-    # the export link, not files.export: that refuses anything over 10 MB (an embedded reference print)
-    link = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']['image/svg+xml']
-    resp, data = d._http.request(link)
-    if resp.status != 200: sys.exit('export of ' + g['name'] + ' failed: ' + str(resp.status))
+    data = dd.export(d, g, 'image/svg+xml')
     open(r'{SRC}/' + name + '.svg', 'wb').write(data)
     if name.split('_')[0] in ('faces', 'eyes', 'mouths', 'noses', 'nose', 'eyebrows', 'brows'):  # face sheets (ukiyoe_faces.py): the box names, which the SVG turns into
         import io, json                       # letter outlines, from the PDF; the PNG to compare against
         from pypdf import PdfReader
-        L = d.files().get(fileId=g['id'], fields='exportLinks').execute()['exportLinks']
-        resp, pdf = d._http.request(L['application/pdf'])
+        pdf = dd.export(d, g, 'application/pdf')
         page = PdfReader(io.BytesIO(pdf)).pages[0]
         W, H = float(page.mediabox.width), float(page.mediabox.height)
         import re
@@ -617,8 +606,7 @@ for name, g in sorted(newest.items()):
                 out.append((text.strip(), x * k, (H - y) * k))
         page.extract_text(visitor_text=visit)
         json.dump(out, open(r'{SRC}/' + name + '.labels.json', 'w', encoding='utf-8'), indent=0)
-        resp, png = d._http.request(L['image/png'])
-        open(r'{SRC}/' + name + '.png', 'wb').write(png)
+        open(r'{SRC}/' + name + '.png', 'wb').write(dd.export(d, g, 'image/png'))
     print('pulled', name, g['modifiedTime'])
 """
     os.makedirs(SRC, exist_ok=True)
