@@ -351,12 +351,11 @@ class GotoOpponent(ShikiriStart, OpponentStage):
     shikiri_share = 0.25
     # Capture shaping (2026-12-04, won its A/B): GotoFacing's (Recover's
     # term), so tipping past the feet costs the step it happens and the footstep that catches it
-    # pays it back; `alive` rises by (1 - gamma) x cap_phi while on (a balanced step pays as before),
+    # pays it back; `alive` rises by (1 - gamma) x cap_phi (a balanced step pays as before),
     # and _full_pay with it (a win's rest-of-episode pay)
-    capture = True
     cap_phi = 10.0
     cap_scale = 0.1
-    # early cut (Stage.early_cut): `cut_after` s after first touching them (success is settled
+    # early cut (Stage.cut_draw): `cut_after` s after first touching them (success is settled
     # then), leaving that long of leaning in; a win still ends it as before
     cut_after = 2.0                  # s
 
@@ -451,7 +450,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         self.cmd_world = {}
         self.head = HeadCentre()
         self._phi = Potential(self.gamma)
-        self._cap = Potential(self.gamma) if self.capture else None
+        self._cap = Potential(self.gamma)
         self._gap0 = None
         self._touched_by = False
         self._after, self._pressed = 0, 0
@@ -465,7 +464,7 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         """The most one step can pay (every term at 1, no shaping)."""
         return (self.alive + self.bal_weight + self.head_weight + self.face_weight + self.gaze_weight
                 + self.contact_weight + self.press_weight + self.drive_weight
-                + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
+                + (1.0 - self.gamma) * self.cap_phi)
 
     def task_reward(self, env):
         from ..kimarite import ARM, HAND, HEAD, MAWASHI, TORSO
@@ -499,12 +498,11 @@ class GotoOpponent(ShikiriStart, OpponentStage):
         t["head_centre"], t["shaping"] = self.head_weight * head, shaping
         r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.face_weight * face
              + self.gaze_weight * gaze + t["contact"] + t["press"] + t["drive"] + shaping)
-        if self._cap is not None:
-            from .. import recover as _recover
-            k = float(_recover.xcom_k(env))
-            t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
-            info["xcom_out"] = max(0.0, k)
-            r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
+        from .. import recover as _recover
+        k = float(_recover.xcom_k(env))
+        t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
+        info["xcom_out"] = max(0.0, k)
+        r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
 
         # success: touching them by the deadline; or a win
         if self._gap0 is None:

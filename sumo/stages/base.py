@@ -275,27 +275,19 @@ class Stage:
     # set by the ladder's evals (ladder.evaluate): a stage may then draw its starts so every
     # eval body meets the same, evenly spread set (Recover), not luck of the draw
     judging = False
-    # Early cut (2026-12-04, on since; training only): a stage whose success is settled
+    # Early cut (2026-12-04; training only): a stage whose success is settled
     # well before max_time sets `cut` in task_reward, and SumoEnv ends the episode there as a
     # timeout (truncated, not terminated), so the rollouts bootstrap the rest with the critic's
     # value (worker_rollouts: as at max_time), no reward of ours standing in for it. `cut_keep` of
     # the episodes (drawn by `cut_draw` at reset) run on to max_time, keeping the critic's value of
     # what comes after grounded in real returns; judged episodes are never cut.
-    early_cut = True
-    # the reach inputs (2026-12-08; env REACH_OBS): off (runs from before, `apply_switches`), the block
-    # stays zero, so a policy's (zero) weights on it get no gradient and it acts and learns as before it existed
-    reach_obs = True
-    # the opponent's skeleton (2026-12-08; env OPP_SEG_OBS): off, zero, as reach_obs
-    opp_segs = True
-    # my own skeleton as positions (2026-12-08; env SELF_SEG_OBS): off, zero, as reach_obs
-    self_segs = True
     cut_keep = 0.25
     cut = False
     _cuttable = False
     ep_type: str | None = None
     pending_type: str | None = None   # already drawn by SumoEnv.reset (per-type dials)
 
-    # Rise pace label (2026-12-04, 0: off): from a shikiri start
+    # Rise pace label (2026-12-04): from a shikiri start
     # (`_paces`), the feet's height targets (heading frame, relative to the pelvis: the legs'
     # extension, so the rise) are labelled toward a track that follows the policy's own command
     # but extends at most `rise_pace` m/s, for `pace_window` s. The policies learned "stand at
@@ -338,10 +330,9 @@ class Stage:
         return tag_src({"action": a, "mask": mask, "inputs": {}, "weight": float(self.pace_weight)}, "pace")
 
     def cut_draw(self, rng) -> None:
-        """At reset: may this episode be cut early (see `early_cut`)? Draws from `rng` only
-        when early_cut is on, so the episodes' other draws stay as they were without it."""
+        """At reset: may this episode be cut early (see "Early cut" above)? Judged episodes draw nothing."""
         self.cut = False
-        self._cuttable = bool(self.early_cut and not self.judging and rng.uniform() >= self.cut_keep)
+        self._cuttable = bool(not self.judging and rng.uniform() >= self.cut_keep)
 
     def episode_types(self) -> dict[str, float]:
         """{episode type: nominal share} (shares sum to 1; {} = a stage of one kind)."""

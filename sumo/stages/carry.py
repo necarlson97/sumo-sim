@@ -178,7 +178,6 @@ class Carry(OpponentStage):
     phi_dist = 20.0
     phi_scale = 1.0                   # m
     gamma = 0.99
-    capture = True
     cap_phi = 10.0
     cap_scale = 0.1
     win_bonus = 10.0
@@ -226,7 +225,7 @@ class Carry(OpponentStage):
         self.cmd_world = {}
         self.head = HeadCentre()
         self._phi = Potential(self.gamma)
-        self._cap = Potential(self.gamma) if self.capture else None
+        self._cap = Potential(self.gamma)
         self._held_t, self._ok, self._ok_t, self._released = 0.0, False, None, False
         self._carr, self._carr_i = None, 0      # the last hold_mean_s s of the carried share (a ring)
         self._carr_mean = 0.0
@@ -657,7 +656,7 @@ class Carry(OpponentStage):
 
     def _full_pay(self) -> float:
         return (self.alive + self.bal_weight + self.head_weight + self.carry_pay + self.lift_pay + self.at_weight
-                + self.belly_pay + ((1.0 - self.gamma) * self.cap_phi if self.capture else 0.0))
+                + self.belly_pay + (1.0 - self.gamma) * self.cap_phi)
 
     def _pair_xcom(self, env, borne: float) -> float:
         """The pair's extrapolated centre of mass (A plus the weight of B it bears) past A's soles, x leg."""
@@ -815,11 +814,10 @@ class Carry(OpponentStage):
         r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * c3
              + self.lift_pay * lift + self.at_weight * at * c3 + shaping + t["belly"])
         t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * c3, self.lift_pay * lift, self.at_weight * at * c3, shaping
-        if self._cap is not None:
-            k = self._pair_xcom(env, borne)
-            t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
-            info["pair_xcom"] = k
-            r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
+        k = self._pair_xcom(env, borne)
+        t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
+        info["pair_xcom"] = k
+        r += t["capture"] + (1.0 - self.gamma) * self.cap_phi
         grips = sum(int(g.active and g.body in B.body_ids) for g in A.grips[:2])
         info.update(carried=carried, belly=belly, b_low=b_low, goal_dist=dist, grips=grips, grips0=self._grips0, w=self._w,
                     drop=float(self._drop), **{f"start_{k}": v for k, v in self._start.items()

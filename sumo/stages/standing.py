@@ -33,7 +33,7 @@ class ShikiriRise(Stage):
     rise_speed_ok = 1.0        # m/s of upward COM speed before the penalty starts
     rise_speed_weight = 0.5    # per (m/s) above that
     airborne_penalty = 0.5     # per step with neither sole on the clay
-    # early cut (Stage.early_cut): once risen and still for `cut_after` s (hands released, head
+    # early cut (Stage.cut_draw): once risen and still for `cut_after` s (hands released, head
     # at `cut_height` of its standing height or more, pelvis slower than `cut_speed`), the rest is
     # standing, which stand / stand_perturbed train
     cut_after = 3.0            # s

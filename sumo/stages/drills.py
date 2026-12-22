@@ -340,8 +340,7 @@ class Drills(ShikiriStart, OpponentStage):
     # the yank's beat at half `yank_hz` (2026-12-16): both held hands yank together, so the mirror image yanks at
     # the same moment, but the beat input's mirror map (sumo/mirror.py "beat", made for strike's alternating
     # hands) shifts it by half a period; at half the rate that half period is one whole yank, the same moment.
-    # Before, mirror training taught the mirrored state that its yank was half a beat off. (registry.SWITCHES)
-    yank_beat_half = True
+    # Before, mirror training taught the mirrored state that its yank was half a beat off.
     # The beat's lead hand (2026-12-18): 0 left, 1 right. Both beats' phases (strike_beat, yank_beat) run half a turn on
     # when the right leads, so strike's right hand goes in while the left would have. The beat input's mirror map
     # (sumo/mirror.py "beat": sin, cos negated) is then exactly flipping the lead, a state the episode can really be in,
@@ -1270,8 +1269,8 @@ class Drills(ShikiriStart, OpponentStage):
         return out
 
     def yank_beat(self, env) -> np.ndarray:
-        """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time (half of it: `yank_beat_half`)."""
-        ph = (np.pi if self.yank_beat_half else 2.0 * np.pi) * self.yank_hz * env.t + np.pi * self.lead
+        """The yank's beat (env.BEAT_OBS), sin, cos of `yank_hz` on episode time (at half its rate: the mirror's beat)."""
+        ph = np.pi * self.yank_hz * env.t + np.pi * self.lead
         return np.array([np.sin(ph), np.cos(ph)])
 
     def _yank_prior(self, env, a):

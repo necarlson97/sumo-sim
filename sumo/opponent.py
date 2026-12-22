@@ -52,6 +52,17 @@ class FrozenPolicy:
             at = np.flatnonzero(own == OPP_PRESENT)
             self.blind = bool(len(at)) and float(self.obs_rms.mean[at[0]]) == 0.0
 
+        # Inputs that never varied while it trained (normalizer variance ~0 at mean ~0): a block
+        # that came on since (reach, opp_segs, self_segs on 2026-12-10) was zeros to it, and its
+        # first-layer weights there are still the random start. Today's values would reach them
+        # divided by ~1e-4 and clipped to +-clip (xF's actions moved ~5 noise stds), so it is fed
+        # the zeros it knew, as train.py's frozen_teacher silences them. No record of what was on
+        # when is needed: the policy's own normalizer says what it saw.
+        self.flat = None
+        if self.obs_rms is not None:
+            flat = (np.asarray(self.obs_rms.var) < 1e-6) & (np.abs(np.asarray(self.obs_rms.mean)) < 1e-6)
+            self.flat = np.flatnonzero(flat) if flat.any() else None
+
     def _norm(self, obs: np.ndarray) -> np.ndarray:
         if self.blind:
             obs = obs.copy()
@@ -64,6 +75,8 @@ class FrozenPolicy:
         if self.obs_rms is not None:
             obs = clip((obs - self.obs_rms.mean) / np.sqrt(self.obs_rms.var + self.eps),
                           -self.clip, self.clip)
+            if self.flat is not None:
+                obs[..., self.flat] = 0.0
         return obs.astype(np.float32)
 
     def _fast_actor(self):

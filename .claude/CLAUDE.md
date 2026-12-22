@@ -977,7 +977,8 @@ The observation layout is documented block by block at the top of `sumo/env.py` 
 block needs a layout, `observe`, and the mirror map in `sumo/mirror.py`; `scripts\check_layouts.py`,
 `scripts\check_mirror.py --stage drills_advanced`). Until 2026-12-08 the opponent was only their pelvis,
 CoM and effectors (hands, feet, head). Layout `v15_reach` adds two blocks (switched on for the live
-policy 2026-12-10; zero for older runs, `stages.SWITCHES`): `reach` (per hand, the vector to their
+policy 2026-12-10; zeros to older policies, `FrozenPolicy` feeding any policy zeros where its normalizer says an
+input never varied): `reach` (per hand, the vector to their
 nearest collider surface, its class belt / trunk / arm / leg / head, and the class held) and `opp_segs`
 (every segment's joint point and its velocity, in my heading frame), after the
 two-character papers (Won et al. 2021, SMPLOlympics, Zhang et al. 2023, Rhythm 2026). Layout `v16_self_segs`
@@ -1045,8 +1046,8 @@ live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; 
 A switch lives only while its A/B or probation is open. Once decided it is baked: its value made the code's and, in
 the same commit, the env read, the losing branch and its entry in `ab_queue.SWITCHES` deleted (the body's were,
 2026-12-22). Older runs then play under today's code; to replay one exactly, check out its run_info.json "commit"
-(train.py records it). `stages.SWITCHES` still keeps nine stage switches baked 2026-12-11 for older runs (to go the
-same way).
+(train.py records it). A frozen policy is fed zeros on inputs it never saw vary (`FrozenPolicy.flat`), so an
+observation block added since it trained needs no switch either.
 Don't write new `runs/probe/open/*_ab_run.ps1` pipelines.
 
 ## Can the legs swing a run? (muscle limits)

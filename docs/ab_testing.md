@@ -119,7 +119,7 @@ Why one at a time, in order, and not in parallel:
 `ab_queue.py switches --env`), every arm starts from it plus its own changes, a promotion writes the
 winner's switches into it, and a rollback takes this A/B's changes back out. Change it by hand with
 `ab_queue.py switches VAR=VALUE` (empty value: off); `switches_history.jsonl` has every change. A
-switch the queue doesn't know (not in `stages.SWITCHES` nor `EXTRA_SWITCHES`) is refused: add it there
+switch the queue doesn't know (not in `ab_queue.SWITCHES`) is refused: add it there
 first. The A/B pipelines in `runs/probe/open/` still edit the old way; the runner waits while one runs,
 but don't start new ones.
 

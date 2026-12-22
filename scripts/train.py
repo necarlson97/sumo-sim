@@ -1112,8 +1112,6 @@ def main():
                    # (live.py turns the intent labels on too, so its replays log them for the
                    # body card's imitation rings)
                    "imitate": args.imitate, "intent_label": args.intent_label, "trunk_floor": args.trunk_floor,
-                   # the $SUMO_* stage switches it runs with (stages.SWITCHES; live.py applies them)
-                   "switches": _stages.switches_now(),
                    # and the import-time $SUMO_* ones (an open A/B's: runs.env_names; live.py restarts itself
                    # under them)
                    "env": _runs_env_now(),

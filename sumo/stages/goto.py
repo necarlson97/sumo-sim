@@ -81,7 +81,6 @@ class GotoFacing(Stage):
     # steps (XCoM already past the feet at the lift), the policy tipping toward the spot and
     # catching itself. Standing balanced, a potential costs (1 - gamma) x itself a step, so
     # `alive` rises by that much while it is on, keeping every upright step's pay as before.
-    capture = True
     cap_phi = 10.0                   # recover's
     cap_scale = 0.1
 
@@ -117,7 +116,7 @@ class GotoFacing(Stage):
         self.head = HeadCentre()
         self._stalled_now = False
         self._phi = Potential(self.gamma)
-        self._cap = Potential(self.gamma) if self.capture else None
+        self._cap = Potential(self.gamma)
         self._d0, self._turn0 = None, 0.0
         self._settled_by = False
         self._after, self._held = 0, 0
@@ -184,13 +183,12 @@ class GotoFacing(Stage):
         self.terms["head_centre"] = self.head_weight * head
         r = (self.alive + self.bal_weight * bal + self.head_weight * head
              + self.settle_weight * settled + shaping)
-        if self._cap is not None:
-            from .. import recover as _recover
-            k = float(_recover.xcom_k(env))
-            cap = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
-            self.terms["capture"] = cap
-            info["xcom_out"] = max(0.0, k)
-            r += cap + (1.0 - self.gamma) * self.cap_phi
+        from .. import recover as _recover
+        k = float(_recover.xcom_k(env))
+        cap = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
+        self.terms["capture"] = cap
+        info["xcom_out"] = max(0.0, k)
+        r += cap + (1.0 - self.gamma) * self.cap_phi
         # success: settled by the deadline, and held from then on
         if self._d0 is None:
             self._d0 = dist

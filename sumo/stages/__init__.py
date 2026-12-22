@@ -32,7 +32,7 @@ Rewards are roughly within [-1, 1] per step plus terminal bonuses.
 
 The package (one file until 2026-12-11): base (Stage, the command layout, shared helpers), standing,
 locomotion, run, goto, bout (B's policy, OpponentStage, GotoOpponent), drills, recovery (Sumo, Recover),
-registry (STAGES, make_stage, help_problems, SWITCHES), choreo (Choreo). Every name is offered here as before.
+registry (STAGES, make_stage, help_problems), choreo (Choreo). Every name is offered here as before.
 """
 from __future__ import annotations
 
@@ -91,7 +91,6 @@ from .locomotion import (  # noqa: F401
 )
 from .run import (  # noqa: F401
     Run,
-    _run_head,
 )
 from .goto import (  # noqa: F401
     GotoFacing,
@@ -123,9 +122,6 @@ from .registry import (  # noqa: F401
     CURRICULUM,
     HELP_KINDS,
     STAGES,
-    SWITCHES,
-    apply_switches,
     help_problems,
     make_stage,
-    switches_now,
 )

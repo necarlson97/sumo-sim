@@ -44,7 +44,7 @@ def main():
     if args.model and not sw and os.path.exists(os.path.join(os.path.dirname(args.model), "switches.json")):
         with open(os.path.join(os.path.dirname(args.model), "switches.json")) as f:
             sw = json.load(f)                                 # (runs/pre_multi_expert keeps its own)
-    for k, v in sw.items():          # (before sumo reads them: $SUMO_GAIT_SET; the stages' below)
+    for k, v in sw.items():          # (before sumo reads them: $SUMO_GAIT_SET)
         os.environ[k] = str(v)
     from sumo.full_speed import lower_priority
     lower_priority()
@@ -60,8 +60,6 @@ def main():
     k = args.strength if args.strength is not None else float((info.get("stage_set") or {}).get("a_strength", 1.0))
     bodies = (args.bodies or info.get("bodies") or "p75,p85").split(",")
     env = SumoEnv("lift_only", record=not args.no_replays, athletes=[roster.body_named(n) for n in bodies])
-    from sumo import stages as _stages
-    _stages.apply_switches(env.stage, sw)                     # the former switches as the run had them
     env.stage.a_strength = k
     policy = FrozenPolicy(zp)
     out = args.out or os.path.join(ROOT, "runs", "lift_rl", f"{args.run or 'model'}_k{k:g}")

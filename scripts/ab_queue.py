@@ -85,8 +85,8 @@ LIVE = os.path.join(ROOT, "runs", "_live")
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 LADDER_PS1 = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches.ps1")
 OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
-# The $SUMO_* switches training reads that an arm may set (the stage switches that won their A/Bs
-# were baked in 2026-12-11: stages.SWITCHES keeps them for replaying older runs). A new switch an
+# The $SUMO_* switches training reads that an arm may set. A switch lives only while its A/B or
+# probation is open: baked, its value is the code's and it goes from here and the code. A new switch an
 # A/B tries is read from the environment in the code it changes and listed here.
 SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_LIFT_DROP",                    # (drills: lift's drop, let go once B is gone and stay up, Drills.lift_drop)

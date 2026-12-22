@@ -12,12 +12,6 @@ from .standing import Pushes, ShikiriRise
 from .locomotion import Locomotion
 
 
-def _run_head(v: str) -> tuple:
-    """A run_info "SUMO_RUN_HEAD" "WINDOW,ALLOW" -> (head_window s, head_allow); "" = off (0, 0: the per-step head cost)."""
-    x = [float(t) for t in str(v or "").split(",") if t.strip()]
-    return (x[0], x[1] if len(x) > 1 else 0.0) if x else (0.0, 0.0)
-
-
 class Run(Pushes, Locomotion):
     """Run forward at an asked speed (docs/running.md), at standing height, on the flat floor.
 
