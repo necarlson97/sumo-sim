@@ -58,6 +58,7 @@ const Kesho = preload("res://kesho_mawashi.gd")
 const Figure = preload("res://announcer_figure.gd")
 const Rig = preload("res://announcer_rig.gd")
 const GyojiPoses = preload("res://announcer_poses.gd")
+const GyojiDress = preload("res://gyoji_dress.gd")
 
 const SIDE_W := 4.3            # m of row per side
 const SLOT := 0.86             # m of row a wrestler takes, at scale 1
@@ -355,24 +356,26 @@ func _label_for(e: Dictionary, head: Vector3, s: float, sign: float, at: Vector3
 func _add_gyoji(into: Node3D, at: Vector3, gy: Dictionary, name: String) -> void:
 	var holder := Node3D.new()
 	into.add_child(holder)
+	var lk := GyojiDress.look(gy)     # their rank's robe pattern and gunbai rim
 	var f = Figure.new()
-	f.skin = Color(str(gy.get("skin", "#ffab8a")))
-	f.robe = Color(str(gy.get("robe", "#3d4f7a")))
+	f.skin = lk["skin"]
+	f.robe = lk["robe"]
 	holder.add_child(f)
 	var poses := Rig.load_all(GyojiPoses.POSES)
 	var p: PackedVector3Array = poses["stand"]["p"]
 	f.set_pose(p)
-	# the gunbai upright in the right hand
-	var g := Sprite3D.new()
-	var tex_path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
-	var img := Image.load_from_file(tex_path)
-	img.fix_alpha_edges()
-	g.texture = ImageTexture.create_from_image(img)
-	g.pixel_size = GUNBAI_SIZE / img.get_width()
-	g.modulate = Color(str(gy.get("gunbai", "#2e2f45")))
-	g.shaded = false
-	g.double_sided = true
-	g.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	f.dress(lk)
+	# the gunbai upright in the right hand (gunbai.gdshader, as in replays, its paper outline off)
+	var g := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * GUNBAI_SIZE
+	g.mesh = quad
+	var gm := GyojiDress.gunbai_material(GUNBAI_SIZE, GUNBAI_GRIP)
+	gm.set_shader_parameter("outline", 0.0)
+	g.material_override = gm
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.set_instance_shader_parameter("tint", lk["gunbai"])
+	GyojiDress.gunbai_rim(g, lk)
 	g.position = p[Rig.HAND_R] + Vector3(-0.02, GUNBAI_SIZE * GUNBAI_GRIP, 0.05)
 	f.add_child(g)
 	# sized against the wrestlers (their mean head height at scale 1)

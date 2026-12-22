@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import os
 
-from . import conditions, roster
+from . import canon_time, conditions, gyoji, roster
 from .bout import BoutPool, BoutSpec
 
 DAYS = 15
@@ -191,16 +191,23 @@ class Basho:
         self.history = conditions.History()
 
     def fight(self, pairs: list[tuple[str, str]], label: str, basho: int, day: int,
-              decisive: bool = False, records: dict | None = None) -> list[dict]:
+              decisive: bool = False, records: dict | None = None, order: list[str] | None = None) -> list[dict]:
         """Fight every pair, refighting draws. `decisive` (playoffs) refights until
         someone wins, and after many draws decides by lot. Joint injuries go into
         the wrestlers' files (`injuries`), dated `basho` / `day`, and the bout
         records who got hurt where, and each side's strikes (`strikes`: id ->
         {n, smack}, summed over refights). Replays carry `basho`, `day`, `bout`
         (the label) and, given `records`, each side's [wins, losses, draws] going
-        into the bout (`records`: {"east": [...], "west": [...]})."""
+        into the bout (`records`: {"east": [...], "west": [...]}).
+        Given the banzuke `order`, each bout gets its gyoji by prestige
+        (sumo/gyoji.py): the bout's "gyoji" and the replay's meta "gyoji"."""
         bouts = [{"east": e, "west": w, "winner": None, "how": None, "kimarite": None, "seconds": 0.0, "refights": 0,
                   "injuries": {}, "strikes": {e: {"n": 0, "smack": 0.0}, w: {"n": 0, "smack": 0.0}}} for e, w in pairs]
+        if order is not None:
+            on = canon_time.calendar().basho_start(basho)
+            for b, gid in zip(bouts, gyoji.for_bouts(pairs, order, on)):
+                if gid:
+                    b["gyoji"] = gid
 
         def so_far(wid):
             r = records[wid]
@@ -216,6 +223,8 @@ class Basho:
                     suffix = f"_r{b['refights']}" if b["refights"] else ""
                     replay = os.path.join(self.replay_dir, f"{label}_{b['east']}_vs_{b['west']}{suffix}.json")
                 rmeta = {"basho": basho, "day": day, "bout": label, "index": i}
+                if b.get("gyoji"):
+                    rmeta["gyoji"] = b["gyoji"]
                 if records is not None:
                     rmeta["records"] = {"east": so_far(b["east"]), "west": so_far(b["west"])}
                 specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
@@ -264,7 +273,7 @@ class Basho:
         days_out = []
         for day in range(1, days + 1):
             pairs = schedule_day(day, order, records, stable_of)
-            bouts = self.fight(pairs, f"day{day:02d}", banzuke["basho"] + 1, day, records=records)
+            bouts = self.fight(pairs, f"day{day:02d}", banzuke["basho"] + 1, day, records=records, order=order)
             for i, b in enumerate(bouts):
                 self.history.add(banzuke["basho"] + 1, day, i, b)
             for b in bouts:
@@ -281,7 +290,7 @@ class Basho:
             self.rng.shuffle(tied)
             pairs = list(zip(tied[0::2], tied[1::2]))
             bouts = self.fight(pairs, f"playoff{len(playoff) + 1}", banzuke["basho"] + 1, days + len(playoff) + 1, decisive=True,
-                               records=records)
+                               records=records, order=order)
             for i, b in enumerate(bouts):
                 self.history.add(banzuke["basho"] + 1, days + len(playoff) + 1, i, b)
             playoff.append(bouts)

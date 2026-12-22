@@ -8,6 +8,7 @@
 // Swelling (swelling.gd): a hurt joint's flush, set per mesh with instance
 // uniforms (so the cached shared materials stay shared): full swell_color at
 // and past the joint end, fading along the segment over swell_dir.w metres.
+// Robe patterns (robe_pattern.gdshaderinc, the gyoji's): off unless robe_pattern > 0.
 // Skin (skin.gdshaderinc): dents, rings, grip pulls and jiggle move the
 // vertices; obj_pos stays where it was, so bruises ride the skin.
 shader_type spatial;
@@ -16,6 +17,7 @@ render_mode specular_disabled;
 #define LOOK_FLUSH
 #include "res://look.gdshaderinc"
 #include "res://skin.gdshaderinc"
+#include "res://robe_pattern.gdshaderinc"
 
 uniform vec3 albedo : source_color = vec3(0.8);
 uniform vec3 shade : source_color = vec3(0.74, 0.72, 0.86);
@@ -36,15 +38,18 @@ instance uniform vec4 swell_dir = vec4(0.0, 1.0, 0.0, 0.1);    // xyz away from 
 instance uniform vec4 swell_color : source_color = vec4(0.8, 0.3, 0.3, 1.0);
 
 varying vec3 obj_pos;
+varying vec3 obj_nrm;
 varying float skin_press;     // m the skin moved out (< 0 in): skin.gdshaderinc
 
 void vertex() {
 	obj_pos = VERTEX;
+	obj_nrm = NORMAL;
 	skin_press = skin_displace(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {
 	vec3 base = look_flush_at(albedo, obj_pos.y);
+	base = robe_pattern_at(base, obj_pos, obj_nrm, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y);
 	if (bruise_count > 0) {
 		float d = 1e3;     // signed distance into the nearest bruise's edge (< 0 inside)
 		for (int i = 0; i < bruise_count; i++) {

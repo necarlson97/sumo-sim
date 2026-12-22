@@ -193,14 +193,12 @@ static func rank_kanji(e: Dictionary, with_number := true) -> String:
 	return s
 
 
-## The first `n` gyoji (data/gyoji.json, most senior first): each a dictionary
-## with "name" (English, "Kimura Lantern-nosuke"), "kanji", "rank" (tate,
-## sanyaku, makuuchi) and the colours "skin", "robe", "gunbai" (hex).
+## The `n` most senior gyoji serving today (gyoji_dress.gd top: data/gyoji.json by
+## seniority): each a dictionary with "name" (English, "Kimura Lantern-nosuke"),
+## "kanji", "seat", "rank" (tate, sanyaku, makuuchi) and the colours "skin",
+## "robe", "gunbai" (hex).
 static func gyoji(n := 4) -> Array:
-	var d = _json(data_dir().path_join("gyoji.json"))
-	if not d is Dictionary:
-		return []
-	return (d.get("gyoji", []) as Array).slice(0, n)
+	return load("res://gyoji_dress.gd").top(n)
 
 
 ## How strongly a rank is lettered in the English banzukes: 1 yokozuna, down

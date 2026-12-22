@@ -777,6 +777,22 @@ finds gaps and repeats, questions too). `-- --interview=F:\abs\interview.json [-
 reload the scene at the same moment in the next venue (replay_viewer.gd `venue_ids`) / with the next
 museum_bodies.json wrestler (the line, question and marks stay the interviewed side's).
 
+**Gyoji as people** (`data/gyoji.json`, `sumo/gyoji.py`, twin `godot_viewer/gyoji_dress.gd`): each has a `debut`
+(and maybe `retired`) date; rank is never stored, the gyoji serving at a day hold seats by seniority (0-1 tate, 2-4
+sanyaku, the rest makuuchi). A honbasho day's bouts go out by prestige (the senior tate takes the top bout; meta "gyoji"
+on the replay, "gyoji" on the bout entry); training and self-play name none and keep the anonymous gyoji (colours
+triadic to the wrestlers, solid robe, plain butter gunbai). The seat dresses them: the robe's pattern
+(`robe_pattern.gdshaderinc`, in toon, on each robe part's own material: small dots, triangles, chevrons, squiggles,
+large dots, seigaiha, ichimatsu, confetti, bolder up the seats) in a close shade of the robe drifting in hue head to
+toe, every line one weight (2 cm and up, a gyoji's own), projected as a garment is cut (sleeves and legs as tubes
+running on across elbows and knees, `GyojiDress.limb_bases` turning each limb capsule about its axis to the bend; the
+torso wrapped round its outline; joins only at shoulders, hips and the back centre), and the gunbai's rim and handle
+in the rank's tassel colours (`gunbai.gdshader` `rim_*`: purple, purple and white, red, red and white) as its outline,
+two colours split left / right (the default), along the contour (`GyojiDress.gunbai_dashes`, baked from the icon), or radially. The
+banzukes show today's top four, dressed. `res://gyoji_lab.tscn` stands them all in seat order with the anonymous
+one: `-- [--only=0,3,anon] [--pattern=N] [--front] [--yaw=DEG] [--day=Y-MM-DD] [--dist=M] [--dl=L] [--turn=T]
+[--stroke=M] [--rim=out|in] [--rim-split=contour|side|radial] [--dashes=N] [--shot=F:\abs\out.png]`.
+
 The tegata lab, `res://tegata_lab.tscn`, shows wrestlers' tegata cards (`tegata.gd`,
 print drawn by `tegata.gdshader`): `-- [--wrestler=ID] | [--sheet [--only=a,b] [--cols=N]]
 [--zoom=Z] [--shot=F:\abs\out.png] [--flat]`; one card curls in (`unfurl.gd` curl, `--flat` not). The prints are per-band 2D signed distance PNGs in

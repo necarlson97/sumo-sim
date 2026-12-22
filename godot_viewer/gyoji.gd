@@ -127,6 +127,7 @@ const SimRecording = preload("res://sim_recording.gd")
 @export var which := 0
 const Face = preload("res://face.gd")
 const EventIcons = preload("res://event_icons.gd")
+const GyojiDress = preload("res://gyoji_dress.gd")
 const DohyoShape = preload("res://dohyo_shape.gd")
 
 const H := PointBody.H
@@ -272,6 +273,8 @@ var _orbit_rv := 0.0                   # m/s in / out
 var _result_t := INF
 var _winner := ""
 var _winner_tint := GUNBAI_TINT
+var _gunbai_mid := GUNBAI_TINT     # the fan's middle when not pointing: a named gyoji's own
+var _dress := {}                   # GyojiDress.look of the replay's named gyoji (meta "gyoji"); {}: anonymous
 var _wrestlers: Array = []             # {prefix, pelvis (body index), start (Vector3), geoms: [{body, a, b, r}]}
 
 # poses: {p: PackedVector3Array (N_BODY, local), tip, normal}
@@ -625,6 +628,11 @@ func _setup(data: Dictionary) -> void:
 		look.y = 0.0
 		_back = look.normalized() if look.length() > 0.1 else Vector3(0, 0, -1)
 	_assign_pushes()
+	_dress = {}
+	if which == 0:
+		var who := GyojiDress.of_meta(data.get("meta", {}))
+		if not who.is_empty():
+			_dress = GyojiDress.look(who)
 	_build_body(data.get("looks", {}))
 	_ready_ok = true
 	_restart()
@@ -655,8 +663,8 @@ func _build_body(looks: Dictionary) -> void:
 	_foot_mi.clear()
 	_hand_mi.clear()
 	_torso_mi.clear()
-	var skin := _skin(looks)
-	var robe := Style.complement(skin)
+	var skin: Color = _dress["skin"] if _dress.has("skin") else _skin(looks)
+	var robe: Color = _dress["robe"] if _dress.has("robe") else Style.complement(skin)
 	var start: PackedVector3Array = _poses["start"]["p"]
 	for l in LIMBS:
 		var mi := MeshInstance3D.new()
@@ -736,9 +744,25 @@ func _build_body(looks: Dictionary) -> void:
 	_staff_mi.mesh = Style.round_cylinder(STAFF_R, STAFF_LEN, 0.0, 12)     # (its hull wraps the caps)
 	Style.body_part(_staff_mi, EventIcons.PUSH_COLOR)
 	add_child(_staff_mi)
-	_winner_tint = GUNBAI_TINT
+	_gunbai_mid = _dress.get("gunbai", GUNBAI_TINT)
+	_winner_tint = _gunbai_mid
 	if _winner != "" and looks.has(_winner):
 		_winner_tint = looks[_winner]["skin"]
+	GyojiDress.gunbai_rim(_gunbai_mi, _dress)
+	if not _dress.is_empty():
+		GyojiDress.dress(_limb_mi, _torso_mi, _torso_heights(start), _dress)
+	# one top-down gradient over the whole figure (look.gd), robe and pattern alike
+	Look.figure(_limb_mi + _foot_mi + _hand_mi + [_head_mi] + _torso_mi)
+
+
+## The torso capsules' heights in pose points `p` (as _set_parts places them), so
+## their robe patterns line up across them.
+func _torso_heights(p: PackedVector3Array) -> Array:
+	var up := PointBody.torso_frame(p).basis.y
+	var hips := (p[HIP_L] + p[HIP_R]) * 0.5
+	var chest := (p[SH_L] + p[SH_R]) * 0.5 - up * 0.06
+	var belly := hips.lerp(chest, 0.5).lerp(p[CHEST], 0.35)
+	return [hips, hips.lerp(belly, 0.5), belly, chest].map(func(v): return (v - hips).dot(up))
 
 
 ## The gyoji's own eyes and mouth (assets/eyes|mouths/gyoji.png), blinking
@@ -767,30 +791,9 @@ func _build_face(skin: Color) -> void:
 	_face.mouth_spans = spans
 
 
-## The gunbai art as a two-sided flat card in the world (gunbai.gdshader: icon_decal's
-## look, depth tested and writing depth, unlike the event icons' billboards).
+## The gunbai art as a two-sided flat card in the world (GyojiDress.gunbai_material).
 func _gunbai_material() -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://gunbai.gdshader")
-	m.render_priority = 7     # after the face art (face.gd, 0..2), before the ink lines (ink_view.gd, 8)
-	var d := ShaderMaterial.new()     # its depth, where solid (gunbai_depth.gdshader)
-	d.shader = load("res://gunbai_depth.gdshader")
-	d.render_priority = 7
-	m.next_pass = d
-	for k in [m, d]:
-		k.set_shader_parameter("card_size", GUNBAI_SIZE)
-		k.set_shader_parameter("grip", Vector2(0.5, 0.5 + GUNBAI_GRIP))
-	var path := ProjectSettings.globalize_path("res://").path_join("../assets/icons/gunbai.png").simplify_path()
-	if FileAccess.file_exists(path):
-		var img := Image.load_from_file(path)
-		# clear pixels take their edge colour, so filtering never pulls in their
-		# (maybe black) rgb as a dark fringe
-		img.fix_alpha_edges()
-		img.generate_mipmaps()
-		var tex := ImageTexture.create_from_image(img)
-		m.set_shader_parameter("icon", tex)
-		d.set_shader_parameter("icon", tex)
-	return m
+	return GyojiDress.gunbai_material(GUNBAI_SIZE, GUNBAI_GRIP)
 
 
 # ------------------------------------------------------------------ poses
@@ -1712,13 +1715,15 @@ func _draw(sa: Dictionary, sb: Dictionary, alpha: float) -> void:
 	p.resize(N_ALL)
 	for i in N_ALL:
 		p[i] = xa[i].lerp(xb[i], alpha)
+	var frame := PointBody.torso_frame(p)
+	var bases := GyojiDress.limb_bases(p, LIMBS, frame.basis.x)     # (turned about their axes so the robe's pattern meets at elbows and knees)
 	for k in LIMBS.size():
 		var l: Array = LIMBS[k]
 		var b: Vector3 = p[l[1]]
 		if l[1] in [HAND_L, HAND_R]:
 			b -= (b - p[l[0]]).normalized() * HAND_TUCK
-		_place_along(_limb_mi[k], p[l[0]], b, Vector3.UP)
-	var frame := PointBody.torso_frame(p)
+		if (b - p[l[0]]).length() > 1e-5:
+			_limb_mi[k].global_transform = Transform3D(bases[k], (p[l[0]] + b) * 0.5)
 	for k in FEET.size():
 		var up := frame.basis.y if knocked else Vector3.UP
 		var mi: MeshInstance3D = _foot_mi[k]
@@ -1740,7 +1745,7 @@ func _draw(sa: Dictionary, sb: Dictionary, alpha: float) -> void:
 	x = x.normalized()
 	var normal := x.cross(tip)
 	_gunbai_mi.global_transform = Transform3D(Basis(x, tip, normal), p[GB_GRIP] + tip * GUNBAI_GRIP * GUNBAI_SIZE)
-	var tint := _winner_tint if sb["point"] in ["l", "r"] else GUNBAI_TINT
+	var tint := _winner_tint if sb["point"] in ["l", "r"] else _gunbai_mid
 	_gunbai_mi.set_instance_shader_parameter("tint", tint)
 	_place_along(_staff_mi, p[ST_BUTT], p[ST_TIP], Vector3.UP)
 	for c in get_children():

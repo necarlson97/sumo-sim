@@ -173,6 +173,7 @@ func _build_entries() -> Array:
 	add.call("Labs", "Hit lab", "hit_lab.tscn")
 	add.call("Labs", "Dust lab", "dust_lab.tscn")
 	add.call("Labs", "Hair lab", "hair_lab.tscn")
+	add.call("Labs", "Gyoji lab", "gyoji_lab.tscn")
 	add.call("Labs", "Sea lab", "sea_lab.tscn")
 	add.call("Labs", "Tegata lab", "tegata_lab.tscn")
 	add.call("Labs", "Ukiyo-e lab", "ukiyoe_lab.tscn", ["--sheet", "--zoom=0.6"])

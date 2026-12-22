@@ -38,7 +38,10 @@ var robe := ROBE
 var with_face := true           # false: no face at all (spectator.gd's default)
 var face_info := {"eyes": "gyoji", "mouth": "gyoji", "name": "announcer"}
 var with_desk := true
-var low_poly := false           # coarser capsules and spheres (the crowd's instanced mesh: many, small on screen)
+var dressed := false            # dress() called: limbs placed for the robe pattern (part_xforms twist)
+var low_poly := false
+var _pose := PackedVector3Array()     # the last set_pose's, to place again once dressed
+var _look = null           # coarser capsules and spheres (the crowd's instanced mesh: many, small on screen)
 
 
 func _ready() -> void:
@@ -101,9 +104,26 @@ func _mesh(m: Mesh, c: Color) -> MeshInstance3D:
 	return mi
 
 
+## Dress this figure as a gyoji: GyojiDress.look(...) `lk`'s robe pattern, and one
+## top-down gradient over the whole figure (look.gd). Call once it is in the tree.
+func dress(lk: Dictionary) -> void:
+	var xfs := part_xforms(Rig.start())
+	var frame := Rig.torso_frame(Rig.start())
+	var heights: Array = []
+	for k in 4:
+		heights.append(((xfs[PARTS - 4 + k] as Transform3D).origin - frame.origin).dot(frame.basis.y))
+	load("res://gyoji_dress.gd").dress(limbs, torso, heights, lk)
+	dressed = true
+	if not _pose.is_empty():
+		set_pose(_pose, _look, desk != null and desk.visible)
+	Look.figure(limbs + feet + hands + [head] + torso)
+
+
 ## Place every part for pose points `p`; `look`: the way the head faces (null: with the torso).
 func set_pose(p: PackedVector3Array, look = null, show_desk := false) -> void:
-	var xfs := part_xforms(p, look)
+	_pose = p
+	_look = look
+	var xfs := part_xforms(p, look, dressed)
 	var parts: Array = limbs + [feet[0], hands[0], feet[1], hands[1], head] + torso
 	for k in parts.size():
 		(parts[k] as Node3D).transform = xfs[k]
@@ -120,7 +140,9 @@ const HEAD_PART := 12                # ... and the head's place in it
 ## parts are made (and children): the limbs (Rig.LIMBS), left foot, left hand,
 ## right foot, right hand, head, the torso's four. No nodes needed: spectators
 ## (spectator_clips.gd) bake these into the crowd shader's bone texture.
-static func part_xforms(p: PackedVector3Array, look = null) -> Array:
+## `twist`: each limb turned about its own axis as GyojiDress.limb_bases has it (so a
+## dressed gyoji's robe pattern meets at elbows and knees; looks the same otherwise).
+static func part_xforms(p: PackedVector3Array, look = null, twist := false) -> Array:
 	if _foot_local.is_empty():
 		var start := Rig.start()
 		for k in 2:
@@ -131,13 +153,17 @@ static func part_xforms(p: PackedVector3Array, look = null) -> Array:
 				Vector3(a.x, b.y - TOE_R, a.z) + flat * (FOOT_SIZE.z * 0.5 - HEEL) + Vector3.UP * FOOT_SIZE.y * 0.5)
 			_foot_local.append(_foot_frame(a, b).affine_inverse() * want)
 	var out: Array = []
+	var frame := Rig.torso_frame(p)
+	var bases: Array = load("res://gyoji_dress.gd").limb_bases(p, Rig.LIMBS, frame.basis.x) if twist else []
 	for k in Rig.LIMBS.size():
 		var l: Array = Rig.LIMBS[k]
 		var b: Vector3 = p[l[1]]
 		if k in FOREARMS:
 			b -= (b - p[l[0]]).normalized() * HAND_TUCK
-		out.append(_along_xf(p[l[0]], b))
-	var frame := Rig.torso_frame(p)
+		if twist and (b - p[l[0]]).length() > 1e-5:
+			out.append(Transform3D(bases[k], (p[l[0]] + b) * 0.5))
+		else:
+			out.append(_along_xf(p[l[0]], b))
 	for k in 2:
 		var a: Vector3 = p[[Rig.ANKLE_L, Rig.ANKLE_R][k]]
 		var b: Vector3 = p[[Rig.TOE_L, Rig.TOE_R][k]]
