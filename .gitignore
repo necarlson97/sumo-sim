@@ -39,3 +39,6 @@ sound/.freesound_key
 
 # golden trajectories: the policies they were pinned with (tests/golden.py --pin), 10-30 MB each
 tests/.pinned/
+
+# MuJoCo writes its warnings here wherever a process runs
+MUJOCO_LOG.TXT
