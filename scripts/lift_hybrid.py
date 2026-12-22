@@ -68,6 +68,52 @@ SPACE = {
     "lift_pitch": (-1.0, 0.3), "lift_lean_back": (0.0, 0.3), "lift_bal": (0.0, 0.25),
     "drop_wait": (0.0, 0.4), "drop_hold": (0.0, 1.0), "drop_pitch": (-1.0, 0.5), "drop_h": (0.8, 1.05),
 }
+# the trunk leans back as a whole (2026-12-19, LIFT_HEAD=follow): median_v6's pelvis tilted back ~30 deg but the plan
+# held the head target where it was, so the IK bent the lower back ~35 deg forward and the trunk stayed upright. With
+# it on, the head target turns about my pelvis with the plan's pitch (`lift_head_follow` of it, centred: y 0) and
+# `lift_head_arch` rad further (an arch: the lower back extending), in place of `lift_lean_back`
+HEAD = os.environ.get("LIFT_HEAD", "")
+HEAD_DEFAULT = {"lift_head_follow": 1.0, "lift_head_arch": 0.15}
+if HEAD == "follow":
+    SPACE.update({"lift_head_follow": (0.0, 1.5), "lift_head_arch": (0.0, 0.6)})
+    SPACE["lift_pull_in"] = (0.0, 0.8)
+# the helpful statue (LIFT_HUG=N newtons, 2026-12-19, the user's: B "more a helpful statue" for now): B hugs me, a
+# horizontal pull of N between the chests (equal and opposite: internal, as B's arms round me would be), so B's trunk
+# stays on my chest rather than folding back off my hands; off once I let go
+HUG = float(os.environ.get("LIFT_HUG", 0.0))
+# stepping in (LIFT_STEP=1, 2026-12-19): with the trunk back and B hugged, the runs still broke on the pair's capture
+# point ahead of my toes (my feet left ~0.6 m back by the policy: a plank leaning on B). The plan then takes the walk
+# command's forward part: lift_walk x (the pair's capture point outside my feet / STEP_CP, to 1), toward B
+STEP = os.environ.get("LIFT_STEP", "") not in ("", "0")
+STEP_CP = 0.05
+# the feet held (LIFT_FEET=hold, 2026-12-19): with the trunk back, the policy left its feet ~0.6 m back and the legs
+# tilted forward under it (v10's search turned head-follow off for it). The plan then owns each foot target's fore-aft
+# part, ramped with the lean from where it was to lift_feet_x m ahead of my pelvis (heading frame; the gait's own
+# offsets cancelled), the rest (sideways, height, turn, the gait's timing) the policy's
+FEET = os.environ.get("LIFT_FEET", "")
+if FEET == "hold":
+    SPACE["lift_feet_x"] = (-0.3, 0.25)
+    HEAD_DEFAULT["lift_feet_x"] = 0.0
+# the lean steered by the pair's balance (LIFT_LEAN=pair, 2026-12-19): A drifted onto B from ~0.3 s in every plan, and
+# the pelvis pitch is already at its cap (-1), so a fixed lean can't answer it. The head target then turns back
+# about my pelvis (as LIFT_HEAD=follow, which this implies) by lift_arch_max x a share s in 0..1.5, s rising at
+# lift_lean_gain per s per m while the pair's capture point is past lift_cp_ref m ahead of my feet's middle
+# (toward B), falling as it comes back
+LEAN = os.environ.get("LIFT_LEAN", "")
+if LEAN == "pair":
+    HEAD = "follow"
+    SPACE.update({"lift_head_follow": (0.0, 1.5), "lift_lean_gain": (0.0, 20.0), "lift_cp_ref": (-0.15, 0.1),
+                  "lift_arch_max": (0.0, 0.8)})
+    SPACE.pop("lift_head_arch", None)
+    HEAD_DEFAULT.update({"lift_lean_gain": 5.0, "lift_cp_ref": -0.05, "lift_arch_max": 0.4})
+# balance credit (LIFT_BAL_SCORE=1, 2026-12-19): with nothing clean, every plan scored alike and CMA-ES had nothing to
+# follow. Per episode `bal`: over the steps B is off the clay, the mean of 1 - (the pair's capture point past A's
+# feet beyond OUT_MAX) / BAL_SPAN, from 0 to 1; the score adds BAL x its mean per weight
+BAL_SCORE = os.environ.get("LIFT_BAL_SCORE", "") not in ("", "0")
+BAL, BAL_SPAN = 0.5, 0.3
+if STEP:
+    SPACE["lift_walk"] = (0.0, 0.8)
+    HEAD_DEFAULT["lift_walk"] = 0.3
 FIXED = {"lift_cycles": 4, "lift_t_hold": 0.3, "lift_t_step": 0.0, "lift_hips_fwd": 0.0, "lift_wrap": 0.0,
          "lift_lean_bal": 0.0, "lift_sink_more": 0.0,
          # the drill's air wins end an episode 0.15-0.3 s into a lift, before a clean run can show (median_v1's
@@ -89,7 +135,8 @@ def x_of(knobs):
 
 def default_knobs():
     from sumo.stages.drills import DrillsAll
-    return {k: float(DROP_DEFAULT[k] if k in DROP_DEFAULT else getattr(DrillsAll, k)) for k in SPACE}
+    return {k: float(DROP_DEFAULT[k] if k in DROP_DEFAULT else HEAD_DEFAULT[k] if k in HEAD_DEFAULT
+                     else getattr(DrillsAll, k)) for k in SPACE}
 
 
 def make_env(model, record=False, bodies=None):
@@ -106,12 +153,74 @@ def make_env(model, record=False, bodies=None):
     env.stage.set_goal("lift")
     env.stage.force_helped = False
     env.stage.lift_script = 0.0          # the stage's own label off: the plan is run here
+    if HUG > 0.0:
+        _hug_patch(env)
     if bodies:                           # "A:B": lift_lab's eval body names or pNN, lifter : lifted
         sys.path.insert(0, os.path.join(ROOT, "scripts"))
         from lift_lab import body
         a, b = bodies.split(":")
         env.set_athletes([body(a), body(b)])
     return env, FrozenPolicy(model)
+
+
+def _hug_patch(env):
+    """B hugs me (HUG): each physics step, a horizontal pull of HUG N on B's chest toward mine and its opposite
+    on mine, while env.hug_on."""
+    import numpy as np
+    import mujoco
+    st = env.stage
+    perturb0 = st.perturb
+    env.hug_on = True
+
+    def perturb(e, h):
+        perturb0(e, h)
+        if not getattr(e, "hug_on", False):
+            return
+        m, d, A, B = e.model, e.data, e.me, e.opp
+        ca, cb = A.b["chest"], B.b["chest"]
+        v = (d.xipos[ca] - d.xipos[cb])[:2]
+        n = float(np.linalg.norm(v))
+        if n < 1e-6:
+            return
+        f = np.array([v[0] / n * HUG, v[1] / n * HUG, 0.0])
+        mujoco.mj_applyFT(m, d, f, np.zeros(3), d.xipos[cb].copy(), cb, d.qfrc_applied)
+        mujoco.mj_applyFT(m, d, -f, np.zeros(3), d.xipos[ca].copy(), ca, d.qfrc_applied)
+    st.perturb = perturb
+
+
+def _head_follow(env, prior, knobs):
+    """LIFT_HEAD=follow: the head target turned about my pelvis by the plan's pitch x lift_head_follow plus
+    lift_head_arch (back), centred, from where it was as the plan began."""
+    import numpy as np
+    from sumo.wrestler import A_PELVIS, A_TARGETS, PELVIS_PITCH_RANGE
+    st, w = env.stage, env.me
+    h0 = st._lift_head0
+    if h0 is None or np.isnan(prior[A_PELVIS]):
+        return
+    pitch = float(st.lift_pitch)
+    lean = float(prior[A_PELVIS]) / pitch if pitch != 0.0 else 1.0
+    phi = -float(prior[A_PELVIS]) * PELVIS_PITCH_RANGE * float(knobs.get("lift_head_follow", 1.0)) \
+        + float(knobs.get("lift_head_arch", 0.0)) * lean          # back, rad
+    c, s_ = np.cos(phi), np.sin(phi)
+    x, z = float(h0[0]), float(h0[2])
+    local = np.array([x * c - z * s_, 0.0, x * s_ + z * c])
+    t0 = A_TARGETS.start
+    prior[t0 + 12:t0 + 15] = st._target_action(w, 4, local)
+
+
+def _feet_hold(env, prior, knobs, feet0):
+    """LIFT_FEET=hold: the foot targets' fore-aft from feet0 (their x as the plan began) to lift_feet_x, by the lean."""
+    import numpy as np
+    from sumo.wrestler import A_PELVIS, A_TARGETS
+    st, w = env.stage, env.me
+    pitch = float(st.lift_pitch)
+    lean = min(max(float(prior[A_PELVIS]) / pitch, 0.0), 1.0) if pitch != 0.0 and not np.isnan(prior[A_PELVIS]) else 1.0
+    t0 = A_TARGETS.start
+    for i in range(2):
+        e = 2 + i
+        x = (1.0 - lean) * feet0[i] + lean * float(knobs.get("lift_feet_x", 0.0))
+        off = x - float(w.t_center[e][0]) - float(w.target_offset[e][0])
+        prior[t0 + 6 + 3 * i] = float(np.clip(off / w.t_pos[e][0] if off >= 0 else off / w.t_neg[e][0], -1.0, 1.0))
 
 
 def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=None):
@@ -125,7 +234,7 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
     from sumo.wrestler import A_GAIT, A_HEIGHT, A_TARGETS, HEIGHT_RANGE
     st = env.stage
     for k, v in {**FIXED, **knobs}.items():
-        if not k.startswith("drop_"):
+        if not k.startswith("drop_") and k not in HEAD_DEFAULT and hasattr(st, k):
             setattr(st, k, type(getattr(st, k))(v))
     dk = {**DROP_DEFAULT, **{k: v for k, v in knobs.items() if k.startswith("drop_")}}
     obs, _ = env.reset(seed=seed)
@@ -143,14 +252,21 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
     plan_on = 0.0
     a_h0 = float(st._a_h)
     env.play_on = drop > 0
+    env.hug_on = HUG > 0.0
     release_t = None
     up = None
     low, bent = 9.0, 0.0
     gone_max, air_pre = -9.0, None
+    cp_out = 0.0
+    bal_sum, bal_n = 0.0, 0
+    feet0 = None
+    cp_mid, lean_s = 0.0, 0.0
+    mids = []                                      # A's CoM past the middle of its feet, toward B, while B is up
     from sumo.wrestler import A_GRIP, A_PELVIS
     while True:
         a = np.array(env.drive(0, pol, obs), dtype=float)
         if release_t is not None:
+            env.hug_on = False
             a[A_GRIP] = -1.0
             if dk["drop_hold"] > 0.5:            # the plan keeps the trunk and asks the hips up through the drop
                 a[A_PELVIS] = dk["drop_pitch"]
@@ -170,8 +286,21 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         prior = st._lift_prior(env, a)
         if prior is not None:
             plan_on += env.dt
+            if LEAN == "pair":
+                lean_s = min(max(lean_s + env.dt * float(knobs["lift_lean_gain"]) * (cp_mid - float(knobs["lift_cp_ref"])),
+                                 0.0), 1.5)
+                _head_follow(env, prior, {**knobs, "lift_head_arch": float(knobs["lift_arch_max"]) * lean_s})
+            elif HEAD == "follow":
+                _head_follow(env, prior, knobs)
             prior[A_GAIT] = np.nan                 # the walk: the policy's
+            if STEP:
+                prior[A_GAIT.start] = float(knobs.get("lift_walk", 0.3)) * min(max(cp_out / STEP_CP, 0.0), 1.0)
             prior[t0 + 6:t0 + 12] = np.nan         # the feet: the policy's
+            if FEET == "hold":
+                if feet0 is None:
+                    o_, Rh_, _ = A.heading(d)
+                    feet0 = [float(((d.site_xpos[A.site[e]] - o_) @ Rh_)[0]) for e in ("foot_l", "foot_r")]
+                _feet_hold(env, prior, knobs, feet0)
             asked = float(A.height_base) + HEIGHT_RANGE * float(prior[A_HEIGHT])
             if height == "command":
                 st._a_h = float(np.clip(asked, 0.42, 1.05))   # height_obs sends it while under 1
@@ -191,9 +320,11 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         front = max(float(f[:2] @ u) for f in fa)
         pc = (ma * ca + mb * cb) / (ma + mb); pv = (ma * va + mb * vb) / (ma + mb)
         om = np.sqrt(9.81 / max(pc[2] - min(f[2] for f in fa), 0.3))
+        cp_mid = float((pc[:2] + pv[:2] / om - 0.5 * (fa[0][:2] + fa[1][:2])) @ u)
         if BALANCE == "recover":
             import recover_probe
-            over = recover_probe.features(env)["pair_cp_out"] <= OUT_MAX
+            cp_out = float(recover_probe.features(env)["pair_cp_out"])
+            over = cp_out <= OUT_MAX
         else:
             over = float((pc[:2] + pv[:2] / om) @ u) - front <= OVER
         ch = d.xpos[A.b["chest"]] - d.xpos[A.b["pelvis"]]
@@ -202,6 +333,11 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         btip = float(np.degrees(np.arccos(np.clip(bc[2] / max(np.linalg.norm(bc), 1e-9), -1, 1))))
         is_air = ground_force(env, b_geoms) <= 0.0
         air += env.dt * is_air
+        if is_air:
+            mids.append(float((ca[:2] - 0.5 * (fa[0][:2] + fa[1][:2])) @ u))
+        if is_air and BALANCE == "recover":
+            bal_sum += min(max(1.0 - max(cp_out - OUT_MAX, 0.0) / BAL_SPAN, 0.0), 1.0)
+            bal_n += 1
         if RELEASE == "gone":
             gone = b_back(env)
             gone_max = max(gone_max, gone)
@@ -223,6 +359,12 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
         best = max(best, run)
         if release_t is None and (term or trunc or env.t >= until):
             break
+    fell_way = None
+    if env.fell(0):                                # which way A went down: + toward B
+        ca = d.subtree_com[A.b["pelvis"]]; cb = d.subtree_com[B.b["pelvis"]]
+        u = (cb - ca)[:2]; u = u / max(np.linalg.norm(u), 1e-6)
+        fa = [d.geom_xpos[int(g)] for g in A.foot_geoms]
+        fell_way = round(float((ca[:2] - 0.5 * (fa[0][:2] + fa[1][:2])) @ u), 3)
     how = info.get("kimarite") or ("stall" if info.get("stall") else
                                    "fell" if info.get("loss") else ("time" if trunc else "ended"))
     tr = np.array(track) if track else np.zeros((0, 2))
@@ -235,7 +377,8 @@ def episode(env, pol, knobs, weight, seed, height="command", until=3.5, drop=Non
                 b_back_max=round(gone_max, 3),
                 drop_win=bool(release_t is not None and up and env.fell(1)), up_hip_min=round(low, 3) if release_t else None,
                 up_lean_max=round(bent, 1) if release_t else None,
-                air=round(air, 2), how=how, t=round(env.t, 2), plan_s=round(plan_on, 2),
+                a_mid=round(float(np.median(mids)), 3) if mids else None, fell_way=fell_way,
+                air=round(air, 2), bal=round(bal_sum / bal_n, 3) if bal_n else 0.0, how=how, t=round(env.t, 2), plan_s=round(plan_on, 2),
                 rise=round(float(st.tracker.rise_peak), 3),
                 track_err=round(float(np.mean(np.abs(tr[:, 1] - tr[:, 0]))), 3) if len(tr) else None,
                 asked_min=round(float(tr[:, 0].min()), 3) if len(tr) else None,
@@ -252,6 +395,8 @@ def score(rows_by_w):
     for rows in rows_by_w:
         s += sum(r["clean"] for r in rows) / len(rows) + PART * sum(min(r["best_run"] / CLEAN_S, 1.0) for r in rows) / len(rows)
         s += UP * sum(bool(r.get("up")) for r in rows) / len(rows)
+        if BAL_SCORE:
+            s += BAL * sum(r.get("bal", 0.0) for r in rows) / len(rows)
     return s
 
 
@@ -297,7 +442,8 @@ def _eval(job):
         if RELEASE == "gone":
             if not any(r["released"] for r in rows) and max(r["air"] for r in rows) < 0.25 * LIFT_AIR:
                 break
-        elif not any(r["clean"] for r in rows) and max(r["best_run"] for r in rows) < 0.1 * CLEAN_S:
+        elif not any(r["clean"] for r in rows) and max(r["best_run"] for r in rows) < 0.1 * CLEAN_S and \
+                not (BAL_SCORE and max(r["air"] for r in rows) > 0.1):
             break
     return score(out), out
 
