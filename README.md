@@ -79,6 +79,9 @@ commands below are PowerShell. On Linux use `flatpak run org.godotengine.Godot
 --path godot_viewer` in place of `& $godot --path $viewer`, with the same scene and
 flags, and `.venv/bin/python` in place of `.venv\Scripts\python.exe`.
 
+In any scene, **F3** opens the scene switcher: every scene below with its defaults, and
+"← Back" to the last one.
+
 `scripts\env.ps1` sets `$godot`, `$viewer`, `$py` (`.venv`) and `$pyv` (`.venv-voice`).
 To load it in every terminal opened inside the repo, add this line to your
 PowerShell profile (`notepad $PROFILE`):
@@ -105,7 +108,7 @@ powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept al
 .venv\Scripts\python.exe scripts\probe.py --goal pull --n 8 [--helped on|off] [--set hand_hold=1] [--which best]
 # compare variants on one policy snapshot and the same seeds, paired by seed
 .venv\Scripts\python.exe scripts\probe.py --goal pull --n 64 --seed 2000 --model F:\snap\latest.zip --stage-set pull_give=0.3 --out runs\probe\give
-.venv\Scripts\python.exe scripts\probe_stats.py runs\probease runs\probe\give
+.venv\Scripts\python.exe scripts\probe_stats.py runs\probe\base runs\probe\give
 
 # policy showcase: drive a trained policy (starts scripts\showcase.py --serve itself)
 & $godot --path $viewer res://policy_showcase.tscn -- --run=median_crouch_walk --which=best
@@ -138,6 +141,62 @@ powershell -ExecutionPolicy Bypass -File scripts\live.ps1      # live.py kept al
 & $godot --path $viewer res://text_banzuke.tscn -- --layout=rotated       # English, letters turned like a book spine
 & $godot --path $viewer res://picture_banzuke.tscn                        # English, inked print look (the default)
 & $godot --path $viewer res://picture_banzuke.tscn -- --kanji             # kanji, rendered
+& $godot --path $viewer res://banzuke_shuffle.tscn                        # the text sheet moving from last basho's order to this one's
+& $godot --path $viewer res://banzuke_shuffle.tscn -- --picture --demo     # the picture poster's figures, a made-up shuffle
+
+# the other posters, each on its own (--flat: the page laid flat rather than hung as a scroll)
+& $godot --path $viewer res://ukiyoe_lab.tscn -- --wrestler=ID            # one ukiyo-e portrait (arrows / space: the next)
+& $godot --path $viewer res://ukiyoe_lab.tscn -- --sheet --cols=7         # every portrait
+& $godot --path $viewer res://ukiyoe_crowd.tscn -- --seed=3               # the ukiyo-e crowd banzuke (N / B step the seed)
+& $godot --path $viewer res://world_map.tscn -- --paper                   # the world map's riso print as a hand scroll
+& $godot --path $viewer res://world_map.tscn -- --paper --borderless --flat
+& $godot --path $viewer res://tegata_lab.tscn -- --wrestler=ID            # one tegata card
+& $godot --path $viewer res://unfurl_lab.tscn -- --page=banzuke --style=kakejiku   # any page unrolling: banzuke|kanji|focus|map|tegata|ukiyoe|F:\abs\img.png
+.venv\Scripts\python.exe scripts\ukiyoe.py --pull --export    # Drive drawings -> data\ukiyoe\<id>.png (after a drawing changes)
+.venv\Scripts\python.exe scripts\world_map.py --sheet 24      # pick a world seed; --export S --canon
+
+# kensho parade: yobidashi walking the posters (or --banners=sponsors) round the ring
+& $godot --path $viewer res://sponsor_flag.tscn
+& $godot --path $viewer res://sponsor_flag.tscn -- --banners=sponsors --flags="KUMO SAKE=雲酒|CARP RICE" --venue=royal_bloods
+
+# the canon timeline (stables | wrestlers | top; Tab cycles, F the future, click a line to pin it)
+& $godot --path $viewer res://timeline.tscn -- --view=wrestlers
+& $godot --path $viewer res://timeline.tscn -- --demo                     # a made-up canon
+
+# versus screen (M cycles cards | stand | compact), post-bout interview, the stare-down
+& $godot --path $viewer res://versus.tscn -- --mode=stand
+.venv\Scripts\python.exe scripts\interview.py F:\abs\bout.json [--b] [--explain]   # builds interview.json, then plays it
+& $godot --path $viewer res://interview.tscn -- --interview=F:\abs\interview.json
+& $godot --path $viewer res://stare_down.tscn
+
+# training montage: every milestone policy on every rung's tasks (records what's missing)
+.venv\Scripts\python.exe scripts\milestones.py                # list milestones (--extract fills in missing ones)
+.venv\Scripts\python.exe scripts\montage.py                   # what's recorded, what's missing
+.venv\Scripts\python.exe scripts\montage.py --all             # screen, pick situations, record
+& $godot --path $viewer res://training_montage.tscn
+& $godot --path $viewer res://training_montage.tscn -- --tick=passed_stand --task=run:lunge
+
+# replay grid: matched replays side by side on one clock (click a cell: full window)
+& $godot --path $viewer res://replay_grid.tscn -- --dir=F:\godot\sumo-sim\runs\probe\pull --cols=2
+& $godot --path $viewer res://replay_grid.tscn -- --dir=F:\abs\dir --match=*/w100_*.json --page=8 --cols=4
+.venv\Scripts\python.exe scripts\gate_replays.py --stage drills_simple     # a rung's gate episodes, for the grid
+.venv\Scripts\python.exe scripts\highlights.py --table                     # the sumo rung's kept highlights (prints grid commands)
+.venv\Scripts\python.exe scripts\expert_atlas.py                           # what each expert of a multi-expert policy does
+# F8 in the viewer snips a frame to runs\snips\<stamp>\; check it renders back the same:
+.venv\Scripts\python.exe scripts\snip_check.py runs\snips\<stamp>
+
+# labs for the look: dust, sea, Turing pattern, girth (photos of real wrestlers beside our bodies)
+& $godot --path $viewer res://dust_lab.tscn -- --only=impact
+& $godot --path $viewer res://sea_lab.tscn
+& $godot --path $viewer res://turing_lab.tscn
+& $godot --path $viewer res://girth_compare.tscn -- --variant=new --only=hakuho,enho
+
+# scripted-move labs: lift (tsuri), strike help, legs, rituals (pose follower)
+.venv\Scripts\python.exe scripts\lift_lab.py --search --set core; & $godot --path $viewer res://lift_lab.tscn -- --set=core
+.venv\Scripts\python.exe scripts\strike_lab.py --search --set core; & $godot --path $viewer res://strike_lab.tscn -- --set=core
+.venv\Scripts\python.exe scripts\leg_lab.py --search --move hook            # watch with --record and the replay grid
+.venv\Scripts\python.exe scripts\choreo_lab.py --record --clips shiko; & $godot --path $viewer res://choreo_lab.tscn -- --clip=shiko
+
 # save a timestamped still of any scene and open it in the photo viewer (a new name
 # each run: the viewer keeps the last one open, so Godot can't write over it)
 $out = "$env:TEMP\picture_banzuke_$(Get-Date -Format yyyyMMdd_HHmmss).png"; Start-Process -Wait $godot -ArgumentList "--path $viewer res://picture_banzuke.tscn -- --shot=$out"; if (Test-Path $out) { Invoke-Item $out }
