@@ -56,11 +56,13 @@ out over 0.5-0.75 and at the edge after, the release help fading from 0.75 to 1)
 
 Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while carrying, and -1
 (open) once A is at the edge goal in a drop episode. At hand-hold > 0 the release is carried out
-(apply_help, full, on the grip dims only); unhelped steps get the label alone.
+(apply_help, full, on the grip dims only); unhelped steps get the label alone. In a lean start, while
+carrying, the head and trunk's dims and the hip height are labelled toward the start's hold too (and the walk
+command toward standing at the goal: `lean_dims`, `lean_gait`), never carried out.
 
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
-- `alive`, plus upright (`balance_reward`, moving) and the head centred (HeadCentre);
+- `alive`, plus the head centred (HeadCentre; upright, `balance_reward`, paid `bal_weight` 0 since 2026-12-23);
 - carried: `carry_pay` x the cube of the share of B's (scaled) weight A bears, weight resting on A's shins
   and feet counting as on the clay (`legs_ground`, 2026-12-20: B stood on A's feet was no lift) (steep near all of it:
   holding three quarters with B's toes on the clay pays under half);
@@ -173,7 +175,9 @@ class Carry(OpponentStage):
     edge_in = 0.35                    # m: the edge goal's distance inside the ring (A's pelvis)
     # the reward
     alive = 0.2
-    bal_weight = 0.1
+    bal_weight = 0.0                  # (0.1 until 2026-12-23: balance_reward's chest-up term paid folding the lumbar onto
+                                      # its stop over a lean-back carry; no rung from drills_simple up pays its own balance,
+                                      # falls, the capture shaping and the outcome price it)
     head_weight = 0.1
     carry_pay = 0.3                   # x carried ** 3
     lift_pay = 0.5                    # x B's lowest point off the clay / lift_h, at most 1 (0.2 until 2026-12-21:
@@ -221,6 +225,15 @@ class Carry(OpponentStage):
     # help
     action_help = {"carry": "imitate", "pickup": "imitate"}
     label_types = ("carry", "pickup")
+    # the lean labels (2026-12-23): in a lean-start carry, while carrying, the head and trunk's dims (head target,
+    # head effort full, twist, gaze, pelvis pitch) and the hip height are labelled toward the start's own hold, and the
+    # walk command toward standing while at the goal. The policy at the plateau folded its lumbar onto the stop in
+    # every lean start within 0.5 s (head effort ~0.44, its head target 0.5 m forward of the lean's) and straightened
+    # its knees; held there with its hands its own, the lean carried 0.99 / 0.94 (training / gate dials) where it
+    # carried 0.95 / 0.75, and given back its hip height or walk command alone it folded (0.90 / 0.83, 0.83 / 0.81),
+    # its feet, leg effort, foot turn and roll not (runs/probe/lean_limit). The hands stay the policy's
+    lean_dims = (12, 13, 14, 19, 22, 23, 24, 31, 35)
+    lean_gait = (32, 33, 34)
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -246,6 +259,7 @@ class Carry(OpponentStage):
         self._low_geoms = None
         self._trunk_geoms = None
         self._helped = False
+        self._lean_hold = None                  # the lean start's hold action (taken on its first step)
         self._pick_ep = self.ep_type == "pickup"
         self._lifted = not self._pick_ep
         self.cut_draw(rng)
@@ -801,11 +815,28 @@ class Carry(OpponentStage):
         return float(norm(env.data.xpos[env.me.b["pelvis"]][:2] - self._goal))
 
     def _grip_prior(self, env, a):
-        from ..wrestler import A_GRIP
+        from ..wrestler import A_EFFORT, A_GRIP
         prior = np.full_like(a, np.nan, dtype=float)
         self._released = self._released or self._at_drop(env)
         prior[A_GRIP] = -1.0 if self._released else 1.0
+        if self._lean_ep and not self._released:
+            if self._lean_hold is None:
+                self._lean_hold = env.me.hold_action().copy()
+                self._lean_hold[A_EFFORT.start + 4] = 1.0      # the head (trunk chain) at full effort
+            dims = list(self.lean_dims)
+            if self._goal_dist(env) <= self.goal_r:
+                dims += list(self.lean_gait)
+            prior[dims] = self._lean_hold[dims]
         return prior
+
+    def imitation(self, env, prior, out):
+        """Stage.imitation, but clipped to A's own action caps (the lean's head target sits past -1,
+        wrestler.A_LO[12] -2), not +-1."""
+        imi = Stage.imitation(self, env, prior, out)
+        mask = imi["mask"]
+        target = np.where(mask, np.nan_to_num(prior), np.asarray(out, dtype=np.float64))
+        imi["action"] = np.clip(target, env.me.a_lo, env.me.a_hi)
+        return imi
 
     def shape_action(self, env, a):
         self.steering = 0.0
