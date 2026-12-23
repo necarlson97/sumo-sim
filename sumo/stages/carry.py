@@ -232,7 +232,10 @@ class Carry(OpponentStage):
     # its knees; held there with its hands its own, the lean carried 0.99 / 0.94 (training / gate dials) where it
     # carried 0.95 / 0.75, and given back its hip height or walk command alone it folded (0.90 / 0.83, 0.83 / 0.81),
     # its feet, leg effort, foot turn and roll not (runs/probe/lean_limit). The hands stay the policy's
-    lean_dims = (12, 13, 14, 19, 22, 23, 24, 31, 35)
+    # the feet's yaw (25, 28) too, from 2026-12-23's later chunk: the policy turned them +-0.5 at 5.6 Hz in carry
+    # (only there), yawing the pelvis ~20 deg between planted feet on straight knees; frozen, the hips' turning fell
+    # 0.165 -> 0.018 rad sd, and given back to the policy they had cost the held lean (carried 0.99 -> 0.96 / 0.94 -> 0.86)
+    lean_dims = (12, 13, 14, 19, 22, 23, 24, 25, 28, 31, 35)
     lean_gait = (32, 33, 34)
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
     # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
