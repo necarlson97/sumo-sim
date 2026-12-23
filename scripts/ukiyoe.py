@@ -180,6 +180,8 @@ FLUSH_PAST = 0.22
 # drawing units: for the flush alone the lines are this much thicker, closing gaps up to twice this (the fills close
 # only a free end's, CLOSE's), so a fist drawn in open strokes still bounds its flush; the print keeps the gaps
 FLUSH_CLOSE = float(os.environ.get("UKIYOE_FLUSH_CLOSE", "8"))
+FLUSH_OVER = 0.6     # a limb's part hides the parts behind it inside this share of its half width (flush_core),
+                     # easing back to its edge
 FLUSH_SHARE = 0.2    # a bone counts in a region (flush_core) when this share of its length runs through it
 
 
@@ -1350,7 +1352,8 @@ def dilate(mask: np.ndarray, r: int) -> np.ndarray:
 
 def grow_into(ids: np.ndarray, room: np.ndarray, steps: int) -> np.ndarray:
     """Labels grown back out (4-neighbours, `steps` pixels at most) over the unlabelled pixels of room: the regions
-    found inside thickened lines given their pixels under the thickening back, no region crossing a real line."""
+    found inside thickened lines given their pixels under the thickening back, no region crossing a real line. What
+    no region reaches (a piece the thickening swallowed whole) becomes regions of its own."""
     ids = ids.copy()
     for _ in range(steps):
         changed = False
@@ -1362,7 +1365,51 @@ def grow_into(ids: np.ndarray, room: np.ndarray, steps: int) -> np.ndarray:
                 changed = True
         if not changed:
             break
+    left = room & (ids == 0)
+    if left.any():
+        rest = Regions(left).ids
+        ids[left] = rest[left] + ids.max()
     return ids
+
+
+def box_mean(a: np.ndarray, r: int) -> np.ndarray:
+    """The mean over a (2r+1)^2 box round each pixel (zero padded), by cumulative sums."""
+    for axis in (0, 1):
+        c = np.cumsum(np.pad(a, [(r + 1, r) if ax == axis else (0, 0) for ax in (0, 1)]), axis=axis)
+        a = (np.take(c, range(2 * r + 1, c.shape[axis]), axis=axis) - np.take(c, range(0, c.shape[axis] - 2 * r - 1),
+                                                                                   axis=axis))
+    return a / (2 * r + 1) ** 2
+
+
+def soften_seams(core: np.ndarray, ys: np.ndarray, xs: np.ndarray, fine: np.ndarray, coarse: np.ndarray,
+                 ink: np.ndarray, R: int) -> np.ndarray:
+    """The flush smoothed across the seams the thickened lines leave inside a gap (two fine regions meeting where
+    no line is drawn: a straight front), within R of them and within the drawn region, never across a line."""
+    H, W = fine.shape
+    open_ = ~dilate(ink, 2)
+    seam = np.zeros((H, W), bool)
+    for sh in ((1, 0), (0, 1)):
+        nb = np.roll(fine, sh, axis=(0, 1))
+        seam |= (fine != nb) & (fine > 0) & (nb > 0) & open_
+    if not seam.any():
+        return core
+    band = dilate(seam, R)
+    C = np.zeros((H, W))
+    C[ys, xs] = core
+    out = C.copy()
+    rr = max(R // 2, 1)
+    for g in np.unique(coarse[band & (coarse > 0)]):
+        m = coarse == g
+        yy, xx = np.nonzero(m)
+        y0, y1, x0, x1 = max(yy.min() - 2 * rr, 0), yy.max() + 2 * rr + 1, max(xx.min() - 2 * rr, 0), xx.max() + 2 * rr + 1
+        mm = m[y0:y1, x0:x1].astype(float)
+        num, den = C[y0:y1, x0:x1] * mm, mm
+        for _ in range(2):                          # two boxes: near a Gaussian, the region's own pixels only
+            num, den = box_mean(num, rr), box_mean(den, rr)
+        sm = num / np.maximum(den, 1e-9)
+        sel = band[y0:y1, x0:x1] & m[y0:y1, x0:x1]
+        out[y0:y1, x0:x1][sel] = sm[sel]
+    return out[ys, xs]
 
 
 def bridges(lines: list[np.ndarray], free: set, close: float = CLOSE) -> list[np.ndarray]:
@@ -1854,8 +1901,7 @@ def flush_core(dr: Drawing, pose, pad, scale: float, ys: np.ndarray, xs: np.ndar
             par[region_map[ys, xs]] = parent_map[ys, xs]
             allow[none] = up[par[none]]
         allow[~allow.any(1)] = True                  # still none: every bone
-    wsum = np.zeros(len(p))
-    csum = np.zeros(len(p))
+    ws, vs, inside = {}, {}, {}
     for j, (name, k, a, b) in enumerate(segs):
         ab = b - a
         L2 = float(ab @ ab)
@@ -1868,15 +1914,23 @@ def flush_core(dr: Drawing, pose, pad, scale: float, ys: np.ndarray, xs: np.ndar
         w = (dn + 0.05) ** -SHARP
         if rid is not None:
             w = w * allow[rid, j]
-        v = 0.0
+        v = np.zeros(len(p))
         if name.startswith(("arm", "leg")):
             c0, c1 = FLUSH_CORE[min(k, len(FLUSH_CORE) - 1)]
             v = c0 + (c1 - c0) * np.clip(t, 0, 1)
             if k == len(joints[name]) - 2:           # past the chain's end: on toward the fingertips / toes
                 v = np.maximum(v, np.clip(c1 + (1 - c1) * (t - 1) / FLUSH_PAST, c1, 1))
-        wsum += w
-        csum += w * v
-    return csum / np.maximum(wsum, 1e-300)
+            # inside its flesh a limb's part is drawn over what lies behind it (a folded forearm over its upper arm,
+            # a hand over the chest), which the skin weights can't see: there it is its own core. A part's core
+            # agrees with its neighbour's at the joint, so nothing steps there
+            e = np.clip((dn - FLUSH_OVER) / (1 - FLUSH_OVER), 0, 1)
+            on = e * e * (3 - 2 * e)                 # gone inside FLUSH_OVER of its half width, back at its edge
+            inside[j] = on if rid is None else np.where(allow[rid, j], on, 1.0)
+        ws[j], vs[j] = w, v
+    core = sum(ws[j] * vs[j] for j in ws) / np.maximum(sum(ws.values()), 1e-300)
+    for j in sorted(inside):                         # root to end along each limb: the nearer part last
+        core = core * inside[j] + vs[j] * (1 - inside[j])
+    return core
 
 
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
@@ -1965,10 +2019,13 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
             barrier = dilate((np.asarray(ink) > 127) | (np.asarray(bridge) > 127), 1) | (np.asarray(wall) > 127)
             free = m & ~barrier
             fine = Regions(free).ids
+            coarse = Regions(free).ids
             R = int(round(FLUSH_CLOSE * scale))
             if R > 1:                               # the lines thickened for the flush alone: gaps under 2 FLUSH_CLOSE
-                fine = grow_into(Regions(free & ~dilate(np.asarray(ink) > 127, R)).ids, free, R + 2)   # closed
-            core = flush_core(dr, pose, pad, scale, ys, xs, fine, Regions(free).ids)
+                fine = grow_into(Regions(free & ~dilate(np.asarray(ink) > 127, R)).ids, free, 6 * R)   # closed
+            core = flush_core(dr, pose, pad, scale, ys, xs, fine, coarse)
+            if core is not None and R > 1:
+                core = soften_seams(core, ys, xs, fine, coarse, np.asarray(ink) > 127, R)
         img[ys, xs] = look_grade(np.broadcast_to(colours[mat], (len(ys), 3)), t, core)
         if mat == "skin":                           # the nose's fill (on the head: no flush)
             skin_field = look_grade(np.broadcast_to(colours[mat], (H, 3)),

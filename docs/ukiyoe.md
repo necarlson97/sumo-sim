@@ -113,9 +113,14 @@ stay on that spot of it on every body.
    figure's foot in OKLab (`look_grade`: darker, more chroma, hue turned, over the printed figure's top to its
    ground), and a wrestler's skin flushes toward the hands and feet (`flush_core`: `Style.FLUSH_CORE`'s 0 at the
    shoulder / hip, 0.45 at the elbow / knee, 0.9 at the wrist / ankle, 1 on the hand / foot). The flush follows the
-   drawing: each region the lines enclose belongs to the bone chain most of it lies nearest (in bone half widths,
-   as the skinning), the spine's regions none (the belly under a resting hand stays the belly's), a limb's measured
-   along that limb alone (fingers over a thigh stay the hand's). `--look K` scales both (0 off, to compare).
+   drawing: a pixel's core blends every bone's by the skin weights (distance in bone half widths, as the skinning),
+   counting only the bones that run through its region (`FLUSH_SHARE` of a bone's length inside it; a bone brings its
+   limb's segments nearer the root, a shin its thigh; a region with none takes its enclosing region's). Those regions
+   are found with the lines thickened by `FLUSH_CLOSE` for the flush alone, so a fist drawn in open strokes still
+   bounds its flush while the print keeps the gaps; the regions are grown back out to the real lines, and the straight
+   seams they leave inside a gap are smoothed where no line is drawn (`soften_seams`). Inside a limb part's flesh
+   (`FLUSH_OVER` of its half width, eased to its edge) that part's own core wins, so a forearm folded over its upper
+   arm, or a hand over the chest, flushes as itself. `--look K` scales both (0 off, to compare).
 
 5. **Face.** For now the 3D faces' art (`assets/eyes`, `assets/mouths`: the wrestler's own resting `eyes` and
    `mouth`). Each yellow oval in the drawing is an eye, the green one the mouth: its centre and axis ends are
