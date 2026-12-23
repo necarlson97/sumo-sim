@@ -234,6 +234,9 @@ class Carry(OpponentStage):
     # its feet, leg effort, foot turn and roll not (runs/probe/lean_limit). The hands stay the policy's
     lean_dims = (12, 13, 14, 19, 22, 23, 24, 31, 35)
     lean_gait = (32, 33, 34)
+    # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
+    # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
+    label_weights = {"carry": 1.0}
 
     def __init__(self, **kw):
         super().__init__(**kw)
