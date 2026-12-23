@@ -74,7 +74,10 @@ stay on that spot of it on every body.
 1. **Skinning.** Every ink point, boundary point and seed gets weights over the 15 bone segments by its
    distance in units of each segment's own half width (measured off the ink by rays square to the bone)
    inside that flesh, and from its surface in units of at most `REACH` (15) outside it, so a fat bone's
-   pull doesn't carry far (the thumb by the hip goes with the hand). Past a joint the flesh thins to the
+   pull doesn't carry far (the thumb by the hip goes with the hand). Along each ink line the weights are
+   smoothed (Gaussian over the arc length, `LINE_SMOOTH` 3 cm), so a line changes bones gradually: ceremonial's
+   forearm crossing the chest had its first stretch on the trunk, which a heavy body widens far more than the
+   forearm, and that stretch slid out past the rest, folding the line into a hook. Past a joint the flesh thins to the
    next bone's over that bone's half width (collarbones just over the neck joint go with the chest, ears
    with the head). The **head zone** (`HEAD_ZONE`): an ellipse round the cranium circle (1.3 radii across,
    1.6 down the head's axis, its centre 0.25 radii below the circle's, so it takes in the jaw and chin) whose
@@ -97,8 +100,12 @@ stay on that spot of it on every body.
 3. **Ink.** Each line a polygon: tapered at free ends, a slow brush swell along it, supersampled.
 4. **Colour blocks.** Each free end is bridged to the nearest line within 2 x `CLOSE` (8 units; a paint
    program's "close gaps"), and the ink, bridges and blue lines are flood-filled from the page edge and the
-   seeds, then grown in under the lines. The lines are never fattened, so thin pockets (ear, toes) fill
-   whole. Each block is printed a little off register on grained paper, trapped (also kept where it was),
+   seeds, then grown in under the lines: first along the paper the lines leave open (their 1 px guard, the
+   bridges), never across a line, then under the ink. The lines are never fattened, so thin pockets (ear, toes) fill
+   whole. Where two lines come within the guard of each other they cut a region in two and leave a sliver between
+   (ceremonial's belt where the belly line meets the thigh's, as drawn and more on a heavy body): an unseeded sliver
+   (no wider than 2 x `SLIVER` px) whose only neighbours through the guard are of one material other than skin
+   takes it, a chain of slivers in turn. Each block is printed a little off register on grained paper, trapped (also kept where it was),
    so the offset leaves no paper slivers.
    Colours: the wrestler's Memphis skin (as their card) toward the paper, the mawashi its complement.
    **The look pass**, as the replay's (`look.gdshaderinc`; its `look_grad` / `look_flush` values read from

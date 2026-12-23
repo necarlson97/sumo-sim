@@ -81,6 +81,7 @@ TAPER_TIP = 0.12     # share of the width left at a free end's tip
 SNAP = 3.0           # drawing units: an end this near another line is moved onto it
 JOINED = 0.75        # drawing units: an end this near another line counts as meeting it
 CLOSE = 4.0          # drawing units: a free end bridges a gap up to twice this to the nearest line, for the fills
+LINE_SMOOTH = 3.0    # cm of standing height: an ink line's bone weights smoothed along it (Gaussian sigma; Skin)
 SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
 # the head zone (Skin): an ellipse round the cranium circle, in its radii: half width across, half length down the
 # head's axis, its centre this far down from the circle's (to take in the jaw and chin); all head inside, none past
@@ -149,6 +150,7 @@ GYOJI_POSE = "hold_forward"   # the default (--gyoji without --drawing)
 GYOJI_CM = 168.0              # every gyoji's standing height
 GYOJI_STAND = {"hold_forward": 1.0}    # POSE_STAND for gyoji poses
 GYOJI_NOSE = "thin"           # every gyoji's nose set (ukiyoe_faces.py)
+SLIVER = 3                    # px: an unseeded region no wider than twice this may take its neighbours' material
 POCKET_CM2 = 12.0             # a gyoji's unseeded region smaller than this takes the material it borders most
 GYOJI_TOP = 4                 # --gyoji top: today's most senior four
 GYOJI_EXPORT = os.path.join(ROOT, "data", "ukiyoe", "gyoji")
@@ -1169,7 +1171,8 @@ def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
 class Skin:
     """Each point's place along / across every bone segment, and its weights."""
 
-    def __init__(self, dr: Drawing, pts: np.ndarray):
+    def __init__(self, dr: Drawing, pts: np.ndarray, runs=()):
+        """runs: (start, end) index ranges of pts that are one ink line each: their weights are smoothed along it."""
         self.segs = dr.bone_segments()
         n = len(self.segs)
         self.t = np.zeros((len(pts), n))
@@ -1198,6 +1201,17 @@ class Skin:
             dn[:, j] = np.where(d < r, d / r, 1 + (d - r) / np.minimum(r, REACH))
         w = (dn + 0.05) ** -SHARP
         w = w / w.sum(1, keepdims=True)
+        # along an ink line the weights change over LINE_SMOOTH, not at a point: a forearm's top edge across the
+        # chest had its first stretch on the trunk, which a heavy body widens far more than the forearm, so that
+        # stretch slid out past the rest and the line folded back into a hook (ceremonial)
+        sig = LINE_SMOOTH * UNIT_PER_CM
+        for a, b in runs if sig else ():
+            if b - a < 3:
+                continue
+            q = pts[a:b]
+            arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+            k = np.exp(-0.5 * ((arc[:, None] - arc[None]) / sig) ** 2)
+            w[a:b] = (k @ w[a:b]) / k.sum(1, keepdims=True)
         # the head zone: the cranium, ears, jaw and chin go with the head bone alone, and nothing far beside it
         # does (a tall light body's arms narrow while its head doesn't: a jaw half on the upper arm was dragged
         # off the face, chiri; the upper trapezius on the head stayed up as the shoulder under it came in, flex)
@@ -1547,6 +1561,36 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
     # if it outvotes the skin across bridges (votes counted on what is coloured so far); else skin
     near_bridge = dilate(br, 4)
     dv = 10 + 10 * names.index(default)
+    # a sliver with no seed whose only neighbours through the lines' guard (never across a line or a bridge) are of
+    # one material other than skin: a piece of that region two lines cut off where they come within the guard of
+    # each other (the belt where the belly line meets the thigh's, ceremonial: on a heavy body, and as drawn)
+    passable = barrier & ~(np.asarray(ink) > 127) & ~(np.asarray(walls) > 127) & ~dilate(br, 1)
+    touch = {}                                  # sliver -> the regions it reaches through the guard
+    for g in np.flatnonzero(col[1:] == FREE) + 1:
+        y0, y1 = max(reg.y0[g] - SLIVER - 1, 0), reg.y1[g] + SLIVER + 2
+        x0, x1 = max(reg.x0[g] - SLIVER - 1, 0), reg.x1[g] + SLIVER + 2
+        sub = ids[y0:y1, x0:x1]
+        own = sub == g
+        if (~dilate(~own, SLIVER) & own).any():         # something in it more than SLIVER px from its edge: not thin
+            continue
+        reach = own.copy()
+        pas = passable[y0:y1, x0:x1]
+        for _ in range(SLIVER):
+            reach |= dilate(reach, 1) & pas
+        touch[g] = np.unique(sub[dilate(reach, 1) & (sub > 0) & ~own])
+    skin_v = 10 + 10 * names.index("skin")
+    changed = True
+    while changed:                              # a chain of slivers (a channel's diagonal steps) takes it in turn
+        changed = False
+        for g, nbs in touch.items():
+            if col[g] != FREE:
+                continue
+            got = col[nbs]
+            got = np.unique(got[~((got == FREE) & np.isin(nbs, list(touch)))])   # slivers not yet decided: no vote
+            got = np.where(got == FREE, dv, got)                                 # other unseeded: the default
+            if len(got) == 1 and got[0] not in (BGV, dv, skin_v):
+                col[g] = int(got[0])
+                changed = True
     for g in np.flatnonzero(col[1:] == FREE) + 1:
         y0, y1 = max(reg.y0[g] - 6, 0), reg.y1[g] + 7
         x0, x1 = max(reg.x0[g] - 6, 0), reg.x1[g] + 7
@@ -1582,7 +1626,27 @@ def fills(ink: Image.Image, walls: Image.Image, bridge: Image.Image, seeds: list
     col[0] = BARRIER
     a = col[ids]
     lab = np.where(a == BARRIER, -1, a // 10 - 1)
-    # grow the regions in under the lines and bridges
+    # first along the paper the lines leave open (the guard round each line, bridges), never across a line: two
+    # lines a heavier body brought within the guard of each other closed the belt's channel between them, which
+    # then grew in from the skin across the lines (Gilded Throne's ceremonial)
+    solid = (np.asarray(ink) > 127) | (np.asarray(walls) > 127)
+    P = np.full((H + 2, W + 2), -2, lab.dtype)
+    P[1:-1, 1:-1] = lab
+    pend = np.flatnonzero(((lab < 0) & ~solid).ravel())
+    pend = (pend // W + 1) * (W + 2) + pend % W + 1
+    flat = P.ravel()
+    for _ in range(4 * max(H, W)):
+        got = np.full(len(pend), -1, lab.dtype)
+        for off in (1, -1, W + 2, -(W + 2)):
+            nb = flat[pend + off]
+            got = np.where((got < 0) & (nb >= 0), nb, got)
+        took = got >= 0
+        if not took.any():
+            break
+        flat[pend[took]] = got[took]
+        pend = pend[~took]
+    lab = P[1:-1, 1:-1].copy()
+    # then in under the lines
     for _ in range(64):
         changed = False
         for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -2146,7 +2210,8 @@ def load_pose(pose: str, seeds=(), scale: float = 3.0, out: str | None = None, v
             extra.append((np.array([float(c) for c in xy.split(",")]) * dr.norm, mat))
         pts = np.concatenate(dr.ink + dr.walls + [a[None] for a, _ in dr.seeds + extra] + [o for _, o in dr.ovals] + dr.hair
                              + dr.cover)
-        skin = Skin(dr, pts)
+        lens = np.cumsum([0] + [len(p) for p in dr.ink])
+        skin = Skin(dr, pts, list(zip(lens[:-1], lens[1:])))
         n_free = sum(1 for *_, st in dr.ends if st == "free")
         n_snap = sum(1 for *_, st in dr.ends if st == "snapped")
         say(f"{name}: {len(dr.ink)} ink lines, {len(dr.walls)} boundary lines, {len(dr.seeds)} seeds, "
