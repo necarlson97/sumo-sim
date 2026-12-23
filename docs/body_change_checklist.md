@@ -84,6 +84,10 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 - `scripts\check_mirror.py --stage drills_advanced` with the switches on (the step-1 mismatch it prints is B's
   unmirrored motion and shows with every switch off too).
 - `scripts\snapshot_check.py` (new state such as the girdle's must snapshot).
+- Feats: the real lifts in `data/body_feats.json` (docs/body_pipeline.md "Feats the body must manage") must stay
+  within the muscles' capacity at the lifter's and lifted one's sizes: `scripts\feat_check.py` (each feat's worst
+  joint ratio in its best posture, under 1; 2026-12-22: 0.41-0.97), and held still in that posture A must carry all of
+  B for a second (`runs/probe/feat_replays/feat_start_fixed`).
 - Body grid: standing replays of the five reference bodies before / after (`runs/body_grid/`, the replay grid
   `--cols=5 --page=10`, front / three-quarter / side).
 - Untrained paired evals on the stages that feel the body most (run, drills_simple, walk_perturbed,

@@ -1,0 +1,89 @@
+{
+  "about": "Real lifts the human body (wrestler A's, body_tune.HUMAN) must be physically capable of, whether or not a policy learns them. Heights and weights as near the bout as found (sumodb's per-basho figures repeat the last yearly measurement, so stale ones were replaced from Wikipedia revisions or news of the time). docs/body_pipeline.md 'Feats the body must manage'. Gathered 2026-12-22; each confirmed a full lift from video by the user.",
+  "feats": [
+    {
+      "id": "tochinoshin_gagamaru_2015",
+      "bout": "Haru 2015, day 15: Tochinoshin (M4w) beat Gagamaru (M15w), recorded yorikiri",
+      "feat": "full lift, then walked out",
+      "hold_s": null,
+      "lifter": {
+        "name": "Tochinoshin",
+        "height_cm": 191.5,
+        "weight_kg": 162,
+        "verified": true
+      },
+      "lifted": {
+        "name": "Gagamaru",
+        "height_cm": 185,
+        "weight_kg": 199,
+        "verified": true
+      },
+      "ratio": 1.23,
+      "notes": "Confirmed a full lift from video by the user (2026-12-22). A lift walked out is usually recorded yorikiri. Gagamaru 199 kg from Wikipedia on the day; sumodb's 202.6 kg is a 2013 figure.",
+      "confirmed_video": true
+    },
+    {
+      "id": "wakatakakage_tobizaru_2026",
+      "bout": "Natsu 2026, day 13: Wakatakakage (K1e) beat Tobizaru (M15e) by tsuridashi",
+      "feat": "brief lift, high off the clay",
+      "hold_s": null,
+      "lifter": {
+        "name": "Wakatakakage",
+        "height_cm": 183,
+        "weight_kg": 137,
+        "verified": false
+      },
+      "lifted": {
+        "name": "Tobizaru",
+        "height_cm": 173,
+        "weight_kg": 135,
+        "verified": false
+      },
+      "ratio": 0.99,
+      "notes": "Weights from ~2025 measurements (Wakatakakage 136-138 kg), within ~2 kg.",
+      "confirmed_video": true
+    },
+    {
+      "id": "tochinoshin_yoshikaze_2010",
+      "bout": "Nagoya 2010, day 14: Tochinoshin (K1w) beat Yoshikaze (M8w) by tsuridashi",
+      "feat": "lift and carry",
+      "hold_s": 3.0,
+      "lifter": {
+        "name": "Tochinoshin",
+        "height_cm": 191.5,
+        "weight_kg": 159,
+        "verified": true
+      },
+      "lifted": {
+        "name": "Yoshikaze",
+        "height_cm": 178,
+        "weight_kg": 139,
+        "verified": true
+      },
+      "ratio": 0.87,
+      "notes": "Carried 'easily 3 s' (the user, from video). Figures from sumodb's March 2010 measurement.",
+      "confirmed_video": true
+    },
+    {
+      "id": "enho_abi_2020",
+      "bout": "Hatsu 2020, day 13: Enho (M5w) beat Abi (K1e, komusubi) by ashitori",
+      "feat": "full lift, ~1 s (confirmed from video by the user; recorded as ashitori)",
+      "hold_s": 1.0,
+      "lifter": {
+        "name": "Enho",
+        "height_cm": 168,
+        "weight_kg": 99,
+        "verified": true
+      },
+      "lifted": {
+        "name": "Abi",
+        "height_cm": 185,
+        "weight_kg": 152,
+        "verified": false
+      },
+      "ratio": 1.54,
+      "notes": "The user remembered March 2020; they met in January 2020 (no bout in March). Recorded as ashitori (leg pick), but a full lift as concerns the body (the user, from video, 2026-12-22). Abi's 152 kg approximate (Wikipedia, Dec 2019; sumodb's 121 kg is a 2014 figure).",
+      "confirmed_video": true
+    }
+  ]
+}

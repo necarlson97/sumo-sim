@@ -157,6 +157,18 @@ class Carry(OpponentStage):
     tilt_crouch = 0.05
     tilt_tol = 0.035                  # m: the hands' miss a tilt trial may leave (the grips latch within 0.03 of the belt)
     TILT_THETAS = (120.0, 105.0, 135.0, 90.0)
+    # the lean start (2026-12-22; held thanks to the head's reach back, wrestler.A_LO[12]): `start_lean` of the
+    # carry episodes start in the posture scripts/feat_check.py found for the real lifts (data/body_feats.json): A's
+    # pelvis back at the action's end, the spine extended, the hips straight (`LEAN`), the knees bent as far as puts
+    # the pair's centre of mass at this episode's weight over the soles' middle (_lean_knee), the soles flat; B
+    # tipped `lean_tilt` onto A's chest (less if A's hands can't reach its belt), its lowest point `lean_lift` over
+    # the tilt start's. Held still there, every feat pair carries all of B for a second and more, with no joint past
+    # its capacity (runs/probe/feat_replays/feat_start_fixed); in the tilt start's posture A sits down
+    start_lean = 0.5
+    LEAN = {"pitch": -0.6, "lumbar_flex": -0.2, "thoracic_flex": -0.3, "hip_flex": -0.2}
+    lean_tilt = (0.3, 0.5)            # rad
+    lean_lift = (0.05, 0.2)           # m
+    lean_knee = (0.3, 1.5)            # rad: the knees' search range
     start_r = 0.8                     # m: the start within this of the centre
     edge_in = 0.35                    # m: the edge goal's distance inside the ring (A's pelvis)
     # the reward
@@ -263,8 +275,12 @@ class Carry(OpponentStage):
         u = np.array([np.cos(yaw), np.sin(yaw)])
         key = (tuple(getattr(env, "athletes", []) or []), env._built_for if hasattr(env, "_built_for") else None)
         key = repr(key)
+        self._lean_ep = (not self._pick_ep and self.start_lean > 0.0
+                         and bool(rng.random() < self.start_lean))
         if self._pick_ep:
             self._place_tilted(env, rng, c, yaw, key, low=float(clip(self.pick_low, 0.0, 1.5)))
+        elif self._lean_ep:
+            self._place_lean(env, rng, c, yaw, key)
         elif self.start_tilt is not None:
             self._place_tilted(env, rng, c, yaw, key)
         else:
@@ -388,6 +404,157 @@ class Carry(OpponentStage):
         self._start = dict(theta=best[1], tilt=round(tilt, 3), back=round(got["back"], 3), off=round(got["off"], 3),
                            shift=round(got["miss"], 3), cut=round(self._cut(env), 3), low=round(low, 3),
                            gap=round(got["gap"], 3))
+
+    def _place_lean(self, env, rng, c, yaw, key):
+        """The lean start (`start_lean`): B's tilt and lift drawn; the knees solved, then the belt spots tried as the
+        tilt start's (the spot that fit cached per body pair, apart from the tilt start's); none within `tilt_tol`,
+        B tipped less and again."""
+        tilt0 = float(rng.uniform(*self.lean_tilt))
+        lift = float(rng.uniform(*self.lean_lift))
+        kk = "lean " + key
+        best, last = None, None
+        for t in (tilt0, 0.7 * tilt0, 0.4 * tilt0):      # (a big B tipped far is past A's arms: less tilt)
+            k = self._lean_knee(env, c, yaw, t, lift)
+            thetas = [self._pick[kk]] if kk in self._pick and best is None else list(self.TILT_THETAS)
+            for th in thetas:
+                got = self._lean_build(env, c, yaw, th, t, lift, k)
+                last = (th, t)
+                score = max(0.0, got["miss"] - self.tilt_tol)
+                if best is None or score < best[0]:
+                    best = (score, th, t, k)
+                if score <= 0.0:
+                    break
+            if best[0] <= 0.0:
+                break
+        _, th, tilt, knee = best
+        if (th, tilt) != last:
+            got = self._lean_build(env, c, yaw, th, tilt, lift, knee)
+        if len(self._pick) > 512:
+            self._pick.clear()
+        self._pick[kk] = th
+        self._start = dict(theta=th, tilt=round(tilt, 3), back=round(knee, 3), off=round(got["off"], 3),
+                           shift=round(got["miss"], 3), cut=round(self._cut(env), 3), low=0.0, gap=0.0,
+                           lean=1.0, lift=round(lift, 3))
+
+    def _lean_pose(self, env, c, yaw, tilt, lift, knee) -> float:
+        """A in `LEAN` with `knee`, the soles flat on the clay (the ankles by secant steps on the foot's forward
+        axis), then B placed (`_lean_place_b`, whose centre-of-mass offset it returns)."""
+        A, d, m = env.me, env.data, env.model
+        L = self.LEAN
+        foot = A.b["foot_l"]
+        ai = A.joint_names.index("ankle_flex_l")
+
+        def pose(ank):
+            q = {"lumbar_flex": L["lumbar_flex"], "thoracic_flex": L["thoracic_flex"]}
+            for s in "lr":
+                q.update({f"hip_flex_{s}": L["hip_flex"], f"knee_{s}": knee, f"ankle_flex_{s}": ank})
+            A.set_pose(d, q, xy=c, yaw=yaw, pitch=L["pitch"])
+            return float(d.xmat[foot].reshape(3, 3)[2, 0])      # the foot's forward axis's rise
+        a0, a1 = 0.0, 0.2
+        t0, t1 = pose(a0), pose(a1)
+        for _ in range(5):
+            if abs(t1 - t0) < 1e-9:
+                break
+            a0, a1, t0 = a1, a1 - t1 * (a1 - a0) / (t1 - t0), t1
+            t1 = pose(a1)
+        pose(float(clip(a1, A.q_lo[ai], A.q_hi[ai])))
+        mujoco.mj_forward(m, d)
+        return self._lean_place_b(env, c, yaw, tilt, lift)
+
+    def _lean_place_b(self, env, c, yaw, tilt, lift) -> float:
+        """B tipped `tilt` toward A, `lift` over the tilt start's height, slid in until trunk presses trunk
+        `tilt_press`. Returns the pair's centre of mass at this episode's weight ahead of A's soles' middle (m,
+        along A's facing)."""
+        from ..wrestler import geom_low
+        from .. import recover
+        A, B, d, m = env.me, env.opp, env.data, env.model
+        u = np.array([np.cos(yaw), np.sin(yaw)])
+        arms = {f"shoulder_flex_{s}": 0.0 for s in "lr"} | {f"shoulder_abd_{s}": 1.5 for s in "lr"}
+        ga = {m.geom(A.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        gb = {m.geom(B.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        clear = self._clear + lift
+
+        def depth():
+            worst = -1.0
+            for i in range(d.ncon):
+                g1, g2 = int(d.contact.geom1[i]), int(d.contact.geom2[i])
+                if (g1 in ga and g2 in gb) or (g2 in ga and g1 in gb):
+                    worst = max(worst, -float(d.contact.dist[i]))
+            return worst
+
+        def at(s):
+            B.set_pose(d, arms, xy=c + s * u, yaw=yaw + np.pi, pitch=tilt)
+            mujoco.mj_forward(m, d)
+            self._lift_b(env, clear - min(geom_low(m, d, g) for g in B.geoms))
+            return depth()
+        lo, hi = 0.0, 1.6
+        for _ in range(16):
+            mid = 0.5 * (lo + hi)
+            if at(mid) > self.tilt_press:
+                lo = mid
+            else:
+                hi = mid
+        at(hi)
+        lows = {int(g): geom_low(m, d, g) for g in A.foot_geoms}
+        ground = min(lows.values())
+        centre, _ = recover.support(env, A, [g for g, z in lows.items() if z <= ground + recover.CAP_LIFT])
+        ma, mb = A.body.mass, self._w * self._mb
+        com = (ma * d.subtree_com[A.b["pelvis"]] + mb * d.subtree_com[B.b["pelvis"]]) / (ma + mb)
+        return float((com[:2] - centre) @ u)
+
+    def _lean_knee(self, env, c, yaw, tilt, lift) -> float:
+        """The knee bend (in `lean_knee`) that centres the pair over A's soles: a scan, then bisection on the
+        sign change nearest the scan's middle; with none, the scan's least off-centre knee."""
+        ks = np.linspace(*self.lean_knee, 7)
+        offs = [self._lean_pose(env, c, yaw, tilt, lift, k) for k in ks]
+        flips = [i for i in range(6) if np.sign(offs[i]) != np.sign(offs[i + 1])]
+        if not flips:
+            return float(ks[int(np.argmin(np.abs(offs)))])
+        i = min(flips, key=lambda j: abs(j - 2.5))
+        lo, hi, f_lo = ks[i], ks[i + 1], offs[i]
+        for _ in range(8):
+            mid = 0.5 * (lo + hi)
+            f = self._lean_pose(env, c, yaw, tilt, lift, mid)
+            if np.sign(f) == np.sign(f_lo):
+                lo, f_lo = mid, f
+            else:
+                hi = mid
+        return float(0.5 * (lo + hi))
+
+    def _lean_build(self, env, c, yaw, theta, tilt, lift, knee) -> dict:
+        """The lean start's pose (`_lean_pose`), then A's hands by its IK to the belt spot `theta` (twice: B rests
+        on A's trunk, the spots move), the pelvis pitch held."""
+        from ..wrestler import SWIVEL_RANGE
+        from .. import girdle
+        A, d, m = env.me, env.data, env.model
+        th, ph = np.radians(theta), np.radians(self.spot_phi)
+        rh = float(m.geom_size[A.hand_geoms[0]][0])
+        p = self.LEAN["pitch"]
+        off = self._lean_pose(env, c, yaw, tilt, lift, knee)
+        for _ in range(2):
+            pts = self._spots(env, th, ph, rh)
+            o, Rh, _ = A.heading(d)
+            A.targets_local[:2] = (pts - o) @ Rh
+            A.pelvis_pitch = p
+            A.swivel = np.full(2, self.swivel * SWIVEL_RANGE)
+            for _ in range(self.ik_iters):
+                A.plan(d)
+            Rw = Rh @ A._ik.xmat[A.b["pelvis"]].reshape(3, 3)
+            q4 = np.zeros(4)
+            mujoco.mju_mat2Quat(q4, Rw.ravel())
+            pose = dict(zip(A.joint_names, A.q_des))
+            if A.g_qadr is not None:
+                for i, s in enumerate("lr"):
+                    for j, n in enumerate(girdle.NAMES):
+                        pose[f"{n}_{s}"] = float(A.girdle_des[i][j])
+            A.set_pose(d, pose, xy=c, quat=q4, pitch=p)
+            if A.g_qadr is not None and not A.girdle_on:
+                d.qpos[A.g_qadr] = A.girdle_des
+            mujoco.mj_forward(m, d)
+            off = self._lean_place_b(env, c, yaw, tilt, lift)
+        pts = self._spots(env, th, ph, rh)
+        hands = np.array([d.geom_xpos[A.hand_geoms[h]] for h in range(2)])
+        return {"miss": float(np.linalg.norm(hands - pts, axis=1).max()), "off": off}
 
     def _tilt_build(self, env, c, yaw, theta, tilt, low) -> dict:
         """Pose the pair for the tilt start (see `start_tilt`): B pitched `tilt` x (1 - low) toward A, its lowest

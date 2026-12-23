@@ -99,6 +99,13 @@ A_LO[A_SWIVEL], A_HI[A_SWIVEL] = -2.0, 2.0          # ~137 deg: an elbow up past
 A_LO[13], A_HI[13] = -1.4, 1.4                      # the head sideways (plain left, so both ways): ~0.56 m, the trunk
                                                     # leaning ~57 deg over the stance leg
 A_LO[A_HEIGHT] = (HEIGHT_MIN - 1.0) / HEIGHT_RANGE  # down to HEIGHT_MIN from standing (-1.45)
+# The head back and the gaze up (2026-12-22): a lift leaning back under its load
+# (data/body_feats.json's lifts in scripts/feat_check.py's posture: pelvis back 0.6 rad, the spine extended) puts the
+# head 0.46-0.64 m behind its neutral spot, action -1.4 to -1.7 (-1 reaches ~0.36 m), the gaze 1.1-1.5 up; clipped,
+# the hold's head target came 23 cm forward and the IK folded the lumbar into flexion (-0.2 -> +0.9 rad) to reach it,
+# so the lean couldn't be held. docs/body_pipeline.md "Feats the body must manage".
+A_LO[12] = -2.0                                 # the head back: ~0.72 m (1.80 m body)
+A_HI[24] = 1.75                                 # the gaze up: 1.4 rad (the trunk leaned back, the neck extended)
 del _f, _s
 
 

@@ -203,6 +203,45 @@ Activation: 10 / 40 ms (Zajac 1989, OpenSim's defaults), 15 / 50 ms (Thelen 2003
 knee extension 0.14 at full extension, plantarflexion 0.17 plantarflexed, hip extension 0.20
 hyperextended (Anderson 2007).
 
+### Feats the body must manage (lifts, 2026-12-22)
+
+Real lifts the human body must be strong enough for, whether or not a policy ever learns them (`data/body_feats.json`
+has the figures and sources; each confirmed a full lift from video): built at the lifter's height and weight against the lifted one's, the body's muscles must
+be able to hold the lift in its best posture for the time given.
+
+| bout | lifter | lifted | lifted / lifter | what |
+|---|---|---|---|---|
+| Haru 2015 d15, yorikiri | Tochinoshin 191.5 cm, 162 kg | Gagamaru 185 cm, 199 kg | 1.23 | full lift, walked out |
+| Natsu 2026 d13, tsuridashi | Wakatakakage 183 cm, ~137 kg | Tobizaru 173 cm, 135 kg | 0.99 | brief, high |
+| Nagoya 2010 d14, tsuridashi | Tochinoshin 191.5 cm, 159 kg | Yoshikaze 178 cm, 139 kg | 0.87 | carried ~3 s |
+| Hatsu 2020 d13, ashitori | Enho 168 cm, 99 kg | Abi 185 cm, ~152 kg | 1.54 | full lift ~1 s (recorded as a leg pick) |
+
+Measured against them (2026-12-22, `runs/probe/torque_need`): the carry rung's tilt start, a 119 kg A holding a same-size B
+on the belly at full weight, needed 1.4-2.3x the spine's and hips' extension capacity (lumbar 349, thoracic 209, hip 312 N m
+each on the median; B's centre of mass 0.38-0.56 m before A's lumbar, ~480-830 N m). Published strong heavy athletes:
+trunk extension ~450-600 N m (rugby forwards 452 at ~93 kg, Doran & Naidoo 2021 [FT]; judoka 460 at 75 kg, Barbado et al.
+2016 [FT]; untrained men 241 at 78.5 kg, Anders et al. 2026 [FT]), L4/L5 moments in maximal lifts ~790-990 N m (strongmen
+792 in a tire flip, McGill et al. 2009 [FT]; powerlifters 988 group mean, Cholewicki, McGill & Norman 1991 [Abs]); hip
+extension 0.161 x weight x height isometric (Anderson 2007 [FT], ~338 N m at 119 kg x 1.80 m).
+
+**The check** (`scripts/feat_check.py [--feat ID] [--strength JOINT=K] [--cop-ahead M]`): statics of each feat's pair,
+B resting on A alone; a CMA-ES search over A's posture (pelvis, hips, knees, spine, soles flat; B's tilt and height)
+for the least worst joint ratio (need / capacity), the centre of mass kept over the soles and the hands within reach of
+the belt (`runs/feat_check/`). Today's body manages all four (worst ratio, the lumbar's: 0.41-0.97) leaning back: pelvis
+at the action's end (-0.6 rad), spine extended, hips straight, knees 0.6-1.2, B tipped 0.3-0.5 onto the chest. A
+stronger trunk extension (lumbar x1.3, thoracic x1.8; tried behind a switch, deleted) wasn't needed: held still in that posture,
+today's back carries all of B for a second and more in every pair (`runs/probe/feat_replays/feat_start_fixed/old_back`),
+and untrained it cost walk_perturbed, stand_perturbed and drills_simple 10-17 points (`runs/probe/trunk_ext/log.txt`).
+**What held the posture back** was the action's reach: the head 0.46-0.64 m behind its neutral spot (head target
+action -1.4 to -1.7, -1 reaching ~0.36 m) and the gaze 1.1-1.5 up; clipped, the IK folded the lumbar into flexion
+(-0.2 -> +0.9 rad) to bring the head to the clipped target, so the held lean collapsed in 0.2 s. The caps
+now open them (`wrestler.A_LO[12]` -2, `A_HI[24]` 1.75), and `Carry.start_lean` starts half the carry episodes in
+that posture, the knees solved for balance (both baked 2026-12-22 after a chunk on the ladder: carried 0.538 -> 0.556,
+belly 0.145 -> 0.170, drills_advanced within its noise; untrained, the head's reach moved no rung). Held still on the
+rung's own pairs at full weight:
+all of B held a median 1.3 s, 9 of 12 a second or more, against 0.17 s and none from the tilt start
+(`runs/probe/lean_start/`).
+
 ## The schedule: from the trained body to the human one (done; removed 2026-12-04)
 
 One level, **H** from 0 (the body the live policy trained on, 2026-11-26: hands' and feet's slew
