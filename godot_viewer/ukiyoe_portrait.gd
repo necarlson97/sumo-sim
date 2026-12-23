@@ -54,6 +54,7 @@ const SYMBOL_CLEAR := 8.0                   # the box moved up until this far (c
 const SYMBOL_LIGHT := 0.22                  # its OKLab lightness: near charcoal
 const SYMBOL_CHROMA := 0.45                 # its OK HSL saturation: just enough to carry the hue
 const SHADOW := 0.14
+const FIT_MARGIN := 18.0                    # card px a figure wider than the canvas is slid to keep from the edge (the seal's inset)
 const UNKNOWN_ID := "unknown"
 const UNKNOWN := {"shikona": "Unknown", "shikona_kanji": "不明"}     # fumei: unknown
 const GYOJI := "gyoji:"                     # an id with this prefix is a gyoji's
@@ -109,8 +110,9 @@ static func _image(path: String) -> Image:
 
 
 ## A wrestler's exported figure (data/ukiyoe/<id>.png), null if none. The export draws a figure wider than the canvas
-## whole (meta.json "frame": the canvas's top left in the picture); `whole` false (the card) cuts it at the canvas,
-## as a print's frame would, true keeps all of it (the canvas then at `frame` in it). `meta`: meta() if at hand.
+## whole (meta.json "frame": the canvas's top left in the picture); `whole` false (the card) takes a canvas-sized
+## window, slid sideways to fit the figure where there is room (_fit_x), else cut as a print's frame would; true
+## keeps all of it (the canvas then at `frame` in it). `meta`: meta() if at hand.
 ## `suffix` another picture of theirs cut the same way (a gyoji's "_robe" mask).
 static func figure_image(id: String, whole := false, meta := {}, suffix := "") -> Image:
 	var img := _image(Roster.dir().path_join(picture(id) + suffix + ".png"))
@@ -120,11 +122,30 @@ static func figure_image(id: String, whole := false, meta := {}, suffix := "") -
 	var m: Dictionary = meta if not meta.is_empty() else meta(gy)
 	var sz: Array = m.get("size", [img.get_width(), img.get_height()])
 	var key := id.substr(GYOJI.length()) if gy else id
-	var f: Array = m.get("gyoji" if gy else "wrestlers", {}).get(key, {}).get("frame", [0, 0])
+	var e: Dictionary = m.get("gyoji" if gy else "wrestlers", {}).get(key, {})
+	var f: Array = e.get("frame", [0, 0])
 	var r := Rect2i(int(f[0]), int(f[1]), int(sz[0]), int(sz[1]))
+	if int(f[0]) > 0 and e.has("figure"):
+		r.position.x = _fit_x(int(f[0]), e["figure"], int(sz[0]))
 	if r == Rect2i(Vector2i.ZERO, img.get_size()):
 		return img
-	return img.get_region(r.intersection(Rect2i(Vector2i.ZERO, img.get_size())))
+	img.convert(Image.FORMAT_RGBA8)
+	var out := Image.create_empty(r.size.x, r.size.y, false, Image.FORMAT_RGBA8)   # clear where the window runs past the picture
+	var src := r.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	out.blit_rect(img, src, src.position - r.position)
+	return out
+
+
+## Where the card's window starts in a whole picture (canvas at `fx`, figure box [x0, y0, x1, y1] in canvas px,
+## the card `cw` wide): slid only as far as brings the figure FIT_MARGIN inside both sides, so a figure that runs
+## past one side but leaves room on the other moves over whole; one wider than the card stays centred on the
+## figure, cut equally either side. The window may run past the picture (it is clear there).
+static func _fit_x(fx: int, fig: Array, cw: int) -> int:
+	var m := FIT_MARGIN * cw / CARD.x
+	var a := float(fig[0]) + fx - m             # the window's left may go no further right than this
+	var b := float(fig[2]) + fx + m - cw        # nor further left than this
+	var x := clampf(fx, b, a) if b <= a else (a + b) * 0.5
+	return int(round(x))
 
 
 ## The symbol box's rect: SYMBOL, or raised until it is SYMBOL_CLEAR from the figure's silhouette.

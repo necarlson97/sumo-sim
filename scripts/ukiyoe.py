@@ -87,6 +87,7 @@ SHARP = 6.0          # skinning: weight ~ (distance / half width) ** -SHARP
 # the last (that many times the ellipse), a blend between
 HEAD_ZONE = (1.3, 1.6, 0.25, 1.3)
 REACH = 15.0         # skinning: drawing units, the most a bone's pull spreads past its flesh per unit
+ROOT_SHORT = 0.75    # a 4-point limb chain whose end bone is under this share of the other end's: that end is the hand / foot
 MIN_BONE = 8         # bone points closer than this (a doubled click) merge
 PAD = 0.15           # share of the drawing's width (each side) and height (on top) added round the page
 FACE_YAW = 0.45      # rad, how far the drawn heads turn toward the viewer's right (three-quarter-ish)
@@ -174,6 +175,10 @@ GRADED = ("skin", "robe", "robe2")
 # hand / foot); past the last segment's end it keeps rising to 1 by FLUSH_PAST of that segment's length
 FLUSH_CORE = [(0.0, 0.45), (0.45, 0.9), (1.0, 1.0)]
 FLUSH_PAST = 0.22
+# drawing units: for the flush alone the lines are this much thicker, closing gaps up to twice this (the fills close
+# only a free end's, CLOSE's), so a fist drawn in open strokes still bounds its flush; the print keeps the gaps
+FLUSH_CLOSE = float(os.environ.get("UKIYOE_FLUSH_CLOSE", "8"))
+FLUSH_SHARE = 0.2    # a bone counts in a region (flush_core) when this share of its length runs through it
 
 
 def _look_globals() -> dict[str, list[float]]:
@@ -1104,7 +1109,7 @@ def _join_cost(spine, arms, legs, size: float) -> float:
 
 def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
     """The five red chains: spine, arms, legs; screen left / right ("_l" is the figure's right side, drawn on the left).
-    Each starts at its root (limbs: their higher end). By position first: the spine nearest the middle, the arms
+    Each starts at its root (limbs: the end away from a clearly shorter hand / foot bone, else their higher end). By position first: the spine nearest the middle, the arms
     higher. That misreads a pose with both arms reaching to one side (ceremonial: a leg came out its spine), so the
     reading is checked against how the chains join (`_join_cost`: the legs' roots at the spine's pelvis end, the arms'
     by its chest and neck, the head up) and, if another reading joins far better, that one is taken. Four chains: an
@@ -1128,7 +1133,12 @@ def name_chains(bones: list[np.ndarray]) -> dict[str, np.ndarray]:
     spine = bones[si]
     if spine[0, 1] < spine[-1, 1]:
         spine = spine[::-1]                                 # pelvis first
-    root = lambda b: b if b[0, 1] <= b[-1, 1] else b[::-1]  # shoulder / hip first
+    def root(b):                                            # shoulder / hip first
+        if len(b) >= 4:                                     # the hand / foot is the clearly shorter end bone (a hand
+            a, z = np.linalg.norm(b[1] - b[0]), np.linalg.norm(b[-1] - b[-2])   # raised to the chin is higher than
+            if min(a, z) < ROOT_SHORT * max(a, z):          # its shoulder: thinking)
+                return b if z < a else b[::-1]
+        return b if b[0, 1] <= b[-1, 1] else b[::-1]        # else the higher end
     arms, legs = [root(bones[j]) for j in ai], [root(bones[j]) for j in li]
     if len(arms) == 1:                                      # the hidden arm: the drawn one mirrored
         arm = arms[0].copy()
@@ -1324,8 +1334,25 @@ def dilate(mask: np.ndarray, r: int) -> np.ndarray:
     return out
 
 
-def bridges(lines: list[np.ndarray], free: set) -> list[np.ndarray]:
-    """For each free end, a segment to the nearest line within 2 CLOSE (its own line only well
+def grow_into(ids: np.ndarray, room: np.ndarray, steps: int) -> np.ndarray:
+    """Labels grown back out (4-neighbours, `steps` pixels at most) over the unlabelled pixels of room: the regions
+    found inside thickened lines given their pixels under the thickening back, no region crossing a real line."""
+    ids = ids.copy()
+    for _ in range(steps):
+        changed = False
+        for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nb = np.roll(ids, sh, axis=(0, 1))
+            take = (ids == 0) & room & (nb > 0)
+            if take.any():
+                ids[take] = nb[take]
+                changed = True
+        if not changed:
+            break
+    return ids
+
+
+def bridges(lines: list[np.ndarray], free: set, close: float = CLOSE) -> list[np.ndarray]:
+    """For each free end, a segment to the nearest line within 2 close (its own line only well
     along it): the gaps the fills close, as a paint program's "close gaps" does."""
     out = []
     for i, p in enumerate(lines):
@@ -1335,8 +1362,8 @@ def bridges(lines: list[np.ndarray], free: set) -> list[np.ndarray]:
             if (i, e) not in free:
                 continue
             end = p[e]
-            far = (s > 3 * CLOSE) if e == 0 else (s < s[-1] - 3 * CLOSE)
-            best, at = 2 * CLOSE, None
+            far = (s > 3 * close) if e == 0 else (s < s[-1] - 3 * close)
+            best, at = 2 * close, None
             for j, q in enumerate(lines):
                 if j == i:
                     q = p[far]
@@ -1718,45 +1745,74 @@ def line_owners(lines, lab: np.ndarray, names: list[str], scale: float) -> list[
 
 
 def flush_core(dr: Drawing, pose, pad, scale: float, ys: np.ndarray, xs: np.ndarray,
-               regions: np.ndarray | None = None) -> np.ndarray | None:
-    """Each pixel (ys, xs: render px) its flush core (FLUSH_CORE): how far out along its limb's posed bones it lies.
-    Nearness is in units of each bone's half width, as Skin weighs them. Each drawn region (`regions`: each pixel's,
-    0 on a line) takes one owner, the bone chain most of it lies nearest: the spine's regions are the trunk's (core
-    0: the belly by a resting hand stays the belly's), a limb's are measured along that limb alone (fingers laid over
-    a thigh stay the hand's). A pixel on a line goes by itself. None for a drawing without limbs (gyoji)."""
+               region_map: np.ndarray | None = None, parent_map: np.ndarray | None = None) -> np.ndarray | None:
+    """Each pixel (ys, xs: render px) its flush core (FLUSH_CORE): how far out along the posed limbs it lies, blended
+    over the bone segments by the skinning's own weights (Skin: distance in units of each bone's half width inside
+    its flesh, from its surface in units of at most REACH outside it; spine segments core 0), so an arm runs into
+    the chest smoothly. The drawing's lines stop it: in a region the lines enclose (`region_map`, render px, 0 on a
+    line) only the bones that run through that region count, so a fist doesn't glow onto the belly it rests on; a
+    region no bone runs through (a finger, a muscle's bulge) takes those of the wider region it lies in (`parent_map`:
+    the regions as the fills close gaps, where the flush closes wider ones), else them all. None for a drawing
+    without limbs."""
     joints, widths = pose
-    names = list(joints)
-    if not dr.radii or not any(n.startswith(("arm", "leg")) for n in names):
+    if not dr.radii or not any(n.startswith(("arm", "leg")) for n in joints):
         return None
     p = np.stack([xs, ys], 1).astype(float) / scale - pad
-    dist = np.full((len(names), len(p)), np.inf)     # per chain: its nearest bone, in half widths
-    along = np.zeros((len(names), len(p)))           # ... and the core there
-    for ci, name in enumerate(names):
-        c = joints[name]
-        limb = name.startswith(("arm", "leg"))
-        for k in range(len(c) - 1):
-            a, b = c[k], c[k + 1]
-            ab = b - a
-            L2 = float(ab @ ab)
-            if L2 < 1e-9:
-                continue
-            t = ((p - a) @ ab) / L2
-            d = np.linalg.norm(p - (a + np.clip(t, 0, 1)[:, None] * ab), axis=1)
-            dn = d / max(dr.radii.get((name, k), 1.0) * widths.get((name, k), 1.0), 1e-6)
-            near = dn < dist[ci]
-            dist[ci] = np.where(near, dn, dist[ci])
-            if limb:
-                c0, c1 = FLUSH_CORE[min(k, len(FLUSH_CORE) - 1)]
-                v = c0 + (c1 - c0) * np.clip(t, 0, 1)
-                if k == len(c) - 2:                  # past the chain's end: on toward the fingertips / toes
-                    v = np.maximum(v, np.clip(c1 + (1 - c1) * (t - 1) / FLUSH_PAST, c1, 1))
-                along[ci] = np.where(near, v, along[ci])
-    own = dist.argmin(0)
-    if regions is not None:
-        n = int(regions.max()) + 1
-        votes = np.stack([np.bincount(regions, own == ci, n) for ci in range(len(names))])
-        own = np.where(regions > 0, votes.argmax(0)[regions], own)
-    return along[own, np.arange(len(p))]
+    segs = [(name, k, joints[name][k], joints[name][k + 1]) for name in joints for k in range(len(joints[name]) - 1)]
+    def through(rmap):                               # allow[region, seg]: the regions each bone runs through
+        H, W = rmap.shape
+        allow = np.zeros((int(rmap.max()) + 1, len(segs)), bool)
+        for j, (_, _, a, b) in enumerate(segs):
+            L = np.linalg.norm(b - a) * scale
+            q = ((a + pad)[None] + np.linspace(0, 1, max(int(L / 2), 2))[:, None] * (b - a)[None]) * scale
+            qi = np.round(q).astype(int)
+            ok = (qi[:, 0] >= 0) & (qi[:, 0] < W) & (qi[:, 1] >= 0) & (qi[:, 1] < H)
+            r = rmap[qi[ok, 1], qi[ok, 0]]
+            r = r[r > 0]
+            if len(r):                              # a fair share of it: the spine clipping a forearm's region
+                cnt = np.bincount(r, minlength=len(allow))      # at the neck doesn't count
+                allow[:, j] = cnt >= FLUSH_SHARE * len(r)
+        for j in range(len(segs) - 1, 0, -1):       # and toward the root: a shin through it brings its thigh,
+            if segs[j][1]:                           # so the flush rises along the limb, not from the knee
+                allow[:, j - 1] |= allow[:, j]
+        allow[0] = True                              # lines: every bone
+        return allow
+
+    rid = None
+    if region_map is not None:
+        rid = region_map[ys, xs]
+        allow = through(region_map)
+        none = ~allow.any(1)
+        if parent_map is not None and none.any():   # no bone runs through: the wider region's
+            up = through(parent_map)
+            up[~up.any(1)] = True
+            par = np.zeros(len(allow), int)
+            par[region_map[ys, xs]] = parent_map[ys, xs]
+            allow[none] = up[par[none]]
+        allow[~allow.any(1)] = True                  # still none: every bone
+    wsum = np.zeros(len(p))
+    csum = np.zeros(len(p))
+    for j, (name, k, a, b) in enumerate(segs):
+        ab = b - a
+        L2 = float(ab @ ab)
+        if L2 < 1e-9:
+            continue
+        t = ((p - a) @ ab) / L2
+        d = np.linalg.norm(p - (a + np.clip(t, 0, 1)[:, None] * ab), axis=1)
+        r = max(dr.radii.get((name, k), 1.0) * widths.get((name, k), 1.0), 1e-6)
+        dn = np.where(d < r, d / r, 1 + (d - r) / min(r, REACH))
+        w = (dn + 0.05) ** -SHARP
+        if rid is not None:
+            w = w * allow[rid, j]
+        v = 0.0
+        if name.startswith(("arm", "leg")):
+            c0, c1 = FLUSH_CORE[min(k, len(FLUSH_CORE) - 1)]
+            v = c0 + (c1 - c0) * np.clip(t, 0, 1)
+            if k == len(joints[name]) - 2:           # past the chain's end: on toward the fingertips / toes
+                v = np.maximum(v, np.clip(c1 + (1 - c1) * (t - 1) / FLUSH_PAST, c1, 1))
+        wsum += w
+        csum += w * v
+    return csum / np.maximum(wsum, 1e-300)
 
 
 def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, seeds_extra,
@@ -1843,7 +1899,12 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
         core = None
         if mat == "skin":                           # the drawn regions, bounded as fills() bounds them
             barrier = dilate((np.asarray(ink) > 127) | (np.asarray(bridge) > 127), 1) | (np.asarray(wall) > 127)
-            core = flush_core(dr, pose, pad, scale, ys, xs, Regions(m & ~barrier).ids[ys, xs])
+            free = m & ~barrier
+            fine = Regions(free).ids
+            R = int(round(FLUSH_CLOSE * scale))
+            if R > 1:                               # the lines thickened for the flush alone: gaps under 2 FLUSH_CLOSE
+                fine = grow_into(Regions(free & ~dilate(np.asarray(ink) > 127, R)).ids, free, R + 2)   # closed
+            core = flush_core(dr, pose, pad, scale, ys, xs, fine, Regions(free).ids)
         img[ys, xs] = look_grade(np.broadcast_to(colours[mat], (len(ys), 3)), t, core)
         if mat == "skin":                           # the nose's fill (on the head: no flush)
             skin_field = look_grade(np.broadcast_to(colours[mat], (H, 3)),
