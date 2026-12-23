@@ -237,6 +237,12 @@ class Carry(OpponentStage):
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
     # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
     label_weights = {"carry": 1.0}
+    # the head effort's label (the trunk chain's) with a wider trust region, `lean_effort_step` x IMITATE_STEP
+    # (2026-12-23): every dim's noise sits at its floor (sigma 0.1), so a label moves a mean at most 0.025 an
+    # update, while PPO's pull on it scales with 1/sigma. The head target followed its label (-1.27 -> -1.45 in a
+    # chunk at full weight); the effort stayed near 0 against +1, though forcing it to +1 in lean starts
+    # straightened the lumbar (+0.72 -> +0.05) and took successes from 4 to 9 of 16 at difficulty 0.36
+    lean_effort_step = 4.0
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -834,11 +840,15 @@ class Carry(OpponentStage):
 
     def imitation(self, env, prior, out):
         """Stage.imitation, but clipped to A's own action caps (the lean's head target sits past -1,
-        wrestler.A_LO[12] -2), not +-1."""
+        wrestler.A_LO[12] -2), not +-1; the head effort's trust region `lean_effort_step` wide."""
         imi = Stage.imitation(self, env, prior, out)
         mask = imi["mask"]
         target = np.where(mask, np.nan_to_num(prior), np.asarray(out, dtype=np.float64))
         imi["action"] = np.clip(target, env.me.a_lo, env.me.a_hi)
+        from ..wrestler import A_EFFORT
+        head = A_EFFORT.start + 4
+        if mask[head] and self.lean_effort_step != 1.0:     # (only the lean labels set the head effort)
+            imi["step"] = ([head], float(self.lean_effort_step))
         return imi
 
     def shape_action(self, env, a):
