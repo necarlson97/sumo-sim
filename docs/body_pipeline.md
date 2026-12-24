@@ -242,6 +242,15 @@ rung's own pairs at full weight:
 all of B held a median 1.3 s, 9 of 12 a second or more, against 0.17 s and none from the tilt start
 (`runs/probe/lean_start/`).
 
+**On one leg** (`feat_check.py --stance one`, 2026-12-24): the feats were walked, and a step stands on one leg, so the
+same hold on the left leg alone, the right foot lifted clear: the whole pair through one sole, its centre of mass over
+that sole side to side as well, the search also turning the stance hip, rolling the pelvis and leaning the trunk
+sideways. Today's body manages all four (worst ratio 0.83-0.93; two feet 0.41-0.97), with ~10% to spare and everything
+near its limit at once: lumbar extension 0.83-0.90, the stance knee 0.79-0.93, hip extension 0.61-0.90, hip abduction
+0.27-0.89, ankle 0.05-0.90 (Gagamaru: lumbar 0.90, knee, ankle and hip abduction 0.89). A held stance is stricter than a
+slow walk's, which never stops its centre of mass over one foot. Its search is noisier (12 dimensions; 60 generations
+found 1.07 and 1.44 for Gagamaru and Abi where 150 from two seeds found 0.83-0.90): `--gens` 150 by default there.
+
 ## The schedule: from the trained body to the human one (done; removed 2026-12-04)
 
 One level, **H** from 0 (the body the live policy trained on, 2026-11-26: hands' and feet's slew

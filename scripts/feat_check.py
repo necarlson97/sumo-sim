@@ -20,6 +20,16 @@ Need / capacity per joint against the muscles' fresh isometric capacity at that 
 no fatigue). Over 1 means the body cannot hold that posture at all.
 
   python scripts/feat_check.py [--feat ID,..] [--gens 60] [--strength lumbar_flex=1.3,...] [--out runs/feat_check]
+                               [--stance two|one]
+
+`--stance one` (2026-12-24; the feats were walked, and a step stands on one leg): the same hold on the left leg
+alone, the right foot lifted clear (`--swing-clear` m) with its hip and knee bent. The whole pair's weight then
+comes down through the left sole, so the pair's centre of mass must be over it side to side too (inside its
+half-width by `--margin-side`), and the frontal plane counts: the search also turns the stance hip in or out, rolls the
+pelvis and leans the trunk sideways (lumbar and thoracic), the lifted one following the chest; the left ankle's flexion
+and inversion keep the sole flat. Reported: the stance leg's hip flexion, hip abduction, knee, ankle flexion and
+inversion, the lumbar's flexion and sideways bend, the thoracic. A held stance is stricter than a slow walk's, which
+passes its centre of mass between the feet and never stops over one.
 
 `--strength JOINT=K` multiplies a joint's peak torques (both directions), to size a stronger body; every joint named in
 the table (lumbar_flex, thoracic_flex, hip_flex, knee, ankle_flex) is accepted.
@@ -248,9 +258,151 @@ class Feat:
                                  support=round(sup + self.margin, 3), cop_ahead_ankle=round(ahead, 3), reach_over=round(rch, 3), penalty=round(pen, 3))
 
 
+class OneLeg(Feat):
+    """The hold on the left leg alone (`--stance one`)."""
+    BOUNDS = np.vstack([Feat.BOUNDS,
+                        [[-0.35, 0.35],    # stance hip abduction (rad, + out)
+                         [-0.3, 0.3],      # pelvis roll (rad)
+                         [-0.4, 0.4],      # trunk sideways: lumbar_lat (thoracic_lat half of it)
+                         [0.1, 0.9],       # swing hip flex over the stance's
+                         [0.2, 1.4]]])     # swing knee over the stance's
+    swing_clear = 0.03
+    margin_side = 0.015
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        m, A = self.m, self.A
+        for n in ("hip_abd_l", "ankle_inv_l", "lumbar_lat", "hip_abd_r"):
+            self.jid[n] = m.joint(A.p + n).id
+        self.stance = self.feet[0]
+        self.stance_geoms = [g for g in self.foot_geoms if m.geom_bodyid[g] == self.stance]
+        self.swing_geoms = [g for g in self.foot_geoms if m.geom_bodyid[g] == self.feet[1]]
+        self.chest = m.body(A.p + "chest").id
+
+    def pose_1(self, x, af, ai):
+        p, hip, knee, lum, tho, theta, extra, abd, roll, lat, shf, skn = x
+        A, d, m = self.A, self.d, self.m
+        q = dict(lumbar_flex=lum, thoracic_flex=tho, lumbar_lat=lat, thoracic_lat=0.5 * lat,
+                 hip_flex_l=hip, knee_l=knee, ankle_flex_l=af, hip_abd_l=abd, ankle_inv_l=ai,
+                 hip_flex_r=hip + shf, knee_r=knee + skn, ankle_flex_r=0.0, hip_abd_r=0.0)
+        for sd in "lr":
+            q.update({f"shoulder_flex_{sd}": 1.1, f"elbow_{sd}": 0.6})
+        qy, qp, qr, t, quat = (np.array([1.0, 0, 0, 0]), np.array([np.cos(p / 2), 0, np.sin(p / 2), 0]),
+                               np.array([np.cos(roll / 2), np.sin(roll / 2), 0, 0]), np.zeros(4), np.zeros(4))
+        mujoco.mju_mulQuat(t, qy, qp)
+        mujoco.mju_mulQuat(quat, t, qr)
+        A.set_pose(d, q, xy=(0.0, 0.0), pitch=p, quat=quat)
+        mujoco.mj_kinematics(m, d)
+
+    def flat_stance(self, x):
+        """The stance ankle's flexion and inversion so its sole lies flat (two secant passes each), on the clay."""
+        A, d = self.A, self.d
+        lo = {n: A.q_lo[A.joint_names.index(n)] for n in ("ankle_flex_l", "ankle_inv_l")}
+        hi = {n: A.q_hi[A.joint_names.index(n)] for n in ("ankle_flex_l", "ankle_inv_l")}
+        af, ai = 0.0, 0.0
+
+        def tilt(af, ai, k):
+            self.pose_1(x, af, ai)
+            return float(d.xmat[self.stance].reshape(3, 3)[2, k])
+        for _ in range(3):
+            for k in (0, 1):
+                a0 = af if k == 0 else ai
+                a1 = a0 + 0.1
+                t0, t1 = tilt(*((a0, ai) if k == 0 else (af, a0)), k), tilt(*((a1, ai) if k == 0 else (af, a1)), k)
+                for _ in range(3):
+                    if abs(t1 - t0) < 1e-9:
+                        break
+                    a0, a1, t0 = a1, a1 - t1 * (a1 - a0) / (t1 - t0), t1
+                    t1 = tilt(*((a1, ai) if k == 0 else (af, a1)), k)
+                if k == 0:
+                    af = a1
+                else:
+                    ai = a1
+        ok = lo["ankle_flex_l"] - 1e-6 <= af <= hi["ankle_flex_l"] + 1e-6 and lo["ankle_inv_l"] - 1e-6 <= ai <= hi["ankle_inv_l"] + 1e-6
+        self.pose_1(x, float(np.clip(af, lo["ankle_flex_l"], hi["ankle_flex_l"])),
+                    float(np.clip(ai, lo["ankle_inv_l"], hi["ankle_inv_l"])))
+        self.rest(self.A, self.stance_geoms)
+        return ok
+
+    def torques(self):
+        m, d = self.m, self.d
+        mujoco.mj_comPos(m, d)
+        A = self.A
+        cb = d.subtree_com[self.B.b["pelvis"]].copy()
+        ca = d.subtree_com[A.b["pelvis"]].copy()
+        com = (self.mA * ca + self.mB * cb) / (self.mA + self.mB)
+        W, WB = (self.mA + self.mB) * G, self.mB * G
+        q = d.qpos[A.qadr].copy()
+        cap, _ = self.mu.fresh_capacity(q, np.zeros_like(q))
+        cap = cap / self.mu.peak * self.peak
+
+        def subtree(body):
+            out, stack = [], [body]
+            while stack:
+                b = stack.pop()
+                out.append(b)
+                stack += [c for c in range(m.nbody) if m.body_parentid[c] == b and c != b]
+            return out
+
+        def need(jname, load_on):
+            j = self.jid[jname]
+            p, a = d.xanchor[j], d.xaxis[j]
+            bodies = subtree(m.jnt_bodyid[j])
+            mom = sum(float(np.cross(d.xipos[b] - p, (0, 0, -m.body_mass[b] * G)) @ a) for b in bodies)
+            if load_on:
+                mom += float(np.cross(np.array([cb[0], cb[1], p[2]]) - p, (0, 0, -WB)) @ a)
+            if self.stance in bodies:          # the clay's whole force, under the pair's centre of mass
+                mom += float(np.cross(np.array([com[0], com[1], 0.0]) - p, (0, 0, W)) @ a)
+            tau = -mom
+            i = A.joint_names.index(jname)
+            return tau, float(cap[0, i] if tau >= 0 else cap[1, i])
+        out = {"lumbar_flex": need("lumbar_flex", True), "lumbar_lat": need("lumbar_lat", True),
+               "thoracic hands": need("thoracic_flex", True), "thoracic belly": need("thoracic_flex", False)}
+        for jn in ("hip_flex_l", "hip_abd_l", "knee_l", "ankle_flex_l", "ankle_inv_l"):
+            out[jn] = need(jn, False)
+        return out, com
+
+    def support(self, com):
+        """How far the pair's centre of mass is inside the stance sole, fore-aft and side to side (m; < 0 outside),
+        each less its margin; the smaller."""
+        m, d = self.m, self.d
+        g = self.stance_geoms[0]
+        r, hs = d.geom_xmat[g].reshape(3, 3), m.geom_size[g]
+        rel = (com - d.geom_xpos[g]) @ r
+        fore = hs[0] - abs(rel[0]) - self.margin
+        side = hs[1] - abs(rel[1]) - self.margin_side
+        return min(fore, side), float(rel[1])
+
+    def evaluate(self, x):
+        from sumo.wrestler import geom_low
+        x = np.clip(x, self.BOUNDS[:, 0], self.BOUNDS[:, 1])
+        pen = 0.0
+        if not self.flat_stance(x):
+            pen += 1.0
+        swing = min(geom_low(self.m, self.d, g) for g in self.swing_geoms)
+        pen += 20.0 * max(0.0, self.swing_clear - swing)
+        # the lifted one leaned onto the chest, slid sideways with it
+        y_chest = float(self.d.xpos[self.chest][1])
+        if not self.place_b(float(x[5]), self.clear + float(x[6])):
+            return 50.0, None
+        self.d.qpos[self.B.root_q + 1] += y_chest
+        mujoco.mj_kinematics(self.m, self.d)
+        t, com = self.torques()
+        ratios = {k: abs(v[0]) / max(v[1], 1e-6) for k, v in t.items()}
+        worst = max(v for k, v in ratios.items() if k != "thoracic hands")
+        sup, side = self.support(com)
+        rch = self.reach()
+        pen += 20.0 * max(0.0, -sup) + 20.0 * max(0.0, rch)
+        return worst + pen, dict(x=x.tolist(), ratios=ratios, torques={k: [round(v[0], 1), round(v[1], 1)] for k, v in t.items()},
+                                 support=round(sup, 3), com_side=round(side, 3), swing_clear=round(swing, 3),
+                                 reach_over=round(rch, 3), penalty=round(pen, 3))
+
+
 def search(feat, gens, popsize, seed):
     import cma
     x0 = np.array([0.0, 0.5, 0.6, 0.0, 0.0, 0.15, 0.05])
+    if isinstance(feat, OneLeg):
+        x0 = np.concatenate([x0, [0.0, 0.0, 0.0, 0.4, 0.6]])
     sig = 0.25
     es = cma.CMAEvolutionStrategy(x0, sig, {"bounds": [feat.BOUNDS[:, 0].tolist(), feat.BOUNDS[:, 1].tolist()],
                                             "popsize": popsize, "seed": seed, "verbose": -9})
@@ -270,7 +422,7 @@ def search(feat, gens, popsize, seed):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--feat", default="", help="ids from data/body_feats.json (default: all)")
-    ap.add_argument("--gens", type=int, default=60)
+    ap.add_argument("--gens", type=int, default=None, help="CMA-ES generations (60 on two feet, 150 on one)")
     ap.add_argument("--popsize", type=int, default=16)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--press", type=float, default=0.03, help="m the trunks may press into each other (soft bellies)")
@@ -278,8 +430,14 @@ def main():
     ap.add_argument("--margin", type=float, default=0.03, help="m the pair's centre of mass is inside the soles, at least")
     ap.add_argument("--cop-ahead", type=float, default=None, help="m the pair's centre of mass must be ahead of the ankles")
     ap.add_argument("--strength", default="", help="JOINT=K,... peak torque multipliers (lumbar_flex=1.4)")
+    ap.add_argument("--stance", choices=("two", "one"), default="two", help="both feet, or the left leg alone (a step)")
+    ap.add_argument("--swing-clear", type=float, default=0.03, help="m the lifted foot is off the clay (--stance one)")
+    ap.add_argument("--margin-side", type=float, default=0.015,
+                    help="m the pair's centre of mass is inside the stance sole's half-width (--stance one)")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs", "feat_check"))
     args = ap.parse_args()
+    if args.gens is None:
+        args.gens = 150 if args.stance == "one" else 60
     from sumo.full_speed import lower_priority
     lower_priority()
     feats = json.load(open(os.path.join(ROOT, "data", "body_feats.json")))["feats"]
@@ -289,23 +447,33 @@ def main():
     tag = "_".join(f"{k}{v:g}" for k, v in sorted(strength.items())) or "base"
     if args.cop_ahead is not None:
         tag += f"_ahead{args.cop_ahead:g}"
+    if args.stance == "one":
+        tag += "_one_leg"
     rows = []
     for ft in feats:
         if want and ft["id"] not in want:
             continue
         env = build(ft["lifter"], ft["lifted"])
-        f = Feat(env, args.press, args.clear, args.margin, strength)
-        f.cop_ahead = args.cop_ahead
+        if args.stance == "one":
+            f = OneLeg(env, args.press, args.clear, args.margin, strength)
+            f.swing_clear, f.margin_side = args.swing_clear, args.margin_side
+        else:
+            f = Feat(env, args.press, args.clear, args.margin, strength)
+            f.cop_ahead = args.cop_ahead
         score, info = search(f, args.gens, args.popsize, args.seed)
         info.update(id=ft["id"], score=round(score, 3), lifter_kg=round(f.mA, 1), lifted_kg=round(f.mB, 1), strength=strength)
         rows.append(info)
         with open(os.path.join(args.out, f"{ft['id']}_{tag}.json"), "w") as fh:
             json.dump(info, fh, indent=1)
         r = info["ratios"]
+        where = (f"CoM ahead of ankle {info['cop_ahead_ankle']:+.3f}" if "cop_ahead_ankle" in info
+                 else f"CoM side {info['com_side']:+.3f}  swing foot {info['swing_clear']:.3f}")
         print(f"{ft['id']:28s} lifted/lifter {f.mB / f.mA:4.2f}  worst {score:5.2f}  "
               + "  ".join(f"{k} {v:4.2f}" for k, v in r.items())
-              + f"  CoM ahead of ankle {info['cop_ahead_ankle']:+.3f}  support {info['support']:+.3f}  reach over {info['reach_over']:+.3f}", flush=True)
-        print("   posture (pelvis, hip, knee, lumbar, thoracic, lean, clear+):", [round(v, 2) for v in info["x"]],
+              + f"  {where}  support {info['support']:+.3f}  reach over {info['reach_over']:+.3f}", flush=True)
+        names = "pelvis, hip, knee, lumbar, thoracic, lean, clear+" + (
+            ", hip abd, roll, trunk side, swing hip+, swing knee+" if args.stance == "one" else "")
+        print(f"   posture ({names}):", [round(v, 2) for v in info["x"]],
               " torques N m (need, capacity):", info["torques"], flush=True)
 
 
