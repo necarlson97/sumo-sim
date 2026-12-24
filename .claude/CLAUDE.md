@@ -530,7 +530,11 @@ an auspicious day" (吉日); stables (which also carry a `hue`) host in turn by 
 (`banzuke_data.host`). `res://picture_banzuke.tscn`
 (English and inked by default; `-- --kanji` the kanji poster, rendered; `--inked` / `--no-inked` override)
 is the same order as a poster of posed wrestlers in kesho-mawashi (ortho camera),
-names by the heads, and four gyoji (`announcer_figure.gd`) down the middle. The gyoji
+names by the heads, and four gyoji (`announcer_figure.gd`) down the middle. `--mode=poses` stands each
+wrestler in their "a_" stat card's pose (`poses.gd for_wrestler`, still in kesho-mawashi); `--mode=ukiyoe` lays
+their ukiyo-e figures (and the exported gyoji's, else the 3D one) at the same spots and sizes, cut as the crowd
+banzuke cuts them (`ukiyoe_crowd.gd figures` / `gyoji_figures`), printed lightly washed (`UK_WASH`), mirrored to face
+the centre by where the chin points. The gyoji
 (names, kanji, rank, skin / robe / gunbai colours) are `data/gyoji.json`, most senior
 first (`banzuke_data.gyoji`); both banzukes show the first four. The English poster
 (`english` + `inked`) is where its print look is being tuned: figures

@@ -39,10 +39,19 @@ extends Control
 ##
 ##   godot --path godot_viewer res://picture_banzuke.tscn -- [--shot=/abs/out.png]
 ##       [--size=1800x2400] [--titles=Y,O] [--kanji] [--inked|--no-inked] [--seed=N]
+##       [--mode=kesho|poses|ukiyoe]
 ##
 ## --titles as text_banzuke.gd (a preview of the top of the order with titles).
 ## Shown, it hangs as a scroll that unrolls (unfurl.gd, kakejiku); --flat shows
 ## the page flat instead.
+##
+## Modes (`mode`, --mode=): "kesho" (the default, above); "poses", each wrestler in their
+## stat card's pose (poses.gd for_wrestler, as the "a_" card picks it; still in kesho-mawashi);
+## "ukiyoe", every wrestler and gyoji as their ukiyo-e portrait's figure (data/ukiyoe/, from
+## `scripts\ukiyoe.py --export`, cut as the crowd banzuke cuts them: ukiyoe_crowd.gd figures /
+## gyoji_figures) laid on the page at the same spots and sizes, feet on the row's ground, printed
+## through ukiyoe_figure.gdshader (lightly washed, as the crowd banzuke), each turned to face the
+## centre (mirrored where its chin points out); a gyoji with no exported figure stands in 3D.
 ##
 ## Embedded (`embedded`, set before adding it; picture_shuffle.gd extends
 ## it): no command line, nothing shown (the page is `vp`'s texture); `preset`
@@ -59,6 +68,10 @@ const Figure = preload("res://announcer_figure.gd")
 const Rig = preload("res://announcer_rig.gd")
 const GyojiPoses = preload("res://announcer_poses.gd")
 const GyojiDress = preload("res://gyoji_dress.gd")
+const Poses = preload("res://poses.gd")
+const Roster = preload("res://roster_data.gd")
+const Crowd = preload("res://ukiyoe_crowd.gd")
+const UkiyoePortrait = preload("res://ukiyoe_portrait.gd")
 
 const SIDE_W := 4.3            # m of row per side
 const SLOT := 0.86             # m of row a wrestler takes, at scale 1
@@ -91,6 +104,9 @@ const EN_NAME_BOLD := 2.2      # the Latin face's emboldening: every shikona ...
 const EN_RANK_BOLD := Vector2(0.7, 2.8)   # ... the ranks, last maegashira .. yokozuna ...
 const EN_GYOJI_BOLD := 0.35    # ... the gyoji's names
 const EN_HEAD_BOLD := 1.6      # ... the heading
+const UK_WASH := Vector2(0.3, 0.4)   # ukiyoe: the figures this share toward the paper, and toward their own grey first
+const UK_SCALE := 0.9         # ukiyoe: the figures this much smaller than the 3D wrestlers they stand in for
+const UK_FACING := 3.0         # px (portrait): a chin this far off the head's centre says which way the face turns
 
 @export var english := true      # --kanji: the kanji poster
 @export var inked := true        # follows english unless --inked / --no-inked
@@ -118,6 +134,11 @@ var preset: Array = []
 var basho_preset := -1
 var part := "all"              # what the overlay draws: "all", "frame" or "columns"
 var world: Node3D
+var mode := "kesho"            # "kesho", "poses" or "ukiyoe" (see above)
+var prints: Control            # ukiyoe: the figures' layer on the page
+var _prints: Array = []        # ukiyoe: [figure (ukiyoe_crowd.gd figures'), feet (world), scale, gyoji figure or {}, standing height (cm)]
+var _uk_figs := {}             # ukiyoe: id -> figure
+var _uk_px_m := 1.0            # ukiyoe: a figure image's px per metre (scale 1)
 
 
 func _ready() -> void:
@@ -140,12 +161,20 @@ func _ready() -> void:
 			ink_arg = false
 		elif arg.begins_with("--seed="):
 			seed = int(arg.substr(7))
+		elif arg.begins_with("--mode="):
+			mode = arg.substr(7)
+	if not mode in ["kesho", "poses", "ukiyoe"]:
+		push_warning("picture_banzuke: unknown --mode=%s, using kesho" % mode)
+		mode = "kesho"
 	inked = english if ink_arg == null else bool(ink_arg)
 	var path := ProjectSettings.globalize_path("res://").path_join("../data/museum_bodies.json").simplify_path()
 	var bodies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))["wrestlers"]
 	var entries := preset if not preset.is_empty() else Data.entries(titles, bodies.keys())
 	basho = (basho_preset if basho_preset >= 0 else Data.last_basho()) + 1
 	host = Data.host(Data.load_stables(), basho)
+	if mode == "ukiyoe":
+		_uk_figs = Crowd.figures(entries.map(func(e): return e["id"]))
+		_uk_px_m = float(UkiyoePortrait.meta().get("px_per_cm", 6.45)) * 100.0 * Crowd.FIG_K
 
 	if not embedded:
 		var bg := ColorRect.new()
@@ -176,13 +205,20 @@ func _ready() -> void:
 	# apart as the rows are; the arena fills the column above them. English:
 	# packed tighter (EN_GYOJI_STEP) and lower (EN_GYOJI_DROP) for a bigger arena
 	var gyoji := Data.gyoji(4)
+	var g_figs := {}
+	if mode == "ukiyoe":
+		for f in Crowd.gyoji_figures():
+			g_figs[str(f["g"]["id"])] = f
 	var g_step := ROW_H * (EN_GYOJI_STEP if english else 1.0)
 	var g_low := -height - (EN_GYOJI_DROP if english else 0.0)
 	for i in gyoji.size():
 		var g: Dictionary = gyoji[i]
 		var y := g_low + (gyoji.size() - 1 - i) * g_step
 		var name := str(g["name"]).to_upper() if english else str(g["kanji"])
-		_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name, i)
+		if g_figs.has(str(g.get("id", ""))):
+			_add_gyoji_print(g_figs[str(g["id"])], Vector3(0.0, y, i * ROW_DEPTH), name)
+		else:
+			_add_gyoji(world, Vector3(0.0, y, i * ROW_DEPTH), g, name, i)
 	Style.ink_on = ink_was
 	if inked:
 		_flatten(world)
@@ -200,6 +236,7 @@ func _ready() -> void:
 	top_y = HEAD_H * 0.15
 	fig_vp.add_child(cam)
 	cam.current = true
+	_lay_prints()
 	_built()
 	if embedded:
 		return
@@ -313,6 +350,9 @@ func _scale(e: Dictionary) -> float:
 ## `slot`: the width of row (m) they stand in. Returns their holder (metas
 ## "head": the head node, "head_h": its height over the feet at scale 1).
 func _add_wrestler(into: Node3D, e: Dictionary, entry: Dictionary, at: Vector3, sign: float, slot: float) -> Node3D:
+	if mode == "ukiyoe" and _uk_figs.has(e["id"]):
+		_add_print(e, at, sign, slot)
+		return null
 	var geoms: Array = []
 	for g in entry["geoms"]:
 		geoms.append((g as Dictionary).duplicate(true))
@@ -325,8 +365,11 @@ func _add_wrestler(into: Node3D, e: Dictionary, entry: Dictionary, at: Vector3, 
 	w.build(entry, "a_", geoms)
 	holder.add_child(w)
 	# facing the viewer (+z), turned toward the centre
-	w.place({"at": Vector2.ZERO, "yaw": -90.0 - sign * TURN, "reach": HANDS_BEHIND,
-		"pole_hand_l": Vector3(-1.0, -0.35, 0.45), "pole_hand_r": Vector3(-1.0, -0.35, -0.45)})
+	if mode == "poses":
+		w.place(_card_pose(str(e["id"]), -90.0 - sign * TURN))
+	else:
+		w.place({"at": Vector2.ZERO, "yaw": -90.0 - sign * TURN, "reach": HANDS_BEHIND,
+			"pole_hand_l": Vector3(-1.0, -0.35, 0.45), "pole_hand_r": Vector3(-1.0, -0.35, -0.45)})
 	w.reach(null)
 	var skin: Color = look["skin"]
 	var k = Kesho.new()
@@ -341,6 +384,130 @@ func _add_wrestler(into: Node3D, e: Dictionary, entry: Dictionary, at: Vector3, 
 	labels.append(_label_for(e, head.global_position, s, sign, at, slot))
 	feet.append([at, s, false])
 	return holder
+
+
+## Poses mode: posed_wrestler.gd's place() spec for the wrestler's card pose (as their "a_"
+## card picks it), facing `yaw`, resting on the clay.
+func _card_pose(id: String, yaw: float) -> Dictionary:
+	var name := Poses.for_wrestler(Roster.load_entry("wrestlers", id), id + "a_")
+	var pose: Dictionary = Poses.table().get(name, {})
+	var j := {}
+	for part in pose:
+		if part != "pelvis_shift":
+			j[part] = pose[part]
+	return {"at": Vector2.ZERO, "yaw": yaw, "j": j, "shift": pose.get("pelvis_shift", Vector3.ZERO)}
+
+
+## Ukiyoe: a wrestler's figure, its feet at `at`, facing the centre; their label and feet
+## as _add_wrestler's.
+func _add_print(e: Dictionary, at: Vector3, sign: float, slot: float) -> void:
+	var f: Dictionary = _uk_facing(_uk_figs[e["id"]], -int(sign))
+	var s := _scale(e)
+	var head := _print_head(f, at, s * UK_SCALE)
+	_head_heights.append((head.y - at.y) / s)
+	labels.append(_label_for(e, head, s, sign, at, slot))
+	feet.append([at, s, false])
+	var stands := float(UkiyoePortrait.meta().get("wrestlers", {}).get(e["id"], {}).get("stands_cm", 0.0))
+	_prints.append([f, at, s * UK_SCALE, {}, stands])
+
+
+## Ukiyoe: a gyoji's figure (ukiyoe_crowd.gd gyoji_figures') at `at`, facing screen left (the
+## name on the right, as _add_gyoji's), on the wrestlers' scale.
+func _add_gyoji_print(f: Dictionary, at: Vector3, name: String) -> void:
+	f = _uk_facing(f, -1).duplicate()
+	f["centre"] = (f["img"] as Image).get_width() * 0.5     # the figure centred in the column, whatever its pose
+	var head := _print_head(f, at, UK_SCALE)
+	gyoji_top = maxf(gyoji_top, head.y + 1.1 * float(f["r"]) * UK_SCALE / _uk_px_m)
+	labels.append([head, name, "", 1.0, 1.0, 0.0, at, CENTER_W])
+	feet.append([at, 0.7, true])
+	_prints.append([f, at, UK_SCALE, f, 0.0])
+
+
+## A figure turned to face `dir` (+1 screen right, -1 left), mirrored if its chin points the
+## other way (a near-frontal face is left as drawn).
+func _uk_facing(f: Dictionary, dir: int) -> Dictionary:
+	var off: float = (f["chin"] as Vector2).x
+	if absf(off) < UK_FACING * Crowd.FIG_K or signf(off) == float(dir):
+		return f
+	var g := f.duplicate()
+	var w := float((f["img"] as Image).get_width())
+	var img: Image = (f["img"] as Image).duplicate()
+	img.flip_x()
+	g["img"] = img
+	if f.get("mask") != null:
+		var m: Image = (f["mask"] as Image).duplicate()
+		m.flip_x()
+		g["mask"] = m
+	g["head"] = Vector2(w - f["head"].x, f["head"].y)
+	g["chin"] = Vector2(-f["chin"].x, f["chin"].y)
+	g["centre"] = w - float(f["centre"])
+	return g
+
+
+## The world point of a figure's head's centre, its feet at `at`, at scale `s`.
+func _print_head(f: Dictionary, at: Vector3, s: float) -> Vector3:
+	var h: Vector2 = f["head"]
+	return at + Vector3((h.x - float(f["centre"])) / _uk_px_m * s, (float(f["ground"]) - h.y) / _uk_px_m * s, 0.0)
+
+
+## Ukiyoe, once the camera is placed: every figure on the page, the rows further back first and,
+## within a row, the taller poses (meta.json "stands_cm") behind the lower ones.
+func _lay_prints() -> void:
+	if _prints.is_empty():
+		return
+	_prints.sort_custom(func(a, b): return a[1].z < b[1].z if a[1].z != b[1].z else a[4] > b[4])
+	var k := _px_per_m()
+	var px1 := k * UK_SCALE / _uk_px_m
+	for p in _prints:
+		var f: Dictionary = p[0]
+		var img: Image = f["img"]
+		var s: float = p[2]
+		var px := k * s / _uk_px_m         # page px per figure image px
+		var foot := cam.unproject_position(p[1])
+		var rect := Rect2(foot - Vector2(float(f["centre"]), float(f["ground"])) * px, Vector2(img.get_size()) * px)
+		prints.add_child(_print_figure(f, rect, px, px1, p[3]))
+
+
+## A figure printed on the page at `rect` (ukiyoe_figure.gdshader, lightly washed); `gy` a
+## gyoji's figure: their rank's robe pattern on their robe (as ukiyoe_crowd.gd _print_figure).
+## `px`: page px per figure px; `px1` the same at scale 1, which sets the one grain of the sheet.
+func _print_figure(f: Dictionary, rect: Rect2, px: float, px1: float, gy: Dictionary) -> TextureRect:
+	var img: Image = (f["img"] as Image).duplicate()
+	img.generate_mipmaps()
+	var r := TextureRect.new()
+	r.texture = ImageTexture.create_from_image(img)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	r.position = rect.position
+	r.size = rect.size
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fm := ShaderMaterial.new()
+	fm.shader = load("res://ukiyoe_figure.gdshader")
+	fm.set_shader_parameter("paper", Ink.PAPER)
+	fm.set_shader_parameter("wash", UK_WASH.x)
+	fm.set_shader_parameter("wash_grey", UK_WASH.y)
+	fm.set_shader_parameter("print_px", rect.size)
+	fm.set_shader_parameter("page_at", rect.position)
+	fm.set_shader_parameter("print_u", Crowd.U * px1)
+	fm.set_shader_parameter("seed", float(seed))
+	fm.set_shader_parameter("regrade", Crowd.REGRADE)
+	fm.set_shader_parameter("robe_span", f["box"])
+	if f.get("mask") != null and not gy.is_empty():
+		var lk := GyojiDress.look(gy["g"])
+		if int(lk["pattern"]) > 0:
+			var mask: Image = (f["mask"] as Image).duplicate()
+			mask.generate_mipmaps()
+			fm.set_shader_parameter("robe_mask", ImageTexture.create_from_image(mask))
+			fm.set_shader_parameter("robe_pattern", int(lk["pattern"]))
+			for key in ["pat_top", "pat_bottom", "pat_alt"]:
+				fm.set_shader_parameter("robe_" + key, (lk[key] as Color).lerp(UkiyoePortrait.PY_PAPER, UkiyoePortrait.PATTERN_TO_PAPER))
+			fm.set_shader_parameter("robe_cell", float(lk["cell"]))
+			fm.set_shader_parameter("robe_stroke", float(lk["stroke"]))
+			fm.set_shader_parameter("robe_seed", float(lk["seed"]))
+			fm.set_shader_parameter("robe_px_m", float(f["px_m"]) * px)
+	r.material = fm
+	return r
 
 
 ## A wrestler's label (see `labels`), `alpha` its ink's opacity.
@@ -420,6 +587,11 @@ func _build_page() -> void:
 		pm.set_shader_parameter("scale", page_size.x / 1800.0)
 		figures.material = pm
 	vp.add_child(figures)
+	if mode == "ukiyoe":
+		prints = Control.new()
+		prints.size = Vector2(page_size)
+		prints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vp.add_child(prints)
 	var grain := ColorRect.new()
 	grain.size = Vector2(page_size)
 	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
