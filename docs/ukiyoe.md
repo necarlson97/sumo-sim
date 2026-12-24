@@ -193,8 +193,12 @@ own coverage, so the outer line's soft edge is kept, and a block misregistered p
 the paper grain; `data/ukiyoe/meta.json` (canvas, px per cm, ground; per wrestler the pose, template, height on the canvas,
 the figure's box, its head's circle, centre and radius, and its chin, where a ray from the circle's centre down the head's axis meets the first line, for the crowd banzuke; all in the canvas's px, and `frame`: where the canvas's top left sits in the picture). A figure wider than the canvas is exported whole: its picture is wider by the same margin either side, `frame` [margin, 0], so its box can run below 0 or past the canvas's width. What to do with it is each scene's choice, through `ukiyoe_portrait.gd figure_image(id, whole)`: the card (`whole` false, the default) takes a canvas-sized window slid sideways only as far as brings the figure `FIT_MARGIN` (18 card px, the seal's inset) inside both edges (`_fit_x`; clear where the window runs past the picture), so an arm reaching off one side moves the figure over whole, and only a figure wider than the card is cut, centred; the crowd banzuke keeps it whole. About 0.3 MB a wrestler. Each wrestler stands in their personality's pose
 (`sumo/interview.py personality_of`; `POSE_FOR`: grump salt, worrier crouched, philosopher thinking (the earlier
-philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise). Re-export after changing a
-drawing or a wrestler.
+philosopher drawings are unused), stoic chiri, submissive humble, showman flex; `FALLBACK_POSE` salt otherwise), unless their file names one: `"ukiyoe_pose"` (not `"pose"`, the
+stat card's), picked by hand so adding a pose never reshuffles anyone. The personalities' second poses (showman rushing,
+grump crossed, philosopher stargazing, stoic rigid, submissive ceremonial, worrier nauseous) are drawn at the median body
+only, so they go to wrestlers whose weight picks the median template anyway (144-196 kg), each personality's median-weight
+wrestlers split between its two poses so every drawing is shared by as few as can be (2026-12-23: 13 of them). Re-export
+after changing a drawing or a wrestler.
 
 **The unknown portrait** (`ukiyoe_portrait.gd` `setup(UNKNOWN_ID)`, "unknown"; for a wrestler not yet known): the
 median body in the humble pose (`ukiyoe.py UNKNOWN`, exported with every full export, or `--wrestlers unknown`) in a

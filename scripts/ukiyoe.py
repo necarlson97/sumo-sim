@@ -108,7 +108,7 @@ BG = "#c9ccc4"
 ANON_DARK = 0.72      # the unknown figure's face in shadow: how far toward the ink
 ANON_END = 0.12       # where the shadow ends, a share of the way from the chin (0) to the crown (1)
 ANON_FADE = 0.48      # how far above that it is at full strength (a share of chin to crown)
-UNKNOWN = {"id": "unknown", "shikona": "Unknown", "height_cm": 183.5, "weight_kg": 155.6, "pose": "humble",
+UNKNOWN = {"id": "unknown", "shikona": "Unknown", "height_cm": 183.5, "weight_kg": 155.6, "ukiyoe_pose": "humble",
            "anon": True}     # the anonymous portrait (ukiyoe_portrait.gd UNKNOWN): the median body, humble, faceless
 MEMPHIS_SKIN = ["#ffc98b", "#ffab8a", "#f78f9b", "#e48dc6", "#b896ea",
                 "#8fa2f2", "#6fb6e6", "#5fc4c0", "#6fc79a"]          # Style.MEMPHIS_SKIN
@@ -2206,7 +2206,7 @@ def prior() -> list[dict]:
     for f in sorted(glob.glob(os.path.join(ROOT, "data", "wrestlers", "prior", "*.json"))):
         w = json.load(open(f, encoding="utf-8"))
         out.append({"height_cm": UNKNOWN["height_cm"], "weight_kg": UNKNOWN["weight_kg"],
-                    **({} if w.get("personality") else {"pose": UNKNOWN["pose"]}), **w})
+                    **({} if w.get("personality") else {"ukiyoe_pose": UNKNOWN["ukiyoe_pose"]}), **w})
     return out
 
 
@@ -2242,7 +2242,9 @@ def nearest_template(variants, weight_kg: float) -> str:
 
 
 # the pose each personality's portrait stands in (data/personalities.json, sumo/interview.py personality_of); a
-# personality whose pose isn't drawn yet stands in FALLBACK_POSE
+# personality whose pose isn't drawn yet stands in FALLBACK_POSE. A wrestler file's "ukiyoe_pose" picks one by hand
+# (the personalities' second poses, drawn at the median body only, go to median-weight wrestlers that way, spread so
+# each drawing is shared by as few as can be; "pose" is the stat card's, poses.gd)
 POSE_FOR = {"grump": "salt", "worrier": "crouched", "philosopher": "thinking", "stoic": "chiri",
             "submissive": "humble", "showman": "flex"}
 FALLBACK_POSE = "salt"
@@ -2250,8 +2252,8 @@ EXPORT = os.path.join(ROOT, "data", "ukiyoe")
 
 
 def pose_for(w: dict) -> str:
-    if w.get("pose"):
-        return w["pose"]
+    if w.get("ukiyoe_pose"):
+        return w["ukiyoe_pose"]
     from sumo.interview import personality_of
     p = POSE_FOR.get(personality_of(w), FALLBACK_POSE)
     return p if templates(p) and os.path.exists(os.path.join(SRC, next(iter(templates(p).values())) + ".svg")) \
