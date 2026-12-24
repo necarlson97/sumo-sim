@@ -261,9 +261,11 @@ LADDER = [
     # load, so the lift has it to build on; this ladder climbed it as a detour, from drills_advanced's policy and
     # rehearsing it forward, a fresh climb from drills_simple's): hold a stone dummy off the clay by its belt (A starts holding it), walk it to the goal
     # and at the ring's edge let it go out: the lift's second half, which drills_advanced's lift fails (the legs tip
-    # forward under the load). Dials: the weight full by difficulty 0.5 (carry_weight 0 -> 1, then clipped), the goal
-    # out from under the feet over 0.5-0.75 (carry_goal), at the edge from 0.75 on (drop episodes); the release help
-    # carried out only there, fading from full at 0.75 to none at 1 (hand_hold 4 -> 0), its DAgger label always
+    # forward under the load). Dials (each episode type's own difficulty): the weight full by difficulty 0.5
+    # (carry_weight 0 -> 1, then clipped); the release help carried out only in carry episodes, fading from full at
+    # 0.75 to none at 1 (hand_hold 4 -> 0), its DAgger label always. Since 2026-12-24 (the user's split) a carry
+    # episode always walks to the edge and lets go (walk-labelled), "hold" holds in place, and the goal dial
+    # (carry_goal -2 -> 2: out once the weight was full) is gone: walking was never learned under it
     dict(stage="carry", rehearse=["goto_opponent", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=40e6, gate=0.5, imitate=1.0,
          # carry_jolt (2026-12-20, the user's call: the holds well formed but fragile, a narrow stance): the dummy jolted
@@ -274,7 +276,7 @@ LADDER = [
          # lowered with difficulty toward B standing on the clay at 1 (pick_low 0 -> 1), apart from A past it (to 15 cm at
          # 1.5, training only); lift it and hold it there. The live policy at weight 0.48: no drop, holds 0.8-0.98 of it
          # from every height, never 3 cm up (no pass, as its carries)
-         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_goal=(-2.0, 2.0), carry_jolt=(-0.25, 1.0),
+         difficulty=dict(hand_hold=(4.0, 0.0), carry_weight=(0.0, 2.0), carry_jolt=(-0.25, 1.0),
                          pick_low=(0.0, 1.0))),
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",

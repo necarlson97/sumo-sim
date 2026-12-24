@@ -30,8 +30,13 @@ The start (from the carry check's reach and stability tests):
 A by a drawn tilt, resting on A's trunk; A leaned back to match, its pelvis set back from its feet until the pair's
 centre of mass at the episode's weight is over the middle of its soles (`_tilt_build`).
 
-**Two episode types** (2026-12-22): `carry` (all of the above) and `pickup` (`pick_low`): the tilt start lowered
-toward B standing on the clay, then lift it and hold it where it stood; see `pick_low`.
+**Three episode types** (2026-12-24, the user's split; `pickup` from 2026-12-22): `carry`, always to the ring's
+edge and let go there (a drop episode), walked under the walk label (`carry_walk_v`); `hold`, the same start held where
+it stands (the goal under A's feet); `pickup` (`pick_low`): the tilt start lowered toward B standing on the clay, then
+lift it and hold it where it stood. Until 2026-12-24 one `carry` type moved its goal out with a dial (`carry_goal`,
+from under the feet at difficulty 0.5 to the edge at 0.75) only once B was at full weight: the policy held B there but
+never walked (its walk command +0.02 a 0.28 m goal off, the type's difficulty stuck at 0.52-0.54 for 10M steps), and a
+walk forced on it dropped B within a second at every weight (runs/probe/lean_limit), a skill never learned light.
 
 Clean grips exist only where A is about B's size or bigger (carry check, KIN grid): tiny:tiny every
 spot; median:tiny 90-120 deg; median:median 105-135 deg with 10-20 cm press; none with a giant on
@@ -39,16 +44,16 @@ either side. So B is A's height and A's weight up to a BMI of `b_own_size` (Sumo
 at the gate): the stone dummy on the smaller side for heavy A's only. A pair with no clean trial keeps its least bad one, and a hand too far from the belt starts open (info
 "grips0" says how many held at the start).
 
-Dials (the ladder's carry rung maps difficulty onto them, the weight first, then the goal: `--dials
-carry_weight=0:2,carry_goal=-2:2,hand_hold=4:0`, each clipped to 0..1: the weight full at difficulty 0.5, the goal
-out over 0.5-0.75 and at the edge after, the release help fading from 0.75 to 1):
+Dials (the ladder's carry rung maps each type's difficulty onto them: `--dials carry_weight=0:2,hand_hold=4:0`,
+each clipped to 0..1: the weight full at difficulty 0.5, the release help fading from 0.75 to 1):
 
 - `carry_weight` (0..1): B's weight runs from `w_light` x its own to `w_cap` x the most the two
   grips can hold (`grip_share`). That is kept just below where the grips tear: two hands at
   `GripConfig.max_force_mawashi`, 1500 N each.
-- `carry_goal` (0..1): the goal spot (goto_facing's C_GOAL input, which the policy knows) runs
-  from under A's feet to the ring's edge, straight ahead along A's facing at the start. At 1 it is
-  `edge_in` m inside the bales, and the episode is a **drop**: at the spot (within `drop_r`), let go.
+- `carry_goal` (0..1; no longer on the rung, 1 by default): where a carry episode's goal spot (goto_facing's
+  C_GOAL input, which the policy knows) is, from under A's feet to the ring's edge, straight ahead along A's facing at
+  the start. At 1 it is `edge_in` m inside the bales, and the episode is a **drop**: at the spot (within `drop_r`),
+  let go. A hold or pickup episode's goal is under A's feet.
 - `carry_jolt` (0..1, on past 1 to ~1.6 at difficulty 1.5: difficulty.OVERSHOOT, training harder than the gate judges): the dummy jolts (2026-12-20: the holds came out well formed but fragile, a narrow stance
   only a still load allows): from 0.3-1.2 s in and every 0.5-2 s after, a shove (0.1-0.25 s) or a slower sway (1-3 s) on one of B's bodies, the
   force up to `jolt_shove` / `jolt_sway` x B's weight now at 1 (so light dummies jolt lightly), passed to A through
@@ -59,7 +64,8 @@ Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while c
 (apply_help, full, on the grip dims only); unhelped steps get the label alone. In a lean start, while
 carrying, the head and trunk's dims and the hip height are labelled toward the start's hold too (and the walk
 command toward standing at the goal: `lean_dims`, `lean_gait`), and the feet's yaw toward 0 on every other
-step (`foot_yaw_dims`), never carried out.
+step (`foot_yaw_dims`); in a carry episode, while carrying, the walk command toward the goal at `carry_walk_v`
+(slowing inside `walk_slow` of it, the turn the policy's): `carry_walk_dims`. None of them carried out.
 
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
@@ -127,7 +133,8 @@ class Carry(OpponentStage):
     # are never a drop here (B starts on them; setting it down again only loses the hold and the pay), anything else
     # touching is. info "lifted": B has been held as the hold judges it (carried >= 0.95, `hold_clear` up) at least once
     pick_low = 1.0
-    pick_share = 0.5                  # of the episodes
+    pick_share = 0.25                 # of the episodes
+    hold_share = 0.25                 # of the episodes ("hold": held where it stands; the rest "carry", to the edge)
     pick_gap = 0.15                   # m at pick_low 1.5
     w_light = 0.15                    # x B's own weight at carry_weight 0
     w_cap = 1.0                       # x B's own weight at carry_weight 1, if the grips allow
@@ -224,8 +231,8 @@ class Carry(OpponentStage):
     jolt_first = (0.3, 1.2)           # s to the first: inside the 1.5 s hold a pass needs, so every pass rides one
     jolt_gap = (0.5, 2.0)             # s between one's end and the next
     # help
-    action_help = {"carry": "imitate", "pickup": "imitate"}
-    label_types = ("carry", "pickup")
+    action_help = {"carry": "imitate", "pickup": "imitate", "hold": "imitate"}
+    label_types = ("carry", "pickup", "hold")
     # the lean labels (2026-12-23): in a lean-start carry, while carrying, the head and trunk's dims (head target,
     # head effort full, twist, gaze, pelvis pitch) and the hip height are labelled toward the start's own hold, and the
     # walk command toward standing while at the goal. The policy at the plateau folded its lumbar onto the stop in
@@ -242,9 +249,15 @@ class Carry(OpponentStage):
     # (2026-12-24): with the lean starts labelled, the same 5.6 Hz swing went on in pickups and non-lean carries
     # (hips' turning 0.165 / 0.122 rad sd; with the two dims frozen 0.024 / 0.016), runs/probe/lean_limit
     foot_yaw_dims = (25, 28)
+    # the walk label (2026-12-24, the user's call): in a carry episode, while carrying, the walk command (forward,
+    # left) asks the gait for `carry_walk_v` m/s toward the goal, slowing linearly inside `walk_slow` m of it; the
+    # turn stays the policy's. Over the lean's own walk label (lean_gait, standing at the goal)
+    carry_walk_dims = (32, 33)
+    carry_walk_v = 0.4                # m/s: the edge is 1.1-2.7 m from the start, <= 7 s of the 10
+    walk_slow = 0.3                   # m
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
     # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
-    label_weights = {"carry": 1.0}
+    label_weights = {"carry": 1.0, "hold": 1.0}
     # the head effort's label (the trunk chain's) with a wider trust region, `lean_effort_step` x IMITATE_STEP
     # (2026-12-23): every dim's noise sits at its floor (sigma 0.1), so a label moves a mean at most 0.025 an
     # update, while PPO's pull on it scales with 1/sigma. The head target followed its label (-1.27 -> -1.45 in a
@@ -258,7 +271,7 @@ class Carry(OpponentStage):
         self.cmd_world = {}
 
     def episode_types(self):
-        return {"carry": 1.0 - self.pick_share, "pickup": self.pick_share}
+        return {"carry": 1.0 - self.pick_share - self.hold_share, "pickup": self.pick_share, "hold": self.hold_share}
 
     # ------------------------------------------------------------------ the start
     def reset(self, env, rng):
@@ -350,7 +363,7 @@ class Carry(OpponentStage):
         b_ = float(p0 @ u)
         s = -b_ + np.sqrt(max(b_ * b_ - (float(p0 @ p0) - R * R), 0.0))
         edge = p0 + s * u
-        f = 0.0 if self._pick_ep else float(clip(self.carry_goal, 0.0, 1.0))
+        f = float(clip(self.carry_goal, 0.0, 1.0)) if self.ep_type == "carry" else 0.0
         self._drop = f >= 1.0 - 1e-6
         self._goal = p0 + f * (edge - p0)
         self._face = u.copy()
@@ -844,9 +857,21 @@ class Carry(OpponentStage):
             if self._goal_dist(env) <= self.goal_r:
                 dims += list(self.lean_gait)
             prior[dims] = self._lean_hold[dims]
+        if self.ep_type == "carry" and not self._released:
+            prior[list(self.carry_walk_dims)] = self._walk_label(env)
         yaw = list(self.foot_yaw_dims)
         prior[yaw] = np.where(np.isnan(prior[yaw]), 0.0, prior[yaw])
         return prior
+
+    def _walk_label(self, env) -> np.ndarray:
+        """The walk command (forward, left) asking A's gait for `carry_walk_v` toward the goal (heading frame),
+        slowing inside `walk_slow`."""
+        A, d = env.me, env.data
+        _, Rh, _ = A.heading(d)
+        g = (np.array([*self._goal, 0.0]) - d.xpos[A.b["pelvis"]]) @ Rh
+        dist = float(norm(g[:2]))
+        v = g[:2] / max(dist, 1e-6) * self.carry_walk_v * min(1.0, dist / self.walk_slow)
+        return np.asarray(A.gait.command_for(v, A.k), dtype=float)[:2]
 
     def imitation(self, env, prior, out):
         """Stage.imitation, but clipped to A's own action caps (the lean's head target sits past -1,
