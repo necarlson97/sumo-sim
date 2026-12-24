@@ -497,7 +497,8 @@ def hide_far_eye(img, art, at, anchor, M, eyes, eye_marks, lines=None, scale=1.0
     three-quarter nose faces; flipped art arrives flipped), carried on up from its top row and down from its bottom,
     and the far eye is the one further toward that side. A far eye whose reach that way passes the drawing's next line
     out past it (`lines`, drawing units, `scale` image px each: the face's outline) by FAR_EYE_HIDE is hidden whole: a head turned so
-    far that the nose meets its own outline hides the far eye behind the bridge (crossed, stargazing)."""
+    far that the nose meets its own outline hides the far eye behind the bridge (crossed, stargazing). One drawn
+    partly off the head (the gyoji's hold_up) is left to the portrait's clip to the figure."""
     if not eye_marks or len(eyes) != 2:
         return
     a = art[..., 3]
@@ -541,20 +542,30 @@ def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink
     brow_look), its inner end at the bridge's top, running out. The nose's white shape (drawn under its lines on the
     sheet) is painted in `skin` (an image, the skin with its grain), covering the eyes where it overlaps them."""
     import ukiyoe_faces as uf
-    if len(eyes) != 2:
+    # one eye (a face turned nearly side on, the far eye hidden behind the nose) needs the nose box: the nose a
+    # three-quarter one in it, turned away from the eye, and the one brow over that eye
+    one = len(eyes) == 1 and box is not None
+    if len(eyes) != 2 and not one:
         return
     pose, build = dr.name.rsplit("_", 1) if "_" in dr.name else (dr.name, "median")
     build = build if build in uf.BUILD else "median"
-    e0, e1 = eyes[0][0], eyes[1][0]
-    ex = (e1 - e0) / (np.linalg.norm(e1 - e0) + 1e-9)
-    ey = np.array([-ex[1], ex[0]])
-    mid = (e0 + e1) / 2
     eye_h = np.mean([np.linalg.norm(o[3] - o[0]) for o in eyes]) * EYE_SCALE    # painted half height
-    top = mid - ey * eye_h * NOSE_TOP                                          # the bridge's top
-    hc, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
-    turn = float((mid - hc * scale) @ ex) / (R * scale)
+    if one:
+        ex = (box[1] - box[2]) / (np.linalg.norm(box[1] - box[2]) + 1e-9)      # the box's own axes
+        ey = np.array([-ex[1], ex[0]])
+        eye_side = 1 if float((eyes[0][0] - box[0]) @ ex) > 0 else -1         # the eye's side of the nose
+        turn = -eye_side                                                       # the face looks past the nose
+        top = box[0]
+    else:
+        e0, e1 = eyes[0][0], eyes[1][0]
+        ex = (e1 - e0) / (np.linalg.norm(e1 - e0) + 1e-9)
+        ey = np.array([-ex[1], ex[0]])
+        mid = (e0 + e1) / 2
+        top = mid - ey * eye_h * NOSE_TOP                                      # the bridge's top
+        hc, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
+        turn = float((mid - hc * scale) @ ex) / (R * scale)
     if mouth is not None or box is not None:
-        angle = NOSE_FORCE or POSE_NOSE.get(pose) or ("tq" if abs(turn) > NOSE_TURN else "fr")
+        angle = NOSE_FORCE or POSE_NOSE.get(pose) or ("tq" if one or abs(turn) > NOSE_TURN else "fr")
         got = uf.nose_art(build, angle, nose_set=colours.get("nose"))
         if got is not None:
             art, res, (tx, ty, h), (bx, by) = got      # art px: the bridge's top, the base's centre; page units: height
@@ -564,7 +575,7 @@ def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink
             # the drawing's nose box: the sheet's box (the whole art) laid on it, the nose as drawn in its box
             AH, AW = art.shape[:2]
             M = np.stack([(box[1] - box[2]) / AW, (box[3] - box[4]) / AH], 1)     # art px -> image px
-            if angle != "fr":
+            if angle != "fr" and not one:
                 hide_far_eye(img, art, box[0], np.array([AW / 2, AH / 2]), M, eyes, eye_marks, lines, scale)
             paint_feature(img, art, np.array([box[0], box[0] + M[:, 0] / 2, box[0] - M[:, 0] / 2, box[0] + M[:, 1] / 2,
                                               box[0] - M[:, 1] / 2]), (1.0, 1.0), 1.0, ink, 1.0, (AW / 2, AH / 2), skin)
@@ -592,6 +603,8 @@ def nose_and_brows(img, dr, lines, joints, pad, eyes, mouth, colours, scale, ink
     for i, o in enumerate(eyes):
         w = 2 * float(np.linalg.norm(o[1] - o[0])) * EYE_SCALE
         side = 1 if i == 1 else -1
+        if one:
+            side, i = eye_side, (1 if eye_side > 0 else 2)     # its own side's brow, no cock
         # never down over the eye: a brow whose body runs further below its inner end than BROW_DIP eye half
         # heights (a worried one, inner end up) is lifted by the rest
         lift = max(0.0, drop * BROW_W * w / bw - BROW_DIP * eye_h)
@@ -2083,6 +2096,8 @@ def render(dr: Drawing, skin_pts: Skin, pose, colours: dict, scale: float, rng, 
                 i += len(p)
             m = np.asarray(cov) > 0
             img[m] = before[m]
+        off = (lab == bgc) & (np.asarray(ink) < 100)    # off the figure (a far eye's brow past the head): goes
+        img[off] = before[off]
     else:
         c, R = head_circle(lines, joints["spine"][-1] + pad, joints["spine"][-2] + pad)
         paint_face(img, face_layers(colours["eyes"], colours["mouth"]), c * scale, R * scale, FACE_YAW, FACE_PITCH,
