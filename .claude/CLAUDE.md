@@ -849,7 +849,8 @@ The crowd banzuke, `res://ukiyoe_crowd.tscn` (`ukiyoe_crowd.gd`) `-- [--seed=N] 
 `head` circles and `chin`s), heads and faces never covered (placed front to back), printed as the portraits on one sheet (`print_u`; figures
 through `ukiyoe_figure.gdshader` at `page_at`) over a #cedbcf panel (`ukiyoe_bg.gdshader` `sky_rect` / `sky_pigment`), a
 stable-tinted kanji stamp on each shoulder (`ukiyoe_stamp.gd`, shared with the portrait's seal) and the stamps with bold
-stacked English in two strips (the upper half of the heads' names on top, the rest along the bottom, English over the stamps; each strip in rank order); the
+stacked English in two strips (the upper half of the heads' names on top, the rest along the bottom, English over the stamps; each strip in rank order), today's top four gyoji
+off its corners facing in (`CORNERS`: seats 0 / 1 front right / left, 2 / 3 back; each in their seat's pose, `ukiyoe.py GYOJI_SEAT_POSES`, robe patterned, the back two slid in behind the crowd until their head would be covered, the front two in front of it until they would cover a head or stamp, grey name stamps at the strips' ends by corner); the
 page lightly inked (figures washed toward grey and the paper, `WASH` / `WASH_GREY`, paper and panel washed to match);
 alone it hangs as a scroll (`--flat`: not).
 

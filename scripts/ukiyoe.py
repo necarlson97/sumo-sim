@@ -146,9 +146,14 @@ HEIGHT_TOL = 0.03       # warn when a figure's measured height is off what it sh
 # once at GYOJI_CM, no body fitting. Seeds: cyan the robe, blue its secondary shade (the viewer's pattern colour,
 # gyoji.robe_shades), orange skin, red the gunbai, black hair (an eboshi); a region with no seed is robe
 GYOJI_DIR = "gyoji"
-GYOJI_POSE = "hold_forward"   # the default (--gyoji without --drawing)
+GYOJI_POSE = "hold_forward"   # the default (--gyoji without --drawing), and any seat's whose pose isn't drawn yet
+# the top four's poses by seat (the export's, without --drawing): each stands off a corner of the crowd banzuke
+# (ukiyoe_crowd.gd CORNERS: seat 0 front right, 1 front left, 2 back right, 3 back left), mirrored there to face in
+GYOJI_SEAT_POSES = ["hold_forward", "start_wide", "hold_up", "start_horizontal"]
+GYOJI_FACING: dict[str, int] = {}     # a pose's facing (-1 screen left, 1 right), where the figure's reach misleads
 GYOJI_CM = 168.0              # every gyoji's standing height
-GYOJI_STAND = {"hold_forward": 1.0}    # POSE_STAND for gyoji poses
+GYOJI_STAND = {"hold_forward": 1.0, "start_wide": 0.70, "hold_up": 0.79, "start_horizontal": 0.74}   # POSE_STAND for gyoji poses (crouches: by
+# their cranium against hold_forward's, drawn at one head size)
 GYOJI_NOSE = "thin"           # every gyoji's nose set (ukiyoe_faces.py)
 SLIVER = 3                    # px: an unseeded region no wider than twice this may take its neighbours' material
 POCKET_CM2 = 12.0             # a gyoji's unseeded region smaller than this takes the material it borders most
@@ -2357,30 +2362,48 @@ def pick_gyoji(spec: str) -> list[dict]:
     return [gyoji_entry(g, seat.get(g["id"], -1)) for g in chosen]
 
 
-def export_gyoji(args, pose: str) -> None:
+def gyoji_pose_for(seat: int) -> str:
+    """The seat's pose (GYOJI_SEAT_POSES), GYOJI_POSE where none is set or its drawing isn't pulled yet."""
+    pose = GYOJI_SEAT_POSES[seat] if 0 <= seat < len(GYOJI_SEAT_POSES) else GYOJI_POSE
+    if not os.path.exists(os.path.join(SRC, GYOJI_DIR, pose + ".svg")):
+        print(f"  ! gyoji/{pose} not drawn yet (or not pulled): seat {seat} in {GYOJI_POSE}")
+        return GYOJI_POSE
+    return pose
+
+
+def export_gyoji(args, pose: str | None) -> None:
     """--export --gyoji: data/ukiyoe/gyoji/<id>.png (clear background, as the wrestlers' export), <id>_robe.png (the
     main robe block, lines taken out: where ukiyoe_figure.gdshader lays the rank's pattern) and meta.json
-    (canvas as data/ukiyoe/meta.json's; per gyoji the pose, seat, height, the figure's box, head and chin)."""
+    (canvas as data/ukiyoe/meta.json's; per gyoji the pose, seat, height, the figure's box, head and chin, and
+    "faces": -1 screen left, 1 right, GYOJI_FACING's or the way the figure reaches past its head). pose: everyone's,
+    else each seat's (gyoji_pose_for)."""
     os.makedirs(GYOJI_EXPORT, exist_ok=True)
     cv = canvas(args.size, args.scale)
-    P = load_gyoji(pose, args.scale, verbose=False)
+    loaded: dict = {}
     path = os.path.join(GYOJI_EXPORT, "meta.json")
     meta = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
     meta.update({"size": list(cv["size"]), "px_per_cm": cv["px_cm"], "ground": cv["ground"]})
     meta.setdefault("gyoji", {})
     for g in pick_gyoji(args.gyoji):
+        g_pose = pose or gyoji_pose_for(g["seat"])
+        if g_pose not in loaded:
+            loaded[g_pose] = load_gyoji(g_pose, args.scale, verbose=False)
         masks: dict = {}
-        img, v, got, problems, head = portrait(g, P, cv, None, args.lines, alpha=True, whole=True, masks=masks)
+        img, v, got, problems, head = portrait(g, loaded[g_pose], cv, None, args.lines, alpha=True, whole=True,
+                                               masks=masks)
         img.save(os.path.join(GYOJI_EXPORT, f"{g['id']}.png"), optimize=True)
         if "robe" in masks:                             # where the viewer lays the rank's robe pattern
             masks["robe"].save(os.path.join(GYOJI_EXPORT, f"{g['id']}_robe.png"), optimize=True)
         x0 = (img.size[0] - cv["size"][0]) // 2
         a = np.asarray(img)[..., 3]
         cols, rows = np.where(a.max(0) > 128)[0], np.where(a.max(1) > 128)[0]
-        meta["gyoji"][g["id"]] = {"pose": pose, "seat": g["seat"], "stands_cm": round(got, 1), "frame": [x0, 0],
-                                  "figure": [int(cols.min()) - x0, int(rows.min()), int(cols.max()) - x0, int(rows.max())],
+        fig = [int(cols.min()) - x0, int(rows.min()), int(cols.max()) - x0, int(rows.max())]
+        faces = GYOJI_FACING.get(g_pose, -1 if head[0] > (fig[0] + fig[2]) / 2 else 1)
+        meta["gyoji"][g["id"]] = {"pose": g_pose, "seat": g["seat"], "stands_cm": round(got, 1), "frame": [x0, 0],
+                                  "figure": fig, "faces": faces,
                                   "head": [round(q, 1) for q in head[:3]], "chin": [round(q, 1) for q in head[3:]]}
-        print(f"  {g['id']:<18} seat {g['seat']:>2}  stands {got:5.1f} cm" + "".join(f"\n    ! {p}" for p in problems))
+        print(f"  {g['id']:<18} seat {g['seat']:>2}  {g_pose}, faces {'left' if faces < 0 else 'right'}, stands "
+              f"{got:5.1f} cm" + "".join(f"\n    ! {p}" for p in problems))
     meta["gyoji"] = dict(sorted(meta["gyoji"].items()))
     json.dump(meta, open(path, "w", encoding="utf-8"), indent=1)
     print("wrote", os.path.relpath(GYOJI_EXPORT, ROOT))
@@ -2574,7 +2597,10 @@ def main() -> None:
     if args.gyoji:
         gyoji_pose = GYOJI_POSE if args.drawing == ap.get_default("drawing") else args.drawing.removeprefix("gyoji/")
     if args.export:
-        export_gyoji(args, gyoji_pose) if gyoji_pose else export(args)
+        if args.gyoji:          # each seat's own pose unless --drawing names one
+            export_gyoji(args, None if args.drawing == ap.get_default("drawing") else gyoji_pose)
+        else:
+            export(args)
         return
     pose = args.drawing
     out = os.path.join(OUT, GYOJI_DIR, gyoji_pose) if gyoji_pose else os.path.join(OUT, pose)

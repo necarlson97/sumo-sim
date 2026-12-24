@@ -230,7 +230,7 @@ The layers, bottom up, as a print's blocks:
 `godot_viewer/ukiyoe_crowd.gd` (`res://ukiyoe_crowd.tscn -- [--seed=N] [--per-row=N] [--flat]
 [--shot=F:\abs\out.png]`, F3 "Ukiyo-e crowd banzuke"; N / B step the seed) packs the whole roster into one
 mass, after the Meiji group prints of a banzuke, from the portraits' exported pictures, so everyone stands in
-their personality's pose: rows of `per_row` (6) in rank order, the top ranks in the front row at the bottom,
+their personality's pose: rows of `per_row` (5) in rank order, the top ranks in the front row at the bottom,
 each row back `ROW_STEP` of a figure higher and `DEPTH_SHRINK` smaller, odd rows half a slot over, every spot
 jittered (`JITTER`, the seed). Bodies hide each other, heads never do: figures are placed front to back, each
 spot tried until its head (meta.json's circle and the face below it: out to `HEAD_GUARD` radii from the line from the circle's centre to the chin, at most `CHIN_MAX` 1.7 radii long, as a salt pose's ray misses the jaw) and its name stamp land where no
@@ -238,6 +238,20 @@ figure already placed reaches (a coarse mask of their alpha, `GRID` px cells; a 
 then drawn back to front. The mass is laid out a figure wider each side, so the edge figures stay whole, and
 the page cropped round it. (A Python spike, `scripts/ukiyoe_crowd.py`, made it as a still until 2026-12-16;
 git history.)
+
+**The gyoji** (`gyoji_figures`, `_place_gyoji`): today's top four (their exports, `ukiyoe.py --gyoji top --export`,
+each in their seat's pose, `GYOJI_SEAT_POSES`; front right `hold_forward`, front left `start_wide`, back right `hold_up`, back left `start_horizontal`; the crouches drawn at one head size, `GYOJI_STAND`) stand off the
+crowd's corners, beside it rather than over or under it (`CORNERS`, by seat: 0 front right, 1 front left, 2 back
+right, 3 back left). The front two stand on the front row's ground at full size; the back two have their head's
+guard level with the top heads and are as small as the row they stand by. Each faces in (meta.json's `faces`, from
+which way the figure reaches past its head, or `GYOJI_FACING`; mirrored when drawn the other way) and slides in
+over the crowd's edge at their height (at most `GYOJI_TUCK`, half their width), printed with their rank's robe
+pattern as on their portrait: the back two behind the crowd, as far as their head and shoulder stamp stay clear of
+it; the front two in front of it, as far as their body leaves every wrestler's head and stamp clear. Their name
+stamps carry the given name alone (`given_kanji`: 木村 / 式守 left off, `GYOJI_HOUSES`; the English keeps the house),
+a pale grey with charcoal kanji (`GYOJI_STAMP`, `GYOJI_KANJI`), on the shoulder and at the
+strips' ends as they stand: the back two's at the ends of the top strip, the front two's of the bottom, each on its
+own side. The strips span the page (crowd and gyoji), each spreading its names evenly across it.
 
 Printed as the portraits are, as one sheet (one seed, and `print_u` in `ukiyoe_print.gdshaderinc` keeps one
 grain over the page, the figures' as on their portraits at `FIG_K` 0.6 page px per portrait px): the paper, and
@@ -248,7 +262,9 @@ opaque pigment (`sky_pigment`: a pale green-blue can't print as a see-through in
 `ukiyoe_figure.gdshader` at its place on the page (`page_at`), so the thinning, grain, warp, bitten edge and
 veil (the panel and the figures behind faintly through) are the portraits'. The page is lightly inked: the
 figures washed out (the shader's `wash_grey` `WASH_GREY` toward each colour's own grey, then `wash` `WASH` toward
-the paper, 35%; the dark lines 0.6 as much; the shader's deepening, each colour printed over itself, washed alike),
+the paper, 35%; the dark lines 0.6 as much; the shader's deepening, each colour printed over itself, washed alike;
+then the look pass's top-to-foot gradient laid on again over each figure's height, `REGRADE` of it, since the wash
+flattens the one printed in; the flush toward hands and feet is only the printed one, washed),
 the paper (`PAPER_WASH`) greyer and lighter to match, and the panel (`PANEL_WASH`) as saturated and a little lighter (OKLab
 lightness ~0.87), a pale sage the figures stand off.
 
@@ -325,7 +341,8 @@ held out). `scripts\ukiyoe.py --gyoji top|all|ID,.. [--drawing POSE]` draws them
 (sheet, check image); `top` is today's four most senior (canon today, `sumo/gyoji.py active`), as the banzukes show.
 With `--export` they go to `data/ukiyoe/gyoji/<id>.png` and its `meta.json` (the wrestlers' canvas and scale; per gyoji
 pose, seat, height, figure box, head and chin) and `<id>_robe.png` (the main robe block, the lines over it cut out),
-for the portraits and the crowd sheet's edges.
+for the portraits and the crowd sheet's corners. Without `--drawing` the export puts each in their seat's pose
+(`GYOJI_SEAT_POSES`, `hold_forward` where a pose isn't drawn yet), and records which way it faces (`faces`).
 
 In Godot `UkiyoePortrait.setup("gyoji:" + id)` is a gyoji's portrait (`res://ukiyoe_lab.tscn -- --gyoji[=ID,..]`):
 their name and kanji seal, a sky in their robe's hue, no symbol, and **the robe pattern of the rank they hold today**,

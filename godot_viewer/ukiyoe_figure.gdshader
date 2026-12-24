@@ -37,11 +37,14 @@ const float WASH_LINES = 0.6;
 uniform sampler2D robe_mask : hint_default_black, filter_linear;
 uniform float robe_px_m = 645.0;    // print px a metre (meta.json px_per_cm x 100)
 uniform vec2 robe_span = vec2(0.0, 1.0);    // UV.y of the figure's top and bottom: the pattern's colour top to bottom
+uniform float regrade = 0.0;        // the look pass's gradient laid on again after the wash (which flattens the one
+                                    // printed in), this share of it, over robe_span; the dark lines left out
 
 // sRGB `c` deepened as the replay's look pass deepens a figure `t` of the way down it (look.gdshaderinc
-// look_gradient_at), as ukiyoe.py's look_grade prints the robe under it: robe_span is the printed figure's top and foot
-vec3 look_down(vec3 c, float t) {
-	float k = look_grad_k * pow(clamp(t, 0.0, 1.0), look_grad.w);
+// look_gradient_at), as ukiyoe.py's look_grade prints the robe under it: robe_span is the printed figure's top and foot;
+// `amt` of the way
+vec3 look_down(vec3 c, float t, float amt) {
+	float k = amt * look_grad_k * pow(clamp(t, 0.0, 1.0), look_grad.w);
 	if (k <= 0.0) {
 		return c;
 	}
@@ -63,7 +66,7 @@ vec4 robe_flat(vec2 p, float y) {
 	float d = robe_sdf(uv, 0.0, 0.5 * robe_stroke / robe_cell, which);
 	float t = clamp((y - robe_span.x) / max(robe_span.y - robe_span.x, 1e-4), 0.0, 1.0);
 	vec3 col = mix(robe_pat_top, robe_pat_bottom, t) + (robe_pat_alt - robe_pat_top) * which;
-	return vec4(look_down(col, t), clamp(0.5 - d / max(px, 1e-5), 0.0, 1.0));
+	return vec4(look_down(col, t, 1.0), clamp(0.5 - d / max(px, 1e-5), 0.0, 1.0));
 }
 
 varying vec4 modulate;
@@ -110,6 +113,10 @@ void fragment() {
 		float k = mix(WASH_LINES, 1.0, smoothstep(0.08, 0.3, lum));
 		pig = mix(pig, vec3(dot(pig, vec3(0.2126, 0.7152, 0.0722))), wash_grey * k);
 		pig = mix(pig, paper_lin, wash * k);
+	}
+	if (regrade > 0.0) {
+		float t = clamp((UV.y - robe_span.x) / max(robe_span.y - robe_span.x, 1e-4), 0.0, 1.0);
+		pig = up_lin(look_down(up_srgb(pig), t, regrade * smoothstep(0.08, 0.3, lum)));
 	}
 	// each colour printed over itself once more (the portraits were tuned with this deepening), washed as well
 	vec4 deep = texture(TEXTURE, UV);
