@@ -29,7 +29,7 @@
   "--dials",
   "hand_hold=4.0:0.0,carry_weight=0.0:2.0,carry_goal=-2.0:2.0,carry_jolt=-0.25:1.0,pick_low=0.0:1.0,body=0.5:1.0",
   "--difficulty",
-  "0.28",
+  "0.41",
   "--difficulty-up",
   "0.5",
   "--difficulty-down",
@@ -217,8 +217,8 @@
   "run": "6b8ebb912e125abb"
  },
  "digest": {
-  "policy": "5d2d6a115b46bcd2",
-  "normalizer": "2785585203add898",
+  "policy": "f2e054a071b70ff8",
+  "normalizer": "95979cf61bc78f81",
   "timesteps": 2527660704
  }
 }

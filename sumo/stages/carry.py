@@ -58,7 +58,8 @@ Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while c
 (open) once A is at the edge goal in a drop episode. At hand-hold > 0 the release is carried out
 (apply_help, full, on the grip dims only); unhelped steps get the label alone. In a lean start, while
 carrying, the head and trunk's dims and the hip height are labelled toward the start's hold too (and the walk
-command toward standing at the goal: `lean_dims`, `lean_gait`), never carried out.
+command toward standing at the goal: `lean_dims`, `lean_gait`), and the feet's yaw toward 0 on every other
+step (`foot_yaw_dims`), never carried out.
 
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
@@ -237,6 +238,10 @@ class Carry(OpponentStage):
     # 0.165 -> 0.018 rad sd, and given back to the policy they had cost the held lean (carried 0.99 -> 0.96 / 0.94 -> 0.86)
     lean_dims = (12, 13, 14, 19, 22, 23, 24, 25, 28, 31, 35)
     lean_gait = (32, 33, 34)
+    # ... and the feet's yaw labelled 0 (no turn past the gait's own) on every other carry and pickup step
+    # (2026-12-24): with the lean starts labelled, the same 5.6 Hz swing went on in pickups and non-lean carries
+    # (hips' turning 0.165 / 0.122 rad sd; with the two dims frozen 0.024 / 0.016), runs/probe/lean_limit
+    foot_yaw_dims = (25, 28)
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
     # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
     label_weights = {"carry": 1.0}
@@ -839,6 +844,8 @@ class Carry(OpponentStage):
             if self._goal_dist(env) <= self.goal_r:
                 dims += list(self.lean_gait)
             prior[dims] = self._lean_hold[dims]
+        yaw = list(self.foot_yaw_dims)
+        prior[yaw] = np.where(np.isnan(prior[yaw]), 0.0, prior[yaw])
         return prior
 
     def imitation(self, env, prior, out):
@@ -858,9 +865,12 @@ class Carry(OpponentStage):
         self.steering = 0.0
         prior = self._grip_prior(env, a)
         k = self.hand_hold_level(env.t)
-        if k > 0.0 and self._released:          # the help carries out the release alone
+        if k > 0.0 and self._released:          # the help carries out the release alone (the grips)
             self._helped = True
-            return self.apply_help(env, a, prior, 1.0, full=True, src="letgo")
+            from ..wrestler import A_GRIP
+            grips = np.full_like(prior, np.nan)
+            grips[A_GRIP] = prior[A_GRIP]
+            return self.apply_help(env, a, grips, 1.0, full=True, src="letgo")
         self.label_help(env, a, prior, "letgo" if self._released else "grip")
         return a
 
