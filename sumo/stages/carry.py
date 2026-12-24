@@ -81,6 +81,9 @@ Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
   the pair tipping past A's soles costs the step it happens, and is paid back when a step catches it;
 - goal: potential shaping on the distance to the goal (as goto_facing), plus `at_weight` near it, times
   the carried share cubed (standing at the goal with B resting on the clay pays nothing for it).
+- progress (a carry episode, until the release): carried, lift and belly times the pelvis's mean speed toward
+  the goal over the walk label's asked speed (0..1, `prog_tau`; 1 at the goal), so a carry that stands keeps only
+  alive and head.
 
 Endings:
 
@@ -92,7 +95,7 @@ Endings:
   (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
   goal it counts as dropped.
 - Success (task_ok): drop episodes, B out. Otherwise A holds B off the clay within `goal_r` of the
-  goal for `hold_s` s unbroken (the carried share's mean over `hold_mean_s` over 0.95, and B's lowest point's
+  goal for `hold_s` s unbroken (a hold episode `hold_s_types`' 5 s) (the carried share's mean over `hold_mean_s` over 0.95, and B's lowest point's
   mean over the same window at least `hold_clear` off the clay), which then cuts the episode early (training only).
 
 A rung since 2026-12-20 (scripts/ladder.py): a detour below drills_advanced, rehearsing it forward."""
@@ -214,6 +217,9 @@ class Carry(OpponentStage):
                                       # then its feet down only cut the carried pay, so getting it back up pays
     goal_r = 0.2                      # m: at the goal
     hold_s = 1.5                      # s held there: success
+    # per episode type, over hold_s (2026-12-24, the user's call): 1.5 s judged a hold that was still coming apart
+    # (the forced walks' B took 2-3 s to swing out of the hands; the jolts land any time)
+    hold_s_types = {"hold": 5.0}
     hold_mean_s = 0.25                # s: the hold judges the carried share's running mean over this long
                                       # (one step's dip under 0.95 from exploration noise restarted it, 2026-12-21)
     hold_clear = 0.03                 # m: B's lowest point's mean over hold_mean_s, at least (0 until 2026-12-21: B
@@ -255,6 +261,13 @@ class Carry(OpponentStage):
     carry_walk_dims = (32, 33)
     carry_walk_v = 0.4                # m/s: the edge is 1.1-2.7 m from the start, <= 7 s of the 10
     walk_slow = 0.3                   # m
+    # carry's hold pays by progress (2026-12-24, the user's call): in a carry episode, until the release, the carried,
+    # lift and belly pays scale by the speed A's pelvis makes toward the goal over the walk label's asked speed (its
+    # mean over `prog_tau` s, 0..1; 1 once the asked speed is under `prog_v0`, at the goal). Standing with B paid ~1.4 a
+    # step for all 10 s, a drop forfeited the rest: after one chunk of the split the policy asked 0.05 forward
+    # against the label's 0.67 and stood every episode out (runs/probe/lean_limit, 14:00)
+    prog_tau = 0.5                    # s
+    prog_v0 = 0.05                    # m/s
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
     # effort -0.19 -> -0.12 against the label's +1 and the lumbar still folded in 8 of 12 lean starts
     label_weights = {"carry": 1.0, "hold": 1.0}
@@ -306,6 +319,7 @@ class Carry(OpponentStage):
         # B starts this far off the clay: its weight shared by the two grips' springs, plus b_clear
         self._clear = self.b_clear + 0.5 * self._w * mb * 9.81 / (float(hold[1]) / float(hold[3]))
         self._low_t = 0.0
+        self._prog, self._prog_d = 0.0, None   # carry's progress (mean speed toward the goal, m/s), last distance
         self._feet = None                 # the last drop_dwell s of the share of B's weight on its feet (a ring)
         self._feet_i = 0
         self._jolt = None                 # (body, force N, s left)
@@ -863,6 +877,22 @@ class Carry(OpponentStage):
         prior[yaw] = np.where(np.isnan(prior[yaw]), 0.0, prior[yaw])
         return prior
 
+    def _hold_s(self) -> float:
+        return float(self.hold_s_types.get(self.ep_type, self.hold_s))
+
+    def _progress(self, env, dist: float) -> float:
+        """Carry's hold pays' factor (see `prog_tau`): 1 outside a carry episode, after the release or at the goal."""
+        if self.ep_type != "carry":
+            return 1.0
+        if self._prog_d is not None:
+            a = min(1.0, env.dt / self.prog_tau)
+            self._prog += a * ((self._prog_d - dist) / env.dt - self._prog)
+        self._prog_d = dist
+        ask = self.carry_walk_v * min(1.0, dist / self.walk_slow)
+        if self._released or ask < self.prog_v0:
+            return 1.0
+        return float(clip(self._prog / ask, 0.0, 1.0))
+
     def _walk_label(self, env) -> np.ndarray:
         """The walk command (forward, left) asking A's gait for `carry_walk_v` toward the goal (heading frame),
         slowing inside `walk_slow`."""
@@ -1015,7 +1045,7 @@ class Carry(OpponentStage):
                 "carry": {"b_kg": round(self._mb, 1), "w": round(self._w, 3), "mark": 0.95,
                           "drop_share": self.drop_share, "drop_dwell": self.drop_dwell,
                           "goal": [round(float(v), 4) for v in self._goal[:2]], "goal_r": self.goal_r,
-                          "hold_s": self.hold_s, "hold_mean_s": self.hold_mean_s, "hold_clear": self.hold_clear,
+                          "hold_s": self._hold_s(), "hold_mean_s": self.hold_mean_s, "hold_clear": self.hold_clear,
                           "drop": bool(self._drop), "belly_cap": self.belly_cap}}
 
     def help_row(self, env):
@@ -1035,7 +1065,7 @@ class Carry(OpponentStage):
                     if self.legs_ground else (0.0, None))
         bal = self._balance(env, borne, mine=True)
         hull = _hull(bal["corners"])
-        held = 1.0 if self._ok else min(self._held_t / self.hold_s, 1.0)
+        held = 1.0 if self._ok else min(self._held_t / self._hold_s(), 1.0)
         return {"carry": [carried, carried, 0.0, 0.0],
                 "kg": [round(borne / 9.81, 1), round(min(self._low_t / self.drop_dwell, 1.0), 3)],
                 "hold": [round(self._carr_mean, 3), round(held, 3)],
@@ -1058,11 +1088,14 @@ class Carry(OpponentStage):
         b_low = max(0.0, min(geom_low(env.model, d, g) for g in B.geoms))
         lift = float(clip(b_low / self.lift_h, 0.0, 1.0))
         c3 = carried ** 3
+        prog = self._progress(env, dist)
+        info["progress"] = prog
         belly = self._on_trunk(env, set(np.asarray(B.geoms).tolist())) / max(weight, 1e-6)
-        t["belly"] = self.belly_pay * float(clip(belly / self.belly_cap, 0.0, 1.0)) * c3
-        r = (self.alive + self.bal_weight * bal + self.head_weight * head + self.carry_pay * c3
-             + self.lift_pay * lift + self.at_weight * at * c3 + shaping + t["belly"])
-        t["carried"], t["lift"], t["at_goal"], t["shaping"] = self.carry_pay * c3, self.lift_pay * lift, self.at_weight * at * c3, shaping
+        t["belly"] = self.belly_pay * float(clip(belly / self.belly_cap, 0.0, 1.0)) * c3 * prog
+        t["carried"], t["lift"] = self.carry_pay * c3 * prog, self.lift_pay * lift * prog
+        t["at_goal"], t["shaping"] = self.at_weight * at * c3, shaping
+        r = (self.alive + self.bal_weight * bal + self.head_weight * head + t["carried"] + t["lift"] + t["at_goal"]
+             + shaping + t["belly"])
         k = self._pair_xcom(env, borne)
         t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
         info["pair_xcom"] = k
@@ -1090,7 +1123,7 @@ class Carry(OpponentStage):
         if (self._ok_t is None and dist <= self.goal_r and carr_mean > 0.95 and self._low_mean >= self.hold_clear
                 and not self._drop):
             self._held_t += env.dt
-            if self._held_t >= self.hold_s:
+            if self._held_t >= self._hold_s():
                 self._ok, self._ok_t = True, env.t
         elif self._ok_t is None:
             self._held_t = 0.0
