@@ -230,6 +230,10 @@ def run_watched(cmd: list[str], run_dir: str, stall_s: float = STALL_S, poll: fl
     if sys.platform != "win32":
         popen.setdefault("start_new_session", True)    # killpg takes the workers too
     proc = subprocess.Popen(cmd, **popen)
+    # the newest beat seen so far, kept across polls: a read can fail (on Windows, open while train.py's
+    # os.replace swaps the file in) and that must not count as "never beat". 2026-12-24 21:49: one failed read
+    # 122 min into a healthy carry chunk took its age from the launch and killed it.
+    seen = None
     try:
         while True:
             try:
@@ -240,13 +244,19 @@ def run_watched(cmd: list[str], run_dir: str, stall_s: float = STALL_S, poll: fl
             if on_poll:
                 on_poll()
             b = read_beat(run_dir)
-            fresh = b if b and b.get("pid") is not None and float(b["t"]) >= t0 - 5 else None
-            last = float(fresh["t"]) if fresh else t0
-            age = time.time() - last
+            if b and b.get("pid") is not None and float(b["t"]) >= t0 - 5 and \
+                    (seen is None or float(b["t"]) >= float(seen["t"])):
+                seen = b
+            age = time.time() - (float(seen["t"]) if seen else t0)
             if age > stall_s:
                 time.sleep(2)                  # (a dump the stall's own watchdog may be writing)
+                b = read_beat(run_dir)         # one last look: a beat may have just landed
+                if b and b.get("pid") is not None and float(b["t"]) >= t0 - 5 and \
+                        time.time() - float(b["t"]) <= stall_s:
+                    seen = b
+                    continue
                 kill_tree(proc)
-                raise Hung(str(fresh.get("phase", "")) if fresh else "", age, dumps_in(run_dir))
+                raise Hung(str(seen.get("phase", "")) if seen else "", age, dumps_in(run_dir))
     except BaseException:
         if proc.poll() is None:
             kill_tree(proc)
