@@ -24,6 +24,7 @@ config/features=PackedStringArray("4.7")
 Switcher="*res://scene_switcher.gd"
 Look="*res://look.gd"
 InkAuto="*res://ink_auto.gd"
+Tour="*res://tour.gd"
 
 [display]
 

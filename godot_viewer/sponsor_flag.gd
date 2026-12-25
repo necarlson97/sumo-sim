@@ -274,7 +274,7 @@ func _build_walkers() -> void:
 		var node := Node3D.new()
 		add_child(node)
 		var fig = Yobidashi.new()
-		fig.dress(_seed * 101 + i)
+		fig.dress_seed(_seed * 101 + i)
 		node.add_child(fig)
 		fig.blink_until(length + 10.0)
 		var pole := _build_poster(node, flags[i]) if banners == "posters" else _build_banner(node, flags[i], hues[(i + off) % hues.size()])

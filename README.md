@@ -6,6 +6,20 @@ Physically simulated sumo wrestlers trained with reinforcement learning.
 * **Learning:** Stable-Baselines3 PPO. Runs headless across many processes, with checkpoints and tensorboard logs.
 * **Viewing:** a small Godot 4 project (`godot_viewer/`, run with the Flathub `org.godotengine.Godot`) replays recorded episodes. MuJoCo's own viewer works for live debugging.
 
+## A tour
+
+[![A tour of the viewer's scenes](docs/tour/tour_poster.jpg)](docs/tour/tour_short.mp4)
+
+Two videos walk through the Godot viewer's scenes: [the short tour](docs/tour/tour_short.mp4) (~4 min: every
+kind of scene once) and [the long tour](docs/tour/tour_long.mp4) (~12 min: every venue, both languages of
+every banzuke, both sides of the dohyo-iri, the training montage's policy before, halfway through and after
+each rung, the labs). They are recorded by `scripts/tour.py` with Godot's movie writer, one scene at a time,
+and are re-made after large additions rather than every change:
+
+```powershell
+.venv\Scripts\python.exe scripts\tour.py --cut short     # or long; --list shows the scenes, --only NAME re-records one
+```
+
 ## Setup
 
 ```bash

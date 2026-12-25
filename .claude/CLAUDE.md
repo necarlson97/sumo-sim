@@ -192,6 +192,19 @@ The mound's corners (0.3 m) and top lip (0.2 m fillet) are rounded in the viewer
 Not yet on: the crowd (MultiMesh, posed in its vertex shader) and venue shaders' gradient (stone, foliage, ...: they
 get the grain only). Stills to compare: `runs/look_pass/`.
 
+**The repo tour** (`scripts\tour.py [--cut short|long] [--only NAME,..] [--list] [--fresh]`): a video of the
+viewer's scenes one after another for the README (`docs/tour/tour_<cut>.mp4`), each scene its own Godot run under
+the movie writer (`--write-movie`, `--fixed-fps 30`), driven by the autoload `Tour` (`tour.gd`, inert without
+`--tour=F:\abs\segment.json`): a lead of cream while the scene settles (trimmed off), a fade in, a caption popup
+naming it, timed key presses / scene method calls (`"key"`, `"call"`, `"mouse"`, `"click"`, `"caption"` events;
+the montage's `tour_select(tick, task)`), a fade out to cream, quit; ffmpeg trims and joins them. Segments are
+cached in `runs/tour/<cut>/` by their spec at x264 CRF 18 (`--only` re-records some and re-joins; the join
+re-encodes at `--crf`, 26). The movie writer records the root viewport at the project's base size (1280x720)
+whatever the window, so `--resolution` can't change it and a scene that fits the window to its content (ukiyo-e
+and tegata labs) is held to it and re-centred by tour.gd `_hold_frame`. A segment can end on the scene's own
+`finished` signal (`until="finished"`: the interviews). The README poster is `POSTER`'s stills from the short cut. A new scene worth showing gets
+an entry in `segments()` (short, long or both). Re-record it after large additions, not every change.
+
 **F3 in any scene** opens the scene switcher (`scene_switcher.gd`, autoload `Switcher`): a
 filterable menu of the viewer's scenes with their defaults (live training, replay viewer / grid,
 showcase, montage, world map, banzukes, dohyo-iri, parade, the newest interview, announcer

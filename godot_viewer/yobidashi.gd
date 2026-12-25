@@ -16,7 +16,7 @@ extends "res://announcer_figure.gd"
 ## time, drives it). They sidestep because they face out to the crowd.
 ##
 ##   var y = Yobidashi.new()
-##   y.dress(seed)           # before adding to the tree
+##   y.dress_seed(seed)         # before adding to the tree
 ##   add_child(y)
 ##   y.set_pose(Yobidashi.walk_pose(dist, dir, stride))
 
@@ -41,7 +41,7 @@ var pose := PackedVector3Array()     # the last one set
 
 ## Dress before adding to the tree: a random skin on the wrestlers' gradient,
 ## the cream robe, the gyoji's face (blinking on its own seed).
-func dress(seed: int) -> void:
+func dress_seed(seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("yobidashi") + seed
 	skin = Style.memphis_skin(rng.randf())

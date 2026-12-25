@@ -831,6 +831,26 @@ func _pick_sit(k: int) -> void:
 	_show()
 
 
+## The tour's way in (tour.gd "call"): show policy TICK (a tick key, aliases too) at TASK
+## ("stage" or "stage:type"), situation SIT.
+func tour_select(tick: String, task: String, sit := 0) -> void:
+	var si := slot_i
+	for i in slots.size():
+		if tick in slots[i]["keys"]:
+			si = i
+	var ti := -1
+	for i in tasks.size():
+		if task == "%s:%s" % [tasks[i][0], tasks[i][1]]:
+			ti = i
+	for i in tasks.size():
+		if ti < 0 and task == tasks[i][0]:
+			ti = i
+	ti = ti if ti >= 0 else task_i
+	sit_i[ti] = sit
+	slot_i = -1
+	_pick(si, ti)
+
+
 func _pick(si: int, ti: int) -> void:
 	if si == slot_i and ti == task_i:
 		return

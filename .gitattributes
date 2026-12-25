@@ -1,1 +1,2 @@
 runs/**/*.zip filter=lfs diff=lfs merge=lfs -text
+docs/tour/*.mp4 filter=lfs diff=lfs merge=lfs -text
