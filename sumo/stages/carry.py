@@ -65,7 +65,8 @@ Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while c
 carrying, the head and trunk's dims and the hip height are labelled toward the start's hold too (and the walk
 command toward standing at the goal: `lean_dims`, `lean_gait`), and the feet's yaw toward 0 on every other
 step (`foot_yaw_dims`); in a carry episode, while carrying, the walk command toward the goal at `carry_walk_v`
-(slowing inside `walk_slow` of it, the turn the policy's): `carry_walk_dims`. None of them carried out.
+(slowing inside `walk_slow` of it, the turn the policy's): `carry_walk_dims`. At hand-hold > 0 the walk is carried
+out too, hand-hold of the way (on the walk dims only, the rest imitated as labels; 2026-12-24); the others never are.
 
 Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 
@@ -82,8 +83,8 @@ Reward per step, all of it >= 0 (a fall or a drop costs what it ends):
 - goal: potential shaping on the distance to the goal (as goto_facing), plus `at_weight` near it, times
   the carried share cubed (standing at the goal with B resting on the clay pays nothing for it).
 - progress (a carry episode, until the release): carried, lift and belly times the pelvis's mean speed toward
-  the goal over the walk label's asked speed (0..1, `prog_tau`; 1 at the goal), so a carry that stands keeps only
-  alive and head.
+  the goal over the walk label's asked speed (0..1, `prog_tau`; 1 at the goal), and alive and head too (2026-12-24),
+  so a carry that stands earns ~nothing.
 
 Endings:
 
@@ -92,8 +93,8 @@ Endings:
   its weight (on the clay or on A's shins and feet) on average over the last `drop_dwell` s (until then feet down only cut the carried pay, so pumping it back up
   pays): `drop_penalty`, the episode ends.
 - B touches outside the ring while A is up and in: **out**. In a drop episode this is a win
-  (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win). Before the edge
-  goal it counts as dropped.
+  (`win_bonus` plus the rest of the episode's full pay, as GotoOpponent's win) once let go at the edge goal, or
+  still held with A within `out_r` of it (carried out: tsuridashi, 2026-12-24). Before that it counts as dropped.
 - Success (task_ok): drop episodes, B out. Otherwise A holds B off the clay within `goal_r` of the
   goal for `hold_s` s unbroken (a hold episode `hold_s_types`' 5 s) (the carried share's mean over `hold_mean_s` over 0.95, and B's lowest point's
   mean over the same window at least `hold_clear` off the clay), which then cuts the episode early (training only).
@@ -108,7 +109,7 @@ from ..body import SceneSpec
 from ..env import CMD_DIM, PUSH_PRIV
 from ..mathutil import clip, norm
 from ..shaping import Potential
-from .base import C_FACE, C_GOAL, HeadCentre, Stage, balance_reward
+from .base import C_FACE, C_GOAL, HeadCentre, Stage, balance_reward, tag_src
 from .bout import OpponentStage
 
 
@@ -227,6 +228,7 @@ class Carry(OpponentStage):
                                       # 0.2 -> 0.5 raised it none; the 18:55 policy's holds at 0 / 1 / 2 / 3 / 4 cm:
                                       # 13 / 9 / 8 / 5 / 2 of 32 at d 0.3, 31 at every one at d 0)
     drop_r = 0.15                     # m: at the edge goal, let go
+    out_r = 0.6                       # m: B carried out still held, A this near the edge goal: the win too (tsuridashi)
     cut_after = 1.0                   # s after success
     # the dummy's jolts (carry_jolt; the force x B's weight now, so a light dummy's are light too): a shove or a
     # slower sway on one of B's bodies at its centre of mass (an arm's or a leg's twists it), one at a time
@@ -265,7 +267,8 @@ class Carry(OpponentStage):
     # lift and belly pays scale by the speed A's pelvis makes toward the goal over the walk label's asked speed (its
     # mean over `prog_tau` s, 0..1; 1 once the asked speed is under `prog_v0`, at the goal). Standing with B paid ~1.4 a
     # step for all 10 s, a drop forfeited the rest: after one chunk of the split the policy asked 0.05 forward
-    # against the label's 0.67 and stood every episode out (runs/probe/lean_limit, 14:00)
+    # against the label's 0.67 and stood every episode out (runs/probe/lean_limit, 14:00). Alive and head joined them at
+    # 18:20: their 0.3 a step paid standing safely, a drop forfeiting it, so unhelped carries waited and lurched late
     prog_tau = 0.5                    # s
     prog_v0 = 0.05                    # m/s
     # carry's labels at full weight (2026-12-23; Stage.label_weight 0.5 until then): one chunk at half moved the head
@@ -926,6 +929,20 @@ class Carry(OpponentStage):
             grips = np.full_like(prior, np.nan)
             grips[A_GRIP] = prior[A_GRIP]
             return self.apply_help(env, a, grips, 1.0, full=True, src="letgo")
+        if k > 0.0 and self.ep_type == "carry" and not self._released:
+            # the help walks A toward the edge (the walk dims alone, k of the way; 2026-12-24: two chunks of
+            # the walk as a label alone left A standing, the walk action ~0.05 against the label's 0.67);
+            # the whole prior (grips, lean, yaw) is imitated as on a labelled step
+            self._helped = True
+            walk = np.full_like(prior, np.nan)
+            dims = list(self.carry_walk_dims)
+            walk[dims] = prior[dims]
+            out = self.apply_help(env, a, walk, k, src="help")
+            if self.help_kind() == "imitate":
+                imi = self.imitation(env, prior, out)
+                imi["action"] = np.asarray(imi["action"]).astype(np.float32)
+                self._imitate = tag_src(imi, "help")
+            return out
         self.label_help(env, a, prior, "letgo" if self._released else "grip")
         return a
 
@@ -1094,8 +1111,8 @@ class Carry(OpponentStage):
         t["belly"] = self.belly_pay * float(clip(belly / self.belly_cap, 0.0, 1.0)) * c3 * prog
         t["carried"], t["lift"] = self.carry_pay * c3 * prog, self.lift_pay * lift * prog
         t["at_goal"], t["shaping"] = self.at_weight * at * c3, shaping
-        r = (self.alive + self.bal_weight * bal + self.head_weight * head + t["carried"] + t["lift"] + t["at_goal"]
-             + shaping + t["belly"])
+        r = ((self.alive + self.bal_weight * bal + self.head_weight * head) * prog + t["carried"] + t["lift"]
+             + t["at_goal"] + shaping + t["belly"])
         k = self._pair_xcom(env, borne)
         t["capture"] = self._cap.step(env, self.cap_phi * float(np.exp(-max(0.0, k) / self.cap_scale)))
         info["pair_xcom"] = k
@@ -1146,7 +1163,7 @@ class Carry(OpponentStage):
         # there ran the clock out undropped, 2026-12-21)
         if (touched and (env.events["out_of_ring"][1] or any(g not in B.foot_geoms for g in touched))
                 or self._low_t >= self.drop_dwell):
-            if env.events["out_of_ring"][1] and self._drop and self._released:
+            if env.events["out_of_ring"][1] and self._drop and (self._released or self._goal_dist(env) <= self.out_r):
                 n = max(0, int(round(min(self.max_time - env.t, 1e6) / env.dt)))
                 bonus = self.win_bonus + self._full_pay() * (1.0 - self.gamma ** n) / (1.0 - self.gamma)
                 t["win"] = bonus
