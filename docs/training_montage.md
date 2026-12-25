@@ -19,7 +19,8 @@ learned to stand, asked to do the run rung's lunge."
 - **Top tick: the policy.** A curve joins it to the bottom of wrestler A's body card, under which
   a label names it, its step count and the body it ran on. It sits in the gap before a box (the
   policy before it ever saw that rung), on the box's middle (halfway through it) or in the gap
-  after (as it passed); born before the first box. When the policy that passed a rung is the
+  after (as it passed); born before the first box; an event (`humanized`, `new_body`) inside its
+  rung's box at its milestone's `at`, named by its `label`. When the policy that passed a rung is the
   one the next rung started from (the usual case), the gap has one mark for both names; a
   detour gives a gap two (recover: passed harder_perturbed, then before recover, which started
   from drills_simple).
@@ -84,15 +85,31 @@ uses for frozen policies: then passed_stand stands 4 of 4 and passed_drills_simp
 pushes, against 0 on the human body. PAST is only the nearest kept body: the changes before it
 still show (passed_walk_forward, from 2026-11-11, still falls walking). Accepted: once the ladder
 and sumo work, a second wrestler climbs the whole ladder from scratch on a settled body, and its
-history makes the final montage. Replaying old policies on their own bodies (a clone of the
-repo at each milestone's commit) stays an option.
+history makes the final montage.
+
+Since 2026-12-22 no old body is kept in the code for the montage (`body_tune.PAST` is gone):
+`montage.py BODIES` names each tick's body era by when its policy was saved (`past` before
+2026-11-26, `human` until the new body went on the ladder 2026-12-15 19:12, `new` since: girths,
+cone limbs, ..., soft bellies and the belly's knee after), and records only ticks of the last
+era; the others are listed as "not recorded here". Cells recorded before stay as they are, and
+a policy from an older era that still needs cells is recorded from a throwaway checkout of an old
+commit (`git worktree add --detach <scratch> <commit>`, `MILESTONES` and the model's relpath
+pointed at the live repo, `runs/montage` a junction to the live one; record by `--only-tick`,
+then rerun at HEAD so index.json is today's). On 2026-12-22 `humanized`, `mid_run` and
+`passed_run` were recorded so from 55beba3 (the commit that recorded the first batch: body hash
+`b597ea73e542`, the same as that batch's human-tune cells); `new_body` and `before_carry` and
+later ticks record at HEAD on today's body. Which cells to redo after the next body change is
+picked by hand (move their files aside), not tracked.
 
 ## Milestones (built)
 
 `runs/milestones/<wrestler>/<kind>_<stage>/policy.zip` (+ `policy_vecnormalize.pkl`,
 `milestone.json`: source, how it was found, steps, commit), `sumo/milestones.py`. Kinds:
 `before` (before it ever saw the rung), `mid` (halfway), `passed` (what the gate passed).
-Written once, never overwritten.
+Written once, never overwritten. Events (`milestones.EVENTS`, saved by hand, folder named by
+the event alone, `stage` the rung it happened on, `at` its place in the box, `label`):
+`humanized` (2026-12-03, the run rung's policy once the human schedule reached 1.0) and
+`new_body` (`runs/median_run/best.zip`, the run rung's pass on the new body, 2026-12-16).
 
 - `ladder.py` writes `before` at a rung's first fresh start and `passed` + `mid` at the pass
   (log-only: a failure never stops a climb). A ladder already running picks this up when

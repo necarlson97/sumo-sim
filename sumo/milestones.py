@@ -12,6 +12,11 @@ Kinds, per rung:
 and one `born` tick that is not a file: a freshly made network (the montage driver
 builds it on request).
 
+Events (EVENTS): a policy marking something that happened on a rung outside its
+before / mid / passed, saved by hand (`save(..., kind=<event>, at=..., label=...)`):
+  runs/milestones/<wrestler>/<event>/   milestone.json "stage" the rung it happened on,
+  "at" where in the rung's box the montage puts it (0 left .. 1 right), "label" its name.
+
 Written once, never overwritten: a milestone is what happened the first time. Moving
 one by hand is the only way to have it written again. ladder.py calls `before` when a
 rung starts fresh and `passed` (which also picks `mid`) when it passes;
@@ -34,10 +39,11 @@ import zipfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MILESTONES = os.path.join(ROOT, "runs", "milestones")
 KINDS = ("before", "mid", "passed")
+EVENTS = ("humanized", "new_body")      # one-off ticks, folder named by the event alone
 
 
 def folder(wrestler: str | None, kind: str, stage: str) -> str:
-    return os.path.join(MILESTONES, wrestler or "default", f"{kind}_{stage}")
+    return os.path.join(MILESTONES, wrestler or "default", kind if kind in EVENTS else f"{kind}_{stage}")
 
 
 def policy(wrestler: str | None, kind: str, stage: str) -> str | None:
@@ -81,7 +87,7 @@ def save(wrestler: str | None, kind: str, stage: str, src: str, **meta) -> str |
     """Copy `src` (a policy zip, with its _vecnormalize.pkl if there) in as this
     milestone, unless one is there already. Returns the new folder, or None when it
     was kept. `meta` goes into milestone.json (source, how it was found, ...)."""
-    assert kind in KINDS, kind
+    assert kind in KINDS + EVENTS, kind
     d = folder(wrestler, kind, stage)
     if os.path.exists(os.path.join(d, "policy.zip")):
         return None

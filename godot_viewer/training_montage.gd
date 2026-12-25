@@ -9,7 +9,7 @@ extends Node3D
 ## - Top tick: the POLICY, joined by a curve to the bottom of the wrestler's card. It
 ##   sits in the gap before a box (the policy before it ever saw that rung), on the
 ##   box's middle (halfway through it) or in the gap after (as it passed); born before
-##   the first box. A gap holding one policy under both names has one tick.
+##   the first box; an event (humanized, new body) inside its rung's box at its "at". A gap holding one policy under both names has one tick.
 ## The marks are coloured by outcome: under the boxes, how the chosen policy does at
 ## every task; over them, how every policy does at the chosen task. A "?" over the
 ## head: the task moves an input this policy never saw move (it can't hear the ask).
@@ -229,6 +229,10 @@ func _build_slots() -> void:
 			"passed":
 				if i >= 0:
 					gaps.get_or_add(i + 1, []).append([k, -1.0])
+			_:                      # an event (milestones.EVENTS): inside its rung's box at "at"
+				if i >= 0:
+					var at = tk.get("at")
+					slots.append({"keys": [k], "box": i, "at": 0.5 if at == null else float(at)})
 	for g in gaps:
 		var items: Array = gaps[g]
 		if items.size() == 2 and _same(items[0][0], items[1][0]):
@@ -283,7 +287,8 @@ func _tick_label(key: String) -> String:
 			return "halfway through %s" % st
 		"passed":
 			return "passed %s" % st
-	return key
+	var lb = tk.get("label")
+	return str(lb) if lb != null else key
 
 
 ## Its first name: "passed X" (that it is also "before" the next rung goes without saying).
@@ -301,13 +306,15 @@ func _slot_steps(s: Dictionary) -> String:
 	return out
 
 
-## The body its episodes ran on (scripts/montage.py: a policy saved before the
-## humanization runs on the body it learned on); shown on hover.
+## The body its episodes ran on (scripts/montage.py BODIES: each policy on the body it
+## trained on, by when it was saved); shown on hover.
 func _slot_body(s: Dictionary) -> String:
 	match str(by_key.get(s["keys"][0], {}).get("body", "")):
 		"past":
 			return "on the body it trained on (before 2026-11-26)"
 		"human":
+			return "on the human body before the new one (2026-11-26 to 12-15)"
+		"new":
 			return "on today's body"
 	return ""
 
@@ -496,7 +503,8 @@ func _gap_x(g: int) -> float:
 
 func _slot_x(s: Dictionary) -> float:
 	if s.has("box"):
-		return _box_rect(s["box"]).get_center().x
+		var b := _box_rect(s["box"])
+		return b.position.x + b.size.x * float(s.get("at", 0.5))
 	var x := _gap_x(s["gap"]) + float(s.get("side", 0.0)) * SIDE
 	return clampf(x, 14.0, _screen().x - 14.0)     # (born, at the left edge)
 

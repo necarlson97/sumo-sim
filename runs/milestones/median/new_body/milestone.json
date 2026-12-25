@@ -1,0 +1,14 @@
+{
+ "kind": "new_body",
+ "stage": "run",
+ "wrestler": "median",
+ "steps": 2714206032,
+ "source": "runs/median_run/best.zip",
+ "source_mtime": "2026-12-16 06:54:01",
+ "saved": "2026-12-22 09:46:06",
+ "commit_now": "41643aa+dirty",
+ "vecnormalize": true,
+ "at": 0.75,
+ "label": "on the new body",
+ "found": "copied by hand: the run rung's pass on the new body (2026-12-16 06:54, a detour reopened 2026-12-15 19:12 when the new body went on; ladder.log), its best.zip = judged latest.zip; trained before soft bellies (2026-12-19) and the belly's knee (2026-12-20)"
+}

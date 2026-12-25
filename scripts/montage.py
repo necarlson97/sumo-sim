@@ -8,7 +8,8 @@ res://training_montage.tscn.
   python scripts/montage.py --stale            # replays made on another body / policy / opponent
 
 Ticks (the policies): `born` (a fresh network, made once, saved beside the replays) and
-runs/milestones/<wrestler>/{before,mid,passed}_<stage> (sumo/milestones.py). Ticks with
+runs/milestones/<wrestler>/{before,mid,passed}_<stage>, and events (humanized, new_body)
+placed inside their rung's box (sumo/milestones.py EVENTS). Ticks with
 the same weights (passed_N is usually before_{N+1}) share one set of replays: the later
 names are aliases. Tasks: each ladder rung's stage and each of its episode types
 (`Stage.episode_types()`, "all" for a stage with one kind), at the gate's dials, no
@@ -48,10 +49,19 @@ from sumo import milestones  # noqa: E402
 
 VERSION = 2                       # bump when how an episode is recorded changes
 OUT = os.path.join(ROOT, "runs", "montage")
-# Wrestler A's body (sumo/body_tune.py): the human one since the humanization (2026-11-26 to
-# 2026-12-04); a policy saved before it starts runs on PAST, the body it learned on (the
-# nearest kept: older body changes PAST doesn't undo still show, e.g. the walks of 2026-11-11).
-HUMAN_FROM = "2026-11-26"
+# Wrestler A's body: each tick runs on the body its policy trained on, by when it was saved.
+# Only today's (the last) is built here; cells of a tick from an older body are recorded from a
+# throwaway checkout of an old commit (docs/training_montage.md "Which body"), so no old body is
+# kept in the code. (era, saved from)
+BODIES = [("past", ""),                       # before the humanization (2026-11-26 to 12-04)
+          ("human", "2026-11-26"),            # the human body, until the new one went on the ladder
+          ("new", "2026-12-15 19:12")]        # girths, cone limbs, ... and later changes: today's
+TODAY = BODIES[-1][0]
+
+
+def body_of(saved: str | None) -> str:
+    """The body era of a policy saved at `saved` (milestone.json "source_mtime")."""
+    return [b for b, since in BODIES if str(saved or "9") >= since][-1]
 
 # The inputs that carry what a stage asks (today's layout): (label, block, columns within it).
 # The others are the body's own senses (and the body's static description), which every
@@ -134,16 +144,19 @@ def plan(wrestler: str):
     ticks = []
     newest = None
     for rung in ladder.LADDER:
-        for kind in milestones.KINDS:
+        events = sorted((r for r in have.values() if r["kind"] in milestones.EVENTS and r["stage"] == rung["stage"]),
+                        key=lambda r: r.get("at", 0.5))
+        for kind in ("before", *[e["kind"] for e in events], "mid", "passed"):
             r = have.get((kind, rung["stage"]))
             if r:
-                ticks.append({"key": f"{kind}_{rung['stage']}", "kind": kind, "stage": rung["stage"],
-                              "path": r["path"], "steps": r.get("steps"),
-                              "body": "past" if str(r.get("source_mtime", "9")) < HUMAN_FROM else "human"})
+                ticks.append({"key": kind if kind in milestones.EVENTS else f"{kind}_{rung['stage']}",
+                              "kind": kind, "stage": rung["stage"], "path": r["path"], "steps": r.get("steps"),
+                              "at": r.get("at"), "label": r.get("label"),
+                              "body": body_of(r.get("source_mtime"))})
                 newest = r["path"]
     if newest:
         ticks.insert(0, {"key": "born", "kind": "born", "stage": None, "path": born_policy(wrestler, newest),
-                         "steps": 0, "body": "human"})
+                         "steps": 0, "body": TODAY})
     seen = {}
     for t in ticks:                      # aliases: the same weights under a later name
         k = weights_key(t["path"])
@@ -257,15 +270,10 @@ _ENVS: dict = {}
 def _env(stage: str, wrestler: str, body: str, record: bool = True):
     key = (stage, body, record)
     if key not in _ENVS:
-        from sumo import body_tune, roster
-        import sumo.wrestler as wrestler_mod
+        from sumo import roster
         from sumo.env import SumoEnv
-        # A is built on the tune Wrestler starts from (HUMAN), its joints' damping set from it
-        wrestler_mod.HUMAN = body_tune.PAST if body == "past" else body_tune.HUMAN
-        try:
-            env = SumoEnv(stage, record=record, athletes=[roster.resolve_athlete(wrestler)])
-        finally:
-            wrestler_mod.HUMAN = body_tune.HUMAN
+        assert body == TODAY, f"a {body} body tick: record it from an old checkout (docs/training_montage.md)"
+        env = SumoEnv(stage, record=record, athletes=[roster.resolve_athlete(wrestler)])
         if hasattr(env.stage, "full_shikiri_prob"):
             env.stage.full_shikiri_prob = 1.0
         env.set_body_difficulty(0.0)
@@ -274,15 +282,14 @@ def _env(stage: str, wrestler: str, body: str, record: bool = True):
 
 
 def body_hash(env) -> str:
-    """The compiled model and both body tunes (A's and B's)."""
+    """The compiled model and A's body tune."""
     if not hasattr(env, "_montage_body"):
         import mujoco
         import numpy as np
         from sumo import body_tune
         buf = np.zeros(mujoco.mj_sizeModel(env.model), np.uint8)
         mujoco.mj_saveModel(env.model, None, buf)
-        env._montage_body = hashlib.sha1(buf.tobytes() + repr(body_tune.HUMAN).encode()
-                                         + repr(body_tune.PAST).encode()).hexdigest()[:12]
+        env._montage_body = hashlib.sha1(buf.tobytes() + repr(body_tune.HUMAN).encode()).hexdigest()[:12]
     return env._montage_body
 
 
@@ -415,7 +422,7 @@ def reference(ticks, stage: str, kind: str, cells: dict) -> dict | None:
     its draws (pushes come every 1-3 s). From the first batch's typical episode (seed 1):
     a policy that passed it, the rung's own (passed, halfway, before) first, else the
     latest that did; with none passing, the one that lasted longest."""
-    distinct = [t for t in ticks if not t["alias_of"]]
+    distinct = [t for t in ticks if not t["alias_of"] and t["body"] == TODAY]   # (one this code can run)
     res = {t["key"]: cells.get(f"{t['key']}|{stage}|{kind}|s1") for t in distinct}
     own = [f"passed_{stage}", f"mid_{stage}", f"before_{stage}"]
     passed = [t for t in distinct if (res[t["key"]] or {}).get("success")]
@@ -478,7 +485,7 @@ def file_for(tick: dict, stage: str, kind: str, seed: int) -> str:
 def write_index(wrestler: str, ticks, rungs, situations: dict, cells: dict):
     idx = {"type": "training_montage", "wrestler": wrestler, "version": VERSION,
            "made": time.strftime("%Y-%m-%d %H:%M:%S"),
-           "ticks": [{k: t[k] for k in ("key", "kind", "stage", "steps", "alias_of", "body")} |
+           "ticks": [{k: t.get(k) for k in ("key", "kind", "stage", "steps", "alias_of", "body", "at", "label")} |
                      {"folder": os.path.basename(t["folder"])} for t in ticks],
            "rungs": rungs, "situations": situations, "cells": cells}
     p = os.path.join(OUT, wrestler, "index.json")
@@ -535,6 +542,8 @@ def main():
             ref = reference(ticks, stage, kind, old)
             p = screen_path(w, stage, kind)
             prev = json.load(open(p)) if os.path.exists(p) else {"rows": {}}
+            if prev["rows"] and prev.get("ref") not in {t["key"] for t in ticks if t["body"] == TODAY}:
+                continue                        # screened with an older body's policy: kept as it is
             if prev.get("ref") != ref["key"]:
                 prev = {"rows": {}}             # screened with another policy: start over
             have[(stage, kind)] = prev | {"ref": ref["key"]}
@@ -573,7 +582,7 @@ def main():
         situations.setdefault(f"{stage}|{kind}", [{"key": "s1", "seed": 1, "label": "typical", "ask": None}])
 
     # --- cells
-    cells, todo = {}, []
+    cells, todo, older = {}, [], set()
     for t in ticks:
         if t["alias_of"]:
             continue
@@ -589,10 +598,16 @@ def main():
                         continue
                     if (only_s and r["stage"] not in only_s) or (only_t and t["key"] not in only_t):
                         continue
+                    if t["body"] != TODAY:
+                        older.add(t["key"])
+                        continue
                     todo.append((w, r["stage"], kind, sit["seed"], t["path"], t["key"], out, t["body"]))
     n_sit = sum(len(v) for k, v in situations.items())
     print(f"{len(ticks)} ticks ({sum(not t['alias_of'] for t in ticks)} distinct policies), "
           f"{len(situations)} tasks, {n_sit} situations: {len(cells)} cells recorded, {len(todo)} to record here")
+    if older:
+        print(f"not recorded here (an older body; from an old checkout, docs/training_montage.md): "
+              f"{', '.join(sorted(older))}")
     if args.stale:
         for ck, rec in sorted(cells.items()):
             tick = next(t for t in ticks if t["key"] == rec.get("tick", ck.split("|")[0]))
