@@ -100,9 +100,14 @@ extends Node3D
 ## then stand out past the bales; the staff kept off the other wrestler, the
 ## gyoji off both (_push_place, _HOLDS). `--staff-log` prints per push how
 ## much of it the staff was home, the hold picked and why not. A second gyoji (which = 1, main.tscn's Gyoji2)
-## joins in, starting opposite the first; each push goes to whichever was
-## nearer its spot (_assign_pushes), so one can get ready while the other
-## pushes. They don't avoid each other. They level the staff READY_LEAD before it, jab it home as the push starts,
+## joins in, starting opposite the first; each push goes to whichever can get
+## to its spot at the slower pace (_assign_pushes), so one can get ready while
+## the other pushes, and one no gyoji could reach by its start at REACH_SPEED is
+## left to its arrow rather than sprinted after. They go round at the pace that
+## gets them there in time (_pace, PACE_*), not flat out. A kept hold that fails
+## for under HOLD_GRACE is held through, and once a push is over a hold that
+## fails is let go for good, so the staff doesn't flick between levelled and
+## carried. They don't avoid each other. They level the staff READY_LEAD before it, jab it home as the push starts,
 ## hold it there while it lasts (both hands on it, arms reaching by IK, the
 ## body crouching for a low staff), then pull back and return to carrying.
 ## While the staff is home the push's arrow is hidden. The arrow shows instead
@@ -227,6 +232,11 @@ const THRUST := 0.1                    # s before the push, when it is jabbed ho
 const RELEASE_AIM := 0.3               # s after a push ends the staff stays levelled (pulling back over 2 THRUST)
 const RELEASE := 0.65                  # s after a push ends before the next one is planned for
 const STAFF_BLEND := 0.2               # s between carrying and levelled
+const REACH_SPEED := 1.2               # m/s: a push no gyoji could get to by its start at this pace or less is left to its arrow
+const PACE_LEAD := 0.3                 # s: going round for a push, aim to be there this long before it starts ...
+const PACE_K := 1.3                    # ... at this much over the slowest pace that would do ...
+const PACE_MIN := 0.6                  # ... and no slower than this (m/s)
+const HOLD_GRACE := 0.25               # s a kept hold may fail before the gyoji gives up on it
 const ENGAGE_IN := 0.3                 # m: the root this close to its spot levels the staff ...
 const ENGAGE_OUT := 0.6                # ... and this far off gives up
 const PIN := 0.5                       # share of the gap from a hand to its grip closed per constraint pass
@@ -432,6 +442,12 @@ func _log_staff_step() -> void:
 			var hs := "-" if h == null else "yaw %d grip %.2f%s" % [roundi(rad_to_deg(h.x)), h.y, " wide" if h.z > 0.0 else ""]
 			print("staff-log g%d t0=%.2f %.2f s home %d%% hold %s; holds at t0 %s; not home: %s" % [which, k,
 				float(p["t1"]) - k, 100 * e["held"] / maxi(e["n"], 1), hs, str(fares), str(e["why"])])
+		if which == 0:
+			for p in _pushes:
+				if p["owner"] == -1:
+					var nd = p.get("need")
+					print("staff-log t0=%.2f left to its arrow: %s" % [float(p["t0"]),
+						"can't be held" if nd == null else "needs %.1f m/s to get there" % float(nd)])
 
 
 ## What drawing needs of the state after a step.
@@ -932,6 +948,8 @@ func _reset() -> void:
 	for p in _pushes:      # the holds picked (_push_place) are picked again, as on the first run
 		p.erase("hold")
 		p.erase("retry")
+		p.erase("ok_t")
+		p.erase("done")
 	_b.knocked = false
 	_b.hit = {}
 	_b.contact = {}
@@ -1392,27 +1410,57 @@ func _staff_start(fr: Array) -> Vector2:
 	return Vector2(atan2(_back.z, _back.x), STAFF_ORBIT)
 
 
-## Shares the pushes out between the gyoji (both work this out the same way):
-## each goes to whichever is nearer its spot (round the orbit point, as the
-## push starts), counting each gyoji as where their last holdable push had
-## them stand. Pushes that can't be held go to the nearer one too, for its
-## arrow. With one gyoji, it has them all.
+## Shares the pushes out between the gyoji (both work this out the same way,
+## before the simulation): each holdable push goes to whichever gyoji can get to
+## its spot at the slowest pace (round the orbit point: the arc, on the tighter
+## circle while far round, plus the change of radius), counting each as standing
+## where their last push had them, free once it is RELEASE over. A push no one
+## could reach by its start at REACH_SPEED or less, or that can't be held at
+## all, is left to its arrow (owner -1): no gyoji sprints across the ring and
+## arrives late. With one gyoji the same rules hold.
 func _assign_pushes() -> void:
 	for p in _pushes:
-		p["owner"] = 0
-	if not _staff_mode or _gyoji_count() < 2:
+		p["owner"] = -1
+		p.erase("need")
+	if not _staff_mode:
 		return
-	var a0 := _staff_start(_frame_at(0.0)).x
-	var at := [a0, a0 + PI]
+	var n := mini(_gyoji_count(), 2)
+	var first := _staff_start(_frame_at(0.0))
+	var at := [first, Vector2(first.x + PI, STAFF_ORBIT)]     # (angle, radius) round the orbit point, as _ready places them
+	var free := [-INF, -INF]
 	for p in _pushes:
-		var fr := _frame_at(p["t0"])
-		var place := _push_place(p, p["t0"], fr)
+		var t0: float = p["t0"]
+		var fr := _frame_at(t0)
+		var place := _push_place(p, t0, fr)
+		if not place["ok"]:
+			continue
 		var to: Vector3 = place["spot"] - _pelvis_at(_wrestlers[_center_w], fr)
-		var a := atan2(to.z, to.x)
-		var k := 0 if absf(wrapf(a - at[0], -PI, PI)) <= absf(wrapf(a - at[1], -PI, PI)) else 1
-		p["owner"] = k
-		if place["ok"]:
-			at[k] = a
+		var want := Vector2(atan2(to.z, to.x), clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX))
+		var best := -1
+		var best_need := INF
+		for k in n:
+			var need := _travel(at[k], want) / maxf(t0 - free[k], 0.05)
+			if need < best_need:
+				best_need = need
+				best = k
+		p["need"] = best_need
+		if best_need > REACH_SPEED:
+			continue
+		p["owner"] = best
+		at[best] = want
+		free[best] = float(p["t1"]) + RELEASE
+
+
+## How far a gyoji goes round the orbit point from (angle, radius) a to b, as
+## _staff_orbit takes them: the short way round, on the tighter STAFF_TRAVEL
+## circle while far round, and in or out.
+static func _travel(a: Vector2, b: Vector2) -> float:
+	var r := minf(a.y, b.y)
+	var arc := absf(wrapf(b.x - a.x, -PI, PI)) * r
+	if arc > STAFF_TRAVEL_ARC:
+		r = minf(r, STAFF_TRAVEL)
+		return absf(wrapf(b.x - a.x, -PI, PI)) * r + absf(a.y - r) + absf(b.y - r)
+	return arc + absf(b.y - a.y)
 
 
 ## The push to plan for at time t (this gyoji's own one that is on, or the
@@ -1420,9 +1468,26 @@ func _assign_pushes() -> void:
 ## (see _push_place).
 func _staff_aim(t: float, fr: Array) -> Dictionary:
 	for p in _pushes:
-		if p["owner"] == which and t < float(p["t1"]) + RELEASE:
-			return _push_place(p, t, fr)
+		if p["owner"] == which and t < float(p["t1"]) + RELEASE and t < float(p.get("done", INF)):
+			var place := _push_place(p, t, fr)
+			if not place["ok"] and t > float(p["t1"]):
+				p["done"] = t       # over and no longer holdable: let go of it for good, rather than coming back to it
+				continue
+			place["pace"] = _pace(place, t)
+			return place
 	return {}
+
+
+## How fast to go round for a push (m/s): fast enough to be there
+## PACE_LEAD before it starts with PACE_K to spare, at least PACE_MIN, at most
+## STAFF_SPEED (and that once it is on, to catch up).
+func _pace(place: Dictionary, t: float) -> float:
+	var left: float = float(place["t0"]) - PACE_LEAD - t
+	if left <= 0.0:
+		return STAFF_SPEED
+	var to: Vector3 = place["spot"] - _center
+	var want := Vector2(atan2(to.z, to.x), clampf(to.length(), STAFF_ORBIT_MIN, STAFF_ORBIT_MAX))
+	return clampf(PACE_K * _travel(Vector2(_orbit_a, _rad), want) / left, PACE_MIN, STAFF_SPEED)
 
 
 ## Where the staff goes for push p at time t:
@@ -1447,7 +1512,10 @@ func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
 	if not p.has("hold"):
 		p["hold"] = _pick_hold(p, p["t0"], _frame_at(p["t0"]))
 	var place := _place_held(p, t, fr, p["hold"])
-	if not place["ok"] and t >= float(p.get("retry", -INF)):
+	if place["ok"]:
+		p["ok_t"] = t
+		return place
+	if t >= float(p.get("retry", -INF)):
 		# the kept hold stopped working: look again (every RETRY_HOLD at most), keeping a new one that works
 		p["retry"] = t + RETRY_HOLD
 		var other := _pick_hold(p, t, fr)
@@ -1455,7 +1523,15 @@ func _push_place(p: Dictionary, t: float, fr: Array) -> Dictionary:
 			var again := _place_held(p, t, fr, other)
 			if again["ok"]:
 				p["hold"] = other
+				p["ok_t"] = t
 				return again
+	# a kept hold failing only for a moment (the pair swaying the staff onto the
+	# other wrestler, the spot over the bales) is held through for HOLD_GRACE,
+	# so the staff doesn't flick between levelled and carried
+	var ok_t := float(p.get("ok_t", INF))
+	if t >= ok_t and t - ok_t < HOLD_GRACE:
+		place["ok"] = true
+		place["grace"] = true
 	return place
 
 
@@ -1603,14 +1679,15 @@ func _staff_orbit(t: float, fr: Array) -> Vector3:
 	var arc := absf(da) * _rad
 	if arc > STAFF_TRAVEL_ARC:
 		goal_r = minf(goal_r, STAFF_TRAVEL)
-	var want := signf(da) * minf(STAFF_SPEED, sqrt(2.0 * STAFF_ACCEL * arc)) / _rad
+	var top: float = _aim["pace"] if has_spot else STAFF_SPEED
+	var want := signf(da) * minf(top, sqrt(2.0 * STAFF_ACCEL * arc)) / _rad
 	if arc < 0.02:
 		want = 0.0
 	_orbit_v = move_toward(_orbit_v, want, STAFF_ACCEL / _rad * H)
 	_orbit_a += _orbit_v * H
 	# ... and in or out
 	var dr := goal_r - _rad
-	var want_r := signf(dr) * minf(RADIAL_SPEED, sqrt(2.0 * STAFF_ACCEL * absf(dr)))
+	var want_r := signf(dr) * minf(minf(RADIAL_SPEED, top), sqrt(2.0 * STAFF_ACCEL * absf(dr)))
 	if absf(dr) < 0.01:
 		want_r = 0.0
 	_rad_v = move_toward(_rad_v, want_r, STAFF_ACCEL * H)
