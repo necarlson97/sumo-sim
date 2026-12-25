@@ -784,8 +784,11 @@ museum_bodies.json wrestler (the line, question and marks stay the interviewed s
 **Gyoji as people** (`data/gyoji.json`, `sumo/gyoji.py`, twin `godot_viewer/gyoji_dress.gd`): each has a `debut`
 (and maybe `retired`) date; rank is never stored, the gyoji serving at a day hold seats by seniority (0-1 tate, 2-4
 sanyaku, the rest makuuchi). A honbasho day's bouts go out by prestige (the senior tate takes the top bout; meta "gyoji"
-on the replay, "gyoji" on the bout entry); training and self-play name none and keep the anonymous gyoji (colours
-triadic to the wrestlers, solid robe, plain butter gunbai). The seat dresses them: the robe's pattern
+on the replay, "gyoji" on the bout entry); every other replay (training, self-play, probes: `replay.build_replay`,
+`gyoji.training_meta`) names a list, one per gyoji the viewer draws (the gyoji, then a jolting stage's staff gyoji),
+from the lowest rank up (canon today's makuuchi shuffled, then sanyaku, then tate; the same episode the same draw), and
+`GyojiDress.of_meta(meta, which)` reads either; a gyoji left unnamed (older replays, nobody serving) is the anonymous
+one (colours triadic to the wrestlers, solid robe, plain butter gunbai). The seat dresses them: the robe's pattern
 (`robe_pattern.gdshaderinc`, in toon, on each robe part's own material: small dots, triangles, chevrons, squiggles,
 large dots, seigaiha, ichimatsu, confetti, bolder up the seats) in a close shade of the robe drifting in hue head to
 toe, every line one weight (2 cm and up, a gyoji's own), projected as a garment is cut (sleeves and legs as tubes

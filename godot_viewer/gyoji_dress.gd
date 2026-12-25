@@ -4,8 +4,9 @@ extends RefCounted
 ## Ranks are sumo/gyoji.py's (its twin; change both): never stored, the gyoji
 ## active at a day, earliest `debut` first (ties in file order, none past their
 ## `retired`), hold seats 0, 1, ...; seats 0-1 tate, 2-4 sanyaku, the rest
-## makuuchi. A honbasho replay names its bout's gyoji in meta "gyoji" (the bout's
-## prestige picked them); training and self-play replays name none and get the
+## makuuchi. A training replay names its gyoji in meta "gyoji" as a list, from the lowest rank up
+## (sumo/gyoji.py training_meta). A honbasho replay names its bout's gyoji in meta "gyoji" (the bout's
+## prestige picked them). A gyoji named by none (older replays, nobody serving) is the
 ## anonymous gyoji (seat -1): colours triadic to the wrestlers, solid robe, plain gunbai.
 ##
 ## The seat dresses them (`look`):
@@ -83,9 +84,16 @@ static func top(n: int) -> Array:
 	return active(int(led.now().x)).slice(0, n)
 
 
-## The gyoji a replay's meta names (meta "gyoji"), at its bout's instant, or {} for none.
-static func of_meta(meta: Dictionary) -> Dictionary:
-	var id := str(meta.get("gyoji", ""))
+## The gyoji a replay's meta names (meta "gyoji"), at its bout's instant, or {} for none. `which`: the
+## replay's gyoji (gyoji.gd which: 0 the gyoji, 1 a jolting stage's staff gyoji); a honbasho bout names one
+## (a string), a training replay a list from the lowest rank up (sumo/gyoji.py training_meta).
+static func of_meta(meta: Dictionary, which := 0) -> Dictionary:
+	var named = meta.get("gyoji", "")
+	var id := ""
+	if named is Array:
+		id = str(named[which]) if which < named.size() else ""
+	elif which == 0 and named != null:
+		id = str(named)
 	if id == "":
 		return {}
 	var led = load("res://canon_ledger.gd").shared()

@@ -50,3 +50,24 @@ def test_faces_from_the_pool():
     for g in data["gyoji"]:
         assert g["eyes"] in pool["eyes"], g["id"]
         assert g["mouth"] in pool["mouths"], g["id"]
+
+
+def test_training_from_the_lowest_rank_up():
+    """Training fills from the lowest rank serving up: makuuchi, then sanyaku, then tate."""
+    import random
+    day = canon_time.parse("0-01-01")
+    full = [{"id": f"g{i}", "debut": f"-{20 - i}-01-01"} for i in range(8)]
+    def drawn(k, n=1):
+        rng = random.Random(1)
+        return {tuple(gyoji.for_training(day, rng, full[:k], n)) for _ in range(60)}
+    assert drawn(1) == {("g0",)} and drawn(1, 2) == {("g0",)}
+    assert drawn(2) == {("g0",), ("g1",)}
+    assert drawn(4) == {("g2",), ("g3",)} and drawn(8) == {("g5",), ("g6",), ("g7",)}
+    assert {(frozenset(p[:3]), p[3] in ("g0", "g1")) for p in drawn(5, 4)} == {(frozenset({"g2", "g3", "g4"}), True)}
+    assert gyoji.for_training(day, random.Random(1), []) == []
+
+
+def test_training_meta_keeps_named_and_honbasho():
+    assert gyoji.training_meta({"gyoji": "x"}) == {"gyoji": "x"}
+    assert gyoji.training_meta({"basho": 2, "day": 3}) == {"basho": 2, "day": 3}
+    assert gyoji.training_meta({}, 7) == gyoji.training_meta({}, 7)

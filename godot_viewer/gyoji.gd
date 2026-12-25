@@ -274,7 +274,7 @@ var _result_t := INF
 var _winner := ""
 var _winner_tint := GUNBAI_TINT
 var _gunbai_mid := GUNBAI_TINT     # the fan's middle when not pointing: a named gyoji's own
-var _dress := {}                   # GyojiDress.look of the replay's named gyoji (meta "gyoji"); {}: anonymous
+var _dress := {}                   # GyojiDress.look of the replay's named gyoji (meta "gyoji", the `which`th of a list); {}: anonymous
 var _wrestlers: Array = []             # {prefix, pelvis (body index), start (Vector3), geoms: [{body, a, b, r}]}
 
 # poses: {p: PackedVector3Array (N_BODY, local), tip, normal}
@@ -629,10 +629,9 @@ func _setup(data: Dictionary) -> void:
 		_back = look.normalized() if look.length() > 0.1 else Vector3(0, 0, -1)
 	_assign_pushes()
 	_dress = {}
-	if which == 0:
-		var who := GyojiDress.of_meta(data.get("meta", {}))
-		if not who.is_empty():
-			_dress = GyojiDress.look(who)
+	var who := GyojiDress.of_meta(data.get("meta", {}), which)
+	if not who.is_empty():
+		_dress = GyojiDress.look(who)
 	_build_body(data.get("looks", {}))
 	_ready_ok = true
 	_restart()

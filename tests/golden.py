@@ -235,7 +235,9 @@ def run_case(case: dict) -> list[str]:
                 break
         if env.frames:
             from sumo.replay import build_replay
-            rep = json.dumps(_floats_hex(build_replay(env, env.frames, {}, props=())), sort_keys=True,
+            data = build_replay(env, env.frames, {}, props=())
+            data["meta"].pop("gyoji", None)      # (the training gyoji follows canon today and data/gyoji.json)
+            rep = json.dumps(_floats_hex(data), sort_keys=True,
                              default=_default)
             lines.append(f"replay {_h(rep.encode())}")
     return lines

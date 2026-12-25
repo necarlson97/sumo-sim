@@ -10,8 +10,13 @@ referees the day's last (top) bout: the bouts ordered by the better-placed
 wrestler's banzuke place (then the other's), the two tate take one each from the
 top, and the rest are shared out evenly among the others in blocks down the
 order, the more junior taking any extra (`assign`). Honbasho replays carry the
-id in meta "gyoji" and each bout entry has "gyoji"; training and self-play have
-none, and the viewer draws its anonymous gyoji for them.
+id in meta "gyoji" and each bout entry has "gyoji". Training replays (any replay
+not from a honbasho: drills, rungs, self-play, probes) get theirs from the lowest
+rank up (`for_training`, a list in meta "gyoji", one per gyoji the viewer draws:
+the gyoji and a jolting stage's staff gyoji): the makuuchi gyoji serving on canon
+today first, then the sanyaku, then the tate, so a league with one or two gyoji
+still names them. Only a gyoji left over (nobody serving, or one serving and two
+needed) is the viewer's anonymous one.
 
 The seat also dresses them in the viewer (godot_viewer/gyoji_dress.gd, the twin
 of this file's ranks): the robe's pattern bolder the higher the seat, the
@@ -109,6 +114,48 @@ def assign(n_bouts: int, n_gyoji: int) -> list[int]:
     for s, c in enumerate(counts):
         seats += [s] * c
     return seats
+
+
+def for_training(day: int | None = None, rng=None, gyoji: list[dict] | None = None, n: int = 1) -> list[str]:
+    """Up to `n` gyoji ids for a training episode, from the lowest rank up: the ranks serving on day number
+    `day` (canon today when None) taken makuuchi, sanyaku, tate, each shuffled, so the first comes from the
+    lowest rank there is and a rank higher is only reached once it runs out; [] if nobody serves."""
+    import random
+    if day is None:
+        day = canon_time.Calendar().today()
+    on = active(day, gyoji)
+    rng = rng or random
+    out: list[str] = []
+    for rank in ("makuuchi", "sanyaku", "tate"):
+        tier = [g["id"] for s, g in enumerate(on) if rank_of(s) == rank]
+        rng.shuffle(tier)
+        out += tier
+    return out[:n]
+
+
+TRAINING_GYOJI = 2      # gyoji a training replay names: the gyoji, and the staff gyoji a jolting stage adds (gyoji.gd which = 1)
+
+
+_training_pool: tuple | None = None     # (read at (time.monotonic), today, data.json's gyoji), for replay writers
+TRAINING_REREAD = 600.0                 # s: a long-lived writer (live.py) re-reads the calendar and file this often
+
+
+def training_meta(meta: dict, key: int = 0) -> dict:
+    """`meta` with training gyoji added as a list, "gyoji": [id, ...] (for_training's TRAINING_GYOJI, the viewer's
+    gyoji in order; drawn by `key`, e.g. a hash of the episode, so the same episode always gets the same ones),
+    unless it names some or is a honbasho bout's (one id, a string)."""
+    global _training_pool
+    if "gyoji" in meta or "basho" in meta:
+        return meta
+    import time
+    try:
+        if _training_pool is None or time.monotonic() - _training_pool[0] > TRAINING_REREAD:
+            _training_pool = (time.monotonic(), canon_time.Calendar().today(), load())
+        import random
+        ids = for_training(_training_pool[1], random.Random(key), _training_pool[2], TRAINING_GYOJI)
+    except (OSError, ValueError, KeyError):
+        return meta
+    return {**meta, "gyoji": ids} if ids else meta
 
 
 def for_bouts(pairs: list[tuple[str, str]], order: list[str], day: int,

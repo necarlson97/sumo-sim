@@ -11,11 +11,12 @@ grips and impacts for the viewer's event icons (godot_viewer/event_icons.gd).
 """
 from __future__ import annotations
 
+import zlib
 
 import mujoco
 import numpy as np
 
-from . import limb_shape
+from . import gyoji, limb_shape
 from .body import pelvis_height
 
 _GEOM_TYPES = {
@@ -260,7 +261,9 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
     data = {"dt": env.dt, "ring_radius": env.cfg.ring_radius, "dohyo": bool(env.stage.scene.dohyo),
             "bodies": [m.body(i).name for i in range(1, m.nbody)],
             "geoms": geoms, "frames": out_frames, "faces": faces,
-            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": result, "meta": meta or {},
+            "events": events, "grip_fields": GRIP_FIELDS, "motion_fields": MOTION_FIELDS, "result": result,
+            # the gyoji: a honbasho's names its bout's; any other replay gets a training one (gyoji.training_meta)
+            "meta": gyoji.training_meta(meta or {}, zlib.crc32(frames[0].tobytes()) + len(frames) if len(frames) else 0),
             "props": [env.wrestlers[i].p for i in (_default_props(env) if props is None else props)],
             # a training stage's episode (props None), not a bout: the viewer puts its wrestlers
             # in training mawashi (style.gd mawashi_kind)
