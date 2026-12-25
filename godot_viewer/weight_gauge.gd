@@ -27,9 +27,9 @@ extends Node3D
 ## `drop_share`) against `drop_share` (dropped there, if B touches the clay); and B's fill splits into what
 ## the clay bears and, stacked on it in a pale A's colour (CarryMarks.legs_colour), what A's shins and feet bear
 ## (rows' "legs": counted as on the clay, never as carried).
-## From 2026-12-22's replays (rows' "belly"), a short capsule bar under A's % (meter_bar.gdshader): the share of B's
-## weight A's trunk (belt, belly, chest) holds up, 0 .. all of it, in A's colour, a dotted line at meta "belly_cap"
-## (where the belly pay is full: no more past it).
+## From 2026-12-22's replays (rows' "belly"), the belly icon (assets/icons/belly.png) under A's %, filled the same
+## way from the bottom up: the share of B's weight A's trunk (belt, belly, chest) holds up, 0 .. all of it, in A's
+## colour, a dotted line at meta "belly_cap" (where the belly pay is full: no more past it).
 
 const Style = preload("res://style.gd")
 const CarryMarks = preload("res://carry_marks.gd")
@@ -39,8 +39,8 @@ const BESIDE := 0.08          # m between the head's side and the art's
 const UP := -0.04             # m the art's centre sits over the head's centre (under the grip icons)
 const EASE := 0.12            # s: the raw and assist shares follow over about this long
 const LIFT_MARK := 0.6
-const BELLY := Vector2(0.2, 0.05)   # m: the belly bar
-const BELLY_BORDER := 0.008
+const BELLY := 0.3            # m, the belly icon's square (its art is tall: ~0.57 as wide)
+const BELLY_V := Vector2(0.975, 0.033)   # the belly art's bottom and top, in icon UV (y down)
 const EMPTY := 0.9            # the empty weight: ink this far toward paper (paler than the grey dummy)
 
 var dt := 0.02
@@ -124,23 +124,27 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 		add_child(l)
 		_labels.append(l)
 	if _carry and rows.any(func(r): return r is Dictionary and r.has("belly")):
-		_belly_mat = ShaderMaterial.new()
-		_belly_mat.shader = preload("res://meter_bar.gdshader")
-		_belly_mat.set_shader_parameter("size", BELLY)
-		_belly_mat.set_shader_parameter("border", BELLY_BORDER)
-		_belly_mat.set_shader_parameter("ink", Style.INK)
-		_belly_mat.set_shader_parameter("paper", empty)
-		_belly_mat.set_shader_parameter("fill_color", a_colour)
-		_belly_mat.set_shader_parameter("mark", float(_meta.get("belly_cap", -1.0)))
-		_belly_mat.render_priority = 12
-		var bq := QuadMesh.new()
-		bq.size = BELLY
-		_belly = MeshInstance3D.new()
-		_belly.mesh = bq
-		_belly.material_override = _belly_mat
-		_belly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_belly.extra_cull_margin = 1.0
-		add_child(_belly)
+		var bpath := path.get_base_dir().path_join("belly.png")
+		if FileAccess.file_exists(bpath):
+			var bimg := Image.load_from_file(bpath)
+			bimg.fix_alpha_edges()
+			bimg.generate_mipmaps()
+			_belly_mat = ShaderMaterial.new()
+			_belly_mat.shader = _mat.shader
+			_belly_mat.set_shader_parameter("icon", ImageTexture.create_from_image(bimg))
+			_belly_mat.set_shader_parameter("base_v", BELLY_V.x)
+			_belly_mat.set_shader_parameter("top_v", BELLY_V.y)
+			_belly_mat.render_priority = 11
+			_belly = MeshInstance3D.new()
+			_belly.mesh = q
+			_belly.material_override = _belly_mat
+			_belly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_belly.scale = Vector3.ONE * BELLY
+			_belly.set_instance_shader_parameter("bg", empty)
+			_belly.set_instance_shader_parameter("fill", a_colour)
+			_belly.set_instance_shader_parameter("line", Style.INK)
+			_belly.set_instance_shader_parameter("mark", float(_meta.get("belly_cap", -1.0)))
+			add_child(_belly)
 	return true
 
 
@@ -233,5 +237,5 @@ func update(t: float) -> void:
 		l.text = "%d%%" % roundi(100.0 * shown)
 		l.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03)
 		if i == 0 and _belly:
-			_belly.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03 + 0.06 + 0.5 * BELLY.y)
-			_belly_mat.set_shader_parameter("fill", float(v[5]))
+			_belly.global_position = at - cam.global_transform.basis.y * (0.5 * SIZE + 0.03 + 0.035 + 0.5 * BELLY)
+			_belly.set_instance_shader_parameter("value", float(v[5]))
