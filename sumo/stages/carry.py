@@ -60,8 +60,10 @@ each clipped to 0..1: the weight full at difficulty 0.5, the release help fading
   the grips; an arm's or a leg's twists B. The critic sees it (privileged_obs, as Pushes'); the policy feels it.
 
 Help (declared "imitate"; `label_types`, DAgger): the grips' label is +1 while carrying, and -1
-(open) once A is at the edge goal in a drop episode. At hand-hold > 0 the release is carried out
-(apply_help, full, on the grip dims only); unhelped steps get the label alone. In a lean start, while
+(open) once A is at the edge goal in a drop episode (within `drop_r` of the spot, or of the edge goal's circle within
+`out_r` of the spot). At hand-hold > 0 the release is carried out (apply_help, full, on the grip dims only), but for
+`own_release_share` of carry episodes (2026-12-25: labelled only, the policy's own hands); unhelped steps get the
+label alone. In a lean start, while
 carrying, the head and trunk's dims and the hip height are labelled toward the start's hold too (and the walk
 command toward standing at the goal: `lean_dims`, `lean_gait`), and the feet's yaw toward 0 on every other
 step (`foot_yaw_dims`); in a carry episode, while carrying, the walk command toward the goal at `carry_walk_v`
@@ -229,6 +231,14 @@ class Carry(OpponentStage):
                                       # 13 / 9 / 8 / 5 / 2 of 32 at d 0.3, 31 at every one at d 0)
     drop_r = 0.15                     # m: at the edge goal, let go
     out_r = 0.6                       # m: B carried out still held, A this near the edge goal: the win too (tsuridashi)
+    # the release (2026-12-25): at the spot (within drop_r), or anywhere at the edge (A's pelvis within drop_r of the
+    # edge goal's circle) within out_r of it. Unhelped, A walked past the spot 0.19-0.24 m to one side in 4 of 12 light
+    # carries, never released, and stepped out still holding B (runs/probe: letgo_trace)
+    # and in `own_release_share` of carry episodes the help leaves the release to the policy (labelled, not carried
+    # out) while still walking it: with the release always carried out until hand-hold fades (difficulty 0.75), the
+    # policy never opened its own hands. Unhelped at the spot it held on (grip actions +0.6..0.9), walked on and
+    # stepped out holding B in the air: 1 of 12 light carries won, 5 of 12 with the release forced at the spot
+    own_release_share = 0.5
     cut_after = 1.0                   # s after success
     # the dummy's jolts (carry_jolt; the force x B's weight now, so a light dummy's are light too): a shove or a
     # slower sway on one of B's bodies at its centre of mass (an arm's or a leg's twists it), one at a time
@@ -262,6 +272,23 @@ class Carry(OpponentStage):
     # turn stays the policy's. Over the lean's own walk label (lean_gait, standing at the goal)
     carry_walk_dims = (32, 33)
     carry_walk_v = 0.4                # m/s: the edge is 1.1-2.7 m from the start, <= 7 s of the 10
+    # the walk label's trust region, `carry_walk_step` x IMITATE_STEP (2026-12-25, as lean_effort_step): the walk is
+    # carried out whole while hand-hold is 1 (to difficulty 0.75), so the policy's own walk learns from the label alone,
+    # and after two chunks it asked +0.26 / +0.11 / +0.05 / +0.04 forward against the label's +0.68 at weight 0 /
+    # 0.16 / 0.32 / 0.5 unhelped (the 01:05 policy, 8 carries each): A stood holding a B of 0.32
+    carry_walk_step = 4.0
+    # after the release (2026-12-25): the walk label stops A (0, 0: drop B at the edge and stand), and the grips' label
+    # (-1) and the walk's take the same wider step. The 04:23 policy, unhelped at weight 0 / 0.32, left the ring first
+    # in 4-5 of 12 carries: its grips drifted from +0.7 to only +0.2..0.5 after the release against the label's -1
+    # (a label at IMITATE_STEP alone, as the walk was), and with nothing labelling the walk it walked B out past the bales
+    letgo_stop = True
+    # the let-go cue (2026-12-25): after the release A's goal input is cleared (C_GOAL zeros, valid 0: nowhere further
+    # to go), the one input that changes there. At the goal hold and pickup train "keep gripping" (difficulty 1.3+) and
+    # nothing A saw told carry's release apart but the edge's nearness: the 07:42 policy, unhelped, still gripped at
+    # +0.6..0.9 after the release against letgo_stop's -1 labels and walked B out past the bales. Within carry the flag
+    # drops only at the release (hold / pickup keep it), and the policy keys on it (goto_opponent's goal episodes,
+    # sumo/goal_distill.py)
+    letgo_cue = True
     walk_slow = 0.3                   # m
     # carry's hold pays by progress (2026-12-24, the user's call): in a carry episode, until the release, the carried,
     # lift and belly pays scale by the speed A's pelvis makes toward the goal over the walk label's asked speed (its
@@ -384,7 +411,10 @@ class Carry(OpponentStage):
         self._drop = f >= 1.0 - 1e-6
         self._goal = p0 + f * (edge - p0)
         self._face = u.copy()
+        self._edge_R = R
         self.cmd_world = {"goal": np.array([*self._goal, 0.0]), "face_yaw": yaw}
+        # (drawn last, so the start is the same draw either way)
+        self._own_release = self.ep_type == "carry" and bool(rng.random() < self.own_release_share)
 
     def _place(self, env, c, yaw, press, theta) -> dict:
         """Pose the pair for one trial: A standing at c facing yaw; B belly to belly, pressed `press`,
@@ -847,7 +877,8 @@ class Carry(OpponentStage):
         if i != 0:
             return self.opponent_command(env, i)
         c = np.zeros(CMD_DIM)
-        c[C_GOAL] = (*env.heading_xy(0, [*self._goal, 0.0])[:2], 1.0)
+        if not (self._released and self.letgo_cue):         # the let-go cue: no goal once released
+            c[C_GOAL] = (*env.heading_xy(0, [*self._goal, 0.0])[:2], 1.0)
         f = env.heading_xy(0, env.data.xpos[env.me.b["pelvis"]] + np.array([*self._face, 0.0]))[:2]
         c[C_FACE] = (*(f / max(float(norm(f)), 1e-6)), 1.0)
         return c
@@ -856,7 +887,13 @@ class Carry(OpponentStage):
         return self._goal
 
     def _at_drop(self, env) -> bool:
-        return self._drop and self._goal_dist(env) <= self.drop_r
+        if not self._drop:
+            return False
+        dist = self._goal_dist(env)
+        if dist <= self.drop_r:
+            return True
+        r = float(norm(env.data.xpos[env.me.b["pelvis"]][:2]))
+        return dist <= self.out_r and r >= self._edge_R - self.drop_r
 
     def _goal_dist(self, env) -> float:
         return float(norm(env.data.xpos[env.me.b["pelvis"]][:2] - self._goal))
@@ -876,6 +913,8 @@ class Carry(OpponentStage):
             prior[dims] = self._lean_hold[dims]
         if self.ep_type == "carry" and not self._released:
             prior[list(self.carry_walk_dims)] = self._walk_label(env)
+        elif self.ep_type == "carry" and self.letgo_stop:
+            prior[list(self.carry_walk_dims)] = 0.0
         yaw = list(self.foot_yaw_dims)
         prior[yaw] = np.where(np.isnan(prior[yaw]), 0.0, prior[yaw])
         return prior
@@ -915,15 +954,24 @@ class Carry(OpponentStage):
         imi["action"] = np.clip(target, env.me.a_lo, env.me.a_hi)
         from ..wrestler import A_EFFORT
         head = A_EFFORT.start + 4
+        dims, k = [], 1.0
         if mask[head] and self.lean_effort_step != 1.0:     # (only the lean labels set the head effort)
-            imi["step"] = ([head], float(self.lean_effort_step))
+            dims, k = [head], float(self.lean_effort_step)
+        walk = [i for i in self.carry_walk_dims if mask[i]]
+        if self._released and self.letgo_stop:      # the release's grips with the walk's step
+            from ..wrestler import A_GRIP
+            walk += [i for i in range(A_GRIP.start, A_GRIP.stop) if mask[i]]
+        if walk and self.carry_walk_step != 1.0:
+            dims, k = dims + walk, max(k, float(self.carry_walk_step))
+        if dims:
+            imi["step"] = (dims, k)
         return imi
 
     def shape_action(self, env, a):
         self.steering = 0.0
         prior = self._grip_prior(env, a)
         k = self.hand_hold_level(env.t)
-        if k > 0.0 and self._released:          # the help carries out the release alone (the grips)
+        if k > 0.0 and self._released and not self._own_release:   # the help carries out the release alone (the grips)
             self._helped = True
             from ..wrestler import A_GRIP
             grips = np.full_like(prior, np.nan)
@@ -1056,6 +1104,7 @@ class Carry(OpponentStage):
         hold), belly_cap}: the viewer's weight gauges, kg label and hold ring (weight_gauge.gd, carry_marks.gd)."""
         m, B = env.model, env.opp
         return {"helped": bool(getattr(self, "_helped", False)), "type": self.ep_type,
+                "own_release": bool(getattr(self, "_own_release", False)),
                 "b_head": int(B.b["head"]), "b_pelvis": int(B.b["pelvis"]), "a_head": int(env.me.b["head"]),
                 "knees": [int(m.body(B.p + f"shin_{s}").id) for s in "lr"],
                 "b_weight": round(self._w * self._mb * 9.81, 1),
