@@ -239,6 +239,7 @@ const PACE_MIN := 0.6                  # ... and no slower than this (m/s)
 const HOLD_GRACE := 0.25               # s a kept hold may fail before the gyoji gives up on it
 const ENGAGE_IN := 0.3                 # m: the root this close to its spot levels the staff ...
 const ENGAGE_OUT := 0.6                # ... and this far off gives up
+const GRIP_FADE := 0.15                # m past the arm's length over which a hand lets go of its grip
 const PIN := 0.5                       # share of the gap from a hand to its grip closed per constraint pass
 # the dohyo, from data/dohyo.json (as drawn by dohyo.gd, and as the physics
 # builds it); flat-floor replays have just the ground at height 0
@@ -340,7 +341,8 @@ var _slog_done := false
 var _staff_lim := 0.0                  # m from the ring centre the gyoji may stand (past the bales for a "wide" hold)
 var _aim := {}                         # the push being planned for (see _staff_aim)
 var _spot := Vector3.ZERO              # its spot, smoothed
-var _spot_t0 := NAN                    # the push _spot is for
+var _spot_t0 := NAN                    # the push _spot is for ...
+var _spot_hold := Vector3.INF          # ... and its hold (_HOLDS)
 var _goal_a := NAN                     # the orbit angle headed for, held until the spot moves GOAL_SLACK
 var _stand_h: Array = []               # per wrestler, their standing pelvis height
 var _crouch := 0.0                     # 0 .. 1, toward the low poses, for low wrestlers
@@ -986,6 +988,7 @@ func _reset() -> void:
 	_aim = {}
 	_rad_v = 0.0
 	_spot_t0 = NAN
+	_spot_hold = Vector3.INF
 	_goal_a = NAN
 	_move_w = 0.0
 	_crouch = 0.0          # starting already crouched with a low wrestler
@@ -1037,6 +1040,15 @@ func _inside_r(p: Vector3, r: float) -> Vector3:
 	if not _flat and p.length() > r:
 		p = p.normalized() * r
 	return p
+
+
+## How hard a hand may be held to its grip on the staff: fully while the grip is
+## within the arm's length of its shoulder, fading to nothing GRIP_FADE past it,
+## so a staff out of reach lets go of the hand rather than dragging the body
+## after it (a hold switched mid-push once flung a gyoji 1.6 m into the pair).
+func _grip_reach(sh: int, elb: int, hand: int, grip: Vector3) -> float:
+	var arm := _b.x[sh].distance_to(_b.x[elb]) + _b.x[elb].distance_to(_b.x[hand])
+	return 1.0 - smoothstep(arm, arm + GRIP_FADE, _b.x[sh].distance_to(grip))
 
 
 ## Staff mode's furthest out: the wide circle, past the bales.
@@ -1273,8 +1285,8 @@ func _step() -> void:
 	for it in ITERATIONS:
 		# hands on the levelled staff: held there, the arms (and body) follow
 		if pin > 0.0:
-			_b.x[HAND_R] += ((_aim["rear"] as Vector3) - _b.x[HAND_R]) * pin
-			_b.x[HAND_L] += ((_aim["front"] as Vector3) - _b.x[HAND_L]) * pin
+			_b.x[HAND_R] += ((_aim["rear"] as Vector3) - _b.x[HAND_R]) * pin * _grip_reach(SH_R, ELB_R, HAND_R, _aim["rear"])
+			_b.x[HAND_L] += ((_aim["front"] as Vector3) - _b.x[HAND_L]) * pin * _grip_reach(SH_L, ELB_L, HAND_L, _aim["front"])
 		_b.solve_links()
 		if _staff_free:
 			_b.solve_link(ST_TIP, ST_BUTT, STAFF_LEN)
@@ -1474,6 +1486,7 @@ func _staff_aim(t: float, fr: Array) -> Dictionary:
 				p["done"] = t       # over and no longer holdable: let go of it for good, rather than coming back to it
 				continue
 			place["pace"] = _pace(place, t)
+			place["hold"] = p["hold"]
 			return place
 	return {}
 
@@ -1660,8 +1673,13 @@ func _staff_orbit(t: float, fr: Array) -> Vector3:
 	if has_spot:
 		# the spot smoothed, and while holding the staff left alone until it has
 		# wandered SPOT_SLACK: the wrestler's sway is taken up by the arms
-		if _aim["t0"] != _spot_t0:
+		# a new push, or a new hold for this one (its old hold stopped working),
+		# starts the spot afresh: a hold far from the old one lowers the staff
+		# (ENGAGE_OUT) until the gyoji has walked there, rather than the grips
+		# jumping while the hands are on them
+		if _aim["t0"] != _spot_t0 or _aim["hold"] != _spot_hold:
 			_spot_t0 = _aim["t0"]
+			_spot_hold = _aim["hold"]
 			_spot = _aim["spot"]
 		else:
 			_spot = _spot.lerp(_aim["spot"], 1.0 - exp(-H / SPOT_TAU))
