@@ -30,6 +30,7 @@ const SITES := {
 	"knee": [["thigh", "far"], ["shin", "near"]],
 	"ankle": [["shin", "far"], ["foot", "near"]],
 	"elbow": [["upper_arm", "far"], ["forearm", "near"]],
+	"wrist": [["forearm", "far"]],      # (no wrist joint in the sim: scenes' own injuries, stare_down.gd)
 	"shoulder": [["upper_arm", "near"]],
 	"hip": [["thigh", "near"]],
 }
@@ -109,8 +110,18 @@ func _wrap(gm: Array, near: bool) -> void:
 			var length := minf(LENGTH * 2.0 * h, MAX_LENGTH)
 			var s := signf(joint.y) if near else -signf(joint.y)
 			var axes := [Vector3.BACK, Vector3.RIGHT, Vector3.UP]     # cross-section z, x; along y (z × x = y)
-			# the cap is the capsule's own hemisphere, centred where its straight part ends
-			mesh = _wrap_mesh(axes, Vector2(r, r), 2.0, s, h, length, r, _thick(r))
+			# the cap is the capsule's own hemisphere, centred where its straight part ends;
+			# a tapered limb (a lathe "profile") is followed: its end's radius, the tube narrowing with it
+			var taper := Callable()
+			if g.has("profile"):
+				var prof: Array = g["profile"]
+				var yj := -h if Style._joint_down(g) else h        # the joint end's sphere centre (mesh y)
+				var radius := func(axial: float) -> float:
+					return _profile_r(prof, (s * axial - yj) * -signf(yj))
+				r = radius.call(h)
+				var r_end := r
+				taper = func(axial: float) -> float: return radius.call(axial) / r_end
+			mesh = _wrap_mesh(axes, Vector2(r, r), 2.0, s, h, length, r, _thick(r), taper)
 		"box":
 			var full := Vector3(size[0], size[1], size[2])
 			var a := 0 if full.x >= full.y and full.x >= full.z else (1 if full.y >= full.z else 2)
@@ -170,6 +181,17 @@ static func site(gm: Array, near: bool) -> Dictionary:
 	return {}
 
 
+## A lathe profile's radius ([[z, r], ...], z from the joint end's sphere centre) at `z`.
+static func _profile_r(prof: Array, z: float) -> float:
+	for i in range(1, prof.size()):
+		var a: Array = prof[i - 1]
+		var b: Array = prof[i]
+		if z <= float(b[0]) or i == prof.size() - 1:
+			var t := clampf((z - float(a[0])) / maxf(float(b[0]) - float(a[0]), 1e-6), 0.0, 1.0)
+			return lerpf(float(a[1]), float(b[1]), t)
+	return float(prof[0][1])
+
+
 static func _thick(r: float) -> float:
 	return clampf(THICK * r, THICK_RANGE.x, THICK_RANGE.y)
 
@@ -180,9 +202,11 @@ static func _thick(r: float) -> float:
 ## axes[2] toward the end on side `s` (+1 / -1), from `length` short of `cap_at`
 ## up to it, then closing over the end in a rounded cap reaching
 ## `cap_depth` further (a hemisphere, for a capsule), all standing `thick` off
-## the skin. The open edge rolls back down to the skin as a lip.
+## the skin. The open edge rolls back down to the skin as a lip. `taper`, if
+## given, scales the tube's cross-section at each axial position (a tapered
+## limb's radius there over its end's).
 static func _wrap_mesh(axes: Array, half: Vector2, n: float, s: float, cap_at: float, length: float,
-		cap_depth: float, thick: float) -> ArrayMesh:
+		cap_depth: float, thick: float, taper := Callable()) -> ArrayMesh:
 	var e1: Vector3 = axes[0]
 	var e2: Vector3 = axes[1]
 	var ax: Vector3 = axes[2]
@@ -193,7 +217,12 @@ static func _wrap_mesh(axes: Array, half: Vector2, n: float, s: float, cap_at: f
 		var v := float(j) / ALONG
 		var dv := 0.01
 		var slope := thick * (_lip(v + dv) - _lip(v - dv)) / (2.0 * dv * length)
-		rings.append([cap_at - (1.0 - v) * length, 1.0, thick * _lip(v), -slope, v])
+		var at := cap_at - (1.0 - v) * length
+		var k := 1.0           # cross-section scale: a tapered limb's radius here over the end's
+		if taper.is_valid():
+			k = taper.call(at)
+			slope += (taper.call(at + dv * length) - taper.call(at - dv * length)) * maxf(half.x, half.y) / (2.0 * dv * length)
+		rings.append([at, k, thick * _lip(v), -slope, v])
 	var arc := cap_depth + thick                       # the cap's reach along the axis
 	for k in range(1, CAP + 1):
 		var phi := float(k) / CAP * PI / 2.0

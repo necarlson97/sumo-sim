@@ -909,8 +909,9 @@ The first is the stare-down, `res://stare_down.tscn` (`stare_down.gd`: a 1.81 m 
 over his knees glaring at a 1.86 m 127 kg one with his fists down, after the famous shikiri photo), which
 only places `scene_stare_heavy` / `scene_stare_lean` at its `SPOTS` (R re-reads poses.gd after a Save;
 `-- --side` a profile; `--shot= --yaw= --pitch= --dist= --look= --focal=MM` (full-frame equivalent; or
-`--fov=`); middle drag moves the anchor, Ctrl+wheel the lens, Shift+wheel a dolly zoom, P copies the camera's flags; the two look at each other, each head
-turned on its neck toward the other's, posed_wrestler.gd `look_toward`, L or `--look-at=0` shows the posed heads; ink outlines as every scene, `--ink=0` the plain hulls; F3's "Stare-down"). posed_wrestler.gd takes a
+`--fov=`); middle drag moves the anchor, Ctrl+wheel the lens, Shift+wheel a dolly zoom, P copies the camera's flags; L cycles how the two look at each
+other (`--look-at=eyes|head|none`): eyes only (face.gd `look_target` on the other's head), head and eyes (the default: each head also turned
+on its neck toward the other's, posed_wrestler.gd `look_toward`), neither (the posed heads); the heavy one's right knee and wrist wrapped (`WRAPS`); ink outlines as every scene, `--ink=0` the plain hulls; F3's "Stare-down"). posed_wrestler.gd takes a
 poses.gd pose as `"j"` (its `pelvis` too) plus `"shift"` (the pelvis_shift).
 Poses can lift and bring forward the collarbone (`"clavicle"` / `_l` / `_r`: Vector3(lift, forward, 0)
 degrees, `sumo/girdle.py`'s joints and range; the upper arm's angles are then in its frame, as in the

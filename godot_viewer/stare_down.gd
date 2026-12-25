@@ -16,9 +16,11 @@ extends Node3D
 ## the lens and dollies to keep the anchor's framing (a dolly zoom: only the perspective
 ## changes), Home resets the camera, H hides the readout, P prints its flags (and copies them).
 ## R reloads the poses from poses.gd (after a Save in the library).
-## L (or `--look-at=0`) toggles the two looking at each other: each head turned on its
-## neck toward the other's (posed_wrestler.gd look_toward), over the posed head angle,
-## which off shows (the library always edits and saves the posed angle).
+## L cycles how the two look at each other (`--look-at=eyes|head|none`): eyes only (the
+## pupils on the other's head, face.gd look_target), head and eyes (each head also turned
+## on its neck toward the other's, posed_wrestler.gd look_toward, over the posed angle;
+## the default), neither (the posed head, as the library edits and saves it, eyes ahead).
+## The heavy one's right knee and wrist are bandaged (WRAPS, wraps.gd).
 ## Outlines are ink (ink_view.gd, added by ink_auto.gd as in every scene), --ink=0 plain hulls.
 
 const Style = preload("res://style.gd")
@@ -33,18 +35,24 @@ const SPOTS := {
 	"stare_heavy": [Vector2(0.62, 0.0), 180.0],
 	"stare_lean": [Vector2(-1.0, 0.0), 0.0],
 }
+## body id -> its injuries, wrapped (wraps.gd areas): the heavy one's right knee and wrist.
+const WRAPS := {
+	"stare_heavy": ["knee_r", "wrist_r"],
+}
 
 var figures := {}         # body id -> posed_wrestler.gd
 var bodies := {}
 var cam: Camera3D
-var cam_yaw := -98.0
-var cam_pitch := 9.0
-var cam_dist := 9.0
-var cam_focal := 98.0          # mm, full-frame equivalent (vertical fov 14°)
-var cam_target := Vector3(0.35, 0.82, 0.0)
+var cam_yaw := -89.4
+var cam_pitch := 1.0
+var cam_dist := 5.19
+var cam_focal := 91.0          # mm, full-frame equivalent (vertical fov 15°)
+var cam_target := Vector3(0.42, 0.90, -0.04)
 var _home := []
 var readout: Label
-var look_on := true            # heads turned to look at each other
+enum Look { EYES, HEAD, NONE }
+const LOOK_NAMES := ["eyes", "head", "none"]
+var look := Look.HEAD           # how the two look at each other (L cycles)
 
 const FRAME_H := 24.0           # mm, a full-frame sensor's height
 const FOCAL_RANGE := Vector2(12.0, 1200.0)
@@ -75,7 +83,8 @@ func _ready() -> void:
 			side = true
 
 		elif arg.begins_with("--look-at="):
-			look_on = arg.substr(10) not in ["0", "off", "false"]
+			var v := arg.substr(10)
+			look = Look.NONE if v in ["0", "off", "false", "none"] else (Look.EYES if v == "eyes" else Look.HEAD)
 		elif arg == "--reload-test":
 			_reload()
 	if side:
@@ -108,6 +117,7 @@ func _ready() -> void:
 	Style.recolor({"geoms": geoms})
 	for i in ids.size():
 		var w := Posed.new()
+		w.wrap_areas = WRAPS.get(ids[i], [])
 		w.build(bodies[ids[i]], prefixes[i], geoms)
 		add_child(w)
 		figures[ids[i]] = w
@@ -127,14 +137,19 @@ func _pose_all() -> void:
 				j[part] = pose[part]
 		var stand: float = bodies[id]["p"][0][1]     # the pelvis's standing height (the export's frame)
 		figures[id].place({"at": SPOTS[id][0], "yaw": SPOTS[id][1], "y": stand + shift.y, "shift": shift, "j": j})
-	if look_on:
-		_look_at_each_other()
+	_look_at_each_other()
 
 
-## Each head turned toward the other's; a second round settles the pair (each aim
-## moves the head the other aims at).
+## Each face's eyes on the other's head (Look.EYES, HEAD), and each head turned toward
+## the other's (HEAD); a second round settles the pair (each aim moves the head the other
+## aims at).
 func _look_at_each_other() -> void:
 	var ids: Array = figures.keys()
+	for i in ids.size():
+		if figures[ids[i]].face:
+			figures[ids[i]].face.look_target = null if look == Look.NONE else figures[ids[1 - i]].geoms["head"][0]
+	if look != Look.HEAD:
+		return
 	for round in 2:
 		for i in ids.size():
 			var other = figures[ids[1 - i]]
@@ -177,8 +192,8 @@ func _update_camera() -> void:
 	cam.position = cam_target + Vector3(cos(p) * sin(y), sin(p), cos(p) * cos(y)) * cam_dist
 	cam.look_at(cam_target, Vector3.UP)
 	if readout:
-		readout.text = "%d mm  ·  %.1f m  ·  %s\nmiddle drag: anchor   ctrl+wheel: lens   shift+wheel: dolly zoom   P: copy flags   Home: reset   L: look at each other (%s)" \
-			% [roundi(cam_focal), cam_dist, _flags(), "on" if look_on else "off"]
+		readout.text = "%d mm  ·  %.1f m  ·  %s\nmiddle drag: anchor   ctrl+wheel: lens   shift+wheel: dolly zoom   P: copy flags   Home: reset   L: look (%s)" \
+			% [roundi(cam_focal), cam_dist, _flags(), LOOK_NAMES[look]]
 
 
 ## The command-line flags that put the camera where it is now.
@@ -243,7 +258,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				_reload()
 			KEY_L:
-				look_on = not look_on
+				look = (look + 1) % Look.size()
 				_pose_all()
 				_update_camera()      # (the readout)
 			KEY_HOME:
