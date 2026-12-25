@@ -282,6 +282,7 @@ const FAIL_COLOR := Color("ff5f4a")   # a failed episode's end marker (as height
 const PASS_COLOR := Color("4fc46a")   # a passed drill's O (as height_hoop.gd's GOOD)
 const VERDICT_SIZE := 0.45            # m, the drill's O / X over the dummy's head
 const VERDICT_ABOVE := 0.12           # m between the top of the head and the icon's bottom
+const VERDICT_OVER_CARRY := 0.32      # m more on the carry rung, clearing carry_marks.gd's kg label
 const HELPED_SIZE := 0.3              # m, the thumbs over a helped drill's O / X ...
 const HELPED_AT := Vector2(0.2, 0.2)  # ... its centre this far right / up (on screen) of the verdict's
 const POP_IN := 0.14
@@ -898,18 +899,22 @@ func _verdict(data: Dictionary) -> int:
 	return -1
 
 
-## A strategy drill's verdict (its result has a "slot"): an O or X over the
-## dummy's head (the first prop) from the episode's end on.
+## A strategy drill's verdict (its result has a "slot") or a carry rung episode's
+## (carry, hold, pickup: meta "stage" carry, or, where a script left that out, the
+## result's "carried" and "drop", Carry's own): an O or X over the dummy's head (the
+## first prop) from the episode's end on.
 func _add_verdict(data: Dictionary) -> void:
 	var result = data.get("result")
 	var props: Array = data.get("props", [])
-	if not result is Dictionary or not result.has("slot") or props.is_empty():
+	var carry: bool = str(data.get("meta", {}).get("stage", "")) == "carry" or (result is Dictionary and result.has("carried") and result.has("drop"))
+	if not result is Dictionary or not (result.has("slot") or carry) or props.is_empty():
 		return
 	var v := _verdict(data)
 	var p := str(props[0])
 	if v < 0 or not _geoms.has(p + "head"):
 		return
-	var r := float(_geoms[p + "head"]["size"][0])
+	# over a carry's kg label (carry_marks.gd, its centre ABOVE 0.3 m over the higher head)
+	var r := float(_geoms[p + "head"]["size"][0]) + (VERDICT_OVER_CARRY if carry else 0.0)
 	_add("drill_pass" if v == 1 else "drill_fail", float(result["t"]), INF, _bodies[_index[p + "head"]],
 		_geom_pos(p + "head"), Vector3(0, r + VERDICT_ABOVE + 0.5 * VERDICT_SIZE, 0), VERDICT_SIZE,
 		PASS_COLOR if v == 1 else FAIL_COLOR, p)
