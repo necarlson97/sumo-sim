@@ -2661,6 +2661,19 @@ class DrillsAll(Drills):
     # episodes at difficulty 0.06 ended pushed out (22 of 40 yorikiri, 3 yoritaoshi, rise peak 5 mm; runs/probe/lift_diag_train):
     # driving forward still moved B, so the drill taught the push. Anchored, only a lift moves them. 0: off
     lift_anchor = 1.0
+    # lift's grips on carry's spot (`lift_spot`, theta, phi deg round each end cap of their belt, carry.belt_spots;
+    # 2026-12-26, the user's call; None: the front of the belt, `lift_spread`): the clinch's hands, the hands-on
+    # shaping's spots. And carry's command in every lift episode (`lift_cmd`, `_lift_command`): the goal (C_GOAL) where
+    # the clinch puts me, facing them (C_FACE), beside the "lift" slot. Why (scripts/lift_bridge.py, the passed carry
+    # policy unhelped, 40 seeds a variant, runs/probe/lift_bridge/full): it lifted in carry's pickup 40 / 40, which
+    # its grips moved toward the front took to 29 / 12 / 3 at 90 / 60 / 0 deg, and drills' inputs (no command, the slot)
+    # to 0; in drills' lift, with carry's inputs, the rear grip and B A's own size 13 / 40, any one of them taken back
+    # 0-2 (the stone dummy not needed: 16 without it). The slot kept beside the command: 13 / 40 too (runs/probe/
+    # lift_bridge/slot; carry's pickup with the slot shown 27 / 40)
+    lift_spot = (120.0, 30.0)
+    lift_cmd = True
+    _lift_close = None               # m: the close start's distance between the pelvises (`_close_start`)
+    _lift_goal = None
     # the statue's legs (`lift_legs`, dial `lift_legs`; 2026-12-17, the user's design): in that share of the statue's
     # lift episodes B's legs and trunk are the drill's standing dummy (stand_perturbed's policy, standing still facing
     # me: `dummy_still`), its arms still the statue's (hands held where they were, open, never grabbing back), so B
@@ -2720,6 +2733,7 @@ class DrillsAll(Drills):
         self._b_off, self._caught_t, self._catches, self._off_t = False, None, 0, 0.0
         self._plan_start = False
         self._drop_down_t = self._drop_kim = self._drop_gone_t = None
+        self._lift_close = self._lift_goal = None
         if self.ep_type == "lift":
             self._lift_statue = bool(rng.random() >= float(clip(self.lift_active, 0.0, 1.0)))
             if self._lift_statue and self.lift_legs > 0.0:      # (drawn only when on: the stream stays as before)
@@ -2738,6 +2752,8 @@ class DrillsAll(Drills):
                         self._clinch(env)
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
+        if self.ep_type == "lift" and self.lift_cmd:
+            self._lift_command(env)
         if self.ep_type == "lift":
             self.tracker.rise_mark = self.lift_win_rise
             self.tracker.off_mark, self.tracker.off_rise = self.lift_win_off, self.lift_win_off_rise
@@ -2983,19 +2999,53 @@ class DrillsAll(Drills):
             mujoco.mj_forward(m, d)
             mujoco.mj_subtreeVel(m, d)
 
-        def front(w, v):    # how far the trunk (belt, belly, chest) reaches in front of the pelvis, m
-            p = d.xpos[w.b["pelvis"]][:2]
-            return max(float((d.geom_xpos[g][:2] - p) @ v) + float(m.geom_size[g][0])
-                       for g in (w.mawashi_geom, m.geom(w.p + "abdomen").id, m.geom(w.p + "chest").id))
         place(1.5)          # (apart, to measure the fronts)
         k = self._plan_knobs(env) if (self.lift_plan and self.ep_type == "lift") else None
         if k is None:
-            close = front(A, u) + front(B, -u) + float(rng.uniform(*self.lift_close_gap))
+            close = self._front(env, A, u) + self._front(env, B, -u) + float(rng.uniform(*self.lift_close_gap))
         else:               # (the lift lab's placement: its gap between the belts)
             close = float(m.geom_size[A.mawashi_geom][0] + m.geom_size[B.mawashi_geom][0]) + float(k["gap"])
+        self._lift_close = close
         place(close + back * max(was - close, 0.0))
         self.tracker = type(self.tracker)(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
                                           legs=self.ep_type in self.legs_types, free_lean=self._free_lean())
+
+    @staticmethod
+    def _front(env, w, v) -> float:
+        """How far w's trunk (belt, belly, chest) reaches in front of its pelvis along v (world xy), m."""
+        d, m = env.data, env.model
+        p = d.xpos[w.b["pelvis"]][:2]
+        return max(float((d.geom_xpos[g][:2] - p) @ v) + float(m.geom_size[g][0])
+                   for g in (w.mawashi_geom, m.geom(w.p + "abdomen").id, m.geom(w.p + "chest").id))
+
+    def _lift_command(self, env):
+        """`lift_cmd`: carry's command for a lift episode (cmd_world: the goal, where the clinch puts me, B's pelvis
+        the clinch's distance toward me; facing B from there), fixed at the start."""
+        d, A, B = env.data, env.me, env.opp
+        pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
+        u = pb - pa
+        u /= max(float(norm(u)), 1e-6)
+        dist = self._lift_close
+        if dist is None:            # (no close start: the walk-in; the clinch's distance at the gaps' middle)
+            dist = self._front(env, A, u) + self._front(env, B, -u) + 0.5 * sum(self.lift_close_gap)
+        self._lift_goal = pb - dist * u
+        self.cmd_world = {"goal": self._lift_goal.copy(), "face_yaw": float(np.arctan2(u[1], u[0]))}
+
+    def goal_spot(self, env):
+        return self._lift_goal if self.ep_type == "lift" and self._lift_goal is not None else super().goal_spot(env)
+
+    def _hand_spots(self, env) -> np.ndarray:
+        """lift (`lift_spot`): carry's grip, round each end cap of their belt (carry.belt_spots), the hands' centres
+        a hand's radius off it less `hand_press`, left hand on my left. Else Drills'."""
+        if self.ep_type != "lift" or self.lift_spot is None:
+            return super()._hand_spots(env)
+        from .carry import belt_spots
+        d, m, A = env.data, env.model, env.me
+        th, ph = np.radians(self.lift_spot[0]), np.radians(self.lift_spot[1])
+        out = belt_spots(env, th, ph, float(m.geom_size[A.hand_geoms[0]][0]) - self.hand_press)
+        t = _toward(env, 0, d.geom_xpos[env.opp.mawashi_geom])
+        left = np.array([-t[1], t[0]])
+        return out if float((out[0] - out[1])[:2] @ left) >= 0.0 else out[::-1]
 
     def _lifted(self) -> bool:
         return self.ep_type == "lift" and self.tracker.t_air >= self.lift_win_air

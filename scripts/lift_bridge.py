@@ -1,0 +1,339 @@
+"""Does carry's lift transfer to drills' lift? One factor at a time (2026-12-26).
+
+The carry rung's `pickup` episode is a lift: B standing on the clay, belly to belly, A's hands latched on its belt,
+lift it and hold it (the carry gate passed 128 of 135 at full weight). drills_advanced's `lift` episode, with the same
+policy, won 0 of 10 at its gate. This plays one frozen policy, unhelped, on the same seeds, in variants that start from
+each end and move single factors toward the other, so the step where lifting collapses names what to change:
+
+  carry side (stage carry, type pickup, top dials, no help, no jolts):
+    c_base       as the carry gate plays it
+    c_inputs     drills' lift inputs (no goal / facing command, strategy slot "lift")
+    c_th90 / c_th60 / c_front
+                 the grips moved round the belt from carry's 120 deg toward its front (theta 0, phi 0 is
+                 drills' spot: the belt's front face near its end)
+  drills side (stage drills_advanced, type lift, the clinch, the statue, no help):
+    d_base       the clinch against the statue on the dummy's legs, at full weight
+    d_light      ... B at 41 % of its weight (lift's training dial now)
+    d_inputs     carry's inputs (goal under my feet, facing B; no strategy slot)
+    d_rear       the clinch's hands on carry's rear spot (theta 120, phi 30)
+    d_stone      B the stone dummy (every joint locked at the start, no anchor)
+    d_own        B A's own size (carry's b_own_size: A's height, A's weight up to BMI 43)
+    d_all        rear + stone + own + inputs
+    c_slot       carry's command with the "lift" slot shown too
+    d_cmd        rear + own + carry's command, the "lift" slot kept
+    d_no_rear / d_no_stone / d_no_own / d_no_inputs
+                 d_all less one
+
+Each episode is judged by the stage's own success and by one common measure: B "up" while my hands hold its belt
+and B's support (the clay, my feet and shins) bears under 5 % of B's weight now; the longest such run (air_s),
+lifted = air_s >= 0.5 s, held = air_s >= 1.5 s; B's centre of mass's peak rise; A down. Episodes are cut at --cap s.
+
+  .venv\\Scripts\\python.exe scripts\\lift_bridge.py --model runs\\probe\\lift_bridge\\policy.zip --n 40 --procs 6
+  .venv\\Scripts\\python.exe scripts\\lift_bridge.py --only c_base,d_rear --n 8 --replays 2
+
+Out: runs/probe/lift_bridge/<name>/results.json and a table; --replays K records the first K seeds of each variant
+into <name>/<variant>/ for the replay grid.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+CARRY = dict(stage="carry", goal="pickup", dials=dict(hand_hold=0.0, carry_weight=1.0, carry_jolt=0.0, pick_low=1.0))
+DRILL = dict(stage="drills_advanced", goal="lift",
+             dials=dict(hand_hold=-1.0, lift_apart=0.0, lift_b=0.0, lift_weight=1.0))
+VARIANTS = {
+    "c_base": (CARRY, ()),
+    "c_inputs": (CARRY, ("inputs",)),
+    "c_th90": (CARRY, ("th90",)),
+    "c_th60": (CARRY, ("th60",)),
+    "c_front": (CARRY, ("front",)),
+    "d_base": (DRILL, ()),
+    "d_light": (DRILL, ("light",)),
+    "d_inputs": (DRILL, ("inputs",)),
+    "d_rear": (DRILL, ("rear",)),
+    "d_stone": (DRILL, ("stone",)),
+    "d_own": (DRILL, ("own",)),
+    "d_all": (DRILL, ("rear", "stone", "own", "inputs")),
+    "c_slot": (CARRY, ("slot",)),
+    "d_cmd": (DRILL, ("rear", "own", "cmd")),
+    "d_no_rear": (DRILL, ("stone", "own", "inputs")),
+    "d_no_stone": (DRILL, ("rear", "own", "inputs")),
+    "d_no_own": (DRILL, ("rear", "stone", "inputs")),
+    "d_no_inputs": (DRILL, ("rear", "stone", "own")),
+}
+UP_SHARE = 0.05          # B's support under this share of its weight: up
+LIFTED_S, HELD_S = 0.5, 1.5
+
+
+def _build(variant: str, model: str):
+    import numpy as np
+    from rung_env import worker_env
+    from sumo.env import CMD_DIM
+    from sumo.stages.base import C_FACE, C_GOAL
+    from sumo.stages.carry import Carry
+    from sumo.strategies import one_hot
+
+    base, factors = VARIANTS[variant]
+    dials = dict(base["dials"])
+    if "light" in factors:
+        dials["lift_weight"] = 0.412
+    env = worker_env(base["stage"], "median", model, assisted=False, body=False, pinned=dials, record=False,
+                     full_shikiri=True)
+    env.set_body_difficulty(1.0)                 # (the rungs' top body draw, both sides alike)
+    st = env.stage
+    st.set_goal(base["goal"])
+    if base["stage"] == "drills_advanced":
+        st.force_helped = False
+    carry_side = base["stage"] == "carry"
+
+    if "th90" in factors or "th60" in factors or "front" in factors:
+        th = 90.0 if "th90" in factors else 60.0 if "th60" in factors else 0.0
+        st.TILT_THETAS = (th,)
+        if "front" in factors:
+            st.spot_phi = 0.0
+        st._pick.clear()
+        st._pick = _NoCache()                    # (every episode tries this spot only)
+
+    if "slot" in factors:                        # carry's command, and the "lift" slot beside it
+        st.strategy_obs = lambda env_, i: one_hot("lift") if i == 0 else np.zeros(len(one_hot(None)))
+    if "inputs" in factors or "cmd" in factors:
+        if carry_side:                           # drills' lift: no command for me, the "lift" slot
+            def command_obs(env_, i, _orig=st.command_obs):
+                return _orig(env_, i) if i != 0 else np.zeros(CMD_DIM)
+            st.command_obs = command_obs
+            st.strategy_obs = lambda env_, i: one_hot("lift") if i == 0 else np.zeros(len(one_hot(None)))
+        else:                                    # carry's: the goal under my feet (where I stood), facing B
+            def command_obs(env_, i, _orig=st.command_obs):
+                if i != 0:
+                    return _orig(env_, i)
+                c = np.zeros(CMD_DIM)
+                c[C_GOAL] = (*env_.heading_xy(0, [*st._bridge_goal, 0.0])[:2], 1.0)
+                f = env_.heading_xy(0, env_.data.xpos[env_.me.b["pelvis"]] + np.array([*st._bridge_face, 0.0]))[:2]
+                c[C_FACE] = (*(f / max(float(np.linalg.norm(f)), 1e-6)), 1.0)
+                return c
+            st.command_obs = command_obs
+            if "inputs" in factors:              # ("cmd": the "lift" slot kept)
+                st.strategy_obs = lambda env_, i: np.zeros(len(one_hot(None)))
+
+    if "own" in factors:
+        st.b_own_size = Carry.b_own_size
+
+    if "rear" in factors:
+        def clinch_spots(env_):
+            rh = float(env_.model.geom_size[env_.me.hand_geoms[0]][0])
+            return Carry._spots(None, env_, np.radians(Carry.spot_theta),
+                                np.radians(Carry.spot_phi), rh)
+        st._clinch_spots = clinch_spots
+
+    if "stone" in factors:
+        st.lift_legs = 0.0
+        st.lift_anchor = 0.0
+
+    orig_reset = st.reset
+
+    def reset(env_, rng, _orig=orig_reset):
+        _orig(env_, rng)
+        d = env_.data
+        st._bridge_goal = d.xpos[env_.me.b["pelvis"]][:2].copy()
+        u = (d.xpos[env_.opp.b["pelvis"]] - d.xpos[env_.me.b["pelvis"]])[:2]
+        st._bridge_face = u / max(float(np.linalg.norm(u)), 1e-6)
+        if "stone" in factors:                   # carry's stone: B's joints locked where they stand
+            import dataclasses
+            B, m = env_.opp, env_.model
+            env_.set_tune(1, dataclasses.replace(B.tune))
+            for j, jid in enumerate(B.jids):
+                q = float(d.qpos[B.qadr[j]])
+                m.jnt_range[jid] = (q - Carry.lock_slack, q + Carry.lock_slack)
+    st.reset = reset
+    return env
+
+
+class _NoCache(dict):
+    """A `_pick` cache that never keeps anything."""
+    def __setitem__(self, k, v):
+        pass
+
+    def __contains__(self, k):
+        return False
+
+
+def _weight_now(env) -> float:
+    """B's weight now (N): its mass's, less a stage's lightening (carry's `_w`, drills' `lift_b_weight`)."""
+    m, B, st = env.model, env.opp, env.stage
+    mg = float(sum(m.body_mass[b] for b in B.body_ids)) * 9.81
+    if hasattr(st, "_w") and st.name == "carry":
+        return st._w * mg
+    if getattr(st, "ep_type", None) == "lift":
+        return float(min(max(getattr(st, "lift_b_weight", 1.0), 0.0), 1.0)) * mg
+    return mg
+
+
+def _support(env, b_geoms: set, under: set) -> float:
+    """Vertical force (N) on B's geoms from the clay and from my feet and shins (`under`)."""
+    import mujoco
+    import numpy as np
+    d = env.data
+    n = d.ncon
+    if n == 0:
+        return 0.0
+    f6 = np.zeros(6)
+    total = 0.0
+    g1, g2 = d.contact.geom1[:n].tolist(), d.contact.geom2[:n].tolist()
+    ground = env.is_ground
+    for ci in range(n):
+        a, b = g1[ci], g2[ci]
+        if (a in b_geoms and (ground[b] or b in under)) or (b in b_geoms and (ground[a] or a in under)):
+            mujoco.mj_contactForce(env.model, d, ci, f6)
+            total += abs(float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2]))
+    return total
+
+
+def run_chunk(job: dict) -> list[dict]:
+    import sumo  # noqa: F401  (full speed, the ladder's switches)
+    from sumo.full_speed import lower_priority
+    lower_priority()
+    import torch
+    torch.set_num_threads(1)
+    import numpy as np
+    from sumo import difficulty as difficulty_mod
+    from sumo.opponent import FrozenPolicy
+
+    variant, seeds, model, cap, rec_dir = job["variant"], job["seeds"], job["model"], job["cap"], job.get("rec_dir")
+    env = _build(variant, model)
+    if rec_dir:
+        env.record = True
+    policy = FrozenPolicy(model)
+    stage = env.stage.name
+    m = env.model
+    out = []
+    for s in seeds:
+        obs, _ = env.reset(seed=s)
+        A, B = env.me, env.opp
+        b_geoms = {int(g) for g in B.geoms}
+        under = {m.geom(A.p + n).id for n in ("foot_l", "foot_r", "shin_l", "shin_r")}
+        belt = int(m.geom_bodyid[B.mawashi_geom])
+        z0 = float(env.data.subtree_com[B.b["pelvis"]][2])
+        held0 = sum(int(g.active and g.body == belt) for g in A.grips[:2])
+        dt = env.dt if hasattr(env, "dt") else None
+        run = best = total = rise = 0.0
+        t_prev = env.t
+        term = trunc = False
+        info = {}
+        while True:
+            obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
+            step = env.t - t_prev
+            t_prev = env.t
+            held = any(g.active and g.body == belt for g in A.grips[:2])
+            share = _support(env, b_geoms, under) / max(_weight_now(env), 1e-6)
+            if held and share < UP_SHARE:
+                run += step
+                total += step
+                best = max(best, run)
+            else:
+                run = 0.0
+            rise = max(rise, float(env.data.subtree_com[B.b["pelvis"]][2]) - z0)
+            if term or trunc or env.t >= cap:
+                break
+        ended = term or trunc
+        success = bool(difficulty_mod.episode_success(stage, term, trunc, info)) if ended else False
+        row = dict(variant=variant, seed=s, t=round(env.t, 2), air_s=round(best, 2), air_total=round(total, 2),
+                   lifted=best >= LIFTED_S, held=best >= HELD_S, rise=round(rise, 3), grips0=held0,
+                   a_down=bool(env.fell(0, env.stage.allowed_floor(env))), success=success,
+                   how=info.get("kimarite") or ("stall" if info.get("stall") else "dropped" if info.get("dropped") else
+                                               "fell" if info.get("loss") or info.get("fell") else
+                                               "time" if trunc else "ended" if ended else "cap"),
+                   a_kg=round(A.body.mass, 1), b_kg=round(B.body.mass, 1), w=round(_weight_now(env) / 9.81, 1))
+        if getattr(env.stage, "_start", None) and stage == "carry":
+            row["theta"] = env.stage._start.get("theta")
+        out.append(row)
+        if rec_dir:
+            from sumo.replay import export_replay
+            os.makedirs(rec_dir, exist_ok=True)
+            name = f"{variant}_s{s}_{'lift' if row['lifted'] else 'nolift'}_{row['how']}.json"
+            meta = {"stage": stage, "model": os.path.relpath(model, ROOT), "seed": s, "success": row["lifted"],
+                    "note": f"{variant} seed {s}: air {row['air_s']} s, rise {row['rise']} m, {row['how']}"}
+            export_replay(env, env.frames, os.path.join(rec_dir, name), meta)
+    return out
+
+
+def table(rows: list[dict], order: list[str]) -> str:
+    lines = [f"{'variant':10s} {'n':>3s} {'lifted':>7s} {'held':>6s} {'success':>8s} {'A down':>7s} "
+             f"{'air s':>6s} {'rise cm':>8s} {'grips0':>6s}  how"]
+    for v in order:
+        rs = [r for r in rows if r["variant"] == v]
+        if not rs:
+            continue
+        n = len(rs)
+        hows = {}
+        for r in rs:
+            hows[r["how"]] = hows.get(r["how"], 0) + 1
+        mean = lambda k: sum(float(r[k]) for r in rs) / n
+        lines.append(f"{v:10s} {n:3d} {sum(r['lifted'] for r in rs):3d}/{n:<3d} {sum(r['held'] for r in rs):2d}/{n:<3d} "
+                     f"{sum(r['success'] for r in rs):3d}/{n:<3d} {sum(r['a_down'] for r in rs):3d}/{n:<3d} "
+                     f"{mean('air_s'):6.2f} {100 * mean('rise'):8.1f} {mean('grips0'):6.2f}  "
+                     + ", ".join(f"{k} {c}" for k, c in sorted(hows.items(), key=lambda x: -x[1])))
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model", default=os.path.join(ROOT, "runs", "median_carry", "latest.zip"))
+    ap.add_argument("--only", default="", help="variants, comma-separated (default: all)")
+    ap.add_argument("--n", type=int, default=40)
+    ap.add_argument("--seed", type=int, default=7000)
+    ap.add_argument("--cap", type=float, default=8.0, help="s an episode runs at most")
+    ap.add_argument("--procs", type=int, default=6)
+    ap.add_argument("--chunk", type=int, default=10, help="seeds per job")
+    ap.add_argument("--replays", type=int, default=0, help="record the first K seeds of each variant")
+    ap.add_argument("--name", default="run")
+    args = ap.parse_args()
+
+    order = [v for v in (args.only.split(",") if args.only else VARIANTS) if v]
+    for v in order:
+        if v not in VARIANTS:
+            sys.exit(f"unknown variant {v}: {', '.join(VARIANTS)}")
+    out = os.path.join(ROOT, "runs", "probe", "lift_bridge", args.name)
+    os.makedirs(out, exist_ok=True)
+    model = os.path.abspath(args.model)
+    jobs = []
+    for v in order:
+        seeds = list(range(args.seed, args.seed + args.n))
+        if args.replays:
+            jobs.append(dict(variant=v, seeds=seeds[:args.replays], model=model, cap=args.cap,
+                             rec_dir=os.path.join(out, v)))
+            seeds = seeds[args.replays:]
+        for i in range(0, len(seeds), args.chunk):
+            jobs.append(dict(variant=v, seeds=seeds[i:i + args.chunk], model=model, cap=args.cap))
+    print(f"{model}  {len(order)} variants x {args.n} seeds from {args.seed}  -> {os.path.relpath(out, ROOT)}", flush=True)
+    t0 = time.time()
+    rows = []
+    if args.procs <= 1:
+        for j in jobs:
+            rows += run_chunk(j)
+            print(f"  {j['variant']} {len(rows)} episodes, {time.time() - t0:.0f} s", flush=True)
+    else:
+        import multiprocessing as mp
+        with mp.get_context("spawn").Pool(args.procs) as pool:
+            for got in pool.imap_unordered(run_chunk, jobs):
+                rows += got
+                print(f"  {got[0]['variant'] if got else '?'} done: {len(rows)} episodes, {time.time() - t0:.0f} s",
+                      flush=True)
+    rows.sort(key=lambda r: (order.index(r["variant"]), r["seed"]))
+    with open(os.path.join(out, "results.json"), "w") as f:
+        json.dump(dict(model=model, args=vars(args), rows=rows), f, indent=1)
+    t = table(rows, order)
+    with open(os.path.join(out, "table.txt"), "w") as f:
+        f.write(t + "\n")
+    print(t)
+
+
+if __name__ == "__main__":
+    main()

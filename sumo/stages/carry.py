@@ -116,6 +116,26 @@ from .base import C_FACE, C_GOAL, HeadCentre, Stage, balance_reward, tag_src
 from .bout import OpponentStage
 
 
+def belt_spots(env, th: float, ph: float, off: float) -> np.ndarray:
+    """(2, 3) world: B's belt spots, one at each end cap: `th` (rad) round the cap from A's side (0: facing A, pi/2:
+    out along the belt's axis), `ph` (rad) up from the belt's plane, `off` m out from its surface. Unordered (the
+    end along the belt's axis first). Carry's grips, and drills_advanced's lift's (DrillsAll.lift_spot)."""
+    d, m, A, B = env.data, env.model, env.me, env.opp
+    g = int(B.mawashi_geom)
+    cen = d.geom_xpos[g].copy()
+    ax = d.geom_xmat[g].reshape(3, 3)[:, 2].copy()
+    half, rr = float(m.geom_size[g][1]), float(m.geom_size[g][0])
+    fb = d.xpos[A.b["pelvis"]] - cen
+    fb[2] = 0.0
+    fb -= (fb @ ax) * ax
+    fb /= max(float(norm(fb)), 1e-9)
+    out = []
+    for sv in (ax, -ax):
+        n = np.cos(ph) * (np.cos(th) * fb + np.sin(th) * sv) + np.sin(ph) * np.array([0.0, 0.0, 1.0])
+        out.append(cen + half * sv + (rr + off) * n)
+    return np.array(out)
+
+
 class Carry(OpponentStage):
     name = "carry"
     scene = SceneSpec(2, dohyo=True)
@@ -789,22 +809,9 @@ class Carry(OpponentStage):
 
     def _spots(self, env, th, ph, off) -> np.ndarray:
         """(2, 3) world: the belt spots (theta round each end cap from A's side, phi up), `off` m out
-        from the surface, ordered left hand, right hand."""
-        d, m, A, B = env.data, env.model, env.me, env.opp
-        g = int(B.mawashi_geom)
-        cen = d.geom_xpos[g].copy()
-        ax = d.geom_xmat[g].reshape(3, 3)[:, 2].copy()
-        half, rr = float(m.geom_size[g][1]), float(m.geom_size[g][0])
-        fb = d.xpos[A.b["pelvis"]] - cen
-        fb[2] = 0.0
-        fb -= (fb @ ax) * ax
-        fb /= max(float(norm(fb)), 1e-9)
-        out = []
-        for sv in (ax, -ax):
-            n = np.cos(ph) * (np.cos(th) * fb + np.sin(th) * sv) + np.sin(ph) * np.array([0.0, 0.0, 1.0])
-            out.append(cen + half * sv + (rr + off) * n)
-        out = np.array(out)
-        hl = d.geom_xpos[A.hand_geoms[0]]
+        from the surface, ordered left hand, right hand (by where the hands are now)."""
+        out = belt_spots(env, th, ph, off)
+        hl = env.data.geom_xpos[env.me.hand_geoms[0]]
         if norm(out[0] - hl) > norm(out[1] - hl):
             out = out[::-1]
         return out
