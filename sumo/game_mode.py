@@ -129,17 +129,76 @@ def creation_time(pid: int) -> int | None:
         k.CloseHandle(h)
 
 
+def parents() -> dict[int, int]:
+    """Every process's parent pid (a Toolhelp snapshot)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    k.Process32First.argtypes = k.Process32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)          # TH32CS_SNAPPROCESS
+    out = {}
+    try:
+        e = Entry()
+        e.dwSize = ctypes.sizeof(Entry)
+        ok = k.Process32First(snap, ctypes.byref(e))
+        while ok:
+            out[e.th32ProcessID] = e.th32ParentProcessID
+            ok = k.Process32Next(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return out
+
+
+def lowered_pids() -> set[int]:
+    """Processes game mode lowered: by `on` (the flag's list) or on import (PIDS)."""
+    out = {int(p) for p, _ in (state() or {}).get("lowered", [])}
+    try:
+        with open(PIDS) as f:
+            out |= {int(ln.split()[0]) for ln in f if ln.strip()}
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def _note(pid: int) -> None:
+    with open(PIDS, "a") as f:
+        f.write(f"{pid} {creation_time(pid)}\n")
+
+
 def lower_if_on() -> None:
     """Called on importing sumo: under game mode, drop this process to below normal (if it was normal) and note it,
-    so `off` puts it back. Never raises."""
+    so `off` puts it back. A process already below normal because a lowered process started it (the priority class
+    is inherited: train.py from a lowered ladder, its workers, through a venv launcher or two) is noted too, so
+    `off` puts it back as well (2026-12-26: an eval worker the ladder started during game mode stayed below normal).
+    One below normal for its own reasons (live.py lowers itself, then starts children) isn't. Never raises."""
     try:
         if sys.platform != "win32" or not os.path.exists(FLAG):
             return
         pid = os.getpid()
-        if get_priority(pid) != NORMAL or not set_priority(pid, BELOW_NORMAL):
+        cls = get_priority(pid)
+        if cls == BELOW_NORMAL:
+            mine, up, p = lowered_pids(), parents(), pid
+            for _ in range(5):                       # self, launcher, parent, its launcher, ...
+                p = up.get(p)
+                if not p:
+                    return
+                if p in mine:
+                    _note(pid)
+                    return
             return
-        with open(PIDS, "a") as f:
-            f.write(f"{pid} {creation_time(pid)}\n")
+        if cls != NORMAL or not set_priority(pid, BELOW_NORMAL):
+            return
+        _note(pid)
     except Exception:                # noqa: BLE001 (importing sumo must never fail over this)
         pass
 
