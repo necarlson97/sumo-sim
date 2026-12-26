@@ -90,3 +90,14 @@ sets `OPENBLAS_NUM_THREADS=1` (setdefault) before numpy loads, and spawned worke
 import drops to ~10 MB committed, ~12.5 GB over an A/B. drills_advanced and recover stepped
 bit-identically with 16 or 1 threads, at the same speed (within the run-to-run noise of a loaded machine).
 torch's ~720 MB is mostly its DLLs (the thread variables only take ~0 off it); the workers need it.
+
+## Game mode (2026-12-26)
+
+To play a game while the ladder trains: `.venv\Scripts\python.exe scripts\game_mode.py on --close-viewer` before
+starting it, `off` after (`sumo/game_mode.py` docstring has the details). What made a game a slideshow beside full
+training (measured that day): 15.3 GB of RAM in 20 training processes (5.5 GB free, against the game's 16 GB
+minimum), the GPU 80% busy (PPO updates plus the live viewer), and 12 workers at normal priority over all 16 threads.
+Game mode answers each: below normal priority for every `.venv` process, 6 worker processes instead of 12 (~1 GB
+of RAM each fewer, the same envs and samples per update), the live viewer closed. Expected cost: training at roughly
+40-60% of its speed while the game runs (an estimate; the NOTE lines on/off carry the steps/s to check it against).
+

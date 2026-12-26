@@ -976,6 +976,13 @@ otherwise commits ~490 MB a process for 16 threads' buffers, ~12.5 GB over an A/
 processes, and running out of commit crashed both leg_ik arms (2026-12-14). Env steps measured
 bit-identical and as fast; a script that loads numpy before `sumo` keeps the 16 threads.
 
+**Game mode** (`scripts\game_mode.py on [--procs 6] [--close-viewer] | off | status`, `sumo/game_mode.py`; 2026-12-26):
+for the user to play a game beside training. `on` drops every running `.venv` process to below normal priority at
+once (importing `sumo` lowers any started while it is on), and train.py keeps at most `--procs` worker processes from
+its next save (the same envs and samples per update: learning per step unchanged; a restart at save is asked for),
+the ladder's eval pools too (`ladder.py eval_workers`); `--close-viewer` closes the live viewer (GPU). `off` puts it
+all back. Both write a NOTE in ladder.log with the last steps/s. A/B arms keep their own worker counts.
+
 **Hangs** (`sumo/hang_watch.py`, after a chunk sat 5 h blocked starting its workers on 2026-12-16): train.py
 beats `<run>/heartbeat.json` as it moves on (phase, steps); with no beat for 15 min every thread's stack goes to
 `<run>/hang/train_<pid>.txt`, and a worker command running 10 min to `hang/worker_<pid>.txt` (the "where"). ladder.py

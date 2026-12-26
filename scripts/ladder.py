@@ -752,7 +752,7 @@ def gate_test(rung, res, model: str, opponent: str | None = None) -> tuple[bool,
             todo = [k for k in res["bodies"] if (type_open or each[k][0] == "open") and have[k] < totals[i + 1]]
             jobs = [(rung["stage"], model, opponent, {**at, "episodes": totals[i + 1] - have[k]}, [k], have[k],
                      WRESTLER, EVAL_EPISODES) for k in todo]
-            with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), N_WORKERS))) as ex:
+            with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), eval_workers()))) as ex:
                 for more in ex.map(_extend_one, jobs):
                     res = _merge(res, more, nominal)
         else:
@@ -1009,7 +1009,7 @@ def regression(rung) -> dict:
             todo.append(r["stage"])
     jobs = [(r["stage"], model) for r in earlier] + [(s, best_of(s)) for s in todo]
     with ladder_pid.job("eval", f"{st}: regression check on {', '.join(r['stage'] for r in earlier)}",
-                        runs=[_model_run(model)]), ProcessPoolExecutor(max_workers=min(len(jobs), N_WORKERS)) as ex:
+                        runs=[_model_run(model)]), ProcessPoolExecutor(max_workers=min(len(jobs), eval_workers())) as ex:
         results = list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in jobs]))
     mine = dict(zip([r["stage"] for r in earlier], results[:len(earlier)]))
     for s, res in zip(todo, results[len(earlier):]):
@@ -1247,7 +1247,7 @@ def _eval_many(stage_models: list[tuple[str, str]]) -> list[dict]:
     from concurrent.futures import ProcessPoolExecutor
     with ladder_pid.job("eval", "gate evals: " + ", ".join(f"{s} ({_model_run(m)})" for s, m in stage_models),
                         runs=sorted({_model_run(m) for _, m in stage_models})), \
-            ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), N_WORKERS))) as ex:
+            ProcessPoolExecutor(max_workers=max(1, min(len(stage_models), eval_workers()))) as ex:
         return list(ex.map(_regress_one, [(s, m, WRESTLER, EVAL_EPISODES) for s, m in stage_models]))
 
 
@@ -1490,7 +1490,7 @@ def match(cand: str, opponents: list[str], bouts: int, seed: int = 0, highlights
             specs[-1].replay_meta = {"stage": "sumo", "source": highlights["source"],
                                      "cand_side": "east" if east else "west", "opponent": os.path.basename(opp),
                                      "gen": generations.match_meta(east, opp)}
-    with BoutPool(N_WORKERS) as pool:
+    with BoutPool(eval_workers()) as pool:
         results = pool.run_all(specs)
     if highlights is not None:
         highlights["bouts"] += highlight_entries(results, specs, highlights["source"], highlights.get("cand_gen"))
@@ -1671,7 +1671,7 @@ def tinker_round(rung, policy: str, highlights: dict | None = None):
     from sumo import tinkerer
     if tinkerer.frozen():
         return
-    lines = tinkerer.run_round(policy, tinkerer.TinkerConfig(**rung["tinker"]), workers=N_WORKERS,
+    lines = tinkerer.run_round(policy, tinkerer.TinkerConfig(**rung["tinker"]), workers=eval_workers(),
                                highlights=highlights)
     for line in "\n".join(lines).split("\n"):
         log(line)
@@ -1826,6 +1826,13 @@ def _climb(rung, prev_best: str | None):
 ADDITIONAL_ARGS: list[str] = []
 MIN_LOG_STD = None      # --min-log-std: the exploration noise's floor every chunk (docs/multi_expert.md)
 N_WORKERS = 12          # bout-evaluation processes (= --n-envs)
+
+
+def eval_workers() -> int:
+    """Evaluation processes: N_WORKERS, or at most game mode's worker count while it is on (sumo/game_mode.py)."""
+    from sumo import game_mode
+    cap = game_mode.procs_cap()
+    return N_WORKERS if cap is None else max(1, min(N_WORKERS, cap))
 
 
 def main():

@@ -13,6 +13,10 @@ _os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 _opt_out()
 
+# Game mode (runs/ab_queue/game_mode, scripts/game_mode.py): below normal priority, so a game comes first.
+from .game_mode import lower_if_on as _lower_if_on
+_lower_if_on()
+
 # The ladder's $SUMO_* switches (runs/ab_queue/switches.json, the one place they are kept) for any process that
 # didn't set its own (2026-12-19): probes, labs, the showcase, gate replays, ... see the body and opponent the
 # ladder trains on (B on the new body, B's dummies) with nothing to keep in step by hand. A variable already in

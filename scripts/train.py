@@ -1050,6 +1050,13 @@ def main():
                          "(an A/B of the imitation itself; stages.help_problems)")
     args = ap.parse_args(_drop_retired(sys.argv[1:]))
     envs_per_proc(args)
+    if not args.lockstep:            # game mode (sumo/game_mode.py): fewer worker processes, the same envs
+        from sumo import game_mode
+        p = game_mode.procs_for(args.n_envs, args.procs)
+        if p != args.procs:
+            print(f"game mode: {args.n_envs} envs in {p} worker processes (was {args.procs or args.n_envs})",
+                  flush=True)
+            args.procs = p
 
     from sumo.full_speed import opt_out
     opt_out()                     # never parked on the E-cores, however it was launched
