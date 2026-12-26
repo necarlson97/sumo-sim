@@ -577,8 +577,7 @@ class Carry(OpponentStage):
         A, B, d, m = env.me, env.opp, env.data, env.model
         u = np.array([np.cos(yaw), np.sin(yaw)])
         arms = {f"shoulder_flex_{s}": 0.0 for s in "lr"} | {f"shoulder_abd_{s}": 1.5 for s in "lr"}
-        ga = {m.geom(A.p + n).id for n in ("abdomen", "chest", "mawashi")}
-        gb = {m.geom(B.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        ga, gb = self._press_geoms(env)
         clear = self._clear + lift
 
         def depth():
@@ -680,8 +679,7 @@ class Carry(OpponentStage):
         phi = min(self.tilt_fit * tilt, PELVIS_PITCH_RANGE)
         th, ph = np.radians(theta), np.radians(self.spot_phi)
         rh = float(m.geom_size[A.hand_geoms[0]][0])
-        ga = {m.geom(A.p + n).id for n in ("abdomen", "chest", "mawashi")}
-        gb = {m.geom(B.p + n).id for n in ("abdomen", "chest", "mawashi")}
+        ga, gb = self._press_geoms(env)
         arms = {f"shoulder_flex_{s}": 0.0 for s in "lr"} | {f"shoulder_abd_{s}": 1.5 for s in "lr"}
         A.set_pose(d, xy=c, yaw=yaw)
         B.set_pose(d, arms, xy=c + 1.5 * u, yaw=yaw + np.pi, pitch=tilt)
@@ -774,6 +772,15 @@ class Carry(OpponentStage):
         pts = self._spots(env, th, ph, rh)
         hands = np.array([d.geom_xpos[A.hand_geoms[h]] for h in range(2)])
         return {"miss": float(np.linalg.norm(hands - pts, axis=1).max()), "back": back, "off": offset(), "gap": gap}
+
+    def _press_geoms(self, env):
+        """The geoms a tilt start slides B in by (until the deepest of their A-B contacts is `tilt_press`): all of B's
+        and A's but its arms and hands (posed onto the belt after). Until 2026-12-26 only the trunks (abdomen, chest,
+        mawashi) counted, and B's legs could start inside A's: 4.4-5.7 cm (a_mawashi / b_thigh, a_thigh / b_shin)
+        in 3 of 16 top-dial hold starts, one launching B 12 cm up as the contacts pushed apart."""
+        m, A, B = env.model, env.me, env.opp
+        arms = set(np.asarray(A.arm_geoms).tolist()) | set(np.asarray(A.hand_geoms).tolist())
+        return ({int(g) for g in A.geoms} - arms), {int(g) for g in B.geoms}
 
     def _lift_b(self, env, dz):
         r = env.opp.root_q
