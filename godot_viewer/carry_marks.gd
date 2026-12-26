@@ -19,6 +19,11 @@ extends Node3D
 ##             The line is mint while the pair's is well inside the soles, butter at their edge, coral
 ##             past it (K_SAFE .. K_PAST x leg, the reward's own `pair_xcom`). What the legs hide
 ##             of them shows faintly through (XRAY)
+## drills_advanced's lift episodes (meta "carry" "kind" "lift", Drills._lift_marks, replays from 2026-12-26) get the
+## same kg label (the kg of B A bears honestly: lift_share, the assist left out), legs disc and balance marks, with
+## no hold ring and no drop meter; the bar under the label is the stay-up meter instead (lift_drop: from B down,
+## `stay_s` that A must stay up, rows' "stay" [share run, went down]), butter filling to mint, coral if A went down.
+## The legs' kg there is "counted": lift's carried share takes weight on A's shins and feet as lifted.
 ## From the replay's "drill_help": "carry" {b_kg, w, drop_share, drop_dwell, goal, goal_r, drop}, "a_head" / "b_head",
 ## rows' "kg" [kg A bears, drop meter 0..1], "hold", "legs" [kg, x, y, z] and "bal" [k, pair x, z, A's own x, z, hull x, z, ...]
 ## (Godot axes; Carry.help_row, replays from 2026-12-20). `--weight=0` leaves the kg label out
@@ -73,6 +78,9 @@ var _mesh := ArrayMesh.new()
 var _mat: StandardMaterial3D
 var _dohyo := false
 var _judged := false                 # "hold" rows: the meter, the legs, the hold ring
+var _lift := false                   # a drills lift episode (see the top): the legs, the stay-up meter
+var _stay_s := 0.0                   # s, the lift's stay-up window
+var _fell := PackedByteArray()       # per frame (lift): A went down in the stay-up window
 var _share := 0.15                   # drop_share
 var _legs := PackedFloat32Array()    # per frame, kg on A's legs (eased)
 var _legs_at: Array = []             # per frame, Vector3 or null
@@ -114,6 +122,8 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.W
 	_dwell = float(meta.get("drop_dwell", 1.0))
 	_share = float(meta.get("drop_share", 0.15))
 	_judged = rows.any(func(r): return r is Dictionary and r.has("hold"))
+	_lift = str(meta.get("kind", "")) == "lift"
+	_stay_s = float(meta.get("stay_s", 0.0))
 	if _judged and meta.has("goal") and not bool(meta.get("drop", false)) and not "--carry-hold=0" in args:
 		_goal = Vector2(float(meta["goal"][0]), float(meta["goal"][1]))
 		_goal_r = float(meta.get("goal_r", 0.2))
@@ -128,6 +138,9 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.W
 	var clock := 0.0
 	var legs := 0.0
 	var hold := 0.0
+	var fell := 0
+	if _lift:
+		clock = -1.0                        # (the stay-up meter: hidden until B is down)
 	for r in rows:
 		var b = null
 		var at = null
@@ -135,7 +148,11 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.W
 			if r.has("kg"):
 				var row: Array = r["kg"]
 				kg = float(row[0]) if kg < 0.0 else kg + (float(row[0]) - kg) * a
-				clock = float(row[1])
+				if not _lift:
+					clock = float(row[1])
+			if _lift and r.has("stay"):
+				clock = float(r["stay"][0])
+				fell = int(r["stay"][1])
 			if want_bal and r.has("bal"):
 				b = r["bal"]
 			legs += ((float(r["legs"][0]) if r.has("legs") else 0.0) - legs) * a
@@ -152,10 +169,11 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.W
 		_legs.append(legs)
 		_legs_at.append(at)
 		_hold.append(hold)
+		_fell.append(fell)
 	if want_kg:
 		_label = _make_label(30, 0.0036)
 		_sub = _make_label(22, 0.0032)
-		if _judged:
+		if _judged or (_lift and _stay_s > 0.0):
 			_bar_mat = ShaderMaterial.new()
 			_bar_mat.shader = preload("res://meter_bar.gdshader")
 			_bar_mat.set_shader_parameter("size", BAR)
@@ -171,7 +189,7 @@ func setup(data: Dictionary, bodies: Array, a_colour: Color, b_colour := Color.W
 			_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_bar.extra_cull_margin = 1.0
 			add_child(_bar)
-	if want_kg and _judged:
+	if want_kg and (_judged or _lift):
 		var dm := StandardMaterial3D.new()
 		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		dm.albedo_color = _legs_c
@@ -260,7 +278,7 @@ func update(t: float) -> void:
 	var u := f - i0
 	var i := int(round(f))
 	if _label:
-		_update_label(lerpf(_kg[i0], _kg[i1], u), _clock[i], _legs[i], _hold[i])
+		_update_label(lerpf(_kg[i0], _kg[i1], u), _clock[i], _legs[i], _hold[i], _fell[i] != 0)
 	if _legs_mi:
 		var at = _legs_at[i]
 		_legs_mi.visible = at != null
@@ -292,14 +310,14 @@ static func legs_colour(a_colour: Color) -> Color:
 	return a_colour.lerp(Style.PAPER, 0.45)
 
 
-func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
+func _update_label(kg: float, clock: float, legs: float, held: float, fell := false) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var pa: Vector3 = (_heads[0] as Node3D).global_position
 	var pb: Vector3 = (_heads[1] as Node3D).global_position
 	var at := Vector3(0.5 * (pa.x + pb.x), maxf(pa.y, pb.y) + _head_r + ABOVE, 0.5 * (pa.z + pb.z))
-	var down := clock > 0.0 and not _judged     # (older replays: coral while their drop clock ran)
+	var down := clock > 0.0 and not _judged and not _lift     # (older replays: coral while their drop clock ran)
 	var c := Style.CORAL.darkened(0.15) if down else _colour.darkened(0.35)
 	_label.text = "%d of %d kg" % [roundi(minf(kg, _of)), roundi(_of)]
 	_label.modulate = c
@@ -312,6 +330,12 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 			lines.append("%d kg on A's legs" % roundi(legs))
 		if _goal != null and held > 0.0:
 			lines.append("held" if held >= 1.0 else "hold %.1f of %.1f s" % [held * _hold_s, _hold_s])
+	elif _lift:
+		if legs >= 1.0:
+			lines.append("%d kg on A's legs, counted" % roundi(legs))
+		if clock >= 0.0 and _stay_s > 0.0:
+			lines.append("went down" if fell else ("stayed up" if clock >= 1.0
+				else "stay up %.1f of %.1f s" % [clock * _stay_s, _stay_s]))
 	elif down:
 		lines.append("feet down %.1f / %.1f s" % [clock * _dwell, _dwell])
 	_sub.visible = not lines.is_empty()
@@ -320,10 +344,12 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 	var up := cam.global_transform.basis.y
 	var under := 0.5 * 30 * 0.0036 + 0.01
 	if _bar:
+		_bar.visible = not _lift or clock >= 0.0
+	if _bar and _bar.visible:
 		var f := clampf(clock, 0.0, 1.0)
 		_bar.global_position = at - up * (under + BAR_GAP * 0.5 + 0.5 * BAR.y)
-		_bar_mat.set_shader_parameter("fill", f)
-		_bar_mat.set_shader_parameter("fill_color", meter_colour(f))
+		_bar_mat.set_shader_parameter("fill", 1.0 if _lift and fell else f)
+		_bar_mat.set_shader_parameter("fill_color", stay_colour(f, fell) if _lift else meter_colour(f))
 		under += BAR_GAP + BAR.y
 	_sub.global_position = at - up * (under + 0.5 * 22 * 0.0032 * lines.size())
 
@@ -331,6 +357,11 @@ func _update_label(kg: float, clock: float, legs: float, held: float) -> void:
 ## The drop meter's fill: mint while low, through butter, coral as it fills.
 static func meter_colour(f: float) -> Color:
 	return Style.MINT.lerp(Style.BUTTER, clampf(2.0 * f, 0.0, 1.0)) if f < 0.5 else Style.BUTTER.lerp(Style.CORAL, clampf(2.0 * f - 1.0, 0.0, 1.0))
+
+
+## The lift's stay-up meter: butter filling to mint as the window runs out, coral if A went down in it.
+static func stay_colour(f: float, fell: bool) -> Color:
+	return Style.CORAL if fell else Style.BUTTER.lerp(Style.MINT, clampf(f, 0.0, 1.0))
 
 
 ## The pair's disc colour: mint inside, butter at the soles' edge, coral past it.

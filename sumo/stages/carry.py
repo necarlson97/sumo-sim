@@ -1045,37 +1045,10 @@ class Carry(OpponentStage):
         return self._balance(env, borne)["k"]
 
     def _balance(self, env, borne: float, mine: bool = False) -> dict:
-        """A's balance under the load: "k" the pair's extrapolated centre of mass (A plus the weight of B
-        it bears) past A's soles along the way it strays, x leg (what the capture shaping pays on; < 0
-        inside), "x" that point (world xy), "corners" the loaded soles' corners (world xy), and with `mine`
-        "x_a", A's own extrapolated centre of mass, the load left out (for the viewer: the gap is the load's)."""
-        from .. import recover
-        from ..wrestler import geom_low
-        from ..body import pelvis_height
-        m, d, A, B = env.model, env.data, env.me, env.opp
-        lows = {int(g): geom_low(m, d, g) for g in A.foot_geoms}
-        ground = min(lows.values())
-        feet = [g for g, z in lows.items() if z <= ground + recover.CAP_LIFT]
-        centre, corners = recover.support(env, A, feet)
-        ca, cb = d.subtree_com[A.b["pelvis"]], d.subtree_com[B.b["pelvis"]]
-        va, vb = d.subtree_linvel[A.b["pelvis"]], d.subtree_linvel[B.b["pelvis"]]
-
-        def xcom(mb):
-            ma = A.body.mass
-            com = (ma * ca + mb * cb) / (ma + mb)
-            vel = (ma * va + mb * vb) / (ma + mb)
-            h = max(0.3, float(com[2] - ground))
-            return com[:2] + vel[:2] / np.sqrt(9.81 / h)
-
-        x = xcom(borne / 9.81)
-        off = x - centre
-        n = float(norm(off))
-        uu = off / n if n > 1e-6 else np.array([1.0, 0.0])
-        edge = max(float((cc - centre) @ uu) for cc in corners)
-        out = {"k": (n - edge) / pelvis_height(A.k, A.mods), "x": x, "corners": corners}
-        if mine:
-            out["x_a"] = xcom(0.0)
-        return out
+        """A's balance under the load (sumo/load_share.py `balance`): "k" the pair's extrapolated centre of mass
+        past A's soles, x leg (what the capture shaping pays on), "x", "corners", with `mine` "x_a"."""
+        from ..load_share import balance
+        return balance(env, env.me, env.opp, borne, mine=mine)
 
     def _borne(self, env) -> tuple[float, float]:
         """(B's scaled weight, N; the part of it A bears, N: what neither the clay nor A's shins and feet
@@ -1091,47 +1064,18 @@ class Carry(OpponentStage):
 
     def _on_trunk(self, env, b_geoms: set[int]) -> float:
         """Upward force (N) A's trunk (belt, belly, chest) puts on B this step."""
-        m, d = env.model, env.data
+        from ..load_share import trunk_geoms, up_force
         if self._trunk_geoms is None:
-            self._trunk_geoms = {m.geom(env.me.p + n).id for n in ("mawashi", "abdomen", "chest")}
-        tg, f6, up = self._trunk_geoms, np.zeros(6), 0.0
-        for ci in range(d.ncon):
-            g1, g2 = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
-            if g1 in tg and g2 in b_geoms:
-                sign = 1.0
-            elif g2 in tg and g1 in b_geoms:
-                sign = -1.0
-            else:
-                continue
-            mujoco.mj_contactForce(m, d, ci, f6)
-            up += sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
-        return max(up, 0.0)
+            self._trunk_geoms = trunk_geoms(env, env.me)
+        return up_force(env, self._trunk_geoms, b_geoms)
 
     def _on_low_legs(self, env, b_geoms: set[int], where: bool = False):
         """Upward force (N) A's shins and feet put on B this step; with `where`, (that, the contacts' point
         weighted by it, world xyz, or None)."""
-        import mujoco
-        m, d = env.model, env.data
+        from ..load_share import low_leg_geoms, up_force
         if self._low_geoms is None:
-            self._low_geoms = {int(g) for g in env.me.geoms
-                               if m.geom(int(g)).name[len(env.me.p):].startswith(("shin", "foot"))}
-        low, f6, up, at = self._low_geoms, np.zeros(6), 0.0, np.zeros(3)
-        for ci in range(d.ncon):
-            g1, g2 = int(d.contact.geom1[ci]), int(d.contact.geom2[ci])
-            if g1 in low and g2 in b_geoms:
-                sign = 1.0                   # the force on geom2 is +f along the normal, geom1 to geom2
-            elif g2 in low and g1 in b_geoms:
-                sign = -1.0
-            else:
-                continue
-            mujoco.mj_contactForce(m, d, ci, f6)
-            u = sign * float((d.contact.frame[ci].reshape(3, 3).T @ f6[:3])[2])
-            up += u
-            if where and u > 0.0:
-                at += u * d.contact.pos[ci]
-        if not where:
-            return max(up, 0.0)
-        return max(up, 0.0), (at / up if up > 1e-6 else None)
+            self._low_geoms = low_leg_geoms(env, env.me)
+        return up_force(env, self._low_geoms, b_geoms, where=where)
 
     # ------------------------------------------------------------------ the replay's marks
     def help_meta(self, env):
@@ -1162,13 +1106,12 @@ class Carry(OpponentStage):
         pair's and A's own extrapolated centre of mass and the loaded soles' convex hull, world xy; sumo/replay.py
         turns them into Godot's [x, z]), and "belly" [the share of B's weight A's trunk holds up: what the belly
         pay is on, full at belly_cap], for weight_gauge.gd and carry_marks.gd."""
+        from ..load_share import bal_row
         weight, borne = self._borne(env)
         carried = round(borne / max(weight, 1e-6), 3)
         belly = self._on_trunk(env, set(np.asarray(env.opp.geoms).tolist())) / max(weight, 1e-6)
         legs, at = (self._on_low_legs(env, set(np.asarray(env.opp.geoms).tolist()), where=True)
                     if self.legs_ground else (0.0, None))
-        bal = self._balance(env, borne, mine=True)
-        hull = _hull(bal["corners"])
         held = 1.0 if self._ok else min(self._held_t / self._hold_s(), 1.0)
         return {"carry": [carried, carried, 0.0, 0.0],
                 "kg": [round(borne / 9.81, 1), round(min(self._low_t / self.drop_dwell, 1.0), 3)],
@@ -1176,7 +1119,7 @@ class Carry(OpponentStage):
                 "belly": [round(float(belly), 3)],
                 **({"legs": [round(legs / 9.81, 1), *[round(float(v), 4) for v in at]]}
                    if at is not None and legs / 9.81 > 0.5 else {}),
-                "bal": [round(float(bal["k"]), 3), *[round(float(v), 4) for p in [bal["x"], bal["x_a"], *hull] for v in p]]}
+                "bal": bal_row(env, env.me, env.opp, borne)}
 
     def task_reward(self, env):
         from ..wrestler import geom_low
@@ -1262,18 +1205,3 @@ class Carry(OpponentStage):
         return float(r), False, info
 
 
-def _hull(pts) -> list:
-    """The convex hull of world xy points, counter-clockwise (Andrew's monotone chain)."""
-    p = sorted({(float(x), float(y)) for x, y in pts})
-    if len(p) < 3:
-        return p
-
-    def half(seq):
-        out = []
-        for q in seq:
-            while len(out) >= 2 and ((out[-1][0] - out[-2][0]) * (q[1] - out[-2][1])
-                                     - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0])) <= 0.0:
-                out.pop()
-            out.append(q)
-        return out[:-1]
-    return half(p) + half(p[::-1])

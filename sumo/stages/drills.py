@@ -604,6 +604,7 @@ class Drills(ShikiriStart, OpponentStage):
     lift_drop_lean = 60.0            # deg
     lift_drop_gone = 0.03            # m
     _drop_down_t = None
+    _stay_fell = False               # (`lift_drop`) A went down in the stay-up window (help_row's "stay")
     _drop_kim = None
     _drop_gone_t = None
     # the standing dummies told to stand still (`dummy_still`, $SUMO_DUMMY_STILL until judged; 2026-12-16): B's
@@ -1013,7 +1014,34 @@ class Drills(ShikiriStart, OpponentStage):
             mg = max(float(getattr(tr, "_their_mass", 0.0)) * 9.81 - self._lighten_now, 1e-6)   # (the weight they have)
             row["carry"] = [round(float(tr.carried), 3), round(float(tr.lift_share), 3),
                             round(float(tr._lift_raw), 3), round(lift / mg, 3)]
+            row.update(self._lift_marks(env, mg, lift))
         return row or None
+
+    def _lift_marks(self, env, mg: float, assist: float) -> dict:
+        """help_row's lift extras for the viewer's carry marks (godot_viewer/carry_marks.gd, weight_gauge.gd), as the
+        carry rung writes them (sumo/load_share.py): "kg" [kg of B I bear honestly (lift_share x the weight they
+        have), 0], "belly" [the share of their weight my trunk holds up], "legs" [kg they rest on my shins and feet,
+        where (world xyz)] from 0.5 kg (lift counts that as carried: carry's `legs_ground` doesn't), "bal" (the pair's
+        and my own extrapolated centre of mass, no soles' hull, the pair bearing what neither the clay nor
+        the assist holds up of them, legs included) and, once B is down (`lift_drop`), "stay" [the stay-up window's
+        share run, 1 if I went down in it]."""
+        from ..load_share import bal_row, low_leg_geoms, trunk_geoms, up_force
+        from ..strategies import ground_force
+        A, B, tr = env.me, env.opp, self.tracker
+        theirs = set(np.asarray(B.geoms).tolist())
+        if getattr(self, "_mark_geoms", None) is None:
+            self._mark_geoms = (trunk_geoms(env, A), low_leg_geoms(env, A))
+        trunk, low = self._mark_geoms
+        out = {"kg": [round(float(clip(tr.lift_share, 0.0, 1.0)) * mg / 9.81, 1), 0.0],
+               "belly": [round(up_force(env, trunk, theirs) / mg, 3)]}
+        legs, at = up_force(env, low, theirs, where=True)
+        if at is not None and legs / 9.81 > 0.5:
+            out["legs"] = [round(legs / 9.81, 1), *[round(float(v), 4) for v in at]]
+        borne = float(clip(mg - ground_force(env, theirs) - assist, 0.0, mg))
+        out["bal"] = bal_row(env, A, B, borne, soles=False)
+        if self._drop_down_t is not None:
+            out["stay"] = [round(min((env.t - self._drop_down_t) / self.lift_drop_s, 1.0), 3), int(self._stay_fell)]
+        return out
 
     def _pull_row(self, env):
         """help_row's "pull" (see there), or None: no hand holds them."""
@@ -1042,7 +1070,9 @@ class Drills(ShikiriStart, OpponentStage):
         (N), strength (the `strength` dial, B's muscles' share, only under 1: the viewer's flex
         gauge, flex_gauge.gd), and for dodge charge (world xy: B's start "from", its line "dir", A's start, the
         aim's offset beside A, m, signed, "kind": the runner's walk / run / lunge or "walker", the old
-        walking B, and "speed": what B is asked to reach, m/s)."""
+        walking B, and "speed": what B is asked to reach, m/s), and for a lift episode "carry" {kind "lift", b_kg: B's
+        own mass, w: the share of it they weigh (`lift_b_weight`), stay_s: the stay-up window (`lift_drop`; 0: none)}
+        for the carry marks beside its rows (_lift_marks; weight_gauge.gd keeps its lift gauges for "kind" "lift")."""
         m, B = env.model, env.opp
         rows = getattr(env, "help_log", [])
         acted = any(r is not None and ("sticky" in r or "lift" in r or "beat" in r) for r in rows)
@@ -1060,6 +1090,10 @@ class Drills(ShikiriStart, OpponentStage):
             out["charge"] = {"from": rec[0].tolist(), "dir": rec[1].tolist(), "a_start": rec[2].tolist(),
                              "aim": round(float(rec[3]), 3), "kind": self._runner,
                              "speed": round(float(self._charge_top), 3)}
+        if self.ep_type == "lift":
+            out["carry"] = {"kind": "lift", "b_kg": round(float(m.body_subtreemass[B.b["pelvis"]]), 1),
+                            "w": round(float(clip(getattr(self, "lift_b_weight", 1.0), 0.0, 1.0)), 3),
+                            "stay_s": float(self.lift_drop_s) if self.lift_drop else 0.0}
         return out
 
     def _b_coming(self, env) -> bool:
@@ -2104,6 +2138,7 @@ class Drills(ShikiriStart, OpponentStage):
                 if not me_lost and not self._drop_up(env):
                     me_lost = True
                     info["drop_fell"] = True
+                self._stay_fell = me_lost          # (down in the window either way: help_row's "stay")
                 if not me_lost:
                     if env.t - self._drop_down_t < self.lift_drop_s:
                         b_lost = False             # (the window runs on)
@@ -2767,6 +2802,8 @@ class DrillsAll(Drills):
         prior = self._lift_prior(env, out) if self.lift_script else self._plan_prior(env, out)
         if prior is None:
             return out
+        self._stay_fell = False
+        self._mark_geoms = None
         if self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env)):
             # (`lift_drop`): B is past recovering: the script lets go and leaves the rest to me
             from ..wrestler import A_GRIP

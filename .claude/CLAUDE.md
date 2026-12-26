@@ -46,7 +46,12 @@ train.py writes into every run (stage, wrestler, dials, stage_set) and shown at 
 difficulty. Beside training it stays light: 40 fps focused, 24 not, 5 minimized (`--live-fps=F,U`), and
 live.py records only while the viewer's heartbeat (`replays/live_watch.json`, `_pace_live`) says it is open and not
 minimized, else idles at ~0 CPU (`live.py --always` records regardless; an older viewer without the beat leaves it
-idle: restart both). `--msaa=MAIN[,INK]` (any scene; 8x by default) tries other anti-aliasing: 4x looked the same
+idle: restart both). **Restarting them** (the user's `scripts\live.ps1` runs in their terminal, where you can't type):
+`.venv\Scripts\python.exe scripts\live_restart.py live|viewer|both` writes `replays\live_restart.txt`, which live.ps1
+acts on (whole process trees) and answers in `replays\live_restart.done` with the new pids; exit 1 after `--timeout`
+(10 s) with the live processes listed if no live.ps1 answered (none running, or one started before 2026-12-26: ask
+the user to restart it once). Use `live` after editing code live.py imports (its replays record with the code it
+loaded), `viewer` after editing `godot_viewer/`, `both` for both; don't kill them by pid. `--msaa=MAIN[,INK]` (any scene; 8x by default) tries other anti-aliasing: 4x looked the same
 as 8x and saved ~10% of the viewer's GPU, off is jagged (`runs/msaa_live/`). The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
 pulsing mint ring the ladder training the shown run, a mint / lilac split disc an A/B's arms (`ab_arms`,
 `ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header; the training card then has the A/B's line and lilac
@@ -125,6 +130,12 @@ the full-length hold can't reach from inside them: `gyoji.gd _push_place`; `--st
 staff held it and why not). And A's balance on the clay: the loaded soles' hull in ink, a ring
 at A's own extrapolated centre of mass, a dashed line to two half-size footprints at the pair's (the capture shaping's `pair_xcom`;
 A's left foot and B's right in their colours, the line mint inside, butter at the soles' edge, coral past), shown faintly through the legs; `--carry-balance=0` drops those.
+drills_advanced's **lift** episodes (from 2026-12-26's replays, meta "carry" "kind" "lift", `Drills._lift_marks`; the
+measures shared through `sumo/load_share.py`) keep their lift gauges and add carry's kg label (A's honest share in kg),
+the belly icon (no line: lift has no belly pay), the legs disc with "N kg on A's legs, counted" (lift's carried share
+takes weight on A's shins and feet as lifted, which carry's `legs_ground` doesn't) and the pair's capture line without
+the soles' hull; no hold ring, and in the drop meter's place the stay-up meter (`lift_drop`'s window from B down:
+butter filling to mint, coral if A went down in it).
 **Gate view** (`gate_view.gd`, replays from 2026-12-12 played by a multi-expert policy, `sumo/moe_policy.py`): the
 gate's weights over the experts, recorded per wrestler per frame (replay "gate": `env.note_gate` from `env.drive` /
 `Stage.drive_b`, `FrozenPolicy.gate`), in the footer over the imitation band: a band per wrestler on the progress bar's

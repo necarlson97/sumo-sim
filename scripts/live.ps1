@@ -12,6 +12,11 @@
     v  open another viewer        r  restart live.py now
     q  quit (stops live.py and any viewers)
 
+  The same restarts can be asked from outside (scripts\live_restart.py, for Claude's tools,
+  which can't type into this window): a request file replays\live_restart.txt holding
+  "live", "viewer" or "both", which this loop acts on within a quarter second and then
+  answers in replays\live_restart.done ("<request> <time>: <what it did>").
+
   Any extra arguments go straight to live.py, e.g.
     powershell -ExecutionPolicy Bypass -File scripts\live.ps1 --which latest --interval 20
   Without --run, live.py follows a running ladder, else whichever run saved a policy last,
@@ -30,6 +35,8 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $ViewerDir = Join-Path $Root "godot_viewer"
+$RestartReq = Join-Path $Root "replays\live_restart.txt"    # scripts\live_restart.py's request
+$RestartDone = Join-Path $Root "replays\live_restart.done"  # ... and this loop's answer
 
 function Say([string]$msg, [string]$color = "Cyan") {
     Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $msg) -ForegroundColor $color
@@ -54,19 +61,26 @@ function Start-Viewer {
 }
 
 function Stop-Proc($p) {
+    # The whole tree: .venv's python.exe is a launcher whose child is the real live.py (and its workers),
+    # which Stop-Process on the launcher alone left running.
     if ($p -and -not $p.HasExited) {
-        try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { }
+        try { $null = & taskkill.exe /PID $p.Id /T /F 2>&1 } catch { }
+        if (-not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } }
     }
 }
 
 function Read-Key {
     # Non-blocking: returns a lowercase char, or $null if nothing was pressed.
-    if ([Console]::KeyAvailable) { return ([string][Console]::ReadKey($true).KeyChar).ToLower() }
+    # (No console, or input redirected: no keys; scripts\live_restart.py's requests still work.)
+    try {
+        if ([Console]::KeyAvailable) { return ([string][Console]::ReadKey($true).KeyChar).ToLower() }
+    } catch { }
     return $null
 }
 
 if (-not (Test-Path $Python)) { throw "No venv python at $Python" }
 if (-not $NoViewer -and -not (Test-Path $Godot)) { throw "Godot not found at $Godot (pass -Godot <path>)" }
+if (Test-Path $RestartReq) { Remove-Item $RestartReq -Force }   # (a stale request from before this start)
 
 $live = Start-Live
 $liveStarted = Get-Date
@@ -109,6 +123,35 @@ try {
         if (-not $NoViewer -and $viewers.Count -eq 0 -and -not $askViewer) {
             $askViewer = $true
             Say "viewer closed. Restart viewer? (y/n)" "Green"
+        }
+
+        # --- restart requests (scripts\live_restart.py) ------------------------------
+        if (Test-Path $RestartReq) {
+            $req = ""
+            try { $req = ([string](Get-Content $RestartReq -Raw -ErrorAction Stop)).Trim().ToLower() } catch { }
+            try { Remove-Item $RestartReq -Force -ErrorAction Stop } catch { }
+            $did = @()
+            if ($req -eq "live" -or $req -eq "both") {
+                Say "restarting live.py (asked from outside)" "Yellow"
+                Stop-Proc $live
+                $retryAt = $null
+                $tries = 0
+                $live = Start-Live
+                $liveStarted = Get-Date
+                $did += "live.py pid $($live.Id)"
+            }
+            if ($req -eq "viewer" -or $req -eq "both") {
+                Say "restarting the viewer (asked from outside)" "Green"
+                foreach ($v in @($viewers)) { Stop-Proc $v }
+                $viewers.Clear()
+                $askViewer = $false
+                $NoViewer = $false
+                $nv = Start-Viewer
+                [void]$viewers.Add($nv)
+                $did += "viewer pid $($nv.Id)"
+            }
+            if ($did.Count -eq 0) { $did = @("unknown request '$req': nothing done") }
+            Set-Content -Path $RestartDone -Value ("{0} {1:yyyy-MM-dd HH:mm:ss}: {2}" -f $req, (Get-Date), ($did -join ", ")) -Encoding ascii
         }
 
         # --- keys -------------------------------------------------------------------

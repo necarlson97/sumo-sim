@@ -30,6 +30,8 @@ extends Node3D
 ## From 2026-12-22's replays (rows' "belly"), the belly icon (assets/icons/belly.png) under A's %, filled the same
 ## way from the bottom up: the share of B's weight A's trunk (belt, belly, chest) holds up, 0 .. all of it, in A's
 ## colour, a dotted line at meta "belly_cap" (where the belly pay is full: no more past it).
+## drills_advanced's lift episodes from 2026-12-26 (meta "carry" "kind" "lift": Drills._lift_marks) keep the lift
+## gauges above and add the belly icon (no line: lift has no belly pay); carry_marks.gd draws their kg, legs and balance.
 
 const Style = preload("res://style.gd")
 const CarryMarks = preload("res://carry_marks.gd")
@@ -58,6 +60,7 @@ var _cvals: Array = []
 var _meta: Dictionary = {}    # carry, per frame [A fill, A line, B clay, B on A's legs, B line, belly]
 var _belly: MeshInstance3D
 var _belly_mat: ShaderMaterial
+var _lift_belly := false      # a drills lift episode with the carry marks' rows (meta "carry" "kind" "lift"): its belly
 
 
 ## False if the replay has no lift carry rows (then nothing is built).
@@ -74,7 +77,8 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 	if not FileAccess.file_exists(path):
 		return false
 	dt = data["dt"]
-	if h.get("carry") is Dictionary:
+	_lift_belly = h.get("carry") is Dictionary and str(h["carry"].get("kind", "")) == "lift"
+	if h.get("carry") is Dictionary and not _lift_belly:
 		_carry = true
 		_mark = float(h["carry"].get("mark", LIFT_MARK))
 		_judged = rows.any(func(r): return r is Dictionary and r.has("hold"))
@@ -123,7 +127,7 @@ func setup(data: Dictionary, bodies: Array, robe: Color, a_colour: Color, b_colo
 		l.outline_render_priority = 11
 		add_child(l)
 		_labels.append(l)
-	if _carry and rows.any(func(r): return r is Dictionary and r.has("belly")):
+	if (_carry or _lift_belly) and rows.any(func(r): return r is Dictionary and r.has("belly")):
 		var bpath := path.get_base_dir().path_join("belly.png")
 		if FileAccess.file_exists(bpath):
 			var bimg := Image.load_from_file(bpath)
@@ -186,8 +190,9 @@ func _ease(rows: Array) -> void:
 	var a := clampf(dt / EASE, 0.0, 1.0)
 	var raw := 0.0
 	var assist := 0.0
-	var last := [1.0, 0.0, 0.0, 0.0]   # (a lead-in: on their own feet)
+	var last := [1.0, 0.0, 0.0, 0.0, -1.0, 0.0]   # (a lead-in: on their own feet; [5] the belly, as _cvals')
 	var seen := false
+	var belly := -1.0
 	if _carry:
 		_ease_carry(rows, a)
 		return
@@ -200,7 +205,10 @@ func _ease(rows: Array) -> void:
 				seen = true
 			raw += (float(c[2]) - raw) * a
 			assist += (float(c[3]) - assist) * a
-			last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw]
+			var bl := float(r["belly"][0]) if r.has("belly") else 0.0
+			belly = bl if belly < 0.0 else belly + (bl - belly) * a
+			last = [clampf(1.0 - float(c[0]), 0.0, 1.0), clampf(float(c[1]), 0.0, 1.0), clampf(assist, 0.0, 1.0), raw,
+				-1.0, clampf(belly, 0.0, 1.0)]
 		_vals.append(last.duplicate())
 
 
