@@ -53,7 +53,8 @@ each clipped to 0..1: the weight full at difficulty 0.5, the release help fading
 - `carry_goal` (0..1; no longer on the rung, 1 by default): where a carry episode's goal spot (goto_facing's
   C_GOAL input, which the policy knows) is, from under A's feet to the ring's edge, straight ahead along A's facing at
   the start. At 1 it is `edge_in` m inside the bales, and the episode is a **drop**: at the spot (within `drop_r`),
-  let go. A hold or pickup episode's goal is under A's feet.
+  let go. The goal A is shown (C_GOAL, the walk label's heading) lies `goal_past` m further on, past the bales, so
+  it is never reached (2026-12-26). A hold or pickup episode's goal is under A's feet.
 - `carry_jolt` (0..1, on past 1 to ~1.6 at difficulty 1.5: difficulty.OVERSHOOT, training harder than the gate judges): the dummy jolts (2026-12-20: the holds came out well formed but fragile, a narrow stance
   only a still load allows): from 0.3-1.2 s in and every 0.5-2 s after, a shove (0.1-0.25 s) or a slower sway (1-3 s) on one of B's bodies, the
   force up to `jolt_shove` / `jolt_sway` x B's weight now at 1 (so light dummies jolt lightly), passed to A through
@@ -289,7 +290,21 @@ class Carry(OpponentStage):
     # drops only at the release (hold / pickup keep it), and the policy keys on it (goto_opponent's goal episodes,
     # sumo/goal_distill.py)
     letgo_cue = True
+    # the release's rows weigh `letgo_weight` in the imitation loss (2026-12-25): with the cue, the after-release grip
+    # fell ~0.1 a chunk (+0.76 07:42 -> +0.54 17:48) then held at +0.53 / +0.51 (22:25, w 0 / 0.32, 16 unhelped
+    # carries each), no hand open at the end in any, carry's difficulty flat at 0.44-0.48. The release is ~0.5 s of a
+    # carry episode, carry a share of the rung under rehearsal: a small share of the loss against hold / pickup's
+    # "keep gripping"
+    letgo_weight = 3.0
     walk_slow = 0.3                   # m
+    # the goal A is shown lies past the bales (2026-12-26): in a drop episode A's goal input (C_GOAL, and the walk
+    # label's heading) points `goal_past` m beyond the release spot along the same ray (the spot `edge_in` inside the
+    # ring, so ~0.3 m past the bales), never reached; the release, pays and progress keep the spot. Until then the
+    # release fired on arriving (goal input ~0, valid 1), which is what hold and pickup show the whole episode (their
+    # goal is A's own spot): after letgo_weight 3 the 09:11 policy set B down mid-hold, its lean straightening ~20 ->
+    # 4 deg and the grip action sliding +1 -> 0 with both hands still latched, in 6 of 8 drops of 32 unhelped holds
+    # (median body, top dials), and the gate's hold fell 0.78 -> 0.28. Now "at the goal" only ever means stand and hold
+    goal_past = 0.65                  # m
     # carry's hold pays by progress (2026-12-24, the user's call): in a carry episode, until the release, the carried,
     # lift and belly pays scale by the speed A's pelvis makes toward the goal over the walk label's asked speed (its
     # mean over `prog_tau` s, 0..1; 1 once the asked speed is under `prog_v0`, at the goal). Standing with B paid ~1.4 a
@@ -410,9 +425,10 @@ class Carry(OpponentStage):
         f = float(clip(self.carry_goal, 0.0, 1.0)) if self.ep_type == "carry" else 0.0
         self._drop = f >= 1.0 - 1e-6
         self._goal = p0 + f * (edge - p0)
+        self._shown = self._goal + (self.goal_past * u if self._drop else 0.0)     # the goal A sees (goal_past)
         self._face = u.copy()
         self._edge_R = R
-        self.cmd_world = {"goal": np.array([*self._goal, 0.0]), "face_yaw": yaw}
+        self.cmd_world = {"goal": np.array([*self._shown, 0.0]), "face_yaw": yaw}
         # (drawn last, so the start is the same draw either way)
         self._own_release = self.ep_type == "carry" and bool(rng.random() < self.own_release_share)
 
@@ -878,13 +894,13 @@ class Carry(OpponentStage):
             return self.opponent_command(env, i)
         c = np.zeros(CMD_DIM)
         if not (self._released and self.letgo_cue):         # the let-go cue: no goal once released
-            c[C_GOAL] = (*env.heading_xy(0, [*self._goal, 0.0])[:2], 1.0)
+            c[C_GOAL] = (*env.heading_xy(0, [*self._shown, 0.0])[:2], 1.0)
         f = env.heading_xy(0, env.data.xpos[env.me.b["pelvis"]] + np.array([*self._face, 0.0]))[:2]
         c[C_FACE] = (*(f / max(float(norm(f)), 1e-6)), 1.0)
         return c
 
     def goal_spot(self, env):
-        return self._goal
+        return self._shown
 
     def _at_drop(self, env) -> bool:
         if not self._drop:
@@ -936,13 +952,12 @@ class Carry(OpponentStage):
         return float(clip(self._prog / ask, 0.0, 1.0))
 
     def _walk_label(self, env) -> np.ndarray:
-        """The walk command (forward, left) asking A's gait for `carry_walk_v` toward the goal (heading frame),
-        slowing inside `walk_slow`."""
+        """The walk command (forward, left) asking A's gait for `carry_walk_v` toward the goal A is shown (heading
+        frame), slowing inside `walk_slow` of the release spot."""
         A, d = env.me, env.data
         _, Rh, _ = A.heading(d)
-        g = (np.array([*self._goal, 0.0]) - d.xpos[A.b["pelvis"]]) @ Rh
-        dist = float(norm(g[:2]))
-        v = g[:2] / max(dist, 1e-6) * self.carry_walk_v * min(1.0, dist / self.walk_slow)
+        g = (np.array([*self._shown, 0.0]) - d.xpos[A.b["pelvis"]]) @ Rh
+        v = g[:2] / max(float(norm(g[:2])), 1e-6) * self.carry_walk_v * min(1.0, self._goal_dist(env) / self.walk_slow)
         return np.asarray(A.gait.command_for(v, A.k), dtype=float)[:2]
 
     def imitation(self, env, prior, out):
@@ -976,7 +991,9 @@ class Carry(OpponentStage):
             from ..wrestler import A_GRIP
             grips = np.full_like(prior, np.nan)
             grips[A_GRIP] = prior[A_GRIP]
-            return self.apply_help(env, a, grips, 1.0, full=True, src="letgo")
+            out = self.apply_help(env, a, grips, 1.0, full=True, src="letgo")
+            self._letgo_weigh()
+            return out
         if k > 0.0 and self.ep_type == "carry" and not self._released:
             # the help walks A toward the edge (the walk dims alone, k of the way; 2026-12-24: two chunks of
             # the walk as a label alone left A standing, the walk action ~0.05 against the label's 0.67);
@@ -992,7 +1009,14 @@ class Carry(OpponentStage):
                 self._imitate = tag_src(imi, "help")
             return out
         self.label_help(env, a, prior, "letgo" if self._released else "grip")
+        self._letgo_weigh()
         return a
+
+    def _letgo_weigh(self):
+        """The release's imitation row (helped or a label) at `letgo_weight` times its weight."""
+        imi = getattr(self, "_imitate", None)
+        if self._released and imi is not None and self.letgo_weight != 1.0:
+            imi["weight"] = float(imi.get("weight", 1.0)) * float(self.letgo_weight)
 
     # ------------------------------------------------------------------ reward
     def evaluate(self, env):
