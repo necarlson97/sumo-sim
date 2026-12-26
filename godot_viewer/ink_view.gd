@@ -106,7 +106,7 @@ func setup(main_cam: Camera3D) -> void:
 		_owner_m.set_shader_parameter("width", WIDTH * Style.ink_width)
 	_vp = SubViewport.new()
 	_vp.world_3d = get_viewport().find_world_3d()     # (a SubViewport's own world, or the window's)
-	_vp.msaa_3d = Viewport.MSAA_8X
+	_vp.msaa_3d = Style.ink_msaa      # 8x (--msaa=MAIN,INK)
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp.size = get_viewport().size
 	add_child(_vp)

@@ -129,6 +129,8 @@ static var ink_width := 1.3
 static var ink_tone := 0.4
 ## The pale rim (toon.gdshader `rim`) on inked bodies: the plain 0.12 read as a thin light band inside the ink (--ink-rim=K)
 static var ink_rim := 0.04
+## The ink views' MSAA (ink_view.gd; --msaa=MAIN,INK in ink_auto.gd), a Viewport.MSAA_* value
+static var ink_msaa := Viewport.MSAA_8X
 
 
 static func shader(name: String) -> Shader:

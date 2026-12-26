@@ -12,7 +12,7 @@ extends Node
 ## changes cameras gets a new one. Parts in a world with no camera get their plain hull back.
 ##
 ## Flags for any scene: --ink=0, --ink-soft=PX (the lines' blur), --ink-width=K (times the
-## hull's 1 cm), --ink-tone=K (the line's colour toward the part's own), --ink-rim=K (inked
+## hull's 1 cm), --msaa=MAIN[,INK] (samples, 0 2 4 8: the window's 3D and the ink views'), --ink-tone=K (the line's colour toward the part's own), --ink-rim=K (inked
 ## bodies' pale rim).
 
 const Style = preload("res://style.gd")
@@ -33,9 +33,23 @@ func _init() -> void:
 			Style.ink_tone = float(a.get_slice("=", 1))
 		elif a.begins_with("--ink-rim="):
 			Style.ink_rim = float(a.get_slice("=", 1))
+		elif a.begins_with("--msaa="):            # samples: the window's 3D, then the ink views' (default: the same)
+			var m := a.get_slice("=", 1).split(",")
+			_msaa_main = _msaa_of(int(m[0]))
+			Style.ink_msaa = _msaa_of(int(m[1] if m.size() > 1 else m[0]))
+
+
+var _msaa_main := -1
+
+
+static func _msaa_of(samples: int) -> Viewport.MSAA:
+	return {0: Viewport.MSAA_DISABLED, 1: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X,
+		4: Viewport.MSAA_4X}.get(samples, Viewport.MSAA_8X)
 
 
 func _ready() -> void:
+	if _msaa_main >= 0:
+		get_tree().root.msaa_3d = _msaa_main     # (project.godot: 8x)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = -100      # before the scenes' own _process (their --shot waits)
 

@@ -13,6 +13,9 @@ extends Node3D
 ## live.py records next from the goals its replays list (stand still, walk
 ## forward, ... -- whatever the stage asks for), 0 back to its random mix; the
 ## pick goes to live_goal.json beside live.json, and the next replay cuts in.
+## Beside training it stays light: 40 fps focused, 24 not, 5 minimized (`--live-fps=F,U`),
+## and live.py records only while live_watch.json (this viewer's heartbeat) says the
+## window is open and not minimized (`_pace_live`).
 ## L toggles fails only: live.py throws away episodes the gate would pass and sends
 ## only failures (of the picked goal, or the mix), with how many passes it skipped.
 ## K cycles a drill's arm help (live.py `--helped`): forced on, forced off, as drawn.
@@ -163,6 +166,9 @@ var file_index := 0
 var live_path := ""          # set by --live: reload this file whenever it changes
 var live_mtime := 0
 var live_poll := 0.0
+var live_fps := Vector2i(40, 24)   # live mode's frame cap: window focused, not (`--live-fps=F,U`; 0 uncapped)
+var live_watch_beat := 0.0         # seconds to the next live_watch.json heartbeat
+var live_watch_seen := ""          # the state last written, so a change is written at once
 var live_meta := {}
 var ladder_run = null         # live_status.json: the run a ladder process climbs now (null: none, or no live.py)
 var training_runs: Array = []  # live_status.json: every run a train.py is training now, ladder or not
@@ -310,6 +316,9 @@ func _ready() -> void:
 		elif arg == "--live" or arg.begins_with("--live="):
 			live_path = arg.substr(7) if arg.begins_with("--live=") else \
 				ProjectSettings.globalize_path("res://").path_join("../replays/live.json").simplify_path()
+		elif arg.begins_with("--live-fps="):
+			var lf := arg.substr(11).split(",")
+			live_fps = Vector2i(int(lf[0]), int(lf[1] if lf.size() > 1 else lf[0]))
 		elif arg.begins_with("--shot="):
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--crop="):                         # x,y,w,h in the frame's pixels
@@ -532,6 +541,9 @@ func _open_dialog(dir: String, at_start := false) -> void:
 	var done := func(picked: String) -> void:
 		dlg.queue_free()
 		if picked != "":
+			if live_path != "":
+				_write_live_watch(false, "closed")   # live.py idles
+				Engine.max_fps = 0
 			live_path = ""
 			live_meta = {}
 			replay_files = _find_replays()
@@ -1837,12 +1849,46 @@ func _read_live_status() -> void:
 		status_mtime = -1          # caught mid-swap: read it again next poll
 
 
+## Live mode's light footprint beside training: the frame rate capped (`live_fps`: focused,
+## not; 5 minimized), and a heartbeat in live_watch.json beside live.json saying whether the
+## window can be seen, which live.py reads: it records episodes only while one is watched
+## (minimized or closed: it idles, so neither renders nor simulates). Every 0.5 s poll.
+func _pace_live(delta: float) -> void:
+	if not shot.is_empty():
+		return
+	var win := get_window()
+	var minimized := win.mode == Window.MODE_MINIMIZED
+	var focused := win.has_focus()
+	Engine.max_fps = 5 if minimized else (live_fps.x if focused else live_fps.y)
+	var state := "hidden" if minimized else ("focused" if focused else "visible")
+	live_watch_beat -= delta
+	if state != live_watch_seen or live_watch_beat <= 0.0:
+		_write_live_watch(not minimized, state)
+
+
+## live_watch.json: {"t": unix time, "visible", "state", "pid"}; live.py counts it as a
+## viewer watching while "visible" and t is under 10 s old.
+func _write_live_watch(visible: bool, state: String) -> void:
+	live_watch_seen = state
+	live_watch_beat = 2.0
+	var f := FileAccess.open(live_path.get_base_dir().path_join("live_watch.json"), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"t": Time.get_unix_time_from_system(), "visible": visible,
+			"state": state, "pid": OS.get_process_id()}))
+
+
+func _exit_tree() -> void:
+	if live_path != "" and shot.is_empty() and not embedded:
+		_write_live_watch(false, "closed")     # live.py idles at once, not 10 s later
+
+
 ## Live mode: once the current replay (plus its end hold) has played, load the
 ## file again if it changed, else loop the one we have.
 func _update_live(delta: float) -> void:
 	live_poll -= delta
 	if live_poll > 0.0:
 		return
+	_pace_live(0.5 - live_poll)
 	live_poll = 0.5
 	_read_live_status()
 	if not FileAccess.file_exists(live_path):

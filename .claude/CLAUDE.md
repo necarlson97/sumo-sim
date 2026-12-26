@@ -43,7 +43,11 @@ live viewer (`--live`, `scripts\live.ps1`), which belongs on the left: `--screen
 whichever run saved a policy last, ladder or not (`--run NAME` picks one). Runs outside
 the ladder (one-offs) are read from the `run_info.json`
 train.py writes into every run (stage, wrestler, dials, stage_set) and shown at their own
-difficulty. The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
+difficulty. Beside training it stays light: 40 fps focused, 24 not, 5 minimized (`--live-fps=F,U`), and
+live.py records only while the viewer's heartbeat (`replays/live_watch.json`, `_pace_live`) says it is open and not
+minimized, else idles at ~0 CPU (`live.py --always` records regardless; an older viewer without the beat leaves it
+idle: restart both). `--msaa=MAIN[,INK]` (any scene; 8x by default) tries other anti-aliasing: 4x looked the same
+as 8x and saved ~10% of the viewer's GPU, off is jagged (`runs/msaa_live/`). The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
 pulsing mint ring the ladder training the shown run, a mint / lilac split disc an A/B's arms (`ab_arms`,
 `ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header; the training card then has the A/B's line and lilac
 bar, `train_info.ab_bar`: arms' training, a tick, then evals timed by the last A/Bs, verdict ETA), an

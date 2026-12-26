@@ -23,7 +23,11 @@ is what training is seeing; --unassisted shows the stage's own starts instead,
 as the ladder's evals do.
 
 Runs niced on one thread, recording an episode and then sleeping, so it takes
-almost nothing away from training.
+almost nothing away from training. And only while a viewer is watching: the live
+viewer beats live_watch.json beside the replay (every 2 s, and on closing; "visible"
+false when minimized), and with no fresh visible beat this idles, recording nothing
+and checking the status every 5 s, until a viewer opens or is restored (`--always`
+records regardless).
 
 Goals: the replay's meta lists what the stage can ask for ("goals", from
 Stage.goals(): the stage's episode types, e.g. stand still / walk forward / strafe
@@ -110,7 +114,21 @@ def _finite(x):
     return x
 
 
-def watch_ladder(path: str, every: float = 0.5) -> None:
+WATCH_STALE = 10.0        # s: a heartbeat older than this is no viewer (killed, hung)
+
+
+def watched(path: str) -> bool:
+    """Whether a live viewer can be seen now: live_watch.json (`path`, the viewer's
+    heartbeat, replay_viewer.gd `_pace_live`) fresh and "visible" (open, not minimized)."""
+    try:
+        with open(path) as f:
+            w = json.load(f)
+        return bool(w.get("visible")) and time.time() - float(w.get("t", 0)) < WATCH_STALE
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def watch_ladder(path: str, every: float = 0.5, idle=lambda: False) -> None:
     """In a thread: keep `path` (live_status.json beside live.json) saying which run
     a live ladder process is climbing ({"ladder_run": run}, null with no ladder
     running; sumo/ladder_pid.py) and which runs any train.py is training now
@@ -149,7 +167,7 @@ def watch_ladder(path: str, every: float = 0.5) -> None:
                     last = now
                 except OSError:
                     pass
-            time.sleep(every)
+            time.sleep(every if not idle() else 5.0)     # nobody watching: no hurry
 
     def stop():              # without live.py nobody keeps it true
         try:
@@ -247,6 +265,8 @@ def main():
     ap.add_argument("--helped", choices=["on", "off"], default=None,
                     help="force a drill's arm help (Drills._helped) whatever the hand-hold dial drew; "
                          "the viewer's K overrides it")
+    ap.add_argument("--always", action="store_true",
+                    help="record episodes even with no viewer watching (live_watch.json)")
     ap.add_argument("--fail-search", type=float, default=90.0,
                     help="fails-only mode: seconds to look for a failure before sending a pass anyway")
     args = ap.parse_args()
@@ -268,7 +288,10 @@ def main():
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     goal_path = os.path.join(os.path.dirname(args.out), "live_goal.json")
     goal_seen = read_goal(goal_path)
-    watch_ladder(os.path.join(os.path.dirname(args.out), "live_status.json"))
+    watch_path = os.path.join(os.path.dirname(args.out), "live_watch.json")
+    seen = (lambda: True) if args.always else (lambda: watched(watch_path))
+    watch_ladder(os.path.join(os.path.dirname(args.out), "live_status.json"), idle=lambda: not seen())
+    idle_since = None
     loaded = (None, None)          # (zip path, mtime)
     rung_steps = None              # the loaded policy's steps on its rung (None: unknown)
     policy = env = None
@@ -290,6 +313,15 @@ def main():
                 zp = alt
         if not parent_alive():
             return                       # the supervisor was killed (live.ps1's Stop-Process): go too
+        if not seen():                   # no viewer watching (closed / minimized): neither simulate nor load
+            if idle_since is None:
+                idle_since = time.time()
+                print(f"{time.strftime('%H:%M:%S')}  no viewer watching: idle", flush=True)
+            time.sleep(0.5)
+            continue
+        if idle_since is not None:
+            print(f"{time.strftime('%H:%M:%S')}  viewer back after {time.time() - idle_since:.0f} s", flush=True)
+            idle_since = None
         if run and run_env(run, env_keys) != env_mine:
             print(f"{run} trained under {run_env(run, env_keys) or 'no switches'}: restarting under them", flush=True)
             sys.exit(RESTART)
@@ -462,9 +494,9 @@ def main():
             ret += r
             if term or trunc:
                 break
-            if len(values) % 25 == 0 and read_goal(goal_path) != goal_seen:
-                cut = True              # the viewer asked for something else: record that instead
-                break
+            if len(values) % 25 == 0 and (read_goal(goal_path) != goal_seen or not seen()):
+                cut = True              # the viewer asked for something else (record that instead) or went
+                break                   # away (idle)
         if cut:
             search = None
             continue
@@ -528,7 +560,7 @@ def main():
               + ("" if found is None else f"  [fails only: {meta['fails_only']['skipped']} pass(es) skipped"
                  + ("" if found else ", no failure found") + "]"), flush=True)
         wake = time.time() + (args.interval if args.interval is not None else max(env.t, 2.0))
-        while time.time() < wake and read_goal(goal_path) == goal_seen:
+        while time.time() < wake and read_goal(goal_path) == goal_seen and seen():
             time.sleep(0.25)            # a new goal request ends the wait
         if search is not None:
             search["t0"] = time.time()  # the next failure search starts after the wait
