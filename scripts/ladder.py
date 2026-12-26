@@ -257,6 +257,9 @@ LADDER = [
     # themselves at lift's difficulty 0, all of it at 1; with it lift lost its brace and every statue stands on the
     # dummy's legs (lift_legs, from the start), so B catches itself and I pump again. Probe (unhelped, the clinch):
     # 18 of 48 won at 40 %, 3 at 60 %, 0 at 100 % (the braced statue: 0, 42 hangs to the stall)
+    # lift_size (2026-12-26, stages.DrillsAll.lift_size, the user's call): lift's B sized against A, B's weight x 0.6-1.0
+    # at lift's difficulty 0 widening to x 0.6-1.4 at 1 (heights x 1.0-1.06 to x 0.94-1.06), only pairs whose belt A's
+    # hands reach in carry's start (redrawn up to 4 times, else the nearest miss). runs/probe/lift_bridge/grids
     # carry (2026-12-20, the user's call; stages.Carry, a rung before drills_advanced: balance and walk under a hung
     # load, so the lift has it to build on; this ladder climbed it as a detour, from drills_advanced's policy and
     # rehearsing it forward, a fresh climb from drills_simple's): hold a stone dummy off the clay by its belt (A starts holding it), walk it to the goal
@@ -285,7 +288,7 @@ LADDER = [
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
                          belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0), lift_weight=(0.4, 1.0),
-                         strike_statue=(1.0, 0.0))),
+                         strike_statue=(1.0, 0.0), lift_size=(0.0, 1.0))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against

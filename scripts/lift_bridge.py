@@ -69,11 +69,82 @@ VARIANTS = {
     "d_no_own": (DRILL, ("rear", "stone", "inputs")),
     "d_no_inputs": (DRILL, ("rear", "stone", "own")),
 }
+# grids (--grid; drills' lift on this code, 2026-12-26): B sized against A (size=HR,WR: B's height and weight x A's),
+# the start (the clinch; carry's own IK start, `carry_start`; close in with the hands free, `noclinch`; drawn half way
+# back, `apart=0.5`; the walk-in, `apart=1`), and the stall rule on / off (`nostall`)
+SIZE_H, SIZE_W = (0.94, 1.0, 1.06), (0.6, 0.8, 1.0, 1.2, 1.4)
+GRIDS = {
+    "size": {f"z_h{h:.2f}_w{w:.1f}": (DRILL, ("nostall", f"size={h},{w}")) for h in SIZE_H for w in SIZE_W},
+    "start": {"s_clinch": (DRILL, ("nostall", "size=1,1")),
+              "s_carry": (DRILL, ("nostall", "size=1,1", "carry_start")),
+              "s_free": (DRILL, ("nostall", "size=1,1", "noclinch")),
+              "s_apart50": (DRILL, ("nostall", "size=1,1", "apart=0.5")),
+              "s_walk": (DRILL, ("nostall", "size=1,1", "apart=1"))},
+    "stall": {"t_stall": (DRILL, ("size=1,1",)), "t_nostall": (DRILL, ("nostall", "size=1,1"))},
+}
+GRIDS["new"] = {"n_top": (DRILL, ()), "n_size0": (DRILL, ("lsize=0",)), "n_nostall": (DRILL, ("nostall",)),
+                "n_walk": (DRILL, ("apart=1",))}
+for _g in GRIDS.values():
+    VARIANTS.update(_g)
 UP_SHARE = 0.05          # B's support under this share of its weight: up
 LIFTED_S, HELD_S = 0.5, 1.5
 
 
-def _build(variant: str, model: str):
+def _param(factors, key):
+    """The value of a `key=...` factor, None without one."""
+    for f in factors:
+        if f.startswith(key + "="):
+            return f.split("=", 1)[1]
+    return None
+
+
+def _size_b(hr: float, wr: float):
+    """B sized x (hr, wr) A's height and weight: the env's own-size B (`b_own_size`, no BMI cap) rescaled."""
+    import sumo.roster as R
+    if not hasattr(R, "_bridge_orig"):
+        R._bridge_orig = R.size_athlete
+
+    def sized(hz, wz, mods=None, name="random", handedness=0.0):
+        if name == "b_own":
+            hz = R.value_to_z(R.z_to_value(hz, R.POP.height_cm) * hr, R.POP.height_cm)
+            wz = R.value_to_z(R.z_to_value(wz, R.POP.weight_kg) * wr, R.POP.weight_kg)
+        return R._bridge_orig(hz, wz, mods, name, handedness)
+    R.size_athlete = sized
+
+
+def _carry_clinch(st, env):
+    """`carry_start`: the clinch posed as carry's pickup start (Carry._tilt_build at low 1: B upright on the clay,
+    slid in until the bodies press, A's hands by its IK to the belt spot, carry's thetas in order), the hands latched
+    where they reach, the slot tracker built again for the new places."""
+    import numpy as np
+    from sumo.stages.carry import Carry
+    A, B, d, m = env.me, env.opp, env.data, env.model
+    cs = Carry()
+    cs._w, cs._clear = 1.0, 0.0
+    cs._mb = float(sum(m.body_mass[b] for b in B.body_ids))
+    c = d.xpos[A.b["pelvis"]][:2].copy()
+    u = d.xpos[B.b["pelvis"]][:2] - c
+    yaw = float(np.arctan2(u[1], u[0]))
+    best = None
+    for th in Carry.TILT_THETAS:
+        got = cs._tilt_build(env, c, yaw, th, 0.0, 1.0)
+        if best is None or got["miss"] < best[0]:
+            best = (got["miss"], th)
+        if got["miss"] <= cs.tilt_tol:
+            break
+    if best[1] != th:
+        cs._tilt_build(env, c, yaw, best[1], 0.0, 1.0)
+    g = int(B.mawashi_geom)
+    body = int(m.geom_bodyid[g])
+    for h in range(2):
+        A.grips[h].reset()
+        if A._hand_off(d, h, body, 0.05) <= 0.03:
+            A.latch(d, h, env.grippable[0][g])
+    st.tracker = type(st.tracker)(env, st.slot or "own", yank=st.pull_yank, gamma=st.gamma,
+                                  legs=st.ep_type in st.legs_types, free_lean=st._free_lean())
+
+
+def _build(base: dict, factors: tuple, model: str):
     import numpy as np
     from rung_env import worker_env
     from sumo.env import CMD_DIM
@@ -81,10 +152,13 @@ def _build(variant: str, model: str):
     from sumo.stages.carry import Carry
     from sumo.strategies import one_hot
 
-    base, factors = VARIANTS[variant]
     dials = dict(base["dials"])
     if "light" in factors:
         dials["lift_weight"] = 0.412
+    if _param(factors, "lsize") is not None:
+        dials["lift_size"] = float(_param(factors, "lsize"))
+    if _param(factors, "apart") is not None:
+        dials["lift_apart"] = float(_param(factors, "apart"))
     env = worker_env(base["stage"], "median", model, assisted=False, body=False, pinned=dials, record=False,
                      full_shikiri=True)
     env.set_body_difficulty(1.0)                 # (the rungs' top body draw, both sides alike)
@@ -136,6 +210,17 @@ def _build(variant: str, model: str):
     if "stone" in factors:
         st.lift_legs = 0.0
         st.lift_anchor = 0.0
+
+    if _param(factors, "size") is not None:
+        hr, wr = (float(x) for x in _param(factors, "size").split(","))
+        st.b_own_size = 1e9
+        _size_b(hr, wr)
+    if "nostall" in factors:
+        st.lift_stall_after = 1e6
+    if "noclinch" in factors:
+        st._clinch = lambda env_: None
+    if "carry_start" in factors:
+        st._clinch = lambda env_: _carry_clinch(st, env_)
 
     orig_reset = st.reset
 
@@ -207,7 +292,8 @@ def run_chunk(job: dict) -> list[dict]:
     from sumo.opponent import FrozenPolicy
 
     variant, seeds, model, cap, rec_dir = job["variant"], job["seeds"], job["model"], job["cap"], job.get("rec_dir")
-    env = _build(variant, model)
+    base, factors = VARIANTS[variant]
+    env = _build(base, factors, model)
     if rec_dir:
         env.record = True
     policy = FrozenPolicy(model)
@@ -222,8 +308,19 @@ def run_chunk(job: dict) -> list[dict]:
         belt = int(m.geom_bodyid[B.mawashi_geom])
         z0 = float(env.data.subtree_com[B.b["pelvis"]][2])
         held0 = sum(int(g.active and g.body == belt) for g in A.grips[:2])
-        dt = env.dt if hasattr(env, "dt") else None
         run = best = total = rise = 0.0
+        t_grip = 0.0 if held0 == 2 else None      # s: both hands first on the belt
+        spot_off = None                           # m: the hands' mean distance from lift's spots then
+        t_hold = None                             # s: the first up-run reached HELD_S
+        spots_of = getattr(env.stage, "_hand_spots", None) if stage != "carry" else None
+
+        def off_now():
+            if spots_of is None:
+                return None
+            hs = np.array([env.data.site_xpos[A.site[h]] for h in ("hand_l", "hand_r")])
+            return float(np.linalg.norm(spots_of(env) - hs, axis=1).mean())
+        if t_grip is not None:
+            spot_off = off_now()
         t_prev = env.t
         term = trunc = False
         info = {}
@@ -231,12 +328,17 @@ def run_chunk(job: dict) -> list[dict]:
             obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
             step = env.t - t_prev
             t_prev = env.t
-            held = any(g.active and g.body == belt for g in A.grips[:2])
+            n_held = sum(int(g.active and g.body == belt) for g in A.grips[:2])
+            held = n_held > 0
+            if t_grip is None and n_held == 2:
+                t_grip, spot_off = env.t, off_now()
             share = _support(env, b_geoms, under) / max(_weight_now(env), 1e-6)
             if held and share < UP_SHARE:
                 run += step
                 total += step
                 best = max(best, run)
+                if t_hold is None and run >= HELD_S:
+                    t_hold = env.t
             else:
                 run = 0.0
             rise = max(rise, float(env.data.subtree_com[B.b["pelvis"]][2]) - z0)
@@ -250,7 +352,14 @@ def run_chunk(job: dict) -> list[dict]:
                    how=info.get("kimarite") or ("stall" if info.get("stall") else "dropped" if info.get("dropped") else
                                                "fell" if info.get("loss") or info.get("fell") else
                                                "time" if trunc else "ended" if ended else "cap"),
-                   a_kg=round(A.body.mass, 1), b_kg=round(B.body.mass, 1), w=round(_weight_now(env) / 9.81, 1))
+                   a_kg=round(A.body.mass, 1), b_kg=round(B.body.mass, 1), w=round(_weight_now(env) / 9.81, 1),
+                   a_m=round(A.body.height, 3), b_m=round(B.body.height, 3),
+                   t_grip=None if t_grip is None else round(t_grip, 2),
+                   spot_off=None if spot_off is None else round(spot_off, 3),
+                   t_hold=None if t_hold is None else round(t_hold, 2),
+                   stall_after_lift=bool(info.get("stall")) and best >= LIFTED_S,
+                   let=bool(getattr(env.stage, "_lift_let", False)),
+                   b_out=bool(env.events["out_of_ring"][1]))
         if getattr(env.stage, "_start", None) and stage == "carry":
             row["theta"] = env.stage._start.get("theta")
         out.append(row)
@@ -265,8 +374,8 @@ def run_chunk(job: dict) -> list[dict]:
 
 
 def table(rows: list[dict], order: list[str]) -> str:
-    lines = [f"{'variant':10s} {'n':>3s} {'lifted':>7s} {'held':>6s} {'success':>8s} {'A down':>7s} "
-             f"{'air s':>6s} {'rise cm':>8s} {'grips0':>6s}  how"]
+    lines = [f"{'variant':10s} {'n':>3s} {'lifted':>7s} {'held':>6s} {'success':>8s} {'A down':>7s} {'let go':>7s} {'B out':>6s} "
+             f"{'air s':>6s} {'rise cm':>8s} {'grips0':>6s} {'grip':>6s} {'t_grip':>6s} {'spot cm':>7s} {'B/A kg':>6s}  how"]
     for v in order:
         rs = [r for r in rows if r["variant"] == v]
         if not rs:
@@ -276,9 +385,17 @@ def table(rows: list[dict], order: list[str]) -> str:
         for r in rs:
             hows[r["how"]] = hows.get(r["how"], 0) + 1
         mean = lambda k: sum(float(r[k]) for r in rs) / n
+
+        def mean_of(k, scale=1.0):
+            vs = [float(r[k]) for r in rs if r.get(k) is not None]
+            return f"{scale * sum(vs) / len(vs):.2f}" if vs else "-"
+        gripped = sum(r.get("t_grip") is not None for r in rs)
+        ratio = sum(r["b_kg"] / r["a_kg"] for r in rs) / n
         lines.append(f"{v:10s} {n:3d} {sum(r['lifted'] for r in rs):3d}/{n:<3d} {sum(r['held'] for r in rs):2d}/{n:<3d} "
                      f"{sum(r['success'] for r in rs):3d}/{n:<3d} {sum(r['a_down'] for r in rs):3d}/{n:<3d} "
-                     f"{mean('air_s'):6.2f} {100 * mean('rise'):8.1f} {mean('grips0'):6.2f}  "
+                     f"{sum(r.get('let', False) for r in rs):3d}/{n:<3d} {sum(r.get('b_out', False) for r in rs):2d}/{n:<3d} "
+                     f"{mean('air_s'):6.2f} {100 * mean('rise'):8.1f} {mean('grips0'):6.2f} {gripped:3d}/{n:<2d} "
+                     f"{mean_of('t_grip'):>6s} {mean_of('spot_off', 100):>7s} {ratio:6.2f}  "
                      + ", ".join(f"{k} {c}" for k, c in sorted(hows.items(), key=lambda x: -x[1])))
     return "\n".join(lines)
 
@@ -286,7 +403,8 @@ def table(rows: list[dict], order: list[str]) -> str:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default=os.path.join(ROOT, "runs", "median_carry", "latest.zip"))
-    ap.add_argument("--only", default="", help="variants, comma-separated (default: all)")
+    ap.add_argument("--only", default="", help="variants, comma-separated (default: all but the grids')")
+    ap.add_argument("--grid", default="", help="grids to run: " + ", ".join(GRIDS))
     ap.add_argument("--n", type=int, default=40)
     ap.add_argument("--seed", type=int, default=7000)
     ap.add_argument("--cap", type=float, default=8.0, help="s an episode runs at most")
@@ -296,7 +414,12 @@ def main():
     ap.add_argument("--name", default="run")
     args = ap.parse_args()
 
-    order = [v for v in (args.only.split(",") if args.only else VARIANTS) if v]
+    gridded = {v for g in GRIDS.values() for v in g}
+    order = [v for v in args.only.split(",") if v] if args.only else []
+    for g in filter(None, args.grid.split(",")):
+        order += [v for v in GRIDS[g] if v not in order]
+    if not order:
+        order = [v for v in VARIANTS if v not in gridded]
     for v in order:
         if v not in VARIANTS:
             sys.exit(f"unknown variant {v}: {', '.join(VARIANTS)}")

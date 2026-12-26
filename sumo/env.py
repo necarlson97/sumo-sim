@@ -707,6 +707,27 @@ class SumoEnv(gym.Env):
                                            roster.value_to_z(kg, roster.POP.weight_kg), name="b_own")
                 self._shown[1] = a[1].mods
                 self.athletes = a
+        if n > 1 and getattr(self.stage, "size_b", None) is not None:
+            # (stages.DrillsAll's lift, `lift_size`: B drawn against A's size, `size_b`'s candidates tried in turn and the
+            # first whose belt A's hands reach kept (`reach_miss` within `lift_reach_tol`), else the nearest miss)
+            a = self._resolve_athletes()
+            cands = self.stage.size_b(self, a[0], self.rng)
+            self.stage.reach_now = None
+            if cands:
+                best = None
+                for c in cands:
+                    a[1], self._shown[1] = c, c.mods
+                    self.athletes = list(a)
+                    if self._resolve_athletes() != self._built_for:
+                        self._build()
+                    miss = float(self.stage.reach_miss(self))
+                    if best is None or miss < best[0]:
+                        best = (miss, c)
+                    if miss <= self.stage.lift_reach_tol:
+                        break
+                a[1], self._shown[1] = best[1], best[1].mods
+                self.athletes = list(a)
+                self.stage.reach_now = best[0]
         if self._resolve_athletes() != self._built_for:
             self._build()
         self._body_obs = [self._body_block(i) for i in range(len(self.wrestlers))]

@@ -588,7 +588,11 @@ class Drills(ShikiriStart, OpponentStage):
     # the hybrid search found arm plans that lift, but after letting go the policy walks after B and falls on them
     # (1 of 24 up, runs/lift_hybrid/v6_gone): staying up has to be paid
     lift_drop = os.environ.get("SUMO_LIFT_DROP", "") not in ("", "0")
-    lift_drop_s = 1.0                # s
+    # the stay-up window closed (2026-12-26, the user's call): the win is decided at B's bout-ending touch, as in real
+    # sumo; stepping out or landing on B after it no longer loses. It was added against the dive onto B, which the win's
+    # air time (`lift_win_air`, by my holds' honest share) and carry's lift posture now keep out. A 0 window also drops
+    # its stand-up test at the touch and the stay-up pay. 1.0 s before
+    lift_drop_s = 0.0                # s
     # lift's reward fixes (`lift_reward`, $SUMO_LIFT_REWARD; 2026-12-19, docs/reward_audit.md "lift"): the audit found
     # lift paying the drive (progress, B toward the edge: 36% of lift's gate reward) and an early off-slot finish ending
     # the cost stream at 0, so knocking B over beat staying; and the help's sink hanging me on B, which the lean cost
@@ -1040,7 +1044,7 @@ class Drills(ShikiriStart, OpponentStage):
         borne = float(clip(mg - ground_force(env, theirs) - assist, 0.0, mg))
         out["bal"] = bal_row(env, A, B, borne, soles=False)
         if self._drop_down_t is not None:
-            out["stay"] = [round(min((env.t - self._drop_down_t) / self.lift_drop_s, 1.0), 3), int(self._stay_fell)]
+            out["stay"] = [round(min((env.t - self._drop_down_t) / max(self.lift_drop_s, 1e-9), 1.0), 3), int(self._stay_fell)]
         return out
 
     def _pull_row(self, env):
@@ -2135,7 +2139,7 @@ class Drills(ShikiriStart, OpponentStage):
                     self._drop_down_t, self._drop_kim = env.t, (kim0, feats0)
             if self._drop_down_t is not None:
                 info["drop_t"] = round(env.t - self._drop_down_t, 3)
-                if not me_lost and not self._drop_up(env):
+                if not me_lost and self.lift_drop_s > 0.0 and not self._drop_up(env):
                     me_lost = True
                     info["drop_fell"] = True
                 self._stay_fell = me_lost          # (down in the window either way: help_row's "stay")
@@ -2144,11 +2148,13 @@ class Drills(ShikiriStart, OpponentStage):
                         b_lost = False             # (the window runs on)
                     else:
                         drop_win = True
-        if me_lost or b_lost or lifted:
+        if me_lost or b_lost or lifted or drop_win:
             info.update(self.tracker.descriptors(env.t))
             info["hands_on"] = self._hands_on_steps / max(self._steps, 1)
             if getattr(self, "_lift_legs", False):
                 info["lift_catches"] = int(self._catches)     # (the statue's legs on: B caught themselves, `_watch_catch`)
+            if self.ep_type == "lift" and self.reach_now is not None:
+                info["reach_miss"] = round(float(self.reach_now), 3)
             if me_lost:
                 # and the rest of the episode's stay pay, as a win collects the rest at
                 # full pay (until 2026-11-19 win_bonus alone: under a second of the shaping
@@ -2284,7 +2290,7 @@ class DrillsAll(Drills):
     name = "drills_advanced"
     slots = ("push", "pull", "belt", "strike", "dodge", "lift")
     DIALS = {**Drills.DIALS, "lift_apart": "lift_apart", "lift_b": "lift_active",
-             "lift_legs": "lift_legs", "lift_weight": "lift_b_weight"}   # (lift's curriculum, `lift_apart`; the statue's legs, `lift_legs`)
+             "lift_legs": "lift_legs", "lift_weight": "lift_b_weight", "lift_size": "lift_size"}   # (lift's curriculum, `lift_apart`; the statue's legs, `lift_legs`)
     # the new slots' arm help is imitated from the start (docs/hand_holds.md); dodge has none,
     # nor belt since 2026-11-23: its help is the sticky belt (`snap_types`). Its arm help won
     # 5/10 helped (20M snapshot) but the policy's walk-in knocked B over before the hands got
@@ -2698,8 +2704,14 @@ class DrillsAll(Drills):
     lift_anchor = 1.0
     # lift's grips on carry's spot (`lift_spot`, theta, phi deg round each end cap of their belt, carry.belt_spots;
     # 2026-12-26, the user's call; None: the front of the belt, `lift_spread`): the clinch's hands, the hands-on
-    # shaping's spots. And carry's command in every lift episode (`lift_cmd`, `_lift_command`): the goal (C_GOAL) where
-    # the clinch puts me, facing them (C_FACE), beside the "lift" slot. Why (scripts/lift_bridge.py, the passed carry
+    # shaping's spots. And carry's command in every lift episode (`lift_cmd`, `_lift_command`): pickup's until B is
+    # lifted (the goal (C_GOAL) where the clinch puts me, facing them (C_FACE), "lift and stand"), then (`_lift_switch`,
+    # at the air time a win needs, `lift_win_air`) its drop episode's: the goal past the bales on the ray through B, cleared
+    # at the release spot `Carry.edge_in` inside them (`_lift_release`: the let-go cue carry learned, the script's grips
+    # labelled open), beside the "lift" slot. The user's call (2026-12-26): lift fully, then win; any way B then loses
+    # wins (`_fits`), the edge only the hint carry knows. Under pickup's goal throughout a live replay carried B 1 m out
+    # unasked, never let go and fell out with them (replays/saved_drills_advanced_lift_fail_20261226_163650.json); the
+    # edge goal from the start lifted less (16 / 32 vs 18, runs/probe/lift_bridge/edge). Why a command at all (scripts/lift_bridge.py, the passed carry
     # policy unhelped, 40 seeds a variant, runs/probe/lift_bridge/full): it lifted in carry's pickup 40 / 40, which
     # its grips moved toward the front took to 29 / 12 / 3 at 90 / 60 / 0 deg, and drills' inputs (no command, the slot)
     # to 0; in drills' lift, with carry's inputs, the rear grip and B A's own size 13 / 40, any one of them taken back
@@ -2707,8 +2719,36 @@ class DrillsAll(Drills):
     # lift_bridge/slot; carry's pickup with the slot shown 27 / 40)
     lift_spot = (120.0, 30.0)
     lift_cmd = True
+    # lift's clinch is carry's pickup start (`lift_carry_start`, 2026-12-26, the user's call; `_carry_place`: B upright on
+    # the clay slid in until the bodies press, my hands by my IK, elbows out and collarbones in, to the spot, carry's
+    # thetas tried in turn, the hands latched where they reach). From drills' clinch the hands reached the spot 11 of 32
+    # (own-size B), lifting 9; from carry's 23, lifting 18, A down 5 not 14 (runs/probe/lift_bridge/grids). A start
+    # drawn back (`lift_apart` > 0, not clinched) keeps its free hands: reaching the spot is learned from there
+    lift_carry_start = True
+    # B sized against me in lift episodes (dial `lift_size`, 0..1; None: B as the body draw made it; 2026-12-26, the
+    # user's call): height x `lift_size_h`, weight x `lift_size_w`, each range from its [0] at 0 to its [1] at 1, drawn
+    # up to `lift_size_tries` times (SumoEnv.reset) until my hands reach the spot (`reach_miss`, carry's start built on
+    # the pair, within `lift_reach_tol` m), else the nearest. Why: with the hands within 8 cm of the spot the carry policy
+    # lifted 167 of 180 (B to 200 kg), short of it 4 of 320; reach, not B's weight, is the limit, and it falls with my own
+    # belly (A under 130 kg 116 / 153, 170-220 kg 3 / 58, heavier 0 / 102) and with B heavier or shorter than me
+    lift_size = 1.0
+    lift_size_h = ((1.0, 1.06), (0.94, 1.06))
+    lift_size_w = ((0.6, 1.0), (0.6, 1.4))
+    lift_size_tries = 4
+    lift_reach_tol = 0.06            # m
+    reach_now = None                 # m: this episode's reach miss (SumoEnv.reset), info "reach_miss"
+    _poser = None
+    # held up, the stall clock stands still (`lift_up_pause`, 2026-12-26): while B is held wholly off the clay by my holds
+    # (the tracker's `_off_run`) the stall rule (`lift_stall_after`) waits. Holding alone wins nothing: the lift wins by
+    # taking B out (`lift_drop`; a held-lift win was tried for an hour the same day and dropped, the user's call: the
+    # drill is for tsuridashi, and it paid standing still)
+    lift_up_pause = True
+    _up_t = None
     _lift_close = None               # m: the close start's distance between the pelvises (`_close_start`)
     _lift_goal = None
+    _lift_spot = None                # (`lift_cmd`) the release spot, `_lift_R` its circle's radius
+    _lift_R = 0.0
+    _lift_let = False                # (`lift_cmd`) at the release spot: the goal cleared, the script lets go
     # the statue's legs (`lift_legs`, dial `lift_legs`; 2026-12-17, the user's design): in that share of the statue's
     # lift episodes B's legs and trunk are the drill's standing dummy (stand_perturbed's policy, standing still facing
     # me: `dummy_still`), its arms still the statue's (hands held where they were, open, never grabbing back), so B
@@ -2768,7 +2808,11 @@ class DrillsAll(Drills):
         self._b_off, self._caught_t, self._catches, self._off_t = False, None, 0, 0.0
         self._plan_start = False
         self._drop_down_t = self._drop_kim = self._drop_gone_t = None
-        self._lift_close = self._lift_goal = None
+        self._stay_fell = False
+        self._mark_geoms = None
+        self._lift_close = self._lift_goal = self._lift_spot = None
+        self._lift_let = False
+        self._up_t = None
         if self.ep_type == "lift":
             self._lift_statue = bool(rng.random() >= float(clip(self.lift_active, 0.0, 1.0)))
             if self._lift_statue and self.lift_legs > 0.0:      # (drawn only when on: the stream stays as before)
@@ -2797,14 +2841,15 @@ class DrillsAll(Drills):
         """Drills' (the arm help, labels, let-go), then lift's script (`_lift_prior`): carried out
         all the way in helped lift episodes, a label in unhelped ones."""
         out = super().shape_action(env, a)
+        let = self.ep_type == "lift" and self.lift_cmd and self._lift_release(env)
         if self.ep_type != "lift" or not (self.lift_script or self.lift_plan):
             return out
         prior = self._lift_prior(env, out) if self.lift_script else self._plan_prior(env, out)
+        if prior is None and let and any(g.active for g in env.me.grips[:2]):
+            prior = np.full_like(out, np.nan)      # (the script done: the release still labelled)
         if prior is None:
             return out
-        self._stay_fell = False
-        self._mark_geoms = None
-        if self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env)):
+        if let or (self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env))):
             # (`lift_drop`): B is past recovering: the script lets go and leaves the rest to me
             from ..wrestler import A_GRIP
             if self._drop_gone_t is None:
@@ -3056,8 +3101,8 @@ class DrillsAll(Drills):
                    for g in (w.mawashi_geom, m.geom(w.p + "abdomen").id, m.geom(w.p + "chest").id))
 
     def _lift_command(self, env):
-        """`lift_cmd`: carry's command for a lift episode (cmd_world: the goal, where the clinch puts me, B's pelvis
-        the clinch's distance toward me; facing B from there), fixed at the start."""
+        """`lift_cmd`: carry's commands for a lift episode (cmd_world). Until B is lifted, pickup's: the goal where the
+        clinch puts me (B's pelvis the clinch's distance toward me), facing B. Then (`_lift_switch`) its drop episode's."""
         d, A, B = env.data, env.me, env.opp
         pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
         u = pb - pa
@@ -3066,7 +3111,41 @@ class DrillsAll(Drills):
         if dist is None:            # (no close start: the walk-in; the clinch's distance at the gaps' middle)
             dist = self._front(env, A, u) + self._front(env, B, -u) + 0.5 * sum(self.lift_close_gap)
         self._lift_goal = pb - dist * u
+        self._lift_spot, self._lift_let = None, False
         self.cmd_world = {"goal": self._lift_goal.copy(), "face_yaw": float(np.arctan2(u[1], u[0]))}
+
+    def _lift_switch(self, env):
+        """(`lift_cmd`) B lifted (the tracker's air time at `lift_win_air`, what a win needs): carry's drop command from
+        here, the goal `Carry.goal_past` m past the release spot, which lies `Carry.edge_in` m inside the bales on the
+        ray from my pelvis through B's now; facing B now."""
+        from .carry import Carry
+        if self._lift_spot is not None or self._lift_goal is None or self.tracker.t_air < self.lift_win_air:
+            return
+        d, A, B = env.data, env.me, env.opp
+        pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
+        u = pb - pa
+        u /= max(float(norm(u)), 1e-6)
+        R = env.cfg.ring_radius - Carry.edge_in
+        b_ = float(pa @ u)
+        s = max(-b_ + float(np.sqrt(max(b_ * b_ - (float(pa @ pa) - R * R), 0.0))), 0.0)
+        self._lift_spot, self._lift_R = pa + s * u, R
+        self._lift_goal = self._lift_spot + Carry.goal_past * u
+        self.cmd_world = {"goal": self._lift_goal.copy(), "face_yaw": float(np.arctan2(u[1], u[0]))}
+
+    def _lift_release(self, env) -> bool:
+        """(`lift_cmd`, once switched) carry's release: at the spot (within `Carry.drop_r`), or anywhere at the edge
+        (my pelvis within drop_r of the spot's circle) within `Carry.out_r` of it. Latches; clears the goal (the let-go
+        cue)."""
+        from .carry import Carry
+        self._lift_switch(env)
+        if self._lift_spot is None or self._lift_let:
+            return self._lift_let
+        p = env.data.xpos[env.me.b["pelvis"]][:2]
+        dist = float(norm(p - self._lift_spot))
+        if dist <= Carry.drop_r or (dist <= Carry.out_r and float(norm(p)) >= self._lift_R - Carry.drop_r):
+            self._lift_let = True
+            self.cmd_world.pop("goal", None)
+        return self._lift_let
 
     def goal_spot(self, env):
         return self._lift_goal if self.ep_type == "lift" and self._lift_goal is not None else super().goal_spot(env)
@@ -3124,16 +3203,20 @@ class DrillsAll(Drills):
 
     def _stalled(self, env) -> bool:
         """lift: held on their mawashi `lift_stall_after` s without raising them further (`lift_stall_after`),
-        or never held it in twice that from the start."""
+        or never held it in twice that from the start. Holding them up counts as raising (`lift_up_pause`)."""
         if self.ep_type != "lift" or self.lift_stall_after <= 0.0:
             return super()._stalled(env)
         t = self.tracker
+        if self.lift_up_pause and getattr(t, "_off_run", 0.0) > 0.0:
+            self._up_t = env.t
         first = t.t_first_belt
         if first is None:
             return super()._stalled(env) or env.t > 2.0 * self.lift_stall_after
         since = max(first, t.t_rise_gain if t.t_rise_gain is not None else -1.0)
         if self._caught_t is not None:
             since = max(since, self._caught_t)
+        if self._up_t is not None:
+            since = max(since, self._up_t)
         return env.t - since > self.lift_stall_after
 
     def _clinch_spots(self, env) -> np.ndarray:
@@ -3226,10 +3309,66 @@ class DrillsAll(Drills):
             if z0 is not None:
                 t._rise_gained = float(env.data.subtree_com[B.b["pelvis"]][2]) - z0
 
+    def size_b(self, env, a0, rng):
+        """(SumoEnv.reset, `lift_size`) B's candidate bodies for a lift episode, sized against mine (a0), or None."""
+        kind = self.pending_type or self.force_type
+        if kind != "lift" or self.lift_size is None:
+            return None
+        from .. import roster
+        k = float(clip(self.lift_size, 0.0, 1.0))
+        rh = [lo + k * (hi - lo) for lo, hi in zip(*self.lift_size_h)]
+        rw = [lo + k * (hi - lo) for lo, hi in zip(*self.lift_size_w)]
+        out = []
+        for _ in range(self.lift_size_tries):
+            h = a0.body.height * float(rng.uniform(*rh))
+            kg = a0.body.mass * float(rng.uniform(*rw))
+            out.append(roster.size_athlete(roster.value_to_z(100.0 * h, roster.POP.height_cm),
+                                           roster.value_to_z(kg, roster.POP.weight_kg), name="b_lift"))
+        return out
+
+    def reach_miss(self, env) -> float:
+        """(SumoEnv.reset) How far (m) my hands miss lift's spot in carry's start for this pair (`_carry_place`)."""
+        return self._carry_place(env, np.zeros(2), 0.0)[0]
+
+    def _carry_place(self, env, c, yaw) -> tuple[float, float]:
+        """Carry's pickup start (Carry._tilt_build at low 1) for this pair, me at c facing yaw: carry's thetas in turn
+        until the hands' miss is within the start's own tolerance, else the least; (miss m, theta deg) of the one kept."""
+        from .carry import Carry
+        if self._poser is None:
+            self._poser = Carry()
+        cs, m = self._poser, env.model
+        cs._w, cs._clear = 1.0, 0.0
+        cs._mb = float(sum(m.body_mass[b] for b in env.opp.body_ids))
+        best, th = None, None
+        for th in Carry.TILT_THETAS:
+            got = cs._tilt_build(env, c, yaw, th, 0.0, 1.0)
+            if best is None or got["miss"] < best[0]:
+                best = (got["miss"], th)
+            if got["miss"] <= cs.tilt_tol:
+                break
+        if best[1] != th:
+            cs._tilt_build(env, c, yaw, best[1], 0.0, 1.0)
+        return best
+
     def _clinch(self, env):
-        """The clinch (`lift_apart` 0): from the close start, my arms posed by my own IK with the hands
-        at their belt's sides (`_hand_spots`), and each hand within reach of the belt latched onto it."""
+        """The clinch (`lift_apart` 0): carry's start (`lift_carry_start`, `_carry_place`), else from the close start
+        my arms posed by my own IK with the hands at their belt's sides (`_hand_spots`); each hand within reach of the
+        belt latched onto it."""
         A, d, m = env.me, env.data, env.model
+        if self.lift_carry_start and self.ep_type == "lift" and not self.lift_plan:
+            pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[env.opp.b["pelvis"]][:2]
+            u = pb - pa
+            self._carry_place(env, pa, float(np.arctan2(u[1], u[0])))
+            self._lift_close = float(norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[A.b["pelvis"]][:2]))
+            g = int(env.opp.mawashi_geom)
+            body = int(m.geom_bodyid[g])
+            for h in range(2):
+                A.grips[h].reset()
+                if A._hand_off(d, h, body, 0.05) <= 0.03:
+                    A.latch(d, h, env.grippable[0][g])
+            self.tracker = type(self.tracker)(env, self.slot or "own", yank=self.pull_yank, gamma=self.gamma,
+                                              legs=self.ep_type in self.legs_types, free_lean=self._free_lean())
+            return
         o, Rh, _ = A.heading(d)
         spots = (self._clinch_spots(env) - o) @ Rh
         A.targets_local[:2] = spots
