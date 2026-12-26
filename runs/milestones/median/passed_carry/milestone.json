@@ -1,0 +1,12 @@
+{
+ "kind": "passed",
+ "stage": "carry",
+ "wrestler": "median",
+ "steps": 3008273520,
+ "source": "runs/_live/median_carry/latest.zip",
+ "source_mtime": "2026-12-26 12:44:38",
+ "saved": "2026-12-26 12:57:58",
+ "commit_now": "714cf80+dirty",
+ "vecnormalize": true,
+ "found": "ladder, at the pass"
+}

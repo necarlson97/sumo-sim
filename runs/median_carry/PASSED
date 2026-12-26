@@ -1,0 +1,59 @@
+{
+ "steps": 25000000.0,
+ "success": 0.699,
+ "success_se": 0.024,
+ "types": {
+  "carry": 0.563,
+  "pickup": 0.948,
+  "hold": 0.723
+ },
+ "body_difficulty": 1.0,
+ "difficulty": 1.27,
+ "bodies": {
+  "median": {
+   "success": 0.699,
+   "types": {
+    "carry": 0.667,
+    "pickup": 1.0,
+    "hold": 0.462
+   },
+   "success_se": 0.053
+  },
+  "giant": {
+   "success": 0.646,
+   "types": {
+    "carry": 0.444,
+    "pickup": 0.963,
+    "hold": 0.731
+   },
+   "success_se": 0.054
+  },
+  "tiny": {
+   "success": 0.701,
+   "types": {
+    "carry": 0.556,
+    "pickup": 0.963,
+    "hold": 0.731
+   },
+   "success_se": 0.054
+  },
+  "tall_light": {
+   "success": 0.72,
+   "types": {
+    "carry": 0.667,
+    "pickup": 0.815,
+    "hold": 0.731
+   },
+   "success_se": 0.054
+  },
+  "short_heavy": {
+   "success": 0.731,
+   "types": {
+    "carry": 0.481,
+    "pickup": 1.0,
+    "hold": 0.962
+   },
+   "success_se": 0.05
+  }
+ }
+}
