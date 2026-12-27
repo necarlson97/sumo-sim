@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/237dfa05-d598-467d-961c-979e6c198c7b
+
 # sumo-sim
 
 Physically simulated sumo wrestlers trained with reinforcement learning.
