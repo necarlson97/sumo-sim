@@ -97,6 +97,8 @@ GRIDS["wall"] = {"w_now": (DRILL, (_NOW,)), "w_clinch": (DRILL, (_NOW + "/lift_a
 GRIDS["hands"] = {f"h_{cm:02d}": (DRILL, (_NOW + "/lift_apart:0.25", f"hb={cm / 100}")) for cm in (0, 1, 2, 5, 10, 20, 40)}
 GRIDS["apart2"] = {f"b_{a}": (DRILL, (_NOW + f"/lift_apart:{a}", "hbon")) for a in ("0.45", "0.5", "0.6", "0.75")}
 GRIDS["fine"] = {f"f_{mm}mm": (DRILL, (_NOW + "/lift_apart:0.25", f"hb={mm / 1000}")) for mm in (0.2, 1, 3, 6)}
+_HALF = "d=lift_apart:0.4/lift_b:0.55/lift_weight:0.82/lift_size:0.7/strength:0.94"   # lift's dials at 0.70 (2026-12-27 17:50)
+GRIDS["half"] = {f"x_{a}": (DRILL, (_HALF + f"/lift_apart:{a}",)) for a in ("0", "0.3", "0.4", "0.45", "0.5")}
 for _g in GRIDS.values():
     VARIANTS.update(_g)
 UP_SHARE = 0.05          # B's support under this share of its weight: up

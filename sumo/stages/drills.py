@@ -2737,11 +2737,13 @@ class DrillsAll(Drills):
     # Before it the hands were latched in a 1 - 2 x lift_apart share of starts and free in the rest, at the close start's
     # pose: from there the policy got both grips 6 of 32 at 0.5 and lift's difficulty sat at 0.6 for three chunks
     # (frozen best.zip 06:13, 32 seeds, runs/probe/lift_bridge/{hands,fine}_0614: both grips 27 at the spot, 17 at 1 mm,
-    # 13 at 6 mm, 12 at 1 cm, 8-13 out to 40 cm; 0 with the hands all the way back. So the share of the way is cubed
-    # (`lift_hands_pow`): ~0.3 mm, 2 mm, 8 mm, 2 cm, 3.5 cm, 6 cm, ... at lift's ticks)
+    # 13 at 6 mm, 12 at 1 cm, 8-13 out to 40 cm; 0 with the hands all the way back. The share of the way was first
+    # cubed over a split of 0.5, which climbed to 0.70 (51% back) and sat: the next tick jumped to 68% and both grips
+    # fell 22 -> 7 of 32 from 51% to 73% (latest 17:50, runs/probe/lift_bridge/live_1750). So the hands now take
+    # `lift_hands_split` 0.75 of the dial, eased at both ends (1 - cos(pi u)) / 2: ~4 mm at the first tick, no tick
+    # past ~8% of the way, and 0.70 lands at 55% back, where the cube had it)
     lift_hands_back = True
-    lift_hands_pow = 3.0
-    lift_hands_split = 0.5
+    lift_hands_split = 0.75
     lift_hands_out = 0.15            # m
     lift_hands_m = None              # m along the path, whatever the dial (probes: scripts/lift_bridge.py "hb=")
     # B sized against me in lift episodes (dial `lift_size`, 0..1; None: B as the body draw made it; 2026-12-26, the
@@ -3380,7 +3382,7 @@ class DrillsAll(Drills):
             self._close_start(env, rng, back=0.0)
             self._clinch(env)
             if v > 0.0:
-                self._hands_back(env, (v / split) ** float(self.lift_hands_pow))
+                self._hands_back(env, 0.5 - 0.5 * np.cos(np.pi * v / split))
         elif v < 1.0:
             self._close_start(env, rng, back=(v - split) / max(1.0 - split, 1e-9))
 
