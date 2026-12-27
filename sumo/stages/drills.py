@@ -2730,6 +2730,20 @@ class DrillsAll(Drills):
     # (own-size B), lifting 9; from carry's 23, lifting 18, A down 5 not 14 (runs/probe/lift_bridge/grids). A start
     # drawn back (`lift_apart` > 0, not clinched) keeps its free hands: reaching the spot is learned from there
     lift_carry_start = True
+    # lift's start from the clinch out (`lift_hands_back`, 2026-12-27, the user's design): `lift_apart` up to
+    # `lift_hands_split` keeps carry's clinch but draws my hands back from the spots, a little more as the dial climbs
+    # (`_hands_back`: out round their side `lift_hands_out` m, then to where they rest; their arms blending from carry's
+    # raised pose down to their standing one), the hands open; past it the pair draws apart to the episode's own start.
+    # Before it the hands were latched in a 1 - 2 x lift_apart share of starts and free in the rest, at the close start's
+    # pose: from there the policy got both grips 6 of 32 at 0.5 and lift's difficulty sat at 0.6 for three chunks
+    # (frozen best.zip 06:13, 32 seeds, runs/probe/lift_bridge/{hands,fine}_0614: both grips 27 at the spot, 17 at 1 mm,
+    # 13 at 6 mm, 12 at 1 cm, 8-13 out to 40 cm; 0 with the hands all the way back. So the share of the way is cubed
+    # (`lift_hands_pow`): ~0.3 mm, 2 mm, 8 mm, 2 cm, 3.5 cm, 6 cm, ... at lift's ticks)
+    lift_hands_back = True
+    lift_hands_pow = 3.0
+    lift_hands_split = 0.5
+    lift_hands_out = 0.15            # m
+    lift_hands_m = None              # m along the path, whatever the dial (probes: scripts/lift_bridge.py "hb=")
     # B sized against me in lift episodes (dial `lift_size`, 0..1; None: B as the body draw made it; 2026-12-26, the
     # user's call): height x `lift_size_h`, weight x `lift_size_w`, each range from its [0] at 0 to its [1] at 1, drawn
     # up to `lift_size_tries` times (SumoEnv.reset) until my hands reach the spot (`reach_miss`, carry's start built on
@@ -2825,7 +2839,9 @@ class DrillsAll(Drills):
             if self._lift_statue:
                 self._advancing = self._pressing_b = False
             v = 0.0 if self._helped else float(clip(self.lift_apart, 0.0, 1.0))
-            if v < 1.0:
+            if self.lift_hands_back and not self.lift_plan:
+                self._hands_back_start(env, rng, v)
+            elif v < 1.0:
                 self._close_start(env, rng, back=v)
                 if rng.random() < float(clip(1.0 - 2.0 * v, 0.0, 1.0)):
                     # the clinch: a lifter with a plan starts where the plan starts (the lab's placement, the
@@ -3355,6 +3371,70 @@ class DrillsAll(Drills):
         if best[1] != th:
             cs._tilt_build(env, c, yaw, best[1], 0.0, 1.0)
         return best
+
+    def _hands_back_start(self, env, rng, v):
+        """lift's start under `lift_hands_back`: `lift_apart` v up to `lift_hands_split` the clinch with my hands
+        drawn back from the spots, the rest of the way the pair drawn apart toward the episode's own start."""
+        split = float(self.lift_hands_split)
+        if v < split:
+            self._close_start(env, rng, back=0.0)
+            self._clinch(env)
+            if v > 0.0:
+                self._hands_back(env, (v / split) ** float(self.lift_hands_pow))
+        elif v < 1.0:
+            self._close_start(env, rng, back=(v - split) / max(1.0 - split, 1e-9))
+
+    def _hands_back(self, env, f):
+        """The clinch (`_clinch`, carry's start) with my hands `f` (0..1) of the way back along their path from the
+        spots: out from each spot `lift_hands_out` m along the belt's level normal, then to where the hand rests
+        (its neutral pose's place beside my pelvis), my arms posed there by my IK, no holds; their arms blended as far
+        from carry's raised pose toward their standing one (`Wrestler.q_nom`)."""
+        A, B, d, m = env.me, env.opp, env.data, env.model
+        for h in range(2):
+            A.grips[h].reset()
+        o, Rh, _ = A.heading(d)
+        c = d.geom_xpos[B.mawashi_geom].copy()
+        pel = d.xpos[A.b["pelvis"]]
+        pts = np.zeros((2, 3))
+        fb = 0.0
+        for h in range(2):
+            p0 = d.site_xpos[A.site["hand_l" if h == 0 else "hand_r"]].copy()
+            n = p0 - c
+            n[2] = 0.0
+            n /= max(float(norm(n)), 1e-9)
+            p1 = p0 + self.lift_hands_out * n
+            p2 = pel + Rh @ A.t_center[h]
+            l1, l2 = float(norm(p1 - p0)), float(norm(p2 - p1))
+            s_ = f * (l1 + l2) if self.lift_hands_m is None else min(float(self.lift_hands_m), l1 + l2)
+            fb += 0.5 * s_ / max(l1 + l2, 1e-9)
+            pts[h] = p0 + (p1 - p0) * min(s_ / max(l1, 1e-9), 1.0) if s_ <= l1 else \
+                p1 + (p2 - p1) * min((s_ - l1) / max(l2, 1e-9), 1.0)
+        A.targets_local[:2] = (pts - o) @ Rh
+        for _ in range(30):
+            A.plan(d)
+        arms = [i for i, n in enumerate(A.joint_names) if n.startswith(("shoulder_", "elbow_"))]
+        r = A.root_q
+        xy, quat = d.qpos[r:r + 2].copy(), d.qpos[r + 3:r + 7].copy()
+        q = d.qpos[A.qadr].copy()
+        q[arms] = A.q_des[arms]
+        pose = dict(zip(A.joint_names, q))
+        if A.g_qadr is not None:
+            from .. import girdle
+            for i, sd in enumerate("lr"):
+                for j, gn in enumerate(girdle.NAMES):
+                    pose[f"{gn}_{sd}"] = float(A.girdle_des[i][j])
+        pitch = A.pelvis_pitch
+        A.set_pose(d, pose, xy=xy, quat=quat)
+        A.pelvis_pitch = pitch
+        rb = B.root_q
+        bxy, bquat = d.qpos[rb:rb + 2].copy(), d.qpos[rb + 3:rb + 7].copy()
+        qb = d.qpos[B.qadr].copy()
+        barms = [i for i, n in enumerate(B.joint_names) if n.startswith(("shoulder_", "elbow_"))]
+        qb[barms] = (1.0 - fb) * qb[barms] + fb * B.q_nom[barms]
+        bpitch = B.pelvis_pitch
+        B.set_pose(d, dict(zip(B.joint_names, qb)), xy=bxy, quat=bquat)
+        B.pelvis_pitch = bpitch
+        mujoco.mj_forward(m, d)
 
     def _clinch(self, env):
         """The clinch (`lift_apart` 0): carry's start (`lift_carry_start`, `_carry_place`), else from the close start

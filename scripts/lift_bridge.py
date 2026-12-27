@@ -94,6 +94,9 @@ _NOW = "d=lift_apart:0.24/lift_b:0.43/lift_weight:0.77/lift_size:0.62/strength:0
 GRIDS["wall"] = {"w_now": (DRILL, (_NOW,)), "w_clinch": (DRILL, (_NOW + "/lift_apart:0",)),
                  "w_statue": (DRILL, (_NOW + "/lift_b:0",)), "w_light": (DRILL, (_NOW + "/lift_weight:0.6",)),
                  "w_small": (DRILL, (_NOW + "/lift_size:0",)), "w_apart50": (DRILL, (_NOW + "/lift_apart:0.5",))}
+GRIDS["hands"] = {f"h_{cm:02d}": (DRILL, (_NOW + "/lift_apart:0.25", f"hb={cm / 100}")) for cm in (0, 1, 2, 5, 10, 20, 40)}
+GRIDS["apart2"] = {f"b_{a}": (DRILL, (_NOW + f"/lift_apart:{a}", "hbon")) for a in ("0.45", "0.5", "0.6", "0.75")}
+GRIDS["fine"] = {f"f_{mm}mm": (DRILL, (_NOW + "/lift_apart:0.25", f"hb={mm / 1000}")) for mm in (0.2, 1, 3, 6)}
 for _g in GRIDS.values():
     VARIANTS.update(_g)
 UP_SHARE = 0.05          # B's support under this share of its weight: up
@@ -177,6 +180,11 @@ def _build(base: dict, factors: tuple, model: str):
                      full_shikiri=True)
     env.set_body_difficulty(1.0)                 # (the rungs' top body draw, both sides alike)
     st = env.stage
+    if "hbon" in factors:                        # lift's hands-back start by the dial
+        st.lift_hands_back = True
+    if _param(factors, "hb") is not None:        # lift's hands-back start, the hands this many m back (arms "f")
+        st.lift_hands_back = True
+        st.lift_hands_m = float(_param(factors, "hb"))
     st.set_goal(base["goal"])
     if base["stage"] == "drills_advanced":
         st.force_helped = "helped" in factors
