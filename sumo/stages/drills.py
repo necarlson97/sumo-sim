@@ -2440,7 +2440,9 @@ class DrillsAll(Drills):
     _pull_k = 0.0
     _pull_now = 0.0                  # N, the pull assist's push on B toward me in the last physics step
     _pull_hand = (0.0, 0.0)          # N, ... per hand (help_row's "pull")
-    lift_assist = 4.0                # 2.0 until 2026-12-08: with B's brace, 4 won 12 of 16 helped, 2 won 4 (`lift_brace`)
+    # off since 2026-12-27 (the user's call: carry's lift, learned on the carry rung, is what lift leans on now, not the
+    # old helps). 4.0 before (2.0 until 2026-12-08: with B's brace, 4 won 12 of 16 helped, 2 won 4, `lift_brace`)
+    lift_assist = 0.0
     # uncapped (2026-12-08): a cap on my holds' upward pull plus the assist lift, so the help could make them
     # weightless but not throw them, was probed and dropped. Uncapped at K 4 it pushed 4.3 kN (2.3 x their weight) on its own and launched B, pelvis
     # 0.4 -> 1.5 m and feet 0.86 m up, still rising at 2 m/s (saved_drills_advanced_lift_fail_20261208_142924).
@@ -2473,7 +2475,10 @@ class DrillsAll(Drills):
     # (tsuriotoshi, their centre of mass up 9-14 cm; 3 more raised them ~10 cm and A went down with them),
     # helped without it 0 of 12 (A holding still, up <= 1.5 cm). (02:37 chunk-1 snapshot, seeds 7300-7311,
     # runs/lift_plan/chunk2_pump; runs/probe/open/lift_curriculum_h.py)
-    lift_script = 1.0
+    # off since 2026-12-27 (the user's call, as `lift_assist`): from carry's clinch the pump, carried out, lifted 3 of 32
+    # where the policy alone lifted 21 (runs/probe/lift_bridge/reach_0614 r_*_helped0 vs live_0614 w_clinch), and its
+    # labels on unhelped lift steps pulled toward it. Helped lift episodes are now carry's clinch start alone
+    lift_script = 0.0
     # lift's plan (`_plan_prior`, since 2026-12-11): scripts/lift_lab.py's scripted belt lift, searched on the
     # implicit grip against the braced statue (runs/lift_lab/fixed_statue*), an imitated help in helped lift
     # episodes and a label in unhelped ones, from both my hands on their belt. None: off. (`lift_script` wins)
@@ -2842,9 +2847,10 @@ class DrillsAll(Drills):
         all the way in helped lift episodes, a label in unhelped ones."""
         out = super().shape_action(env, a)
         let = self.ep_type == "lift" and self.lift_cmd and self._lift_release(env)
-        if self.ep_type != "lift" or not (self.lift_script or self.lift_plan):
+        if self.ep_type != "lift":
             return out
-        prior = self._lift_prior(env, out) if self.lift_script else self._plan_prior(env, out)
+        prior = (self._lift_prior(env, out) if self.lift_script else
+                 self._plan_prior(env, out) if self.lift_plan else None)
         if prior is None and let and any(g.active for g in env.me.grips[:2]):
             prior = np.full_like(out, np.nan)      # (the script done: the release still labelled)
         if prior is None:

@@ -31,6 +31,12 @@ lifted = air_s >= 0.5 s, held = air_s >= 1.5 s; B's centre of mass's peak rise; 
   .venv\\Scripts\\python.exe scripts\\lift_bridge.py --model runs\\probe\\lift_bridge\\policy.zip --n 40 --procs 6
   .venv\\Scripts\\python.exe scripts\\lift_bridge.py --only c_base,d_rear --n 8 --replays 2
 
+Approach helps probed and dropped (2026-12-27, best.zip 06:13, lift's dials at difficulty 0.62, gap `lift_apart` 0.5;
+the stage code was never committed): a sticky belt whatever the hand-hold gripped 31 of 32 but on the belt's front,
+35-54 cm off the spot, and A pushed B down (3 lifts); a latch only within 0.1-0.25 m of the rear spot seldom fired
+(7-17 of 32, no lifts); the hands taken round B to the spots, carried out, got both grips 2-7 of 32 (B's arms in the
+way: carry's start poses them up). runs/probe/lift_bridge/{snap,spot,reach,reach2}_0614.
+
 Out: runs/probe/lift_bridge/<name>/results.json and a table; --replays K records the first K seeds of each variant
 into <name>/<variant>/ for the replay grid.
 """
@@ -84,6 +90,10 @@ GRIDS = {
 }
 GRIDS["new"] = {"n_top": (DRILL, ()), "n_size0": (DRILL, ("lsize=0",)), "n_nostall": (DRILL, ("nostall",)),
                 "n_walk": (DRILL, ("apart=1",))}
+_NOW = "d=lift_apart:0.24/lift_b:0.43/lift_weight:0.77/lift_size:0.62/strength:0.924"   # lift's dials at 0.62 (2026-12-27)
+GRIDS["wall"] = {"w_now": (DRILL, (_NOW,)), "w_clinch": (DRILL, (_NOW + "/lift_apart:0",)),
+                 "w_statue": (DRILL, (_NOW + "/lift_b:0",)), "w_light": (DRILL, (_NOW + "/lift_weight:0.6",)),
+                 "w_small": (DRILL, (_NOW + "/lift_size:0",)), "w_apart50": (DRILL, (_NOW + "/lift_apart:0.5",))}
 for _g in GRIDS.values():
     VARIANTS.update(_g)
 UP_SHARE = 0.05          # B's support under this share of its weight: up
@@ -159,13 +169,17 @@ def _build(base: dict, factors: tuple, model: str):
         dials["lift_size"] = float(_param(factors, "lsize"))
     if _param(factors, "apart") is not None:
         dials["lift_apart"] = float(_param(factors, "apart"))
+    if _param(factors, "d") is not None:         # d=name:v/name:v, any dials
+        for kv in _param(factors, "d").split("/"):
+            k, v = kv.split(":")
+            dials[k] = float(v)
     env = worker_env(base["stage"], "median", model, assisted=False, body=False, pinned=dials, record=False,
                      full_shikiri=True)
     env.set_body_difficulty(1.0)                 # (the rungs' top body draw, both sides alike)
     st = env.stage
     st.set_goal(base["goal"])
     if base["stage"] == "drills_advanced":
-        st.force_helped = False
+        st.force_helped = "helped" in factors
     carry_side = base["stage"] == "carry"
 
     if "th90" in factors or "th60" in factors or "front" in factors:
