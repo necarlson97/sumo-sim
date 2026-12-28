@@ -148,18 +148,27 @@ FINISHES = {
     "push": {"oshidashi", "oshitaoshi", "tsukidashi", "tsukitaoshi"},
     "strike": {"tsukidashi", "tsukitaoshi", "oshidashi", "oshitaoshi"},   # and the drain (below)
     "belt": {"yorikiri", "yoritaoshi", "uwatenage", "shitatenage", "tsuridashi", "tsuriotoshi", "kimedashi",
-              "sukuinage"},
+              "sukuinage", "uwatedashinage", "shitatedashinage", "okuritsuridashi", "okuritsuriotoshi"},
     "pull": {"hatakikomi", "hikiotoshi", "katasukashi", "tsukiotoshi", "kotenage"},
-    "lift": {"tsuridashi", "tsuriotoshi"},     # and a carried yorikiri (LIFT_ASSIST)
+    "lift": {"tsuridashi", "tsuriotoshi", "okuritsuridashi", "okuritsuriotoshi"},   # and a carried yorikiri (LIFT_ASSIST)
 }
-# finishes that are nobody's doing: they lost it on their own
+# finishes that are nobody's doing: they lost it on their own (data/bout_endings.json's "untouched" branch);
+# isamiashi is one only there: overrunning a sidestep with contact is named isamiashi too and stays a win
 SELF_INFLICTED = {"fumidashi", "koshikudake", "tsukite", "tsukihiza"}
+
+
+def self_inflicted(kimarite: str | None, f: dict | None = None) -> bool:
+    """Did they lose it on their own (SELF_INFLICTED, or an untouched isamiashi; missing features: untouched)?"""
+    if kimarite == "isamiashi":
+        from . import endings
+        return endings.derived("untouched", f or {})
+    return kimarite in SELF_INFLICTED
 # twist-downs (kimarite.name's spun finishes held by the arm, torso or nothing, not the belt): a pull's
 # when not a push (SlotTracker.pushed, push's own test). Since 2026-11-23: a pressing B swung down
 # by the arm (kotenage) often ends with its hips sliding away from me as it drops to its knees, which
 # elements()'s speeds read as no pull; in pull_still probes every such kotenage had hand_push
 # 0-0.12 and no shove (push wins need 0.15 / 0.12), and looked like B pulled down in front of me
-TWIST_DOWNS = {"kotenage", "tsukiotoshi", "katasukashi"}
+TWIST_DOWNS = {"kotenage", "tsukiotoshi", "katasukashi", "okurinage"}   # (okurinage: those from behind)
 
 # push's push: my hands + forearms on their head / trunk / arms (kimarite.FinishTracker
 # "push"; until 2026-11-19 hands alone, on head / trunk alone)
@@ -484,8 +493,8 @@ class LegsWatch:
         k = max(1, min(len(p), int(round(PUSH_SHOVE_DT / max(self._dt, 1e-6)))))
         return float(p.mean()) >= PUSH_HAND or float(np.convolve(p, np.ones(k) / k, "valid").max()) >= PUSH_SHOVE
 
-    def fits(self, kimarite: str | None) -> bool:
-        if kimarite is None or kimarite in SELF_INFLICTED:
+    def fits(self, kimarite: str | None, f: dict | None = None) -> bool:
+        if kimarite is None or self_inflicted(kimarite, f):
             return False
         return kimarite in LEGS_NAMES or (self.off_leg() is not None and not self.belt_or_push())
 
@@ -1093,8 +1102,8 @@ class SlotTracker:
         if self.slot == "dodge":           # whatever finished them, once they got to me
             return self.reached and self.clean_dodge()
         if self.legs is not None:
-            return self.legs.fits(kimarite)
-        if kimarite is None or kimarite in SELF_INFLICTED:
+            return self.legs.fits(kimarite, f)
+        if kimarite is None or self_inflicted(kimarite, f):
             return False
         if self.slot in (None, OWN):
             return True

@@ -2200,7 +2200,7 @@ class Drills(ShikiriStart, OpponentStage):
 
     def evaluate(self, env):
         from .. import kimarite
-        from ..strategies import SELF_INFLICTED
+        from ..strategies import self_inflicted
         self.terms = {}
         if self.slot == "strike":
             self._strokes_note(env)
@@ -2265,7 +2265,7 @@ class Drills(ShikiriStart, OpponentStage):
                 # off_slot_rest 0 it forfeited dodge's standing pay, and B's walk falls on its own once A is
                 # out of its way (12/48 helped episodes, the strafe probe above)
                 hiwaza = (self.slot == "dodge" and not win and not self.tracker.reached
-                          and kim in SELF_INFLICTED)
+                          and self_inflicted(kim, feats))
                 if hiwaza:
                     off = 1.0
                     info["hiwaza"] = True

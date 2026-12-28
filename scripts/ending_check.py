@@ -150,6 +150,15 @@ def replay_features(path: str) -> tuple[dict | None, str, str | None]:
     return ({} if end != "decided" else None), end, own
 
 
+# endings split off older ones since replays were named: a replay named the old one is fine
+SPLIT_FROM = {"tsukihiza": {"koshikudake"},                                          # 2026-12-27
+              "isamiashi": {"fumidashi", "oshidashi", "yorikiri", "tsukidashi", "kimedashi"},   # 2026-12-28 on
+              "okuritsuridashi": {"tsuridashi"}, "okuritsuriotoshi": {"tsuriotoshi"},
+              "okurigake": {"okuritaoshi"}, "okurihikiotoshi": {"okuritaoshi"},
+              "okurinage": {"kotenage", "katasukashi", "tsukiotoshi"},
+              "uwatedashinage": {"uwatenage"}, "shitatedashinage": {"shitatenage"}}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--godot", default=GODOT)
@@ -170,7 +179,7 @@ def main():
             continue
         e = endings.evaluate(f, end)[0]
         extra.append(f)
-        if own and own != e and not (own == "koshikudake" and e == "tsukihiza"):
+        if own and own != e and own not in SPLIT_FROM.get(e, ()):
             rep_bad += 1
             print(f"REPLAY {os.path.basename(p)}: named {own}, the rules say {e}")
     cs = cases(a.n, a.seed, extra)

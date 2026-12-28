@@ -334,19 +334,50 @@ func _draw() -> void:
 			if key == hover:
 				sb2.border_color = Style.CORAL
 			draw_style_box(sb2, r)
-			_text(bold if reached else font, r, str(n["id"]), Style.INK if reached or key == hover else Style.INK_SOFT)
+			_text(bold if reached else font, r, str(n["id"]), Style.INK if reached or key == hover else Style.INK_SOFT, true)
 	_draw_card(font, bold, dim)
 
 
-func _text(font: Font, r: Rect2, s: String, col: Color) -> void:
+# a long kimarite's name goes on two lines at its compound's seam when that draws it bigger than one line
+const SEAMS := ["hikiotoshi", "dashinage", "otoshi", "taoshi", "dashi", "nage", "gake"]
+
+
+func _text(font: Font, r: Rect2, s: String, col: Color, split := false) -> void:
 	var fs := int(round(FONT * zoom))
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	while w > r.size.x - 4.0 and fs > 7:
 		fs -= 1
 		w = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if split and fs < int(round(FONT * zoom)):
+		for seam in SEAMS:
+			if s.ends_with(seam) and s.length() - seam.length() >= 3:
+				var a := s.left(s.length() - seam.length())
+				if _fs2(font, r, a, seam) > fs:
+					_text2(font, r, a, seam, col)
+					return
+				break
 	var asc := font.get_ascent(fs)
 	draw_string(font, Vector2(r.get_center().x - w * 0.5, r.get_center().y + asc * 0.5 - 1.0), s,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _fs2(font: Font, r: Rect2, a: String, b: String) -> int:
+	var fs := int(round(FONT * zoom))
+	while fs > 6 and (fs * 2.0 > r.size.y + 2.0 or maxf(font.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x,
+			font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) > r.size.x - 6.0):
+		fs -= 1
+	return fs
+
+
+func _text2(font: Font, r: Rect2, a: String, b: String, col: Color) -> void:
+	var fs := _fs2(font, r, a, b)
+	var asc := font.get_ascent(fs)
+	var cy := r.get_center().y
+	for k in 2:
+		var t: String = a if k == 0 else b
+		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, Vector2(r.get_center().x - w * 0.5, cy + (k - 0.5) * fs * 0.95 + asc * 0.5 - 1.0), t,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 ## The card over the chart: the ending, the closest call, the focused gate's comparisons.
