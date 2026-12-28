@@ -351,16 +351,33 @@ def run_chunk(job: dict) -> list[dict]:
         if t_grip is not None:
             spot_off = off_now()
         t_prev = env.t
+        off_s = 0.0                               # s: a hand held something off the belt
+        off_act = []                              # the policy's grip action on those hands
+        releases = 0                              # off-belt holds that let go (the label's ask)
+        was_off = [False, False]
         term = trunc = False
         info = {}
         while True:
             a = env.drive(0, policy, obs)
+            from sumo.wrestler import A_GRIP
+            for h in range(2):
+                g = A.grips[h]
+                if g.active and g.body != belt:
+                    off_act.append(float(a[A_GRIP.start + h]))
             if g_r is not None or "gfree" in factors:   # the grip rule carried out on the grip dims
                 a = _grip_rule(env, a, A, belt, spots_of, g_r)
             obs, r, term, trunc, info = env.step(a)
             step = env.t - t_prev
             t_prev = env.t
             n_held = sum(int(g.active and g.body == belt) for g in A.grips[:2])
+            for h in range(2):
+                g = A.grips[h]
+                now_off = bool(g.active and g.body != belt)
+                if now_off:
+                    off_s += step
+                elif was_off[h] and not g.active:
+                    releases += 1
+                was_off[h] = now_off
             held = n_held > 0
             if t_grip is None and n_held == 2:
                 t_grip, spot_off = env.t, off_now()
@@ -391,7 +408,10 @@ def run_chunk(job: dict) -> list[dict]:
                    t_hold=None if t_hold is None else round(t_hold, 2),
                    stall_after_lift=bool(info.get("stall")) and best >= LIFTED_S,
                    let=bool(getattr(env.stage, "_lift_let", False)),
-                   b_out=bool(env.events["out_of_ring"][1]))
+                   b_out=bool(env.events["out_of_ring"][1]),
+                   off_s=round(off_s, 2), releases=releases,
+                   off_act=None if not off_act else round(float(np.mean(off_act)), 3),
+                   off_open=None if not off_act else round(float(np.mean(np.array(off_act) < -0.8)), 3))
         if getattr(env.stage, "_start", None) and stage == "carry":
             row["theta"] = env.stage._start.get("theta")
         out.append(row)
