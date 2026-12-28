@@ -75,6 +75,11 @@ from sumo import run_dirs
 HISTORY_TAGS = ["rollout/ep_rew_mean", "rollout/ep_len_mean", "train/loss", "train/value_loss",
                 "train/entropy_loss", "train/explained_variance", "train/std", "train/approx_kl"]
 HISTORY_POINTS = 120
+# Each chunk's eval plays only a couple of episodes per eval body and episode type (the
+# same seeds and type schedule every time), so one eval's body x type cell is all but
+# noise. Each eval also carries "pooled": its cells averaged with the evals before it,
+# up to POOL_CHUNKS of them (equal counts per cell, so the mean of rates is the pooled rate).
+POOL_CHUNKS = 4
 
 
 def _num_timesteps(zip_path: str) -> int | None:
@@ -200,6 +205,29 @@ def _ladder_evals(root: str, run: str, stage: str) -> tuple[list[dict], list[tup
             continue
         evals.append({"time": m.group(1), "steps_m": int(m.group(3)) if m.group(3) else None, **res})
     return evals, raises
+
+
+def _pool(evals: list[dict], k: int = POOL_CHUNKS) -> None:
+    """Add "pooled" to each eval with a per-type breakdown: {"chunks": how many evals went
+    in, "types": {type: success}, "bodies": {body: {type: success}}}, each the mean over
+    this eval and up to k - 1 before it that have that cell."""
+    for i, ev in enumerate(evals):
+        if not ev.get("types"):
+            continue
+        window = [e for e in evals[max(0, i - k + 1):i + 1] if e.get("types")]
+        types: dict = {}
+        for t in ev["types"]:
+            xs = [float(e["types"][t]) for e in window if t in e["types"]]
+            types[t] = round(sum(xs) / len(xs), 3)
+        bodies: dict = {}
+        for b, bv in (ev.get("bodies") or {}).items():
+            cells = {}
+            for t in (bv.get("types") or {}):
+                xs = [float(e["bodies"][b]["types"][t]) for e in window
+                      if t in ((e.get("bodies") or {}).get(b, {}).get("types") or {})]
+                cells[t] = round(sum(xs) / len(xs), 3)
+            bodies[b] = cells
+        ev["pooled"] = {"chunks": len(window), "types": types, "bodies": bodies}
 
 
 def _difficulty(evals: list[dict], raises: list, clock: list) -> dict:
@@ -534,6 +562,7 @@ def summarize(model_path: str, stage: str | None = None) -> dict:
         if ml:
             info["max_ep_len"] = ml
         evals, raises = _ladder_evals(root, run, stage)
+        _pool(evals)
         diff = _difficulty(evals, raises, clock)
         diff = _adaptive(run_dir, diff)
         info["evals"] = evals

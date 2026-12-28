@@ -427,7 +427,10 @@ func _card() -> PanelContainer:
 		if typed != "":
 			head.tooltip_text += "\n\nShowing the %s episodes alone (the goal on screen; 0 random shows them all).\n" % typed + \
 				"The gate itself judges the whole mix (%.2f now), each type weighted by its share;\n" % \
-				float(whole.get("success", 0.0)) + "the rows below hold this type to the same bar as a guide."
+				float(whole.get("success", 0.0)) + "the rows below hold this type to the same bar as a guide." + \
+				("\nEach evaluation plays only a few %s episodes per body, so these numbers are\n" % typed +
+				"its last %d evaluations together." % int(last.get("pooled", {}).get("chunks", 1))
+				if int(last.get("pooled", {}).get("chunks", 1)) > 1 else "")
 		col.add_child(head)
 		var bodies: Dictionary = last.get("bodies", {})
 		var success_ok: bool = gate is float and float(last.get("success", 0.0)) >= gate
@@ -1166,19 +1169,24 @@ func _body_button(cell: Control, body: String, tip: String) -> Control:
 
 ## An evaluation narrowed to one episode type: its success (overall and each body's) that
 ## type's alone, the rest (the conditions' means) still the whole mix's; {} when it has no
-## per-type breakdown for `t` (older evaluations).
+## per-type breakdown for `t` (older evaluations). Where the evaluation carries "pooled"
+## (sumo/train_info.py `_pool`: each cell averaged over the last few chunks' evals, since one
+## eval plays only a couple of episodes per body and type), those numbers are used.
 static func _typed_eval(ev: Dictionary, t: String) -> Dictionary:
 	var types: Dictionary = ev.get("types", {})
 	if not types.has(t):
 		return {}
+	var pooled: Dictionary = ev.get("pooled", {})
+	var p_types: Dictionary = pooled.get("types", {})
+	var p_bodies: Dictionary = pooled.get("bodies", {})
 	var out := ev.duplicate()
-	out["success"] = types[t]
+	out["success"] = p_types.get(t, types[t])
 	var bodies := {}
 	for name in (ev.get("bodies", {}) as Dictionary):
 		var b: Dictionary = ev["bodies"][name]
 		if (b.get("types", {}) as Dictionary).has(t):
 			bodies[name] = b.duplicate()
-			bodies[name]["success"] = b["types"][t]
+			bodies[name]["success"] = (p_bodies.get(name, {}) as Dictionary).get(t, b["types"][t])
 	out["bodies"] = bodies
 	return out
 

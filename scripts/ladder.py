@@ -284,6 +284,10 @@ LADDER = [
     dict(stage="drills_advanced", rehearse=["goto_opponent", "goto_facing", "recover", "harder_perturbed", "stand_perturbed", "run"],
          chunk=5e6, max_steps=60e6, gate=0.45, imitate=1.0, z_gain=4.0, scored="own-size-b-2026-12-17", gate_b="own_size",
          input_lr="beat=10",
+         # 40 episodes per eval body (5 of each of the 8 types; the default 10 gave most types 1 a
+         # body), 2026-12-27: best.zip's paired test, the teacher's gaps and the viewer's body x type
+         # numbers all read this eval; ~3 min a chunk of ~3 h
+         eval_episodes=40,
          difficulty=dict(hand_hold=HAND_HOLD, strength=(0.8, 1.0), style=(1.0, 0.3), shikiri=(0.0, 0.4),
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
@@ -762,8 +766,18 @@ def gate_test(rung, res, model: str, opponent: str | None = None) -> tuple[bool,
             more = evaluate(rung["stage"], model, opponent=opponent, start=total, **{**at, "episodes": size})
             res = _merge(res, more, nominal)
     verdict, each = gate_verdict(rung, res, at_cap=True)
-    log(f"{rung['stage']}: gate {'PASSES' if verdict == 'pass' else 'not yet'}: "
-        + "; ".join(f"{k or 'eval'} {why}" for k, (_, why) in each.items()))
+    decided, each_decided = gate_verdict(rung, res)
+    early = ""
+    if decided == "miss":
+        # stopped once one row was decided below: the rows still open never got their
+        # episodes, so show them open (their point estimates decide nothing)
+        each = each_decided
+        n_open = sum(v == "open" for v, _ in each.values())
+        if n_open:
+            early = f" (stopped early on a decided miss; {n_open} still open)"
+    log(f"{rung['stage']}: gate {'PASSES' if verdict == 'pass' else 'not yet'}{early}: "
+        + "; ".join(f"{k or 'eval'} {why}" if not k.startswith("type:") else f"{k} {v}: {why}"
+                    for k, (v, why) in each.items()))
     return verdict == "pass", res
 
 
@@ -847,6 +861,17 @@ def note_judged(rung, res, model: str, what: str) -> None:
     save_state(os.path.join(run_dir(rung["stage"]), teacher_mod.JUDGED_FILE), st)
 
 
+def _fewest_per_body(res: dict) -> int:
+    """The fewest per-episode outcomes any eval body has in `res` (0 without them)."""
+    pe = res.get("per_ep") or {}
+    if not pe.get("ok"):
+        return 0
+    counts: dict = {}
+    for b in gate._bodies(pe):
+        counts[b] = counts.get(b, 0) + 1
+    return min(counts.values())
+
+
 def keep_best(rung, res, used) -> None:
     """On a rung with a difficulty, best.zip is the policy with the highest pundit score
     (ties to the nearer gate: gate_score), checked after each chunk. Not best by
@@ -873,11 +898,13 @@ def keep_best(rung, res, used) -> None:
         old["pundit_score"] = round(pundit_score(rung, old["eval"]), 4)
     best = os.path.join(d, "best.zip")
     if (old and (old.get("seeds") != EVAL_SEEDS or old.get("scored") != rung.get("scored")
-                 or paired(res, old.get("eval", {})) is None)
+                 or paired(res, old.get("eval", {})) is None
+                 or _fewest_per_body(old.get("eval", {})) < _fewest_per_body(res))
             and os.path.exists(best)):
         # scored on other episodes, or by other rules (the rung's `scored` tag, bumped when
         # its success or metrics change), or kept without its per-episode outcomes (before
-        # 2026-11-20): not comparable, so score best.zip again now
+        # 2026-11-20), or on fewer episodes than evals run now (a raised eval_episodes: the
+        # pairing would use only the common prefix): not comparable, so score best.zip again now
         opp = best_of(rung["opponent"]) if rung.get("opponent") else None
         ev = evaluate(rung["stage"], best, opponent=opp, **judged_at(rung))
         was = old.get("pundit_score")
