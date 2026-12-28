@@ -544,6 +544,34 @@ class Drills(ShikiriStart, OpponentStage):
     pull_move_w = 0.0                # per metre
     pull_move_cap = 1.0              # m
     _move_paid = 0.0
+    # pull's power (`$SUMO_PULL_POWER`=1, since 2026-12-28, live item pull_power; off: unset). Gate probe 2026-12-28 (copy
+    # of latest, 32 + 32 unhelped gate episodes, every hold's 3-D force logged; runs/probe/pull_diag/x_*): holding B, A
+    # pulled them down 9 N (pull_still) and -1 N (pull) at the median, turned them with 35-42 N m at its p90, peaked at
+    # ~300 N and snapped (300 N up within 0.2 s) never; the one real pull_still win pulled down 99 N, peaked 900 N and
+    # snapped 0.3 a second. None of the three was paid: the yank and the counted pulls took the level force alone, the
+    # yank is a potential (a snap pays what a slow pull to its peak pays), nothing paid turning them. So:
+    # - `pull_down_w`: my grips' downward pull on them counts in the pull force (the yank, counted pulls, hands-on below)
+    # - `pull_snap_w`: each counted pull's snap (strategies SNAP_*: the force's rise over 0.15 s) pays K x its score
+    #   x the free share, each later one in the episode `pull_snap_decay` x the last (10 snaps: ~13 at most)
+    # - `pull_twist_w`: per J of positive work my grips do turning them (strategies SlotTracker._twist) x the free
+    #   share, up to `pull_twist_cap` an episode: pays turning them, by trunk and arms or by turning round, not the twist
+    # - `pull_hands_pulling` K: a hand earns its hands-on pay (`hand_on`)
+    # only while it pulls them toward me, in proportion: clip(its grip's pull toward me (and down) / (K x my weight),
+    # 0, 1) (K 0.0825: a counted pull's per-hand share, YANK_PULSE at both hands). Why: pull and pull_still sat at
+    # 0-0.2 at the gate, A holding B with both hands at 20-60 N of pull (pushing 20-50% of the hold) until the stall
+    # rule ended it; holding paid +40 a stall, ~187 a 20 s time-up. Re-scored on 32 + 32 gate episodes (copy of
+    # latest 2026-12-28, runs/probe/pull_diag): with all four on, a stall +11 -> -7 (pull_still), +11 -> -2 (pull), wins about unchanged; forcing the grip
+    # shut (no more pull, A falling more) ruled out the grip's strength. Put live without arms (the user's call: a
+    # failing rung), queued behind belt_letgo so no A/B's arms run with it half on
+    _pull_power = os.environ.get("SUMO_PULL_POWER", "") not in ("", "0")
+    pull_hands_pulling = 0.0825 if _pull_power else 0.0
+    pull_down_w = 1.0 if _pull_power else 0.0
+    pull_snap_w = 4.0 if _pull_power else 0.0
+    pull_snap_decay = 0.7
+    pull_twist_w = 0.025 if _pull_power else 0.0     # per J (a 45 deg turn against 200 N m: ~4)
+    pull_twist_cap = 5.0
+    _snap_paid = 0
+    _twist_paid = 0.0
     # pull: stepping back from them once my hands are on (since 2026-12-08): `pull_back_w` per metre I move
     # away while they come on (strategies.SlotTracker back_step), x the free share (none while I hold them up),
     # only with a hand on them, the first `pull_back_cap` m of an episode; not scaled by style. Before it pull's
@@ -1658,6 +1686,10 @@ class Drills(ShikiriStart, OpponentStage):
         self.tracker.touch_max = max(DODGE_TOUCH_MAX, float(self.dodge_touch))
         if self.slot == "pull":
             self.tracker.free_tau = float(self.pull_free_tau)
+            self.tracker.pull_down = float(self.pull_down_w)
+            self.tracker.snap_on = self.pull_snap_w > 0.0
+            self.tracker.twist_on = self.pull_twist_w > 0.0
+        self._snap_paid, self._twist_paid = 0, 0.0
         self._statue_ep = False
         if self.slot == "strike" and float(self.strike_statue_share) > 0.0:     # (no draw at 0: the gate's rng unchanged)
             self._statue_ep = bool(rng.random() < float(self.strike_statue_share))
@@ -1835,6 +1867,20 @@ class Drills(ShikiriStart, OpponentStage):
         if np.isnan(prior).all():
             return out
         return self.apply_help(env, out, prior, 1.0, full=True, src="letgo")
+
+    def _pulling_hands(self, env) -> np.ndarray:
+        """(2,) 0..1: each hand's hands-on share under `pull_hands_pulling`: its grip's horizontal pull on them
+        toward me (as help_row's "pull") over K x my weight, clipped; 0 for a hand not holding them."""
+        d, A, B = env.data, env.me, env.opp
+        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
+        u = u / max(float(norm(u)), 1e-6)
+        full = self.pull_hands_pulling * A.body.mass * 9.81
+        out = np.zeros(2)
+        for i, g in enumerate(A.grips[:2]):
+            if g.active and g.body in B.body_ids:
+                f = -float(g.force[:2] @ u) + self.pull_down_w * float(g.force[2])
+                out[i] = float(clip(f / full, 0.0, 1.0))
+        return out
 
     def _hands_touching(self, env) -> np.ndarray:
         """(2,) bool: each of A's hands touching B (any contact) or gripping them."""
@@ -2267,6 +2313,8 @@ class Drills(ShikiriStart, OpponentStage):
         on = self._hands_touching(env)
         paid_on = (self._belt_holds(env) if (self.slot == "belt" and self.belt_hands_only)
                    or (self.slot == "lift" and getattr(self, "lift_hands_belt", False)) else on)
+        if self.slot == "pull" and self.pull_hands_pulling > 0.0:
+            paid_on = self._pulling_hands(env)
         hands = self.hand_on * float(paid_on.sum()) * hand_pay
         self._hand_run = self._hand_run + env.dt if on.any() else 0.0
         if self.slot in self.long_touch_slots and self._hand_run > self.long_touch_grace:
@@ -2300,9 +2348,18 @@ class Drills(ShikiriStart, OpponentStage):
             m = min(float(self.tracker.move_step) * free, self.pull_move_cap - self._move_paid)
             self._move_paid += m
             move = self.pull_move_w * m
+        snap = twist = 0.0
+        if self.slot == "pull" and (self.pull_snap_w > 0.0 or self.pull_twist_w > 0.0):
+            free = float(getattr(self.tracker, "free_now", 1.0)) if self.pull_free_lean > 0.0 else 1.0
+            if self.tracker.snap_step > 0.0:
+                snap = self.pull_snap_w * self.tracker.snap_step * self.pull_snap_decay ** self._snap_paid * free
+                self._snap_paid += 1
+            m = min(self.pull_twist_w * self.tracker.twist_step * free, self.pull_twist_cap - self._twist_paid)
+            self._twist_paid += m
+            twist = m
         self._stand_owed = self._stand_owed / self.gamma + stand * (0.1 + 0.1 * face) + low
         rhythm = self._rhythm(env) if self.slot == "strike" else 0.0
-        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm + move
+        r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm + move + snap + twist
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
         if self.slot == "strike":
             self.terms["rhythm"] = rhythm
@@ -2310,6 +2367,10 @@ class Drills(ShikiriStart, OpponentStage):
             self.terms["back"] = back
             if self.pull_move_w > 0.0:
                 self.terms["move"] = move
+            if self.pull_snap_w > 0.0:
+                self.terms["snap"] = snap
+            if self.pull_twist_w > 0.0:
+                self.terms["twist"] = twist
         if self._low:
             self.terms["low"] = low
         self._task_term(r)

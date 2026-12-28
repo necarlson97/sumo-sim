@@ -354,6 +354,13 @@ YANK_PHI = 2.0
 YANK_PULSE = 0.5
 YANK_REARM = 0.25
 # pull's potential: their capture point past the middle of their feet toward me
+# pull's snap (SlotTracker `snap_on`, stages.Drills `pull_snap_w`): each counted pull (above) opens a window of SNAP_WIN s;
+# at its end the pull force's rise, its peak in the window less its least over the SNAP_WIN s before the count, over
+# my weight, scores 0 at SNAP_MIN and 1 at SNAP_FULL (`snap_step`). A slow pull crossing YANK_PULSE rises ~0.05 x my
+# weight in that time, a snap 0.3-0.5 (the one real pull_still win of 2026-12-28's gate probe peaked at 900 N)
+SNAP_WIN = 0.15
+SNAP_MIN = 0.15
+SNAP_FULL = 0.45
 PULL_PHI = 5.0          # Phi at full (half a win_bonus for drawing them clean off their feet)
 PULL_REACH = 0.4        # m past the middle of their feet: full (the old off-feet term's top)
 
@@ -534,6 +541,15 @@ class SlotTracker:
         self.pulls = 0                    # fresh pulls (YANK_PULSE from under YANK_REARM)
         self.t_last_pull: float | None = None   # the last one's start (pull_still's stall clock)
         self._pull_armed = True           # the yank has been under YANK_REARM since the last pull
+        # pull's down and snap and twist (stages.Drills `pull_down`, `pull_snap_w`, `pull_twist_w`; off: 0 / False)
+        self.pull_down = 0.0              # weight on my grips' downward pull on them in the pull force (`_yank`)
+        self.snap_on = False
+        self.snap_step = 0.0              # 0..1: a snap's score, on the step its window closes (else 0)
+        self.snaps = 0                    # snaps scored above 0
+        self._f_hist: deque = deque()     # (t, pull force N) over the last 2 x SNAP_WIN s
+        self._snap: list | None = None    # an open snap window: [t0, base N, peak N]
+        self.twist_on = False
+        self.twist_step = 0.0             # J: this step's positive turning work of my grips on them (`_twist`)
         self.me, self.them = env.wrestlers[i], env.wrestlers[1 - i]
         self._hits_seen = len(self.them.hits)
         self._strikes_seen = 0
@@ -687,6 +703,8 @@ class SlotTracker:
             pull = self._phi.step(env, phi)
             if self.yank > 0.0:
                 pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
+            if self.twist_on:
+                self._twist(env)
             self._moved(env)
             return pull
         if s == "dodge":
@@ -914,17 +932,56 @@ class SlotTracker:
         grip is left out (a contact force only pushes). Sets `yank_now`, `t_yank`."""
         body_ids = self.them.body_ids
         f = sum(float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in body_ids)
+        if self.pull_down > 0.0:        # (my hand pulled up by the spring: their body pulled down)
+            f += self.pull_down * sum(float(g.force[2]) for g in self.me.grips if g.active and g.body in body_ids)
         y = float(np.tanh(max(0.0, f) / (YANK_FORCE * weight)))
         self.yank_now = y
         if y >= 0.5:
             self.t_yank += env.dt
+        counted = False
         if y < YANK_REARM:
             self._pull_armed = True
         elif y >= YANK_PULSE and self._pull_armed:
             self._pull_armed = False
             self.pulls += 1
             self.t_last_pull = env.t
+            counted = True
+        if self.snap_on:
+            self._snap_step(env.t, max(0.0, f), weight, counted)
         return y
+
+    def _snap_step(self, t: float, f: float, weight: float, counted: bool):
+        """pull's snap (SNAP_WIN above): sets `snap_step`."""
+        h = self._f_hist
+        h.append((t, f))
+        while h and t - h[0][0] > 2.0 * SNAP_WIN + 1e-9:
+            h.popleft()
+        self.snap_step = 0.0
+        if counted and self._snap is None:
+            self._snap = [t, min(v for s, v in h if t - s <= SNAP_WIN + 1e-9), f]
+        if self._snap is not None:
+            self._snap[2] = max(self._snap[2], f)
+            if t - self._snap[0] >= SNAP_WIN - 1e-9:
+                rise = (self._snap[2] - self._snap[1]) / weight
+                self.snap_step = float(clip((rise - SNAP_MIN) / (SNAP_FULL - SNAP_MIN), 0.0, 1.0))
+                self.snaps += self.snap_step > 0.0
+                self._snap = None
+
+    def _twist(self, env) -> float:
+        """J: this step's positive work turning them about the vertical: my grips' torque on them about the vertical
+        through their centre of mass (each grip's spring pulls them by minus its force on my hand) times their trunk's
+        turn rate (pelvis and chest, world z), when the two agree. Sets `twist_step`."""
+        d, B = env.data, self.them
+        c = d.subtree_com[B.b["pelvis"]]
+        tz = 0.0
+        for g in self.me.grips:
+            if g.active and g.body in B.body_ids:
+                p = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
+                fx, fy = -float(g.force[0]), -float(g.force[1])
+                tz += float((p[0] - c[0]) * fy - (p[1] - c[1]) * fx)
+        w = 0.5 * (float(d.cvel[B.b["pelvis"]][2]) + float(d.cvel[B.b["chest"]][2]))
+        self.twist_step = max(0.0, tz * w) * env.dt
+        return self.twist_step
 
     def _free_share(self, env) -> float:
         """0..1: how much of their lean pull's potential counts (`free_lean`; 1 when off)."""
