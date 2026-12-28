@@ -1,0 +1,46 @@
+{
+ "name": "belt_letgo",
+ "phase": "behaviour",
+ "stage": "drills_advanced",
+ "stop": "chunk",
+ "question": "Phase 1: does belt's let-go get learnt, two ways? w: belt's label weight 1 -> 4 (SUMO_BELT_LABEL_W=4); f: the let-go carried out in half of unhelped belt episodes (SUMO_BELT_LETGO_FLOOR=0.5). Live latest 2026-12-27 (belt at difficulty 1.48, no helped belt episodes since 0.5): on flesh holds the label opened, the grip action averaged -0.17, never under the -0.8 a release needs; 0 releases in 80 episodes. Let-go carried out at the gate's dials: 19 -> 26 of 40 wins (+10 / -3, p 0.09), runs/probe/belt_why.",
+ "control": "c",
+ "arms": {
+  "c": {},
+  "w": {
+   "switches": {
+    "SUMO_BELT_LABEL_W": "4"
+   }
+  },
+  "f": {
+   "switches": {
+    "SUMO_BELT_LETGO_FLOOR": "0.5"
+   }
+  }
+ },
+ "steps": 5000000,
+ "evals": [
+  {
+   "name": "drills_advanced",
+   "stage": "drills_advanced"
+  }
+ ],
+ "probes": [
+  {
+   "name": "belt",
+   "cmd": [
+    "scripts/belt_probe.py",
+    "--model",
+    "{model}",
+    "--json",
+    "{out}",
+    "--n",
+    "40",
+    "--types",
+    "belt"
+   ]
+  }
+ ],
+ "decide": "decide.py",
+ "next": "next/spec.json"
+}

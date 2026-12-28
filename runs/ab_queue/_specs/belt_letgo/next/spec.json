@@ -1,0 +1,68 @@
+{
+ "name": "belt_letgo_cost",
+ "phase": "cost",
+ "stage": "drills_advanced",
+ "stop": "chunk",
+ "question": "belt_letgo's phase-1 winner (arm x, its switches written in by phase 1's decide.py) on the ladder's full recipe: does it cost the rehearsed stages or drills_advanced, and does the release hold? Phase 2 of belt_letgo, then probation.",
+ "control": "c",
+ "arms": {
+  "c": {},
+  "x": {
+   "switches": {
+    "SUMO_BELT_LABEL_W": "4"
+   }
+  }
+ },
+ "steps": 5000000,
+ "evals": [
+  {
+   "name": "drills_advanced",
+   "stage": "drills_advanced"
+  },
+  {
+   "name": "run",
+   "stage": "run"
+  },
+  {
+   "name": "goto_opponent",
+   "stage": "goto_opponent"
+  },
+  {
+   "name": "drills_simple",
+   "stage": "drills_simple"
+  },
+  {
+   "name": "harder_perturbed",
+   "stage": "harder_perturbed"
+  },
+  {
+   "name": "recover",
+   "stage": "recover"
+  },
+  {
+   "name": "stand_perturbed",
+   "stage": "stand_perturbed"
+  }
+ ],
+ "probes": [
+  {
+   "name": "belt",
+   "cmd": [
+    "scripts/belt_probe.py",
+    "--model",
+    "{model}",
+    "--json",
+    "{out}",
+    "--n",
+    "40",
+    "--types",
+    "belt"
+   ]
+  }
+ ],
+ "decide": "decide2.py",
+ "probation": {
+  "chunks": 4,
+  "decide": "probation.py"
+ }
+}

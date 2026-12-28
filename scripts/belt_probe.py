@@ -6,7 +6,9 @@ behaviour A/B (runs/ab_queue/new_body: flesh-density girth, long arms, girdle), 
 
 Per episode (paired across models by body, type and seed): ok (the drill's success), ever (a hand held the belt
 at some step), t_belt (s to the first hold; the episode's length if never), share (steps with a hand on the
-belt), both (steps with both), flesh (hand-steps holding B anywhere but the belt, of both hands'), press (N: A's own arms pressing on A's own trunk, mean over steps). The
+belt), both (steps with both), flesh (hand-steps holding B anywhere but the belt, of both hands'), released (holds off
+the belt the hand let go of itself, its grip under the release threshold, not slipped or torn), regrip (of those,
+ones the same hand then moved to the belt), press (N: A's own arms pressing on A's own trunk, mean over steps). The
 switches are the environment's ($SUMO_*), as the A/B queue sets them per row.
 
 `--record DIR` writes each episode's replay to DIR (`<body>_<type>_s<seed>_<pass|fail>.json`, meta "note" its
@@ -59,7 +61,9 @@ def _body(a):
         arm = {m.geom(f"a_{g}_{s}").id for g in ("upper_arm", "forearm", "hand") for s in "lr"}
         trunk = {m.geom(f"a_{g}").id for g in ("abdomen", "mawashi", "chest")}
         belt = int(m.geom_bodyid[env.opp.mawashi_geom])
-        steps = on = both = flesh = 0
+        steps = on = both = flesh = released = regrip = 0
+        was = [-1, -1]
+        let = [False, False]
         t_first = None
         press = 0.0
         while True:
@@ -70,6 +74,14 @@ def _body(a):
             on += any(held)
             both += all(held)
             flesh += sum(g.active and g.body != belt for g in env.me.grips[:2])
+            for h, g in enumerate(env.me.grips[:2]):
+                if was[h] >= 0 and was[h] != belt and not g.active and g.ended == "release":
+                    released += 1
+                    let[h] = True
+                if let[h] and g.active and g.body == belt:
+                    regrip += 1
+                    let[h] = False
+                was[h] = g.body if g.active else -1
             if any(held) and t_first is None:
                 t_first = env.t
             for c in range(d.ncon):
@@ -83,6 +95,7 @@ def _body(a):
                     "ever": float(t_first is not None), "t_belt": round(t_first if t_first is not None else env.t, 3),
                     "share": round(on / steps, 4), "both": round(both / steps, 4),
                     "flesh": round(flesh / (2 * steps), 4), "press": round(press / steps, 2),
+                    "released": released, "regrip": regrip,
                     "helped": bool(getattr(st, "_helped", False))})
         if record:
             from sumo.replay import export_replay
@@ -119,7 +132,7 @@ def main():
             for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0)) if only is None or name in {o[0] for o in only}]
     with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
         eps = [e for part in pool.map(_body, jobs) for e in part]
-    keys = ("ok", "ever", "t_belt", "share", "both", "flesh", "press")
+    keys = ("ok", "ever", "t_belt", "share", "both", "flesh", "press", "released", "regrip")
     summary = {k: round(sum(e[k] for e in eps) / max(len(eps), 1), 4) for k in keys}
     by = {}
     for e in eps:

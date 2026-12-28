@@ -572,6 +572,14 @@ class Drills(ShikiriStart, OpponentStage):
     # (its grip dim carried out and imitated). The sticky belt moved every near flesh hold for the policy,
     # so no helped episode ever let go and grabbed again
     belt_letgo = 0
+    # ... and carried out in a share of unhelped belt episodes too (`belt_letgo_floor`, $SUMO_BELT_LETGO_FLOOR until its
+    # A/B; 0 off): helped episodes stop once belt's difficulty passes 0.5 (the hand-hold dial), and from there the
+    # let-go was only a label, which the policy followed halfway (2026-12-27, live latest, belt at 1.48: on flesh holds
+    # the label opened, the grip action averaged -0.17, never under the -0.8 a release needs, 0 releases in 80
+    # episodes). Carried out at the gate's dials it took the same 40 belt seeds 19 -> 26 wins (+10 / -3, p 0.09;
+    # runs/probe/belt_why). Never while judging; the episode is otherwise unhelped (`_letgo`)
+    belt_letgo_floor = float(os.environ.get("SUMO_BELT_LETGO_FLOOR", "0") or 0)
+    _letgo = False
     # belt's side grab (`belt_side`, $SUMO_BELT_SIDE until its A/B; sumo/belt_spots.py has the why): the hands'
     # spots round the belt's side where B's belly, thighs and arms leave it clear, the label going round when
     # the straight path is blocked; the grip label open on any hold off the belt, the let-go opening any such
@@ -1081,7 +1089,7 @@ class Drills(ShikiriStart, OpponentStage):
         rows = getattr(env, "help_log", [])
         acted = any(r is not None and ("sticky" in r or "lift" in r or "beat" in r) for r in rows)
         rec = self._charge_rec
-        out = {"helped": bool(self._helped or acted or (rec is not None and rec[3] != 0.0)),
+        out = {"helped": bool(self._helped or self._letgo or acted or (rec is not None and rec[3] != 0.0)),
                "type": self.ep_type,
                "b_head": int(B.b["head"]),
                "b_pelvis": int(B.b["pelvis"]),
@@ -1561,6 +1569,10 @@ class Drills(ShikiriStart, OpponentStage):
         self._helped = bool(k > 0.0 and rng.random() < k)
         if getattr(self, "force_helped", None) is not None:   # (probe.py --helped: set before the
             self._helped = bool(self.force_helped)            # reset, so reset-time helps follow it)
+        self._letgo = self._helped
+        if (not self._helped and kind == "belt" and self.belt_letgo_floor > 0.0 and not self.judging
+                and getattr(self, "force_helped", None) is None):
+            self._letgo = bool(rng.random() < self.belt_letgo_floor)
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._pull_kind, self._turn_yaw0 = None, None
         self._weak_now, self._weak_share, self._beat, self._charge_rec = False, 0.0, None, None
@@ -1801,7 +1813,7 @@ class Drills(ShikiriStart, OpponentStage):
         """belt's let-go (`belt_letgo`): in helped belt episodes each hand holding them off the
         mawashi, farther than the sticky belt's radius from it, opens (A_GRIP, through apply_help)."""
         from ..wrestler import A_GRIP
-        if not (self.belt_letgo and self._helped and self.slot == "belt"):
+        if not (self.belt_letgo and self._letgo and self.slot == "belt"):
             return out
         w = env.me
         body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
@@ -2361,7 +2373,9 @@ class DrillsAll(Drills):
     # played deterministically as the gate plays it the strokes travel ~0.09 m (0 of 40 won); sampled, the noise
     # winds them up (0.14 m, 36 of 120 won). The trust region (IMITATE_STEP) keeps each update's pull small, and
     # PPO, paid by the sampled pats, held the mean where it was
-    label_weights = {"strike": 4.0, "belt": 1.0}
+    # belt's at $SUMO_BELT_LABEL_W until its A/B (2026-12-27): at 1 the policy took its let-go only halfway (see
+    # `belt_letgo_floor`)
+    label_weights = {"strike": 4.0, "belt": float(os.environ.get("SUMO_BELT_LABEL_W", "1.0") or 1.0)}
     label_only_types = ("belt",)
     # belt's fixes (2026-12-08; switches on Drills). Probe (live latest 17:4x, 64 paired seeds 9100+, gate dials
     # unhelped unless said): the base won 10 (standing B 8 / 25, advancing 2 / 39: A walked back and over in 21,
