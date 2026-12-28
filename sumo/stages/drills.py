@@ -238,6 +238,16 @@ class Drills(ShikiriStart, OpponentStage):
     _stroke_done = None              # outcomes not yet out on a row: [id, landed]
     _stroke_seen = 0                 # strike events already looked at
     _strike_pick = None              # per hand: its stroke now (index in strike_kinds)
+    _strike_forced = None            # per hand: that stroke was picked by `strike_pick_gap` (its label offers it alone)
+    # `$SUMO_STRIKE_PICK_GAP` "GAP,BAND" (since 2026-12-27, A/B strike_pick_gap; off: unset): each wind-up's stroke picked
+    # by the pelvises' gap (horizontal, m) as it starts, for the help and for the label alike: the swing under GAP -
+    # BAND, the jab over GAP + BAND, as before between. Why: unhelped, the policy jabbed ~92% of its strokes, 41% of
+    # them with the pelvises under 0.6 m apart, where they landed 7% (27% from 0.9-1.2 m); the label, nearest the
+    # policy's own, called those jabs too. The help's own strokes there: the swing landed 25%, the jab 15%; from 0.8 m
+    # the jab 35-45% against the swing's 27-37% (copy of drills_advanced latest 2026-12-27, gate dials, 150 unhelped +
+    # 60 helped per stroke, same seeds).
+    strike_pick_gap = tuple(float(x) for x in os.environ["SUMO_STRIKE_PICK_GAP"].split(",")) \
+        if os.environ.get("SUMO_STRIKE_PICK_GAP") else None
     _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
     _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
     # strike's rhythm pay (since 2026-12-14), unhelped strike episodes within `hand_help_dist` of B: each hand's speed
@@ -1924,9 +1934,14 @@ class Drills(ShikiriStart, OpponentStage):
         self._strike_alts = None
         if self.slot == "strike" and len(acts) > 1:
             self._strike_alts = []
-            for kind in self._kinds():
+            kinds = self._kinds()
+            for kind in kinds:
                 alt = prior.copy()
-                alt[t0:t0 + 6] = acts[kind].ravel()
+                arms = acts[kind].copy()
+                for h in (0, 1):          # a hand whose stroke the gap picked: that stroke in every alt
+                    if self._strike_forced is not None and self._strike_forced[h]:
+                        arms[h] = acts[kinds[pick[h]]][h]
+                alt[t0:t0 + 6] = arms.ravel()
                 self._strike_alts.append(alt)
         return prior
 
@@ -1955,13 +1970,14 @@ class Drills(ShikiriStart, OpponentStage):
         """strike's stroke per hand (index in `_kinds()`): kept through a stroke, picked again as each wind-up
         starts (and at the first step), a new stroke id each time (the last one's outcome noted, a miss if it
         never landed): helped, at random; a label, the stroke whose arm action now is nearest the policy's own
-        (`a`)."""
+        (`a`); with `strike_pick_gap`, by the pelvises' gap outside its band (`_strike_forced`)."""
         from ..wrestler import A_TARGETS
         kinds = self._kinds()
         prev = self._strike_drive
         if self._strike_pick is None:
             self._strike_pick, self._stroke_id, self._stroke_t0 = [0, 0], [None, None], [0.0, 0.0]
             self._stroke_hit = [False, False]
+            self._strike_forced = [False, False]
         for h in (0, 1):
             if prev is None or (prev[h] and not drive[h]):
                 if self._stroke_id[h] is not None and not self._stroke_hit[h]:
@@ -1975,9 +1991,24 @@ class Drills(ShikiriStart, OpponentStage):
                     else:
                         own = np.asarray(a[A_TARGETS.start + 3 * h:A_TARGETS.start + 3 * h + 3], dtype=float)
                         j = int(np.argmin([float(np.sum(np.abs(acts[k][h] - own))) for k in kinds]))
-                    self._strike_pick[h] = j
+                    forced = self._gap_pick(env, kinds)
+                    self._strike_forced[h] = forced is not None
+                    self._strike_pick[h] = j if forced is None else forced
         self._strike_drive = np.asarray(drive, dtype=bool).copy()
         return self._strike_pick
+
+    def _gap_pick(self, env, kinds) -> int | None:
+        """`strike_pick_gap`: the stroke (index in `kinds`) the pelvises' gap calls for, None inside the band (or off)."""
+        if self.strike_pick_gap is None or "swing" not in kinds or "jab" not in kinds:
+            return None
+        gap, band = self.strike_pick_gap
+        d = env.data
+        g = float(np.linalg.norm((d.xpos[env.me.b["pelvis"]] - d.xpos[env.opp.b["pelvis"]])[:2]))
+        if g < gap - band:
+            return kinds.index("swing")
+        if g > gap + band:
+            return kinds.index("jab")
+        return None
 
     def _strokes_note(self, env):
         """strike: a stroke that landed a counted blow (strategies.strike_counts, by that hand since its wind-up

@@ -1,0 +1,113 @@
+"""Strike's strokes by distance: each stroke of wrestler A's hands (one wind-up and drive, as Drills._strike_choose
+counts them) in drills_advanced's strike episodes, unhelped, as the gate judges them (eval bodies, judging, the gate's
+seeds), with the pelvises' horizontal gap as its wind-up starts, the stroke it was nearest (swing or jab: the label's
+pick, nearest the policy's own arm action) and whether it landed a counted blow (strategies.strike_counts, by that hand
+from the stroke's start to its next). For the stroke pick A/B (Drills.strike_pick_gap; runs/ab_queue/strike_pick_gap),
+but any model and switches.
+
+    .venv\\Scripts\\python.exe scripts\\stroke_probe.py --model Z --json OUT [--n 24] [--procs 5] [--close 0.6]
+
+Per episode (paired across models by body, type and seed): ok (the drill's success), strokes, landed, close (strokes
+whose wind-up started with the pelvises under --close m apart), close_landed, close_swing (of those, picked as the
+swing), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
+read with the gap rule off, so it says what the policy did whatever the switch."""
+import argparse
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _body(a):
+    b, name, hz, wz, model, n, close, wrestler = a
+    sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
+    import sumo  # noqa: F401
+    import numpy as np
+    import torch
+    torch.set_num_threads(1)
+    import ladder
+    from sumo import roster
+    from sumo.env import SumoEnv
+    from sumo.opponent import FrozenPolicy
+    from sumo.strategies import strike_counts
+    ladder.WRESTLER = wrestler
+    stage = "drills_advanced"
+    pol = FrozenPolicy(model)
+    env = SumoEnv(stage, athletes=[roster.resolve_athlete(wrestler)])
+    for s in env.stages:
+        s.judging = True
+    st = env.stage
+    st.force_helped = False
+    st.strike_pick_gap = None   # (unhelped, the pick only labels: off, it reads the stroke nearest the policy's own)
+    tags = roster.load_tags()
+    rest = env.athletes[1:]
+    out = []
+    for seed in ladder.eval_seeds(n, b):
+        real, shown = roster.random_mods(np.random.default_rng(seed), 1.0, tags, hz, wz)
+        env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
+        st.force_type = "strike"
+        obs, _ = env.reset(seed=seed)
+        if hasattr(st, "_helped"):
+            st._helped = False
+        strokes = {}                       # (hand, stroke id) -> [t0, gap, kind]
+        while True:
+            obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
+            if st._stroke_id is not None:
+                d, w, B = env.data, env.me, env.opp
+                gap = float(np.linalg.norm((d.xpos[w.b["pelvis"]] - d.xpos[B.b["pelvis"]])[:2]))
+                kinds = st._kinds()
+                for h in (0, 1):
+                    sid = st._stroke_id[h]
+                    if sid is not None and (h, sid) not in strokes:
+                        strokes[(h, sid)] = [float(env.t), gap, kinds[st._strike_pick[h]]]
+            if term or trunc:
+                break
+        ev = env.strikes[0].events if env.strikes else []
+        rows = []
+        for h in (0, 1):
+            mine = sorted([(v[0], v[1], v[2]) for (hh, _), v in strokes.items() if hh == h])
+            for j, (t0, gap, kind) in enumerate(mine):
+                t1 = mine[j + 1][0] if j + 1 < len(mine) else 1e9
+                landed = any(strike_counts(e) for e in ev if "lr".index(e["hand"]) == h and t0 - 1e-6 <= e["t0"] < t1)
+                rows.append((gap, kind, landed))
+        near = [x for x in rows if x[0] < close]
+        out.append({"body": name, "type": "strike", "seed": int(seed),
+                    "ok": float(ladder.success(stage, term, trunc, info)),
+                    "strokes": len(rows), "landed": sum(x[2] for x in rows),
+                    "close": len(near), "close_landed": sum(x[2] for x in near),
+                    "close_swing": sum(x[1] == "swing" for x in near),
+                    "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss")))})
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--json", required=True)
+    ap.add_argument("--n", type=int, default=24, help="strike episodes per eval body")
+    ap.add_argument("--close", type=float, default=0.6, help="m: a stroke started with the pelvises nearer is close in")
+    ap.add_argument("--procs", type=int, default=5)
+    ap.add_argument("--wrestler", default=os.environ.get("SUMO_WRESTLER") or "median")
+    a = ap.parse_args()
+    sys.path.insert(0, ROOT)
+    import sumo  # noqa: F401
+    from sumo import roster
+    import multiprocessing as mp
+    jobs = [(b, name, hz, wz, a.model, a.n, a.close, a.wrestler) for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
+    with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
+        eps = [e for part in pool.map(_body, jobs) for e in part]
+    tot = lambda k: sum(e[k] for e in eps)
+    summary = {"ok": round(tot("ok") / max(len(eps), 1), 4), "strokes": tot("strokes"), "landed": tot("landed"),
+               "close": tot("close"), "close_landed": tot("close_landed"), "close_swing": tot("close_swing"),
+               "land_rate": round(tot("landed") / max(tot("strokes"), 1), 4),
+               "close_rate": round(tot("close_landed") / max(tot("close"), 1), 4),
+               "close_swing_share": round(tot("close_swing") / max(tot("close"), 1), 4)}
+    os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
+    with open(a.json, "w", encoding="utf-8") as f:
+        json.dump({"model": a.model, "n": a.n, "close": a.close, "summary": summary, "episodes": eps}, f, indent=1)
+    print(json.dumps(summary))
+
+
+if __name__ == "__main__":
+    main()

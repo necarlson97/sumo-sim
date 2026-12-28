@@ -99,6 +99,7 @@ SWITCHES = ["SUMO_GAIT_SET",
             "SUMO_DRILL_HEAD_ALLOW",             # (Drills.head_allow: the head cost's allowance, 0.5)
             "SUMO_DRILL_HEAD_SCALE",             # (Drills.head_acc_scale: the head cost's scale, the config's 5 m/s^2)
             "SUMO_STRIKE_PAY_FULL",              # (Drills.strike_pay_full: strike's blows paid K x, not faded by style)
+            "SUMO_STRIKE_PICK_GAP",              # (Drills.strike_pick_gap: strike's stroke by the pelvises' gap, "GAP,BAND")
             "SUMO_STRIKE_STATUE",                # (Drills.strike_statue: strike's standing B the statue)
             "SUMO_BELT_LABEL_W",                 # (DrillsAll.label_weights: belt's label weight, 1)
             "SUMO_BELT_LETGO_FLOOR"]             # (Drills.belt_letgo_floor: unhelped belt episodes' carried-out let-go share, 0)
