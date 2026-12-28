@@ -8,8 +8,10 @@ opponent's arm), and the contact force between every pair of body parts.
 
 `classify` boils that window down to a handful of features (who was moving
 which way, belt or no belt, strikes, spin, lift, trips, fall direction, what
-touched the floor) and runs ordered rules over them. The thresholds are first
-guesses, all collected below so they can be tuned against replays.
+touched the floor) and names the finish from them by the ordered rules in
+`data/bout_endings.json` (`sumo/endings.py`; the replay viewer's ending chart draws
+and evaluates the same rules). The feature extraction's own thresholds are below;
+the rules' thresholds live in that file (a few re-exported here for importers).
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from collections import deque
 
 import numpy as np
 
+from . import endings
 from .mathutil import clip, norm
 
 PARTS = ("head", "torso", "mawashi", "arm", "hand", "leg", "foot")
@@ -26,41 +29,30 @@ _PART_OF = {"head": HEAD, "abdomen": TORSO, "chest": TORSO, "pelvis": MAWASHI, "
 
 WINDOW = 1.5            # s of history kept
 
-# ---- thresholds (tune against replays)
+# ---- the features' thresholds (the rules' own are in data/bout_endings.json)
 END = 0.3               # s: "at the finish" = this long before the end
 GRIP_RECENT = 0.6       # s: a grip held this recently still counts
 STRIKE_ON = 150.0       # N: hand-on-body force that starts a strike...
 STRIKE_OFF = 40.0       # N: ...after dropping below this
-STRIKES_TSUKI = 2       # strikes in the window that make it a thrusting win
-PUSH_MIN = 60.0         # N: mean winner->loser force that counts as being pushed
-NO_CONTACT = 20.0       # N: mean force below this over the last second = untouched, if also...
-# ...the contact never reached TOUCH_PEAK (a TOUCH_AVG s running mean) over the WINDOW and the
-# winner held no grip in the last GRIP_RECENT_UNTOUCHED s. Since 2026-11-23: the last second
-# alone called a pull-down self-inflicted (tsukite / koshikudake) whenever the puller had let go
-# ~0.5 s before the loser landed (pull_still probes: ~1 in 3 of a brake-cue help's episodes)
-TOUCH_PEAK = 100.0      # N
+# untouched (the rules' NO_CONTACT, TOUCH_PEAK): the contact never reached TOUCH_PEAK as a TOUCH_AVG s
+# running mean over the WINDOW, and the winner held no grip in the last GRIP_RECENT_UNTOUCHED s. Since
+# 2026-11-23: the last second alone called a pull-down self-inflicted (tsukite / koshikudake) whenever the
+# puller had let go ~0.5 s before the loser landed (pull_still probes: ~1 in 3 of a brake-cue help's episodes)
 TOUCH_AVG = 0.25        # s
 GRIP_RECENT_UNTOUCHED = 1.0  # s
-AWAY = 0.15             # m/s: loser moving away from (+) / toward (-) the winner
-SPIN = 1.2              # rad: loser yaw change over SPIN_T that makes it a throw
-SPIN_T = 0.8
-BACK_TURNED = -0.3      # loser facing . (toward winner) below this = back turned
-LIFT = 0.25             # s: loser feet-off-floor while held on the belt
+SPIN_T = 0.8            # s: the spins are the yaw change over this
 LEG_FORCE = 80.0        # N: winner leg/foot on loser's leg = a trip ...
 HOOK_PAST = 0.05        # m: ... while the winner hooks (hookers): their ankle wrapped this far past the loser's leg
 HOOK_MIN = 0.15         # s: a hook holds this long to count; shorter gaps are bridged
-EDGE_NEAR = 0.35        # m: "at the bales"
-PRESSING = 0.2          # m/s: loser driving toward the winner (utchari)
 FALL_FACE_T = 0.6       # s before the end: the loser's facing that fall_front / loser_fwd are judged by
-CARRY_ON = 0.3          # m/s: loser still moving forward (their facing) at the finish = pulled / slapped down
-# down onto their front without being driven back = pulled / slapped down too (2026-11-23): the loser
-# falls onto their front (fall_front, by their facing before the fall) above ONTO_FRONT while their
-# speed along that facing (loser_fwd) is above NOT_DRIVEN_BACK. A twisting pull can end with the
-# winner stepping in after them, which loser_away / winner_into read as a push. Probe replays
-# (drills_simple, ~500 down finishes): 2-3% of push's pushes fit, B being driven back ~-1.3 m/s
-ONTO_FRONT = 0.5
-NOT_DRIVEN_BACK = -0.3     # m/s
+# down onto their front without being driven back = pulled / slapped down (2026-11-23, the rules'
+# onto_front: ONTO_FRONT, NOT_DRIVEN_BACK): a twisting pull can end with the winner stepping in after
+# them, which loser_away / winner_into read as a push. Probe replays (drills_simple, ~500 down
+# finishes): 2-3% of push's pushes fit, B being driven back ~-1.3 m/s
 
+# the rules' thresholds other modules use (strategies' slot rules)
+AWAY = endings.threshold("AWAY")            # m/s: loser moving away from (+) / toward (-) the winner
+CARRY_ON = endings.threshold("CARRY_ON")    # m/s: loser still moving forward (their facing) at the finish
 
 def _yaw_robust(R: np.ndarray) -> float:
     """A body's heading (rad) that holds while it tips: the yaw of its forward axis
@@ -106,9 +98,11 @@ class FinishTracker:
         self.frames = deque(maxlen=int(round(window / (env.cfg.timestep * env.cfg.frame_skip))) + 1)
         self._pair = np.zeros((len(PARTS), len(PARTS)))
         self._acc_t = 0.0
+        self.last = None
 
     def reset(self):
         self.frames.clear()
+        self.last = None        # the latest classify this episode: {winner, t, features}
         self.begin_step()
 
     def begin_step(self):
@@ -362,8 +356,11 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
     pressing = float(np.mean(np.sum(vel[early, l, :2] * -dir_wl[early], axis=1))) if early.any() else 0.0
 
     part, outside, foot = _first_touch(env, l)
+    # the loser's lower knee's height at the finish (the shin body's origin is the knee joint): a knee on the clay
+    knee_z = min(float(env.data.xpos[b][2]) for b in tracker.shins[l])
     return {
         "how": "out" if foot else "down", "touch": part, "touch_outside": bool(outside),
+        "knee_z": round(knee_z, 3),
         "loser_away": round(loser_away, 3), "winner_adv": round(winner_adv, 3),
         "facing": round(float(facing[at(0.4)]), 3), "facing_end": round(float(facing[-1]), 3),
         "loser_spin": round(loser_spin, 3), "winner_spin": round(winner_spin, 3),
@@ -381,69 +378,14 @@ def features(tracker: FinishTracker, env, winner: int) -> dict:
 
 # ---------------------------------------------------------------------- rules
 def onto_front(f: dict) -> bool:
-    """Down onto their front, not driven back (ONTO_FRONT, NOT_DRIVEN_BACK): pulled or slapped
-    down, whatever the winner's feet did at the end. Missing features read as not."""
-    return (f.get("how") == "down" and float(f.get("fall_front", 0.0)) > ONTO_FRONT
-            and float(f.get("loser_fwd", -9.0)) > NOT_DRIVEN_BACK)
+    """Down onto their front, not driven back (the rules' derived "onto_front"): pulled or
+    slapped down, whatever the winner's feet did at the end. Missing features read as not."""
+    return endings.derived("onto_front", f)
 
 
 def name(f: dict) -> str:
-    """Kimarite from `features`. Ordered: the first rule that fits wins."""
-    out = f["how"] == "out"
-    belt = f["belt_hands"] > 0
-    back_turned = f["facing"] < BACK_TURNED and f["facing_end"] < BACK_TURNED
-    spun = f["loser_spin"] > SPIN
-    untouched = (f["contact"] < NO_CONTACT and f.get("contact_peak", 0.0) < TOUCH_PEAK
-                 and not f.get("held_recent", False))
-
-    if untouched:
-        if out:
-            return "fumidashi"      # stepped out on their own
-        return "tsukite" if f["touch"] and f["touch"].startswith("hand") else "koshikudake"
-    if f["lift"] >= LIFT and belt:
-        return "tsuridashi" if out else "tsuriotoshi"
-    if back_turned and not spun:
-        return "okuridashi" if out else "okuritaoshi"
-    if (f["winner_edge_early"] < EDGE_NEAR and f["pressing"] > PRESSING and f["winner_spin"] > SPIN / 2
-            and f["loser_edge"] < f["winner_edge"]):
-        return "utchari"
-
-    if out:
-        if f["arm_hands"] == 2:
-            return "kimedashi"
-        if belt:
-            return "yorikiri"
-        if f["strikes"] >= STRIKES_TSUKI:
-            return "tsukidashi"
-        return "oshidashi"
-
-    # down
-    if f["trip_side"]:
-        return "sotogake" if f["trip_side"] == "outside" else "uchigake"
-    if spun:
-        g = f["main_grip"]
-        if g == "mawashi":
-            return "shitatenage" if f["main_inside"] else "uwatenage"
-        if g == "torso" and f["main_inside"]:
-            return "sukuinage"
-        if g == "arm":
-            return "kotenage"
-        return "katasukashi" if f["hand_on_upper"] > PUSH_MIN and f["fall_toward"] > 0 else "tsukiotoshi"
-    if (f["loser_away"] < -AWAY or (f["fall_toward"] > 0.3 and f["winner_adv"] < 0)
-            or (f.get("loser_fwd", 0.0) > CARRY_ON and not belt) or onto_front(f)):
-        # pulled or slapped down onto their face: coming at the winner, falling onto them, or
-        # still going forward (their own facing) as they go down, e.g. carried on past a sidestep
-        # (away from where the winner now is, which loser_away / fall_toward read as pushed)
-        if f["arm_hands"]:
-            return "hikiotoshi"
-        return "hatakikomi" if f["hand_on_upper"] > PUSH_MIN else "hikiotoshi"
-    if belt:
-        return "yoritaoshi"
-    if f["strikes"] >= STRIKES_TSUKI:
-        return "tsukitaoshi"
-    if f["push"] > PUSH_MIN or f["loser_away"] > AWAY:
-        return "oshitaoshi"
-    return "tsukiotoshi"
+    """Kimarite (or hiwaza) from `features`, by data/bout_endings.json's gates."""
+    return endings.evaluate(f, "decided")[0]
 
 
 def classify(env, winner: int | None) -> tuple[str | None, dict]:
@@ -452,4 +394,5 @@ def classify(env, winner: int | None) -> tuple[str | None, dict]:
     if winner is None or tr is None or len(tr.frames) < 2:
         return None, {}
     f = features(tr, env, winner)
+    tr.last = {"winner": int(winner), "t": round(float(env.t), 4), "features": f}   # (the replay's "finish")
     return name(f), f

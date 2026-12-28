@@ -103,6 +103,7 @@ const PITCH_MIN := -1.55        # rad the orbit camera may look down (just short
 const ReachGhosts = preload("res://reach_ghosts.gd")
 const ImitationBand = preload("res://imitation_band.gd")
 const GateView = preload("res://gate_view.gd")
+const EndingChart = preload("res://ending_chart.gd")
 const Face = preload("res://face.gd")
 const Roster = preload("res://roster_data.gd")
 const BodyMarks = preload("res://body_marks.gd")
@@ -132,7 +133,7 @@ const BIG_STEP := 10            # ticks Shift+← / → steps at once
 const KEY_HINTS := [["ESC quit", KEY_ESCAPE], ["SPACE pause", KEY_SPACE], ["← back", KEY_LEFT],
 	["→ step", KEY_RIGHT], ["R restart", KEY_R], ["− slower", KEY_MINUS], ["+ faster", KEY_EQUAL],
 	["O next file", KEY_O], ["Ctrl+O open", KEY_O, true], ["F follow", KEY_F], ["C cards", KEY_C],
-	["I icons", KEY_I], ["B reach", KEY_B], ["T training", KEY_T], ["H HUD", KEY_H], ["E experts", KEY_E]]
+	["I icons", KEY_I], ["B reach", KEY_B], ["T training", KEY_T], ["H HUD", KEY_H], ["E experts", KEY_E], ["W ending", KEY_W]]
 const DohyoShape = preload("res://dohyo_shape.gd")
 const DohyoScene = preload("res://dohyo.tscn")
 const Venue = preload("res://venues/venue.gd")
@@ -230,6 +231,9 @@ var dust_off := false          # no clay dust, pellets or win ring (as --dust=0;
 var reach_mode := ReachGhosts.start_mode()   # reach_ghosts.gd: B cycles none / hands + feet / + head / label ghosts alone, held across replays
 var imi_band: Control         # imitation_band.gd: which imitation source shaped each step, over the progress bar
 var gate_view: Control        # gate_view.gd: the multi-expert gate's weights, band and dial, over the imitation band
+var ending_chart: Control     # ending_chart.gd: data/bout_endings.json as a flowchart, the ending's path lit (W)
+var show_endings := EndingChart.start_on()   # held across replays
+var ending_ok := false        # this replay has an ending to chart
 var gate_mode := GateView.start_mode()   # E cycles the wrestlers' bands / every band / none, held across replays
 var train_panel: Control
 var show_train := true
@@ -665,6 +669,11 @@ func _build_environment() -> void:
 	gate_view.visible = false
 	gate_view.mode = gate_mode
 	bottom.add_child(gate_view)
+	ending_chart = EndingChart.new()
+	ending_chart.name = "endings"
+	ending_chart.visible = false
+	bottom.add_child(ending_chart)
+	bottom.move_child(ending_chart, 0)
 	imi_band = ImitationBand.new()
 	imi_band.name = "imitation"
 	imi_band.visible = false
@@ -747,7 +756,7 @@ func _build_environment() -> void:
 	rest.add_theme_constant_override("separation", 8)
 	rest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for c in bottom.get_children():
-		if c != gate_view:
+		if c != gate_view and c != ending_chart:
 			bottom.remove_child(c)
 			rest.add_child(c)
 	bottom.add_child(rest)
@@ -908,6 +917,8 @@ func _fit_footer() -> void:
 	for f in [key_row, goal_row]:
 		if f.visible:
 			w = maxf(w, _line_width(f))
+	if ending_chart and ending_chart.visible:      # (the chart takes the window's width)
+		w = INF
 	w = minf(w, get_viewport().get_visible_rect().size.x - 2.0 * FOOTER_MARGIN)
 	hud_bottom.custom_minimum_size.x = w
 	hud_bottom.offset_left = -w * 0.5
@@ -1298,6 +1309,10 @@ func _build(data: Dictionary, path: String) -> bool:
 		imi_band.setup(data)
 	if gate_view:
 		gate_view.setup(data, dt)
+	if ending_chart:
+		ending_ok = ending_chart.setup(data, maxf(frames.size() - 1, 0) * dt)
+		ending_chart.visible = show_endings and ending_ok
+		_fit_footer()
 	train_panel = TrainPanel.new()
 	train_panel.name = "training"
 	ui.add_child(train_panel)
@@ -1991,6 +2006,8 @@ func _process(delta: float) -> void:
 		imi_band.show_frame(roundi(minf(play_time, total) / dt))
 	if gate_view and gate_view.visible:
 		gate_view.show_frame(roundi(minf(play_time, total) / dt))
+	if ending_chart and ending_chart.visible:
+		ending_chart.show_time(play_time)
 	if shot.has("path"):
 		_take_shot(delta)
 
@@ -2355,6 +2372,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_icons = not show_icons
 				if icons:
 					icons.visible = show_icons
+			KEY_W:
+				show_endings = not show_endings
+				if ending_chart:
+					ending_chart.visible = show_endings and ending_ok
+					_fit_footer()
 			KEY_E:
 				gate_mode = (gate_mode + 1) % GateView.MODES
 				if gate_view:
@@ -2378,6 +2400,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## The footer's top edge (y px): the gate view's or the imitation band's when they show, else the progress bar's.
 func _footer_top() -> float:
+	if ending_chart and ending_chart.visible:
+		return ending_chart.get_global_rect().position.y
 	if gate_view and gate_view.visible:
 		return gate_view.get_global_rect().position.y
 	if imi_band and imi_band.visible:

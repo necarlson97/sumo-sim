@@ -1,5 +1,5 @@
 {
-  "_comment": "The 82 official kimarite and 5 non-technique wins (hiwaza), for the kimarite museum (godot_viewer/kimarite_museum.gd). Grouping follows en.wikipedia.org/wiki/Kimarite; descriptions are our own. 'detected' marks the ones sumo/kimarite.py can name; 'style' is the fighting style a win by it counts toward (styles; the card's fighting style is the most-won one, see roster.fighting_style); 'finish' is how the loser loses: 'out' of the ring or 'down' on the clay.",
+  "_comment": "The 82 official kimarite and 5 non-technique wins (hiwaza), for the kimarite museum (godot_viewer/kimarite_museum.gd). Grouping follows en.wikipedia.org/wiki/Kimarite; descriptions are our own. 'detected' marks the ones data/bout_endings.json can name (scripts/ending_check.py keeps the two in step); 'style' is the fighting style a win by it counts toward (styles; the card's fighting style is the most-won one, see roster.fighting_style); 'finish' is how the loser loses: 'out' of the ring or 'down' on the clay.",
   "categories": [
     {"id": "kihonwaza", "name": "Basic techniques"},
     {"id": "nagete", "name": "Throws"},
@@ -196,7 +196,7 @@
      "description": "Not a technique: the loser, pushing forward and winning, puts a foot over the straw too early while the opponent is still in."},
     {"id": "koshikudake", "kanji": "腰砕け", "category": "hiwaza", "style": "none", "english": "Inadvertent collapse", "finish": "down", "detected": true,
      "description": "Not a technique: the loser falls over backward on their own, usually from over-committing."},
-    {"id": "tsukihiza", "kanji": "つきひざ", "category": "hiwaza", "style": "none", "english": "Knee touch down", "finish": "down", "detected": false,
+    {"id": "tsukihiza", "kanji": "つきひざ", "category": "hiwaza", "style": "none", "english": "Knee touch down", "finish": "down", "detected": true,
      "description": "Not a technique: the loser stumbles and touches a knee to the clay without much contact."},
     {"id": "tsukite", "kanji": "つき手", "category": "hiwaza", "style": "none", "english": "Hand touch down", "finish": "down", "detected": true,
      "description": "Not a technique: the loser stumbles and puts a hand down on the clay without much contact."}

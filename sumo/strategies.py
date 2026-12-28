@@ -153,7 +153,7 @@ FINISHES = {
     "lift": {"tsuridashi", "tsuriotoshi"},     # and a carried yorikiri (LIFT_ASSIST)
 }
 # finishes that are nobody's doing: they lost it on their own
-SELF_INFLICTED = {"fumidashi", "koshikudake", "tsukite"}
+SELF_INFLICTED = {"fumidashi", "koshikudake", "tsukite", "tsukihiza"}
 # twist-downs (kimarite.name's spun finishes held by the arm, torso or nothing, not the belt): a pull's
 # when not a push (SlotTracker.pushed, push's own test). Since 2026-11-23: a pressing B swung down
 # by the arm (kotenage) often ends with its hips sliding away from me as it drops to its knees, which

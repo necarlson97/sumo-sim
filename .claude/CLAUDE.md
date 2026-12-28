@@ -412,6 +412,22 @@ the water's surface and the underwater look: `-- [--sea-set=k=v;...] [--under-se
 [--shot=F:\abs\out.png --at=S] [--yaw= --pitch= --dist= --look=X,Y,Z]`; drag orbit, middle-drag
 pan, wheel zoom, U dives / surfaces, space pause, `[ ]` speed, R resets the camera.
 
+**Bout endings** (`data/bout_endings.json`, 2026-12-27): how every ending is named (draws: `hikiwake` time up,
+`dotai` both at once; `hansoku` the punch foul; the hiwaza fumidashi / tsukite / tsukihiza / koshikudake; every
+kimarite we tell apart) is data: inputs (the bout's `end` and `kimarite.features()`'s finish features, each with a
+`default` for older replays and a `near` for close calls), named thresholds, derived tests and ordered gates (the first
+that fits wins). `sumo/endings.py` evaluates it (`evaluate(features, end) -> (ending, trace)`; `kimarite.name` and
+`onto_front` go through it) and `godot_viewer/bout_endings.gd` is its twin; `scripts\ending_check.py [--replays GLOB...]`
+checks the rules hang together, kimarite.json's `detected` flags match the endings, and both evaluators give the same
+ending and trace (exit 1 otherwise). Edit the JSON, not code, to move a line between endings; a new feature goes in
+`kimarite.features()` and the JSON's `inputs`. Replays carry the finish they were named from (top-level "finish":
+{winner, t, features}, `FinishTracker.last`; bouts also meta "finish" / "how"; probe's meta "kimarite_features").
+The replay viewer's **ending chart** (`ending_chart.gd`; W, the footer's "W ending", `--endings=1` starts on it) draws
+the rules as a flowchart along the bottom, the path this replay took lit (swept over the 0.8 s up to the decision),
+close calls (one comparison within its feature's `near` would turn a gate) ringed butter, and a card naming the
+ending, the closest call and what turning it would have named, with the focused gate's comparisons as bars (hover a
+gate or ending for all of it; wheel / drag pans when it is wider than the window).
+
 The kimarite museum is a second scene in the same project: append
 `res://kimarite_museum.tscn` after `--path ...`, e.g.
 `-- --kimarite=yorikiri --shot=F:\abs\out.png` for one still, or

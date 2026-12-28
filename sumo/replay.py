@@ -268,6 +268,11 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
             # a training stage's episode (props None), not a bout: the viewer puts its wrestlers
             # in training mawashi (style.gd mawashi_kind)
             "training": props is None}
+    # the finish the episode's ending was named from (kimarite.classify's latest: {winner, t, features};
+    # the viewer's ending chart evaluates data/bout_endings.json on it, a bout's "end" from meta "how")
+    fin = getattr(getattr(env, "finish", None), "last", None)
+    if fin is not None:
+        data["finish"] = {**fin, "features": _jsonable(fin["features"])}
     # outside pushes: {t0, t1 (None = still pushing at the end), body, force (N,
     # world), at (point in the body's frame)}; drawn as arrows by the viewer.
     # One past bruise_force also has hit (where it meets the skin, body frame)
@@ -454,3 +459,11 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
         data["signals"] = {**({"limit": [list(x) for x in jl.log]} if jl is not None else {}),
                            **({"head": [list(x) for x in hl]} if hl is not None else {})}
     return data
+
+
+def _jsonable(d: dict) -> dict:
+    """A features dict with numpy scalars made plain."""
+    out = {}
+    for k, v in d.items():
+        out[k] = v.item() if hasattr(v, "item") else v
+    return out

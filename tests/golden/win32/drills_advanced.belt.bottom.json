@@ -18,6 +18,7 @@
 "pull_give": 0.6,
 "lift_weight": 0.4,
 "strike_statue": 1.0,
+"lift_size": 0.0,
 "body": 0.5
 }
 },
@@ -135,6 +136,6 @@
 "2d986b419eb1 0x1.a2d38cc17a331p+0 00 7921b50c81b1 ee80b17ea5cf",
 "bbc30de7cea6 0x1.abe6302eba53bp+0 00 d22a62cf8c27 095da970f188",
 "70afad9d5ca5 0x1.dc8a06e36006cp+7 10 82559c0c3e51 3452c5accd92",
-"replay 78effd06d16c"
+"replay c4ff2435adbc"
 ]
 }
