@@ -1,0 +1,7013 @@
+{
+ "_comment": "Bout names (sumo/bout_names.py; all seven stables). A bout's card name is two kennings, east first ('Tsunami meets the mossy ruin'); its result name swaps the connective for a verb from the kimarite's family, in the east-won or east-lost form, so the order never tells the winner. Kennings come from clusters keyed by source: noun:<shikona noun>, epithet:<shikona epithet>, trait:<special trait>, size:<height/weight tag>, stable:<stable id>. A wrestler's pool is their noun's, epithet's, traits' and size's clusters (personal) plus their stable's (shared); a name needs a personal word on each side. Each noun has a class (flow: masses that move, water, wind, rain; beast; standing: places, trees, stone; heat; thing: tools, shells, objects), adjectives list the classes they fit ('*' all) and maybe the seasons they belong to. Verb templates list the winner's (W) and loser's (L) classes they fit; {e} / {w} are east / west, {e's} / {w's} their possessives. A noun with bare: true is written without 'the' when it stands alone ('Tsunami'). Nouns may carry tags ('t': sea, water, air, legs, arms, finned, scaly, shell, plant, wood, stone, metal, ice, wings): an adjective's 'needs' asks for one of them (long-armed needs arms, mossy stone, wood, plant or shell), and a verb's 'Wt' / 'Lt' asks it of the winner / loser (a wall stands like a wall, bamboo whips), dropped only where it would leave no verb. A verb never echoes a kenning (the keel keels over). A verb's 'Wn' / 'Ln' and an adjective's 'not' rule out nouns with one of those tags ('slight' keeps a ruby or a moth off the heavy verbs).",
+ "classes": [
+  "flow",
+  "beast",
+  "standing",
+  "place",
+  "heat",
+  "thing"
+ ],
+ "nouns": {
+  "noun:wave": [
+   {
+    "n": "tsunami",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ],
+    "bare": true
+   },
+   {
+    "n": "breaker",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "swell",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "roller",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "comber",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "crest",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:tide": [
+   {
+    "n": "flood tide",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "spring tide",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "ebb",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "high water",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:current": [
+   {
+    "n": "undertow",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "riptide",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "millrace",
+    "c": "flow",
+    "t": [
+     "water"
+    ]
+   },
+   {
+    "n": "gulf stream",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:ocean": [
+   {
+    "n": "open sea",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "deep",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "brine",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "great water",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "abyss",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:whale": [
+   {
+    "n": "leviathan",
+    "c": "beast",
+    "t": [
+     "finned",
+     "sea",
+     "water"
+    ],
+    "bare": true
+   },
+   {
+    "n": "humpback",
+    "c": "beast",
+    "t": [
+     "finned",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "orca",
+    "c": "beast",
+    "t": [
+     "finned",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "cachalot",
+    "c": "beast",
+    "t": [
+     "finned",
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:squid": [
+   {
+    "n": "kraken",
+    "c": "beast",
+    "t": [
+     "arms",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "cuttlefish",
+    "c": "beast",
+    "t": [
+     "arms",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "inkfish",
+    "c": "beast",
+    "t": [
+     "arms",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "many-armed one",
+    "c": "beast",
+    "t": [
+     "arms",
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:otter": [
+   {
+    "n": "river dog",
+    "c": "beast",
+    "t": [
+     "legs",
+     "water"
+    ]
+   },
+   {
+    "n": "kelp swimmer",
+    "c": "beast",
+    "t": [
+     "legs",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "sea pup",
+    "c": "beast",
+    "t": [
+     "legs",
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:reef": [
+   {
+    "n": "coral",
+    "c": "place",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "shoal",
+    "c": "place",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "atoll",
+    "c": "place",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "sunken rock",
+    "c": "standing",
+    "t": [
+     "stone",
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "noun:crocodile": [
+   {
+    "n": "gharial",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "water"
+    ]
+   },
+   {
+    "n": "river jaw",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "water"
+    ]
+   },
+   {
+    "n": "mugger",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "water"
+    ]
+   },
+   {
+    "n": "log that bites",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "water"
+    ]
+   },
+   {
+    "n": "swamp king",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "water"
+    ]
+   }
+  ],
+  "noun:iguana": [
+   {
+    "n": "crest-back",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "green lizard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "sunbather",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "spine-ridge",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   }
+  ],
+  "noun:basilisk": [
+   {
+    "n": "cockatrice",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "serpent king",
+    "c": "beast",
+    "t": [
+     "scaly"
+    ]
+   },
+   {
+    "n": "fork-tongue",
+    "c": "beast",
+    "t": [
+     "scaly"
+    ]
+   },
+   {
+    "n": "crowned lizard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   }
+  ],
+  "noun:newt": [
+   {
+    "n": "eft",
+    "c": "beast",
+    "t": [
+     "legs",
+     "water",
+     "slight"
+    ]
+   },
+   {
+    "n": "salamander",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "pond lizard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "water"
+    ]
+   },
+   {
+    "n": "spotted one",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   }
+  ],
+  "noun:tortoise": [
+   {
+    "n": "terrapin",
+    "c": "beast",
+    "t": [
+     "legs",
+     "shell"
+    ]
+   },
+   {
+    "n": "old shell",
+    "c": "thing",
+    "t": [
+     "shell"
+    ]
+   },
+   {
+    "n": "carapace",
+    "c": "thing",
+    "t": [
+     "shell"
+    ]
+   },
+   {
+    "n": "slow one",
+    "c": "beast",
+    "t": [
+     "legs",
+     "shell"
+    ]
+   },
+   {
+    "n": "boulder that walks",
+    "c": "beast",
+    "t": [
+     "legs",
+     "shell",
+     "stone"
+    ]
+   }
+  ],
+  "noun:dragon": [
+   {
+    "n": "wyrm",
+    "c": "beast",
+    "t": [
+     "scaly"
+    ]
+   },
+   {
+    "n": "drake",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "sky serpent",
+    "c": "beast",
+    "t": [
+     "scaly",
+     "air"
+    ]
+   },
+   {
+    "n": "pearl keeper",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   }
+  ],
+  "noun:gecko": [
+   {
+    "n": "wall-walker",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "house lizard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "slight"
+    ]
+   },
+   {
+    "n": "sticky foot",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly",
+     "slight"
+    ]
+   }
+  ],
+  "noun:monitor": [
+   {
+    "n": "goanna",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "komodo",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   },
+   {
+    "n": "lace lizard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "scaly"
+    ]
+   }
+  ],
+  "trait:sweaty": [
+   {
+    "n": "downpour",
+    "c": "flow",
+    "t": [
+     "water",
+     "air"
+    ]
+   },
+   {
+    "n": "monsoon",
+    "c": "flow",
+    "t": [
+     "water",
+     "air"
+    ]
+   },
+   {
+    "n": "steam",
+    "c": "heat"
+   }
+  ],
+  "trait:thick_hide": [
+   {
+    "n": "rhino",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "ironbark",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   }
+  ],
+  "trait:calloused_hands": [
+   {
+    "n": "millstone",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "gnarled oak",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   }
+  ],
+  "trait:diesel": [
+   {
+    "n": "slow furnace",
+    "c": "heat"
+   },
+   {
+    "n": "glacier",
+    "c": "flow",
+    "t": [
+     "ice"
+    ]
+   }
+  ],
+  "trait:buff_legs": [
+   {
+    "n": "pillar",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "draft horse",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   }
+  ],
+  "trait:long_reach": [
+   {
+    "n": "mantis",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms"
+    ]
+   },
+   {
+    "n": "gibbon",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms"
+    ]
+   },
+   {
+    "n": "grappling hook",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "trait:low_centre": [
+   {
+    "n": "boulder",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "anchor",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "trait:thick_skull": [
+   {
+    "n": "battering ram",
+    "c": "thing",
+    "t": [
+     "wood"
+    ]
+   },
+   {
+    "n": "bighorn",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "anvil",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "trait:deep_lungs": [
+   {
+    "n": "gale",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "trade wind",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "trait:leggy": [
+   {
+    "n": "heron",
+    "c": "beast",
+    "t": [
+     "legs",
+     "bird"
+    ]
+   },
+   {
+    "n": "crane",
+    "c": "beast",
+    "t": [
+     "legs",
+     "bird"
+    ]
+   }
+  ],
+  "trait:buff_arms": [
+   {
+    "n": "gorilla",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms"
+    ]
+   },
+   {
+    "n": "hammer",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "trait:explosive": [
+   {
+    "n": "thunderclap",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "wildfire",
+    "c": "heat"
+   },
+   {
+    "n": "rockslide",
+    "c": "flow",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "trait:barrel_core": [
+   {
+    "n": "walrus",
+    "c": "beast",
+    "t": [
+     "finned",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "war drum",
+    "c": "thing",
+    "t": [
+     "wood"
+    ]
+   }
+  ],
+  "trait:supple": [
+   {
+    "n": "reed",
+    "c": "standing",
+    "t": [
+     "plant",
+     "water",
+     "slight"
+    ]
+   },
+   {
+    "n": "bamboo",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   },
+   {
+    "n": "eel",
+    "c": "beast",
+    "t": [
+     "finned",
+     "water"
+    ]
+   }
+  ],
+  "trait:iron_grip": [
+   {
+    "n": "python",
+    "c": "beast",
+    "t": [
+     "scaly"
+    ]
+   },
+   {
+    "n": "bear trap",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "vise",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "stable:oceaneers": [
+   {
+    "n": "harbour",
+    "c": "place",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "lighthouse",
+    "c": "standing",
+    "t": [
+     "stone",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "keel",
+    "c": "thing",
+    "t": [
+     "wood",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "net",
+    "c": "thing",
+    "t": [
+     "sea",
+     "water",
+     "slight"
+    ]
+   },
+   {
+    "n": "squall",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   },
+   {
+    "n": "spray",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water",
+     "slight"
+    ]
+   },
+   {
+    "n": "kelp forest",
+    "c": "place",
+    "t": [
+     "plant",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "whirlpool",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "sea wall",
+    "c": "standing",
+    "t": [
+     "stone",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "breakwater",
+    "c": "standing",
+    "t": [
+     "stone",
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "albatross",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "sea",
+     "water",
+     "bird"
+    ]
+   },
+   {
+    "n": "sandbar",
+    "c": "place",
+    "t": [
+     "sea",
+     "water"
+    ]
+   }
+  ],
+  "stable:ancient_lizards": [
+   {
+    "n": "forest",
+    "c": "place",
+    "t": [
+     "plant"
+    ]
+   },
+   {
+    "n": "ruin",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "old wall",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "camphor",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   },
+   {
+    "n": "sunstone",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "stone lantern",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "swamp",
+    "c": "place",
+    "t": [
+     "water",
+     "plant"
+    ]
+   },
+   {
+    "n": "fern bank",
+    "c": "place",
+    "t": [
+     "plant"
+    ]
+   },
+   {
+    "n": "temple stair",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "jungle",
+    "c": "place",
+    "t": [
+     "plant"
+    ]
+   },
+   {
+    "n": "noon heat",
+    "c": "heat"
+   },
+   {
+    "n": "sun",
+    "c": "heat"
+   }
+  ],
+  "noun:cube": [
+   {
+    "n": "die",
+    "c": "thing",
+    "t": [
+     "stone",
+     "slight"
+    ]
+   },
+   {
+    "n": "block",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "ashlar",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "hexahedron",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "noun:prism": [
+   {
+    "n": "lens",
+    "c": "thing",
+    "t": [
+     "glass",
+     "slight"
+    ]
+   },
+   {
+    "n": "crystal",
+    "c": "thing",
+    "t": [
+     "glass",
+     "gem",
+     "slight"
+    ]
+   },
+   {
+    "n": "glass shard",
+    "c": "thing",
+    "t": [
+     "glass",
+     "slight"
+    ]
+   }
+  ],
+  "noun:pyramid": [
+   {
+    "n": "ziggurat",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "spire",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "tomb of kings",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "noun:wedge": [
+   {
+    "n": "axe-head",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "chisel",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "keystone",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "splitting maul",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "noun:obelisk": [
+   {
+    "n": "stone needle",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "standing stone",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "column",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "noun:vertex": [
+   {
+    "n": "apex",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "cornerstone",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "spearhead",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   }
+  ],
+  "noun:monolith": [
+   {
+    "n": "megalith",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "menhir",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "dolmen",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "great slab",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "noun:tetrahedron": [
+   {
+    "n": "caltrop",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "tetrapod",
+    "c": "thing",
+    "t": [
+     "stone",
+     "sea"
+    ]
+   }
+  ],
+  "noun:wraith": [
+   {
+    "n": "phantom",
+    "c": "beast",
+    "t": [
+     "spirit"
+    ]
+   },
+   {
+    "n": "revenant",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person",
+     "spirit"
+    ]
+   },
+   {
+    "n": "banshee",
+    "c": "beast",
+    "t": [
+     "spirit"
+    ]
+   },
+   {
+    "n": "ghoul",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person",
+     "spirit"
+    ]
+   }
+  ],
+  "noun:lantern": [
+   {
+    "n": "paper lamp",
+    "c": "thing",
+    "t": [
+     "light",
+     "cloth",
+     "slight"
+    ]
+   },
+   {
+    "n": "will-o'-the-wisp",
+    "c": "heat",
+    "t": [
+     "spirit",
+     "light",
+     "slight"
+    ]
+   },
+   {
+    "n": "candle",
+    "c": "heat",
+    "t": [
+     "light",
+     "slight"
+    ]
+   }
+  ],
+  "noun:shade": [
+   {
+    "n": "shadow",
+    "c": "beast",
+    "t": [
+     "spirit"
+    ]
+   },
+   {
+    "n": "umbra",
+    "c": "place",
+    "t": [
+     "spirit"
+    ]
+   },
+   {
+    "n": "nightfall",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "noun:mist": [
+   {
+    "n": "fog bank",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   },
+   {
+    "n": "haar",
+    "c": "flow",
+    "t": [
+     "air",
+     "water",
+     "sea"
+    ]
+   },
+   {
+    "n": "vapour",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "pall",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "noun:echo": [
+   {
+    "n": "temple bell",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "answering cry",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "far call",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "noun:moth": [
+   {
+    "n": "lamp-seeker",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight"
+    ]
+   },
+   {
+    "n": "dust-wing",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight"
+    ]
+   },
+   {
+    "n": "hawkmoth",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight"
+    ]
+   }
+  ],
+  "noun:willow": [
+   {
+    "n": "weeping tree",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   },
+   {
+    "n": "osier",
+    "c": "standing",
+    "t": [
+     "plant",
+     "water",
+     "slight"
+    ]
+   },
+   {
+    "n": "sallow",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   }
+  ],
+  "noun:crow": [
+   {
+    "n": "raven",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "rook",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight",
+     "bird"
+    ]
+   },
+   {
+    "n": "jackdaw",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight",
+     "bird"
+    ]
+   },
+   {
+    "n": "carrion bird",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   }
+  ],
+  "noun:crown": [
+   {
+    "n": "diadem",
+    "c": "thing",
+    "t": [
+     "metal",
+     "gem",
+     "slight"
+    ]
+   },
+   {
+    "n": "coronet",
+    "c": "thing",
+    "t": [
+     "metal",
+     "gem",
+     "slight"
+    ]
+   },
+   {
+    "n": "circlet",
+    "c": "thing",
+    "t": [
+     "metal",
+     "slight"
+    ]
+   }
+  ],
+  "noun:throne": [
+   {
+    "n": "high seat",
+    "c": "thing",
+    "t": [
+     "wood"
+    ]
+   },
+   {
+    "n": "dais",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "seat of kings",
+    "c": "thing",
+    "t": [
+     "wood",
+     "stone"
+    ]
+   }
+  ],
+  "noun:prince": [
+   {
+    "n": "heir",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "young lord",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "dauphin",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   }
+  ],
+  "noun:scepter": [
+   {
+    "n": "mace",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "rod of office",
+    "c": "thing",
+    "t": [
+     "metal",
+     "gem"
+    ]
+   },
+   {
+    "n": "staff of state",
+    "c": "thing",
+    "t": [
+     "wood",
+     "metal"
+    ]
+   }
+  ],
+  "noun:lion": [
+   {
+    "n": "great cat",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "maned one",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "pride-leader",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   }
+  ],
+  "noun:banner": [
+   {
+    "n": "standard-bearer",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "vanguard",
+    "c": "flow",
+    "t": [
+     "person"
+    ]
+   },
+   {
+    "n": "war flag",
+    "c": "thing",
+    "t": [
+     "cloth",
+     "air",
+     "slight"
+    ]
+   }
+  ],
+  "noun:duke": [
+   {
+    "n": "earl",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "margrave",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "grandee",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "lord of the march",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   }
+  ],
+  "noun:jewel": [
+   {
+    "n": "ruby",
+    "c": "thing",
+    "t": [
+     "gem",
+     "stone",
+     "slight"
+    ]
+   },
+   {
+    "n": "sapphire",
+    "c": "thing",
+    "t": [
+     "gem",
+     "stone",
+     "slight"
+    ]
+   },
+   {
+    "n": "gemstone",
+    "c": "thing",
+    "t": [
+     "gem",
+     "stone",
+     "slight"
+    ]
+   }
+  ],
+  "noun:mountain": [
+   {
+    "n": "peak",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "massif",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "crag",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   }
+  ],
+  "noun:ember": [
+   {
+    "n": "live coal",
+    "c": "heat",
+    "t": [
+     "fire"
+    ]
+   },
+   {
+    "n": "spark",
+    "c": "heat",
+    "t": [
+     "fire",
+     "slight"
+    ]
+   },
+   {
+    "n": "firebrand",
+    "c": "heat",
+    "t": [
+     "fire",
+     "wood"
+    ]
+   }
+  ],
+  "noun:magma": [
+   {
+    "n": "lava",
+    "c": "flow",
+    "t": [
+     "fire",
+     "stone"
+    ]
+   },
+   {
+    "n": "molten rock",
+    "c": "flow",
+    "t": [
+     "fire",
+     "stone"
+    ]
+   },
+   {
+    "n": "lava tongue",
+    "c": "flow",
+    "t": [
+     "fire",
+     "stone"
+    ]
+   }
+  ],
+  "noun:cinder": [
+   {
+    "n": "slag",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "clinker",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "ash cloud",
+    "c": "flow",
+    "t": [
+     "air",
+     "fire"
+    ]
+   }
+  ],
+  "noun:crater": [
+   {
+    "n": "caldera",
+    "c": "place",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "vent",
+    "c": "place",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "maar",
+    "c": "place",
+    "t": [
+     "stone",
+     "water"
+    ]
+   }
+  ],
+  "noun:furnace": [
+   {
+    "n": "kiln",
+    "c": "heat",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "forge",
+    "c": "heat",
+    "t": [
+     "metal",
+     "fire"
+    ]
+   },
+   {
+    "n": "smelter",
+    "c": "heat",
+    "t": [
+     "metal",
+     "fire"
+    ]
+   }
+  ],
+  "noun:obsidian": [
+   {
+    "n": "black glass",
+    "c": "thing",
+    "t": [
+     "glass",
+     "stone"
+    ]
+   },
+   {
+    "n": "volcanic glass",
+    "c": "thing",
+    "t": [
+     "glass",
+     "stone"
+    ]
+   },
+   {
+    "n": "glass knife",
+    "c": "thing",
+    "t": [
+     "glass",
+     "slight"
+    ]
+   }
+  ],
+  "noun:flame": [
+   {
+    "n": "blaze",
+    "c": "heat",
+    "t": [
+     "fire"
+    ]
+   },
+   {
+    "n": "inferno",
+    "c": "heat",
+    "t": [
+     "fire"
+    ]
+   },
+   {
+    "n": "bonfire",
+    "c": "heat",
+    "t": [
+     "fire",
+     "wood"
+    ]
+   }
+  ],
+  "noun:gale": [
+   {
+    "n": "headwind",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "nor'easter",
+    "c": "flow",
+    "t": [
+     "air",
+     "sea"
+    ]
+   },
+   {
+    "n": "blast",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "noun:hawk": [
+   {
+    "n": "goshawk",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "harrier",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "kestrel",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight",
+     "bird"
+    ]
+   },
+   {
+    "n": "buzzard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   }
+  ],
+  "noun:cloud": [
+   {
+    "n": "thunderhead",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   },
+   {
+    "n": "cumulus",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "nimbus",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   },
+   {
+    "n": "overcast",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ],
+  "noun:kite": [
+   {
+    "n": "glider",
+    "c": "thing",
+    "t": [
+     "air",
+     "wings",
+     "slight"
+    ]
+   },
+   {
+    "n": "windhover",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "paper bird",
+    "c": "thing",
+    "t": [
+     "air",
+     "wings",
+     "cloth",
+     "slight"
+    ]
+   }
+  ],
+  "noun:storm": [
+   {
+    "n": "tempest",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   },
+   {
+    "n": "maelstrom",
+    "c": "flow",
+    "t": [
+     "sea",
+     "water"
+    ]
+   },
+   {
+    "n": "downburst",
+    "c": "flow",
+    "t": [
+     "air",
+     "water"
+    ]
+   }
+  ],
+  "noun:breeze": [
+   {
+    "n": "zephyr",
+    "c": "flow",
+    "t": [
+     "air",
+     "slight"
+    ]
+   },
+   {
+    "n": "light air",
+    "c": "flow",
+    "t": [
+     "air",
+     "slight"
+    ]
+   },
+   {
+    "n": "cat's-paw",
+    "c": "flow",
+    "t": [
+     "air",
+     "sea",
+     "slight"
+    ]
+   }
+  ],
+  "noun:falcon": [
+   {
+    "n": "peregrine",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "saker",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   },
+   {
+    "n": "merlin",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight",
+     "bird"
+    ]
+   }
+  ],
+  "noun:cyclone": [
+   {
+    "n": "whirlwind",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "twister",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "dust devil",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "typhoon",
+    "c": "flow",
+    "t": [
+     "air",
+     "water",
+     "sea"
+    ]
+   }
+  ],
+  "trait:intimidating_glare": [
+   {
+    "n": "oni",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "gorgon",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "scaly"
+    ]
+   },
+   {
+    "n": "war mask",
+    "c": "thing",
+    "t": [
+     "wood"
+    ]
+   }
+  ],
+  "trait:twitchy": [
+   {
+    "n": "hare",
+    "c": "beast",
+    "t": [
+     "legs",
+     "slight"
+    ]
+   },
+   {
+    "n": "sparrow",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "slight",
+     "bird"
+    ]
+   },
+   {
+    "n": "flea",
+    "c": "beast",
+    "t": [
+     "legs",
+     "slight"
+    ]
+   }
+  ],
+  "trait:calloused_feet": [
+   {
+    "n": "camel",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "pilgrim",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "mule",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   }
+  ],
+  "stable:angular_solids": [
+   {
+    "n": "dome",
+    "c": "place",
+    "t": [
+     "glass"
+    ]
+   },
+   {
+    "n": "lattice",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "girder",
+    "c": "thing",
+    "t": [
+     "metal"
+    ]
+   },
+   {
+    "n": "plumb bob",
+    "c": "thing",
+    "t": [
+     "metal",
+     "slight"
+    ]
+   },
+   {
+    "n": "set square",
+    "c": "thing",
+    "t": [
+     "wood",
+     "slight"
+    ]
+   },
+   {
+    "n": "mirror",
+    "c": "thing",
+    "t": [
+     "glass",
+     "slight"
+    ]
+   },
+   {
+    "n": "sundial",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "glasshouse",
+    "c": "place",
+    "t": [
+     "glass",
+     "plant"
+    ]
+   },
+   {
+    "n": "pendulum",
+    "c": "thing",
+    "t": [
+     "metal",
+     "slight"
+    ]
+   },
+   {
+    "n": "compass needle",
+    "c": "thing",
+    "t": [
+     "metal",
+     "slight"
+    ]
+   }
+  ],
+  "stable:lost_spirits": [
+   {
+    "n": "graveyard",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "tomb",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "gravestone",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "incense smoke",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "firefly",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "light",
+     "slight"
+    ]
+   },
+   {
+    "n": "night wind",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   },
+   {
+    "n": "stone torii",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "sakura",
+    "c": "standing",
+    "t": [
+     "plant",
+     "wood"
+    ]
+   },
+   {
+    "n": "burial mound",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "owl",
+    "c": "beast",
+    "t": [
+     "legs",
+     "wings",
+     "bird"
+    ]
+   }
+  ],
+  "stable:royal_bloods": [
+   {
+    "n": "palace",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "gatehouse",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "taiko drum",
+    "c": "thing",
+    "t": [
+     "wood"
+    ]
+   },
+   {
+    "n": "herald",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "treasury",
+    "c": "place",
+    "t": [
+     "stone",
+     "gem"
+    ]
+   },
+   {
+    "n": "procession",
+    "c": "flow",
+    "t": [
+     "person"
+    ]
+   },
+   {
+    "n": "cavalry charge",
+    "c": "flow",
+    "t": [
+     "person",
+     "legs"
+    ]
+   },
+   {
+    "n": "royal guard",
+    "c": "beast",
+    "t": [
+     "legs",
+     "arms",
+     "person"
+    ]
+   },
+   {
+    "n": "signet",
+    "c": "thing",
+    "t": [
+     "metal",
+     "gem",
+     "slight"
+    ]
+   },
+   {
+    "n": "ermine",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   }
+  ],
+  "stable:volcanics": [
+   {
+    "n": "volcano",
+    "c": "standing",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "ash fall",
+    "c": "flow",
+    "t": [
+     "air",
+     "fire"
+    ]
+   },
+   {
+    "n": "lava field",
+    "c": "place",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "fire pit",
+    "c": "heat",
+    "t": [
+     "fire",
+     "stone"
+    ]
+   },
+   {
+    "n": "fumarole",
+    "c": "place",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "smokestack",
+    "c": "standing",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "basalt",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "brimstone",
+    "c": "thing",
+    "t": [
+     "stone",
+     "fire"
+    ]
+   },
+   {
+    "n": "pumice",
+    "c": "thing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "pyroclastic flow",
+    "c": "flow",
+    "t": [
+     "stone",
+     "fire",
+     "air"
+    ]
+   }
+  ],
+  "stable:wind_walkers": [
+   {
+    "n": "summit",
+    "c": "place",
+    "t": [
+     "stone",
+     "ice"
+    ]
+   },
+   {
+    "n": "high pass",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "cairn",
+    "c": "standing",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "pagoda",
+    "c": "standing",
+    "t": [
+     "wood"
+    ]
+   },
+   {
+    "n": "prayer flag",
+    "c": "thing",
+    "t": [
+     "cloth",
+     "air",
+     "slight"
+    ]
+   },
+   {
+    "n": "snowfield",
+    "c": "place",
+    "t": [
+     "ice"
+    ]
+   },
+   {
+    "n": "avalanche",
+    "c": "flow",
+    "t": [
+     "ice",
+     "stone"
+    ]
+   },
+   {
+    "n": "ridge",
+    "c": "place",
+    "t": [
+     "stone"
+    ]
+   },
+   {
+    "n": "yak",
+    "c": "beast",
+    "t": [
+     "legs"
+    ]
+   },
+   {
+    "n": "updraft",
+    "c": "flow",
+    "t": [
+     "air"
+    ]
+   }
+  ]
+ },
+ "adjectives": {
+  "epithet:deep": [
+   {
+    "a": "fathomless",
+    "c": [
+     "flow",
+     "place"
+    ],
+    "needs": [
+     "sea"
+    ]
+   },
+   {
+    "a": "abyssal",
+    "c": [
+     "flow",
+     "beast"
+    ],
+    "needs": [
+     "sea"
+    ]
+   },
+   {
+    "a": "sunken",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ],
+    "needs": [
+     "stone",
+     "wood",
+     "shell",
+     "metal",
+     "sea"
+    ]
+   }
+  ],
+  "epithet:salty": [
+   {
+    "a": "briny",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "needs": [
+     "sea"
+    ]
+   },
+   {
+    "a": "salt-crusted",
+    "c": [
+     "standing",
+     "thing",
+     "place",
+     "beast"
+    ]
+   },
+   {
+    "a": "brackish",
+    "c": [
+     "flow",
+     "place"
+    ],
+    "needs": [
+     "water"
+    ]
+   }
+  ],
+  "epithet:hard": [
+   {
+    "a": "iron-hard",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "unyielding",
+    "c": "*"
+   },
+   {
+    "a": "flinty",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:breathing": [
+   {
+    "a": "heaving",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "sighing",
+    "c": [
+     "flow",
+     "place"
+    ]
+   },
+   {
+    "a": "slow-breathing",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:bursting": [
+   {
+    "a": "surging",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "foaming",
+    "c": [
+     "flow"
+    ],
+    "needs": [
+     "water"
+    ]
+   },
+   {
+    "a": "headlong",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   }
+  ],
+  "epithet:thunder-thighed": [
+   {
+    "a": "thundering",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "oak-thighed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "storm-limbed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs",
+     "arms"
+    ]
+   }
+  ],
+  "epithet:rolling": [
+   {
+    "a": "tumbling",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "rocking",
+    "c": [
+     "flow",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:drowned": [
+   {
+    "a": "sodden",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "waterlogged",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   }
+  ],
+  "epithet:scaled": [
+   {
+    "a": "armoured",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "needs": [
+     "scaly",
+     "shell",
+     "metal"
+    ]
+   },
+   {
+    "a": "plated",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "needs": [
+     "scaly",
+     "shell",
+     "metal"
+    ]
+   },
+   {
+    "a": "scaly",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "scaly"
+    ]
+   }
+  ],
+  "epithet:bulging": [
+   {
+    "a": "knotted",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "plant",
+     "wood"
+    ]
+   },
+   {
+    "a": "swollen",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "muscle-bound",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs",
+     "arms"
+    ]
+   }
+  ],
+  "epithet:primeval": [
+   {
+    "a": "primordial",
+    "c": "*"
+   },
+   {
+    "a": "elder",
+    "c": "*"
+   },
+   {
+    "a": "first-born",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:dead": [
+   {
+    "a": "ghostly",
+    "c": "*"
+   },
+   {
+    "a": "deathly",
+    "c": "*"
+   },
+   {
+    "a": "pale",
+    "c": "*"
+   }
+  ],
+  "epithet:unbending": [
+   {
+    "a": "unbowed",
+    "c": "*"
+   },
+   {
+    "a": "stiff-backed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "immovable",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   }
+  ],
+  "epithet:basking": [
+   {
+    "a": "sun-drunk",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "drowsy",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "sunning",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:cold": [
+   {
+    "a": "cold-blooded",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "scaly"
+    ]
+   },
+   {
+    "a": "chill",
+    "c": "*"
+   }
+  ],
+  "trait:sweaty": [
+   {
+    "a": "slick",
+    "c": [
+     "beast",
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "dripping",
+    "c": [
+     "beast",
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "glistening",
+    "c": [
+     "beast",
+     "thing",
+     "standing",
+     "flow"
+    ]
+   }
+  ],
+  "trait:thick_hide": [
+   {
+    "a": "leathery",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   },
+   {
+    "a": "thick-skinned",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "trait:calloused_hands": [
+   {
+    "a": "rough-palmed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   },
+   {
+    "a": "horny-handed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   },
+   {
+    "a": "gnarled",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "plant",
+     "wood"
+    ]
+   }
+  ],
+  "trait:diesel": [
+   {
+    "a": "tireless",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "slow-burning",
+    "c": [
+     "heat"
+    ]
+   },
+   {
+    "a": "unhurried",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   }
+  ],
+  "trait:buff_legs": [
+   {
+    "a": "stout-legged",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "deep-rooted",
+    "c": [
+     "standing"
+    ]
+   }
+  ],
+  "trait:long_reach": [
+   {
+    "a": "long-armed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   },
+   {
+    "a": "far-reaching",
+    "c": [
+     "flow",
+     "place",
+     "heat",
+     "thing"
+    ]
+   }
+  ],
+  "trait:low_centre": [
+   {
+    "a": "low-slung",
+    "c": [
+     "beast",
+     "thing",
+     "flow"
+    ]
+   },
+   {
+    "a": "squat",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ]
+   }
+  ],
+  "trait:thick_skull": [
+   {
+    "a": "hard-headed",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "bone-browed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   }
+  ],
+  "trait:deep_lungs": [
+   {
+    "a": "deep-chested",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "finned"
+    ]
+   },
+   {
+    "a": "big-lunged",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "full-throated",
+    "c": [
+     "beast",
+     "flow"
+    ],
+    "needs": [
+     "legs",
+     "air"
+    ]
+   }
+  ],
+  "trait:leggy": [
+   {
+    "a": "long-legged",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "stilt-legged",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   }
+  ],
+  "trait:buff_arms": [
+   {
+    "a": "brawny",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "finned"
+    ]
+   },
+   {
+    "a": "strong-armed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   }
+  ],
+  "trait:explosive": [
+   {
+    "a": "sudden",
+    "c": "*"
+   },
+   {
+    "a": "quick-fused",
+    "c": [
+     "heat",
+     "thing"
+    ]
+   },
+   {
+    "a": "hair-trigger",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "trait:barrel_core": [
+   {
+    "a": "barrel-chested",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "finned"
+    ]
+   },
+   {
+    "a": "round-bellied",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "trait:supple": [
+   {
+    "a": "lithe",
+    "c": [
+     "beast",
+     "standing"
+    ],
+    "needs": [
+     "legs",
+     "arms",
+     "finned",
+     "plant"
+    ]
+   },
+   {
+    "a": "willowy",
+    "c": [
+     "beast",
+     "standing"
+    ],
+    "needs": [
+     "legs",
+     "plant"
+    ]
+   }
+  ],
+  "trait:iron_grip": [
+   {
+    "a": "clench-fisted",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   },
+   {
+    "a": "tight-jawed",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "size:weight_massive": [
+   {
+    "a": "vast",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "not": [
+     "slight"
+    ]
+   },
+   {
+    "a": "mountainous",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "not": [
+     "slight"
+    ]
+   }
+  ],
+  "size:weight_heavy": [
+   {
+    "a": "heavy",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "not": [
+     "slight"
+    ]
+   },
+   {
+    "a": "broad",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "not": [
+     "slight"
+    ]
+   }
+  ],
+  "size:weight_light": [
+   {
+    "a": "slight",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "nimble",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "size:height_tall": [
+   {
+    "a": "lofty",
+    "c": [
+     "beast",
+     "standing"
+    ]
+   },
+   {
+    "a": "tall",
+    "c": [
+     "beast",
+     "standing"
+    ]
+   }
+  ],
+  "size:height_short": [
+   {
+    "a": "stubby",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "stocky",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "size:height_stunted": [
+   {
+    "a": "pocket-sized",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "knee-high",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "stable:oceaneers": [
+   {
+    "a": "tidal",
+    "c": [
+     "flow",
+     "place"
+    ]
+   },
+   {
+    "a": "sea-green",
+    "c": "*"
+   },
+   {
+    "a": "storm-grey",
+    "c": "*"
+   },
+   {
+    "a": "wave-worn",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "moonlit",
+    "c": "*"
+   },
+   {
+    "a": "warm",
+    "c": [
+     "flow"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "rain-pocked",
+    "c": [
+     "flow",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "sun-glazed",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "sultry",
+    "c": [
+     "flow",
+     "place",
+     "heat"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "typhoon-tossed",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "storm-swollen",
+    "c": [
+     "flow"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "gale-whipped",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "ice-flecked",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "wintry",
+    "c": "*",
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "sleet-lashed",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "frost-rimed",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "misty",
+    "c": "*",
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "fog-bound",
+    "c": [
+     "place",
+     "standing",
+     "thing"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "thawing",
+    "c": [
+     "flow"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "petal-flecked",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   }
+  ],
+  "stable:ancient_lizards": [
+   {
+    "a": "sunny",
+    "c": [
+     "place"
+    ]
+   },
+   {
+    "a": "mossy",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ],
+    "needs": [
+     "stone",
+     "wood",
+     "plant",
+     "shell"
+    ]
+   },
+   {
+    "a": "sun-warmed",
+    "c": "*"
+   },
+   {
+    "a": "overgrown",
+    "c": [
+     "place",
+     "standing"
+    ]
+   },
+   {
+    "a": "patient",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "fern-shaded",
+    "c": [
+     "place"
+    ]
+   },
+   {
+    "a": "sun-baked",
+    "c": "*",
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "rain-dark",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "cicada-loud",
+    "c": [
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "steaming",
+    "c": [
+     "place",
+     "flow",
+     "beast"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "blossom-strewn",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "budding",
+    "c": [
+     "standing",
+     "place"
+    ],
+    "needs": [
+     "plant"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "new-green",
+    "c": [
+     "standing",
+     "place",
+     "beast"
+    ],
+    "needs": [
+     "plant",
+     "scaly"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "leaf-strewn",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "russet",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "harvest-gold",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "frost-bitten",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "torpid",
+    "c": [
+     "beast"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "snow-capped",
+    "c": [
+     "standing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "bare-branched",
+    "c": [
+     "standing",
+     "place"
+    ],
+    "needs": [
+     "plant"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   }
+  ],
+  "epithet:towering": [
+   {
+    "a": "cloud-high",
+    "c": [
+     "standing",
+     "beast"
+    ]
+   },
+   {
+    "a": "steepled",
+    "c": [
+     "standing"
+    ]
+   }
+  ],
+  "epithet:solid": [
+   {
+    "a": "unbroken",
+    "c": "*"
+   },
+   {
+    "a": "dense",
+    "c": [
+     "thing",
+     "standing",
+     "beast"
+    ]
+   },
+   {
+    "a": "close-grained",
+    "c": [
+     "thing",
+     "standing"
+    ],
+    "needs": [
+     "stone",
+     "wood"
+    ]
+   }
+  ],
+  "epithet:stone-headed": [
+   {
+    "a": "granite-browed",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "flint-skulled",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "stony",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   }
+  ],
+  "epithet:silver": [
+   {
+    "a": "argent",
+    "c": "*"
+   },
+   {
+    "a": "quicksilver",
+    "c": [
+     "flow",
+     "beast",
+     "thing"
+    ]
+   },
+   {
+    "a": "silvered",
+    "c": "*"
+   }
+  ],
+  "epithet:sharp": [
+   {
+    "a": "keen-edged",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "razor-edged",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "pointed",
+    "c": [
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "barbed",
+    "c": [
+     "thing",
+     "beast"
+    ]
+   }
+  ],
+  "epithet:white": [
+   {
+    "a": "chalk-white",
+    "c": "*"
+   },
+   {
+    "a": "snowy",
+    "c": "*"
+   },
+   {
+    "a": "bone-white",
+    "c": "*"
+   },
+   {
+    "a": "ivory",
+    "c": [
+     "standing",
+     "thing",
+     "beast"
+    ]
+   }
+  ],
+  "epithet:fearsome": [
+   {
+    "a": "dread",
+    "c": "*"
+   },
+   {
+    "a": "grim",
+    "c": "*"
+   },
+   {
+    "a": "terrible",
+    "c": "*"
+   }
+  ],
+  "epithet:hollow": [
+   {
+    "a": "empty",
+    "c": [
+     "place",
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "echoing",
+    "c": [
+     "place",
+     "standing",
+     "thing",
+     "flow"
+    ]
+   },
+   {
+    "a": "gaunt",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:broad": [
+   {
+    "a": "wide-shouldered",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "arms"
+    ]
+   },
+   {
+    "a": "spreading",
+    "c": [
+     "standing",
+     "place",
+     "flow"
+    ]
+   },
+   {
+    "a": "great-backed",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:wandering": [
+   {
+    "a": "roaming",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "straying",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "far-travelled",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:sudden": [
+   {
+    "a": "abrupt",
+    "c": "*"
+   },
+   {
+    "a": "unlooked-for",
+    "c": "*"
+   },
+   {
+    "a": "lightning-quick",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   }
+  ],
+  "epithet:rooted": [
+   {
+    "a": "firm-footed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "earthbound",
+    "c": "*"
+   },
+   {
+    "a": "anchored",
+    "c": [
+     "standing",
+     "thing",
+     "beast"
+    ]
+   }
+  ],
+  "epithet:regal": [
+   {
+    "a": "royal",
+    "c": "*"
+   },
+   {
+    "a": "kingly",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "stately",
+    "c": "*"
+   }
+  ],
+  "epithet:wild": [
+   {
+    "a": "untamed",
+    "c": [
+     "beast",
+     "flow",
+     "place"
+    ]
+   },
+   {
+    "a": "feral",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "unruly",
+    "c": "*"
+   }
+  ],
+  "epithet:nimble": [
+   {
+    "a": "quick-footed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "deft",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "light-stepping",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   }
+  ],
+  "epithet:thundering": [
+   {
+    "a": "booming",
+    "c": "*"
+   },
+   {
+    "a": "rumbling",
+    "c": [
+     "flow",
+     "beast",
+     "place",
+     "standing"
+    ]
+   },
+   {
+    "a": "clamorous",
+    "c": "*"
+   }
+  ],
+  "epithet:gilded": [
+   {
+    "a": "golden",
+    "c": "*"
+   },
+   {
+    "a": "gold-leafed",
+    "c": [
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "gilt-edged",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   }
+  ],
+  "epithet:hide-bound": [
+   {
+    "a": "leather-bound",
+    "c": [
+     "thing",
+     "beast"
+    ]
+   },
+   {
+    "a": "rawhide",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:red": [
+   {
+    "a": "crimson",
+    "c": "*"
+   },
+   {
+    "a": "scarlet",
+    "c": "*"
+   },
+   {
+    "a": "blood-red",
+    "c": "*"
+   }
+  ],
+  "epithet:ashen": [
+   {
+    "a": "ash-grey",
+    "c": "*"
+   },
+   {
+    "a": "soot-black",
+    "c": "*"
+   },
+   {
+    "a": "cinder-dusted",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   }
+  ],
+  "epithet:smouldering": [
+   {
+    "a": "smoking",
+    "c": [
+     "heat",
+     "place",
+     "standing",
+     "thing",
+     "beast"
+    ]
+   },
+   {
+    "a": "slow-glowing",
+    "c": [
+     "heat",
+     "thing"
+    ]
+   },
+   {
+    "a": "fuming",
+    "c": [
+     "beast",
+     "heat",
+     "flow"
+    ]
+   }
+  ],
+  "epithet:silent": [
+   {
+    "a": "hushed",
+    "c": "*"
+   },
+   {
+    "a": "soundless",
+    "c": "*"
+   },
+   {
+    "a": "mute",
+    "c": [
+     "beast",
+     "thing",
+     "standing"
+    ]
+   }
+  ],
+  "epithet:quick": [
+   {
+    "a": "swift",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "fleet",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "rapid",
+    "c": [
+     "flow"
+    ]
+   }
+  ],
+  "epithet:iron": [
+   {
+    "a": "steely",
+    "c": "*"
+   },
+   {
+    "a": "wrought",
+    "c": [
+     "thing"
+    ]
+   },
+   {
+    "a": "rust-red",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   }
+  ],
+  "epithet:restless": [
+   {
+    "a": "ceaseless",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "unresting",
+    "c": "*"
+   },
+   {
+    "a": "tossing",
+    "c": [
+     "flow",
+     "beast",
+     "place"
+    ]
+   }
+  ],
+  "epithet:drifting": [
+   {
+    "a": "wafting",
+    "c": [
+     "flow"
+    ]
+   },
+   {
+    "a": "aimless",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "floating",
+    "c": [
+     "flow",
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:tall": [
+   {
+    "a": "lanky",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "high-crowned",
+    "c": [
+     "standing",
+     "beast"
+    ]
+   },
+   {
+    "a": "long-shanked",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   }
+  ],
+  "epithet:unmoving": [
+   {
+    "a": "still",
+    "c": "*"
+   },
+   {
+    "a": "steadfast",
+    "c": "*"
+   },
+   {
+    "a": "stock-still",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:vice": [
+   {
+    "a": "pinching",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   },
+   {
+    "a": "crushing",
+    "c": [
+     "beast",
+     "flow",
+     "standing"
+    ]
+   },
+   {
+    "a": "gripping",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:rising": [
+   {
+    "a": "ascending",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "climbing",
+    "c": [
+     "flow",
+     "beast",
+     "standing"
+    ]
+   },
+   {
+    "a": "soaring",
+    "c": [
+     "beast",
+     "flow",
+     "standing"
+    ],
+    "needs": [
+     "wings",
+     "air",
+     "stone"
+    ]
+   }
+  ],
+  "epithet:faceted": [
+   {
+    "a": "many-sided",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "cut-glass",
+    "c": [
+     "thing"
+    ]
+   }
+  ],
+  "epithet:square": [
+   {
+    "a": "right-angled",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   },
+   {
+    "a": "plumb",
+    "c": [
+     "standing",
+     "thing"
+    ]
+   }
+  ],
+  "epithet:perfect": [
+   {
+    "a": "flawless",
+    "c": "*"
+   },
+   {
+    "a": "true-cut",
+    "c": [
+     "thing",
+     "standing"
+    ]
+   }
+  ],
+  "epithet:forgotten": [
+   {
+    "a": "nameless",
+    "c": "*"
+   },
+   {
+    "a": "unremembered",
+    "c": "*"
+   }
+  ],
+  "epithet:ghostly": [
+   {
+    "a": "spectral",
+    "c": "*"
+   },
+   {
+    "a": "eerie",
+    "c": "*"
+   }
+  ],
+  "epithet:noble": [
+   {
+    "a": "high-born",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "lordly",
+    "c": "*"
+   }
+  ],
+  "epithet:exalted": [
+   {
+    "a": "venerable",
+    "c": "*"
+   },
+   {
+    "a": "high-throned",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "epithet:molten": [
+   {
+    "a": "white-hot",
+    "c": [
+     "heat",
+     "flow",
+     "thing"
+    ]
+   },
+   {
+    "a": "liquid",
+    "c": [
+     "flow"
+    ]
+   }
+  ],
+  "epithet:erupting": [
+   {
+    "a": "spewing",
+    "c": [
+     "place",
+     "standing",
+     "flow",
+     "heat"
+    ]
+   },
+   {
+    "a": "fountaining",
+    "c": [
+     "flow",
+     "heat"
+    ]
+   }
+  ],
+  "epithet:howling": [
+   {
+    "a": "wailing",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   },
+   {
+    "a": "shrieking",
+    "c": [
+     "flow",
+     "beast"
+    ]
+   }
+  ],
+  "trait:intimidating_glare": [
+   {
+    "a": "glaring",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "baleful",
+    "c": "*"
+   },
+   {
+    "a": "scowling",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "trait:twitchy": [
+   {
+    "a": "jittery",
+    "c": [
+     "beast"
+    ]
+   },
+   {
+    "a": "flighty",
+    "c": [
+     "beast",
+     "flow"
+    ]
+   },
+   {
+    "a": "skittish",
+    "c": [
+     "beast"
+    ]
+   }
+  ],
+  "trait:calloused_feet": [
+   {
+    "a": "hard-footed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "flint-shod",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "legs"
+    ]
+   },
+   {
+    "a": "road-worn",
+    "c": [
+     "beast",
+     "thing"
+    ]
+   }
+  ],
+  "size:height_towering": [
+   {
+    "a": "colossal",
+    "c": [
+     "beast",
+     "standing",
+     "thing"
+    ],
+    "not": [
+     "slight"
+    ]
+   },
+   {
+    "a": "sky-tall",
+    "c": [
+     "beast",
+     "standing"
+    ]
+   }
+  ],
+  "stable:angular_solids": [
+   {
+    "a": "angular",
+    "c": "*"
+   },
+   {
+    "a": "glass-bright",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "clean-lined",
+    "c": [
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "mirror-bright",
+    "c": [
+     "thing",
+     "standing",
+     "flow"
+    ]
+   },
+   {
+    "a": "rose-lit",
+    "c": "*"
+   },
+   {
+    "a": "geometric",
+    "c": [
+     "thing",
+     "standing",
+     "place"
+    ]
+   },
+   {
+    "a": "sun-flashing",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "heat-shimmered",
+    "c": "*",
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "amber-lit",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "low-lit",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "frost-etched",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "rimed",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "dew-beaded",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "pink-lawned",
+    "c": [
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   }
+  ],
+  "stable:lost_spirits": [
+   {
+    "a": "moonless",
+    "c": "*"
+   },
+   {
+    "a": "candle-lit",
+    "c": [
+     "place",
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "half-seen",
+    "c": "*"
+   },
+   {
+    "a": "whispering",
+    "c": [
+     "flow",
+     "place",
+     "standing"
+    ]
+   },
+   {
+    "a": "starlit",
+    "c": "*"
+   },
+   {
+    "a": "smoke-wreathed",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "firefly-lit",
+    "c": [
+     "place",
+     "standing"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "humid",
+    "c": [
+     "place",
+     "flow"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "harvest-moonlit",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "leaf-fallen",
+    "c": [
+     "place",
+     "standing"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "snow-hushed",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "frozen",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "petal-scattered",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "dusk-blue",
+    "c": "*",
+    "seasons": [
+     "spring"
+    ]
+   }
+  ],
+  "stable:royal_bloods": [
+   {
+    "a": "purple",
+    "c": "*"
+   },
+   {
+    "a": "imperial",
+    "c": "*"
+   },
+   {
+    "a": "gold-threaded",
+    "c": [
+     "thing",
+     "beast"
+    ]
+   },
+   {
+    "a": "ancestral",
+    "c": "*"
+   },
+   {
+    "a": "lacquered",
+    "c": [
+     "thing",
+     "standing"
+    ],
+    "needs": [
+     "wood"
+    ]
+   },
+   {
+    "a": "ceremonial",
+    "c": [
+     "thing",
+     "flow",
+     "beast"
+    ],
+    "needs": [
+     "person",
+     "cloth",
+     "metal",
+     "wood",
+     "gem"
+    ]
+   },
+   {
+    "a": "sun-gilt",
+    "c": "*",
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "silk-robed",
+    "c": [
+     "beast"
+    ],
+    "needs": [
+     "person"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "maple-red",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "banqueting",
+    "c": [
+     "beast",
+     "flow"
+    ],
+    "needs": [
+     "person"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "fur-trimmed",
+    "c": [
+     "beast",
+     "thing"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "snow-crowned",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "plum-blossomed",
+    "c": [
+     "standing",
+     "place",
+     "thing"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "spring-crowned",
+    "c": [
+     "beast",
+     "standing"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   }
+  ],
+  "stable:volcanics": [
+   {
+    "a": "sooty",
+    "c": "*"
+   },
+   {
+    "a": "sulphurous",
+    "c": "*"
+   },
+   {
+    "a": "scorched",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "red-glowing",
+    "c": [
+     "heat",
+     "flow",
+     "standing",
+     "thing"
+    ]
+   },
+   {
+    "a": "smoke-stained",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "charred",
+    "c": [
+     "standing",
+     "thing",
+     "beast",
+     "place"
+    ]
+   },
+   {
+    "a": "basalt-black",
+    "c": [
+     "standing",
+     "thing",
+     "beast"
+    ]
+   },
+   {
+    "a": "sweltering",
+    "c": "*",
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "heat-hazed",
+    "c": "*",
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "smog-red",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "ember-lit",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "snow-hissing",
+    "c": [
+     "heat",
+     "flow",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "steam-veiled",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "rain-hissing",
+    "c": [
+     "heat",
+     "flow",
+     "place",
+     "standing"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "new-cooled",
+    "c": [
+     "standing",
+     "thing",
+     "place",
+     "flow"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   }
+  ],
+  "stable:wind_walkers": [
+   {
+    "a": "windswept",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "thin-aired",
+    "c": [
+     "place",
+     "flow"
+    ]
+   },
+   {
+    "a": "cloud-wrapped",
+    "c": [
+     "standing",
+     "place",
+     "beast"
+    ]
+   },
+   {
+    "a": "high-flying",
+    "c": [
+     "beast",
+     "flow",
+     "thing"
+    ],
+    "needs": [
+     "wings",
+     "air"
+    ]
+   },
+   {
+    "a": "wind-scoured",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ]
+   },
+   {
+    "a": "sky-blue",
+    "c": "*"
+   },
+   {
+    "a": "sun-bleached",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "thunder-heavy",
+    "c": [
+     "flow",
+     "place"
+    ],
+    "seasons": [
+     "summer"
+    ]
+   },
+   {
+    "a": "gust-driven",
+    "c": [
+     "flow",
+     "beast",
+     "thing"
+    ],
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "frost-sharp",
+    "c": "*",
+    "seasons": [
+     "autumn"
+    ]
+   },
+   {
+    "a": "snowbound",
+    "c": [
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "blizzard-blind",
+    "c": [
+     "flow",
+     "beast",
+     "standing",
+     "thing",
+     "place"
+    ],
+    "seasons": [
+     "winter"
+    ]
+   },
+   {
+    "a": "snowmelt-swollen",
+    "c": [
+     "flow",
+     "place"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   },
+   {
+    "a": "lark-loud",
+    "c": [
+     "place",
+     "flow"
+    ],
+    "seasons": [
+     "spring"
+    ]
+   }
+  ]
+ },
+ "connectives": [
+  "{e} and {w}",
+  "{e} meets {w}",
+  "{e} faces {w}",
+  "{e} against {w}",
+  "{e} with {w}"
+ ],
+ "kimarite_family": {
+  "tsukidashi": "thrust",
+  "tsukitaoshi": "thrust",
+  "oshidashi": "push",
+  "oshitaoshi": "push",
+  "yorikiri": "carry",
+  "yoritaoshi": "carry",
+  "kimedashi": "carry",
+  "uwatenage": "throw",
+  "shitatenage": "throw",
+  "kotenage": "throw",
+  "sukuinage": "throw",
+  "uchigake": "trip",
+  "sotogake": "trip",
+  "tsukiotoshi": "slap",
+  "katasukashi": "slap",
+  "hatakikomi": "slap",
+  "hikiotoshi": "slap",
+  "okuridashi": "behind",
+  "okuritaoshi": "behind",
+  "tsuridashi": "lift",
+  "tsuriotoshi": "lift",
+  "utchari": "edge",
+  "fumidashi": "misstep",
+  "koshikudake": "misstep",
+  "tsukihiza": "misstep",
+  "tsukite": "misstep"
+ },
+ "category_family": {
+  "nagete": "throw",
+  "kakete": "trip",
+  "hineriwaza": "slap",
+  "sorite": "throw",
+  "tokushuwaza": "slap",
+  "kihonwaza": "push",
+  "hiwaza": "misstep"
+ },
+ "verbs": {
+  "push": {
+   "east_wins": [
+    {
+     "t": "{e} flattens {w}",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "standing",
+      "beast",
+      "thing",
+      "place"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} drives {w} out",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} shoulders {w} off the clay",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "standing",
+      "flow",
+      "heat"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} sweeps {w} away",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} washes {w} over the straw",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ],
+     "Wt": [
+      "water"
+     ]
+    },
+    {
+     "t": "{e} rolls {w} back",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} bulldozes {w}",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} scorches {w} out of the ring",
+     "W": [
+      "heat"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} stands, and {w} falls away",
+     "W": [
+      "standing"
+     ],
+     "L": "*",
+     "Wt": [
+      "stone"
+     ]
+    },
+    {
+     "t": "{e} shrugs {w} off the clay",
+     "W": [
+      "standing",
+      "thing",
+      "place"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} bakes {w} out of the ring",
+     "W": [
+      "heat"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} turns {w} back at its gates",
+     "W": [
+      "place"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} bends, and {w} slides off",
+     "W": [
+      "standing"
+     ],
+     "L": "*",
+     "Wt": [
+      "plant"
+     ]
+    },
+    {
+     "t": "{e} shatters {w}",
+     "W": "*",
+     "L": [
+      "thing",
+      "standing"
+     ],
+     "Lt": [
+      "glass",
+      "gem"
+     ]
+    },
+    {
+     "t": "{e} engulfs {w}",
+     "W": [
+      "flow",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "fire"
+     ]
+    },
+    {
+     "t": "{e} douses {w}",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "heat"
+     ],
+     "Wt": [
+      "water"
+     ]
+    },
+    {
+     "t": "{e} edges {w} out",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} needles {w} over the straw",
+     "W": [
+      "thing",
+      "beast",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} breaks against {w}",
+     "W": [
+      "standing",
+      "thing",
+      "beast",
+      "place"
+     ],
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} gives ground to {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} ebbs before {w}",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} backs out before {w}",
+     "W": "*",
+     "L": [
+      "beast"
+     ]
+    },
+    {
+     "t": "{e} topples before {w}",
+     "W": "*",
+     "L": [
+      "standing",
+      "thing",
+      "place"
+     ]
+    },
+    {
+     "t": "{e} is swept off by {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} melts before {w}",
+     "W": [
+      "heat"
+     ],
+     "L": "*"
+    }
+   ]
+  },
+  "thrust": {
+   "east_wins": [
+    {
+     "t": "{e} batters {w} out",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} hammers {w} off the clay",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wt": [
+      "arms",
+      "metal",
+      "stone",
+      "wood",
+      "legs"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} pounds {w} back",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} lashes {w} out of the ring",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} buffets {w} out",
+     "W": [
+      "flow",
+      "heat"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} stands like a wall as {w} falls back",
+     "W": [
+      "standing"
+     ],
+     "L": "*",
+     "Wt": [
+      "stone"
+     ]
+    },
+    {
+     "t": "{e} blisters {w} out",
+     "W": [
+      "heat"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} beats {w} back from its borders",
+     "W": [
+      "place"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} whips {w} back",
+     "W": [
+      "standing"
+     ],
+     "L": "*",
+     "Wt": [
+      "plant"
+     ]
+    },
+    {
+     "t": "{e} stings {w} out",
+     "W": [
+      "beast",
+      "thing",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} wilts under {w's} blows",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "standing",
+      "heat",
+      "place"
+     ]
+    },
+    {
+     "t": "{e} reels from {w}",
+     "W": "*",
+     "L": [
+      "beast"
+     ]
+    },
+    {
+     "t": "{e} shudders under {w}",
+     "W": "*",
+     "L": [
+      "standing",
+      "thing",
+      "place"
+     ]
+    },
+    {
+     "t": "{e} scatters before {w}",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is beaten back by {w}",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} gives way before {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} shatters under {w's} blows",
+     "W": "*",
+     "L": [
+      "thing",
+      "standing"
+     ],
+     "Lt": [
+      "glass",
+      "gem"
+     ]
+    },
+    {
+     "t": "{e} is stung out by {w}",
+     "W": [
+      "beast",
+      "thing",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight"
+     ]
+    }
+   ]
+  },
+  "carry": {
+   "east_wins": [
+    {
+     "t": "{e} carries {w} off",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "standing",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} bears {w} out",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "standing",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} hauls {w} over the straw",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} sweeps {w} along",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} herds {w} out",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast"
+     ]
+    },
+    {
+     "t": "{e} walks {w} out",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wt": [
+      "legs"
+     ]
+    },
+    {
+     "t": "{e} crowds {w} out",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} uproots {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "standing"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} closes over {w}",
+     "W": [
+      "place",
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} smothers {w}",
+     "W": [
+      "heat",
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} leans on {w} until it gives",
+     "W": [
+      "standing",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "standing"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} pins {w} against the straw",
+     "W": [
+      "standing",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} drags {w} under",
+     "W": [
+      "thing",
+      "flow"
+     ],
+     "L": "*",
+     "Wt": [
+      "metal",
+      "sea",
+      "water"
+     ]
+    },
+    {
+     "t": "{e} overruns {w}",
+     "W": [
+      "flow",
+      "beast",
+      "heat"
+     ],
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} breaks {w}",
+     "W": [
+      "standing",
+      "thing",
+      "place"
+     ],
+     "L": [
+      "flow",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} hems {w} in",
+     "W": [
+      "standing",
+      "place",
+      "thing"
+     ],
+     "L": [
+      "place",
+      "heat",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} buries {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*",
+     "Wt": [
+      "stone",
+      "fire",
+      "ice"
+     ]
+    },
+    {
+     "t": "{e} escorts {w} from the ring",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": "*",
+     "Wt": [
+      "person"
+     ]
+    },
+    {
+     "t": "{e} works {w} out",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} harries {w} out",
+     "W": [
+      "beast"
+     ],
+     "L": "*",
+     "Wt": [
+      "bird"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} is carried off by {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} yields to {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} is uprooted by {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "standing",
+      "place"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} is walked out by {w}",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ],
+     "Wt": [
+      "legs"
+     ]
+    },
+    {
+     "t": "{e} goes where {w} leads",
+     "W": "*",
+     "L": [
+      "beast",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is swallowed by {w}",
+     "W": [
+      "place",
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} is borne away on {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} runs out ahead of {w}",
+     "W": "*",
+     "L": [
+      "flow",
+      "beast",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is overrun by {w}",
+     "W": [
+      "flow",
+      "beast",
+      "heat"
+     ],
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} is buried by {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*",
+     "Wt": [
+      "stone",
+      "fire",
+      "ice"
+     ]
+    },
+    {
+     "t": "{e} is worked out by {w}",
+     "W": "*",
+     "L": "*"
+    }
+   ]
+  },
+  "throw": {
+   "east_wins": [
+    {
+     "t": "{e} overturns {w}",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "standing",
+      "flow",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} capsizes {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wt": [
+      "sea",
+      "water"
+     ]
+    },
+    {
+     "t": "{e} hurls {w} to the clay",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wn": [
+      "slight",
+      "bird"
+     ]
+    },
+    {
+     "t": "{e} spins {w} down",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} throws {w} down",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} tips {w} over",
+     "W": "*",
+     "L": [
+      "standing",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} sends {w} sprawling",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} shakes {w} to its roots",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} upends {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} scatters {w}",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} trips {w} into a fall",
+     "W": [
+      "thing",
+      "beast",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} is overturned by {w}",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} keels over before {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} goes head over heels before {w}",
+     "W": "*",
+     "L": [
+      "beast"
+     ]
+    },
+    {
+     "t": "{e} is spun down by {w}",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} capsizes in {w}",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wt": [
+      "sea",
+      "water"
+     ]
+    },
+    {
+     "t": "{e} is sent sprawling by {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is shaken to its roots by {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} is tripped into a fall by {w}",
+     "W": [
+      "thing",
+      "beast",
+      "heat"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight"
+     ]
+    }
+   ]
+  },
+  "trip": {
+   "east_wins": [
+    {
+     "t": "{e} trips up {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "flow",
+      "thing",
+      "standing",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} undercuts {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} tangles {w}",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} hooks {w} off balance",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} undermines {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} snuffs {w} out",
+     "W": "*",
+     "L": [
+      "heat"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} trips over {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is tangled by {w}",
+     "W": [
+      "beast",
+      "thing",
+      "standing",
+      "place"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} stumbles on {w}",
+     "W": [
+      "standing",
+      "thing",
+      "place"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is undercut by {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} is undermined by {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} gutters out before {w}",
+     "W": "*",
+     "L": [
+      "heat"
+     ]
+    }
+   ]
+  },
+  "slap": {
+   "east_wins": [
+    {
+     "t": "{e} swats {w} down",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} slaps {w} to the clay",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} steps aside from {w}",
+     "W": [
+      "beast"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} lets {w} fall",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "standing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} parts for {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} sidesteps {w}",
+     "W": [
+      "beast"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} watches {w} crumble",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} lets {w} burn itself out",
+     "W": "*",
+     "L": [
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} dismisses {w}",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": "*",
+     "Wt": [
+      "person"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} falls past {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} lunges past {w}",
+     "W": "*",
+     "L": [
+      "beast"
+     ]
+    },
+    {
+     "t": "{e} spills past {w}",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} topples past {w}",
+     "W": "*",
+     "L": [
+      "standing",
+      "thing",
+      "place"
+     ]
+    },
+    {
+     "t": "{e} is swatted down by {w}",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": "*"
+    }
+   ]
+  },
+  "behind": {
+   "east_wins": [
+    {
+     "t": "{e} gets behind {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} chases {w} out",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} sees {w} off from behind",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} waits for {w} to turn, then sees it out",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} haunts {w} out of the ring",
+     "W": [
+      "beast",
+      "heat",
+      "flow",
+      "place"
+     ],
+     "L": "*",
+     "Wt": [
+      "spirit"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} shows {w} its back",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} is chased out by {w}",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": "*"
+    }
+   ]
+  },
+  "lift": {
+   "east_wins": [
+    {
+     "t": "{e} lifts {w} out",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "standing",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} hoists {w}",
+     "W": [
+      "flow",
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "standing"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} raises {w} high",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} heaves {w} up and out",
+     "W": [
+      "beast",
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} lifts {w} like driftwood",
+     "W": [
+      "flow"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} leaves {w} dangling",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} tears {w} up by the roots",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} scatters {w} into the air",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} carries {w} off in its talons",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wt": [
+      "wings"
+     ]
+    },
+    {
+     "t": "{e} plucks {w} off the clay",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": "*",
+     "Wt": [
+      "slight",
+      "bird"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} rises then falls, in {w's} grip",
+     "W": [
+      "beast",
+      "thing"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "standing",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is lifted out by {w}",
+     "W": [
+      "flow",
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "standing",
+      "heat"
+     ],
+     "Wn": [
+      "slight"
+     ]
+    },
+    {
+     "t": "{e} leaves the clay with {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing"
+     ]
+    },
+    {
+     "t": "{e} is torn from its footing by {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} spills out of {w's} hold",
+     "W": "*",
+     "L": [
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} is snatched up by {w}",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing"
+     ],
+     "Wt": [
+      "wings"
+     ]
+    }
+   ]
+  },
+  "edge": {
+   "east_wins": [
+    {
+     "t": "{e} turns {w} at the edge",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} turns the tide on {w}",
+     "W": [
+      "flow"
+     ],
+     "L": "*"
+    },
+    {
+     "t": "{e} pivots {w} out at the straw",
+     "W": "*",
+     "L": "*"
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} is turned at the brink by {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} overreaches at {w's} edge",
+     "W": "*",
+     "L": "*"
+    }
+   ]
+  },
+  "misstep": {
+   "east_wins": [
+    {
+     "t": "{e} watches {w} stumble",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} outlasts {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} waits out {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} watches {w} crumble",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    }
+   ],
+   "east_loses": [
+    {
+     "t": "{e} stumbles before {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} slips at {w's} feet",
+     "W": [
+      "beast"
+     ],
+     "L": [
+      "beast",
+      "thing",
+      "flow",
+      "heat"
+     ]
+    },
+    {
+     "t": "{e} undoes itself before {w}",
+     "W": "*",
+     "L": "*"
+    },
+    {
+     "t": "{e} crumbles before {w}",
+     "W": "*",
+     "L": [
+      "place",
+      "standing"
+     ]
+    },
+    {
+     "t": "{e} bows out before {w}",
+     "W": "*",
+     "L": [
+      "beast",
+      "flow"
+     ],
+     "Lt": [
+      "person"
+     ]
+    }
+   ]
+  }
+ }
+}
