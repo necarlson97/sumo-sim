@@ -2222,7 +2222,8 @@ class Drills(ShikiriStart, OpponentStage):
         hand_pay = self.slot not in self.no_hands_pay_slots and self.slot not in self.hold_unpaid_slots
         reach = self._hand_phi.step(env, phi if self.slot != "dodge" else 0.0)   # (strike keeps the reach)
         on = self._hands_touching(env)
-        paid_on = self._belt_holds(env) if (self.slot == "belt" and self.belt_hands_only) else on
+        paid_on = (self._belt_holds(env) if (self.slot == "belt" and self.belt_hands_only)
+                   or (self.slot == "lift" and getattr(self, "lift_hands_belt", False)) else on)
         hands = self.hand_on * float(paid_on.sum()) * hand_pay
         self._hand_run = self._hand_run + env.dt if on.any() else 0.0
         if self.slot in self.long_touch_slots and self._hand_run > self.long_touch_grace:
@@ -2746,6 +2747,20 @@ class DrillsAll(Drills):
     lift_hands_split = 0.75
     lift_hands_out = 0.15            # m
     lift_hands_m = None              # m along the path, whatever the dial (probes: scripts/lift_bridge.py "hb=")
+    # lift's let-go (`lift_letgo`, 2026-12-27, the user's call): a hand holding them anywhere but the mawashi opens,
+    # labelled on unhelped steps (carried out in helped ones), the row weighing at least `lift_letgo_w`. Why: from the
+    # hands-back start the hands closed ~0.1 s in on whatever they met (their forearms, thighs, chest) and held it
+    # 1.5 - 4.5 s, regrabbing chest or arms, never the belt (live_1750's replays). Carried out (latest 17:50, 32 seeds,
+    # runs/probe/lift_bridge/grule_1750): both grips 5 -> 20, won 6 -> 16 at 73% back; 3 -> 20, 2 -> 13 all the way
+    # back; 21 -> 25, 15 -> 16 at 51%. Held open until near carry's spot instead won 1 - 5 everywhere: the hands find
+    # the belt by holding it and working round, landing 18 - 25 cm off the spot and still lifting. Weight: belt's
+    # let-go label was outweighed by the pay for holding on (strike's went to 4 for the same reason); lift's
+    # hands-on pay now pays only belt holds (`lift_hands_belt`) too
+    lift_letgo = True
+    lift_letgo_w = 2.0
+    # lift pays hands-on (`hand_on` a hand, a step) only for a hand holding their mawashi (as belt_hands_only): a hold
+    # on their forearm earned the same 0.1 a step as one on the belt, paying the hold that blocked the lift
+    lift_hands_belt = True
     # B sized against me in lift episodes (dial `lift_size`, 0..1; None: B as the body draw made it; 2026-12-26, the
     # user's call): height x `lift_size_h`, weight x `lift_size_w`, each range from its [0] at 0 to its [1] at 1, drawn
     # up to `lift_size_tries` times (SumoEnv.reset) until my hands reach the spot (`reach_miss`, carry's start built on
@@ -2871,6 +2886,12 @@ class DrillsAll(Drills):
                  self._plan_prior(env, out) if self.lift_plan else None)
         if prior is None and let and any(g.active for g in env.me.grips[:2]):
             prior = np.full_like(out, np.nan)      # (the script done: the release still labelled)
+        off = self._lift_off_belt(env) if self.lift_letgo else np.zeros(2, dtype=bool)
+        if off.any() and not let:
+            from ..wrestler import A_GRIP
+            if prior is None:
+                prior = np.full_like(out, np.nan)
+            prior[A_GRIP.start:A_GRIP.stop][off] = -1.0
         if prior is None:
             return out
         if let or (self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env))):
@@ -2880,12 +2901,23 @@ class DrillsAll(Drills):
                 self._drop_gone_t = env.t
             prior[:] = np.nan
             prior[A_GRIP] = -1.0
+        from ..wrestler import A_GRIP
+        rest = np.delete(prior, np.arange(A_GRIP.start, A_GRIP.stop))
+        src = "letgo" if off.any() and not let and np.isnan(rest).all() else "lift"
         if self._helped:
-            out = self.apply_help(env, out, prior, 1.0, full=True, src="lift")
+            out = self.apply_help(env, out, prior, 1.0, full=True, src=src)
             self.steering = 1.0
         else:
-            self.label_help(env, out, prior, "lift")
+            self.label_help(env, out, prior, src)
+        imi = getattr(self, "_imitate", None)
+        if off.any() and not let and imi is not None and self.lift_letgo_w:
+            imi["weight"] = max(float(imi.get("weight", 1.0)), float(self.lift_letgo_w))
         return out
+
+    def _lift_off_belt(self, env) -> np.ndarray:
+        """(2,) bool: each of my hands holding them anywhere but the mawashi (`lift_letgo`)."""
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        return np.array([g.active and g.body != body for g in env.me.grips[:2]], dtype=bool)
 
     def _lift_prior(self, env, a):
         """lift's pump now (see `lift_cycles`), NaN off its dims; None until both my hands hold their

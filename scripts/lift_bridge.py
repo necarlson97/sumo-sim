@@ -99,6 +99,10 @@ GRIDS["apart2"] = {f"b_{a}": (DRILL, (_NOW + f"/lift_apart:{a}", "hbon")) for a 
 GRIDS["fine"] = {f"f_{mm}mm": (DRILL, (_NOW + "/lift_apart:0.25", f"hb={mm / 1000}")) for mm in (0.2, 1, 3, 6)}
 _HALF = "d=lift_apart:0.4/lift_b:0.55/lift_weight:0.82/lift_size:0.7/strength:0.94"   # lift's dials at 0.70 (2026-12-27 17:50)
 GRIDS["half"] = {f"x_{a}": (DRILL, (_HALF + f"/lift_apart:{a}",)) for a in ("0", "0.3", "0.4", "0.45", "0.5")}
+# (on the cosine curve over 0.75, f781f1a: lift_apart 0.38 / 0.49 / 0.75 start the hands 51% / 73% / all the way back)
+GRIDS["grule"] = {f"{k}_{p}": (DRILL, (_HALF + f"/lift_apart:{a}", *fs))
+                  for p, a in (("51", "0.38"), ("73", "0.49"), ("100", "0.75"))
+                  for k, fs in (("none", ()), ("gfree", ("gfree",)), ("g08", ("grule=0.08",)), ("g15", ("grule=0.15",)))}
 for _g in GRIDS.values():
     VARIANTS.update(_g)
 UP_SHARE = 0.05          # B's support under this share of its weight: up
@@ -321,6 +325,7 @@ def run_chunk(job: dict) -> list[dict]:
     if rec_dir:
         env.record = True
     policy = FrozenPolicy(model)
+    g_r = None if _param(factors, "grule") is None else float(_param(factors, "grule"))
     stage = env.stage.name
     m = env.model
     out = []
@@ -349,7 +354,10 @@ def run_chunk(job: dict) -> list[dict]:
         term = trunc = False
         info = {}
         while True:
-            obs, r, term, trunc, info = env.step(env.drive(0, policy, obs))
+            a = env.drive(0, policy, obs)
+            if g_r is not None or "gfree" in factors:   # the grip rule carried out on the grip dims
+                a = _grip_rule(env, a, A, belt, spots_of, g_r)
+            obs, r, term, trunc, info = env.step(a)
             step = env.t - t_prev
             t_prev = env.t
             n_held = sum(int(g.active and g.body == belt) for g in A.grips[:2])
@@ -395,6 +403,26 @@ def run_chunk(job: dict) -> list[dict]:
                     "note": f"{variant} seed {s}: air {row['air_s']} s, rise {row['rise']} m, {row['how']}"}
             export_replay(env, env.frames, os.path.join(rec_dir, name), meta)
     return out
+
+
+def _grip_rule(env, a, A, belt, spots_of, r):
+    """The grip label being weighed for lift (2026-12-27), carried out: each hand open until within `r` m of its
+    spot (`grule=R`; then closed), and any hold on them off the mawashi opened (`gfree`: that alone, the policy's
+    own grip otherwise). Left to the policy once lift's let-go is on (`_lift_let`)."""
+    import numpy as np
+    from sumo.wrestler import A_GRIP
+    if getattr(env.stage, "_lift_let", False):
+        return a
+    a = np.array(a, dtype=float, copy=True)
+    sp = spots_of(env) if (r is not None and spots_of is not None) else None
+    for h in range(2):
+        g = A.grips[h]
+        if g.active and g.body != belt:
+            a[A_GRIP.start + h] = -1.0
+        elif sp is not None and not g.active:
+            near = np.linalg.norm(env.data.site_xpos[A.site[("hand_l", "hand_r")[h]]] - sp[h]) < r
+            a[A_GRIP.start + h] = 1.0 if near else -1.0
+    return a
 
 
 def table(rows: list[dict], order: list[str]) -> str:
