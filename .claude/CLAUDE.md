@@ -217,7 +217,7 @@ cached in `runs/tour/<cut>/` by their spec at x264 CRF 18 (`--only` re-records s
 re-encodes at `--crf`, 26). The movie writer records the root viewport at the project's base size (1280x720)
 whatever the window, so `--resolution` can't change it and a scene that fits the window to its content (ukiyo-e
 and tegata labs) is held to it and re-centred by tour.gd `_hold_frame`. A segment can end on the scene's own
-`finished` signal (`until="finished"`: the interviews). The README poster is `POSTER`'s stills from the short cut. A new scene worth showing gets
+`finished` signal (`until="finished"`: the interviews). The README poster is `POSTER`'s stills from the short cut. The short cut also writes `runs/tour/tour_short_web.mp4` (`web_cut`: 960x540, two-pass under GitHub's 10 MB attachment cap): the README's inline player is that file dragged into README.md on github.com (only uploaded attachments play inline; no API uploads them), so a new short cut means a new drag-in. The replay segments play drills_advanced episodes on today's body from `replays/tour/` (gitignored: a hall each, a different episode type; picked from `probe.py --unassisted` batches, the command atop `BOUT`), each restarted and slowed as the fade lifts (`replay_play`). A new scene worth showing gets
 an entry in `segments()` (short, long or both). Re-record it after large additions, not every change.
 
 **F3 in any scene** opens the scene switcher (`scene_switcher.gd`, autoload `Switcher`): a

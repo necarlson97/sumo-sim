@@ -61,31 +61,61 @@ def seg(name, scene, title, sub="", length=10.0, args=(), cuts=("short", "long")
 
 
 SHORT, LONG = ("short",), ("long",)
-BOUT = "replays/long_win.json"           # the replay shown in the viewer and the venues
-GRID = "replays/injury_demo"
+# Replays on today's body, drills_advanced episodes the current policy passed unassisted, copied out of
+# probe batches into replays/tour/ (gitignored, like replays/) so a re-record shows the same ones:
+#   .venv\Scripts\python.exe scripts\probe.py --goal own --n 12 --unassisted --which latest --out runs\tour\replays\own
+# (likewise push, belt, dodge, strike, pull; carry's from the carry rung), then copy the pick here.
+BOUT = "replays/tour/own.json"           # the replay viewer's
+GRID = "replays/tour/grid"               # the replay grid's: one batch of own episodes
 
-VENUES = [  # (id, hall, what it is)
-    ("royal_bloods", "Throne Hall", "pillars, a hanging roof with swinging tassels, taiko and a throne"),
-    ("volcanics", "Caldera Hall", "a concrete bowl open to a smoggy sunset, spotlights and falling ash"),
-    ("oceaneers", "Tide Hall", "the dohyo on a platform at sea, spectators on moored rafts"),
-    ("ancient_lizards", "Sunstone Hall", "forest ruins: stone tiers, camphor trees, grass and falling leaves"),
-    ("lost_spirits", "Lantern Hall", "an imperial graveyard at night: fireflies, stars and mist"),
-    ("wind_walkers", "Cyclone Hall", "a snowy summit above the clouds, a pagoda and twisters"),
-    ("angular_solids", "Prism Hall", "a geodesic dome in a pink lawn, a mobile, an aquarium"),
+VENUES = [  # (id, hall, what it is, its replay: each hall a different episode type)
+    ("royal_bloods", "Throne Hall", "pillars, a hanging roof with swinging tassels, taiko and a throne",
+     "replays/tour/belt.json"),
+    ("volcanics", "Caldera Hall", "a concrete bowl open to a smoggy sunset, spotlights and falling ash",
+     "replays/tour/push.json"),
+    ("oceaneers", "Tide Hall", "the dohyo on a platform at sea, spectators on moored rafts",
+     "replays/tour/dodge.json"),
+    ("ancient_lizards", "Sunstone Hall", "forest ruins: stone tiers, camphor trees, grass and falling leaves",
+     "replays/tour/strike.json"),
+    ("lost_spirits", "Lantern Hall", "an imperial graveyard at night: fireflies, stars and mist",
+     "replays/tour/carry.json"),
+    ("wind_walkers", "Cyclone Hall", "a snowy summit above the clouds, a pagoda and twisters",
+     "replays/tour/pull.json"),
+    ("angular_solids", "Prism Hall", "a geodesic dome in a pink lawn, a mobile, an aquarium",
+     "replays/tour/own2.json"),
 ]
 SHORT_VENUES = {"royal_bloods", "lost_spirits"}
 
 
+def replay_play(path, slow=2, upto=16.0, hold=1.2):
+    """Events that play a short replay from its start as the fade lifts (the lead let it run out), `slow`
+    presses of the viewer's slower key (each 1/1.5), again from the start each time it ends (after `hold`)."""
+    import json
+    try:
+        d = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        span = len(d["frames"]) * d["dt"]
+    except (OSError, ValueError, KeyError):
+        return []
+    ev = [{"at": 0.02 * i, "key": "Minus"} for i in range(slow)]
+    run = span * 1.5 ** slow + hold
+    t = 0.02 * slow
+    while t < upto:
+        ev.append({"at": round(t, 2), "key": "R"})
+        t += run
+    return ev
+
+
 def venue_segments():
     out = []
-    for vid, hall, what in VENUES:
+    for vid, hall, what, rp in VENUES:
         out.append(seg(f"venue_{vid}", "main.tscn", hall, f"A stable's arena: {what}",
                        length={"short": 9, "long": 9}, lead=3.0,
-                       args=[f"--replay={R(BOUT)}", f"--venue={vid}", "--crowd=100%", "--bare"],
-                       cuts=("short", "long") if vid in SHORT_VENUES else LONG, needs=[BOUT]))
+                       args=[f"--replay={R(rp)}", f"--venue={vid}", "--crowd=100%", "--bare"],
+                       events=replay_play(rp, upto=9),
+                       cuts=("short", "long") if vid in SHORT_VENUES else LONG, needs=[rp]))
     out.append(seg("venue_training_hall", "main.tscn", "A training hall",
                    "Each stable's closed keikoba, where training episodes play",
-                   length=8, lead=3.0, cuts=LONG, needs=[BOUT],
+                   length=8, lead=3.0, cuts=LONG, needs=[BOUT], events=replay_play(BOUT, upto=8),
                    args=[f"--replay={R(BOUT)}", "--venue=royal_bloods_training", "--bare"]))
     return out
 
@@ -190,11 +220,13 @@ def segments(cut):
     # --- watching the training
     S.append(seg("replay_viewer", "main.tscn", "Replay viewer",
                  "Any episode from training or a bout, with stat cards, ghosts and the training panel",
-                 length={"short": 12, "long": 16}, lead=3.0, args=[f"--replay={R(BOUT)}"], needs=[BOUT]))
+                 length={"short": 12, "long": 16}, lead=3.0, args=[f"--replay={R(BOUT)}"], needs=[BOUT],
+                 events=replay_play(BOUT, slow=1)))
     S += venue_segments()
     S.append(seg("replay_grid", "replay_grid.tscn", "Replay grid",
                  "Matched episodes side by side on one clock", length=10, lead=4.0,
-                 args=[f"--dir={R(GRID)}", "--cols=4", "--page=8"], needs=[GRID], corner="bottom_left"))
+                 args=[f"--dir={R(GRID)}", "--cols=4", "--page=8"], needs=[GRID], corner="bottom_left",
+                 events=[{"at": 0.0, "key": "R"}]))
     m = montage_segment(cut)
     if m:
         S.append(m)
@@ -280,7 +312,7 @@ def segments(cut):
     S.append(seg("hit_lab", "hit_lab.tscn", "Hit lab", "Blows: skin ripples, bruises and nosebleeds",
                  length=10, lead=2.0, cuts=LONG))
     S.append(seg("dust_lab", "dust_lab.tscn", "Dust lab", "The clay's dust from thuds and sliding feet",
-                 length=9, lead=2.0))
+                 length=9, lead=2.0, cuts=LONG))
     S.append(seg("sea_lab", "sea_lab.tscn", "Sea lab", "Tide Hall's water, above and below",
                  length=8, lead=2.0, cuts=LONG))
     S.append(seg("shikiri_lab", "shikiri_lab.tscn", "Shikiri lab", "Every body's balanced crouch before the charge",
@@ -425,6 +457,24 @@ def poster(work, out):
     print(f"wrote {out}")
 
 
+def web_cut(src, out, limit_mb=9.5):
+    """A copy under GitHub's 10 MB attachment cap (free accounts), for dragging into the README on
+    github.com, where only uploaded attachments play inline: 960x540, two-pass to fit, mono audio."""
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(src)], capture_output=True, text=True, creationflags=NO_WINDOW).stdout)
+    audio = 40
+    video = int(limit_mb * 8 * 1000 * 0.97 / dur) - audio      # kbit/s, a little headroom for the container
+    log = str(out.with_suffix(""))
+    base = [FFMPEG, "-y", "-v", "error", "-i", str(src), "-vf", "scale=960:540:flags=lanczos", "-c:v", "libx264",
+            "-preset", "slower", "-b:v", f"{video}k", "-passlogfile", log]
+    subprocess.run([*base, "-pass", "1", "-an", "-f", "null", "-"], creationflags=NO_WINDOW, check=True)
+    subprocess.run([*base, "-pass", "2", "-c:a", "aac", "-b:a", f"{audio}k", "-ac", "1", "-movflags", "+faststart",
+                    str(out)], creationflags=NO_WINDOW, check=True)
+    for f in out.parent.glob(out.stem + "-*.log*"):
+        f.unlink()
+    print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB, for the README's inline player: drag it in on github.com)")
+
+
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 CRF = 26         # the joined video's x264 quality (segments are kept at 18): toon shading holds up
 
@@ -495,6 +545,7 @@ def main():
         print(f"wrote {out} ({len(parts)} segments, {mb:.1f} MB)")
         if a.cut == "short" and not a.out:
             poster(work, out.with_name("tour_poster.jpg"))
+            web_cut(out, ROOT / "runs/tour/tour_short_web.mp4")
 
 
 if __name__ == "__main__":
