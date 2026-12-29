@@ -100,7 +100,6 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 # goes from here and the code. A new trial's switch is read from the environment in the code it changes and listed
 # here. Settings meant to stay are arguments or config, not switches (2026-12-28: the list was cleared of bake debt).
 SWITCHES = [
-    "SUMO_STRIKE_PICK_GAP",              # (Drills.strike_pick_gap: strike's stroke by the pelvises' gap, "GAP,BAND"; trial strike_pick_gap_trial)
     "SUMO_PULL_POWER",                   # (Drills._pull_power: pull's down, snap, twist and hands-on-while-pulling pay, 1; trial pull_power)
     "SUMO_PULL_HIKI",                    # (Drills._pull_hiki: pull_still's yank 40 cm down and 40 cm in; the snap scored from 0.06 x my weight; trial pull_hiki)
     "SUMO_HEADING_HIP",                  # (wrestler.HEADING_HIP: the heading's yaw from the hip line, the IK's frame, 1; trial heading_hip)

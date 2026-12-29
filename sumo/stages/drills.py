@@ -235,15 +235,17 @@ class Drills(ShikiriStart, OpponentStage):
     _stroke_seen = 0                 # strike events already looked at
     _strike_pick = None              # per hand: its stroke now (index in strike_kinds)
     _strike_forced = None            # per hand: that stroke was picked by `strike_pick_gap` (its label offers it alone)
-    # `$SUMO_STRIKE_PICK_GAP` "GAP,BAND" (since 2026-12-27, A/B strike_pick_gap; off: unset): each wind-up's stroke picked
-    # by the pelvises' gap (horizontal, m) as it starts, for the help and for the label alike: the swing under GAP -
-    # BAND, the jab over GAP + BAND, as before between. Why: unhelped, the policy jabbed ~92% of its strokes, 41% of
-    # them with the pelvises under 0.6 m apart, where they landed 7% (27% from 0.9-1.2 m); the label, nearest the
-    # policy's own, called those jabs too. The help's own strokes there: the swing landed 25%, the jab 15%; from 0.8 m
-    # the jab 35-45% against the swing's 27-37% (copy of drills_advanced latest 2026-12-27, gate dials, 150 unhelped +
-    # 60 helped per stroke, same seeds).
-    strike_pick_gap = tuple(float(x) for x in os.environ["SUMO_STRIKE_PICK_GAP"].split(",")) \
-        if os.environ.get("SUMO_STRIKE_PICK_GAP") else None
+    # (GAP, BAND) m (since 2026-12-29, baked from trial strike_pick_gap_trial; None off, for probes): each wind-up's
+    # stroke picked by the pelvises' gap (horizontal) as it starts, for the help and for the label alike: the swing
+    # under GAP - BAND, the jab over GAP + BAND, as before between (helped at random, a label the stroke nearest the
+    # policy's own). Why: unhelped, the policy jabbed ~92% of its strokes, 41% of them with the pelvises under 0.6 m
+    # apart, where they landed 7% (27% from 0.9-1.2 m); the label, nearest the policy's own, called those jabs too. The
+    # help's own strokes there: the swing landed 25%, the jab 15%; from 0.8 m the jab 35-45% against the swing's 27-37%
+    # (copy of drills_advanced latest 2026-12-27, gate dials, 150 unhelped + 60 helped per stroke, same seeds). The
+    # trial (2 chunks, 2026-12-29): close-in strokes landed no more often (-1.3 pts +- 2.0), nothing harmed, but the
+    # policy's close-in swings went from 2% of its strokes landing 3% to 7% landing 14%, level with its jabs there
+    # (stroke_probe.py, 240 strike episodes each, runs/probe/stroke_swing/): kept to teach the swing.
+    strike_pick_gap = (0.7, 0.1)
     _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
     _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
     # strike's rhythm pay (since 2026-12-14), unhelped strike episodes within `hand_help_dist` of B: each hand's speed
