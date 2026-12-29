@@ -104,6 +104,7 @@ SWITCHES = [
     "SUMO_PULL_HIKI",                    # (Drills._pull_hiki: pull_still's yank 40 cm down and 40 cm in; the snap scored from 0.06 x my weight; trial pull_hiki)
     "SUMO_WRAP_GRIP",  # (Wrestler._wrap_option: a hand round a wrist or ankle holds up to 900 N, not flesh's 180; trial wrap_grip)
     "SUMO_HEADING_HIP",                 # (wrestler.HEADING_HIP: the heading's yaw from the hip line, the IK's frame, 1; trial heading_hip)
+    "SUMO_TRUNK_BRACE",                 # (wrestler.TRUNK_BRACE: the trunk's bending joints at max(head, hands) effort, 1; trial trunk_brace)
     "SUMO_STRIKE_RANGE",                 # (Drills.strike_range: strike's help holds "LO,HI" m from B, stepping at SPEED; trial strike_range)
 ]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"

@@ -116,6 +116,55 @@ the 2026-12-19 policy, 120 gate-like episodes a stage, paired): drills_advanced 
 Baked in without an A/B (the user's call: no harm untrained): `HUMAN.trunk_servo`. Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
 posture tables are static and a stiffer, better damped trunk only holds them better.
 
+**The trunk's effort** (2026-12-29, after the heading's yaw below: what keeps the trunk off its plan). The trunk's joints
+(lumbar, thoracic) take their effort from the head's (`joint_effort_src` 4, as the neck), so the head's effort sets the
+trunk's stiffness (`effort_floor` 0.05 + the rest x effort) and its force cap (`DRIVE_FLOOR` 0.15 + 0.85 x effort). The
+policy keeps it low: p50 0.35 in drills_advanced (dodge 0.18, strike 0.38, lift 0.90), 0.20 in the run, 0.00 in
+harder_perturbed. At least one trunk joint then sits at that cap on 80-94% of steps, and the trunk stays p50 8-13 deg
+(worst joint) off its plan even with its targets still: not a slow follow, a weak one. It moves the hands p50 12 cm
+(p95 33) in drills, the biggest part of their error (the tilt above ~8, the IK's miss ~4.5).
+(Frozen live policy of 09:18; scratch `tilt/trunk_probe.py`, `trunk/`.)
+
+Two fixes tried untrained (same seeds; the six evals below; the policy's own effort untouched, only what the trunk
+and neck are driven at):
+- **brace**: the trunk at the greatest of the head's and the hands' efforts (the arms working brace the trunk they ride
+  on). Trunk error halved (worst joint p50 8.5 -> 5.0 deg with targets still; each joint p95 13-22 -> 7-13), the hands'
+  trunk-made error p50 11.9 -> 6.2 cm, p95 33 -> 22.
+- **tone**: the trunk at least 0.5. Hands' trunk-made error p50 9.2 cm.
+
+| eval | base | brace (gained / lost) | tone (gained / lost) | trunk-only brace |
+|---|---|---|---|---|
+| drills_advanced | 0.50 | 0.50 (22 / 24) | 0.52 (21 / 21) | 0.49 (20 / 24) |
+| run | 0.80 | 0.81 (7 / 7) | 0.79 (8 / 8) | 0.82 (7 / 5) |
+| drills_simple | 0.67 | 0.66 (8 / 8) | 0.63 (6 / 10) | 0.75 (8 / 6) |
+| harder_perturbed | 0.80 | 0.84 (11 / 6) | 0.84 (9 / 3) | 0.80 (7 / 6) |
+| recover | 0.71 | 0.76 (7 / 2) | 0.76 (8 / 3) | 0.75 (5 / 2) |
+| stand_perturbed | 0.58 | 0.72 (13 / 6) | 0.68 (10 / 5) | 0.78 (12 / 2, p 0.01) |
+| pooled | | 68 / 53, p 0.20 | 62 / 50, p 0.30 | 59 / 45, p 0.20 |
+
+None harms untrained; the balance stages lean up under both, strike under brace (8 / 4 of 25). brace is the one worth
+a trial: it fixes the mechanism twice as well, and it is the human pattern (the trunk braced when the arms push or reach),
+where tone stiffens a trunk the policy chose to relax. A stiffer trunk spends more of its joints' stamina, which the
+evals include.
+
+Why the policy doesn't stiffen it itself (same seeds, per-step reward terms, `trunk/terms_probe.py`):
+- **The steady-head cost pays it to stay soft.** A stiff trunk carries the footsteps' and contacts' jolts up to the head:
+  under brace the head term (head acceleration) goes -0.0052 -> -0.0088 a step in drills, -0.118 -> -0.164 in
+  harder_perturbed, where it is the largest cost there is. Bracing the trunk alone, the neck left at its own effort, gives
+  most of that (-0.0095, -0.147): it is the trunk, not the neck. Held tension (`cocon`) adds ~0.004 a step for 0.35 -> 0.8.
+- **What it would gain is diffuse and later**: hands nearer their targets pay only through outcomes, in some types.
+  The total per step did come out higher under brace (drills 0.33 -> 0.41, noisy; harder_perturbed 1.409 -> 1.421), so
+  the low effort looks like a local optimum, not the best the policy could do.
+- **It can't explore its way there**: every action's noise sits at the floor (std 0.10, `--min-log-std -2.303`), +-0.05
+  of effort; reaching 0.7 from 0.35 means drifting against a cost paid every step.
+- **One dial for trunk, neck and twist**: a person braces the trunk and steadies the head with the neck separately (the
+  vestibulocollic reflex); here stiffening the trunk is the head's effort, which the head cost reads.
+
+The trial (the user's call 2026-12-29: the trunk-only brace, the neck kept on the head's own effort; its evals in the
+table's last column): `$SUMO_TRUNK_BRACE` (`wrestler.TRUNK_BRACE`, `Wrestler.brace_i`: lumbar and thoracic flex / lat at
+max(head, hand_l, hand_r) effort, both wrestlers), queued 2026-12-29 as `runs/ab_queue/trunk_brace` after heading_hip
+(both act on everything, so each runs alone), the same rule as heading_hip's: harmed rolls back, otherwise bake.
+
 ## The heading's yaw (2026-12-28: measured; trial heading_hip queued 2026-12-29)
 
 `Wrestler.heading` reads the yaw off the pelvis's forward axis, `atan2(R[1,0], R[0,0])`. `Wrestler.plan`'s IK puts
@@ -158,7 +207,39 @@ angles). Against it the hip line is far closer than the forward axis:
 
 What's left is the pelvis's tilt not being the commanded one (residual rotation p50 7-9 deg, p95 19-33 deg): the IK
 assumes the commanded pitch and roll, the body seldom holds them. No yaw can fix that part; it is a bigger, separate
-mismatch between where the policy aims and where the limbs go, worth its own look.
+mismatch between where the policy aims and where the limbs go, looked at below ("The pelvis's tilt").
+
+**The pelvis's tilt** (2026-12-29; the live drills_advanced latest of 09:18, A only, steps under 60 deg of tilt;
+`runs/probe/heading_gap/tilt_probe.py`, `tilt_an.py`, `tilt_patch.py`; the hand split in the session's scratch). The IK
+plans the whole body as if the pelvis held the commanded tilt; the legs driven to that plan are all that turns it there.
+How far off it is (the pelvis's up in its own frame, actual vs commanded):
+
+| stage | p50 | p95 | actual pitch - commanded, mean (+ = less forward) |
+|---|---|---|---|
+| drills_advanced | 8.1 | 28.9 | +2.2 (push +7.5) |
+| harder_perturbed | 6.2 | 19.0 | +3.7 |
+| run | 9.5 | 27.2 | +8.4 |
+| recover | 6.7 | 23.3 | +2.0 |
+| stand_perturbed | 2.9 | 16.3 | -0.2 |
+
+Split through the loaded foot (`R = R_foot P(q)^T`): the leg joints off their plan account for p50 9-14 deg (the knees
+bent 4-11 deg more than planned on average, under load), and the planted foot not taking the tilt the IK planned for it
+for p50 7-11 deg, which is the policy's own foot pitch / roll action (asked p50 8-15 deg on a foot that stays flat: it
+uses foot tilt on a planted foot as ankle torque, a fair use of the action). The IK itself reaches its foot targets (miss
+p50 under 2 deg). The two partly cancel, hence the smaller total.
+
+What it costs the hands (drills_advanced; the hand's error against `targets_local`, heading frame): whole p50 22 cm,
+p95 60. Of that the tilt is p50 8 cm (p95 28), the IK's miss 4.5 cm, and the joints not at their plan the most: the trunk's
+joints alone move the hands p50 16 cm (p95 38), the arms' joints are p50 10-23 deg off theirs. So the tilt is a third of
+the hands' error at most, the trunk's lag the larger part.
+
+Tried on the frozen policy (same seeds, 80 drills episodes, 40 harder_perturbed): the hands and head solved for the
+pelvis's actual tilt, the feet's targets turned with it (the legs' plan unchanged, checked to 1e-13 deg): hands' error p50
+22.1 -> 20.3 cm, p95 60 -> 53, but the tilt grew (p50 8.1 -> 10.0, p95 29 -> 34; the trunk, aimed by the head, leans
+against the tilt and its reaction pushes the pelvis further). Only the hands (their targets turned into the commanded
+frame, trunk and head as before): p50 22.1 -> 21.4, p95 60 -> 57, tilt p50 9.3. harder_perturbed unchanged. Not worth a
+trial on its own: the trunk's lag is the bigger target. The hands-only variant is the safe form if it is wanted later
+(a few lines in `plan`; `tilt_patch.apply_hands`).
 
 **The callers** (54 calls; what the hip line would change in each):
 - Observation (`env.observe`, `env.py` ~1452, ~1762 and `heading_xy` ~1828; `stages/base.py command_obs` via `_yaw_of`;
